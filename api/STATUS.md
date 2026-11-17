@@ -11,10 +11,10 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-core-* | 1671 | 463 | 100 | 248 | 2 | 858 | 0 | 27.7% |
 | api-ms-win-crt-* | 2383 | 186 | 126 | 452 | 1 | 1618 | 0 | 7.8% |
 | kernel32.dll | 1669 | 472 | 115 | 129 | 2 | 951 | 0 | 28.3% |
-| ntdll.dll | 2522 | 392 | 28 | 187 | 0 | 1915 | 0 | 15.5% |
+| ntdll.dll | 2522 | 392 | 28 | 191 | 0 | 1911 | 0 | 15.5% |
 | ucrtbase.dll | 2387 | 186 | 126 | 452 | 1 | 1622 | 0 | 7.8% |
 | vcruntime140.dll | 71 | 12 | 1 | 4 | 0 | 54 | 0 | 16.9% |
-| **total** | 10703 | 1711 | 496 | 1472 | 6 | 7018 | 0 | 16.0% |
+| **total** | 10703 | 1711 | 496 | 1476 | 6 | 7014 | 0 | 16.0% |
 
 ### Core tier by target milestone
 
@@ -29,11 +29,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M6 | 396 | 376 | 0 | 20 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
-| M9 | 290 | 4 | 0 | 0 | 0 | 286 |
+| M9 | 294 | 4 | 0 | 4 | 0 | 286 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 22 | 0 | 0 | 0 | 0 | 22 |
 | later | 6187 | 93 | 0 | 321 | 0 | 5773 |
-| wontfix | 955 | 4 | 8 | 6 | 0 | 937 |
+| wontfix | 951 | 4 | 8 | 6 | 0 | 933 |
 
 ## Later tier
 
@@ -90,7 +90,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-122 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+124 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -236,3 +236,5 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 143 | NtCreateTimer2 | Broker | 5 |
 | 144 | NtSetTimer2 | Local | 4 |
 | 145 | NtCancelTimer2 | Local | 2 |
+| 146 | NtQueueApcThreadEx | Local | 6 |
+| 147 | NtAlertResumeThread | Broker | 2 |

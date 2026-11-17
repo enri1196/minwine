@@ -372,6 +372,13 @@ pub enum NtRequest {
     AlertThread {
         thread: Handle,
     },
+    /// `NtAlertResumeThread(ThreadHandle, PreviousSuspendCount)` (D349): the
+    /// count output is optional and must be readable now (a bad one leaves
+    /// the thread suspended, apc-ex probe run r1 ar-bad-count).
+    AlertResumeThread {
+        thread: Handle,
+        previous: Option<GuestPtr<u32>>,
+    },
     /// `NtQueryTimerResolution(MaximumTime, MinimumTime, CurrentTime)`
     /// (D345): three `ULONG` outputs, all required.
     QueryTimerResolution {
@@ -1096,6 +1103,13 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         }
         Sysno::NtTerminateThread => Ok(NtRequest::TerminateThread { thread: Handle(a[0]), exit_status: a[1] as u32 }),
         Sysno::NtAlertThread => Ok(NtRequest::AlertThread { thread: Handle(a[0]) }),
+        Sysno::NtAlertResumeThread => {
+            let previous = opt_out_ptr(a[1], 4)?;
+            if let Some(p) = previous {
+                mem.read_vec(p.addr(), 4)?;
+            }
+            Ok(NtRequest::AlertResumeThread { thread: Handle(a[0]), previous })
+        }
         Sysno::NtQueryTimerResolution => Ok(NtRequest::QueryTimerResolution {
             minimum: out_ptr(a[0], 4)?,
             maximum: out_ptr(a[1], 4)?,

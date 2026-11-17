@@ -702,6 +702,9 @@ impl<H: Host> Runtime<H> {
                 self.alertable_delay(interval)
             }
             LocalRequest::QueueApc { thread, routine, arguments } => self.queue_apc(thread, routine, arguments),
+            LocalRequest::QueueApcEx { thread, reserve, routine, arguments } => {
+                self.queue_apc_ex(thread, reserve, routine, arguments)
+            }
             LocalRequest::TestAlert => self.test_alert(),
             LocalRequest::NextUserApc { apc } => self.next_user_apc(apc),
             LocalRequest::UserApcFrame { action } => self.user_apc_frame(action),

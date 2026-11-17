@@ -274,6 +274,9 @@ syscalls! {
     143 NtCreateTimer2              Broker  5;
     144 NtSetTimer2                 Local   4;
     145 NtCancelTimer2              Local   2;
+    // M9 Task 07 follow-up (D349): the reopened APC rows.
+    146 NtQueueApcThreadEx          Local   6;
+    147 NtAlertResumeThread         Broker  2;
 }
 
 impl Sysno {
@@ -415,7 +418,9 @@ mod tests {
         assert_eq!(Sysno::from_raw(139), Some(Sysno::NtQueryTimer));
         assert_eq!(Sysno::NtSetTimerResolution.desc().class, Class::Local);
         assert_eq!(Sysno::from_raw(145), Some(Sysno::NtCancelTimer2));
-        assert_eq!(Sysno::from_raw(146), None);
+        assert_eq!(Sysno::from_raw(146), Some(Sysno::NtQueueApcThreadEx));
+        assert_eq!(Sysno::from_raw(147), Some(Sysno::NtAlertResumeThread));
+        assert_eq!(Sysno::from_raw(148), None);
     }
 
     #[test]

@@ -144,6 +144,14 @@ pub enum LocalRequest {
         routine: u64,
         arguments: [u64; 3],
     },
+    /// `NtQueueApcThreadEx(ThreadHandle, UserApcReserveHandle, ApcRoutine,
+    /// ApcArgument1, ApcArgument2, ApcArgument3)` (D349).
+    QueueApcEx {
+        thread: Handle,
+        reserve: u64,
+        routine: u64,
+        arguments: [u64; 3],
+    },
     /// `NtYieldExecution()`.
     Yield,
     /// `NtTestAlert()` (D246): take the calling thread's alert, or run its
@@ -661,6 +669,12 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             Ok(LocalRequest::WaitForAlert { address: a[0], timeout: crate::read_timeout(mem, a[1])? })
         }
         Sysno::NtAlertThreadByThreadId => Ok(LocalRequest::AlertThread { thread_id: a[0] }),
+        Sysno::NtQueueApcThreadEx => Ok(LocalRequest::QueueApcEx {
+            thread: Handle(a[0]),
+            reserve: a[1],
+            routine: a[2],
+            arguments: [a[3], a[4], a[5]],
+        }),
         Sysno::NtQueueApcThread => {
             Ok(LocalRequest::QueueApc { thread: Handle(a[0]), routine: a[1], arguments: [a[2], a[3], a[4]] })
         }

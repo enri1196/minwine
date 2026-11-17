@@ -926,6 +926,22 @@ pub extern "system" fn NtCancelTimer2(handle: u64, params: u64) -> u32 {
     call(Sysno::NtCancelTimer2, &[handle, params])
 }
 
+/// `NTSTATUS NtQueueApcThreadEx(HANDLE ThreadHandle, HANDLE
+/// UserApcReserveHandle, PPS_APC_ROUTINE ApcRoutine, PVOID ApcArgument1,
+/// PVOID ApcArgument2, PVOID ApcArgument3)` (D349): a NULL reserve handle
+/// queues as `NtQueueApcThread`; a special user APC is not supported.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueueApcThreadEx(thread: u64, reserve: u64, routine: u64, a1: u64, a2: u64, a3: u64) -> u32 {
+    call(Sysno::NtQueueApcThreadEx, &[thread, reserve, routine, a1, a2, a3])
+}
+
+/// `NTSTATUS NtAlertResumeThread(HANDLE ThreadHandle, PULONG
+/// PreviousSuspendCount)` (D349)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtAlertResumeThread(thread: u64, previous: u64) -> u32 {
+    call(Sysno::NtAlertResumeThread, &[thread, previous])
+}
+
 /// `NTSTATUS NtQueueApcThread(HANDLE ThreadHandle, PPS_APC_ROUTINE ApcRoutine,
 /// PVOID ApcArgument1, PVOID ApcArgument2, PVOID ApcArgument3)` (D245)
 #[unsafe(no_mangle)]

@@ -91,12 +91,23 @@ struct ThreadState {
     apcs: VecDeque<(UserApc, u64)>,
     /// Alerted by `NtAlertThread` and not yet taken (D246).
     alerted: bool,
+    /// Alerted by `NtAlertResumeThread` and not yet taken (D349): an
+    /// alertable wait or delay takes it after any queued APC; `NtTestAlert`
+    /// neither reports nor takes it (Task 07 follow-up apc-ex probe run r2).
+    kernel_alerted: bool,
 }
 
 impl ThreadState {
     /// The thread runs guest code: it has passed its open start gate.
     fn has_run(&self) -> bool {
         self.start_called && self.running
+    }
+
+    /// The thread has not begun its guest start yet: suspended since its
+    /// creation, or created and not yet at its start gate (D349). The main
+    /// thread has always begun.
+    fn not_started(&self) -> bool {
+        !self.running || (!self.start_called && self.create_handle.is_some())
     }
 }
 
@@ -297,6 +308,17 @@ pub(crate) fn queue_apc(b: &mut NtLayer, ctx: &CallCtx, h: Handle, apc: UserApc)
     push_apc(&b.engine, &t, apc, 0)
 }
 
+/// `NtQueueApcThreadEx`'s thread checks before its reserve handle (D349):
+/// `THREAD_SET_CONTEXT`, a live thread (`STATUS_UNSUCCESSFUL` for one that
+/// exited, apc-ex probe run r1 qex-exited-thread).
+pub(crate) fn check_apc_target(b: &mut NtLayer, ctx: &CallCtx, h: Handle) -> Result<(), NtStatus> {
+    let t = thread_of(b, ctx, h, th::SET_CONTEXT)?;
+    if t.state().exit_code.is_some() {
+        return Err(NtStatus::UNSUCCESSFUL);
+    }
+    Ok(())
+}
+
 /// Queue on thread `tid` by id (the typed producer API, D245).
 pub(crate) fn queue_apc_to(b: &mut NtLayer, tid: u32, apc: UserApc) -> Result<(), NtStatus> {
     let t = b.threads.all.get(&tid).and_then(Weak::upgrade).ok_or(NtStatus::INVALID_CID)?;
@@ -334,7 +356,7 @@ pub(crate) fn remove_timer_apcs(b: &mut NtLayer, tid: u32, source: u64) -> usize
     let removed = before - st.apcs.len();
     if removed > 0 && st.apcs.is_empty() {
         b.engine.set_user_apcs(t.tid, false);
-        if !st.alerted {
+        if !st.alerted && !st.kernel_alerted {
             b.engine.take_alert(t.tid);
         }
     }
@@ -352,7 +374,7 @@ pub(crate) fn next_apc(b: &mut NtLayer, ctx: &CallCtx) -> Option<UserApc> {
     if st.apcs.is_empty() {
         b.engine.set_user_apcs(t.tid, false);
     }
-    if st.apcs.is_empty() && !st.alerted {
+    if st.apcs.is_empty() && !st.alerted && !st.kernel_alerted {
         b.engine.take_alert(t.tid);
     } else {
         // The wait that ended took the alert; the thread itself runs now,
@@ -369,7 +391,9 @@ pub(crate) fn next_apc(b: &mut NtLayer, ctx: &CallCtx) -> Option<UserApc> {
 pub(crate) fn alert(b: &mut NtLayer, ctx: &CallCtx, h: Handle) -> Result<(), NtStatus> {
     let t = thread_of(b, ctx, h, th::ALERT)?;
     let mut st = t.state();
-    if st.exit_code.is_none() {
+    // A thread that has not run yet loses it: Windows' thread start takes
+    // it (Task 07 follow-up apc-ex probe run r1, alert-then-resume; D349).
+    if st.exit_code.is_none() && !st.not_started() {
         st.alerted = true;
         // Under the state lock, so the alert and the flag agree.
         b.engine.alert(t.tid);
@@ -387,7 +411,7 @@ pub(crate) fn take_alert(b: &mut NtLayer, ctx: &CallCtx) -> bool {
     if !std::mem::take(&mut st.alerted) {
         return false;
     }
-    if st.apcs.is_empty() {
+    if st.apcs.is_empty() && !st.kernel_alerted {
         b.engine.take_alert(t.tid);
     } else {
         // The thread itself runs now: this only marks it pending.
@@ -396,10 +420,58 @@ pub(crate) fn take_alert(b: &mut NtLayer, ctx: &CallCtx) -> bool {
     true
 }
 
+/// Take the calling thread's `NtAlertResumeThread` alert, if set (D349):
+/// for an alertable wait the engine alert ended and that found no thread
+/// alert and no APC.
+pub(crate) fn take_kernel_alert(b: &mut NtLayer, ctx: &CallCtx) -> bool {
+    let Ok(t) = b.threads.current(ctx) else { return false };
+    let mut st = t.state();
+    if !std::mem::take(&mut st.kernel_alerted) {
+        return false;
+    }
+    if st.apcs.is_empty() && !st.alerted {
+        b.engine.take_alert(t.tid);
+    } else {
+        b.engine.alert(t.tid);
+    }
+    true
+}
+
+/// `NtAlertResumeThread` (D349, apc-ex probe runs r1/r2): with
+/// `THREAD_SUSPEND_RESUME`, alert the thread as the kernel does (its next
+/// alertable wait or delay ends with `STATUS_ALERTED` once its APCs are
+/// delivered; `NtTestAlert` does not see it), then resume it, the previous
+/// suspend count written. A thread that has not run yet loses the alert
+/// (Windows' thread start takes it); an exited one gets none.
+pub(crate) fn alert_resume(
+    b: &mut NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    out: Option<guest_mem::GuestPtr<u32>>,
+) -> Result<NtReply, NtStatus> {
+    let t = thread_of(b, ctx, h, th::SUSPEND_RESUME)?;
+    {
+        let mut st = t.state();
+        // An exited thread: success and a count of 0 (run r1 ar-exited).
+        if st.exit_code.is_some() {
+            return Ok(match out {
+                Some(p) => NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::u32(p, 0)] },
+                None => NtReply::Status(NtStatus::SUCCESS),
+            });
+        }
+        if !st.not_started() {
+            st.kernel_alerted = true;
+            b.engine.alert(t.tid);
+        }
+    }
+    suspend_resume(b, ctx, h, true, out)
+}
+
 /// `t` has exited: its APCs are never called (D245), and its alert goes.
 fn drop_apcs(e: &Engine, t: &ThreadObject, st: &mut ThreadState) {
     st.apcs.clear();
     st.alerted = false;
+    st.kernel_alerted = false;
     e.set_user_apcs(t.tid, false);
     e.take_alert(t.tid);
 }

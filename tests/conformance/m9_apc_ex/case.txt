@@ -1,0 +1,14 @@
+# M9 Task 07 follow-up (D349): NtQueueApcThreadEx and NtAlertResumeThread,
+# self-checking (tests/guest-progs/m9_apc_ex.c). The fixture runs the
+# native probe (m9_apc_ex_probe.exe beside it) and compares each line with
+# the line of the same name native probe run r2 printed
+# (docs/m9-evidence/task07-apc-ex-probe-r2-windows, run 44079918869),
+# leaving out special user APCs, reserve objects, D250's routine rule and
+# two lines whose native value changed between runs. No goldens.
+exe = m9_apc_ex.exe
+files = m9_apc_ex_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display native-windows

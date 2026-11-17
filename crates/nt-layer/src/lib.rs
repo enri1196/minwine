@@ -460,6 +460,32 @@ impl NtLayer {
         threads::queue_apc(self, ctx, thread, apc)
     }
 
+    /// `NtQueueApcThreadEx`'s `UserApcReserveHandle` (D349, apc-ex probe
+    /// run r2), after the thread's own checks: NULL queues as
+    /// `NtQueueApcThread` does; `QUEUE_USER_APC_FLAGS_SPECIAL_USER_APC` (1)
+    /// asks for an APC that interrupts a running thread, which minwine cannot
+    /// do (`STATUS_NOT_SUPPORTED`); anything else must be a reserve object,
+    /// of which minwine makes none: a handle that names nothing is
+    /// `STATUS_INVALID_HANDLE`, any other object or pseudo handle
+    /// `STATUS_OBJECT_TYPE_MISMATCH`.
+    pub fn check_apc_reserve(&mut self, ctx: &CallCtx, thread: Handle, reserve: u64) -> Result<(), NtStatus> {
+        threads::check_apc_target(self, ctx, thread)?;
+        match reserve {
+            0 => Ok(()),
+            1 => Err(NtStatus::NOT_SUPPORTED),
+            r if Handle(r).is_pseudo() => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            r => {
+                self.handles.get(Handle(r))?;
+                Err(NtStatus::OBJECT_TYPE_MISMATCH)
+            }
+        }
+    }
+
+    /// Take the calling thread's `NtAlertResumeThread` alert (D349).
+    pub fn take_kernel_alert(&mut self, ctx: &CallCtx) -> bool {
+        threads::take_kernel_alert(self, ctx)
+    }
+
     /// The typed producer API (D245): queue `apc` on thread `tid`, for a
     /// timer or a completion routine. The producer never runs it; thread
     /// `tid` does, at its next delivery point.
@@ -1185,6 +1211,7 @@ impl NtLayer {
             NtRequest::AlertThread { thread } => {
                 threads::alert(self, ctx, thread).map(|()| NtReply::Status(NtStatus::SUCCESS))
             }
+            NtRequest::AlertResumeThread { thread, previous } => threads::alert_resume(self, ctx, thread, previous),
             NtRequest::QueryTimerResolution { minimum, maximum, current } => Ok(NtReply::Out {
                 status: NtStatus::SUCCESS,
                 outputs: vec![

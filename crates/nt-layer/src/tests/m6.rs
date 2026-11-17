@@ -1343,3 +1343,56 @@ fn an_exited_thread_keeps_no_alert() {
 }
 
 mod timers;
+
+// ------------------------------------------------------------ NtAlertResumeThread and NtQueueApcThreadEx (D349)
+
+#[test]
+fn alert_resume_and_apc_reserve_follow_runs_r1_r2() {
+    let mut t = T::new("alert-resume");
+    let ar = |t: &mut T, h: Handle| t.call(RawCall::new(Sysno::NtAlertResumeThread, &[h.0, OUT]));
+    // A created-suspended thread: resumed, count 1; the alert is lost (the
+    // thread's start takes it on Windows).
+    let (_, hs, tids) = t.create_thread(th::CREATE_SUSPENDED);
+    assert_eq!(ar(&mut t, hs), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(OUT).unwrap(), 1);
+    assert_eq!(t.b.handle(&ctx(tids), NtRequest::ThreadStart { teb: 0x7000 }), NtReply::Status(NtStatus::SUCCESS));
+    let e = ok(t.event(0, true, false));
+    assert_eq!(t.alertable_wait_as(&ctx(tids), e, Some(0)), NtStatus::TIMEOUT, "no alert after the start");
+    // A running thread: count 0; its next alertable wait ends alerted; the
+    // runtime's NtTestAlert step does not take it.
+    let (h, tid) = t.running_thread();
+    let other = ctx(tid);
+    assert_eq!(ar(&mut t, h), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(OUT).unwrap(), 0);
+    assert!(!t.b.take_thread_alert(&other), "not NtAlertThread's alert");
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::ALERTED);
+    assert!(t.b.take_kernel_alert(&other));
+    assert!(!t.b.take_kernel_alert(&other), "one shot");
+    assert_eq!(t.alertable_wait_as(&other, e, Some(0)), NtStatus::TIMEOUT);
+    // NtAlertThread on a thread that has not run: lost too.
+    let (_, hn, tidn) = t.create_thread(th::CREATE_SUSPENDED);
+    assert_eq!(t.alert_thread_as(&CTX, hn), NtStatus::SUCCESS);
+    assert!(!t.b.take_thread_alert(&ctx(tidn)));
+    // Access: THREAD_SUSPEND_RESUME (r1 ar-access-*); bad and wrong handles.
+    let weak = ok(t.handle_out(RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, h.0, u64::MAX, OUT, 0x4, 0, 0])));
+    assert_eq!(ar(&mut t, weak), NtStatus::ACCESS_DENIED);
+    assert_eq!(ar(&mut t, Handle(0x7770)), NtStatus::INVALID_HANDLE);
+    assert_eq!(ar(&mut t, e), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(ar(&mut t, Handle::CURRENT_PROCESS), NtStatus::OBJECT_TYPE_MISMATCH);
+    // A bad count pointer: an access violation before anything changes.
+    assert_eq!(t.call(RawCall::new(Sysno::NtAlertResumeThread, &[hn.0, 0x10])), NtStatus::ACCESS_VIOLATION);
+    // An exited thread: success, count 0.
+    let _ = t.exit_thread(tid, 0);
+    assert_eq!(ar(&mut t, h), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(OUT).unwrap(), 0);
+    // NtQueueApcThreadEx's reserve handle (r2 qex-*).
+    let (h2, _) = t.running_thread();
+    assert_eq!(t.b.check_apc_reserve(&CTX, h2, 0), Ok(()));
+    assert_eq!(t.b.check_apc_reserve(&CTX, h2, 1), Err(NtStatus::NOT_SUPPORTED));
+    assert_eq!(t.b.check_apc_reserve(&CTX, h2, e.0), Err(NtStatus::OBJECT_TYPE_MISMATCH));
+    assert_eq!(t.b.check_apc_reserve(&CTX, h2, u64::MAX), Err(NtStatus::OBJECT_TYPE_MISMATCH));
+    assert_eq!(t.b.check_apc_reserve(&CTX, h2, 0x7770), Err(NtStatus::INVALID_HANDLE));
+    assert_eq!(t.b.check_apc_reserve(&CTX, Handle(0x7770), 0), Err(NtStatus::INVALID_HANDLE));
+    assert_eq!(t.b.check_apc_reserve(&CTX, e, 0), Err(NtStatus::OBJECT_TYPE_MISMATCH));
+    assert_eq!(t.b.check_apc_reserve(&CTX, h, 0), Err(NtStatus::UNSUCCESSFUL), "an exited thread");
+}

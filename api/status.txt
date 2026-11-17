@@ -2907,3 +2907,9 @@ kernel32.dll GetNamedPipeClientProcessId           partial  tests=conformance:m9
 kernel32.dll GetNamedPipeServerProcessId           partial  tests=conformance:m9_npipe_id,nt_layer::tests::m9_pipes   # through minwine's private FSCTL (D347)
 kernel32.dll GetNamedPipeClientSessionId           partial  tests=conformance:m9_npipe_id,nt_layer::tests::m9_pipes   # the session is 0, the PEB's; Windows' is the logon session (D347)
 kernel32.dll GetNamedPipeServerSessionId           partial  tests=conformance:m9_npipe_id,nt_layer::tests::m9_pipes   # the session is 0, the PEB's (D347)
+
+# M9 Task 07 follow-up (D349): the two reopened APC rows (the user's confirmation, 2026-11-17).
+ntdll.dll NtQueueApcThreadEx                       partial  tests=conformance:m9_apc_ex,nt_layer::tests::m6,nt_abi::tests   # a NULL reserve handle as NtQueueApcThread (D250's image rule kept); special user APCs STATUS_NOT_SUPPORTED; no reserve objects (D349)
+ntdll.dll ZwQueueApcThreadEx                       partial  tests=conformance:m9_apc_ex,nt_layer::tests::m6,nt_abi::tests   # (alias of NtQueueApcThreadEx) as NtQueueApcThreadEx
+ntdll.dll NtAlertResumeThread                      partial  tests=conformance:m9_apc_ex,nt_layer::tests::m6,nt_abi::tests   # its alert ends alertable waits, not NtTestAlert; a thread not yet started loses it, as on Windows (D349)
+ntdll.dll ZwAlertResumeThread                      partial  tests=conformance:m9_apc_ex,nt_layer::tests::m6,nt_abi::tests   # (alias of NtAlertResumeThread) as NtAlertResumeThread

@@ -11529,7 +11529,7 @@ ntdll.dll	NtAddDriverEntry	core	wontfix	missing	POST	post-M9	tier-default-post-m
 ntdll.dll	NtAdjustGroupsToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtAdjustPrivilegesToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtAdjustTokenClaimsAndDeviceGroups	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtAlertResumeThread	core	wontfix	missing	T07	M9-reopen-wontfix	apc-alertable	apc
+ntdll.dll	NtAlertResumeThread	core	M9	partial	T07	M9	apc-alertable	apc
 ntdll.dll	NtAlertThread	core	wontfix	tested	T07	M9-reopen-wontfix	apc-alertable	apc
 ntdll.dll	NtAlertThreadByThreadId	core	M6	tested	T07	M9-owned-earlier	apc-alertable	apc
 ntdll.dll	NtAllocateLocallyUniqueId	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11846,7 +11846,7 @@ ntdll.dll	NtQueryVolumeInformationFile	core	M4	partial	POST	post-M9	tier-default
 ntdll.dll	NtQueryWnfStateData	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQueryWnfStateNameInformation	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQueueApcThread	core	wontfix	partial	T07	M9-reopen-wontfix	apc-alertable	apc
-ntdll.dll	NtQueueApcThreadEx	core	wontfix	missing	T07	M9-reopen-wontfix	apc-alertable	apc
+ntdll.dll	NtQueueApcThreadEx	core	M9	partial	T07	M9	apc-alertable	apc
 ntdll.dll	NtQueueApcThreadEx2	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtRaiseException	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtRaiseHardError	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -13154,7 +13154,7 @@ ntdll.dll	ZwAddDriverEntry	core	wontfix	missing	POST	post-M9	tier-default-post-m
 ntdll.dll	ZwAdjustGroupsToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwAdjustPrivilegesToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwAdjustTokenClaimsAndDeviceGroups	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwAlertResumeThread	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwAlertResumeThread	core	M9	partial	T07	M9	apc-alertable	apc-followup
 ntdll.dll	ZwAlertThread	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwAlertThreadByThreadId	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwAllocateLocallyUniqueId	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -13470,7 +13470,7 @@ ntdll.dll	ZwQueryVolumeInformationFile	core	M4	partial	POST	post-M9	tier-default
 ntdll.dll	ZwQueryWnfStateData	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQueryWnfStateNameInformation	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQueueApcThread	core	wontfix	partial	T07	M9-reopen-wontfix	apc-alertable	apc
-ntdll.dll	ZwQueueApcThreadEx	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwQueueApcThreadEx	core	M9	partial	T07	M9	apc-alertable	apc-followup
 ntdll.dll	ZwQueueApcThreadEx2	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwRaiseException	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwRaiseHardError	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

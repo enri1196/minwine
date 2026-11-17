@@ -190,6 +190,8 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 143 | NtCreateTimer2 | Broker | 5 |
 | 144 | NtSetTimer2 | Local | 4 |
 | 145 | NtCancelTimer2 | Local | 2 |
+| 146 | NtQueueApcThreadEx | Local | 6 |
+| 147 | NtAlertResumeThread | Broker | 2 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -1937,3 +1939,17 @@ with the names `ServerProcessId` and `ServerSessionId`: the input is the
 name with its NUL, the output a 4-byte value. A named pipe's slot record
 (the pipe directory's `lock` file, D284) holds the server's Windows process
 id at offset 20 and the connected client's at offset 24 (0 for none).
+
+## M9 NtQueueApcThreadEx and NtAlertResumeThread (D349)
+
+Appended **146 `NtQueueApcThreadEx(ThreadHandle, UserApcReserveHandle,
+ApcRoutine, ApcArgument1, ApcArgument2, ApcArgument3)`** (`Local`, argc 6:
+the routine's image check is the runtime's, D250) and **147
+`NtAlertResumeThread(ThreadHandle, PreviousSuspendCount)`** (`Broker`, argc
+2; the count pointer is checked readable by the decoder, so a bad one leaves
+the thread suspended). ntdll exports both with their `Zw` forms. A NULL
+reserve handle queues as call 84; the special-APC flag (1) is
+`STATUS_NOT_SUPPORTED`; any other value is a reserve-object handle minwine
+never makes. `NtAlertResumeThread`'s alert is a second per-thread flag
+beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
+`NtTestAlert` does not; a thread not yet started loses either alert.

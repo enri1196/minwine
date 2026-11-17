@@ -1274,3 +1274,21 @@ fn timer_follow_up_calls_check_their_arguments() {
         Ok(NtRequest::CreateSync { params: SyncParams::Timer2 { notification: true }, .. })
     ));
 }
+
+/// D349: NtQueueApcThreadEx's and NtAlertResumeThread's decoding.
+#[test]
+fn apc_follow_up_calls_decode() {
+    use crate::local::{LocalRequest, decode};
+    let m = VecMemory::new();
+    const BASE: u64 = 0x10_0000;
+    m.map(BASE, 0x1000);
+    assert_eq!(
+        decode(&RawCall::new(Sysno::NtQueueApcThreadEx, &[0x40, 1, 0x1000, 1, 2, 3]), &m),
+        Ok(LocalRequest::QueueApcEx { thread: Handle(0x40), reserve: 1, routine: 0x1000, arguments: [1, 2, 3] })
+    );
+    let b = |a: &[u64]| crate::decode(&RawCall::new(Sysno::NtAlertResumeThread, a), &m, &Limits::default());
+    assert_eq!(b(&[0x40, 0]), Ok(NtRequest::AlertResumeThread { thread: Handle(0x40), previous: None }));
+    assert_eq!(b(&[0x40, 0x10]), Err(NtStatus::ACCESS_VIOLATION), "checked before the thread changes");
+    assert_eq!(b(&[0x40, BASE + 2]), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert!(matches!(b(&[0x40, BASE]), Ok(NtRequest::AlertResumeThread { previous: Some(_), .. })));
+}

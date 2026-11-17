@@ -68,6 +68,19 @@ impl<H: Host> Runtime<H> {
         }
     }
 
+    /// `NtQueueApcThreadEx` (D349): the thread's checks, then the reserve
+    /// handle's (only NULL queues), then `NtQueueApcThread`'s.
+    pub(crate) fn queue_apc_ex(&self, thread: Handle, reserve: u64, routine: u64, arguments: [u64; 3]) -> GateResult {
+        let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
+        let (_, ctx) = self.gateway();
+        let r = gateway.with_nt_layer(|nt| nt.serves(ctx.tid).then(|| nt.check_apc_reserve(&ctx, thread, reserve)));
+        match r {
+            None => completion(Completion::Park),
+            Some(Err(s)) => status(s),
+            Some(Ok(())) => self.queue_apc(thread, routine, arguments),
+        }
+    }
+
     /// The routine of a queued APC must lie in a loaded PE image, which
     /// stays mapped from now on: pinned for the process's lifetime, as a
     /// callback registration pins it (D232). Code outside every image needs
@@ -102,6 +115,9 @@ impl<H: Host> Runtime<H> {
         if gateway.with_nt_layer(|nt| nt.engine().has_user_apcs(cur.ctx.tid)) {
             status(NtStatus::USER_APC)
         } else {
+            // An NtAlertResumeThread alert, after the APCs (D349, apc-ex
+            // probe run r2 self-apc-and-alert).
+            gateway.with_nt_layer(|nt| nt.take_kernel_alert(&cur.ctx));
             status(NtStatus::ALERTED)
         }
     }
