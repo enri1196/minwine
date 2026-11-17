@@ -616,6 +616,24 @@ Final validation (all commands run from /home/enrico/Projects/minwine):
 
 Mapped-window evidence: `window-final.log` SHA-256 `6693368fc1f8e0414afa0576eeefd689daaec986745e00ce30b1e827306a0683`; COSMIC screenshot `window-final.png` SHA-256 `f8c04bfc7b7a8aea4309309c764d22f87a9a74987581df1df9190576832f3a34`. `task04.json` retains exact producing environment, command, exits and numbered protocol excerpts.
 
+Follow-up record (D344, 2026-11-17): window state, window text, parents and class longs.
+
+```text
+Execution record
+Owner / agent / session: Claude (follow-up session claude.ai/code/session_01YAtxoRZY8tXzWbx869oFu4), at the user's request of 2026-11-17 to implement every ledger row a done task left missing.
+Claimed UTC: 2026-11-17 11:10 (Task 04 stays [DONE]; this is a follow-up, not a reopening).
+Starting branch, HEAD and worktree changes: claude/charming-davinci-9w1s94 at 870a257, clean.
+Dependency evidence checked: D233-D236, D240, D329-D334, D336, D337, D341 (none amended by this work); Task 23's record (window text left to Task 04).
+Decision entries and scope-ledger rows: D344 (docs/decisions/D344-m9-task-04-follow-up-window-state-text-parents-and-class-longs.md). Rows: user32 IsWindow, GetParent, SetParent, EnableWindow, IsWindowEnabled, IsWindowVisible, GetWindowTextW, SetWindowTextW, GetWindowThreadProcessId, SetClassLongW, SetClassLongPtrW (all M9-bounded, target later); companions GetWindowTextA, SetWindowTextA, GetWindowTextLengthW/A, SetClassLongA, SetClassLongPtrA (POST rows, status lines added).
+Changed files / exported APIs: guest-dlls/user32 (state.rs new; lib.rs DefWindowProc text messages, CreateWindowEx/DestroyWindow last error; proc.rs w_copy; exports.def +17), crates/nt-types/src/window.rs (ops 90-93, query and text selectors), crates/nt-layer/src/windows.rs (Window.text, wide_units, text_for, set_class_long, set_class_proc, enable), crates/runtime/src/windows.rs (query_window, window_text, set_parent, CLASS_LONG set), crates/platform/src/video.rs and service.rs (Title command), crates/sys/src/sdl.rs (set_title), docs/abi.md, api/status.txt, api/STATUS.md, docs/m9-api-scope.tsv; tests/guest-progs/m9_wnd_state_probe.c, m9_wnd_state.c, m9probe.h, probecmp.h; tests/conformance/m9_wnd_state{,_probe}.
+Callers of shared functions edited (Codegraph MCP unavailable in this session; callers found with Grep): user32 default_proc (DefWindowProcW, DefWindowProcA), create (CreateWindowExW, CreateWindowExA), DestroyWindow (programs, default_proc's WM_CLOSE, create's WM_CREATE rejection); runtime window_call (window_request); platform video::Command::run (the service owner), Client::submit (every platform request).
+Commands, exit codes and log paths: target/m9/task-04/followup/exits.txt: cargo test -p nt-layer --lib windows 0 (nt-layer-windows-tests.log); cargo test -p runtime --lib dispatch::tests::windows 0 (runtime-windows-tests.log); cargo xtask conformance m9_wnd_state m9_window m9_msg m9_gdi 0 (conformance.log; headless Weston 13.0.0 as the compositor: cosmic-comp, D238's nested compositor, is not installed here, so m9-check nested-wayland was not run); cargo xtask m9-check --profile native-windows m9_wnd_state 0 (m9-check-native.log).
+Windows / compositor / hardware evidence and exact versions: m9-inherit-windows on windows-2025, Windows Server 2025 24H2 build 10.0.26100.33674: probe r1 run 44077468717 from 8699809 (docs/m9-evidence/task04-wnd-state-probe-r1-windows; no SHA256SUMS, the run failed at another probe), probe r2 run 44079918869 from 6a56425 (task04-wnd-state-probe-r2-windows, the fixture's embedded expectations), probe r3 and fixture r1 run 44082599385 from a080bbb (task04-wnd-state-probe-r3-windows, task04-wnd-state-r1-windows: m9 wnd state: pass, exit 0). Run 44081750620 was cancelled before it built (the fixture was not pushed yet) and produced nothing.
+Benchmark baseline and result, if applicable: not applicable.
+Remaining limitations / external blockers / follow-up owners: 32-bit-truncated HWNDs are not windows here (D234's marker); the desktop window has no owner (ids 0); SetParent only to the desktop, without Windows' hide/show, real parents refused (Task 26); no child or owned windows, so GetParent is 0 and IsWindowVisible walks no ancestors (Task 26); cursor and icon class values must be 0 until Task 26 makes cursor and icon objects; disabling the focus window moves no focus (Task 26); the menu-name copy lives as long as the process.
+Finished UTC and final revision or working-tree diff hash: 2026-11-17 12:40, the commit that adds this record.
+```
+
 ### Task 05 [DONE] — Build M9 evidence profiles and choose the first real target set
 
 **Decision (D238):** the nested compositor for test profiles is cosmic-comp, to be verified on a spare VT or session before first use.

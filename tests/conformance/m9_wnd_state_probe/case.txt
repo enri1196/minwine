@@ -6,11 +6,12 @@
 # GetParent and SetParent, and SetClassLong(Ptr). No verdict and no golden:
 # every line is an observe line. Native Windows only: its values settle
 # D344. Native runs r1 (44077468717, no hashes: the run failed after the
-# probe) and r2 (44079918869).
+# probe) and r2 (44079918869), docs/m9-evidence/task04-wnd-state-probe-r{1,2}-windows;
+# r3 (44082599385) beside fixture run r1. Like the other probe cases it names
+# no windows-evidence: its lines are raw values, not relations.
 exe = m9_wnd_state_probe.exe
 since = M9
 oracle = no
 timeout-seconds = 200
 profiles = native-windows
 release-profiles = native-windows
-windows-evidence = docs/m9-evidence/task04-wnd-state-probe-r2-windows
