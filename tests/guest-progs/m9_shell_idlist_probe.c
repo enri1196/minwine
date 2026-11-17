@@ -461,7 +461,12 @@ static void family_item(void) {
             PWSTR n = 0;
             out(" parsing=");
             if (up->lpVtbl->GetDisplayName(up, SIGDN_DESKTOPABSOLUTEPARSING, &n) == 0 && n) {
-                put_name(n, wlen(n) < 200 ? wlen(n) : 0);
+                // A path of the profile prints as a relation (no user name).
+                path_of(&FOLDERID_Desktop, wb);
+                if (weq(n, wb))
+                    out("same-as-desktop-path");
+                else
+                    put_name(n, wlen(n) < 200 ? wlen(n) : 0);
                 OF(CoTaskMemFree)(n);
             } else
                 out("-");
@@ -615,8 +620,9 @@ static void family_item_virtual(void) {
             hex((unsigned)h2);
             out(top == (IShellItem *)(ULONG_PTR)0x1234 ? " unchanged" : top ? " valid" : " null");
             out("\n");
-            name_of("desktop-filesyspath", up, SIGDN_FILESYSPATH, 0);
-            name_of("desktop-desktopabsoluteparsing", up, SIGDN_DESKTOPABSOLUTEPARSING, 0);
+            path_of(&FOLDERID_Desktop, wb2);
+            name_of("desktop-filesyspath", up, SIGDN_FILESYSPATH, wb2);
+            name_of("desktop-desktopabsoluteparsing", up, SIGDN_DESKTOPABSOLUTEPARSING, wb2);
             up->lpVtbl->Release(up);
         }
         si->lpVtbl->Release(si);

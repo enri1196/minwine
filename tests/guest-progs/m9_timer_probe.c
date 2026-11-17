@@ -692,7 +692,8 @@ static void family_queue(void) {
     RE("q-delete-queue-ex-wait", "", DeleteTimerQueueEx(q2, INVALID_HANDLE_VALUE));
     Sleep(250);
     obs("q-deleted-queue-timer-count", "", c->count);
-    RE("q-delete-queue-ex-again", "", DeleteTimerQueueEx(q2, INVALID_HANDLE_VALUE));
+    // (A second DeleteTimerQueueEx of q2 would free it twice: run r2's
+    // raised STATUS_INVALID_PARAMETER, then a corrupt heap; not done.)
     // DeleteTimerQueue (no wait) with nothing running.
     HANDLE q3 = CreateTimerQueue();
     RE("q-delete-queue", "", DeleteTimerQueue(q3));
