@@ -17,7 +17,7 @@
 //
 // Families, each in its own thread (regprobe.h's runner, at most 60 s):
 // ansi, query, setex, resolution, queue, queue-delete, queue-change,
-// queue-race, rtl, timer2.
+// queue-race, timer2, rtl (last: its bad queue handles may fault).
 
 #include "m9probe.h"
 
@@ -704,12 +704,9 @@ static void family_queue(void) {
     RE("q-delete-queue-ex-event", "", DeleteTimerQueueEx(q5, ev));
     obs("q-delete-queue-ex-event-signalled", "", WaitForSingleObject(ev, 2000));
     RE("q-delete-queue-final", "", DeleteTimerQueueEx(q, INVALID_HANDLE_VALUE));
-    // Queues that are not queues, last: an exception may leave a lock held.
-    d = 0;
-    GUARD("q-create-event-queue", RE("q-create-event-queue", "", CreateTimerQueueTimer(&d, ev, cb_fn, c, 60000, 0, 0)));
-    GUARD("q-delete-queue-event", RE("q-delete-queue-event", "", DeleteTimerQueueEx(ev, INVALID_HANDLE_VALUE)));
-    d = 0;
-    GUARD("q-create-bad-queue", RE("q-create-bad-queue", "", CreateTimerQueueTimer(&d, (HANDLE)0x1234, cb_fn, c, 60000, 0, 0)));
+    // Handles that are not queues fault (r3: 0xC0000005 for an event and a
+    // garbage value, and the process then failed in the race family): not
+    // done again.
     CloseHandle(ev);
 }
 
@@ -860,8 +857,8 @@ static void family_queue_change(void) {
     RE("qc-wrong-queue", "", ChangeTimerQueueTimer(q2, t, 10, 0));
     Sleep(200);
     obs("qc-wrong-queue-count", "", c->count);
+    // The timer is gone after this (r3): no second delete.
     RE("qd-wrong-queue", "", DeleteTimerQueueTimer(q2, t, INVALID_HANDLE_VALUE));
-    DeleteTimerQueueTimer(q, t, INVALID_HANDLE_VALUE);
     GUARD("qc-null-timer", RE("qc-null-timer", "", ChangeTimerQueueTimer(q, 0, 10, 0)));
     GUARD("qc-null-queue-null-timer", RE("qc-null-queue-null-timer", "", ChangeTimerQueueTimer(0, 0, 10, 0)));
     DeleteTimerQueueEx(q2, INVALID_HANDLE_VALUE);
@@ -1147,7 +1144,7 @@ void entry(void) {
     if (fam("ansi", family_ansi) && fam("query", family_query) && fam("setex", family_setex) &&
         fam("resolution", family_resolution) && fam("queue", family_queue) &&
         fam("queue-delete", family_queue_delete) && fam("queue-change", family_queue_change) &&
-        fam("queue-race", family_queue_race) && fam("rtl", family_rtl) && fam("timer2", family_timer2))
+        fam("queue-race", family_queue_race) && fam("timer2", family_timer2) && fam("rtl", family_rtl))
         out("observe done\n");
     ExitProcess(0);
 }
