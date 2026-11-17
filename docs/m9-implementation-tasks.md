@@ -2803,6 +2803,19 @@ alternating rounds twice
 A production version needs a fallback to the thread when the ring is
 disabled. `IORING_OP_TIMEOUT` in place of the timerfds was not measured.
 
+**Input: registered files and buffers (2026-11-17, measured, not
+decided).** A host micro-benchmark measured one ring doing 4 KiB operations
+on a warm page cache, on btrfs and tmpfs, at depths 1 and 32, in two runs
+(`docs/m9-evidence/task44-item4-registered-files-buffers/`).
+
+- Registered files save about 7 ns per inline read (199 → 192 ns at depth
+  1). Nothing measurable is saved for punted I/O.
+- Registered buffers make buffered reads about 15 ns slower. They help only
+  `O_DIRECT`, which minwine does not use.
+- A minwine overlapped read costs about 2,800 ns, of which the ring
+  operation is about 200 ns. The best case is 0.25% of the read, below the
+  benchmark's noise, so no minwine prototype was built.
+
 **Validation:** semantic suites for each retained path, cancellation/teardown
 stress and paired performance/idle-resource measurements; raw samples and exact
 kernel/libc/config metadata. [mseal constraints](https://docs.kernel.org/userspace-api/mseal.html).
