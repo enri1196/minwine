@@ -2785,6 +2785,24 @@ transfers therefore stay on the calling thread. Item 2's ring flags need a
 workload where the reactor is the bottleneck; the host benchmark there is a
 starting harness.
 
+**Input: the timer scheduler on the reactor (2026-11-17, measured, not
+decided).** A prototype that runs the D253 scheduler's poll loop as reactor
+polls was compared with the scheduler's own thread, in the same binary, 10
+alternating rounds twice
+(`docs/m9-evidence/task44-item3-timers-on-reactor/`).
+
+- One thread fewer.
+- An idle 1 ms waitable timer: no difference (lateness p50 4 µs in both).
+- Under overlapped-read load: the timer is about 8 µs later on the reactor
+  (p50 13 µs against 4–5), and the reads are 17–19% faster. The cause of
+  the speed-up is not established.
+- Set + cancel: 17% cheaper on the reactor (465 against 563 ns), from
+  merging wakes into half as many passes. A separate thread could do the
+  same.
+
+A production version needs a fallback to the thread when the ring is
+disabled. `IORING_OP_TIMEOUT` in place of the timerfds was not measured.
+
 **Validation:** semantic suites for each retained path, cancellation/teardown
 stress and paired performance/idle-resource measurements; raw samples and exact
 kernel/libc/config metadata. [mseal constraints](https://docs.kernel.org/userspace-api/mseal.html).
