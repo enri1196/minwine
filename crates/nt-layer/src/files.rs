@@ -1010,8 +1010,11 @@ fn wait(
         // the reactor's (measured, D361). A cancel meanwhile is deferred to
         // the hand-off, at most this much later.
         let fd = crate::pipes::poll_fd(&file, op);
+        // A failure found now ends a call that has waited: it goes through
+        // the hand-off, whose executor finds it again and publishes it with
+        // the pended rules (D363).
         if sys::notify::wait_readable(&*fd, Some(CALLER_WAIT)).unwrap_or(false)
-            && let Some((result, staging)) = crate::pipes::poll_ready(&file, op)
+            && let Some((result @ Ok(_), staging)) = crate::pipes::poll_ready(&file, op)
         {
             return pending::Completion { id: job.id, result, staging };
         }
@@ -1600,10 +1603,9 @@ pub(crate) fn cancel_synchronous_io(
     let outcomes = b.pending.cancel_synchronous(tid, (request != 0).then_some(request));
     let found = outcomes.iter().any(|(_, o)| o.found());
     b.send_cancels(&outcomes);
-    if !found {
-        return Err(NtStatus::NOT_FOUND);
-    }
-    Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status))
+    // Its IO_STATUS_BLOCK gets the status either way (observed, D363).
+    let status = if found { NtStatus::SUCCESS } else { NtStatus::NOT_FOUND };
+    Ok(NtReply::io(status, 0, io_status))
 }
 
 /// `NtCancelIoFile` (D261): ask the live requests on the handle's file

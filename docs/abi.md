@@ -1862,7 +1862,7 @@ Guest-visible details:
   GetProcessDpiAwareness or AdjustWindowRect(Ex) faults in the guest, as on
   Windows.
 
-## M9 cancelling synchronous I/O (D360 to D362)
+## M9 cancelling synchronous I/O (D360 to D363)
 
 - **139 `NtCancelSynchronousIoFile(ThreadHandle, IoRequestToCancel,
   IoStatusBlock)`**, Broker, argc 3 (D362), appended after 138: the
@@ -1872,15 +1872,20 @@ Guest-visible details:
   `STATUS_ACCESS_DENIED`); the current-thread pseudo-handle is accepted and
   finds nothing; another object, or a thread of another process, is
   `STATUS_OBJECT_TYPE_MISMATCH`. `STATUS_SUCCESS` with the IOSB set to (0, 0)
-  when one was reached, else `STATUS_NOT_FOUND` with the IOSB untouched; the
-  IOSB is checked at decode (D45). `ZwCancelSynchronousIoFile` is its alias;
+  when one was reached, else `STATUS_NOT_FOUND` with the IOSB set to
+  (`STATUS_NOT_FOUND`, 0), as observed natively (D363); the IOSB is checked
+  at decode (D45). `ZwCancelSynchronousIoFile` is its alias;
   kernelbase's `CancelSynchronousIo` calls it with `IoRequestToCancel` NULL.
 - What it reaches (D361): a synchronous pipe end's read,
   `FSCTL_PIPE_LISTEN` on a synchronous server end, a synchronous directory
   change wait and a file's `NtFlushBuffersFile`, while they wait on the
   io_uring reactor. `NtCancelIoFileEx` reaches them too. A regular file's
   read or write is never reached (D360). The cancelled call returns
-  `STATUS_CANCELLED` and writes no IOSB when no byte moved.
+  `STATUS_CANCELLED` and, having waited, writes its IOSB
+  (`STATUS_CANCELLED`, 0) as a pended request does (D363).
+- `NtClose` of the last handle of a synchronous file object returns only
+  once the call another thread has in progress on it ends (its I/O mutex,
+  waited for outside the NT-layer lock; D363).
 - With the ring disabled (`MINWINE_IO_URING=off`) these requests run as
   before and nothing reaches them. `IORING_OP_FSYNC` is a required opcode
   of the ring and of `minwine doctor` (`io_uring.op.fsync`).

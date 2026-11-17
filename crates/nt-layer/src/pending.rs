@@ -684,6 +684,11 @@ impl Requests {
             return Err(IoError::WrongState(r.state));
         }
         r.held = false;
+        // From here the call has waited: as for an I/O request the I/O
+        // manager saw pend, its outcome is published with the pended rules,
+        // a failure included (the IO_STATUS_BLOCK of a cancelled
+        // synchronous read is written on Windows, D363).
+        r.pended = true;
         if r.cancel == Cancel::Early {
             r.cancel = Cancel::Done(true);
             return Ok(Err(()));

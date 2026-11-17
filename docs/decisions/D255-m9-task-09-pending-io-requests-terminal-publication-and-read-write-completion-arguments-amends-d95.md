@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-11
 - **Milestone:** M9
-- **Amended by:** D312, D361
+- **Amended by:** D312, D361, D363
 - **Superseded by:** —
 
 **Scope.** Task 09: the ownership and state of a read or write request, the

@@ -1048,8 +1048,14 @@ fn a_cancel_while_the_caller_holds_a_waited_request_is_deferred_to_the_hand_off(
     assert_eq!(t.reqs.hand_off(id, w), Ok(Err(())));
     assert!(t.reqs.take_waiter(id).is_none());
     t.reqs.complete(Completion { id, result: Err(NtStatus::CANCELLED), staging: Vec::new() }).unwrap();
+    t.clear();
     let r = t.publish(id);
-    assert_eq!((r.status, r.copy), (NtStatus::CANCELLED, CopyOutcome::NotWritten), "an immediate failure");
+    // The call waited: a pended failure, its IO_STATUS_BLOCK written (D363).
+    assert_eq!((r.status, r.copy), (NtStatus::CANCELLED, CopyOutcome::Written));
+    assert_eq!(
+        t.steps(),
+        vec![Step::Copy(IOSB + 8, info_bytes(0)), Step::Copy(IOSB, status_bytes(NtStatus::CANCELLED))]
+    );
     assert_eq!(t.reqs.retire(id), Ok(true), "nothing outstanding");
     assert_eq!(t.reqs.hand_off(id, Arc::new(Waiter::default())), Err(IoError::Stale));
 }

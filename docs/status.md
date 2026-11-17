@@ -38,7 +38,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `NtCancelSynchronousIoFile` and `CancelIoEx` from another thread reach
   them. Regular-file reads and writes stay on the calling thread and are not
   cancellable: moving them to the reactor measured 3 to 25 times slower
-  (D360). Not yet compared natively.
+  (D360). Natively compared (D363): the fixture's output under minwine is
+  the same as Windows', which made a cancelled call write its status block
+  and the last close wait for a synchronous call in progress.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

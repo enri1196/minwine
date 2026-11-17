@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-346 entries: 335 active, 11 superseded.
+347 entries: 336 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -279,7 +279,7 @@ is in `claude.md`, section "Decisions".
 | D252 | M9 Task 07: queued APCs run before an unhandled exception ends the process, while their dispatch frame is on the stack (amends D251) | active | M9 | — | — | [D252-m9-task-07-queued-apcs-run-before-an-unhandled-exception-ends-the-process-amends-d251.md](D252-m9-task-07-queued-apcs-run-before-an-unhandled-exception-ends-the-process-amends-d251.md) |
 | D253 | M9 Task 08: waitable timers are engine events, driven by one runtime scheduler on timerfd | active | M9 | D254 | — | [D253-m9-task-08-waitable-timers-as-engine-events-driven-by-one-runtime-scheduler.md](D253-m9-task-08-waitable-timers-as-engine-events-driven-by-one-runtime-scheduler.md) |
 | D254 | M9 Task 08: threadpool timers keep their one guest thread; host timer sinks share the scheduler (amends D253) | active | M9 | — | — | [D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md](D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md) |
-| D255 | M9 Task 09: pending I/O requests, one terminal publication, and the completion arguments of NtReadFile/NtWriteFile (amends D95) | active | M9 | D312, D361 | — | [D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md](D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md) |
+| D255 | M9 Task 09: pending I/O requests, one terminal publication, and the completion arguments of NtReadFile/NtWriteFile (amends D95) | active | M9 | D312, D361, D363 | — | [D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md](D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md) |
 | D256 | M9 Task 09: item 3 closes on the NT-layer pended path; the kernelbase OVERLAPPED path moves to Task 11 | active | M9 | — | — | [D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md](D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md) |
 | D257 | M9 Task 10: one bounded io_uring reactor per process, the second executor of pending requests | active | M9 | D282, D284, D289, D361 | — | [D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md](D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md) |
 | D258 | M9 Task 10: NtCancelIoFileEx finds pending requests; a request survives its thread; the last close cancels | active | M9 | D361, D362 | — | [D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md](D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md) |
@@ -369,7 +369,8 @@ is in `claude.md`, section "Decisions".
 | D342 | M9 Task 25: display modes emulated per process, and compositor fullscreen | active | M9 | — | — | [D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md](D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md) |
 | D343 | M9 Task 25: system metrics, frames and SystemParametersInfo from native tables | active | M9 | — | — | [D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md](D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md) |
 | D360 | Synchronous regular-file I/O stays on the calling thread: the full io_uring port is rejected on measurement | active | M9 | — | — | [D360-synchronous-regular-file-io-stays-on-the-calling-thread-the-full-io-uring-port-is-rejected-on-measurement.md](D360-synchronous-regular-file-io-stays-on-the-calling-thread-the-full-io-uring-port-is-rejected-on-measurement.md) |
-| D361 | Synchronous waits without bound and flushes run on the io_uring reactor, where a cancel reaches them | active | M9 | — | — | [D361-synchronous-waits-without-bound-and-flushes-run-on-the-io-uring-reactor-where-a-cancel-reaches-them.md](D361-synchronous-waits-without-bound-and-flushes-run-on-the-io-uring-reactor-where-a-cancel-reaches-them.md) |
-| D362 | CancelSynchronousIo and NtCancelSynchronousIoFile | active | M9 | — | — | [D362-cancelsynchronousio-and-ntcancelsynchronousiofile.md](D362-cancelsynchronousio-and-ntcancelsynchronousiofile.md) |
+| D361 | Synchronous waits without bound and flushes run on the io_uring reactor, where a cancel reaches them | active | M9 | D363 | — | [D361-synchronous-waits-without-bound-and-flushes-run-on-the-io-uring-reactor-where-a-cancel-reaches-them.md](D361-synchronous-waits-without-bound-and-flushes-run-on-the-io-uring-reactor-where-a-cancel-reaches-them.md) |
+| D362 | CancelSynchronousIo and NtCancelSynchronousIoFile | active | M9 | D363 | — | [D362-cancelsynchronousio-and-ntcancelsynchronousiofile.md](D362-cancelsynchronousio-and-ntcancelsynchronousiofile.md) |
+| D363 | Native Windows run of m9_cancel_sync: a waited call publishes as pended, and the last close waits for synchronous I/O | active | M9 | — | — | [D363-native-windows-run-of-m9-cancel-sync-a-waited-call-publishes-as-pended-the-last-close-waits-for-synchronous-io.md](D363-native-windows-run-of-m9-cancel-sync-a-waited-call-publishes-as-pended-the-last-close-waits-for-synchronous-io.md) |
 
 <!-- index:end -->

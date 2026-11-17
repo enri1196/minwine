@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-17
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D363
 - **Superseded by:** —
 
 `NtCancelSynchronousIoFile(ThreadHandle, IoRequestToCancel, IoStatusBlock)`

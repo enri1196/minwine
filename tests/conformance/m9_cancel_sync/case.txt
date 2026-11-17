@@ -5,10 +5,12 @@
 # (tests/guest-progs/m9_cancel_sync.c). Self-checking against the
 # documentation; what it leaves open is printed as observe lines: no
 # goldens. Wine has no CancelSynchronousIo for pipes worth comparing
-# (oracle = no). Native Windows evidence: not yet run.
+# (oracle = no). Native run r1 (44173623684) passes and its observe lines
+# are D363's; minwine prints the same lines.
 exe = m9_cancel_sync.exe
 since = M9
 oracle = no
 timeout-seconds = 120
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task10-cancel-sync-r1-windows

@@ -1335,7 +1335,7 @@ fn a_blocked_synchronous_pipe_read_waits_on_the_reactor_and_completes_with_the_d
 }
 
 #[test]
-fn cancel_synchronous_io_ends_a_blocked_pipe_read_cancelled_with_no_status_block() {
+fn cancel_synchronous_io_ends_a_blocked_pipe_read_cancelled_with_its_status_block() {
     if !ring_available() {
         return;
     }
@@ -1353,12 +1353,14 @@ fn cancel_synchronous_io_ends_a_blocked_pipe_read_cancelled_with_no_status_block
         }
         // A request address that is not the read's finds nothing.
         assert_eq!(p.cancel_sync(Handle::CURRENT_THREAD, iosb(0)), NtStatus::NOT_FOUND);
+        assert_eq!(p.mem.read_u32(OUT).unwrap(), NtStatus::NOT_FOUND.to_raw(), "its own IOSB: NOT_FOUND (D363)");
         let by_address = round % 3 == 0;
         let s = p.cancel_sync(Handle::CURRENT_THREAD, if by_address { iosb(i) } else { 0 });
         assert_eq!(s, NtStatus::SUCCESS, "round {round}");
         assert_eq!(p.mem.read_vec(OUT, 16).unwrap()[..12], [0u8; 12], "its own IOSB: (SUCCESS, 0)");
         assert_eq!(reader.join().unwrap(), NtStatus::CANCELLED, "round {round}");
-        assert_eq!(p.mem.read_vec(iosb(i), 16).unwrap(), ISB_PATTERN, "an immediate failure writes no IOSB");
+        // The read waited: a pended failure writes its IOSB (observed, D363).
+        assert_eq!(p.iosb(i), (NtStatus::CANCELLED, 0), "round {round}");
         p.until("retirement", || p.idle());
     }
     // The pipe still works: nothing was consumed.
@@ -1385,7 +1387,7 @@ fn cancel_io_ex_from_another_thread_reaches_a_blocked_synchronous_read() {
 }
 
 #[test]
-fn the_last_close_of_the_read_end_leaves_a_blocked_synchronous_read_waiting() {
+fn the_last_close_of_the_read_end_waits_for_a_blocked_synchronous_read() {
     if !ring_available() {
         return;
     }
@@ -1393,14 +1395,20 @@ fn the_last_close_of_the_read_end_leaves_a_blocked_synchronous_read_waiting() {
     let (r, w) = p.sync_pipe();
     let reader = blocked(&p, move |p| p.sync_io(Sysno::NtReadFile, r, 1, 64));
     p.until("the read to wait", || p.waiting() == 1);
-    assert_eq!(p.call(Sysno::NtClose, &[r.0]), NtStatus::SUCCESS);
-    std::thread::sleep(Duration::from_millis(50));
-    assert!(!reader.is_finished(), "the close does not cancel it (D361)");
+    // The close neither cancels the read (D361) nor returns before it ends
+    // (observed on Windows, D363).
+    let closer = blocked(&p, move |p| p.call(Sysno::NtClose, &[r.0]));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!reader.is_finished(), "the close does not cancel it");
+    assert!(!closer.is_finished(), "the last close waits for it");
     p.mem.write(buf(0), b"xyz").unwrap();
     assert_eq!(p.sync_io(Sysno::NtWriteFile, w, 0, 3), NtStatus::SUCCESS);
     assert_eq!(reader.join().unwrap(), NtStatus::SUCCESS);
+    assert_eq!(closer.join().unwrap(), NtStatus::SUCCESS);
     assert_eq!(p.iosb(1), (NtStatus::SUCCESS, 3));
     p.until("retirement", || p.idle());
+    // A close with no call in progress returns at once.
+    assert_eq!(p.call(Sysno::NtClose, &[w.0]), NtStatus::SUCCESS);
 }
 
 #[test]
@@ -1456,7 +1464,11 @@ fn cancel_synchronous_io_checks_its_thread_handle_and_status_block() {
     );
     assert_eq!(s, NtStatus::SUCCESS);
     let strong = Handle(p.mem.read_u64(OUT).unwrap());
+    p.mem.write(OUT, &ISB_PATTERN).unwrap();
     assert_eq!(p.cancel_sync(strong, 0), NtStatus::NOT_FOUND, "the thread waits in nothing");
+    let mut written = NtStatus::NOT_FOUND.to_raw().to_le_bytes().to_vec();
+    written.extend_from_slice(&[0; 12]);
+    assert_eq!(p.mem.read_vec(OUT, 16).unwrap(), written, "(NOT_FOUND, 0) all the same (D363)");
     assert_eq!(p.cancel_sync(Handle::CURRENT_PROCESS, 0), NtStatus::OBJECT_TYPE_MISMATCH);
     let e = p.event();
     assert_eq!(p.cancel_sync(e, 0), NtStatus::OBJECT_TYPE_MISMATCH);

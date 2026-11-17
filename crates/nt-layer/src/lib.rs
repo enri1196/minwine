@@ -209,6 +209,9 @@ pub enum Blocking {
     /// A waited request already on the executor (a flush, D361): wait for
     /// its completion.
     IoWait(files::IoWait),
+    /// The last close of a synchronous file object: wait for the I/O in
+    /// progress on it, its I/O mutex (D363).
+    Close(Arc<std::sync::Mutex<()>>),
 }
 
 /// How a blocking call ended.
@@ -252,6 +255,10 @@ impl Blocking {
         let r = match self {
             Blocking::Io(op) => return op.run(),
             Blocking::IoWait(w) => return Unblocked::Io(w.run()),
+            Blocking::Close(io) => {
+                drop(io.lock().unwrap_or_else(|p| p.into_inner()));
+                return Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS));
+            }
             Blocking::Diagnostic(op) => {
                 op.run();
                 return Unblocked::Reply(NtReply::Status(NtStatus::SUCCESS));
@@ -1087,7 +1094,13 @@ impl NtLayer {
                 };
             }
             NtRequest::CreateFile(_) => unreachable!("handled above"),
-            NtRequest::Close { handle } => self.close(handle),
+            NtRequest::Close { handle } => {
+                return match self.close(handle) {
+                    Ok(Some(io)) => Handled::Block(Blocking::Close(io)),
+                    Ok(None) => Handled::Reply(NtReply::Status(NtStatus::SUCCESS)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
             NtRequest::QueryInformationFile { file, io_status, buffer, length, class } => {
                 files::query_information(self, file, class, length, buffer.addr())
                     .map(|(status, data)| NtReply::io_data(status, buffer, data, io_status))
@@ -1312,16 +1325,30 @@ impl NtLayer {
         Err(NtStatus::OBJECT_TYPE_MISMATCH)
     }
 
-    fn close(&mut self, handle: Handle) -> Result<NtReply, NtStatus> {
+    /// `NtClose`. `Some` is the I/O mutex of a synchronous file object
+    /// whose last handle this was, while a thread holds it: the call
+    /// returns once that thread's I/O is done (D363).
+    fn close(&mut self, handle: Handle) -> Result<Option<Arc<std::sync::Mutex<()>>>, NtStatus> {
         // Closing a pseudo-handle has no effect (checked under the oracle).
         if handle.is_pseudo() {
-            return Ok(NtReply::Status(NtStatus::SUCCESS));
+            return Ok(None);
         }
-        if self.handles.get(handle)?.protect {
+        let e = self.handles.get(handle)?;
+        if e.protect {
             return Err(NtStatus::HANDLE_NOT_CLOSABLE);
         }
+        let file = match &e.object {
+            Object::File(f) if f.signal.is_none() => Some(f.clone()),
+            _ => None,
+        };
         self.drop_handle(handle)?;
-        Ok(NtReply::Status(NtStatus::SUCCESS))
+        // The I/O manager's lock of a synchronous file object: its last close
+        // waits for the call in progress on it, which a close does not
+        // cancel (observed on Windows, D363). Waited outside this lock.
+        Ok(file
+            .filter(|f| !self.handles.contains_file(f))
+            .filter(|f| matches!(f.io.try_lock(), Err(std::sync::TryLockError::WouldBlock)))
+            .map(|f| f.io.clone()))
     }
 
     /// Remove a handle; the last handle of a file object takes its locks.
