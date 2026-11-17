@@ -66,7 +66,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | ole32.dll | 530 | 0 | 0 | 54 | 0 | 476 | 0 | 0.0% |
 | oleaut32.dll | 412 | 0 | 0 | 32 | 0 | 380 | 0 | 0.0% |
 | shcore.dll | 97 | 0 | 0 | 5 | 0 | 92 | 0 | 0.0% |
-| shell32.dll | 386 | 0 | 0 | 6 | 0 | 380 | 0 | 0.0% |
+| shell32.dll | 386 | 3 | 0 | 14 | 0 | 369 | 0 | 0.8% |
 | shlwapi.dll | 457 | 38 | 0 | 4 | 0 | 415 | 0 | 8.3% |
 | user32.dll | 981 | 6 | 0 | 132 | 0 | 843 | 0 | 0.6% |
 | version.dll | 19 | 0 | 0 | 0 | 0 | 19 | 0 | 0.0% |
@@ -74,7 +74,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
 | xaudio2_9.dll | 10 | 0 | 0 | 0 | 0 | 10 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0.0% |
-| **total** | 7891 | 196 | 7 | 473 | 0 | 7215 | 0 | 2.5% |
+| **total** | 7891 | 199 | 7 | 481 | 0 | 7204 | 0 | 2.5% |
 
 ### Later tier by target milestone
 
@@ -82,7 +82,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 209 | 0 | 0 | 145 | 0 | 64 |
-| later | 7517 | 82 | 0 | 284 | 0 | 7151 |
+| later | 7517 | 85 | 0 | 292 | 0 | 7140 |
 
 ## Out of scope
 

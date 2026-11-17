@@ -1940,6 +1940,26 @@ name with its NUL, the output a 4-byte value. A named pipe's slot record
 (the pipe directory's `lock` file, D284) holds the server's Windows process
 id at offset 20 and the connected client's at offset 24 (0 for none).
 
+## M9 shell ID lists (D348)
+
+No new call: shell32 builds ID lists from known-folder paths and reads them
+back. Guest-visible details:
+
+- **Exports.** shell32 adds `SHGetFolderLocation`,
+  `SHGetSpecialFolderLocation`, `SHGetKnownFolderIDList`,
+  `SHGetKnownFolderItem`, `ILFree`, `ILGetSize`, `ILClone`, `ILIsEqual` and
+  `SHGetPathFromIDListW/A/Ex` (D348, amending D325's list above), and
+  imports `CoTaskMemFree` and `CoGetApartmentType` from combase and
+  `FindFirstFileW` and `FindClose` from kernelbase.
+- **An ID list** is COM task memory: a 20-byte This PC root item (type
+  `0x1F`, `CLSID_MyComputer`), a 25-byte drive item (type `0x2F`,
+  `"C:\"`), one item per path component (type `0x31`, a zero byte, the
+  component as the file system spells it, UTF-16 with its NUL), then a
+  2-byte terminator. The desktop is the empty list. The root and drive
+  items have Windows' sizes; folder items are smaller than Windows'.
+- **An IShellItem** is a 24-byte COM task-memory block: its vtable (made
+  once per process), a reference count and its ID list.
+
 ## M9 NtQueueApcThreadEx and NtAlertResumeThread (D349)
 
 Appended **146 `NtQueueApcThreadEx(ThreadHandle, UserApcReserveHandle,

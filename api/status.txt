@@ -2913,3 +2913,16 @@ ntdll.dll NtQueueApcThreadEx                       partial  tests=conformance:m9
 ntdll.dll ZwQueueApcThreadEx                       partial  tests=conformance:m9_apc_ex,nt_layer::tests::m6,nt_abi::tests   # (alias of NtQueueApcThreadEx) as NtQueueApcThreadEx
 ntdll.dll NtAlertResumeThread                      partial  tests=conformance:m9_apc_ex,nt_layer::tests::m6,nt_abi::tests   # its alert ends alertable waits, not NtTestAlert; a thread not yet started loses it, as on Windows (D349)
 ntdll.dll ZwAlertResumeThread                      partial  tests=conformance:m9_apc_ex,nt_layer::tests::m6,nt_abi::tests   # (alias of NtAlertResumeThread) as NtAlertResumeThread
+
+# M9 Task 22 follow-up (D348, amending D325): shell ID lists, their companions and a minimal IShellItem.
+shell32.dll SHGetFolderLocation                    partial  tests=conformance:m9_shell_idlist   # file-system folders, This PC and the desktop; other virtual folders E_FAIL; minwine's own item layout (D348)
+shell32.dll SHGetSpecialFolderLocation             partial  tests=conformance:m9_shell_idlist   # as SHGetFolderLocation (D348)
+shell32.dll SHGetKnownFolderIDList                 partial  tests=conformance:m9_shell_idlist   # as SHGetFolderLocation; Documents is its path, not a library item (D348)
+shell32.dll SHGetKnownFolderItem                   partial  tests=conformance:m9_shell_idlist   # IShellItem (and IUnknown) only: no IShellItem2, IPersistIDList or handlers (D348)
+shell32.dll ILFree                                 tested   tests=conformance:m9_shell_idlist   # COM task memory (D348)
+shell32.dll ILGetSize                              tested   tests=conformance:m9_shell_idlist   # (D348)
+shell32.dll ILClone                                tested   tests=conformance:m9_shell_idlist   # (D348)
+shell32.dll ILIsEqual                              partial  tests=conformance:m9_shell_idlist   # minwine's lists compare as bytes; Windows' items are not read (D348)
+shell32.dll SHGetPathFromIDListW                   partial  tests=conformance:m9_shell_idlist   # minwine's lists only (D348)
+shell32.dll SHGetPathFromIDListA                   partial  tests=conformance:m9_shell_idlist   # minwine's lists only; the process code page (D348)
+shell32.dll SHGetPathFromIDListEx                  partial  tests=conformance:m9_shell_idlist   # minwine's lists only; every GPFIDL flag taken (D348)

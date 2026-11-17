@@ -50,6 +50,8 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetFileAttributesW(name: u64) -> u32;
     fn CreateDirectoryW(name: u64, sa: u64) -> u32;
     fn GetWindowsDirectoryW(buf: u64, size: u32) -> u32;
+    fn FindFirstFileW(name: u64, data: u64) -> u64;
+    fn FindClose(h: u64) -> u32;
     fn GetLastError() -> u32;
     fn SetLastError(e: u32) -> ();
     fn WideCharToMultiByte(cp: u32, flags: u32, src: u64, len: i32, dst: u64, cap: i32, default: u64, used: u64) -> i32;
@@ -57,4 +59,6 @@ imports! { "minwine_kernelbase", raw_kernelbase;
 
 imports! { "minwine_combase", raw_combase;
     fn CoTaskMemAlloc(size: u64) -> u64;
+    fn CoTaskMemFree(p: u64) -> ();
+    fn CoGetApartmentType(ty: u64, qualifier: u64) -> u32;
 }

@@ -14907,7 +14907,7 @@ shell32.dll	GetCurrentProcessExplicitAppUserModelID	later	later	missing	POST	pos
 shell32.dll	GetFileNameFromBrowse	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	GetSystemPersistedStorageItemList	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILAppendID	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	ILClone	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	ILClone	later	later	tested	T22	M9-bounded	known-folders-path-helpers	known-folders-idlist
 shell32.dll	ILCloneFirst	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILCombine	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILCreateFromPath	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -14915,10 +14915,10 @@ shell32.dll	ILCreateFromPathA	later	later	missing	POST	post-M9	tier-default-post
 shell32.dll	ILCreateFromPathW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILFindChild	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILFindLastID	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	ILFree	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	ILFree	later	later	tested	T22	M9-bounded	known-folders-path-helpers	known-folders-idlist
 shell32.dll	ILGetNext	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	ILGetSize	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	ILIsEqual	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	ILGetSize	later	later	tested	T22	M9-bounded	known-folders-path-helpers	known-folders-idlist
+shell32.dll	ILIsEqual	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-idlist
 shell32.dll	ILIsParent	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILLoadFromStream	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ILLoadFromStreamEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15058,7 +15058,7 @@ shell32.dll	SHGetFileInfo	later	later	missing	POST	post-M9	tier-default-post-m9	
 shell32.dll	SHGetFileInfoA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetFileInfoW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetFileInfoWWorker	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	SHGetFolderLocation	later	later	missing	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
+shell32.dll	SHGetFolderLocation	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
 shell32.dll	SHGetFolderLocationWorker	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetFolderPathA	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
 shell32.dll	SHGetFolderPathAWorker	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15076,8 +15076,8 @@ shell32.dll	SHGetInstanceExplorer	later	later	missing	POST	post-M9	tier-default-
 shell32.dll	SHGetInstanceExplorerWorker	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetItemFromDataObject	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetItemFromObject	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	SHGetKnownFolderIDList	later	later	missing	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
-shell32.dll	SHGetKnownFolderItem	later	later	missing	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
+shell32.dll	SHGetKnownFolderIDList	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
+shell32.dll	SHGetKnownFolderItem	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
 shell32.dll	SHGetKnownFolderPath	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
 shell32.dll	SHGetKnownFolderPathWorker	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetLocalizedName	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15087,9 +15087,9 @@ shell32.dll	SHGetNewLinkInfo	later	later	missing	POST	post-M9	tier-default-post-
 shell32.dll	SHGetNewLinkInfoA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetNewLinkInfoW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetPathFromIDList	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	SHGetPathFromIDListA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	SHGetPathFromIDListEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	SHGetPathFromIDListW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	SHGetPathFromIDListA	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-idlist
+shell32.dll	SHGetPathFromIDListEx	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-idlist
+shell32.dll	SHGetPathFromIDListW	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-idlist
 shell32.dll	SHGetPropertyStoreForWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetPropertyStoreFromIDList	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetPropertyStoreFromParsingName	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15099,7 +15099,7 @@ shell32.dll	SHGetSetFolderCustomSettingsW	later	later	missing	POST	post-M9	tier-
 shell32.dll	SHGetSetSettings	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetSettings	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetShellStyleHInstance	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	SHGetSpecialFolderLocation	later	later	missing	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
+shell32.dll	SHGetSpecialFolderLocation	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
 shell32.dll	SHGetSpecialFolderPathA	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-paths
 shell32.dll	SHGetSpecialFolderPathAWorker	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	SHGetSpecialFolderPathW	later	later	partial	T22	M9-bounded	known-folders-path-helpers	known-folders-paths

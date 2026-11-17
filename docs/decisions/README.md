@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-348 entries: 337 active, 11 superseded.
+349 entries: 338 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -349,7 +349,7 @@ is in `claude.md`, section "Decisions".
 | D322 | M9 Task 21: server DLLs, host apartments and table marshal data (amends D319, D320) | active | M9 | — | — | [D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md](D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md) |
 | D323 | The wait and wake paths: polling waits, a lock-free shutdown check and reused wait outcomes (M9) | active | M9 | — | — | [D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md](D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md) |
 | D324 | SRW locks spin before waiting, and the thread pool keeps one polling worker and its nodes (M9) | active | M9 | — | — | [D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md](D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md) |
-| D325 | M9 Task 22: shell32, shlwapi and kernelbase layout, and the imported-only shell breadth | active | M9 | — | — | [D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md](D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md) |
+| D325 | M9 Task 22: shell32, shlwapi and kernelbase layout, and the imported-only shell breadth | active | M9 | D348 | — | [D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md](D325-m9-task-22-shell32-shlwapi-and-kernelbase-layout-and-the-imported-only-shell-breadth.md) |
 | D326 | M9 Task 22: known folders: the folder table, resolution, redirection and the new prefix | active | M9 | — | — | [D326-m9-task-22-known-folders-the-folder-table-resolution-redirection-and-the-new-prefix.md](D326-m9-task-22-known-folders-the-folder-table-resolution-redirection-and-the-new-prefix.md) |
 | D327 | M9 Task 22: the path helpers' exact rules, and the indirect-string interface (amends D179) | active | M9 | — | — | [D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md](D327-m9-task-22-the-path-helpers-exact-rules-and-the-indirect-string-interface-amends-d179.md) |
 | D328 | M9 Task 14 follow-up: a child's standard handles as Windows gives them (amends D271, D278, D280) | active | M9 | — | — | [D328-m9-task-14-follow-up-a-childs-standard-handles-as-windows-gives-them-amends-d271-d278-d280.md](D328-m9-task-14-follow-up-a-childs-standard-handles-as-windows-gives-them-amends-d271-d278-d280.md) |
@@ -372,6 +372,7 @@ is in `claude.md`, section "Decisions".
 | D345 | M9 Task 08 follow-up: NtQueryTimer, NtSetTimerEx, the timer2 family and the timer resolution | active | M9 | — | — | [D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md](D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md) |
 | D346 | M9 Task 08 follow-up: the timer queues and the ANSI waitable timers | active | M9 | — | — | [D346-m9-task-08-follow-up-the-timer-queues-and-the-ansi-waitable-timers.md](D346-m9-task-08-follow-up-the-timer-queues-and-the-ansi-waitable-timers.md) |
 | D347 | M9 Task 15 follow-up: named-pipe client and server ids | active | M9 | — | — | [D347-m9-task-15-follow-up-named-pipe-client-and-server-ids.md](D347-m9-task-15-follow-up-named-pipe-client-and-server-ids.md) |
+| D348 | M9 Task 22 follow-up: shell ID lists and a minimal IShellItem (amends D325) | active | M9 | — | — | [D348-m9-task-22-follow-up-shell-id-lists-and-a-minimal-ishellitem.md](D348-m9-task-22-follow-up-shell-id-lists-and-a-minimal-ishellitem.md) |
 | D349 | M9 Task 07 follow-up: NtQueueApcThreadEx and NtAlertResumeThread (amends D245, D246) | active | M9 | — | — | [D349-m9-task-07-follow-up-ntqueueapcthreadex-and-ntalertresumethread.md](D349-m9-task-07-follow-up-ntqueueapcthreadex-and-ntalertresumethread.md) |
 
 <!-- index:end -->

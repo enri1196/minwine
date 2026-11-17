@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D348
 - **Superseded by:** —
 
 **Decision.** Task 22 adds two guest DLLs and extends kernelbase:

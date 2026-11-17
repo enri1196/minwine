@@ -1965,6 +1965,24 @@ Remaining limitations / follow-ups: the ID-list and shell-item functions are not
 Checks: `cargo xtask ci --without-math-reference` 0 (`target/m9/task-22/logs/ci-2.log`; `ci-1.log` failed on the runtime test that read the environment's first variable, fixed); `cargo xtask guest-dlls`, `check-guest-binaries` and `check-guest-unsafe` 0; guest clippy (`-p kernelbase -p shlwapi -p shell32`) clean; `decisions --check` 0; `api-status --check --strict` 0; the full `cargo xtask conformance` 145 ok and 50 M9 cases skipped (run by `m9-check`), none failed (`target/m9/task-22/logs/conformance-all.log`); `cargo xtask conformance --repeat 3 m9_known_folders` ok 3 of 3.
 Finished UTC and final revision or working-tree diff hash: 2026-11-16; the record's commit follows 35e0f41 (code unchanged since that revision, which native fixture run r2 built).
 
+Follow-up record (D348, 2026-11-17): shell ID lists, their companions and a minimal IShellItem.
+
+```text
+Execution record
+Owner / agent / session: Claude (follow-up session claude.ai/code/session_01YAtxoRZY8tXzWbx869oFu4), at the user's request of 2026-11-17 to implement every ledger row a done task left missing.
+Claimed UTC: 2026-11-17 (Task 22 stays [DONE]; a follow-up).
+Starting branch, HEAD and worktree changes: claude/charming-davinci-9w1s94 at the Task 07 follow-up's evidence commit (6da3e3f), clean.
+Dependency evidence checked: D325 (amended in its header by D348), D326 (flags, tokens, virtual folders), D318 (CoTaskMemAlloc over the process heap; IMalloc DidAlloc and GetSize; CoGetApartmentType).
+Decision entries and scope-ledger rows: D348 (docs/decisions/D348-m9-task-22-follow-up-shell-id-lists-and-a-minimal-ishellitem.md). Rows (M9-bounded, target later): shell32 SHGetFolderLocation, SHGetSpecialFolderLocation, SHGetKnownFolderIDList, SHGetKnownFolderItem (rule known-folders-paths); companions ILFree, ILGetSize, ILClone, ILIsEqual, SHGetPathFromIDListW, SHGetPathFromIDListA, SHGetPathFromIDListEx, owned by T22 through the new docs/m9-scope-rules.tsv rule known-folders-idlist (from POST).
+Changed files / exported APIs: guest-dlls/shell32 (idl.rs new: the ID lists, the eleven functions, the IShellItem; imports.rs CoTaskMemFree, CoGetApartmentType, FindFirstFileW, FindClose; lib.rs mod idl; exports.def +11), tests/guest-progs/m9_shell_idlist.c (new), tests/guest-progs/m9_known_folders.c (the export lines of the now-exported names are EXPORT-checked; comments), tests/conformance/m9_shell_idlist{,_probe} (new), docs/m9-scope-rules.tsv, docs/abi.md, api/status.txt, api/STATUS.md, docs/m9-api-scope.tsv.
+Callers of shared functions edited (Codegraph MCP unavailable in this session; callers found with Grep): no shared function changed; idl.rs is a new caller of lib.rs's resolve, user_of, read_guid and terminated (their other callers: SHGetKnownFolderPath, folder_path, SHGetFolderPathA, SHSetKnownFolderPath, set_value, attributes), unchanged.
+Commands, exit codes and log paths: target/m9/task-22/followup/exits.txt: cargo xtask guest-dlls --release 0; guest clippy -p shell32 -D warnings 0; cargo xtask conformance --repeat 3 m9_shell_idlist m9_known_folders 0 (conformance.log). The first fixture run (conformance-first.log) failed: the harness's profile (USERPROFILE=C:\work) has no Desktop, Documents or application-data folders, and CSIDL_DRIVES was refused by a wrong flag mask; the fixture now sets the logon environment and creates the profile folders the probe names (a no-op on Windows), and the mask is fixed.
+Windows / compositor / hardware evidence and exact versions: m9-inherit-windows, windows-2025, Windows Server 2025 24H2 build 10.0.26100.33674: probe r1 44077468717, r2 44079918869, r3 44080807126 (from 71c8f32; the fixture's expectations), docs/m9-evidence/task22-shell-idlist-probe-r{1,2,3}-windows. The native fixture run is filed with its own commit (task22-shell-idlist-r1-windows).
+Benchmark baseline and result, if applicable: not applicable.
+Remaining limitations / external blockers / follow-up owners: virtual folders other than the desktop and This PC have no ID list (E_FAIL, as their paths); Documents is its path, not Windows' library delegate item; folder items hold only the name, so their sizes differ from Windows' and a program reading inside items is unsupported; the item answers IShellItem and IUnknown only (no IShellItem2, IPersistIDList, handlers); SHGetPathFromIDList (unsuffixed), export ordinals and the rest of the namespace (SHParseDisplayName, SHCreateItemFromIDList, IShellFolder) stay missing; no host unit test: the code is guest-only and the fixture covers it.
+Finished UTC and final revision or working-tree diff hash: 2026-11-17, the commit that adds this record.
+```
+
 ### Task 23 [DONE] — Complete sent messages, modal reentrancy and MsgWait integration
 
 **Dependencies:** 07, 08, 20, 21. **Primary files:** user32 and host window/queue state;
