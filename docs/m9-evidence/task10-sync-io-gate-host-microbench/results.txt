@@ -1,0 +1,76 @@
+# host: 7.3.4-1-cachyos, 16 CPUs, 2026-11-17
+# release build; 9 runs per row, median and p95 ns per operation
+## btrfs (/home/enrico/Projects/minwine/target)
+seq-4k (1MiB)    direct             median       131 ns/op  p95       187  fallbacks 0
+seq-4k (1MiB)    reactor-park       median      2476 ns/op  p95      3216  fallbacks 0
+seq-4k (1MiB)    reactor-spin20us   median      1928 ns/op  p95      2235  fallbacks 0
+seq-4k (1MiB)    per-thread-ring    median       208 ns/op  p95       212  fallbacks 0
+seq-4k (1MiB)    nowait-first       median       138 ns/op  p95       153  fallbacks 0
+seq-64k (1MiB)   direct             median       840 ns/op  p95       864  fallbacks 0
+seq-64k (1MiB)   reactor-park       median      2910 ns/op  p95      4803  fallbacks 0
+seq-64k (1MiB)   reactor-spin20us   median      2391 ns/op  p95      2405  fallbacks 0
+seq-64k (1MiB)   per-thread-ring    median       935 ns/op  p95       965  fallbacks 0
+seq-64k (1MiB)   nowait-first       median       865 ns/op  p95       875  fallbacks 0
+rand-4k x256     direct             median       130 ns/op  p95       132  fallbacks 0
+rand-4k x256     reactor-park       median      3300 ns/op  p95      3487  fallbacks 0
+rand-4k x256     reactor-spin20us   median      2125 ns/op  p95      2469  fallbacks 0
+rand-4k x256     per-thread-ring    median       230 ns/op  p95       309  fallbacks 0
+rand-4k x256     nowait-first       median       142 ns/op  p95       146  fallbacks 0
+rw-64B x256      direct             median       687 ns/op  p95       689  fallbacks 0
+rw-64B x256      reactor-park       median      7995 ns/op  p95      8703  fallbacks 0
+rw-64B x256      reactor-spin20us   median      6123 ns/op  p95      8779  fallbacks 0
+rw-64B x256      per-thread-ring    median      3288 ns/op  p95      3802  fallbacks 0
+rw-64B x256      nowait-first       median      5456 ns/op  p95      6372  fallbacks 46080
+8thr seq-4k      direct             median        82 ns/op  p95        86
+8thr seq-4k      reactor-park       median       573 ns/op  p95       597
+8thr seq-4k      reactor-spin20us   median       374 ns/op  p95       428
+8thr seq-4k      per-thread-ring    median        78 ns/op  p95        87
+8thr seq-4k      nowait-first       median        83 ns/op  p95        84
+## same, reactor with SINGLE_ISSUER|DEFER_TASKRUN
+seq-4k (1MiB)    reactor-park       median      2363 ns/op  p95      2931  fallbacks 0
+seq-4k (1MiB)    reactor-spin20us   median      1747 ns/op  p95      2044  fallbacks 0
+seq-64k (1MiB)   reactor-park       median      2694 ns/op  p95      3192  fallbacks 0
+seq-64k (1MiB)   reactor-spin20us   median      2721 ns/op  p95      2844  fallbacks 0
+rand-4k x256     reactor-park       median      3273 ns/op  p95      3317  fallbacks 0
+rand-4k x256     reactor-spin20us   median      2182 ns/op  p95      2471  fallbacks 0
+rw-64B x256      reactor-park       median      7348 ns/op  p95      8413  fallbacks 0
+rw-64B x256      reactor-spin20us   median      5855 ns/op  p95      6665  fallbacks 0
+8thr seq-4k      reactor-park       median       566 ns/op  p95       576
+8thr seq-4k      reactor-spin20us   median       346 ns/op  p95       355
+## tmpfs (/dev/shm)
+seq-4k (1MiB)    direct             median       122 ns/op  p95       154  fallbacks 0
+seq-4k (1MiB)    reactor-park       median      4965 ns/op  p95      5978  fallbacks 0
+seq-4k (1MiB)    reactor-spin20us   median      4546 ns/op  p95      4809  fallbacks 0
+seq-4k (1MiB)    per-thread-ring    median      2654 ns/op  p95      3139  fallbacks 0
+seq-4k (1MiB)    nowait-first       median      4977 ns/op  p95      6187  fallbacks 46080
+seq-64k (1MiB)   direct             median      1126 ns/op  p95      1719  fallbacks 0
+seq-64k (1MiB)   reactor-park       median      4692 ns/op  p95      5535  fallbacks 0
+seq-64k (1MiB)   reactor-spin20us   median      4188 ns/op  p95      4535  fallbacks 0
+seq-64k (1MiB)   per-thread-ring    median      2702 ns/op  p95      5684  fallbacks 0
+seq-64k (1MiB)   nowait-first       median      6462 ns/op  p95      6761  fallbacks 2880
+rand-4k x256     direct             median       117 ns/op  p95       123  fallbacks 0
+rand-4k x256     reactor-park       median      5022 ns/op  p95      5659  fallbacks 0
+rand-4k x256     reactor-spin20us   median      4444 ns/op  p95      4730  fallbacks 0
+rand-4k x256     per-thread-ring    median      2374 ns/op  p95      2398  fallbacks 0
+rand-4k x256     nowait-first       median      5678 ns/op  p95      6474  fallbacks 46080
+rw-64B x256      direct             median       182 ns/op  p95       198  fallbacks 0
+rw-64B x256      reactor-park       median     10162 ns/op  p95     11915  fallbacks 0
+rw-64B x256      reactor-spin20us   median      8178 ns/op  p95      9686  fallbacks 0
+rw-64B x256      per-thread-ring    median      6394 ns/op  p95      6523  fallbacks 0
+rw-64B x256      nowait-first       median     10276 ns/op  p95     12119  fallbacks 92160
+8thr seq-4k      direct             median        31 ns/op  p95        48
+8thr seq-4k      reactor-park       median       764 ns/op  p95       797
+8thr seq-4k      reactor-spin20us   median       585 ns/op  p95       646
+8thr seq-4k      per-thread-ring    median       291 ns/op  p95       376
+8thr seq-4k      nowait-first       median       797 ns/op  p95       814
+## same, reactor with SINGLE_ISSUER|DEFER_TASKRUN
+seq-4k (1MiB)    reactor-park       median      5265 ns/op  p95      5731  fallbacks 0
+seq-4k (1MiB)    reactor-spin20us   median      3852 ns/op  p95      4351  fallbacks 0
+seq-64k (1MiB)   reactor-park       median      4516 ns/op  p95      5649  fallbacks 0
+seq-64k (1MiB)   reactor-spin20us   median      3940 ns/op  p95      4139  fallbacks 0
+rand-4k x256     reactor-park       median      5019 ns/op  p95      5695  fallbacks 0
+rand-4k x256     reactor-spin20us   median      3827 ns/op  p95      4480  fallbacks 0
+rw-64B x256      reactor-park       median     10438 ns/op  p95     11254  fallbacks 0
+rw-64B x256      reactor-spin20us   median      7872 ns/op  p95      8937  fallbacks 0
+8thr seq-4k      reactor-park       median       610 ns/op  p95       624
+8thr seq-4k      reactor-spin20us   median       477 ns/op  p95       604
