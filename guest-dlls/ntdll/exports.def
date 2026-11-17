@@ -128,6 +128,19 @@ NtSetInformationThread
 NtSetIoCompletion
 NtSetIoCompletionEx
 NtSetTimer
+NtSetTimer2
+NtSetTimerEx
+NtSetTimerResolution
+NtQueryTimer
+NtQueryTimerResolution
+NtCreateTimer2
+NtCancelTimer2
+RtlCreateTimerQueue
+RtlCreateTimer
+RtlUpdateTimer
+RtlDeleteTimer
+RtlDeleteTimerQueue
+RtlDeleteTimerQueueEx
 NtSetValueKey
 NtSignalAndWaitForSingleObject
 NtSuspendThread
@@ -556,6 +569,13 @@ ZwSetInformationThread = NtSetInformationThread
 ZwSetIoCompletion = NtSetIoCompletion
 ZwSetIoCompletionEx = NtSetIoCompletionEx
 ZwSetTimer = NtSetTimer
+ZwSetTimer2 = NtSetTimer2
+ZwSetTimerEx = NtSetTimerEx
+ZwSetTimerResolution = NtSetTimerResolution
+ZwQueryTimer = NtQueryTimer
+ZwQueryTimerResolution = NtQueryTimerResolution
+ZwCreateTimer2 = NtCreateTimer2
+ZwCancelTimer2 = NtCancelTimer2
 ZwSetValueKey = NtSetValueKey
 ZwSignalAndWaitForSingleObject = NtSignalAndWaitForSingleObject
 ZwSuspendThread = NtSuspendThread

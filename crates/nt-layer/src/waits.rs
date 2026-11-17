@@ -281,7 +281,7 @@ pub(crate) fn create(
             SyncParams::Semaphore { initial, maximum } => {
                 Some(ObjState::Semaphore { count: initial as u32, max: maximum as u32 })
             }
-            SyncParams::Timer { .. } => None,
+            SyncParams::Timer { .. } | SyncParams::Timer2 { .. } => None,
         };
         let g = fam.lock();
         if fam.lookup_name(&g, &units, ci).is_some() {
@@ -313,11 +313,15 @@ pub(crate) fn create(
         SyncParams::Semaphore { initial, maximum } => e.create_semaphore(initial as u32, maximum as u32),
         // A notification timer is a manual-reset event, a synchronization
         // timer an auto-reset one; both start unsignalled (D253).
-        SyncParams::Timer { notification } => e.create_event(notification, false),
+        SyncParams::Timer { notification } | SyncParams::Timer2 { notification } => e.create_event(notification, false),
     }
     .map_err(|_| NtStatus::INVALID_PARAMETER)?;
-    let timer = matches!(params, SyncParams::Timer { .. }).then(Default::default);
+    let timer = matches!(params, SyncParams::Timer { .. } | SyncParams::Timer2 { .. }).then(Default::default);
     let h = Arc::new(SyncHandle { kind, obj, name: name.clone(), timer });
+    // NtCreateTimer2's IRTimer (D345).
+    if matches!(params, SyncParams::Timer2 { .. }) {
+        crate::timers::mark_timer2(&h);
+    }
     let handle = b.handles.insert_entry(new_entry(Object::Sync(h.clone()), granted, attributes))?;
     if let Some(n) = &name
         && let Err(s) = b.names.insert(n, Named::Sync(h))

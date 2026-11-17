@@ -372,6 +372,14 @@ pub enum NtRequest {
     AlertThread {
         thread: Handle,
     },
+    /// `NtQueryTimerResolution(MaximumTime, MinimumTime, CurrentTime)`
+    /// (D345): three `ULONG` outputs, all required.
+    QueryTimerResolution {
+        minimum: GuestPtr<u32>,
+        maximum: GuestPtr<u32>,
+        current: GuestPtr<u32>,
+    },
+
     /// `NtResumeThread` (`resume`) and `NtSuspendThread`.
     SuspendResume {
         thread: Handle,
@@ -516,6 +524,11 @@ pub enum SyncParams {
     /// reset) or `SynchronizationTimer` (1, auto reset). A timer starts
     /// unsignalled and not set.
     Timer {
+        notification: bool,
+    },
+    /// `NtCreateTimer2`'s timer (D345): an `IRTimer`, which `NtSetTimer2`
+    /// and `NtCancelTimer2` take and `NtQueryTimer` refuses.
+    Timer2 {
         notification: bool,
     },
 }
@@ -1083,6 +1096,37 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         }
         Sysno::NtTerminateThread => Ok(NtRequest::TerminateThread { thread: Handle(a[0]), exit_status: a[1] as u32 }),
         Sysno::NtAlertThread => Ok(NtRequest::AlertThread { thread: Handle(a[0]) }),
+        Sysno::NtQueryTimerResolution => Ok(NtRequest::QueryTimerResolution {
+            minimum: out_ptr(a[0], 4)?,
+            maximum: out_ptr(a[1], 4)?,
+            current: out_ptr(a[2], 4)?,
+        }),
+        Sysno::NtCreateTimer2 => {
+            // (TimerHandle, Reserved1, ObjectAttributes, Attributes,
+            // DesiredAccess), D345 (timer probe run r1 t2-create-*): bit 31
+            // makes a notification timer, bits 2 and 3 (high resolution, no
+            // wake) are taken and ignored; unnamed only.
+            let handle_out = out_ptr(a[0], 8)?;
+            if a[1] != 0 {
+                return Err(NtStatus::INVALID_PARAMETER_2);
+            }
+            let object = match a[2] {
+                0 => None,
+                p => Some(read_object_attributes(mem, p)?),
+            };
+            if object.as_ref().is_some_and(|o| o.name.is_some()) {
+                return Err(NtStatus::INVALID_PARAMETER_3);
+            }
+            let attributes = a[3] as u32;
+            if attributes & 2 != 0 {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            if attributes & !(0x8000_000C) != 0 {
+                return Err(NtStatus::INVALID_PARAMETER_4);
+            }
+            let params = SyncParams::Timer2 { notification: attributes & 0x8000_0000 != 0 };
+            Ok(NtRequest::CreateSync { kind: SyncKind::Timer, handle_out, access: a[4] as u32, object, params })
+        }
         Sysno::NtResumeThread | Sysno::NtSuspendThread => Ok(NtRequest::SuspendResume {
             thread: Handle(a[0]),
             resume: nr == Sysno::NtResumeThread,

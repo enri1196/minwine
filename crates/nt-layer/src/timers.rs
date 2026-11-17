@@ -80,6 +80,8 @@ pub struct TimerState {
     /// Milliseconds; 0 for a single expiry.
     period: u32,
     apc: Option<TimerApc>,
+    /// An `IRTimer` of `NtCreateTimer2` (D345): kept across sets.
+    pub(crate) ir: bool,
 }
 
 /// `NtSetTimer`'s arguments, as the runtime passes them.
@@ -341,7 +343,7 @@ pub(crate) fn set(
         }
         None => b.timers.next_generation(),
     };
-    *st = TimerState { generation, armed: true, clock, due, period: req.period, apc };
+    *st = TimerState { generation, armed: true, clock, due, period: req.period, apc, ir: st.ir };
     drop(st);
     b.timers.heap(clock).push(Deadline { due, generation, target: Target::Nt(Arc::downgrade(&s)) });
     let status = if req.resume { NtStatus::TIMER_RESUME_IGNORED } else { NtStatus::SUCCESS };
@@ -369,6 +371,87 @@ pub(crate) fn cancel(b: &mut NtLayer, h: Handle) -> Result<bool, NtStatus> {
     st.apc = None;
     drop(st);
     b.engine.read_event(&s.obj).map(|(_, signaled)| signaled).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)
+}
+
+/// What `NtQueryTimer` reports (D345): `TimerBasicInformation`'s
+/// `RemainingTime` (100 ns) and `TimerState`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimerInfo {
+    pub remaining: i64,
+    pub signalled: bool,
+}
+
+/// `NtQueryTimer` (D345, timer probe run r1 query-*): `TIMER_QUERY_STATE`;
+/// an `IRTimer` is not a timer here. An armed timer's remaining time is its
+/// due time less now, on its clock; an unarmed one (never set, fired once
+/// or cancelled) reports minus the monotonic reading, as Windows reports
+/// minus its interrupt time.
+pub(crate) fn query(b: &mut NtLayer, h: Handle, now_mono: u64, now_real: u64) -> Result<TimerInfo, NtStatus> {
+    let s = sync_of(b, h, SyncKind::Timer, timer::QUERY_STATE)?;
+    let Some(t) = s.timer.as_ref() else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+    let st = lock(t);
+    if st.ir {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    let remaining = if st.armed {
+        let now = if st.clock == Clock::Monotonic { now_mono } else { now_real };
+        st.due as i64 - now as i64
+    } else {
+        -(now_mono as i64)
+    };
+    drop(st);
+    let signalled = b.engine.read_event(&s.obj).map(|(_, sig)| sig).map_err(|_| NtStatus::OBJECT_TYPE_MISMATCH)?;
+    Ok(TimerInfo { remaining, signalled })
+}
+
+/// `NtSetTimer2` and `NtCancelTimer2` take only an `IRTimer`, with
+/// `TIMER_MODIFY_STATE` (D345, run r1 t2-*).
+pub(crate) fn check_timer2(b: &NtLayer, h: Handle) -> Result<(), NtStatus> {
+    let s = timer_of(b, h)?;
+    let Some(t) = s.timer.as_ref() else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+    if !lock(t).ir {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    Ok(())
+}
+
+/// Mark a new timer an `IRTimer` (D345).
+pub(crate) fn mark_timer2(s: &SyncHandle) {
+    if let Some(t) = s.timer.as_ref() {
+        lock(t).ir = true;
+    }
+}
+
+/// Is `s` an `IRTimer`?
+pub(crate) fn is_timer2(s: &SyncHandle) -> bool {
+    s.timer.as_ref().is_some_and(|t| lock(t).ir)
+}
+
+/// `NtQueryTimerResolution`'s fixed values (D345, run r1 res-query): the
+/// coarsest and finest resolutions Windows reports, 100 ns units.
+pub const RESOLUTION_COARSEST: u32 = 156_250;
+pub const RESOLUTION_FINEST: u32 = 5_000;
+
+/// The process's `NtSetTimerResolution` request (D345): one request, not a
+/// count (run r1 res-*). The host's timers keep their own resolution:
+/// nothing here changes when anything fires.
+pub(crate) fn resolution(b: &NtLayer) -> u32 {
+    b.timer_resolution.map_or(RESOLUTION_COARSEST, |r| r.clamp(RESOLUTION_FINEST, RESOLUTION_COARSEST))
+}
+
+/// `NtSetTimerResolution`: set or release this process's request; the
+/// current resolution, also when releasing one never set
+/// (`STATUS_TIMER_RESOLUTION_NOT_SET`).
+pub(crate) fn set_resolution(b: &mut NtLayer, desired: u32, set: bool) -> (NtStatus, u32) {
+    let status = if set {
+        b.timer_resolution = Some(desired);
+        NtStatus::SUCCESS
+    } else if b.timer_resolution.take().is_some() {
+        NtStatus::SUCCESS
+    } else {
+        NtStatus::TIMER_RESOLUTION_NOT_SET
+    };
+    (status, resolution(b))
 }
 
 /// The earliest valid deadline per clock: (monotonic, realtime).
@@ -427,8 +510,18 @@ fn adopt_orphans(b: &mut NtLayer) {
         }
         drop(g);
         let clock = if arm.realtime { Clock::Realtime } else { Clock::Monotonic };
-        *lock(t) =
-            TimerState { generation: arm.generation, armed: true, clock, due: arm.due, period: arm.period, apc: None };
+        let mut st = lock(t);
+        let ir = st.ir;
+        *st = TimerState {
+            generation: arm.generation,
+            armed: true,
+            clock,
+            due: arm.due,
+            period: arm.period,
+            apc: None,
+            ir,
+        };
+        drop(st);
         b.timers.heap(clock).push(Deadline {
             due: arm.due,
             generation: arm.generation,

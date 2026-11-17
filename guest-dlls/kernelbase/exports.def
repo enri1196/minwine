@@ -66,6 +66,12 @@ CreateSemaphoreExW
 CreateSemaphoreW
 CreateThread
 CreateThreadpool
+CreateTimerQueue
+CreateTimerQueueTimer
+ChangeTimerQueueTimer
+DeleteTimerQueue
+DeleteTimerQueueEx
+DeleteTimerQueueTimer
 CreateThreadpoolCleanupGroup
 CreateThreadpoolIo
 CreateThreadpoolTimer

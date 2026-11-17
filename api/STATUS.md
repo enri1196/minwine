@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 460 | 100 | 241 | 2 | 868 | 0 | 27.5% |
+| api-ms-win-core-* | 1671 | 463 | 100 | 246 | 2 | 860 | 0 | 27.7% |
 | api-ms-win-crt-* | 2383 | 186 | 126 | 452 | 1 | 1618 | 0 | 7.8% |
-| kernel32.dll | 1669 | 469 | 115 | 119 | 2 | 964 | 0 | 28.1% |
-| ntdll.dll | 2522 | 392 | 28 | 167 | 0 | 1935 | 0 | 15.5% |
+| kernel32.dll | 1669 | 472 | 115 | 125 | 2 | 955 | 0 | 28.3% |
+| ntdll.dll | 2522 | 392 | 28 | 187 | 0 | 1915 | 0 | 15.5% |
 | ucrtbase.dll | 2387 | 186 | 126 | 452 | 1 | 1622 | 0 | 7.8% |
 | vcruntime140.dll | 71 | 12 | 1 | 4 | 0 | 54 | 0 | 16.9% |
-| **total** | 10703 | 1705 | 496 | 1435 | 6 | 7061 | 0 | 15.9% |
+| **total** | 10703 | 1711 | 496 | 1466 | 6 | 7024 | 0 | 16.0% |
 
 ### Core tier by target milestone
 
@@ -32,7 +32,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M9 | 290 | 4 | 0 | 0 | 0 | 286 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 22 | 0 | 0 | 0 | 0 | 22 |
-| later | 6187 | 87 | 0 | 284 | 0 | 5816 |
+| later | 6187 | 93 | 0 | 315 | 0 | 5779 |
 | wontfix | 955 | 4 | 8 | 6 | 0 | 937 |
 
 ## Later tier
@@ -90,7 +90,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-115 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+122 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -229,3 +229,10 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 136 | NtQueryOpenSubKeysEx | Broker | 4 |
 | 137 | MinwineQueryKeySecurity | Broker | 5 |
 | 138 | MinwineSetKeySecurity | Broker | 3 |
+| 139 | NtQueryTimer | Local | 5 |
+| 140 | NtSetTimerEx | Local | 4 |
+| 141 | NtQueryTimerResolution | Broker | 3 |
+| 142 | NtSetTimerResolution | Local | 3 |
+| 143 | NtCreateTimer2 | Broker | 5 |
+| 144 | NtSetTimer2 | Local | 4 |
+| 145 | NtCancelTimer2 | Local | 2 |

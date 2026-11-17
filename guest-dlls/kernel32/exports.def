@@ -83,6 +83,16 @@ CreateThreadpoolIo = kernelbase.CreateThreadpoolIo
 CreateThreadpoolTimer = kernelbase.CreateThreadpoolTimer
 CreateThreadpoolWait = kernelbase.CreateThreadpoolWait
 CreateThreadpoolWork = kernelbase.CreateThreadpoolWork
+CreateTimerQueue = kernelbase.CreateTimerQueue
+CreateTimerQueueTimer = kernelbase.CreateTimerQueueTimer
+ChangeTimerQueueTimer = kernelbase.ChangeTimerQueueTimer
+DeleteTimerQueue = kernelbase.DeleteTimerQueue
+DeleteTimerQueueEx = kernelbase.DeleteTimerQueueEx
+DeleteTimerQueueTimer = kernelbase.DeleteTimerQueueTimer
+; M9 Task 08 follow-up (D346): kernel32's own code, as on Windows.
+CreateWaitableTimerA
+CreateWaitableTimerExA
+OpenWaitableTimerA
 CreateWaitableTimerExW = kernelbase.CreateWaitableTimerExW
 CreateWaitableTimerW = kernelbase.CreateWaitableTimerW
 DeactivateActCtx = kernelbase.DeactivateActCtx

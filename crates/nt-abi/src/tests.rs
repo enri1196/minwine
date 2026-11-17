@@ -752,8 +752,8 @@ mod local_calls {
             Ok(LocalRequest::SetTimer { previous: Some(_), .. })
         ));
         // A negative period, before any pointer is looked at.
-        assert_eq!(d(Sysno::NtSetTimer, &[0x40, 0, 0, 0, 0, 0xFFFF_FFFF, 0]), Err(NtStatus::INVALID_PARAMETER));
-        assert_eq!(d(Sysno::NtSetTimer, &[0x40, BASE, 0, 0, 0, 0x8000_0000, 0]), Err(NtStatus::INVALID_PARAMETER));
+        assert_eq!(d(Sysno::NtSetTimer, &[0x40, 0, 0, 0, 0, 0xFFFF_FFFF, 0]), Err(NtStatus::INVALID_PARAMETER_6));
+        assert_eq!(d(Sysno::NtSetTimer, &[0x40, BASE, 0, 0, 0, 0x8000_0000, 0]), Err(NtStatus::INVALID_PARAMETER_6));
         // DueTime: required, ULONG-aligned, readable.
         assert_eq!(d(Sysno::NtSetTimer, &[0x40, 0, 0, 0, 0, 0, 0]), Err(NtStatus::ACCESS_VIOLATION));
         assert_eq!(d(Sysno::NtSetTimer, &[0x40, BASE + 2, 0, 0, 0, 0, 0]), Err(NtStatus::DATATYPE_MISALIGNMENT));
@@ -1206,4 +1206,71 @@ fn notify_change_directory_file_decodes() {
     // Wrong argument count.
     let short = RawCall::new(Sysno::NtNotifyChangeDirectoryFile, &[8, 0, 0, 0, IOSB, BUF, 16, 1]);
     assert!(d(short, &m).is_err());
+}
+
+/// D345 (Task 08 follow-up timer probe run r1): the new timer calls'
+/// argument checks, in the order Windows makes them.
+#[test]
+fn timer_follow_up_calls_check_their_arguments() {
+    use crate::local::{LocalRequest, decode};
+    let m = VecMemory::new();
+    const BASE: u64 = 0x10_0000;
+    m.map(BASE, 0x1000);
+    let d = |nr: Sysno, a: &[u64]| decode(&RawCall::new(nr, a), &m);
+    // NtQueryTimer: class, then length, then the buffer.
+    assert_eq!(d(Sysno::NtQueryTimer, &[0x40, 1, BASE, 16, 0]), Err(NtStatus::INVALID_INFO_CLASS));
+    for len in [0, 15, 17, 32] {
+        assert_eq!(d(Sysno::NtQueryTimer, &[0x40, 0, BASE, len, 0]), Err(NtStatus::INFO_LENGTH_MISMATCH));
+    }
+    assert_eq!(d(Sysno::NtQueryTimer, &[0x40, 0, BASE + 1, 16, 0]), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(d(Sysno::NtQueryTimer, &[0x40, 0, 0, 16, 0]), Err(NtStatus::ACCESS_VIOLATION));
+    assert!(matches!(
+        d(Sysno::NtQueryTimer, &[0x40, 0, BASE + 4, 16, 0]),
+        Ok(LocalRequest::QueryTimer { return_length: None, .. })
+    ));
+    // NtSetTimerEx: class, length, the info; a negative period; a WakeContext.
+    assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 1, 0, 0]), Err(NtStatus::INVALID_INFO_CLASS));
+    assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE, 47]), Err(NtStatus::INFO_LENGTH_MISMATCH));
+    assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, 0, 48]), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE + 1, 48]), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE + 0xFE0, 48]), Err(NtStatus::ACCESS_VIOLATION));
+    let mut info = [0u8; 48];
+    info[0..8].copy_from_slice(&(-10_000i64).to_le_bytes());
+    info[32..36].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+    m.write(BASE, &info).unwrap();
+    assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE, 48]), Err(NtStatus::INVALID_PARAMETER_3));
+    info[32..36].copy_from_slice(&50u32.to_le_bytes());
+    info[24..32].copy_from_slice(&(BASE + 0x100).to_le_bytes());
+    m.write(BASE, &info).unwrap();
+    m.write(BASE + 0x100, &[0; 8]).unwrap();
+    assert_eq!(d(Sysno::NtSetTimerEx, &[0x40, 0, BASE, 48]), Err(NtStatus::INVALID_PARAMETER));
+    m.write(BASE + 0x104, &1u32.to_le_bytes()).unwrap();
+    assert!(matches!(
+        d(Sysno::NtSetTimerEx, &[0x40, 0, BASE, 48]),
+        Ok(LocalRequest::SetTimerEx { due: -10_000, wake: true, period: 50, previous: None, .. })
+    ));
+    // NtSetTimer2: the due time is required; the parameters' version is 0.
+    assert_eq!(d(Sysno::NtSetTimer2, &[0x40, 0, 0, 0]), Err(NtStatus::INVALID_PARAMETER_2));
+    m.write(BASE + 0x200, &1u32.to_le_bytes()).unwrap();
+    assert_eq!(d(Sysno::NtSetTimer2, &[0x40, BASE, 0, BASE + 0x200]), Err(NtStatus::INVALID_PARAMETER_3));
+    m.write(BASE + 0x208, &(-5i64).to_le_bytes()).unwrap();
+    assert!(matches!(
+        d(Sysno::NtSetTimer2, &[0x40, BASE, BASE + 0x208, 0]),
+        Ok(LocalRequest::SetTimer2 { due: -10_000, period: 0, .. })
+    ));
+    // NtSetTimerResolution: the output is required.
+    assert_eq!(d(Sysno::NtSetTimerResolution, &[10_000, 1, 0]), Err(NtStatus::ACCESS_VIOLATION));
+    // The Broker calls.
+    let b = |nr: Sysno, a: &[u64]| crate::decode(&RawCall::new(nr, a), &m, &Limits::default());
+    assert_eq!(b(Sysno::NtQueryTimerResolution, &[BASE, 0, BASE + 8]), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(b(Sysno::NtCreateTimer2, &[0, 0, 0, 0, 0]), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(b(Sysno::NtCreateTimer2, &[BASE, 1, 0, 0, 0]), Err(NtStatus::INVALID_PARAMETER_2));
+    assert_eq!(b(Sysno::NtCreateTimer2, &[BASE, 0, 0, 2, 0]), Err(NtStatus::INVALID_PARAMETER));
+    for a in [1u64, 0x10, 0x20] {
+        assert_eq!(b(Sysno::NtCreateTimer2, &[BASE, 0, 0, a, 0]), Err(NtStatus::INVALID_PARAMETER_4));
+    }
+    assert!(matches!(
+        b(Sysno::NtCreateTimer2, &[BASE, 0, 0, 0x8000_000C, 0]),
+        Ok(NtRequest::CreateSync { params: SyncParams::Timer2 { notification: true }, .. })
+    ));
 }

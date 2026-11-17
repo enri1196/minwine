@@ -241,3 +241,59 @@ fn the_thread_ends_with_the_gateway_and_closes_its_descriptors() {
     assert!(t.elapsed() < Duration::from_secs(5), "woken and joined");
     assert!(descriptors.upgrade().is_none());
 }
+
+/// D345 (Task 08 follow-up timer probe run r1): NtQueryTimer's state and
+/// remaining time, its access and type checks, the IRTimer of
+/// NtCreateTimer2 and the resolution request.
+#[test]
+fn query_timer2_and_resolution_follow_run_r1() {
+    let p = P::new("query");
+    let s = p.scheduler();
+    let h = p.timer(true);
+    let (mono, real) = (monotonic_now(), realtime_now());
+    // Never set: minus the monotonic reading, not signalled.
+    let q = p.gw().with_nt_layer(|nt| nt.query_timer(h, mono, real)).unwrap();
+    assert_eq!((q.remaining, q.signalled), (-(mono as i64), false));
+    p.set(h, -5_000 * MS, 0);
+    let q = p.gw().with_nt_layer(|nt| nt.query_timer(h, monotonic_now(), realtime_now())).unwrap();
+    assert!(q.remaining > 4_000 * MS && q.remaining <= 5_000 * MS, "{}", q.remaining);
+    p.set(h, -MS, 0);
+    s.wake().unwrap();
+    assert_eq!(p.wait(h, LIMIT_MS, false), NtStatus(0));
+    let q = p.gw().with_nt_layer(|nt| nt.query_timer(h, monotonic_now(), realtime_now())).unwrap();
+    assert!(q.signalled && q.remaining < 0, "an expired one-shot is unarmed");
+    // Bad, pseudo and wrong-type handles.
+    let bad = p.gw().with_nt_layer(|nt| nt.query_timer(Handle(0x1234), mono, real));
+    assert_eq!(bad, Err(NtStatus::INVALID_HANDLE));
+    let pseudo = p.gw().with_nt_layer(|nt| nt.query_timer(Handle::CURRENT_PROCESS, mono, real));
+    assert_eq!(pseudo, Err(NtStatus::OBJECT_TYPE_MISMATCH));
+    // An IRTimer: NtSetTimer2's, not NtQueryTimer's.
+    let req = NtRequest::CreateSync {
+        kind: SyncKind::Timer,
+        handle_out: GuestPtr::new(0x1000),
+        access: timer::ALL_ACCESS,
+        object: None,
+        params: SyncParams::Timer2 { notification: false },
+    };
+    let t2 = match p.gw().with_nt_layer(|nt| nt.handle(&p.ctx, req)) {
+        NtReply::Handle { handle, .. } => handle,
+        r => panic!("{r:?}"),
+    };
+    assert_eq!(p.gw().with_nt_layer(|nt| nt.query_timer(t2, mono, real)), Err(NtStatus::OBJECT_TYPE_MISMATCH));
+    assert_eq!(p.gw().with_nt_layer(|nt| nt.check_timer2(t2)), Ok(()));
+    assert_eq!(p.gw().with_nt_layer(|nt| nt.check_timer2(h)), Err(NtStatus::OBJECT_TYPE_MISMATCH));
+    // NtSetTimer takes an IRTimer too (run r1 t2-ntsettimer-on-timer2); it
+    // stays one after the set.
+    p.set(t2, -MS, 0);
+    s.wake().unwrap();
+    assert_eq!(p.wait(t2, LIMIT_MS, false), NtStatus(0));
+    assert_eq!(p.gw().with_nt_layer(|nt| nt.check_timer2(t2)), Ok(()));
+    // The resolution: one request, released once; clamped to 0.5 ms..15.625 ms.
+    let r = |d, set| p.gw().with_nt_layer(|nt| nt.set_timer_resolution(d, set));
+    assert_eq!(r(10_000, false), (NtStatus::TIMER_RESOLUTION_NOT_SET, 156_250));
+    assert_eq!(r(10_000, true), (NtStatus::SUCCESS, 10_000));
+    assert_eq!(r(1, true), (NtStatus::SUCCESS, 5_000));
+    assert_eq!(r(100_000_000, true), (NtStatus::SUCCESS, 156_250));
+    assert_eq!(r(5_000, false), (NtStatus::SUCCESS, 156_250));
+    assert_eq!(r(5_000, false), (NtStatus::TIMER_RESOLUTION_NOT_SET, 156_250));
+}

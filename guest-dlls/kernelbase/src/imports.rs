@@ -148,6 +148,7 @@ ntdll! {
     fn NtQueueApcThread(thread: u64, routine: u64, a1: u64, a2: u64, a3: u64) -> u32;
     // M9 Task 08: waitable timers (D253).
     fn NtCreateTimer(handle: u64, access: u32, oa: u64, timer_type: u32) -> u32;
+    fn NtCreateTimer2(handle: u64, reserved: u64, oa: u64, attributes: u32, access: u32) -> u32;
     fn NtOpenTimer(handle: u64, access: u32, oa: u64) -> u32;
     fn NtSetTimer(handle: u64, due: u64, routine: u64, context: u64, resume: u8, period: i32, previous: u64) -> u32;
     fn NtCancelTimer(handle: u64, current: u64) -> u32;
@@ -189,6 +190,11 @@ ntdll! {
     fn TpAllocIoCompletion(out: u64, file: u64, callback: u64, context: u64, env: u64) -> u32;
     fn TpAllocCleanupGroup(out: u64) -> u32;
     fn TpSimpleTryPost(callback: u64, context: u64, env: u64) -> u32;
+    fn RtlCreateTimerQueue(out: u64) -> u32;
+    fn RtlCreateTimer(queue: u64, out: u64, callback: u64, context: u64, due: u32, period: u32, flags: u32) -> u32;
+    fn RtlUpdateTimer(queue: u64, timer: u64, due: u32, period: u32) -> u32;
+    fn RtlDeleteTimer(queue: u64, timer: u64, event: u64) -> u32;
+    fn RtlDeleteTimerQueueEx(queue: u64, event: u64) -> u32;
     fn TpCallbackMayRunLong(instance: u64) -> u32;
     fn TpSetWait(wait: u64, handle: u64, timeout: u64) -> ();
     fn TpWaitForWait(wait: u64, cancel: u32) -> ();

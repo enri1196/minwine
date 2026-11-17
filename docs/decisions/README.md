@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-344 entries: 333 active, 11 superseded.
+346 entries: 335 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -369,5 +369,7 @@ is in `claude.md`, section "Decisions".
 | D342 | M9 Task 25: display modes emulated per process, and compositor fullscreen | active | M9 | — | — | [D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md](D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md) |
 | D343 | M9 Task 25: system metrics, frames and SystemParametersInfo from native tables | active | M9 | — | — | [D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md](D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md) |
 | D344 | M9 Task 04 follow-up: window state, window text, parents and class longs | active | M9 | — | — | [D344-m9-task-04-follow-up-window-state-text-parents-and-class-longs.md](D344-m9-task-04-follow-up-window-state-text-parents-and-class-longs.md) |
+| D345 | M9 Task 08 follow-up: NtQueryTimer, NtSetTimerEx, the timer2 family and the timer resolution | active | M9 | — | — | [D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md](D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md) |
+| D346 | M9 Task 08 follow-up: the timer queues and the ANSI waitable timers | active | M9 | — | — | [D346-m9-task-08-follow-up-the-timer-queues-and-the-ansi-waitable-timers.md](D346-m9-task-08-follow-up-the-timer-queues-and-the-ansi-waitable-timers.md) |
 
 <!-- index:end -->

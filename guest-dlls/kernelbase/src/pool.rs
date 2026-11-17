@@ -259,3 +259,96 @@ pub extern "system" fn UnregisterWaitEx(r: u64, event: u64) -> u32 {
 pub extern "system" fn UnregisterWait(r: u64) -> u32 {
     UnregisterWaitEx(r, 0)
 }
+
+// ------------------------------------------------------------ timer queues (M9 Task 08 follow-up, D346)
+
+/// The process's default timer queue, made on first use (a NULL queue),
+/// as kernel32's is.
+static DEFAULT_QUEUE: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+fn default_queue() -> u64 {
+    use core::sync::atomic::Ordering;
+    let q = DEFAULT_QUEUE.load(Ordering::Acquire);
+    if q != 0 {
+        return q;
+    }
+    let mut made = 0u64;
+    if imports::RtlCreateTimerQueue(addr_of(&mut made)) != 0 {
+        return 0;
+    }
+    match DEFAULT_QUEUE.compare_exchange(0, made, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => made,
+        Err(other) => {
+            imports::RtlDeleteTimerQueueEx(made, 0);
+            other
+        }
+    }
+}
+
+/// A queue argument: NULL is the default queue.
+fn queue_of(q: u64) -> u64 {
+    if q == 0 { default_queue() } else { q }
+}
+
+/// `STATUS_PENDING` (a callback still runs) is FALSE with ERROR_IO_PENDING
+/// (timer probe run r1 qd-*); other failures their error.
+fn delete_result(s: u32) -> u32 {
+    if s == 0 { TRUE } else { base::fail(imports::RtlNtStatusToDosError(s)) }
+}
+
+/// `HANDLE CreateTimerQueue(void)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateTimerQueue() -> u64 {
+    let mut q = 0u64;
+    object(imports::RtlCreateTimerQueue(addr_of(&mut q)), q)
+}
+
+/// `BOOL CreateTimerQueueTimer(PHANDLE phNewTimer, HANDLE TimerQueue,
+/// WAITORTIMERCALLBACK Callback, PVOID Parameter, DWORD DueTime, DWORD
+/// Period, ULONG Flags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateTimerQueueTimer(
+    out: u64,
+    queue: u64,
+    callback: u64,
+    parameter: u64,
+    due: u32,
+    period: u32,
+    flags: u32,
+) -> u32 {
+    let q = queue_of(queue);
+    if q == 0 {
+        return base::fail(err::NOT_ENOUGH_MEMORY);
+    }
+    base::bool_of(imports::RtlCreateTimer(q, out, callback, parameter, due, period, flags))
+}
+
+/// `BOOL ChangeTimerQueueTimer(HANDLE TimerQueue, HANDLE Timer, ULONG
+/// DueTime, ULONG Period)`
+#[unsafe(no_mangle)]
+pub extern "system" fn ChangeTimerQueueTimer(queue: u64, timer: u64, due: u32, period: u32) -> u32 {
+    base::bool_of(imports::RtlUpdateTimer(queue_of(queue), timer, due, period))
+}
+
+/// `BOOL DeleteTimerQueueTimer(HANDLE TimerQueue, HANDLE Timer, HANDLE
+/// CompletionEvent)`
+#[unsafe(no_mangle)]
+pub extern "system" fn DeleteTimerQueueTimer(queue: u64, timer: u64, event: u64) -> u32 {
+    delete_result(imports::RtlDeleteTimer(queue_of(queue), timer, event))
+}
+
+/// `BOOL DeleteTimerQueueEx(HANDLE TimerQueue, HANDLE CompletionEvent)`: a
+/// NULL queue is ERROR_INVALID_HANDLE (run r2 q-delete-queue-ex-null).
+#[unsafe(no_mangle)]
+pub extern "system" fn DeleteTimerQueueEx(queue: u64, event: u64) -> u32 {
+    if queue == 0 {
+        return base::fail(err::INVALID_HANDLE);
+    }
+    delete_result(imports::RtlDeleteTimerQueueEx(queue, event))
+}
+
+/// `BOOL DeleteTimerQueue(HANDLE TimerQueue)`: the Ex form with no event.
+#[unsafe(no_mangle)]
+pub extern "system" fn DeleteTimerQueue(queue: u64) -> u32 {
+    DeleteTimerQueueEx(queue, 0)
+}

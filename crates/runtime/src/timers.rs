@@ -272,6 +272,76 @@ impl<H: Host> Runtime<H> {
         was
     }
 
+    /// Probe `len` bytes at `at` for writing, as Windows probes an output
+    /// before the call changes or reads anything.
+    fn probe_out(&self, at: u64, len: usize) -> Result<(), NtStatus> {
+        let v = self.mem.read_vec(at, len)?;
+        self.mem.write(at, &v).map_err(NtStatus::from)
+    }
+
+    /// `NtQueryTimer(TimerHandle, TimerBasicInformation, ...)` (D345): the
+    /// remaining time and the signal state; the 7 padding bytes are left as
+    /// they are (timer probe run r1 query-*), the return length is 16.
+    pub(crate) fn query_timer(&self, timer: Handle, buffer: GuestPtr<u8>, ret: Option<GuestPtr<u32>>) -> GateResult {
+        let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
+        if let Err(s) = self.probe_out(buffer.addr(), 16) {
+            return status(s);
+        }
+        if let Some(r) = ret
+            && let Err(s) = self.probe_out(r.addr(), 4)
+        {
+            return status(s);
+        }
+        let (_, ctx) = self.gateway();
+        let (mono, real) = (monotonic_now(), realtime_now());
+        let r = gateway.with_nt_layer(|nt| nt.serves(ctx.tid).then(|| nt.query_timer(timer, mono, real)));
+        match r {
+            None => completion(Completion::Park),
+            Some(Err(s)) => status(s),
+            Some(Ok(info)) => {
+                let mut b = info.remaining.to_le_bytes().to_vec();
+                b.push(u8::from(info.signalled));
+                let mut outputs = vec![Output::new(buffer.addr(), b)];
+                if let Some(r) = ret {
+                    outputs.push(Output::u32(r, 16));
+                }
+                reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, &*self.mem)
+            }
+        }
+    }
+
+    /// `NtSetTimer2(TimerHandle, DueTime, Period, Parameters)` (D345): an
+    /// `IRTimer` set as `NtSetTimer` sets a timer, with no APC; the period
+    /// (100 ns) rounds up to whole milliseconds, the scheduler's unit.
+    pub(crate) fn set_timer2(&self, timer: Handle, due: i64, period: u64) -> GateResult {
+        let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
+        if let Err(s) = gateway.with_nt_layer(|nt| nt.check_timer2(timer)) {
+            return status(s);
+        }
+        let ms = if period == 0 { 0 } else { u32::try_from(period.div_ceil(10_000)).unwrap_or(u32::MAX) };
+        self.set_timer(timer, due, 0, 0, false, ms, None)
+    }
+
+    /// `NtCancelTimer2(TimerHandle, Parameters)` (D345).
+    pub(crate) fn cancel_timer2(&self, timer: Handle) -> GateResult {
+        let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
+        if let Err(s) = gateway.with_nt_layer(|nt| nt.check_timer2(timer)) {
+            return status(s);
+        }
+        self.cancel_timer(timer, None)
+    }
+
+    /// `NtSetTimerResolution(DesiredTime, SetResolution, ActualTime)`
+    /// (D345): the output is probed before the request changes anything.
+    pub(crate) fn set_timer_resolution(&self, desired: u32, set: bool, current: GuestPtr<u32>) -> GateResult {
+        let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };
+        if let Err(s) = self.probe_out(current.addr(), 4) {
+            return status(s);
+        }
+        let (s, now) = gateway.with_nt_layer(|nt| nt.set_timer_resolution(desired, set));
+        reply(NtReply::Out { status: s, outputs: vec![Output::u32(current, now)] }, &*self.mem)
+    }
+
     /// `NtCancelTimer(TimerHandle, CurrentState)` (D253).
     pub(crate) fn cancel_timer(&self, timer: Handle, current: Option<GuestPtr<u8>>) -> GateResult {
         let Some(gateway) = &self.in_process else { return status(NtStatus::NOT_SUPPORTED) };

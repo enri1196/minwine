@@ -709,6 +709,16 @@ impl<H: Host> Runtime<H> {
                 self.set_timer(timer, due, routine, context, resume, period, previous)
             }
             LocalRequest::CancelTimer { timer, current } => self.cancel_timer(timer, current),
+            // M9 Task 08 follow-up (D345).
+            LocalRequest::QueryTimer { timer, buffer, return_length } => self.query_timer(timer, buffer, return_length),
+            LocalRequest::SetTimerEx { timer, due, routine, context, wake, period, previous } => {
+                self.set_timer(timer, due, routine, context, wake, period, previous)
+            }
+            LocalRequest::SetTimer2 { timer, due, period } => self.set_timer2(timer, due, period),
+            LocalRequest::CancelTimer2 { timer } => self.cancel_timer2(timer),
+            LocalRequest::SetTimerResolution { desired, set, current } => {
+                self.set_timer_resolution(desired, set, current)
+            }
             LocalRequest::Delay { alertable: _, interval } => {
                 if interval == 0 {
                     std::thread::yield_now();

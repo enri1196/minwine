@@ -315,6 +315,8 @@ pub struct NtLayer {
     names: waits::Names,
     /// The waitable timers' deadlines (D253).
     timers: timers::Timers,
+    /// The process's `NtSetTimerResolution` request (D345).
+    timer_resolution: Option<u32>,
     /// Pending read and write requests (D255).
     pending: pending::Requests,
     /// The executor of asynchronous file objects' requests (Task 10's
@@ -403,6 +405,7 @@ impl NtLayer {
             threads,
             names: waits::Names::default(),
             timers: timers::Timers::default(),
+            timer_resolution: None,
             pending: pending::Requests::new(pending::RequestLimits::default()),
 
             executor: None,
@@ -481,6 +484,23 @@ impl NtLayer {
     /// `NtCancelTimer` (D253): the signal state, which the cancel keeps.
     pub fn cancel_timer(&mut self, timer: Handle) -> Result<bool, NtStatus> {
         timers::cancel(self, timer)
+    }
+
+    /// `NtQueryTimer` (D345) at these clock readings.
+    pub fn query_timer(&mut self, timer: Handle, now_mono: u64, now_real: u64) -> Result<timers::TimerInfo, NtStatus> {
+        timers::query(self, timer, now_mono, now_real)
+    }
+
+    /// `NtSetTimerResolution` (D345): this process's request; the status
+    /// and the current resolution (100 ns).
+    pub fn set_timer_resolution(&mut self, desired: u32, set: bool) -> (NtStatus, u32) {
+        timers::set_resolution(self, desired, set)
+    }
+
+    /// `NtSetTimer2`'s and `NtCancelTimer2`'s object check (D345): an
+    /// `IRTimer` with `TIMER_MODIFY_STATE`.
+    pub fn check_timer2(&self, timer: Handle) -> Result<(), NtStatus> {
+        timers::check_timer2(self, timer)
     }
 
     /// The earliest armed timer deadline per clock, in 100 ns units:
@@ -1165,6 +1185,15 @@ impl NtLayer {
             NtRequest::AlertThread { thread } => {
                 threads::alert(self, ctx, thread).map(|()| NtReply::Status(NtStatus::SUCCESS))
             }
+            NtRequest::QueryTimerResolution { minimum, maximum, current } => Ok(NtReply::Out {
+                status: NtStatus::SUCCESS,
+                outputs: vec![
+                    Output::u32(minimum, timers::RESOLUTION_COARSEST),
+                    Output::u32(maximum, timers::RESOLUTION_FINEST),
+                    Output::u32(current, timers::resolution(self)),
+                ],
+            }),
+
             NtRequest::SuspendResume { thread, resume, previous } => {
                 process::suspend_resume(self, thread, resume, previous)
                     .unwrap_or_else(|| threads::suspend_resume(self, ctx, thread, resume, previous))

@@ -874,6 +874,58 @@ pub extern "system" fn NtCancelTimer(handle: u64, current: u64) -> u32 {
     call(Sysno::NtCancelTimer, &[handle, current])
 }
 
+/// `NTSTATUS NtQueryTimer(HANDLE TimerHandle, TIMER_INFORMATION_CLASS
+/// TimerInformationClass, PVOID TimerInformation, ULONG
+/// TimerInformationLength, PULONG ReturnLength)` (D345)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryTimer(handle: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {
+    call(Sysno::NtQueryTimer, &[handle, class as u64, info, length as u64, ret])
+}
+
+/// `NTSTATUS NtSetTimerEx(HANDLE TimerHandle, TIMER_SET_INFORMATION_CLASS
+/// TimerSetInformationClass, PVOID TimerSetInformation, ULONG
+/// TimerSetInformationLength)` (D345)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetTimerEx(handle: u64, class: u32, info: u64, length: u32) -> u32 {
+    call(Sysno::NtSetTimerEx, &[handle, class as u64, info, length as u64])
+}
+
+/// `NTSTATUS NtQueryTimerResolution(PULONG MaximumTime, PULONG MinimumTime,
+/// PULONG CurrentTime)` (D345)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryTimerResolution(minimum: u64, maximum: u64, current: u64) -> u32 {
+    call(Sysno::NtQueryTimerResolution, &[minimum, maximum, current])
+}
+
+/// `NTSTATUS NtSetTimerResolution(ULONG DesiredTime, BOOLEAN SetResolution,
+/// PULONG ActualTime)` (D345)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetTimerResolution(desired: u32, set: u8, current: u64) -> u32 {
+    call(Sysno::NtSetTimerResolution, &[desired as u64, set as u64, current])
+}
+
+/// `NTSTATUS NtCreateTimer2(PHANDLE TimerHandle, PVOID Reserved1,
+/// POBJECT_ATTRIBUTES ObjectAttributes, ULONG Attributes, ACCESS_MASK
+/// DesiredAccess)` (D345; the order native timer probe run r1 confirmed)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateTimer2(handle: u64, reserved: u64, oa: u64, attributes: u32, access: u32) -> u32 {
+    call(Sysno::NtCreateTimer2, &[handle, reserved, oa, attributes as u64, access as u64])
+}
+
+/// `NTSTATUS NtSetTimer2(HANDLE TimerHandle, PLARGE_INTEGER DueTime,
+/// PLARGE_INTEGER Period, PT2_SET_PARAMETERS Parameters)` (D345)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetTimer2(handle: u64, due: u64, period: u64, params: u64) -> u32 {
+    call(Sysno::NtSetTimer2, &[handle, due, period, params])
+}
+
+/// `NTSTATUS NtCancelTimer2(HANDLE TimerHandle, PT2_CANCEL_PARAMETERS
+/// Parameters)` (D345)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCancelTimer2(handle: u64, params: u64) -> u32 {
+    call(Sysno::NtCancelTimer2, &[handle, params])
+}
+
 /// `NTSTATUS NtQueueApcThread(HANDLE ThreadHandle, PPS_APC_ROUTINE ApcRoutine,
 /// PVOID ApcArgument1, PVOID ApcArgument2, PVOID ApcArgument3)` (D245)
 #[unsafe(no_mangle)]

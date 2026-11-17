@@ -1,0 +1,15 @@
+# M9 Task 08 follow-up (D345, D346): ANSI waitable timers, NtQueryTimer,
+# NtSetTimerEx, timer2, the timer resolution and the timer queues,
+# self-checking (tests/guest-progs/m9_timerqueue.c). The fixture runs the
+# native probe (m9_timer_probe.exe beside it) and compares each line with
+# the line of the same name native probe run r4 printed
+# (docs/m9-evidence/task08-timer-probe-r4-windows, run 44082599385), with
+# the rules in its header: a racy query skipped, the machine's resolution
+# compared by status, periodic callback counts within 2. No goldens.
+exe = m9_timerqueue.exe
+files = m9_timer_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display native-windows

@@ -183,6 +183,13 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 136 | NtQueryOpenSubKeysEx | Broker | 4 |
 | 137 | MinwineQueryKeySecurity | Broker | 5 |
 | 138 | MinwineSetKeySecurity | Broker | 3 |
+| 139 | NtQueryTimer | Local | 5 |
+| 140 | NtSetTimerEx | Local | 4 |
+| 141 | NtQueryTimerResolution | Broker | 3 |
+| 142 | NtSetTimerResolution | Local | 3 |
+| 143 | NtCreateTimer2 | Broker | 5 |
+| 144 | NtSetTimer2 | Local | 4 |
+| 145 | NtCancelTimer2 | Local | 2 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -1887,3 +1894,34 @@ Guest-visible details:
   ERROR_INVALID_PARAMETER (no child windows yet, Task 26).
 - **SetClassLongPtr(GCLP_MENUNAME)** passes a process-heap copy of a menu
   name string, which the class keeps.
+
+## M9 timer follow-up calls (D345, D346)
+
+Appended calls **139 `NtQueryTimer(TimerHandle, TimerInformationClass,
+TimerInformation, TimerInformationLength, ReturnLength)`** (`Local`, argc
+5), **140 `NtSetTimerEx(TimerHandle, TimerSetInformationClass,
+TimerSetInformation, TimerSetInformationLength)`** (`Local`, 4), **141
+`NtQueryTimerResolution(MaximumTime, MinimumTime, CurrentTime)`**
+(`Broker`, 3), **142 `NtSetTimerResolution(DesiredTime, SetResolution,
+ActualTime)`** (`Local`, 3: its output is probed before the request
+changes), **143 `NtCreateTimer2(TimerHandle, Reserved1, ObjectAttributes,
+Attributes, DesiredAccess)`** (`Broker`, 5), **144 `NtSetTimer2(TimerHandle,
+DueTime, Period, Parameters)`** (`Local`, 4) and **145
+`NtCancelTimer2(TimerHandle, Parameters)`** (`Local`, 2). ntdll exports all
+seven with their `Zw` forms, and the guest-only `RtlCreateTimerQueue`,
+`RtlCreateTimer`, `RtlUpdateTimer`, `RtlDeleteTimer`,
+`RtlDeleteTimerQueue` and `RtlDeleteTimerQueueEx` (D346). No other number
+or layout changes.
+
+- `TimerBasicInformation` is 16 bytes: `RemainingTime` (i64, 100 ns) and
+  `TimerState` (one byte); the 7 padding bytes are not written.
+- `TIMER_SET_COALESCABLE_TIMER_INFO` is 48 bytes: `DueTime` 0,
+  `TimerApcRoutine` 8, `TimerContext` 16, `WakeContext` 24, `Period` 32,
+  `TolerableDelay` 36, `PreviousState` 40.
+- An `IRTimer` (`NtCreateTimer2`, and `CreateWaitableTimerExW` with
+  `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` and no name) is a timer object
+  whose type name is `IRTimer`: `NtSetTimer2`/`NtCancelTimer2` need one,
+  `NtQueryTimer` refuses one, `NtSetTimer` takes one. `Attributes` bit 31
+  is a notification timer; bits 2 and 3 are accepted.
+- A timer queue and a queue timer are process-heap blocks of ntdll, not
+  handles.
