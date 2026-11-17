@@ -1,0 +1,8 @@
+probe il: ok
+probe location: ok
+probe idlist: ok
+probe path: ok
+probe nocom: ok
+probe item: ok
+probe item-virtual: ok
+m9 shell idlist: pass

@@ -1,0 +1,19 @@
+fresh exports: ok
+fresh known: ok
+fresh csidl: ok
+fresh redirect: ok
+fresh env: ok
+fresh persist: ok
+fresh pathw: ok
+fresh patha: ok
+fresh pathcch: ok
+existing exports: ok
+existing known: ok
+existing csidl: ok
+existing redirect: ok
+existing env: ok
+existing persist: ok
+existing pathw: ok
+existing patha: ok
+existing pathcch: ok
+m9 known folders: pass

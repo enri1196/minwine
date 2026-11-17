@@ -1,0 +1,10 @@
+
+OsName             : Microsoft Windows Server 2025 Datacenter
+OsVersion          : 10.0.26100
+OsBuildNumber      : 26100
+WindowsProductName : Windows Server 2025 Datacenter
+
+Environment.OSVersion: Microsoft Windows NT 10.0.26100.0
+ProcessorCount: 2
+runner: GitHub Actions 1000000317 win25-vs2026 20261103.298.1
+Get-Culture: en-US ; Get-TimeZone: UTC
