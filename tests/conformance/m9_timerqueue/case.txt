@@ -6,6 +6,8 @@
 # (docs/m9-evidence/task08-timer-probe-r4-windows, run 44082599385), with
 # the rules in its header: a racy query skipped, the machine's resolution
 # compared by status, periodic callback counts within 2. No goldens.
+# Native fixture run r1 (44140216844, from edf2216) passes: m9 timerqueue:
+# pass, exit 0 (docs/m9-evidence/task08-timerqueue-r1-windows).
 exe = m9_timerqueue.exe
 files = m9_timer_probe.exe
 since = M9
@@ -13,3 +15,4 @@ oracle = no
 timeout-seconds = 300
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task08-timerqueue-r1-windows
