@@ -42,6 +42,14 @@ typedef NTSTATUS(NTAPI *delay_fn)(BOOLEAN, PLARGE_INTEGER);
 #define NF(type, name) ((type)(void *)resolve(ntdll_, #name))
 #define KF(name) ((__typeof__(&name))(void *)resolve(k32_, #name))
 
+/// `body` with an exception caught: "observe <name>-exception <code>".
+#define GUARD(name, body)                                                                                              \
+    __try {                                                                                                            \
+        body;                                                                                                          \
+    } __except (EXCEPTION_EXECUTE_HANDLER) {                                                                           \
+        obs_hex(name, "exception", GetExceptionCode());                                                                \
+    }
+
 #define CreateTimerQueue(...) KF(CreateTimerQueue)(__VA_ARGS__)
 #define CreateTimerQueueTimer(...) KF(CreateTimerQueueTimer)(__VA_ARGS__)
 #define ChangeTimerQueueTimer(...) KF(ChangeTimerQueueTimer)(__VA_ARGS__)
@@ -666,17 +674,16 @@ static void family_queue(void) {
     obs("q-due0-count", "", c->count);
     DeleteTimerQueueTimer(q, d, INVALID_HANDLE_VALUE);
     // Bad arguments.
-    RE("q-create-null-callback", "", CreateTimerQueueTimer(&d, q, 0, c, 10, 0, 0));
-    if (GetLastError() == 0)
+    // A NULL callback, due in a minute and deleted at once.
+    d = 0;
+    RE("q-create-null-callback", "", CreateTimerQueueTimer(&d, q, 0, c, 60000, 0, 0));
+    if (d)
         DeleteTimerQueueTimer(q, d, INVALID_HANDLE_VALUE);
-    RE("q-create-bad-queue", "", CreateTimerQueueTimer(&d, (HANDLE)0x1234, cb_fn, c, 10, 0, 0));
     HANDLE ev = CreateEventW(0, TRUE, FALSE, 0);
-    RE("q-create-event-queue", "", CreateTimerQueueTimer(&d, ev, cb_fn, c, 10, 0, 0));
-    RE("q-delete-null-timer", "", DeleteTimerQueueTimer(q, 0, INVALID_HANDLE_VALUE));
-    RE("q-delete-queue-null", "", DeleteTimerQueue(0));
-    RE("q-delete-queue-ex-null", "", DeleteTimerQueueEx(0, INVALID_HANDLE_VALUE));
-    RE("q-delete-queue-ex-null-null", "", DeleteTimerQueueEx(0, 0));
-    RE("q-delete-queue-event", "", DeleteTimerQueueEx(ev, INVALID_HANDLE_VALUE));
+    GUARD("q-delete-null-timer", RE("q-delete-null-timer", "", DeleteTimerQueueTimer(q, 0, INVALID_HANDLE_VALUE)));
+    GUARD("q-delete-queue-null", RE("q-delete-queue-null", "", DeleteTimerQueue(0)));
+    GUARD("q-delete-queue-ex-null", RE("q-delete-queue-ex-null", "", DeleteTimerQueueEx(0, INVALID_HANDLE_VALUE)));
+    GUARD("q-delete-queue-ex-null-null", RE("q-delete-queue-ex-null-null", "", DeleteTimerQueueEx(0, 0)));
     // Deleting a queue with a pending timer: it never fires.
     c = &cbs[7];
     zero_cb(c);
@@ -695,8 +702,14 @@ static void family_queue(void) {
     ResetEvent(ev);
     RE("q-delete-queue-ex-event", "", DeleteTimerQueueEx(q5, ev));
     obs("q-delete-queue-ex-event-signalled", "", WaitForSingleObject(ev, 2000));
-    CloseHandle(ev);
     RE("q-delete-queue-final", "", DeleteTimerQueueEx(q, INVALID_HANDLE_VALUE));
+    // Queues that are not queues, last: an exception may leave a lock held.
+    d = 0;
+    GUARD("q-create-event-queue", RE("q-create-event-queue", "", CreateTimerQueueTimer(&d, ev, cb_fn, c, 60000, 0, 0)));
+    GUARD("q-delete-queue-event", RE("q-delete-queue-event", "", DeleteTimerQueueEx(ev, INVALID_HANDLE_VALUE)));
+    d = 0;
+    GUARD("q-create-bad-queue", RE("q-create-bad-queue", "", CreateTimerQueueTimer(&d, (HANDLE)0x1234, cb_fn, c, 60000, 0, 0)));
+    CloseHandle(ev);
 }
 
 static void family_queue_delete(void) {
@@ -848,7 +861,8 @@ static void family_queue_change(void) {
     obs("qc-wrong-queue-count", "", c->count);
     RE("qd-wrong-queue", "", DeleteTimerQueueTimer(q2, t, INVALID_HANDLE_VALUE));
     DeleteTimerQueueTimer(q, t, INVALID_HANDLE_VALUE);
-    RE("qc-null-timer", "", ChangeTimerQueueTimer(q, 0, 10, 0));
+    GUARD("qc-null-timer", RE("qc-null-timer", "", ChangeTimerQueueTimer(q, 0, 10, 0)));
+    GUARD("qc-null-queue-null-timer", RE("qc-null-queue-null-timer", "", ChangeTimerQueueTimer(0, 0, 10, 0)));
     DeleteTimerQueueEx(q2, INVALID_HANDLE_VALUE);
     DeleteTimerQueueEx(q, INVALID_HANDLE_VALUE);
 }
@@ -939,15 +953,10 @@ static void family_rtl(void) {
     NS("rtl-delete-running-event", "", dt(q, t, ev));
     obs("rtl-delete-running-event-signalled", "", WaitForSingleObject(ev, 2000));
     // Bad arguments.
-    NS("rtl-create-timer-null-queue", "", ct(0, &t, cb_fn, c, 5000, 0, 0));
-    if (t)
-        dt(0, t, INVALID_HANDLE_VALUE);
-    NS("rtl-delete-timer-null-timer", "", dt(q, 0, INVALID_HANDLE_VALUE));
-    NS("rtl-delete-timer-null-queue", "", dt(0, (HANDLE)0x1234, INVALID_HANDLE_VALUE));
-    NS("rtl-create-timer-bad-queue", "", ct((HANDLE)0x1234, &t, cb_fn, c, 5000, 0, 0));
-    NS("rtl-delete-queue-ex-null", "", NF(rtl_delete_queue_ex_fn, RtlDeleteTimerQueueEx)(0, INVALID_HANDLE_VALUE));
-    NS("rtl-delete-queue-null", "", NF(rtl_delete_queue_fn, RtlDeleteTimerQueue)(0));
-    NS("rtl-update-null-queue", "", NF(rtl_update_timer_fn, RtlUpdateTimer)(0, (HANDLE)0x1234, 1, 0));
+    GUARD("rtl-delete-timer-null-timer", NS("rtl-delete-timer-null-timer", "", dt(q, 0, INVALID_HANDLE_VALUE)));
+    GUARD("rtl-delete-queue-ex-null",
+          NS("rtl-delete-queue-ex-null", "", NF(rtl_delete_queue_ex_fn, RtlDeleteTimerQueueEx)(0, INVALID_HANDLE_VALUE)));
+    GUARD("rtl-delete-queue-null", NS("rtl-delete-queue-null", "", NF(rtl_delete_queue_fn, RtlDeleteTimerQueue)(0)));
     // Queue deletion forms.
     HANDLE q2 = 0;
     NF(rtl_create_queue_fn, RtlCreateTimerQueue)(&q2);
@@ -982,6 +991,17 @@ static void family_rtl(void) {
     obs("rtl-create-on-kernel32-queue-count", "", c->count);
     RE("k32-delete-rtl-timer", "", DeleteTimerQueueTimer(kq, t, INVALID_HANDLE_VALUE));
     RE("k32-delete-queue", "", DeleteTimerQueueEx(kq, INVALID_HANDLE_VALUE));
+    // Not queues, last: an exception may leave a lock held.
+    t = 0;
+    GUARD("rtl-create-timer-null-queue", NS("rtl-create-timer-null-queue", "", ct(0, &t, cb_fn, c, 60000, 0, 0)));
+    obs("rtl-create-timer-null-queue-handle", "", t != 0);
+    if (t)
+        GUARD("rtl-delete-null-queue-timer", NS("rtl-delete-null-queue-timer", "", dt(0, t, INVALID_HANDLE_VALUE)));
+    GUARD("rtl-update-null-queue",
+          NS("rtl-update-null-queue", "", NF(rtl_update_timer_fn, RtlUpdateTimer)(0, (HANDLE)0x1234, 1, 0)));
+    GUARD("rtl-delete-timer-null-queue", NS("rtl-delete-timer-null-queue", "", dt(0, (HANDLE)0x1234, INVALID_HANDLE_VALUE)));
+    t = 0;
+    GUARD("rtl-create-timer-bad-queue", NS("rtl-create-timer-bad-queue", "", ct((HANDLE)0x1234, &t, cb_fn, c, 60000, 0, 0)));
 }
 
 // ------------------------------------------------------------ timer2

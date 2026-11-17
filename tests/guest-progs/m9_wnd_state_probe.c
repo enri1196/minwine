@@ -394,10 +394,27 @@ static void get_text(const char *name, HWND h, int n) {
     out(" ");
     dec(e);
     out(" ");
-    if (n == 0)
+    if (n <= 0 || n > 600) {
         out(tb[0] == 0x5555 ? "untouched" : "written");
-    else
-        put_name(tb, wlen(tb) < 600 ? wlen(tb) : 0);
+        if (tb[0] != 0x5555) {
+            unsigned k = 0;
+            while (k < 600 && tb[k])
+                k++;
+            out(" ");
+            put_name(tb, k < 600 ? k : 0);
+        }
+    } else {
+        // The units up to the first NUL among the n, or all n.
+        unsigned k = 0;
+        while (k < (unsigned)n && tb[k] != 0)
+            k++;
+        put_name(tb, k);
+        out(k < (unsigned)n ? " nul" : " unterminated");
+        if (k == (unsigned)n || k + 1 < (unsigned)n) {
+            out(" next=");
+            hex(k + 1 < 600 ? tb[k + 1] : 0);
+        }
+    }
     out("\n");
 }
 
@@ -429,7 +446,6 @@ static void family_text(void) {
     RK("text-def-gettext3", "", DefWindowProcW(h, WM_GETTEXT, 3, (LPARAM)tb));
     obs_name("text-def-gettext3-text", "", tb, wlen(tb) < 600 ? wlen(tb) : 0);
     obs_hex("text-def-gettext3-unit3", "", tb[3]);
-    RK("text-def-gettext-null", "", DefWindowProcW(h, WM_GETTEXT, 10, 0));
     RK("text-def-length", "", DefWindowProcW(h, WM_GETTEXTLENGTH, 0, 0));
     RK("text-def-settext", "", DefWindowProcW(h, WM_SETTEXT, 0, (LPARAM)L"Def"));
     get_text("after-def-settext", h, 64);

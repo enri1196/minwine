@@ -182,7 +182,11 @@ static void family_local(void) {
     HANDLE nc = client(FALSE);
     RE("client-pid-null-out", "", GetNamedPipeClientProcessId(n, 0));
     RE("server-pid-null-out", "", GetNamedPipeServerProcessId(nc, 0));
-    RE("client-session-null-out", "", GetNamedPipeClientSessionId(n, 0));
+    __try {
+        RE("client-session-null-out", "", GetNamedPipeClientSessionId(n, 0));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        obs_hex("client-session-null-out", "exception", GetExceptionCode());
+    }
     CloseHandle(nc);
     CloseHandle(n);
 }
@@ -360,6 +364,28 @@ static void family_fsctl(void) {
     fsctl("null-in", s, FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE_, 0, 0, fout, 4);
     fsctl("pipe-attribute-client-pid", s, FSCTL_PIPE_GET_PIPE_ATTRIBUTE_, a_cpid, n, fout, 4);
     fsctl("handle-attribute-client-pid", s, FSCTL_PIPE_GET_HANDLE_ATTRIBUTE_, a_cpid, n, fout, 4);
+    fsctl("pipe-attribute-server-pid", s, FSCTL_PIPE_GET_PIPE_ATTRIBUTE_, a_spid, n, fout, 4);
+    fsctl("pipe-attribute-server-pid-on-client", c, FSCTL_PIPE_GET_PIPE_ATTRIBUTE_, a_spid, n, fout, 4);
+    fsctl("pipe-attribute-server-session", s, FSCTL_PIPE_GET_PIPE_ATTRIBUTE_, a_ssid, n, fout, 4);
+    fsctl("pipe-attribute-server-session-on-client", c, FSCTL_PIPE_GET_PIPE_ATTRIBUTE_, a_ssid, n, fout, 4);
+    fsctl("pipe-attribute-server-pid-nonul", c, FSCTL_PIPE_GET_PIPE_ATTRIBUTE_, a_spid, n - 1, fout, 4);
+    fsctl("pipe-attribute-server-pid-out3", c, FSCTL_PIPE_GET_PIPE_ATTRIBUTE_, a_spid, n, fout, 3);
+    fsctl("pipe-attribute-server-pid-out8", c, FSCTL_PIPE_GET_PIPE_ATTRIBUTE_, a_spid, n, fout, 8);
+    fsctl("pipe-attribute-bogus", c, FSCTL_PIPE_GET_PIPE_ATTRIBUTE_, "BogusAttribute", 15, fout, 4);
+    fsctl("handle-attribute-server-pid", c, FSCTL_PIPE_GET_HANDLE_ATTRIBUTE_, a_spid, n, fout, 4);
+    fsctl("connection-attribute-client-session-on-client", c, FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE_, a_csid, n, fout, 4);
+    // Before a client connects, and on an anonymous pipe.
+    make_name(41);
+    HANDLE lone = server(PIPE_TYPE_BYTE, 1);
+    fsctl("lone-client-pid", lone, FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE_, a_cpid, n, fout, 4);
+    fsctl("lone-server-pid", lone, FSCTL_PIPE_GET_PIPE_ATTRIBUTE_, a_spid, n, fout, 4);
+    CloseHandle(lone);
+    HANDLE r = 0, w = 0;
+    CreatePipe(&r, &w, 0, 0);
+    fsctl("anonymous-client-pid", r, FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE_, a_cpid, n, fout, 4);
+    fsctl("anonymous-server-pid", w, FSCTL_PIPE_GET_PIPE_ATTRIBUTE_, a_spid, n, fout, 4);
+    CloseHandle(r);
+    CloseHandle(w);
     CloseHandle(c);
     CloseHandle(s);
 }

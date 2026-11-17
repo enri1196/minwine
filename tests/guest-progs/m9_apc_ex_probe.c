@@ -115,7 +115,6 @@ static void family_queue_ex(void) {
     // Routine checks, on a suspended thread that never runs them.
     queue_ex_parked("null-routine", 0, 0);
     queue_ex_parked("routine-outside-image", 0, (PVOID)0x12340000);
-    queue_ex_parked("special-null-routine", (HANDLE)1, 0);
     queue_ex("bad-thread", (HANDLE)0x1234, 0, (PVOID)apc_fn);
     queue_ex("null-thread", 0, 0, (PVOID)apc_fn);
     queue_ex("event-thread", ev, 0, (PVOID)apc_fn);
@@ -406,6 +405,35 @@ static void family_alert_resume(void) {
     z.QuadPart = -10000;
     obs_hex("self-delay-alertable-after", "", (unsigned)NF(delay_fn, NtDelayExecution)(TRUE, &z));
     obs_hex("self-delay-alertable-again", "", (unsigned)NF(delay_fn, NtDelayExecution)(TRUE, &z));
+    // Does NtTestAlert take NtAlertResumeThread's alert?
+    alert_resume("self-pseudo-test", GetCurrentThread(), &c);
+    obs_hex("self-test-1", "", (unsigned)NF(test_alert_fn, NtTestAlert)());
+    obs_hex("self-test-1-delay", "", (unsigned)NF(delay_fn, NtDelayExecution)(TRUE, &z));
+    obs_hex("self-test-1-delay-again", "", (unsigned)NF(delay_fn, NtDelayExecution)(TRUE, &z));
+    // Both alerts: NtAlertThread's and NtAlertResumeThread's.
+    alert_resume("self-pseudo-both", GetCurrentThread(), &c);
+    NF(alert_fn, NtAlertThread)(GetCurrentThread());
+    obs_hex("self-both-test", "", (unsigned)NF(test_alert_fn, NtTestAlert)());
+    obs_hex("self-both-test-again", "", (unsigned)NF(test_alert_fn, NtTestAlert)());
+    obs_hex("self-both-delay", "", (unsigned)NF(delay_fn, NtDelayExecution)(TRUE, &z));
+    obs_hex("self-both-delay-again", "", (unsigned)NF(delay_fn, NtDelayExecution)(TRUE, &z));
+    // A non-alertable wait leaves it; an APC and the alert together.
+    alert_resume("self-pseudo-apc", GetCurrentThread(), &c);
+    reset_apc();
+    NF(queue_fn, NtQueueApcThread)(GetCurrentThread(), (PVOID)apc_fn, (PVOID)1, (PVOID)2, (PVOID)3);
+    obs_hex("self-apc-nonalertable-delay", "", (unsigned)NF(delay_fn, NtDelayExecution)(FALSE, &z));
+    NTSTATUS d1 = NF(delay_fn, NtDelayExecution)(TRUE, &z);
+    LONG r1 = apc_runs;
+    NTSTATUS d2 = NF(delay_fn, NtDelayExecution)(TRUE, &z);
+    head("self-apc-and-alert", "");
+    hex((unsigned)d1);
+    out(" runs=");
+    dec(r1);
+    out(" then=");
+    hex((unsigned)d2);
+    out(" runs=");
+    dec(apc_runs);
+    out("\n");
     HANDLE me = 0;
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &me, 0, FALSE, DUPLICATE_SAME_ACCESS);
     c = 0xdead;

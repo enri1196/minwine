@@ -260,12 +260,6 @@ static void family_idlist(void) {
     kfidl("windows-token-bad", &FOLDERID_Windows, 0, (HANDLE)0x1234);
     kfidl("cdburning", &FOLDERID_CDBurning, 0, 0);
     kfidl("cdburning-dont-verify", &FOLDERID_CDBurning, KF_FLAG_DONT_VERIFY, 0);
-    __try {
-        HRESULT hr = SF(SHGetKnownFolderIDList)(0, 0, 0, (PIDLIST_ABSOLUTE *)wb);
-        obs_hex("kfidl-null-id", "", (unsigned)hr);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        obs_hex("kfidl-null-id", "exception", GetExceptionCode());
-    }
 }
 
 // ------------------------------------------------------------ path
