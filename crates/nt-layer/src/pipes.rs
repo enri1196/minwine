@@ -131,6 +131,7 @@ pub(crate) fn create(b: &mut NtLayer, cp: CreateNamedPipe) -> Result<NtReply, Nt
         client: Mutex::new(None),
         instance: crate::handles::next_pipe_instance(),
         named: None,
+        ids: crate::handles::PipeIds { server: b.process_id() as u32, client: b.process_id() as u32 },
     };
     let (r, w) = sys::pipe::create(state.flow_quota()).map_err(|e| match e.raw_os_error() {
         Some(23 | 24) => NtStatus::TOO_MANY_OPENED_FILES,
@@ -240,6 +241,7 @@ fn open_client(b: &mut NtLayer, server: &Arc<FileObject>, cf: &CreateFile, acces
         client: Mutex::new(None),
         instance: p.instance,
         named: None,
+        ids: p.ids,
     };
     let object = match new_end(b, std::fs::File::from(fd), cf.options, access, cf.share_access, state) {
         Ok(o) => o,
@@ -604,9 +606,17 @@ pub(crate) fn fs_control(
     notify: nt_abi::IoNotify,
     io_status: guest_mem::GuestPtr<IoStatusBlock>,
     code: u32,
+    input: &[u8],
     output: guest_mem::GuestPtr<u8>,
     output_length: u32,
 ) -> Result<NtReply, NtStatus> {
+    let attribute = matches!(
+        code,
+        pipe::FSCTL_PIPE_GET_PIPE_ATTRIBUTE
+            | pipe::FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE
+            | pipe::FSCTL_PIPE_GET_HANDLE_ATTRIBUTE
+            | pipe::FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE
+    );
     if notify.event != Handle::NULL || notify.apc_routine != 0 {
         return Err(NtStatus::NOT_IMPLEMENTED);
     }
@@ -618,7 +628,7 @@ pub(crate) fn fs_control(
     let f = match &object {
         Object::File(f) if f.pipe.is_some() => f.clone(),
         Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => {
-            return Err(if matches!(code, pipe::FSCTL_PIPE_PEEK | pipe::FSCTL_PIPE_DISCONNECT) {
+            return Err(if attribute || matches!(code, pipe::FSCTL_PIPE_PEEK | pipe::FSCTL_PIPE_DISCONNECT) {
                 NtStatus::INVALID_DEVICE_REQUEST
             } else {
                 NtStatus::NOT_IMPLEMENTED
@@ -627,6 +637,15 @@ pub(crate) fn fs_control(
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     };
     let p = f.pipe.as_ref().expect("a pipe end");
+    if attribute {
+        // A refusal completes the request too: the IO_STATUS_BLOCK holds it
+        // (npipe-id probe run r2, fsctl-*-on-client).
+        return Ok(match attribute_of(&f, p, code, input, output_length) {
+            Ok(Some(v)) => NtReply::io_data(NtStatus::SUCCESS, output, v.to_le_bytes().to_vec(), io_status),
+            Ok(None) => NtReply::io(NtStatus::SUCCESS, 0, io_status),
+            Err(s) => NtReply::io(s, 0, io_status),
+        });
+    }
     if code == pipe::FSCTL_PIPE_DISCONNECT {
         // A client end, or an anonymous end: an illegal function (observed
         // for a named client, default for an anonymous end).
@@ -667,6 +686,49 @@ pub(crate) fn fs_control(
     };
     out.extend(data);
     Ok(NtReply::io_data(status, output, out, io_status))
+}
+
+/// The pipe attribute requests (D347, Task 15 follow-up npipe-id probe runs
+/// r1 and r2): the name must end with its NUL (else
+/// `STATUS_INVALID_PARAMETER`) and is matched exactly; the output takes the
+/// 4-byte value (`STATUS_BUFFER_TOO_SMALL` below that). The connection
+/// attribute knows `ClientProcessId` and `ClientSessionId`
+/// (`STATUS_NOT_FOUND` with no client connected); the pipe attribute is
+/// `STATUS_ACCESS_DENIED` to a program, as Windows answers it, and the
+/// handle attribute knows no name. The pipe attribute answers the
+/// connection attributes' names with success and nothing (run r1/r2
+/// fsctl-pipe-attribute-client-pid). The server's ids come by minwine's
+/// private request. The session is 0, the PEB's.
+fn attribute_of(
+    f: &FileObject,
+    p: &PipeState,
+    code: u32,
+    input: &[u8],
+    output_length: u32,
+) -> Result<Option<u32>, NtStatus> {
+    let Some((&0, name)) = input.split_last() else { return Err(NtStatus::INVALID_PARAMETER) };
+    if code == pipe::FSCTL_PIPE_GET_PIPE_ATTRIBUTE {
+        return match name {
+            b"ClientProcessId" | b"ClientSessionId" => Ok(None),
+            _ => Err(NtStatus::ACCESS_DENIED),
+        };
+    }
+    let (server, client) = match &p.named {
+        Some(ne) => crate::named::connection_ids(f, ne, p.ids),
+        None => ((p.ids.server != 0).then_some(p.ids.server), (p.ids.client != 0).then_some(p.ids.client)),
+    };
+    let (id, session) = match (code, name) {
+        (pipe::FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE, b"ClientProcessId") => (client, false),
+        (pipe::FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE, b"ClientSessionId") => (client, true),
+        (pipe::FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE, b"ServerProcessId") => (server, false),
+        (pipe::FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE, b"ServerSessionId") => (server, true),
+        _ => return Err(NtStatus::NOT_FOUND),
+    };
+    if output_length < 4 {
+        return Err(NtStatus::BUFFER_TOO_SMALL);
+    }
+    let id = id.ok_or(NtStatus::NOT_FOUND)?;
+    Ok(Some(if session { 0 } else { id }))
 }
 
 /// A read that never blocks (D284): `None` when it has to wait. The

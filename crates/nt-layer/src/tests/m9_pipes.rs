@@ -664,3 +664,53 @@ fn an_asynchronous_request_that_cannot_begin_fails_at_once() {
     assert!(t.iosb_untouched());
     assert_eq!(fake.jobs.lock().unwrap().len(), 1, "no new job");
 }
+
+/// D347 (Task 15 follow-up npipe-id probe runs r1/r2): the pipe attribute
+/// requests on an anonymous pipe: names with their NUL, exact, 4 bytes out;
+/// the pipe attribute refused; refusals written to the IO_STATUS_BLOCK;
+/// other objects.
+#[test]
+fn pipe_attribute_requests_follow_run_r2() {
+    let mut t = T::new("pipe-ids");
+    let (r, w) = t.anon(Create::default());
+    let attr = |t: &mut T, h: Handle, code: u32, name: &[u8], out: u64| {
+        t.m.write(BUF + 0x8000, name).unwrap();
+        t.mark_iosb();
+        t.call(RawCall::new(
+            Sysno::NtFsControlFile,
+            &[h.0, 0, 0, 0, IOSB, code as u64, BUF + 0x8000, name.len() as u64, BUF, out],
+        ))
+    };
+    let pid = t.b.process_id() as u32;
+    for h in [r, w] {
+        assert_eq!(
+            attr(&mut t, h, pipe::FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE, b"ClientProcessId\0", 8),
+            NtStatus::SUCCESS
+        );
+        assert_eq!((t.info(), t.m.read_u32(BUF).unwrap()), (4, pid));
+        assert_eq!(
+            attr(&mut t, h, pipe::FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE, b"ServerProcessId\0", 4),
+            NtStatus::SUCCESS
+        );
+        assert_eq!(t.m.read_u32(BUF).unwrap(), pid);
+        assert_eq!(
+            attr(&mut t, h, pipe::FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE, b"ClientSessionId\0", 4),
+            NtStatus::SUCCESS
+        );
+        assert_eq!(t.m.read_u32(BUF).unwrap(), 0, "the PEB's session");
+    }
+    let c = pipe::FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE;
+    assert_eq!(attr(&mut t, r, c, b"ClientProcessId", 4), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.m.read_u32(IOSB).unwrap(), NtStatus::INVALID_PARAMETER.to_raw(), "the refusal completes the block");
+    assert_eq!(attr(&mut t, r, c, b"", 4), NtStatus::INVALID_PARAMETER);
+    assert_eq!(attr(&mut t, r, c, b"clientprocessid\0", 4), NtStatus::NOT_FOUND);
+    assert_eq!(attr(&mut t, r, c, b"ServerProcessId\0", 4), NtStatus::NOT_FOUND);
+    assert_eq!(attr(&mut t, r, c, b"ClientProcessId\0", 3), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(attr(&mut t, r, pipe::FSCTL_PIPE_GET_PIPE_ATTRIBUTE, b"ServerProcessId\0", 4), NtStatus::ACCESS_DENIED);
+    assert_eq!(attr(&mut t, r, pipe::FSCTL_PIPE_GET_PIPE_ATTRIBUTE, b"ClientProcessId\0", 4), NtStatus::SUCCESS);
+    assert_eq!(t.info(), 0);
+    assert_eq!(attr(&mut t, r, pipe::FSCTL_PIPE_GET_HANDLE_ATTRIBUTE, b"ClientProcessId\0", 4), NtStatus::NOT_FOUND);
+    // Not a pipe: a bad handle, a pseudo handle.
+    assert_eq!(attr(&mut t, Handle(0x7770), c, b"ClientProcessId\0", 4), NtStatus::INVALID_HANDLE);
+    assert_eq!(attr(&mut t, Handle::CURRENT_PROCESS, c, b"ClientProcessId\0", 4), NtStatus::OBJECT_TYPE_MISMATCH);
+}

@@ -1148,8 +1148,8 @@ impl NtLayer {
             NtRequest::CancelIoFileEx { file, request, io_status } => files::cancel_io(self, file, request, io_status),
             NtRequest::CancelIoFile { file, io_status } => files::cancel_io_thread(self, ctx, file, io_status),
             NtRequest::CreateNamedPipeFile(cp) => pipes::create(self, cp),
-            NtRequest::FsControlFile { file, notify, io_status, code, output, output_length, .. } => {
-                pipes::fs_control(self, file, notify, io_status, code, output, output_length)
+            NtRequest::FsControlFile { file, notify, io_status, code, input, output, output_length } => {
+                pipes::fs_control(self, file, notify, io_status, code, &input, output, output_length)
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
                 process::query(self, process, class, length, buffer.addr())

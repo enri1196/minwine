@@ -95,6 +95,19 @@ pub struct PipeState {
     pub instance: u64,
     /// A named pipe end (D284); `None` for an anonymous one.
     pub named: Option<crate::named::NamedEnd>,
+    /// The Windows process ids of the instance's server and client ends as
+    /// this end knows them (D347): an anonymous pipe's creator for both; a
+    /// named server end its own (the client's is in the pipe's record); a
+    /// named client end the server's (read at the connection) and its own.
+    /// 0 is unknown (an end received from another process).
+    pub ids: PipeIds,
+}
+
+/// [`PipeState::ids`] (D347).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PipeIds {
+    pub server: u32,
+    pub client: u32,
 }
 
 /// A new pipe instance id: a process-wide counter (D283).

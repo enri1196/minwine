@@ -312,6 +312,16 @@ pub mod pipe {
     pub const FSCTL_PIPE_LISTEN: u32 = 0x0011_0008;
     pub const FSCTL_PIPE_WAIT: u32 = 0x0011_0018;
     pub const FSCTL_PIPE_TRANSCEIVE: u32 = 0x0011_C017;
+    /// `FSCTL_PIPE_GET_PIPE_ATTRIBUTE`, `_GET_CONNECTION_ATTRIBUTE`,
+    /// `_GET_HANDLE_ATTRIBUTE` (D347): an attribute name, NUL included, in.
+    pub const FSCTL_PIPE_GET_PIPE_ATTRIBUTE: u32 = 0x0011_002C;
+    pub const FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE: u32 = 0x0011_0030;
+    pub const FSCTL_PIPE_GET_HANDLE_ATTRIBUTE: u32 = 0x0011_0038;
+    /// minwine's private request for the server end's ids (function 0x800,
+    /// METHOD_BUFFERED, FILE_ANY_ACCESS; D347, `docs/abi.md`): the names
+    /// `ServerProcessId` and `ServerSessionId`, as the connection
+    /// attribute's.
+    pub const FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE: u32 = 0x0011_2000;
     /// `FILE_PIPE_WAIT_FOR_BUFFER`'s fixed part: Timeout (i64), NameLength
     /// (bytes, u32), TimeoutSpecified (u8), a pad byte; the name follows.
     pub const WAIT_HEADER: usize = 14;

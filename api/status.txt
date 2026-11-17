@@ -2901,3 +2901,9 @@ kernelbase.dll DeleteTimerQueueEx                  partial  tests=conformance:m9
 kernel32.dll CreateWaitableTimerA                  tested   tests=conformance:m9_timerqueue   # kernel32's own code, as on Windows; the name through the ANSI code page (D346)
 kernel32.dll CreateWaitableTimerExA                tested   tests=conformance:m9_timerqueue   # kernel32's own code, as on Windows; the name through the ANSI code page (D346)
 kernel32.dll OpenWaitableTimerA                    tested   tests=conformance:m9_timerqueue   # kernel32's own code, as on Windows; the name through the ANSI code page (D346)
+
+# M9 Task 15 follow-up (D347): named-pipe ids; kernel32's own code, as on Windows.
+kernel32.dll GetNamedPipeClientProcessId           partial  tests=conformance:m9_npipe_id,nt_layer::tests::m9_pipes   # an end received from another process does not know the ids (D347)
+kernel32.dll GetNamedPipeServerProcessId           partial  tests=conformance:m9_npipe_id,nt_layer::tests::m9_pipes   # through minwine's private FSCTL (D347)
+kernel32.dll GetNamedPipeClientSessionId           partial  tests=conformance:m9_npipe_id,nt_layer::tests::m9_pipes   # the session is 0, the PEB's; Windows' is the logon session (D347)
+kernel32.dll GetNamedPipeServerSessionId           partial  tests=conformance:m9_npipe_id,nt_layer::tests::m9_pipes   # the session is 0, the PEB's (D347)

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-346 entries: 335 active, 11 superseded.
+347 entries: 336 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -371,5 +371,6 @@ is in `claude.md`, section "Decisions".
 | D344 | M9 Task 04 follow-up: window state, window text, parents and class longs | active | M9 | — | — | [D344-m9-task-04-follow-up-window-state-text-parents-and-class-longs.md](D344-m9-task-04-follow-up-window-state-text-parents-and-class-longs.md) |
 | D345 | M9 Task 08 follow-up: NtQueryTimer, NtSetTimerEx, the timer2 family and the timer resolution | active | M9 | — | — | [D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md](D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md) |
 | D346 | M9 Task 08 follow-up: the timer queues and the ANSI waitable timers | active | M9 | — | — | [D346-m9-task-08-follow-up-the-timer-queues-and-the-ansi-waitable-timers.md](D346-m9-task-08-follow-up-the-timer-queues-and-the-ansi-waitable-timers.md) |
+| D347 | M9 Task 15 follow-up: named-pipe client and server ids | active | M9 | — | — | [D347-m9-task-15-follow-up-named-pipe-client-and-server-ids.md](D347-m9-task-15-follow-up-named-pipe-client-and-server-ids.md) |
 
 <!-- index:end -->

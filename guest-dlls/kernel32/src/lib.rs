@@ -1,7 +1,8 @@
 //! Our kernel32.dll: forwarders to kernelbase, declared in `exports.def`,
 //! and the functions Windows implements in kernel32 itself rather than in
 //! kernelbase: the ANSI waitable-timer functions (M9 Task 08 follow-up,
-//! D346; timer probe run r1: kernelbase does not export them).
+//! D346; timer probe run r1: kernelbase does not export them) and the named
+//! pipe identity functions (M9 Task 15 follow-up, D347).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -85,4 +86,75 @@ pub extern "system" fn OpenWaitableTimerA(access: u32, inherit: u32, name: u64) 
         return 0;
     }
     with_wide(name, |w| imports::OpenWaitableTimerW(access, inherit, w))
+}
+
+// ------------------------------------------------------------ named-pipe ids (D347)
+
+/// `FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE` and minwine's private server
+/// attribute request (`docs/abi.md`).
+const FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE: u32 = 0x0011_0030;
+const FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE: u32 = 0x0011_2000;
+
+/// One attribute (`name` with its NUL) of pipe `h` into the 4 bytes at
+/// `out` (`out_len` 0 for a NULL output, which is ERROR_INSUFFICIENT_BUFFER,
+/// npipe-id probe run r2 client-pid-null-out); TRUE or FALSE with the error.
+fn attribute(h: u64, code: u32, name: &[u8], out: u64, out_len: u32) -> u32 {
+    let mut iosb = [0u64; 2];
+    let s = imports::NtFsControlFile(
+        h,
+        0,
+        0,
+        0,
+        ptr::addr_of(&mut iosb),
+        code,
+        name.as_ptr() as u64,
+        name.len() as u32,
+        out,
+        out_len,
+    );
+    if s != 0 {
+        imports::SetLastError(imports::RtlNtStatusToDosError(s));
+        return 0;
+    }
+    1
+}
+
+/// A process id: straight into the caller's ULONG.
+fn pid(h: u64, code: u32, name: &[u8], out: u64) -> u32 {
+    attribute(h, code, name, out, if out == 0 { 0 } else { 4 })
+}
+
+/// A session id: through a local, then written (a NULL output faults, run
+/// r2 client-session-null-out).
+fn session(h: u64, code: u32, name: &[u8], out: u64) -> u32 {
+    let mut v = 0u32;
+    if attribute(h, code, name, ptr::addr_of(&mut v), 4) == 0 {
+        return 0;
+    }
+    ptr::write_u32(out, v);
+    1
+}
+
+/// `BOOL GetNamedPipeClientProcessId(HANDLE Pipe, PULONG ClientProcessId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNamedPipeClientProcessId(h: u64, out: u64) -> u32 {
+    pid(h, FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE, b"ClientProcessId\0", out)
+}
+
+/// `BOOL GetNamedPipeClientSessionId(HANDLE Pipe, PULONG ClientSessionId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNamedPipeClientSessionId(h: u64, out: u64) -> u32 {
+    session(h, FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE, b"ClientSessionId\0", out)
+}
+
+/// `BOOL GetNamedPipeServerProcessId(HANDLE Pipe, PULONG ServerProcessId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNamedPipeServerProcessId(h: u64, out: u64) -> u32 {
+    pid(h, FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE, b"ServerProcessId\0", out)
+}
+
+/// `BOOL GetNamedPipeServerSessionId(HANDLE Pipe, PULONG ServerSessionId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNamedPipeServerSessionId(h: u64, out: u64) -> u32 {
+    session(h, FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE, b"ServerSessionId\0", out)
 }

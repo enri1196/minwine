@@ -32,6 +32,22 @@ macro_rules! imports {
     };
 }
 
+imports! { "minwine_ntdll", raw_ntdll;
+    fn NtFsControlFile(
+        file: u64,
+        event: u64,
+        apc: u64,
+        context: u64,
+        iosb: u64,
+        code: u32,
+        input: u64,
+        input_length: u32,
+        output: u64,
+        output_length: u32,
+    ) -> u32;
+    fn RtlNtStatusToDosError(status: u32) -> u32;
+}
+
 imports! { "minwine_kernelbase", raw_kernelbase;
     fn CreateWaitableTimerExW(sa: u64, name: u64, flags: u32, access: u32) -> u64;
     fn OpenWaitableTimerW(access: u32, inherit: u32, name: u64) -> u64;

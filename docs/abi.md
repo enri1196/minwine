@@ -1925,3 +1925,15 @@ or layout changes.
   is a notification timer; bits 2 and 3 are accepted.
 - A timer queue and a queue timer are process-heap blocks of ntdll, not
   handles.
+
+## M9 named-pipe ids (D347)
+
+No new call. `NtFsControlFile` on a pipe end answers
+`FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE` (0x00110030; names `ClientProcessId`,
+`ClientSessionId`), `FSCTL_PIPE_GET_PIPE_ATTRIBUTE` (0x0011002C) and
+`FSCTL_PIPE_GET_HANDLE_ATTRIBUTE` (0x00110038) as Windows does, and
+minwine's private **`FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE` (0x00112000)**
+with the names `ServerProcessId` and `ServerSessionId`: the input is the
+name with its NUL, the output a 4-byte value. A named pipe's slot record
+(the pipe directory's `lock` file, D284) holds the server's Windows process
+id at offset 20 and the connected client's at offset 24 (0 for none).

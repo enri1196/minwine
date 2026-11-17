@@ -93,6 +93,11 @@ DeleteTimerQueueTimer = kernelbase.DeleteTimerQueueTimer
 CreateWaitableTimerA
 CreateWaitableTimerExA
 OpenWaitableTimerA
+; M9 Task 15 follow-up (D347): kernel32's own code, as on Windows.
+GetNamedPipeClientProcessId
+GetNamedPipeClientSessionId
+GetNamedPipeServerProcessId
+GetNamedPipeServerSessionId
 CreateWaitableTimerExW = kernelbase.CreateWaitableTimerExW
 CreateWaitableTimerW = kernelbase.CreateWaitableTimerW
 DeactivateActCtx = kernelbase.DeactivateActCtx

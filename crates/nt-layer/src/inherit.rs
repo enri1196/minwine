@@ -623,6 +623,8 @@ fn import(
                         max_instances: *max_instances,
                         client: std::sync::Mutex::new(None),
                         instance: crate::handles::next_pipe_instance(),
+                        // Not carried by the transfer (D347): unknown here.
+                        ids: crate::handles::PipeIds::default(),
                         named: match named {
                             Some((m, r, c)) => {
                                 let flow = match flow {
