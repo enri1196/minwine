@@ -1,0 +1,1216 @@
+observe user32 loaded
+observe gdi32 loaded
+observe desktop-window 1
+observe register 1
+observe acp 1252
+observe oemcp 437
+observe thread-locale 0x409
+observe mouse-present 1
+observe begin-activate 
+observe state-start active=0 focus=0 fg=x capture=0
+observe act-create-hidden-trace x.minmax x.nccreate x.nccalc:0 x.create A.dwmnc:1
+observe state-after-create-hidden active=0 focus=0 fg=x capture=0
+observe act-show-a 0 0
+observe act-show-a-trace A.show:1,0 A.posing:0x43,x A.posing:0x3,x A.actapp:1,thread A.ncact:1 A.geticon:2 A.geticon:0 A.geticon:1 A.act:1,0,0 A.imectx:1 A.imenotify:2 A.setfocus:0 A.ncpaint A.erase A.posed:0x10001843,x A.size:0 A.move A.geticon:1 A.0xc0c3 A.geticon:2 A.geticon:0 A.paint
+observe state-after-show-a active=A focus=A fg=A capture=0
+observe act-windowinfo-a 1 12345
+observe act-windowinfo-a-status 0x1
+observe act-windowinfo-a-style 0x14cf0000
+observe act-windowinfo-a-borders 8 8
+observe act-windowinfo-a-atom atom
+observe act-show-b-noactivate 0 12345
+observe act-show-b-noactivate-trace B.show:1,0 B.posing:0x57 B.ncpaint B.geticon:2 B.geticon:0 B.geticon:1 B.erase B.posed:0x10001857 B.size:0 B.move B.geticon:1 B.paint
+observe state-after-show-b-noactivate active=A focus=A fg=A capture=0
+observe act-show-b 24 12345
+observe act-show-b-trace B.geticon:0
+observe state-after-show-b active=A focus=A fg=A capture=0
+observe act-showna 0 12345
+observe state-after-showna active=A focus=A fg=A capture=0
+observe act-showna-on-hidden-trace x.minmax x.nccreate x.nccalc:0 x.create C.show:1,0 C.posing:0x53,x C.ncpaint C.geticon:2 C.geticon:0 C.geticon:1 C.erase C.posed:0x10001857 C.size:0 C.move C.0x90 C.posing:0x97 C.posed:0x20001897 C.destroy C.ncdestroy
+observe state-after-c-destroyed active=A focus=A fg=A capture=0
+observe act-setactive-a A 12345
+observe act-setactive-a-trace -
+observe state-after-setactive-a active=A focus=A fg=A capture=0
+observe act-setactive-a-again A 12345
+observe act-setactive-a-again-trace -
+observe act-setfocus-b B 0
+observe act-setfocus-b-trace A.ncact:0,B A.act:0,0,B B.posing:0x3,x B.ncact:1,A B.act:1,0,A A.killfocus:B A.imectx:0 B.imectx:1 A.imenotify:1 B.imenotify:2 B.setfocus:A B.killfocus:B B.imectx:0 B.imectx:1 B.setfocus:B
+observe state-after-setfocus-b active=B focus=B fg=B capture=0
+observe act-setfocus-null B 0
+observe act-setfocus-null-trace B.killfocus:0 B.imectx:0 B.imenotify:1
+observe state-after-setfocus-null active=B focus=0 fg=B capture=0
+observe act-setfocus-b-again 0 0
+observe act-setfocus-b-again-trace B.imectx:1 B.imenotify:2 B.setfocus:0
+observe state-after-setfocus-b-again active=B focus=B fg=B capture=0
+observe act-setforeground-a 1 0
+observe act-setforeground-a-trace B.ncact:0,A B.act:0,0,A A.posing:0x3,x A.posed:0x1803,x A.ncact:1,B A.act:1,0,B B.killfocus:A B.imectx:0 A.imectx:1 B.imenotify:1 A.imenotify:2 A.setfocus:B
+observe state-after-setforeground-a active=A focus=A fg=A capture=0
+observe act-bringtotop-b 1 0
+observe act-bringtotop-b-trace B.posing:0x3,x A.ncact:0,B A.act:0,0,B B.posing:0x3,x B.ncact:1,A B.act:1,0,A A.killfocus:B A.imectx:0 B.imectx:1 A.imenotify:1 B.imenotify:2 B.setfocus:A B.posed:0x1803,x
+observe state-after-bringtotop-b active=B focus=B fg=B capture=0
+observe act-swp-top-a 1 0
+observe act-swp-top-a-trace A.posing:0x3,x B.ncact:0,A B.act:0,0,A A.posing:0x3,x A.ncact:1,B A.act:1,0,B B.killfocus:A B.imectx:0 A.imectx:1 B.imenotify:1 A.imenotify:2 A.setfocus:B A.posed:0x1803,x
+observe state-after-swp-top-a active=A focus=A fg=A capture=0
+observe act-swp-top-b-noactivate 1 12345
+observe act-swp-top-b-noactivate-trace B.posing:0x13,x B.posed:0x1813,x
+observe state-after-swp-top-b-noactivate active=A focus=A fg=A capture=0
+observe act-minimize-target A
+observe act-minimize-active 24 0
+observe act-minimize-active-trace A.killfocus:0 A.imectx:0 A.imenotify:1 A.posing:0x8170,x A.minmax A.nccalc:1 A.posed:0x8130,x A.move A.size:1 A.ncact:2097152,B A.act:0,32,B B.posing:0x3,x B.ncact:1,A B.act:1,0,A B.imectx:1 B.imenotify:2 B.setfocus:0
+observe state-after-minimize-active active=B focus=B fg=B capture=0
+observe act-restore 24 0
+observe act-restore-trace A.0x13 A.posing:0x8120,x A.minmax A.nccalc:1 B.ncact:0,A B.act:0,0,A A.posing:0x3,x A.ncact:1,B A.act:1,0,B B.killfocus:A B.imectx:0 A.imectx:1 B.imenotify:1 A.imenotify:2 A.setfocus:B A.ncpaint A.erase A.posed:0x8120,x A.move A.size:0 A.act:1,0,0 A.paint
+observe state-after-restore active=A focus=A fg=A capture=0
+observe act-hide-target A
+observe act-hide-active 24 0
+observe act-hide-active-trace A.show:0,0 A.posing:0x83,x A.posed:0x20001887 A.ncact:0,B A.act:0,0,B B.posing:0x3,x B.posed:0x1803,x B.ncact:1,A B.act:1,0,A A.killfocus:B A.imectx:0 B.imectx:1 A.imenotify:1 B.imenotify:2 B.setfocus:A
+observe state-after-hide-active active=B focus=B fg=B capture=0
+observe act-show-hidden-again 0 0
+observe act-show-hidden-again-trace A.show:1,0 A.posing:0x43,x B.ncact:0,A B.act:0,0,A A.posing:0x3,x A.ncact:1,B A.act:1,0,B B.killfocus:A B.imectx:0 A.imectx:1 B.imenotify:1 A.imenotify:2 A.setfocus:B A.ncpaint A.erase A.posed:0x10001843,x A.geticon:1 A.0xc0c3 A.geticon:2 A.paint A.geticon:0
+observe state-after-show-hidden-again active=A focus=A fg=A capture=0
+observe act-setactive-skipdef A 0
+observe act-setactive-skipdef-trace A.ncact:0,B A.act:0,0,B B.posing:0x3,x B.posed:0x1803,x B.ncact:1,A B.act:1,0,A A.killfocus:B A.imectx:0 B.imectx:1 A.imenotify:1 B.imenotify:2 B.setfocus:A
+observe state-after-setactive-skipdef active=B focus=B fg=B capture=0
+observe act-disable-focus 0 0
+observe act-disable-focus-trace A.cancelmode A.killfocus:0 A.imectx:0 A.imenotify:1 A.enable:0
+observe state-after-disable-focus active=A focus=0 fg=A capture=0
+observe act-setfocus-disabled 0 87
+observe act-setactive-disabled A 12345
+observe state-after-setactive-disabled active=A focus=0 fg=A capture=0
+observe act-enable-again 1 12345
+observe act-enable-again-trace A.enable:1
+observe state-after-enable-again active=A focus=0 fg=A capture=0
+observe act-create-child-trace x.nccreate x.nccalc:0 x.create x.size:0 x.move B.pnotify:0x1,11 x.show:1,0 x.posing:0x57 B.erase x.posed:0x1857 B.paint C1.paint C1.ncpaint C1.erase
+observe act-setfocus-child B 0
+observe act-setfocus-child-trace B.killfocus:C1 B.imectx:0 C1.imectx:1 C1.setfocus:B
+observe state-after-setfocus-child active=B focus=C1 fg=B capture=0
+observe act-setactive-child B 12345
+observe act-setactive-child-trace -
+observe state-after-setactive-child active=B focus=C1 fg=B capture=0
+observe act-hide-focus-child 24 0
+observe act-hide-focus-child-trace C1.show:0,0 C1.posing:0x97 B.erase C1.posed:0x1897 C1.killfocus:B C1.imectx:0 B.imectx:1 B.setfocus:C1 B.paint
+observe state-after-hide-focus-child active=B focus=B fg=B capture=0
+observe act-setfocus-from-child-to-a A 0
+observe act-setfocus-from-child-to-a-trace B.ncact:0,A B.act:0,0,A A.posing:0x3,x A.posed:0x1803,x A.ncact:1,B A.act:1,0,B C1.killfocus:A C1.imectx:0 A.imectx:1 C1.imenotify:1 A.imenotify:2 A.setfocus:C1 A.killfocus:A A.imectx:0 A.imectx:1 A.setfocus:A
+observe state-after-setfocus-from-child-to-a active=A focus=A fg=A capture=0
+observe state-before-destroy-focus-child active=B focus=C1 fg=B capture=0
+observe act-destroy-focus-child 1 0
+observe act-destroy-focus-child-trace C1.0x90 B.pnotify:0x2,11 C1.show:0,0 C1.posing:0x97 B.erase C1.posed:0x1897 C1.killfocus:B C1.imectx:0 B.imectx:1 B.setfocus:C1 C1.destroy C1.ncdestroy B.paint
+observe state-after-destroy-focus-child active=B focus=B fg=B capture=0
+observe act-show-noactivate-style-trace N.show:1,0 N.posing:0x43,x B.ncact:0,N B.act:0,0,N N.posing:0x3,x N.ncact:1,B N.geticon:2 N.geticon:0 N.geticon:1 N.act:1,0,B B.killfocus:N B.imectx:0 N.imectx:1 B.imenotify:1 N.imenotify:2 N.setfocus:B N.ncpaint N.erase N.posed:0x1847 N.size:0 N.move N.paint
+observe state-after-show-noactivate-style active=N focus=N fg=N capture=0
+observe act-setactive-noactivate-style N 12345
+observe act-setactive-noactivate-style-trace -
+observe state-after-setactive-noactivate-style active=N focus=N fg=N capture=0
+observe act-show-disabled-trace Dis.show:1,0 Dis.posing:0x43,x B.ncact:0,Dis B.act:0,0,Dis Dis.posing:0x3,x Dis.ncact:1,B Dis.geticon:2 Dis.geticon:0 Dis.geticon:1 Dis.act:1,0,B B.killfocus:Dis B.imectx:0 Dis.imectx:1 B.imenotify:1 Dis.imenotify:2 Dis.setfocus:B Dis.ncpaint Dis.erase Dis.posed:0x10001847 Dis.size:0 Dis.move Dis.geticon:1 Dis.0xc0c3 Dis.geticon:2 Dis.paint Dis.geticon:0 Dis.dwmnc:1
+observe state-after-show-disabled active=Dis focus=Dis fg=Dis capture=0
+observe act-setactive-garbage 0 1400
+observe act-setactive-null 0 12345
+observe state-after-setactive-null active=B focus=B fg=B capture=0
+observe act-setactive-desktop 0 12345
+observe act-setfocus-garbage 0 1400
+observe act-setfocus-desktop 0 5
+observe act-setforeground-null 0 1400
+observe act-setforeground-garbage 0 1400
+observe act-bringtotop-garbage 0 1400
+observe state-before-destroy-active active=A focus=A fg=A capture=0
+observe act-destroy-active 1 0
+observe act-destroy-active-trace A.0x90 A.posing:0x97 A.posed:0x20001897 A.ncact:0,B A.act:0,0,B B.posing:0x3,x B.posed:0x1803,x B.ncact:1,A B.act:1,0,A A.killfocus:B A.imectx:0 B.imectx:1 A.imenotify:1 B.imenotify:2 B.setfocus:A A.destroy A.ncdestroy
+observe state-after-destroy-active active=B focus=B fg=B capture=0
+observe act-destroy-last 1 0
+observe act-destroy-last-trace B.0x90 B.posing:0x97 B.posed:0x20001897 B.ncact:0 B.act:0,0,0 B.actapp:0,thread B.killfocus:0 B.imectx:0 B.imenotify:1 B.destroy B.ncdestroy
+observe state-after-destroy-last active=0 focus=0 fg=x capture=0
+observe begin-threads 
+observe state-thr-start active=A focus=A fg=x capture=0
+observe thr-other-show-trace O.dwmnc:1 O.show:1,0 O.posing:0x43,x O.posing:0x3,x O.actapp:1,0 O.ncact:0 O.geticon:2 O.geticon:0 O.geticon:1 O.act:1,0,0 O.imectx:1 O.imenotify:2 O.setfocus:0 O.ncpaint O.erase O.posed:0x10001843,x O.size:0 O.move O.geticon:1 O.0xc0c3 O.paint O.geticon:2
+observe state-thr-after-other-show active=A focus=A fg=x capture=0
+observe state-other-thread-1 active=O focus=O fg=x capture=0
+observe thr-setactive-other 0 12345
+observe thr-setfocus-other 0 5
+observe state-thr-after-set-other active=A focus=A fg=x capture=0
+observe thr-setforeground-other 1 12345
+observe thr-setforeground-other-trace O.ncact:1 O.posing:0x3,x
+observe state-thr-after-setforeground-other active=A focus=A fg=O capture=0
+observe state-other-thread-2 active=O focus=O fg=O capture=0
+observe thr-setforeground-a 1 0
+observe thr-setforeground-a-trace A.ncact:1,A O.ncact:0 O.act:0,0,0 O.actapp:0,thread O.killfocus:0 O.imectx:0 O.imenotify:1 A.posing:0x3,x A.posed:0x1803,x
+observe state-thr-after-setforeground-a active=A focus=A fg=A capture=0
+observe state-other-thread-3 active=0 focus=0 fg=A capture=0
+observe thr-attach 1 12345
+observe thr-attach-trace -
+observe state-thr-after-attach active=A focus=A fg=A capture=0
+observe state-other-thread-4 active=A focus=A fg=A capture=0
+observe thr-attached-setfocus-other O 0
+observe thr-attached-setfocus-other-trace A.ncact:0,O A.act:0,0,O O.posing:0x3,x O.posed:0x1803,x A.actapp:0,self O.actapp:1,0 O.ncact:1,A O.act:1,0,A A.killfocus:O A.imectx:0 A.imenotify:1 O.imectx:1 O.imenotify:2 O.setfocus:A O.killfocus:O O.imectx:0 O.imectx:1 O.setfocus:O
+observe state-thr-after-attached-setfocus-other active=O focus=O fg=O capture=0
+observe state-other-thread-5 active=O focus=O fg=O capture=0
+observe thr-other-setfocus-a A 0
+observe thr-attached-other-setfocus-a-trace O.ncact:0,A O.act:0,0,A A.posing:0x3,x A.posed:0x1803,x O.actapp:0,self A.actapp:1,0 A.ncact:1,O A.act:1,0,O O.killfocus:A O.imectx:0 O.imenotify:1 A.imectx:1 A.imenotify:2 A.setfocus:O A.killfocus:A A.imectx:0 A.imectx:1 A.setfocus:A
+observe state-thr-after-attached-other-setfocus-a active=A focus=A fg=A capture=0
+observe thr-other-setactive-a A 12345
+observe thr-attached-other-setactive-a-trace -
+observe thr-attached-setactive-other A 0
+observe thr-attached-setactive-other-trace A.ncact:0,O A.act:0,0,O O.posing:0x3,x O.posed:0x1803,x A.actapp:0,self O.actapp:1,0 O.ncact:1,A O.act:1,0,A A.killfocus:O A.imectx:0 A.imenotify:1 O.imectx:1 O.imenotify:2 O.setfocus:A
+observe state-thr-after-attached-setactive-other active=O focus=O fg=O capture=0
+observe thr-detach 1 12345
+observe thr-detach-trace -
+observe state-thr-after-detach active=0 focus=0 fg=O capture=0
+observe state-other-thread-6 active=O focus=O fg=O capture=0
+observe thr-detach-again 0 87
+observe thr-attach-self 0 87
+observe thr-attach-zero 0 87
+observe thr-attach-garbage 0 87
+observe thr-attach-reverse 1 12345
+observe thr-attach-twice 1 12345
+observe thr-detach-reverse 1 12345
+observe state-thr-after-other-gone active=A focus=A fg=A capture=0
+observe begin-owner 
+observe own-create-popup-trace x.nccreate x.nccalc:0 x.create x.size:0 x.move x.dwmnc:1
+observe own-popup P 0
+observe own-create-child-visible-trace x.nccreate x.nccalc:0 x.create x.size:0 x.move A.pnotify:0x1,101 x.show:1,0 x.posing:0x57 A.erase x.posed:0x1857 A.paint C1.paint C1.ncpaint C1.erase
+observe own-create-child-hidden-trace x.nccreate x.nccalc:0 x.create x.size:0 x.move A.pnotify:0x1,102
+observe own-create-grandchild-trace x.nccreate x.nccalc:0 x.create x.size:0 x.move C1.pnotify:0x1,201 x.show:1,0 x.posing:0x57 C1.erase x.posed:0x1857 C1.paint G.paint G.ncpaint G.erase
+observe own-child-no-parent 0 1406
+observe own-child-garbage-parent 0 1400
+observe own-popup-garbage-owner 0 1400
+observe own-popup-owned-by-child-owner A
+observe own-parent-error-a 12345
+observe own-rel-a parent=0 owner=0 ga-parent=desk ga-root=A ga-rootowner=A hwndparent=0 id=0 visible=1
+observe own-parent-error-p 12345
+observe own-rel-p parent=A owner=A ga-parent=desk ga-root=P ga-rootowner=A hwndparent=A id=0 visible=0
+observe own-parent-error-c1 12345
+observe own-rel-c1 parent=A owner=0 ga-parent=A ga-root=A ga-rootowner=A hwndparent=A id=101 visible=1
+observe own-parent-error-c2 12345
+observe own-rel-c2 parent=A owner=0 ga-parent=A ga-root=A ga-rootowner=A hwndparent=A id=102 visible=0
+observe own-parent-error-g 12345
+observe own-rel-g parent=C1 owner=0 ga-parent=C1 ga-root=A ga-rootowner=A hwndparent=C1 id=201 visible=1
+observe own-parent-error-p2 12345
+observe own-rel-p2 parent=0 owner=A ga-parent=desk ga-root=P2 ga-rootowner=P2 hwndparent=A id=0 visible=0
+observe own-ancestor-bad-flag 0 87
+observe own-ancestor-desktop 0 12345
+observe own-window-bad-cmd 0 1443
+observe own-child-of-a C1 12345
+observe own-child-of-c2 0 12345
+observe own-children-zorder C1 C2 
+observe own-child-first C1 12345
+observe own-child-last C2 12345
+observe own-child-prev-first 0 12345
+observe own-a-prev P2 12345
+observe own-enabledpopup 0 12345
+observe own-ischild-a-g 1 12345
+observe own-ischild-a-c1 1 12345
+observe own-ischild-c1-c2 0 12345
+observe own-ischild-a-p 0 12345
+observe own-ischild-a-a 0 12345
+observe own-ischild-garbage 0 1400
+observe own-ischild-desktop-a 0 12345
+observe own-dlgitem-102 C2 12345
+observe own-dlgitem-201 0 1421
+observe own-dlgitem-999 0 1421
+observe own-dlgitem-garbage 0 1400
+observe own-dlgctrlid-top 0 12345
+observe own-dlgctrlid-garbage 0 1400
+observe own-enumchild-a 1 12345
+observe own-enumchild-a-order C1 G C2
+observe own-enumchild-c2 0 12345
+observe own-enumchild-c2-order -
+observe own-enumthread 1 12345
+observe own-enumthread-order P P2 A
+observe own-enumthread-garbage 1 87
+observe own-enumthread-garbage-order -
+observe own-find-class-title P 12345
+observe own-find-title-child 0 12345
+observe own-find-missing 0 12345
+observe own-findex-child-first C1 12345
+observe own-findex-child-next C2 12345
+observe own-findex-grandchild-from-a C1 12345
+observe own-findex-garbage 0 1400
+observe own-classname 4 12345
+observe own-classname-text M9Fo
+observe own-classname-short 2 12345
+observe own-classname-short-unit2 0x0
+observe own-classname-zero 0 122
+observe own-classname-garbage 0 1400
+observe own-classname-a 4 12345
+observe own-classname-a-bytes 4d39466f
+observe own-classinfo 49454 12345
+observe own-classinfo-style 0x0
+observe own-classinfo-name same
+observe own-classinfo-missing 0 1411
+observe own-classinfo-cbsize0 49454 12345
+observe own-classinfo-other-instance 0 1411
+observe own-wfp-child x 12345
+observe own-wfp-grandchild x 12345
+observe own-wfp-client x 12345
+observe own-wfp-caption x 12345
+observe own-wfp-hidden-child-area x 12345
+observe own-wfp-disabled-child x 12345
+observe own-wfp-static x 12345
+observe own-cwfp-all C1 12345
+observe own-cwfp-hidden-all C2 12345
+observe own-cwfp-hidden-skip A 12345
+observe own-cwfp-grandchild-area C1 12345
+observe own-cwfp-outside 0 12345
+observe own-cwfp-static S 12345
+observe own-top-zorder P P2 A 
+observe own-owner-to-top-trace P.posing:0x13,x P2.posing:0x13,P A.posing:0x3,P2
+observe own-top-zorder-after P P2 A 
+observe own-activate-popup-trace A.ncact:0,P A.act:0,0,P P.posing:0x3,x P.ncact:0,A P.act:1,0,A A.killfocus:P A.imectx:0 P.imectx:1 A.imenotify:1 P.imenotify:2 P.setfocus:A
+observe state-own-after-activate-popup active=P focus=P fg=x capture=0
+observe own-lastactivepopup P 12345
+observe own-lastactivepopup-after A 12345
+observe own-minimize-owner-trace P.show:0,1 P.show:0,0 P.posing:0x97 P.posed:0x1897 P2.show:0,1 P2.show:0,0 P2.posing:0x97 P2.posed:0x1897 A.killfocus:0 A.imectx:0 A.imenotify:1 P.posing:0x13,x P2.posing:0x13,P A.posing:0x8170,P2 A.minmax A.nccalc:1 A.ncpaint P.posed:0x181b,x P2.posed:0x181b,P A.posed:0x8130,P2 A.move A.size:1
+observe own-popup-visible-after-minimize 0
+observe own-restore-owner-trace A.0x13 A.ncact:1,A P.posing:0x13,x P2.posing:0x13,P A.posing:0x3,P2 P.posed:0x181b,x P2.posed:0x181b,P A.posed:0x1803,P2 P.posing:0x13,x P2.posing:0x13,P A.posing:0x8120,P2 A.minmax A.nccalc:1 A.ncpaint A.erase A.posed:0x8124 A.move A.size:0 P.show:1,3 P.show:1,0 P.posing:0x57 P.ncpaint P.erase P.posed:0x10001857 P2.show:1,3 P2.show:1,0 P2.posing:0x57 P2.ncpaint P2.erase P2.posed:0x10001857 A.imectx:1 A.imenotify:2 A.setfocus:0 A.act:1,0,0 P.paint P2.paint A.paint C1.paint C1.ncpaint C1.erase G.paint G.ncpaint G.erase
+observe own-popup-visible-after-restore 1
+observe own-hide-owner-trace A.show:0,0 P.posing:0x13,x P2.posing:0x13,P A.posing:0x83,P2 A.posed:0x20001887 A.ncact:0,P A.act:0,0,P P.posing:0x3,x P2.posing:0x13,x A.posing:0x13,P2 P.posed:0x1803,x P.ncact:1,A P.act:1,0,A A.killfocus:P A.imectx:0 P.imectx:1 A.imenotify:1 P.imenotify:2 P.setfocus:A
+observe own-popup-visible-after-hide 1
+observe own-child-visible-after-hide 0
+observe own-setparent-child A 12345
+observe own-setparent-child-trace C2.posing:0x5 C2.childact C2.posed:0x80d C2.move
+observe own-parent-after-setparent C1 12345
+observe own-setparent-to-desktop C1 12345
+observe own-setparent-to-desktop-style 0x44000000
+observe own-parent-after-desktop desk 12345
+observe own-destroy-owner 1 0
+observe own-destroy-owner-trace A.0x90 A.posing:0x97 A.posed:0x20001897 P.0x90 P.posing:0x97 P.posed:0x1897 P.destroy P.ncdestroy P2.0x90 P2.posing:0x97 P2.posed:0x1897 P2.destroy P2.ncdestroy A.ncact:0 A.act:0,0,0 C2.actapp:0,thread A.actapp:0,thread A.killfocus:0 A.imectx:0 A.imenotify:1 A.destroy C1.destroy G.destroy G.ncdestroy C1.ncdestroy A.ncdestroy
+observe own-alive-after-destroy-p 0
+observe own-alive-after-destroy-c1 0
+observe own-alive-after-destroy-c2 1
+observe own-alive-after-destroy-g 0
+observe own-alive-after-destroy-p2 0
+observe begin-props 
+observe prop-get-missing 0 2
+observe prop-set 1 12345
+observe prop-get 4660 12345
+observe prop-get-case 4660 12345
+observe prop-set-replace 1 12345
+observe prop-get-replaced 22136 12345
+observe prop-get-by-atom 22136 12345
+observe prop-set-atom 1 12345
+observe prop-get-atom-by-name 9 12345
+observe prop-set-zero 1 12345
+observe prop-get-zero 0 12345
+observe prop-get-empty-name 0 123
+observe prop-set-empty-name 0 123
+observe prop-get-null-name 0 12345
+observe prop-set-null-name 0 87
+observe prop-enum 1 12345
+observe prop-enum-count 3
+observe prop-remove 22136 12345
+observe prop-remove-again 0 12345
+observe prop-get-after-remove 0 12345
+observe prop-remove-atom 9 12345
+observe prop-set-garbage 0 1400
+observe prop-get-garbage 0 1400
+observe prop-remove-garbage 0 1400
+observe prop-set-desktop 1 12345
+observe prop-other-thread-get 66 12345
+observe prop-other-thread-set 1 12345
+observe prop-get-set-by-other 7 12345
+observe prop-get-destroyed 0 1400
+observe begin-capture 
+observe cap-start 0 12345
+observe cap-set-a 0 12345
+observe cap-set-a-trace -
+observe cap-get-a A 12345
+observe cap-set-a-again A 12345
+observe cap-set-a-again-trace A.capchg:A
+observe cap-set-b A 12345
+observe cap-set-b-trace A.capchg:B
+observe cap-release 1 12345
+observe cap-release-trace B.capchg:0
+observe cap-after-release 0 12345
+observe cap-release-none 1 12345
+observe cap-release-none-trace -
+observe cap-set-null 0 12345
+observe cap-set-null-trace -
+observe cap-set-null-held A 12345
+observe cap-set-null-held-trace A.capchg:0
+observe cap-after-set-null-held 0 12345
+observe cap-set-garbage 0 1400
+observe cap-set-desktop 0 12345
+observe cap-set-hidden 0 12345
+observe cap-get-hidden H 12345
+observe cap-hide-capture-trace -
+observe cap-after-hide H 12345
+observe cap-destroy-capture 1 0
+observe cap-destroy-capture-trace H.0x90 H.destroy H.ncdestroy
+observe cap-after-destroy 0 12345
+observe cap-disable-capture-trace A.cancelmode A.capchg:0 A.killfocus:0 A.imectx:0 A.imenotify:1 A.enable:0
+observe cap-after-disable 0 12345
+observe cap-activate-other-trace A.ncact:0,B A.act:0,0,B B.posing:0x3,x B.ncact:0,A B.act:1,0,A B.imectx:1 B.imenotify:2 B.setfocus:0
+observe cap-after-activate-other A 12345
+observe cap-other-getcapture 0 12345
+observe cap-other-setcapture-a 0 12345
+observe cap-other-getcapture-after 0 12345
+observe cap-other-release 1 12345
+observe cap-after-other A 12345
+observe begin-clipboard 
+observe cb-seq-start zero
+observe cb-register c000+
+observe cb-register-same 1 12345
+observe cb-register-case 1 12345
+observe cb-register-a 1 12345
+observe cb-register-windowmessage-same 1 12345
+observe cb-register-empty 0 12345
+observe cb-register-null 0 87
+observe cb-register-predefined-name 1 12345
+observe cb-formatname 19 12345
+observe cb-formatname-text M9FocusProbe\u0020Format
+observe cb-formatname-short 3 12345
+observe cb-formatname-short-text M9F
+observe cb-formatname-a 19 12345
+observe cb-formatname-a-bytes 4d39466f63757350726f626520466f726d6174
+observe cb-formatname-predefined 0 87
+observe cb-formatname-zero-buffer 0 122
+observe cb-formatname-unregistered 0 6
+observe cb-empty-closed 0 1418
+observe cb-set-closed 0 1418
+observe cb-get-closed 0 1418
+observe cb-close-closed 0 1418
+observe cb-enum-closed 0 1418
+observe cb-openwindow-closed 0 12345
+observe cb-open-w 1 12345
+observe cb-open-w-trace -
+observe cb-openwindow W 12345
+observe cb-open-again 1 12345
+observe cb-open-again-null 0 5
+observe cb-openwindow-after-reopen-null W 12345
+observe cb-other-open-while-open 0 5
+observe cb-other-openwindow W 12345
+observe cb-other-empty-while-open 0 1418
+observe cb-empty 1 12345
+observe cb-empty-trace -
+observe cb-seq-after-empty 1
+observe cb-owner-after-empty W 12345
+observe cb-count-after-empty 0 12345
+observe cb-set-unicode 1 0
+observe cb-seq-after-set 1
+observe cb-available-unicode-open 1 12345
+observe cb-available-text-open 0 12345
+observe cb-count-open 1 12345
+observe cb-formats-open 13 end 0
+observe cb-get-unicode-open same 0 size=18 630061006600e9002000ac2020002d4e0000
+observe cb-get-text-open zero 1168
+observe cb-close 1 12345
+observe cb-close-trace -
+observe cb-seq-after-close 3
+observe cb-close-again 0 1418
+observe cb-owner-after-close W 12345
+observe cb-count 4 12345
+observe cb-available-unicode 1 12345
+observe cb-available-text 1 12345
+observe cb-available-oemtext 1 12345
+observe cb-available-locale 1 12345
+observe cb-available-bitmap 0 12345
+observe cb-available-probe 0 12345
+observe cb-available-zero 0 12345
+observe cb-open-null 1 12345
+observe cb-formats 13 16 1 7 end 0
+observe cb-get-unicode same 0 size=18 630061006600e9002000ac2020002d4e0000
+observe cb-get-text other 0 size=9 636166e92080203f00
+observe cb-get-oemtext other 0 size=9 63616682203f203f00
+observe cb-get-locale other 0 size=4 09040000
+observe cb-get-bitmap zero 1168
+observe cb-get-unicode-again same 0 size=18 630061006600e9002000ac2020002d4e0000
+observe cb-close-null 1 12345
+observe cb-seq-after-read 0
+observe cb-h1-after-empty freed
+observe cb-set-text same
+observe cb-formats-text-open 1 end 0
+observe cb-formats-text 1 16 7 13 end 0
+observe cb-get-text-only-unicode other 0 size=14 630061006600e9002000ac200000
+observe cb-get-text-only-oemtext other 0 size=7 63616682203f00
+observe cb-get-text-only-locale other 0 size=4 09040000
+observe cb-get-text-only-text same 0 size=7 636166e9208000
+observe cb-set-fixed 1 0
+observe cb-set-garbage-handle 0 6
+observe cb-set-zero-format 0 1418
+observe cb-formats-kinds probe end 0
+observe cb-get-fixed same 0 size=8 6669786564000000
+observe cb-get-fixed-closed-reopen same 0 size=8 6669786564000000
+observe cb-set-delayed 0 12345
+observe cb-formats-delayed-open 13 probe end 0
+observe cb-delayed-setup-trace W.destroycb
+observe cb-available-delayed 1 12345
+observe cb-available-delayed-text 1 12345
+observe cb-count-delayed 5 12345
+observe cb-other-open 1 12345
+observe cb-other-get-delayed other 0 size=18 720065006e00640065007200650064000000
+observe cb-other-get-delayed-trace W.render:0xd render-set:same
+observe cb-other-get-delayed-text other 0 size=9 72656e646572656400
+observe cb-other-get-delayed-text-trace -
+observe cb-other-get-delayed-probe other 0 size=8 666d746461746100
+observe cb-other-get-delayed-probe-trace W.render:0xc12f render-set:same
+observe cb-other-close 1 12345
+observe cb-self-get-rendered other 0 size=18 720065006e00640065007200650064000000
+observe cb-self-get-rendered-trace -
+observe cb-self-get-unrendered zero 0
+observe cb-self-get-unrendered-trace W.render:0xd
+observe cb-self-get-unrendered-again zero 0
+observe cb-self-get-unrendered-again-trace W.render:0xd
+observe cb-set-delayed-no-owner 0 12345
+observe cb-owner-open-null 0 12345
+observe cb-other-take-open 1 12345
+observe cb-other-take-empty 1 12345
+observe cb-other-take-close 1 12345
+observe cb-other-takes-trace x.minmax x.nccreate x.nccalc:0 x.create W.destroycb
+observe cb-owner-after-other-takes O 12345
+observe cb-listener-add 1 12345
+observe cb-listener-add-twice 0 87
+observe cb-listener-add-garbage 0 1400
+observe cb-listener-change-trace O.destroycb W.cbupdate
+observe cb-listener-open-close-only-trace -
+observe cb-listener-remove 1 12345
+observe cb-listener-remove-again 0 87
+observe cb-viewer-set 0 12345
+observe cb-viewer-set-trace W.drawcb
+observe cb-viewer-change-trace W.destroycb W.drawcb
+observe cb-viewer-remove 1 12345
+observe cb-viewer-remove-trace -
+observe cb-destroy-owner-trace W.0x90 W.renderall renderall-open:1 renderall-owner:self renderall-set:same W.destroy W.ncdestroy
+observe cb-owner-after-destroy 0 12345
+observe cb-available-after-destroy 1 12345
+observe cb-available-probe-after-destroy 0 12345
+observe cb-get-after-destroy other 0 size=18 720065006e00640065007200650064000000
+observe cb-get-probe-after-destroy zero 1168
+observe cb-child-started 1
+observe cb-child-wait exited
+observe cb-child-owner-after-exit 0 12345
+observe cb-child-available-unicode 1 12345
+observe cb-child-available-probe 0 12345
+observe cb-child-formats 13 16 1 7 end 0
+observe cb-child-get-unicode other 0 size=22 660072006f006d0020006300680069006c0064000000
+observe cb-child-get-probe zero 1168
+observe begin-cursor 
+observe cur-arrow nonzero
+observe cur-arrow-again same
+observe cur-arrow-a same
+observe cur-system-32513 nonzero
+observe cur-system-32514 nonzero
+observe cur-system-32515 nonzero
+observe cur-system-32516 nonzero
+observe cur-system-32642 nonzero
+observe cur-system-32643 nonzero
+observe cur-system-32644 nonzero
+observe cur-system-32645 nonzero
+observe cur-system-32646 nonzero
+observe cur-system-32648 nonzero
+observe cur-system-32649 nonzero
+observe cur-system-32650 nonzero
+observe cur-system-32651 nonzero
+observe cur-system-distinct 13
+observe cur-load-bad-id 0 1814
+observe cur-load-bad-name 0 1814
+observe cur-load-own-module 0 1812
+observe icon-application nonzero
+observe icon-application-again same
+observe icon-application-a same
+observe icon-system-32513 nonzero
+observe icon-system-32514 nonzero
+observe icon-system-32515 nonzero
+observe icon-system-32516 nonzero
+observe icon-system-32517 nonzero
+observe icon-system-32518 nonzero
+observe icon-load-bad-id 0 1813
+observe cur-info-arrow 1 12345 icon=0 hot=0,0 mask=yes color=yes mask-size=32x32x1 color-size=32x32x32
+observe cur-info-ibeam 1 12345 icon=0 hot=8,9 mask=yes color=no mask-size=32x64x1
+observe icon-info-application 1 12345 icon=1 hot=16,16 mask=yes color=yes mask-size=32x32x1 color-size=32x32x32
+observe icon-info-garbage 0 1402
+observe cur-loadimage-shared same
+observe cur-loadimage-unshared zero
+observe cur-destroy-unshared 0 1402
+observe icon-loadimage-shared same
+observe icon-loadimage-16 0 1402
+observe icon-loadimage-bad 0 1813
+observe icon-loadimage-bad-type 0 12345
+observe icon-copyimage other
+observe icon-info-copy 1 12345 icon=1 hot=16,16 mask=yes color=yes mask-size=32x32x1 color-size=32x32x32
+observe icon-info-copy16 1 12345 icon=1 hot=8,8 mask=yes color=yes mask-size=16x16x1 color-size=16x16x32
+observe icon-destroy-copy 1 12345
+observe icon-destroy-copy-again 0 1402
+observe cur-destroy-shared 1 12345
+observe cur-info-arrow-after-destroy 1 12345 icon=0 hot=0,0 mask=yes color=yes mask-size=32x32x1 color-size=32x32x32
+observe icon-destroy-shared 1 12345
+observe icon-info-app-after-destroy 1 12345 icon=1 hot=16,16 mask=yes color=yes mask-size=32x32x1 color-size=32x32x32
+observe cur-destroy-garbage 0 1402
+observe icon-destroy-garbage 0 1402
+observe cur-destroy-null 0 1402
+observe icon-destroy-cursor 1 12345
+observe cur-create nonzero
+observe cur-info-created 1 12345 icon=0 hot=3,5 mask=yes color=no mask-size=32x64x1
+observe cur-create-bad-size 0 87
+observe icon-indirect nonzero
+observe icon-info-indirect 1 12345 icon=1 hot=8,8 mask=yes color=yes mask-size=16x16x1 color-size=16x16x32
+observe cur-info-indirect 1 12345 icon=0 hot=4,6 mask=yes color=yes mask-size=16x16x1 color-size=16x16x32
+observe icon-indirect-no-mask 0 12345
+observe icon-info-indirect-after-delete-bitmaps 1 12345 icon=1 hot=8,8 mask=yes color=yes mask-size=16x16x1 color-size=16x16x32
+observe icon-info-from-resource 1 12345 icon=1 hot=16,16 mask=yes color=yes mask-size=32x32x1 color-size=32x32x32
+observe icon-from-resource-bad-version 1 6
+observe icon-from-resource-short 0 12345
+observe icon-draw 1 12345
+observe icon-draw-garbage 0 1402
+observe icon-draw-cursor 1 12345
+observe cur-get-start other
+observe cur-set-mine-prev-is-start 1 12345
+observe cur-get-mine same
+observe cur-set-garbage 0 1402
+observe cur-get-after-garbage same
+observe cur-destroy-current 0 12345
+observe cur-get-after-destroy-current same
+observe cur-set-null 0 12345
+observe cur-get-null zero
+observe cur-show-false-1 -1 0
+observe cur-show-false-2 -2 0
+observe cur-show-true-1 -1 0
+observe cur-show-true-2 0 0
+observe cur-show-true-3 1 0
+observe cur-show-false-3 0 0
+observe cur-class-register 1
+observe cur-class-cursor same
+observe icon-class-icon same
+observe icon-class-iconsm other
+observe cur-class-set-ibeam 0x1 0
+observe cur-class-set-garbage 0x10005 1402
+observe icon-class-set-garbage 0x2d0041 1414
+observe icon-class-set-cursor-as-icon 0x0 1814
+observe cur-wm-setcursor-client 0 12345
+observe cur-after-wm-setcursor-client class
+observe cur-wm-setcursor-caption 0 12345
+observe cur-after-wm-setcursor-caption arrow
+observe cur-wm-setcursor-left 1 12345
+observe cur-after-wm-setcursor-left other
+observe cur-wm-setcursor-error 0 50
+observe cur-after-wm-setcursor-error arrow
+observe icon-wm-geticon-big 0x0 0
+observe icon-wm-geticon-small 0x0 0
+observe icon-wm-geticon-small2 0x0 0
+observe icon-wm-seticon-big 0x0 6
+observe icon-wm-geticon-big-after 0x1 0
+observe icon-wm-seticon-big-again 0x1 6
+observe icon-wm-geticon-small2-after 0x1 0
+observe cur-destroy-window-trace W.0x90 W.destroy W.ncdestroy
+observe cur-get-after-window-destroy same
+observe cur-info-class-after-window 1 12345 icon=0 hot=1,1 mask=yes color=no mask-size=32x64x1
+observe cur-unregister 1 12345
+observe cur-info-class-after-unregister 1 12345 icon=0 hot=1,1 mask=yes color=no mask-size=32x64x1
+observe icon-info-class-after-unregister 1 12345 icon=1 hot=16,16 mask=yes color=yes mask-size=32x32x1 color-size=32x32x32
+observe cur-destroy-class-cursor 0 12345
+observe cur-get-after-destroy-class-cursor same
+observe icon-destroy-from-resource 1 12345
+observe icon-destroy-indirect 1 12345
+observe cur-destroy-indirect 1 12345
+observe cur-get-end same
+observe bitmap-load-system 1 12345
+observe bitmap-load-missing 0 1812
+observe begin-caret 
+observe caret-show-none 0 5
+observe caret-hide-none 0 5
+observe caret-setpos-none 0 5
+observe caret-getpos-none 1 12345
+observe caret-getpos-none-pt 0 0
+observe caret-destroy-none 0 5
+observe caret-blink-time 530 12345
+observe caret-create 1 12345
+observe caret-create-trace -
+observe caret-getpos-new 1 12345
+observe caret-getpos-new-pt 0 0
+observe caret-setpos 1 12345
+observe caret-getpos-after-set 10 20
+observe caret-show-1 1 12345
+observe caret-show-2 1 12345
+observe caret-hide-1 1 12345
+observe caret-hide-2 1 12345
+observe caret-hide-3 1 12345
+observe caret-show-after-hides-1 1 12345
+observe caret-show-after-hides-2 1 12345
+observe caret-show-after-hides-3 1 12345
+observe caret-show-null 1 12345
+observe caret-hide-null 1 12345
+observe caret-show-wrong-window 0 12345
+observe caret-create-garbage 0 1400
+observe caret-create-replace 1 12345
+observe caret-create-replace-trace -
+observe caret-show-old-window 0 12345
+observe caret-show-new-window 1 12345
+observe caret-other-create 0 12345
+observe caret-other-destroy 0 5
+observe caret-show-after-other 1 12345
+observe caret-destroy-owner-window-trace B.0x90 B.destroy B.ncdestroy
+observe caret-getpos-after-owner-destroyed 1 12345
+observe caret-destroy-after-owner-destroyed 0 5
+observe caret-create-zero-size 1 12345
+observe caret-destroy 1 12345
+observe caret-destroy-again 0 5
+observe begin-menu 
+observe menu-create nonzero
+observe menu-create-popup nonzero
+observe menu-ismenu 1 12345
+observe menu-ismenu-garbage 0 1401
+observe menu-count-empty 0 12345
+observe menu-append 1 12345
+observe menu-append-sep 1 12345
+observe menu-append-grayed 1 12345
+observe menu-append-checked 1 12345
+observe menu-append-a 1 12345
+observe menu-append-popup 1 12345
+observe menu-append-garbage 0 1401
+observe menu-append-null-string 1 12345
+observe menu-items-popup 6 101/0x0 0/0x803 102/0x1 103/0x8 104/0x0 105/0x803
+observe menu-items-bar 1 -1/0x610
+observe menu-count-garbage -1 1401
+observe menu-id-out-of-range -1 87
+observe menu-state-101 0x0 12345
+observe menu-state-103 0x8 12345
+observe menu-state-missing 0xffffffff 12345
+observe menu-state-bar-popup 0x610 12345
+observe menu-string-101 4 12345 &One
+observe menu-string-103 12 12345 Three\u0009Ctrl+T
+observe menu-string-short 2 12345 &O
+observe menu-string-sep 0 12345 (empty)
+observe menu-string-missing 0 1456 (empty)
+observe menu-string-length 12 12345
+observe menu-submenu same
+observe menu-submenu-not-popup zero
+observe menu-iteminfo-103 1 12345
+observe menu-iteminfo-103-fields 0x0 0x8 103 cch=12
+observe menu-iteminfo-length-only 1 12345
+observe menu-iteminfo-length-only-cch 4
+observe menu-iteminfo-bar-0 1 12345
+observe menu-iteminfo-bar-0-submenu same
+observe menu-iteminfo-bad-cbsize 0 87
+observe menu-insertitem 1 12345
+observe menu-setiteminfo-default 1 12345
+observe menu-insert 1 12345
+observe menu-insert-bycommand 1 12345
+observe menu-insert-end 1 12345
+observe menu-items-after-insert 10 106/0x1000 108/0x0 101/0x0 107/0x0 0/0x803 102/0x1 103/0x8 104/0x0 105/0x803 109/0x0
+observe menu-modify 1 12345
+observe menu-modify-missing 0 1456
+observe menu-check-101 0 0
+observe menu-check-101-again 8 0
+observe menu-check-missing -1 0
+observe menu-radio 1 12345
+observe menu-items-after-radio 10 106/0x1000 108/0x0 101/0x0 110/0x0 0/0x803 102/0x1 103/0x208 104/0x0 105/0x803 109/0x0
+observe menu-radio-bad-range 0 1456
+observe menu-enable-102 1 0
+observe menu-enable-102-gray 0 0
+observe menu-enable-missing -1 0
+observe menu-default-get 106 12345
+observe menu-default-set 1 12345
+observe menu-default-get-after 101 12345
+observe menu-default-set-missing 0 12345
+observe menu-bitmaps 1 12345
+observe menu-info-get 1 12345
+observe menu-info-style 0x0
+observe menu-info-maxheight 0
+observe menu-info-set 1 12345
+observe menu-info-data-after 0x55
+observe menu-info-style-after 0x8000000
+observe menu-info-bad-cbsize 0 87
+observe menu-delete-110 1 12345
+observe menu-delete-missing 0 12345
+observe menu-remove-109 1 12345
+observe menu-items-after-delete 8 106/0x0 108/0x0 101/0x1000 0/0x803 102/0x1 103/0x208 104/0x0 105/0x803
+observe menu-remove-popup 1 12345
+observe menu-ismenu-removed-popup 1 12345
+observe menu-delete-popup 1 12345
+observe menu-ismenu-deleted-popup 0 1401
+observe menu-setmenu 1 0
+observe menu-setmenu-trace A.posing:0x37 A.nccalc:1 A.0x93 A.0x94 A.ncpaint A.0x93 A.0x93 A.0x91 A.0x92 A.erase A.posed:0x37 A.move A.size:0 A.0x93 A.geticon:2
+observe menu-setmenu-client-height-change -20
+observe menu-getmenu same
+observe menu-barinfo 1 12345
+observe menu-barinfo-menu same
+observe menu-barinfo-height 19
+observe menu-barinfo-item1 1 12345
+observe menu-barinfo-item9 0 12345
+observe menu-barinfo-client 0 1401
+observe menu-drawmenubar 1 0
+observe menu-drawmenubar-trace A.posing:0x37 A.nccalc:1 A.0x93 A.ncpaint A.0x93 A.0x93 A.0x91 A.0x92 A.erase A.posed:0x1837 A.0x93
+observe menu-drawmenubar-garbage 0 1400
+observe menu-setmenu-child 0 1436
+observe menu-setmenu-garbage 0 1400
+observe menu-setmenu-garbage-menu 0 1401
+observe menu-system nonzero
+observe menu-system-items 7 61728/0x20000000 61456/0x0 61440/0x0 61472/0x20000000 61488/0x20000000 0/0x803 61536/0x20000000
+observe menu-system-again same
+observe menu-system-revert zero
+observe menu-system-child zero
+observe menu-load-missing 0 1812
+observe menu-track-returncmd-down-enter 201 0 timer=0
+observe menu-track-trace-returncmd-down-enter A.entermenu:1 A.initmenu A.initpopup:0,0 A.0x93 A.0x94 A.0x94 A.0x94 A.menusel:201,0x80 A.capchg:0 A.uninitpopup A.menusel:0,0xffff A.exitmenu:1
+observe state-returncmd-down-enter active=A focus=A fg=x capture=0
+observe menu-track-returncmd-down2-enter 0 0 timer=0
+observe menu-track-trace-returncmd-down2-enter A.entermenu:1 A.initmenu A.initpopup:0,0 A.0x93 A.menusel:201,0x80 A.menusel:202,0x81 A.capchg:0 A.uninitpopup A.menusel:0,0xffff A.exitmenu:1
+observe state-returncmd-down2-enter active=A focus=A fg=x capture=0
+observe menu-track-returncmd-escape 0 0 timer=0
+observe menu-track-trace-returncmd-escape A.entermenu:1 A.initmenu A.initpopup:0,0 A.0x93 A.capchg:0 A.uninitpopup A.menusel:0,0xffff A.exitmenu:1
+observe state-returncmd-escape active=A focus=A fg=x capture=0
+observe menu-track-returncmd-letter 203 0 timer=0
+observe menu-track-trace-returncmd-letter A.entermenu:1 A.initmenu A.initpopup:0,0 A.0x93 A.menusel:203,0x80 A.capchg:0 A.uninitpopup A.menusel:0,0xffff A.exitmenu:1
+observe state-returncmd-letter active=A focus=A fg=x capture=0
+observe menu-track-command-down-enter 1 0 timer=0
+observe menu-track-trace-command-down-enter A.entermenu:1 A.initmenu A.initpopup:0,0 A.0x93 A.menusel:201,0x80 A.capchg:0 A.uninitpopup A.menusel:0,0xffff A.exitmenu:1 A.cmd:201,0,0
+observe state-command-down-enter active=A focus=A fg=x capture=0
+observe menu-track-nonotify-down-enter 201 0 timer=0
+observe menu-track-trace-nonotify-down-enter A.0x93 A.menusel:201,0x80 A.capchg:0 A.menusel:0,0xffff
+observe state-nonotify-down-enter active=A focus=A fg=x capture=0
+observe menu-track-cancelmode-posted 0 0 timer=0
+observe menu-track-trace-cancelmode-posted A.entermenu:1 A.initmenu A.initpopup:0,0 A.0x93 A.cancelmode A.capchg:0 A.uninitpopup A.menusel:0,0xffff A.exitmenu:1
+observe state-cancelmode-posted active=A focus=A fg=x capture=0
+observe menu-window menu
+observe menu-window-class #32768
+observe menu-window-style 0x94800000
+observe menu-window-exstyle 0x189
+observe menu-window-parent 0
+observe menu-window-owner 0
+observe menu-window-capture A
+observe menu-window-active A
+observe menu-window-focus A
+observe menu-window-visible 1
+observe menu-window-thread same
+observe menu-window-rect 120,130,260,202
+observe menu-track-timer-only 0 0 timer=1
+observe menu-track-trace-timer-only A.entermenu:1 A.initmenu A.initpopup:0,0 A.0x93 A.idle:2 A.capchg:0 A.uninitpopup A.menusel:0,0xffff A.exitmenu:1
+observe state-timer-only active=A focus=A fg=x capture=0
+observe menu-track-garbage-menu 0 1401
+observe menu-track-null-window 0 1400
+observe menu-track-garbage-window 0 1400
+observe menu-track-ex 201 0
+observe menu-track-ex-bad-cbsize 0 87
+observe menu-endmenu-outside 1 12345
+observe menu-destroy-q 1 12345
+observe menu-destroy-q-again 0 1401
+observe menu-destroy-garbage 0 1401
+observe menu-destroy-window-trace A.0x90 A.posing:0x97 A.posed:0x20001897 A.imectx:0 A.imenotify:1 A.destroy A.ncdestroy
+observe menu-ismenu-bar-after-window 0 1401
+observe menu-ismenu-popup-after-window 0 1401
+observe menu-destroy-bar2 1 12345
+observe menu-ismenu-p2-after-bar2 0 1401
+observe begin-controls 
+observe ctl-classinfo-button 49176 12345 style=0x8b clsextra=0 wndextra=8 cursor=arrow brush=0x0 instance=zero
+observe ctl-classinfo-edit 49177 12345 style=0x88 clsextra=0 wndextra=8 cursor=ibeam brush=0x0 instance=zero
+observe ctl-classinfo-static 49178 12345 style=0x88 clsextra=0 wndextra=8 cursor=arrow brush=0x0 instance=zero
+observe ctl-classinfo-listbox 49179 12345 style=0x88 clsextra=0 wndextra=8 cursor=arrow brush=0x0 instance=zero
+observe ctl-classinfo-combobox 49181 12345 style=0x8b clsextra=0 wndextra=8 cursor=arrow brush=0x0 instance=zero
+observe ctl-classinfo-combolbox 49183 12345 style=0x808 clsextra=0 wndextra=8 cursor=arrow brush=0x0 instance=zero
+observe ctl-classinfo-scrollbar 49180 12345 style=0x88 clsextra=0 wndextra=80 cursor=arrow brush=0x0 instance=zero
+observe ctl-classinfo-dialog 32770 12345 style=0x808 clsextra=0 wndextra=30 cursor=arrow brush=0x0 instance=zero
+observe ctl-classinfo-menu 32768 12345 style=0x20808 clsextra=0 wndextra=24 cursor=zero brush=0x5 instance=zero
+observe ctl-classinfo-mdiclient 49182 12345 style=0x0 clsextra=0 wndextra=16 cursor=arrow brush=0xd instance=zero
+observe ctl-classinfo-missing 0 1411
+observe ctl-create-push-trace A.pnotify:0x1,1 A.erase A.paint Push.paint Push.ncpaint Push.erase A.ctlcolor:3,Push
+observe ctl-push-style 0x50000000
+observe ctl-dlgcode-push 0x2020
+observe ctl-dlgcode-def 0x2010
+observe ctl-dlgcode-check 0x2000
+observe ctl-dlgcode-radio 0x2040
+observe ctl-dlgcode-group 0x100
+observe ctl-push-click-trace Push.0xf5 Push.0x201 A.killfocus:Push A.imectx:0 Push.imectx:1 Push.setfocus:A A.ctlcolor:3,Push Push.0xf3 A.ctlcolor:3,Push Push.0x202 Push.0xf3 A.ctlcolor:3,Push Push.capchg:0 A.cmd:1,0,Push
+observe ctl-check-click-trace Chk.0xf5 Chk.0x201 Push.killfocus:Chk A.ctlcolor:3,Push Push.imectx:0 Chk.imectx:1 Chk.setfocus:Push A.ctlcolor:6,Chk Chk.0xf3 A.ctlcolor:6,Chk Chk.0x202 Chk.0xf3 A.ctlcolor:6,Chk Chk.0xf1 A.ctlcolor:6,Chk Chk.capchg:0 A.cmd:3,0,Chk Push.paint A.ctlcolor:3,Push
+observe ctl-check-state 1 12345
+observe ctl-check-getstate 9 12345
+observe ctl-check-setcheck-trace Chk.0xf1 A.ctlcolor:6,Chk
+observe ctl-check-state-after-set 0 12345
+observe ctl-radio2-click-trace R2.0xf5 R2.0x201 Chk.killfocus:R2 A.ctlcolor:6,Chk Chk.imectx:0 R2.imectx:1 R2.setfocus:Chk A.ctlcolor:6,R2 R2.0xf3 A.ctlcolor:6,R2 R2.0x202 R2.0xf3 A.ctlcolor:6,R2 R2.getdlgcode R2.0xf1 A.ctlcolor:6,R2 Grp.getdlgcode Tri.getdlgcode Push.getdlgcode Def.getdlgcode Chk.getdlgcode R1.getdlgcode R1.0xf1 R2.capchg:0 A.cmd:5,0,R2 Chk.paint A.ctlcolor:6,Chk
+observe ctl-radio1-state 0 12345
+observe ctl-radio2-state 1 12345
+observe ctl-radio1-click-trace R1.0xf5 R1.0x201 R2.killfocus:R1 A.ctlcolor:6,R2 R2.imectx:0 R1.imectx:1 R1.setfocus:R2 A.ctlcolor:6,R1 R1.0xf3 A.ctlcolor:6,R1 R1.0x202 R1.0xf3 A.ctlcolor:6,R1 R1.getdlgcode R1.0xf1 A.ctlcolor:6,R1 R2.getdlgcode R2.0xf1 A.ctlcolor:6,R2 Grp.getdlgcode Tri.getdlgcode Push.getdlgcode Def.getdlgcode Chk.getdlgcode R1.capchg:0 A.cmd:4,0,R1 R2.paint A.ctlcolor:6,R2
+observe ctl-radio2-state-after 0 12345
+observe ctl-3state-1 1 12345
+observe ctl-3state-2 2 12345
+observe ctl-3state-3 0 12345
+observe ctl-push-setstyle-def-trace Push.0xf4 Push.paint Push.erase A.ctlcolor:3,Push
+observe ctl-push-style-after 0x50000001
+observe ctl-dlgcode-push-after 0x2010
+observe ctl-push-settext-trace Push.settext A.ctlcolor:3,Push A.ctlcolor:3,Push
+observe ctl-push-text &Go
+observe ctl-push-setfocus-trace Tri.killfocus:Push A.ctlcolor:6,Tri Tri.imectx:0 Push.imectx:1 Push.setfocus:Tri A.ctlcolor:3,Push Tri.paint A.ctlcolor:6,Tri
+observe ctl-push-disable-trace Push.cancelmode Push.killfocus:0 A.ctlcolor:3,Push Push.imectx:0 Push.imenotify:1 Push.enable:0 A.ctlcolor:3,Push A.ctlcolor:3,Push Push.paint A.ctlcolor:3,Push
+observe ctl-push-click-disabled-check-trace Chk.cancelmode Chk.enable:0 A.ctlcolor:6,Chk A.ctlcolor:6,Chk Chk.0xf5 Chk.enable:1 A.ctlcolor:6,Chk A.ctlcolor:6,Chk
+observe ctl-create-edit-trace A.pnotify:0x1,11 A.erase A.paint E1.paint E1.ncpaint E1.erase A.ctlcolor:1,E1 A.ctlcolor:1,E1
+observe ctl-dlgcode-edit 0x89
+observe ctl-dlgcode-edit-multi 0x8d
+observe ctl-edit-settext-trace E1.settext A.cmd:11,1024,E1 A.cmd:11,768,E1 E1.paint A.ctlcolor:1,E1 A.ctlcolor:1,E1
+observe ctl-edit-text hello
+observe ctl-edit-getsel 0 12345
+observe ctl-edit-getsel-pair 0 0
+observe ctl-edit-setsel-trace E1.0xb1
+observe ctl-edit-replacesel-trace E1.0xc2 A.cmd:11,1024,E1 A.ctlcolor:1,E1 A.cmd:11,768,E1
+observe ctl-edit-text-after-replace hXYlo
+observe ctl-edit-canundo 1 12345
+observe ctl-edit-getmodify 1 12345
+observe ctl-edit-undo 1 5
+observe ctl-edit-undo-trace E1.0xc7 A.cmd:11,1024,E1 A.cmd:11,768,E1 E1.paint A.ctlcolor:1,E1 A.ctlcolor:1,E1
+observe ctl-edit-text-after-undo hello
+observe ctl-edit-char-trace E1.char:0x7a A.cmd:11,1024,E1 A.ctlcolor:1,E1 A.cmd:11,768,E1
+observe ctl-edit-text-after-char z
+observe ctl-edit-char-backspace-trace E1.char:0x8 A.cmd:11,1024,E1 A.ctlcolor:1,E1 A.cmd:11,768,E1
+observe ctl-edit-text-after-backspace (empty)
+observe ctl-edit-limit-get-default 30000 12345
+observe ctl-edit-text-over-limit-settext abcdef
+observe ctl-edit-char-over-limit-trace E1.char:0x67 A.cmd:11,1281,E1
+observe ctl-edit-text-after-char-over-limit abcdef
+observe ctl-edit-multi-settext-trace E2.settext E2.paint E2.erase A.ctlcolor:1,E2 A.ctlcolor:1,E2
+observe ctl-edit-multi-linecount 3 12345
+observe ctl-edit-multi-lineindex-1 5 12345
+observe ctl-edit-multi-linelength-5 3 0
+observe ctl-edit-multi-linefromchar-6 1 12345
+observe ctl-edit-multi-getline-2 5 0
+observe ctl-edit-multi-getline-2-text three
+observe ctl-edit-single-linecount 1 12345
+observe ctl-edit-number-char-letter 1 50
+observe ctl-edit-number-char-letter-trace E3.char:0x61
+observe ctl-edit-number-text (empty)
+observe ctl-edit-number-text-digit 7
+observe ctl-edit-password-char 42 12345
+observe ctl-edit-uppercase-text Q
+observe ctl-edit-setfocus-trace E1.imectx:1 E1.imenotify:2 E1.setfocus:0 E1.imenotify:10 E1.imenotify:15 A.ctlcolor:1,E1 E1.imenotify:11 A.cmd:11,256,E1
+observe ctl-edit-getsel-after-focus 6 6
+observe ctl-edit-killfocus-trace E1.killfocus:Push A.cmd:11,512,E1 E1.imectx:0 Push.imectx:1 Push.setfocus:E1 A.ctlcolor:3,Push
+observe ctl-edit-wm-settext-direct-trace E1.settext A.cmd:11,1024,E1 A.cmd:11,768,E1 E1.paint A.ctlcolor:1,E1 A.ctlcolor:1,E1
+observe ctl-edit-readonly-trace E1.0xcf E1.paint E1.erase A.ctlcolor:6,E1 A.ctlcolor:6,E1
+observe ctl-edit-style-readonly 0x800
+observe ctl-create-listbox-trace A.pnotify:0x1,21 A.erase L1.size:0 A.paint L1.paint L1.ncpaint L1.erase A.ctlcolor:2,L1 A.ctlcolor:2,L1
+observe ctl-dlgcode-listbox 0x81
+observe ctl-lb-add-pear 0 12345
+observe ctl-lb-add-apple 0 12345
+observe ctl-lb-add-fig 1 0
+observe ctl-lb-insert 1 0
+observe ctl-lb-count 4 12345
+observe ctl-lb-item-0 5 apple
+observe ctl-lb-item-1 3 zzz
+observe ctl-lb-item-2 3 Fig
+observe ctl-lb-item-3 4 pear
+observe ctl-lb-gettextlen-bad -1 1413
+observe ctl-lb-curse-none -1 12345
+observe ctl-lb-setcursel 2 0
+observe ctl-lb-setcursel-trace L1.0x186 A.ctlcolor:2,L1
+observe ctl-lb-getcursel 2 12345
+observe ctl-lb-setcursel-bad -1 12345
+observe ctl-lb-getcursel-after-bad 2 12345
+observe ctl-lb-find 2 12345
+observe ctl-lb-find-exact 2 12345
+observe ctl-lb-select 3 0
+observe ctl-lb-setitemdata 1 12345
+observe ctl-lb-getitemdata 119 12345
+observe ctl-lb-itemheight 1 12345
+observe ctl-lb-delete 3 0
+observe ctl-lb-delete-bad -1 1413
+observe ctl-lb-topindex 0 12345
+observe ctl-lb-multi-setsel 0 12345
+observe ctl-lb-multi-setsel-2 0 12345
+observe ctl-lb-multi-selcount 2 12345
+observe ctl-lb-single-selcount -1 12345
+observe ctl-lb-multi-getcursel 2 12345
+observe ctl-lb-reset 0 0
+observe ctl-lb-reset-trace L1.0x184 L1.paint L1.erase A.ctlcolor:2,L1 A.ctlcolor:2,L1
+observe ctl-lb-count-after-reset 0 12345
+observe ctl-create-combo-list-trace A.pnotify:0x1,31 A.erase A.paint CL.paint CL.ncpaint CL.erase A.ctlcolor:1,CL A.ctlcolor:1,CL
+observe ctl-create-combo-drop-trace A.pnotify:0x1,32 A.erase A.paint CD.paint CD.ncpaint CD.erase A.ctlcolor:1,CD CD.ctlcolor:1,x A.ctlcolor:1,x CD.ctlcolor:1,x A.ctlcolor:1,x
+observe ctl-dlgcode-combo-list 0x81
+observe ctl-dlgcode-combo-drop 0x81
+observe ctl-combo-info-list 1 12345
+observe ctl-combo-info-list-item zero
+observe ctl-combo-info-list-list nonzero
+observe ctl-combo-list-class ComboLBox
+observe ctl-combo-list-style 0x44808041
+observe ctl-combo-list-exstyle 0x80
+observe ctl-combo-list-parent desk
+observe ctl-combo-list-owner 0
+observe ctl-combo-list-ancestor desk
+observe ctl-combo-list-visible 0
+observe ctl-combo-info-drop 1 12345
+observe ctl-combo-drop-item-class Edit
+observe ctl-combo-drop-item-parent CD
+observe ctl-combo-drop-item-id 1001 12345
+observe ctl-combo-info-bad-cbsize 0 87
+observe ctl-combo-info-not-combo 0 12345
+observe ctl-cb-add-b 0 12345
+observe ctl-cb-add-a 1 12345
+observe ctl-cb-add-c 2 0
+observe ctl-cb-count 3 12345
+observe ctl-cb-getcursel-none -1 12345
+observe ctl-cb-setcursel 2 0
+observe ctl-cb-setcursel-trace CL.0x14e A.ctlcolor:1,CL
+observe ctl-cb-text-after-setcursel c
+observe ctl-cb-getlbtext 1 12345
+observe ctl-cb-getlbtext-text c
+observe ctl-cb-getlbtext-bad -1 1413
+observe ctl-cb-setcursel-bad -1 0
+observe ctl-cb-getcursel-after-bad 2 12345
+observe ctl-cb-find 0 12345
+observe ctl-cb-showdropdown 1 0
+observe ctl-cb-showdropdown-trace CL.0x14f A.cmd:31,7,CL CL.paint CL.erase A.ctlcolor:1,CL A.ctlcolor:1,CL CL.ctlcolor:2,CLList A.ctlcolor:2,CLList CL.ctlcolor:2,CLList A.ctlcolor:2,CLList
+observe ctl-cb-droppedstate 1 12345
+observe state-ctl-cb-dropped active=A focus=Push fg=x capture=CLList
+observe ctl-cb-hidedropdown 1 0
+observe ctl-cb-hidedropdown-trace CL.0x14f A.cmd:31,10,CL CL.ctlcolor:2,CLList A.ctlcolor:2,CLList CL.ctlcolor:2,CLList A.ctlcolor:2,CLList CL.posing:0x16 CL.paint CL.erase A.ctlcolor:1,CL A.ctlcolor:1,CL A.cmd:31,8,CL
+observe ctl-cb-droppedstate-after 0 12345
+observe ctl-cb-drop-settext-trace CD.settext CD.ctlcolor:1,CDEdit A.ctlcolor:1,CDEdit CD.ctlcolor:1,CDEdit A.ctlcolor:1,CDEdit
+observe ctl-cb-drop-text typed
+observe ctl-cb-drop-select 0 0
+observe ctl-cb-drop-text-after-select typed2
+observe ctl-cb-drop-limittext 1 12345
+observe ctl-cb-list-limittext -1 1422
+observe ctl-cb-itemheight 1 12345
+observe ctl-cb-reset 1 0
+observe ctl-dlgcode-static 0x100
+observe ctl-static-settext-trace S1.settext A.ctlcolor:6,S1
+observe ctl-static-text Label
+observe ctl-static-seticon 0 12345
+observe ctl-static-geticon same
+observe ctl-dlgcode-scrollbar 0x1
+observe ctl-sb-default 1 12345 min=0 max=0 page=0 pos=0 track=0
+observe ctl-sb-setinfo 91 5
+observe ctl-sb-setinfo-trace SB.0xe9 A.ctlcolor:5,SB
+observe ctl-sb-after-set 1 12345 min=0 max=100 page=10 pos=91 track=91
+observe ctl-sb-setpos 91 5
+observe ctl-sb-getpos 50 12345
+observe ctl-sb-setpos-over 50 5
+observe ctl-sb-getpos-after-over 91 12345
+observe ctl-sb-getrange 1 12345
+observe ctl-sb-range 0 100
+observe ctl-sb-setrange 1 5
+observe ctl-sb-after-setrange 1 12345 min=5 max=7 page=3 pos=5 track=5
+observe ctl-sb-wrong-bar 0 1447
+observe ctl-sb-setinfo-bad-cbsize 91 5
+observe ctl-sb-barinfo 1 12345
+observe ctl-sb-barinfo-state0 0x0
+observe ctl-win-vscroll-default 1 12345 min=0 max=100 page=0 pos=0 track=0
+observe ctl-win-hscroll-absent 1 12345 min=0 max=100 page=0 pos=0 track=0
+observe ctl-win-getpos-no-scrollbars 0 1447
+observe ctl-win-no-scrollbars 0 1447 min=0 max=0 page=0 pos=0 track=0
+observe ctl-win-setinfo 30 0
+observe ctl-win-setinfo-trace V.geticon:2 V.geticon:0 V.geticon:1
+observe ctl-win-after-set 1 12345 min=0 max=200 page=50 pos=30 track=30
+observe ctl-win-setinfo-nv 30 0
+observe ctl-win-setinfo-hidden-bar-trace NV.posing:0x37 NV.nccalc:1 NV.posed:0x103f NV.size:0 NV.geticon:2 NV.geticon:0 NV.geticon:1
+observe ctl-win-nv-style-after-set 0x200000
+observe ctl-win-setinfo-page-covers-trace V.posing:0x37 V.nccalc:1 V.posed:0x103f V.size:0
+observe ctl-win-style-page-covers 0x0
+observe ctl-win-style-disablenoscroll 0x0
+observe ctl-win-showscrollbar-false 1 12345
+observe ctl-win-showscrollbar-false-trace -
+observe ctl-win-style-after-hide-bar 0x0
+observe ctl-win-showscrollbar-both 1 12345
+observe ctl-win-showscrollbar-both-trace V.posing:0x37 V.nccalc:1 V.posed:0x103f V.size:0
+observe ctl-win-style-after-show-both 0x300000
+observe ctl-win-scrollwindow 1 12345
+observe ctl-win-scrollwindow-trace V.geticon:1 V.0xc0c3 V.geticon:2 V.paint V.erase
+observe ctl-win-scrollwindow-garbage 0 1400
+observe ctl-tab-outside-dialog-trace Push.keydown:0x9 Push.char:0x9
+observe state-ctl-after-tab-outside-dialog active=A focus=Push fg=x capture=0
+observe ctl-destroy-parent-trace A.0x90 A.posing:0x97 A.posed:0x20001897 Push.imectx:0 Push.imenotify:1 A.destroy Push.destroy Def.destroy Chk.destroy R1.destroy R2.destroy Grp.destroy Tri.destroy E1.destroy E2.destroy E3.destroy E4.destroy L1.destroy L2.destroy CL.destroy CD.destroy S1.destroy S2.destroy SB.destroy Push.ncdestroy Def.ncdestroy Chk.ncdestroy R1.ncdestroy R2.ncdestroy Grp.ncdestroy Tri.ncdestroy E1.ncdestroy E2.ncdestroy E3.ncdestroy E4.ncdestroy L1.ncdestroy L2.ncdestroy CL.ncdestroy CD.ncdestroy S1.ncdestroy S2.ncdestroy SB.ncdestroy A.ncdestroy
+observe begin-dialog 
+observe dlg-class #32770
+observe dlg-style 0x84c800c4
+observe dlg-exstyle 0x10101
+observe dlg-owner A
+observe dlg-parent A
+observe dlg-owner-enabled 0
+observe dlg-visible-in-init 0
+observe dlg-title Probe\u0020Dialog
+observe dlg-client 0,0,330,211
+observe dlg-base-units 0x100008
+observe dlg-mapdialogrect 1 12345
+observe dlg-mapdialogrect-4-8 6,13,6,13
+observe dlg-mapdialogrect-not-dialog 0 1420
+observe dlg-font nonzero
+observe dlg-font-height -11
+observe dlg-font-weight 400
+observe dlg-font-face MS\u0020Shell\u0020Dlg
+observe dlg-dlgproc nonzero
+observe dlg-item-Lbl Static style=0x50000000 exstyle=0x4 id=200 rect=11,11,71,24 font=dialog
+observe dlg-item-Ed Edit style=0x50010080 exstyle=0x204 id=201 rect=75,8,225,28 font=dialog
+observe dlg-item-Num Edit style=0x50010080 exstyle=0x204 id=202 rect=75,33,135,53 font=dialog
+observe dlg-item-Chk Button style=0x50010003 exstyle=0x4 id=203 rect=11,59,101,75 font=dialog
+observe dlg-item-R1 Button style=0x50030009 exstyle=0x4 id=204 rect=11,81,71,97 font=dialog
+observe dlg-item-R2 Button style=0x50000009 exstyle=0x4 id=205 rect=75,81,135,97 font=dialog
+observe dlg-item-LB ListBox style=0x50030003 exstyle=0x204 id=206 rect=165,59,255,102 font=dialog
+observe dlg-item-CB ComboBox style=0x50010203 exstyle=0x4 id=207 rect=11,130,131,151 font=dialog
+observe dlg-item-SB ScrollBar style=0x50000000 exstyle=0x4 id=208 rect=150,133,240,149 font=other
+observe dlg-item-OK Button style=0x50030001 exstyle=0x4 id=1 rect=60,176,135,199 font=dialog
+observe dlg-item-Cancel Button style=0x50010000 exstyle=0x4 id=2 rect=165,176,240,199 font=dialog
+observe dlg-children-zorder Lbl Ed Num Chk R1 R2 LB CB SB OK Cancel 
+observe dlg-getitemtext 3 0
+observe dlg-getitemtext-text abc
+observe dlg-getitemtext-short 1 0
+observe dlg-getitemtext-missing 0 1421
+observe dlg-getitemtext-a 3 0
+observe dlg-setitemtext 1 0
+observe dlg-setitemtext-trace D.cmd:201,1024,Ed D.cmd:201,768,Ed
+observe dlg-setitemtext-missing 0 1421
+observe dlg-getitemint 17 0
+observe dlg-getitemint-ok 1
+observe dlg-getitemint-neg-signed 4294967291 0
+observe dlg-getitemint-neg-signed-ok 1
+observe dlg-getitemint-neg-unsigned 0 0
+observe dlg-getitemint-neg-unsigned-ok 0
+observe dlg-getitemint-trailing 12 0
+observe dlg-getitemint-trailing-ok 0
+observe dlg-getitemint-overflow 0 0
+observe dlg-getitemint-overflow-ok 0
+observe dlg-setitemint 1 0
+observe dlg-setitemint-trace D.cmd:202,1024,Num D.cmd:202,768,Num
+observe dlg-setitemint-text -3
+observe dlg-setitemint-unsigned-text 4294967293
+observe dlg-getitemint-missing 0 1421
+observe dlg-getitemint-missing-ok 0
+observe dlg-checkbutton 1 12345
+observe dlg-checkbutton-trace -
+observe dlg-isbuttonchecked 1 12345
+observe dlg-isbuttonchecked-missing 0 1421
+observe dlg-checkradio 1 12345
+observe dlg-checkradio-trace -
+observe dlg-isbuttonchecked-r1 0 12345
+observe dlg-isbuttonchecked-r2 1 12345
+observe dlg-senditem-lb-add 0 12345
+observe dlg-senditem-lb-add2 0 12345
+observe dlg-senditem-cb-add 0 12345
+observe dlg-senditem-missing 0 1421
+observe dlg-getdefid 1397424129 12345
+observe dlg-nexttab-from-null Ed 12345
+observe dlg-nexttab-from-ed Num 12345
+observe dlg-nexttab-prev-from-ed Cancel 12345
+observe dlg-nexttab-from-cancel Ed 12345
+observe dlg-nextgroup-from-r1 R2 12345
+observe dlg-nextgroup-from-r2 R1 12345
+observe dlg-nextgroup-prev-from-r1 R2 12345
+observe state-dlg-in-init active=A focus=0 fg=x capture=0
+observe state-dlg-modal-first active=D focus=Ed fg=x capture=0
+observe dlg-modal-visible 0
+observe dlg-owner-enabled-modal 0
+observe dlg-modal-focus Ed
+observe dlg-focus-step-1 Num
+observe dlg-focus-step-2 Chk
+observe dlg-focus-step-3 R2
+observe dlg-focus-step-4 LB
+observe dlg-focus-step-5 LB
+observe dlg-focus-step-6 LB
+observe dlg-focus-step-7 CB
+observe dlg-focus-step-8 OK
+observe dlg-focus-step-9 Cancel
+observe dlg-command-1 OK
+observe dlg-enddialog 1 0
+observe dlg-visible-after-enddialog 0
+observe dlg-enddialog-again 1 12345
+observe dlg-modal-result 44 0
+observe dlg-modal-trace A.ncact:0,D A.act:0,0,D D.posing:0x3,x D.ncact:0,A D.geticon:2 D.geticon:0 D.geticon:1 D.act:1,0,A D.cmd:201,256,Ed D.dm-getdefid D.chguistate:0x3 D.upduistate:0x30001 D.0x8001 D.chguistate:0x10002 D.upduistate:0x10002 D.cmd:201,512,Ed D.cmd:202,256,Num D.dm-getdefid D.0x8001 D.cmd:202,512,Num D.dm-getdefid D.0x8001 D.dm-getdefid D.0x8001 D.cmd:206,4,LB D.dm-getdefid D.0x8001 D.cmd:206,1,LB D.0x8001 D.0x8001 D.cmd:206,5,LB D.cmd:207,3,CB D.dm-getdefid D.0x8001 D.cmd:207,10,CB D.cmd:207,4,CB D.dm-getdefid D.0x8001 D.0x8001 D.cmd:201,256,Ed D.dm-getdefid D.cmd:1,0,OK A.enable:1 D.cmd:201,512,Ed D.imectx:1 D.imenotify:11 D.imenotify:15 D.setfocus:Ed D.posing:0x97 D.ncact:0,A D.geticon:2 D.geticon:0 D.geticon:1 D.act:0,0,A D.posing:0x13,x A.posing:0x3,D A.posed:0x1803,D A.ncact:0,D A.act:1,0,D D.killfocus:A D.imectx:0 A.imectx:1 D.imenotify:1 A.imenotify:2 A.setfocus:D D.posing:0x97 D.0x90 D.destroy D.ncdestroy
+observe state-dlg-after-modal active=A focus=A fg=x capture=0
+observe dlg-owner-enabled-after 1
+observe family-exception-dialog 0xc0000005
+observe begin-comctl 
+observe cc-v5 loaded
+observe cc-v5-version 0x0 5.82
+observe cc-actctx created
+observe cc-v6 other
+observe cc-v6-version 0x0 6.16
+observe cc-v6-button-class 49176 1411
+observe cc-init 1 1410
+observe cc-init-bad-size 0 12345
+observe cc-init-unknown-class 1 12345
+observe cc-class-v6 SysListView32 49279
+observe cc-class-v6 SysTreeView32 49419
+observe cc-class-v6 msctls_progress32 49425
+observe cc-class-v6 ToolbarWindow32 49413
+observe cc-class-v6 tooltips_class32 49349
+observe cc-class-v6 SysTabControl32 49417
+observe cc-class-v6 msctls_statusbar32 49415
+observe cc-class-v6 ReBarWindow32 49277
+observe cc-il-create nonzero
+observe cc-il-count-new 0 12345
+observe cc-il-add-two-wide 0 6
+observe cc-il-count-after-add 2 12345
+observe cc-il-addmasked 2 12345
+observe cc-il-count-after-addmasked 4 12345
+observe cc-il-iconsize 1 12345
+observe cc-il-iconsize-value 16 16
+observe cc-il-imageinfo 1 12345
+observe cc-il-imageinfo-rect 0,16,16,32
+observe cc-il-imageinfo-bad 0 12345
+observe cc-il-replaceicon-append 4 6
+observe cc-il-replaceicon-0 0 6
+observe cc-il-replaceicon-bad -1 6
+observe cc-il-geticon-info 1 12345 icon=1 hot=8,8 mask=yes color=yes mask-size=16x16x1 color-size=16x16x32
+observe cc-il-draw 1 12345
+observe cc-il-draw-bad 0 12345
+observe cc-il-seticonsize 1 12345
+observe cc-il-count-after-seticonsize 0 12345
+observe cc-il-remove-0 1 12345
+observe cc-il-remove-all 1 12345
+observe cc-il-count-after-remove 0 12345
+observe cc-il-begindrag 1 12345
+observe cc-il-dragenter 1 12345
+observe cc-il-dragmove 1 12345
+observe cc-il-dragshow-false 1 12345
+observe cc-il-dragshow-true 1 12345
+observe cc-il-dragmove-after-end 0 12345
+observe cc-il-destroy 1 12345
+observe cc-il-destroy-null 0 12345
+observe cc-il-create-zero-size 0 12345
+observe cc-psp-create nonzero
+observe cc-psp-destroy 1 12345
+observe cc-psp-create-bad-size 0 12345
+observe cc-trackmouseevent-query 1 12345
+observe cc-init 0 12345
+observe cc-init-bad-size 0 12345
+observe cc-init-unknown-class 1 12345
+observe cc-class-v5 SysListView32 49279
+observe cc-class-v5 SysTreeView32 49419
+observe cc-class-v5 msctls_progress32 49425
+observe cc-class-v5 ToolbarWindow32 49413
+observe cc-class-v5 tooltips_class32 49349
+observe cc-class-v5 SysTabControl32 49417
+observe cc-class-v5 msctls_statusbar32 49415
+observe cc-class-v5 ReBarWindow32 49277
+observe cc-il-create nonzero
+observe cc-il-count-new 0 12345
+observe cc-il-add-two-wide 0 6
+observe cc-il-count-after-add 2 12345
+observe cc-il-addmasked 2 12345
+observe cc-il-count-after-addmasked 4 12345
+observe cc-il-iconsize 1 12345
+observe cc-il-iconsize-value 16 16
+observe cc-il-imageinfo 1 12345
+observe cc-il-imageinfo-rect 16,0,32,16
+observe cc-il-imageinfo-bad 0 12345
+observe cc-il-replaceicon-append 4 6
+observe cc-il-replaceicon-0 0 6
+observe cc-il-replaceicon-bad -1 6
+observe cc-il-geticon-info 1 12345 icon=1 hot=8,8 mask=yes color=yes mask-size=16x16x1 color-size=16x16x32
+observe cc-il-draw 1 12345
+observe cc-il-draw-bad 0 12345
+observe cc-il-seticonsize 1 12345
+observe cc-il-count-after-seticonsize 0 12345
+observe cc-il-remove-0 1 12345
+observe cc-il-remove-all 1 12345
+observe cc-il-count-after-remove 0 12345
+observe cc-il-begindrag 1 12345
+observe cc-il-dragenter 1 12345
+observe cc-il-dragmove 1 12345
+observe cc-il-dragshow-false 1 12345
+observe cc-il-dragshow-true 1 12345
+observe cc-il-dragmove-after-end 0 12345
+observe cc-il-destroy 1 12345
+observe cc-il-destroy-null 0 12345
+observe cc-il-create-zero-size 0 12345
+observe cc-psp-create nonzero
+observe cc-psp-destroy 1 12345
+observe cc-psp-create-bad-size 0 12345
+observe cc-trackmouseevent-query 1 12345
+observe begin-dragdrop 
+observe dd-ole32 loaded
+observe dd-dodragdrop-not-initialized 0x800401f0 effect=0x55 calls=0
+observe dd-dodragdrop-trace-not-initialized -
+observe dd-coinitialize 0x0
+observe dd-dodragdrop-coinitialized-only 0x800401f0 effect=0x55 calls=0
+observe dd-dodragdrop-trace-coinitialized-only -
+observe dd-registerdragdrop-coinit 0x8007000e
+observe dd-oleinitialize 0x0
+observe dd-registerdragdrop 0x0
+observe dd-prop-droptarget target
+observe dd-prop-marshalhwnd zero
+observe family-timeout-dragdrop 258

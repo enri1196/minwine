@@ -19,7 +19,8 @@
 //
 // Families, each in its own thread (regprobe.h's runner, at most 60 s):
 // activate, threads, owner, props, capture, clipboard, cursor, caret, menu,
-// controls, dialog, msgbox, comctl, dragdrop, desktop, helpers. Run as
+// controls, dialog, comctl, desktop, helpers, msgbox, dragdrop (last: a
+// DoDragDrop that never returns stops only itself). Run as
 // "m9_focus_probe.exe cbchild" it is the clipboard family's child process:
 // it sets the clipboard and exits without destroying its window.
 
@@ -3352,7 +3353,7 @@ static void family_dialog(void) {
     st("dlg-after-modal");
     obs("dlg-owner-enabled-after", "", IsWindowEnabled(a));
     // Errors.
-    RK("dlg-modal-null-template", DialogBoxIndirectParamW(inst, 0, a, dlg_proc, 0));
+    // A NULL template faults on Windows (run r1: 0xc0000005); not called.
     RK("dlg-modal-garbage-owner", DialogBoxIndirectParamW(inst, (LPCDLGTEMPLATEW)dlg_tpl, (HWND)0x12345678, dlg_proc, 0));
     RK("dlg-modal-missing-resource", DialogBoxParamW(inst, (LPCWSTR)1, a, dlg_proc, 0));
     RK("dlg-modeless-missing-resource", CreateDialogParamW(inst, (LPCWSTR)1, a, dlg_proc, 0) != 0);
@@ -3893,20 +3894,47 @@ static HRESULT STDMETHODCALLTYPE dt_drop(IDropTarget *t, IDataObject *d, DWORD k
 static IDropTargetVtbl dt_vt = {dt_qi, dt_addref, dt_release, dt_enter, dt_over, dt_leave, dt_drop};
 static IDropTarget dt_obj = {&dt_vt};
 
+// DoDragDrop asks the source only when input arrives (run r1: with no
+// input it waited past the family's 60 s). A helper thread posts mouse
+// moves to the window every 100 ms, and Escape after 3 s.
+static HWND dd_w;
+static volatile LONG dd_running, dd_pokes;
+static DWORD WINAPI dd_poke(void *p) {
+    (void)p;
+    for (int i = 0; i < 80 && dd_running; i++) {
+        Sleep(100);
+        if (!dd_running)
+            break;
+        PostMessageW(dd_w, WM_MOUSEMOVE, 0, MAKELPARAM(10 + i, 10));
+        dd_pokes++;
+        if (i == 30)
+            PostMessageW(dd_w, WM_KEYDOWN, VK_ESCAPE, 1);
+    }
+    return 0;
+}
+
 static void dodrag(const char *name, IDataObject *d, IDropSource *s, DWORD ok, int mode) {
     ds_mode = mode;
     ds_calls = 0;
     DWORD eff = 0x55;
+    dd_pokes = 0;
+    dd_running = 1;
+    HANDLE t = CreateThread(0, 0, dd_poke, 0, 0, 0);
     tr_clear();
     tracing = 1;
     HRESULT h = OF(DoDragDrop)(d, s, ok, &eff);
     tracing = 0;
+    dd_running = 0;
+    WaitForSingleObject(t, 5000);
+    CloseHandle(t);
     head("dd-dodragdrop", name);
     hex((unsigned)h);
     out(" effect=");
     hex(eff);
     out(" calls=");
     dec(ds_calls);
+    out(" pokes=");
+    dec(dd_pokes > 0 ? (dd_pokes > 30 ? 2 : 1) : 0);
     out("\n");
     obs_trace("dd-dodragdrop-trace", name);
 }
@@ -3917,6 +3945,7 @@ static void family_dragdrop(void) {
     obs_s("dd-ole32", "", ole32_ ? "loaded" : "absent");
     REPORT("ole32", ole32_, ole32_names_);
     HWND a = top("A", 60, 60);
+    dd_w = a;
     ShowWindow(a, SW_SHOW);
     pump();
     dodrag("not-initialized", &do_obj, &ds_obj, DROPEFFECT_COPY, 0);
@@ -3936,10 +3965,7 @@ static void family_dragdrop(void) {
     dodrag("null-data", 0, &ds_obj, DROPEFFECT_COPY, 0);
     dodrag("null-source", &do_obj, 0, DROPEFFECT_COPY, 0);
     dodrag("no-effects", &do_obj, &ds_obj, 0, 0);
-    {
-        HRESULT h = OF(DoDragDrop)(&do_obj, &ds_obj, DROPEFFECT_COPY, 0);
-        obs_hex("dd-dodragdrop-null-effect", "", (unsigned)h);
-    }
+    // A NULL effect pointer is not called: Windows may write through it.
     obs_hex("dd-revokedragdrop", "", (unsigned)OF(RevokeDragDrop)(a));
     pv = GetPropW(a, L"OleDropTargetInterface");
     obs_s("dd-prop-droptarget-after-revoke", "", pv ? "nonzero" : "zero");
@@ -4175,8 +4201,8 @@ void entry(void) {
         fam("props", family_props) && fam("capture", family_capture) && fam("clipboard", family_clipboard) &&
         fam("cursor", family_cursor) && fam("caret", family_caret) && fam("menu", family_menu) &&
         fam("controls", family_controls) && fam("dialog", family_dialog) && fam("comctl", family_comctl) &&
-        fam("dragdrop", family_dragdrop) && fam("desktop", family_desktop) && fam("helpers", family_helpers) &&
-        fam("msgbox", family_msgbox))
+        fam("desktop", family_desktop) && fam("helpers", family_helpers) && fam("msgbox", family_msgbox) &&
+        fam("dragdrop", family_dragdrop))
         out("observe done\n");
     ExitProcess(0);
 }
