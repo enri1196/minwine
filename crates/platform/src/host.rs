@@ -45,6 +45,7 @@ fn opcode_number(name: &str) -> u8 {
         "poll_add" => uring::OP_POLL_ADD,
         "timeout" => uring::OP_TIMEOUT,
         "async_cancel" => uring::OP_ASYNC_CANCEL,
+        "fsync" => uring::OP_FSYNC,
         other => unreachable!("unlisted io_uring opcode {other}"),
     }
 }

@@ -277,6 +277,9 @@ syscalls! {
     // M9 Task 07 follow-up (D349): the reopened APC rows.
     146 NtQueueApcThreadEx          Local   6;
     147 NtAlertResumeThread         Broker  2;
+    // Cancel the synchronous request a thread waits in (D362; 148 at the
+    // merge with D344 to D349, D364).
+    148 NtCancelSynchronousIoFile   Broker  3;
 }
 
 impl Sysno {
@@ -420,7 +423,10 @@ mod tests {
         assert_eq!(Sysno::from_raw(145), Some(Sysno::NtCancelTimer2));
         assert_eq!(Sysno::from_raw(146), Some(Sysno::NtQueueApcThreadEx));
         assert_eq!(Sysno::from_raw(147), Some(Sysno::NtAlertResumeThread));
-        assert_eq!(Sysno::from_raw(148), None);
+        // D362, D364: appended after 147.
+        assert_eq!(Sysno::from_raw(148), Some(Sysno::NtCancelSynchronousIoFile));
+        assert_eq!(Sysno::NtCancelSynchronousIoFile.desc().argc, 3);
+        assert_eq!(Sysno::from_raw(149), None);
     }
 
     #[test]

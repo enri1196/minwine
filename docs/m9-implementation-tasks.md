@@ -1131,6 +1131,22 @@ Closure (2026-11-11, D259): the user decided that Task 10 closes on its host tes
 
 Reopened and closed again (2026-11-12, D265, plan rule 4). Reason: the reactor thread never installed the guarded-copy fault handlers, so every publication's guest copy failed as unprepared (no data, no IOSB, the event still set). Task 10's host tests used `VecMemory`, which cannot fault, and could not see it. The Task 11 guest family found it; the fix is `6b60bcc`. Closing evidence: `runtime::io::tests::a_faulting_copy_target_fails_its_publication_and_the_reactor_goes_on` (a child process over `DirectMemory`: a good target's data and IOSB reach guest memory from the reactor thread; a read-only IOSB faults only its own publication, after the data copy; the event is set; the reactor reports no failure; the next request completes; with the reactor's handler install removed, the good-target check fails, so the test covers the defect); and the guest-visible family `cargo xtask conformance m9_uring m9_uring_held m9_uring_disabled`, all `ok` under minwine on Linux, from the guest programs built at `005a571`. The completion items are unchanged. Revalidation: Task 11 (its guest checks re-run on the fixed reactor) and Task 15 (open). Task 10 is `[DONE]`.
 
+Execution record (follow-up, 2026-11-17: synchronous waits on the reactor, CancelSynchronousIo, NtCancelSynchronousIoFile)
+Owner / agent / session: agent session, 2026-11-17, on the user's request ("let's begin with 1 and 2 so we can get CancelSynchronousIo / NtCancelSynchronousIoFile"), after the plan to move every data transfer onto the reactor failed its benchmark gate. Recorded here, not as a new task, because it extends Task 10's reactor and cancellation; Task 10 stays [DONE].
+Claimed UTC: 2026-11-17.
+Starting branch, HEAD and worktree changes: `feat/full_io_uring` (the user's branch for this work, decisions included) from master `870a257`, clean.
+Dependency evidence checked: Task 10 [DONE] (D257, D258, D265), Task 11 [DONE] (D260, D261, D264), Task 15 [DONE] (D282, D284, D285), Task 16 [DONE] (D297); D95, D255, D312 for the synchronous path.
+Decision entries and scope-ledger rows: D360 (`docs/decisions/D360-synchronous-regular-file-io-stays-on-the-calling-thread-the-full-io-uring-port-is-rejected-on-measurement.md`: the gate's numbers, the full port rejected), D361 (`docs/decisions/D361-synchronous-waits-without-bound-and-flushes-run-on-the-io-uring-reactor-where-a-cancel-reaches-them.md`), D362 (`docs/decisions/D362-cancelsynchronousio-and-ntcancelsynchronousiofile.md`). Numbers D344 to D359 are left to another branch (the user's instruction). Headers amended: D95, D255, D257, D258, D260, D282, D284, D297. Ledger rows changed (regenerated with `docs/m9-ledger.awk`, diff of exactly these five): `kernel32.dll`, `kernelbase.dll` and `api-ms-win-core-io-l1-1-1.dll` `CancelSynchronousIo` wontfix/missing/wontfix-kept -> M9/partial/M9 (T11); `ntdll.dll` `NtCancelSynchronousIoFile`, `ZwCancelSynchronousIoFile` later/missing/POST -> M9/partial/T11 (`docs/m9-scope-rules.tsv` overlapped rule gains the two names; `api/scope.txt` gains two M9 lines before the later and wontfix rules).
+Changed files / exported APIs: `crates/sys/src/uring.rs` (`Op::Fsync`, `OP_FSYNC` required); `crates/platform` (`io_uring.op.fsync` in the doctor and the profiles); `crates/nt-types` (call 139 `NtCancelSynchronousIoFile`, Broker, 3; 148 since the merge with D344 to D349, D364); `crates/nt-abi` (`NtRequest::CancelSynchronousIoFile`, decode); `crates/nt-layer/src/pending.rs` (`Operation::Flush`, `Waited`, `Waiter`, `CancelOutcome::{Deferred, found}`, `Requests::{set_waited, hand_off, take_waiter, cancel_synchronous}`, the last-close exception); `files.rs` (`Work::Wait`, `HandOff`, `IoWait`, `hand_off`, `waited_op`, `wait_executor`, `prepare_flush`, `cancel_synchronous_io`, the waited path of `prepare_data` and `prepare_listen`, the 1 ms caller wait); `dirnotify.rs` (the synchronous notify request); `lib.rs` (`Blocking::{IoWait, run_with}`, `NtLayer::hand_off`, the waiter in `complete_request`, the flush and cancel dispatch); `threads.rs` (`tid_of`); `crates/gateway/src/lib.rs` (`run_with` with the hand-off); `crates/runtime/src/io.rs` (flush entries); exports `ntdll` `NtCancelSynchronousIoFile`/`ZwCancelSynchronousIoFile`, `kernelbase` `CancelSynchronousIo`, `kernel32` forwarder; `docs/abi.md` section "M9 cancelling synchronous I/O"; tests below.
+Codegraph: `codegraph_explore` for the I/O path (`IoOp::run`, `io_status`, `fast_io`, `complete_transfer`, the gateway's `fast_transfer`, `Executor`, `AsyncJob`, `complete_request`, `complete_io`, `cancel_completed`, `submit_request`, the pipe readiness functions, `blocking_listen`, `dirnotify::blocking`); `codegraph_callers` on `share_position` found none (a field call), so the lock-order check used `grep -rn "\.io\.lock()"` and `grep -rn share_position`: the only site that takes a file's I/O mutex under the NT-layer lock (`inherit.rs`) is never reached for a pipe end, which D361's hand-off relies on. Call sites of `Blocking::run`, `CancelOutcome::` and `cancel_matching` were found with grep (module-path and field calls codegraph does not resolve).
+Commands, exit codes and log paths (`target/m9/task-10/sync-io/`): `cargo xtask ci` ran fmt, clippy `-D warnings`, `cargo test --workspace` (all ok) and was stopped by its 3,600 s timeout inside the debug `crt` `math_reference` run, which this change does not touch (`ci.log`, exit 124); the steps after it were run one by one, all 0: `check-lints`, `check-guest-unsafe`, `check-nt-layer-deps`, `check-platform-deps`, `decisions --check` (346 entries), `targets --check`, `bench --check`, `api-status --strict`, `api-status --check`, `apiset-table --check`; not run: `collation`, `xfrm`, `ctype` and the release `math_reference` (untouched data). `cargo xtask guest-dlls` 0, `check-guest-binaries` 0, guest clippy for ntdll and kernelbase 0, `cargo xtask guest-progs` 0. `cargo xtask conformance` of `m9_cancel_sync crt_files21 k32_basics m8b_k32 m8b_selfcheck m9_childpipe m9_copyfile m9_dirnotify m9_iocp m9_iocp_pending m9_pipes m9_stdinherit m9_tpio m9_tpio_callbacks m9_tpio_teardown m9_uring m9_uring_disabled m9_uring_held m9_uring_pipe msvcrt_stdio ntdll_io ntdll_m4`: 22 of 22 ok, and the pipe and cancel subset again after the caller wait, 9 of 9 ok. New tests: `runtime::io::tests` (9: a ready read without the reactor, a blocked read completed by data, 50 rounds of `NtCancelSynchronousIoFile` by thread and by IOSB, `CancelIoEx` from another thread, the last close leaving the read waiting, a cancelled synchronous listen, the thread handle and IOSB checks, flush on the reactor, the disabled ring, a cancelled or closed synchronous notify), `nt_layer::pending::tests` (5), `sys::uring::tests::ring::an_fsync_*`; the cancel tests repeated 15 and 5 times, all ok.
+Windows / compositor / hardware evidence and exact versions: native run r1 below (D363). No Wine run (`oracle = no`).
+Benchmark baseline and result, if applicable: the gate of the full port, host micro-benchmark (`docs/m9-evidence/task10-sync-io-gate-host-microbench/`, D360). Interleaved release runs against master `870a257` (`docs/m9-evidence/task10-sync-io-pipe-bench/`, D361): `pipe-ping-pong` 5,214 -> 9,152 ns with an immediate hand-off, then 5,194 -> 4,598 ns with the 1 ms caller wait; `pipe-stream` 1,206 -> 1,200; `file-read-write` 423 -> 424; `event-ping-pong` 642 -> 658 (noise).
+Remaining limitations / external blockers / follow-up owners: native evidence (above). Not cancellable: a regular-file transfer (D360), a synchronous pipe write, a thread waiting for an end's I/O mutex, anything with the ring disabled. `FILE_SYNCHRONOUS_IO_ALERT` waits are not alertable. A thread of another process cannot be reached. The 1 ms caller wait delays a cancel by up to 1 ms.
+
+Native run r1 (2026-11-17): the user approved the push of `feat/full_io_uring` and the run ("Push and run it"). Run `44173623684` of `m9-inherit-windows` (`programs=m9_cancel_sync`), built from `816efd2`, on Windows Server 2025 Datacenter 24H2, build 10.0.26100.33674: `m9 cancel sync: pass`, exit 0, every family ok, stderr empty. Evidence `docs/m9-evidence/task10-cancel-sync-r1-windows/`, named by the case's `windows-evidence`. Three observe lines differed from minwine: `NtCancelSynchronousIoFile` writes its IOSB with `STATUS_NOT_FOUND` too; the cancelled synchronous read's IOSB is written (`STATUS_CANCELLED`, 0); the last `CloseHandle` does not return while a synchronous read waits on the handle. D363 records them (`docs/decisions/D363-native-windows-run-of-m9-cancel-sync-a-waited-call-publishes-as-pended-the-last-close-waits-for-synchronous-io.md`; headers of D255, D361 and D362 amended; index 347 entries). Code: `Requests::hand_off` marks a waited request pended; a failure found after the caller's 1 ms wait goes to the reactor; `cancel_synchronous_io` writes its IOSB with either status; `NtClose` of the last handle of a synchronous file object whose I/O mutex another thread holds returns `Blocking::Close`, which waits for the mutex outside the NT-layer lock. The fixture's output under minwine is now identical to the native run's. Validation: `cargo fmt --all -- --check` 0; `cargo clippy --workspace --all-targets -- -D warnings` 0; `cargo test` of nt-layer, runtime, gateway, nt-abi and nt-types 0 (649 passed); the cancel and close reactor tests ten times, all 0; `m9-check --profile native-windows m9_cancel_sync` pass (recorded), `--profile no-display` pass; 22 I/O conformance cases ok (`m9_iocp_suspend`, named by mistake, is native-windows only, D270); `decisions --index`/`--check` 0; `api-status --write`, `--check`, `--strict` 0; the M9 ledger regenerates unchanged (the rows stay `partial`: a synchronous pipe write and the disabled ring are still not reached). Not observed natively: a close during a synchronous `ConnectNamedPipe` or `ReadDirectoryChangesW`; the IOSB of a waited call failing for another reason than a cancel.
+Finished UTC and final revision or working-tree diff hash: 2026-11-17, the commit on `feat/full_io_uring` that adds this record.
+
 ### Task 11 [DONE] — Replace pseudo-overlapped wrappers with real Win32 asynchronous I/O
 
 Inherited (D259, from Task 10): the guest-visible `m9_uring_*` conformance family (no-display: real regular-file and pipe traffic and the 10,000-request stress from a guest program) and the end-to-end run of the disabled-ring diagnostic. Both need a guest-openable asynchronous file, which this task provides. Inherited (D256, from Task 09 item 3): the kernelbase stack-local IOSB and the `OVERLAPPED.Internal`/`InternalHigh` and `hEvent` path for `ReadFile`/`WriteFile`. Its completion items cover them.
@@ -2848,6 +2864,47 @@ new `docs/m9-kernel-evaluation.md` and benchmark fixtures.
 6. Drop unsuccessful experiments cleanly and retain the evidence. An evaluated
    rejection completes this task's item, not implementation of that facility.
    Update required capabilities only for a justified, documented retained path.
+
+**Input from the Task 10 follow-up (D360, 2026-11-17).** The cross-thread hop
+to the reactor was measured for synchronous I/O: 3.5 to 25 times a direct
+`pread`/`pwrite` on btrfs, worse on tmpfs. `SINGLE_ISSUER | DEFER_TASKRUN` on
+the reactor's ring and a caller spinning before it sleeps did not close it,
+and a per-thread ring loses to io-wq punts for btrfs writes and any tmpfs I/O
+(`docs/m9-evidence/task10-sync-io-gate-host-microbench/`). Regular-file
+transfers therefore stay on the calling thread. Item 2's ring flags need a
+workload where the reactor is the bottleneck; the host benchmark there is a
+starting harness.
+
+**Input: the timer scheduler on the reactor (2026-11-17, measured, not
+decided).** A prototype that runs the D253 scheduler's poll loop as reactor
+polls was compared with the scheduler's own thread, in the same binary, 10
+alternating rounds twice
+(`docs/m9-evidence/task44-item3-timers-on-reactor/`).
+
+- One thread fewer.
+- An idle 1 ms waitable timer: no difference (lateness p50 4 µs in both).
+- Under overlapped-read load: the timer is about 8 µs later on the reactor
+  (p50 13 µs against 4–5), and the reads are 17–19% faster. The cause of
+  the speed-up is not established.
+- Set + cancel: 17% cheaper on the reactor (465 against 563 ns), from
+  merging wakes into half as many passes. A separate thread could do the
+  same.
+
+A production version needs a fallback to the thread when the ring is
+disabled. `IORING_OP_TIMEOUT` in place of the timerfds was not measured.
+
+**Input: registered files and buffers (2026-11-17, measured, not
+decided).** A host micro-benchmark measured one ring doing 4 KiB operations
+on a warm page cache, on btrfs and tmpfs, at depths 1 and 32, in two runs
+(`docs/m9-evidence/task44-item4-registered-files-buffers/`).
+
+- Registered files save about 7 ns per inline read (199 → 192 ns at depth
+  1). Nothing measurable is saved for punted I/O.
+- Registered buffers make buffered reads about 15 ns slower. They help only
+  `O_DIRECT`, which minwine does not use.
+- A minwine overlapped read costs about 2,800 ns, of which the ring
+  operation is about 200 ns. The best case is 0.25% of the read, below the
+  benchmark's noise, so no minwine prototype was built.
 
 **Validation:** semantic suites for each retained path, cancellation/teardown
 stress and paired performance/idle-resource measurements; raw samples and exact

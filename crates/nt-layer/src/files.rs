@@ -202,6 +202,116 @@ enum Work {
     Done(pending::Completion),
     /// `NtFlushBuffersFile`, `NtSetInformationFile` (position, sizes).
     Other(NtRequest),
+    /// A synchronous request its calling thread tries now, then waits for
+    /// on the executor, where a cancel reaches it (D361).
+    Wait { job: pending::Job, file: Arc<FileObject>, executor: Arc<dyn pending::Executor> },
+}
+
+/// A waited request (D361) its calling thread could not complete without
+/// waiting: the NT layer hands it to the executor under its lock
+/// ([`crate::NtLayer::hand_off`]).
+#[derive(Debug)]
+pub struct HandOff {
+    job: pending::Job,
+    file: Arc<FileObject>,
+    executor: Arc<dyn pending::Executor>,
+}
+
+impl HandOff {
+    /// It ends cancelled, without reaching the executor.
+    pub(crate) fn cancelled(self) -> IoWait {
+        IoWait::Now(pending::Completion {
+            id: self.job.id,
+            result: Err(NtStatus::CANCELLED),
+            staging: staging_of(self.job.operation),
+        })
+    }
+}
+
+/// What a waited request's caller waits for (D361).
+#[derive(Debug)]
+pub enum IoWait {
+    /// Its terminal completion is known already (cancelled before the
+    /// hand-off, refused by the executor, or no longer served).
+    Now(pending::Completion),
+    /// The executor has it; its completion comes to the waiter.
+    Wait(Arc<pending::Waiter>),
+}
+
+impl IoWait {
+    /// Wait without the NT-layer lock for the terminal completion, which the
+    /// caller publishes as an immediate request's.
+    pub fn run(self) -> pending::Completion {
+        match self {
+            IoWait::Now(c) => c,
+            IoWait::Wait(w) => w.wait(),
+        }
+    }
+}
+
+/// The staging an operation gives back when it ends without running.
+fn staging_of(op: pending::Operation) -> Vec<u8> {
+    match op {
+        pending::Operation::Write { data, .. } => data,
+        pending::Operation::Read { .. }
+        | pending::Operation::Listen
+        | pending::Operation::Notify { .. }
+        | pending::Operation::Control { .. }
+        | pending::Operation::KeyNotify
+        | pending::Operation::Flush => Vec::new(),
+    }
+}
+
+/// Hand a waited request to its executor under the NT-layer lock (D361):
+/// a cancel that came while the caller held it ends it now; otherwise the
+/// executor's completion goes to the returned waiter.
+pub(crate) fn hand_off(b: &mut NtLayer, h: HandOff) -> IoWait {
+    let HandOff { job, file, executor } = h;
+    let id = job.id;
+    let waiter = Arc::new(pending::Waiter::default());
+    match b.pending.hand_off(id, waiter.clone()) {
+        Ok(Ok(())) => {}
+        Ok(Err(())) => {
+            return IoWait::Now(pending::Completion {
+                id,
+                result: Err(NtStatus::CANCELLED),
+                staging: staging_of(job.operation),
+            });
+        }
+        Err(e) => unreachable!("a waited request held by its caller: {e:?}"),
+    }
+    match executor.submit(pending::AsyncJob { job, file }) {
+        Ok(()) => IoWait::Wait(waiter),
+        Err((back, status)) => {
+            let _ = b.pending.take_waiter(id);
+            IoWait::Now(pending::Completion { id, result: Err(status), staging: staging_of(back.job.operation) })
+        }
+    }
+}
+
+/// The executor a synchronous request waits on (D361), if one runs: with
+/// the ring disabled or failed there is none, and the blocking executor
+/// runs the request as before (D257: synchronous file objects never
+/// needed the ring).
+pub(crate) fn wait_executor(b: &NtLayer) -> Option<Arc<dyn pending::Executor>> {
+    b.executor.clone().filter(|e| e.ready().is_ok())
+}
+
+/// Record a synchronous request its calling thread waits for on the
+/// executor (D361), submitted (its event reset) and held by the caller,
+/// who tries it before the hand-off.
+pub(crate) fn waited_op(
+    b: &mut NtLayer,
+    p: pending::Prepare,
+    waited: pending::Waited,
+    file: Arc<FileObject>,
+    executor: Arc<dyn pending::Executor>,
+) -> Result<IoOp, NtStatus> {
+    let (object, access) = (p.file.clone(), p.access);
+    let id = b.pending.prepare(p)?;
+    b.pending.set_waited(id, waited).expect("a request just prepared");
+    let job = b.submit_request(id);
+    Ok(io_op(b, object, access, Work::Wait { job, file, executor }))
 }
 
 impl std::fmt::Debug for IoOp {
@@ -211,6 +321,7 @@ impl std::fmt::Debug for IoOp {
             Work::Direct { operation, .. } => f.debug_struct("IoOp").field("direct", operation).finish_non_exhaustive(),
             Work::Other(request) => f.debug_struct("IoOp").field("request", request).finish_non_exhaustive(),
             Work::Done(c) => f.debug_struct("IoOp").field("done", c).finish_non_exhaustive(),
+            Work::Wait { job, .. } => f.debug_struct("IoOp").field("wait", job).finish_non_exhaustive(),
         }
     }
 }
@@ -486,6 +597,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         pending::Operation::Notify { .. } => unreachable!("prepared by dirnotify::prepare"),
         pending::Operation::Control { .. } => unreachable!("prepared by fsctl::prepare"),
         pending::Operation::KeyNotify => unreachable!("prepared by the registry"),
+        pending::Operation::Flush => unreachable!("prepared by prepare_flush"),
     };
     if !allowed {
         return Err(NtStatus::ACCESS_DENIED);
@@ -538,6 +650,34 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         return Err(s);
     }
     let (apc, port) = apc_and_port(&object, notify, mode)?;
+    // A synchronous pipe end's read, which can wait without bound, is tried
+    // on the calling thread and then waited for on the executor, where a
+    // cancel reaches it (D361). Not in nonblocking mode (it never waits,
+    // D282), and not without a ring (the blocking executor runs it).
+    if let Object::File(f) = &object
+        && mode == pending::Mode::Synchronous
+        && is_pipe
+        && matches!(operation, pending::Operation::Read { .. })
+        && !sys::pipe::is_nonblocking(&f.file).unwrap_or(false)
+        && let Some(executor) = wait_executor(b)
+    {
+        let p = pending::Prepare {
+            initiator: *ctx,
+            file: object.clone(),
+            access,
+            mode,
+            operation,
+            io_status,
+            buffer,
+            event,
+            apc,
+            port,
+            cancellable: true,
+        };
+        // Its file object's last close leaves it waiting, as before (D361).
+        let waited = pending::Waited { close_cancels: false, file_event: true };
+        return Ok(Prepared::Block(waited_op(b, p, waited, f.clone(), executor)?));
+    }
     // A synchronous file object's read or write that sets no event, queues
     // no APC and posts no packet completes on this thread before the call
     // returns, and nothing can reach it meanwhile (the blocking executor
@@ -622,7 +762,8 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
                     | pending::Operation::Listen
                     | pending::Operation::Notify { .. }
                     | pending::Operation::Control { .. }
-                    | pending::Operation::KeyNotify => Vec::new(),
+                    | pending::Operation::KeyNotify
+                    | pending::Operation::Flush => Vec::new(),
                 };
                 let c = pending::Completion { id, result: Err(status), staging };
                 let _ = b.complete_request(c, &mut pending::Recorder::default());
@@ -730,9 +871,55 @@ pub(crate) fn prepare_listen(
             }
         };
     }
+    // A synchronous server end waits for its client on the executor, where
+    // a cancel reaches it (D361); the last close ends it as before (D284).
+    if let Some(executor) = wait_executor(b) {
+        let waited = pending::Waited { close_cancels: true, file_event: true };
+        return Ok(Prepared::Block(waited_op(b, prepare(true), waited, f, executor)?));
+    }
     let id = b.pending.prepare(prepare(false))?;
     let job = b.submit_request(id);
     Ok(Prepared::Block(io_op(b, object, access, Work::Data(job))))
+}
+
+/// `NtFlushBuffersFile` of a file (D361): an `fdatasync` on the executor,
+/// which the calling thread waits for and a cancel reaches. `None` for
+/// what keeps the blocking executor: a pipe end (which waits for its
+/// reader), a directory, a standard stream or the null device, or no ring.
+pub(crate) fn prepare_flush(
+    b: &mut NtLayer,
+    ctx: &CallCtx,
+    file: Handle,
+    io_status: guest_mem::GuestPtr<nt_abi::IoStatusBlock>,
+) -> Result<Option<IoWait>, NtStatus> {
+    let (access, object) = entry(b, file).map(|e| (e.access, e.object.clone()))?;
+    let Object::File(f) = &object else { return Ok(None) };
+    if f.pipe.is_some() || f.is_dir || !access.intersects(Access::WRITE) {
+        return Ok(None);
+    }
+    let Some(executor) = wait_executor(b) else { return Ok(None) };
+    let p = pending::Prepare {
+        initiator: *ctx,
+        file: object.clone(),
+        access,
+        mode: pending::Mode::Synchronous,
+        operation: pending::Operation::Flush,
+        io_status: io_status.addr(),
+        buffer: 0,
+        event: None,
+        apc: None,
+        port: None,
+        cancellable: true,
+    };
+    let id = b.pending.prepare(p)?;
+    // A flush touches no event of the file object, and its close does not
+    // stop it, as before (D361).
+    let waited = pending::Waited { close_cancels: false, file_event: false };
+    b.pending.set_waited(id, waited).expect("a request just prepared");
+    let job = b.submit_request(id);
+    // Nothing to try first: the hand-off is now, under this lock, so the
+    // file's I/O mutex is never held while this lock is taken.
+    Ok(Some(hand_off(b, HandOff { job, file: f.clone(), executor })))
 }
 
 /// A `ByteOffset` the call accepts: a non-negative offset, or one of the
@@ -746,10 +933,21 @@ fn explicit_offset_or_special(byte_offset: Option<i64>) -> Result<(), NtStatus> 
 }
 
 impl IoOp {
-    /// Run it. A read or write ends with its request's terminal
-    /// completion, which the caller publishes under the NT-layer lock.
+    /// [`IoOp::run_with`] for an operation that is never handed off (a
+    /// waited request panics: it needs the NT layer, D361).
     pub fn run(self) -> crate::Unblocked {
+        self.run_with(&mut |_| unreachable!("a waited request is run with its NT layer's hand-off (D361)"))
+    }
+
+    /// Run it. A read or write ends with its request's terminal
+    /// completion, which the caller publishes under the NT-layer lock. A
+    /// waited request (D361) that cannot complete now goes to `hand_off`,
+    /// which takes the NT-layer lock to give it to the executor.
+    pub fn run_with(self, hand_off: &mut dyn FnMut(HandOff) -> IoWait) -> crate::Unblocked {
         let IoOp { target, work } = self;
+        if let Work::Wait { job, file, executor } = work {
+            return crate::Unblocked::Io(wait(job, file, executor, hand_off));
+        }
         // Acquiring this lock can block behind another operation, so even
         // lock acquisition belongs outside the global NT-layer mutex. A
         // notify request transfers no file data and may wait for a change:
@@ -758,6 +956,7 @@ impl IoOp {
             Work::Data(job) => matches!(job.operation, pending::Operation::Notify { .. }),
             Work::Done(_) => true,
             Work::Direct { .. } | Work::Other(_) => false,
+            Work::Wait { .. } => unreachable!("run above"),
         };
         let _serial = match &target.object {
             Object::File(f) if !notify => Some(f.io.lock().unwrap_or_else(|p| p.into_inner())),
@@ -779,10 +978,53 @@ impl IoOp {
                 target.set_position_or_size(class, &data).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
             Work::Other(_) => unreachable!("prepared synchronous operation"),
+            Work::Wait { .. } => unreachable!("run above"),
         };
         crate::Unblocked::Reply(r.unwrap_or_else(NtReply::Status))
     }
 }
+
+/// A waited request (D361): in its file's serialization (D95; a notify
+/// request takes none, D297), tried without waiting, else handed to the
+/// executor and waited for. Pipe ends and directories only: no other
+/// thread takes their I/O mutex under the NT-layer lock, which the hand-off
+/// takes.
+fn wait(
+    job: pending::Job,
+    file: Arc<FileObject>,
+    executor: Arc<dyn pending::Executor>,
+    hand_off: &mut dyn FnMut(HandOff) -> IoWait,
+) -> pending::Completion {
+    let notify = matches!(job.operation, pending::Operation::Notify { .. });
+    let _serial = (!notify).then(|| file.io.lock().unwrap_or_else(|p| p.into_inner()));
+    let op = crate::pipes::poll_op(&file, &job.operation).or(match job.operation {
+        pending::Operation::Read { length, .. } => Some(crate::pipes::PollOp::Read(length)),
+        _ => None,
+    });
+    if let Some(op) = op {
+        if let Some((result, staging)) = crate::pipes::poll_ready(&file, op) {
+            return pending::Completion { id: job.id, result, staging };
+        }
+        // A peer that answers within the bound keeps the request off the
+        // reactor: the writer then wakes this thread directly, not through
+        // the reactor's (measured, D361). A cancel meanwhile is deferred to
+        // the hand-off, at most this much later.
+        let fd = crate::pipes::poll_fd(&file, op);
+        // A failure found now ends a call that has waited: it goes through
+        // the hand-off, whose executor finds it again and publishes it with
+        // the pended rules (D363).
+        if sys::notify::wait_readable(&*fd, Some(CALLER_WAIT)).unwrap_or(false)
+            && let Some((result @ Ok(_), staging)) = crate::pipes::poll_ready(&file, op)
+        {
+            return pending::Completion { id: job.id, result, staging };
+        }
+    }
+    hand_off(HandOff { job, file: file.clone(), executor }).run()
+}
+
+/// How long a waited request's calling thread waits for readiness itself
+/// before it hands the request to the reactor (D361).
+const CALLER_WAIT: std::time::Duration = std::time::Duration::from_millis(1);
 
 impl Target {
     /// The blocking executor (D95, D255): the host read or write, then the
@@ -806,7 +1048,9 @@ impl Target {
                 Object::File(f) => crate::fsctl::execute(f, code, &input, length, source.as_ref()),
                 _ => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
             },
-            pending::Operation::KeyNotify => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
+            pending::Operation::KeyNotify | pending::Operation::Flush => {
+                (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new())
+            }
         };
         pending::Completion { id: job.id, result, staging }
     }
@@ -1333,19 +1577,35 @@ pub(crate) fn cancel_io(
         }
     };
     let outcomes = b.pending.cancel_matching(&f, (request != 0).then_some(request));
-    let found = outcomes.iter().any(|(_, o)| {
-        matches!(
-            o,
-            pending::CancelOutcome::Cancelled
-                | pending::CancelOutcome::Requested(_)
-                | pending::CancelOutcome::AlreadyRequested
-        )
-    });
+    let found = outcomes.iter().any(|(_, o)| o.found());
     b.send_cancels(&outcomes);
     if !found {
         return Err(NtStatus::NOT_FOUND);
     }
     Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status))
+}
+
+/// `NtCancelSynchronousIoFile(ThreadHandle, IoRequestToCancel,
+/// IoStatusBlock)` (D362): ask the synchronous request the thread waits in
+/// to cancel, or only the one whose `IO_STATUS_BLOCK` is at
+/// `IoRequestToCancel`. The handle needs `THREAD_TERMINATE`.
+/// `STATUS_NOT_FOUND` if none could be asked: the thread waits in no
+/// request a cancel reaches (a regular file's transfer is short and is not
+/// one, D360).
+pub(crate) fn cancel_synchronous_io(
+    b: &mut NtLayer,
+    ctx: &CallCtx,
+    thread: Handle,
+    request: u64,
+    io_status: guest_mem::GuestPtr<nt_abi::IoStatusBlock>,
+) -> Result<NtReply, NtStatus> {
+    let tid = crate::threads::tid_of(b, ctx, thread, nt_types::sync::thread::TERMINATE)?;
+    let outcomes = b.pending.cancel_synchronous(tid, (request != 0).then_some(request));
+    let found = outcomes.iter().any(|(_, o)| o.found());
+    b.send_cancels(&outcomes);
+    // Its IO_STATUS_BLOCK gets the status either way (observed, D363).
+    let status = if found { NtStatus::SUCCESS } else { NtStatus::NOT_FOUND };
+    Ok(NtReply::io(status, 0, io_status))
 }
 
 /// `NtCancelIoFile` (D261): ask the live requests on the handle's file

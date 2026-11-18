@@ -192,6 +192,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 145 | NtCancelTimer2 | Local | 2 |
 | 146 | NtQueueApcThreadEx | Local | 6 |
 | 147 | NtAlertResumeThread | Broker | 2 |
+| 148 | NtCancelSynchronousIoFile | Broker | 3 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -1973,3 +1974,31 @@ reserve handle queues as call 84; the special-APC flag (1) is
 never makes. `NtAlertResumeThread`'s alert is a second per-thread flag
 beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
 `NtTestAlert` does not; a thread not yet started loses either alert.
+## M9 cancelling synchronous I/O (D360 to D364)
+
+- **148 `NtCancelSynchronousIoFile(ThreadHandle, IoRequestToCancel,
+  IoStatusBlock)`**, Broker, argc 3 (D362), appended after 147 (139 on its
+  branch before the merge with D344 to D349, D364): the
+  synchronous request the thread waits in is asked to cancel, or only the
+  one whose `IO_STATUS_BLOCK` is at `IoRequestToCancel` when that is not
+  NULL. The thread handle needs `THREAD_TERMINATE` (else
+  `STATUS_ACCESS_DENIED`); the current-thread pseudo-handle is accepted and
+  finds nothing; another object, or a thread of another process, is
+  `STATUS_OBJECT_TYPE_MISMATCH`. `STATUS_SUCCESS` with the IOSB set to (0, 0)
+  when one was reached, else `STATUS_NOT_FOUND` with the IOSB set to
+  (`STATUS_NOT_FOUND`, 0), as observed natively (D363); the IOSB is checked
+  at decode (D45). `ZwCancelSynchronousIoFile` is its alias;
+  kernelbase's `CancelSynchronousIo` calls it with `IoRequestToCancel` NULL.
+- What it reaches (D361): a synchronous pipe end's read,
+  `FSCTL_PIPE_LISTEN` on a synchronous server end, a synchronous directory
+  change wait and a file's `NtFlushBuffersFile`, while they wait on the
+  io_uring reactor. `NtCancelIoFileEx` reaches them too. A regular file's
+  read or write is never reached (D360). The cancelled call returns
+  `STATUS_CANCELLED` and, having waited, writes its IOSB
+  (`STATUS_CANCELLED`, 0) as a pended request does (D363).
+- `NtClose` of the last handle of a synchronous file object returns only
+  once the call another thread has in progress on it ends (its I/O mutex,
+  waited for outside the NT-layer lock; D363).
+- With the ring disabled (`MINWINE_IO_URING=off`) these requests run as
+  before and nothing reaches them. `IORING_OP_FSYNC` is a required opcode
+  of the ring and of `minwine doctor` (`io_uring.op.fsync`).

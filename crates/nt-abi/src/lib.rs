@@ -255,6 +255,14 @@ pub enum NtRequest {
         file: Handle,
         io_status: GuestPtr<IoStatusBlock>,
     },
+    /// `NtCancelSynchronousIoFile` (D362): the synchronous request the
+    /// thread waits in. `request` is the `IoRequestToCancel` pointer, only
+    /// ever compared by address (0: any).
+    CancelSynchronousIoFile {
+        thread: Handle,
+        request: u64,
+        io_status: GuestPtr<IoStatusBlock>,
+    },
     // M9 Task 12: completion ports (D267).
     /// `NtCreateIoCompletion(Handle, DesiredAccess, ObjectAttributes,
     /// NumberOfConcurrentThreads)`; `object` is `None` when NULL.
@@ -903,6 +911,14 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         Sysno::NtCancelIoFile => {
             // (FileHandle, IoStatusBlock)
             Ok(NtRequest::CancelIoFile { file: Handle(a[0]), io_status: io_status_ptr(a[1])? })
+        }
+        Sysno::NtCancelSynchronousIoFile => {
+            // (ThreadHandle, IoRequestToCancel, IoStatusBlock)
+            Ok(NtRequest::CancelSynchronousIoFile {
+                thread: Handle(a[0]),
+                request: a[1],
+                io_status: io_status_ptr(a[2])?,
+            })
         }
         Sysno::NtCreateIoCompletion => {
             // (IoCompletionHandle, DesiredAccess, ObjectAttributes, Count)

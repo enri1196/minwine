@@ -455,6 +455,14 @@ pub extern "system" fn NtCancelIoFile(file: u64, io_status: u64) -> u32 {
     call(Sysno::NtCancelIoFile, &[file, io_status])
 }
 
+/// `NTSTATUS NtCancelSynchronousIoFile(HANDLE ThreadHandle,
+/// PIO_STATUS_BLOCK IoRequestToCancel, PIO_STATUS_BLOCK IoStatusBlock)`
+/// (D362): the synchronous request the thread waits in.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCancelSynchronousIoFile(thread: u64, request: u64, io_status: u64) -> u32 {
+    call(Sysno::NtCancelSynchronousIoFile, &[thread, request, io_status])
+}
+
 /// `NTSTATUS NtCreateNamedPipeFile(PHANDLE FileHandle, ULONG DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, ULONG ShareAccess,
 /// ULONG CreateDisposition, ULONG CreateOptions, ULONG NamedPipeType, ULONG ReadMode,

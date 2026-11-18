@@ -904,6 +904,12 @@ pub(crate) fn prepare(
         return Ok(Prepared::Block(crate::files::done_op(b, object.clone(), access, c)));
     }
     if mode == pending::Mode::Synchronous {
+        // It waits on the executor, where a cancel reaches it (D361); the
+        // last close ends it STATUS_NOTIFY_CLEANUP as before (D297).
+        if let Some(executor) = crate::files::wait_executor(b) {
+            let waited = pending::Waited { close_cancels: true, file_event: true };
+            return Ok(Prepared::Block(crate::files::waited_op(b, prepare(true), waited, f.clone(), executor)?));
+        }
         let id = b.pending.prepare(prepare(false))?;
         let job = b.submit_request(id);
         return Ok(Prepared::Block(crate::files::job_op(b, object.clone(), access, job)));

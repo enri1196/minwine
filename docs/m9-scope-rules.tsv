@@ -29,7 +29,7 @@ nls-extra-post	.	^(EnumSystemLanguageGroups[AW])$	POST	nls-language-group-enum-p
 # ---- UI languages, MUI and advanced resource paths (D181 P1/P2/P6) ----
 ui-language	.	(UILanguage|PreferredUILanguages|LangList|LangId|MUI|LanguageGroup|ValidLanguage|LanguageName|LoadStringBase|^LoadString|UpdateResource|AcceptLanguages|IndirectString|LdrRes|LdrpRes|LdrRsc|LdrAlternate|AlternateResource|LdrAccessOutOfProcess|LdrSetMUI|LdrResolveDelay|LdrpResolve|ResolveDelayLoad)	T41	ui-language-mui-resources
 # ---- overlapped and asynchronous Win32 file I/O (kernel32, kernelbase, ntdll, file api sets) ----
-overlapped	^(kernel32|kernelbase|ntdll|api-ms-win-core-.*)[.]dll$	^(ReadFile|WriteFile|ReadFileEx|WriteFileEx|GetOverlappedResult|GetOverlappedResultEx|CancelIo|CancelIoEx|CancelSynchronousIo|HasOverlappedIoCompleted|NtCancelIoFile|NtCancelIoFileEx|ZwCancelIoFile|ZwCancelIoFileEx)$	T11	overlapped-win32
+overlapped	^(kernel32|kernelbase|ntdll|api-ms-win-core-.*)[.]dll$	^(ReadFile|WriteFile|ReadFileEx|WriteFileEx|GetOverlappedResult|GetOverlappedResultEx|CancelIo|CancelIoEx|CancelSynchronousIo|HasOverlappedIoCompleted|NtCancelIoFile|NtCancelIoFileEx|ZwCancelIoFile|ZwCancelIoFileEx|NtCancelSynchronousIoFile|ZwCancelSynchronousIoFile)$	T11	overlapped-win32
 nt-io-decode	^(kernel32|kernelbase|ntdll|api-ms-win-core-.*)[.]dll$	^(NtReadFile|NtWriteFile|ZwReadFile|ZwWriteFile)$	T09	nt-io-decode
 # ---- bcrypt.dll, all of it (D195) ----
 bcrypt-object	^bcrypt[.]dll$	^(BCryptOpenAlgorithmProvider|BCryptCloseAlgorithmProvider|BCryptGetProperty|BCryptSetProperty|BCryptEnumAlgorithms|BCryptEnumProviders|BCryptGenRandom|BCryptFreeBuffer|BCryptGetFipsAlgorithmMode|BCryptDestroyKey|BCryptDuplicateKey|BCryptProcessMultiOperations|GetRngInterface)$	T35	bcrypt-object-random

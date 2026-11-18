@@ -1,0 +1,8 @@
+event-ping-pong  branch   median      657.6 ns/op  min      638.3  p95      680.9  n=10
+event-ping-pong  master   median      642.2 ns/op  min      595.8  p95      667.8  n=10
+file-read-write  branch   median      423.5 ns/op  min      421.2  p95      454.5  n=10
+file-read-write  master   median      422.6 ns/op  min      420.7  p95      463.9  n=10
+pipe-ping-pong   branch   median     9152.0 ns/op  min     8853.5  p95     9518.2  n=10
+pipe-ping-pong   master   median     5214.4 ns/op  min     4845.1  p95     5415.6  n=10
+pipe-stream      branch   median     1206.0 ns/op  min     1185.4  p95     1240.9  n=10
+pipe-stream      master   median     1205.9 ns/op  min     1173.1  p95     1257.1  n=10

@@ -1,0 +1,27 @@
+none: ok
+observe read-aborted-bytes 0
+read: ok
+listen: ok
+access: ok
+observe nt-other-request-status 3221226021
+observe nt-other-request-iosb-status 3221226021
+observe nt-other-request-iosb-information 0
+observe nt-cancel-iosb-status 0
+observe nt-cancel-iosb-information 0
+observe nt-read-iosb-status 3221225760
+observe nt-read-iosb-information 0
+observe nt-ended-thread-status 3221226021
+nt: ok
+observe cancelex-returned 1
+observe cancelex-error 0
+observe cancelex-read-ok 0
+observe cancelex-read-error 995
+cancelex: ok
+observe close-returns-while-read-waits 0
+observe close-read-still-waiting 1
+observe close-read-ok 1
+observe close-read-error 0
+observe close-read-bytes 3
+close: ok
+flush: ok
+m9 cancel sync: pass

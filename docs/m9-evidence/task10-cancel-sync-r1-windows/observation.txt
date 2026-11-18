@@ -1,0 +1,24 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 44173623684 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m9_cancel_sync
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m9_cancel_sync
+host = GitHub-hosted runner win25-vs2026 20261103.298.1 (workflow m9-inherit-windows, run 44173623684 attempt 1)
+recorded = 2026-11-17
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33674
+os-build = 26100
+os-ubr = 33674
+build-capture = winver.txt
+source = tests/guest-progs/m9_cancel_sync.c
+source-revision = 816efd29f87f40bb60fd76e4dd3a15d09ed235c5
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from 816efd29f87f40bb60fd76e4dd3a15d09ed235c5 with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_cancel_sync.exe
+exe-sha256 = 3c6b268e66d127e05e41ba700b36ee444c50c7dd31ff4d69ca710acb4d069ef4
+not-retained = m9_cancel_sync.exe
+runner = run.ps1
+stdout = m9_cancel_sync-stdout.txt
+stderr = m9_cancel_sync-stderr.txt
+exit = m9_cancel_sync-exit.txt

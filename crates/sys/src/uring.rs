@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use io_uring::types::{Fd, SubmitArgs, Timespec};
+use io_uring::types::{self, Fd, SubmitArgs, Timespec};
 use io_uring::{IoUring, Probe, opcode, squeue};
 
 /// Opcode numbers the reactor needs (D218), from the crate's opcode table.
@@ -33,6 +33,9 @@ pub const OP_WRITE: u8 = opcode::Write::CODE;
 pub const OP_POLL_ADD: u8 = opcode::PollAdd::CODE;
 pub const OP_TIMEOUT: u8 = opcode::Timeout::CODE;
 pub const OP_ASYNC_CANCEL: u8 = opcode::AsyncCancel::CODE;
+/// `fsync`/`fdatasync` in the ring (D361): a flush the caller waits for and
+/// can cancel.
+pub const OP_FSYNC: u8 = opcode::Fsync::CODE;
 /// Optional (Linux 6.7): a futex wait in the ring (D285). A ring without it
 /// works; [`Ring::has_futex_wait`] tells.
 pub const OP_FUTEX_WAIT: u8 = opcode::FutexWait::CODE;
@@ -111,6 +114,8 @@ pub enum Op {
     Poll { fd: Holder, events: u32 },
     /// Cancel the operation whose `user_data` is `target`.
     Cancel { target: u64 },
+    /// `fdatasync` of `fd` (D361): completes 0 or `-errno`.
+    Fsync { fd: Holder },
     /// Wait while the shared 32-bit word at `offset` of `map` holds `val`
     /// (D285): completes 0 when woken, `-EAGAIN` if the word already
     /// differs. Only on a ring that [has the opcode](Ring::has_futex_wait).
@@ -128,6 +133,7 @@ impl std::fmt::Debug for Op {
             }
             Op::Poll { events, .. } => write!(f, "Poll {{ events: {events:#x} }}"),
             Op::Cancel { target } => write!(f, "Cancel {{ target: {target:#x} }}"),
+            Op::Fsync { .. } => f.write_str("Fsync"),
             Op::FutexWait { offset, val, .. } => write!(f, "FutexWait {{ offset: {offset:#x}, val: {val} }}"),
         }
     }
@@ -179,8 +185,9 @@ pub fn leaked() -> usize {
     LEAKED.load(Ordering::Relaxed)
 }
 
-/// The opcodes a [`Ring`] needs (D218, D257).
-pub const REQUIRED: [u8; 5] = [OP_READ, OP_WRITE, OP_POLL_ADD, OP_TIMEOUT, OP_ASYNC_CANCEL];
+/// The opcodes a [`Ring`] needs (D218, D257; `FSYNC` since D361, a Linux
+/// 5.1 opcode, older than `READ` and `WRITE`).
+pub const REQUIRED: [u8; 6] = [OP_READ, OP_WRITE, OP_POLL_ADD, OP_TIMEOUT, OP_ASYNC_CANCEL, OP_FSYNC];
 
 /// A ring that owns what its operations use (D257). No setup flag is set:
 /// no SQPOLL, IOPOLL, registered buffers or files.
@@ -260,6 +267,10 @@ impl Ring {
             }
             Op::Cancel { target } => {
                 (opcode::AsyncCancel::new(target).build(), Held { buf: None, _fd: None, _map: None })
+            }
+            Op::Fsync { fd } => {
+                let e = opcode::Fsync::new(Fd(fd.as_fd().as_raw_fd())).flags(types::FsyncFlags::DATASYNC).build();
+                (e, Held { buf: None, _fd: Some(fd), _map: None })
             }
             Op::FutexWait { map, offset, val } => {
                 if !self.futex_wait {
@@ -415,6 +426,19 @@ mod tests {
             let c = all(&mut r, 1);
             assert_eq!(c[0].result, 5);
             assert_eq!(&c[0].buf.as_deref().unwrap()[..5], b"hello");
+            assert_eq!(r.in_flight(), 0);
+        }
+
+        #[test]
+        fn an_fsync_completes_with_zero_and_holds_no_buffer() {
+            let Some(mut r) = ring() else { return };
+            let file = tempfile();
+            let fd: Holder = Arc::new(file.try_clone().unwrap());
+            r.push(1, Op::Write { fd: fd.clone(), offset: 0, buf: b"data".to_vec(), start: 0 }).unwrap();
+            assert_eq!(all(&mut r, 1)[0].result, 4);
+            r.push(2, Op::Fsync { fd }).unwrap();
+            let c = all(&mut r, 1);
+            assert_eq!((c[0].user_data, c[0].result, c[0].buf.is_none()), (2, 0, true));
             assert_eq!(r.in_flight(), 0);
         }
 

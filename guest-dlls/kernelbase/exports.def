@@ -18,6 +18,7 @@ CallNamedPipeA
 CallNamedPipeW
 CancelIo
 CancelIoEx
+CancelSynchronousIo
 CancelWaitableTimer
 CloseConsoleHandle
 CloseHandle

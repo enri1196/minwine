@@ -1245,3 +1245,323 @@ fn the_reactor_reads_a_watch_between_requests_so_a_new_subdirectory_keeps_its_hi
     p.until("the watch to go", || watch.upgrade().is_none());
     assert!(p.idle());
 }
+
+// D361, D362: synchronous waits on the reactor and their cancellation.
+
+const ISB_PATTERN: [u8; 16] = [0xEE; 16];
+
+impl P {
+    /// A synchronous anonymous pipe, as `CreatePipe` makes it (D282): the
+    /// read end and the write end.
+    fn sync_pipe(&self) -> (Handle, Handle) {
+        let (s, root) = self.pipe_open(Handle::NULL, r"\Device\NamedPipe\", acc::GENERIC_READ | acc::SYNCHRONIZE);
+        assert_eq!(s, NtStatus::SUCCESS);
+        self.set_oa(root, "");
+        self.mem.write_u64(PIPE_TIMEOUT, (-500_000i64) as u64).unwrap();
+        let read = acc::GENERIC_READ | acc::FILE_WRITE_ATTRIBUTES | acc::SYNCHRONIZE;
+        let s = self.call(
+            Sysno::NtCreateNamedPipeFile,
+            &[OUT, read as u64, OA, iosb(N - 1), 3, 2, 0x20, 0, 0, 0, 1, 4096, 4096, PIPE_TIMEOUT],
+        );
+        assert_eq!(s, NtStatus::SUCCESS);
+        let r = Handle(self.mem.read_u64(OUT).unwrap());
+        self.set_oa(r, "");
+        let write = acc::GENERIC_WRITE | acc::FILE_READ_ATTRIBUTES | acc::SYNCHRONIZE;
+        let s = self.call(Sysno::NtCreateFile, &[OUT, write as u64, OA, iosb(N - 1), 0, 0, 3, 1, 0x60, 0, 0]);
+        assert_eq!(s, NtStatus::SUCCESS);
+        assert_eq!(self.call(Sysno::NtClose, &[root.0]), NtStatus::SUCCESS);
+        (r, Handle(self.mem.read_u64(OUT).unwrap()))
+    }
+
+    /// A synchronous read or write with no event, from slot `i`.
+    fn sync_io(&self, nr: Sysno, h: Handle, i: u64, len: u64) -> NtStatus {
+        self.call(nr, &[h.0, 0, 0, 0, iosb(i), buf(i), len, 0, 0])
+    }
+
+    fn cancel_sync(&self, thread: Handle, request: u64) -> NtStatus {
+        self.call(Sysno::NtCancelSynchronousIoFile, &[thread.0, request, OUT])
+    }
+
+    /// Requests on the reactor that a caller waits for.
+    fn waiting(&self) -> usize {
+        self.gw.with_nt_layer(|nt| nt.requests().len())
+    }
+}
+
+/// Run `f` on another host thread as the guest thread `p.ctx`: it blocks
+/// in a synchronous call while the test thread cancels it.
+fn blocked<T: Send + 'static>(p: &Arc<P>, f: impl FnOnce(&P) -> T + Send + 'static) -> std::thread::JoinHandle<T> {
+    let p = p.clone();
+    std::thread::spawn(move || f(&p))
+}
+
+#[test]
+fn a_synchronous_pipe_read_with_data_completes_on_its_thread_without_the_reactor() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("sync-ready");
+    let (r, w) = p.sync_pipe();
+    p.mem.write(buf(0), b"hello").unwrap();
+    assert_eq!(p.sync_io(Sysno::NtWriteFile, w, 0, 5), NtStatus::SUCCESS);
+    let before = p.reactor().stats().completed.load(Ordering::Relaxed);
+    assert_eq!(p.sync_io(Sysno::NtReadFile, r, 1, 64), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(1), (NtStatus::SUCCESS, 5));
+    assert_eq!(p.mem.read_vec(buf(1), 5).unwrap(), b"hello");
+    assert_eq!(p.reactor().stats().completed.load(Ordering::Relaxed), before, "tried first: no hop");
+    assert!(p.idle());
+    // Nothing is waiting: there is nothing to cancel.
+    assert_eq!(p.cancel_sync(Handle::CURRENT_THREAD, 0), NtStatus::NOT_FOUND);
+}
+
+#[test]
+fn a_blocked_synchronous_pipe_read_waits_on_the_reactor_and_completes_with_the_data() {
+    if !ring_available() {
+        return;
+    }
+    let p = Arc::new(P::new("sync-wait"));
+    let (r, w) = p.sync_pipe();
+    p.mem.write(iosb(1), &ISB_PATTERN).unwrap();
+    let reader = blocked(&p, move |p| p.sync_io(Sysno::NtReadFile, r, 1, 64));
+    p.until("the read to wait", || p.waiting() == 1);
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!reader.is_finished(), "a synchronous read waits for data");
+    p.mem.write(buf(0), b"late data").unwrap();
+    assert_eq!(p.sync_io(Sysno::NtWriteFile, w, 0, 9), NtStatus::SUCCESS);
+    assert_eq!(reader.join().unwrap(), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(1), (NtStatus::SUCCESS, 9));
+    assert_eq!(p.mem.read_vec(buf(1), 9).unwrap(), b"late data");
+    p.until("retirement", || p.idle());
+}
+
+#[test]
+fn cancel_synchronous_io_ends_a_blocked_pipe_read_cancelled_with_its_status_block() {
+    if !ring_available() {
+        return;
+    }
+    let p = Arc::new(P::new("sync-cancel"));
+    let (r, w) = p.sync_pipe();
+    for round in 0..50u64 {
+        let i = 1 + round;
+        p.mem.write(iosb(i), &ISB_PATTERN).unwrap();
+        let reader = blocked(&p, move |p| p.sync_io(Sysno::NtReadFile, r, i, 64));
+        p.until("the read to wait", || p.waiting() == 1);
+        // Early rounds may find the read still trying (held by its thread),
+        // later ones on the reactor: both are found and end cancelled.
+        if round % 2 == 1 {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        // A request address that is not the read's finds nothing.
+        assert_eq!(p.cancel_sync(Handle::CURRENT_THREAD, iosb(0)), NtStatus::NOT_FOUND);
+        assert_eq!(p.mem.read_u32(OUT).unwrap(), NtStatus::NOT_FOUND.to_raw(), "its own IOSB: NOT_FOUND (D363)");
+        let by_address = round % 3 == 0;
+        let s = p.cancel_sync(Handle::CURRENT_THREAD, if by_address { iosb(i) } else { 0 });
+        assert_eq!(s, NtStatus::SUCCESS, "round {round}");
+        assert_eq!(p.mem.read_vec(OUT, 16).unwrap()[..12], [0u8; 12], "its own IOSB: (SUCCESS, 0)");
+        assert_eq!(reader.join().unwrap(), NtStatus::CANCELLED, "round {round}");
+        // The read waited: a pended failure writes its IOSB (observed, D363).
+        assert_eq!(p.iosb(i), (NtStatus::CANCELLED, 0), "round {round}");
+        p.until("retirement", || p.idle());
+    }
+    // The pipe still works: nothing was consumed.
+    p.mem.write(buf(0), b"after").unwrap();
+    assert_eq!(p.sync_io(Sysno::NtWriteFile, w, 0, 5), NtStatus::SUCCESS);
+    assert_eq!(p.sync_io(Sysno::NtReadFile, r, 99, 64), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(99), (NtStatus::SUCCESS, 5));
+    assert_eq!(p.reactor().stats().stale.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn cancel_io_ex_from_another_thread_reaches_a_blocked_synchronous_read() {
+    if !ring_available() {
+        return;
+    }
+    let p = Arc::new(P::new("sync-cancel-ex"));
+    let (r, _w) = p.sync_pipe();
+    let reader = blocked(&p, move |p| p.sync_io(Sysno::NtReadFile, r, 1, 64));
+    p.until("the read to wait", || p.waiting() == 1);
+    assert_eq!(p.cancel(r, 0), NtStatus::SUCCESS, "found by its file object");
+    assert_eq!(reader.join().unwrap(), NtStatus::CANCELLED);
+    p.until("retirement", || p.idle());
+    assert_eq!(p.cancel(r, 0), NtStatus::NOT_FOUND);
+}
+
+#[test]
+fn the_last_close_of_the_read_end_waits_for_a_blocked_synchronous_read() {
+    if !ring_available() {
+        return;
+    }
+    let p = Arc::new(P::new("sync-close"));
+    let (r, w) = p.sync_pipe();
+    let reader = blocked(&p, move |p| p.sync_io(Sysno::NtReadFile, r, 1, 64));
+    p.until("the read to wait", || p.waiting() == 1);
+    // The close neither cancels the read (D361) nor returns before it ends
+    // (observed on Windows, D363).
+    let closer = blocked(&p, move |p| p.call(Sysno::NtClose, &[r.0]));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!reader.is_finished(), "the close does not cancel it");
+    assert!(!closer.is_finished(), "the last close waits for it");
+    p.mem.write(buf(0), b"xyz").unwrap();
+    assert_eq!(p.sync_io(Sysno::NtWriteFile, w, 0, 3), NtStatus::SUCCESS);
+    assert_eq!(reader.join().unwrap(), NtStatus::SUCCESS);
+    assert_eq!(closer.join().unwrap(), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(1), (NtStatus::SUCCESS, 3));
+    p.until("retirement", || p.idle());
+    // A close with no call in progress returns at once.
+    assert_eq!(p.call(Sysno::NtClose, &[w.0]), NtStatus::SUCCESS);
+}
+
+#[test]
+fn a_blocked_synchronous_listen_is_cancelled_by_cancel_synchronous_io() {
+    if !ring_available() {
+        return;
+    }
+    let p = Arc::new(P::new("sync-listen"));
+    let duplex = acc::GENERIC_READ | acc::GENERIC_WRITE | acc::SYNCHRONIZE;
+    p.set_oa(Handle::NULL, r"\??\pipe\sync-listen");
+    p.mem.write_u64(PIPE_TIMEOUT, (-500_000i64) as u64).unwrap();
+    let s = p.call(
+        Sysno::NtCreateNamedPipeFile,
+        &[OUT, duplex as u64, OA, iosb(N - 1), 3, 3, 0x20, 0, 0, 0, 1, 4096, 4096, PIPE_TIMEOUT],
+    );
+    assert_eq!(s, NtStatus::SUCCESS);
+    let srv = Handle(p.mem.read_u64(OUT).unwrap());
+    let listener =
+        blocked(&p, move |p| p.call(Sysno::NtFsControlFile, &[srv.0, 0, 0, 0, iosb(1), 0x0011_0008, 0, 0, 0, 0]));
+    p.until("the listen to wait", || p.waiting() == 1);
+    assert_eq!(p.cancel_sync(Handle::CURRENT_THREAD, 0), NtStatus::SUCCESS);
+    assert_eq!(listener.join().unwrap(), NtStatus::CANCELLED);
+    p.until("retirement", || p.idle());
+    // Listening again, a client completes it.
+    let listener =
+        blocked(&p, move |p| p.call(Sysno::NtFsControlFile, &[srv.0, 0, 0, 0, iosb(2), 0x0011_0008, 0, 0, 0, 0]));
+    p.until("the listen to wait", || p.waiting() == 1);
+    let (s, _cl) = p.pipe_open(Handle::NULL, r"\??\pipe\sync-listen", duplex);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(listener.join().unwrap(), NtStatus::SUCCESS);
+    p.until("retirement", || p.idle());
+}
+
+#[test]
+fn cancel_synchronous_io_checks_its_thread_handle_and_status_block() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("sync-args");
+    // A real handle to this thread without THREAD_TERMINATE.
+    let synchronize = nt_types::file::access::SYNCHRONIZE as u64;
+    let s = p.call(
+        Sysno::NtDuplicateObject,
+        &[Handle::CURRENT_PROCESS.0, Handle::CURRENT_THREAD.0, Handle::CURRENT_PROCESS.0, OUT, synchronize, 0, 0],
+    );
+    assert_eq!(s, NtStatus::SUCCESS);
+    let weak = Handle(p.mem.read_u64(OUT).unwrap());
+    assert_eq!(p.cancel_sync(weak, 0), NtStatus::ACCESS_DENIED);
+    let terminate = synchronize | u64::from(nt_types::sync::thread::TERMINATE);
+    let s = p.call(
+        Sysno::NtDuplicateObject,
+        &[Handle::CURRENT_PROCESS.0, Handle::CURRENT_THREAD.0, Handle::CURRENT_PROCESS.0, OUT, terminate, 0, 0],
+    );
+    assert_eq!(s, NtStatus::SUCCESS);
+    let strong = Handle(p.mem.read_u64(OUT).unwrap());
+    p.mem.write(OUT, &ISB_PATTERN).unwrap();
+    assert_eq!(p.cancel_sync(strong, 0), NtStatus::NOT_FOUND, "the thread waits in nothing");
+    let mut written = NtStatus::NOT_FOUND.to_raw().to_le_bytes().to_vec();
+    written.extend_from_slice(&[0; 12]);
+    assert_eq!(p.mem.read_vec(OUT, 16).unwrap(), written, "(NOT_FOUND, 0) all the same (D363)");
+    assert_eq!(p.cancel_sync(Handle::CURRENT_PROCESS, 0), NtStatus::OBJECT_TYPE_MISMATCH);
+    let e = p.event();
+    assert_eq!(p.cancel_sync(e, 0), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(p.cancel_sync(Handle(0x7FFC), 0), NtStatus::INVALID_HANDLE);
+    let call = |iosb: u64| p.call(Sysno::NtCancelSynchronousIoFile, &[Handle::CURRENT_THREAD.0, 0, iosb]);
+    assert_eq!(call(0), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(call(OUT + 4), NtStatus::DATATYPE_MISALIGNMENT);
+}
+
+#[test]
+fn a_flush_runs_on_the_reactor_and_reports_the_status_block() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("flush");
+    let path = p.dir.join("flush.bin");
+    std::fs::write(&path, b"").unwrap();
+    let open = |access: u32, options: u32| {
+        let f = std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
+        p.gw.with_nt_layer(|nt| nt.insert_host_file(f, "flush.bin", options, access)).unwrap()
+    };
+    let f = open(RW, 0x20);
+    p.mem.write(buf(0), b"durable").unwrap();
+    assert_eq!(p.sync_io(Sysno::NtWriteFile, f, 0, 7), NtStatus::SUCCESS);
+    let before = p.reactor().stats().completed.load(Ordering::Relaxed);
+    p.mem.write(iosb(1), &ISB_PATTERN).unwrap();
+    assert_eq!(p.call(Sysno::NtFlushBuffersFile, &[f.0, iosb(1)]), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(1), (NtStatus::SUCCESS, 0));
+    assert_eq!(p.reactor().stats().completed.load(Ordering::Relaxed), before + 1, "an fdatasync in the ring");
+    assert!(p.idle());
+    // An asynchronous file object's flush waits too, and leaves its event.
+    let a = open(RW, 0);
+    assert_eq!(p.call(Sysno::NtFlushBuffersFile, &[a.0, iosb(2)]), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(2), (NtStatus::SUCCESS, 0));
+    assert_eq!(p.call(Sysno::NtWaitForSingleObject, &[a.0, 0, TIMEOUT_ZERO]), NtStatus::TIMEOUT);
+    // A handle without write access is refused before anything happens.
+    let ro = open(acc::FILE_GENERIC_READ, 0x20);
+    p.mem.write(iosb(3), &ISB_PATTERN).unwrap();
+    assert_eq!(p.call(Sysno::NtFlushBuffersFile, &[ro.0, iosb(3)]), NtStatus::ACCESS_DENIED);
+    assert_eq!(p.mem.read_vec(iosb(3), 16).unwrap(), ISB_PATTERN);
+    assert!(p.idle());
+}
+
+const TIMEOUT_ZERO: u64 = 0x1_0208;
+
+#[test]
+fn with_the_ring_disabled_synchronous_reads_and_flushes_keep_the_blocking_executor() {
+    let p = P::with("sync-off", Some("MINWINE_IO_URING=off"));
+    p.mem.write_u64(TIMEOUT_ZERO, 0).unwrap();
+    let (r, w) = p.sync_pipe();
+    p.mem.write(buf(0), b"ok").unwrap();
+    assert_eq!(p.sync_io(Sysno::NtWriteFile, w, 0, 2), NtStatus::SUCCESS);
+    assert_eq!(p.sync_io(Sysno::NtReadFile, r, 1, 64), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(1), (NtStatus::SUCCESS, 2));
+    let f = p.file("flush-off.bin", b"x");
+    assert_eq!(p.call(Sysno::NtFlushBuffersFile, &[f.0, iosb(2)]), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(2), (NtStatus::SUCCESS, 0));
+    assert!(p.idle());
+}
+
+#[test]
+fn a_synchronous_directory_change_wait_is_cancelled_or_ended_by_its_close() {
+    if !ring_available() {
+        return;
+    }
+    let p = Arc::new(P::new("sync-notify"));
+    std::fs::create_dir_all(p.dir.join("watched")).unwrap();
+    // A synchronous directory handle (FILE_SYNCHRONOUS_IO_NONALERT).
+    let open = |p: &P| {
+        p.set_oa(Handle::NULL, r"\??\C:\watched");
+        let access = acc::FILE_LIST_DIRECTORY | acc::SYNCHRONIZE;
+        let s = p.call(Sysno::NtOpenFile, &[OUT, access as u64, OA, iosb(N - 1), 7, 0x21]);
+        assert_eq!(s, NtStatus::SUCCESS);
+        Handle(p.mem.read_u64(OUT).unwrap())
+    };
+    let d = open(&p);
+    let notify =
+        move |p: &P, i: u64| p.call(Sysno::NtNotifyChangeDirectoryFile, &[d.0, 0, 0, 0, iosb(i), buf(i), 64, 0x1, 0]);
+    let waiter = blocked(&p, move |p| notify(p, 1));
+    p.until("the wait", || p.waiting() == 1);
+    assert_eq!(p.cancel_sync(Handle::CURRENT_THREAD, 0), NtStatus::SUCCESS);
+    assert_eq!(waiter.join().unwrap(), NtStatus::CANCELLED);
+    p.until("retirement", || p.idle());
+    // A change completes the next one.
+    let waiter = blocked(&p, move |p| notify(p, 2));
+    p.until("the wait", || p.waiting() == 1);
+    std::fs::write(p.dir.join("watched").join("new.txt"), b"x").unwrap();
+    assert_eq!(waiter.join().unwrap(), NtStatus::SUCCESS);
+    p.until("retirement", || p.idle());
+    // The last close ends a waiting one with STATUS_NOTIFY_CLEANUP (D297).
+    let waiter = blocked(&p, move |p| notify(p, 3));
+    p.until("the wait", || p.waiting() == 1);
+    assert_eq!(p.call(Sysno::NtClose, &[d.0]), NtStatus::SUCCESS);
+    assert_eq!(waiter.join().unwrap(), NtStatus::NOTIFY_CLEANUP);
+    p.until("retirement", || p.idle());
+}

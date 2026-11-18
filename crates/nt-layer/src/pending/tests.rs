@@ -1029,3 +1029,135 @@ fn a_pended_request_publishes_only_to_what_it_captured_after_the_submitting_fram
     );
     assert!(o.reqs.is_empty() && o.reqs.staged() == 0);
 }
+
+// D361, D362: requests their calling thread waits for on the executor.
+
+const WAITED: Waited = Waited { close_cancels: false, file_event: true };
+
+#[test]
+fn a_cancel_while_the_caller_holds_a_waited_request_is_deferred_to_the_hand_off() {
+    let mut t = t();
+    let id = t.prepare(read(8), None, None);
+    t.reqs.set_waited(id, WAITED).unwrap();
+    let _job = t.submit(id);
+    assert_eq!(t.reqs.request_cancel(id), Ok(CancelOutcome::Deferred));
+    assert!(CancelOutcome::Deferred.found());
+    assert_eq!(t.reqs.request_cancel(id), Ok(CancelOutcome::AlreadyRequested), "twice: one cancel");
+    // The hand-off ends it: no executor, no waiter.
+    let w = Arc::new(Waiter::default());
+    assert_eq!(t.reqs.hand_off(id, w), Ok(Err(())));
+    assert!(t.reqs.take_waiter(id).is_none());
+    t.reqs.complete(Completion { id, result: Err(NtStatus::CANCELLED), staging: Vec::new() }).unwrap();
+    t.clear();
+    let r = t.publish(id);
+    // The call waited: a pended failure, its IO_STATUS_BLOCK written (D363).
+    assert_eq!((r.status, r.copy), (NtStatus::CANCELLED, CopyOutcome::Written));
+    assert_eq!(
+        t.steps(),
+        vec![Step::Copy(IOSB + 8, info_bytes(0)), Step::Copy(IOSB, status_bytes(NtStatus::CANCELLED))]
+    );
+    assert_eq!(t.reqs.retire(id), Ok(true), "nothing outstanding");
+    assert_eq!(t.reqs.hand_off(id, Arc::new(Waiter::default())), Err(IoError::Stale));
+}
+
+#[test]
+fn a_held_request_whose_try_completes_wins_over_a_deferred_cancel() {
+    let mut t = t();
+    let id = t.prepare(read(8), None, None);
+    t.reqs.set_waited(id, WAITED).unwrap();
+    let job = t.submit(id);
+    assert_eq!(t.reqs.request_cancel(id), Ok(CancelOutcome::Deferred));
+    // The caller's try had data: the operation completes normally.
+    t.reqs.complete(read_done(job, b"data")).unwrap();
+    assert_eq!(t.reqs.request_cancel(id), Ok(CancelOutcome::TooLate));
+    let r = t.publish(id);
+    assert_eq!((r.status, r.copy), (NtStatus::SUCCESS, CopyOutcome::Written));
+    assert_eq!(t.reqs.retire(id), Ok(true));
+}
+
+#[test]
+fn after_the_hand_off_a_cancel_is_a_ticket_and_the_completion_goes_to_the_waiter() {
+    let mut t = t();
+    let id = t.prepare(read(8), None, None);
+    assert_eq!(t.reqs.hand_off(id, Arc::new(Waiter::default())), Err(IoError::WrongState(State::Prepared)));
+    t.reqs.set_waited(id, WAITED).unwrap();
+    assert_eq!(t.reqs.set_waited(id, WAITED), Ok(()), "still prepared");
+    let job = t.submit(id);
+    assert_eq!(t.reqs.set_waited(id, WAITED), Err(IoError::WrongState(State::Submitted)));
+    let w = Arc::new(Waiter::default());
+    assert_eq!(t.reqs.hand_off(id, w.clone()), Ok(Ok(())));
+    assert_eq!(t.reqs.hand_off(id, w.clone()), Err(IoError::WrongState(State::Submitted)), "once");
+    let CancelOutcome::Requested(ticket) = t.reqs.request_cancel(id).unwrap() else { panic!("a ticket") };
+    // The executor's completion goes to the waiting thread, once.
+    let waiter = t.reqs.take_waiter(id).expect("the waiter");
+    assert!(t.reqs.take_waiter(id).is_none());
+    let caller = std::thread::spawn(move || w.wait());
+    waiter.deliver(Completion { id: job.id, result: Err(NtStatus::CANCELLED), staging: vec![0; 8] });
+    let c = caller.join().unwrap();
+    assert_eq!(c.result, Err(NtStatus::CANCELLED));
+    t.reqs.complete(c).unwrap();
+    t.publish(id);
+    assert_eq!(t.reqs.retire(id), Ok(false), "its cancel is outstanding");
+    assert_eq!(t.reqs.cancel_done(ticket, true), Ok(true));
+}
+
+#[test]
+fn cancel_synchronous_reaches_only_the_thread_s_waited_synchronous_requests() {
+    let mut t = t();
+    let plain = t.prepare(read(1), None, None);
+    t.submit(plain);
+    let asynchronous = t.prepare_mode(read(1), None, None, Mode::Asynchronous, true);
+    t.submit(asynchronous);
+    let waited = t.prepare(read(1), None, None);
+    t.reqs.set_waited(waited, WAITED).unwrap();
+    t.submit(waited);
+    assert!(t.reqs.cancel_synchronous(CTX.tid + 4, None).is_empty(), "another thread");
+    assert!(t.reqs.cancel_synchronous(CTX.tid, Some(IOSB + 16)).is_empty(), "another status block");
+    let found = t.reqs.cancel_synchronous(CTX.tid, Some(IOSB));
+    assert_eq!(found, vec![(waited, CancelOutcome::Deferred)]);
+}
+
+#[test]
+fn the_last_close_cancels_a_waited_request_only_when_it_says_so() {
+    let mut t = t();
+    let file = Arc::new(crate::FileObject::new(
+        tempfile(),
+        crate::vfs::NtPath::File { root: crate::vfs::Root::C, components: vec!["f".into()], trailing_separator: false },
+        false,
+        0x20,
+        None,
+    ));
+    let mut go = |close_cancels| {
+        let id = t
+            .reqs
+            .prepare(Prepare {
+                initiator: CTX,
+                file: Object::File(file.clone()),
+                access: Access(0x12_019F),
+                mode: Mode::Synchronous,
+                operation: read(1),
+                io_status: IOSB,
+                buffer: BUF,
+                event: None,
+                apc: None,
+                port: None,
+                cancellable: true,
+            })
+            .unwrap();
+        t.reqs.set_waited(id, Waited { close_cancels, file_event: true }).unwrap();
+        t.reqs.submit(id, &mut t.notes).unwrap();
+        id
+    };
+    let stays = go(false);
+    let ends = go(true);
+    assert_eq!(t.reqs.cancel_file(&file), vec![(ends, CancelOutcome::Deferred)]);
+    assert_eq!(t.reqs.state(stays), State::Submitted);
+}
+
+fn tempfile() -> std::fs::File {
+    let path =
+        std::env::temp_dir().join(format!("minwine-pending-{}-{:?}", std::process::id(), std::thread::current().id()));
+    let f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    f
+}

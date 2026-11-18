@@ -139,7 +139,9 @@ impl InProcessGateway {
             };
             match handled {
                 Handled::Reply(r) => return Some(r),
-                Handled::Block(op) => match op.run() {
+                // A waited request (D361) that must wait is handed to the
+                // executor under the NT-layer lock, taken again for it.
+                Handled::Block(op) => match op.run_with(&mut |h| self.lock().hand_off(ctx, h)) {
                     Unblocked::Reply(r) => {
                         // A synchronous operation may finish after shutdown.
                         // Its resolved resources stay alive, but its thread
