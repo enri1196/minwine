@@ -3468,6 +3468,15 @@ static DWORD WINAPI box_thread(void *p) {
         }
         if (IsWindow(b))
             PostMessageW(b, WM_COMMAND, box_action == 3 ? IDNO : IDOK, 0);
+        Sleep(500);
+        obs("box-alive-after-command", box_name, IsWindow(b));
+        // Run r2: MB_OK's one button is id 2, and IDOK did nothing; end
+        // the box with whatever id it answers.
+        static const WPARAM fb[] = {IDCANCEL, IDNO, IDOK, IDYES};
+        for (int i = 0; i < 4 && IsWindow(b); i++) {
+            PostMessageW(b, WM_COMMAND, fb[i], 0);
+            Sleep(300);
+        }
     }
     SetEvent(box_thread_done);
     return 0;
