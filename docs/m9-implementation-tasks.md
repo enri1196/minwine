@@ -2165,7 +2165,7 @@ Remaining limitations / follow-ups: activation, z-order and focus messages are T
 Checks: `cargo xtask ci --without-math-reference` 0 (`target/m9/task-25/logs/ci-6.log`; `ci-4.log` failed on `cargo fmt --check`, fixed); the full `cargo xtask ci` passed fmt, clippy with `crt/math-reference` and the workspace tests, then this session's 50-minute limit stopped it inside the debug `math_reference` suite (`ci-5.log`; `crt` is unchanged by this task); the release `math_reference` suite was still running when this record was written (`math-reference-release.log`); `cargo xtask guest-dlls --release`, `check-guest-binaries` and `check-guest-unsafe` 0; guest clippy (`-p user32 -p shcore`) clean; `decisions --check` 0 (343 entries); `api-status --check` and `--strict` 0; the full `cargo xtask conformance` at 224c515, 145 ok and the M9 cases skipped (run by `m9-check`), none failed (`target/m9/task-25/logs/conformance-full.log`); `cargo xtask conformance --repeat 3` of the window cases ok 3 of 3; `cargo xtask m9-check --profile physical-desktop --allow-physical-desktop m9_dpi` pass at five scales; `cargo xtask m9-check --profile nested-wayland m9_dpi`: skip (no verified nested COSMIC, D238); `cargo xtask m9-check --profile native-windows m9_dpi`: pass (recorded).
 Finished UTC and final revision or working-tree diff hash: 2026-11-16; the record's commit follows e2cb216 (code unchanged since that revision, which native fixture run r4 built; the record's commit adds the r4 evidence, the case's `windows-evidence`, this record and a `docs/abi.md` note).
 
-### Task 26 [TODO] — Add focus, clipboard, cursor, popup and desktop integration
+### Task 26 [PROGRESS] — Add focus, clipboard, cursor, popup and desktop integration
 
 **Dependencies:** 23, 25. **Primary files:** user32 window/input/clipboard APIs;
 SDL platform service; prefix application metadata and UI conformance fixtures.
@@ -2205,6 +2205,13 @@ popup close and activation denial; cursor lifetime during window destruction.
 - [ ] Focus, popup/control and cursor behavior required by selected targets works visibly.
 - [ ] Clipboard data/ownership is checked through another client, including failure cases.
 - [ ] Activation/placement limitations and actual app identity are observable in diagnostics.
+
+Execution record
+Owner / agent / session: agent session (Claude Code, desktop), 2026-11-18.
+Claimed UTC: 2026-11-18T18:44Z, before any implementation edit; progress notes in the group's notes folder (`task26-progress.md`), as in Task 25.
+Starting branch, HEAD and worktree changes: master at cf9914e, clean worktree.
+Dependency evidence checked: Task 23 [DONE] (D330 to D334: queues, MsgWait, A/W conversion, the STA pump, message scope); Task 25 [DONE] (D339 to D343: DPI, coordinate views, geometry; D341 leaves activation to this task). D344 (no focus model, cursor and icon class values refused, SetParent to a window refused), D336 (WS_CHILD refused), D321 (`DoDragDrop` missing, ole32's own drop-target table), D332 (dialog and control conversions), D242 (targets).
+User decisions (2026-11-18, asked in this session before any code; D365, `docs/decisions/D365-m9-task-26-scope-the-child-window-model-and-the-users-standing-approvals.md`): scope "ledger + groups + dialogs, plus comctl32" (the 36 rows; window relations, properties, clipboard extras, cursors/icons/images, caret, menus; dialog manager, MessageBox and the Button, Static, Edit, ListBox, ComboBox and ScrollBar classes; cheap helpers; a new comctl32 guest DLL; hooks, DDE and the other unowned imports left out; SetCapture records the capture window only, confinement is Task 28's); the hybrid child-window model (client-drawn WS_CHILD, SDL popups for menus/drop-downs/tooltips, owned windows as transient toplevels); standing approval to push master and dispatch `m9-inherit-windows` for this task's runs; physical-desktop runs needing no hands at any time, others asked for. The targets' imports were regenerated from Task 22's copies (`target/m9/task-22/targets`; 349 imports, 240 missing, equal to the prompt's list).
 
 ### Task 27 [TODO] — Translate keyboard input, Unicode text and IME composition
 

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-354 entries: 343 active, 11 superseded.
+355 entries: 344 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -379,5 +379,6 @@ is in `claude.md`, section "Decisions".
 | D362 | CancelSynchronousIo and NtCancelSynchronousIoFile | active | M9 | D363, D364 | — | [D362-cancelsynchronousio-and-ntcancelsynchronousiofile.md](D362-cancelsynchronousio-and-ntcancelsynchronousiofile.md) |
 | D363 | Native Windows run of m9_cancel_sync: a waited call publishes as pended, and the last close waits for synchronous I/O | active | M9 | — | — | [D363-native-windows-run-of-m9-cancel-sync-a-waited-call-publishes-as-pended-the-last-close-waits-for-synchronous-io.md](D363-native-windows-run-of-m9-cancel-sync-a-waited-call-publishes-as-pended-the-last-close-waits-for-synchronous-io.md) |
 | D364 | NtCancelSynchronousIoFile is call 148 after the merge with D344 to D349 | active | M9 | — | — | [D364-ntcancelsynchronousiofile-is-call-148-after-the-merge-with-d344-to-d349.md](D364-ntcancelsynchronousiofile-is-call-148-after-the-merge-with-d344-to-d349.md) |
+| D365 | M9 Task 26: scope, the child-window model and the user's standing approvals | active | M9 | — | — | [D365-m9-task-26-scope-the-child-window-model-and-the-users-standing-approvals.md](D365-m9-task-26-scope-the-child-window-model-and-the-users-standing-approvals.md) |
 
 <!-- index:end -->
