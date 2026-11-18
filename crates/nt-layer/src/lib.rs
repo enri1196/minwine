@@ -1535,6 +1535,25 @@ impl NtLayer {
                     };
                     // Vfs opens without truncating: a sharing failure must leave data intact.
                     let meta = opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
+                    // An existing read-only file (no owner-write bit) refuses
+                    // write access and an overwrite. Checked here, not left to
+                    // the host's open, so a host user that ignores the mode
+                    // (root, CAP_DAC_OVERRIDE) gets the same answer.
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        if opened.information != nt_types::file::created::FILE_CREATED
+                            && !opened.is_dir
+                            && meta.permissions().mode() & 0o200 == 0
+                            && (mode.write
+                                || matches!(
+                                    opened.information,
+                                    nt_types::file::created::FILE_SUPERSEDED
+                                        | nt_types::file::created::FILE_OVERWRITTEN
+                                ))
+                        {
+                            return Err(NtStatus::ACCESS_DENIED);
+                        }
+                    }
                     // Delete-on-close needs a name to delete and a file that
                     // can be deleted (checked before the open, as Windows).
                     let doc_path = if doc {
