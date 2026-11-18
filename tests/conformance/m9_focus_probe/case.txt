@@ -1,0 +1,19 @@
+# M9 Task 26 (D365): an observation-only probe of focus and activation
+# (message traces of ShowWindow, SetActiveWindow, SetFocus,
+# SetForegroundWindow, minimize, hide, destroy, EnableWindow, another
+# thread's window and AttachThreadInput), owner and child relations, window
+# properties, capture, the clipboard (rules, errors, synthesized formats,
+# delayed rendering, listeners, the viewer chain, owner window and owner
+# process exit), cursors and icons, the caret, menus and TrackPopupMenu,
+# the built-in controls, dialogs and keyboard traversal, MessageBox,
+# comctl32 5 and 6, DoDragDrop and the desktop helpers
+# (tests/guest-progs/m9_focus_probe.c). No verdict and no golden: every
+# line is an observe line. Native Windows only: its values settle Task 26's
+# decisions. Like the other probe cases it names no windows-evidence: its
+# lines are raw values, not relations.
+exe = m9_focus_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 900
+profiles = native-windows
+release-profiles = native-windows
