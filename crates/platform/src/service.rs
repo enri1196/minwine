@@ -172,7 +172,8 @@ impl Client {
         if matches!(&command, Command::Identity(p) if p.len() > MAX_PAYLOAD) {
             return Err(Error::PayloadTooLarge);
         }
-        if matches!(&command,Command::Window(crate::video::Command::Create{title,..}) if title.len()>MAX_PAYLOAD) {
+        if matches!(&command,Command::Window(crate::video::Command::Create{title,..} | crate::video::Command::Title{title,..}) if title.len()>MAX_PAYLOAD)
+        {
             return Err(Error::PayloadTooLarge);
         }
         let (tx, rx) = mpsc::channel();

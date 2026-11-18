@@ -2268,6 +2268,8 @@ plan ntdll.dll NtCreateThread|ZwCreateThread|NtCreateThreadStateChange|ZwCreateT
 plan ntdll.dll NtImpersonateThread|ZwImpersonateThread|NtOpenThreadToken|ZwOpenThreadToken|NtOpenThreadTokenEx|ZwOpenThreadTokenEx|NtAlpcOpenSenderThread|ZwAlpcOpenSenderThread   later
 plan ntdll.dll NtRegisterThreadTerminatePort|ZwRegisterThreadTerminatePort|NtWaitForDebugEvent|ZwWaitForDebugEvent|NtTraceEvent|ZwTraceEvent|NtWaitForWorkViaWorkerFactory|ZwWaitForWorkViaWorkerFactory   later
 plan ntdll.dll RtlInitializeResource|RtlDeleteResource|RtlAcquireResource*|RtlReleaseResource|RtlConvertExclusiveToShared|RtlConvertSharedToExclusive|RtlDumpResource|RtlCreateUserStack|RtlFreeUserStack|RtlFreeUserThreadStack   later
+# D349 (2026-11-17): the user confirmed reopening these two rows and their aliases.
+plan ntdll.dll NtQueueApcThreadEx|ZwQueueApcThreadEx|NtAlertResumeThread|ZwAlertResumeThread   M9
 plan ntdll.dll Nt*Apc*|Zw*Apc*|NtAlertThread|ZwAlertThread|NtAlertResumeThread|ZwAlertResumeThread|Nt*KeyedEvent|Zw*KeyedEvent|Nt*EventPair|Zw*EventPair|Nt*CrossVm*|Zw*CrossVm*   wontfix
 plan ntdll.dll NtUmsThreadYield|ZwUmsThreadYield|RtlGetNextUmsListItem|NtSetWnfProcessNotificationEvent|ZwSetWnfProcessNotificationEvent|NtGetPlugPlayEvent|ZwGetPlugPlayEvent   wontfix
 plan ntdll.dll NtSetThreadExecutionState|ZwSetThreadExecutionState|NtWaitForMultipleObjects32|ZwWaitForMultipleObjects32|ExpInterlockedPopEntrySList*|RtlUpdateClonedSRWLock   wontfix

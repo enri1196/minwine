@@ -2370,7 +2370,7 @@ ntdll.dll NtSetTimer                                   partial  tests=conformanc
 ntdll.dll ZwSetTimer                                   partial  tests=conformance:m9_timer,nt_layer::tests::m6::timers,runtime::timers::tests,runtime::dispatch::tests::apc::timers,gateway::tests::timers,nt_abi::tests   # (alias of NtSetTimer) as NtSetTimer
 ntdll.dll NtCancelTimer                                partial  tests=conformance:m9_timer,nt_layer::tests::m6::timers,runtime::dispatch::tests::apc::timers,gateway::tests::timers,nt_abi::tests   # CurrentState is the signal state (D253; m9_timer does not assert it, unverified natively)
 ntdll.dll ZwCancelTimer                                partial  tests=conformance:m9_timer,nt_layer::tests::m6::timers,runtime::dispatch::tests::apc::timers,gateway::tests::timers,nt_abi::tests   # (alias of NtCancelTimer) as NtCancelTimer
-kernelbase.dll CreateWaitableTimerExW                   tested   tests=conformance:m9_timer   # CREATE_WAITABLE_TIMER_HIGH_RESOLUTION accepted (every timer has the host timer's resolution)
+kernelbase.dll CreateWaitableTimerExW                   tested   tests=conformance:m9_timer,conformance:m9_timerqueue   # CREATE_WAITABLE_TIMER_HIGH_RESOLUTION without a name makes an IRTimer (D345); every timer has the host timer's resolution
 kernelbase.dll CreateWaitableTimerW                     tested   tests=conformance:m9_timer
 kernelbase.dll OpenWaitableTimerW                       tested   tests=conformance:m9_timer
 kernelbase.dll SetWaitableTimer                         partial  tests=conformance:m9_timer   # observed natively by m9_timer (docs/m9-evidence/task08-windows): the signal reset of a synchronization timer, the routine's time, a past due time, the unknown-flag error; not asserted natively: the last error of fResume (ERROR_NOT_SUPPORTED documented, 0 or it is not checked), the statuses for a bad TimerType or a negative Period (D253)
@@ -2850,3 +2850,79 @@ shcore.dll GetProcessDpiAwareness                   partial  tests=conformance:m
 shcore.dll GetScaleFactorForDevice                  partial  tests=conformance:m9_dpi   # the primary monitor's
 shcore.dll GetScaleFactorForMonitor                 partial  tests=conformance:m9_dpi
 shcore.dll SetProcessDpiAwareness                   partial  tests=conformance:m9_dpi
+
+# M9 Task 04 follow-up (D344): window state, text, parents and class longs;
+# rules from native probe runs r1/r2 of m9_wnd_state_probe.
+user32.dll IsWindow                                 partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # this process's windows; a 32-bit-truncated HWND is not a window here (D344)
+user32.dll IsWindowVisible                          partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # the window's own WS_VISIBLE: no parent or owner exists yet (Task 26)
+user32.dll IsWindowEnabled                          tested   tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows,nt_layer::windows
+user32.dll EnableWindow                             partial  tests=conformance:m9_wnd_state,nt_layer::windows   # WM_CANCELMODE, WS_DISABLED, WM_ENABLE as Windows; no focus to move (Task 26)
+user32.dll GetWindowThreadProcessId                 partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # the desktop window gives 0 and process 0 (D344)
+user32.dll GetParent                                partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # no child or owned windows exist yet: 0 (Task 26)
+user32.dll SetParent                                partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # to the desktop only, with no hide and show; a real parent is ERROR_INVALID_PARAMETER (D344, Task 26)
+user32.dll GetWindowTextW                           tested   tests=conformance:m9_wnd_state,nt_layer::windows
+user32.dll SetWindowTextW                           tested   tests=conformance:m9_wnd_state,nt_layer::windows
+user32.dll GetWindowTextA                           tested   tests=conformance:m9_wnd_state   # post-M9 row; the same code as GetWindowTextW
+user32.dll SetWindowTextA                           partial  tests=conformance:m9_wnd_state   # post-M9 row; through WM_SETTEXT's A/W conversion (D332), not probed on its own
+user32.dll GetWindowTextLengthW                     tested   tests=conformance:m9_wnd_state   # post-M9 row
+user32.dll GetWindowTextLengthA                     tested   tests=conformance:m9_wnd_state   # post-M9 row; SBCS code pages
+user32.dll SetClassLongW                            partial  tests=conformance:m9_wnd_state,nt_layer::windows   # cursor and icon values must be 0: no cursor or icon objects yet (Task 26)
+user32.dll SetClassLongPtrW                         partial  tests=conformance:m9_wnd_state,nt_layer::windows   # cursor and icon values must be 0 (Task 26); a menu name copy is kept for the process
+user32.dll SetClassLongA                            partial  tests=nt_layer::windows   # post-M9 row; as SetClassLongW in the ANSI character set
+user32.dll SetClassLongPtrA                         partial  tests=conformance:m9_wnd_state,nt_layer::windows   # post-M9 row; as SetClassLongPtrW
+
+# M9 Task 08 follow-up (D345, D346): the timer rows Task 08 left; rules from native timer probe runs r1-r4.
+ntdll.dll NtQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # TimerBasicInformation only; an unarmed timer's RemainingTime is minus the monotonic clock, Windows' minus its interrupt time (D345)
+ntdll.dll ZwQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # (alias of NtQueryTimer) as NtQueryTimer
+ntdll.dll NtSetTimerEx                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # TimerSetCoalescableTimer only; the tolerable delay is not used; a WakeContext gives STATUS_TIMER_RESUME_IGNORED (D345)
+ntdll.dll ZwSetTimerEx                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # (alias of NtSetTimerEx) as NtSetTimerEx
+ntdll.dll NtQueryTimerResolution                   partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # post-M9 row; 156250/5000 and this process's request (D345)
+ntdll.dll ZwQueryTimerResolution                   partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # (alias of NtQueryTimerResolution) as NtQueryTimerResolution
+ntdll.dll NtSetTimerResolution                     partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # one request per process, reported; no timer's resolution changes (the host's already applies, D345)
+ntdll.dll ZwSetTimerResolution                     partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # (alias of NtSetTimerResolution) as NtSetTimerResolution
+ntdll.dll NtCreateTimer2                           partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # unnamed IRTimer; high-resolution and no-wake attributes taken, not used (D345)
+ntdll.dll ZwCreateTimer2                           partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # (alias of NtCreateTimer2) as NtCreateTimer2
+ntdll.dll NtSetTimer2                              partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # the period rounds up to whole milliseconds; the no-wake tolerance is not used (D345)
+ntdll.dll ZwSetTimer2                              partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # (alias of NtSetTimer2) as NtSetTimer2
+ntdll.dll NtCancelTimer2                           partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # (D345)
+ntdll.dll ZwCancelTimer2                           partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # (alias of NtCancelTimer2) as NtCancelTimer2
+ntdll.dll RtlCreateTimerQueue                      partial  tests=conformance:m9_timerqueue   # a heap block, as on Windows (D346)
+ntdll.dll RtlCreateTimer                           partial  tests=conformance:m9_timerqueue   # over the thread pool's timers; WT_ flags other than the timer-thread ones select nothing (D346)
+ntdll.dll RtlUpdateTimer                           partial  tests=conformance:m9_timerqueue   # a spent one-shot is left as it is (D346)
+ntdll.dll RtlDeleteTimer                           partial  tests=conformance:m9_timerqueue   # STATUS_PENDING while a callback runs; a self-delete with INVALID_HANDLE_VALUE does not wait for itself (D346)
+ntdll.dll RtlDeleteTimerQueue                      partial  tests=conformance:m9_timerqueue   # the NULL-event form (D346)
+ntdll.dll RtlDeleteTimerQueueEx                    partial  tests=conformance:m9_timerqueue   # (D346)
+kernelbase.dll CreateTimerQueue                    partial  tests=conformance:m9_timerqueue   # (D346)
+kernelbase.dll CreateTimerQueueTimer               partial  tests=conformance:m9_timerqueue   # NULL queue: a default queue made on first use (D346)
+kernelbase.dll ChangeTimerQueueTimer               partial  tests=conformance:m9_timerqueue   # (D346)
+kernelbase.dll DeleteTimerQueueTimer               partial  tests=conformance:m9_timerqueue   # FALSE with ERROR_IO_PENDING while a callback runs (D346)
+kernelbase.dll DeleteTimerQueue                    partial  tests=conformance:m9_timerqueue   # (D346)
+kernelbase.dll DeleteTimerQueueEx                  partial  tests=conformance:m9_timerqueue   # (D346)
+kernel32.dll CreateWaitableTimerA                  tested   tests=conformance:m9_timerqueue   # kernel32's own code, as on Windows; the name through the ANSI code page (D346)
+kernel32.dll CreateWaitableTimerExA                tested   tests=conformance:m9_timerqueue   # kernel32's own code, as on Windows; the name through the ANSI code page (D346)
+kernel32.dll OpenWaitableTimerA                    tested   tests=conformance:m9_timerqueue   # kernel32's own code, as on Windows; the name through the ANSI code page (D346)
+
+# M9 Task 15 follow-up (D347): named-pipe ids; kernel32's own code, as on Windows.
+kernel32.dll GetNamedPipeClientProcessId           partial  tests=conformance:m9_npipe_id,nt_layer::tests::m9_pipes   # an end received from another process does not know the ids (D347)
+kernel32.dll GetNamedPipeServerProcessId           partial  tests=conformance:m9_npipe_id,nt_layer::tests::m9_pipes   # through minwine's private FSCTL (D347)
+kernel32.dll GetNamedPipeClientSessionId           partial  tests=conformance:m9_npipe_id,nt_layer::tests::m9_pipes   # the session is 0, the PEB's; Windows' is the logon session (D347)
+kernel32.dll GetNamedPipeServerSessionId           partial  tests=conformance:m9_npipe_id,nt_layer::tests::m9_pipes   # the session is 0, the PEB's (D347)
+
+# M9 Task 07 follow-up (D349): the two reopened APC rows (the user's confirmation, 2026-11-17).
+ntdll.dll NtQueueApcThreadEx                       partial  tests=conformance:m9_apc_ex,nt_layer::tests::m6,nt_abi::tests   # a NULL reserve handle as NtQueueApcThread (D250's image rule kept); special user APCs STATUS_NOT_SUPPORTED; no reserve objects (D349)
+ntdll.dll ZwQueueApcThreadEx                       partial  tests=conformance:m9_apc_ex,nt_layer::tests::m6,nt_abi::tests   # (alias of NtQueueApcThreadEx) as NtQueueApcThreadEx
+ntdll.dll NtAlertResumeThread                      partial  tests=conformance:m9_apc_ex,nt_layer::tests::m6,nt_abi::tests   # its alert ends alertable waits, not NtTestAlert; a thread not yet started loses it, as on Windows (D349)
+ntdll.dll ZwAlertResumeThread                      partial  tests=conformance:m9_apc_ex,nt_layer::tests::m6,nt_abi::tests   # (alias of NtAlertResumeThread) as NtAlertResumeThread
+
+# M9 Task 22 follow-up (D348, amending D325): shell ID lists, their companions and a minimal IShellItem.
+shell32.dll SHGetFolderLocation                    partial  tests=conformance:m9_shell_idlist   # file-system folders, This PC and the desktop; other virtual folders E_FAIL; minwine's own item layout (D348)
+shell32.dll SHGetSpecialFolderLocation             partial  tests=conformance:m9_shell_idlist   # as SHGetFolderLocation (D348)
+shell32.dll SHGetKnownFolderIDList                 partial  tests=conformance:m9_shell_idlist   # as SHGetFolderLocation; Documents is its path, not a library item (D348)
+shell32.dll SHGetKnownFolderItem                   partial  tests=conformance:m9_shell_idlist   # IShellItem (and IUnknown) only: no IShellItem2, IPersistIDList or handlers (D348)
+shell32.dll ILFree                                 tested   tests=conformance:m9_shell_idlist   # COM task memory (D348)
+shell32.dll ILGetSize                              tested   tests=conformance:m9_shell_idlist   # (D348)
+shell32.dll ILClone                                tested   tests=conformance:m9_shell_idlist   # (D348)
+shell32.dll ILIsEqual                              partial  tests=conformance:m9_shell_idlist   # minwine's lists compare as bytes; Windows' items are not read (D348)
+shell32.dll SHGetPathFromIDListW                   partial  tests=conformance:m9_shell_idlist   # minwine's lists only (D348)
+shell32.dll SHGetPathFromIDListA                   partial  tests=conformance:m9_shell_idlist   # minwine's lists only; the process code page (D348)
+shell32.dll SHGetPathFromIDListEx                  partial  tests=conformance:m9_shell_idlist   # minwine's lists only; every GPFIDL flag taken (D348)

@@ -1,0 +1,7 @@
+probe exports: ok
+probe local: ok
+probe child: ok
+probe inherit: ok
+probe other-handles: ok
+probe fsctl: ok
+m9 npipe id: pass

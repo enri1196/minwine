@@ -280,15 +280,23 @@ const CREATE_WAITABLE_TIMER_HIGH_RESOLUTION: u32 = 2;
 /// `HANDLE CreateWaitableTimerExW(LPSECURITY_ATTRIBUTES lpTimerAttributes,
 /// LPCWSTR lpTimerName, DWORD dwFlags, DWORD dwDesiredAccess)`: a manual-reset
 /// timer is a notification timer, else a synchronization timer (D253).
-/// `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` is accepted: every timer here
-/// has the host timer's resolution.
+/// `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` makes an unnamed timer an
+/// `IRTimer` through `NtCreateTimer2`, as Windows does (Task 08 follow-up
+/// timer probe run r1, t2-high-resolution-type; D345); a named one stays a
+/// timer (not observed). Every timer here has the host timer's resolution.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateWaitableTimerExW(sa: u64, name: u64, flags: u32, access: u32) -> u64 {
     if flags & !(CREATE_WAITABLE_TIMER_MANUAL_RESET | CREATE_WAITABLE_TIMER_HIGH_RESOLUTION) != 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    let ty = if flags & CREATE_WAITABLE_TIMER_MANUAL_RESET != 0 { timer::NOTIFICATION } else { timer::SYNCHRONIZATION };
+    let manual = flags & CREATE_WAITABLE_TIMER_MANUAL_RESET != 0;
+    if flags & CREATE_WAITABLE_TIMER_HIGH_RESOLUTION != 0 && name == 0 {
+        // NtCreateTimer2's attributes: high resolution, bit 31 for manual reset.
+        let attributes = 4 | if manual { 0x8000_0000 } else { 0 };
+        return create_named(0, inherit(sa), |h, oa| imports::NtCreateTimer2(h, 0, oa, attributes, access));
+    }
+    let ty = if manual { timer::NOTIFICATION } else { timer::SYNCHRONIZATION };
     create_named(name, inherit(sa), |h, oa| imports::NtCreateTimer(h, access, oa, ty))
 }
 

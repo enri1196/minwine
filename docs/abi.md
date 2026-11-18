@@ -183,6 +183,15 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 136 | NtQueryOpenSubKeysEx | Broker | 4 |
 | 137 | MinwineQueryKeySecurity | Broker | 5 |
 | 138 | MinwineSetKeySecurity | Broker | 3 |
+| 139 | NtQueryTimer | Local | 5 |
+| 140 | NtSetTimerEx | Local | 4 |
+| 141 | NtQueryTimerResolution | Broker | 3 |
+| 142 | NtSetTimerResolution | Local | 3 |
+| 143 | NtCreateTimer2 | Broker | 5 |
+| 144 | NtSetTimer2 | Local | 4 |
+| 145 | NtCancelTimer2 | Local | 2 |
+| 146 | NtQueueApcThreadEx | Local | 6 |
+| 147 | NtAlertResumeThread | Broker | 2 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -1860,3 +1869,107 @@ Guest-visible details:
 - **A NULL output** of GetMonitorInfo, GetScaleFactorForMonitor,
   GetProcessDpiAwareness or AdjustWindowRect(Ex) faults in the guest, as on
   Windows.
+
+## M9 window state, text and parents (D344)
+
+The M9 Task 04 follow-up appends operations 90 to 93 to the window bridge
+(call 83, `nt_types::window`), and gives `CLASS_LONG` (13) a set form.
+
+| op | function | arguments |
+|---|---|---|
+| 90 | IsWindow, IsWindowVisible, IsWindowEnabled, GetWindowThreadProcessId, GetParent | HWND, selector (`nt_types::window::query`) |
+| 91 | EnableWindow's style change | HWND, enable; value 1 if the window was disabled |
+| 92 | the window text (UTF-16) | HWND, selector (`text::SET` string or 0, `GET` buffer and count, `LENGTH`) |
+| 93 | SetParent | HWND, parent; value the previous parent |
+| 13 | SetClassLong(Ptr)A/W | HWND, index, 1 (set), value, width (4 or 8), ANSI |
+
+Guest-visible details:
+
+- **IsWindow** leaves the last error alone; every other query of a bad
+  window sets ERROR_INVALID_WINDOW_HANDLE.
+- **The text** lives in the host window record; DefWindowProc's
+  WM_NCCREATE, WM_SETTEXT, WM_GETTEXT and WM_GETTEXTLENGTH use operation
+  92, DefWindowProcA in the ANSI code page. Each new text is the SDL
+  window's title (the platform service's `Title` command).
+- **SetParent** answers the desktop window (`0x10010`) for a top-level
+  window set to NULL or the desktop and refuses a real parent with
+  ERROR_INVALID_PARAMETER (no child windows yet, Task 26).
+- **SetClassLongPtr(GCLP_MENUNAME)** passes a process-heap copy of a menu
+  name string, which the class keeps.
+
+## M9 timer follow-up calls (D345, D346)
+
+Appended calls **139 `NtQueryTimer(TimerHandle, TimerInformationClass,
+TimerInformation, TimerInformationLength, ReturnLength)`** (`Local`, argc
+5), **140 `NtSetTimerEx(TimerHandle, TimerSetInformationClass,
+TimerSetInformation, TimerSetInformationLength)`** (`Local`, 4), **141
+`NtQueryTimerResolution(MaximumTime, MinimumTime, CurrentTime)`**
+(`Broker`, 3), **142 `NtSetTimerResolution(DesiredTime, SetResolution,
+ActualTime)`** (`Local`, 3: its output is probed before the request
+changes), **143 `NtCreateTimer2(TimerHandle, Reserved1, ObjectAttributes,
+Attributes, DesiredAccess)`** (`Broker`, 5), **144 `NtSetTimer2(TimerHandle,
+DueTime, Period, Parameters)`** (`Local`, 4) and **145
+`NtCancelTimer2(TimerHandle, Parameters)`** (`Local`, 2). ntdll exports all
+seven with their `Zw` forms, and the guest-only `RtlCreateTimerQueue`,
+`RtlCreateTimer`, `RtlUpdateTimer`, `RtlDeleteTimer`,
+`RtlDeleteTimerQueue` and `RtlDeleteTimerQueueEx` (D346). No other number
+or layout changes.
+
+- `TimerBasicInformation` is 16 bytes: `RemainingTime` (i64, 100 ns) and
+  `TimerState` (one byte); the 7 padding bytes are not written.
+- `TIMER_SET_COALESCABLE_TIMER_INFO` is 48 bytes: `DueTime` 0,
+  `TimerApcRoutine` 8, `TimerContext` 16, `WakeContext` 24, `Period` 32,
+  `TolerableDelay` 36, `PreviousState` 40.
+- An `IRTimer` (`NtCreateTimer2`, and `CreateWaitableTimerExW` with
+  `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` and no name) is a timer object
+  whose type name is `IRTimer`: `NtSetTimer2`/`NtCancelTimer2` need one,
+  `NtQueryTimer` refuses one, `NtSetTimer` takes one. `Attributes` bit 31
+  is a notification timer; bits 2 and 3 are accepted.
+- A timer queue and a queue timer are process-heap blocks of ntdll, not
+  handles.
+
+## M9 named-pipe ids (D347)
+
+No new call. `NtFsControlFile` on a pipe end answers
+`FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE` (0x00110030; names `ClientProcessId`,
+`ClientSessionId`), `FSCTL_PIPE_GET_PIPE_ATTRIBUTE` (0x0011002C) and
+`FSCTL_PIPE_GET_HANDLE_ATTRIBUTE` (0x00110038) as Windows does, and
+minwine's private **`FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE` (0x00112000)**
+with the names `ServerProcessId` and `ServerSessionId`: the input is the
+name with its NUL, the output a 4-byte value. A named pipe's slot record
+(the pipe directory's `lock` file, D284) holds the server's Windows process
+id at offset 20 and the connected client's at offset 24 (0 for none).
+
+## M9 shell ID lists (D348)
+
+No new call: shell32 builds ID lists from known-folder paths and reads them
+back. Guest-visible details:
+
+- **Exports.** shell32 adds `SHGetFolderLocation`,
+  `SHGetSpecialFolderLocation`, `SHGetKnownFolderIDList`,
+  `SHGetKnownFolderItem`, `ILFree`, `ILGetSize`, `ILClone`, `ILIsEqual` and
+  `SHGetPathFromIDListW/A/Ex` (D348, amending D325's list above), and
+  imports `CoTaskMemFree` and `CoGetApartmentType` from combase and
+  `FindFirstFileW` and `FindClose` from kernelbase.
+- **An ID list** is COM task memory: a 20-byte This PC root item (type
+  `0x1F`, `CLSID_MyComputer`), a 25-byte drive item (type `0x2F`,
+  `"C:\"`), one item per path component (type `0x31`, a zero byte, the
+  component as the file system spells it, UTF-16 with its NUL), then a
+  2-byte terminator. The desktop is the empty list. The root and drive
+  items have Windows' sizes; folder items are smaller than Windows'.
+- **An IShellItem** is a 24-byte COM task-memory block: its vtable (made
+  once per process), a reference count and its ID list.
+
+## M9 NtQueueApcThreadEx and NtAlertResumeThread (D349)
+
+Appended **146 `NtQueueApcThreadEx(ThreadHandle, UserApcReserveHandle,
+ApcRoutine, ApcArgument1, ApcArgument2, ApcArgument3)`** (`Local`, argc 6:
+the routine's image check is the runtime's, D250) and **147
+`NtAlertResumeThread(ThreadHandle, PreviousSuspendCount)`** (`Broker`, argc
+2; the count pointer is checked readable by the decoder, so a bad one leaves
+the thread suspended). ntdll exports both with their `Zw` forms. A NULL
+reserve handle queues as call 84; the special-APC flag (1) is
+`STATUS_NOT_SUPPORTED`; any other value is a reserve-object handle minwine
+never makes. `NtAlertResumeThread`'s alert is a second per-thread flag
+beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
+`NtTestAlert` does not; a thread not yet started loses either alert.

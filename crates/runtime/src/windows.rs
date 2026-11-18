@@ -868,7 +868,21 @@ impl<H: Host> Runtime<H> {
                 let mut ui = lock(&self.windows);
                 if a[2] != 0 {
                     if operation == op::CLASS_LONG {
-                        return Err(Error::Win(50));
+                        // SetClassLong(Ptr)W/A (M9 Task 04 follow-up, D344).
+                        if a[0] == crate::geometry::DESKTOP_HWND {
+                            return Err(Error::Win(model::ACCESS));
+                        }
+                        if index == -24 {
+                            // As GWLP_WNDPROC: a procedure handle resolves;
+                            // a procedure takes the setter's character set.
+                            if width == 4 {
+                                return Err(Error::Win(model::INVALID_INDEX));
+                            }
+                            let (proc, unicode) = ui.windows.resolve_proc(a[3]).unwrap_or((a[3], want_unicode));
+                            let (old, old_unicode) = ui.windows.set_class_proc(a[0], ctx.pid, proc, unicode)?;
+                            return Ok(ui.windows.proc_value(old, old_unicode, want_unicode, true));
+                        }
+                        return Ok(ui.windows.set_class_long(a[0], ctx.pid, index, a[3], width)?);
                     }
                     if index == -4 {
                         let (proc, unicode) = ui.windows.resolve_proc(a[3]).unwrap_or((a[3], want_unicode));
@@ -896,6 +910,13 @@ impl<H: Host> Runtime<H> {
                     Ok(ui.windows.class_long(a[0], index, width)?)
                 }
             }
+            op::QUERY => self.query_window(a[0], a[1]),
+            op::ENABLE => {
+                let was = lock(&self.windows).windows.enable(a[0], a[1] != 0)?;
+                Ok(u64::from(was))
+            }
+            op::TEXT => self.window_text(a),
+            op::SET_PARENT => self.set_parent(a[0], a[1]),
             op::TRANSLATE => {
                 let m = Message::read(&*self.mem, a[0])?;
                 // No keyboard input is produced until Task 27; other messages do not translate.
@@ -907,6 +928,96 @@ impl<H: Host> Runtime<H> {
             _ => Err(Error::Win(50)),
         }
     }
+    // ------------------------------------------------------------ state and text (D344)
+
+    /// [`op::QUERY`]: IsWindow, IsWindowVisible, IsWindowEnabled,
+    /// GetWindowThreadProcessId and GetParent (run r1 of
+    /// `m9_wnd_state_probe`). The desktop window is a window, visible and
+    /// enabled, with no parent; it belongs to no thread of this process
+    /// (Windows': another process's), so its ids are 0 here (D344).
+    fn query_window(&self, hwnd: u64, which: u64) -> Result<u64> {
+        use nt_types::window::query as q;
+        if hwnd == crate::geometry::DESKTOP_HWND {
+            return Ok(match which {
+                q::IS_WINDOW | q::VISIBLE | q::ENABLED => 1,
+                _ => 0,
+            });
+        }
+        let ui = lock(&self.windows);
+        let w = match ui.windows.get(hwnd) {
+            Ok(w) => w,
+            // IsWindow leaves the last error alone (run r1 iswindow-*).
+            Err(_) if which == q::IS_WINDOW => return Ok(0),
+            Err(e) => return Err(Error::Win(e)),
+        };
+        Ok(match which {
+            q::IS_WINDOW => 1,
+            // No window has a parent or an owner yet (D344): its own style.
+            q::VISIBLE => u64::from(w.style & model::WS_VISIBLE != 0),
+            q::ENABLED => u64::from(w.style & model::WS_DISABLED == 0),
+            q::THREAD => u64::from(w.owner.tid),
+            q::PROCESS => u64::from(w.owner.pid),
+            q::PARENT => 0,
+            _ => return Err(Error::Win(87)),
+        })
+    }
+
+    /// [`op::TEXT`]: DefWindowProc's text (D344). A new text also names the
+    /// SDL window, on the platform service's owner thread (D220).
+    fn window_text(&self, a: [u64; 12]) -> Result<u64> {
+        use nt_types::window::text as t;
+        let hwnd = a[0];
+        match a[1] {
+            t::SET => {
+                let text = model::wide_units(&*self.mem, a[2])?;
+                let mut title = String::from_utf16_lossy(&text);
+                let mut n = title.len().min(platform::service::MAX_PAYLOAD);
+                while !title.is_char_boundary(n) {
+                    n -= 1;
+                }
+                title.truncate(n);
+                lock(&self.windows).windows.get_mut(hwnd)?.text = text;
+                // The title is the window's name, not a result: a failure
+                // to pass it on is logged, the text is kept.
+                if let Err(e) = self.native_window(Video::Title { id: hwnd, title }) {
+                    self.log(&format!("SDL window title of {hwnd:#x}: {e:?}"));
+                }
+                Ok(1)
+            }
+            t::GET => {
+                let v = lock(&self.windows).windows.get(hwnd)?.text_for(a[3]);
+                if v.is_empty() {
+                    return Ok(0);
+                }
+                let b: Vec<u8> = v.iter().flat_map(|u| u.to_le_bytes()).collect();
+                self.mem.write(a[2], &b).map_err(|_| Error::Win(model::BAD_POINTER))?;
+                Ok(v.len() as u64 - 1)
+            }
+            t::LENGTH => Ok(lock(&self.windows).windows.get(hwnd)?.text.len() as u64),
+            _ => Err(Error::Win(87)),
+        }
+    }
+
+    /// [`op::SET_PARENT`] (D344, run r1 setparent-*): a top-level window
+    /// set to the desktop (NULL or GetDesktopWindow) keeps its state and
+    /// answers the desktop, its previous parent. A real parent needs the
+    /// child-window model (Task 26): refused with ERROR_INVALID_PARAMETER,
+    /// Windows' error for an impossible parent (itself, a descendant).
+    fn set_parent(&self, hwnd: u64, parent: u64) -> Result<u64> {
+        use crate::geometry::DESKTOP_HWND;
+        // The desktop window itself: NULL and no error (run r1).
+        if hwnd == DESKTOP_HWND {
+            return Ok(0);
+        }
+        let ui = lock(&self.windows);
+        ui.windows.get(hwnd)?;
+        if parent == 0 || parent == DESKTOP_HWND {
+            return Ok(DESKTOP_HWND);
+        }
+        ui.windows.get(parent)?;
+        Err(Error::Win(87))
+    }
+
     pub(crate) fn window_request(&self, r: nt_abi::window::Request) -> GateResult {
         // Guarded output validation precedes every operation and callback.
         let old = match self.mem.read_vec(r.output.addr(), 16) {

@@ -1,0 +1,18 @@
+# M9 Task 15 follow-up (D347): named-pipe client and server ids,
+# self-checking (tests/guest-progs/m9_npipe_id.c). The fixture runs the
+# native probe (m9_npipe_id_probe.exe beside it, which starts copies of
+# itself) and compares each line with the line of the same name native probe
+# run r2 printed (docs/m9-evidence/task15-npipe-id-probe-r2-windows, run
+# 44079918869), with the rules in its header: session values, a reconnect
+# before its listen completed and one open rule left out, the FSCTL lines by
+# their IO_STATUS_BLOCK. No goldens. Native fixture run r1 (44143286272,
+# from 7efea3c) passes: m9 npipe id: pass, exit 0
+# (docs/m9-evidence/task15-npipe-id-r1-windows).
+exe = m9_npipe_id.exe
+files = m9_npipe_id_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task15-npipe-id-r1-windows

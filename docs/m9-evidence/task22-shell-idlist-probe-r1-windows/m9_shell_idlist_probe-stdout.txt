@@ -1,0 +1,101 @@
+observe shell32 loaded
+observe begin-il 
+observe ilgetsize-null 0 0
+observe ilclone-null 0x0 0
+observe ilfree-null returned
+observe windows-idlist 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe windows-root-is-computer 1
+observe windows-drive-item-text 433a5c
+observe ilgetsize 133 0
+observe ilclone-nonnull 1
+observe ilclone-other-block 1
+observe ilclone-size 133
+observe ilisequal-clone 1 0
+observe ilisequal-other 0 0
+observe ilisequal-null-a 0 0
+observe ilisequal-null-both 1 0
+observe ilclone-didalloc 1
+observe ilclone-alloc-size ge-ilsize
+observe ilgetsize-empty 2 0
+observe ilclone-empty 0x0 items: size=2
+observe begin-location 
+observe location-windows 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe location-windows-reserved1 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe location-windows-token-minus1 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe location-windows-hwnd 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe location-windows-flag-create 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe location-windows-flag-dont-verify 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe location-desktop 0x0 items: size=2
+observe location-drives 0x0 items: 20:0x1f size=22
+observe location-personal 0x0 items: 58:0x1f size=60
+observe location-appdata 0x0 items: 20:0x1f 25:0x2f 120:0x31 96:0x31 86:0x31 86:0x31 size=435
+observe location-local-appdata 0x0 items: 20:0x1f 25:0x2f 120:0x31 96:0x31 86:0x31 80:0x31 size=429
+observe location-profile 0x0 items: 20:0x1f 25:0x2f 120:0x31 96:0x31 size=263
+observe location-system 0x0 items: 20:0x1f 25:0x2f 86:0x31 90:0x31 size=223
+observe location-program-files 0x0 items: 20:0x1f 25:0x2f 140:0x31 size=187
+observe location-fonts 0x0 items: 20:0x1f 25:0x2f 86:0x31 106:0xb1 size=239
+observe location-bitbucket 0x0 items: 20:0x1f size=22
+observe location-controls 0x0 items: 20:0x1f 12:0x1 size=34
+observe location-network 0x0 items: 20:0x1f size=22
+observe location-unknown-0c 0x80070057 null
+observe location-unknown-ff 0x80070057 null
+observe location-negative 0x80070057 null
+observe location-flag-per-user-init 0x0 items: 20:0x1f 25:0x2f 120:0x31 96:0x31 86:0x31 86:0x31 size=435
+observe location-flag-no-alias 0x0 items: 20:0x1f 25:0x2f 120:0x31 96:0x31 132:0x31 size=395
+observe location-flag-bogus 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe location-cdburn-area 0x0 items: 20:0x1f 25:0x2f 120:0x31 96:0x31 86:0x31 80:0x31 92:0x31 86:0x31 78:0x31 118:0x31 size=803
+observe location-null-out 0x80070057
+observe special-windows 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe special-desktop 0x0 items: size=2
+observe special-drives 0x0 items: 20:0x1f size=22
+observe special-unknown-0c 0x80070057 null
+observe special-flag-create 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe special-null-out 0x80070057
+observe cdburn-exists yes
+observe begin-idlist 
+observe kfidl-windows 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe kfidl-path-windows 1 same-as-path
+observe kfidl-system 0x0 items: 20:0x1f 25:0x2f 86:0x31 90:0x31 size=223
+observe kfidl-path-system 1 other
+observe kfidl-profile 0x0 items: 20:0x1f 25:0x2f 120:0x31 96:0x31 size=263
+observe kfidl-path-profile 1 same-as-path
+observe kfidl-documents 0x0 items: 58:0x1f size=60
+observe kfidl-path-documents 1 same-as-path
+observe kfidl-desktop 0x0 items: size=2
+observe kfidl-path-desktop 1 same-as-path
+observe kfidl-local-appdata 0x0 items: 20:0x1f 25:0x2f 120:0x31 96:0x31 86:0x31 80:0x31 size=429
+observe kfidl-path-local-appdata 1 same-as-path
+observe kfidl-program-files 0x0 items: 20:0x1f 25:0x2f 140:0x31 size=187
+observe kfidl-path-program-files 1 same-as-path
+observe kfidl-computer 0x0 items: 20:0x1f size=22
+observe kfidl-path-computer 0 -
+observe kfidl-recycle-bin 0x0 items: 20:0x1f size=22
+observe kfidl-path-recycle-bin 0 -
+observe kfidl-control-panel 0x0 items: 20:0x1f 12:0x1 size=34
+observe kfidl-path-control-panel 0 -
+observe kfidl-bogus 0x80070002 null
+observe kfidl-windows-default-path 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe kfidl-path-windows-default-path 1 same-as-path
+observe kfidl-documents-default-path 0x0 items: 58:0x1f size=60
+observe kfidl-path-documents-default-path 1 same-as-path
+observe kfidl-documents-no-alias 0x0 items: 20:0x1f 25:0x2f 120:0x31 96:0x31 132:0x31 size=395
+observe kfidl-path-documents-no-alias 1 same-as-path
+observe kfidl-documents-dont-verify 0x0 items: 58:0x1f size=60
+observe kfidl-path-documents-dont-verify 1 same-as-path
+observe kfidl-documents-not-parent-relative 0x80070057 null
+observe kfidl-windows-create 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe kfidl-path-windows-create 1 same-as-path
+observe kfidl-windows-simple-idlist 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe kfidl-path-windows-simple-idlist 1 same-as-path
+observe kfidl-windows-bogus-flag 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe kfidl-path-windows-bogus-flag 1 same-as-path
+observe kfidl-windows-token-minus1 0x0 items: 20:0x1f 25:0x2f 86:0x31 size=133
+observe kfidl-path-windows-token-minus1 1 same-as-path
+observe kfidl-windows-token-bad 0x80070006 null
+observe kfidl-cdburning 0x0 items: 20:0x1f 25:0x2f 120:0x31 96:0x31 86:0x31 80:0x31 92:0x31 86:0x31 78:0x31 118:0x31 size=803
+observe kfidl-path-cdburning 1 same-as-path
+observe kfidl-cdburning-dont-verify 0x0 items: 20:0x1f 25:0x2f 120:0x31 96:0x31 86:0x31 80:0x31 92:0x31 86:0x31 78:0x31 118:0x31 size=803
+observe kfidl-path-cdburning-dont-verify 1 same-as-path
+observe kfidl-null-id-exception 0xc0000005
+observe begin-path 
+observe family-timeout-path 258

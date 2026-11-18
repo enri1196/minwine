@@ -13,8 +13,8 @@
 // So every expected value is one a native run printed. Lines follow a
 // stated rule instead of an exact match where Task 22 differs on purpose:
 // - SKIP: the registry and layout dumps (the fixture mode does not print
-//   them); functions D325 leaves missing (the ID-list and shell-item
-//   functions, PathAlloc*, the imported-only names) and the export layout
+//   them); functions D325 leaves missing (PathAlloc*, the imported-only
+//   names; the ID-list lines are m9_shell_idlist's, D348) and the export layout
 //   (D325: shlwapi forwards to kernelbase); Windows' per-process cache of
 //   known-folder answers (D326 keeps none); library files and desktop.ini
 //   (D326 makes neither); NULL-pointer faults (minwine answers
@@ -55,14 +55,9 @@ static const struct {
     {"layout-", SKIP},
     {"begin-registry", SKIP},
     {"begin-layout", SKIP},
-    // Functions D325 leaves missing, then the export layout.
-    {"shell32-SHGetKnownFolderIDList ", SKIP},
-    {"shell32-SHGetKnownFolderItem ", SKIP},
-    {"shell32-SHGetFolderLocation ", SKIP},
-    {"shell32-SHGetSpecialFolderLocation ", SKIP},
-    {"shell32-SHGetPathFromIDList", SKIP},
-    {"shell32-ILFree ", SKIP},
-    {"shell32-ILGetSize ", SKIP},
+    // Functions D325 leaves missing, then the export layout. The ID-list
+    // functions and their companions are exported since D348 and checked
+    // by EXPORT below.
     {"shell32-SHGetMalloc ", SKIP},
     {"shell32-SHGetFolderPathAndSubDirW ", SKIP},
     {"shell32-SHCreateDirectoryExW ", SKIP},
@@ -91,7 +86,8 @@ static const struct {
     {"kernelbase-", EXPORT},
     {"kernel32-", EXPORT},
     {"apiset-", EXPORT},
-    // ID lists and shell items: not exported (D325).
+    // ID lists and shell items: m9_shell_idlist checks them (D348), with
+    // the rules their shapes need.
     {"kf-idlist", SKIP},
     {"kf-item", SKIP},
     {"csidl-location-", SKIP},

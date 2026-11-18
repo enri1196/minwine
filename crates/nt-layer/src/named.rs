@@ -70,6 +70,11 @@ const SENDER_CHECK: Duration = Duration::from_secs(1);
 /// The largest payload of one record of a message socket (D285): a longer
 /// message travels as several records.
 pub const CAP: usize = 65536;
+/// A slot record's process ids (D347), after its five words: the server
+/// instance's creator and the connected client's opener.
+const SERVER_PID: u64 = 20;
+const CLIENT_PID: u64 = 24;
+
 /// Record tags (D285).
 const TAG_MESSAGE: u8 = b'M';
 const TAG_FIRST: u8 = b'F';
@@ -235,6 +240,20 @@ impl PipeDir {
             b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
         }
         let _ = self.file.write_all_at(&b, RECORDS + RECORD * slot as u64);
+    }
+
+    /// A Windows process id of the slot's record (D347): [`SERVER_PID`] or
+    /// [`CLIENT_PID`], 0 for none.
+    fn pid(&self, slot: u32, which: u64) -> u32 {
+        let mut b = [0u8; 4];
+        match self.file.read_exact_at(&mut b, RECORDS + RECORD * slot as u64 + which) {
+            Ok(()) => u32::from_le_bytes(b),
+            Err(_) => 0,
+        }
+    }
+
+    fn set_pid(&self, slot: u32, which: u64, pid: u32) {
+        let _ = self.file.write_all_at(&pid.to_le_bytes(), RECORDS + RECORD * slot as u64 + which);
     }
 
     fn set_state(&self, slot: u32, state: u32) {
@@ -756,6 +775,8 @@ pub(crate) fn create(b: &mut NtLayer, cp: &CreateNamedPipe, name: &[u16], access
             outbound: cp.outbound_quota,
         },
     );
+    dir.set_pid(slot, SERVER_PID, b.process_id() as u32);
+    dir.set_pid(slot, CLIENT_PID, 0);
     drop(guard);
     let nowait = cp.completion_mode == pipe::COMPLETE_OPERATION;
     let named = NamedEnd {
@@ -783,6 +804,7 @@ pub(crate) fn create(b: &mut NtLayer, cp: &CreateNamedPipe, name: &[u16], access
         client: Mutex::new(None),
         instance: crate::handles::next_pipe_instance(),
         named: Some(named),
+        ids: crate::handles::PipeIds { server: b.process_id() as u32, client: 0 },
     };
     let object = crate::pipes::new_end(b, File::from(listener), cp.options, access, cp.share_access, state)?;
     let entry = Entry {
@@ -838,6 +860,10 @@ pub(crate) fn open_client(b: &mut NtLayer, cf: &CreateFile, name: &[u16], access
     };
     let r = dir.record(slot);
     dir.set_record(slot, Record { state: CONNECTED, ..r });
+    // The client's id for the server end, the server's for this one (D347).
+    let me = b.process_id() as u32;
+    dir.set_pid(slot, CLIENT_PID, me);
+    let ids = crate::handles::PipeIds { server: dir.pid(slot, SERVER_PID), client: me };
     let named = NamedEnd {
         message: settings.message,
         read_message: AtomicBool::new(false),
@@ -860,6 +886,7 @@ pub(crate) fn open_client(b: &mut NtLayer, cf: &CreateFile, name: &[u16], access
         client: Mutex::new(None),
         instance: crate::handles::next_pipe_instance(),
         named: Some(named),
+        ids,
     };
     let object = crate::pipes::new_end(b, File::from(socket), cf.options, access, cf.share_access, state)?;
     let entry = Entry {
@@ -895,6 +922,7 @@ fn relisten(f: &FileObject, ne: &NamedEnd, st: &mut (ServerState, u32)) -> Resul
     let listener = sys::socket::listen_at(dir.dir.as_fd(), &sname, ne.kind()).map_err(|e| host(&e))?;
     sys::socket::replace(f.file.as_fd(), listener).map_err(|e| host(&e))?;
     dir.set_record(ne.slot, Record { state: LISTENING, listen: generation, ..r });
+    dir.set_pid(ne.slot, CLIENT_PID, 0);
     *st = (ServerState::Listening, generation);
     Ok(())
 }
@@ -985,6 +1013,7 @@ pub(crate) fn disconnect(f: &FileObject) -> Result<(), NtStatus> {
     st.0 = ServerState::Disconnected;
     if let Some(dir) = dir {
         dir.set_state(ne.slot, DISCONNECTED);
+        dir.set_pid(ne.slot, CLIENT_PID, 0);
     }
     Ok(())
 }
@@ -1801,4 +1830,22 @@ pub(crate) fn set_modes(f: &FileObject, ne: &NamedEnd, read_mode: u32, completio
     let nowait = completion == pipe::COMPLETE_OPERATION;
     ne.nowait.store(nowait, Ordering::Relaxed);
     sys::pipe::set_nonblocking(&f.file, nowait).map_err(|_| NtStatus::UNSUCCESSFUL)
+}
+
+/// The ids of the instance `f` is an end of (D347): (server, client), each
+/// `None` when unknown or, for the client, when none is connected.
+pub(crate) fn connection_ids(
+    f: &FileObject,
+    ne: &NamedEnd,
+    ids: crate::handles::PipeIds,
+) -> (Option<u32>, Option<u32>) {
+    let some = |v: u32| (v != 0).then_some(v);
+    if !ne.is_server() {
+        return (some(ids.server), some(ids.client));
+    }
+    let client = match (ne.settle(f), ne.dir.as_ref()) {
+        (Some(ServerState::Connected | ServerState::Closed), Some(dir)) => some(dir.pid(ne.slot, CLIENT_PID)),
+        _ => None,
+    };
+    (some(ids.server), client)
 }

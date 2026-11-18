@@ -1,0 +1,9 @@
+probe iswindow: ok
+probe visible: ok
+probe enable: ok
+probe thread: ok
+probe text: ok
+probe textaw: ok
+probe parent: ok
+probe classlong: ok
+m9 wnd state: pass

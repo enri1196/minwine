@@ -23,6 +23,8 @@ LdrShutdownThread
 LdrUnloadDll
 LdrUnlockLoaderLock
 NtAlertThread
+NtAlertResumeThread
+NtQueueApcThreadEx
 NtAlertThreadByThreadId
 NtAllocateVirtualMemory
 NtCancelIoFile
@@ -128,6 +130,19 @@ NtSetInformationThread
 NtSetIoCompletion
 NtSetIoCompletionEx
 NtSetTimer
+NtSetTimer2
+NtSetTimerEx
+NtSetTimerResolution
+NtQueryTimer
+NtQueryTimerResolution
+NtCreateTimer2
+NtCancelTimer2
+RtlCreateTimerQueue
+RtlCreateTimer
+RtlUpdateTimer
+RtlDeleteTimer
+RtlDeleteTimerQueue
+RtlDeleteTimerQueueEx
 NtSetValueKey
 NtSignalAndWaitForSingleObject
 NtSuspendThread
@@ -453,6 +468,8 @@ _setjmp
 _setjmpex
 longjmp
 ZwAlertThreadByThreadId = NtAlertThreadByThreadId
+ZwAlertResumeThread = NtAlertResumeThread
+ZwQueueApcThreadEx = NtQueueApcThreadEx
 ZwAllocateVirtualMemory = NtAllocateVirtualMemory
 ZwCancelIoFile = NtCancelIoFile
 ZwCancelIoFileEx = NtCancelIoFileEx
@@ -556,6 +573,13 @@ ZwSetInformationThread = NtSetInformationThread
 ZwSetIoCompletion = NtSetIoCompletion
 ZwSetIoCompletionEx = NtSetIoCompletionEx
 ZwSetTimer = NtSetTimer
+ZwSetTimer2 = NtSetTimer2
+ZwSetTimerEx = NtSetTimerEx
+ZwSetTimerResolution = NtSetTimerResolution
+ZwQueryTimer = NtQueryTimer
+ZwQueryTimerResolution = NtQueryTimerResolution
+ZwCreateTimer2 = NtCreateTimer2
+ZwCancelTimer2 = NtCancelTimer2
 ZwSetValueKey = NtSetValueKey
 ZwSignalAndWaitForSingleObject = NtSignalAndWaitForSingleObject
 ZwSuspendThread = NtSuspendThread

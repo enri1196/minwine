@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Repeats; `APC_RACE_SEED=<n>` replays repeat `n` alone.
 const REPEATS: u64 = 1000;
+/// The most APCs thread B takes after one alerted wait.
+const DRAIN: usize = 64;
 
 /// A small deterministic generator, seeded with the repeat number.
 fn next(state: &mut u64) -> u64 {
@@ -53,7 +55,12 @@ fn enqueue_wait_and_exit_race() {
                     assert_eq!(w, Completion::Return(NtStatus::ALERTED), "seed {seed}: a lost wake");
                 }
                 if w == Completion::Return(NtStatus::ALERTED) {
-                    while let Some(a) = g.with_nt_layer(|nt| nt.next_user_apc(&b)) {
+                    // At most DRAIN per round: the queuing thread refills as
+                    // fast as B drains, so an unbounded drain could keep B from
+                    // ever reaching its exit (a livelock of the test, not of
+                    // the engine). What B leaves is the exit's to drop.
+                    for _ in 0..DRAIN {
+                        let Some(a) = g.with_nt_layer(|nt| nt.next_user_apc(&b)) else { break };
                         assert!(!done.load(Ordering::Acquire));
                         taken.push(a.context);
                     }
@@ -86,7 +93,16 @@ fn enqueue_wait_and_exit_race() {
         let taken = thread_b.join().unwrap();
         assert!(!queued.is_empty(), "seed {seed}: B cannot exit before its first APC");
         assert!(taken.windows(2).all(|w| w[0] < w[1]), "seed {seed}: FIFO {taken:?}");
-        assert!(taken.iter().all(|t| queued.contains(t)), "seed {seed}: {taken:?} vs {queued:?}");
+        // `queued` is strictly increasing (pushed in order), so a binary search;
+        // a linear `contains` made this check quadratic, and on a loaded host,
+        // where thread B is starved and millions of APCs are queued before it
+        // exits, it ran for minutes and looked like a hang.
+        assert!(
+            taken.iter().all(|t| queued.binary_search(t).is_ok()),
+            "seed {seed}: {} taken vs {} queued",
+            taken.len(),
+            queued.len()
+        );
         assert_eq!(taken.first(), Some(&0), "seed {seed}");
         let apc = UserApc { routine: 0x1000, context: 99, argument1: 0, argument2: 0 };
         assert_eq!(gw.with_nt_layer(|nt| nt.queue_user_apc(&CTX, r.handle, apc)), Err(NtStatus::UNSUCCESSFUL));

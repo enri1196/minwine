@@ -1,0 +1,16 @@
+# M9 Task 08 follow-up (D345, D346): an observation-only probe of the timer
+# rows Task 08 left (tests/guest-progs/m9_timer_probe.c): the ANSI
+# waitable timers, NtQueryTimer, NtSetTimerEx, NtCreateTimer2/NtSetTimer2/
+# NtCancelTimer2, NtSetTimerResolution and NtQueryTimerResolution, the Rtl
+# timer queues and kernel32's timer-queue functions. No verdict and no
+# golden. Native Windows only: its values settle D345 and D346. Native runs
+# r1 44077468717 (no hashes), r2 44079918869, r3 44080807126 (each stopped
+# by a fault the probe caused itself, fixed after) and r4 44082599385 (all
+# families), docs/m9-evidence/task08-timer-probe-r{1..4}-windows. Like the
+# other probe cases it names no windows-evidence (raw values).
+exe = m9_timer_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 200
+profiles = native-windows
+release-profiles = native-windows

@@ -1,0 +1,15 @@
+# M9 Task 22 follow-up (D348): an observation-only probe of the shell
+# ID-list rows (tests/guest-progs/m9_shell_idlist_probe.c):
+# SHGetFolderLocation, SHGetSpecialFolderLocation, SHGetKnownFolderIDList,
+# SHGetKnownFolderItem, ILFree, ILGetSize, ILClone, ILIsEqual,
+# SHGetPathFromIDListW/A/Ex and the IShellItem a known-folder item is. No
+# verdict and no golden. Native Windows only: its values settle D348.
+# Native runs r1 44077468717, r2 44079918869 and r3 44080807126,
+# docs/m9-evidence/task22-shell-idlist-probe-r{1,2,3}-windows. Like the
+# other probe cases it names no windows-evidence (raw values).
+exe = m9_shell_idlist_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 200
+profiles = native-windows
+release-profiles = native-windows

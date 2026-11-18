@@ -315,6 +315,8 @@ pub struct NtLayer {
     names: waits::Names,
     /// The waitable timers' deadlines (D253).
     timers: timers::Timers,
+    /// The process's `NtSetTimerResolution` request (D345).
+    timer_resolution: Option<u32>,
     /// Pending read and write requests (D255).
     pending: pending::Requests,
     /// The executor of asynchronous file objects' requests (Task 10's
@@ -403,6 +405,7 @@ impl NtLayer {
             threads,
             names: waits::Names::default(),
             timers: timers::Timers::default(),
+            timer_resolution: None,
             pending: pending::Requests::new(pending::RequestLimits::default()),
 
             executor: None,
@@ -457,6 +460,32 @@ impl NtLayer {
         threads::queue_apc(self, ctx, thread, apc)
     }
 
+    /// `NtQueueApcThreadEx`'s `UserApcReserveHandle` (D349, apc-ex probe
+    /// run r2), after the thread's own checks: NULL queues as
+    /// `NtQueueApcThread` does; `QUEUE_USER_APC_FLAGS_SPECIAL_USER_APC` (1)
+    /// asks for an APC that interrupts a running thread, which minwine cannot
+    /// do (`STATUS_NOT_SUPPORTED`); anything else must be a reserve object,
+    /// of which minwine makes none: a handle that names nothing is
+    /// `STATUS_INVALID_HANDLE`, any other object or pseudo handle
+    /// `STATUS_OBJECT_TYPE_MISMATCH`.
+    pub fn check_apc_reserve(&mut self, ctx: &CallCtx, thread: Handle, reserve: u64) -> Result<(), NtStatus> {
+        threads::check_apc_target(self, ctx, thread)?;
+        match reserve {
+            0 => Ok(()),
+            1 => Err(NtStatus::NOT_SUPPORTED),
+            r if Handle(r).is_pseudo() => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            r => {
+                self.handles.get(Handle(r))?;
+                Err(NtStatus::OBJECT_TYPE_MISMATCH)
+            }
+        }
+    }
+
+    /// Take the calling thread's `NtAlertResumeThread` alert (D349).
+    pub fn take_kernel_alert(&mut self, ctx: &CallCtx) -> bool {
+        threads::take_kernel_alert(self, ctx)
+    }
+
     /// The typed producer API (D245): queue `apc` on thread `tid`, for a
     /// timer or a completion routine. The producer never runs it; thread
     /// `tid` does, at its next delivery point.
@@ -481,6 +510,23 @@ impl NtLayer {
     /// `NtCancelTimer` (D253): the signal state, which the cancel keeps.
     pub fn cancel_timer(&mut self, timer: Handle) -> Result<bool, NtStatus> {
         timers::cancel(self, timer)
+    }
+
+    /// `NtQueryTimer` (D345) at these clock readings.
+    pub fn query_timer(&mut self, timer: Handle, now_mono: u64, now_real: u64) -> Result<timers::TimerInfo, NtStatus> {
+        timers::query(self, timer, now_mono, now_real)
+    }
+
+    /// `NtSetTimerResolution` (D345): this process's request; the status
+    /// and the current resolution (100 ns).
+    pub fn set_timer_resolution(&mut self, desired: u32, set: bool) -> (NtStatus, u32) {
+        timers::set_resolution(self, desired, set)
+    }
+
+    /// `NtSetTimer2`'s and `NtCancelTimer2`'s object check (D345): an
+    /// `IRTimer` with `TIMER_MODIFY_STATE`.
+    pub fn check_timer2(&self, timer: Handle) -> Result<(), NtStatus> {
+        timers::check_timer2(self, timer)
     }
 
     /// The earliest armed timer deadline per clock, in 100 ns units:
@@ -1128,8 +1174,8 @@ impl NtLayer {
             NtRequest::CancelIoFileEx { file, request, io_status } => files::cancel_io(self, file, request, io_status),
             NtRequest::CancelIoFile { file, io_status } => files::cancel_io_thread(self, ctx, file, io_status),
             NtRequest::CreateNamedPipeFile(cp) => pipes::create(self, cp),
-            NtRequest::FsControlFile { file, notify, io_status, code, output, output_length, .. } => {
-                pipes::fs_control(self, file, notify, io_status, code, output, output_length)
+            NtRequest::FsControlFile { file, notify, io_status, code, input, output, output_length } => {
+                pipes::fs_control(self, file, notify, io_status, code, &input, output, output_length)
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
                 process::query(self, process, class, length, buffer.addr())
@@ -1165,6 +1211,16 @@ impl NtLayer {
             NtRequest::AlertThread { thread } => {
                 threads::alert(self, ctx, thread).map(|()| NtReply::Status(NtStatus::SUCCESS))
             }
+            NtRequest::AlertResumeThread { thread, previous } => threads::alert_resume(self, ctx, thread, previous),
+            NtRequest::QueryTimerResolution { minimum, maximum, current } => Ok(NtReply::Out {
+                status: NtStatus::SUCCESS,
+                outputs: vec![
+                    Output::u32(minimum, timers::RESOLUTION_COARSEST),
+                    Output::u32(maximum, timers::RESOLUTION_FINEST),
+                    Output::u32(current, timers::resolution(self)),
+                ],
+            }),
+
             NtRequest::SuspendResume { thread, resume, previous } => {
                 process::suspend_resume(self, thread, resume, previous)
                     .unwrap_or_else(|| threads::suspend_resume(self, ctx, thread, resume, previous))
@@ -1479,6 +1535,25 @@ impl NtLayer {
                     };
                     // Vfs opens without truncating: a sharing failure must leave data intact.
                     let meta = opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
+                    // An existing read-only file (no owner-write bit) refuses
+                    // write access and an overwrite. Checked here, not left to
+                    // the host's open, so a host user that ignores the mode
+                    // (root, CAP_DAC_OVERRIDE) gets the same answer.
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        if opened.information != nt_types::file::created::FILE_CREATED
+                            && !opened.is_dir
+                            && meta.permissions().mode() & 0o200 == 0
+                            && (mode.write
+                                || matches!(
+                                    opened.information,
+                                    nt_types::file::created::FILE_SUPERSEDED
+                                        | nt_types::file::created::FILE_OVERWRITTEN
+                                ))
+                        {
+                            return Err(NtStatus::ACCESS_DENIED);
+                        }
+                    }
                     // Delete-on-close needs a name to delete and a file that
                     // can be deleted (checked before the open, as Windows).
                     let doc_path = if doc {

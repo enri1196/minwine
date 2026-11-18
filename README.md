@@ -133,8 +133,12 @@ the process environment, creates folders on request and redirects them
 with `SHSetKnownFolderPath`; a new prefix has the folders of a new Windows
 profile. kernelbase has shlwapi's `Path*` helpers and the `PathCch*`
 functions, which reproduce a native Windows run case for case; a new
-`shlwapi.dll` forwards to them. File associations, shell execution, ID
-lists and the rest of the desktop shell are not provided.
+`shlwapi.dll` forwards to them. Folders also come as ID lists
+(`SHGetFolderLocation`, `SHGetKnownFolderIDList`, with `ILFree`, `ILClone`,
+`SHGetPathFromIDList` and their relatives) and as a minimal `IShellItem`
+(`SHGetKnownFolderItem`) for file-system folders, This PC and the desktop
+(D348). File associations, shell execution, the rest of the shell namespace
+and the desktop shell are not provided.
 
 Application manifests (an exe's `RT_MANIFEST` resource, else
 `<exe>.manifest`) are read before any guest code runs (D313, D314): their

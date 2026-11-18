@@ -1,0 +1,16 @@
+# M9 Task 07 follow-up (D349): an observation-only probe of
+# NtQueueApcThreadEx (NULL, special, reserve and bad reserve handles, the
+# routine and thread checks, where a special APC runs) and
+# NtAlertResumeThread (created-suspended and running threads, suspend
+# counts, access, pseudo and exited threads, its alert against NtTestAlert)
+# (tests/guest-progs/m9_apc_ex_probe.c). No verdict and no golden. Native
+# Windows only: its values settle D349. Native runs r1 44077468717 (no
+# hashes; the process did not end after "done") and r2 44079918869,
+# docs/m9-evidence/task07-apc-ex-probe-r{1,2}-windows. Like the other probe
+# cases it names no windows-evidence (raw values).
+exe = m9_apc_ex_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 200
+profiles = native-windows
+release-profiles = native-windows

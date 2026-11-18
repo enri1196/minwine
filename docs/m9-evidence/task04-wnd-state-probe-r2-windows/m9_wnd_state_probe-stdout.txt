@@ -1,0 +1,271 @@
+observe user32 loaded
+observe desktop-window 1
+observe register-w 1
+observe register-nonc 1
+observe register-cls 1
+observe begin-iswindow 
+observe create other 0
+observe iswindow-live 1 12345
+observe iswindow-null 0 12345
+observe iswindow-desktop 1 12345
+observe iswindow-one 0 12345
+observe iswindow-garbage 0 12345
+observe iswindow-minus-one 0 12345
+observe iswindow-low32 1 12345
+observe iswindow-low16 0 12345
+observe iswindow-low16-ffff 1 12345
+observe iswindow-high-bits 1 12345
+observe iswindow-wrong-uniq 0 12345
+observe handle-upper32-zero 1
+observe handle-upper32-ffffffff 0
+observe getlong-low16 0 1400
+observe getlong-low32 1 12345
+observe iswindow-other-thread 1 12345
+observe destroy 1 0
+observe iswindow-destroyed 0 12345
+observe reused-same-value 0
+observe reused-same-low16 1
+observe iswindow-stale-after-reuse 0 12345
+observe begin-visible 
+observe visible-new 0 12345
+observe visible-shown 1 12345
+observe visible-shown-style 0x10000000
+observe visible-hidden 0 12345
+observe visible-style-set 1 12345
+observe visible-style-cleared 0 12345
+observe visible-created-visible 1 12345
+observe visible-null 0 1400
+observe visible-garbage 0 1400
+observe visible-desktop 1 12345
+observe visible-destroyed 0 1400
+observe begin-enable 
+observe enabled-new 1 12345
+observe enable-false 0 12345
+observe enable-false-trace 0x1f:0 0xa:0
+observe enable-false-style 0x8000000
+observe enabled-after-false 0 12345
+observe enable-false-again 1 12345
+observe enable-false-again-trace 0x1f:0
+observe enable-true 1 12345
+observe enable-true-trace 0xa:1
+observe enable-true-again 0 12345
+observe enable-true-again-trace -
+observe enable-two 0 12345
+observe enable-two-trace -
+observe enabled-after-two 1 12345
+observe enabled-style-disabled 0 12345
+observe enabled-style-enabled 1 12345
+observe enable-hidden-false 0 12345
+observe enable-hidden-false-trace 0x1f:0 0xa:0
+observe enable-null 0 1400
+observe enable-garbage 0 1400
+observe enabled-null 0 1400
+observe enabled-garbage 0 1400
+observe enabled-desktop 1 12345
+observe enable-other-false 0 12345
+observe enabled-other 0 12345
+observe enable-other-true 1 12345
+observe enabled-destroyed 0 1400
+observe enable-destroyed 0 1400
+observe begin-thread 
+observe thread-own same same 12345
+observe thread-own-null-pid same 12345
+observe thread-other same same 12345
+observe thread-bad-null 0 pid-unchanged 1400
+observe thread-bad-garbage 0 pid-unchanged 1400
+observe thread-bad-destroyed 0 pid-unchanged 1400
+observe thread-desktop other other 12345
+observe begin-text 
+observe text-get-created 5 12345 Hello nul next=0x5555
+observe text-length-created 5 12345
+observe text-get-traced 5 12345 Hello nul next=0x5555
+observe text-get-trace gettext-same gettext-wp:64
+observe text-length-traced 5 12345
+observe text-length-trace gettextlength
+observe text-get-count0 0 12345 untouched
+observe text-get-count1 0 12345 (empty) nul
+observe text-get-count3 2 12345 He nul
+observe text-get-count5 4 12345 Hell nul
+observe text-get-count6 5 12345 Hello nul
+observe text-get-count-negative 5 12345 written Hello
+observe text-get-null-buf-zero 0 12345
+observe text-def-gettext0 0 12345
+observe text-def-gettext0-untouched 1
+observe text-def-gettext1 0 12345
+observe text-def-gettext1-unit0 0x0
+observe text-def-gettext3 2 12345
+observe text-def-gettext3-text He
+observe text-def-gettext3-unit3 0x5555
+observe text-def-length 5 12345
+observe text-def-settext 1 12345
+observe text-get-after-def-settext 3 12345 Def nul next=0x5555
+observe text-def-settext-null 1 12345
+observe text-get-after-def-settext-null 0 12345 (empty) nul next=0x5555
+observe text-def-length-empty 0 12345
+observe text-set 1 12345
+observe text-set-trace settext-same
+observe text-get-after-set 5 12345 World nul next=0x5555
+observe text-set-null 1 12345
+observe text-set-null-trace settext-null
+observe text-get-after-set-null 0 12345 (empty) nul next=0x5555
+observe text-set-empty 1 12345
+observe text-get-after-set-empty 0 12345 (empty) nul next=0x5555
+observe text-set-proc-zero 1 12345
+observe text-get-after-set-proc-zero 4 12345 Kept nul next=0x5555
+observe text-set-proc-seven 1 12345
+observe text-get-after-set-proc-seven 4 12345 Kept nul next=0x5555
+observe text-set-300 1 12345
+observe text-length-300 300 12345
+observe text-get-300 300 12345
+observe text-get-300-terminated 1
+observe text-set-unicode 1 12345
+observe text-get-after-set-unicode 6 12345 caf\u00e9\u0020\u4e2d nul next=0x5555
+observe text-get-a-unicode 6 12345
+observe text-get-a-unicode-bytes 636166e9203f
+observe text-length-a-unicode 6 12345
+observe text-get-null-hwnd 0 1400 (empty) nul next=0x5555
+observe text-get-garbage-hwnd 0 1400 (empty) nul next=0x5555
+observe text-set-null-hwnd 1 1400
+observe text-set-garbage-hwnd 1 1400
+observe text-get-desktop 0 12345 (empty) nul next=0x5555
+observe text-get-created-null-name 0 12345 (empty) nul next=0x5555
+observe created-no-nccreate other 0
+observe text-get-created-no-nccreate 0 12345 (empty) nul next=0x5555
+observe text-get-other-thread 5 12345 Other nul next=0x5555
+observe text-set-other-thread 1 12345
+observe text-get-other-thread-after-set 7 12345 Changed nul next=0x5555
+observe text-post-settext 0 1159
+observe text-get-destroyed 0 1400 (empty) nul next=0x5555
+observe begin-textaw 
+observe register-a 1
+observe create-a other 0
+observe acp 1252
+observe text-get-a-window 4 12345 caf\u00e9 nul next=0x5555
+observe text-length-a-window 4 12345
+observe text-length-a-window-trace gettextlength gettext-other gettext-wp:5
+observe text-get-a-window-traced 4 12345 caf\u00e9 nul next=0x5555
+observe text-get-a-window-trace gettext-other gettext-wp:128
+observe text-get-a-window-count3 4 12345 caf unterminated next=0x5555
+observe text-get-a-window-count1 1 12345 c unterminated next=0x5555
+observe text-get-a-a-window 4 12345
+observe text-get-a-a-window-bytes 636166e9
+observe text-set-w-a-window 1 12345
+observe text-set-w-a-window-trace settext-other
+observe text-get-a-window-after-set-w 3 12345 x?y nul next=0x5555
+observe text-get-a-a-window-after 3 12345
+observe text-get-a-a-window-after-bytes 783f79
+observe text-defa-length 3 12345
+observe text-defa-gettext 3 12345
+observe text-defa-gettext-bytes 783f79
+observe text-defa-settext 1 12345
+observe text-get-a-window-after-defa 2 12345 d\u00e9 nul next=0x5555
+observe text-sendmessagea-gettext 4 12345
+observe text-sendmessagea-gettext-bytes 636166e9
+observe text-sendmessagea-length 4 12345
+observe text-sendmessagea-settext 1 12345
+observe text-get-w-window-after-sendmessagea 3 12345 n\u00e9w nul next=0x5555
+observe begin-parent 
+observe parent-top zero 0
+observe parent-null zero 1400
+observe parent-garbage zero 1400
+observe parent-desktop zero 0
+observe ancestor-parent-top desktop 0
+observe create-owned-popup other 0
+observe parent-owned-popup same 0
+observe create-owned-overlapped other 0
+observe parent-owned-overlapped zero 0
+observe create-child other 0
+observe parent-child same 0
+observe visible-child-hidden-parent 0 12345
+observe setparent-null desktop 0
+observe setparent-null-trace 0x18:0 0x46:0 0x47:0 0x46:0 0x46:0 0x1c:1 0x1c:1 0x86:0 0x6:1 0x281:1 0x282:2 0x7:0 0x18:1 0x46:0 0x85:1 0x14:520161178 0x47:0
+observe setparent-desktop desktop 0
+observe setparent-desktop-trace 0x18:0 0x46:0 0x47:0 0x8:0 0x281:0 0x282:1 0x46:0 0x18:1 0x46:0 0x85:1 0x14:285279956 0x47:0
+observe parent-after-setparent-desktop zero 0
+observe setparent-desktop-style 0x14cf0000
+observe setparent-self zero 87
+observe setparent-garbage-parent zero 1400
+observe setparent-garbage-child zero 1400
+observe setparent-null-child zero 1400
+observe setparent-desktop-child zero 0
+observe setparent-other desktop 0
+observe setparent-other-trace 0x46:0 0x86:0 0x6:0 0x46:0 0x86:0 0x7f:2 0x7f:0 0x7f:1 0x6:1 0x281:1 0x282:2 0x7:0 0x47:0 0x3:0
+observe parent-after-setparent-other zero 0
+observe ancestor-after-setparent-other same 0
+observe setparent-descendant zero 87
+observe setparent-back same 0
+observe parent-after-back zero 0
+observe setparent-other-thread-parent desktop 0
+observe setparent-other-thread-back same 0
+observe parent-destroyed zero 1400
+observe setparent-destroyed zero 1400
+observe begin-classlong 
+observe create-cls other 0
+observe cl-get-brush 0x6 0
+observe cl-set-brush 0x6 0
+observe cl-get-brush-after 0x10 0
+observe cl-set-brush-error-kept 16 12345
+observe cl-set-style 0x0 0
+observe cl-get-style 0x3 0
+observe cl-set-style-w 0x3 0
+observe cl-get-style-w 0x8 0
+observe cl-set-cursor 0x0 1402
+observe cl-get-cursor 0x0 0
+observe cl-set-icon 0x0 1414
+observe cl-get-icon 0x0 0
+observe cl-get-iconsm-after-icon 0x0 0
+observe cl-set-iconsm 0x0 1414
+observe cl-get-iconsm 0x0 0
+observe cl-set-icon-zero 0x0 0
+observe cl-get-iconsm-after-icon-zero 0x0 0
+observe cl-set-menuname 1 0
+observe cl-get-menuname other
+observe cl-set-menuname-int 0x0 0
+observe cl-get-menuname-int 0x5 0
+observe cl-set-wndextra 0x10 0
+observe cl-get-wndextra 0x20 0
+observe cl-wndextra-later-28 1 12345
+observe cl-wndextra-old-28 0 1413
+observe cl-set-clsextra 0x0 87
+observe cl-get-clsextra 0x10 0
+observe cl-extra-at-32-after 0 1413
+observe cl-set-hmodule 0x1 0
+observe cl-get-hmodule 0x1 0
+observe cl-set-atom 0x0 87
+observe cl-set-atom-w 0x0 87
+observe cl-set-bad-index 0x0 1413
+observe cl-set-bad-index-w 0x0 1413
+observe cl-set-minus-2 0x0 1413
+observe cl-set-extra0 0x0 0
+observe cl-get-extra0 0x1122334455667788 0
+observe cl-set-extra8 0x0 0
+observe cl-set-extra9 0x0 1413
+observe cl-set-extra12-w 0x0 0
+observe cl-set-extra13-w 0x0 1413
+observe cl-get-extra8-w 0x99 0
+observe cl-get-extra4 0x9911223344 0
+observe cl-set-extra-odd 0x44556677 0
+observe cl-get-extra0-after-odd 0x112233000000ab88 0
+observe cl-setw-brush 0x0 1413
+observe cl-setw-cursor 0x0 1413
+observe cl-setw-wndproc 0x0 1413
+observe cl-setw-menuname 0x0 1413
+observe cl-setw-wndextra 0x20 0
+observe cl-wndproc-before proc_w
+observe cl-set-wndproc proc_w
+observe cl-get-wndproc proc_alt
+observe cl-existing-window-proc proc_w
+observe cl-new-window-proc proc_alt
+observe cl-new-window-proc-trace alt-proc
+observe cl-seta-wndproc-old handle-ffff
+observe cl-geta-wndproc proc_w
+observe cl-getw-wndproc-after-a handle-ffff
+observe cl-set-wndproc-zero 0x1 0
+observe cl-get-wndproc-after-zero 0x0 0
+observe cl-set-null-hwnd 0x0 1400
+observe cl-set-garbage-hwnd 0x0 1400
+observe cl-set-desktop 0x0 5
+observe cl-set-other-thread 0x0 0
+observe cl-get-other-thread 0x2 0
+observe cl-set-destroyed 0x0 1400
+observe done

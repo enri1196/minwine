@@ -1,0 +1,88 @@
+observe ntdll-has-NtQueueApcThreadEx 1
+observe ntdll-has-ZwQueueApcThreadEx 1
+observe ntdll-has-NtQueueApcThreadEx2 1
+observe ntdll-has-NtAlertResumeThread 1
+observe ntdll-has-ZwAlertResumeThread 1
+observe begin-queue-ex 
+observe qex-null-reserve 0x0 ran-before-wait=0 sleepex=192 runs=1 args=1
+observe qex-special-flag 0x0 ran-before-wait=1 sleepex=0 runs=1 args=1
+observe qex-value-2 0xc0000008 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-value-3 0xc0000008 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-value-4 0xc0000024 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-event-reserve 0xc0000024 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-garbage-reserve 0xc0000008 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-minus-one-reserve 0xc0000024 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-minus-two-reserve 0xc0000024 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe reserve-alloc 0x0
+observe qex-reserve-object 0x0 ran-before-wait=0 sleepex=192 runs=1 args=1
+observe qex-reserve-object-reused 0x0 ran-before-wait=0 sleepex=192 runs=1 args=1
+observe reserve-alloc-type1 0x0
+observe qex-reserve-object-type1 0xc0000024 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-parked-null-routine 0x0
+observe qex-parked-routine-outside-image 0x0
+observe qex-parked-special-null-routine 0x0
+observe qex-bad-thread 0xc0000008 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-null-thread 0xc0000008 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-event-thread 0xc0000024 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-process-pseudo 0xc0000024 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-no-set-context-access 0xc0000022 ran-before-wait=0 sleepex=0 runs=0 args=0
+observe qex-set-context-access 0x0 ran-before-wait=0 sleepex=192 runs=1 args=1
+observe q-null-routine 0x0
+observe q-outside-image 0x0
+observe qex-special-where 0x0 at-return=1 after-gettickcount=1 after-sleep0=1 after-alertable=1
+observe kernel32-has-QueueUserAPC2 1
+observe begin-queue-ex-other 
+observe qex-other-running-normal 0 1
+observe qex-other-running-special 0x0 runs=1 on-target=1
+observe qex-other-alertable 0 1
+observe qex-other-alertable-ended 258
+observe qex-exited-thread 0xc0000001
+observe begin-alert-resume 
+observe ar-suspended-delay 0x0 count=1
+observe ar-thread-suspended-delay ended=1 started=1 first=0x0 second=0x0
+observe ar-suspended-wait 0x0 count=1
+observe ar-thread-suspended-wait ended=1 started=1 first=0x102 second=0x7777
+observe ar-suspended-testalert 0x0 count=1
+observe ar-thread-suspended-testalert ended=1 started=1 first=0x0 second=0x0
+observe suspend-again-previous 1
+observe ar-suspended-twice 0x0 count=2
+observe suspended-twice-started 0
+observe suspended-twice-resume-previous 1
+observe ar-thread-suspended-twice ended=1 started=1 first=0x0 second=0x0
+observe ar-running-alertable 0x0 count=0
+observe ar-thread-running-alertable ended=1 started=1 first=0x101 second=0x0
+observe ar-running-nonalertable 0x0 count=0
+observe ar-thread-running-nonalertable ended=1 started=1 first=0x0 second=0x101
+observe ar-null-count 0x0
+observe ar-thread-null-count ended=1 started=1 first=0x0 second=0x0
+observe ar-bad-count 0xc0000005
+observe bad-count-started 0
+observe ar-thread-bad-count ended=1 started=1 first=0x0 second=0x0
+observe ar-access-suspend-resume 0x0 count=1
+observe ar-started-access-suspend-resume 1
+observe ar-thread-access-suspend-resume ended=1 started=1 first=0x0 second=0x0
+observe ar-access-alert 0xc0000022 count=-1
+observe ar-started-access-alert 0
+observe ar-thread-access-alert ended=1 started=1 first=0x0 second=0x0
+observe ar-access-suspend-resume-alert 0x0 count=1
+observe ar-started-access-suspend-resume-alert 1
+observe ar-thread-access-suspend-resume-alert ended=1 started=1 first=0x0 second=0x0
+observe ar-access-query 0xc0000022 count=-1
+observe ar-started-access-query 0
+observe ar-thread-access-query ended=1 started=1 first=0x0 second=0x0
+observe ar-self-pseudo 0x0 count=0
+observe self-testalert-after 0x0
+observe ar-self-pseudo-again 0x0 count=0
+observe self-delay-alertable-after 0x101
+observe self-delay-alertable-again 0x0
+observe ar-self-real-handle 0x0 count=0
+observe self-real-testalert 0x0
+observe ar-exited 0x0 count=0
+observe ar-bad-handle 0xc0000008 count=-1
+observe ar-null-handle 0xc0000008 count=-1
+observe ar-event-handle 0xc0000024 count=-1
+observe ar-process-pseudo 0xc0000024 count=-1
+observe alert-suspended 0x0
+observe ar-thread-alert-then-resume ended=1 started=1 first=0x0 second=0x0
+observe resume-running 0 0
+observe done

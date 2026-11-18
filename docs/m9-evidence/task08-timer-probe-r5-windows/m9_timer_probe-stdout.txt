@@ -1,0 +1,277 @@
+observe kernel32-has-CreateTimerQueue 1
+observe kernelbase-has-CreateTimerQueue 1
+observe kernelbase-has-CreateTimerQueueTimer 1
+observe kernelbase-has-DeleteTimerQueue 1
+observe kernelbase-has-CreateWaitableTimerA 0
+observe kernelbase-has-CreateWaitableTimerExA 0
+observe begin-ansi 
+observe ansi-create 1 0
+observe ansi-create-again 1 183
+observe ansi-open 1 183
+observe ansi-open-w 1 183
+observe ansi-signalled-through-open 0
+observe ansi-open-missing 0 2
+observe ansi-open-null-name 0 87
+observe ansi-createex 1 0
+observe ansi-createex-again 1 183
+observe ansi-createex-again-access 0x100000
+observe ansi-createex-unnamed 1 0
+observe ansi-createex-auto-waits 0 258
+observe ansi-createex-high-resolution 1 0
+observe ansi-createex-bad-flags 0 87
+observe ansi-create-backslash 0 3
+observe ansi-create-local 1 0
+observe ansi-create-event-name 0 6
+observe ansi-open-event-name 0 6
+observe ansi-create-nonascii 1 0
+observe ansi-open-nonascii-w 1 0
+observe begin-query 
+observe query-never-set 0x0 ret=16 remaining=negative,100s-1d state=0 pad=aaaaaaaaaaaaaa
+observe query-pending-5s 0x0 ret=16 remaining=positive,1s-10s state=0 pad=aaaaaaaaaaaaaa
+observe query-expired 0x0 ret=16 remaining=negative,100s-1d state=1 pad=aaaaaaaaaaaaaa
+observe query-expired-200ms-later 0x0 ret=16 remaining=negative,100s-1d state=1 pad=aaaaaaaaaaaaaa
+observe query-cancelled 0x0 ret=16 remaining=negative,100s-1d state=0 pad=aaaaaaaaaaaaaa
+observe query-absolute-3s 0x0 ret=16 remaining=positive,1s-10s state=0 pad=aaaaaaaaaaaaaa
+observe query-periodic-1s-after-first 0x0 ret=16 remaining=positive,100ms-1s state=1 pad=aaaaaaaaaaaaaa
+observe query-len0 0xc0000004 ret=-1
+observe query-len15 0xc0000004 ret=-1
+observe query-len17 0xc0000004 ret=-1
+observe query-len32 0xc0000004 ret=-1
+observe query-class1 0xc0000003 ret=-1
+observe query-class2 0xc0000003 ret=-1
+observe query-unaligned 0x80000002 ret=-1
+observe query-unaligned4 0x0 ret=16
+observe query-null-buffer 0xc0000005 ret=-1
+observe query-null-buffer-len0 0xc0000004 ret=-1
+observe query-bad-buffer 0xc0000005 ret=-1
+observe query-null-retlen 0x0
+observe query-bad-retlen 0xc0000005
+observe query-event-handle 0xc0000024 ret=-1
+observe query-bad-handle 0xc0000008 ret=-1
+observe query-null-handle 0xc0000008 ret=-1
+observe query-process-pseudo 0xc0000024 ret=-1
+observe query-thread-pseudo 0xc0000024 ret=-1
+observe query-access-synchronize 0xc0000022 ret=-1
+observe query-access-query-state 0x0 ret=16 remaining=negative,100s-1d state=0 pad=aaaaaaaaaaaaaa
+observe query-access-modify-state 0xc0000022 ret=-1
+observe query-closed-handle 0xc0000008 ret=-1
+observe begin-setex 
+observe setex-sizeof 48
+observe setex-basic 0x0
+observe setex-basic-previous 0x0
+observe setex-basic-wait 0
+observe setex-over-signalled 0x0
+observe setex-over-signalled-previous 0x1
+observe setex-over-signalled-wait 258
+observe query-after-setex-5s 0x0 ret=16 remaining=positive,1s-10s state=0 pad=aaaaaaaaaaaaaa
+observe setex-over-pending 0x0
+observe setex-over-pending-previous 0x0
+observe setex-period-tolerable 0x0
+observe query-after-setex-period 0x0 ret=16 remaining=positive,1ms-10ms state=0 pad=aaaaaaaaaaaaaa
+observe setex-apc 0x0
+observe setex-apc-delivered 1 1
+observe setex-wake-context-zero 0xc000000d
+observe setex-wake-context-simple 0x40000025
+observe setex-len0 0xc0000004
+observe setex-len-minus1 0xc0000004
+observe setex-len-plus1 0xc0000004
+observe setex-len-plus8 0xc0000004
+observe setex-null-info 0xc0000005
+observe setex-null-info-len0 0xc0000004
+observe setex-class1 0xc0000003
+observe setex-class2 0xc0000003
+observe setex-class3 0xc0000003
+observe setex-class1-len0 0xc0000003
+observe setex-unaligned 0x80000002
+observe setex-event-handle 0xc0000024
+observe setex-bad-handle 0xc0000008
+observe setex-access-query-state 0xc0000022
+observe setex-access-modify-state 0x0
+observe settimer-access-query-state 0xc0000022
+observe settimer-negative-period 0xc00000f4
+observe setex-negative-period 0xc00000f1
+observe begin-resolution 
+observe res-query 0x0 min=156250 max=5000 current-le-min=1 current-ge-max=1
+observe res-query-null 0xc0000005
+observe res-query-null-current 0xc0000005
+observe res-release-unset 0xc0000245 current=20000
+observe res-set-1ms 0x0 current=le-1ms
+observe res-query-after-set le-1ms
+observe res-set-1ms-again 0x0
+observe res-set-100ns 0x0 current=max
+observe res-set-10s 0x0 current=below-min
+observe res-release-0 0x0 current=base
+observe res-release-1 0xc0000245 current=other
+observe res-release-2 0xc0000245 current=other
+observe res-release-3 0xc0000245 current=other
+observe res-release-other-value 0x0
+observe res-release-after-other-value 0xc0000245
+observe res-set-null-current 0xc0000005
+observe res-release-null-current 0xc0000005
+observe res-set-bad-current 0xc0000005
+observe res-release-after-bad 0xc0000245
+observe res-sleep1-x20 lt-100ms
+observe begin-queue 
+observe q-create 1 0
+observe q-timer-create 1 0
+observe q-timer-handle 1
+observe q-timer-not-yet 0
+observe q-oneshot 1 fired=1 param=1 thread=other
+observe q-timer-delete-fired 1 0
+observe q-periodic-delete 1 0
+observe q-periodic-count-300ms 4-14
+observe q-periodic-after-delete 0
+observe q-intimerthread 1 1 same-thread=1 caller=0
+observe q-flags-default 1 0 count=1
+observe q-flags-io-thread 1 0 count=1
+observe q-flags-persistent 1 0 count=1
+observe q-flags-long-function 1 0 count=1
+observe q-flags-only-once 1 0 count=8
+observe q-flags-transfer-impersonation 1 0 count=1
+observe q-flags-wait-thread 1 0 count=1
+observe q-flags-bit-0x10000000 1 0 count=1
+observe q-flags-bit-0x200 1 0 count=1
+observe q-flags-all-documented 1 0 count=1
+observe q-default-create 1 0
+observe q-default-count 1
+observe q-default-delete 1 0
+observe q-due0 1 0
+observe q-due0-count 1
+observe q-create-null-callback 1 0
+observe q-delete-null-timer 0 87
+observe q-delete-queue-null 0 6
+observe q-delete-queue-ex-null 0 6
+observe q-delete-queue-ex-null-null 0 6
+observe q-delete-queue-ex-wait 1 0
+observe q-deleted-queue-timer-count 0
+observe q-delete-queue 1 0
+observe q-delete-queue-ex-nullevent 1 0
+observe q-delete-queue-ex-event 1 0
+observe q-delete-queue-ex-event-signalled 0
+observe q-delete-queue-final 1 0
+observe begin-queue-delete 
+observe qd-running-null 0 997
+observe qd-running-null-still-running 1
+observe qd-running-null-count 1
+observe qd-running-null-after 0
+observe qd-running-wait 1 0
+observe qd-running-wait-after running=0 waited=ge-100ms
+observe qd-running-event 0 997
+observe qd-running-event-signalled-at-once 258
+observe qd-running-event-signalled-later 0
+observe qd-running-event-running 0
+observe qd-pending-null 1 0
+observe qd-pending-null-count 0
+observe qd-pending-event 1 0
+observe qd-pending-event-signalled 0
+observe qd-self-delete 0 997 count=1
+observe qd-queue-running-null 0 997
+observe qd-queue-running-null-count 1
+observe qd-queue-running-wait 1 0
+observe qd-queue-running-wait-waited ge-100ms
+observe qd-queue-running-delete-queue 0 997
+observe begin-queue-change 
+observe qc-pending-sooner 1 0
+observe qc-pending-sooner-count 1
+observe qc-fired-oneshot 1 0
+observe qc-fired-oneshot-count 1
+observe qc-fired-oneshot-period 1 0
+observe qc-fired-oneshot-period-count le-2
+observe qc-stop-period 1 0
+observe qc-after-infinite-due 0
+observe qc-due0 1 0
+observe qc-due0-count 0
+observe qc-onlyonce-change 1 0
+observe qc-onlyonce-change-count 15
+observe qc-default-null-queue 1 0
+observe qc-default-null-queue-count 1
+observe qc-wrong-queue 1 0
+observe qc-wrong-queue-count 1
+observe qd-wrong-queue 1 0
+observe qc-null-timer 0 87
+observe qc-null-queue-null-timer 0 87
+observe begin-queue-race 
+observe qr-rounds failures=0 late=0 called=some
+observe qr-delete-queue 1 0
+observe begin-timer2 
+observe t2-high-resolution-create 1 0
+observe t2-high-resolution-type 0x0 IRTimer
+observe query-high-resolution 0xc0000024 ret=-1
+observe t2-plain-type 0x0 Timer
+observe t2-create-attr-0x0 0x0 handle=1
+observe t2-type 0x0 IRTimer
+observe t2-set-attr-0x0 0x0 waits=0,258
+observe t2-create-attr-0x1 0xc00000f2 handle=0
+observe t2-create-attr-0x2 0xc000000d handle=0
+observe t2-create-attr-0x4 0x0 handle=1
+observe t2-set-attr-0x4 0x0 waits=0,258
+observe t2-create-attr-0x8 0x0 handle=1
+observe t2-set-attr-0x8 0x0 waits=0,258
+observe t2-create-attr-0x10 0xc00000f2 handle=0
+observe t2-create-attr-0x20 0xc00000f2 handle=0
+observe t2-create-attr-0x80000000 0x0 handle=1
+observe t2-set-attr-0x80000000 0x0 waits=0,0
+observe t2-set-5s 0x0
+observe t2-set-5s-wait 258
+observe t2-cancel 0x0
+observe t2-cancel-again 0x0
+observe t2-cancel-params 0x0
+observe t2-set-null-params 0x0
+observe t2-set-null-params-wait 0
+observe t2-set-version1 0xc00000f1
+observe t2-set-nowake-minus1 0x0
+observe t2-set-period 0x0
+observe t2-period-waits 5
+observe t2-cancel-periodic 0x0
+observe t2-set-negative-period 0x0
+observe t2-set-due0 0x0
+observe t2-set-due0-wait 0
+observe t2-set-null-due 0xc00000f0
+observe query-timer2-handle 0xc0000024 ret=-1
+observe t2-ntsettimer-on-timer2 0x0
+observe t2-set2-on-plain-timer 0xc0000024
+observe t2-cancel2-on-plain-timer 0xc0000024
+observe t2-set-event 0xc0000024
+observe t2-set-bad-handle 0xc0000008
+observe t2-cancel-bad-handle 0xc0000008
+observe t2-create-query-access 0x0
+observe t2-set-query-access 0xc0000022
+observe t2-cancel-query-access 0xc0000022
+observe t2-create-null-handle 0xc0000005
+observe t2-create-reserved 0xc00000f0
+observe t2-create-named 0xc00000f1
+observe begin-rtl 
+observe rtl-create-queue 0x0
+observe rtl-queue-handle 1
+observe rtl-queue-is-kernel-handle 0
+observe rtl-create-timer 0x0
+observe rtl-oneshot 1 fired=1 thread=other
+observe rtl-delete-fired 0x0
+observe rtl-create-timer-pending 0x0
+observe rtl-update-timer 0x0
+observe rtl-update-timer-count 1
+observe rtl-update-fired 0x0
+observe rtl-update-fired-count 1
+observe rtl-delete-null-event 0x0
+observe rtl-delete-running-null 0x103
+observe rtl-delete-running-event 0x103
+observe rtl-delete-running-event-signalled 0
+observe rtl-delete-timer-null-timer 0xc00000f0
+observe rtl-delete-queue-ex-null 0xc00000ef
+observe rtl-delete-queue-null 0xc00000ef
+observe rtl-delete-queue 0x0
+observe rtl-delete-queue-ex-nullevent 0x0
+observe rtl-delete-queue-running 0x103
+observe rtl-delete-queue-running-still 1
+observe rtl-delete-queue-ex-running-null 0x103
+observe rtl-delete-queue-ex-wait 0x0
+observe rtl-create-on-kernel32-queue 0x0
+observe rtl-create-on-kernel32-queue-count 1
+observe k32-delete-rtl-timer 1 0
+observe k32-delete-queue 1 0
+observe rtl-create-timer-null-queue-exception 0xc0000005
+observe rtl-create-timer-null-queue-handle 0
+observe rtl-update-null-queue 0xc00000ef
+observe rtl-delete-timer-null-queue 0xc00000ef
+observe rtl-create-timer-bad-queue-exception 0xc0000005
+observe done

@@ -8,6 +8,7 @@ mod geometry;
 mod imports;
 mod proc;
 mod ptr;
+mod state;
 
 use imports as k;
 use nt_types::{
@@ -252,6 +253,9 @@ fn create(cs: u64) -> u64 {
     // WM_NCPAINT and WM_ERASEBKGND come before it returns (Task 24 run r1,
     // nobrush-trace).
     geometry::create_states(h, ptr::read_u32(cs + 48));
+    // A window made leaves the last error 0 (Task 04 follow-up run r2,
+    // created-no-nccreate).
+    ptr::set_last_error(0);
     h
 }
 
@@ -337,12 +341,21 @@ pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
     let _ = notify(hwnd, 0x02, 0, 0);
     let _ = notify(hwnd, 0x82, 0, 0);
     call(op::DESTROY_DONE, &[hwnd]);
+    // As CreateWindowEx: the last error is 0 (run r2, destroy).
+    ptr::set_last_error(0);
     1
 }
 
-fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -> u64 {
     match message {
-        proc::WM_NCCREATE => 1,
+        // The window text (M9 Task 04 follow-up, D344): CREATESTRUCT's name.
+        proc::WM_NCCREATE => {
+            state::default_nccreate(hwnd, lparam, ansi);
+            1
+        }
+        proc::WM_SETTEXT => state::default_settext(hwnd, lparam, ansi),
+        proc::WM_GETTEXT => state::default_gettext(hwnd, wparam, lparam, ansi),
+        0x0E => state::default_gettextlength(hwnd, ansi),
         // BeginPaint and EndPaint validate (Task 23 run r1, paint-validated).
         WM_PAINT => {
             let mut ps = [0u8; 72];
@@ -375,12 +388,12 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn DefWindowProcW(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
-    default_proc(hwnd, message, wparam, lparam)
+    default_proc(hwnd, message, wparam, lparam, false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn DefWindowProcA(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
-    default_proc(hwnd, message, wparam, lparam)
+    default_proc(hwnd, message, wparam, lparam, true)
 }
 
 /// ShowWindow (M9 Task 25, run r2 sw-*): WM_SHOWWINDOW and the

@@ -144,6 +144,14 @@ pub enum LocalRequest {
         routine: u64,
         arguments: [u64; 3],
     },
+    /// `NtQueueApcThreadEx(ThreadHandle, UserApcReserveHandle, ApcRoutine,
+    /// ApcArgument1, ApcArgument2, ApcArgument3)` (D349).
+    QueueApcEx {
+        thread: Handle,
+        reserve: u64,
+        routine: u64,
+        arguments: [u64; 3],
+    },
     /// `NtYieldExecution()`.
     Yield,
     /// `NtTestAlert()` (D246): take the calling thread's alert, or run its
@@ -176,6 +184,46 @@ pub enum LocalRequest {
     },
     /// `MinwineCreateProcess(Request)` (D278): the request block, copied in.
     CreateProcess(CreateProcess),
+    /// `NtQueryTimer(TimerHandle, TimerInformationClass, TimerInformation,
+    /// TimerInformationLength, ReturnLength)` (D345): class 0
+    /// (`TimerBasicInformation`, 16 bytes) only, checked by the decoder.
+    QueryTimer {
+        timer: Handle,
+        buffer: GuestPtr<u8>,
+        return_length: Option<GuestPtr<u32>>,
+    },
+    /// `NtSetTimerEx(TimerHandle, TimerSetInformationClass,
+    /// TimerSetInformation, TimerSetInformationLength)` (D345): class 0's
+    /// `TIMER_SET_COALESCABLE_TIMER_INFO`, copied in. `wake` is a valid
+    /// `WakeContext`; the tolerable delay is not kept.
+    SetTimerEx {
+        timer: Handle,
+        due: i64,
+        routine: u64,
+        context: u64,
+        wake: bool,
+        period: u32,
+        previous: Option<GuestPtr<u8>>,
+    },
+    /// `NtSetTimer2(TimerHandle, DueTime, Period, Parameters)` (D345): the
+    /// due time as `NtSetTimer`'s, the period in 100 ns units (none when
+    /// NULL or not positive).
+    SetTimer2 {
+        timer: Handle,
+        due: i64,
+        period: u64,
+    },
+    /// `NtSetTimerResolution(DesiredTime, SetResolution, ActualTime)`
+    /// (D345): the `ULONG` output is required.
+    SetTimerResolution {
+        desired: u32,
+        set: bool,
+        current: GuestPtr<u32>,
+    },
+    /// `NtCancelTimer2(TimerHandle, Parameters)` (D345).
+    CancelTimer2 {
+        timer: Handle,
+    },
     /// `NtCancelTimer(TimerHandle, CurrentState)` (D253).
     CancelTimer {
         timer: Handle,
@@ -398,6 +446,83 @@ fn state_out(mem: &dyn GuestMemory, addr: u64) -> Result<Option<GuestPtr<u8>>, N
     Ok(Some(GuestPtr::new(addr)))
 }
 
+/// `TimerBasicInformation`'s size: `RemainingTime`, `TimerState`, padding.
+pub const TIMER_BASIC_INFORMATION: u32 = 16;
+/// `TIMER_SET_COALESCABLE_TIMER_INFO`'s size on x64.
+pub const TIMER_SET_COALESCABLE: u32 = 48;
+
+/// `NtQueryTimer` (D345, timer probe run r1 query-*): the class, then the
+/// exact length, then the buffer's `ULONG` alignment and presence; the
+/// return length is optional.
+fn decode_query_timer(mem: &dyn GuestMemory, a: &[u64]) -> Result<LocalRequest, NtStatus> {
+    let _ = mem;
+    if a[1] as u32 != 0 {
+        return Err(NtStatus::INVALID_INFO_CLASS);
+    }
+    if a[3] as u32 != TIMER_BASIC_INFORMATION {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    let buffer = crate::out_ptr(a[2], 4)?;
+    let return_length = crate::opt_out_ptr(a[4], 4)?;
+    Ok(LocalRequest::QueryTimer { timer: Handle(a[0]), buffer, return_length })
+}
+
+/// `NtSetTimerEx` (D345, timer probe run r1 setex-*): only
+/// `TimerSetCoalescableTimer` (0), of exactly its size, `ULONG`-aligned; a
+/// negative period is `STATUS_INVALID_PARAMETER_3`; a `WakeContext` must be
+/// a version 0 `COUNTED_REASON_CONTEXT` with a simple or detailed string.
+fn decode_set_timer_ex(mem: &dyn GuestMemory, a: &[u64]) -> Result<LocalRequest, NtStatus> {
+    if a[1] as u32 != 0 {
+        return Err(NtStatus::INVALID_INFO_CLASS);
+    }
+    if a[3] as u32 != TIMER_SET_COALESCABLE {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    let info = crate::out_ptr::<u8>(a[2], 4)?.addr();
+    let b = mem.read_vec(info, TIMER_SET_COALESCABLE as usize)?;
+    let q = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().expect("8 bytes"));
+    let period = u32::try_from(i32::from_le_bytes(b[32..36].try_into().expect("4 bytes")))
+        .map_err(|_| NtStatus::INVALID_PARAMETER_3)?;
+    let wake = match q(24) {
+        0 => false,
+        p => {
+            let w = mem.read_vec(p, 8)?;
+            let version = u32::from_le_bytes(w[0..4].try_into().expect("4 bytes"));
+            let flags = u32::from_le_bytes(w[4..8].try_into().expect("4 bytes"));
+            // POWER_REQUEST_CONTEXT_VERSION, _SIMPLE_STRING or _DETAILED_STRING.
+            if version != 0 || !matches!(flags, 1 | 2) {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            true
+        }
+    };
+    Ok(LocalRequest::SetTimerEx {
+        timer: Handle(a[0]),
+        due: q(0) as i64,
+        routine: q(8),
+        context: q(16),
+        wake,
+        period,
+        previous: state_out(mem, q(40))?,
+    })
+}
+
+/// `NtSetTimer2` (D345, timer probe run r1 t2-*): the due time is
+/// required (`STATUS_INVALID_PARAMETER_2`); `T2_SET_PARAMETERS` must be
+/// version 0 (`STATUS_INVALID_PARAMETER_3`, as Windows reports it); a
+/// period that is not positive is none.
+fn decode_set_timer2(mem: &dyn GuestMemory, a: &[u64]) -> Result<LocalRequest, NtStatus> {
+    let due = match crate::read_timeout(mem, a[1])? {
+        Some(d) => d,
+        None => return Err(NtStatus::INVALID_PARAMETER_2),
+    };
+    let period = crate::read_timeout(mem, a[2])?.map_or(0, |p| u64::try_from(p).unwrap_or(0));
+    if a[3] != 0 && mem.read_u32(a[3])? != 0 {
+        return Err(NtStatus::INVALID_PARAMETER_3);
+    }
+    Ok(LocalRequest::SetTimer2 { timer: Handle(a[0]), due, period })
+}
+
 /// Decode a local call. Errors are the status the guest will see, as for
 /// [`crate::decode`].
 pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtStatus> {
@@ -544,12 +669,20 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             Ok(LocalRequest::WaitForAlert { address: a[0], timeout: crate::read_timeout(mem, a[1])? })
         }
         Sysno::NtAlertThreadByThreadId => Ok(LocalRequest::AlertThread { thread_id: a[0] }),
+        Sysno::NtQueueApcThreadEx => Ok(LocalRequest::QueueApcEx {
+            thread: Handle(a[0]),
+            reserve: a[1],
+            routine: a[2],
+            arguments: [a[3], a[4], a[5]],
+        }),
         Sysno::NtQueueApcThread => {
             Ok(LocalRequest::QueueApc { thread: Handle(a[0]), routine: a[1], arguments: [a[2], a[3], a[4]] })
         }
         Sysno::NtSetTimer => {
-            // A negative period is refused before any pointer is probed.
-            let period = u32::try_from(a[5] as u32 as i32).map_err(|_| NtStatus::INVALID_PARAMETER)?;
+            // A negative period is refused before any pointer is probed:
+            // STATUS_INVALID_PARAMETER_6 (Task 08 follow-up timer probe run
+            // r1, settimer-negative-period; D345).
+            let period = u32::try_from(a[5] as u32 as i32).map_err(|_| NtStatus::INVALID_PARAMETER_6)?;
             let due = crate::read_timeout(mem, a[1])?.ok_or(NtStatus::ACCESS_VIOLATION)?;
             Ok(LocalRequest::SetTimer {
                 timer: Handle(a[0]),
@@ -563,6 +696,15 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
         }
         Sysno::MinwineCreateProcess => decode_create_process(mem, a[0]).map(LocalRequest::CreateProcess),
         Sysno::NtCancelTimer => Ok(LocalRequest::CancelTimer { timer: Handle(a[0]), current: state_out(mem, a[1])? }),
+        Sysno::NtQueryTimer => decode_query_timer(mem, a),
+        Sysno::NtSetTimerEx => decode_set_timer_ex(mem, a),
+        Sysno::NtSetTimer2 => decode_set_timer2(mem, a),
+        Sysno::NtCancelTimer2 => Ok(LocalRequest::CancelTimer2 { timer: Handle(a[0]) }),
+        Sysno::NtSetTimerResolution => Ok(LocalRequest::SetTimerResolution {
+            desired: a[0] as u32,
+            set: crate::boolean(a[1]),
+            current: out_ptr(a[2], 4)?,
+        }),
         Sysno::LdrShutdownThread => Ok(LocalRequest::ShutdownThread),
         Sysno::LdrLockLoaderLock => {
             let flags = a[0] as u32;

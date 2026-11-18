@@ -79,7 +79,7 @@ fn timer_calls_check_their_arguments_and_the_routine() {
     let set = |due: u64, period: u64| a.status(RawCall::new(Sysno::NtSetTimer, &[h, due, 0, 0, 0, period, 0]));
     assert_eq!(set(0, 0), NtStatus::ACCESS_VIOLATION);
     assert_eq!(set(a.page + 0x682, 0), NtStatus::DATATYPE_MISALIGNMENT);
-    assert_eq!(set(a.page + 0x680, 0xFFFF_FFFF), NtStatus::INVALID_PARAMETER);
+    assert_eq!(set(a.page + 0x680, 0xFFFF_FFFF), NtStatus::INVALID_PARAMETER_6);
     // A read-only PreviousState: probed for writing before the timer changes.
     let ro =
         a.rt.with_vm(|vm| {

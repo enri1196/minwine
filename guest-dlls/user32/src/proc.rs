@@ -97,6 +97,14 @@ pub fn a_to_w(s: u64) -> Option<Buf> {
     Some(b)
 }
 
+/// A copy of a NUL-terminated UTF-16 string.
+pub fn w_copy(s: u64) -> Option<Buf> {
+    let n = ptr::wcslen(s) as u64 + 1;
+    let b = Buf::new(2 * n)?;
+    ptr::copy(b.0, s, 2 * n);
+    Some(b)
+}
+
 /// A UTF-16 string as a new NUL-terminated ANSI string (`?` for what the
 /// code page lacks, run r1 aw-create-w-of-a).
 pub fn w_to_a(s: u64) -> Option<Buf> {

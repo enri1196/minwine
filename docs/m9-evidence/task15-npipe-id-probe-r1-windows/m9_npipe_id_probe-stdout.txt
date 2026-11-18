@@ -1,0 +1,74 @@
+observe begin-exports 
+observe kernel32-has-GetNamedPipeClientProcessId 1
+observe kernelbase-has-GetNamedPipeClientProcessId 0
+observe kernelbase-has-GetNamedPipeServerSessionId 0
+observe session-of-self 1 0
+observe session-of-self-vs-peb same
+observe session-peb-zero no
+observe begin-local 
+observe server-made 1
+observe ids-server-listening client-pid=0,1168,unchanged server-pid=1,0,self client-session=0,1168,unchanged server-session=1,0,same
+observe connect-pending 0 997
+observe ids-server-connecting client-pid=0,1168,unchanged server-pid=1,0,self client-session=0,1168,unchanged server-session=1,0,same
+observe client-made 1
+observe ids-server-connected client-pid=1,0,self server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe ids-client client-pid=1,0,self server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe ids-server2-listening client-pid=0,1168,unchanged server-pid=1,0,self client-session=0,1168,unchanged server-session=1,0,same
+observe ids-client-duplicate client-pid=1,0,self server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe ids-server-client-closed client-pid=1,0,self server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe ids-server-disconnected client-pid=0,1168,unchanged server-pid=1,0,self client-session=0,1168,unchanged server-session=1,0,same
+observe ids-server-reconnected client-pid=0,1168,unchanged server-pid=1,0,self client-session=0,1168,unchanged server-session=1,0,same
+observe ids-client2 client-pid=1,0,self server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe ids-client-read-only client-pid=1,0,self server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe client-attributes-only 0 231
+observe ids-message-server-listening client-pid=0,1168,unchanged server-pid=1,0,self client-session=0,1168,unchanged server-session=1,0,same
+observe ids-message-server-connected client-pid=1,0,self server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe ids-message-client client-pid=1,0,self server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe client-pid-null-out 0 122
+observe server-pid-null-out 0 122
+observe family-exception-local 0xc0000005
+observe begin-child 
+observe child-created 1 0
+observe child-connected 0
+observe ids-server-child-client client-pid=1,0,child server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe child-exit 7
+observe ids-server-child-exited client-pid=1,0,child server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe begin-inherit 
+observe child-created 1 0
+observe inherited-child-wrote 1
+observe ids-server-inherited-client client-pid=1,0,self server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe child-exit 7
+observe child-created 1 0
+observe child-server-ready 0
+observe client-of-child-server 1
+observe ids-client-of-child-server client-pid=1,0,self server-pid=1,0,child client-session=1,0,same server-session=1,0,same
+observe child-exit 7
+observe begin-other-handles 
+observe ids-anonymous-read client-pid=1,0,self server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe ids-anonymous-write client-pid=1,0,self server-pid=1,0,self client-session=1,0,same server-session=1,0,same
+observe ids-file client-pid=0,1,unchanged server-pid=0,1,unchanged client-session=0,1,unchanged server-session=0,1,unchanged
+observe ids-event client-pid=0,6,unchanged server-pid=0,6,unchanged client-session=0,6,unchanged server-session=0,6,unchanged
+observe ids-bad-handle client-pid=0,6,unchanged server-pid=0,6,unchanged client-session=0,6,unchanged server-session=0,6,unchanged
+observe ids-null-handle client-pid=0,6,unchanged server-pid=0,6,unchanged client-session=0,6,unchanged server-session=0,6,unchanged
+observe ids-console-out client-pid=0,1,unchanged server-pid=0,1,unchanged client-session=0,1,unchanged server-session=0,1,unchanged
+observe ids-closed-handle client-pid=0,6,unchanged server-pid=0,6,unchanged client-session=0,6,unchanged server-session=0,6,unchanged
+observe begin-fsctl 
+observe fsctl-client-pid-nul 0x103 iosb=0x0,4 out=0c140000aaaaaaaa
+observe fsctl-client-pid-nonul 0x103 iosb=0xc000000d,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-client-pid-out8 0x103 iosb=0x0,4 out=0c140000aaaaaaaa
+observe fsctl-client-pid-out3 0x103 iosb=0xc0000023,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-client-pid-out0 0x103 iosb=0xc0000023,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-client-pid-null-out 0x103 iosb=0xc0000023,0
+observe fsctl-client-pid-short-name 0x103 iosb=0xc000000d,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-client-pid-on-client 0x0 iosb=0x0,4 out=0c140000aaaaaaaa
+observe fsctl-server-pid 0x103 iosb=0xc0000225,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-server-pid-on-client 0xc0000225 iosb=0xc0000225,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-client-session 0x103 iosb=0x0,4 out=02000000aaaaaaaa
+observe fsctl-server-session 0xc0000225 iosb=0xc0000225,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-lowercase 0x103 iosb=0xc0000225,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-bogus 0x103 iosb=0xc0000225,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-computer-name 0x103 iosb=0xc0000225,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-null-in 0x103 iosb=0xc000000d,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-pipe-attribute-client-pid 0x103 iosb=0x0,0 out=aaaaaaaaaaaaaaaa
+observe fsctl-handle-attribute-client-pid 0x103 iosb=0xc0000225,0 out=aaaaaaaaaaaaaaaa
+observe done

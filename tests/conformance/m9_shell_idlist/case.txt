@@ -1,0 +1,19 @@
+# M9 Task 22 follow-up (D348, amending D325): the shell ID-list functions,
+# their companions and the minimal IShellItem, self-checking
+# (tests/guest-progs/m9_shell_idlist.c). The fixture runs the native probe
+# (m9_shell_idlist_probe.exe beside it) and compares each line with the
+# line of the same name native probe run r3 printed
+# (docs/m9-evidence/task22-shell-idlist-probe-r3-windows, run 44080807126),
+# ID lists by their item types, leaving out the virtual folders other than
+# the desktop and This PC, the Documents library item, and the interfaces
+# and handlers minwine's item does not have. No goldens. Native fixture run
+# r1 44149264921 (from 8afad75) passes: m9 shell idlist: pass, exit 0
+# (docs/m9-evidence/task22-shell-idlist-r1-windows).
+exe = m9_shell_idlist.exe
+files = m9_shell_idlist_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task22-shell-idlist-r1-windows

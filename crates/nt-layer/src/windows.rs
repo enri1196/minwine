@@ -29,6 +29,27 @@ pub fn wide(mem: &dyn GuestMemory, p: u64) -> Result<String> {
     }
     Err(87)
 }
+/// The longest window text minwine keeps, in UTF-16 units (D344): longer
+/// text is cut there.
+pub const MAX_TEXT: usize = 1 << 20;
+
+/// A NUL-terminated UTF-16 string at `p` (0: empty), at most [`MAX_TEXT`]
+/// units; a bad pointer is `ERROR_NOACCESS`.
+pub fn wide_units(mem: &dyn GuestMemory, p: u64) -> Result<Vec<u16>> {
+    let mut words = Vec::new();
+    if p == 0 {
+        return Ok(words);
+    }
+    while words.len() < MAX_TEXT {
+        let a = p.checked_add(2 * words.len() as u64).ok_or(BAD_POINTER)?;
+        let w = mem.read_u16(a).map_err(|_| BAD_POINTER)?;
+        if w == 0 {
+            break;
+        }
+        words.push(w);
+    }
+    Ok(words)
+}
 pub fn quad(b: &[u8], i: usize) -> u64 {
     u64::from_le_bytes(b[i..i + 8].try_into().expect("validated structure"))
 }
@@ -121,6 +142,9 @@ pub struct Window {
     /// client rectangle relative to the window's top-left, its show state
     /// and placement.
     pub geo: Geometry,
+    /// The window text (M9 Task 04 follow-up, D344): DefWindowProc's
+    /// WM_SETTEXT, WM_GETTEXT and WM_GETTEXTLENGTH, in UTF-16.
+    pub text: Vec<u16>,
 }
 
 /// A window's show state.
@@ -236,7 +260,23 @@ impl Geometry {
     }
 }
 
+/// `WS_VISIBLE`, `WS_DISABLED`.
+pub const WS_VISIBLE: u32 = 0x1000_0000;
+pub const WS_DISABLED: u32 = 0x0800_0000;
+
 impl Window {
+    /// DefWindowProc's WM_GETTEXT (D344, run r1 text-def-gettext*): at most
+    /// `count - 1` units and a NUL; nothing for a count of 0.
+    pub fn text_for(&self, count: u64) -> Vec<u16> {
+        if count == 0 {
+            return Vec::new();
+        }
+        let n = self.text.len().min(usize::try_from(count - 1).unwrap_or(usize::MAX));
+        let mut v = self.text[..n].to_vec();
+        v.push(0);
+        v
+    }
+
     pub fn client(&self) -> Rect {
         Rect::sized(self.width, self.height)
     }
@@ -434,6 +474,7 @@ impl Windows {
                 max_pos: (-1, -1),
                 ..Geometry::default()
             },
+            text: Vec::new(),
         };
         let i = self
             .windows
@@ -582,6 +623,75 @@ impl Windows {
             _ => Err(INVALID_INDEX),
         }
     }
+    /// SetClassLong(Ptr)W's value part (D344, run r1 cl-*): the indices
+    /// Windows lets a program set, with the old value. A cursor or icon must
+    /// be a cursor or icon object, which minwine does not have yet (Task 26):
+    /// any value but 0 is refused, as Windows refuses a handle that is not
+    /// one. The procedure (-24) is the caller's (user32's A/W handling).
+    pub fn set_class_long(&mut self, hwnd: u64, pid: u32, index: i32, value: u64, width: usize) -> Result<u64> {
+        let w = self.get(hwnd)?;
+        if w.owner.pid != pid {
+            return Err(ACCESS);
+        }
+        let atom = w.class;
+        // Pointer-sized indices take SetClassLongPtr (run r1 cl-setw-*).
+        if width == 4 && matches!(index, -8 | -10 | -12 | -14 | -16 | -24 | -34) {
+            return Err(INVALID_INDEX);
+        }
+        let old = self.class_long(hwnd, index, width)?;
+        let s = self.classes.get_mut((atom & 63) as usize).ok_or(1411u32)?;
+        let c = s.value.as_mut().ok_or(1411u32)?;
+        match index {
+            -8 => c.menu = value,
+            -10 => c.brush = value,
+            -12 if value != 0 => return Err(1402),
+            -12 => c.cursor = 0,
+            -14 | -34 if value != 0 => return Err(1414),
+            -14 => c.icon = 0,
+            -34 => c.small_icon = 0,
+            -16 => c.instance = value,
+            // Windows made later get the new size (run r1 cl-wndextra-*).
+            -18 if value as u32 > 4096 => return Err(87),
+            -18 => c.window_extra = value as u32 as usize,
+            -24 => c.proc = value,
+            -26 => c.style = value as u32,
+            // The class extra size and the atom stay (ERROR_INVALID_PARAMETER).
+            -20 | -32 => return Err(87),
+            n if n >= 0 => put_extra(&mut c.class_extra, n as usize, value, width)?,
+            _ => return Err(INVALID_INDEX),
+        }
+        Ok(old)
+    }
+
+    /// A class's procedure and character set (`GCLP_WNDPROC`, D332): set by
+    /// SetClassLongPtrW/A to `proc`; the old ones.
+    pub fn set_class_proc(&mut self, hwnd: u64, pid: u32, proc: u64, unicode: bool) -> Result<(u64, bool)> {
+        let w = self.get(hwnd)?;
+        if w.owner.pid != pid {
+            return Err(ACCESS);
+        }
+        let atom = w.class;
+        let s = self.classes.get_mut((atom & 63) as usize).ok_or(1411u32)?;
+        let c = s.value.as_mut().ok_or(1411u32)?;
+        let old = (c.proc, c.unicode);
+        c.proc = proc;
+        c.unicode = unicode;
+        Ok(old)
+    }
+
+    /// EnableWindow's style change (D344): WS_DISABLED cleared (`enable`)
+    /// or set; whether the window was disabled before.
+    pub fn enable(&mut self, hwnd: u64, enable: bool) -> Result<bool> {
+        let w = self.get_mut(hwnd)?;
+        let was = w.style & WS_DISABLED != 0;
+        if enable {
+            w.style &= !WS_DISABLED;
+        } else {
+            w.style |= WS_DISABLED;
+        }
+        Ok(was)
+    }
+
     pub fn set_long(&mut self, hwnd: u64, ctx: CallCtx, index: i32, value: u64, width: usize) -> Result<u64> {
         let old = self.long(hwnd, index, width)?;
         let w = self.owned(hwnd, ctx)?;
@@ -652,6 +762,73 @@ mod tests {
         let a2 = s.register(class()).unwrap();
         assert_ne!(a, a2);
         assert!(s.class(a).is_err());
+    }
+    /// D344 (Task 04 follow-up run r2 cl-*): what SetClassLongPtr may set,
+    /// its errors, the old values, and WS_DISABLED and the text.
+    #[test]
+    fn class_longs_enable_and_text_follow_run_r2() {
+        let mut s = Windows::default();
+        let mut c = class();
+        c.class_extra = vec![0; 16];
+        let a = s.register(c).unwrap();
+        let h = s.reserve(a, CTX, 0, 0, 0, 16, 12).unwrap();
+        assert_eq!(s.set_class_long(h, 1, -10, 6, 8), Ok(0));
+        assert_eq!(s.set_class_long(h, 1, -10, 16, 8), Ok(6));
+        assert_eq!(s.set_class_long(h, 1, -26, 3, 8), Ok(0));
+        assert_eq!(s.class_long(h, -26, 8), Ok(3));
+        assert_eq!(s.set_class_long(h, 1, -12, 0x1234, 8), Err(1402));
+        assert_eq!(s.set_class_long(h, 1, -14, 0x2345, 8), Err(1414));
+        assert_eq!(s.set_class_long(h, 1, -34, 0x3456, 8), Err(1414));
+        assert_eq!(s.set_class_long(h, 1, -14, 0, 8), Ok(0));
+        assert_eq!(s.set_class_long(h, 1, -20, 64, 8), Err(87));
+        assert_eq!(s.set_class_long(h, 1, -32, 0x1234, 8), Err(87));
+        assert_eq!(s.set_class_long(h, 1, -100, 1, 8), Err(INVALID_INDEX));
+        assert_eq!(s.set_class_long(h, 1, -2, 1, 8), Err(INVALID_INDEX));
+        assert_eq!(s.set_class_long(h, 1, -10, 1, 4), Err(INVALID_INDEX));
+        assert_eq!(s.set_class_long(h, 1, -18, 32, 4), Ok(8));
+        assert_eq!(s.set_class_long(h, 1, -18, 5000, 8), Err(87));
+        // Extra bytes: in bounds only.
+        assert_eq!(s.set_class_long(h, 1, 0, 0x1122_3344_5566_7788, 8), Ok(0));
+        assert_eq!(s.set_class_long(h, 1, 8, 0x99, 8), Ok(0));
+        assert_eq!(s.set_class_long(h, 1, 9, 0x99, 8), Err(INVALID_INDEX));
+        assert_eq!(s.set_class_long(h, 1, 12, 0x77, 4), Ok(0));
+        assert_eq!(s.set_class_long(h, 1, 13, 0x77, 4), Err(INVALID_INDEX));
+        assert_eq!(s.class_long(h, 4, 8), Ok(0x99_1122_3344));
+        // Another process's window, a bad one.
+        assert_eq!(s.set_class_long(h, 2, -26, 0, 8), Err(ACCESS));
+        assert_eq!(s.set_class_long(4, 1, -26, 0, 8), Err(INVALID_WINDOW));
+        // Windows made later get the new extra size.
+        let h2 = s.reserve(a, CTX, 0, 0, 0, 16, 12).unwrap();
+        assert_eq!(s.get(h2).unwrap().extra.len(), 32);
+        assert_eq!(s.get(h).unwrap().extra.len(), 8);
+        // The class procedure and its character set.
+        assert_eq!(s.set_class_proc(h, 1, 0x2000, false), Ok((0x1000, true)));
+        assert!(!s.class(a).unwrap().unicode);
+        // EnableWindow's style.
+        assert_eq!(s.enable(h, false), Ok(false));
+        assert_eq!(s.get(h).unwrap().style & WS_DISABLED, WS_DISABLED);
+        assert_eq!(s.enable(h, false), Ok(true));
+        assert_eq!(s.enable(h, true), Ok(true));
+        assert_eq!(s.enable(4, true), Err(INVALID_WINDOW));
+        // DefWindowProc's WM_GETTEXT: count - 1 units and a NUL.
+        s.get_mut(h).unwrap().text = "Hello".encode_utf16().collect();
+        let w = s.get(h).unwrap();
+        assert_eq!(w.text_for(0), Vec::<u16>::new());
+        assert_eq!(w.text_for(1), vec![0]);
+        assert_eq!(w.text_for(3), vec![b'H' as u16, b'e' as u16, 0]);
+        assert_eq!(w.text_for(u64::MAX).len(), 6);
+    }
+    #[test]
+    fn text_pointers_and_lengths() {
+        let m = VecMemory::new();
+        m.map(0x1000, 0x1000);
+        assert_eq!(wide_units(&m, 0), Ok(Vec::new()));
+        m.write(0x1ffc, &[b'a', 0, b'b', 0]).unwrap();
+        // Past the mapping: ERROR_NOACCESS.
+        assert_eq!(wide_units(&m, 0x1ffc), Err(BAD_POINTER));
+        m.write(0x1000, &[b'a', 0, 0, 0]).unwrap();
+        assert_eq!(wide_units(&m, 0x1000), Ok(vec![b'a' as u16]));
+        assert_eq!(wide_units(&m, u64::MAX - 1), Err(BAD_POINTER));
     }
     #[test]
     fn bad_pointers_and_failed_create_rollback() {

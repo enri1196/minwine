@@ -348,6 +348,7 @@ fn two_writers_of_one_end_never_interleave_a_messages_records() {
         client: std::sync::Mutex::new(None),
         instance: 0,
         named: Some(twin_end),
+        ids: crate::handles::PipeIds::default(),
     });
     let twin = Arc::new(twin);
     let sizes = [3 * crate::named::CAP + 11, 10, crate::named::CAP + 1, 0, 2 * crate::named::CAP];

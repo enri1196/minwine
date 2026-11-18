@@ -8,6 +8,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+mod idl;
 mod imports;
 
 use guest_common::ptr::{addr_of, read_u8, read_u16, write_u16, write_u64};

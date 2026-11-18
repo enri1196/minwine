@@ -10,8 +10,11 @@
 # persistence check, the shlwapi Path* helpers (A and W, exact buffers) and
 # every PathCch* function. No goldens. Native run 43861846981 (r2,
 # windows-2025 build 10.0.26100.33674, built from 35e0f41): "m9 known
-# folders: pass", exit 0, both runs every family ok. Evidence:
-# docs/m9-evidence/task22-known-folders-r2-windows.
+# folders: pass", exit 0, both runs every family ok
+# (docs/m9-evidence/task22-known-folders-r2-windows). Since D348 the export
+# lines of the ID-list functions are checked too: native run 44149264921
+# (r3, built from 8afad75) passes, exit 0
+# (docs/m9-evidence/task22-known-folders-r3-windows).
 exe = m9_known_folders.exe
 files = m9_shell_probe.exe
 since = M9
@@ -19,4 +22,4 @@ oracle = no
 timeout-seconds = 600
 profiles = no-display native-windows
 release-profiles = no-display
-windows-evidence = docs/m9-evidence/task22-known-folders-r2-windows
+windows-evidence = docs/m9-evidence/task22-known-folders-r3-windows

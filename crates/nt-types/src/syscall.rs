@@ -264,6 +264,19 @@ syscalls! {
     // NtQuerySecurityObject's and NtSetSecurityObject's arguments.
     137 MinwineQueryKeySecurity     Broker  5;
     138 MinwineSetKeySecurity       Broker  3;
+    // M9 Task 08 follow-up (D345): the timer rows Task 08 left. The query
+    // and the sets are `Local`: they need the clocks, the scheduler or a
+    // probe of their output before they change anything.
+    139 NtQueryTimer                Local   5;
+    140 NtSetTimerEx                Local   4;
+    141 NtQueryTimerResolution      Broker  3;
+    142 NtSetTimerResolution        Local   3;
+    143 NtCreateTimer2              Broker  5;
+    144 NtSetTimer2                 Local   4;
+    145 NtCancelTimer2              Local   2;
+    // M9 Task 07 follow-up (D349): the reopened APC rows.
+    146 NtQueueApcThreadEx          Local   6;
+    147 NtAlertResumeThread         Broker  2;
 }
 
 impl Sysno {
@@ -402,7 +415,12 @@ mod tests {
         assert_eq!(Sysno::NtNotifyChangeMultipleKeys.desc().argc, 12);
         assert_eq!(Sysno::from_raw(136), Some(Sysno::NtQueryOpenSubKeysEx));
         assert_eq!(Sysno::from_raw(138), Some(Sysno::MinwineSetKeySecurity));
-        assert_eq!(Sysno::from_raw(139), None);
+        assert_eq!(Sysno::from_raw(139), Some(Sysno::NtQueryTimer));
+        assert_eq!(Sysno::NtSetTimerResolution.desc().class, Class::Local);
+        assert_eq!(Sysno::from_raw(145), Some(Sysno::NtCancelTimer2));
+        assert_eq!(Sysno::from_raw(146), Some(Sysno::NtQueueApcThreadEx));
+        assert_eq!(Sysno::from_raw(147), Some(Sysno::NtAlertResumeThread));
+        assert_eq!(Sysno::from_raw(148), None);
     }
 
     #[test]

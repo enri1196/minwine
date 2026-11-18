@@ -128,6 +128,7 @@ fn type_name(o: &Object) -> &'static str {
             nt_abi::SyncKind::Event => "Event",
             nt_abi::SyncKind::Mutant => "Mutant",
             nt_abi::SyncKind::Semaphore => "Semaphore",
+            nt_abi::SyncKind::Timer if crate::timers::is_timer2(s) => "IRTimer",
             nt_abi::SyncKind::Timer => "Timer",
         },
         Object::Section(_) => "Section",

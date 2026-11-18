@@ -1,14 +1,160 @@
-//! Our kernel32.dll: forwarders to kernelbase, declared in `exports.def`.
-//! Functions that Windows implements in kernel32 itself (rather than
-//! forwarding) will live here.
+//! Our kernel32.dll: forwarders to kernelbase, declared in `exports.def`,
+//! and the functions Windows implements in kernel32 itself rather than in
+//! kernelbase: the ANSI waitable-timer functions (M9 Task 08 follow-up,
+//! D346; timer probe run r1: kernelbase does not export them) and the named
+//! pipe identity functions (M9 Task 15 follow-up, D347).
 
 #![no_std]
+#![allow(non_snake_case)]
 
-// Link the shared runtime (entry point, panic handler).
-use guest_common as _;
+mod imports;
+
+use guest_common::ptr;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 // kernel32 is forwarders to kernelbase and ntdll (M4): nothing to initialise.
 guest_common::dll_entry!();
+
+/// `TIMER_ALL_ACCESS`, `CREATE_WAITABLE_TIMER_MANUAL_RESET`.
+const TIMER_ALL_ACCESS: u32 = 0x001F_0003;
+const MANUAL_RESET: u32 = 1;
+const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+
+/// A name in the ANSI code page as a new NUL-terminated UTF-16 string in
+/// the process heap (0 stays 0), as kernelbase's `*A` named-object
+/// functions convert theirs (D314); `Err` when out of memory.
+struct Wide(u64);
+
+impl Wide {
+    fn of(name: u64) -> Result<Wide, ()> {
+        if name == 0 {
+            return Ok(Wide(0));
+        }
+        let n = ptr::strlen(name) as i32 + 1;
+        let units = imports::MultiByteToWideChar(0, 0, name, n, 0, 0).max(1);
+        let p = imports::HeapAlloc(imports::GetProcessHeap(), 0, 2 * units as u64);
+        if p == 0 {
+            return Err(());
+        }
+        imports::MultiByteToWideChar(0, 0, name, n, p, units);
+        Ok(Wide(p))
+    }
+}
+
+impl Drop for Wide {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            imports::HeapFree(imports::GetProcessHeap(), 0, self.0);
+        }
+    }
+}
+
+fn with_wide(name: u64, f: impl FnOnce(u64) -> u64) -> u64 {
+    match Wide::of(name) {
+        Ok(w) => f(w.0),
+        Err(()) => {
+            imports::SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            0
+        }
+    }
+}
+
+/// `HANDLE CreateWaitableTimerExA(LPSECURITY_ATTRIBUTES lpTimerAttributes,
+/// LPCSTR lpTimerName, DWORD dwFlags, DWORD dwDesiredAccess)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateWaitableTimerExA(sa: u64, name: u64, flags: u32, access: u32) -> u64 {
+    with_wide(name, |w| imports::CreateWaitableTimerExW(sa, w, flags, access))
+}
+
+/// `HANDLE CreateWaitableTimerA(LPSECURITY_ATTRIBUTES lpTimerAttributes,
+/// BOOL bManualReset, LPCSTR lpTimerName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateWaitableTimerA(sa: u64, manual: u32, name: u64) -> u64 {
+    CreateWaitableTimerExA(sa, name, if manual != 0 { MANUAL_RESET } else { 0 }, TIMER_ALL_ACCESS)
+}
+
+/// `HANDLE OpenWaitableTimerA(DWORD dwDesiredAccess, BOOL bInheritHandle,
+/// LPCSTR lpTimerName)`: a NULL name is ERROR_INVALID_PARAMETER (run r1
+/// ansi-open-null-name).
+#[unsafe(no_mangle)]
+pub extern "system" fn OpenWaitableTimerA(access: u32, inherit: u32, name: u64) -> u64 {
+    if name == 0 {
+        imports::SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    with_wide(name, |w| imports::OpenWaitableTimerW(access, inherit, w))
+}
+
+// ------------------------------------------------------------ named-pipe ids (D347)
+
+/// `FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE` and minwine's private server
+/// attribute request (`docs/abi.md`).
+const FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE: u32 = 0x0011_0030;
+const FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE: u32 = 0x0011_2000;
+
+/// One attribute (`name` with its NUL) of pipe `h` into the 4 bytes at
+/// `out` (`out_len` 0 for a NULL output, which is ERROR_INSUFFICIENT_BUFFER,
+/// npipe-id probe run r2 client-pid-null-out); TRUE or FALSE with the error.
+fn attribute(h: u64, code: u32, name: &[u8], out: u64, out_len: u32) -> u32 {
+    let mut iosb = [0u64; 2];
+    let s = imports::NtFsControlFile(
+        h,
+        0,
+        0,
+        0,
+        ptr::addr_of(&mut iosb),
+        code,
+        name.as_ptr() as u64,
+        name.len() as u32,
+        out,
+        out_len,
+    );
+    if s != 0 {
+        imports::SetLastError(imports::RtlNtStatusToDosError(s));
+        return 0;
+    }
+    1
+}
+
+/// A process id: straight into the caller's ULONG.
+fn pid(h: u64, code: u32, name: &[u8], out: u64) -> u32 {
+    attribute(h, code, name, out, if out == 0 { 0 } else { 4 })
+}
+
+/// A session id: through a local, then written (a NULL output faults, run
+/// r2 client-session-null-out).
+fn session(h: u64, code: u32, name: &[u8], out: u64) -> u32 {
+    let mut v = 0u32;
+    if attribute(h, code, name, ptr::addr_of(&mut v), 4) == 0 {
+        return 0;
+    }
+    ptr::write_u32(out, v);
+    1
+}
+
+/// `BOOL GetNamedPipeClientProcessId(HANDLE Pipe, PULONG ClientProcessId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNamedPipeClientProcessId(h: u64, out: u64) -> u32 {
+    pid(h, FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE, b"ClientProcessId\0", out)
+}
+
+/// `BOOL GetNamedPipeClientSessionId(HANDLE Pipe, PULONG ClientSessionId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNamedPipeClientSessionId(h: u64, out: u64) -> u32 {
+    session(h, FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE, b"ClientSessionId\0", out)
+}
+
+/// `BOOL GetNamedPipeServerProcessId(HANDLE Pipe, PULONG ServerProcessId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNamedPipeServerProcessId(h: u64, out: u64) -> u32 {
+    pid(h, FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE, b"ServerProcessId\0", out)
+}
+
+/// `BOOL GetNamedPipeServerSessionId(HANDLE Pipe, PULONG ServerSessionId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNamedPipeServerSessionId(h: u64, out: u64) -> u32 {
+    session(h, FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE, b"ServerSessionId\0", out)
+}

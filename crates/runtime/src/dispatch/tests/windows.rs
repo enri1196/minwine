@@ -251,3 +251,40 @@ fn geometry_operations_check_their_arguments() {
     assert_eq!(win(&t, op::PLACEMENT, &[0x1_0010, info, 0]), (1, 0));
     assert_eq!(t.mem.read_u32(info).unwrap(), 44);
 }
+/// M9 Task 04 follow-up's operations (D344) on bad windows, the desktop
+/// window and bad pointers: Windows' errors, IsWindow's untouched error.
+#[test]
+fn state_text_and_parent_operations_check_their_arguments() {
+    use nt_types::window::{query as q, text as tx};
+    let t = T::new("window-state-args");
+    let desk = 0x1_0010u64;
+    let no_window = 0x4d57_0000_0001_0001u64;
+    let buf = t.page + 0x3000;
+    // IsWindow never sets an error; the others ERROR_INVALID_WINDOW_HANDLE.
+    assert_eq!(win(&t, op::QUERY, &[no_window, q::IS_WINDOW]), (0, 0));
+    assert_eq!(win(&t, op::QUERY, &[0, q::IS_WINDOW]), (0, 0));
+    for which in [q::VISIBLE, q::ENABLED, q::THREAD, q::PROCESS, q::PARENT] {
+        assert_eq!(win(&t, op::QUERY, &[no_window, which]), (0, 1400), "selector {which}");
+    }
+    assert_eq!(win(&t, op::QUERY, &[no_window, 99]), (0, 1400));
+    // The desktop window: a window, visible, enabled, no owner or parent.
+    assert_eq!(win(&t, op::QUERY, &[desk, q::IS_WINDOW]), (1, 0));
+    assert_eq!(win(&t, op::QUERY, &[desk, q::VISIBLE]), (1, 0));
+    assert_eq!(win(&t, op::QUERY, &[desk, q::ENABLED]), (1, 0));
+    assert_eq!(win(&t, op::QUERY, &[desk, q::THREAD]), (0, 0));
+    assert_eq!(win(&t, op::QUERY, &[desk, q::PARENT]), (0, 0));
+    assert_eq!(win(&t, op::ENABLE, &[no_window, 0]), (0, 1400));
+    assert_eq!(win(&t, op::TEXT, &[no_window, tx::SET, 0]), (0, 1400));
+    assert_eq!(win(&t, op::TEXT, &[no_window, tx::GET, buf, 10]), (0, 1400));
+    assert_eq!(win(&t, op::TEXT, &[no_window, tx::LENGTH]), (0, 1400));
+    // A bad text pointer is refused before any window is looked at.
+    assert_eq!(win(&t, op::TEXT, &[no_window, tx::SET, 0x7000_0000]), (0, 998));
+    assert_eq!(win(&t, op::TEXT, &[no_window, 7]), (0, 87));
+    // SetParent: the desktop window answers NULL with no error.
+    assert_eq!(win(&t, op::SET_PARENT, &[desk, 0]), (0, 0));
+    assert_eq!(win(&t, op::SET_PARENT, &[no_window, 0]), (0, 1400));
+    // SetClassLongPtr: the desktop's class is not the process's; a bad window.
+    assert_eq!(win(&t, op::CLASS_LONG, &[desk, (-26i64) as u64, 1, 0, 8, 0]), (0, 5));
+    assert_eq!(win(&t, op::CLASS_LONG, &[no_window, (-26i64) as u64, 1, 0, 8, 0]), (0, 1400));
+    assert_eq!(win(&t, op::CLASS_LONG, &[no_window, (-24i64) as u64, 1, 0, 4, 0]), (0, 1413));
+}

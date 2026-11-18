@@ -9,9 +9,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 in progress.** Tasks 02 and 03 are done; Task 04 (first real window) is
-  in progress, waiting on a native Windows run. Windowing, input and audio
-  (rest of M9), graphics (M10), and game compatibility (M11) are not started.
+- **M9 in progress.** Tasks 01 to 25 are done (the first real window, waits,
+  APCs, timers, asynchronous I/O and completion ports, processes, pipes,
+  directory notifications, the registry, manifests, COM, known folders, sent
+  messages, painting and DPI), and the ledger rows those tasks owned but had
+  left missing are implemented, except `CancelSynchronousIo` (D258/D260) and
+  the private bridge rows (Task 47). Tasks 26 to 50 (focus, input, audio,
+  bcrypt, the console, targets and release work) are not started; graphics
+  (M10) and game compatibility (M11) are not started.
 
 ## Implemented
 
@@ -32,6 +37,23 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Windows' message order, compositor resizes and states taken as geometry
   work, WM_DPICHANGED, compositor fullscreen and per-process emulated
   display modes; a new `shcore.dll`. Activation and focus are Task 26's.
+- Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
+  IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
+  only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and
+  GetWindowTextLength, which set the SDL window's title, and
+  SetClassLong(Ptr)A/W.
+- The remaining timer rows (M9 Task 08 follow-up, D345, D346):
+  NtQueryTimer, NtSetTimerEx, the high-resolution timer2 calls,
+  NtQuery/SetTimerResolution, the ANSI waitable-timer functions and the
+  timer queues (CreateTimerQueue(Timer) and their relatives).
+- Named-pipe client and server process and session ids (M9 Task 15
+  follow-up, D347).
+- Shell ID lists (M9 Task 22 follow-up, D348): SHGetFolderLocation,
+  SHGetSpecialFolderLocation, SHGetKnownFolderIDList and
+  SHGetKnownFolderItem with ILFree, ILGetSize, ILClone, ILIsEqual,
+  SHGetPathFromIDListW/A/Ex and a minimal IShellItem.
+- NtQueueApcThreadEx and NtAlertResumeThread (M9 Task 07 follow-up, D349;
+  special user APCs and reserve objects are not supported).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

@@ -19,7 +19,10 @@ name: m9-inherit-windows
 # (minwine-m9-observation/1); the hash step adds SHA256SUMS with the exe's
 # line. Each folder is a native-windows record `cargo xtask m9-check` replays
 # (D241): it is read, committed as it is under docs/m9-evidence/<task>-r<N>-windows/
-# and only then named by `windows-evidence` in the case's case.txt.
+# and only then named by `windows-evidence` in the case's case.txt. The job
+# log also carries the evidence folders as a base64 gzip tar between
+# "----- begin evidence.tgz base64" and "----- end evidence.tgz base64"
+# lines, for a session that can read job logs but not download artifacts.
 
 on:
   workflow_dispatch:
@@ -151,6 +154,24 @@ jobs:
             $lines | Out-File -Encoding ascii $sums
             "--- $($_.Name)/SHA256SUMS"
             Get-Content $sums
+          }
+
+      - name: Print the evidence as a base64 tar for readers without artifact access
+        if: always()
+        shell: pwsh
+        # The same folders the artifact retains, after their SHA256SUMS, as a
+        # gzip tar between marker lines, so that a session that can read job
+        # logs but not download artifacts gets the files byte for byte (each
+        # folder's SHA256SUMS checks them after extraction).
+        run: |
+          if (Test-Path evidence) {
+            tar -czf evidence.tgz -C evidence .
+            $hash = (Get-FileHash -Algorithm SHA256 evidence.tgz).Hash.ToLower()
+            $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path evidence.tgz).Path))
+            "evidence-tgz-sha256 $hash"
+            "----- begin evidence.tgz base64"
+            for ($i = 0; $i -lt $b64.Length; $i += 76) { $b64.Substring($i, [Math]::Min(76, $b64.Length - $i)) }
+            "----- end evidence.tgz base64"
           }
 
       - name: Retain the evidence

@@ -1,0 +1,15 @@
+# M9 Task 15 follow-up (D347): an observation-only probe of a named pipe's
+# client and server identity (tests/guest-progs/m9_npipe_id_probe.c): the
+# four GetNamedPipe*Id functions on either end, before and after a client,
+# for a client here and in a child, an inherited client handle, anonymous
+# pipes, files and bad handles, and the FSCTL_PIPE_GET_*_ATTRIBUTE requests.
+# No verdict and no golden. Native Windows only: its values settle D347.
+# Native runs r1 44077468717 (no hashes) and r2 44079918869,
+# docs/m9-evidence/task15-npipe-id-probe-r{1,2}-windows. Like the other probe
+# cases it names no windows-evidence (raw values).
+exe = m9_npipe_id_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 200
+profiles = native-windows
+release-profiles = native-windows

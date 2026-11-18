@@ -1,0 +1,24 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 44077468717 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m9_timer_probe
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m9_timer_probe
+host = GitHub-hosted runner win25-vs2026 20261103.298.1 (workflow m9-inherit-windows, run 44077468717 attempt 1)
+recorded = 2026-11-17
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33674
+os-build = 26100
+os-ubr = 33674
+build-capture = winver.txt
+source = tests/guest-progs/m9_timer_probe.c
+source-revision = 86998090603a944413618bb77f474afc6be5fdd5
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from 86998090603a944413618bb77f474afc6be5fdd5 with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_timer_probe.exe
+exe-sha256 = f15c128630f0069ad8079690752b4bb92e546e6fc29fbc0dee379803fbe9de85
+not-retained = m9_timer_probe.exe
+runner = run.ps1
+stdout = m9_timer_probe-stdout.txt
+stderr = m9_timer_probe-stderr.txt
+exit = m9_timer_probe-exit.txt
