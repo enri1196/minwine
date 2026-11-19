@@ -18319,7 +18319,7 @@ user32.dll	EnableWindow	later	later	partial	T04	M9-bounded	window-class-queue-co
 user32.dll	EndDeferWindowPos	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	EndDeferWindowPosEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EndDialog	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	EndMenu	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	EndMenu	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EndPaint	later	M9	partial	T24	M9	paint-lifecycle	paint-user32
 user32.dll	EndTask	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnterReaderModeHelper	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18988,8 +18988,8 @@ user32.dll	ToAsciiEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-
 user32.dll	ToUnicode	later	later	missing	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	ToUnicodeEx	later	later	missing	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	TrackMouseEvent	later	later	missing	T28	M9-bounded	mouse-cursor-raw-input	mouse-raw
-user32.dll	TrackPopupMenu	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
-user32.dll	TrackPopupMenuEx	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	TrackPopupMenu	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	TrackPopupMenuEx	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	TranslateAccelerator	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	TranslateAcceleratorA	later	later	missing	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	TranslateAcceleratorW	later	later	missing	T27	M9-bounded	keyboard-unicode	keyboard-user32

@@ -248,7 +248,7 @@ fn maximized_rect(ds: &DisplayState, w: &Window, mm: &[i32; 10]) -> Rect {
 /// output pixels (D340).
 fn logical_request(ds: &DisplayState, w: &Window) -> (i32, i32, bool) {
     // The native rectangle: the client and the menu bar above it.
-    let (cw, ch) = (w.geo.client.width().max(0), w.geo.client.height().max(0) + w.geo.bar);
+    let (cw, ch) = w.geo.native_size();
     let c = window_context(ds, w);
     let (lw, lh) = match c.awareness {
         Awareness::Unaware | Awareness::GdiScaled => (cw, ch),
@@ -273,8 +273,10 @@ fn client_from_compositor(ds: &DisplayState, w: &Window, lw: i32, lh: i32, pw: i
         Awareness::System => (dpi::scale(lw, dpi::BASE, c.dpi), dpi::scale(lh, dpi::BASE, c.dpi)),
         _ => (pw, ph),
     };
-    // The native rectangle less the menu bar's band.
-    (cw, (nh - w.geo.bar).max(0))
+    // The native rectangle less what it shows around the client.
+    let (nw, nh0) = w.geo.native_size();
+    let (ew, eh) = (nw - w.geo.client.width().max(0), nh0 - w.geo.client.height().max(0));
+    ((cw - ew).max(0), (nh - eh).max(0))
 }
 
 /// Is slot 6 (the MINMAXINFO of a second ShowWindow plan) of the record
@@ -1648,7 +1650,8 @@ impl<H: Host> Runtime<H> {
             if native.show == Some(true) && w.geo.state != ShowState::Minimized && native.size.is_none() {
                 native.size = Some(w.geo.asked);
             }
-            crate::paint::resize_frame(&self.frames, hwnd, cw.min(16384), (ch + w.geo.bar).min(16384));
+            let (nw, nh) = w.geo.native_size();
+            crate::paint::resize_frame(&self.frames, hwnd, nw.min(16384), nh.min(16384));
             crate::paint::set_fit(&self.frames, hwnd, fit);
             // A window minimized goes to the bottom of the z-order (M9 Task
             // 26, run r3 act-minimize-active-trace: the next window's z
@@ -2103,7 +2106,8 @@ impl<H: Host> Runtime<H> {
         let (lw, lh, hd) = logical_request(display, w);
         w.geo.ask_size((lw, lh));
         // The frame covers the native rectangle.
-        (lw, lh, c.width(), c.height() + w.geo.bar, hd)
+        let (nw, nh) = w.geo.native_size();
+        (lw, lh, nw, nh, hd)
     }
 
     /// `[hwnd, step, ptr]`.
@@ -2150,7 +2154,7 @@ impl<H: Host> Runtime<H> {
                     if native.is_some() {
                         w.geo.ask_size((lw, lh));
                     }
-                    ((c.width(), c.height() + w.geo.bar), native)
+                    (w.geo.native_size(), native)
                 };
                 crate::paint::resize_frame(&self.frames, hwnd, size.0.min(16384), size.1.min(16384));
                 let top = lock(&self.windows).windows.get(hwnd).is_ok_and(|w| w.parent == 0);

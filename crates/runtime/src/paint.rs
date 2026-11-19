@@ -106,8 +106,8 @@ impl<H: Host> Runtime<H> {
         let w = ui.windows.get(hwnd).ok()?;
         if whole && w.parent == 0 {
             let (_, r) = ui.windows.rect_in_root(hwnd).ok()?;
-            let c = w.geo.client;
-            let native = Rect::new(c.left, c.top - w.geo.bar, c.right, c.bottom);
+            let n = w.geo.native_rect();
+            let native = Rect::new(n.left, n.top, n.right, n.bottom);
             return Some((p.root, (r.left, r.top), Some(Region::from_rect(native))));
         }
         if whole && w.parent != 0 {

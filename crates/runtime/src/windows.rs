@@ -110,6 +110,19 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
         match e {
             WindowEvent::Focus(hwnd, true) => {
                 lost = false;
+                // Another toplevel chosen ends a menu tracked for a window
+                // outside it (D370: Windows' deactivation ends it).
+                let windows = &ui.windows;
+                let others: Vec<u32> = ui
+                    .menus
+                    .tracks()
+                    .into_iter()
+                    .filter(|(_, t)| windows.root(t.owner).is_ok_and(|r| r != hwnd))
+                    .map(|(tid, _)| tid)
+                    .collect();
+                for tid in others {
+                    ui.menus.end_menu(tid);
+                }
                 errors.extend(native_focus(ui, hwnd, now));
             }
             WindowEvent::Focus(_, false) => lost = true,
@@ -131,6 +144,8 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
         }
     }
     if lost {
+        // The process lost the native focus: its menus end (D370).
+        ui.menus.end_all();
         let fg = ui.input.foreground_window();
         let Desktop { windows, input, .. } = &mut *ui;
         let plan = input.native_lost(windows);
@@ -222,7 +237,7 @@ impl<H: Host> Runtime<H> {
     fn native_window(&self, command: Video) -> Result<()> {
         // A render wait of the main thread on this thread ends (D368).
         crate::clipboard::abandon_render_wait(self.tid());
-        let creating = matches!(command, Video::Create { .. });
+        let creating = matches!(command, Video::Create { .. } | Video::Popup { .. });
         let c = self.platform.get().ok_or(50u32)?;
         let pending = c.submit(c.generation(), Command::Window(command)).map_err(|_| 8u32)?;
         let result = blocked(|| pending.wait(Duration::from_secs(30)));
@@ -364,15 +379,56 @@ impl<H: Host> Runtime<H> {
         if owner != 0 {
             lock(&self.windows).windows.set_owner(hwnd, owner)?;
         }
+        // A menu window of a tracked menu is an SDL popup of the owner's
+        // toplevel, drawing its own frame (D370, D386).
+        let popup = self.popup_parent(hwnd, ctx.tid);
+        if popup.is_some() {
+            lock(&self.windows).windows.get_mut(hwnd)?.geo.own_frame = true;
+        }
         let (lw, lh, cw, ch, high_density) = self.begin_geometry(hwnd, rect);
         self.attach_frame(hwnd, cw.min(16384), ch.min(16384));
-        let create = Video::Create { id: hwnd, title, width: lw, height: lh, high_density };
+        let create = match popup {
+            Some(parent) => {
+                let (x, y) = self.popup_offset(hwnd, parent);
+                Video::Popup { id: hwnd, parent, x, y, width: lw, height: lh, tooltip: false, high_density }
+            }
+            None => Video::Create { id: hwnd, title, width: lw, height: lh, high_density },
+        };
         if let Err(e) = self.native_window(create) {
             self.rollback_window(hwnd);
             return Err(e);
         }
         Ok(hwnd)
     }
+    /// The SDL parent of new window `hwnd` when it is a menu window
+    /// (system class `#32768`) of a menu its thread tracks: the owner's
+    /// toplevel (D370, D386).
+    fn popup_parent(&self, hwnd: u64, tid: u32) -> Option<u64> {
+        let ui = lock(&self.windows);
+        let w = ui.windows.get(hwnd).ok()?;
+        let c = ui.windows.class(w.class).ok()?;
+        if !(c.system && c.name == "#32768") {
+            return None;
+        }
+        let owner = ui.menus.tracking(tid)?.owner;
+        let root = ui.windows.root(owner).ok()?;
+        (root != hwnd && ui.windows.get(root).is_ok_and(|r| r.parent == 0)).then_some(root)
+    }
+
+    /// Where popup `hwnd` sits from `parent`'s SDL window origin, in the
+    /// parent's logical units (D370: the screen position less the parent's
+    /// native rectangle's).
+    fn popup_offset(&self, hwnd: u64, parent: u64) -> (i32, i32) {
+        let ui = lock(&self.windows);
+        let (Ok(m), Ok(p)) = (ui.windows.get(hwnd), ui.windows.get(parent)) else { return (0, 0) };
+        let n = p.geo.native_rect();
+        let (dx, dy) = (m.geo.rect.left - (p.geo.rect.left + n.left), m.geo.rect.top - (p.geo.rect.top + n.top));
+        let (nw, nh) = p.geo.native_size();
+        let (lw, lh) = p.geo.asked;
+        let scale = |v: i32, l: i32, n: i32| if n > 0 && l > 0 { v * l / n } else { v };
+        (scale(dx, lw, nw), scale(dy, lh, nh))
+    }
+
     /// A child window (D366): drawn in its top-level window's frame, with
     /// no SDL window and no frame of its own; its rectangle is in its
     /// parent's client coordinates (CW_USEDEFAULT is 0); it goes to the
@@ -821,8 +877,12 @@ impl<H: Host> Runtime<H> {
         match operation {
             op::REGISTER => {
                 let mut class = model::Class::read(&*self.mem, a[0], ctx.pid)?;
-                class.unicode = a[1] == 0;
-                if class.instance == 0 {
+                class.unicode = a[1] & 1 == 0;
+                // user32's system classes (D371, D386): no instance.
+                class.system = a[1] & 2 != 0;
+                if class.system {
+                    class.instance = 0;
+                } else if class.instance == 0 {
                     class.instance = lock(&self.modules).loaded().first().map_or(0, |m| m.base);
                 }
                 let mut ui = lock(&self.windows);
@@ -1299,6 +1359,7 @@ mod geometry_tests {
             small_icon: 0,
             live: 0,
             unicode: true,
+            system: false,
         };
         let atom = ui.windows.register(class).unwrap();
         let hwnd = ui.windows.reserve(atom, ctx, 0x80000000, 0, 0, 40, 30).unwrap();
@@ -1372,6 +1433,7 @@ mod geometry_tests {
             small_icon: 0,
             live: 0,
             unicode: true,
+            system: false,
         };
         let atom = ui.windows.register(class).unwrap();
         let hwnd = ui.windows.reserve(atom, ctx, 0x00CF0000, 0, 0, 420, 320).unwrap();

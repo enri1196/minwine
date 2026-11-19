@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-18
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D386
 - **Superseded by:** —
 
 **Context.** D365 put in scope the dialog functions, the dialog-item

@@ -430,6 +430,23 @@ pub mod menu {
     /// `[hwnd]`: DrawMenuBar's check (ERROR_INVALID_WINDOW_HANDLE); 1 when
     /// the window has a menu bar to recompute.
     pub const HAS_BAR: u64 = 26;
+    /// `[owner, menu, begin]`: TrackPopupMenu starts (1) or ends (0) on the
+    /// calling thread; a second one on a thread is refused (D386).
+    pub const TRACK: u64 = 27;
+    /// EndMenu: the calling thread's menu ends at the loop's next look.
+    pub const END_MENU: u64 = 28;
+    /// 1 when the calling thread's menu was ended (EndMenu, or the native
+    /// keyboard focus left the process).
+    pub const TRACK_ENDED: u64 = 29;
+    /// `[menu, owner]`: a popup menu window's size (its window rectangle):
+    /// the width in the high 32 bits, the height in the low.
+    pub const POPUP_SIZE: u64 = 30;
+    /// `[hwnd, hdc, menu, selected]`: paint popup menu window `hwnd`
+    /// through its window DC, item `selected` (-1: none) highlighted.
+    pub const DRAW_POPUP: u64 = 31;
+    /// `[menu, char]`: the items a key chooses: how many in the high 32
+    /// bits, the first's position in the low (-1: none).
+    pub const MNEMONIC: u64 = 32;
 }
 
 /// [`CLIPBOARD`] selectors (D368).

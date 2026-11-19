@@ -14,6 +14,19 @@ pub enum Command {
         height: i32,
         high_density: bool,
     },
+    /// A hidden popup window (M9 Task 26, D370, D386): a popup menu, or a
+    /// tooltip with `tooltip`, at (`x`, `y`) logical units from `parent`'s
+    /// origin; the compositor may slide or flip it.
+    Popup {
+        id: u64,
+        parent: u64,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        tooltip: bool,
+        high_density: bool,
+    },
     /// A new logical size (the compositor answers with a size event).
     Resize {
         id: u64,
@@ -93,10 +106,13 @@ pub enum Command {
 }
 impl Command {
     pub(crate) fn run(self, owner: &mut sys::sdl::Owner) -> Result<Vec<u8>, String> {
-        let create = matches!(self, Self::Create { .. });
+        let create = matches!(self, Self::Create { .. } | Self::Popup { .. });
         match self {
             Self::Create { id, title, width, height, high_density } => {
                 owner.create_window(id, &title, width, height, high_density)?
+            }
+            Self::Popup { id, parent, x, y, width, height, tooltip, high_density } => {
+                owner.create_popup(id, parent, (x, y, width, height), tooltip, high_density)?
             }
             Self::Resize { id, width, height } => owner.set_size(id, width, height)?,
             Self::Fullscreen { id, on } => owner.set_fullscreen(id, on)?,

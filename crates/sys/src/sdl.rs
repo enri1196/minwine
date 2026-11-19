@@ -103,6 +103,9 @@ pub struct Owner {
     tid: u32,
     video: bool,
     windows: std::collections::BTreeMap<u64, *mut sdl3_sys::video::SDL_Window>,
+    /// Popup windows and their parents (M9 Task 26, D386): SDL destroys a
+    /// popup with its parent.
+    popups: std::collections::BTreeMap<u64, u64>,
     /// SDL cursors made for the process's cursor objects (M9 Task 26, D369).
     cursors: std::collections::BTreeMap<u64, *mut sdl3_sys::mouse::SDL_Cursor>,
     events: Vec<WindowEvent>,
@@ -126,6 +129,7 @@ impl Owner {
             tid,
             video: false,
             windows: Default::default(),
+            popups: Default::default(),
             cursors: Default::default(),
             events: Vec::new(),
             _thread: std::marker::PhantomData,
@@ -188,6 +192,40 @@ impl Owner {
             return Err(last_error());
         }
         self.windows.insert(id, p);
+        Ok(())
+    }
+    /// A hidden popup window of `parent` (a popup menu, or a tooltip with
+    /// `tooltip`) at `r` = (x, y, width, height), the position from the
+    /// parent's origin in logical units (M9 Task 26, D370, D386).
+    pub fn create_popup(
+        &mut self,
+        id: u64,
+        parent: u64,
+        r: (i32, i32, i32, i32),
+        tooltip: bool,
+        high_density: bool,
+    ) -> Result<(), String> {
+        self.initialize_video()?;
+        let (x, y, width, height) = r;
+        if self.windows.contains_key(&id) || width <= 0 || height <= 0 {
+            return Err("invalid window request".into());
+        }
+        let parent_p = *self.windows.get(&parent).ok_or("unknown parent window")?;
+        // Not focusable: the parent toplevel keeps SDL's keyboard focus, so
+        // showing a menu is no focus change for the owner (D386).
+        let mut flags = sdl3_sys::video::SDL_WINDOW_HIDDEN
+            | sdl3_sys::video::SDL_WINDOW_NOT_FOCUSABLE
+            | if tooltip { sdl3_sys::video::SDL_WINDOW_TOOLTIP } else { sdl3_sys::video::SDL_WINDOW_POPUP_MENU };
+        if high_density {
+            flags |= sdl3_sys::video::SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        }
+        // SAFETY: owner thread; `parent_p` is a live window of this owner.
+        let p = unsafe { sdl3_sys::video::SDL_CreatePopupWindow(parent_p, x, y, width, height, flags) };
+        if p.is_null() {
+            return Err(last_error());
+        }
+        self.windows.insert(id, p);
+        self.popups.insert(id, parent);
         Ok(())
     }
     /// Show or hide. Showing presents nothing itself: the platform owner
@@ -613,6 +651,22 @@ impl Owner {
     }
 
     pub fn destroy_window(&mut self, id: u64) {
+        // SDL destroys the window's popups with it: forget them first.
+        let mut gone = vec![id];
+        let mut i = 0;
+        while i < gone.len() {
+            let parent = gone[i];
+            let kids: Vec<u64> = self.popups.iter().filter(|(_, p)| **p == parent).map(|(k, _)| *k).collect();
+            for k in kids {
+                self.popups.remove(&k);
+                if k != id {
+                    self.windows.remove(&k);
+                }
+                gone.push(k);
+            }
+            i += 1;
+        }
+        self.popups.remove(&id);
         if let Some(p) = self.windows.remove(&id) {
             // SAFETY: uniquely owned live window removed before destruction.
             unsafe { sdl3_sys::video::SDL_DestroyWindow(p) };

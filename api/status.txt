@@ -3030,6 +3030,9 @@ user32.dll GetMenu                                  implemented   # post-M9 row
 user32.dll SetMenu                                  partial    # post-M9 row; the bar is drawn without item text (D384)
 user32.dll DrawMenuBar                              partial    # post-M9 row; the bar is drawn without item text (D384)
 user32.dll GetMenuBarInfo                           partial  tests=nt_layer::menus   # post-M9 row; item rectangles estimated until text metrics exist, no OBJID_SYSMENU (D384)
+user32.dll TrackPopupMenu                           partial  tests=nt_layer::menus   # no submenus, mouse (Task 28) or system-menu commands; an SDL popup (D386)
+user32.dll TrackPopupMenuEx                         partial  tests=nt_layer::menus   # as TrackPopupMenu; TPMPARAMS' exclusion rectangle not used (D386)
+user32.dll EndMenu                                  tested   tests=nt_layer::menus   # post-M9 row
 
 # M9 Task 08 follow-up (D345, D346): the timer rows Task 08 left; rules from native timer probe runs r1-r4.
 ntdll.dll NtQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # TimerBasicInformation only; an unarmed timer's RemainingTime is minus the monotonic clock, Windows' minus its interrupt time (D345)

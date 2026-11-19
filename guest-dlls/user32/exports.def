@@ -54,6 +54,7 @@ EnableMenuItem
 EnableNonClientDpiScaling
 EnableWindow
 EndDeferWindowPos
+EndMenu
 EndPaint
 EnumChildWindows
 EnumClipboardFormats
@@ -264,6 +265,8 @@ ShowWindowAsync
 SystemParametersInfoA
 SystemParametersInfoForDpi
 SystemParametersInfoW
+TrackPopupMenu
+TrackPopupMenuEx
 TranslateMessage
 UnregisterClassA
 UnregisterClassW

@@ -526,6 +526,8 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         // cap-disable-capture-trace).
         0x1F => {
             focus::cancel_mode(hwnd);
+            // And ends a menu (Windows documentation of WM_CANCELMODE).
+            menu::EndMenu();
             0
         }
         _ => call(op::DEFAULT, &[hwnd, u64::from(message), wparam, lparam]),
@@ -1034,7 +1036,16 @@ pub extern "system" fn KillTimer(hwnd: u64, id: u64) -> u32 {
     call(op::KILL_TIMER, &[hwnd, id]) as u32
 }
 
-guest_common::dll_entry!();
+guest_common::dll_entry!(dll_main);
+
+/// user32's DllMain: at process attach it registers its system classes
+/// (M9 Task 26, D371, D386).
+extern "system" fn dll_main(instance: u64, reason: u32, _reserved: u64) -> u32 {
+    if reason == 1 {
+        menu::register_system_classes(instance);
+    }
+    1
+}
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 

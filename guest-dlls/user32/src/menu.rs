@@ -331,3 +331,353 @@ pub(crate) fn paint_bar(hwnd: u64) {
     let (_, _) = call_e(op::MENU, &[m::DRAW_BAR, hwnd, hdc]);
     crate::ReleaseDC(hwnd, hdc);
 }
+
+// ------------------------------------------------------------ popup menus (D370, D386)
+
+const WM_CLOSE: u32 = 0x10;
+const WM_PAINT: u32 = 0x0F;
+const WM_ERASEBKGND: u32 = 0x14;
+const WM_NCPAINT: u32 = 0x85;
+const WM_MOUSEACTIVATE: u32 = 0x21;
+const WM_KEYDOWN: u32 = 0x100;
+const WM_SYSKEYDOWN: u32 = 0x104;
+const WM_CHAR: u32 = 0x102;
+const WM_SYSCHAR: u32 = 0x106;
+const WM_KEYUP: u32 = 0x101;
+const WM_SYSKEYUP: u32 = 0x105;
+const WM_QUIT: u32 = 0x12;
+const WM_COMMAND: u32 = 0x111;
+const WM_INITMENU: u32 = 0x116;
+const WM_INITMENUPOPUP: u32 = 0x117;
+const WM_MENUSELECT: u32 = 0x11F;
+const WM_ENTERIDLE: u32 = 0x121;
+const WM_MENUCOMMAND: u32 = 0x126;
+const WM_UNINITMENUPOPUP: u32 = 0x125;
+const WM_ENTERMENULOOP: u32 = 0x211;
+const WM_EXITMENULOOP: u32 = 0x212;
+const MSGF_MENU: u64 = 2;
+const MF_HILITE: u32 = 0x80;
+const MF_GRAYED_DISABLED: u32 = 0x3;
+const TPM_CENTERALIGN: u32 = 0x4;
+const TPM_RIGHTALIGN: u32 = 0x8;
+const TPM_VCENTERALIGN: u32 = 0x10;
+const TPM_BOTTOMALIGN: u32 = 0x20;
+const TPM_NONOTIFY: u32 = 0x80;
+const TPM_RETURNCMD: u32 = 0x100;
+const MNS_NOTIFYBYPOS: u32 = 0x0800_0000;
+/// The menu window's class, styles and extra bytes (run r3
+/// ctl-classinfo-menu, menu-window-*).
+const MENU_CLASS: &[u16] = &[b'#' as u16, b'3' as u16, b'2' as u16, b'7' as u16, b'6' as u16, b'8' as u16, 0];
+const MENU_CLASS_STYLE: u32 = 0x20808;
+const MENU_STYLE: u32 = 0x8480_0000;
+const MENU_EX_STYLE: u32 = 0x189;
+/// Window extra bytes of a menu window: the menu, the selected item.
+const EXTRA_MENU: i32 = 0;
+const EXTRA_SELECTED: i32 = 8;
+
+/// Register user32's system classes (D371, D386): at process start.
+pub(crate) fn register_system_classes(instance: u64) {
+    let mut wc = [0u8; 80];
+    wc[..4].copy_from_slice(&80u32.to_le_bytes());
+    wc[4..8].copy_from_slice(&MENU_CLASS_STYLE.to_le_bytes());
+    let procedure = menu_window_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    wc[8..16].copy_from_slice(&(procedure as usize as u64).to_le_bytes());
+    wc[20..24].copy_from_slice(&24u32.to_le_bytes());
+    wc[24..32].copy_from_slice(&instance.to_le_bytes());
+    wc[48..56].copy_from_slice(&5u64.to_le_bytes());
+    wc[64..72].copy_from_slice(&(MENU_CLASS.as_ptr() as u64).to_le_bytes());
+    // 2: a system class (op::REGISTER), Unicode.
+    let _ = call_e(op::REGISTER, &[ptr::addr_of(&mut wc), 2]);
+}
+
+/// Paint menu window `hwnd` whole (its frame is its own, D386).
+fn paint_popup(hwnd: u64) {
+    let menu = crate::GetWindowLongPtrW(hwnd, EXTRA_MENU);
+    let selected = crate::GetWindowLongPtrW(hwnd, EXTRA_SELECTED);
+    let hdc = crate::GetWindowDC(hwnd);
+    if hdc != 0 {
+        let _ = call_e(op::MENU, &[m::DRAW_POPUP, hwnd, hdc, menu, selected]);
+        crate::ReleaseDC(hwnd, hdc);
+    }
+}
+
+/// The `#32768` window procedure: it paints the menu; a close request
+/// (the compositor's `popup_done`) ends the menu.
+pub extern "system" fn menu_window_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> u64 {
+    match message {
+        WM_NCPAINT => {
+            paint_popup(hwnd);
+            0
+        }
+        WM_PAINT => {
+            let mut ps = [0u8; 72];
+            if crate::BeginPaint(hwnd, ptr::addr_of(&mut ps)) != 0 {
+                paint_popup(hwnd);
+                crate::EndPaint(hwnd, ptr::addr_of(&mut ps));
+            }
+            0
+        }
+        WM_ERASEBKGND => 1,
+        // MA_NOACTIVATE: a menu never takes the activation.
+        WM_MOUSEACTIVATE => 3,
+        WM_CLOSE => {
+            EndMenu();
+            0
+        }
+        _ => crate::DefWindowProcW(hwnd, message, wparam, lparam),
+    }
+}
+
+/// EndMenu: the calling thread's menu ends; TRUE either way (run r3
+/// menu-endmenu-outside 1 12345).
+#[unsafe(no_mangle)]
+pub extern "system" fn EndMenu() -> u32 {
+    let _ = call_e(op::MENU, &[m::END_MENU]);
+    1
+}
+
+fn state_of(menu: u64, i: i32) -> u32 {
+    GetMenuState(menu, i as u32, MF_BYPOSITION)
+}
+
+/// WM_MENUSELECT for item `i`: its id (its position for a submenu) and
+/// its flags with MF_HILITE (run r3 `menusel:201,0x80`, `202,0x81`).
+fn menu_select(owner: u64, menu: u64, i: i32) {
+    let st = state_of(menu, i);
+    let popup = st & MF_POPUP != 0;
+    let id = if popup { i as u32 } else { GetMenuItemID(menu, i) };
+    let flags = if popup { (st & 0xFF) | MF_POPUP } else { st & 0xFFFF } | MF_HILITE;
+    let wp = u64::from(id & 0xFFFF) | (u64::from(flags & 0xFFFF) << 16);
+    crate::SendMessageW(owner, WM_MENUSELECT, wp, menu);
+}
+
+/// The next selectable item from `from` in direction `step` (separators
+/// skipped; disabled items can be selected, run r3
+/// menu-track-returncmd-down2-enter).
+fn next_item(menu: u64, from: i32, step: i32) -> i32 {
+    let n = GetMenuItemCount(menu);
+    if n <= 0 {
+        return -1;
+    }
+    let mut i = from;
+    for _ in 0..n {
+        i = if i < 0 { if step > 0 { 0 } else { n - 1 } } else { (i + step).rem_euclid(n) };
+        if state_of(menu, i) & MF_SEPARATOR == 0 {
+            return i;
+        }
+    }
+    -1
+}
+
+/// The menu window's position (D370): the point by the TPM_* alignment,
+/// kept inside the work area of the point's monitor.
+fn place(x: i32, y: i32, w: i32, h: i32, flags: u32) -> (i32, i32) {
+    let mut px = if flags & TPM_RIGHTALIGN != 0 {
+        x - w
+    } else if flags & TPM_CENTERALIGN != 0 {
+        x - w / 2
+    } else {
+        x
+    };
+    let mut py = if flags & TPM_BOTTOMALIGN != 0 {
+        y - h
+    } else if flags & TPM_VCENTERALIGN != 0 {
+        y - h / 2
+    } else {
+        y
+    };
+    let pt = u64::from(x as u32) | (u64::from(y as u32) << 32);
+    let mon = crate::geometry::MonitorFromPoint(pt, 2);
+    let mut mi = [0u8; 40];
+    mi[..4].copy_from_slice(&40u32.to_le_bytes());
+    if mon != 0 && crate::geometry::GetMonitorInfoW(mon, ptr::addr_of(&mut mi)) != 0 {
+        let v = |i: usize| i32::from_le_bytes(mi[i..i + 4].try_into().expect("4"));
+        let (l, t, r, b) = (v(20), v(24), v(28), v(32));
+        if px + w > r {
+            px = if x - w >= l { x - w } else { r - w };
+        }
+        if py + h > b {
+            py = if y - h >= t { y - h } else { b - h };
+        }
+        px = px.max(l);
+        py = py.max(t);
+    }
+    (px, py)
+}
+
+/// TrackPopupMenu(Ex)'s modal loop on the calling thread (D370, D386).
+fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
+    if call_e(op::MENU, &[m::IS, menu]).1 != 0 {
+        ptr::set_last_error(1401);
+        return 0;
+    }
+    if owner == 0 || crate::state::IsWindow(owner) == 0 {
+        ptr::set_last_error(1400);
+        return 0;
+    }
+    if tpm != 0 && ptr::read_u32(tpm) != 20 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    if call(op::MENU, &[m::TRACK, owner, menu, 1]) == 0 {
+        return 0;
+    }
+    let notify = flags & TPM_NONOTIFY == 0;
+    if notify {
+        crate::SendMessageW(owner, WM_ENTERMENULOOP, 1, 0);
+        crate::SendMessageW(owner, WM_INITMENU, menu, 0);
+        crate::SendMessageW(owner, WM_INITMENUPOPUP, menu, 0);
+    }
+    crate::focus::SetCapture(owner);
+    let size = call_e(op::MENU, &[m::POPUP_SIZE, menu, owner]).0;
+    let (w, h) = ((size >> 32) as i32, size as u32 as i32);
+    let (px, py) = place(x, y, w, h, flags);
+    let window =
+        crate::CreateWindowExW(MENU_EX_STYLE, MENU_CLASS.as_ptr() as u64, 0, MENU_STYLE, px, py, w, h, 0, 0, 0, 0);
+    if window != 0 {
+        crate::SetWindowLongPtrW(window, EXTRA_MENU, menu);
+        crate::SetWindowLongPtrW(window, EXTRA_SELECTED, u64::MAX);
+        // SW_SHOWNA: shown without taking the activation.
+        crate::ShowWindow(window, 8);
+    }
+    let mut selected: i32 = -1;
+    let mut chosen: Option<i32> = None;
+    let mut idle_sent = false;
+    let mut msg = [0u8; 48];
+    loop {
+        if call_e(op::MENU, &[m::TRACK_ENDED]).0 != 0 {
+            break;
+        }
+        if crate::PeekMessageW(ptr::addr_of(&mut msg), 0, 0, 0, 1) == 0 {
+            // An empty queue: WM_ENTERIDLE once (run r3
+            // menu-track-trace-timer-only `idle:2`), then wait.
+            if notify && !idle_sent {
+                idle_sent = true;
+                crate::SendMessageW(owner, WM_ENTERIDLE, MSGF_MENU, window);
+                continue;
+            }
+            crate::MsgWaitForMultipleObjects(0, 0, 0, 100, 0x4FF);
+            continue;
+        }
+        idle_sent = false;
+        let message = u32::from_le_bytes(msg[8..12].try_into().expect("4"));
+        let wparam = u64::from_le_bytes(msg[16..24].try_into().expect("8"));
+        match message {
+            WM_QUIT => {
+                crate::PostQuitMessage(wparam as i32);
+                break;
+            }
+            WM_KEYDOWN | WM_SYSKEYDOWN => {
+                let vk = wparam as u32;
+                let select = |i: i32, selected: &mut i32| {
+                    *selected = i;
+                    if window != 0 {
+                        crate::SetWindowLongPtrW(window, EXTRA_SELECTED, i as i64 as u64);
+                        paint_popup(window);
+                    }
+                    if i >= 0 {
+                        menu_select(owner, menu, i);
+                    }
+                };
+                match vk {
+                    0x28 | 0x26 => {
+                        let i = next_item(menu, selected, if vk == 0x28 { 1 } else { -1 });
+                        select(i, &mut selected);
+                    }
+                    0x0D => {
+                        if selected >= 0 {
+                            let st = state_of(menu, selected);
+                            // A disabled item ends the menu with nothing
+                            // chosen (run r3 menu-track-returncmd-down2-enter).
+                            if st & MF_GRAYED_DISABLED == 0 && st & MF_POPUP == 0 {
+                                chosen = Some(selected);
+                            }
+                            if st & MF_POPUP == 0 {
+                                break;
+                            }
+                        }
+                    }
+                    0x1B => break,
+                    0x30..=0x39 | 0x41..=0x5A => {
+                        let found = call_e(op::MENU, &[m::MNEMONIC, menu, u64::from(vk)]).0;
+                        let (count, first) = ((found >> 32) as u32, found as u32);
+                        if count >= 1 && first != u32::MAX {
+                            select(first as i32, &mut selected);
+                            let st = state_of(menu, first as i32);
+                            if count == 1 && st & MF_POPUP == 0 {
+                                if st & MF_GRAYED_DISABLED == 0 {
+                                    chosen = Some(first as i32);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            // The menu owns the keyboard while it runs.
+            WM_KEYUP | WM_SYSKEYUP | WM_CHAR | WM_SYSCHAR => {}
+            _ => {
+                crate::DispatchMessageW(ptr::addr_of(&mut msg));
+            }
+        }
+    }
+    // WM_CAPTURECHANGED(0) to the owner (run r3 `capchg:0`), unless
+    // WM_CANCELMODE took the capture already.
+    if crate::focus::GetCapture() == owner {
+        crate::focus::ReleaseCapture();
+    }
+    if window != 0 {
+        crate::DestroyWindow(window);
+    }
+    if notify {
+        crate::SendMessageW(owner, WM_UNINITMENUPOPUP, menu, 0);
+    }
+    crate::SendMessageW(owner, WM_MENUSELECT, 0xFFFF_0000, 0);
+    if notify {
+        crate::SendMessageW(owner, WM_EXITMENULOOP, 1, 0);
+    }
+    let _ = call_e(op::MENU, &[m::TRACK, owner, menu, 0]);
+    let id = chosen.map_or(0, |i| GetMenuItemID(menu, i));
+    ptr::set_last_error(0);
+    if flags & TPM_RETURNCMD != 0 {
+        return id;
+    }
+    if let Some(i) = chosen {
+        let mut info = [0u8; 40];
+        info[..4].copy_from_slice(&40u32.to_le_bytes());
+        info[4..8].copy_from_slice(&0x10u32.to_le_bytes());
+        GetMenuInfo(menu, ptr::addr_of(&mut info));
+        let style = u32::from_le_bytes(info[8..12].try_into().expect("4"));
+        // WM_COMMAND after the loop (run r3 menu-track-trace-command-down-enter
+        // `cmd:201,0,0`), or WM_MENUCOMMAND under MNS_NOTIFYBYPOS.
+        if style & MNS_NOTIFYBYPOS != 0 {
+            crate::PostMessageW(owner, WM_MENUCOMMAND, i as u64, menu);
+        } else {
+            crate::PostMessageW(owner, WM_COMMAND, u64::from(id & 0xFFFF), 0);
+        }
+        ptr::set_last_error(0);
+    }
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn TrackPopupMenu(
+    menu: u64,
+    flags: u32,
+    x: i32,
+    y: i32,
+    reserved: i32,
+    owner: u64,
+    rect: u64,
+) -> u32 {
+    let _ = (reserved, rect);
+    track(menu, flags, x, y, owner, 0)
+}
+
+/// TrackPopupMenuEx: TPMPARAMS (cbSize 20) is checked; its exclusion
+/// rectangle is not used (D386).
+#[unsafe(no_mangle)]
+pub extern "system" fn TrackPopupMenuEx(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
+    track(menu, flags, x, y, owner, tpm)
+}

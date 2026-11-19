@@ -31,6 +31,7 @@ fn class() -> Class {
         small_icon: 0,
         live: 0,
         unicode: true,
+        system: false,
     }
 }
 

@@ -5,7 +5,7 @@
 use crate::{Runtime, dispatch::lock, vm::Host};
 use gdi::rect::Rect;
 use guest_mem::GuestMemoryExt;
-use nt_layer::menus::{INVALID_MENU, Info, MenuInfo, mf, miim};
+use nt_layer::menus::{INVALID_MENU, Info, MenuInfo, PopupLayout, mf, miim};
 use nt_types::window::menu as sel;
 
 type R = std::result::Result<u64, u32>;
@@ -18,9 +18,20 @@ const NOT_SUPPORTED: u32 = 50;
 const WS_CHILD: u32 = 0x4000_0000;
 /// A menu bar item's padding on either side of its label (D384).
 const ITEM_PAD: i32 = 6;
-/// COLOR_MENUTEXT and COLOR_GRAYTEXT.
+/// COLOR_MENUTEXT, COLOR_GRAYTEXT and COLOR_HIGHLIGHTTEXT.
 const MENUTEXT: usize = 7;
 const GRAYTEXT: usize = 17;
+const HIGHLIGHTTEXT: usize = 14;
+/// COLOR_MENU + 1, COLOR_BTNSHADOW + 1, COLOR_BTNHIGHLIGHT + 1 and
+/// COLOR_MENUHILIGHT + 1 as FillRect brushes.
+const MENU_BRUSH: u64 = 5;
+const SHADOW_BRUSH: u64 = 17;
+const HILIGHT_BRUSH: u64 = 21;
+const SELECTED_BRUSH: u64 = 30;
+/// The menu window's styles (run r3 menu-window-style, -exstyle).
+const POPUP_STYLE: u32 = 0x9480_0000;
+const POPUP_EX: u32 = 0x189;
+const POPUP_ALREADY_ACTIVE: u32 = 1446;
 /// COLOR_MENUBAR + 1 and COLOR_WINDOW + 1 as FillRect brushes.
 const MENUBAR_BRUSH: u64 = 31;
 const WINDOW_BRUSH: u64 = 6;
@@ -206,10 +217,109 @@ impl<H: Host> Runtime<H> {
             if *separator || text.is_empty() {
                 continue;
             }
-            let rgb = gdi::objects::SYS_COLORS[if *gray { GRAYTEXT } else { MENUTEXT }];
-            lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(gdi::objects::colorref_rgb(rgb)))?;
+            let color = gdi::objects::SYS_COLORS[if *gray { GRAYTEXT } else { MENUTEXT }];
+            lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(color))?;
             let clip = Some(band);
             self.ext_text_out(hdc, band.left + left + ITEM_PAD, y, 4, clip, text, None)?;
+        }
+        let mut g = lock(&self.gdi);
+        g.text_state(hdc, state::BK_MODE, Some(old_mode))?;
+        g.text_state(hdc, state::TEXT_COLOR, Some(old_color))?;
+        g.text_state(hdc, state::TEXT_ALIGN, Some(old_align))?;
+        Ok(1)
+    }
+
+    fn dpi_of(&self, hwnd: u64) -> u32 {
+        let ui = lock(&self.windows);
+        ui.windows.get(hwnd).map_or(96, |w| crate::geometry::window_dpi(&ui.display, w))
+    }
+
+    /// A popup menu's font and layout at `dpi` (D386): rows of 22 pixels at
+    /// 96 DPI (r3's menu window: 72 = 3 rows of 22 and its 3-pixel frame),
+    /// or the font's height and 6 when taller; separators of 9.
+    fn popup_layout(&self, menu: u64, dpi: u32) -> std::result::Result<(text::Font, PopupLayout), u32> {
+        let font = self.realize(&display::metrics::nonclient(dpi).font.logfont_w())?;
+        let s = |v: i32| v * dpi as i32 / 96;
+        let item = s(22).max(font.metrics.height + s(6));
+        let mut measure = |t: &[u16]| lock(&self.fonts).layout(&font, t).width;
+        let l = lock(&self.windows).menus.popup_layout(menu, &mut measure, item, s(9), dpi);
+        Ok((font, l))
+    }
+
+    /// Paint popup menu window `hwnd` (D386) through its window DC: the
+    /// menu colour inside a 1-pixel shadow border, each item's label,
+    /// accelerator, check mark and submenu arrow, item `selected`
+    /// highlighted, separators as an etched line.
+    fn draw_popup(&self, hwnd: u64, hdc: u64, menu: u64, selected: usize) -> R {
+        let dpi = self.dpi_of(hwnd);
+        let s = |v: i32| v * dpi as i32 / 96;
+        let (font, l) = self.popup_layout(menu, dpi)?;
+        let (w, h) = {
+            let ui = lock(&self.windows);
+            let g = &ui.windows.get(hwnd).map_err(|_| INVALID_WINDOW)?.geo;
+            (g.rect.width(), g.rect.height())
+        };
+        let f = display::metrics::frame(POPUP_STYLE, POPUP_EX, false, dpi);
+        {
+            let fr = self.rt_frames();
+            let mem = &*self.mem;
+            let mut g = lock(&self.gdi);
+            g.fill_rect(hdc, mem, &fr, Rect::new(0, 0, w, h), MENU_BRUSH)?;
+            for r in
+                [Rect::new(0, 0, w, 1), Rect::new(0, h - 1, w, h), Rect::new(0, 0, 1, h), Rect::new(w - 1, 0, w, h)]
+            {
+                g.fill_rect(hdc, mem, &fr, r, SHADOW_BRUSH)?;
+            }
+        }
+        let items: Vec<nt_layer::menus::Item> =
+            lock(&self.windows).menus.get(menu).map_or(Vec::new(), |m| m.items.clone());
+        use gdi::objects::text::state;
+        let (old_mode, old_color, old_align) = {
+            let mut g = lock(&self.gdi);
+            (
+                g.text_state(hdc, state::BK_MODE, Some(1))?,
+                g.text_state(hdc, state::TEXT_COLOR, None)?,
+                g.text_state(hdc, state::TEXT_ALIGN, Some(0))?,
+            )
+        };
+        for (i, (it, &(top, bottom))) in items.iter().zip(&l.rows).enumerate() {
+            let row = Rect::new(f[0], f[1] + top, w - f[2], f[1] + bottom);
+            if it.is_separator() {
+                let y = (row.top + row.bottom) / 2;
+                let line = Rect::new(f[0] + l.label_left - s(4), y, w - f[2] - s(4), y + 1);
+                let fr = self.rt_frames();
+                let mut g = lock(&self.gdi);
+                g.fill_rect(hdc, &*self.mem, &fr, line, SHADOW_BRUSH)?;
+                g.fill_rect(hdc, &*self.mem, &fr, line.offset(0, 1), HILIGHT_BRUSH)?;
+                continue;
+            }
+            let gray = it.state & (mf::GRAYED | mf::DISABLED) != 0;
+            if i == selected {
+                let fr = self.rt_frames();
+                lock(&self.gdi).fill_rect(hdc, &*self.mem, &fr, row, SELECTED_BRUSH)?;
+            }
+            let color = gdi::objects::SYS_COLORS[if gray {
+                GRAYTEXT
+            } else if i == selected {
+                HIGHLIGHTTEXT
+            } else {
+                MENUTEXT
+            }];
+            lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(color))?;
+            let y = row.top + (row.height() - font.metrics.height) / 2;
+            let t = it.text.as_deref().unwrap_or(&[]);
+            let (label, _) = nt_layer::menus::label(t);
+            self.ext_text_out(hdc, row.left + l.label_left, y, 4, Some(row), &label, None)?;
+            if let Some(tab) = t.iter().position(|&c| c == u16::from(b'\t')) {
+                self.ext_text_out(hdc, row.left + l.accel_left, y, 4, Some(row), &t[tab + 1..], None)?;
+            }
+            if it.state & mf::CHECKED != 0 {
+                let mark: &[u16] = if it.kind & mf::RADIOCHECK != 0 { &[0x25CF] } else { &[0x2713] };
+                self.ext_text_out(hdc, row.left + s(10), y, 4, Some(row), mark, None)?;
+            }
+            if it.submenu != 0 {
+                self.ext_text_out(hdc, row.right - s(20), y, 4, Some(row), &[0x25B8], None)?;
+            }
         }
         let mut g = lock(&self.gdi);
         g.text_state(hdc, state::BK_MODE, Some(old_mode))?;
@@ -342,6 +452,37 @@ impl<H: Host> Runtime<H> {
                 Ok(lock(&self.windows).menus.load(&b)?)
             }
             sel::DRAW_BAR => self.draw_bar(a[1], a[2]),
+            sel::TRACK => {
+                let tid = self.tid();
+                let mut ui = lock(&self.windows);
+                if a[3] == 0 {
+                    ui.menus.track_end(tid);
+                    return Ok(1);
+                }
+                if ui.menus.track_begin(tid, a[1], a[2]) { Ok(1) } else { Err(POPUP_ALREADY_ACTIVE) }
+            }
+            sel::END_MENU => {
+                let tid = self.tid();
+                lock(&self.windows).menus.end_menu(tid);
+                Ok(1)
+            }
+            sel::TRACK_ENDED => {
+                let tid = self.tid();
+                Ok(u64::from(lock(&self.windows).menus.tracking(tid).is_some_and(|t| t.ended)))
+            }
+            sel::POPUP_SIZE => {
+                let dpi = self.dpi_of(a[2]);
+                let (_, l) = self.popup_layout(a[1], dpi)?;
+                let f = display::metrics::frame(POPUP_STYLE, POPUP_EX, false, dpi);
+                let (w, h) = (l.width + f[0] + f[2], l.height + f[1] + f[3]);
+                Ok((u64::from(w as u32) << 32) | u64::from(h as u32))
+            }
+            sel::DRAW_POPUP => self.draw_popup(a[1], a[2], a[3], a[4] as usize),
+            sel::MNEMONIC => {
+                let found = lock(&self.windows).menus.mnemonic(a[1], a[2] as u16);
+                let first = found.first().map_or(u32::MAX, |&i| i as u32);
+                Ok((u64::from(found.len() as u32) << 32) | u64::from(first))
+            }
             _ => Err(INVALID_PARAMETER),
         }
     }

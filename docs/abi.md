@@ -2130,6 +2130,13 @@ The selectors:
 - 24 paint the menu bar through a window DC (`[hwnd, hdc]`).
 - 25 SetMenuItemBitmaps.
 - 26 whether a window has a menu bar (DrawMenuBar).
+- 27 TrackPopupMenu starts or ends on the calling thread (`[owner, menu,
+  begin]`; a second one is ERROR_POPUP_ALREADY_ACTIVE).
+- 28 EndMenu.
+- 29 whether the calling thread's menu was ended.
+- 30 a popup menu window's size (`[menu, owner]`: width << 32 | height).
+- 31 paint a popup menu window (`[hwnd, hdc, menu, selected]`).
+- 32 the items a key chooses (`[menu, char]`: count << 32 | first).
 
 Guest-visible details:
 
@@ -2142,6 +2149,14 @@ Guest-visible details:
   SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE (0x37) in
   user32. CreateWindowEx loads a class's lpszMenuName for a top-level
   window created without an hMenu.
+- **System classes** (D386): op::REGISTER's second argument gains bit 1
+  (value 2), a system class. A system class has no instance, any module
+  finds it, and a `#n` name answers atom n. user32 registers `#32768` from
+  its DllMain at process attach.
+- **Popup windows** (D386): a `#32768` window made while its thread tracks
+  a menu is an SDL popup menu of the owner's toplevel, through the
+  platform's new `Popup` window command. The popup is not focusable, and
+  its native rectangle is its whole window rectangle.
 
 ## M9 fonts and text output (D385)
 

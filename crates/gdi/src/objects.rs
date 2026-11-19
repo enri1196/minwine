@@ -1000,7 +1000,7 @@ impl Gdi {
     ) -> Result<(), Failed> {
         self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
         let b = if (1..=31).contains(&brush) {
-            Brush::Solid(SYS_COLORS[brush as usize - 1])
+            Brush::Solid(colorref_rgb(SYS_COLORS[brush as usize - 1]))
         } else {
             match self.brush_of(brush) {
                 Some(b) => b,

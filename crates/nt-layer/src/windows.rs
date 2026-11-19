@@ -73,6 +73,9 @@ pub struct Class {
     pub live: usize,
     /// Registered with an ANSI function: its procedure takes ANSI text.
     pub unicode: bool,
+    /// A system class (M9 Task 26, D371, D386): user32's own, registered
+    /// at process start, with no instance, found for any module.
+    pub system: bool,
 }
 impl Class {
     pub fn read(mem: &dyn GuestMemory, address: u64, pid: u32) -> Result<Self> {
@@ -99,7 +102,15 @@ impl Class {
             small_icon: quad(&b, 72),
             live: 0,
             unicode: true,
+            system: false,
         })
+    }
+
+    /// A system class named `#n` has the integer atom n (run r3
+    /// ctl-classinfo-menu 32768, ctl-classinfo-dialog 32770).
+    pub fn int_atom(&self) -> Option<u16> {
+        let n: u16 = self.name.strip_prefix('#')?.parse().ok()?;
+        (self.system && n != 0 && n < 0xC000).then_some(n)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +197,9 @@ pub struct Geometry {
     /// The menu bar's band above the client inside the native rectangle
     /// (M9 Task 26, D366, D370): the SDL window shows it and the client.
     pub bar: i32,
+    /// The window draws its whole frame (an SDL popup, D386): its native
+    /// rectangle is its window rectangle.
+    pub own_frame: bool,
     pub state: ShowState,
     /// The restored rectangle (`rcNormalPosition`).
     pub normal: display::Rect,
@@ -225,6 +239,31 @@ pub struct Geometry {
     /// WM_WINDOWPOSCHANGED reports the client moved (M9 Task 26, run r3
     /// own-setparent-child-trace: 0x80d).
     pub reparented: bool,
+}
+
+impl Geometry {
+    /// The client's offset in the native rectangle (M9 Task 26, D366):
+    /// below the menu bar, or inside a frame minwine draws.
+    pub fn native_inset(&self) -> (i32, i32) {
+        if self.own_frame { (self.client.left, self.client.top) } else { (0, self.bar) }
+    }
+
+    /// The native rectangle's size: what the SDL window and frame show.
+    pub fn native_size(&self) -> (i32, i32) {
+        if self.own_frame {
+            (self.rect.width().max(0), self.rect.height().max(0))
+        } else {
+            (self.client.width().max(0), self.client.height().max(0) + self.bar)
+        }
+    }
+
+    /// The native rectangle in window coordinates.
+    pub fn native_rect(&self) -> display::Rect {
+        let (w, h) = self.native_size();
+        let (ix, iy) = self.native_inset();
+        let (x, y) = (self.client.left - ix, self.client.top - iy);
+        display::Rect::new(x, y, x + w, y + h)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -406,12 +445,12 @@ pub struct Windows {
 pub const HANDLE_BASE: u64 = 0xFFFF_0000;
 impl Windows {
     pub fn register(&mut self, c: Class) -> Result<u16> {
-        if self
-            .classes
-            .iter()
-            .filter_map(|s| s.value.as_ref())
-            .any(|x| x.pid == c.pid && x.instance == c.instance && x.name.to_lowercase() == c.name.to_lowercase())
-        {
+        if self.classes.iter().filter_map(|s| s.value.as_ref()).any(|x| {
+            x.pid == c.pid
+                && x.system == c.system
+                && x.instance == c.instance
+                && x.name.to_lowercase() == c.name.to_lowercase()
+        }) {
             return Err(1410);
         }
         let i = self.classes.iter().position(|s| s.value.is_none() && s.generation < 256).unwrap_or(self.classes.len());
@@ -421,13 +460,35 @@ impl Windows {
             }
             self.classes.push(Slot { generation: 0, value: None });
         }
+        let int = c.int_atom();
         let s = &mut self.classes[i];
         s.value = Some(c);
-        Ok(0xc000 | ((s.generation as u16) << 6) | i as u16)
+        Ok(int.unwrap_or(0xc000 | ((s.generation as u16) << 6) | i as u16))
+    }
+
+    /// The slot of a class atom (an integer atom names a system class).
+    fn class_slot(&self, atom: u16) -> Option<usize> {
+        if atom & 0xc000 == 0xc000 {
+            return Some((atom & 63) as usize);
+        }
+        self.classes.iter().position(|s| s.value.as_ref().is_some_and(|c| atom != 0 && c.int_atom() == Some(atom)))
+    }
+
+    /// The atom a class answers: a system `#n` class's integer atom, else
+    /// its slot's string atom.
+    fn atom_of(&self, i: usize) -> Option<u16> {
+        let s = self.classes.get(i)?;
+        let c = s.value.as_ref()?;
+        Some(c.int_atom().unwrap_or(0xc000 | ((s.generation as u16) << 6) | i as u16))
     }
     pub fn class(&self, atom: u16) -> Result<&Class> {
         if atom & 0xc000 != 0xc000 {
-            return Err(1411);
+            return self
+                .classes
+                .iter()
+                .filter_map(|s| s.value.as_ref())
+                .find(|c| atom != 0 && c.int_atom() == Some(atom))
+                .ok_or(1411);
         }
         let s = self.classes.get((atom & 63) as usize).ok_or(1411u32)?;
         if s.generation != u32::from((atom & 0x3fff) >> 6) {
@@ -435,29 +496,35 @@ impl Windows {
         }
         s.value.as_ref().ok_or(1411)
     }
+    /// A class by atom or name: the process's own classes of `instance` (0:
+    /// any), then the system classes, which any instance finds (D386).
     pub fn find(&self, mem: &dyn GuestMemory, selector: u64, instance: u64, pid: u32) -> Result<u16> {
         if selector <= 0xffff {
             let c = self.class(selector as u16)?;
-            return if c.pid == pid && (instance == 0 || c.instance == instance) {
+            return if c.system || (c.pid == pid && (instance == 0 || c.instance == instance)) {
                 Ok(selector as u16)
             } else {
                 Err(1411)
             };
         }
         let name = wide(mem, selector)?.to_lowercase();
-        self.classes
-            .iter()
-            .enumerate()
-            .find_map(|(i, s)| {
+        let found = |system: bool| {
+            self.classes.iter().enumerate().find_map(|(i, s)| {
                 let c = s.value.as_ref()?;
-                (c.pid == pid && c.name.to_lowercase() == name && (c.instance == instance || instance == 0))
-                    .then_some(0xc000 | ((s.generation as u16) << 6) | i as u16)
+                let ok = c.name.to_lowercase() == name
+                    && if system {
+                        c.system
+                    } else {
+                        !c.system && c.pid == pid && (c.instance == instance || instance == 0)
+                    };
+                ok.then(|| self.atom_of(i)).flatten()
             })
-            .ok_or(1411)
+        };
+        found(false).or_else(|| found(true)).ok_or(1411)
     }
     pub fn unregister(&mut self, atom: u16, pid: u32) -> Result<()> {
         let c = self.class(atom)?;
-        if c.pid != pid {
+        if c.pid != pid || c.system {
             return Err(ACCESS);
         }
         if c.live != 0 {
@@ -533,7 +600,8 @@ impl Windows {
             }
             self.windows.push(Slot { generation: 1, value: None });
         }
-        self.classes[(atom & 63) as usize].value.as_mut().expect("class").live += 1;
+        let slot = self.class_slot(atom).ok_or(1411u32)?;
+        self.classes[slot].value.as_mut().expect("class").live += 1;
         let s = &mut self.windows[i];
         s.value = Some(w);
         let hwnd = 0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64;
@@ -596,7 +664,9 @@ impl Windows {
             }
         }
         let w = self.windows[i].value.take().expect("live");
-        self.classes[(w.class & 63) as usize].value.as_mut().expect("retained class").live -= 1;
+        if let Some(slot) = self.class_slot(w.class) {
+            self.classes[slot].value.as_mut().expect("retained class").live -= 1;
+        }
         self.windows[i].generation = self.windows[i].generation.saturating_add(1);
         Ok(())
     }
@@ -721,7 +791,8 @@ impl Windows {
             return Err(INVALID_INDEX);
         }
         let old = self.class_long(hwnd, index, width)?;
-        let s = self.classes.get_mut((atom & 63) as usize).ok_or(1411u32)?;
+        let slot = self.class_slot(atom).ok_or(1411u32)?;
+        let s = self.classes.get_mut(slot).ok_or(1411u32)?;
         let c = s.value.as_mut().ok_or(1411u32)?;
         match index {
             -8 => c.menu = value,
@@ -753,7 +824,8 @@ impl Windows {
             return Err(ACCESS);
         }
         let atom = w.class;
-        let s = self.classes.get_mut((atom & 63) as usize).ok_or(1411u32)?;
+        let slot = self.class_slot(atom).ok_or(1411u32)?;
+        let s = self.classes.get_mut(slot).ok_or(1411u32)?;
         let c = s.value.as_mut().ok_or(1411u32)?;
         let old = (c.proc, c.unicode);
         c.proc = proc;
@@ -1145,7 +1217,8 @@ impl Windows {
     pub fn client_in_root(&self, hwnd: u64) -> Result<(u64, i32, i32)> {
         let w = self.get(hwnd)?;
         if w.parent == 0 {
-            return Ok((hwnd, 0, w.geo.bar));
+            let (ix, iy) = w.geo.native_inset();
+            return Ok((hwnd, ix, iy));
         }
         let (root, px, py) = self.client_in_root(w.parent)?;
         Ok((root, px + w.geo.rect.left + w.geo.client.left, py + w.geo.rect.top + w.geo.client.top))
@@ -1157,7 +1230,8 @@ impl Windows {
         if w.parent == 0 {
             let c = w.geo.client;
             let r = w.geo.rect;
-            return Ok((hwnd, r.offset(-r.left - c.left, -r.top - c.top + w.geo.bar)));
+            let (ix, iy) = w.geo.native_inset();
+            return Ok((hwnd, r.offset(-r.left - c.left + ix, -r.top - c.top + iy)));
         }
         let (root, px, py) = self.client_in_root(w.parent)?;
         Ok((root, w.geo.rect.offset(px, py)))
@@ -1188,7 +1262,7 @@ impl Windows {
         let w = self.get(hwnd)?;
         let (root, ox, oy) = self.client_in_root(hwnd)?;
         let clip_children = w.style & WS_CLIPCHILDREN != 0 && w.children.iter().any(|k| self.shown(*k));
-        if w.parent == 0 && !clip_children && w.geo.bar == 0 {
+        if w.parent == 0 && !clip_children && w.geo.native_inset() == (0, 0) && !w.geo.own_frame {
             return Ok(Place { root, origin: (ox, oy), vis: None });
         }
         // In root client coordinates first.
@@ -1405,9 +1479,44 @@ mod tests {
             small_icon: 0,
             live: 0,
             unicode: true,
+            system: false,
         }
     }
     const CTX: CallCtx = CallCtx { pid: 1, tid: 2 };
+    /// D386: system classes (r3 ctl-classinfo-menu 32768).
+    #[test]
+    fn system_classes() {
+        let mut s = Windows::default();
+        let m = VecMemory::new();
+        m.map(0x10000, 0x1000);
+        let put = |at: u64, t: &str| {
+            let b: Vec<u8> = t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+            m.write(at, &b).unwrap();
+        };
+        put(0x10000, "#32768");
+        put(0x10100, "Mine");
+        let menu = Class { name: "#32768".into(), instance: 0, system: true, ..class() };
+        assert_eq!(s.register(menu.clone()), Ok(32768));
+        assert_eq!(s.register(menu), Err(1410));
+        // Found by name or atom from any module; it keeps no instance.
+        assert_eq!(s.find(&m, 0x10000, 0x40_0000, 1), Ok(32768));
+        assert_eq!(s.find(&m, 32768, 0x40_0000, 1), Ok(32768));
+        assert_eq!(s.class(32768).unwrap().instance, 0);
+        assert_eq!(s.class(32769).map(|_| ()), Err(1411));
+        // A program's class of the same name comes first; a system class
+        // cannot be unregistered.
+        let own = s.register(Class { name: "#32768".into(), ..class() }).unwrap();
+        assert!(own >= 0xc000);
+        assert_eq!(s.find(&m, 0x10000, 1, 1), Ok(own));
+        assert_eq!(s.unregister(32768, 1), Err(ACCESS));
+        // A window of it counts against it.
+        let w = s.reserve(32768, CTX, 0x9480_0000, 0x189, 0, 10, 10).unwrap();
+        assert_eq!(s.class(s.get(w).unwrap().class).unwrap().live, 1);
+        s.release(w).unwrap();
+        assert_eq!(s.class(32768).unwrap().live, 0);
+        assert_eq!(s.find(&m, 0x10100, 1, 1), Err(1411));
+    }
+
     #[test]
     fn class_hwnd_reuse_lifetime_wrong_type_and_owner() {
         let mut s = Windows::default();
@@ -1680,6 +1789,7 @@ mod paint_tests {
                 small_icon: 0,
                 live: 0,
                 unicode: true,
+                system: false,
             })
             .unwrap();
         let h = s.reserve(a, CallCtx { pid: 1, tid: 2 }, 0, 0, 0, 16, 12).unwrap();

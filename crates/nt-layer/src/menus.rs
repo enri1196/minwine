@@ -133,12 +133,35 @@ struct Slot {
     value: Option<Menu>,
 }
 
+/// A menu a thread is tracking (TrackPopupMenu, D370, D386).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Track {
+    pub owner: u64,
+    pub menu: u64,
+    /// EndMenu, or the owner's toplevel lost the native focus: the loop
+    /// ends at its next look.
+    pub ended: bool,
+}
+
+/// A popup menu's layout in its client: each item's top and bottom, the
+/// label column's left, the accelerator column's left, and the size.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PopupLayout {
+    pub rows: Vec<(i32, i32)>,
+    pub label_left: i32,
+    pub accel_left: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
 /// The process's menus.
 #[derive(Debug, Default)]
 pub struct Menus {
     slots: Vec<Slot>,
     /// A window's system menu copy (GetSystemMenu(FALSE)).
     system: HashMap<u64, u64>,
+    /// The menu each thread tracks.
+    tracking: HashMap<u32, Track>,
 }
 
 /// The standard system menu (run r3 menu-system-items; en-US strings as an
@@ -611,6 +634,103 @@ impl Menus {
             .collect()
     }
 
+    /// A popup menu's layout at a scale of `dpi` (D386): rows of `item`
+    /// pixels (a separator `separator`), the labels after a 32-pixel
+    /// check-mark column, accelerators (the text after a tab) after a gap,
+    /// and room on the right for a submenu arrow; `measure` gives a text's
+    /// width in the menu font.
+    pub fn popup_layout(
+        &self,
+        h: u64,
+        measure: &mut dyn FnMut(&[u16]) -> i32,
+        item: i32,
+        separator: i32,
+        dpi: u32,
+    ) -> PopupLayout {
+        let s = |v: i32| v * dpi.max(1) as i32 / 96;
+        let Ok(m) = self.get(h) else { return PopupLayout::default() };
+        let (mut labels, mut accels) = (0, 0);
+        let mut rows = Vec::new();
+        let mut y = 0;
+        for it in &m.items {
+            let hgt = if it.is_separator() { separator } else { item };
+            rows.push((y, y + hgt));
+            y += hgt;
+            if !it.is_separator() {
+                let t = it.text.as_deref().unwrap_or(&[]);
+                labels = labels.max(measure(&label(t).0));
+                if let Some(tab) = t.iter().position(|&c| c == u16::from(b'\t')) {
+                    accels = accels.max(measure(&t[tab + 1..]));
+                }
+            }
+        }
+        let label_left = s(32);
+        let accel_left = label_left + labels + if accels > 0 { s(24) } else { 0 };
+        let width = accel_left + accels + s(61);
+        PopupLayout { rows, label_left, accel_left, width, height: y }
+    }
+
+    /// The items a key chooses (D370): those whose mnemonic is `c`, or
+    /// when none has, those whose label starts with it (run r3
+    /// menu-track-returncmd-letter: 'G' chooses "Gamma"); case is ignored.
+    pub fn mnemonic(&self, h: u64, c: u16) -> Vec<usize> {
+        let Ok(m) = self.get(h) else { return Vec::new() };
+        let up = |c: u16| char::from_u32(u32::from(c)).map_or(c, |ch| ch.to_uppercase().next().map_or(c, |u| u as u16));
+        let c = up(c);
+        let labels: Vec<(Vec<u16>, Option<usize>)> = m
+            .items
+            .iter()
+            .map(|it| if it.is_separator() { (Vec::new(), None) } else { label(it.text.as_deref().unwrap_or(&[])) })
+            .collect();
+        let by_mnemonic: Vec<usize> = labels
+            .iter()
+            .enumerate()
+            .filter(|(_, (t, k))| k.is_some_and(|k| t.get(k).is_some_and(|&x| up(x) == c)))
+            .map(|(i, _)| i)
+            .collect();
+        if !by_mnemonic.is_empty() {
+            return by_mnemonic;
+        }
+        labels.iter().enumerate().filter(|(_, (t, _))| t.first().is_some_and(|&x| up(x) == c)).map(|(i, _)| i).collect()
+    }
+
+    /// TrackPopupMenu starts on thread `tid`: false when it already tracks
+    /// one.
+    pub fn track_begin(&mut self, tid: u32, owner: u64, menu: u64) -> bool {
+        if self.tracking.contains_key(&tid) {
+            return false;
+        }
+        self.tracking.insert(tid, Track { owner, menu, ended: false });
+        true
+    }
+
+    pub fn track_end(&mut self, tid: u32) {
+        self.tracking.remove(&tid);
+    }
+
+    /// Every thread's tracked menu.
+    pub fn tracks(&self) -> Vec<(u32, Track)> {
+        self.tracking.iter().map(|(k, v)| (*k, *v)).collect()
+    }
+
+    pub fn tracking(&self, tid: u32) -> Option<Track> {
+        self.tracking.get(&tid).copied()
+    }
+
+    /// EndMenu on thread `tid`.
+    pub fn end_menu(&mut self, tid: u32) {
+        if let Some(t) = self.tracking.get_mut(&tid) {
+            t.ended = true;
+        }
+    }
+
+    /// The process lost the native keyboard focus: every menu ends (D370).
+    pub fn end_all(&mut self) {
+        for t in self.tracking.values_mut() {
+            t.ended = true;
+        }
+    }
+
     /// LoadMenuIndirectW: a menu from an RT_MENU template, either format.
     pub fn load(&mut self, template: &[u8]) -> Result<u64> {
         let tree = parse_template(template).ok_or(RESOURCE_DATA_NOT_FOUND)?;
@@ -976,6 +1096,32 @@ mod tests {
         assert_eq!(label(&s("&File").unwrap()), (s("File").unwrap(), Some(0)));
         assert_eq!(label(&s("a&&b").unwrap()), (s("a&b").unwrap(), None));
         assert_eq!(label(&s("Sa&ve\tCtrl+S").unwrap()), (s("Save").unwrap(), Some(2)));
+    }
+
+    #[test]
+    fn popups_tracking_and_mnemonics() {
+        let mut m = Menus::default();
+        let q = m.create(true).unwrap();
+        m.insert(q, END, true, &string_item(201, Some("Alpha"), 0)).unwrap();
+        m.insert(q, END, true, &string_item(202, Some("Beta"), mf::GRAYED)).unwrap();
+        m.insert(q, END, true, &string_item(203, Some("Gamma"), 0)).unwrap();
+        // No mnemonics: the first letter (r3 menu-track-returncmd-letter).
+        assert_eq!(m.mnemonic(q, u16::from(b'g')), [2]);
+        m.insert(q, END, true, &string_item(204, Some("&Go\tCtrl+G"), 0)).unwrap();
+        assert_eq!(m.mnemonic(q, u16::from(b'G')), [3], "a mnemonic wins");
+        m.insert(q, 1, true, &string_item(0, None, 0)).unwrap();
+        let l = m.popup_layout(q, &mut |t| 7 * t.len() as i32, 22, 9, 96);
+        assert_eq!(l.rows, [(0, 22), (22, 31), (31, 53), (53, 75), (75, 97)]);
+        assert_eq!((l.label_left, l.accel_left), (32, 32 + 35 + 24));
+        assert_eq!(l.width, 32 + 35 + 24 + 42 + 61);
+        assert_eq!(l.height, 97);
+        // Tracking: one menu per thread; EndMenu marks it.
+        assert!(m.track_begin(7, 0x10, q));
+        assert!(!m.track_begin(7, 0x10, q));
+        m.end_menu(7);
+        assert_eq!(m.tracking(7), Some(Track { owner: 0x10, menu: q, ended: true }));
+        m.track_end(7);
+        assert_eq!(m.tracking(7), None);
     }
 
     fn w(t: &str) -> Vec<u8> {
