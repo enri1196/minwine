@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-366 entries: 355 active, 11 superseded.
+367 entries: 356 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -381,7 +381,7 @@ is in `claude.md`, section "Decisions".
 | D364 | NtCancelSynchronousIoFile is call 148 after the merge with D344 to D349 | active | M9 | — | — | [D364-ntcancelsynchronousiofile-is-call-148-after-the-merge-with-d344-to-d349.md](D364-ntcancelsynchronousiofile-is-call-148-after-the-merge-with-d344-to-d349.md) |
 | D365 | M9 Task 26: scope, the child-window model and the user's standing approvals | active | M9 | — | — | [D365-m9-task-26-scope-the-child-window-model-and-the-users-standing-approvals.md](D365-m9-task-26-scope-the-child-window-model-and-the-users-standing-approvals.md) |
 | D366 | M9 Task 26: child windows, window relations and properties (amends D336, D341, D344) | active | M9 | — | — | [D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md](D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md) |
-| D367 | M9 Task 26: activation, focus and capture: the logical state and the native focus | active | M9 | — | — | [D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md](D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md) |
+| D367 | M9 Task 26: activation, focus and capture: the logical state and the native focus | active | M9 | D377 | — | [D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md](D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md) |
 | D368 | M9 Task 26: the clipboard: the process model, the Wayland bridge and delayed rendering without deadlock | active | M9 | — | — | [D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md](D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md) |
 | D369 | M9 Task 26: cursors, icons, images and the caret (amends D344) | active | M9 | — | — | [D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md](D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md) |
 | D370 | M9 Task 26: menus, the menu loop and popup windows | active | M9 | — | — | [D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md](D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md) |
@@ -391,5 +391,6 @@ is in `claude.md`, section "Decisions".
 | D374 | M9 Task 26: rectangle, character and formatting helpers, RegisterWindowMessage and MessageBeep | active | M9 | — | — | [D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md](D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md) |
 | D375 | M9 Task 26: app identity: app id, title, icon and an opt-in desktop entry | active | M9 | — | — | [D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md](D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md) |
 | D376 | M9 Task 26: the Wayland restriction matrix for focus, clipboard, cursor, popups and identity | active | M9 | — | — | [D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md](D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md) |
+| D377 | M9 Task 26: compositor focus that is not the user's choice, and activation details (amends D367) | active | M9 | — | — | [D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md](D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md) |
 
 <!-- index:end -->

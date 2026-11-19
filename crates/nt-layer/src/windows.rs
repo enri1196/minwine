@@ -145,6 +145,15 @@ pub struct Window {
     /// The window text (M9 Task 04 follow-up, D344): DefWindowProc's
     /// WM_SETTEXT, WM_GETTEXT and WM_GETTEXTLENGTH, in UTF-16.
     pub text: Vec<u16>,
+    /// M9 Task 26 (D366): the parent of a child window (0 for a top-level
+    /// window, whose parent is the desktop window), the owner of a
+    /// top-level window (0 for none), and the owned window activated last
+    /// (`GetLastActivePopup`).
+    pub parent: u64,
+    pub owner_window: u64,
+    pub last_popup: u64,
+    /// The children in z-order, topmost first.
+    pub children: Vec<u64>,
 }
 
 /// A window's show state.
@@ -204,6 +213,8 @@ pub struct Geometry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PendingPos {
     pub from_compositor: bool,
+    /// ShowWindow's SetWindowPos (M9 Task 26: no 0x40000000 show bit).
+    pub from_show: bool,
     pub old_rect: display::Rect,
     pub old_client: display::Rect,
     pub old_visible: bool,
@@ -363,6 +374,10 @@ pub struct Windows {
     /// aw-long-w-of-a-high is 0xffff), and what `CallWindowProc` and
     /// `SetWindowLongPtr` resolve: (procedure, Unicode, of a class).
     procs: Vec<(u64, bool, bool)>,
+    /// The process's top-level windows in z-order, topmost first (D366):
+    /// WS_EX_TOPMOST windows above the others, owned windows above their
+    /// owners.
+    top: Vec<u64>,
 }
 
 /// The first procedure handle; handles are `HANDLE_BASE | index`.
@@ -475,6 +490,10 @@ impl Windows {
                 ..Geometry::default()
             },
             text: Vec::new(),
+            parent: 0,
+            owner_window: 0,
+            last_popup: 0,
+            children: Vec::new(),
         };
         let i = self
             .windows
@@ -490,7 +509,12 @@ impl Windows {
         self.classes[(atom & 63) as usize].value.as_mut().expect("class").live += 1;
         let s = &mut self.windows[i];
         s.value = Some(w);
-        Ok(0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64)
+        let hwnd = 0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64;
+        // A new top-level window goes to the top of its band (D366, run r3
+        // own-top-zorder); it owns nothing yet.
+        let at = self.band_start(ex_style & WS_EX_TOPMOST != 0);
+        self.top.insert(at, hwnd);
+        Ok(hwnd)
     }
     fn index(&self, hwnd: u64) -> Result<usize> {
         if hwnd >> 48 != 0x4d57 || hwnd & 0xffff == 0 {
@@ -527,6 +551,17 @@ impl Windows {
     }
     pub fn release(&mut self, hwnd: u64) -> Result<()> {
         let i = self.index(hwnd)?;
+        self.top.retain(|h| *h != hwnd);
+        for s in self.windows.iter_mut() {
+            if let Some(w) = s.value.as_mut() {
+                if w.owner_window == hwnd {
+                    w.owner_window = 0;
+                }
+                if w.last_popup == hwnd {
+                    w.last_popup = 0;
+                }
+            }
+        }
         let w = self.windows[i].value.take().expect("live");
         self.classes[(w.class & 63) as usize].value.as_mut().expect("retained class").live -= 1;
         self.windows[i].generation = self.windows[i].generation.saturating_add(1);
@@ -595,7 +630,9 @@ impl Windows {
         match index {
             -4 => Ok(w.proc),
             -6 => Ok(w.instance),
-            -8 => Ok(0),
+            // GWLP_HWNDPARENT: the parent of a child, the owner of a
+            // top-level window (D366, run r3 own-rel-*).
+            -8 => Ok(if w.parent != 0 { w.parent } else { w.owner_window }),
             -12 => Ok(w.menu),
             -16 => Ok(u64::from(w.style)),
             -20 => Ok(u64::from(w.ex_style)),
@@ -708,6 +745,275 @@ impl Windows {
         Ok(old)
     }
 }
+/// `WS_EX_TOPMOST`, `WS_CHILD`, `WS_POPUP`, `WS_EX_NOACTIVATE`.
+pub const WS_EX_TOPMOST: u32 = 0x8;
+pub const WS_CHILD: u32 = 0x4000_0000;
+pub const WS_POPUP: u32 = 0x8000_0000;
+
+/// GetWindow's commands (D366).
+pub mod gw {
+    pub const HWNDFIRST: u32 = 0;
+    pub const HWNDLAST: u32 = 1;
+    pub const HWNDNEXT: u32 = 2;
+    pub const HWNDPREV: u32 = 3;
+    pub const OWNER: u32 = 4;
+    pub const CHILD: u32 = 5;
+    pub const ENABLEDPOPUP: u32 = 6;
+}
+
+/// `ERROR_INVALID_GW_COMMAND`.
+pub const INVALID_GW_COMMAND: u32 = 1443;
+
+/// M9 Task 26 (D366): the window tree and the top-level z-order.
+impl Windows {
+    /// Where a band of the top-level z-order starts: the topmost band at
+    /// the top, the others below the last topmost window.
+    fn band_start(&self, topmost: bool) -> usize {
+        if topmost {
+            return 0;
+        }
+        self.top.iter().take_while(|h| self.get(**h).is_ok_and(|w| w.ex_style & WS_EX_TOPMOST != 0)).count()
+    }
+
+    /// The top-level windows in z-order, topmost first.
+    pub fn zorder(&self) -> &[u64] {
+        &self.top
+    }
+
+    /// A window that lives (not being destroyed).
+    fn alive(&self, hwnd: u64) -> bool {
+        self.get(hwnd).is_ok_and(|w| w.phase != Phase::Destroying)
+    }
+
+    /// The windows `hwnd` owns directly, in z-order.
+    pub fn owned_by(&self, hwnd: u64) -> Vec<u64> {
+        self.top.iter().copied().filter(|h| self.get(*h).is_ok_and(|w| w.owner_window == hwnd)).collect()
+    }
+
+    /// Bring top-level window `hwnd` to the top of its band, the windows it
+    /// owns (and theirs) staying above it in their order (D366, run r3
+    /// own-owner-to-top-trace). True if the order changed.
+    pub fn bring_to_top(&mut self, hwnd: u64) -> bool {
+        let order = self.order_with_top(hwnd);
+        let changed = order != self.top;
+        self.top = order;
+        changed
+    }
+
+    /// SetWindowPos's z-order move of top-level window `hwnd` (D366):
+    /// HWND_TOP (0), HWND_TOPMOST and HWND_NOTOPMOST (the band its
+    /// WS_EX_TOPMOST now names) to the top of its band, HWND_BOTTOM (1) to
+    /// the bottom, a window to just below that window. True if the order
+    /// changed.
+    pub fn place(&mut self, hwnd: u64, after: u64) -> bool {
+        let order = self.order_with(hwnd, after);
+        let changed = order != self.top;
+        self.top = order;
+        changed
+    }
+
+    /// Would [`Windows::place`] change the order?
+    pub fn would_place(&self, hwnd: u64, after: u64) -> bool {
+        self.order_with(hwnd, after) != self.top
+    }
+
+    fn order_with(&self, hwnd: u64, after: u64) -> Vec<u64> {
+        if !self.top.contains(&hwnd) {
+            return self.top.clone();
+        }
+        match after {
+            0 | 0xFFFF_FFFF_FFFF_FFFF | 0xFFFF_FFFF_FFFF_FFFE => self.order_with_top(hwnd),
+            1 => {
+                let mut v: Vec<u64> = self.top.iter().copied().filter(|h| *h != hwnd).collect();
+                v.push(hwnd);
+                v
+            }
+            a if a != hwnd && self.top.contains(&a) => {
+                let mut v: Vec<u64> = self.top.iter().copied().filter(|h| *h != hwnd).collect();
+                let i = v.iter().position(|h| *h == a).map_or(v.len(), |i| i + 1);
+                v.insert(i, hwnd);
+                v
+            }
+            _ => self.top.clone(),
+        }
+    }
+
+    fn order_with_top(&self, hwnd: u64) -> Vec<u64> {
+        if !self.top.contains(&hwnd) {
+            return self.top.clone();
+        }
+        let before = self.top.clone();
+        let mut group = vec![hwnd];
+        let mut i = 0;
+        while i < group.len() {
+            let owner = group[i];
+            for h in self.owned_by(owner) {
+                if !group.contains(&h) {
+                    group.push(h);
+                }
+            }
+            i += 1;
+        }
+        let moving: Vec<u64> = before.iter().copied().filter(|h| group.contains(h)).collect();
+        let mut order: Vec<u64> = before.iter().copied().filter(|h| !group.contains(h)).collect();
+        let topmost = self.get(hwnd).is_ok_and(|w| w.ex_style & WS_EX_TOPMOST != 0);
+        let at = if topmost {
+            0
+        } else {
+            order.iter().take_while(|h| self.get(**h).is_ok_and(|w| w.ex_style & WS_EX_TOPMOST != 0)).count()
+        };
+        // The owned windows keep their order above `hwnd`.
+        let mut ordered: Vec<u64> = moving.iter().copied().filter(|h| *h != hwnd).collect();
+        ordered.push(hwnd);
+        for (k, h) in ordered.into_iter().enumerate() {
+            order.insert(at + k, h);
+        }
+        order
+    }
+
+    /// The top-level ancestor (`GA_ROOT`): the window itself for a
+    /// top-level window.
+    pub fn root(&self, hwnd: u64) -> Result<u64> {
+        let mut h = hwnd;
+        for _ in 0..1024 {
+            let w = self.get(h)?;
+            if w.parent == 0 {
+                return Ok(h);
+            }
+            h = w.parent;
+        }
+        Ok(h)
+    }
+
+    /// GetParent (D366, run r3 own-rel-*): the parent of a child, the
+    /// owner of a WS_POPUP window, else 0.
+    pub fn parent_of(&self, hwnd: u64) -> Result<u64> {
+        let w = self.get(hwnd)?;
+        Ok(if w.style & WS_CHILD != 0 && w.parent != 0 {
+            w.parent
+        } else if w.style & WS_POPUP != 0 {
+            w.owner_window
+        } else {
+            0
+        })
+    }
+
+    /// GetAncestor's GA_ROOTOWNER: from the root, GetParent while it
+    /// answers (run r3: an owned overlapped window is its own root owner).
+    pub fn root_owner(&self, hwnd: u64) -> Result<u64> {
+        let mut h = self.root(hwnd)?;
+        for _ in 0..1024 {
+            match self.parent_of(h)? {
+                0 => return Ok(h),
+                p => h = self.root(p)?,
+            }
+        }
+        Ok(h)
+    }
+
+    /// The siblings of `hwnd` in z-order, itself included.
+    fn siblings(&self, hwnd: u64) -> Result<Vec<u64>> {
+        let w = self.get(hwnd)?;
+        Ok(if w.parent == 0 { self.top.clone() } else { self.get(w.parent)?.children.clone() })
+    }
+
+    /// GetWindow (D366, run r3 own-*).
+    pub fn get_window(&self, hwnd: u64, cmd: u32) -> Result<u64> {
+        if cmd > gw::ENABLEDPOPUP {
+            self.get(hwnd)?;
+            return Err(INVALID_GW_COMMAND);
+        }
+        let w = self.get(hwnd)?;
+        let sib = || self.siblings(hwnd);
+        Ok(match cmd {
+            gw::HWNDFIRST => sib()?.first().copied().unwrap_or(0),
+            gw::HWNDLAST => sib()?.last().copied().unwrap_or(0),
+            gw::HWNDNEXT | gw::HWNDPREV => {
+                let s = sib()?;
+                let i = s.iter().position(|h| *h == hwnd).unwrap_or(0);
+                if cmd == gw::HWNDNEXT {
+                    s.get(i + 1).copied().unwrap_or(0)
+                } else if i > 0 {
+                    s[i - 1]
+                } else {
+                    0
+                }
+            }
+            gw::OWNER => {
+                if w.parent == 0 {
+                    w.owner_window
+                } else {
+                    0
+                }
+            }
+            gw::CHILD => w.children.first().copied().unwrap_or(0),
+            _ => self
+                .owned_by(hwnd)
+                .into_iter()
+                .find(|h| self.get(*h).is_ok_and(|o| o.visible && o.style & WS_DISABLED == 0))
+                .unwrap_or(0),
+        })
+    }
+
+    /// The top-level windows of thread `tid` in z-order (EnumThreadWindows).
+    pub fn thread_top_level(&self, tid: u32) -> Vec<u64> {
+        self.top.iter().copied().filter(|h| self.get(*h).is_ok_and(|w| w.owner.tid == tid)).collect()
+    }
+
+    /// The live top-level windows of `pid` in z-order (EnumWindows).
+    pub fn top_level(&self) -> Vec<u64> {
+        self.top.iter().copied().filter(|h| self.alive(*h)).collect()
+    }
+
+    /// IsChild: `hwnd` descends from `parent` through WS_CHILD links.
+    pub fn is_child(&self, parent: u64, hwnd: u64) -> bool {
+        let mut h = hwnd;
+        for _ in 0..1024 {
+            let Ok(w) = self.get(h) else { return false };
+            if w.style & WS_CHILD == 0 || w.parent == 0 {
+                return false;
+            }
+            if w.parent == parent {
+                return true;
+            }
+            h = w.parent;
+        }
+        false
+    }
+
+    /// IsWindowVisible: WS_VISIBLE on the window and every ancestor.
+    pub fn visible_tree(&self, hwnd: u64) -> Result<bool> {
+        let mut h = hwnd;
+        for _ in 0..1024 {
+            let w = self.get(h)?;
+            if w.style & WS_VISIBLE == 0 {
+                return Ok(false);
+            }
+            if w.parent == 0 {
+                return Ok(true);
+            }
+            h = w.parent;
+        }
+        Ok(true)
+    }
+
+    /// GetLastActivePopup: the owned window activated last, if it is still
+    /// a visible window owned by `hwnd`'s root owner, else the window.
+    pub fn last_active_popup(&self, hwnd: u64) -> Result<u64> {
+        let owner = self.root(hwnd)?;
+        let p = self.get(owner)?.last_popup;
+        Ok(if p != 0 && self.get(p).is_ok_and(|w| w.visible && w.owner_window == owner) { p } else { owner })
+    }
+
+    /// Set the owner of a new top-level window (D366): an owner that is a
+    /// child is replaced by its root.
+    pub fn set_owner(&mut self, hwnd: u64, owner: u64) -> Result<()> {
+        let owner = if owner == 0 { 0 } else { self.root(owner)? };
+        self.get_mut(hwnd)?.owner_window = owner;
+        Ok(())
+    }
+}
+
 fn extra(b: &[u8], n: usize, width: usize) -> Result<u64> {
     let s = b.get(n..n.checked_add(width).ok_or(INVALID_INDEX)?).ok_or(INVALID_INDEX)?;
     let mut out = [0; 8];
@@ -850,6 +1156,8 @@ mod tests {
 pub struct Desktop {
     pub windows: Windows,
     pub queues: crate::messages::Queues,
+    /// Activation, focus and capture (M9 Task 26, D367).
+    pub input: crate::focus::Input,
     /// Monitors, DPI awareness and display modes (M9 Task 25).
     pub display: DisplayState,
 }

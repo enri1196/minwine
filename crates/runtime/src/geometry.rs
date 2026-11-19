@@ -270,7 +270,7 @@ fn mm_unset(mem: &std::sync::Arc<dyn guest_mem::GuestMemory>, out: u64) -> bool 
 }
 
 /// Queue private geometry work for window `hwnd`'s thread.
-fn queue_private(ui: &mut Desktop, hwnd: u64, message: u32, wparam: u64, lparam: u64, now: u64) {
+pub(crate) fn queue_private(ui: &mut Desktop, hwnd: u64, message: u32, wparam: u64, lparam: u64, now: u64) {
     let Ok(w) = ui.windows.get(hwnd) else { return };
     let tid = w.owner.tid;
     let e = Envelope::new(hwnd, message, wparam, lparam, false, SendKind::Notify);
@@ -432,6 +432,8 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
 struct Native {
     hwnd: u64,
     show: Option<bool>,
+    /// A show activates the window (no SWP_NOACTIVATE, D367).
+    activate: bool,
     size: Option<(i32, i32)>,
     state: Option<u32>,
     fullscreen: Option<bool>,
@@ -439,7 +441,7 @@ struct Native {
 
 impl<H: Host> Runtime<H> {
     /// One SDL command; false without a platform or on its failure.
-    fn video(&self, command: Video) -> bool {
+    pub(crate) fn video(&self, command: Video) -> bool {
         let Some(c) = self.platform.get() else { return false };
         let Ok(p) = c.submit(c.generation(), platform::service::Command::Window(command)) else { return false };
         blocked(|| p.wait(Duration::from_secs(10))).is_ok()
@@ -1124,7 +1126,7 @@ impl<H: Host> Runtime<H> {
     // ------------------------------------------------------------ geometry queries
 
     /// Window `hwnd`'s rectangle in the calling thread's view.
-    fn rect_for_caller(&self, ui: &Desktop, tid: u32, hwnd: u64) -> std::result::Result<Rect, u32> {
+    pub(crate) fn rect_for_caller(&self, ui: &Desktop, tid: u32, hwnd: u64) -> std::result::Result<Rect, u32> {
         let ds = &ui.display;
         let view = ds.thread_view(tid);
         if hwnd == DESKTOP_HWND {
@@ -1242,7 +1244,7 @@ impl<H: Host> Runtime<H> {
             return Ok(0);
         }
         let mut a = a;
-        if a[8] == pos::FROM_COMPOSITOR {
+        if a[8] & pos::FROM_COMPOSITOR != 0 {
             // The compositor's report may be stale by now: take its size as
             // it is (D341), and drop the work when the client already has it.
             let Some((lw, lh, pw, ph, _)) = self.native_place(hwnd) else { return Ok(0) };
@@ -1285,7 +1287,8 @@ impl<H: Host> Runtime<H> {
             Rect::sized(px, py, pw, ph)
         };
         let p = PendingPos {
-            from_compositor: a[8] == pos::FROM_COMPOSITOR,
+            from_compositor: a[8] & pos::FROM_COMPOSITOR != 0,
+            from_show: a[8] & pos::FROM_SHOW != 0,
             old_rect: w.geo.rect,
             old_client: w.geo.client,
             old_visible: w.visible,
@@ -1326,6 +1329,9 @@ impl<H: Host> Runtime<H> {
         let (hwnd, _after, r, flags) = self.read_windowpos(a[0])?;
         let mm = if a[1] != 0 { Some(self.read_minmax(a[1])?) } else { None };
         let mut ui = lock(&self.windows);
+        // A top-level window's z-order move is a change (M9 Task 26, D366;
+        // run r3 act-swp-top-a-trace: WM_WINDOWPOSCHANGED 0x1803 after it).
+        let z_changes = flags & (SWP_NOZORDER | SWP_HIDEWINDOW) == 0 && ui.windows.would_place(hwnd, _after);
         let w = ui.windows.get_mut(hwnd)?;
         let Some(mut p) = w.geo.pending else { return Ok(pos::DONE) };
         let mut nr = w.geo.rect;
@@ -1365,8 +1371,12 @@ impl<H: Host> Runtime<H> {
         };
         let topmost_changes = topmost.is_some_and(|t| t != (w.ex_style & WS_EX_TOPMOST != 0));
         let sized = nr.width() != w.geo.rect.width() || nr.height() != w.geo.rect.height();
-        let changes =
-            nr != w.geo.rect || flags & (SWP_FRAMECHANGED | SWP_STATECHANGED) != 0 || shows || hides || topmost_changes;
+        let changes = nr != w.geo.rect
+            || flags & (SWP_FRAMECHANGED | SWP_STATECHANGED) != 0
+            || shows
+            || hides
+            || topmost_changes
+            || z_changes;
         if !changes {
             w.geo.pending = None;
             return Ok(pos::DONE);
@@ -1409,7 +1419,10 @@ impl<H: Host> Runtime<H> {
                 let w = ui.windows.get(hwnd)?;
                 ui.windows.class(w.class).map_or(0, |c| c.style)
             };
-            let Desktop { windows, display, queues } = &mut *ui;
+            let Desktop { windows, display, queues, input } = &mut *ui;
+            // The z-order move (M9 Task 26, D366).
+            let pending_flags = windows.get(hwnd)?.geo.pending.map_or(SWP_NOZORDER, |p| p.flags);
+            let moved = pending_flags & (SWP_NOZORDER | SWP_HIDEWINDOW) == 0 && windows.place(hwnd, after);
             let w = windows.get_mut(hwnd)?;
             let Some(p) = w.geo.pending.take() else { return Ok(0) };
             let flags = p.flags;
@@ -1429,6 +1442,7 @@ impl<H: Host> Runtime<H> {
             if let Some(s) = p.state {
                 w.geo.state = s;
             }
+            let to_bottom = p.state == Some(ShowState::Minimized) && p.old_state != ShowState::Minimized;
             match w.geo.state {
                 ShowState::Minimized => w.geo.min_pos = ICONIC,
                 ShowState::Normal => w.geo.normal = nr,
@@ -1440,6 +1454,14 @@ impl<H: Host> Runtime<H> {
                 w.visible = true;
                 w.style |= WS_VISIBLE;
                 native.show = Some(true);
+                native.activate = flags & SWP_NOACTIVATE == 0;
+                if !native.activate {
+                    input.shown_quietly(hwnd, now);
+                } else if input.native {
+                    // SDL asks the compositor to focus a window it shows.
+                    input.asked_focus(hwnd, now);
+                    input.native_window = hwnd;
+                }
                 w.geo.settling = 8;
             } else if flags & SWP_HIDEWINDOW != 0 && was_visible {
                 w.visible = false;
@@ -1504,8 +1526,15 @@ impl<H: Host> Runtime<H> {
                 if was_visible {
                     f &= !SWP_SHOWWINDOW;
                 } else if !tool {
+                    // 0x40000000 marks SetWindowPos's own no-activate show
+                    // (Task 25 run r2, spw-trace-show), not ShowWindow's (M9
+                    // Task 26, run r3 act-show-b-noactivate-trace).
                     f |= 0x1000_0000
-                        | if flags & SWP_NOACTIVATE != 0 && flags & SWP_STATECHANGED == 0 { 0x4000_0000 } else { 0 };
+                        | if flags & SWP_NOACTIVATE != 0 && flags & SWP_STATECHANGED == 0 && !p.from_show {
+                            0x4000_0000
+                        } else {
+                            0
+                        };
                 }
             }
             if flags & SWP_HIDEWINDOW != 0 {
@@ -1518,7 +1547,12 @@ impl<H: Host> Runtime<H> {
                 f |= SWP_NOZORDER;
             }
             // HWND_TOP for a window on top changes no z-order (run r2, spw-trace-fs-cover).
-            if after == 0 && flags & (SWP_STATECHANGED | SWP_SHOWWINDOW | SWP_HIDEWINDOW) == 0 {
+            if after == 0 && !moved && flags & (SWP_STATECHANGED | SWP_SHOWWINDOW | SWP_HIDEWINDOW) == 0 {
+                f |= SWP_NOZORDER;
+            }
+            // A show without activation leaves the z-order (M9 Task 26, run
+            // r3 act-showna-on-hidden-trace: 0x10001857).
+            if flags & SWP_SHOWWINDOW != 0 && !was_visible && flags & SWP_NOACTIVATE != 0 {
                 f |= SWP_NOZORDER;
             }
             // A hidden window minimized keeps "no client size" (run r2, cs-trace-minimize).
@@ -1578,6 +1612,12 @@ impl<H: Host> Runtime<H> {
             }
             crate::paint::resize_frame(&self.frames, hwnd, cw.min(16384), ch.min(16384));
             crate::paint::set_fit(&self.frames, hwnd, fit);
+            // A window minimized goes to the bottom of the z-order (M9 Task
+            // 26, run r3 act-minimize-active-trace: the next window's z
+            // step changes nothing).
+            if to_bottom {
+                windows.place(hwnd, 1);
+            }
             (bits, f, nr, native)
         };
         self.write_windowpos(a[0], hwnd, after, final_rect, final_flags)?;
@@ -1598,7 +1638,7 @@ impl<H: Host> Runtime<H> {
             self.video(Video::State { id: n.hwnd, state: 0 });
         }
         if let Some(v) = n.show {
-            self.video(Video::Show { id: n.hwnd, visible: v });
+            self.video(Video::Show { id: n.hwnd, visible: v, activate: n.activate });
         }
         if let Some((w, h)) = n.size {
             self.video(Video::Resize { id: n.hwnd, width: w, height: h });
@@ -1786,7 +1826,10 @@ impl<H: Host> Runtime<H> {
                     }
                     _ if !visible => {
                         rec[0] = show::SHOWWINDOW | show::VISIBLE;
-                        setpos(&mut rec, Rect::default(), SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | noact);
+                        // SW_SHOWNOACTIVATE keeps the z-order too (M9 Task
+                        // 26, run r3 act-show-b-noactivate-trace: 0x57).
+                        let keep = if noact != 0 { SWP_NOZORDER } else { 0 };
+                        setpos(&mut rec, Rect::default(), SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | noact | keep);
                     }
                     _ => none(&mut rec),
                 }
@@ -1827,6 +1870,7 @@ impl<H: Host> Runtime<H> {
             // POS_BEGIN takes the state from here.
             w.geo.pending = Some(PendingPos {
                 from_compositor: a[3] == pos::FROM_COMPOSITOR,
+                from_show: true,
                 old_rect: w.geo.rect,
                 old_client: w.geo.client,
                 old_visible: visible,

@@ -23,7 +23,7 @@ use nt_layer::{
 };
 use nt_types::{
     Handle, NtStatus,
-    window::{self as op, record as rec, send as sf},
+    window::{self as op, private, record as rec, send as sf},
 };
 use platform::{
     service::Command,
@@ -103,8 +103,16 @@ type FrameMap = std::sync::Mutex<std::collections::HashMap<u64, platform::video:
 /// caller to log.
 fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, now: u64) -> Vec<String> {
     let mut errors = Vec::new();
+    // A focus that moves between two of the process's toplevels is a loss
+    // then a gain: only a loss nothing regains leaves the process (D367).
+    let mut lost = false;
     for e in events {
         match e {
+            WindowEvent::Focus(hwnd, true) => {
+                lost = false;
+                errors.extend(native_focus(ui, hwnd, now));
+            }
+            WindowEvent::Focus(_, false) => lost = true,
             WindowEvent::Close(hwnd) => {
                 let Ok(w) = ui.windows.get(hwnd) else { continue };
                 let tid = w.owner.tid;
@@ -116,7 +124,44 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
             other => crate::geometry::geometry_event(ui, &other, now),
         }
     }
+    if lost {
+        let fg = ui.input.foreground_window();
+        let Desktop { windows, input, .. } = &mut *ui;
+        let plan = input.native_lost(windows);
+        input.native_window = 0;
+        if plan != 0 && fg != 0 {
+            crate::geometry::queue_private(ui, fg, private::PLAN, plan, 0, now);
+        }
+    }
     errors
+}
+
+/// The compositor focused toplevel `hwnd` (D367): the process holds the
+/// native focus; the window becomes the foreground window on its thread,
+/// unless it is already (an acknowledgement of a raise).
+fn native_focus(ui: &mut Desktop, hwnd: u64, now: u64) -> Option<String> {
+    ui.input.native = true;
+    ui.input.native_window = hwnd;
+    let stale = ui.input.stale_focus(hwnd, now);
+    if ui.input.foreground_window() == hwnd {
+        return None;
+    }
+    // The compositor answering an older request (D367: logical changes
+    // ask, never assume): the logical state stays.
+    if stale {
+        return None;
+    }
+    // A compositor may focus a toplevel minwine showed without activation
+    // (seen on the nested compositor): its policy, not the user's choice.
+    if ui.input.quiet_focus(hwnd, now) {
+        return ui.input.note_restriction("focus-on-show").then(|| {
+            "restriction focus-on-show policy: the compositor focused a window shown without activation; \
+             the logical activation stays"
+                .to_string()
+        });
+    }
+    crate::geometry::queue_private(ui, hwnd, private::FOREGROUND, 0, 0, now);
+    None
 }
 
 impl<H: Host> Runtime<H> {
@@ -130,7 +175,9 @@ impl<H: Host> Runtime<H> {
             self.rollback_window(hwnd);
         }
         let now = self.now_ms();
-        lock(&self.windows).queues.end_thread(ctx.tid, now);
+        let mut ui = lock(&self.windows);
+        ui.queues.end_thread(ctx.tid, now);
+        ui.input.end_thread(ctx.tid);
         Ok(())
     }
     fn window_ctx(&self) -> CallCtx {
@@ -221,6 +268,10 @@ impl<H: Host> Runtime<H> {
         self.detach_frame(hwnd);
         let mut ui = lock(&self.windows);
         let _ = ui.windows.release(hwnd);
+        ui.input.forget(hwnd);
+        if ui.input.native_window == hwnd {
+            ui.input.native_window = 0;
+        }
         ui.queues.remove_window(hwnd);
     }
 
@@ -239,9 +290,23 @@ impl<H: Host> Runtime<H> {
         };
         let style = model::word(&b, 48);
         let ex_style = model::word(&b, 72);
-        // Controls/child hierarchy require the Task 26 lifetime model.
-        if model::quad(&b, 24) != 0 || style & 0x4000_0000 != 0 {
+        // The parent of a child, the owner of a top-level window (D366, run
+        // r3 own-*): WS_CHILD needs a parent (ERROR_TLW_WITH_WSCHILD), a
+        // window named as parent or owner must exist. Child windows come
+        // with Task 26's child-window model: refused until then.
+        let parent = model::quad(&b, 24);
+        let owner = if parent == crate::geometry::DESKTOP_HWND { 0 } else { parent };
+        if style & 0x4000_0000 != 0 {
+            if parent == 0 {
+                return Err(Error::Win(1406));
+            }
+            if parent != crate::geometry::DESKTOP_HWND {
+                lock(&self.windows).windows.get(parent)?;
+            }
             return Err(Error::Win(50));
+        }
+        if owner != 0 {
+            lock(&self.windows).windows.get(owner)?;
         }
         // The window rectangle (M9 Task 25, D341, run r2 cs-*): x, y, cx, cy
         // with CW_USEDEFAULT, in the calling thread's view.
@@ -260,6 +325,9 @@ impl<H: Host> Runtime<H> {
             rect.width(),
             rect.height(),
         )?;
+        if owner != 0 {
+            lock(&self.windows).windows.set_owner(hwnd, owner)?;
+        }
         let (lw, lh, cw, ch, high_density) = self.begin_geometry(hwnd, rect);
         self.attach_frame(hwnd, cw.min(16384), ch.min(16384));
         let create = Video::Create { id: hwnd, title, width: lw, height: lh, high_density };
@@ -310,7 +378,7 @@ impl<H: Host> Runtime<H> {
             let mut ui = lock(&self.windows);
             ui.windows.owned(hwnd, self.window_ctx())?.visible
         };
-        self.native_window(Video::Show { id: hwnd, visible: show != 0 })?;
+        self.native_window(Video::Show { id: hwnd, visible: show != 0, activate: !matches!(show, 4 | 8) })?;
         let now = self.now_ms();
         let mut ui = lock(&self.windows);
         let w = ui.windows.owned(hwnd, self.window_ctx())?;
@@ -669,6 +737,9 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = self.geometry_call(operation, a) {
             return r.map_err(Error::Win);
         }
+        if let Some(r) = self.focus_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         match operation {
             op::REGISTER => {
                 let mut class = model::Class::read(&*self.mem, a[0], ctx.pid)?;
@@ -952,12 +1023,21 @@ impl<H: Host> Runtime<H> {
         };
         Ok(match which {
             q::IS_WINDOW => 1,
-            // No window has a parent or an owner yet (D344): its own style.
-            q::VISIBLE => u64::from(w.style & model::WS_VISIBLE != 0),
+            // WS_VISIBLE on the window and its ancestors (D366).
+            q::VISIBLE => u64::from(ui.windows.visible_tree(hwnd)?),
             q::ENABLED => u64::from(w.style & model::WS_DISABLED == 0),
             q::THREAD => u64::from(w.owner.tid),
             q::PROCESS => u64::from(w.owner.pid),
-            q::PARENT => 0,
+            q::PARENT => ui.windows.parent_of(hwnd)?,
+            // A child's id is its hMenu; a top-level window has none (run r3
+            // own-dlgctrlid-top: 0, no error).
+            q::CONTROL_ID => {
+                if w.style & model::WS_CHILD != 0 {
+                    w.menu
+                } else {
+                    0
+                }
+            }
             _ => return Err(Error::Win(87)),
         })
     }
@@ -1053,7 +1133,6 @@ mod geometry_tests {
     /// size the client grew; a size equal to the client's is no work.
     #[test]
     fn compositor_sizes_become_geometry_work() {
-        use nt_types::window::private;
         let engine = Engine::new();
         let mut ui = Desktop::default();
         ui.display.known = true;
@@ -1116,7 +1195,7 @@ mod geometry_tests {
     fn a_window_on_another_output_moves_then_changes_dpi() {
         use display::Rect as R;
         use display::topology::Output;
-        use nt_types::window::private;
+
         let out = |key: u32, x: i32, w: i32, h: i32, scale: u32, primary: bool| Output {
             key,
             name: format!("O{key}"),

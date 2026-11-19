@@ -224,7 +224,17 @@ pub const TEXT: u32 = 92;
 /// `[hwnd, parent]`: SetParent; the value is the previous parent (the
 /// desktop window for a top-level window).
 pub const SET_PARENT: u32 = 93;
-pub const LAST: u32 = SET_PARENT;
+
+// M9 Task 26 (D366, D367): activation, focus, capture and window relations.
+
+/// `[selector, a, b, c]`: activation, focus and capture ([`focus`]
+/// selectors). A change is a plan of messages user32 sends one at a time
+/// ([`focus::NEXT`]); the selectors that make one write its id (0: nothing
+/// to send) to the `plan*` they take.
+pub const FOCUS: u32 = 94;
+/// `[hwnd, selector, a, b, c]`: the window tree ([`relation`] selectors).
+pub const RELATION: u32 = 95;
+pub const LAST: u32 = RELATION;
 
 /// [`QUERY`] selectors.
 pub mod query {
@@ -240,6 +250,81 @@ pub mod query {
     pub const PROCESS: u64 = 4;
     /// GetParent: the parent of a child, the owner of a popup, else 0.
     pub const PARENT: u64 = 5;
+    /// The control id of a child (GetDlgCtrlID).
+    pub const CONTROL_ID: u64 = 6;
+}
+
+/// [`FOCUS`] selectors (D367).
+pub mod focus {
+    /// GetActiveWindow, GetFocus, GetCapture of the calling thread's state.
+    pub const GET_ACTIVE: u64 = 0;
+    pub const GET_FOCUS: u64 = 1;
+    pub const GET_CAPTURE: u64 = 2;
+    /// GetForegroundWindow.
+    pub const GET_FOREGROUND: u64 = 3;
+    /// `[hwnd, plan*]`: SetActiveWindow; the previous active window.
+    pub const SET_ACTIVE: u64 = 4;
+    /// `[hwnd, plan*]`: SetFocus; the previous focus window.
+    pub const SET_FOCUS: u64 = 5;
+    /// `[hwnd, plan*, forced]`: SetForegroundWindow (TRUE or FALSE);
+    /// `forced` 1 for the user's native choice (no foreground lock).
+    pub const SET_FOREGROUND: u64 = 6;
+    /// `[hwnd, flags]`: the activation a SetWindowPos with these flags
+    /// makes, after WM_WINDOWPOSCHANGING; the value is a plan id.
+    pub const POS_ACTIVATE: u64 = 7;
+    /// `[hwnd, after_pos]`: the window was hidden or minimized, or is being
+    /// destroyed: the activation moves on; the value is a plan id. With
+    /// `after_pos` 1 (after any SetWindowPos) nothing happens unless the
+    /// window is hidden, minimized or being destroyed.
+    pub const LEAVE: u64 = 8;
+    /// `[hwnd]`: the focus leaves the window and its descendants
+    /// (minimizing, disabling); the value is a plan id.
+    pub const DROP_FOCUS: u64 = 9;
+    /// `[hwnd]`: the window was restored from minimized; a plan id.
+    pub const RESTORED: u64 = 10;
+    /// `[plan, record*, WINDOWPOS*]`: the plan's next step, 0 when done.
+    /// Record slot 0 is [`STEP_SEND`] (1 hwnd, 2 message, 3 wParam, 4
+    /// lParam) or [`STEP_ZTOP`] (1 hwnd, 5 nested; WINDOWPOS filled for
+    /// WM_WINDOWPOSCHANGING, then [`ZORDER`]).
+    pub const NEXT: u64 = 11;
+    /// `[hwnd, nested]`: a z-order step's move to the top; the value is 1
+    /// when the order changed (send WM_WINDOWPOSCHANGED, flags 0x1803).
+    pub const ZORDER: u64 = 12;
+    /// `[hwnd, plan*]`: SetCapture; the previous capture window.
+    pub const SET_CAPTURE: u64 = 13;
+    /// `[plan*]`: ReleaseCapture.
+    pub const RELEASE_CAPTURE: u64 = 14;
+    /// `[from, to, attach]`: AttachThreadInput.
+    pub const ATTACH: u64 = 15;
+    /// `[hwnd, plan*]`: DefWindowProc's WM_CANCELMODE (the window's capture
+    /// is released).
+    pub const CANCEL_MODE: u64 = 16;
+
+    pub const STEP_SEND: u64 = 1;
+    pub const STEP_ZTOP: u64 = 2;
+}
+
+/// [`RELATION`] selectors (D366).
+pub mod relation {
+    /// `[cmd]`: GetWindow.
+    pub const GET_WINDOW: u64 = 0;
+    /// `[flags]`: GetAncestor.
+    pub const ANCESTOR: u64 = 1;
+    /// `[child]`: IsChild(hwnd, child).
+    pub const IS_CHILD: u64 = 2;
+    /// GetLastActivePopup.
+    pub const LAST_POPUP: u64 = 3;
+    /// `[thread or 0, out*, capacity]`: EnumThreadWindows' (or, for 0,
+    /// EnumWindows') windows into out (u64 each); the value is how many
+    /// there are; an unknown thread is ERROR_INVALID_PARAMETER.
+    pub const TOP_LEVEL: u64 = 4;
+    /// `[x, y]`: WindowFromPoint (hwnd unused), in the caller's view.
+    pub const FROM_POINT: u64 = 5;
+    /// `[x, y, flags]`: ChildWindowFromPointEx (client coordinates).
+    pub const CHILD_FROM_POINT: u64 = 6;
+    /// `[out*, capacity]`: the direct children in z-order (EnumChildWindows
+    /// walks them); the value is how many there are.
+    pub const CHILDREN: u64 = 7;
 }
 
 /// [`TEXT`] selectors. The text is UTF-16; user32 converts for ANSI.
@@ -309,8 +394,10 @@ pub mod pos {
     pub const MOVE: u64 = 64;
     /// DefWindowProc sends WM_SIZE.
     pub const SIZE: u64 = 128;
-    /// SetWindowPos's source: a program (0), the compositor (1).
+    /// SetWindowPos's source bits: a program (0), the compositor (1),
+    /// ShowWindow (2).
     pub const FROM_COMPOSITOR: u64 = 1;
+    pub const FROM_SHOW: u64 = 2;
 }
 
 /// ShowWindow's plan bits ([`SHOW_PLAN`]).
@@ -348,6 +435,13 @@ pub mod private {
     /// The compositor resized the window: a size only, as [`GEOMETRY`]'s
     /// (the host reads the size again when user32 does it).
     pub const SIZE: u32 = 0x7FFF_0006;
+    /// M9 Task 26 (D367): the user focused this toplevel natively; it
+    /// becomes the foreground window (SetForegroundWindow without the lock,
+    /// or its last active popup when it is disabled).
+    pub const FOREGROUND: u32 = 0x7FFF_0007;
+    /// Send the steps of plan wParam (activation work the host made, such
+    /// as the foreground leaving the process).
+    pub const PLAN: u32 = 0x7FFF_0008;
     /// The first private message number.
     pub const FIRST: u32 = 0x7FFF_0000;
 }

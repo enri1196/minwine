@@ -4,6 +4,7 @@
 //! exception policies.
 #![no_std]
 #![allow(non_snake_case)]
+mod focus;
 mod geometry;
 mod imports;
 mod proc;
@@ -338,6 +339,10 @@ pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
     if call_e(op::LONG, &[hwnd, (-16i64) as u64, 0, 0, 4, 0]).0 & 0x1000_0000 != 0 {
         geometry::set_window_pos(hwnd, 0, 0, 0, 0, 0, 0x97, 0);
     }
+    // Activation leaves the window before its WM_DESTROY (M9 Task 26, run
+    // r3 act-destroy-active-trace); a focused child gives the focus to its
+    // parent.
+    focus::plan_of(nt_types::window::focus::LEAVE, hwnd, 0);
     let _ = notify(hwnd, 0x02, 0, 0);
     let _ = notify(hwnd, 0x82, 0, 0);
     call(op::DESTROY_DONE, &[hwnd]);
@@ -382,6 +387,12 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             0
         }
         0x13 => 1,
+        // WM_CANCELMODE releases the window's capture (M9 Task 26, run r3
+        // cap-disable-capture-trace).
+        0x1F => {
+            focus::cancel_mode(hwnd);
+            0
+        }
         _ => call(op::DEFAULT, &[hwnd, u64::from(message), wparam, lparam]),
     }
 }

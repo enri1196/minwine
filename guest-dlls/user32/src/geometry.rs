@@ -347,6 +347,8 @@ pub extern "system" fn IsZoomed(hwnd: u64) -> u32 {
 /// as Windows does (run r2, defer-trace).
 struct Pos {
     hwnd: u64,
+    /// Another thread's window: the call was sent to it.
+    remote: bool,
     wp: [u64; 5],
     params: [u64; 7],
     mm: [u64; 5],
@@ -356,7 +358,7 @@ struct Pos {
 
 impl Pos {
     fn new(hwnd: u64) -> Pos {
-        Pos { hwnd, wp: [0; 5], params: [0; 7], mm: [0; 5], calc: 0, committed: 0 }
+        Pos { hwnd, remote: false, wp: [0; 5], params: [0; 7], mm: [0; 5], calc: 0, committed: 0 }
     }
     fn wp(&mut self) -> u64 {
         ptr::addr_of(&mut self.wp)
@@ -393,6 +395,7 @@ impl Pos {
             let mut args =
                 [after, x as i64 as u64, y as i64 as u64, cx as i64 as u64, cy as i64 as u64, u64::from(flags)];
             let r = crate::SendMessageW(self.hwnd, private::SETPOS, 0, ptr::addr_of(&mut args));
+            self.remote = true;
             return if r != 0 { Some(false) } else { None };
         }
         if bits & pos::CHANGING != 0 {
@@ -442,12 +445,25 @@ impl Pos {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn set_window_pos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy: i32, flags: u32, source: u64) -> u32 {
     let mut p = Pos::new(hwnd);
-    match p.prepare(after, x, y, cx, cy, flags, source) {
+    let r = p.prepare(after, x, y, cx, cy, flags, source);
+    if p.remote {
+        return u32::from(r.is_some());
+    }
+    match r {
         None => 0,
-        Some(false) => 1,
-        Some(true) => {
-            p.commit();
-            p.changed();
+        Some(changes) => {
+            // The activation comes after WM_WINDOWPOSCHANGING (and
+            // WM_NCCALCSIZE), before the window is painted and told
+            // (M9 Task 26, run r3 act-show-a-trace, act-restore-trace).
+            let now_flags = if changes { ptr::read_u32(p.wp() + 32) } else { flags };
+            crate::focus::plan_of(nt_types::window::focus::POS_ACTIVATE, hwnd, u64::from(now_flags));
+            if changes {
+                p.commit();
+                p.changed();
+                // A window hidden (or minimized) hands the activation on
+                // (run r3 act-hide-active-trace, act-minimize-active-trace).
+                crate::focus::plan_of(nt_types::window::focus::LEAVE, hwnd, 1);
+            }
             1
         }
     }
@@ -525,8 +541,20 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
     if bits & show::SHOWWINDOW != 0 {
         notify(hwnd, WM_SHOWWINDOW, u64::from(bits & show::VISIBLE != 0), 0);
     }
+    // Minimizing: the focus leaves first (M9 Task 26, run r3
+    // act-minimize-active-trace).
+    let minimizing = matches!(cmd, 2 | 6 | 7 | 11 | SW_CREATE_MINIMIZE);
+    if bits & show::SETPOS != 0 && minimizing {
+        crate::focus::plan_of(nt_types::window::focus::DROP_FOCUS, hwnd, 0);
+    }
     if bits & show::SETPOS != 0 {
-        set_window_pos(hwnd, 0, r[1] as i32, r[2] as i32, r[3] as i32, r[4] as i32, r[5] as u32, source);
+        let src = source | pos::FROM_SHOW;
+        set_window_pos(hwnd, 0, r[1] as i32, r[2] as i32, r[3] as i32, r[4] as i32, r[5] as u32, src);
+    }
+    // Restored from minimized: the focus and WM_ACTIVATE again (run r3
+    // act-restore-trace).
+    if bits & show::QUERYOPEN != 0 && bits & show::SETPOS != 0 {
+        crate::focus::plan_of(nt_types::window::focus::RESTORED, hwnd, 0);
     }
     old as u32
 }
@@ -739,6 +767,11 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
                 _ => 9,
             };
             u64::from(show_window(hwnd, cmd, pos::FROM_COMPOSITOR))
+        }
+        private::FOREGROUND => crate::focus::native_foreground(hwnd),
+        private::PLAN => {
+            crate::focus::send_steps(wp);
+            0
         }
         private::SETPOS => {
             let v = |k: u64| ptr::read_u64(lp + 8 * k);

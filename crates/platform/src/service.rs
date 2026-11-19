@@ -320,7 +320,7 @@ impl<B: Backend> Owner<B> {
                 // A window shown presents its whole frame (after SDL's
                 // show, which waits for the compositor's configure).
                 let shown = match &command {
-                    Command::Window(crate::video::Command::Show { id, visible: true }) => Some(*id),
+                    Command::Window(crate::video::Command::Show { id, visible: true, .. }) => Some(*id),
                     _ => None,
                 };
                 let payload = match command {
@@ -580,7 +580,7 @@ mod tests {
         let f = frame.clone();
         let p = presents.clone();
         let worker = std::thread::spawn(move || {
-            let show = crate::video::Command::Show { id: 7, visible: true };
+            let show = crate::video::Command::Show { id: 7, visible: true, activate: true };
             cc.submit(cc.generation(), Command::Window(show)).unwrap().wait(Duration::from_secs(2)).unwrap();
             // Two changes before the owner looks: one present of their union.
             lock(&f).mark([0, 0, 1, 1]);

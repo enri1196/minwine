@@ -1898,6 +1898,73 @@ Guest-visible details:
 - **SetClassLongPtr(GCLP_MENUNAME)** passes a process-heap copy of a menu
   name string, which the class keeps.
 
+## M9 activation, focus, capture and window relations (D366, D367)
+
+M9 Task 26 appends operations 94 and 95 to the window bridge (call 83,
+`nt_types::window`), two private messages, a ShowWindow source bit and a
+query selector, and widens the platform service's window commands.
+
+| op | function | arguments |
+|---|---|---|
+| 94 | activation, focus and capture | selector (`nt_types::window::focus`), then its arguments |
+| 95 | the window tree | HWND, selector (`nt_types::window::relation`), then its arguments |
+| 90 | GetDlgCtrlID | HWND, `query::CONTROL_ID` (6) |
+
+Operation 94's selectors: 0 to 3 read the calling thread's active, focus
+and capture windows and the process's foreground window; 4 SetActiveWindow,
+5 SetFocus and 13 SetCapture take `[hwnd, plan*]` and answer the previous
+window; 6 SetForegroundWindow takes `[hwnd, plan*, forced]` and answers
+TRUE or FALSE; 14 ReleaseCapture and 16 DefWindowProc's WM_CANCELMODE take
+`[plan*]` and `[hwnd, plan*]`; 7 (a SetWindowPos's activation, `[hwnd,
+flags]`), 8 (`[hwnd, after_pos]`: hidden, minimized or destroyed), 9 (the
+focus leaves a window: minimizing, disabling) and 10 (restored from
+minimized) answer a plan id; 11 NEXT (`[plan, record*, WINDOWPOS*]`) hands
+out a plan's next step; 12 ZORDER (`[hwnd, nested]`) makes a z-order
+step's move and answers 1 when the order changed; 15 AttachThreadInput
+(`[from, to, attach]`).
+
+Operation 95's selectors: 0 GetWindow (`[cmd]`), 1 GetAncestor
+(`[flags]`), 2 IsChild (`[child]`), 3 GetLastActivePopup, 4 the top-level
+windows of a thread or, for 0, of the process (`[thread, out*, capacity]`,
+eight bytes each; the value is how many there are), 5 WindowFromPoint
+(`[x, y]` in the caller's view), 6 ChildWindowFromPointEx (`[x, y,
+flags]` in client coordinates), 7 the direct children in z-order (`[out*,
+capacity]`).
+
+Guest-visible details:
+
+- **A plan** is the messages Windows sends for an activation, focus or
+  capture change, in native run r3's order (D367). The host changes the
+  state when it makes the plan; user32 sends the steps one at a time with
+  SendMessage, each to its window's thread. A step's record: slot 0 is
+  `STEP_SEND` (1; slots 1 to 4 hwnd, message, wParam, lParam) or
+  `STEP_ZTOP` (2; slot 1 hwnd, slot 5 nested): WM_WINDOWPOSCHANGING with
+  SWP_NOSIZE | SWP_NOMOVE and a zero rectangle, operation 94 selector 12,
+  then WM_WINDOWPOSCHANGED with flags 0x1803 when the order changed. A
+  plan of an input state ends when a newer change of that state was made
+  while it was being sent.
+- **The last error** is 0 after a call that ran an activation or focus
+  plan; capture changes leave it alone (run r3).
+- **Private messages** `0x7FFF0007` (the compositor focused this toplevel:
+  SetForegroundWindow without the foreground lock, or the window's last
+  active popup when it is disabled) and `0x7FFF0008` (send plan wParam,
+  made by the host when the native focus left the process).
+- **SetWindowPos's source** (operation 77's ninth argument and
+  ShowWindow's SetWindowPos) is a bit set: 1 the compositor, 2 ShowWindow.
+  A top-level window's z-order move (HWND_TOP, HWND_BOTTOM, HWND_TOPMOST,
+  HWND_NOTOPMOST or a window) is a change of its own; a window minimized
+  goes to the bottom.
+- **The platform service** (D220) gains `Raise` (SDL_RaiseWindow) and
+  `Attention` (SDL_FlashWindow until focused) window commands, an
+  `activate` flag on `Show` (SDL's ACTIVATE_WHEN_SHOWN hint for that
+  show), and a `Focus(id, gained)` window event from SDL's keyboard focus
+  events.
+- **CreateWindowEx** takes an owner (a top-level window named as the
+  parent of a window without WS_CHILD; a child named as owner gives its
+  root); WS_CHILD without a parent is ERROR_TLW_WITH_WSCHILD (1406), and
+  child windows are still refused with ERROR_NOT_SUPPORTED until Task 26's
+  child-window model lands.
+
 ## M9 timer follow-up calls (D345, D346)
 
 Appended calls **139 `NtQueryTimer(TimerHandle, TimerInformationClass,

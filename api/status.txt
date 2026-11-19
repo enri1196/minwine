@@ -2857,11 +2857,11 @@ shcore.dll SetProcessDpiAwareness                   partial  tests=conformance:m
 # M9 Task 04 follow-up (D344): window state, text, parents and class longs;
 # rules from native probe runs r1/r2 of m9_wnd_state_probe.
 user32.dll IsWindow                                 partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # this process's windows; a 32-bit-truncated HWND is not a window here (D344)
-user32.dll IsWindowVisible                          partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # the window's own WS_VISIBLE: no parent or owner exists yet (Task 26)
+user32.dll IsWindowVisible                          partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # WS_VISIBLE of the window and its ancestors (D366); no child windows yet
 user32.dll IsWindowEnabled                          tested   tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows,nt_layer::windows
-user32.dll EnableWindow                             partial  tests=conformance:m9_wnd_state,nt_layer::windows   # WM_CANCELMODE, WS_DISABLED, WM_ENABLE as Windows; no focus to move (Task 26)
+user32.dll EnableWindow                             partial  tests=conformance:m9_wnd_state,nt_layer::windows,nt_layer::focus   # WM_CANCELMODE, the focus leaving (D367), WS_DISABLED, WM_ENABLE
 user32.dll GetWindowThreadProcessId                 partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # the desktop window gives 0 and process 0 (D344)
-user32.dll GetParent                                partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # no child or owned windows exist yet: 0 (Task 26)
+user32.dll GetParent                                partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows,nt_layer::focus   # the owner of a WS_POPUP window (D366); no child windows yet
 user32.dll SetParent                                partial  tests=conformance:m9_wnd_state,runtime::dispatch::tests::windows   # to the desktop only, with no hide and show; a real parent is ERROR_INVALID_PARAMETER (D344, Task 26)
 user32.dll GetWindowTextW                           tested   tests=conformance:m9_wnd_state,nt_layer::windows
 user32.dll SetWindowTextW                           tested   tests=conformance:m9_wnd_state,nt_layer::windows
@@ -2873,6 +2873,35 @@ user32.dll SetClassLongW                            partial  tests=conformance:m
 user32.dll SetClassLongPtrW                         partial  tests=conformance:m9_wnd_state,nt_layer::windows   # cursor and icon values must be 0 (Task 26); a menu name copy is kept for the process
 user32.dll SetClassLongA                            partial  tests=nt_layer::windows   # post-M9 row; as SetClassLongW in the ANSI character set
 user32.dll SetClassLongPtrA                         partial  tests=conformance:m9_wnd_state,nt_layer::windows   # post-M9 row; as SetClassLongPtrW
+
+# M9 Task 26 (D366, D367): activation, focus, capture and window relations;
+# rules from native probe run r3 of m9_focus_probe. Child windows come later
+# in Task 26: until then the relations see top-level and owned windows only.
+user32.dll GetActiveWindow                          tested   tests=nt_layer::focus
+user32.dll GetFocus                                 tested   tests=nt_layer::focus
+user32.dll GetCapture                               tested   tests=nt_layer::focus
+user32.dll GetForegroundWindow                      partial  tests=nt_layer::focus   # 0 while another client holds the native focus (D367)
+user32.dll SetActiveWindow                          tested   tests=nt_layer::focus
+user32.dll SetFocus                                 partial  tests=nt_layer::focus   # no child windows yet (Task 26)
+user32.dll SetCapture                               partial  tests=nt_layer::focus   # recorded only: mouse routing is Task 28's (D365)
+user32.dll ReleaseCapture                           tested   tests=nt_layer::focus
+user32.dll SetForegroundWindow                      partial  tests=nt_layer::focus   # refused, asking for attention, without the native focus (D367)
+user32.dll AttachThreadInput                        tested   tests=nt_layer::focus
+user32.dll AllowSetForegroundWindow                 partial  tests=nt_layer::focus   # post-M9 row; TRUE: no other process to allow (D367)
+user32.dll LockSetForegroundWindow                  partial  tests=nt_layer::focus   # post-M9 row; TRUE, in-process meaning only (D367)
+user32.dll BringWindowToTop                         partial  tests=nt_layer::focus   # post-M9 row; SetWindowPos(HWND_TOP) with activation
+user32.dll GetWindow                                partial  tests=nt_layer::focus   # post-M9 row; no child windows yet (Task 26)
+user32.dll GetTopWindow                             partial  tests=nt_layer::focus   # post-M9 row; no child windows yet (Task 26)
+user32.dll GetAncestor                              partial  tests=nt_layer::focus   # post-M9 row; no child windows yet (Task 26)
+user32.dll IsChild                                  partial  tests=nt_layer::focus   # post-M9 row; no child windows yet (Task 26)
+user32.dll GetLastActivePopup                       partial  tests=nt_layer::focus   # post-M9 row
+user32.dll GetDlgCtrlID                             partial  tests=nt_layer::focus   # post-M9 row; no child windows yet (Task 26)
+user32.dll EnumWindows                              partial  tests=nt_layer::focus   # post-M9 row; this process's windows (D334)
+user32.dll EnumThreadWindows                        partial  tests=nt_layer::focus   # post-M9 row
+user32.dll EnumChildWindows                         partial  tests=nt_layer::focus   # post-M9 row; no child windows yet (Task 26)
+user32.dll WindowFromPoint                          partial  tests=nt_layer::focus   # post-M9 row; this process's top-level windows (D366)
+user32.dll ChildWindowFromPoint                     partial  tests=nt_layer::focus   # post-M9 row; no child windows yet (Task 26)
+user32.dll ChildWindowFromPointEx                   partial  tests=nt_layer::focus   # post-M9 row; no child windows yet (Task 26)
 
 # M9 Task 08 follow-up (D345, D346): the timer rows Task 08 left; rules from native timer probe runs r1-r4.
 ntdll.dll NtQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # TimerBasicInformation only; an unarmed timer's RemainingTime is minus the monotonic clock, Windows' minus its interrupt time (D345)

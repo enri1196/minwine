@@ -35,8 +35,7 @@ pub extern "system" fn IsWindowEnabled(hwnd: u64) -> u32 {
 
 /// EnableWindow: WM_CANCELMODE before any disabling, the style change and
 /// WM_ENABLE only when the state changes (run r1 enable-*); the value is
-/// nonzero if the window was disabled. Disabling the focus window does not
-/// move the focus: minwine has no focus yet (Task 26).
+/// nonzero if the window was disabled.
 #[unsafe(no_mangle)]
 pub extern "system" fn EnableWindow(hwnd: u64, enable: u32) -> u32 {
     let (enabled, e) = call_e(op::QUERY, &[hwnd, q::ENABLED]);
@@ -53,6 +52,11 @@ pub extern "system" fn EnableWindow(hwnd: u64, enable: u32) -> u32 {
     let enable = enable != 0;
     if !enable {
         SendMessageW(hwnd, WM_CANCELMODE, 0, 0);
+        // The focus leaves a window being disabled and its descendants;
+        // the activation stays (M9 Task 26, run r3 act-disable-focus-trace).
+        if !was_disabled {
+            crate::focus::plan_of(nt_types::window::focus::DROP_FOCUS, hwnd, 0);
+        }
     }
     if enable == was_disabled {
         let (_, e) = call_e(op::ENABLE, &[hwnd, u64::from(enable)]);

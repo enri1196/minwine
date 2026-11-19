@@ -188,10 +188,17 @@ impl Owner {
         Ok(())
     }
     /// Show or hide. Showing presents nothing itself: the platform owner
-    /// presents the window's frame right after (M9 Task 24, D337).
-    pub fn show_window(&mut self, id: u64, show: bool) -> Result<(), String> {
+    /// presents the window's frame right after (M9 Task 24, D337). A show
+    /// activates the window only when Windows' show does (M9 Task 26,
+    /// D367: SDL's ACTIVATE_WHEN_SHOWN hint, set for this show).
+    pub fn show_window(&mut self, id: u64, show: bool, activate: bool) -> Result<(), String> {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
         if show {
+            let v = if activate { c"1" } else { c"0" };
+            // SAFETY: static NUL-terminated hint name and value; SDL copies them.
+            if !unsafe { SDL_SetHint(sdl3_sys::hints::SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, v.as_ptr()) } {
+                return Err(last_error());
+            }
             // SAFETY: live SDL window, current original-main owner.
             if unsafe { sdl3_sys::video::SDL_ShowWindow(p) } { Ok(()) } else { Err(last_error()) }
         } else {
@@ -312,6 +319,30 @@ impl Owner {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
         // SAFETY: live SDL window, current original-main owner.
         if unsafe { sdl3_sys::video::SDL_SetWindowSize(p, width.max(1), height.max(1)) } {
+            Ok(())
+        } else {
+            Err(last_error())
+        }
+    }
+
+    /// Ask the compositor to raise and focus window `id` (M9 Task 26, D367):
+    /// SDL asks with an xdg-activation token carrying the last input serial;
+    /// the compositor may refuse without telling, and a grant shows as a
+    /// focus event.
+    pub fn raise_window(&mut self, id: u64) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current original-main owner.
+        if unsafe { sdl3_sys::video::SDL_RaiseWindow(p) } { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Ask for the user's attention for window `id` (D367: Windows flashes
+    /// the taskbar button of a window refused the foreground); SDL's Wayland
+    /// backend asks with an xdg-activation token without a serial, which
+    /// compositors show as urgency.
+    pub fn flash_window(&mut self, id: u64) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current original-main owner.
+        if unsafe { sdl3_sys::video::SDL_FlashWindow(p, sdl3_sys::video::SDL_FLASH_UNTIL_FOCUSED) } {
             Ok(())
         } else {
             Err(last_error())
@@ -491,6 +522,8 @@ impl Owner {
                     || kind == SDL_EVENT_WINDOW_MINIMIZED.0
                     || kind == SDL_EVENT_WINDOW_MAXIMIZED.0
                     || kind == SDL_EVENT_WINDOW_RESTORED.0
+                    || kind == SDL_EVENT_WINDOW_FOCUS_GAINED.0
+                    || kind == SDL_EVENT_WINDOW_FOCUS_LOST.0
                 {
                     // SAFETY: the type above identifies an SDL_WindowEvent variant.
                     let w = unsafe { event.window };
@@ -520,6 +553,10 @@ impl Owner {
                             self.events.push(WindowEvent::State(id, 2));
                         } else if kind == SDL_EVENT_WINDOW_RESTORED.0 {
                             self.events.push(WindowEvent::State(id, 0));
+                        } else if kind == SDL_EVENT_WINDOW_FOCUS_GAINED.0 {
+                            self.events.push(WindowEvent::Focus(id, true));
+                        } else if kind == SDL_EVENT_WINDOW_FOCUS_LOST.0 {
+                            self.events.push(WindowEvent::Focus(id, false));
                         } else {
                             // Exposed: the platform presents the window's
                             // frame again.
@@ -572,6 +609,9 @@ pub enum WindowEvent {
     State(u64, u32),
     /// A display was added, removed, moved or changed: the list now.
     Displays(Vec<DisplayInfo>),
+    /// The window got (true) or lost the keyboard focus (`wl_keyboard`
+    /// enter and leave, M9 Task 26, D367).
+    Focus(u64, bool),
 }
 
 /// One display as SDL describes it (owned, no SDL pointer).

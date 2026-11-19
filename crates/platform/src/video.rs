@@ -38,9 +38,20 @@ pub enum Command {
     },
     /// Every display ([`decode_displays`]).
     Displays,
+    /// Show or hide; a show activates the window only with `activate`
+    /// (M9 Task 26, D367).
     Show {
         id: u64,
         visible: bool,
+        activate: bool,
+    },
+    /// Ask the compositor to raise and focus the window (D367).
+    Raise {
+        id: u64,
+    },
+    /// Ask for the user's attention (D367's foreground lock).
+    Attention {
+        id: u64,
     },
     Destroy {
         id: u64,
@@ -70,7 +81,9 @@ impl Command {
                 return Ok([d as i32, scale as i32, w, h, pw, ph, st].iter().flat_map(|v| v.to_le_bytes()).collect());
             }
             Self::Displays => return Ok(encode_displays(&owner.displays()?)),
-            Self::Show { id, visible } => owner.show_window(id, visible)?,
+            Self::Show { id, visible, activate } => owner.show_window(id, visible, activate)?,
+            Self::Raise { id } => owner.raise_window(id)?,
+            Self::Attention { id } => owner.flash_window(id)?,
             Self::Destroy { id } => owner.destroy_window(id),
             Self::Title { id, title } => owner.set_title(id, &title)?,
             Self::Display => {

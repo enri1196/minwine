@@ -594,6 +594,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     }
 }
 
+mod focus;
 mod geometry;
 mod paint;
 mod windows;

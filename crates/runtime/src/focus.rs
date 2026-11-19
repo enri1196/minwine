@@ -1,0 +1,401 @@
+//! Activation, focus, capture and the window tree (M9 Task 26, D366,
+//! D367) behind the private window bridge.
+//!
+//! The state and its rules are nt-layer's (`Desktop::input`,
+//! `nt_layer::focus`); this adapter reads and writes the guest's
+//! arguments, hands user32 the plans' steps and keeps the native side in
+//! step: a logical foreground change while the process holds the native
+//! focus asks the compositor to raise the window, a refused one asks for
+//! attention (D367).
+
+use crate::{Runtime, dispatch::lock, geometry::DESKTOP_HWND, vm::Host};
+use guest_mem::GuestMemoryExt;
+use nt_layer::focus::{Foreground, Step};
+use nt_layer::windows::Desktop;
+use nt_types::window::{self as op, focus as sel, record as rec, relation as rel};
+use platform::video::Command as Video;
+
+type R = std::result::Result<u64, u32>;
+
+const BAD_POINTER: u32 = 998;
+const INVALID_PARAMETER: u32 = 87;
+const SWP_NOZORDER: u32 = 0x4;
+const SWP_NOACTIVATE: u32 = 0x10;
+const SWP_HIDEWINDOW: u32 = 0x80;
+/// GetAncestor's flags.
+const GA_PARENT: u64 = 1;
+const GA_ROOT: u64 = 2;
+const GA_ROOTOWNER: u64 = 3;
+/// ChildWindowFromPointEx's flags.
+const CWP_SKIPINVISIBLE: u64 = 1;
+const CWP_SKIPDISABLED: u64 = 2;
+const CWP_SKIPTRANSPARENT: u64 = 4;
+const WS_EX_TRANSPARENT: u32 = 0x20;
+
+impl<H: Host> Runtime<H> {
+    /// The Task 26 operations; `None` for another operation.
+    pub(crate) fn focus_call(&self, operation: u32, a: [u64; 12]) -> Option<R> {
+        match operation {
+            op::FOCUS => Some(self.focus_op(a)),
+            op::RELATION => Some(self.relation_op(a)),
+            _ => None,
+        }
+    }
+
+    fn write_u64(&self, at: u64, v: u64) -> std::result::Result<(), u32> {
+        self.mem.write(at, &v.to_le_bytes()).map_err(|_| BAD_POINTER)
+    }
+
+    /// A plan's id for user32 (written before the state is used, so a bad
+    /// pointer changes nothing).
+    fn give_plan(&self, at: u64, plan: u64) -> std::result::Result<(), u32> {
+        if at != 0 { self.write_u64(at, plan) } else { Ok(()) }
+    }
+
+    fn focus_op(&self, a: [u64; 12]) -> R {
+        let tid = self.tid();
+        // The plan pointer, checked before anything changes.
+        let check = |at: u64| -> std::result::Result<(), u32> {
+            if at != 0 {
+                self.mem.read_u64(at).map_err(|_| BAD_POINTER)?;
+            }
+            Ok(())
+        };
+        match a[0] {
+            sel::GET_ACTIVE | sel::GET_FOCUS | sel::GET_CAPTURE => {
+                let s = lock(&self.windows).input.state(tid);
+                Ok(match a[0] {
+                    sel::GET_ACTIVE => s.active,
+                    sel::GET_FOCUS => s.focus,
+                    _ => s.capture,
+                })
+            }
+            sel::GET_FOREGROUND => Ok(lock(&self.windows).input.foreground_window()),
+            sel::SET_ACTIVE | sel::SET_FOCUS | sel::SET_CAPTURE => {
+                let (hwnd, at) = (a[1], a[2]);
+                check(at)?;
+                // The desktop window: SetActiveWindow and SetCapture do
+                // nothing, SetFocus is ERROR_ACCESS_DENIED (run r3
+                // act-setactive-desktop, act-setfocus-desktop, cap-set-desktop).
+                if hwnd == DESKTOP_HWND {
+                    return if a[0] == sel::SET_FOCUS { Err(5) } else { Ok(0) };
+                }
+                let (prev, plan) = {
+                    let mut ui = lock(&self.windows);
+                    let Desktop { windows, input, .. } = &mut *ui;
+                    match a[0] {
+                        sel::SET_ACTIVE => input.set_active(windows, tid, hwnd)?,
+                        sel::SET_FOCUS => input.set_focus(windows, tid, hwnd)?,
+                        _ => input.set_capture(windows, tid, hwnd)?,
+                    }
+                };
+                self.give_plan(at, plan)?;
+                self.after_change();
+                Ok(prev)
+            }
+            sel::SET_FOREGROUND => {
+                let (hwnd, at, forced) = (a[1], a[2], a[3] != 0);
+                check(at)?;
+                let (r, plan) = {
+                    let mut ui = lock(&self.windows);
+                    let Desktop { windows, input, .. } = &mut *ui;
+                    input.set_foreground(windows, hwnd, forced)?
+                };
+                self.give_plan(at, plan)?;
+                if r == Foreground::Refused {
+                    // D367's foreground lock: attention instead, as Windows
+                    // flashes the taskbar button.
+                    let root = lock(&self.windows).windows.root(hwnd).unwrap_or(hwnd);
+                    self.restriction("foreground-denied", "policy", "the process does not hold the native focus");
+                    if !self.video(Video::Attention { id: root }) {
+                        self.log(&format!("SDL attention for {root:#x} failed"));
+                    }
+                    return Ok(0);
+                }
+                self.after_change();
+                Ok(1)
+            }
+            sel::POS_ACTIVATE => {
+                let (hwnd, flags) = (a[1], a[2] as u32);
+                if flags & (SWP_NOACTIVATE | SWP_HIDEWINDOW) != 0 {
+                    return Ok(0);
+                }
+                let plan = {
+                    let mut ui = lock(&self.windows);
+                    let Desktop { windows, input, .. } = &mut *ui;
+                    let ok = windows.get(hwnd).is_ok_and(|w| {
+                        let pending = w.geo.pending;
+                        let visible = w.visible || pending.is_some_and(|p| p.flags & 0x40 != 0);
+                        let minimizing = pending.and_then(|p| p.state) == Some(nt_layer::windows::ShowState::Minimized)
+                            || (w.geo.state == nt_layer::windows::ShowState::Minimized
+                                && pending.is_none_or(|p| p.state.is_none()));
+                        visible && !minimizing && w.owner.tid == tid
+                    });
+                    if !ok {
+                        return Ok(0);
+                    }
+                    input.pos_activate(windows, hwnd, flags & SWP_NOZORDER == 0)
+                };
+                self.after_change();
+                Ok(plan)
+            }
+            sel::LEAVE | sel::DROP_FOCUS | sel::RESTORED => {
+                let hwnd = a[1];
+                let plan = {
+                    let mut ui = lock(&self.windows);
+                    let Desktop { windows, input, .. } = &mut *ui;
+                    // LEAVE with a[2] set comes after every SetWindowPos:
+                    // only a window now hidden or minimized hands on.
+                    let gone = windows.get(hwnd).is_ok_and(|w| {
+                        !w.visible
+                            || w.geo.state == nt_layer::windows::ShowState::Minimized
+                            || w.phase == nt_layer::windows::Phase::Destroying
+                    });
+                    match a[0] {
+                        sel::LEAVE if a[2] != 0 && !gone => 0,
+                        sel::LEAVE => input.leave(windows, hwnd),
+                        sel::DROP_FOCUS => input.drop_focus(windows, hwnd),
+                        _ => input.restored(windows, hwnd),
+                    }
+                };
+                self.after_change();
+                Ok(plan)
+            }
+            sel::NEXT => {
+                let (plan, record, wpos) = (a[1], a[2], a[3]);
+                let step = lock(&self.windows).input.next(plan);
+                let Some(step) = step else { return Ok(0) };
+                let mut v = [0u64; 8];
+                match step {
+                    Step::Send { hwnd, msg, wp, lp } => {
+                        v[0] = sel::STEP_SEND;
+                        v[1] = hwnd;
+                        v[2] = u64::from(msg);
+                        v[3] = wp;
+                        v[4] = lp;
+                    }
+                    Step::ZTop { hwnd, nested } => {
+                        v[0] = sel::STEP_ZTOP;
+                        v[1] = hwnd;
+                        v[5] = u64::from(nested);
+                        // WM_WINDOWPOSCHANGING(SWP_NOSIZE | SWP_NOMOVE),
+                        // HWND_TOP, with a zero rectangle (Task 25 run r2,
+                        // show-trace-overlapped: poschanging:0,0,0,0 swp:3).
+                        let mut b = [0u8; 40];
+                        b[..8].copy_from_slice(&hwnd.to_le_bytes());
+                        b[32..36].copy_from_slice(&3u32.to_le_bytes());
+                        self.mem.write(wpos, &b).map_err(|_| BAD_POINTER)?;
+                    }
+                }
+                let mut b = [0u8; rec::SIZE];
+                for (slot, x) in b.chunks_exact_mut(8).zip(v) {
+                    slot.copy_from_slice(&x.to_le_bytes());
+                }
+                self.mem.write(record, &b).map_err(|_| BAD_POINTER)?;
+                Ok(1)
+            }
+            sel::ZORDER => {
+                let (hwnd, nested) = (a[1], a[2] != 0);
+                if nested {
+                    return Ok(0);
+                }
+                Ok(u64::from(lock(&self.windows).windows.bring_to_top(hwnd)))
+            }
+            sel::RELEASE_CAPTURE | sel::CANCEL_MODE => {
+                let (hwnd, at) = if a[0] == sel::RELEASE_CAPTURE { (0, a[1]) } else { (a[1], a[2]) };
+                check(at)?;
+                let plan = {
+                    let mut ui = lock(&self.windows);
+                    let Desktop { windows, input, .. } = &mut *ui;
+                    // WM_CANCELMODE releases only that window's capture.
+                    if hwnd != 0 && input.state(tid).capture != hwnd {
+                        0
+                    } else {
+                        input.set_capture(windows, tid, 0)?.1
+                    }
+                };
+                self.give_plan(at, plan)?;
+                Ok(1)
+            }
+            sel::ATTACH => {
+                let (from, to, on) = (a[1] as u32, a[2] as u32, a[3] != 0);
+                let mut ui = lock(&self.windows);
+                let Desktop { input, queues, .. } = &mut *ui;
+                input.attach(from, to, on, |t| queues.has(t))?;
+                Ok(1)
+            }
+            _ => Err(INVALID_PARAMETER),
+        }
+    }
+
+    /// After a logical change: while the process holds the native focus, a
+    /// new foreground window's toplevel is asked to be raised (an
+    /// xdg-activation request through SDL, D367); the compositor's answer
+    /// comes back as a focus event, or never.
+    fn after_change(&self) {
+        let now = self.time().interrupt_time() / 10_000;
+        let (fg, asked) = {
+            let mut ui = lock(&self.windows);
+            let fg = ui.input.foreground_window();
+            let asked = ui.input.native && fg != 0 && fg != ui.input.native_window;
+            if asked {
+                ui.input.native_window = fg;
+                ui.input.asked_focus(fg, now);
+            }
+            (fg, asked)
+        };
+        if asked && !self.video(Video::Raise { id: fg }) {
+            self.log(&format!("SDL raise of {fg:#x} failed"));
+        }
+    }
+
+    /// A restriction met at run time (D376), logged once per process and kind.
+    pub(crate) fn restriction(&self, row: &str, category: &str, detail: &str) {
+        let first = lock(&self.windows).input.note_restriction(row);
+        if first {
+            self.log(&format!("restriction {row} {category}: {detail}"));
+        }
+    }
+
+    fn relation_op(&self, a: [u64; 12]) -> R {
+        let (hwnd, which) = (a[0], a[1]);
+        let tid = self.tid();
+        match which {
+            rel::GET_WINDOW => {
+                let ui = lock(&self.windows);
+                if hwnd == DESKTOP_HWND {
+                    // The desktop window's child is the topmost top-level window.
+                    return Ok(if a[2] == 5 { ui.windows.top_level().first().copied().unwrap_or(0) } else { 0 });
+                }
+                Ok(ui.windows.get_window(hwnd, a[2] as u32)?)
+            }
+            rel::ANCESTOR => {
+                if a[2] == 0 || a[2] > GA_ROOTOWNER {
+                    return Err(INVALID_PARAMETER);
+                }
+                if hwnd == DESKTOP_HWND {
+                    return Ok(0);
+                }
+                let ui = lock(&self.windows);
+                let w = ui.windows.get(hwnd)?;
+                Ok(match a[2] {
+                    GA_PARENT => {
+                        if w.parent != 0 {
+                            w.parent
+                        } else {
+                            DESKTOP_HWND
+                        }
+                    }
+                    GA_ROOT => ui.windows.root(hwnd)?,
+                    _ => ui.windows.root_owner(hwnd)?,
+                })
+            }
+            rel::IS_CHILD => {
+                let ui = lock(&self.windows);
+                if hwnd != DESKTOP_HWND {
+                    ui.windows.get(hwnd)?;
+                }
+                if a[2] != DESKTOP_HWND {
+                    ui.windows.get(a[2])?;
+                }
+                Ok(u64::from(ui.windows.is_child(hwnd, a[2])))
+            }
+            rel::LAST_POPUP => Ok(lock(&self.windows).windows.last_active_popup(hwnd)?),
+            rel::TOP_LEVEL | rel::CHILDREN => {
+                let (list, out, cap) = {
+                    let ui = lock(&self.windows);
+                    if which == rel::CHILDREN {
+                        let l = if hwnd == DESKTOP_HWND {
+                            ui.windows.top_level()
+                        } else {
+                            ui.windows.get(hwnd)?.children.clone()
+                        };
+                        (l, a[2], a[3])
+                    } else {
+                        let t = a[2] as u32;
+                        if t != 0 && !ui.queues.has(t) && ui.windows.thread_top_level(t).is_empty() {
+                            return Err(INVALID_PARAMETER);
+                        }
+                        let l = if t == 0 { ui.windows.top_level() } else { ui.windows.thread_top_level(t) };
+                        (l, a[3], a[4])
+                    }
+                };
+                let n = list.len().min(cap as usize);
+                let b: Vec<u8> = list[..n].iter().flat_map(|h| h.to_le_bytes()).collect();
+                if n > 0 {
+                    self.mem.write(out, &b).map_err(|_| BAD_POINTER)?;
+                }
+                Ok(list.len() as u64)
+            }
+            rel::FROM_POINT => self.window_from_point(tid, a[2] as i32, a[3] as i32),
+            rel::CHILD_FROM_POINT => self.child_from_point(tid, hwnd, a[2] as i32, a[3] as i32, a[4]),
+            _ => Err(INVALID_PARAMETER),
+        }
+    }
+
+    /// WindowFromPoint (D366): the deepest visible window of the process at
+    /// a screen point of the caller's view; 0 off the process's windows.
+    fn window_from_point(&self, tid: u32, x: i32, y: i32) -> R {
+        self.display_ready();
+        let ui = lock(&self.windows);
+        for h in ui.windows.top_level() {
+            let Ok(w) = ui.windows.get(h) else { continue };
+            if !w.visible {
+                continue;
+            }
+            let r = self.rect_for_caller(&ui, tid, h)?;
+            if x >= r.left && x < r.right && y >= r.top && y < r.bottom {
+                return Ok(self.deepest(&ui, h, x - r.left, y - r.top, CWP_SKIPINVISIBLE));
+            }
+        }
+        Ok(0)
+    }
+
+    /// The deepest child of `hwnd` at a point relative to `hwnd`'s window
+    /// rectangle (children come with Task 26's child windows).
+    fn deepest(&self, ui: &Desktop, hwnd: u64, x: i32, y: i32, skip: u64) -> u64 {
+        let Ok(w) = ui.windows.get(hwnd) else { return hwnd };
+        let c = w.geo.client;
+        let (cx, cy) = (x - c.left, y - c.top);
+        for &k in &w.children {
+            let Ok(cw) = ui.windows.get(k) else { continue };
+            if (skip & CWP_SKIPINVISIBLE != 0 && !cw.visible)
+                || (skip & CWP_SKIPDISABLED != 0 && cw.style & nt_layer::windows::WS_DISABLED != 0)
+                || (skip & CWP_SKIPTRANSPARENT != 0 && cw.ex_style & WS_EX_TRANSPARENT != 0)
+            {
+                continue;
+            }
+            let r = cw.geo.rect;
+            if cx >= r.left && cx < r.right && cy >= r.top && cy < r.bottom {
+                return self.deepest(ui, k, cx - r.left, cy - r.top, skip);
+            }
+        }
+        hwnd
+    }
+
+    /// ChildWindowFromPointEx (D366, run r3 own-cwfp-*): direct children
+    /// only; the parent when no child has the point, 0 outside the parent.
+    fn child_from_point(&self, tid: u32, hwnd: u64, x: i32, y: i32, flags: u64) -> R {
+        let _ = tid;
+        let ui = lock(&self.windows);
+        let w = ui.windows.get(hwnd)?;
+        let c = w.geo.client;
+        if x < 0 || y < 0 || x >= c.width() || y >= c.height() {
+            return Ok(0);
+        }
+        for &k in &w.children {
+            let Ok(cw) = ui.windows.get(k) else { continue };
+            if (flags & CWP_SKIPINVISIBLE != 0 && !cw.visible)
+                || (flags & CWP_SKIPDISABLED != 0 && cw.style & nt_layer::windows::WS_DISABLED != 0)
+                || (flags & CWP_SKIPTRANSPARENT != 0 && cw.ex_style & WS_EX_TRANSPARENT != 0)
+            {
+                continue;
+            }
+            let r = cw.geo.rect;
+            if x >= r.left && x < r.right && y >= r.top && y < r.bottom {
+                return Ok(k);
+            }
+        }
+        Ok(hwnd)
+    }
+}

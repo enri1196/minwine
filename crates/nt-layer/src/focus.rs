@@ -1,0 +1,687 @@
+//! M9 Task 26 (D367): activation, keyboard focus and capture, the logical
+//! Windows state the runtime keeps per process.
+//!
+//! Each thread has an input state (its active, focus and capture windows);
+//! AttachThreadInput merges threads into one shared state. One state of the
+//! process is the foreground state. A change is a [`Plan`]: the messages
+//! Windows sends for it, in native run r3's order (`m9_focus_probe`, run
+//! 44389690549), which user32 sends one at a time, each to its window's
+//! thread. The state changes when the plan is made, so the windows'
+//! procedures see the new state; a plan of the same state made while
+//! another one is being sent ends the older one (its remaining messages
+//! would describe a state that no longer holds).
+
+use std::collections::{HashMap, VecDeque};
+
+use crate::windows::{Phase, ShowState, WS_CHILD, WS_DISABLED, Windows};
+
+pub const WM_ACTIVATE: u32 = 0x06;
+pub const WM_SETFOCUS: u32 = 0x07;
+pub const WM_KILLFOCUS: u32 = 0x08;
+pub const WM_ACTIVATEAPP: u32 = 0x1C;
+pub const WM_NCACTIVATE: u32 = 0x86;
+pub const WM_CAPTURECHANGED: u32 = 0x215;
+pub const WM_IME_SETCONTEXT: u32 = 0x281;
+pub const WM_IME_NOTIFY: u32 = 0x282;
+/// WM_IME_SETCONTEXT's lParam: ISC_SHOWUIALL.
+pub const ISC_SHOWUIALL: u64 = 0xC000_000F;
+pub const IMN_CLOSESTATUSWINDOW: u64 = 1;
+pub const IMN_OPENSTATUSWINDOW: u64 = 2;
+pub const WA_INACTIVE: u64 = 0;
+pub const WA_ACTIVE: u64 = 1;
+/// The minimized flag of WM_ACTIVATE's and WM_NCACTIVATE's wParam as run
+/// r3 shows it (act-minimize-active-trace: 0x200000).
+pub const MINIMIZED: u64 = 0x20_0000;
+
+pub const INVALID_WINDOW: u32 = 1400;
+pub const ACCESS_DENIED: u32 = 5;
+pub const INVALID_PARAMETER: u32 = 87;
+
+/// One step of a plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Send `msg` to `hwnd` (on its thread).
+    Send { hwnd: u64, msg: u32, wp: u64, lp: u64 },
+    /// WM_WINDOWPOSCHANGING(SWP_NOSIZE | SWP_NOMOVE) to `hwnd`, its move to
+    /// the top ([`Input::raise`]) and WM_WINDOWPOSCHANGED(0x1803) when the
+    /// order changed. `nested`: a SetWindowPos of the window is in progress
+    /// and moves it itself (run r3 act-show-a-trace, act-swp-top-a-trace).
+    ZTop { hwnd: u64, nested: bool },
+}
+
+fn send(hwnd: u64, msg: u32, wp: u64, lp: u64) -> Step {
+    Step::Send { hwnd, msg, wp, lp }
+}
+
+/// An input state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    pub active: u64,
+    pub focus: u64,
+    pub capture: u64,
+    generation: u64,
+}
+
+#[derive(Debug)]
+struct Plan {
+    state: u32,
+    generation: u64,
+    steps: VecDeque<Step>,
+}
+
+/// What SetForegroundWindow did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Foreground {
+    /// The window's state is the foreground state now.
+    Done,
+    /// The process does not hold the native focus: refused (D367's
+    /// foreground lock); the window should ask for attention.
+    Refused,
+}
+
+/// The process's input states.
+#[derive(Debug)]
+pub struct Input {
+    group: HashMap<u32, u32>,
+    states: HashMap<u32, State>,
+    next_state: u32,
+    foreground: Option<u32>,
+    /// AttachThreadInput links (from, to).
+    links: Vec<(u32, u32)>,
+    plans: HashMap<u64, Plan>,
+    next_plan: u64,
+    /// The process holds the native keyboard focus: assumed at startup,
+    /// as Windows lets a program its launcher started take the foreground
+    /// (D367).
+    pub native: bool,
+    /// The toplevel the process last saw or asked the native focus for.
+    pub native_window: u64,
+    /// The restriction rows already logged (D376: once per process and kind).
+    noted: Vec<String>,
+    /// Windows shown without activation, until when (ms) a native focus on
+    /// them is the compositor's policy rather than the user's choice.
+    quiet: Vec<(u64, u64)>,
+    /// The toplevel last asked to be focused natively (a raise or an
+    /// activating show) and until when (ms) the compositor's focus on
+    /// another one is an answer to an older request, not the user's choice.
+    asked: Option<(u64, u64)>,
+    /// The process has activated a window once (D367's startup rule).
+    started: bool,
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Input {
+            group: HashMap::new(),
+            states: HashMap::new(),
+            next_state: 1,
+            foreground: None,
+            links: Vec::new(),
+            plans: HashMap::new(),
+            next_plan: 1,
+            native: true,
+            native_window: 0,
+            noted: Vec::new(),
+            quiet: Vec::new(),
+            asked: None,
+            started: false,
+        }
+    }
+}
+
+fn tid_of(w: &Windows, hwnd: u64) -> u32 {
+    w.get(hwnd).map_or(0, |x| x.owner.tid)
+}
+
+/// Minimized, or being minimized by the SetWindowPos in progress; a window
+/// being restored is not (run r3 act-restore-trace: WM_ACTIVATE(1, 0)).
+fn minimized(w: &Windows, hwnd: u64) -> bool {
+    w.get(hwnd).is_ok_and(|x| x.geo.pending.and_then(|p| p.state).unwrap_or(x.geo.state) == ShowState::Minimized)
+}
+
+impl Input {
+    /// The state id of thread `tid`, made at its first need.
+    fn sid(&mut self, tid: u32) -> u32 {
+        if let Some(s) = self.group.get(&tid) {
+            return *s;
+        }
+        let s = self.next_state;
+        self.next_state += 1;
+        self.group.insert(tid, s);
+        self.states.insert(s, State::default());
+        s
+    }
+
+    fn st(&mut self, sid: u32) -> &mut State {
+        self.states.entry(sid).or_default()
+    }
+
+    /// Thread `tid`'s state (GetActiveWindow, GetFocus, GetCapture).
+    pub fn state(&self, tid: u32) -> State {
+        self.group.get(&tid).and_then(|s| self.states.get(s)).cloned().unwrap_or_default()
+    }
+
+    /// Are threads `a` and `b` in one input state?
+    pub fn same_state(&self, a: u32, b: u32) -> bool {
+        a == b || matches!((self.group.get(&a), self.group.get(&b)), (Some(x), Some(y)) if x == y)
+    }
+
+    /// GetForegroundWindow: the foreground state's active window, 0 when no
+    /// state of the process is foreground.
+    pub fn foreground_window(&self) -> u64 {
+        self.foreground.and_then(|s| self.states.get(&s)).map_or(0, |s| s.active)
+    }
+
+    /// Is thread `tid`'s state the foreground state?
+    pub fn is_foreground(&self, tid: u32) -> bool {
+        self.foreground.is_some() && self.group.get(&tid) == self.foreground.as_ref()
+    }
+
+    fn plan(&mut self, sid: u32, steps: Vec<Step>) -> u64 {
+        if steps.is_empty() {
+            return 0;
+        }
+        // Plans nobody runs (a thread that died between steps) do not pile up.
+        if self.plans.len() >= 64
+            && let Some(old) = self.plans.keys().min().copied()
+        {
+            self.plans.remove(&old);
+        }
+        let generation = self.st(sid).generation;
+        let id = self.next_plan;
+        self.next_plan += 1;
+        self.plans.insert(id, Plan { state: sid, generation, steps: steps.into() });
+        id
+    }
+
+    /// The next step of plan `id`; `None` when it is done, or ended by a
+    /// newer change of its state.
+    pub fn next(&mut self, id: u64) -> Option<Step> {
+        let p = self.plans.get_mut(&id)?;
+        let current = self.states.get(&p.state).map_or(0, |s| s.generation);
+        let step = if current == p.generation { p.steps.pop_front() } else { None };
+        if step.is_none() || p.steps.is_empty() {
+            self.plans.remove(&id);
+        }
+        step
+    }
+
+    /// The focus change from `old` to `new` (D367's order; run r3
+    /// act-setfocus-*): WM_KILLFOCUS, the IME context pair, the IME status
+    /// window pair when the top-level window changes, WM_SETFOCUS. Between
+    /// threads the old window's three messages come first (run r3
+    /// thr-attached-setfocus-other-trace).
+    fn focus_steps(w: &Windows, old: u64, new: u64, out: &mut Vec<Step>) {
+        let old = if old != 0 && w.get(old).is_ok() { old } else { 0 };
+        let root = |h: u64| if h == 0 { 0 } else { w.root(h).unwrap_or(h) };
+        let notify_old = old != 0 && (new == 0 || root(old) != root(new));
+        let notify_new = new != 0 && (old == 0 || root(old) != root(new));
+        if old != 0 {
+            out.push(send(old, WM_KILLFOCUS, new, 0));
+            out.push(send(old, WM_IME_SETCONTEXT, 0, ISC_SHOWUIALL));
+        }
+        let threads_differ = old != 0 && new != 0 && tid_of(w, old) != tid_of(w, new);
+        if threads_differ && notify_old {
+            out.push(send(old, WM_IME_NOTIFY, IMN_CLOSESTATUSWINDOW, 0));
+        }
+        if new != 0 {
+            out.push(send(new, WM_IME_SETCONTEXT, 1, ISC_SHOWUIALL));
+        }
+        if !threads_differ && notify_old {
+            out.push(send(old, WM_IME_NOTIFY, IMN_CLOSESTATUSWINDOW, 0));
+        }
+        if notify_new {
+            out.push(send(new, WM_IME_NOTIFY, IMN_OPENSTATUSWINDOW, 0));
+        }
+        if new != 0 {
+            out.push(send(new, WM_SETFOCUS, old, 0));
+        }
+    }
+
+    /// WM_ACTIVATEAPP(`active`, `other`) to every top-level window of
+    /// thread `tid` (run r3 own-destroy-owner-trace), in z-order.
+    fn activate_app(w: &Windows, tid: u32, active: bool, other: u32, out: &mut Vec<Step>) {
+        for h in w.thread_top_level(tid) {
+            out.push(send(h, WM_ACTIVATEAPP, u64::from(active), u64::from(other)));
+        }
+    }
+
+    /// The activation of `new` (0: none) in state `sid` (D367's order).
+    fn activate_in(&mut self, w: &mut Windows, sid: u32, new: u64, nested: bool, out: &mut Vec<Step>) {
+        let st = self.st(sid).clone();
+        let old = if st.active != 0 && w.get(st.active).is_ok() { st.active } else { 0 };
+        if old == new && new != 0 {
+            return;
+        }
+        let fg = self.foreground == Some(sid);
+        let (ot, nt) = (tid_of(w, old), tid_of(w, new));
+        let flag = |h: u64| if h != 0 && minimized(w, h) { MINIMIZED } else { 0 };
+        if old != 0 {
+            out.push(send(old, WM_NCACTIVATE, flag(old), new));
+            out.push(send(old, WM_ACTIVATE, WA_INACTIVE | flag(old), new));
+        }
+        if new != 0 {
+            out.push(Step::ZTop { hwnd: new, nested });
+        }
+        // Between attached threads (one state, two threads) the deactivated
+        // thread is told its own id and the activated one 0 (run r3
+        // thr-attached-setfocus-other-trace: actapp:0,self and actapp:1,0).
+        if ot != nt {
+            if ot != 0 {
+                // To no window: another client's thread, 0 here (D367).
+                Self::activate_app(w, ot, false, if nt != 0 { ot } else { 0 }, out);
+            }
+            if nt != 0 {
+                Self::activate_app(w, nt, true, 0, out);
+            }
+        }
+        let mut focus = 0;
+        if new != 0 {
+            out.push(send(new, WM_NCACTIVATE, u64::from(fg), old));
+            out.push(send(new, WM_ACTIVATE, WA_ACTIVE | flag(new), old));
+            if flag(new) == 0 {
+                focus = new;
+            }
+            // The owner remembers its popup (GetLastActivePopup).
+            let owner = w.get(new).map_or(0, |x| x.owner_window);
+            let at = if owner != 0 { owner } else { new };
+            if let Ok(o) = w.get_mut(at) {
+                o.last_popup = new;
+            }
+        }
+        Self::focus_steps(w, st.focus, focus, out);
+        let s = self.st(sid);
+        s.active = new;
+        s.focus = focus;
+        s.generation += 1;
+    }
+
+    /// The foreground leaves state `sid`: its active window is deactivated
+    /// and loses the focus (run r3 thr-setforeground-a-trace;
+    /// act-destroy-last-trace). `other` is the thread now active (0 for
+    /// another client, D367).
+    fn deactivate_state(&mut self, w: &Windows, sid: u32, other: u32, out: &mut Vec<Step>) {
+        let st = self.st(sid).clone();
+        if st.active != 0 && w.get(st.active).is_ok() {
+            out.push(send(st.active, WM_NCACTIVATE, 0, 0));
+            out.push(send(st.active, WM_ACTIVATE, WA_INACTIVE, 0));
+            Self::activate_app(w, tid_of(w, st.active), false, other, out);
+        }
+        Self::focus_steps(w, st.focus, 0, out);
+        let s = self.st(sid);
+        s.active = 0;
+        s.focus = 0;
+        s.generation += 1;
+    }
+
+    /// SetActiveWindow from thread `tid` (run r3 act-setactive-*,
+    /// thr-setactive-other): the previous active window and a plan.
+    pub fn set_active(&mut self, w: &mut Windows, tid: u32, hwnd: u64) -> Result<(u64, u64), u32> {
+        if hwnd == 0 {
+            return Ok((0, 0));
+        }
+        let win = w.get(hwnd).map_err(|_| INVALID_WINDOW)?;
+        if !self.same_state(tid, win.owner.tid) {
+            return Ok((0, 0));
+        }
+        let sid = self.sid(tid);
+        let prev = self.st(sid).active;
+        if win.style & WS_CHILD != 0 || win.parent != 0 || prev == hwnd {
+            return Ok((prev, 0));
+        }
+        let mut out = Vec::new();
+        self.activate_in(w, sid, hwnd, false, &mut out);
+        Ok((prev, self.plan(sid, out)))
+    }
+
+    /// SetFocus from thread `tid` (D367; run r3 act-setfocus-*,
+    /// thr-setfocus-other): the previous focus and a plan.
+    pub fn set_focus(&mut self, w: &mut Windows, tid: u32, hwnd: u64) -> Result<(u64, u64), u32> {
+        let sid = self.sid(tid);
+        let mut out = Vec::new();
+        if hwnd == 0 {
+            let prev = self.st(sid).focus;
+            Self::focus_steps(w, prev, 0, &mut out);
+            let s = self.st(sid);
+            s.focus = 0;
+            s.generation += 1;
+            return Ok((prev, self.plan(sid, out)));
+        }
+        let win = w.get(hwnd).map_err(|_| INVALID_WINDOW)?;
+        if !self.same_state(tid, win.owner.tid) {
+            return Err(ACCESS_DENIED);
+        }
+        if win.style & WS_DISABLED != 0 {
+            return Err(INVALID_PARAMETER);
+        }
+        let root = w.root(hwnd).map_err(|_| INVALID_WINDOW)?;
+        let activated = self.st(sid).active != root;
+        if activated {
+            self.activate_in(w, sid, root, false, &mut out);
+        }
+        let prev = self.st(sid).focus;
+        if activated || prev != hwnd {
+            Self::focus_steps(w, prev, hwnd, &mut out);
+            let s = self.st(sid);
+            s.focus = hwnd;
+            s.generation += 1;
+        }
+        Ok((prev, self.plan(sid, out)))
+    }
+
+    /// SetForegroundWindow (D367; run r3 act-setforeground-a,
+    /// thr-setforeground-*). `forced`: the user chose the window natively
+    /// (the lock does not apply).
+    pub fn set_foreground(&mut self, w: &mut Windows, hwnd: u64, forced: bool) -> Result<(Foreground, u64), u32> {
+        if hwnd == 0 {
+            return Err(INVALID_WINDOW);
+        }
+        let target = w.root(hwnd).map_err(|_| INVALID_WINDOW)?;
+        if !self.native && !forced {
+            return Ok((Foreground::Refused, 0));
+        }
+        let tid = tid_of(w, target);
+        let tsid = self.sid(tid);
+        let mut out = Vec::new();
+        if self.foreground == Some(tsid) {
+            self.activate_in(w, tsid, target, false, &mut out);
+            return Ok((Foreground::Done, self.plan(tsid, out)));
+        }
+        let old = self.foreground.replace(tsid);
+        if self.st(tsid).active == target {
+            out.push(send(target, WM_NCACTIVATE, 1, if old.is_some() { target } else { 0 }));
+            if let Some(f) = old {
+                self.deactivate_state(w, f, tid, &mut out);
+            }
+            out.push(Step::ZTop { hwnd: target, nested: false });
+            self.st(tsid).generation += 1;
+        } else {
+            if let Some(f) = old {
+                self.deactivate_state(w, f, tid, &mut out);
+            }
+            self.activate_in(w, tsid, target, false, &mut out);
+        }
+        Ok((Foreground::Done, self.plan(tsid, out)))
+    }
+
+    /// The activation a SetWindowPos of `hwnd` without SWP_NOACTIVATE makes
+    /// (run r3 act-show-a-trace, act-swp-top-a-trace, act-restore-trace):
+    /// a visible top-level window that is not being minimized. `nested`:
+    /// the SetWindowPos changes the z-order itself.
+    pub fn pos_activate(&mut self, w: &mut Windows, hwnd: u64, nested: bool) -> u64 {
+        let Ok(win) = w.get(hwnd) else { return 0 };
+        if win.parent != 0 || win.style & WS_CHILD != 0 || win.phase != Phase::Live {
+            return 0;
+        }
+        let sid = self.sid(win.owner.tid);
+        // The process's first activation makes its state the foreground
+        // state (D367's startup); once the process has lost the foreground,
+        // a show does not take it back (Windows' foreground lock, run r3
+        // state-thr-start: fg=x after the last window went).
+        if self.foreground.is_none() && self.native && !self.started {
+            self.foreground = Some(sid);
+        }
+        self.started = true;
+        let mut out = Vec::new();
+        self.activate_in(w, sid, hwnd, nested, &mut out);
+        self.plan(sid, out)
+    }
+
+    /// The next window to activate when `gone` stops being active: its
+    /// owner, else the first visible, enabled, unminimized top-level window
+    /// of the state in z-order (D367; run r3 act-hide-active-trace,
+    /// dlg-modal-trace).
+    fn next_window(&self, w: &Windows, sid: u32, gone: u64) -> u64 {
+        let ok = |h: u64| {
+            h != gone
+                && w.get(h).is_ok_and(|x| {
+                    x.phase == Phase::Live
+                        && x.visible
+                        && x.style & WS_DISABLED == 0
+                        && x.geo.state != ShowState::Minimized
+                        && x.owner_window != gone
+                        && self.group.get(&x.owner.tid) == Some(&sid)
+                })
+        };
+        let owner = w.get(gone).map_or(0, |x| x.owner_window);
+        if owner != 0 && ok(owner) {
+            return owner;
+        }
+        w.zorder().iter().copied().find(|h| ok(*h)).unwrap_or(0)
+    }
+
+    /// `hwnd` was hidden, minimized or is being destroyed: activation moves
+    /// on when it was active, and a focus inside a child moves to its
+    /// parent (D366, D367; run r3 act-hide-*, act-destroy-*).
+    pub fn leave(&mut self, w: &mut Windows, hwnd: u64) -> u64 {
+        let Ok(win) = w.get(hwnd) else { return 0 };
+        let tid = win.owner.tid;
+        let (parent, child) = (win.parent, win.style & WS_CHILD != 0);
+        let sid = self.sid(tid);
+        let st = self.st(sid).clone();
+        let mut out = Vec::new();
+        if st.active == hwnd {
+            let next = self.next_window(w, sid, hwnd);
+            self.activate_in(w, sid, next, false, &mut out);
+            // The foreground state's last window gone: Windows gives the
+            // foreground to another process (run r3 state-after-destroy-last:
+            // fg=x), and the compositor's focus leaves with the surface.
+            if next == 0 && self.foreground == Some(sid) {
+                self.foreground = None;
+                self.native = false;
+                self.native_window = 0;
+            }
+        } else if child && st.focus != 0 && (st.focus == hwnd || w.is_child(hwnd, st.focus)) {
+            Self::focus_steps(w, st.focus, parent, &mut out);
+            let s = self.st(sid);
+            s.focus = parent;
+            s.generation += 1;
+        }
+        self.plan(sid, out)
+    }
+
+    /// The focus leaves `hwnd` and its descendants (minimizing, run r3
+    /// act-minimize-active-trace; EnableWindow(FALSE), act-disable-focus-trace).
+    pub fn drop_focus(&mut self, w: &mut Windows, hwnd: u64) -> u64 {
+        let Ok(win) = w.get(hwnd) else { return 0 };
+        let sid = self.sid(win.owner.tid);
+        let focus = self.st(sid).focus;
+        if focus == 0 || (focus != hwnd && !w.is_child(hwnd, focus)) {
+            return 0;
+        }
+        let mut out = Vec::new();
+        Self::focus_steps(w, focus, 0, &mut out);
+        let s = self.st(sid);
+        s.focus = 0;
+        s.generation += 1;
+        self.plan(sid, out)
+    }
+
+    /// An active window restored from minimized gets the focus back, then
+    /// WM_ACTIVATE(WA_ACTIVE, 0) (run r3 act-restore-trace,
+    /// own-restore-owner-trace).
+    pub fn restored(&mut self, w: &mut Windows, hwnd: u64) -> u64 {
+        let Ok(win) = w.get(hwnd) else { return 0 };
+        let sid = self.sid(win.owner.tid);
+        if self.st(sid).active != hwnd {
+            return 0;
+        }
+        let mut out = Vec::new();
+        if self.st(sid).focus == 0 {
+            Self::focus_steps(w, 0, hwnd, &mut out);
+            self.st(sid).focus = hwnd;
+        }
+        out.push(send(hwnd, WM_ACTIVATE, WA_ACTIVE, 0));
+        self.st(sid).generation += 1;
+        self.plan(sid, out)
+    }
+
+    /// The process lost the native focus to another client: the foreground
+    /// state is deactivated with WM_ACTIVATEAPP's thread 0 (D367).
+    pub fn native_lost(&mut self, w: &mut Windows) -> u64 {
+        self.native = false;
+        let Some(f) = self.foreground.take() else { return 0 };
+        let mut out = Vec::new();
+        self.deactivate_state(w, f, 0, &mut out);
+        self.plan(f, out)
+    }
+
+    /// SetCapture from thread `tid` (D367; run r3 cap-*): the previous
+    /// capture window and a plan (WM_CAPTURECHANGED to it).
+    pub fn set_capture(&mut self, w: &Windows, tid: u32, hwnd: u64) -> Result<(u64, u64), u32> {
+        if hwnd != 0 {
+            let win = w.get(hwnd).map_err(|_| INVALID_WINDOW)?;
+            if !self.same_state(tid, win.owner.tid) {
+                return Ok((0, 0));
+            }
+        }
+        let sid = self.sid(tid);
+        let prev = self.st(sid).capture;
+        let mut out = Vec::new();
+        if prev != 0 && w.get(prev).is_ok() {
+            out.push(send(prev, WM_CAPTURECHANGED, 0, hwnd));
+        }
+        self.st(sid).capture = hwnd;
+        Ok((prev, self.plan(sid, out)))
+    }
+
+    /// A window is gone: no state names it any more (a destroyed capture
+    /// window loses the capture without a message, run r3 cap-destroy-*).
+    pub fn forget(&mut self, hwnd: u64) {
+        for s in self.states.values_mut() {
+            for slot in [&mut s.active, &mut s.focus, &mut s.capture] {
+                if *slot == hwnd {
+                    *slot = 0;
+                }
+            }
+        }
+    }
+
+    /// AttachThreadInput (D367; run r3 thr-attach-*, thr-detach-*).
+    /// `exists` tells a thread of the process with a message queue.
+    pub fn attach(&mut self, from: u32, to: u32, on: bool, exists: impl Fn(u32) -> bool) -> Result<(), u32> {
+        if from == to || from == 0 || to == 0 || !exists(from) || !exists(to) {
+            return Err(INVALID_PARAMETER);
+        }
+        if on {
+            if !self.links.iter().any(|l| *l == (from, to) || *l == (to, from)) {
+                self.links.push((from, to));
+            }
+            let (a, b) = (self.sid(from), self.sid(to));
+            if a == b {
+                return Ok(());
+            }
+            // The merged state is the foreground one's, else one with an
+            // active window, else the target's (run r3 state-other-thread-4).
+            let sa = self.st(a).clone();
+            let keep_a = self.foreground == Some(a) || (self.foreground != Some(b) && sa.active != 0);
+            let (keep, lose) = if keep_a { (a, b) } else { (b, a) };
+            for s in self.group.values_mut() {
+                if *s == lose {
+                    *s = keep;
+                }
+            }
+            self.states.remove(&lose);
+            if self.foreground == Some(lose) {
+                self.foreground = Some(keep);
+            }
+            self.st(keep).generation += 1;
+            return Ok(());
+        }
+        let Some(i) = self.links.iter().position(|l| *l == (from, to) || *l == (to, from)) else {
+            return Err(INVALID_PARAMETER);
+        };
+        self.links.remove(i);
+        // The threads still linked to `from` leave with it, in a new empty
+        // state (run r3 state-thr-after-detach).
+        let mut part = vec![from];
+        let mut k = 0;
+        while k < part.len() {
+            let t = part[k];
+            for (x, y) in self.links.clone() {
+                for (p, q) in [(x, y), (y, x)] {
+                    if p == t && !part.contains(&q) {
+                        part.push(q);
+                    }
+                }
+            }
+            k += 1;
+        }
+        if part.contains(&to) {
+            return Ok(());
+        }
+        let s = self.next_state;
+        self.next_state += 1;
+        self.states.insert(s, State::default());
+        for t in part {
+            self.group.insert(t, s);
+        }
+        Ok(())
+    }
+
+    /// Window `hwnd` was shown without activation at `now` (ms): for a
+    /// second, a compositor's focus on it is not the user's choice.
+    pub fn shown_quietly(&mut self, hwnd: u64, now: u64) {
+        self.quiet.retain(|(h, until)| *h != hwnd && *until > now);
+        self.quiet.push((hwnd, now + 1000));
+    }
+
+    /// Is a native focus on `hwnd` at `now` the compositor's own, after a
+    /// show without activation? It is taken once.
+    pub fn quiet_focus(&mut self, hwnd: u64, now: u64) -> bool {
+        let hit = self.quiet.iter().any(|(h, until)| *h == hwnd && now <= *until);
+        self.quiet.retain(|(h, until)| *h != hwnd && *until > now);
+        hit
+    }
+
+    /// The native focus was asked for `hwnd` at `now` (ms).
+    pub fn asked_focus(&mut self, hwnd: u64, now: u64) {
+        self.asked = Some((hwnd, now + 1000));
+    }
+
+    /// Is a native focus on `hwnd` at `now` stale: another toplevel was
+    /// asked for since, and its answer has not come? The answer for the
+    /// toplevel asked ends the wait.
+    pub fn stale_focus(&mut self, hwnd: u64, now: u64) -> bool {
+        match self.asked {
+            Some((x, until)) if now <= until => {
+                if x == hwnd {
+                    self.asked = None;
+                    false
+                } else {
+                    true
+                }
+            }
+            _ => {
+                self.asked = None;
+                false
+            }
+        }
+    }
+
+    /// Is restriction row `row` met for the first time in this process?
+    pub fn note_restriction(&mut self, row: &str) -> bool {
+        if self.noted.iter().any(|r| r == row) {
+            return false;
+        }
+        self.noted.push(row.into());
+        true
+    }
+
+    /// A thread ended: its links and its own state go.
+    pub fn end_thread(&mut self, tid: u32) {
+        self.links.retain(|(a, b)| *a != tid && *b != tid);
+        if let Some(s) = self.group.remove(&tid)
+            && !self.group.values().any(|x| *x == s)
+        {
+            self.states.remove(&s);
+            if self.foreground == Some(s) {
+                self.foreground = None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "focus_tests.rs"]
+mod tests;
