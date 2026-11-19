@@ -785,7 +785,16 @@ impl<H: Host> Runtime<H> {
                 if class.instance == 0 {
                     class.instance = lock(&self.modules).loaded().first().map_or(0, |m| m.base);
                 }
-                Ok(u64::from(lock(&self.windows).windows.register(class)?))
+                let mut ui = lock(&self.windows);
+                // A class with an icon and no small icon gets one made from
+                // it (M9 Task 26, D369; run r3 icon-class-iconsm other).
+                if class.small_icon == 0
+                    && let Ok(img) = ui.cursors.get(class.icon)
+                {
+                    let small = img.scaled(16, 16);
+                    class.small_icon = ui.cursors.create(small, false).unwrap_or(0);
+                }
+                Ok(u64::from(ui.windows.register(class)?))
             }
             op::UNREGISTER => {
                 let mut ui = lock(&self.windows);
@@ -991,7 +1000,8 @@ impl<H: Host> Runtime<H> {
                             let (old, old_unicode) = ui.windows.set_class_proc(a[0], ctx.pid, proc, unicode)?;
                             return Ok(ui.windows.proc_value(old, old_unicode, want_unicode, true));
                         }
-                        return Ok(ui.windows.set_class_long(a[0], ctx.pid, index, a[3], width)?);
+                        let image = ui.cursors.get(a[3]).is_ok();
+                        return Ok(ui.windows.set_class_long(a[0], ctx.pid, index, a[3], width, image)?);
                     }
                     if index == -4 {
                         let (proc, unicode) = ui.windows.resolve_proc(a[3]).unwrap_or((a[3], want_unicode));

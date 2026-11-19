@@ -1424,7 +1424,7 @@ impl<H: Host> Runtime<H> {
                 let w = ui.windows.get(hwnd)?;
                 ui.windows.class(w.class).map_or(0, |c| c.style)
             };
-            let Desktop { windows, display, queues, input } = &mut *ui;
+            let Desktop { windows, display, queues, input, .. } = &mut *ui;
             // The z-order move (M9 Task 26, D366).
             let pending_flags = windows.get(hwnd)?.geo.pending.map_or(SWP_NOZORDER, |p| p.flags);
             let moved = pending_flags & (SWP_NOZORDER | SWP_HIDEWINDOW) == 0 && windows.place(hwnd, after);

@@ -1,0 +1,657 @@
+//! M9 Task 26 (D369): cursors and icons, the process's USER objects of
+//! those kinds, and the system cursors and icons minwine draws itself.
+//!
+//! An object holds Windows' two planes in device-bitmap layout (rows
+//! word-aligned, top-down): a 1-bpp mask (AND above XOR for a monochrome
+//! image, so twice the height) and, for a colour image, a 32-bpp colour
+//! plane (0x00RRGGBB, black where the mask is set). The system images are
+//! drawn here from simple shapes with Windows' sizes, kinds and hot spots
+//! (run r3 of `m9_focus_probe`) and minwine's own pixels: nothing is taken
+//! from Windows, Wine or ReactOS (D1).
+
+use std::collections::HashMap;
+
+pub const INVALID_CURSOR: u32 = 1402;
+pub const INVALID_ICON: u32 = 1414;
+pub const RESOURCE_DATA_NOT_FOUND: u32 = 1812;
+pub const RESOURCE_TYPE_NOT_FOUND: u32 = 1813;
+pub const RESOURCE_NAME_NOT_FOUND: u32 = 1814;
+
+/// The system cursors (IDC_*) and icons (IDI_*).
+pub const SYSTEM_CURSORS: [u32; 14] =
+    [32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651];
+pub const SYSTEM_ICONS: [u32; 7] = [32512, 32513, 32514, 32515, 32516, 32517, 32518];
+
+/// A cursor or icon image.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Image {
+    pub icon: bool,
+    pub hot: (i32, i32),
+    pub width: i32,
+    /// The image's height (the mask is twice this without a colour plane).
+    pub height: i32,
+    pub mask: Vec<u8>,
+    pub color: Option<Vec<u8>>,
+}
+
+/// Bytes per row of a 1-bpp and a 32-bpp device bitmap.
+pub fn mono_stride(w: i32) -> usize {
+    (w.max(0) as usize).div_ceil(16) * 2
+}
+
+impl Image {
+    pub fn mask_height(&self) -> i32 {
+        if self.color.is_some() { self.height } else { 2 * self.height }
+    }
+
+    fn mask_bit(&self, x: i32, y: i32) -> bool {
+        let s = mono_stride(self.width);
+        self.mask.get(y as usize * s + (x as usize >> 3)).is_some_and(|b| b & (0x80 >> (x & 7)) != 0)
+    }
+
+    fn color_at(&self, x: i32, y: i32) -> u32 {
+        let i = 4 * (y as usize * self.width as usize + x as usize);
+        self.color.as_ref().and_then(|c| c.get(i..i + 4)).map_or(0, |b| u32::from_le_bytes(b.try_into().expect("4")))
+    }
+
+    /// The image at another size (nearest pixels, the hot spot scaled):
+    /// CopyImage and LoadImage at a size (run r3 icon-info-copy16).
+    pub fn scaled(&self, w: i32, h: i32) -> Image {
+        let (w, h) = (if w > 0 { w } else { self.width }, if h > 0 { h } else { self.height });
+        if (w, h) == (self.width, self.height) {
+            return self.clone();
+        }
+        let sx = |x: i32| x * self.width / w;
+        let sy = |y: i32| y * self.height / h;
+        let mut out = Canvas::new(w, h, self.color.is_some());
+        for y in 0..h {
+            for x in 0..w {
+                if self.color.is_some() {
+                    out.set(x, y, !self.mask_bit(sx(x), sy(y)), self.color_at(sx(x), sy(y)));
+                } else {
+                    let and = self.mask_bit(sx(x), sy(y));
+                    let xor = self.mask_bit(sx(x), sy(y) + self.height);
+                    out.set_mono(x, y, and, xor);
+                }
+            }
+        }
+        let hot = (self.hot.0 * w / self.width.max(1), self.hot.1 * h / self.height.max(1));
+        out.image(self.icon, hot)
+    }
+}
+
+#[derive(Debug)]
+struct Object {
+    image: Image,
+    /// Shared (LR_SHARED, the system's): destroying it leaves it alive.
+    shared: bool,
+    /// Destroyed while it was the current cursor: it goes when it stops
+    /// being current.
+    doomed: bool,
+}
+
+#[derive(Debug, Default)]
+struct Slot {
+    generation: u32,
+    value: Option<Object>,
+}
+
+/// The process's cursors and icons, the current cursor and the cursor's
+/// display count.
+#[derive(Debug, Default)]
+pub struct Cursors {
+    slots: Vec<Slot>,
+    system: HashMap<(bool, u32), u64>,
+    /// SetCursor's cursor (0: none).
+    pub current: u64,
+    /// ShowCursor's display count (0 with a mouse, D369).
+    pub show_count: i32,
+}
+
+const MARK: u64 = 0x4d55;
+
+impl Cursors {
+    /// Add an object.
+    pub fn create(&mut self, image: Image, shared: bool) -> Result<u64, u32> {
+        let i = self.slots.iter().position(|s| s.value.is_none()).unwrap_or(self.slots.len());
+        if i == self.slots.len() {
+            if i >= 65535 {
+                return Err(8);
+            }
+            self.slots.push(Slot { generation: 1, value: None });
+        }
+        let s = &mut self.slots[i];
+        s.value = Some(Object { image, shared, doomed: false });
+        Ok((MARK << 48) | (u64::from(s.generation) << 16) | (i + 1) as u64)
+    }
+
+    fn index(&self, h: u64) -> Option<usize> {
+        if h >> 48 != MARK || h & 0xFFFF == 0 {
+            return None;
+        }
+        let i = (h & 0xFFFF) as usize - 1;
+        let s = self.slots.get(i)?;
+        (s.value.is_some() && u64::from(s.generation) == (h >> 16) & 0xFFFF_FFFF).then_some(i)
+    }
+
+    /// The image of a cursor or icon (ERROR_INVALID_CURSOR_HANDLE).
+    pub fn get(&self, h: u64) -> Result<&Image, u32> {
+        let i = self.index(h).ok_or(INVALID_CURSOR)?;
+        Ok(&self.slots[i].value.as_ref().expect("live").image)
+    }
+
+    pub fn is_shared(&self, h: u64) -> bool {
+        self.index(h).is_some_and(|i| self.slots[i].value.as_ref().is_some_and(|o| o.shared))
+    }
+
+    /// DestroyCursor and DestroyIcon (D369, run r3 cur-destroy-*): a
+    /// shared object answers TRUE and stays; the current cursor answers
+    /// FALSE and stays; an own object goes.
+    pub fn destroy(&mut self, h: u64) -> Result<bool, u32> {
+        let i = self.index(h).ok_or(INVALID_CURSOR)?;
+        if self.slots[i].value.as_ref().is_some_and(|o| o.shared) {
+            return Ok(true);
+        }
+        if h == self.current {
+            if let Some(o) = self.slots[i].value.as_mut() {
+                o.doomed = true;
+            }
+            return Ok(false);
+        }
+        self.free(i);
+        Ok(true)
+    }
+
+    fn free(&mut self, i: usize) {
+        let s = &mut self.slots[i];
+        s.value = None;
+        s.generation = s.generation.wrapping_add(1).max(1);
+    }
+
+    /// SetCursor: the previous cursor; a bad handle keeps the current one.
+    /// A previous cursor destroyed while current goes now and is answered
+    /// as NULL (run r3 cur-destroy-current 0, then cur-set-null 0).
+    pub fn set(&mut self, h: u64) -> Result<u64, u32> {
+        if h != 0 {
+            self.get(h)?;
+        }
+        let old = std::mem::replace(&mut self.current, h);
+        if old != h
+            && let Some(i) = self.index(old)
+            && self.slots[i].value.as_ref().is_some_and(|o| o.doomed)
+        {
+            self.free(i);
+            return Ok(0);
+        }
+        Ok(old)
+    }
+
+    /// ShowCursor: the new display count.
+    pub fn show(&mut self, show: bool) -> i32 {
+        self.show_count += if show { 1 } else { -1 };
+        self.show_count
+    }
+
+    /// LoadCursor(NULL, id) and LoadIcon(NULL, id): the shared system
+    /// object, made at its first need (run r3 cur-arrow-again same).
+    pub fn system(&mut self, icon: bool, id: u32) -> Result<u64, u32> {
+        if let Some(h) = self.system.get(&(icon, id)) {
+            return Ok(*h);
+        }
+        let image = if icon { system_icon(id) } else { system_cursor(id) }.ok_or(if icon {
+            RESOURCE_TYPE_NOT_FOUND
+        } else {
+            RESOURCE_NAME_NOT_FOUND
+        })?;
+        let h = self.create(image, true)?;
+        self.system.insert((icon, id), h);
+        Ok(h)
+    }
+}
+
+// ------------------------------------------------------------ drawing
+
+/// A small canvas for the system images.
+struct Canvas {
+    w: i32,
+    h: i32,
+    color: Option<Vec<u8>>,
+    /// AND plane (and XOR plane below it for a monochrome image).
+    mask: Vec<u8>,
+}
+
+const BLACK: u32 = 0x000000;
+const WHITE: u32 = 0xFFFFFF;
+
+impl Canvas {
+    fn new(w: i32, h: i32, color: bool) -> Canvas {
+        let s = mono_stride(w);
+        let rows = if color { h } else { 2 * h };
+        let mut mask = vec![0u8; s * rows as usize];
+        // Transparent: AND set everywhere (the XOR plane stays clear).
+        for b in mask.iter_mut().take(s * h as usize) {
+            *b = 0xFF;
+        }
+        Canvas { w, h, color: color.then(|| vec![0u8; 4 * (w * h) as usize]), mask }
+    }
+
+    fn bit(&mut self, x: i32, y: i32, on: bool) {
+        let s = mono_stride(self.w);
+        let i = y as usize * s + (x as usize >> 3);
+        if on {
+            self.mask[i] |= 0x80 >> (x & 7);
+        } else {
+            self.mask[i] &= !(0x80 >> (x & 7));
+        }
+    }
+
+    /// A colour pixel: opaque (mask clear, colour) or transparent.
+    fn set(&mut self, x: i32, y: i32, opaque: bool, c: u32) {
+        if x < 0 || y < 0 || x >= self.w || y >= self.h {
+            return;
+        }
+        self.bit(x, y, !opaque);
+        let i = 4 * (y * self.w + x) as usize;
+        if let Some(col) = self.color.as_mut() {
+            col[i..i + 4].copy_from_slice(&(if opaque { c } else { 0 }).to_le_bytes());
+        }
+    }
+
+    /// A monochrome pixel: AND and XOR bits.
+    fn set_mono(&mut self, x: i32, y: i32, and: bool, xor: bool) {
+        if x < 0 || y < 0 || x >= self.w || y >= self.h {
+            return;
+        }
+        self.bit(x, y, and);
+        let h = self.h;
+        self.bit(x, y + h, xor);
+    }
+
+    fn rect(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, c: u32) {
+        for y in y0..y1 {
+            for x in x0..x1 {
+                self.set(x, y, true, c);
+            }
+        }
+    }
+
+    fn disc(&mut self, cx: i32, cy: i32, r: i32, c: u32) {
+        for y in cy - r..=cy + r {
+            for x in cx - r..=cx + r {
+                if (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r {
+                    self.set(x, y, true, c);
+                }
+            }
+        }
+    }
+
+    fn line(&mut self, (x0, y0): (i32, i32), (x1, y1): (i32, i32), t: i32, c: u32) {
+        let n = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+        for k in 0..=n {
+            let (x, y) = (x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n);
+            self.rect(x - t / 2, y - t / 2, x - t / 2 + t, y - t / 2 + t, c);
+        }
+    }
+
+    /// A filled polygon, outlined in black (even-odd at pixel centres).
+    fn polygon(&mut self, pts: &[(i32, i32)], fill: u32) {
+        let (y0, y1) = (pts.iter().map(|p| p.1).min().unwrap_or(0), pts.iter().map(|p| p.1).max().unwrap_or(0));
+        for y in y0..=y1 {
+            for x in 0..self.w {
+                let (px, py) = (2 * x + 1, 2 * y + 1);
+                let mut inside = false;
+                for k in 0..pts.len() {
+                    let (a, b) = (pts[k], pts[(k + 1) % pts.len()]);
+                    let (ax, ay, bx, by) = (2 * a.0, 2 * a.1, 2 * b.0, 2 * b.1);
+                    if (ay > py) != (by > py) && px < ax + (py - ay) * (bx - ax) / (by - ay) {
+                        inside = !inside;
+                    }
+                }
+                if inside {
+                    self.set(x, y, true, fill);
+                }
+            }
+        }
+        for k in 0..pts.len() {
+            self.line(pts[k], pts[(k + 1) % pts.len()], 1, BLACK);
+        }
+    }
+
+    fn image(self, icon: bool, hot: (i32, i32)) -> Image {
+        Image { icon, hot, width: self.w, height: self.h, mask: self.mask, color: self.color }
+    }
+}
+
+/// minwine's arrow shape, its tip at (0, 0).
+fn arrow(c: &mut Canvas, dx: i32, dy: i32) {
+    let p = [(0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (12, 12)];
+    let pts: Vec<(i32, i32)> = p.iter().map(|(x, y)| (x + dx, y + dy)).collect();
+    c.polygon(&pts, WHITE);
+}
+
+/// A double-headed arrow from `a` to `b`.
+fn double_arrow(c: &mut Canvas, a: (i32, i32), b: (i32, i32)) {
+    c.line(a, b, 3, BLACK);
+    c.line(a, b, 1, WHITE);
+    for (p, q) in [(a, b), (b, a)] {
+        let (dx, dy) = ((q.0 - p.0).signum(), (q.1 - p.1).signum());
+        let (nx, ny) = (-dy, dx);
+        c.polygon(
+            &[p, (p.0 + 5 * dx + 4 * nx, p.1 + 5 * dy + 4 * ny), (p.0 + 5 * dx - 4 * nx, p.1 + 5 * dy - 4 * ny)],
+            WHITE,
+        );
+    }
+}
+
+/// The system cursors (D369): the I-beam is monochrome (inverting), the
+/// others 32 x 32 colour images; the arrow's hot spot is (0, 0), the
+/// I-beam's (8, 9) (run r3 cur-info-*).
+pub fn system_cursor(id: u32) -> Option<Image> {
+    if id == 32513 {
+        let mut c = Canvas::new(32, 32, false);
+        for y in 1..18 {
+            c.set_mono(8, y, true, true);
+        }
+        for x in 5..12 {
+            if x != 8 {
+                c.set_mono(x, 0, true, true);
+                c.set_mono(x, 18, true, true);
+            }
+        }
+        return Some(c.image(false, (8, 9)));
+    }
+    let mut c = Canvas::new(32, 32, true);
+    let hot = match id {
+        32512 => {
+            arrow(&mut c, 0, 0);
+            (0, 0)
+        }
+        32514 => {
+            c.disc(16, 16, 10, BLACK);
+            c.disc(16, 16, 8, 0x2D7DD2);
+            c.rect(15, 9, 17, 17, WHITE);
+            c.rect(15, 15, 22, 17, WHITE);
+            (16, 16)
+        }
+        32515 => {
+            c.rect(15, 4, 17, 29, BLACK);
+            c.rect(4, 15, 29, 17, BLACK);
+            (16, 16)
+        }
+        32516 => {
+            c.polygon(&[(16, 1), (24, 10), (19, 10), (19, 30), (13, 30), (13, 10), (8, 10)], WHITE);
+            (16, 1)
+        }
+        32642 => {
+            double_arrow(&mut c, (7, 7), (25, 25));
+            (16, 16)
+        }
+        32643 => {
+            double_arrow(&mut c, (25, 7), (7, 25));
+            (16, 16)
+        }
+        32644 => {
+            double_arrow(&mut c, (4, 16), (28, 16));
+            (16, 16)
+        }
+        32645 => {
+            double_arrow(&mut c, (16, 4), (16, 28));
+            (16, 16)
+        }
+        32646 => {
+            double_arrow(&mut c, (4, 16), (28, 16));
+            double_arrow(&mut c, (16, 4), (16, 28));
+            (16, 16)
+        }
+        32648 => {
+            c.disc(16, 16, 11, BLACK);
+            c.disc(16, 16, 8, 0xD03030);
+            c.disc(16, 16, 5, WHITE);
+            c.line((10, 22), (22, 10), 3, 0xD03030);
+            (16, 16)
+        }
+        32649 => {
+            c.polygon(&[(9, 2), (13, 2), (13, 12), (24, 13), (24, 24), (20, 29), (11, 29), (5, 18), (9, 16)], WHITE);
+            (11, 2)
+        }
+        32650 => {
+            arrow(&mut c, 0, 0);
+            c.disc(22, 22, 6, BLACK);
+            c.disc(22, 22, 4, 0x2D7DD2);
+            (0, 0)
+        }
+        32651 => {
+            arrow(&mut c, 0, 0);
+            c.disc(22, 12, 6, BLACK);
+            c.disc(22, 12, 4, 0x2D7DD2);
+            c.rect(21, 17, 24, 22, BLACK);
+            (0, 0)
+        }
+        _ => return None,
+    };
+    Some(c.image(false, hot))
+}
+
+/// The system icons (D369): 32 x 32 colour images with the hot spot at
+/// their centre (run r3 icon-info-application).
+pub fn system_icon(id: u32) -> Option<Image> {
+    let mut c = Canvas::new(32, 32, true);
+    match id {
+        // IDI_APPLICATION: a window.
+        32512 => {
+            c.rect(3, 5, 29, 27, BLACK);
+            c.rect(4, 6, 28, 10, 0x2D7DD2);
+            c.rect(4, 10, 28, 26, WHITE);
+        }
+        // IDI_HAND (error): a red disc with a cross.
+        32513 => {
+            c.disc(16, 16, 14, 0xC42B1C);
+            c.line((10, 10), (22, 22), 3, WHITE);
+            c.line((22, 10), (10, 22), 3, WHITE);
+        }
+        // IDI_QUESTION: a blue disc with a question mark.
+        32514 => {
+            c.disc(16, 16, 14, 0x2D7DD2);
+            c.rect(12, 8, 20, 11, WHITE);
+            c.rect(18, 10, 21, 16, WHITE);
+            c.rect(15, 15, 19, 18, WHITE);
+            c.rect(15, 21, 18, 24, WHITE);
+        }
+        // IDI_EXCLAMATION: a yellow triangle with a bar.
+        32515 => {
+            c.polygon(&[(16, 2), (30, 29), (2, 29)], 0xF2C200);
+            c.rect(15, 11, 18, 21, BLACK);
+            c.rect(15, 23, 18, 26, BLACK);
+        }
+        // IDI_ASTERISK (information): a blue disc with an i.
+        32516 => {
+            c.disc(16, 16, 14, 0x2D7DD2);
+            c.rect(15, 8, 18, 11, WHITE);
+            c.rect(15, 13, 18, 24, WHITE);
+        }
+        // IDI_WINLOGO: four squares.
+        32517 => {
+            c.rect(4, 4, 15, 15, 0x2D7DD2);
+            c.rect(17, 4, 28, 15, 0x2D7DD2);
+            c.rect(4, 17, 15, 28, 0x2D7DD2);
+            c.rect(17, 17, 28, 28, 0x2D7DD2);
+        }
+        // IDI_SHIELD: a shield.
+        32518 => {
+            c.polygon(&[(16, 2), (28, 6), (27, 18), (16, 30), (5, 18), (4, 6)], 0x2D7DD2);
+        }
+        _ => return None,
+    }
+    Some(c.image(true, (16, 16)))
+}
+
+/// A monochrome cursor or icon from CreateCursor's or CreateIcon's AND and
+/// XOR planes (rows word-aligned).
+pub fn from_planes(icon: bool, hot: (i32, i32), w: i32, h: i32, and: &[u8], xor: &[u8]) -> Image {
+    let s = mono_stride(w);
+    let n = s * h as usize;
+    let mut mask = vec![0u8; 2 * n];
+    mask[..n.min(and.len())].copy_from_slice(&and[..n.min(and.len())]);
+    mask[n..n + n.min(xor.len())].copy_from_slice(&xor[..n.min(xor.len())]);
+    Image { icon, hot, width: w, height: h, mask, color: None }
+}
+
+/// An icon or cursor image as resources hold it (RT_ICON, RT_CURSOR, the
+/// images of an .ico file): a cursor's begins with its hot spot (two
+/// u16); then a BITMAPINFOHEADER whose height covers the image and its AND
+/// mask, the palette, the image's rows and the mask's rows, both bottom-up
+/// and DWORD-aligned. A 1-bpp image is monochrome (its rows are the XOR
+/// plane); a 32-bpp one whose mask is clear takes its mask from alpha.
+/// `None` for data too short or in another format (PNG images: not
+/// supported yet, the caller reports it).
+pub fn from_resource(data: &[u8], icon: bool) -> Option<Image> {
+    let (hot, d) = if icon {
+        ((0, 0), data)
+    } else {
+        let hx = u16::from_le_bytes(data.get(0..2)?.try_into().ok()?);
+        let hy = u16::from_le_bytes(data.get(2..4)?.try_into().ok()?);
+        ((i32::from(hx), i32::from(hy)), data.get(4..)?)
+    };
+    let u32_at = |i: usize| d.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().expect("4")));
+    let u16_at = |i: usize| d.get(i..i + 2).map(|b| u16::from_le_bytes(b.try_into().expect("2")));
+    let hsize = u32_at(0)? as usize;
+    if hsize < 40 {
+        return None;
+    }
+    let w = u32_at(4)? as i32;
+    let h2 = u32_at(8)? as i32;
+    let bpp = u16_at(14)?;
+    let compression = u32_at(16)?;
+    if w <= 0 || h2 <= 1 || w > 256 || h2 > 512 || compression != 0 {
+        return None;
+    }
+    let h = h2 / 2;
+    let colors = match bpp {
+        1 | 4 | 8 => {
+            let used = u32_at(32)? as usize;
+            if used != 0 { used } else { 1 << bpp }
+        }
+        24 | 32 => 0,
+        _ => return None,
+    };
+    let pal_at = hsize;
+    let row = |bits: usize| ((w as usize * bits).div_ceil(32)) * 4;
+    let img_at = pal_at + 4 * colors;
+    let img_row = row(usize::from(bpp));
+    let mask_at = img_at + img_row * h as usize;
+    let mask_row = row(1);
+    if d.len() < mask_at + mask_row * h as usize {
+        return None;
+    }
+    let pal = |i: usize| u32_at(pal_at + 4 * i).unwrap_or(0) & 0xFF_FFFF;
+    let and_bit = |x: i32, y: i32| {
+        let r = mask_at + mask_row * (h - 1 - y) as usize;
+        d[r + (x as usize >> 3)] & (0x80 >> (x & 7)) != 0
+    };
+    let pixel = |x: i32, y: i32| -> (u32, u8) {
+        let r = img_at + img_row * (h - 1 - y) as usize;
+        let x = x as usize;
+        match bpp {
+            1 => (pal(usize::from((d[r + (x >> 3)] >> (7 - (x & 7))) & 1)), 0),
+            4 => (pal(usize::from((d[r + (x >> 1)] >> if x & 1 == 0 { 4 } else { 0 }) & 15)), 0),
+            8 => (pal(usize::from(d[r + x])), 0),
+            24 => (u32::from(d[r + 3 * x]) | u32::from(d[r + 3 * x + 1]) << 8 | u32::from(d[r + 3 * x + 2]) << 16, 0),
+            _ => {
+                let v = u32::from_le_bytes(d[r + 4 * x..r + 4 * x + 4].try_into().expect("4"));
+                (v & 0xFF_FFFF, (v >> 24) as u8)
+            }
+        }
+    };
+    if bpp == 1 {
+        // Monochrome: AND from the mask, XOR from the image (white set).
+        let mut c = Canvas::new(w, h, false);
+        for y in 0..h {
+            for x in 0..w {
+                c.set_mono(x, y, and_bit(x, y), pixel(x, y).0 != 0);
+            }
+        }
+        let hot = if icon { (w / 2, h / 2) } else { hot };
+        return Some(c.image(icon, hot));
+    }
+    let mask_clear = (0..h).all(|y| (0..w).all(|x| !and_bit(x, y)));
+    let mut c = Canvas::new(w, h, true);
+    for y in 0..h {
+        for x in 0..w {
+            let (rgb, alpha) = pixel(x, y);
+            let transparent = if bpp == 32 && mask_clear { alpha == 0 } else { and_bit(x, y) };
+            c.set(x, y, !transparent, rgb);
+        }
+    }
+    let hot = if icon { (w / 2, h / 2) } else { hot };
+    Some(c.image(icon, hot))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// D369, run r3 cur-*, icon-*: shared system objects, sizes and hot
+    /// spots, lifetime, SetCursor and ShowCursor.
+    #[test]
+    fn cursors_and_icons_follow_run_r3() {
+        let mut c = Cursors::default();
+        let arrow = c.system(false, 32512).unwrap();
+        assert_eq!(c.system(false, 32512), Ok(arrow));
+        let mut seen = vec![arrow];
+        for id in SYSTEM_CURSORS {
+            let h = c.system(false, id).unwrap();
+            if !seen.contains(&h) {
+                seen.push(h);
+            }
+        }
+        assert_eq!(seen.len(), 14, "distinct system cursors");
+        assert_eq!(c.system(false, 12345), Err(RESOURCE_NAME_NOT_FOUND));
+        assert_eq!(c.system(true, 12345), Err(RESOURCE_TYPE_NOT_FOUND));
+        for id in SYSTEM_ICONS {
+            assert!(c.system(true, id).is_ok());
+        }
+        let a = c.get(arrow).unwrap().clone();
+        assert_eq!((a.icon, a.hot, a.width, a.mask_height(), a.color.is_some()), (false, (0, 0), 32, 32, true));
+        let ibeam = c.system(false, 32513).unwrap();
+        let ib = c.get(ibeam).unwrap().clone();
+        assert_eq!((ib.hot, ib.mask_height(), ib.color.is_some()), ((8, 9), 64, false));
+        let app = c.system(true, 32512).unwrap();
+        let ai = c.get(app).unwrap().clone();
+        assert_eq!((ai.icon, ai.hot), (true, (16, 16)));
+        let small = ai.scaled(16, 16);
+        assert_eq!((small.width, small.hot), (16, (8, 8)));
+        // Lifetime.
+        assert_eq!(c.destroy(arrow), Ok(true));
+        assert!(c.get(arrow).is_ok());
+        let own = c.create(small, false).unwrap();
+        assert_eq!(c.destroy(own), Ok(true));
+        assert_eq!(c.destroy(own), Err(INVALID_CURSOR));
+        assert_eq!(c.destroy(0x1234_5678), Err(INVALID_CURSOR));
+        let mine = c.create(from_planes(false, (3, 5), 32, 32, &[0xFF; 128], &[0x0F; 128]), false).unwrap();
+        assert_eq!(c.set(mine), Ok(0));
+        assert_eq!(c.set(0x1234_5678), Err(INVALID_CURSOR));
+        assert_eq!(c.current, mine);
+        assert_eq!(c.destroy(mine), Ok(false), "the current cursor stays");
+        assert!(c.get(mine).is_ok());
+        assert_eq!(c.set(0), Ok(0), "then goes when replaced");
+        assert!(c.get(mine).is_err());
+        // A resource image: 16 x 16, 32 bpp, opaque alpha, clear mask
+        // (run r3 icon-info-from-resource, before CreateIconFromResource's
+        // default size).
+        let mut res = vec![0u8; 40 + 1024 + 64];
+        res[0] = 40;
+        res[4] = 16;
+        res[8] = 32;
+        res[12] = 1;
+        res[14] = 32;
+        for i in 0..1024 {
+            res[40 + i] = if i % 4 == 3 { 0xFF } else { 0x80 };
+        }
+        let img = from_resource(&res, true).unwrap();
+        assert_eq!((img.width, img.height, img.hot, img.color.is_some()), (16, 16, (8, 8), true));
+        assert_eq!(img.scaled(32, 32).hot, (16, 16));
+        assert!(from_resource(&res[..20], true).is_none());
+        // ShowCursor counts from 0 (run r3 cur-show-*).
+        assert_eq!([c.show(false), c.show(false), c.show(true), c.show(true), c.show(true)], [-1, -2, -1, 0, 1]);
+    }
+}

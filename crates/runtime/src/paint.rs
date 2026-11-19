@@ -74,7 +74,7 @@ impl<H: Host> Runtime<H> {
         self.tid()
     }
 
-    fn rt_frames(&self) -> RtFrames<'_> {
+    pub(crate) fn rt_frames(&self) -> RtFrames<'_> {
         RtFrames { frames: &self.frames, client: self.platform.get() }
     }
 

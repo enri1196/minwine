@@ -2024,6 +2024,34 @@ Guest-visible details:
   a top-level window a child (its SDL window goes); a parent that is the
   window or a descendant is ERROR_INVALID_PARAMETER.
 
+## M9 cursors, icons and the caret (D369, D380)
+
+M9 Task 26 appends operation **98** (`nt_types::window::CURSOR`,
+`[selector, ...]`, selectors in `nt_types::window::cursor`): 0 a system
+cursor or icon (`[icon, id]`), 1 GetIconInfo (`[handle, ICONINFO*]`, new
+bitmaps the caller owns), 2 DestroyCursor and DestroyIcon, 3 CreateCursor
+and CreateIcon (`[icon, hot x, hot y, width, height, and*, xor*]`), 4
+CreateIconIndirect (`[ICONINFO*]`), 5 a copy (`[handle, cx, cy, shared]`),
+6 SetCursor, 7 GetCursor, 8 ShowCursor (`[show]`, the new count), 9
+DrawIconEx (`[hdc, x, y, handle, cx, cy, flags]`), 10 "is a cursor or
+icon", 11 a window's icon (`[hwnd, which, set, value]`), 12 to 16 the
+caret (CreateCaret `[hwnd, bitmap, w, h]`, DestroyCaret, ShowCaret and
+HideCaret `[hwnd, show]`, SetCaretPos `[x, y]`, GetCaretPos `[POINT*]`),
+17 CreateIconFromResourceEx (`[bits*, size, icon, cx, cy]`).
+
+Guest-visible details:
+
+- **Cursor and icon handles** are `0x4d55 << 48 | generation << 16 |
+  index + 1`, a process's USER objects; system cursors and icons are
+  shared (the same handle every time) and drawn by minwine.
+- **Images** are copies: GetIconInfo makes new device bitmaps (a 1-bpp
+  mask, twice the height for a monochrome image, and a 32-bpp colour
+  bitmap); CreateIconIndirect copies the bitmaps it is given.
+- **Module icons and cursors** are read by user32 through kernelbase's
+  FindResource, LoadResource and LockResource.
+- **The caret** is one per input state (D367); its drawing comes with
+  slice 4b.
+
 ## M9 timer follow-up calls (D345, D346)
 
 Appended calls **139 `NtQueryTimer(TimerHandle, TimerInformationClass,

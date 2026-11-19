@@ -1,0 +1,397 @@
+//! Cursors, icons and the caret (M9 Task 26, D369). The objects live in
+//! the host's USER object table; module resources are read here through
+//! kernelbase and their images handed to the host.
+
+use crate::imports as k;
+use crate::proc::{self, Buf};
+use crate::{call, call_e, ptr};
+use nt_types::window::{self as op, cursor as c};
+
+const IMAGE_BITMAP: u32 = 0;
+const IMAGE_ICON: u32 = 1;
+const IMAGE_CURSOR: u32 = 2;
+const LR_DEFAULTSIZE: u32 = 0x40;
+const LR_LOADFROMFILE: u32 = 0x10;
+const LR_SHARED: u32 = 0x8000;
+const RT_CURSOR: u64 = 1;
+const RT_ICON: u64 = 3;
+const RT_GROUP_CURSOR: u64 = 12;
+const RT_GROUP_ICON: u64 = 14;
+/// SM_CXICON and SM_CXCURSOR at 96 DPI.
+const DEFAULT_SIZE: i32 = 32;
+
+fn cur(selector: u64, args: &[u64]) -> u64 {
+    let mut v = [0u64; 8];
+    v[0] = selector;
+    v[1..1 + args.len()].copy_from_slice(args);
+    call(op::CURSOR, &v[..1 + args.len()])
+}
+
+/// A resource name argument in UTF-16 (an ordinal passes as it is).
+fn wide_name(name: u64, ansi: bool) -> Option<(u64, Option<Buf>)> {
+    if !ansi || name <= 0xFFFF {
+        return Some((name, None));
+    }
+    let b = proc::a_to_w(name)?;
+    Some((b.0, Some(b)))
+}
+
+/// LookupIconIdFromDirectoryEx: the entry of a group directory whose size
+/// is closest to `cx` by `cy` (0: the default size), the deepest colour
+/// among equals (Windows' documentation); 0 for a bad directory.
+#[unsafe(no_mangle)]
+pub extern "system" fn LookupIconIdFromDirectoryEx(dir: u64, icon: u32, cx: i32, cy: i32, _flags: u32) -> i32 {
+    if dir == 0 {
+        return 0;
+    }
+    let ty = ptr::read_u16(dir + 2);
+    let n = ptr::read_u16(dir + 4);
+    if ty != if icon != 0 { 1 } else { 2 } || n == 0 {
+        return 0;
+    }
+    let (cx, cy) = (if cx > 0 { cx } else { DEFAULT_SIZE }, if cy > 0 { cy } else { DEFAULT_SIZE });
+    let mut best: Option<(i64, u16, u16)> = None;
+    for i in 0..u64::from(n) {
+        let e = dir + 6 + 14 * i;
+        let (w, h) = if icon != 0 {
+            let w = i32::from(ptr::read_u8(e));
+            let h = i32::from(ptr::read_u8(e + 1));
+            (if w == 0 { 256 } else { w }, if h == 0 { 256 } else { h })
+        } else {
+            (i32::from(ptr::read_u16(e)), i32::from(ptr::read_u16(e + 2)) / 2)
+        };
+        let bits = ptr::read_u16(e + 6);
+        let id = ptr::read_u16(e + 12);
+        let d = i64::from((w - cx).abs() + (h - cy).abs());
+        let better = match best {
+            None => true,
+            Some((bd, bb, _)) => d < bd || (d == bd && bits > bb && bits <= 32),
+        };
+        if better {
+            best = Some((d, bits, id));
+        }
+    }
+    best.map_or(0, |(_, _, id)| i32::from(id))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LookupIconIdFromDirectory(dir: u64, icon: u32) -> i32 {
+    LookupIconIdFromDirectoryEx(dir, icon, 0, 0, 0)
+}
+
+/// CreateIconFromResourceEx: an RT_ICON or RT_CURSOR image (Windows 3.x
+/// format; a PNG image is ERROR_NOT_SUPPORTED for now); cx and cy 0 keep
+/// its size unless LR_DEFAULTSIZE asks for the default.
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateIconFromResourceEx(
+    bits: u64,
+    size: u32,
+    icon: u32,
+    _version: u32,
+    cx: i32,
+    cy: i32,
+    flags: u32,
+) -> u64 {
+    if bits == 0 || size < 4 {
+        return 0;
+    }
+    let d = |v: i32| if v == 0 && flags & LR_DEFAULTSIZE != 0 { DEFAULT_SIZE } else { v };
+    cur(c::FROM_RESOURCE, &[bits, u64::from(size), u64::from(icon != 0), d(cx) as i64 as u64, d(cy) as i64 as u64])
+}
+
+/// CreateIconFromResource: at the default size (run r3
+/// icon-info-from-resource: a 16 x 16 image becomes 32 x 32).
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateIconFromResource(bits: u64, size: u32, icon: u32, version: u32) -> u64 {
+    CreateIconFromResourceEx(bits, size, icon, version, 0, 0, LR_DEFAULTSIZE)
+}
+
+/// A module's icon or cursor group `name`, at `cx` by `cy`.
+fn from_module(module: u64, name: u64, icon: bool, cx: i32, cy: i32) -> u64 {
+    let group = if icon { RT_GROUP_ICON } else { RT_GROUP_CURSOR };
+    let res = k::FindResourceW(module, name, group);
+    if res == 0 {
+        // FindResource's error (ERROR_RESOURCE_DATA_NOT_FOUND and the
+        // others) stays (run r3 cur-load-own-module 0 1812).
+        return 0;
+    }
+    let dir = k::LockResource(k::LoadResource(module, res));
+    let id = LookupIconIdFromDirectoryEx(dir, u32::from(icon), cx, cy, 0);
+    if id == 0 {
+        return 0;
+    }
+    let image = k::FindResourceW(module, id as u64, if icon { RT_ICON } else { RT_CURSOR });
+    if image == 0 {
+        return 0;
+    }
+    let size = k::SizeofResource(module, image);
+    let bits = k::LockResource(k::LoadResource(module, image));
+    CreateIconFromResourceEx(bits, size, u32::from(icon), 0x0003_0000, cx, cy, 0)
+}
+
+fn load(module: u64, name: u64, icon: bool, ansi: bool) -> u64 {
+    if module == 0 {
+        if name > 0xFFFF {
+            ptr::set_last_error(if icon { 1813 } else { 1814 });
+            return 0;
+        }
+        return cur(c::SYSTEM, &[u64::from(icon), name]);
+    }
+    let Some((n, _keep)) = wide_name(name, ansi) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    from_module(module, n, icon, DEFAULT_SIZE, DEFAULT_SIZE)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadCursorW(module: u64, name: u64) -> u64 {
+    load(module, name, false, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadCursorA(module: u64, name: u64) -> u64 {
+    load(module, name, false, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadIconW(module: u64, name: u64) -> u64 {
+    load(module, name, true, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadIconA(module: u64, name: u64) -> u64 {
+    load(module, name, true, true)
+}
+
+/// LoadImage of an icon or cursor (D369): a system image needs LR_SHARED
+/// (Windows' documentation; run r3 cur-loadimage-unshared zero) and then
+/// is the shared object at its own size; another type is NULL; bitmaps
+/// and files are not in this slice (ERROR_NOT_SUPPORTED).
+fn load_image(module: u64, name: u64, ty: u32, cx: i32, cy: i32, flags: u32, ansi: bool) -> u64 {
+    if ty != IMAGE_ICON && ty != IMAGE_CURSOR {
+        if ty == IMAGE_BITMAP {
+            ptr::set_last_error(50);
+        }
+        return 0;
+    }
+    if flags & LR_LOADFROMFILE != 0 {
+        ptr::set_last_error(50);
+        return 0;
+    }
+    let icon = ty == IMAGE_ICON;
+    let d = |v: i32| if v == 0 && flags & LR_DEFAULTSIZE != 0 { DEFAULT_SIZE } else { v };
+    if module == 0 {
+        if flags & LR_SHARED == 0 {
+            return 0;
+        }
+        let h = load(0, name, icon, ansi);
+        if h == 0 {
+            return 0;
+        }
+        return cur(c::COPY, &[h, d(cx) as i64 as u64, d(cy) as i64 as u64, 1]);
+    }
+    let Some((n, _keep)) = wide_name(name, ansi) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    let (w, h) = (d(cx), d(cy));
+    from_module(module, n, icon, if w > 0 { w } else { 0 }, if h > 0 { h } else { 0 })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadImageW(module: u64, name: u64, ty: u32, cx: i32, cy: i32, flags: u32) -> u64 {
+    load_image(module, name, ty, cx, cy, flags, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadImageA(module: u64, name: u64, ty: u32, cx: i32, cy: i32, flags: u32) -> u64 {
+    load_image(module, name, ty, cx, cy, flags, true)
+}
+
+/// CopyImage of an icon or cursor: a new object at the size asked (run r3
+/// icon-copyimage other, icon-info-copy16).
+#[unsafe(no_mangle)]
+pub extern "system" fn CopyImage(h: u64, ty: u32, cx: i32, cy: i32, _flags: u32) -> u64 {
+    if ty != IMAGE_ICON && ty != IMAGE_CURSOR {
+        ptr::set_last_error(50);
+        return 0;
+    }
+    cur(c::COPY, &[h, cx as i64 as u64, cy as i64 as u64, 0])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateCursor(_module: u64, hx: i32, hy: i32, w: i32, h: i32, and: u64, xor: u64) -> u64 {
+    cur(c::CREATE, &[0, hx as i64 as u64, hy as i64 as u64, w as i64 as u64, h as i64 as u64, and, xor])
+}
+
+/// CreateIcon: monochrome planes only here (1 plane, 1 bit).
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateIcon(_module: u64, w: i32, h: i32, planes: u8, bits: u8, and: u64, xor: u64) -> u64 {
+    if planes != 1 || bits != 1 {
+        ptr::set_last_error(50);
+        return 0;
+    }
+    cur(c::CREATE, &[1, (w / 2) as i64 as u64, (h / 2) as i64 as u64, w as i64 as u64, h as i64 as u64, and, xor])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateIconIndirect(info: u64) -> u64 {
+    cur(c::INDIRECT, &[info])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetIconInfo(h: u64, info: u64) -> u32 {
+    cur(c::INFO, &[h, info]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn DestroyCursor(h: u64) -> u32 {
+    cur(c::DESTROY, &[h]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn DestroyIcon(h: u64) -> u32 {
+    cur(c::DESTROY, &[h]) as u32
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn DrawIconEx(
+    hdc: u64,
+    x: i32,
+    y: i32,
+    h: u64,
+    cx: i32,
+    cy: i32,
+    _step: u32,
+    _brush: u64,
+    flags: u32,
+) -> u32 {
+    cur(c::DRAW, &[hdc, x as i64 as u64, y as i64 as u64, h, cx as i64 as u64, cy as i64 as u64, u64::from(flags)])
+        as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn DrawIcon(hdc: u64, x: i32, y: i32, h: u64) -> u32 {
+    DrawIconEx(hdc, x, y, h, 0, 0, 0, 0, 3)
+}
+
+/// SetCursor: the previous cursor; a bad handle keeps the current one
+/// (ERROR_INVALID_CURSOR_HANDLE).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetCursor(h: u64) -> u64 {
+    cur(c::SET, &[h])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCursor() -> u64 {
+    cur(c::GET, &[])
+}
+
+/// ShowCursor: the new display count (from 0, run r3 cur-show-*).
+#[unsafe(no_mangle)]
+pub extern "system" fn ShowCursor(show: u32) -> i32 {
+    cur(c::SHOW, &[u64::from(show != 0)]) as i32
+}
+
+/// A cursor or icon object (no error otherwise).
+pub(crate) fn is_image(h: u64) -> bool {
+    call_e(op::CURSOR, &[c::VALID, h]).0 != 0
+}
+
+/// MessageBeep: no sound device is used; TRUE with ERROR_NOT_SUPPORTED, as
+/// Windows answers without one (D374, run r3 cur-wm-setcursor-error).
+#[unsafe(no_mangle)]
+pub extern "system" fn MessageBeep(_kind: u32) -> u32 {
+    ptr::set_last_error(50);
+    1
+}
+
+/// DefWindowProc's WM_SETCURSOR (D369, run r3 cur-wm-setcursor-*): a
+/// child asks its parent first; the client gets the class cursor, a
+/// sizing border its sizing cursor (TRUE), HTERROR with a button press a
+/// beep and the arrow, anything else the arrow.
+pub(crate) fn default_setcursor(hwnd: u64, lparam: u64) -> u64 {
+    let hit = lparam as u16 as i16;
+    let mouse = (lparam >> 16) as u16;
+    let parent = crate::state::GetParent(hwnd);
+    let child = call_e(op::LONG, &[hwnd, (-16i64) as u64, 0, 0, 4, 0]).0 & 0x4000_0000 != 0;
+    if child && parent != 0 && crate::SendMessageW(parent, 0x20, hwnd, lparam) != 0 {
+        return 1;
+    }
+    let arrow = || cur(c::SYSTEM, &[0, 32512]);
+    match hit {
+        1 => {
+            let class = crate::GetClassLongPtrW(hwnd, -12);
+            if class != 0 {
+                SetCursor(class);
+            }
+            0
+        }
+        10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 => {
+            let id = match hit {
+                10 | 11 => 32644,
+                12 | 15 => 32645,
+                13 | 17 => 32642,
+                _ => 32643,
+            };
+            SetCursor(cur(c::SYSTEM, &[0, id]));
+            1
+        }
+        -2 => {
+            if matches!(mouse, 0x201 | 0x204 | 0x207 | 0x20B) {
+                MessageBeep(0);
+            }
+            SetCursor(arrow());
+            0
+        }
+        _ => {
+            SetCursor(arrow());
+            0
+        }
+    }
+}
+
+/// DefWindowProc's WM_SETICON (`set`) and WM_GETICON.
+pub(crate) fn default_icon(hwnd: u64, which: u64, set: bool, value: u64) -> u64 {
+    call_e(op::CURSOR, &[c::WINDOW_ICON, hwnd, which, u64::from(set), value]).0
+}
+
+// ------------------------------------------------------------ the caret
+
+/// GetCaretBlinkTime: 530 ms (run r3 caret-blink-time).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCaretBlinkTime() -> u32 {
+    530
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateCaret(hwnd: u64, bitmap: u64, w: i32, h: i32) -> u32 {
+    cur(c::CARET_CREATE, &[hwnd, bitmap, w as i64 as u64, h as i64 as u64]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn DestroyCaret() -> u32 {
+    cur(c::CARET_DESTROY, &[]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ShowCaret(hwnd: u64) -> u32 {
+    cur(c::CARET_SHOW, &[hwnd, 1]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn HideCaret(hwnd: u64) -> u32 {
+    cur(c::CARET_SHOW, &[hwnd, 0]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetCaretPos(x: i32, y: i32) -> u32 {
+    cur(c::CARET_SET_POS, &[x as i64 as u64, y as i64 as u64]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCaretPos(pt: u64) -> u32 {
+    cur(c::CARET_GET_POS, &[pt]) as u32
+}

@@ -4,6 +4,7 @@
 //! exception policies.
 #![no_std]
 #![allow(non_snake_case)]
+mod cursor;
 mod focus;
 mod geometry;
 mod imports;
@@ -475,6 +476,10 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             0
         }
         0x13 => 1,
+        // Cursors and window icons (M9 Task 26, D369).
+        0x20 => cursor::default_setcursor(hwnd, lparam),
+        0x80 => cursor::default_icon(hwnd, wparam, true, lparam),
+        0x7F => cursor::default_icon(hwnd, wparam, false, 0),
         // WM_CANCELMODE releases the window's capture (M9 Task 26, run r3
         // cap-disable-capture-trace).
         0x1F => {

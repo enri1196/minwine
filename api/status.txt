@@ -2869,8 +2869,8 @@ user32.dll GetWindowTextA                           tested   tests=conformance:m
 user32.dll SetWindowTextA                           partial  tests=conformance:m9_wnd_state   # post-M9 row; through WM_SETTEXT's A/W conversion (D332), not probed on its own
 user32.dll GetWindowTextLengthW                     tested   tests=conformance:m9_wnd_state   # post-M9 row
 user32.dll GetWindowTextLengthA                     tested   tests=conformance:m9_wnd_state   # post-M9 row; SBCS code pages
-user32.dll SetClassLongW                            partial  tests=conformance:m9_wnd_state,nt_layer::windows   # cursor and icon values must be 0: no cursor or icon objects yet (Task 26)
-user32.dll SetClassLongPtrW                         partial  tests=conformance:m9_wnd_state,nt_layer::windows   # cursor and icon values must be 0 (Task 26); a menu name copy is kept for the process
+user32.dll SetClassLongW                            partial  tests=conformance:m9_wnd_state,nt_layer::windows   # cursor and icon values must be cursor or icon objects (D369)
+user32.dll SetClassLongPtrW                         partial  tests=conformance:m9_wnd_state,nt_layer::windows   # cursor and icon values must be cursor or icon objects (D369); a menu name copy is kept for the process
 user32.dll SetClassLongA                            partial  tests=nt_layer::windows   # post-M9 row; as SetClassLongW in the ANSI character set
 user32.dll SetClassLongPtrA                         partial  tests=conformance:m9_wnd_state,nt_layer::windows   # post-M9 row; as SetClassLongPtrW
 
@@ -2921,6 +2921,36 @@ user32.dll FindWindowW                              partial  tests=nt_layer::win
 user32.dll FindWindowA                              partial  tests=nt_layer::windows   # post-M9 row; this process's windows (D334)
 user32.dll FindWindowExW                            partial  tests=nt_layer::windows   # post-M9 row; no message-only windows
 user32.dll FindWindowExA                            partial  tests=nt_layer::windows   # post-M9 row; no message-only windows
+user32.dll LoadCursorW                              partial  tests=nt_layer::cursors   # system cursors and module RT_GROUP_CURSOR; PNG images not yet (D380)
+user32.dll LoadCursorA                              partial  tests=nt_layer::cursors   # as LoadCursorW
+user32.dll LoadIconW                                partial  tests=nt_layer::cursors   # system icons and module RT_GROUP_ICON; PNG images not yet (D380)
+user32.dll LoadIconA                                partial  tests=nt_layer::cursors   # as LoadIconW
+user32.dll DestroyCursor                            tested   tests=nt_layer::cursors
+user32.dll DestroyIcon                              tested   tests=nt_layer::cursors
+user32.dll SetCursor                                partial  tests=nt_layer::cursors   # the logical cursor; the native cursor comes with slice 4b (D369)
+user32.dll GetCursor                                tested   tests=nt_layer::cursors
+user32.dll ShowCursor                               partial  tests=nt_layer::cursors   # the count; the native cursor comes with slice 4b
+user32.dll LoadImageW                               partial  tests=nt_layer::cursors   # post-M9 row; icons and cursors only, no files (D380)
+user32.dll LoadImageA                               partial  tests=nt_layer::cursors   # post-M9 row; as LoadImageW
+user32.dll CopyImage                                partial  tests=nt_layer::cursors   # post-M9 row; icons and cursors only
+user32.dll CreateCursor                             tested   tests=nt_layer::cursors   # post-M9 row
+user32.dll CreateIcon                               partial  tests=nt_layer::cursors   # post-M9 row; monochrome planes only (D380)
+user32.dll CreateIconIndirect                       partial  tests=nt_layer::cursors   # post-M9 row; 1-bit masks and 32-bit colour (D380)
+user32.dll CreateIconFromResource                   partial  tests=nt_layer::cursors   # post-M9 row; no PNG images yet
+user32.dll CreateIconFromResourceEx                 partial  tests=nt_layer::cursors   # post-M9 row; no PNG images yet
+user32.dll LookupIconIdFromDirectory                implemented   # post-M9 row
+user32.dll LookupIconIdFromDirectoryEx              implemented   # post-M9 row
+user32.dll GetIconInfo                              tested   tests=nt_layer::cursors   # post-M9 row
+user32.dll DrawIconEx                               partial  tests=nt_layer::cursors   # post-M9 row; DI_MASK and DI_IMAGE, no animation steps or flicker-free brush
+user32.dll DrawIcon                                 partial  tests=nt_layer::cursors   # post-M9 row; as DrawIconEx
+user32.dll MessageBeep                              partial  tests=nt_layer::cursors   # post-M9 row; no sound: TRUE with ERROR_NOT_SUPPORTED (D374)
+user32.dll GetCaretBlinkTime                        tested   tests=nt_layer::focus   # post-M9 row; 530 ms
+user32.dll CreateCaret                              partial  tests=nt_layer::focus   # post-M9 row; drawn from slice 4b
+user32.dll DestroyCaret                             tested   tests=nt_layer::focus   # post-M9 row
+user32.dll ShowCaret                                partial  tests=nt_layer::focus   # post-M9 row; drawn from slice 4b
+user32.dll HideCaret                                partial  tests=nt_layer::focus   # post-M9 row; drawn from slice 4b
+user32.dll SetCaretPos                              tested   tests=nt_layer::focus   # post-M9 row
+user32.dll GetCaretPos                              tested   tests=nt_layer::focus   # post-M9 row
 
 # M9 Task 08 follow-up (D345, D346): the timer rows Task 08 left; rules from native timer probe runs r1-r4.
 ntdll.dll NtQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # TimerBasicInformation only; an unarmed timer's RemainingTime is minus the monotonic clock, Windows' minus its interrupt time (D345)

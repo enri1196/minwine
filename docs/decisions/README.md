@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-369 entries: 358 active, 11 superseded.
+370 entries: 359 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -383,7 +383,7 @@ is in `claude.md`, section "Decisions".
 | D366 | M9 Task 26: child windows, window relations and properties (amends D336, D341, D344) | active | M9 | D379 | — | [D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md](D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md) |
 | D367 | M9 Task 26: activation, focus and capture: the logical state and the native focus | active | M9 | D377 | — | [D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md](D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md) |
 | D368 | M9 Task 26: the clipboard: the process model, the Wayland bridge and delayed rendering without deadlock | active | M9 | — | — | [D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md](D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md) |
-| D369 | M9 Task 26: cursors, icons, images and the caret (amends D344) | active | M9 | — | — | [D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md](D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md) |
+| D369 | M9 Task 26: cursors, icons, images and the caret (amends D344) | active | M9 | D380 | — | [D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md](D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md) |
 | D370 | M9 Task 26: menus, the menu loop and popup windows | active | M9 | — | — | [D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md](D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md) |
 | D371 | M9 Task 26: the dialog manager, MessageBox, the built-in controls and the drawing helpers | active | M9 | — | — | [D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md](D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md) |
 | D372 | M9 Task 26: the comctl32 guest DLL, image lists and the common-control versions | active | M9 | — | — | [D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md](D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md) |
@@ -394,5 +394,6 @@ is in `claude.md`, section "Decisions".
 | D377 | M9 Task 26: compositor focus that is not the user's choice, and activation details (amends D367) | active | M9 | — | — | [D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md](D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md) |
 | D378 | M9 Task 26: RegisterDragDrop needs OLE initialized in the process, and property atoms (amends D373) | active | M9 | — | — | [D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md](D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md) |
 | D379 | M9 Task 26: child-window details from the implementation (amends D366, D341) | active | M9 | — | — | [D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md](D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md) |
+| D380 | M9 Task 26: cursor and icon details from the implementation (amends D369) | active | M9 | — | — | [D380-m9-task-26-cursor-and-icon-details-from-the-implementation-amends-d369.md](D380-m9-task-26-cursor-and-icon-details-from-the-implementation-amends-d369.md) |
 
 <!-- index:end -->

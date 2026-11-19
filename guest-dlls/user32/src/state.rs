@@ -368,6 +368,22 @@ fn menu_name(value: u64, ansi: bool) -> Option<u64> {
 }
 
 fn set_class_long(hwnd: u64, index: i32, value: u64, width: u64, ansi: bool) -> u64 {
+    // A cursor or icon index with a value that is no such object keeps the
+    // class's value and answers it, with the error (M9 Task 26, run r3
+    // cur-class-set-garbage 0x10005 1402, icon-class-set-garbage).
+    // (A 32-bit setter of these pointer-sized indices is
+    // ERROR_INVALID_INDEX first, run r1 cl-setw-cursor.)
+    if width == 8 && matches!(index, -12 | -14 | -34) && value != 0 && !crate::cursor::is_image(value) {
+        let old = call_e(op::CLASS_LONG, &[hwnd, index as u64, 0, 0, width, u64::from(ansi)]);
+        ptr::set_last_error(if old.1 != 0 {
+            old.1
+        } else if index == -12 {
+            1402
+        } else {
+            1414
+        });
+        return old.0;
+    }
     let value = if index == -8 {
         match menu_name(value, ansi) {
             Some(v) => v,

@@ -40,6 +40,7 @@ impl<H: Host> Runtime<H> {
             op::RELATION => Some(self.relation_op(a)),
             op::PROP => Some(self.prop_op(a)),
             op::CLASS => Some(self.class_op(a)),
+            op::CURSOR => Some(self.cursor_op(a)),
             _ => None,
         }
     }

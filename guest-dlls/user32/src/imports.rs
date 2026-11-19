@@ -44,6 +44,10 @@ imports! { "minwine_ntdll", raw_ntdll;
 imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetProcessHeap() -> u64;
     fn GetCurrentThreadId() -> u32;
+    fn FindResourceW(module: u64, name: u64, ty: u64) -> u64;
+    fn LoadResource(module: u64, res: u64) -> u64;
+    fn LockResource(data: u64) -> u64;
+    fn SizeofResource(module: u64, res: u64) -> u32;
     fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32) -> i32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32, def: u64, used: u64) -> i32;
 }

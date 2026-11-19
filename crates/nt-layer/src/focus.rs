@@ -59,7 +59,22 @@ pub struct State {
     pub active: u64,
     pub focus: u64,
     pub capture: u64,
+    /// The state's caret (D369: one per input state).
+    pub caret: Option<Caret>,
     generation: u64,
+}
+
+/// A caret: its window, bitmap (0 solid, 1 grey, or a bitmap), size,
+/// position in the window's client and hide count (created hidden).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Caret {
+    pub hwnd: u64,
+    pub bitmap: u64,
+    pub width: i32,
+    pub height: i32,
+    pub x: i32,
+    pub y: i32,
+    pub hidden: u32,
 }
 
 #[derive(Debug)]
@@ -546,7 +561,8 @@ impl Input {
     }
 
     /// A window is gone: no state names it any more (a destroyed capture
-    /// window loses the capture without a message, run r3 cap-destroy-*).
+    /// window loses the capture without a message, run r3 cap-destroy-*;
+    /// the caret goes with its window, caret-destroy-after-owner-destroyed).
     pub fn forget(&mut self, hwnd: u64) {
         for s in self.states.values_mut() {
             for slot in [&mut s.active, &mut s.focus, &mut s.capture] {
@@ -554,7 +570,75 @@ impl Input {
                     *slot = 0;
                 }
             }
+            if s.caret.is_some_and(|c| c.hwnd == hwnd) {
+                s.caret = None;
+            }
         }
+    }
+
+    // ------------------------------------------------------------ the caret (D369)
+
+    /// CreateCaret: a hidden caret for a window of the calling state,
+    /// replacing the state's caret; another state's window gives FALSE
+    /// with no error (run r3 caret-other-create 0 12345). The old caret,
+    /// if any, for user32 to erase.
+    pub fn create_caret(
+        &mut self,
+        w: &Windows,
+        tid: u32,
+        hwnd: u64,
+        bitmap: u64,
+        width: i32,
+        height: i32,
+    ) -> Result<Option<Option<Caret>>, u32> {
+        let win = w.get(hwnd).map_err(|_| INVALID_WINDOW)?;
+        if !self.same_state(tid, win.owner.tid) {
+            return Ok(None);
+        }
+        let sid = self.sid(tid);
+        let old = self.st(sid).caret.replace(Caret { hwnd, bitmap, width, height, hidden: 1, ..Caret::default() });
+        Ok(Some(old))
+    }
+
+    fn caret_mut(&mut self, tid: u32) -> Result<&mut Caret, u32> {
+        let sid = self.sid(tid);
+        self.st(sid).caret.as_mut().ok_or(ACCESS_DENIED)
+    }
+
+    /// DestroyCaret: the caret that went (ERROR_ACCESS_DENIED with none).
+    pub fn destroy_caret(&mut self, tid: u32) -> Result<Caret, u32> {
+        let sid = self.sid(tid);
+        self.st(sid).caret.take().ok_or(ACCESS_DENIED)
+    }
+
+    /// ShowCaret (`show`) and HideCaret: TRUE for the caret's window or
+    /// NULL, FALSE for another window; ERROR_ACCESS_DENIED with no caret
+    /// (run r3 caret-show-*, caret-hide-*). The caret after the change.
+    pub fn show_caret(&mut self, tid: u32, hwnd: u64, show: bool) -> Result<Option<Caret>, u32> {
+        let c = self.caret_mut(tid)?;
+        if hwnd != 0 && hwnd != c.hwnd {
+            return Ok(None);
+        }
+        if show {
+            c.hidden = c.hidden.saturating_sub(1);
+        } else {
+            c.hidden = c.hidden.saturating_add(1);
+        }
+        Ok(Some(*c))
+    }
+
+    /// SetCaretPos: the caret before the move.
+    pub fn set_caret_pos(&mut self, tid: u32, x: i32, y: i32) -> Result<Caret, u32> {
+        let c = self.caret_mut(tid)?;
+        let old = *c;
+        c.x = x;
+        c.y = y;
+        Ok(old)
+    }
+
+    /// GetCaretPos: (0, 0) with no caret (run r3 caret-getpos-none).
+    pub fn caret_pos(&self, tid: u32) -> (i32, i32) {
+        self.state(tid).caret.map_or((0, 0), |c| (c.x, c.y))
     }
 
     /// AttachThreadInput (D367; run r3 thr-attach-*, thr-detach-*).

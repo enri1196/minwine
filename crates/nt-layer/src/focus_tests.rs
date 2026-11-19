@@ -330,3 +330,30 @@ fn owned_windows_stay_above_their_owner() {
     assert_eq!(x.w.root_owner(p), Ok(a));
     assert_eq!(x.w.parent_of(p2), Ok(0));
 }
+
+/// caret-*: no caret, create, show and hide counts, other windows and
+/// threads, replacement, the window's destruction.
+#[test]
+fn the_caret_follows_run_r3() {
+    let mut x = World::new();
+    let a = x.window("A", T, true);
+    let b = x.window("B", T, true);
+    let o = x.window("O", O_T, true);
+    assert_eq!(x.input.show_caret(T, a, true), Err(ACCESS_DENIED));
+    assert_eq!(x.input.set_caret_pos(T, 5, 5).map(|_| ()), Err(ACCESS_DENIED));
+    assert_eq!(x.input.destroy_caret(T).map(|_| ()), Err(ACCESS_DENIED));
+    assert_eq!(x.input.caret_pos(T), (0, 0));
+    assert!(matches!(x.input.create_caret(&x.w, T, a, 0, 2, 16), Ok(Some(None))));
+    assert_eq!(x.input.create_caret(&x.w, T, 0x4d57_0000_0001_0099, 0, 2, 16), Err(INVALID_WINDOW));
+    assert_eq!(x.input.create_caret(&x.w, O_T, a, 0, 2, 16), Ok(None), "another state's window");
+    x.input.set_caret_pos(T, 10, 20).unwrap();
+    assert_eq!(x.input.caret_pos(T), (10, 20));
+    assert!(x.input.show_caret(T, a, true).unwrap().is_some());
+    assert!(x.input.show_caret(T, 0, false).unwrap().is_some());
+    assert_eq!(x.input.show_caret(T, b, true), Ok(None), "another window: FALSE");
+    assert!(matches!(x.input.create_caret(&x.w, T, b, 1, 3, 12), Ok(Some(Some(_)))));
+    assert_eq!(x.input.show_caret(T, a, true), Ok(None));
+    let _ = o;
+    x.input.forget(b);
+    assert_eq!(x.input.destroy_caret(T).map(|_| ()), Err(ACCESS_DENIED));
+}

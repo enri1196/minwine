@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-18
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D380
 - **Superseded by:** —
 
 **Context.** D344 refused every class cursor or icon value but 0 because

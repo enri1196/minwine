@@ -240,7 +240,10 @@ pub const RELATION: u32 = 95;
 pub const PROP: u32 = 96;
 /// `[selector, a, b, c, d]`: class names and lookups ([`class`] selectors).
 pub const CLASS: u32 = 97;
-pub const LAST: u32 = CLASS;
+/// `[selector, a, b, c, d, e, f]`: cursors, icons and the caret
+/// ([`cursor`] selectors, D369).
+pub const CURSOR: u32 = 98;
+pub const LAST: u32 = CURSOR;
 
 /// [`QUERY`] selectors.
 pub mod query {
@@ -337,6 +340,52 @@ pub mod relation {
     /// `[op]`: the "hidden with its minimized owner" mark: 0 clear, 1 set,
     /// 2 read (D366: SW_PARENTCLOSING and SW_PARENTOPENING).
     pub const OWNER_HIDDEN: u64 = 9;
+}
+
+/// [`CURSOR`] selectors (D369).
+pub mod cursor {
+    /// `[icon, id]`: LoadCursor(NULL, id) or LoadIcon(NULL, id): the
+    /// shared system object.
+    pub const SYSTEM: u64 = 0;
+    /// `[handle, ICONINFO*]`: GetIconInfo (new bitmaps the caller owns).
+    pub const INFO: u64 = 1;
+    /// `[handle]`: DestroyCursor and DestroyIcon (TRUE or FALSE).
+    pub const DESTROY: u64 = 2;
+    /// `[icon, hot x, hot y, width, height, and*, xor*]`: CreateCursor and
+    /// CreateIcon (monochrome planes, rows word-aligned).
+    pub const CREATE: u64 = 3;
+    /// `[ICONINFO*]`: CreateIconIndirect (the bitmaps copied).
+    pub const INDIRECT: u64 = 4;
+    /// `[handle, cx, cy, shared]`: a copy (CopyImage, LoadImage at a
+    /// size); `shared` 1 answers the object itself at its own size.
+    pub const COPY: u64 = 5;
+    /// `[handle]`: SetCursor; the previous cursor.
+    pub const SET: u64 = 6;
+    /// GetCursor.
+    pub const GET: u64 = 7;
+    /// `[show]`: ShowCursor; the new count.
+    pub const SHOW: u64 = 8;
+    /// `[hdc, x, y, handle, cx, cy, flags]`: DrawIconEx.
+    pub const DRAW: u64 = 9;
+    /// `[handle]`: 1 for a cursor or icon, 0 (no error) otherwise.
+    pub const VALID: u64 = 10;
+    /// `[hwnd, which, set, value]`: a window's icon (which: 0 ICON_SMALL,
+    /// 1 ICON_BIG, 2 ICON_SMALL2); set 1 stores it and answers the old.
+    pub const WINDOW_ICON: u64 = 11;
+    /// `[hwnd, bitmap, width, height]`: CreateCaret.
+    pub const CARET_CREATE: u64 = 12;
+    /// DestroyCaret.
+    pub const CARET_DESTROY: u64 = 13;
+    /// `[hwnd, show]`: ShowCaret (1) and HideCaret (0).
+    pub const CARET_SHOW: u64 = 14;
+    /// `[x, y]`: SetCaretPos.
+    pub const CARET_SET_POS: u64 = 15;
+    /// `[POINT*]`: GetCaretPos.
+    pub const CARET_GET_POS: u64 = 16;
+    /// `[bits*, size, icon, cx, cy]`: CreateIconFromResourceEx of an icon
+    /// or cursor image (a cursor's starts with its hot spot); cx and cy 0
+    /// keep its size.
+    pub const FROM_RESOURCE: u64 = 17;
 }
 
 /// [`CLASS`] selectors (D366).

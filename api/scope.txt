@@ -2596,8 +2596,8 @@ plan gdi32.dll BitBlt|CreateBitmap|CreateCompatibleBitmap|CreateCompatibleDC|Cre
 # M9 Task 25 (D339 to D343): DPI awareness, metrics, monitors, display modes, geometry.
 plan user32.dll AdjustWindowRect|AdjustWindowRectEx|AdjustWindowRectExForDpi|AreDpiAwarenessContextsEqual|BeginDeferWindowPos|ChangeDisplaySettingsExW|ChangeDisplaySettingsW|ClientToScreen|DeferWindowPos|EnableNonClientDpiScaling|EndDeferWindowPos|EnumDisplayDevicesW|EnumDisplayMonitors|EnumDisplaySettingsA|EnumDisplaySettingsExW|EnumDisplaySettingsW|GetAwarenessFromDpiAwarenessContext|GetDesktopWindow|GetDpiForSystem|GetDpiForWindow|GetDpiFromDpiAwarenessContext|GetMonitorInfoA|GetMonitorInfoW|GetSystemMetrics|GetSystemMetricsForDpi|GetThreadDpiAwarenessContext|GetWindowDpiAwarenessContext|GetWindowPlacement|GetWindowRect|IsIconic|IsProcessDPIAware|IsValidDpiAwarenessContext|IsZoomed|MapWindowPoints|MonitorFromPoint|MonitorFromRect|MonitorFromWindow|MoveWindow|ScreenToClient|SetProcessDPIAware|SetProcessDpiAwarenessContext|SetThreadDpiAwarenessContext|SetWindowPlacement|SetWindowPos|ShowWindowAsync|SystemParametersInfoA|SystemParametersInfoForDpi|SystemParametersInfoW M9
 plan shcore.dll GetDpiForMonitor|GetProcessDpiAwareness|GetScaleFactorForDevice|GetScaleFactorForMonitor|SetProcessDpiAwareness M9
-# M9 Task 26 (D366, D367): activation, focus and capture.
-plan user32.dll AttachThreadInput|GetActiveWindow|GetCapture|GetFocus|GetForegroundWindow|ReleaseCapture|SetActiveWindow|SetCapture|SetFocus|SetForegroundWindow M9
+# M9 Task 26 (D366, D367, D369): activation, focus, capture, cursors and icons.
+plan user32.dll AttachThreadInput|DestroyCursor|DestroyIcon|GetActiveWindow|GetCapture|GetCursor|GetFocus|GetForegroundWindow|LoadCursorA|LoadCursorW|LoadIconA|LoadIconW|ReleaseCapture|SetActiveWindow|SetCapture|SetCursor|SetFocus|SetForegroundWindow M9
 
 plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll|winmm.dll|mmdevapi.dll|xaudio2_9.dll|xinput1_4.dll|dinput8.dll|imm32.dll *   later
 

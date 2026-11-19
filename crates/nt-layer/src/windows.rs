@@ -159,6 +159,11 @@ pub struct Window {
     /// Hidden because its owner was minimized (shown again with
     /// SW_PARENTOPENING on the owner's restore, D366).
     pub owner_hidden: bool,
+    /// WM_SETICON's big and small icons, and the small icon made from the
+    /// big one for ICON_SMALL2 (D369, run r3 icon-wm-*).
+    pub icon_big: u64,
+    pub icon_small: u64,
+    pub icon_made: u64,
 }
 
 /// A window's show state.
@@ -510,6 +515,9 @@ impl Windows {
             children: Vec::new(),
             props: Vec::new(),
             owner_hidden: false,
+            icon_big: 0,
+            icon_small: 0,
+            icon_made: 0,
         };
         let i = self
             .windows
@@ -689,7 +697,17 @@ impl Windows {
     /// be a cursor or icon object, which minwine does not have yet (Task 26):
     /// any value but 0 is refused, as Windows refuses a handle that is not
     /// one. The procedure (-24) is the caller's (user32's A/W handling).
-    pub fn set_class_long(&mut self, hwnd: u64, pid: u32, index: i32, value: u64, width: usize) -> Result<u64> {
+    /// `image`: the value is a cursor or icon object (D369: the cursor and
+    /// icon indices take only those).
+    pub fn set_class_long(
+        &mut self,
+        hwnd: u64,
+        pid: u32,
+        index: i32,
+        value: u64,
+        width: usize,
+        image: bool,
+    ) -> Result<u64> {
         let w = self.get(hwnd)?;
         if w.owner.pid != pid {
             return Err(ACCESS);
@@ -705,11 +723,11 @@ impl Windows {
         match index {
             -8 => c.menu = value,
             -10 => c.brush = value,
-            -12 if value != 0 => return Err(1402),
-            -12 => c.cursor = 0,
-            -14 | -34 if value != 0 => return Err(1414),
-            -14 => c.icon = 0,
-            -34 => c.small_icon = 0,
+            -12 if value != 0 && !image => return Err(1402),
+            -12 => c.cursor = value,
+            -14 | -34 if value != 0 && !image => return Err(1414),
+            -14 => c.icon = value,
+            -34 => c.small_icon = value,
             -16 => c.instance = value,
             // Windows made later get the new size (run r1 cl-wndextra-*).
             -18 if value as u32 > 4096 => return Err(87),
@@ -1416,31 +1434,31 @@ mod tests {
         c.class_extra = vec![0; 16];
         let a = s.register(c).unwrap();
         let h = s.reserve(a, CTX, 0, 0, 0, 16, 12).unwrap();
-        assert_eq!(s.set_class_long(h, 1, -10, 6, 8), Ok(0));
-        assert_eq!(s.set_class_long(h, 1, -10, 16, 8), Ok(6));
-        assert_eq!(s.set_class_long(h, 1, -26, 3, 8), Ok(0));
+        assert_eq!(s.set_class_long(h, 1, -10, 6, 8, false), Ok(0));
+        assert_eq!(s.set_class_long(h, 1, -10, 16, 8, false), Ok(6));
+        assert_eq!(s.set_class_long(h, 1, -26, 3, 8, false), Ok(0));
         assert_eq!(s.class_long(h, -26, 8), Ok(3));
-        assert_eq!(s.set_class_long(h, 1, -12, 0x1234, 8), Err(1402));
-        assert_eq!(s.set_class_long(h, 1, -14, 0x2345, 8), Err(1414));
-        assert_eq!(s.set_class_long(h, 1, -34, 0x3456, 8), Err(1414));
-        assert_eq!(s.set_class_long(h, 1, -14, 0, 8), Ok(0));
-        assert_eq!(s.set_class_long(h, 1, -20, 64, 8), Err(87));
-        assert_eq!(s.set_class_long(h, 1, -32, 0x1234, 8), Err(87));
-        assert_eq!(s.set_class_long(h, 1, -100, 1, 8), Err(INVALID_INDEX));
-        assert_eq!(s.set_class_long(h, 1, -2, 1, 8), Err(INVALID_INDEX));
-        assert_eq!(s.set_class_long(h, 1, -10, 1, 4), Err(INVALID_INDEX));
-        assert_eq!(s.set_class_long(h, 1, -18, 32, 4), Ok(8));
-        assert_eq!(s.set_class_long(h, 1, -18, 5000, 8), Err(87));
+        assert_eq!(s.set_class_long(h, 1, -12, 0x1234, 8, false), Err(1402));
+        assert_eq!(s.set_class_long(h, 1, -14, 0x2345, 8, false), Err(1414));
+        assert_eq!(s.set_class_long(h, 1, -34, 0x3456, 8, false), Err(1414));
+        assert_eq!(s.set_class_long(h, 1, -14, 0, 8, false), Ok(0));
+        assert_eq!(s.set_class_long(h, 1, -20, 64, 8, false), Err(87));
+        assert_eq!(s.set_class_long(h, 1, -32, 0x1234, 8, false), Err(87));
+        assert_eq!(s.set_class_long(h, 1, -100, 1, 8, false), Err(INVALID_INDEX));
+        assert_eq!(s.set_class_long(h, 1, -2, 1, 8, false), Err(INVALID_INDEX));
+        assert_eq!(s.set_class_long(h, 1, -10, 1, 4, false), Err(INVALID_INDEX));
+        assert_eq!(s.set_class_long(h, 1, -18, 32, 4, false), Ok(8));
+        assert_eq!(s.set_class_long(h, 1, -18, 5000, 8, false), Err(87));
         // Extra bytes: in bounds only.
-        assert_eq!(s.set_class_long(h, 1, 0, 0x1122_3344_5566_7788, 8), Ok(0));
-        assert_eq!(s.set_class_long(h, 1, 8, 0x99, 8), Ok(0));
-        assert_eq!(s.set_class_long(h, 1, 9, 0x99, 8), Err(INVALID_INDEX));
-        assert_eq!(s.set_class_long(h, 1, 12, 0x77, 4), Ok(0));
-        assert_eq!(s.set_class_long(h, 1, 13, 0x77, 4), Err(INVALID_INDEX));
+        assert_eq!(s.set_class_long(h, 1, 0, 0x1122_3344_5566_7788, 8, false), Ok(0));
+        assert_eq!(s.set_class_long(h, 1, 8, 0x99, 8, false), Ok(0));
+        assert_eq!(s.set_class_long(h, 1, 9, 0x99, 8, false), Err(INVALID_INDEX));
+        assert_eq!(s.set_class_long(h, 1, 12, 0x77, 4, false), Ok(0));
+        assert_eq!(s.set_class_long(h, 1, 13, 0x77, 4, false), Err(INVALID_INDEX));
         assert_eq!(s.class_long(h, 4, 8), Ok(0x99_1122_3344));
         // Another process's window, a bad one.
-        assert_eq!(s.set_class_long(h, 2, -26, 0, 8), Err(ACCESS));
-        assert_eq!(s.set_class_long(4, 1, -26, 0, 8), Err(INVALID_WINDOW));
+        assert_eq!(s.set_class_long(h, 2, -26, 0, 8, false), Err(ACCESS));
+        assert_eq!(s.set_class_long(4, 1, -26, 0, 8, false), Err(INVALID_WINDOW));
         // Windows made later get the new extra size.
         let h2 = s.reserve(a, CTX, 0, 0, 0, 16, 12).unwrap();
         assert_eq!(s.get(h2).unwrap().extra.len(), 32);
@@ -1585,6 +1603,8 @@ pub struct Desktop {
     pub queues: crate::messages::Queues,
     /// Activation, focus and capture (M9 Task 26, D367).
     pub input: crate::focus::Input,
+    /// Cursors and icons (M9 Task 26, D369).
+    pub cursors: crate::cursors::Cursors,
     /// Monitors, DPI awareness and display modes (M9 Task 25).
     pub display: DisplayState,
 }
