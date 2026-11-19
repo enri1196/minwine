@@ -97,11 +97,19 @@ impl<H: Host> Runtime<H> {
     /// A window's frame: made at creation, black, the client's size.
     /// Where window `hwnd`'s DCs draw (M9 Task 26, D366): its top-level
     /// frame, its origin there and its visible region; a window DC
-    /// (`whole`) of a child starts at its window rectangle.
+    /// (`whole`) starts at its window rectangle: a top-level window's
+    /// sees its native rectangle (the menu bar and the client), the rest
+    /// of its frame being the compositor's.
     fn dc_place(&self, hwnd: u64, whole: bool) -> Option<(u64, (i32, i32), Option<Region>)> {
         let ui = lock(&self.windows);
         let p = ui.windows.dc_place(hwnd).ok()?;
         let w = ui.windows.get(hwnd).ok()?;
+        if whole && w.parent == 0 {
+            let (_, r) = ui.windows.rect_in_root(hwnd).ok()?;
+            let c = w.geo.client;
+            let native = Rect::new(c.left, c.top - w.geo.bar, c.right, c.bottom);
+            return Some((p.root, (r.left, r.top), Some(Region::from_rect(native))));
+        }
         if whole && w.parent != 0 {
             let (_, r) = ui.windows.rect_in_root(hwnd).ok()?;
             let (dx, dy) = (p.origin.0 - r.left, p.origin.1 - r.top);

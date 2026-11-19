@@ -183,6 +183,9 @@ pub struct Geometry {
     pub rect: display::Rect,
     /// The client rectangle, relative to `rect`'s top-left.
     pub client: display::Rect,
+    /// The menu bar's band above the client inside the native rectangle
+    /// (M9 Task 26, D366, D370): the SDL window shows it and the client.
+    pub bar: i32,
     pub state: ShowState,
     /// The restored rectangle (`rcNormalPosition`).
     pub normal: display::Rect,
@@ -1136,24 +1139,25 @@ impl Windows {
         }
     }
 
-    /// The client's top-left of `hwnd` in its top-level window's client
-    /// coordinates (the frame's), and that top-level window.
+    /// The client's top-left of `hwnd` in its top-level window's frame
+    /// (the native rectangle: the client, below the menu bar's band,
+    /// D366), and that top-level window.
     pub fn client_in_root(&self, hwnd: u64) -> Result<(u64, i32, i32)> {
         let w = self.get(hwnd)?;
         if w.parent == 0 {
-            return Ok((hwnd, 0, 0));
+            return Ok((hwnd, 0, w.geo.bar));
         }
         let (root, px, py) = self.client_in_root(w.parent)?;
         Ok((root, px + w.geo.rect.left + w.geo.client.left, py + w.geo.rect.top + w.geo.client.top))
     }
 
-    /// The window rectangle of `hwnd` in its top-level window's client
-    /// coordinates.
+    /// The window rectangle of `hwnd` in its top-level window's frame.
     pub fn rect_in_root(&self, hwnd: u64) -> Result<(u64, display::Rect)> {
         let w = self.get(hwnd)?;
         if w.parent == 0 {
             let c = w.geo.client;
-            return Ok((hwnd, w.geo.rect.offset(-w.geo.rect.left - c.left, -w.geo.rect.top - c.top)));
+            let r = w.geo.rect;
+            return Ok((hwnd, r.offset(-r.left - c.left, -r.top - c.top + w.geo.bar)));
         }
         let (root, px, py) = self.client_in_root(w.parent)?;
         Ok((root, w.geo.rect.offset(px, py)))
@@ -1184,7 +1188,7 @@ impl Windows {
         let w = self.get(hwnd)?;
         let (root, ox, oy) = self.client_in_root(hwnd)?;
         let clip_children = w.style & WS_CLIPCHILDREN != 0 && w.children.iter().any(|k| self.shown(*k));
-        if w.parent == 0 && !clip_children {
+        if w.parent == 0 && !clip_children && w.geo.bar == 0 {
             return Ok(Place { root, origin: (ox, oy), vis: None });
         }
         // In root client coordinates first.
@@ -1607,6 +1611,8 @@ pub struct Desktop {
     pub cursors: crate::cursors::Cursors,
     /// The clipboard (M9 Task 26, D368).
     pub clipboard: crate::clipboard::Clipboard,
+    /// Menus (M9 Task 26, D370).
+    pub menus: crate::menus::Menus,
     /// Monitors, DPI awareness and display modes (M9 Task 25).
     pub display: DisplayState,
 }

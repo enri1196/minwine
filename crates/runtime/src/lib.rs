@@ -598,5 +598,6 @@ mod clipboard;
 mod cursor;
 mod focus;
 mod geometry;
+mod menu;
 mod paint;
 mod windows;

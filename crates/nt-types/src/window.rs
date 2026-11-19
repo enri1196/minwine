@@ -245,7 +245,9 @@ pub const CLASS: u32 = 97;
 pub const CURSOR: u32 = 98;
 /// `[selector, a, b, c]`: the clipboard ([`clipboard`] selectors, D368).
 pub const CLIPBOARD: u32 = 99;
-pub const LAST: u32 = CLIPBOARD;
+/// `[selector, a, b, c, d, e]`: menus ([`menu`] selectors, D370).
+pub const MENU: u32 = 100;
+pub const LAST: u32 = MENU;
 
 /// [`QUERY`] selectors.
 pub mod query {
@@ -342,6 +344,73 @@ pub mod relation {
     /// `[op]`: the "hidden with its minimized owner" mark: 0 clear, 1 set,
     /// 2 read (D366: SW_PARENTCLOSING and SW_PARENTOPENING).
     pub const OWNER_HIDDEN: u64 = 9;
+}
+
+/// [`MENU`] selectors (D370). A menu item is named by `item` and `by`
+/// (1: a position, 0: a command id, searched in submenus too); `mii` is a
+/// MENUITEMINFOW (cbSize 80 or 72) whose string is UTF-16.
+pub mod menu {
+    /// `[popup]`: CreateMenu (0) or CreatePopupMenu (1).
+    pub const CREATE: u64 = 0;
+    /// `[menu]`: DestroyMenu, with its submenus.
+    pub const DESTROY: u64 = 1;
+    /// `[menu]`: IsMenu (1, or ERROR_INVALID_MENU_HANDLE).
+    pub const IS: u64 = 2;
+    /// `[menu]`: GetMenuItemCount.
+    pub const COUNT: u64 = 3;
+    /// `[menu, position]`: GetMenuItemID (-1 for a submenu).
+    pub const ITEM_ID: u64 = 4;
+    /// `[menu, item, by]`: GetMenuState (-1 for a missing item).
+    pub const STATE: u64 = 5;
+    /// `[menu, item, by, buffer*, capacity]`: GetMenuStringW (a NULL
+    /// buffer: the length).
+    pub const STRING: u64 = 6;
+    /// `[menu, item, by, mii*]`: InsertMenuItemW (an item or position
+    /// past the end appends).
+    pub const INSERT: u64 = 7;
+    /// `[menu, item, by, mii*, replace]`: SetMenuItemInfoW; `replace` 1 is
+    /// ModifyMenu's whole replacement (a submenu replaced is destroyed).
+    pub const SET_ITEM: u64 = 8;
+    /// `[menu, item, by, mii*]`: GetMenuItemInfoW.
+    pub const GET_ITEM: u64 = 9;
+    /// `[menu, item, by, destroy]`: DeleteMenu (1) or RemoveMenu (0); the
+    /// value is 0 for a missing item, with no error (run r3).
+    pub const DELETE: u64 = 10;
+    /// `[menu, item, by, check]`: CheckMenuItem; the previous MF_CHECKED.
+    pub const CHECK: u64 = 11;
+    /// `[menu, first, last, check, by]`: CheckMenuRadioItem.
+    pub const RADIO: u64 = 12;
+    /// `[menu, item, by, enable]`: EnableMenuItem; the previous
+    /// MF_GRAYED | MF_DISABLED.
+    pub const ENABLE: u64 = 13;
+    /// `[menu, by, flags]`: GetMenuDefaultItem.
+    pub const DEFAULT_GET: u64 = 14;
+    /// `[menu, item, by]`: SetMenuDefaultItem.
+    pub const DEFAULT_SET: u64 = 15;
+    /// `[menu, position]`: GetSubMenu.
+    pub const SUBMENU: u64 = 16;
+    /// `[menu, MENUINFO*]`: GetMenuInfo.
+    pub const INFO_GET: u64 = 17;
+    /// `[menu, MENUINFO*]`: SetMenuInfo.
+    pub const INFO_SET: u64 = 18;
+    /// `[hwnd, menu]`: SetMenu's change (user32 then recomputes the frame).
+    pub const SET_MENU: u64 = 19;
+    /// `[hwnd]`: GetMenu.
+    pub const GET_MENU: u64 = 20;
+    /// `[hwnd, revert]`: GetSystemMenu.
+    pub const SYSTEM: u64 = 21;
+    /// `[hwnd, object, item, MENUBARINFO*]`: GetMenuBarInfo.
+    pub const BAR_INFO: u64 = 22;
+    /// `[template*, size]`: LoadMenuIndirectW of an RT_MENU template.
+    pub const LOAD: u64 = 23;
+    /// `[hwnd, hdc]`: paint window `hwnd`'s menu bar through its window DC
+    /// (DefWindowProc's WM_NCPAINT); 0 when it has none.
+    pub const DRAW_BAR: u64 = 24;
+    /// `[menu, item, by, checked, unchecked]`: SetMenuItemBitmaps.
+    pub const BITMAPS: u64 = 25;
+    /// `[hwnd]`: DrawMenuBar's check (ERROR_INVALID_WINDOW_HANDLE); 1 when
+    /// the window has a menu bar to recompute.
+    pub const HAS_BAR: u64 = 26;
 }
 
 /// [`CLIPBOARD`] selectors (D368).

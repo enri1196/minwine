@@ -187,6 +187,17 @@ fn frame_of(w: &Window, d: u32) -> [i32; 4] {
     metrics::frame(w.style, w.ex_style, w.menu != 0 && w.style & WS_CHILD == 0, d)
 }
 
+/// The menu bar's band of `w` inside its native rectangle (M9 Task 26,
+/// D366, D370): SM_CYMENU at its DPI for a top-level window with a menu
+/// that is not minimized; 0 otherwise.
+pub(crate) fn bar_of(ds: &DisplayState, menus: &nt_layer::menus::Menus, w: &Window) -> i32 {
+    if w.style & WS_CHILD != 0 || w.menu == 0 || w.geo.state == ShowState::Minimized || !menus.is_menu(w.menu) {
+        return 0;
+    }
+    let d = window_dpi(ds, w);
+    metrics::frame(w.style, w.ex_style, true, d)[1] - metrics::frame(w.style, w.ex_style, false, d)[1]
+}
+
 /// The default MINMAXINFO of `w` (run r2, the `minmax:` and `track:`
 /// trace items): maximized size and position the monitor with the frame
 /// outside it, the minimum track size SM_CXMINTRACK for captioned windows
@@ -236,7 +247,8 @@ fn maximized_rect(ds: &DisplayState, w: &Window, mm: &[i32; 10]) -> Rect {
 /// (96-dpi) units on the window's monitor, and whether its buffer is in
 /// output pixels (D340).
 fn logical_request(ds: &DisplayState, w: &Window) -> (i32, i32, bool) {
-    let (cw, ch) = (w.geo.client.width().max(0), w.geo.client.height().max(0));
+    // The native rectangle: the client and the menu bar above it.
+    let (cw, ch) = (w.geo.client.width().max(0), w.geo.client.height().max(0) + w.geo.bar);
     let c = window_context(ds, w);
     let (lw, lh) = match c.awareness {
         Awareness::Unaware | Awareness::GdiScaled => (cw, ch),
@@ -256,11 +268,13 @@ fn logical_request(ds: &DisplayState, w: &Window) -> (i32, i32, bool) {
 /// per-monitor one.
 fn client_from_compositor(ds: &DisplayState, w: &Window, lw: i32, lh: i32, pw: i32, ph: i32) -> (i32, i32) {
     let c = window_context(ds, w);
-    match c.awareness {
+    let (cw, nh) = match c.awareness {
         Awareness::Unaware | Awareness::GdiScaled => (lw, lh),
         Awareness::System => (dpi::scale(lw, dpi::BASE, c.dpi), dpi::scale(lh, dpi::BASE, c.dpi)),
         _ => (pw, ph),
-    }
+    };
+    // The native rectangle less the menu bar's band.
+    (cw, (nh - w.geo.bar).max(0))
 }
 
 /// Is slot 6 (the MINMAXINFO of a second ShowWindow plan) of the record
@@ -1426,7 +1440,7 @@ impl<H: Host> Runtime<H> {
                 let w = ui.windows.get(hwnd)?;
                 ui.windows.class(w.class).map_or(0, |c| c.style)
             };
-            let Desktop { windows, display, queues, input, .. } = &mut *ui;
+            let Desktop { windows, display, queues, input, menus, .. } = &mut *ui;
             // The z-order move (M9 Task 26, D366).
             let pending_flags = windows.get(hwnd)?.geo.pending.map_or(SWP_NOZORDER, |p| p.flags);
             let moved = pending_flags & (SWP_NOZORDER | SWP_HIDEWINDOW) == 0 && windows.place(hwnd, after);
@@ -1449,6 +1463,7 @@ impl<H: Host> Runtime<H> {
             if let Some(s) = p.state {
                 w.geo.state = s;
             }
+            w.geo.bar = bar_of(display, menus, w);
             let to_bottom = p.state == Some(ShowState::Minimized) && p.old_state != ShowState::Minimized;
             match w.geo.state {
                 ShowState::Minimized => w.geo.min_pos = ICONIC,
@@ -1633,7 +1648,7 @@ impl<H: Host> Runtime<H> {
             if native.show == Some(true) && w.geo.state != ShowState::Minimized && native.size.is_none() {
                 native.size = Some(w.geo.asked);
             }
-            crate::paint::resize_frame(&self.frames, hwnd, cw.min(16384), ch.min(16384));
+            crate::paint::resize_frame(&self.frames, hwnd, cw.min(16384), (ch + w.geo.bar).min(16384));
             crate::paint::set_fit(&self.frames, hwnd, fit);
             // A window minimized goes to the bottom of the z-order (M9 Task
             // 26, run r3 act-minimize-active-trace: the next window's z
@@ -2068,7 +2083,7 @@ impl<H: Host> Runtime<H> {
         let mut ui = lock(&self.windows);
         let thread = ui.display.thread(tid);
         let ctx = ui.display.process.window_context(thread);
-        let Desktop { windows, display, .. } = &mut *ui;
+        let Desktop { windows, display, menus, .. } = &mut *ui;
         let Ok(w) = windows.get_mut(hwnd) else { return (1, 1, 0, 0, false) };
         w.geo.context = Some(ctx);
         w.geo.rect = rect;
@@ -2084,9 +2099,11 @@ impl<H: Host> Runtime<H> {
         w.geo.client = c;
         w.width = c.width();
         w.height = c.height();
+        w.geo.bar = bar_of(display, menus, w);
         let (lw, lh, hd) = logical_request(display, w);
         w.geo.ask_size((lw, lh));
-        (lw, lh, c.width(), c.height(), hd)
+        // The frame covers the native rectangle.
+        (lw, lh, c.width(), c.height() + w.geo.bar, hd)
     }
 
     /// `[hwnd, step, ptr]`.
@@ -2119,7 +2136,7 @@ impl<H: Host> Runtime<H> {
                 let c = self.read_rect_at(at)?;
                 let (size, native) = {
                     let mut ui = lock(&self.windows);
-                    let Desktop { windows, display, .. } = &mut *ui;
+                    let Desktop { windows, display, menus, .. } = &mut *ui;
                     let w = windows.get_mut(hwnd)?;
                     let r = w.geo.rect;
                     let c = c.offset(-r.left, -r.top);
@@ -2127,12 +2144,13 @@ impl<H: Host> Runtime<H> {
                     w.geo.client = c;
                     w.width = c.width();
                     w.height = c.height();
+                    w.geo.bar = bar_of(display, menus, w);
                     let (lw, lh, _) = logical_request(display, w);
                     let native = (w.geo.asked != (lw, lh)).then_some((lw, lh));
                     if native.is_some() {
                         w.geo.ask_size((lw, lh));
                     }
-                    ((c.width(), c.height()), native)
+                    ((c.width(), c.height() + w.geo.bar), native)
                 };
                 crate::paint::resize_frame(&self.frames, hwnd, size.0.min(16384), size.1.min(16384));
                 let top = lock(&self.windows).windows.get(hwnd).is_ok_and(|w| w.parent == 0);

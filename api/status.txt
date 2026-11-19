@@ -2975,6 +2975,41 @@ user32.dll RemoveClipboardFormatListener            tested   tests=nt_layer::cli
 user32.dll SetClipboardViewer                       tested   tests=nt_layer::clipboard   # post-M9 row
 user32.dll GetClipboardViewer                       tested   tests=nt_layer::clipboard   # post-M9 row
 user32.dll ChangeClipboardChain                     partial  tests=nt_layer::clipboard   # post-M9 row; the head only (D368)
+user32.dll AppendMenuW                              tested   tests=nt_layer::menus
+user32.dll AppendMenuA                              tested   tests=nt_layer::menus
+user32.dll CreatePopupMenu                          tested   tests=nt_layer::menus
+user32.dll DestroyMenu                              tested   tests=nt_layer::menus
+user32.dll CreateMenu                               tested   tests=nt_layer::menus   # post-M9 row
+user32.dll IsMenu                                   tested   tests=nt_layer::menus   # post-M9 row
+user32.dll InsertMenuW                              tested   tests=nt_layer::menus   # post-M9 row
+user32.dll InsertMenuA                              tested   tests=nt_layer::menus   # post-M9 row
+user32.dll InsertMenuItemW                          tested   tests=nt_layer::menus   # post-M9 row
+user32.dll ModifyMenuW                              tested   tests=nt_layer::menus   # post-M9 row
+user32.dll ModifyMenuA                              tested   tests=nt_layer::menus   # post-M9 row
+user32.dll DeleteMenu                               tested   tests=nt_layer::menus   # post-M9 row
+user32.dll RemoveMenu                               tested   tests=nt_layer::menus   # post-M9 row
+user32.dll CheckMenuItem                            tested   tests=nt_layer::menus   # post-M9 row
+user32.dll CheckMenuRadioItem                       tested   tests=nt_layer::menus   # post-M9 row
+user32.dll EnableMenuItem                           tested   tests=nt_layer::menus   # post-M9 row
+user32.dll GetMenuItemCount                         tested   tests=nt_layer::menus   # post-M9 row
+user32.dll GetMenuItemID                            tested   tests=nt_layer::menus   # post-M9 row
+user32.dll GetMenuItemInfoW                         tested   tests=nt_layer::menus   # post-M9 row
+user32.dll SetMenuItemInfoW                         tested   tests=nt_layer::menus   # post-M9 row
+user32.dll GetMenuState                             tested   tests=nt_layer::menus   # post-M9 row
+user32.dll GetMenuStringW                           tested   tests=nt_layer::menus   # post-M9 row
+user32.dll GetSubMenu                               tested   tests=nt_layer::menus   # post-M9 row
+user32.dll GetMenuDefaultItem                       tested   tests=nt_layer::menus   # post-M9 row
+user32.dll SetMenuDefaultItem                       tested   tests=nt_layer::menus   # post-M9 row
+user32.dll SetMenuItemBitmaps                       partial  tests=nt_layer::menus   # post-M9 row; the bitmaps are kept, not drawn (D384)
+user32.dll GetMenuInfo                              tested   tests=nt_layer::menus   # post-M9 row
+user32.dll SetMenuInfo                              tested   tests=nt_layer::menus   # post-M9 row
+user32.dll GetSystemMenu                            tested   tests=nt_layer::menus   # post-M9 row; en-US strings (D384)
+user32.dll LoadMenuW                                tested   tests=nt_layer::menus   # post-M9 row; both template formats
+user32.dll LoadMenuA                                tested   tests=nt_layer::menus   # post-M9 row
+user32.dll GetMenu                                  implemented   # post-M9 row
+user32.dll SetMenu                                  partial    # post-M9 row; the bar is drawn without item text (D384)
+user32.dll DrawMenuBar                              partial    # post-M9 row; the bar is drawn without item text (D384)
+user32.dll GetMenuBarInfo                           partial  tests=nt_layer::menus   # post-M9 row; item rectangles estimated until text metrics exist, no OBJID_SYSMENU (D384)
 
 # M9 Task 08 follow-up (D345, D346): the timer rows Task 08 left; rules from native timer probe runs r1-r4.
 ntdll.dll NtQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # TimerBasicInformation only; an unarmed timer's RemainingTime is minus the monotonic clock, Windows' minus its interrupt time (D345)

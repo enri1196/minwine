@@ -292,6 +292,9 @@ impl<H: Host> Runtime<H> {
         }
         let mut ui = lock(&self.windows);
         for h in tree.into_iter().rev() {
+            // A top-level window's menu bar and system menu go with it (D370).
+            let bar = ui.windows.get(h).map_or(0, |w| if w.style & 0x4000_0000 == 0 { w.menu } else { 0 });
+            ui.menus.window_gone(h, bar);
             let _ = ui.windows.release(h);
             ui.input.forget(h);
             ui.clipboard.forget(h);
@@ -342,6 +345,13 @@ impl<H: Host> Runtime<H> {
         let rect = self.initial_rect(style, x, y, cx, cy);
         self.ensure_queue(ctx.tid);
         // Shown only after WM_CREATE, by user32's ShowWindow.
+        // A top-level window's hMenu is its menu bar (D370).
+        if style & 0x4000_0000 == 0
+            && model::quad(&b, 16) != 0
+            && !lock(&self.windows).menus.is_menu(model::quad(&b, 16))
+        {
+            return Err(Error::Win(nt_layer::menus::INVALID_MENU));
+        }
         let hwnd = lock(&self.windows).windows.reserve(
             atom,
             ctx,

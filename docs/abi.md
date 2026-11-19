@@ -2093,6 +2093,56 @@ Guest-visible details:
   service gains `ClipboardOffer` and `ClipboardGet` window commands and a
   `Clipboard { own, mimes }` window event.
 
+## M9 menus (D370, D384)
+
+M9 Task 26 appends operation **100** (`nt_types::window::MENU`,
+`[selector, ...]`, selectors in `nt_types::window::menu`). An item is
+named by `item` and `by` (1: a position; 0: a command id, searched in
+the submenus too). `mii` is a MENUITEMINFOW (cbSize 80, or 72 without
+hbmpItem) whose string is UTF-16.
+
+The selectors:
+
+- 0 CreateMenu or CreatePopupMenu (`[popup]`).
+- 1 DestroyMenu, with its submenus.
+- 2 IsMenu.
+- 3 GetMenuItemCount.
+- 4 GetMenuItemID.
+- 5 GetMenuState.
+- 6 GetMenuStringW (`[menu, item, by, buffer*, capacity]`).
+- 7 InsertMenuItemW (`[menu, item, by, mii*]`).
+- 8 SetMenuItemInfoW (`[menu, item, by, mii*, replace]`; `replace` is
+  ModifyMenu's).
+- 9 GetMenuItemInfoW.
+- 10 DeleteMenu or RemoveMenu (`[menu, item, by, destroy]`).
+- 11 CheckMenuItem.
+- 12 CheckMenuRadioItem (`[menu, first, last, check, by]`).
+- 13 EnableMenuItem.
+- 14 GetMenuDefaultItem.
+- 15 SetMenuDefaultItem.
+- 16 GetSubMenu.
+- 17 GetMenuInfo and 18 SetMenuInfo (`[menu, MENUINFO*]`).
+- 19 SetMenu's change (`[hwnd, menu]`).
+- 20 GetMenu.
+- 21 GetSystemMenu (`[hwnd, revert]`).
+- 22 GetMenuBarInfo (`[hwnd, object, item, MENUBARINFO*]`).
+- 23 LoadMenu's template (`[template*, size]`, either RT_MENU format).
+- 24 paint the menu bar through a window DC (`[hwnd, hdc]`).
+- 25 SetMenuItemBitmaps.
+- 26 whether a window has a menu bar (DrawMenuBar).
+
+Guest-visible details:
+
+- **Handles**: `0x4D4E << 48 | generation << 16 | index + 1`.
+- **The native rectangle**: a top-level window with a menu bar has an SDL
+  window and frame of its client plus SM_CYMENU above it. The client sits
+  at that offset in the frame, and GetWindowDC of a top-level window
+  starts at the window rectangle, clipped to the native rectangle.
+- **SetMenu and DrawMenuBar** call SetWindowPos with SWP_FRAMECHANGED |
+  SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE (0x37) in
+  user32. CreateWindowEx loads a class's lpszMenuName for a top-level
+  window created without an hMenu.
+
 ## M9 timer follow-up calls (D345, D346)
 
 Appended calls **139 `NtQueryTimer(TimerHandle, TimerInformationClass,

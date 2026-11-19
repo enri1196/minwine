@@ -9,6 +9,7 @@ mod cursor;
 mod focus;
 mod geometry;
 mod imports;
+mod menu;
 mod proc;
 mod props;
 mod ptr;
@@ -311,8 +312,40 @@ pub extern "system" fn CreateWindowExW(
     param: u64,
 ) -> u64 {
     // CREATESTRUCTW stays on this Windows thread's guest stack until callbacks return.
-    let mut cs = create_struct(ex_style, class, title, style, x, y, width, height, parent, menu, instance, param);
-    create(ptr::addr_of(&mut cs))
+    let loaded = class_menu(style, menu, class, instance);
+    let mut cs = create_struct(ex_style, class, title, style, x, y, width, height, parent, loaded.0, instance, param);
+    created(create(ptr::addr_of(&mut cs)), loaded)
+}
+
+/// A top-level window created without an hMenu gets its class's menu
+/// (Windows documentation of WNDCLASS.lpszMenuName, M9 Task 26, D370);
+/// the second value says it was loaded here.
+fn class_menu(style: u32, menu: u64, class: u64, instance: u64) -> (u64, bool) {
+    if style & WS_CHILD != 0 || menu != 0 {
+        return (menu, false);
+    }
+    let error = ptr::last_error();
+    let mut wc = [0u8; 80];
+    wc[..4].copy_from_slice(&80u32.to_le_bytes());
+    let mut loaded = 0;
+    if state::GetClassInfoExW(instance, class, ptr::addr_of(&mut wc)) != 0 {
+        let q = |i: usize| u64::from_le_bytes(wc[i..i + 8].try_into().expect("8"));
+        if q(56) != 0 {
+            loaded = menu::LoadMenuW(q(24), q(56));
+        }
+    }
+    ptr::set_last_error(error);
+    (loaded, loaded != 0)
+}
+
+/// A class menu loaded for a window that was not made goes again.
+fn created(hwnd: u64, loaded: (u64, bool)) -> u64 {
+    if hwnd == 0 && loaded.1 {
+        let error = ptr::last_error();
+        menu::DestroyMenu(loaded.0);
+        ptr::set_last_error(error);
+    }
+    hwnd
 }
 
 #[unsafe(no_mangle)]
@@ -334,8 +367,9 @@ pub extern "system" fn CreateWindowExA(
     let title_w = if title != 0 { proc::a_to_w(title) } else { None };
     let c = class_w.as_ref().map_or(class, |b| b.0);
     let t = title_w.as_ref().map_or(0, |b| b.0);
-    let mut cs = create_struct(ex_style, c, t, style, x, y, width, height, parent, menu, instance, param);
-    create(ptr::addr_of(&mut cs))
+    let loaded = class_menu(style, menu, c, instance);
+    let mut cs = create_struct(ex_style, c, t, style, x, y, width, height, parent, loaded.0, instance, param);
+    created(create(ptr::addr_of(&mut cs)), loaded)
 }
 
 const WS_CHILD: u32 = 0x4000_0000;
@@ -483,6 +517,11 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         0x20 => cursor::default_setcursor(hwnd, lparam),
         0x80 => cursor::default_icon(hwnd, wparam, true, lparam),
         0x7F => cursor::default_icon(hwnd, wparam, false, 0),
+        // WM_NCPAINT draws the menu bar (M9 Task 26, D370).
+        0x85 => {
+            menu::paint_bar(hwnd);
+            0
+        }
         // WM_CANCELMODE releases the window's capture (M9 Task 26, run r3
         // cap-disable-capture-trace).
         0x1F => {
