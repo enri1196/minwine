@@ -1,0 +1,721 @@
+//! Text output for minwine's GDI (M9 Task 26, D385): a Windows LOGFONT
+//! realized on the system's fonts, its TEXTMETRIC, the extents of a string
+//! and the string rendered as a coverage mask. cosmic-text finds the fonts
+//! (fontdb, which scans the font folders itself), shapes the text
+//! (harfrust) and rasterizes it (swash).
+//!
+//! The rules are Windows' documented ones for TrueType fonts:
+//! - a negative `lfHeight` is the em height in pixels, a positive one the
+//!   cell height (usWinAscent + usWinDescent);
+//! - tmAscent and tmDescent come from usWinAscent and usWinDescent;
+//! - tmInternalLeading is the cell less the em;
+//! - tmExternalLeading is what hhea's line gap adds beyond the cell.
+//!
+//! The glyph shapes and widths are the installed fonts', not Windows'.
+
+use cosmic_text::skrifa::raw::TableProvider;
+use cosmic_text::{
+    Attrs, Buffer, Family, FontSystem, Shaping, Style, SwashCache, SwashContent, Weight, fontdb, skrifa,
+};
+use std::collections::{HashMap, HashSet};
+
+/// A LOGFONTW's fields.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct LogFont {
+    pub height: i32,
+    pub width: i32,
+    pub escapement: i32,
+    pub orientation: i32,
+    pub weight: i32,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikeout: bool,
+    pub charset: u8,
+    pub out_precision: u8,
+    pub clip_precision: u8,
+    pub quality: u8,
+    pub pitch_family: u8,
+    /// lfFaceName, up to its NUL.
+    pub face: Vec<u16>,
+}
+
+impl LogFont {
+    /// From LOGFONTW's 92 bytes (fewer read as zeros).
+    pub fn from_w(b: &[u8]) -> LogFont {
+        let mut v = [0u8; 92];
+        let n = b.len().min(92);
+        v[..n].copy_from_slice(&b[..n]);
+        let d = |i: usize| i32::from_le_bytes(v[i..i + 4].try_into().expect("4"));
+        let face =
+            (0..32).map(|i| u16::from_le_bytes([v[28 + 2 * i], v[29 + 2 * i]])).take_while(|&c| c != 0).collect();
+        LogFont {
+            height: d(0),
+            width: d(4),
+            escapement: d(8),
+            orientation: d(12),
+            weight: d(16),
+            italic: v[20] != 0,
+            underline: v[21] != 0,
+            strikeout: v[22] != 0,
+            charset: v[23],
+            out_precision: v[24],
+            clip_precision: v[25],
+            quality: v[26],
+            pitch_family: v[27],
+            face,
+        }
+    }
+
+    /// LOGFONTW's 92 bytes.
+    pub fn to_w(&self) -> [u8; 92] {
+        let mut b = [0u8; 92];
+        for (i, v) in [self.height, self.width, self.escapement, self.orientation, self.weight].into_iter().enumerate()
+        {
+            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        b[20] = u8::from(self.italic);
+        b[21] = u8::from(self.underline);
+        b[22] = u8::from(self.strikeout);
+        b[23] = self.charset;
+        b[24] = self.out_precision;
+        b[25] = self.clip_precision;
+        b[26] = self.quality;
+        b[27] = self.pitch_family;
+        for (i, c) in self.face.iter().take(31).enumerate() {
+            b[28 + 2 * i..30 + 2 * i].copy_from_slice(&c.to_le_bytes());
+        }
+        b
+    }
+
+    fn face_name(&self) -> String {
+        String::from_utf16_lossy(&self.face)
+    }
+}
+
+/// TEXTMETRICW's values.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TextMetrics {
+    pub height: i32,
+    pub ascent: i32,
+    pub descent: i32,
+    pub internal_leading: i32,
+    pub external_leading: i32,
+    pub ave_char_width: i32,
+    pub max_char_width: i32,
+    pub weight: i32,
+    pub overhang: i32,
+    pub digitized_x: i32,
+    pub digitized_y: i32,
+    pub first_char: u16,
+    pub last_char: u16,
+    pub default_char: u16,
+    pub break_char: u16,
+    pub italic: bool,
+    pub underlined: bool,
+    pub struck_out: bool,
+    pub pitch_and_family: u8,
+    pub charset: u8,
+}
+
+impl TextMetrics {
+    fn longs(&self) -> [i32; 11] {
+        [
+            self.height,
+            self.ascent,
+            self.descent,
+            self.internal_leading,
+            self.external_leading,
+            self.ave_char_width,
+            self.max_char_width,
+            self.weight,
+            self.overhang,
+            self.digitized_x,
+            self.digitized_y,
+        ]
+    }
+
+    fn tail(&self) -> [u8; 5] {
+        [
+            u8::from(self.italic),
+            u8::from(self.underlined),
+            u8::from(self.struck_out),
+            self.pitch_and_family,
+            self.charset,
+        ]
+    }
+
+    /// TEXTMETRICW's 60 bytes.
+    pub fn to_w(&self) -> [u8; 60] {
+        let mut b = [0u8; 60];
+        for (i, v) in self.longs().into_iter().enumerate() {
+            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        for (i, c) in [self.first_char, self.last_char, self.default_char, self.break_char].into_iter().enumerate() {
+            b[44 + 2 * i..46 + 2 * i].copy_from_slice(&c.to_le_bytes());
+        }
+        b[52..57].copy_from_slice(&self.tail());
+        b
+    }
+
+    /// TEXTMETRICA's 56 bytes (the characters as bytes).
+    pub fn to_a(&self) -> [u8; 56] {
+        let mut b = [0u8; 56];
+        for (i, v) in self.longs().into_iter().enumerate() {
+            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        b[44] = self.first_char.min(0xFF) as u8;
+        b[45] = self.last_char.min(0xFF) as u8;
+        b[46] = self.default_char.min(0xFF) as u8;
+        b[47] = self.break_char.min(0xFF) as u8;
+        b[48..53].copy_from_slice(&self.tail());
+        b
+    }
+}
+
+/// A LOGFONT realized: the face chosen and its metrics at the size asked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Font {
+    id: fontdb::ID,
+    /// The face's family name.
+    pub family: String,
+    /// The em height in pixels.
+    pub size: f32,
+    pub weight: u16,
+    pub italic: bool,
+    pub metrics: TextMetrics,
+    /// The underline's top below the baseline, and its thickness.
+    underline: Option<(i32, i32)>,
+    /// The strikeout's top above the baseline, and its thickness.
+    strikeout: Option<(i32, i32)>,
+}
+
+/// A string laid out: each UTF-16 unit's extent from the start (where the
+/// text up to and including it ends), and the whole width.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Layout {
+    pub extents: Vec<i32>,
+    pub width: i32,
+}
+
+/// Coverage (0 to 255) over a rectangle at (`left`, `top`) from the
+/// text's origin (the top-left of its first character cell).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mask {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+    pub alpha: Vec<u8>,
+}
+
+impl Mask {
+    fn union(&mut self, left: i32, top: i32, width: i32, height: i32) {
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        if self.width == 0 || self.height == 0 {
+            *self = Mask { left, top, width, height, alpha: vec![0; (width * height) as usize] };
+            return;
+        }
+        let (l, t) = (self.left.min(left), self.top.min(top));
+        let (r, b) = ((self.left + self.width).max(left + width), (self.top + self.height).max(top + height));
+        if (l, t, r, b) == (self.left, self.top, self.left + self.width, self.top + self.height) {
+            return;
+        }
+        let mut alpha = vec![0u8; ((r - l) * (b - t)) as usize];
+        for y in 0..self.height {
+            let src = (y * self.width) as usize;
+            let dst = ((y + self.top - t) * (r - l) + (self.left - l)) as usize;
+            alpha[dst..dst + self.width as usize].copy_from_slice(&self.alpha[src..src + self.width as usize]);
+        }
+        *self = Mask { left: l, top: t, width: r - l, height: b - t, alpha };
+    }
+
+    /// Add `other`'s coverage moved by (`dx`, `dy`).
+    pub fn merge(&mut self, other: &Mask, dx: i32, dy: i32) {
+        self.union(other.left + dx, other.top + dy, other.width, other.height);
+        for y in 0..other.height {
+            for x in 0..other.width {
+                let a = other.alpha[(y * other.width + x) as usize];
+                if a != 0 {
+                    self.put(other.left + dx + x, other.top + dy + y, a);
+                }
+            }
+        }
+    }
+
+    /// Cover `(x, y)` with `a` (the larger coverage wins).
+    fn put(&mut self, x: i32, y: i32, a: u8) {
+        let (cx, cy) = (x - self.left, y - self.top);
+        if cx >= 0 && cy >= 0 && cx < self.width && cy < self.height {
+            let p = &mut self.alpha[(cy * self.width + cx) as usize];
+            *p = (*p).max(a);
+        }
+    }
+
+    fn fill(&mut self, left: i32, top: i32, width: i32, height: i32) {
+        self.union(left, top, width, height);
+        for y in top..top + height {
+            for x in left..left + width {
+                self.put(x, y, 255);
+            }
+        }
+    }
+}
+
+/// The font engine of a process: the system's fonts, found at the first
+/// need.
+pub struct Engine {
+    fonts: Option<FontSystem>,
+    cache: SwashCache,
+    realized: HashMap<LogFont, Option<Font>>,
+}
+
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engine").field("loaded", &self.fonts.is_some()).finish_non_exhaustive()
+    }
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Engine { fonts: None, cache: SwashCache::new(), realized: HashMap::new() }
+    }
+}
+
+/// Installed families standing in for Windows' generic faces, in order of
+/// preference: Windows' own if installed, then common free ones.
+const SANS: [&str; 8] =
+    ["Segoe UI", "Noto Sans", "Adwaita Sans", "DejaVu Sans", "Liberation Sans", "Cantarell", "Arial", "FreeSans"];
+const SERIF: [&str; 6] = ["Times New Roman", "Noto Serif", "DejaVu Serif", "Liberation Serif", "Georgia", "FreeSerif"];
+const MONO: [&str; 8] = [
+    "Consolas",
+    "Courier New",
+    "Noto Sans Mono",
+    "Adwaita Mono",
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+    "Cascadia Mono",
+    "FreeMono",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Generic {
+    Sans,
+    Serif,
+    Mono,
+}
+
+/// The generic family a Windows face stands for when it is not installed;
+/// an unknown face goes by lfPitchAndFamily (FIXED_PITCH or FF_MODERN:
+/// monospace, FF_ROMAN: serif, else sans serif).
+fn generic_of(face: &str, pitch_family: u8) -> Generic {
+    let f = face.to_ascii_lowercase();
+    let mono = ["courier new", "courier", "consolas", "lucida console", "fixedsys", "terminal", "cascadia mono"];
+    let serif = ["times new roman", "ms serif", "georgia", "cambria", "times", "garamond"];
+    if mono.contains(&f.as_str()) {
+        return Generic::Mono;
+    }
+    if serif.contains(&f.as_str()) {
+        return Generic::Serif;
+    }
+    let known_sans = [
+        "",
+        "segoe ui",
+        "tahoma",
+        "ms shell dlg",
+        "ms shell dlg 2",
+        "ms sans serif",
+        "microsoft sans serif",
+        "arial",
+        "verdana",
+        "system",
+        "calibri",
+    ];
+    if known_sans.contains(&f.as_str()) {
+        return Generic::Sans;
+    }
+    if pitch_family & 3 == 1 || pitch_family & 0xF0 == 0x30 {
+        Generic::Mono
+    } else if pitch_family & 0xF0 == 0x10 {
+        Generic::Serif
+    } else {
+        Generic::Sans
+    }
+}
+
+/// A face's tables, in font units.
+struct Tables {
+    upem: f32,
+    win_ascent: f32,
+    win_descent: f32,
+    hhea_ascent: f32,
+    hhea_descent: f32,
+    line_gap: f32,
+    avg_width: f32,
+    max_advance: f32,
+    weight: u16,
+    underline: Option<(f32, f32)>,
+    strikeout: Option<(f32, f32)>,
+}
+
+fn tables(data: &[u8], index: u32) -> Option<Tables> {
+    let f = skrifa::FontRef::from_index(data, index).ok()?;
+    let head = f.head().ok()?;
+    let hhea = f.hhea().ok()?;
+    let os2 = f.os2().ok();
+    let post = f.post().ok();
+    let (ha, hd) = (f32::from(hhea.ascender().to_i16()), f32::from(hhea.descender().to_i16()));
+    let (wa, wd) = os2
+        .as_ref()
+        .map(|o| (f32::from(o.us_win_ascent()), f32::from(o.us_win_descent())))
+        .filter(|(a, d)| a + d > 0.0)
+        .unwrap_or((ha, -hd));
+    Some(Tables {
+        upem: f32::from(head.units_per_em().max(1)),
+        win_ascent: wa,
+        win_descent: wd,
+        hhea_ascent: ha,
+        hhea_descent: hd,
+        line_gap: f32::from(hhea.line_gap().to_i16()),
+        avg_width: os2.as_ref().map_or(0.0, |o| f32::from(o.x_avg_char_width())),
+        max_advance: f32::from(hhea.advance_width_max().to_u16()),
+        weight: os2.as_ref().map_or(400, |o| o.us_weight_class()),
+        underline: post
+            .map(|p| (f32::from(p.underline_position().to_i16()), f32::from(p.underline_thickness().to_i16()))),
+        strikeout: os2.map(|o| (f32::from(o.y_strikeout_position()), f32::from(o.y_strikeout_size()))),
+    })
+}
+
+fn round(v: f32) -> i32 {
+    v.round() as i32
+}
+
+impl Engine {
+    /// The system's fonts, read at the first need, with Windows' generic
+    /// faces pointed at installed families.
+    fn system(&mut self) -> &mut FontSystem {
+        self.fonts.get_or_insert_with(|| {
+            let mut fs = FontSystem::new();
+            let names: HashSet<String> =
+                fs.db().faces().flat_map(|f| f.families.iter().map(|(n, _)| n.to_ascii_lowercase())).collect();
+            let pick =
+                |list: &[&str]| list.iter().find(|n| names.contains(&n.to_ascii_lowercase())).map(|s| s.to_string());
+            let db = fs.db_mut();
+            if let Some(n) = pick(&SANS) {
+                db.set_sans_serif_family(n);
+            }
+            if let Some(n) = pick(&SERIF) {
+                db.set_serif_family(n);
+            }
+            if let Some(n) = pick(&MONO) {
+                db.set_monospace_family(n);
+            }
+            fs
+        })
+    }
+
+    /// Whether any font is installed.
+    pub fn has_fonts(&mut self) -> bool {
+        self.system().db().faces().next().is_some()
+    }
+
+    /// Realize `lf` (CreateFontIndirect's mapping, done at its first use):
+    /// the face named if installed, else its generic stand-in; `None` with
+    /// no usable font.
+    pub fn realize(&mut self, lf: &LogFont) -> Option<Font> {
+        if let Some(f) = self.realized.get(lf) {
+            return f.clone();
+        }
+        let f = self.realize_new(lf);
+        self.realized.insert(lf.clone(), f.clone());
+        f
+    }
+
+    fn realize_new(&mut self, lf: &LogFont) -> Option<Font> {
+        let face = lf.face_name();
+        let generic = match generic_of(&face, lf.pitch_family) {
+            Generic::Sans => fontdb::Family::SansSerif,
+            Generic::Serif => fontdb::Family::Serif,
+            Generic::Mono => fontdb::Family::Monospace,
+        };
+        let weight = if lf.weight <= 0 { 400 } else { lf.weight.clamp(1, 1000) as u16 };
+        let style = if lf.italic { fontdb::Style::Italic } else { fontdb::Style::Normal };
+        let fs = self.system();
+        let mut families = Vec::new();
+        if !face.is_empty() {
+            families.push(fontdb::Family::Name(&face));
+        }
+        families.push(generic);
+        families.push(fontdb::Family::SansSerif);
+        let q = fontdb::Query {
+            families: &families,
+            weight: fontdb::Weight(weight),
+            stretch: fontdb::Stretch::Normal,
+            style,
+        };
+        let id = fs.db().query(&q).or_else(|| fs.db().faces().next().map(|f| f.id))?;
+        let family = fs.db().face(id)?.families.first()?.0.clone();
+        let t = fs.db().with_face_data(id, tables)??;
+        // The em and the scale (font units to pixels).
+        let cell = t.win_ascent + t.win_descent;
+        let s = match lf.height {
+            h if h < 0 => -(h as f32) / t.upem,
+            h if h > 0 => h as f32 / cell,
+            // The font mapper's default height: a 16-pixel cell.
+            _ => 16.0 / cell,
+        };
+        let ascent = round(t.win_ascent * s);
+        let descent = round(t.win_descent * s);
+        let em = t.upem * s;
+        let height = ascent + descent;
+        let external = round((t.line_gap - (cell - (t.hhea_ascent - t.hhea_descent))).max(0.0) * s);
+        let family_bits = match generic_of(&face, lf.pitch_family) {
+            Generic::Mono => 0x30,
+            Generic::Serif => 0x10,
+            Generic::Sans => 0x20,
+        };
+        // 6 is TMPF_VECTOR | TMPF_TRUETYPE; TMPF_FIXED_PITCH (1), meaning a
+        // variable pitch, is set below once the glyphs are measured.
+        let pitch = family_bits | 6;
+        let metrics = TextMetrics {
+            height,
+            ascent,
+            descent,
+            internal_leading: height - round(em),
+            external_leading: external,
+            ave_char_width: round(t.avg_width * s),
+            max_char_width: round(t.max_advance * s),
+            weight: if lf.weight <= 0 { i32::from(t.weight) } else { lf.weight },
+            overhang: 0,
+            digitized_x: 96,
+            digitized_y: 96,
+            first_char: 0x20,
+            last_char: 0xFFFC,
+            default_char: 0x1F,
+            break_char: 0x20,
+            italic: lf.italic,
+            underlined: lf.underline,
+            struck_out: lf.strikeout,
+            pitch_and_family: pitch,
+            charset: if lf.charset == 1 { 0 } else { lf.charset },
+        };
+        let thick = |v: f32| round(v * s).max(1);
+        let mut font = Font {
+            id,
+            family,
+            size: em,
+            weight,
+            italic: lf.italic,
+            metrics,
+            underline: lf
+                .underline
+                .then(|| t.underline.map_or((1, thick(t.upem / 14.0)), |(p, th)| (round(-p * s).max(1), thick(th)))),
+            strikeout: lf.strikeout.then(|| {
+                t.strikeout.map_or((round(em / 3.0), thick(t.upem / 14.0)), |(p, th)| (round(p * s), thick(th)))
+            }),
+        };
+        if font.metrics.ave_char_width <= 0 {
+            font.metrics.ave_char_width = self.layout(&font, &[u16::from(b'x')]).width.max(1);
+        }
+        // A variable pitch: 'i' and 'W' differ (a face's fixed-pitch flag
+        // is not always set, as in variable fonts).
+        if self.layout(&font, &[u16::from(b'i')]).width != self.layout(&font, &[u16::from(b'W')]).width {
+            font.metrics.pitch_and_family |= 1;
+        }
+        Some(font)
+    }
+
+    fn attrs(f: &Font) -> Attrs<'_> {
+        Attrs::new().family(Family::Name(&f.family)).weight(Weight(f.weight)).style(if f.italic {
+            Style::Italic
+        } else {
+            Style::Normal
+        })
+    }
+
+    /// Shape `text` on one line: the glyphs with their pixel-aligned pen
+    /// positions, and the layout.
+    fn shape(&mut self, f: &Font, text: &[u16]) -> (Buffer, Vec<i32>, Layout) {
+        // The string, and the UTF-16 unit each byte of it starts in.
+        let mut s = String::new();
+        let mut unit_of = Vec::new();
+        let mut at = 0usize;
+        for c in char::decode_utf16(text.iter().copied()) {
+            let c = c.unwrap_or(char::REPLACEMENT_CHARACTER);
+            let units = c.len_utf16().min(text.len() - at);
+            for _ in 0..c.len_utf8() {
+                unit_of.push(at);
+            }
+            s.push(c);
+            at += units.max(1);
+        }
+        unit_of.push(text.len());
+        let fs = self.fonts.as_mut().expect("loaded");
+        let mut buffer = Buffer::new(fs, cosmic_text::Metrics::new(f.size, f.size * 2.0));
+        buffer.set_size(None, None);
+        buffer.set_text(&s, &Self::attrs(f), Shaping::Advanced, None);
+        buffer.shape_until_scroll(fs, false);
+        let mut extents = vec![0i32; text.len()];
+        let mut pens = Vec::new();
+        let mut pen = 0;
+        for run in buffer.layout_runs() {
+            for g in run.glyphs {
+                pens.push(pen);
+                pen += round(g.w);
+                let (a, b) = (unit_of[g.start.min(unit_of.len() - 1)], unit_of[g.end.min(unit_of.len() - 1)]);
+                for e in extents.iter_mut().take(b.max(a + 1).min(text.len())).skip(a) {
+                    *e = pen;
+                }
+            }
+        }
+        // Units no glyph covered (inside a cluster) take the extent before.
+        let mut last = 0;
+        for e in &mut extents {
+            if *e == 0 {
+                *e = last;
+            }
+            last = *e;
+        }
+        (buffer, pens, Layout { extents, width: pen })
+    }
+
+    /// GetTextExtentPoint32 and GetTextExtentExPoint's layout of `text`.
+    pub fn layout(&mut self, f: &Font, text: &[u16]) -> Layout {
+        self.system();
+        self.shape(f, text).2
+    }
+
+    /// `text` rendered from its cell's top-left: the coverage of its glyphs
+    /// and of the underline and strikeout lines, and its layout.
+    pub fn render(&mut self, f: &Font, text: &[u16]) -> (Layout, Mask) {
+        self.system();
+        let (buffer, pens, layout) = self.shape(f, text);
+        let mut mask = Mask::default();
+        let ascent = f.metrics.ascent as f32;
+        let mut images = Vec::new();
+        {
+            let fs = self.fonts.as_mut().expect("loaded");
+            let mut i = 0;
+            for run in buffer.layout_runs() {
+                for g in run.glyphs {
+                    let pen = pens.get(i).copied().unwrap_or(0);
+                    i += 1;
+                    let p = g.physical((pen as f32 - g.x, ascent), 1.0);
+                    if let Some(img) = self.cache.get_image_uncached(fs, p.cache_key) {
+                        images.push((p.x + img.placement.left, p.y - img.placement.top, img));
+                    }
+                }
+            }
+        }
+        for (x, y, img) in &images {
+            mask.union(*x, *y, img.placement.width as i32, img.placement.height as i32);
+        }
+        for (x, y, img) in images {
+            let (w, h) = (img.placement.width as i32, img.placement.height as i32);
+            for yy in 0..h {
+                for xx in 0..w {
+                    let k = (yy * w + xx) as usize;
+                    let a = match img.content {
+                        SwashContent::Mask => img.data.get(k).copied().unwrap_or(0),
+                        SwashContent::Color | SwashContent::SubpixelMask => {
+                            img.data.get(4 * k + 3).copied().unwrap_or(0)
+                        }
+                    };
+                    if a != 0 {
+                        mask.put(x + xx, y + yy, a);
+                    }
+                }
+            }
+        }
+        let base = f.metrics.ascent;
+        if let Some((pos, th)) = f.underline {
+            mask.fill(0, base + pos, layout.width, th);
+        }
+        if let Some((pos, th)) = f.strikeout {
+            mask.fill(0, base - pos, layout.width, th);
+        }
+        (layout, mask)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lf(height: i32, face: &str) -> LogFont {
+        LogFont { height, weight: 400, face: face.encode_utf16().collect(), ..LogFont::default() }
+    }
+
+    fn w(s: &str) -> Vec<u16> {
+        s.encode_utf16().collect()
+    }
+
+    #[test]
+    fn logfont_bytes_round_trip() {
+        let mut f = lf(-12, "Segoe UI");
+        f.italic = true;
+        f.charset = 1;
+        f.quality = 5;
+        let b = f.to_w();
+        assert_eq!(LogFont::from_w(&b), f);
+        assert_eq!(&b[28..32], &[b'S', 0, b'e', 0]);
+    }
+
+    #[test]
+    fn generic_faces() {
+        assert_eq!(generic_of("MS Shell Dlg", 0), Generic::Sans);
+        assert_eq!(generic_of("Courier New", 0), Generic::Mono);
+        assert_eq!(generic_of("Times New Roman", 0), Generic::Serif);
+        assert_eq!(generic_of("Unknown Face", 0x31), Generic::Mono);
+        assert_eq!(generic_of("Unknown Face", 0x12), Generic::Serif);
+        assert_eq!(generic_of("Unknown Face", 0x22), Generic::Sans);
+    }
+
+    #[test]
+    fn metrics_follow_windows_rules() {
+        let mut e = Engine::default();
+        assert!(e.has_fonts(), "the host has no fonts installed");
+        let f = e.realize(&lf(-12, "Segoe UI")).expect("a font");
+        let m = f.metrics;
+        assert_eq!(m.height, m.ascent + m.descent);
+        assert_eq!(m.internal_leading, m.height - 12, "the em is 12 pixels");
+        assert!(m.ave_char_width > 0 && m.max_char_width >= m.ave_char_width);
+        assert_eq!(m.weight, 400);
+        // A positive height is the cell.
+        let c = e.realize(&lf(20, "Segoe UI")).unwrap();
+        assert!((c.metrics.height - 20).abs() <= 1, "{:?}", c.metrics);
+        // The same LOGFONT realizes the same font.
+        assert_eq!(e.realize(&lf(-12, "Segoe UI")), Some(f));
+        let mono = e.realize(&lf(-12, "Courier New")).unwrap();
+        assert_eq!(mono.metrics.pitch_and_family & 0xF1, 0x30, "a fixed pitch, FF_MODERN: {}", mono.family);
+    }
+
+    #[test]
+    fn extents_and_masks() {
+        let mut e = Engine::default();
+        let f = e.realize(&lf(-12, "Segoe UI")).unwrap();
+        let l = e.layout(&f, &w("File"));
+        assert_eq!(l.extents.len(), 4);
+        assert!(l.extents.windows(2).all(|p| p[0] <= p[1]));
+        assert_eq!(*l.extents.last().unwrap(), l.width);
+        assert!(l.width > 10 && l.width < 60, "{l:?}");
+        assert_eq!(e.layout(&f, &[]), Layout::default());
+        let (l2, m) = e.render(&f, &w("File"));
+        assert_eq!(l2, l);
+        assert!(m.width > 0 && m.height > 0);
+        assert!(m.alpha.iter().any(|&a| a > 200), "some pixels fully covered");
+        // Glyphs sit within the cell (a little overhang allowed).
+        assert!(m.top >= -2 && m.top + m.height <= f.metrics.height + 2, "{m:?} {:?}", f.metrics);
+        // An underline adds full coverage under the baseline.
+        let mut u = lf(-12, "Segoe UI");
+        u.underline = true;
+        let fu = e.realize(&u).unwrap();
+        let (_, mu) = e.render(&fu, &w("ii"));
+        assert!(mu.top + mu.height > fu.metrics.ascent);
+        // A surrogate pair is one character over two units.
+        let l3 = e.layout(&f, &[0xD83D, 0xDE00, u16::from(b'a')]);
+        assert_eq!(l3.extents.len(), 3);
+        assert_eq!(l3.extents[0], l3.extents[1]);
+    }
+}

@@ -594,21 +594,16 @@ impl Menus {
     }
 
     /// The menu bar's items as spans (left, right) from the bar's left, in
-    /// one row (D384): an item is its visible characters (the string up to
-    /// a tab, `&` prefixes dropped) at `char_width` each plus `pad` on
-    /// either side. minwine has no text metrics yet, so `char_width` is
-    /// the menu font's average width, an estimate.
-    pub fn bar_spans(&self, h: u64, char_width: i32, pad: i32) -> Vec<(i32, i32)> {
+    /// one row (D384): an item is its label's width (`measure` of
+    /// [`label`]'s text) plus `pad` on either side.
+    pub fn bar_spans(&self, h: u64, measure: &mut dyn FnMut(&[u16]) -> i32, pad: i32) -> Vec<(i32, i32)> {
         let Ok(m) = self.get(h) else { return Vec::new() };
         let mut x = 0;
         m.items
             .iter()
             .map(|it| {
-                let w = if it.is_separator() {
-                    2 * pad
-                } else {
-                    visible_len(it.text.as_deref().unwrap_or(&[])) * char_width + 2 * pad
-                };
+                let w =
+                    if it.is_separator() { 0 } else { measure(&label(it.text.as_deref().unwrap_or(&[])).0) } + 2 * pad;
                 let span = (x, x + w);
                 x += w;
                 span
@@ -655,10 +650,12 @@ impl Menus {
     }
 }
 
-/// The characters a menu string shows: up to its tab, a `&` prefix
-/// dropped (`&&` shows one `&`).
-pub fn visible_len(text: &[u16]) -> i32 {
-    let mut n = 0;
+/// What a menu string shows: the text up to its tab with the `&` prefixes
+/// dropped (`&&` shows one `&`), and the index there of the character a
+/// single `&` marks (its mnemonic, drawn underlined).
+pub fn label(text: &[u16]) -> (Vec<u16>, Option<usize>) {
+    let mut out = Vec::new();
+    let mut mnemonic = None;
     let mut amp = false;
     for &c in text {
         if c == u16::from(b'\t') {
@@ -668,10 +665,13 @@ pub fn visible_len(text: &[u16]) -> i32 {
             amp = true;
             continue;
         }
+        if amp && c != u16::from(b'&') && mnemonic.is_none() {
+            mnemonic = Some(out.len());
+        }
         amp = false;
-        n += 1;
+        out.push(c);
     }
-    n
+    (out, mnemonic)
 }
 
 /// One item of an RT_MENU template.
@@ -966,13 +966,16 @@ mod tests {
     }
 
     #[test]
-    fn bar_spans_estimate() {
+    fn bar_spans_and_labels() {
         let mut m = Menus::default();
         let bar = m.create(false).unwrap();
         m.insert(bar, END, true, &string_item(1, Some("&File"), 0)).unwrap();
         m.insert(bar, END, true, &string_item(2, Some("&&Me\tx"), 0)).unwrap();
-        assert_eq!(m.bar_spans(bar, 7, 6), [(0, 40), (40, 73)]);
-        assert_eq!(visible_len(&s("a&&b").unwrap()), 3);
+        // Seven pixels a character.
+        assert_eq!(m.bar_spans(bar, &mut |t| 7 * t.len() as i32, 6), [(0, 40), (40, 73)]);
+        assert_eq!(label(&s("&File").unwrap()), (s("File").unwrap(), Some(0)));
+        assert_eq!(label(&s("a&&b").unwrap()), (s("a&b").unwrap(), None));
+        assert_eq!(label(&s("Sa&ve\tCtrl+S").unwrap()), (s("Save").unwrap(), Some(2)));
     }
 
     fn w(t: &str) -> Vec<u8> {

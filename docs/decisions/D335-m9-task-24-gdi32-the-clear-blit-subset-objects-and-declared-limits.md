@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D385
 - **Superseded by:** —
 
 **Decision.** A new original `gdi32.dll` (base `0x3FF8_0F00_0000`, imports

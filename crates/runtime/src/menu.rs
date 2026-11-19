@@ -16,10 +16,11 @@ const INVALID_WINDOW: u32 = 1400;
 const CHILD_WINDOW_MENU: u32 = 1436;
 const NOT_SUPPORTED: u32 = 50;
 const WS_CHILD: u32 = 0x4000_0000;
-/// The menu font's average character width at 96 DPI, standing in for
-/// text metrics minwine does not have yet (D384), and an item's padding.
-const CHAR_WIDTH: i32 = 7;
+/// A menu bar item's padding on either side of its label (D384).
 const ITEM_PAD: i32 = 6;
+/// COLOR_MENUTEXT and COLOR_GRAYTEXT.
+const MENUTEXT: usize = 7;
+const GRAYTEXT: usize = 17;
 /// COLOR_MENUBAR + 1 and COLOR_WINDOW + 1 as FillRect brushes.
 const MENUBAR_BRUSH: u64 = 31;
 const WINDOW_BRUSH: u64 = 6;
@@ -141,6 +142,80 @@ impl<H: Host> Runtime<H> {
             Rect::new(c.left, c.top - w.geo.bar, c.right, c.top - 1),
             Rect::new(r.left, r.top, r.right, r.bottom),
         )))
+    }
+
+    /// The menu font (NONCLIENTMETRICS' lfMenuFont) at window `hwnd`'s DPI.
+    fn menu_font(&self, hwnd: u64) -> std::result::Result<text::Font, u32> {
+        let dpi = {
+            let ui = lock(&self.windows);
+            let w = ui.windows.get(hwnd).map_err(|_| INVALID_WINDOW)?;
+            crate::geometry::window_dpi(&ui.display, w)
+        };
+        self.realize(&display::metrics::nonclient(dpi).font.logfont_w())
+    }
+
+    /// The menu bar's item spans, measured in the menu font (nothing
+    /// measured without a font).
+    fn spans(&self, hwnd: u64, menu: u64) -> Vec<(i32, i32)> {
+        let font = self.menu_font(hwnd).ok();
+        let mut measure = |t: &[u16]| font.as_ref().map_or(0, |f| lock(&self.fonts).layout(f, t).width);
+        lock(&self.windows).menus.bar_spans(menu, &mut measure, ITEM_PAD)
+    }
+
+    /// DefWindowProc's WM_NCPAINT of the menu bar through window DC `hdc`:
+    /// the bar in COLOR_MENUBAR, the line under it in COLOR_WINDOW, each
+    /// label in the menu font in COLOR_MENUTEXT (COLOR_GRAYTEXT when grayed
+    /// or disabled), centred in the bar's height. Mnemonics are not
+    /// underlined: Windows shows them once the keyboard is used (keyboard
+    /// cues, off by default).
+    fn draw_bar(&self, hwnd: u64, hdc: u64) -> R {
+        let Some((menu, band, _)) = self.bar_of(hwnd)? else { return Ok(0) };
+        {
+            let f = self.rt_frames();
+            let mem = &*self.mem;
+            let mut g = lock(&self.gdi);
+            g.fill_rect(hdc, mem, &f, band, MENUBAR_BRUSH)?;
+            let line = Rect::new(band.left, band.bottom, band.right, band.bottom + 1);
+            g.fill_rect(hdc, mem, &f, line, WINDOW_BRUSH)?;
+        }
+        let Ok(font) = self.menu_font(hwnd) else { return Ok(1) };
+        let spans = self.spans(hwnd, menu);
+        let items: Vec<(Vec<u16>, bool, bool)> = {
+            let ui = lock(&self.windows);
+            ui.menus.get(menu).map_or(Vec::new(), |m| {
+                m.items
+                    .iter()
+                    .map(|it| {
+                        let (text, _) = nt_layer::menus::label(it.text.as_deref().unwrap_or(&[]));
+                        (text, it.state & (mf::GRAYED | mf::DISABLED) != 0, it.is_separator())
+                    })
+                    .collect()
+            })
+        };
+        use gdi::objects::text::state;
+        let (old_mode, old_color, old_align) = {
+            let mut g = lock(&self.gdi);
+            (
+                g.text_state(hdc, state::BK_MODE, Some(1))?,
+                g.text_state(hdc, state::TEXT_COLOR, None)?,
+                g.text_state(hdc, state::TEXT_ALIGN, Some(0))?,
+            )
+        };
+        let y = band.top + (band.height() - font.metrics.height) / 2;
+        for ((text, gray, separator), (left, _)) in items.iter().zip(spans) {
+            if *separator || text.is_empty() {
+                continue;
+            }
+            let rgb = gdi::objects::SYS_COLORS[if *gray { GRAYTEXT } else { MENUTEXT }];
+            lock(&self.gdi).text_state(hdc, state::TEXT_COLOR, Some(gdi::objects::colorref_rgb(rgb)))?;
+            let clip = Some(band);
+            self.ext_text_out(hdc, band.left + left + ITEM_PAD, y, 4, clip, text, None)?;
+        }
+        let mut g = lock(&self.gdi);
+        g.text_state(hdc, state::BK_MODE, Some(old_mode))?;
+        g.text_state(hdc, state::TEXT_COLOR, Some(old_color))?;
+        g.text_state(hdc, state::TEXT_ALIGN, Some(old_align))?;
+        Ok(1)
     }
 
     pub(crate) fn menu_op(&self, a: [u64; 12]) -> R {
@@ -266,22 +341,7 @@ impl<H: Host> Runtime<H> {
                 let b = self.mem.read_vec(a[1], size).map_err(|_| BAD_POINTER)?;
                 Ok(lock(&self.windows).menus.load(&b)?)
             }
-            sel::DRAW_BAR => {
-                let Some((_, band, _)) = self.bar_of(a[1])? else { return Ok(0) };
-                let f = self.rt_frames();
-                let mem = &*self.mem;
-                let mut g = lock(&self.gdi);
-                g.fill_rect(a[2], mem, &f, band, MENUBAR_BRUSH)?;
-                let line = Rect::new(band.left, band.bottom, band.right, band.bottom + 1);
-                g.fill_rect(a[2], mem, &f, line, WINDOW_BRUSH)?;
-                drop(g);
-                self.restriction(
-                    "menu-text",
-                    "absent",
-                    "menu item text is not drawn: minwine has no text output yet (D384)",
-                );
-                Ok(1)
-            }
+            sel::DRAW_BAR => self.draw_bar(a[1], a[2]),
             _ => Err(INVALID_PARAMETER),
         }
     }
@@ -304,7 +364,7 @@ impl<H: Host> Runtime<H> {
             }
         }
         let (menu, band, screen) = self.bar_of(hwnd)?.ok_or(INVALID_MENU)?;
-        let spans = lock(&self.windows).menus.bar_spans(menu, CHAR_WIDTH, ITEM_PAD);
+        let spans = self.spans(hwnd, menu);
         // Window coordinates to screen.
         let mut r = band.offset(screen.left, screen.top);
         if item != 0 {

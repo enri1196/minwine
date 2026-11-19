@@ -2798,6 +2798,26 @@ gdi32.dll SelectObject                                partial  tests=conformance
 gdi32.dll SetDIBitsToDevice                           partial  tests=conformance:m9_gdi,gdi::evidence
 gdi32.dll StretchBlt                                  partial  tests=conformance:m9_gdi,gdi::evidence   # BLACKONWHITE only: no SetStretchBltMode (D338)
 gdi32.dll StretchDIBits                               partial  tests=conformance:m9_gdi,gdi::evidence   # BLACKONWHITE only (D338)
+gdi32.dll CreateFontIndirectW                       partial  tests=gdi::objects,text::tests   # post-M9 row; lfWidth, escapement and orientation not modelled (D385)
+gdi32.dll CreateFontW                               partial  tests=gdi::objects,text::tests   # post-M9 row; as CreateFontIndirectW
+gdi32.dll ExtTextOutW                               partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385); no ETO_GLYPH_INDEX or TA_UPDATECP
+gdi32.dll ExtTextOutA                               partial  tests=gdi::objects,text::tests   # post-M9 row; as ExtTextOutW, lpDx per byte of a single-byte code page
+gdi32.dll TextOutW                                  partial  tests=gdi::objects,text::tests   # post-M9 row; as ExtTextOutW
+gdi32.dll TextOutA                                  partial  tests=gdi::objects,text::tests   # post-M9 row; as ExtTextOutA
+gdi32.dll GetTextExtentPoint32W                     partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385)
+gdi32.dll GetTextExtentPoint32A                     partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385)
+gdi32.dll GetTextExtentPointW                       partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385)
+gdi32.dll GetTextExtentExPointW                     partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385)
+gdi32.dll GetTextExtentExPointA                     partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385), a single-byte code page
+gdi32.dll GetTextMetricsW                           partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385)
+gdi32.dll SetTextColor                              tested   tests=gdi::objects   # post-M9 row
+gdi32.dll GetTextColor                              tested   tests=gdi::objects   # post-M9 row
+gdi32.dll SetBkColor                                tested   tests=gdi::objects   # post-M9 row
+gdi32.dll GetBkColor                                tested   tests=gdi::objects   # post-M9 row
+gdi32.dll SetBkMode                                 tested   tests=gdi::objects   # post-M9 row
+gdi32.dll GetBkMode                                 tested   tests=gdi::objects   # post-M9 row
+gdi32.dll SetTextAlign                              partial  tests=gdi::objects   # post-M9 row; TA_UPDATECP ignored (D385)
+gdi32.dll GetTextAlign                              tested   tests=gdi::objects   # post-M9 row
 # M9 Task 25 (D339 to D343): DPI awareness, metrics, monitors, display modes,
 # window geometry; shcore is new.
 user32.dll AdjustWindowRect                         partial  tests=conformance:m9_dpi,display::evidence   # frames of D343 at the caller's DPI

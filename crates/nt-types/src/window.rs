@@ -247,7 +247,9 @@ pub const CURSOR: u32 = 98;
 pub const CLIPBOARD: u32 = 99;
 /// `[selector, a, b, c, d, e]`: menus ([`menu`] selectors, D370).
 pub const MENU: u32 = 100;
-pub const LAST: u32 = MENU;
+/// `[selector, hdc, ...]`: fonts and text output ([`gdi_text`] selectors, D385).
+pub const GDI_TEXT: u32 = 101;
+pub const LAST: u32 = GDI_TEXT;
 
 /// [`QUERY`] selectors.
 pub mod query {
@@ -344,6 +346,23 @@ pub mod relation {
     /// `[op]`: the "hidden with its minimized owner" mark: 0 clear, 1 set,
     /// 2 read (D366: SW_PARENTCLOSING and SW_PARENTOPENING).
     pub const OWNER_HIDDEN: u64 = 9;
+}
+
+/// [`GDI_TEXT`] selectors (D385). Strings are UTF-16 with a count of units.
+pub mod gdi_text {
+    /// `[LOGFONTW*]`: CreateFontIndirectW.
+    pub const CREATE_FONT: u64 = 0;
+    /// `[hdc, which, set, value]`: the text colour (0), background colour
+    /// (1), background mode (2) or text alignment (3); `set` 1 changes it.
+    /// The value is the previous one.
+    pub const STATE: u64 = 1;
+    /// `[hdc, out*, ansi]`: GetTextMetricsW (60 bytes) or A (56).
+    pub const METRICS: u64 = 2;
+    /// `[hdc, string*, count, max_extent, fit*, dx*, size*]`:
+    /// GetTextExtentExPointW (`max_extent` -1: no fit asked).
+    pub const EXTENT: u64 = 3;
+    /// `[hdc, x, y, options, rect*, string*, count, dx*]`: ExtTextOutW.
+    pub const OUT: u64 = 4;
 }
 
 /// [`MENU`] selectors (D370). A menu item is named by `item` and `by`

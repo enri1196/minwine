@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-374 entries: 363 active, 11 superseded.
+375 entries: 364 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -359,7 +359,7 @@ is in `claude.md`, section "Decisions".
 | D332 | M9 Task 23: ANSI and Unicode classes, procedures and message conversion | active | M9 | — | — | [D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md](D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md) |
 | D333 | M9 Task 23: the STA message pump and CoWait's window-message flags (amends D320) | active | M9 | — | — | [D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md](D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md) |
 | D334 | M9 Task 23: message scope across processes | active | M9 | — | — | [D334-m9-task-23-message-scope-across-processes.md](D334-m9-task-23-message-scope-across-processes.md) |
-| D335 | M9 Task 24: gdi32, the clear/blit subset, its objects and declared limits | active | M9 | — | — | [D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md](D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md) |
+| D335 | M9 Task 24: gdi32, the clear/blit subset, its objects and declared limits | active | M9 | D385 | — | [D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md](D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md) |
 | D336 | M9 Task 24: the paint lifecycle, update regions, erasing and window DCs (amends D330) | active | M9 | D341, D366 | — | [D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md](D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md) |
 | D337 | M9 Task 24: window frames and presentation on the original main thread (amends D236) | active | M9 | D340 | — | [D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md](D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md) |
 | D338 | M9 Task 24: pixel rules taken from native runs | active | M9 | — | — | [D338-m9-task-24-pixel-rules-taken-from-native-runs.md](D338-m9-task-24-pixel-rules-taken-from-native-runs.md) |
@@ -390,7 +390,7 @@ is in `claude.md`, section "Decisions".
 | D373 | M9 Task 26: ole32 DoDragDrop and drop targets inside the process (amends D321) | active | M9 | D378 | — | [D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md](D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md) |
 | D374 | M9 Task 26: rectangle, character and formatting helpers, RegisterWindowMessage and MessageBeep | active | M9 | — | — | [D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md](D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md) |
 | D375 | M9 Task 26: app identity: app id, title, icon and an opt-in desktop entry | active | M9 | — | — | [D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md](D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md) |
-| D376 | M9 Task 26: the Wayland restriction matrix for focus, clipboard, cursor, popups and identity | active | M9 | D384 | — | [D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md](D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md) |
+| D376 | M9 Task 26: the Wayland restriction matrix for focus, clipboard, cursor, popups and identity | active | M9 | D384, D385 | — | [D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md](D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md) |
 | D377 | M9 Task 26: compositor focus that is not the user's choice, and activation details (amends D367) | active | M9 | — | — | [D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md](D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md) |
 | D378 | M9 Task 26: RegisterDragDrop needs OLE initialized in the process, and property atoms (amends D373) | active | M9 | — | — | [D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md](D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md) |
 | D379 | M9 Task 26: child-window details from the implementation (amends D366, D341) | active | M9 | — | — | [D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md](D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md) |
@@ -398,6 +398,7 @@ is in `claude.md`, section "Decisions".
 | D381 | M9 Task 26: the native cursor, the caret's drawing and system bitmaps (amends D380) | active | M9 | — | — | [D381-m9-task-26-the-native-cursor-the-caret-s-drawing-and-system-bitmaps-amends-d380.md](D381-m9-task-26-the-native-cursor-the-caret-s-drawing-and-system-bitmaps-amends-d380.md) |
 | D382 | M9 Task 26: the process clipboard as built, and the OEM code page (amends D368) | active | M9 | — | — | [D382-m9-task-26-the-process-clipboard-as-built-and-the-oem-code-page-amends-d368.md](D382-m9-task-26-the-process-clipboard-as-built-and-the-oem-code-page-amends-d368.md) |
 | D383 | M9 Task 26: the clipboard's Wayland bridge as built (amends D368) | active | M9 | — | — | [D383-m9-task-26-the-clipboard-s-wayland-bridge-as-built-amends-d368.md](D383-m9-task-26-the-clipboard-s-wayland-bridge-as-built-amends-d368.md) |
-| D384 | M9 Task 26: menu objects and the menu bar as built (amends D370, D366, D376) | active | M9 | — | — | [D384-m9-task-26-menu-objects-and-the-menu-bar-as-built-amends-d370-d366-d376.md](D384-m9-task-26-menu-objects-and-the-menu-bar-as-built-amends-d370-d366-d376.md) |
+| D384 | M9 Task 26: menu objects and the menu bar as built (amends D370, D366, D376) | active | M9 | D385 | — | [D384-m9-task-26-menu-objects-and-the-menu-bar-as-built-amends-d370-d366-d376.md](D384-m9-task-26-menu-objects-and-the-menu-bar-as-built-amends-d370-d366-d376.md) |
+| D385 | M9 Task 26: text output with cosmic-text (amends D335, D384, D376) | active | M9 | — | — | [D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md](D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md) |
 
 <!-- index:end -->

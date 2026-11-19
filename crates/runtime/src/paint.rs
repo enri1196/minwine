@@ -457,6 +457,7 @@ impl<H: Host> Runtime<H> {
                     .stretch_dibits(mem, &f, v[0], d, s, v[9], v[10], v[11] as u32, v[12] as u32)
                     .map(u64::from)
             })(),
+            op::GDI_TEXT => self.text_op(a),
             op::GDI_GET_DIBITS => {
                 lock(&self.gdi).get_dibits(mem, a[0], a[1], a[2] as u32, a[3] as u32, a[4], a[5]).map(u64::from)
             }

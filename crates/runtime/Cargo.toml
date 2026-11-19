@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 nt-layer.workspace = true
 gdi.workspace = true
+text.workspace = true
 display.workspace = true
 gateway.workspace = true
 guest-mem.workspace = true

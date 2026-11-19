@@ -260,3 +260,69 @@ pub fn apply(
     }
     Ok(changed)
 }
+
+/// Coverage to blend a colour through (rendered text, M9 Task 26, D385):
+/// `alpha` is `width * height` values (0 to 255) over the rectangle at
+/// (`left`, `top`) in device coordinates.
+#[derive(Clone, Copy, Debug)]
+pub struct Coverage<'a> {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+    pub alpha: &'a [u8],
+}
+
+/// Blend `rgb` through `cov` onto `dst`, clipped: each pixel moves from its
+/// colour toward `rgb` by its coverage. A monochrome or palette surface
+/// takes the colour where the coverage is at least half (its formats hold
+/// no blend).
+pub fn blend(dst: &mut Surface, cov: &Coverage, clip: &[Rect], rgb: u32) -> Result<Rect, Fault> {
+    let area = Rect::new(cov.left, cov.top, cov.left.saturating_add(cov.width), cov.top.saturating_add(cov.height));
+    let bounds = dst.layout.bounds();
+    let bpp = dst.pixel.bpp();
+    let direct = matches!(dst.pixel, Pixel::Rgb24 | Pixel::Rgb32 | Pixel::Masks { .. });
+    let mut changed = Rect::default();
+    let mix = |d: u32, a: u32| -> u32 {
+        let ch = |s: u32| -> u32 {
+            let (c, t) = ((d >> s) & 0xFF, (rgb >> s) & 0xFF);
+            ((c * (255 - a) + t * a + 127) / 255) << s
+        };
+        ch(16) | ch(8) | ch(0)
+    };
+    for c in clip {
+        let part = area.intersect(c).intersect(&bounds);
+        if part.is_empty() {
+            continue;
+        }
+        let (x0, x1) = (part.left as u32, part.right as u32);
+        let mut touched = false;
+        for y in part.top..part.bottom {
+            let row = (y - cov.top) as usize * cov.width as usize;
+            let mut vals = read_row(dst.bits, &dst.layout, bpp, y as u32, x0, x1)?;
+            let mut any = false;
+            for (i, v) in vals.iter_mut().enumerate() {
+                let a = u32::from(cov.alpha.get(row + (part.left - cov.left) as usize + i).copied().unwrap_or(0));
+                if a == 0 {
+                    continue;
+                }
+                any = true;
+                *v = if direct {
+                    dst.pixel.encode(mix(dst.pixel.decode(*v), a))
+                } else if a >= 128 {
+                    dst.pixel.encode(rgb)
+                } else {
+                    *v
+                };
+            }
+            if any {
+                write_row(dst.bits, &dst.layout, bpp, y as u32, x0, &vals)?;
+                touched = true;
+            }
+        }
+        if touched {
+            changed = changed.union(&part);
+        }
+    }
+    Ok(changed)
+}

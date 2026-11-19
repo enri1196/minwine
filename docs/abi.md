@@ -2143,6 +2143,35 @@ Guest-visible details:
   user32. CreateWindowEx loads a class's lpszMenuName for a top-level
   window created without an hMenu.
 
+## M9 fonts and text output (D385)
+
+M9 Task 26 appends operation **101** (`nt_types::window::GDI_TEXT`,
+`[selector, hdc, ...]`, selectors in `nt_types::window::gdi_text`).
+Strings are UTF-16, given with a count of units.
+
+The selectors:
+
+- 0 CreateFontIndirectW (`[LOGFONTW*]`).
+- 1 the DC's text state (`[hdc, which, set, value]`): the text colour
+  (0), the background colour (1), the background mode (2) or the text
+  alignment (3). The value is the previous one.
+- 2 GetTextMetricsW, or A (`[hdc, out*, ansi]`; 60 or 56 bytes).
+- 3 GetTextExtentExPointW (`[hdc, string*, count, max_extent, fit*,
+  dx*, size*]`; a `max_extent` of -1 asks for no fit).
+- 4 ExtTextOutW (`[hdc, x, y, options, rect*, string*, count, dx*]`).
+
+gdi32 exports:
+
+- CreateFontIndirectW and CreateFontW;
+- ExtTextOutW/A and TextOutW/A;
+- GetTextExtentPoint32W/A, GetTextExtentPointW and GetTextExtentExPointW/A;
+- GetTextMetricsW;
+- Set/GetTextColor, Set/GetBkColor, Set/GetBkMode and Set/GetTextAlign.
+
+The A forms convert with ntdll's RtlMultiByteToUnicodeN; gdi32 now also
+imports RtlAllocateHeap and RtlFreeHeap. The fonts are the system's,
+realized by `crates/text` (cosmic-text) in the host.
+
 ## M9 timer follow-up calls (D345, D346)
 
 Appended calls **139 `NtQueryTimer(TimerHandle, TimerInformationClass,

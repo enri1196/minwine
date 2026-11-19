@@ -35,4 +35,7 @@ macro_rules! imports {
 imports! { "minwine_ntdll", raw_ntdll;
     fn NtAllocateVirtualMemory(process: u64, base: u64, zero_bits: u64, size: u64, kind: u32, protect: u32) -> u32;
     fn NtFreeVirtualMemory(process: u64, base: u64, size: u64, kind: u32) -> u32;
+    fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
+    fn RtlFreeHeap(heap: u64, flags: u32, p: u64) -> u32;
+    fn RtlMultiByteToUnicodeN(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32) -> u32;
 }

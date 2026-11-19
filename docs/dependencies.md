@@ -43,6 +43,28 @@ Where a maintained crate exists, the code uses it rather than hand-written FFI.
 |---|---|---|---|---|---|
 | `xmlparser` | 0.13.6 (`=0.13.6`, `default-features = false`) | crates.io; crate SHA-256 `66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4` | MIT OR Apache-2.0 | `crates/manifest`, so the host runtime and the guest DLLs (the guest workspace's first crates.io dependency) | `#![no_std]`, core only, no dependencies; a pull tokenizer that expands and fetches no entities. The namespace handling and limits are `crates/manifest`'s |
 
+## 1c. Text output (D385)
+
+| Crate | Version | Source and identity | Licence | Consumer | Notes |
+|---|---|---|---|---|---|
+| `cosmic-text` | 0.19.0 (`=0.19.0`, `default-features = false`, features `std`, `swash`) | crates.io; crate SHA-256 `be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73` | MIT OR Apache-2.0 | `crates/text`, so the host runtime only (never a guest DLL) | Pure Rust. With `fontconfig` off, fontdb scans the font folders itself, so no C library is linked. Shaping is harfrust; rasterizing is swash. |
+
+Its closure adds 37 crates.io packages, pinned by `Cargo.lock`:
+- bitflags, bytemuck, bytemuck_derive, core_maths;
+- font-types 0.11 and 0.12, fontdb, harfrust;
+- libm, linebender_resource_handle, log, memmap2, once_cell;
+- proc-macro2, quote, rangemap;
+- read-fonts 0.37 and 0.41, rustc-hash, self_cell;
+- skrifa 0.40 and 0.44, slotmap, smallvec, smol_str, swash;
+- syn, sys-locale, tinyvec, ttf-parser;
+- unicode-bidi, unicode-ident, unicode-linebreak, unicode-script,
+  unicode-segmentation;
+- yazi, zeno.
+
+libc is already pinned in §1a. Their licences are MIT, Apache-2.0, Zlib
+or Unicode-3.0, alone or as alternatives. self_cell is "Apache-2.0 OR
+GPL-2.0-only" and is used under Apache-2.0.
+
 ## 2. Cryptography for Tasks 36–38 (selected, not yet locked)
 
 The plan requires mature, permissively licensed primitives and no hand-written

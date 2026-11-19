@@ -123,6 +123,8 @@ pub struct Runtime<H: Host> {
     /// GDI objects (M9 Task 24): DCs, bitmaps, brushes, regions. Lock
     /// order: `windows` is never taken while this is held.
     pub(crate) gdi: Arc<Mutex<gdi::objects::Gdi>>,
+    /// The process's fonts (M9 Task 26, D385); never locked with `gdi`.
+    pub(crate) fonts: Arc<Mutex<text::Engine>>,
     /// Each window's client frame, which GDI draws into and the platform
     /// owner presents (D337).
     pub(crate) frames: Arc<Mutex<std::collections::HashMap<u64, ::platform::video::SharedFrame>>>,
@@ -223,6 +225,7 @@ impl<H: Host> Runtime<H> {
             platform: OnceLock::new(),
             windows: Arc::new(Mutex::new(nt_layer::windows::Desktop::default())),
             gdi: Arc::new(Mutex::new(gdi::objects::Gdi::new())),
+            fonts: Arc::new(Mutex::new(text::Engine::default())),
             frames: Arc::default(),
             ui_engine: OnceLock::new(),
             timers: OnceLock::new(),

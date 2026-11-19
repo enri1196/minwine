@@ -162,3 +162,76 @@ fn twenty_thousand_rounds_leave_nothing() {
     }
     assert_eq!(g.live(), base);
 }
+
+/// M9 Task 26 (D385): the DC's text state and drawing through coverage.
+#[test]
+fn text_state_and_coverage() {
+    use crate::blit::Coverage;
+    use text::state;
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let dc = g.create_compatible_dc(0, TID).unwrap();
+    // Defaults: black text, a white opaque background, TA_TOP | TA_LEFT.
+    assert_eq!(g.text_state(dc, state::TEXT_COLOR, None), Ok(0));
+    assert_eq!(g.text_state(dc, state::BK_COLOR, None), Ok(0xFFFFFF));
+    assert_eq!(g.text_state(dc, state::BK_MODE, None), Ok(2));
+    assert_eq!(g.text_state(dc, state::TEXT_ALIGN, None), Ok(0));
+    assert_eq!(g.text_state(dc, state::BK_MODE, Some(3)), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.text_state(0x1234, state::TEXT_COLOR, None), Err(err::INVALID_HANDLE));
+    // Red text (COLORREF 0x0000FF) over a 4x1 black bitmap.
+    assert_eq!(g.text_state(dc, state::TEXT_COLOR, Some(0x0000FF)), Ok(0));
+    let bm = g.create_bitmap(4, 1, 1, 32, Some(&[0; 16])).unwrap();
+    g.select(dc, bm).unwrap();
+    let cov = Coverage { left: 1, top: 0, width: 2, height: 1, alpha: &[255, 128] };
+    g.draw_text(dc, &m, &NoFrames, &cov, None, None).unwrap();
+    let px = |g: &Gdi| match &g.bitmap(bm).unwrap().store {
+        Store::Owned(v) => {
+            v.chunks(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]) & 0xFFFFFF).collect::<Vec<_>>()
+        }
+        _ => unreachable!(),
+    };
+    assert_eq!(px(&g), [0, 0xFF0000, 0x800000, 0]);
+    // An opaque rectangle in the background colour, clipped.
+    g.text_state(dc, state::BK_COLOR, Some(0x00FF00)).unwrap();
+    let none = Coverage { left: 0, top: 0, width: 0, height: 0, alpha: &[] };
+    g.draw_text(dc, &m, &NoFrames, &none, Some(Rect::new(0, 0, 4, 1)), Some(Rect::new(3, 0, 9, 9))).unwrap();
+    assert_eq!(px(&g), [0, 0xFF0000, 0x800000, 0x00FF00]);
+    // Fonts: a created one answers its LOGFONT; a DC starts with SYSTEM_FONT.
+    let mut lf = [0u8; 92];
+    lf[..4].copy_from_slice(&(-12i32).to_le_bytes());
+    lf[28] = b'A';
+    let f = g.create_font(&lf).unwrap();
+    assert_eq!(g.logfont(f), Some(lf));
+    assert_eq!(g.object_bytes(f, 60, true, true).unwrap().1[28], b'A');
+    assert_eq!(g.dc_logfont(dc), g.logfont(g.stock(13)).ok_or(0));
+    g.select(dc, f).unwrap();
+    assert_eq!(g.dc_logfont(dc), Ok(lf));
+}
+
+/// Text drawn on a DIB section (guest bits).
+#[test]
+fn coverage_on_a_dib_section() {
+    use crate::blit::Coverage;
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    m.map(0x10000, 0x1000);
+    m.map(0x20000, 0x1000);
+    let mut hdr = [0u8; 40];
+    hdr[0..4].copy_from_slice(&40u32.to_le_bytes());
+    hdr[4..8].copy_from_slice(&4i32.to_le_bytes());
+    hdr[8..12].copy_from_slice(&(-2i32).to_le_bytes());
+    hdr[12..14].copy_from_slice(&1u16.to_le_bytes());
+    hdr[14..16].copy_from_slice(&32u16.to_le_bytes());
+    m.write(0x10000, &hdr).unwrap();
+    let info = Info::read(&m, 0x10000).unwrap();
+    let s = dib::section(&info, 0, None).unwrap();
+    let h = g.add_section(s, 0x20000).unwrap();
+    let dc = g.create_compatible_dc(0, TID).unwrap();
+    g.select(dc, h).unwrap();
+    let cov = Coverage { left: 1, top: 1, width: 1, height: 1, alpha: &[255] };
+    g.text_state(dc, text::state::TEXT_COLOR, Some(0xFF)).unwrap();
+    g.draw_text(dc, &m, &NoFrames, &cov, None, None).unwrap();
+    let mut b = [0u8; 32];
+    m.read(0x20000, &mut b).unwrap();
+    assert_eq!(&b[20..24], &[0, 0, 0xFF, 0], "{b:?}");
+}

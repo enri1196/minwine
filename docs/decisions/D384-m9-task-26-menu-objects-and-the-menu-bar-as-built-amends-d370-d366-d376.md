@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-19
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D385
 - **Superseded by:** —
 
 **Context.** Slice 6a builds D370's menu objects, the system menu,

@@ -7,6 +7,7 @@
 #![allow(non_snake_case)]
 mod imports;
 mod ptr;
+mod text;
 
 use imports as k;
 use nt_types::{RawCall, Sysno, window as op};
@@ -100,7 +101,14 @@ pub extern "system" fn CreateBitmap(width: i32, height: i32, planes: u32, bpp: u
 /// bytes; the bits are committed read-write pages here. A section over a
 /// file mapping (`hSection`) is not in the subset (ERROR_NOT_SUPPORTED).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateDIBSection(hdc: u64, info: u64, usage: u32, bits_out: u64, section: u64, offset: u32) -> u64 {
+pub extern "system" fn CreateDIBSection(
+    hdc: u64,
+    info: u64,
+    usage: u32,
+    bits_out: u64,
+    section: u64,
+    offset: u32,
+) -> u64 {
     let _ = offset;
     if section != 0 {
         if bits_out != 0 {
@@ -287,7 +295,15 @@ pub extern "system" fn StretchDIBits(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDIBits(hdc: u64, bitmap: u64, start: u32, lines: u32, bits: u64, info: u64, usage: u32) -> i32 {
+pub extern "system" fn GetDIBits(
+    hdc: u64,
+    bitmap: u64,
+    start: u32,
+    lines: u32,
+    bits: u64,
+    info: u64,
+    usage: u32,
+) -> i32 {
     touch(info);
     call(op::GDI_GET_DIBITS, &[hdc, bitmap, u64::from(start), u64::from(lines), bits, info, u64::from(usage)]) as i32
 }

@@ -149,6 +149,12 @@ pub struct Dc {
     pub pen: Handle,
     pub font: Handle,
     pub palette: Handle,
+    /// SetTextColor, SetBkColor (COLORREFs), SetBkMode and SetTextAlign
+    /// (M9 Task 26, D385).
+    pub text_color: u32,
+    pub bk_color: u32,
+    pub bk_mode: u32,
+    pub text_align: u32,
     /// SelectObject of a region (SelectClipRgn), in DC coordinates.
     pub clip: Option<Region>,
     /// The thread that got a window DC: only it may release it (run r1,
@@ -158,9 +164,16 @@ pub struct Dc {
 
 #[derive(Clone, Debug)]
 pub enum Object {
-    Brush { style: u32, color: u32 },
+    Brush {
+        style: u32,
+        color: u32,
+    },
     Pen([u8; 16]),
-    Font { w: &'static [u8; 128], a: &'static [u8; 128] },
+    /// GetObjectW's and GetObjectA's bytes (a LOGFONTW or LOGFONTA first).
+    Font {
+        w: Box<[u8; 128]>,
+        a: Box<[u8; 128]>,
+    },
     Palette(u16),
     ColorSpace,
     Bitmap(Box<Bitmap>),
@@ -254,7 +267,7 @@ impl Gdi {
             (17, &stock::FONT_17_W, &stock::FONT_17_A),
         ];
         for (i, w, a) in fonts {
-            g.stock[i] = g.add_stock(Object::Font { w, a });
+            g.stock[i] = g.add_stock(Object::Font { w: Box::new(*w), a: Box::new(*a) });
         }
         g.stock[15] = g.add_stock(Object::Palette(20));
         g.stock[18] = g.add_stock(Object::Brush { style: 0, color: 0xFFFFFF });
@@ -396,6 +409,10 @@ impl Gdi {
             pen: self.stock[7],
             font: self.stock[13],
             palette: self.stock[15],
+            text_color: 0,
+            bk_color: 0xFFFFFF,
+            bk_mode: 2,
+            text_align: 0,
             clip: None,
             tid,
         }
@@ -1282,6 +1299,8 @@ fn bitmap_object(b: &Bitmap, cb: u32) -> (u32, Vec<u8>) {
         _ => (32, bm),
     }
 }
+
+pub mod text;
 
 #[cfg(test)]
 mod tests;

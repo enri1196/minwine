@@ -600,4 +600,5 @@ mod focus;
 mod geometry;
 mod menu;
 mod paint;
+mod text;
 mod windows;

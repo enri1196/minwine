@@ -1,0 +1,228 @@
+//! Fonts and text output (M9 Task 26, D385) behind the private window
+//! bridge: font objects and the DC's text state are `gdi`'s; the process's
+//! font engine (`crates/text`) realizes a DC's LOGFONT on the system's
+//! fonts, measures and renders. The engine is never locked with `gdi`.
+
+use crate::{Runtime, dispatch::lock, vm::Host};
+use gdi::blit::Coverage;
+use gdi::objects::text::state;
+use gdi::rect::Rect;
+use guest_mem::GuestMemoryExt;
+use nt_types::window::gdi_text as sel;
+use text::{LogFont, Mask};
+
+type R = std::result::Result<u64, u32>;
+
+const BAD_POINTER: u32 = 998;
+const INVALID_HANDLE: u32 = 6;
+const INVALID_PARAMETER: u32 = 87;
+const NOT_SUPPORTED: u32 = 50;
+const ETO_OPAQUE: u64 = 2;
+const ETO_CLIPPED: u64 = 4;
+const ETO_GLYPH_INDEX: u64 = 0x10;
+/// TA_UPDATECP, the horizontal (TA_RIGHT, TA_CENTER) and vertical
+/// (TA_BOTTOM, TA_BASELINE) alignment bits.
+const TA_UPDATECP: u32 = 1;
+const TA_HORIZONTAL: u32 = 6;
+const TA_VERTICAL: u32 = 24;
+/// The longest string measured or drawn at once.
+const MAX_UNITS: usize = 1 << 16;
+
+/// Text drawn: where its cell is and what it covers.
+pub(crate) struct Drawn {
+    pub cov: Mask,
+    pub cell: Rect,
+}
+
+impl<H: Host> Runtime<H> {
+    /// LOGFONTW bytes realized on the system's fonts; with no font
+    /// installed, the restriction `no-fonts` and ERROR_NOT_SUPPORTED.
+    pub(crate) fn realize(&self, lf: &[u8; 92]) -> std::result::Result<text::Font, u32> {
+        let f = lock(&self.fonts).realize(&LogFont::from_w(lf));
+        f.ok_or_else(|| {
+            self.restriction("no-fonts", "absent", "no font is installed: text is measured as empty and not drawn");
+            NOT_SUPPORTED
+        })
+    }
+
+    fn dc_font(&self, hdc: u64) -> std::result::Result<text::Font, u32> {
+        let lf = lock(&self.gdi).dc_logfont(hdc)?;
+        self.realize(&lf)
+    }
+
+    fn read_units(&self, at: u64, count: u64) -> std::result::Result<Vec<u16>, u32> {
+        let n = count as usize;
+        if n > MAX_UNITS {
+            return Err(INVALID_PARAMETER);
+        }
+        if n == 0 {
+            return Ok(Vec::new());
+        }
+        let b = self.mem.read_vec(at, 2 * n).map_err(|_| BAD_POINTER)?;
+        Ok(b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+    }
+
+    fn write_i32s(&self, at: u64, v: &[i32]) -> std::result::Result<(), u32> {
+        let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+        self.mem.write(at, &b).map_err(|_| BAD_POINTER)
+    }
+
+    /// `units` laid out from its cell's top-left: by the font, or one unit
+    /// at a time at the advances `dx` gives (ExtTextOut's lpDx).
+    fn render(&self, f: &text::Font, units: &[u16], dx: Option<&[i32]>) -> (i32, Mask) {
+        let mut e = lock(&self.fonts);
+        let Some(dx) = dx else {
+            let (l, m) = e.render(f, units);
+            return (l.width, m);
+        };
+        let mut mask = Mask::default();
+        let mut pen = 0;
+        let mut i = 0;
+        while i < units.len() {
+            // A surrogate pair is drawn together, at the first unit's place.
+            let n = if (0xD800..0xDC00).contains(&units[i]) && i + 1 < units.len() { 2 } else { 1 };
+            let (_, m) = e.render(f, &units[i..i + n]);
+            mask.merge(&m, pen, 0);
+            for k in 0..n {
+                pen += dx.get(i + k).copied().unwrap_or(0);
+            }
+            i += n;
+        }
+        (pen, mask)
+    }
+
+    /// Lay `units` out in `hdc`'s font at (`x`, `y`) by the DC's text
+    /// alignment.
+    pub(crate) fn place_text(
+        &self,
+        hdc: u64,
+        x: i32,
+        y: i32,
+        units: &[u16],
+        dx: Option<&[i32]>,
+    ) -> std::result::Result<Drawn, u32> {
+        let f = self.dc_font(hdc)?;
+        let align = lock(&self.gdi).text_state(hdc, state::TEXT_ALIGN, None)?;
+        let (width, cov) = self.render(&f, units, dx);
+        let m = f.metrics;
+        let left = match align & TA_HORIZONTAL {
+            2 => x - width,
+            6 => x - width / 2,
+            _ => x,
+        };
+        let top = match align & TA_VERTICAL {
+            8 => y - m.height,
+            24 => y - m.ascent,
+            _ => y,
+        };
+        if align & TA_UPDATECP != 0 {
+            self.restriction("text-updatecp", "absent", "TA_UPDATECP is ignored: text is drawn at the given point");
+        }
+        Ok(Drawn { cov, cell: Rect::new(left, top, left + width, top + m.height) })
+    }
+
+    /// ExtTextOutW: the rectangle filled under ETO_OPAQUE, the cell's
+    /// background under OPAQUE mode, the glyphs in the text colour, all
+    /// within the rectangle under ETO_CLIPPED.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn ext_text_out(
+        &self,
+        hdc: u64,
+        x: i32,
+        y: i32,
+        options: u64,
+        rect: Option<Rect>,
+        units: &[u16],
+        dx: Option<&[i32]>,
+    ) -> R {
+        if !lock(&self.gdi).is_dc(hdc) {
+            return Err(INVALID_HANDLE);
+        }
+        if options & ETO_GLYPH_INDEX != 0 {
+            return Err(NOT_SUPPORTED);
+        }
+        let clip = rect.filter(|_| options & ETO_CLIPPED != 0);
+        let f = self.rt_frames();
+        let mem = &*self.mem;
+        let empty = Coverage { left: 0, top: 0, width: 0, height: 0, alpha: &[] };
+        if let Some(r) = rect.filter(|_| options & ETO_OPAQUE != 0) {
+            lock(&self.gdi).draw_text(hdc, mem, &f, &empty, Some(r), clip)?;
+        }
+        if units.is_empty() {
+            return Ok(1);
+        }
+        let d = self.place_text(hdc, x, y, units, dx)?;
+        let mut g = lock(&self.gdi);
+        let opaque = (g.text_state(hdc, state::BK_MODE, None)? == 2).then_some(d.cell);
+        let cov = Coverage {
+            left: d.cell.left + d.cov.left,
+            top: d.cell.top + d.cov.top,
+            width: d.cov.width,
+            height: d.cov.height,
+            alpha: &d.cov.alpha,
+        };
+        g.draw_text(hdc, mem, &f, &cov, opaque, clip)?;
+        Ok(1)
+    }
+
+    pub(crate) fn text_op(&self, a: [u64; 12]) -> R {
+        let hdc = a[1];
+        match a[0] {
+            sel::CREATE_FONT => {
+                let b = self.mem.read_vec(a[1], 92).map_err(|_| BAD_POINTER)?;
+                lock(&self.gdi).create_font(b.as_slice().try_into().expect("92"))
+            }
+            sel::STATE => {
+                let set = (a[3] != 0).then_some(a[4] as u32);
+                Ok(u64::from(lock(&self.gdi).text_state(hdc, a[2] as u32, set)?))
+            }
+            sel::METRICS => {
+                if !lock(&self.gdi).is_dc(hdc) {
+                    return Err(INVALID_HANDLE);
+                }
+                let m = self.dc_font(hdc)?.metrics;
+                let b: Vec<u8> = if a[3] != 0 { m.to_a().to_vec() } else { m.to_w().to_vec() };
+                self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
+                Ok(1)
+            }
+            sel::EXTENT => {
+                if !lock(&self.gdi).is_dc(hdc) {
+                    return Err(INVALID_HANDLE);
+                }
+                let units = self.read_units(a[2], a[3])?;
+                let f = self.dc_font(hdc)?;
+                let l = lock(&self.fonts).layout(&f, &units);
+                let (max, fit, dx, size) = (a[4] as i64 as i32, a[5], a[6], a[7]);
+                if fit != 0 && max >= 0 {
+                    let n = l.extents.iter().take_while(|&&e| e <= max).count() as i32;
+                    self.write_i32s(fit, &[n])?;
+                }
+                if dx != 0 && !l.extents.is_empty() {
+                    self.write_i32s(dx, &l.extents)?;
+                }
+                if size != 0 {
+                    self.write_i32s(size, &[l.width, f.metrics.height])?;
+                }
+                Ok(1)
+            }
+            sel::OUT => {
+                let (x, y, options) = (a[2] as i64 as i32, a[3] as i64 as i32, a[4]);
+                let rect = if a[5] != 0 {
+                    let b = self.mem.read_vec(a[5], 16).map_err(|_| BAD_POINTER)?;
+                    Some(Rect::from_bytes(b.as_slice().try_into().expect("16")))
+                } else {
+                    None
+                };
+                let units = self.read_units(a[6], a[7])?;
+                let dx = if a[8] != 0 && !units.is_empty() {
+                    let b = self.mem.read_vec(a[8], 4 * units.len()).map_err(|_| BAD_POINTER)?;
+                    Some(b.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<_>>())
+                } else {
+                    None
+                };
+                self.ext_text_out(hdc, x, y, options, rect, &units, dx.as_deref())
+            }
+            _ => Err(INVALID_PARAMETER),
+        }
+    }
+}

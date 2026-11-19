@@ -1,8 +1,9 @@
 ; Exports of our gdi32.dll (M9 Task 24, D335): the clear/blit subset. The
 ; ledger's 14 rows, PatBlt (the task text) and CreateRectRgn (GetUpdateRgn's
 ; region), and what SDL's GDI framebuffer and cursors reach: GetDIBits,
-; CreateBitmap, GetObjectA (the user's call, 2026-11-16). Text, fonts, pens,
-; paths and palettes are missing exports.
+; CreateBitmap, GetObjectA (the user's call, 2026-11-16). M9 Task 26 (D385)
+; adds fonts and text output, the functions the targets import. Pens, paths
+; and palettes are missing exports.
 LIBRARY gdi32.dll
 EXPORTS
 BitBlt
@@ -10,17 +11,37 @@ CreateBitmap
 CreateCompatibleBitmap
 CreateCompatibleDC
 CreateDIBSection
+CreateFontIndirectW
+CreateFontW
 CreateRectRgn
 CreateSolidBrush
 DeleteDC
 DeleteObject
+ExtTextOutA
+ExtTextOutW
+GetBkColor
+GetBkMode
 GetDIBits
 GetDeviceCaps
 GetObjectA
 GetObjectW
 GetStockObject
+GetTextAlign
+GetTextColor
+GetTextExtentExPointA
+GetTextExtentExPointW
+GetTextExtentPoint32A
+GetTextExtentPoint32W
+GetTextExtentPointW
+GetTextMetricsW
 PatBlt
 SelectObject
+SetBkColor
+SetBkMode
 SetDIBitsToDevice
+SetTextAlign
+SetTextColor
 StretchBlt
 StretchDIBits
+TextOutA
+TextOutW

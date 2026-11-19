@@ -1,0 +1,13 @@
+[package]
+name = "text"
+description = "Text output for minwine's GDI (M9 Task 26): Windows LOGFONTs realized on the system's fonts, TEXTMETRIC, extents and rendered runs, through cosmic-text. Safe Rust."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+cosmic-text.workspace = true
+
+[lints]
+workspace = true
