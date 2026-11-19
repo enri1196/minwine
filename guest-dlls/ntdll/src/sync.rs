@@ -162,10 +162,17 @@ pub extern "system" fn RtlWaitOnAddress(address: u64, compare: u64, size: u64, t
     if !woken && s == NtStatus::TIMEOUT.to_raw() { NtStatus::TIMEOUT.to_raw() } else { NtStatus::SUCCESS.to_raw() }
 }
 
-/// Wake the first waiter on `address`, or all of them.
+/// Wake the first waiter on `address`, or all of them. Waiters are unlinked
+/// under the bucket lock and alerted after it (as Wine does): the alert is a
+/// runtime call and a futex wake, and parking threads would otherwise spin on
+/// the lock for its whole length.
 fn wake(address: u64, all: bool) {
-    let b = Bucket::of(address);
-    b.lock();
+    if all { wake_all(address) } else { wake_one(address) }
+}
+
+/// Unlink the first waiter on `address` and mark it woken, under the bucket
+/// lock; its thread id, or 0 if there was none. Guest thread ids are never 0.
+fn take_waiter(b: &Bucket, address: u64) -> u64 {
     let mut at = b.head.load(Ordering::Relaxed);
     while at != 0 {
         let next = load_u64(at + N_NEXT);
@@ -174,14 +181,51 @@ fn wake(address: u64, all: bool) {
             let tid = load_u64(at + N_TID);
             // The node is the waiter's again from here: no more access.
             store_u64(at + N_WOKEN, 1);
-            stubs::NtAlertThreadByThreadId(tid);
-            if !all {
-                break;
-            }
+            return tid;
         }
         at = next;
     }
+    0
+}
+
+/// `RtlWakeAddressSingle`'s path: one waiter, its id kept in a register.
+#[inline(never)]
+fn wake_one(address: u64) {
+    let b = Bucket::of(address);
+    b.lock();
+    let tid = take_waiter(b, address);
     b.unlock();
+    if tid != 0 {
+        stubs::NtAlertThreadByThreadId(tid);
+    }
+}
+
+/// `RtlWakeAddressAll`'s path: up to 16 waiters per pass under the lock,
+/// alerted after it, until none is left.
+#[inline(never)]
+fn wake_all(address: u64) {
+    let b = Bucket::of(address);
+    loop {
+        let mut tids = [0u64; 16];
+        let mut n = 0;
+        b.lock();
+        while n < tids.len() {
+            match take_waiter(b, address) {
+                0 => break,
+                tid => {
+                    tids[n] = tid;
+                    n += 1;
+                }
+            }
+        }
+        b.unlock();
+        for &tid in &tids[..n] {
+            stubs::NtAlertThreadByThreadId(tid);
+        }
+        if n < tids.len() {
+            return;
+        }
+    }
 }
 
 /// `VOID RtlWakeAddressSingle(PVOID Address)`
