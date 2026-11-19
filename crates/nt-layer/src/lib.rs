@@ -1768,6 +1768,7 @@ fn known_file_class(class: u32) -> bool {
 #[cfg(test)]
 mod tests;
 
+pub mod clipboard;
 pub mod cursors;
 pub mod focus;
 pub mod messages;

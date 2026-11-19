@@ -41,6 +41,7 @@ impl<H: Host> Runtime<H> {
             op::PROP => Some(self.prop_op(a)),
             op::CLASS => Some(self.class_op(a)),
             op::CURSOR => Some(self.cursor_op(a)),
+            op::CLIPBOARD => Some(self.clipboard_op(a)),
             _ => None,
         }
     }

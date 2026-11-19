@@ -1,5 +1,6 @@
 LIBRARY user32.dll
 EXPORTS
+AddClipboardFormatListener
 AdjustWindowRect
 AdjustWindowRectEx
 AdjustWindowRectExForDpi
@@ -11,12 +12,15 @@ BeginPaint
 BringWindowToTop
 CallWindowProcA
 CallWindowProcW
+ChangeClipboardChain
 ChangeDisplaySettingsExW
 ChangeDisplaySettingsW
 ChildWindowFromPoint
 ChildWindowFromPointEx
 ClientToScreen
+CloseClipboard
 CopyImage
+CountClipboardFormats
 CreateCaret
 CreateCursor
 CreateIcon
@@ -36,11 +40,13 @@ DispatchMessageA
 DispatchMessageW
 DrawIcon
 DrawIconEx
+EmptyClipboard
 EnableNonClientDpiScaling
 EnableWindow
 EndDeferWindowPos
 EndPaint
 EnumChildWindows
+EnumClipboardFormats
 EnumDisplayDevicesW
 EnumDisplayMonitors
 EnumDisplaySettingsA
@@ -72,6 +78,12 @@ GetClassLongW
 GetClassNameA
 GetClassNameW
 GetClientRect
+GetClipboardData
+GetClipboardFormatNameA
+GetClipboardFormatNameW
+GetClipboardOwner
+GetClipboardSequenceNumber
+GetClipboardViewer
 GetCursor
 GetDC
 GetDesktopWindow
@@ -92,6 +104,7 @@ GetMessageTime
 GetMessageW
 GetMonitorInfoA
 GetMonitorInfoW
+GetOpenClipboardWindow
 GetParent
 GetPropA
 GetPropW
@@ -121,6 +134,7 @@ InSendMessage
 InSendMessageEx
 InvalidateRect
 IsChild
+IsClipboardFormatAvailable
 IsIconic
 IsProcessDPIAware
 IsValidDpiAwarenessContext
@@ -149,6 +163,7 @@ MonitorFromWindow
 MoveWindow
 MsgWaitForMultipleObjects
 MsgWaitForMultipleObjectsEx
+OpenClipboard
 PeekMessageA
 PeekMessageW
 PostMessageA
@@ -161,8 +176,13 @@ RegisterClassA
 RegisterClassExA
 RegisterClassExW
 RegisterClassW
+RegisterClipboardFormatA
+RegisterClipboardFormatW
+RegisterWindowMessageA
+RegisterWindowMessageW
 ReleaseCapture
 ReleaseDC
+RemoveClipboardFormatListener
 RemovePropA
 RemovePropW
 ReplyMessage
@@ -182,6 +202,8 @@ SetClassLongA
 SetClassLongPtrA
 SetClassLongPtrW
 SetClassLongW
+SetClipboardData
+SetClipboardViewer
 SetCursor
 SetFocus
 SetForegroundWindow

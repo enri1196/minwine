@@ -1,0 +1,350 @@
+//! The clipboard (M9 Task 26, D368). The host keeps the clipboard and
+//! decides every rule; the handles are the program's GlobalAlloc handles,
+//! freed and converted here, and the owner's messages are sent from here.
+
+use crate::imports as k;
+use crate::proc::{self, Buf};
+use crate::{SendMessageW, call, call_e, ptr};
+use nt_types::window::{self as op, clipboard as cb};
+
+const WM_RENDERFORMAT: u32 = 0x305;
+const WM_RENDERALLFORMATS: u32 = 0x306;
+const WM_DESTROYCLIPBOARD: u32 = 0x307;
+const WM_DRAWCLIPBOARD: u32 = 0x308;
+const WM_CHANGECBCHAIN: u32 = 0x30D;
+const GMEM_MOVEABLE: u32 = 2;
+const GMEM_INVALID_HANDLE: u32 = 0x8000;
+const CF_BITMAP: u32 = 2;
+const CF_OEMTEXT: u32 = 7;
+const CF_PALETTE: u32 = 9;
+const CF_UNICODETEXT: u32 = 13;
+const CF_ENHMETAFILE: u32 = 14;
+const CF_LOCALE: u32 = 16;
+const CP_ACP: u32 = 0;
+const CP_OEMCP: u32 = 1;
+
+fn clip(selector: u64, args: &[u64]) -> u64 {
+    let mut v = [0u64; 6];
+    v[0] = selector;
+    v[1..1 + args.len()].copy_from_slice(args);
+    call(op::CLIPBOARD, &v[..1 + args.len()])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn OpenClipboard(hwnd: u64) -> u32 {
+    clip(cb::OPEN, &[hwnd]) as u32
+}
+
+/// CloseClipboard: after a change the viewer chain's head gets
+/// WM_DRAWCLIPBOARD (r3 cb-viewer-change-trace W.drawcb).
+#[unsafe(no_mangle)]
+pub extern "system" fn CloseClipboard() -> u32 {
+    let (viewer, e) = call_e(op::CLIPBOARD, &[cb::CLOSE]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    if viewer != 0 {
+        SendMessageW(viewer, WM_DRAWCLIPBOARD, 0, 0);
+    }
+    1
+}
+
+/// EmptyClipboard: the previous owner gets WM_DESTROYCLIPBOARD (even the
+/// same window, r3 cb-delayed-setup-trace W.destroycb) and the handles are
+/// freed (cb-h1-after-empty freed).
+#[unsafe(no_mangle)]
+pub extern "system" fn EmptyClipboard() -> u32 {
+    let prev = call_e(op::CLIPBOARD, &[cb::OWNER]).0;
+    let mut buf = [0u64; 64];
+    let (n, e) = call_e(op::CLIPBOARD, &[cb::EMPTY, ptr::addr_of(&mut buf), 64]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    if prev != 0 {
+        SendMessageW(prev, WM_DESTROYCLIPBOARD, 0, 0);
+    }
+    for &h in &buf[..(n as usize).min(64)] {
+        k::GlobalFree(h);
+    }
+    1
+}
+
+/// The formats whose data is a GDI object, not an HGLOBAL.
+fn gdi_format(format: u32) -> bool {
+    matches!(format, CF_BITMAP | CF_PALETTE | CF_ENHMETAFILE | 0x82 | 0x8E)
+}
+
+/// SetClipboardData: the handle, with the last error 0 (r3 cb-set-unicode
+/// 1 0); NULL marks the format delayed (0, the error untouched); a handle
+/// that is no global memory is ERROR_INVALID_HANDLE (cb-set-garbage-handle).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetClipboardData(format: u32, h: u64) -> u64 {
+    if h != 0 && !gdi_format(format) && k::GlobalFlags(h) == GMEM_INVALID_HANDLE {
+        ptr::set_last_error(6);
+        return 0;
+    }
+    let mut old = 0u64;
+    let (v, e) = call_e(op::CLIPBOARD, &[cb::SET, u64::from(format), h, ptr::addr_of(&mut old)]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    if old != 0 && !gdi_format(format) {
+        k::GlobalFree(old);
+    }
+    if h != 0 {
+        ptr::set_last_error(0);
+    }
+    v
+}
+
+/// The bytes of global `h` (at most its size), and their count.
+fn global_bytes(h: u64) -> Option<(u64, u64)> {
+    let size = k::GlobalSize(h);
+    let p = k::GlobalLock(h);
+    if p == 0 {
+        return None;
+    }
+    Some((p, size))
+}
+
+/// A new movable global holding `n` bytes from `src`.
+fn global_copy(src: u64, n: u64) -> u64 {
+    let g = k::GlobalAlloc(GMEM_MOVEABLE, n.max(1));
+    if g == 0 {
+        return 0;
+    }
+    let p = k::GlobalLock(g);
+    ptr::copy(p, src, n);
+    k::GlobalUnlock(g);
+    g
+}
+
+/// A synthesized text format from `from` (D368): the code pages are the
+/// process's ANSI and OEM ones, unmappable characters `?`; CF_LOCALE is the
+/// thread's locale (the user default until the thread changes it).
+fn convert(to: u32, from: u32, source: u64) -> u64 {
+    if to == CF_LOCALE {
+        let mut lcid = k::GetUserDefaultLCID();
+        return global_copy(ptr::addr_of(&mut lcid), 4);
+    }
+    let Some((p, size)) = global_bytes(source) else { return 0 };
+    let cp = |f: u32| if f == CF_OEMTEXT { CP_OEMCP } else { CP_ACP };
+    // To UTF-16 first (the source's own units up to its NUL).
+    let wide: Option<Buf> = if from == CF_UNICODETEXT {
+        let mut n = 0u64;
+        while 2 * n + 1 < size && ptr::read_u16(p + 2 * n) != 0 {
+            n += 1;
+        }
+        Buf::new(2 * (n + 1)).inspect(|b| {
+            ptr::copy(b.0, p, 2 * n);
+            ptr::write_u16(b.0 + 2 * n, 0);
+        })
+    } else {
+        let mut n = 0u64;
+        while n < size && ptr::read_u8(p + n) != 0 {
+            n += 1;
+        }
+        let units = k::MultiByteToWideChar(cp(from), 0, p, (n + 1) as i32, 0, 0).max(0) as u64;
+        Buf::new(2 * units.max(1)).inspect(|b| {
+            k::MultiByteToWideChar(cp(from), 0, p, (n + 1) as i32, b.0, units as i32);
+        })
+    };
+    k::GlobalUnlock(source);
+    let Some(w) = wide else { return 0 };
+    let mut units = 0u64;
+    while ptr::read_u16(w.0 + 2 * units) != 0 {
+        units += 1;
+    }
+    if to == CF_UNICODETEXT {
+        return global_copy(w.0, 2 * (units + 1));
+    }
+    let n = k::WideCharToMultiByte(cp(to), 0, w.0, (units + 1) as i32, 0, 0, 0, 0).max(0) as u64;
+    let Some(a) = Buf::new(n.max(1)) else { return 0 };
+    k::WideCharToMultiByte(cp(to), 0, w.0, (units + 1) as i32, a.0, n as i32, 0, 0);
+    global_copy(a.0, n)
+}
+
+/// GetClipboardData (D368): the handle the program gave; a delayed format
+/// is rendered by its owner (WM_RENDERFORMAT, sent and waited for) and
+/// answered if it stored it, NULL with error 0 if not (r3
+/// cb-self-get-unrendered zero 0); a synthesized format is made at its
+/// first request.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClipboardData(format: u32) -> u64 {
+    let mut rendered = false;
+    for _ in 0..4 {
+        let mut r = [0u64; 3];
+        let (_, e) = call_e(op::CLIPBOARD, &[cb::GET, u64::from(format), u64::from(rendered), ptr::addr_of(&mut r)]);
+        if e != 0 {
+            ptr::set_last_error(e);
+            return 0;
+        }
+        match r[0] {
+            // A handle (or NULL after a render that stored nothing) leaves
+            // the last error 0 (r3 cb-get-unicode-open same 0,
+            // cb-self-get-unrendered zero 0).
+            1 => {
+                if r[1] != 0 || rendered {
+                    ptr::set_last_error(0);
+                }
+                return r[1];
+            }
+            2 => {
+                SendMessageW(r[1], WM_RENDERFORMAT, r[2], 0);
+                call_e(op::CLIPBOARD, &[cb::RENDER_DONE]);
+                rendered = true;
+            }
+            _ => {
+                let h = convert(format, r[1] as u32, r[2]);
+                if h != 0 {
+                    call_e(op::CLIPBOARD, &[cb::STORE_SYNTH, u64::from(format), h]);
+                    ptr::set_last_error(0);
+                }
+                return h;
+            }
+        }
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsClipboardFormatAvailable(format: u32) -> u32 {
+    call_e(op::CLIPBOARD, &[cb::AVAILABLE, u64::from(format)]).0 as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CountClipboardFormats() -> i32 {
+    clip(cb::COUNT, &[]) as i32
+}
+
+/// EnumClipboardFormats: 0 at the end with the last error 0 (r3 "end 0").
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumClipboardFormats(prev: u32) -> u32 {
+    let (v, e) = call_e(op::CLIPBOARD, &[cb::ENUM, u64::from(prev)]);
+    ptr::set_last_error(e);
+    v as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClipboardOwner() -> u64 {
+    call_e(op::CLIPBOARD, &[cb::OWNER]).0
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetOpenClipboardWindow() -> u64 {
+    call_e(op::CLIPBOARD, &[cb::OPEN_WINDOW]).0
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClipboardSequenceNumber() -> u32 {
+    call_e(op::CLIPBOARD, &[cb::SEQUENCE]).0 as u32
+}
+
+fn register(name: u64, ansi: bool) -> u32 {
+    if !ansi || name == 0 {
+        return clip(cb::REGISTER, &[name]) as u32;
+    }
+    let Some(w) = proc::a_to_w(name) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    clip(cb::REGISTER, &[w.0]) as u32
+}
+
+/// RegisterClipboardFormat: 0xC000 on; case-insensitive; an empty name 0;
+/// NULL ERROR_INVALID_PARAMETER (r3 cb-register-*).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterClipboardFormatW(name: u64) -> u32 {
+    register(name, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterClipboardFormatA(name: u64) -> u32 {
+    register(name, true)
+}
+
+/// RegisterWindowMessage: the same atoms as the clipboard formats (r3
+/// cb-register-windowmessage-same).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterWindowMessageW(name: u64) -> u32 {
+    register(name, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterWindowMessageA(name: u64) -> u32 {
+    register(name, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClipboardFormatNameW(format: u32, buf: u64, count: i32) -> i32 {
+    clip(cb::FORMAT_NAME, &[u64::from(format), buf, count.max(0) as u64]) as i32
+}
+
+/// GetClipboardFormatNameA: the name in the ANSI code page, bytes counted.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClipboardFormatNameA(format: u32, buf: u64, count: i32) -> i32 {
+    let Some(w) = Buf::new(2 * 256) else { return 0 };
+    let n = clip(cb::FORMAT_NAME, &[u64::from(format), w.0, if count <= 0 { 0 } else { 256 }]);
+    if n == 0 {
+        return 0;
+    }
+    let Some(a) = proc::w_to_a(w.0) else { return 0 };
+    let m = (ptr::strlen(a.0) as u64).min(count as u64 - 1);
+    ptr::copy(buf, a.0, m);
+    ptr::write_u8(buf + m, 0);
+    m as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn AddClipboardFormatListener(hwnd: u64) -> u32 {
+    clip(cb::LISTENER, &[hwnd, 1]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RemoveClipboardFormatListener(hwnd: u64) -> u32 {
+    clip(cb::LISTENER, &[hwnd, 0]) as u32
+}
+
+/// SetClipboardViewer: the window becomes the chain's head and gets
+/// WM_DRAWCLIPBOARD at once; the previous head (r3 cb-viewer-set 0).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetClipboardViewer(hwnd: u64) -> u64 {
+    let (prev, e) = call_e(op::CLIPBOARD, &[cb::SET_VIEWER, hwnd]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    if hwnd != 0 {
+        SendMessageW(hwnd, WM_DRAWCLIPBOARD, 0, 0);
+    }
+    prev
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClipboardViewer() -> u64 {
+    call_e(op::CLIPBOARD, &[cb::VIEWER]).0
+}
+
+/// ChangeClipboardChain: the head is unlinked silently (r3
+/// cb-viewer-remove-trace -); otherwise the head gets WM_CHANGECBCHAIN.
+#[unsafe(no_mangle)]
+pub extern "system" fn ChangeClipboardChain(hwnd: u64, next: u64) -> u32 {
+    let head = call_e(op::CLIPBOARD, &[cb::CHANGE_CHAIN, hwnd, next]).0;
+    if head != 0 {
+        SendMessageW(head, WM_CHANGECBCHAIN, hwnd, next);
+    }
+    1
+}
+
+/// A window being destroyed that owns the clipboard renders its delayed
+/// formats first (WM_RENDERALLFORMATS before WM_DESTROY, r3
+/// cb-destroy-owner-trace); then it owns nothing.
+pub(crate) fn owner_destroying(hwnd: u64) {
+    if call_e(op::CLIPBOARD, &[cb::OWNER_DESTROYING, hwnd]).0 != 0 {
+        crate::kernel_send(hwnd, WM_RENDERALLFORMATS, 0, 0);
+    }
+    call_e(op::CLIPBOARD, &[cb::OWNER_GONE, hwnd]);
+}

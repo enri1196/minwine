@@ -178,6 +178,7 @@ impl<H: Host> Runtime<H> {
         let mut ui = lock(&self.windows);
         ui.queues.end_thread(ctx.tid, now);
         ui.input.end_thread(ctx.tid);
+        ui.clipboard.end_thread(ctx.tid);
         Ok(())
     }
     fn window_ctx(&self) -> CallCtx {
@@ -279,6 +280,8 @@ impl<H: Host> Runtime<H> {
         for h in tree.into_iter().rev() {
             let _ = ui.windows.release(h);
             ui.input.forget(h);
+            ui.clipboard.forget(h);
+            ui.clipboard.owner_gone(h);
             if ui.input.native_window == h {
                 ui.input.native_window = 0;
             }

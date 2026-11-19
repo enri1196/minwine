@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-371 entries: 360 active, 11 superseded.
+372 entries: 361 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -382,7 +382,7 @@ is in `claude.md`, section "Decisions".
 | D365 | M9 Task 26: scope, the child-window model and the user's standing approvals | active | M9 | — | — | [D365-m9-task-26-scope-the-child-window-model-and-the-users-standing-approvals.md](D365-m9-task-26-scope-the-child-window-model-and-the-users-standing-approvals.md) |
 | D366 | M9 Task 26: child windows, window relations and properties (amends D336, D341, D344) | active | M9 | D379 | — | [D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md](D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md) |
 | D367 | M9 Task 26: activation, focus and capture: the logical state and the native focus | active | M9 | D377 | — | [D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md](D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md) |
-| D368 | M9 Task 26: the clipboard: the process model, the Wayland bridge and delayed rendering without deadlock | active | M9 | — | — | [D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md](D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md) |
+| D368 | M9 Task 26: the clipboard: the process model, the Wayland bridge and delayed rendering without deadlock | active | M9 | D382 | — | [D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md](D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md) |
 | D369 | M9 Task 26: cursors, icons, images and the caret (amends D344) | active | M9 | D380 | — | [D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md](D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md) |
 | D370 | M9 Task 26: menus, the menu loop and popup windows | active | M9 | — | — | [D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md](D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md) |
 | D371 | M9 Task 26: the dialog manager, MessageBox, the built-in controls and the drawing helpers | active | M9 | — | — | [D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md](D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md) |
@@ -396,5 +396,6 @@ is in `claude.md`, section "Decisions".
 | D379 | M9 Task 26: child-window details from the implementation (amends D366, D341) | active | M9 | — | — | [D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md](D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md) |
 | D380 | M9 Task 26: cursor and icon details from the implementation (amends D369) | active | M9 | D381 | — | [D380-m9-task-26-cursor-and-icon-details-from-the-implementation-amends-d369.md](D380-m9-task-26-cursor-and-icon-details-from-the-implementation-amends-d369.md) |
 | D381 | M9 Task 26: the native cursor, the caret's drawing and system bitmaps (amends D380) | active | M9 | — | — | [D381-m9-task-26-the-native-cursor-the-caret-s-drawing-and-system-bitmaps-amends-d380.md](D381-m9-task-26-the-native-cursor-the-caret-s-drawing-and-system-bitmaps-amends-d380.md) |
+| D382 | M9 Task 26: the process clipboard as built, and the OEM code page (amends D368) | active | M9 | — | — | [D382-m9-task-26-the-process-clipboard-as-built-and-the-oem-code-page-amends-d368.md](D382-m9-task-26-the-process-clipboard-as-built-and-the-oem-code-page-amends-d368.md) |
 
 <!-- index:end -->

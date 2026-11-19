@@ -2058,6 +2058,32 @@ Guest-visible details:
 - **The platform service** gains `Cursor`, `ShowCursor` and `FreeCursor`
   window commands: the process's cursor over its surfaces (D381).
 
+## M9 clipboard (D368, D382)
+
+M9 Task 26 appends operation **99** (`nt_types::window::CLIPBOARD`,
+`[selector, ...]`, selectors in `nt_types::window::clipboard`): 0
+OpenClipboard (`[hwnd]`), 1 CloseClipboard (the viewer head to send
+WM_DRAWCLIPBOARD to after a change), 2 EmptyClipboard (`[buffer*,
+capacity]`: the handles to free), 3 SetClipboardData (`[format, handle,
+old*]`), 4 GetClipboardData's step (`[format, rendered, record*]`: a
+handle, a render for user32 to ask the owner for, or a conversion), 5 the
+render is over, 6 a synthesized handle, 7 IsClipboardFormatAvailable, 8
+CountClipboardFormats, 9 EnumClipboardFormats, 10 GetClipboardOwner, 11
+GetOpenClipboardWindow, 12 GetClipboardSequenceNumber, 13 a registered
+format or window message (`[name*]`), 14 GetClipboardFormatName, 15 a
+listener (`[hwnd, add]`), 16 SetClipboardViewer, 17 ChangeClipboardChain
+(the head to tell), 18 and 19 an owner window's destruction
+(WM_RENDERALLFORMATS due, then done), 20 GetClipboardViewer.
+
+Guest-visible details:
+
+- **Handles** are the program's GlobalAlloc handles: GetClipboardData
+  answers the handle SetClipboardData took; user32 frees them with
+  GlobalFree when the clipboard releases them, and makes the synthesized
+  text formats (CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, CF_LOCALE) as new
+  movable globals at their first request.
+- **Code page 437** converts in kernelbase (CP_OEMCP), for CF_OEMTEXT.
+
 ## M9 timer follow-up calls (D345, D346)
 
 Appended calls **139 `NtQueryTimer(TimerHandle, TimerInformationClass,

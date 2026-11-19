@@ -243,7 +243,9 @@ pub const CLASS: u32 = 97;
 /// `[selector, a, b, c, d, e, f]`: cursors, icons and the caret
 /// ([`cursor`] selectors, D369).
 pub const CURSOR: u32 = 98;
-pub const LAST: u32 = CURSOR;
+/// `[selector, a, b, c]`: the clipboard ([`clipboard`] selectors, D368).
+pub const CLIPBOARD: u32 = 99;
+pub const LAST: u32 = CLIPBOARD;
 
 /// [`QUERY`] selectors.
 pub mod query {
@@ -340,6 +342,60 @@ pub mod relation {
     /// `[op]`: the "hidden with its minimized owner" mark: 0 clear, 1 set,
     /// 2 read (D366: SW_PARENTCLOSING and SW_PARENTOPENING).
     pub const OWNER_HIDDEN: u64 = 9;
+}
+
+/// [`CLIPBOARD`] selectors (D368).
+pub mod clipboard {
+    /// `[hwnd]`: OpenClipboard.
+    pub const OPEN: u64 = 0;
+    /// CloseClipboard; the value is the viewer chain's head to send
+    /// WM_DRAWCLIPBOARD to after a change (listeners are posted
+    /// WM_CLIPBOARDUPDATE by the host), else 0.
+    pub const CLOSE: u64 = 1;
+    /// `[buffer*, capacity]`: EmptyClipboard; the handles to free (u64
+    /// each), the value is how many (user32 asked the owner first, for
+    /// WM_DESTROYCLIPBOARD).
+    pub const EMPTY: u64 = 2;
+    /// `[format, handle, old*]`: SetClipboardData; the value is the
+    /// handle; `old` gets the handle replaced (to free).
+    pub const SET: u64 = 3;
+    /// `[format, rendered, record*]`: GetClipboardData's step: record slot
+    /// 0 is 1 (slot 1: the handle), 2 (render: slot 1 the owner, 2 the
+    /// format) or 3 (convert: slot 1 the source format, 2 its handle).
+    pub const GET: u64 = 4;
+    /// The render asked for is over.
+    pub const RENDER_DONE: u64 = 5;
+    /// `[format, handle]`: a synthesized format user32 made.
+    pub const STORE_SYNTH: u64 = 6;
+    /// `[format]`: IsClipboardFormatAvailable.
+    pub const AVAILABLE: u64 = 7;
+    /// CountClipboardFormats.
+    pub const COUNT: u64 = 8;
+    /// `[previous]`: EnumClipboardFormats.
+    pub const ENUM: u64 = 9;
+    /// GetClipboardOwner.
+    pub const OWNER: u64 = 10;
+    /// GetOpenClipboardWindow.
+    pub const OPEN_WINDOW: u64 = 11;
+    /// GetClipboardSequenceNumber.
+    pub const SEQUENCE: u64 = 12;
+    /// `[name*]`: RegisterClipboardFormat and RegisterWindowMessage.
+    pub const REGISTER: u64 = 13;
+    /// `[format, buffer*, count]`: GetClipboardFormatName (UTF-16).
+    pub const FORMAT_NAME: u64 = 14;
+    /// `[hwnd, add]`: Add/RemoveClipboardFormatListener.
+    pub const LISTENER: u64 = 15;
+    /// `[hwnd]`: SetClipboardViewer; the previous head.
+    pub const SET_VIEWER: u64 = 16;
+    /// `[hwnd, next]`: ChangeClipboardChain; the head to tell, or 0.
+    pub const CHANGE_CHAIN: u64 = 17;
+    /// `[hwnd]`: the window is being destroyed: 1 when it must get
+    /// WM_RENDERALLFORMATS first.
+    pub const OWNER_DESTROYING: u64 = 18;
+    /// `[hwnd]`: its render-all is over (or it had none).
+    pub const OWNER_GONE: u64 = 19;
+    /// GetClipboardViewer.
+    pub const VIEWER: u64 = 20;
 }
 
 /// [`CURSOR`] selectors (D369).

@@ -4,6 +4,7 @@
 //! exception policies.
 #![no_std]
 #![allow(non_snake_case)]
+mod clipboard;
 mod cursor;
 mod focus;
 mod geometry;
@@ -432,6 +433,8 @@ pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
     // r3 act-destroy-active-trace); a focused child gives the focus to its
     // parent.
     focus::plan_of(nt_types::window::focus::LEAVE, hwnd, 0);
+    // A clipboard owner renders its delayed formats (M9 Task 26, D368).
+    clipboard::owner_destroying(hwnd);
     destroy_pre(hwnd);
     ncdestroy_post(hwnd);
     call(op::DESTROY_DONE, &[hwnd]);

@@ -1605,6 +1605,8 @@ pub struct Desktop {
     pub input: crate::focus::Input,
     /// Cursors and icons (M9 Task 26, D369).
     pub cursors: crate::cursors::Cursors,
+    /// The clipboard (M9 Task 26, D368).
+    pub clipboard: crate::clipboard::Clipboard,
     /// Monitors, DPI awareness and display modes (M9 Task 25).
     pub display: DisplayState,
 }

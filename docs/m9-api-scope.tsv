@@ -18079,7 +18079,7 @@ ucrtbase.dll	wctype	core	later	missing	POST	post-M9	tier-default-post-m9	post-tr
 ucrtbase.dll	wmemcpy_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	wmemmove_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ActivateKeyboardLayout	later	later	missing	T27	M9-bounded	keyboard-unicode	keyboard-user32
-user32.dll	AddClipboardFormatListener	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	AddClipboardFormatListener	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	AdjustWindowRect	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	AdjustWindowRectEx	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	AdjustWindowRectExForDpi	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
@@ -18114,7 +18114,7 @@ user32.dll	CallWindowProcW	later	M9	partial	T23	M9	sent-messages-msgwait	message
 user32.dll	CancelShutdown	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CascadeChildWindows	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CascadeWindows	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	ChangeClipboardChain	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	ChangeClipboardChain	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ChangeDisplaySettingsA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ChangeDisplaySettingsExA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ChangeDisplaySettingsExW	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
@@ -18155,7 +18155,7 @@ user32.dll	CliImmSetHotKey	later	later	missing	POST	post-M9	tier-default-post-m9
 user32.dll	ClientThreadSetup	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ClientToScreen	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	ClipCursor	later	later	missing	T28	M9-bounded	mouse-cursor-raw-input	mouse-raw
-user32.dll	CloseClipboard	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	CloseClipboard	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	CloseDesktop	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CloseGestureInfoHandle	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CloseTouchInputHandle	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18168,7 +18168,7 @@ user32.dll	CopyAcceleratorTableW	later	later	missing	T27	M9-bounded	keyboard-uni
 user32.dll	CopyIcon	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CopyImage	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CopyRect	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	CountClipboardFormats	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	CountClipboardFormats	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	CreateAcceleratorTableA	later	later	missing	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	CreateAcceleratorTableW	later	later	missing	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	CreateCaret	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18309,7 +18309,7 @@ user32.dll	DwmStartRedirection	later	later	missing	POST	post-M9	tier-default-pos
 user32.dll	DwmStopRedirection	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	DwmValidateWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EditWndProc	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	EmptyClipboard	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	EmptyClipboard	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	EnableMenuItem	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnableMouseInPointer	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnableNonClientDpiScaling	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
@@ -18324,7 +18324,7 @@ user32.dll	EndPaint	later	M9	partial	T24	M9	paint-lifecycle	paint-user32
 user32.dll	EndTask	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnterReaderModeHelper	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnumChildWindows	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	EnumClipboardFormats	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	EnumClipboardFormats	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	EnumDesktopWindows	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnumDesktopsA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnumDesktopsW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18386,12 +18386,12 @@ user32.dll	GetClassWord	later	later	missing	POST	post-M9	tier-default-post-m9	po
 user32.dll	GetClientRect	later	M9	partial	T24	M9	paint-lifecycle	paint-user32
 user32.dll	GetClipCursor	later	later	missing	T28	M9-bounded	mouse-cursor-raw-input	mouse-raw
 user32.dll	GetClipboardAccessToken	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetClipboardData	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
-user32.dll	GetClipboardFormatNameA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetClipboardFormatNameW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetClipboardOwner	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
-user32.dll	GetClipboardSequenceNumber	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetClipboardViewer	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetClipboardData	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	GetClipboardFormatNameA	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetClipboardFormatNameW	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetClipboardOwner	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	GetClipboardSequenceNumber	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetClipboardViewer	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetComboBoxInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetCurrentInputMessageSource	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetCursor	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
@@ -18474,7 +18474,7 @@ user32.dll	GetMonitorInfoW	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monit
 user32.dll	GetMouseMovePointsEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetNextDlgGroupItem	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetNextDlgTabItem	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetOpenClipboardWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetOpenClipboardWindow	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetParent	later	later	partial	T04	M9-bounded	window-class-queue-core	win-identity
 user32.dll	GetPhysicalCursorPos	later	later	missing	T28	M9-bounded	mouse-cursor-raw-input	mouse-raw
 user32.dll	GetPointerCursorId	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18622,7 +18622,7 @@ user32.dll	IsCharLowerW	later	later	missing	POST	post-M9	tier-default-post-m9	po
 user32.dll	IsCharUpperA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	IsCharUpperW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	IsChild	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	IsClipboardFormatAvailable	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	IsClipboardFormatAvailable	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	IsDialogMessage	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	IsDialogMessageA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	IsDialogMessageW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18725,7 +18725,7 @@ user32.dll	OemToCharBuffA	later	later	missing	POST	post-M9	tier-default-post-m9	
 user32.dll	OemToCharBuffW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	OemToCharW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	OffsetRect	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	OpenClipboard	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	OpenClipboard	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	OpenDesktopA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	OpenDesktopW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	OpenIcon	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18789,8 +18789,8 @@ user32.dll	RegisterClassA	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	RegisterClassExA	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	RegisterClassExW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	RegisterClassW	later	M9	partial	T23	M9	sent-messages-msgwait	messages
-user32.dll	RegisterClipboardFormatA	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
-user32.dll	RegisterClipboardFormatW	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	RegisterClipboardFormatA	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	RegisterClipboardFormatW	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	RegisterDManipHook	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RegisterDeviceNotificationA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RegisterDeviceNotificationW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18816,12 +18816,12 @@ user32.dll	RegisterTasklist	later	later	missing	POST	post-M9	tier-default-post-m
 user32.dll	RegisterTouchHitTestingWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RegisterTouchWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RegisterUserApiHook	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	RegisterWindowMessageA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	RegisterWindowMessageW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	RegisterWindowMessageA	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	RegisterWindowMessageW	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ReleaseCapture	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	ReleaseDC	later	M9	partial	T24	M9	paint-lifecycle	paint-user32
 user32.dll	ReleaseDwmHitTestWaiters	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	RemoveClipboardFormatListener	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	RemoveClipboardFormatListener	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RemoveInjectionDevice	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RemoveMenu	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RemovePropA	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18857,8 +18857,8 @@ user32.dll	SetClassLongPtrA	later	later	partial	POST	post-M9	tier-default-post-m
 user32.dll	SetClassLongPtrW	later	later	partial	T04	M9-bounded	window-class-queue-core	win-identity
 user32.dll	SetClassLongW	later	later	partial	T04	M9-bounded	window-class-queue-core	win-identity
 user32.dll	SetClassWord	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	SetClipboardData	later	later	missing	T26	M9-bounded	focus-clipboard-cursor-popups	focus-clipboard
-user32.dll	SetClipboardViewer	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	SetClipboardData	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	SetClipboardViewer	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetCoalescableTimer	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetConsoleReserveKeys	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetCursor	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard

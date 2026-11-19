@@ -28,6 +28,7 @@
 
 pub mod case;
 pub mod cp1252;
+pub mod cp437;
 pub mod env;
 pub mod error;
 pub mod except;

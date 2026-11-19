@@ -1,17 +1,18 @@
 //! Code pages and the `lstr*` functions.
 //!
-//! The ANSI code page is 1252 and the OEM code page is reported as 437
-//! (D48); conversions support 1252, UTF-8 (65001) and US-ASCII (20127).
-//! Best-fit mappings and the OEM tables come with NLS in M8, so other code
-//! pages are invalid. `lstrcmp`/`lstrcmpi` compare by upcased units, not
+//! The ANSI code page is 1252 and the OEM code page 437 (D48, D314);
+//! conversions support 1252, 437 (since M9 Task 26, for the clipboard's
+//! CF_OEMTEXT, D368), UTF-8 (65001) and US-ASCII (20127). Best-fit mappings
+//! come with NLS, so other code pages are invalid. `lstrcmp`/`lstrcmpi` compare by upcased units, not
 //! by the linguistic sort Windows uses (M8).
 
 use guest_common::ptr::{self, read_u8, read_u16, write_u8, write_u16, write_u32};
-use rtl::{cp1252, utf8};
+use rtl::{cp437, cp1252, utf8};
 
 use crate::base::{self, FALSE, TRUE, err, fail};
 
 const CP_ACP: u32 = 0;
+const CP_OEMCP: u32 = 1;
 const CP_THREAD_ACP: u32 = 3;
 const CP_UTF8: u32 = 65001;
 const CP_ASCII: u32 = 20127;
@@ -31,6 +32,8 @@ fn resolve(cp: u32) -> Option<u32> {
     match cp {
         CP_ACP | CP_THREAD_ACP => Some(acp()),
         ANSI => Some(ANSI),
+        // The OEM code page, 437 (D314; M9 Task 26, D368's CF_OEMTEXT).
+        CP_OEMCP | OEM => Some(OEM),
         CP_UTF8 => Some(CP_UTF8),
         CP_ASCII => Some(CP_ASCII),
         _ => None,
@@ -52,7 +55,7 @@ pub extern "system" fn GetOEMCP() -> u32 {
 /// `BOOL IsValidCodePage(UINT CodePage)`: the ones we convert.
 #[unsafe(no_mangle)]
 pub extern "system" fn IsValidCodePage(cp: u32) -> u32 {
-    if matches!(cp, ANSI | CP_UTF8 | CP_ASCII) {
+    if matches!(cp, ANSI | OEM | CP_UTF8 | CP_ASCII) {
         TRUE
     } else {
         base::set_error(err::INVALID_PARAMETER);
@@ -103,7 +106,11 @@ pub extern "system" fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i
             }
             if capacity.is_some() {
                 for (i, &b) in bytes.iter().enumerate() {
-                    let u = if cp == CP_ASCII { (b & 0x7F) as u16 } else { cp1252::to_unicode(b) };
+                    let u = match cp {
+                        CP_ASCII => (b & 0x7F) as u16,
+                        OEM => cp437::to_unicode(b),
+                        _ => cp1252::to_unicode(b),
+                    };
                     write_u16(dst + 2 * i as u64, u);
                 }
             }
@@ -172,6 +179,7 @@ pub extern "system" fn WideCharToMultiByte(
         let b = match cp {
             CP_ASCII if u < 0x80 => Some(u as u8),
             CP_ASCII => None,
+            OEM => cp437::from_unicode(u),
             _ => cp1252::from_unicode(u),
         };
         let b = b.unwrap_or_else(|| {

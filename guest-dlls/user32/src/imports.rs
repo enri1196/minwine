@@ -48,6 +48,13 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn LoadResource(module: u64, res: u64) -> u64;
     fn LockResource(data: u64) -> u64;
     fn SizeofResource(module: u64, res: u64) -> u32;
+    fn GlobalAlloc(flags: u32, size: u64) -> u64;
+    fn GlobalLock(h: u64) -> u64;
+    fn GlobalUnlock(h: u64) -> u32;
+    fn GlobalFree(h: u64) -> u64;
+    fn GlobalSize(h: u64) -> u64;
+    fn GlobalFlags(h: u64) -> u32;
+    fn GetUserDefaultLCID() -> u32;
     fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32) -> i32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32, def: u64, used: u64) -> i32;
 }
