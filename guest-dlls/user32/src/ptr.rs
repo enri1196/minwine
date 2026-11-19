@@ -115,3 +115,29 @@ pub fn caught_landing() -> u64 {
         0
     }
 }
+
+// wsprintfW (M9 Task 26, D387): a C variadic function. Its arguments after
+// the format are where the x64 convention puts them, the four register
+// arguments spilled to their home slots first, so the third argument's
+// home slot starts the list wvsprintfW reads.
+#[cfg(windows)]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl wsprintfW
+    .def wsprintfW; .scl 2; .type 32; .endef
+    .p2align 4
+wsprintfW:
+    mov [rsp + 8], rcx
+    mov [rsp + 16], rdx
+    mov [rsp + 24], r8
+    mov [rsp + 32], r9
+    lea r8, [rsp + 24]
+    jmp {target}
+
+    // rustc exports only Rust items (D12).
+    .section .drectve,"yni"
+    .ascii " -export:wsprintfW"
+"#,
+    target = sym crate::text::wvsprintfW,
+);

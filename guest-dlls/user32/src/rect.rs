@@ -1,0 +1,175 @@
+//! The rectangle helpers (M9 Task 26, D365's cheap helpers, D387): run r3's
+//! `help-*` lines. A NULL rectangle answers FALSE with no error.
+
+use crate::ptr;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Rc {
+    pub l: i32,
+    pub t: i32,
+    pub r: i32,
+    pub b: i32,
+}
+
+impl Rc {
+    pub fn read(p: u64) -> Rc {
+        Rc {
+            l: ptr::read_u32(p) as i32,
+            t: ptr::read_u32(p + 4) as i32,
+            r: ptr::read_u32(p + 8) as i32,
+            b: ptr::read_u32(p + 12) as i32,
+        }
+    }
+
+    pub fn write(&self, p: u64) {
+        ptr::write_u32(p, self.l as u32);
+        ptr::write_u32(p + 4, self.t as u32);
+        ptr::write_u32(p + 8, self.r as u32);
+        ptr::write_u32(p + 12, self.b as u32);
+    }
+
+    pub fn empty(&self) -> bool {
+        self.l >= self.r || self.t >= self.b
+    }
+
+    pub fn bytes(&self) -> [u8; 16] {
+        let mut b = [0u8; 16];
+        for (i, v) in [self.l, self.t, self.r, self.b].into_iter().enumerate() {
+            b[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        b
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetRect(rc: u64, l: i32, t: i32, r: i32, b: i32) -> u32 {
+    if rc == 0 {
+        return 0;
+    }
+    Rc { l, t, r, b }.write(rc);
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetRectEmpty(rc: u64) -> u32 {
+    SetRect(rc, 0, 0, 0, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CopyRect(dst: u64, src: u64) -> u32 {
+    if dst == 0 || src == 0 {
+        return 0;
+    }
+    Rc::read(src).write(dst);
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsRectEmpty(rc: u64) -> u32 {
+    u32::from(rc == 0 || Rc::read(rc).empty())
+}
+
+/// IntersectRect: an empty intersection (or an empty or inverted source,
+/// run r3 help-intersect-inverted) sets the destination empty, FALSE.
+#[unsafe(no_mangle)]
+pub extern "system" fn IntersectRect(dst: u64, a: u64, b: u64) -> u32 {
+    if dst == 0 || a == 0 || b == 0 {
+        return 0;
+    }
+    let (x, y) = (Rc::read(a), Rc::read(b));
+    let r = Rc { l: x.l.max(y.l), t: x.t.max(y.t), r: x.r.min(y.r), b: x.b.min(y.b) };
+    if x.empty() || y.empty() || r.empty() {
+        Rc::default().write(dst);
+        return 0;
+    }
+    r.write(dst);
+    1
+}
+
+/// UnionRect: an empty source does not count; both empty is FALSE.
+#[unsafe(no_mangle)]
+pub extern "system" fn UnionRect(dst: u64, a: u64, b: u64) -> u32 {
+    if dst == 0 || a == 0 || b == 0 {
+        return 0;
+    }
+    let (x, y) = (Rc::read(a), Rc::read(b));
+    let r = match (x.empty(), y.empty()) {
+        (true, true) => {
+            Rc::default().write(dst);
+            return 0;
+        }
+        (true, false) => y,
+        (false, true) => x,
+        (false, false) => Rc { l: x.l.min(y.l), t: x.t.min(y.t), r: x.r.max(y.r), b: x.b.max(y.b) },
+    };
+    r.write(dst);
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn InflateRect(rc: u64, dx: i32, dy: i32) -> u32 {
+    if rc == 0 {
+        return 0;
+    }
+    let r = Rc::read(rc);
+    Rc { l: r.l - dx, t: r.t - dy, r: r.r + dx, b: r.b + dy }.write(rc);
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn OffsetRect(rc: u64, dx: i32, dy: i32) -> u32 {
+    if rc == 0 {
+        return 0;
+    }
+    let r = Rc::read(rc);
+    Rc { l: r.l + dx, t: r.t + dy, r: r.r + dx, b: r.b + dy }.write(rc);
+    1
+}
+
+/// PtInRect: the right and bottom edges are outside (run r3
+/// help-ptinrect-right-edge 0).
+#[unsafe(no_mangle)]
+pub extern "system" fn PtInRect(rc: u64, pt: u64) -> u32 {
+    if rc == 0 {
+        return 0;
+    }
+    let r = Rc::read(rc);
+    let (x, y) = (pt as u32 as i32, (pt >> 32) as u32 as i32);
+    u32::from(x >= r.l && x < r.r && y >= r.t && y < r.b)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn EqualRect(a: u64, b: u64) -> u32 {
+    if a == 0 || b == 0 {
+        return 0;
+    }
+    u32::from(Rc::read(a) == Rc::read(b))
+}
+
+/// SubtractRect: `a` less `b` when `b` covers a whole side of it, else `a`.
+#[unsafe(no_mangle)]
+pub extern "system" fn SubtractRect(dst: u64, a: u64, b: u64) -> u32 {
+    if dst == 0 || a == 0 || b == 0 {
+        return 0;
+    }
+    let (mut x, y) = (Rc::read(a), Rc::read(b));
+    if x.empty() {
+        Rc::default().write(dst);
+        return 0;
+    }
+    if !y.empty() {
+        let covers_h = y.l <= x.l && y.r >= x.r;
+        let covers_v = y.t <= x.t && y.b >= x.b;
+        if covers_h && y.t <= x.t && y.b > x.t {
+            x.t = y.b.min(x.b);
+        } else if covers_h && y.b >= x.b && y.t < x.b {
+            x.b = y.t.max(x.t);
+        } else if covers_v && y.l <= x.l && y.r > x.l {
+            x.l = y.r.min(x.r);
+        } else if covers_v && y.r >= x.r && y.l < x.r {
+            x.r = y.l.max(x.l);
+        }
+    }
+    x.write(dst);
+    u32::from(!x.empty())
+}

@@ -388,6 +388,7 @@ pub(crate) fn register_system_classes(instance: u64) {
     wc[64..72].copy_from_slice(&(MENU_CLASS.as_ptr() as u64).to_le_bytes());
     // 2: a system class (op::REGISTER), Unicode.
     let _ = call_e(op::REGISTER, &[ptr::addr_of(&mut wc), 2]);
+    crate::controls::register(instance);
 }
 
 /// Paint menu window `hwnd` whole (its frame is its own, D386).

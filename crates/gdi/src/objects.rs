@@ -69,13 +69,8 @@ impl Display {
     }
 }
 
-/// Windows' default system colours (run r2, syscolors: GetSysColor 0 to
-/// 31 on Windows Server 2025), for brushes given as `COLOR_* + 1`.
-pub const SYS_COLORS: [u32; 32] = [
-    0xC8C8C8, 0x000000, 0xD1B499, 0xDBCDBF, 0xF0F0F0, 0xFFFFFF, 0x646464, 0x000000, 0x000000, 0x000000, 0xB4B4B4,
-    0xFCF7F4, 0xABABAB, 0xD47800, 0xFFFFFF, 0xF0F0F0, 0xA0A0A0, 0x6D6D6D, 0x000000, 0x000000, 0xFFFFFF, 0x696969,
-    0xE3E3E3, 0x000000, 0xE1FFFF, 0x000000, 0xCC6600, 0xEAD1B9, 0xF2E4D7, 0xD47800, 0xF0F0F0, 0x000000,
-];
+/// Windows' default system colours, COLORREFs (nt-types', M9 Task 26).
+pub use nt_types::window::SYS_COLORS;
 
 /// A COLORREF (0x00BBGGRR) as RGB (0x00RRGGBB). PALETTEINDEX and
 /// PALETTERGB values use their low 24 bits.
@@ -235,6 +230,9 @@ pub struct Gdi {
     slots: Vec<Slot>,
     free: Vec<usize>,
     stock: [Handle; 22],
+    /// GetSysColorBrush's brushes, made at their first need (M9 Task 26,
+    /// D387): stock objects, which DeleteObject leaves alive.
+    sys_brushes: [Handle; 31],
 }
 
 impl Default for Gdi {
@@ -249,7 +247,7 @@ fn handle(index: usize, s: &Slot, k: u8) -> Handle {
 
 impl Gdi {
     pub fn new() -> Gdi {
-        let mut g = Gdi { slots: Vec::new(), free: Vec::new(), stock: [0; 22] };
+        let mut g = Gdi { slots: Vec::new(), free: Vec::new(), stock: [0; 22], sys_brushes: [0; 31] };
         let brushes = [(0, 0xFFFFFF), (0, 0xC0C0C0), (0, 0x808080), (0, 0x404040), (0, 0), (1, 0)];
         for (i, (style, color)) in brushes.into_iter().enumerate() {
             g.stock[i] = g.add_stock(Object::Brush { style, color });
@@ -333,6 +331,17 @@ impl Gdi {
         let o = self.slots[i].obj.take();
         self.free.push(i);
         o
+    }
+
+    /// GetSysColorBrush: one shared brush per colour (run r3
+    /// help-syscolorbrush-again same), a stock object (help-syscolorbrush-
+    /// after-delete same); 0 for an index past COLOR_MENUBAR.
+    pub fn sys_color_brush(&mut self, i: i32) -> Handle {
+        let Some(slot) = usize::try_from(i).ok().filter(|&i| i < 31) else { return 0 };
+        if self.sys_brushes[slot] == 0 {
+            self.sys_brushes[slot] = self.add_stock(Object::Brush { style: 0, color: SYS_COLORS[slot] });
+        }
+        self.sys_brushes[slot]
     }
 
     pub fn stock(&self, i: i32) -> Handle {

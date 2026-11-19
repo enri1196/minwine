@@ -1,0 +1,501 @@
+//! Character, OEM, wsprintf and string-table helpers (M9 Task 26, D365's
+//! cheap helpers, D371, D387): run r3's `help-*` lines.
+
+use crate::imports as k;
+use crate::proc::Buf;
+use crate::ptr;
+
+const CP_ACP: u32 = 0;
+const CP_OEMCP: u32 = 1;
+
+/// A character's case mapping as Windows' CharUpper and CharLower give it:
+/// the Unicode simple mapping when it is one character, else the character
+/// unchanged (run r3 help-char-0xdf: ß stays; help-char-0x130: İ stays).
+fn map_case(c: u16, upper: bool) -> u16 {
+    let Some(ch) = char::from_u32(u32::from(c)) else { return c };
+    let mut it_u;
+    let mut it_l;
+    let it: &mut dyn Iterator<Item = char> = if upper {
+        it_u = ch.to_uppercase();
+        &mut it_u
+    } else {
+        it_l = ch.to_lowercase();
+        &mut it_l
+    };
+    match (it.next(), it.next()) {
+        (Some(m), None) if (m as u32) <= 0xFFFF => m as u32 as u16,
+        _ => c,
+    }
+}
+
+fn props(c: u16) -> (bool, bool, bool, bool) {
+    match char::from_u32(u32::from(c)) {
+        Some(ch) => (ch.is_alphabetic(), ch.is_alphanumeric(), ch.is_uppercase(), ch.is_lowercase()),
+        None => (false, false, false, false),
+    }
+}
+
+/// CharUpperW and CharLowerW: a value whose high word is 0 is one
+/// character, converted and returned; otherwise a string converted in
+/// place, the same pointer returned (run r3 help-charupper-string-same-pointer).
+fn case_w(p: u64, upper: bool) -> u64 {
+    if p >> 16 == 0 {
+        return u64::from(map_case(p as u16, upper));
+    }
+    let mut a = p;
+    loop {
+        let c = ptr::read_u16(a);
+        if c == 0 {
+            break;
+        }
+        ptr::write_u16(a, map_case(c, upper));
+        a += 2;
+    }
+    p
+}
+
+fn case_buff_w(p: u64, n: u32, upper: bool) -> u32 {
+    if p == 0 {
+        return 0;
+    }
+    for i in 0..u64::from(n) {
+        let a = p + 2 * i;
+        ptr::write_u16(a, map_case(ptr::read_u16(a), upper));
+    }
+    n
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CharUpperW(p: u64) -> u64 {
+    case_w(p, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CharLowerW(p: u64) -> u64 {
+    case_w(p, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CharUpperBuffW(p: u64, n: u32) -> u32 {
+    case_buff_w(p, n, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CharLowerBuffW(p: u64, n: u32) -> u32 {
+    case_buff_w(p, n, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsCharAlphaW(c: u32) -> u32 {
+    u32::from(props(c as u16).0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsCharAlphaNumericW(c: u32) -> u32 {
+    u32::from(props(c as u16).1)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsCharUpperW(c: u32) -> u32 {
+    u32::from(props(c as u16).2)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IsCharLowerW(c: u32) -> u32 {
+    u32::from(props(c as u16).3)
+}
+
+/// `n` bytes of code page `from` re-encoded in code page `to` at `dst`
+/// (the same buffer allowed): through UTF-16, unmappable characters as the
+/// code page's default.
+fn recode(src: u64, n: usize, dst: u64, from: u32, to: u32) -> bool {
+    if n == 0 {
+        return true;
+    }
+    let Some(w) = Buf::new(2 * n as u64) else { return false };
+    let units = k::MultiByteToWideChar(from, 0, src, n as i32, w.0, n as i32);
+    if units <= 0 {
+        return false;
+    }
+    let Some(o) = Buf::new(n as u64) else { return false };
+    let bytes = k::WideCharToMultiByte(to, 0, w.0, units, o.0, n as i32, 0, 0);
+    if bytes <= 0 {
+        return false;
+    }
+    ptr::copy(dst, o.0, bytes as u64);
+    true
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CharToOemA(src: u64, dst: u64) -> u32 {
+    if src == 0 || dst == 0 {
+        return 0;
+    }
+    let n = ptr::strlen(src) + 1;
+    u32::from(recode(src, n, dst, CP_ACP, CP_OEMCP))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CharToOemBuffA(src: u64, dst: u64, n: u32) -> u32 {
+    if src == 0 || dst == 0 {
+        return 0;
+    }
+    u32::from(recode(src, n as usize, dst, CP_ACP, CP_OEMCP))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CharToOemBuffW(src: u64, dst: u64, n: u32) -> u32 {
+    if src == 0 || dst == 0 {
+        return 0;
+    }
+    if n == 0 {
+        return 1;
+    }
+    u32::from(k::WideCharToMultiByte(CP_OEMCP, 0, src, n as i32, dst, n as i32, 0, 0) > 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CharToOemW(src: u64, dst: u64) -> u32 {
+    if src == 0 || dst == 0 {
+        return 0;
+    }
+    let n = ptr::wcslen(src) + 1;
+    u32::from(k::WideCharToMultiByte(CP_OEMCP, 0, src, n as i32, dst, n as i32, 0, 0) > 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn OemToCharA(src: u64, dst: u64) -> u32 {
+    if src == 0 || dst == 0 {
+        return 0;
+    }
+    let n = ptr::strlen(src) + 1;
+    u32::from(recode(src, n, dst, CP_OEMCP, CP_ACP))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn OemToCharBuffA(src: u64, dst: u64, n: u32) -> u32 {
+    if src == 0 || dst == 0 {
+        return 0;
+    }
+    u32::from(recode(src, n as usize, dst, CP_OEMCP, CP_ACP))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn OemToCharW(src: u64, dst: u64) -> u32 {
+    if src == 0 || dst == 0 {
+        return 0;
+    }
+    let n = ptr::strlen(src) + 1;
+    u32::from(k::MultiByteToWideChar(CP_OEMCP, 0, src, n as i32, dst, n as i32) > 0)
+}
+
+// ------------------------------------------------------------ wsprintf
+
+/// wsprintf's output limit, the terminating NUL included (Windows
+/// documentation).
+const WSPRINTF_MAX: usize = 1024;
+
+struct Out {
+    buf: u64,
+    n: usize,
+}
+
+impl Out {
+    fn push(&mut self, c: u16) {
+        if self.n + 1 < WSPRINTF_MAX {
+            ptr::write_u16(self.buf + 2 * self.n as u64, c);
+            self.n += 1;
+        }
+    }
+    fn pad(&mut self, c: u16, k: usize) {
+        for _ in 0..k {
+            self.push(c);
+        }
+    }
+}
+
+/// wvsprintfW: Windows' wsprintf formats (no floating point): flags `-`,
+/// `0` and `#`, a width, a precision, the `h`, `l`, `w` and `I64` sizes and
+/// the types c, C, d, i, u, x, X, p, s and S; `%s` is UTF-16 and `%S` or
+/// `%hs` ANSI (run r3 help-wsprintf*). The output is at most 1023
+/// characters and a NUL; the value is its length.
+#[unsafe(no_mangle)]
+pub extern "system" fn wvsprintfW(buf: u64, fmt: u64, args: u64) -> i32 {
+    if buf == 0 || fmt == 0 {
+        return 0;
+    }
+    let mut out = Out { buf, n: 0 };
+    let mut arg = args;
+    let mut next = || {
+        let v = ptr::read_u64(arg);
+        arg += 8;
+        v
+    };
+    let mut f = fmt;
+    let rd = |a: u64| ptr::read_u16(a);
+    loop {
+        let c = rd(f);
+        if c == 0 {
+            break;
+        }
+        f += 2;
+        if c != u16::from(b'%') {
+            out.push(c);
+            continue;
+        }
+        let (mut left, mut zero, mut hash) = (false, false, false);
+        loop {
+            match rd(f) {
+                0x2D => left = true,
+                0x30 => zero = true,
+                0x23 => hash = true,
+                _ => break,
+            }
+            f += 2;
+        }
+        let mut width = 0usize;
+        while (0x30..=0x39).contains(&rd(f)) {
+            width = width * 10 + usize::from(rd(f) - 0x30);
+            f += 2;
+        }
+        let mut precision: Option<usize> = None;
+        if rd(f) == u16::from(b'.') {
+            f += 2;
+            let mut p = 0usize;
+            while (0x30..=0x39).contains(&rd(f)) {
+                p = p * 10 + usize::from(rd(f) - 0x30);
+                f += 2;
+            }
+            precision = Some(p);
+        }
+        // Sizes: h (narrow), l or w (wide), I64.
+        let (mut narrow, mut wide, mut big) = (false, false, false);
+        loop {
+            match rd(f) {
+                0x68 => narrow = true,
+                0x6C | 0x77 => wide = true,
+                0x49 if rd(f + 2) == u16::from(b'6') && rd(f + 4) == u16::from(b'4') => {
+                    big = true;
+                    f += 4;
+                }
+                _ => break,
+            }
+            f += 2;
+        }
+        let t = rd(f);
+        if t == 0 {
+            break;
+        }
+        f += 2;
+        let mut text = [0u16; 66];
+        let mut len = 0usize;
+        let mut ansi_str = 0u64;
+        let mut wide_str = 0u64;
+        let mut neg = false;
+        match t {
+            0x25 => {
+                out.push(t);
+                continue;
+            }
+            // c and C: a character of the call's or the other width.
+            0x63 | 0x43 => {
+                let v = next();
+                let ansi_char = narrow || (t == 0x43 && !wide);
+                text[0] = if ansi_char {
+                    let mut b = [v as u8];
+                    let mut w = [0u16; 2];
+                    k::MultiByteToWideChar(CP_ACP, 0, ptr::addr_of(&mut b), 1, ptr::addr_of(&mut w), 2);
+                    w[0]
+                } else {
+                    v as u16
+                };
+                len = 1;
+            }
+            0x73 | 0x53 => {
+                let v = next();
+                if narrow || (t == 0x53 && !wide) {
+                    ansi_str = v;
+                } else {
+                    wide_str = v;
+                }
+            }
+            0x64 | 0x69 | 0x75 | 0x78 | 0x58 | 0x70 => {
+                let raw = next();
+                let pointer = t == 0x70;
+                let v: u64 = if big || pointer {
+                    raw
+                } else if t == 0x64 || t == 0x69 {
+                    i64::from(raw as u32 as i32) as u64
+                } else {
+                    u64::from(raw as u32)
+                };
+                let signed = t == 0x64 || t == 0x69;
+                let mut mag = if signed && (v as i64) < 0 {
+                    neg = true;
+                    (v as i64).unsigned_abs()
+                } else {
+                    v
+                };
+                let base = if t == 0x64 || t == 0x69 || t == 0x75 { 10 } else { 16 };
+                let digits: &[u8] = if t == 0x78 { b"0123456789abcdef" } else { b"0123456789ABCDEF" };
+                let mut tmp = [0u16; 64];
+                let mut k2 = 0;
+                loop {
+                    tmp[k2] = u16::from(digits[(mag % base) as usize]);
+                    mag /= base;
+                    k2 += 1;
+                    if mag == 0 {
+                        break;
+                    }
+                }
+                // %p: the pointer's 16 digits (run r3: 0000000000001234).
+                let min = if pointer { 16 } else { precision.unwrap_or(0) };
+                while k2 < min && k2 < 64 {
+                    tmp[k2] = u16::from(b'0');
+                    k2 += 1;
+                }
+                if hash && base == 16 && v != 0 && !pointer {
+                    text[len] = u16::from(b'0');
+                    text[len + 1] = if t == 0x58 { u16::from(b'X') } else { u16::from(b'x') };
+                    len += 2;
+                }
+                for i in (0..k2).rev() {
+                    text[len] = tmp[i];
+                    len += 1;
+                }
+            }
+            _ => {
+                // An unknown type is copied as it is.
+                out.push(t);
+                continue;
+            }
+        }
+        // Strings: their characters up to the precision.
+        let mut chars = [0u16; 1];
+        let mut src_len = 0usize;
+        let null = (ansi_str == 0 && wide_str == 0) && matches!(t, 0x73 | 0x53);
+        if null {
+            for (i, b) in b"(null)".iter().enumerate() {
+                text[i] = u16::from(*b);
+            }
+            len = 6;
+        } else if wide_str != 0 {
+            src_len = ptr::wcslen(wide_str);
+        } else if ansi_str != 0 {
+            src_len = ptr::strlen(ansi_str);
+        }
+        let is_str = !null && (wide_str != 0 || ansi_str != 0);
+        let body = if is_str { precision.map_or(src_len, |p| p.min(src_len)) } else { len + usize::from(neg) };
+        let fill = width.saturating_sub(body);
+        if !left {
+            if zero && !is_str {
+                if neg {
+                    out.push(u16::from(b'-'));
+                    neg = false;
+                }
+                out.pad(u16::from(b'0'), fill);
+            } else {
+                out.pad(u16::from(b' '), fill);
+            }
+        }
+        if neg {
+            out.push(u16::from(b'-'));
+        }
+        if is_str {
+            for i in 0..body {
+                let c = if wide_str != 0 {
+                    ptr::read_u16(wide_str + 2 * i as u64)
+                } else {
+                    let mut b = [ptr::read_u8(ansi_str + i as u64)];
+                    k::MultiByteToWideChar(CP_ACP, 0, ptr::addr_of(&mut b), 1, ptr::addr_of(&mut chars), 1);
+                    chars[0]
+                };
+                out.push(c);
+            }
+        } else {
+            for &c in &text[..len] {
+                out.push(c);
+            }
+        }
+        if left {
+            out.pad(u16::from(b' '), fill);
+        }
+    }
+    ptr::write_u16(buf + 2 * out.n as u64, 0);
+    out.n as i32
+}
+
+// ------------------------------------------------------------ string tables
+
+const RT_STRING: u64 = 6;
+
+/// String `id` of `module`'s RT_STRING blocks (16 strings a block, each a
+/// length and its units): its address and length.
+fn find_string(module: u64, id: u32) -> Option<(u64, u32)> {
+    let res = k::FindResourceW(module, u64::from((id >> 4) + 1), RT_STRING);
+    if res == 0 {
+        return None;
+    }
+    let size = u64::from(k::SizeofResource(module, res));
+    let mut p = k::LockResource(k::LoadResource(module, res));
+    let end = p + size;
+    if p == 0 {
+        return None;
+    }
+    for _ in 0..(id & 15) {
+        if p + 2 > end {
+            return None;
+        }
+        p += 2 + 2 * u64::from(ptr::read_u16(p));
+    }
+    if p + 2 > end {
+        return None;
+    }
+    let n = u32::from(ptr::read_u16(p));
+    if n == 0 {
+        // An empty slot is a missing string.
+        ptr::set_last_error(1812);
+        return None;
+    }
+    Some((p + 2, n))
+}
+
+/// LoadStringW: a NULL buffer is ERROR_INVALID_PARAMETER (run r3
+/// help-loadstring-null-buffer); a missing string 0 with FindResource's
+/// ERROR_RESOURCE_DATA_NOT_FOUND; a zero size gives the string's read-only
+/// address and its length (Windows documentation).
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadStringW(module: u64, id: u32, buf: u64, max: i32) -> i32 {
+    if buf == 0 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let Some((s, n)) = find_string(module, id) else { return 0 };
+    if max == 0 {
+        ptr::write_u64(buf, s);
+        return n as i32;
+    }
+    let k2 = (n as i32).min(max - 1).max(0);
+    ptr::copy(buf, s, 2 * k2 as u64);
+    ptr::write_u16(buf + 2 * k2 as u64, 0);
+    k2
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadStringA(module: u64, id: u32, buf: u64, max: i32) -> i32 {
+    if buf == 0 || max <= 0 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let Some((s, n)) = find_string(module, id) else { return 0 };
+    // Converted whole, then cut to the buffer.
+    let Some(t) = Buf::new(2 * u64::from(n)) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    let all = k::WideCharToMultiByte(CP_ACP, 0, s, n as i32, t.0, 2 * n as i32, 0, 0).max(0);
+    let bytes = all.min(max - 1);
+    ptr::copy(buf, t.0, bytes as u64);
+    ptr::write_u8(buf + bytes as u64, 0);
+    bytes
+}

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-376 entries: 365 active, 11 superseded.
+377 entries: 366 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -385,7 +385,7 @@ is in `claude.md`, section "Decisions".
 | D368 | M9 Task 26: the clipboard: the process model, the Wayland bridge and delayed rendering without deadlock | active | M9 | D382, D383 | — | [D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md](D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md) |
 | D369 | M9 Task 26: cursors, icons, images and the caret (amends D344) | active | M9 | D380 | — | [D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md](D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md) |
 | D370 | M9 Task 26: menus, the menu loop and popup windows | active | M9 | D384, D386 | — | [D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md](D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md) |
-| D371 | M9 Task 26: the dialog manager, MessageBox, the built-in controls and the drawing helpers | active | M9 | D386 | — | [D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md](D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md) |
+| D371 | M9 Task 26: the dialog manager, MessageBox, the built-in controls and the drawing helpers | active | M9 | D386, D387 | — | [D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md](D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md) |
 | D372 | M9 Task 26: the comctl32 guest DLL, image lists and the common-control versions | active | M9 | — | — | [D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md](D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md) |
 | D373 | M9 Task 26: ole32 DoDragDrop and drop targets inside the process (amends D321) | active | M9 | D378 | — | [D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md](D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md) |
 | D374 | M9 Task 26: rectangle, character and formatting helpers, RegisterWindowMessage and MessageBeep | active | M9 | — | — | [D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md](D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md) |
@@ -401,5 +401,6 @@ is in `claude.md`, section "Decisions".
 | D384 | M9 Task 26: menu objects and the menu bar as built (amends D370, D366, D376) | active | M9 | D385 | — | [D384-m9-task-26-menu-objects-and-the-menu-bar-as-built-amends-d370-d366-d376.md](D384-m9-task-26-menu-objects-and-the-menu-bar-as-built-amends-d370-d366-d376.md) |
 | D385 | M9 Task 26: text output with cosmic-text (amends D335, D384, D376) | active | M9 | — | — | [D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md](D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md) |
 | D386 | M9 Task 26: popup menus, system classes and the menu loop as built (amends D370, D371) | active | M9 | — | — | [D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md](D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md) |
+| D387 | M9 Task 26: drawing helpers, cheap helpers and the Button and Static controls as built (amends D371) | active | M9 | — | — | [D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md](D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md) |
 
 <!-- index:end -->

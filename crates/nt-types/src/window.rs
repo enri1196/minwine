@@ -799,3 +799,12 @@ pub mod send {
     /// `SMTO_*` flags.
     pub const SMTO_SHIFT: u32 = 8;
 }
+
+/// Windows' default system colours as COLORREFs, GetSysColor 0 to 31
+/// (Task 24 run r2 syscolors; M9 Task 26 run r3 help-syscolors on Windows
+/// Server 2025). COLOR_MENUBAR (30) is the last index GetSysColor accepts.
+pub const SYS_COLORS: [u32; 32] = [
+    0xC8C8C8, 0x000000, 0xD1B499, 0xDBCDBF, 0xF0F0F0, 0xFFFFFF, 0x646464, 0x000000, 0x000000, 0x000000, 0xB4B4B4,
+    0xFCF7F4, 0xABABAB, 0xD47800, 0xFFFFFF, 0xF0F0F0, 0xA0A0A0, 0x6D6D6D, 0x000000, 0x000000, 0xFFFFFF, 0x696969,
+    0xE3E3E3, 0x000000, 0xE1FFFF, 0x000000, 0xCC6600, 0xEAD1B9, 0xF2E4D7, 0xD47800, 0xF0F0F0, 0x000000,
+];

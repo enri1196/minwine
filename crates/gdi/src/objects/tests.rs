@@ -235,3 +235,20 @@ fn coverage_on_a_dib_section() {
     m.read(0x20000, &mut b).unwrap();
     assert_eq!(&b[20..24], &[0, 0, 0xFF, 0], "{b:?}");
 }
+
+/// M9 Task 26 (D387): GetSysColorBrush's shared brushes (run r3
+/// help-syscolorbrush-*).
+#[test]
+fn system_colour_brushes() {
+    let mut g = Gdi::new();
+    let w = g.sys_color_brush(5);
+    assert_ne!(w, 0);
+    assert_eq!(g.sys_color_brush(5), w, "the same brush");
+    assert_ne!(g.sys_color_brush(15), w);
+    assert_eq!(g.sys_color_brush(99), 0);
+    assert_eq!(g.sys_color_brush(-1), 0);
+    // DeleteObject answers TRUE and the brush stays.
+    assert!(g.delete_object(w).is_ok());
+    assert_eq!(g.sys_color_brush(5), w);
+    assert_eq!(g.object_bytes(w, 16, true, false).unwrap().1[4..8], SYS_COLORS[5].to_le_bytes());
+}

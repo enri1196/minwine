@@ -344,6 +344,8 @@ impl<H: Host> Runtime<H> {
                 let w = ui.windows.get(a[0])?;
                 Ok(u64::from(w.visible && !w.update.is_empty()))
             })(),
+            // `[index, kind]`: GetStockObject, or GetSysColorBrush (kind 1).
+            op::GDI_STOCK if a[1] == 1 => Ok(lock(&self.gdi).sys_color_brush(a[0] as i32)),
             op::GDI_STOCK => Ok(lock(&self.gdi).stock(a[0] as i32)),
             op::GDI_CREATE_DC => lock(&self.gdi).create_compatible_dc(a[0], tid),
             op::GDI_DELETE_DC => (|| {

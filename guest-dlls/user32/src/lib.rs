@@ -5,7 +5,9 @@
 #![no_std]
 #![allow(non_snake_case)]
 mod clipboard;
+mod controls;
 mod cursor;
+mod draw;
 mod focus;
 mod geometry;
 mod imports;
@@ -13,7 +15,9 @@ mod menu;
 mod proc;
 mod props;
 mod ptr;
+mod rect;
 mod state;
+mod text;
 
 use imports as k;
 use nt_types::{
@@ -517,6 +521,10 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         0x20 => cursor::default_setcursor(hwnd, lparam),
         0x80 => cursor::default_icon(hwnd, wparam, true, lparam),
         0x7F => cursor::default_icon(hwnd, wparam, false, 0),
+        // WM_CTLCOLOR*: the window text colour on the button face, or on
+        // the window colour for edits and list boxes, and that brush (M9
+        // Task 26, D387; Windows documentation of DefWindowProc).
+        0x132..=0x138 => draw::default_ctlcolor(message, wparam),
         // WM_NCPAINT draws the menu bar (M9 Task 26, D370).
         0x85 => {
             menu::paint_bar(hwnd);

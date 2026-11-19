@@ -2153,6 +2153,12 @@ Guest-visible details:
   (value 2), a system class. A system class has no instance, any module
   finds it, and a `#n` name answers atom n. user32 registers `#32768` from
   its DllMain at process attach.
+- **Built-in controls** (D387): user32's DllMain also registers the
+  Button and Static system classes (r3's class data). Their procedures
+  are user32's; they draw through the GDI bridge operations.
+  GetSysColorBrush is op::GDI_STOCK with a second argument of 1 (the
+  colour index first). wsprintfW is an assembly entry exported through
+  `.drectve`.
 - **Popup windows** (D386): a `#32768` window made while its thread tracks
   a menu is an SDL popup menu of the owner's toplevel, through the
   platform's new `Popup` window command. The popup is not focusable, and
