@@ -156,6 +156,9 @@ pub struct Window {
     pub children: Vec<u64>,
     /// The window properties (atom, value), newest first (D366).
     pub props: Vec<(u16, u64)>,
+    /// Hidden because its owner was minimized (shown again with
+    /// SW_PARENTOPENING on the owner's restore, D366).
+    pub owner_hidden: bool,
 }
 
 /// A window's show state.
@@ -210,6 +213,10 @@ pub struct Geometry {
     pub settling: u32,
     /// A SetWindowPos in progress: its source and the rectangles before.
     pub pending: Option<PendingPos>,
+    /// SetParent moved the window to another parent: its next
+    /// WM_WINDOWPOSCHANGED reports the client moved (M9 Task 26, run r3
+    /// own-setparent-child-trace: 0x80d).
+    pub reparented: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -502,6 +509,7 @@ impl Windows {
             last_popup: 0,
             children: Vec::new(),
             props: Vec::new(),
+            owner_hidden: false,
         };
         let i = self
             .windows
@@ -560,6 +568,12 @@ impl Windows {
     pub fn release(&mut self, hwnd: u64) -> Result<()> {
         let i = self.index(hwnd)?;
         self.top.retain(|h| *h != hwnd);
+        let parent = self.windows[i].value.as_ref().map_or(0, |w| w.parent);
+        if parent != 0
+            && let Ok(p) = self.get_mut(parent)
+        {
+            p.children.retain(|h| *h != hwnd);
+        }
         for s in self.windows.iter_mut() {
             if let Some(w) = s.value.as_mut() {
                 if w.owner_window == hwnd {
@@ -612,6 +626,8 @@ impl Windows {
                 (w.owner.tid == tid && w.needs_paint())
                     .then_some(0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64)
             })
+            // A child of a hidden window is not painted (D366).
+            .filter(|h| self.visible_tree(*h).unwrap_or(false))
             .collect()
     }
 
@@ -1018,7 +1034,208 @@ impl Windows {
     pub fn set_owner(&mut self, hwnd: u64, owner: u64) -> Result<()> {
         let owner = if owner == 0 { 0 } else { self.root(owner)? };
         self.get_mut(hwnd)?.owner_window = owner;
+        // A new owned window goes just above its owner, below the windows
+        // it owned before (run r3 own-top-zorder: created P then P2, P P2 A).
+        if owner != 0 && self.top.contains(&hwnd) && self.top.contains(&owner) {
+            self.top.retain(|h| *h != hwnd);
+            let at = self.top.iter().position(|h| *h == owner).unwrap_or(0);
+            self.top.insert(at, hwnd);
+        }
         Ok(())
+    }
+}
+
+/// `WS_CLIPSIBLINGS`, `WS_CLIPCHILDREN`.
+pub const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
+pub const WS_CLIPCHILDREN: u32 = 0x0200_0000;
+
+/// Where a window's DCs draw (D366): the top-level frame, the client's
+/// origin in it, and the area a DC may touch in client coordinates (`None`:
+/// the whole frame from the origin on).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub root: u64,
+    pub origin: (i32, i32),
+    pub vis: Option<Region>,
+}
+
+fn grect(r: display::Rect) -> Rect {
+    Rect::new(r.left, r.top, r.right, r.bottom)
+}
+
+/// M9 Task 26 (D366): child windows.
+impl Windows {
+    /// Make `hwnd` a child of `parent`, at the bottom of its siblings (run
+    /// r3 own-children-zorder: created C1 then C2, C1 is first).
+    pub fn link_child(&mut self, parent: u64, hwnd: u64) -> Result<()> {
+        self.get(parent)?;
+        self.top.retain(|h| *h != hwnd);
+        let old = self.get(hwnd)?.parent;
+        if old != 0
+            && let Ok(p) = self.get_mut(old)
+        {
+            p.children.retain(|h| *h != hwnd);
+        }
+        self.get_mut(hwnd)?.parent = parent;
+        self.get_mut(parent)?.children.push(hwnd);
+        Ok(())
+    }
+
+    /// `hwnd` becomes a top-level window (SetParent to the desktop): the top
+    /// of its band.
+    pub fn unlink_child(&mut self, hwnd: u64) -> Result<()> {
+        let old = self.get(hwnd)?.parent;
+        if old != 0
+            && let Ok(p) = self.get_mut(old)
+        {
+            p.children.retain(|h| *h != hwnd);
+        }
+        self.get_mut(hwnd)?.parent = 0;
+        if !self.top.contains(&hwnd) {
+            let topmost = self.get(hwnd)?.ex_style & WS_EX_TOPMOST != 0;
+            let at = self.band_start(topmost);
+            self.top.insert(at, hwnd);
+        }
+        Ok(())
+    }
+
+    /// The window and its descendants in pre-order (WM_DESTROY's order,
+    /// D366); post-order is its reverse for WM_NCDESTROY.
+    pub fn subtree(&self, hwnd: u64) -> Vec<u64> {
+        let mut pre = Vec::new();
+        self.pre_order(hwnd, &mut pre);
+        pre
+    }
+
+    fn pre_order(&self, hwnd: u64, out: &mut Vec<u64>) {
+        out.push(hwnd);
+        if let Ok(w) = self.get(hwnd) {
+            for &k in &w.children.clone() {
+                if out.len() < 65536 {
+                    self.pre_order(k, out);
+                }
+            }
+        }
+    }
+
+    /// The client's top-left of `hwnd` in its top-level window's client
+    /// coordinates (the frame's), and that top-level window.
+    pub fn client_in_root(&self, hwnd: u64) -> Result<(u64, i32, i32)> {
+        let w = self.get(hwnd)?;
+        if w.parent == 0 {
+            return Ok((hwnd, 0, 0));
+        }
+        let (root, px, py) = self.client_in_root(w.parent)?;
+        Ok((root, px + w.geo.rect.left + w.geo.client.left, py + w.geo.rect.top + w.geo.client.top))
+    }
+
+    /// The window rectangle of `hwnd` in its top-level window's client
+    /// coordinates.
+    pub fn rect_in_root(&self, hwnd: u64) -> Result<(u64, display::Rect)> {
+        let w = self.get(hwnd)?;
+        if w.parent == 0 {
+            let c = w.geo.client;
+            return Ok((hwnd, w.geo.rect.offset(-w.geo.rect.left - c.left, -w.geo.rect.top - c.top)));
+        }
+        let (root, px, py) = self.client_in_root(w.parent)?;
+        Ok((root, w.geo.rect.offset(px, py)))
+    }
+
+    /// The screen rectangle of `hwnd` in its top-level window's view: a
+    /// child's is its parent's client origin plus its own rectangle.
+    pub fn screen_rect(&self, hwnd: u64) -> Result<display::Rect> {
+        let w = self.get(hwnd)?;
+        if w.parent == 0 {
+            return Ok(w.geo.rect);
+        }
+        let p = self.screen_client(w.parent)?;
+        Ok(w.geo.rect.offset(p.left, p.top))
+    }
+
+    /// The screen rectangle of `hwnd`'s client in its top-level window's view.
+    pub fn screen_client(&self, hwnd: u64) -> Result<display::Rect> {
+        let r = self.screen_rect(hwnd)?;
+        Ok(self.get(hwnd)?.geo.client.offset(r.left, r.top))
+    }
+
+    /// Where `hwnd`'s client DCs draw (D366): its visible region is its
+    /// client within every ancestor's client, less the visible siblings
+    /// above it (and above each ancestor) that WS_CLIPSIBLINGS names, less
+    /// its visible children under WS_CLIPCHILDREN.
+    pub fn dc_place(&self, hwnd: u64) -> Result<Place> {
+        let w = self.get(hwnd)?;
+        let (root, ox, oy) = self.client_in_root(hwnd)?;
+        let clip_children = w.style & WS_CLIPCHILDREN != 0 && w.children.iter().any(|k| self.shown(*k));
+        if w.parent == 0 && !clip_children {
+            return Ok(Place { root, origin: (ox, oy), vis: None });
+        }
+        // In root client coordinates first.
+        let size = w.geo.client;
+        let mut vis = Region::from_rect(Rect::new(ox, oy, ox + size.width(), oy + size.height()));
+        let mut node = hwnd;
+        for _ in 0..1024 {
+            let n = self.get(node)?;
+            if n.parent == 0 {
+                break;
+            }
+            let p = self.get(n.parent)?;
+            let (_, px, py) = self.client_in_root(n.parent)?;
+            let pc = p.geo.client;
+            vis = vis.intersect_rect(Rect::new(px, py, px + pc.width(), py + pc.height()));
+            if n.style & WS_CLIPSIBLINGS != 0 {
+                for &sib in p.children.iter().take_while(|k| **k != node) {
+                    if self.shown(sib) {
+                        let (_, r) = self.rect_in_root(sib)?;
+                        vis = vis.subtract(&Region::from_rect(grect(r)));
+                    }
+                }
+            }
+            node = n.parent;
+        }
+        if clip_children {
+            for &k in &w.children {
+                if self.shown(k) {
+                    let (_, r) = self.rect_in_root(k)?;
+                    vis = vis.subtract(&Region::from_rect(grect(r)));
+                }
+            }
+        }
+        Ok(Place { root, origin: (ox, oy), vis: Some(vis.offset(-ox, -oy)) })
+    }
+
+    fn shown(&self, hwnd: u64) -> bool {
+        self.get(hwnd).is_ok_and(|w| w.visible && w.phase != Phase::Destroying)
+    }
+
+    /// The area of child `hwnd`'s window rectangle in its parent's client
+    /// coordinates (what showing, hiding or moving it covers or uncovers).
+    pub fn area_in_parent(&self, hwnd: u64) -> Option<(u64, Rect)> {
+        let w = self.get(hwnd).ok()?;
+        (w.parent != 0).then(|| (w.parent, grect(w.geo.rect)))
+    }
+
+    /// The visible children of `hwnd` with `area` (client coordinates of
+    /// `hwnd`) in each child's client coordinates, for an invalidation that
+    /// includes children (D366: RDW_ALLCHILDREN, or no WS_CLIPCHILDREN).
+    pub fn children_areas(&self, hwnd: u64, area: Option<&Region>) -> Vec<(u64, Region)> {
+        let Ok(w) = self.get(hwnd) else { return Vec::new() };
+        let mut out = Vec::new();
+        for &k in &w.children {
+            let Ok(c) = self.get(k) else { continue };
+            if !c.visible {
+                continue;
+            }
+            let (dx, dy) = (c.geo.rect.left + c.geo.client.left, c.geo.rect.top + c.geo.client.top);
+            let mine = Region::from_rect(Rect::new(0, 0, c.geo.client.width(), c.geo.client.height()));
+            let a = match area {
+                Some(r) => r.offset(-dx, -dy).intersect(&mine),
+                None => mine,
+            };
+            if !a.is_empty() {
+                out.push((k, a));
+            }
+        }
+        out
     }
 }
 
@@ -1245,6 +1462,60 @@ mod tests {
         assert_eq!(w.text_for(3), vec![b'H' as u16, b'e' as u16, 0]);
         assert_eq!(w.text_for(u64::MAX).len(), 6);
     }
+    /// D366: the child tree, coordinates and where a child's DCs draw.
+    #[test]
+    fn children_draw_in_their_top_level_frame() {
+        let mut s = Windows::default();
+        let a = s.register(class()).unwrap();
+        let top = s.reserve(a, CTX, 0, 0, 0, 200, 100).unwrap();
+        let c1 = s.reserve(a, CTX, WS_CHILD | WS_CLIPSIBLINGS, 0, 101, 50, 40).unwrap();
+        let c2 = s.reserve(a, CTX, WS_CHILD | WS_CLIPSIBLINGS, 0, 102, 50, 40).unwrap();
+        let g = s.reserve(a, CTX, WS_CHILD, 0, 201, 10, 10).unwrap();
+        s.link_child(top, c1).unwrap();
+        s.link_child(top, c2).unwrap();
+        s.link_child(c1, g).unwrap();
+        assert_eq!(s.zorder(), &[top], "children leave the top-level list");
+        assert_eq!(s.get(top).unwrap().children, vec![c1, c2], "a new child at the bottom");
+        assert_eq!(s.subtree(top), vec![top, c1, g, c2], "pre-order");
+        let r = |x, y, w, h| display::Rect::sized(x, y, w, h);
+        let geo = |s: &mut Windows, h: u64, rect: display::Rect, client: display::Rect| {
+            let w = s.get_mut(h).unwrap();
+            w.geo.rect = rect;
+            w.geo.client = client;
+            w.visible = true;
+            w.style |= WS_VISIBLE;
+        };
+        geo(&mut s, top, r(100, 100, 216, 139), r(8, 31, 200, 100));
+        geo(&mut s, c1, r(10, 10, 50, 40), r(0, 0, 50, 40));
+        geo(&mut s, c2, r(40, 20, 50, 40), r(1, 1, 48, 38));
+        geo(&mut s, g, r(5, 5, 10, 10), r(0, 0, 10, 10));
+        assert_eq!(s.client_in_root(g), Ok((top, 15, 15)));
+        assert_eq!(s.screen_rect(g).unwrap(), r(123, 146, 10, 10));
+        assert_eq!(s.screen_client(c2).unwrap(), r(149, 152, 48, 38));
+        assert!(s.is_child(top, g) && !s.is_child(c1, c2) && !s.is_child(top, top));
+        assert_eq!(s.root(g), Ok(top));
+        // C2 is below C1 and clips its siblings: C1's area is cut out.
+        let p = s.dc_place(c2).unwrap();
+        assert_eq!((p.root, p.origin), (top, (41, 21)));
+        let vis = p.vis.unwrap();
+        assert!(!vis.contains(0, 0), "under C1");
+        assert!(vis.contains(30, 30));
+        // The top-level window without WS_CLIPCHILDREN draws everywhere.
+        assert_eq!(s.dc_place(top).unwrap().vis, None);
+        s.get_mut(top).unwrap().style |= WS_CLIPCHILDREN;
+        let pv = s.dc_place(top).unwrap().vis.unwrap();
+        assert!(!pv.contains(12, 12) && pv.contains(150, 90));
+        // Invalidating the parent reaches the visible children, clipped.
+        let kids = s.children_areas(top, None);
+        assert_eq!(kids.len(), 2);
+        // Released with the parent's list updated; reparenting to the desktop.
+        s.unlink_child(c1).unwrap();
+        assert_eq!(s.zorder()[0], c1);
+        assert_eq!(s.get(top).unwrap().children, vec![c2]);
+        s.release(c2).unwrap();
+        assert!(s.get(top).unwrap().children.is_empty());
+    }
+
     /// D366, run r3 prop-*: names, atoms, replacement, errors.
     #[test]
     fn properties_follow_run_r3() {

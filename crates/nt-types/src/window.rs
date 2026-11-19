@@ -6,8 +6,8 @@ pub const UNREGISTER: u32 = 2;
 /// `[CREATESTRUCTW*]`: reserve the window and its native surface; user32
 /// then sends WM_NCCREATE and WM_CREATE and ends with [`CREATE_DONE`].
 pub const CREATE: u32 = 3;
-/// `[hwnd]`: the window is being destroyed (user32 sends WM_DESTROY and
-/// WM_NCDESTROY, then [`DESTROY_DONE`]).
+/// `[hwnd]`: the window is being destroyed, with its descendants (user32
+/// sends WM_DESTROY and WM_NCDESTROY, then [`DESTROY_DONE`]).
 pub const DESTROY: u32 = 4;
 pub const SHOW: u32 = 5;
 pub const POST: u32 = 6;
@@ -221,8 +221,9 @@ pub const QUERY: u32 = 90;
 pub const ENABLE: u32 = 91;
 /// `[hwnd, selector, ptr, count]`: the window's text ([`text`] selectors).
 pub const TEXT: u32 = 92;
-/// `[hwnd, parent]`: SetParent; the value is the previous parent (the
-/// desktop window for a top-level window).
+/// `[hwnd, parent, out*]`: SetParent; the value is the previous parent
+/// (the desktop window for a top-level window); `out` (if not 0) gets the
+/// window's x and y in its new parent's client (two i32).
 pub const SET_PARENT: u32 = 93;
 
 // M9 Task 26 (D366, D367): activation, focus, capture and window relations.
@@ -237,7 +238,9 @@ pub const RELATION: u32 = 95;
 /// `[hwnd, selector, name, a, b]`: window properties ([`prop`] selectors);
 /// `name` is a NUL-terminated UTF-16 string or an atom (at most 0xFFFF).
 pub const PROP: u32 = 96;
-pub const LAST: u32 = PROP;
+/// `[selector, a, b, c, d]`: class names and lookups ([`class`] selectors).
+pub const CLASS: u32 = 97;
+pub const LAST: u32 = CLASS;
 
 /// [`QUERY`] selectors.
 pub mod query {
@@ -328,6 +331,28 @@ pub mod relation {
     /// `[out*, capacity]`: the direct children in z-order (EnumChildWindows
     /// walks them); the value is how many there are.
     pub const CHILDREN: u64 = 7;
+    /// `[out*, capacity]`: the windows `hwnd` owns, in z-order (destroyed
+    /// before it, D366); the value is how many there are.
+    pub const OWNED: u64 = 8;
+    /// `[op]`: the "hidden with its minimized owner" mark: 0 clear, 1 set,
+    /// 2 read (D366: SW_PARENTCLOSING and SW_PARENTOPENING).
+    pub const OWNER_HIDDEN: u64 = 9;
+}
+
+/// [`CLASS`] selectors (D366).
+pub mod class {
+    /// `[hwnd, buffer*, count]`: GetClassName in UTF-16: at most `count - 1`
+    /// units and a NUL; the value is the units copied; `count` 0 is
+    /// ERROR_INSUFFICIENT_BUFFER.
+    pub const NAME: u64 = 0;
+    /// `[instance, name or atom, WNDCLASSEXW*]`: GetClassInfoEx: every
+    /// field but cbSize and lpszClassName; the value is the class atom.
+    pub const INFO: u64 = 1;
+    /// `[parent, after, class or 0, title* or 0]`: FindWindowEx (parent 0:
+    /// the top-level windows); the value is the window or 0.
+    pub const FIND: u64 = 2;
+    /// `[hwnd, id]`: GetDlgItem.
+    pub const DLG_ITEM: u64 = 3;
 }
 
 /// [`PROP`] selectors (D366).
@@ -413,6 +438,9 @@ pub mod pos {
     pub const MOVE: u64 = 64;
     /// DefWindowProc sends WM_SIZE.
     pub const SIZE: u64 = 128;
+    /// A child moved, shown or hidden: send the parent's WM_ERASEBKGND now
+    /// (M9 Task 26, D366).
+    pub const PARENT_ERASE: u64 = 1024;
     /// SetWindowPos's source bits: a program (0), the compositor (1),
     /// ShowWindow (2).
     pub const FROM_COMPOSITOR: u64 = 1;

@@ -14,11 +14,12 @@
 //   GetWindowLong refuse the truncated forms;
 // - the desktop window's thread and process: another process's on Windows,
 //   none here;
-// - owned and child windows, GetAncestor and SetParent to a real parent:
-//   the child-window model is Task 26's; minwine refuses them;
 // - SetParent's hide-and-show of a visible window and its activation
 //   messages, and the style after it (WS_CLIPSIBLINGS): minwine changes
-//   nothing for a top-level window set to the desktop.
+//   nothing for a top-level window set to the desktop, and sends no
+//   activation or WM_GETICON traffic when a visible top-level window
+//   becomes a child (Task 26, D379). Owned and child windows, GetAncestor
+//   and SetParent to a real parent are compared since Task 26 (D366).
 // Output: "FAIL <line> | want <r2 line>" for a difference, "<family>:
 // ok|fail" per family, "m9 wnd state: pass|fail"; the exit code is the
 // failures (at most 255).
@@ -35,19 +36,10 @@ static const struct {
     {"handle-upper32-zero ", 1},
     {"getlong-low32 ", 1},
     {"thread-desktop ", 1},
-    {"ancestor-", 1},
-    {"create-owned-", 1},
-    {"parent-owned-", 1},
-    {"create-child ", 1},
-    {"parent-child ", 1},
-    {"visible-child-hidden-parent ", 1},
     {"setparent-null-trace ", 1},
     {"setparent-desktop-trace ", 1},
     {"setparent-desktop-style ", 1},
-    {"setparent-other ", 1},
     {"setparent-other-trace ", 1},
-    {"setparent-back ", 1},
-    {"setparent-other-thread-", 1},
     {0, 0},
 };
 

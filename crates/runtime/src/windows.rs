@@ -263,16 +263,27 @@ impl<H: Host> Runtime<H> {
             self.log(&e);
         }
     }
+    /// Release `hwnd` and its descendants (children go with their parent,
+    /// D366); a top-level window's SDL window and frame go too.
     fn rollback_window(&self, hwnd: u64) {
-        let _ = self.native_window(Video::Destroy { id: hwnd });
-        self.detach_frame(hwnd);
-        let mut ui = lock(&self.windows);
-        let _ = ui.windows.release(hwnd);
-        ui.input.forget(hwnd);
-        if ui.input.native_window == hwnd {
-            ui.input.native_window = 0;
+        let (top, tree) = {
+            let ui = lock(&self.windows);
+            let top = ui.windows.get(hwnd).is_ok_and(|w| w.parent == 0);
+            (top, ui.windows.subtree(hwnd))
+        };
+        if top {
+            let _ = self.native_window(Video::Destroy { id: hwnd });
+            self.detach_frame(hwnd);
         }
-        ui.queues.remove_window(hwnd);
+        let mut ui = lock(&self.windows);
+        for h in tree.into_iter().rev() {
+            let _ = ui.windows.release(h);
+            ui.input.forget(h);
+            if ui.input.native_window == h {
+                ui.input.native_window = 0;
+            }
+            ui.queues.remove_window(h);
+        }
     }
 
     // ------------------------------------------------------------ lifetime
@@ -296,17 +307,15 @@ impl<H: Host> Runtime<H> {
         // with Task 26's child-window model: refused until then.
         let parent = model::quad(&b, 24);
         let owner = if parent == crate::geometry::DESKTOP_HWND { 0 } else { parent };
-        if style & 0x4000_0000 != 0 {
-            if parent == 0 {
-                return Err(Error::Win(1406));
-            }
-            if parent != crate::geometry::DESKTOP_HWND {
-                lock(&self.windows).windows.get(parent)?;
-            }
-            return Err(Error::Win(50));
+        let child = style & 0x4000_0000 != 0 && parent != crate::geometry::DESKTOP_HWND;
+        if style & 0x4000_0000 != 0 && parent == 0 {
+            return Err(Error::Win(1406));
         }
         if owner != 0 {
             lock(&self.windows).windows.get(owner)?;
+        }
+        if child {
+            return self.create_child(atom, style, ex_style, model::quad(&b, 16), parent, &b);
         }
         // The window rectangle (M9 Task 25, D341, run r2 cs-*): x, y, cx, cy
         // with CW_USEDEFAULT, in the calling thread's view.
@@ -337,6 +346,30 @@ impl<H: Host> Runtime<H> {
         }
         Ok(hwnd)
     }
+    /// A child window (D366): drawn in its top-level window's frame, with
+    /// no SDL window and no frame of its own; its rectangle is in its
+    /// parent's client coordinates (CW_USEDEFAULT is 0); it goes to the
+    /// bottom of its siblings.
+    fn create_child(&self, atom: u16, style: u32, ex_style: u32, id: u64, parent: u64, b: &[u8]) -> Result<u64> {
+        let ctx = self.window_ctx();
+        let (x, y) = (model::word(b, 44) as i32, model::word(b, 40) as i32);
+        let (cx, cy) = (model::word(b, 36) as i32, model::word(b, 32) as i32);
+        self.display_ready();
+        let rect = self.initial_rect(style, x, y, cx, cy);
+        self.ensure_queue(ctx.tid);
+        let hwnd = {
+            let mut ui = lock(&self.windows);
+            let h = ui.windows.reserve(atom, ctx, style & !0x1000_0000, ex_style, id, rect.width(), rect.height())?;
+            if let Err(e) = ui.windows.link_child(parent, h) {
+                let _ = ui.windows.release(h);
+                return Err(Error::Win(e));
+            }
+            h
+        };
+        self.begin_geometry(hwnd, rect);
+        Ok(hwnd)
+    }
+
     /// The creation notifications were sent: the window lives (and shows,
     /// for WS_VISIBLE), or `ok` 0 rolls it back.
     fn create_done(&self, hwnd: u64, ok: bool) -> Result<u64> {
@@ -367,7 +400,12 @@ impl<H: Host> Runtime<H> {
         if w.phase == Phase::Destroying {
             return Err(Error::Win(1400));
         }
-        w.phase = Phase::Destroying;
+        // The descendants go with it, whatever their threads (D366).
+        for h in ui.windows.subtree(hwnd) {
+            if let Ok(w) = ui.windows.get_mut(h) {
+                w.phase = Phase::Destroying;
+            }
+        }
         Ok(1)
     }
     fn show_window(&self, hwnd: u64, show: u64) -> Result<u64> {
@@ -987,7 +1025,7 @@ impl<H: Host> Runtime<H> {
                 Ok(u64::from(was))
             }
             op::TEXT => self.window_text(a),
-            op::SET_PARENT => self.set_parent(a[0], a[1]),
+            op::SET_PARENT => self.set_parent(a),
             op::TRANSLATE => {
                 let m = Message::read(&*self.mem, a[0])?;
                 // No keyboard input is produced until Task 27; other messages do not translate.
@@ -1028,6 +1066,9 @@ impl<H: Host> Runtime<H> {
             q::ENABLED => u64::from(w.style & model::WS_DISABLED == 0),
             q::THREAD => u64::from(w.owner.tid),
             q::PROCESS => u64::from(w.owner.pid),
+            // A top-level window that keeps WS_CHILD names the desktop (run
+            // r3 own-parent-after-desktop).
+            q::PARENT if w.parent == 0 && w.style & model::WS_CHILD != 0 => crate::geometry::DESKTOP_HWND,
             q::PARENT => ui.windows.parent_of(hwnd)?,
             // A child's id is its hMenu; a top-level window has none (run r3
             // own-dlgctrlid-top: 0, no error).
@@ -1078,24 +1119,72 @@ impl<H: Host> Runtime<H> {
         }
     }
 
-    /// [`op::SET_PARENT`] (D344, run r1 setparent-*): a top-level window
-    /// set to the desktop (NULL or GetDesktopWindow) keeps its state and
-    /// answers the desktop, its previous parent. A real parent needs the
-    /// child-window model (Task 26): refused with ERROR_INVALID_PARAMETER,
-    /// Windows' error for an impossible parent (itself, a descendant).
-    fn set_parent(&self, hwnd: u64, parent: u64) -> Result<u64> {
+    /// [`op::SET_PARENT`] (`[hwnd, parent, out*]`; D344, D366; run r1
+    /// setparent-*, r3 own-setparent-*): the previous parent (the desktop
+    /// window for a top-level window). A window set to the desktop becomes
+    /// a top-level window with an SDL window and keeps WS_CHILD in its
+    /// style; a top-level window set to a real parent becomes a child and
+    /// loses its SDL window. A parent that is the window or a descendant
+    /// of it is ERROR_INVALID_PARAMETER. `out` gets the window's position
+    /// in its new parent's client (x, y as i32), for user32's SetWindowPos.
+    fn set_parent(&self, a: [u64; 12]) -> Result<u64> {
         use crate::geometry::DESKTOP_HWND;
+        let (hwnd, parent, out) = (a[0], a[1], a[2]);
         // The desktop window itself: NULL and no error (run r1).
         if hwnd == DESKTOP_HWND {
             return Ok(0);
         }
-        let ui = lock(&self.windows);
-        ui.windows.get(hwnd)?;
-        if parent == 0 || parent == DESKTOP_HWND {
-            return Ok(DESKTOP_HWND);
+        let to_desktop = parent == 0 || parent == DESKTOP_HWND;
+        let (was_child, old) = {
+            let ui = lock(&self.windows);
+            let w = ui.windows.get(hwnd)?;
+            if !to_desktop {
+                ui.windows.get(parent)?;
+                if ui.windows.subtree(hwnd).contains(&parent) {
+                    return Err(Error::Win(87));
+                }
+            }
+            (w.parent != 0, if w.parent != 0 { w.parent } else { DESKTOP_HWND })
+        };
+        match (was_child, to_desktop) {
+            (false, true) => return Ok(DESKTOP_HWND),
+            (true, true) => {
+                let (rect, title, visible) = {
+                    let mut ui = lock(&self.windows);
+                    let r = ui.windows.screen_rect(hwnd)?;
+                    ui.windows.unlink_child(hwnd)?;
+                    // A top-level window clips its siblings (run r3
+                    // own-setparent-to-desktop-style 0x44000000).
+                    ui.windows.get_mut(hwnd)?.style |= nt_layer::windows::WS_CLIPSIBLINGS;
+                    let w = ui.windows.get(hwnd)?;
+                    (r, String::from_utf16_lossy(&w.text), w.visible)
+                };
+                let (lw, lh, cw, ch, high_density) = self.begin_geometry(hwnd, rect);
+                self.attach_frame(hwnd, cw.min(16384), ch.min(16384));
+                self.native_window(Video::Create { id: hwnd, title, width: lw, height: lh, high_density })?;
+                if visible {
+                    self.native_window(Video::Show { id: hwnd, visible: true, activate: false })?;
+                }
+            }
+            (false, false) => {
+                lock(&self.windows).windows.link_child(parent, hwnd)?;
+                let _ = self.native_window(Video::Destroy { id: hwnd });
+                self.detach_frame(hwnd);
+            }
+            (true, false) => {
+                let mut ui = lock(&self.windows);
+                ui.windows.link_child(parent, hwnd)?;
+                ui.windows.get_mut(hwnd)?.geo.reparented = true;
+            }
         }
-        ui.windows.get(parent)?;
-        Err(Error::Win(87))
+        if out != 0 {
+            let r = lock(&self.windows).windows.get(hwnd)?.geo.rect;
+            let mut b = [0u8; 8];
+            b[..4].copy_from_slice(&r.left.to_le_bytes());
+            b[4..].copy_from_slice(&r.top.to_le_bytes());
+            self.mem.write(out, &b).map_err(|_| Error::Win(998))?;
+        }
+        Ok(old)
     }
 
     pub(crate) fn window_request(&self, r: nt_abi::window::Request) -> GateResult {

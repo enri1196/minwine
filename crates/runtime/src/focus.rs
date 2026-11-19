@@ -39,6 +39,7 @@ impl<H: Host> Runtime<H> {
             op::FOCUS => Some(self.focus_op(a)),
             op::RELATION => Some(self.relation_op(a)),
             op::PROP => Some(self.prop_op(a)),
+            op::CLASS => Some(self.class_op(a)),
             _ => None,
         }
     }
@@ -147,13 +148,15 @@ impl<H: Host> Runtime<H> {
                     let Desktop { windows, input, .. } = &mut *ui;
                     // LEAVE with a[2] set comes after every SetWindowPos:
                     // only a window now hidden or minimized hands on.
-                    let gone = windows.get(hwnd).is_ok_and(|w| {
-                        !w.visible
-                            || w.geo.state == nt_layer::windows::ShowState::Minimized
-                            || w.phase == nt_layer::windows::Phase::Destroying
-                    });
+                    // A window being destroyed hands on after its owned
+                    // windows went (DestroyWindow's own LEAVE, run r3
+                    // own-destroy-owner-trace).
+                    let destroying = windows.get(hwnd).is_ok_and(|w| w.phase == nt_layer::windows::Phase::Destroying);
+                    let gone = windows
+                        .get(hwnd)
+                        .is_ok_and(|w| !w.visible || w.geo.state == nt_layer::windows::ShowState::Minimized);
                     match a[0] {
-                        sel::LEAVE if a[2] != 0 && !gone => 0,
+                        sel::LEAVE if a[2] != 0 && (!gone || destroying) => 0,
                         sel::LEAVE => input.leave(windows, hwnd),
                         sel::DROP_FOCUS => input.drop_focus(windows, hwnd),
                         _ => input.restored(windows, hwnd),
@@ -302,10 +305,13 @@ impl<H: Host> Runtime<H> {
                 Ok(u64::from(ui.windows.is_child(hwnd, a[2])))
             }
             rel::LAST_POPUP => Ok(lock(&self.windows).windows.last_active_popup(hwnd)?),
-            rel::TOP_LEVEL | rel::CHILDREN => {
+            rel::TOP_LEVEL | rel::CHILDREN | rel::OWNED => {
                 let (list, out, cap) = {
                     let ui = lock(&self.windows);
-                    if which == rel::CHILDREN {
+                    if which == rel::OWNED {
+                        ui.windows.get(hwnd)?;
+                        (ui.windows.owned_by(hwnd), a[2], a[3])
+                    } else if which == rel::CHILDREN {
                         let l = if hwnd == DESKTOP_HWND {
                             ui.windows.top_level()
                         } else {
@@ -328,8 +334,115 @@ impl<H: Host> Runtime<H> {
                 }
                 Ok(list.len() as u64)
             }
+            rel::OWNER_HIDDEN => {
+                let mut ui = lock(&self.windows);
+                let w = ui.windows.get_mut(hwnd)?;
+                match a[2] {
+                    0 => w.owner_hidden = false,
+                    1 => w.owner_hidden = true,
+                    _ => {}
+                }
+                Ok(u64::from(w.owner_hidden))
+            }
             rel::FROM_POINT => self.window_from_point(tid, a[2] as i32, a[3] as i32),
             rel::CHILD_FROM_POINT => self.child_from_point(tid, hwnd, a[2] as i32, a[3] as i32, a[4]),
+            _ => Err(INVALID_PARAMETER),
+        }
+    }
+
+    /// Class names, GetClassInfoEx, FindWindowEx and GetDlgItem (D366, run
+    /// r3 own-classname-*, own-classinfo-*, own-find*-, own-dlgitem-*).
+    fn class_op(&self, a: [u64; 12]) -> R {
+        use nt_types::window::class as sel;
+        let pid = self.ctx.pid;
+        match a[0] {
+            sel::NAME => {
+                let (hwnd, buf, count) = (a[1], a[2], a[3]);
+                let name: Vec<u16> = {
+                    let ui = lock(&self.windows);
+                    let w = ui.windows.get(hwnd)?;
+                    ui.windows.class(w.class)?.name.encode_utf16().collect()
+                };
+                if count == 0 {
+                    return Err(122);
+                }
+                let n = name.len().min(count as usize - 1);
+                let mut b: Vec<u8> = name[..n].iter().flat_map(|u| u.to_le_bytes()).collect();
+                b.extend_from_slice(&[0, 0]);
+                self.mem.write(buf, &b).map_err(|_| BAD_POINTER)?;
+                Ok(n as u64)
+            }
+            sel::INFO => {
+                let (instance, name, out) = (a[1], a[2], a[3]);
+                let ui = lock(&self.windows);
+                let atom = ui.windows.find(&*self.mem, name, instance, pid).map_err(|_| 1411u32)?;
+                let c = ui.windows.class(atom)?;
+                let mut b = [0u8; 80];
+                b[4..8].copy_from_slice(&c.style.to_le_bytes());
+                b[8..16].copy_from_slice(&c.proc.to_le_bytes());
+                b[16..20].copy_from_slice(&(c.class_extra.len() as u32).to_le_bytes());
+                b[20..24].copy_from_slice(&(c.window_extra as u32).to_le_bytes());
+                b[24..32].copy_from_slice(&c.instance.to_le_bytes());
+                b[32..40].copy_from_slice(&c.icon.to_le_bytes());
+                b[40..48].copy_from_slice(&c.cursor.to_le_bytes());
+                b[48..56].copy_from_slice(&c.brush.to_le_bytes());
+                b[56..64].copy_from_slice(&c.menu.to_le_bytes());
+                b[72..80].copy_from_slice(&c.small_icon.to_le_bytes());
+                drop(ui);
+                // cbSize and lpszClassName stay the caller's.
+                self.mem.write(out + 4, &b[4..64]).map_err(|_| BAD_POINTER)?;
+                self.mem.write(out + 72, &b[72..80]).map_err(|_| BAD_POINTER)?;
+                Ok(u64::from(atom))
+            }
+            sel::FIND => {
+                let (parent, after, class, title) = (a[1], a[2], a[3], a[4]);
+                let title = if title != 0 { Some(nt_layer::windows::wide_units(&*self.mem, title)?) } else { None };
+                let ui = lock(&self.windows);
+                let class = if class != 0 {
+                    match ui.windows.find(&*self.mem, class, 0, pid) {
+                        Ok(c) => Some(c),
+                        // A class that does not exist matches no window.
+                        Err(_) => return Ok(0),
+                    }
+                } else {
+                    None
+                };
+                let list = if parent == 0 || parent == DESKTOP_HWND {
+                    ui.windows.top_level()
+                } else {
+                    ui.windows.get(parent)?.children.clone()
+                };
+                if after != 0 {
+                    ui.windows.get(after)?;
+                }
+                let start =
+                    if after != 0 { list.iter().position(|h| *h == after).map_or(list.len(), |i| i + 1) } else { 0 };
+                let fold = |t: &[u16]| String::from_utf16_lossy(t).to_uppercase();
+                for &h in &list[start.min(list.len())..] {
+                    let Ok(w) = ui.windows.get(h) else { continue };
+                    if class.is_some_and(|c| c != w.class) {
+                        continue;
+                    }
+                    if let Some(t) = &title
+                        && fold(t) != fold(&w.text)
+                    {
+                        continue;
+                    }
+                    return Ok(h);
+                }
+                Ok(0)
+            }
+            sel::DLG_ITEM => {
+                let (hwnd, id) = (a[1], a[2]);
+                let ui = lock(&self.windows);
+                let w = ui.windows.get(hwnd)?;
+                for &k in &w.children {
+                    if ui.windows.get(k).is_ok_and(|c| c.menu == id) {
+                        return Ok(k);
+                    }
+                }
+                Err(1421)
+            }
             _ => Err(INVALID_PARAMETER),
         }
     }

@@ -312,17 +312,18 @@ fn owned_windows_stay_above_their_owner() {
     let p2 = x.window("P2", T, false);
     x.w.set_owner(p, a).unwrap();
     x.w.set_owner(p2, a).unwrap();
-    assert_eq!(x.w.zorder(), &[p2, p, a]);
+    // A new owned window goes just above its owner (run r3 own-top-zorder).
+    assert_eq!(x.w.zorder(), &[p, p2, a]);
     let b = x.window("B", T, true);
-    assert_eq!(x.w.zorder(), &[b, p2, p, a]);
+    assert_eq!(x.w.zorder(), &[b, p, p2, a]);
     assert!(x.w.bring_to_top(a));
-    assert_eq!(x.w.zorder(), &[p2, p, a, b]);
+    assert_eq!(x.w.zorder(), &[p, p2, a, b]);
     assert!(!x.w.bring_to_top(a));
-    assert_eq!(x.w.get_window(a, crate::windows::gw::HWNDPREV), Ok(p));
+    assert_eq!(x.w.get_window(a, crate::windows::gw::HWNDPREV), Ok(p2));
     assert_eq!(x.w.get_window(a, crate::windows::gw::OWNER), Ok(0));
     assert_eq!(x.w.get_window(p, crate::windows::gw::OWNER), Ok(a));
     assert_eq!(x.w.get_window(a, 7), Err(crate::windows::INVALID_GW_COMMAND));
-    assert_eq!(x.w.thread_top_level(T), vec![p2, p, a, b]);
+    assert_eq!(x.w.thread_top_level(T), vec![p, p2, a, b]);
     assert_eq!(x.w.root_owner(p2), Ok(p2));
     x.w.get_mut(p).unwrap().style |= crate::windows::WS_POPUP;
     assert_eq!(x.w.parent_of(p), Ok(a));

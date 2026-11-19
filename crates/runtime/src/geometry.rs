@@ -1137,7 +1137,10 @@ impl<H: Host> Runtime<H> {
         if w.geo.state == ShowState::Minimized {
             return Ok(w.geo.rect);
         }
-        Ok(ds.topology.rect(wv, view, &w.geo.rect))
+        // A child's rectangle is in its parent's client coordinates; on the
+        // screen it is offset by its ancestors' (D366).
+        let r = if w.parent != 0 { ui.windows.screen_rect(hwnd)? } else { w.geo.rect };
+        Ok(ds.topology.rect(wv, view, &r))
     }
 
     /// The client rectangle's top-left in screen coordinates of the
@@ -1148,7 +1151,7 @@ impl<H: Host> Runtime<H> {
         }
         let ds = &ui.display;
         let w = ui.windows.get(hwnd)?;
-        let c = w.geo.client_screen();
+        let c = if w.parent != 0 { ui.windows.screen_client(hwnd)? } else { w.geo.client_screen() };
         if w.geo.state == ShowState::Minimized {
             return Ok((c.left, c.top));
         }
@@ -1278,7 +1281,8 @@ impl<H: Host> Runtime<H> {
         let (wv, cv) = (window_view(ds, w), ds.thread_view(tid));
         // Negative sizes are 0 before WM_WINDOWPOSCHANGING (run r2, spw-trace-negative).
         let (x, y, cx, cy) = (a[2] as i32, a[3] as i32, (a[4] as i32).max(0), (a[5] as i32).max(0));
-        let r = if wv == cv || flags & SWP_STATECHANGED != 0 {
+        // A child's coordinates are its parent's client's (D366): no view change.
+        let r = if wv == cv || flags & SWP_STATECHANGED != 0 || w.parent != 0 {
             Rect::sized(x, y, cx, cy)
         } else {
             let mon = window_monitor(ds, w);
@@ -1372,6 +1376,7 @@ impl<H: Host> Runtime<H> {
         let topmost_changes = topmost.is_some_and(|t| t != (w.ex_style & WS_EX_TOPMOST != 0));
         let sized = nr.width() != w.geo.rect.width() || nr.height() != w.geo.rect.height();
         let changes = nr != w.geo.rect
+            || w.geo.reparented
             || flags & (SWP_FRAMECHANGED | SWP_STATECHANGED) != 0
             || shows
             || hides
@@ -1508,20 +1513,36 @@ impl<H: Host> Runtime<H> {
             if redraw && shown && w.geo.state != ShowState::Minimized {
                 w.frame = true;
             }
-            let erase = redraw && (w.frame || w.geo.erase_once || (w.erase && !w.update.is_empty()));
+            // A child's frame and background wait for its WM_PAINT; its
+            // parent's area under it is erased now (M9 Task 26, run r3
+            // own-create-child-visible-trace: B.erase between posing and
+            // posed, the child's WM_NCPAINT and WM_ERASEBKGND in its paint).
+            let child = w.parent != 0;
+            let erase = !child && redraw && (w.frame || w.geo.erase_once || (w.erase && !w.update.is_empty()));
             // The flags WM_WINDOWPOSCHANGED sees (run r2, swp: items).
             let mut f = flags;
             if (cw, ch) == (p.old_client.width(), p.old_client.height()) {
                 f |= SWP_NOCLIENTSIZE;
             }
             let ncs = nc.offset(nr.left, nr.top);
-            if (ncs.left, ncs.top) == (old_client_screen.left, old_client_screen.top) {
+            if (ncs.left, ncs.top) == (old_client_screen.left, old_client_screen.top) && !w.geo.reparented {
                 f |= SWP_NOCLIENTMOVE;
             }
+            w.geo.reparented = false;
             if !w.visible && !was_visible {
                 f |= SWP_NOREDRAW;
             }
-            let tool = w.ex_style & WS_EX_TOOLWINDOW != 0;
+            // Windows' bits 0x10000000 and 0x20000000 go with a window the
+            // taskbar would show: not a child, an owned window, a tool
+            // window or a WS_EX_NOACTIVATE window without WS_EX_APPWINDOW
+            // (M9 Task 26, run r3 own-destroy-owner-trace P.posed:0x1897,
+            // act-show-noactivate-style-trace N.posed:0x1847).
+            // The show bit leaves out WS_EX_NOACTIVATE windows; the hide bit
+            // owned windows too (run r3 own-restore-owner-trace
+            // P.posed:0x10001857, own-minimize-owner-trace P.posed:0x1897).
+            let app = w.ex_style & 0x4_0000 != 0;
+            let tool = w.ex_style & WS_EX_TOOLWINDOW != 0 || child || (!app && w.ex_style & 0x0800_0000 != 0);
+            let hide_tool = tool || (!app && w.owner_window != 0);
             if flags & SWP_SHOWWINDOW != 0 {
                 if was_visible {
                     f &= !SWP_SHOWWINDOW;
@@ -1539,7 +1560,7 @@ impl<H: Host> Runtime<H> {
             }
             if flags & SWP_HIDEWINDOW != 0 {
                 f |= SWP_NOZORDER;
-                if !tool {
+                if !hide_tool {
                     f |= 0x2000_0000;
                 }
             }
@@ -1588,7 +1609,7 @@ impl<H: Host> Runtime<H> {
             let view = window_view(display, w);
             let covers = display.topology.rect_of(mon, view).is_some_and(|(m, _)| m == nr);
             let borderless = w.style & (WS_CAPTION | WS_THICKFRAME) == 0;
-            let fs = w.visible && covers && borderless && w.geo.state == ShowState::Normal;
+            let fs = w.parent == 0 && w.visible && covers && borderless && w.geo.state == ShowState::Normal;
             if fs != w.geo.fullscreen {
                 w.geo.fullscreen = fs;
                 native.fullscreen = Some(fs);
@@ -1617,6 +1638,45 @@ impl<H: Host> Runtime<H> {
             // step changes nothing).
             if to_bottom {
                 windows.place(hwnd, 1);
+            }
+            // A window shown or resized: its visible descendants are
+            // painted again too (run r3 own-restore-owner-trace: the
+            // children's WM_PAINT after their parent's).
+            if kick || (was_visible != windows.get(hwnd).is_ok_and(|w| w.visible)) {
+                for k in windows.subtree(hwnd).into_iter().skip(1) {
+                    if let Ok(c) = windows.get_mut(k)
+                        && c.visible
+                    {
+                        let ctid = c.owner.tid;
+                        if c.invalidate(None, true) {
+                            queues.invalidated(ctid, now);
+                        }
+                    }
+                }
+            }
+            // A child shown, hidden, moved or sized: the parent's area it
+            // covered or uncovers is invalid and erased now (D366).
+            if child {
+                native = Native { hwnd, ..Native::default() };
+                let now_visible = windows.get(hwnd).is_ok_and(|w| w.visible);
+                let g = |r: Rect| gdi::rect::Rect::new(r.left, r.top, r.right, r.bottom);
+                let mut area = gdi::region::Region::new();
+                if was_visible && (nr != p.old_rect || !now_visible) {
+                    area = area.union_rect(g(p.old_rect));
+                }
+                if now_visible && (nr != p.old_rect || !was_visible) {
+                    area = area.union_rect(g(nr));
+                }
+                let parent = windows.get(hwnd).map_or(0, |w| w.parent);
+                if !area.is_empty()
+                    && let Ok(pw) = windows.get_mut(parent)
+                {
+                    let ptid = pw.owner.tid;
+                    if pw.invalidate(Some(&area), true) {
+                        queues.invalidated(ptid, now);
+                    }
+                    bits |= pos::PARENT_ERASE;
+                }
             }
             (bits, f, nr, native)
         };
@@ -1880,6 +1940,12 @@ impl<H: Host> Runtime<H> {
                 old_state: state,
             });
         }
+        // A child is shown and hidden without activation or a z-order move
+        // (M9 Task 26, run r3 own-create-child-visible-trace 0x57,
+        // act-hide-focus-child-trace 0x97).
+        if rec[0] & show::SETPOS != 0 && ui.windows.get(hwnd).is_ok_and(|w| w.parent != 0) {
+            rec[5] |= u64::from(SWP_NOACTIVATE | SWP_NOZORDER);
+        }
         drop(ui);
         self.write_slots(out, &rec)?;
         Ok(old)
@@ -2067,7 +2133,8 @@ impl<H: Host> Runtime<H> {
                     ((c.width(), c.height()), native)
                 };
                 crate::paint::resize_frame(&self.frames, hwnd, size.0.min(16384), size.1.min(16384));
-                if let Some((lw, lh)) = native {
+                let top = lock(&self.windows).windows.get(hwnd).is_ok_and(|w| w.parent == 0);
+                if let Some((lw, lh)) = native.filter(|_| top) {
                     self.video(Video::Resize { id: hwnd, width: lw, height: lh });
                 }
                 Ok(1)

@@ -89,10 +89,115 @@ pub extern "system" fn GetParent(hwnd: u64) -> u64 {
     query(hwnd, q::PARENT)
 }
 
-/// SetParent: to the desktop only (D344); the previous parent.
+/// SetParent (D344, D366): the previous parent. A child that moves to a
+/// real parent keeps its position in the new parent's client: SetWindowPos
+/// with SWP_NOSIZE | SWP_NOZORDER (run r3 own-setparent-child-trace).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetParent(hwnd: u64, parent: u64) -> u64 {
-    call(op::SET_PARENT, &[hwnd, parent])
+    let mut at = [0u32; 2];
+    let (old, e) = call_e(op::SET_PARENT, &[hwnd, parent, ptr::addr_of(&mut at)]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    let desktop = crate::geometry::GetDesktopWindow();
+    let child = call_e(op::LONG, &[hwnd, (-16i64) as u64, 0, 0, 4, 0]).0 & 0x4000_0000 != 0;
+    if parent != 0 && parent != desktop && child {
+        crate::geometry::set_window_pos(hwnd, 0, at[0] as i32, at[1] as i32, 0, 0, 0x5, 0);
+    }
+    old
+}
+
+/// GetDlgItem: the direct child with that id (ERROR_CONTROL_ID_NOT_FOUND).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDlgItem(hwnd: u64, id: i32) -> u64 {
+    call(op::CLASS, &[nt_types::window::class::DLG_ITEM, hwnd, id as i64 as u64])
+}
+
+fn class_name(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
+    if !ansi {
+        return call(op::CLASS, &[nt_types::window::class::NAME, hwnd, buf, count.max(0) as u64]) as i32;
+    }
+    if count <= 0 {
+        return call(op::CLASS, &[nt_types::window::class::NAME, hwnd, buf, 0]) as i32;
+    }
+    let Some(w) = Buf::new(2 * 257) else { return 0 };
+    let n = call(op::CLASS, &[nt_types::window::class::NAME, hwnd, w.0, 257]);
+    if n == 0 {
+        return 0;
+    }
+    let Some(a) = proc::w_to_a(w.0) else { return 0 };
+    let k = (ptr::strlen(a.0) as u64).min(count as u64 - 1);
+    ptr::copy(buf, a.0, k);
+    ptr::write_u8(buf + k, 0);
+    k as i32
+}
+
+/// GetClassName: at most `count - 1` characters and a NUL; a count of 0 is
+/// ERROR_INSUFFICIENT_BUFFER (run r3 own-classname-*); the A form counts
+/// bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClassNameW(hwnd: u64, buf: u64, count: i32) -> i32 {
+    class_name(hwnd, buf, count, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClassNameA(hwnd: u64, buf: u64, count: i32) -> i32 {
+    class_name(hwnd, buf, count, true)
+}
+
+/// GetClassInfoEx: the class's fields; lpszClassName is the caller's name
+/// (run r3 own-classinfo-name same); ERROR_CLASS_DOES_NOT_EXIST for a
+/// class unknown or of another instance.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClassInfoExW(instance: u64, name: u64, wcx: u64) -> u32 {
+    let a = call(op::CLASS, &[nt_types::window::class::INFO, instance, name, wcx]);
+    if a != 0 {
+        ptr::write_u64(wcx + 64, name);
+    }
+    a as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClassInfoExA(instance: u64, name: u64, wcx: u64) -> u32 {
+    let w = if name > 0xFFFF { proc::a_to_w(name) } else { None };
+    let n = w.as_ref().map_or(name, |b| b.0);
+    let a = call(op::CLASS, &[nt_types::window::class::INFO, instance, n, wcx]);
+    if a != 0 {
+        ptr::write_u64(wcx + 64, name);
+    }
+    a as u32
+}
+
+fn find(parent: u64, after: u64, class: u64, title: u64, ansi: bool) -> u64 {
+    let cw = if ansi && class > 0xFFFF { proc::a_to_w(class) } else { None };
+    let tw = if ansi && title != 0 { proc::a_to_w(title) } else { None };
+    let c = cw.as_ref().map_or(class, |b| b.0);
+    let t = tw.as_ref().map_or(title, |b| b.0);
+    call(op::CLASS, &[nt_types::window::class::FIND, parent, after, c, t])
+}
+
+/// FindWindow: the top-level windows by class and title (case-insensitive,
+/// D366).
+#[unsafe(no_mangle)]
+pub extern "system" fn FindWindowW(class: u64, title: u64) -> u64 {
+    find(0, 0, class, title, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn FindWindowA(class: u64, title: u64) -> u64 {
+    find(0, 0, class, title, true)
+}
+
+/// FindWindowEx: a parent's direct children after `after`.
+#[unsafe(no_mangle)]
+pub extern "system" fn FindWindowExW(parent: u64, after: u64, class: u64, title: u64) -> u64 {
+    find(parent, after, class, title, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn FindWindowExA(parent: u64, after: u64, class: u64, title: u64) -> u64 {
+    find(parent, after, class, title, true)
 }
 
 // ------------------------------------------------------------ text

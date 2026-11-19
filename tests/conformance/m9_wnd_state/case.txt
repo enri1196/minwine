@@ -4,8 +4,9 @@
 # with the line of the same name native probe run r2 printed
 # (docs/m9-evidence/task04-wnd-state-probe-r2-windows, run 44079918869),
 # leaving out the differences D344 records: truncated 32-bit HWNDs, the
-# desktop window's owner, owned and child windows, GetAncestor, and
-# SetParent's hide-and-show and real parents (Task 26). No goldens.
+# desktop window's owner, and SetParent's hide-and-show and the activation
+# traffic of a visible top-level window becoming a child; owned and child
+# windows and GetAncestor are compared since Task 26 (D366). No goldens.
 # Native fixture run r1 (44082599385, from a080bbb) passes: m9 wnd state:
 # pass, exit 0 (docs/m9-evidence/task04-wnd-state-r1-windows).
 exe = m9_wnd_state.exe

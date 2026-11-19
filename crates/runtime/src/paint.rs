@@ -34,6 +34,8 @@ pub(crate) const RDW_NOINTERNALPAINT: u32 = 0x10;
 pub(crate) const RDW_NOERASE: u32 = 0x20;
 pub(crate) const RDW_FRAME: u32 = 0x400;
 pub(crate) const RDW_NOFRAME: u32 = 0x800;
+pub(crate) const RDW_NOCHILDREN: u32 = 0x40;
+pub(crate) const RDW_ALLCHILDREN: u32 = 0x80;
 
 /// The window frames GDI draws into (see [`Frames`]).
 pub(crate) struct RtFrames<'a> {
@@ -93,6 +95,21 @@ impl<H: Host> Runtime<H> {
     }
 
     /// A window's frame: made at creation, black, the client's size.
+    /// Where window `hwnd`'s DCs draw (M9 Task 26, D366): its top-level
+    /// frame, its origin there and its visible region; a window DC
+    /// (`whole`) of a child starts at its window rectangle.
+    fn dc_place(&self, hwnd: u64, whole: bool) -> Option<(u64, (i32, i32), Option<Region>)> {
+        let ui = lock(&self.windows);
+        let p = ui.windows.dc_place(hwnd).ok()?;
+        let w = ui.windows.get(hwnd).ok()?;
+        if whole && w.parent != 0 {
+            let (_, r) = ui.windows.rect_in_root(hwnd).ok()?;
+            let (dx, dy) = (p.origin.0 - r.left, p.origin.1 - r.top);
+            return Some((p.root, (r.left, r.top), p.vis.map(|v| v.offset(dx, dy))));
+        }
+        Some((p.root, p.origin, p.vis))
+    }
+
     pub(crate) fn attach_frame(&self, hwnd: u64, width: i32, height: i32) {
         let f: SharedFrame = Arc::new(Mutex::new(Frame::new(width.max(0) as u32, height.max(0) as u32)));
         lock(&self.frames).insert(hwnd, f.clone());
@@ -144,6 +161,18 @@ impl<H: Host> Runtime<H> {
         if kick {
             ui.queues.invalidated(tid, now);
         }
+        // The children (M9 Task 26, D366): RDW_ALLCHILDREN includes them,
+        // RDW_NOCHILDREN leaves them, neither includes them unless the
+        // window has WS_CLIPCHILDREN (Windows' documentation).
+        let clip = ui.windows.get(hwnd).is_ok_and(|w| w.style & nt_layer::windows::WS_CLIPCHILDREN != 0);
+        let children = flags & RDW_ALLCHILDREN != 0 || (flags & RDW_NOCHILDREN == 0 && !clip);
+        if children && flags & (RDW_INVALIDATE | RDW_VALIDATE) != 0 {
+            let kids = ui.windows.children_areas(hwnd, area);
+            drop(ui);
+            for (k, a) in kids {
+                self.redraw_one(k, Some(&a), flags)?;
+            }
+        }
         Ok(())
     }
 
@@ -167,11 +196,16 @@ impl<H: Host> Runtime<H> {
                     let w = ui.windows.get(a[0])?;
                     ui.windows.class(w.class)?.style & 0x60 != 0
                 };
+                let place = self.dc_place(a[0], a[1] != 0);
                 let mut g = lock(&self.gdi);
-                if own && let Some(h) = g.own_dc(a[0]) {
-                    return Ok(h);
+                let h = match g.own_dc(a[0]).filter(|_| own) {
+                    Some(h) => h,
+                    None => g.window_dc(a[0], None, own, tid)?,
+                };
+                if let Some((root, o, v)) = place {
+                    g.set_place(h, root, o, v);
                 }
-                g.window_dc(a[0], None, own, tid)
+                Ok(h)
             })(),
             op::RELEASE_DC => lock(&self.gdi).release_dc(a[1], tid).map(|()| 1),
             op::BEGIN_PAINT => (|| {
@@ -183,15 +217,20 @@ impl<H: Host> Runtime<H> {
                     let own = ui.windows.class(class)?.style & 0x60 != 0;
                     (u, e, f, n, own)
                 };
+                let place = self.dc_place(a[0], false);
                 let hdc = {
                     let mut g = lock(&self.gdi);
-                    match g.own_dc(a[0]).filter(|_| own) {
+                    let h = match g.own_dc(a[0]).filter(|_| own) {
                         Some(h) => {
                             g.set_vis(h, Some(update.clone()));
                             h
                         }
                         None => g.window_dc(a[0], Some(update.clone()), own, tid)?,
+                    };
+                    if let Some((root, o, v)) = place {
+                        g.set_place(h, root, o, v);
                     }
+                    h
                 };
                 let mut ps = [0u8; 72];
                 ps[..8].copy_from_slice(&hdc.to_le_bytes());
@@ -266,7 +305,17 @@ impl<H: Host> Runtime<H> {
                         (w.update.clone(), erase, std::mem::take(&mut w.frame))
                     }
                 };
-                let hdc = if erase { lock(&self.gdi).window_dc(a[0], Some(update), false, tid)? } else { 0 };
+                let hdc = if erase {
+                    let place = self.dc_place(a[0], false);
+                    let mut g = lock(&self.gdi);
+                    let h = g.window_dc(a[0], Some(update), false, tid)?;
+                    if let Some((root, o, v)) = place {
+                        g.set_place(h, root, o, v);
+                    }
+                    h
+                } else {
+                    0
+                };
                 let mut rec = [0u8; 64];
                 rec[8..16].copy_from_slice(&u64::from(frame).to_le_bytes());
                 rec[40..48].copy_from_slice(&hdc.to_le_bytes());

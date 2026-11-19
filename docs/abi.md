@@ -1989,6 +1989,41 @@ Guest-visible details:
   `OleDropTargetInterface` property and needs OleInitialize in effect on
   some thread of the process (E_OUTOFMEMORY otherwise, D378).
 
+## M9 child windows and class lookups (D366, D379)
+
+M9 Task 26 appends operation **97** (`nt_types::window::CLASS`,
+`[selector, a, b, c, d]`): 0 GetClassName (`[hwnd, buffer*, count]`,
+UTF-16, at most `count - 1` units and a NUL; `count` 0 is
+ERROR_INSUFFICIENT_BUFFER), 1 GetClassInfoEx (`[instance, name or atom,
+WNDCLASSEXW*]`: every field but cbSize and lpszClassName; the value is the
+atom), 2 FindWindowEx (`[parent or 0, after, class or 0, title* or 0]`), 3
+GetDlgItem (`[hwnd, id]`). Operation 95 gains selector 8 (the windows a
+window owns, `[out*, capacity]`) and 9 (the "hidden with its minimized
+owner" mark, `[0 clear | 1 set | 2 read]`). Operation 93 (SetParent) takes
+a third argument, `out*` (0 or two i32: the window's x and y in its new
+parent's client). POS_COMMIT (80) answers bit 1024 (`pos::PARENT_ERASE`):
+a child moved, shown or hidden, so user32 sends its parent's
+WM_ERASEBKGND now.
+
+Guest-visible details:
+
+- **A child window** has no SDL window and no frame: its DCs draw on its
+  top-level window's frame at its client's origin, within its visible
+  region (its client inside every ancestor's, less visible siblings above
+  under WS_CLIPSIBLINGS, less its visible children under
+  WS_CLIPCHILDREN). Its rectangle is in its parent's client coordinates;
+  GetWindowRect and MapWindowPoints answer screen coordinates.
+- **CreateWindowEx with WS_CHILD** needs a parent (ERROR_TLW_WITH_WSCHILD
+  otherwise); the child goes to the bottom of its siblings and its parent
+  gets WM_PARENTNOTIFY before its show.
+- **DestroyWindow** destroys the descendants with the window, whatever
+  their threads (their messages are sent to them); WM_DESTROY goes in
+  pre-order and WM_NCDESTROY in post-order.
+- **SetParent** moves a child between parents, makes a child a top-level
+  window with an SDL window (keeping WS_CHILD, adding WS_CLIPSIBLINGS) and
+  a top-level window a child (its SDL window goes); a parent that is the
+  window or a descendant is ERROR_INVALID_PARAMETER.
+
 ## M9 timer follow-up calls (D345, D346)
 
 Appended calls **139 `NtQueryTimer(TimerHandle, TimerInformationClass,

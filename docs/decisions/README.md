@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-368 entries: 357 active, 11 superseded.
+369 entries: 358 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -365,7 +365,7 @@ is in `claude.md`, section "Decisions".
 | D338 | M9 Task 24: pixel rules taken from native runs | active | M9 | — | — | [D338-m9-task-24-pixel-rules-taken-from-native-runs.md](D338-m9-task-24-pixel-rules-taken-from-native-runs.md) |
 | D339 | M9 Task 25: DPI awareness contexts, manifests and the process setters | active | M9 | — | — | [D339-m9-task-25-dpi-awareness-contexts-manifests-and-the-process-setters.md](D339-m9-task-25-dpi-awareness-contexts-manifests-and-the-process-setters.md) |
 | D340 | M9 Task 25: coordinate views, monitors and the SDL buffer (amends D337) | active | M9 | — | — | [D340-m9-task-25-the-coordinate-views-monitors-and-the-sdl-buffer-amends-d337.md](D340-m9-task-25-the-coordinate-views-monitors-and-the-sdl-buffer-amends-d337.md) |
-| D341 | M9 Task 25: window geometry, frames, SetWindowPos, ShowWindow and the compositor's answers (amends D336) | active | M9 | D366 | — | [D341-m9-task-25-window-geometry-frames-setwindowpos-showwindow-and-compositor-answers-amends-d336.md](D341-m9-task-25-window-geometry-frames-setwindowpos-showwindow-and-compositor-answers-amends-d336.md) |
+| D341 | M9 Task 25: window geometry, frames, SetWindowPos, ShowWindow and the compositor's answers (amends D336) | active | M9 | D366, D379 | — | [D341-m9-task-25-window-geometry-frames-setwindowpos-showwindow-and-compositor-answers-amends-d336.md](D341-m9-task-25-window-geometry-frames-setwindowpos-showwindow-and-compositor-answers-amends-d336.md) |
 | D342 | M9 Task 25: display modes emulated per process, and compositor fullscreen | active | M9 | — | — | [D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md](D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md) |
 | D343 | M9 Task 25: system metrics, frames and SystemParametersInfo from native tables | active | M9 | — | — | [D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md](D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md) |
 | D344 | M9 Task 04 follow-up: window state, window text, parents and class longs | active | M9 | D366, D367, D369 | — | [D344-m9-task-04-follow-up-window-state-text-parents-and-class-longs.md](D344-m9-task-04-follow-up-window-state-text-parents-and-class-longs.md) |
@@ -380,7 +380,7 @@ is in `claude.md`, section "Decisions".
 | D363 | Native Windows run of m9_cancel_sync: a waited call publishes as pended, and the last close waits for synchronous I/O | active | M9 | — | — | [D363-native-windows-run-of-m9-cancel-sync-a-waited-call-publishes-as-pended-the-last-close-waits-for-synchronous-io.md](D363-native-windows-run-of-m9-cancel-sync-a-waited-call-publishes-as-pended-the-last-close-waits-for-synchronous-io.md) |
 | D364 | NtCancelSynchronousIoFile is call 148 after the merge with D344 to D349 | active | M9 | — | — | [D364-ntcancelsynchronousiofile-is-call-148-after-the-merge-with-d344-to-d349.md](D364-ntcancelsynchronousiofile-is-call-148-after-the-merge-with-d344-to-d349.md) |
 | D365 | M9 Task 26: scope, the child-window model and the user's standing approvals | active | M9 | — | — | [D365-m9-task-26-scope-the-child-window-model-and-the-users-standing-approvals.md](D365-m9-task-26-scope-the-child-window-model-and-the-users-standing-approvals.md) |
-| D366 | M9 Task 26: child windows, window relations and properties (amends D336, D341, D344) | active | M9 | — | — | [D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md](D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md) |
+| D366 | M9 Task 26: child windows, window relations and properties (amends D336, D341, D344) | active | M9 | D379 | — | [D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md](D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md) |
 | D367 | M9 Task 26: activation, focus and capture: the logical state and the native focus | active | M9 | D377 | — | [D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md](D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md) |
 | D368 | M9 Task 26: the clipboard: the process model, the Wayland bridge and delayed rendering without deadlock | active | M9 | — | — | [D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md](D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md) |
 | D369 | M9 Task 26: cursors, icons, images and the caret (amends D344) | active | M9 | — | — | [D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md](D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md) |
@@ -393,5 +393,6 @@ is in `claude.md`, section "Decisions".
 | D376 | M9 Task 26: the Wayland restriction matrix for focus, clipboard, cursor, popups and identity | active | M9 | — | — | [D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md](D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md) |
 | D377 | M9 Task 26: compositor focus that is not the user's choice, and activation details (amends D367) | active | M9 | — | — | [D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md](D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md) |
 | D378 | M9 Task 26: RegisterDragDrop needs OLE initialized in the process, and property atoms (amends D373) | active | M9 | — | — | [D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md](D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md) |
+| D379 | M9 Task 26: child-window details from the implementation (amends D366, D341) | active | M9 | — | — | [D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md](D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md) |
 
 <!-- index:end -->

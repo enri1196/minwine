@@ -251,6 +251,11 @@ fn create(cs: u64) -> u64 {
     if bits & nt_types::window::pos::MOVE != 0 {
         SendMessageW(h, 0x03, 0, r[1]);
     }
+    // A child tells its ancestors (M9 Task 26, run r3
+    // own-create-child-visible-trace: A.pnotify:0x1,101 before the show).
+    if ptr::read_u32(cs + 48) & WS_CHILD != 0 {
+        parent_notify(h, 0x01);
+    }
     // WS_MAXIMIZE or WS_MINIMIZE, then WS_VISIBLE's ShowWindow, whose
     // WM_NCPAINT and WM_ERASEBKGND come before it returns (Task 24 run r1,
     // nobrush-trace).
@@ -331,21 +336,103 @@ pub extern "system" fn CreateWindowExA(
     create(ptr::addr_of(&mut cs))
 }
 
+const WS_CHILD: u32 = 0x4000_0000;
+const WS_EX_NOPARENTNOTIFY: u32 = 0x4;
+const WM_PARENTNOTIFY: u32 = 0x210;
+
+fn style_of(hwnd: u64, index: i32) -> u32 {
+    call_e(op::LONG, &[hwnd, index as i64 as u64, 0, 0, 4, 0]).0 as u32
+}
+
+/// WM_PARENTNOTIFY(`event`, the child's id) to the parent of child
+/// `hwnd` unless it has WS_EX_NOPARENTNOTIFY; creation and destruction
+/// tell the parent only (M9 Task 26, run r3 own-create-grandchild-trace:
+/// C1.pnotify, none to A; D379).
+fn parent_notify(hwnd: u64, event: u32) {
+    if style_of(hwnd, -16) & WS_CHILD == 0 || style_of(hwnd, -20) & WS_EX_NOPARENTNOTIFY != 0 {
+        return;
+    }
+    let id = call_e(op::QUERY, &[hwnd, nt_types::window::query::CONTROL_ID]).0 as u32;
+    let wp = u64::from(event & 0xFFFF) | (u64::from(id & 0xFFFF) << 16);
+    let p = state::GetParent(hwnd);
+    if p != 0 {
+        SendMessageW(p, WM_PARENTNOTIFY, wp, hwnd);
+    }
+}
+
+/// A message the system sends (creation, destruction, an owner's
+/// minimize): called directly for a window of this thread, sent to another
+/// thread's (D366: children of other threads go with their parent).
+pub(crate) fn kernel_send(hwnd: u64, msg: u32, wp: u64, lp: u64) {
+    let tid = call_e(op::QUERY, &[hwnd, nt_types::window::query::THREAD]).0 as u32;
+    if tid == k::GetCurrentThreadId() {
+        let _ = notify(hwnd, msg, wp, lp);
+    } else {
+        SendMessageW(hwnd, msg, wp, lp);
+    }
+}
+
+/// The direct children or owned windows of `hwnd` (a snapshot).
+pub(crate) fn listed(hwnd: u64, selector: u64) -> Option<(proc::Buf, u64)> {
+    let n = call_e(op::RELATION, &[hwnd, selector, 0, 0]).0;
+    let b = proc::Buf::new(8 * n.max(1))?;
+    let m = call_e(op::RELATION, &[hwnd, selector, b.0, n]).0.min(n);
+    Some((b, m))
+}
+
+/// WM_DESTROY to `hwnd` and its descendants in pre-order.
+fn destroy_pre(hwnd: u64) {
+    kernel_send(hwnd, 0x02, 0, 0);
+    if let Some((b, n)) = listed(hwnd, nt_types::window::relation::CHILDREN) {
+        for i in 0..n {
+            destroy_pre(ptr::read_u64(b.0 + 8 * i));
+        }
+    }
+}
+
+/// WM_NCDESTROY to `hwnd`'s descendants in post-order, then to it.
+fn ncdestroy_post(hwnd: u64) {
+    if let Some((b, n)) = listed(hwnd, nt_types::window::relation::CHILDREN) {
+        for i in 0..n {
+            ncdestroy_post(ptr::read_u64(b.0 + 8 * i));
+        }
+    }
+    kernel_send(hwnd, 0x82, 0, 0);
+}
+
+/// DestroyWindow (D366, run r3 own-destroy-owner-trace,
+/// act-destroy-focus-child-trace): a child tells its parent first; the
+/// window is hidden (a child with WM_SHOWWINDOW); its owned windows are
+/// destroyed completely; activation and focus leave it; WM_DESTROY goes to
+/// it and its descendants in pre-order, WM_NCDESTROY in post-order.
 #[unsafe(no_mangle)]
 pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
     if call(op::DESTROY, &[hwnd]) == 0 {
         return 0;
     }
+    let style = style_of(hwnd, -16);
+    let child = style & WS_CHILD != 0 && state::GetParent(hwnd) != 0;
+    if child {
+        parent_notify(hwnd, 0x02);
+    }
     // A visible window is hidden first (M9 Task 25, run r2 geometry-destroy).
-    if call_e(op::LONG, &[hwnd, (-16i64) as u64, 0, 0, 4, 0]).0 & 0x1000_0000 != 0 {
+    if style & 0x1000_0000 != 0 {
+        if child {
+            let _ = notify(hwnd, 0x18, 0, 0);
+        }
         geometry::set_window_pos(hwnd, 0, 0, 0, 0, 0, 0x97, 0);
+    }
+    if let Some((b, n)) = listed(hwnd, nt_types::window::relation::OWNED) {
+        for i in 0..n {
+            DestroyWindow(ptr::read_u64(b.0 + 8 * i));
+        }
     }
     // Activation leaves the window before its WM_DESTROY (M9 Task 26, run
     // r3 act-destroy-active-trace); a focused child gives the focus to its
     // parent.
     focus::plan_of(nt_types::window::focus::LEAVE, hwnd, 0);
-    let _ = notify(hwnd, 0x02, 0, 0);
-    let _ = notify(hwnd, 0x82, 0, 0);
+    destroy_pre(hwnd);
+    ncdestroy_post(hwnd);
     call(op::DESTROY_DONE, &[hwnd]);
     // As CreateWindowEx: the last error is 0 (run r2, destroy).
     ptr::set_last_error(0);

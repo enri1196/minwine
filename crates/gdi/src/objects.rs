@@ -121,6 +121,12 @@ pub struct WindowDc {
     /// the window takes this handle again, as Windows' DC cache does (run
     /// r1, updatewindow-ps: ShowWindow's erase DC is BeginPaint's).
     pub cached: bool,
+    /// M9 Task 26 (D366): the top-level frame the DC draws on (0: the
+    /// window's own), the DC's origin in it, and the window's visible
+    /// region in the DC's coordinates (`None`: unclipped).
+    pub root: u64,
+    pub origin: (i32, i32),
+    pub place_vis: Option<Region>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -425,7 +431,15 @@ impl Gdi {
         let kind = if hwnd == 0 {
             DcKind::Screen
         } else {
-            DcKind::Window(WindowDc { hwnd, vis: vis.clone(), own, cached: false })
+            DcKind::Window(WindowDc {
+                hwnd,
+                vis: vis.clone(),
+                own,
+                cached: false,
+                root: 0,
+                origin: (0, 0),
+                place_vis: None,
+            })
         };
         if hwnd != 0 && !own {
             let reuse = self.slots.iter().enumerate().find_map(|(i, s)| match &s.obj {
@@ -453,6 +467,18 @@ impl Gdi {
     pub fn set_vis(&mut self, hdc: Handle, vis: Option<Region>) {
         if let Some(Dc { kind: DcKind::Window(w), .. }) = self.dc_mut(hdc) {
             w.vis = vis;
+        }
+    }
+
+    /// Where a window DC draws (M9 Task 26, D366): a child window's DC
+    /// draws on its top-level window's frame at the child's client origin,
+    /// within its visible region; the window system sets it whenever it
+    /// hands the DC out.
+    pub fn set_place(&mut self, hdc: Handle, root: u64, origin: (i32, i32), vis: Option<Region>) {
+        if let Some(Dc { kind: DcKind::Window(w), .. }) = self.dc_mut(hdc) {
+            w.root = root;
+            w.origin = origin;
+            w.place_vis = vis;
         }
     }
 
@@ -799,6 +825,9 @@ impl Gdi {
         if let DcKind::Window(WindowDc { vis: Some(v), .. }) = &dc.kind {
             r = r.intersect(v);
         }
+        if let DcKind::Window(WindowDc { place_vis: Some(v), .. }) = &dc.kind {
+            r = r.intersect(v);
+        }
         if let Some(c) = &dc.clip {
             r = r.intersect(c);
         }
@@ -850,9 +879,15 @@ impl Gdi {
                     None => None,
                 };
                 let dcc = dc.clone();
-                let res = frames.frame(w.hwnd, &mut |s: &mut Surface| {
-                    let clip = Self::clip_of(&dcc, s.layout.bounds());
-                    blit::apply(s, area, &clip, r, brush, gathered.as_ref())
+                let (ox, oy) = w.origin;
+                let target = if w.root != 0 { w.root } else { w.hwnd };
+                let res = frames.frame(target, &mut |s: &mut Surface| {
+                    // In the DC's coordinates, then onto the frame.
+                    let clip: Vec<Rect> = Self::clip_of(&dcc, s.layout.bounds().offset(-ox, -oy))
+                        .into_iter()
+                        .map(|c| c.offset(ox, oy))
+                        .collect();
+                    blit::apply(s, area.offset(ox, oy), &clip, r, brush, gathered.as_ref())
                 });
                 match res {
                     None => Err(err::INVALID_HANDLE),
@@ -883,9 +918,11 @@ impl Gdi {
             }
             DcKind::Window(w) => {
                 let mut out = None;
-                frames.frame(w.hwnd, &mut |s: &mut Surface| {
+                let (ox, oy) = w.origin;
+                let target = if w.root != 0 { w.root } else { w.hwnd };
+                frames.frame(target, &mut |s: &mut Surface| {
                     let src = Source { layout: s.layout, pixel: s.pixel, bits: &*s.bits };
-                    out = Some(blit::gather(plan, &src, dst, area));
+                    out = Some(blit::gather(plan, &src, dst, area.offset(ox, oy)));
                     Ok(Rect::default())
                 });
                 out.ok_or(Fault)?

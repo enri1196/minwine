@@ -22,6 +22,7 @@ const WM_GETDPISCALEDSIZE: u32 = 0x2E4;
 const SWP_NOSIZE: u32 = 0x1;
 const SWP_NOZORDER: u32 = 0x4;
 const SWP_NOACTIVATE: u32 = 0x10;
+const WM_CHILDACTIVATE: u32 = 0x22;
 
 /// Internal ShowWindow commands the host knows (`geometry.rs` there).
 const SW_CREATE_MAXIMIZE: u32 = 0x101;
@@ -431,6 +432,11 @@ impl Pos {
         if self.committed & pos::ERASE != 0 {
             crate::erase_now(self.hwnd);
         }
+        // A child moved, shown or hidden: its parent's background now
+        // (M9 Task 26, run r3 own-create-child-visible-trace: B.erase).
+        if self.committed & pos::PARENT_ERASE != 0 {
+            crate::erase_now(crate::state::GetParent(self.hwnd));
+        }
     }
 
     fn changed(&mut self) {
@@ -456,6 +462,12 @@ pub(crate) fn set_window_pos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy:
             // WM_NCCALCSIZE), before the window is painted and told
             // (M9 Task 26, run r3 act-show-a-trace, act-restore-trace).
             let now_flags = if changes { ptr::read_u32(p.wp() + 32) } else { flags };
+            // A child is not activated: it gets WM_CHILDACTIVATE (run r3
+            // own-setparent-child-trace: posing, childact, posed).
+            let child = call_e(op::LONG, &[hwnd, (-16i64) as u64, 0, 0, 4, 0]).0 & 0x4000_0000 != 0;
+            if child && changes && now_flags & SWP_NOACTIVATE == 0 {
+                notify(hwnd, WM_CHILDACTIVATE, 0, 0);
+            }
             crate::focus::plan_of(nt_types::window::focus::POS_ACTIVATE, hwnd, u64::from(now_flags));
             if changes {
                 p.commit();
@@ -541,9 +553,13 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
     if bits & show::SHOWWINDOW != 0 {
         notify(hwnd, WM_SHOWWINDOW, u64::from(bits & show::VISIBLE != 0), 0);
     }
-    // Minimizing: the focus leaves first (M9 Task 26, run r3
+    // Minimizing: the owned windows hide (SW_PARENTCLOSING), then the focus
+    // leaves (M9 Task 26, run r3 own-minimize-owner-trace,
     // act-minimize-active-trace).
     let minimizing = matches!(cmd, 2 | 6 | 7 | 11 | SW_CREATE_MINIMIZE);
+    if bits & show::SETPOS != 0 && minimizing {
+        owned_hide(hwnd);
+    }
     if bits & show::SETPOS != 0 && minimizing {
         crate::focus::plan_of(nt_types::window::focus::DROP_FOCUS, hwnd, 0);
     }
@@ -551,12 +567,49 @@ pub(crate) fn show_window(hwnd: u64, cmd: u32, source: u64) -> u32 {
         let src = source | pos::FROM_SHOW;
         set_window_pos(hwnd, 0, r[1] as i32, r[2] as i32, r[3] as i32, r[4] as i32, r[5] as u32, src);
     }
-    // Restored from minimized: the focus and WM_ACTIVATE again (run r3
-    // act-restore-trace).
+    // Restored from minimized: the owned windows it hid show again
+    // (SW_PARENTOPENING), then the focus and WM_ACTIVATE (run r3
+    // own-restore-owner-trace, act-restore-trace).
     if bits & show::QUERYOPEN != 0 && bits & show::SETPOS != 0 {
+        owned_show(hwnd);
         crate::focus::plan_of(nt_types::window::focus::RESTORED, hwnd, 0);
     }
     old as u32
+}
+
+const SW_PARENTCLOSING: u64 = 1;
+const SW_PARENTOPENING: u64 = 3;
+
+/// The visible windows `hwnd` owns hide with it (D366).
+fn owned_hide(hwnd: u64) {
+    use nt_types::window::relation as rel;
+    let Some((b, n)) = crate::listed(hwnd, rel::OWNED) else { return };
+    for i in 0..n {
+        let o = ptr::read_u64(b.0 + 8 * i);
+        if crate::state::IsWindowVisible(o) == 0 {
+            continue;
+        }
+        crate::kernel_send(o, WM_SHOWWINDOW, 0, SW_PARENTCLOSING);
+        crate::kernel_send(o, WM_SHOWWINDOW, 0, 0);
+        set_window_pos(o, 0, 0, 0, 0, 0, 0x97, 0);
+        call_e(op::RELATION, &[o, rel::OWNER_HIDDEN, 1]);
+    }
+}
+
+/// The windows its minimize hid show again (D366).
+fn owned_show(hwnd: u64) {
+    use nt_types::window::relation as rel;
+    let Some((b, n)) = crate::listed(hwnd, rel::OWNED) else { return };
+    for i in 0..n {
+        let o = ptr::read_u64(b.0 + 8 * i);
+        if call_e(op::RELATION, &[o, rel::OWNER_HIDDEN, 2]).0 == 0 {
+            continue;
+        }
+        call_e(op::RELATION, &[o, rel::OWNER_HIDDEN, 0]);
+        crate::kernel_send(o, WM_SHOWWINDOW, 1, SW_PARENTOPENING);
+        crate::kernel_send(o, WM_SHOWWINDOW, 1, 0);
+        set_window_pos(o, 0, 0, 0, 0, 0, 0x57, 0);
+    }
 }
 
 /// The styles a new window asks for, after WM_CREATE (run r2, cs-trace-*):
