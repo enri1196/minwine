@@ -165,23 +165,41 @@ pub extern "system" fn RtlWaitOnAddress(address: u64, compare: u64, size: u64, t
 /// Wake the first waiter on `address`, or all of them.
 fn wake(address: u64, all: bool) {
     let b = Bucket::of(address);
-    b.lock();
-    let mut at = b.head.load(Ordering::Relaxed);
-    while at != 0 {
-        let next = load_u64(at + N_NEXT);
-        if load_u64(at + N_ADDRESS) == address {
-            unlink(b, at);
-            let tid = load_u64(at + N_TID);
-            // The node is the waiter's again from here: no more access.
-            store_u64(at + N_WOKEN, 1);
-            stubs::NtAlertThreadByThreadId(tid);
-            if !all {
-                break;
+    loop {
+        // Unlink under the bucket lock, alert after it (as Wine does): the
+        // alert is a runtime call and a futex wake, and parking threads
+        // would otherwise spin on the lock for its whole length.
+        let mut tids = [0u64; 16];
+        let mut n = 0;
+        let mut more = false;
+        b.lock();
+        let mut at = b.head.load(Ordering::Relaxed);
+        while at != 0 {
+            let next = load_u64(at + N_NEXT);
+            if load_u64(at + N_ADDRESS) == address {
+                if n == tids.len() {
+                    more = true;
+                    break;
+                }
+                unlink(b, at);
+                tids[n] = load_u64(at + N_TID);
+                n += 1;
+                // The node is the waiter's again from here: no more access.
+                store_u64(at + N_WOKEN, 1);
+                if !all {
+                    break;
+                }
             }
+            at = next;
         }
-        at = next;
+        b.unlock();
+        for &tid in &tids[..n] {
+            stubs::NtAlertThreadByThreadId(tid);
+        }
+        if !more {
+            return;
+        }
     }
-    b.unlock();
 }
 
 /// `VOID RtlWakeAddressSingle(PVOID Address)`
