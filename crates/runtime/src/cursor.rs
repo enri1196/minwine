@@ -7,6 +7,29 @@ use crate::{Runtime, dispatch::lock, vm::Host};
 use guest_mem::GuestMemoryExt;
 use nt_layer::cursors::{Image, from_planes, mono_stride};
 use nt_types::window::cursor as sel;
+use platform::video::Command as Video;
+
+/// The SDL system cursor of a system cursor id (D369); IDC_UPARROW and
+/// IDC_HELP have none and use their own images.
+fn sdl_system_cursor(id: u32) -> Option<i32> {
+    // SDL_SystemCursor: DEFAULT 0, TEXT 1, WAIT 2, CROSSHAIR 3, PROGRESS 4,
+    // NWSE 5, NESW 6, EW 7, NS 8, MOVE 9, NOT_ALLOWED 10, POINTER 11.
+    Some(match id {
+        32512 => 0,
+        32513 => 1,
+        32514 => 2,
+        32515 => 3,
+        32650 => 4,
+        32642 => 5,
+        32643 => 6,
+        32644 => 7,
+        32645 => 8,
+        32646 => 9,
+        32648 => 10,
+        32649 => 11,
+        _ => return None,
+    })
+}
 
 type R = std::result::Result<u64, u32>;
 
@@ -62,7 +85,13 @@ impl<H: Host> Runtime<H> {
                 }
                 Ok(1)
             }
-            sel::DESTROY => Ok(u64::from(lock(&self.windows).cursors.destroy(a[1])?)),
+            sel::DESTROY => {
+                let gone = lock(&self.windows).cursors.destroy(a[1])?;
+                if gone && lock(&self.windows).cursors.get(a[1]).is_err() {
+                    self.video(Video::FreeCursor { key: a[1] });
+                }
+                Ok(u64::from(gone))
+            }
             sel::CREATE => {
                 let (icon, hx, hy, w, h) = (a[1] != 0, a[2] as i32, a[3] as i32, a[4] as i32, a[5] as i32);
                 if w <= 0 || h <= 0 || w > 256 || h > 256 {
@@ -84,9 +113,25 @@ impl<H: Host> Runtime<H> {
                 }
                 Ok(ui.cursors.create(img.scaled(cx, cy), false)?)
             }
-            sel::SET => Ok(lock(&self.windows).cursors.set(a[1])?),
+            sel::SET => {
+                let (old, prev) = {
+                    let mut ui = lock(&self.windows);
+                    let old = ui.cursors.current;
+                    (old, ui.cursors.set(a[1])?)
+                };
+                // A cursor destroyed while current went with this change.
+                if old != 0 && old != a[1] && lock(&self.windows).cursors.get(old).is_err() {
+                    self.video(Video::FreeCursor { key: old });
+                }
+                self.native_cursor();
+                Ok(prev)
+            }
             sel::GET => Ok(lock(&self.windows).cursors.current),
-            sel::SHOW => Ok(lock(&self.windows).cursors.show(a[1] != 0) as i64 as u64),
+            sel::SHOW => {
+                let n = lock(&self.windows).cursors.show(a[1] != 0);
+                self.native_cursor();
+                Ok(n as i64 as u64)
+            }
             sel::DRAW => self.draw_icon(a),
             sel::FROM_RESOURCE => {
                 let (at, size, icon, cx, cy) = (a[1], a[2] as usize, a[3] != 0, a[4] as i32, a[5] as i32);
@@ -115,6 +160,29 @@ impl<H: Host> Runtime<H> {
                 lock(&self.windows).input.set_caret_pos(tid, a[1] as i32, a[2] as i32)?;
                 Ok(1)
             }
+            sel::CARET_INVERT => {
+                let (mode, hwnd, record) = (a[1], a[2], a[3]);
+                let (flip, current) = {
+                    let mut ui = lock(&self.windows);
+                    let flip = ui.input.caret_invert(tid, mode, hwnd);
+                    (flip, ui.input.state(tid).caret)
+                };
+                let c = flip.or(current).unwrap_or_default();
+                let w = if c.width > 0 { c.width } else { 1 };
+                let v = [c.hwnd, c.x as i64 as u64, c.y as i64 as u64, w as i64 as u64, c.height as i64 as u64];
+                let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+                self.mem.write(record, &b).map_err(|_| BAD_POINTER)?;
+                Ok(u64::from(flip.is_some()))
+            }
+            sel::BITMAP => {
+                let (w, h, bits) = if a[1] == 0 {
+                    nt_layer::cursors::system_bitmap(a[2] as u32).ok_or(1812u32)?
+                } else {
+                    let data = self.mem.read_vec(a[2], (a[3] as usize).min(64 << 20)).map_err(|_| BAD_POINTER)?;
+                    nt_layer::cursors::decode_dib(&data).ok_or(NOT_SUPPORTED)?
+                };
+                lock(&self.gdi).create_bitmap(w, h, 1, 32, Some(&bits))
+            }
             sel::CARET_GET_POS => {
                 let (x, y) = lock(&self.windows).input.caret_pos(tid);
                 let mut b = [0u8; 8];
@@ -124,6 +192,34 @@ impl<H: Host> Runtime<H> {
                 Ok(1)
             }
             _ => Err(INVALID_PARAMETER),
+        }
+    }
+
+    /// Keep the native cursor in step with the logical one (D369): the
+    /// current cursor while ShowCursor's count is 0 or more, none otherwise;
+    /// a system cursor is the desktop theme's, the others their own image.
+    fn native_cursor(&self) {
+        let (cur, show, want, system, img) = {
+            let ui = lock(&self.windows);
+            let c = &ui.cursors;
+            let show = c.show_count >= 0 && c.current != 0;
+            let want = (c.current, show);
+            if c.native == Some(want) {
+                return;
+            }
+            let system = c.system_id(c.current).and_then(sdl_system_cursor);
+            (c.current, show, want, system, c.get(c.current).ok().cloned())
+        };
+        let ok = if !show {
+            self.video(Video::ShowCursor { show: false })
+        } else {
+            let Some(img) = img else { return };
+            let argb = if system.is_some() { Vec::new() } else { img.argb() };
+            let cmd = Video::Cursor { key: cur, system, width: img.width, height: img.height, hot: img.hot, argb };
+            self.video(cmd) && self.video(Video::ShowCursor { show: true })
+        };
+        if ok {
+            lock(&self.windows).cursors.native = Some(want);
         }
     }
 

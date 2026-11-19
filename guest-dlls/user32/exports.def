@@ -130,6 +130,8 @@ IsWindowUnicode
 IsWindowVisible
 IsZoomed
 KillTimer
+LoadBitmapA
+LoadBitmapW
 LoadCursorA
 LoadCursorW
 LoadIconA

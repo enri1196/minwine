@@ -53,6 +53,24 @@ pub enum Command {
     Attention {
         id: u64,
     },
+    /// Make cursor object `key` the cursor (D369): a system cursor
+    /// (`system`, an SDL_SystemCursor value) or an ARGB image.
+    Cursor {
+        key: u64,
+        system: Option<i32>,
+        width: i32,
+        height: i32,
+        hot: (i32, i32),
+        argb: Vec<u8>,
+    },
+    /// Show or hide the cursor (ShowCursor's count).
+    ShowCursor {
+        show: bool,
+    },
+    /// A cursor object went: its SDL cursor too.
+    FreeCursor {
+        key: u64,
+    },
     Destroy {
         id: u64,
     },
@@ -84,6 +102,11 @@ impl Command {
             Self::Show { id, visible, activate } => owner.show_window(id, visible, activate)?,
             Self::Raise { id } => owner.raise_window(id)?,
             Self::Attention { id } => owner.flash_window(id)?,
+            Self::Cursor { key, system, width, height, hot, argb } => {
+                owner.set_cursor(key, system, width, height, hot, &argb)?
+            }
+            Self::ShowCursor { show } => owner.show_cursor(show)?,
+            Self::FreeCursor { key } => owner.free_cursor(key),
             Self::Destroy { id } => owner.destroy_window(id),
             Self::Title { id, title } => owner.set_title(id, &title)?,
             Self::Display => {

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-19
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D381
 - **Superseded by:** —
 
 **Context.** Implementing D369's cursors, icons and caret and comparing

@@ -54,6 +54,29 @@ impl Image {
         self.color.as_ref().and_then(|c| c.get(i..i + 4)).map_or(0, |b| u32::from_le_bytes(b.try_into().expect("4")))
     }
 
+    /// The image as ARGB pixels (top-down, 0xAARRGGBB little-endian) for a
+    /// native cursor (D369): a monochrome image's AND/XOR pairs are
+    /// transparent (1, 0), black (0, 0), white (0, 1), and the inverting
+    /// (1, 1), which Wayland has no way to show, black.
+    pub fn argb(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(4 * (self.width * self.height) as usize);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let v = if self.color.is_some() {
+                    if self.mask_bit(x, y) { 0 } else { 0xFF00_0000 | self.color_at(x, y) }
+                } else {
+                    match (self.mask_bit(x, y), self.mask_bit(x, y + self.height)) {
+                        (true, false) => 0,
+                        (false, true) => 0xFFFF_FFFF,
+                        _ => 0xFF00_0000,
+                    }
+                };
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        out
+    }
+
     /// The image at another size (nearest pixels, the hot spot scaled):
     /// CopyImage and LoadImage at a size (run r3 icon-info-copy16).
     pub fn scaled(&self, w: i32, h: i32) -> Image {
@@ -106,6 +129,9 @@ pub struct Cursors {
     pub current: u64,
     /// ShowCursor's display count (0 with a mouse, D369).
     pub show_count: i32,
+    /// What the native cursor shows now: the object and whether it is
+    /// visible (None before the first change).
+    pub native: Option<(u64, bool)>,
 }
 
 const MARK: u64 = 0x4d55;
@@ -190,6 +216,11 @@ impl Cursors {
     pub fn show(&mut self, show: bool) -> i32 {
         self.show_count += if show { 1 } else { -1 };
         self.show_count
+    }
+
+    /// The system cursor id of a shared system cursor object.
+    pub fn system_id(&self, h: u64) -> Option<u32> {
+        self.system.iter().find(|((icon, _), v)| !icon && **v == h).map(|((_, id), _)| *id)
     }
 
     /// LoadCursor(NULL, id) and LoadIcon(NULL, id): the shared system
@@ -586,6 +617,152 @@ pub fn from_resource(data: &[u8], icon: bool) -> Option<Image> {
     Some(c.image(icon, hot))
 }
 
+/// A packed DIB (an RT_BITMAP resource: BITMAPCOREHEADER or
+/// BITMAPINFOHEADER, palette, rows bottom-up unless the height is
+/// negative, DWORD-aligned) as 32-bpp device-bitmap rows (0x00RRGGBB,
+/// top-down): width, height, bytes. `None` for another format (compressed
+/// rows, BI_BITFIELDS) or data too short.
+pub fn decode_dib(d: &[u8]) -> Option<(i32, i32, Vec<u8>)> {
+    let u32_at = |i: usize| d.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().expect("4")));
+    let u16_at = |i: usize| d.get(i..i + 2).map(|b| u16::from_le_bytes(b.try_into().expect("2")));
+    let hsize = u32_at(0)? as usize;
+    let (w, h, bpp, compression, used, entry) = if hsize == 12 {
+        (i32::from(u16_at(4)?), i32::from(u16_at(6)?), u16_at(10)?, 0, 0, 3)
+    } else if hsize >= 40 {
+        (u32_at(4)? as i32, u32_at(8)? as i32, u16_at(14)?, u32_at(16)?, u32_at(32)? as usize, 4)
+    } else {
+        return None;
+    };
+    let (top_down, h) = if h < 0 { (true, -h) } else { (false, h) };
+    if w <= 0 || h <= 0 || w > 4096 || h > 4096 || compression != 0 {
+        return None;
+    }
+    let colors = match bpp {
+        1 | 4 | 8 => {
+            if used != 0 {
+                used
+            } else {
+                1 << bpp
+            }
+        }
+        16 | 24 | 32 => 0,
+        _ => return None,
+    };
+    let pal_at = hsize;
+    let bits_at = pal_at + entry * colors;
+    let stride = (w as usize * usize::from(bpp)).div_ceil(32) * 4;
+    if d.len() < bits_at + stride * h as usize {
+        return None;
+    }
+    let pal = |i: usize| -> u32 {
+        let o = pal_at + entry * i;
+        d.get(o..o + 3).map_or(0, |b| u32::from(b[0]) | u32::from(b[1]) << 8 | u32::from(b[2]) << 16)
+    };
+    let mut out = Vec::with_capacity(4 * (w * h) as usize);
+    for y in 0..h {
+        let src_y = if top_down { y } else { h - 1 - y } as usize;
+        let r = bits_at + stride * src_y;
+        for x in 0..w as usize {
+            let v = match bpp {
+                1 => pal(usize::from((d[r + (x >> 3)] >> (7 - (x & 7))) & 1)),
+                4 => pal(usize::from((d[r + (x >> 1)] >> if x & 1 == 0 { 4 } else { 0 }) & 15)),
+                8 => pal(usize::from(d[r + x])),
+                16 => {
+                    let p = u32::from(u16::from_le_bytes([d[r + 2 * x], d[r + 2 * x + 1]]));
+                    let c5 = |v: u32| (v << 3) | (v >> 2);
+                    c5(p & 31) | c5((p >> 5) & 31) << 8 | c5((p >> 10) & 31) << 16
+                }
+                24 => u32::from(d[r + 3 * x]) | u32::from(d[r + 3 * x + 1]) << 8 | u32::from(d[r + 3 * x + 2]) << 16,
+                _ => u32::from_le_bytes(d[r + 4 * x..r + 4 * x + 4].try_into().expect("4")) & 0xFF_FFFF,
+            };
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    Some((w, h, out))
+}
+
+/// The system bitmaps LoadBitmap(NULL, OBM_*) gives (D369): minwine's own
+/// images at classic sizes, as 32-bpp rows (width, height, bytes). The
+/// check marks and arrows Windows draws its controls with; others `None`.
+pub fn system_bitmap(id: u32) -> Option<(i32, i32, Vec<u8>)> {
+    const FACE: u32 = 0xF0F0F0;
+    let (w, h) = match id {
+        32759 => (52, 39),
+        32760 | 32739 => (13, 13),
+        32738 | 32750..=32754 | 32766 => (16, 16),
+        _ => return None,
+    };
+    let mut px = vec![FACE; (w * h) as usize];
+    let mut set = |x: i32, y: i32, c: u32| {
+        if x >= 0 && y >= 0 && x < w && y < h {
+            px[(y * w + x) as usize] = c;
+        }
+    };
+    // A small filled triangle pointing in a direction, centred.
+    let tri = |set: &mut dyn FnMut(i32, i32, u32), dir: i32| {
+        for k in 0..4 {
+            for t in -k..=k {
+                let (x, y) = match dir {
+                    0 => (8 + t, 6 + k),
+                    1 => (8 + t, 9 - k),
+                    2 => (6 + k, 8 + t),
+                    _ => (9 - k, 8 + t),
+                };
+                set(x, y, 0);
+            }
+        }
+    };
+    match id {
+        // OBM_CHECK and OBM_MNARROW: a check mark, a menu arrow.
+        32760 => {
+            for (x, y) in [(3, 6), (4, 7), (5, 8), (6, 7), (7, 6), (8, 5), (9, 4)] {
+                set(x, y, 0);
+                set(x, y + 1, 0);
+            }
+        }
+        32739 => tri(&mut set, 2),
+        // OBM_CHECKBOXES: four columns of states, three rows of kinds.
+        32759 => {
+            for r in 0..3 {
+                for col in 0..4 {
+                    let (ox, oy) = (col * 13, r * 13);
+                    for i in 1..12 {
+                        for (x, y) in [(i, 1), (i, 11), (1, i), (11, i)] {
+                            set(ox + x, oy + y, 0x808080);
+                        }
+                    }
+                    if col % 2 == 1 {
+                        for (x, y) in [(3, 6), (4, 7), (5, 8), (6, 7), (7, 6), (8, 5), (9, 4)] {
+                            set(ox + x, oy + y, 0);
+                        }
+                    }
+                }
+            }
+        }
+        // OBM_COMBO, OBM_DNARROW: down; OBM_UPARROW: up; OBM_LFARROW,
+        // OBM_RGARROW: left, right; OBM_CLOSE: a cross; OBM_SIZE: grip.
+        32738 | 32752 => tri(&mut set, 0),
+        32753 => tri(&mut set, 1),
+        32750 => tri(&mut set, 3),
+        32751 => tri(&mut set, 2),
+        32754 => {
+            for i in 4..12 {
+                set(i, i, 0);
+                set(15 - i, i, 0);
+            }
+        }
+        _ => {
+            for i in 0..4 {
+                for k in 0..=i {
+                    set(15 - 3 * i + k, 15 - k, 0x808080);
+                }
+            }
+        }
+    }
+    let bytes = px.iter().flat_map(|v| v.to_le_bytes()).collect();
+    Some((w, h, bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -651,6 +828,17 @@ mod tests {
         assert_eq!((img.width, img.height, img.hot, img.color.is_some()), (16, 16, (8, 8), true));
         assert_eq!(img.scaled(32, 32).hot, (16, 16));
         assert!(from_resource(&res[..20], true).is_none());
+        // A 2 x 2 bottom-up 24-bpp DIB; the system check mark.
+        let mut dib = vec![0u8; 40 + 16];
+        dib[0] = 40;
+        dib[4] = 2;
+        dib[8] = 2;
+        dib[12] = 1;
+        dib[14] = 24;
+        dib[40..43].copy_from_slice(&[0, 0, 255]);
+        let (w, h, px) = decode_dib(&dib).unwrap();
+        assert_eq!((w, h, &px[8..12]), (2, 2, &[0, 0, 255, 0][..]), "row 0 is the DIB's last row");
+        assert!(system_bitmap(32760).is_some() && system_bitmap(1).is_none());
         // ShowCursor counts from 0 (run r3 cur-show-*).
         assert_eq!([c.show(false), c.show(false), c.show(true), c.show(true), c.show(true)], [-1, -2, -1, 0, 1]);
     }

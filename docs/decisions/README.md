@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-370 entries: 359 active, 11 superseded.
+371 entries: 360 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -394,6 +394,7 @@ is in `claude.md`, section "Decisions".
 | D377 | M9 Task 26: compositor focus that is not the user's choice, and activation details (amends D367) | active | M9 | — | — | [D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md](D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md) |
 | D378 | M9 Task 26: RegisterDragDrop needs OLE initialized in the process, and property atoms (amends D373) | active | M9 | — | — | [D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md](D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md) |
 | D379 | M9 Task 26: child-window details from the implementation (amends D366, D341) | active | M9 | — | — | [D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md](D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md) |
-| D380 | M9 Task 26: cursor and icon details from the implementation (amends D369) | active | M9 | — | — | [D380-m9-task-26-cursor-and-icon-details-from-the-implementation-amends-d369.md](D380-m9-task-26-cursor-and-icon-details-from-the-implementation-amends-d369.md) |
+| D380 | M9 Task 26: cursor and icon details from the implementation (amends D369) | active | M9 | D381 | — | [D380-m9-task-26-cursor-and-icon-details-from-the-implementation-amends-d369.md](D380-m9-task-26-cursor-and-icon-details-from-the-implementation-amends-d369.md) |
+| D381 | M9 Task 26: the native cursor, the caret's drawing and system bitmaps (amends D380) | active | M9 | — | — | [D381-m9-task-26-the-native-cursor-the-caret-s-drawing-and-system-bitmaps-amends-d380.md](D381-m9-task-26-the-native-cursor-the-caret-s-drawing-and-system-bitmaps-amends-d380.md) |
 
 <!-- index:end -->

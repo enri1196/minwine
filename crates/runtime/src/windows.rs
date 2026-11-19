@@ -531,6 +531,19 @@ impl<H: Host> Runtime<H> {
                     self.write_record(a[5], [rec::CALLBACK, c.hwnd, c.message.into(), 0, c.result, c.proc, 0, c.data])?;
                     return Ok(2);
                 }
+                // The caret's blink timer is user32's own (D369): consumed
+                // here, also by a peek that does not remove, and handed out
+                // as a caret record the program never sees.
+                (Next::Message(m), _) if m.message == WM_TIMER && m.wparam == nt_types::window::cursor::CARET_TIMER => {
+                    if flags & 1 == 0 {
+                        let mut ui = lock(&self.windows);
+                        let Desktop { windows, queues, .. } = &mut *ui;
+                        let only = Filter { hwnd: m.hwnd, min: WM_TIMER, max: WM_TIMER };
+                        let _ = queues.next(ctx.tid, only, true, types, now, windows, &|h| windows.get(h).is_ok());
+                    }
+                    self.write_record(a[5], [rec::CARET, m.hwnd, 0, 0, 0, 0, 0, 0])?;
+                    return Ok(2);
+                }
                 (Next::Message(m), _) => {
                     self.mem.write(a[0], &m.bytes()).map_err(|_| 998u32)?;
                     self.write_record(
@@ -1107,10 +1120,16 @@ impl<H: Host> Runtime<H> {
                     n -= 1;
                 }
                 title.truncate(n);
-                lock(&self.windows).windows.get_mut(hwnd)?.text = text;
+                let top = {
+                    let mut ui = lock(&self.windows);
+                    let w = ui.windows.get_mut(hwnd)?;
+                    w.text = text;
+                    w.parent == 0
+                };
                 // The title is the window's name, not a result: a failure
-                // to pass it on is logged, the text is kept.
-                if let Err(e) = self.native_window(Video::Title { id: hwnd, title }) {
+                // to pass it on is logged, the text is kept. A child has no
+                // SDL window (D366).
+                if top && let Err(e) = self.native_window(Video::Title { id: hwnd, title }) {
                     self.log(&format!("SDL window title of {hwnd:#x}: {e:?}"));
                 }
                 Ok(1)

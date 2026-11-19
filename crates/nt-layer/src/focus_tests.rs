@@ -357,3 +357,25 @@ fn the_caret_follows_run_r3() {
     x.input.forget(b);
     assert_eq!(x.input.destroy_caret(T).map(|_| ()), Err(ACCESS_DENIED));
 }
+
+/// D369: the caret is inverted only while shown, erased exactly when drawn.
+#[test]
+fn the_caret_is_drawn_and_erased_exactly() {
+    let mut x = World::new();
+    let a = x.window("A", T, true);
+    let b = x.window("B", T, true);
+    assert_eq!(x.input.caret_invert(T, 1, 0), None, "no caret");
+    x.input.create_caret(&x.w, T, a, 0, 2, 16).unwrap();
+    assert_eq!(x.input.caret_invert(T, 1, 0), None, "created hidden: no blink");
+    x.input.show_caret(T, a, true).unwrap();
+    assert!(x.input.caret_invert(T, 2, 0).is_some_and(|c| c.drawn), "drawn when shown");
+    assert_eq!(x.input.caret_invert(T, 2, 0), None, "not twice");
+    assert_eq!(x.input.caret_invert(T, 3, b), None, "another window's paint");
+    assert!(x.input.caret_invert(T, 3, a).is_some_and(|c| !c.drawn), "erased before its window paints");
+    assert!(x.input.caret_invert(T, 1, 0).is_some_and(|c| c.drawn), "blink on");
+    assert!(x.input.caret_invert(T, 1, 0).is_some_and(|c| !c.drawn), "blink off");
+    x.input.caret_invert(T, 1, 0);
+    x.input.show_caret(T, a, false).unwrap();
+    assert!(x.input.caret_invert(T, 0, 0).is_some_and(|c| !c.drawn), "erased when hidden");
+    assert_eq!(x.input.caret_invert(T, 1, 0), None, "a hidden caret does not blink");
+}

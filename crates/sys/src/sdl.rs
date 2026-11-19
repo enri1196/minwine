@@ -103,6 +103,8 @@ pub struct Owner {
     tid: u32,
     video: bool,
     windows: std::collections::BTreeMap<u64, *mut sdl3_sys::video::SDL_Window>,
+    /// SDL cursors made for the process's cursor objects (M9 Task 26, D369).
+    cursors: std::collections::BTreeMap<u64, *mut sdl3_sys::mouse::SDL_Cursor>,
     events: Vec<WindowEvent>,
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
@@ -124,6 +126,7 @@ impl Owner {
             tid,
             video: false,
             windows: Default::default(),
+            cursors: Default::default(),
             events: Vec::new(),
             _thread: std::marker::PhantomData,
         })
@@ -346,6 +349,86 @@ impl Owner {
             Ok(())
         } else {
             Err(last_error())
+        }
+    }
+
+    /// Make cursor object `key` current (M9 Task 26, D369), its SDL cursor
+    /// made at its first use and kept: a system cursor of the desktop's
+    /// theme (`system`, an `SDL_SystemCursor` value), else a colour cursor
+    /// of `width` x `height` ARGB pixels (top-down, 0xAARRGGBB) with its hot
+    /// spot. The cursor shows over the process's own surfaces only.
+    pub fn set_cursor(
+        &mut self,
+        key: u64,
+        system: Option<i32>,
+        width: i32,
+        height: i32,
+        hot: (i32, i32),
+        argb: &[u8],
+    ) -> Result<(), String> {
+        use sdl3_sys::mouse as m;
+        let c = match self.cursors.get(&key) {
+            Some(c) => *c,
+            None => {
+                let c = match system {
+                    // SAFETY: a valid SDL_SystemCursor value; current owner.
+                    Some(s) => unsafe { m::SDL_CreateSystemCursor(m::SDL_SystemCursor(s)) },
+                    None => {
+                        if width <= 0 || height <= 0 || argb.len() < (4 * width * height) as usize {
+                            return Err("cursor image size".into());
+                        }
+                        let mut pixels = argb.to_vec();
+                        // SAFETY: `pixels` outlives the surface, which SDL
+                        // copies into the cursor before it is destroyed.
+                        let surf = unsafe {
+                            sdl3_sys::surface::SDL_CreateSurfaceFrom(
+                                width,
+                                height,
+                                sdl3_sys::pixels::SDL_PIXELFORMAT_ARGB8888,
+                                pixels.as_mut_ptr().cast(),
+                                4 * width,
+                            )
+                        };
+                        if surf.is_null() {
+                            return Err(last_error());
+                        }
+                        // SAFETY: a live surface; the cursor copies it.
+                        let c = unsafe { m::SDL_CreateColorCursor(surf, hot.0, hot.1) };
+                        // SAFETY: the surface made above, no longer used.
+                        unsafe { sdl3_sys::surface::SDL_DestroySurface(surf) };
+                        c
+                    }
+                };
+                if c.is_null() {
+                    return Err(last_error());
+                }
+                self.cursors.insert(key, c);
+                c
+            }
+        };
+        // SAFETY: a live SDL cursor this owner made.
+        if unsafe { m::SDL_SetCursor(c) } { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Show or hide the cursor over the process's surfaces (ShowCursor's
+    /// count, D369).
+    pub fn show_cursor(&mut self, show: bool) -> Result<(), String> {
+        let ok = if show {
+            // SAFETY: current original-main owner.
+            unsafe { sdl3_sys::mouse::SDL_ShowCursor() }
+        } else {
+            // SAFETY: current original-main owner.
+            unsafe { sdl3_sys::mouse::SDL_HideCursor() }
+        };
+        if ok { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Free the SDL cursor of a destroyed cursor object.
+    pub fn free_cursor(&mut self, key: u64) {
+        if let Some(c) = self.cursors.remove(&key) {
+            // SAFETY: a cursor this owner made; SDL keeps the current cursor
+            // valid by falling back to its default when it is destroyed.
+            unsafe { sdl3_sys::mouse::SDL_DestroyCursor(c) };
         }
     }
 
@@ -576,6 +659,10 @@ impl Owner {
         let ids: Vec<_> = self.windows.keys().copied().collect();
         for id in ids {
             self.destroy_window(id);
+        }
+        let keys: Vec<_> = self.cursors.keys().copied().collect();
+        for k in keys {
+            self.free_cursor(k);
         }
         self.events.clear();
         if self.video {

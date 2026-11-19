@@ -2049,8 +2049,14 @@ Guest-visible details:
   bitmap); CreateIconIndirect copies the bitmaps it is given.
 - **Module icons and cursors** are read by user32 through kernelbase's
   FindResource, LoadResource and LockResource.
-- **The caret** is one per input state (D367); its drawing comes with
-  slice 4b.
+- **The caret** is one per input state (D367). Selector 18
+  (`[mode, hwnd, record*]`) says when user32 inverts it; its blink timer
+  `cursor::CARET_TIMER` never reaches the program: retrieval answers a
+  record of kind 9 (`record::CARET`) instead (D381).
+- **Bitmaps**: selector 19 makes a 32-bpp device bitmap of a system bitmap
+  (`[0, OBM id]`) or a packed DIB (`[1, bits*, size]`).
+- **The platform service** gains `Cursor`, `ShowCursor` and `FreeCursor`
+  window commands: the process's cursor over its surfaces (D381).
 
 ## M9 timer follow-up calls (D345, D346)
 

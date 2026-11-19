@@ -164,19 +164,55 @@ pub extern "system" fn LoadIconA(module: u64, name: u64) -> u64 {
     load(module, name, true, true)
 }
 
-/// LoadImage of an icon or cursor (D369): a system image needs LR_SHARED
-/// (Windows' documentation; run r3 cur-loadimage-unshared zero) and then
-/// is the shared object at its own size; another type is NULL; bitmaps
-/// and files are not in this slice (ERROR_NOT_SUPPORTED).
-fn load_image(module: u64, name: u64, ty: u32, cx: i32, cy: i32, flags: u32, ansi: bool) -> u64 {
-    if ty != IMAGE_ICON && ty != IMAGE_CURSOR {
-        if ty == IMAGE_BITMAP {
-            ptr::set_last_error(50);
+const RT_BITMAP: u64 = 2;
+
+/// A bitmap: a system one (OBM_*, minwine's images) or a module's RT_BITMAP
+/// as a new 32-bpp device bitmap (D369); a module without it keeps
+/// FindResource's error (run r3 bitmap-load-missing 0 1812).
+fn load_bitmap(module: u64, name: u64, ansi: bool) -> u64 {
+    if module == 0 {
+        if name > 0xFFFF {
+            ptr::set_last_error(1812);
+            return 0;
         }
+        return cur(c::BITMAP, &[0, name]);
+    }
+    let Some((n, _keep)) = wide_name(name, ansi) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    let res = k::FindResourceW(module, n, RT_BITMAP);
+    if res == 0 {
         return 0;
     }
+    let size = k::SizeofResource(module, res);
+    let bits = k::LockResource(k::LoadResource(module, res));
+    cur(c::BITMAP, &[1, bits, u64::from(size)])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadBitmapW(module: u64, name: u64) -> u64 {
+    load_bitmap(module, name, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadBitmapA(module: u64, name: u64) -> u64 {
+    load_bitmap(module, name, true)
+}
+
+/// LoadImage (D369, D380): a system icon or cursor needs LR_SHARED
+/// (Windows' documentation; run r3 cur-loadimage-unshared zero) and then
+/// is the shared object at its own size; a bitmap is LoadBitmap's; another
+/// type is NULL; loading from a file is ERROR_NOT_SUPPORTED for now.
+fn load_image(module: u64, name: u64, ty: u32, cx: i32, cy: i32, flags: u32, ansi: bool) -> u64 {
     if flags & LR_LOADFROMFILE != 0 {
         ptr::set_last_error(50);
+        return 0;
+    }
+    if ty == IMAGE_BITMAP {
+        return load_bitmap(module, name, ansi);
+    }
+    if ty != IMAGE_ICON && ty != IMAGE_CURSOR {
         return 0;
     }
     let icon = ty == IMAGE_ICON;
@@ -366,29 +402,100 @@ pub extern "system" fn GetCaretBlinkTime() -> u32 {
     530
 }
 
+const DSTINVERT: u64 = 0x0055_0009;
+const CARET_ERASE: u64 = 0;
+const CARET_BLINK: u64 = 1;
+const CARET_DRAW: u64 = 2;
+const CARET_ERASE_IN: u64 = 3;
+
+/// The caret's drawing (D369): the host says whether to invert and where;
+/// the rectangle is inverted in the caret window's DC. The caret's window.
+pub(crate) fn caret_paint(mode: u64, hwnd: u64) -> u64 {
+    let mut r = [0u64; 8];
+    let (flip, _) = call_e(op::CURSOR, &[c::CARET_INVERT, mode, hwnd, ptr::addr_of(&mut r)]);
+    if flip != 0 {
+        let dc = call_e(op::GET_DC, &[r[0], 0]).0;
+        if dc != 0 {
+            call_e(op::GDI_PATBLT, &[dc, r[1], r[2], r[3], r[4], DSTINVERT]);
+            call_e(op::RELEASE_DC, &[r[0], dc]);
+        }
+    }
+    r[0]
+}
+
+/// The caret's blink, due on its internal timer.
+pub(crate) fn caret_blink() {
+    caret_paint(CARET_BLINK, 0);
+}
+
+/// Before a window is painted its caret is erased (D369).
+pub(crate) fn caret_before_paint(hwnd: u64) {
+    caret_paint(CARET_ERASE_IN, hwnd);
+}
+
+fn caret_timer(hwnd: u64, on: bool) {
+    if hwnd == 0 {
+        return;
+    }
+    if on {
+        call_e(op::SET_TIMER, &[hwnd, c::CARET_TIMER, u64::from(GetCaretBlinkTime()), 0]);
+    } else {
+        call_e(op::KILL_TIMER, &[hwnd, c::CARET_TIMER]);
+    }
+}
+
+/// CreateCaret: the previous caret is erased and goes; the new one starts
+/// hidden, blinking on its window's internal timer (D369).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateCaret(hwnd: u64, bitmap: u64, w: i32, h: i32) -> u32 {
-    cur(c::CARET_CREATE, &[hwnd, bitmap, w as i64 as u64, h as i64 as u64]) as u32
+    let old = caret_paint(CARET_ERASE, 0);
+    let ok = cur(c::CARET_CREATE, &[hwnd, bitmap, w as i64 as u64, h as i64 as u64]) as u32;
+    if ok != 0 {
+        caret_timer(old, false);
+        caret_timer(hwnd, true);
+    }
+    ok
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn DestroyCaret() -> u32 {
-    cur(c::CARET_DESTROY, &[]) as u32
+    let hwnd = caret_paint(CARET_ERASE, 0);
+    let ok = cur(c::CARET_DESTROY, &[]) as u32;
+    if ok != 0 {
+        caret_timer(hwnd, false);
+    }
+    ok
 }
 
+/// ShowCaret: shown at once when its count reaches 0.
 #[unsafe(no_mangle)]
 pub extern "system" fn ShowCaret(hwnd: u64) -> u32 {
-    cur(c::CARET_SHOW, &[hwnd, 1]) as u32
+    let ok = cur(c::CARET_SHOW, &[hwnd, 1]) as u32;
+    if ok != 0 {
+        caret_paint(CARET_DRAW, 0);
+    }
+    ok
 }
 
+/// HideCaret: erased at once.
 #[unsafe(no_mangle)]
 pub extern "system" fn HideCaret(hwnd: u64) -> u32 {
-    cur(c::CARET_SHOW, &[hwnd, 0]) as u32
+    let ok = cur(c::CARET_SHOW, &[hwnd, 0]) as u32;
+    if ok != 0 {
+        caret_paint(CARET_ERASE, 0);
+    }
+    ok
 }
 
+/// SetCaretPos: erased where it was, drawn where it goes while shown.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetCaretPos(x: i32, y: i32) -> u32 {
-    cur(c::CARET_SET_POS, &[x as i64 as u64, y as i64 as u64]) as u32
+    caret_paint(CARET_ERASE, 0);
+    let ok = cur(c::CARET_SET_POS, &[x as i64 as u64, y as i64 as u64]) as u32;
+    if ok != 0 {
+        caret_paint(CARET_DRAW, 0);
+    }
+    ok
 }
 
 #[unsafe(no_mangle)]

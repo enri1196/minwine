@@ -18659,8 +18659,8 @@ user32.dll	KillSystemTimer	later	later	missing	POST	post-M9	tier-default-post-m9
 user32.dll	KillTimer	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	LoadAcceleratorsA	later	later	missing	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	LoadAcceleratorsW	later	later	missing	T27	M9-bounded	keyboard-unicode	keyboard-user32
-user32.dll	LoadBitmapA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	LoadBitmapW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	LoadBitmapA	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	LoadBitmapW	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	LoadCursorA	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	LoadCursorFromFileA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	LoadCursorFromFileW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

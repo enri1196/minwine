@@ -75,6 +75,8 @@ pub struct Caret {
     pub x: i32,
     pub y: i32,
     pub hidden: u32,
+    /// Inverted on screen now.
+    pub drawn: bool,
 }
 
 #[derive(Debug)]
@@ -634,6 +636,24 @@ impl Input {
         c.x = x;
         c.y = y;
         Ok(old)
+    }
+
+    /// The caret's drawing (D369): `mode` 0 erases it, 1 blinks it (while
+    /// it is shown), 2 draws it (shown and not drawn), 3 erases it if it is
+    /// in `hwnd`. The caret when an inversion is due.
+    pub fn caret_invert(&mut self, tid: u32, mode: u64, hwnd: u64) -> Option<Caret> {
+        let sid = self.sid(tid);
+        let c = self.st(sid).caret.as_mut()?;
+        let flip = match mode {
+            0 => c.drawn,
+            1 => c.hidden == 0 || c.drawn,
+            2 => c.hidden == 0 && !c.drawn,
+            _ => c.drawn && c.hwnd == hwnd,
+        };
+        if flip {
+            c.drawn = !c.drawn;
+        }
+        flip.then_some(*c)
     }
 
     /// GetCaretPos: (0, 0) with no caret (run r3 caret-getpos-none).

@@ -670,6 +670,8 @@ fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi
         }
         match r[0] {
             rec::SENT | rec::CALLBACK => serve(&r),
+            // The caret's blink: user32's own timer (M9 Task 26, D369).
+            rec::CARET => cursor::caret_blink(),
             rec::MESSAGE_KIND => {
                 if ansi {
                     let m = ptr::read_u32(msg + 8);
@@ -1047,6 +1049,8 @@ pub extern "system" fn ReleaseDC(hwnd: u64, hdc: u64) -> i32 {
 /// background nobody erased sets fErase (run r1, nobrush-ps).
 #[unsafe(no_mangle)]
 pub extern "system" fn BeginPaint(hwnd: u64, ps: u64) -> u64 {
+    // The caret is erased before its window paints (D369).
+    cursor::caret_before_paint(hwnd);
     let mut r: Record = [0; 8];
     let hdc = call(op::BEGIN_PAINT, &[hwnd, ps, ptr::addr_of(&mut r)]);
     if hdc == 0 {

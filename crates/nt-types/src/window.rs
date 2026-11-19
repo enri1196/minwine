@@ -386,6 +386,17 @@ pub mod cursor {
     /// or cursor image (a cursor's starts with its hot spot); cx and cy 0
     /// keep its size.
     pub const FROM_RESOURCE: u64 = 17;
+    /// `[mode, hwnd, record*]`: the caret's drawing: mode 0 erase it, 1
+    /// blink, 2 draw it, 3 erase it if it is in `hwnd`; the value is 1 when
+    /// user32 inverts record slots 1 to 4 (x, y, width, height) in the
+    /// window of slot 0, which holds the caret's window in any case.
+    pub const CARET_INVERT: u64 = 18;
+    /// The caret's blink timer on its window (a timer id the program never
+    /// sees: retrieval hands it out as a [`super::record::CARET`] record).
+    pub const CARET_TIMER: u64 = 0xFFFF_CA7E;
+    /// `[0, id]` a system bitmap (OBM_*), `[1, bits*, size]` a packed DIB
+    /// (an RT_BITMAP resource): a new 32-bpp device bitmap.
+    pub const BITMAP: u64 = 19;
 }
 
 /// [`CLASS`] selectors (D366).
@@ -576,6 +587,9 @@ pub mod record {
     /// DispatchMessage of a WM_TIMER with a registered procedure: call
     /// PROC(HWND, WM_TIMER, WPARAM, time) under the timer guard.
     pub const TIMER: u64 = 8;
+    /// The caret's blink is due (M9 Task 26, D369): user32 blinks it and
+    /// retrieves again.
+    pub const CARET: u64 = 9;
 
     pub const FLAG_UNICODE: u64 = 1;
     pub const FLAG_ANSI_SOURCE: u64 = 2;
