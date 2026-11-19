@@ -189,6 +189,7 @@ fn take_waiter(b: &Bucket, address: u64) -> u64 {
 }
 
 /// `RtlWakeAddressSingle`'s path: one waiter, its id kept in a register.
+#[inline(never)]
 fn wake_one(address: u64) {
     let b = Bucket::of(address);
     b.lock();
@@ -201,6 +202,7 @@ fn wake_one(address: u64) {
 
 /// `RtlWakeAddressAll`'s path: up to 16 waiters per pass under the lock,
 /// alerted after it, until none is left.
+#[inline(never)]
 fn wake_all(address: u64) {
     let b = Bucket::of(address);
     loop {
