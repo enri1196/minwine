@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-367 entries: 356 active, 11 superseded.
+368 entries: 357 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -387,10 +387,11 @@ is in `claude.md`, section "Decisions".
 | D370 | M9 Task 26: menus, the menu loop and popup windows | active | M9 | — | — | [D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md](D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md) |
 | D371 | M9 Task 26: the dialog manager, MessageBox, the built-in controls and the drawing helpers | active | M9 | — | — | [D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md](D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md) |
 | D372 | M9 Task 26: the comctl32 guest DLL, image lists and the common-control versions | active | M9 | — | — | [D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md](D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md) |
-| D373 | M9 Task 26: ole32 DoDragDrop and drop targets inside the process (amends D321) | active | M9 | — | — | [D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md](D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md) |
+| D373 | M9 Task 26: ole32 DoDragDrop and drop targets inside the process (amends D321) | active | M9 | D378 | — | [D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md](D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md) |
 | D374 | M9 Task 26: rectangle, character and formatting helpers, RegisterWindowMessage and MessageBeep | active | M9 | — | — | [D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md](D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md) |
 | D375 | M9 Task 26: app identity: app id, title, icon and an opt-in desktop entry | active | M9 | — | — | [D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md](D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md) |
 | D376 | M9 Task 26: the Wayland restriction matrix for focus, clipboard, cursor, popups and identity | active | M9 | — | — | [D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md](D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md) |
 | D377 | M9 Task 26: compositor focus that is not the user's choice, and activation details (amends D367) | active | M9 | — | — | [D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md](D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md) |
+| D378 | M9 Task 26: RegisterDragDrop needs OLE initialized in the process, and property atoms (amends D373) | active | M9 | — | — | [D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md](D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md) |
 
 <!-- index:end -->

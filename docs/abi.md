@@ -1965,6 +1965,30 @@ Guest-visible details:
   child windows are still refused with ERROR_NOT_SUPPORTED until Task 26's
   child-window model lands.
 
+## M9 window properties (D366, D378)
+
+M9 Task 26 appends operation **96** to the window bridge (call 83,
+`nt_types::window::PROP`): `[hwnd, selector, name, a, b]`, the name a
+NUL-terminated UTF-16 string or an atom (at most 0xFFFF). Selectors
+(`nt_types::window::prop`): 0 GetProp (the value), 1 SetProp (`[value]`),
+2 RemoveProp (the value removed), 3 the list (`[out*, capacity]`: 16 bytes
+each, atom then value, newest first; the value is how many there are), 4 a
+string atom's name (`[buffer*, capacity]` units with a NUL; the value is
+its length).
+
+Guest-visible details:
+
+- **Names** are atoms of the process atom table the runtime keeps with the
+  windows (from 0xC000, case-insensitive, at most 255 characters); a string
+  that is no atom is ERROR_FILE_NOT_FOUND for GetProp and RemoveProp, an
+  empty one ERROR_INVALID_NAME, a NULL one ERROR_INVALID_PARAMETER for
+  SetProp and 0 without an error otherwise.
+- **The desktop window** has properties too; any thread of the process may
+  read and write any window's.
+- **ole32** keeps a registered drop target as the window's
+  `OleDropTargetInterface` property and needs OleInitialize in effect on
+  some thread of the process (E_OUTOFMEMORY otherwise, D378).
+
 ## M9 timer follow-up calls (D345, D346)
 
 Appended calls **139 `NtQueryTimer(TimerHandle, TimerInformationClass,

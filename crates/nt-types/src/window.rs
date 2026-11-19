@@ -234,7 +234,10 @@ pub const SET_PARENT: u32 = 93;
 pub const FOCUS: u32 = 94;
 /// `[hwnd, selector, a, b, c]`: the window tree ([`relation`] selectors).
 pub const RELATION: u32 = 95;
-pub const LAST: u32 = RELATION;
+/// `[hwnd, selector, name, a, b]`: window properties ([`prop`] selectors);
+/// `name` is a NUL-terminated UTF-16 string or an atom (at most 0xFFFF).
+pub const PROP: u32 = 96;
+pub const LAST: u32 = PROP;
 
 /// [`QUERY`] selectors.
 pub mod query {
@@ -325,6 +328,22 @@ pub mod relation {
     /// `[out*, capacity]`: the direct children in z-order (EnumChildWindows
     /// walks them); the value is how many there are.
     pub const CHILDREN: u64 = 7;
+}
+
+/// [`PROP`] selectors (D366).
+pub mod prop {
+    /// GetProp: the value.
+    pub const GET: u64 = 0;
+    /// `[value]`: SetProp.
+    pub const SET: u64 = 1;
+    /// RemoveProp: the value removed.
+    pub const REMOVE: u64 = 2;
+    /// `[out*, capacity]` (name unused): the properties, newest first, 16
+    /// bytes each (atom, value); the value is how many there are.
+    pub const LIST: u64 = 3;
+    /// `[buffer*, capacity]` (name: a string atom): the atom's name with a
+    /// NUL, at most `capacity` units; the value is its length.
+    pub const ATOM_NAME: u64 = 4;
 }
 
 /// [`TEXT`] selectors. The text is UTF-16; user32 converts for ANSI.

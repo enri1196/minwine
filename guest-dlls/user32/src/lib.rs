@@ -8,6 +8,7 @@ mod focus;
 mod geometry;
 mod imports;
 mod proc;
+mod props;
 mod ptr;
 mod state;
 

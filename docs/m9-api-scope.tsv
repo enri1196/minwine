@@ -18335,10 +18335,10 @@ user32.dll	EnumDisplaySettingsA	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-
 user32.dll	EnumDisplaySettingsExA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnumDisplaySettingsExW	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	EnumDisplaySettingsW	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
-user32.dll	EnumPropsA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	EnumPropsExA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	EnumPropsExW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	EnumPropsW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	EnumPropsA	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	EnumPropsExA	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	EnumPropsExW	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	EnumPropsW	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnumThreadWindows	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnumWindowStationsA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnumWindowStationsW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18503,8 +18503,8 @@ user32.dll	GetProcessDefaultLayout	later	later	missing	POST	post-M9	tier-default
 user32.dll	GetProcessDpiAwarenessInternal	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetProcessWindowStation	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetProgmanWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetPropA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetPropW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetPropA	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetPropW	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetQueueStatus	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	GetRawInputBuffer	later	later	missing	T28	M9-bounded	mouse-cursor-raw-input	mouse-raw
 user32.dll	GetRawInputData	later	later	missing	T28	M9-bounded	mouse-cursor-raw-input	mouse-raw
@@ -18824,8 +18824,8 @@ user32.dll	ReleaseDwmHitTestWaiters	later	later	missing	POST	post-M9	tier-defaul
 user32.dll	RemoveClipboardFormatListener	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RemoveInjectionDevice	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	RemoveMenu	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	RemovePropA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	RemovePropW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	RemovePropA	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	RemovePropW	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ReplyMessage	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	ResolveDesktopForWOW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ReuseDDElParam	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18908,8 +18908,8 @@ user32.dll	SetProcessLaunchForegroundPolicy	later	later	missing	POST	post-M9	tie
 user32.dll	SetProcessRestrictionExemption	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetProcessWindowStation	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetProgmanWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	SetPropA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	SetPropW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	SetPropA	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	SetPropW	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetRect	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetRectEmpty	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetScrollInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

@@ -106,9 +106,6 @@ static const struct {
     // Posted thread messages during waits: Task 23's (the probe's
     // fixture mode leaves them out).
     {"wait-posted", SKIP},
-    // Window properties: minwine's user32 has none yet; ole32 keeps the
-    // registration itself (D321).
-    {"ole-register-drag-prop ", SKIP},
     // Which STA is main in the probe's run.
     {"ole-initialize-type ", SKIP},
     {"ole-after-one-uninit ", HR},

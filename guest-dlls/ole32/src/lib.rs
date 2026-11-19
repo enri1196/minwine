@@ -77,6 +77,7 @@ pub extern "system" fn OleInitialize(reserved: u64) -> u32 {
         return r;
     }
     set_ole_count(ole_count() + 1);
+    OLE_PROCESS.fetch_add(1, Ordering::AcqRel);
     r
 }
 
@@ -88,6 +89,7 @@ pub extern "system" fn OleUninitialize() {
         return;
     }
     set_ole_count(n - 1);
+    OLE_PROCESS.fetch_sub(1, Ordering::AcqRel);
     k::CoUninitialize();
 }
 
@@ -155,10 +157,28 @@ pub extern "system" fn ReleaseStgMedium(m: u64) {
 
 // ------------------------------------------------------------ drag and drop
 
-const MAX_TARGETS: usize = 64;
+/// The window property holding a window's drop target, as on Windows
+/// (M9 Task 26, D373; run r3 dd-prop-droptarget).
+const fn ascii16<const N: usize>(s: &[u8; N]) -> [u16; N] {
+    let mut o = [0u16; N];
+    let mut i = 0;
+    while i < N {
+        o[i] = s[i] as u16;
+        i += 1;
+    }
+    o
+}
+static DROP_TARGET_PROP: [u16; 23] = ascii16(b"OleDropTargetInterface\0");
+
+fn prop_name() -> u64 {
+    DROP_TARGET_PROP.as_ptr() as u64
+}
+
+/// How many OleInitialize calls of the process's threads are in effect:
+/// RegisterDragDrop needs one somewhere in the process (D378).
+static OLE_PROCESS: AtomicU64 = AtomicU64::new(0);
+
 static LOCK: AtomicU64 = AtomicU64::new(0);
-static TARGET_HWND: [AtomicU64; MAX_TARGETS] = [const { AtomicU64::new(0) }; MAX_TARGETS];
-static TARGET_OBJ: [AtomicU64; MAX_TARGETS] = [const { AtomicU64::new(0) }; MAX_TARGETS];
 
 struct Guard;
 fn lock() -> Guard {
@@ -182,8 +202,9 @@ fn has_apartment() -> bool {
 }
 
 /// `HRESULT RegisterDragDrop(HWND hwnd, LPDROPTARGET pDropTarget)`: the
-/// target is kept (one reference), asked nothing (run r5). No drop is
-/// delivered before Task 26.
+/// target is kept (one reference), asked nothing (run r5), and stored as
+/// the window's `OleDropTargetInterface` property (D373). OLE must be
+/// initialized in the process: E_OUTOFMEMORY otherwise (D378).
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterDragDrop(hwnd: u64, target: u64) -> u32 {
     if !is_window(hwnd) {
@@ -195,16 +216,23 @@ pub extern "system" fn RegisterDragDrop(hwnd: u64, target: u64) -> u32 {
     if !has_apartment() {
         return hr::CO_E_NOTINITIALIZED;
     }
+    if OLE_PROCESS.load(Ordering::Acquire) == 0 {
+        return hr::E_OUTOFMEMORY;
+    }
     let _g = lock();
-    if (0..MAX_TARGETS).any(|i| TARGET_HWND[i].load(Ordering::Acquire) == hwnd) {
+    let e = k::GetLastError();
+    let held = k::GetPropW(hwnd, prop_name());
+    if held != 0 {
+        k::SetLastError(e);
         return hr::DRAGDROP_E_ALREADYREGISTERED;
     }
-    let Some(i) = (0..MAX_TARGETS).find(|&i| TARGET_HWND[i].load(Ordering::Acquire) == 0) else {
-        return hr::E_OUTOFMEMORY;
-    };
     ptr::call1(method(target, 1), target);
-    TARGET_OBJ[i].store(target, Ordering::Release);
-    TARGET_HWND[i].store(hwnd, Ordering::Release);
+    if k::SetPropW(hwnd, prop_name(), target) == 0 {
+        k::SetLastError(e);
+        release(target);
+        return hr::E_OUTOFMEMORY;
+    }
+    k::SetLastError(e);
     hr::S_OK
 }
 
@@ -216,14 +244,14 @@ pub extern "system" fn RevokeDragDrop(hwnd: u64) -> u32 {
     }
     let obj = {
         let _g = lock();
-        let Some(i) = (0..MAX_TARGETS).find(|&i| TARGET_HWND[i].load(Ordering::Acquire) == hwnd) else {
+        let e = k::GetLastError();
+        let obj = k::RemovePropW(hwnd, prop_name());
+        k::SetLastError(e);
+        if obj == 0 {
             return hr::DRAGDROP_E_NOTREGISTERED;
-        };
-        TARGET_HWND[i].store(0, Ordering::Release);
-        TARGET_OBJ[i].swap(0, Ordering::AcqRel)
+        }
+        obj
     };
-    if obj != 0 {
-        release(obj);
-    }
+    release(obj);
     hr::S_OK
 }

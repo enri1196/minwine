@@ -1,0 +1,134 @@
+//! Window properties (M9 Task 26, D366): GetProp, SetProp, RemoveProp and
+//! EnumProps(Ex), kept with the window by the host; names are the
+//! process's atoms, matched case-insensitively.
+
+use crate::proc::{self, Buf};
+use crate::{call, call_e, ptr};
+use nt_types::window::{self as op, prop};
+
+/// A name argument in UTF-16: an atom passes as it is; an ANSI string is
+/// converted (the buffer lives as long as the call needs it).
+fn wide_name(name: u64, ansi: bool) -> Option<(u64, Option<Buf>)> {
+    if !ansi || name <= 0xFFFF {
+        return Some((name, None));
+    }
+    let b = proc::a_to_w(name)?;
+    Some((b.0, Some(b)))
+}
+
+fn get(hwnd: u64, name: u64, ansi: bool) -> u64 {
+    let Some((n, _keep)) = wide_name(name, ansi) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    call(op::PROP, &[hwnd, prop::GET, n])
+}
+
+fn set(hwnd: u64, name: u64, value: u64, ansi: bool) -> u32 {
+    let Some((n, _keep)) = wide_name(name, ansi) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    call(op::PROP, &[hwnd, prop::SET, n, value]) as u32
+}
+
+fn remove(hwnd: u64, name: u64, ansi: bool) -> u64 {
+    let Some((n, _keep)) = wide_name(name, ansi) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    call(op::PROP, &[hwnd, prop::REMOVE, n])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPropW(hwnd: u64, name: u64) -> u64 {
+    get(hwnd, name, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPropA(hwnd: u64, name: u64) -> u64 {
+    get(hwnd, name, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetPropW(hwnd: u64, name: u64, value: u64) -> u32 {
+    set(hwnd, name, value, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetPropA(hwnd: u64, name: u64, value: u64) -> u32 {
+    set(hwnd, name, value, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RemovePropW(hwnd: u64, name: u64) -> u64 {
+    remove(hwnd, name, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RemovePropA(hwnd: u64, name: u64) -> u64 {
+    remove(hwnd, name, true)
+}
+
+/// The name EnumProps passes for atom `atom`: a string atom's name (UTF-16,
+/// or ANSI for the A forms) in a buffer, an integer atom as its value.
+fn enum_name(atom: u64, ansi: bool) -> Option<(u64, Option<Buf>)> {
+    if atom < 0xC000 {
+        return Some((atom, None));
+    }
+    let n = call_e(op::PROP, &[0, prop::ATOM_NAME, atom, 0, 0]).0;
+    let b = Buf::new(2 * (n + 1))?;
+    call_e(op::PROP, &[0, prop::ATOM_NAME, atom, b.0, n + 1]);
+    if !ansi {
+        return Some((b.0, Some(b)));
+    }
+    let a = proc::w_to_a(b.0)?;
+    Some((a.0, Some(a)))
+}
+
+/// EnumProps(Ex): each property, newest first, until the callback answers
+/// FALSE; the value is the callback's last answer, -1 with no properties
+/// (Windows' documentation).
+fn enum_props(hwnd: u64, f: u64, data: u64, ex: bool, ansi: bool) -> i32 {
+    let (n, e) = call_e(op::PROP, &[hwnd, prop::LIST, 0, 0, 0]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return -1;
+    }
+    if n == 0 {
+        return -1;
+    }
+    let Some(list) = Buf::new(16 * n) else { return -1 };
+    let got = call_e(op::PROP, &[hwnd, prop::LIST, 0, list.0, n]).0.min(n);
+    let mut last = -1;
+    for i in 0..got {
+        let atom = ptr::read_u64(list.0 + 16 * i);
+        let value = ptr::read_u64(list.0 + 16 * i + 8);
+        let Some((name, _keep)) = enum_name(atom, ansi) else { continue };
+        last = if ex { ptr::call4(f, hwnd, name, value, data) } else { ptr::call4(f, hwnd, name, value, 0) } as i32;
+        if last == 0 {
+            break;
+        }
+    }
+    last
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumPropsExW(hwnd: u64, f: u64, data: u64) -> i32 {
+    enum_props(hwnd, f, data, true, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumPropsExA(hwnd: u64, f: u64, data: u64) -> i32 {
+    enum_props(hwnd, f, data, true, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumPropsW(hwnd: u64, f: u64) -> i32 {
+    enum_props(hwnd, f, 0, false, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumPropsA(hwnd: u64, f: u64) -> i32 {
+    enum_props(hwnd, f, 0, false, true)
+}

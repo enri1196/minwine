@@ -2938,9 +2938,8 @@ static void family_ole(void) {
     dec(d.qi_calls);
     out("\n");
     obs_hr("ole-register-drag-twice", "", RegisterDragDrop(h, (IDropTarget *)&d.drop));
-    // Window properties are not in minwine's user32 yet (D321).
-    if (!fixture_mode)
-        obs_s("ole-register-drag-prop", "", GetPropW(h, L"OleDropTargetInterface") ? "set" : "none");
+    // The target is the window's OleDropTargetInterface property (D373).
+    obs_s("ole-register-drag-prop", "", GetPropW(h, L"OleDropTargetInterface") ? "set" : "none");
     obs_hr("ole-register-drag-null-hwnd", "", RegisterDragDrop(0, (IDropTarget *)&d.drop));
     obs_hr("ole-register-drag-null-target", "", RegisterDragDrop(h, 0));
     obs_hr("ole-revoke-drag", "", RevokeDragDrop(h));

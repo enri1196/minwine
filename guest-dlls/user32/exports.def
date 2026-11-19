@@ -34,6 +34,10 @@ EnumDisplayMonitors
 EnumDisplaySettingsA
 EnumDisplaySettingsExW
 EnumDisplaySettingsW
+EnumPropsA
+EnumPropsExA
+EnumPropsExW
+EnumPropsW
 EnumThreadWindows
 EnumWindows
 FillRect
@@ -64,6 +68,8 @@ GetMessageW
 GetMonitorInfoA
 GetMonitorInfoW
 GetParent
+GetPropA
+GetPropW
 GetQueueStatus
 GetSystemMetrics
 GetSystemMetricsForDpi
@@ -120,6 +126,8 @@ RegisterClassExW
 RegisterClassW
 ReleaseCapture
 ReleaseDC
+RemovePropA
+RemovePropW
 ReplyMessage
 ScreenToClient
 SendMessageA
@@ -141,6 +149,8 @@ SetForegroundWindow
 SetParent
 SetProcessDPIAware
 SetProcessDpiAwarenessContext
+SetPropA
+SetPropW
 SetThreadDpiAwarenessContext
 SetTimer
 SetWindowLongA

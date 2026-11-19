@@ -58,4 +58,7 @@ imports! { "minwine_combase", raw_combase;
 
 imports! { "minwine_user32", raw_user32;
     fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
+    fn GetPropW(hwnd: u64, name: u64) -> u64;
+    fn SetPropW(hwnd: u64, name: u64, value: u64) -> u32;
+    fn RemovePropW(hwnd: u64, name: u64) -> u64;
 }

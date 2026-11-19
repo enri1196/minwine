@@ -154,6 +154,8 @@ pub struct Window {
     pub last_popup: u64,
     /// The children in z-order, topmost first.
     pub children: Vec<u64>,
+    /// The window properties (atom, value), newest first (D366).
+    pub props: Vec<(u16, u64)>,
 }
 
 /// A window's show state.
@@ -378,6 +380,11 @@ pub struct Windows {
     /// WS_EX_TOPMOST windows above the others, owned windows above their
     /// owners.
     top: Vec<u64>,
+    /// The process's string atoms (D366: property names), `0xC000 + index`.
+    atoms: Vec<Vec<u16>>,
+    /// The desktop window's properties (any thread may set them, run r3
+    /// prop-set-desktop).
+    desktop_props: Vec<(u16, u64)>,
 }
 
 /// The first procedure handle; handles are `HANDLE_BASE | index`.
@@ -494,6 +501,7 @@ impl Windows {
             owner_window: 0,
             last_popup: 0,
             children: Vec::new(),
+            props: Vec::new(),
         };
         let i = self
             .windows
@@ -1014,6 +1022,119 @@ impl Windows {
     }
 }
 
+/// `ERROR_FILE_NOT_FOUND`, `ERROR_INVALID_NAME`.
+pub const FILE_NOT_FOUND: u32 = 2;
+pub const INVALID_NAME: u32 = 123;
+
+/// A property's name: a string or an atom (`MAKEINTATOM`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PropName {
+    Atom(u16),
+    Text(Vec<u16>),
+}
+
+fn fold(t: &[u16]) -> String {
+    String::from_utf16_lossy(t).to_uppercase()
+}
+
+/// M9 Task 26 (D366): the atom table and window properties.
+impl Windows {
+    /// The atom of string `t`, if it is one (case-insensitive).
+    pub fn find_atom(&self, t: &[u16]) -> Option<u16> {
+        let f = fold(t);
+        self.atoms.iter().position(|a| fold(a) == f).map(|i| 0xC000 + i as u16)
+    }
+
+    /// The atom of string `t`, added when new; at most 255 characters.
+    pub fn add_atom(&mut self, t: &[u16]) -> Result<u16> {
+        if let Some(a) = self.find_atom(t) {
+            return Ok(a);
+        }
+        if t.len() > 255 {
+            return Err(87);
+        }
+        if self.atoms.len() >= 0x3FFF {
+            return Err(8);
+        }
+        self.atoms.push(t.to_vec());
+        Ok(0xC000 + (self.atoms.len() - 1) as u16)
+    }
+
+    /// The name of string atom `a`.
+    pub fn atom_name(&self, a: u16) -> Option<&[u16]> {
+        a.checked_sub(0xC000).and_then(|i| self.atoms.get(i as usize)).map(Vec::as_slice)
+    }
+
+    /// The property list of `hwnd` (`desktop` names the desktop window).
+    fn props_mut(&mut self, hwnd: u64, desktop: u64) -> Result<&mut Vec<(u16, u64)>> {
+        if hwnd == desktop {
+            return Ok(&mut self.desktop_props);
+        }
+        let w = self.get_mut(hwnd)?;
+        Ok(&mut w.props)
+    }
+
+    /// The properties of `hwnd`, newest first.
+    pub fn props(&self, hwnd: u64, desktop: u64) -> Result<Vec<(u16, u64)>> {
+        if hwnd == desktop {
+            return Ok(self.desktop_props.clone());
+        }
+        Ok(self.get(hwnd)?.props.clone())
+    }
+
+    /// The atom a name has for GetProp and RemoveProp: `Ok(None)` when the
+    /// string is no atom (run r3 prop-get-missing: ERROR_FILE_NOT_FOUND,
+    /// the caller's choice to report).
+    fn lookup(&self, name: &PropName) -> Result<Option<u16>> {
+        match name {
+            PropName::Atom(a) => Ok(Some(*a)),
+            PropName::Text(t) if t.is_empty() => Err(INVALID_NAME),
+            PropName::Text(t) => Ok(self.find_atom(t)),
+        }
+    }
+
+    /// GetProp (D366, run r3 prop-*): the value, 0 when the window has no
+    /// such property; a string that is no atom is ERROR_FILE_NOT_FOUND.
+    pub fn get_prop(&self, hwnd: u64, desktop: u64, name: &PropName) -> Result<u64> {
+        let list = self.props(hwnd, desktop)?;
+        let Some(a) = self.lookup(name)? else { return Err(FILE_NOT_FOUND) };
+        Ok(list.iter().find(|(x, _)| *x == a).map_or(0, |(_, v)| *v))
+    }
+
+    /// SetProp: the value replaces an earlier one; 0 is a value.
+    pub fn set_prop(&mut self, hwnd: u64, desktop: u64, name: &PropName, value: u64) -> Result<()> {
+        if hwnd != desktop {
+            self.get(hwnd)?;
+        }
+        let a = match name {
+            PropName::Atom(0) => return Err(87),
+            PropName::Atom(a) => *a,
+            PropName::Text(t) if t.is_empty() => return Err(INVALID_NAME),
+            PropName::Text(t) => self.add_atom(t)?,
+        };
+        let list = self.props_mut(hwnd, desktop)?;
+        match list.iter_mut().find(|(x, _)| *x == a) {
+            Some(e) => e.1 = value,
+            None => list.insert(0, (a, value)),
+        }
+        Ok(())
+    }
+
+    /// RemoveProp: the value removed, 0 when there was none. The name's
+    /// atom stays (run r3 prop-get-after-remove: no error after).
+    pub fn remove_prop(&mut self, hwnd: u64, desktop: u64, name: &PropName) -> Result<u64> {
+        if hwnd != desktop {
+            self.get(hwnd)?;
+        }
+        let Some(a) = self.lookup(name)? else { return Err(FILE_NOT_FOUND) };
+        let list = self.props_mut(hwnd, desktop)?;
+        Ok(match list.iter().position(|(x, _)| *x == a) {
+            Some(i) => list.remove(i).1,
+            None => 0,
+        })
+    }
+}
+
 fn extra(b: &[u8], n: usize, width: usize) -> Result<u64> {
     let s = b.get(n..n.checked_add(width).ok_or(INVALID_INDEX)?).ok_or(INVALID_INDEX)?;
     let mut out = [0; 8];
@@ -1123,6 +1244,41 @@ mod tests {
         assert_eq!(w.text_for(1), vec![0]);
         assert_eq!(w.text_for(3), vec![b'H' as u16, b'e' as u16, 0]);
         assert_eq!(w.text_for(u64::MAX).len(), 6);
+    }
+    /// D366, run r3 prop-*: names, atoms, replacement, errors.
+    #[test]
+    fn properties_follow_run_r3() {
+        let mut s = Windows::default();
+        let a = s.register(class()).unwrap();
+        let h = s.reserve(a, CTX, 0, 0, 0, 16, 12).unwrap();
+        let t = |x: &str| PropName::Text(x.encode_utf16().collect());
+        const D: u64 = 0x1_0010;
+        assert_eq!(s.get_prop(h, D, &t("Name")), Err(FILE_NOT_FOUND));
+        s.set_prop(h, D, &t("Name"), 0x1234).unwrap();
+        assert_eq!(s.get_prop(h, D, &t("nAME")), Ok(0x1234));
+        s.set_prop(h, D, &t("NAME"), 0x5678).unwrap();
+        let atom = s.find_atom(&"name".encode_utf16().collect::<Vec<_>>()).unwrap();
+        assert!(atom >= 0xC000);
+        assert_eq!(s.get_prop(h, D, &PropName::Atom(atom)), Ok(0x5678));
+        s.set_prop(h, D, &PropName::Atom(9), 9).unwrap();
+        assert_eq!(s.get_prop(h, D, &PropName::Atom(9)), Ok(9));
+        s.set_prop(h, D, &t("Zero"), 0).unwrap();
+        assert_eq!(s.get_prop(h, D, &t("Zero")), Ok(0));
+        assert_eq!(s.get_prop(h, D, &t("")), Err(INVALID_NAME));
+        assert_eq!(s.set_prop(h, D, &t(""), 3), Err(INVALID_NAME));
+        assert_eq!(s.set_prop(h, D, &PropName::Atom(0), 3), Err(87));
+        assert_eq!(s.props(h, D).unwrap().len(), 3);
+        assert_eq!(s.remove_prop(h, D, &t("name")), Ok(0x5678));
+        assert_eq!(s.remove_prop(h, D, &t("Name")), Ok(0));
+        assert_eq!(s.get_prop(h, D, &t("Name")), Ok(0));
+        assert_eq!(s.set_prop(4, D, &t("Name"), 1), Err(INVALID_WINDOW));
+        assert_eq!(s.get_prop(4, D, &t("Name")), Err(INVALID_WINDOW));
+        s.set_prop(D, D, &t("M9FoDesk"), 1).unwrap();
+        assert_eq!(s.remove_prop(D, D, &t("M9FoDesk")), Ok(1));
+        let long: Vec<u16> = std::iter::repeat_n(b'x' as u16, 256).collect();
+        assert_eq!(s.set_prop(h, D, &PropName::Text(long), 1), Err(87));
+        s.release(h).unwrap();
+        assert_eq!(s.get_prop(h, D, &t("Zero")), Err(INVALID_WINDOW));
     }
     #[test]
     fn text_pointers_and_lengths() {

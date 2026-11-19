@@ -2720,7 +2720,7 @@ ole32.dll OleInitialize                                partial  tests=conformanc
 ole32.dll OleUninitialize                              partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D318, D321)
 ole32.dll OleRun                                       partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D318, D321)
 ole32.dll ReleaseStgMedium                             partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # GDI media left to Task 24 (D321)
-ole32.dll RegisterDragDrop                             partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # registration only; no drop is delivered before Task 26 (D321)
+ole32.dll RegisterDragDrop                             partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # the window's OleDropTargetInterface property, with OLE initialized in the process (D373, D378); no drop delivered yet
 ole32.dll RevokeDragDrop                               partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
 oleaut32.dll SysAllocString                            partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
 oleaut32.dll SysReAllocString                          partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
@@ -2902,6 +2902,16 @@ user32.dll EnumChildWindows                         partial  tests=nt_layer::foc
 user32.dll WindowFromPoint                          partial  tests=nt_layer::focus   # post-M9 row; this process's top-level windows (D366)
 user32.dll ChildWindowFromPoint                     partial  tests=nt_layer::focus   # post-M9 row; no child windows yet (Task 26)
 user32.dll ChildWindowFromPointEx                   partial  tests=nt_layer::focus   # post-M9 row; no child windows yet (Task 26)
+user32.dll GetPropW                                 tested   tests=nt_layer::windows
+user32.dll SetPropW                                 tested   tests=nt_layer::windows
+user32.dll RemovePropW                              tested   tests=nt_layer::windows
+user32.dll GetPropA                                 tested   tests=nt_layer::windows   # post-M9 row; the name converted from the ANSI code page
+user32.dll SetPropA                                 tested   tests=nt_layer::windows   # post-M9 row; the name converted from the ANSI code page
+user32.dll RemovePropA                              tested   tests=nt_layer::windows   # post-M9 row; the name converted from the ANSI code page
+user32.dll EnumPropsExW                             implemented   # post-M9 row; newest first (D378)
+user32.dll EnumPropsExA                             implemented   # post-M9 row; names in the ANSI code page
+user32.dll EnumPropsW                               implemented   # post-M9 row
+user32.dll EnumPropsA                               implemented   # post-M9 row
 
 # M9 Task 08 follow-up (D345, D346): the timer rows Task 08 left; rules from native timer probe runs r1-r4.
 ntdll.dll NtQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # TimerBasicInformation only; an unarmed timer's RemainingTime is minus the monotonic clock, Windows' minus its interrupt time (D345)

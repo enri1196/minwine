@@ -12,7 +12,7 @@ use crate::{Runtime, dispatch::lock, geometry::DESKTOP_HWND, vm::Host};
 use guest_mem::GuestMemoryExt;
 use nt_layer::focus::{Foreground, Step};
 use nt_layer::windows::Desktop;
-use nt_types::window::{self as op, focus as sel, record as rec, relation as rel};
+use nt_types::window::{self as op, focus as sel, prop, record as rec, relation as rel};
 use platform::video::Command as Video;
 
 type R = std::result::Result<u64, u32>;
@@ -38,6 +38,7 @@ impl<H: Host> Runtime<H> {
         match operation {
             op::FOCUS => Some(self.focus_op(a)),
             op::RELATION => Some(self.relation_op(a)),
+            op::PROP => Some(self.prop_op(a)),
             _ => None,
         }
     }
@@ -329,6 +330,63 @@ impl<H: Host> Runtime<H> {
             }
             rel::FROM_POINT => self.window_from_point(tid, a[2] as i32, a[3] as i32),
             rel::CHILD_FROM_POINT => self.child_from_point(tid, hwnd, a[2] as i32, a[3] as i32, a[4]),
+            _ => Err(INVALID_PARAMETER),
+        }
+    }
+
+    /// Window properties (D366): any thread of the process, the desktop
+    /// window's included.
+    fn prop_op(&self, a: [u64; 12]) -> R {
+        use nt_layer::windows::PropName;
+        let (hwnd, which, name) = (a[0], a[1], a[2]);
+        let name_of = || -> std::result::Result<Option<PropName>, u32> {
+            Ok(match name {
+                0 => None,
+                n if n <= 0xFFFF => Some(PropName::Atom(n as u16)),
+                n => Some(PropName::Text(nt_layer::windows::wide_units(&*self.mem, n)?)),
+            })
+        };
+        match which {
+            prop::GET => {
+                // A NULL name: 0, no error (run r3 prop-get-null-name).
+                let Some(n) = name_of()? else { return Ok(0) };
+                Ok(lock(&self.windows).windows.get_prop(hwnd, DESKTOP_HWND, &n)?)
+            }
+            prop::SET => {
+                let Some(n) = name_of()? else { return Err(INVALID_PARAMETER) };
+                lock(&self.windows).windows.set_prop(hwnd, DESKTOP_HWND, &n, a[3])?;
+                Ok(1)
+            }
+            prop::REMOVE => {
+                let Some(n) = name_of()? else { return Ok(0) };
+                Ok(lock(&self.windows).windows.remove_prop(hwnd, DESKTOP_HWND, &n)?)
+            }
+            prop::LIST => {
+                let list = lock(&self.windows).windows.props(hwnd, DESKTOP_HWND)?;
+                let n = list.len().min(a[4] as usize);
+                let b: Vec<u8> = list[..n]
+                    .iter()
+                    .flat_map(|(x, v)| u64::from(*x).to_le_bytes().into_iter().chain(v.to_le_bytes()))
+                    .collect();
+                if n > 0 {
+                    self.mem.write(a[3], &b).map_err(|_| BAD_POINTER)?;
+                }
+                Ok(list.len() as u64)
+            }
+            prop::ATOM_NAME => {
+                let ui = lock(&self.windows);
+                let t = ui.windows.atom_name(name as u16).ok_or(INVALID_PARAMETER)?.to_vec();
+                drop(ui);
+                let cap = a[4] as usize;
+                if cap == 0 {
+                    return Ok(t.len() as u64);
+                }
+                let k = t.len().min(cap - 1);
+                let mut b: Vec<u8> = t[..k].iter().flat_map(|u| u.to_le_bytes()).collect();
+                b.extend_from_slice(&[0, 0]);
+                self.mem.write(a[3], &b).map_err(|_| BAD_POINTER)?;
+                Ok(k as u64)
+            }
             _ => Err(INVALID_PARAMETER),
         }
     }
