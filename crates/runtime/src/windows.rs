@@ -113,6 +113,12 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
                 errors.extend(native_focus(ui, hwnd, now));
             }
             WindowEvent::Focus(_, false) => lost = true,
+            // Another client's selection (D368); this process's own echo
+            // changes nothing.
+            WindowEvent::Clipboard { own: false, mimes } => {
+                errors.extend(crate::clipboard::foreign_selection(ui, &mimes, now));
+            }
+            WindowEvent::Clipboard { own: true, .. } => {}
             WindowEvent::Close(hwnd) => {
                 let Ok(w) = ui.windows.get(hwnd) else { continue };
                 let tid = w.owner.tid;
@@ -170,6 +176,7 @@ impl<H: Host> Runtime<H> {
     /// its queue ends and sends to it are answered 0.
     pub(crate) fn shutdown_windows(&self) -> std::result::Result<(), GateResult> {
         let ctx = self.window_ctx();
+        crate::clipboard::abandon_render_wait(ctx.tid);
         let owned = lock(&self.windows).windows.owned_windows(ctx);
         for hwnd in owned {
             self.rollback_window(hwnd);
@@ -213,6 +220,8 @@ impl<H: Host> Runtime<H> {
         self.mem.write(at, &b).map_err(|_| Error::Win(998))
     }
     fn native_window(&self, command: Video) -> Result<()> {
+        // A render wait of the main thread on this thread ends (D368).
+        crate::clipboard::abandon_render_wait(self.tid());
         let creating = matches!(command, Video::Create { .. });
         let c = self.platform.get().ok_or(50u32)?;
         let pending = c.submit(c.generation(), Command::Window(command)).map_err(|_| 8u32)?;
@@ -237,6 +246,11 @@ impl<H: Host> Runtime<H> {
     /// Native events reach the queues as the platform delivers them, so a
     /// waiting GetMessage wakes without polling.
     fn install_waker(&self, c: &platform::service::Client) {
+        // Other clients read the clipboard through this provider (D368).
+        let clock = self.time();
+        platform::video::set_clipboard_provider(crate::clipboard::provider(self.windows.clone(), move || {
+            clock.interrupt_time() / 10_000
+        }));
         let windows = self.windows.clone();
         let frames = self.frames.clone();
         let client = c.clone();

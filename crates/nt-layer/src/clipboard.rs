@@ -29,6 +29,8 @@ pub enum Data {
     /// Made from the text format at its first request (CloseClipboard
     /// adds it); `Some` once made.
     Synth(Option<u64>),
+    /// Another Wayland client's selection, read on request (5b).
+    Foreign,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +49,9 @@ pub enum Get {
     /// Convert text format `from` (handle `source`) into the format asked
     /// and store the result ([`Clipboard::store_synth`]).
     Convert { from: u32, source: u64 },
+    /// Read format `format` from another client's selection
+    /// ([`Clipboard::mime_of_foreign`]), store it, then ask again.
+    Fetch { format: u32 },
 }
 
 /// The process clipboard.
@@ -67,7 +72,21 @@ pub struct Clipboard {
     /// Registered names (RegisterClipboardFormat, RegisterWindowMessage),
     /// atoms from 0xC000, compared case-insensitively.
     names: Vec<Vec<u16>>,
+    /// Another client's selection: its MIME types (D368).
+    foreign: Vec<String>,
+    /// What this process offers other clients: per format, its bytes
+    /// (UTF-16 for CF_UNICODETEXT) or `None` for a delayed format; made by
+    /// user32 before a CloseClipboard that changed the clipboard.
+    pub snapshot: Vec<(u32, Option<Vec<u8>>)>,
+    /// Handles another client's selection released, for user32 to free at
+    /// its next OpenClipboard (only a guest thread may).
+    pub orphans: Vec<u64>,
 }
+
+/// The MIME types text is offered as (D368).
+pub const TEXT_MIMES: [&str; 3] = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"];
+/// The MIME type of other formats between minwine processes.
+pub const MINWINE_MIME: &str = "application/x-minwine-clipboard;format=";
 
 fn fold(t: &[u16]) -> String {
     String::from_utf16_lossy(t).to_uppercase()
@@ -125,6 +144,7 @@ impl Clipboard {
         let prev = self.owner;
         self.owner = self.opener.map_or(0, |(_, w)| w);
         let free = self.take_all();
+        self.foreign.clear();
         self.seq = self.seq.wrapping_add(1);
         self.changed = true;
         Ok((prev, free))
@@ -218,6 +238,8 @@ impl Clipboard {
         let e = *self.entry(format).ok_or(NOT_FOUND)?;
         match e.data {
             Data::Handle(h) => Ok(Get::Handle(h)),
+            Data::Foreign if rendered => Ok(Get::Handle(0)),
+            Data::Foreign => Ok(Get::Fetch { format }),
             Data::Delayed if rendered || self.owner == 0 => Ok(Get::Handle(0)),
             Data::Delayed => {
                 self.rendering = Some(format);
@@ -228,6 +250,7 @@ impl Clipboard {
                 let from = self.text_source().ok_or(NOT_FOUND)?;
                 match self.entry(from).map(|e| e.data) {
                     Some(Data::Handle(source)) if from != CF_LOCALE => Ok(Get::Convert { from, source }),
+                    Some(Data::Foreign) if !rendered => Ok(Get::Fetch { format: from }),
                     // A delayed source renders once for its synthesized
                     // formats (D368).
                     Some(Data::Delayed) if !rendered && self.owner != 0 => {
@@ -240,6 +263,11 @@ impl Clipboard {
         }
     }
 
+    /// A render for another client begins (D368).
+    pub fn render_begin(&mut self, format: u32) {
+        self.rendering = Some(format);
+    }
+
     /// The render asked for is over.
     pub fn render_done(&mut self) {
         self.rendering = None;
@@ -250,6 +278,16 @@ impl Clipboard {
         if let Some(e) = self.formats.iter_mut().find(|e| e.format == format) {
             e.data = Data::Synth(Some(handle));
         }
+    }
+
+    /// Has the opener changed the clipboard since it opened it?
+    pub fn changed(&self, tid: u32) -> bool {
+        self.opened_by(tid).is_ok() && self.changed
+    }
+
+    /// A format's data as it is, for the snapshot (no rendering).
+    pub fn peek(&self, format: u32) -> Option<Data> {
+        self.entry(format).map(|e| e.data)
     }
 
     /// IsClipboardFormatAvailable (no need to open).
@@ -350,6 +388,115 @@ impl Clipboard {
             return None;
         }
         (self.viewer != 0).then_some(self.viewer)
+    }
+
+    // ------------------------------------------------------------ other clients (D368)
+
+    /// A format's name in the minwine MIME type: a registered name, or
+    /// `CF_<n>` for a predefined format.
+    fn format_label(&self, format: u32) -> String {
+        match self.format_name(format) {
+            Ok(n) => String::from_utf16_lossy(n),
+            Err(_) => format!("CF_{format}"),
+        }
+    }
+
+    /// The MIME types format `format` is offered as.
+    pub fn mimes_of(&self, format: u32) -> Vec<String> {
+        if format == CF_UNICODETEXT {
+            return TEXT_MIMES.iter().map(|m| (*m).to_string()).collect();
+        }
+        vec![format!("{MINWINE_MIME}{}", self.format_label(format))]
+    }
+
+    /// The format a MIME type maps to: text is CF_UNICODETEXT, the minwine
+    /// type its format (registering a name it carries).
+    pub fn format_of_mime(&mut self, mime: &str) -> Option<u32> {
+        if TEXT_MIMES.contains(&mime) {
+            return Some(CF_UNICODETEXT);
+        }
+        let label = mime.strip_prefix(MINWINE_MIME)?;
+        if let Some(n) = label.strip_prefix("CF_") {
+            return n.parse().ok().filter(|n| *n != 0 && *n < 0xC000);
+        }
+        let name: Vec<u16> = label.encode_utf16().collect();
+        self.register(&name).ok().filter(|f| *f != 0)
+    }
+
+    /// The MIME type to read format `format` of the foreign selection with.
+    pub fn mime_of_foreign(&self, format: u32) -> Option<String> {
+        self.foreign
+            .iter()
+            .find(|m| {
+                if format == CF_UNICODETEXT {
+                    TEXT_MIMES.contains(&m.as_str())
+                } else {
+                    m.strip_prefix(MINWINE_MIME).is_some_and(|l| l == self.format_label(format))
+                }
+            })
+            .cloned()
+    }
+
+    /// Another client took the selection (SDL's clipboard update): the
+    /// process owns nothing; the offered types become formats (text with
+    /// its synthesized formats). The previous owner (WM_DESTROYCLIPBOARD)
+    /// and the handles to free.
+    pub fn take_foreign(&mut self, mimes: &[String]) -> (u64, Vec<u64>) {
+        let prev = self.owner;
+        self.owner = 0;
+        let free = self.take_all();
+        self.snapshot.clear();
+        self.foreign = mimes.to_vec();
+        let mut seen = Vec::new();
+        for m in mimes {
+            if let Some(f) = self.format_of_mime(m)
+                && !seen.contains(&f)
+            {
+                seen.push(f);
+                self.formats.push(Entry { format: f, data: Data::Foreign });
+            }
+        }
+        self.add_synthesized();
+        self.seq = self.seq.wrapping_add(1);
+        (prev, free)
+    }
+
+    /// A foreign format read and stored by user32 (the clipboard's handle).
+    pub fn store_fetched(&mut self, format: u32, handle: u64) {
+        if let Some(e) = self.formats.iter_mut().find(|e| e.format == format) {
+            e.data = Data::Handle(handle);
+        }
+    }
+
+    /// What CloseClipboard offers other clients: the MIME types of the
+    /// snapshot's formats.
+    pub fn offer(&self) -> Vec<String> {
+        let mut v: Vec<String> = Vec::new();
+        for (f, _) in &self.snapshot {
+            for m in self.mimes_of(*f) {
+                if !v.contains(&m) {
+                    v.push(m);
+                }
+            }
+        }
+        v
+    }
+
+    /// A peer reads `mime` from this process's offer: the format and, if
+    /// rendered, its bytes as the type carries them (text as UTF-8 without
+    /// its NUL).
+    pub fn serve(&self, mime: &str) -> Option<(u32, Option<Vec<u8>>)> {
+        let (f, bytes) = self.snapshot.iter().find(|(f, _)| self.mimes_of(*f).iter().any(|m| m == mime))?;
+        let out = bytes.as_ref().map(|b| {
+            if *f == CF_UNICODETEXT {
+                let units: Vec<u16> =
+                    b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect();
+                String::from_utf16_lossy(&units).into_bytes()
+            } else {
+                b.clone()
+            }
+        });
+        Some((*f, out))
     }
 
     // ------------------------------------------------------------ registered formats
@@ -496,6 +643,28 @@ mod tests {
         assert_eq!(c.add_listener(W), Err(INVALID_PARAMETER));
         assert_eq!(c.remove_listener(W), Ok(()));
         assert_eq!(c.remove_listener(W), Err(INVALID_PARAMETER));
+        // Other clients (D368): text offers and a minwine format.
+        assert_eq!(c.mimes_of(13).len(), 3);
+        let m = c.mimes_of(a);
+        assert_eq!(m, vec![format!("{MINWINE_MIME}M9FocusProbe Format")]);
+        assert_eq!(c.format_of_mime(&m[0]), Some(a));
+        assert_eq!(c.format_of_mime("application/x-minwine-clipboard;format=CF_2"), Some(2));
+        assert_eq!(c.format_of_mime("image/png"), None);
+        let (prev, _) = c.take_foreign(&["text/plain;charset=utf-8".into(), "image/png".into()]);
+        assert_eq!(prev, 0);
+        assert!(c.available(13) && c.available(1) && c.available(16));
+        c.open(T, 0).unwrap();
+        assert_eq!(c.get(T, 13, false), Ok(Get::Fetch { format: 13 }));
+        assert_eq!(c.get(T, 1, false), Ok(Get::Fetch { format: 13 }));
+        assert_eq!(c.mime_of_foreign(13).as_deref(), Some("text/plain;charset=utf-8"));
+        c.store_fetched(13, 0x700);
+        assert_eq!(c.get(T, 1, false), Ok(Get::Convert { from: 13, source: 0x700 }));
+        c.close(T).unwrap();
+        // The process's own offer: text as UTF-8 without its NUL.
+        c.snapshot = vec![(13, Some(vec![b'h', 0, b'i', 0, 0, 0])), (a, None)];
+        assert_eq!(c.offer().len(), 4);
+        assert_eq!(c.serve("text/plain"), Some((13, Some(b"hi".to_vec()))));
+        assert_eq!(c.serve(&m[0]), Some((a, None)));
         assert_eq!(c.set_viewer(W), 0);
         assert_eq!(c.change_chain(W, 0), None, "the only viewer: nothing sent");
         assert_eq!(c.viewer, 0);

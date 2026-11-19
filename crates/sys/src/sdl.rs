@@ -432,6 +432,51 @@ impl Owner {
         }
     }
 
+    /// Offer the selection with these MIME types (M9 Task 26, D368). SDL
+    /// asks the clipboard provider for the bytes on this thread when a peer
+    /// reads; the provider answers from a snapshot and never runs guest code.
+    pub fn offer_clipboard(&mut self, mimes: &[String]) -> Result<(), String> {
+        let mimes: Vec<std::ffi::CString> =
+            mimes.iter().filter_map(|m| std::ffi::CString::new(m.as_str()).ok()).collect();
+        let ptrs: Vec<*const std::ffi::c_char> = mimes.iter().map(|m| m.as_ptr()).collect();
+        let offer = Box::into_raw(Box::new(Offer { _mimes: mimes, last: Vec::new() }));
+        // SAFETY: the callbacks match SDL's types; `offer` stays alive until
+        // SDL calls the cleanup callback (or the call fails, below); the MIME
+        // strings are copied by SDL.
+        let ok = unsafe {
+            sdl3_sys::clipboard::SDL_SetClipboardData(
+                Some(clipboard_data),
+                Some(clipboard_cleanup),
+                offer.cast(),
+                ptrs.as_ptr(),
+                ptrs.len(),
+            )
+        };
+        if !ok {
+            // SAFETY: SDL did not take `offer`.
+            drop(unsafe { Box::from_raw(offer) });
+            return Err(last_error());
+        }
+        Ok(())
+    }
+
+    /// Another client's selection for `mime` (SDL reads the peer's pipe,
+    /// bounded by its own timeout).
+    pub fn clipboard_data(&mut self, mime: &str) -> Result<Vec<u8>, String> {
+        let m = std::ffi::CString::new(mime).map_err(|_| "NUL in MIME type")?;
+        let mut size = 0usize;
+        // SAFETY: a valid C string and size pointer; current owner.
+        let p = unsafe { sdl3_sys::clipboard::SDL_GetClipboardData(m.as_ptr(), &mut size) };
+        if p.is_null() {
+            return Err(last_error());
+        }
+        // SAFETY: SDL returned `size` readable bytes it allocated.
+        let v = unsafe { std::slice::from_raw_parts(p.cast::<u8>(), size) }.to_vec();
+        // SAFETY: memory SDL allocated for the caller.
+        unsafe { sdl3_sys::stdinc::SDL_free(p) };
+        Ok(v)
+    }
+
     /// Window `id`'s title (a window's text, D344); text after a NUL is
     /// left out.
     pub fn set_title(&mut self, id: u64, title: &str) -> Result<(), String> {
@@ -596,6 +641,24 @@ impl Owner {
                     displays = true;
                     continue;
                 }
+                if kind == SDL_EVENT_CLIPBOARD_UPDATE.0 {
+                    // SAFETY: the type above identifies an SDL_ClipboardEvent.
+                    let c = unsafe { event.clipboard };
+                    let mut mimes = Vec::new();
+                    for i in 0..c.num_mime_types.max(0) as usize {
+                        // SAFETY: SDL gives an array of num_mime_types
+                        // entries, alive until the next event poll.
+                        let at = unsafe { c.mime_types.add(i) };
+                        // SAFETY: `at` is inside that array.
+                        let m = unsafe { *at };
+                        if !m.is_null() {
+                            // SAFETY: a NUL-terminated string from SDL.
+                            mimes.push(unsafe { std::ffi::CStr::from_ptr(m) }.to_string_lossy().into_owned());
+                        }
+                    }
+                    self.events.push(WindowEvent::Clipboard { own: c.owner, mimes });
+                    continue;
+                }
                 if kind == SDL_EVENT_WINDOW_CLOSE_REQUESTED.0
                     || kind == SDL_EVENT_WINDOW_EXPOSED.0
                     || kind == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.0
@@ -680,6 +743,60 @@ impl Drop for Owner {
     }
 }
 
+/// Answers a peer's read of this process's selection: the bytes for a MIME
+/// type, from the runtime's snapshot (M9 Task 26, D368).
+pub type ClipboardProvider = std::sync::Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
+
+static CLIPBOARD_PROVIDER: std::sync::Mutex<Option<ClipboardProvider>> = std::sync::Mutex::new(None);
+
+/// Install the process's clipboard provider.
+pub fn set_clipboard_provider(p: ClipboardProvider) {
+    *CLIPBOARD_PROVIDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(p);
+}
+
+/// One offer's state: its MIME strings and the last answer, which SDL
+/// reads until the next callback or the cleanup.
+struct Offer {
+    _mimes: Vec<std::ffi::CString>,
+    last: Vec<u8>,
+}
+
+unsafe extern "C" fn clipboard_data(
+    userdata: *mut std::ffi::c_void,
+    mime: *const std::ffi::c_char,
+    size: *mut usize,
+) -> *const std::ffi::c_void {
+    // SAFETY: `userdata` is the Offer given to SDL_SetClipboardData, alive
+    // until the cleanup; SDL calls this on the owner thread only.
+    let offer = unsafe { &mut *userdata.cast::<Offer>() };
+    let mime = if mime.is_null() {
+        String::new()
+    } else {
+        // SAFETY: SDL passes a valid NUL-terminated C string.
+        unsafe { std::ffi::CStr::from_ptr(mime) }.to_string_lossy().into_owned()
+    };
+    let provider = CLIPBOARD_PROVIDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let bytes = provider.and_then(|p| p(&mime));
+    match bytes {
+        Some(v) => {
+            offer.last = v;
+            // SAFETY: SDL's out pointer.
+            unsafe { *size = offer.last.len() };
+            offer.last.as_ptr().cast()
+        }
+        None => {
+            // SAFETY: SDL's out pointer.
+            unsafe { *size = 0 };
+            std::ptr::null()
+        }
+    }
+}
+
+unsafe extern "C" fn clipboard_cleanup(userdata: *mut std::ffi::c_void) {
+    // SAFETY: the Offer boxed in offer_clipboard; SDL calls this once.
+    drop(unsafe { Box::from_raw(userdata.cast::<Offer>()) });
+}
+
 /// Owned platform input; never contains an SDL or Wayland address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WindowEvent {
@@ -699,6 +816,12 @@ pub enum WindowEvent {
     /// The window got (true) or lost the keyboard focus (`wl_keyboard`
     /// enter and leave, M9 Task 26, D367).
     Focus(u64, bool),
+    /// The selection changed (M9 Task 26, D368): `own` when this process
+    /// set it, and the MIME types it offers.
+    Clipboard {
+        own: bool,
+        mimes: Vec<String>,
+    },
 }
 
 /// One display as SDL describes it (owned, no SDL pointer).

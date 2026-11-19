@@ -1,17 +1,147 @@
-//! The clipboard (M9 Task 26, D368) behind the private window bridge. The
-//! state and its rules are nt-layer's (`Desktop::clipboard`); the guest
-//! HGLOBALs stay the program's, user32 frees and converts them.
+//! The clipboard (M9 Task 26, D368, D382) behind the private window
+//! bridge. The state and its rules are nt-layer's (`Desktop::clipboard`);
+//! the guest HGLOBALs stay the program's, user32 frees and converts them.
+//! Other Wayland clients see the clipboard through SDL: a change is offered
+//! with the snapshot user32 made, SDL asks [`provider`] for the bytes on
+//! the main thread, and another client's selection is read on request.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
-use nt_layer::clipboard::Get;
+use guest_mem::GuestMemoryExt;
+use nt_layer::clipboard::{Data, Get};
 use nt_layer::messages::Message;
-use nt_types::window::clipboard as sel;
+use nt_layer::windows::Desktop;
+use nt_types::window::{clipboard as sel, private};
+use platform::video::Command as Video;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 type R = std::result::Result<u64, u32>;
 
 const BAD_POINTER: u32 = 998;
 const INVALID_PARAMETER: u32 = 87;
 const WM_CLIPBOARDUPDATE: u32 = 0x31D;
+const WM_DESTROYCLIPBOARD: u32 = 0x307;
+const WM_DRAWCLIPBOARD: u32 = 0x308;
+
+/// The longest a peer's read of a delayed format waits for its owner's
+/// render on the main thread (D368).
+const RENDER_WAIT: Duration = Duration::from_millis(1000);
+
+/// The one render wait the main thread may be in (D368): the owner thread
+/// it waits for, and how it ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wait {
+    Idle,
+    Waiting(u32),
+    Stored,
+    Failed,
+}
+
+static RENDER: (Mutex<Wait>, Condvar) = (Mutex::new(Wait::Idle), Condvar::new());
+
+fn finish_wait(tid: Option<u32>, end: Wait) {
+    let mut w = RENDER.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Wait::Waiting(t) = *w
+        && tid.is_none_or(|x| x == t)
+    {
+        *w = end;
+        RENDER.1.notify_all();
+    }
+}
+
+/// Thread `tid` submits platform work or ends: a render wait on it is
+/// abandoned at once, so the main thread never waits for a thread that
+/// waits for the main thread (D368).
+pub(crate) fn abandon_render_wait(tid: u32) {
+    finish_wait(Some(tid), Wait::Failed);
+}
+
+/// Bytes a thread read from another client's selection, until it copies
+/// them.
+static FETCHED: Mutex<Vec<(u32, Vec<u8>)>> = Mutex::new(Vec::new());
+
+/// The provider SDL asks when a peer reads this process's selection, on
+/// the main thread: rendered formats come from the snapshot; a delayed
+/// format is rendered by its owner's thread, waited for once and at most
+/// [`RENDER_WAIT`], never by calling guest code here (D368).
+pub(crate) fn provider(
+    windows: Arc<Mutex<Desktop>>,
+    now: impl Fn() -> u64 + Send + Sync + 'static,
+) -> platform::video::ClipboardProvider {
+    Arc::new(move |mime: &str| {
+        let (format, owner, tid) = {
+            let ui = lock(&windows);
+            let (f, bytes) = ui.clipboard.serve(mime)?;
+            if bytes.is_some() {
+                return bytes;
+            }
+            let owner = ui.clipboard.owner;
+            (f, owner, ui.windows.get(owner).ok()?.owner.tid)
+        };
+        {
+            let mut w = RENDER.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *w != Wait::Idle {
+                return None;
+            }
+            *w = Wait::Waiting(tid);
+        }
+        crate::geometry::queue_private(&mut lock(&windows), owner, private::CLIP_RENDER, u64::from(format), 0, now());
+        let end = {
+            let w = RENDER.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (mut w, _) = RENDER
+                .1
+                .wait_timeout_while(w, RENDER_WAIT, |w| matches!(w, Wait::Waiting(_)))
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            std::mem::replace(&mut *w, Wait::Idle)
+        };
+        if end != Wait::Stored {
+            eprintln!("minwine: clipboard render of format {format:#x} for another client gave no data ({end:?})");
+            return None;
+        }
+        lock(&windows).clipboard.serve(mime).and_then(|(_, b)| b)
+    })
+}
+
+/// The listeners are posted WM_CLIPBOARDUPDATE.
+fn post_update(ui: &mut Desktop, now: u64) {
+    let listeners = ui.clipboard.listeners.clone();
+    for h in listeners {
+        if let Ok(w) = ui.windows.get(h) {
+            let t = w.owner.tid;
+            let m = Message { hwnd: h, message: WM_CLIPBOARDUPDATE, time: now as u32, ..Message::default() };
+            let _ = ui.queues.post(t, m, now);
+        }
+    }
+}
+
+/// Another client took the selection (SDL's clipboard update, D368): the
+/// previous owner gets WM_DESTROYCLIPBOARD, the listeners and the viewer
+/// head are told, and the handles it released wait for user32 to free them.
+///
+/// An update with no types is what a client sees when it loses the
+/// keyboard focus (Wayland shows the selection to the focused client only):
+/// the clipboard keeps the last offer it saw (D368), and the restriction is
+/// reported once (D376). The report, if any, for the caller to log.
+pub(crate) fn foreign_selection(ui: &mut Desktop, mimes: &[String], now: u64) -> Option<String> {
+    if mimes.is_empty() {
+        return ui.input.note_restriction("clipboard-unfocused").then(|| {
+            "restriction clipboard-unfocused absent (protocol): the selection is shown to the focused client \
+             only; the clipboard keeps the last offer seen"
+                .to_string()
+        });
+    }
+    let (prev, free) = ui.clipboard.take_foreign(mimes);
+    ui.clipboard.orphans.extend(free);
+    if prev != 0 {
+        crate::geometry::queue_private(ui, prev, WM_DESTROYCLIPBOARD, 0, 0, now);
+    }
+    post_update(ui, now);
+    let viewer = ui.clipboard.viewer;
+    if viewer != 0 {
+        crate::geometry::queue_private(ui, viewer, WM_DRAWCLIPBOARD, 0, 0, now);
+    }
+    None
+}
 
 impl<H: Host> Runtime<H> {
     fn write_u64s(&self, at: u64, v: &[u64]) -> std::result::Result<(), u32> {
@@ -39,17 +169,19 @@ impl<H: Host> Runtime<H> {
                 }
                 // A change: the listeners are posted WM_CLIPBOARDUPDATE
                 // (r3 cb-listener-change-trace W.cbupdate); the viewer head
-                // gets WM_DRAWCLIPBOARD from user32.
-                let listeners = ui.clipboard.listeners.clone();
-                for h in listeners {
-                    if let Ok(w) = ui.windows.get(h) {
-                        let t = w.owner.tid;
-                        let m =
-                            Message { hwnd: h, message: WM_CLIPBOARDUPDATE, time: now as u32, ..Message::default() };
-                        let _ = ui.queues.post(t, m, now);
+                // gets WM_DRAWCLIPBOARD from user32; other clients are
+                // offered the snapshot user32 made (D368).
+                post_update(&mut ui, now);
+                let viewer = ui.clipboard.viewer;
+                let offer = ui.clipboard.offer();
+                drop(ui);
+                if !offer.is_empty() {
+                    abandon_render_wait(tid);
+                    if !self.video(Video::ClipboardOffer { mimes: offer }) {
+                        self.log("clipboard: the selection could not be offered to other clients");
                     }
                 }
-                Ok(ui.clipboard.viewer)
+                Ok(viewer)
             }
             sel::EMPTY => {
                 let (buf, cap) = (a[1], a[2] as usize);
@@ -79,8 +211,13 @@ impl<H: Host> Runtime<H> {
                     Get::Handle(h) => [1, h, 0],
                     Get::Render { owner, format } => [2, owner, u64::from(format)],
                     Get::Convert { from, source } => [3, u64::from(from), source],
+                    Get::Fetch { format } => [4, u64::from(format), 0],
                 };
                 self.write_u64s(record, &v)?;
+                Ok(1)
+            }
+            sel::RENDER_BEGIN => {
+                lock(&self.windows).clipboard.render_begin(a[1] as u32);
                 Ok(1)
             }
             sel::RENDER_DONE => {
@@ -140,7 +277,97 @@ impl<H: Host> Runtime<H> {
                 Ok(1)
             }
             sel::VIEWER => Ok(lock(&self.windows).clipboard.viewer),
+            sel::CHANGED => Ok(u64::from(lock(&self.windows).clipboard.changed(tid))),
+            sel::PEEK => {
+                let d = lock(&self.windows).clipboard.peek(a[1] as u32);
+                let v = match d {
+                    Some(Data::Handle(h)) => [1, h],
+                    Some(Data::Delayed) => [2, 0],
+                    _ => [0, 0],
+                };
+                self.write_u64s(a[2], &v)?;
+                Ok(1)
+            }
+            sel::SNAPSHOT_RESET => {
+                lock(&self.windows).clipboard.snapshot.clear();
+                Ok(1)
+            }
+            sel::SNAPSHOT_ADD => {
+                let (format, at, len, delayed) = (a[1] as u32, a[2], a[3] as usize, a[4] != 0);
+                let bytes = if delayed {
+                    None
+                } else {
+                    Some(self.mem.read_vec(at, len.min(64 << 20)).map_err(|_| BAD_POINTER)?)
+                };
+                let mut ui = lock(&self.windows);
+                let snap = &mut ui.clipboard.snapshot;
+                match snap.iter_mut().find(|(f, _)| *f == format) {
+                    Some(e) => e.1 = bytes,
+                    None => snap.push((format, bytes)),
+                }
+                Ok(1)
+            }
+            sel::NATIVE_RENDERED => {
+                finish_wait(Some(tid), if a[2] != 0 { Wait::Stored } else { Wait::Failed });
+                Ok(1)
+            }
+            sel::FETCH => self.fetch(tid, a[1] as u32),
+            sel::FETCH_COPY => {
+                let data = {
+                    let mut f = FETCHED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let i = f.iter().position(|(t, _)| *t == tid).ok_or(INVALID_PARAMETER)?;
+                    f.remove(i).1
+                };
+                self.mem.write(a[1], &data).map_err(|_| BAD_POINTER)?;
+                Ok(1)
+            }
+            sel::STORE_FETCHED => {
+                lock(&self.windows).clipboard.store_fetched(a[1] as u32, a[2]);
+                Ok(1)
+            }
+            sel::ORPHANS => {
+                let (buf, cap) = (a[1], a[2] as usize);
+                let v: Vec<u64> = {
+                    let mut ui = lock(&self.windows);
+                    let n = ui.clipboard.orphans.len().min(cap);
+                    ui.clipboard.orphans.drain(..n).collect()
+                };
+                if !v.is_empty() {
+                    self.write_u64s(buf, &v)?;
+                }
+                Ok(v.len() as u64)
+            }
             _ => Err(INVALID_PARAMETER),
         }
+    }
+
+    /// Read a format of another client's selection (D368): the platform
+    /// owner asks SDL, which reads the peer's pipe; this thread waits. Text
+    /// arrives as UTF-8 and is kept as UTF-16 with a NUL. The size.
+    fn fetch(&self, tid: u32, format: u32) -> R {
+        let mime = lock(&self.windows).clipboard.mime_of_foreign(format).ok_or(nt_layer::clipboard::NOT_FOUND)?;
+        abandon_render_wait(tid);
+        let c = self.platform.get().ok_or(nt_layer::clipboard::NOT_FOUND)?;
+        let cmd = platform::service::Command::Window(Video::ClipboardGet { mime: mime.clone() });
+        let pending = c.submit(c.generation(), cmd).map_err(|_| 8u32)?;
+        let bytes = match crate::dispatch::blocked(|| pending.wait(Duration::from_secs(10))) {
+            Ok(done) => done.payload,
+            Err(e) => {
+                self.log(&format!("clipboard: reading {mime} from another client: {e:?}"));
+                Vec::new()
+            }
+        };
+        let data = if format == nt_layer::clipboard::CF_UNICODETEXT {
+            let mut b: Vec<u8> = String::from_utf8_lossy(&bytes).encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+            b.extend_from_slice(&[0, 0]);
+            b
+        } else {
+            bytes
+        };
+        let n = data.len();
+        let mut f = FETCHED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        f.retain(|(t, _)| *t != tid);
+        f.push((tid, data));
+        Ok(n as u64)
     }
 }

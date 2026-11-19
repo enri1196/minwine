@@ -442,6 +442,8 @@ struct Native {
 impl<H: Host> Runtime<H> {
     /// One SDL command; false without a platform or on its failure.
     pub(crate) fn video(&self, command: Video) -> bool {
+        // A render wait of the main thread on this thread ends (D368).
+        crate::clipboard::abandon_render_wait(self.tid());
         let Some(c) = self.platform.get() else { return false };
         let Ok(p) = c.submit(c.generation(), platform::service::Command::Window(command)) else { return false };
         blocked(|| p.wait(Duration::from_secs(10))).is_ok()

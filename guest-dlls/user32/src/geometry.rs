@@ -822,6 +822,10 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
             u64::from(show_window(hwnd, cmd, pos::FROM_COMPOSITOR))
         }
         private::FOREGROUND => crate::focus::native_foreground(hwnd),
+        private::CLIP_RENDER => {
+            crate::clipboard::native_render(hwnd, wp as u32);
+            0
+        }
         private::PLAN => {
             crate::focus::send_steps(wp);
             0

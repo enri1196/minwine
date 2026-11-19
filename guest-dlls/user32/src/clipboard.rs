@@ -30,15 +30,81 @@ fn clip(selector: u64, args: &[u64]) -> u64 {
     call(op::CLIPBOARD, &v[..1 + args.len()])
 }
 
+/// OpenClipboard; handles another client's selection released are freed
+/// here first (only a guest thread may, D368).
 #[unsafe(no_mangle)]
 pub extern "system" fn OpenClipboard(hwnd: u64) -> u32 {
+    let mut buf = [0u64; 32];
+    loop {
+        let n = call_e(op::CLIPBOARD, &[cb::ORPHANS, ptr::addr_of(&mut buf), 32]).0 as usize;
+        for &h in &buf[..n.min(32)] {
+            k::GlobalFree(h);
+        }
+        if n < 32 {
+            break;
+        }
+    }
     clip(cb::OPEN, &[hwnd]) as u32
 }
 
+/// Pass one format of the offer to the runtime (D368): its bytes, or a
+/// delayed mark.
+fn snapshot_add(format: u32, h: u64, delayed: bool) {
+    if delayed {
+        call_e(op::CLIPBOARD, &[cb::SNAPSHOT_ADD, u64::from(format), 0, 0, 1]);
+        return;
+    }
+    let Some((p, size)) = global_bytes(h) else { return };
+    call_e(op::CLIPBOARD, &[cb::SNAPSHOT_ADD, u64::from(format), p, size, 0]);
+    k::GlobalUnlock(h);
+}
+
+/// Before a CloseClipboard that changed the clipboard, the offer for other
+/// clients: every format's bytes or delayed mark; text from CF_TEXT or
+/// CF_OEMTEXT alone is offered as CF_UNICODETEXT (D368).
+fn publish() {
+    if call_e(op::CLIPBOARD, &[cb::CHANGED]).0 == 0 {
+        return;
+    }
+    call_e(op::CLIPBOARD, &[cb::SNAPSHOT_RESET]);
+    let mut text = false;
+    let mut f = 0u32;
+    loop {
+        f = call_e(op::CLIPBOARD, &[cb::ENUM, u64::from(f)]).0 as u32;
+        if f == 0 {
+            break;
+        }
+        if gdi_format(f) {
+            continue;
+        }
+        let mut r = [0u64; 2];
+        call_e(op::CLIPBOARD, &[cb::PEEK, u64::from(f), ptr::addr_of(&mut r)]);
+        match r[0] {
+            1 if f == CF_UNICODETEXT => {
+                snapshot_add(f, r[1], false);
+                text = true;
+            }
+            1 if (f == CF_OEMTEXT || f == 1) && !text => {
+                let u = convert(CF_UNICODETEXT, f, r[1]);
+                if u != 0 {
+                    snapshot_add(CF_UNICODETEXT, u, false);
+                    k::GlobalFree(u);
+                    text = true;
+                }
+            }
+            1 => snapshot_add(f, r[1], false),
+            2 => snapshot_add(f, 0, true),
+            _ => {}
+        }
+    }
+}
+
 /// CloseClipboard: after a change the viewer chain's head gets
-/// WM_DRAWCLIPBOARD (r3 cb-viewer-change-trace W.drawcb).
+/// WM_DRAWCLIPBOARD (r3 cb-viewer-change-trace W.drawcb), and other
+/// clients are offered the clipboard (D368).
 #[unsafe(no_mangle)]
 pub extern "system" fn CloseClipboard() -> u32 {
+    publish();
     let (viewer, e) = call_e(op::CLIPBOARD, &[cb::CLOSE]);
     if e != 0 {
         ptr::set_last_error(e);
@@ -197,6 +263,30 @@ pub extern "system" fn GetClipboardData(format: u32) -> u64 {
                 call_e(op::CLIPBOARD, &[cb::RENDER_DONE]);
                 rendered = true;
             }
+            // Another client's selection: read, kept in a global the
+            // clipboard owns, then answered (D368).
+            4 => {
+                let f = r[1] as u32;
+                let (n, e) = call_e(op::CLIPBOARD, &[cb::FETCH, u64::from(f)]);
+                if e != 0 {
+                    ptr::set_last_error(e);
+                    return 0;
+                }
+                let g = k::GlobalAlloc(GMEM_MOVEABLE, n.max(1));
+                let p = if g != 0 { k::GlobalLock(g) } else { 0 };
+                if p == 0 {
+                    ptr::set_last_error(8);
+                    return 0;
+                }
+                call_e(op::CLIPBOARD, &[cb::FETCH_COPY, p]);
+                k::GlobalUnlock(g);
+                if n == 0 {
+                    k::GlobalFree(g);
+                    rendered = true;
+                    continue;
+                }
+                call_e(op::CLIPBOARD, &[cb::STORE_FETCHED, u64::from(f), g]);
+            }
             _ => {
                 let h = convert(format, r[1] as u32, r[2]);
                 if h != 0 {
@@ -347,4 +437,21 @@ pub(crate) fn owner_destroying(hwnd: u64) {
         crate::kernel_send(hwnd, WM_RENDERALLFORMATS, 0, 0);
     }
     call_e(op::CLIPBOARD, &[cb::OWNER_GONE, hwnd]);
+}
+
+/// Another client reads delayed format `format` this window owns (private
+/// work from the runtime, D368): the owner renders it as for a request in
+/// the process, and its bytes go to the offer; the runtime's bounded wait
+/// on the main thread ends either way.
+pub(crate) fn native_render(hwnd: u64, format: u32) {
+    call_e(op::CLIPBOARD, &[cb::RENDER_BEGIN, u64::from(format)]);
+    crate::kernel_send(hwnd, WM_RENDERFORMAT, u64::from(format), 0);
+    call_e(op::CLIPBOARD, &[cb::RENDER_DONE]);
+    let mut r = [0u64; 2];
+    call_e(op::CLIPBOARD, &[cb::PEEK, u64::from(format), ptr::addr_of(&mut r)]);
+    let ok = r[0] == 1;
+    if ok {
+        snapshot_add(format, r[1], false);
+    }
+    call_e(op::CLIPBOARD, &[cb::NATIVE_RENDERED, u64::from(format), u64::from(ok)]);
 }

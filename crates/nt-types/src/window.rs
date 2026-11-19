@@ -396,6 +396,32 @@ pub mod clipboard {
     pub const OWNER_GONE: u64 = 19;
     /// GetClipboardViewer.
     pub const VIEWER: u64 = 20;
+    /// Did the opener change the clipboard (CloseClipboard publishes)?
+    pub const CHANGED: u64 = 21;
+    /// `[format, record*]`: a format's data as it is: slot 0 is 1 (slot 1
+    /// a handle), 2 delayed, 0 otherwise.
+    pub const PEEK: u64 = 22;
+    /// Start a new offer for other clients.
+    pub const SNAPSHOT_RESET: u64 = 23;
+    /// `[format, bytes*, length, delayed]`: one format of the offer (UTF-16
+    /// for CF_UNICODETEXT); a render for another client answers with it.
+    pub const SNAPSHOT_ADD: u64 = 24;
+    /// `[format]`: read a format of another client's selection; the value
+    /// is its size in bytes (text as UTF-16 with a NUL), then [`FETCH_COPY`].
+    pub const FETCH: u64 = 25;
+    /// `[buffer*]`: the bytes [`FETCH`] read.
+    pub const FETCH_COPY: u64 = 26;
+    /// `[format, handle]`: the global holding them, the clipboard's.
+    pub const STORE_FETCHED: u64 = 27;
+    /// `[buffer*, capacity]`: handles to free that another client's
+    /// selection released; the value is how many.
+    pub const ORPHANS: u64 = 28;
+    /// `[format, ok]`: a render for another client ended (with or without
+    /// data).
+    pub const NATIVE_RENDERED: u64 = 29;
+    /// `[format]`: a render for another client begins: the owner may store
+    /// without having opened.
+    pub const RENDER_BEGIN: u64 = 30;
 }
 
 /// [`CURSOR`] selectors (D369).
@@ -590,6 +616,10 @@ pub mod private {
     pub const DPI_CHANGED: u32 = 0x7FFF_0002;
     /// ShowWindowAsync(wParam).
     pub const SHOW: u32 = 0x7FFF_0003;
+    /// M9 Task 26 (D368): another client reads delayed format wParam of
+    /// the clipboard this window owns: send WM_RENDERFORMAT and pass the
+    /// data on (CLIPBOARD selectors SNAPSHOT_ADD, NATIVE_RENDERED).
+    pub const CLIP_RENDER: u32 = 0x7FFF_0009;
     /// The compositor minimized (1), maximized (2) or restored (0) it.
     pub const STATE: u32 = 0x7FFF_0004;
     /// A SetWindowPos from another thread of the process (a sync send;

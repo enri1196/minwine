@@ -1,7 +1,7 @@
 //! Owned SDL commands and window frames. Windows policy and HWND validation
 //! live in nt-layer.
 use std::sync::{Arc, Mutex};
-pub use sys::sdl::{DisplayInfo, WindowEvent};
+pub use sys::sdl::{ClipboardProvider, DisplayInfo, WindowEvent, set_clipboard_provider};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -71,6 +71,14 @@ pub enum Command {
     FreeCursor {
         key: u64,
     },
+    /// Offer the selection with these MIME types (D368).
+    ClipboardOffer {
+        mimes: Vec<String>,
+    },
+    /// Another client's selection for a MIME type: the payload.
+    ClipboardGet {
+        mime: String,
+    },
     Destroy {
         id: u64,
     },
@@ -107,6 +115,8 @@ impl Command {
             }
             Self::ShowCursor { show } => owner.show_cursor(show)?,
             Self::FreeCursor { key } => owner.free_cursor(key),
+            Self::ClipboardOffer { mimes } => owner.offer_clipboard(&mimes)?,
+            Self::ClipboardGet { mime } => return owner.clipboard_data(&mime),
             Self::Destroy { id } => owner.destroy_window(id),
             Self::Title { id, title } => owner.set_title(id, &title)?,
             Self::Display => {

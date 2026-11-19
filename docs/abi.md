@@ -2083,6 +2083,15 @@ Guest-visible details:
   text formats (CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, CF_LOCALE) as new
   movable globals at their first request.
 - **Code page 437** converts in kernelbase (CP_OEMCP), for CF_OEMTEXT.
+- **Other clients** (D383): selectors 21 to 30 build the offer
+  (CHANGED, PEEK, SNAPSHOT_RESET, SNAPSHOT_ADD), read another client's
+  selection (FETCH, FETCH_COPY, STORE_FETCHED), hand back handles it
+  released (ORPHANS) and run a render for another client (RENDER_BEGIN,
+  NATIVE_RENDERED, with private message `0x7FFF0009`). Text is offered as
+  `text/plain;charset=utf-8`, `text/plain` and `UTF8_STRING`, other formats
+  as `application/x-minwine-clipboard;format=<name or CF_n>`. The platform
+  service gains `ClipboardOffer` and `ClipboardGet` window commands and a
+  `Clipboard { own, mimes }` window event.
 
 ## M9 timer follow-up calls (D345, D346)
 
