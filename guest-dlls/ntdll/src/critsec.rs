@@ -92,8 +92,11 @@ pub extern "system" fn RtlDeleteCriticalSection(c: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlEnterCriticalSection(c: u64) -> u32 {
     let me = thread_id();
-    let lock = field(c, cs::LOCK_COUNT);
-    if ptr::load_u32(lock) as i32 != -1 || !ptr::compare_exchange_i32(lock, -1, 0) {
+    // One `lock cmpxchg`, without a read first: a read right after the
+    // previous `Leave`'s locked decrement costs more than it saves (D388).
+    // A held section fails the exchange and goes out of line, where the
+    // spin polls with reads (D108).
+    if !ptr::compare_exchange_i32(field(c, cs::LOCK_COUNT), -1, 0) {
         return enter_held(c, me);
     }
     own(c, me);

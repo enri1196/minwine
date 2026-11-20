@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-377 entries: 366 active, 11 superseded.
+378 entries: 367 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -132,7 +132,7 @@ is in `claude.md`, section "Decisions".
 | D105 | UCRT low-level I/O and streams (M8b) | active | M8b | — | — | [D105-ucrt-low-level-io-and-streams-m8b.md](D105-ucrt-low-level-io-and-streams-m8b.md) |
 | D106 | printf, scanf and floating-point formatting (M8b) | active | M8b | D312 | — | [D106-printf-scanf-and-floating-point-formatting-m8b.md](D106-printf-scanf-and-floating-point-formatting-m8b.md) |
 | D107 | M8b scope answers: math, locales, msvcrt.dll, the corpus (M8b) | active | M8b | — | — | [D107-m8b-scope-answers-math-locales-msvcrtdll-the-corpus-m8b.md](D107-m8b-scope-answers-math-locales-msvcrtdll-the-corpus-m8b.md) |
-| D108 | Contended critical sections spin before counting in, and wake only sleepers (M8b) | active | M8b | — | — | [D108-contended-critical-sections-spin-before-counting-in-and-wake-only-sleepers-m8b.md](D108-contended-critical-sections-spin-before-counting-in-and-wake-only-sleepers-m8b.md) |
+| D108 | Contended critical sections spin before counting in, and wake only sleepers (M8b) | active | M8b | D388 | — | [D108-contended-critical-sections-spin-before-counting-in-and-wake-only-sleepers-m8b.md](D108-contended-critical-sections-spin-before-counting-in-and-wake-only-sleepers-m8b.md) |
 | D109 | The performance counter is read from the TSC in user mode (M8b) | active | M8b | — | — | [D109-the-performance-counter-is-read-from-the-tsc-in-user-mode-m8b.md](D109-the-performance-counter-is-read-from-the-tsc-in-user-mode-m8b.md) |
 | D110 | Engine waiters poll their outcome before they sleep (M8b) | active | M8b | — | — | [D110-engine-waiters-poll-their-outcome-before-they-sleep-m8b.md](D110-engine-waiters-poll-their-outcome-before-they-sleep-m8b.md) |
 | D111 | Proton is outside M8b; the installed Wine is the only reference (M8b) | active | M8b | — | — | [D111-proton-is-outside-m8b-the-installed-wine-is-the-only-reference-m8b.md](D111-proton-is-outside-m8b-the-installed-wine-is-the-only-reference-m8b.md) |
@@ -402,5 +402,6 @@ is in `claude.md`, section "Decisions".
 | D385 | M9 Task 26: text output with cosmic-text (amends D335, D384, D376) | active | M9 | — | — | [D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md](D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md) |
 | D386 | M9 Task 26: popup menus, system classes and the menu loop as built (amends D370, D371) | active | M9 | — | — | [D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md](D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md) |
 | D387 | M9 Task 26: drawing helpers, cheap helpers and the Button and Static controls as built (amends D371) | active | M9 | — | — | [D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md](D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md) |
+| D388 | The critical-section free path is one lock cmpxchg, without a read first | active | M9 | — | — | [D388-the-critical-section-free-path-is-one-lock-cmpxchg-without-a-read-first.md](D388-the-critical-section-free-path-is-one-lock-cmpxchg-without-a-read-first.md) |
 
 <!-- index:end -->

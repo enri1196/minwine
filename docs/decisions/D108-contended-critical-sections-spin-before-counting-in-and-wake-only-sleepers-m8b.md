@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D388
 - **Superseded by:** —
 
 `critical-section-contention` (four threads, `InitializeCriticalSection`,

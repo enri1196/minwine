@@ -1,0 +1,25 @@
+# RtlEnterCriticalSection free path: one lock cmpxchg vs a read then lock cmpxchg (D388)
+# host: 4-vCPU cloud VM, kernel 6.18.44, archlinux:latest container; Wine 11.22-1 (extra); 2026-11-20
+# variants: minwine-m0 = master 3224324 (read, then lock cmpxchg); minwine-d377 = this change; same host CLI build
+# method: cmp.sh, 20 rounds, variants rotated per round; critical-section pinned to one CPU (taskset -c 2),
+#         contention unpinned (four threads); ns per enter/leave pair from the guest's QPC batch
+# samples: <variant> <exe> <ns/op> per line in the .samples files; summary from stats.py
+
+bench_cs.exe                 minwine-d377     n= 20 median=       20.51 IQR=      2.54 min=     18.86 p10=     19.25 vs-first= 1.000
+bench_cs.exe                 minwine-m0       n= 20 median=       23.50 IQR=      3.31 min=     21.37 p10=     21.38 vs-first= 1.146
+bench_cs.exe                 wine             n= 20 median=       19.93 IQR=      3.37 min=     18.36 p10=     18.43 vs-first= 0.972
+bench_cs_contention.exe      minwine-d377     n= 20 median=      170.27 IQR=     23.03 min=    104.09 p10=    134.00 vs-first= 1.000
+bench_cs_contention.exe      minwine-m0       n= 20 median=      195.55 IQR=     19.45 min=    168.60 p10=    182.26 vs-first= 1.148
+bench_cs_contention.exe      wine             n= 20 median=      186.74 IQR=     23.39 min=    146.76 p10=    160.85 vs-first= 1.097
+
+# perf record -e cpu-clock (no hardware PMU in this VM), cca01cc build (same critsec.rs as master), critical-section, pinned:
+#   27.1%  after Leave's lock decl       (ntdll+0xe5ee)
+#   20.6%  after Enter's lock cmpxchg    (ntdll+0xa767)
+#   11.9%  on Enter's read of LockCount  (ntdll+0xa754, the read this change removes)
+# Wine 11.22 ntdll.dll, same workload: 28.0% after Leave's lock subl, 27.0% after Enter's lock addl; no read before it.
+
+# the default full run before the change (cargo xtask bench --engines minwine,wine, 5 warmups + 30 samples, rev cca01cc):
+| critical-section | lifetime-ms | 62.633 (8.600) | 72.378 (9.180) | 1.16 |
+| critical-section | ns-per-op | 24.194 (3.413) | 20.425 (3.089) | 0.84 |
+| critical-section-contention | lifetime-ms | 203.848 (10.565) | 205.607 (25.163) | 1.01 |
+| critical-section-contention | ns-per-op | 189.963 (10.478) | 173.281 (23.445) | 0.91 |
