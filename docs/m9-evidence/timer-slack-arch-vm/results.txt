@@ -1,0 +1,31 @@
+# Timer slack follows the process's timer resolution request (D391)
+# host: 4-vCPU cloud VM, kernel 6.18.44, archlinux:latest container; Wine 11.22-1 (extra); 2026-11-20
+# variants: minwine-master = master 3224324; minwine-slack = this change; the same guest DLLs (master's)
+# sleep_res.c (built four ways, -DREQ=0/1 -DWAIT=0/1; x86_64-w64-mingw32-clang -O1 -ffreestanding -fno-builtin -nostdlib -lkernel32 -e entry):
+#   REQ=1 calls NtSetTimerResolution(10000 = 1 ms, TRUE) first; WAIT=0 times Sleep(1), WAIT=1 a WaitForSingleObject(event, 1) timeout
+#   ns per operation over 500 operations; cmp.sh, 10 rounds, variants rotated per round, not pinned
+
+sleep_r0_w0.exe minwine-master   n= 10 median=  1118509.50 IQR=  13773.60 min=1099736.20 p10=1101699.60 vs-first= 1.000
+sleep_r0_w0.exe minwine-slack    n= 10 median=  1111534.30 IQR=  10654.65 min=1100205.80 p10=1105046.00 vs-first= 0.994
+sleep_r0_w0.exe wine             n= 10 median=  1112754.80 IQR=   7553.70 min=1105416.20 p10=1107315.40 vs-first= 0.995
+sleep_r0_w1.exe minwine-master   n= 10 median=  1120183.30 IQR=  23315.65 min=1100507.80 p10=1109128.00 vs-first= 1.000
+sleep_r0_w1.exe minwine-slack    n= 10 median=  1113933.10 IQR=  14616.20 min=1103174.60 p10=1108711.80 vs-first= 0.994
+sleep_r0_w1.exe wine             n= 10 median=  1187575.70 IQR=  14657.25 min=1177036.40 p10=1178440.60 vs-first= 1.060
+sleep_r1_w0.exe minwine-master   n= 10 median=  1111141.00 IQR=   8707.65 min=1101259.80 p10=1108692.20 vs-first= 1.000
+sleep_r1_w0.exe minwine-slack    n= 10 median=  1069008.50 IQR=  19359.90 min=1055893.20 p10=1058247.60 vs-first= 0.962
+sleep_r1_w0.exe wine             n= 10 median=  1116711.20 IQR=  14644.30 min=1109960.40 p10=1110974.60 vs-first= 1.005
+sleep_r1_w1.exe minwine-master   n= 10 median=  1121682.80 IQR=   8675.20 min=1110008.40 p10=1110772.60 vs-first= 1.000
+sleep_r1_w1.exe minwine-slack    n= 10 median=  1065213.50 IQR=   6334.70 min=1055997.80 p10=1060137.80 vs-first= 0.950
+sleep_r1_w1.exe wine             n= 10 median=  1189663.10 IQR=  19824.20 min=1173424.00 p10=1175444.80 vs-first= 1.061
+
+# the per-call check on the hot path (pinned, 15 rounds; nt-query and wait-multiple, ns per operation):
+bench_nt_query.exe           minwine-master   n= 15 median=      376.60 IQR=    155.80 min=    288.27 p10=    293.81 vs-first= 1.000
+bench_nt_query.exe           minwine-slack    n= 15 median=      356.86 IQR=    151.15 min=    294.58 p10=    294.96 vs-first= 0.948
+bench_wait_multiple.exe      minwine-master   n= 15 median=      761.04 IQR=    184.10 min=    634.71 p10=    636.55 vs-first= 1.000
+bench_wait_multiple.exe      minwine-slack    n= 15 median=      802.67 IQR=    357.33 min=    612.24 p10=    631.82 vs-first= 1.055
+
+# the host's floor (native_slack.c: clock_nanosleep of 1 ms, 500 times, in the same container; three runs):
+#   default slack (50 us): 1101.3 1102.8 1101.2 us per sleep
+#   PR_SET_TIMERSLACK 1:   1053.0 1056.2 1053.2 us per sleep
+
+# reference PC (bench-results, rev 58093736ac58): sleep-1ms 1050209.5 ns minwine, 1050271.8 wine, 1050422.9 proton

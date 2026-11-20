@@ -5,10 +5,13 @@
 
 use std::io;
 
+const SYS_PRCTL: i64 = 157;
 const SYS_ARCH_PRCTL: i64 = 158;
 const SYS_GETTID: i64 = 186;
 const ARCH_SET_GS: i64 = 0x1001;
 const ARCH_GET_GS: i64 = 0x1004;
+const PR_SET_TIMERSLACK: i64 = 29;
+const PR_GET_TIMERSLACK: i64 = 30;
 
 unsafe extern "C" {
     fn syscall(nr: i64, ...) -> i64;
@@ -39,9 +42,92 @@ pub fn gettid() -> u32 {
     tid as u32
 }
 
+// ------------------------------------------------------------ timer slack
+
+/// The timer slack every guest thread should run with, in nanoseconds
+/// (D391): 0 for the host's default (each thread's own default slack,
+/// 50 µs unless the host changed it), else that slack.
+static TIMER_SLACK_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+thread_local! {
+    /// The slack this thread last applied; `u64::MAX` until it applied one,
+    /// so a thread that inherited another slack from its creator applies
+    /// the process's on its first check.
+    static APPLIED_SLACK: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+}
+
+/// Set the timer slack guest threads run with (D391); 0 restores the
+/// host's default. Each thread applies it at its next
+/// [`apply_timer_slack`].
+pub fn set_process_timer_slack(ns: u64) {
+    TIMER_SLACK_NS.store(ns, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The process's wanted timer slack (0: the host's default).
+pub fn process_timer_slack() -> u64 {
+    TIMER_SLACK_NS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Bring the calling thread's timer slack to the process's (D391): one
+/// relaxed load and a thread-local compare, and a `prctl` only when the
+/// wanted slack changed since this thread last applied it. Called where a
+/// guest thread may block with a deadline.
+#[inline]
+pub fn apply_timer_slack() {
+    let want = TIMER_SLACK_NS.load(std::sync::atomic::Ordering::Relaxed);
+    APPLIED_SLACK.with(|applied| {
+        if applied.get() != want && set_timer_slack(want).is_ok() {
+            applied.set(want);
+        }
+    });
+}
+
+/// `prctl(PR_SET_TIMERSLACK, ns)` for the calling thread; 0 resets it to
+/// the thread's default slack.
+fn set_timer_slack(ns: u64) -> io::Result<()> {
+    // SAFETY: PR_SET_TIMERSLACK only changes the calling thread's timer
+    // slack; it reads no memory.
+    let r = unsafe { syscall(SYS_PRCTL, PR_SET_TIMERSLACK, ns) };
+    if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// The calling thread's timer slack in nanoseconds
+/// (`prctl(PR_GET_TIMERSLACK)`).
+pub fn timer_slack() -> io::Result<u64> {
+    // SAFETY: PR_GET_TIMERSLACK returns the calling thread's slack and
+    // reads or writes no memory.
+    let r = unsafe { syscall(SYS_PRCTL, PR_GET_TIMERSLACK) };
+    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(r as u64) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timer_slack_follows_the_process_setting_per_thread() {
+        // A fresh thread: no other test sees its slack. The process-wide
+        // value is restored before the thread ends.
+        std::thread::spawn(|| {
+            let default = timer_slack().unwrap();
+            // A thread that inherited another slack applies the process's
+            // (here: the default) on its first check.
+            set_timer_slack(7).unwrap();
+            apply_timer_slack();
+            assert_eq!(timer_slack().unwrap(), default);
+            set_process_timer_slack(1);
+            apply_timer_slack();
+            assert_eq!(timer_slack().unwrap(), 1);
+            // Unchanged: no prctl, the slack stays.
+            apply_timer_slack();
+            assert_eq!(timer_slack().unwrap(), 1);
+            set_process_timer_slack(0);
+            apply_timer_slack();
+            assert_eq!(timer_slack().unwrap(), default);
+        })
+        .join()
+        .unwrap();
+    }
 
     #[test]
     fn gs_base_round_trips_per_thread() {

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-379 entries: 368 active, 11 superseded.
+380 entries: 369 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -369,7 +369,7 @@ is in `claude.md`, section "Decisions".
 | D342 | M9 Task 25: display modes emulated per process, and compositor fullscreen | active | M9 | — | — | [D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md](D342-m9-task-25-display-modes-emulated-per-process-and-compositor-fullscreen.md) |
 | D343 | M9 Task 25: system metrics, frames and SystemParametersInfo from native tables | active | M9 | — | — | [D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md](D343-m9-task-25-system-metrics-frames-and-systemparametersinfo-from-native-tables.md) |
 | D344 | M9 Task 04 follow-up: window state, window text, parents and class longs | active | M9 | D366, D367, D369 | — | [D344-m9-task-04-follow-up-window-state-text-parents-and-class-longs.md](D344-m9-task-04-follow-up-window-state-text-parents-and-class-longs.md) |
-| D345 | M9 Task 08 follow-up: NtQueryTimer, NtSetTimerEx, the timer2 family and the timer resolution | active | M9 | — | — | [D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md](D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md) |
+| D345 | M9 Task 08 follow-up: NtQueryTimer, NtSetTimerEx, the timer2 family and the timer resolution | active | M9 | D391 | — | [D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md](D345-m9-task-08-follow-up-ntquerytimer-ntsettimerex-timer2-and-the-timer-resolution.md) |
 | D346 | M9 Task 08 follow-up: the timer queues and the ANSI waitable timers | active | M9 | — | — | [D346-m9-task-08-follow-up-the-timer-queues-and-the-ansi-waitable-timers.md](D346-m9-task-08-follow-up-the-timer-queues-and-the-ansi-waitable-timers.md) |
 | D347 | M9 Task 15 follow-up: named-pipe client and server ids | active | M9 | — | — | [D347-m9-task-15-follow-up-named-pipe-client-and-server-ids.md](D347-m9-task-15-follow-up-named-pipe-client-and-server-ids.md) |
 | D348 | M9 Task 22 follow-up: shell ID lists and a minimal IShellItem (amends D325) | active | M9 | — | — | [D348-m9-task-22-follow-up-shell-id-lists-and-a-minimal-ishellitem.md](D348-m9-task-22-follow-up-shell-id-lists-and-a-minimal-ishellitem.md) |
@@ -404,5 +404,6 @@ is in `claude.md`, section "Decisions".
 | D387 | M9 Task 26: drawing helpers, cheap helpers and the Button and Static controls as built (amends D371) | active | M9 | — | — | [D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md](D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md) |
 | D389 | A host stat is one statx relative to the directory, not an O_PATH open | active | M9 | — | — | [D389-a-host-stat-is-one-statx-relative-to-the-directory-not-an-o-path-open.md](D389-a-host-stat-is-one-statx-relative-to-the-directory-not-an-o-path-open.md) |
 | D390 | Opening an existing file reuses the probe and the open's own stat | active | M9 | — | — | [D390-opening-an-existing-file-reuses-the-probe-and-the-opens-own-stat.md](D390-opening-an-existing-file-reuses-the-probe-and-the-opens-own-stat.md) |
+| D391 | A timer resolution request of 1 ms or finer gives the guest's threads 1 ns timer slack | active | M9 | — | — | [D391-a-timer-resolution-request-of-1-ms-or-finer-gives-the-guests-threads-1-ns-timer-slack.md](D391-a-timer-resolution-request-of-1-ms-or-finer-gives-the-guests-threads-1-ns-timer-slack.md) |
 
 <!-- index:end -->

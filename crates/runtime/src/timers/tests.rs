@@ -297,3 +297,13 @@ fn query_timer2_and_resolution_follow_run_r1() {
     assert_eq!(r(5_000, false), (NtStatus::SUCCESS, 156_250));
     assert_eq!(r(5_000, false), (NtStatus::TIMER_RESOLUTION_NOT_SET, 156_250));
 }
+
+/// D391: a resolution of 1 ms or finer asks for the smallest timer slack;
+/// a coarser one, or none (the coarsest is reported), the host's default.
+#[test]
+fn the_timer_resolution_picks_the_timer_slack() {
+    assert_eq!(slack_for(5_000), 1);
+    assert_eq!(slack_for(PRECISE_RESOLUTION), 1);
+    assert_eq!(slack_for(PRECISE_RESOLUTION + 1), 0);
+    assert_eq!(slack_for(nt_layer::timers::RESOLUTION_COARSEST), 0);
+}

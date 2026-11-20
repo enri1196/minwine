@@ -396,6 +396,8 @@ impl<H: Host> Runtime<H> {
         let c = match &cur {
             Some(cur) => {
                 cur.info.park.set_in_broker(true);
+                // Any call may wait with a deadline (D391).
+                sys::thread::apply_timer_slack();
                 let c = cur.gw.call(cur.ctx, call);
                 cur.info.park.set_in_broker(false);
                 c
@@ -1112,6 +1114,8 @@ pub(crate) fn blocked<R>(f: impl FnOnce() -> R) -> R {
     let cur = threads::current();
     if let Some(c) = &cur {
         c.info.park.set_in_broker(true);
+        // A guest thread's wait sleeps with the process's timer slack (D391).
+        sys::thread::apply_timer_slack();
     }
     let r = f();
     if let Some(c) = &cur {

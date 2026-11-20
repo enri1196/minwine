@@ -339,6 +339,12 @@ impl<H: Host> Runtime<H> {
             return status(s);
         }
         let (s, now) = gateway.with_nt_layer(|nt| nt.set_timer_resolution(desired, set));
+        // A resolution of 1 ms or finer asks for precise timers: the guest's
+        // threads then sleep with the host's smallest timer slack (D391).
+        // Releasing the request reports the coarsest one again, and the
+        // default slack comes back.
+        sys::thread::set_process_timer_slack(slack_for(now));
+        sys::thread::apply_timer_slack();
         reply(NtReply::Out { status: s, outputs: vec![Output::u32(current, now)] }, &*self.mem)
     }
 
@@ -367,3 +373,14 @@ impl<H: Host> Runtime<H> {
 
 #[cfg(test)]
 mod tests;
+
+/// The finest `NtSetTimerResolution` request (100 ns units) that leaves the
+/// host's default timer slack: 1 ms (D391).
+pub(crate) const PRECISE_RESOLUTION: u32 = 10_000;
+
+/// The timer slack, in nanoseconds, for the process's current timer
+/// resolution (D391): 1 ns at `PRECISE_RESOLUTION` or finer, else 0, the
+/// host's default.
+pub(crate) fn slack_for(resolution: u32) -> u64 {
+    if resolution <= PRECISE_RESOLUTION { 1 } else { 0 }
+}
