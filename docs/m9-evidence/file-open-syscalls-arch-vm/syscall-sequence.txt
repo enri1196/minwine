@@ -1,0 +1,23 @@
+# The 1000th CreateFileA/ReadFile/CloseHandle of bench_file.exe (file-open-read-close), strace -f -e trace=openat,close,statx,pread64,fcntl
+# before (master 3224324): 14 calls
+1658  fcntl(7, F_DUPFD_CLOEXEC, 3)      = 18
+1658  openat(18, "bench_file.dat", O_RDONLY|O_CLOEXEC|O_PATH) = 19
+1658  close(19)                         = 0
+1658  openat(18, "bench_file.dat", O_RDONLY|O_NOCTTY|O_NONBLOCK|O_CLOEXEC) = 19
+1658  statx(19, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0644, stx_size=4096, ...}) = 0
+1658  close(19)                         = 0
+1658  openat(18, "bench_file.dat", O_RDONLY|O_NOCTTY|O_NONBLOCK|O_CLOEXEC) = 19
+1658  statx(19, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0644, stx_size=4096, ...}) = 0
+1658  close(18)                         = 0
+1658  statx(19, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0644, stx_size=4096, ...}) = 0
+1658  statx(19, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0644, stx_size=4096, ...}) = 0
+1658  pread64(19, "\7&Ed\203\242\301\340\377\36=\\{\232\271\330\367\0265Ts\222\261\320\357\16-Lk\212\251\310"..., 4097, 0) = 4096
+1658  pread64(19, "", 1, 4096)          = 0
+1658  close(19)                         = 0
+
+# after (this change): 5 calls
+852   openat(7, "bench_file.dat", O_RDONLY|O_NOCTTY|O_NONBLOCK|O_CLOEXEC) = 18
+852   statx(18, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0644, stx_size=4096, ...}) = 0
+852   pread64(18, "\7&Ed\203\242\301\340\377\36=\\{\232\271\330\367\0265Ts\222\261\320\357\16-Lk\212\251\310"..., 4097, 0) = 4096
+852   pread64(18, "", 1, 4096)          = 0
+852   close(18)                         = 0

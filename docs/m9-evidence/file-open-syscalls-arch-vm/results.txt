@@ -1,0 +1,26 @@
+# NtCreateFile of an existing file for reading: fewer host calls per open (D390)
+# host: 4-vCPU cloud VM, kernel 6.18.44, archlinux:latest container; Wine 11.22-1 (extra); 2026-11-20
+# variants: minwine-master = master 3224324; minwine-fop = this change; the same guest DLLs (master's)
+# method: cmp.sh, 20 rounds, variants rotated per round, pinned to one CPU (taskset -c 2); ns per operation
+#   bench_file.exe = file-open-read-close (open, read and close a 4,096-byte fixture, copied into the work directory by hand)
+#   bench_file_rw.exe = file-read-write (control: an open handle, no opens in the loop)
+
+bench_file.exe               minwine-fop      n= 20 median=     6778.94 IQR=   1819.76 min=   5605.42 p10=   5759.40 vs-first= 1.000
+bench_file.exe               minwine-master   n= 20 median=    10560.34 IQR=   3708.75 min=   8145.84 p10=   8365.92 vs-first= 1.558
+bench_file.exe               wine             n= 20 median=   124687.12 IQR=   8203.55 min= 115453.81 p10= 115931.59 vs-first=18.393
+bench_file_rw.exe            minwine-fop      n= 20 median=     1548.70 IQR=    377.92 min=   1290.60 p10=   1308.60 vs-first= 1.000
+bench_file_rw.exe            minwine-master   n= 20 median=     1595.08 IQR=    402.58 min=   1283.53 p10=   1317.52 vs-first= 1.030
+bench_file_rw.exe            wine             n= 20 median=     1370.66 IQR=    429.13 min=   1157.15 p10=   1163.26 vs-first= 0.885
+
+# strace -f -c of one whole run (20,000 operations plus startup), calls:
+#            openat   close   statx  pread64  fcntl   total
+#   before   60,107  80,116  80,061   40,053 20,014  281,900
+#   after    20,103  20,105  20,048   40,053      -  101,157
+
+# per-operation sequence: syscall-sequence.txt
+
+# the default full run before the change (cargo xtask bench --engines minwine,wine, rev cca01cc):
+| file-open-read-close | lifetime-ms | 202.481 (46.077) | 2613.501 (164.612) | 12.91 |
+| file-open-read-close | ns-per-op | 9452.120 (2275.806) | 129221.577 (8049.554) | 13.67 |
+
+# reference PC (bench-results, rev 58093736ac58, cachyos-pc): file-open-read-close 3742.700 ns (minwine) vs 17963.570 (wine)

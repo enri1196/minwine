@@ -1516,7 +1516,7 @@ impl NtLayer {
         let mut retried = false;
         let (opened, rec) = loop {
             let opened = self.vfs.open(&path, &mode)?;
-            let meta = opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
+            let meta = &opened.meta;
             match cat.open((meta.dev(), meta.ino()), acc::DELETE, nt_types::file::share::VALID, None) {
                 Ok(rec) => break (opened, rec),
                 Err(crate::share::Refused::Gone) if !retried => retried = true,
@@ -1611,7 +1611,8 @@ impl NtLayer {
                         r => r?,
                     };
                     // Vfs opens without truncating: a sharing failure must leave data intact.
-                    let meta = opened.file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
+                    // The open's own stat (D390).
+                    let meta = opened.meta.clone();
                     // An existing read-only file (no owner-write bit) refuses
                     // write access and an overwrite. Checked here, not left to
                     // the host's open, so a host user that ignores the mode
@@ -1682,7 +1683,7 @@ impl NtLayer {
                     | opt::FILE_SYNCHRONOUS_IO_ALERT
                     | opt::FILE_SYNCHRONOUS_IO_NONALERT
                     | opt::FILE_DELETE_ON_CLOSE;
-                let io = self.io_locks.for_file(&opened.file)?;
+                let io = self.io_locks.for_key((meta.dev(), meta.ino()));
                 let mut object = FileObject::new(opened.file, path, opened.is_dir, o & kept, opened.host);
                 object.opened_access = access;
                 object.share_access = cf.share_access;
