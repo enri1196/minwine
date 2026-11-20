@@ -1161,3 +1161,38 @@ fn tempfile() -> std::fs::File {
     std::fs::remove_file(&path).unwrap();
     f
 }
+
+/// D392: a held asynchronous request (its caller tries it first) defers a
+/// cancel to its release, which then ends it without the executor; one
+/// released without a cancel goes on to pend; one its caller completes is
+/// no longer held.
+#[test]
+fn a_held_asynchronous_request_defers_a_cancel_to_its_release() {
+    let mut t = t();
+    // A cancel while held: deferred, then the release reports it.
+    let id = t.prepare_mode(read(4), None, None, Mode::Asynchronous, true);
+    t.reqs.hold(id).unwrap();
+    let _job = t.submit(id);
+    assert!(matches!(t.reqs.request_cancel(id).unwrap(), CancelOutcome::Deferred));
+    assert_eq!(t.reqs.release(id).unwrap(), Err(()));
+    assert!(matches!(t.reqs.release(id), Err(IoError::WrongState(_))), "released once");
+    // No cancel: released, then pended for the executor.
+    let id = t.prepare_mode(read(4), None, None, Mode::Asynchronous, true);
+    t.reqs.hold(id).unwrap();
+    let _job = t.submit(id);
+    assert_eq!(t.reqs.release(id).unwrap(), Ok(()));
+    t.reqs.pend(id).unwrap();
+    assert!(matches!(t.reqs.request_cancel(id).unwrap(), CancelOutcome::Requested(_)), "the executor's now");
+    // Completed by its caller: terminal, no longer held.
+    let id = t.prepare_mode(read(4), None, None, Mode::Asynchronous, true);
+    t.reqs.hold(id).unwrap();
+    let job = t.submit(id);
+    t.reqs.complete(read_done(job, b"abcd")).unwrap();
+    assert!(matches!(t.reqs.release(id), Err(IoError::WrongState(State::Terminal))));
+    // Only a prepared asynchronous request can be held.
+    let id = t.prepare_mode(read(4), None, None, Mode::Asynchronous, true);
+    let _job = t.submit(id);
+    assert!(matches!(t.reqs.hold(id), Err(IoError::WrongState(State::Submitted))));
+    let id = t.prepare(read(4), None, None);
+    assert!(matches!(t.reqs.hold(id), Err(IoError::WrongState(State::Prepared))), "not a synchronous one");
+}

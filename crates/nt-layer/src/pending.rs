@@ -673,6 +673,38 @@ impl Requests {
         Ok(())
     }
 
+    /// Its calling thread tries an asynchronous request itself before it
+    /// gives it to the executor (D392): from its submission until
+    /// [`Requests::release`], a cancel finds it held by the caller
+    /// ([`CancelOutcome::Deferred`]). Only before the submission, and not
+    /// for a waited request.
+    pub fn hold(&mut self, id: RequestId) -> Result<(), IoError> {
+        let r = self.get_mut(id)?;
+        if r.state != State::Prepared || r.mode != Mode::Asynchronous || r.waited.is_some() {
+            return Err(IoError::WrongState(r.state));
+        }
+        r.held = true;
+        Ok(())
+    }
+
+    /// The calling thread could not complete a held asynchronous request
+    /// (D392) and lets it go to the executor: `Ok(())`, or `Err(())` if a
+    /// cancel came while the caller held it; the request then ends
+    /// `STATUS_CANCELLED` without reaching the executor, which the caller
+    /// completes as an immediate request. Only for a submitted held one.
+    pub fn release(&mut self, id: RequestId) -> Result<Result<(), ()>, IoError> {
+        let r = self.get_mut(id)?;
+        if r.state != State::Submitted || r.waited.is_some() || !r.held {
+            return Err(IoError::WrongState(r.state));
+        }
+        r.held = false;
+        if r.cancel == Cancel::Early {
+            r.cancel = Cancel::Done(true);
+            return Ok(Err(()));
+        }
+        Ok(Ok(()))
+    }
+
     /// The calling thread gives a waited request to the executor (D361):
     /// `Ok(())` and the completion will go to `waiter`, or `Err(())` if a
     /// cancel came while the caller held it: the request then ends
@@ -748,6 +780,8 @@ impl Requests {
             return Err(IoError::WrongState(r.state));
         }
         r.state = State::Terminal;
+        // A request its caller completed itself is no longer held.
+        r.held = false;
         r.result = Some(c.result);
         r.staging = Some(c.staging);
         Ok(())

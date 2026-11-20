@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-377 entries: 366 active, 11 superseded.
+378 entries: 367 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -281,7 +281,7 @@ is in `claude.md`, section "Decisions".
 | D254 | M9 Task 08: threadpool timers keep their one guest thread; host timer sinks share the scheduler (amends D253) | active | M9 | — | — | [D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md](D254-m9-task-08-threadpool-timers-keep-one-guest-thread-host-timer-sinks-on-the-scheduler-amends-d253.md) |
 | D255 | M9 Task 09: pending I/O requests, one terminal publication, and the completion arguments of NtReadFile/NtWriteFile (amends D95) | active | M9 | D312, D361, D363 | — | [D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md](D255-m9-task-09-pending-io-requests-terminal-publication-and-read-write-completion-arguments-amends-d95.md) |
 | D256 | M9 Task 09: item 3 closes on the NT-layer pended path; the kernelbase OVERLAPPED path moves to Task 11 | active | M9 | — | — | [D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md](D256-m9-task-09-item-3-closes-on-the-nt-layer-pended-path-the-kernelbase-overlapped-path-moves-to-task-11.md) |
-| D257 | M9 Task 10: one bounded io_uring reactor per process, the second executor of pending requests | active | M9 | D282, D284, D289, D361 | — | [D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md](D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md) |
+| D257 | M9 Task 10: one bounded io_uring reactor per process, the second executor of pending requests | active | M9 | D282, D284, D289, D361, D392 | — | [D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md](D257-m9-task-10-one-bounded-io-uring-reactor-per-process-and-its-request-executor.md) |
 | D258 | M9 Task 10: NtCancelIoFileEx finds pending requests; a request survives its thread; the last close cancels | active | M9 | D361, D362 | — | [D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md](D258-m9-task-10-ntcanceliofileex-finds-requests-a-request-survives-its-thread-the-last-close-cancels.md) |
 | D259 | M9 Task 10: closes on its host tests; the guest case family and the end-to-end disabled-ring run move to Task 11 | active | M9 | — | — | [D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md](D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md) |
 | D260 | M9 Task 11: asynchronous file objects and the Win32 overlapped wrappers | active | M9 | D264, D362 | — | [D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md](D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md) |
@@ -402,5 +402,6 @@ is in `claude.md`, section "Decisions".
 | D385 | M9 Task 26: text output with cosmic-text (amends D335, D384, D376) | active | M9 | — | — | [D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md](D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md) |
 | D386 | M9 Task 26: popup menus, system classes and the menu loop as built (amends D370, D371) | active | M9 | — | — | [D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md](D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md) |
 | D387 | M9 Task 26: drawing helpers, cheap helpers and the Button and Static controls as built (amends D371) | active | M9 | — | — | [D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md](D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md) |
+| D392 | An asynchronous regular-file read the page cache holds completes before its call returns | active | M9 | — | — | [D392-an-asynchronous-regular-file-read-the-page-cache-holds-completes-before-its-call-returns.md](D392-an-asynchronous-regular-file-read-the-page-cache-holds-completes-before-its-call-returns.md) |
 
 <!-- index:end -->

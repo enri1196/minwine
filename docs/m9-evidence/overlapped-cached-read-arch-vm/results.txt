@@ -1,0 +1,34 @@
+# Asynchronous regular-file reads the page cache holds complete before the call returns (D392)
+# host: 4-vCPU cloud VM, kernel 6.18.44, archlinux:latest container; Wine 11.22-1 (extra); 2026-11-20
+# variants: minwine-master = master 3224324; minwine-ovl = this change; the same guest DLLs (master's)
+# iocp-read: one overlapped 4,096-byte ReadFile of a file bound to a completion port + the GetQueuedCompletionStatus that returns it
+# method: cmp.sh, 15 rounds, variants rotated per round, not pinned (master runs the read on the reactor thread); ns per operation
+
+bench_file_rw.exe            minwine-master   n= 15 median=     1496.16 IQR=    269.66 min=   1334.50 p10=   1400.00 vs-first= 1.000
+bench_file_rw.exe            minwine-ovl      n= 15 median=     1721.67 IQR=    424.49 min=   1394.18 p10=   1445.71 vs-first= 1.151
+bench_file_rw.exe            wine             n= 15 median=     1368.10 IQR=    359.04 min=   1171.21 p10=   1172.13 vs-first= 0.914
+bench_iocp_read.exe          minwine-master   n= 15 median=    35839.83 IQR=   1225.63 min=  33121.49 p10=  34006.91 vs-first= 1.000
+bench_iocp_read.exe          minwine-ovl      n= 15 median=     2403.20 IQR=    851.22 min=   1872.54 p10=   1926.76 vs-first= 0.067
+bench_iocp_read.exe          wine             n= 15 median=    58768.05 IQR=   2226.18 min=  55170.27 p10=  56185.22 vs-first= 1.640
+
+# controls (paths this change does not touch), pinned to one CPU, 15 rounds:
+bench_file.exe               minwine-master   n= 15 median=     8472.45 IQR=    825.80 min=   8038.43 p10=   8139.74 vs-first= 1.000
+bench_file.exe               minwine-ovl      n= 15 median=     9011.89 IQR=   1676.27 min=   8160.95 p10=   8195.50 vs-first= 1.064
+bench_file_rw.exe            minwine-master   n= 15 median=     1408.78 IQR=    313.37 min=   1292.71 p10=   1299.33 vs-first= 1.000
+bench_file_rw.exe            minwine-ovl      n= 15 median=     1472.92 IQR=    261.05 min=   1267.19 p10=   1290.85 vs-first= 1.046
+
+# strace -f -c of one whole iocp-read run (20,000 operations plus startup), the calls that scale with the operations:
+#   master:      io_uring_enter 60,003  futex 40,807  read 20,043  write 20,012  statx 20,080   total 161,713
+#   this change: preadv2 20,000                                                               total  20,967
+
+# the default full run before the change (rev cca01cc):
+| iocp-read | lifetime-ms | 725.822 (61.961) | 1249.240 (118.977) | 1.72 |
+| iocp-read | ns-per-op | 35451.262 (2854.033) | 60772.380 (6039.033) | 1.71 |
+
+# reference PC (bench-results, rev 58093736ac58): iocp-read 2825.392 ns minwine, 5670.733 wine, 5591.702 proton
+# D360's reference-PC microbenchmark (docs/m9-evidence/task10-sync-io-gate-host-microbench/results.txt): rand-4k x256, btrfs:
+#   rand-4k x256     direct             median       130 ns/op  p95       132  fallbacks 0
+#   rand-4k x256     reactor-park       median      3300 ns/op  p95      3487  fallbacks 0
+#   rand-4k x256     reactor-spin20us   median      2125 ns/op  p95      2469  fallbacks 0
+#   rand-4k x256     per-thread-ring    median       230 ns/op  p95       309  fallbacks 0
+#   rand-4k x256     nowait-first       median       142 ns/op  p95       146  fallbacks 0

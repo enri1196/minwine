@@ -344,6 +344,10 @@ pub struct NtLayer {
     /// reactor, D257), set by the runtime; without one they run on the
     /// blocking executor.
     executor: Option<Arc<dyn pending::Executor>>,
+    /// Asynchronous regular-file reads are tried on the calling thread
+    /// before the executor (D392); off only for tests that drive the
+    /// executor with reads the page cache holds.
+    try_cached_reads: bool,
     /// Never set while the process runs: waits on the process.
     process_event: sync::SyncObject,
     /// Always set: waits on file objects.
@@ -430,6 +434,7 @@ impl NtLayer {
             pending: pending::Requests::new(pending::RequestLimits::default()),
 
             executor: None,
+            try_cached_reads: true,
             process_event,
             always_signaled,
             lock_event,
@@ -741,6 +746,13 @@ impl NtLayer {
     /// The pending read and write requests (D255).
     pub fn requests(&self) -> &pending::Requests {
         &self.pending
+    }
+
+    /// Whether asynchronous regular-file reads are tried on the calling
+    /// thread first (D392); on by default. Tests of the executor turn it
+    /// off so that their cached reads still reach it.
+    pub fn set_try_cached_reads(&mut self, on: bool) {
+        self.try_cached_reads = on;
     }
 
     /// Install the executor of asynchronous requests (D257).
