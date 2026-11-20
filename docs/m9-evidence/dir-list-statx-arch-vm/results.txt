@@ -1,0 +1,27 @@
+# Directory listings stat each entry with one statx instead of open(O_PATH)+fstat+close (D389)
+# host: 4-vCPU cloud VM, kernel 6.18.44, archlinux:latest container; Wine 11.22-1 (extra); 2026-11-20
+# variants: minwine-dl0 = master 3224324; minwine-dl1 = this change; same guest DLLs (master's)
+# method: cmp.sh, variants rotated per round, pinned to one CPU (taskset -c 2); ns per operation from the guest's QPC batch
+#   directory-list: one FindFirstFileW/FindNextFileW/FindClose pass over 2,000 files, 20 rounds
+#   file-open-read-close (control, no listing): 15 rounds, its fixture copied into the work directory by hand
+
+bench_dir_list.exe           minwine-dl0      n= 20 median=  7120529.75 IQR= 979380.38 min=6353371.00 p10=6459416.00 vs-first= 1.000
+bench_dir_list.exe           minwine-dl1      n= 20 median=  5652731.00 IQR= 955715.25 min=4760657.50 p10=4920312.00 vs-first= 0.794
+bench_dir_list.exe           wine             n= 20 median=  7753793.25 IQR=1355305.62 min=6602321.50 p10=7111359.00 vs-first= 1.089
+bench_file.exe               minwine-dl0      n= 15 median=     8911.62 IQR=   3230.11 min=   8289.06 p10=   8289.28 vs-first= 1.000
+bench_file.exe               minwine-dl1      n= 15 median=     8958.42 IQR=   2263.19 min=   8202.77 p10=   8274.57 vs-first= 1.005
+bench_file.exe               wine             n= 15 median=   119909.05 IQR=   8535.47 min= 109858.60 p10= 110803.12 vs-first=13.455
+
+# strace -f -c of one directory-list run (200 passes over 2,002 entries, plus setup and teardown):
+#   before: openat 420,914  close 425,125  statx 418,869  getxattrat 400,000   total 1,687,501 calls
+#   after:  openat  20,914  close  25,112  statx 418,869  getxattrat 400,000   total   884,636 calls
+
+# stat-strategies.c (gcc -O2; taskset -c 2; 200 passes over 2,000 empty files; ns per entry, three runs):
+#   0 open(O_PATH)+fstat+close+getxattrat (before)   1521  1389  2024
+#   1 statx+getxattrat (this change)                  877   893  1222
+#   2 statx alone (no sparse-flag read)               401   436   436
+#   3 Wine's pattern: fstatat+2 getxattr by path     1368  1796  1375
+
+# the default full run before the change (cargo xtask bench --engines minwine,wine, 5 warmups + 30 samples, rev cca01cc):
+| directory-list | lifetime-ms | 2546.155 (301.446) | 3925.199 (507.372) | 1.54 |
+| directory-list | ns-per-op | 6886077.250 (674641.250) | 7444800.000 (1024534.750) | 1.08 |

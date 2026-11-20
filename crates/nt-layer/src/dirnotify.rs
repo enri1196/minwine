@@ -534,6 +534,7 @@ impl Watch {
         let mut put = |at: usize, v: &[u8]| r[at..at + v.len()].copy_from_slice(v);
         put(x::ACTION, &action.to_le_bytes());
         if let Some((m, sparse)) = meta {
+            let m = &sys::fs::Stat::from(m);
             let [created, access, write, change] = crate::files::times(m);
             let (size, allocated) = crate::files::sizes(m, *sparse);
             put(x::CREATION_TIME, &created.to_le_bytes());

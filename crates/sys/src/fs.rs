@@ -92,12 +92,145 @@ fn single_component(name: &[u8]) -> io::Result<CString> {
     cstring(name)
 }
 
-/// The metadata of `name` (one path component) in `dir`, through an
-/// `O_PATH` descriptor from [`open_at`], following symlinks without opening the target for I/O.
-pub fn stat_in(dir: BorrowedFd<'_>, name: &[u8]) -> io::Result<std::fs::Metadata> {
-    single_component(name)?;
-    let fd = open_at(dir, name, flags::O_PATH, 0)?;
-    std::fs::File::from(fd).metadata()
+/// A host file's metadata: the fields the NT layer reads, from one
+/// `statx` ([`stat_in`]) or from a `std::fs::Metadata` (an open file's).
+/// The accessors are named as `std::fs::Metadata`'s and `MetadataExt`'s,
+/// and `dev` is built as std builds it, so both sources agree (D389).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stat {
+    dev: u64,
+    ino: u64,
+    mode: u32,
+    nlink: u64,
+    size: u64,
+    blocks: u64,
+    atime: (i64, i64),
+    mtime: (i64, i64),
+    ctime: (i64, i64),
+    /// The birth time, when the host filesystem reports one.
+    btime: Option<(i64, u32)>,
+}
+
+const S_IFMT: u32 = 0o170000;
+const S_IFDIR: u32 = 0o040000;
+const S_IFREG: u32 = 0o100000;
+
+impl Stat {
+    pub fn dev(&self) -> u64 {
+        self.dev
+    }
+    pub fn ino(&self) -> u64 {
+        self.ino
+    }
+    pub fn mode(&self) -> u32 {
+        self.mode
+    }
+    pub fn nlink(&self) -> u64 {
+        self.nlink
+    }
+    pub fn len(&self) -> u64 {
+        self.size
+    }
+    pub fn is_empty(&self) -> bool {
+        self.size == 0
+    }
+    pub fn blocks(&self) -> u64 {
+        self.blocks
+    }
+    pub fn is_dir(&self) -> bool {
+        self.mode & S_IFMT == S_IFDIR
+    }
+    pub fn is_file(&self) -> bool {
+        self.mode & S_IFMT == S_IFREG
+    }
+    pub fn atime(&self) -> i64 {
+        self.atime.0
+    }
+    pub fn atime_nsec(&self) -> i64 {
+        self.atime.1
+    }
+    pub fn mtime(&self) -> i64 {
+        self.mtime.0
+    }
+    pub fn mtime_nsec(&self) -> i64 {
+        self.mtime.1
+    }
+    pub fn ctime(&self) -> i64 {
+        self.ctime.0
+    }
+    pub fn ctime_nsec(&self) -> i64 {
+        self.ctime.1
+    }
+    /// The birth time as seconds and nanoseconds since the epoch, when the
+    /// host reports one (`Metadata::created`).
+    pub fn created(&self) -> Option<(i64, u32)> {
+        self.btime
+    }
+}
+
+impl From<&std::fs::Metadata> for Stat {
+    fn from(m: &std::fs::Metadata) -> Stat {
+        use std::os::unix::fs::MetadataExt;
+        let btime = m.created().ok().map(|t| match t.duration_since(std::time::UNIX_EPOCH) {
+            Ok(d) => (d.as_secs() as i64, d.subsec_nanos()),
+            Err(e) => {
+                // Before the epoch: whole seconds below, nanoseconds above.
+                let d = e.duration();
+                let ns = d.subsec_nanos();
+                if ns == 0 { (-(d.as_secs() as i64), 0) } else { (-(d.as_secs() as i64) - 1, 1_000_000_000 - ns) }
+            }
+        });
+        Stat {
+            dev: m.dev(),
+            ino: m.ino(),
+            mode: m.mode(),
+            nlink: m.nlink(),
+            size: m.size(),
+            blocks: m.blocks(),
+            atime: (m.atime(), m.atime_nsec()),
+            mtime: (m.mtime(), m.mtime_nsec()),
+            ctime: (m.ctime(), m.ctime_nsec()),
+            btime,
+        }
+    }
+}
+
+impl From<&rustix::fs::Statx> for Stat {
+    fn from(s: &rustix::fs::Statx) -> Stat {
+        let t = |t: &rustix::fs::StatxTimestamp| (t.tv_sec, t.tv_nsec as i64);
+        let has_btime = s.stx_mask & rustix::fs::StatxFlags::BTIME.bits() != 0;
+        Stat {
+            dev: rustix::fs::makedev(s.stx_dev_major, s.stx_dev_minor),
+            ino: s.stx_ino,
+            mode: s.stx_mode as u32,
+            nlink: s.stx_nlink as u64,
+            size: s.stx_size,
+            blocks: s.stx_blocks,
+            atime: t(&s.stx_atime),
+            mtime: t(&s.stx_mtime),
+            ctime: t(&s.stx_ctime),
+            btime: has_btime.then_some((s.stx_btime.tv_sec, s.stx_btime.tv_nsec)),
+        }
+    }
+}
+
+/// The metadata of `name` (one path component) in `dir`, following
+/// symlinks: one `statx` relative to `dir` (D389). Before it this opened
+/// an `O_PATH` descriptor, read its metadata and closed it, three calls per
+/// name; directory listings stat every entry. A host whose `statx` is
+/// missing or refused (`ENOSYS`, `EPERM` from a seccomp filter) gets that
+/// path.
+pub fn stat_in(dir: BorrowedFd<'_>, name: &[u8]) -> io::Result<Stat> {
+    use rustix::fs::{AtFlags, StatxFlags};
+    let cname = single_component(name)?;
+    match rustix::fs::statx(dir, cname.as_c_str(), AtFlags::empty(), StatxFlags::BASIC_STATS | StatxFlags::BTIME) {
+        Ok(s) => Ok(Stat::from(&s)),
+        Err(e) if e == rustix::io::Errno::NOSYS || e == rustix::io::Errno::PERM => {
+            let fd = open_at(dir, name, flags::O_PATH, 0)?;
+            Ok(Stat::from(&std::fs::File::from(fd).metadata()?))
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Remove `name` (one path component) from `dir`: a file, or with
@@ -430,6 +563,26 @@ mod tests {
             assert_eq!(s, "data");
         }
         assert_eq!(open_at(root.as_fd(), b"a\0b", 0, 0).unwrap_err().raw_os_error(), Some(EINVAL));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn stat_in_agrees_with_std_metadata() {
+        let d = scratch("statx");
+        std::fs::create_dir(d.join("dir")).unwrap();
+        std::fs::write(d.join("f"), b"hello").unwrap();
+        std::os::unix::fs::symlink("f", d.join("link")).unwrap();
+        let root = std::fs::File::open(&d).unwrap();
+        for (name, path) in [(b"f".as_slice(), "f"), (b"dir", "dir"), (b"link", "f")] {
+            let ours = stat_in(root.as_fd(), name).unwrap();
+            // std::fs::metadata follows the link, as stat_in does.
+            let theirs = Stat::from(&std::fs::metadata(d.join(path)).unwrap());
+            assert_eq!(ours, theirs, "{path}");
+        }
+        let f = stat_in(root.as_fd(), b"f").unwrap();
+        assert!(f.is_file() && !f.is_dir() && f.len() == 5);
+        assert!(stat_in(root.as_fd(), b"dir").unwrap().is_dir());
+        assert_eq!(stat_in(root.as_fd(), b"missing").unwrap_err().raw_os_error(), Some(ENOENT));
         std::fs::remove_dir_all(d).unwrap();
     }
 

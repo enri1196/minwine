@@ -32,6 +32,7 @@ use nt_types::layout::{
     file_rename_information as fri, file_standard_information as fsi, file_stream_information as fst,
 };
 use nt_types::{Handle, NtStatus};
+use sys::fs::Stat;
 
 use crate::handles::{DirEntry, DirScan, FileObject};
 use crate::vfs::{self, NtPath, Vfs};
@@ -74,7 +75,7 @@ impl FileIds {
     const FIRST: u64 = 0x1_0000;
     const MAX: usize = 1 << 20;
 
-    pub fn id(&mut self, m: &std::fs::Metadata) -> u64 {
+    pub fn id(&mut self, m: &Stat) -> u64 {
         self.id_of((m.dev(), m.ino()))
     }
 
@@ -94,7 +95,7 @@ impl FileIds {
 pub type SharedIds = Arc<Mutex<FileIds>>;
 
 /// The id of `m` in the shared table.
-pub(crate) fn file_id(ids: &SharedIds, m: &std::fs::Metadata) -> u64 {
+pub(crate) fn file_id(ids: &SharedIds, m: &Stat) -> u64 {
     ids.lock().unwrap_or_else(|p| p.into_inner()).id(m)
 }
 
@@ -1314,19 +1315,16 @@ fn unix_time(ft: u64) -> std::time::SystemTime {
 
 /// Creation, last access, last write and change times. Without a birth
 /// time on the host, creation is the last write.
-pub(crate) fn times(m: &std::fs::Metadata) -> [u64; 4] {
+pub(crate) fn times(m: &Stat) -> [u64; 4] {
     let write = filetime(m.mtime(), m.mtime_nsec());
-    let created = m
-        .created()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(write, |d| filetime(d.as_secs() as i64, d.subsec_nanos() as i64));
+    // A birth time before the epoch counts as none, as before D389.
+    let created = m.created().filter(|&(s, _)| s >= 0).map_or(write, |(s, ns)| filetime(s, ns as i64));
     [created, filetime(m.atime(), m.atime_nsec()), write, filetime(m.ctime(), m.ctime_nsec())]
 }
 
 /// `FILE_ATTRIBUTE_*` of a host file: a directory, or an archived file,
 /// read-only when the owner may not write it, sparse with its flag (D302).
-pub fn attributes(m: &std::fs::Metadata, sparse: bool) -> u32 {
+pub fn attributes(m: &Stat, sparse: bool) -> u32 {
     if m.is_dir() {
         return attr::DIRECTORY;
     }
@@ -1342,7 +1340,7 @@ pub fn attributes(m: &std::fs::Metadata, sparse: bool) -> u32 {
 
 /// End of file and allocation size: whole clusters (D58), or for a sparse
 /// file the host's allocated bytes in whole 64 KiB units (D302).
-pub(crate) fn sizes(m: &std::fs::Metadata, sparse: bool) -> (u64, u64) {
+pub(crate) fn sizes(m: &Stat, sparse: bool) -> (u64, u64) {
     if m.is_dir() {
         (0, 0)
     } else if sparse {
@@ -1352,7 +1350,7 @@ pub(crate) fn sizes(m: &std::fs::Metadata, sparse: bool) -> (u64, u64) {
     }
 }
 
-fn basic(m: &std::fs::Metadata, sparse: bool) -> Vec<u8> {
+fn basic(m: &Stat, sparse: bool) -> Vec<u8> {
     let mut b = vec![0u8; fbi::SIZE];
     let t = times(m);
     for (i, off) in
@@ -1364,7 +1362,7 @@ fn basic(m: &std::fs::Metadata, sparse: bool) -> Vec<u8> {
     b
 }
 
-fn network_open(m: &std::fs::Metadata, sparse: bool) -> Vec<u8> {
+fn network_open(m: &Stat, sparse: bool) -> Vec<u8> {
     let mut b = vec![0u8; fno::SIZE];
     b[..32].copy_from_slice(&basic(m, sparse)[..32]);
     let (eof, alloc) = sizes(m, sparse);
@@ -1374,7 +1372,7 @@ fn network_open(m: &std::fs::Metadata, sparse: bool) -> Vec<u8> {
     b
 }
 
-fn standard(m: &std::fs::Metadata, delete_pending: bool, sparse: bool) -> Vec<u8> {
+fn standard(m: &Stat, delete_pending: bool, sparse: bool) -> Vec<u8> {
     let mut b = vec![0u8; fsi::SIZE];
     let (eof, alloc) = sizes(m, sparse);
     put(&mut b, fsi::ALLOCATION_SIZE, &alloc.to_le_bytes());
@@ -1475,7 +1473,7 @@ pub(crate) fn query_information(
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
-    let m = f.file.metadata().map_err(|e| io_status(&e))?;
+    let m = Stat::from(&f.file.metadata().map_err(|e| io_status(&e))?);
     let sparse = m.is_file() && sys::fs::is_sparse(std::os::fd::AsFd::as_fd(&f.file));
     let pending = f.share.as_ref().is_some_and(|r| r.pending());
     let id = file_id(&b.ids, &m);
@@ -1528,7 +1526,7 @@ pub(crate) fn query_information(
 /// has exactly its unnamed data stream, `::$DATA`, and a directory has no
 /// stream at all (an empty answer). Entries are written whole: one that
 /// does not fit in `length` ends the answer with `STATUS_BUFFER_OVERFLOW`.
-fn streams(m: &std::fs::Metadata, length: u32, sparse: bool) -> (NtStatus, Vec<u8>) {
+fn streams(m: &Stat, length: u32, sparse: bool) -> (NtStatus, Vec<u8>) {
     if m.is_dir() {
         return (NtStatus::SUCCESS, Vec::new());
     }
@@ -1666,6 +1664,7 @@ fn std_device(b: &NtLayer, s: StdStream) -> u32 {
 fn std_query(b: &NtLayer, s: StdStream, class: u32, granted: u32) -> Result<(NtStatus, Vec<u8>), NtStatus> {
     let meta = std_meta(b, s).filter(|m| m.is_file());
     let Some(m) = meta else { return device_query(class, granted) };
+    let m = Stat::from(&m);
     let pos = || {
         let f = b.streams.files[s as usize].as_ref().expect("has metadata");
         let mut f: &std::fs::File = f;
@@ -2114,9 +2113,9 @@ pub(crate) fn query_directory(
     if scan.is_none() || restart {
         let star = [b'*' as u16];
         let expr = pattern.unwrap_or(&star);
-        let me = f.file.metadata().map_err(|e| io_status(&e))?;
+        let me = Stat::from(&f.file.metadata().map_err(|e| io_status(&e))?);
         let mut entries = vec![
-            DirEntry { name: ".".into(), meta: me.clone(), sparse: false },
+            DirEntry { name: ".".into(), meta: me, sparse: false },
             DirEntry { name: "..".into(), meta: me, sparse: false },
         ];
         entries.extend(Vfs::list(&f.file)?);

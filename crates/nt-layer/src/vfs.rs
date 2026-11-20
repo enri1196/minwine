@@ -537,18 +537,18 @@ impl Vfs {
 
     /// The metadata of `path` (a [`NtPath::File`]) without opening it for
     /// I/O.
-    pub fn stat(&self, path: &NtPath) -> Result<std::fs::Metadata, NtStatus> {
+    pub fn stat(&self, path: &NtPath) -> Result<sys::fs::Stat, NtStatus> {
         self.stat_sparse(path).map(|(m, _)| m)
     }
 
     /// [`Vfs::stat`] and the file's sparse flag (D302).
-    pub fn stat_sparse(&self, path: &NtPath) -> Result<(std::fs::Metadata, bool), NtStatus> {
+    pub fn stat_sparse(&self, path: &NtPath) -> Result<(sys::fs::Stat, bool), NtStatus> {
         let NtPath::File { root, components, trailing_separator } = path else {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         };
         let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
             let m = self.walk(*root, components)?.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
-            return Ok((m, false));
+            return Ok((sys::fs::Stat::from(&m), false));
         };
         let parent = self.walk(*root, parents)?;
         let name = self.find(&parent, last)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
