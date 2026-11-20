@@ -206,6 +206,10 @@ enum Work {
     /// A synchronous request its calling thread tries now, then waits for
     /// on the executor, where a cancel reaches it (D361).
     Wait { job: pending::Job, file: Arc<FileObject>, executor: Arc<dyn pending::Executor> },
+    /// An asynchronous regular-file read its calling thread tries without
+    /// waiting (D392): completed now when the page cache holds its bytes,
+    /// else given to the executor and pended.
+    Try { job: pending::Job, file: Arc<FileObject>, executor: Arc<dyn pending::Executor> },
 }
 
 /// A waited request (D361) its calling thread could not complete without
@@ -216,6 +220,9 @@ pub struct HandOff {
     job: pending::Job,
     file: Arc<FileObject>,
     executor: Arc<dyn pending::Executor>,
+    /// A held asynchronous request (D392): pended on the executor, not
+    /// waited for.
+    asynchronous: bool,
 }
 
 impl HandOff {
@@ -237,6 +244,9 @@ pub enum IoWait {
     Now(pending::Completion),
     /// The executor has it; its completion comes to the waiter.
     Wait(Arc<pending::Waiter>),
+    /// The executor has an asynchronous request (D392): the call returns
+    /// `STATUS_PENDING` and the outcome is published from the executor.
+    Pended,
 }
 
 impl IoWait {
@@ -246,6 +256,7 @@ impl IoWait {
         match self {
             IoWait::Now(c) => c,
             IoWait::Wait(w) => w.wait(),
+            IoWait::Pended => unreachable!("only an asynchronous hand-off pends"),
         }
     }
 }
@@ -267,8 +278,11 @@ fn staging_of(op: pending::Operation) -> Vec<u8> {
 /// a cancel that came while the caller held it ends it now; otherwise the
 /// executor's completion goes to the returned waiter.
 pub(crate) fn hand_off(b: &mut NtLayer, h: HandOff) -> IoWait {
-    let HandOff { job, file, executor } = h;
+    let HandOff { job, file, executor, asynchronous } = h;
     let id = job.id;
+    if asynchronous {
+        return release_to_executor(b, job, file, executor);
+    }
     let waiter = Arc::new(pending::Waiter::default());
     match b.pending.hand_off(id, waiter.clone()) {
         Ok(Ok(())) => {}
@@ -285,6 +299,39 @@ pub(crate) fn hand_off(b: &mut NtLayer, h: HandOff) -> IoWait {
         Ok(()) => IoWait::Wait(waiter),
         Err((back, status)) => {
             let _ = b.pending.take_waiter(id);
+            IoWait::Now(pending::Completion { id, result: Err(status), staging: staging_of(back.job.operation) })
+        }
+    }
+}
+
+/// A held asynchronous request its caller could not complete (D392) goes
+/// to the executor and pends, as it would have without the try; a cancel
+/// that came meanwhile ends it now, and an executor that refuses it ends it
+/// with the refusal, both as immediate requests.
+fn release_to_executor(
+    b: &mut NtLayer,
+    job: pending::Job,
+    file: Arc<FileObject>,
+    executor: Arc<dyn pending::Executor>,
+) -> IoWait {
+    let id = job.id;
+    match b.pending.release(id) {
+        Ok(Ok(())) => {}
+        Ok(Err(())) => {
+            return IoWait::Now(pending::Completion {
+                id,
+                result: Err(NtStatus::CANCELLED),
+                staging: staging_of(job.operation),
+            });
+        }
+        Err(e) => unreachable!("a held request released by its caller: {e:?}"),
+    }
+    match executor.submit(pending::AsyncJob { job, file }) {
+        Ok(()) => {
+            b.pending.pend(id).expect("a submitted request of an asynchronous file object");
+            IoWait::Pended
+        }
+        Err((back, status)) => {
             IoWait::Now(pending::Completion { id, result: Err(status), staging: staging_of(back.job.operation) })
         }
     }
@@ -323,6 +370,7 @@ impl std::fmt::Debug for IoOp {
             Work::Other(request) => f.debug_struct("IoOp").field("request", request).finish_non_exhaustive(),
             Work::Done(c) => f.debug_struct("IoOp").field("done", c).finish_non_exhaustive(),
             Work::Wait { job, .. } => f.debug_struct("IoOp").field("wait", job).finish_non_exhaustive(),
+            Work::Try { job, .. } => f.debug_struct("IoOp").field("try", job).finish_non_exhaustive(),
         }
     }
 }
@@ -735,6 +783,11 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
             b.locks.check(f, o as u64, length as u64, is_write)?;
         }
         executor.ready()?;
+        // A regular file's read is tried on the calling thread first: what
+        // the page cache holds completes before the call returns, as NTFS
+        // completes a cached read (D392). A zero-length read keeps pending
+        // (D264).
+        let try_first = b.try_cached_reads && f.pipe.is_none() && !is_write && length > 0;
         let id = b.pending.prepare(pending::Prepare {
             initiator: *ctx,
             file: object.clone(),
@@ -748,6 +801,12 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
             port,
             cancellable: true,
         })?;
+        if try_first {
+            b.pending.hold(id).expect("a prepared asynchronous request");
+            let job = b.submit_request(id);
+            let work = Work::Try { job, file: f.clone(), executor };
+            return Ok(Prepared::Block(io_op(b, object, access, work)));
+        }
         let job = b.submit_request(id);
         return match executor.submit(pending::AsyncJob { job, file: f.clone() }) {
             Ok(()) => {
@@ -920,7 +979,7 @@ pub(crate) fn prepare_flush(
     let job = b.submit_request(id);
     // Nothing to try first: the hand-off is now, under this lock, so the
     // file's I/O mutex is never held while this lock is taken.
-    Ok(Some(hand_off(b, HandOff { job, file: f.clone(), executor })))
+    Ok(Some(hand_off(b, HandOff { job, file: f.clone(), executor, asynchronous: false })))
 }
 
 /// A `ByteOffset` the call accepts: a non-negative offset, or one of the
@@ -949,6 +1008,14 @@ impl IoOp {
         if let Work::Wait { job, file, executor } = work {
             return crate::Unblocked::Io(wait(job, file, executor, hand_off));
         }
+        // Without the file's I/O lock, as the executor runs it: an explicit
+        // offset, no append (D257).
+        if let Work::Try { job, file, executor } = work {
+            return match try_cached_read(job, file, executor, hand_off) {
+                Ok(c) => crate::Unblocked::Io(c),
+                Err(()) => crate::Unblocked::Reply(NtReply::Status(NtStatus::PENDING)),
+            };
+        }
         // Acquiring this lock can block behind another operation, so even
         // lock acquisition belongs outside the global NT-layer mutex. A
         // notify request transfers no file data and may wait for a change:
@@ -957,7 +1024,7 @@ impl IoOp {
             Work::Data(job) => matches!(job.operation, pending::Operation::Notify { .. }),
             Work::Done(_) => true,
             Work::Direct { .. } | Work::Other(_) => false,
-            Work::Wait { .. } => unreachable!("run above"),
+            Work::Wait { .. } | Work::Try { .. } => unreachable!("run above"),
         };
         let _serial = match &target.object {
             Object::File(f) if !notify => Some(f.io.lock().unwrap_or_else(|p| p.into_inner())),
@@ -979,7 +1046,7 @@ impl IoOp {
                 target.set_position_or_size(class, &data).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
             Work::Other(_) => unreachable!("prepared synchronous operation"),
-            Work::Wait { .. } => unreachable!("run above"),
+            Work::Wait { .. } | Work::Try { .. } => unreachable!("run above"),
         };
         crate::Unblocked::Reply(r.unwrap_or_else(NtReply::Status))
     }
@@ -1020,7 +1087,47 @@ fn wait(
             return pending::Completion { id: job.id, result, staging };
         }
     }
-    hand_off(HandOff { job, file: file.clone(), executor }).run()
+    hand_off(HandOff { job, file: file.clone(), executor, asynchronous: false }).run()
+}
+
+/// A held asynchronous read of a regular file (D392): the bytes the page
+/// cache holds now complete it on this thread, as an immediate request
+/// (`Ok`); anything else (nothing cached, a partly cached range, the end of
+/// the file at its offset, a filesystem that cannot read without waiting,
+/// an error) gives it to the executor, which runs it as it did before the
+/// try (`Err`: the call returns `STATUS_PENDING`), unless the hand-off ends
+/// it at once (a cancel meanwhile, a refusal: `Ok`).
+fn try_cached_read(
+    job: pending::Job,
+    file: Arc<FileObject>,
+    executor: Arc<dyn pending::Executor>,
+    hand_off: &mut dyn FnMut(HandOff) -> IoWait,
+) -> Result<pending::Completion, ()> {
+    let pending::Operation::Read { offset: Some(offset), length } = job.operation else {
+        unreachable!("only reads with an explicit offset are tried")
+    };
+    let offset = offset as u64;
+    let mut buf = vec![0u8; length];
+    let fd = std::os::fd::AsFd::as_fd(&file.file);
+    let n = match sys::fs::pread_nowait(fd, &mut buf, offset) {
+        Ok(n) if n == length => Some(n),
+        // A short count is the cached prefix or the end of the file: only
+        // the end (nothing more at all) completes it now.
+        Ok(n) if n > 0 => {
+            let mut probe = [0u8; 1];
+            matches!(sys::fs::pread_nowait(fd, &mut probe, offset + n as u64), Ok(0)).then_some(n)
+        }
+        _ => None,
+    };
+    if let Some(n) = n {
+        buf.truncate(n);
+        return Ok(pending::Completion { id: job.id, result: Ok((NtStatus::SUCCESS, n as u64)), staging: buf });
+    }
+    match hand_off(HandOff { job, file, executor, asynchronous: true }) {
+        IoWait::Now(c) => Ok(c),
+        IoWait::Pended => Err(()),
+        IoWait::Wait(_) => unreachable!("an asynchronous hand-off is not waited for"),
+    }
 }
 
 /// How long a waited request's calling thread waits for readiness itself

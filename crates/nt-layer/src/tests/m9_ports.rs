@@ -394,3 +394,54 @@ fn a_pended_request_posts_after_its_iosb_even_with_skip_on_success() {
     }
     assert_eq!(t.port_remove(p).0, NtStatus::TIMEOUT);
 }
+
+/// D392: an asynchronous read whose bytes the page cache holds completes
+/// before its call returns (`STATUS_SUCCESS`, an immediate request): its
+/// data, its IO_STATUS_BLOCK, its event and its packet, with no job for the
+/// executor. A read the cache cannot answer (here: at the end of the file)
+/// still pends on the executor.
+#[test]
+fn a_cached_asynchronous_read_completes_before_its_call_returns() {
+    let mut t = T::new("ports-cached-read");
+    let held = Arc::new(Held::default());
+    t.b.set_executor(held.clone());
+    let p = t.port();
+    let f = t.port_file("work/a.bin", 0);
+    std::fs::write(t._dirs.path("work/a.bin"), b"0123456789").unwrap();
+    assert_eq!(t.port_associate(f, p, KEY, 16), NtStatus::SUCCESS);
+    let e = t.port_event();
+    let read = |t: &mut T, event: Handle, offset: u64, len: u64| {
+        t.m.write(IOSB, &[0xEE; 16]).unwrap();
+        t.m.write_u64(P_OFF, offset).unwrap();
+        t.call(RawCall::new(Sysno::NtReadFile, &[f.0, event.0, 0, OVL, IOSB, BUF, len, P_OFF, 0]))
+    };
+    // Cached: done now, with the packet a pended read would post.
+    assert_eq!(read(&mut t, e, 2, 4), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(BUF, 4).unwrap(), b"2345");
+    assert_eq!((NtStatus(t.m.read_u32(IOSB).unwrap()), t.m.read_u64(IOSB + 8).unwrap()), (NtStatus::SUCCESS, 4));
+    let poll = t.port_timeout(Some(0));
+    assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[e.0, 0, poll])), NtStatus(0), "its event is set");
+    assert_eq!(t.port_remove(p), (NtStatus::SUCCESS, KEY, OVL, (NtStatus::SUCCESS, 4)));
+    assert!(held.0.lock().unwrap().is_empty(), "the executor never saw it");
+    assert!(t.b.requests().is_empty(), "retired");
+    // Across the end of the file: the bytes there are, at once.
+    assert_eq!(read(&mut t, Handle::NULL, 6, 8), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(BUF, 4).unwrap(), b"6789");
+    assert_eq!(t.port_remove(p), (NtStatus::SUCCESS, KEY, OVL, (NtStatus::SUCCESS, 4)));
+    // At the end of the file: nothing for the try; it pends as before.
+    assert_eq!(read(&mut t, Handle::NULL, 10, 4), NtStatus::PENDING);
+    assert_eq!(t.m.read_vec(IOSB, 16).unwrap(), vec![0xEE; 16], "the IOSB is not written at STATUS_PENDING");
+    let job = held.0.lock().unwrap().remove(0);
+    assert_eq!(job.job.operation, pending::Operation::Read { offset: Some(10), length: 4 });
+    assert_eq!(t.port_remove(p).0, NtStatus::TIMEOUT, "nothing before the completion");
+    let c = pending::Completion { id: job.job.id, result: Err(NtStatus::END_OF_FILE), staging: Vec::new() };
+    t.b.complete_request(c, &mut Guest(&t.m)).unwrap();
+    assert_eq!(t.port_remove(p), (NtStatus::SUCCESS, KEY, OVL, (NtStatus::END_OF_FILE, 0)));
+    // FILE_SKIP_COMPLETION_PORT_ON_SUCCESS: an immediate success posts
+    // nothing, as for any immediate request (D267).
+    assert_eq!(t.port_modes(f, modes::SKIP_COMPLETION_PORT_ON_SUCCESS), NtStatus::SUCCESS);
+    assert_eq!(read(&mut t, Handle::NULL, 0, 3), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_vec(BUF, 3).unwrap(), b"012");
+    assert_eq!(t.port_remove(p).0, NtStatus::TIMEOUT);
+    assert!(t.b.requests().is_empty());
+}

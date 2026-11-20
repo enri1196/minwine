@@ -84,6 +84,16 @@ pub fn mkdir_in(dir: BorrowedFd<'_>, name: &[u8], mode: u32) -> io::Result<()> {
     if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
+/// Read at `offset` without waiting (`preadv2` with `RWF_NOWAIT`, Linux
+/// 4.14): the bytes the page cache holds now, or `EAGAIN` when the read
+/// would have to wait for the device (or `EOPNOTSUPP` where the
+/// filesystem cannot say). A short count is the cached prefix or the end
+/// of the file (D392).
+pub fn pread_nowait(fd: BorrowedFd<'_>, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    let mut iov = [std::io::IoSliceMut::new(buf)];
+    rustix::io::preadv2(fd, &mut iov, offset, rustix::io::ReadWriteFlags::NOWAIT).map_err(io::Error::from)
+}
+
 /// Validate a single path component for the `*at` calls below.
 fn single_component(name: &[u8]) -> io::Result<CString> {
     if name.contains(&b'/') || name == b"." || name == b".." || name.is_empty() {

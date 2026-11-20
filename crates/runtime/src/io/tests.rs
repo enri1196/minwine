@@ -82,7 +82,10 @@ impl P {
         std::fs::create_dir_all(dir.join(".pipes")).unwrap();
         assert!(vfs.set_pipe_root(&dir.join(".pipes")));
         let streams = Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink()));
-        let nt = NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
+        let mut nt = NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
+        // These tests drive the reactor: their reads of cached files must
+        // reach it, not complete on the calling thread (D392).
+        nt.set_try_cached_reads(false);
         let ctx = nt.startup_info().main_thread;
         let mem = Arc::new(VecMemory::new());
         mem.map(OUT, 0x1000).map(IOSBS, (16 * N) as usize).map(BUFS, (64 * N) as usize);
@@ -949,7 +952,9 @@ fn guarded_copy_child() {
     std::fs::create_dir_all(&dir).unwrap();
     let vfs = Vfs::new(&Roots { drive_c: &dir, system32: Some(&dir), work: Some(&dir) }).unwrap();
     let streams = Streams::new(Box::new(std::io::empty()), Box::new(std::io::sink()), Box::new(std::io::sink()));
-    let nt = NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
+    let mut nt = NtLayer::new(streams, vfs, SystemInfo { number_of_processors: 1, physical_pages: 1 });
+    // The reactor's guarded copy is what this tests (D392: no try first).
+    nt.set_try_cached_reads(false);
     let ctx = nt.startup_info().main_thread;
     let gw = Arc::new(InProcessGateway::new(nt, mem.clone(), Limits::default()));
     let reactor = Reactor::new(
@@ -1563,5 +1568,29 @@ fn a_synchronous_directory_change_wait_is_cancelled_or_ended_by_its_close() {
     p.until("the wait", || p.waiting() == 1);
     assert_eq!(p.call(Sysno::NtClose, &[d.0]), NtStatus::SUCCESS);
     assert_eq!(waiter.join().unwrap(), NtStatus::NOTIFY_CLEANUP);
+    p.until("retirement", || p.idle());
+}
+
+/// D392 with the real reactor: a read the page cache holds completes
+/// before the call returns; one at the end of the file still pends on the
+/// reactor and completes `STATUS_END_OF_FILE` there.
+#[test]
+fn a_cached_read_completes_at_once_and_one_at_the_end_still_pends() {
+    if !ring_available() {
+        return;
+    }
+    let p = P::new("cached");
+    p.gw.with_nt_layer(|nt| nt.set_try_cached_reads(true));
+    let f = p.file("data.bin", b"0123456789abcdef");
+    let e = p.event();
+    p.mem.write(iosb(0), &[0xEE; 16]).unwrap();
+    assert_eq!(p.io(Sysno::NtReadFile, f, e, 0, 8, 4), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(0), (NtStatus::SUCCESS, 8));
+    assert_eq!(p.mem.read_vec(buf(0), 8).unwrap(), b"456789ab");
+    assert_eq!(p.wait(e), NtStatus::SUCCESS, "its event is set");
+    let e2 = p.event();
+    assert_eq!(p.io(Sysno::NtReadFile, f, e2, 1, 8, 16), NtStatus::PENDING);
+    assert_eq!(p.wait(e2), NtStatus::SUCCESS);
+    assert_eq!(p.iosb(1), (NtStatus::END_OF_FILE, 0));
     p.until("retirement", || p.idle());
 }
