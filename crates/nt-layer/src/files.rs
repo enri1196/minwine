@@ -105,16 +105,16 @@ pub(crate) fn file_id(ids: &SharedIds, m: &Stat) -> u64 {
 pub(crate) struct IoLocks(HashMap<(u64, u64), std::sync::Weak<Mutex<()>>>);
 
 impl IoLocks {
-    pub fn for_file(&mut self, file: &std::fs::File) -> Result<Arc<Mutex<()>>, NtStatus> {
-        let meta = file.metadata().map_err(|e| io_status(&e))?;
-        let key = (meta.dev(), meta.ino());
+    /// The lock of the inode `key` (device, inode), from the open's own
+    /// stat (D390).
+    pub fn for_key(&mut self, key: (u64, u64)) -> Arc<Mutex<()>> {
         if let Some(lock) = self.0.get(&key).and_then(std::sync::Weak::upgrade) {
-            return Ok(lock);
+            return lock;
         }
         self.0.retain(|_, lock| lock.strong_count() > 0);
         let lock = Arc::new(Mutex::new(()));
         self.0.insert(key, Arc::downgrade(&lock));
-        Ok(lock)
+        lock
     }
 }
 

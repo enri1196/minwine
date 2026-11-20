@@ -216,11 +216,35 @@ pub struct OpenMode {
 #[derive(Debug)]
 pub struct Opened {
     pub file: File,
+    /// The metadata of `file`, from the stat the open already made (D390).
+    pub meta: std::fs::Metadata,
     pub is_dir: bool,
     /// `IO_STATUS_BLOCK.Information`: `FILE_OPENED`, `FILE_CREATED`, ...
     pub information: u64,
     /// With [`OpenMode::keep_name`], unless it is a root.
     pub host: Option<HostName>,
+}
+
+/// A directory [`Vfs::walk_dir`] reached: one of the Vfs's own bases,
+/// borrowed, or one opened on the way.
+enum Dir<'a> {
+    Base(&'a File),
+    Owned(File),
+}
+
+impl Dir<'_> {
+    fn file(&self) -> &File {
+        match self {
+            Dir::Base(f) => f,
+            Dir::Owned(f) => f,
+        }
+    }
+}
+
+/// An opened descriptor's metadata; a failure is `STATUS_ACCESS_DENIED`,
+/// as the NT layer reported it before (D390).
+fn metadata(file: &File) -> Result<std::fs::Metadata, NtStatus> {
+    file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)
 }
 
 /// NTFS's order: by the upcased UTF-16 units.
@@ -409,6 +433,16 @@ impl Vfs {
         Ok(dir)
     }
 
+    /// [`Vfs::walk`] without duplicating the base directory's descriptor
+    /// when there is no component to walk (D390).
+    fn walk_dir(&self, root: Root, components: &[String]) -> Result<Dir<'_>, NtStatus> {
+        let (base, skip) = self.base(root, components);
+        if components.len() == skip {
+            return Ok(Dir::Base(base));
+        }
+        self.walk(root, components).map(Dir::Owned)
+    }
+
     /// Open or create `path` (a [`NtPath::File`]).
     pub fn open(&self, path: &NtPath, mode: &OpenMode) -> Result<Opened, NtStatus> {
         let NtPath::File { root, components, trailing_separator } = path else {
@@ -441,10 +475,27 @@ impl Vfs {
                 _ => return Err(NtStatus::FILE_IS_A_DIRECTORY),
             }
             let file = self.walk(*root, components)?;
-            return Ok(Opened { file, is_dir: true, information: FILE_OPENED, host: None });
+            let meta = metadata(&file)?;
+            return Ok(Opened { file, meta, is_dir: true, information: FILE_OPENED, host: None });
         };
-        let parent = self.walk(*root, parents)?;
-        let existing = self.find(&parent, last)?;
+        let parent_dir = self.walk_dir(*root, parents)?;
+        let parent = parent_dir.file();
+        // The probe below, tried first with the exact name: when it opens,
+        // the name exists and `find` has nothing to add. Any failure goes
+        // to `find`, which checks the exact name and then the
+        // case-insensitive one, as before (D390).
+        // `FILE_CREATE` never opens an existing name, so it only looks.
+        let mut probe = None;
+        let tried = (mode.disposition != FILE_CREATE)
+            .then(|| sys::fs::open_at(parent.as_fd(), last.as_bytes(), O_RDONLY | O_NONBLOCK, 0).ok())
+            .flatten();
+        let existing = match tried {
+            Some(fd) => {
+                probe = Some(fd);
+                Some(last.as_bytes().to_vec())
+            }
+            None => self.find(parent, last)?,
+        };
         let keep = |parent: &File, name: &[u8]| -> Option<HostName> {
             mode.keep_name
                 .then(|| parent.try_clone().ok().map(|p| HostName { parent: p, name: name.to_vec() }))
@@ -460,14 +511,18 @@ impl Vfs {
                     .map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?;
                 let fd = sys::fs::open_at(parent.as_fd(), name, O_RDONLY | O_DIRECTORY, 0)
                     .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
-                let host = keep(&parent, name);
-                return Ok(Opened { file: File::from(fd), is_dir: true, information: FILE_CREATED, host });
+                let host = keep(parent, name);
+                let file = File::from(fd);
+                let meta = metadata(&file)?;
+                return Ok(Opened { file, meta, is_dir: true, information: FILE_CREATED, host });
             }
             let flags = O_CREAT | O_EXCL | O_NONBLOCK | if mode.read { O_RDWR } else { O_WRONLY };
             let fd = sys::fs::open_at(parent.as_fd(), name, flags, 0o666)
                 .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
-            let host = keep(&parent, name);
-            return Ok(Opened { file: File::from(fd), is_dir: false, information: FILE_CREATED, host });
+            let host = keep(parent, name);
+            let file = File::from(fd);
+            let meta = metadata(&file)?;
+            return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host });
         };
 
         if mode.disposition == FILE_CREATE {
@@ -475,25 +530,29 @@ impl Vfs {
         }
         // Open read-only first to learn what it is, without blocking on a
         // FIFO and without truncating a directory.
-        let probe = match sys::fs::open_at(parent.as_fd(), &host_name, O_RDONLY | O_NONBLOCK, 0) {
-            Ok(fd) => fd,
-            // Follow a dangling host symlink for OPEN_IF/OVERWRITE_IF,
-            // just as ordinary openat(O_CREAT) does. FILE_CREATE already
-            // returned a collision for the existing symlink above.
-            Err(e) if e.raw_os_error() == Some(sys::fs::ENOENT) && creates && !directory => {
-                let flags = O_CREAT | O_NONBLOCK | if mode.read { O_RDWR } else { O_WRONLY };
-                let fd = sys::fs::open_at(parent.as_fd(), &host_name, flags, 0o666)
-                    .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
-                let file = File::from(fd);
-                if !file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?.is_file() {
-                    return Err(NtStatus::ACCESS_DENIED);
+        let probe =
+            match probe.map_or_else(|| sys::fs::open_at(parent.as_fd(), &host_name, O_RDONLY | O_NONBLOCK, 0), Ok) {
+                Ok(fd) => fd,
+                // Follow a dangling host symlink for OPEN_IF/OVERWRITE_IF,
+                // just as ordinary openat(O_CREAT) does. FILE_CREATE already
+                // returned a collision for the existing symlink above.
+                Err(e) if e.raw_os_error() == Some(sys::fs::ENOENT) && creates && !directory => {
+                    let flags = O_CREAT | O_NONBLOCK | if mode.read { O_RDWR } else { O_WRONLY };
+                    let fd = sys::fs::open_at(parent.as_fd(), &host_name, flags, 0o666)
+                        .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
+                    let file = File::from(fd);
+                    let meta = metadata(&file)?;
+                    if !meta.is_file() {
+                        return Err(NtStatus::ACCESS_DENIED);
+                    }
+                    let host = keep(parent, &host_name);
+                    return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host });
                 }
-                let host = keep(&parent, &host_name);
-                return Ok(Opened { file, is_dir: false, information: FILE_CREATED, host });
-            }
-            Err(e) => return Err(host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND)),
-        };
-        let kind = File::from(probe).metadata().map_err(|_| NtStatus::ACCESS_DENIED)?.file_type();
+                Err(e) => return Err(host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND)),
+            };
+        let probe = File::from(probe);
+        let probe_meta = metadata(&probe)?;
+        let kind = probe_meta.file_type();
         if kind.is_dir() {
             if mode.non_directory {
                 return Err(NtStatus::FILE_IS_A_DIRECTORY);
@@ -503,8 +562,10 @@ impl Vfs {
             }
             let fd = sys::fs::open_at(parent.as_fd(), &host_name, O_RDONLY | O_DIRECTORY, 0)
                 .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
-            let host = keep(&parent, &host_name);
-            return Ok(Opened { file: File::from(fd), is_dir: true, information: FILE_OPENED, host });
+            let host = keep(parent, &host_name);
+            let file = File::from(fd);
+            let meta = metadata(&file)?;
+            return Ok(Opened { file, meta, is_dir: true, information: FILE_OPENED, host });
         }
         if !kind.is_file() {
             return Err(NtStatus::ACCESS_DENIED);
@@ -517,13 +578,22 @@ impl Vfs {
             (false, true) => O_WRONLY,
             (true, true) => O_RDWR,
         };
+        // A read-only open of a regular file is the probe itself: the same
+        // flags, the same name, and the file it found (D390). It truncates
+        // nothing (`truncates` makes `access` writable).
+        if access == O_RDONLY {
+            let host = keep(parent, &host_name);
+            return Ok(Opened { file: probe, meta: probe_meta, is_dir: false, information: FILE_OPENED, host });
+        }
+        drop(probe);
         // The NT layer checks sharing before applying the truncation.
         let flags = access | O_NONBLOCK;
         let fd: OwnedFd = sys::fs::open_at(parent.as_fd(), &host_name, flags, 0)
             .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
         let file = File::from(fd);
         // The name may have been replaced by something else in between.
-        if !file.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?.is_file() {
+        let meta = metadata(&file)?;
+        if !meta.is_file() {
             return Err(NtStatus::ACCESS_DENIED);
         }
         let information = match mode.disposition {
@@ -531,8 +601,8 @@ impl Vfs {
             FILE_OVERWRITE | FILE_OVERWRITE_IF => FILE_OVERWRITTEN,
             _ => FILE_OPENED,
         };
-        let host = keep(&parent, &host_name);
-        Ok(Opened { file, is_dir: false, information, host })
+        let host = keep(parent, &host_name);
+        Ok(Opened { file, meta, is_dir: false, information, host })
     }
 
     /// The metadata of `path` (a [`NtPath::File`]) without opening it for
@@ -625,6 +695,72 @@ mod tests {
 
     fn file(root: Root, c: &[&str]) -> NtPath {
         NtPath::File { root, components: c.iter().map(|s| s.to_string()).collect(), trailing_separator: false }
+    }
+
+    /// D390: every way `open` succeeds returns the metadata of the
+    /// descriptor it returns, a read-only open of a regular file is the
+    /// probe, and names still resolve as before.
+    #[test]
+    fn opened_carries_its_descriptors_metadata() {
+        use nt_types::file::created::*;
+        use nt_types::file::disposition::*;
+        use std::os::unix::fs::MetadataExt;
+        let d = std::env::temp_dir().join(format!("minwine-vfs-opened-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("work/Sub")).unwrap();
+        std::fs::write(d.join("work/Data.txt"), b"abc").unwrap();
+        std::fs::write(d.join("work/Sub/deep.txt"), b"x").unwrap();
+        let vfs = Vfs::new(&Roots { drive_c: &d, system32: None, work: Some(&d.join("work")) }).unwrap();
+        let mode = |disposition, read, write, directory| OpenMode {
+            disposition,
+            directory,
+            non_directory: false,
+            read,
+            write,
+            keep_name: true,
+        };
+        let same = |o: &Opened| {
+            let m = o.file.metadata().unwrap();
+            assert_eq!((o.meta.dev(), o.meta.ino(), o.meta.len()), (m.dev(), m.ino(), m.len()));
+        };
+        // Read-only, exact name, under the borrowed base: the probe.
+        let o = vfs.open(&file(Root::C, &["work", "Data.txt"]), &mode(FILE_OPEN, true, false, false)).unwrap();
+        same(&o);
+        assert_eq!((o.is_dir, o.information, o.meta.len()), (false, FILE_OPENED, 3));
+        assert!(o.host.is_some());
+        // Another case: found by `find`, then the probe.
+        let o = vfs.open(&file(Root::C, &["WORK", "data.TXT"]), &mode(FILE_OPEN, true, false, false)).unwrap();
+        same(&o);
+        assert_eq!(o.host.as_ref().unwrap().name, b"Data.txt");
+        // A walked parent, and attribute-only (neither read nor write).
+        let o = vfs.open(&file(Root::C, &["work", "sub", "DEEP.txt"]), &mode(FILE_OPEN, false, false, false)).unwrap();
+        same(&o);
+        // Writable: a second open with the wanted access.
+        let o = vfs.open(&file(Root::C, &["work", "Data.txt"]), &mode(FILE_OPEN, true, true, false)).unwrap();
+        same(&o);
+        assert!(std::io::Write::write_all(&mut &o.file, b"z").is_ok());
+        // Truncating dispositions do not take the read-only shortcut.
+        let o = vfs.open(&file(Root::C, &["work", "Data.txt"]), &mode(FILE_OVERWRITE, true, false, false)).unwrap();
+        same(&o);
+        assert_eq!(o.information, FILE_OVERWRITTEN);
+        // Created, a directory, the root itself, and FILE_CREATE on a name.
+        let o = vfs.open(&file(Root::C, &["work", "new.txt"]), &mode(FILE_CREATE, true, true, false)).unwrap();
+        same(&o);
+        assert_eq!(o.information, FILE_CREATED);
+        let o = vfs.open(&file(Root::C, &["work", "SUB"]), &mode(FILE_OPEN, true, false, true)).unwrap();
+        same(&o);
+        assert!(o.is_dir && o.meta.is_dir());
+        let o = vfs.open(&file(Root::C, &["work"]), &mode(FILE_OPEN, true, false, true)).unwrap();
+        same(&o);
+        assert_eq!(
+            vfs.open(&file(Root::C, &["work", "DATA.TXT"]), &mode(FILE_CREATE, true, true, false)).unwrap_err(),
+            NtStatus::OBJECT_NAME_COLLISION
+        );
+        assert_eq!(
+            vfs.open(&file(Root::C, &["work", "missing"]), &mode(FILE_OPEN, true, false, false)).unwrap_err(),
+            NtStatus::OBJECT_NAME_NOT_FOUND
+        );
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

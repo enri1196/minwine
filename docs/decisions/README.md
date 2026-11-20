@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-378 entries: 367 active, 11 superseded.
+379 entries: 368 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -403,5 +403,6 @@ is in `claude.md`, section "Decisions".
 | D386 | M9 Task 26: popup menus, system classes and the menu loop as built (amends D370, D371) | active | M9 | — | — | [D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md](D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md) |
 | D387 | M9 Task 26: drawing helpers, cheap helpers and the Button and Static controls as built (amends D371) | active | M9 | — | — | [D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md](D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md) |
 | D389 | A host stat is one statx relative to the directory, not an O_PATH open | active | M9 | — | — | [D389-a-host-stat-is-one-statx-relative-to-the-directory-not-an-o-path-open.md](D389-a-host-stat-is-one-statx-relative-to-the-directory-not-an-o-path-open.md) |
+| D390 | Opening an existing file reuses the probe and the open's own stat | active | M9 | — | — | [D390-opening-an-existing-file-reuses-the-probe-and-the-opens-own-stat.md](D390-opening-an-existing-file-reuses-the-probe-and-the-opens-own-stat.md) |
 
 <!-- index:end -->
