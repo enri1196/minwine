@@ -64,6 +64,9 @@ pub mod teb {
     pub const ACTIVE_FRAME: usize = 0x17C0;
     /// `FlsData`: kernelbase's per-thread fiber-local storage (M4).
     pub const FLS_DATA: usize = 0x17C8;
+    /// minwine's own: the thread's process-heap cache (D393), past the end
+    /// of Windows' TEB (0x1838), where no program looks.
+    pub const HEAP_CACHE: usize = 0x1900;
 }
 
 /// `PEB` field offsets.

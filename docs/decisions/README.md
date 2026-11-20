@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-377 entries: 366 active, 11 superseded.
+378 entries: 367 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -402,5 +402,6 @@ is in `claude.md`, section "Decisions".
 | D385 | M9 Task 26: text output with cosmic-text (amends D335, D384, D376) | active | M9 | — | — | [D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md](D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md) |
 | D386 | M9 Task 26: popup menus, system classes and the menu loop as built (amends D370, D371) | active | M9 | — | — | [D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md](D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md) |
 | D387 | M9 Task 26: drawing helpers, cheap helpers and the Button and Static controls as built (amends D371) | active | M9 | — | — | [D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md](D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md) |
+| D393 | Each thread keeps a small cache of free blocks in front of the process heap | active | M9 | — | — | [D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md](D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md) |
 
 <!-- index:end -->

@@ -1,0 +1,63 @@
+# Per-thread caches in front of the process heap (D393)
+# host: 4-vCPU cloud VM, kernel 6.18.44, archlinux:latest container; Wine 11.22-1 (extra); 2026-11-20
+# variants: minwine-master = master 3224324; minwine-hc = master's host build with this change's guest DLLs
+# method: cmp.sh, variants rotated per round, not pinned; ns per HeapAlloc/HeapFree pair (wall time of the batch / all operations)
+
+## the benchmark workloads: heap-alloc-free (one thread) and heap-contention (new, four threads), 12 rounds
+bench_heap.exe               minwine-hc       n= 12 median=       39.32 IQR=     14.53 min=     29.09 p10=     30.88 vs-first= 1.000
+bench_heap.exe               minwine-master   n= 12 median=       56.28 IQR=      8.58 min=     49.60 p10=     50.12 vs-first= 1.432
+bench_heap.exe               wine             n= 12 median=      141.41 IQR=      7.31 min=    107.19 p10=    124.30 vs-first= 3.597
+bench_heap_contention.exe    minwine-hc       n= 12 median=      128.00 IQR=     24.57 min=    109.44 p10=    111.57 vs-first= 1.000
+bench_heap_contention.exe    minwine-master   n= 12 median=      199.76 IQR=     29.34 min=    169.74 p10=    171.89 vs-first= 1.561
+bench_heap_contention.exe    wine             n= 12 median=      543.85 IQR=     76.70 min=    463.44 p10=    464.55 vs-first= 4.249
+
+## NOTE: the heap_mt.c and heap_mt_small.c runs below were taken with the first version of the change (16 blocks per class, no byte budget);
+## the final build (with the 64 KiB budget) is in the last section and in the benchmark workloads above.
+
+## heap_mt.c: N threads of heap-alloc-free's pattern (sizes 16..8192: a third above 1 KiB, which stay locked), 10 rounds
+heap_mt1.exe minwine-hc       n= 10 median=       34.19 IQR=      5.53 min=     32.30 p10=     32.58 vs-first= 1.000
+heap_mt1.exe minwine-master   n= 10 median=       52.60 IQR=     10.05 min=     51.27 p10=     51.92 vs-first= 1.539
+heap_mt1.exe wine             n= 10 median=      110.62 IQR=     37.94 min=     87.38 p10=     97.06 vs-first= 3.236
+heap_mt2.exe minwine-hc       n= 10 median=      136.24 IQR=     39.68 min=     97.00 p10=    106.79 vs-first= 1.000
+heap_mt2.exe minwine-master   n= 10 median=      205.82 IQR=     35.78 min=    175.32 p10=    189.27 vs-first= 1.511
+heap_mt2.exe wine             n= 10 median=      378.95 IQR=    150.67 min=    255.95 p10=    277.88 vs-first= 2.781
+heap_mt4.exe minwine-hc       n= 10 median=      129.75 IQR=     38.41 min=     97.61 p10=    103.97 vs-first= 1.000
+heap_mt4.exe minwine-master   n= 10 median=      188.79 IQR=     51.39 min=    161.54 p10=    161.97 vs-first= 1.455
+heap_mt4.exe wine             n= 10 median=      499.18 IQR=    138.70 min=    257.95 p10=    378.70 vs-first= 3.847
+bench_heap.exe               minwine-hc       n= 10 median=       33.12 IQR=      6.49 min=     30.58 p10=     31.11 vs-first= 1.000
+bench_heap.exe               minwine-master   n= 10 median=       51.58 IQR=      8.22 min=     49.42 p10=     49.96 vs-first= 1.557
+bench_heap.exe               wine             n= 10 median=      114.06 IQR=     33.93 min=    103.26 p10=    106.80 vs-first= 3.444
+
+## heap_mt_small.c: the same with sizes 16..512 only (every operation can use the cache), 8 rounds
+heap_mts1.exe minwine-hc       n=  8 median=       26.11 IQR=      8.44 min=     22.45 p10=     22.45 vs-first= 1.000
+heap_mts1.exe minwine-master   n=  8 median=       53.81 IQR=      9.52 min=     51.52 p10=     51.52 vs-first= 2.060
+heap_mts2.exe minwine-hc       n=  8 median=       32.79 IQR=      2.39 min=     31.74 p10=     31.74 vs-first= 1.000
+heap_mts2.exe minwine-master   n=  8 median=      203.67 IQR=     89.81 min=    137.85 p10=    137.85 vs-first= 6.211
+heap_mts4.exe minwine-hc       n=  8 median=       38.12 IQR=      3.87 min=     36.09 p10=     36.09 vs-first= 1.000
+heap_mts4.exe minwine-master   n=  8 median=      188.44 IQR=     30.86 min=    158.28 p10=    158.28 vs-first= 4.943
+
+## rejected first: spinning 256 times before sleeping in the heap lock (lock_recursive), 10 rounds; minwine-hs = the spin
+heap_mt1.exe minwine-hs       n= 10 median=       61.94 IQR=      9.08 min=     52.43 p10=     53.95 vs-first= 1.000
+heap_mt1.exe minwine-master   n= 10 median=       63.16 IQR=     11.54 min=     53.19 p10=     53.93 vs-first= 1.020
+heap_mt1.exe wine             n= 10 median=      122.00 IQR=     33.88 min=     96.17 p10=    108.17 vs-first= 1.970
+heap_mt2.exe minwine-hs       n= 10 median=      321.42 IQR=    116.87 min=    169.56 p10=    221.84 vs-first= 1.000
+heap_mt2.exe minwine-master   n= 10 median=      240.23 IQR=     38.20 min=    212.01 p10=    215.11 vs-first= 0.747
+heap_mt2.exe wine             n= 10 median=      507.75 IQR=     32.72 min=    412.03 p10=    482.91 vs-first= 1.580
+heap_mt4.exe minwine-hs       n= 10 median=      499.50 IQR=     55.89 min=    382.26 p10=    460.98 vs-first= 1.000
+heap_mt4.exe minwine-master   n= 10 median=      225.70 IQR=     35.36 min=    178.84 p10=    179.30 vs-first= 0.452
+heap_mt4.exe wine             n= 10 median=      544.06 IQR=     80.84 min=    437.82 p10=    465.90 vs-first= 1.089
+bench_heap.exe               minwine-hs       n= 10 median=       59.19 IQR=     12.80 min=     50.05 p10=     50.09 vs-first= 1.000
+bench_heap.exe               minwine-master   n= 10 median=       59.76 IQR=      9.70 min=     50.12 p10=     51.89 vs-first= 1.010
+bench_heap.exe               wine             n= 10 median=      141.32 IQR=     30.19 min=    107.67 p10=    108.87 vs-first= 2.388
+
+# reference PC (bench-results, rev 58093736ac58): heap-alloc-free 21.795 ns minwine, 43.142 wine, 40.820 proton; heap-contention is new
+
+## the final build (64 KiB per-thread budget), 10 rounds: heap_mt_small.c with 1, 2 and 4 threads, and heap_mt.c with 4
+heap_mt4.exe minwine-hc       n= 10 median=      125.02 IQR=     35.29 min=     75.89 p10=    107.55 vs-first= 1.000
+heap_mt4.exe minwine-master   n= 10 median=      231.53 IQR=     31.19 min=    197.23 p10=    203.92 vs-first= 1.852
+heap_mts1.exe minwine-hc       n= 10 median=       35.98 IQR=     13.06 min=     23.38 p10=     23.38 vs-first= 1.000
+heap_mts1.exe minwine-master   n= 10 median=       57.66 IQR=     11.93 min=     51.29 p10=     52.03 vs-first= 1.603
+heap_mts2.exe minwine-hc       n= 10 median=       36.50 IQR=      3.08 min=     33.02 p10=     34.05 vs-first= 1.000
+heap_mts2.exe minwine-master   n= 10 median=      238.17 IQR=     21.20 min=    177.25 p10=    207.88 vs-first= 6.525
+heap_mts4.exe minwine-hc       n= 10 median=       42.77 IQR=      6.11 min=     38.53 p10=     39.92 vs-first= 1.000
+heap_mts4.exe minwine-master   n= 10 median=      224.91 IQR=     31.19 min=    159.09 p10=    177.37 vs-first= 5.259

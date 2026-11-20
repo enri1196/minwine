@@ -58,6 +58,10 @@ const HEAP_MAGIC: u64 = 0x0130_5041_4548_574D; // "MWHEAP0\x01"
 const BUSY: u64 = 1;
 const FREE: u64 = 2;
 const LARGE_BUSY: u64 = 3;
+/// In a thread's cache (D393): free as far as every heap operation is
+/// concerned, but on no free list of the heap; its first user word links
+/// the cache's list.
+const CACHED: u64 = 4;
 
 /// Small classes: 16 * n bytes for n in 2..=64, index n.
 const SMALL_MAX: u64 = 1024;
@@ -79,7 +83,11 @@ const H_FIRST_USED: u64 = 56;
 /// The heap lock: the owner and the recursion count (ntdll's).
 const H_LOCK: u64 = 64;
 const H_FREE: u64 = 80;
-const H_SIZE: u64 = H_FREE + 8 * CLASSES as u64;
+/// The layout sequence (D393): odd while the segment list or the current
+/// segment changes, so [`Heap::cacheable`] can check ownership without the
+/// lock.
+const H_LAYOUT: u64 = H_FREE + 8 * CLASSES as u64;
+const H_SIZE: u64 = H_LAYOUT + 8;
 /// Where blocks start in the first segment.
 const FIRST_BLOCK: u64 = H_SIZE.next_multiple_of(HEADER);
 /// A later segment: [next, size, how far blocks were carved (once it is
@@ -195,6 +203,11 @@ impl Heap {
                 m.release(seg);
                 return None;
             }
+            // Odd while the segments change: an unlocked ownership check
+            // retries or gives up (D393).
+            let layout = self.get(m, H_LAYOUT);
+            self.set(m, H_LAYOUT, layout + 1);
+            core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::Release);
             match self.get(m, H_SEGMENTS) {
                 0 => self.set(m, H_FIRST_USED, at),
                 old => m.write_u64(old + 16, at),
@@ -205,6 +218,12 @@ impl Heap {
             self.set(m, H_SEGMENTS, seg);
             (at, committed, end) = (seg + SEGMENT_HEADER, seg + COMMIT_STEP, seg + seg_size);
             self.set(m, H_SEGMENT_END, end);
+            // The new segment is current and empty before the sequence is
+            // even again.
+            self.set(m, H_BUMP, at);
+            self.set(m, H_COMMITTED, committed);
+            core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::Release);
+            self.set(m, H_LAYOUT, layout + 2);
         }
         if at + size > committed {
             let new_committed = (at + size).next_multiple_of(COMMIT_STEP).min(end);
@@ -269,6 +288,21 @@ impl Heap {
     /// read, so a pointer the heap never gave out fails instead of
     /// faulting.
     fn owns<M: Memory>(self, m: &M, block: u64) -> bool {
+        if self.in_segments(m, block) {
+            return true;
+        }
+        let mut large = self.get(m, H_LARGE);
+        while large != 0 {
+            if block == large + LARGE_HEADER {
+                return true;
+            }
+            large = m.read_u64(large);
+        }
+        false
+    }
+
+    /// Is `block` in the carved part of a segment?
+    fn in_segments<M: Memory>(self, m: &M, block: u64) -> bool {
         let head = self.get(m, H_SEGMENTS);
         let first_end = if head == 0 { self.get(m, H_BUMP) } else { self.get(m, H_FIRST_USED) };
         if (self.0 + FIRST_BLOCK..first_end).contains(&block) {
@@ -281,13 +315,6 @@ impl Heap {
                 return true;
             }
             seg = m.read_u64(seg);
-        }
-        let mut large = self.get(m, H_LARGE);
-        while large != 0 {
-            if block == large + LARGE_HEADER {
-                return true;
-            }
-            large = m.read_u64(large);
         }
         false
     }
@@ -370,6 +397,116 @@ impl Heap {
         m.copy(new, ptr, old.min(size));
         self.free(m, ptr);
         Some(new)
+    }
+
+    // ------------------------------------------------ the thread caches (D393)
+
+    /// The size class of a request a thread cache can serve: one of the
+    /// small classes (blocks of at most 1 KiB, header included).
+    pub fn cache_class(size: u64) -> Option<usize> {
+        let total = size.checked_add(HEADER)?.next_multiple_of(HEADER);
+        (total <= SMALL_MAX).then(|| class_of(total).0)
+    }
+
+    /// Under the heap's lock: up to `n` blocks of `class` for a thread's
+    /// cache, from the class's free list and then carved, marked cached and
+    /// linked through their first user word. The list's head and length
+    /// (0 and 0 when the heap has none to give).
+    pub fn cache_take<M: Memory>(self, m: &mut M, class: usize, n: u64) -> (u64, u64) {
+        if !self.valid(m) || !(2..=64).contains(&class) {
+            return (0, 0);
+        }
+        let list = H_FREE + 8 * class as u64;
+        let (mut head, mut got) = (0u64, 0u64);
+        while got < n {
+            let block = match self.get(m, list) {
+                0 => match self.bump(m, class_size(class)) {
+                    Some(b) => b,
+                    None => break,
+                },
+                b => {
+                    self.set(m, list, m.read_u64(b + HEADER));
+                    b
+                }
+            };
+            m.write_u64(block, 0);
+            m.write_u64(block + 8, tag(CACHED, class));
+            m.write_u64(block + HEADER, head);
+            head = block;
+            got += 1;
+        }
+        (head, got)
+    }
+
+    /// Under the heap's lock: give back up to `n` cached blocks from the
+    /// list at `head` (all of one class), onto their class's free list. The
+    /// rest of the list.
+    pub fn cache_give<M: Memory>(self, m: &mut M, mut head: u64, n: u64) -> u64 {
+        for _ in 0..n {
+            if head == 0 {
+                break;
+            }
+            let next = m.read_u64(head + HEADER);
+            let class = (m.read_u64(head + 8) & 0xFFFF) as usize;
+            let list = H_FREE + 8 * class as u64;
+            m.write_u64(head + 8, tag(FREE, class));
+            m.write_u64(head + HEADER, self.get(m, list));
+            self.set(m, list, head);
+            head = next;
+        }
+        head
+    }
+
+    /// Without the lock, on the thread that owns the cache: a cached block
+    /// handed out as a busy block of `size` bytes. The user pointer.
+    pub fn cached_to_busy<M: Memory>(self, m: &mut M, block: u64, flags: u32, size: u64) -> u64 {
+        let class = (m.read_u64(block + 8) & 0xFFFF) as usize;
+        m.write_u64(block, size);
+        m.write_u64(block + 8, tag(BUSY, class));
+        if flags & HEAP_ZERO_MEMORY != 0 {
+            m.zero(block + HEADER, size);
+        }
+        block + HEADER
+    }
+
+    /// Without the lock: is `ptr` a busy small block of this heap, which a
+    /// thread's cache may take? Its block and the tag it has now (the
+    /// caller swaps that tag for [`Heap::cached_tag`] atomically). The
+    /// ownership check reads the segments between two reads of the layout
+    /// sequence; any doubt (a change meanwhile, a large block, anything
+    /// that is not a busy small block) is `None`, and the caller takes the
+    /// lock. A foreign pointer is never read.
+    pub fn cacheable<M: Memory>(self, m: &M, ptr: u64) -> Option<(u64, u64)> {
+        use core::sync::atomic::{Ordering, compiler_fence};
+        if !self.valid(m) || !ptr.is_multiple_of(HEADER) || ptr < self.0 + FIRST_BLOCK + HEADER {
+            return None;
+        }
+        let block = ptr - HEADER;
+        let before = self.get(m, H_LAYOUT);
+        compiler_fence(Ordering::Acquire);
+        let inside = before & 1 == 0 && self.in_segments(m, block);
+        compiler_fence(Ordering::Acquire);
+        if !inside || self.get(m, H_LAYOUT) != before {
+            return None;
+        }
+        let t = m.read_u64(block + 8);
+        let class = (t & 0xFFFF) as usize;
+        (t == tag(BUSY, class) && (2..=64).contains(&class)).then_some((block, t))
+    }
+
+    /// The bytes a block of small class `class` takes, header included.
+    pub fn class_bytes(class: usize) -> u64 {
+        class_size(class)
+    }
+
+    /// The tag of a cached block of the class of busy tag `busy`.
+    pub fn cached_tag(busy: u64) -> u64 {
+        tag(CACHED, (busy & 0xFFFF) as usize)
+    }
+
+    /// The class of a cached or busy block's tag.
+    pub fn class_of_tag(t: u64) -> usize {
+        (t & 0xFFFF) as usize
     }
 
     /// `RtlValidateHeap`: the heap header, one block, or every free list.
@@ -498,6 +635,79 @@ mod tests {
             assert!(size - total < total / 4 + 32, "waste bounded for {total}");
         }
         assert_eq!(class_of(LARGE).0, CLASSES - 1);
+    }
+
+    /// D393: blocks a thread's cache holds are free for every operation of
+    /// the heap, come from the free list first, go back to it, and an
+    /// unlocked ownership check accepts only busy small blocks of the heap.
+    #[test]
+    fn thread_caches_take_and_give_blocks_and_cached_blocks_are_free() {
+        let mut m = Mock::default();
+        let h = create(&mut m, HEAP_GROWABLE, 0).unwrap();
+        let class = Heap::cache_class(24).unwrap();
+        assert_eq!(class, 3, "24 + 16 bytes: the 48-byte class");
+        assert_eq!(Heap::cache_class(1008), Some(64));
+        assert_eq!(Heap::cache_class(1009), None, "only the small classes");
+        // A freed block is taken first, then new ones are carved.
+        let freed = h.alloc(&mut m, 0, 24).unwrap();
+        assert!(h.free(&mut m, freed));
+        let (head, n) = h.cache_take(&mut m, class, 4);
+        assert_eq!(n, 4);
+        let mut blocks = std::vec::Vec::new();
+        let mut b = head;
+        while b != 0 {
+            blocks.push(b);
+            b = m.read_u64(b + HEADER);
+        }
+        assert_eq!(blocks.len(), 4);
+        assert!(blocks.contains(&(freed - HEADER)), "the free list first");
+        for &b in &blocks {
+            let p = b + HEADER;
+            // Cached is free: no second free, no size, not valid, no realloc.
+            assert!(!h.free(&mut m, p), "{p:#x}");
+            assert_eq!(h.size(&m, p), None);
+            assert!(!h.validate(&m, p));
+            assert_eq!(h.realloc(&mut m, 0, p, 8), None);
+            assert_eq!(h.cacheable(&m, p), None, "a cached block is not busy");
+        }
+        assert!(h.validate(&m, 0), "the free lists hold no cached block");
+        // Handed out: a busy block like any other.
+        let p = h.cached_to_busy(&mut m, blocks[0], HEAP_ZERO_MEMORY, 20);
+        assert_eq!(h.size(&m, p), Some(20));
+        assert_eq!(m.read_u64(p), 0, "zeroed");
+        let (block, t) = h.cacheable(&m, p).unwrap();
+        assert_eq!((block, Heap::class_of_tag(t)), (blocks[0], class));
+        m.write_u64(block + 8, Heap::cached_tag(t));
+        assert!(!h.free(&mut m, p), "taken by a cache: no longer busy");
+        // Given back: on the free list, reused by the locked path.
+        let rest = h.cache_give(&mut m, blocks[1], 3);
+        assert_eq!(rest, 0);
+        assert!(h.validate(&m, 0));
+        let again = h.alloc(&mut m, 0, 24).unwrap();
+        assert!(blocks[1..].contains(&(again - HEADER)));
+        // Not for a cache: large blocks, foreign or misaligned pointers, a
+        // heap whose segments are changing.
+        let large = h.alloc(&mut m, 0, LARGE * 2).unwrap();
+        let busy = h.alloc(&mut m, 0, 100).unwrap();
+        for q in [large, 0x10, 0x20_0000_0000, busy + 8, h.0 + 16] {
+            assert_eq!(h.cacheable(&m, q), None, "{q:#x}");
+        }
+        assert!(h.cacheable(&m, busy).is_some());
+        let layout = h.get(&m, H_LAYOUT);
+        h.set(&mut m, H_LAYOUT, layout | 1);
+        assert_eq!(h.cacheable(&m, busy), None, "odd: the segments are changing");
+        h.set(&mut m, H_LAYOUT, layout);
+        // A new segment moves the sequence on and keeps it even.
+        for _ in 0..(SEGMENT / (64 << 10)) + 2 {
+            h.alloc(&mut m, 0, 60 << 10).unwrap();
+        }
+        assert_ne!(h.get(&m, H_SEGMENTS), 0);
+        assert!(h.get(&m, H_LAYOUT) > layout && h.get(&m, H_LAYOUT) % 2 == 0);
+        assert!(h.cacheable(&m, busy).is_some(), "blocks of the first segment stay known");
+        // A fixed heap with no room left gives what it has.
+        let fixed = create(&mut m, 0, 0x1_0000).unwrap();
+        let (_, got) = fixed.cache_take(&mut m, 64, 1 << 20);
+        assert!(got > 0 && got < 1 << 20);
     }
 
     #[test]

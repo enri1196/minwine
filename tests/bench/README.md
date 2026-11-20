@@ -91,6 +91,7 @@ workloads.
 | `virtual-alloc-free` | one 64 KiB `VirtualAlloc` (reserve and commit), a write to its first and last byte, `VirtualFree(MEM_RELEASE)` |
 | `directory-list` | one `FindFirstFileW`/`FindNextFileW`/`FindClose` pass over 2,000 files, the count checked |
 | `load-library-loaded` | `LoadLibraryW` of a DLL already held, `GetProcAddress` of one of eight exports, `FreeLibrary` |
+| `heap-contention` | one `HeapAlloc`/`HeapFree` pair of `heap-alloc-free`'s pattern, run by four threads at once on the process heap; ns per operation of the whole batch; `HeapValidate` of the process heap after the threads exit (D393) |
 
 `printf` measures **fprintf-to-file throughput** (D180). It makes 100,000
 calls with `%08u %s %.6f\n`, `(unsigned)i`, `"minwine"`, `1.25`, for

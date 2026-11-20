@@ -26,3 +26,4 @@ sleep-1ms                     ready     guest   bench_sleep.exe           500
 virtual-alloc-free            ready     guest   bench_virtual.exe         50000
 directory-list                ready     guest   bench_dir_list.exe        200
 load-library-loaded           ready     guest   bench_load_library.exe    50000
+heap-contention               ready     guest   bench_heap_contention.exe 800000
