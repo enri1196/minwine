@@ -54,7 +54,7 @@ pub enum StdStream {
 #[derive(Debug)]
 pub struct DirEntry {
     pub name: String,
-    pub meta: std::fs::Metadata,
+    pub meta: sys::fs::Stat,
     /// The sparse flag (D302).
     pub sparse: bool,
 }
