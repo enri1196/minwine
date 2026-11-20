@@ -63,6 +63,8 @@ pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
     let fls = ptr::read_u64(ptr::teb() + teb::FLS_DATA as u64);
     crate::fls::RtlProcessFlsData(fls, crate::fls::FLS_RUN_CALLBACKS | crate::fls::FLS_FREE);
     stubs::LdrShutdownThread();
+    // The thread's heap cache goes back to the heap (D393).
+    crate::heap::cache_flush();
     stubs::NtTerminateThread(Handle::CURRENT_THREAD.0, status);
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }

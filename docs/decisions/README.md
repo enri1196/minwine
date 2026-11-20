@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-381 entries: 370 active, 11 superseded.
+382 entries: 371 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -406,5 +406,6 @@ is in `claude.md`, section "Decisions".
 | D390 | Opening an existing file reuses the probe and the open's own stat | active | M9 | — | — | [D390-opening-an-existing-file-reuses-the-probe-and-the-opens-own-stat.md](D390-opening-an-existing-file-reuses-the-probe-and-the-opens-own-stat.md) |
 | D391 | A timer resolution request of 1 ms or finer gives the guest's threads 1 ns timer slack | active | M9 | — | — | [D391-a-timer-resolution-request-of-1-ms-or-finer-gives-the-guests-threads-1-ns-timer-slack.md](D391-a-timer-resolution-request-of-1-ms-or-finer-gives-the-guests-threads-1-ns-timer-slack.md) |
 | D392 | An asynchronous regular-file read the page cache holds completes before its call returns | active | M9 | — | — | [D392-an-asynchronous-regular-file-read-the-page-cache-holds-completes-before-its-call-returns.md](D392-an-asynchronous-regular-file-read-the-page-cache-holds-completes-before-its-call-returns.md) |
+| D393 | Each thread keeps a small cache of free blocks in front of the process heap | active | M9 | — | — | [D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md](D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md) |
 
 <!-- index:end -->
