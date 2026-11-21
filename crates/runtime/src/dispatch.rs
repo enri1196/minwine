@@ -255,7 +255,15 @@ impl<H: Host> Runtime<H> {
         // blocking executor, as before Task 10.
         if let Ok(reactor) = crate::io::Reactor::for_gateway(&gateway) {
             let executor = reactor.executor();
-            gateway.with_nt_layer(|nt| nt.set_executor(executor));
+            // D262's diagnostic hold keeps every data request pending: a
+            // cached read must not complete before the reactor sees it (D392).
+            let holds = reactor.holds();
+            gateway.with_nt_layer(|nt| {
+                nt.set_executor(executor);
+                if holds {
+                    nt.set_try_cached_reads(false);
+                }
+            });
             rt.io = Some(reactor);
         }
         rt.in_process = Some(gateway);

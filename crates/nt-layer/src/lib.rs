@@ -345,8 +345,8 @@ pub struct NtLayer {
     /// blocking executor.
     executor: Option<Arc<dyn pending::Executor>>,
     /// Asynchronous regular-file reads are tried on the calling thread
-    /// before the executor (D392); off only for tests that drive the
-    /// executor with reads the page cache holds.
+    /// before the executor (D392); off under D262's diagnostic hold, and
+    /// for tests that drive the executor with reads the page cache holds.
     try_cached_reads: bool,
     /// Never set while the process runs: waits on the process.
     process_event: sync::SyncObject,

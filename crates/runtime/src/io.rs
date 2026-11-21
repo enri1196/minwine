@@ -23,7 +23,8 @@
 //! disables it (D257: such requests then fail with `STATUS_NOT_SUPPORTED`,
 //! and the reason is logged once). `MINWINE_IO_URING_HOLD_MS=<n>` keeps each
 //! data request in the reactor's backlog for `n` ms before the kernel sees
-//! it, a diagnostic that makes a guest's requests stay pending (D262).
+//! it, a diagnostic that makes a guest's requests stay pending (D262); it
+//! also turns off D392's cached-read try, which would bypass the reactor.
 
 use std::collections::{HashMap, VecDeque};
 use std::os::fd::OwnedFd;
@@ -256,6 +257,11 @@ impl Reactor {
     /// The executor the NT layer calls (D257).
     pub fn executor(&self) -> Arc<dyn Executor> {
         Arc::new(Handle(self.shared.clone()))
+    }
+
+    /// Is D262's diagnostic hold set ([`HOLD_VAR`])?
+    pub fn holds(&self) -> bool {
+        self.shared.config.hold.is_some()
     }
 
     /// Why the ring is unavailable, once: the caller logs it (D257).
