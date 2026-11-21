@@ -452,13 +452,22 @@ impl<H: Host> Runtime<H> {
             let bar = ui.windows.get(h).map_or(0, |w| if w.style & 0x4000_0000 == 0 { w.menu } else { 0 });
             ui.menus.window_gone(h, bar);
             let _ = ui.windows.release(h);
-            ui.input.forget(h);
+            let Desktop { windows, input, .. } = &mut *ui;
+            input.forget(windows, h);
             ui.clipboard.forget(h);
             ui.clipboard.owner_gone(h);
             if ui.input.native_window == h {
                 ui.input.native_window = 0;
             }
             ui.queues.remove_window(h);
+        }
+        // The foreground handed on to the next window: its thread activates
+        // it at its next message retrieval, as the user's choice would
+        // (D367).
+        let next = ui.input.take_handoff();
+        if next != 0 {
+            let now = self.now_ms();
+            crate::geometry::queue_private(&mut ui, next, private::FOREGROUND, 0, 0, now);
         }
     }
 

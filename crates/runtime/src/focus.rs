@@ -12,7 +12,7 @@ use crate::{Runtime, dispatch::lock, geometry::DESKTOP_HWND, vm::Host};
 use guest_mem::GuestMemoryExt;
 use nt_layer::focus::{Foreground, Step};
 use nt_layer::windows::Desktop;
-use nt_types::window::{self as op, focus as sel, prop, record as rec, relation as rel};
+use nt_types::window::{self as op, focus as sel, private, prop, record as rec, relation as rel};
 use platform::video::Command as Video;
 
 type R = std::result::Result<u64, u32>;
@@ -168,12 +168,21 @@ impl<H: Host> Runtime<H> {
                     let gone = windows
                         .get(hwnd)
                         .is_ok_and(|w| !w.visible || w.geo.state == nt_layer::windows::ShowState::Minimized);
-                    match a[0] {
+                    let plan = match a[0] {
                         sel::LEAVE if a[2] != 0 && (!gone || destroying) => 0,
                         sel::LEAVE => input.leave(windows, hwnd),
                         sel::DROP_FOCUS => input.drop_focus(windows, hwnd),
                         _ => input.restored(windows, hwnd),
+                    };
+                    // The foreground handed on to another thread's window:
+                    // that thread activates it at its next message
+                    // retrieval, as the user's choice would (D367).
+                    let next = input.take_handoff();
+                    if next != 0 {
+                        let now = self.time().interrupt_time() / 10_000;
+                        crate::geometry::queue_private(&mut ui, next, private::FOREGROUND, 0, 0, now);
                     }
+                    plan
                 };
                 self.after_change();
                 Ok(plan)

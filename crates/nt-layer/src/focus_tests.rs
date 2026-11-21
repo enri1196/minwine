@@ -186,7 +186,7 @@ fn minimizing_restoring_hiding_and_destroying_follow_run_r3() {
     );
     // The last window destroyed (A went before it in r3): nothing is active.
     x.w.release(a).unwrap();
-    x.input.forget(a);
+    x.input.forget(&x.w, a);
     x.w.get_mut(b).unwrap().phase = Phase::Destroying;
     let p = x.input.leave(&mut x.w, b);
     assert_eq!(x.run(p), "B.ncact:0 B.act:0,0,0 B.actapp:0,0 B.killfocus:0 B.imectx:0 B.imenotify:1");
@@ -285,7 +285,7 @@ fn capture_follows_run_r3() {
     // Another thread's window cannot take it; a destroyed one loses it quietly.
     assert_eq!(x.input.set_capture(&x.w, T, o), Ok((0, 0)));
     x.input.set_capture(&x.w, T, a).unwrap();
-    x.input.forget(a);
+    x.input.forget(&x.w, a);
     assert_eq!(x.state(T), "active=0 focus=0 fg=0 capture=0");
 }
 
@@ -355,7 +355,7 @@ fn the_caret_follows_run_r3() {
     assert!(matches!(x.input.create_caret(&x.w, T, b, 1, 3, 12), Ok(Some(Some(_)))));
     assert_eq!(x.input.show_caret(T, a, true), Ok(None));
     let _ = o;
-    x.input.forget(b);
+    x.input.forget(&x.w, b);
     assert_eq!(x.input.destroy_caret(T).map(|_| ()), Err(ACCESS_DENIED));
 }
 
@@ -401,4 +401,64 @@ fn a_dialog_activation_takes_no_focus_step() {
     let p = x.input.pos_activate(&mut x.w, d, true);
     assert_eq!(x.run(p), "A.ncact:0,D A.act:0,0,D D.ztop D.ncact:1,A D.act:1,0,A");
     assert_eq!(x.state(T), "active=D focus=A fg=D capture=0");
+}
+
+/// The compositor answers requests in order, late and not always (M9
+/// Task 26; the probe's act-create-child): after raises of B, A and B, the
+/// focus on B then A answers the older two, and only the last B is the
+/// logical state's.
+#[test]
+fn an_older_request_answered_late_is_stale() {
+    let mut i = Input::default();
+    let (a, b) = (0xA, 0xB);
+    i.asked_focus(b, 10);
+    i.asked_focus(a, 10);
+    i.asked_focus(b, 11);
+    assert!(i.stale_focus(b, 12), "B answers the first raise; A and B wait");
+    assert!(i.stale_focus(a, 12), "A answers the second; B waits");
+    assert!(!i.stale_focus(b, 12), "B answers the last");
+    // Nothing waits: a focus is the user's choice.
+    assert!(!i.stale_focus(a, 20));
+    // A raise left unanswered: the next one's answer ends its wait.
+    i.asked_focus(a, 30);
+    i.asked_focus(b, 31);
+    assert!(!i.stale_focus(b, 32));
+    // A request unanswered for a second no longer makes a focus stale.
+    i.asked_focus(b, 40);
+    assert!(i.stale_focus(a, 41));
+    assert!(!i.stale_focus(a, 1100));
+}
+
+/// The foreground state's last window gone: another thread's window next
+/// in z-order takes the foreground (run r3 state-thr-after-other-gone:
+/// active=A focus=A fg=A); none left, it goes to another process
+/// (state-after-destroy-last: fg=x).
+#[test]
+fn the_foreground_moves_to_another_thread_when_its_state_has_no_window() {
+    let mut x = World::new();
+    let a = x.window("A", T, true);
+    let p = x.input.pos_activate(&mut x.w, a, true);
+    x.run(p);
+    let o = x.window("O", O_T, true);
+    let p = x.input.pos_activate(&mut x.w, o, true);
+    x.run(p);
+    let (_, p) = x.input.set_foreground(&mut x.w, o, false).unwrap();
+    x.run(p);
+    assert_eq!(x.state(O_T), "active=O focus=O fg=O capture=0");
+    x.w.get_mut(o).unwrap().visible = false;
+    let p = x.input.leave(&mut x.w, o);
+    x.run(p);
+    assert_eq!(x.input.take_handoff(), a);
+    assert_eq!(x.input.take_handoff(), 0);
+    assert!(x.input.native);
+    // A's thread takes it as the user's choice would.
+    let (_, p) = x.input.set_foreground(&mut x.w, a, true).unwrap();
+    x.run(p);
+    assert_eq!(x.state(T), "active=A focus=A fg=A capture=0");
+    // The last window of the process: no handoff.
+    x.w.get_mut(a).unwrap().visible = false;
+    let p = x.input.leave(&mut x.w, a);
+    x.run(p);
+    assert_eq!(x.input.take_handoff(), 0);
+    assert!(!x.input.native);
 }

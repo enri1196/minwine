@@ -121,10 +121,15 @@ pub struct Input {
     /// Windows shown without activation, until when (ms) a native focus on
     /// them is the compositor's policy rather than the user's choice.
     quiet: Vec<(u64, u64)>,
-    /// The toplevel last asked to be focused natively (a raise or an
-    /// activating show) and until when (ms) the compositor's focus on
-    /// another one is an answer to an older request, not the user's choice.
-    asked: Option<(u64, u64)>,
+    /// The toplevels asked to be focused natively (a raise or an activating
+    /// show), oldest first, each with until when (ms) its answer may come.
+    /// The compositor answers them in order, late and not always: while a
+    /// later one waits, a focus is an answer to an older request, not the
+    /// user's choice (M9 Task 26).
+    asked: Vec<(u64, u64)>,
+    /// The window to take the foreground next, the foreground window gone
+    /// with no other window of its state to activate (M9 Task 26).
+    handoff: u64,
     /// The process has activated a window once (D367's startup rule).
     started: bool,
 }
@@ -144,7 +149,8 @@ impl Default for Input {
             keyboard: false,
             noted: Vec::new(),
             quiet: Vec::new(),
-            asked: None,
+            asked: Vec::new(),
+            handoff: 0,
             started: false,
         }
     }
@@ -487,6 +493,30 @@ impl Input {
         w.zorder().iter().copied().find(|h| ok(*h)).unwrap_or(0)
     }
 
+    /// The first visible, enabled, unminimized top-level window of another
+    /// input state in z-order: the foreground's next window when state
+    /// `sid` has none left.
+    fn next_elsewhere(&self, w: &Windows, sid: u32, gone: u64) -> u64 {
+        let ok = |h: u64| {
+            h != gone
+                && w.get(h).is_ok_and(|x| {
+                    x.phase == Phase::Live
+                        && x.visible
+                        && x.style & WS_DISABLED == 0
+                        && x.geo.state != ShowState::Minimized
+                        && self.group.get(&x.owner.tid).is_some_and(|s| *s != sid)
+                })
+        };
+        w.zorder().iter().copied().find(|h| ok(*h)).unwrap_or(0)
+    }
+
+    /// The window [`Input::leave`] or [`Input::forget`] handed the
+    /// foreground on to, once: its thread is to make it the foreground
+    /// window.
+    pub fn take_handoff(&mut self) -> u64 {
+        std::mem::take(&mut self.handoff)
+    }
+
     /// `hwnd` was hidden, minimized or is being destroyed: activation moves
     /// on when it was active, and a focus inside a child moves to its
     /// parent (D366, D367; run r3 act-hide-*, act-destroy-*).
@@ -500,13 +530,19 @@ impl Input {
         if st.active == hwnd {
             let next = self.next_window(w, sid, hwnd);
             self.activate_in(w, sid, next, false, &mut out);
-            // The foreground state's last window gone: Windows gives the
-            // foreground to another process (run r3 state-after-destroy-last:
-            // fg=x), and the compositor's focus leaves with the surface.
+            // The foreground state's last window gone: another state's
+            // window next in z-order takes the foreground (M9 Task 26, as
+            // run r3 state-thr-after-other-gone shows for a thread's end);
+            // with none, Windows gives it to another process (run r3
+            // state-after-destroy-last: fg=x), and the compositor's focus
+            // leaves with the surface.
             if next == 0 && self.foreground == Some(sid) {
                 self.foreground = None;
-                self.native = false;
-                self.native_window = 0;
+                self.handoff = self.next_elsewhere(w, sid, hwnd);
+                if self.handoff == 0 {
+                    self.native = false;
+                    self.native_window = 0;
+                }
             }
         } else if child && st.focus != 0 && (st.focus == hwnd || w.is_child(hwnd, st.focus)) {
             Self::focus_steps(w, st.focus, parent, &mut out);
@@ -585,7 +621,16 @@ impl Input {
     /// A window is gone: no state names it any more (a destroyed capture
     /// window loses the capture without a message, run r3 cap-destroy-*;
     /// the caret goes with its window, caret-destroy-after-owner-destroyed).
-    pub fn forget(&mut self, hwnd: u64) {
+    /// The foreground window going so, without [`Input::leave`] (its
+    /// thread ended, run r3 state-thr-after-other-gone: A, of another
+    /// thread, is then active and foreground), hands the foreground on as
+    /// a destroyed foreground window does.
+    pub fn forget(&mut self, w: &Windows, hwnd: u64) {
+        if hwnd != 0 && self.foreground_window() == hwnd {
+            let sid = self.foreground.unwrap_or(0);
+            let next = self.next_window(w, sid, hwnd);
+            self.handoff = if next != 0 { next } else { self.next_elsewhere(w, sid, hwnd) };
+        }
         for s in self.states.values_mut() {
             for slot in [&mut s.active, &mut s.focus, &mut s.capture] {
                 if *slot == hwnd {
@@ -760,27 +805,25 @@ impl Input {
 
     /// The native focus was asked for `hwnd` at `now` (ms).
     pub fn asked_focus(&mut self, hwnd: u64, now: u64) {
-        self.asked = Some((hwnd, now + 1000));
+        self.asked.retain(|(_, until)| now <= *until);
+        // A bound on requests the compositor never answers.
+        if self.asked.len() >= 16 {
+            self.asked.remove(0);
+        }
+        self.asked.push((hwnd, now + 1000));
     }
 
-    /// Is a native focus on `hwnd` at `now` stale: another toplevel was
-    /// asked for since, and its answer has not come? The answer for the
-    /// toplevel asked ends the wait.
+    /// Is a native focus on `hwnd` at `now` stale: a request made after the
+    /// one it answers waits for its own answer? A focus answers the oldest
+    /// waiting request for `hwnd` and ends the wait of those before it,
+    /// which went unanswered. A focus no request names is stale while any
+    /// request waits.
     pub fn stale_focus(&mut self, hwnd: u64, now: u64) -> bool {
-        match self.asked {
-            Some((x, until)) if now <= until => {
-                if x == hwnd {
-                    self.asked = None;
-                    false
-                } else {
-                    true
-                }
-            }
-            _ => {
-                self.asked = None;
-                false
-            }
+        self.asked.retain(|(_, until)| now <= *until);
+        if let Some(i) = self.asked.iter().position(|(h, _)| *h == hwnd) {
+            self.asked.drain(..=i);
         }
+        self.asked.iter().any(|(h, _)| *h != hwnd)
     }
 
     /// Is restriction row `row` met for the first time in this process?

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-19
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D404
 - **Superseded by:** —
 
 **Context.** D367 made every native focus gain on one of the process's

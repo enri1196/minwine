@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-392 entries: 381 active, 11 superseded.
+393 entries: 382 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -391,7 +391,7 @@ is in `claude.md`, section "Decisions".
 | D374 | M9 Task 26: rectangle, character and formatting helpers, RegisterWindowMessage and MessageBeep | active | M9 | — | — | [D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md](D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md) |
 | D375 | M9 Task 26: app identity: app id, title, icon and an opt-in desktop entry | active | M9 | D400 | — | [D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md](D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md) |
 | D376 | M9 Task 26: the Wayland restriction matrix for focus, clipboard, cursor, popups and identity | active | M9 | D384, D385 | — | [D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md](D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md) |
-| D377 | M9 Task 26: compositor focus that is not the user's choice, and activation details (amends D367) | active | M9 | — | — | [D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md](D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md) |
+| D377 | M9 Task 26: compositor focus that is not the user's choice, and activation details (amends D367) | active | M9 | D404 | — | [D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md](D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md) |
 | D378 | M9 Task 26: RegisterDragDrop needs OLE initialized in the process, and property atoms (amends D373) | active | M9 | — | — | [D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md](D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md) |
 | D379 | M9 Task 26: child-window details from the implementation (amends D366, D341) | active | M9 | — | — | [D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md](D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md) |
 | D380 | M9 Task 26: cursor and icon details from the implementation (amends D369) | active | M9 | D381 | — | [D380-m9-task-26-cursor-and-icon-details-from-the-implementation-amends-d369.md](D380-m9-task-26-cursor-and-icon-details-from-the-implementation-amends-d369.md) |
@@ -416,6 +416,7 @@ is in `claude.md`, section "Decisions".
 | D400 | M9 Task 26: app identity as built (amends D375) | active | M9 | — | — | [D400-m9-task-26-app-identity-as-built-amends-d375.md](D400-m9-task-26-app-identity-as-built-amends-d375.md) |
 | D401 | M9 Task 26: FlashWindowEx, LockWindowUpdate, WindowFromDC and GetWindowInfo | active | M9 | — | — | [D401-m9-task-26-flashwindowex-lockwindowupdate-windowfromdc-and-getwindowinfo.md](D401-m9-task-26-flashwindowex-lockwindowupdate-windowfromdc-and-getwindowinfo.md) |
 | D402 | M9 Task 26: the m9_focus fixture and its rules | active | M9 | — | — | [D402-m9-task-26-the-m9-focus-fixture-and-its-rules.md](D402-m9-task-26-the-m9-focus-fixture-and-its-rules.md) |
-| D403 | M9 Task 26: physical desktop fixes: children repainted after a parent erase, the clipboard offer waits for the keyboard (amends D366, D368) | active | M9 | — | — | [D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md](D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md) |
+| D403 | M9 Task 26: physical desktop fixes: children repainted after a parent erase, the clipboard offer waits for the keyboard (amends D366, D368) | active | M9 | D404 | — | [D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md](D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md) |
+| D404 | M9 Task 26: the compositor answers requests late and in order; the foreground passes to another thread's window (amends D377, D403) | active | M9 | — | — | [D404-m9-task-26-the-compositor-answers-requests-late-and-in-order-the-foreground-passes-to-another-threads-window-amends-d377-d403.md](D404-m9-task-26-the-compositor-answers-requests-late-and-in-order-the-foreground-passes-to-another-threads-window-amends-d377-d403.md) |
 
 <!-- index:end -->
