@@ -1584,7 +1584,16 @@ fn a_cached_read_completes_at_once_and_one_at_the_end_still_pends() {
     let f = p.file("data.bin", b"0123456789abcdef");
     let e = p.event();
     p.mem.write(iosb(0), &[0xEE; 16]).unwrap();
-    assert_eq!(p.io(Sysno::NtReadFile, f, e, 0, 8, 4), NtStatus::SUCCESS);
+    // A filesystem that cannot read without waiting (tmpfs: EOPNOTSUPP)
+    // gives the read to the reactor, as before D392.
+    let host = std::fs::File::open(p.dir.join("data.bin")).unwrap();
+    let nowait = sys::fs::pread_nowait(std::os::fd::AsFd::as_fd(&host), &mut [0u8; 1], 0)
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::Unsupported);
+    let first = if nowait { NtStatus::PENDING } else { NtStatus::SUCCESS };
+    assert_eq!(p.io(Sysno::NtReadFile, f, e, 0, 8, 4), first);
+    if nowait {
+        assert_eq!(p.wait(e), NtStatus::SUCCESS);
+    }
     assert_eq!(p.iosb(0), (NtStatus::SUCCESS, 8));
     assert_eq!(p.mem.read_vec(buf(0), 8).unwrap(), b"456789ab");
     assert_eq!(p.wait(e), NtStatus::SUCCESS, "its event is set");

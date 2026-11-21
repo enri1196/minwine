@@ -415,6 +415,17 @@ fn a_cached_asynchronous_read_completes_before_its_call_returns() {
         t.m.write_u64(P_OFF, offset).unwrap();
         t.call(RawCall::new(Sysno::NtReadFile, &[f.0, event.0, 0, OVL, IOSB, BUF, len, P_OFF, 0]))
     };
+    // A filesystem that cannot read without waiting (tmpfs: EOPNOTSUPP,
+    // where the temporary directory often is) gives every read to the
+    // executor, as before D392.
+    let host = std::fs::File::open(t._dirs.path("work/a.bin")).unwrap();
+    let nowait = sys::fs::pread_nowait(std::os::fd::AsFd::as_fd(&host), &mut [0u8; 1], 0);
+    if nowait.is_err_and(|e| e.kind() == std::io::ErrorKind::Unsupported) {
+        assert_eq!(read(&mut t, e, 2, 4), NtStatus::PENDING);
+        let job = held.0.lock().unwrap().remove(0);
+        assert_eq!(job.job.operation, pending::Operation::Read { offset: Some(2), length: 4 });
+        return;
+    }
     // Cached: done now, with the packet a pended read would post.
     assert_eq!(read(&mut t, e, 2, 4), NtStatus::SUCCESS);
     assert_eq!(t.m.read_vec(BUF, 4).unwrap(), b"2345");
