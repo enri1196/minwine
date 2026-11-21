@@ -26,6 +26,7 @@ rtl = { path = "../crates/rtl" }
 manifest = { path = "../crates/manifest" }
 com = { path = "../crates/com" }
 shell = { path = "../crates/shell" }
+controls = { path = "../crates/controls" }
 crt = { path = "../crates/crt" }
 guest-common = { path = "guest-common" }
 guest-build = { path = "guest-build" }

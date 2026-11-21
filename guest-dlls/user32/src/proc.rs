@@ -178,6 +178,18 @@ pub fn call_proc(
             call4(guard, proc, hwnd, u64::from(msg), wp, b.0)
         }
         WM_GETTEXT if lp != 0 => get_text(guard, proc, hwnd, wp, lp, to_ansi),
+        // The Edit class's messages with text (D394): its string, its line
+        // buffer and its password character, from an ANSI caller.
+        m if from_ansi && crate::edit::is_edit_proc(proc) && m == crate::edit::EM_REPLACESEL && lp != 0 => {
+            let Some(b) = a_to_w(lp) else { return 0 };
+            call4(guard, proc, hwnd, u64::from(msg), wp, b.0)
+        }
+        m if from_ansi && crate::edit::is_edit_proc(proc) && m == crate::edit::EM_GETLINE && lp != 0 => {
+            edit_line_a(guard, proc, hwnd, wp, lp)
+        }
+        m if from_ansi && crate::edit::is_edit_proc(proc) && m == crate::edit::EM_SETPASSWORDCHAR => {
+            call4(guard, proc, hwnd, u64::from(msg), char_a_to_w(wp & 0xFF), lp)
+        }
         m if is_char(m) => call4(guard, proc, hwnd, u64::from(msg), convert_char(m, wp, to_ansi), lp),
         WM_NCCREATE | WM_CREATE if lp != 0 => {
             // A copy of the CREATESTRUCT with its names converted.
@@ -198,6 +210,20 @@ pub fn call_proc(
         }
         _ => call4(guard, proc, hwnd, u64::from(msg), wp, lp),
     }
+}
+
+/// EM_GETLINE from an ANSI caller: the line in UTF-16, then as many ANSI
+/// bytes as the caller's buffer (its first word) holds; the bytes copied.
+fn edit_line_a(guard: Guard, proc: u64, hwnd: u64, wp: u64, lp: u64) -> u64 {
+    let max = u64::from(ptr::read_u16(lp));
+    let Some(tmp) = Buf::new(2 * max + 4) else { return 0 };
+    ptr::write_u16(tmp.0, max as u16);
+    let n = call4(guard, proc, hwnd, u64::from(crate::edit::EM_GETLINE), wp, tmp.0);
+    if n == 0 {
+        return 0;
+    }
+    let bytes = k::WideCharToMultiByte(0, 0, tmp.0, n as i32, lp, max as i32, 0, 0);
+    bytes.max(0) as u64
 }
 
 /// WM_GETTEXT across character sets (run r1): an ANSI procedure gets a

@@ -8,6 +8,7 @@ mod clipboard;
 mod controls;
 mod cursor;
 mod draw;
+mod edit;
 mod focus;
 mod geometry;
 mod imports;

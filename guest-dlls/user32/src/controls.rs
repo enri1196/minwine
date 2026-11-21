@@ -76,16 +76,17 @@ const BS_PUSHBOX: u32 = 0xA;
 const BS_OWNERDRAW: u32 = 0xB;
 const BS_NOTIFY: u32 = 0x4000;
 
-fn class(name: &[u16], style: u32, procedure: u64, instance: u64) {
+/// Register system class `name` with 8 extra bytes and system cursor
+/// `cursor` (run r3 ctl-classinfo-*).
+pub(crate) fn class(name: &[u16], style: u32, procedure: u64, instance: u64, cursor: u64) {
     let mut wc = [0u8; 80];
     wc[..4].copy_from_slice(&80u32.to_le_bytes());
     wc[4..8].copy_from_slice(&style.to_le_bytes());
     wc[8..16].copy_from_slice(&procedure.to_le_bytes());
     wc[20..24].copy_from_slice(&8u32.to_le_bytes());
     wc[24..32].copy_from_slice(&instance.to_le_bytes());
-    // IDC_ARROW (run r3 ctl-classinfo-* cursor=arrow).
-    let arrow = crate::cursor::LoadCursorW(0, 32512);
-    wc[40..48].copy_from_slice(&arrow.to_le_bytes());
+    let cursor = crate::cursor::LoadCursorW(0, cursor);
+    wc[40..48].copy_from_slice(&cursor.to_le_bytes());
     wc[64..72].copy_from_slice(&(name.as_ptr() as u64).to_le_bytes());
     let _ = call_e(op::REGISTER, &[ptr::addr_of(&mut wc), 2]);
 }
@@ -93,23 +94,28 @@ fn class(name: &[u16], style: u32, procedure: u64, instance: u64) {
 const BUTTON: &[u16] = &[66, 117, 116, 116, 111, 110, 0];
 const STATIC: &[u16] = &[83, 116, 97, 116, 105, 99, 0];
 
-/// Register Button (style 0x8b) and Static (0x88), as r3 shows them.
+/// IDC_ARROW.
+const ARROW: u64 = 32512;
+
+/// Register Button (style 0x8b) and Static (0x88) with the arrow cursor, as
+/// r3 shows them, and Edit (D394).
 pub(crate) fn register(instance: u64) {
     let b = button_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
     let s = static_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
-    class(BUTTON, 0x8B, b as usize as u64, instance);
-    class(STATIC, 0x88, s as usize as u64, instance);
+    class(BUTTON, 0x8B, b as usize as u64, instance, ARROW);
+    class(STATIC, 0x88, s as usize as u64, instance, ARROW);
+    crate::edit::register(instance);
 }
 
-fn send(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+pub(crate) fn send(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
     crate::SendMessageW(h, m, wp, lp)
 }
 
-fn style_of(h: u64) -> u32 {
+pub(crate) fn style_of(h: u64) -> u32 {
     crate::GetWindowLongW(h, GWL_STYLE)
 }
 
-fn rect_of(h: u64) -> Rc {
+pub(crate) fn rect_of(h: u64) -> Rc {
     let mut b = [0u8; 16];
     crate::GetClientRect(h, ptr::addr_of(&mut b));
     Rc::read(ptr::addr_of(&mut b))
@@ -125,15 +131,15 @@ fn text_of(h: u64) -> Option<(Buf, i32)> {
     Some((b, got as i32))
 }
 
-fn set_text_color(hdc: u64, color: u32) {
+pub(crate) fn set_text_color(hdc: u64, color: u32) {
     let _ = call_e(op::GDI_TEXT, &[t::STATE, hdc, 0, 1, u64::from(color)]);
 }
 
-fn set_bk_mode(hdc: u64, mode: u64) -> u64 {
+pub(crate) fn set_bk_mode(hdc: u64, mode: u64) -> u64 {
     call_e(op::GDI_TEXT, &[t::STATE, hdc, 2, 1, mode]).0
 }
 
-fn select(hdc: u64, object: u64) -> u64 {
+pub(crate) fn select(hdc: u64, object: u64) -> u64 {
     let mut free = [0u64; 2];
     call_e(op::GDI_SELECT, &[hdc, object, ptr::addr_of(&mut free)]).0
 }
@@ -145,7 +151,7 @@ fn draw_text(hdc: u64, text: u64, n: i32, r: &mut Rc, flags: u32) -> i32 {
     v
 }
 
-fn notify_parent(h: u64, code: u32) {
+pub(crate) fn notify_parent(h: u64, code: u32) {
     let parent = crate::state::GetParent(h);
     let id = crate::focus::GetDlgCtrlID(h) as u32;
     if parent != 0 {
@@ -333,7 +339,7 @@ fn fill(hdc: u64, r: Rc, color: u64) {
     let _ = call_e(op::GDI_FILL_RECT, &[hdc, ptr::addr_of(&mut b), color + 1]);
 }
 
-fn fill_brush(hdc: u64, r: Rc, brush: u64) {
+pub(crate) fn fill_brush(hdc: u64, r: Rc, brush: u64) {
     if r.empty() || brush == 0 {
         return;
     }
@@ -356,7 +362,7 @@ fn repaint(h: u64, times: u32, paint: fn(u64, u64)) {
     }
 }
 
-fn invalidate(h: u64, erase: bool) {
+pub(crate) fn invalidate(h: u64, erase: bool) {
     crate::InvalidateRect(h, 0, u32::from(erase));
 }
 

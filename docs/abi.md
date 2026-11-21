@@ -2159,6 +2159,14 @@ Guest-visible details:
   GetSysColorBrush is op::GDI_STOCK with a second argument of 1 (the
   colour index first). wsprintfW is an assembly entry exported through
   `.drectve`.
+- **Edit** (D394): user32 registers the Edit system class too (style
+  0x88, 8 extra bytes, the I-beam). No bridge operation is added: the
+  control's logic is the host-tested `controls` crate, compiled into
+  user32. Its text is an `LMEM_MOVEABLE` HLOCAL from kernelbase (user32
+  now imports LocalAlloc, LocalReAlloc, LocalLock, LocalUnlock, LocalFree
+  and LocalSize), and its state is a heap block whose address is the
+  window's extra bytes. user32's ANSI/Unicode conversion covers the Edit
+  procedure's EM_REPLACESEL, EM_GETLINE and EM_SETPASSWORDCHAR.
 - **Popup windows** (D386): a `#32768` window made while its thread tracks
   a menu is an SDL popup menu of the owner's toplevel, through the
   platform's new `Popup` window command. The popup is not focusable, and

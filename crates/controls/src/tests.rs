@@ -1,0 +1,298 @@
+//! The Edit logic against run r3's `ctl-edit-*` lines and Windows'
+//! documented rules.
+
+extern crate std;
+
+use crate::edit::*;
+use std::vec::Vec;
+
+/// Every unit 8 pixels wide; CJK 16.
+struct Mono;
+
+impl Measure for Mono {
+    fn extents(&mut self, s: &[u16], dx: &mut [i32]) {
+        let mut x = 0;
+        for (i, &c) in s.iter().enumerate() {
+            x += if c >= 0x3000 { 16 } else { 8 };
+            dx[i] = x;
+        }
+    }
+}
+
+struct V(Vec<u16>, usize);
+
+impl V {
+    fn new(s: &str) -> V {
+        V(s.encode_utf16().collect(), usize::MAX)
+    }
+    fn s(&self) -> std::string::String {
+        std::string::String::from_utf16(&self.0).unwrap()
+    }
+}
+
+impl Store for V {
+    fn units(&self) -> &[u16] {
+        &self.0
+    }
+    fn reserve(&mut self, n: usize) -> bool {
+        n <= self.1
+    }
+    fn splice(&mut self, at: usize, remove: usize, insert: &[u16]) {
+        self.0.splice(at..at + remove, insert.iter().copied());
+    }
+}
+
+fn w(s: &str) -> Vec<u16> {
+    s.encode_utf16().collect()
+}
+
+fn lay<'a>(m: &'a mut Mono, wrap: Option<i32>) -> Layout<'a, Mono> {
+    Layout { m, tabs: Tabs { stops: &[], every: 64 }, wrap }
+}
+
+#[test]
+fn lines_and_their_queries_follow_r3() {
+    // ctl-edit-multi-*: "one\r\ntwo\r\nthree".
+    let t = w("one\r\ntwo\r\nthree");
+    let mut m = Mono;
+    let mut l = lay(&mut m, Some(146));
+    assert_eq!(l.count(&t), 3, "linecount 3");
+    assert_eq!(l.nth(&t, 1).unwrap().start, 5, "lineindex-1 5");
+    let (n, line) = l.line_of(&t, 5);
+    assert_eq!((n, line.end - line.start), (1, 3), "linelength-5 3");
+    assert_eq!(l.line_of(&t, 6).0, 1, "linefromchar-6 1");
+    let two = l.nth(&t, 2).unwrap();
+    assert_eq!(&t[two.start..two.end], w("three").as_slice(), "getline-2 three");
+    assert_eq!(l.nth(&t, 3), None);
+    // The empty text is one line; a final CR LF starts an empty one.
+    assert_eq!(l.count(&[]), 1);
+    assert_eq!(l.count(&w("a\r\n")), 2);
+    assert_eq!(l.line_of(&w("a\r\n"), 3), (1, Line { start: 3, end: 3, next: 3 }));
+    // A lone CR or LF is a character; CR CR LF is a soft break.
+    assert_eq!(l.count(&w("a\rb\nc")), 1);
+    assert_eq!(l.nth(&w("ab\r\r\ncd"), 1).unwrap().start, 5);
+}
+
+#[test]
+fn wrapping_breaks_after_spaces() {
+    let mut m = Mono;
+    // 10 units of 8 pixels fit in 80.
+    let mut l = lay(&mut m, Some(80));
+    let t = w("hello world again");
+    let a = l.line(&t, 0);
+    assert_eq!((a.start, a.end, a.next), (0, 6, 6), "after the space");
+    let b = l.line(&t, a.next);
+    assert_eq!(&t[b.start..b.end], w("world ").as_slice());
+    assert_eq!(l.count(&t), 3);
+    // A word longer than the line breaks where it overflows.
+    let t = w("abcdefghijklmnop");
+    assert_eq!(l.line(&t, 0), Line { start: 0, end: 10, next: 10 });
+    // Spaces hang at the end of a line.
+    let t = w("abcdefghi   x");
+    assert_eq!(l.line(&t, 0), Line { start: 0, end: 12, next: 12 });
+    // The end of a wrapped line belongs to the next one.
+    let t = w("hello world");
+    assert_eq!(l.line_of(&t, 6).0, 1);
+    // No wrap: one line however long.
+    let mut m2 = Mono;
+    let mut nl = lay(&mut m2, None);
+    assert_eq!(nl.count(&w("hello world again and again")), 1);
+}
+
+#[test]
+fn positions_tabs_and_hits() {
+    let mut m = Mono;
+    let mut l = lay(&mut m, None);
+    let t = w("ab\tc");
+    assert_eq!(l.x_of(&t, 2), 16);
+    assert_eq!(l.x_of(&t, 3), 64, "a tab to the next stop");
+    assert_eq!(l.width(&t), 72);
+    assert_eq!(l.hit(&t, 3), 0);
+    assert_eq!(l.hit(&t, 4), 0, "the left half is before");
+    assert_eq!(l.hit(&t, 5), 1);
+    assert_eq!(l.hit(&t, 500), 4);
+    assert_eq!(l.fit(&t, 20), 2);
+    assert_eq!(l.start_at(&t, 9), 2);
+    // Tab stops: one is an interval, several are places.
+    assert_eq!(Tabs { stops: &[40], every: 64 }.next(41), 80);
+    assert_eq!(Tabs { stops: &[10, 30], every: 64 }.next(12), 30);
+    assert_eq!(Tabs { stops: &[10, 30], every: 64 }.next(31), 64);
+    // A surrogate pair is one place.
+    let t = w("a\u{1F600}b");
+    assert_eq!(fix(&t, 2), 1);
+    assert_eq!(next(&t, 1), 3);
+    assert_eq!(prev(&t, 3), 1);
+}
+
+#[test]
+fn moves_and_words() {
+    let t = w("one two\r\n  three");
+    assert_eq!(next(&t, 7), 9, "a line break is one character");
+    assert_eq!(prev(&t, 9), 7);
+    assert_eq!(fix(&t, 8), 7);
+    assert_eq!(word_right(&t, 0), 4);
+    assert_eq!(word_right(&t, 4), 7);
+    assert_eq!(word_right(&t, 7), 9);
+    assert_eq!(word_left(&t, 9), 7);
+    assert_eq!(word_left(&t, 7), 4);
+    assert_eq!(word_left(&t, 16), 11);
+    assert_eq!(word_at(&t, 1), (0, 4), "the word and its space");
+    assert_eq!(word_at(&t, 10), (9, 11), "a run of spaces");
+    assert!(is_number_char(b'7' as u16) && !is_number_char(b'a' as u16));
+}
+
+#[test]
+fn selection_follows_em_setsel() {
+    let t = w("hello");
+    let mut st = State::new();
+    set_sel(&mut st, &t, 1, 3);
+    assert_eq!(st.sel(), (1, 3));
+    set_sel(&mut st, &t, 4, 2);
+    assert_eq!((st.anchor, st.caret, st.sel()), (4, 2, (2, 4)), "the caret at the end given");
+    set_sel(&mut st, &t, 0, -1);
+    assert_eq!(st.sel(), (0, 5), "0, -1 selects all");
+    set_sel(&mut st, &t, -1, 0);
+    assert_eq!(st.sel(), (5, 5), "-1 deselects, the caret stays");
+    set_sel(&mut st, &t, 2, 99);
+    assert_eq!(st.sel(), (2, 5));
+}
+
+#[test]
+fn replace_and_undo_follow_r3() {
+    let mut st = State::new();
+    let (mut t, mut u) = (V::new(""), V::new(""));
+    assert!(set_text(&mut st, &mut t, &mut u, &w("hello")));
+    assert_eq!((st.sel(), st.modified, st.undo.kind), ((0, 0), 0, UNDO_NONE), "ctl-edit-getsel-pair 0 0");
+    set_sel(&mut st, t.units(), 1, 3);
+    assert_eq!(replace_sel(&mut st, &mut t, &mut u, &w("XY"), Kind::Other), Outcome::Changed { truncated: false });
+    assert_eq!(t.s(), "hXYlo", "ctl-edit-text-after-replace");
+    assert_eq!((st.undo.kind != UNDO_NONE, st.modified), (true, 1), "canundo 1, getmodify 1");
+    assert!(undo(&mut st, &mut t, &mut u));
+    assert_eq!(t.s(), "hello", "ctl-edit-text-after-undo");
+    assert_eq!(st.sel(), (1, 3), "the restored text selected");
+    // Undoing again redoes.
+    assert!(undo(&mut st, &mut t, &mut u));
+    assert_eq!(t.s(), "hXYlo");
+    // Select all, type, backspace (ctl-edit-text-after-char, -backspace).
+    set_sel(&mut st, t.units(), 0, -1);
+    replace_sel(&mut st, &mut t, &mut u, &w("z"), Kind::Typing);
+    assert_eq!(t.s(), "z");
+    let c = st.caret as usize;
+    st.anchor = prev(t.units(), c) as u32;
+    replace_sel(&mut st, &mut t, &mut u, &[], Kind::Backspace);
+    assert_eq!(t.s(), "");
+    assert!(undo(&mut st, &mut t, &mut u));
+    assert_eq!(t.s(), "hXYlo", "typing and its backspace are one record");
+}
+
+#[test]
+fn typing_and_deleting_merge() {
+    let mut st = State::new();
+    let (mut t, mut u) = (V::new(""), V::new(""));
+    set_text(&mut st, &mut t, &mut u, &w("ab"));
+    set_sel(&mut st, t.units(), 2, 2);
+    for c in "cde".encode_utf16() {
+        replace_sel(&mut st, &mut t, &mut u, &[c], Kind::Typing);
+    }
+    assert_eq!((t.s().as_str(), st.undo.inserted), ("abcde", 3));
+    assert!(undo(&mut st, &mut t, &mut u));
+    assert_eq!(t.s(), "ab");
+    // Backspaces in a row are one record.
+    set_text(&mut st, &mut t, &mut u, &w("abcdef"));
+    set_sel(&mut st, t.units(), 6, 6);
+    for _ in 0..3 {
+        let c = st.caret as usize;
+        st.anchor = prev(t.units(), c) as u32;
+        replace_sel(&mut st, &mut t, &mut u, &[], Kind::Backspace);
+    }
+    assert_eq!(t.s(), "abc");
+    assert!(undo(&mut st, &mut t, &mut u));
+    assert_eq!(t.s(), "abcdef");
+    // Deletes at one place are one record.
+    set_text(&mut st, &mut t, &mut u, &w("abcdef"));
+    set_sel(&mut st, t.units(), 1, 1);
+    for _ in 0..2 {
+        st.caret = next(t.units(), st.anchor as usize) as u32;
+        replace_sel(&mut st, &mut t, &mut u, &[], Kind::Delete);
+    }
+    assert_eq!(t.s(), "adef");
+    assert!(undo(&mut st, &mut t, &mut u));
+    assert_eq!(t.s(), "abcdef");
+    // A change that cannot be undone empties the record.
+    replace_sel(&mut st, &mut t, &mut u, &w("q"), Kind::NoUndo);
+    assert!(!undo(&mut st, &mut t, &mut u));
+}
+
+#[test]
+fn the_limit_follows_r3() {
+    let mut st = State::new();
+    assert_eq!(st.limit, 30000, "ctl-edit-limit-get-default 30000");
+    let (mut t, mut u) = (V::new(""), V::new(""));
+    st.limit = 3;
+    set_text(&mut st, &mut t, &mut u, &w("abcdef"));
+    assert_eq!(t.s(), "abcdef", "ctl-edit-text-over-limit-settext");
+    set_sel(&mut st, t.units(), 6, 6);
+    assert_eq!(replace_sel(&mut st, &mut t, &mut u, &w("g"), Kind::Typing), Outcome::Limit);
+    assert_eq!(t.s(), "abcdef", "ctl-edit-text-after-char-over-limit");
+    // An insertion longer than the room is cut.
+    set_text(&mut st, &mut t, &mut u, &w("a"));
+    set_sel(&mut st, t.units(), 1, 1);
+    assert_eq!(replace_sel(&mut st, &mut t, &mut u, &w("bcd"), Kind::Other), Outcome::Changed { truncated: true });
+    assert_eq!(t.s(), "abc");
+    // No memory: nothing changes.
+    let mut tight = V(w("ab"), 2);
+    st.limit = 100;
+    set_sel(&mut st, tight.units(), 2, 2);
+    assert_eq!(replace_sel(&mut st, &mut tight, &mut u, &w("c"), Kind::Typing), Outcome::NoMemory);
+    assert_eq!(tight.s(), "ab");
+}
+
+#[test]
+fn scrolling_by_thirds() {
+    let mut m = Mono;
+    let mut l = lay(&mut m, None);
+    let t = w("abcdefghijklmnopqrstuvwxyz");
+    // A view 80 pixels wide: 10 characters.
+    assert_eq!(scroll_single(&mut l, &t, 0, 9, 80), 0);
+    let f = scroll_single(&mut l, &t, 0, 10, 80);
+    assert!(f > 0 && 10 - f < 10, "the caret in view: {f}");
+    assert_eq!(scroll_single(&mut l, &t, 20, 18, 80), 15, "a third back past the caret");
+    // Text that no longer fills the view scrolls back.
+    let short = w("abcdef");
+    assert_eq!(scroll_single(&mut l, &short, 4, 6, 80), 0);
+    assert_eq!(scroll_x(0, 100, 80), 47);
+    assert_eq!(scroll_x(60, 10, 80), 0);
+    assert_eq!(scroll_lines(0, 5, 3), 3);
+    assert_eq!(scroll_lines(4, 2, 3), 2);
+}
+
+#[test]
+fn state_words_round_trip() {
+    let st = State {
+        anchor: 3,
+        caret: 9,
+        len: 12,
+        limit: 30000,
+        undo: Undo { pos: 1, inserted: 2, deleted: 3, kind: UNDO_TYPING },
+        modified: 1,
+        flags: FOCUSED | FMTLINES,
+        first: 4,
+        x_offset: -5,
+        password: 42,
+        margin_left: 2,
+        margin_right: 3,
+        rect: [1, 2, 3, 4],
+        font: 0x0A0B_0C0D,
+        line_height: 16,
+        ave_width: 7,
+        text: 0x1234_5678_9ABC,
+        undo_buf: 0xDEAD_BEEF_0001,
+        undo_cap: 64,
+        tabs: 0x7000_0000_0010,
+        tab_count: 2,
+        word_break: 0x1_0000_2000,
+        ime_status: 1,
+        goal_x: 77,
+    };
+    assert_eq!(State::from_words(&st.to_words()), st);
+}
