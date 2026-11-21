@@ -71,14 +71,22 @@ pub fn level_of(src: &str) -> Result<Level> {
 /// `lib<name>.a`; DLLs are built first), `// link: <libs>` (libraries,
 /// e.g. a test DLL's, searched in `target/guest-progs/`) and `// cflags:`.
 /// Each `tests/guest-progs/<name>.def` becomes an import library
-/// `lib<name>.a` first, for exports mingw's own libraries lack (D82).
+/// `lib<name>.a` first, for exports mingw's own libraries lack (D82), with
+/// the toolchain's own dlltool (`$DLLTOOL` overrides).
 ///
 /// `// abi: msvc` builds the program for the Microsoft C++ ABI instead
 /// (D167): see [`build_msvc`].
 pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let cxx = std::env::var("MINGW_CXX").unwrap_or_else(|_| "x86_64-w64-mingw32-clang++".into());
-    let dlltool = std::env::var("DLLTOOL").unwrap_or_else(|_| "x86_64-w64-mingw32-dlltool".into());
+    // The dlltool beside `$MINGW_CC`, not the first on PATH: GNU binutils'
+    // (mingw-w64-binutils in /usr/bin) writes long-format import libraries,
+    // and lld then orders a program's import descriptors differently, which
+    // changes DLL initialization and detach order (msvcrt_flush_detach).
+    let dlltool = match std::env::var_os("DLLTOOL") {
+        Some(d) => PathBuf::from(d),
+        None => toolchain_bin(&cc)?.join("x86_64-w64-mingw32-dlltool"),
+    };
     let out = root.join("target/guest-progs");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let mut built = Vec::new();
