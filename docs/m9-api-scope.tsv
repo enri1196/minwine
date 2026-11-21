@@ -14123,7 +14123,7 @@ ole32.dll	DeletePatternAndExtensionTables	later	later	missing	POST	post-M9	tier-
 ole32.dll	DestroyRunningObjectTable	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ole32.dll	DllDebugObjectRPCHook	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ole32.dll	DllGetClassObjectWOW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ole32.dll	DoDragDrop	later	later	missing	T26	M9-bounded	ole-drag-drop-desktop	ole-drag-drop
+ole32.dll	DoDragDrop	later	later	partial	T26	M9-bounded	ole-drag-drop-desktop	ole-drag-drop
 ole32.dll	DragDropSetFDT	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ole32.dll	EnableHookObject	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ole32.dll	FindExt	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-387 entries: 376 active, 11 superseded.
+388 entries: 377 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -345,7 +345,7 @@ is in `claude.md`, section "Decisions".
 | D318 | M9 Task 21: the COM runtime: DLLs, apartments, memory and GUID text | active | M9 | — | — | [D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md](D318-m9-task-21-the-com-runtime-dlls-apartments-memory-and-guid-text.md) |
 | D319 | M9 Task 21: activation: class objects, threading models and unloading (amends D313) | active | M9 | D322 | — | [D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md](D319-m9-task-21-activation-class-objects-threading-models-and-unloading-amends-d313.md) |
 | D320 | M9 Task 21: cross-apartment calls: the standard marshaling subset, call queues and CoWait | active | M9 | D322, D333 | — | [D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md](D320-m9-task-21-cross-apartment-calls-standard-marshaling-subset-and-cowait.md) |
-| D321 | M9 Task 21: oleaut32's BSTR, VARIANT and SAFEARRAY subset, and the ole32 functions programs reach | active | M9 | D373 | — | [D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md](D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md) |
+| D321 | M9 Task 21: oleaut32's BSTR, VARIANT and SAFEARRAY subset, and the ole32 functions programs reach | active | M9 | D373, D399 | — | [D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md](D321-m9-task-21-oleaut32-bstr-variant-safearray-and-the-ole32-functions-programs-reach.md) |
 | D322 | M9 Task 21: server DLLs, host apartments and table marshal data (amends D319, D320) | active | M9 | — | — | [D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md](D322-m9-task-21-server-dlls-host-apartments-and-table-marshal-data-amends-d319-d320.md) |
 | D323 | The wait and wake paths: polling waits, a lock-free shutdown check and reused wait outcomes (M9) | active | M9 | — | — | [D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md](D323-the-wait-and-wake-paths-polling-waits-a-lock-free-shutdown-check-and-reused-wait-outcomes-m9.md) |
 | D324 | SRW locks spin before waiting, and the thread pool keeps one polling worker and its nodes (M9) | active | M9 | — | — | [D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md](D324-srw-locks-spin-before-waiting-and-the-thread-pool-keeps-one-polling-worker-and-its-nodes-m9.md) |
@@ -387,7 +387,7 @@ is in `claude.md`, section "Decisions".
 | D370 | M9 Task 26: menus, the menu loop and popup windows | active | M9 | D384, D386 | — | [D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md](D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md) |
 | D371 | M9 Task 26: the dialog manager, MessageBox, the built-in controls and the drawing helpers | active | M9 | D386, D387, D394, D395, D396, D397 | — | [D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md](D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md) |
 | D372 | M9 Task 26: the comctl32 guest DLL, image lists and the common-control versions | active | M9 | D398 | — | [D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md](D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md) |
-| D373 | M9 Task 26: ole32 DoDragDrop and drop targets inside the process (amends D321) | active | M9 | D378 | — | [D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md](D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md) |
+| D373 | M9 Task 26: ole32 DoDragDrop and drop targets inside the process (amends D321) | active | M9 | D378, D399 | — | [D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md](D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md) |
 | D374 | M9 Task 26: rectangle, character and formatting helpers, RegisterWindowMessage and MessageBeep | active | M9 | — | — | [D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md](D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md) |
 | D375 | M9 Task 26: app identity: app id, title, icon and an opt-in desktop entry | active | M9 | — | — | [D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md](D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md) |
 | D376 | M9 Task 26: the Wayland restriction matrix for focus, clipboard, cursor, popups and identity | active | M9 | D384, D385 | — | [D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md](D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md) |
@@ -410,7 +410,8 @@ is in `claude.md`, section "Decisions".
 | D394 | M9 Task 26: the Edit control as built (amends D371) | active | M9 | D395, D397 | — | [D394-m9-task-26-the-edit-control-as-built-amends-d371.md](D394-m9-task-26-the-edit-control-as-built-amends-d371.md) |
 | D395 | M9 Task 26: scroll bars, ScrollWindow and child frames as built (amends D371, D366, D394) | active | M9 | — | — | [D395-m9-task-26-scroll-bars-scrollwindow-and-child-frames-as-built-amends-d371-d366-d394.md](D395-m9-task-26-scroll-bars-scrollwindow-and-child-frames-as-built-amends-d371-d366-d394.md) |
 | D396 | M9 Task 26: the ListBox and ComboBox controls as built (amends D371) | active | M9 | D397 | — | [D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md](D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md) |
-| D397 | M9 Task 26: the dialog manager and MessageBox as built (amends D371, D367, D387, D394, D396) | active | M9 | — | — | [D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md](D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md) |
+| D397 | M9 Task 26: the dialog manager and MessageBox as built (amends D371, D367, D387, D394, D396) | active | M9 | D399 | — | [D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md](D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md) |
 | D398 | M9 Task 26: comctl32 as built (amends D372) | active | M9 | — | — | [D398-m9-task-26-comctl32-as-built-amends-d372.md](D398-m9-task-26-comctl32-as-built-amends-d372.md) |
+| D399 | M9 Task 26: DoDragDrop as built (amends D373, D321, D397) | active | M9 | — | — | [D399-m9-task-26-dodragdrop-as-built-amends-d373-d321-d397.md](D399-m9-task-26-dodragdrop-as-built-amends-d373-d321-d397.md) |
 
 <!-- index:end -->

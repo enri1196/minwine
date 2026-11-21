@@ -2,11 +2,12 @@
 //! COM runtime (`exports.def`, as Windows 10's, native run r2), and
 //! ole32's own functions: `CoInitialize`, `OleInitialize`/`OleUninitialize`,
 //! `OleRun`, `ReleaseStgMedium`, `RegisterDragDrop`/`RevokeDragDrop`.
-//! `DoDragDrop` is Task 26's (a missing export until then).
+//! `DoDragDrop` is Task 26's (D373, D399, `dragdrop.rs`).
 
 #![no_std]
 #![allow(non_snake_case)]
 
+mod dragdrop;
 mod imports;
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -27,7 +28,7 @@ const COINIT_APARTMENTTHREADED: u32 = 2;
 /// The thread's `OleInitialize` count, in a TLS slot.
 static OLE_SLOT: AtomicU32 = AtomicU32::new(u32::MAX);
 
-fn ole_count() -> u64 {
+pub(crate) fn ole_count() -> u64 {
     let s = OLE_SLOT.load(Ordering::Relaxed);
     if s == u32::MAX {
         return 0;
@@ -66,7 +67,10 @@ pub extern "system" fn CoInitialize(reserved: u64) -> u32 {
     k::CoInitializeEx(0, COINIT_APARTMENTTHREADED)
 }
 
-/// `HRESULT OleInitialize(LPVOID pvReserved)`
+/// `HRESULT OleInitialize(LPVOID pvReserved)`: the thread's first
+/// OleInitialize answers S_OK even when COM was initialized before it
+/// (run r3 dd-oleinitialize 0x0 after CoInitializeEx), a later one S_FALSE
+/// (Task 21 run r3 ole-initialize-again 0x1).
 #[unsafe(no_mangle)]
 pub extern "system" fn OleInitialize(reserved: u64) -> u32 {
     if reserved != 0 {
@@ -76,9 +80,10 @@ pub extern "system" fn OleInitialize(reserved: u64) -> u32 {
     if r & 0x8000_0000 != 0 {
         return r;
     }
-    set_ole_count(ole_count() + 1);
+    let n = ole_count();
+    set_ole_count(n + 1);
     OLE_PROCESS.fetch_add(1, Ordering::AcqRel);
-    r
+    if n == 0 { hr::S_OK } else { hr::S_FALSE }
 }
 
 /// `void OleUninitialize(void)`
@@ -95,11 +100,11 @@ pub extern "system" fn OleUninitialize() {
 
 // ------------------------------------------------------------ OleRun, ReleaseStgMedium
 
-fn method(obj: u64, slot: u64) -> u64 {
+pub(crate) fn method(obj: u64, slot: u64) -> u64 {
     read_u64(read_u64(obj) + 8 * slot)
 }
 
-fn release(obj: u64) {
+pub(crate) fn release(obj: u64) {
     ptr::call1(method(obj, 2), obj);
 }
 
@@ -170,7 +175,7 @@ const fn ascii16<const N: usize>(s: &[u8; N]) -> [u16; N] {
 }
 static DROP_TARGET_PROP: [u16; 23] = ascii16(b"OleDropTargetInterface\0");
 
-fn prop_name() -> u64 {
+pub(crate) fn prop_name() -> u64 {
     DROP_TARGET_PROP.as_ptr() as u64
 }
 

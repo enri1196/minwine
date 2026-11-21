@@ -1,8 +1,8 @@
 ; Exports of our ole32.dll (M9 Task 21, D318, D321). As Windows 10's
 ; (native run r2), the COM runtime is combase's and forwarded; ole32's own
 ; are CoInitialize, OleInitialize, OleUninitialize, OleRun,
-; ReleaseStgMedium, RegisterDragDrop and RevokeDragDrop. DoDragDrop is
-; Task 26's.
+; ReleaseStgMedium, RegisterDragDrop, RevokeDragDrop and DoDragDrop (M9
+; Task 26, D373, D399).
 LIBRARY ole32.dll
 EXPORTS
 CoInitialize
@@ -12,6 +12,7 @@ OleRun
 ReleaseStgMedium
 RegisterDragDrop
 RevokeDragDrop
+DoDragDrop
 CLSIDFromProgID = combase.CLSIDFromProgID
 CLSIDFromProgIDEx = combase.CLSIDFromProgIDEx
 CLSIDFromString = combase.CLSIDFromString

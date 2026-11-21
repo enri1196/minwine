@@ -1648,6 +1648,11 @@ guest memory. Guest-visible details:
   server section sets `lpSectionGlobalData`/`ulSectionGlobalDataLength`
   to the compiled context, whose entry names the ProgID and DLL by offset
   (D319).
+- **Drag and drop** (D373, D378, D399). A drop target is its window's
+  `OleDropTargetInterface` property. DoDragDrop runs in ole32 on the
+  calling thread, with the capture on a hidden window of ole32's class
+  `minwine OLE drag loop`. It imports its window functions from user32
+  and adds no call.
 
 
 ## M9 known folders and path helpers (D325 to D327)
@@ -2252,12 +2257,11 @@ realized by `crates/text` (cosmic-text) in the host.
 - **Activation.** Activating a `#32770` window gives the focus to nothing:
   the NT layer's plan has no focus step, and DefDlgProc's WM_ACTIVATE
   restores its control's.
-- **The native focus.**
-  - A toplevel shown while it is the foreground window asks the
-    compositor for the focus, even under SWP_NOACTIVATE.
-  - A compositor focus on a window shown without activation is still the
-    compositor's own (D367), except on the window its thread already
-    holds as active: that gives the thread the foreground back.
+- **The native focus.** A compositor focus on a window shown without
+  activation is still the compositor's own (D367), except on the window
+  its thread already holds as active: that gives the thread the
+  foreground back. (D397's request for the focus when the foreground
+  window is shown under SWP_NOACTIVATE was withdrawn by D399.)
 - MessageBox builds a DLGTEMPLATE in heap memory and runs it as a modal
   dialog; no bridge operation is added.
 
