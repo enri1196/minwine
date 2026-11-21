@@ -55,6 +55,10 @@ Another process's thread in WM_ACTIVATEAPP ("thread" in r3) is 0 here
 - *NOZ:* D401's unexplained SWP_NOZORDER bit.
 - *EITHER:* either comctl32 image layout.
 - *PREFIX:* the modal dialog's trace up to its hide.
+- *PERWIN:* the `thr-` traces, which hold two threads' windows, compare
+  each window's messages in their order but not how the threads
+  interleave. The first native run of the fixture (run 44930927996)
+  ordered `thr-setforeground-a-trace` differently from r3.
 
 **Decision: noise.** On a live desktop the compositor can take the focus
 while a trace runs. Another client, or the user's locked screen, does it:
@@ -92,7 +96,18 @@ such lines.
 - *Imports.* The fixture links `minwine_user32`, whose test list gained
   the menu, clipboard, focus and cursor functions it calls.
 
-**Native run.** The case's `windows-evidence` is the native run of
-`m9_focus` (workflow m9-inherit-windows, programs `m9_focus
-m9_focus_probe`), filed under `docs/m9-evidence/task26-focus-r<N>-windows`
-once it passes.
+**Native runs.** Both ran in workflow m9-inherit-windows, with programs
+`m9_focus m9_focus_probe`.
+- *Run 44930927996* (r1, from d0b2e61) failed `thr-setforeground-a-trace`
+  on the threads' interleaving, which PERWIN answers.
+- *Run 44931355348* (r2, from 2bc9ae9) passed: exit 0, no noise, on
+  Windows Server 2025 build 26100. It is filed unchanged as
+  `docs/m9-evidence/task26-focus-r2-windows`, and the case names it as
+  its `windows-evidence`. `m9-check --profile native-windows m9_focus`
+  replays it.
+- *The probe's own runs* in the same workflow differed from r3 wherever
+  the foreground decides: SetForegroundWindow refused,
+  AllowSetForegroundWindow ERROR_ACCESS_DENIED, a message box not
+  foreground. That process was not allowed the foreground, while r3's
+  and the fixture's child were. The fixture is judged on its own run,
+  whose conditions match r3's.

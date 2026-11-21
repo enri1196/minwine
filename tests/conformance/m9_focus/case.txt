@@ -20,3 +20,4 @@ oracle = no
 timeout-seconds = 600
 profiles = nested-wayland physical-desktop native-windows
 release-profiles = nested-wayland native-windows
+windows-evidence = docs/m9-evidence/task26-focus-r2-windows
