@@ -45,8 +45,8 @@ pub fn gettid() -> u32 {
 // ------------------------------------------------------------ timer slack
 
 /// The timer slack every guest thread should run with, in nanoseconds
-/// (D391): 0 for the host's default (each thread's own default slack,
-/// 50 µs unless the host changed it), else that slack.
+/// (D391): 0 for the host's default (50 µs unless the host changed it,
+/// see `HOST_SLACK_NS`), else that slack.
 static TIMER_SLACK_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 thread_local! {
@@ -56,11 +56,27 @@ thread_local! {
     static APPLIED_SLACK: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
 }
 
+/// The host's default slack, read before the process first asked for
+/// another; 0 until then. A thread's own default is its creator's slack
+/// when it was created, so a thread created while 1 ns was wanted would
+/// keep 1 ns after `prctl(PR_SET_TIMERSLACK, 0)`: going back to the
+/// default sets this value instead (D391).
+static HOST_SLACK_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Set the timer slack guest threads run with (D391); 0 restores the
 /// host's default. Each thread applies it at its next
 /// [`apply_timer_slack`].
 pub fn set_process_timer_slack(ns: u64) {
-    TIMER_SLACK_NS.store(ns, std::sync::atomic::Ordering::Relaxed);
+    use std::sync::atomic::Ordering::Relaxed;
+    // Before the first request no thread's slack was changed, so the
+    // caller's is the host's default.
+    if ns != 0
+        && HOST_SLACK_NS.load(Relaxed) == 0
+        && let Ok(host) = timer_slack()
+    {
+        let _ = HOST_SLACK_NS.compare_exchange(0, host, Relaxed, Relaxed);
+    }
+    TIMER_SLACK_NS.store(ns, Relaxed);
 }
 
 /// The process's wanted timer slack (0: the host's default).
@@ -76,7 +92,13 @@ pub fn process_timer_slack() -> u64 {
 pub fn apply_timer_slack() {
     let want = TIMER_SLACK_NS.load(std::sync::atomic::Ordering::Relaxed);
     APPLIED_SLACK.with(|applied| {
-        if applied.get() != want && set_timer_slack(want).is_ok() {
+        if applied.get() == want {
+            return;
+        }
+        // The default is the recorded host slack, not the thread's own
+        // default, which it may have inherited from a 1 ns creator.
+        let slack = if want == 0 { HOST_SLACK_NS.load(std::sync::atomic::Ordering::Relaxed) } else { want };
+        if set_timer_slack(slack).is_ok() {
             applied.set(want);
         }
     });
@@ -121,6 +143,16 @@ mod tests {
             // Unchanged: no prctl, the slack stays.
             apply_timer_slack();
             assert_eq!(timer_slack().unwrap(), 1);
+            // A thread created now inherits 1 ns as its own default; the
+            // release still brings it back to the host's.
+            std::thread::spawn(move || {
+                assert_eq!(timer_slack().unwrap(), 1);
+                set_process_timer_slack(0);
+                apply_timer_slack();
+                assert_eq!(timer_slack().unwrap(), default);
+            })
+            .join()
+            .unwrap();
             set_process_timer_slack(0);
             apply_timer_slack();
             assert_eq!(timer_slack().unwrap(), default);
