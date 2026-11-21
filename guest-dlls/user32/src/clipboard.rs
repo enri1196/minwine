@@ -104,7 +104,10 @@ fn publish() {
 /// clients are offered the clipboard (D368).
 #[unsafe(no_mangle)]
 pub extern "system" fn CloseClipboard() -> u32 {
+    // Publishing keeps the caller's error (run r3 cb-close 1 12345, D401).
+    let kept = ptr::last_error();
     publish();
+    ptr::set_last_error(kept);
     let (viewer, e) = call_e(op::CLIPBOARD, &[cb::CLOSE]);
     if e != 0 {
         ptr::set_last_error(e);

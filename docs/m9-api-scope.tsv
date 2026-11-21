@@ -18502,7 +18502,7 @@ user32.dll	FindWindowExA	later	later	partial	POST	post-M9	tier-default-post-m9	p
 user32.dll	FindWindowExW	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	FindWindowW	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	FlashWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	FlashWindowEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	FlashWindowEx	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	FrameRect	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	FreeDDElParam	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	FrostCrashedWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18703,7 +18703,7 @@ user32.dll	GetWindowDisplayAffinity	later	later	missing	POST	post-M9	tier-defaul
 user32.dll	GetWindowDpiAwarenessContext	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	GetWindowDpiHostingBehavior	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetWindowFeedbackSetting	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetWindowInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetWindowInfo	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetWindowLongA	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	GetWindowLongPtrA	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	GetWindowLongPtrW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
@@ -18830,7 +18830,7 @@ user32.dll	LoadStringA	later	later	implemented	T41	M9-bounded	ui-language-mui-re
 user32.dll	LoadStringW	later	later	implemented	T41	M9-bounded	ui-language-mui-resources	ui-language
 user32.dll	LockSetForegroundWindow	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	LockWindowStation	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	LockWindowUpdate	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	LockWindowUpdate	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	LockWorkStation	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	LogicalToPhysicalPoint	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	LogicalToPhysicalPointForPerMonitorDPI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -19195,7 +19195,7 @@ user32.dll	WaitMessage	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	Win32PoolAllocationStats	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	WinHelpA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	WinHelpW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	WindowFromDC	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	WindowFromDC	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	WindowFromPhysicalPoint	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	WindowFromPoint	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	_UserTestTokenForInteractive	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

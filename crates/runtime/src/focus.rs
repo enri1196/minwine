@@ -218,6 +218,56 @@ impl<H: Host> Runtime<H> {
                 }
                 Ok(u64::from(lock(&self.windows).windows.bring_to_top(hwnd)))
             }
+            sel::FLASH => {
+                let (hwnd, flags) = (a[1], a[2] as u32);
+                let (prev, root) = {
+                    let mut ui = lock(&self.windows);
+                    let root = ui.windows.root(hwnd).map_err(|_| INVALID_PARAMETER)?;
+                    let w = ui.windows.get_mut(hwnd).map_err(|_| INVALID_PARAMETER)?;
+                    let prev = if w.flashing { 0 } else { 0x8000 };
+                    w.flashing = flags != 0;
+                    (prev, root)
+                };
+                // FLASHW_CAPTION or FLASHW_TRAY: the compositor's attention
+                // request, as for the foreground lock (D367).
+                if flags & 3 != 0 && !self.video(Video::Attention { id: root }) {
+                    self.log(&format!("SDL attention for {root:#x} failed"));
+                }
+                Ok(prev)
+            }
+            sel::LOCK_UPDATE => {
+                let hwnd = a[1];
+                let repaint = {
+                    let mut ui = lock(&self.windows);
+                    let held = ui.windows.locked;
+                    let held = if held != 0 && ui.windows.get(held).is_ok() { held } else { 0 };
+                    if hwnd == 0 {
+                        if held == 0 {
+                            return Err(INVALID_PARAMETER);
+                        }
+                        let drawn = ui.windows.lock_drawn;
+                        ui.windows.locked = 0;
+                        ui.windows.lock_drawn = false;
+                        drawn.then_some(held)
+                    } else {
+                        ui.windows.get(hwnd)?;
+                        if held != 0 {
+                            return Err(INVALID_PARAMETER);
+                        }
+                        ui.windows.locked = hwnd;
+                        ui.windows.lock_drawn = false;
+                        None
+                    }
+                };
+                // What was drawn while locked did not show: the window and
+                // its children are repainted (Windows' documentation); with
+                // nothing drawn nothing is sent (run r3 desk-unlock-trace -).
+                if let Some(h) = repaint {
+                    let flags = crate::paint::RDW_INVALIDATE | crate::paint::RDW_ERASE | crate::paint::RDW_ALLCHILDREN;
+                    let _ = self.redraw_one(h, None, flags);
+                }
+                Ok(1)
+            }
             sel::RELEASE_CAPTURE | sel::CANCEL_MODE => {
                 let (hwnd, at) = if a[0] == sel::RELEASE_CAPTURE { (0, a[1]) } else { (a[1], a[2]) };
                 check(at)?;
@@ -356,6 +406,14 @@ impl<H: Host> Runtime<H> {
                     _ => {}
                 }
                 Ok(u64::from(w.owner_hidden))
+            }
+            rel::FROM_DC => {
+                let g = lock(&self.gdi);
+                Ok(match g.dc(a[2]).map(|d| &d.kind) {
+                    Some(gdi::objects::DcKind::Window(w)) => w.hwnd,
+                    Some(gdi::objects::DcKind::Screen) => DESKTOP_HWND,
+                    _ => 0,
+                })
             }
             rel::FROM_POINT => self.window_from_point(tid, a[2] as i32, a[3] as i32),
             rel::CHILD_FROM_POINT => self.child_from_point(tid, hwnd, a[2] as i32, a[3] as i32, a[4]),

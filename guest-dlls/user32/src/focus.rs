@@ -159,9 +159,115 @@ pub(crate) fn native_foreground(hwnd: u64) -> u64 {
 }
 
 /// AllowSetForegroundWindow and LockSetForegroundWindow keep their
-/// in-process meaning only (D367): there is no other process to allow.
+/// in-process meaning only (D367): there is no other process to allow. A
+/// process id that names no process is ERROR_INVALID_PARAMETER (run r3
+/// desk-allowfg-garbage 0 87, D401).
 #[unsafe(no_mangle)]
-pub extern "system" fn AllowSetForegroundWindow(_pid: u32) -> u32 {
+pub extern "system" fn AllowSetForegroundWindow(pid: u32) -> u32 {
+    const ASFW_ANY: u32 = u32::MAX;
+    if pid != ASFW_ANY && pid != crate::imports::GetCurrentProcessId() {
+        let e = ptr::last_error();
+        // PROCESS_QUERY_LIMITED_INFORMATION.
+        let h = crate::imports::OpenProcess(0x1000, 0, pid);
+        if h == 0 {
+            ptr::set_last_error(87);
+            return 0;
+        }
+        crate::imports::CloseHandle(h);
+        ptr::set_last_error(e);
+    }
+    1
+}
+
+/// `BOOL FlashWindowEx(PFLASHWINFO)` (D401): cbSize 32 and a window, else
+/// FALSE with ERROR_INVALID_PARAMETER (run r3 desk-flash-bad-size,
+/// desk-flash-garbage 0 87). The caption's WM_NCACTIVATE with the window's
+/// own state (desk-flash-trace B.ncact:0), the compositor's attention for
+/// FLASHW_CAPTION or FLASHW_TRAY; the value is 0 when the window was
+/// flashing, else 0x8000 (desk-flash 32768, desk-flash-stop 0).
+#[unsafe(no_mangle)]
+pub extern "system" fn FlashWindowEx(info: u64) -> u32 {
+    const WM_NCACTIVATE: u32 = 0x86;
+    if info == 0 || ptr::read_u32(info) != 32 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let (hwnd, flags) = (ptr::read_u64(info + 8), ptr::read_u32(info + 16));
+    if crate::state::IsWindow(hwnd) == 0 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    if flags & 1 != 0 {
+        let active = GetActiveWindow() == GetAncestor(hwnd, 2);
+        SendMessageW(hwnd, WM_NCACTIVATE, u64::from(active), 0);
+    }
+    let (v, e) = call_e(op::FOCUS, &[f::FLASH, hwnd, u64::from(flags)]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    v as u32
+}
+
+/// `BOOL LockWindowUpdate(HWND)` (D401): one window at a time; its DCs
+/// draw nothing until it is unlocked, and what was drawn is repainted
+/// then. Locking while locked and unlocking nothing are
+/// ERROR_INVALID_PARAMETER, a bad window ERROR_INVALID_WINDOW_HANDLE (run
+/// r3 desk-lock-*).
+#[unsafe(no_mangle)]
+pub extern "system" fn LockWindowUpdate(hwnd: u64) -> u32 {
+    call(op::FOCUS, &[f::LOCK_UPDATE, hwnd]) as u32
+}
+
+/// `HWND WindowFromDC(HDC)` (D401): a window DC's window, the screen DC's
+/// desktop window, else NULL with no error (run r3 desk-windowfromdc-*).
+#[unsafe(no_mangle)]
+pub extern "system" fn WindowFromDC(hdc: u64) -> u64 {
+    call_e(op::RELATION, &[0, rel::FROM_DC, hdc]).0
+}
+
+/// `BOOL GetWindowInfo(HWND, PWINDOWINFO)` (D401): the window and client
+/// rectangles on the screen, the styles, WS_ACTIVECAPTION when active,
+/// the border sizes, the class atom and the creator version. A cbSize
+/// that is not 60 still fills it, with ERROR_INVALID_PARAMETER (run r3
+/// desk-windowinfo-bad-size 1 87); a bad window is
+/// ERROR_INVALID_WINDOW_HANDLE.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetWindowInfo(hwnd: u64, info: u64) -> u32 {
+    if crate::state::IsWindow(hwnd) == 0 {
+        ptr::set_last_error(1400);
+        return 0;
+    }
+    if info == 0 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let bad_size = ptr::read_u32(info) != 60;
+    let mut wr = [0i32; 4];
+    crate::geometry::GetWindowRect(hwnd, ptr::addr_of(&mut wr));
+    let mut cr = [0i32; 4];
+    crate::GetClientRect(hwnd, ptr::addr_of(&mut cr));
+    let mut origin = [0i32; 2];
+    crate::geometry::ClientToScreen(hwnd, ptr::addr_of(&mut origin));
+    let client = [origin[0], origin[1], origin[0] + cr[2], origin[1] + cr[3]];
+    for (i, v) in wr.iter().chain(client.iter()).enumerate() {
+        ptr::write_u32(info + 4 + 4 * i as u64, *v as u32);
+    }
+    let style = crate::GetWindowLongW(hwnd, -16);
+    let ex = crate::GetWindowLongW(hwnd, -20);
+    ptr::write_u32(info + 36, style);
+    ptr::write_u32(info + 40, ex);
+    // WS_ACTIVECAPTION (run r3 desk-windowinfo-b-status 0x0 for an
+    // inactive window).
+    ptr::write_u32(info + 44, u32::from(GetActiveWindow() == hwnd));
+    ptr::write_u32(info + 48, (client[0] - wr[0]).max(0) as u32);
+    ptr::write_u32(info + 52, (wr[3] - client[3]).max(0) as u32);
+    let atom = crate::GetClassLongPtrW(hwnd, -32) as u16;
+    ptr::write_u16(info + 56, atom);
+    ptr::write_u16(info + 58, 0x0400);
+    if bad_size {
+        ptr::set_last_error(87);
+    }
     1
 }
 

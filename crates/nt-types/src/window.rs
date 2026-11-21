@@ -319,6 +319,14 @@ pub mod focus {
     /// `[hwnd, plan*]`: DefWindowProc's WM_CANCELMODE (the window's capture
     /// is released).
     pub const CANCEL_MODE: u64 = 16;
+    /// `[hwnd, flags]`: FlashWindowEx's state (D401): the value is 0 when
+    /// the window was flashing, else 0x8000 (run r3 desk-flash 32768,
+    /// desk-flash-stop 0); FLASHW_STOP (0) ends it, other flags start it
+    /// and ask the compositor for attention.
+    pub const FLASH: u64 = 17;
+    /// `[hwnd]`: LockWindowUpdate (0 unlocks; D401): one window locked at a
+    /// time; locking again or unlocking nothing is ERROR_INVALID_PARAMETER.
+    pub const LOCK_UPDATE: u64 = 18;
 
     pub const STEP_SEND: u64 = 1;
     pub const STEP_ZTOP: u64 = 2;
@@ -351,6 +359,9 @@ pub mod relation {
     /// `[op]`: the "hidden with its minimized owner" mark: 0 clear, 1 set,
     /// 2 read (D366: SW_PARENTCLOSING and SW_PARENTOPENING).
     pub const OWNER_HIDDEN: u64 = 9;
+    /// `[hdc]`: WindowFromDC (hwnd unused, D401): a window DC's window, the
+    /// screen DC's desktop window, else 0.
+    pub const FROM_DC: u64 = 10;
 }
 
 /// [`GDI_TEXT`] selectors (D385). Strings are UTF-16 with a count of units.

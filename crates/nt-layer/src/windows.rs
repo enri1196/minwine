@@ -178,6 +178,8 @@ pub struct Window {
     /// The (big, small) icons last given to the compositor for this
     /// toplevel (M9 Task 26, D375); `u64::MAX` after a failure was logged.
     pub native_icon: (u64, u64),
+    /// FlashWindowEx is flashing it (D401).
+    pub flashing: bool,
     /// The scroll bars (D395): SB_HORZ, SB_VERT and a scroll bar control's
     /// own; none until a window shows one or sets one.
     pub scroll: Option<controls::scroll::Bars>,
@@ -457,6 +459,10 @@ pub struct Windows {
     /// The desktop window's properties (any thread may set them, run r3
     /// prop-set-desktop).
     desktop_props: Vec<(u16, u64)>,
+    /// LockWindowUpdate's window (M9 Task 26, D401) and whether a DC of it
+    /// or its descendants was handed out while it was locked.
+    pub locked: u64,
+    pub lock_drawn: bool,
 }
 
 /// The first procedure handle; handles are `HANDLE_BASE | index`.
@@ -607,6 +613,7 @@ impl Windows {
             icon_small: 0,
             icon_made: 0,
             native_icon: (0, 0),
+            flashing: false,
             scroll: None,
             ui_state: 0,
         };

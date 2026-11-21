@@ -103,6 +103,7 @@ FindWindowA
 FindWindowExA
 FindWindowExW
 FindWindowW
+FlashWindowEx
 FrameRect
 GetActiveWindow
 GetAncestor
@@ -184,6 +185,7 @@ GetUpdateRgn
 GetWindow
 GetWindowDC
 GetWindowDpiAwarenessContext
+GetWindowInfo
 GetWindowLongA
 GetWindowLongPtrA
 GetWindowLongPtrW
@@ -237,6 +239,7 @@ LoadMenuW
 LoadStringA
 LoadStringW
 LockSetForegroundWindow
+LockWindowUpdate
 LookupIconIdFromDirectory
 LookupIconIdFromDirectoryEx
 MapDialogRect
@@ -356,6 +359,7 @@ UnregisterClassW
 UpdateWindow
 ValidateRect
 WaitMessage
+WindowFromDC
 WindowFromPoint
 wsprintfW
 wvsprintfW

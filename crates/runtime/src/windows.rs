@@ -485,6 +485,10 @@ impl<H: Host> Runtime<H> {
         if child {
             return self.create_child(atom, style, ex_style, model::quad(&b, 16), parent, &b);
         }
+        // A top-level window always clips its siblings (run r3
+        // act-windowinfo-a-style 0x14cf0000 for WS_OVERLAPPEDWINDOW, Task 25
+        // run r2 setparent-desktop-style; D401).
+        let style = style | nt_layer::windows::WS_CLIPSIBLINGS;
         // The window rectangle (M9 Task 25, D341, run r2 cs-*): x, y, cx, cy
         // with CW_USEDEFAULT, in the calling thread's view.
         let (x, y) = (model::word(&b, 44) as i32, model::word(&b, 40) as i32);

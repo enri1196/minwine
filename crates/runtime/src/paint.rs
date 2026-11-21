@@ -101,7 +101,15 @@ impl<H: Host> Runtime<H> {
     /// sees its native rectangle (the menu bar and the client), the rest
     /// of its frame being the compositor's.
     fn dc_place(&self, hwnd: u64, whole: bool) -> Option<(u64, (i32, i32), Option<Region>)> {
-        let ui = lock(&self.windows);
+        let mut ui = lock(&self.windows);
+        // LockWindowUpdate (D401): the locked window's DCs and its
+        // descendants' draw nothing, and the unlock repaints it.
+        let locked = ui.windows.locked;
+        if locked != 0 && (locked == hwnd || ui.windows.is_child(locked, hwnd)) && ui.windows.get(locked).is_ok() {
+            ui.windows.lock_drawn = true;
+            let p = ui.windows.dc_place(hwnd).ok()?;
+            return Some((p.root, p.origin, Some(Region::default())));
+        }
         let p = ui.windows.dc_place(hwnd).ok()?;
         let w = ui.windows.get(hwnd).ok()?;
         if whole && w.parent == 0 {
@@ -136,7 +144,7 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Apply RDW_* `flags` to one window, `area` in client coordinates.
-    fn redraw_one(&self, hwnd: u64, area: Option<&Region>, flags: u32) -> std::result::Result<(), u32> {
+    pub(crate) fn redraw_one(&self, hwnd: u64, area: Option<&Region>, flags: u32) -> std::result::Result<(), u32> {
         let now = self.time().interrupt_time() / 10_000;
         let mut ui = lock(&self.windows);
         let w = ui.windows.get_mut(hwnd)?;

@@ -1970,6 +1970,13 @@ Guest-visible details:
   root); WS_CHILD without a parent is ERROR_TLW_WITH_WSCHILD (1406), and
   child windows are still refused with ERROR_NOT_SUPPORTED until Task 26's
   child-window model lands.
+- **D401's additions.**
+  - op::FOCUS FLASH (17), `[hwnd, flags]`: FlashWindowEx's state, 0 when
+    flashing, else 0x8000.
+  - op::FOCUS LOCK_UPDATE (18), `[hwnd]`: LockWindowUpdate, 0 unlocking.
+    The locked window's DCs and its descendants' get an empty visible
+    region.
+  - op::RELATION FROM_DC (10), `[hdc]`: WindowFromDC.
 
 ## M9 window properties (D366, D378)
 

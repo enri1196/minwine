@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-389 entries: 378 active, 11 superseded.
+391 entries: 380 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -414,5 +414,7 @@ is in `claude.md`, section "Decisions".
 | D398 | M9 Task 26: comctl32 as built (amends D372) | active | M9 | — | — | [D398-m9-task-26-comctl32-as-built-amends-d372.md](D398-m9-task-26-comctl32-as-built-amends-d372.md) |
 | D399 | M9 Task 26: DoDragDrop as built (amends D373, D321, D397) | active | M9 | — | — | [D399-m9-task-26-dodragdrop-as-built-amends-d373-d321-d397.md](D399-m9-task-26-dodragdrop-as-built-amends-d373-d321-d397.md) |
 | D400 | M9 Task 26: app identity as built (amends D375) | active | M9 | — | — | [D400-m9-task-26-app-identity-as-built-amends-d375.md](D400-m9-task-26-app-identity-as-built-amends-d375.md) |
+| D401 | M9 Task 26: FlashWindowEx, LockWindowUpdate, WindowFromDC and GetWindowInfo | active | M9 | — | — | [D401-m9-task-26-flashwindowex-lockwindowupdate-windowfromdc-and-getwindowinfo.md](D401-m9-task-26-flashwindowex-lockwindowupdate-windowfromdc-and-getwindowinfo.md) |
+| D402 | M9 Task 26: the m9_focus fixture and its rules | active | M9 | — | — | [D402-m9-task-26-the-m9-focus-fixture-and-its-rules.md](D402-m9-task-26-the-m9-focus-fixture-and-its-rules.md) |
 
 <!-- index:end -->

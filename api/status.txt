@@ -2908,7 +2908,7 @@ user32.dll SetCapture                               partial  tests=nt_layer::foc
 user32.dll ReleaseCapture                           tested   tests=nt_layer::focus
 user32.dll SetForegroundWindow                      partial  tests=nt_layer::focus   # refused, asking for attention, without the native focus (D367)
 user32.dll AttachThreadInput                        tested   tests=nt_layer::focus
-user32.dll AllowSetForegroundWindow                 partial  tests=nt_layer::focus   # post-M9 row; TRUE: no other process to allow (D367)
+user32.dll AllowSetForegroundWindow                 partial  tests=nt_layer::focus   # post-M9 row; TRUE: no other process to allow; a process id naming none is ERROR_INVALID_PARAMETER (D367, D401)
 user32.dll LockSetForegroundWindow                  partial  tests=nt_layer::focus   # post-M9 row; TRUE, in-process meaning only (D367)
 user32.dll BringWindowToTop                         partial  tests=nt_layer::focus   # post-M9 row; SetWindowPos(HWND_TOP) with activation
 user32.dll GetWindow                                partial  tests=nt_layer::focus   # post-M9 row
@@ -3196,3 +3196,7 @@ comctl32.dll ImageList_Remove                       implemented   # -1 empties t
 comctl32.dll ImageList_ReplaceIcon                  implemented   # -1 appends; ends with ERROR_INVALID_HANDLE as r3 (D398)
 comctl32.dll ImageList_SetIconSize                  implemented   # empties the list (D398)
 comctl32.dll InitCommonControlsEx                   partial   # no common-control window class yet: such families are FALSE with ERROR_NOT_SUPPORTED (D372, D398)
+user32.dll FlashWindowEx                            partial   # post-M9 row; the caption's WM_NCACTIVATE and the compositor's attention request; r3's return values (D401)
+user32.dll LockWindowUpdate                         implemented   # post-M9 row; one window; its DCs draw nothing until unlocked, then it is repainted if drawn (D401)
+user32.dll WindowFromDC                             implemented   # post-M9 row; a window DC's window, the screen DC's desktop (D401)
+user32.dll GetWindowInfo                            implemented   # post-M9 row; rectangles, styles, WS_ACTIVECAPTION, borders, the class atom (D401)

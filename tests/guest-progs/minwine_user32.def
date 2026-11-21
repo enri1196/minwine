@@ -3,6 +3,7 @@ EXPORTS
 AdjustWindowRect
 AdjustWindowRectEx
 AdjustWindowRectExForDpi
+AppendMenuW
 AreDpiAwarenessContextsEqual
 BeginDeferWindowPos
 BeginPaint
@@ -11,6 +12,8 @@ CallWindowProcW
 ChangeDisplaySettingsExW
 ChangeDisplaySettingsW
 ClientToScreen
+CloseClipboard
+CreatePopupMenu
 CreateWindowExA
 CreateWindowExW
 DefWindowProcA
@@ -19,6 +22,7 @@ DeferWindowPos
 DestroyWindow
 DispatchMessageA
 DispatchMessageW
+EmptyClipboard
 EnableNonClientDpiScaling
 EndDeferWindowPos
 EndPaint
@@ -28,17 +32,22 @@ EnumDisplaySettingsA
 EnumDisplaySettingsExW
 EnumDisplaySettingsW
 FillRect
+GetAncestor
 GetAwarenessFromDpiAwarenessContext
+GetCapture
 GetClassLongA
 GetClassLongPtrA
 GetClassLongPtrW
 GetClassLongW
 GetClientRect
+GetClipboardData
+GetClipboardSequenceNumber
 GetDC
 GetDesktopWindow
 GetDpiForSystem
 GetDpiForWindow
 GetDpiFromDpiAwarenessContext
+GetForegroundWindow
 GetInputState
 GetMessageA
 GetMessageExtraInfo
@@ -64,12 +73,14 @@ GetWindowRect
 InSendMessage
 InSendMessageEx
 InvalidateRect
+IsDialogMessageW
 IsIconic
 IsProcessDPIAware
 IsValidDpiAwarenessContext
 IsWindowUnicode
 IsZoomed
 KillTimer
+LoadCursorW
 MapWindowPoints
 MonitorFromPoint
 MonitorFromRect
@@ -77,6 +88,7 @@ MonitorFromWindow
 MoveWindow
 MsgWaitForMultipleObjects
 MsgWaitForMultipleObjectsEx
+OpenClipboard
 PeekMessageA
 PeekMessageW
 PostMessageA
@@ -89,6 +101,7 @@ RegisterClassA
 RegisterClassExA
 RegisterClassExW
 RegisterClassW
+ReleaseCapture
 ReleaseDC
 ReplyMessage
 ScreenToClient
@@ -100,6 +113,10 @@ SendMessageTimeoutW
 SendMessageW
 SendNotifyMessageA
 SendNotifyMessageW
+SetCapture
+SetClipboardData
+SetCursor
+SetForegroundWindow
 SetProcessDPIAware
 SetProcessDpiAwarenessContext
 SetThreadDpiAwarenessContext
@@ -115,6 +132,7 @@ ShowWindowAsync
 SystemParametersInfoA
 SystemParametersInfoForDpi
 SystemParametersInfoW
+TrackPopupMenu
 TranslateMessage
 UnregisterClassA
 UnregisterClassW
