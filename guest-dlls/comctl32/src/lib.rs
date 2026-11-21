@@ -1,0 +1,365 @@
+//! Original comctl32 (M9 Task 26, D372, D398): InitCommonControlsEx,
+//! DllGetVersion, the image lists and property sheet pages.
+//!
+//! One DLL serves both versions: it behaves as version 6 (6.16) for a
+//! process whose manifest depends on Common-Controls 6.0, and as version 5
+//! (5.82) otherwise (D372). No common-control window class is implemented
+//! yet; InitCommonControlsEx says so.
+#![no_std]
+#![allow(non_snake_case)]
+
+mod imagelist;
+mod imports;
+
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use guest_common::ptr;
+use imports as im;
+use nt_types::{RawCall, Sysno};
+
+guest_common::dll_entry!(dll_main);
+
+const DLL_PROCESS_ATTACH: u32 = 1;
+const ERROR_NOT_SUPPORTED: u32 = 50;
+const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
+const E_INVALIDARG: u32 = 0x8007_0057;
+
+extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+    if reason == DLL_PROCESS_ATTACH {
+        note_activated_context();
+    }
+    1
+}
+
+// ------------------------------------------------------------ diagnostics
+
+/// One `MinwineLog` line (D66).
+pub(crate) fn log(parts: &[&[u8]]) {
+    let mut buf = [0u8; 256];
+    let mut n = 0;
+    for p in parts {
+        for &b in *p {
+            if n < buf.len() {
+                buf[n] = b;
+                n += 1;
+            }
+        }
+    }
+    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
+}
+
+// ------------------------------------------------------------ the version
+
+/// 0 not yet known, 5 or 6.
+static VERSION: AtomicU32 = AtomicU32::new(0);
+
+const COMMON_CONTROLS: &str = "Microsoft.Windows.Common-Controls";
+
+/// Version 6 when the process's own context (its manifest,
+/// `PEB.ActivationContextData`, D314) holds Common-Controls 6 (D372).
+pub(crate) fn v6() -> bool {
+    match VERSION.load(Ordering::Relaxed) {
+        0 => {
+            let v = if manifest_v6() { 6 } else { 5 };
+            VERSION.store(v, Ordering::Relaxed);
+            v == 6
+        }
+        v => v == 6,
+    }
+}
+
+fn manifest_v6() -> bool {
+    use manifest::blob::{Blob, S_ASSEMBLY};
+    let peb = ptr::read_u64(ptr::teb() + nt_types::layout::teb::PEB as u64);
+    let a = ptr::read_u64(peb + nt_types::layout::peb::ACTIVATION_CONTEXT_DATA as u64);
+    if a == 0 {
+        return false;
+    }
+    let Ok(blob) = Blob::new(ptr::bytes(a, ptr::read_u32(a + 8) as usize)) else { return false };
+    (0..blob.count(S_ASSEMBLY)).any(|i| {
+        let asm = blob.assembly(i);
+        asm.version[0] == 6
+            && blob.units(asm.name).map(|u| u as u8 | 0x20).eq(COMMON_CONTROLS.bytes().map(|b| b | 0x20))
+    })
+}
+
+/// The activated-context diagnostic was written.
+static CONTEXT_NOTED: AtomicBool = AtomicBool::new(false);
+
+/// D372: one copy per process follows the process's manifest. Loaded while
+/// a context of the caller's own redirects comctl32.dll (CreateActCtx and
+/// ActivateActCtx at run time) without a version 6 manifest, the program
+/// gets version 5: the diagnostic says so.
+pub(crate) fn note_activated_context() {
+    if v6() || CONTEXT_NOTED.load(Ordering::Relaxed) {
+        return;
+    }
+    let mut active = 0u64;
+    if im::GetCurrentActCtx(ptr::addr_of(&mut active)) == 0 || active == 0 {
+        return;
+    }
+    // ACTCTX_SECTION_KEYED_DATA (112 bytes); hActCtx at 56.
+    let mut data = [0u8; 112];
+    data[..4].copy_from_slice(&112u32.to_le_bytes());
+    let name: [u16; 13] = [99, 111, 109, 99, 116, 108, 51, 50, 46, 100, 108, 108, 0];
+    // FIND_ACTCTX_SECTION_KEY_RETURN_HACTCTX, the DLL redirection section.
+    if im::FindActCtxSectionStringW(1, 0, 2, name.as_ptr() as u64, ptr::addr_of(&mut data)) != 0 {
+        let found = u64::from_le_bytes(data[56..64].try_into().expect("8 bytes"));
+        if found == active && !CONTEXT_NOTED.swap(true, Ordering::Relaxed) {
+            log(&[b"comctl32: loaded under an activated context; this process has no Common-Controls 6 manifest, \
+                     so comctl32 is version 5.82 (D372)"]);
+        }
+        if found != 0 {
+            im::ReleaseActCtx(found);
+        }
+    }
+    im::ReleaseActCtx(active);
+}
+
+/// `HRESULT DllGetVersion(DLLVERSIONINFO *)`: 6.16 or 5.82 (run r3
+/// `cc-v6-version`, `cc-v5-version`), build 19041, DLLVER_PLATFORM_NT; a
+/// DLLVERSIONINFO2 also gets its packed version.
+#[unsafe(no_mangle)]
+pub extern "system" fn DllGetVersion(info: u64) -> u32 {
+    note_activated_context();
+    if info == 0 {
+        return E_INVALIDARG;
+    }
+    let size = ptr::read_u32(info);
+    if size != 20 && size != 32 {
+        return E_INVALIDARG;
+    }
+    let (major, minor) = if v6() { (6u32, 16u32) } else { (5, 82) };
+    let build = 19041u32;
+    ptr::write_u32(info + 4, major);
+    ptr::write_u32(info + 8, minor);
+    ptr::write_u32(info + 12, build);
+    ptr::write_u32(info + 16, 2);
+    if size == 32 {
+        ptr::write_u32(info + 20, 0);
+        let packed = (u64::from(major) << 48) | (u64::from(minor) << 32) | (u64::from(build) << 16);
+        ptr::write_u64(info + 24, packed);
+    }
+    0
+}
+
+// ------------------------------------------------------------ classes
+
+/// The ICC_* families and their names for the diagnostic.
+const FAMILIES: [(u32, &[u8]); 15] = [
+    (0x1, b"ICC_LISTVIEW_CLASSES"),
+    (0x2, b"ICC_TREEVIEW_CLASSES"),
+    (0x4, b"ICC_BAR_CLASSES"),
+    (0x8, b"ICC_TAB_CLASSES"),
+    (0x10, b"ICC_UPDOWN_CLASS"),
+    (0x20, b"ICC_PROGRESS_CLASS"),
+    (0x40, b"ICC_HOTKEY_CLASS"),
+    (0x80, b"ICC_ANIMATE_CLASS"),
+    (0x100, b"ICC_DATE_CLASSES"),
+    (0x200, b"ICC_USEREX_CLASSES"),
+    (0x400, b"ICC_COOL_CLASSES"),
+    (0x800, b"ICC_INTERNET_CLASSES"),
+    (0x1000, b"ICC_PAGESCROLLER_CLASS"),
+    (0x2000, b"ICC_NATIVEFNTCTL_CLASS"),
+    (0x8000, b"ICC_LINK_CLASS"),
+];
+/// ICC_STANDARD_CLASSES: user32's Button, Static, Edit, ListBox, ComboBox
+/// and ScrollBar, which exist already.
+const ICC_STANDARD_CLASSES: u32 = 0x4000;
+
+/// Families already named in a diagnostic.
+static NOTED: AtomicU32 = AtomicU32::new(0);
+
+/// `BOOL InitCommonControlsEx(const INITCOMMONCONTROLSEX *)` (D372):
+/// dwSize must be 8 (run r3 `cc-init-bad-size 0 12345`); unknown bits are
+/// accepted (`cc-init-unknown-class 1`). minwine implements no
+/// common-control class yet: a family asked for is FALSE with
+/// ERROR_NOT_SUPPORTED and a diagnostic naming it. The standard classes
+/// are user32's; version 6 then leaves ERROR_CLASS_ALREADY_EXISTS, as r3
+/// shows (`cc-init 1 1410`).
+#[unsafe(no_mangle)]
+pub extern "system" fn InitCommonControlsEx(p: u64) -> u32 {
+    note_activated_context();
+    if ptr::read_u32(p) != 8 {
+        return 0;
+    }
+    let icc = ptr::read_u32(p + 4);
+    let asked: u32 = FAMILIES.iter().filter(|(bit, _)| icc & bit != 0).map(|(bit, _)| bit).sum();
+    if asked != 0 {
+        // One line names the families not named before (D66 allows 64 a
+        // process).
+        let new = asked & !NOTED.fetch_or(asked, Ordering::Relaxed);
+        if new != 0 {
+            let mut line = [0u8; 256];
+            let mut n = 0;
+            for (bit, name) in FAMILIES {
+                if new & bit != 0 {
+                    for &b in name.iter().chain(b" ") {
+                        if n < line.len() {
+                            line[n] = b;
+                            n += 1;
+                        }
+                    }
+                }
+            }
+            log(&[b"comctl32: InitCommonControlsEx: no window classes yet for ", &line[..n], b"(D372)"]);
+        }
+        ptr::set_last_error(ERROR_NOT_SUPPORTED);
+        return 0;
+    }
+    if icc & ICC_STANDARD_CLASSES != 0 && v6() {
+        ptr::set_last_error(ERROR_CLASS_ALREADY_EXISTS);
+    }
+    1
+}
+
+// ------------------------------------------------------------ handles
+
+/// The live image lists and pages, by address: a handle is valid only
+/// while it is here (a stale or foreign handle answers FALSE, never a
+/// fault).
+static LIVE: [AtomicU64; 1024] = [const { AtomicU64::new(0) }; 1024];
+
+pub(crate) fn register(h: u64) -> bool {
+    LIVE.iter().any(|s| s.compare_exchange(0, h, Ordering::AcqRel, Ordering::Relaxed).is_ok())
+}
+
+pub(crate) fn unregister(h: u64) -> bool {
+    LIVE.iter().any(|s| s.compare_exchange(h, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok())
+}
+
+/// `h` is live and its first word is `magic`.
+pub(crate) fn live(h: u64, magic: u64) -> bool {
+    h != 0 && LIVE.iter().any(|s| s.load(Ordering::Acquire) == h) && ptr::read_u64(h) == magic
+}
+
+pub(crate) fn alloc(size: u64) -> u64 {
+    im::RtlAllocateHeap(im::GetProcessHeap(), 8, size)
+}
+
+pub(crate) fn free(p: u64) {
+    if p != 0 {
+        im::RtlFreeHeap(im::GetProcessHeap(), 0, p);
+    }
+}
+
+/// The image lists' lock (an SRWLOCK).
+static LOCK: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn locked<R>(f: impl FnOnce() -> R) -> R {
+    let l = LOCK.as_ptr() as u64;
+    im::RtlAcquireSRWLockExclusive(l);
+    let r = f();
+    im::RtlReleaseSRWLockExclusive(l);
+    r
+}
+
+// ------------------------------------------------------------ property sheet pages
+
+const PAGE: u64 = u64::from_le_bytes(*b"MWPSPAGE");
+const PSP_USETITLE: u32 = 0x8;
+const PSP_USEREFPARENT: u32 = 0x40;
+const PSP_USECALLBACK: u32 = 0x80;
+const PSP_USEHEADERTITLE: u32 = 0x1000;
+const PSP_USEHEADERSUBTITLE: u32 = 0x2000;
+const PSPCB_ADDREF: u64 = 0;
+const PSPCB_RELEASE: u64 = 1;
+
+/// A string field the page keeps its own copy of: a pointer (not a
+/// resource id) under its flag.
+fn page_strings(size: u32, flags: u32) -> [(u64, bool); 3] {
+    [
+        (32, flags & PSP_USETITLE != 0),
+        (72, size >= 88 && flags & PSP_USEHEADERTITLE != 0),
+        (80, size >= 88 && flags & PSP_USEHEADERSUBTITLE != 0),
+    ]
+}
+
+/// `HPROPSHEETPAGE CreatePropertySheetPageW(LPCPROPSHEETPAGEW)` (D372):
+/// a copy of the page (its V1 to V4 size; any other size is NULL, run r3
+/// `cc-psp-create-bad-size 0`) with its own copies of the title strings;
+/// PSP_USEREFPARENT counts on, PSP_USECALLBACK gets PSPCB_ADDREF. The
+/// handle is the copy, after an 8-byte header.
+#[unsafe(no_mangle)]
+pub extern "system" fn CreatePropertySheetPageW(p: u64) -> u64 {
+    if p == 0 {
+        return 0;
+    }
+    let size = ptr::read_u32(p);
+    if !controls::imagelist::psp_size_ok(size) {
+        return 0;
+    }
+    let block = alloc(8 + u64::from(size));
+    if block == 0 {
+        ptr::set_last_error(8);
+        return 0;
+    }
+    ptr::write_u64(block, PAGE);
+    let page = block + 8;
+    ptr::copy(page, p, u64::from(size));
+    let flags = ptr::read_u32(page + 4);
+    for (at, on) in page_strings(size, flags) {
+        let s = ptr::read_u64(page + at);
+        if on && s > 0xFFFF {
+            let n = 2 * (ptr::wcslen(s) as u64 + 1);
+            let copy = alloc(n);
+            if copy != 0 {
+                ptr::copy(copy, s, n);
+            }
+            ptr::write_u64(page + at, copy);
+        }
+    }
+    if !register(block) {
+        free_page(block, size, flags);
+        ptr::set_last_error(8);
+        return 0;
+    }
+    if flags & PSP_USEREFPARENT != 0 {
+        let r = ptr::read_u64(page + 64);
+        if r != 0 {
+            ptr::write_u32(r, ptr::read_u32(r).wrapping_add(1));
+        }
+    }
+    if flags & PSP_USECALLBACK != 0 {
+        let cb = ptr::read_u64(page + 56);
+        if cb != 0 {
+            ptr::call3(cb, 0, PSPCB_ADDREF, page);
+        }
+    }
+    page
+}
+
+fn free_page(block: u64, size: u32, flags: u32) {
+    for (at, on) in page_strings(size, flags) {
+        let s = ptr::read_u64(block + 8 + at);
+        if on && s > 0xFFFF {
+            free(s);
+        }
+    }
+    free(block);
+}
+
+/// `BOOL DestroyPropertySheetPage(HPROPSHEETPAGE)`: PSPCB_RELEASE, the
+/// parent's count back, the copy freed (run r3 `cc-psp-destroy 1`); a
+/// handle that is no page is FALSE.
+#[unsafe(no_mangle)]
+pub extern "system" fn DestroyPropertySheetPage(h: u64) -> u32 {
+    let block = h.wrapping_sub(8);
+    if h < 8 || !live(block, PAGE) || !unregister(block) {
+        return 0;
+    }
+    let (size, flags) = (ptr::read_u32(h), ptr::read_u32(h + 4));
+    if flags & PSP_USECALLBACK != 0 {
+        let cb = ptr::read_u64(h + 56);
+        if cb != 0 {
+            ptr::call3(cb, 0, PSPCB_RELEASE, h);
+        }
+    }
+    if flags & PSP_USEREFPARENT != 0 {
+        let r = ptr::read_u64(h + 64);
+        if r != 0 {
+            ptr::write_u32(r, ptr::read_u32(r).wrapping_sub(1));
+        }
+    }
+    free_page(block, size, flags);
+    1
+}

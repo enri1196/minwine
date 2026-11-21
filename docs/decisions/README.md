@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-386 entries: 375 active, 11 superseded.
+387 entries: 376 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -386,7 +386,7 @@ is in `claude.md`, section "Decisions".
 | D369 | M9 Task 26: cursors, icons, images and the caret (amends D344) | active | M9 | D380 | — | [D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md](D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md) |
 | D370 | M9 Task 26: menus, the menu loop and popup windows | active | M9 | D384, D386 | — | [D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md](D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md) |
 | D371 | M9 Task 26: the dialog manager, MessageBox, the built-in controls and the drawing helpers | active | M9 | D386, D387, D394, D395, D396, D397 | — | [D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md](D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md) |
-| D372 | M9 Task 26: the comctl32 guest DLL, image lists and the common-control versions | active | M9 | — | — | [D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md](D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md) |
+| D372 | M9 Task 26: the comctl32 guest DLL, image lists and the common-control versions | active | M9 | D398 | — | [D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md](D372-m9-task-26-the-comctl32-guest-dll-image-lists-and-the-common-control-versions.md) |
 | D373 | M9 Task 26: ole32 DoDragDrop and drop targets inside the process (amends D321) | active | M9 | D378 | — | [D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md](D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md) |
 | D374 | M9 Task 26: rectangle, character and formatting helpers, RegisterWindowMessage and MessageBeep | active | M9 | — | — | [D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md](D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md) |
 | D375 | M9 Task 26: app identity: app id, title, icon and an opt-in desktop entry | active | M9 | — | — | [D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md](D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md) |
@@ -411,5 +411,6 @@ is in `claude.md`, section "Decisions".
 | D395 | M9 Task 26: scroll bars, ScrollWindow and child frames as built (amends D371, D366, D394) | active | M9 | — | — | [D395-m9-task-26-scroll-bars-scrollwindow-and-child-frames-as-built-amends-d371-d366-d394.md](D395-m9-task-26-scroll-bars-scrollwindow-and-child-frames-as-built-amends-d371-d366-d394.md) |
 | D396 | M9 Task 26: the ListBox and ComboBox controls as built (amends D371) | active | M9 | D397 | — | [D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md](D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md) |
 | D397 | M9 Task 26: the dialog manager and MessageBox as built (amends D371, D367, D387, D394, D396) | active | M9 | — | — | [D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md](D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md) |
+| D398 | M9 Task 26: comctl32 as built (amends D372) | active | M9 | — | — | [D398-m9-task-26-comctl32-as-built-amends-d372.md](D398-m9-task-26-comctl32-as-built-amends-d372.md) |
 
 <!-- index:end -->

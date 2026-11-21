@@ -953,9 +953,12 @@ impl Gdi {
                 let mut out = None;
                 let (ox, oy) = w.origin;
                 let target = if w.root != 0 { w.root } else { w.hwnd };
+                // The plan reads the DC's coordinates; the frame holds them
+                // at the DC's origin.
+                let moved = plan.source_moved(ox, oy);
                 frames.frame(target, &mut |s: &mut Surface| {
                     let src = Source { layout: s.layout, pixel: s.pixel, bits: &*s.bits };
-                    out = Some(blit::gather(plan, &src, dst, area.offset(ox, oy)));
+                    out = Some(blit::gather(&moved, &src, dst, area));
                     Ok(Rect::default())
                 });
                 out.ok_or(Fault)?

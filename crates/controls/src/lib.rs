@@ -12,12 +12,15 @@
 //!   window's bar shows, and the parts' layout and hit testing;
 //! - [`listbox`]: the ListBox control's index logic (D396);
 //! - [`dialog`]: dialog templates, dialog units, the tab and group order
-//!   and GetDlgItemInt's number (D397).
+//!   and GetDlgItemInt's number (D397);
+//! - [`imagelist`]: comctl32's image-list layout and indexes, and the
+//!   property sheet page sizes (D398).
 
 #![no_std]
 
 pub mod dialog;
 pub mod edit;
+pub mod imagelist;
 pub mod listbox;
 pub mod scroll;
 

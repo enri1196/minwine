@@ -1,0 +1,781 @@
+//! Image lists (D372, D398): a list's images and mask are DIB sections
+//! comctl32 owns (32 bits per pixel, and 1 bit per pixel under ILC_MASK),
+//! top-down, laid out by `controls::imagelist` (one row in version 5, one
+//! column in version 6). Bitmaps and icons come in through BitBlt and
+//! DrawIconEx; masks and transparent pixels are worked on in the
+//! sections' memory.
+
+use crate::imports as im;
+use controls::imagelist as rules;
+use core::sync::atomic::{AtomicU64, Ordering};
+use guest_common::ptr;
+
+const MAGIC: u64 = u64::from_le_bytes(*b"MWIMLIST");
+const WORDS: u64 = 13;
+const ILC_MASK: u32 = 0x1;
+const SRCCOPY: u32 = 0x00CC_0020;
+const SRCAND: u32 = 0x0088_00C6;
+const SRCPAINT: u32 = 0x00EE_0086;
+const BLACKNESS: u32 = 0x0000_0042;
+const DI_MASK: u32 = 1;
+const DI_IMAGE: u32 = 2;
+const ILD_MASK: u32 = 0x10;
+const ILD_IMAGE: u32 = 0x20;
+const CLR_DEFAULT: u32 = 0xFF00_0000;
+const ERROR_INVALID_HANDLE: u32 = 6;
+
+/// A list's state, read from and saved to its block.
+#[derive(Clone, Copy, Default)]
+struct List {
+    cx: i32,
+    cy: i32,
+    flags: u32,
+    count: usize,
+    cap: usize,
+    grow: usize,
+    image: u64,
+    image_bits: u64,
+    mask: u64,
+    mask_bits: u64,
+    v6: bool,
+    initial: usize,
+}
+
+impl List {
+    fn read(h: u64) -> Option<List> {
+        if !crate::live(h, MAGIC) {
+            return None;
+        }
+        let w = |i: u64| ptr::read_u64(h + 8 * i);
+        Some(List {
+            cx: w(1) as i32,
+            cy: w(2) as i32,
+            flags: w(3) as u32,
+            count: w(4) as usize,
+            cap: w(5) as usize,
+            grow: w(6) as usize,
+            image: w(7),
+            image_bits: w(8),
+            mask: w(9),
+            mask_bits: w(10),
+            v6: w(11) != 0,
+            initial: w(12) as usize,
+        })
+    }
+
+    fn save(&self, h: u64) {
+        let v = [
+            MAGIC,
+            self.cx as u64,
+            self.cy as u64,
+            u64::from(self.flags),
+            self.count as u64,
+            self.cap as u64,
+            self.grow as u64,
+            self.image,
+            self.image_bits,
+            self.mask,
+            self.mask_bits,
+            u64::from(self.v6),
+            self.initial as u64,
+        ];
+        for (i, x) in v.iter().enumerate() {
+            ptr::write_u64(h + 8 * i as u64, *x);
+        }
+    }
+
+    fn width(&self) -> i32 {
+        rules::bitmap_size(self.cap, self.cx, self.cy, self.v6).0
+    }
+
+    fn cell(&self, i: usize) -> (i32, i32) {
+        rules::cell(i, self.cx, self.cy, self.v6)
+    }
+
+    fn has_mask(&self) -> bool {
+        self.mask != 0
+    }
+
+    fn pixel(&self, x: i32, y: i32) -> u64 {
+        self.image_bits + 4 * (y as u64 * self.width() as u64 + x as u64)
+    }
+
+    fn mask_byte(&self, x: i32, y: i32) -> (u64, u8) {
+        let stride = rules::mono_stride(self.width()) as u64;
+        (self.mask_bits + y as u64 * stride + (x as u64 >> 3), 0x80 >> (x & 7))
+    }
+
+    fn mask_bit(&self, x: i32, y: i32) -> bool {
+        let (at, bit) = self.mask_byte(x, y);
+        ptr::read_u8(at) & bit != 0
+    }
+
+    fn set_mask_bit(&self, x: i32, y: i32, on: bool) {
+        let (at, bit) = self.mask_byte(x, y);
+        let b = ptr::read_u8(at);
+        ptr::write_u8(at, if on { b | bit } else { b & !bit });
+    }
+}
+
+/// A top-down DIB section, `bpp` 32 or 1 (black and white palette).
+fn section(w: i32, h: i32, bpp: u16) -> Option<(u64, u64)> {
+    let mut bmi = [0u8; 48];
+    bmi[..4].copy_from_slice(&40u32.to_le_bytes());
+    bmi[4..8].copy_from_slice(&w.to_le_bytes());
+    bmi[8..12].copy_from_slice(&(-h).to_le_bytes());
+    bmi[12..14].copy_from_slice(&1u16.to_le_bytes());
+    bmi[14..16].copy_from_slice(&bpp.to_le_bytes());
+    if bpp == 1 {
+        bmi[32..36].copy_from_slice(&2u32.to_le_bytes());
+        bmi[44..47].copy_from_slice(&[0xFF, 0xFF, 0xFF]);
+    }
+    let mut bits = 0u64;
+    let h = im::CreateDIBSection(0, bmi.as_ptr() as u64, 0, ptr::addr_of(&mut bits), 0, 0);
+    if h == 0 || bits == 0 {
+        if h != 0 {
+            im::DeleteObject(h);
+        }
+        return None;
+    }
+    Some((h, bits))
+}
+
+/// New bitmaps for `l.cap` images; the images below `keep` copied from
+/// `old`, which is then deleted.
+fn rebuild(l: &mut List, old: Option<List>, keep: usize) -> bool {
+    let (w, h) = rules::bitmap_size(l.cap, l.cx, l.cy, l.v6);
+    let Some((image, image_bits)) = section(w, h, 32) else { return false };
+    let mask = if l.flags & ILC_MASK != 0 {
+        match section(w, h, 1) {
+            Some(m) => Some(m),
+            None => {
+                im::DeleteObject(image);
+                return false;
+            }
+        }
+    } else {
+        None
+    };
+    let new = List { image, image_bits, mask: mask.map_or(0, |m| m.0), mask_bits: mask.map_or(0, |m| m.1), ..*l };
+    if let Some(o) = old {
+        for i in 0..keep.min(o.count) {
+            copy_cell(&o, i, &new, i);
+        }
+        im::DeleteObject(o.image);
+        if o.mask != 0 {
+            im::DeleteObject(o.mask);
+        }
+    }
+    *l = new;
+    true
+}
+
+/// Image `si` of `s` onto image `di` of `d` (same image size).
+fn copy_cell(s: &List, si: usize, d: &List, di: usize) {
+    let ((sx, sy), (dx, dy)) = (s.cell(si), d.cell(di));
+    for y in 0..s.cy {
+        ptr::copy(d.pixel(dx, dy + y), s.pixel(sx, sy + y), 4 * s.cx as u64);
+        if s.has_mask() && d.has_mask() {
+            for x in 0..s.cx {
+                d.set_mask_bit(dx + x, dy + y, s.mask_bit(sx + x, sy + y));
+            }
+        }
+    }
+}
+
+/// Room for `adding` more images.
+fn reserve(l: &mut List, adding: usize) -> bool {
+    let cap = rules::grown(l.cap, l.count, adding, l.grow);
+    if cap == l.cap {
+        return true;
+    }
+    let old = *l;
+    l.cap = cap;
+    if rebuild(l, Some(old), old.count) {
+        true
+    } else {
+        *l = old;
+        false
+    }
+}
+
+/// Run `f` with `bitmap` selected into a new memory DC.
+fn with_dc<R>(bitmap: u64, f: impl FnOnce(u64) -> R) -> Option<R> {
+    let dc = im::CreateCompatibleDC(0);
+    if dc == 0 {
+        return None;
+    }
+    let old = im::SelectObject(dc, bitmap);
+    if old == 0 {
+        im::DeleteDC(dc);
+        return None;
+    }
+    let r = f(dc);
+    im::SelectObject(dc, old);
+    im::DeleteDC(dc);
+    Some(r)
+}
+
+/// The images after a mask: black where it is set, as Windows keeps them
+/// for its SRCAND and SRCPAINT drawing.
+fn blacken(l: &List, first: usize, n: usize) {
+    if !l.has_mask() {
+        return;
+    }
+    for i in first..first + n {
+        let (cx0, cy0) = l.cell(i);
+        for y in cy0..cy0 + l.cy {
+            for x in cx0..cx0 + l.cx {
+                if l.mask_bit(x, y) {
+                    ptr::write_u32(l.pixel(x, y), 0);
+                }
+            }
+        }
+    }
+}
+
+/// A bitmap's width and height (GetObject's BITMAP).
+fn size_of(bitmap: u64) -> Option<(i32, i32)> {
+    let mut bm = [0u8; 32];
+    if im::GetObjectW(bitmap, 32, ptr::addr_of(&mut bm)) == 0 {
+        return None;
+    }
+    let v = |i: usize| i32::from_le_bytes(bm[i..i + 4].try_into().expect("4 bytes"));
+    Some((v(4), v(8)))
+}
+
+/// `image`'s images (and `mask`'s) appended at `at`: the bitmap's width in
+/// images, each copied into its cell.
+fn put_bitmaps(l: &List, at: usize, n: usize, image: u64, mask: u64) {
+    let _ = with_dc(image, |src| {
+        with_dc(l.image, |dst| {
+            for k in 0..n {
+                let (x, y) = l.cell(at + k);
+                im::BitBlt(dst, x, y, l.cx, l.cy, src, k as i32 * l.cx, 0, SRCCOPY);
+            }
+        })
+    });
+    if l.has_mask() && mask != 0 {
+        let _ = with_dc(mask, |src| {
+            with_dc(l.mask, |dst| {
+                for k in 0..n {
+                    let (x, y) = l.cell(at + k);
+                    im::BitBlt(dst, x, y, l.cx, l.cy, src, k as i32 * l.cx, 0, SRCCOPY);
+                }
+            })
+        });
+    }
+}
+
+// ------------------------------------------------------------ exports
+
+/// `HIMAGELIST ImageList_Create(int cx, int cy, UINT flags, int cInitial,
+/// int cGrow)`: a zero size is NULL (run r3 `cc-il-create-zero-size 0`).
+/// The bitmaps are 32 bits per pixel whatever ILC_COLOR* asks.
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_Create(cx: i32, cy: i32, flags: u32, initial: i32, grow: i32) -> u64 {
+    crate::note_activated_context();
+    if cx <= 0 || cy <= 0 {
+        return 0;
+    }
+    let block = crate::alloc(8 * WORDS);
+    if block == 0 {
+        return 0;
+    }
+    let initial = initial.max(1) as usize;
+    let mut l = List {
+        cx,
+        cy,
+        flags,
+        count: 0,
+        cap: initial,
+        grow: grow.max(1) as usize,
+        v6: crate::v6(),
+        initial,
+        ..List::default()
+    };
+    if !rebuild(&mut l, None, 0) {
+        crate::free(block);
+        return 0;
+    }
+    l.save(block);
+    if !crate::register(block) {
+        destroy_bitmaps(&l);
+        crate::free(block);
+        return 0;
+    }
+    block
+}
+
+fn destroy_bitmaps(l: &List) {
+    im::DeleteObject(l.image);
+    if l.mask != 0 {
+        im::DeleteObject(l.mask);
+    }
+}
+
+/// `BOOL ImageList_Destroy(HIMAGELIST)`: NULL or a stale list is FALSE (run
+/// r3 `cc-il-destroy-null 0 12345`).
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_Destroy(h: u64) -> u32 {
+    crate::locked(|| {
+        let Some(l) = List::read(h) else { return 0 };
+        if !crate::unregister(h) {
+            return 0;
+        }
+        destroy_bitmaps(&l);
+        ptr::write_u64(h, 0);
+        crate::free(h);
+        1
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_GetImageCount(h: u64) -> i32 {
+    crate::locked(|| List::read(h).map_or(0, |l| l.count as i32))
+}
+
+/// `int ImageList_Add(HIMAGELIST, HBITMAP image, HBITMAP mask)`: as many
+/// images as the bitmap is wide; the first one's index, -1 on failure.
+/// Windows ends it with ERROR_INVALID_HANDLE (run r3
+/// `cc-il-add-two-wide 0 6`).
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_Add(h: u64, image: u64, mask: u64) -> i32 {
+    crate::locked(|| {
+        let Some(mut l) = List::read(h) else { return -1 };
+        let Some((w, _)) = size_of(image) else { return -1 };
+        let n = rules::images_in(w, l.cx);
+        if n == 0 || !reserve(&mut l, n) {
+            return -1;
+        }
+        let at = l.count;
+        put_bitmaps(&l, at, n, image, mask);
+        if mask != 0 {
+            blacken(&l, at, n);
+        }
+        l.count += n;
+        l.save(h);
+        ptr::set_last_error(ERROR_INVALID_HANDLE);
+        at as i32
+    })
+}
+
+/// `int ImageList_AddMasked(HIMAGELIST, HBITMAP, COLORREF key)`: the mask
+/// is where the image is the key colour (CLR_DEFAULT: its top-left
+/// pixel's), and those pixels become black. The caller's error stays (run
+/// r3 `cc-il-addmasked 2 12345`).
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_AddMasked(h: u64, image: u64, key: u32) -> i32 {
+    crate::locked(|| {
+        let Some(mut l) = List::read(h) else { return -1 };
+        let Some((w, _)) = size_of(image) else { return -1 };
+        let n = rules::images_in(w, l.cx);
+        if n == 0 || !reserve(&mut l, n) {
+            return -1;
+        }
+        let at = l.count;
+        put_bitmaps(&l, at, n, image, 0);
+        if l.has_mask() {
+            let (x0, y0) = l.cell(at);
+            let key = if key == CLR_DEFAULT {
+                let p = ptr::read_u32(l.pixel(x0, y0)) & 0xFF_FFFF;
+                ((p & 0xFF) << 16) | (p & 0xFF00) | (p >> 16)
+            } else {
+                key
+            };
+            for i in at..at + n {
+                let (cx0, cy0) = l.cell(i);
+                for y in cy0..cy0 + l.cy {
+                    for x in cx0..cx0 + l.cx {
+                        let m = rules::masked(ptr::read_u32(l.pixel(x, y)), key);
+                        l.set_mask_bit(x, y, m);
+                        if m {
+                            ptr::write_u32(l.pixel(x, y), 0);
+                        }
+                    }
+                }
+            }
+        }
+        l.count += n;
+        l.save(h);
+        at as i32
+    })
+}
+
+/// `int ImageList_ReplaceIcon(HIMAGELIST, int i, HICON)`: -1 appends; the
+/// index, or -1 for an index out of range. Windows ends every call with
+/// ERROR_INVALID_HANDLE (run r3 `cc-il-replaceicon-* 4 6`, `0 6`, `-1 6`).
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_ReplaceIcon(h: u64, i: i32, icon: u64) -> i32 {
+    crate::locked(|| {
+        let Some(mut l) = List::read(h) else { return -1 };
+        ptr::set_last_error(ERROR_INVALID_HANDLE);
+        let Some((at, append)) = rules::replace_target(i, l.count) else { return -1 };
+        if append && !reserve(&mut l, 1) {
+            return -1;
+        }
+        let (x, y) = l.cell(at);
+        let flags = if l.has_mask() { DI_IMAGE } else { DI_IMAGE | DI_MASK };
+        let _ = with_dc(l.image, |dc| {
+            im::PatBlt(dc, x, y, l.cx, l.cy, BLACKNESS);
+            im::DrawIconEx(dc, x, y, icon, l.cx, l.cy, 0, 0, flags);
+        });
+        if l.has_mask() {
+            let _ = with_dc(l.mask, |dc| im::DrawIconEx(dc, x, y, icon, l.cx, l.cy, 0, 0, DI_MASK));
+            blacken(&l, at, 1);
+        }
+        if append {
+            l.count += 1;
+        }
+        l.save(h);
+        ptr::set_last_error(ERROR_INVALID_HANDLE);
+        at as i32
+    })
+}
+
+/// `BOOL ImageList_Remove(HIMAGELIST, int i)`: -1 removes them all; the
+/// images after `i` move down.
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_Remove(h: u64, i: i32) -> u32 {
+    crate::locked(|| {
+        let Some(mut l) = List::read(h) else { return 0 };
+        if i == -1 {
+            l.count = 0;
+        } else if rules::valid(i, l.count) {
+            for k in i as usize..l.count - 1 {
+                copy_cell(&l, k + 1, &l, k);
+            }
+            l.count -= 1;
+        } else {
+            return 0;
+        }
+        l.save(h);
+        1
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_GetIconSize(h: u64, cx: u64, cy: u64) -> u32 {
+    crate::locked(|| {
+        let Some(l) = List::read(h) else { return 0 };
+        if cx == 0 || cy == 0 {
+            return 0;
+        }
+        ptr::write_u32(cx, l.cx as u32);
+        ptr::write_u32(cy, l.cy as u32);
+        1
+    })
+}
+
+/// `BOOL ImageList_SetIconSize(HIMAGELIST, int cx, int cy)`: the list is
+/// emptied (run r3 `cc-il-count-after-seticonsize 0`).
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_SetIconSize(h: u64, cx: i32, cy: i32) -> u32 {
+    crate::locked(|| {
+        let Some(mut l) = List::read(h) else { return 0 };
+        if cx <= 0 || cy <= 0 {
+            return 0;
+        }
+        let old = l;
+        l.cx = cx;
+        l.cy = cy;
+        l.count = 0;
+        l.cap = l.initial;
+        if !rebuild(&mut l, None, 0) {
+            return 0;
+        }
+        destroy_bitmaps(&old);
+        l.save(h);
+        1
+    })
+}
+
+/// `BOOL ImageList_GetImageInfo(HIMAGELIST, int i, IMAGEINFO *)`: the
+/// list's own bitmaps and the image's rectangle in them.
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_GetImageInfo(h: u64, i: i32, info: u64) -> u32 {
+    crate::locked(|| {
+        let Some(l) = List::read(h) else { return 0 };
+        if !rules::valid(i, l.count) || info == 0 {
+            return 0;
+        }
+        let (x, y) = l.cell(i as usize);
+        ptr::write_u64(info, l.image);
+        ptr::write_u64(info + 8, l.mask);
+        ptr::write_u32(info + 16, 0);
+        ptr::write_u32(info + 20, 0);
+        for (k, v) in [x, y, x + l.cx, y + l.cy].iter().enumerate() {
+            ptr::write_u32(info + 24 + 4 * k as u64, *v as u32);
+        }
+        1
+    })
+}
+
+/// `HICON ImageList_GetIcon(HIMAGELIST, int i, UINT flags)`: an icon of the
+/// image's size with its mask, hot spot at its centre (run r3
+/// `cc-il-geticon-info`: 16x16x1 mask, 16x16x32 colour, hot 8,8).
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_GetIcon(h: u64, i: i32, _flags: u32) -> u64 {
+    crate::locked(|| {
+        let Some(l) = List::read(h) else { return 0 };
+        if !rules::valid(i, l.count) {
+            return 0;
+        }
+        icon_of(&l, i as usize)
+    })
+}
+
+fn icon_of(l: &List, i: usize) -> u64 {
+    let (x, y) = l.cell(i);
+    let color = im::CreateBitmap(l.cx, l.cy, 1, 32, 0);
+    let mask = im::CreateBitmap(l.cx, l.cy, 1, 1, 0);
+    let mut icon = 0;
+    if color != 0 && mask != 0 {
+        let _ = with_dc(color, |d| with_dc(l.image, |s| im::BitBlt(d, 0, 0, l.cx, l.cy, s, x, y, SRCCOPY)));
+        let _ = with_dc(mask, |d| {
+            if l.has_mask() {
+                with_dc(l.mask, |s| im::BitBlt(d, 0, 0, l.cx, l.cy, s, x, y, SRCCOPY));
+            } else {
+                im::PatBlt(d, 0, 0, l.cx, l.cy, BLACKNESS);
+            }
+        });
+        let mut ii = [0u8; 32];
+        ii[..4].copy_from_slice(&1u32.to_le_bytes());
+        ii[16..24].copy_from_slice(&mask.to_le_bytes());
+        ii[24..32].copy_from_slice(&color.to_le_bytes());
+        icon = im::CreateIconIndirect(ptr::addr_of(&mut ii));
+    }
+    for b in [color, mask] {
+        if b != 0 {
+            im::DeleteObject(b);
+        }
+    }
+    icon
+}
+
+/// Image `i` onto `hdc` at (`x`, `y`): through its mask (SRCAND, then
+/// SRCPAINT) unless ILD_IMAGE, the mask alone under ILD_MASK. A bad index
+/// is FALSE with no error (run r3 `cc-il-draw-bad 0 12345`). The blending
+/// and overlay styles are not applied.
+fn draw(l: &List, i: usize, hdc: u64, x: i32, y: i32, style: u32) -> bool {
+    let (sx, sy) = l.cell(i);
+    if l.has_mask() && style & ILD_IMAGE == 0 {
+        let ok = with_dc(l.mask, |m| {
+            im::BitBlt(hdc, x, y, l.cx, l.cy, m, sx, sy, if style & ILD_MASK != 0 { SRCCOPY } else { SRCAND })
+        });
+        if ok != Some(1) {
+            return false;
+        }
+        if style & ILD_MASK != 0 {
+            return true;
+        }
+        return with_dc(l.image, |s| im::BitBlt(hdc, x, y, l.cx, l.cy, s, sx, sy, SRCPAINT)) == Some(1);
+    }
+    with_dc(l.image, |s| im::BitBlt(hdc, x, y, l.cx, l.cy, s, sx, sy, SRCCOPY)) == Some(1)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_Draw(h: u64, i: i32, hdc: u64, x: i32, y: i32, style: u32) -> u32 {
+    crate::locked(|| {
+        let Some(l) = List::read(h) else { return 0 };
+        if !rules::valid(i, l.count) {
+            return 0;
+        }
+        u32::from(draw(&l, i as usize, hdc, x, y, style))
+    })
+}
+
+// ------------------------------------------------------------ drag images
+
+/// The process's drag image (D372): a one-image list copied at BeginDrag,
+/// its hot spot, the window it was entered for and the DC on it, its place
+/// in window coordinates, and the saved pixels under it while shown.
+static DRAG: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
+const D_LIST: usize = 0;
+const D_HOT: usize = 1;
+const D_HWND: usize = 2;
+const D_DC: usize = 3;
+const D_POS: usize = 4;
+const D_SHOWN: usize = 5;
+const D_SAVED: usize = 6;
+const D_SAVED_DC: usize = 7;
+const D_ENTERED: usize = 8;
+
+fn dget(k: usize) -> u64 {
+    DRAG[k].load(Ordering::Relaxed)
+}
+
+fn dset(k: usize, v: u64) {
+    DRAG[k].store(v, Ordering::Relaxed);
+}
+
+fn pair(v: u64) -> (i32, i32) {
+    (v as u32 as i32, (v >> 32) as u32 as i32)
+}
+
+fn pack(x: i32, y: i32) -> u64 {
+    u64::from(x as u32) | (u64::from(y as u32) << 32)
+}
+
+/// Where the drag image's corner is.
+fn corner() -> (i32, i32) {
+    let ((x, y), (hx, hy)) = (pair(dget(D_POS)), pair(dget(D_HOT)));
+    (x - hx, y - hy)
+}
+
+fn show_drag() {
+    let Some(l) = List::read(dget(D_LIST)) else { return };
+    let dc = dget(D_DC);
+    if dc == 0 || dget(D_SHOWN) != 0 {
+        return;
+    }
+    let (x, y) = corner();
+    let saved_dc = dget(D_SAVED_DC);
+    im::BitBlt(saved_dc, 0, 0, l.cx, l.cy, dc, x, y, SRCCOPY);
+    draw(&l, 0, dc, x, y, 0);
+    dset(D_SHOWN, 1);
+}
+
+fn hide_drag() {
+    let Some(l) = List::read(dget(D_LIST)) else { return };
+    let dc = dget(D_DC);
+    if dc == 0 || dget(D_SHOWN) == 0 {
+        return;
+    }
+    let (x, y) = corner();
+    im::BitBlt(dc, x, y, l.cx, l.cy, dget(D_SAVED_DC), 0, 0, SRCCOPY);
+    dset(D_SHOWN, 0);
+}
+
+fn leave_drag() {
+    hide_drag();
+    let dc = dget(D_DC);
+    if dc != 0 {
+        im::ReleaseDC(dget(D_HWND), dc);
+    }
+    let sdc = dget(D_SAVED_DC);
+    if sdc != 0 {
+        im::DeleteDC(sdc);
+    }
+    let saved = dget(D_SAVED);
+    if saved != 0 {
+        im::DeleteObject(saved);
+    }
+    for k in [D_DC, D_HWND, D_SAVED, D_SAVED_DC, D_ENTERED] {
+        dset(k, 0);
+    }
+}
+
+/// `BOOL ImageList_BeginDrag(HIMAGELIST, int i, int dxHotspot, int
+/// dyHotspot)`: image `i` copied as the drag image.
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_BeginDrag(h: u64, i: i32, dx: i32, dy: i32) -> u32 {
+    crate::locked(|| {
+        let Some(l) = List::read(h) else { return 0 };
+        if !rules::valid(i, l.count) {
+            return 0;
+        }
+        end_drag();
+        let copy = ImageList_Create(l.cx, l.cy, l.flags, 1, 1);
+        let Some(mut c) = List::read(copy) else { return 0 };
+        copy_cell(&l, i as usize, &c, 0);
+        c.count = 1;
+        c.save(copy);
+        dset(D_LIST, copy);
+        dset(D_HOT, pack(dx, dy));
+        1
+    })
+}
+
+/// `BOOL ImageList_DragEnter(HWND, int x, int y)`: the drag image shown in
+/// the window at (`x`, `y`) of its window rectangle. Drawing on the screen
+/// (no window) is not supported: FALSE with ERROR_NOT_SUPPORTED.
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_DragEnter(hwnd: u64, x: i32, y: i32) -> u32 {
+    crate::locked(|| {
+        let Some(l) = List::read(dget(D_LIST)) else { return 0 };
+        if hwnd == 0 || im::IsWindow(hwnd) == 0 {
+            ptr::set_last_error(50);
+            return 0;
+        }
+        leave_drag();
+        let dc = im::GetWindowDC(hwnd);
+        if dc == 0 {
+            return 0;
+        }
+        let saved = im::CreateCompatibleBitmap(dc, l.cx, l.cy);
+        let sdc = im::CreateCompatibleDC(dc);
+        if saved == 0 || sdc == 0 {
+            if saved != 0 {
+                im::DeleteObject(saved);
+            }
+            if sdc != 0 {
+                im::DeleteDC(sdc);
+            }
+            im::ReleaseDC(hwnd, dc);
+            return 0;
+        }
+        im::SelectObject(sdc, saved);
+        dset(D_HWND, hwnd);
+        dset(D_DC, dc);
+        dset(D_SAVED, saved);
+        dset(D_SAVED_DC, sdc);
+        dset(D_POS, pack(x, y));
+        dset(D_ENTERED, 1);
+        show_drag();
+        1
+    })
+}
+
+/// `BOOL ImageList_DragMove(int x, int y)`: FALSE with no drag (run r3
+/// `cc-il-dragmove-after-end 0 12345`).
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_DragMove(x: i32, y: i32) -> u32 {
+    crate::locked(|| {
+        if List::read(dget(D_LIST)).is_none() {
+            return 0;
+        }
+        let shown = dget(D_SHOWN) != 0;
+        hide_drag();
+        dset(D_POS, pack(x, y));
+        if shown {
+            show_drag();
+        }
+        1
+    })
+}
+
+/// `BOOL ImageList_DragShowNolock(BOOL)`: shows or hides the drag image.
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_DragShowNolock(show: u32) -> u32 {
+    crate::locked(|| {
+        if List::read(dget(D_LIST)).is_none() {
+            return 0;
+        }
+        if show != 0 && dget(D_ENTERED) != 0 {
+            show_drag();
+        } else {
+            hide_drag();
+        }
+        1
+    })
+}
+
+fn end_drag() {
+    leave_drag();
+    let copy = dget(D_LIST);
+    dset(D_LIST, 0);
+    if let Some(l) = List::read(copy)
+        && crate::unregister(copy)
+    {
+        destroy_bitmaps(&l);
+        ptr::write_u64(copy, 0);
+        crate::free(copy);
+    }
+}
+
+/// `void ImageList_EndDrag(void)`: the drag image hidden and dropped.
+#[unsafe(no_mangle)]
+pub extern "system" fn ImageList_EndDrag() {
+    crate::locked(end_drag);
+}

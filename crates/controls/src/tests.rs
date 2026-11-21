@@ -553,3 +553,44 @@ mod dialogs {
         assert_eq!(item_int(&w("4294967295"), false), (u32::MAX, true));
     }
 }
+
+mod image_lists {
+    use crate::imagelist::*;
+
+    #[test]
+    fn version_5_is_a_row_and_version_6_a_column() {
+        assert_eq!(cell(1, 16, 16, false), (16, 0));
+        assert_eq!(cell(1, 16, 16, true), (0, 16));
+        assert_eq!(bitmap_size(4, 16, 16, false), (64, 16));
+        assert_eq!(bitmap_size(4, 16, 16, true), (16, 64));
+        assert_eq!(bitmap_size(0, 16, 16, true), (16, 16));
+    }
+
+    #[test]
+    fn growth_and_indexes_follow_run_r3() {
+        assert_eq!(grown(4, 0, 2, 4), 4);
+        assert_eq!(grown(4, 4, 1, 4), 8);
+        assert_eq!(grown(4, 3, 9, 0), 12);
+        assert_eq!(images_in(32, 16), 2);
+        assert_eq!(images_in(15, 16), 0);
+        assert_eq!(images_in(32, 0), 0);
+        // cc-il-replaceicon-append 4, -0 0, -bad -1 (99 of 5).
+        assert_eq!(replace_target(-1, 4), Some((4, true)));
+        assert_eq!(replace_target(0, 5), Some((0, false)));
+        assert_eq!(replace_target(99, 5), None);
+        assert_eq!(replace_target(-2, 5), None);
+        assert!(valid(0, 1) && !valid(1, 1) && !valid(-1, 1));
+    }
+
+    #[test]
+    fn page_sizes_masks_and_strides() {
+        assert!(psp_size_ok(104) && psp_size_ok(72) && !psp_size_ok(8) && !psp_size_ok(112));
+        // Magenta: RGB(255, 0, 255) is 0x00FF00FF either way round.
+        assert!(masked(0x00FF_00FF, 0x00FF_00FF));
+        // Pure red in memory (0x00FF0000) is COLORREF 0x000000FF.
+        assert!(masked(0x00FF_0000, 0x0000_00FF));
+        assert!(!masked(0x00FF_0000, 0x00FF_0000));
+        assert!(masked(0xFF00_00FF, 0x00FF_0000), "the alpha byte is ignored");
+        assert_eq!((mono_stride(16), mono_stride(33), mono_stride(0)), (4, 8, 0));
+    }
+}

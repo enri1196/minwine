@@ -94,6 +94,14 @@ impl Plan {
         let (dy, dh, rows) = axis_plan(y, h, sy, sh, one_pixel_rule && !shrinks_x);
         Plan { dest: Rect::new(dx, dy, dx.saturating_add(dw), dy.saturating_add(dh)), cols, rows }
     }
+
+    /// The same plan reading a source moved by (`dx`, `dy`): a window DC's
+    /// coordinates onto its top-level frame.
+    pub fn source_moved(&self, dx: i32, dy: i32) -> Plan {
+        let shift =
+            |v: &Vec<Vec<i32>>, d: i32| v.iter().map(|g| g.iter().map(|c| c.saturating_add(d)).collect()).collect();
+        Plan { dest: self.dest, cols: shift(&self.cols, dx), rows: shift(&self.rows, dy) }
+    }
 }
 
 /// One axis of a stretch: destination start and length, and the source

@@ -58,6 +58,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-shcore-* | 71 | 0 | 0 | 5 | 0 | 66 | 0 | 0.0% |
 | api-ms-win-shell-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | bcrypt.dll | 64 | 0 | 0 | 0 | 0 | 64 | 0 | 0.0% |
+| comctl32.dll | 148 | 0 | 17 | 4 | 0 | 127 | 0 | 0.0% |
 | dinput8.dll | 6 | 0 | 0 | 0 | 0 | 6 | 0 | 0.0% |
 | gdi32.dll | 971 | 7 | 0 | 32 | 0 | 932 | 0 | 0.7% |
 | imm32.dll | 137 | 0 | 0 | 0 | 0 | 137 | 0 | 0.0% |
@@ -74,7 +75,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
 | xaudio2_9.dll | 10 | 0 | 0 | 0 | 0 | 10 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0.0% |
-| **total** | 7891 | 274 | 79 | 575 | 0 | 6963 | 0 | 3.5% |
+| **total** | 8039 | 274 | 96 | 579 | 0 | 7090 | 0 | 3.4% |
 
 ### Later tier by target milestone
 
@@ -82,11 +83,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 244 | 19 | 0 | 161 | 0 | 64 |
-| later | 7482 | 141 | 72 | 370 | 0 | 6899 |
+| later | 7630 | 141 | 89 | 374 | 0 | 7026 |
 
 ## Out of scope
 
-846 DLLs / API set families with 80292 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
+845 DLLs / API set families with 80144 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 

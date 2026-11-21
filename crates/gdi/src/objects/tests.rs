@@ -290,3 +290,31 @@ fn a_blit_into_a_child_dc_lands_at_the_childs_origin() {
         }
     }
 }
+
+/// A blit reading a child window's DC takes the pixels at the child's place
+/// in its frame (D398: ImageList_DragEnter saved nothing from a window DC
+/// with an origin).
+#[test]
+fn a_blit_from_a_child_dc_reads_at_the_childs_origin() {
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let frame = OneFrame(std::cell::RefCell::new(vec![0; 16 * 16 * 4]));
+    {
+        let mut bits = frame.0.borrow_mut();
+        for y in 6..10 {
+            for x in 9..13 {
+                bits[(y * 16 + x) * 4..][..4].copy_from_slice(&[0x00, 0xFF, 0x00, 0x00]);
+            }
+        }
+    }
+    let child = g.window_dc(0x4d57_0000_0002_0001, None, false, TID).unwrap();
+    g.set_place(child, 0x4d57_0000_0001_0001, (9, 6), None);
+    let mdc = g.create_compatible_dc(0, TID).unwrap();
+    let b = g.create_bitmap(4, 4, 1, 32, None).unwrap();
+    g.select(mdc, b).unwrap();
+    g.stretch_blt(&m, &frame, mdc, (0, 0, 4, 4), child, (0, 0, 4, 4), rop::SRCCOPY, false).unwrap();
+    let Store::Owned(v) = &g.bitmap(b).unwrap().store else { panic!("an owned bitmap") };
+    for (i, p) in v.chunks(4).take(16).enumerate() {
+        assert_eq!(p[..3], [0x00, 0xFF, 0x00], "pixel {i}");
+    }
+}

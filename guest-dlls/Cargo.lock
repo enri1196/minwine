@@ -29,6 +29,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "comctl32"
+version = "0.0.0"
+dependencies = [
+ "controls",
+ "guest-build",
+ "guest-common",
+ "manifest",
+ "nt-types",
+]
+
+[[package]]
 name = "controls"
 version = "0.0.0"
 

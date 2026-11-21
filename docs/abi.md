@@ -486,6 +486,7 @@ each DLL's `build.rs`.
 | shell32.dll (M9 Task 22) | `0x3FF8_0E00_0000` |
 | gdi32.dll (M9 Task 24) | `0x3FF8_0F00_0000` |
 | shcore.dll (M9 Task 25) | `0x3FF8_1000_0000` |
+| comctl32.dll (M9 Task 26, D372) | `0x3FF8_1100_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -2259,6 +2260,26 @@ realized by `crates/text` (cosmic-text) in the host.
     holds as active: that gives the thread the foreground back.
 - MessageBox builds a DLGTEMPLATE in heap memory and runs it as a modal
   dialog; no bridge operation is added.
+
+## M9 comctl32 (D372, D398)
+
+- `comctl32.dll` is a guest DLL at `0x3FF8_1100_0000`. It imports from
+  ntdll, kernelbase, user32 and gdi32 and adds no bridge operation.
+- **The version.** Both store manifests (D316) put the file in
+  `C:\Windows\System32`. The DLL reads `PEB.ActivationContextData`: a
+  Common-Controls 6 assembly there makes it version 6 (DllGetVersion
+  6.16), otherwise version 5 (5.82). The answer is kept for the process.
+- **Image lists** are heap blocks of state words. A table of live handles
+  validates them, so a stale handle answers FALSE. Their pixels are two
+  top-down DIB sections: 32 bits per pixel, and 1 bit per pixel under
+  ILC_MASK. Version 5 lays the images out in one row, version 6 in one
+  column.
+- **Property sheet pages** are copies after an 8-byte header; the handle
+  is the copy.
+- **Diagnostics** go through `MinwineLog`: one line per
+  InitCommonControlsEx call that asks for families with no classes yet,
+  and one line when comctl32 runs under an activated context of the
+  program's own.
 
 ## M9 timer follow-up calls (D345, D346)
 

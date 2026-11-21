@@ -1,0 +1,23 @@
+LIBRARY comctl32.dll
+EXPORTS
+CreatePropertySheetPageW
+DestroyPropertySheetPage
+DllGetVersion
+ImageList_Add
+ImageList_AddMasked
+ImageList_BeginDrag
+ImageList_Create
+ImageList_Destroy
+ImageList_DragEnter
+ImageList_DragMove
+ImageList_DragShowNolock
+ImageList_Draw
+ImageList_EndDrag
+ImageList_GetIcon
+ImageList_GetIconSize
+ImageList_GetImageCount
+ImageList_GetImageInfo
+ImageList_Remove
+ImageList_ReplaceIcon
+ImageList_SetIconSize
+InitCommonControlsEx
