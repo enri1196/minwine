@@ -1,0 +1,44 @@
+{
+  "schema": "minwine-m9-environment/1",
+  "generated_utc": "2026-11-21T23:07:29Z",
+  "profile": "physical-desktop",
+  "availability": "available",
+  "availability_detail": "the session this command was started from; no input is injected",
+  "revision": "5fa324a3d75056986d2dfff34a6d0ebb385c7234",
+  "worktree_dirty": true,
+  "worktree_diff_sha256": "8f6d2883693b52f608646837a166cc91578f821cabf327968d2c2317aba74f99",
+  "kernel": "7.3.4-1-cachyos",
+  "arch": "x86_64",
+  "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)",
+  "sdl_pin": "SDL 3.4.20",
+  "session": {
+    "xdg_session_type": "wayland",
+    "xdg_current_desktop": "COSMIC",
+    "wayland_display_set": true
+  },
+  "compositor": {
+    "name": "cosmic-comp",
+    "path": "/usr/bin/cosmic-comp",
+    "package": "cosmic-comp 1:1.11.0-1.1",
+    "nested_verified": false
+  },
+  "gpus": [
+    {
+      "card": "card0",
+      "vendor": "0x1002",
+      "device": "0x13c0"
+    },
+    {
+      "card": "card1",
+      "vendor": "0x1002",
+      "device": "0x7550"
+    }
+  ],
+  "gamepads": [
+    "OpenLinkHub Virtual Absolute Mouse"
+  ],
+  "audio": {
+    "pipewire_socket": true,
+    "owned_sink": false
+  }
+}

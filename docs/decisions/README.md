@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-391 entries: 380 active, 11 superseded.
+392 entries: 381 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -380,9 +380,9 @@ is in `claude.md`, section "Decisions".
 | D363 | Native Windows run of m9_cancel_sync: a waited call publishes as pended, and the last close waits for synchronous I/O | active | M9 | — | — | [D363-native-windows-run-of-m9-cancel-sync-a-waited-call-publishes-as-pended-the-last-close-waits-for-synchronous-io.md](D363-native-windows-run-of-m9-cancel-sync-a-waited-call-publishes-as-pended-the-last-close-waits-for-synchronous-io.md) |
 | D364 | NtCancelSynchronousIoFile is call 148 after the merge with D344 to D349 | active | M9 | — | — | [D364-ntcancelsynchronousiofile-is-call-148-after-the-merge-with-d344-to-d349.md](D364-ntcancelsynchronousiofile-is-call-148-after-the-merge-with-d344-to-d349.md) |
 | D365 | M9 Task 26: scope, the child-window model and the user's standing approvals | active | M9 | — | — | [D365-m9-task-26-scope-the-child-window-model-and-the-users-standing-approvals.md](D365-m9-task-26-scope-the-child-window-model-and-the-users-standing-approvals.md) |
-| D366 | M9 Task 26: child windows, window relations and properties (amends D336, D341, D344) | active | M9 | D379, D384, D395 | — | [D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md](D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md) |
+| D366 | M9 Task 26: child windows, window relations and properties (amends D336, D341, D344) | active | M9 | D379, D384, D395, D403 | — | [D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md](D366-m9-task-26-child-windows-window-relations-and-properties-amends-d336-d341-d344.md) |
 | D367 | M9 Task 26: activation, focus and capture: the logical state and the native focus | active | M9 | D377, D397 | — | [D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md](D367-m9-task-26-activation-focus-and-capture-the-logical-state-and-the-native-focus.md) |
-| D368 | M9 Task 26: the clipboard: the process model, the Wayland bridge and delayed rendering without deadlock | active | M9 | D382, D383 | — | [D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md](D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md) |
+| D368 | M9 Task 26: the clipboard: the process model, the Wayland bridge and delayed rendering without deadlock | active | M9 | D382, D383, D403 | — | [D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md](D368-m9-task-26-the-clipboard-the-process-model-the-wayland-bridge-and-delayed-rendering-without-deadlock.md) |
 | D369 | M9 Task 26: cursors, icons, images and the caret (amends D344) | active | M9 | D380 | — | [D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md](D369-m9-task-26-cursors-icons-images-and-the-caret-amends-d344.md) |
 | D370 | M9 Task 26: menus, the menu loop and popup windows | active | M9 | D384, D386 | — | [D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md](D370-m9-task-26-menus-the-menu-loop-and-popup-windows.md) |
 | D371 | M9 Task 26: the dialog manager, MessageBox, the built-in controls and the drawing helpers | active | M9 | D386, D387, D394, D395, D396, D397 | — | [D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md](D371-m9-task-26-the-dialog-manager-messagebox-the-built-in-controls-and-the-drawing-helpers.md) |
@@ -416,5 +416,6 @@ is in `claude.md`, section "Decisions".
 | D400 | M9 Task 26: app identity as built (amends D375) | active | M9 | — | — | [D400-m9-task-26-app-identity-as-built-amends-d375.md](D400-m9-task-26-app-identity-as-built-amends-d375.md) |
 | D401 | M9 Task 26: FlashWindowEx, LockWindowUpdate, WindowFromDC and GetWindowInfo | active | M9 | — | — | [D401-m9-task-26-flashwindowex-lockwindowupdate-windowfromdc-and-getwindowinfo.md](D401-m9-task-26-flashwindowex-lockwindowupdate-windowfromdc-and-getwindowinfo.md) |
 | D402 | M9 Task 26: the m9_focus fixture and its rules | active | M9 | — | — | [D402-m9-task-26-the-m9-focus-fixture-and-its-rules.md](D402-m9-task-26-the-m9-focus-fixture-and-its-rules.md) |
+| D403 | M9 Task 26: physical desktop fixes: children repainted after a parent erase, the clipboard offer waits for the keyboard (amends D366, D368) | active | M9 | — | — | [D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md](D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md) |
 
 <!-- index:end -->

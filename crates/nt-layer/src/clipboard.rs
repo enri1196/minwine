@@ -81,6 +81,10 @@ pub struct Clipboard {
     /// Handles another client's selection released, for user32 to free at
     /// its next OpenClipboard (only a guest thread may).
     pub orphans: Vec<u64>,
+    /// An offer made while the process did not hold the keyboard focus,
+    /// waiting for it (M9 Task 26, D403): the compositor ignores a
+    /// selection set without an input serial of the focused client.
+    pub deferred: Option<Vec<String>>,
 }
 
 /// The MIME types text is offered as (D368).

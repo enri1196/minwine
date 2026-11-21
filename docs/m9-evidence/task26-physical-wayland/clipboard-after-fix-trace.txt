@@ -1,0 +1,5 @@
+minwine[guest]: restriction clipboard-unfocused-set protocol: the selection is offered when the process next has the keyboard focus
+[23:03:32.270531] {Default Queue} wl_keyboard#38.enter(81933, wl_surface#3, array[0])
+[23:03:32.272195] {Default Queue}  -> wl_data_device#30.set_selection(wl_data_source#58, 81933)
+[23:03:32.417442] {Default Queue}  -> wl_data_offer#4278190080.receive("application/x-sdl3-source-id", fd 28)
+[23:03:37.939280] {Default Queue}  -> wl_data_offer#4278190080.receive("UTF8_STRING", fd 28)

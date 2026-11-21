@@ -45,6 +45,9 @@ Another process's thread in WM_ACTIVATEAPP ("thread" in r3) is 0 here
     child's selection (D368); the list box's creation WM_SIZE (D396).
   - TranslateMessage's WM_CHAR (Task 27), MDI (no task), GetThreadLocale
     (post-M9).
+  - The clipboard's sequence at the start (`cb-seq-start`), which is the
+    desktop's: nonzero when another client holds a selection, as on a
+    Windows runner whose clipboard is not empty.
 - *ATOM* (string class atoms are equal), *HANDLEV* (handles compared as
   set or not), *CFMT* (registered clipboard formats are equal).
 - *FG:* the `fg=` field of a state line, since r3's foreground window was
@@ -68,7 +71,11 @@ such lines.
   messages, or one showing the process losing or regaining the native
   focus (WM_ACTIVATEAPP with thread 0) where r3 did not. Also a state line
   showing the process without an active window, and any later difference
-  in the same family. A result printed just before a noise trace is
+  in the same family. And a trace in which minwine's window is still
+  minimized (the minimized flag in WM_NCACTIVATE or WM_ACTIVATE) where
+  r3's was restored: Wayland has no request to restore a minimized
+  window, and the compositor refuses the activation in a locked or idle
+  session (`own-destroy-owner-trace`, three times in this task's runs). A result printed just before a noise trace is
   noise too.
 - *How it is reported.* "NOISE" lines, not failures.
 - *The budget.* More than 20 fail the run, saying the desktop kept the
@@ -91,8 +98,14 @@ such lines.
     the foreground as they change. A right click opens a popup menu. Each
     half shows its own cursor. The button calls SetForegroundWindow on
     the other window after three seconds, for the foreground lock.
-  - `m9_focus.exe clipboard <seconds>`: offers text for `wl-paste` and
-    prints what `wl-copy` puts on the selection.
+  - `m9_focus.exe guided <seconds>`: the steps that need no keyboard or
+    mouse messages, which minwine does not deliver yet (Tasks 27 and 28).
+    It sets the cursor to a hand, then an I-beam, and opens a popup menu
+    by itself for the user to dismiss. It then calls SetForegroundWindow
+    while the user is in another application.
+  - `m9_focus.exe clipboard <seconds>`: a window that offers text at its
+    first activation, for `wl-paste`, and prints what `wl-copy` puts on
+    the selection once it has the focus again.
 - *Imports.* The fixture links `minwine_user32`, whose test list gained
   the menu, clipboard, focus and cursor functions it calls.
 

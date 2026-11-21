@@ -29,8 +29,10 @@
 //     D398), the console's drop target under r3's cursor (D399), global
 //     atoms (post-M9, D378), the icon and cursor details D380 keeps, a
 //     child's selection on Wayland (D368), the list box's creation WM_SIZE
-//     (D396), TranslateMessage's WM_CHAR (Task 27), MDI (no task) and
-//     GetThreadLocale (post-M9);
+//     (D396), TranslateMessage's WM_CHAR (Task 27), MDI (no task),
+//     GetThreadLocale (post-M9), and the clipboard's sequence at the start,
+//     which is the desktop's (nonzero when another client holds a
+//     selection; also on Windows when the runner's clipboard is not empty);
 //   - ATOM: a class atom: string atoms (from 0xC000) are equal;
 //   - HANDLEV: a cursor or icon handle: compared as set or not;
 //   - FG: the "fg=" field of a state line: r3's foreground window was its
@@ -57,6 +59,9 @@
 //   messages, or that shows the process losing or regaining the native
 //   focus (WM_ACTIVATEAPP with thread 0) where r3 did not, and the state
 //   lines after it in its family, are counted as noise, not failures.
+//   A trace showing a window still minimized where r3's was restored is
+//   noise too: on Wayland only the compositor brings a minimized window
+//   back, and a locked or idle session does not.
 //   More than 20 noise lines fail the run: the desktop kept the focus.
 // - identity: the app id minwine derives for this exe (D375, D400).
 //
@@ -64,9 +69,10 @@
 // "probe <family>: ok|noise|fail", "m9 focus: pass|fail"; the exit code is
 // the failures (at most 255).
 //
-// `m9_focus.exe interactive <seconds>` and `m9_focus.exe clipboard
-// <seconds>` are the physical desktop's hands-on modes (see their
-// functions).
+// `m9_focus.exe interactive <seconds>`, `m9_focus.exe guided <seconds>` and
+// `m9_focus.exe clipboard <seconds>` are the physical desktop's hands-on
+// modes (see their functions; `guided` needs no keyboard or mouse messages,
+// which minwine does not deliver before Tasks 27 and 28).
 
 #include "k32.h"
 
@@ -127,6 +133,7 @@ static const struct {
     {"cb-child-get-unicode", SKIP},
     {"ctl-create-listbox-trace", SKIP},
     {"ctl-tab-outside-dialog-trace", SKIP},
+    {"cb-seq-start", SKIP},
     {"cur-class-set-garbage", HANDLEV},
     {"icon-class-set-garbage", HANDLEV},
     {"cb-other-get-delayed-probe-trace", CFMT},
@@ -415,6 +422,17 @@ static int same_per_window(const Items *a, const Items *b) {
     return 1;
 }
 
+/// Does `a` show a window still minimized (WM_NCACTIVATE or WM_ACTIVATE
+/// with the minimized flag)? On Wayland a minimized window comes back only
+/// when the compositor grants an activation, which a locked or idle
+/// session refuses.
+static int minimized_item(const Items *a) {
+    for (unsigned i = 0; i < a->n; i++)
+        if (ends(a->item[i], a->len[i], ".ncact:2097152") || contains(a->item[i], a->len[i], ".act:0,32,"))
+            return 1;
+    return 0;
+}
+
 /// 0 equal, 1 different, 2 noise; after noise in the family, every
 /// difference is noise (the state has moved on).
 static int compare_trace(const char *g, unsigned gn, const char *w, unsigned wn, int rule) {
@@ -449,6 +467,8 @@ static int compare_trace(const char *g, unsigned gn, const char *w, unsigned wn,
     if (n < wa.n && ga.n >= n && same_items(&ga, &wa, n))
         return 0;
     if (foreign(&ga) && !foreign(&wa))
+        return 2;
+    if (minimized_item(&ga) && !minimized_item(&wa))
         return 2;
     strip(&ga, &gs);
     strip(&wa, &ws);
@@ -886,47 +906,152 @@ static void interactive(DWORD seconds) {
     DestroyWindow(wb_);
 }
 
-/// The clipboard peer step: this process offers text, which `wl-paste`
-/// should print; then text another client copies (`wl-copy`) is read back
-/// as it changes.
-static void clipboard(DWORD seconds) {
-    static const WCHAR text[] = L"minwine m9_focus clipboard";
-    if (OpenClipboard(0)) {
-        EmptyClipboard();
-        HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, sizeof text);
-        WCHAR *p = (WCHAR *)GlobalLock(g);
-        for (unsigned i = 0; i < sizeof text / 2; i++)
-            p[i] = text[i];
-        GlobalUnlock(g);
-        SetClipboardData(CF_UNICODETEXT, g);
-        CloseClipboard();
-    }
-    out("clipboard: offered \"minwine m9_focus clipboard\"; run `wl-paste` to see it, then `wl-copy something`\n");
-    DWORD seq = GetClipboardSequenceNumber(), end = GetTickCount() + seconds * 1000;
+/// The guided mode: the steps that need no keyboard or mouse messages
+/// (Tasks 27 and 28 deliver those), on a timeline the user follows:
+/// - 0 to 10 s: the cursor is a hand over the process's windows, then an
+///   I-beam until 20 s (SetCursor, D369);
+/// - at 20 s: A's popup menu opens by itself; a click outside it closes
+///   it (the compositor's dismissal, D370) and TrackPopupMenu answers 0;
+/// - 5 s after it closes: SetForegroundWindow(B), while the user is in
+///   another application (D367's foreground lock: refused, attention
+///   asked instead);
+/// - ends at `seconds`.
+static void guided(DWORD seconds) {
+    WNDCLASSW wc;
+    for (unsigned i = 0; i < sizeof wc; i++)
+        ((char *)&wc)[i] = 0;
+    wc.lpfnWndProc = hands_proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"m9_focus_guided";
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    RegisterClassW(&wc);
+    popup_ = CreatePopupMenu();
+    AppendMenuW(popup_, MF_STRING, 101, L"&First");
+    AppendMenuW(popup_, MF_STRING, 102, L"&Second");
+    AppendMenuW(popup_, MF_SEPARATOR, 0, 0);
+    AppendMenuW(popup_, MF_STRING, 103, L"&Third");
+    wa_ = CreateWindowExW(0, L"m9_focus_guided", L"m9_focus A", WS_OVERLAPPEDWINDOW, 80, 80, 420, 300, 0, 0, inst, 0);
+    wb_ = CreateWindowExW(0, L"m9_focus_guided", L"m9_focus B", WS_OVERLAPPEDWINDOW, 540, 80, 420, 300, 0, 0, inst, 0);
+    ShowWindow(wb_, SW_SHOW);
+    ShowWindow(wa_, SW_SHOW);
+    DWORD start = GetTickCount(), end = start + seconds * 1000;
+    int step = 0;
+    HWND fg = 0;
+    MSG m;
     while ((int)(end - GetTickCount()) > 0) {
-        Sleep(250);
+        while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        DWORD t = GetTickCount() - start;
+        if (step == 0) {
+            SetCursor(LoadCursorW(0, (LPCWSTR)(ULONG_PTR)32649));
+            out("guided: cursor hand\n");
+            step = 1;
+        } else if (step == 1 && t >= 10000) {
+            SetCursor(LoadCursorW(0, (LPCWSTR)(ULONG_PTR)32513));
+            out("guided: cursor ibeam\n");
+            step = 2;
+        } else if (step == 2 && t >= 20000) {
+            RECT r;
+            GetWindowRect(wa_, &r);
+            out("guided: popup open\n");
+            int c = TrackPopupMenu(popup_, TPM_RETURNCMD, r.left + 60, r.top + 80, 0, wa_, 0);
+            say("guided: popup returned", wa_, (unsigned long long)c, 0);
+            start = GetTickCount() - 30000;
+            step = 3;
+        } else if (step == 3 && t >= 35000) {
+            BOOL ok = SetForegroundWindow(wb_);
+            say("guided: setforeground", wb_, (unsigned long long)ok, (unsigned long long)GetForegroundWindow());
+            step = 4;
+        }
+        HWND now = GetForegroundWindow();
+        if (now != fg) {
+            fg = now;
+            say("foreground", now, 0, 0);
+        }
+        MsgWaitForMultipleObjects(0, 0, FALSE, 100, QS_ALLINPUT);
+    }
+    DestroyWindow(wa_);
+    DestroyWindow(wb_);
+}
+
+/// The clipboard peer step, in a window: Wayland shows the selection to
+/// the focused client only, and a client sets it with its last input
+/// (D368, D376). At the window's first activation it offers text, which
+/// `wl-paste` should print; then text another client copies (`wl-copy`)
+/// is read back once the window has the focus again.
+static int offered_;
+
+static void offer_text(void) {
+    static const WCHAR text[] = L"minwine m9_focus clipboard";
+    if (!OpenClipboard(wa_))
+        return;
+    EmptyClipboard();
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, sizeof text);
+    WCHAR *p = (WCHAR *)GlobalLock(g);
+    for (unsigned i = 0; i < sizeof text / 2; i++)
+        p[i] = text[i];
+    GlobalUnlock(g);
+    SetClipboardData(CF_UNICODETEXT, g);
+    CloseClipboard();
+    out("clipboard: offered \"minwine m9_focus clipboard\"\n");
+}
+
+static LRESULT CALLBACK clip_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_ACTIVATE && LOWORD(wp) != WA_INACTIVE) {
+        out("clipboard: window active\n");
+        if (!offered_) {
+            offered_ = 1;
+            offer_text();
+        }
+    }
+    return DefWindowProcW(h, m, wp, lp);
+}
+
+static void clipboard(DWORD seconds) {
+    WNDCLASSW wc;
+    for (unsigned i = 0; i < sizeof wc; i++)
+        ((char *)&wc)[i] = 0;
+    wc.lpfnWndProc = clip_proc;
+    wc.hInstance = inst;
+    wc.lpszClassName = L"m9_focus_clip";
+    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    RegisterClassW(&wc);
+    wa_ = CreateWindowExW(0, L"m9_focus_clip", L"m9_focus clipboard", WS_OVERLAPPEDWINDOW, 80, 80, 420, 200, 0, 0, inst,
+                          0);
+    ShowWindow(wa_, SW_SHOW);
+    DWORD seq = GetClipboardSequenceNumber(), end = GetTickCount() + seconds * 1000;
+    MSG m;
+    while ((int)(end - GetTickCount()) > 0) {
+        while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        MsgWaitForMultipleObjects(0, 0, FALSE, 250, QS_ALLINPUT);
         DWORD now = GetClipboardSequenceNumber();
         if (now == seq)
             continue;
         seq = now;
-        if (!OpenClipboard(0))
+        if (!OpenClipboard(wa_))
             continue;
-        HANDLE h = GetClipboardData(CF_UNICODETEXT);
+        HANDLE hd = GetClipboardData(CF_UNICODETEXT);
         out("clipboard: now ");
-        if (h) {
-            const WCHAR *w = (const WCHAR *)GlobalLock(h);
+        if (hd) {
+            const WCHAR *w = (const WCHAR *)GlobalLock(hd);
             char b[256];
             unsigned k = 0;
             for (unsigned i = 0; w && w[i] && k < sizeof b - 1; i++)
                 b[k++] = w[i] < 128 ? (char)w[i] : '?';
             out_n(b, k);
-            GlobalUnlock(h);
+            GlobalUnlock(hd);
         } else {
             out("(no text)");
         }
         out("\n");
         CloseClipboard();
     }
+    DestroyWindow(wa_);
 }
 
 static int has_word(const WCHAR *cl, const char *w) {
@@ -953,6 +1078,11 @@ void entry(void) {
     int at = has_word(cl, " interactive ");
     if (at) {
         interactive(seconds_at(cl, at));
+        ExitProcess(0);
+    }
+    at = has_word(cl, " guided ");
+    if (at) {
+        guided(seconds_at(cl, at));
         ExitProcess(0);
     }
     at = has_word(cl, " clipboard ");

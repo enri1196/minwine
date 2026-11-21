@@ -2105,6 +2105,12 @@ Guest-visible details:
   as `application/x-minwine-clipboard;format=<name or CF_n>`. The platform
   service gains `ClipboardOffer` and `ClipboardGet` window commands and a
   `Clipboard { own, mimes }` window event.
+- **The offer waits for the keyboard** (D403). CloseClipboard offers the
+  selection only while one of the process's surfaces has the compositor's
+  keyboard focus (`Input.keyboard`, set by the focus events). Without it
+  the offer is kept (`Clipboard.deferred`) and made at the next message
+  retrieval once the focus comes. Another client's newer selection drops
+  it.
 
 ## M9 menus (D370, D384)
 

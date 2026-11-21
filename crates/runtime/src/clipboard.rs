@@ -122,6 +122,25 @@ fn post_update(ui: &mut Desktop, now: u64) {
 /// keyboard focus (Wayland shows the selection to the focused client only):
 /// the clipboard keeps the last offer it saw (D368), and the restriction is
 /// reported once (D376). The report, if any, for the caller to log.
+impl<H: Host> Runtime<H> {
+    /// An offer that waited for the keyboard focus, made now that the
+    /// process has it (D403).
+    pub(crate) fn deferred_offer(&self) {
+        let offer = {
+            let mut ui = lock(&self.windows);
+            if !ui.input.keyboard || ui.clipboard.deferred.is_none() {
+                return;
+            }
+            ui.clipboard.deferred.take()
+        };
+        if let Some(mimes) = offer
+            && !self.video(Video::ClipboardOffer { mimes })
+        {
+            self.log("clipboard: the selection could not be offered to other clients");
+        }
+    }
+}
+
 pub(crate) fn foreign_selection(ui: &mut Desktop, mimes: &[String], now: u64) -> Option<String> {
     if mimes.is_empty() {
         return ui.input.note_restriction("clipboard-unfocused").then(|| {
@@ -130,6 +149,9 @@ pub(crate) fn foreign_selection(ui: &mut Desktop, mimes: &[String], now: u64) ->
                 .to_string()
         });
     }
+    // A newer selection of another client: an offer still waiting for the
+    // focus would override it, so it goes (D403).
+    ui.clipboard.deferred = None;
     let (prev, free) = ui.clipboard.take_foreign(mimes);
     ui.clipboard.orphans.extend(free);
     if prev != 0 {
@@ -174,6 +196,22 @@ impl<H: Host> Runtime<H> {
                 post_update(&mut ui, now);
                 let viewer = ui.clipboard.viewer;
                 let offer = ui.clipboard.offer();
+                // Without the keyboard focus the compositor ignores the
+                // offer (no serial of the focused client), and SDL would
+                // keep it as its selection and stop reading others': it
+                // waits for the focus (D403).
+                let focused = ui.input.keyboard;
+                if !offer.is_empty() && !focused {
+                    ui.clipboard.deferred = Some(offer);
+                    drop(ui);
+                    self.restriction(
+                        "clipboard-unfocused-set",
+                        "protocol",
+                        "the selection is offered when the process next has the keyboard focus",
+                    );
+                    return Ok(viewer);
+                }
+                ui.clipboard.deferred = None;
                 drop(ui);
                 if !offer.is_empty() {
                     abandon_render_wait(tid);

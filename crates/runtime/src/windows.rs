@@ -110,6 +110,7 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
         match e {
             WindowEvent::Focus(hwnd, true) => {
                 lost = false;
+                ui.input.keyboard = true;
                 // Another toplevel chosen ends a menu tracked for a window
                 // outside it (D370: Windows' deactivation ends it).
                 let windows = &ui.windows;
@@ -125,7 +126,10 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
                 }
                 errors.extend(native_focus(ui, hwnd, now));
             }
-            WindowEvent::Focus(_, false) => lost = true,
+            WindowEvent::Focus(_, false) => {
+                lost = true;
+                ui.input.keyboard = false;
+            }
             // Another client's selection (D368); this process's own echo
             // changes nothing.
             WindowEvent::Clipboard { own: false, mimes } => {
@@ -414,6 +418,9 @@ impl<H: Host> Runtime<H> {
         let Some(c) = self.platform.get() else { return };
         let events = c.drain_window_events();
         if events.is_empty() {
+            self.deferred_offer();
+        }
+        if events.is_empty() {
             return;
         }
         let now = self.now_ms();
@@ -421,6 +428,7 @@ impl<H: Host> Runtime<H> {
         for e in errors {
             self.log(&e);
         }
+        self.deferred_offer();
     }
     /// Release `hwnd` and its descendants (children go with their parent,
     /// D366); a top-level window's SDL window and frame go too.

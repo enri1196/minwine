@@ -113,6 +113,9 @@ pub struct Input {
     pub native: bool,
     /// The toplevel the process last saw or asked the native focus for.
     pub native_window: u64,
+    /// One of the process's surfaces has the compositor's keyboard focus
+    /// (its last focus event was a gain; M9 Task 26, D403).
+    pub keyboard: bool,
     /// The restriction rows already logged (D376: once per process and kind).
     noted: Vec<String>,
     /// Windows shown without activation, until when (ms) a native focus on
@@ -138,6 +141,7 @@ impl Default for Input {
             next_plan: 1,
             native: true,
             native_window: 0,
+            keyboard: false,
             noted: Vec::new(),
             quiet: Vec::new(),
             asked: None,

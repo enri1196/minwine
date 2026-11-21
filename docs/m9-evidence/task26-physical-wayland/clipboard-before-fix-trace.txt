@@ -1,0 +1,6 @@
+[23:00:36.385857] {Default Queue}  -> wl_data_device#30.set_selection(wl_data_source#42, 0)
+[23:00:36.404358] {Default Queue} wl_keyboard#38.enter(81103, wl_surface#3, array[0])
+minwine[guest]: clipboard: reading UTF8_STRING from another client: Native("")
+minwine[guest]: clipboard: reading UTF8_STRING from another client: Native("")
+[23:00:50.239029] {Default Queue} wl_keyboard#38.leave(81400, wl_surface#3)
+[23:00:56.498064] {Default Queue}  -> wl_data_device#30.set_selection(nil, 81235)

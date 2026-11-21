@@ -1,0 +1,4 @@
+clipboard: window active
+clipboard: offered "minwine m9_focus clipboard"
+clipboard: now something-else
+clipboard: window active

@@ -1,0 +1,67 @@
+# M9 Task 26, physical Wayland desktop (step 7 of the session prompt; D365,
+# D402, D403). Recorded 2026-11-21 and 2026-11-22 on the developer's
+# desktop with the user present.
+
+host = CachyOS, Linux 7.3.4-1-cachyos
+compositor = cosmic-comp 1:1.11.0-1.1 (COSMIC), outputs DP-1 3840x2160 and DP-2 1920x1080
+sdl = SDL 3.4.20 (pinned, D225)
+minwine = master at 5fa324a with D403's two fixes (committed with this folder)
+
+## The fixture, hands off
+
+cargo xtask m9-check --profile physical-desktop --allow-physical-desktop m9_focus
+-> m9_focus: pass (local); m9-check-results.json, m9-check-environment.json,
+   m9_focus-stdout.txt. Noise 2 (act-create-child-trace and
+   act-setfocus-child-trace: when B makes a child, the activation moves to A;
+   seen on every run, locked screen or not, so it is minwine's and stays
+   open, D403).
+
+With the screen locked (the earlier runs of this task) the compositor kept
+the keyboard: 9 to 17 noise lines, and one run in three passed. Unlocked,
+`cargo xtask conformance --repeat 3 m9_focus m9_dpi` passed both.
+
+## Hands on (the fixture's modes)
+
+minwine delivers no keyboard or mouse messages yet (Tasks 27 and 28): typing,
+clicking a button and right-clicking do nothing, which the user saw. The
+steps below need none of them.
+
+session1-interactive.txt (`m9_focus.exe interactive 180`):
+- focus between two windows by clicking them (the compositor's focus):
+  each switch gives the old window WM_ACTIVATE(WA_INACTIVE) and
+  WM_KILLFOCUS and the new one WM_ACTIVATE and WM_SETFOCUS with the right
+  partners; GetForegroundWindow follows; another application's focus is
+  WM_ACTIVATEAPP(FALSE) to both windows and a foreground that is not the
+  process's (`foreground ?`). Pass.
+- the user resized a window: its controls disappeared. Fixed (D403):
+  resize-after-fix-restore.png is the reproduction's restore from
+  maximized with the fix (the edit with its sunken edge and the button).
+
+session2-guided.txt (`m9_focus.exe guided 90`), confirmed by the user:
+- SetCursor: the hand, then the I-beam, over the windows (D369). Pass.
+- a popup menu opened by the program closed when the user clicked outside
+  it: TrackPopupMenu answered 0 after WM_CAPTURECHANGED (D370). Pass.
+- SetForegroundWindow(B) while the user was in another application:
+  FALSE, the foreground stayed the other application's, the
+  `foreground-denied` restriction was logged and attention asked (D367).
+  Pass.
+
+session3-clipboard.txt (`m9_focus.exe clipboard 120`), confirmed by the
+user:
+- minwine to Wayland: `wl-paste` printed "minwine m9_focus clipboard".
+  Pass with D403's fix; before it, wl-paste printed the user's previous
+  selection.
+- Wayland to minwine: after `wl-copy something-else` and a click on the
+  window, the program read "something-else". Pass with the fix; before it
+  the read failed ("reading UTF8_STRING from another client" with no data).
+- clipboard-before-fix-trace.txt: the offer set with serial 0 before the
+  window's wl_keyboard.enter, never a receive of the other client's offer.
+  clipboard-after-fix-trace.txt: the offer waits for the enter and is set
+  with its serial; the other client's offer is received.
+
+## Not covered here
+
+- The dropped combo box's look: needs a click (Task 28).
+- Drag and drop with another client: not provided (D373).
+- An icon through xdg-toplevel-icon-v1: COSMIC does not offer the protocol
+  (D400).

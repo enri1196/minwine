@@ -1547,9 +1547,11 @@ impl<H: Host> Runtime<H> {
             let sized = (nr.width(), nr.height()) != (p.old_rect.width(), p.old_rect.height());
             let moved_max = w.geo.state == ShowState::Maximized && nr != p.old_rect;
             let iconic = w.geo.state == ShowState::Minimized;
+            let mut erased = false;
             if redraw && !iconic && (sized || flags & SWP_FRAMECHANGED != 0 || moved_max) {
                 w.geo.erase_once = true;
                 w.frame = true;
+                erased = true;
             }
             let shown = native.show == Some(true);
             if shown {
@@ -1688,12 +1690,19 @@ impl<H: Host> Runtime<H> {
             // A window shown or resized: its visible descendants are
             // painted again too (run r3 own-restore-owner-trace: the
             // children's WM_PAINT after their parent's).
-            if kick || (was_visible != windows.get(hwnd).is_ok_and(|w| w.visible)) {
+            // The whole client erased (a size or frame change) erases over
+            // the children too (no WS_CLIPCHILDREN): they paint again, as
+            // they stay visible on Windows (the physical desktop's restore
+            // from maximized left a dialog's controls blank, D403).
+            if kick || erased || (was_visible != windows.get(hwnd).is_ok_and(|w| w.visible)) {
                 for k in windows.subtree(hwnd).into_iter().skip(1) {
                     if let Ok(c) = windows.get_mut(k)
                         && c.visible
                     {
                         let ctid = c.owner.tid;
+                        // Their frames too (WM_NCPAINT: a WS_EX_CLIENTEDGE
+                        // edge was erased with the rest).
+                        c.frame = true;
                         if c.invalidate(None, true) {
                             queues.invalidated(ctid, now);
                         }

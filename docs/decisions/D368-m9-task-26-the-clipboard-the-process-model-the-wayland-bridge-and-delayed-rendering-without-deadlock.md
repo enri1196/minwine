@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-18
 - **Milestone:** M9
-- **Amended by:** D382, D383
+- **Amended by:** D382, D383, D403
 - **Superseded by:** —
 
 **Context.** The task asks for open, close, empty, set, get, enumeration,

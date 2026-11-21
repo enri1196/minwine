@@ -1,0 +1,21 @@
+observe identity derived-app-id=minwine.m9_focus
+NOISE act-create-child-trace
+NOISE act-setfocus-child-trace
+probe activate: noise
+probe threads: ok
+probe owner: ok
+probe props: ok
+probe capture: ok
+probe clipboard: ok
+probe cursor: ok
+probe caret: ok
+probe menu: ok
+probe controls: ok
+probe dialog: ok
+probe comctl: ok
+probe desktop: ok
+probe helpers: ok
+probe msgbox: ok
+probe dragdrop: ok
+noise 2
+m9 focus: pass
