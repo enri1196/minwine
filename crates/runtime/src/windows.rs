@@ -174,7 +174,13 @@ fn native_focus(ui: &mut Desktop, hwnd: u64, now: u64) -> Option<String> {
     }
     // A compositor may focus a toplevel minwine showed without activation
     // (seen on the nested compositor): its policy, not the user's choice.
-    if ui.input.quiet_focus(hwnd, now) {
+    // Unless the window is already its thread's active window (a dialog
+    // activated hidden by its WM_INITDIALOG focus, shown after the process
+    // lost the focus): the activation stays as it is, and its thread gets
+    // the foreground back (run r3 box-foreground-*: box).
+    let tid = ui.windows.get(hwnd).map_or(0, |w| w.owner.tid);
+    let quiet = ui.input.quiet_focus(hwnd, now);
+    if quiet && ui.input.state(tid).active != hwnd {
         return ui.input.note_restriction("focus-on-show").then(|| {
             "restriction focus-on-show policy: the compositor focused a window shown without activation; \
              the logical activation stays"
@@ -1168,7 +1174,13 @@ impl<H: Host> Runtime<H> {
                 if a[0] == crate::geometry::DESKTOP_HWND && operation == op::LONG && a[2] == 0 {
                     return Ok(if index == -16 { 0x9600_0000 } else { 0 });
                 }
-                let width = if a[4] == 4 { 4 } else { 8 };
+                // Extra bytes also by 2 (SetWindowWord's) and 6 (the
+                // dialog manager's private bytes after DWLP_USER, D397).
+                let width = match a[4] {
+                    4 => 4,
+                    2 | 6 if index >= 0 => a[4] as usize,
+                    _ => 8,
+                };
                 let want_unicode = a[5] == 0;
                 let mut ui = lock(&self.windows);
                 if a[2] != 0 {

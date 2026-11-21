@@ -8,6 +8,7 @@ mod clipboard;
 mod combo;
 mod controls;
 mod cursor;
+mod dialog;
 mod draw;
 mod edit;
 mod focus;
@@ -15,6 +16,7 @@ mod geometry;
 mod imports;
 mod listbox;
 mod menu;
+mod msgbox;
 mod proc;
 mod props;
 mod ptr;
@@ -544,6 +546,10 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             scroll::nc_button_down(hwnd, wparam, lparam);
             0
         }
+        // The keyboard cues' UI state (M9 Task 26, D397).
+        0x127 => dialog::change_ui_state(hwnd, wparam),
+        0x128 => dialog::update_ui_state(hwnd, wparam),
+        0x129 => dialog::query_ui_state(hwnd),
         // WM_CANCELMODE releases the window's capture (M9 Task 26, run r3
         // cap-disable-capture-trace).
         0x1F => {

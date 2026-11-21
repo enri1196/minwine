@@ -251,7 +251,10 @@ pub const MENU: u32 = 100;
 pub const GDI_TEXT: u32 = 101;
 /// `[selector, hwnd, bar, ...]`: scroll bars ([`scroll`] selectors, D395).
 pub const SCROLL: u32 = 102;
-pub const LAST: u32 = SCROLL;
+/// `[hwnd, set, value]`: the window's keyboard-cue UI state (UISF_* bits,
+/// D397); the old state; `set` 1 replaces it.
+pub const UI_STATE: u32 = 103;
+pub const LAST: u32 = UI_STATE;
 
 /// [`QUERY`] selectors.
 pub mod query {

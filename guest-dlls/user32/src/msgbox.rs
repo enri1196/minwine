@@ -1,0 +1,473 @@
+//! MessageBox (M9 Task 26, D371, D397): a modal `#32770` dialog from a
+//! template user32 builds, as Windows does (run r3 `box-*`): style
+//! 0x94c801c5 and extended style 0x10101 once created; its buttons first
+//! (MB_OK's one button is id 2 and answers IDOK), then the icon (static id
+//! 20) and the text (static id 0xFFFF, SS_NOPREFIX | SS_EDITCONTROL); laid
+//! out at WM_INITDIALOG in the message font; WM_CLOSE and Escape answer
+//! the Cancel button's id where there is one.
+
+use crate::proc::Buf;
+use crate::{call_e, ptr};
+use nt_types::window::{self as op, gdi_text as t};
+
+const WM_INITDIALOG: u32 = 0x110;
+const WM_COMMAND: u32 = 0x111;
+const WM_NEXTDLGCTL: u32 = 0x28;
+const WM_GETFONT: u32 = 0x31;
+const WM_HELP: u32 = 0x53;
+const DM_SETDEFID: u32 = 0x401;
+const STM_SETICON: u32 = 0x170;
+const DWLP_USER: i32 = 16;
+
+const MB_TYPEMASK: u32 = 0xF;
+const MB_ICONMASK: u32 = 0xF0;
+const MB_DEFMASK: u32 = 0xF00;
+const MB_USERICON: u32 = 0x80;
+const MB_SYSTEMMODAL: u32 = 0x1000;
+const MB_HELP: u32 = 0x4000;
+const MB_SETFOREGROUND: u32 = 0x1_0000;
+const MB_TOPMOST: u32 = 0x4_0000;
+const WS_EX_TOPMOST: u32 = 0x8;
+/// WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU | DS_ABSALIGN |
+/// DS_SETFONT | DS_MODALFRAME | DS_NOIDLEMSG; CreateDialog adds
+/// WS_CLIPSIBLINGS and DS_3DLOOK (run r3 box-style-* 0x94c801c5).
+const BOX_STYLE: u32 = 0x90C8_01C1;
+const DS_SETFOREGROUND: u32 = 0x200;
+const BUTTON_STYLE: u32 = 0x5001_0000;
+const WS_GROUP: u32 = 0x2_0000;
+const BS_DEFPUSHBUTTON: u32 = 1;
+const ICON_STYLE: u32 = 0x5002_0003;
+const TEXT_STYLE: u32 = 0x5002_2080;
+const ICON_ID: u16 = 20;
+const TEXT_ID: u16 = 0xFFFF;
+const IDCANCEL: u16 = 2;
+
+/// The buttons of an MB_* type: label and id.
+fn buttons(kind: u32) -> &'static [(&'static str, u16)] {
+    match kind {
+        1 => &[("OK", 1), ("Cancel", 2)],
+        2 => &[("&Abort", 3), ("&Retry", 4), ("&Ignore", 5)],
+        3 => &[("&Yes", 6), ("&No", 7), ("Cancel", 2)],
+        4 => &[("&Yes", 6), ("&No", 7)],
+        5 => &[("&Retry", 4), ("Cancel", 2)],
+        6 => &[("Cancel", 2), ("&Try Again", 10), ("&Continue", 11)],
+        // MB_OK: one button, id 2 (run r3 box-child-ok-command).
+        _ => &[("OK", 2)],
+    }
+}
+
+/// What the box procedure knows: the type, the owner, the icon, the help
+/// id and callback.
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+struct Box {
+    kind: u32,
+    owner: u64,
+    icon: u64,
+    help_id: u64,
+    callback: u64,
+}
+
+/// A template being written, by unit.
+struct Writer {
+    b: Buf,
+    n: usize,
+    cap: usize,
+}
+
+impl Writer {
+    fn w(&mut self, v: u16) {
+        if self.n < self.cap {
+            ptr::write_u16(self.b.0 + 2 * self.n as u64, v);
+            self.n += 1;
+        }
+    }
+    fn dw(&mut self, v: u32) {
+        self.w(v as u16);
+        self.w((v >> 16) as u16);
+    }
+    fn s(&mut self, t: &str) {
+        for c in t.encode_utf16() {
+            self.w(c);
+        }
+        self.w(0);
+    }
+    fn ws(&mut self, p: u64) {
+        if p != 0 {
+            let mut i = 0;
+            loop {
+                let c = ptr::read_u16(p + 2 * i);
+                if c == 0 {
+                    break;
+                }
+                self.w(c);
+                i += 1;
+            }
+        }
+        self.w(0);
+    }
+    fn align(&mut self) {
+        if self.n % 2 == 1 {
+            self.w(0);
+        }
+    }
+    fn item(&mut self, style: u32, id: u16, class: u16) {
+        self.align();
+        self.dw(style);
+        self.dw(0);
+        for _ in 0..4 {
+            self.w(0);
+        }
+        self.w(id);
+        self.w(0xFFFF);
+        self.w(class);
+    }
+}
+
+/// NONCLIENTMETRICSW's lfMessageFont (at 408 of 504 bytes): its height in
+/// points at the system DPI and its face; Segoe UI 9 if unanswered.
+fn message_font() -> (u16, [u16; 33]) {
+    let mut ncm = [0u8; 504];
+    ncm[..4].copy_from_slice(&504u32.to_le_bytes());
+    let mut face = [0u16; 33];
+    if crate::geometry::SystemParametersInfoW(0x29, 504, ptr::addr_of(&mut ncm), 0) != 0 {
+        let height = i32::from_le_bytes(ncm[408..412].try_into().expect("4"));
+        for (i, c) in face[..32].iter_mut().enumerate() {
+            *c = u16::from_le_bytes([ncm[436 + 2 * i], ncm[437 + 2 * i]]);
+        }
+        let dpi = crate::geometry::GetDpiForSystem().max(1) as i32;
+        if face[0] != 0 && height != 0 {
+            let points = controls::dialog::mul_div(height.abs(), 72, dpi);
+            return (points.clamp(1, 72) as u16, face);
+        }
+    }
+    for (i, c) in "Segoe UI".encode_utf16().enumerate() {
+        face[i] = c;
+    }
+    (9, face)
+}
+
+fn icon_of(kind: u32, inst: u64, user: u64) -> u64 {
+    let id = match kind & MB_ICONMASK {
+        0x10 => 32513,
+        0x20 => 32514,
+        0x30 => 32515,
+        0x40 => 32516,
+        MB_USERICON => return if user != 0 { crate::cursor::LoadIconW(inst, user) } else { 0 },
+        _ => return 0,
+    };
+    crate::cursor::LoadIconW(0, id)
+}
+
+/// The message box: its template, then DialogBoxIndirectParam; the button's
+/// id, with last error 0 (run r3 box-result-* 0).
+#[allow(clippy::too_many_arguments)]
+fn message_box(
+    owner: u64,
+    text: u64,
+    caption: u64,
+    kind: u32,
+    inst: u64,
+    user_icon: u64,
+    help: u64,
+    callback: u64,
+) -> i32 {
+    let list = buttons(kind & MB_TYPEMASK);
+    let with_help = kind & MB_HELP != 0;
+    let icon = icon_of(kind, inst, user_icon);
+    let text_len = if text != 0 { ptr::wcslen(text) } else { 0 };
+    let cap_len = if caption != 0 { ptr::wcslen(caption) } else { 5 };
+    let cap = 256 + text_len + cap_len;
+    let Some(b) = Buf::new(2 * cap as u64) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    let mut wr = Writer { b, n: 0, cap };
+    let mut style = BOX_STYLE;
+    if kind & MB_SETFOREGROUND != 0 {
+        style |= DS_SETFOREGROUND;
+    }
+    wr.dw(style);
+    wr.dw(if kind & (MB_TOPMOST | MB_SYSTEMMODAL) != 0 { WS_EX_TOPMOST } else { 0 });
+    let count = list.len() + usize::from(with_help) + usize::from(icon != 0) + 1;
+    wr.w(count as u16);
+    for _ in 0..4 {
+        wr.w(0);
+    }
+    wr.w(0);
+    wr.w(0);
+    if caption != 0 {
+        wr.ws(caption);
+    } else {
+        wr.s("Error");
+    }
+    // The message font: NONCLIENTMETRICS' lfMessageFont, in points.
+    let (points, face) = message_font();
+    wr.w(points);
+    wr.ws(ptr::addr_of(&mut face.clone()));
+    let default = (((kind & MB_DEFMASK) >> 8) as usize).min(list.len() + usize::from(with_help) - 1);
+    let mut all: [(&str, u16); 5] = [("", 0); 5];
+    for (i, b) in list.iter().enumerate() {
+        all[i] = *b;
+    }
+    let n = list.len() + usize::from(with_help);
+    if with_help {
+        all[list.len()] = ("Help", 9);
+    }
+    for (i, (label, id)) in all[..n].iter().enumerate() {
+        let mut s = BUTTON_STYLE;
+        if i == 0 {
+            s |= WS_GROUP;
+        }
+        if i == default {
+            s |= BS_DEFPUSHBUTTON;
+        }
+        wr.item(s, *id, 0x80);
+        wr.s(label);
+        wr.w(0);
+    }
+    if icon != 0 {
+        wr.item(ICON_STYLE, ICON_ID, 0x82);
+        wr.w(0);
+        wr.w(0);
+    }
+    wr.item(TEXT_STYLE, TEXT_ID, 0x82);
+    wr.ws(text);
+    wr.w(0);
+    let mut info = Box { kind, owner, icon, help_id: help, callback };
+    let p = box_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let r = crate::dialog::modal(inst, wr.b.0, owner, p as usize as u64, ptr::addr_of(&mut info), false);
+    ptr::set_last_error(0);
+    r as i32
+}
+
+/// Lay the box out: the text measured in the dialog font (word-wrapped at
+/// three fifths of the work area), the icon left of it, the buttons
+/// centred below; the box centred on its owner or the work area.
+fn layout(h: u64, b: &Box) {
+    let font = crate::SendMessageW(h, WM_GETFONT, 0, 0);
+    let text = crate::state::GetDlgItem(h, i32::from(TEXT_ID));
+    let mut work = [0i32; 4];
+    crate::geometry::SystemParametersInfoW(0x30, 0, ptr::addr_of(&mut work), 0);
+    let max_w = ((work[2] - work[0]) * 3 / 5).max(200);
+    let hdc = crate::GetDC(h);
+    let old = if font != 0 && hdc != 0 { crate::controls::select(hdc, font) } else { 0 };
+    let mut r = [0i32, 0, max_w, 0];
+    let len = crate::state::default_gettextlength(text, false);
+    let tb = Buf::new(2 * len + 2);
+    if let Some(tb) = &tb {
+        crate::state::default_gettext(text, len + 1, tb.0, false);
+        // DT_CALCRECT | DT_WORDBREAK | DT_EXPANDTABS | DT_NOPREFIX |
+        // DT_EDITCONTROL.
+        crate::draw::DrawTextW(hdc, tb.0, -1, ptr::addr_of(&mut r), 0x400 | 0x10 | 0x40 | 0x800 | 0x2000);
+    }
+    let mut tm = [0u8; 60];
+    let (ok, _) = call_e(op::GDI_TEXT, &[t::METRICS, hdc, ptr::addr_of(&mut tm), 0]);
+    let line = if ok != 0 { i32::from_le_bytes(tm[..4].try_into().expect("4")) } else { 16 };
+    // The widest button label.
+    let list = buttons(b.kind & MB_TYPEMASK);
+    let mut bw = 75;
+    for (label, _) in list {
+        let u: [u16; 16] = core::array::from_fn(|i| label.encode_utf16().nth(i).unwrap_or(0));
+        let n = label.encode_utf16().count();
+        let mut size = [0i32; 2];
+        call_e(op::GDI_TEXT, &[t::EXTENT, hdc, u.as_ptr() as u64, n as u64, u64::MAX, 0, 0, ptr::addr_of(&mut size)]);
+        bw = bw.max(size[0] + 24);
+    }
+    if old != 0 {
+        crate::controls::select(hdc, old);
+    }
+    if hdc != 0 {
+        crate::ReleaseDC(h, hdc);
+    }
+    let margin = 12;
+    let icon = if b.icon != 0 { 32 } else { 0 };
+    let (tw, th) = (r[2] - r[0], (r[3] - r[1]).max(line));
+    let content_h = th.max(icon);
+    let text_x = margin + if icon != 0 { icon + margin } else { 0 };
+    let text_y = margin + (content_h - th) / 2;
+    let n = list.len() + usize::from(b.kind & MB_HELP != 0);
+    let bh = line + 10;
+    let gap = 6;
+    let row_w = n as i32 * bw + (n as i32 - 1) * gap;
+    let client_w = (text_x + tw + margin).max(row_w + 2 * margin);
+    let row_y = margin + content_h + margin;
+    let client_h = row_y + bh + margin;
+    let place = |c: u64, x: i32, y: i32, w: i32, hh: i32| {
+        if c != 0 {
+            crate::geometry::set_window_pos(c, 0, x, y, w, hh, 0x14, 0);
+        }
+    };
+    if b.icon != 0 {
+        let ic = crate::state::GetDlgItem(h, i32::from(ICON_ID));
+        crate::SendMessageW(ic, STM_SETICON, b.icon, 0);
+        place(ic, margin, margin + (content_h - icon) / 2, icon, icon);
+    }
+    place(text, text_x, text_y, tw, th);
+    let mut x = (client_w - row_w) / 2;
+    let mut ids = [0u16; 5];
+    for (i, (_, id)) in list.iter().enumerate() {
+        ids[i] = *id;
+    }
+    if b.kind & MB_HELP != 0 {
+        ids[list.len()] = 9;
+    }
+    for id in &ids[..n] {
+        place(crate::state::GetDlgItem(h, i32::from(*id)), x, row_y, bw, bh);
+        x += bw + gap;
+    }
+    // The window around that client, centred.
+    let style = crate::GetWindowLongW(h, -16);
+    let ex = crate::GetWindowLongW(h, -20);
+    let mut wr = [0i32, 0, client_w, client_h];
+    crate::geometry::AdjustWindowRectEx(ptr::addr_of(&mut wr), style, 0, ex);
+    let (ww, wh) = (wr[2] - wr[0], wr[3] - wr[1]);
+    let mut area = work;
+    if b.owner != 0 && crate::state::IsWindowVisible(b.owner) != 0 {
+        crate::geometry::GetWindowRect(b.owner, ptr::addr_of(&mut area));
+    }
+    let x = (area[0] + (area[2] - area[0] - ww) / 2).max(work[0]);
+    let y = (area[1] + (area[3] - area[1] - wh) / 2).max(work[1]);
+    crate::geometry::set_window_pos(h, 0, x, y, ww, wh, 0x14, 0);
+}
+
+/// The box's dialog procedure.
+pub extern "system" fn box_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+    match m {
+        WM_INITDIALOG => {
+            crate::SetWindowLongPtrW(h, DWLP_USER, lp);
+            let b = read(lp);
+            layout(h, &b);
+            // The default button focused; the box's sound.
+            let list = buttons(b.kind & MB_TYPEMASK);
+            let n = list.len() + usize::from(b.kind & MB_HELP != 0);
+            let d = (((b.kind & MB_DEFMASK) >> 8) as usize).min(n - 1);
+            let id = if d < list.len() { list[d].1 } else { 9 };
+            let btn = crate::state::GetDlgItem(h, i32::from(id));
+            if btn != 0 {
+                crate::SendMessageW(h, DM_SETDEFID, u64::from(id), 0);
+                crate::SendMessageW(h, WM_NEXTDLGCTL, btn, 1);
+            }
+            if b.kind & MB_ICONMASK != 0 {
+                crate::cursor::MessageBeep(b.kind & MB_ICONMASK);
+            }
+            0
+        }
+        WM_COMMAND => {
+            let b = read(crate::GetWindowLongPtrW(h, DWLP_USER));
+            let id = (wp & 0xFFFF) as u16;
+            if id == 9 && b.kind & MB_HELP != 0 {
+                help(h, &b);
+                return 1;
+            }
+            // Only the box's own buttons end it: IDOK does nothing to an
+            // MB_OK box, whose button is id 2 (run r3
+            // box-alive-after-command-ok-command 1); MB_YESNO has no
+            // Cancel, so WM_CLOSE does nothing (box-alive-after-close-
+            // yesno-close-then-no 1).
+            let list = buttons(b.kind & MB_TYPEMASK);
+            if list.iter().any(|(_, i)| *i == id) {
+                let result = if b.kind & MB_TYPEMASK == 0 && id == IDCANCEL { 1 } else { i64::from(id) };
+                crate::dialog::EndDialog(h, result);
+            }
+            1
+        }
+        _ => 0,
+    }
+}
+
+fn read(p: u64) -> Box {
+    if p == 0 {
+        return Box::default();
+    }
+    Box {
+        kind: ptr::read_u32(p),
+        owner: ptr::read_u64(p + 8),
+        icon: ptr::read_u64(p + 16),
+        help_id: ptr::read_u64(p + 24),
+        callback: ptr::read_u64(p + 32),
+    }
+}
+
+/// The Help button: MSGBOXPARAMS' callback, else WM_HELP to the owner,
+/// with a HELPINFO for the box.
+fn help(h: u64, b: &Box) {
+    let mut hi = [0u8; 40];
+    hi[..4].copy_from_slice(&40u32.to_le_bytes());
+    hi[4..8].copy_from_slice(&1u32.to_le_bytes());
+    hi[16..24].copy_from_slice(&h.to_le_bytes());
+    hi[24..32].copy_from_slice(&b.help_id.to_le_bytes());
+    if b.callback != 0 {
+        ptr::call1(b.callback, ptr::addr_of(&mut hi));
+    } else if b.owner != 0 {
+        crate::SendMessageW(b.owner, WM_HELP, 0, ptr::addr_of(&mut hi));
+    }
+}
+
+// ------------------------------------------------------------ exports
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MessageBoxW(owner: u64, text: u64, caption: u64, kind: u32) -> i32 {
+    message_box(owner, text, caption, kind, 0, 0, 0, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MessageBoxExW(owner: u64, text: u64, caption: u64, kind: u32, _lang: u16) -> i32 {
+    message_box(owner, text, caption, kind, 0, 0, 0, 0)
+}
+
+fn wide(p: u64) -> Option<Buf> {
+    if p == 0 { None } else { crate::proc::a_to_w(p) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MessageBoxA(owner: u64, text: u64, caption: u64, kind: u32) -> i32 {
+    let (t, c) = (wide(text), wide(caption));
+    message_box(owner, t.as_ref().map_or(0, |b| b.0), c.as_ref().map_or(0, |b| b.0), kind, 0, 0, 0, 0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MessageBoxExA(owner: u64, text: u64, caption: u64, kind: u32, _lang: u16) -> i32 {
+    MessageBoxA(owner, text, caption, kind)
+}
+
+/// MessageBoxIndirect: MSGBOXPARAMS (80 bytes): an MB_USERICON from its
+/// module, its help id and callback.
+fn indirect(p: u64, ansi: bool) -> i32 {
+    if p == 0 || ptr::read_u32(p) != 80 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let owner = ptr::read_u64(p + 8);
+    let inst = ptr::read_u64(p + 16);
+    let (text, caption) = (ptr::read_u64(p + 24), ptr::read_u64(p + 32));
+    let kind = ptr::read_u32(p + 40);
+    let icon = ptr::read_u64(p + 48);
+    let help = ptr::read_u64(p + 56);
+    let callback = ptr::read_u64(p + 64);
+    if ansi {
+        let (t, c) = (wide(text), wide(caption));
+        let ic = if icon > 0xFFFF { wide(icon) } else { None };
+        return message_box(
+            owner,
+            t.as_ref().map_or(0, |b| b.0),
+            c.as_ref().map_or(0, |b| b.0),
+            kind,
+            inst,
+            ic.as_ref().map_or(icon, |b| b.0),
+            help,
+            callback,
+        );
+    }
+    message_box(owner, text, caption, kind, inst, icon, help, callback)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MessageBoxIndirectW(p: u64) -> i32 {
+    indirect(p, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MessageBoxIndirectA(p: u64) -> i32 {
+    indirect(p, true)
+}

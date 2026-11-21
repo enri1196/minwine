@@ -1504,7 +1504,12 @@ impl<H: Host> Runtime<H> {
                 w.visible = true;
                 w.style |= WS_VISIBLE;
                 native.show = Some(true);
-                native.activate = flags & SWP_NOACTIVATE == 0;
+                // A window already the foreground window (a dialog activated
+                // hidden by its WM_INITDIALOG focus, then shown with
+                // SW_SHOWNOACTIVATE) has the keyboard once shown: the
+                // compositor is asked to focus it (run r3
+                // box-foreground-*: box).
+                native.activate = flags & SWP_NOACTIVATE == 0 || input.foreground_window() == hwnd;
                 if !native.activate {
                     input.shown_quietly(hwnd, now);
                 } else if input.native {

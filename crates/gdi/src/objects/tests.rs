@@ -252,3 +252,41 @@ fn system_colour_brushes() {
     assert_eq!(g.sys_color_brush(5), w);
     assert_eq!(g.object_bytes(w, 16, true, false).unwrap().1[4..8], SYS_COLORS[5].to_le_bytes());
 }
+
+/// One 16 x 16 top-level frame for window DCs.
+struct OneFrame(std::cell::RefCell<Vec<u8>>);
+
+impl Frames for OneFrame {
+    fn frame(&self, _: u64, f: &mut dyn FnMut(&mut Surface) -> Result<Rect, Fault>) -> Option<Result<Rect, Fault>> {
+        let mut bits = self.0.borrow_mut();
+        let layout = Layout { width: 16, height: 16, stride: 64, top_down: true };
+        let mut s = Surface { layout, pixel: &Pixel::Rgb32, bits: &mut *bits };
+        Some(f(&mut s))
+    }
+}
+
+/// A blit from a memory DC into a child window's DC lands at the child's
+/// place in its top-level frame (D397: a dialog's icon was cut to the
+/// overlap of the child's rectangle with the frame's corner).
+#[test]
+fn a_blit_into_a_child_dc_lands_at_the_childs_origin() {
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let frame = OneFrame(std::cell::RefCell::new(vec![0; 16 * 16 * 4]));
+    let child = g.window_dc(0x4d57_0000_0002_0001, None, false, TID).unwrap();
+    g.set_place(child, 0x4d57_0000_0001_0001, (9, 6), None);
+    let mdc = g.create_compatible_dc(0, TID).unwrap();
+    let red = [0x00u8, 0x00, 0xFF, 0x00].repeat(4 * 4);
+    let b = g.create_bitmap(4, 4, 1, 32, Some(&red)).unwrap();
+    g.select(mdc, b).unwrap();
+    g.stretch_blt(&m, &frame, child, (0, 0, 4, 4), mdc, (0, 0, 4, 4), rop::SRCCOPY, false).unwrap();
+    g.stretch_blt(&m, &frame, child, (0, 0, 2, 2), mdc, (0, 0, 4, 4), rop::SRCCOPY, true).unwrap();
+    let bits = frame.0.borrow();
+    let px = |x: usize, y: usize| u32::from_le_bytes(bits[(y * 16 + x) * 4..][..4].try_into().unwrap()) & 0xFF_FFFF;
+    for y in 0..16 {
+        for x in 0..16 {
+            let inside = (9..13).contains(&x) && (6..10).contains(&y);
+            assert_eq!(px(x, y), if inside { 0xFF0000 } else { 0 }, "({x}, {y})");
+        }
+    }
+}

@@ -1097,7 +1097,12 @@ pub extern "system" fn listbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                     st.flags &= !(FOCUSED | CAPTURED);
                 }
                 save(h, &st);
-                redraw(h);
+                // Only a caret item's focus rectangle changes (run r3
+                // dlg-isdialogmessage-tab-trace-3: an empty list draws
+                // nothing).
+                if st.sel.caret >= 0 {
+                    redraw(h);
+                }
                 notify_if(h, &st, if m == WM_SETFOCUS { LBN_SETFOCUS } else { LBN_KILLFOCUS });
             }
             0

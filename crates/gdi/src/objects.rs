@@ -900,12 +900,19 @@ impl Gdi {
                 result.map(|_| ()).map_err(|_| err::INVALID_PARAMETER)
             }
             DcKind::Window(w) => {
+                let (ox, oy) = w.origin;
+                // The source is gathered in the DC's coordinates and drawn
+                // on the frame: it moves with the destination (a child's DC
+                // has its origin in its top-level frame).
                 let gathered = match src {
-                    Some(f) => Some(f(self, &Pixel::Rgb32, area).map_err(|_| err::INVALID_PARAMETER)?),
+                    Some(f) => {
+                        let mut g = f(self, &Pixel::Rgb32, area).map_err(|_| err::INVALID_PARAMETER)?;
+                        g.area = g.area.offset(ox, oy);
+                        Some(g)
+                    }
                     None => None,
                 };
                 let dcc = dc.clone();
-                let (ox, oy) = w.origin;
                 let target = if w.root != 0 { w.root } else { w.hwnd };
                 let res = frames.frame(target, &mut |s: &mut Surface| {
                     // In the DC's coordinates, then onto the frame.

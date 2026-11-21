@@ -976,7 +976,7 @@ Task 23 changed and added operations (see "M9 window messages").
 | 9 | GetMessageW | MSG out, HWND filter, min, max, 1 |
 | 10 | DispatchMessageW | MSG pointer (48 bytes) |
 | 11 | DefWindowProcW | HWND, message, wParam, lParam |
-| 12 | window long | HWND, signed index, write flag, value, width 4/8 |
+| 12 | window long | HWND, signed index, write flag, value, width 4/8 (extra bytes also 2/6, D397) |
 | 13 | class long query | HWND, signed index, 0, 0, width 4/8 |
 | 14 | TranslateMessage | MSG pointer |
 
@@ -2235,6 +2235,30 @@ realized by `crates/text` (cosmic-text) in the host.
   the popup.
 - user32 imports CompareStringW from kernelbase (the list boxes' order and
   searches).
+
+## M9 dialogs and message boxes (D397)
+
+- user32 registers the `#32770` system class: style 0x808, DLGWINDOWEXTRA
+  (30) extra bytes. DWLP_MSGRESULT is at 0, DWLP_DLGPROC at 8 and DWLP_USER
+  at 16; bytes 24 to 29 hold the dialog manager's private block, a 48-bit
+  heap address.
+- **op::LONG** (12) takes widths 2 (SetWindowWord) and 6 for extra bytes
+  (an index of 0 or more) besides 4 and 8. Other widths are 8.
+- **op::UI_STATE** (103), `[hwnd, set, value]`: the window's keyboard-cue
+  state, UISF_HIDEFOCUS 1, UISF_HIDEACCEL 2 and UISF_ACTIVE 4. It answers
+  the old value; `set` 1 replaces it with `value & 7`. DefWindowProc's
+  WM_CHANGEUISTATE, WM_UPDATEUISTATE and WM_QUERYUISTATE use it.
+- **Activation.** Activating a `#32770` window gives the focus to nothing:
+  the NT layer's plan has no focus step, and DefDlgProc's WM_ACTIVATE
+  restores its control's.
+- **The native focus.**
+  - A toplevel shown while it is the foreground window asks the
+    compositor for the focus, even under SWP_NOACTIVATE.
+  - A compositor focus on a window shown without activation is still the
+    compositor's own (D367), except on the window its thread already
+    holds as active: that gives the thread the foreground back.
+- MessageBox builds a DLGTEMPLATE in heap memory and runs it as a modal
+  dialog; no bridge operation is added.
 
 ## M9 timer follow-up calls (D345, D346)
 

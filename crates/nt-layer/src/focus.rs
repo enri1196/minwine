@@ -293,10 +293,15 @@ impl Input {
             }
         }
         let mut focus = 0;
+        // A dialog (system class #32770) takes no focus itself: DefDlgProc
+        // handles WM_ACTIVATE and restores its control's (M9 Task 26, D397;
+        // run r3 dlg-modeless-create-trace: the focus goes from the owner
+        // to the dialog's control).
+        let dialog = new != 0 && Self::is_dialog(w, new);
         if new != 0 {
             out.push(send(new, WM_NCACTIVATE, u64::from(fg), old));
             out.push(send(new, WM_ACTIVATE, WA_ACTIVE | flag(new), old));
-            if flag(new) == 0 {
+            if flag(new) == 0 && !dialog {
                 focus = new;
             }
             // The owner remembers its popup (GetLastActivePopup).
@@ -306,11 +311,22 @@ impl Input {
                 o.last_popup = new;
             }
         }
+        if dialog {
+            let s = self.st(sid);
+            s.active = new;
+            s.generation += 1;
+            return;
+        }
         Self::focus_steps(w, st.focus, focus, out);
         let s = self.st(sid);
         s.active = new;
         s.focus = focus;
         s.generation += 1;
+    }
+
+    /// A window of the dialog class `#32770` (user32's system class).
+    fn is_dialog(w: &Windows, hwnd: u64) -> bool {
+        w.get(hwnd).ok().and_then(|x| w.class(x.class).ok()).is_some_and(|c| c.system && c.name == "#32770")
     }
 
     /// The foreground leaves state `sid`: its active window is deactivated

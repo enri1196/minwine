@@ -10,10 +10,13 @@
 //!   and scrolling;
 //! - [`scroll`]: scroll bars (D395): range, page and position, when a
 //!   window's bar shows, and the parts' layout and hit testing;
-//! - [`listbox`]: the ListBox control's index logic (D396).
+//! - [`listbox`]: the ListBox control's index logic (D396);
+//! - [`dialog`]: dialog templates, dialog units, the tab and group order
+//!   and GetDlgItemInt's number (D397).
 
 #![no_std]
 
+pub mod dialog;
 pub mod edit;
 pub mod listbox;
 pub mod scroll;

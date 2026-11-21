@@ -25,8 +25,10 @@ CharToOemBuffW
 CharToOemW
 CharUpperBuffW
 CharUpperW
+CheckDlgButton
 CheckMenuItem
 CheckMenuRadioItem
+CheckRadioButton
 ChildWindowFromPoint
 ChildWindowFromPointEx
 ClientToScreen
@@ -36,6 +38,10 @@ CopyRect
 CountClipboardFormats
 CreateCaret
 CreateCursor
+CreateDialogIndirectParamA
+CreateDialogIndirectParamW
+CreateDialogParamA
+CreateDialogParamW
 CreateIcon
 CreateIconFromResource
 CreateIconFromResourceEx
@@ -44,6 +50,8 @@ CreateMenu
 CreatePopupMenu
 CreateWindowExA
 CreateWindowExW
+DefDlgProcA
+DefDlgProcW
 DefWindowProcA
 DefWindowProcW
 DeferWindowPos
@@ -53,6 +61,10 @@ DestroyCursor
 DestroyIcon
 DestroyMenu
 DestroyWindow
+DialogBoxIndirectParamA
+DialogBoxIndirectParamW
+DialogBoxParamA
+DialogBoxParamW
 DispatchMessageA
 DispatchMessageW
 DrawEdge
@@ -69,6 +81,7 @@ EnableNonClientDpiScaling
 EnableScrollBar
 EnableWindow
 EndDeferWindowPos
+EndDialog
 EndMenu
 EndPaint
 EnumChildWindows
@@ -116,8 +129,12 @@ GetComboBoxInfo
 GetCursor
 GetDC
 GetDesktopWindow
+GetDialogBaseUnits
 GetDlgCtrlID
 GetDlgItem
+GetDlgItemInt
+GetDlgItemTextA
+GetDlgItemTextW
 GetDpiForSystem
 GetDpiForWindow
 GetDpiFromDpiAwarenessContext
@@ -143,6 +160,8 @@ GetMessageTime
 GetMessageW
 GetMonitorInfoA
 GetMonitorInfoW
+GetNextDlgGroupItem
+GetNextDlgTabItem
 GetOpenClipboardWindow
 GetParent
 GetPropA
@@ -191,6 +210,9 @@ IsCharLowerW
 IsCharUpperW
 IsChild
 IsClipboardFormatAvailable
+IsDialogMessageA
+IsDialogMessageW
+IsDlgButtonChecked
 IsIconic
 IsMenu
 IsProcessDPIAware
@@ -217,8 +239,15 @@ LoadStringW
 LockSetForegroundWindow
 LookupIconIdFromDirectory
 LookupIconIdFromDirectoryEx
+MapDialogRect
 MapWindowPoints
 MessageBeep
+MessageBoxA
+MessageBoxExA
+MessageBoxExW
+MessageBoxIndirectA
+MessageBoxIndirectW
+MessageBoxW
 ModifyMenuA
 ModifyMenuW
 MonitorFromPoint
@@ -259,6 +288,8 @@ ReplyMessage
 ScreenToClient
 ScrollWindow
 ScrollWindowEx
+SendDlgItemMessageA
+SendDlgItemMessageW
 SendMessageA
 SendMessageCallbackA
 SendMessageCallbackW
@@ -277,6 +308,9 @@ SetClassLongW
 SetClipboardData
 SetClipboardViewer
 SetCursor
+SetDlgItemInt
+SetDlgItemTextA
+SetDlgItemTextW
 SetFocus
 SetForegroundWindow
 SetMenu

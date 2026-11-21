@@ -549,11 +549,15 @@ fn create(h: u64, cs: u64) -> bool {
     }
     crate::SetWindowLongPtrW(h, 0, b);
     let style = style_of(h);
-    // The scroll bars are the list's: the combo box keeps none.
+    // The scroll bars are the list's: the combo box keeps none; a list of
+    // strings says CBS_HASSTRINGS (run r3 dlg-item-CB style 0x50010203).
     let scroll = style & (WS_VSCROLL | WS_HSCROLL);
-    if scroll != 0 {
-        let v = u64::from(style & !scroll);
-        let _ = call_e(op::LONG, &[h, (-16i64) as u64, 1, v, 4, 0]);
+    let mut own = style & !scroll;
+    if style & (CBS_OWNERDRAWFIXED | CBS_OWNERDRAWVARIABLE) == 0 {
+        own |= CBS_HASSTRINGS;
+    }
+    if own != style {
+        let _ = call_e(op::LONG, &[h, (-16i64) as u64, 1, u64::from(own), 4, 0]);
     }
     let mut st = State { scroll, sel_at_drop: -1, ..State::default() };
     st.face = face_height(h, 0);
@@ -725,7 +729,11 @@ fn child_command(h: u64, wp: u64, lp: u64) {
                 notify(h, CBN_SETFOCUS);
             }
             0x200 => {
-                close_up(h, false);
+                if st.flags & DROPPED != 0 {
+                    close_up(h, false);
+                } else {
+                    notify(h, CBN_SELENDCANCEL);
+                }
                 if let Some(mut st) = load(h) {
                     st.flags &= !FOCUSED;
                     save(h, &st);
@@ -876,10 +884,16 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             }
             0
         }
+        // CBN_SELENDCANCEL even with nothing dropped, the face drawn, then
+        // CBN_KILLFOCUS (run r3 dlg-isdialogmessage-escape-trace).
         WM_KILLFOCUS => {
             let Some(mut st) = load(h) else { return 0 };
             if st.edit == 0 {
-                close_up(h, false);
+                if st.flags & DROPPED != 0 {
+                    close_up(h, false);
+                } else {
+                    notify(h, CBN_SELENDCANCEL);
+                }
                 st = load(h).unwrap_or(st);
                 st.flags &= !FOCUSED;
                 save(h, &st);

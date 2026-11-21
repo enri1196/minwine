@@ -380,3 +380,25 @@ fn the_caret_is_drawn_and_erased_exactly() {
     assert!(x.input.caret_invert(T, 0, 0).is_some_and(|c| !c.drawn), "erased when hidden");
     assert_eq!(x.input.caret_invert(T, 1, 0), None, "a hidden caret does not blink");
 }
+
+/// dlg-modeless-create-trace (D397): a dialog's activation has no focus
+/// step; the owner keeps the focus until DefDlgProc's WM_ACTIVATE moves it
+/// to the dialog's control (A.killfocus:Ed follows D.act).
+#[test]
+fn a_dialog_activation_takes_no_focus_step() {
+    let mut x = World::new();
+    let dialog = Class { name: "#32770".into(), system: true, ..class() };
+    let atom = x.w.register(dialog).unwrap();
+    let a = x.window("A", T, true);
+    let p = x.input.pos_activate(&mut x.w, a, true);
+    x.run(p);
+    let d = x.w.reserve(atom, CallCtx { pid: 1, tid: T }, 0x00CF_0000, 0, 0, 100, 100).unwrap();
+    let dw = x.w.get_mut(d).unwrap();
+    dw.phase = Phase::Live;
+    dw.visible = true;
+    dw.style |= WS_VISIBLE;
+    x.names.push((d, "D"));
+    let p = x.input.pos_activate(&mut x.w, d, true);
+    assert_eq!(x.run(p), "A.ncact:0,D A.act:0,0,D D.ztop D.ncact:1,A D.act:1,0,A");
+    assert_eq!(x.state(T), "active=D focus=A fg=D capture=0");
+}

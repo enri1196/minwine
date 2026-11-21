@@ -113,6 +113,7 @@ const ES_NOHIDESEL: u32 = 0x100;
 const ES_OEMCONVERT: u32 = 0x400;
 const ES_READONLY: u32 = 0x800;
 const ES_NUMBER: u32 = 0x2000;
+const ES_WANTRETURN: u32 = 0x1000;
 const WS_HSCROLL: u32 = 0x0010_0000;
 const WS_VSCROLL: u32 = 0x0020_0000;
 const WS_DISABLED: u32 = 0x0800_0000;
@@ -714,15 +715,14 @@ fn redraw(c: &Ctl) {
         return;
     }
     let Some(dc) = Dc::get(c.h, c.st.font) else { return };
-    if c.focused() {
-        crate::cursor::HideCaret(c.h);
-    }
+    // The caret hidden meanwhile, as Windows' edit hides it: a control
+    // without it leaves ERROR_ACCESS_DENIED (run r3
+    // dlg-isdialogmessage-char 1 5, D395).
+    crate::cursor::HideCaret(c.h);
     let brush = c.ctlcolor(dc.hdc);
     draw_text(c, dc.hdc, brush);
     drop(dc);
-    if c.focused() {
-        crate::cursor::ShowCaret(c.h);
-    }
+    crate::cursor::ShowCaret(c.h);
 }
 
 /// WM_PAINT: the parent is asked twice, for the background and for the
@@ -1369,9 +1369,12 @@ fn kill_focus(h: u64) {
     crate::cursor::DestroyCaret();
     // A selection shown only while focused goes (no drawing for an empty
     // one: run r3 ctl-edit-killfocus-trace).
+    // A selection shown only while focused is painted away later (run r3
+    // dlg-isdialogmessage-tab-trace-0: the edit's WM_PAINT after the
+    // focus moved, D397).
     let (s, en) = c.st.sel();
     if s != en && c.style & ES_NOHIDESEL == 0 {
-        redraw(&c);
+        invalidate(h, false);
     }
     notify_parent(h, EN_KILLFOCUS);
 }
@@ -1604,18 +1607,37 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             }
             crate::DefWindowProcW(h, m, wp, lp)
         }
-        WM_CREATE => 0,
+        // Created with text: EN_UPDATE and EN_CHANGE (run r3
+        // dlg-modeless-create-trace: a dialog's edits with text, D397).
+        WM_CREATE => {
+            if let Some(c) = Ctl::get(h)
+                && c.st.len > 0
+                && !c.multi()
+            {
+                notify_parent(h, EN_UPDATE);
+                notify_parent(h, EN_CHANGE);
+            }
+            0
+        }
         WM_NCDESTROY => {
             destroy(h);
             crate::DefWindowProcW(h, m, wp, lp)
         }
         _ if load(h).is_none() => crate::DefWindowProcW(h, m, wp, lp),
+        // A multi-line control leaves Escape, and Enter without
+        // ES_WANTRETURN, to its dialog (D397).
         WM_GETDLGCODE => {
-            if style_of(h) & ES_MULTILINE != 0 {
-                DLGC_MULTI
-            } else {
-                DLGC_SINGLE
+            let style = style_of(h);
+            if style & ES_MULTILINE == 0 {
+                return DLGC_SINGLE;
             }
+            if lp != 0 && ptr::read_u32(lp + 8) == WM_KEYDOWN {
+                let vk = ptr::read_u64(lp + 16);
+                if vk == 0x1B || (vk == 0x0D && style & ES_WANTRETURN == 0) {
+                    return DLGC_SINGLE;
+                }
+            }
+            DLGC_MULTI
         }
         WM_PAINT => {
             paint(h);

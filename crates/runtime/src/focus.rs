@@ -44,6 +44,15 @@ impl<H: Host> Runtime<H> {
             op::CLIPBOARD => Some(self.clipboard_op(a)),
             op::MENU => Some(self.menu_op(a)),
             op::SCROLL => Some(self.scroll_op(a)),
+            op::UI_STATE => Some((|| {
+                let mut ui = lock(&self.windows);
+                let w = ui.windows.get_mut(a[0]).map_err(|_| 1400u32)?;
+                let old = w.ui_state;
+                if a[1] != 0 {
+                    w.ui_state = a[2] as u32 & 7;
+                }
+                Ok(u64::from(old))
+            })()),
             _ => None,
         }
     }

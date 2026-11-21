@@ -109,6 +109,7 @@ pub(crate) fn register(instance: u64) {
     crate::scroll::register(instance);
     crate::listbox::register(instance);
     crate::combo::register(instance);
+    crate::dialog::register(instance);
 }
 
 pub(crate) fn send(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
@@ -164,6 +165,11 @@ pub(crate) fn notify_parent(h: u64, code: u32) {
 }
 
 // ------------------------------------------------------------ Button
+
+/// UISF_HIDEFOCUS: the keyboard has not been used in the dialog (D397).
+fn hides_focus(h: u64) -> bool {
+    crate::dialog::query_ui_state(h) & 1 != 0
+}
 
 fn kind(style: u32) -> u32 {
     style & 0xF
@@ -296,7 +302,7 @@ fn paint_button(h: u64, hdc: u64) {
             );
             let mut tr = Rc { l: r.l + size + 4, ..r };
             draw_text(hdc, tp, tn, &mut tr, 0x24);
-            if st & BST_FOCUS != 0 && tn > 0 {
+            if st & BST_FOCUS != 0 && tn > 0 && !hides_focus(h) {
                 let mut fr = Rc { l: r.l + size + 4, ..r };
                 draw_text(hdc, tp, tn, &mut fr, 0x424);
                 let h2 = fr.b - fr.t;
@@ -323,7 +329,7 @@ fn paint_button(h: u64, hdc: u64) {
             let off = if pushed != 0 { 1 } else { 0 };
             let mut tr = Rc { l: face.l + off, t: face.t + off, r: face.r + off, b: face.b + off };
             draw_text(hdc, tp, tn, &mut tr, 0x25);
-            if st & BST_FOCUS != 0 {
+            if st & BST_FOCUS != 0 && !hides_focus(h) {
                 let mut f = Rc { l: face.l + 3, t: face.t + 3, r: face.r - 3, b: face.b - 3 }.bytes();
                 crate::draw::DrawFocusRect(hdc, ptr::addr_of(&mut f));
             }
@@ -491,6 +497,26 @@ pub extern "system" fn button_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             if style_of(h) & BS_NOTIFY != 0 {
                 notify_parent(h, 6);
             }
+            // An unchecked radio button focused from the keyboard tells
+            // BN_CLICKED (run r3 dlg-isdialogmessage-tab-trace-2:
+            // cmd:204,0,R1; D397).
+            let st = state(h);
+            if matches!(kind(style_of(h)), BS_RADIOBUTTON | BS_AUTORADIOBUTTON)
+                && st & DOWN == 0
+                && st & (BST_CHECKED | BST_INDETERMINATE) == 0
+            {
+                notify_parent(h, 0);
+            }
+            0
+        }
+        // The keyboard cues changed: drawn again, twice (run r3
+        // dlg-isdialogmessage-tab-trace-0, D397).
+        0x128 => {
+            let before = crate::dialog::query_ui_state(h);
+            crate::DefWindowProcW(h, m, wp, lp);
+            if (before ^ crate::dialog::query_ui_state(h)) & 3 != 0 {
+                repaint(h, 2, paint_button);
+            }
             0
         }
         WM_KILLFOCUS => {
@@ -514,9 +540,11 @@ pub extern "system" fn button_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             if kind(style_of(h)) == BS_GROUPBOX {
                 return 0;
             }
+            // Down before the focus: a click's focus is not the
+            // keyboard's (no BN_CLICKED from WM_SETFOCUS).
+            set_state(h, state(h) | DOWN);
             crate::focus::SetFocus(h);
             crate::focus::SetCapture(h);
-            set_state(h, state(h) | DOWN);
             send(h, BM_SETSTATE, 1, 0);
             0
         }

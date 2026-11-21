@@ -426,3 +426,130 @@ mod list_boxes {
         assert_eq!(key_target(0, 0x41, 5, 3), None);
     }
 }
+
+mod dialogs {
+    use super::std::vec::Vec;
+    use crate::dialog::*;
+
+    /// The probe's template (m9_focus_probe.c build_template).
+    fn probe_template() -> Vec<u16> {
+        let mut t: Vec<u16> = Vec::new();
+        let dw = |t: &mut Vec<u16>, v: u32| {
+            t.push(v as u16);
+            t.push((v >> 16) as u16);
+        };
+        let s = |t: &mut Vec<u16>, x: &str| {
+            t.extend(x.encode_utf16());
+            t.push(0);
+        };
+        dw(&mut t, 0x80C8_00C0);
+        dw(&mut t, 0);
+        t.extend([11, 10, 10, 220, 130, 0, 0]);
+        s(&mut t, "Probe Dialog");
+        t.push(8);
+        s(&mut t, "MS Shell Dlg");
+        let items: [(u32, [i16; 4], u16, u16, &str); 11] = [
+            (0x5000_0000, [7, 7, 40, 8], 200, 0x82, "&Name:"),
+            (0x5081_0080, [50, 5, 100, 12], 201, 0x81, "abc"),
+            (0x5081_0080, [50, 20, 40, 12], 202, 0x81, "17"),
+            (0x5001_0003, [7, 36, 60, 10], 203, 0x80, "Check"),
+            (0x5003_0009, [7, 50, 40, 10], 204, 0x80, "R1"),
+            (0x5000_0009, [50, 50, 40, 10], 205, 0x80, "R2"),
+            (0x50A3_0003, [110, 36, 60, 40], 206, 0x83, ""),
+            (0x5021_0003, [7, 80, 80, 60], 207, 0x85, ""),
+            (0x5000_0000, [100, 82, 60, 10], 208, 0x84, ""),
+            (0x5003_0001, [40, 108, 50, 14], 1, 0x80, "OK"),
+            (0x5001_0000, [110, 108, 50, 14], 2, 0x80, "Cancel"),
+        ];
+        for (style, r, id, atom, text) in items {
+            if t.len() % 2 == 1 {
+                t.push(0);
+            }
+            dw(&mut t, style);
+            dw(&mut t, 0);
+            t.extend(r.map(|v| v as u16));
+            t.push(id);
+            t.extend([0xFFFF, atom]);
+            s(&mut t, text);
+            t.push(0);
+        }
+        t
+    }
+
+    #[test]
+    fn the_probes_template_reads_as_r3_shows() {
+        let t = probe_template();
+        let h = header(t.as_slice());
+        assert!(!h.ex);
+        assert_eq!((h.count, h.cx, h.cy), (11, 220, 130));
+        let f = h.font.unwrap();
+        assert_eq!((f.points, f.weight), (8, 400), "dlg-font-weight 400");
+        let mut at = h.items;
+        let mut ids = Vec::new();
+        for _ in 0..h.count {
+            let it = item(t.as_slice(), false, at);
+            ids.push(it.id);
+            if it.id == 201 {
+                assert_eq!(it.class, Name::Ordinal(0x81));
+                assert_eq!(class_name(0x81), Some("Edit"));
+                assert!(matches!(it.title, Name::Text { len: 3, .. }));
+            }
+            at = it.next;
+        }
+        assert_eq!(ids, [200, 201, 202, 203, 204, 205, 206, 207, 208, 1, 2]);
+    }
+
+    #[test]
+    fn dialog_units_follow_r3() {
+        // Base units 6 by 13 (dlg-mapdialogrect-4-8 6,13).
+        let r = |v: [i32; 4]| {
+            [to_pixels(v[0], 6, true), to_pixels(v[1], 13, false), to_pixels(v[2], 6, true), to_pixels(v[3], 13, false)]
+        };
+        assert_eq!(r([4, 8, 4, 8]), [6, 13, 6, 13]);
+        assert_eq!(r([7, 7, 47, 15]), [11, 11, 71, 24], "dlg-item-Lbl");
+        assert_eq!(r([50, 5, 150, 17]), [75, 8, 225, 28], "dlg-item-Ed");
+        assert_eq!(r([0, 0, 220, 130]), [0, 0, 330, 211], "dlg-client");
+        assert_eq!(mul_div(-7, 6, 4), -11);
+        assert_eq!(base_x(312), 6);
+    }
+
+    #[test]
+    fn tab_and_group_order_follow_r3() {
+        let c = |style: u32| Ctl { style, usable: true };
+        let ctls = [
+            c(0),
+            c(WS_TABSTOP),
+            c(WS_TABSTOP),
+            c(WS_TABSTOP),
+            c(WS_TABSTOP | WS_GROUP),
+            c(0),
+            c(WS_TABSTOP | WS_GROUP),
+            c(WS_TABSTOP),
+            c(0),
+            c(WS_TABSTOP | WS_GROUP),
+            c(WS_TABSTOP),
+        ];
+        assert_eq!(next_tab(&ctls, None, false), Some(1), "dlg-nexttab-from-null Ed");
+        assert_eq!(next_tab(&ctls, Some(1), false), Some(2), "-from-ed Num");
+        assert_eq!(next_tab(&ctls, Some(1), true), Some(10), "-prev-from-ed Cancel");
+        assert_eq!(next_tab(&ctls, Some(10), false), Some(1), "-from-cancel Ed");
+        assert_eq!(next_group(&ctls, 4, false), 5, "dlg-nextgroup-from-r1 R2");
+        assert_eq!(next_group(&ctls, 5, false), 4, "-from-r2 R1");
+        assert_eq!(next_group(&ctls, 4, true), 5, "-prev-from-r1 R2");
+        let mut off = ctls;
+        off[2].usable = false;
+        assert_eq!(next_tab(&off, Some(1), false), Some(3), "a disabled control is skipped");
+    }
+
+    #[test]
+    fn item_numbers_follow_r3() {
+        let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        assert_eq!(item_int(&w("17"), true), (17, true));
+        assert_eq!(item_int(&w("-5"), true), (4294967291, true));
+        assert_eq!(item_int(&w("-5"), false), (0, false));
+        assert_eq!(item_int(&w(" 12a"), true), (12, false));
+        assert_eq!(item_int(&w("99999999999"), true), (0, false));
+        assert_eq!(item_int(&w(""), true), (0, false));
+        assert_eq!(item_int(&w("4294967295"), false), (u32::MAX, true));
+    }
+}

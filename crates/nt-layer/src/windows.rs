@@ -178,6 +178,9 @@ pub struct Window {
     /// The scroll bars (D395): SB_HORZ, SB_VERT and a scroll bar control's
     /// own; none until a window shows one or sets one.
     pub scroll: Option<controls::scroll::Bars>,
+    /// The keyboard-cue UI state (UISF_HIDEFOCUS, UISF_HIDEACCEL,
+    /// UISF_ACTIVE; D397).
+    pub ui_state: u32,
 }
 
 /// A window's show state.
@@ -601,6 +604,7 @@ impl Windows {
             icon_small: 0,
             icon_made: 0,
             scroll: None,
+            ui_state: 0,
         };
         let i = self
             .windows
