@@ -6,7 +6,7 @@
 # the line of the same name native probe run r3 printed
 # (docs/m9-evidence/task26-focus-probe-r3-windows), under the stated rules:
 # the differences the decisions keep (SKIP), class atoms (ATOM), handles
-# (HANDLEV), r3's console as the foreground (FG, FGNC, NOACT), an unexplained
+# (HANDLEV), r3's console as the foreground (FG, FGNC, NOACT), two threads' interleaving (PERWIN), an unexplained
 # SWP_NOZORDER (NOZ), registered clipboard formats (CFMT), either comctl32
 # layout (EITHER) and the modal dialog's own part (PREFIX); traces leave out
 # the shell's, the desktop window manager's and the theme's messages. On a

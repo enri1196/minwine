@@ -47,7 +47,10 @@
 //   - EITHER: either comctl32 version's image layout (the probe's version 6
 //     pass gets version 5, D372);
 //   - PREFIX: the modal dialog's trace up to its hide (the dialog
-//     manager's part; its end is D379's owner chain).
+//     manager's part; its end is D379's owner chain);
+//   - PERWIN: a trace of two threads' windows, each window's messages in
+//     their order: how the threads interleave varies between native runs
+//     (thr-setforeground-a-trace in r3 and in the fixture's native run).
 // - NOISE: on a live desktop the compositor can take the focus or give it
 //   to another of the process's windows while a trace runs (another
 //   client, a locked screen). A trace whose difference is only activation
@@ -77,6 +80,7 @@
 #define CFMT 8
 #define EITHER 9
 #define PREFIX 10
+#define PERWIN 11
 
 // A key ending in '-' is a prefix; any other is the whole key.
 static const struct {
@@ -136,6 +140,7 @@ static const struct {
     {"own-activate-popup-trace", FGNC},
     {"dlg-modeless-create-trace", FGNC},
     {"thr-setforeground-other-trace", NOACT},
+    {"thr-", PERWIN},
     {"menu-destroy-window-trace", NOACT},
     {"ctl-destroy-parent-trace", NOACT},
     {"act-show-noactivate-style-trace", NOZ},
@@ -380,6 +385,36 @@ static int foreign(const Items *a) {
     return 0;
 }
 
+/// Window `who`'s items of `a`, in order, are `b`'s.
+static int same_window(const Items *a, const Items *b, const char *who, unsigned wn) {
+    unsigned i = 0, j = 0;
+    for (;;) {
+        while (i < a->n && !(a->len[i] > wn && same_n(a->item[i], wn, who, wn) && a->item[i][wn] == '.'))
+            i++;
+        while (j < b->n && !(b->len[j] > wn && same_n(b->item[j], wn, who, wn) && b->item[j][wn] == '.'))
+            j++;
+        if (i >= a->n || j >= b->n)
+            return i >= a->n && j >= b->n;
+        if (!same_n(a->item[i], a->len[i], b->item[j], b->len[j]))
+            return 0;
+        i++, j++;
+    }
+}
+
+/// Every window's items in their order, the windows' interleaving free.
+static int same_per_window(const Items *a, const Items *b) {
+    if (a->n != b->n)
+        return 0;
+    for (unsigned k = 0; k < b->n; k++) {
+        unsigned wn = 0;
+        while (wn < b->len[k] && b->item[k][wn] != '.')
+            wn++;
+        if (!same_window(a, b, b->item[k], wn))
+            return 0;
+    }
+    return 1;
+}
+
 /// 0 equal, 1 different, 2 noise; after noise in the family, every
 /// difference is noise (the state has moved on).
 static int compare_trace(const char *g, unsigned gn, const char *w, unsigned wn, int rule) {
@@ -408,6 +443,8 @@ static int compare_trace(const char *g, unsigned gn, const char *w, unsigned wn,
         n = cut;
     }
     if (n == wa.n && ga.n == wa.n && same_items(&ga, &wa, n))
+        return 0;
+    if (rule == PERWIN && n == wa.n && same_per_window(&ga, &wa))
         return 0;
     if (n < wa.n && ga.n >= n && same_items(&ga, &wa, n))
         return 0;
