@@ -80,6 +80,14 @@ Use `--system32 DIR` to select development DLLs explicitly. `--work-dir DIR`
 keeps its C:\work mapping and selects that as the initial directory;
 `--keep` is a deprecated no-op because prefixes always persist. Guest
 environment defaults follow the prefix; `--env K=V` still overrides them.
+
+A program's windows carry an app id for the desktop (taskbar grouping,
+icon): `minwine.<exe name>` unless `--app-id ID` names one (D375, D400).
+`minwine desktop-entry [--prefix DIR] [--app-id ID] [--output FILE] app.exe`
+prints a `.desktop` file that runs the program through minwine with that
+id, or writes it to FILE with the program's icon beside it as `ID.png`.
+Nothing is installed: copying the file to `~/.local/share/applications` is
+yours to do.
 Sharing checks recognize C:/Z:/symlink and hard-link aliases. Share modes,
 delete-on-close and byte-range locks coordinate across minwine processes in
 one prefix, independent launches included, through `<prefix>/share-catalog`

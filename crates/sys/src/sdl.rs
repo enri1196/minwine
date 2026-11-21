@@ -515,6 +515,72 @@ impl Owner {
         Ok(v)
     }
 
+    /// The process's app identity (M9 Task 26, D375): SDL reads the app id
+    /// when it makes each toplevel, so this comes before the first window;
+    /// the name and version are SDL's app metadata.
+    pub fn set_identity(&mut self, app_id: &str, name: &str, version: &str) -> Result<(), String> {
+        let c = |s: &str| std::ffi::CString::new(s.replace('\0', "")).map_err(|_| "NUL in identity".to_string());
+        let (id, name, version) = (c(app_id)?, c(name)?, c(version)?);
+        // SAFETY: valid C strings, copied by SDL before the calls return;
+        // current original-main owner.
+        let ok = unsafe { SDL_SetHint(sdl3_sys::hints::SDL_HINT_APP_ID, id.as_ptr()) }
+            && unsafe {
+                sdl3_sys::init::SDL_SetAppMetadata(
+                    name.as_ptr(),
+                    if version.is_empty() { std::ptr::null() } else { version.as_ptr() },
+                    id.as_ptr(),
+                )
+            };
+        if ok { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Window `id`'s icon (D375): `images` as (width, height, ARGB pixels
+    /// top-down, 0xAARRGGBB little-endian), the smallest first; the others
+    /// are SDL's alternate images for higher scales. SDL keeps a copy and
+    /// gives it to the toplevel when it is shown; without the compositor's
+    /// `xdg-toplevel-icon-v1` it fails with an error naming the protocol.
+    pub fn set_window_icon(&mut self, id: u64, images: &[(i32, i32, Vec<u8>)]) -> Result<(), String> {
+        use sdl3_sys::surface as sf;
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        let mut pixels: Vec<Vec<u8>> = Vec::new();
+        let mut surfaces = Vec::new();
+        for (w, h, argb) in images {
+            if *w <= 0 || *h <= 0 || argb.len() < (4 * w * h) as usize {
+                continue;
+            }
+            pixels.push(argb.clone());
+            let buf = pixels.last_mut().expect("pushed");
+            // SAFETY: `buf` outlives the surface, destroyed below before
+            // `pixels` drops; SDL copies the icon when it is set.
+            let s = unsafe {
+                sf::SDL_CreateSurfaceFrom(
+                    *w,
+                    *h,
+                    sdl3_sys::pixels::SDL_PIXELFORMAT_ARGB8888,
+                    buf.as_mut_ptr().cast(),
+                    4 * w,
+                )
+            };
+            if !s.is_null() {
+                surfaces.push(s);
+            }
+        }
+        let Some(&main) = surfaces.first() else { return Err("no icon image".into()) };
+        for &alt in &surfaces[1..] {
+            // SAFETY: live surfaces this call made; SDL takes a reference.
+            unsafe { sf::SDL_AddSurfaceAlternateImage(main, alt) };
+        }
+        // SAFETY: live SDL window and surface, current original-main owner.
+        let ok = unsafe { sdl3_sys::video::SDL_SetWindowIcon(p, main) };
+        let err = if ok { None } else { Some(last_error()) };
+        for s in surfaces {
+            // SAFETY: surfaces this call made, no longer used here.
+            unsafe { sf::SDL_DestroySurface(s) };
+        }
+        drop(pixels);
+        err.map_or(Ok(()), Err)
+    }
+
     /// Window `id`'s title (a window's text, D344); text after a NUL is
     /// left out.
     pub fn set_title(&mut self, id: u64, title: &str) -> Result<(), String> {

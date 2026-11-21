@@ -7,8 +7,9 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage:
-  minwine run [--env K=V]... [--keep]
+  minwine run [--env K=V]... [--keep] [--app-id ID]
               [--prefix DIR] [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
+  minwine desktop-entry [--prefix DIR] [--app-id ID] [--output FILE] <app.exe>
   minwine inspect <image>
   minwine doctor [--json] [--probe-display] [--probe-audio]
   minwine --version
@@ -22,6 +23,12 @@ Missing built DLLs are installed into C:\\Windows\\System32; existing names
 are retained. --system32 DIR overrides that directory for development.
 --work-dir DIR maps C:\\work to DIR and selects it as cwd. --keep is a
 deprecated no-op; prefixes and given directories are always kept.
+
+--app-id ID names the program's windows to the desktop (letters, digits,
+'.', '-', '_'); without it the id is minwine.<exe name>. desktop-entry
+prints a .desktop file running the program through minwine with that id,
+or writes it to FILE with the program's icon beside it as ID.png; it
+installs nothing.
 
 doctor reports host capabilities (kernel facilities, io_uring, SDL) against
 the M9 profiles. --json prints the schema minwine-doctor/1. Display and audio
@@ -39,13 +46,23 @@ struct RunOpts {
     work_dir: Option<PathBuf>,
     system32: Option<PathBuf>,
     status_fd: Option<i32>,
+    app_id: Option<String>,
     exe: PathBuf,
     args: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
+struct EntryOpts {
+    prefix: Option<PathBuf>,
+    app_id: Option<String>,
+    output: Option<PathBuf>,
+    exe: PathBuf,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 enum Command {
     Run(RunOpts),
+    DesktopEntry(EntryOpts),
     Inspect(PathBuf),
     Doctor { json: bool, requested: platform::capability::ProbeRequest },
     Version,
@@ -82,6 +99,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                 work_dir: None,
                 system32: None,
                 status_fd: None,
+                app_id: None,
                 exe: PathBuf::new(),
                 args: Vec::new(),
             };
@@ -96,6 +114,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                         o.prefix = Some(PathBuf::from(it.next().ok_or("--prefix needs a directory")?));
                     }
                     "--work-dir" => o.work_dir = Some(PathBuf::from(it.next().ok_or("--work-dir needs a directory")?)),
+                    "--app-id" => o.app_id = Some(app_id(&mut it, o.app_id.is_some())?),
                     "--system32" => o.system32 = Some(PathBuf::from(it.next().ok_or("--system32 needs a directory")?)),
                     "--status-fd" => {
                         if o.status_fd.is_some() {
@@ -128,8 +147,38 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
             o.args = it.cloned().collect();
             Ok(Command::Run(o))
         }
+        Some("desktop-entry") => {
+            let mut o = EntryOpts { prefix: None, app_id: None, output: None, exe: PathBuf::new() };
+            loop {
+                let Some(a) = it.next() else { return Err("desktop-entry: missing <app.exe>".into()) };
+                match a.as_str() {
+                    "--prefix" => o.prefix = Some(PathBuf::from(it.next().ok_or("--prefix needs a directory")?)),
+                    "--output" => o.output = Some(PathBuf::from(it.next().ok_or("--output needs a file")?)),
+                    "--app-id" => o.app_id = Some(app_id(&mut it, o.app_id.is_some())?),
+                    s if s.starts_with("--") => return Err(format!("desktop-entry: unknown option {s}")),
+                    exe => {
+                        o.exe = PathBuf::from(exe);
+                        break;
+                    }
+                }
+            }
+            if it.next().is_some() {
+                return Err("desktop-entry: one program only".into());
+            }
+            Ok(Command::DesktopEntry(o))
+        }
         Some(other) => Err(format!("unknown command {other:?}")),
     }
+}
+
+/// `--app-id`'s value, checked (D375).
+fn app_id<'a>(it: &mut impl Iterator<Item = &'a String>, again: bool) -> Result<String, String> {
+    if again {
+        return Err("--app-id may only be specified once".into());
+    }
+    let id = it.next().ok_or("--app-id needs an id")?;
+    runtime::identity::validate(id)?;
+    Ok(id.clone())
 }
 
 fn load(path: &PathBuf) -> Result<pe::Image, String> {
@@ -224,7 +273,51 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         work_dir: o.work_dir.clone(),
         // The private child entry beside this binary (D278).
         child_entry: std::env::current_exe().ok().map(|e| e.with_file_name("minwine-child")),
+        app_id: o.app_id.clone(),
     })
+}
+
+/// `minwine desktop-entry` (D375): the entry on standard output, or in the
+/// file named with the program's icon beside it; nothing is installed.
+fn desktop_entry(o: EntryOpts) -> ExitCode {
+    let go = || -> Result<(), String> {
+        let exe = o.exe.canonicalize().map_err(|e| format!("{}: {e}", o.exe.display()))?;
+        let bytes = std::fs::read(&exe).map_err(|e| format!("{}: {e}", exe.display()))?;
+        let file_name = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let id = runtime::identity::of(o.app_id.as_deref(), &file_name, &bytes);
+        let prefix = match &o.prefix {
+            Some(p) if !p.as_os_str().is_empty() => std::path::absolute(p).map_err(|e| e.to_string())?,
+            Some(_) => return Err("--prefix needs a nonempty directory".into()),
+            None => prefix::default_path(std::env::var_os("HOME").map(PathBuf::from)).map_err(|e| e.to_string())?,
+        };
+        let minwine = std::env::current_exe().and_then(|e| e.canonicalize()).map_err(|e| e.to_string())?;
+        let text = |p: &std::path::Path| p.to_string_lossy().into_owned();
+        let mut icon = None;
+        if let Some(out) = &o.output
+            && let Some(png) = runtime::identity::icon_png(&bytes)
+        {
+            let dir = std::path::absolute(out).map_err(|e| e.to_string())?;
+            let path = dir.parent().unwrap_or(std::path::Path::new("/")).join(format!("{}.png", id.app_id));
+            std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))?;
+            icon = Some(text(&path));
+        }
+        let entry =
+            runtime::identity::desktop_entry(&text(&minwine), &text(&prefix), &text(&exe), &id, icon.as_deref());
+        match &o.output {
+            Some(out) => std::fs::write(out, entry).map_err(|e| format!("{}: {e}", out.display())),
+            None => {
+                print!("{entry}");
+                Ok(())
+            }
+        }
+    };
+    match go() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("minwine: desktop-entry: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn loader_environment(user: &str) -> Vec<(String, String)> {
@@ -276,6 +369,7 @@ fn main() -> ExitCode {
         },
         Ok(Command::Doctor { json, requested }) => doctor(json, requested),
         Ok(Command::Run(o)) => run(o),
+        Ok(Command::DesktopEntry(o)) => desktop_entry(o),
         Err(e) => {
             eprintln!("minwine: {e}\n\n{USAGE}");
             ExitCode::from(2)
@@ -365,5 +459,31 @@ mod tests {
         ] {
             assert!(p(&args).is_err(), "{args:?}");
         }
+    }
+
+    #[test]
+    fn app_ids_and_desktop_entries_parse() {
+        let Command::Run(o) = p(&["run", "--app-id", "org.x.App", "a.exe"]).unwrap() else { panic!() };
+        assert_eq!(o.app_id.as_deref(), Some("org.x.App"));
+        assert!(p(&["run", "--app-id", "bad id", "a.exe"]).unwrap_err().contains("--app-id"));
+        assert!(p(&["run", "--app-id", "a", "--app-id", "b", "x.exe"]).is_err());
+        assert!(p(&["run", "--app-id"]).is_err());
+        let Command::DesktopEntry(e) =
+            p(&["desktop-entry", "--prefix", "/p", "--app-id", "a.b", "--output", "/o/x.desktop", "y.exe"]).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(
+            e,
+            EntryOpts {
+                prefix: Some("/p".into()),
+                app_id: Some("a.b".into()),
+                output: Some("/o/x.desktop".into()),
+                exe: "y.exe".into()
+            }
+        );
+        assert!(p(&["desktop-entry"]).is_err());
+        assert!(p(&["desktop-entry", "a.exe", "b.exe"]).is_err());
+        assert!(p(&["desktop-entry", "--bogus", "a.exe"]).is_err());
     }
 }

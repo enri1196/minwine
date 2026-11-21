@@ -48,6 +48,7 @@ pub mod children;
 pub mod client;
 pub mod clock;
 pub mod dispatch;
+pub mod identity;
 pub mod io;
 pub mod launch;
 pub mod local;
@@ -232,6 +233,9 @@ pub struct RunConfig {
     /// The private child entry, `minwine-child` (D278); None: no
     /// `CreateProcess`.
     pub child_entry: Option<PathBuf>,
+    /// The app id `--app-id` declared (D375); None derives it from the exe.
+    /// A child process derives its own.
+    pub app_id: Option<String>,
 }
 
 fn host_err(what: &'static str) -> impl FnOnce(std::io::Error) -> RunError {
@@ -336,6 +340,9 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     let rt = Runtime::new_in_process(vm, gw, startup.identity.main_thread);
     if let Some(child_entry) = cfg.child_entry {
         let _ = rt.launch.set(launch::Launch { child_entry, prefix });
+    }
+    if let Some(id) = cfg.app_id {
+        let _ = rt.app_declared.set(id);
     }
     run_prepared(rt, startup)
 }
@@ -491,6 +498,8 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         .read_file(&format!(r"\??\{image_path}"))
         .map_err(|status| RunError::Status { what: format!("reading {image_path}"), status })?;
     let (image, base) = rt.load_process_modules(image_path, &exe)?;
+    // The app identity, before any window (D375).
+    let _ = rt.app.set(identity::of(rt.app_declared.get().map(String::as_str), file_name, &exe));
     // The manifest, before any guest code (D314): a bad one ends the start.
     let read = |p: &str| rt.read_file(p);
     let context = actctx::process_context(&read, image_path, &exe).map_err(|e| RunError::Status {

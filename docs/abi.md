@@ -2285,6 +2285,17 @@ realized by `crates/text` (cosmic-text) in the host.
   and one line when comctl32 runs under an activated context of the
   program's own.
 
+## M9 app identity (D375, D400)
+
+- No guest-visible call. The runtime makes the identity from the exe and
+  `RunConfig.app_id` (`minwine run --app-id`), and gives it to the platform
+  before the first toplevel (`video::Command::Identity`). The platform
+  sets SDL's `SDL_HINT_APP_ID` and `SDL_SetAppMetadata`.
+- A toplevel's icon goes to the platform (`video::Command::Icon`) when it
+  is made and when WM_SETICON or SetClassLongPtr(GCLP_HICON,
+  GCLP_HICONSM) changes it. The images are ARGB, smallest first.
+- A child process derives its own identity from its own exe.
+
 ## M9 timer follow-up calls (D345, D346)
 
 Appended calls **139 `NtQueryTimer(TimerHandle, TimerInformationClass,

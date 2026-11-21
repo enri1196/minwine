@@ -175,6 +175,9 @@ pub struct Window {
     pub icon_big: u64,
     pub icon_small: u64,
     pub icon_made: u64,
+    /// The (big, small) icons last given to the compositor for this
+    /// toplevel (M9 Task 26, D375); `u64::MAX` after a failure was logged.
+    pub native_icon: (u64, u64),
     /// The scroll bars (D395): SB_HORZ, SB_VERT and a scroll bar control's
     /// own; none until a window shows one or sets one.
     pub scroll: Option<controls::scroll::Bars>,
@@ -603,6 +606,7 @@ impl Windows {
             icon_big: 0,
             icon_small: 0,
             icon_made: 0,
+            native_icon: (0, 0),
             scroll: None,
             ui_state: 0,
         };

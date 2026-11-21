@@ -244,7 +244,14 @@ impl<H: Host> Runtime<H> {
         // A render wait of the main thread on this thread ends (D368).
         crate::clipboard::abandon_render_wait(self.tid());
         let creating = matches!(command, Video::Create { .. } | Video::Popup { .. });
+        let toplevel = match command {
+            Video::Create { id, .. } => Some(id),
+            _ => None,
+        };
         let c = self.platform.get().ok_or(50u32)?;
+        if toplevel.is_some() {
+            self.send_identity(c);
+        }
         let pending = c.submit(c.generation(), Command::Window(command)).map_err(|_| 8u32)?;
         let result = blocked(|| pending.wait(Duration::from_secs(30)));
         match result {
@@ -256,6 +263,9 @@ impl<H: Host> Runtime<H> {
                     self.log("SDL video driver: wayland");
                     self.install_waker(c);
                 }
+                if let Some(hwnd) = toplevel {
+                    self.toplevel_made(hwnd);
+                }
                 Ok(())
             }
             Err(e) => {
@@ -264,6 +274,119 @@ impl<H: Host> Runtime<H> {
             }
         }
     }
+    /// The app identity to the platform, once, before the first toplevel:
+    /// SDL reads the app id when it makes a toplevel (D375).
+    fn send_identity(&self, c: &platform::service::Client) {
+        if self.app_sent.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            return;
+        }
+        let Some(id) = self.app.get() else { return };
+        let cmd = Video::Identity { app_id: id.app_id.clone(), name: id.name.clone(), version: id.version.clone() };
+        if let Ok(p) = c.submit(c.generation(), Command::Window(cmd))
+            && let Err(e) = blocked(|| p.wait(Duration::from_secs(10)))
+        {
+            self.log(&format!("app identity: {e:?}"));
+        }
+    }
+
+    /// A toplevel was made: its icon, and for the first one the process's
+    /// identity line (D375).
+    fn toplevel_made(&self, hwnd: u64) {
+        let first = !self.app_logged.swap(true, std::sync::atomic::Ordering::AcqRel);
+        self.sync_icon(hwnd);
+        if !first {
+            return;
+        }
+        let Some(id) = self.app.get() else { return };
+        let protocol = match self.icon_protocol.load(std::sync::atomic::Ordering::Acquire) {
+            1 => "present",
+            2 => "absent",
+            _ => "not tried (no icon yet)",
+        };
+        let version = if id.version.is_empty() { String::new() } else { format!(", version {}", id.version) };
+        self.log(&format!(
+            "app identity: app id {} ({}), name {:?}{version}; xdg-toplevel-icon-v1 {protocol}",
+            id.app_id,
+            if id.declared { "declared" } else { "derived" },
+            id.name,
+        ));
+    }
+
+    /// Toplevel `hwnd`'s icon to the compositor (D375): its WM_SETICON
+    /// icons, else its class's, the small one too when it differs, when
+    /// they changed since the last time.
+    pub(crate) fn sync_icon(&self, hwnd: u64) {
+        let images = {
+            let mut ui = lock(&self.windows);
+            let nt_layer::windows::Desktop { windows, cursors, .. } = &mut *ui;
+            let Ok(w) = windows.get(hwnd) else { return };
+            if w.parent != 0 || w.geo.popup_of != 0 || w.geo.own_frame || w.native_icon.0 == u64::MAX {
+                return;
+            }
+            let (ci, cs) = windows.class(w.class).map_or((0, 0), |c| (c.icon, c.small_icon));
+            let big = if w.icon_big != 0 { w.icon_big } else { ci };
+            let small = if w.icon_small != 0 { w.icon_small } else { cs };
+            if (big, small) == w.native_icon {
+                return;
+            }
+            let mut images: Vec<(i32, i32, Vec<u8>)> = Vec::new();
+            for h in [small, big] {
+                if let Ok(img) = cursors.get(h)
+                    && !images.iter().any(|(w, h, _)| (*w, *h) == (img.width, img.height))
+                {
+                    images.push((img.width, img.height, img.argb()));
+                }
+            }
+            images.sort_by_key(|(w, h, _)| w * h);
+            if let Ok(w) = windows.get_mut(hwnd) {
+                w.native_icon = (big, small);
+            }
+            images
+        };
+        if images.is_empty() {
+            return;
+        }
+        let Some(c) = self.platform.get() else { return };
+        let result = c
+            .submit(c.generation(), Command::Window(Video::Icon { id: hwnd, images }))
+            .map_err(|e| format!("{e:?}"))
+            .and_then(|p| blocked(|| p.wait(Duration::from_secs(10))).map(|_| ()).map_err(|e| format!("{e:?}")));
+        use std::sync::atomic::Ordering::AcqRel;
+        match result {
+            Ok(()) => {
+                let _ = self.icon_protocol.compare_exchange(0, 1, AcqRel, std::sync::atomic::Ordering::Acquire);
+            }
+            // Without the protocol the compositor shows the desktop entry's
+            // icon or a generic one: the identity line says so, once.
+            Err(e) if e.contains("xdg_toplevel_icon_v1") => {
+                let _ = self.icon_protocol.compare_exchange(0, 2, AcqRel, std::sync::atomic::Ordering::Acquire);
+            }
+            Err(e) => {
+                if let Ok(w) = lock(&self.windows).windows.get_mut(hwnd) {
+                    w.native_icon = (u64::MAX, u64::MAX);
+                }
+                self.log(&format!("window icon of {hwnd:#x}: {e}"));
+            }
+        }
+    }
+
+    /// The toplevels of window `hwnd`'s class, after its class icon changed.
+    pub(crate) fn sync_class_icons(&self, hwnd: u64) {
+        let tops: Vec<u64> = {
+            let ui = lock(&self.windows);
+            let Ok(class) = ui.windows.get(hwnd).map(|w| w.class) else { return };
+            ui.windows
+                .all_windows()
+                .into_iter()
+                .map(|(h, _)| h)
+                .filter(|&h| ui.windows.get(h).is_ok_and(|w| w.class == class && w.parent == 0))
+                .collect()
+        };
+        for h in tops {
+            self.sync_icon(h);
+        }
+    }
+
     /// Native events reach the queues as the platform delivers them, so a
     /// waiting GetMessage wakes without polling.
     fn install_waker(&self, c: &platform::service::Client) {
@@ -1200,7 +1323,13 @@ impl<H: Host> Runtime<H> {
                             return Ok(ui.windows.proc_value(old, old_unicode, want_unicode, true));
                         }
                         let image = ui.cursors.get(a[3]).is_ok();
-                        return Ok(ui.windows.set_class_long(a[0], ctx.pid, index, a[3], width, image)?);
+                        let old = ui.windows.set_class_long(a[0], ctx.pid, index, a[3], width, image)?;
+                        // GCLP_HICON and GCLP_HICONSM: the toplevels' icons (D375).
+                        if index == -14 || index == -34 {
+                            drop(ui);
+                            self.sync_class_icons(a[0]);
+                        }
+                        return Ok(old);
                     }
                     if index == -4 {
                         let (proc, unicode) = ui.windows.resolve_proc(a[3]).unwrap_or((a[3], want_unicode));

@@ -139,6 +139,16 @@ pub struct Runtime<H: Host> {
     pub(crate) io: Option<crate::io::Reactor>,
     /// The child entry and prefix for `CreateProcess` (D278).
     pub(crate) launch: OnceLock<crate::launch::Launch>,
+    /// The process's app identity (M9 Task 26, D375): the app id `minwine
+    /// run --app-id` declared, the identity made from the exe, and whether
+    /// the compositor was told and the first toplevel's line logged.
+    pub(crate) app_declared: OnceLock<String>,
+    pub(crate) app: OnceLock<crate::identity::Identity>,
+    pub(crate) app_sent: std::sync::atomic::AtomicBool,
+    pub(crate) app_logged: std::sync::atomic::AtomicBool,
+    /// `xdg-toplevel-icon-v1` as the first icon set found it: 0 not known,
+    /// 1 present, 2 absent.
+    pub(crate) icon_protocol: std::sync::atomic::AtomicU8,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -231,6 +241,11 @@ impl<H: Host> Runtime<H> {
             timers: OnceLock::new(),
             io: None,
             launch: OnceLock::new(),
+            app_declared: OnceLock::new(),
+            app: OnceLock::new(),
+            app_sent: std::sync::atomic::AtomicBool::new(false),
+            app_logged: std::sync::atomic::AtomicBool::new(false),
+            icon_protocol: std::sync::atomic::AtomicU8::new(0),
         }
     }
 

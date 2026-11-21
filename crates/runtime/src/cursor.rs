@@ -145,7 +145,14 @@ impl<H: Host> Runtime<H> {
                 Ok(lock(&self.windows).cursors.create(img, false)?)
             }
             sel::VALID => Ok(u64::from(lock(&self.windows).cursors.get(a[1]).is_ok())),
-            sel::WINDOW_ICON => self.window_icon(a[1], a[2], a[3] != 0, a[4]),
+            sel::WINDOW_ICON => {
+                let r = self.window_icon(a[1], a[2], a[3] != 0, a[4]);
+                // WM_SETICON: the toplevel's icon for the compositor (D375).
+                if a[3] != 0 && r.is_ok() {
+                    self.sync_icon(a[1]);
+                }
+                r
+            }
             sel::CARET_CREATE => {
                 let mut ui = lock(&self.windows);
                 let nt_layer::windows::Desktop { windows, input, .. } = &mut *ui;

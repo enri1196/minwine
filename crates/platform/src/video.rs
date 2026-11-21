@@ -103,6 +103,19 @@ pub enum Command {
     /// The primary display's desktop size and refresh rate, for
     /// GetDeviceCaps (Task 25 owns monitor topology).
     Display,
+    /// The process's app id, display name and version, before its first
+    /// toplevel (M9 Task 26, D375).
+    Identity {
+        app_id: String,
+        name: String,
+        version: String,
+    },
+    /// Window `id`'s icon: (width, height, ARGB) images, smallest first
+    /// (D375).
+    Icon {
+        id: u64,
+        images: Vec<(i32, i32, Vec<u8>)>,
+    },
 }
 impl Command {
     pub(crate) fn run(self, owner: &mut sys::sdl::Owner) -> Result<Vec<u8>, String> {
@@ -135,6 +148,8 @@ impl Command {
             Self::ClipboardGet { mime } => return owner.clipboard_data(&mime),
             Self::Destroy { id } => owner.destroy_window(id),
             Self::Title { id, title } => owner.set_title(id, &title)?,
+            Self::Identity { app_id, name, version } => owner.set_identity(&app_id, &name, &version)?,
+            Self::Icon { id, images } => owner.set_window_icon(id, &images)?,
             Self::Display => {
                 let (w, h, hz) = owner.display()?;
                 return Ok([w, h, hz].iter().flat_map(|v| v.to_le_bytes()).collect());

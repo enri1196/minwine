@@ -90,6 +90,17 @@ impl<'a> Raw<'a> {
 /// raw file; `None` when the file has no such resource. An exe's manifest
 /// is `RT_MANIFEST` (24) ID 1 in any language (D314, run r1).
 pub fn resource(file: &[u8], kind: u32, id: u32) -> Result<Option<&[u8]>, PeError> {
+    lookup(file, kind, Some(id))
+}
+
+/// The data of the first resource of type `kind` (the directory's first
+/// entry, its first language): an exe's first RT_GROUP_ICON is its icon
+/// (M9 Task 26, D375).
+pub fn first_resource(file: &[u8], kind: u32) -> Result<Option<&[u8]>, PeError> {
+    lookup(file, kind, None)
+}
+
+fn lookup(file: &[u8], kind: u32, id: Option<u32>) -> Result<Option<&[u8]>, PeError> {
     let img = Raw::new(file)?;
     let (rva, size) = img.res;
     if rva == 0 || size == 0 {
@@ -102,7 +113,7 @@ pub fn resource(file: &[u8], kind: u32, id: u32) -> Result<Option<&[u8]>, PeErro
         Err(e) => Err(e),
     };
     let Some(names) = found(child(res, 0, Some(kind), true))? else { return Ok(None) };
-    let Some(langs) = found(child(res, names, Some(id), true))? else { return Ok(None) };
+    let Some(langs) = found(child(res, names, id, true))? else { return Ok(None) };
     let Some(entry) = found(child(res, langs, None, false))? else { return Ok(None) };
     Ok(Some(img.raw(u32at(res, entry)?, u32at(res, entry + 4)?)?))
 }
