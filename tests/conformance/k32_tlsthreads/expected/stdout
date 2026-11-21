@@ -20,6 +20,13 @@ fls sum 0x30
 fls free yes
 fls callbacks after free 0x3
 fls sum after free 0x130
+thunk page yes
+odd fls alloc yes
+odd fls callbacks at thread exit 0x4
+odd fls sum 0x1130
+odd fls free yes
+odd fls callbacks after free 0x5
+odd fls sum after free 0x3130
 dynamic tls load yes
 main dynamic tls 0x7
 running thread's dynamic tls 0x2c4

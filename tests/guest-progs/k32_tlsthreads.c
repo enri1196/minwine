@@ -138,6 +138,28 @@ void entry(void) {
     show("fls callbacks after free", fls_calls);
     show("fls sum after free", fls_sum);
 
+    // A callback at an odd address, as an MSVC incremental-linking thunk
+    // is (5 bytes each): movabs rax, fls_callback; jmp rax, at page + 1.
+    unsigned char *page = VirtualAlloc(0, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    check("thunk page", page != 0);
+    unsigned char *thunk = page + 1;
+    ULONG_PTR target = (ULONG_PTR)fls_callback;
+    thunk[0] = 0x48;
+    thunk[1] = 0xB8;
+    for (int i = 0; i < 8; i++)
+        thunk[2 + i] = (unsigned char)(target >> (8 * i));
+    thunk[10] = 0xFF;
+    thunk[11] = 0xE0;
+    fls = FlsAlloc((PFLS_CALLBACK_FUNCTION)thunk);
+    check("odd fls alloc", fls != FLS_OUT_OF_INDEXES);
+    run(fls_user, (LPVOID)0x1000);
+    show("odd fls callbacks at thread exit", fls_calls);
+    show("odd fls sum", fls_sum);
+    FlsSetValue(fls, (LPVOID)0x2000);
+    check("odd fls free", FlsFree(fls));
+    show("odd fls callbacks after free", fls_calls);
+    show("odd fls sum after free", fls_sum);
+
     ev_loaded = CreateEventA(0, TRUE, FALSE, 0);
     HANDLE late = CreateThread(0, 0, late_user, 0, 0, 0);
     Sleep(10);

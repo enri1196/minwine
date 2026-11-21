@@ -19,9 +19,14 @@ use crate::sync;
 /// `FLS_MAXIMUM_AVAILABLE` (10.0.19045).
 pub const FLS_SLOTS: usize = 4080;
 
-/// Per index: 0 free, else the callback with bit 0 set (callbacks are
-/// aligned code addresses, so the bit is free).
+/// Per index: 0 free, else [`IN_USE`] with the callback (0 for none) in the
+/// low bits.
 static CALLBACKS: [AtomicU64; FLS_SLOTS] = [const { AtomicU64::new(0) }; FLS_SLOTS];
+
+/// Marks an allocated index. A code address may be odd (an MSVC incremental
+/// linking thunk is 5 bytes, so every other one is), so the mark cannot be
+/// bit 0; bit 63 is never set in a user-mode address.
+const IN_USE: u64 = 1 << 63;
 
 /// The arrays of the live threads.
 const MAX_ARRAYS: usize = 1024;
@@ -72,7 +77,7 @@ fn data(create: bool) -> Option<u64> {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlFlsAlloc(callback: u64, index: u64) -> u32 {
     for (i, slot) in CALLBACKS.iter().enumerate().skip(1) {
-        if slot.compare_exchange(0, callback | 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+        if slot.compare_exchange(0, callback | IN_USE, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
             ptr::write_u32(index, i as u32);
             return NtStatus::SUCCESS.to_raw();
         }
@@ -88,7 +93,7 @@ pub extern "system" fn RtlFlsFree(i: u32) -> u32 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     lock();
-    let cb = CALLBACKS[i as usize].swap(0, Ordering::AcqRel) & !1;
+    let cb = CALLBACKS[i as usize].swap(0, Ordering::AcqRel) & !IN_USE;
     for a in &ARRAYS {
         let d = a.load(Ordering::Acquire);
         if d == 0 {
@@ -138,7 +143,7 @@ pub extern "system" fn RtlProcessFlsData(d: u64, flags: u32) {
     }
     if flags & FLS_RUN_CALLBACKS != 0 {
         for (i, f) in CALLBACKS.iter().enumerate() {
-            let cb = f.load(Ordering::Acquire) & !1;
+            let cb = f.load(Ordering::Acquire) & !IN_USE;
             let v = read_u64(d + 8 * i as u64);
             if v != 0 {
                 write_u64(d + 8 * i as u64, 0);
