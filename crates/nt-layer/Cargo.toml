@@ -15,6 +15,7 @@ sys.workspace = true
 registry.workspace = true
 gdi.workspace = true
 display.workspace = true
+controls.workspace = true
 
 [lints]
 workspace = true

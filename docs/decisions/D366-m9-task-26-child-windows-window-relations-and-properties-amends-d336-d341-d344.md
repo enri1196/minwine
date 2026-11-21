@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-18
 - **Milestone:** M9
-- **Amended by:** D379, D384
+- **Amended by:** D379, D384, D395
 - **Superseded by:** —
 
 **Context.** D365 chose the child-window model: a WS_CHILD window is a

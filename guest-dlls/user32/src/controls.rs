@@ -76,14 +76,14 @@ const BS_PUSHBOX: u32 = 0xA;
 const BS_OWNERDRAW: u32 = 0xB;
 const BS_NOTIFY: u32 = 0x4000;
 
-/// Register system class `name` with 8 extra bytes and system cursor
-/// `cursor` (run r3 ctl-classinfo-*).
-pub(crate) fn class(name: &[u16], style: u32, procedure: u64, instance: u64, cursor: u64) {
+/// Register system class `name` with `extra` window bytes and system
+/// cursor `cursor` (run r3 ctl-classinfo-*).
+pub(crate) fn class(name: &[u16], style: u32, procedure: u64, instance: u64, cursor: u64, extra: u32) {
     let mut wc = [0u8; 80];
     wc[..4].copy_from_slice(&80u32.to_le_bytes());
     wc[4..8].copy_from_slice(&style.to_le_bytes());
     wc[8..16].copy_from_slice(&procedure.to_le_bytes());
-    wc[20..24].copy_from_slice(&8u32.to_le_bytes());
+    wc[20..24].copy_from_slice(&extra.to_le_bytes());
     wc[24..32].copy_from_slice(&instance.to_le_bytes());
     let cursor = crate::cursor::LoadCursorW(0, cursor);
     wc[40..48].copy_from_slice(&cursor.to_le_bytes());
@@ -95,16 +95,20 @@ const BUTTON: &[u16] = &[66, 117, 116, 116, 111, 110, 0];
 const STATIC: &[u16] = &[83, 116, 97, 116, 105, 99, 0];
 
 /// IDC_ARROW.
-const ARROW: u64 = 32512;
+pub(crate) const ARROW: u64 = 32512;
 
 /// Register Button (style 0x8b) and Static (0x88) with the arrow cursor, as
-/// r3 shows them, and Edit (D394).
+/// r3 shows them, Edit (D394), ScrollBar (D395), ListBox, ComboBox and
+/// ComboLBox (D396).
 pub(crate) fn register(instance: u64) {
     let b = button_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
     let s = static_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
-    class(BUTTON, 0x8B, b as usize as u64, instance, ARROW);
-    class(STATIC, 0x88, s as usize as u64, instance, ARROW);
+    class(BUTTON, 0x8B, b as usize as u64, instance, ARROW, 8);
+    class(STATIC, 0x88, s as usize as u64, instance, ARROW, 8);
     crate::edit::register(instance);
+    crate::scroll::register(instance);
+    crate::listbox::register(instance);
+    crate::combo::register(instance);
 }
 
 pub(crate) fn send(h: u64, m: u32, wp: u64, lp: u64) -> u64 {

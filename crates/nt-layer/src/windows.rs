@@ -175,6 +175,9 @@ pub struct Window {
     pub icon_big: u64,
     pub icon_small: u64,
     pub icon_made: u64,
+    /// The scroll bars (D395): SB_HORZ, SB_VERT and a scroll bar control's
+    /// own; none until a window shows one or sets one.
+    pub scroll: Option<controls::scroll::Bars>,
 }
 
 /// A window's show state.
@@ -197,9 +200,18 @@ pub struct Geometry {
     /// The menu bar's band above the client inside the native rectangle
     /// (M9 Task 26, D366, D370): the SDL window shows it and the client.
     pub bar: i32,
+    /// The window's scroll bars in its native rectangle (D395): the
+    /// vertical bar's width at the client's right and the horizontal bar's
+    /// height below it.
+    pub scroll: (i32, i32),
     /// The window draws its whole frame (an SDL popup, D386): its native
     /// rectangle is its window rectangle.
     pub own_frame: bool,
+    /// A combo box's dropped list (system class ComboLBox, D396): the combo
+    /// box whose top-level window its SDL popup belongs to, made while the
+    /// list shows and gone when it hides; and whether it is there now.
+    pub popup_of: u64,
+    pub popup_live: bool,
     pub state: ShowState,
     /// The restored rectangle (`rcNormalPosition`).
     pub normal: display::Rect,
@@ -253,7 +265,7 @@ impl Geometry {
         if self.own_frame {
             (self.rect.width().max(0), self.rect.height().max(0))
         } else {
-            (self.client.width().max(0), self.client.height().max(0) + self.bar)
+            (self.client.width().max(0) + self.scroll.0, self.client.height().max(0) + self.bar + self.scroll.1)
         }
     }
 
@@ -588,6 +600,7 @@ impl Windows {
             icon_big: 0,
             icon_small: 0,
             icon_made: 0,
+            scroll: None,
         };
         let i = self
             .windows
@@ -1267,7 +1280,29 @@ impl Windows {
         }
         // In root client coordinates first.
         let size = w.geo.client;
-        let mut vis = Region::from_rect(Rect::new(ox, oy, ox + size.width(), oy + size.height()));
+        let vis = Region::from_rect(Rect::new(ox, oy, ox + size.width(), oy + size.height()));
+        let vis = self.clipped(hwnd, vis, clip_children)?;
+        Ok(Place { root, origin: (ox, oy), vis: Some(vis.offset(-ox, -oy)) })
+    }
+
+    /// Where a child's window DC (GetWindowDC) draws (D395): its whole
+    /// window rectangle, within its ancestors' clients, less the siblings
+    /// and children a DC of it leaves out; the origin is the window's
+    /// top-left.
+    pub fn window_dc_place(&self, hwnd: u64) -> Result<Place> {
+        let w = self.get(hwnd)?;
+        let (root, r) = self.rect_in_root(hwnd)?;
+        let clip_children = w.style & WS_CLIPCHILDREN != 0 && w.children.iter().any(|k| self.shown(*k));
+        let vis = self.clipped(hwnd, Region::from_rect(grect(r)), clip_children)?;
+        Ok(Place { root, origin: (r.left, r.top), vis: Some(vis.offset(-r.left, -r.top)) })
+    }
+
+    /// `vis` (root client coordinates) within every ancestor's client, less
+    /// the visible siblings above that WS_CLIPSIBLINGS names, less the
+    /// visible children under `clip_children`.
+    fn clipped(&self, hwnd: u64, vis: Region, clip_children: bool) -> Result<Region> {
+        let w = self.get(hwnd)?;
+        let mut vis = vis;
         let mut node = hwnd;
         for _ in 0..1024 {
             let n = self.get(node)?;
@@ -1296,7 +1331,7 @@ impl Windows {
                 }
             }
         }
-        Ok(Place { root, origin: (ox, oy), vis: Some(vis.offset(-ox, -oy)) })
+        Ok(vis)
     }
 
     fn shown(&self, hwnd: u64) -> bool {
@@ -1636,6 +1671,13 @@ mod tests {
         s.get_mut(top).unwrap().style |= WS_CLIPCHILDREN;
         let pv = s.dc_place(top).unwrap().vis.unwrap();
         assert!(!pv.contains(12, 12) && pv.contains(150, 90));
+        // A child's window DC reaches its frame: C2's window rectangle, its
+        // top-left the origin, still clipped by C1 (D395).
+        let wp = s.window_dc_place(c2).unwrap();
+        assert_eq!((wp.root, wp.origin), (top, (40, 20)));
+        let wv = wp.vis.unwrap();
+        assert!(wv.contains(49, 39) && !wv.contains(0, 0), "the frame's corner, not under C1");
+        assert!(!wv.contains(50, 40));
         // Invalidating the parent reaches the visible children, clipped.
         let kids = s.children_areas(top, None);
         assert_eq!(kids.len(), 2);

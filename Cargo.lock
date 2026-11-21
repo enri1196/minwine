@@ -277,6 +277,7 @@ dependencies = [
 name = "nt-layer"
 version = "0.0.0"
 dependencies = [
+ "controls",
  "display",
  "gdi",
  "guest-mem",
@@ -388,6 +389,7 @@ dependencies = [
 name = "runtime"
 version = "0.0.0"
 dependencies = [
+ "controls",
  "display",
  "gateway",
  "gdi",

@@ -46,6 +46,8 @@ pub(crate) const WS_POPUP: u32 = 0x8000_0000;
 pub(crate) const WS_CHILD: u32 = 0x4000_0000;
 pub(crate) const WS_VISIBLE: u32 = 0x1000_0000;
 const WS_CAPTION: u32 = 0x00C0_0000;
+const WS_VSCROLL: u32 = 0x0020_0000;
+const WS_HSCROLL: u32 = 0x0010_0000;
 const WS_THICKFRAME: u32 = 0x0004_0000;
 const WS_EX_TOPMOST: u32 = 0x8;
 const WS_EX_TOOLWINDOW: u32 = 0x80;
@@ -187,6 +189,24 @@ fn frame_of(w: &Window, d: u32) -> [i32; 4] {
     metrics::frame(w.style, w.ex_style, w.menu != 0 && w.style & WS_CHILD == 0, d)
 }
 
+/// The scroll bars a window's style shows (D395): SM_CXVSCROLL at the
+/// client's right and SM_CYHSCROLL below it, at its DPI.
+pub(crate) fn scroll_bars(style: u32, d: u32) -> (i32, i32) {
+    let (cx, cy) = metrics::nonclient(d).scroll;
+    (if style & WS_VSCROLL != 0 { cx } else { 0 }, if style & WS_HSCROLL != 0 { cy } else { 0 })
+}
+
+/// A top-level window's scroll bars inside its native rectangle (D395),
+/// beside the client as the menu bar is above it; none for a child (its
+/// frame is in its parent's surface), a frame of its own or a minimized
+/// window.
+pub(crate) fn scroll_of(ds: &DisplayState, w: &Window) -> (i32, i32) {
+    if w.style & WS_CHILD != 0 || w.geo.own_frame || w.geo.state == ShowState::Minimized {
+        return (0, 0);
+    }
+    scroll_bars(w.style, window_dpi(ds, w))
+}
+
 /// The menu bar's band of `w` inside its native rectangle (M9 Task 26,
 /// D366, D370): SM_CYMENU at its DPI for a top-level window with a menu
 /// that is not minimized; 0 otherwise.
@@ -241,6 +261,11 @@ fn maximized_rect(ds: &DisplayState, w: &Window, mm: &[i32; 10]) -> Rect {
         y = -32000;
     }
     Rect::sized(x, y, cx, cy)
+}
+
+/// [`logical_request`] for the window module (a combo box's list popup).
+pub(crate) fn logical_size(ds: &DisplayState, w: &Window) -> (i32, i32, bool) {
+    logical_request(ds, w)
 }
 
 /// The size a client of `w`'s view asks of the compositor, in logical
@@ -1466,6 +1491,7 @@ impl<H: Host> Runtime<H> {
                 w.geo.state = s;
             }
             w.geo.bar = bar_of(display, menus, w);
+            w.geo.scroll = scroll_of(display, w);
             let to_bottom = p.state == Some(ShowState::Minimized) && p.old_state != ShowState::Minimized;
             match w.geo.state {
                 ShowState::Minimized => w.geo.min_pos = ICONIC,
@@ -1706,6 +1732,12 @@ impl<H: Host> Runtime<H> {
     }
 
     fn apply_native(&self, n: Native) {
+        // A combo box's list: its SDL popup comes and goes (D396).
+        if let Some(v) = n.show
+            && self.combo_list_native(n.hwnd, v)
+        {
+            return;
+        }
         if let Some(s) = n.state
             && s != 0
         {
@@ -1734,9 +1766,15 @@ impl<H: Host> Runtime<H> {
         let (bits, mv, wp, sz) = {
             let mut ui = lock(&self.windows);
             let w = ui.windows.get_mut(a[0])?;
+            // A window that still needs them gets WM_SIZE whatever the flags,
+            // and WM_MOVE too unless only SWP_NOCLIENTMOVE holds it back (run
+            // r2: both, WM_SIZE first, under both flags; Task 25 run r5
+            // cs-trace-minimize: both under SWP_NOCLIENTSIZE; M9 Task 26 run
+            // r3 ctl-win-setinfo-hidden-bar-trace: WM_SIZE alone under
+            // SWP_NOCLIENTMOVE).
             let need = w.geo.need_size;
             let mut bits = 0;
-            if flags & SWP_NOCLIENTMOVE == 0 || need {
+            if flags & SWP_NOCLIENTMOVE == 0 || (need && flags & SWP_NOCLIENTSIZE != 0) {
                 bits |= pos::MOVE;
             }
             if flags & SWP_NOCLIENTSIZE == 0 || need {
@@ -1783,8 +1821,11 @@ impl<H: Host> Runtime<H> {
             if iconic {
                 Rect::new(r.left, r.top, r.left, r.top)
             } else {
-                let f = frame_of(w, window_dpi(&ui.display, w));
-                let c = Rect::new(r.left + f[0], r.top + f[1], r.right - f[2], r.bottom - f[3]);
+                let d = window_dpi(&ui.display, w);
+                let f = frame_of(w, d);
+                // The scroll bars are inside the frame (D395).
+                let (sx, sy) = scroll_bars(w.style, d);
+                let c = Rect::new(r.left + f[0], r.top + f[1], r.right - f[2] - sx, r.bottom - f[3] - sy);
                 Rect::new(c.left, c.top, c.right.max(c.left), c.bottom.max(c.top))
             }
         };
@@ -2097,12 +2138,15 @@ impl<H: Host> Runtime<H> {
         let mon = window_monitor(display, w);
         w.geo.monitor = mon;
         w.geo.monitor_dpi = display.topology.get(mon).map_or(dpi::BASE, |m| m.dpi);
-        let f = frame_of(w, window_dpi(display, w));
-        let c = Rect::new(f[0], f[1], (rect.width() - f[2]).max(f[0]), (rect.height() - f[3]).max(f[1]));
+        let d = window_dpi(display, w);
+        let f = frame_of(w, d);
+        let (sx, sy) = scroll_bars(w.style, d);
+        let c = Rect::new(f[0], f[1], (rect.width() - f[2] - sx).max(f[0]), (rect.height() - f[3] - sy).max(f[1]));
         w.geo.client = c;
         w.width = c.width();
         w.height = c.height();
         w.geo.bar = bar_of(display, menus, w);
+        w.geo.scroll = scroll_of(display, w);
         let (lw, lh, hd) = logical_request(display, w);
         w.geo.ask_size((lw, lh));
         // The frame covers the native rectangle.
@@ -2149,6 +2193,7 @@ impl<H: Host> Runtime<H> {
                     w.width = c.width();
                     w.height = c.height();
                     w.geo.bar = bar_of(display, menus, w);
+                    w.geo.scroll = scroll_of(display, w);
                     let (lw, lh, _) = logical_request(display, w);
                     let native = (w.geo.asked != (lw, lh)).then_some((lw, lh));
                     if native.is_some() {

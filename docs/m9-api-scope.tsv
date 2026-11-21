@@ -18313,7 +18313,7 @@ user32.dll	EmptyClipboard	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	f
 user32.dll	EnableMenuItem	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnableMouseInPointer	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnableNonClientDpiScaling	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
-user32.dll	EnableScrollBar	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	EnableScrollBar	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnableSessionForMMCSS	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	EnableWindow	later	later	partial	T04	M9-bounded	window-class-queue-core	win-identity
 user32.dll	EndDeferWindowPos	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
@@ -18392,7 +18392,7 @@ user32.dll	GetClipboardFormatNameW	later	later	tested	POST	post-M9	tier-default-
 user32.dll	GetClipboardOwner	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	GetClipboardSequenceNumber	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetClipboardViewer	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetComboBoxInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetComboBoxInfo	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetCurrentInputMessageSource	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetCursor	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	GetCursorFrameInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18446,7 +18446,7 @@ user32.dll	GetKeyboardType	later	later	missing	T27	M9-bounded	keyboard-unicode	k
 user32.dll	GetLastActivePopup	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetLastInputInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetLayeredWindowAttributes	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetListBoxInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetListBoxInfo	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMagnificationDesktopColorEffect	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMagnificationDesktopMagnification	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMagnificationLensCtxInformation	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18514,10 +18514,10 @@ user32.dll	GetRawInputDeviceList	later	later	missing	T28	M9-bounded	mouse-cursor
 user32.dll	GetRawPointerDeviceData	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetReasonTitleFromReasonCode	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetRegisteredRawInputDevices	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetScrollBarInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetScrollInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetScrollPos	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetScrollRange	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetScrollBarInfo	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetScrollInfo	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetScrollPos	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetScrollRange	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetSendMessageReceiver	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetShellWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetSubMenu	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18832,8 +18832,8 @@ user32.dll	ReuseDDElParam	later	later	missing	POST	post-M9	tier-default-post-m9	
 user32.dll	ScreenToClient	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	ScrollChildren	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ScrollDC	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	ScrollWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	ScrollWindowEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	ScrollWindow	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	ScrollWindowEx	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SendDlgItemMessageA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SendDlgItemMessageW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SendIMEMessageExA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18912,9 +18912,9 @@ user32.dll	SetPropA	later	later	tested	POST	post-M9	tier-default-post-m9	post-tr
 user32.dll	SetPropW	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetRect	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetRectEmpty	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	SetScrollInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	SetScrollPos	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	SetScrollRange	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	SetScrollInfo	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	SetScrollPos	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	SetScrollRange	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetShellWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetShellWindowEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetSysColors	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18959,7 +18959,7 @@ user32.dll	ShellSetWindowPos	later	later	missing	POST	post-M9	tier-default-post-
 user32.dll	ShowCaret	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ShowCursor	later	later	partial	T28	M9-bounded	mouse-cursor-raw-input	mouse-raw
 user32.dll	ShowOwnedPopups	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	ShowScrollBar	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	ShowScrollBar	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ShowStartGlass	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ShowSystemCursor	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ShowWindow	later	M9	partial	T04	M9	window-class-queue-core	win-identity

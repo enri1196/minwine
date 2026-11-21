@@ -111,9 +111,9 @@ impl<H: Host> Runtime<H> {
             return Some((p.root, (r.left, r.top), Some(Region::from_rect(native))));
         }
         if whole && w.parent != 0 {
-            let (_, r) = ui.windows.rect_in_root(hwnd).ok()?;
-            let (dx, dy) = (p.origin.0 - r.left, p.origin.1 - r.top);
-            return Some((p.root, (r.left, r.top), p.vis.map(|v| v.offset(dx, dy))));
+            // The whole window rectangle, its frame included (D395).
+            let wp = ui.windows.window_dc_place(hwnd).ok()?;
+            return Some((wp.root, wp.origin, wp.vis));
         }
         Some((p.root, p.origin, p.vis))
     }

@@ -66,6 +66,7 @@ DrawTextW
 EmptyClipboard
 EnableMenuItem
 EnableNonClientDpiScaling
+EnableScrollBar
 EnableWindow
 EndDeferWindowPos
 EndMenu
@@ -111,6 +112,7 @@ GetClipboardFormatNameW
 GetClipboardOwner
 GetClipboardSequenceNumber
 GetClipboardViewer
+GetComboBoxInfo
 GetCursor
 GetDC
 GetDesktopWindow
@@ -124,6 +126,7 @@ GetForegroundWindow
 GetIconInfo
 GetInputState
 GetLastActivePopup
+GetListBoxInfo
 GetMenu
 GetMenuBarInfo
 GetMenuDefaultItem
@@ -145,6 +148,10 @@ GetParent
 GetPropA
 GetPropW
 GetQueueStatus
+GetScrollBarInfo
+GetScrollInfo
+GetScrollPos
+GetScrollRange
 GetSubMenu
 GetSysColor
 GetSysColorBrush
@@ -250,6 +257,8 @@ RemovePropA
 RemovePropW
 ReplyMessage
 ScreenToClient
+ScrollWindow
+ScrollWindowEx
 SendMessageA
 SendMessageCallbackA
 SendMessageCallbackW
@@ -282,6 +291,9 @@ SetPropA
 SetPropW
 SetRect
 SetRectEmpty
+SetScrollInfo
+SetScrollPos
+SetScrollRange
 SetThreadDpiAwarenessContext
 SetTimer
 SetWindowLongA
@@ -294,6 +306,7 @@ SetWindowTextA
 SetWindowTextW
 ShowCaret
 ShowCursor
+ShowScrollBar
 ShowWindow
 ShowWindowAsync
 SubtractRect

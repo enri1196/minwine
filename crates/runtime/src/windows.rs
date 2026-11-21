@@ -302,7 +302,11 @@ impl<H: Host> Runtime<H> {
             (top, ui.windows.subtree(hwnd))
         };
         if top {
-            let _ = self.native_window(Video::Destroy { id: hwnd });
+            // A combo box's list has an SDL popup only while shown (D396).
+            let native = lock(&self.windows).windows.get(hwnd).is_ok_and(|w| w.geo.popup_of == 0 || w.geo.popup_live);
+            if native {
+                let _ = self.native_window(Video::Destroy { id: hwnd });
+            }
             self.detach_frame(hwnd);
         }
         let mut ui = lock(&self.windows);
@@ -379,6 +383,20 @@ impl<H: Host> Runtime<H> {
         if owner != 0 {
             lock(&self.windows).windows.set_owner(hwnd, owner)?;
         }
+        // A combo box's list (ComboLBox, its combo box the creation
+        // parameter): drawing its own frame, an SDL popup of the combo box's
+        // toplevel made when it shows (D396).
+        if let Some(combo) = self.combo_of(hwnd, model::quad(&b, 0)) {
+            {
+                let mut ui = lock(&self.windows);
+                let w = ui.windows.get_mut(hwnd)?;
+                w.geo.own_frame = true;
+                w.geo.popup_of = combo;
+            }
+            let (_, _, cw, ch, _) = self.begin_geometry(hwnd, rect);
+            self.attach_frame(hwnd, cw.min(16384), ch.min(16384));
+            return Ok(hwnd);
+        }
         // A menu window of a tracked menu is an SDL popup of the owner's
         // toplevel, drawing its own frame (D370, D386).
         let popup = self.popup_parent(hwnd, ctx.tid);
@@ -415,10 +433,77 @@ impl<H: Host> Runtime<H> {
         (root != hwnd && ui.windows.get(root).is_ok_and(|r| r.parent == 0)).then_some(root)
     }
 
+    /// The combo box of new window `hwnd` when it is a combo box's list
+    /// (system class ComboLBox) created with a live window as its
+    /// parameter (D396).
+    fn combo_of(&self, hwnd: u64, param: u64) -> Option<u64> {
+        let ui = lock(&self.windows);
+        let w = ui.windows.get(hwnd).ok()?;
+        let c = ui.windows.class(w.class).ok()?;
+        (c.system && c.name.eq_ignore_ascii_case("ComboLBox") && param != 0 && ui.windows.get(param).is_ok())
+            .then_some(param)
+    }
+
+    /// Show or hide a combo box's list natively (D396): its SDL popup is
+    /// made over the combo box's toplevel at its rectangle when it shows
+    /// and goes when it hides. False when `hwnd` is no such list.
+    pub(crate) fn combo_list_native(&self, hwnd: u64, show: bool) -> bool {
+        let (combo, live) = {
+            let ui = lock(&self.windows);
+            let Ok(w) = ui.windows.get(hwnd) else { return false };
+            (w.geo.popup_of, w.geo.popup_live)
+        };
+        if combo == 0 {
+            return false;
+        }
+        if !show {
+            if live {
+                let _ = self.native_window(Video::Destroy { id: hwnd });
+                if let Ok(w) = lock(&self.windows).windows.get_mut(hwnd) {
+                    w.geo.popup_live = false;
+                }
+            }
+            return true;
+        }
+        let parent = {
+            let ui = lock(&self.windows);
+            let Ok(root) = ui.windows.root(combo) else { return true };
+            root
+        };
+        if live {
+            let _ = self.native_window(Video::Destroy { id: hwnd });
+        }
+        let (x, y) = self.popup_offset(hwnd, parent);
+        let (lw, lh, hd) = {
+            let ui = lock(&self.windows);
+            let Ok(w) = ui.windows.get(hwnd) else { return true };
+            crate::geometry::logical_size(&ui.display, w)
+        };
+        let ok = self
+            .native_window(Video::Popup {
+                id: hwnd,
+                parent,
+                x,
+                y,
+                width: lw,
+                height: lh,
+                tooltip: false,
+                high_density: hd,
+            })
+            .is_ok();
+        if ok {
+            let _ = self.native_window(Video::Show { id: hwnd, visible: true, activate: false });
+        }
+        if let Ok(w) = lock(&self.windows).windows.get_mut(hwnd) {
+            w.geo.popup_live = ok;
+        }
+        true
+    }
+
     /// Where popup `hwnd` sits from `parent`'s SDL window origin, in the
     /// parent's logical units (D370: the screen position less the parent's
     /// native rectangle's).
-    fn popup_offset(&self, hwnd: u64, parent: u64) -> (i32, i32) {
+    pub(crate) fn popup_offset(&self, hwnd: u64, parent: u64) -> (i32, i32) {
         let ui = lock(&self.windows);
         let (Ok(m), Ok(p)) = (ui.windows.get(hwnd), ui.windows.get(parent)) else { return (0, 0) };
         let n = p.geo.native_rect();
@@ -499,7 +584,9 @@ impl<H: Host> Runtime<H> {
             let mut ui = lock(&self.windows);
             ui.windows.owned(hwnd, self.window_ctx())?.visible
         };
-        self.native_window(Video::Show { id: hwnd, visible: show != 0, activate: !matches!(show, 4 | 8) })?;
+        if !self.combo_list_native(hwnd, show != 0) {
+            self.native_window(Video::Show { id: hwnd, visible: show != 0, activate: !matches!(show, 4 | 8) })?;
+        }
         let now = self.now_ms();
         let mut ui = lock(&self.windows);
         let w = ui.windows.owned(hwnd, self.window_ctx())?;

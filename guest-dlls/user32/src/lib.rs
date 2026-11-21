@@ -5,6 +5,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 mod clipboard;
+mod combo;
 mod controls;
 mod cursor;
 mod draw;
@@ -12,11 +13,13 @@ mod edit;
 mod focus;
 mod geometry;
 mod imports;
+mod listbox;
 mod menu;
 mod proc;
 mod props;
 mod ptr;
 mod rect;
+mod scroll;
 mod state;
 mod text;
 
@@ -526,9 +529,19 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         // the window colour for edits and list boxes, and that brush (M9
         // Task 26, D387; Windows documentation of DefWindowProc).
         0x132..=0x138 => draw::default_ctlcolor(message, wparam),
-        // WM_NCPAINT draws the menu bar (M9 Task 26, D370).
+        // WM_NCPAINT draws the menu bar (M9 Task 26, D370), a child's frame
+        // and the scroll bars (D395).
         0x85 => {
             menu::paint_bar(hwnd);
+            scroll::paint_nonclient(hwnd);
+            0
+        }
+        // The scroll bars are HTVSCROLL and HTHSCROLL, and a click there
+        // tracks them (D395).
+        0x84 => scroll::hit_test(hwnd, lparam)
+            .unwrap_or_else(|| call(op::DEFAULT, &[hwnd, u64::from(message), wparam, lparam])),
+        0xA1 if matches!(wparam, 6 | 7) => {
+            scroll::nc_button_down(hwnd, wparam, lparam);
             0
         }
         // WM_CANCELMODE releases the window's capture (M9 Task 26, run r3

@@ -296,3 +296,133 @@ fn state_words_round_trip() {
     };
     assert_eq!(State::from_words(&st.to_words()), st);
 }
+
+mod scroll_bars {
+    use crate::scroll::*;
+
+    #[test]
+    fn a_controls_bar_follows_r3() {
+        let mut b = Bar::default();
+        assert_eq!(b, Bar::default(), "ctl-sb-default: all zero");
+        assert_eq!(b.set(SIF_ALL, 0, 100, 10, 95), 91, "ctl-sb-setinfo 91");
+        assert_eq!((b.min, b.max, b.page, b.pos, b.track), (0, 100, 10, 91, 91), "ctl-sb-after-set");
+        assert_eq!(b.set(SIF_POS, 0, 0, 0, 50), 50, "ctl-sb-getpos 50");
+        assert_eq!(b.set(SIF_POS, 0, 0, 0, 500), 91, "ctl-sb-getpos-after-over 91");
+        b.set(SIF_RANGE, 5, 7, 0, 0);
+        assert_eq!((b.min, b.max, b.page, b.pos, b.track), (5, 7, 3, 5, 5), "ctl-sb-after-setrange");
+        // An inverted range is empty.
+        let mut c = Bar::default();
+        c.set(SIF_RANGE, 10, 3, 0, 0);
+        assert_eq!((c.min, c.max), (10, 10));
+    }
+
+    #[test]
+    fn a_windows_bar_shows_and_hides_as_r3() {
+        let mut b = Bar::window();
+        assert_eq!((b.min, b.max), (0, 100), "ctl-win-vscroll-default");
+        assert_eq!(b.set(SIF_RANGE | SIF_PAGE | SIF_POS, 0, 200, 50, 30), 30, "ctl-win-setinfo 30");
+        assert_eq!(after_set(&mut b, SIF_RANGE, false), Shown::Show, "ctl-win-nv-style-after-set");
+        assert_eq!(after_set(&mut b, SIF_RANGE, true), Shown::Keep);
+        b.set(SIF_PAGE, 0, 0, 300, 0);
+        assert_eq!(b.page, 201, "the page fits the range");
+        assert_eq!(after_set(&mut b, SIF_PAGE, true), Shown::Hide, "ctl-win-style-page-covers");
+        assert_eq!(after_set(&mut b, SIF_PAGE | SIF_DISABLENOSCROLL, false), Shown::Keep, "-disablenoscroll");
+        assert_eq!(after_set(&mut b, SIF_PAGE | SIF_DISABLENOSCROLL, true), Shown::Keep);
+        assert_eq!(b.disabled, DISABLE_BOTH, "disabled, not hidden");
+    }
+
+    #[test]
+    fn parts_and_hits() {
+        let mut b = Bar::window();
+        b.set(SIF_ALL, 0, 99, 25, 0);
+        // 200 long, 17 thick: 166 of track, a quarter of it the thumb.
+        let p = parts(&b, 200, 17);
+        assert_eq!((p.arrow, p.thumb), (17, (17, 58)));
+        assert_eq!(hit(&p, 3), Some(0));
+        assert_eq!(hit(&p, 199), Some(1));
+        assert_eq!(hit(&p, 30), Some(5));
+        assert_eq!(hit(&p, 100), Some(3));
+        b.set(SIF_POS, 0, 0, 0, 75);
+        let p = parts(&b, 200, 17);
+        assert_eq!(p.thumb, (142, 183), "at the end");
+        assert_eq!(hit(&p, 100), Some(2));
+        assert_eq!(pos_at(&b, &p, 142), 75);
+        assert_eq!(pos_at(&b, &p, 17), 0);
+        // A bar that cannot scroll has no thumb; a short one halves its arrows.
+        b.set(SIF_PAGE, 0, 0, 500, 0);
+        let p = parts(&b, 20, 17);
+        assert_eq!((p.arrow, p.thumb.0 == p.thumb.1), (10, true));
+        assert_eq!(hit(&p, 12), Some(1));
+    }
+}
+
+mod list_boxes {
+    use super::std::string::String;
+    use super::std::vec::Vec;
+    use crate::listbox::*;
+    use core::cmp::Ordering;
+
+    fn ci(a: &str, b: &str) -> Ordering {
+        a.to_lowercase().cmp(&b.to_lowercase())
+    }
+
+    #[test]
+    fn sorted_adds_and_inserts_follow_r3() {
+        // ctl-lb-add-*: pear 0, apple 0, Fig 1; insert zzz at 1.
+        let mut items: Vec<String> = Vec::new();
+        let mut s = Sel::default();
+        let add = |items: &mut Vec<String>, s: &mut Sel, t: &str| {
+            let at = sorted_pos(items.len() as u32, |i| ci(t, &items[i as usize]));
+            items.insert(at as usize, t.into());
+            inserted(s, at);
+            at
+        };
+        assert_eq!(add(&mut items, &mut s, "pear"), 0);
+        assert_eq!(add(&mut items, &mut s, "apple"), 0);
+        assert_eq!(add(&mut items, &mut s, "Fig"), 1);
+        items.insert(1, "zzz".into());
+        inserted(&mut s, 1);
+        assert_eq!(items, ["apple", "zzz", "Fig", "pear"], "ctl-lb-item-*");
+        assert_eq!(s.count, 4);
+        // Equal items: the new one after them.
+        assert_eq!(sorted_pos(2, |_| Ordering::Equal), 2);
+        // ctl-lb-find "fi" and -find-exact "fig": 2.
+        let pre = |p: &str| search(-1, 4, |i| items[i as usize].to_lowercase().starts_with(p));
+        assert_eq!(pre("fi"), Some(2));
+        assert_eq!(search(-1, 4, |i| items[i as usize].eq_ignore_ascii_case("fig")), Some(2));
+        assert_eq!(pre("pe"), Some(3), "ctl-lb-select 3");
+        assert_eq!(search(3, 4, |i| items[i as usize].starts_with('a')), Some(0), "wraps");
+        assert_eq!(search(-1, 0, |_| true), None);
+    }
+
+    #[test]
+    fn selection_follows_inserts_and_deletes() {
+        let mut s = Sel { count: 4, caret: 2, anchor: 1, single: 2, top: 0 };
+        inserted(&mut s, 0);
+        assert_eq!((s.count, s.caret, s.anchor, s.single), (5, 3, 2, 3));
+        deleted(&mut s, 3);
+        assert_eq!((s.count, s.caret, s.single), (4, 3, -1), "the selected item went");
+        deleted(&mut s, 0);
+        assert_eq!((s.count, s.caret, s.anchor), (3, 2, 1));
+        for _ in 0..3 {
+            deleted(&mut s, 0);
+        }
+        assert_eq!((s.count, s.caret, s.top), (0, -1, 0));
+    }
+
+    #[test]
+    fn views_and_keys() {
+        assert_eq!(top_for(0, 6, 4), 3);
+        assert_eq!(top_for(5, 2, 4), 2);
+        assert_eq!(top_for(2, 4, 4), 2);
+        assert_eq!(max_top(10, 4), 6);
+        assert_eq!(integral(78, 16), 64);
+        assert_eq!(integral(10, 16), 16);
+        assert_eq!(key_target(-1, 0x28, 5, 3), Some(0));
+        assert_eq!(key_target(2, 0x26, 5, 3), Some(1));
+        assert_eq!(key_target(0, 0x22, 5, 3), Some(2));
+        assert_eq!(key_target(1, 0x23, 5, 3), Some(4));
+        assert_eq!(key_target(4, 0x28, 5, 3), Some(4));
+        assert_eq!(key_target(0, 0x41, 5, 3), None);
+    }
+}

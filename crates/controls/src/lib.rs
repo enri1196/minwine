@@ -7,11 +7,16 @@
 //!
 //! - [`edit`]: the Edit control (D394): lines and word wrapping, positions
 //!   and hit testing, words, selection, single-level undo, the text limit
-//!   and scrolling.
+//!   and scrolling;
+//! - [`scroll`]: scroll bars (D395): range, page and position, when a
+//!   window's bar shows, and the parts' layout and hit testing;
+//! - [`listbox`]: the ListBox control's index logic (D396).
 
 #![no_std]
 
 pub mod edit;
+pub mod listbox;
+pub mod scroll;
 
 #[cfg(test)]
 mod tests;

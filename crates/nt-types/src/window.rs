@@ -249,7 +249,9 @@ pub const CLIPBOARD: u32 = 99;
 pub const MENU: u32 = 100;
 /// `[selector, hdc, ...]`: fonts and text output ([`gdi_text`] selectors, D385).
 pub const GDI_TEXT: u32 = 101;
-pub const LAST: u32 = GDI_TEXT;
+/// `[selector, hwnd, bar, ...]`: scroll bars ([`scroll`] selectors, D395).
+pub const SCROLL: u32 = 102;
+pub const LAST: u32 = SCROLL;
 
 /// [`QUERY`] selectors.
 pub mod query {
@@ -808,3 +810,26 @@ pub const SYS_COLORS: [u32; 32] = [
     0xFCF7F4, 0xABABAB, 0xD47800, 0xFFFFFF, 0xF0F0F0, 0xA0A0A0, 0x6D6D6D, 0x000000, 0x000000, 0xFFFFFF, 0x696969,
     0xE3E3E3, 0x000000, 0xE1FFFF, 0x000000, 0xCC6600, 0xEAD1B9, 0xF2E4D7, 0xD47800, 0xF0F0F0, 0x000000,
 ];
+
+/// [`SCROLL`] selectors (D395). `bar` is SB_HORZ 0, SB_VERT 1 or SB_CTL 2
+/// (a scroll bar control's own); SB_BOTH 3 for SHOW and ENABLE.
+pub mod scroll {
+    /// `[hwnd, bar, out]`: `out` gets min, max, page, pos, track, the
+    /// disabled arrows and whether the bar shows (seven i32); a window with
+    /// no scroll bars is ERROR_NO_SCROLLBARS.
+    pub const INFO: u64 = 0;
+    /// `[hwnd, bar, mask, min, max, page, pos]`: SetScrollInfo's change; the
+    /// new position. `out` (slot 7) gets 1 when a window's bar was shown or
+    /// hidden (its style changed: the frame must be recalculated).
+    pub const SET: u64 = 1;
+    /// `[hwnd, bar, show]`: ShowScrollBar of a window's bars; 1 when the
+    /// style changed.
+    pub const SHOW: u64 = 2;
+    /// `[hwnd, bar, arrows]`: EnableScrollBar; 1 when an arrow changed.
+    pub const ENABLE: u64 = 3;
+    /// `[hwnd, bar, track]`: the tracking position while the thumb moves.
+    pub const TRACK: u64 = 4;
+    /// `[HRGN, RECT*, count]`: a region set to the rectangles' union
+    /// (ScrollWindowEx's update region); its kind.
+    pub const REGION: u64 = 5;
+}

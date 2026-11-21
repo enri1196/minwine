@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-21
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D395
 - **Superseded by:** —
 
 **Context.** Slice 7b builds D371's Edit control. Compared with native run

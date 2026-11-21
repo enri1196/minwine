@@ -150,7 +150,8 @@ impl<H: Host> Runtime<H> {
         let r = ui.windows.screen_rect(hwnd).map_err(|_| INVALID_WINDOW)?;
         Ok(Some((
             w.menu,
-            Rect::new(c.left, c.top - w.geo.bar, c.right, c.top - 1),
+            // Across a vertical scroll bar too (D395).
+            Rect::new(c.left, c.top - w.geo.bar, c.right + w.geo.scroll.0, c.top - 1),
             Rect::new(r.left, r.top, r.right, r.bottom),
         )))
     }

@@ -11,6 +11,7 @@ nt-layer.workspace = true
 gdi.workspace = true
 text.workspace = true
 display.workspace = true
+controls.workspace = true
 gateway.workspace = true
 guest-mem.workspace = true
 loader.workspace = true

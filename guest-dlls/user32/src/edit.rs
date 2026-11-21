@@ -114,6 +114,7 @@ const ES_OEMCONVERT: u32 = 0x400;
 const ES_READONLY: u32 = 0x800;
 const ES_NUMBER: u32 = 0x2000;
 const WS_HSCROLL: u32 = 0x0010_0000;
+const WS_VSCROLL: u32 = 0x0020_0000;
 const WS_DISABLED: u32 = 0x0800_0000;
 const GWL_STYLE: i64 = -16;
 
@@ -144,7 +145,7 @@ const EDIT: &[u16] = &[69, 100, 105, 116, 0];
 /// I-beam (run r3 ctl-classinfo-edit).
 pub(crate) fn register(instance: u64) {
     let p = edit_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
-    crate::controls::class(EDIT, 0x88, p as usize as u64, instance, IBEAM);
+    crate::controls::class(EDIT, 0x88, p as usize as u64, instance, IBEAM, 8);
 }
 
 /// Is `proc` the Edit procedure? (Its messages with text are converted
@@ -770,6 +771,44 @@ fn moved(h: u64, sel_before: (usize, usize)) {
     if scrolled || (c.shows_sel() && sel_before != c.st.sel()) {
         redraw(&c);
     }
+    sync_bars(h);
+}
+
+/// A multi-line control's own scroll bars follow its view (D395): the
+/// vertical one over its lines, a page of the lines it shows, at its
+/// first; the horizontal one over its widest line. They stay shown and are
+/// disabled when there is nothing to scroll (SIF_DISABLENOSCROLL, as r3's
+/// multi-line traces show no frame change).
+fn sync_bars(h: u64) {
+    let Some(c) = Ctl::get(h) else { return };
+    if !c.multi() || c.style & (WS_VSCROLL | WS_HSCROLL) == 0 {
+        return;
+    }
+    let horizontal = c.style & WS_HSCROLL != 0;
+    let Some((count, widest)) = lines(&c, |lay, t| {
+        let (mut start, mut n, mut w) = (0, 0usize, 0i32);
+        loop {
+            let l = lay.line(t, start);
+            n += 1;
+            if horizontal {
+                w = w.max(lay.width(&t[l.start..l.end]));
+            }
+            if l.end >= t.len() {
+                break;
+            }
+            start = l.next;
+        }
+        (n, w)
+    }) else {
+        return;
+    };
+    if c.style & WS_VSCROLL != 0 {
+        crate::scroll::set_bar(h, crate::scroll::VERT, count as i32 - 1, c.visible() as u32, c.st.first as i32, true);
+    }
+    if horizontal {
+        let f = c.format();
+        crate::scroll::set_bar(h, crate::scroll::HORZ, widest, (f.r - f.l).max(0) as u32, c.st.x_offset, true);
+    }
 }
 
 /// Would the text with the selection replaced by `ins` break the control's
@@ -854,6 +893,7 @@ fn changed(h: u64, draw: bool) {
         drop(dc);
         c.save();
     }
+    sync_bars(h);
     notify_parent(h, EN_UPDATE);
     if draw {
         if let Some(c) = Ctl::get(h) {
@@ -1198,6 +1238,17 @@ fn destroy(h: u64) {
 /// its background and tells nothing (ctl-edit-multi-settext-trace; Windows
 /// documentation of EN_CHANGE).
 fn set_text(h: u64, s: u64) -> u64 {
+    set_text_as(h, s, false)
+}
+
+/// A combo box's edit set by its combo box: no EN_UPDATE or EN_CHANGE
+/// reaches the combo box (run r3 ctl-cb-drop-settext-trace), the text
+/// repaints (D396).
+pub(crate) fn set_text_quiet(h: u64, s: u64) -> u64 {
+    set_text_as(h, s, true)
+}
+
+fn set_text_as(h: u64, s: u64, quiet: bool) -> u64 {
     let Some(mut c) = Ctl::get(h) else { return 0 };
     let n = if s != 0 { ptr::wcslen(s) } else { 0 };
     let ok = {
@@ -1217,6 +1268,9 @@ fn set_text(h: u64, s: u64) -> u64 {
     if c.multi() {
         moved(h, (0, 0));
         invalidate(h, true);
+    } else if quiet {
+        moved(h, (0, 0));
+        invalidate(h, false);
     } else {
         changed(h, false);
     }
@@ -1394,6 +1448,7 @@ fn scroll_by(h: u64, dy: i64, dx: i32) -> i64 {
             with_layout(&Params::of(&c), dc.hdc, |lay| place_caret(&c, lay, t));
         }
         invalidate(h, true);
+        sync_bars(h);
     }
     to - first
 }
@@ -1947,9 +2002,17 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
 
 /// EM_UNDO and WM_UNDO: EN_UPDATE, EN_CHANGE and an invalidation (run r3
 /// ctl-edit-undo-trace); a single-line control answers TRUE whatever
-/// happened (Windows documentation), and the call ends with last error 5
-/// (run r3 ctl-edit-undo 1 5).
+/// happened (Windows documentation). The caret is hidden while the text
+/// changes: a control without it leaves ERROR_ACCESS_DENIED (run r3
+/// ctl-edit-undo 1 5; D395).
 fn undo(h: u64) -> u64 {
+    crate::cursor::HideCaret(h);
+    let r = undo_now(h);
+    crate::cursor::ShowCaret(h);
+    r
+}
+
+fn undo_now(h: u64) -> u64 {
     let Some(mut c) = Ctl::get(h) else { return 0 };
     let done = {
         let Some(mut text) = Text::open(&c.st) else { return 0 };
@@ -1962,7 +2025,6 @@ fn undo(h: u64) -> u64 {
     c.save();
     if done {
         changed(h, false);
-        ptr::set_last_error(5);
     }
     u64::from(done || !c.multi())
 }

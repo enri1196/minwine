@@ -2201,6 +2201,41 @@ The A forms convert with ntdll's RtlMultiByteToUnicodeN; gdi32 now also
 imports RtlAllocateHeap and RtlFreeHeap. The fonts are the system's,
 realized by `crates/text` (cosmic-text) in the host.
 
+## M9 scroll bars (D395)
+
+- **op::SCROLL** (102), `[selector, hwnd, bar, ...]` with `bar` SB_HORZ 0,
+  SB_VERT 1, SB_CTL 2 (a scroll bar control's own bar) or SB_BOTH 3:
+  - INFO 0 `[hwnd, bar, out]`: seven i32 (min, max, page, pos, track,
+    disabled arrows, shown); a window with no bars is ERROR_NO_SCROLLBARS;
+  - SET 1 `[hwnd, bar, mask, min, max, page, pos, changed*]`: the new
+    position; `changed` gets 1 when a window bar's style bit changed
+    (user32 then recalculates the frame with SetWindowPos 0x37);
+  - SHOW 2 `[hwnd, bar, show]`: 1 when the style changed;
+  - ENABLE 3 `[hwnd, bar, arrows]`: 1 when an arrow changed;
+  - TRACK 4 `[hwnd, bar, track]`: the tracking position;
+  - REGION 5 `[HRGN, RECT*, count]`: the region set to the rectangles'
+    union (at most 16), its kind.
+- The state is kept with the window in the NT layer, by `controls::scroll`.
+- **The native rectangle** of a top-level window holds its scroll bars
+  beside the client (`Geometry.scroll`), as it holds the menu bar above it;
+  DefWindowProc's WM_NCCALCSIZE takes them from the client.
+- user32 registers the ScrollBar system class (style 0x88, 80 extra
+  bytes).
+
+## M9 list boxes and combo boxes (D396)
+
+- user32 registers the ListBox (0x88), ComboBox (0x8b) and ComboLBox
+  (0x808) system classes; no bridge operation is added.
+- **A combo box's dropped list** is a ComboLBox created with the desktop as
+  parent and the combo box as its creation parameter (CREATESTRUCT's
+  lpCreateParams). The runtime recognises the system class and that
+  parameter: the window gets no SDL window at creation
+  (`Geometry.own_frame`, `popup_of`); showing it makes an SDL popup of the
+  combo box's toplevel at its rectangle (`popup_live`), hiding it destroys
+  the popup.
+- user32 imports CompareStringW from kernelbase (the list boxes' order and
+  searches).
+
 ## M9 timer follow-up calls (D345, D346)
 
 Appended calls **139 `NtQueryTimer(TimerHandle, TimerInformationClass,

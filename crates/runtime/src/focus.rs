@@ -43,6 +43,7 @@ impl<H: Host> Runtime<H> {
             op::CURSOR => Some(self.cursor_op(a)),
             op::CLIPBOARD => Some(self.clipboard_op(a)),
             op::MENU => Some(self.menu_op(a)),
+            op::SCROLL => Some(self.scroll_op(a)),
             _ => None,
         }
     }

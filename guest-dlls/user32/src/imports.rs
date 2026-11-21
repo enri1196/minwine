@@ -60,6 +60,7 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn LocalUnlock(h: u64) -> u32;
     fn LocalFree(h: u64) -> u64;
     fn LocalSize(h: u64) -> u64;
+    fn CompareStringW(locale: u32, flags: u32, a: u64, na: i32, b: u64, nb: i32) -> i32;
     fn GetUserDefaultLCID() -> u32;
     fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32) -> i32;
     fn WideCharToMultiByte(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32, def: u64, used: u64) -> i32;
