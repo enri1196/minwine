@@ -87,6 +87,44 @@ pub fn lparam_scan(sc: u16) -> (u8, bool) {
     }
 }
 
+/// The set-1 scan code of the character key with USB HID usage `usage`
+/// (SDL's scancode), for comparing SDL's keymap with the layout tables
+/// (D407). Only the keys of the main block that type characters are here:
+/// the letters, the digits, the punctuation keys and the ISO key, from the
+/// USB HID usage tables and Microsoft's keyboard scan code specification.
+pub fn from_hid(usage: u16) -> Option<u16> {
+    // The letters A to Z (usages 4 to 29) in alphabetical order.
+    const LETTERS: [u16; 26] = [
+        0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32, 0x31, 0x18, 0x19, 0x10, 0x13,
+        0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C,
+    ];
+    Some(match usage {
+        4..=29 => LETTERS[usize::from(usage - 4)],
+        // 1 to 9, then 0 (usages 30 to 39).
+        30..=39 => 0x02 + (usage - 30),
+        45 => 0x0C,      // - and _
+        46 => 0x0D,      // = and +
+        47 => 0x1A,      // [ and {
+        48 => 0x1B,      // ] and }
+        49 | 50 => 0x2B, // \ and |, and the ISO keyboards' # key
+        51 => 0x27,      // ; and :
+        52 => 0x28,      // ' and "
+        53 => 0x29,      // ` and ~
+        54 => 0x33,      // , and <
+        55 => 0x34,      // . and >
+        56 => 0x35,      // / and ?
+        100 => 0x56,     // the ISO key
+        _ => return None,
+    })
+}
+
+/// The USB HID usages [`from_hid`] knows, for asking SDL's keymap (the
+/// ISO keyboards' # key, usage 50, is the same key as usage 49).
+pub const HID_CHARACTER_KEYS: [u16; 48] = [
+    4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+    34, 35, 36, 37, 38, 39, 45, 46, 47, 48, 49, 51, 52, 53, 54, 55, 56, 100,
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;

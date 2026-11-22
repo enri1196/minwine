@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 nt-layer.workspace = true
+keyboard.workspace = true
 gdi.workspace = true
 text.workspace = true
 display.workspace = true

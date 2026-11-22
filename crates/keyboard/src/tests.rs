@@ -357,3 +357,75 @@ fn lparam_bits_of_run_r1() {
     assert_eq!(make(3, 0x30, false, false, false, false), 0x0030_0003);
     assert_eq!(make(1, 0x4D, true, false, false, false), 0x014D_0001);
 }
+
+/// SDL's keymap for a compositor layout typing what `l`'s table types: a
+/// dead key shows its key's US character, a key without AltGr its plain
+/// keycode, and the ISO key `<` and `>` (xkb's `pc` symbols).
+fn sdl_keymap(l: &Layout) -> Vec<crate::keymap::Entry> {
+    let us = layout("us");
+    let mut out = Vec::new();
+    for &hid in crate::scan::HID_CHARACTER_KEYS.iter() {
+        let sc = crate::scan::from_hid(hid).unwrap();
+        let vk = l.vk_of_scan(sc, false, false);
+        let at = |col: usize| {
+            let o = l.out(vk, col);
+            let o = if o.rc == -1 { us.out(us.vk_of_scan(sc, false, false), col) } else { o };
+            if o.rc == 1 { u32::from(o.units[0]) } else { 0x4000_0000 | u32::from(hid) }
+        };
+        let plain = at(0);
+        let altgr = if l.out(vk, 5).rc == 1 { at(5) } else { plain };
+        let keys = if sc == 0x56 { [0x3C, 0x3E, altgr] } else { [plain, at(1), altgr] };
+        out.push(crate::keymap::Entry { hid, keys });
+    }
+    out
+}
+
+#[test]
+fn keymaps_match_their_tables() {
+    use crate::keymap::matching;
+    for name in ["us", "usx", "it"] {
+        let m = matching(&sdl_keymap(layout(name)));
+        assert_eq!(m.layout.name, name);
+        assert!(!m.unknown());
+    }
+    // Nothing reported: no table can be checked.
+    assert!(matching(&[]).unknown());
+}
+
+#[test]
+fn an_unknown_layout_keeps_us_with_its_letters_moved() {
+    use crate::keymap::matching;
+    // German's Y and Z: plain and Shift disagree with every table.
+    let mut de = sdl_keymap(layout("us"));
+    for e in de.iter_mut() {
+        match e.hid {
+            28 => e.keys = [u32::from('z'), u32::from('Z'), u32::from('z')],
+            29 => e.keys = [u32::from('y'), u32::from('Y'), u32::from('y')],
+            _ => {}
+        }
+    }
+    let m = matching(&de);
+    assert!(m.unknown());
+    assert_eq!(m.layout.name, "us");
+    assert_eq!(m.vk_of_scan(0x15, false, false), b'Z');
+    assert_eq!(m.vk_of_scan(0x2C, false, false), b'Y');
+    assert_eq!(m.vk_of_scan(0x1E, false, false), b'A');
+    assert_eq!(m.vk_of_scan(0xE04B, false, false), 0x25);
+}
+
+#[test]
+fn hid_usages_reach_their_scan_codes() {
+    use crate::scan::{HID_CHARACTER_KEYS, from_hid};
+    assert_eq!(from_hid(4), Some(0x1E)); // A
+    assert_eq!(from_hid(29), Some(0x2C)); // Z
+    assert_eq!(from_hid(30), Some(0x02)); // 1
+    assert_eq!(from_hid(39), Some(0x0B)); // 0
+    assert_eq!(from_hid(50), Some(0x2B));
+    assert_eq!(from_hid(100), Some(0x56));
+    assert_eq!(from_hid(40), None); // Enter
+    // Every key the keymap asks for has its own scan code.
+    let mut seen: Vec<u16> = HID_CHARACTER_KEYS.iter().map(|h| from_hid(*h).unwrap()).collect();
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), HID_CHARACTER_KEYS.len());
+}

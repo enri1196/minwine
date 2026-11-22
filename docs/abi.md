@@ -2413,3 +2413,26 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
 - With the ring disabled (`MINWINE_IO_URING=off`) these requests run as
   before and nothing reaches them. `IORING_OP_FSYNC` is a required opcode
   of the ring and of `minwine doctor` (`io_uring.op.fsync`).
+
+## M9 keyboard input (D406, D407, D413)
+
+- **op::KEYBOARD** (104), `[selector, ...]`, key state for now; the layout
+  and character selectors follow with TranslateMessage (D407):
+  - `GET_KEY_STATE` (0) `[vk]`: the byte of the calling thread's input
+    state, 0x80 down and 0x01 toggled; 0 for a value outside 0 to 255.
+    user32's GetKeyState turns it into the SHORT (down -128, toggled 1).
+  - `GET_ASYNC` (1) `[vk]`: 0x8000 for a key the process saw go down and
+    not up while it held the keyboard, else 0.
+  - `GET_STATE` (2) `[buffer*]` and `SET_STATE` (3) `[buffer*]`: the 256
+    bytes; a bad buffer is ERROR_NOACCESS (998). Another selector is
+    ERROR_INVALID_PARAMETER (87).
+- **Key input.** The platform's window events gain `Key` (evdev code,
+  SDL's scancode, keycode and modifiers, down, repeat, and `reset` for
+  SDL's own key-ups at a focus loss), `Text`, `Editing`, `Keymap` (per USB
+  HID usage, the keycodes at no modifier, Shift and AltGr) and
+  `Keyboard(present)`. The runtime makes WM_KEYDOWN, WM_KEYUP,
+  WM_SYSKEYDOWN and WM_SYSKEYUP from `Key` and puts them in the thread's
+  input list, retrieved after WM_QUIT and before WM_PAINT; GetMessage and
+  PeekMessage hand them to user32 as ordinary message records.
+- **GetInputState** (op::INPUT_STATE) answers new key or mouse-button
+  input, no longer present input (D406).

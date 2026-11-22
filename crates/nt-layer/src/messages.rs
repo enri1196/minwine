@@ -39,6 +39,16 @@ pub mod ismex {
 pub const WM_QUIT: u32 = 0x12;
 pub const WM_PAINT: u32 = 0x0F;
 pub const WM_TIMER: u32 = 0x113;
+/// The key messages: WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP.
+pub const WM_KEYDOWN: u32 = 0x100;
+pub const WM_KEYUP: u32 = 0x101;
+pub const WM_SYSKEYDOWN: u32 = 0x104;
+pub const WM_SYSKEYUP: u32 = 0x105;
+
+/// Is `m` a key message (WM_KEYDOWN to WM_SYSKEYUP's range, D406)?
+pub fn is_key(m: u32) -> bool {
+    matches!(m, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP)
+}
 /// `ERROR_NOT_ENOUGH_QUOTA`: a queue holds at most [`MAX_POSTED`] messages.
 pub const QUOTA: u32 = 1816;
 pub const MAX_POSTED: usize = 10_000;
@@ -207,6 +217,8 @@ pub enum Wake {
 pub struct Queue {
     source: ReadySource,
     posted: VecDeque<Message>,
+    /// Hardware input in arrival order (M9 Task 27, D406): key messages.
+    input: VecDeque<Message>,
     quit: Option<u32>,
     /// `QS_POSTMESSAGE` as Windows keeps it: set by a post or a quit,
     /// cleared by a removing retrieval of anything but `WM_QUIT` that leaves
@@ -232,6 +244,9 @@ pub enum Next {
     /// A callback result for the caller to call.
     Callback(Completion),
     Message(Message),
+    /// A message from the input list (D406): removing it updates the
+    /// input state's key state.
+    Input(Message),
     Empty,
 }
 
@@ -260,6 +275,7 @@ impl Queue {
         Queue {
             source,
             posted: VecDeque::new(),
+            input: VecDeque::new(),
             quit: None,
             post_bit: false,
             new_bits: 0,
@@ -299,6 +315,9 @@ impl Queue {
         }
         if paint {
             b |= qs::PAINT;
+        }
+        if self.input.iter().any(|m| is_key(m.message)) {
+            b |= qs::KEY;
         }
         b
     }
@@ -369,6 +388,39 @@ impl Queues {
         Ok(())
     }
 
+    /// Hardware input `m` for thread `tid` (D406). A key-down repeating the
+    /// newest input message, a key-down of the same key and window not yet
+    /// removed, adds to that message's repeat count instead (run r1
+    /// `si-repeat-b`: three downs, one WM_KEYDOWN 0x00300003).
+    pub fn input(&mut self, tid: u32, m: Message, now: u64) -> Result<(), u32> {
+        let q = self.q(tid).ok_or(1444u32)?;
+        let repeat = m.lparam & (1 << 30) != 0 && matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN);
+        if let Some(last) = q.input.back_mut()
+            && repeat
+            && last.message == m.message
+            && last.hwnd == m.hwnd
+            && last.wparam == m.wparam
+        {
+            let count = (last.lparam & 0xFFFF) + (m.lparam & 0xFFFF);
+            last.lparam = (last.lparam & !0xFFFF) | count.min(0xFFFF);
+        } else {
+            if q.input.len() >= MAX_POSTED {
+                return Err(QUOTA);
+            }
+            q.input.push_back(m);
+        }
+        q.new_bits |= qs::KEY;
+        self.kick(tid, now, false);
+        Ok(())
+    }
+
+    /// The new bits of thread `tid`, left as they are (GetInputState, D406).
+    pub fn new_bits(&mut self, tid: u32, now: u64) -> u32 {
+        let Some(q) = self.q(tid) else { return 0 };
+        q.announce(now);
+        q.new_bits
+    }
+
     /// `PostQuitMessage`: the quit flag and its code (D240).
     pub fn quit(&mut self, tid: u32, code: u32, now: u64) {
         if let Some(q) = self.q(tid) {
@@ -435,8 +487,9 @@ impl Queues {
     /// One step of `GetMessage`/`PeekMessage` for thread `tid`: sent work
     /// and callback results first (whatever the filter), then a posted
     /// message the filter takes, then `WM_QUIT` once no posted message is
-    /// left (D240), then `WM_PAINT`, then `WM_TIMER` (run r1:
-    /// `cross-order`, `paint-order`, `paint-quit-order`, `timer-order-posted`).
+    /// left (D240), then input (D406), then `WM_PAINT`, then `WM_TIMER`
+    /// (run r1: `cross-order`, `paint-order`, `paint-quit-order`,
+    /// `timer-order-posted`; Task 27's `si-order`, `si-order-quit-first`).
     /// `types` is the `PM_QS_*` selection as `QS_*` bits; `windows` says
     /// which windows exist, for sent work to a destroyed one (replied 0).
     #[allow(clippy::too_many_arguments)]
@@ -496,6 +549,16 @@ impl Queues {
                 q.last = m.clone();
                 return Next::Message(m);
             }
+        }
+        if types & qs::KEY != 0
+            && let Some(i) = q.input.iter().position(|m| is_key(m.message) && f.takes(m.hwnd, m.message))
+        {
+            let m = if remove { q.input.remove(i).expect("found") } else { q.input[i].clone() };
+            if remove && q.posted.is_empty() {
+                q.post_bit = false;
+            }
+            q.last = m.clone();
+            return Next::Input(m);
         }
         if types & qs::PAINT != 0 && f.message(WM_PAINT) {
             let hwnd = paint.needs_paint(tid).into_iter().find(|&h| f.window(h) && f.hwnd != u64::MAX);
@@ -713,6 +776,7 @@ impl Queues {
     pub fn remove_window(&mut self, hwnd: u64) {
         for q in self.threads.values_mut() {
             q.posted.retain(|m| m.hwnd != hwnd);
+            q.input.retain(|m| m.hwnd != hwnd);
             q.timers.retain(|t| t.hwnd != hwnd);
         }
     }

@@ -607,6 +607,7 @@ mod clipboard;
 mod cursor;
 mod focus;
 mod geometry;
+mod keyboard;
 mod menu;
 mod paint;
 mod scroll;

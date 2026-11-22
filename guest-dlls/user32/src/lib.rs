@@ -14,6 +14,7 @@ mod edit;
 mod focus;
 mod geometry;
 mod imports;
+mod keyboard;
 mod listbox;
 mod menu;
 mod msgbox;

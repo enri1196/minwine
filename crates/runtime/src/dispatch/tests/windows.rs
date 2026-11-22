@@ -377,3 +377,32 @@ fn task_26_operations_check_their_arguments() {
     assert_eq!(win(&t, op::SCROLL, &[99]), (0, 87));
     assert_eq!(win(&t, op::UI_STATE, &[no_window, 0, 0]), (0, 1400));
 }
+/// M9 Task 27's operation 104 (D406): key-state selectors with Windows'
+/// errors, a bad buffer ERROR_NOACCESS.
+#[test]
+fn task_27_key_state_operations() {
+    use nt_types::window::keyboard as kb;
+    let t = T::new("window-task27-keys");
+    let buf = t.page + 0x3000;
+    let bad = 0x7000_0000u64;
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_KEY_STATE, 0x41]), (0, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_KEY_STATE, u64::MAX]), (0, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_KEY_STATE, 256]), (0, 0));
+    // SetKeyboardState replaces the caller's array; GetKeyState and
+    // GetKeyboardState read it back; the asynchronous state stays.
+    let mut keys = [0u8; 256];
+    keys[0x41] = 0x81;
+    keys[0x14] = 0x01;
+    t.mem.write(buf, &keys).unwrap();
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::SET_STATE, buf]), (1, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_KEY_STATE, 0x41]), (0x81, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_KEY_STATE, 0x14]), (0x01, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_ASYNC, 0x41]), (0, 0));
+    t.mem.write(buf, &[0u8; 256]).unwrap();
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_STATE, buf]), (1, 0));
+    assert_eq!(t.mem.read_vec(buf, 256).unwrap(), keys.to_vec());
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_STATE, bad]), (0, 998));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::SET_STATE, bad]), (0, 998));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_KEY_STATE, 0x41]), (0x81, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[99]), (0, 87));
+}

@@ -53,6 +53,23 @@ fn send(hwnd: u64, msg: u32, wp: u64, lp: u64) -> Step {
     Step::Send { hwnd, msg, wp, lp }
 }
 
+/// A key-state array (M9 Task 27, D406): 0x80 down, 0x01 toggled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyState(pub [u8; 256]);
+
+impl Default for KeyState {
+    fn default() -> Self {
+        KeyState([0; 256])
+    }
+}
+
+impl KeyState {
+    /// Is virtual key `vk` down?
+    pub fn down(&self, vk: u8) -> bool {
+        self.0[usize::from(vk)] & 0x80 != 0
+    }
+}
+
 /// An input state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
@@ -61,6 +78,8 @@ pub struct State {
     pub capture: u64,
     /// The state's caret (D369: one per input state).
     pub caret: Option<Caret>,
+    /// The state's key state, as the removed key messages left it (D406).
+    pub keys: KeyState,
     generation: u64,
 }
 
@@ -132,6 +151,9 @@ pub struct Input {
     handoff: u64,
     /// The process has activated a window once (D367's startup rule).
     started: bool,
+    /// The keys the process saw go down and not up while it held the
+    /// keyboard (GetAsyncKeyState, D406).
+    pub async_keys: KeyState,
 }
 
 impl Default for Input {
@@ -152,6 +174,7 @@ impl Default for Input {
             asked: Vec::new(),
             handoff: 0,
             started: false,
+            async_keys: KeyState::default(),
         }
     }
 }
@@ -197,6 +220,11 @@ impl Input {
     /// state of the process is foreground.
     pub fn foreground_window(&self) -> u64 {
         self.foreground.and_then(|s| self.states.get(&s)).map_or(0, |s| s.active)
+    }
+
+    /// The foreground state's focus window, 0 for none (D406's routing).
+    pub fn foreground_focus(&self) -> u64 {
+        self.foreground.and_then(|s| self.states.get(&s)).map_or(0, |s| s.focus)
     }
 
     /// Is thread `tid`'s state the foreground state?
@@ -779,13 +807,34 @@ impl Input {
         if part.contains(&to) {
             return Ok(());
         }
+        // Both states keep the key state as it was (D406, run r2
+        // `ks-other-after-detach-ctrl`, `ks-own-ctrl-after-detach`).
+        let keys = self.group.get(&from).and_then(|s| self.states.get(s)).map(|s| s.keys).unwrap_or_default();
         let s = self.next_state;
         self.next_state += 1;
-        self.states.insert(s, State::default());
+        self.states.insert(s, State { keys, ..State::default() });
         for t in part {
             self.group.insert(t, s);
         }
         Ok(())
+    }
+
+    /// Thread `tid` removed key message `m` from its queue (D406): its
+    /// input state's key state follows.
+    pub fn key_removed(&mut self, tid: u32, m: &crate::messages::Message) {
+        use crate::messages::{WM_KEYDOWN, WM_SYSKEYDOWN, is_key};
+        if !is_key(m.message) {
+            return;
+        }
+        let sid = self.sid(tid);
+        let down = matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN);
+        keyboard::keystate::apply(&mut self.st(sid).keys.0, m.wparam as u8, m.lparam as u32, down);
+    }
+
+    /// SetKeyboardState: thread `tid`'s input state's key state (D406).
+    pub fn set_keys(&mut self, tid: u32, keys: KeyState) {
+        let sid = self.sid(tid);
+        self.st(sid).keys = keys;
     }
 
     /// Window `hwnd` was shown without activation at `now` (ms): for a

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D413
 - **Superseded by:** —
 
 **Decision.** minwine presents three Windows keyboard layouts, US

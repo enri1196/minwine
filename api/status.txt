@@ -3073,6 +3073,15 @@ user32.dll DrawFocusRect                            implemented   # post-M9 row
 user32.dll FrameRect                                implemented   # post-M9 row
 user32.dll DrawFrameControl                         partial   # post-M9 row; the classic glyphs drawn with fills, not Marlett (D387)
 
+# M9 Task 27 (D406): key state per input state, updated when a key message
+# is removed; the asynchronous state is the process's own view of the keys
+# while it holds the keyboard. Rules from native runs r1 and r2 of
+# m9_keyboard_probe.
+user32.dll GetKeyState                              tested   tests=nt_layer::keys,keyboard::keystate
+user32.dll GetKeyboardState                         tested   tests=nt_layer::keys,runtime::dispatch::tests
+user32.dll SetKeyboardState                         tested   tests=nt_layer::keys,runtime::dispatch::tests
+user32.dll GetAsyncKeyState                         partial  tests=nt_layer::keys   # keys pressed while another client holds the keyboard answer up (D406); mouse buttons are Task 28's
+
 # M9 Task 08 follow-up (D345, D346): the timer rows Task 08 left; rules from native timer probe runs r1-r4.
 ntdll.dll NtQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # TimerBasicInformation only; an unarmed timer's RemainingTime is minus the monotonic clock, Windows' minus its interrupt time (D345)
 ntdll.dll ZwQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # (alias of NtQueryTimer) as NtQueryTimer

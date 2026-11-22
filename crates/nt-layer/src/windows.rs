@@ -1773,6 +1773,9 @@ pub struct Desktop {
     pub queues: crate::messages::Queues,
     /// Activation, focus and capture (M9 Task 26, D367).
     pub input: crate::focus::Input,
+    /// The keyboard: the compositor's layout and the key path (M9 Task 27,
+    /// D406, D407).
+    pub keys: crate::keys::Keyboard,
     /// Cursors and icons (M9 Task 26, D369).
     pub cursors: crate::cursors::Cursors,
     /// The clipboard (M9 Task 26, D368).

@@ -111,6 +111,7 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
             WindowEvent::Focus(hwnd, true) => {
                 lost = false;
                 ui.input.keyboard = true;
+                ui.keys.focus_gained();
                 // Another toplevel chosen ends a menu tracked for a window
                 // outside it (D370: Windows' deactivation ends it).
                 let windows = &ui.windows;
@@ -129,7 +130,52 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
             WindowEvent::Focus(_, false) => {
                 lost = true;
                 ui.input.keyboard = false;
+                let Desktop { keys, input, .. } = &mut *ui;
+                keys.focus_lost(input);
             }
+            // SDL's own key-ups when the focus leaves are not Windows' (D406).
+            WindowEvent::Key { reset: true, .. } => {}
+            WindowEvent::Key { raw, mods, down, repeat, .. } => {
+                let Desktop { keys, input, windows, queues, .. } = &mut *ui;
+                match keys.key(input, windows, nt_layer::keys::Press { raw, mods, down, repeat }, now) {
+                    Ok(messages) => {
+                        for (tid, m) in messages {
+                            if let Err(e) = queues.input(tid, m, now) {
+                                errors.push(format!("key input for thread {tid}: error {e}"));
+                            }
+                        }
+                    }
+                    Err(nt_layer::keys::Unmapped(code)) => {
+                        if ui.input.note_restriction("key-unmapped") {
+                            errors.push(format!(
+                                "restriction key-unmapped windows-local: evdev key {code} has no set-1 scan code; \
+                                 not delivered"
+                            ));
+                        }
+                    }
+                }
+            }
+            WindowEvent::Keymap(entries) => {
+                let entries: Vec<_> =
+                    entries.into_iter().map(|(hid, keys)| keyboard::keymap::Entry { hid, keys }).collect();
+                let m = keyboard::keymap::matching(&entries);
+                if m.unknown() && ui.input.note_restriction("layout-unknown") {
+                    errors.push(
+                        "restriction layout-unknown absent: the compositor's keyboard layout matches no Windows \
+                         table; reported as US (00000409)"
+                            .to_string(),
+                    );
+                }
+                ui.keys.keymap = m;
+            }
+            WindowEvent::Keyboard(false) => {
+                let Desktop { keys, input, .. } = &mut *ui;
+                keys.focus_lost(input);
+            }
+            WindowEvent::Keyboard(true) => {}
+            // Text and composition reach the queues in a later slice (D407,
+            // D410).
+            WindowEvent::Text { .. } | WindowEvent::Editing { .. } => {}
             // Another client's selection (D368); this process's own echo
             // changes nothing.
             WindowEvent::Clipboard { own: false, mimes } => {
@@ -810,8 +856,15 @@ impl<H: Host> Runtime<H> {
             let now = self.now_ms();
             let (next, wait) = {
                 let mut ui = lock(&self.windows);
-                let Desktop { windows, queues, .. } = &mut *ui;
+                let Desktop { windows, queues, input, .. } = &mut *ui;
                 let next = queues.next(ctx.tid, f, flags & 1 != 0, types, now, windows, &|h| windows.get(h).is_ok());
+                // Removing a key message updates the input state's key
+                // state; a peek that leaves it does not (D406).
+                if let Next::Input(m) = &next
+                    && flags & 1 != 0
+                {
+                    input.key_removed(ctx.tid, m);
+                }
                 // A WM_PAINT with no update region was an internal paint:
                 // retrieving it, removed or not, ends it (D336).
                 if let Next::Message(m) = &next
@@ -864,7 +917,7 @@ impl<H: Host> Runtime<H> {
                     self.write_record(a[5], [rec::CARET, m.hwnd, 0, 0, 0, 0, 0, 0])?;
                     return Ok(2);
                 }
-                (Next::Message(m), _) => {
+                (Next::Message(m) | Next::Input(m), _) => {
                     self.mem.write(a[0], &m.bytes()).map_err(|_| 998u32)?;
                     self.write_record(
                         a[5],
@@ -1111,6 +1164,9 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = self.focus_call(operation, a) {
             return r.map_err(Error::Win);
         }
+        if let Some(r) = self.keyboard_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         match operation {
             op::REGISTER => {
                 let mut class = model::Class::read(&*self.mem, a[0], ctx.pid)?;
@@ -1263,10 +1319,13 @@ impl<H: Host> Runtime<H> {
                 Ok(u64::from(ui.queues.status(ctx.tid, flags, now, paint)))
             }
             op::INPUT_STATE => {
+                // New key or mouse-button input (D406: run r1
+                // `si-inputstate` answers 0 once GetQueueStatus took it).
                 self.ensure_queue(ctx.tid);
+                self.native_events();
                 let now = self.now_ms();
                 let input = qs::KEY | qs::MOUSEBUTTON;
-                Ok(u64::from(lock(&self.windows).queues.current(ctx.tid, now, false) & input != 0))
+                Ok(u64::from(lock(&self.windows).queues.new_bits(ctx.tid, now) & input != 0))
             }
             op::SET_TIMER => {
                 let (hwnd, id, elapse, proc) = (a[0], a[1], a[2] as u32, a[3]);
@@ -1755,5 +1814,123 @@ mod geometry_tests {
             }
         }
         assert_eq!(dpi, vec![96]);
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+    use nt_layer::windows::Class;
+
+    /// SDL's key events through `post_events` (M9 Task 27, D406): the
+    /// Italian keymap selects its table, AltGr brings the fake Ctrl, SDL's
+    /// reset key-ups are dropped, focus loss clears the asynchronous state,
+    /// and an unmapped key is logged once.
+    #[test]
+    fn sdl_key_events_become_key_input() {
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "k".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x10CF_0000, 0, 0, 40, 30).unwrap();
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.phase = Phase::Live;
+            w.visible = true;
+        }
+        let Desktop { windows, input, .. } = &mut ui;
+        let (_, p) = input.set_foreground(windows, hwnd, true).unwrap();
+        while input.next(p).is_some() {}
+        let (_, p) = input.set_focus(windows, ctx.tid, hwnd).unwrap();
+        while input.next(p).is_some() {}
+        let frames: FrameMap = Default::default();
+        // Italian's keymap as SDL reports it: the letters, and è é [ on the
+        // key after P (usage 47), < > on the ISO key.
+        let mut map: Vec<(u16, [u32; 3])> = (4u16..=29)
+            .map(|u| {
+                let c = u32::from(b'a') + u32::from(u - 4);
+                (u, [c, c - 0x20, c])
+            })
+            .collect();
+        map.push((47, [0xE8, 0xE9, u32::from(b'[')]));
+        map.push((100, [u32::from(b'<'), u32::from(b'>'), u32::from(b'<')]));
+        let key = |raw: u16, down: bool| WindowEvent::Key {
+            id: hwnd,
+            raw,
+            scancode: 0,
+            key: 0,
+            mods: 0,
+            down,
+            repeat: false,
+            reset: false,
+        };
+        let errors = post_events(
+            &mut ui,
+            &frames,
+            vec![WindowEvent::Keymap(map), key(100, true), key(26, true), key(26, false), key(100, false)],
+            9,
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(ui.keys.keymap.layout.name, "it");
+        let mut got = Vec::new();
+        while let Next::Input(m) = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 9, &(), &|_| true) {
+            ui.input.key_removed(ctx.tid, &m);
+            got.push((m.message, m.wparam, m.lparam, m.time));
+        }
+        assert_eq!(
+            got,
+            [
+                (0x100, 0x11, 0x001D_0001, 9),
+                (0x100, 0x12, 0x2138_0001, 9),
+                (0x100, 0xBA, 0x201A_0001, 9),
+                (0x101, 0xBA, 0xE01A_0001, 9),
+                (0x105, 0x11, 0xE01D_0001, 9),
+                (0x101, 0x12, 0xC138_0001, 9),
+            ]
+        );
+        // Toggled by the presses, all up now.
+        assert_eq!(ui.input.state(ctx.tid).keys.0[0xBA], 0x01);
+        // A key held at focus loss: SDL's reset key-up is not delivered,
+        // the asynchronous state clears, the thread keeps its key down.
+        let reset = WindowEvent::Key {
+            id: 0,
+            raw: 0,
+            scancode: 4,
+            key: u32::from(b'a'),
+            mods: 0,
+            down: false,
+            repeat: false,
+            reset: true,
+        };
+        post_events(&mut ui, &frames, vec![key(30, true), WindowEvent::Focus(hwnd, false), reset], 10);
+        assert!(ui.input.async_keys.0.iter().all(|b| b & 0x80 == 0));
+        // The focus loss's own private work waits; input alone (PM_QS_INPUT).
+        let Next::Input(m) = ui.queues.next(ctx.tid, Filter::default(), true, qs::KEY, 10, &(), &|_| true) else {
+            panic!("the key-down")
+        };
+        ui.input.key_removed(ctx.tid, &m);
+        assert_eq!(ui.queues.next(ctx.tid, Filter::default(), true, qs::KEY, 10, &(), &|_| true), Next::Empty);
+        assert_eq!(ui.input.state(ctx.tid).keys.0[0x41], 0x81);
+        // An evdev code without a scan code: logged once.
+        assert_eq!(post_events(&mut ui, &frames, vec![key(240, true)], 11).len(), 1);
+        assert!(post_events(&mut ui, &frames, vec![key(240, true)], 11).is_empty());
     }
 }

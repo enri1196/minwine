@@ -300,3 +300,86 @@ fn timers_coalesce_rearm_and_follow_paint() {
     q.remove_window(5);
     assert!(!q.kill_timer(A, 5, 1));
 }
+
+fn key(hwnd: u64, message: u32, vk: u64, lparam: u64) -> Message {
+    Message { hwnd, message, wparam: vk, lparam, ..Message::default() }
+}
+
+fn input_of(n: Next) -> Message {
+    match n {
+        Next::Input(m) => m,
+        other => panic!("not input: {other:?}"),
+    }
+}
+
+#[test]
+fn input_comes_after_posted_messages_and_quit_and_before_paint_and_timers() {
+    // M9 Task 27, D406: run r1 si-order, si-order-quit-first.
+    struct Paint;
+    impl PaintSource for Paint {
+        fn needs_paint(&self, _: u32) -> Vec<u64> {
+            vec![42]
+        }
+    }
+    let e = Engine::new();
+    let mut q = queues(&e);
+    q.set_timer(A, 42, 1, 10, 0, 0);
+    q.input(A, key(42, WM_KEYDOWN, 0x41, 0x001E_0001), 0).unwrap();
+    post(&mut q, A, 42, 0x401);
+    q.quit(A, 3, 0);
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        let n = q.next(A, any(), true, u32::MAX, 20, &Paint, &|_| true);
+        seen.push(match n {
+            Next::Message(m) | Next::Input(m) => m.message,
+            other => panic!("{other:?}"),
+        });
+    }
+    assert_eq!(seen, [0x401, WM_QUIT, WM_KEYDOWN, WM_PAINT, WM_PAINT]);
+    // Without the paint, the timer.
+    assert_eq!(msg(take(&mut q, A, any(), true, 20)), WM_TIMER);
+}
+
+#[test]
+fn key_input_sets_qs_key_at_once_and_peeks_filter_it() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    // r1 si-status-at-once: 0x10001.
+    q.input(A, key(42, WM_KEYDOWN, 0x41, 0x001E_0001), 0).unwrap();
+    assert_eq!(q.status(A, qs::KEY, 0, false), 0x10001);
+    assert_eq!(q.status(A, qs::KEY, 0, false), 0x10000);
+    assert_eq!(q.new_bits(A, 0) & qs::KEY, 0);
+    // A filter that does not take it (r1 si-peek-filter-b) and a type
+    // selection without QS_KEY leave it.
+    assert_eq!(take(&mut q, A, Filter { hwnd: 0, min: 0x102, max: 0x102 }, true, 0), Next::Empty);
+    assert_eq!(take(&mut q, A, Filter { hwnd: 43, min: 0, max: 0 }, true, 0), Next::Empty);
+    assert_eq!(q.next(A, any(), true, qs::POSTMESSAGE, 0, &(), &|_| true), Next::Empty);
+    // PM_NOREMOVE leaves it; PM_REMOVE takes it.
+    assert_eq!(input_of(take(&mut q, A, any(), false, 0)).wparam, 0x41);
+    assert_eq!(input_of(take(&mut q, A, any(), true, 0)).wparam, 0x41);
+    assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
+    assert_eq!(q.status(A, qs::KEY, 0, false), 0);
+    // A destroyed window's input goes.
+    q.input(A, key(42, WM_KEYDOWN, 0x41, 0x001E_0001), 0).unwrap();
+    q.remove_window(42);
+    assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
+}
+
+#[test]
+fn repeats_coalesce_into_the_newest_key_down() {
+    let e = Engine::new();
+    let mut q = queues(&e);
+    // r1 si-repeat-b: three downs, one WM_KEYDOWN 0x00300003.
+    q.input(A, key(42, WM_KEYDOWN, 0x42, 0x0030_0001), 0).unwrap();
+    q.input(A, key(42, WM_KEYDOWN, 0x42, 0x4030_0001), 0).unwrap();
+    q.input(A, key(42, WM_KEYDOWN, 0x42, 0x4030_0001), 0).unwrap();
+    // Another key between: no coalescing across it.
+    q.input(A, key(42, WM_KEYDOWN, 0x43, 0x002E_0001), 0).unwrap();
+    q.input(A, key(42, WM_KEYDOWN, 0x42, 0x4030_0001), 0).unwrap();
+    assert_eq!(input_of(take(&mut q, A, any(), true, 0)).lparam, 0x0030_0003);
+    assert_eq!(input_of(take(&mut q, A, any(), true, 0)).wparam, 0x43);
+    assert_eq!(input_of(take(&mut q, A, any(), true, 0)).lparam, 0x4030_0001);
+    // A removed key-down is not added to.
+    q.input(A, key(42, WM_KEYDOWN, 0x42, 0x4030_0001), 0).unwrap();
+    assert_eq!(input_of(take(&mut q, A, any(), true, 0)).lparam, 0x4030_0001);
+}

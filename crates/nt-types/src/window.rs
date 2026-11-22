@@ -254,7 +254,24 @@ pub const SCROLL: u32 = 102;
 /// `[hwnd, set, value]`: the window's keyboard-cue UI state (UISF_* bits,
 /// D397); the old state; `set` 1 replaces it.
 pub const UI_STATE: u32 = 103;
-pub const LAST: u32 = UI_STATE;
+/// `[selector, a, b, ...]`: key state and keyboard layouts ([`keyboard`]
+/// selectors, M9 Task 27, D406, D407).
+pub const KEYBOARD: u32 = 104;
+pub const LAST: u32 = KEYBOARD;
+
+/// [`KEYBOARD`] selectors (D406).
+pub mod keyboard {
+    /// `[vk]`: GetKeyState's byte of the calling thread's input state (0
+    /// for a value outside 0 to 255).
+    pub const GET_KEY_STATE: u64 = 0;
+    /// `[vk]`: GetAsyncKeyState: 0x8000 for a key the process saw go down
+    /// and not up while it held the keyboard, else 0.
+    pub const GET_ASYNC: u64 = 1;
+    /// `[buffer*]`: GetKeyboardState: the input state's 256 bytes.
+    pub const GET_STATE: u64 = 2;
+    /// `[buffer*]`: SetKeyboardState: replaces them.
+    pub const SET_STATE: u64 = 3;
+}
 
 /// [`QUERY`] selectors.
 pub mod query {

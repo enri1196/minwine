@@ -107,6 +107,7 @@ FlashWindowEx
 FrameRect
 GetActiveWindow
 GetAncestor
+GetAsyncKeyState
 GetAwarenessFromDpiAwarenessContext
 GetCapture
 GetCaretBlinkTime
@@ -143,6 +144,8 @@ GetFocus
 GetForegroundWindow
 GetIconInfo
 GetInputState
+GetKeyState
+GetKeyboardState
 GetLastActivePopup
 GetListBoxInfo
 GetMenu
@@ -316,6 +319,7 @@ SetDlgItemTextA
 SetDlgItemTextW
 SetFocus
 SetForegroundWindow
+SetKeyboardState
 SetMenu
 SetMenuDefaultItem
 SetMenuInfo

@@ -109,6 +109,9 @@ pub struct Owner {
     /// SDL cursors made for the process's cursor objects (M9 Task 26, D369).
     cursors: std::collections::BTreeMap<u64, *mut sdl3_sys::mouse::SDL_Cursor>,
     events: Vec<WindowEvent>,
+    /// The first keymap was reported (M9 Task 27, D413: SDL installs it
+    /// during video initialization without an event).
+    keymap_sent: bool,
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
@@ -132,6 +135,7 @@ impl Owner {
             popups: Default::default(),
             cursors: Default::default(),
             events: Vec::new(),
+            keymap_sent: false,
             _thread: std::marker::PhantomData,
         })
     }
@@ -746,6 +750,13 @@ impl Owner {
         debug_assert_eq!(self.tid, crate::thread::gettid());
         if self.video {
             let mut displays = false;
+            if !self.keymap_sent {
+                self.keymap_sent = true;
+                self.events.push(WindowEvent::Keymap(keymap()));
+            }
+            // The poll's last event was a key-down: a text event right after
+            // it is that key's text (D406).
+            let mut after_key_down = false;
             loop {
                 let mut event = std::mem::MaybeUninit::<sdl3_sys::events::SDL_Event>::uninit();
                 // SAFETY: valid writable event storage; only this owner consumes SDL events.
@@ -757,6 +768,57 @@ impl Owner {
                 // SAFETY: the event type is the common initial field of every union variant.
                 let kind = unsafe { event.r#type };
                 use sdl3_sys::events::*;
+                let key_down = std::mem::replace(&mut after_key_down, false);
+                if kind == SDL_EVENT_KEY_DOWN.0 || kind == SDL_EVENT_KEY_UP.0 {
+                    // SAFETY: the type above identifies an SDL_KeyboardEvent.
+                    let k = unsafe { event.key };
+                    after_key_down = k.down;
+                    self.events.push(WindowEvent::Key {
+                        id: self.window_of(k.windowID),
+                        raw: k.raw,
+                        scancode: k.scancode.0 as u32,
+                        key: k.key.0,
+                        mods: k.r#mod.0,
+                        down: k.down,
+                        repeat: k.repeat,
+                        // SDL_ResetKeyboard's key-ups when the focus leaves
+                        // (D406): no time, no keyboard, no raw code.
+                        reset: !k.down && k.timestamp == 0 && k.which == 0 && k.raw == 0,
+                    });
+                    continue;
+                }
+                if kind == SDL_EVENT_TEXT_INPUT.0 {
+                    // SAFETY: the type above identifies an SDL_TextInputEvent.
+                    let t = unsafe { event.text };
+                    self.events.push(WindowEvent::Text {
+                        id: self.window_of(t.windowID),
+                        text: owned_text(t.text),
+                        from_key: key_down,
+                    });
+                    continue;
+                }
+                if kind == SDL_EVENT_TEXT_EDITING.0 {
+                    // SAFETY: the type above identifies an SDL_TextEditingEvent.
+                    let t = unsafe { event.edit };
+                    self.events.push(WindowEvent::Editing {
+                        id: self.window_of(t.windowID),
+                        text: owned_text(t.text),
+                        start: t.start,
+                        length: t.length,
+                    });
+                    continue;
+                }
+                if kind == SDL_EVENT_KEYMAP_CHANGED.0 {
+                    self.events.push(WindowEvent::Keymap(keymap()));
+                    continue;
+                }
+                if kind == SDL_EVENT_KEYBOARD_ADDED.0 || kind == SDL_EVENT_KEYBOARD_REMOVED.0 {
+                    // SAFETY: video is initialized and this is its owner thread.
+                    let present =
+                        kind == SDL_EVENT_KEYBOARD_ADDED.0 || unsafe { sdl3_sys::keyboard::SDL_HasKeyboard() };
+                    self.events.push(WindowEvent::Keyboard(present));
+                    continue;
+                }
                 if (SDL_EVENT_DISPLAY_FIRST.0..=SDL_EVENT_DISPLAY_LAST.0).contains(&kind) {
                     displays = true;
                     continue;
@@ -793,11 +855,8 @@ impl Owner {
                 {
                     // SAFETY: the type above identifies an SDL_WindowEvent variant.
                     let w = unsafe { event.window };
-                    let id = self.windows.iter().find_map(|(id, p)| {
-                        // SAFETY: live SDL window owned by this token.
-                        (unsafe { sdl3_sys::video::SDL_GetWindowID(*p) } == w.windowID).then_some(*id)
-                    });
-                    if let Some(id) = id {
+                    let id = self.window_of(w.windowID);
+                    if id != 0 {
                         if kind == SDL_EVENT_WINDOW_CLOSE_REQUESTED.0 {
                             self.events.push(WindowEvent::Close(id));
                         } else if kind == SDL_EVENT_WINDOW_RESIZED.0 || kind == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.0 {
@@ -836,6 +895,17 @@ impl Owner {
                 self.events.push(WindowEvent::Displays(list));
             }
         }
+    }
+
+    /// The id of the window SDL calls `sdl_id`, 0 for none of this owner's.
+    fn window_of(&self, sdl_id: sdl3_sys::video::SDL_WindowID) -> u64 {
+        self.windows
+            .iter()
+            .find_map(|(id, p)| {
+                // SAFETY: live SDL window owned by this token.
+                (unsafe { sdl3_sys::video::SDL_GetWindowID(*p) } == sdl_id).then_some(*id)
+            })
+            .unwrap_or(0)
     }
 
     pub fn shutdown(&mut self) {
@@ -917,6 +987,39 @@ unsafe extern "C" fn clipboard_cleanup(userdata: *mut std::ffi::c_void) {
     drop(unsafe { Box::from_raw(userdata.cast::<Offer>()) });
 }
 
+/// An SDL event's UTF-8 text, owned; empty for none.
+fn owned_text(p: *const std::ffi::c_char) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    // SAFETY: a NUL-terminated string from SDL, alive until the next poll.
+    unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned()
+}
+
+/// SDL's current keymap for the character keys (D407, D413): per USB HID
+/// usage, the keycodes at no modifier, Shift and AltGr. Called on the
+/// owner thread with video initialized.
+fn keymap() -> Vec<(u16, [u32; 3])> {
+    use sdl3_sys::keycode::{SDL_KMOD_MODE, SDL_KMOD_NONE, SDL_KMOD_SHIFT};
+    // The HID usages of the letters, digits, punctuation keys and the ISO
+    // key (the keyboard crate's `scan::HID_CHARACTER_KEYS`; `sys` stays
+    // independent of it).
+    let usages = (4u16..=39).chain(45..=49).chain(51..=56).chain([100]);
+    usages
+        .map(|u| {
+            let at = |m| {
+                // SAFETY: video is initialized on this owner thread; SDL
+                // reads its current keymap and returns a value.
+                unsafe {
+                    sdl3_sys::keyboard::SDL_GetKeyFromScancode(sdl3_sys::scancode::SDL_Scancode(i32::from(u)), m, false)
+                }
+                .0
+            };
+            (u, [at(SDL_KMOD_NONE), at(SDL_KMOD_SHIFT), at(SDL_KMOD_MODE)])
+        })
+        .collect()
+}
+
 /// Owned platform input; never contains an SDL or Wayland address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WindowEvent {
@@ -942,6 +1045,40 @@ pub enum WindowEvent {
         own: bool,
         mimes: Vec<String>,
     },
+    /// A key went down or up (M9 Task 27, D406): the window SDL gave it to
+    /// (0 for none), the evdev code, SDL's scancode and keycode, the
+    /// modifier bits, SDL's repeat flag, and `reset` for SDL's own key-ups
+    /// when the keyboard focus leaves.
+    Key {
+        id: u64,
+        raw: u16,
+        scancode: u32,
+        key: u32,
+        mods: u16,
+        down: bool,
+        repeat: bool,
+        reset: bool,
+    },
+    /// Text input (D407, D410); `from_key` when it directly followed a
+    /// key-down in the same poll.
+    Text {
+        id: u64,
+        text: String,
+        from_key: bool,
+    },
+    /// The input method's composition (D410): its text and the selection
+    /// in code points.
+    Editing {
+        id: u64,
+        text: String,
+        start: i32,
+        length: i32,
+    },
+    /// The keymap now (D407, D413): (USB HID usage, keycodes at no
+    /// modifier, Shift and AltGr).
+    Keymap(Vec<(u16, [u32; 3])>),
+    /// A keyboard is present (false when the last one went, D406).
+    Keyboard(bool),
 }
 
 /// One display as SDL describes it (owned, no SDL pointer).
