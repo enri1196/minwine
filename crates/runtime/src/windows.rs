@@ -15,6 +15,7 @@ use crate::{
 };
 use gateway::Completion;
 use guest_mem::GuestMemoryExt;
+use keyboard::translate::{WM_CHAR, WM_KEYDOWN, WM_SYSCHAR};
 use nt_layer::{
     CallCtx,
     messages::{Envelope, Filter, Message, Next, SendKind, Wake, qs},
@@ -141,6 +142,7 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
             WindowEvent::Key { reset: true, .. } => {}
             WindowEvent::Key { raw, mods, down, repeat, .. } => {
                 let Desktop { keys, input, windows, queues, .. } = &mut *ui;
+                input.report_locks(mods & sys::sdl::LOCKS, false);
                 match keys.key(input, windows, nt_layer::keys::Press { raw, mods, down, repeat }, now) {
                     Ok(messages) => {
                         for (tid, m) in messages {
@@ -196,12 +198,32 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
                 keys.focus_lost(input);
             }
             WindowEvent::Keyboard(true) => {}
-            // A key's text is TranslateMessage's (D407); the input method's
-            // preedit and commit become composition messages for the
-            // foreground state's focus window (D410, D418).
-            WindowEvent::Text { from_key: true, .. } => {}
+            // The locks at a focus gain: every thread's toggles (D419).
+            WindowEvent::Locks(locks) => ui.input.report_locks(locks, true),
+            // A key's text is TranslateMessage's (D407), kept for an unknown
+            // layout (D419); the input method's preedit and commit become
+            // composition messages for the foreground state's focus window
+            // (D410, D418), and a commit for a window without a context its
+            // characters (D419).
+            WindowEvent::Text { from_key: true, text, .. } => ui.keys.key_text(&text),
             WindowEvent::Text { text, .. } => {
                 if let Some((f, tid)) = ime_target(ui) {
+                    if ui.imm.context_if_any(f, tid).is_none() {
+                        for u in text.encode_utf16() {
+                            let m = Message {
+                                hwnd: f,
+                                message: WM_CHAR,
+                                wparam: u64::from(u),
+                                lparam: 1,
+                                time: now as u32,
+                                ..Message::default()
+                            };
+                            if let Err(e) = ui.queues.post(tid, m, now) {
+                                errors.push(format!("input method text for thread {tid}: error {e}"));
+                            }
+                        }
+                        continue;
+                    }
                     ui.imm.commit(f, tid, &text);
                     composed = true;
                 }
@@ -1515,12 +1537,36 @@ impl<H: Host> Runtime<H> {
                 let to = ui.windows.get(m.hwnd).map_err(|_| Error::Win(1400))?.owner.tid;
                 let keys = ui.input.state(ctx.tid).keys;
                 let hkl = ui.keys.layout_of(ctx.tid);
-                let layout = ui.keys.keymap_of(ctx.tid).layout;
+                let keymap = ui.keys.keymap_of(ctx.tid);
                 let before = ui.keys.dead_state(ctx.tid, hkl);
                 let mut dead = before;
-                let posts = keyboard::translate::translate(layout, m.message, m.wparam, m.lparam, &keys.0, &mut dead);
+                let lp = m.lparam as u32;
+                let sc = u16::from((lp >> 16) as u8) | if lp & (1 << 24) != 0 { keyboard::scan::E0 } else { 0 };
+                let text = ui.keys.text_of(to, sc).map(<[u16]>::to_vec);
+                let posts: Vec<(u32, u16, u32)> = match (keymap.unknown(), text) {
+                    // An unknown layout (D419): SDL's text for the key, else
+                    // US's control characters, and US's WM_SYSCHAR.
+                    (true, Some(t)) if m.message == WM_KEYDOWN => t.iter().map(|u| (WM_CHAR, *u, lp)).collect(),
+                    (unknown, _) => {
+                        let p = keyboard::translate::translate(
+                            keymap.layout,
+                            m.message,
+                            m.wparam,
+                            m.lparam,
+                            &keys.0,
+                            &mut dead,
+                        );
+                        p.as_slice()
+                            .iter()
+                            .copied()
+                            .filter(|&(message, c, _)| {
+                                !unknown || message == WM_SYSCHAR || (message == WM_CHAR && (c < 0x20 || c == 0x7F))
+                            })
+                            .collect()
+                    }
+                };
                 ui.keys.set_dead_state(ctx.tid, hkl, before, dead);
-                for &(message, c, lp) in posts.as_slice() {
+                for &(message, c, lp) in &posts {
                     let p = Message {
                         hwnd: m.hwnd,
                         message,
@@ -1902,6 +1948,56 @@ mod geometry_tests {
 mod key_tests {
     use super::*;
     use nt_layer::windows::Class;
+
+    /// An input method's commit for a window without a context is its
+    /// characters; one with a context gets the composition (D418, D419).
+    #[test]
+    fn a_commit_without_a_context_becomes_characters() {
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "k".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x10CF_0000, 0, 0, 40, 30).unwrap();
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.phase = Phase::Live;
+            w.visible = true;
+        }
+        let Desktop { windows, input, .. } = &mut ui;
+        let (_, p) = input.set_foreground(windows, hwnd, true).unwrap();
+        while input.next(p).is_some() {}
+        let (_, p) = input.set_focus(windows, ctx.tid, hwnd).unwrap();
+        while input.next(p).is_some() {}
+        ui.imm.associate(hwnd, 0, false);
+        let frames: FrameMap = Default::default();
+        let text = |s: &str| WindowEvent::Text { id: hwnd, text: s.into(), from_key: false };
+        let errors = post_events(&mut ui, &frames, vec![text("\u{4F60}\u{1F600}")], 4);
+        assert!(errors.is_empty(), "{errors:?}");
+        let mut got = Vec::new();
+        while let Next::Message(m) = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 4, &(), &|_| true) {
+            got.push((m.hwnd, m.message, m.wparam, m.lparam));
+        }
+        assert_eq!(got, [(hwnd, 0x102, 0x4F60, 1), (hwnd, 0x102, 0xD83D, 1), (hwnd, 0x102, 0xDE00, 1)]);
+        assert!(ui.imm.waiting().is_empty());
+    }
 
     /// SDL's key events through `post_events` (M9 Task 27, D406): the
     /// Italian keymap selects its table, AltGr brings the fake Ctrl, SDL's

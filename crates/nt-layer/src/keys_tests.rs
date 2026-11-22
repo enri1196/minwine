@@ -69,7 +69,7 @@ impl World {
         }
         let mut kb = Keyboard::default();
         let l = keyboard::tables::LAYOUTS.iter().find(|l| l.name == layout).unwrap();
-        kb.keymap_matched(keyboard::keymap::Keymap { layout: l, letters: None });
+        kb.keymap_matched(keyboard::keymap::Keymap { layout: l, letters: None, level3: false });
         World { w, input, kb, a }
     }
 
@@ -205,7 +205,7 @@ const IT: u64 = 0x0410_0410;
 
 fn table(name: &str) -> keyboard::keymap::Keymap {
     let layout = keyboard::tables::LAYOUTS.iter().find(|l| l.name == name).unwrap();
-    keyboard::keymap::Keymap { layout, letters: None }
+    keyboard::keymap::Keymap { layout, letters: None, level3: false }
 }
 
 #[test]
@@ -296,4 +296,88 @@ fn keys_take_the_receiving_threads_layout() {
     // It goes up as the key it went down as, across a change.
     x.kb.activate(7, US, 0).unwrap();
     assert_eq!(x.key(OEM1_IT, false), [(WM_KEYUP, 0xBA, 0xC01A_0001)]);
+}
+
+/// An unknown layout (D419): US's virtual keys, `level3` for AltGr.
+fn unknown(level3: bool) -> keyboard::keymap::Keymap {
+    let layout = &keyboard::tables::LAYOUTS[0];
+    keyboard::keymap::Keymap { layout, letters: Some([0; 0x59]), level3 }
+}
+
+#[test]
+fn an_unknown_layouts_altgr_and_key_text() {
+    let mut x = World::new("us", false);
+    x.kb.keymap_matched(unknown(true));
+    assert!(x.kb.unknown_for(7));
+    // Its right Alt is AltGr: the fake left Ctrl first (D406, D419).
+    assert_eq!(x.key(RALT, true), [(WM_KEYDOWN, 0x11, 0x001D_0001), (WM_KEYDOWN, 0x12, 0x2138_0001)]);
+    x.key(RALT, false);
+    // SDL's text right after a key-down is that key's, per thread and scan
+    // code, until the key's next key-down.
+    x.key(Q, true);
+    x.kb.key_text("@");
+    assert_eq!(x.kb.text_of(7, 0x10), Some(&[u16::from(b'@')][..]));
+    x.key(Q, false);
+    x.kb.key_text("late");
+    assert_eq!(x.kb.text_of(7, 0x10), Some(&[u16::from(b'@')][..]));
+    x.key(Q, true);
+    assert_eq!(x.kb.text_of(7, 0x10), None);
+    // A dead key: no text, nothing kept.
+    x.key(A, true);
+    assert_eq!(x.kb.text_of(7, 0x1E), None);
+    // Two units for a supplementary character.
+    x.kb.key_text("\u{1F600}");
+    assert_eq!(x.kb.text_of(7, 0x1E), Some(&[0xD83D, 0xDE00][..]));
+    x.kb.end_thread(7);
+    assert_eq!(x.kb.text_of(7, 0x1E), None);
+    // Without level 3 the right Alt stays Alt, and a table keeps no text.
+    let mut y = World::new("us", false);
+    y.kb.keymap_matched(unknown(false));
+    assert_eq!(y.key(RALT, true), [(WM_SYSKEYDOWN, 0x12, 0x2138_0001)]);
+    let mut z = World::new("it", false);
+    z.key(Q, true);
+    z.kb.key_text("q");
+    assert_eq!(z.kb.text_of(7, 0x10), None);
+    assert!(!z.kb.unknown_for(7));
+}
+
+/// The lock toggles (D419, run r4's `toggles` family).
+#[test]
+fn lock_toggles_follow_the_compositor_and_reach_every_thread() {
+    const CAPS: u16 = 0x2000;
+    const NUM: u16 = 0x1000;
+    let mut x = World::new("us", false);
+    let locks = |x: &World, tid: u32| {
+        let k = x.input.state(tid).keys.0;
+        (k[0x14] & 1, k[0x90] & 1, k[0x91] & 1)
+    };
+    // Thread 8 exists before the locks change (r4 tg-b-initial).
+    x.input.set_keys(8, KeyState::initial());
+    assert_eq!(locks(&x, 8), (0, 0, 0));
+    // Caps Lock goes down: SDL's event already carries the lock. Queued,
+    // nothing changes (tg-a-before-get 0 0 0).
+    x.input.report_locks(CAPS, false);
+    let out = x.press(58, CAPS, true, false);
+    assert_eq!(out, [(WM_KEYDOWN, 0x14, 0x003A_0001)]);
+    assert_eq!(locks(&x, 7), (0, 0, 0));
+    // Removed by thread 7: thread 7 and the older thread 8 read it
+    // (tg-a-after-get, tg-b-stale); a new thread starts with it
+    // (tg-new-thread).
+    let caps = |message| Message { message, wparam: 0x14, lparam: 0x003A_0001, ..Message::default() };
+    x.input.key_removed(7, &caps(WM_KEYDOWN));
+    x.input.key_removed(7, &caps(WM_KEYUP));
+    assert_eq!(locks(&x, 7), (1, 0, 0));
+    assert_eq!(locks(&x, 8), (1, 0, 0));
+    assert_eq!(locks(&x, 9), (1, 0, 0));
+    // The other way: thread 8 removes the key that turns it off; thread
+    // 7 reads it too (tg-a-end).
+    x.input.report_locks(0, false);
+    x.input.key_removed(8, &caps(WM_KEYDOWN));
+    assert_eq!(locks(&x, 7), (0, 0, 0));
+    // A focus gain reports what changed elsewhere: every state follows.
+    x.input.report_locks(NUM | 0x8000, true);
+    assert_eq!(locks(&x, 7), (0, 1, 1));
+    assert_eq!(locks(&x, 8), (0, 1, 1));
+    // Other bits stay as they were.
+    assert_eq!(x.input.state(7).keys.0[0xF0], 1);
 }

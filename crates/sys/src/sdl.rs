@@ -908,6 +908,12 @@ impl Owner {
                             self.events.push(WindowEvent::State(id, 0));
                         } else if kind == SDL_EVENT_WINDOW_FOCUS_GAINED.0 {
                             self.events.push(WindowEvent::Focus(id, true));
+                            // The locks as the compositor has them now: one
+                            // changed while another client had the keyboard
+                            // shows only here (D419).
+                            // SAFETY: video is initialized and this is its owner thread.
+                            let mods = unsafe { sdl3_sys::keyboard::SDL_GetModState() };
+                            self.events.push(WindowEvent::Locks(mods.0 & LOCKS));
                         } else if kind == SDL_EVENT_WINDOW_FOCUS_LOST.0 {
                             self.events.push(WindowEvent::Focus(id, false));
                         } else {
@@ -1107,7 +1113,13 @@ pub enum WindowEvent {
     Keymap(Vec<(u16, [u32; 3])>),
     /// A keyboard is present (false when the last one went, D406).
     Keyboard(bool),
+    /// SDL's lock bits when a surface gained the keyboard focus (D419):
+    /// SDL_KMOD_NUM, SDL_KMOD_CAPS, SDL_KMOD_SCROLL.
+    Locks(u16),
 }
+
+/// SDL's modifier bits of the three locks (D419).
+pub const LOCKS: u16 = 0x1000 | 0x2000 | 0x8000;
 
 /// One display as SDL describes it (owned, no SDL pointer).
 #[derive(Clone, Debug, PartialEq, Eq)]

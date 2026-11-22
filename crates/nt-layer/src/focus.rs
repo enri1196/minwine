@@ -79,7 +79,21 @@ impl KeyState {
     pub fn down(&self, vk: u8) -> bool {
         self.0[usize::from(vk)] & 0x80 != 0
     }
+
+    /// Set the toggle bits of Caps Lock, Num Lock and Scroll Lock from
+    /// SDL's lock bits `locks` (D419).
+    pub fn set_locks(&mut self, locks: u16) {
+        for (vk, bit) in LOCK_KEYS {
+            let b = &mut self.0[usize::from(vk)];
+            *b = (*b & !1) | u8::from(locks & bit != 0);
+        }
+    }
 }
+
+/// The lock keys and SDL's modifier bit of each (D419): VK_CAPITAL with
+/// SDL_KMOD_CAPS, VK_NUMLOCK with SDL_KMOD_NUM, VK_SCROLL with
+/// SDL_KMOD_SCROLL.
+pub const LOCK_KEYS: [(u8, u16); 3] = [(0x14, 0x2000), (0x90, 0x1000), (0x91, 0x8000)];
 
 /// An input state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -165,6 +179,8 @@ pub struct Input {
     /// The keys the process saw go down and not up while it held the
     /// keyboard (GetAsyncKeyState, D406).
     pub async_keys: KeyState,
+    /// The compositor's locks as last reported, in SDL's bits (D419).
+    pub locks: u16,
 }
 
 impl Default for Input {
@@ -186,6 +202,7 @@ impl Default for Input {
             handoff: 0,
             started: false,
             async_keys: KeyState::default(),
+            locks: 0,
         }
     }
 }
@@ -209,8 +226,17 @@ impl Input {
         let s = self.next_state;
         self.next_state += 1;
         self.group.insert(tid, s);
-        self.states.insert(s, State { keys: KeyState::initial(), ..State::default() });
+        let keys = self.new_keys();
+        self.states.insert(s, State { keys, ..State::default() });
         s
+    }
+
+    /// A new input state's array: D414's, with the compositor's locks
+    /// (D419, r4 `tg-new-thread`, `tg-child`).
+    fn new_keys(&self) -> KeyState {
+        let mut k = KeyState::initial();
+        k.set_locks(self.locks);
+        k
     }
 
     fn st(&mut self, sid: u32) -> &mut State {
@@ -223,7 +249,7 @@ impl Input {
             .get(&tid)
             .and_then(|s| self.states.get(s))
             .cloned()
-            .unwrap_or_else(|| State { keys: KeyState::initial(), ..State::default() })
+            .unwrap_or_else(|| State { keys: self.new_keys(), ..State::default() })
     }
 
     /// Are threads `a` and `b` in one input state?
@@ -847,7 +873,29 @@ impl Input {
         }
         let sid = self.sid(tid);
         let down = matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN);
-        keyboard::keystate::apply(&mut self.st(sid).keys.0, m.wparam as u8, m.lparam as u32, down);
+        let vk = m.wparam as u8;
+        keyboard::keystate::apply(&mut self.st(sid).keys.0, vk, m.lparam as u32, down);
+        // A lock key's toggle reaches every thread (D419, r4 `tg-b-stale`,
+        // `tg-a-end`).
+        if LOCK_KEYS.iter().any(|(k, _)| *k == vk) {
+            let bit = self.st(sid).keys.0[usize::from(vk)] & 1;
+            for st in self.states.values_mut() {
+                let b = &mut st.keys.0[usize::from(vk)];
+                *b = (*b & !1) | bit;
+            }
+        }
+    }
+
+    /// The compositor's locks were reported (D419): a key event's own, kept
+    /// for new input states; a focus gain's (`sync`), also set in every
+    /// input state.
+    pub fn report_locks(&mut self, locks: u16, sync: bool) {
+        self.locks = locks;
+        if sync {
+            for st in self.states.values_mut() {
+                st.keys.set_locks(locks);
+            }
+        }
     }
 
     /// SetKeyboardState: thread `tid`'s input state's key state (D406).

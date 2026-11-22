@@ -276,7 +276,12 @@ fn wanted_text_input(ui: &Desktop) -> Option<(u64, Option<[i32; 4]>)> {
     let f = ui.input.foreground_focus();
     let w = ui.windows.get(f).ok()?;
     let tid = w.owner.tid;
-    let ctx = ui.imm.context_if_any(f, tid)?;
+    // An unknown layout's characters need SDL's text, context or not (D419).
+    let ctx = match ui.imm.context_if_any(f, tid) {
+        Some(c) => c,
+        None if ui.keys.unknown_for(tid) => 0,
+        None => return None,
+    };
     let root = ui.windows.root(f).ok()?;
     Some((root, area(ui, f, tid, ctx, root)))
 }

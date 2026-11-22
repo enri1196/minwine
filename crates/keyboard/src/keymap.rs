@@ -74,17 +74,26 @@ pub struct Keymap {
     /// For an unknown layout (D407): the letter virtual key of each plain
     /// scan code whose key types that letter, 0 to keep US's.
     pub letters: Option<[u8; 0x59]>,
+    /// For an unknown layout (D419): a character key has a level-3 (AltGr)
+    /// character other than its plain one.
+    pub level3: bool,
 }
 
 impl Keymap {
     /// US, the layout before the compositor's keymap is known.
     pub fn us() -> Keymap {
-        Keymap { layout: &LAYOUTS[0], letters: None }
+        Keymap { layout: &LAYOUTS[0], letters: None, level3: false }
     }
 
     /// Is the layout one minwine has no table for?
     pub fn unknown(&self) -> bool {
         self.letters.is_some()
+    }
+
+    /// Does the right Alt act as AltGr (D406's fake Ctrl)? A table says so
+    /// by its characters; an unknown layout by SDL's level 3 (D419).
+    pub fn altgr(&self) -> bool {
+        if self.unknown() { self.level3 } else { self.layout.altgr() }
     }
 
     /// The virtual key of scan code `sc` ([`Layout::vk_of_scan`]), with an
@@ -113,10 +122,17 @@ pub fn matching(entries: &[Entry]) -> Keymap {
         }
     }
     if let Some((layout, _)) = best {
-        return Keymap { layout, letters: None };
+        return Keymap { layout, letters: None, level3: false };
     }
     let mut letters = [0u8; 0x59];
+    let mut level3 = false;
     for e in entries {
+        // AltGr equal to plain is SDL's fallback for a key without level 3.
+        if let Some(a) = ch(e.keys[2])
+            && Some(a) != ch(e.keys[0])
+        {
+            level3 = true;
+        }
         let (Some(sc), Some(c)) = (from_hid(e.hid), ch(e.keys[0])) else { continue };
         if let Ok(c) = u8::try_from(c)
             && c.is_ascii_alphabetic()
@@ -124,5 +140,5 @@ pub fn matching(entries: &[Entry]) -> Keymap {
             letters[usize::from(sc)] = c.to_ascii_uppercase();
         }
     }
-    Keymap { layout: &LAYOUTS[0], letters: Some(letters) }
+    Keymap { layout: &LAYOUTS[0], letters: Some(letters), level3 }
 }

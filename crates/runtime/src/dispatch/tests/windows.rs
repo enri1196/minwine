@@ -689,3 +689,54 @@ fn task_27_layout_and_character_operations() {
     assert_eq!(translate(0xDE, 0x0028_0001), [(0x103, 0x27, 0x0028_0001)]);
     assert_eq!(translate(0x58, 0x002D_0001), [(0x102, 0x27, 0x022D_0001), (0x102, 0x78, 0x002D_0001)]);
 }
+
+/// TranslateMessage under an unknown layout (D419): SDL's text for the key,
+/// else US's control characters, and US's WM_SYSCHAR.
+#[test]
+fn task_27_unknown_layout_characters() {
+    let t = T::new("window-task27-unknown");
+    let hwnd = live_window(&t, "uk");
+    let tid = t.rt.ctx.tid;
+    {
+        let mut ui = lock(&t.rt.windows);
+        let us = &keyboard::tables::LAYOUTS[0];
+        ui.keys.keymap_matched(keyboard::keymap::Keymap { layout: us, letters: Some([0; 0x59]), level3: true });
+        let nt_layer::windows::Desktop { windows, input, keys, .. } = &mut *ui;
+        let (_, p) = input.set_foreground(windows, hwnd, true).unwrap();
+        while input.next(p).is_some() {}
+        let (_, p) = input.set_focus(windows, tid, hwnd).unwrap();
+        while input.next(p).is_some() {}
+        // German's ß key (set-1 0x0C) gave "ß".
+        let press = nt_layer::keys::Press { raw: 12, mods: 0, down: true, repeat: false };
+        assert_eq!(keys.key(input, windows, press, 3).unwrap().len(), 1);
+        keys.key_text("ß");
+    }
+    let msg = t.page + 0x2000;
+    let translate = |message: u32, vk: u64, lp: u64| {
+        let mut m = [0u8; 48];
+        m[..8].copy_from_slice(&hwnd.to_le_bytes());
+        m[8..12].copy_from_slice(&message.to_le_bytes());
+        m[16..24].copy_from_slice(&vk.to_le_bytes());
+        m[24..32].copy_from_slice(&lp.to_le_bytes());
+        t.mem.write(msg, &m).unwrap();
+        assert_eq!(win(&t, op::TRANSLATE, &[msg]), (1, 0));
+        let mut got = Vec::new();
+        let rec = t.page + 0x2400;
+        let out = t.page + 0x2800;
+        while win(&t, op::PEEK, &[out, 0, 0x102, 0x107, 1, rec]).0 == 1 {
+            got.push((
+                t.mem.read_u32(out + 8).unwrap(),
+                t.mem.read_u64(out + 16).unwrap(),
+                t.mem.read_u64(out + 24).unwrap(),
+            ));
+        }
+        got
+    };
+    assert_eq!(translate(0x100, 0xBD, 0x000C_0001), [(0x102, 0xDF, 0x000C_0001)]);
+    // Enter, without text: US's carriage return.
+    assert_eq!(translate(0x100, 0x0D, 0x001C_0001), [(0x102, 0x0D, 0x001C_0001)]);
+    // A printable key without text (a dead key): nothing.
+    assert_eq!(translate(0x100, 0xBA, 0x0027_0001), []);
+    // Alt+F: US's WM_SYSCHAR.
+    assert_eq!(translate(0x104, 0x46, 0x2021_0001), [(0x106, u64::from(b'f'), 0x2021_0001)]);
+}

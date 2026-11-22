@@ -374,7 +374,9 @@ fn sdl_keymap(l: &Layout) -> Vec<crate::keymap::Entry> {
         };
         let plain = at(0);
         let altgr = if l.out(vk, 5).rc == 1 { at(5) } else { plain };
-        let keys = if sc == 0x56 { [0x3C, 0x3E, altgr] } else { [plain, at(1), altgr] };
+        // xkb's `pc` ISO key; without level 3 SDL repeats its plain `<`.
+        let iso_altgr = if l.out(vk, 5).rc == 1 { altgr } else { 0x3C };
+        let keys = if sc == 0x56 { [0x3C, 0x3E, iso_altgr] } else { [plain, at(1), altgr] };
         out.push(crate::keymap::Entry { hid, keys });
     }
     out
@@ -411,6 +413,17 @@ fn an_unknown_layout_keeps_us_with_its_letters_moved() {
     assert_eq!(m.vk_of_scan(0x2C, false, false), b'Y');
     assert_eq!(m.vk_of_scan(0x1E, false, false), b'A');
     assert_eq!(m.vk_of_scan(0xE04B, false, false), 0x25);
+    // No level-3 character of its own: no AltGr (D419).
+    assert!(!m.altgr());
+    // German's AltGr+Q is @: the right Alt is AltGr.
+    for e in de.iter_mut().filter(|e| e.hid == 20) {
+        e.keys[2] = u32::from('@');
+    }
+    let m = matching(&de);
+    assert!(m.unknown() && m.altgr());
+    // A table keeps its own answer.
+    assert!(matching(&sdl_keymap(layout("it"))).altgr());
+    assert!(!matching(&sdl_keymap(layout("us"))).altgr());
 }
 
 #[test]

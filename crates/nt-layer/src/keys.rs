@@ -49,6 +49,12 @@ pub struct Keyboard {
     threads: HashMap<u32, Thread>,
     /// GetKeyboardLayoutList's layouts, in load order (D407).
     loaded: Vec<u64>,
+    /// The thread and scan code of the key-down just queued: SDL's text
+    /// right after it is that key's (D406, D419).
+    last_down: Option<(u32, u16)>,
+    /// An unknown layout's key text (D419), per thread and scan code, kept
+    /// until that key's next key-down.
+    texts: HashMap<(u32, u16), Vec<u16>>,
 }
 
 /// A thread's keyboard: its active layout, whether the thread chose it,
@@ -75,6 +81,8 @@ impl Default for Keyboard {
             current: HKL_US,
             threads: HashMap::new(),
             loaded: Vec::new(),
+            last_down: None,
+            texts: HashMap::new(),
         }
     }
 }
@@ -184,11 +192,17 @@ impl Keyboard {
         self.keymap_for(hkl)
     }
 
+    /// Does thread `tid` type through an unknown layout (D407, D419)?
+    pub fn unknown_for(&self, tid: u32) -> bool {
+        let hkl = self.threads.get(&tid).map_or(self.current, |t| t.hkl);
+        self.keymap.unknown() && hkl == self.keymap.layout.hkl
+    }
+
     fn keymap_for(&self, hkl: u64) -> Keymap {
         if hkl == self.keymap.layout.hkl {
             return self.keymap;
         }
-        Keymap { layout: by_hkl(hkl).unwrap_or(self.keymap.layout), letters: None }
+        Keymap { layout: by_hkl(hkl).unwrap_or(self.keymap.layout), letters: None, level3: false }
     }
 
     /// The layout of `hkl` for a query: 0 is the calling thread's; an HKL
@@ -294,6 +308,21 @@ impl Keyboard {
     /// A thread ended: its keyboard goes.
     pub fn end_thread(&mut self, tid: u32) {
         self.threads.remove(&tid);
+        self.texts.retain(|(t, _), _| *t != tid);
+    }
+
+    /// SDL's text that the key-down just queued made (D406): kept for
+    /// TranslateMessage when the layout is unknown (D419).
+    pub fn key_text(&mut self, text: &str) {
+        if let Some(k) = self.last_down.take() {
+            self.texts.insert(k, text.encode_utf16().collect());
+        }
+    }
+
+    /// The text SDL gave thread `tid`'s key with scan code `sc` (with
+    /// [`E0`] for an extended key) at its newest key-down, if any.
+    pub fn text_of(&self, tid: u32, sc: u16) -> Option<&[u16]> {
+        self.texts.get(&(tid, sc)).map(Vec::as_slice)
     }
 
     /// One of the process's surfaces gained the keyboard focus.
@@ -321,6 +350,7 @@ impl Keyboard {
         now: u64,
     ) -> Result<Vec<(u32, Message)>, Unmapped> {
         let Press { raw, mods, down, repeat } = press;
+        self.last_down = None;
         let sc = from_evdev(raw).ok_or(Unmapped(raw))?;
         // The logical focus of the foreground state; with no focus window,
         // its active window gets SYS messages; with neither, nothing. The
@@ -360,7 +390,7 @@ impl Keyboard {
             self.entering = true;
             return Ok(Vec::new());
         }
-        let altgr = sc == E0 | 0x38 && keymap.layout.altgr();
+        let altgr = sc == E0 | 0x38 && keymap.altgr();
         // The asynchronous state with this key: Alt's own release is not
         // "Alt down" any more.
         let before = input.async_keys;
@@ -380,6 +410,10 @@ impl Keyboard {
             self.alt_alone = false;
         }
         let Some((hwnd, no_focus, tid)) = target else { return Ok(Vec::new()) };
+        if down && keymap.unknown() {
+            self.texts.remove(&(tid, sc));
+            self.last_down = Some((tid, sc));
+        }
         let msg = |message: u32, vk: u8, lparam: u32| {
             (
                 tid,

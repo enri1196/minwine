@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D419
 - **Superseded by:** —
 
 **Decision.** Comparing minwine's answers with run r2 of `m9_keyboard_probe`
