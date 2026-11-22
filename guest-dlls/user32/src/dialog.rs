@@ -571,7 +571,9 @@ pub extern "system" fn IsDialogMessageW(dlg: u64, msg: u64) -> u32 {
                         return dispatch(msg);
                     }
                     show_focus_cues(dlg);
-                    let mut next = GetNextDlgTabItem(dlg, focus, 0);
+                    // Shift+Tab goes back (M9 Task 27, r3 cc-dlg-shift-tab).
+                    let back = u32::from(crate::keyboard::GetKeyState(0x10) < 0);
+                    let mut next = GetNextDlgTabItem(dlg, focus, back);
                     if next != 0 && send(next, WM_GETDLGCODE, 0, 0) & DLGC_RADIOBUTTON != 0 {
                         next = checked_in_group(dlg, next);
                     }

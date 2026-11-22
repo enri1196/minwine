@@ -36,6 +36,7 @@ const WM_DELETEITEM: u32 = 0x2D;
 const WM_COMPAREITEM: u32 = 0x39;
 const WM_GETDLGCODE: u32 = 0x87;
 const WM_KEYDOWN: u32 = 0x100;
+const WM_SYSKEYDOWN: u32 = 0x104;
 const WM_CHAR: u32 = 0x102;
 const WM_COMMAND: u32 = 0x111;
 const WM_MOUSEMOVE: u32 = 0x200;
@@ -746,10 +747,13 @@ fn child_command(h: u64, wp: u64, lp: u64) {
         match code {
             1 => {
                 // LBN_SELCHANGE: a simple combo box takes it at once; a
+                // closed drop-down's keys tell it themselves (on_key); a
                 // dropped list's choice waits for its close.
                 if st.flags & DROPPED == 0 {
-                    selection_shown(h);
-                    notify(h, CBN_SELCHANGE);
+                    if kind(style_of(h)) == CBS_SIMPLE {
+                        selection_shown(h);
+                        notify(h, CBN_SELCHANGE);
+                    }
                 } else if st.edit != 0 {
                     edit_from_item(&st, cursel(&st));
                 }
@@ -762,11 +766,31 @@ fn child_command(h: u64, wp: u64, lp: u64) {
 
 // ------------------------------------------------------------ keys and mouse
 
+/// A key changed a closed drop-down's selection: CBN_SELENDOK, then
+/// CBN_SELCHANGE (M9 Task 27 r3 cc-combo-down-closed, cc-combo-type-d).
+fn closed_change(h: u64) {
+    selection_shown(h);
+    notify(h, CBN_SELENDOK);
+    notify(h, CBN_SELCHANGE);
+}
+
+/// An arrow in the dropped list selects at once: CBN_SELCHANGE now, and
+/// the close neither tells it again nor takes it back (r3
+/// cc-combo-alt-down-down-enter, cc-combo-alt-down-up-escape).
+fn dropped_change(h: u64) {
+    if let Some(mut st) = load(h) {
+        st.sel_at_drop = cursel(&st);
+        save(h, &st);
+    }
+    notify(h, CBN_SELCHANGE);
+}
+
 fn on_key(h: u64, wp: u64, lp: u64) -> u64 {
     let Some(st) = load(h) else { return 0 };
     let dropped = st.flags & DROPPED != 0;
     match wp {
-        // F4 drops or closes (Alt+Down waits for Task 27's key state).
+        // F4 drops or closes; closing so accepts (r3 cc-combo-f4-again:
+        // CBN_SELENDOK, CBN_CLOSEUP).
         0x73 => {
             if dropped {
                 close_up(h, true);
@@ -787,9 +811,15 @@ fn on_key(h: u64, wp: u64, lp: u64) -> u64 {
             if dropped || st.edit == 0 || kind(style_of(h)) == CBS_SIMPLE {
                 let before = cursel(&st);
                 send(st.list, WM_KEYDOWN, wp, lp);
-                if !dropped && cursel(&st) != before {
-                    selection_shown(h);
-                    notify(h, CBN_SELCHANGE);
+                if cursel(&st) != before {
+                    if dropped {
+                        dropped_change(h);
+                    } else if kind(style_of(h)) == CBS_SIMPLE {
+                        selection_shown(h);
+                        notify(h, CBN_SELCHANGE);
+                    } else {
+                        closed_change(h);
+                    }
                 }
             } else {
                 // The edit's own keys, the list moved by Up and Down.
@@ -913,14 +943,23 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         }
         WM_DRAWITEM | WM_MEASUREITEM | WM_DELETEITEM | WM_COMPAREITEM => forward_owner_draw(h, m, lp),
         WM_KEYDOWN => on_key(h, wp, lp),
+        // Alt+Down and Alt+Up toggle the list as F4 does (M9 Task 27,
+        // D412: r3 cc-combo-alt-down, cc-combo-alt-up).
+        WM_SYSKEYDOWN if matches!(wp, 0x26 | 0x28) => on_key(h, 0x73, lp),
         WM_CHAR => {
             let Some(st) = load(h) else { return 0 };
             if st.edit == 0 {
                 let before = cursel(&st);
                 send(st.list, WM_CHAR, wp, lp);
                 if cursel(&st) != before {
-                    selection_shown(h);
-                    notify(h, CBN_SELCHANGE);
+                    if st.flags & DROPPED != 0 {
+                        dropped_change(h);
+                    } else if kind(style_of(h)) == CBS_SIMPLE {
+                        selection_shown(h);
+                        notify(h, CBN_SELCHANGE);
+                    } else {
+                        closed_change(h);
+                    }
                 }
             }
             0

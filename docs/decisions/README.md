@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-403 entries: 392 active, 11 superseded.
+404 entries: 393 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -407,7 +407,7 @@ is in `claude.md`, section "Decisions".
 | D391 | A timer resolution request of 1 ms or finer gives the guest's threads 1 ns timer slack | active | M9 | — | — | [D391-a-timer-resolution-request-of-1-ms-or-finer-gives-the-guests-threads-1-ns-timer-slack.md](D391-a-timer-resolution-request-of-1-ms-or-finer-gives-the-guests-threads-1-ns-timer-slack.md) |
 | D392 | An asynchronous regular-file read the page cache holds completes before its call returns | active | M9 | — | — | [D392-an-asynchronous-regular-file-read-the-page-cache-holds-completes-before-its-call-returns.md](D392-an-asynchronous-regular-file-read-the-page-cache-holds-completes-before-its-call-returns.md) |
 | D393 | Each thread keeps a small cache of free blocks in front of the process heap | active | M9 | — | — | [D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md](D393-each-thread-keeps-a-small-cache-of-free-blocks-in-front-of-the-process-heap.md) |
-| D394 | M9 Task 26: the Edit control as built (amends D371) | active | M9 | D395, D397, D410, D411 | — | [D394-m9-task-26-the-edit-control-as-built-amends-d371.md](D394-m9-task-26-the-edit-control-as-built-amends-d371.md) |
+| D394 | M9 Task 26: the Edit control as built (amends D371) | active | M9 | D395, D397, D410, D411, D415 | — | [D394-m9-task-26-the-edit-control-as-built-amends-d371.md](D394-m9-task-26-the-edit-control-as-built-amends-d371.md) |
 | D395 | M9 Task 26: scroll bars, ScrollWindow and child frames as built (amends D371, D366, D394) | active | M9 | — | — | [D395-m9-task-26-scroll-bars-scrollwindow-and-child-frames-as-built-amends-d371-d366-d394.md](D395-m9-task-26-scroll-bars-scrollwindow-and-child-frames-as-built-amends-d371-d366-d394.md) |
 | D396 | M9 Task 26: the ListBox and ComboBox controls as built (amends D371) | active | M9 | D397, D411 | — | [D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md](D396-m9-task-26-the-listbox-and-combobox-controls-as-built-amends-d371.md) |
 | D397 | M9 Task 26: the dialog manager and MessageBox as built (amends D371, D367, D387, D394, D396) | active | M9 | D399 | — | [D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md](D397-m9-task-26-the-dialog-manager-and-messagebox-as-built-amends-d371-d367-d387-d394-d396.md) |
@@ -425,8 +425,9 @@ is in `claude.md`, section "Decisions".
 | D409 | M9 Task 27: accelerator tables and TranslateAccelerator | active | M9 | — | — | [D409-m9-task-27-accelerator-tables-and-translateaccelerator.md](D409-m9-task-27-accelerator-tables-and-translateaccelerator.md) |
 | D410 | M9 Task 27: input contexts, the imm32 guest DLL, composition from SDL and the candidate area (amends D394) | active | M9 | — | — | [D410-m9-task-27-input-contexts-the-imm32-guest-dll-composition-from-sdl-and-the-candidate-area-amends-d394.md](D410-m9-task-27-input-contexts-the-imm32-guest-dll-composition-from-sdl-and-the-candidate-area-amends-d394.md) |
 | D411 | M9 Task 27: keys in the Task 26 controls, dialogs and the menu bar (amends D370, D386, D394, D396, D402) | active | M9 | D412 | — | [D411-m9-task-27-keys-in-the-task-26-controls-dialogs-and-the-menu-bar-amends-d370-d386-d394-d396-d402.md](D411-m9-task-27-keys-in-the-task-26-controls-dialogs-and-the-menu-bar-amends-d370-d386-d394-d396-d402.md) |
-| D412 | M9 Task 27: the menu bar loop, popup mnemonics and the controls' keys from run r3 (amends D411) | active | M9 | — | — | [D412-m9-task-27-the-menu-bar-loop-popup-mnemonics-and-the-controls-keys-from-run-r3-amends-d411.md](D412-m9-task-27-the-menu-bar-loop-popup-mnemonics-and-the-controls-keys-from-run-r3-amends-d411.md) |
+| D412 | M9 Task 27: the menu bar loop, popup mnemonics and the controls' keys from run r3 (amends D411) | active | M9 | D415 | — | [D412-m9-task-27-the-menu-bar-loop-popup-mnemonics-and-the-controls-keys-from-run-r3-amends-d411.md](D412-m9-task-27-the-menu-bar-loop-popup-mnemonics-and-the-controls-keys-from-run-r3-amends-d411.md) |
 | D413 | M9 Task 27: matching SDL's keymap to a layout table (amends D407) | active | M9 | — | — | [D413-m9-task-27-matching-sdls-keymap-to-a-layout-table-amends-d407.md](D413-m9-task-27-matching-sdls-keymap-to-a-layout-table-amends-d407.md) |
 | D414 | M9 Task 27: key-state and layout details from run r2 (amends D406, D407) | active | M9 | — | — | [D414-m9-task-27-key-state-and-layout-details-from-run-r2-amends-d406-d407.md](D414-m9-task-27-key-state-and-layout-details-from-run-r2-amends-d406-d407.md) |
+| D415 | M9 Task 27: DefWindowProc's keys and how the menu loops read them (amends D412) | active | M9 | — | — | [D415-m9-task-27-defwindowprocs-keys-and-how-the-menu-loops-read-them-amends-d412.md](D415-m9-task-27-defwindowprocs-keys-and-how-the-menu-loops-read-them-amends-d412.md) |
 
 <!-- index:end -->

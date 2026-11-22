@@ -963,9 +963,12 @@ fn on_char(h: u64, wp: u64) -> u64 {
     let Some(c) = Ctl::get(h) else { return 0 };
     let readonly = c.style & ES_READONLY != 0;
     match ch {
-        // Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+Z.
+        // Ctrl+A, Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+Z. Ctrl+A selects nothing in
+        // a single-line control (Task 27 run r3 cc-edit-ctrl-a: 15,15).
         1 => {
-            send(h, EM_SETSEL, 0, u64::MAX);
+            if c.multi() {
+                send(h, EM_SETSEL, 0, u64::MAX);
+            }
             0
         }
         3 => {
@@ -1002,12 +1005,15 @@ fn on_char(h: u64, wp: u64) -> u64 {
     }
 }
 
-/// The caret moved by a key: `to` the new position.
+/// The caret moved by a key: `to` the new position; with Shift the
+/// anchor stays and the selection extends (M9 Task 27, D412).
 fn move_to(h: u64, to: usize, vertical_x: Option<i32>) {
     let Some(mut c) = Ctl::get(h) else { return };
     let before = c.st.sel();
     c.st.caret = to as u32;
-    c.st.anchor = to as u32;
+    if !shift_down() {
+        c.st.anchor = to as u32;
+    }
     c.st.goal_x = vertical_x.unwrap_or(-1);
     c.save();
     moved(h, before);
@@ -1036,21 +1042,32 @@ fn move_lines(h: u64, lines: i64) {
     move_to(h, to, Some(gx));
 }
 
+fn shift_down() -> bool {
+    crate::keyboard::GetKeyState(0x10) < 0
+}
+
+fn ctrl_down() -> bool {
+    crate::keyboard::GetKeyState(0x11) < 0
+}
+
 fn on_keydown(h: u64, wp: u64, lp: u64) -> u64 {
     let Some(c) = Ctl::get(h) else { return 0 };
     let Some(text) = Text::open(&c.st) else { return 0 };
     let t = text.units();
     let caret = (c.st.caret as usize).min(t.len());
-    let (s, en) = c.st.sel();
     let len = t.len();
-    // Without Shift (the keyboard state is Task 27's), a move collapses the
-    // selection: Left and Right to its ends first.
+    let ctrl = ctrl_down();
+    // M9 Task 27 (D412, D415): a move goes from the caret, also after a
+    // selection (r3 cc-edit-shift-right-2-then-left 7,7); Ctrl moves by
+    // word and Home and End to the text's ends; Shift keeps the anchor.
     let target = match wp {
-        0x25 => Some(if s != en { s } else { e::prev(t, caret) }),
-        0x27 => Some(if s != en { en } else { e::next(t, caret) }),
+        0x25 => Some(if ctrl { e::word_left(t, caret) } else { e::prev(t, caret) }),
+        0x27 => Some(if ctrl { e::word_right(t, caret) } else { e::next(t, caret) }),
         0x24 | 0x23 => {
             let home = wp == 0x24;
-            if c.multi() {
+            if ctrl {
+                Some(if home { 0 } else { len })
+            } else if c.multi() {
                 let Some(dc) = Dc::get(h, c.st.font) else { return 0 };
                 let l = with_layout(&Params::of(&c), dc.hdc, |lay| lay.line_of(t, caret).1);
                 Some(if home { l.start } else { l.end })
@@ -1068,16 +1085,66 @@ fn on_keydown(h: u64, wp: u64, lp: u64) -> u64 {
     match wp {
         0x26 => move_lines(h, -1),
         0x28 => move_lines(h, 1),
-        0x21 => move_lines(h, -(c.visible() as i64)),
-        0x22 => move_lines(h, c.visible() as i64),
+        // A page key moves with the view: nothing when every line shows
+        // (r3 cc-medit-shift-pgdn 0,0).
+        0x21 | 0x22 => {
+            if lines(&c, |lay, t| lay.count(t)).unwrap_or(0) > c.visible() {
+                let page = c.visible() as i64;
+                move_lines(h, if wp == 0x21 { -page } else { page });
+            }
+        }
+        // Shift+Delete cuts, Ctrl+Delete deletes to the line's end (r3
+        // cc-edit-shift-delete-cut, cc-edit-ctrl-delete).
+        0x2E if shift_down() => {
+            send(h, WM_CUT, 0, 0);
+        }
         0x2E => {
             if c.style & ES_READONLY == 0 {
-                delete(h, true);
+                if ctrl {
+                    delete_to_line_end(h);
+                } else {
+                    delete(h, true);
+                }
             }
+        }
+        // Ctrl+Insert copies, Shift+Insert pastes (r3
+        // cc-edit-ctrl-insert-copy-ctrl-v, cc-edit-shift-insert-paste).
+        0x2D if ctrl => {
+            send(h, WM_COPY, 0, 0);
+        }
+        0x2D if shift_down() => {
+            send(h, WM_PASTE, 0, 0);
         }
         _ => return crate::DefWindowProcW(h, WM_KEYDOWN, wp, lp),
     }
     0
+}
+
+/// Ctrl+Delete: from the caret to the end of its line (a selection is
+/// deleted as Delete deletes it).
+fn delete_to_line_end(h: u64) {
+    let Some(mut c) = Ctl::get(h) else { return };
+    let (s, en) = c.st.sel();
+    if s != en {
+        delete(h, true);
+        return;
+    }
+    let Some(text) = Text::open(&c.st) else { return };
+    let t = text.units();
+    let caret = (c.st.caret as usize).min(t.len());
+    let end = if c.multi() {
+        let Some(dc) = Dc::get(h, c.st.font) else { return };
+        with_layout(&Params::of(&c), dc.hdc, |lay| lay.line_of(t, caret).1.end)
+    } else {
+        t.len()
+    };
+    drop(text);
+    if end > caret {
+        c.st.anchor = caret as u32;
+        c.st.caret = end as u32;
+        c.save();
+        change(h, &[], Kind::Other);
+    }
 }
 
 // ------------------------------------------------------------ the mouse

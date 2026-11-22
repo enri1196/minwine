@@ -829,6 +829,8 @@ fn choose(h: u64, i: u32, toggle: bool) {
         if toggle {
             let on = !selected(&st, i);
             set_selected(&st, i, on);
+            // The toggled item is the anchor (Task 27 r3 cc-mlist-*).
+            st.sel.anchor = i as i32;
         }
         st.sel.caret = i as i32;
         toggle
@@ -991,12 +993,54 @@ fn on_key(h: u64, wp: u64, lp: u64) -> u64 {
         choose(h, st.sel.caret as u32, true);
         return 0;
     }
+    let shift = crate::keyboard::GetKeyState(0x10) < 0;
+    let ctrl = crate::keyboard::GetKeyState(0x11) < 0;
+    if wp == 0x20 && style & LBS_EXTENDEDSEL != 0 && st.sel.caret >= 0 {
+        // Ctrl+Space kept the item (r3 cc-list-ctrl-space); Shift+Space
+        // selects from the anchor; Space the caret item alone.
+        if ctrl {
+            notify_if(h, &st, LBN_SELCHANGE);
+        } else {
+            key_choose(h, st.sel.caret as u32, shift);
+        }
+        return 0;
+    }
     match lb::key_target(st.sel.caret, wp as u32, st.sel.count, visible(h, &st)) {
         Some(i) => {
-            choose(h, i, false);
+            key_choose(h, i, shift);
             0
         }
         None => crate::DefWindowProcW(h, WM_KEYDOWN, wp, lp),
+    }
+}
+
+/// A key's choice (M9 Task 27, D412; r3 cc-list-*, cc-mlist-*):
+/// LBS_MULTIPLESEL moves the caret alone; LBS_EXTENDEDSEL selects the item
+/// alone, or with Shift the range from the anchor (Ctrl changes nothing:
+/// r3 cc-list-ctrl-down); either way LBN_SELCHANGE follows, changed or
+/// not. A single-selection list chooses as a click does.
+fn key_choose(h: u64, i: u32, extend: bool) {
+    let style = style_of(h);
+    if style & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL) == 0 || style & LBS_NOSEL != 0 {
+        choose(h, i, false);
+        return;
+    }
+    let Some(mut st) = load(h) else { return };
+    if style & LBS_EXTENDEDSEL != 0 {
+        let anchor = if extend && st.sel.anchor >= 0 { st.sel.anchor as u32 } else { i };
+        let (lo, hi) = (anchor.min(i), anchor.max(i));
+        for j in 0..st.sel.count {
+            set_selected(&st, j, j >= lo && j <= hi);
+        }
+        st.sel.anchor = anchor as i32;
+    }
+    st.sel.caret = i as i32;
+    show_item(h, &mut st, i);
+    save(h, &st);
+    sync_bars(h);
+    redraw(h);
+    if let Some(st) = load(h) {
+        notify_if(h, &st, LBN_SELCHANGE);
     }
 }
 
@@ -1020,7 +1064,7 @@ fn on_char(h: u64, wp: u64) -> u64 {
     }
     let mut c = [wp as u16, 0];
     if let Some(i) = find(h, st.sel.caret, ptr::addr_of(&mut c), false) {
-        choose(h, i, false);
+        key_choose(h, i, false);
     }
     0
 }

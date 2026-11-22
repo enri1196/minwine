@@ -531,6 +531,10 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             0
         }
         0x51 => 0,
+        // Keys and system commands (M9 Task 27, D415).
+        0x100 | 0x101 | 0x104 | 0x105 | 0x106 => keyboard::default_key(hwnd, message, wparam, lparam).unwrap_or(0),
+        0x112 => keyboard::default_syscommand(hwnd, wparam, lparam)
+            .unwrap_or_else(|| call(op::DEFAULT, &[hwnd, u64::from(message), wparam, lparam])),
         // Cursors and window icons (M9 Task 26, D369).
         0x20 => cursor::default_setcursor(hwnd, lparam),
         0x80 => cursor::default_icon(hwnd, wparam, true, lparam),

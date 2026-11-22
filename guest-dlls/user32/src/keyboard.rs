@@ -99,6 +99,8 @@ pub fn activate(hkl: u64, flags: u32, requested: u64) -> u64 {
     if previous == 0 {
         return 0;
     }
+    // Success clears the last error (r2 `dp-ilcreq 0x0 0`).
+    crate::ptr::set_last_error(0);
     let now = GetKeyboardLayout(0);
     if now == previous {
         return previous;
@@ -217,4 +219,88 @@ pub extern "system" fn GetKeyNameTextA(lparam: i32, buffer: u64, size: i32) -> i
     }
     crate::ptr::write_u8(buffer + n as u64, 0);
     n
+}
+
+// ------------------------------------------------------------ DefWindowProc (D415)
+
+const VK_SHIFT: i32 = 0x10;
+const VK_MENU: u64 = 0x12;
+const VK_F4: u64 = 0x73;
+const VK_F10: u64 = 0x79;
+const WM_KEYDOWN: u32 = 0x100;
+const WM_KEYUP: u32 = 0x101;
+const WM_SYSKEYDOWN: u32 = 0x104;
+const WM_SYSKEYUP: u32 = 0x105;
+const WM_SYSCHAR: u32 = 0x106;
+const WM_SYSCOMMAND: u32 = 0x112;
+const WM_CONTEXTMENU: u32 = 0x7B;
+const SC_CLOSE: u64 = 0xF060;
+const SC_KEYMENU: u64 = 0xF100;
+const CONTEXT: u64 = 1 << 29;
+
+/// The last key-down DefWindowProc saw: thread id in the high half, the
+/// virtual key in the low (D415: F10 or Alt released after it sends
+/// SC_KEYMENU).
+static LAST_DOWN: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+fn root(hwnd: u64) -> u64 {
+    match crate::focus::GetAncestor(hwnd, 2) {
+        0 => hwnd,
+        r => r,
+    }
+}
+
+/// DefWindowProc's key messages (D415; r2 `dp-*`): `None` for a message
+/// it does not handle here.
+pub fn default_key(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> Option<u64> {
+    use core::sync::atomic::Ordering::Relaxed;
+    let tid = u64::from(crate::imports::GetCurrentThreadId());
+    let vk = wparam & 0xFF;
+    match message {
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            LAST_DOWN.store(tid << 32 | vk, Relaxed);
+            if message == WM_SYSKEYDOWN {
+                if vk == VK_F4 && lparam & CONTEXT != 0 {
+                    SendMessageW(root(hwnd), WM_SYSCOMMAND, SC_CLOSE, 0);
+                } else if vk == VK_F10 && GetKeyState(VK_SHIFT) < 0 {
+                    SendMessageW(hwnd, WM_CONTEXTMENU, hwnd, 0xFFFF_FFFF);
+                }
+            }
+            Some(0)
+        }
+        WM_KEYUP | WM_SYSKEYUP => {
+            let seen = LAST_DOWN.swap(0, Relaxed);
+            // Alt's own release is WM_SYSKEYUP only when no key went down
+            // while it was held (D406), whoever handled that key (r3
+            // cc-combo-alt-down: no SC_KEYMENU).
+            let alone = vk != VK_MENU || message == WM_SYSKEYUP;
+            if (vk == VK_F10 || vk == VK_MENU) && alone && seen == tid << 32 | vk {
+                SendMessageW(root(hwnd), WM_SYSCOMMAND, SC_KEYMENU, 0);
+            }
+            Some(0)
+        }
+        WM_SYSCHAR => {
+            if lparam & CONTEXT != 0 {
+                SendMessageW(root(hwnd), WM_SYSCOMMAND, SC_KEYMENU, wparam & 0xFFFF);
+            }
+            Some(0)
+        }
+        _ => None,
+    }
+}
+
+/// DefWindowProc's WM_SYSCOMMAND: the menu bar's keyboard loop and the
+/// close command (D415); `None` for another command.
+pub fn default_syscommand(hwnd: u64, wparam: u64, lparam: u64) -> Option<u64> {
+    match wparam & 0xFFF0 {
+        SC_KEYMENU => {
+            crate::menu::bar_loop(hwnd, lparam & 0xFFFF);
+            Some(0)
+        }
+        SC_CLOSE => {
+            SendMessageW(hwnd, 0x10, 0, 0);
+            Some(0)
+        }
+        _ => None,
+    }
 }
