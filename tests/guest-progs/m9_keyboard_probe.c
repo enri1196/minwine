@@ -566,10 +566,10 @@ static const char *lay_n[3] = {"us", "usx", "it"};
 static const WCHAR *lay_id[3] = {L"00000409", L"00020409", L"00000410"};
 static HKL lay_h[3];
 
+/// Load (again) the three layouts: a family may have unloaded one.
 static void load_layouts(void) {
     for (int i = 0; i < 3; i++)
-        if (!lay_h[i])
-            lay_h[i] = LoadKeyboardLayoutW(lay_id[i], KLF_NOTELLSHELL);
+        lay_h[i] = LoadKeyboardLayoutW(lay_id[i], KLF_NOTELLSHELL);
 }
 
 static void obs_layout_list(const char *a) {
@@ -677,9 +677,18 @@ static void family_layouts(void) {
     obs_layout_list("kl-list-after-unload-de");
     RK("kl-unload-de-again", UnloadKeyboardLayout(extra));
     RK("kl-unload-bad", UnloadKeyboardLayout((HKL)0x12345678));
-    RK("kl-unload-null", UnloadKeyboardLayout(0));
     pump_w(100);
     obs_trace("kl-unload-trace", "");
+    // UnloadKeyboardLayout(NULL) unloads a layout (run r1: Italian's tables
+    // were empty afterwards): which one, and the layouts loaded again.
+    REX("kl-before-unload-null", GetKeyboardLayout(0));
+    RK("kl-unload-null", UnloadKeyboardLayout(0));
+    obs_layout_list("kl-list-after-unload-null");
+    REX("kl-after-unload-null", GetKeyboardLayout(0));
+    pump_w(100);
+    obs_trace("kl-unload-null-trace", "");
+    load_layouts();
+    obs_layout_list("kl-list-reloaded");
     DestroyWindow(a);
     tr_clear();
 }
