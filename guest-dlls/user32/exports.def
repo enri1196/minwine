@@ -34,9 +34,13 @@ ChildWindowFromPoint
 ChildWindowFromPointEx
 ClientToScreen
 CloseClipboard
+CopyAcceleratorTableA
+CopyAcceleratorTableW
 CopyImage
 CopyRect
 CountClipboardFormats
+CreateAcceleratorTableA
+CreateAcceleratorTableW
 CreateCaret
 CreateCursor
 CreateDialogIndirectParamA
@@ -57,6 +61,7 @@ DefWindowProcA
 DefWindowProcW
 DeferWindowPos
 DeleteMenu
+DestroyAcceleratorTable
 DestroyCaret
 DestroyCursor
 DestroyIcon
@@ -236,6 +241,8 @@ IsWindowUnicode
 IsWindowVisible
 IsZoomed
 KillTimer
+LoadAcceleratorsA
+LoadAcceleratorsW
 LoadBitmapA
 LoadBitmapW
 LoadCursorA
@@ -371,6 +378,8 @@ ToUnicode
 ToUnicodeEx
 TrackPopupMenu
 TrackPopupMenuEx
+TranslateAcceleratorA
+TranslateAcceleratorW
 TranslateMessage
 UnionRect
 UnloadKeyboardLayout

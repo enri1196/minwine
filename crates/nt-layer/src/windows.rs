@@ -1782,6 +1782,8 @@ pub struct Desktop {
     pub clipboard: crate::clipboard::Clipboard,
     /// Menus (M9 Task 26, D370).
     pub menus: crate::menus::Menus,
+    /// Accelerator tables (M9 Task 27, D409, D416).
+    pub accels: crate::accels::Accels,
     /// Monitors, DPI awareness and display modes (M9 Task 25).
     pub display: DisplayState,
 }

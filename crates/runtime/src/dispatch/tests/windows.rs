@@ -406,6 +406,47 @@ fn task_27_key_state_operations() {
     assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_KEY_STATE, 0x41]), (0x81, 0));
     assert_eq!(win(&t, op::KEYBOARD, &[99]), (0, 87));
 }
+/// Operation 105 (D409, D416): run r2's `acc-*` answers through the
+/// bridge; TranslateAccelerator itself is user32's.
+#[test]
+fn task_27_accelerator_operations() {
+    use nt_types::window::accel as ac;
+    let t = T::new("window-task27-accel");
+    let (buf, out) = (t.page + 0x3000, t.page + 0x3400);
+    let bad = 0x7000_0000u64;
+    // r2 acc-copy: fVirt, key, cmd as given, 0x41 included.
+    let entries: [(u8, u16, u16); 3] = [(0x09, 0x53, 0x64), (0x41, 0x75, 0x6E), (0x11, 0x73, 0xF060)];
+    let bytes: Vec<u8> =
+        entries.iter().flat_map(|&(v, k, c)| [v, 0, k as u8, (k >> 8) as u8, c as u8, (c >> 8) as u8]).collect();
+    t.mem.write(buf, &bytes).unwrap();
+    assert_eq!(win(&t, op::ACCEL, &[ac::CREATE, buf, 0]), (0, 87), "r2 acc-create-0");
+    assert_eq!(win(&t, op::ACCEL, &[ac::CREATE, buf, u64::from(u32::MAX)]), (0, 87), "r2 acc-create-negative");
+    assert_eq!(win(&t, op::ACCEL, &[ac::CREATE, bad, 3]), (0, 998));
+    let (h, e) = win(&t, op::ACCEL, &[ac::CREATE, buf, 3]);
+    assert!(h != 0 && e == 0);
+    assert_eq!(win(&t, op::ACCEL, &[ac::COPY, h, 0, 0]), (3, 0), "r2 acc-count");
+    assert_eq!(win(&t, op::ACCEL, &[ac::COPY, h, out, 16]), (3, 0));
+    assert_eq!(t.mem.read_vec(out, 18).unwrap(), bytes);
+    assert_eq!(win(&t, op::ACCEL, &[ac::COPY, h, out, 0]), (0, 0), "r2 acc-copy-0-buffer");
+    assert_eq!(win(&t, op::ACCEL, &[ac::COPY, h, out, 2]), (2, 0));
+    assert_eq!(win(&t, op::ACCEL, &[ac::COPY, 0, 0, 0]), (0, 1403), "r2 ta-null-table");
+    assert_eq!(win(&t, op::ACCEL, &[ac::COPY, 0x1234_5678, 0, 0]), (0, 1403), "r2 ta-bad-table");
+    assert_eq!(win(&t, op::ACCEL, &[ac::DESTROY, h]), (1, 0));
+    assert_eq!(win(&t, op::ACCEL, &[ac::DESTROY, h]), (0, 1403), "r2 acc-destroy-again");
+    assert_eq!(win(&t, op::ACCEL, &[ac::DESTROY, 0]), (0, 1403), "r2 acc-destroy-null");
+    assert_eq!(win(&t, op::ACCEL, &[ac::COPY, h, 0, 0]), (0, 1403), "r2 acc-copy-destroyed");
+    // An RT_ACCELERATOR resource: the same table while it lives.
+    let res: Vec<u8> =
+        [[0x09u16, 0x53, 100, 0], [0x81, 0x74, 101, 0]].iter().flatten().flat_map(|w| w.to_le_bytes()).collect();
+    t.mem.write(buf, &res).unwrap();
+    let (l, e) = win(&t, op::ACCEL, &[ac::LOAD, buf, 16]);
+    assert!(l != 0 && e == 0);
+    assert_eq!(win(&t, op::ACCEL, &[ac::LOAD, buf, 16]), (l, 0));
+    assert_eq!(win(&t, op::ACCEL, &[ac::COPY, l, 0, 0]), (2, 0));
+    assert_eq!(win(&t, op::ACCEL, &[ac::LOAD, buf, 0]), (l, 0), "remembered by address");
+    assert_eq!(win(&t, op::ACCEL, &[ac::LOAD, buf + 0x100, 0]), (0, 1812));
+    assert_eq!(win(&t, op::ACCEL, &[99]), (0, 87));
+}
 /// Operation 104's layout and character selectors and TranslateMessage's
 /// checks (D407, D414): the answers of run r2 under US, US-International
 /// and Italian.

@@ -4,6 +4,7 @@
 //! exception policies.
 #![no_std]
 #![allow(non_snake_case)]
+mod accel;
 mod clipboard;
 mod combo;
 mod controls;

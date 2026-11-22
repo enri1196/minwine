@@ -257,7 +257,25 @@ pub const UI_STATE: u32 = 103;
 /// `[selector, a, b, ...]`: key state and keyboard layouts ([`keyboard`]
 /// selectors, M9 Task 27, D406, D407).
 pub const KEYBOARD: u32 = 104;
-pub const LAST: u32 = KEYBOARD;
+/// `[selector, a, b, c]`: accelerator tables ([`accel`] selectors, M9
+/// Task 27, D409, D416).
+pub const ACCEL: u32 = 105;
+pub const LAST: u32 = ACCEL;
+
+/// [`ACCEL`] selectors (D409, D416). The ANSI forms convert in user32.
+pub mod accel {
+    /// `[entries*, count]`: CreateAcceleratorTableW: a table of `count`
+    /// 6-byte ACCELs kept as given; 0 or less is ERROR_INVALID_PARAMETER.
+    pub const CREATE: u64 = 0;
+    /// `[table, buffer*, count]`: CopyAcceleratorTableW: with a NULL buffer
+    /// the table's count, else the entries copied, at most `count`.
+    pub const COPY: u64 = 1;
+    /// `[table]`: DestroyAcceleratorTable.
+    pub const DESTROY: u64 = 2;
+    /// `[resource*, size]`: LoadAccelerators' table of an RT_ACCELERATOR
+    /// resource's data, the same one while it lives.
+    pub const LOAD: u64 = 3;
+}
 
 /// [`KEYBOARD`] selectors (D406).
 pub mod keyboard {

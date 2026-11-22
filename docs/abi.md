@@ -2465,3 +2465,26 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   PeekMessage hand them to user32 as ordinary message records.
 - **GetInputState** (op::INPUT_STATE) answers new key or mouse-button
   input, no longer present input (D406).
+
+## M9 accelerator tables (D409, D416)
+
+- **op::ACCEL** (105), `[selector, ...]`: accelerator tables, USER objects
+  the host keeps with their ACCEL entries as given (6 bytes each: fVirt, a
+  padding byte, key, cmd):
+  - `CREATE` (0) `[entries*, count]`: a new table; a count of 0 or less
+    (as an `i32`) is ERROR_INVALID_PARAMETER (87), more than 32767 entries
+    or 65535 tables ERROR_NOT_ENOUGH_MEMORY (8), a bad array
+    ERROR_NOACCESS (998). user32 answers a NULL array itself (NULL, the
+    last error untouched).
+  - `COPY` (1) `[table, buffer*, count]`: with a NULL buffer the table's
+    count, else the entries written, at most `count`.
+  - `DESTROY` (2) `[table]`: 1 once.
+  - `LOAD` (3) `[resource*, size]`: a table from an RT_ACCELERATOR
+    resource's data (8-byte entries, flag 0x80 ends it and is dropped),
+    the same handle for the same address while that table lives; no
+    entries is ERROR_RESOURCE_DATA_NOT_FOUND (1812).
+  - A dead or foreign table is ERROR_INVALID_ACCEL_HANDLE (1403); another
+    selector is ERROR_INVALID_PARAMETER (87).
+- The ANSI forms convert in user32 through code page 1252 (D408): the key
+  of each entry without FVIRTKEY. TranslateAccelerator matches, looks up
+  the menus and sends its messages in user32 (D416).

@@ -1,14 +1,16 @@
 //! The keyboard behind the private window bridge (M9 Task 27, D406,
-//! D407): operation 104's key-state, layout and character selectors. The
-//! key path itself is `nt_layer::keys`, fed by `post_events`; the layout
-//! data and queries are the `keyboard` crate's.
+//! D407): operation 104's key-state, layout and character selectors, and
+//! operation 105's accelerator tables (D409, D416). The key path itself is
+//! `nt_layer::keys`, fed by `post_events`; the layout data and queries are
+//! the `keyboard` crate's.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
 use guest_mem::GuestMemoryExt;
+use nt_layer::accels::{self, Accel};
 use nt_layer::focus::KeyState;
 use nt_layer::keys::Loaded;
 use nt_layer::messages::Message;
-use nt_types::window::{self as op, keyboard as sel};
+use nt_types::window::{self as op, accel as acc, keyboard as sel};
 
 type R = std::result::Result<u64, u32>;
 
@@ -24,6 +26,7 @@ impl<H: Host> Runtime<H> {
     pub(crate) fn keyboard_call(&self, operation: u32, a: [u64; 12]) -> Option<R> {
         match operation {
             op::KEYBOARD => Some(self.keyboard_op(a)),
+            op::ACCEL => Some(self.accel_op(a)),
             _ => None,
         }
     }
@@ -166,6 +169,42 @@ impl<H: Host> Runtime<H> {
                 let b: Vec<u8> = units.iter().copied().chain([0]).flat_map(u16::to_le_bytes).collect();
                 self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
                 Ok(units.len() as u64)
+            }
+            _ => Err(INVALID_PARAMETER),
+        }
+    }
+
+    /// Operation 105: the accelerator tables (D409, D416).
+    fn accel_op(&self, a: [u64; 12]) -> R {
+        match a[0] {
+            acc::CREATE => {
+                let n = a[2] as i32;
+                if n <= 0 {
+                    return Err(accels::INVALID_PARAMETER);
+                }
+                let n = n as usize;
+                if n > accels::MAX_ENTRIES {
+                    return Err(accels::NOT_ENOUGH_MEMORY);
+                }
+                let b = self.mem.read_vec(a[1], 6 * n).map_err(|_| BAD_POINTER)?;
+                let entries = b.chunks_exact(6).map(Accel::read).collect();
+                lock(&self.windows).accels.create(entries)
+            }
+            acc::COPY => {
+                let entries = lock(&self.windows).accels.get(a[1])?.to_vec();
+                if a[2] == 0 {
+                    return Ok(entries.len() as u64);
+                }
+                let n = entries.len().min(a[3] as u32 as usize);
+                let b: Vec<u8> = entries[..n].iter().flat_map(Accel::bytes).collect();
+                self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
+                Ok(n as u64)
+            }
+            acc::DESTROY => lock(&self.windows).accels.destroy(a[1]).map(|()| 1),
+            acc::LOAD => {
+                let size = (a[2] as usize).min(8 * accels::MAX_ENTRIES);
+                let b = self.mem.read_vec(a[1], size).map_err(|_| BAD_POINTER)?;
+                lock(&self.windows).accels.load(a[1], &b)
             }
             _ => Err(INVALID_PARAMETER),
         }

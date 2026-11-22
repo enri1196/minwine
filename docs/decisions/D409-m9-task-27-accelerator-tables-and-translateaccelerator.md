@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D416
 - **Superseded by:** —
 
 **Decision.** An accelerator table is a USER object kept by the host,

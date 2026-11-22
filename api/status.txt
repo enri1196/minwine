@@ -3101,6 +3101,18 @@ user32.dll VkKeyScanA                               implemented   # through the 
 user32.dll GetKeyNameTextW                          tested   tests=keyboard::tests,runtime::dispatch::tests
 user32.dll GetKeyNameTextA                          implemented   # through the system code page (D408)
 
+# M9 Task 27 (D409, D416): accelerator tables kept by the host, matched in
+# user32. Rules from native runs r1 to r3 of m9_keyboard_probe (acc-*, ta-*).
+user32.dll CreateAcceleratorTableW                  tested   tests=nt_layer::accels,runtime::dispatch::tests
+user32.dll CreateAcceleratorTableA                  implemented   # character keys through the system code page (D408)
+user32.dll CopyAcceleratorTableW                    tested   tests=nt_layer::accels,runtime::dispatch::tests
+user32.dll CopyAcceleratorTableA                    implemented   # character keys back through the system code page (D408)
+user32.dll DestroyAcceleratorTable                  tested   tests=nt_layer::accels,runtime::dispatch::tests
+user32.dll LoadAcceleratorsW                        tested   tests=nt_layer::accels,runtime::dispatch::tests   # the same table for the same resource while it lives (D409's choice)
+user32.dll LoadAcceleratorsA                        implemented   # as LoadAcceleratorsW
+user32.dll TranslateAcceleratorW                    implemented   # matched against run r3's ta-* lines; the m9_keyboard fixture tests it
+user32.dll TranslateAcceleratorA                    implemented   # as TranslateAcceleratorW; WM_CHAR through the system code page (D408)
+
 # M9 Task 08 follow-up (D345, D346): the timer rows Task 08 left; rules from native timer probe runs r1-r4.
 ntdll.dll NtQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # TimerBasicInformation only; an unarmed timer's RemainingTime is minus the monotonic clock, Windows' minus its interrupt time (D345)
 ntdll.dll ZwQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # (alias of NtQueryTimer) as NtQueryTimer
