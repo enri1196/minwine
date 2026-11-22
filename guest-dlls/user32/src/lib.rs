@@ -797,8 +797,8 @@ pub extern "system" fn GetMessageA(msg: u64, hwnd: u64, min: u32, max: u32) -> i
 #[unsafe(no_mangle)]
 pub extern "system" fn TranslateMessage(msg: u64) -> u32 {
     // A NULL or bad MSG faults in the caller, as on Windows (r2
-    // `tm-null-exception`).
-    let _ = ptr::read_u32(msg + 8);
+    // `tm-null-exception`). black_box keeps the read: its value is unused.
+    core::hint::black_box(ptr::read_u32(msg + 8));
     call(op::TRANSLATE, &[msg]) as u32
 }
 

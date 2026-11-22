@@ -129,8 +129,11 @@ fn parse(text: &str) -> Result<Vec<Layout>> {
             if vk != 0 {
                 l.sc_vk.insert(sc, vk);
             }
-            if sc < 0x100 && v1 != 0 {
-                l.sc_vk1.insert(sc, v1);
+            // v1 is MapVirtualKey(VSC_TO_VK) of the plain code, also
+            // printed on the e0 lines: 0x63 and 0x65 to 0x6D have no
+            // plain line of their own.
+            if v1 != 0 {
+                l.sc_vk1.entry(sc & 0xFF).or_insert(v1);
             }
             if vk != 0 && !l.keys.contains_key(&vk) {
                 let mut row = [NONE; 10];

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D420
 - **Superseded by:** —
 
 **Decision.** user32 converts character messages between Unicode and ANSI

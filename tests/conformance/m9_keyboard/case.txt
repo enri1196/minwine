@@ -1,0 +1,19 @@
+# M9 Task 27 (D405 to D420): keyboard layouts, TranslateMessage and the
+# character queries, key state, accelerators, input contexts and imm32,
+# DefWindowProc's keyboard and IME messages and the ANSI character
+# messages, self-checking (tests/guest-progs/m9_keyboard.c). The fixture runs
+# the native probe (m9_keyboard_probe.exe beside it) and compares each line
+# with the line of the same name and occurrence native probe run r4 printed
+# (docs/m9-evidence/task27-keyboard-probe-r4-windows), under D420's rules:
+# traces leave out the runner's thread timers, registered thread messages,
+# IMN_PRIVATE and WM_IME_REQUEST; the differences the decisions keep (SKIP);
+# the session's layout (KEYMAP); the families that need SendInput, post-M9
+# (ABSENT). No goldens. Real keys, layouts and the IME are the physical
+# runs' (D405).
+exe = m9_keyboard.exe
+files = m9_keyboard_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 600
+profiles = nested-wayland physical-desktop native-windows
+release-profiles = nested-wayland native-windows

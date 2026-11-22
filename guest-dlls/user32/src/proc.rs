@@ -22,6 +22,7 @@ pub const WM_CHAR: u32 = 0x102;
 pub const WM_DEADCHAR: u32 = 0x103;
 pub const WM_SYSCHAR: u32 = 0x106;
 pub const WM_SYSDEADCHAR: u32 = 0x107;
+pub const WM_IME_CHAR: u32 = 0x286;
 pub const WM_NCCREATE: u32 = 0x81;
 
 /// `STATUS_FATAL_USER_CALLBACK_EXCEPTION`.
@@ -137,22 +138,32 @@ pub fn w_to_byte(u: u16) -> u8 {
     if n > 0 { b[0] } else { b'?' }
 }
 
-/// A character message's WPARAM, ANSI to Unicode: the low byte converts
-/// through the system code page (D408); the bits above it move up a byte
-/// (run r1, aw-send-a-char-high-to-w: 0x1E9 is 0x100E9).
+/// A character message's WPARAM, ANSI to Unicode: each of its two low
+/// bytes converts through the system code page, the second into the high
+/// word (D408, D420; run r1 aw-send-a-char-high-to-w: 0x1E9 is 0x100E9;
+/// r2 and r4 cp-*-senda-to-w-82a0: 0x201A00A0, -a082: 0xA0201A).
 pub fn char_a_to_w(wp: u64) -> u64 {
-    ((wp & !0xFF) << 8) | u64::from(byte_to_w(wp as u8))
+    let high = (wp >> 8) as u8;
+    let high = if high == 0 { 0 } else { u64::from(byte_to_w(high)) };
+    (high << 16) | u64::from(byte_to_w(wp as u8))
 }
 
 /// A character message's WPARAM, Unicode to ANSI through the system code
 /// page (D408): `?` for a character it lacks (run r1,
 /// aw-send-w-char-cjk-to-a).
 pub fn char_w_to_a(wp: u64) -> u64 {
-    ((wp >> 16) << 8) | u64::from(w_to_byte(wp as u16))
+    // The high word back to its byte, as [`char_a_to_w`] made it: an ANSI
+    // character message posted and retrieved as ANSI keeps its WPARAM
+    // (r2 and r4 cp-*-defa-imechar-82a0: 0x82A0).
+    let high = (wp >> 16) as u16;
+    let high = if high == 0 { 0 } else { u64::from(w_to_byte(high)) };
+    (high << 8) | u64::from(w_to_byte(wp as u16))
 }
 
+/// The messages whose WPARAM is a character (D408): WM_IME_CHAR too (r2
+/// and r4 cp-*-sendw-imechar-to-a-3042: `?`).
 fn is_char(m: u32) -> bool {
-    matches!(m, WM_CHAR | WM_DEADCHAR | WM_SYSCHAR | WM_SYSDEADCHAR)
+    matches!(m, WM_CHAR | WM_DEADCHAR | WM_SYSCHAR | WM_SYSDEADCHAR | WM_IME_CHAR)
 }
 
 /// Convert a posted message's character WPARAM for the retrieving

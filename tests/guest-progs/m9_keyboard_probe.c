@@ -498,13 +498,21 @@ static HWND make_w(const char *tag, DWORD style) {
     tag_set(h, tag);
     return h;
 }
+/// A message-only window; where HWND_MESSAGE is refused (minwine has no
+/// message-only windows), a hidden top-level window, which receives the
+/// same posted and sent messages. The fallback prints nothing, so a run
+/// that needs it reads like one that does not.
 static HWND make_msgonly_w(const char *tag) {
     HWND h = CreateWindowExW(0, L"M9KbW", L"m9 keyboard probe", 0, 0, 0, 0, 0, HWND_MESSAGE, 0, inst, 0);
+    if (!h)
+        h = CreateWindowExW(0, L"M9KbW", L"m9 keyboard probe", 0, 0, 0, 0, 0, 0, 0, inst, 0);
     tag_set(h, tag);
     return h;
 }
 static HWND make_msgonly_a(const char *tag) {
     HWND h = CreateWindowExA(0, "M9KbA", "m9 keyboard probe", 0, 0, 0, 0, 0, HWND_MESSAGE, 0, inst, 0);
+    if (!h)
+        h = CreateWindowExA(0, "M9KbA", "m9 keyboard probe", 0, 0, 0, 0, 0, 0, 0, inst, 0);
     tag_set(h, tag);
     return h;
 }
@@ -3465,6 +3473,15 @@ static void family_toggles(void) {
     tr_clear();
 }
 
+/// A family that drives real keys through SendInput: where user32 has no
+/// SendInput (minwine: post-M9), it is not run, and says so.
+static int fam_si(const char *name, void (*f)(void)) {
+    if (user32_ && GetProcAddress(user32_, "SendInput"))
+        return fam(name, f);
+    obs_s("family-absent", name, "sendinput");
+    return 1;
+}
+
 void entry(void) {
     kernel32_ = GetModuleHandleW(L"kernel32.dll");
     if (arg_at("cpchild"))
@@ -3485,9 +3502,9 @@ void entry(void) {
     obs("keyboard-present", "", GetKeyboardType(0) != 0);
     if (fam("layouts", family_layouts) && fam("tables", family_tables) && fam("translate", family_translate) &&
         fam("defproc", family_defproc) && fam("keystate", family_keystate) && fam("accel", family_accel) &&
-        fam("imm", family_imm) && fam("sendinput", family_sendinput) && fam("menubar", family_menubar) &&
-        fam("controls", family_controls) && fam("codepages", family_codepages) &&
-        fam("toggles", family_toggles))
+        fam("imm", family_imm) && fam_si("sendinput", family_sendinput) && fam_si("menubar", family_menubar) &&
+        fam_si("controls", family_controls) && fam("codepages", family_codepages) &&
+        fam_si("toggles", family_toggles))
         out("observe done\n");
     ExitProcess(0);
 }
