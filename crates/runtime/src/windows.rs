@@ -109,6 +109,7 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
     // A focus that moves between two of the process's toplevels is a loss
     // then a gain: only a loss nothing regains leaves the process (D367).
     let mut lost = false;
+    let mut composed = false;
     for e in events {
         match e {
             WindowEvent::Focus(hwnd, true) => {
@@ -195,9 +196,22 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
                 keys.focus_lost(input);
             }
             WindowEvent::Keyboard(true) => {}
-            // Text and composition reach the queues in a later slice (D407,
-            // D410).
-            WindowEvent::Text { .. } | WindowEvent::Editing { .. } => {}
+            // A key's text is TranslateMessage's (D407); the input method's
+            // preedit and commit become composition messages for the
+            // foreground state's focus window (D410, D418).
+            WindowEvent::Text { from_key: true, .. } => {}
+            WindowEvent::Text { text, .. } => {
+                if let Some((f, tid)) = ime_target(ui) {
+                    ui.imm.commit(f, tid, &text);
+                    composed = true;
+                }
+            }
+            WindowEvent::Editing { text, start, length, .. } => {
+                if let Some((f, tid)) = ime_target(ui) {
+                    ui.imm.editing(f, tid, &text, start, length);
+                    composed = true;
+                }
+            }
             // Another client's selection (D368); this process's own echo
             // changes nothing.
             WindowEvent::Clipboard { own: false, mimes } => {
@@ -215,6 +229,12 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
             other => crate::geometry::geometry_event(ui, &other, now),
         }
     }
+    if composed {
+        ui.imm.batch_end();
+        for (_, hwnd) in ui.imm.waiting() {
+            crate::geometry::queue_private(ui, hwnd, private::IME, 0, 0, now);
+        }
+    }
     if lost {
         // The process lost the native focus: its menus end (D370).
         ui.menus.end_all();
@@ -227,6 +247,14 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
         }
     }
     errors
+}
+
+/// The window an input method's text goes to (D418): the foreground
+/// state's focus window and its thread.
+fn ime_target(ui: &Desktop) -> Option<(u64, u32)> {
+    let f = ui.input.foreground_focus();
+    let w = ui.windows.get(f).ok()?;
+    Some((f, w.owner.tid))
 }
 
 /// The compositor focused toplevel `hwnd` (D367): the process holds the
@@ -1180,6 +1208,10 @@ impl<H: Host> Runtime<H> {
         // thread a GUI thread at its first win32k call (run r2,
         // com-left-*-thread-message: a thread message to the caller itself).
         self.ensure_queue(ctx.tid);
+        // Text input follows the focus window's context (D418).
+        if matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR | op::IMM) {
+            self.sync_text_input();
+        }
         if let Some(r) = self.paint_call(operation, a) {
             return r.map_err(Error::Win);
         }

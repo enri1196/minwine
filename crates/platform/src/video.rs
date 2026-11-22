@@ -116,6 +116,25 @@ pub enum Command {
         id: u64,
         images: Vec<(i32, i32, Vec<u8>)>,
     },
+    /// Text input on or off for window `id` (M9 Task 27, D410, D418).
+    TextInput {
+        id: u64,
+        on: bool,
+    },
+    /// Where the input method shows its candidates, in window `id`'s
+    /// logical units; `cursor` is the offset within the area (D418).
+    TextArea {
+        id: u64,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        cursor: i32,
+    },
+    /// Drop the input method's composition (ImmNotifyIME, D418).
+    ClearComposition {
+        id: u64,
+    },
 }
 impl Command {
     pub(crate) fn run(self, owner: &mut sys::sdl::Owner) -> Result<Vec<u8>, String> {
@@ -150,6 +169,9 @@ impl Command {
             Self::Title { id, title } => owner.set_title(id, &title)?,
             Self::Identity { app_id, name, version } => owner.set_identity(&app_id, &name, &version)?,
             Self::Icon { id, images } => owner.set_window_icon(id, &images)?,
+            Self::TextInput { id, on } => owner.text_input(id, on)?,
+            Self::TextArea { id, x, y, width, height, cursor } => owner.text_area(id, (x, y, width, height), cursor)?,
+            Self::ClearComposition { id } => owner.clear_composition(id)?,
             Self::Display => {
                 let (w, h, hz) = owner.display()?;
                 return Ok([w, h, hz].iter().flat_map(|v| v.to_le_bytes()).collect());

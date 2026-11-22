@@ -4,7 +4,7 @@
 //! composition strings. The runtime checks windows and copies to and from
 //! guest memory; imm32 sends the messages.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 pub type Result<T> = std::result::Result<T, u32>;
 
@@ -202,7 +202,49 @@ pub struct Imm {
     defaults: HashMap<u32, u64>,
     /// Windows whose association is not their thread's default context.
     assoc: HashMap<u64, Assoc>,
+    /// The composition SDL is giving (D418).
+    flow: Flow,
+    /// Each thread's composition events, not yet taken.
+    events: HashMap<u32, VecDeque<Event>>,
+    /// What text input the runtime last sent (D418): the toplevel it is on
+    /// for, and its area.
+    pub text_sent: Option<(u64, Option<[i32; 4]>)>,
 }
+
+/// The composition in progress from SDL (D418).
+#[derive(Debug, Default)]
+struct Flow {
+    window: u64,
+    tid: u32,
+    ctx: u64,
+    composing: bool,
+    /// An empty `Editing` waits for the batch's end: a commit or a cancel.
+    cleared: bool,
+    previous: Vec<u16>,
+}
+
+/// One queued composition message (D410, D418).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub hwnd: u64,
+    pub ctx: u64,
+    pub message: u32,
+    pub wparam: u64,
+    pub lparam: u64,
+    /// The context's strings once this message is taken.
+    pub strings: Option<Composition>,
+}
+
+pub const WM_IME_STARTCOMPOSITION: u32 = 0x10D;
+pub const WM_IME_ENDCOMPOSITION: u32 = 0x10E;
+pub const WM_IME_COMPOSITION: u32 = 0x10F;
+/// GCS_COMPSTR | GCS_COMPATTR | GCS_COMPCLAUSE | GCS_CURSORPOS |
+/// GCS_DELTASTART (r2 `imm-compstr-trace`).
+pub const COMPOSITION_FLAGS: u64 = 0x1B8;
+/// GCS_RESULTSTR | GCS_RESULTCLAUSE | GCS_RESULTREADCLAUSE (r2
+/// `imm-open-set-0-trace`).
+pub const RESULT_FLAGS: u64 = 0x1C00;
+const ATTR_TARGET_CONVERTED: u8 = 1;
 
 /// What a lock answers: the block in use, and whether it is new (the
 /// INPUTCONTEXT must be written).
@@ -263,6 +305,16 @@ impl Imm {
             Some(Assoc::None) => Ok(0),
             Some(Assoc::Context(h)) if self.index(*h).is_some() => Ok(*h),
             _ => self.default_of(tid),
+        }
+    }
+
+    /// The context `hwnd` uses without making one: `None` for no context,
+    /// `Some(0)` for a default context not made yet.
+    pub fn context_if_any(&self, hwnd: u64, tid: u32) -> Option<u64> {
+        match self.assoc.get(&hwnd) {
+            Some(Assoc::None) => None,
+            Some(Assoc::Context(h)) if self.index(*h).is_some() => Some(*h),
+            _ => Some(self.defaults.get(&tid).copied().filter(|h| self.index(*h).is_some()).unwrap_or(0)),
         }
     }
 
@@ -399,6 +451,10 @@ impl Imm {
     /// The thread ends: its default context goes (D417). The locked block,
     /// if any, is left to the process's heap.
     pub fn end_thread(&mut self, tid: u32) {
+        self.events.remove(&tid);
+        if self.flow.tid == tid {
+            self.flow = Flow::default();
+        }
         if let Some(h) = self.defaults.remove(&tid)
             && let Some(i) = self.index(h)
         {
@@ -412,6 +468,13 @@ impl Imm {
     /// The window is gone: its association goes with it.
     pub fn window_gone(&mut self, hwnd: u64) {
         self.assoc.remove(&hwnd);
+        for q in self.events.values_mut() {
+            q.retain(|e| e.hwnd != hwnd);
+        }
+        self.events.retain(|_, q| !q.is_empty());
+        if self.flow.window == hwnd {
+            self.flow = Flow::default();
+        }
         for s in &mut self.slots {
             if let Some(c) = &mut s.value
                 && c.window == hwnd
@@ -419,6 +482,173 @@ impl Imm {
                 c.window = 0;
             }
         }
+    }
+}
+
+impl Imm {
+    fn push(&mut self, tid: u32, e: Event) {
+        self.events.entry(tid).or_default().push_back(e);
+    }
+
+    fn event(&self, message: u32, wparam: u64, lparam: u64, strings: Option<Composition>) -> Event {
+        Event { hwnd: self.flow.window, ctx: self.flow.ctx, message, wparam, lparam, strings }
+    }
+
+    /// The composition goes to `window` of thread `tid`: a composition
+    /// running elsewhere is cancelled there first. `false` when the window
+    /// has no context.
+    fn aim(&mut self, window: u64, tid: u32) -> bool {
+        let ctx = self.context_of(window, tid).unwrap_or(0);
+        if self.flow.composing && (self.flow.window != window || self.flow.ctx != ctx) {
+            self.cancel();
+        }
+        if ctx == 0 {
+            return false;
+        }
+        if !self.flow.composing {
+            self.flow = Flow { window, tid, ctx, ..Flow::default() };
+        }
+        true
+    }
+
+    fn cancel(&mut self) {
+        let tid = self.flow.tid;
+        let e = self.event(WM_IME_COMPOSITION, 0, 0, Some(Composition::default()));
+        self.push(tid, e);
+        let e = self.event(WM_IME_ENDCOMPOSITION, 0, 0, None);
+        self.push(tid, e);
+        self.flow.composing = false;
+        self.flow.cleared = false;
+        self.flow.previous.clear();
+    }
+
+    /// SDL's preedit (`Editing`) for `window` of thread `tid`: `start`
+    /// and `length` in code points (D410, D418).
+    pub fn editing(&mut self, window: u64, tid: u32, text: &str, start: i32, length: i32) {
+        if !self.aim(window, tid) {
+            return;
+        }
+        if text.is_empty() {
+            if self.flow.composing {
+                self.flow.cleared = true;
+            }
+            return;
+        }
+        if !self.flow.composing {
+            let e = self.event(WM_IME_STARTCOMPOSITION, 0, 0, None);
+            self.push(tid, e);
+            self.flow.composing = true;
+        }
+        self.flow.cleared = false;
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let unit_at = |cp: i32| -> u32 {
+            let cp = usize::try_from(cp).unwrap_or(0);
+            text.chars().take(cp).map(char::len_utf16).sum::<usize>() as u32
+        };
+        let cursor = if start < 0 { units.len() as u32 } else { unit_at(start) };
+        let mut attr = vec![0u8; units.len()];
+        if length > 0 && start >= 0 {
+            let (a, b) = (unit_at(start) as usize, unit_at(start.saturating_add(length)) as usize);
+            for x in attr.iter_mut().take(b.min(units.len())).skip(a) {
+                *x = ATTR_TARGET_CONVERTED;
+            }
+        }
+        let delta = units.iter().zip(&self.flow.previous).take_while(|(a, b)| a == b).count() as u32;
+        let c = Composition {
+            comp: units.clone(),
+            attr,
+            clause: vec![0, units.len() as u32],
+            cursor,
+            delta,
+            ..Composition::default()
+        };
+        let last = u64::from(*units.last().expect("non-empty"));
+        let e = self.event(WM_IME_COMPOSITION, last, COMPOSITION_FLAGS, Some(c));
+        self.push(tid, e);
+        self.flow.previous = units;
+    }
+
+    /// SDL's commit (`Text` that no key made) for `window` of `tid`.
+    pub fn commit(&mut self, window: u64, tid: u32, text: &str) {
+        if text.is_empty() || !self.aim(window, tid) {
+            return;
+        }
+        if !self.flow.composing {
+            let e = self.event(WM_IME_STARTCOMPOSITION, 0, 0, None);
+            self.push(tid, e);
+        }
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let first = u64::from(units[0]);
+        let c = Composition { result_clause: vec![0, units.len() as u32], result: units, ..Composition::default() };
+        let e = self.event(WM_IME_COMPOSITION, first, RESULT_FLAGS, Some(c));
+        self.push(tid, e);
+        let e = self.event(WM_IME_ENDCOMPOSITION, 0, 0, None);
+        self.push(tid, e);
+        self.flow.composing = false;
+        self.flow.cleared = false;
+        self.flow.previous.clear();
+    }
+
+    /// The end of a batch of SDL events: an empty preedit no commit
+    /// followed is a cancel (D418).
+    pub fn batch_end(&mut self) {
+        if self.flow.composing && self.flow.cleared {
+            self.cancel();
+        }
+    }
+
+    /// The threads with events waiting and a window to post to: (thread,
+    /// window) for each.
+    pub fn waiting(&self) -> Vec<(u32, u64)> {
+        self.events.iter().filter_map(|(t, q)| q.front().map(|e| (*t, e.hwnd))).collect()
+    }
+
+    /// TAKE: thread `tid`'s next event, its strings put into its context.
+    pub fn take(&mut self, tid: u32) -> Option<Event> {
+        let q = self.events.get_mut(&tid)?;
+        let e = q.pop_front()?;
+        if q.is_empty() {
+            self.events.remove(&tid);
+        }
+        if let Some(c) = &e.strings
+            && let Ok(ctx) = self.get_mut(e.ctx)
+        {
+            ctx.composition = c.clone();
+        }
+        Some(e)
+    }
+
+    /// ImmNotifyIME's end (D418): `Some(first unit of the result)` when a
+    /// composition ran in `ctx` (0 for a cancel or an empty result).
+    pub fn end_composition(&mut self, h: u64, complete: bool) -> Result<Option<u64>> {
+        self.get(h)?;
+        if !(self.flow.composing && self.flow.ctx == h) {
+            return Ok(None);
+        }
+        // Events not yet taken describe the composition being ended.
+        if let Some(q) = self.events.get_mut(&self.flow.tid) {
+            q.retain(|e| e.ctx != h);
+        }
+        let comp = std::mem::take(&mut self.flow.previous);
+        self.flow.composing = false;
+        self.flow.cleared = false;
+        let c = self.get_mut(h)?;
+        let mut strings = Composition::default();
+        let first = if complete && !comp.is_empty() {
+            let first = u64::from(comp[0]);
+            strings.result_clause = vec![0, comp.len() as u32];
+            strings.result = comp;
+            first
+        } else {
+            0
+        };
+        c.composition = strings;
+        Ok(Some(first))
+    }
+
+    /// The window the composition runs in, for SDL's clear.
+    pub fn composing_window(&self) -> u64 {
+        if self.flow.composing { self.flow.window } else { 0 }
     }
 }
 
@@ -499,5 +729,79 @@ mod tests {
         assert_eq!(c.answer(gcs::COMPCLAUSE), Some(Answer::Bytes(vec![0, 0, 0, 0, 1, 0, 0, 0])));
         assert_eq!(c.answer(gcs::RESULTSTR), Some(Answer::Bytes(vec![])));
         assert_eq!(c.answer(0x12345), None, "r2 imm-compstr-bad-index -2");
+    }
+
+    #[test]
+    fn a_preedit_then_a_commit_is_d410s_messages() {
+        let mut m = Imm::default();
+        m.editing(0x10, 1, "ni", 2, 0);
+        m.editing(0x10, 1, "你", 0, 1);
+        m.editing(0x10, 1, "", 0, 0);
+        m.commit(0x10, 1, "你");
+        m.batch_end();
+        let mut got = Vec::new();
+        while let Some(e) = m.take(1) {
+            got.push((e.message, e.wparam, e.lparam));
+        }
+        assert_eq!(
+            got,
+            vec![
+                (WM_IME_STARTCOMPOSITION, 0, 0),
+                (WM_IME_COMPOSITION, u64::from(b'i'), COMPOSITION_FLAGS),
+                (WM_IME_COMPOSITION, 0x4F60, COMPOSITION_FLAGS),
+                (WM_IME_COMPOSITION, 0x4F60, RESULT_FLAGS),
+                (WM_IME_ENDCOMPOSITION, 0, 0),
+            ]
+        );
+        let ctx = m.context_of(0x10, 1).unwrap();
+        assert_eq!(m.get(ctx).unwrap().composition.result, vec![0x4F60]);
+    }
+
+    #[test]
+    fn strings_are_installed_when_taken() {
+        let mut m = Imm::default();
+        m.editing(0x10, 1, "a😀b", 1, 1);
+        let ctx = m.context_of(0x10, 1).unwrap();
+        assert!(m.get(ctx).unwrap().composition.comp.is_empty(), "nothing before TAKE");
+        m.take(1);
+        m.take(1);
+        let c = &m.get(ctx).unwrap().composition;
+        assert_eq!(c.comp.len(), 4, "a, a surrogate pair, b");
+        assert_eq!((c.cursor, c.attr.clone()), (1, vec![0, 1, 1, 0]), "code points to units");
+        assert_eq!(c.clause, vec![0, 4]);
+    }
+
+    #[test]
+    fn an_empty_preedit_with_no_commit_cancels() {
+        let mut m = Imm::default();
+        m.editing(0x10, 1, "x", 1, 0);
+        m.batch_end();
+        m.editing(0x10, 1, "", 0, 0);
+        m.batch_end();
+        let got: Vec<_> = std::iter::from_fn(|| m.take(1)).map(|e| (e.message, e.wparam, e.lparam)).collect();
+        assert_eq!(got[2..], [(WM_IME_COMPOSITION, 0, 0), (WM_IME_ENDCOMPOSITION, 0, 0)]);
+    }
+
+    #[test]
+    fn a_commit_alone_starts_and_ends() {
+        let mut m = Imm::default();
+        m.commit(0x10, 1, "é");
+        let got: Vec<_> = std::iter::from_fn(|| m.take(1)).map(|e| e.message).collect();
+        assert_eq!(got, vec![WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION]);
+        m.associate(0x20, 0, false);
+        m.commit(0x20, 1, "x");
+        assert!(m.take(1).is_none(), "no context: no composition");
+    }
+
+    #[test]
+    fn notify_ime_completes_the_running_composition() {
+        let mut m = Imm::default();
+        m.editing(0x10, 1, "ab", 2, 0);
+        while m.take(1).is_some() {}
+        let ctx = m.context_of(0x10, 1).unwrap();
+        assert_eq!(m.end_composition(ctx, true), Ok(Some(u64::from(b'a'))));
+        assert_eq!(m.get(ctx).unwrap().composition.result, vec![u16::from(b'a'), u16::from(b'b')]);
+        assert_eq!(m.end_composition(ctx, true), Ok(None), "nothing runs any more");
+        assert_eq!(m.end_composition(0, true), Err(INVALID_HANDLE));
     }
 }

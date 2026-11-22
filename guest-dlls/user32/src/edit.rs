@@ -572,6 +572,8 @@ fn place_caret(c: &Ctl, lay: &mut Layout<'_, Gdi>, t: &[u16]) {
     }
     let (x, y) = point_of(c, lay, t, (c.st.caret as usize).min(t.len()));
     crate::cursor::SetCaretPos(x, y);
+    // The input method's composition window follows the caret (D410, D418).
+    crate::keyboard::ime_caret(c.h, x, y);
 }
 
 // ------------------------------------------------------------ drawing
@@ -1411,7 +1413,10 @@ fn set_focus(h: u64) {
     c.st.set(e::FOCUSED, true);
     c.save();
     crate::cursor::CreateCaret(h, 0, 1, c.line_height());
-    // One drawing (run r3 ctl-edit-setfocus-trace), the caret, EN_SETFOCUS.
+    // The composition font (IMN_SETCOMPOSITIONFONT), one drawing, the
+    // caret and its composition window (IMN_SETCOMPOSITIONWINDOW), then
+    // EN_SETFOCUS (run r3 ctl-edit-setfocus-trace, D418).
+    crate::keyboard::ime_font(h, u64::from(c.st.font));
     redraw_hidden_caret(&c);
     moved(h, c.st.sel());
     crate::cursor::ShowCaret(h);

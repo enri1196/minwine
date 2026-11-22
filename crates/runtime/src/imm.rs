@@ -7,6 +7,7 @@ use guest_mem::GuestMemoryExt;
 use nt_layer::imm::{self, Answer, CANDFORM_SIZE, COMPFORM_SIZE, LOGFONT_SIZE, SUB_BLOCK};
 use nt_layer::windows::Desktop;
 use nt_types::window::imm as sel;
+use platform::video::Command as Video;
 
 type R = std::result::Result<u64, u32>;
 
@@ -166,6 +167,30 @@ impl<H: Host> Runtime<H> {
                 }
             }
             sel::IS_IME => Ok(u64::from(lock(&self.windows).keys.list().contains(&a[1]))),
+            sel::TAKE => {
+                let e = lock(&self.windows).imm.take(tid);
+                let Some(e) = e else { return Ok(0) };
+                let b: Vec<u8> = [0, e.hwnd, u64::from(e.message), e.wparam, e.lparam]
+                    .iter()
+                    .flat_map(|v| v.to_le_bytes())
+                    .collect();
+                self.mem.write(a[1], &b).map_err(|_| BAD_POINTER)?;
+                Ok(1)
+            }
+            sel::END => {
+                let (r, root) = {
+                    let mut ui = lock(&self.windows);
+                    let window = ui.imm.composing_window();
+                    let root = ui.windows.root(window).unwrap_or(0);
+                    (ui.imm.end_composition(a[1], a[2] != 0)?, root)
+                };
+                let Some(first) = r else { return Ok(0) };
+                // SDL's composition goes too (D418).
+                if root != 0 && !self.video(Video::ClearComposition { id: root }) {
+                    self.log("restriction ime-clear protocol: SDL could not clear the input method's composition");
+                }
+                Ok(first + 1)
+            }
             _ => Err(INVALID_PARAMETER),
         }
     }
@@ -201,4 +226,103 @@ impl<H: Host> Runtime<H> {
         }
         Ok(())
     }
+
+    /// Text input on for the foreground state's focus window when it has a
+    /// context, with its area; sent when it differs from what was sent
+    /// last (D410, D418).
+    pub(crate) fn sync_text_input(&self) {
+        let (want, sent) = {
+            let mut ui = lock(&self.windows);
+            let want = wanted_text_input(&ui);
+            let sent = ui.imm.text_sent;
+            if want == sent {
+                return;
+            }
+            ui.imm.text_sent = want;
+            (want, sent)
+        };
+        let old = sent.map(|(r, _)| r);
+        let new = want.map(|(r, _)| r);
+        if let Some(o) = old
+            && old != new
+        {
+            self.video(Video::TextInput { id: o, on: false });
+        }
+        if let Some((root, area)) = want {
+            if old != new {
+                self.video(Video::TextInput { id: root, on: true });
+            }
+            if let Some([x, y, width, height]) = area
+                && sent.and_then(|(_, a)| a) != area
+            {
+                self.video(Video::TextArea { id: root, x, y, width, height, cursor: 0 });
+            }
+        }
+    }
+}
+
+const CFS_RECT: u32 = 0x1;
+const CFS_POINT: u32 = 0x2;
+const CFS_FORCE_POSITION: u32 = 0x20;
+const CFS_CANDIDATEPOS: u32 = 0x40;
+const CFS_EXCLUDE: u32 = 0x80;
+
+/// The toplevel text input should be on for, and its area in the
+/// toplevel's logical units (D418).
+fn wanted_text_input(ui: &Desktop) -> Option<(u64, Option<[i32; 4]>)> {
+    if !ui.input.keyboard {
+        return None;
+    }
+    let f = ui.input.foreground_focus();
+    let w = ui.windows.get(f).ok()?;
+    let tid = w.owner.tid;
+    let ctx = ui.imm.context_if_any(f, tid)?;
+    let root = ui.windows.root(f).ok()?;
+    Some((root, area(ui, f, tid, ctx, root)))
+}
+
+/// D410's area: the first candidate form, else the composition form, else
+/// the caret, in `f`'s client coordinates, then in the toplevel's logical
+/// units as TrackPopupMenu's popups convert (D386, D418).
+fn area(ui: &Desktop, f: u64, tid: u32, ctx: u64, root: u64) -> Option<[i32; 4]> {
+    let c = ui.imm.get(ctx).ok();
+    let caret = ui.input.state(tid).caret.filter(|k| k.hwnd == f);
+    let d = |b: &[u8], at: usize| i32::from_le_bytes(b[at..at + 4].try_into().expect("4"));
+    let point_height = caret.map(|k| k.height).filter(|h| *h > 0).or_else(|| {
+        let h = c.map_or(0, |c| d(&c.font, 0).saturating_abs());
+        (h > 0).then_some(h)
+    });
+    let point = |x: i32, y: i32| [x, y, 1, point_height.unwrap_or(16)];
+    let from_cand = c.and_then(|c| c.cand_forms[0]).and_then(|b| {
+        let style = d(&b, 4) as u32;
+        if style & CFS_EXCLUDE != 0 {
+            Some([d(&b, 16), d(&b, 20), d(&b, 24) - d(&b, 16), d(&b, 28) - d(&b, 20)])
+        } else if style & CFS_CANDIDATEPOS != 0 {
+            Some(point(d(&b, 8), d(&b, 12)))
+        } else {
+            None
+        }
+    });
+    let from_comp = || {
+        c.and_then(|c| c.comp_form).and_then(|b| {
+            let style = d(&b, 0) as u32;
+            if style & CFS_RECT != 0 {
+                Some([d(&b, 12), d(&b, 16), d(&b, 20) - d(&b, 12), d(&b, 24) - d(&b, 16)])
+            } else if style & (CFS_POINT | CFS_FORCE_POSITION) != 0 {
+                Some(point(d(&b, 4), d(&b, 8)))
+            } else {
+                None
+            }
+        })
+    };
+    let from_caret = || caret.map(|k| [k.x, k.y, k.width.max(1), k.height.max(1)]);
+    let [x, y, cx, cy] = from_cand.or_else(from_comp).or_else(from_caret)?;
+    let client = ui.windows.screen_client(f).ok()?;
+    let p = ui.windows.get(root).ok()?;
+    let n = p.geo.native_rect();
+    let (dx, dy) = (client.left + x - (p.geo.rect.left + n.left), client.top + y - (p.geo.rect.top + n.top));
+    let (nw, nh) = p.geo.native_size();
+    let (lw, lh) = p.geo.asked;
+    let scale = |v: i32, l: i32, n: i32| if n > 0 && l > 0 { v * l / n } else { v };
+    Some([scale(dx, lw, nw), scale(dy, lh, nh), scale(cx, lw, nw).max(1), scale(cy, lh, nh).max(1)])
 }

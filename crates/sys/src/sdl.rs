@@ -394,6 +394,34 @@ impl Owner {
         }
     }
 
+    /// Text input on or off for window `id` (M9 Task 27, D410, D418).
+    pub fn text_input(&mut self, id: u64, on: bool) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        let ok = if on {
+            // SAFETY: live SDL window, current original-main owner.
+            unsafe { sdl3_sys::keyboard::SDL_StartTextInput(p) }
+        } else {
+            // SAFETY: as above.
+            unsafe { sdl3_sys::keyboard::SDL_StopTextInput(p) }
+        };
+        if ok { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// The input method's area in window `id`'s coordinates (D418).
+    pub fn text_area(&mut self, id: u64, rect: (i32, i32, i32, i32), cursor: i32) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        let r = sdl3_sys::rect::SDL_Rect { x: rect.0, y: rect.1, w: rect.2, h: rect.3 };
+        // SAFETY: live SDL window, current original-main owner; `r` outlives the call.
+        if unsafe { sdl3_sys::keyboard::SDL_SetTextInputArea(p, &r, cursor) } { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Drop the input method's composition in window `id` (D418).
+    pub fn clear_composition(&mut self, id: u64) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current original-main owner.
+        if unsafe { sdl3_sys::keyboard::SDL_ClearComposition(p) } { Ok(()) } else { Err(last_error()) }
+    }
+
     /// Make cursor object `key` current (M9 Task 26, D369), its SDL cursor
     /// made at its first use and kept: a system cursor of the desktop's
     /// theme (`system`, an `SDL_SystemCursor` value), else a colour cursor

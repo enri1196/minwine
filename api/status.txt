@@ -3139,8 +3139,8 @@ imm32.dll ImmGetConversionStatus                   tested   tests=nt_layer::imm,
 imm32.dll ImmSetConversionStatus                   tested   tests=nt_layer::imm,runtime::dispatch::tests
 imm32.dll ImmGetStatusWindowPos                    tested   tests=nt_layer::imm,runtime::dispatch::tests
 imm32.dll ImmSetStatusWindowPos                    implemented
-imm32.dll ImmGetCompositionStringW                 partial  tests=nt_layer::imm,runtime::dispatch::tests   # the strings come with the composition slice (D410)
-imm32.dll ImmGetCompositionStringA                 partial   # as ImmGetCompositionStringW, one byte per unit (D417)
+imm32.dll ImmGetCompositionStringW                 tested   tests=nt_layer::imm,runtime::dispatch::tests   # the strings of the composition SDL gives (D410, D418)
+imm32.dll ImmGetCompositionStringA                 implemented   # as ImmGetCompositionStringW, one byte per unit (D417)
 imm32.dll ImmSetCompositionStringW                 partial   # FALSE: setting the composition is not supported (D410's row)
 imm32.dll ImmSetCompositionStringA                 partial   # as ImmSetCompositionStringW
 imm32.dll ImmGetCandidateListW                     partial   # no candidate lists: 0 (D410's row)
@@ -3151,7 +3151,7 @@ imm32.dll ImmGetConversionListW                    partial   # 0 (D410's row)
 imm32.dll ImmGetConversionListA                    partial   # 0 (D410's row)
 imm32.dll ImmIsIME                                 tested   tests=nt_layer::imm,runtime::dispatch::tests   # TRUE for a loaded layout (D410)
 imm32.dll ImmGetProperty                           implemented   # r2's version and properties (D410)
-imm32.dll ImmNotifyIME                             partial   # NI_COMPOSITIONSTR's CPS_COMPLETE and CPS_CANCEL accepted; ending a composition comes with the composition slice
+imm32.dll ImmNotifyIME                             partial  tests=nt_layer::imm,runtime::dispatch::tests   # NI_COMPOSITIONSTR's CPS_COMPLETE and CPS_CANCEL end the composition (D418); other actions FALSE
 imm32.dll ImmGetIMEFileNameA                       partial   # 0 (D410's row)
 imm32.dll ImmEscapeW                               partial   # 0 (D410's row)
 

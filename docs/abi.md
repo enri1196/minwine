@@ -2533,6 +2533,26 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
     index. The A form converts each unit to one byte of code page 1252
     in imm32 (D408).
   - `IS_IME` (21) `[hkl]`: 1 for a loaded layout.
+  - `TAKE` (22) `[record*]` (D418): the calling thread's next composition
+    event, 1 with the window, message, wParam and lParam in record slots
+    1 to 4; its strings are the context's from then on. 0 when none waits.
+  - `END` (23) `[ctx, complete]` (D418): ImmNotifyIME's end of the
+    context's running composition, SDL's composition cleared: 1 + the
+    result's first unit (1 for a cancel or an empty result), 0 when none
+    runs. imm32 sends WM_IME_COMPOSITION and WM_IME_ENDCOMPOSITION.
 - **DefWindowProc**: WM_IME_CHAR, WM_IME_KEYDOWN and WM_IME_KEYUP post
   WM_CHAR, WM_KEYDOWN and WM_KEYUP; WM_IME_COMPOSITION with GCS_RESULTSTR
   sends WM_IME_CHAR for each unit of the context's result string (D417).
+- **Composition from SDL** (D410, D418): SDL's preedit (`Editing`) and
+  a commit (`Text` no key made) for the foreground state's focus window
+  become queued WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION and
+  WM_IME_ENDCOMPOSITION events. The host posts private message
+  `0x7FFF_000A` (IME) to the window's thread, and user32 takes and sends
+  them (TAKE).
+- **Text input** (D418): the platform's video commands gain `TextInput {
+  id, on }`, `TextArea { id, x, y, width, height, cursor }` (logical
+  units of toplevel `id`) and `ClearComposition { id }`. The runtime
+  turns text input on for the toplevel of the foreground state's focus
+  window while it has a context, with the area of its first candidate
+  form, its composition form or its caret. It checks this before message
+  retrieval and the focus, caret and IMM operations.

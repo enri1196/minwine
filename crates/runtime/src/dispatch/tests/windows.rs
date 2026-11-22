@@ -532,6 +532,40 @@ fn task_27_input_context_operations() {
     assert_eq!(win(&t, op::IMM, &[99]), (0, 87));
 }
 
+/// Operation 106's TAKE and END (D418): a composition SDL gave, taken in
+/// order with its strings, and ImmNotifyIME's end of a running one.
+#[test]
+fn task_27_composition_operations() {
+    use nt_types::window::imm as im;
+    let t = T::new("window-task27-composition");
+    let rec = t.page + 0x3000;
+    let a = live_window(&t, "ca");
+    let tid = t.rt.ctx.tid;
+    {
+        let mut ui = lock(&t.rt.windows);
+        ui.imm.editing(a, tid, "ni", 2, 0);
+        ui.imm.batch_end();
+    }
+    let (c, _) = win(&t, op::IMM, &[im::GET_CONTEXT, a]);
+    let mut got = Vec::new();
+    while win(&t, op::IMM, &[im::TAKE, rec]) == (1, 0) {
+        let r = |k: u64| t.mem.read_u64(rec + 8 * k).unwrap();
+        got.push((r(1), r(2), r(3), r(4)));
+        if r(2) == 0x10F {
+            // The strings are the context's once taken.
+            assert_eq!(win(&t, op::IMM, &[im::GET_STRING, c, 0x8, 0, 0]), (4, 0));
+            assert_eq!(win(&t, op::IMM, &[im::GET_STRING, c, 0x80, 0, 0]), (2, 0), "GCS_CURSORPOS");
+        }
+    }
+    assert_eq!(got, vec![(a, 0x10D, 0, 0), (a, 0x10F, u64::from(b'i'), 0x1B8)]);
+    // ImmNotifyIME(CPS_COMPLETE): the result is the composition string.
+    assert_eq!(win(&t, op::IMM, &[im::END, c, 1]), (1 + u64::from(b'n'), 0));
+    assert_eq!(win(&t, op::IMM, &[im::GET_STRING, c, 0x800, 0, 0]), (4, 0), "GCS_RESULTSTR");
+    assert_eq!(win(&t, op::IMM, &[im::GET_STRING, c, 0x8, 0, 0]), (0, 0));
+    assert_eq!(win(&t, op::IMM, &[im::END, c, 1]), (0, 0), "nothing runs");
+    assert_eq!(win(&t, op::IMM, &[im::TAKE, rec]), (0, 0));
+}
+
 /// Operation 104's layout and character selectors and TranslateMessage's
 /// checks (D407, D414): the answers of run r2 under US, US-International
 /// and Italian.

@@ -365,3 +365,73 @@ fn send_result(hwnd: u64) {
     }
     crate::k::RtlFreeHeap(heap, 0, buf);
 }
+
+/// The composition events waiting for this thread (D418), each sent to
+/// its window in order; a composition event's strings are in its context
+/// once taken.
+pub fn send_compositions() {
+    use nt_types::window::imm as i;
+    for _ in 0..4096 {
+        let mut r = [0u64; 8];
+        let (got, e) = crate::call_e(op::IMM, &[i::TAKE, crate::ptr::addr_of(&mut r)]);
+        if e != 0 || got == 0 {
+            return;
+        }
+        SendMessageW(r[1], r[2] as u32, r[3], r[4]);
+    }
+}
+
+// ------------------------------------------------------------ the IME's forms of a control (D418)
+
+const IMN_SETCOMPOSITIONFONT: u64 = 0xA;
+const IMN_SETCOMPOSITIONWINDOW: u64 = 0xB;
+const CFS_POINT: u32 = 0x2;
+const SYSTEM_FONT: u64 = 13;
+
+/// The context of `hwnd`, if any.
+fn context(hwnd: u64) -> Option<u64> {
+    use nt_types::window::imm as i;
+    let (ctx, e) = crate::call_e(op::IMM, &[i::GET_CONTEXT, hwnd]);
+    (e == 0 && ctx != 0).then_some(ctx)
+}
+
+/// WM_IME_NOTIFY(`n`) to the context's window, as imm32's setters send it.
+fn notify_context(ctx: u64, n: u64) {
+    use nt_types::window::imm as i;
+    let (window, e) = crate::call_e(op::IMM, &[i::WINDOW, ctx]);
+    if e == 0 && window != 0 {
+        SendMessageW(window, WM_IME_NOTIFY, n, 0);
+    }
+}
+
+/// A control's composition font (ImmSetCompositionFontW of its font, the
+/// system font for none; D418, r3 `ctl-edit-setfocus-trace`).
+pub fn ime_font(hwnd: u64, font: u64) {
+    use nt_types::window::imm as i;
+    let Some(ctx) = context(hwnd) else { return };
+    let font = if font != 0 { font } else { crate::call_e(op::GDI_STOCK, &[SYSTEM_FONT]).0 };
+    let mut lf = [0u8; 92];
+    let (n, e) = crate::call_e(op::GDI_OBJECT, &[font, 92, crate::ptr::addr_of(&mut lf), 0]);
+    if e != 0 || n == 0 {
+        return;
+    }
+    let (r, e) = crate::call_e(op::IMM, &[i::SET_FONT, ctx, crate::ptr::addr_of(&mut lf)]);
+    if e == 0 && r & (1 << IMN_SETCOMPOSITIONFONT) != 0 {
+        notify_context(ctx, IMN_SETCOMPOSITIONFONT);
+    }
+}
+
+/// A control's composition window at its caret (ImmSetCompositionWindow
+/// with CFS_POINT; D410, D418).
+pub fn ime_caret(hwnd: u64, x: i32, y: i32) {
+    use nt_types::window::imm as i;
+    let Some(ctx) = context(hwnd) else { return };
+    let mut form = [0u8; 28];
+    form[..4].copy_from_slice(&CFS_POINT.to_le_bytes());
+    form[4..8].copy_from_slice(&x.to_le_bytes());
+    form[8..12].copy_from_slice(&y.to_le_bytes());
+    let (r, e) = crate::call_e(op::IMM, &[i::SET_COMP_FORM, ctx, crate::ptr::addr_of(&mut form)]);
+    if e == 0 && r & (1 << IMN_SETCOMPOSITIONWINDOW) != 0 {
+        notify_context(ctx, IMN_SETCOMPOSITIONWINDOW);
+    }
+}

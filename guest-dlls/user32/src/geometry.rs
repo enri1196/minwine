@@ -830,6 +830,10 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
             crate::focus::send_steps(wp);
             0
         }
+        private::IME => {
+            crate::keyboard::send_compositions();
+            0
+        }
         private::SETPOS => {
             let v = |k: u64| ptr::read_u64(lp + 8 * k);
             u64::from(set_window_pos(hwnd, v(0), v(1) as i32, v(2) as i32, v(3) as i32, v(4) as i32, v(5) as u32, 0))

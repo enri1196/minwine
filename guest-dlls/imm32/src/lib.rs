@@ -19,6 +19,10 @@ guest_common::dll_entry!();
 const INVALID_HANDLE: u32 = 6;
 const WM_IME_SETCONTEXT: u32 = 0x281;
 const WM_IME_NOTIFY: u32 = 0x282;
+const WM_IME_ENDCOMPOSITION: u32 = 0x10E;
+const WM_IME_COMPOSITION: u32 = 0x10F;
+/// GCS_RESULTSTR | GCS_RESULTCLAUSE | GCS_RESULTREADCLAUSE (D410).
+const RESULT_FLAGS: u64 = 0x1C00;
 const ISC_SHOWUIALL: u64 = 0xC000_000F;
 const IMN_SETCANDIDATEPOS: u32 = 9;
 /// The setters' notification bits (`imm::imn`): 6 to 0xC.
@@ -490,10 +494,24 @@ pub extern "system" fn ImmGetProperty(_hkl: u64, index: u32) -> u32 {
 
 /// NI_COMPOSITIONSTR with CPS_COMPLETE or CPS_CANCEL is accepted, the rest
 /// refused; the last error is 0 even for a NULL context (r2
-/// `imm-notify-*`).
+/// `imm-notify-*`). A running composition ends: the result (or nothing)
+/// as WM_IME_COMPOSITION, then WM_IME_ENDCOMPOSITION (D418).
 #[unsafe(no_mangle)]
 pub extern "system" fn ImmNotifyIME(ctx: u64, action: u32, index: u32, _value: u32) -> u32 {
     let ok = live(ctx) && action == NI_COMPOSITIONSTR && matches!(index, CPS_COMPLETE | CPS_CANCEL);
+    if ok {
+        let complete = index == CPS_COMPLETE;
+        let (r, e) = bridge(sel::END, &[ctx, u64::from(complete)]);
+        if e == 0 && r != 0 {
+            let (window, e) = bridge(sel::WINDOW, &[ctx]);
+            if e == 0 && window != 0 {
+                let first = r - 1;
+                let (wp, lp) = if complete && first != 0 { (first, RESULT_FLAGS) } else { (0, 0) };
+                im::SendMessageW(window, WM_IME_COMPOSITION, wp, lp);
+                im::SendMessageW(window, WM_IME_ENDCOMPOSITION, 0, 0);
+            }
+        }
+    }
     ptr::set_last_error(0);
     u32::from(ok)
 }

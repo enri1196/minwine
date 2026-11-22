@@ -324,6 +324,15 @@ pub mod imm {
     pub const GET_STRING: u64 = 20;
     /// `[hkl]`: ImmIsIME: 1 for a loaded layout.
     pub const IS_IME: u64 = 21;
+    /// `[record*]`: the calling thread's next composition event (D418):
+    /// 1 with the window, message, wParam and lParam in record slots 1 to
+    /// 4, its strings put into its context; 0 when none waits.
+    pub const TAKE: u64 = 22;
+    /// `[ctx, complete]`: ImmNotifyIME's end of the context's running
+    /// composition (D418), SDL's composition cleared: 1 + the result's
+    /// first unit (1 for a cancel or an empty result); 0 when no
+    /// composition runs.
+    pub const END: u64 = 23;
 }
 
 /// [`ACCEL`] selectors (D409, D416). The ANSI forms convert in user32.
@@ -886,6 +895,10 @@ pub mod private {
     /// Send the steps of plan wParam (activation work the host made, such
     /// as the foreground leaving the process).
     pub const PLAN: u32 = 0x7FFF_0008;
+    /// M9 Task 27 (D410, D418): composition events wait for this
+    /// window's thread; user32 takes them (IMM selector TAKE) and sends
+    /// them.
+    pub const IME: u32 = 0x7FFF_000A;
     /// The first private message number.
     pub const FIRST: u32 = 0x7FFF_0000;
 }
