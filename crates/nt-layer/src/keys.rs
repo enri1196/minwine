@@ -3,16 +3,19 @@
 //!
 //! The scan codes, virtual keys and lParam bits come from the `keyboard`
 //! crate; this module keeps the process-wide part of the keyboard: the
-//! layout the compositor's keymap matched (D407, D413), the virtual key each
-//! held key went down with, and the asynchronous key state.
+//! layout the compositor's keymap matched (D407, D413), each thread's
+//! active layout and dead-key state, the loaded layouts, the virtual key
+//! each held key went down with, and the asynchronous key state.
 
 use crate::focus::Input;
 use crate::messages::{Message, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP};
 use crate::windows::Windows;
 use keyboard::keymap::Keymap;
 use keyboard::keystate::{VK_CONTROL, VK_MENU, apply};
+use keyboard::layout::{DeadState, Layout, by_hkl, by_klid};
 use keyboard::lparam::make;
 use keyboard::scan::{E0, from_evdev, lparam_scan};
+use std::collections::HashMap;
 
 const VK_F10: u8 = 0x79;
 const VK_LWIN: u8 = 0x5B;
@@ -37,12 +40,76 @@ pub struct Keyboard {
     /// The keyboard focus was just gained: the modifier key-downs SDL
     /// reports for `wl_keyboard.enter` come before any other key event.
     entering: bool,
+    /// A keymap was reported once.
+    matched: bool,
+    /// The layout a thread gets at its first need: the last one activated
+    /// or matched (r2 `kl-other-thread`: a new thread has the layout its
+    /// creator activated).
+    current: u64,
+    threads: HashMap<u32, Thread>,
+    /// GetKeyboardLayoutList's layouts, in load order (D407).
+    loaded: Vec<u64>,
+}
+
+/// A thread's keyboard: its active layout, whether the thread chose it,
+/// and its dead-key state (D407: shared by TranslateMessage, ToUnicode and
+/// ToAscii).
+#[derive(Clone, Copy, Debug)]
+struct Thread {
+    hkl: u64,
+    chosen: bool,
+    /// The pending dead key and the layout it was armed under: ToUnicodeEx
+    /// keeps it for any HKL it is asked about (r2 `dead-*`, asked with an
+    /// HKL other than the thread's).
+    dead: Option<(u64, usize)>,
 }
 
 impl Default for Keyboard {
     fn default() -> Self {
-        Keyboard { keymap: Keymap::us(), held: Vec::new(), alt_alone: false, entering: false }
+        Keyboard {
+            keymap: Keymap::us(),
+            held: Vec::new(),
+            alt_alone: false,
+            entering: false,
+            matched: false,
+            current: HKL_US,
+            threads: HashMap::new(),
+            loaded: Vec::new(),
+        }
     }
+}
+
+/// US's HKL, also an unknown layout's (D407).
+pub const HKL_US: u64 = 0x0409_0409;
+/// ActivateKeyboardLayout's HKL_PREV and HKL_NEXT.
+pub const HKL_PREV: u64 = 0;
+pub const HKL_NEXT: u64 = 1;
+/// KLF_ACTIVATE and KLF_SETFORPROCESS; the KLF_* bits LoadKeyboardLayout
+/// accepts.
+pub const KLF_ACTIVATE: u32 = 0x1;
+pub const KLF_SETFORPROCESS: u32 = 0x100;
+pub const KLF_VALID: u32 = 0x4001_019B;
+/// ERROR_INVALID_FLAGS.
+pub const INVALID_FLAGS: u32 = 1004;
+
+/// What LoadKeyboardLayout did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loaded {
+    /// One of the three tables: its HKL.
+    Table(u64),
+    /// A string minwine has no table for: the default layout; `real` when
+    /// it looks like a KLID (eight hex digits other than zero), for
+    /// `restriction layout-table-missing`.
+    Default { hkl: u64, real: bool },
+}
+
+/// What ActivateKeyboardLayout did: the previous layout, and whether the
+/// thread left a layout with AltGr (its fake Ctrl goes up, D407).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Activated {
+    pub previous: u64,
+    pub changed: bool,
+    pub left_altgr: bool,
 }
 
 /// A key event as the platform reports it: evdev code `raw`, SDL's
@@ -76,6 +143,159 @@ fn modifier(vk: u8) -> bool {
 }
 
 impl Keyboard {
+    /// The compositor's keymap matched `m` (D407, D413). The first report
+    /// gives every thread that has not chosen a layout the matched one; a
+    /// later change answers the HKL to request for the foreground state's
+    /// focus window (WM_INPUTLANGCHANGEREQUEST), `None` when it is the same.
+    pub fn keymap_matched(&mut self, m: Keymap) -> Option<u64> {
+        let old = self.keymap.layout.hkl;
+        let first = !self.matched;
+        self.matched = true;
+        self.keymap = m;
+        let hkl = m.layout.hkl;
+        if !self.loaded.contains(&hkl) {
+            self.loaded.push(hkl);
+        }
+        self.current = hkl;
+        if first {
+            for t in self.threads.values_mut().filter(|t| !t.chosen) {
+                t.hkl = hkl;
+                t.dead = None;
+            }
+            return None;
+        }
+        (hkl != old).then_some(hkl)
+    }
+
+    fn thread(&mut self, tid: u32) -> &mut Thread {
+        let current = self.current;
+        self.threads.entry(tid).or_insert(Thread { hkl: current, chosen: false, dead: None })
+    }
+
+    /// GetKeyboardLayout: thread `tid`'s active layout.
+    pub fn layout_of(&mut self, tid: u32) -> u64 {
+        self.thread(tid).hkl
+    }
+
+    /// The layout data of thread `tid`, and its keymap (an unknown layout's
+    /// moved letters when the thread has the matched layout).
+    pub fn keymap_of(&mut self, tid: u32) -> Keymap {
+        let hkl = self.layout_of(tid);
+        self.keymap_for(hkl)
+    }
+
+    fn keymap_for(&self, hkl: u64) -> Keymap {
+        if hkl == self.keymap.layout.hkl {
+            return self.keymap;
+        }
+        Keymap { layout: by_hkl(hkl).unwrap_or(self.keymap.layout), letters: None }
+    }
+
+    /// The layout of `hkl` for a query: 0 is the calling thread's; an HKL
+    /// minwine has no table for is `None` (the Ex functions' bad HKL).
+    pub fn query_layout(&mut self, tid: u32, hkl: u64) -> Option<&'static Layout> {
+        let hkl = if hkl == 0 { self.layout_of(tid) } else { hkl };
+        by_hkl(hkl)
+    }
+
+    /// Thread `tid`'s dead-key state for layout `hkl` (a dead key armed
+    /// under another layout is not pending for it).
+    pub fn dead_state(&mut self, tid: u32, hkl: u64) -> DeadState {
+        self.thread(tid).dead.and_then(|(h, d)| (h == hkl).then_some(d))
+    }
+
+    /// The dead-key state a query under `hkl` left: armed, consumed, or as
+    /// it was (`before`, a query that neither read nor stored it).
+    pub fn set_dead_state(&mut self, tid: u32, hkl: u64, before: DeadState, dead: DeadState) {
+        let t = self.thread(tid);
+        if dead != before {
+            t.dead = dead.map(|d| (hkl, d));
+        }
+    }
+
+    /// GetKeyboardLayoutList: the loaded layouts, the current one at least.
+    pub fn list(&mut self) -> Vec<u64> {
+        if self.loaded.is_empty() {
+            self.loaded.push(self.current);
+        }
+        self.loaded.clone()
+    }
+
+    /// LoadKeyboardLayout(`klid`, `flags`) (D407; r1 and r2 `kl-load-*`):
+    /// flags outside KLF_* are ERROR_INVALID_FLAGS.
+    pub fn load(&mut self, klid: &str, flags: u32) -> Result<Loaded, u32> {
+        if flags & !KLF_VALID != 0 {
+            return Err(INVALID_FLAGS);
+        }
+        let Some(l) = by_klid(klid) else {
+            let real = klid.len() == 8 && klid.bytes().all(|b| b.is_ascii_hexdigit()) && klid != "00000000";
+            return Ok(Loaded::Default { hkl: self.keymap.layout.hkl, real });
+        };
+        self.list();
+        if !self.loaded.contains(&l.hkl) {
+            self.loaded.push(l.hkl);
+        }
+        // KLF_ACTIVATE is user32's ActivateKeyboardLayout after the load,
+        // with its notifications.
+        Ok(Loaded::Table(l.hkl))
+    }
+
+    /// ActivateKeyboardLayout(`hkl`, `flags`) for thread `tid` (D407; r1
+    /// and r2 `kl-activate-*`): HKL_NEXT and HKL_PREV cycle the list; a bad
+    /// HKL is `None` (0, error 0); KLF_SETFORPROCESS sets every thread.
+    pub fn activate(&mut self, tid: u32, hkl: u64, flags: u32) -> Option<Activated> {
+        let previous = self.layout_of(tid);
+        let list = self.list();
+        let target = match hkl {
+            HKL_NEXT | HKL_PREV => {
+                let i = list.iter().position(|h| *h == previous).unwrap_or(0);
+                let n = list.len();
+                if hkl == HKL_NEXT { list[(i + 1) % n] } else { list[(i + n - 1) % n] }
+            }
+            h => by_hkl(h)?.hkl,
+        };
+        if !self.loaded.contains(&target) {
+            self.loaded.push(target);
+        }
+        self.current = target;
+        let changed = target != previous;
+        if flags & KLF_SETFORPROCESS != 0 {
+            for t in self.threads.values_mut() {
+                if t.hkl != target {
+                    *t = Thread { hkl: target, chosen: true, dead: None };
+                }
+            }
+        }
+        if changed {
+            *self.thread(tid) = Thread { hkl: target, chosen: true, dead: None };
+        } else {
+            self.thread(tid).chosen = true;
+        }
+        let left_altgr = changed && by_hkl(previous).is_some_and(|l| l.altgr());
+        Some(Activated { previous, changed, left_altgr })
+    }
+
+    /// UnloadKeyboardLayout (r2 `kl-unload-*`): TRUE when `hkl` was loaded;
+    /// NULL removes the last layout of the list.
+    pub fn unload(&mut self, hkl: u64) -> bool {
+        self.list();
+        if hkl == 0 {
+            return self.loaded.pop().is_some();
+        }
+        match self.loaded.iter().position(|h| *h == hkl) {
+            Some(i) => {
+                self.loaded.remove(i);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A thread ended: its keyboard goes.
+    pub fn end_thread(&mut self, tid: u32) {
+        self.threads.remove(&tid);
+    }
+
     /// One of the process's surfaces gained the keyboard focus.
     pub fn focus_gained(&mut self) {
         self.entering = true;
@@ -102,10 +322,23 @@ impl Keyboard {
     ) -> Result<Vec<(u32, Message)>, Unmapped> {
         let Press { raw, mods, down, repeat } = press;
         let sc = from_evdev(raw).ok_or(Unmapped(raw))?;
+        // The logical focus of the foreground state; with no focus window,
+        // its active window gets SYS messages; with neither, nothing. The
+        // virtual key is the receiving thread's layout's (D406).
+        let target = match (input.foreground_focus(), input.foreground_window()) {
+            (0, 0) => None,
+            (0, active) => Some((active, true)),
+            (f, _) => Some((f, false)),
+        }
+        .and_then(|(h, no_focus)| windows.get(h).ok().map(|w| (h, no_focus, w.owner.tid)));
+        let keymap = match target {
+            Some((_, _, tid)) => self.keymap_of(tid),
+            None => self.keymap_for(self.current),
+        };
         let held = self.held.iter().position(|(s, _)| *s == sc);
         let vk = match held {
             Some(i) => self.held[i].1,
-            None => generic(self.keymap.vk_of_scan(sc, mods & MOD_NUM != 0, mods & MOD_SHIFT != 0)),
+            None => generic(keymap.vk_of_scan(sc, mods & MOD_NUM != 0, mods & MOD_SHIFT != 0)),
         };
         if vk == 0 {
             return Ok(Vec::new());
@@ -127,7 +360,7 @@ impl Keyboard {
             self.entering = true;
             return Ok(Vec::new());
         }
-        let altgr = sc == E0 | 0x38 && self.keymap.layout.altgr();
+        let altgr = sc == E0 | 0x38 && keymap.layout.altgr();
         // The asynchronous state with this key: Alt's own release is not
         // "Alt down" any more.
         let before = input.async_keys;
@@ -146,15 +379,7 @@ impl Keyboard {
         if !down && vk == VK_MENU {
             self.alt_alone = false;
         }
-        // The logical focus of the foreground state; with no focus window,
-        // its active window gets SYS messages; with neither, nothing.
-        let focus = input.foreground_focus();
-        let (hwnd, no_focus) = match (focus, input.foreground_window()) {
-            (0, 0) => return Ok(Vec::new()),
-            (0, active) => (active, true),
-            (f, _) => (f, false),
-        };
-        let Ok(tid) = windows.get(hwnd).map(|w| w.owner.tid) else { return Ok(Vec::new()) };
+        let Some((hwnd, no_focus, tid)) = target else { return Ok(Vec::new()) };
         let msg = |message: u32, vk: u8, lparam: u32| {
             (
                 tid,

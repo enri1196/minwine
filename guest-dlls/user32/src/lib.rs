@@ -524,6 +524,13 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             0
         }
         0x13 => 1,
+        // WM_INPUTLANGCHANGEREQUEST: the layout is taken (D407, r2
+        // `dp-ilcreq`); WM_INPUTLANGCHANGE needs nothing.
+        0x50 => {
+            keyboard::activate(lparam, 0, hwnd);
+            0
+        }
+        0x51 => 0,
         // Cursors and window icons (M9 Task 26, D369).
         0x20 => cursor::default_setcursor(hwnd, lparam),
         0x80 => cursor::default_icon(hwnd, wparam, true, lparam),
@@ -780,6 +787,9 @@ pub extern "system" fn GetMessageA(msg: u64, hwnd: u64, min: u32, max: u32) -> i
 
 #[unsafe(no_mangle)]
 pub extern "system" fn TranslateMessage(msg: u64) -> u32 {
+    // A NULL or bad MSG faults in the caller, as on Windows (r2
+    // `tm-null-exception`).
+    let _ = ptr::read_u32(msg + 8);
     call(op::TRANSLATE, &[msg]) as u32
 }
 

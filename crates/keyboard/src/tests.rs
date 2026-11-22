@@ -429,3 +429,130 @@ fn hid_usages_reach_their_scan_codes() {
     seen.dedup();
     assert_eq!(seen.len(), HID_CHARACTER_KEYS.len());
 }
+
+/// A C expression of the probe's `tm_case` calls: `|`-joined terms, each a
+/// number, a character literal, a name, or `(x << n)`.
+fn c_expr(e: &str) -> u64 {
+    let names: &[(&str, u64)] = &[
+        ("S", 1),
+        ("C", 2),
+        ("A", 4),
+        ("K", 8),
+        ("N", 16),
+        ("WM_KEYDOWN", 0x100),
+        ("WM_KEYUP", 0x101),
+        ("WM_CHAR", 0x102),
+        ("WM_SYSKEYDOWN", 0x104),
+        ("WM_SYSKEYUP", 0x105),
+        ("WM_IME_KEYDOWN", 0x290),
+        ("WM_USER", 0x400),
+        ("VK_BACK", 0x08),
+        ("VK_TAB", 0x09),
+        ("VK_CLEAR", 0x0C),
+        ("VK_RETURN", 0x0D),
+        ("VK_SHIFT", 0x10),
+        ("VK_MENU", 0x12),
+        ("VK_ESCAPE", 0x1B),
+        ("VK_SPACE", 0x20),
+        ("VK_LEFT", 0x25),
+        ("VK_DELETE", 0x2E),
+        ("VK_NUMPAD5", 0x65),
+        ("VK_MULTIPLY", 0x6A),
+        ("VK_DECIMAL", 0x6E),
+        ("VK_DIVIDE", 0x6F),
+        ("VK_F1", 0x70),
+        ("VK_OEM_1", 0xBA),
+        ("VK_OEM_MINUS", 0xBD),
+        ("VK_OEM_3", 0xC0),
+        ("VK_OEM_4", 0xDB),
+        ("VK_OEM_5", 0xDC),
+        ("VK_OEM_7", 0xDE),
+        ("VK_OEM_102", 0xE2),
+        ("VK_PACKET", 0xE7),
+    ];
+    let e = e.replace("(LPARAM)", "").replace("ULL", "");
+    e.split('|')
+        .map(|t| {
+            let t = t.trim().trim_start_matches('(').trim_end_matches(')').trim();
+            if let Some((v, n)) = t.split_once("<<") {
+                return c_expr(v) << c_expr(n);
+            }
+            if let Some(c) = t.strip_prefix('\'') {
+                return u64::from(c.as_bytes()[0]);
+            }
+            if let Some(h) = t.strip_prefix("0x") {
+                return u64::from_str_radix(h, 16).unwrap();
+            }
+            if t.as_bytes()[0].is_ascii_digit() {
+                return t.parse().unwrap();
+            }
+            names.iter().find(|(n, _)| *n == t).unwrap_or_else(|| panic!("name {t}")).1
+        })
+        .fold(0, |a, b| a | b)
+}
+
+#[test]
+fn every_translate_message_case_of_run_r2() {
+    use crate::translate::translate;
+    const PROBE: &str = include_str!("../../../tests/guest-progs/m9_keyboard_probe.c");
+    let mut dead: DeadState = None;
+    let mut current = "";
+    let mut n = 0;
+    for call in PROBE.lines().filter_map(|l| l.trim().strip_prefix("tm_case(\"")) {
+        let (name, rest) = call.split_once('"').unwrap();
+        let args: Vec<&str> = rest.trim_start_matches(',').trim_end_matches(");").split(", ").map(str::trim).collect();
+        let st = c_expr(args[0]);
+        let (message, wp, lp) = (c_expr(args[1]) as u32, c_expr(args[2]), c_expr(args[3]));
+        let lay = if name.starts_with("usx-") {
+            "usx"
+        } else if name.starts_with("it-") {
+            "it"
+        } else {
+            "us"
+        };
+        if lay != current {
+            // ActivateKeyboardLayout between the groups clears the state.
+            current = lay;
+            dead = None;
+        }
+        let mut keys = [0u8; 256];
+        if st & 1 != 0 {
+            keys[0x10] = 0x80;
+            keys[0xA0] = 0x80;
+        }
+        if st & 2 != 0 {
+            keys[0x11] = 0x80;
+            keys[0xA2] = 0x80;
+        }
+        if st & 4 != 0 {
+            keys[0x12] = 0x80;
+            keys[if st & 2 != 0 { 0xA5 } else { 0xA4 }] = 0x80;
+        }
+        if st & 8 != 0 {
+            keys[0x14] = 1;
+        }
+        if st & 16 != 0 {
+            keys[0x90] = 1;
+        }
+        let posts = translate(layout(lay), message, wp, lp, &keys, &mut dead);
+        let got: Vec<String> = posts
+            .as_slice()
+            .iter()
+            .map(|(m, c, l)| {
+                let tag = match *m {
+                    0x102 => "ch",
+                    0x103 => "dch",
+                    0x106 => "sch",
+                    _ => "sdch",
+                };
+                std::format!("A.{tag}:{c:#x},{l:#x}")
+            })
+            .collect();
+        let got = if got.is_empty() { "-".to_string() } else { got.join(" ") };
+        let line = lines(&std::format!("tm-{name}")).next().unwrap_or_else(|| panic!("tm-{name}"));
+        let want = line.split_whitespace().skip(2).collect::<Vec<_>>().join(" ");
+        assert_eq!(got, want, "tm-{name}");
+        n += 1;
+    }
+    assert!(n > 80, "{n} cases");
+}

@@ -64,6 +64,17 @@ impl Default for KeyState {
 }
 
 impl KeyState {
+    /// A new input state's array: Windows starts it with the toggle bits of
+    /// VK_OEM_ATTN, VK_OEM_AUTO, VK_ATTN and VK_ZOOM set (r2 `ks-initial`:
+    /// 0xF0, 0xF3, 0xF6, 0xFB).
+    pub fn initial() -> KeyState {
+        let mut k = KeyState::default();
+        for vk in [0xF0, 0xF3, 0xF6, 0xFB] {
+            k.0[vk] = 1;
+        }
+        k
+    }
+
     /// Is virtual key `vk` down?
     pub fn down(&self, vk: u8) -> bool {
         self.0[usize::from(vk)] & 0x80 != 0
@@ -198,7 +209,7 @@ impl Input {
         let s = self.next_state;
         self.next_state += 1;
         self.group.insert(tid, s);
-        self.states.insert(s, State::default());
+        self.states.insert(s, State { keys: KeyState::initial(), ..State::default() });
         s
     }
 
@@ -208,7 +219,11 @@ impl Input {
 
     /// Thread `tid`'s state (GetActiveWindow, GetFocus, GetCapture).
     pub fn state(&self, tid: u32) -> State {
-        self.group.get(&tid).and_then(|s| self.states.get(s)).cloned().unwrap_or_default()
+        self.group
+            .get(&tid)
+            .and_then(|s| self.states.get(s))
+            .cloned()
+            .unwrap_or_else(|| State { keys: KeyState::initial(), ..State::default() })
     }
 
     /// Are threads `a` and `b` in one input state?
@@ -770,6 +785,9 @@ impl Input {
             }
             // The merged state is the foreground one's, else one with an
             // active window, else the target's (run r3 state-other-thread-4).
+            // The merged state's keys are the attaching thread's (D414, r2
+            // `ks-other-attached`).
+            let keys = self.st(a).keys;
             let sa = self.st(a).clone();
             let keep_a = self.foreground == Some(a) || (self.foreground != Some(b) && sa.active != 0);
             let (keep, lose) = if keep_a { (a, b) } else { (b, a) };
@@ -783,6 +801,7 @@ impl Input {
                 self.foreground = Some(keep);
             }
             self.st(keep).generation += 1;
+            self.st(keep).keys = keys;
             return Ok(());
         }
         let Some(i) = self.links.iter().position(|l| *l == (from, to) || *l == (to, from)) else {

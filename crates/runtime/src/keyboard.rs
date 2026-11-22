@@ -1,16 +1,23 @@
-//! The keyboard behind the private window bridge (M9 Task 27, D406):
-//! operation 104's key-state selectors. The key path itself is
-//! `nt_layer::keys`, fed by `post_events`.
+//! The keyboard behind the private window bridge (M9 Task 27, D406,
+//! D407): operation 104's key-state, layout and character selectors. The
+//! key path itself is `nt_layer::keys`, fed by `post_events`; the layout
+//! data and queries are the `keyboard` crate's.
 
 use crate::{Runtime, dispatch::lock, vm::Host};
 use guest_mem::GuestMemoryExt;
 use nt_layer::focus::KeyState;
+use nt_layer::keys::Loaded;
+use nt_layer::messages::Message;
 use nt_types::window::{self as op, keyboard as sel};
 
 type R = std::result::Result<u64, u32>;
 
 const BAD_POINTER: u32 = 998;
 const INVALID_PARAMETER: u32 = 87;
+const WM_KEYUP: u32 = 0x101;
+/// The release of AltGr's fake Ctrl when a thread leaves a layout with
+/// AltGr (r1 `kl-activate-usx-trace`: `ku:0x11,0x801d0001`).
+const FAKE_CTRL_UP: u64 = 0x801D_0001;
 
 impl<H: Host> Runtime<H> {
     /// The Task 27 operations; `None` for another operation.
@@ -55,7 +62,125 @@ impl<H: Host> Runtime<H> {
                 lock(&self.windows).input.set_keys(tid, keys);
                 Ok(1)
             }
+            sel::GET_LAYOUT => {
+                let t = if a[1] == 0 { tid } else { a[1] as u32 };
+                let mut ui = lock(&self.windows);
+                if !ui.queues.has(t) {
+                    return Ok(0);
+                }
+                Ok(ui.keys.layout_of(t))
+            }
+            sel::LAYOUT_LIST => {
+                let list = lock(&self.windows).keys.list();
+                if a[1] == 0 {
+                    return Ok(list.len() as u64);
+                }
+                let n = list.len().min(a[1] as usize);
+                let b: Vec<u8> = list[..n].iter().flat_map(|h| h.to_le_bytes()).collect();
+                self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
+                Ok(n as u64)
+            }
+            sel::LAYOUT_NAME => {
+                let klid = lock(&self.windows).keys.keymap_of(tid).layout.klid;
+                let b: Vec<u8> = klid.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                self.mem.write(a[1], &b).map_err(|_| BAD_POINTER)?;
+                Ok(1)
+            }
+            sel::LOAD => {
+                let name = self.klid_string(a[1])?;
+                let loaded = lock(&self.windows).keys.load(&name, a[2] as u32)?;
+                Ok(match loaded {
+                    Loaded::Table(h) => h,
+                    Loaded::Default { hkl, real } => {
+                        if real && lock(&self.windows).input.note_restriction("layout-table-missing") {
+                            self.log(&format!(
+                                "restriction layout-table-missing windows-local: no table for keyboard layout \
+                                 {name}; the default layout is used"
+                            ));
+                        }
+                        hkl
+                    }
+                })
+            }
+            sel::ACTIVATE => {
+                let mut ui = lock(&self.windows);
+                let Some(r) = ui.keys.activate(tid, a[1], a[2] as u32) else { return Ok(0) };
+                if r.left_altgr {
+                    let st = ui.input.state(tid);
+                    let to = if st.focus != 0 { st.focus } else { st.active };
+                    if to != 0 {
+                        let now = self.time().interrupt_time() / 10_000;
+                        let m = Message {
+                            hwnd: to,
+                            message: WM_KEYUP,
+                            wparam: 0x11,
+                            lparam: FAKE_CTRL_UP,
+                            time: now as u32,
+                            ..Message::default()
+                        };
+                        let _ = ui.queues.post(tid, m, now);
+                    }
+                }
+                Ok(r.previous)
+            }
+            sel::UNLOAD => Ok(u64::from(lock(&self.windows).keys.unload(a[1]))),
+            sel::TO_UNICODE => {
+                let (vk, sc, size, flags, hkl) = (a[1] as u32, a[2] as u32, a[5] as usize, a[6] as u32, a[7]);
+                let mut ui = lock(&self.windows);
+                let Some(l) = ui.keys.query_layout(tid, hkl) else { return Ok(0) };
+                if size == 0 {
+                    return Ok(0);
+                }
+                let b = self.mem.read_vec(a[3], 256).map_err(|_| BAD_POINTER)?;
+                let mut keys = [0u8; 256];
+                keys.copy_from_slice(&b);
+                let before = ui.keys.dead_state(tid, l.hkl);
+                let mut dead = before;
+                let c = l.to_unicode(vk as u8, sc, &keys, size, flags, &mut dead);
+                let units: &[u16] = if c.rc == -1 { &c.units[..1] } else { c.as_slice() };
+                let out: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+                self.mem.write(a[4], &out).map_err(|_| BAD_POINTER)?;
+                ui.keys.set_dead_state(tid, l.hkl, before, dead);
+                Ok(i64::from(c.rc) as u64)
+            }
+            sel::MAP_VK => {
+                let mut ui = lock(&self.windows);
+                let Some(l) = ui.keys.query_layout(tid, a[3]) else { return Ok(0) };
+                l.map_virtual_key(a[1] as u32, a[2] as u32).map(u64::from).ok_or(INVALID_PARAMETER)
+            }
+            sel::VK_SCAN => {
+                let mut ui = lock(&self.windows);
+                let Some(l) = ui.keys.query_layout(tid, a[2]) else { return Ok(0xFFFF) };
+                Ok(u64::from(l.vk_key_scan(a[1] as u16)))
+            }
+            sel::KEY_NAME => {
+                let size = a[3] as usize;
+                if size < 2 {
+                    return Ok(0);
+                }
+                let name = lock(&self.windows).keys.keymap_of(tid).layout.key_name(a[1] as u32);
+                let units: Vec<u16> = name.encode_utf16().take(size - 1).collect();
+                if units.is_empty() {
+                    return Ok(0);
+                }
+                let b: Vec<u8> = units.iter().copied().chain([0]).flat_map(u16::to_le_bytes).collect();
+                self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
+                Ok(units.len() as u64)
+            }
             _ => Err(INVALID_PARAMETER),
         }
+    }
+
+    /// LoadKeyboardLayoutW's string: up to 32 UTF-16 units before a NUL.
+    fn klid_string(&self, at: u64) -> std::result::Result<String, u32> {
+        let mut units = Vec::new();
+        for i in 0..32 {
+            let u = self.mem.read_u16(at + 2 * i).map_err(|_| BAD_POINTER)?;
+            if u == 0 {
+                break;
+            }
+            units.push(u);
+        }
+        Ok(String::from_utf16_lossy(&units))
     }
 }

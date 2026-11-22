@@ -115,25 +115,40 @@ pub fn w_to_a(s: u64) -> Option<Buf> {
     Some(b)
 }
 
-/// A character message's WPARAM, ANSI to Unicode: the low byte converts;
-/// the bits above it move up a byte (run r1, aw-send-a-char-high-to-w:
-/// 0x1E9 is 0x100E9).
-pub fn char_a_to_w(wp: u64) -> u64 {
-    let mut b = [wp as u8];
+/// The system ANSI code page: character messages and the keyboard
+/// functions' A forms convert through it, not the process's (M9 Task 27,
+/// D408: a manifest's `activeCodePage` does not change it).
+pub const SYSTEM_CP: u32 = 1252;
+
+/// One byte of the system code page as a UTF-16 unit.
+pub fn byte_to_w(b: u8) -> u16 {
+    let mut b = [b];
     let mut w = [0u16; 2];
-    let n = k::MultiByteToWideChar(0, 0, ptr::addr_of(&mut b), 1, ptr::addr_of(&mut w), 2);
-    let c = if n > 0 { u64::from(w[0]) } else { wp & 0xFF };
-    ((wp & !0xFF) << 8) | c
+    let n = k::MultiByteToWideChar(SYSTEM_CP, 0, ptr::addr_of(&mut b), 1, ptr::addr_of(&mut w), 2);
+    if n > 0 { w[0] } else { u16::from(b[0]) }
 }
 
-/// A character message's WPARAM, Unicode to ANSI: `?` for a character the
-/// code page lacks (run r1, aw-send-w-char-cjk-to-a).
-pub fn char_w_to_a(wp: u64) -> u64 {
-    let mut w = [wp as u16];
+/// One UTF-16 unit as a byte of the system code page, with its best fit,
+/// `?` for a character it lacks (D408: U+3042 and each surrogate are `?`).
+pub fn w_to_byte(u: u16) -> u8 {
+    let mut w = [u];
     let mut b = [0u8; 4];
-    let n = k::WideCharToMultiByte(0, 0, ptr::addr_of(&mut w), 1, ptr::addr_of(&mut b), 4, 0, 0);
-    let c = if n > 0 { u64::from(b[0]) } else { u64::from(b'?') };
-    ((wp >> 16) << 8) | c
+    let n = k::WideCharToMultiByte(SYSTEM_CP, 0, ptr::addr_of(&mut w), 1, ptr::addr_of(&mut b), 4, 0, 0);
+    if n > 0 { b[0] } else { b'?' }
+}
+
+/// A character message's WPARAM, ANSI to Unicode: the low byte converts
+/// through the system code page (D408); the bits above it move up a byte
+/// (run r1, aw-send-a-char-high-to-w: 0x1E9 is 0x100E9).
+pub fn char_a_to_w(wp: u64) -> u64 {
+    ((wp & !0xFF) << 8) | u64::from(byte_to_w(wp as u8))
+}
+
+/// A character message's WPARAM, Unicode to ANSI through the system code
+/// page (D408): `?` for a character it lacks (run r1,
+/// aw-send-w-char-cjk-to-a).
+pub fn char_w_to_a(wp: u64) -> u64 {
+    ((wp >> 16) << 8) | u64::from(w_to_byte(wp as u16))
 }
 
 fn is_char(m: u32) -> bool {

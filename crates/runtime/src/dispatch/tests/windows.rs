@@ -406,3 +406,126 @@ fn task_27_key_state_operations() {
     assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_KEY_STATE, 0x41]), (0x81, 0));
     assert_eq!(win(&t, op::KEYBOARD, &[99]), (0, 87));
 }
+/// Operation 104's layout and character selectors and TranslateMessage's
+/// checks (D407, D414): the answers of run r2 under US, US-International
+/// and Italian.
+#[test]
+fn task_27_layout_and_character_operations() {
+    use nt_types::window::keyboard as kb;
+    let t = T::new("window-task27-layouts");
+    let buf = t.page + 0x3000;
+    let keys = t.page + 0x3400;
+    let name = t.page + 0x3800;
+    let bad = 0x7000_0000u64;
+    let (us, usx, it) = (0x0409_0409u64, 0xFFFF_FFFF_F001_0409u64, 0x0410_0410u64);
+    let utf16 = |s: &str| -> Vec<u8> { s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect() };
+    let units = |at: u64, n: usize| -> Vec<u16> {
+        t.mem.read_vec(at, 2 * n).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+    };
+    // The calling thread's layout; an unknown thread's is 0 (r2
+    // kl-of-bad-thread).
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_LAYOUT, 0]), (us, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::GET_LAYOUT, 0x7fff_ffff]), (0, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::LAYOUT_LIST, 0, 0]), (1, 0));
+    // Loading: the three tables; anything else the default (r1 kl-load-*).
+    for (klid, hkl) in [("00020409", usx), ("00000410", it), ("zzzzzzzz", us), ("", us)] {
+        t.mem.write(name, &utf16(klid)).unwrap();
+        assert_eq!(win(&t, op::KEYBOARD, &[kb::LOAD, name, 0x80]), (hkl, 0), "{klid}");
+    }
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::LOAD, name, 0xFFFF_0000]), (0, 1004));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::LAYOUT_LIST, 8, buf]), (3, 0));
+    let list: Vec<u64> = (0..3).map(|i| t.mem.read_u64(buf + 8 * i).unwrap()).collect();
+    assert_eq!(list, [us, usx, it]);
+    // Activating Italian: the previous layout, the new name.
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::ACTIVATE, it, 0]), (us, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::ACTIVATE, 0x1234_5678, 0]), (0, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::LAYOUT_NAME, buf]), (1, 0));
+    assert_eq!(units(buf, 9), "00000410\0".encode_utf16().collect::<Vec<_>>());
+    // Characters: Italian's è, its key name; MapVirtualKey and VkKeyScan.
+    t.mem.write(keys, &[0u8; 256]).unwrap();
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::TO_UNICODE, 0xBA, 0x1A, keys, buf, 4, 0, 0]), (1, 0));
+    assert_eq!(units(buf, 1), [0xE8]);
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::MAP_VK, 0x1A, 1, 0]), (0xBA, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::MAP_VK, 0x41, 5, 0]), (0, 87));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::MAP_VK, 0x41, 0, 0x1234_5678]), (0, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::VK_SCAN, 0xE8, 0]), (0xBA, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::VK_SCAN, 0xE8, 0x1234_5678]), (0xFFFF, 0));
+    // Dead keys under US-International by HKL, the thread staying Italian:
+    // the state carries between the calls (D414; r2 dead-*).
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::TO_UNICODE, 0xDE, 0x28, keys, buf, 4, 0, usx]), (u64::MAX, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::TO_UNICODE, 0x45, 0x12, keys, buf, 4, 0, usx]), (1, 0));
+    assert_eq!(units(buf, 1), [0xE9]);
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::TO_UNICODE, 0x41, 0x1E, keys, buf, 0, 0, usx]), (0, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::TO_UNICODE, 0x41, 0x1E, keys, buf, 4, 0, 0x1234]), (0, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::TO_UNICODE, 0x41, 0x1E, bad, buf, 4, 0, 0]), (0, 998));
+    // GetKeyNameText (r2 kn-esc-size-*): size - 1 units and a terminator.
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::ACTIVATE, us, 0]), (it, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::KEY_NAME, 0x10000, buf, 4]), (3, 0));
+    assert_eq!(units(buf, 4), "Esc\0".encode_utf16().collect::<Vec<_>>());
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::KEY_NAME, 0x10000, buf, 1]), (0, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::KEY_NAME, 0, buf, 16]), (0, 0));
+    // UnloadKeyboardLayout: once; NULL the last of the list.
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::UNLOAD, usx]), (1, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::UNLOAD, usx]), (0, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::UNLOAD, 0]), (1, 0));
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::LAYOUT_LIST, 0, 0]), (1, 0));
+    // TranslateMessage: FALSE for a non-key message; a key message for no
+    // window is ERROR_INVALID_WINDOW_HANDLE (r2 tm-non-key-*, tm-nowindow).
+    let msg = t.page + 0x2000;
+    let mut m = [0u8; 48];
+    m[8..12].copy_from_slice(&0x400u32.to_le_bytes());
+    t.mem.write(msg, &m).unwrap();
+    assert_eq!(win(&t, op::TRANSLATE, &[msg]), (0, 0));
+    m[8..12].copy_from_slice(&0x100u32.to_le_bytes());
+    t.mem.write(msg, &m).unwrap();
+    assert_eq!(win(&t, op::TRANSLATE, &[msg]), (0, 1400));
+    // With a window of this thread: Italian's dead-key-free è, then
+    // US-International's dead quote and e (r2 tm-it-oem1, tm-usx-*).
+    let hwnd = {
+        let mut ui = lock(&t.rt.windows);
+        let class = nt_layer::windows::Class {
+            pid: t.rt.ctx.pid,
+            instance: 1,
+            name: "tm".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let h = ui.windows.reserve(atom, t.rt.ctx, 0, 0, 0, 10, 10).unwrap();
+        ui.windows.get_mut(h).unwrap().phase = nt_layer::windows::Phase::Live;
+        h
+    };
+    m[..8].copy_from_slice(&hwnd.to_le_bytes());
+    let translate = |vk: u64, lp: u64| {
+        let mut m = m;
+        m[16..24].copy_from_slice(&vk.to_le_bytes());
+        m[24..32].copy_from_slice(&lp.to_le_bytes());
+        t.mem.write(msg, &m).unwrap();
+        assert_eq!(win(&t, op::TRANSLATE, &[msg]), (1, 0));
+        let mut got = Vec::new();
+        let rec = t.page + 0x2400;
+        while win(&t, op::PEEK, &[msg, 0, 0x102, 0x107, 1, rec]).0 == 1 {
+            got.push((
+                t.mem.read_u32(msg + 8).unwrap(),
+                t.mem.read_u64(msg + 16).unwrap(),
+                t.mem.read_u64(msg + 24).unwrap(),
+            ));
+        }
+        got
+    };
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::ACTIVATE, it, 0]).1, 0);
+    assert_eq!(translate(0xBA, 0x001A_0001), [(0x102, 0xE8, 0x001A_0001)]);
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::ACTIVATE, usx, 0]).1, 0);
+    assert_eq!(translate(0xDE, 0x0028_0001), [(0x103, 0x27, 0x0028_0001)]);
+    assert_eq!(translate(0x58, 0x002D_0001), [(0x102, 0x27, 0x022D_0001), (0x102, 0x78, 0x002D_0001)]);
+}

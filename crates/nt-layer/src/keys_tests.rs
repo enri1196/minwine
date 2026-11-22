@@ -68,7 +68,8 @@ impl World {
             while input.next(p).is_some() {}
         }
         let mut kb = Keyboard::default();
-        kb.keymap.layout = keyboard::tables::LAYOUTS.iter().find(|l| l.name == layout).unwrap();
+        let l = keyboard::tables::LAYOUTS.iter().find(|l| l.name == layout).unwrap();
+        kb.keymap_matched(keyboard::keymap::Keymap { layout: l, letters: None });
         World { w, input, kb, a }
     }
 
@@ -185,11 +186,114 @@ fn key_state_follows_removal_and_attachment() {
     k.0[0x11] = 0x80;
     x.input.set_keys(7, k);
     assert_eq!(x.input.state(7).keys, k);
-    // Attach thread 8 to 7: one array; detach: both keep it (r2
+    // Attach thread 8 to 7: one array, thread 8's (r2 ks-other-attached:
+    // thread 7's Shift is not seen); detach: both keep it (r2
     // ks-other-after-detach-ctrl, ks-own-ctrl-after-detach).
     x.input.attach(8, 7, true, |_| true).unwrap();
-    assert_eq!(x.input.state(8).keys.0[0x11], 0x80);
+    assert_eq!(x.input.state(7).keys, KeyState::initial());
+    k.0[0x11] = 0x80;
+    x.input.set_keys(8, k);
+    assert_eq!(x.input.state(7).keys.0[0x11], 0x80);
     x.input.attach(8, 7, false, |_| true).unwrap();
     assert_eq!(x.input.state(8).keys.0[0x11], 0x80);
     assert_eq!(x.input.state(7).keys.0[0x11], 0x80);
+}
+
+const US: u64 = 0x0409_0409;
+const USX: u64 = 0xFFFF_FFFF_F001_0409;
+const IT: u64 = 0x0410_0410;
+
+fn table(name: &str) -> keyboard::keymap::Keymap {
+    let layout = keyboard::tables::LAYOUTS.iter().find(|l| l.name == name).unwrap();
+    keyboard::keymap::Keymap { layout, letters: None }
+}
+
+#[test]
+fn layouts_per_thread_load_activate_unload() {
+    let mut kb = Keyboard::default();
+    // Before any keymap: US (r1 kl-initial), and the list holds it.
+    assert_eq!(kb.layout_of(1), US);
+    assert_eq!(kb.list(), [US]);
+    // The first keymap gives every thread that has not chosen one its
+    // layout (D414); a group change later asks for a request.
+    assert_eq!(kb.keymap_matched(table("usx")), None);
+    assert_eq!(kb.layout_of(1), USX);
+    assert_eq!(kb.keymap_matched(table("usx")), None);
+    assert_eq!(kb.keymap_matched(table("it")), Some(IT));
+    assert_eq!(kb.list(), [US, USX, IT]);
+    // A new thread takes the current layout and keeps it (r2
+    // kl-other-thread).
+    assert_eq!(kb.layout_of(2), IT);
+    // LoadKeyboardLayout (r1 and r2 kl-load-*).
+    assert_eq!(kb.load("00000409", 0x80), Ok(Loaded::Table(US)));
+    assert_eq!(kb.load("zzzzzzzz", 0x80), Ok(Loaded::Default { hkl: IT, real: false }));
+    assert_eq!(kb.load("00000407", 0x80), Ok(Loaded::Default { hkl: IT, real: true }));
+    assert_eq!(kb.load("00000000", 0x80), Ok(Loaded::Default { hkl: IT, real: false }));
+    assert_eq!(kb.load("00000409", 0xFFFF_0000), Err(INVALID_FLAGS));
+    // ActivateKeyboardLayout: the previous layout; leaving AltGr says so.
+    let r = kb.activate(1, IT, 0).unwrap();
+    assert_eq!((r.previous, r.changed, r.left_altgr), (USX, true, true));
+    assert_eq!(kb.layout_of(1), IT);
+    assert_eq!(kb.layout_of(2), IT);
+    let r = kb.activate(1, HKL_NEXT, 0).unwrap();
+    assert_eq!((r.previous, kb.layout_of(1)), (IT, US));
+    let r = kb.activate(1, HKL_PREV, 0).unwrap();
+    assert_eq!((r.previous, kb.layout_of(1)), (US, IT));
+    assert_eq!(kb.activate(1, 0x1234_5678, 0), None);
+    let r = kb.activate(1, IT, 0).unwrap();
+    assert!(!r.changed);
+    // KLF_SETFORPROCESS: every thread.
+    kb.activate(1, US, KLF_SETFORPROCESS).unwrap();
+    assert_eq!(kb.layout_of(2), US);
+    // UnloadKeyboardLayout (r2 kl-unload-*).
+    assert!(kb.unload(USX));
+    assert!(!kb.unload(USX));
+    assert!(!kb.unload(0x1234));
+    assert!(kb.unload(0));
+    assert_eq!(kb.list(), [US]);
+}
+
+#[test]
+fn the_dead_key_state_is_the_threads_under_the_layout_that_armed_it() {
+    let mut kb = Keyboard::default();
+    kb.keymap_matched(table("us"));
+    let usx = table("usx").layout;
+    let keys = [0u8; 256];
+    // Armed by a ToUnicodeEx with US-International while the thread has US
+    // (r2 dead-*: D414).
+    let before = kb.dead_state(1, USX);
+    let mut dead = before;
+    assert_eq!(usx.to_unicode(0xDE, 0x28, &keys, 4, 0, &mut dead).rc, -1);
+    kb.set_dead_state(1, USX, before, dead);
+    assert!(kb.dead_state(1, USX).is_some());
+    assert!(kb.dead_state(1, US).is_none());
+    // A query that neither reads nor stores it leaves it.
+    let before = kb.dead_state(1, USX);
+    let mut d = None;
+    kb.set_dead_state(1, USX, None, d);
+    assert_eq!(kb.dead_state(1, USX), before);
+    // Consumed by the next character.
+    let mut dead = kb.dead_state(1, USX);
+    let c = usx.to_unicode(b'E', 0x12, &keys, 4, 0, &mut dead);
+    assert_eq!(c.as_slice(), [0xE9]);
+    kb.set_dead_state(1, USX, before, dead);
+    assert!(kb.dead_state(1, USX).is_none());
+    // Activation clears it.
+    d = before;
+    kb.set_dead_state(1, USX, None, d);
+    kb.activate(1, USX, 0).unwrap();
+    assert!(kb.dead_state(1, USX).is_none());
+}
+
+#[test]
+fn keys_take_the_receiving_threads_layout() {
+    // Italian's 0x1A is VK_OEM_1; US's is VK_OEM_4.
+    let mut x = World::new("us", false);
+    assert_eq!(x.key(OEM1_IT, true), [(WM_KEYDOWN, 0xDB, 0x001A_0001)]);
+    x.key(OEM1_IT, false);
+    x.kb.activate(7, IT, 0).unwrap();
+    assert_eq!(x.key(OEM1_IT, true), [(WM_KEYDOWN, 0xBA, 0x001A_0001)]);
+    // It goes up as the key it went down as, across a change.
+    x.kb.activate(7, US, 0).unwrap();
+    assert_eq!(x.key(OEM1_IT, false), [(WM_KEYUP, 0xBA, 0xC01A_0001)]);
 }

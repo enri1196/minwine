@@ -96,6 +96,9 @@ fn proc_flags(unicode: bool) -> u64 {
 
 type FrameMap = std::sync::Mutex<std::collections::HashMap<u64, platform::video::SharedFrame>>;
 
+const WM_INPUTLANGCHANGEREQUEST: u32 = 0x50;
+const INPUTLANGCHANGE_SYSCHARSET: u64 = 1;
+
 /// Post the platform's window events to the windows' queues: a close
 /// request is WM_CLOSE; sizes, outputs, states and the display list are
 /// geometry work for the windows' threads (M9 Task 25, D341), which
@@ -166,7 +169,26 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
                             .to_string(),
                     );
                 }
-                ui.keys.keymap = m;
+                // A later group change asks the foreground state's focus
+                // window to take the layout (D407: DefWindowProc activates it).
+                if let Some(hkl) = ui.keys.keymap_matched(m) {
+                    let to = match ui.input.foreground_focus() {
+                        0 => ui.input.foreground_window(),
+                        f => f,
+                    };
+                    if let Ok(w) = ui.windows.get(to) {
+                        let tid = w.owner.tid;
+                        let m = Message {
+                            hwnd: to,
+                            message: WM_INPUTLANGCHANGEREQUEST,
+                            wparam: INPUTLANGCHANGE_SYSCHARSET,
+                            lparam: hkl,
+                            time: now as u32,
+                            ..Message::default()
+                        };
+                        let _ = ui.queues.post(tid, m, now);
+                    }
+                }
             }
             WindowEvent::Keyboard(false) => {
                 let Desktop { keys, input, .. } = &mut *ui;
@@ -256,6 +278,7 @@ impl<H: Host> Runtime<H> {
         let mut ui = lock(&self.windows);
         ui.queues.end_thread(ctx.tid, now);
         ui.input.end_thread(ctx.tid);
+        ui.keys.end_thread(ctx.tid);
         ui.clipboard.end_thread(ctx.tid);
         Ok(())
     }
@@ -1445,12 +1468,36 @@ impl<H: Host> Runtime<H> {
             op::TEXT => self.window_text(a),
             op::SET_PARENT => self.set_parent(a),
             op::TRANSLATE => {
+                // TranslateMessage (D407, run r2 `tm-*`): TRUE for every
+                // key message, FALSE for any other; the characters come
+                // from the calling thread's layout, key state and dead-key
+                // state, posted to the message's window.
                 let m = Message::read(&*self.mem, a[0])?;
-                // No keyboard input is produced until Task 27; other messages do not translate.
-                if matches!(m.message, 0x100..=0x109) {
-                    return Err(Error::Win(50));
+                if !nt_layer::messages::is_key(m.message) {
+                    return Ok(0);
                 }
-                Ok(0)
+                let now = self.now_ms();
+                let mut ui = lock(&self.windows);
+                let to = ui.windows.get(m.hwnd).map_err(|_| Error::Win(1400))?.owner.tid;
+                let keys = ui.input.state(ctx.tid).keys;
+                let hkl = ui.keys.layout_of(ctx.tid);
+                let layout = ui.keys.keymap_of(ctx.tid).layout;
+                let before = ui.keys.dead_state(ctx.tid, hkl);
+                let mut dead = before;
+                let posts = keyboard::translate::translate(layout, m.message, m.wparam, m.lparam, &keys.0, &mut dead);
+                ui.keys.set_dead_state(ctx.tid, hkl, before, dead);
+                for &(message, c, lp) in posts.as_slice() {
+                    let p = Message {
+                        hwnd: m.hwnd,
+                        message,
+                        wparam: u64::from(c),
+                        lparam: u64::from(lp),
+                        time: now as u32,
+                        ..Message::default()
+                    };
+                    ui.queues.post(to, p, now)?;
+                }
+                Ok(1)
             }
             _ => Err(Error::Win(50)),
         }

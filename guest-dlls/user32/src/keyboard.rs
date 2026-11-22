@@ -1,7 +1,7 @@
 //! Key state (M9 Task 27, D406): the calling thread's input state's keys
 //! and the process's asynchronous view, through bridge operation 104.
 
-use crate::call;
+use crate::{SendMessageW, call};
 use nt_types::window::{self as op, keyboard as k};
 
 /// A key-state byte as GetKeyState's SHORT: down -128, toggled 1 (run r2
@@ -30,4 +30,191 @@ pub extern "system" fn GetKeyboardState(keys: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn SetKeyboardState(keys: u64) -> u32 {
     call(op::KEYBOARD, &[k::SET_STATE, keys]) as u32
+}
+
+// ------------------------------------------------------------ layouts (D407)
+
+const WM_IME_NOTIFY: u32 = 0x282;
+const IMN_CLOSESTATUSWINDOW: u64 = 1;
+const IMN_OPENSTATUSWINDOW: u64 = 2;
+const WM_INPUTLANGCHANGE: u32 = 0x51;
+const KLF_ACTIVATE: u32 = 0x1;
+const KLF_SETFORPROCESS: u32 = 0x100;
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetKeyboardLayout(thread: u32) -> u64 {
+    call(op::KEYBOARD, &[k::GET_LAYOUT, u64::from(thread)])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetKeyboardLayoutList(count: i32, list: u64) -> i32 {
+    call(op::KEYBOARD, &[k::LAYOUT_LIST, count.max(0) as u64, list]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetKeyboardLayoutNameW(name: u64) -> u32 {
+    call(op::KEYBOARD, &[k::LAYOUT_NAME, name]) as u32
+}
+
+/// GetKeyboardType (r1 `kbtype-*`): an enhanced 101/102-key keyboard.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetKeyboardType(kind: i32) -> i32 {
+    match kind {
+        0 => 4,
+        2 => 12,
+        _ => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadKeyboardLayoutW(klid: u64, flags: u32) -> u64 {
+    let h = call(op::KEYBOARD, &[k::LOAD, klid, u64::from(flags)]);
+    if h != 0 && flags & KLF_ACTIVATE != 0 {
+        activate(h, flags & KLF_SETFORPROCESS, 0);
+    }
+    h
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadKeyboardLayoutA(klid: u64, flags: u32) -> u64 {
+    // A KLID is hex digits: each byte is its character.
+    let mut w = [0u16; 33];
+    for (i, slot) in w.iter_mut().take(32).enumerate() {
+        let b = crate::ptr::read_u8(klid + i as u64);
+        if b == 0 {
+            break;
+        }
+        *slot = crate::proc::byte_to_w(b);
+    }
+    LoadKeyboardLayoutW(crate::ptr::addr_of(&mut w), flags)
+}
+
+/// Activate `hkl` for the calling thread: its previous layout. A change
+/// tells the thread's focus window (else its active window), or the window
+/// `requested` that asked through WM_INPUTLANGCHANGEREQUEST, which hears
+/// only the status window's opening (r1 `kl-activate-*-trace`, r2
+/// `dp-ilcreq`).
+pub fn activate(hkl: u64, flags: u32, requested: u64) -> u64 {
+    let previous = call(op::KEYBOARD, &[k::ACTIVATE, hkl, u64::from(flags)]);
+    if previous == 0 {
+        return 0;
+    }
+    let now = GetKeyboardLayout(0);
+    if now == previous {
+        return previous;
+    }
+    let to = if requested != 0 {
+        requested
+    } else {
+        match crate::focus::GetFocus() {
+            0 => crate::focus::GetActiveWindow(),
+            f => f,
+        }
+    };
+    if to != 0 {
+        if requested == 0 {
+            SendMessageW(to, WM_IME_NOTIFY, IMN_CLOSESTATUSWINDOW, 0);
+        }
+        SendMessageW(to, WM_IME_NOTIFY, IMN_OPENSTATUSWINDOW, 0);
+        SendMessageW(to, WM_INPUTLANGCHANGE, 0, now);
+    }
+    previous
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ActivateKeyboardLayout(hkl: u64, flags: u32) -> u64 {
+    activate(hkl, flags, 0)
+}
+
+/// UnloadKeyboardLayout: success clears the last error, failure leaves it
+/// (r2 `kl-unload-de 1 0`, `kl-unload-de-again 0 12345`).
+#[unsafe(no_mangle)]
+pub extern "system" fn UnloadKeyboardLayout(hkl: u64) -> u32 {
+    let ok = call(op::KEYBOARD, &[k::UNLOAD, hkl]) as u32;
+    if ok != 0 {
+        crate::ptr::set_last_error(0);
+    }
+    ok
+}
+
+// ------------------------------------------------------------ characters (D407, D408)
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ToUnicodeEx(vk: u32, scan: u32, keys: u64, buffer: u64, size: i32, flags: u32, hkl: u64) -> i32 {
+    let a = [k::TO_UNICODE, u64::from(vk), u64::from(scan), keys, buffer, size.max(0) as u64, u64::from(flags), hkl];
+    call(op::KEYBOARD, &a) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ToUnicode(vk: u32, scan: u32, keys: u64, buffer: u64, size: i32, flags: u32) -> i32 {
+    ToUnicodeEx(vk, scan, keys, buffer, size, flags, 0)
+}
+
+/// ToAscii: ToUnicode's characters through the system code page (D408),
+/// one byte each (r2 `toascii-*`).
+#[unsafe(no_mangle)]
+pub extern "system" fn ToAscii(vk: u32, scan: u32, keys: u64, out: u64, flags: u32) -> i32 {
+    let mut w = [0u16; 2];
+    let rc = ToUnicodeEx(vk, scan, keys, crate::ptr::addr_of(&mut w), 2, flags, 0);
+    let n = if rc == -1 { 1 } else { rc.clamp(0, 2) as usize };
+    for (i, u) in w.iter().take(n).enumerate() {
+        crate::ptr::write_u8(out + i as u64, crate::proc::w_to_byte(*u));
+    }
+    rc
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MapVirtualKeyExW(code: u32, mode: u32, hkl: u64) -> u32 {
+    call(op::KEYBOARD, &[k::MAP_VK, u64::from(code), u64::from(mode), hkl]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MapVirtualKeyW(code: u32, mode: u32) -> u32 {
+    MapVirtualKeyExW(code, mode, 0)
+}
+
+/// MapVirtualKeyA: MAPVK_VK_TO_CHAR's character through the system code
+/// page (D408), the dead-key bit kept.
+#[unsafe(no_mangle)]
+pub extern "system" fn MapVirtualKeyA(code: u32, mode: u32) -> u32 {
+    let v = MapVirtualKeyW(code, mode);
+    if mode == 2 && v & 0xFFFF != 0 { (v & 0x8000_0000) | u32::from(crate::proc::w_to_byte(v as u16)) } else { v }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn VkKeyScanExW(ch: u16, hkl: u64) -> i16 {
+    call(op::KEYBOARD, &[k::VK_SCAN, u64::from(ch), hkl]) as u16 as i16
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn VkKeyScanW(ch: u16) -> i16 {
+    VkKeyScanExW(ch, 0)
+}
+
+/// VkKeyScanA: the byte through the system code page (D408; r2
+/// `vkscan-a-it-e8`).
+#[unsafe(no_mangle)]
+pub extern "system" fn VkKeyScanA(ch: i8) -> i16 {
+    VkKeyScanW(crate::proc::byte_to_w(ch as u8))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetKeyNameTextW(lparam: i32, buffer: u64, size: i32) -> i32 {
+    call(op::KEYBOARD, &[k::KEY_NAME, lparam as u32 as u64, buffer, size.max(0) as u64]) as i32
+}
+
+/// GetKeyNameTextA: the name through the system code page (D408; r2
+/// `kn-a-it-1a-bytes`).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetKeyNameTextA(lparam: i32, buffer: u64, size: i32) -> i32 {
+    let mut w = [0u16; 64];
+    let n = GetKeyNameTextW(lparam, crate::ptr::addr_of(&mut w), size.clamp(0, 64));
+    if n <= 0 {
+        return 0;
+    }
+    for (i, u) in w.iter().take(n as usize).enumerate() {
+        crate::ptr::write_u8(buffer + i as u64, crate::proc::w_to_byte(*u));
+    }
+    crate::ptr::write_u8(buffer + n as u64, 0);
+    n
 }

@@ -1,5 +1,6 @@
 LIBRARY user32.dll
 EXPORTS
+ActivateKeyboardLayout
 AddClipboardFormatListener
 AdjustWindowRect
 AdjustWindowRectEx
@@ -144,8 +145,14 @@ GetFocus
 GetForegroundWindow
 GetIconInfo
 GetInputState
+GetKeyNameTextA
+GetKeyNameTextW
 GetKeyState
+GetKeyboardLayout
+GetKeyboardLayoutList
+GetKeyboardLayoutNameW
 GetKeyboardState
+GetKeyboardType
 GetLastActivePopup
 GetListBoxInfo
 GetMenu
@@ -237,6 +244,8 @@ LoadIconA
 LoadIconW
 LoadImageA
 LoadImageW
+LoadKeyboardLayoutA
+LoadKeyboardLayoutW
 LoadMenuA
 LoadMenuW
 LoadStringA
@@ -246,6 +255,9 @@ LockWindowUpdate
 LookupIconIdFromDirectory
 LookupIconIdFromDirectoryEx
 MapDialogRect
+MapVirtualKeyA
+MapVirtualKeyExW
+MapVirtualKeyW
 MapWindowPoints
 MessageBeep
 MessageBoxA
@@ -354,14 +366,21 @@ SubtractRect
 SystemParametersInfoA
 SystemParametersInfoForDpi
 SystemParametersInfoW
+ToAscii
+ToUnicode
+ToUnicodeEx
 TrackPopupMenu
 TrackPopupMenuEx
 TranslateMessage
 UnionRect
+UnloadKeyboardLayout
 UnregisterClassA
 UnregisterClassW
 UpdateWindow
 ValidateRect
+VkKeyScanA
+VkKeyScanExW
+VkKeyScanW
 WaitMessage
 WindowFromDC
 WindowFromPoint

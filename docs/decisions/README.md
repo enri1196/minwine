@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-402 entries: 391 active, 11 superseded.
+403 entries: 392 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -419,13 +419,14 @@ is in `claude.md`, section "Decisions".
 | D403 | M9 Task 26: physical desktop fixes: children repainted after a parent erase, the clipboard offer waits for the keyboard (amends D366, D368) | active | M9 | D404 | — | [D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md](D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md) |
 | D404 | M9 Task 26: the compositor answers requests late and in order; the foreground passes to another thread's window (amends D377, D403) | active | M9 | — | — | [D404-m9-task-26-the-compositor-answers-requests-late-and-in-order-the-foreground-passes-to-another-threads-window-amends-d377-d403.md](D404-m9-task-26-the-compositor-answers-requests-late-and-in-order-the-foreground-passes-to-another-threads-window-amends-d377-d403.md) |
 | D405 | M9 Task 27: scope, the layout model, the IME and the user's standing approvals | active | M9 | D407 | — | [D405-m9-task-27-scope-the-layout-model-the-ime-and-the-users-standing-approvals.md](D405-m9-task-27-scope-the-layout-model-the-ime-and-the-users-standing-approvals.md) |
-| D406 | M9 Task 27: the key path from SDL to the queues, routing and key state (amends D330, D367, D376) | active | M9 | — | — | [D406-m9-task-27-the-key-path-from-sdl-to-the-queues-routing-and-key-state-amends-d330-d367-d376.md](D406-m9-task-27-the-key-path-from-sdl-to-the-queues-routing-and-key-state-amends-d330-d367-d376.md) |
-| D407 | M9 Task 27: keyboard layouts, TranslateMessage and the character queries (amends D405) | active | M9 | D413 | — | [D407-m9-task-27-keyboard-layouts-translatemessage-and-the-character-queries-amends-d405.md](D407-m9-task-27-keyboard-layouts-translatemessage-and-the-character-queries-amends-d405.md) |
+| D406 | M9 Task 27: the key path from SDL to the queues, routing and key state (amends D330, D367, D376) | active | M9 | D414 | — | [D406-m9-task-27-the-key-path-from-sdl-to-the-queues-routing-and-key-state-amends-d330-d367-d376.md](D406-m9-task-27-the-key-path-from-sdl-to-the-queues-routing-and-key-state-amends-d330-d367-d376.md) |
+| D407 | M9 Task 27: keyboard layouts, TranslateMessage and the character queries (amends D405) | active | M9 | D413, D414 | — | [D407-m9-task-27-keyboard-layouts-translatemessage-and-the-character-queries-amends-d405.md](D407-m9-task-27-keyboard-layouts-translatemessage-and-the-character-queries-amends-d405.md) |
 | D408 | M9 Task 27: character messages convert through the system code page (amends D332) | active | M9 | — | — | [D408-m9-task-27-character-messages-convert-through-the-system-code-page-amends-d332.md](D408-m9-task-27-character-messages-convert-through-the-system-code-page-amends-d332.md) |
 | D409 | M9 Task 27: accelerator tables and TranslateAccelerator | active | M9 | — | — | [D409-m9-task-27-accelerator-tables-and-translateaccelerator.md](D409-m9-task-27-accelerator-tables-and-translateaccelerator.md) |
 | D410 | M9 Task 27: input contexts, the imm32 guest DLL, composition from SDL and the candidate area (amends D394) | active | M9 | — | — | [D410-m9-task-27-input-contexts-the-imm32-guest-dll-composition-from-sdl-and-the-candidate-area-amends-d394.md](D410-m9-task-27-input-contexts-the-imm32-guest-dll-composition-from-sdl-and-the-candidate-area-amends-d394.md) |
 | D411 | M9 Task 27: keys in the Task 26 controls, dialogs and the menu bar (amends D370, D386, D394, D396, D402) | active | M9 | D412 | — | [D411-m9-task-27-keys-in-the-task-26-controls-dialogs-and-the-menu-bar-amends-d370-d386-d394-d396-d402.md](D411-m9-task-27-keys-in-the-task-26-controls-dialogs-and-the-menu-bar-amends-d370-d386-d394-d396-d402.md) |
 | D412 | M9 Task 27: the menu bar loop, popup mnemonics and the controls' keys from run r3 (amends D411) | active | M9 | — | — | [D412-m9-task-27-the-menu-bar-loop-popup-mnemonics-and-the-controls-keys-from-run-r3-amends-d411.md](D412-m9-task-27-the-menu-bar-loop-popup-mnemonics-and-the-controls-keys-from-run-r3-amends-d411.md) |
 | D413 | M9 Task 27: matching SDL's keymap to a layout table (amends D407) | active | M9 | — | — | [D413-m9-task-27-matching-sdls-keymap-to-a-layout-table-amends-d407.md](D413-m9-task-27-matching-sdls-keymap-to-a-layout-table-amends-d407.md) |
+| D414 | M9 Task 27: key-state and layout details from run r2 (amends D406, D407) | active | M9 | — | — | [D414-m9-task-27-key-state-and-layout-details-from-run-r2-amends-d406-d407.md](D414-m9-task-27-key-state-and-layout-details-from-run-r2-amends-d406-d407.md) |
 
 <!-- index:end -->

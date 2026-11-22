@@ -2339,7 +2339,7 @@ user32.dll SetWindowLongPtrA partial tests=m9_msg
 user32.dll SetWindowLongPtrW partial tests=m9_window
 user32.dll SetWindowLongW partial tests=m9_window
 user32.dll ShowWindow partial tests=m9_window
-user32.dll TranslateMessage partial tests=m9_window
+user32.dll TranslateMessage tested tests=keyboard::tests,runtime::dispatch::tests   # M9 Task 27 (D407, D414): WM_CHAR, WM_DEADCHAR, WM_SYSCHAR and WM_SYSDEADCHAR from the thread's layout, key state and dead-key state
 user32.dll UnregisterClassA partial tests=m9_msg
 user32.dll UnregisterClassW partial tests=m9_window
 user32.dll WaitMessage partial tests=m9_msg
@@ -3081,6 +3081,25 @@ user32.dll GetKeyState                              tested   tests=nt_layer::key
 user32.dll GetKeyboardState                         tested   tests=nt_layer::keys,runtime::dispatch::tests
 user32.dll SetKeyboardState                         tested   tests=nt_layer::keys,runtime::dispatch::tests
 user32.dll GetAsyncKeyState                         partial  tests=nt_layer::keys   # keys pressed while another client holds the keyboard answer up (D406); mouse buttons are Task 28's
+user32.dll GetKeyboardLayout                        tested   tests=nt_layer::keys,runtime::dispatch::tests   # D407, D414: a thread's first layout is the process's last activated or matched one
+user32.dll GetKeyboardLayoutList                    tested   tests=nt_layer::keys,runtime::dispatch::tests   # the layouts matched this session and those loaded (D407's row)
+user32.dll GetKeyboardLayoutNameW                   tested   tests=runtime::dispatch::tests
+user32.dll GetKeyboardType                          implemented   # 4, 0, 12 for types 0, 1, 2 (r1 kbtype-*)
+user32.dll LoadKeyboardLayoutW                      partial  tests=nt_layer::keys,runtime::dispatch::tests   # US, US-International and Italian; another KLID gives the default layout (D407's row)
+user32.dll LoadKeyboardLayoutA                      partial  tests=nt_layer::keys   # as LoadKeyboardLayoutW
+user32.dll ActivateKeyboardLayout                   tested   tests=nt_layer::keys,runtime::dispatch::tests
+user32.dll UnloadKeyboardLayout                     tested   tests=nt_layer::keys,runtime::dispatch::tests
+user32.dll ToUnicode                                tested   tests=keyboard::tests,runtime::dispatch::tests
+user32.dll ToUnicodeEx                              tested   tests=keyboard::tests,runtime::dispatch::tests
+user32.dll ToAscii                                  implemented   # ToUnicode through the system code page (D408)
+user32.dll MapVirtualKeyW                           tested   tests=keyboard::tests,runtime::dispatch::tests
+user32.dll MapVirtualKeyExW                         tested   tests=keyboard::tests,runtime::dispatch::tests
+user32.dll MapVirtualKeyA                           implemented   # MAPVK_VK_TO_CHAR through the system code page (D408)
+user32.dll VkKeyScanW                               tested   tests=keyboard::tests,runtime::dispatch::tests
+user32.dll VkKeyScanExW                             tested   tests=keyboard::tests,runtime::dispatch::tests
+user32.dll VkKeyScanA                               implemented   # through the system code page (D408)
+user32.dll GetKeyNameTextW                          tested   tests=keyboard::tests,runtime::dispatch::tests
+user32.dll GetKeyNameTextA                          implemented   # through the system code page (D408)
 
 # M9 Task 08 follow-up (D345, D346): the timer rows Task 08 left; rules from native timer probe runs r1-r4.
 ntdll.dll NtQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # TimerBasicInformation only; an unarmed timer's RemainingTime is minus the monotonic clock, Windows' minus its interrupt time (D345)

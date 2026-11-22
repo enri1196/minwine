@@ -2416,16 +2416,45 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
 
 ## M9 keyboard input (D406, D407, D413)
 
-- **op::KEYBOARD** (104), `[selector, ...]`, key state for now; the layout
-  and character selectors follow with TranslateMessage (D407):
+- **op::KEYBOARD** (104), `[selector, ...]`: key state, layouts and
+  characters (D406, D407, D414):
   - `GET_KEY_STATE` (0) `[vk]`: the byte of the calling thread's input
     state, 0x80 down and 0x01 toggled; 0 for a value outside 0 to 255.
     user32's GetKeyState turns it into the SHORT (down -128, toggled 1).
   - `GET_ASYNC` (1) `[vk]`: 0x8000 for a key the process saw go down and
     not up while it held the keyboard, else 0.
   - `GET_STATE` (2) `[buffer*]` and `SET_STATE` (3) `[buffer*]`: the 256
-    bytes; a bad buffer is ERROR_NOACCESS (998). Another selector is
-    ERROR_INVALID_PARAMETER (87).
+    bytes; a bad buffer is ERROR_NOACCESS (998).
+  - `GET_LAYOUT` (4) `[thread]`, `LAYOUT_LIST` (5) `[count, buffer*]`
+    (8-byte HKLs), `LAYOUT_NAME` (6) `[buffer*]` (nine UTF-16 units),
+    `LOAD` (7) `[klid*, flags]` (UTF-16, at most 32 units read; flags
+    outside KLF_* ERROR_INVALID_FLAGS), `ACTIVATE` (8) `[hkl, flags]` (the
+    previous HKL, 0 for a bad one; leaving a layout with AltGr posts
+    WM_KEYUP(VK_CONTROL, 0x801D0001) to the thread's focus window, else its
+    active window; user32 sends WM_IME_NOTIFY and WM_INPUTLANGCHANGE),
+    `UNLOAD` (9) `[hkl]`.
+  - `TO_UNICODE` (10) `[vk, scan, keys*, buffer*, size, flags, hkl]` (the
+    count as a sign-extended value, -1 for a dead key, whose spacing
+    character is written), `MAP_VK` (11) `[code, mode, hkl]` (a mode
+    outside 0 to 4 ERROR_INVALID_PARAMETER), `VK_SCAN` (12) `[char, hkl]`,
+    `KEY_NAME` (13) `[lparam, buffer*, size]`. An HKL of 0 is the calling
+    thread's layout; one minwine has no table for answers 0 (0xFFFF for
+    `VK_SCAN`).
+  - Another selector is ERROR_INVALID_PARAMETER (87).
+- **op::TRANSLATE** (14) translates key messages (D407): TRUE for
+  WM_KEYDOWN to WM_SYSKEYUP, FALSE for other messages; a key message for no
+  window of the process is ERROR_INVALID_WINDOW_HANDLE. The character
+  messages are posted to the message's window. user32 reads the MSG first,
+  so a NULL one faults in the caller.
+- **Character messages** convert between ANSI and Unicode through code page
+  1252, the system code page, whatever the process's code page (D408); so do
+  ToAscii, MapVirtualKeyA, VkKeyScanA, GetKeyNameTextA and
+  LoadKeyboardLayoutA. Strings in messages keep the process's code page.
+- **DefWindowProc** takes WM_INPUTLANGCHANGEREQUEST: the layout of lParam is
+  activated, the window gets WM_IME_NOTIFY(IMN_OPENSTATUSWINDOW) and
+  WM_INPUTLANGCHANGE, and the value is 0 (D414). A later change of the
+  compositor's layout group posts it (wParam INPUTLANGCHANGE_SYSCHARSET) to
+  the foreground state's focus window (D407).
 - **Key input.** The platform's window events gain `Key` (evdev code,
   SDL's scancode, keycode and modifiers, down, repeat, and `reset` for
   SDL's own key-ups at a focus loss), `Text`, `Editing`, `Keymap` (per USB

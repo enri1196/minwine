@@ -271,6 +271,37 @@ pub mod keyboard {
     pub const GET_STATE: u64 = 2;
     /// `[buffer*]`: SetKeyboardState: replaces them.
     pub const SET_STATE: u64 = 3;
+    /// `[thread]`: GetKeyboardLayout: the thread's HKL (0 the caller), 0
+    /// for a thread without a message queue (D407).
+    pub const GET_LAYOUT: u64 = 4;
+    /// `[count, buffer*]`: GetKeyboardLayoutList: the loaded HKLs, at most
+    /// `count`; the number written, or with `count` 0 the number loaded.
+    pub const LAYOUT_LIST: u64 = 5;
+    /// `[buffer*]`: GetKeyboardLayoutNameW: the active KLID, nine UTF-16
+    /// units with the terminator.
+    pub const LAYOUT_NAME: u64 = 6;
+    /// `[klid*, flags]`: LoadKeyboardLayoutW: an HKL; flags outside KLF_*
+    /// are ERROR_INVALID_FLAGS.
+    pub const LOAD: u64 = 7;
+    /// `[hkl, flags]`: ActivateKeyboardLayout's change: the previous HKL,
+    /// 0 for a bad one; leaving a layout with AltGr posts its Ctrl's
+    /// release to the focus window. user32 sends the notifications.
+    pub const ACTIVATE: u64 = 8;
+    /// `[hkl]`: UnloadKeyboardLayout: 1 or 0, the last error untouched.
+    pub const UNLOAD: u64 = 9;
+    /// `[vk, scan, keys*, buffer*, size, flags, hkl]`: ToUnicodeEx (`hkl`
+    /// 0 the thread's): the count, -1 for a dead key, as a sign-extended
+    /// value.
+    pub const TO_UNICODE: u64 = 10;
+    /// `[code, mode, hkl]`: MapVirtualKeyExW; another mode than 0 to 4 is
+    /// ERROR_INVALID_PARAMETER.
+    pub const MAP_VK: u64 = 11;
+    /// `[char, hkl]`: VkKeyScanExW: 0xFFFF for a character the layout
+    /// cannot type or a bad HKL.
+    pub const VK_SCAN: u64 = 12;
+    /// `[lparam, buffer*, size]`: GetKeyNameTextW: the units copied (at
+    /// most size - 1, then a terminator); 0 for size 0 or 1 or no name.
+    pub const KEY_NAME: u64 = 13;
 }
 
 /// [`QUERY`] selectors.
