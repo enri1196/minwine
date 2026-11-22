@@ -2187,7 +2187,20 @@ static void family_imm(void) {
 
 // ------------------------------------------------------------ sendinput
 
+/// Keys go out only while one of this process's windows is the
+/// foreground window: where Windows refuses the probe the foreground (its
+/// lock after another process's injected input), Alt+F4 and Enter would
+/// reach the desktop and shut the runner down. The first refusal is
+/// printed; the family's lines then differ and the fixture says so.
+static int si_refused_;
 static UINT send_key(WORD vk, WORD sc, DWORD flags) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid != GetCurrentProcessId()) {
+        if (!si_refused_++)
+            obs_s("sendinput-refused", "", "not-foreground");
+        return 0;
+    }
     INPUT in;
     zero(&in, sizeof in);
     in.type = INPUT_KEYBOARD;

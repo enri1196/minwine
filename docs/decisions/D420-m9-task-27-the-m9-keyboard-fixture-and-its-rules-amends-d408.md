@@ -26,6 +26,14 @@ also failed on message-only windows, which minwine lacks.
   top-level window instead. Posted and sent messages reach it the same way.
   The fallback prints nothing.
 
+- A key goes out through SendInput only while one of the probe's own
+  windows is the foreground window. Otherwise the probe prints
+  `sendinput-refused not-foreground` once and sends nothing. Twice the
+  probe's standalone run after the fixture's lost the runner about 25
+  seconds in (runs 45073109557 and 45074650162). The likely cause: Windows
+  refused the second process the foreground after the first one's injected
+  input, so Alt+F4 and Enter reached the desktop.
+
 The fixture's native run shows that Windows prints r4's lines with these
 changes.
 
