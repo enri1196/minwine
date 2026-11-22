@@ -28,7 +28,9 @@
 // ListBox, ComboBox and a dialog, driven by SendInput), then the code-page
 // children: copies of this program
 // with an external manifest's activeCodePage (none, UTF-8, ja-JP), run as
-// "m9_keyboard_probe.exe cpchild <name>".
+// "m9_keyboard_probe.exe cpchild <name>"; last, toggles (run r4: where a
+// thread's and a new process's Caps Lock and Num Lock bits come from, run
+// as "m9_keyboard_probe.exe tgchild" for the process).
 
 #include "m9probe.h"
 #include <imm.h>
@@ -3298,10 +3300,177 @@ static void family_codepages(void) {
     RemoveDirectoryW(dir);
 }
 
+// ------------------------------------------------------------ toggles (run r4)
+
+// Where a thread's Caps Lock and Num Lock toggle bits come from: a thread
+// that existed before the lock keys were pressed elsewhere, a thread and a
+// process started after, and that older thread once it is foreground and
+// once it removes a key message. Both locks are turned off again at the end.
+
+static volatile LONG tg_step_;
+static HWND tg_b_;
+
+static void tg_wait(LONG step) {
+    DWORD end = GetTickCount() + 5000;
+    while (InterlockedCompareExchange(&tg_step_, 0, 0) != step && (int)(end - GetTickCount()) > 0)
+        Sleep(5);
+}
+
+static void tg_locks(const char *a) {
+    head(a, "");
+    dec(GetKeyState(VK_CAPITAL));
+    out(" ");
+    dec(GetKeyState(VK_NUMLOCK));
+    out(" ");
+    dec(GetKeyState(VK_SCROLL));
+    out("\n");
+}
+
+static DWORD WINAPI toggles_b(void *p) {
+    (void)p;
+    tg_b_ = make_w("B", WS_OVERLAPPEDWINDOW);
+    ShowWindow(tg_b_, SW_SHOWNA);
+    pump_w(100);
+    tg_locks("tg-b-initial");
+    InterlockedExchange(&tg_step_, 1);
+    tg_wait(2);
+    tg_locks("tg-b-stale");
+    obs_keys_nonzero("tg-b-stale-state");
+    InterlockedExchange(&tg_step_, 3);
+    tg_wait(4);
+    pump_w(300);
+    obs_s("tg-b-foreground", "", wtag(GetForegroundWindow()));
+    obs_s("tg-b-focus", "", wtag(GetFocus()));
+    tg_locks("tg-b-after-foreground");
+    obs_trace("tg-b-foreground-trace", "");
+    InterlockedExchange(&tg_step_, 5);
+    tg_wait(6);
+    pump_w(300);
+    obs_trace("tg-b-q-trace", "");
+    tg_locks("tg-b-after-q");
+    InterlockedExchange(&tg_step_, 7);
+    tg_wait(8);
+    pump_w(300);
+    obs_trace("tg-b-off-trace", "");
+    tg_locks("tg-b-after-off");
+    DestroyWindow(tg_b_);
+    pump_w(50);
+    InterlockedExchange(&tg_step_, 9);
+    return 0;
+}
+
+static DWORD WINAPI toggles_new(void *p) {
+    (void)p;
+    tg_locks("tg-new-thread");
+    obs_keys_nonzero("tg-new-thread-state");
+    return 0;
+}
+
+/// "m9_keyboard_probe.exe tgchild": a process started with the locks on.
+static void toggles_child(void) {
+    user32_ = LoadLibraryW(L"user32.dll");
+    tg_locks("tg-child");
+    obs_keys_nonzero("tg-child-state");
+    obs_hex("tg-child-async-capital", "", (WORD)GetAsyncKeyState(VK_CAPITAL));
+    ExitProcess(0);
+}
+
+static void tg_child(void) {
+    static WCHAR self[MAX_PATH], cmd[MAX_PATH * 2];
+    GetModuleFileNameW(0, self, MAX_PATH);
+    cmd[0] = 0;
+    wcat(cmd, L"\"");
+    wcat(cmd, self);
+    wcat(cmd, L"\" tgchild");
+    HANDLE so = GetStdHandle(STD_OUTPUT_HANDLE);
+    SetHandleInformation(so, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    STARTUPINFOW si;
+    zero(&si, sizeof si);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = so;
+    si.hStdError = so;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi;
+    zero(&pi, sizeof pi);
+    if (!CreateProcessW(self, cmd, 0, 0, TRUE, 0, 0, 0, &si, &pi)) {
+        obs("tg-child-create-error", "", GetLastError());
+        return;
+    }
+    DWORD wr = WaitForSingleObject(pi.hProcess, 20000);
+    if (wr != WAIT_OBJECT_0)
+        TerminateProcess(pi.hProcess, 1);
+    obs("tg-child-wait", "", wr);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+
+static void family_toggles(void) {
+    tags_reset();
+    register_classes();
+    load_layouts();
+    HKL was = GetKeyboardLayout(0);
+    ActivateKeyboardLayout(lay_h[0], 0);
+    tg_locks("tg-initial");
+    obs_hex("tg-async-capital-initial", "", (WORD)GetAsyncKeyState(VK_CAPITAL));
+    InterlockedExchange(&tg_step_, 0);
+    HANDLE tb = CreateThread(0, 0, toggles_b, 0, 0, 0);
+    tg_wait(1);
+    HWND a = make_w("A", WS_OVERLAPPEDWINDOW);
+    ShowWindow(a, SW_SHOW);
+    RK("tg-setforeground-a", SetForegroundWindow(a));
+    SetFocus(a);
+    pump_w(300);
+    obs_s("tg-foreground", "", wtag(GetForegroundWindow()));
+    tr_clear();
+    trace_mods = 1;
+    // Caps Lock and Num Lock on, through A.
+    tap(VK_CAPITAL, 0x3A, 0);
+    tap(VK_NUMLOCK, 0x45, KEYEVENTF_EXTENDEDKEY);
+    tg_locks("tg-a-before-get");
+    obs_hex("tg-async-capital", "", (WORD)GetAsyncKeyState(VK_CAPITAL));
+    obs_hex("tg-async-numlock", "", (WORD)GetAsyncKeyState(VK_NUMLOCK));
+    pump_w(300);
+    obs_trace("tg-a-on-trace", "");
+    tg_locks("tg-a-after-get");
+    obs_keys_nonzero("tg-a-state");
+    // A thread and a process started now.
+    HANDLE tn = CreateThread(0, 0, toggles_new, 0, 0, 0);
+    WaitForSingleObject(tn, 5000);
+    CloseHandle(tn);
+    tg_child();
+    // The older thread: stale, then foreground, then a key removed.
+    InterlockedExchange(&tg_step_, 2);
+    tg_wait(3);
+    RK("tg-setforeground-b", SetForegroundWindow(tg_b_));
+    InterlockedExchange(&tg_step_, 4);
+    tg_wait(5);
+    tap('Q', 0x10, 0);
+    InterlockedExchange(&tg_step_, 6);
+    tg_wait(7);
+    // Both off again, with B foreground; A is left as it was.
+    tap(VK_CAPITAL, 0x3A, 0);
+    tap(VK_NUMLOCK, 0x45, KEYEVENTF_EXTENDEDKEY);
+    InterlockedExchange(&tg_step_, 8);
+    tg_wait(9);
+    WaitForSingleObject(tb, 5000);
+    CloseHandle(tb);
+    pump_w(100);
+    tg_locks("tg-a-end");
+    obs_hex("tg-async-capital-end", "", (WORD)GetAsyncKeyState(VK_CAPITAL));
+    trace_mods = 0;
+    DestroyWindow(a);
+    ActivateKeyboardLayout(was, 0);
+    pump_w(100);
+    tr_clear();
+}
+
 void entry(void) {
     kernel32_ = GetModuleHandleW(L"kernel32.dll");
     if (arg_at("cpchild"))
         child_main();
+    if (arg_at("tgchild"))
+        toggles_child();
     tr_init();
     user32_ = LoadLibraryW(L"user32.dll");
     imm32_ = LoadLibraryW(L"imm32.dll");
@@ -3317,7 +3486,8 @@ void entry(void) {
     if (fam("layouts", family_layouts) && fam("tables", family_tables) && fam("translate", family_translate) &&
         fam("defproc", family_defproc) && fam("keystate", family_keystate) && fam("accel", family_accel) &&
         fam("imm", family_imm) && fam("sendinput", family_sendinput) && fam("menubar", family_menubar) &&
-        fam("controls", family_controls) && fam("codepages", family_codepages))
+        fam("controls", family_controls) && fam("codepages", family_codepages) &&
+        fam("toggles", family_toggles))
         out("observe done\n");
     ExitProcess(0);
 }
