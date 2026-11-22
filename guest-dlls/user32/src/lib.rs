@@ -532,6 +532,10 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             0
         }
         0x51 => 0,
+        // IME messages (M9 Task 27, D410, D417, r3 `dp-ime*`).
+        0x286 | 0x290 | 0x291 | 0x10F | 0x10D | 0x10E | 0x281 | 0x282 => {
+            keyboard::default_ime(hwnd, message, wparam, lparam, ansi)
+        }
         // Keys and system commands (M9 Task 27, D415).
         0x100 | 0x101 | 0x104 | 0x105 | 0x106 => keyboard::default_key(hwnd, message, wparam, lparam).unwrap_or(0),
         0x112 => keyboard::default_syscommand(hwnd, wparam, lparam)

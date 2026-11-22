@@ -3113,6 +3113,48 @@ user32.dll LoadAcceleratorsA                        implemented   # as LoadAccel
 user32.dll TranslateAcceleratorW                    implemented   # matched against run r3's ta-* lines; the m9_keyboard fixture tests it
 user32.dll TranslateAcceleratorA                    implemented   # as TranslateAcceleratorW; WM_CHAR through the system code page (D408)
 
+# M9 Task 27 (D410, D417): imm32 over input contexts the host keeps. Rules
+# from native runs r2 and r3 of m9_keyboard_probe (imm-*, dp-ime*).
+imm32.dll ImmGetContext                            tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmReleaseContext                        implemented   # TRUE, the last error left alone (r2)
+imm32.dll ImmCreateContext                         tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmDestroyContext                        tested   tests=nt_layer::imm,runtime::dispatch::tests   # a default context is refused (D410)
+imm32.dll ImmAssociateContext                      tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmAssociateContextEx                    tested   tests=nt_layer::imm,runtime::dispatch::tests   # IACE_DEFAULT, IACE_CHILDREN, IACE_IGNORENOCONTEXT (D417)
+imm32.dll ImmGetDefaultIMEWnd                      partial   # no default IME window: NULL (D410's row)
+imm32.dll ImmLockIMC                               tested   tests=nt_layer::imm,runtime::dispatch::tests   # a snapshot the host keeps current while locked (D417); an IME writing into it is unsupported
+imm32.dll ImmUnlockIMC                             tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetIMCLockCount                       tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetCompositionWindow                  tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmSetCompositionWindow                  tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetCandidateWindow                    tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmSetCandidateWindow                    tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetCompositionFontW                   implemented
+imm32.dll ImmSetCompositionFontW                   implemented
+imm32.dll ImmGetCompositionFontA                   implemented   # the face through the system code page (D408)
+imm32.dll ImmSetCompositionFontA                   implemented   # the face through the system code page (D408)
+imm32.dll ImmGetOpenStatus                         tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmSetOpenStatus                         tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetConversionStatus                   tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmSetConversionStatus                   tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmGetStatusWindowPos                    tested   tests=nt_layer::imm,runtime::dispatch::tests
+imm32.dll ImmSetStatusWindowPos                    implemented
+imm32.dll ImmGetCompositionStringW                 partial  tests=nt_layer::imm,runtime::dispatch::tests   # the strings come with the composition slice (D410)
+imm32.dll ImmGetCompositionStringA                 partial   # as ImmGetCompositionStringW, one byte per unit (D417)
+imm32.dll ImmSetCompositionStringW                 partial   # FALSE: setting the composition is not supported (D410's row)
+imm32.dll ImmSetCompositionStringA                 partial   # as ImmSetCompositionStringW
+imm32.dll ImmGetCandidateListW                     partial   # no candidate lists: 0 (D410's row)
+imm32.dll ImmGetCandidateListA                     partial   # as ImmGetCandidateListW
+imm32.dll ImmGetCandidateListCountW                partial   # 0 (D410's row)
+imm32.dll ImmGetCandidateListCountA                partial   # as ImmGetCandidateListCountW
+imm32.dll ImmGetConversionListW                    partial   # 0 (D410's row)
+imm32.dll ImmGetConversionListA                    partial   # 0 (D410's row)
+imm32.dll ImmIsIME                                 tested   tests=nt_layer::imm,runtime::dispatch::tests   # TRUE for a loaded layout (D410)
+imm32.dll ImmGetProperty                           implemented   # r2's version and properties (D410)
+imm32.dll ImmNotifyIME                             partial   # NI_COMPOSITIONSTR's CPS_COMPLETE and CPS_CANCEL accepted; ending a composition comes with the composition slice
+imm32.dll ImmGetIMEFileNameA                       partial   # 0 (D410's row)
+imm32.dll ImmEscapeW                               partial   # 0 (D410's row)
+
 # M9 Task 08 follow-up (D345, D346): the timer rows Task 08 left; rules from native timer probe runs r1-r4.
 ntdll.dll NtQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # TimerBasicInformation only; an unarmed timer's RemainingTime is minus the monotonic clock, Windows' minus its interrupt time (D345)
 ntdll.dll ZwQueryTimer                             partial  tests=conformance:m9_timerqueue,runtime::timers::tests,nt_abi::tests   # (alias of NtQueryTimer) as NtQueryTimer

@@ -27,6 +27,7 @@ impl<H: Host> Runtime<H> {
         match operation {
             op::KEYBOARD => Some(self.keyboard_op(a)),
             op::ACCEL => Some(self.accel_op(a)),
+            op::IMM => Some(self.imm_op(a)),
             _ => None,
         }
     }

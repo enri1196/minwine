@@ -260,7 +260,71 @@ pub const KEYBOARD: u32 = 104;
 /// `[selector, a, b, c]`: accelerator tables ([`accel`] selectors, M9
 /// Task 27, D409, D416).
 pub const ACCEL: u32 = 105;
-pub const LAST: u32 = ACCEL;
+/// `[selector, a, b, c, d]`: input contexts ([`imm`] selectors, M9 Task
+/// 27, D410, D417).
+pub const IMM: u32 = 106;
+pub const LAST: u32 = IMM;
+
+/// [`IMM`] selectors (D410, D417). A context that is not live is
+/// ERROR_INVALID_HANDLE (6) unless said otherwise.
+pub mod imm {
+    /// `[hwnd]`: ImmGetContext: the window's context, 0 for none, NULL or
+    /// the desktop window; a bad window ERROR_INVALID_WINDOW_HANDLE.
+    pub const GET_CONTEXT: u64 = 0;
+    /// ImmCreateContext.
+    pub const CREATE: u64 = 1;
+    /// `[ctx]`: ImmDestroyContext: 1, or 0 with no error for a default
+    /// context; with a lock outstanding, the block to free (> 1).
+    pub const DESTROY: u64 = 2;
+    /// `[hwnd, ctx, mode]`: an association of `ctx` (0: none) with the
+    /// window; mode bit 1 gives the thread's default context instead, bit
+    /// 2 covers the window's descendants too, bit 4 skips windows that
+    /// have no context. The window's previous context.
+    pub const ASSOCIATE: u64 = 3;
+    /// `[ctx]`: the context's window (INPUTCONTEXT.hWnd), refreshed from
+    /// the caller's focus window.
+    pub const WINDOW: u64 = 4;
+    /// `[ctx, block*]`: ImmLockIMC with a fresh 608-byte block: the block
+    /// in use (the INPUTCONTEXT written into it at the first lock).
+    pub const LOCK: u64 = 5;
+    /// `[ctx]`: ImmUnlockIMC: the block to free at the last unlock, else 1;
+    /// 0 with no error for a context not locked.
+    pub const UNLOCK: u64 = 6;
+    /// `[ctx]`: ImmGetIMCLockCount.
+    pub const LOCK_COUNT: u64 = 7;
+    /// `[ctx, form*]`: ImmGetCompositionWindow: 1, or 0 when never set.
+    pub const GET_COMP_FORM: u64 = 8;
+    /// `[ctx, form*]`: ImmSetCompositionWindow. The setters answer bit 0
+    /// for done and bit N for each WM_IME_NOTIFY(N) to send.
+    pub const SET_COMP_FORM: u64 = 9;
+    /// `[ctx, index, form*]`: ImmGetCandidateWindow: 1 for an index of 4
+    /// or more, the buffer untouched; 0 for a form never set.
+    pub const GET_CAND_FORM: u64 = 10;
+    /// `[ctx, form*]`: ImmSetCandidateWindow; 0 for an index of 4 or more.
+    pub const SET_CAND_FORM: u64 = 11;
+    /// `[ctx, logfont*]`: ImmGetCompositionFontW (LOGFONTW).
+    pub const GET_FONT: u64 = 12;
+    /// `[ctx, logfont*]`: ImmSetCompositionFontW.
+    pub const SET_FONT: u64 = 13;
+    /// `[ctx]`: ImmGetOpenStatus.
+    pub const GET_OPEN: u64 = 14;
+    /// `[ctx, open]`: ImmSetOpenStatus.
+    pub const SET_OPEN: u64 = 15;
+    /// `[ctx, conversion*, sentence*]`: ImmGetConversionStatus (either
+    /// pointer may be NULL).
+    pub const GET_CONVERSION: u64 = 16;
+    /// `[ctx, conversion, sentence]`: ImmSetConversionStatus.
+    pub const SET_CONVERSION: u64 = 17;
+    /// `[ctx, point*]`: ImmGetStatusWindowPos: 0 when never set.
+    pub const GET_STATUS: u64 = 18;
+    /// `[ctx, point*]`: ImmSetStatusWindowPos.
+    pub const SET_STATUS: u64 = 19;
+    /// `[ctx, index, buffer*, length]`: ImmGetCompositionStringW in bytes,
+    /// as a sign-extended value: IMM_ERROR_GENERAL (-2) for another index.
+    pub const GET_STRING: u64 = 20;
+    /// `[hkl]`: ImmIsIME: 1 for a loaded layout.
+    pub const IS_IME: u64 = 21;
+}
 
 /// [`ACCEL`] selectors (D409, D416). The ANSI forms convert in user32.
 pub mod accel {

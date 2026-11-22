@@ -304,3 +304,64 @@ pub fn default_syscommand(hwnd: u64, wparam: u64, lparam: u64) -> Option<u64> {
         _ => None,
     }
 }
+
+// ------------------------------------------------------------ IME messages (D410, D417)
+
+const WM_CHAR: u32 = 0x102;
+const WM_IME_COMPOSITION: u32 = 0x10F;
+const WM_IME_CHAR: u32 = 0x286;
+const WM_IME_KEYDOWN: u32 = 0x290;
+const WM_IME_KEYUP: u32 = 0x291;
+const GCS_RESULTSTR: u64 = 0x800;
+
+/// DefWindowProc's IME messages (r3 `dp-ime*`): WM_IME_CHAR, WM_IME_KEYDOWN
+/// and WM_IME_KEYUP post WM_CHAR, WM_KEYDOWN and WM_KEYUP as given, the
+/// last error left alone; WM_IME_COMPOSITION with a result sends
+/// WM_IME_CHAR for each UTF-16 unit of the context's result string; the
+/// composition and context messages set the last error to 0.
+pub fn default_ime(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -> u64 {
+    let post = |m: u32| {
+        if ansi {
+            crate::PostMessageA(hwnd, m, wparam, lparam);
+        } else {
+            crate::PostMessageW(hwnd, m, wparam, lparam);
+        }
+    };
+    match message {
+        WM_IME_CHAR => post(WM_CHAR),
+        WM_IME_KEYDOWN => post(WM_KEYDOWN),
+        WM_IME_KEYUP => post(WM_KEYUP),
+        WM_IME_COMPOSITION if lparam & GCS_RESULTSTR != 0 => {
+            send_result(hwnd);
+            crate::ptr::set_last_error(0);
+        }
+        _ => crate::ptr::set_last_error(0),
+    }
+    0
+}
+
+/// WM_IME_CHAR, lParam 1, for each unit of the window's context's result
+/// string (D410), surrogates one by one.
+fn send_result(hwnd: u64) {
+    use nt_types::window::imm as i;
+    let (ctx, e) = crate::call_e(op::IMM, &[i::GET_CONTEXT, hwnd]);
+    if e != 0 || ctx == 0 {
+        return;
+    }
+    let (size, e) = crate::call_e(op::IMM, &[i::GET_STRING, ctx, GCS_RESULTSTR, 0, 0]);
+    if e != 0 || size as i64 <= 0 {
+        return;
+    }
+    let heap = crate::k::GetProcessHeap();
+    let buf = crate::k::RtlAllocateHeap(heap, 0, size);
+    if buf == 0 {
+        return;
+    }
+    let (n, e) = crate::call_e(op::IMM, &[i::GET_STRING, ctx, GCS_RESULTSTR, buf, size]);
+    if e == 0 {
+        for k in 0..n.min(size) / 2 {
+            SendMessageW(hwnd, WM_IME_CHAR, u64::from(crate::ptr::read_u16(buf + 2 * k)), 1);
+        }
+    }
+    crate::k::RtlFreeHeap(heap, 0, buf);
+}

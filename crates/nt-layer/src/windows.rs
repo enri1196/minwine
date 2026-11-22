@@ -1784,6 +1784,8 @@ pub struct Desktop {
     pub menus: crate::menus::Menus,
     /// Accelerator tables (M9 Task 27, D409, D416).
     pub accels: crate::accels::Accels,
+    /// Input contexts (M9 Task 27, D410, D417).
+    pub imm: crate::imm::Imm,
     /// Monitors, DPI awareness and display modes (M9 Task 25).
     pub display: DisplayState,
 }

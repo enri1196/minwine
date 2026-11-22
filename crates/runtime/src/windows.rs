@@ -279,6 +279,7 @@ impl<H: Host> Runtime<H> {
         ui.queues.end_thread(ctx.tid, now);
         ui.input.end_thread(ctx.tid);
         ui.keys.end_thread(ctx.tid);
+        ui.imm.end_thread(ctx.tid);
         ui.clipboard.end_thread(ctx.tid);
         Ok(())
     }
@@ -520,6 +521,7 @@ impl<H: Host> Runtime<H> {
             // A top-level window's menu bar and system menu go with it (D370).
             let bar = ui.windows.get(h).map_or(0, |w| if w.style & 0x4000_0000 == 0 { w.menu } else { 0 });
             ui.menus.window_gone(h, bar);
+            ui.imm.window_gone(h);
             let _ = ui.windows.release(h);
             let Desktop { windows, input, .. } = &mut *ui;
             input.forget(windows, h);

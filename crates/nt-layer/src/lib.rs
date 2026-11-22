@@ -1785,6 +1785,7 @@ pub mod accels;
 pub mod clipboard;
 pub mod cursors;
 pub mod focus;
+pub mod imm;
 pub mod keys;
 pub mod menus;
 pub mod messages;

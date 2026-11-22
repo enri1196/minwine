@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D417
 - **Superseded by:** —
 
 **Decision.** A new guest DLL, `imm32.dll`, gives the IMM functions over

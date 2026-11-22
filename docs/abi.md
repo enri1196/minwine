@@ -487,6 +487,7 @@ each DLL's `build.rs`.
 | gdi32.dll (M9 Task 24) | `0x3FF8_0F00_0000` |
 | shcore.dll (M9 Task 25) | `0x3FF8_1000_0000` |
 | comctl32.dll (M9 Task 26, D372) | `0x3FF8_1100_0000` |
+| imm32.dll (M9 Task 27, D410) | `0x3FF8_1200_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -2488,3 +2489,50 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
 - The ANSI forms convert in user32 through code page 1252 (D408): the key
   of each entry without FVIRTKEY. TranslateAccelerator matches, looks up
   the menus and sends its messages in user32 (D416).
+
+## M9 input contexts and imm32 (D410, D417)
+
+- `imm32.dll` is a guest DLL at `0x3FF8_1200_0000`. It imports from
+  ntdll, kernelbase and user32 (SendMessageW, GetFocus, IsChild), and
+  reaches the host through the window bridge.
+- **op::IMM** (106), `[selector, ...]`: input contexts, kept by the host
+  (one default context per thread, and the contexts ImmCreateContext
+  makes). A context that is not live is ERROR_INVALID_HANDLE (6);
+  another selector is ERROR_INVALID_PARAMETER (87).
+  - `GET_CONTEXT` (0) `[hwnd]`: the window's context; 0 for none, NULL
+    or the desktop window; ERROR_INVALID_WINDOW_HANDLE (1400) for a bad
+    window.
+  - `CREATE` (1); `DESTROY` (2) `[ctx]`: 1; 0 with no error for a
+    default context; the locked block to free when one is outstanding.
+  - `ASSOCIATE` (3) `[hwnd, ctx, mode]`: mode bit 1 the thread's default
+    context, bit 2 the window's descendants too, bit 4 skip windows with
+    no context; the window's previous context. imm32 sends the focus
+    window WM_IME_SETCONTEXT(0) and (1) when the call covers it.
+  - `WINDOW` (4) `[ctx]`: INPUTCONTEXT.hWnd, refreshed from the
+    caller's focus window when that window uses the context.
+  - `LOCK` (5) `[ctx, block*]`: imm32 offers a fresh 608-byte block; the
+    answer is the block in use. At the first lock the host writes the
+    x64 INPUTCONTEXT (352 bytes) and four 64-byte sub-blocks the HIMCC
+    fields point to; while locked it rewrites the INPUTCONTEXT at every
+    change. `UNLOCK` (6) `[ctx]`: the block to free at the last unlock,
+    else 1; 0 for a context not locked. `LOCK_COUNT` (7) `[ctx]`.
+  - `GET_COMP_FORM` (8) / `SET_COMP_FORM` (9) `[ctx, COMPOSITIONFORM*]`,
+    `GET_CAND_FORM` (10) `[ctx, index, CANDIDATEFORM*]` /
+    `SET_CAND_FORM` (11) `[ctx, CANDIDATEFORM*]`, `GET_FONT` (12) /
+    `SET_FONT` (13) `[ctx, LOGFONTW*]`, `GET_OPEN` (14) `[ctx]` /
+    `SET_OPEN` (15) `[ctx, open]`, `GET_CONVERSION` (16) `[ctx, conv*,
+    sentence*]` / `SET_CONVERSION` (17) `[ctx, conv, sentence]`,
+    `GET_STATUS` (18) / `SET_STATUS` (19) `[ctx, POINT*]`. A getter
+    answers 0 for a value never set. A setter answers bit 0 for done
+    and bit N for each WM_IME_NOTIFY(N) imm32 sends to the context's
+    window (6 to 0xC). A candidate index of 4 or more is refused by
+    the setter (0) and answered 1 by the getter, the buffer untouched.
+  - `GET_STRING` (20) `[ctx, index, buffer*, length]`:
+    ImmGetCompositionStringW in bytes (GCS_CURSORPOS and GCS_DELTASTART
+    their value); IMM_ERROR_GENERAL (-2, sign-extended) for another
+    index. The A form converts each unit to one byte of code page 1252
+    in imm32 (D408).
+  - `IS_IME` (21) `[hkl]`: 1 for a loaded layout.
+- **DefWindowProc**: WM_IME_CHAR, WM_IME_KEYDOWN and WM_IME_KEYUP post
+  WM_CHAR, WM_KEYDOWN and WM_KEYUP; WM_IME_COMPOSITION with GCS_RESULTSTR
+  sends WM_IME_CHAR for each unit of the context's result string (D417).

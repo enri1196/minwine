@@ -447,6 +447,91 @@ fn task_27_accelerator_operations() {
     assert_eq!(win(&t, op::ACCEL, &[ac::LOAD, buf + 0x100, 0]), (0, 1812));
     assert_eq!(win(&t, op::ACCEL, &[99]), (0, 87));
 }
+/// A live window of the test thread, made directly in the table.
+fn live_window(t: &T, name: &str) -> u64 {
+    let mut ui = lock(&t.rt.windows);
+    let class = nt_layer::windows::Class {
+        pid: t.rt.ctx.pid,
+        instance: 1,
+        name: name.into(),
+        proc: 1,
+        style: 0,
+        class_extra: Vec::new(),
+        window_extra: 0,
+        icon: 0,
+        cursor: 0,
+        brush: 0,
+        menu: 0,
+        small_icon: 0,
+        live: 0,
+        unicode: true,
+        system: false,
+    };
+    let atom = ui.windows.register(class).unwrap();
+    let h = ui.windows.reserve(atom, t.rt.ctx, 0, 0, 0, 10, 10).unwrap();
+    ui.windows.get_mut(h).unwrap().phase = nt_layer::windows::Phase::Live;
+    h
+}
+
+/// Operation 106 (D410, D417): run r2's `imm-*` answers through the bridge;
+/// imm32 sends the messages.
+#[test]
+fn task_27_input_context_operations() {
+    use nt_types::window::imm as im;
+    let t = T::new("window-task27-imm");
+    let (buf, block) = (t.page + 0x3000, t.page + 0x3400);
+    let a = live_window(&t, "ima");
+    let b = live_window(&t, "imb");
+    assert_eq!(win(&t, op::IMM, &[im::GET_CONTEXT, 0]), (0, 0), "r2 imm-getcontext-null");
+    assert_eq!(win(&t, op::IMM, &[im::GET_CONTEXT, 0x1234_5678]), (0, 1400), "r2 imm-getcontext-bad");
+    let (c, e) = win(&t, op::IMM, &[im::GET_CONTEXT, a]);
+    assert!(c != 0 && e == 0);
+    assert_eq!(win(&t, op::IMM, &[im::GET_CONTEXT, b]), (c, 0), "r2 imm-getcontext-b same");
+    // The initial INPUTCONTEXT (r2 imm-ictx), locked twice into one block.
+    assert_eq!(win(&t, op::IMM, &[im::LOCK, c, block]), (block, 0));
+    assert_eq!(win(&t, op::IMM, &[im::LOCK, c, buf]), (block, 0), "the first lock's block");
+    assert_eq!(win(&t, op::IMM, &[im::LOCK_COUNT, c]), (2, 0));
+    let d = |at: u64| t.mem.read_u32(block + at).unwrap();
+    assert_eq!((d(8), d(28), d(32), d(36), d(156), d(336)), (0, 1, 8, 16, u32::MAX, 0xA));
+    // A change while locked is written into the block (D417).
+    assert_eq!(win(&t, op::IMM, &[im::SET_CONVERSION, c, 9, 8]), (1 | 1 << 6, 0), "r2 imm-conv-set-trace");
+    assert_eq!(d(28), 9);
+    assert_eq!(win(&t, op::IMM, &[im::UNLOCK, c]), (1, 0));
+    assert_eq!(win(&t, op::IMM, &[im::UNLOCK, c]), (block, 0), "the block to free");
+    assert_eq!(win(&t, op::IMM, &[im::UNLOCK, c]), (0, 0), "not locked");
+    // Forms: unset, then kept as given.
+    assert_eq!(win(&t, op::IMM, &[im::GET_COMP_FORM, c, buf]), (0, 0), "r2 imm-compwin-get-initial");
+    t.mem.write(buf, &[0x34, 0x12, 0, 0, 10, 0, 0, 0, 20, 0, 0, 0]).unwrap();
+    assert_eq!(win(&t, op::IMM, &[im::SET_COMP_FORM, c, buf]), (1 | 1 << 0xB, 0));
+    assert_eq!(win(&t, op::IMM, &[im::GET_COMP_FORM, c, buf + 0x100]), (1, 0));
+    assert_eq!(t.mem.read_u32(buf + 0x100).unwrap(), 0x1234, "r2 imm-compwin-after-bad-style");
+    t.mem.write(buf, &[4, 0, 0, 0]).unwrap();
+    assert_eq!(win(&t, op::IMM, &[im::SET_CAND_FORM, c, buf]), (0, 0), "r2 imm-candwin-set-4");
+    assert_eq!(win(&t, op::IMM, &[im::GET_CAND_FORM, c, 4, buf]), (1, 0), "r2 imm-candwin-get-4");
+    assert_eq!(win(&t, op::IMM, &[im::GET_CAND_FORM, c, 1, buf]), (0, 0), "r2 imm-candwin-get-1-unset");
+    assert_eq!(win(&t, op::IMM, &[im::GET_STATUS, c, buf]), (0, 0), "r2 imm-status-get");
+    assert_eq!(win(&t, op::IMM, &[im::SET_OPEN, c, 1]), (1 | 1 << 8, 0));
+    assert_eq!(win(&t, op::IMM, &[im::SET_OPEN, c, 1]), (1, 0), "unchanged: no notification");
+    // Strings with no composition (r2 imm-compstr-*).
+    assert_eq!(win(&t, op::IMM, &[im::GET_STRING, c, 0x8, 0, 0]), (0, 0));
+    assert_eq!(win(&t, op::IMM, &[im::GET_STRING, c, 0x12345, buf, 64]), ((-2i64) as u64, 0));
+    assert_eq!(win(&t, op::IMM, &[im::GET_STRING, 0, 0x8, buf, 64]), (0, 6));
+    // Associations (r2 imm-associate-*).
+    let (n, _) = win(&t, op::IMM, &[im::CREATE]);
+    assert_eq!(win(&t, op::IMM, &[im::ASSOCIATE, a, n, 0]), (c, 0), "r2 imm-associate-old default");
+    assert_eq!(win(&t, op::IMM, &[im::GET_CONTEXT, a]), (n, 0));
+    assert_eq!(win(&t, op::IMM, &[im::ASSOCIATE, a, 0, 0]), (n, 0));
+    assert_eq!(win(&t, op::IMM, &[im::GET_CONTEXT, a]), (0, 0), "r2 imm-associate-null-get zero");
+    assert_eq!(win(&t, op::IMM, &[im::ASSOCIATE, a, 0, 1]), (0, 0), "IACE_DEFAULT");
+    assert_eq!(win(&t, op::IMM, &[im::GET_CONTEXT, a]), (c, 0));
+    assert_eq!(win(&t, op::IMM, &[im::ASSOCIATE, 0x1234_5678, n, 0]), (0, 1400));
+    assert_eq!(win(&t, op::IMM, &[im::ASSOCIATE, a, 0x1234_5678, 0]), (0, 6));
+    assert_eq!(win(&t, op::IMM, &[im::DESTROY, n]), (1, 0));
+    assert_eq!(win(&t, op::IMM, &[im::DESTROY, n]), (0, 6), "r2 imm-destroy-again");
+    assert_eq!(win(&t, op::IMM, &[im::DESTROY, c]), (0, 0), "r2 imm-destroy-default");
+    assert_eq!(win(&t, op::IMM, &[99]), (0, 87));
+}
+
 /// Operation 104's layout and character selectors and TranslateMessage's
 /// checks (D407, D414): the answers of run r2 under US, US-International
 /// and Italian.
