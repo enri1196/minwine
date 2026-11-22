@@ -23,7 +23,10 @@
 // VkKeyScanEx, GetKeyNameText), translate (TranslateMessage on built
 // messages), defproc (DefWindowProc's keyboard and IME messages), keystate,
 // accel, imm, sendinput (whether SendInput reaches a window here, and if so
-// the real messages), then the code-page children: copies of this program
+// the real messages), menubar and controls (run r3, D411: the menu bar's
+// keyboard loop, popup mnemonics by character, and real keys in the Edit,
+// ListBox, ComboBox and a dialog, driven by SendInput), then the code-page
+// children: copies of this program
 // with an external manifest's activeCodePage (none, UTF-8, ja-JP), run as
 // "m9_keyboard_probe.exe cpchild <name>".
 
@@ -246,12 +249,12 @@ static HINSTANCE inst;
 
 // ------------------------------------------------------------ window tags
 
-static HWND tag_h[8];
-static const char *tag_n[8];
+static HWND tag_h[16];
+static const char *tag_n[16];
 static HWND ime_wnd;
 
 static void tag_set(HWND h, const char *n) {
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 16; i++)
         if (!tag_h[i] || tag_h[i] == h) {
             tag_h[i] = h;
             tag_n[i] = n;
@@ -259,19 +262,44 @@ static void tag_set(HWND h, const char *n) {
         }
 }
 static void tags_reset(void) {
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 16; i++)
         tag_h[i] = 0;
     ime_wnd = 0;
 }
 static const char *wtag(HWND h) {
     if (!h)
         return "0";
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 16; i++)
         if (tag_h[i] == h)
             return tag_n[i];
     if (ime_wnd && h == ime_wnd)
         return "ime";
     return "x";
+}
+
+// ------------------------------------------------------------ menu tags
+
+static HMENU mtag_h[8];
+static const char *mtag_n[8];
+static void mtag_set(HMENU m, const char *n) {
+    for (int i = 0; i < 8; i++)
+        if (!mtag_h[i] || mtag_h[i] == m) {
+            mtag_h[i] = m;
+            mtag_n[i] = n;
+            return;
+        }
+}
+static void mtags_reset(void) {
+    for (int i = 0; i < 8; i++)
+        mtag_h[i] = 0;
+}
+static const char *mtag(HMENU m) {
+    if (!m)
+        return "0";
+    for (int i = 0; i < 8; i++)
+        if (mtag_h[i] == m)
+            return mtag_n[i];
+    return "m";
 }
 
 // ------------------------------------------------------------ trace
@@ -321,7 +349,7 @@ static void trace_msg(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_IME_CHAR: n = "imechar"; break;
     case WM_IME_KEYDOWN: n = "imekd"; break;
     case WM_IME_KEYUP: n = "imeku"; break;
-    case WM_IME_REQUEST: n = "imereq"; break;
+    case WM_IME_REQUEST: n = "imereq"; lptag = 3; break;
     case WM_IME_SELECT: n = "imesel"; break;
     case WM_IME_CONTROL: n = "imectl"; break;
     case WM_IME_COMPOSITIONFULL: n = "imefull"; break;
@@ -329,11 +357,15 @@ static void trace_msg(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_INPUTLANGCHANGEREQUEST: n = "ilcreq"; break;
     case WM_SYSCOMMAND: n = "syscmd"; break;
     case WM_COMMAND: n = "cmd"; lptag = 1; break;
-    case WM_INITMENU: n = "initmenu"; args = 0; break;
-    case WM_INITMENUPOPUP: n = "initmenupopup"; args = 0; break;
-    case WM_MENUCHAR: n = "menuchar"; break;
-    case WM_MENUSELECT: n = "menuselect"; break;
+    case WM_INITMENU: n = "initmenu"; args = 5; break;
+    case WM_INITMENUPOPUP: n = "initmenupopup"; args = 6; break;
+    case WM_UNINITMENUPOPUP: n = "uninitpopup"; args = 5; break;
+    case WM_MENUCHAR: n = "menuchar"; args = 7; break;
+    case WM_MENUSELECT: n = "menuselect"; args = 8; break;
     case WM_ENTERMENULOOP: n = "entermenuloop"; break;
+    case WM_EXITMENULOOP: n = "exitmenuloop"; break;
+    case WM_CAPTURECHANGED: n = "capchg"; args = 9; break;
+    case WM_CANCELMODE: n = "cancelmode"; args = 0; break;
     case WM_CONTEXTMENU: n = "ctxmenu"; lptag = 2; break;
     case WM_HELP: n = "help"; args = 0; break;
     case 0x4D: n = "keyf1"; break;
@@ -366,6 +398,8 @@ static void trace_msg(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         tb_s(",");
         if (lptag == 1)
             tb_s(wtag((HWND)lp));
+        else if (lptag == 3)
+            tb_s(lp ? "ptr" : "0");
         else if (lptag == 2)
             tb_x((unsigned long long)lp & 0xffffffff);
         else
@@ -377,6 +411,33 @@ static void trace_msg(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         tb_s(":");
         tb_n(LOWORD(wp));
         tb_s(",");
+        tb_s(wtag((HWND)lp));
+    } else if (args == 5) {
+        tb_s(":");
+        tb_s(mtag((HMENU)wp));
+    } else if (args == 6) {
+        tb_s(":");
+        tb_s(mtag((HMENU)wp));
+        tb_s(",");
+        tb_n(LOWORD(lp));
+        tb_s(",");
+        tb_n(HIWORD(lp));
+    } else if (args == 7) {
+        tb_s(":");
+        tb_x(LOWORD(wp));
+        tb_s(",");
+        tb_x(HIWORD(wp));
+        tb_s(",");
+        tb_s(mtag((HMENU)lp));
+    } else if (args == 8) {
+        tb_s(":");
+        tb_x(LOWORD(wp));
+        tb_s(",");
+        tb_x(HIWORD(wp));
+        tb_s(",");
+        tb_s(mtag((HMENU)lp));
+    } else if (args == 9) {
+        tb_s(":");
         tb_s(wtag((HWND)lp));
     }
     if (key && trace_mods) {
@@ -2339,6 +2400,648 @@ static void family_sendinput(void) {
     tr_clear();
 }
 
+// ------------------------------------------------------------ menubar (r3, D411)
+
+static LRESULT CALLBACK proc_m(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    trace_msg(h, m, wp, lp);
+    if (m == WM_SYSCOMMAND) {
+        UINT sc = (UINT)(wp & 0xFFF0);
+        // Close, Move and Size would end or hold the run: traced only.
+        if (sc == SC_CLOSE || sc == SC_MOVE || sc == SC_SIZE)
+            return 0;
+    }
+    if (m == WM_ENTERIDLE)
+        return 0;
+    return DefWindowProcW(h, m, wp, lp);
+}
+
+typedef struct {
+    WORD vk, sc;
+    DWORD flags;
+} keyev_t;
+#define KDN(vk, sc) {vk, sc, 0}
+#define KUP(vk, sc) {vk, sc, KEYEVENTF_KEYUP}
+#define XDN(vk, sc) {vk, sc, KEYEVENTF_EXTENDEDKEY}
+#define XUP(vk, sc) {vk, sc, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP}
+#define TAPK(vk, sc) KDN(vk, sc), KUP(vk, sc)
+#define TAPX(vk, sc) XDN(vk, sc), XUP(vk, sc)
+
+static const keyev_t *seq_;
+static unsigned nseq_;
+static DWORD seq_tid_;
+static volatile LONG seq_menu_left_;
+
+static int in_menu(DWORD tid) {
+    GUITHREADINFO g;
+    zero(&g, sizeof g);
+    g.cbSize = sizeof g;
+    if (!UF(GetGUIThreadInfo)(tid, &g))
+        return 0;
+    return (g.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE)) != 0;
+}
+
+/// Send the sequence from another thread (a menu loop holds the window's
+/// thread), then end a menu left open with Escape and say so.
+static DWORD WINAPI seq_sender(void *p) {
+    (void)p;
+    Sleep(200);
+    for (unsigned i = 0; i < nseq_; i++) {
+        send_key(seq_[i].vk, seq_[i].sc, seq_[i].flags);
+        Sleep(90);
+    }
+    Sleep(250);
+    LONG left = 0;
+    for (int i = 0; i < 4 && in_menu(seq_tid_); i++) {
+        left = 1;
+        tap(VK_ESCAPE, 0x01, 0);
+        Sleep(150);
+    }
+    InterlockedExchange(&seq_menu_left_, left);
+    return 0;
+}
+
+static void run_seq(const keyev_t *seq, unsigned n) {
+    seq_ = seq;
+    nseq_ = n;
+    seq_tid_ = GetCurrentThreadId();
+    InterlockedExchange(&seq_menu_left_, 0);
+    HANDLE th = CreateThread(0, 0, seq_sender, 0, 0, 0);
+    while (WaitForSingleObject(th, 0) != WAIT_OBJECT_0)
+        pump_w(50);
+    pump_w(200);
+    CloseHandle(th);
+}
+
+static void mb_case(const char *name, const keyev_t *seq, unsigned n) {
+    tr_clear();
+    run_seq(seq, n);
+    head("mb", name);
+    out("left-open=");
+    dec(InterlockedCompareExchange(&seq_menu_left_, 0, 0));
+    out(" ");
+    EnterCriticalSection(&tlock_);
+    if (!tlen_)
+        out("-");
+    out_n(tbuf_, tlen_);
+    tlen_ = 0;
+    LeaveCriticalSection(&tlock_);
+    out("\n");
+}
+#define MB(name, ...)                                                                                                  \
+    do {                                                                                                               \
+        static const keyev_t s_[] = {__VA_ARGS__};                                                                     \
+        mb_case(name, s_, sizeof s_ / sizeof s_[0]);                                                                   \
+    } while (0)
+
+static UINT_PTR pm_result_;
+static HMENU pm_menu_;
+static HWND pm_owner_;
+static void pm_case(const char *name, const keyev_t *seq, unsigned n) {
+    tr_clear();
+    seq_ = seq;
+    nseq_ = n;
+    seq_tid_ = GetCurrentThreadId();
+    InterlockedExchange(&seq_menu_left_, 0);
+    HANDLE th = CreateThread(0, 0, seq_sender, 0, 0, 0);
+    SetLastError(0);
+    pm_result_ = (UINT_PTR)UF(TrackPopupMenu)(pm_menu_, TPM_RETURNCMD | TPM_NONOTIFY, 100, 100, 0, pm_owner_, 0);
+    DWORD e = GetLastError();
+    WaitForSingleObject(th, 10000);
+    CloseHandle(th);
+    pump_w(100);
+    head("pm", name);
+    dec((long long)pm_result_);
+    out(" ");
+    dec(e);
+    out(" left-open=");
+    dec(InterlockedCompareExchange(&seq_menu_left_, 0, 0));
+    out("\n");
+    tr_clear();
+}
+#define PM(name, ...)                                                                                                  \
+    do {                                                                                                               \
+        static const keyev_t s_[] = {__VA_ARGS__};                                                                     \
+        pm_case(name, s_, sizeof s_ / sizeof s_[0]);                                                                   \
+    } while (0)
+
+static int mb_registered_;
+static HWND make_m(const char *tag) {
+    if (!mb_registered_) {
+        mb_registered_ = 1;
+        WNDCLASSEXW wc;
+        zero(&wc, sizeof wc);
+        wc.cbSize = sizeof wc;
+        wc.lpfnWndProc = proc_m;
+        wc.hInstance = inst;
+        wc.lpszClassName = L"M9KbM";
+        RegisterClassExW(&wc);
+    }
+    HWND h = CreateWindowExW(0, L"M9KbM", L"m9 keyboard probe", WS_OVERLAPPEDWINDOW, 60, 60, 400, 260, 0, 0, inst, 0);
+    tag_set(h, tag);
+    return h;
+}
+
+static void family_menubar(void) {
+    tags_reset();
+    mtags_reset();
+    register_classes();
+    load_layouts();
+    HKL was = GetKeyboardLayout(0);
+    ActivateKeyboardLayout(lay_h[0], 0);
+    ks_apply(0);
+    HWND a = make_m("A");
+    HMENU bar = CreateMenu();
+    HMENU file = CreatePopupMenu();
+    HMENU edit = CreatePopupMenu();
+    AppendMenuW(file, MF_STRING, 100, L"&Open");
+    AppendMenuW(file, MF_STRING, 101, L"&Save");
+    AppendMenuW(file, MF_SEPARATOR, 0, 0);
+    AppendMenuW(file, MF_STRING, 102, L"E&xit");
+    AppendMenuW(edit, MF_STRING, 110, L"&Copy");
+    AppendMenuW(edit, MF_STRING | MF_GRAYED, 111, L"&Paste");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)file, L"&File");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)edit, L"&Edit");
+    AppendMenuW(bar, MF_STRING, 120, L"&Help");
+    SetMenu(a, bar);
+    mtag_set(bar, "bar");
+    mtag_set(file, "file");
+    mtag_set(edit, "edit");
+    mtag_set(UF(GetSystemMenu)(a, FALSE), "sys");
+    ShowWindow(a, SW_SHOW);
+    obs("mb-setforeground", "", SetForegroundWindow(a));
+    SetFocus(a);
+    pump_w(300);
+    obs_s("mb-foreground", "", wtag(GetForegroundWindow()));
+    tr_clear();
+    MB("f10-esc", TAPK(VK_F10, 0x44), TAPK(VK_ESCAPE, 0x01));
+    MB("f10-esc-esc", TAPK(VK_F10, 0x44), TAPK(VK_ESCAPE, 0x01), TAPK(VK_ESCAPE, 0x01));
+    MB("f10-right-right-esc", TAPK(VK_F10, 0x44), TAPX(VK_RIGHT, 0x4D), TAPX(VK_RIGHT, 0x4D), TAPK(VK_ESCAPE, 0x01));
+    MB("f10-left-esc", TAPK(VK_F10, 0x44), TAPX(VK_LEFT, 0x4B), TAPK(VK_ESCAPE, 0x01), TAPK(VK_ESCAPE, 0x01));
+    MB("f10-down-down-enter", TAPK(VK_F10, 0x44), TAPX(VK_DOWN, 0x50), TAPX(VK_DOWN, 0x50), TAPK(VK_RETURN, 0x1C));
+    MB("f10-enter-enter", TAPK(VK_F10, 0x44), TAPK(VK_RETURN, 0x1C), TAPK(VK_RETURN, 0x1C));
+    MB("f10-right-down-enter-disabled", TAPK(VK_F10, 0x44), TAPX(VK_RIGHT, 0x4D), TAPX(VK_DOWN, 0x50),
+       TAPX(VK_DOWN, 0x50), TAPK(VK_RETURN, 0x1C));
+    MB("f10-e-c", TAPK(VK_F10, 0x44), TAPK('E', 0x12), TAPK('C', 0x2E));
+    MB("f10-h", TAPK(VK_F10, 0x44), TAPK('H', 0x23));
+    MB("f10-q", TAPK(VK_F10, 0x44), TAPK('Q', 0x10), TAPK(VK_ESCAPE, 0x01));
+    MB("f10-alt", TAPK(VK_F10, 0x44), TAPK(VK_MENU, 0x38));
+    MB("f10-f10", TAPK(VK_F10, 0x44), TAPK(VK_F10, 0x44));
+    MB("alt-esc", TAPK(VK_MENU, 0x38), TAPK(VK_ESCAPE, 0x01));
+    MB("alt-down-esc-esc", TAPK(VK_MENU, 0x38), TAPX(VK_DOWN, 0x50), TAPK(VK_ESCAPE, 0x01), TAPK(VK_ESCAPE, 0x01));
+    MB("alt-f-esc-esc", KDN(VK_MENU, 0x38), TAPK('F', 0x21), KUP(VK_MENU, 0x38), TAPK(VK_ESCAPE, 0x01),
+       TAPK(VK_ESCAPE, 0x01));
+    MB("alt-f-s", KDN(VK_MENU, 0x38), TAPK('F', 0x21), KUP(VK_MENU, 0x38), TAPK('S', 0x1F));
+    MB("alt-f-x", KDN(VK_MENU, 0x38), TAPK('F', 0x21), KUP(VK_MENU, 0x38), TAPK('X', 0x2D));
+    MB("alt-f-right-esc", KDN(VK_MENU, 0x38), TAPK('F', 0x21), KUP(VK_MENU, 0x38), TAPX(VK_RIGHT, 0x4D),
+       TAPK(VK_ESCAPE, 0x01), TAPK(VK_ESCAPE, 0x01));
+    MB("alt-h", KDN(VK_MENU, 0x38), TAPK('H', 0x23), KUP(VK_MENU, 0x38));
+    MB("alt-q", KDN(VK_MENU, 0x38), TAPK('Q', 0x10), KUP(VK_MENU, 0x38));
+    MB("alt-space-esc", KDN(VK_MENU, 0x38), TAPK(VK_SPACE, 0x39), KUP(VK_MENU, 0x38), TAPK(VK_ESCAPE, 0x01));
+    MB("alt-f-alt", KDN(VK_MENU, 0x38), TAPK('F', 0x21), KUP(VK_MENU, 0x38), TAPK(VK_MENU, 0x38));
+    MB("shift-f10", KDN(VK_SHIFT, 0x2A), TAPK(VK_F10, 0x44), KUP(VK_SHIFT, 0x2A));
+    // A window without a menu bar.
+    SetMenu(a, 0);
+    pump_w(100);
+    tr_clear();
+    MB("nobar-alt-esc", TAPK(VK_MENU, 0x38), TAPK(VK_ESCAPE, 0x01));
+    MB("nobar-f10-esc", TAPK(VK_F10, 0x44), TAPK(VK_ESCAPE, 0x01));
+    MB("nobar-alt-space-esc", KDN(VK_MENU, 0x38), TAPK(VK_SPACE, 0x39), KUP(VK_MENU, 0x38), TAPK(VK_ESCAPE, 0x01));
+    MB("nobar-alt-f", KDN(VK_MENU, 0x38), TAPK('F', 0x21), KUP(VK_MENU, 0x38));
+    // TrackPopupMenu: mnemonics by character under the thread's layout.
+    pm_owner_ = a;
+    pm_menu_ = CreatePopupMenu();
+    AppendMenuW(pm_menu_, MF_STRING, 201, L"&Alpha");
+    AppendMenuW(pm_menu_, MF_STRING, 202, L"&;Semi");
+    AppendMenuW(pm_menu_, MF_STRING, 203, L"&\x00e8grave");
+    AppendMenuW(pm_menu_, MF_STRING, 204, L"&1One");
+    AppendMenuW(pm_menu_, MF_STRING, 205, L"&[Bracket");
+    mtag_set(pm_menu_, "pop");
+    PM("us-a", TAPK('A', 0x1E));
+    PM("us-oem1", TAPK(VK_OEM_1, 0x27));
+    PM("us-1", TAPK('1', 0x02));
+    PM("us-shift-a", KDN(VK_SHIFT, 0x2A), TAPK('A', 0x1E), KUP(VK_SHIFT, 0x2A));
+    ActivateKeyboardLayout(lay_h[2], 0);
+    pump_w(100);
+    tr_clear();
+    PM("it-oem1-e8", TAPK(VK_OEM_1, 0x1A));
+    PM("it-altgr-oem1-bracket", XDN(VK_RMENU, 0x38), TAPK(VK_OEM_1, 0x1A), XUP(VK_RMENU, 0x38));
+    PM("it-comma-oem-period-shift", KDN(VK_SHIFT, 0x2A), TAPK(VK_OEM_COMMA, 0x33), KUP(VK_SHIFT, 0x2A));
+    ActivateKeyboardLayout(lay_h[0], 0);
+    pump_w(100);
+    DestroyMenu(pm_menu_);
+    DestroyMenu(bar);
+    DestroyWindow(a);
+    ActivateKeyboardLayout(was, 0);
+    pump_w(100);
+    tr_clear();
+}
+
+// ------------------------------------------------------------ controls (r3, D411)
+
+
+static void cc_state_edit(const char *name, HWND e) {
+    DWORD s = 0, t = 0;
+    SendMessageW(e, EM_GETSEL, (WPARAM)&s, (LPARAM)&t);
+    WCHAR b[96];
+    int n = GetWindowTextW(e, b, 96);
+    head("cc", name);
+    out("sel=");
+    dec(s);
+    out(",");
+    dec(t);
+    out(" text=");
+    put_name(b, n > 0 ? (unsigned)n : 0);
+    out(" ");
+    EnterCriticalSection(&tlock_);
+    if (!tlen_)
+        out("-");
+    out_n(tbuf_, tlen_);
+    tlen_ = 0;
+    LeaveCriticalSection(&tlock_);
+    out("\n");
+}
+
+static void cc_state_list(const char *name, HWND l) {
+    int items[16];
+    int n = (int)SendMessageW(l, LB_GETSELITEMS, 16, (LPARAM)items);
+    head("cc", name);
+    out("sel=");
+    for (int i = 0; i < n && i < 16; i++) {
+        out(i ? "," : "");
+        dec(items[i]);
+    }
+    if (n <= 0)
+        out("-");
+    out(" caret=");
+    dec(SendMessageW(l, LB_GETCARETINDEX, 0, 0));
+    out(" anchor=");
+    dec(SendMessageW(l, LB_GETANCHORINDEX, 0, 0));
+    out(" cur=");
+    dec(SendMessageW(l, LB_GETCURSEL, 0, 0));
+    out(" ");
+    EnterCriticalSection(&tlock_);
+    if (!tlen_)
+        out("-");
+    out_n(tbuf_, tlen_);
+    tlen_ = 0;
+    LeaveCriticalSection(&tlock_);
+    out("\n");
+}
+
+static void cc_state_combo(const char *name, HWND c) {
+    head("cc", name);
+    out("cur=");
+    dec(SendMessageW(c, CB_GETCURSEL, 0, 0));
+    out(" dropped=");
+    dec(SendMessageW(c, CB_GETDROPPEDSTATE, 0, 0));
+    out(" focus=");
+    out(wtag(GetFocus()));
+    out(" ");
+    EnterCriticalSection(&tlock_);
+    if (!tlen_)
+        out("-");
+    out_n(tbuf_, tlen_);
+    tlen_ = 0;
+    LeaveCriticalSection(&tlock_);
+    out("\n");
+}
+
+static void cc_keys(HWND focus, const keyev_t *seq, unsigned n) {
+    if (focus)
+        SetFocus(focus);
+    pump_w(50);
+    tr_clear();
+    for (unsigned i = 0; i < n; i++)
+        send_key(seq[i].vk, seq[i].sc, seq[i].flags);
+    pump_w(250);
+}
+#define CK(focus, ...)                                                                                                 \
+    do {                                                                                                               \
+        static const keyev_t s_[] = {__VA_ARGS__};                                                                     \
+        cc_keys(focus, s_, sizeof s_ / sizeof s_[0]);                                                                  \
+    } while (0)
+
+static void edit_reset(HWND e, const WCHAR *text, int caret) {
+    UF(SetWindowTextW)(e, text);
+    SendMessageW(e, EM_SETSEL, caret, caret);
+}
+
+static void list_fill(HWND l) {
+    static const WCHAR *const items[] = {L"apple", L"banana", L"cherry", L"date", L"elder", L"fig"};
+    for (unsigned i = 0; i < 6; i++)
+        SendMessageW(l, LB_ADDSTRING, 0, (LPARAM)items[i]);
+}
+
+static WORD tpl_[400];
+static unsigned tk2_;
+static void tpl_w(WORD v) {
+    tpl_[tk2_++] = v;
+}
+static void tpl_d(DWORD v) {
+    tpl_w((WORD)v);
+    tpl_w((WORD)(v >> 16));
+}
+static void tpl_s(const WCHAR *s) {
+    while (*s)
+        tpl_w(*s++);
+    tpl_w(0);
+}
+static void tpl_align(void) {
+    if (tk2_ & 1)
+        tpl_w(0);
+}
+static void tpl_item(DWORD style, short x, short y, short cx, short cy, WORD id, WORD cls, const WCHAR *text) {
+    tpl_align();
+    tpl_d(style | WS_CHILD | WS_VISIBLE);
+    tpl_d(0);
+    tpl_w((WORD)x);
+    tpl_w((WORD)y);
+    tpl_w((WORD)cx);
+    tpl_w((WORD)cy);
+    tpl_w(id);
+    tpl_w(0xFFFF);
+    tpl_w(cls);
+    tpl_s(text);
+    tpl_w(0);
+}
+
+static INT_PTR CALLBACK dlg_proc_k(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    trace_msg(h, m, wp, lp);
+    if (m == WM_INITDIALOG)
+        return TRUE;
+    if (m == WM_COMMAND)
+        return TRUE;
+    return FALSE;
+}
+
+static void dlg_state(const char *name, HWND d) {
+    head("cc", name);
+    out("focus=");
+    out(wtag(GetFocus()));
+    out(" gamma=");
+    dec(UF(IsDlgButtonChecked)(d, 403));
+    WCHAR b[32];
+    int n = GetWindowTextW(UF(GetDlgItem)(d, 406), b, 32);
+    out(" edit=");
+    put_name(b, n > 0 ? (unsigned)n : 0);
+    out(" ui=");
+    out(numx(SendMessageW(d, WM_QUERYUISTATE, 0, 0)));
+    out(" ");
+    EnterCriticalSection(&tlock_);
+    if (!tlen_)
+        out("-");
+    out_n(tbuf_, tlen_);
+    tlen_ = 0;
+    LeaveCriticalSection(&tlock_);
+    out("\n");
+}
+
+static HWND dlg_k_;
+/// Keys through a dialog's own loop: IsDialogMessage first.
+static void dlg_keys(const keyev_t *seq, unsigned n) {
+    pump_w(30);
+    tr_clear();
+    for (unsigned i = 0; i < n; i++)
+        send_key(seq[i].vk, seq[i].sc, seq[i].flags);
+    DWORD end = GetTickCount() + 300;
+    MSG m;
+    for (;;) {
+        while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE)) {
+            if (UF(IsDialogMessageW)(dlg_k_, &m))
+                continue;
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        DWORD now = GetTickCount();
+        if ((int)(end - now) <= 0)
+            break;
+        MsgWaitForMultipleObjects(0, 0, FALSE, end - now, QS_ALLINPUT);
+    }
+}
+#define DK(...)                                                                                                        \
+    do {                                                                                                               \
+        static const keyev_t s_[] = {__VA_ARGS__};                                                                     \
+        dlg_keys(s_, sizeof s_ / sizeof s_[0]);                                                                        \
+    } while (0)
+
+static void family_controls(void) {
+    tags_reset();
+    mtags_reset();
+    register_classes();
+    load_layouts();
+    HKL was = GetKeyboardLayout(0);
+    ActivateKeyboardLayout(lay_h[0], 0);
+    ks_apply(0);
+    HWND p = make_w("P", WS_OVERLAPPEDWINDOW);
+    HWND e = CreateWindowExW(0, L"Edit", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 10, 10, 300, 24, p,
+                             (HMENU)301, inst, 0);
+    HWND me = CreateWindowExW(0, L"Edit", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_MULTILINE | ES_AUTOVSCROLL, 10,
+                              40, 300, 70, p, (HMENU)302, inst, 0);
+    HWND l = CreateWindowExW(0, L"ListBox", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | LBS_EXTENDEDSEL | LBS_NOTIFY,
+                             320, 10, 120, 110, p, (HMENU)303, inst, 0);
+    HWND lm = CreateWindowExW(0, L"ListBox", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | LBS_MULTIPLESEL | LBS_NOTIFY,
+                              450, 10, 120, 110, p, (HMENU)304, inst, 0);
+    HWND cb = CreateWindowExW(0, L"ComboBox", L"", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 10, 120, 150,
+                              150, p, (HMENU)305, inst, 0);
+    tag_set(e, "E");
+    tag_set(me, "M");
+    tag_set(l, "L");
+    tag_set(lm, "LM");
+    tag_set(cb, "CB");
+    list_fill(l);
+    list_fill(lm);
+    static const WCHAR *const citems[] = {L"apple", L"banana", L"cherry", L"date", L"elder", L"fig"};
+    for (unsigned i = 0; i < 6; i++)
+        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)citems[i]);
+    SendMessageW(cb, CB_SETCURSEL, 0, 0);
+    ShowWindow(p, SW_SHOW);
+    obs("cc-setforeground", "", SetForegroundWindow(p));
+    pump_w(300);
+    obs_s("cc-foreground", "", wtag(GetForegroundWindow()));
+    // Single-line Edit, "hello world foo" (15 characters).
+    const WCHAR *t1 = L"hello world foo";
+    edit_reset(e, t1, 15);
+    CK(e, KDN(VK_SHIFT, 0x2A), TAPX(VK_LEFT, 0x4B), TAPX(VK_LEFT, 0x4B), TAPX(VK_LEFT, 0x4B), KUP(VK_SHIFT, 0x2A));
+    cc_state_edit("edit-shift-left-3", e);
+    edit_reset(e, t1, 15);
+    CK(e, KDN(VK_CONTROL, 0x1D), TAPX(VK_LEFT, 0x4B), KUP(VK_CONTROL, 0x1D));
+    cc_state_edit("edit-ctrl-left", e);
+    edit_reset(e, t1, 15);
+    CK(e, KDN(VK_CONTROL, 0x1D), KDN(VK_SHIFT, 0x2A), TAPX(VK_LEFT, 0x4B), TAPX(VK_LEFT, 0x4B), KUP(VK_SHIFT, 0x2A),
+       KUP(VK_CONTROL, 0x1D));
+    cc_state_edit("edit-ctrl-shift-left-2", e);
+    edit_reset(e, t1, 0);
+    CK(e, KDN(VK_CONTROL, 0x1D), TAPX(VK_RIGHT, 0x4D), KUP(VK_CONTROL, 0x1D));
+    cc_state_edit("edit-ctrl-right", e);
+    edit_reset(e, t1, 0);
+    CK(e, KDN(VK_SHIFT, 0x2A), TAPX(VK_END, 0x4F), KUP(VK_SHIFT, 0x2A));
+    cc_state_edit("edit-shift-end", e);
+    edit_reset(e, t1, 15);
+    CK(e, KDN(VK_SHIFT, 0x2A), TAPX(VK_HOME, 0x47), KUP(VK_SHIFT, 0x2A));
+    cc_state_edit("edit-shift-home", e);
+    edit_reset(e, t1, 6);
+    CK(e, KDN(VK_SHIFT, 0x2A), TAPX(VK_RIGHT, 0x4D), TAPX(VK_RIGHT, 0x4D), KUP(VK_SHIFT, 0x2A), TAPX(VK_LEFT, 0x4B));
+    cc_state_edit("edit-shift-right-2-then-left", e);
+    edit_reset(e, t1, 6);
+    CK(e, KDN(VK_SHIFT, 0x2A), TAPX(VK_RIGHT, 0x4D), TAPX(VK_RIGHT, 0x4D), KUP(VK_SHIFT, 0x2A), TAPX(VK_RIGHT, 0x4D));
+    cc_state_edit("edit-shift-right-2-then-right", e);
+    edit_reset(e, t1, 15);
+    CK(e, KDN(VK_CONTROL, 0x1D), TAPK('A', 0x1E), KUP(VK_CONTROL, 0x1D));
+    cc_state_edit("edit-ctrl-a", e);
+    edit_reset(e, t1, 15);
+    CK(e, KDN(VK_CONTROL, 0x1D), TAPK(VK_BACK, 0x0E), KUP(VK_CONTROL, 0x1D));
+    cc_state_edit("edit-ctrl-backspace", e);
+    edit_reset(e, t1, 0);
+    CK(e, KDN(VK_CONTROL, 0x1D), TAPX(VK_DELETE, 0x53), KUP(VK_CONTROL, 0x1D));
+    cc_state_edit("edit-ctrl-delete", e);
+    edit_reset(e, t1, 0);
+    CK(e, KDN(VK_SHIFT, 0x2A), TAPX(VK_END, 0x4F), KUP(VK_SHIFT, 0x2A), KDN(VK_SHIFT, 0x2A), TAPX(VK_DELETE, 0x53),
+       KUP(VK_SHIFT, 0x2A));
+    cc_state_edit("edit-shift-delete-cut", e);
+    CK(e, KDN(VK_SHIFT, 0x2A), TAPX(VK_INSERT, 0x52), KUP(VK_SHIFT, 0x2A));
+    cc_state_edit("edit-shift-insert-paste", e);
+    edit_reset(e, t1, 0);
+    CK(e, KDN(VK_SHIFT, 0x2A), TAPX(VK_RIGHT, 0x4D), TAPX(VK_RIGHT, 0x4D), KUP(VK_SHIFT, 0x2A), KDN(VK_CONTROL, 0x1D),
+       TAPX(VK_INSERT, 0x52), KUP(VK_CONTROL, 0x1D), TAPX(VK_END, 0x4F), KDN(VK_CONTROL, 0x1D), TAPK('V', 0x2F),
+       KUP(VK_CONTROL, 0x1D));
+    cc_state_edit("edit-ctrl-insert-copy-ctrl-v", e);
+    edit_reset(e, t1, 15);
+    CK(e, TAPK('X', 0x2D), KDN(VK_CONTROL, 0x1D), TAPK('Z', 0x2C), KUP(VK_CONTROL, 0x1D));
+    cc_state_edit("edit-type-x-ctrl-z", e);
+    // Multi-line Edit.
+    const WCHAR *t2 = L"line one\r\nline two\r\nline three";
+    edit_reset(me, t2, 0);
+    CK(me, KDN(VK_CONTROL, 0x1D), TAPX(VK_END, 0x4F), KUP(VK_CONTROL, 0x1D));
+    cc_state_edit("medit-ctrl-end", me);
+    CK(me, KDN(VK_SHIFT, 0x2A), TAPX(VK_UP, 0x48), KUP(VK_SHIFT, 0x2A));
+    cc_state_edit("medit-then-shift-up", me);
+    CK(me, KDN(VK_CONTROL, 0x1D), KDN(VK_SHIFT, 0x2A), TAPX(VK_HOME, 0x47), KUP(VK_SHIFT, 0x2A), KUP(VK_CONTROL, 0x1D));
+    cc_state_edit("medit-then-ctrl-shift-home", me);
+    edit_reset(me, t2, 0);
+    CK(me, KDN(VK_SHIFT, 0x2A), TAPX(VK_DOWN, 0x50), KUP(VK_SHIFT, 0x2A));
+    cc_state_edit("medit-shift-down", me);
+    edit_reset(me, t2, 0);
+    CK(me, KDN(VK_SHIFT, 0x2A), TAPX(VK_NEXT, 0x51), KUP(VK_SHIFT, 0x2A));
+    cc_state_edit("medit-shift-pgdn", me);
+    edit_reset(me, t2, 4);
+    CK(me, TAPK(VK_RETURN, 0x1C), TAPK(VK_TAB, 0x0F));
+    cc_state_edit("medit-enter-tab", me);
+    // Extended-selection ListBox.
+    CK(l, TAPX(VK_HOME, 0x47));
+    cc_state_list("list-home", l);
+    CK(l, TAPX(VK_DOWN, 0x50));
+    cc_state_list("list-down", l);
+    CK(l, KDN(VK_SHIFT, 0x2A), TAPX(VK_DOWN, 0x50), TAPX(VK_DOWN, 0x50), KUP(VK_SHIFT, 0x2A));
+    cc_state_list("list-shift-down-2", l);
+    CK(l, KDN(VK_CONTROL, 0x1D), TAPX(VK_DOWN, 0x50), KUP(VK_CONTROL, 0x1D));
+    cc_state_list("list-ctrl-down", l);
+    CK(l, KDN(VK_CONTROL, 0x1D), TAPK(VK_SPACE, 0x39), KUP(VK_CONTROL, 0x1D));
+    cc_state_list("list-ctrl-space", l);
+    CK(l, KDN(VK_CONTROL, 0x1D), KDN(VK_SHIFT, 0x2A), TAPX(VK_DOWN, 0x50), KUP(VK_SHIFT, 0x2A), KUP(VK_CONTROL, 0x1D));
+    cc_state_list("list-ctrl-shift-down", l);
+    CK(l, KDN(VK_SHIFT, 0x2A), TAPX(VK_END, 0x4F), KUP(VK_SHIFT, 0x2A));
+    cc_state_list("list-shift-end", l);
+    CK(l, KDN(VK_SHIFT, 0x2A), TAPX(VK_HOME, 0x47), KUP(VK_SHIFT, 0x2A));
+    cc_state_list("list-shift-home", l);
+    CK(l, TAPK('C', 0x2E));
+    cc_state_list("list-type-c", l);
+    CK(l, KDN(VK_SHIFT, 0x2A), TAPK(VK_SPACE, 0x39), KUP(VK_SHIFT, 0x2A));
+    cc_state_list("list-shift-space", l);
+    CK(l, TAPK(VK_SPACE, 0x39));
+    cc_state_list("list-space", l);
+    // Multiple-selection ListBox.
+    CK(lm, TAPX(VK_HOME, 0x47));
+    cc_state_list("mlist-home", lm);
+    CK(lm, TAPK(VK_SPACE, 0x39));
+    cc_state_list("mlist-space", lm);
+    CK(lm, TAPX(VK_DOWN, 0x50), TAPK(VK_SPACE, 0x39));
+    cc_state_list("mlist-down-space", lm);
+    CK(lm, KDN(VK_SHIFT, 0x2A), TAPX(VK_DOWN, 0x50), KUP(VK_SHIFT, 0x2A));
+    cc_state_list("mlist-shift-down", lm);
+    CK(lm, KDN(VK_CONTROL, 0x1D), TAPX(VK_DOWN, 0x50), KUP(VK_CONTROL, 0x1D));
+    cc_state_list("mlist-ctrl-down", lm);
+    CK(lm, TAPK('A', 0x1E));
+    cc_state_list("mlist-type-a", lm);
+    // Drop-down-list ComboBox.
+    CK(cb, KDN(VK_MENU, 0x38), TAPX(VK_DOWN, 0x50), KUP(VK_MENU, 0x38));
+    cc_state_combo("combo-alt-down", cb);
+    CK(cb, KDN(VK_MENU, 0x38), TAPX(VK_UP, 0x48), KUP(VK_MENU, 0x38));
+    cc_state_combo("combo-alt-up", cb);
+    CK(cb, TAPK(VK_F4, 0x3E));
+    cc_state_combo("combo-f4", cb);
+    CK(cb, TAPK(VK_F4, 0x3E));
+    cc_state_combo("combo-f4-again", cb);
+    CK(cb, TAPX(VK_DOWN, 0x50));
+    cc_state_combo("combo-down-closed", cb);
+    CK(cb, TAPK('D', 0x20));
+    cc_state_combo("combo-type-d", cb);
+    CK(cb, KDN(VK_MENU, 0x38), TAPX(VK_DOWN, 0x50), KUP(VK_MENU, 0x38), TAPX(VK_DOWN, 0x50), TAPK(VK_RETURN, 0x1C));
+    cc_state_combo("combo-alt-down-down-enter", cb);
+    CK(cb, KDN(VK_MENU, 0x38), TAPX(VK_DOWN, 0x50), KUP(VK_MENU, 0x38), TAPX(VK_UP, 0x48), TAPK(VK_ESCAPE, 0x01));
+    cc_state_combo("combo-alt-down-up-escape", cb);
+    CK(cb, KDN(VK_MENU, 0x38), TAPX(VK_DOWN, 0x50), KUP(VK_MENU, 0x38), TAPK(VK_TAB, 0x0F));
+    cc_state_combo("combo-alt-down-tab", cb);
+    // A modeless dialog through IsDialogMessage.
+    tk2_ = 0;
+    tpl_d(WS_POPUP | WS_CAPTION | WS_VISIBLE);
+    tpl_d(0);
+    tpl_w(6);
+    tpl_w(20);
+    tpl_w(20);
+    tpl_w(200);
+    tpl_w(100);
+    tpl_w(0);
+    tpl_w(0);
+    tpl_s(L"keys");
+    tpl_item(SS_LEFT, 5, 5, 40, 10, 405, 0x82, L"&Name:");
+    tpl_item(WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 50, 5, 100, 12, 406, 0x81, L"");
+    tpl_item(BS_DEFPUSHBUTTON | WS_TABSTOP, 5, 30, 50, 14, 401, 0x80, L"&Alpha");
+    tpl_item(BS_PUSHBUTTON | WS_TABSTOP, 60, 30, 50, 14, 402, 0x80, L"&Beta");
+    tpl_item(BS_AUTOCHECKBOX | WS_TABSTOP, 115, 30, 60, 14, 403, 0x80, L"&Gamma");
+    tpl_item(BS_PUSHBUTTON | WS_TABSTOP, 5, 60, 50, 14, IDCANCEL, 0x80, L"Cancel");
+    HWND d = UF(CreateDialogIndirectParamW)(inst, (LPCDLGTEMPLATEW)tpl_, p, dlg_proc_k, 0);
+    dlg_k_ = d;
+    tag_set(d, "D");
+    tag_set(UF(GetDlgItem)(d, 406), "Dedit");
+    tag_set(UF(GetDlgItem)(d, 401), "Dalpha");
+    tag_set(UF(GetDlgItem)(d, 402), "Dbeta");
+    tag_set(UF(GetDlgItem)(d, 403), "Dgamma");
+    tag_set(UF(GetDlgItem)(d, IDCANCEL), "Dcancel");
+    obs("cc-dlg-created", "", d != 0);
+    SetForegroundWindow(d);
+    pump_w(300);
+    tr_clear();
+    dlg_state("dlg-initial", d);
+    DK(KDN(VK_MENU, 0x38), TAPK('B', 0x30), KUP(VK_MENU, 0x38));
+    dlg_state("dlg-alt-b", d);
+    DK(TAPK(VK_TAB, 0x0F));
+    dlg_state("dlg-tab", d);
+    DK(KDN(VK_SHIFT, 0x2A), TAPK(VK_TAB, 0x0F), KUP(VK_SHIFT, 0x2A));
+    dlg_state("dlg-shift-tab", d);
+    DK(TAPK('G', 0x22));
+    dlg_state("dlg-g-on-button", d);
+    DK(KDN(VK_MENU, 0x38), TAPK('N', 0x31), KUP(VK_MENU, 0x38));
+    dlg_state("dlg-alt-n", d);
+    DK(TAPK('G', 0x22), TAPK('X', 0x2D));
+    dlg_state("dlg-g-x-in-edit", d);
+    DK(KDN(VK_MENU, 0x38), TAPK('G', 0x22), KUP(VK_MENU, 0x38));
+    dlg_state("dlg-alt-g-from-edit", d);
+    DK(TAPK(VK_MENU, 0x38));
+    dlg_state("dlg-alt-tap", d);
+    DK(TAPK(VK_RETURN, 0x1C));
+    dlg_state("dlg-enter", d);
+    DK(TAPK(VK_ESCAPE, 0x01));
+    dlg_state("dlg-escape", d);
+    DestroyWindow(d);
+    DestroyWindow(p);
+    static const WORD keys[] = {VK_SHIFT, VK_CONTROL, VK_MENU};
+    for (unsigned i = 0; i < 3; i++)
+        send_key(keys[i], 0, KEYEVENTF_KEYUP);
+    ActivateKeyboardLayout(was, 0);
+    pump_w(100);
+    tr_clear();
+}
+
 // ------------------------------------------------------------ code-page children
 
 static const char *child_name_ = "cp";
@@ -2613,7 +3316,8 @@ void entry(void) {
     obs("keyboard-present", "", GetKeyboardType(0) != 0);
     if (fam("layouts", family_layouts) && fam("tables", family_tables) && fam("translate", family_translate) &&
         fam("defproc", family_defproc) && fam("keystate", family_keystate) && fam("accel", family_accel) &&
-        fam("imm", family_imm) && fam("sendinput", family_sendinput) && fam("codepages", family_codepages))
+        fam("imm", family_imm) && fam("sendinput", family_sendinput) && fam("menubar", family_menubar) &&
+        fam("controls", family_controls) && fam("codepages", family_codepages))
         out("observe done\n");
     ExitProcess(0);
 }
