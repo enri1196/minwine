@@ -13,7 +13,8 @@
 // Windows' text services' items
 // (D420): the system thread timers (thr.0x113), registered thread
 // messages (thr.0xc...), IMN_PRIVATE (imenotify:0xf) and WM_IME_REQUEST
-// (imereq:). Lines follow a stated rule instead of an exact match where
+// (imereq:); WM_CONTEXTMENU's wParam, a window handle, is compared as a
+// handle. Lines follow a stated rule instead of an exact match where
 // the value is not minwine's to match:
 // - SKIP: the differences the decisions keep: GetThreadLocale (post-M9),
 //   German's table (D407), DefWindowProc's last error for WM_SYSCHAR
@@ -171,8 +172,20 @@ static unsigned norm(const char *v, unsigned vn, char *b, unsigned cap) {
             continue;
         if (k && k < cap)
             b[k++] = ' ';
-        for (unsigned j = 0; j < wn && k < cap; j++)
-            b[k++] = w[j];
+        // WM_CONTEXTMENU's wParam is a window handle: compared as one.
+        unsigned skip_from = wn, skip_to = wn;
+        if (starts(m, mn, "ctxmenu:0x")) {
+            skip_from = d + 1 + 8;
+            skip_to = skip_from;
+            while (skip_to < wn && w[skip_to] != ',')
+                skip_to++;
+        }
+        for (unsigned j = 0; j < wn && k < cap; j++) {
+            if (j == skip_from && k < cap)
+                b[k++] = 'h';
+            if (j < skip_from || j >= skip_to)
+                b[k++] = w[j];
+        }
     }
     return k;
 }

@@ -60,6 +60,10 @@ the runner's and Windows' text services', not the program's or minwine's:
   0xC04E and 0xC05D);
 - IMN_PRIVATE (`imenotify:0xf`) and WM_IME_REQUEST (`imereq:`) (D417).
 
+WM_CONTEXTMENU's wParam is a window handle, which the probe prints as a
+value: it differs between native runs (r3 0x3022C, r4 0x60066), so it is
+compared as a handle.
+
 **Decision: the rules by line.**
 - *SKIP: the differences the decisions keep.*
   - GetThreadLocale (post-M9, as in D402).
