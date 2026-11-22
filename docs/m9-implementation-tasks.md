@@ -2227,7 +2227,7 @@ Remaining limitations / follow-ups: no keyboard or mouse input reaches windows y
 Checks (logs in `target/m9/task-26/logs/closeout-*.log`, summary `closeout-summary.txt`): `cargo xtask guest-dlls --release`, `check-guest-binaries`, `check-guest-unsafe`, `guest-progs` 0; `api-status --write`, `--check`, `--strict` 0; `apiset-table --check` 0; the ledger regenerated, `diff` 0; `cargo xtask ci --without-math-reference` 0 (`closeout-ci-2.log`, after the close-out's test and class-name change; it runs fmt, clippy `-D warnings`, the workspace tests, `check-lints`, `decisions --check`, `check-guest-unsafe`, `check-nt-layer-deps`, `check-platform-deps` and `api-status --strict`); `cargo xtask conformance --repeat 3 m9_focus m9_dpi m9_gdi m9_msg m9_window m9_platform_video m9_callback_abi m9_com m9_com_nowindow m9_com_pump` with release guest DLLs: all ok 3 of 3 (`closeout-conformance-2.log`; the first run, `closeout-conformance.log`, had m9_dpi fail 1 of 3 as above); `cargo xtask m9-check --profile native-windows m9_focus` pass (replays fixture run r2); `cargo xtask m9-check --profile physical-desktop --allow-physical-desktop m9_focus` pass; the full `cargo xtask ci` with the math-reference suite was not run (`crt` is unchanged by this task).
 Finished UTC and final revision or working-tree diff hash: 2026-11-22; the close-out commit after defbaff (the argument test, the desktop's class name, this record and the docs). All three completion items are ticked with evidence and the common definition of done holds: Task 26 is `[DONE]`.
 
-### Task 27 [TODO] — Translate keyboard input, Unicode text and IME composition
+### Task 27 [PROGRESS] — Translate keyboard input, Unicode text and IME composition
 
 **Dependencies:** 20, 26. **Primary files:** user32 keyboard/translation APIs;
 SDL event translation; shared key/layout logic; manifest ACP state;
@@ -2263,6 +2263,13 @@ prove translation only; actual compositor/IME tests prove delivery.
 - [ ] Key state/messages and text composition are distinct and correctly encoded.
 - [ ] Real layout/IME tests and focus transitions have preserved evidence.
 - [ ] Unsupported global input and advanced text services are explicitly bounded.
+
+Execution record
+Owner / agent / session: agent session (Claude Code, desktop), from 2026-11-22.
+Claimed UTC: 2026-11-22T09:34Z, before any implementation edit; progress notes in `target/m9/task-27/task27-progress.md` (the group's notes folder is not in the repository).
+Starting branch, HEAD and worktree changes: master at 62c5b0c, clean worktree.
+Dependency evidence checked: Task 20 [DONE] (D314: the manifest's `activeCodePage` gives the ACP the ANSI character messages use; OEM 437); Task 26 [DONE] (D367 and D377: the logical focus, keyboard input reaching another surface routed to it; D370 and D386: the menu loop reads WM_KEYDOWN and matches mnemonics by virtual key; D394, D396: Shift, Ctrl and Alt+Down wait for this task; D397: IsDialogMessage and the cues; D402: the m9_focus fixture leaves TranslateMessage's WM_CHAR out; D403: `Input.keyboard`; D404: the deferred deactivation). Task 23's D330 to D334 (retrieval order, QS bits, MsgWait, A/W character conversion) are the queue model this task extends.
+Decision entries and scope-ledger rows: D405 (`docs/decisions/D405-m9-task-27-scope-the-layout-model-the-ime-and-the-users-standing-approvals.md`): the user's seven answers of 2026-11-22, before any code. Ledger at the claim: 68 T27 rows, all `missing`, target `later`, M9-bounded (31 user32 `keyboard-user32`, 37 imm32 `ime-imm32`); D405 adds `TranslateMessage` (from T04), `ToAscii`, `ImmGetIMEFileNameA` and `ImmEscapeW`. The fixture takes the validation matrix's name `m9_keyboard`; Appendix E's `m9_text_input` is the older proposed name (Task 26 likewise followed the matrix).
 
 ### Task 28 [TODO] — Implement mouse messages, raw input and relative-pointer capture
 

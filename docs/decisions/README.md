@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-393 entries: 382 active, 11 superseded.
+394 entries: 383 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -418,5 +418,6 @@ is in `claude.md`, section "Decisions".
 | D402 | M9 Task 26: the m9_focus fixture and its rules | active | M9 | — | — | [D402-m9-task-26-the-m9-focus-fixture-and-its-rules.md](D402-m9-task-26-the-m9-focus-fixture-and-its-rules.md) |
 | D403 | M9 Task 26: physical desktop fixes: children repainted after a parent erase, the clipboard offer waits for the keyboard (amends D366, D368) | active | M9 | D404 | — | [D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md](D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md) |
 | D404 | M9 Task 26: the compositor answers requests late and in order; the foreground passes to another thread's window (amends D377, D403) | active | M9 | — | — | [D404-m9-task-26-the-compositor-answers-requests-late-and-in-order-the-foreground-passes-to-another-threads-window-amends-d377-d403.md](D404-m9-task-26-the-compositor-answers-requests-late-and-in-order-the-foreground-passes-to-another-threads-window-amends-d377-d403.md) |
+| D405 | M9 Task 27: scope, the layout model, the IME and the user's standing approvals | active | M9 | — | — | [D405-m9-task-27-scope-the-layout-model-the-ime-and-the-users-standing-approvals.md](D405-m9-task-27-scope-the-layout-model-the-ime-and-the-users-standing-approvals.md) |
 
 <!-- index:end -->
