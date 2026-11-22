@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D407
 - **Superseded by:** —
 
 **Decision.** Task 27 covers its 68 ledger rows (31 user32 keyboard rows,

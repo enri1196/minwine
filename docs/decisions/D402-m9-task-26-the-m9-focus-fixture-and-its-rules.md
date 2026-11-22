@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-21
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D411
 - **Superseded by:** —
 
 **Context.** Task 26's fixture (`tests/guest-progs/m9_focus.c`, case
