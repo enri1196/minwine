@@ -12,6 +12,7 @@ mod ctype;
 mod decisions;
 mod defs;
 mod guest;
+mod keyboard;
 mod m9;
 mod m9check;
 mod oracle;
@@ -40,6 +41,7 @@ API coverage
   ctype-table [--check]                       compile Windows BMP observations into crates/crt/src/ctype_data.rs
   collation-table [--check]                   compile Windows BMP collation keys (D214)
   xfrm-table [probe-stdout.txt] [--check]      preserve observed wcsxfrm keys (data only)
+  keyboard-tables [probe-stdout.txt] [--check] the Windows layouts of crates/keyboard from native run r2 (D407)
 
 Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
@@ -204,6 +206,7 @@ fn ci(without_math_reference: bool) -> Result<()> {
     ctype::check(&root)?;
     collation::run(&root, true)?;
     xfrm::run(&root, xfrm::INPUT, true)?;
+    keyboard::run(&root, keyboard::INPUT, true)?;
     api_status(vec!["--strict".into()])
 }
 
@@ -298,6 +301,14 @@ fn main() -> ExitCode {
         "ctype-table" => {
             let check = take_flag(&mut args, "--check");
             no_more(&args).and_then(|()| if check { ctype::check(&root) } else { ctype::write(&root) })
+        }
+        "keyboard-tables" => {
+            let check = take_flag(&mut args, "--check");
+            match args.as_slice() {
+                [] => keyboard::run(&root, keyboard::INPUT, check),
+                [input] if !input.starts_with('-') => keyboard::run(&root, input, check),
+                _ => Err(format!("usage: keyboard-tables [probe-stdout.txt] [--check], not {args:?}")),
+            }
         }
         "xfrm-table" => {
             let check = take_flag(&mut args, "--check");

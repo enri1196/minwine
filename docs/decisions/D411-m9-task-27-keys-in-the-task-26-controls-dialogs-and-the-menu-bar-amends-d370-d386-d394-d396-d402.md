@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D412
 - **Superseded by:** —
 
 **Decision.** With real key messages, key state and TranslateMessage

@@ -1,0 +1,12 @@
+[package]
+name = "keyboard"
+description = "Windows keyboard logic (M9 Task 27, D406, D407): set-1 scan codes from evdev codes, key message lParams, and the US, US-International and Italian layouts generated from native probe run r2, with ToUnicode's dead-key state, MapVirtualKey, VkKeyScan and key names. no_std without alloc; shared by the runtime and user32, tested on the host against the native evidence."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

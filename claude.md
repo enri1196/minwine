@@ -194,8 +194,9 @@ Rules that follow from this:
   licensed or LGPL used unmodified, and get one entry each (D89).
 - **Never hand-edit generated files:** `api/reference/*.tsv` and
   `api/apiset.txt` (use `cargo xtask api-ref`), `api/STATUS.md` (use
-  `cargo xtask api-status --write`), and `crates/loader/src/apiset_table.rs`
-  (use `cargo xtask apiset-table`).
+  `cargo xtask api-status --write`), `crates/loader/src/apiset_table.rs`
+  (use `cargo xtask apiset-table`) and `crates/keyboard/src/tables.rs` (use
+  `cargo xtask keyboard-tables`, D407).
 - **Keep to the requested scope:** no unrelated refactors, renames or
   reformatting of untouched code.
 - **Non-goals are plan §1's:** 32-bit guests, .NET, kernel anti-cheat,
@@ -309,6 +310,7 @@ cargo xtask ci                         # everything CI runs for the host workspa
 cargo test -p <crate>                  # one crate
 cargo xtask api-status [--check|--write|--strict]
 cargo xtask apiset-table [--check]     # api/apiset.txt -> crates/loader/src/apiset_table.rs
+cargo xtask keyboard-tables [--check]  # native run r2 of m9_keyboard_probe -> crates/keyboard/src/tables.rs (D407)
 cargo xtask guest-dlls [--release]     # needs llvm-mingw on PATH (x86_64-w64-mingw32-clang, -dlltool)
 cargo xtask check-guest-binaries       # ntdll imports nothing; exports == exports.def
 cargo xtask check-guest-unsafe

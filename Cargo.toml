@@ -43,6 +43,7 @@ manifest = { path = "crates/manifest" }
 com = { path = "crates/com" }
 shell = { path = "crates/shell" }
 controls = { path = "crates/controls" }
+keyboard = { path = "crates/keyboard" }
 gdi = { path = "crates/gdi" }
 text = { path = "crates/text" }
 display = { path = "crates/display" }

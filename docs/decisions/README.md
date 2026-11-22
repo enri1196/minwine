@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-400 entries: 389 active, 11 superseded.
+401 entries: 390 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -424,6 +424,7 @@ is in `claude.md`, section "Decisions".
 | D408 | M9 Task 27: character messages convert through the system code page (amends D332) | active | M9 | — | — | [D408-m9-task-27-character-messages-convert-through-the-system-code-page-amends-d332.md](D408-m9-task-27-character-messages-convert-through-the-system-code-page-amends-d332.md) |
 | D409 | M9 Task 27: accelerator tables and TranslateAccelerator | active | M9 | — | — | [D409-m9-task-27-accelerator-tables-and-translateaccelerator.md](D409-m9-task-27-accelerator-tables-and-translateaccelerator.md) |
 | D410 | M9 Task 27: input contexts, the imm32 guest DLL, composition from SDL and the candidate area (amends D394) | active | M9 | — | — | [D410-m9-task-27-input-contexts-the-imm32-guest-dll-composition-from-sdl-and-the-candidate-area-amends-d394.md](D410-m9-task-27-input-contexts-the-imm32-guest-dll-composition-from-sdl-and-the-candidate-area-amends-d394.md) |
-| D411 | M9 Task 27: keys in the Task 26 controls, dialogs and the menu bar (amends D370, D386, D394, D396, D402) | active | M9 | — | — | [D411-m9-task-27-keys-in-the-task-26-controls-dialogs-and-the-menu-bar-amends-d370-d386-d394-d396-d402.md](D411-m9-task-27-keys-in-the-task-26-controls-dialogs-and-the-menu-bar-amends-d370-d386-d394-d396-d402.md) |
+| D411 | M9 Task 27: keys in the Task 26 controls, dialogs and the menu bar (amends D370, D386, D394, D396, D402) | active | M9 | D412 | — | [D411-m9-task-27-keys-in-the-task-26-controls-dialogs-and-the-menu-bar-amends-d370-d386-d394-d396-d402.md](D411-m9-task-27-keys-in-the-task-26-controls-dialogs-and-the-menu-bar-amends-d370-d386-d394-d396-d402.md) |
+| D412 | M9 Task 27: the menu bar loop, popup mnemonics and the controls' keys from run r3 (amends D411) | active | M9 | — | — | [D412-m9-task-27-the-menu-bar-loop-popup-mnemonics-and-the-controls-keys-from-run-r3-amends-d411.md](D412-m9-task-27-the-menu-bar-loop-popup-mnemonics-and-the-controls-keys-from-run-r3-amends-d411.md) |
 
 <!-- index:end -->
