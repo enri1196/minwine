@@ -9,13 +9,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 in progress.** Tasks 01 to 25 are done (the first real window, waits,
+- **M9 in progress.** Tasks 01 to 26 are done (the first real window, waits,
   APCs, timers, asynchronous I/O and completion ports, processes, pipes,
   directory notifications, the registry, manifests, COM, known folders, sent
-  messages, painting and DPI), and the ledger rows those tasks owned but had
-  left missing are implemented, except `CancelSynchronousIo` (D258/D260) and
-  the private bridge rows (Task 47). Tasks 26 to 50 (focus, input, audio,
-  bcrypt, the console, targets and release work) are not started; graphics
+  messages, painting, DPI, and focus, the clipboard, menus and dialogs), and
+  the ledger rows those tasks owned but had left missing are implemented,
+  except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
+  47). Tasks 27 to 50 (input, audio, bcrypt, the console, targets and
+  release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
 ## Implemented
@@ -36,7 +37,28 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   desktop per awareness view, SetWindowPos/ShowWindow/placements with
   Windows' message order, compositor resizes and states taken as geometry
   work, WM_DPICHANGED, compositor fullscreen and per-process emulated
-  display modes; a new `shcore.dll`. Activation and focus are Task 26's.
+  display modes; a new `shcore.dll`.
+- Focus, clipboard, cursors, menus, dialogs and desktop identity (M9 Task
+  26, D365 to D387 and D394 to D404):
+  - activation, focus and capture per input state with AttachThreadInput,
+    in Windows' message order (native probe run r3), kept by minwine and
+    asked of the compositor, never assumed;
+  - child windows drawn inside their top-level window; window relations
+    and properties;
+  - the clipboard with delayed rendering, exchanged with other Wayland
+    clients both ways;
+  - cursors, icons, the caret and system bitmaps; text through
+    cosmic-text (`crates/text`);
+  - menus with TrackPopupMenu on SDL popups, the dialog manager,
+    MessageBox and six controls (`crates/controls`);
+  - a new `comctl32.dll` (versions 5.82 and 6, image lists);
+  - DoDragDrop within a thread;
+  - the app id, icon and `minwine desktop-entry`;
+  - Wayland's restrictions logged as `restriction` lines (D376).
+
+  Native fixture run r2 and the physical desktop pass
+  (`docs/m9-evidence/task26-*`). Keyboard and mouse input are Tasks 27 and
+  28.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

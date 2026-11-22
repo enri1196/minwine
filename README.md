@@ -134,6 +134,27 @@ ChangeDisplaySettings modes are emulated for the process that asks (the
 output's mode never changes). Wayland gives no global window positions:
 minwine keeps the positions programs set.
 
+Focus, the clipboard, cursors, menus and dialogs (D365 to D404):
+activation, focus and capture follow Windows' message order per input
+state, AttachThreadInput included. minwine keeps that state itself and
+asks the compositor to raise the foreground window; a SetForegroundWindow
+the user's desktop refuses returns FALSE and asks for attention, as
+Windows' foreground lock does. Child windows are drawn inside their
+top-level window, and menus and combo-box lists are SDL popups. The
+clipboard exchanges text both ways with other Wayland clients
+(`wl-copy`, `wl-paste`), with delayed rendering bounded so the desktop
+never waits on a stuck program; minwine offers it once one of its windows
+has the keyboard, and it ends with the owning process. Cursors, icons and
+bitmaps are real objects; text is drawn with cosmic-text. `user32.dll`
+adds menus and TrackPopupMenu, the dialog manager, MessageBox and the
+Button, Static, Edit, ListBox, ComboBox and ScrollBar controls; a new
+`comctl32.dll` answers as version 5.82 or 6 with image lists and property
+sheet pages; `ole32.dll` adds DoDragDrop within a thread. Keyboard and
+mouse input reach windows with Tasks 27 and 28. Where Wayland does not
+allow what Windows does (absolute toplevel positions, a forced
+foreground), the runtime logs one `restriction` line per kind (the
+matrix: [D376](docs/decisions/D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md)).
+
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their
 relatives from the prefix registry (User Shell Folders, `ProfileList`) and

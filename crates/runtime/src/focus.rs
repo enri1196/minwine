@@ -438,7 +438,10 @@ impl<H: Host> Runtime<H> {
         match a[0] {
             sel::NAME => {
                 let (hwnd, buf, count) = (a[1], a[2], a[3]);
-                let name: Vec<u16> = {
+                // The desktop window's class is the system class #32769.
+                let name: Vec<u16> = if hwnd == DESKTOP_HWND {
+                    "#32769".encode_utf16().collect()
+                } else {
                     let ui = lock(&self.windows);
                     let w = ui.windows.get(hwnd)?;
                     ui.windows.class(w.class)?.name.encode_utf16().collect()

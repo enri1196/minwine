@@ -288,3 +288,92 @@ fn state_text_and_parent_operations_check_their_arguments() {
     assert_eq!(win(&t, op::CLASS_LONG, &[no_window, (-26i64) as u64, 1, 0, 8, 0]), (0, 1400));
     assert_eq!(win(&t, op::CLASS_LONG, &[no_window, (-24i64) as u64, 1, 0, 4, 0]), (0, 1413));
 }
+/// M9 Task 26's operations (D366 to D401) on bad windows, handles,
+/// selectors and pointers: Windows' errors where native run r3 shows them
+/// (act-setforeground-null 1400, own-classname-zero 122,
+/// cb-formatname-predefined 87, caret-destroy-none 5), a bad plan or
+/// output pointer refused before any change.
+#[test]
+fn task_26_operations_check_their_arguments() {
+    use nt_types::window::{
+        class as cl, clipboard as cb, cursor as cu, focus as f, gdi_text as gt, menu as mn, prop as pr,
+        relation as rel, scroll as sc,
+    };
+    let t = T::new("window-task26-args");
+    let desk = 0x1_0010u64;
+    let no_window = 0x4d57_0000_0001_0001u64;
+    let buf = t.page + 0x3000;
+    let plan = t.page + 0x3100;
+    let bad = 0x7000_0000u64;
+    let name: Vec<u8> = "Zz\0".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    t.mem.write(buf, &name).unwrap();
+    // Activation, focus and capture (D367).
+    assert_eq!(win(&t, op::FOCUS, &[f::GET_ACTIVE]), (0, 0));
+    assert_eq!(win(&t, op::FOCUS, &[f::SET_ACTIVE, no_window, plan]), (0, 1400));
+    assert_eq!(win(&t, op::FOCUS, &[f::SET_ACTIVE, no_window, bad]), (0, 998));
+    assert_eq!(win(&t, op::FOCUS, &[f::SET_FOCUS, no_window, plan]), (0, 1400));
+    assert_eq!(win(&t, op::FOCUS, &[f::SET_FOCUS, 0, plan]), (0, 0));
+    assert_eq!(win(&t, op::FOCUS, &[f::SET_FOREGROUND, 0, plan, 0]), (0, 1400));
+    assert_eq!(win(&t, op::FOCUS, &[f::SET_FOREGROUND, no_window, plan, 0]), (0, 1400));
+    assert_eq!(win(&t, op::FOCUS, &[f::SET_CAPTURE, no_window, plan]), (0, 1400));
+    assert_eq!(win(&t, op::FOCUS, &[f::ATTACH, 0, 0, 1]), (0, 87));
+    assert_eq!(win(&t, op::FOCUS, &[f::NEXT, 12345, buf, plan]), (0, 0));
+    assert_eq!(win(&t, op::FOCUS, &[f::LOCK_UPDATE, 0]), (0, 87));
+    assert_eq!(win(&t, op::FOCUS, &[f::LOCK_UPDATE, no_window]), (0, 1400));
+    assert_eq!(win(&t, op::FOCUS, &[99]), (0, 87));
+    // The window tree (D366).
+    assert_eq!(win(&t, op::RELATION, &[no_window, rel::GET_WINDOW, 0]), (0, 1400));
+    assert_eq!(win(&t, op::RELATION, &[desk, rel::TOP_LEVEL, 999, buf, 4]), (0, 87));
+    assert_eq!(win(&t, op::RELATION, &[no_window, rel::CHILDREN, buf, 4]), (0, 1400));
+    assert_eq!(win(&t, op::RELATION, &[no_window, rel::IS_CHILD, desk]), (0, 1400));
+    assert_eq!(win(&t, op::RELATION, &[0, rel::FROM_DC, 0x1234]), (0, 0));
+    assert_eq!(win(&t, op::RELATION, &[desk, 99]), (0, 87));
+    // Properties: the desktop window has its own (D366).
+    assert_eq!(win(&t, op::PROP, &[no_window, pr::SET, buf, 5, 0]), (0, 1400));
+    assert_eq!(win(&t, op::PROP, &[no_window, pr::SET, bad, 5, 0]), (0, 998));
+    assert_eq!(win(&t, op::PROP, &[desk, pr::SET, buf, 5, 0]), (1, 0));
+    assert_eq!(win(&t, op::PROP, &[desk, pr::GET, buf, 0, 0]), (5, 0));
+    assert_eq!(win(&t, op::PROP, &[desk, 99, buf, 0, 0]), (0, 87));
+    // Class names: the desktop's is #32769.
+    assert_eq!(win(&t, op::CLASS, &[cl::NAME, no_window, buf, 10]), (0, 1400));
+    assert_eq!(win(&t, op::CLASS, &[cl::NAME, desk, buf, 0]), (0, 122));
+    assert_eq!(win(&t, op::CLASS, &[cl::NAME, desk, bad, 10]), (0, 998));
+    assert_eq!(win(&t, op::CLASS, &[cl::NAME, desk, buf, 10]), (6, 0));
+    assert_eq!(win(&t, op::CLASS, &[99]), (0, 87));
+    // Cursors, icons and the caret (D369).
+    assert_ne!(win(&t, op::CURSOR, &[cu::SYSTEM, 0, 32512]).0, 0);
+    assert_eq!(win(&t, op::CURSOR, &[cu::SYSTEM, 0, 1]), (0, 1814));
+    assert_eq!(win(&t, op::CURSOR, &[cu::VALID, 0x1234]), (0, 0));
+    assert_eq!(win(&t, op::CURSOR, &[cu::DESTROY, 0x1234]), (0, 1402));
+    assert_eq!(win(&t, op::CURSOR, &[cu::INFO, 0x1234, bad]), (0, 1402));
+    assert_eq!(win(&t, op::CURSOR, &[cu::WINDOW_ICON, no_window, 1, 0, 0]), (0, 1400));
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_CREATE, no_window, 0, 2, 10]), (0, 1400));
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_GET_POS, bad]), (0, 998));
+    assert_eq!(win(&t, op::CURSOR, &[cu::CARET_DESTROY]), (0, 5));
+    assert_eq!(win(&t, op::CURSOR, &[99]), (0, 87));
+    // The clipboard (D368): closed, ERROR_CLIPBOARD_NOT_OPEN.
+    assert_eq!(win(&t, op::CLIPBOARD, &[cb::CLOSE]), (0, 1418));
+    assert_eq!(win(&t, op::CLIPBOARD, &[cb::EMPTY, buf, 4]), (0, 1418));
+    assert_eq!(win(&t, op::CLIPBOARD, &[cb::SET, 13, 0x1234, plan]), (0, 1418));
+    assert_eq!(win(&t, op::CLIPBOARD, &[cb::ENUM, 0]), (0, 1418));
+    assert_eq!(win(&t, op::CLIPBOARD, &[cb::OPEN, no_window]), (0, 1400));
+    assert_eq!(win(&t, op::CLIPBOARD, &[cb::REGISTER, bad]), (0, 998));
+    assert_eq!(win(&t, op::CLIPBOARD, &[cb::FORMAT_NAME, 1, buf, 10]), (0, 87));
+    assert_eq!(win(&t, op::CLIPBOARD, &[99]), (0, 87));
+    // Menus (D370): ERROR_INVALID_MENU_HANDLE.
+    assert_eq!(win(&t, op::MENU, &[mn::IS, 0x1234]), (0, 1401));
+    assert_eq!(win(&t, op::MENU, &[mn::DESTROY, 0x1234]), (0, 1401));
+    assert_eq!(win(&t, op::MENU, &[mn::COUNT, 0x1234]), (0, 1401));
+    assert_eq!(win(&t, op::MENU, &[mn::GET_MENU, no_window]), (0, 1400));
+    assert_eq!(win(&t, op::MENU, &[mn::LOAD, bad, 64]), (0, 998));
+    assert_eq!(win(&t, op::MENU, &[99]), (0, 87));
+    // Text output (D385).
+    assert_eq!(win(&t, op::GDI_TEXT, &[gt::STATE, 0x1234, 0, 0, 0]), (0, 6));
+    assert_eq!(win(&t, op::GDI_TEXT, &[gt::METRICS, 0x1234, buf, 0]), (0, 6));
+    assert_eq!(win(&t, op::GDI_TEXT, &[gt::CREATE_FONT, bad]), (0, 998));
+    assert_eq!(win(&t, op::GDI_TEXT, &[99]), (0, 87));
+    // Scroll bars (D395) and the keyboard-cue state (D397).
+    assert_eq!(win(&t, op::SCROLL, &[sc::INFO, no_window, 0, buf]), (0, 1400));
+    assert_eq!(win(&t, op::SCROLL, &[99]), (0, 87));
+    assert_eq!(win(&t, op::UI_STATE, &[no_window, 0, 0]), (0, 1400));
+}

@@ -2007,7 +2007,7 @@ Guest-visible details:
 M9 Task 26 appends operation **97** (`nt_types::window::CLASS`,
 `[selector, a, b, c, d]`): 0 GetClassName (`[hwnd, buffer*, count]`,
 UTF-16, at most `count - 1` units and a NUL; `count` 0 is
-ERROR_INSUFFICIENT_BUFFER), 1 GetClassInfoEx (`[instance, name or atom,
+ERROR_INSUFFICIENT_BUFFER; the desktop window's class is `#32769`), 1 GetClassInfoEx (`[instance, name or atom,
 WNDCLASSEXW*]`: every field but cbSize and lpszClassName; the value is the
 atom), 2 FindWindowEx (`[parent or 0, after, class or 0, title* or 0]`), 3
 GetDlgItem (`[hwnd, id]`). Operation 95 gains selector 8 (the windows a
