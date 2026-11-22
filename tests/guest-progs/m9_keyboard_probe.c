@@ -3055,11 +3055,14 @@ static void family_controls(void) {
     dlg_state("dlg-enter", d);
     DK(TAPK(VK_ESCAPE, 0x01));
     dlg_state("dlg-escape", d);
-    DestroyWindow(d);
-    DestroyWindow(p);
+    // Leave nothing pressed, while a window of this process still has the
+    // foreground (after, the keys would reach another program's window).
     static const WORD keys[] = {VK_SHIFT, VK_CONTROL, VK_MENU};
     for (unsigned i = 0; i < 3; i++)
         send_key(keys[i], 0, KEYEVENTF_KEYUP);
+    pump_w(50);
+    DestroyWindow(d);
+    DestroyWindow(p);
     ActivateKeyboardLayout(was, 0);
     pump_w(100);
     tr_clear();
