@@ -93,13 +93,27 @@ compared as a handle.
   compositor's keymap at the first report (D407, D413). r4's runner was
   US. When `kl-activate-it`'s previous layout differs from r4's, that line
   and `kl-activate-it-trace` depend on the session and are not compared.
-  The fixture prints the session's layout.
+  The fixture prints the session's layout by name (`keymap us`), since
+  m9-check refuses absolute values in output.
 - *ABSENT: families not run.* A family the probe reports as
   `family-absent <family> sendinput` is not compared. Its lines are r4's
   between `begin <family>` and the next `begin`. The only `missing` line
   allowed is user32's SendInput.
 - *Repeated keys.* Lines are matched by key and occurrence: the n-th
   `tu-us` line with r4's n-th.
+
+**Native runs.** Three runs of the fixture came before a passing one:
+- 45073109557: one value differed, WM_CONTEXTMENU's handle.
+- 45074650162: the fixture passed, and the runner was lost.
+- 45075579530: the guard refused the controls family's late key-ups.
+
+Run 45076483898 (from 18a2f86) passed every family and is the case's
+`windows-evidence` (`docs/m9-evidence/task27-keyboard-r1-windows`). Its
+fixture printed the layout as an HKL (`keymap 0x4090409`), the only line
+today's source prints differently. The probe's own standalone run in that
+job (`task27-keyboard-probe-r5-windows`) was refused the foreground: it
+printed `sendinput-refused` and stopped at `menubar`, as the guard
+intends.
 
 **Profiles.** `nested-wayland` and `native-windows` are release profiles.
 `physical-desktop` runs it too: no key is sent, and typing into the

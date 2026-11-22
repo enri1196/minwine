@@ -17,3 +17,4 @@ oracle = no
 timeout-seconds = 600
 profiles = nested-wayland physical-desktop native-windows
 release-profiles = nested-wayland native-windows
+windows-evidence = docs/m9-evidence/task27-keyboard-r1-windows

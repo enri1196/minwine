@@ -29,7 +29,7 @@
 //   "missing" line allowed is user32's SendInput.
 //
 // Output: "FAIL probe <line> | want <r4 line>", "probe <family>:
-// ok|fail|absent", "keymap <hkl>", "m9 keyboard: pass|fail"; the exit code
+// ok|fail|absent", "keymap <layout>", "m9 keyboard: pass|fail"; the exit code
 // is the failures (at most 255).
 
 #include "k32.h"
@@ -357,8 +357,12 @@ static void session_keymap(void) {
         a++;
     while (b < wv && wa[b] != ' ')
         b++;
+    // Named, not printed as a value (m9-check: no absolute values).
     out("keymap ");
-    out_n(ga, a);
+    out(same_n(ga, a, "0x4090409", 9)            ? "us"
+        : same_n(ga, a, "0xfffffffff0010409", 18) ? "us-international"
+        : same_n(ga, a, "0x4100410", 9)          ? "italian"
+                                                 : "other");
     out("\n");
     keymap_other = !same_n(ga, a, wa, b);
 }

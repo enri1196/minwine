@@ -1,0 +1,14 @@
+keymap 0x4090409
+probe layouts: ok
+probe tables: ok
+probe translate: ok
+probe defproc: ok
+probe keystate: ok
+probe accel: ok
+probe imm: ok
+probe sendinput: ok
+probe menubar: ok
+probe controls: ok
+probe codepages: ok
+probe toggles: ok
+m9 keyboard: pass
