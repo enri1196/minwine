@@ -1,0 +1,12 @@
+# D423: the thread pool's lock-free queue raced: concurrent posters to one
+# and to several work objects, simple callbacks, one-at-a-time posts that
+# wake sleeping workers, cancelling waits against a poster, and private
+# pools closed while busy, checked by the program itself
+# (tests/guest-progs/m9_pool_races.c). Self-checking against the documented
+# thread-pool contract: no goldens. The native Windows run is still to be
+# captured; it is not claimed.
+exe = m9_pool_races.exe
+since = M9
+oracle = no
+timeout-seconds = 180
+profiles = no-display
