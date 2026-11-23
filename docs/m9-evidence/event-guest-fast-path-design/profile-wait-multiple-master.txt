@@ -1,0 +1,43 @@
+# perf record -F 20000 -e cpu-clock (no hardware PMU in this VM), master 3224324, bench_wait_multiple.exe pinned to one CPU;
+# 4-vCPU cloud VM, kernel 6.18.44, Arch container, 2026-11-20. One run: 200,000 SetEvent + WaitForMultipleObjects(8, any, 0) pairs.
+
+    10.34%  minwine-master        [.] nt_abi::decode
+     9.33%  minwine-master        [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::gw_call
+     8.98%  minwine-master        [.] <gateway::InProcessGateway as gateway::NtGateway>::call
+     8.23%  minwine-master        [.] <sys::guest_copy::GuestAccess>::read_unleased
+     8.08%  minwine-master        [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::dispatch
+     7.50%  minwine-master        [.] <gateway::InProcessGateway>::run
+     6.17%  minwine-master        [.] <nt_layer::sync::Engine>::wait_with
+     4.50%  minwine-master        [.] <nt_layer::NtLayer>::dispatch
+     4.26%  [vdso]                [.] __vdso_clock_gettime
+     3.05%  minwine-master        [.] <nt_layer::sync::State>::try_acquire
+     2.72%  minwine-master        [.] nt_layer::waits::event_op
+     2.26%  minwine-master        [.] <nt_layer::sync::Engine as nt_layer::sync::SyncBackend>::set_event
+     2.24%  minwine-master        [.] <nt_layer::sync::State>::signaled
+     1.65%  minwine-master        [.] minwine_guest_copy
+     1.51%  minwine-master        [.] sys::gate::minwine_gate_dispatch
+     1.27%  libc.so.6             [.] __libc_calloc
+     1.21%  [kernel.kallsyms]     [k] exc_page_fault
+     1.01%  libc.so.6             [.] malloc
+     0.92%  minwine-master        [.] <alloc::vec::Vec<nt_types::Handle> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<nt_types::Handle, core::iter::adapters::map::Map<core::slice::iter::ChunksExact<u8>, nt_abi::decode::{closure#0}>>>::from_iter
+     0.77%  minwine-master        [.] <sys::guest_copy::GuestAccess>::read
+     0.75%  [JIT] tid 3257        [.] 0x00003ff801001055
+     0.75%  minwine-master        [.] <guest_mem::DirectMemory as guest_mem::GuestMemory>::read
+     0.72%  minwine-master        [.] sys::gate::gate_entry
+     0.55%  minwine-master        [.] nt_abi::complete
+     0.50%  [kernel.kallsyms]     [k] clear_page_erms
+     0.48%  minwine-master        [.] <nt_layer::NtLayer>::publish_registry
+     0.46%  minwine-master        [.] <dyn guest_mem::GuestMemory as guest_mem::GuestMemoryExt>::read_vec
+     0.46%  minwine-master        [.] <nt_layer::sync::State>::wake
+     0.44%  [kernel.kallsyms]     [k] _raw_spin_lock
+     0.44%  [kernel.kallsyms]     [k] _raw_spin_unlock_irqrestore
+     0.39%  [kernel.kallsyms]     [k] _copy_to_iter
+     0.39%  libc.so.6             [.] 0x000000000018fb12
+     0.35%  [kernel.kallsyms]     [k] memcg1_commit_charge
+     0.29%  minwine-master        [.] core::ptr::drop_glue::<nt_abi::NtRequest>
+     0.26%  [JIT] tid 3257        [.] 0x00003ff801001057
+     0.26%  libc.so.6             [.] cfree
+     0.18%  minwine-master        [.] runtime::main_thread::{closure#8}
+     0.15%  minwine-master        [.] <nt_layer::share::Catalog>::leave
+     0.11%  [JIT] tid 3257        [.] 0x00003ff80101e7a5
+     0.11%  [JIT] tid 3257        [.] 0x00003ff80101e7ae
