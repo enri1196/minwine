@@ -47,13 +47,6 @@ impl fs::AlertMemory for Guest {
     }
 }
 
-/// `NtAlertThreadByThreadId(tid)` for a thread that is not asleep: the
-/// alert pends on its word without the gateway (D423). False: make the call.
-#[inline]
-pub fn alert_thread(tid: u32) -> bool {
-    fs::alert(&Guest, tid)
-}
-
 /// The calling thread `tid` takes an alert already pending on its word
 /// (D423), as `NtWaitForAlertByThreadId` would at once. False: make the
 /// call.

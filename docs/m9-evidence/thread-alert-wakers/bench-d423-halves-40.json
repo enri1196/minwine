@@ -1,0 +1,4138 @@
+{
+"configs": [
+"m0",
+"nowaker",
+"nowaiter",
+"neither"
+],
+"records": [
+{
+"round": 0,
+"warmup": true,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 510.736,
+"wall": 0.04136512100012624
+},
+{
+"round": 0,
+"warmup": true,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 509.858,
+"wall": 0.03769192599975213
+},
+{
+"round": 0,
+"warmup": true,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 531.876,
+"wall": 0.039102914999602945
+},
+{
+"round": 0,
+"warmup": true,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 515.858,
+"wall": 0.03870279100010521
+},
+{
+"round": 0,
+"warmup": true,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.7384,
+"wall": 0.030776030000197352
+},
+{
+"round": 0,
+"warmup": true,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.9391,
+"wall": 0.03089622799961944
+},
+{
+"round": 0,
+"warmup": true,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 28.4565,
+"wall": 0.03145769900038431
+},
+{
+"round": 0,
+"warmup": true,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 31.0512,
+"wall": 0.03429491700080689
+},
+{
+"round": 0,
+"warmup": true,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 35.0098,
+"wall": 0.038192509000509745
+},
+{
+"round": 0,
+"warmup": true,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 33.5398,
+"wall": 0.036506513999484014
+},
+{
+"round": 0,
+"warmup": true,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.623900000000003,
+"wall": 0.0346481609994953
+},
+{
+"round": 0,
+"warmup": true,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 35.522,
+"wall": 0.03845041500062507
+},
+{
+"round": 1,
+"warmup": true,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 507.682,
+"wall": 0.0282818870000483
+},
+{
+"round": 1,
+"warmup": true,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 513.958,
+"wall": 0.028377485999953933
+},
+{
+"round": 1,
+"warmup": true,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 494.094,
+"wall": 0.028495864000433357
+},
+{
+"round": 1,
+"warmup": true,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 521.818,
+"wall": 0.028870467998785898
+},
+{
+"round": 1,
+"warmup": true,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.1808,
+"wall": 0.029992571000548196
+},
+{
+"round": 1,
+"warmup": true,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.6127,
+"wall": 0.029426490000332706
+},
+{
+"round": 1,
+"warmup": true,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.3546,
+"wall": 0.030219677999411942
+},
+{
+"round": 1,
+"warmup": true,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 25.2507,
+"wall": 0.028154018998975516
+},
+{
+"round": 1,
+"warmup": true,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 32.2083,
+"wall": 0.03488373800064437
+},
+{
+"round": 1,
+"warmup": true,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 32.7393,
+"wall": 0.0355918869991001
+},
+{
+"round": 1,
+"warmup": true,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 35.0463,
+"wall": 0.037916512999800034
+},
+{
+"round": 1,
+"warmup": true,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 33.021,
+"wall": 0.03583176400024968
+},
+{
+"round": 2,
+"warmup": true,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 529.308,
+"wall": 0.02901166599986027
+},
+{
+"round": 2,
+"warmup": true,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 499.918,
+"wall": 0.027789433999714674
+},
+{
+"round": 2,
+"warmup": true,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 514.198,
+"wall": 0.02956511800039152
+},
+{
+"round": 2,
+"warmup": true,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 508.61,
+"wall": 0.02935737000007066
+},
+{
+"round": 2,
+"warmup": true,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 27.7166,
+"wall": 0.03052881400071783
+},
+{
+"round": 2,
+"warmup": true,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.496,
+"wall": 0.029289192001670017
+},
+{
+"round": 2,
+"warmup": true,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 28.6873,
+"wall": 0.031442428999071126
+},
+{
+"round": 2,
+"warmup": true,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.8388,
+"wall": 0.030441725000855513
+},
+{
+"round": 2,
+"warmup": true,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.480800000000002,
+"wall": 0.03436794600020221
+},
+{
+"round": 2,
+"warmup": true,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 39.0304,
+"wall": 0.041721416000655154
+},
+{
+"round": 2,
+"warmup": true,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 38.838,
+"wall": 0.041854873999909614
+},
+{
+"round": 2,
+"warmup": true,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 32.6674,
+"wall": 0.0358192740004597
+},
+{
+"round": 3,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 495.548,
+"wall": 0.027666726000461495
+},
+{
+"round": 3,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 512.68,
+"wall": 0.02837295599965728
+},
+{
+"round": 3,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 491.626,
+"wall": 0.028466524001487414
+},
+{
+"round": 3,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 521.31,
+"wall": 0.029998700998476124
+},
+{
+"round": 3,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.0277,
+"wall": 0.029879243000323186
+},
+{
+"round": 3,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.7438,
+"wall": 0.030447405000813887
+},
+{
+"round": 3,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 29.026,
+"wall": 0.03196335100074066
+},
+{
+"round": 3,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 27.2499,
+"wall": 0.030139779999444727
+},
+{
+"round": 3,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 31.7478,
+"wall": 0.034511502999521326
+},
+{
+"round": 3,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 33.3906,
+"wall": 0.03613478999977815
+},
+{
+"round": 3,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 30.6269,
+"wall": 0.033580327000890975
+},
+{
+"round": 3,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 32.1179,
+"wall": 0.034736630999759655
+},
+{
+"round": 4,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 519.128,
+"wall": 0.029651855998963583
+},
+{
+"round": 4,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 513.534,
+"wall": 0.029494229000192718
+},
+{
+"round": 4,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 483.528,
+"wall": 0.026980136000929633
+},
+{
+"round": 4,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 510.482,
+"wall": 0.029259312999784015
+},
+{
+"round": 4,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 30.1611,
+"wall": 0.032875158000024385
+},
+{
+"round": 4,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 25.5753,
+"wall": 0.0282087279992993
+},
+{
+"round": 4,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.2557,
+"wall": 0.02901063600074849
+},
+{
+"round": 4,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 33.049099999999996,
+"wall": 0.0358360440004617
+},
+{
+"round": 4,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 36.5912,
+"wall": 0.03926917299941124
+},
+{
+"round": 4,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 32.52,
+"wall": 0.0352371619992482
+},
+{
+"round": 4,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 32.2755,
+"wall": 0.03521019400068326
+},
+{
+"round": 4,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 37.0511,
+"wall": 0.039746014999764157
+},
+{
+"round": 5,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 508.436,
+"wall": 0.02932175199930498
+},
+{
+"round": 5,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 526.1,
+"wall": 0.029152883000278962
+},
+{
+"round": 5,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 518.96,
+"wall": 0.02973809600007371
+},
+{
+"round": 5,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 524.466,
+"wall": 0.03024157700019714
+},
+{
+"round": 5,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.7357,
+"wall": 0.030757799999264535
+},
+{
+"round": 5,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.6427,
+"wall": 0.029445710000800318
+},
+{
+"round": 5,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 25.097,
+"wall": 0.027952201999141835
+},
+{
+"round": 5,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 28.6509,
+"wall": 0.03138507999938156
+},
+{
+"round": 5,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 34.0794,
+"wall": 0.03700015700087533
+},
+{
+"round": 5,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.0821,
+"wall": 0.03378742400127521
+},
+{
+"round": 5,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.02,
+"wall": 0.035909263000576175
+},
+{
+"round": 5,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 36.3759,
+"wall": 0.03913458500028355
+},
+{
+"round": 6,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 525.052,
+"wall": 0.03009118999943894
+},
+{
+"round": 6,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 507.916,
+"wall": 0.029212652998467092
+},
+{
+"round": 6,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 518.828,
+"wall": 0.029737824999756413
+},
+{
+"round": 6,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 503.244,
+"wall": 0.029091104999679374
+},
+{
+"round": 6,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.587,
+"wall": 0.029426219000015408
+},
+{
+"round": 6,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.2633,
+"wall": 0.029126085000825697
+},
+{
+"round": 6,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 26.653,
+"wall": 0.0294757789997675
+},
+{
+"round": 6,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 28.8223,
+"wall": 0.0316291569997702
+},
+{
+"round": 6,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 36.8569,
+"wall": 0.03954820899889455
+},
+{
+"round": 6,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 31.8602,
+"wall": 0.03475249000075564
+},
+{
+"round": 6,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 32.4063,
+"wall": 0.035175093998986995
+},
+{
+"round": 6,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 36.0721,
+"wall": 0.03881582899884961
+},
+{
+"round": 7,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 514.908,
+"wall": 0.02938284000083513
+},
+{
+"round": 7,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 521.692,
+"wall": 0.02885908900134382
+},
+{
+"round": 7,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 504.84,
+"wall": 0.028937727000084124
+},
+{
+"round": 7,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 511.304,
+"wall": 0.02924540200001502
+},
+{
+"round": 7,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.5142,
+"wall": 0.029448479999700794
+},
+{
+"round": 7,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 26.1336,
+"wall": 0.028859457999715232
+},
+{
+"round": 7,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 26.2862,
+"wall": 0.02900925600079063
+},
+{
+"round": 7,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 27.0637,
+"wall": 0.02960556799916958
+},
+{
+"round": 7,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 36.2867,
+"wall": 0.03917633299897716
+},
+{
+"round": 7,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 32.1502,
+"wall": 0.03522211400013475
+},
+{
+"round": 7,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 31.9163,
+"wall": 0.03489161899960891
+},
+{
+"round": 7,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 32.02760000000001,
+"wall": 0.03478608000114036
+},
+{
+"round": 8,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 521.588,
+"wall": 0.029818724000506336
+},
+{
+"round": 8,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 504.47,
+"wall": 0.02801590099988971
+},
+{
+"round": 8,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 529.946,
+"wall": 0.030406824998863158
+},
+{
+"round": 8,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 520.482,
+"wall": 0.029867162998925778
+},
+{
+"round": 8,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.7949,
+"wall": 0.03064172199992754
+},
+{
+"round": 8,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 25.069,
+"wall": 0.027918402000068454
+},
+{
+"round": 8,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 25.3068,
+"wall": 0.027957762000369257
+},
+{
+"round": 8,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.9883,
+"wall": 0.02965162600048643
+},
+{
+"round": 8,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.0403,
+"wall": 0.03699759699884453
+},
+{
+"round": 8,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 31.522599999999997,
+"wall": 0.034356116000708425
+},
+{
+"round": 8,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 35.7499,
+"wall": 0.03869206099989242
+},
+{
+"round": 8,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 30.6469,
+"wall": 0.03355495899995731
+},
+{
+"round": 9,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 508.456,
+"wall": 0.02922754300016095
+},
+{
+"round": 9,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 526.534,
+"wall": 0.02909617499972228
+},
+{
+"round": 9,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 504.342,
+"wall": 0.028111728999647312
+},
+{
+"round": 9,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 519.042,
+"wall": 0.029854824000722147
+},
+{
+"round": 9,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 26.6581,
+"wall": 0.029458290000548004
+},
+{
+"round": 9,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.9881,
+"wall": 0.029789293999783695
+},
+{
+"round": 9,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 31.427999999999997,
+"wall": 0.034214798999528284
+},
+{
+"round": 9,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 26.8164,
+"wall": 0.029800735001117573
+},
+{
+"round": 9,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 34.8406,
+"wall": 0.03771438599869725
+},
+{
+"round": 9,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 34.9864,
+"wall": 0.03789488300026278
+},
+{
+"round": 9,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.5903,
+"wall": 0.03644460500072455
+},
+{
+"round": 9,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.1146,
+"wall": 0.036879129000226385
+},
+{
+"round": 10,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 521.74,
+"wall": 0.02875268000025244
+},
+{
+"round": 10,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 512.798,
+"wall": 0.02828720599973167
+},
+{
+"round": 10,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 520.474,
+"wall": 0.028712011000607163
+},
+{
+"round": 10,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 507.852,
+"wall": 0.029145513999537798
+},
+{
+"round": 10,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 30.0451,
+"wall": 0.03294583700153453
+},
+{
+"round": 10,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.95,
+"wall": 0.03071873100088851
+},
+{
+"round": 10,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.1852,
+"wall": 0.029874234000089928
+},
+{
+"round": 10,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 25.5179,
+"wall": 0.0282287770005496
+},
+{
+"round": 10,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.0899,
+"wall": 0.03387113399912778
+},
+{
+"round": 10,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.9661,
+"wall": 0.036654831001214916
+},
+{
+"round": 10,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 32.812,
+"wall": 0.035788744999081246
+},
+{
+"round": 10,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 31.707600000000003,
+"wall": 0.03480554999987362
+},
+{
+"round": 11,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 522.19,
+"wall": 0.030045149998841225
+},
+{
+"round": 11,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 530.254,
+"wall": 0.029229822999695898
+},
+{
+"round": 11,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 513.416,
+"wall": 0.028535593000924564
+},
+{
+"round": 11,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 527.51,
+"wall": 0.028995116999794845
+},
+{
+"round": 11,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 29.2487,
+"wall": 0.03193090199965809
+},
+{
+"round": 11,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.0275,
+"wall": 0.02979893399970024
+},
+{
+"round": 11,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.4779,
+"wall": 0.03041122500144411
+},
+{
+"round": 11,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 29.3362,
+"wall": 0.03200353200008976
+},
+{
+"round": 11,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 34.4288,
+"wall": 0.03708361600001808
+},
+{
+"round": 11,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 37.1232,
+"wall": 0.03996029199879558
+},
+{
+"round": 11,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 31.8371,
+"wall": 0.03465269200023613
+},
+{
+"round": 11,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 33.7621,
+"wall": 0.036540253000566736
+},
+{
+"round": 12,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 515.856,
+"wall": 0.029424389998894185
+},
+{
+"round": 12,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 501.794,
+"wall": 0.027925522001169156
+},
+{
+"round": 12,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 527.7,
+"wall": 0.02922151299935649
+},
+{
+"round": 12,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 506.006,
+"wall": 0.028070750000551925
+},
+{
+"round": 12,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 29.6731,
+"wall": 0.032593193000138854
+},
+{
+"round": 12,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 26.2244,
+"wall": 0.029019105999395833
+},
+{
+"round": 12,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.8941,
+"wall": 0.029680355999516905
+},
+{
+"round": 12,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 28.0021,
+"wall": 0.030824258999928134
+},
+{
+"round": 12,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.0931,
+"wall": 0.03690670799915097
+},
+{
+"round": 12,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 33.2746,
+"wall": 0.035952981999798794
+},
+{
+"round": 12,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 30.7707,
+"wall": 0.03357182800027658
+},
+{
+"round": 12,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 39.0432,
+"wall": 0.04183655400083808
+},
+{
+"round": 13,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 516.466,
+"wall": 0.029677716000151122
+},
+{
+"round": 13,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 525.076,
+"wall": 0.030083620000368683
+},
+{
+"round": 13,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 499.976,
+"wall": 0.027677395999489818
+},
+{
+"round": 13,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 523.95,
+"wall": 0.03001869100080512
+},
+{
+"round": 13,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 31.1809,
+"wall": 0.03398304200163693
+},
+{
+"round": 13,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 29.5653,
+"wall": 0.03252980300021591
+},
+{
+"round": 13,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 29.6555,
+"wall": 0.03264438199948927
+},
+{
+"round": 13,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.9653,
+"wall": 0.0309450469994772
+},
+{
+"round": 13,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 34.1372,
+"wall": 0.036938816998372204
+},
+{
+"round": 13,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 30.7695,
+"wall": 0.033572598000318976
+},
+{
+"round": 13,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 32.0611,
+"wall": 0.03477321999889682
+},
+{
+"round": 13,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 33.1645,
+"wall": 0.03611036999973294
+},
+{
+"round": 14,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 531.25,
+"wall": 0.029267672000059974
+},
+{
+"round": 14,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 474.156,
+"wall": 0.026594692999424296
+},
+{
+"round": 14,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 515.072,
+"wall": 0.029385990001173923
+},
+{
+"round": 14,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 504.07,
+"wall": 0.027920282000195584
+},
+{
+"round": 14,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 25.9292,
+"wall": 0.028649721998590394
+},
+{
+"round": 14,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.6857,
+"wall": 0.029346531000555842
+},
+{
+"round": 14,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 26.5305,
+"wall": 0.029376840000622906
+},
+{
+"round": 14,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.1762,
+"wall": 0.029824213999745552
+},
+{
+"round": 14,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 33.05650000000001,
+"wall": 0.03597863200047868
+},
+{
+"round": 14,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 37.1986,
+"wall": 0.040092391000143834
+},
+{
+"round": 14,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 35.8841,
+"wall": 0.03883650900024804
+},
+{
+"round": 14,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 34.643,
+"wall": 0.037408689999210765
+},
+{
+"round": 15,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 523.254,
+"wall": 0.029967921998832026
+},
+{
+"round": 15,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 527.146,
+"wall": 0.028893746999528958
+},
+{
+"round": 15,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 507.49,
+"wall": 0.02914888400118798
+},
+{
+"round": 15,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 524.606,
+"wall": 0.029001037000853103
+},
+{
+"round": 15,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.9205,
+"wall": 0.029609946999698877
+},
+{
+"round": 15,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 33.004400000000004,
+"wall": 0.035834643998896354
+},
+{
+"round": 15,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 29.373,
+"wall": 0.03211630899932061
+},
+{
+"round": 15,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.0727,
+"wall": 0.02880679999907443
+},
+{
+"round": 15,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 34.6109,
+"wall": 0.037425180000354885
+},
+{
+"round": 15,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.8634,
+"wall": 0.03760489699925529
+},
+{
+"round": 15,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 35.8847,
+"wall": 0.038724780999473296
+},
+{
+"round": 15,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 32.668000000000006,
+"wall": 0.03541879000113113
+},
+{
+"round": 16,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 516.42,
+"wall": 0.028706510000120034
+},
+{
+"round": 16,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 503.266,
+"wall": 0.029097265000018524
+},
+{
+"round": 16,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 520.51,
+"wall": 0.029833423999662045
+},
+{
+"round": 16,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 507.502,
+"wall": 0.02808767999886186
+},
+{
+"round": 16,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 28.1597,
+"wall": 0.03098846700049762
+},
+{
+"round": 16,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 26.442,
+"wall": 0.029160633999708807
+},
+{
+"round": 16,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 24.9624,
+"wall": 0.027711315000487957
+},
+{
+"round": 16,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.7459,
+"wall": 0.02934642100080964
+},
+{
+"round": 16,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.7646,
+"wall": 0.03778110500024923
+},
+{
+"round": 16,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 33.430099999999996,
+"wall": 0.03631664700151305
+},
+{
+"round": 16,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 33.2162,
+"wall": 0.035873262999302824
+},
+{
+"round": 16,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 30.025,
+"wall": 0.03267787199911254
+},
+{
+"round": 17,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 485.794,
+"wall": 0.027136644001075183
+},
+{
+"round": 17,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 488.114,
+"wall": 0.027118284999232856
+},
+{
+"round": 17,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 523.05,
+"wall": 0.028749790000802022
+},
+{
+"round": 17,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 512.578,
+"wall": 0.02816647799954808
+},
+{
+"round": 17,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.8669,
+"wall": 0.030617181999332388
+},
+{
+"round": 17,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 29.2987,
+"wall": 0.031936252999003045
+},
+{
+"round": 17,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 28.6944,
+"wall": 0.03148189900093712
+},
+{
+"round": 17,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 25.44,
+"wall": 0.028321925999989617
+},
+{
+"round": 17,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 32.2259,
+"wall": 0.03518226399864943
+},
+{
+"round": 17,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 30.2038,
+"wall": 0.032721890000175335
+},
+{
+"round": 17,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 32.0441,
+"wall": 0.03501146599955973
+},
+{
+"round": 17,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 36.5775,
+"wall": 0.039431589999367134
+},
+{
+"round": 18,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 525.218,
+"wall": 0.03002581000146165
+},
+{
+"round": 18,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 507.138,
+"wall": 0.02810762999979488
+},
+{
+"round": 18,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 510.78,
+"wall": 0.029170834000979085
+},
+{
+"round": 18,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 491.516,
+"wall": 0.027292442000543815
+},
+{
+"round": 18,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 30.1872,
+"wall": 0.032964256999548525
+},
+{
+"round": 18,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.0131,
+"wall": 0.02987334300087241
+},
+{
+"round": 18,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 28.9249,
+"wall": 0.03178654499970435
+},
+{
+"round": 18,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 28.2114,
+"wall": 0.031026006001411588
+},
+{
+"round": 18,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 32.44840000000001,
+"wall": 0.03525379300117493
+},
+{
+"round": 18,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.0761,
+"wall": 0.035925021998991724
+},
+{
+"round": 18,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 37.1432,
+"wall": 0.04015488000004552
+},
+{
+"round": 18,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 37.7293,
+"wall": 0.040578243000709335
+},
+{
+"round": 19,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 510.354,
+"wall": 0.028496703000200796
+},
+{
+"round": 19,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 517.2,
+"wall": 0.028642002000196953
+},
+{
+"round": 19,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 507.54,
+"wall": 0.02807779999966442
+},
+{
+"round": 19,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 535.39,
+"wall": 0.029398750000837026
+},
+{
+"round": 19,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 29.676,
+"wall": 0.032423454998934176
+},
+{
+"round": 19,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 28.5972,
+"wall": 0.031382720999317826
+},
+{
+"round": 19,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 29.4718,
+"wall": 0.032272776999889174
+},
+{
+"round": 19,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 30.8573,
+"wall": 0.033540058000653517
+},
+{
+"round": 19,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 36.4709,
+"wall": 0.039414171000316855
+},
+{
+"round": 19,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 35.6686,
+"wall": 0.03857780299949809
+},
+{
+"round": 19,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 32.6445,
+"wall": 0.03560064699922805
+},
+{
+"round": 19,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.6264,
+"wall": 0.03447772499930579
+},
+{
+"round": 20,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 508.302,
+"wall": 0.028225818001374137
+},
+{
+"round": 20,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 512.282,
+"wall": 0.02952167900002678
+},
+{
+"round": 20,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 518.924,
+"wall": 0.029740435000348953
+},
+{
+"round": 20,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 256.094,
+"wall": 0.01578255300046294
+},
+{
+"round": 20,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 26.2918,
+"wall": 0.029188254000473535
+},
+{
+"round": 20,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 30.3891,
+"wall": 0.03333138099878852
+},
+{
+"round": 20,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 30.0288,
+"wall": 0.032782070000394015
+},
+{
+"round": 20,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.7173,
+"wall": 0.030571942999813473
+},
+{
+"round": 20,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 32.0215,
+"wall": 0.034917167000457994
+},
+{
+"round": 20,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 34.8127,
+"wall": 0.03750015900004655
+},
+{
+"round": 20,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 32.8255,
+"wall": 0.035661255999002606
+},
+{
+"round": 20,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 32.071299999999994,
+"wall": 0.03470766100144829
+},
+{
+"round": 21,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 512.658,
+"wall": 0.029365639999014093
+},
+{
+"round": 21,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 517.804,
+"wall": 0.029559298000094714
+},
+{
+"round": 21,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 491.522,
+"wall": 0.028241987998626428
+},
+{
+"round": 21,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 522.202,
+"wall": 0.030134758999338374
+},
+{
+"round": 21,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.072,
+"wall": 0.029806634000124177
+},
+{
+"round": 21,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 28.1145,
+"wall": 0.03100806700058456
+},
+{
+"round": 21,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 29.2765,
+"wall": 0.03220510799837939
+},
+{
+"round": 21,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 26.4462,
+"wall": 0.0292795120003575
+},
+{
+"round": 21,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 39.1002,
+"wall": 0.042171058999883826
+},
+{
+"round": 21,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.1802,
+"wall": 0.03402060099870141
+},
+{
+"round": 21,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.8271,
+"wall": 0.036610563000067486
+},
+{
+"round": 21,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 32.749599999999994,
+"wall": 0.035509959001501556
+},
+{
+"round": 22,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 514.132,
+"wall": 0.029501508999601356
+},
+{
+"round": 22,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 517.932,
+"wall": 0.028769500000635162
+},
+{
+"round": 22,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 516.522,
+"wall": 0.02850412400039204
+},
+{
+"round": 22,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 512.986,
+"wall": 0.028512302998933592
+},
+{
+"round": 22,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 28.5635,
+"wall": 0.031164353998974548
+},
+{
+"round": 22,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.531,
+"wall": 0.029374090998317115
+},
+{
+"round": 22,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 29.6283,
+"wall": 0.03235108599983505
+},
+{
+"round": 22,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.3749,
+"wall": 0.030355795999639668
+},
+{
+"round": 22,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 33.1744,
+"wall": 0.03595737300020119
+},
+{
+"round": 22,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.9409,
+"wall": 0.036706241000501905
+},
+{
+"round": 22,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.5214,
+"wall": 0.03732432200013136
+},
+{
+"round": 22,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 30.8125,
+"wall": 0.03362619699873903
+},
+{
+"round": 23,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 487.342,
+"wall": 0.02798671100026695
+},
+{
+"round": 23,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 522.676,
+"wall": 0.02978296499895805
+},
+{
+"round": 23,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 502.808,
+"wall": 0.028996686000027694
+},
+{
+"round": 23,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 530.162,
+"wall": 0.02934861100038688
+},
+{
+"round": 23,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.4342,
+"wall": 0.030244356999901356
+},
+{
+"round": 23,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 28.6881,
+"wall": 0.0314544399989245
+},
+{
+"round": 23,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 26.8669,
+"wall": 0.029449949999616365
+},
+{
+"round": 23,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.8873,
+"wall": 0.029750065001280745
+},
+{
+"round": 23,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 34.4624,
+"wall": 0.037111305000507855
+},
+{
+"round": 23,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.4987,
+"wall": 0.03748774900122953
+},
+{
+"round": 23,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 35.5507,
+"wall": 0.03809886999988521
+},
+{
+"round": 23,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.702300000000005,
+"wall": 0.03456129400001373
+},
+{
+"round": 24,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 515.55,
+"wall": 0.02965233599934436
+},
+{
+"round": 24,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 494.702,
+"wall": 0.028533173001051182
+},
+{
+"round": 24,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 531.772,
+"wall": 0.029235533000246505
+},
+{
+"round": 24,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 514.016,
+"wall": 0.029632346999278525
+},
+{
+"round": 24,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.3419,
+"wall": 0.030164189000061015
+},
+{
+"round": 24,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 28.8801,
+"wall": 0.03168456599996716
+},
+{
+"round": 24,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 28.1634,
+"wall": 0.03081358899908082
+},
+{
+"round": 24,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 28.0794,
+"wall": 0.03095693700015545
+},
+{
+"round": 24,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 37.843,
+"wall": 0.04050901400114526
+},
+{
+"round": 24,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 32.6292,
+"wall": 0.035641316999317496
+},
+{
+"round": 24,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 30.7487,
+"wall": 0.033271672000410035
+},
+{
+"round": 24,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.2488,
+"wall": 0.036184708998916904
+},
+{
+"round": 25,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 499.224,
+"wall": 0.02772187600021425
+},
+{
+"round": 25,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 523.65,
+"wall": 0.028954396999324672
+},
+{
+"round": 25,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 506.65,
+"wall": 0.027930463000302552
+},
+{
+"round": 25,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 504.942,
+"wall": 0.027835574001073837
+},
+{
+"round": 25,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 26.5791,
+"wall": 0.02930112099966209
+},
+{
+"round": 25,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.0463,
+"wall": 0.028782020001017372
+},
+{
+"round": 25,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.0346,
+"wall": 0.029819564000717946
+},
+{
+"round": 25,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 32.967999999999996,
+"wall": 0.03575202600040939
+},
+{
+"round": 25,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 34.6164,
+"wall": 0.037365281001257244
+},
+{
+"round": 25,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.539200000000005,
+"wall": 0.03422727799988934
+},
+{
+"round": 25,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 32.8986,
+"wall": 0.03563591700003599
+},
+{
+"round": 25,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 39.9064,
+"wall": 0.042667292000260204
+},
+{
+"round": 26,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 537.372,
+"wall": 0.029665456000657286
+},
+{
+"round": 26,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 518.256,
+"wall": 0.02965641599985247
+},
+{
+"round": 26,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 520.06,
+"wall": 0.02872325099997397
+},
+{
+"round": 26,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 502.942,
+"wall": 0.028828159000113374
+},
+{
+"round": 26,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.232,
+"wall": 0.02931207100118627
+},
+{
+"round": 26,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.1037,
+"wall": 0.028922487999807345
+},
+{
+"round": 26,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.0301,
+"wall": 0.029774054999506916
+},
+{
+"round": 26,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.441,
+"wall": 0.0311219949999213
+},
+{
+"round": 26,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 33.1577,
+"wall": 0.0362068279991945
+},
+{
+"round": 26,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 38.0943,
+"wall": 0.04094598799929372
+},
+{
+"round": 26,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 35.5967,
+"wall": 0.038370305999706034
+},
+{
+"round": 26,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 34.9813,
+"wall": 0.03796640299879073
+},
+{
+"round": 27,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 521.558,
+"wall": 0.02892015700126649
+},
+{
+"round": 27,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 523.334,
+"wall": 0.028792508999686106
+},
+{
+"round": 27,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 500.452,
+"wall": 0.027840174001539708
+},
+{
+"round": 27,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 505.444,
+"wall": 0.027988011001070845
+},
+{
+"round": 27,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 29.4306,
+"wall": 0.03225093800028844
+},
+{
+"round": 27,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 28.0204,
+"wall": 0.030870177999531734
+},
+{
+"round": 27,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.1536,
+"wall": 0.030036381000172696
+},
+{
+"round": 27,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 28.4448,
+"wall": 0.031456079999770736
+},
+{
+"round": 27,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 32.8926,
+"wall": 0.035727084999962244
+},
+{
+"round": 27,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.2521,
+"wall": 0.037231733000226086
+},
+{
+"round": 27,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 32.4309,
+"wall": 0.03518607399928442
+},
+{
+"round": 27,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 32.520300000000006,
+"wall": 0.035388160998991225
+},
+{
+"round": 28,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 514.01,
+"wall": 0.029626506999193225
+},
+{
+"round": 28,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 505.768,
+"wall": 0.02788607399998
+},
+{
+"round": 28,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 517.316,
+"wall": 0.028623321999475593
+},
+{
+"round": 28,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 500.472,
+"wall": 0.027943532999415766
+},
+{
+"round": 28,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 26.6754,
+"wall": 0.029473019998476957
+},
+{
+"round": 28,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 26.3948,
+"wall": 0.029236051999760093
+},
+{
+"round": 28,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 28.4209,
+"wall": 0.031148803998803487
+},
+{
+"round": 28,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 28.3882,
+"wall": 0.031183434000922716
+},
+{
+"round": 28,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 39.6269,
+"wall": 0.04264304200114566
+},
+{
+"round": 28,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 34.0714,
+"wall": 0.03689977800058841
+},
+{
+"round": 28,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 33.2127,
+"wall": 0.036108969999986584
+},
+{
+"round": 28,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 37.1396,
+"wall": 0.03999852199922316
+},
+{
+"round": 29,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 462.04,
+"wall": 0.025698346000353922
+},
+{
+"round": 29,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 511.168,
+"wall": 0.02835221600071236
+},
+{
+"round": 29,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 524.704,
+"wall": 0.029156413998862263
+},
+{
+"round": 29,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 519.374,
+"wall": 0.029756804999124142
+},
+{
+"round": 29,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 28.0769,
+"wall": 0.03099349600051937
+},
+{
+"round": 29,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.2058,
+"wall": 0.029002776000197628
+},
+{
+"round": 29,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.777,
+"wall": 0.03067316100168682
+},
+{
+"round": 29,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 26.7744,
+"wall": 0.029919732998678228
+},
+{
+"round": 29,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 40.0052,
+"wall": 0.042838919998757774
+},
+{
+"round": 29,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.1587,
+"wall": 0.03415120899990143
+},
+{
+"round": 29,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 32.957800000000006,
+"wall": 0.03568436600107816
+},
+{
+"round": 29,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 37.0907,
+"wall": 0.039939022999533336
+},
+{
+"round": 30,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 517.98,
+"wall": 0.028501583001343533
+},
+{
+"round": 30,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 518.292,
+"wall": 0.028617571999348
+},
+{
+"round": 30,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 514.57,
+"wall": 0.02951626899994153
+},
+{
+"round": 30,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 485.16,
+"wall": 0.026984505999280373
+},
+{
+"round": 30,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 29.2266,
+"wall": 0.03200936199937132
+},
+{
+"round": 30,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.4539,
+"wall": 0.030264958000771003
+},
+{
+"round": 30,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.6528,
+"wall": 0.0306167020007706
+},
+{
+"round": 30,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.5066,
+"wall": 0.030327995998959523
+},
+{
+"round": 30,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.965,
+"wall": 0.03488944799937599
+},
+{
+"round": 30,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 37.938,
+"wall": 0.14185465900118288
+},
+{
+"round": 30,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 31.8989,
+"wall": 0.03473504999965371
+},
+{
+"round": 30,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 35.1105,
+"wall": 0.03800534199945105
+},
+{
+"round": 31,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 510.48,
+"wall": 0.029208732999904896
+},
+{
+"round": 31,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 519.336,
+"wall": 0.028675960998953087
+},
+{
+"round": 31,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 523.61,
+"wall": 0.02987017399937031
+},
+{
+"round": 31,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 527.238,
+"wall": 0.02914335400055279
+},
+{
+"round": 31,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 28.0697,
+"wall": 0.031031845001052716
+},
+{
+"round": 31,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.235,
+"wall": 0.030247848000726663
+},
+{
+"round": 31,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 26.457,
+"wall": 0.02922660300100688
+},
+{
+"round": 31,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 27.4297,
+"wall": 0.03025347699986014
+},
+{
+"round": 31,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.4678,
+"wall": 0.03646131499954208
+},
+{
+"round": 31,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 37.2598,
+"wall": 0.04010073999961605
+},
+{
+"round": 31,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 35.5996,
+"wall": 0.03851611400023103
+},
+{
+"round": 31,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 30.2389,
+"wall": 0.0333590810005262
+},
+{
+"round": 32,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 519.018,
+"wall": 0.02876384000046528
+},
+{
+"round": 32,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 507.476,
+"wall": 0.029262141999424784
+},
+{
+"round": 32,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 538.118,
+"wall": 0.02966798600027687
+},
+{
+"round": 32,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 499.352,
+"wall": 0.02889363800022693
+},
+{
+"round": 32,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.3436,
+"wall": 0.030257357000664342
+},
+{
+"round": 32,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.9031,
+"wall": 0.030581562999941525
+},
+{
+"round": 32,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 27.571,
+"wall": 0.030161388998749317
+},
+{
+"round": 32,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 28.4329,
+"wall": 0.03135442099846841
+},
+{
+"round": 32,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.2497,
+"wall": 0.03714382399994065
+},
+{
+"round": 32,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 30.9148,
+"wall": 0.033692887000142946
+},
+{
+"round": 32,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 30.671,
+"wall": 0.03350067900100839
+},
+{
+"round": 32,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.5861,
+"wall": 0.03632002599988482
+},
+{
+"round": 33,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 506.04,
+"wall": 0.02898044699941238
+},
+{
+"round": 33,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 513.186,
+"wall": 0.0283537659997819
+},
+{
+"round": 33,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 499.402,
+"wall": 0.028722380000544945
+},
+{
+"round": 33,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 520.818,
+"wall": 0.02995732199997292
+},
+{
+"round": 33,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 28.4337,
+"wall": 0.03135067099901789
+},
+{
+"round": 33,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 27.9547,
+"wall": 0.03079689900005178
+},
+{
+"round": 33,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.3611,
+"wall": 0.03014010999868333
+},
+{
+"round": 33,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 31.1717,
+"wall": 0.03400516100009554
+},
+{
+"round": 33,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 33.7614,
+"wall": 0.03671995100012282
+},
+{
+"round": 33,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 32.2591,
+"wall": 0.03514508400076011
+},
+{
+"round": 33,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 31.5179,
+"wall": 0.034570732999782194
+},
+{
+"round": 33,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 33.3526,
+"wall": 0.03644619499937107
+},
+{
+"round": 34,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 505.456,
+"wall": 0.028139848998762318
+},
+{
+"round": 34,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 490.806,
+"wall": 0.02735916099845781
+},
+{
+"round": 34,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 517.876,
+"wall": 0.028612182000870234
+},
+{
+"round": 34,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 497.04,
+"wall": 0.028751290001309826
+},
+{
+"round": 34,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 27.3299,
+"wall": 0.03027329699943948
+},
+{
+"round": 34,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.276,
+"wall": 0.029095924999637646
+},
+{
+"round": 34,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 28.4345,
+"wall": 0.031294961998355575
+},
+{
+"round": 34,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 29.7556,
+"wall": 0.03243040499910421
+},
+{
+"round": 34,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.466800000000003,
+"wall": 0.034307807000004686
+},
+{
+"round": 34,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 31.1744,
+"wall": 0.035182924000764615
+},
+{
+"round": 34,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.1943,
+"wall": 0.03695184699972742
+},
+{
+"round": 34,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 32.1311,
+"wall": 0.034934777999296784
+},
+{
+"round": 35,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 508.478,
+"wall": 0.02811765899969032
+},
+{
+"round": 35,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 526.504,
+"wall": 0.030058450998694752
+},
+{
+"round": 35,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 504.434,
+"wall": 0.029059205000521615
+},
+{
+"round": 35,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 527.642,
+"wall": 0.030338466000102926
+},
+{
+"round": 35,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 28.4798,
+"wall": 0.03142241000023205
+},
+{
+"round": 35,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 25.8985,
+"wall": 0.028637842000534874
+},
+{
+"round": 35,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.9868,
+"wall": 0.030770620000112103
+},
+{
+"round": 35,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 30.7025,
+"wall": 0.033401979999325704
+},
+{
+"round": 35,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 30.9554,
+"wall": 0.03364797699941846
+},
+{
+"round": 35,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 38.4864,
+"wall": 0.04111329500119609
+},
+{
+"round": 35,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 33.9409,
+"wall": 0.03659390299981169
+},
+{
+"round": 35,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 30.2139,
+"wall": 0.032801389001178904
+},
+{
+"round": 36,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 522.75,
+"wall": 0.02888300800077559
+},
+{
+"round": 36,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 505.662,
+"wall": 0.028000441001495346
+},
+{
+"round": 36,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 516.806,
+"wall": 0.028602792001038324
+},
+{
+"round": 36,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 520.524,
+"wall": 0.029842484000255354
+},
+{
+"round": 36,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.4709,
+"wall": 0.030212278001272352
+},
+{
+"round": 36,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 28.7622,
+"wall": 0.0315563080002903
+},
+{
+"round": 36,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 26.5462,
+"wall": 0.02922577299978002
+},
+{
+"round": 36,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.367,
+"wall": 0.029042615999060217
+},
+{
+"round": 36,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 35.3771,
+"wall": 0.038254517001405475
+},
+{
+"round": 36,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 35.9753,
+"wall": 0.03892529799850308
+},
+{
+"round": 36,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 34.5863,
+"wall": 0.037567717999991146
+},
+{
+"round": 36,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 31.2182,
+"wall": 0.0340204519998224
+},
+{
+"round": 37,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 521.04,
+"wall": 0.029846244000509614
+},
+{
+"round": 37,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 521.336,
+"wall": 0.028915227001562016
+},
+{
+"round": 37,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 515.746,
+"wall": 0.029517358001612592
+},
+{
+"round": 37,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 515.56,
+"wall": 0.02870488099870272
+},
+{
+"round": 37,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.9,
+"wall": 0.030643351999970037
+},
+{
+"round": 37,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 27.7644,
+"wall": 0.030388965000383905
+},
+{
+"round": 37,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.1515,
+"wall": 0.02889032799976121
+},
+{
+"round": 37,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 25.461,
+"wall": 0.02817104899986589
+},
+{
+"round": 37,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 38.2755,
+"wall": 0.041099034999206197
+},
+{
+"round": 37,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 30.7927,
+"wall": 0.033684646999972756
+},
+{
+"round": 37,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.1817,
+"wall": 0.035933282000769395
+},
+{
+"round": 37,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 33.2765,
+"wall": 0.03618518899929768
+},
+{
+"round": 38,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 520.944,
+"wall": 0.02872127100090438
+},
+{
+"round": 38,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 519.514,
+"wall": 0.028662890999839874
+},
+{
+"round": 38,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 534.91,
+"wall": 0.030393736000405625
+},
+{
+"round": 38,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 512.078,
+"wall": 0.028522382999653928
+},
+{
+"round": 38,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 29.4882,
+"wall": 0.03230810700006259
+},
+{
+"round": 38,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.3566,
+"wall": 0.030088260000411537
+},
+{
+"round": 38,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 25.9506,
+"wall": 0.02860994200091227
+},
+{
+"round": 38,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 27.8575,
+"wall": 0.03084341799876711
+},
+{
+"round": 38,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 32.1273,
+"wall": 0.03501330600010988
+},
+{
+"round": 38,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 37.2368,
+"wall": 0.039920854000229156
+},
+{
+"round": 38,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.4578,
+"wall": 0.037393141001302865
+},
+{
+"round": 38,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 33.7103,
+"wall": 0.036443805000089924
+},
+{
+"round": 39,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 518.964,
+"wall": 0.029675755999051034
+},
+{
+"round": 39,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 515.342,
+"wall": 0.028486843999417033
+},
+{
+"round": 39,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 504.608,
+"wall": 0.02913342499959981
+},
+{
+"round": 39,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 490.328,
+"wall": 0.028400035000231583
+},
+{
+"round": 39,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 28.0748,
+"wall": 0.03085074800037546
+},
+{
+"round": 39,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.0114,
+"wall": 0.029818094000802375
+},
+{
+"round": 39,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 29.7288,
+"wall": 0.03369162600029085
+},
+{
+"round": 39,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 25.8689,
+"wall": 0.02844121500129404
+},
+{
+"round": 39,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 35.235,
+"wall": 0.03803346100175986
+},
+{
+"round": 39,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 33.6918,
+"wall": 0.03638227600094979
+},
+{
+"round": 39,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 32.5719,
+"wall": 0.035255582000900176
+},
+{
+"round": 39,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.8373,
+"wall": 0.03453343399996811
+},
+{
+"round": 40,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 518.532,
+"wall": 0.02858373300114181
+},
+{
+"round": 40,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 493.22,
+"wall": 0.0272788420006691
+},
+{
+"round": 40,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 529.626,
+"wall": 0.029399649998595123
+},
+{
+"round": 40,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 514.98,
+"wall": 0.02854077300071367
+},
+{
+"round": 40,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 27.6323,
+"wall": 0.030497984000248834
+},
+{
+"round": 40,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 29.1995,
+"wall": 0.03213258899995708
+},
+{
+"round": 40,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 27.6005,
+"wall": 0.030283256999609875
+},
+{
+"round": 40,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 27.3913,
+"wall": 0.030180858999301563
+},
+{
+"round": 40,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 32.6804,
+"wall": 0.035553878000428085
+},
+{
+"round": 40,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 31.762199999999996,
+"wall": 0.034690520998992724
+},
+{
+"round": 40,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 28.0503,
+"wall": 0.031042025000715512
+},
+{
+"round": 40,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.0127,
+"wall": 0.035807005000606296
+},
+{
+"round": 41,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 521.19,
+"wall": 0.029740354999375995
+},
+{
+"round": 41,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 509.616,
+"wall": 0.028144919000624213
+},
+{
+"round": 41,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 504.512,
+"wall": 0.027893342999959714
+},
+{
+"round": 41,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 514.024,
+"wall": 0.028393464999680873
+},
+{
+"round": 41,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 26.886,
+"wall": 0.029715855998802
+},
+{
+"round": 41,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 27.0895,
+"wall": 0.02988146300049266
+},
+{
+"round": 41,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 29.3744,
+"wall": 0.032403274999524
+},
+{
+"round": 41,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 26.8751,
+"wall": 0.029632966999997734
+},
+{
+"round": 41,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 34.4582,
+"wall": 0.03720777399939834
+},
+{
+"round": 41,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 30.4607,
+"wall": 0.033343560999128385
+},
+{
+"round": 41,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 32.404799999999994,
+"wall": 0.03539122099937231
+},
+{
+"round": 41,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 31.0458,
+"wall": 0.03390869299983024
+},
+{
+"round": 42,
+"warmup": false,
+"config": "nowaiter",
+"workload": "threadpool-work",
+"ns": 530.46,
+"wall": 0.029125844999725814
+},
+{
+"round": 42,
+"warmup": false,
+"config": "neither",
+"workload": "threadpool-work",
+"ns": 496.748,
+"wall": 0.02757617799943546
+},
+{
+"round": 42,
+"warmup": false,
+"config": "m0",
+"workload": "threadpool-work",
+"ns": 517.198,
+"wall": 0.02840875499896356
+},
+{
+"round": 42,
+"warmup": false,
+"config": "nowaker",
+"workload": "threadpool-work",
+"ns": 505.226,
+"wall": 0.028145378999397508
+},
+{
+"round": 42,
+"warmup": false,
+"config": "nowaiter",
+"workload": "srw-contention",
+"ns": 28.1779,
+"wall": 0.031070736000401666
+},
+{
+"round": 42,
+"warmup": false,
+"config": "neither",
+"workload": "srw-contention",
+"ns": 26.9842,
+"wall": 0.03006355000070471
+},
+{
+"round": 42,
+"warmup": false,
+"config": "m0",
+"workload": "srw-contention",
+"ns": 29.5485,
+"wall": 0.03233278700099618
+},
+{
+"round": 42,
+"warmup": false,
+"config": "nowaker",
+"workload": "srw-contention",
+"ns": 29.1003,
+"wall": 0.03210273900003813
+},
+{
+"round": 42,
+"warmup": false,
+"config": "nowaiter",
+"workload": "critical-section-contention",
+"ns": 31.994,
+"wall": 0.03485804900083167
+},
+{
+"round": 42,
+"warmup": false,
+"config": "neither",
+"workload": "critical-section-contention",
+"ns": 33.4898,
+"wall": 0.03630958699977782
+},
+{
+"round": 42,
+"warmup": false,
+"config": "m0",
+"workload": "critical-section-contention",
+"ns": 34.9757,
+"wall": 0.0379282729991246
+},
+{
+"round": 42,
+"warmup": false,
+"config": "nowaker",
+"workload": "critical-section-contention",
+"ns": 35.8623,
+"wall": 0.038604481998845586
+}
+]
+}

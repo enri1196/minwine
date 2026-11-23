@@ -420,21 +420,20 @@ mod tests {
         let me = t.get(8).unwrap();
         let i = fs::alert_index(8);
         assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), 8, "claimed");
-        // The guest alerts a thread that is not asleep: no host call needed,
-        // and the thread's wait returns at once.
-        assert!(fs::alert(&*arena, 8));
+        // An alert to a thread that is not asleep pends on its word (no
+        // futex wake), and the thread's wait returns at once.
+        me.alert();
         assert!(me.wait_for_alert(Some(Instant::now())));
         assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), 8, "taken");
         // A timeout leaves the word as it found it.
         assert!(!me.wait_for_alert(Some(Instant::now() + Duration::from_millis(5))));
         assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), 8, "SLEEPING cleared on the timeout");
-        // A sleeper: the guest must take the gateway, whose alert wakes it.
+        // A sleeper: the alert wakes its futex.
         let me2 = me.clone();
         let sleeper = std::thread::spawn(move || me2.wait_for_alert(None));
         while arena.alert_word(i).load(Ordering::SeqCst) & SLEEPING == 0 {
             std::thread::yield_now();
         }
-        assert!(!fs::alert(&*arena, 8), "a sleeper is the host's to wake");
         me.alert();
         assert!(sleeper.join().unwrap());
         assert_eq!(arena.alert_word(i).load(Ordering::SeqCst) & (ALERTED | SLEEPING), 0);
@@ -475,26 +474,20 @@ mod tests {
         t.add(ThreadInfo::new(8, 0));
         t.add(ThreadInfo::new(other, 0));
         let o = t.get(other).unwrap();
-        assert!(!fs::alert(&*arena, other), "no word: the gateway");
         o.alert();
         assert!(o.wait_for_alert(Some(Instant::now())), "the host's own word");
         assert!(!fs::take_alert(&*arena, 8), "the alert did not land on the other thread's word");
     }
 
-    /// Two threads hand an alert back and forth, alerting through the guest
-    /// path when it can and the host otherwise, and waiting through the
-    /// guest's take first: a lost alert is a timeout.
+    /// Two threads hand an alert back and forth through the host's alert,
+    /// waiting through the guest's take first (an alert that arrived before
+    /// the wait): a lost alert is a timeout.
     #[test]
     fn alert_ping_pong_loses_no_wake() {
         let (t, arena) = table_with_arena();
         t.add(ThreadInfo::new(8, 0));
         t.add(ThreadInfo::new(12, 0));
         let (a, b) = (t.get(8).unwrap(), t.get(12).unwrap());
-        let send = |arena: &nt_layer::fastsync::Arena, to: &ThreadInfo| {
-            if !fs::alert(arena, to.tid) {
-                to.alert();
-            }
-        };
         let recv = |arena: &nt_layer::fastsync::Arena, me: &ThreadInfo| {
             fs::take_alert(arena, me.tid) || me.wait_for_alert(Some(Instant::now() + Duration::from_secs(10)))
         };
@@ -503,11 +496,11 @@ mod tests {
         let other = std::thread::spawn(move || {
             for i in 0..rounds {
                 assert!(recv(&arena2, &b2), "pong {i}: lost alert");
-                send(&arena2, &a2);
+                a2.alert();
             }
         });
         for i in 0..rounds {
-            send(&arena, &b);
+            b.alert();
             assert!(recv(&arena, &a), "ping {i}: lost alert");
         }
         other.join().unwrap();

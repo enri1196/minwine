@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-23
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D425
 - **Superseded by:** —
 
 Each guest thread has an alert word in the fast-sync arena (D421), so

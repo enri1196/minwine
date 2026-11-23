@@ -120,29 +120,6 @@ pub trait AlertMemory {
     fn alert_cas(&self, i: usize, old: u64, new: u64) -> Result<(), u64>;
 }
 
-/// `NtAlertThreadByThreadId(tid)` without the gateway (D423): true if the
-/// alert is now pending on the thread's word; false for the gateway, which
-/// is needed when the thread sleeps (only the host can wake it) or has no
-/// word (another thread holds its index, or the arena is off). Always a
-/// CAS, so that the alerter's earlier writes reach the thread that takes
-/// the alert, as the gateway's alert orders them.
-pub fn alert<M: AlertMemory + ?Sized>(m: &M, tid: u32) -> bool {
-    if tid == 0 {
-        return false;
-    }
-    let i = alert_index(tid);
-    let mut w = m.alert_word(i);
-    loop {
-        if w & ALERT_TID_MASK != tid as u64 || w & SLEEPING != 0 {
-            return false;
-        }
-        match m.alert_cas(i, w, w | ALERTED) {
-            Ok(()) => return true,
-            Err(now) => w = now,
-        }
-    }
-}
-
 /// The calling thread `tid` takes an alert already pending on its word
 /// (D423): true if it took one, so that `NtWaitForAlertByThreadId` would
 /// have returned at once; false for the gateway.
@@ -549,22 +526,24 @@ mod tests {
     }
 
     #[test]
-    fn alerts_pend_on_the_word_unless_the_thread_sleeps() {
+    fn a_pending_alert_is_taken_once_by_its_thread() {
         let m = Alerts((0..MAX_ALERTS).map(|_| AtomicU64::new(0)).collect());
         let (tid, other) = (8u32, 8 + 4 * MAX_ALERTS as u32);
-        assert_eq!(alert_index(tid), alert_index(other), "two ids, one index");
-        assert!(!alert(&m, tid), "no word: the gateway");
-        m.0[alert_index(tid)].store(tid as u64, SeqCst);
+        let i = alert_index(tid);
+        assert_eq!(i, alert_index(other), "two ids, one index");
+        assert!(!take_alert(&m, tid), "no word: the gateway");
+        m.0[i].store(tid as u64, SeqCst);
         assert!(!take_alert(&m, tid), "nothing pending");
-        assert!(alert(&m, tid));
-        assert!(alert(&m, tid), "alerts do not count");
-        assert!(!alert(&m, other), "the index is another thread's");
-        assert!(!take_alert(&m, other));
+        // The host's alert to a thread that is not asleep.
+        m.0[i].store(tid as u64 | ALERTED, SeqCst);
+        assert!(!take_alert(&m, other), "the index is another thread's");
         assert!(take_alert(&m, tid));
+        assert_eq!(m.0[i].load(SeqCst), tid as u64, "taken");
         assert!(!take_alert(&m, tid), "taken once");
-        m.0[alert_index(tid)].store(tid as u64 | SLEEPING, SeqCst);
-        assert!(!alert(&m, tid), "a sleeper is the host's to wake");
-        assert!(!alert(&m, 0) && !take_alert(&m, 0));
+        m.0[i].store(tid as u64 | ALERTED | SLEEPING, SeqCst);
+        assert!(take_alert(&m, tid));
+        assert_eq!(m.0[i].load(SeqCst), tid as u64, "SLEEPING cleared with it");
+        assert!(!take_alert(&m, 0));
     }
 
     #[test]

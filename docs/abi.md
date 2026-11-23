@@ -1071,11 +1071,11 @@ maps at its own address) before any image:
 - **Alert word** (D423): bits 0..31 the thread id that owns it (0: none),
   bit 32 `ALERTED` (an alert is pending), bit 33 `SLEEPING` (the thread sleeps
   in the host on the word's high half). The runtime claims a thread's word
-  when it registers the thread, if no live thread holds the index. ntdll's
-  address waits set `ALERTED` with a CAS for a thread whose word is theirs
-  and not `SLEEPING`, and take a pending `ALERTED` before
-  `NtWaitForAlertByThreadId`; otherwise they make the call, and the runtime
-  wakes the futex only for a sleeping thread.
+  when it registers the thread, if no live thread holds the index. The
+  runtime's `NtAlertThreadByThreadId` sets `ALERTED` with a CAS while the
+  word is still the thread's, and wakes the futex only for a sleeping
+  thread. ntdll's address waits take a pending `ALERTED` before
+  `NtWaitForAlertByThreadId`; their wakers always make the call (D425).
 - `MINWINE_FAST_SYNC=0` (or `off`) leaves the arena without entries or
   claimed alert words: every operation takes the gateway.
 
