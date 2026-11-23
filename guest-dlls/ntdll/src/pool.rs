@@ -271,14 +271,20 @@ fn start_worker(p: u64) -> bool {
     }
 }
 
-/// How many rounds an idle worker polls its pool's queue before it sleeps:
-/// a few microseconds, about what a sleep and a wake-up cost (D110, D324).
-const LINGER_SPINS: u32 = 256;
+/// How long an idle worker polls its pool's queue before it sleeps, in
+/// performance-counter units (100 ns), measured rather than counted in
+/// spins, whose length differs from processor to processor (D424).
+const LINGER_TICKS: u64 = 5_000;
 
 /// A worker thread: run queued callbacks until the pool closes. Its spent
 /// node goes back to the pool's free list the next time it holds the lock.
 extern "system" fn worker(p: u64) -> u32 {
     let mut spent = 0u64;
+    // Whether this worker's poll of the empty queue has run out since its
+    // last callback: then it sleeps (D424). Before, it polled again at
+    // once, and so never slept: an idle pool kept one processor busy for
+    // good.
+    let mut lingered = false;
     loop {
         lock(p + pl::LOCK);
         if spent != 0 {
@@ -288,13 +294,20 @@ extern "system" fn worker(p: u64) -> u32 {
             // One idle worker at a time polls the queue for a moment before
             // it sleeps (D324): work posted meanwhile needs no wake-up. The
             // others sleep at once, so pollers never crowd the lock.
-            if load_u32(p + pl::LINGERING) == 0 {
+            if !lingered && load_u32(p + pl::LINGERING) == 0 {
                 store_u32(p + pl::LINGERING, 1);
                 unlock(p + pl::LOCK);
-                let mut n = 0;
-                while n < LINGER_SPINS && load_u64(p + pl::HEAD) == 0 && load_u32(p + pl::CLOSING) == 0 {
+                let start = crate::time::performance_counter();
+                let mut n = 0u32;
+                while load_u64(p + pl::HEAD) == 0 && load_u32(p + pl::CLOSING) == 0 {
                     core::hint::spin_loop();
                     n += 1;
+                    if n.is_multiple_of(32) && crate::time::performance_counter().wrapping_sub(start) >= LINGER_TICKS {
+                        // Only a poll that saw no work counts: one that saw
+                        // work another worker then took may poll again.
+                        lingered = true;
+                        break;
+                    }
                 }
                 lock(p + pl::LOCK);
                 store_u32(p + pl::LINGERING, 0);
@@ -323,6 +336,7 @@ extern "system" fn worker(p: u64) -> u32 {
         unlock(p + pl::LOCK);
         run(read_u64(n + node::OBJECT), n);
         spent = n;
+        lingered = false;
     }
 }
 
