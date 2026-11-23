@@ -300,18 +300,89 @@ pub const MAX_WAIT: usize = 64;
 /// object that was signalled and taken (D421). A timeout is returned only
 /// when a second read of every word finds it unchanged.
 pub fn wait_any<M: Memory + ?Sized>(m: &M, handles: &[u64], zero_timeout: bool) -> Option<Waited> {
-    if handles.is_empty() || handles.len() > MAX_WAIT {
-        return None;
+    let mut seen = Seen::new();
+    match scan(m, handles, &mut seen) {
+        Scan::Took(i) => Some(Waited::Object(i)),
+        Scan::Gateway => None,
+        Scan::Nothing if !zero_timeout => None,
+        Scan::Nothing => {
+            // A second collect: every word as the first one found it, so
+            // there was an instant (the end of the first collect) when none
+            // was signalled, unless a word went away and came back to the
+            // same value meanwhile.
+            for i in 0..handles.len() {
+                if m.word(seen.slots[i]) != seen.words[i] {
+                    return None;
+                }
+            }
+            Some(Waited::Timeout)
+        }
     }
-    let mut seen = [0u64; MAX_WAIT];
-    let mut slots = [0u32; MAX_WAIT];
+}
+
+/// A non-alertable wait-any that would block, before it takes the gateway
+/// (D422): scan the objects again, up to `rounds` times, calling `relax`
+/// between scans, while every word stays clean. Only reads until an object
+/// is signalled, then the same CAS as [`wait_any`]; so nothing is queued
+/// while it spins, and a signaller's CAS succeeds. `None` once `relax`
+/// returns false, the rounds run out, or a word is pinned (a waiter queued
+/// in the engine: the gateway serves it with the others), for the gateway.
+pub fn wait_any_spinning<M: Memory + ?Sized>(
+    m: &M,
+    handles: &[u64],
+    rounds: u32,
+    mut relax: impl FnMut() -> bool,
+) -> Option<Waited> {
+    let mut seen = Seen::new();
+    for _ in 0..rounds {
+        match scan(m, handles, &mut seen) {
+            Scan::Took(i) => return Some(Waited::Object(i)),
+            Scan::Gateway => return None,
+            Scan::Nothing => {
+                if !relax() {
+                    return None;
+                }
+            }
+        }
+    }
+    None
+}
+
+/// What one scan of a wait-any found.
+enum Scan {
+    /// It took this index.
+    Took(u32),
+    /// Every word clean, none signalled (as recorded in the [`Seen`]).
+    Nothing,
+    /// A handle or a word the guest may not use.
+    Gateway,
+}
+
+/// The words a scan saw, and their slots.
+struct Seen {
+    words: [u64; MAX_WAIT],
+    slots: [u32; MAX_WAIT],
+}
+
+impl Seen {
+    fn new() -> Seen {
+        Seen { words: [0; MAX_WAIT], slots: [0; MAX_WAIT] }
+    }
+}
+
+/// Try each object in index order: take the first signalled one with a CAS
+/// (a manual event is not changed).
+fn scan<M: Memory + ?Sized>(m: &M, handles: &[u64], seen: &mut Seen) -> Scan {
+    if handles.is_empty() || handles.len() > MAX_WAIT {
+        return Scan::Gateway;
+    }
     for (i, &h) in handles.iter().enumerate() {
-        let e = resolve(m, h, false, true)?;
+        let Some(e) = resolve(m, h, false, true) else { return Scan::Gateway };
         let mut w = m.word(e.slot);
         let mut rest_resolved = false;
         loop {
             if !clean(w, e.tag) {
-                return None;
+                return Scan::Gateway;
             }
             let s = state_of(w);
             // The new state of a signalled object (a manual event's is not
@@ -322,33 +393,24 @@ pub fn wait_any<M: Memory + ?Sized>(m: &M, handles: &[u64], zero_timeout: bool) 
                 (Kind::AutoEvent, _) => Some(0),
                 (Kind::Semaphore, s) => Some(s - 1),
             };
+            // Nothing is taken before every handle has resolved (D421, as
+            // in the wait that does not spin).
             if !rest_resolved {
-                for &later in &handles[i + 1..] {
-                    resolve(m, later, false, true)?;
+                if handles[i + 1..].iter().any(|&later| resolve(m, later, false, true).is_none()) {
+                    return Scan::Gateway;
                 }
                 rest_resolved = true;
             }
-            let Some(next) = next else { return Some(Waited::Object(i as u32)) };
+            let Some(next) = next else { return Scan::Took(i as u32) };
             match m.cas(e.slot, w, word(e.tag, next)) {
-                Ok(()) => return Some(Waited::Object(i as u32)),
+                Ok(()) => return Scan::Took(i as u32),
                 Err(now) => w = now,
             }
         }
-        seen[i] = w;
-        slots[i] = e.slot;
+        seen.words[i] = w;
+        seen.slots[i] = e.slot;
     }
-    if !zero_timeout {
-        return None;
-    }
-    // A second collect: every word as the first one found it, so there was
-    // an instant (the end of the first collect) when none was signalled,
-    // unless a word went away and came back to the same value meanwhile.
-    for i in 0..handles.len() {
-        if m.word(slots[i]) != seen[i] {
-            return None;
-        }
-    }
-    Some(Waited::Timeout)
+    Scan::Nothing
 }
 
 #[cfg(test)]
@@ -465,6 +527,35 @@ mod tests {
     }
 
     #[test]
+    fn spinning_waits_take_what_appears_and_give_up_on_pins() {
+        let m = Mem::new();
+        let e = m.object(0, 0, Kind::AutoEvent, 0, 0);
+        let s = m.object(1, 1, Kind::Semaphore, 0, 2);
+        // Signalled during the third relax: taken on the fourth scan.
+        let mut n = 0;
+        let r = wait_any_spinning(&m, &[e, s], 10, || {
+            n += 1;
+            if n == 3 {
+                release_semaphore(&m, s, 1);
+            }
+            true
+        });
+        assert_eq!((r, n), (Some(Waited::Object(1)), 3));
+        assert_eq!(wait_any(&m, &[s], true), Some(Waited::Timeout), "taken once");
+        // Rounds run out, or relax says stop: the gateway.
+        assert_eq!(wait_any_spinning(&m, &[e], 4, || true), None);
+        assert_eq!(wait_any_spinning(&m, &[e], 4, || false), None);
+        // A word pinned meanwhile: the gateway at once.
+        let mut n = 0;
+        let r = wait_any_spinning(&m, &[e], 100, || {
+            n += 1;
+            m.words[0].fetch_or(WAITERS, SeqCst);
+            true
+        });
+        assert_eq!((r, n), (None, 1));
+    }
+
+    #[test]
     fn pinned_slow_retagged_and_unauthorized_go_to_the_gateway() {
         let m = Mem::new();
         let e = m.object(0, 0, Kind::AutoEvent, 1, 0);
@@ -499,6 +590,7 @@ mod tests {
                 assert_eq!(wait_any(&m, &[first, bad], true), None, "{bad:#x} after a signalled object");
                 assert_eq!(wait_any(&m, &[first, bad], false), None);
                 assert_eq!(wait_any(&m, &[first, manual, bad], true), None);
+                assert_eq!(wait_any_spinning(&m, &[first, bad], 4, || true), None, "nor while spinning");
             }
         }
         assert_eq!((state_of(m.word(0)), state_of(m.word(1)), state_of(m.word(2))), (1, 1, 1), "nothing taken");

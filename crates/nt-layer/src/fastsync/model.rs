@@ -258,6 +258,8 @@ struct State {
     threads: Vec<Thread>,
     history: Vec<Done>,
     step: usize,
+    /// Extra scans of a blocking wait before its gateway (D422's spin).
+    spin: u32,
 }
 
 /// A scenario: objects, threads of operations, and the rules it is checked
@@ -271,6 +273,9 @@ pub struct Scenario {
     pub timeouts: bool,
     /// Wait-any results may be any signalled index, not the lowest (D421).
     pub relaxed_index: bool,
+    /// A blocking wait scans this many more times before the gateway, as
+    /// kernelbase's spin does (D422); 0 is D421's single scan.
+    pub spin: u32,
 }
 
 /// What exploring a scenario found.
@@ -332,7 +337,7 @@ impl State {
         }
         let threads =
             s.threads.iter().map(|ops| Thread { ops: ops.clone(), next: 0, phase: Phase::Idle, start: 0 }).collect();
-        State { world, threads, history: Vec::new(), step: 0 }
+        State { world, threads, history: Vec::new(), step: 0, spin: s.spin }
     }
 
     /// Can thread `t` take a step?
@@ -439,7 +444,15 @@ impl State {
             }),
             Op::Wait(objs, zero) => {
                 let hs: Vec<u64> = objs.iter().map(|&o| handle(o)).collect();
-                fs::wait_any(&m, &hs, *zero).map(|w| match w {
+                let r = if *zero || self.spin == 0 {
+                    fs::wait_any(&m, &hs, *zero)
+                } else {
+                    // kernelbase's `wait_any_or_spin`: the first scan, then
+                    // the spin's scans, with nothing between them that
+                    // touches the arena.
+                    fs::wait_any(&m, &hs, false).or_else(|| fs::wait_any_spinning(&m, &hs, self.spin, || true))
+                };
+                r.map(|w| match w {
                     Waited::Object(i) => R::Object(i),
                     Waited::Timeout => R::Timeout,
                 })

@@ -49,7 +49,7 @@ fn run(name: &str, s: Scenario) -> super::model::Report {
 }
 
 fn scenario(objects: Vec<(K, u32, u32)>, threads: Vec<Vec<Op>>) -> Scenario {
-    Scenario { objects, threads, timeouts: false, relaxed_index: false }
+    Scenario { objects, threads, timeouts: false, relaxed_index: false, spin: 0 }
 }
 
 #[test]
@@ -69,6 +69,45 @@ fn model_a_guest_set_and_a_queued_waiter_never_miss_each_other() {
         );
         assert!(r.executions > 10);
     }
+}
+
+/// D422: a blocking wait scans its words a few more times before it takes
+/// the gateway, so a signaller meanwhile stays on its CAS.
+#[test]
+fn model_spinning_waits_race_signallers_and_engine_waiters() {
+    for kind in [K::Auto, K::Manual] {
+        let mut s = scenario(vec![(kind, 0, 1)], vec![vec![Op::Set(0)], vec![Op::Wait(vec![0], false)]]);
+        s.spin = 2;
+        run("spinning wait vs set", s);
+    }
+    let mut s = scenario(
+        vec![(K::Auto, 0, 1)],
+        vec![vec![Op::Set(0)], vec![Op::Wait(vec![0], false)], vec![Op::Wait(vec![0], false)]],
+    );
+    s.spin = 1;
+    run("two spinning waits vs set", s);
+    let mut s = scenario(
+        vec![(K::Auto, 0, 1)],
+        vec![vec![Op::Wait(vec![0], false)], vec![Op::Set(0), Op::Wait(vec![0], true)]],
+    );
+    (s.spin, s.timeouts) = (2, true);
+    run("spinning wait with timeout vs set and poll", s);
+    let mut s = scenario(
+        vec![(K::Sem, 0, 2)],
+        vec![
+            vec![Op::Release(0, 1), Op::Release(0, 1)],
+            vec![Op::Wait(vec![0], false)],
+            vec![Op::WaitAll(vec![0], false)],
+        ],
+    );
+    s.spin = 1;
+    run("spinning wait vs wait-all vs releases", s);
+    let mut s = scenario(
+        vec![(K::Auto, 0, 1), (K::Auto, 0, 1)],
+        vec![vec![Op::Wait(vec![0, 1], false)], vec![Op::Set(1), Op::Set(0)]],
+    );
+    (s.spin, s.relaxed_index) = (2, true);
+    run("spinning wait-any vs sets", s);
 }
 
 #[test]
@@ -218,6 +257,12 @@ fn model_larger_scenarios() {
     s.timeouts = true;
     s.relaxed_index = true;
     run("wait-any and wait-all over two objects with timeouts", s);
+    let mut s = scenario(
+        vec![(K::Auto, 0, 1)],
+        vec![vec![Op::Set(0)], vec![Op::Wait(vec![0], false)], vec![Op::Wait(vec![0], false)]],
+    );
+    s.spin = 2;
+    run("two spinning waits (two extra scans) vs set", s);
     run(
         "semaphore: two releasers vs two blocking waiters",
         scenario(
@@ -330,7 +375,21 @@ impl Guest {
     fn wait(&self, hs: &[Handle], os: &[&SyncObject], owner: u32, timeout: Timeout) -> Option<u32> {
         let zero = timeout == Timeout::Relative(Duration::ZERO);
         let raw: Vec<u64> = hs.iter().map(|h| h.0).collect();
-        match self.mem().and_then(|m| fs::wait_any(m, &raw, zero)) {
+        // A wait that would block spins on its words first, as kernelbase
+        // does (D422); the rounds stand in for its 2 µs.
+        let fast = |m: &Arena| {
+            fs::wait_any(m, &raw, zero).or_else(|| {
+                (!zero)
+                    .then(|| {
+                        fs::wait_any_spinning(m, &raw, 256, || {
+                            std::hint::spin_loop();
+                            true
+                        })
+                    })
+                    .flatten()
+            })
+        };
+        match self.mem().and_then(fast) {
             Some(Waited::Object(i)) => return Some(i),
             Some(Waited::Timeout) => return None,
             None => {}
