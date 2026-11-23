@@ -1,4 +1,4 @@
-# D423. Thread alerts on arena words; the lock-free pool queue left out (M9)
+# D423. Thread alerts on arena words; the lock-free pool queue and batched wake-ups left out (M9)
 
 - **Status:** active
 - **Recorded:** 2026-11-23
@@ -59,6 +59,17 @@ without a lock is worth trying again only together with a change to how
 idle workers wait or are woken, and to how the pool starts threads (the
 latter a decision of its own: a cap needs a stall watchdog, or callbacks
 that wait for other callbacks can deadlock).
+
+**Measured and left out: batched wake-ups** (asked for by the user on
+2026-11-23). A post that found a sleeping worker left it asleep while the
+queued nodes were no more than the busy workers, one of them had finished a
+callback within 20 µs, and a sentinel was armed: one idle worker sleeping
+for at most 500 µs, so that a skipped wake-up could never strand a node
+(`m9_pool_races`' `chain` family, callbacks that each wait for the next,
+covers that). `threadpool-work` 711 → 1899 ns: one or two busy workers
+drained the burst, and every node became a hand-off of the pool's lock
+between them and the poster. On the lock-free queue above it was 1161
+against the eager pool's 649 (15 rounds). The eager wake-up stays.
 
 **Validation.** The alert protocol's tests (`nt_types::fastsync`), the
 runtime's tests of waits and alerts on the word and a 20,000-round alert

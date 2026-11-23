@@ -1,8 +1,7 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -D_WIN32_WINNT=0x0A00
 //
-// D423: the thread pool's lock-free queue raced, checked by the program
-// itself. Each family prints "<name>: ok" or "FAIL <name> ..." and the
+// D423: the thread pool raced, checked by the program itself. Each family prints "<name>: ok" or "FAIL <name> ..." and the
 // program exits with the number of failures. Only documented contracts are
 // checked (every submitted callback runs exactly once unless cancelled,
 // WaitForThreadpoolWorkCallbacks returns with none pending), so the program
@@ -20,6 +19,10 @@
 //   still works afterwards.
 // - pools: private pools with a one-thread maximum, used and closed 200
 //   times while their workers are idle or busy.
+// - chain: each callback posts the next and blocks until it has run, while
+//   another callback keeps the workers cycling: every post must find a
+//   worker even when every busy one blocks, or the chain hangs (the case a
+//   pool that skips or defers wake-ups must survive, D423).
 
 #include "k32.h"
 
@@ -262,6 +265,63 @@ static void pools(void) {
         ok("pools");
 }
 
+// ---- chain ----
+
+#define CHAIN 40
+
+static volatile LONG chain_ran, churn_stop;
+static HANDLE chain_done[CHAIN + 1];
+static PTP_WORK chain_work[CHAIN + 1];
+
+static VOID CALLBACK chain_cb(PTP_CALLBACK_INSTANCE i, PVOID ctx, PTP_WORK w) {
+    (void)i;
+    (void)w;
+    LONG k = (LONG)(ULONG_PTR)ctx;
+    InterlockedIncrement(&chain_ran);
+    if (k < CHAIN) {
+        SubmitThreadpoolWork(chain_work[k + 1]);
+        // Blocks this worker until the next link has run.
+        WaitForSingleObject(chain_done[k + 1], LIMIT);
+    }
+    SetEvent(chain_done[k]);
+}
+
+static VOID CALLBACK churn_cb(PTP_CALLBACK_INSTANCE i, PVOID ctx, PTP_WORK w) {
+    (void)i;
+    (void)ctx;
+    if (!churn_stop)
+        SubmitThreadpoolWork(w);
+}
+
+static void chain(void) {
+    int bad = 0;
+    for (int round = 0; round < 20 && !bad; round++) {
+        chain_ran = 0;
+        churn_stop = 0;
+        PTP_WORK churn = CreateThreadpoolWork(churn_cb, 0, 0);
+        SubmitThreadpoolWork(churn);
+        for (int k = 0; k <= CHAIN; k++) {
+            chain_done[k] = CreateEventA(0, TRUE, FALSE, 0);
+            chain_work[k] = CreateThreadpoolWork(chain_cb, (PVOID)(ULONG_PTR)k, 0);
+        }
+        SubmitThreadpoolWork(chain_work[0]);
+        if (WaitForSingleObject(chain_done[0], LIMIT) != WAIT_OBJECT_0 || chain_ran != CHAIN + 1) {
+            fail("chain: links run before the timeout, round", round);
+            bad = 1;
+        }
+        churn_stop = 1;
+        WaitForThreadpoolWorkCallbacks(churn, FALSE);
+        CloseThreadpoolWork(churn);
+        for (int k = 0; k <= CHAIN; k++) {
+            WaitForThreadpoolWorkCallbacks(chain_work[k], FALSE);
+            CloseThreadpoolWork(chain_work[k]);
+            CloseHandle(chain_done[k]);
+        }
+    }
+    if (!bad)
+        ok("chain");
+}
+
 void entry(void) {
     posters();
     objects();
@@ -269,5 +329,6 @@ void entry(void) {
     wake();
     cancel();
     pools();
+    chain();
     ExitProcess(failures);
 }

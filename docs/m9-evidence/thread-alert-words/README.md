@@ -44,3 +44,25 @@ Nothing moved beyond its spread.
   all ok.
 - `m9_pool_races` (new): ok on 20 runs with the alert words, 3 on the pool
   before them, and 100 with the queue that was left out.
+
+## Batched wake-ups, measured and left out (D423)
+
+A post that found a sleeping worker left it asleep while the queued nodes
+were no more than the busy workers, one of them had finished a callback
+within 20 µs, and a sentinel was armed (one idle worker sleeping for at most
+500 µs, kept while a callback had finished within 10 ms), so that a skipped
+wake-up could never strand a node. `m9_pool_races` (with its `chain` family)
+passed 10 runs with it.
+
+`bench-batched-wakes-25.json`, 25 interleaved rounds, ns per operation,
+median (IQR): `threadpool-work` 711.2 (754.1) with eager wake-ups against
+1899.4 (462.7) batched; `srw-contention` 135.2 / 128.7,
+`critical-section-contention` 278.0 / 292.8, `event-ping-pong` 806.7 /
+767.5, `nt-query` 313.7 / 291.0. With the wake-ups skipped, one or two busy
+workers drained the burst, and every node became a hand-off of the pool's
+lock between the poster and them; host threads at the peak 12 to 52.
+
+`bench-batched-wakes-variants-15.json`, 15 interleaved rounds,
+`threadpool-work`: eager wake-ups 648.7 (782.5), batched 1875.6 (290.7),
+the lock-free queue 1087.7 (372.7), the lock-free queue batched 1161.4
+(970.3). Without the lock, batching did not help either.
