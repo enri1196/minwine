@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-410 entries: 399 active, 11 superseded.
+411 entries: 400 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -435,5 +435,6 @@ is in `claude.md`, section "Decisions".
 | D419 | M9 Task 27: lock toggles from the compositor and an unknown layout's characters (amends D407, D410, D414) | active | M9 | — | — | [D419-m9-task-27-lock-toggles-from-the-compositor-and-an-unknown-layouts-characters-amends-d407-d410-d414.md](D419-m9-task-27-lock-toggles-from-the-compositor-and-an-unknown-layouts-characters-amends-d407-d410-d414.md) |
 | D420 | M9 Task 27: the m9_keyboard fixture and its rules (amends D408) | active | M9 | — | — | [D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md](D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md) |
 | D421 | A guest-side fast path for process-local events and semaphores (amends D69) (M9) | active | M9 | — | — | [D421-a-guest-side-fast-path-for-process-local-events-and-semaphores-amends-d69-m9.md](D421-a-guest-side-fast-path-for-process-local-events-and-semaphores-amends-d69-m9.md) |
+| D422 | A guest spin before blocking waits on fast objects (M9) | active | M9 | — | — | [D422-a-guest-spin-before-blocking-waits-on-fast-objects-m9.md](D422-a-guest-spin-before-blocking-waits-on-fast-objects-m9.md) |
 
 <!-- index:end -->

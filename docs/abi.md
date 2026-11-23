@@ -1059,7 +1059,9 @@ maps at its own address) before any image:
   `WaitForMultipleObjects(Ex)` (wait-any) that are not alertable change a word
   only with a `lock cmpxchg` that requires `SLOW` and `WAITERS` clear and the
   word's tag equal to the entry's; on any other word, a missing entry or
-  right, a wait that would block, or a wait-all, they make the `Nt*` call.
+  right, a wait that would block, or a wait-all, they make the `Nt*` call. A
+  wait that would block first re-reads its words for about 2 µs on a
+  multiprocessor (D422).
 - **Engine rule:** every engine operation on a fast object sets `WAITERS`
   with an atomic OR before it reads the state, and writes the state back with
   `WAITERS` clear when no waiter is queued on it any more. A promoted object

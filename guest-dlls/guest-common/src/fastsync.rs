@@ -64,3 +64,48 @@ pub fn wait_any(handles: &[u64], zero_timeout: bool) -> Option<u32> {
         Waited::Timeout => Some(NtStatus::TIMEOUT.to_raw()),
     }
 }
+
+/// How long a wait that would block watches its words before the gateway
+/// (D422), in performance-counter units (100 ns): 2 µs, the engine's own
+/// spin before it sleeps (D110). Windows does not spin on dispatcher
+/// objects; this is a bounded timing difference only.
+const SPIN_TICKS: u64 = 20;
+/// A bound on the scans of one spin, whatever the counter does.
+const SPIN_ROUNDS: u32 = 1 << 14;
+
+/// [`wait_any`] for a wait with a timeout that is not zero: the same fast
+/// path, then, on a multiprocessor, a spin of about [`SPIN_TICKS`] that
+/// watches the words with plain reads, so a signaller on another processor
+/// still sets them with its CAS and nothing has to be woken (D422). `None`
+/// for the gateway.
+pub fn wait_any_or_spin(handles: &[u64]) -> Option<u32> {
+    if let Some(r) = wait_any(handles, false) {
+        return Some(r);
+    }
+    let scale = spin_clock()?;
+    let start = ptr::rdtsc_ordered();
+    let elapsed = || (((ptr::rdtsc_ordered().wrapping_sub(start)) as u128 * scale as u128) >> 64) as u64;
+    let relax = || {
+        core::hint::spin_loop();
+        elapsed() < SPIN_TICKS
+    };
+    match fs::wait_any_spinning(&Guest, handles, SPIN_ROUNDS, relax)? {
+        Waited::Object(i) => Some(i),
+        Waited::Timeout => None,
+    }
+}
+
+/// The TSC-to-counter scale of `KUSER_SHARED_DATA`'s mapping (D109), when
+/// there is one and more than one processor to spin on; `None` otherwise.
+fn spin_clock() -> Option<u64> {
+    use nt_types::layout::{KUSER_SHARED_DATA, kuser_shared_data as kusd, peb, teb};
+    let peb = ptr::read_u64(ptr::teb() + teb::PEB as u64);
+    if ptr::read_u32(peb + peb::NUMBER_OF_PROCESSORS as u64) < 2 {
+        return None;
+    }
+    let at = KUSER_SHARED_DATA + kusd::MINWINE_QPC as u64;
+    if ptr::read_u32_volatile(at + kusd::MINWINE_QPC_SEQUENCE as u64) == 0 {
+        return None;
+    }
+    Some(ptr::read_u64_atomic(at + kusd::MINWINE_QPC_SCALE as u64)).filter(|&s| s != 0)
+}

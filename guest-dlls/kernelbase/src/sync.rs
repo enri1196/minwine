@@ -523,10 +523,13 @@ pub extern "system" fn ReleaseSemaphore(h: u64, count: i32, previous: u64) -> u3
 pub extern "system" fn WaitForSingleObjectEx(h: u64, ms: u32, alertable: u32) -> u32 {
     // A signalled fast object, or a zero timeout on an unsignalled one,
     // without the gateway; alertable waits always take it (D421).
-    if alertable == 0
-        && let Some(r) = fastsync::wait_any(&[real_handle(h)], ms == 0)
-    {
-        return r;
+    if alertable == 0 {
+        let hs = [real_handle(h)];
+        // A wait that would block first watches the word for a moment (D422).
+        let fast = if ms == 0 { fastsync::wait_any(&hs, true) } else { fastsync::wait_any_or_spin(&hs) };
+        if let Some(r) = fast {
+            return r;
+        }
     }
     let mut li = 0i64;
     let t = timeout(ms, &mut li);
@@ -554,11 +557,12 @@ pub extern "system" fn WaitForMultipleObjectsEx(count: u32, handles: u64, all: u
     }
     // Wait-any over fast objects only (D421); wait-all and alertable waits
     // take the gateway.
-    if all == 0
-        && alertable == 0
-        && let Some(r) = fastsync::wait_any(&list[..count as usize], ms == 0)
-    {
-        return r;
+    if all == 0 && alertable == 0 {
+        let hs = &list[..count as usize];
+        let fast = if ms == 0 { fastsync::wait_any(hs, true) } else { fastsync::wait_any_or_spin(hs) };
+        if let Some(r) = fast {
+            return r;
+        }
     }
     let mut li = 0i64;
     let t = timeout(ms, &mut li);
