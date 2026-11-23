@@ -348,6 +348,7 @@ mod tests {
                 }
             }
             drop(filler);
+            let forks = crate::test_forks::spawning();
             let mut child = Command::new("/bin/sh")
                 .args(["-c", "exec 3>&1; exec 1>/dev/null; exec \"$@\"", "terminal-test"])
                 .arg(std::env::current_exe().unwrap())
@@ -357,6 +358,7 @@ mod tests {
                 .stderr(Stdio::from(diagnostic_writer))
                 .spawn()
                 .unwrap();
+            drop(forks);
             let deadline = Instant::now() + Duration::from_secs(10);
             let exit = loop {
                 if let Some(status) = child.try_wait().unwrap() {

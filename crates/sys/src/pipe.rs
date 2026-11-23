@@ -154,6 +154,7 @@ mod tests {
 
     #[test]
     fn the_end_of_file_and_a_write_with_no_reader() {
+        let _forks = crate::test_forks::closing();
         let (mut r, mut w) = files(0);
         assert!(!peer_closed(&r).unwrap());
         assert!(!peer_closed(&w).unwrap());
