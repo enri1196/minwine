@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** —
-- **Amended by:** D239
+- **Amended by:** D239, D421
 - **Superseded by:** —
 
 Answered by the user, after weighing ntsync. Windows needs events (manual and auto reset, `PulseEvent`), semaphores, mutexes (owner, recursion, abandonment), waitable threads and processes, and `NtWaitForMultipleObjects` with wait-any and an **atomic** wait-all over up to 64 objects, with relative or absolute timeouts.

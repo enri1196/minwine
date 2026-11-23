@@ -180,6 +180,13 @@ lookups, and resolve dependencies against a small assembly store in the
 prefix (`C:\Windows\WinSxS\Manifests`, Common-Controls 6.0 and 5.82) and
 private assemblies beside the exe (D316).
 
+Process-local events and semaphores have a guest-side fast path (D421):
+`SetEvent`, `ResetEvent`, `ReleaseSemaphore` and non-alertable waits that
+find nobody waiting change a state word shared with the sync engine with one
+`lock cmpxchg` instead of a gateway call; everything else, and every object
+another process can see, goes through the engine as before.
+`MINWINE_FAST_SYNC=0` turns it off.
+
 `cargo xtask bench` samples the common Windows workloads (startup, NT call,
 file I/O, heap, locks, events, QPC, SEH) under minwine, the installed Wine and
 GE-Proton (`cargo xtask bench-engines` fetches and verifies GE-Proton), and writes raw samples, medians, spread and ratios under

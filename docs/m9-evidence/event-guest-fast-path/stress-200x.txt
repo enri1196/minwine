@@ -1,0 +1,24 @@
+# MINWINE_FASTSYNC_STRESS=200 cargo test --release -p nt-layer --lib fastsync::tests -- --skip model_ --nocapture --test-threads 1
+# same VM, 2026-11-23
+
+running 11 tests
+test fastsync::tests::a_queued_waiter_pins_the_word_until_it_leaves ... ok
+test fastsync::tests::differential_against_the_engine_without_the_fast_path ... differential: 40000 seeds of 120 operations matched
+ok
+test fastsync::tests::garbage_in_a_word_never_hurts_the_host ... ok
+test fastsync::tests::objects_get_slots_and_entries_and_give_them_back ... ok
+test fastsync::tests::promotion_makes_the_word_slow_for_good ... ok
+test fastsync::tests::rights_mutexes_timers_and_full_arenas_go_to_the_gateway ... ok
+test fastsync::tests::stress_auto_event_tokens_wake_exactly_one ... ok
+test fastsync::tests::stress_ping_pong_loses_no_wake ... ok
+test fastsync::tests::stress_semaphore_units_are_taken_exactly_once ... ok
+test fastsync::tests::stress_wait_all_stays_atomic_against_guest_cas ... wait-all: 1492798 wins, 507202 event polls, 1688961 semaphore polls, 2000000 event tokens
+ok
+test fastsync::tests::stress_wait_any_indexes_are_taken_tokens ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 432 filtered out; finished in 95.64s
+
+
+real	3m15.922s
+user	3m2.523s
+sys	1m26.977s
