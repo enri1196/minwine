@@ -35,6 +35,33 @@ impl fs::Memory for Guest {
     }
 }
 
+impl fs::AlertMemory for Guest {
+    #[inline]
+    fn alert_word(&self, i: usize) -> u64 {
+        ptr::load_u64(fs::alert_addr(i))
+    }
+
+    #[inline]
+    fn alert_cas(&self, i: usize, old: u64, new: u64) -> Result<(), u64> {
+        ptr::cas_u64_seen(fs::alert_addr(i), old, new)
+    }
+}
+
+/// `NtAlertThreadByThreadId(tid)` for a thread that is not asleep: the
+/// alert pends on its word without the gateway (D423). False: make the call.
+#[inline]
+pub fn alert_thread(tid: u32) -> bool {
+    fs::alert(&Guest, tid)
+}
+
+/// The calling thread `tid` takes an alert already pending on its word
+/// (D423), as `NtWaitForAlertByThreadId` would at once. False: make the
+/// call.
+#[inline]
+pub fn take_alert(tid: u32) -> bool {
+    fs::take_alert(&Guest, tid)
+}
+
 /// `SetEvent`'s fast path: `Some` if the event was set without the
 /// gateway.
 #[inline]

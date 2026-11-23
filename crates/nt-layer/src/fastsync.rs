@@ -12,6 +12,9 @@
 //! - **Entries** are written by the handle table under the NT-layer lock
 //!   ([`Arena::publish`]): one per handle to a fast object, cleared when the
 //!   handle closes.
+//! - **Alert words** (D423): one per thread, claimed by the runtime when the
+//!   thread is registered, so `NtAlertThreadByThreadId` and an alert
+//!   already pending reach a thread that is not asleep without the gateway.
 //! - The region is a [`sys::mm::SharedRegion`]: the host only touches its
 //!   own mapping, so nothing the guest does to its view can fault the host,
 //!   and every value read from it is treated as untrusted.
@@ -103,10 +106,54 @@ impl Arena {
         }
     }
 
+    /// Alert word `i` (D423).
+    pub fn alert_word(&self, i: usize) -> &AtomicU64 {
+        self.region.u64_at(fs::ALERTS + fs::ALERT_STRIDE * i as u64).expect("an alert word in the arena")
+    }
+
+    /// The high half of alert word `i`, where [`fs::ALERTED`] and
+    /// [`fs::SLEEPING`] are: what its owner's futex waits on. Only for the
+    /// futex calls; the word itself changes through [`Arena::alert_word`].
+    pub fn alert_futex(&self, i: usize) -> &std::sync::atomic::AtomicU32 {
+        self.region.u32_at(fs::ALERTS + fs::ALERT_STRIDE * i as u64 + 4).expect("an alert word in the arena")
+    }
+
+    /// Give thread `tid` its alert word (D423): its index, or `None` while a
+    /// live thread holds the index (or a guest wrote it), and the thread
+    /// keeps its alerts in the host. Its alerts then go through the word.
+    pub fn claim_alert(&self, tid: u32) -> Option<usize> {
+        let i = fs::alert_index(tid);
+        (tid != 0 && self.alert_word(i).compare_exchange(0, tid as u64, Ordering::SeqCst, Ordering::SeqCst).is_ok())
+            .then_some(i)
+    }
+
+    /// Thread `tid` has ended: its word is free again.
+    pub fn release_alert(&self, i: usize, tid: u32) {
+        let w = self.alert_word(i);
+        let mut cur = w.load(Ordering::SeqCst);
+        while cur & fs::ALERT_TID_MASK == tid as u64 {
+            match w.compare_exchange(cur, 0, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => return,
+                Err(now) => cur = now,
+            }
+        }
+    }
+
     /// Slots in use (for tests).
     pub fn slots_in_use(&self) -> usize {
         let s = self.slots.lock().unwrap_or_else(|p| p.into_inner());
         s.next as usize - s.free.len()
+    }
+}
+
+/// The alert words as the guest sees them, through the host's mapping.
+impl fs::AlertMemory for Arena {
+    fn alert_word(&self, i: usize) -> u64 {
+        Arena::alert_word(self, i).load(Ordering::SeqCst)
+    }
+
+    fn alert_cas(&self, i: usize, old: u64, new: u64) -> Result<(), u64> {
+        Arena::alert_word(self, i).compare_exchange(old, new, Ordering::SeqCst, Ordering::SeqCst).map(drop)
     }
 }
 
