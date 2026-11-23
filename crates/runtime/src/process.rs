@@ -207,8 +207,9 @@ pub fn stack_reserve(size_of_stack_reserve: u64) -> Result<u64, RunError> {
         .ok_or(RunError::StackTooLarge(size_of_stack_reserve))
 }
 
-/// Map the fixed pages: `KUSER_SHARED_DATA` and the gate page, whose
-/// entry slot holds `gate_entry` (D32). They come first, before any image,
+/// Map the fixed pages: `KUSER_SHARED_DATA`, the gate page, whose
+/// entry slot holds `gate_entry` (D32), and the fast-sync arena's range
+/// (D421). They come first, before any image,
 /// so nothing can take their addresses.
 pub fn map_fixed_pages<H: Host>(vm: &mut Vm<H>, gate_entry: u64) -> Result<(), RunError> {
     let kusd = lp::kuser_shared_data();
@@ -216,6 +217,12 @@ pub fn map_fixed_pages<H: Host>(vm: &mut Vm<H>, gate_entry: u64) -> Result<(), R
     let mut gate = vec![0u8; PAGE_SIZE as usize];
     gate[..8].copy_from_slice(&gate_entry.to_le_bytes());
     place(vm, "gate page", Some(GATE_PAGE), gate.len(), Protect::ReadOnly, |_| Ok(gate))?;
+    // The fast-sync arena's range (D421): zero-filled here, so that guest
+    // code finds no entries; the runtime maps the shared arena over it.
+    let (base, size) = (nt_types::fastsync::BASE, nt_types::fastsync::SIZE);
+    let arena =
+        vm.reserve(Some(base), size, MemType::Private, Protect::ReadWrite).map_err(vm_err("fast-sync arena"))?;
+    vm.commit(arena, size, Protect::ReadWrite).map_err(vm_err("fast-sync arena"))?;
     Ok(())
 }
 

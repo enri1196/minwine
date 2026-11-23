@@ -272,6 +272,24 @@ fn live_kuser_shared_data(time: clock::TimeBase, processors: u32) -> Result<cloc
     clock::Clock::start(page, time).map_err(host_err("the clock thread"))
 }
 
+/// The environment switch that turns the guest-side fast path for events
+/// and semaphores off (D421): `MINWINE_FAST_SYNC=0` (or `off`). The arena is
+/// mapped either way; off, it has no entries, so every operation takes the
+/// gateway, as before D421.
+pub const FAST_SYNC_VAR: &str = "MINWINE_FAST_SYNC";
+
+/// Map the fast-sync arena over its reserved range and give it to the NT
+/// layer (D421), unless [`FAST_SYNC_VAR`] turns it off.
+fn live_fast_sync(rt: &Arc<Runtime<LinuxHost>>) -> Result<(), RunError> {
+    let arena = nt_layer::fastsync::Arena::new().map_err(host_err("the fast-sync arena"))?;
+    arena.map_into_guest().map_err(host_err("the fast-sync arena"))?;
+    if std::env::var(FAST_SYNC_VAR).is_ok_and(|v| matches!(v.as_str(), "0" | "off")) {
+        return Ok(());
+    }
+    rt.attach_fast_sync(arena)
+        .map_err(|status| RunError::Status { what: "attaching the fast-sync arena".into(), status })
+}
+
 /// The host's processor count, as the guest sees it (D37).
 pub fn number_of_processors() -> u32 {
     std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
@@ -493,6 +511,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     let identity = startup.identity;
     rt.with_vm(|vm| process::map_fixed_pages(vm, sys::gate::gate_entry_address()))?;
     rt.set_clock(live_kuser_shared_data(rt.time(), identity.number_of_processors)?);
+    live_fast_sync(rt)?;
     let image_path = &startup.image_path;
     let exe = rt
         .read_file(&format!(r"\??\{image_path}"))

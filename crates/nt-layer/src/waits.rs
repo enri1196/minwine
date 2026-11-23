@@ -306,11 +306,16 @@ pub(crate) fn create(
         }
     }
     let e = &b.engine;
+    // Events and semaphores of this process get the guest-side fast path
+    // when the NT layer has an arena (D421); a family member's named ones
+    // were made above, as family objects.
     let obj = match params {
-        SyncParams::Event { event_type, signaled } => e.create_event(event_type == event::NOTIFICATION, signaled),
+        SyncParams::Event { event_type, signaled } => {
+            Ok(e.create_event_fast(event_type == event::NOTIFICATION, signaled))
+        }
         SyncParams::Mutant { initial_owner: true } => e.create_mutex(ctx.tid, 1),
         SyncParams::Mutant { initial_owner: false } => e.create_mutex(0, 0),
-        SyncParams::Semaphore { initial, maximum } => e.create_semaphore(initial as u32, maximum as u32),
+        SyncParams::Semaphore { initial, maximum } => e.create_semaphore_fast(initial as u32, maximum as u32),
         // A notification timer is a manual-reset event, a synchronization
         // timer an auto-reset one; both start unsignalled (D253).
         SyncParams::Timer { notification } | SyncParams::Timer2 { notification } => e.create_event(notification, false),
