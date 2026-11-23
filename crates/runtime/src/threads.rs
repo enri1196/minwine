@@ -76,11 +76,27 @@ impl ThreadInfo {
     /// `NtAlertThreadByThreadId`: wake the thread, or let its next wait
     /// return at once. On the arena word (D423), the futex is woken only for
     /// a thread asleep on it: guest code sets the alert itself otherwise.
+    ///
+    /// The word is changed only while it is still this thread's. A caller
+    /// may hold the thread after it left the table, which released its word
+    /// (to 0, or to another thread that claimed the index since): the alert
+    /// goes with the thread. An unconditional OR there left `ALERTED` on a
+    /// free word, which no thread could claim again.
     pub fn alert(&self) {
         if let Some((arena, i)) = self.fast_alert.get() {
-            let prev = arena.alert_word(*i).fetch_or(nt_types::fastsync::ALERTED, Ordering::SeqCst);
-            if prev & nt_types::fastsync::SLEEPING != 0 {
-                sys::futex::wake(arena.alert_futex(*i), 1);
+            use nt_types::fastsync::{ALERT_TID_MASK, ALERTED, SLEEPING};
+            let w = arena.alert_word(*i);
+            let mut cur = w.load(Ordering::SeqCst);
+            while cur & ALERT_TID_MASK == self.tid as u64 {
+                match w.compare_exchange(cur, cur | ALERTED, Ordering::SeqCst, Ordering::SeqCst) {
+                    Ok(_) => {
+                        if cur & SLEEPING != 0 {
+                            sys::futex::wake(arena.alert_futex(*i), 1);
+                        }
+                        return;
+                    }
+                    Err(now) => cur = now,
+                }
             }
             return;
         }
@@ -427,6 +443,29 @@ mod tests {
         assert!(fs::take_alert(&*arena, 8));
         t.remove(8);
         assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), 0, "given back");
+    }
+
+    /// An alert through the host that lands after its thread left the
+    /// table (the caller got the thread before `remove`): it changes nothing,
+    /// so the freed word can be claimed again and a thread that claimed it
+    /// meanwhile gets no alert of another's.
+    #[test]
+    fn a_late_alert_leaves_a_released_word_alone() {
+        let (t, arena) = table_with_arena();
+        let next = 8 + 4 * fs::MAX_ALERTS as u32;
+        let i = fs::alert_index(8);
+        t.add(ThreadInfo::new(8, 0));
+        let gone = t.get(8).unwrap();
+        t.remove(8);
+        gone.alert();
+        assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), 0, "still free");
+        t.add(ThreadInfo::new(next, 0));
+        assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), next as u64, "claimed by the next thread");
+        gone.alert();
+        assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), next as u64, "not alerted for another thread");
+        assert!(!fs::take_alert(&*arena, next));
+        t.get(next).unwrap().alert();
+        assert!(fs::take_alert(&*arena, next), "its own alerts still land");
     }
 
     #[test]
