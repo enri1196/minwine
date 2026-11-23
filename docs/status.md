@@ -85,6 +85,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (D360). Natively compared (D363): the fixture's output under minwine is
   the same as Windows', which made a cancelled call write its status block
   and the last close wait for a synchronous call in progress.
+- A guest-side fast path for process-local events and semaphores (D421):
+  set, reset, release and non-alertable waits that need nobody woken and
+  wait for nobody are one CAS on a state word shared with the sync engine;
+  the rest takes the gateway. Validated without `/dev/ntsync` by an
+  exhaustive interleaving checker, a differential test against the engine
+  without the fast path, stress tests and `m9_fastsync_races`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

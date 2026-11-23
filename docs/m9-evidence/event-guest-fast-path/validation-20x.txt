@@ -1,0 +1,51 @@
+# MINWINE_FASTSYNC_STRESS=20 cargo test --release -p nt-layer --lib fastsync -- --nocapture --test-threads 1
+# 4-vCPU cloud VM (KVM, Xeon @ 2.10GHz), kernel 6.18.44, no /dev/ntsync, 2026-11-23
+
+running 20 tests
+test fastsync::tests::a_queued_waiter_pins_the_word_until_it_leaves ... ok
+test fastsync::tests::differential_against_the_engine_without_the_fast_path ... differential: 4000 seeds of 120 operations matched
+ok
+test fastsync::tests::garbage_in_a_word_never_hurts_the_host ... ok
+test fastsync::tests::model_a_guest_set_and_a_queued_waiter_never_miss_each_other ... set vs blocking wait: 30 interleavings, 238 steps, 0 needed the relaxed wait-any index
+set vs two blocking waits: 4492 interleavings, 50252 steps, 0 needed the relaxed wait-any index
+set vs blocking wait: 30 interleavings, 234 steps, 0 needed the relaxed wait-any index
+set vs two blocking waits: 9208 interleavings, 114088 steps, 0 needed the relaxed wait-any index
+ok
+test fastsync::tests::model_a_stale_entry_never_changes_a_new_object ... stale set vs recycle: 48 interleavings, 363 steps, 0 needed the relaxed wait-any index
+stale release vs recycle: 23 interleavings, 142 steps, 0 needed the relaxed wait-any index
+ok
+test fastsync::tests::model_guest_and_engine_waits_share_an_auto_event ... poll vs blocking wait vs set: 3490 interleavings, 39742 steps, 0 needed the relaxed wait-any index
+reset vs set vs poll: 103783 interleavings, 1651922 steps, 0 needed the relaxed wait-any index
+ok
+test fastsync::tests::model_larger_scenarios ... ignored, minutes; run for validation
+test fastsync::tests::model_promotion_takes_the_object_back ... promote vs guest set and poll: 15 interleavings, 124 steps, 0 needed the relaxed wait-any index
+promote vs release: 1184 interleavings, 11440 steps, 0 needed the relaxed wait-any index
+ok
+test fastsync::tests::model_semaphores_count_every_release_and_take_once ... releases vs blocking wait vs poll: 604866 interleavings, 10908424 steps, 0 needed the relaxed wait-any index
+releases at the limit: 16640 interleavings, 201760 steps, 0 needed the relaxed wait-any index
+ok
+test fastsync::tests::model_timeouts_give_the_word_back ... blocking wait with timeout vs set and poll: 181 interleavings, 2016 steps, 0 needed the relaxed wait-any index
+ok
+test fastsync::tests::model_wait_all_is_satisfied_by_guest_signals ... wait-all vs guest set and release: 4045 interleavings, 51635 steps, 0 needed the relaxed wait-any index
+wait-all vs a guest poll of one of its objects: 3524 interleavings, 42159 steps, 0 needed the relaxed wait-any index
+ok
+test fastsync::tests::model_wait_any_takes_a_signalled_index ... wait-any vs ordered sets: 2093 interleavings, 32150 steps, 34 needed the relaxed wait-any index
+wait-any vs ordered sets: 33255 interleavings, 503262 steps, 34 needed the relaxed wait-any index
+single wait vs set and reset: 134 interleavings, 1437 steps, 0 needed the relaxed wait-any index
+ok
+test fastsync::tests::objects_get_slots_and_entries_and_give_them_back ... ok
+test fastsync::tests::promotion_makes_the_word_slow_for_good ... ok
+test fastsync::tests::rights_mutexes_timers_and_full_arenas_go_to_the_gateway ... ok
+test fastsync::tests::stress_auto_event_tokens_wake_exactly_one ... ok
+test fastsync::tests::stress_ping_pong_loses_no_wake ... ok
+test fastsync::tests::stress_semaphore_units_are_taken_exactly_once ... ok
+test fastsync::tests::stress_wait_all_stays_atomic_against_guest_cas ... wait-all: 130737 wins, 69263 event polls, 205110 semaphore polls, 200000 event tokens
+ok
+test fastsync::tests::stress_wait_any_indexes_are_taken_tokens ... ok
+
+test result: ok. 19 passed; 0 failed; 1 ignored; 0 measured; 423 filtered out; finished in 11.05s
+
+
+real	0m11.150s
+user	0m10.745s
+sys	0m5.002s

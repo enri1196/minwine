@@ -8,9 +8,12 @@
 //! - [`dll_entry!`]: each DLL's `DllMainCRTStartup`, the same way.
 //! - [`ptr`]: the only module here that touches raw guest state: the gate
 //!   call and TEB fields.
+//! - [`fastsync`]: the guest side of the fast path for events and
+//!   semaphores (D421), over the arena's fixed address.
 
 #![no_std]
 
+pub mod fastsync;
 pub mod intrinsics;
 pub mod math;
 pub mod pool;

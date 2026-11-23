@@ -7,6 +7,7 @@
 
 #![no_std]
 
+pub mod fastsync;
 pub mod file;
 pub mod layout;
 pub mod memory;

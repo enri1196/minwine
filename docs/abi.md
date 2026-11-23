@@ -246,6 +246,7 @@ gate entry.
 | guest range | `0x1_0000` to `0x4000_0000_0000` (exclusive) | every guest mapping lies here (D26) |
 | `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only to the guest; the time fields are live, rewritten every 15.625 ms (D31, D53). At `+0xF00`, past Windows' structure, minwine's performance counter mapping: `ULONG Sequence` (0 = none: use `NtQueryPerformanceCounter`), `ULONG` reserved, `ULONG64 Scale`, `LONG64 Offset`; the counter is `(lfence; rdtsc) * Scale >> 64` plus `Offset`, read again if `Sequence` changed (D109) |
 | gate page | `0x7FFD_0000` | read-only; first 8 bytes = address of `sys::gate::gate_entry` (D32, D39) |
+| fast-sync arena | `0x7FF0_0000` | `0x6_0000` bytes, read-write: the handle entries and state words of the fast path for events and semaphores (D421, below) |
 
 Everything else is placed by the VA manager at run time, bottom-up from the
 start of the range: the stack, the environment, the process parameters, the
@@ -1033,6 +1034,39 @@ userspace sync engine after releasing it (D69). The engine's contract is in
   resolved objects within the 64-object limit.
 - At `NtTerminateProcess(NULL)` every other thread's waits are dequeued at
   once (D72), so the exiting thread's later releases go to nobody that parks.
+
+## M9 guest-side fast path for events and semaphores (D421)
+
+No call number or argument layout changes; the `Nt*` exports stay plain gate
+calls. The runtime maps the **fast-sync arena** at `0x7FF0_0000`
+(`nt_types::fastsync`, `0x6_0000` bytes, read-write, a memfd the host also
+maps at its own address) before any image:
+
+| offset | what |
+|---|---|
+| `0x0` | 16384 handle entries, `u64` each, indexed by `handle / 4 - 1` (the low two bits ignored); 0 is no entry |
+| `0x2_0000` | 4096 slots of 64 bytes: `+0` the state word (`u64`), `+8` a semaphore's maximum (`u32`) |
+
+- **Entry:** bits 0..1 the kind (1 manual event, 2 auto event, 3 semaphore);
+  bit 2 the handle grants `MODIFY_STATE`; bit 3 it grants `SYNCHRONIZE`; bits
+  4..19 the slot; bits 32..61 the slot's tag. The NT layer writes one for each
+  handle to a process-local event or semaphore and clears it at close.
+- **Word:** bit 63 `SLOW` (no longer fast, or the slot is free), bit 62
+  `WAITERS` (the engine has the word pinned), bits 32..61 the tag (the slot's
+  generation), bits 0..31 the state (an event's 0 or 1, a semaphore's count).
+- **Guest rule:** kernelbase's `SetEvent`, `ResetEvent`, `ReleaseSemaphore`
+  (with no previous-count pointer), `WaitForSingleObject(Ex)` and
+  `WaitForMultipleObjects(Ex)` (wait-any) that are not alertable change a word
+  only with a `lock cmpxchg` that requires `SLOW` and `WAITERS` clear and the
+  word's tag equal to the entry's; on any other word, a missing entry or
+  right, a wait that would block, or a wait-all, they make the `Nt*` call.
+- **Engine rule:** every engine operation on a fast object sets `WAITERS`
+  with an atomic OR before it reads the state, and writes the state back with
+  `WAITERS` clear when no waiter is queued on it any more. A promoted object
+  (inherited, duplicated into another process, named in a process family,
+  D272) has `SLOW` set for good.
+- `MINWINE_FAST_SYNC=0` (or `off`) leaves the arena without entries: every
+  operation takes the gateway.
 
 ## M9 user APCs (D245)
 

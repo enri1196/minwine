@@ -297,6 +297,15 @@ impl<H: Host> Runtime<H> {
         }
     }
 
+    /// Give the NT layer the fast-sync arena (D421). Without an in-process
+    /// gateway (unit tests) there is nothing to attach it to.
+    pub fn attach_fast_sync(&self, arena: Arc<nt_layer::fastsync::Arena>) -> Result<(), NtStatus> {
+        match &self.in_process {
+            Some(gateway) => gateway.with_nt_layer(|nt| nt.attach_fast_sync(arena)),
+            None => Ok(()),
+        }
+    }
+
     /// Keep the `KUSER_SHARED_DATA` clock running for the process.
     pub fn set_clock(&self, c: Clock) {
         *lock(&self.clock) = Some(c);

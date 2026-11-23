@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-409 entries: 398 active, 11 superseded.
+410 entries: 399 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -93,7 +93,7 @@ is in `claude.md`, section "Decisions".
 | D66 | Exit, crashes, diagnostics and the gateway choice (decided before M5) | superseded | — | — | D89 | [D66-exit-crashes-diagnostics-and-the-gateway-choice-decided-before-m5.md](archive/D66-exit-crashes-diagnostics-and-the-gateway-choice-decided-before-m5.md) |
 | D67 | The split gateway as built (M5) | superseded | M5 | — | D89 | [D67-the-split-gateway-as-built-m5.md](archive/D67-the-split-gateway-as-built-m5.md) |
 | D68 | The M5 gateway benchmark (M5) | superseded | M5 | — | D89 | [D68-the-m5-gateway-benchmark-m5.md](archive/D68-the-m5-gateway-benchmark-m5.md) |
-| D69 | Synchronization objects: a userspace engine in the broker, modelled on ntsync (decided before M6) | active | — | D239 | — | [D69-synchronization-objects-a-userspace-engine-in-the-broker-modelled-on-ntsync-decided-before-m6.md](D69-synchronization-objects-a-userspace-engine-in-the-broker-modelled-on-ntsync-decided-before-m6.md) |
+| D69 | Synchronization objects: a userspace engine in the broker, modelled on ntsync (decided before M6) | active | — | D239, D421 | — | [D69-synchronization-objects-a-userspace-engine-in-the-broker-modelled-on-ntsync-decided-before-m6.md](D69-synchronization-objects-a-userspace-engine-in-the-broker-modelled-on-ntsync-decided-before-m6.md) |
 | D70 | Spinning on the ring (decided before M6) | superseded | — | — | D89 | [D70-spinning-on-the-ring-decided-before-m6.md](archive/D70-spinning-on-the-ring-decided-before-m6.md) |
 | D71 | Threads: creation, slots, ids and exit (decided before M6) | active | — | — | — | [D71-threads-creation-slots-ids-and-exit-decided-before-m6.md](D71-threads-creation-slots-ids-and-exit-decided-before-m6.md) |
 | D72 | Process exit with threads running (decided before M6) | active | — | — | — | [D72-process-exit-with-threads-running-decided-before-m6.md](D72-process-exit-with-threads-running-decided-before-m6.md) |
@@ -434,5 +434,6 @@ is in `claude.md`, section "Decisions".
 | D418 | M9 Task 27: composition, text input and the candidate area as built (amends D410) | active | M9 | — | — | [D418-m9-task-27-composition-text-input-and-the-candidate-area-as-built-amends-d410.md](D418-m9-task-27-composition-text-input-and-the-candidate-area-as-built-amends-d410.md) |
 | D419 | M9 Task 27: lock toggles from the compositor and an unknown layout's characters (amends D407, D410, D414) | active | M9 | — | — | [D419-m9-task-27-lock-toggles-from-the-compositor-and-an-unknown-layouts-characters-amends-d407-d410-d414.md](D419-m9-task-27-lock-toggles-from-the-compositor-and-an-unknown-layouts-characters-amends-d407-d410-d414.md) |
 | D420 | M9 Task 27: the m9_keyboard fixture and its rules (amends D408) | active | M9 | — | — | [D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md](D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md) |
+| D421 | A guest-side fast path for process-local events and semaphores (amends D69) (M9) | active | M9 | — | — | [D421-a-guest-side-fast-path-for-process-local-events-and-semaphores-amends-d69-m9.md](D421-a-guest-side-fast-path-for-process-local-events-and-semaphores-amends-d69-m9.md) |
 
 <!-- index:end -->

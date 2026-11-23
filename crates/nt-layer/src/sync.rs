@@ -54,6 +54,18 @@
 //!   family. The arena lock always comes before the engine lock. A process
 //!   with no family never takes the family path.
 //!
+//! - **Fast objects** (D421): a process-local event or semaphore made with
+//!   [`Engine::create_event_fast`] or [`Engine::create_semaphore_fast`]
+//!   keeps its state in a word of the fast-sync arena ([`crate::fastsync`]),
+//!   which guest code changes with a CAS while the word is not *pinned*.
+//!   Every engine operation on such an object pins it first
+//!   ([`State::pin`]: an atomic OR of `WAITERS`, then the state is read
+//!   from the word into the object's [`Kind`]) and gives it back after
+//!   ([`State::unpin`]: the state is written back and `WAITERS` cleared),
+//!   unless a waiter is queued on it: a queued waiter keeps it pinned, so
+//!   the guest cannot change what the engine decides on. While an object is
+//!   pinned its `Kind` is the state; while it is not, the word is.
+//!
 //! [`SyncBackend`] is the object model as a trait. The engine is its one
 //! implementation. The operations and error values follow ntsync's
 //! interface (`<linux/ntsync.h>`); no kernel device is opened, at run time
@@ -66,6 +78,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 
 use crate::family::{Family, ObjId, ObjState};
+use crate::fastsync::{Arena, Slot};
+use nt_types::fastsync as fs;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Most objects one wait takes (`MAXIMUM_WAIT_OBJECTS`, ntsync's
@@ -342,6 +356,19 @@ struct Obj {
     all: Vec<u64>,
     /// A completion port's queue (`Kind::Port`).
     port: Option<Box<Port>>,
+    /// Its fast-sync slot (D421), until it is promoted.
+    fast: Option<Slot>,
+    /// The engine has its word pinned (`WAITERS` set): its `kind` is the
+    /// state, not the word.
+    pinned: bool,
+    /// Engine operations in progress on it (under the lock).
+    holds: u32,
+}
+
+impl Obj {
+    fn new(kind: Kind, port: Option<Box<Port>>, fast: Option<Slot>) -> Obj {
+        Obj { kind, any: Vec::new(), all: Vec::new(), port, fast, pinned: false, holds: 0 }
+    }
 }
 
 #[derive(Debug)]
@@ -503,6 +530,8 @@ struct State {
     family: Option<Arc<Family>>,
     /// This member's association entry per family port proxy (D277).
     port_entries: HashMap<u64, u32>,
+    /// The fast-sync arena (D421), once the NT layer has one.
+    arena: Option<Arc<Arena>>,
 }
 
 #[derive(Debug, Default)]
@@ -512,6 +541,9 @@ struct Shared {
     /// cache line: every wait reads it, and the lock beside it is the
     /// engine's most contended line.
     family: Padded<OnceLock<Arc<Family>>>,
+    /// The fast-sync arena (D421): objects made with the `_fast` calls
+    /// get slots in it once it is set.
+    fast: OnceLock<Arc<Arena>>,
 }
 
 /// A value alone on its cache lines (two, for the adjacent-line prefetcher).
@@ -549,6 +581,9 @@ struct ObjRef {
     shared: Arc<Shared>,
     /// The family object this is the proxy of, once promoted or imported.
     family: OnceLock<ObjId>,
+    /// Its fast-sync slot (D421): fixed for its life, freed with it. Its
+    /// word is `SLOW` once the object is promoted.
+    fast: Option<Slot>,
 }
 
 impl Drop for ObjRef {
@@ -557,6 +592,7 @@ impl Drop for ObjRef {
         // waits for.
         let (Some(&fid), Some(fam)) = (self.family.get(), self.shared.family.get()) else {
             lock(&self.shared).objs.remove(&self.id);
+            self.free_slot();
             return;
         };
         // The arena lock first (D272). A newer proxy of the same object (an
@@ -568,6 +604,19 @@ impl Drop for ObjRef {
             st.proxies.remove(&fid);
             drop(st);
             fam.release_with(&g, fid);
+        }
+        drop(g);
+        self.free_slot();
+    }
+}
+
+impl ObjRef {
+    /// Give the fast-sync slot back (D421): no handle names the object any
+    /// more and no waiter holds it, so only a stale guest entry can still
+    /// reach the word, and its CAS fails from now on.
+    fn free_slot(&self) {
+        if let (Some(slot), Some(arena)) = (self.fast, self.shared.fast.get()) {
+            arena.free(slot);
         }
     }
 }
@@ -587,6 +636,7 @@ impl State {
 
     fn signaled(&self, id: u64, owner: u32) -> bool {
         let Some(obj) = self.objs.get(&id) else { return false };
+        debug_assert!(obj.fast.is_none() || obj.pinned, "a fast object read unpinned (D421)");
         match Some(obj.kind) {
             Some(Kind::Semaphore { count, .. }) => count > 0,
             Some(Kind::Mutex { owner: o, count, .. }) => (o == 0 || o == owner) && count < u32::MAX,
@@ -600,6 +650,7 @@ impl State {
     /// Take one signaled object for `owner`; true if it was abandoned.
     fn acquire(&mut self, id: u64, owner: u32) -> bool {
         let Some(o) = self.objs.get_mut(&id) else { return false };
+        debug_assert!(o.fast.is_none() || o.pinned, "a fast object changed unpinned (D421)");
         match &mut o.kind {
             Kind::Semaphore { count, .. } => {
                 *count -= 1;
@@ -639,6 +690,61 @@ impl State {
         Some(Woken { index: i as u32, abandoned })
     }
 
+    /// Pin fast object `id` for an engine operation (D421): from the atomic
+    /// OR of `WAITERS` on, no guest CAS can change its word, and its state
+    /// is read from the word into its `kind`. Each pin is matched by an
+    /// [`unpin`](Self::unpin) before the engine lock is released. Not a
+    /// fast object: nothing.
+    fn pin(&mut self, id: u64) {
+        let Some(arena) = &self.arena else { return };
+        let Some(o) = self.objs.get_mut(&id) else { return };
+        let Some(slot) = o.fast else { return };
+        o.holds += 1;
+        if o.pinned {
+            return;
+        }
+        let prev = arena.word(slot.index).fetch_or(fs::WAITERS, Ordering::SeqCst);
+        o.pinned = true;
+        // The word is guest-writable: whatever it holds is a state the
+        // engine can live with.
+        let s = fs::state_of(prev);
+        match &mut o.kind {
+            Kind::Event { signaled, .. } => *signaled = s != 0,
+            Kind::Semaphore { count, max } => *count = s.min(*max),
+            _ => {}
+        }
+    }
+
+    /// End a [`pin`](Self::pin).
+    fn unpin(&mut self, id: u64) {
+        if let Some(o) = self.objs.get_mut(&id)
+            && o.fast.is_some()
+        {
+            o.holds = o.holds.saturating_sub(1);
+        }
+        self.release_pin(id);
+    }
+
+    /// Give fast object `id` back to the guest if nothing keeps it pinned:
+    /// no operation in progress and no waiter queued. Its state is written
+    /// back with `WAITERS` clear, in one store: the engine is the word's
+    /// only writer while it is pinned.
+    fn release_pin(&mut self, id: u64) {
+        let Some(arena) = &self.arena else { return };
+        let Some(o) = self.objs.get_mut(&id) else { return };
+        let Some(slot) = o.fast else { return };
+        if !o.pinned || o.holds > 0 || !o.any.is_empty() || !o.all.is_empty() {
+            return;
+        }
+        let s = match o.kind {
+            Kind::Event { signaled, .. } => signaled as u32,
+            Kind::Semaphore { count, .. } => count,
+            _ => return,
+        };
+        arena.word(slot.index).store(fs::word(slot.tag, s), Ordering::SeqCst);
+        o.pinned = false;
+    }
+
     fn dequeue(&mut self, wid: u64) -> Option<Waiter> {
         let w = self.waiters.remove(&wid)?;
         for id in &w.objs {
@@ -646,6 +752,8 @@ impl State {
                 o.any.retain(|&x| x != wid);
                 o.all.retain(|&x| x != wid);
             }
+            // Its last waiter gone, a fast object goes back to the guest.
+            self.release_pin(*id);
         }
         if let Some((p, _)) = w.remove
             && let Some(port) = self.port_mut(p)
@@ -847,13 +955,55 @@ impl Engine {
     }
 
     fn create(&self, kind: Kind) -> SyncObject {
+        self.create_with(kind, None)
+    }
+
+    fn create_with(&self, kind: Kind, fast: Option<Slot>) -> SyncObject {
         let mut st = lock(&self.shared);
         let id = st.next_obj;
         st.next_obj += 1;
         let port = matches!(kind, Kind::Port).then(Box::default);
-        st.objs.insert(id, Obj { kind, any: Vec::new(), all: Vec::new(), port });
+        st.objs.insert(id, Obj::new(kind, port, fast));
         drop(st);
-        SyncObject(Arc::new(ObjRef { id, shared: self.shared.clone(), family: OnceLock::new() }))
+        SyncObject(Arc::new(ObjRef { id, shared: self.shared.clone(), family: OnceLock::new(), fast }))
+    }
+
+    /// Use `arena` for fast objects from now on (D421). Once only; a second
+    /// call is refused.
+    pub fn set_fast_arena(&self, arena: Arc<Arena>) -> Result<(), SyncError> {
+        self.shared.fast.set(arena.clone()).map_err(|_| SyncError::Invalid)?;
+        lock(&self.shared).arena = Some(arena);
+        Ok(())
+    }
+
+    /// The fast-sync arena, if the engine has one.
+    pub fn fast_arena(&self) -> Option<&Arc<Arena>> {
+        self.shared.fast.get()
+    }
+
+    /// An event the guest can set, reset and wait for without a gateway call
+    /// while no waiter is queued on it (D421); an ordinary one without an
+    /// arena or a free slot.
+    pub fn create_event_fast(&self, manual: bool, signaled: bool) -> SyncObject {
+        let kind = if manual { fs::Kind::ManualEvent } else { fs::Kind::AutoEvent };
+        let slot = self.shared.fast.get().and_then(|a| a.alloc(kind, signaled as u32, 0));
+        self.create_with(Kind::Event { manual, signaled }, slot)
+    }
+
+    /// A semaphore as [`create_event_fast`](Self::create_event_fast) makes
+    /// events; `count` above `max` is `Invalid`.
+    pub fn create_semaphore_fast(&self, count: u32, max: u32) -> Result<SyncObject, SyncError> {
+        if count > max {
+            return Err(SyncError::Invalid);
+        }
+        let slot = self.shared.fast.get().and_then(|a| a.alloc(fs::Kind::Semaphore, count, max));
+        Ok(self.create_with(Kind::Semaphore { count, max }, slot))
+    }
+
+    /// The fast-sync slot of `o`, while it is fast: not after it was
+    /// promoted to a family object (D421).
+    pub fn fast_slot(o: &SyncObject) -> Option<Slot> {
+        o.0.fast.filter(|_| o.0.family.get().is_none())
     }
 
     /// The family arena and object behind `o`, if `o` is a family proxy.
@@ -901,9 +1051,24 @@ impl Engine {
         if kind == Kind::Port {
             return Self::promote_port(fam, &g, &mut st, o, id);
         }
-        let state = state_of(kind).ok_or(NtStatus::NOT_SUPPORTED)?;
-        let fid = fam.create_object(&g, state)?;
+        // A fast object is taken back from the guest for good (D421): pinned
+        // (its state read from the word), then its word made SLOW.
+        st.pin(id);
+        let kind = st.objs.get(&id).map(|x| x.kind).ok_or(NtStatus::INVALID_PARAMETER)?;
+        let created = state_of(kind).ok_or(NtStatus::NOT_SUPPORTED).and_then(|state| fam.create_object(&g, state));
+        let fid = match created {
+            Ok(fid) => fid,
+            Err(e) => {
+                st.unpin(id);
+                return Err(e);
+            }
+        };
+        let arena = st.arena.clone();
         let obj = st.objs.get_mut(&id).expect("looked up above");
+        if let (Some(slot), Some(arena)) = (obj.fast.take(), arena) {
+            arena.word(slot.index).store(fs::SLOW | fs::word(slot.tag, 0), Ordering::SeqCst);
+        }
+        (obj.pinned, obj.holds) = (false, 0);
         obj.kind = Kind::Shared(fid);
         let queued: Vec<u64> = obj.all.drain(..).chain(obj.any.drain(..)).collect();
         let _ = o.0.family.set(fid);
@@ -975,8 +1140,8 @@ impl Engine {
         }
         let id = st.next_obj;
         st.next_obj += 1;
-        st.objs.insert(id, Obj { kind: Kind::Shared(fid), any: Vec::new(), all: Vec::new(), port: None });
-        let r = Arc::new(ObjRef { id, shared: self.shared.clone(), family: OnceLock::new() });
+        st.objs.insert(id, Obj::new(Kind::Shared(fid), None, None));
+        let r = Arc::new(ObjRef { id, shared: self.shared.clone(), family: OnceLock::new(), fast: None });
         let _ = r.family.set(fid);
         st.proxies.insert(fid, (id, Arc::downgrade(&r)));
         Ok(SyncObject(r))
@@ -1043,9 +1208,13 @@ impl Engine {
             let fam = self.shared.family.get().ok_or(SyncError::Invalid)?;
             return Self::modify_family(fam, fid, f);
         }
-        let r = f(k)?;
-        st.wake(id);
-        Ok(r)
+        st.pin(id);
+        let r = st.kind_mut(id).and_then(f);
+        if r.is_ok() {
+            st.wake(id);
+        }
+        st.unpin(id);
+        r
     }
 
     fn read<R>(&self, o: &SyncObject, f: impl FnOnce(&Kind) -> Result<R, SyncError>) -> Result<R, SyncError> {
@@ -1058,7 +1227,10 @@ impl Engine {
             let g = fam.lock();
             return f(&kind_of(fam.state(&g, fid)?));
         }
-        f(k)
+        st.pin(id);
+        let r = st.kind_mut(id).and_then(|k| f(k));
+        st.unpin(id);
+        r
     }
 
     /// Kill every mutex `owner` holds: `owner` (a thread) has exited. It
@@ -1153,14 +1325,21 @@ impl Engine {
     pub fn observe(&self, objs: &[&SyncObject], owner: u32) -> Result<Option<u32>, SyncError> {
         let ids = objs.iter().map(|o| self.id(o)).collect::<Result<Vec<u64>, _>>()?;
         let g = self.shared.family.get().map(|f| (f, f.lock()));
-        let st = lock(&self.shared);
-        Ok(ids
+        let mut st = lock(&self.shared);
+        for &id in &ids {
+            st.pin(id);
+        }
+        let r = ids
             .iter()
             .position(|&id| match (st.objs.get(&id).map(|o| o.kind), &g) {
                 (Some(Kind::Shared(fid)), Some((fam, g))) => fam.signaled(g, fid, owner),
                 _ => st.signaled(id, owner),
             })
-            .map(|i| i as u32))
+            .map(|i| i as u32);
+        for &id in &ids {
+            st.unpin(id);
+        }
+        Ok(r)
     }
 
     /// A new readiness source, not ready, with a fresh generation.
@@ -1252,9 +1431,38 @@ impl Engine {
         if st.cancelled(owner) {
             return Ended::Done(Err(SyncError::Cancelled));
         }
+        // Fast objects are pinned for the step (D421); a queued waiter keeps
+        // them pinned after it.
+        let signal_id = signal.as_ref().map(|&(_, id, _)| id);
+        for &id in ids.iter().chain(signal_id.iter()) {
+            st.pin(id);
+        }
+        let step = Self::wait_local_step(&mut st, ids, all, owner, alertable, signal, deadline, outcome);
+        for &id in ids.iter().chain(signal_id.iter()) {
+            st.unpin(id);
+        }
+        match step {
+            Ok(ended) => ended,
+            Err(wid) => self.block(st, wid, outcome, owner, deadline),
+        }
+    }
+
+    /// The step of [`wait_local_with`](Self::wait_local_with) under the
+    /// lock: how the wait ended, or the id of the waiter it queued.
+    #[allow(clippy::too_many_arguments)]
+    fn wait_local_step(
+        st: &mut State,
+        ids: &[u64],
+        all: bool,
+        owner: u32,
+        alertable: bool,
+        signal: &mut Option<(&SyncObject, u64, Signal)>,
+        deadline: Deadline,
+        outcome: &Arc<Outcome>,
+    ) -> Result<Ended, u64> {
         if let Some((_, id, s)) = signal.take() {
             if let Err(e) = st.apply_signal(id, s, owner) {
-                return Ended::Done(Err(e));
+                return Ok(Ended::Done(Err(e)));
             }
             st.wake(id);
         }
@@ -1263,18 +1471,18 @@ impl Engine {
         // stays done.
         if alertable && st.user_apcs.contains(&owner) {
             st.alerts.remove(&owner);
-            return Ended::Done(Err(SyncError::Alerted));
+            return Ok(Ended::Done(Err(SyncError::Alerted)));
         }
         if let Some(r) = st.try_acquire(ids, all, owner) {
-            return Ended::Done(Ok(r));
+            return Ok(Ended::Done(Ok(r)));
         }
         // An object that satisfies the wait now wins over a pending alert
         // that is not a user APC (D243).
         if alertable && st.alerts.remove(&owner) {
-            return Ended::Done(Err(SyncError::Alerted));
+            return Ok(Ended::Done(Err(SyncError::Alerted)));
         }
         if deadline.remaining().is_none() {
-            return Ended::Done(Err(SyncError::Timeout));
+            return Ok(Ended::Done(Err(SyncError::Timeout)));
         }
         let wid = st.next_waiter;
         st.next_waiter += 1;
@@ -1297,7 +1505,7 @@ impl Engine {
             poke: None,
         };
         st.waiters.insert(wid, waiter);
-        self.block(st, wid, outcome, owner, deadline)
+        Err(wid)
     }
 
     /// A wait on the family path (D272): the waiter tests and takes its
@@ -1327,6 +1535,18 @@ impl Engine {
             }
             let ended = outcome.ended();
             outcome.word.store(0, Ordering::Relaxed);
+            // The local objects, and a local signal's, pinned for the round
+            // (D421).
+            let pinned: Vec<u64> = objs
+                .iter()
+                .zip(ids)
+                .filter(|(o, _)| o.0.family.get().is_none())
+                .map(|(_, &id)| id)
+                .chain(signal.as_ref().filter(|(o, _, _)| o.0.family.get().is_none()).map(|&(_, id, _)| id))
+                .collect();
+            for &id in &pinned {
+                st.pin(id);
+            }
             let r = (|| {
                 if let Some(Ended::Done(r)) = ended {
                     return Some(r);
@@ -1360,11 +1580,19 @@ impl Engine {
                 deadline.remaining().is_none().then_some(Err(SyncError::Timeout))
             })();
             if let Some(r) = r {
+                for &id in &pinned {
+                    st.unpin(id);
+                }
                 return r;
             }
             // Register: a waiter slot watching the family objects, and a
             // poked engine waiter on the local ones.
-            let Some(w) = fam.register_waiter(&g, owner) else { return Err(SyncError::Resources) };
+            let Some(w) = fam.register_waiter(&g, owner) else {
+                for &id in &pinned {
+                    st.unpin(id);
+                }
+                return Err(SyncError::Resources);
+            };
             slot = Some(w);
             let mut local = Vec::new();
             for (o, &id) in objs.iter().zip(ids) {
@@ -1398,6 +1626,9 @@ impl Engine {
                 },
             );
             queued = Some(wid);
+            for &id in &pinned {
+                st.unpin(id);
+            }
             let seq = fam.waiter_word(w).load(Ordering::Acquire);
             drop(st);
             drop(g);
@@ -1980,10 +2211,13 @@ impl SyncBackend for Engine {
             drop(st);
             return self.family_event(o, false).unwrap_or(Err(SyncError::Invalid));
         }
-        match st.kind_mut(id)? {
-            Kind::Event { signaled, .. } => Ok(std::mem::replace(signaled, false)),
+        st.pin(id);
+        let r = match st.kind_mut(id) {
+            Ok(Kind::Event { signaled, .. }) => Ok(std::mem::replace(signaled, false)),
             _ => Err(SyncError::Invalid),
-        }
+        };
+        st.unpin(id);
+        r
     }
 
     fn pulse_event(&self, o: &SyncObject) -> Result<bool, SyncError> {
@@ -1997,14 +2231,19 @@ impl SyncBackend for Engine {
             drop(st);
             return self.family_event(o, true).unwrap_or(Err(SyncError::Invalid));
         }
-        let prev = match st.kind_mut(id)? {
-            Kind::Event { signaled, .. } => std::mem::replace(signaled, true),
-            _ => return Err(SyncError::Invalid),
+        st.pin(id);
+        let prev = match st.kind_mut(id) {
+            Ok(Kind::Event { signaled, .. }) => std::mem::replace(signaled, true),
+            _ => {
+                st.unpin(id);
+                return Err(SyncError::Invalid);
+            }
         };
         st.wake(id);
         if let Ok(Kind::Event { signaled, .. }) = st.kind_mut(id) {
             *signaled = false;
         }
+        st.unpin(id);
         Ok(prev)
     }
 

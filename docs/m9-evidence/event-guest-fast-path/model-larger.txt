@@ -1,0 +1,6 @@
+# cargo test --release -p nt-layer --lib model_larger -- --include-ignored --nocapture
+# same VM, 2026-11-23; 7m45s
+two set/poll threads vs a blocking waiter, manual: 2736902 interleavings, 52739275 steps, 0 needed the relaxed wait-any index
+wait-any and wait-all over two objects with timeouts: 1618885 interleavings, 33433458 steps, 17879 needed the relaxed wait-any index
+semaphore: two releasers vs two blocking waiters: 112119980 interleavings, 2110748380 steps, 0 needed the relaxed wait-any index
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 442 filtered out; finished in 368.98s

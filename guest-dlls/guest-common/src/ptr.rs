@@ -301,6 +301,13 @@ pub fn cas_u64(addr: u64, old: u64, new: u64) -> bool {
     atomic_u64(addr).compare_exchange(old, new, Ordering::SeqCst, Ordering::SeqCst).is_ok()
 }
 
+/// Compare-and-swap, sequentially consistent: `Err` with what the word held
+/// when it did not hold `old`.
+#[inline]
+pub fn cas_u64_seen(addr: u64, old: u64, new: u64) -> Result<(), u64> {
+    atomic_u64(addr).compare_exchange(old, new, Ordering::SeqCst, Ordering::SeqCst).map(drop)
+}
+
 #[inline]
 pub fn load_u32(addr: u64) -> u32 {
     atomic_u32(addr).load(Ordering::SeqCst)

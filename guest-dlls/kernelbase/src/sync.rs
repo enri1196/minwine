@@ -4,6 +4,7 @@
 //! and barriers. The SRW locks, the wakes and the SLists are forwarders to
 //! ntdll (`exports.def`), as on Windows.
 
+use guest_common::fastsync;
 use guest_common::ptr::{self, addr_of};
 use nt_types::NtStatus;
 use nt_types::sync::{event, mutant, semaphore, timer};
@@ -256,12 +257,19 @@ pub extern "system" fn OpenEventA(access: u32, inherit_handle: u32, name: u64) -
 /// `BOOL SetEvent(HANDLE hEvent)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetEvent(h: u64) -> u32 {
+    // A fast event nobody waits for: one CAS, no gateway call (D421).
+    if fastsync::set_event(h).is_some() {
+        return TRUE;
+    }
     base::bool_of(imports::NtSetEvent(h, 0))
 }
 
 /// `BOOL ResetEvent(HANDLE hEvent)`
 #[unsafe(no_mangle)]
 pub extern "system" fn ResetEvent(h: u64) -> u32 {
+    if fastsync::reset_event(h).is_some() {
+        return TRUE;
+    }
     base::bool_of(imports::NtResetEvent(h, 0))
 }
 
@@ -498,6 +506,13 @@ pub extern "system" fn OpenSemaphoreA(access: u32, inherit_handle: u32, name: u6
 /// `BOOL ReleaseSemaphore(HANDLE hSemaphore, LONG lReleaseCount, LPLONG lpPreviousCount)`
 #[unsafe(no_mangle)]
 pub extern "system" fn ReleaseSemaphore(h: u64, count: i32, previous: u64) -> u32 {
+    // Only without a previous-count pointer: the kernel probes one before
+    // it changes anything, which the gateway does (D421).
+    if previous == 0
+        && let Some(r) = fastsync::release_semaphore(h, count)
+    {
+        return base::bool_of(r.map_or_else(NtStatus::to_raw, |_| 0));
+    }
     base::bool_of(imports::NtReleaseSemaphore(h, count, previous))
 }
 
@@ -506,6 +521,13 @@ pub extern "system" fn ReleaseSemaphore(h: u64, count: i32, previous: u64) -> u3
 /// `DWORD WaitForSingleObjectEx(HANDLE hHandle, DWORD dwMilliseconds, BOOL bAlertable)`
 #[unsafe(no_mangle)]
 pub extern "system" fn WaitForSingleObjectEx(h: u64, ms: u32, alertable: u32) -> u32 {
+    // A signalled fast object, or a zero timeout on an unsignalled one,
+    // without the gateway; alertable waits always take it (D421).
+    if alertable == 0
+        && let Some(r) = fastsync::wait_any(&[real_handle(h)], ms == 0)
+    {
+        return r;
+    }
     let mut li = 0i64;
     let t = timeout(ms, &mut li);
     wait_result(imports::NtWaitForSingleObject(real_handle(h), (alertable != 0) as u8, t))
@@ -529,6 +551,14 @@ pub extern "system" fn WaitForMultipleObjectsEx(count: u32, handles: u64, all: u
     let mut list = [0u64; nt_types::sync::MAXIMUM_WAIT_OBJECTS];
     for (i, slot) in list.iter_mut().take(count as usize).enumerate() {
         *slot = real_handle(ptr::read_u64(handles + 8 * i as u64));
+    }
+    // Wait-any over fast objects only (D421); wait-all and alertable waits
+    // take the gateway.
+    if all == 0
+        && alertable == 0
+        && let Some(r) = fastsync::wait_any(&list[..count as usize], ms == 0)
+    {
+        return r;
     }
     let mut li = 0i64;
     let t = timeout(ms, &mut li);

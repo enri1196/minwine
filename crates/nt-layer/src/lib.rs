@@ -43,6 +43,7 @@ use nt_types::{Handle, NtStatus};
 pub mod diag;
 pub mod dirnotify;
 pub mod family;
+pub mod fastsync;
 pub mod files;
 mod fsctl;
 pub mod handles;
@@ -401,6 +402,15 @@ impl NtLayer {
         let process_id = client_ids.allocate().expect("first id");
         let main_thread_id = client_ids.allocate().expect("second id");
         let engine = sync::Engine::new();
+        // The NT layer's own tests run every event and semaphore on the
+        // fast-sync arena (D421): the engine side of the protocol under all
+        // of them.
+        #[cfg(test)]
+        {
+            let arena = fastsync::Arena::new().expect("a fast-sync arena");
+            engine.set_fast_arena(arena.clone()).expect("a fresh engine");
+            handles.attach_fast(arena);
+        }
         let event = |signaled| sync::SyncBackend::create_event(&engine, true, signaled).expect("a fresh engine");
         let (process_event, always_signaled, lock_event) = (event(false), event(true), event(false));
         let threads = threads::Threads::new(
@@ -758,6 +768,15 @@ impl NtLayer {
     /// Install the executor of asynchronous requests (D257).
     pub fn set_executor(&mut self, executor: Arc<dyn pending::Executor>) {
         self.executor = Some(executor);
+    }
+
+    /// Give process-local events and semaphores created from now on a
+    /// guest-side fast path through `arena` (D421), and mirror the handle
+    /// table into it. Once only; a second arena is refused.
+    pub fn attach_fast_sync(&mut self, arena: Arc<fastsync::Arena>) -> Result<(), NtStatus> {
+        self.engine.set_fast_arena(arena.clone()).map_err(|_| NtStatus::INVALID_PARAMETER)?;
+        self.handles.attach_fast(arena);
+        Ok(())
     }
 
     /// A pipe end's completion in Windows' terms (D282): an executor's end
