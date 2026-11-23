@@ -20,7 +20,9 @@
 //   twice or lost, so the wait-all took both objects or neither.
 // - rights: duplicated handles with narrower access, a closed handle, the
 //   wrong object type, the semaphore limit and a previous-count pointer
-//   give Windows' results, the same object through every handle.
+//   give Windows' results, the same object through every handle; a bad
+//   handle after a signalled one fails a WaitForMultipleObjects that takes
+//   nothing.
 // - query: NtQueryEvent and NtQuerySemaphore see the fast path's changes,
 //   and PulseEvent resets an event the fast path set.
 
@@ -394,8 +396,27 @@ static void rights(void) {
                 fail("rights: the previous count after a fast release", prev);
             else if (WaitForSingleObject(s, 0) != WAIT_OBJECT_0 || !ReleaseSemaphore(s, 1, &prev) || prev != 2)
                 fail("rights: the count after a fast wait", prev);
-            else
-                ok("rights");
+            else {
+                // Every handle is checked before any object is taken: a bad
+                // one after a signalled one fails the wait and takes nothing.
+                HANDLE closed_after[2] = {full, e};
+                HANDLE denied_after[2] = {s, modify_only};
+                SetEvent(full);
+                DWORD r1 = WaitForMultipleObjects(2, closed_after, FALSE, 0);
+                DWORD err1 = GetLastError();
+                DWORD r2 = WaitForMultipleObjects(2, denied_after, FALSE, INFINITE);
+                DWORD err2 = GetLastError();
+                if (r1 != WAIT_FAILED || err1 != ERROR_INVALID_HANDLE)
+                    fail("rights: a closed handle after a signalled one, result", r1);
+                else if (r2 != WAIT_FAILED || err2 != ERROR_ACCESS_DENIED)
+                    fail("rights: a handle without SYNCHRONIZE after a signalled one, result", r2);
+                else if (WaitForSingleObject(full, 0) != WAIT_OBJECT_0)
+                    fail("rights: a failed wait took the event", 0);
+                else if (ReleaseSemaphore(s, 1, 0) || GetLastError() != ERROR_TOO_MANY_POSTS)
+                    fail("rights: a failed wait took a semaphore unit, error", GetLastError());
+                else
+                    ok("rights");
+            }
         }
     }
     CloseHandle(sync_only);

@@ -365,6 +365,13 @@ pub const MAX_WAIT: usize = 64;
 /// or lacks `SYNCHRONIZE`, an object the engine has pinned (a waiter is
 /// queued on it) before a signalled one, or a wait that would block.
 ///
+/// Every handle is resolved before any object is taken: as Windows
+/// references every object before it waits, a wait with a handle that is
+/// not fast or lacks `SYNCHRONIZE` at any index (a closed or garbage
+/// handle, a narrowed duplicate, another type) takes nothing here and gets
+/// its status from the gateway. The handles after a signalled object are
+/// resolved once, when it is found.
+///
 /// Objects are tried in index order and an earlier one may be signalled by
 /// another thread after it was tried; the index returned is that of an
 /// object that was signalled and taken (D421). A timeout is returned only
@@ -449,17 +456,29 @@ fn scan<M: Memory + ?Sized>(m: &M, handles: &[u64], seen: &mut Seen) -> Scan {
     for (i, &h) in handles.iter().enumerate() {
         let Some(e) = resolve(m, h, false, true) else { return Scan::Gateway };
         let mut w = m.word(e.slot);
+        let mut rest_resolved = false;
         loop {
             if !clean(w, e.tag) {
                 return Scan::Gateway;
             }
             let s = state_of(w);
-            let next = match e.kind {
-                Kind::ManualEvent if s != 0 => return Scan::Took(i as u32),
-                Kind::AutoEvent if s != 0 => 0,
-                Kind::Semaphore if s != 0 => s - 1,
-                _ => break,
+            // The new state of a signalled object (a manual event's is not
+            // changed); not signalled, the next one.
+            let next = match (e.kind, s) {
+                (_, 0) => break,
+                (Kind::ManualEvent, _) => None,
+                (Kind::AutoEvent, _) => Some(0),
+                (Kind::Semaphore, s) => Some(s - 1),
             };
+            // Nothing is taken before every handle has resolved (D421, as
+            // in the wait that does not spin).
+            if !rest_resolved {
+                if handles[i + 1..].iter().any(|&later| resolve(m, later, false, true).is_none()) {
+                    return Scan::Gateway;
+                }
+                rest_resolved = true;
+            }
+            let Some(next) = next else { return Scan::Took(i as u32) };
             match m.cas(e.slot, w, word(e.tag, next)) {
                 Ok(()) => return Scan::Took(i as u32),
                 Err(now) => w = now,
@@ -660,5 +679,28 @@ mod tests {
         m.entries[1].store(no_rights.encode(), SeqCst);
         assert_eq!(set_event(&m, other), None);
         assert_eq!(wait_any(&m, &[other], true), None);
+    }
+
+    #[test]
+    fn a_bad_handle_at_any_index_takes_nothing() {
+        let m = Mem::new();
+        let auto = m.object(0, 0, Kind::AutoEvent, 1, 0);
+        let sem = m.object(1, 1, Kind::Semaphore, 1, 1);
+        let manual = m.object(2, 2, Kind::ManualEvent, 1, 0);
+        let narrowed = Entry { kind: Kind::AutoEvent, modify: true, synchronize: false, slot: 3, tag: 7 };
+        m.words[3].store(word(7, 0), SeqCst);
+        m.entries[3].store(narrowed.encode(), SeqCst);
+        let no_synchronize = 16;
+        let closed = 4 * 6;
+        for bad in [closed, no_synchronize, 0, 2, u64::MAX] {
+            for first in [auto, sem, manual] {
+                assert_eq!(wait_any(&m, &[first, bad], true), None, "{bad:#x} after a signalled object");
+                assert_eq!(wait_any(&m, &[first, bad], false), None);
+                assert_eq!(wait_any(&m, &[first, manual, bad], true), None);
+                assert_eq!(wait_any_spinning(&m, &[first, bad], 4, || true), None, "nor while spinning");
+            }
+        }
+        assert_eq!((state_of(m.word(0)), state_of(m.word(1)), state_of(m.word(2))), (1, 1, 1), "nothing taken");
+        assert_eq!(wait_any(&m, &[auto, sem], true), Some(Waited::Object(0)), "the same wait, every handle good");
     }
 }
