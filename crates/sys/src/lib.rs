@@ -61,3 +61,6 @@ pub mod thread;
 pub mod timer;
 pub mod tsc;
 pub mod uring;
+
+#[cfg(test)]
+mod test_forks;

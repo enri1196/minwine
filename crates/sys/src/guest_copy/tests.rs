@@ -16,6 +16,7 @@ fn mapped() -> GuestAccess {
 /// Faults must not kill or hang the ordinary test runner. Every scenario,
 /// including success cases, executes in a fresh exec'd process, never fork.
 fn subprocess(case: &str, fatal: bool) {
+    let forks = crate::test_forks::spawning();
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "guest_copy::tests::child", "--nocapture"])
         .env("MINWINE_COPY_TEST", case)
@@ -24,6 +25,7 @@ fn subprocess(case: &str, fatal: bool) {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    drop(forks);
     let start = Instant::now();
     let status = loop {
         if let Some(s) = child.try_wait().unwrap() {
