@@ -389,6 +389,7 @@ mod tests {
 
     #[test]
     fn records_keep_boundaries_and_an_empty_one_is_not_the_end() {
+        let _forks = crate::test_forks::closing();
         let (a, b) = pair(Kind::SeqPacket).unwrap();
         send_record(&a, b"hello").unwrap();
         send_record(&a, b"").unwrap();
@@ -412,6 +413,7 @@ mod tests {
 
     #[test]
     fn a_record_sent_in_parts_is_one_record_and_splits_on_receipt() {
+        let _forks = crate::test_forks::closing();
         let (a, b) = pair(Kind::SeqPacket).unwrap();
         assert_eq!(send_parts(&a, &[b"M", b"hello"], false).unwrap(), 6);
         assert_eq!(send_parts(&a, &[b"M"], false).unwrap(), 1);
