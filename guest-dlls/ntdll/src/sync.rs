@@ -1,6 +1,9 @@
 //! Address waits and the locks built on them (M6, D73). None of these
 //! reaches the broker: a thread that must wait parks itself with
 //! `NtWaitForAlertByThreadId`, a `Local` call on a futex in the runtime.
+//! An alert to a thread that is not asleep, and an alert already pending
+//! for the waiter, go through the thread's alert word in the fast-sync
+//! arena without the call (D423).
 //!
 //! - [`RtlWaitOnAddress`] and the `RtlWakeAddress*` functions keep a hash
 //!   table of waiter lists, as Windows does since Windows 8. A waiter's
@@ -149,7 +152,13 @@ pub extern "system" fn RtlWaitOnAddress(address: u64, compare: u64, size: u64, t
     store_u64(n + N_WOKEN, 0);
     link(b, n);
     b.unlock();
-    let s = stubs::NtWaitForAlertByThreadId(address, timeout);
+    // An alert already pending on the thread's word needs no gateway call
+    // (D423).
+    let s = if guest_common::fastsync::take_alert(thread_id() as u32) {
+        NtStatus::ALERTED.to_raw()
+    } else {
+        stubs::NtWaitForAlertByThreadId(address, timeout)
+    };
     if load_u64(n + N_WOKEN) != 0 {
         return NtStatus::SUCCESS.to_raw();
     }
@@ -188,6 +197,15 @@ fn take_waiter(b: &Bucket, address: u64) -> u64 {
     0
 }
 
+/// Alert thread `tid`: on its word when it is not asleep, else through the
+/// runtime, which wakes it (D423).
+#[inline]
+fn alert_thread(tid: u64) {
+    if !guest_common::fastsync::alert_thread(tid as u32) {
+        stubs::NtAlertThreadByThreadId(tid);
+    }
+}
+
 /// `RtlWakeAddressSingle`'s path: one waiter, its id kept in a register.
 #[inline(never)]
 fn wake_one(address: u64) {
@@ -196,7 +214,7 @@ fn wake_one(address: u64) {
     let tid = take_waiter(b, address);
     b.unlock();
     if tid != 0 {
-        stubs::NtAlertThreadByThreadId(tid);
+        alert_thread(tid);
     }
 }
 
@@ -220,7 +238,7 @@ fn wake_all(address: u64) {
         }
         b.unlock();
         for &tid in &tids[..n] {
-            stubs::NtAlertThreadByThreadId(tid);
+            alert_thread(tid);
         }
         if n < tids.len() {
             return;

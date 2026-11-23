@@ -52,8 +52,13 @@ pub const SLOT_WORD: u64 = 0;
 /// A semaphore slot's maximum count (`u32`), written before the word that
 /// gives the slot its tag.
 pub const SLOT_MAX: u64 = 8;
+/// Thread alert words (D423): one per thread, at index
+/// [`alert_index`]`(tid)`, a cache line each.
+pub const ALERTS: u64 = SLOTS + SLOT_STRIDE * MAX_SLOTS as u64;
+pub const MAX_ALERTS: usize = 4096;
+pub const ALERT_STRIDE: u64 = 64;
 /// The arena's size, a multiple of the allocation granularity.
-pub const SIZE: u64 = SLOTS + SLOT_STRIDE * MAX_SLOTS as u64;
+pub const SIZE: u64 = ALERTS + ALERT_STRIDE * MAX_ALERTS as u64;
 
 /// The word: the engine took the object back, or the slot is free.
 pub const SLOW: u64 = 1 << 63;
@@ -84,6 +89,78 @@ pub const fn word(tag: u32, state: u32) -> u64 {
 pub const fn next_tag(tag: u32) -> u32 {
     let t = (tag + 1) & 0x3FFF_FFFF;
     if t == 0 { 1 } else { t }
+}
+
+/// An alert word (D423): bits 0..31 the thread id that owns it (0: none),
+/// [`ALERTED`] and [`SLEEPING`] in the high half, which is the 32-bit word
+/// the owner's host futex waits on.
+///
+/// An alert pending for the thread (`NtAlertThreadByThreadId` before its
+/// `NtWaitForAlertByThreadId`).
+pub const ALERTED: u64 = 1 << 32;
+/// The thread sleeps on the word in the host: an alert must wake it, which
+/// only the host can.
+pub const SLEEPING: u64 = 1 << 33;
+pub const ALERT_TID_MASK: u64 = 0xFFFF_FFFF;
+
+/// The alert word index of thread `tid` (thread ids are multiples of 4).
+pub const fn alert_index(tid: u32) -> usize {
+    (tid as usize >> 2) % MAX_ALERTS
+}
+
+/// The guest address of alert word `i`.
+pub const fn alert_addr(i: usize) -> u64 {
+    BASE + ALERTS + ALERT_STRIDE * i as u64
+}
+
+/// The alert words as an algorithm sees them; sequentially consistent.
+pub trait AlertMemory {
+    fn alert_word(&self, i: usize) -> u64;
+    /// Compare-and-swap alert word `i`: `Err` with what it held.
+    fn alert_cas(&self, i: usize, old: u64, new: u64) -> Result<(), u64>;
+}
+
+/// `NtAlertThreadByThreadId(tid)` without the gateway (D423): true if the
+/// alert is now pending on the thread's word; false for the gateway, which
+/// is needed when the thread sleeps (only the host can wake it) or has no
+/// word (another thread holds its index, or the arena is off). Always a
+/// CAS, so that the alerter's earlier writes reach the thread that takes
+/// the alert, as the gateway's alert orders them.
+pub fn alert<M: AlertMemory + ?Sized>(m: &M, tid: u32) -> bool {
+    if tid == 0 {
+        return false;
+    }
+    let i = alert_index(tid);
+    let mut w = m.alert_word(i);
+    loop {
+        if w & ALERT_TID_MASK != tid as u64 || w & SLEEPING != 0 {
+            return false;
+        }
+        match m.alert_cas(i, w, w | ALERTED) {
+            Ok(()) => return true,
+            Err(now) => w = now,
+        }
+    }
+}
+
+/// The calling thread `tid` takes an alert already pending on its word
+/// (D423): true if it took one, so that `NtWaitForAlertByThreadId` would
+/// have returned at once; false for the gateway.
+pub fn take_alert<M: AlertMemory + ?Sized>(m: &M, tid: u32) -> bool {
+    if tid == 0 {
+        return false;
+    }
+    let i = alert_index(tid);
+    let mut w = m.alert_word(i);
+    loop {
+        if w & ALERT_TID_MASK != tid as u64 || w & ALERTED == 0 {
+            return false;
+        }
+        match m.alert_cas(i, w, w & !(ALERTED | SLEEPING)) {
+            Ok(()) => return true,
+            Err(now) => w = now,
+        }
+    }
 }
 
 /// What a fast object is.
@@ -458,6 +535,36 @@ mod tests {
         fn cas(&self, s: u32, old: u64, new: u64) -> Result<(), u64> {
             self.words[s as usize].compare_exchange(old, new, SeqCst, SeqCst).map(drop)
         }
+    }
+
+    struct Alerts(Vec<AtomicU64>);
+
+    impl AlertMemory for Alerts {
+        fn alert_word(&self, i: usize) -> u64 {
+            self.0[i].load(SeqCst)
+        }
+        fn alert_cas(&self, i: usize, old: u64, new: u64) -> Result<(), u64> {
+            self.0[i].compare_exchange(old, new, SeqCst, SeqCst).map(drop)
+        }
+    }
+
+    #[test]
+    fn alerts_pend_on_the_word_unless_the_thread_sleeps() {
+        let m = Alerts((0..MAX_ALERTS).map(|_| AtomicU64::new(0)).collect());
+        let (tid, other) = (8u32, 8 + 4 * MAX_ALERTS as u32);
+        assert_eq!(alert_index(tid), alert_index(other), "two ids, one index");
+        assert!(!alert(&m, tid), "no word: the gateway");
+        m.0[alert_index(tid)].store(tid as u64, SeqCst);
+        assert!(!take_alert(&m, tid), "nothing pending");
+        assert!(alert(&m, tid));
+        assert!(alert(&m, tid), "alerts do not count");
+        assert!(!alert(&m, other), "the index is another thread's");
+        assert!(!take_alert(&m, other));
+        assert!(take_alert(&m, tid));
+        assert!(!take_alert(&m, tid), "taken once");
+        m.0[alert_index(tid)].store(tid as u64 | SLEEPING, SeqCst);
+        assert!(!alert(&m, tid), "a sleeper is the host's to wake");
+        assert!(!alert(&m, 0) && !take_alert(&m, 0));
     }
 
     #[test]

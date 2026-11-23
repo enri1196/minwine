@@ -286,8 +286,11 @@ fn live_fast_sync(rt: &Arc<Runtime<LinuxHost>>) -> Result<(), RunError> {
     if std::env::var(FAST_SYNC_VAR).is_ok_and(|v| matches!(v.as_str(), "0" | "off")) {
         return Ok(());
     }
-    rt.attach_fast_sync(arena)
-        .map_err(|status| RunError::Status { what: "attaching the fast-sync arena".into(), status })
+    rt.attach_fast_sync(arena.clone())
+        .map_err(|status| RunError::Status { what: "attaching the fast-sync arena".into(), status })?;
+    // Thread alerts through the arena's words (D423).
+    rt.threads.attach_alerts(arena);
+    Ok(())
 }
 
 /// The host's processor count, as the guest sees it (D37).

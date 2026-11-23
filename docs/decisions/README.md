@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-411 entries: 400 active, 11 superseded.
+412 entries: 401 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -436,5 +436,6 @@ is in `claude.md`, section "Decisions".
 | D420 | M9 Task 27: the m9_keyboard fixture and its rules (amends D408) | active | M9 | — | — | [D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md](D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md) |
 | D421 | A guest-side fast path for process-local events and semaphores (amends D69) (M9) | active | M9 | — | — | [D421-a-guest-side-fast-path-for-process-local-events-and-semaphores-amends-d69-m9.md](D421-a-guest-side-fast-path-for-process-local-events-and-semaphores-amends-d69-m9.md) |
 | D422 | A guest spin before blocking waits on fast objects (M9) | active | M9 | — | — | [D422-a-guest-spin-before-blocking-waits-on-fast-objects-m9.md](D422-a-guest-spin-before-blocking-waits-on-fast-objects-m9.md) |
+| D423 | Thread alerts on arena words; the lock-free pool queue and batched wake-ups left out (M9) | active | M9 | — | — | [D423-thread-alerts-on-arena-words-the-lock-free-pool-queue-and-batched-wake-ups-left-out-m9.md](D423-thread-alerts-on-arena-words-the-lock-free-pool-queue-and-batched-wake-ups-left-out-m9.md) |
 
 <!-- index:end -->

@@ -2,7 +2,9 @@
 //! per thread, the loader lock, and how the process's end is reported.
 //!
 //! - [`ThreadInfo`]: a guest thread's ids, TEB, park state (D72) and alert
-//!   word (`NtWaitForAlertByThreadId`, D73), in the [`ThreadTable`].
+//!   word (`NtWaitForAlertByThreadId`, D73), in the [`ThreadTable`]. With
+//!   the fast-sync arena, the alert word is the thread's word there, which
+//!   guest code also changes (D423).
 //! - [`Current`]: the calling thread's own gateway, `CallCtx` and guest
 //!   caller, in a thread-local; a thread without one (unit tests, the
 //!   runtime's setup) uses the runtime's defaults.
@@ -13,7 +15,7 @@
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use gateway::{CallCtx, NtGateway};
@@ -35,8 +37,12 @@ pub struct ThreadInfo {
     /// The host thread id, once the thread runs (0 before).
     host_tid: AtomicU32,
     pub park: Arc<ParkState>,
-    /// 1 when an alert is pending (`NtAlertThreadByThreadId`), else 0.
+    /// 1 when an alert is pending (`NtAlertThreadByThreadId`), else 0;
+    /// while the thread has no word in the arena.
     alert: AtomicU32,
+    /// Its alert word in the fast-sync arena (D423), once claimed: from then
+    /// on its alerts are there.
+    fast_alert: OnceLock<(Arc<nt_layer::fastsync::Arena>, usize)>,
 }
 
 impl ThreadInfo {
@@ -48,6 +54,7 @@ impl ThreadInfo {
             host_tid: AtomicU32::new(0),
             park: Arc::new(ParkState::default()),
             alert: AtomicU32::new(0),
+            fast_alert: OnceLock::new(),
         })
     }
 
@@ -56,9 +63,43 @@ impl ThreadInfo {
         self.host_tid.store(tid, Ordering::Release);
     }
 
+    /// Move the thread's alerts to word `i` of `arena`, which it has
+    /// claimed (D423); an alert pending in the host goes along. Before the
+    /// thread runs, or while it cannot wait (process start).
+    fn use_fast_alert(&self, arena: Arc<nt_layer::fastsync::Arena>, i: usize) {
+        if self.alert.swap(0, Ordering::AcqRel) == 1 {
+            arena.alert_word(i).fetch_or(nt_types::fastsync::ALERTED, Ordering::SeqCst);
+        }
+        let _ = self.fast_alert.set((arena, i));
+    }
+
     /// `NtAlertThreadByThreadId`: wake the thread, or let its next wait
-    /// return at once.
+    /// return at once. On the arena word (D423), the futex is woken only for
+    /// a thread asleep on it: guest code sets the alert itself otherwise.
+    ///
+    /// The word is changed only while it is still this thread's. A caller
+    /// may hold the thread after it left the table, which released its word
+    /// (to 0, or to another thread that claimed the index since): the alert
+    /// goes with the thread. An unconditional OR there left `ALERTED` on a
+    /// free word, which no thread could claim again.
     pub fn alert(&self) {
+        if let Some((arena, i)) = self.fast_alert.get() {
+            use nt_types::fastsync::{ALERT_TID_MASK, ALERTED, SLEEPING};
+            let w = arena.alert_word(*i);
+            let mut cur = w.load(Ordering::SeqCst);
+            while cur & ALERT_TID_MASK == self.tid as u64 {
+                match w.compare_exchange(cur, cur | ALERTED, Ordering::SeqCst, Ordering::SeqCst) {
+                    Ok(_) => {
+                        if cur & SLEEPING != 0 {
+                            sys::futex::wake(arena.alert_futex(*i), 1);
+                        }
+                        return;
+                    }
+                    Err(now) => cur = now,
+                }
+            }
+            return;
+        }
         self.alert.store(1, Ordering::Release);
         sys::futex::wake(&self.alert, 1);
     }
@@ -66,6 +107,9 @@ impl ThreadInfo {
     /// `NtWaitForAlertByThreadId`: consume an alert, waiting for one until
     /// `deadline`. True if alerted, false on timeout.
     pub fn wait_for_alert(&self, deadline: Option<Instant>) -> bool {
+        if let Some((arena, i)) = self.fast_alert.get() {
+            return Self::wait_for_fast_alert(arena, *i, deadline);
+        }
         loop {
             if self.alert.swap(0, Ordering::AcqRel) == 1 {
                 return true;
@@ -80,12 +124,50 @@ impl ThreadInfo {
             sys::futex::wait(&self.alert, 0, left);
         }
     }
+
+    /// [`wait_for_alert`](Self::wait_for_alert) on arena word `i` (D423):
+    /// take a pending alert, else mark the word `SLEEPING` (so that an
+    /// alerter calls the host, which wakes the futex) and sleep on its high
+    /// half while it still says so.
+    fn wait_for_fast_alert(arena: &nt_layer::fastsync::Arena, i: usize, deadline: Option<Instant>) -> bool {
+        use nt_types::fastsync::{ALERTED, SLEEPING};
+        let w = arena.alert_word(i);
+        loop {
+            let cur = w.load(Ordering::SeqCst);
+            if cur & ALERTED != 0 {
+                if w.compare_exchange(cur, cur & !(ALERTED | SLEEPING), Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+                    return true;
+                }
+                continue;
+            }
+            let left = match deadline {
+                Some(d) => match d.checked_duration_since(Instant::now()) {
+                    Some(left) if !left.is_zero() => Some(left),
+                    _ => {
+                        if w.compare_exchange(cur, cur & !SLEEPING, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+                            return false;
+                        }
+                        continue;
+                    }
+                },
+                None => None,
+            };
+            if cur & SLEEPING == 0
+                && w.compare_exchange(cur, cur | SLEEPING, Ordering::SeqCst, Ordering::SeqCst).is_err()
+            {
+                continue;
+            }
+            sys::futex::wait(arena.alert_futex(i), ((cur | SLEEPING) >> 32) as u32, left);
+        }
+    }
 }
 
 /// The live guest threads.
 #[derive(Debug, Default)]
 pub struct ThreadTable {
     threads: Mutex<Vec<Arc<ThreadInfo>>>,
+    /// The fast-sync arena, whose alert words threads claim (D423).
+    arena: OnceLock<Arc<nt_layer::fastsync::Arena>>,
 }
 
 /// How long the exiting thread waits for the others to park (D72).
@@ -93,12 +175,37 @@ pub const PARK_WAIT: Duration = Duration::from_millis(100);
 
 impl ThreadTable {
     pub fn add(&self, t: Arc<ThreadInfo>) {
-        lock(&self.threads).push(t);
+        // Under the table's lock, so that `attach_alerts` sees the thread or
+        // the thread sees the arena.
+        let mut threads = lock(&self.threads);
+        if let Some(arena) = self.arena.get()
+            && let Some(i) = arena.claim_alert(t.tid)
+        {
+            t.use_fast_alert(arena.clone(), i);
+        }
+        threads.push(t);
+    }
+
+    /// Give every thread, now and later, its alert word in `arena` (D423).
+    /// Once, at process start.
+    pub fn attach_alerts(&self, arena: Arc<nt_layer::fastsync::Arena>) {
+        let threads = lock(&self.threads);
+        if self.arena.set(arena.clone()).is_err() {
+            return;
+        }
+        for t in threads.iter() {
+            if let Some(i) = arena.claim_alert(t.tid) {
+                t.use_fast_alert(arena.clone(), i);
+            }
+        }
     }
 
     pub fn remove(&self, tid: u32) {
         lock(&self.threads).retain(|t| {
             if t.tid == tid {
+                if let Some((arena, i)) = t.fast_alert.get() {
+                    arena.release_alert(*i, tid);
+                }
                 t.callbacks_attached.store(false, Ordering::Release);
                 false
             } else {
@@ -296,6 +403,118 @@ impl ProcessEnd {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use nt_types::fastsync::{self as fs, ALERTED, SLEEPING};
+
+    fn table_with_arena() -> (ThreadTable, Arc<nt_layer::fastsync::Arena>) {
+        let t = ThreadTable::default();
+        let arena = nt_layer::fastsync::Arena::new().unwrap();
+        t.attach_alerts(arena.clone());
+        (t, arena)
+    }
+
+    #[test]
+    fn alerts_pend_on_the_arena_word_and_wake_sleepers() {
+        let (t, arena) = table_with_arena();
+        t.add(ThreadInfo::new(8, 0));
+        let me = t.get(8).unwrap();
+        let i = fs::alert_index(8);
+        assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), 8, "claimed");
+        // The guest alerts a thread that is not asleep: no host call needed,
+        // and the thread's wait returns at once.
+        assert!(fs::alert(&*arena, 8));
+        assert!(me.wait_for_alert(Some(Instant::now())));
+        assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), 8, "taken");
+        // A timeout leaves the word as it found it.
+        assert!(!me.wait_for_alert(Some(Instant::now() + Duration::from_millis(5))));
+        assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), 8, "SLEEPING cleared on the timeout");
+        // A sleeper: the guest must take the gateway, whose alert wakes it.
+        let me2 = me.clone();
+        let sleeper = std::thread::spawn(move || me2.wait_for_alert(None));
+        while arena.alert_word(i).load(Ordering::SeqCst) & SLEEPING == 0 {
+            std::thread::yield_now();
+        }
+        assert!(!fs::alert(&*arena, 8), "a sleeper is the host's to wake");
+        me.alert();
+        assert!(sleeper.join().unwrap());
+        assert_eq!(arena.alert_word(i).load(Ordering::SeqCst) & (ALERTED | SLEEPING), 0);
+        // A pending alert, taken by the guest without the host.
+        me.alert();
+        assert!(fs::take_alert(&*arena, 8));
+        t.remove(8);
+        assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), 0, "given back");
+    }
+
+    /// An alert through the host that lands after its thread left the
+    /// table (the caller got the thread before `remove`): it changes nothing,
+    /// so the freed word can be claimed again and a thread that claimed it
+    /// meanwhile gets no alert of another's.
+    #[test]
+    fn a_late_alert_leaves_a_released_word_alone() {
+        let (t, arena) = table_with_arena();
+        let next = 8 + 4 * fs::MAX_ALERTS as u32;
+        let i = fs::alert_index(8);
+        t.add(ThreadInfo::new(8, 0));
+        let gone = t.get(8).unwrap();
+        t.remove(8);
+        gone.alert();
+        assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), 0, "still free");
+        t.add(ThreadInfo::new(next, 0));
+        assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), next as u64, "claimed by the next thread");
+        gone.alert();
+        assert_eq!(arena.alert_word(i).load(Ordering::SeqCst), next as u64, "not alerted for another thread");
+        assert!(!fs::take_alert(&*arena, next));
+        t.get(next).unwrap().alert();
+        assert!(fs::take_alert(&*arena, next), "its own alerts still land");
+    }
+
+    #[test]
+    fn a_thread_whose_index_is_taken_keeps_its_alerts_in_the_host() {
+        let (t, arena) = table_with_arena();
+        let other = 8 + 4 * fs::MAX_ALERTS as u32;
+        t.add(ThreadInfo::new(8, 0));
+        t.add(ThreadInfo::new(other, 0));
+        let o = t.get(other).unwrap();
+        assert!(!fs::alert(&*arena, other), "no word: the gateway");
+        o.alert();
+        assert!(o.wait_for_alert(Some(Instant::now())), "the host's own word");
+        assert!(!fs::take_alert(&*arena, 8), "the alert did not land on the other thread's word");
+    }
+
+    /// Two threads hand an alert back and forth, alerting through the guest
+    /// path when it can and the host otherwise, and waiting through the
+    /// guest's take first: a lost alert is a timeout.
+    #[test]
+    fn alert_ping_pong_loses_no_wake() {
+        let (t, arena) = table_with_arena();
+        t.add(ThreadInfo::new(8, 0));
+        t.add(ThreadInfo::new(12, 0));
+        let (a, b) = (t.get(8).unwrap(), t.get(12).unwrap());
+        let send = |arena: &nt_layer::fastsync::Arena, to: &ThreadInfo| {
+            if !fs::alert(arena, to.tid) {
+                to.alert();
+            }
+        };
+        let recv = |arena: &nt_layer::fastsync::Arena, me: &ThreadInfo| {
+            fs::take_alert(arena, me.tid) || me.wait_for_alert(Some(Instant::now() + Duration::from_secs(10)))
+        };
+        let rounds = 20_000;
+        let (a2, b2, arena2) = (a.clone(), b.clone(), arena.clone());
+        let other = std::thread::spawn(move || {
+            for i in 0..rounds {
+                assert!(recv(&arena2, &b2), "pong {i}: lost alert");
+                send(&arena2, &a2);
+            }
+        });
+        for i in 0..rounds {
+            send(&arena, &b);
+            assert!(recv(&arena, &a), "ping {i}: lost alert");
+        }
+        other.join().unwrap();
+        for tid in [8, 12] {
+            assert_eq!(arena.alert_word(fs::alert_index(tid)).load(Ordering::SeqCst), tid as u64);
+        }
+    }
 
     #[test]
     fn the_loader_lock_is_reentrant_and_exclusive() {
