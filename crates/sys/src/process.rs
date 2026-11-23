@@ -395,6 +395,7 @@ mod tests {
 
     #[test]
     fn a_spawned_child_gets_descriptors_3_and_4_and_nothing_else_and_is_reaped() {
+        let _forks = crate::test_forks::spawning();
         let (ours, theirs) = crate::fd::socketpair().unwrap();
         let (r4, w4) = std::io::pipe().unwrap();
         // A descriptor that is not close-on-exec must not reach the child.
@@ -420,6 +421,7 @@ mod tests {
 
     #[test]
     fn an_exec_failure_returns_its_errno_and_leaves_no_child() {
+        let _forks = crate::test_forks::spawning();
         let (_ours, theirs) = crate::fd::socketpair().unwrap();
         let (_r, w) = std::io::pipe().unwrap();
         let p = plan("/nonexistent/minwine-child", &["x"], theirs.as_fd(), w.as_fd());
@@ -431,6 +433,7 @@ mod tests {
 
     #[test]
     fn exit_codes_signals_kill_and_zombie_times() {
+        let _forks = crate::test_forks::spawning();
         let (_ours, theirs) = crate::fd::socketpair().unwrap();
         let (_r, w) = std::io::pipe().unwrap();
         let s = spawn(&plan("/bin/sh", &["sh", "-c", "exit 201"], theirs.as_fd(), w.as_fd())).unwrap();
@@ -466,6 +469,7 @@ mod tests {
 
     #[test]
     fn a_clone3_child_is_waited_for_through_its_pidfd() {
+        let _forks = crate::test_forks::spawning();
         clone3_pidfd_child().expect("clone3 with CLONE_PIDFD and waitid(P_PIDFD)");
     }
 }
