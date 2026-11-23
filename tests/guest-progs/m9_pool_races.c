@@ -23,6 +23,9 @@
 //   another callback keeps the workers cycling: every post must find a
 //   worker even when every busy one blocks, or the chain hangs (the case a
 //   pool that skips or defers wake-ups must survive, D423).
+// - idle: once its work is done, the pool's workers sleep: half a second
+//   of idleness costs the process far less than half a second of CPU
+//   (D424; before it, one worker polled the empty queue for good).
 
 #include "k32.h"
 
@@ -322,6 +325,32 @@ static void chain(void) {
         ok("chain");
 }
 
+// ---- idle ----
+
+static ULONGLONG cpu_time(void) {
+    FILETIME c, e, k, u;
+    GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u);
+    return ((ULONGLONG)k.dwHighDateTime << 32 | k.dwLowDateTime) + ((ULONGLONG)u.dwHighDateTime << 32 | u.dwLowDateTime);
+}
+
+static void idle(void) {
+    static volatile LONG ran;
+    PTP_WORK w = CreateThreadpoolWork(count_cb, (PVOID)&ran, 0);
+    for (int i = 0; i < 1000; i++)
+        SubmitThreadpoolWork(w);
+    WaitForThreadpoolWorkCallbacks(w, FALSE);
+    // Let any polling end, then measure an idle half second (100 ns units).
+    Sleep(50);
+    ULONGLONG before = cpu_time();
+    Sleep(500);
+    ULONGLONG used = cpu_time() - before;
+    if (used > 2500000)
+        fail("idle: CPU time while the pool was idle, ms", (long long)(used / 10000));
+    else
+        ok("idle");
+    CloseThreadpoolWork(w);
+}
+
 void entry(void) {
     posters();
     objects();
@@ -330,5 +359,6 @@ void entry(void) {
     cancel();
     pools();
     chain();
+    idle();
     ExitProcess(failures);
 }
