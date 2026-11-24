@@ -325,9 +325,12 @@ impl Keyboard {
         self.texts.get(&(tid, sc)).map(Vec::as_slice)
     }
 
-    /// One of the process's surfaces gained the keyboard focus.
-    pub fn focus_gained(&mut self) {
+    /// One of the process's surfaces gained the keyboard focus: the
+    /// modifiers held now are reported next (D406), and the ones released
+    /// while another program had the keyboard go up (D427).
+    pub fn focus_gained(&mut self, input: &mut Input) {
         self.entering = true;
+        input.release_modifiers();
     }
 
     /// The process lost the keyboard focus, or the last keyboard went
@@ -385,8 +388,11 @@ impl Keyboard {
         let entering = std::mem::replace(&mut self.entering, false);
         if entering && down && !repeat && modifier(vk) {
             // SDL's report of a modifier already down at the focus entry:
-            // the asynchronous state only, and the next one may be another.
-            apply(&mut input.async_keys.0, vk, make(1, byte, ext, false, false, false), true);
+            // the asynchronous state and every input state, no message
+            // (D406, D427); the next one may be another.
+            let lp = make(1, byte, ext, false, false, false);
+            apply(&mut input.async_keys.0, vk, lp, true);
+            input.modifier_held(vk, lp);
             self.entering = true;
             return Ok(Vec::new());
         }

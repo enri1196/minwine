@@ -152,7 +152,7 @@ impl<H: Host> Runtime<H> {
 
     /// Apply RDW_* `flags` to one window, `area` in client coordinates.
     pub(crate) fn redraw_one(&self, hwnd: u64, area: Option<&Region>, flags: u32) -> std::result::Result<(), u32> {
-        let now = self.time().interrupt_time() / 10_000;
+        let now = self.now_ms();
         let mut ui = lock(&self.windows);
         let w = ui.windows.get_mut(hwnd)?;
         let tid = w.owner.tid;

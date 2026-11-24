@@ -247,6 +247,39 @@ pub fn processor_features() -> [u8; kusd::PROCESSOR_FEATURES_COUNT] {
 pub struct Clock {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    page: Arc<SharedPage>,
+}
+
+/// GetTickCount's milliseconds (D53, D427): the page's `TickCount` times its
+/// multiplier, as ntdll's NtGetTickCount computes them.
+pub fn page_tick_ms(page: &SharedPage) -> u64 {
+    let ticks = loop {
+        let h1 = page.load_u32(kusd::TICK_COUNT + kusd::KSYSTEM_TIME_HIGH1).unwrap_or(0);
+        let low = page.load_u32(kusd::TICK_COUNT + kusd::KSYSTEM_TIME_LOW).unwrap_or(0);
+        let h2 = page.load_u32(kusd::TICK_COUNT + kusd::KSYSTEM_TIME_HIGH2).unwrap_or(0);
+        if h1 == h2 {
+            break (h1 as u64) << 32 | low as u64;
+        }
+    };
+    let mul = page.load_u32(kusd::TICK_COUNT_MULTIPLIER).unwrap_or(kusd::TICK_COUNT_MULTIPLIER_VALUE);
+    ((u128::from(ticks) * u128::from(mul)) >> 24) as u64
+}
+
+/// The runtime's message clock (D427): GetTickCount's milliseconds once the
+/// page is live, the interrupt time in milliseconds before (unit tests).
+#[derive(Clone, Debug, Default)]
+pub struct TickMs(Arc<OnceLock<Arc<SharedPage>>>);
+
+impl TickMs {
+    pub fn set(&self, page: Arc<SharedPage>) {
+        let _ = self.0.set(page);
+    }
+    pub fn now(&self, time: &TimeBase) -> u64 {
+        match self.0.get() {
+            Some(p) => page_tick_ms(p),
+            None => time.interrupt_time() / 10_000,
+        }
+    }
 }
 
 impl Clock {
@@ -258,6 +291,7 @@ impl Clock {
         tick(&page, &time);
         let stop = Arc::new(AtomicBool::new(false));
         let s = stop.clone();
+        let kept = page.clone();
         let thread = std::thread::Builder::new().name("minwine-clock".into()).spawn(move || {
             while !s.load(Ordering::Acquire) {
                 // The first ticks wait for calibration instead.
@@ -265,7 +299,12 @@ impl Clock {
                 tick(&page, &time);
             }
         })?;
-        Ok(Clock { stop, thread: Some(thread) })
+        Ok(Clock { stop, thread: Some(thread), page: kept })
+    }
+
+    /// The page the clock keeps current.
+    pub fn page(&self) -> Arc<SharedPage> {
+        self.page.clone()
     }
 }
 
@@ -356,6 +395,32 @@ mod tests {
         // not the calibration's ppm.
         assert!(counted.abs_diff(elapsed) < elapsed / 1000 + 100, "{counted} vs {elapsed}");
         assert!(scale > 0);
+    }
+
+    /// D427: the message clock is GetTickCount's once the page is live:
+    /// never ahead of the interrupt time, at most a tick (and the clock
+    /// thread's lateness) behind; before, the interrupt time stands in.
+    #[test]
+    fn the_message_clock_is_get_tick_counts() {
+        let t = TimeBase::new();
+        let ticks = TickMs::default();
+        let a = ticks.now(&t);
+        assert!(a <= t.interrupt_time() / 10_000 && t.interrupt_time() / 10_000 - a < 5, "no page: interrupt ms");
+        let page = Arc::new(SharedPage::new().unwrap());
+        static_fields(&page, 1, 1, 1).unwrap();
+        let clock = Clock::start(page, t.clone()).unwrap();
+        ticks.set(clock.page());
+        for _ in 0..20 {
+            let ms = ticks.now(&t);
+            let exact = t.interrupt_time() / 10_000;
+            assert!(ms <= exact, "{ms} ahead of {exact}");
+            assert!(exact - ms < 40, "{ms} too far behind {exact}");
+            // 15.625 ms ticks: 0, 15, 31, 46, 62...: ms is n ticks' floor.
+            let n = (ms * 16).div_ceil(250);
+            assert_eq!(n * 250 / 16, ms, "a whole tick: {ms}");
+            std::thread::sleep(Duration::from_millis(7));
+        }
+        drop(clock);
     }
 
     #[test]

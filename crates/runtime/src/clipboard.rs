@@ -173,7 +173,7 @@ impl<H: Host> Runtime<H> {
 
     pub(crate) fn clipboard_op(&self, a: [u64; 12]) -> R {
         let tid = self.tid();
-        let now = self.time().interrupt_time() / 10_000;
+        let now = self.now_ms();
         match a[0] {
             sel::OPEN => {
                 let hwnd = a[1];

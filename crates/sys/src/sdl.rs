@@ -42,6 +42,18 @@ fn last_error() -> String {
     c_string(SDL_GetError())
 }
 
+/// SDL's handlers for SIGINT and SIGTERM stay out (D427): it would turn them
+/// into SDL_EVENT_QUIT, which nobody acts on, and the process would ignore
+/// them once video runs. Set before any subsystem starts.
+fn default_signals() -> Result<(), String> {
+    // SAFETY: static valid C strings, copied by SDL.
+    if unsafe { SDL_SetHint(sdl3_sys::hints::SDL_HINT_NO_SIGNAL_HANDLERS, c"1".as_ptr()) } {
+        Ok(())
+    } else {
+        Err(format!("SDL_SetHint failed: {}", last_error()))
+    }
+}
+
 /// Initialise one subsystem with `driver` forced by its hint, read the driver
 /// name back, then quit the subsystem. The hint is set before init, so a
 /// missing driver is an error rather than a fallback to another one.
@@ -56,6 +68,7 @@ fn probe(
     if !unsafe { SDL_SetHint(hint, driver.as_ptr()) } {
         return Err(format!("SDL_SetHint failed: {}", last_error()));
     }
+    default_signals()?;
     // SAFETY: plain subsystem initialisation with a valid flag set; no
     // pointer arguments.
     if !unsafe { SDL_InitSubSystem(flags) } {
@@ -155,6 +168,7 @@ impl Owner {
         if !unsafe { SDL_SetHint(sdl3_sys::hints::SDL_HINT_FRAMEBUFFER_ACCELERATION, c"opengles2".as_ptr()) } {
             return Err(last_error());
         }
+        default_signals()?;
         // SAFETY: process-main thread, no pointer arguments; video is on demand.
         if !unsafe { SDL_InitSubSystem(SDL_INIT_VIDEO) } {
             return Err(last_error());

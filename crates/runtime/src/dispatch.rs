@@ -102,6 +102,8 @@ pub struct Runtime<H: Host> {
     exit_recorded: AtomicBool,
     pub(crate) modules: Mutex<Modules>,
     time: TimeBase,
+    /// GetTickCount's clock for messages and window timers (D427).
+    ticks: crate::clock::TickMs,
     caller: Mutex<Arc<dyn GuestCaller>>,
     /// The PEB, once built: passed as `lpReserved` for static loads.
     pub(crate) peb: Mutex<u64>,
@@ -222,6 +224,7 @@ impl<H: Host> Runtime<H> {
             exit_recorded: AtomicBool::new(false),
             modules: Mutex::new(Modules::new()),
             time: TimeBase::new(),
+            ticks: crate::clock::TickMs::default(),
             caller: Mutex::new(Arc::new(NoGuest)),
             peb: Mutex::new(0),
             me: OnceLock::new(),
@@ -308,7 +311,13 @@ impl<H: Host> Runtime<H> {
 
     /// Keep the `KUSER_SHARED_DATA` clock running for the process.
     pub fn set_clock(&self, c: Clock) {
+        self.ticks.set(c.page());
         *lock(&self.clock) = Some(c);
+    }
+
+    /// The message clock: GetTickCount's milliseconds (D427).
+    pub(crate) fn ticks(&self) -> crate::clock::TickMs {
+        self.ticks.clone()
     }
 
     /// The calling thread's gateway and identity: its own, or the

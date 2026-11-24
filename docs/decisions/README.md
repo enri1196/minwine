@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-415 entries: 404 active, 11 superseded.
+416 entries: 405 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -419,7 +419,7 @@ is in `claude.md`, section "Decisions".
 | D403 | M9 Task 26: physical desktop fixes: children repainted after a parent erase, the clipboard offer waits for the keyboard (amends D366, D368) | active | M9 | D404 | — | [D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md](D403-m9-task-26-physical-desktop-fixes-children-repainted-after-a-parent-erase-the-clipboard-offer-waits-for-the-keyboard-amends-d366-d368.md) |
 | D404 | M9 Task 26: the compositor answers requests late and in order; the foreground passes to another thread's window (amends D377, D403) | active | M9 | — | — | [D404-m9-task-26-the-compositor-answers-requests-late-and-in-order-the-foreground-passes-to-another-threads-window-amends-d377-d403.md](D404-m9-task-26-the-compositor-answers-requests-late-and-in-order-the-foreground-passes-to-another-threads-window-amends-d377-d403.md) |
 | D405 | M9 Task 27: scope, the layout model, the IME and the user's standing approvals | active | M9 | D407 | — | [D405-m9-task-27-scope-the-layout-model-the-ime-and-the-users-standing-approvals.md](D405-m9-task-27-scope-the-layout-model-the-ime-and-the-users-standing-approvals.md) |
-| D406 | M9 Task 27: the key path from SDL to the queues, routing and key state (amends D330, D367, D376) | active | M9 | D414 | — | [D406-m9-task-27-the-key-path-from-sdl-to-the-queues-routing-and-key-state-amends-d330-d367-d376.md](D406-m9-task-27-the-key-path-from-sdl-to-the-queues-routing-and-key-state-amends-d330-d367-d376.md) |
+| D406 | M9 Task 27: the key path from SDL to the queues, routing and key state (amends D330, D367, D376) | active | M9 | D414, D427 | — | [D406-m9-task-27-the-key-path-from-sdl-to-the-queues-routing-and-key-state-amends-d330-d367-d376.md](D406-m9-task-27-the-key-path-from-sdl-to-the-queues-routing-and-key-state-amends-d330-d367-d376.md) |
 | D407 | M9 Task 27: keyboard layouts, TranslateMessage and the character queries (amends D405) | active | M9 | D413, D414, D419 | — | [D407-m9-task-27-keyboard-layouts-translatemessage-and-the-character-queries-amends-d405.md](D407-m9-task-27-keyboard-layouts-translatemessage-and-the-character-queries-amends-d405.md) |
 | D408 | M9 Task 27: character messages convert through the system code page (amends D332) | active | M9 | D420 | — | [D408-m9-task-27-character-messages-convert-through-the-system-code-page-amends-d332.md](D408-m9-task-27-character-messages-convert-through-the-system-code-page-amends-d332.md) |
 | D409 | M9 Task 27: accelerator tables and TranslateAccelerator | active | M9 | D416 | — | [D409-m9-task-27-accelerator-tables-and-translateaccelerator.md](D409-m9-task-27-accelerator-tables-and-translateaccelerator.md) |
@@ -440,5 +440,6 @@ is in `claude.md`, section "Decisions".
 | D424 | Idle thread-pool workers sleep after one poll, and the poll is timed (amends D324) (M9) | active | M9 | — | — | [D424-idle-thread-pool-workers-sleep-after-one-poll-and-the-poll-is-timed-amends-d324-m9.md](D424-idle-thread-pool-workers-sleep-after-one-poll-and-the-poll-is-timed-amends-d324-m9.md) |
 | D425 | Address-wait wakers alert through the runtime again (amends D423) (M9) | active | M9 | — | — | [D425-address-wait-wakers-alert-through-the-runtime-amends-d423-m9.md](D425-address-wait-wakers-alert-through-the-runtime-amends-d423-m9.md) |
 | D426 | M9 Task 27: presents wait for a finished redraw, and layouts are kept (amends D337) | active | M9 | — | — | [D426-m9-task-27-presents-wait-for-a-finished-redraw-amends-d337.md](D426-m9-task-27-presents-wait-for-a-finished-redraw-amends-d337.md) |
+| D427 | M9 Task 27: held modifiers at focus entry, message times on the tick, and default signals (amends D406) | active | M9 | — | — | [D427-m9-task-27-held-modifiers-at-focus-entry-message-times-on-the-tick-and-default-signals-amends-d406.md](D427-m9-task-27-held-modifiers-at-focus-entry-message-times-on-the-tick-and-default-signals-amends-d406.md) |
 
 <!-- index:end -->

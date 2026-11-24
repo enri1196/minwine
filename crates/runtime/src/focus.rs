@@ -179,7 +179,7 @@ impl<H: Host> Runtime<H> {
                     // retrieval, as the user's choice would (D367).
                     let next = input.take_handoff();
                     if next != 0 {
-                        let now = self.time().interrupt_time() / 10_000;
+                        let now = self.now_ms();
                         crate::geometry::queue_private(&mut ui, next, private::FOREGROUND, 0, 0, now);
                     }
                     plan
@@ -309,7 +309,7 @@ impl<H: Host> Runtime<H> {
     /// xdg-activation request through SDL, D367); the compositor's answer
     /// comes back as a focus event, or never.
     fn after_change(&self) {
-        let now = self.time().interrupt_time() / 10_000;
+        let now = self.now_ms();
         let (fg, asked) = {
             let mut ui = lock(&self.windows);
             let fg = ui.input.foreground_window();

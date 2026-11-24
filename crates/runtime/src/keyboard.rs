@@ -113,7 +113,7 @@ impl<H: Host> Runtime<H> {
                     let st = ui.input.state(tid);
                     let to = if st.focus != 0 { st.focus } else { st.active };
                     if to != 0 {
-                        let now = self.time().interrupt_time() / 10_000;
+                        let now = self.now_ms();
                         let m = Message {
                             hwnd: to,
                             message: WM_KEYUP,

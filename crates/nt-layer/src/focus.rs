@@ -90,6 +90,10 @@ impl KeyState {
     }
 }
 
+/// The modifier keys whose down bits follow the focus entry (D427): Shift,
+/// Ctrl, Alt, the Windows keys and the left and right keys.
+pub const MODIFIER_KEYS: [u8; 11] = [0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5];
+
 /// The lock keys and SDL's modifier bit of each (D419): VK_CAPITAL with
 /// SDL_KMOD_CAPS, VK_NUMLOCK with SDL_KMOD_NUM, VK_SCROLL with
 /// SDL_KMOD_SCROLL.
@@ -883,6 +887,24 @@ impl Input {
                 let b = &mut st.keys.0[usize::from(vk)];
                 *b = (*b & !1) | bit;
             }
+        }
+    }
+
+    /// The keyboard came back to the process (D427): every input state's
+    /// modifier keys go up, their key-ups having gone to another program.
+    pub fn release_modifiers(&mut self) {
+        for st in self.states.values_mut() {
+            for vk in MODIFIER_KEYS {
+                st.keys.0[usize::from(vk)] &= !0x80;
+            }
+        }
+    }
+
+    /// A modifier SDL reports held at the focus entry (D427): down in every
+    /// input state, with its left or right key (`lparam` as a key message's).
+    pub fn modifier_held(&mut self, vk: u8, lparam: u32) {
+        for st in self.states.values_mut() {
+            keyboard::keystate::apply(&mut st.keys.0, vk, lparam, true);
         }
     }
 

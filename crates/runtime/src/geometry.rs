@@ -1155,7 +1155,7 @@ impl<H: Host> Runtime<H> {
         if flags & CDS_TEST != 0 {
             return r(0);
         }
-        let now = self.time().interrupt_time() / 10_000;
+        let now = self.now_ms();
         if ui.display.topology.emulate(m.handle, target) {
             let mode = ui.display.topology.get(m.handle).map(|x| x.mode()).unwrap_or(m.native());
             let lp = (mode.width as u32 & 0xFFFF) | ((mode.height as u32 & 0xFFFF) << 16);
@@ -1460,7 +1460,7 @@ impl<H: Host> Runtime<H> {
     fn pos_commit(&self, a: [u64; 12]) -> R {
         let (hwnd, after, _, _) = self.read_windowpos(a[0])?;
         let client = if a[1] != 0 { Some(self.read_rect_at(a[1])?) } else { None };
-        let now = self.time().interrupt_time() / 10_000;
+        let now = self.now_ms();
         let (bits, final_flags, final_rect, native) = {
             let mut ui = lock(&self.windows);
             let class_style = {
@@ -1979,7 +1979,7 @@ impl<H: Host> Runtime<H> {
             SW_FORCEMINIMIZE => {
                 // Minimized later, from the window's thread (run r2,
                 // sw-pumped-forceminimize).
-                let now = self.time().interrupt_time() / 10_000;
+                let now = self.now_ms();
                 queue_private(&mut ui, hwnd, private::SHOW, u64::from(SW_FORCED), 0, now);
                 none(&mut rec);
             }
@@ -2079,7 +2079,7 @@ impl<H: Host> Runtime<H> {
 
     fn show_async(&self, a: [u64; 12]) -> R {
         let (hwnd, cmd) = (a[0], a[1] as u32);
-        let now = self.time().interrupt_time() / 10_000;
+        let now = self.now_ms();
         let mut ui = lock(&self.windows);
         ui.windows.get(hwnd)?;
         if cmd > SW_FORCEMINIMIZE {

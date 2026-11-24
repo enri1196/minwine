@@ -116,7 +116,8 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
             WindowEvent::Focus(hwnd, true) => {
                 lost = false;
                 ui.input.keyboard = true;
-                ui.keys.focus_gained();
+                let Desktop { keys, input, .. } = &mut *ui;
+                keys.focus_gained(input);
                 // Another toplevel chosen ends a menu tracked for a window
                 // outside it (D370: Windows' deactivation ends it).
                 let windows = &ui.windows;
@@ -336,9 +337,9 @@ impl<H: Host> Runtime<H> {
     fn window_ctx(&self) -> CallCtx {
         CallCtx { pid: self.ctx.pid, tid: self.tid() }
     }
-    /// Milliseconds since process start: `GetTickCount`'s clock (D53).
-    fn now_ms(&self) -> u64 {
-        self.time().interrupt_time() / 10_000
+    /// Milliseconds since process start: `GetTickCount`'s clock (D53, D427).
+    pub(crate) fn now_ms(&self) -> u64 {
+        self.ticks().now(&self.time())
     }
     /// The engine queue sources and their waits belong to: the NT layer's,
     /// so a MsgWait waits on objects and the queue in one engine wait.
@@ -515,20 +516,20 @@ impl<H: Host> Runtime<H> {
     /// waiting GetMessage wakes without polling.
     fn install_waker(&self, c: &platform::service::Client) {
         // Other clients read the clipboard through this provider (D368).
-        let clock = self.time();
+        let (clock, ticks) = (self.time(), self.ticks());
         platform::video::set_clipboard_provider(crate::clipboard::provider(self.windows.clone(), move || {
-            clock.interrupt_time() / 10_000
+            ticks.now(&clock)
         }));
         let windows = self.windows.clone();
         let frames = self.frames.clone();
         let client = c.clone();
-        let time = self.time();
+        let (time, ticks) = (self.time(), self.ticks());
         c.set_waker(Arc::new(move || {
             let events = client.drain_window_events();
             if events.is_empty() {
                 return;
             }
-            let now = time.interrupt_time() / 10_000;
+            let now = ticks.now(&time);
             for e in post_events(&mut lock(&windows), &frames, events, now) {
                 eprintln!("minwine: {e}");
             }
