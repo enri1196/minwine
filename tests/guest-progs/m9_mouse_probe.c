@@ -105,6 +105,9 @@ typedef unsigned long long QWORD;
 #define IsWindow(...) UF(IsWindow)(__VA_ARGS__)
 #define GetDesktopWindow(...) UF(GetDesktopWindow)(__VA_ARGS__)
 #define ScreenToClient(...) UF(ScreenToClient)(__VA_ARGS__)
+#define GetClassNameW(...) UF(GetClassNameW)(__VA_ARGS__)
+#define SetWindowPos(...) UF(SetWindowPos)(__VA_ARGS__)
+#define GetWindowLongW(...) UF(GetWindowLongW)(__VA_ARGS__)
 
 typedef BOOL(WINAPI *track_fn)(LPTRACKMOUSEEVENT);
 
@@ -689,6 +692,32 @@ static void release_all(void) {
 static void move_to(HWND h, int x, int y) {
     POINT p = screen_of(h, x, y);
     SetCursorPos(p.x, p.y);
+}
+
+/// Runs r1 and r2: in `clicks`, another process's window covered B's
+/// point. Print what is at client point (x, y) of `w` (the root window's
+/// owner, class and topmost style), raise `w` without activating it and
+/// print again (run r3).
+static void uncover(HWND w, int x, int y, const char *name) {
+    for (int pass = 0; pass < 2; pass++) {
+        POINT p = screen_of(w, x, y);
+        HWND f = WindowFromPoint(p);
+        HWND r = f ? GetAncestor(f, GA_ROOT) : 0;
+        head("cover", name);
+        out(pass ? "after-raise " : "before ");
+        out(r == w ? "self" : owner_of(r));
+        if (r && r != w && !ours(r)) {
+            int n = GetClassNameW(r, wbuf, 200);
+            out(" class ");
+            put_name(wbuf, n > 0 ? (unsigned)n : 0);
+            out((GetWindowLongW(r, GWL_EXSTYLE) & WS_EX_TOPMOST) ? " topmost" : " normal");
+        }
+        out("\n");
+        if (pass || r == w)
+            return;
+        SetWindowPos(w, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        pump_w(100);
+    }
 }
 
 /// A family that injects input: absent where user32 has no SendInput
@@ -1631,6 +1660,7 @@ static void family_clicks(void) {
     pump_w(dbl + 100);
     move_to(B_, 150, 120);
     pump_w(100);
+    uncover(B_, 150, 120, "click-activates-b");
     tr_clear();
     click(0);
     seq("click-activates-b", 400);
@@ -1652,6 +1682,7 @@ static void family_clicks(void) {
     SetWindowLongPtrW(B_, GWLP_USERDATA, F_NOACT);
     move_to(B_, 150, 120);
     pump_w(dbl + 100);
+    uncover(B_, 150, 120, "click-b-noactivate");
     tr_clear();
     click(0);
     seq("click-b-noactivate", 400);
@@ -1666,6 +1697,7 @@ static void family_clicks(void) {
     // A disabled window.
     EnableWindow(B_, FALSE);
     pump_w(dbl + 100);
+    uncover(B_, 150, 120, "click-disabled-b");
     tr_clear();
     click(0);
     seq("click-disabled-b", 400);
