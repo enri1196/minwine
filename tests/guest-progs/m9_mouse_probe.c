@@ -353,6 +353,13 @@ static void trace_msg(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         break;
     case WM_SYSCOMMAND: tb_s("syscmd:"); tb_x(wp & 0xFFF0); break;
     case WM_INPUT_DEVICE_CHANGE: tb_s("devchg:"); tb_n((LONG)wp); break;
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+        tb_s(m == WM_KEYDOWN ? "kdown:" : m == WM_KEYUP ? "kup:" : m == WM_SYSKEYDOWN ? "skdown:" : "skup:");
+        tb_x(wp);
+        break;
     case WM_CANCELMODE: tb_s("cancelmode"); break;
     default:
         if (m >= 0x8000 && m < 0xC000) {
@@ -530,7 +537,9 @@ static void pump_w(DWORD ms) {
                 tr("quit");
                 continue;
             }
-            if (!m.hwnd) {
+            // Thread timers (r1: thread WM_TIMERs throughout, not the
+            // probe's) are dispatched untraced; other thread messages traced.
+            if (!m.hwnd && m.message != WM_TIMER) {
                 tb_reset();
                 tb_s("thr.");
                 tb_x(m.message);
@@ -560,10 +569,15 @@ static int ours(HWND h) {
     GetWindowThreadProcessId(h, &pid);
     return pid == GetCurrentProcessId();
 }
+/// "sendinput-refused <why>" once per traced sequence (run r2: the
+/// sequence's name follows on its trace line).
 static int refuse(const char *why) {
     if (!si_refused_++)
         obs_s("sendinput-refused", "", why);
     return 0;
+}
+static const char *owner_of(HWND h) {
+    return !h ? "none" : ours(h) ? "ours" : "other";
 }
 /// May an event acting at screen point `p` be injected? The foreground
 /// window and the top-level window at `p` must be the process's own
@@ -581,6 +595,14 @@ static int safe_at(POINT p) {
     HWND top = ChildWindowFromPointEx(d, q, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT);
     if (top && top != d && ours(top))
         return 1;
+    if (!si_refused_) {
+        head("sendinput-refused-detail", "");
+        out("wfp-");
+        out(owner_of(w ? GetAncestor(w, GA_ROOT) : 0));
+        out(" top-");
+        out(top == d ? "desktop" : owner_of(top));
+        out("\n");
+    }
     return refuse("outside");
 }
 
@@ -686,6 +708,7 @@ static int fam_si(const char *name, void (*f)(void), int needs_check) {
 static void seq(const char *name, DWORD ms) {
     pump_w(ms);
     obs_trace("t", name);
+    si_refused_ = 0;
 }
 
 // ------------------------------------------------------------ basics
@@ -888,7 +911,20 @@ static void family_basics(void) {
         pump_w(200);
         GetClipCursor(&c);
         obs_s("clip-after-destroy-active", "", c.left == a.left && c.right == a.right ? "kept" : "reset");
-        ClipCursor(&a);
+        // r1: after the empty clip, inverted, beyond and even a valid rect
+        // failed with 5 (no window of the probe then); again in the
+        // foreground.
+        obs_s("clip-fg-foreground", "", owner_of(GetForegroundWindow()));
+        RE("clip-fg-empty", "", ClipCursor(&e));
+        RE("clip-fg-inverted", "", ClipCursor(&inv));
+        GetClipCursor(&c);
+        rc = (RECT){c.left - vx, c.top - vy, c.right - vx, c.bottom - vy};
+        obs_rect("getclip-after-fg-inverted", &rc);
+        RE("clip-fg-beyond", "", ClipCursor(&big));
+        GetClipCursor(&c);
+        obs_s("getclip-after-fg-beyond-is-virtual-screen", "",
+              c.left == vx && c.top == vy && c.right == vx + vw && c.bottom == vy + vh ? "yes" : "no");
+        RE("clip-fg-a", "", ClipCursor(&a));
         ShowWindow(w1, SW_MINIMIZE);
         pump_w(200);
         GetClipCursor(&c);
@@ -1036,7 +1072,7 @@ static void track_with(const char *p, track_fn f) {
     NM("-hover-0");
     tme_run(n, f, a, TME_HOVER, 0, sizeof(TRACKMOUSEEVENT));
     NM("hover-0");
-    seq(n, 300);
+    seq(n, 700);
     // Non-client tracking over a client area: NCMOUSELEAVE at once?
     NM("-nonclient-leave");
     tme_run(n, f, a, TME_LEAVE | TME_NONCLIENT, 0, sizeof(TRACKMOUSEEVENT));
@@ -1498,8 +1534,12 @@ static void family_clicks(void) {
     send_key(VK_CONTROL, 0x1D, KEYEVENTF_KEYUP);
     send_key(VK_SHIFT, 0x2A, KEYEVENTF_KEYUP);
     seq("click-shift-ctrl", 300);
-    send_mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0xFF515700);
-    send_mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0xFF515700);
+    // r1 used the pen signature 0xFF515700 here; every later click on B was
+    // refused (a pen feedback window over it, probably). A plain value now.
+    pump_w(dbl + 100);
+    tr_clear();
+    send_mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0x1234);
+    send_mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0x1234);
     seq("click-extrainfo", 300);
     // Double clicks.
     move_to(A_, 250, 150);
@@ -1530,6 +1570,23 @@ static void family_clicks(void) {
     Sleep((DWORD)dbl + 100);
     click(0);
     seq("dbl-late-a", 300);
+    {
+        // The second click moved by (dx, dy): where does the rectangle end?
+        static const int off[][2] = {{1, 0}, {-1, 0}, {2, 0}, {-2, 0}, {0, 1}, {0, 2}, {0, -2}, {1, 1}, {2, 2}};
+        static const char *const nm[] = {"dbl-moved-1-0",  "dbl-moved-m1-0", "dbl-moved-2-0",
+                                         "dbl-moved-m2-0", "dbl-moved-0-1",  "dbl-moved-0-2",
+                                         "dbl-moved-0-m2", "dbl-moved-1-1",  "dbl-moved-2-2"};
+        for (unsigned i = 0; i < sizeof off / sizeof off[0]; i++) {
+            pump_w(dbl + 100);
+            move_to(A_, 250, 150);
+            pump_w(50);
+            tr_clear();
+            click(0);
+            move_to(A_, 250 + off[i][0], 150 + off[i][1]);
+            click(0);
+            seq(nm[i], 250);
+        }
+    }
     pump_w(dbl + 100);
     move_to(A_, 250, 150);
     tr_clear();
@@ -1759,20 +1816,29 @@ static void family_capture(void) {
     release(0);
     seq("drag-a-to-b-capture", 300);
     obs_s("drag-capture-getcapture", "", wtag(GetCapture()));
-    // Negative client coordinates: left of and above A.
+    // Negative client coordinates: left of and above A, over another
+    // process's window or the desktop. r1: with no button down A got no
+    // move there; now the left button is held (pressed in A; its release
+    // there reaches A through the capture and clicks nothing).
     {
+        ReleaseCapture();
+        SetForegroundWindow(A_);
+        move_to(A_, 250, 150);
+        pump_w(200);
+        tr_clear();
+        press(0);
+        MsgWaitForMultipleObjects(0, 0, FALSE, 500, QS_MOUSEBUTTON);
+        pump_w(50);
+        SetCapture(A_);
         POINT o = origin(A_);
         SetCursorPos(o.x - 30, o.y - 20);
-        pump_w(100);
         MSG m;
         int got = 0;
-        // The move may have been dispatched already; inject one more.
-        tr_clear();
-        SetCursorPos(o.x - 31, o.y - 21);
-        DWORD end = GetTickCount() + 300;
+        DWORD end = GetTickCount() + 400;
         while ((int)(end - GetTickCount()) > 0) {
             if (PeekMessageW(&m, A_, WM_MOUSEMOVE, WM_MOUSEMOVE, PM_REMOVE)) {
                 obs_hex("capture-negative-lparam", "", (unsigned long long)m.lParam);
+                obs_hex("capture-negative-wparam", "", m.wParam);
                 obs_s("capture-negative-pt", "", rel_pt(A_, m.pt));
                 got = 1;
                 break;
@@ -1781,6 +1847,13 @@ static void family_capture(void) {
         }
         if (!got)
             obs_s("capture-negative-lparam", "", "none");
+        release(0);
+        seq("capture-negative-release", 300);
+        obs_s("capture-negative-after-getcapture", "", wtag(GetCapture()));
+        ReleaseCapture();
+        move_to(A_, 250, 150);
+        pump_w(100);
+        tr_clear();
     }
     // A click on B while A has the capture (refused by the guard if the
     // point is not the process's).
