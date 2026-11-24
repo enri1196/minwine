@@ -270,8 +270,11 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
         }
     }
     if lost {
-        // The process lost the native focus: its menus end (D370).
+        // The process lost the native focus: its menus end (D370), and its
+        // cursor clip, as Windows ends it when the foreground leaves (D432,
+        // r1 `clip-after-minimize reset`).
         ui.menus.end_all();
+        ui.mouse.clip = None;
         let fg = ui.input.foreground_window();
         let Desktop { windows, input, .. } = &mut *ui;
         let plan = input.native_lost(windows);
@@ -1278,6 +1281,10 @@ impl<H: Host> Runtime<H> {
         // Text input follows the focus window's context (D418).
         if matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR | op::IMM) {
             self.sync_text_input();
+        }
+        // The pointer's confinement follows the clip and the focus (D432).
+        if matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR) {
+            self.sync_pointer();
         }
         // A thread that retrieves messages has finished its redraw (D426).
         if matches!(operation, op::GET | op::PEEK) {

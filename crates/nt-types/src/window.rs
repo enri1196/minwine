@@ -287,6 +287,16 @@ pub mod mouse {
     /// `[out*]`: TME_QUERY: the calling thread's tracking as three u64
     /// (flags, window, hover time).
     pub const TRACK_QUERY: u64 = 4;
+    /// `[POINT*, physical]`: GetCursorPos (the caller's view) or
+    /// GetPhysicalCursorPos (`physical` 1); a bad buffer is 998 (D432).
+    pub const GET_POS: u64 = 5;
+    /// `[x, y, physical]`: SetCursorPos or SetPhysicalCursorPos: a warp
+    /// inside the surface the pointer is over, else ERROR_ACCESS_DENIED (5).
+    pub const SET_POS: u64 = 6;
+    /// `[RECT*]`: ClipCursor; 0 ends the clip (D432).
+    pub const CLIP: u64 = 7;
+    /// `[RECT*]`: GetClipCursor.
+    pub const GET_CLIP: u64 = 8;
     /// The hover timer's id on the tracked window (consumed by retrieval
     /// like the caret's, D430).
     pub const HOVER_TIMER: u64 = 0xFFFF_0B0E;

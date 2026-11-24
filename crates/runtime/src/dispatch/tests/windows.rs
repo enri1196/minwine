@@ -776,4 +776,15 @@ fn task_28_mouse_operation_checks_its_arguments() {
     assert_eq!(win(&t, op::MOUSE, &[ms::TRACK_QUERY, out]), (1, 0));
     assert_eq!(t.mem.read_vec(out, 24).unwrap(), vec![0u8; 24]);
     assert_eq!(win(&t, op::MOUSE, &[ms::TRACK_QUERY, 0x7000_0000]), (0, 998));
+    // The cursor (D432): a bad buffer; no pointer over the process, so no
+    // warp; a clip needs the foreground; NULL always ends it.
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_POS, 0, 0]), (0, 998));
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_POS, out, 1]), (1, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::SET_POS, 10, 10, 0]), (0, 5));
+    t.mem.write(out, &display::Rect::new(1, 1, 5, 5).to_bytes()).unwrap();
+    assert_eq!(win(&t, op::MOUSE, &[ms::CLIP, out]), (0, 5));
+    assert_eq!(win(&t, op::MOUSE, &[ms::CLIP, 0x7000_0000]), (0, 998));
+    assert_eq!(win(&t, op::MOUSE, &[ms::CLIP, 0]), (1, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, 0]), (0, 998));
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, out]), (1, 0));
 }

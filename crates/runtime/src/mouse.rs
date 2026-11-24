@@ -4,11 +4,12 @@
 //! operation 107 completes them and answers the mouse's settings.
 use crate::{Runtime, dispatch::lock, vm::Host};
 use display::topology::View;
+use guest_mem::GuestMemoryExt;
 use nt_layer::messages::Message;
 use nt_layer::mouse::{Kind, Pointer};
 use nt_layer::windows::Desktop;
 use nt_types::window::mouse as sel;
-use platform::video::WindowEvent;
+use platform::video::{Command as Video, WindowEvent};
 
 type R = std::result::Result<u64, u32>;
 
@@ -45,6 +46,46 @@ pub(crate) fn canonical(ui: &Desktop, id: u64, x: i32, y: i32) -> Option<(i32, i
     let py = i64::from(w.geo.rect.top + n.top) + fy.div_euclid(one);
     let view = crate::geometry::window_view(&ui.display, w);
     Some(ui.display.topology.point(view, View::Physical, px as i32, py as i32))
+}
+
+/// The physical point (`px`, `py`) in toplevel `id`'s logical units, fixed
+/// point: the inverse of [`canonical`]; `None` when it is outside the
+/// window's surface (D432).
+pub(crate) fn logical_of(ui: &Desktop, id: u64, px: i32, py: i32) -> Option<(i32, i32)> {
+    let w = ui.windows.get(id).ok()?;
+    let one = i64::from(sys::sdl::FIXED_ONE);
+    let view = crate::geometry::window_view(&ui.display, w);
+    let (vx, vy) = ui.display.topology.point(View::Physical, view, px, py);
+    let n = w.geo.native_rect();
+    let (nw, nh) = w.geo.native_size();
+    let (fx, fy) = (i64::from(vx - (w.geo.rect.left + n.left)), i64::from(vy - (w.geo.rect.top + n.top)));
+    if fx < 0 || fy < 0 || fx >= i64::from(nw) || fy >= i64::from(nh) {
+        return None;
+    }
+    let (lw, lh) = match w.geo.asked {
+        (a, b) if a > 0 && b > 0 => (a, b),
+        _ => (nw, nh),
+    };
+    let (nw, nh, lw, lh) = (i64::from(nw.max(1)), i64::from(nh.max(1)), i64::from(lw.max(1)), i64::from(lh.max(1)));
+    // The pixel's centre, so the warp lands on it.
+    let (fx, fy) = (fx * one + one / 2, fy * one + one / 2);
+    let (x, y) = if w.geo.fullscreen && lw * nh != lh * nw {
+        let (tw, th) = if lw * nh <= lh * nw { (lw, (lw * nh / nw).max(1)) } else { ((lh * nw / nh).max(1), lh) };
+        ((lw - tw) * one / 2 + fx * tw / nw, (lh - th) * one / 2 + fy * th / nh)
+    } else {
+        (fx * lw / nw, fy * lh / nh)
+    };
+    Some((x as i32, y as i32))
+}
+
+/// Toplevel `id`'s surface in the physical view (left, top, right, bottom).
+fn surface(ui: &Desktop, id: u64) -> Option<display::Rect> {
+    let w = ui.windows.get(id).ok()?;
+    let n = w.geo.native_rect();
+    let (nw, nh) = w.geo.native_size();
+    let r = display::Rect::sized(w.geo.rect.left + n.left, w.geo.rect.top + n.top, nw, nh);
+    let view = crate::geometry::window_view(&ui.display, w);
+    Some(ui.display.topology.rect(view, View::Physical, &r))
 }
 
 /// The cursor (physical) in thread `tid`'s view.
@@ -183,6 +224,10 @@ impl<H: Host> Runtime<H> {
                 Ok(1)
             }
             sel::TRACK => self.track(a[1], a[2] as u32, a[3] as u32),
+            sel::GET_POS => self.get_pos(a[1], a[2] != 0),
+            sel::SET_POS => self.set_pos(a[1] as i32, a[2] as i32, a[3] != 0),
+            sel::CLIP => self.clip(a[1]),
+            sel::GET_CLIP => self.get_clip(a[1]),
             sel::TRACK_QUERY => {
                 let tid = self.tid();
                 let t = lock(&self.windows).mouse.tracks.get(&tid).copied();
@@ -195,6 +240,180 @@ impl<H: Host> Runtime<H> {
                 Ok(1)
             }
             _ => Err(87),
+        }
+    }
+
+    /// The caller's view, or the physical one.
+    fn caller_view(&self, ui: &Desktop, physical: bool) -> View {
+        if physical { View::Physical } else { ui.display.thread_view(self.tid()) }
+    }
+
+    fn write_point(&self, at: u64, x: i32, y: i32) -> R {
+        let mut b = [0u8; 8];
+        b[..4].copy_from_slice(&x.to_le_bytes());
+        b[4..].copy_from_slice(&y.to_le_bytes());
+        self.mem.write(at, &b).map_err(|_| 998u32)?;
+        Ok(1)
+    }
+
+    /// GetCursorPos (D432): the last point seen over the process's
+    /// surfaces (or set), in the caller's view.
+    fn get_pos(&self, at: u64, physical: bool) -> R {
+        let (x, y, stale) = {
+            let ui = lock(&self.windows);
+            let view = self.caller_view(&ui, physical);
+            let (x, y) = ui.display.topology.point(View::Physical, view, ui.mouse.x, ui.mouse.y);
+            (x, y, ui.mouse.over == 0 && ui.mouse.known)
+        };
+        if stale {
+            self.restriction(
+                "cursor-position-stale",
+                "absent",
+                "the pointer is over another client; GetCursorPos answers the last point seen over the process",
+            );
+        }
+        self.write_point(at, x, y)
+    }
+
+    /// SetCursorPos (D432, r1 `cursor-*`): clamped to the clip and the
+    /// virtual screen; a warp inside the surface the pointer is over,
+    /// else ERROR_ACCESS_DENIED.
+    fn set_pos(&self, x: i32, y: i32, physical: bool) -> R {
+        let warp = {
+            let mut ui = lock(&self.windows);
+            let view = self.caller_view(&ui, physical);
+            let (px, py) = ui.display.topology.point(view, View::Physical, x, y);
+            let (px, py) = ui.mouse.clipped(px, py);
+            let v = ui.display.topology.virtual_screen(View::Physical);
+            let (px, py) = (px.max(v.left).min(v.right - 1), py.max(v.top).min(v.bottom - 1));
+            let over = ui.mouse.over;
+            match logical_of(&ui, over, px, py) {
+                Some((lx, ly)) if over != 0 => {
+                    ui.mouse.x = px;
+                    ui.mouse.y = py;
+                    Some((over, lx, ly))
+                }
+                _ => None,
+            }
+        };
+        let Some((id, lx, ly)) = warp else {
+            self.restriction(
+                "cursor-warp-outside",
+                "absent",
+                "SetCursorPos outside the surface the pointer is over: the compositor cannot move the pointer there",
+            );
+            return Err(5);
+        };
+        if !self.video(Video::Warp { id, x: lx, y: ly }) {
+            self.log(&format!("SDL warp in {id:#x} failed"));
+        }
+        Ok(1)
+    }
+
+    /// ClipCursor (D432, r1 and r2 `clip-*`).
+    fn clip(&self, at: u64) -> R {
+        let rect = if at == 0 {
+            None
+        } else {
+            let b = self.mem.read_vec(at, 16).map_err(|_| 998u32)?;
+            Some(display::Rect::from_bytes(b.as_slice().try_into().expect("16 bytes")))
+        };
+        {
+            let mut ui = lock(&self.windows);
+            match rect {
+                None => ui.mouse.clip = None,
+                Some(r) => {
+                    // A rectangle needs the foreground (r1 0 5, r2 1 0).
+                    if ui.input.foreground_window() == 0 {
+                        return Err(5);
+                    }
+                    if r.left > r.right || r.top > r.bottom {
+                        // Inverted: no clip (r2 `getclip-after-fg-inverted`).
+                        ui.mouse.clip = None;
+                    } else {
+                        let view = ui.display.thread_view(self.tid());
+                        let v = ui.display.topology.virtual_screen(view);
+                        let c = display::Rect::new(
+                            r.left.max(v.left),
+                            r.top.max(v.top),
+                            r.right.min(v.right),
+                            r.bottom.min(v.bottom),
+                        );
+                        let p = ui.display.topology.rect(view, View::Physical, &c);
+                        ui.mouse.clip = Some((p.left, p.top, p.right, p.bottom));
+                        let (x, y) = ui.mouse.clipped(ui.mouse.x, ui.mouse.y);
+                        (ui.mouse.x, ui.mouse.y) = (x, y);
+                    }
+                }
+            }
+        }
+        self.sync_pointer();
+        Ok(1)
+    }
+
+    /// GetClipCursor: the clip, or the virtual screen, in the caller's view.
+    fn get_clip(&self, at: u64) -> R {
+        let r = {
+            let ui = lock(&self.windows);
+            let view = ui.display.thread_view(self.tid());
+            match ui.mouse.clip {
+                Some((l, t, r, b)) => ui.display.topology.rect(View::Physical, view, &display::Rect::new(l, t, r, b)),
+                None => ui.display.topology.virtual_screen(view),
+            }
+        };
+        self.mem.write(at, &r.to_bytes()).map_err(|_| 998u32)?;
+        Ok(1)
+    }
+
+    /// The confinement SDL should have (D432): the clip's part inside the
+    /// foreground toplevel's surface while the process has the native
+    /// focus, in that toplevel's logical units; sent when it changed.
+    pub(crate) fn sync_pointer(&self) {
+        let (want, sent, beyond) = {
+            let mut ui = lock(&self.windows);
+            let fg = ui.input.foreground_window();
+            let root = ui.windows.root(fg).unwrap_or(0);
+            let mut beyond = false;
+            let want = match (ui.input.keyboard, ui.mouse.clip, surface(&ui, root)) {
+                (true, Some((l, t, r, b)), Some(s)) if root != 0 => {
+                    let c = display::Rect::new(l, t, r, b);
+                    let i = c.intersect(&s);
+                    beyond = i != c;
+                    let tl = logical_of(&ui, root, i.left, i.top);
+                    let br = logical_of(&ui, root, i.right - 1, i.bottom - 1);
+                    match (tl, br, i.is_empty()) {
+                        (Some((x0, y0)), Some((x1, y1)), false) => {
+                            let one = sys::sdl::FIXED_ONE;
+                            let (x0, y0, x1, y1) = (x0 / one, y0 / one, x1 / one, y1 / one);
+                            Some((root, (x0, y0, (x1 - x0 + 1).max(1), (y1 - y0 + 1).max(1))))
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            let sent = ui.mouse.rect_sent;
+            if want == sent {
+                return;
+            }
+            ui.mouse.rect_sent = want;
+            (want, sent, beyond)
+        };
+        if let Some((old, _)) = sent
+            && want.is_none_or(|(id, _)| id != old)
+        {
+            self.video(Video::MouseRect { id: old, rect: None });
+        }
+        if let Some((id, rect)) = want {
+            if beyond {
+                self.restriction(
+                    "clip-beyond-surface",
+                    "absent",
+                    "ClipCursor's rectangle reaches outside the process's surface; the pointer is confined to the part \
+                     inside it",
+                );
+            }
+            self.video(Video::MouseRect { id, rect: Some(rect) });
         }
     }
 
@@ -387,6 +606,23 @@ mod tests {
         // The black border maps to the nearest edge.
         assert_eq!(canonical(&ui, hwnd, fixed(10.0), fixed(0.0)), Some((0, 0)));
         assert_eq!(pack(-30, -20), 0xFFFF_FFFF_FFEC_FFE2);
+    }
+
+    #[test]
+    fn warps_map_back_to_sdl_units_and_stay_on_the_surface() {
+        let (mut ui, hwnd, _e) = desktop();
+        // The inverse of `canonical`: the pixel's centre.
+        assert_eq!(logical_of(&ui, hwnd, 110, 50), Some((fixed(10.5), fixed(0.5))));
+        assert_eq!(canonical(&ui, hwnd, fixed(10.5), fixed(0.5)), Some((110, 50)));
+        // Outside the surface: no warp (D432).
+        assert_eq!(logical_of(&ui, hwnd, 99, 60), None);
+        assert_eq!(logical_of(&ui, hwnd, 340, 60), None);
+        // The clip clamps as r1 shows: an empty one pins at right - 1.
+        ui.mouse.clip = Some((100, 100, 200, 150));
+        assert_eq!(ui.mouse.clipped(10, 10), (100, 100));
+        assert_eq!(ui.mouse.clipped(500, 500), (199, 149));
+        ui.mouse.clip = Some((150, 120, 150, 120));
+        assert_eq!(ui.mouse.clipped(150, 120), (149, 119));
     }
 
     #[test]

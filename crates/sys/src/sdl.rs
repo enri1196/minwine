@@ -523,6 +523,35 @@ impl Owner {
         if ok { Ok(()) } else { Err(last_error()) }
     }
 
+    /// Warp the pointer to (`x`, `y`) of window `id`, its logical units in
+    /// fixed point (M9 Task 28, D432: `wp_pointer_warp_v1` on the surface
+    /// the pointer is over; SDL reports the motion).
+    pub fn warp_mouse(&mut self, id: u64, x: i32, y: i32) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        let f = |v: i32| (f64::from(v) / f64::from(FIXED_ONE)) as f32;
+        // SAFETY: live SDL window, current original-main owner.
+        unsafe { sdl3_sys::mouse::SDL_WarpMouseInWindow(p, f(x), f(y)) };
+        Ok(())
+    }
+
+    /// Confine the pointer to `rect` (x, y, width, height in window `id`'s
+    /// logical units), or end the confinement (D432: pointer constraints,
+    /// made by SDL only while the window has the keyboard focus).
+    pub fn mouse_rect(&mut self, id: u64, rect: Option<(i32, i32, i32, i32)>) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        let r = rect.map(|(x, y, w, h)| sdl3_sys::rect::SDL_Rect { x, y, w, h });
+        let at = r.as_ref().map_or(std::ptr::null(), |r| r as *const _);
+        // SAFETY: live SDL window, current original-main owner; `r` outlives the call.
+        if unsafe { sdl3_sys::video::SDL_SetWindowMouseRect(p, at) } { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// SDL relative mouse mode on or off for window `id` (D432).
+    pub fn relative_mouse(&mut self, id: u64, on: bool) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current original-main owner.
+        if unsafe { sdl3_sys::mouse::SDL_SetWindowRelativeMouseMode(p, on) } { Ok(()) } else { Err(last_error()) }
+    }
+
     /// Free the SDL cursor of a destroyed cursor object.
     pub fn free_cursor(&mut self, key: u64) {
         if let Some(c) = self.cursors.remove(&key) {

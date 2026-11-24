@@ -2622,6 +2622,16 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
     like the caret's: the program never sees it.
   - **TRACK_QUERY** (4) `[out*]`: TME_QUERY, three u64 (flags, window,
     hover time); a bad buffer is ERROR_NOACCESS (998).
+  - **GET_POS** (5) `[POINT*, physical]`: GetCursorPos in the caller's
+    view, or GetPhysicalCursorPos; a bad buffer is 998.
+  - **SET_POS** (6) `[x, y, physical]`: SetCursorPos or
+    SetPhysicalCursorPos, clamped to the clip and the virtual screen; a
+    warp inside the surface the pointer is over, else
+    ERROR_ACCESS_DENIED (5).
+  - **CLIP** (7) `[RECT*]`: ClipCursor; 0 ends the clip; a rectangle
+    while no window of the process is foreground is ERROR_ACCESS_DENIED;
+    a bad buffer is 998.
+  - **GET_CLIP** (8) `[RECT*]`: GetClipCursor in the caller's view.
   - Another selector is ERROR_INVALID_PARAMETER (87).
 - **Pointer records** (D429, D430). SDL's pointer events become records in
   the input list of the thread owning the window under the pointer, or the
@@ -2648,7 +2658,10 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   TrackMouseEvent (D365, D430).
 - **op::MESSAGE_INFO** `[2]`: GetMessageExtraInfo, the last retrieved
   message's extra information (D429).
-- **Video commands:** none yet. The platform's `WindowEvent` gains
+- **Video commands** (D432): `Warp { id, x, y }` (fixed-point logical
+  units), `MouseRect { id, rect }` (logical x, y, width, height, or
+  `None`) and `RelativeMouse { id, on }`. The runtime syncs the
+  confinement at retrieval and the focus and cursor operations. The platform's `WindowEvent` gains
   `PointerMotion`, `PointerButton`, `PointerWheel`, `PointerFocus`,
   `Pointers` and `PointerIgnored` (owned values; points fixed point with
   256 per unit, the wheel in thousandths of a notch).

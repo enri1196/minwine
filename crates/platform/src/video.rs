@@ -135,6 +135,24 @@ pub enum Command {
     ClearComposition {
         id: u64,
     },
+    /// Warp the pointer within window `id` (M9 Task 28, D432): its logical
+    /// units, fixed point (`sys::sdl::FIXED_ONE`).
+    Warp {
+        id: u64,
+        x: i32,
+        y: i32,
+    },
+    /// Confine the pointer to (x, y, width, height) of window `id`'s
+    /// logical units, or end it (`None`, D432).
+    MouseRect {
+        id: u64,
+        rect: Option<(i32, i32, i32, i32)>,
+    },
+    /// SDL relative mouse mode for window `id` (D432).
+    RelativeMouse {
+        id: u64,
+        on: bool,
+    },
 }
 impl Command {
     pub(crate) fn run(self, owner: &mut sys::sdl::Owner) -> Result<Vec<u8>, String> {
@@ -172,6 +190,9 @@ impl Command {
             Self::TextInput { id, on } => owner.text_input(id, on)?,
             Self::TextArea { id, x, y, width, height, cursor } => owner.text_area(id, (x, y, width, height), cursor)?,
             Self::ClearComposition { id } => owner.clear_composition(id)?,
+            Self::Warp { id, x, y } => owner.warp_mouse(id, x, y)?,
+            Self::MouseRect { id, rect } => owner.mouse_rect(id, rect)?,
+            Self::RelativeMouse { id, on } => owner.relative_mouse(id, on)?,
             Self::Display => {
                 let (w, h, hz) = owner.display()?;
                 return Ok([w, h, hz].iter().flat_map(|v| v.to_le_bytes()).collect());

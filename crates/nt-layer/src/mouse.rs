@@ -211,6 +211,11 @@ pub struct Mouse {
     /// The window the last completed message of the pointer went to, and
     /// whether it was a client message.
     pub target: (u64, bool),
+    /// ClipCursor's rectangle in the physical view (D432).
+    pub clip: Option<(i32, i32, i32, i32)>,
+    /// The confinement last given to SDL: the toplevel and its rectangle
+    /// in logical units (x, y, width, height).
+    pub rect_sent: Option<(u64, (i32, i32, i32, i32))>,
 }
 
 impl Default for Mouse {
@@ -227,6 +232,8 @@ impl Default for Mouse {
             residual: HashMap::new(),
             tracks: HashMap::new(),
             target: (0, false),
+            clip: None,
+            rect_sent: None,
         }
     }
 }
@@ -302,6 +309,15 @@ impl Mouse {
             });
         self.last = Some(Click { button, hwnd, time, x, y, doubled: double });
         double
+    }
+
+    /// A point clamped to the clip, as SetCursorPos and ClipCursor leave
+    /// the cursor (r1 `cursor-clipped-*`, `cursor-after-empty 149,119`).
+    pub fn clipped(&self, x: i32, y: i32) -> (i32, i32) {
+        match self.clip {
+            Some((l, t, r, b)) => (x.max(l).min(r - 1), y.max(t).min(b - 1)),
+            None => (x, y),
+        }
     }
 
     /// The pointer's messages now go to `hwnd` (`client` or not): the

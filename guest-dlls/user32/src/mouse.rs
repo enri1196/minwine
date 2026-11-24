@@ -310,3 +310,41 @@ pub extern "system" fn TrackMouseEvent(tme: u64) -> u32 {
     }
     call(op::MOUSE, &[sel::TRACK, hwnd, u64::from(flags), u64::from(hover)]) as u32
 }
+
+// ------------------------------------------------------------ the cursor's position and clip (D432)
+
+/// GetCursorPos: the last point seen over the process's surfaces, in the
+/// caller's view; a null or bad buffer is FALSE with 998 (r1).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCursorPos(pt: u64) -> u32 {
+    call(op::MOUSE, &[sel::GET_POS, pt, 0]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPhysicalCursorPos(pt: u64) -> u32 {
+    call(op::MOUSE, &[sel::GET_POS, pt, 1]) as u32
+}
+
+/// SetCursorPos: a warp inside the surface the pointer is over; elsewhere
+/// FALSE with ERROR_ACCESS_DENIED, which Wayland cannot do (D428, D432).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetCursorPos(x: i32, y: i32) -> u32 {
+    call(op::MOUSE, &[sel::SET_POS, x as i64 as u64, y as i64 as u64, 0]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetPhysicalCursorPos(x: i32, y: i32) -> u32 {
+    call(op::MOUSE, &[sel::SET_POS, x as i64 as u64, y as i64 as u64, 1]) as u32
+}
+
+/// ClipCursor (r1, r2 `clip-*`): NULL ends the clip; a rectangle needs the
+/// foreground (ERROR_ACCESS_DENIED otherwise).
+#[unsafe(no_mangle)]
+pub extern "system" fn ClipCursor(rect: u64) -> u32 {
+    call(op::MOUSE, &[sel::CLIP, rect]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClipCursor(rect: u64) -> u32 {
+    call(op::MOUSE, &[sel::GET_CLIP, rect]) as u32
+}
