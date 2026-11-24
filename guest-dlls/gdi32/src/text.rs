@@ -254,3 +254,42 @@ pub extern "system" fn TextOutA(hdc: u64, x: i32, y: i32, text: u64, count: i32)
     }
     ExtTextOutA(hdc, x, y, 0, 0, text, count as u32, 0)
 }
+
+/// `int EnumFontFamiliesW(HDC, LPCWSTR face, FONTENUMPROCW, LPARAM)`: each
+/// installed family (`face` NULL or empty), or each style of the family
+/// named, to the procedure as (ENUMLOGFONTW*, NEWTEXTMETRICW*,
+/// TRUETYPE_FONTTYPE, lParam) until it returns 0. The value is the last
+/// call's, or 1 when nothing was enumerated. The fonts are the installed
+/// ones; `hdc` names no device fonts, so it is not consulted.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumFontFamiliesW(_hdc: u64, face: u64, proc: u64, lparam: u64) -> i32 {
+    const TRUETYPE_FONTTYPE: u64 = 4;
+    let size = t::ENUM_RECORD;
+    let (n, e) = call_e(op::GDI_TEXT, &[t::ENUM, face, 0, 0]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    if n == 0 {
+        return 1;
+    }
+    let b = Buf(k::RtlAllocateHeap(heap(), 0, n * size));
+    if b.0 == 0 {
+        ptr::set_last_error(8);
+        return 0;
+    }
+    let (n, e) = call_e(op::GDI_TEXT, &[t::ENUM, face, b.0, n]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    let mut ret = 1;
+    for i in 0..n {
+        let rec = b.0 + i * size;
+        ret = ptr::call4(proc, rec, rec + 284, TRUETYPE_FONTTYPE, lparam) as i32;
+        if ret == 0 {
+            break;
+        }
+    }
+    ret
+}

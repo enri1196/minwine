@@ -371,6 +371,16 @@ fn task_26_operations_check_their_arguments() {
     assert_eq!(win(&t, op::GDI_TEXT, &[gt::STATE, 0x1234, 0, 0, 0]), (0, 6));
     assert_eq!(win(&t, op::GDI_TEXT, &[gt::METRICS, 0x1234, buf, 0]), (0, 6));
     assert_eq!(win(&t, op::GDI_TEXT, &[gt::CREATE_FONT, bad]), (0, 998));
+    assert_eq!(win(&t, op::GDI_TEXT, &[gt::ENUM, bad, buf, 1]), (0, 998));
+    // EnumFontFamiliesW's records: counted with no room, then one written.
+    let (n, e) = win(&t, op::GDI_TEXT, &[gt::ENUM, 0, 0, 0]);
+    assert_eq!(e, 0);
+    assert!(n > 0, "the host has no fonts installed");
+    assert_eq!(win(&t, op::GDI_TEXT, &[gt::ENUM, 0, buf, 1]), (n, 0));
+    let first = t.mem.read_vec(buf, gt::ENUM_RECORD as usize).unwrap();
+    assert!(i32::from_le_bytes(first[..4].try_into().unwrap()) > 0, "lfHeight");
+    assert_ne!(&first[28..30], &[0, 0], "a face name");
+    assert_eq!(win(&t, op::GDI_TEXT, &[gt::ENUM, 0, bad, 1]), (0, 998));
     assert_eq!(win(&t, op::GDI_TEXT, &[99]), (0, 87));
     // Scroll bars (D395) and the keyboard-cue state (D397).
     assert_eq!(win(&t, op::SCROLL, &[sc::INFO, no_window, 0, buf]), (0, 1400));

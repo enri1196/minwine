@@ -2810,6 +2810,7 @@ gdi32.dll GetTextExtentPoint32A                     partial  tests=gdi::objects,
 gdi32.dll GetTextExtentPointW                       partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385)
 gdi32.dll GetTextExtentExPointW                     partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385)
 gdi32.dll GetTextExtentExPointA                     partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385), a single-byte code page
+gdi32.dll EnumFontFamiliesW                         partial  tests=text::tests   # post-M9 row; the installed families (no Windows face aliases), TrueType only; hdc not consulted
 gdi32.dll GetTextMetricsW                           partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385)
 gdi32.dll SetTextColor                              tested   tests=gdi::objects   # post-M9 row
 gdi32.dll GetTextColor                              tested   tests=gdi::objects   # post-M9 row

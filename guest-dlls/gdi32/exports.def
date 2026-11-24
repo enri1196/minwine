@@ -17,6 +17,7 @@ CreateRectRgn
 CreateSolidBrush
 DeleteDC
 DeleteObject
+EnumFontFamiliesW
 ExtTextOutA
 ExtTextOutW
 GetBkColor

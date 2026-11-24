@@ -518,6 +518,12 @@ pub mod gdi_text {
     pub const EXTENT: u64 = 3;
     /// `[hdc, x, y, options, rect*, string*, count, dx*]`: ExtTextOutW.
     pub const OUT: u64 = 4;
+    /// `[face*, out*, capacity]`: EnumFontFamiliesW's fonts (`face` NULL:
+    /// one per family); up to `capacity` records of [`ENUM_RECORD`] bytes
+    /// (ENUMLOGFONTW, then NEWTEXTMETRICW) written; the number there are.
+    pub const ENUM: u64 = 5;
+    /// One [`ENUM`] record: ENUMLOGFONTW (284 bytes), NEWTEXTMETRICW (76).
+    pub const ENUM_RECORD: u64 = 360;
 }
 
 /// [`MENU`] selectors (D370). A menu item is named by `item` and `by`

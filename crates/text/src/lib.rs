@@ -189,6 +189,59 @@ pub struct Font {
     strikeout: Option<(i32, i32)>,
 }
 
+/// One font EnumFontFamiliesW reports: the ENUMLOGFONTW and
+/// NEWTEXTMETRICW the callback gets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Enumerated {
+    pub log: LogFont,
+    pub metrics: TextMetrics,
+    /// elfFullName: the family, then the style unless it is "Regular".
+    pub full_name: String,
+    /// elfStyle: "Regular", "Bold", "Italic" or "Bold Italic".
+    pub style: String,
+    /// NTM_ITALIC (1), NTM_BOLD (0x20), NTM_REGULAR (0x40).
+    pub ntm_flags: u32,
+    /// ntmSizeEM, ntmCellHeight and ntmAvgWidth, in font units.
+    pub size_em: u32,
+    pub cell_height: u32,
+    pub avg_width: u32,
+}
+
+impl Enumerated {
+    /// ENUMLOGFONTW's 284 bytes: LOGFONTW, elfFullName[64], elfStyle[32].
+    pub fn logfont_w(&self) -> [u8; 284] {
+        let mut b = [0u8; 284];
+        b[..92].copy_from_slice(&self.log.to_w());
+        for (at, len, s) in [(92, 64, &self.full_name), (220, 32, &self.style)] {
+            for (i, c) in s.encode_utf16().take(len - 1).enumerate() {
+                b[at + 2 * i..at + 2 * i + 2].copy_from_slice(&c.to_le_bytes());
+            }
+        }
+        b
+    }
+
+    /// NEWTEXTMETRICW's 76 bytes: TEXTMETRICW (60 with its padding), then
+    /// ntmFlags, ntmSizeEM, ntmCellHeight and ntmAvgWidth.
+    pub fn metrics_w(&self) -> [u8; 76] {
+        let mut b = [0u8; 76];
+        b[..60].copy_from_slice(&self.metrics.to_w());
+        for (i, v) in [self.ntm_flags, self.size_em, self.cell_height, self.avg_width].into_iter().enumerate() {
+            b[60 + 4 * i..64 + 4 * i].copy_from_slice(&v.to_le_bytes());
+        }
+        b
+    }
+}
+
+/// The style names of a weight and slant, and its NTM_* flags.
+fn style_of(weight: u16, italic: bool) -> (&'static str, u32) {
+    match (weight >= 600, italic) {
+        (false, false) => ("Regular", 0x40),
+        (true, false) => ("Bold", 0x20),
+        (false, true) => ("Italic", 1),
+        (true, true) => ("Bold Italic", 0x21),
+    }
+}
+
 /// A string laid out: each UTF-16 unit's extent from the start (where the
 /// text up to and including it ends), and the whole width.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -547,6 +600,92 @@ impl Engine {
         Some(font)
     }
 
+    /// EnumFontFamiliesW's fonts: with no face, one per installed family
+    /// (its regular style, else the nearest), sorted by name; with a face,
+    /// that family's styles (no match: none). The families are the
+    /// installed ones: a Windows face name that only stands for a generic
+    /// family is not reported.
+    pub fn enumerate(&mut self, face: Option<&str>) -> Vec<Enumerated> {
+        // (family, weight, italic) for each installed face.
+        let mut faces: Vec<(String, u16, bool)> = self
+            .system()
+            .db()
+            .faces()
+            .filter_map(|f| {
+                let name = f.families.first()?.0.clone();
+                Some((name, f.weight.0, f.style != fontdb::Style::Normal))
+            })
+            .collect();
+        faces.sort_by(|a, b| {
+            let key = |f: &(String, u16, bool)| (f.0.to_lowercase(), f.2, (i32::from(f.1) - 400).abs(), f.1);
+            key(a).cmp(&key(b))
+        });
+        let picked: Vec<(String, u16, bool)> = match face {
+            None => {
+                // The first of each family is its nearest-to-regular face.
+                let mut out: Vec<(String, u16, bool)> = Vec::new();
+                for f in faces {
+                    if out.last().is_none_or(|l| !l.0.eq_ignore_ascii_case(&f.0)) {
+                        out.push(f);
+                    }
+                }
+                out
+            }
+            Some(name) => {
+                let mut out: Vec<(String, u16, bool)> = Vec::new();
+                for f in faces.into_iter().filter(|f| f.0.eq_ignore_ascii_case(name)) {
+                    // One entry per style name, as Windows lists styles.
+                    if !out.iter().any(|o| o.2 == f.2 && (o.1 >= 600) == (f.1 >= 600)) {
+                        out.push(f);
+                    }
+                }
+                out
+            }
+        };
+        picked.into_iter().filter_map(|(family, weight, italic)| self.enumerated(&family, weight, italic)).collect()
+    }
+
+    fn enumerated(&mut self, family: &str, weight: u16, italic: bool) -> Option<Enumerated> {
+        let face: Vec<u16> = family.encode_utf16().take(31).collect();
+        let want = LogFont { weight: i32::from(weight), italic, face: face.clone(), ..LogFont::default() };
+        let font = self.realize(&want)?;
+        if !font.family.eq_ignore_ascii_case(family) {
+            return None;
+        }
+        let t = self.system().db().with_face_data(font.id, tables)??;
+        let m = font.metrics;
+        // LOGFONT's pitch is FIXED_PITCH (1) or VARIABLE_PITCH (2);
+        // TEXTMETRIC's bit 1 means a variable pitch.
+        let pitch = if m.pitch_and_family & 1 != 0 { 2 } else { 1 };
+        let log = LogFont {
+            height: m.height,
+            width: m.ave_char_width,
+            weight: m.weight,
+            italic,
+            charset: m.charset,
+            // OUT_STROKE_PRECIS, CLIP_STROKE_PRECIS, DRAFT_QUALITY: what
+            // Windows reports for TrueType faces.
+            out_precision: 3,
+            clip_precision: 2,
+            quality: 1,
+            pitch_family: (m.pitch_and_family & 0xF0) | pitch,
+            face,
+            ..LogFont::default()
+        };
+        let (style, ntm_flags) = style_of(font.weight, italic);
+        let full_name = if style == "Regular" { family.to_string() } else { format!("{family} {style}") };
+        Some(Enumerated {
+            log,
+            metrics: m,
+            full_name,
+            style: style.to_string(),
+            ntm_flags,
+            size_em: t.upem as u32,
+            cell_height: (t.win_ascent + t.win_descent).max(0.0) as u32,
+            avg_width: t.avg_width.max(0.0) as u32,
+        })
+    }
+
     fn attrs(f: &Font) -> Attrs<'_> {
         Attrs::new().family(Family::Name(&f.family)).weight(Weight(f.weight)).style(if f.italic {
             Style::Italic
@@ -696,6 +835,57 @@ mod tests {
         let b = f.to_w();
         assert_eq!(LogFont::from_w(&b), f);
         assert_eq!(&b[28..32], &[b'S', 0, b'e', 0]);
+    }
+
+    #[test]
+    fn enumerated_bytes() {
+        let e = Enumerated {
+            log: lf(16, "Face"),
+            metrics: TextMetrics { height: 16, ..TextMetrics::default() },
+            full_name: "Face Bold".into(),
+            style: "Bold".into(),
+            ntm_flags: 0x20,
+            size_em: 2048,
+            cell_height: 2400,
+            avg_width: 900,
+        };
+        let b = e.logfont_w();
+        assert_eq!(LogFont::from_w(&b[..92]), lf(16, "Face"));
+        assert_eq!(&b[92..96], &[b'F', 0, b'a', 0]);
+        assert_eq!(&b[220..224], &[b'B', 0, b'o', 0]);
+        let m = e.metrics_w();
+        assert_eq!(&m[..4], &16i32.to_le_bytes());
+        assert_eq!(&m[60..64], &0x20u32.to_le_bytes());
+        assert_eq!(&m[64..68], &2048u32.to_le_bytes());
+        assert_eq!(&m[72..76], &900u32.to_le_bytes());
+        assert_eq!(style_of(400, false), ("Regular", 0x40));
+        assert_eq!(style_of(700, true), ("Bold Italic", 0x21));
+    }
+
+    #[test]
+    fn enumerate_families_and_styles() {
+        let mut e = Engine::default();
+        assert!(e.has_fonts(), "the host has no fonts installed");
+        let all = e.enumerate(None);
+        assert!(!all.is_empty());
+        let names: Vec<String> = all.iter().map(|f| String::from_utf16_lossy(&f.log.face)).collect();
+        let mut sorted = names.clone();
+        sorted.sort_by_key(|n| n.to_lowercase());
+        sorted.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        assert_eq!(names, sorted, "one per family, sorted");
+        for f in &all {
+            assert!(f.log.height > 0 && f.metrics.height == f.log.height, "{f:?}");
+            assert!(f.size_em > 0, "{f:?}");
+            assert!(matches!(f.log.pitch_family & 3, 1 | 2));
+        }
+        // A family's styles: each named once, the family's name kept.
+        let styles = e.enumerate(Some(&names[0].to_uppercase()));
+        assert!(!styles.is_empty());
+        assert!(styles.iter().all(|s| s.log.face == all[0].log.face));
+        let mut seen: Vec<&str> = styles.iter().map(|s| s.style.as_str()).collect();
+        seen.dedup();
+        assert_eq!(seen.len(), styles.len());
+        assert!(e.enumerate(Some("No Such Family 1234")).is_empty());
     }
 
     #[test]
