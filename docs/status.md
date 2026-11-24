@@ -9,13 +9,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 in progress.** Tasks 01 to 26 are done (the first real window, waits,
+- **M9 in progress.** Tasks 01 to 27 are done (the first real window, waits,
   APCs, timers, asynchronous I/O and completion ports, processes, pipes,
   directory notifications, the registry, manifests, COM, known folders, sent
-  messages, painting, DPI, and focus, the clipboard, menus and dialogs), and
+  messages, painting, DPI, focus, the clipboard, menus and dialogs, and
+  keyboard input, layouts and the IME), and
   the ledger rows those tasks owned but had left missing are implemented,
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
-  47). Tasks 27 to 50 (input, audio, bcrypt, the console, targets and
+  47). Tasks 28 to 50 (mouse input, audio, bcrypt, the console, targets and
   release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
@@ -57,8 +58,33 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - Wayland's restrictions logged as `restriction` lines (D376).
 
   Native fixture run r2 and the physical desktop pass
-  (`docs/m9-evidence/task26-*`). Keyboard and mouse input are Tasks 27 and
-  28.
+  (`docs/m9-evidence/task26-*`). Mouse input is Task 28's.
+- Keyboard input, Unicode text and the IME (M9 Task 27, D405 to D420,
+  D426 and D427):
+  - physical keys from SDL become Windows' key messages, with set-1 scan
+    codes, virtual keys from the thread's layout, Windows' lParam bits,
+    repeats and per-input-state key state (D406);
+  - Windows' own tables for US, US-International and Italian (native probe
+    run r2, `crates/keyboard`), matched to the compositor's keymap; another
+    layout gets SDL's characters (D407, D413, D419);
+  - TranslateMessage, dead keys, ToUnicode and the layout functions;
+    character messages convert through code page 1252 (D408, D420);
+  - DefWindowProc's keys, the menu bar's keyboard loop, popup mnemonics,
+    and the keys of the Edit, ListBox, ComboBox and dialogs (D411, D412,
+    D415);
+  - accelerator tables and TranslateAccelerator (D409, D416);
+  - a new `imm32.dll` with input contexts; composition from the input
+    method through SDL's text input, with the candidate area at the caret
+    (D410, D417, D418);
+  - Caps Lock and Num Lock from the compositor, shared between threads as
+    on Windows (D419);
+  - frames presented once a redraw is finished, and text layouts kept
+    (D426).
+
+  The `m9_keyboard` fixture passes against native probe run r4 on Windows
+  and under minwine; typing, menus, controls, layouts, Caps Lock and Pinyin
+  through fcitx5 were checked on the physical desktop
+  (`docs/m9-evidence/task27-*`). SendInput and hooks are post-M9.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

@@ -149,11 +149,24 @@ bitmaps are real objects; text is drawn with cosmic-text. `user32.dll`
 adds menus and TrackPopupMenu, the dialog manager, MessageBox and the
 Button, Static, Edit, ListBox, ComboBox and ScrollBar controls; a new
 `comctl32.dll` answers as version 5.82 or 6 with image lists and property
-sheet pages; `ole32.dll` adds DoDragDrop within a thread. Keyboard and
-mouse input reach windows with Tasks 27 and 28. Where Wayland does not
+sheet pages; `ole32.dll` adds DoDragDrop within a thread. Mouse input
+reaches windows with Task 28. Where Wayland does not
 allow what Windows does (absolute toplevel positions, a forced
 foreground), the runtime logs one `restriction` line per kind (the
 matrix: [D376](docs/decisions/D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md)).
+
+Keyboard input, Unicode text and the IME (D405 to D420, D426, D427): keys
+reach the focus window as Windows' WM_KEYDOWN, WM_SYSKEYDOWN and their
+releases, with scan codes, repeats and key state. US, US-International and
+Italian use Windows' own layout tables, chosen from the compositor's
+keymap, so TranslateMessage's characters, dead keys and AltGr match
+Windows; another layout types the characters the compositor gives.
+Accelerators, the menu bar's keyboard loop, mnemonics and the controls'
+keys work. A new `imm32.dll` carries input contexts: an input method such
+as fcitx5 composes through SDL's text input, and the program gets
+WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION and the result's characters,
+surrogate pairs included. Caps Lock and Num Lock follow the compositor.
+SendInput and keyboard hooks are post-M9.
 
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their

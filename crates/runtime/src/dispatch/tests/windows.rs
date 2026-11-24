@@ -529,6 +529,20 @@ fn task_27_input_context_operations() {
     assert_eq!(win(&t, op::IMM, &[im::DESTROY, n]), (1, 0));
     assert_eq!(win(&t, op::IMM, &[im::DESTROY, n]), (0, 6), "r2 imm-destroy-again");
     assert_eq!(win(&t, op::IMM, &[im::DESTROY, c]), (0, 0), "r2 imm-destroy-default");
+    // Bad pointers, before any change (the close-out's argument checks).
+    let bad = 0x7000_0000u64;
+    for (sel, args) in [
+        (im::GET_COMP_FORM, vec![c, bad]),
+        (im::SET_COMP_FORM, vec![c, bad]),
+        (im::SET_CAND_FORM, vec![c, bad]),
+        (im::GET_FONT, vec![c, bad]),
+        (im::SET_FONT, vec![c, bad]),
+        (im::SET_STATUS, vec![c, bad]),
+    ] {
+        let mut v = vec![sel];
+        v.extend(args);
+        assert_eq!(win(&t, op::IMM, &v), (0, 998), "selector {sel}");
+    }
     assert_eq!(win(&t, op::IMM, &[99]), (0, 87));
 }
 
