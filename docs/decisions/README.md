@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-416 entries: 405 active, 11 superseded.
+417 entries: 406 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -441,5 +441,6 @@ is in `claude.md`, section "Decisions".
 | D425 | Address-wait wakers alert through the runtime again (amends D423) (M9) | active | M9 | — | — | [D425-address-wait-wakers-alert-through-the-runtime-amends-d423-m9.md](D425-address-wait-wakers-alert-through-the-runtime-amends-d423-m9.md) |
 | D426 | M9 Task 27: presents wait for a finished redraw, and layouts are kept (amends D337) | active | M9 | — | — | [D426-m9-task-27-presents-wait-for-a-finished-redraw-amends-d337.md](D426-m9-task-27-presents-wait-for-a-finished-redraw-amends-d337.md) |
 | D427 | M9 Task 27: held modifiers at focus entry, message times on the tick, and default signals (amends D406) | active | M9 | — | — | [D427-m9-task-27-held-modifiers-at-focus-entry-message-times-on-the-tick-and-default-signals-amends-d406.md](D427-m9-task-27-held-modifiers-at-focus-entry-message-times-on-the-tick-and-default-signals-amends-d406.md) |
+| D428 | M9 Task 28: scope, raw input, relative mode and the cursor contract | active | M9 | — | — | [D428-m9-task-28-scope-raw-input-relative-mode-and-the-cursor-contract.md](D428-m9-task-28-scope-raw-input-relative-mode-and-the-cursor-contract.md) |
 
 <!-- index:end -->

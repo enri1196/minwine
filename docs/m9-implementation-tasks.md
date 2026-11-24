@@ -2303,7 +2303,7 @@ Remaining limitations / follow-ups: three layout tables (another Windows layout 
 Checks (logs in `target/m9/task-27/logs/closeout-*.log`, summary `closeout-summary.txt`): `cargo xtask guest-dlls --release`, `check-guest-binaries`, `check-guest-unsafe`, `guest-progs` 0; `api-status --write`, `--check`, `--strict` 0; `apiset-table --check` 0; the ledger regenerated, `diff` 0; `cargo xtask ci --without-math-reference` 0 (fmt, clippy `-D warnings`, the workspace tests, `check-lints`, `decisions --check`, `check-guest-unsafe`, `check-nt-layer-deps`, `check-platform-deps`, `keyboard-tables --check`, `api-status --strict`); `cargo xtask conformance --repeat 3 m9_focus m9_focus_probe m9_dpi m9_gdi m9_msg m9_msg_probe m9_window m9_wnd_state m9_platform_video m9_callback_abi m9_com m9_com_nowindow m9_com_pump m9_keyboard m9_timer` with release guest DLLs: all ok 3 of 3; `cargo xtask m9-check --profile native-windows m9_keyboard` pass (replays fixture run 45076483898); `cargo xtask m9-check --profile physical-desktop --allow-physical-desktop m9_keyboard` pass on the second run (the first had the desktop take the focus during three traces); the nested profile cannot run on this host (Task 26's record); the full `cargo xtask ci` with the math-reference suite was not run (`crt` is unchanged by this task).
 Finished UTC and final revision or working-tree diff hash: 2026-11-24; the close-out commit after db46aed (the ledger and its rules, operation 106's argument checks, this record and the docs). All three completion items are ticked with evidence and the common definition of done holds: Task 27 is `[DONE]`.
 
-### Task 28 [TODO] — Implement mouse messages, raw input and relative-pointer capture
+### Task 28 [PROGRESS] — Implement mouse messages, raw input and relative-pointer capture
 
 **Dependencies:** 25, 26. **Primary files:** user32 mouse/raw-input APIs;
 SDL relative-pointer/constraint boundary; queue routing and coordinate helpers.
@@ -2340,6 +2340,19 @@ and stale raw handles; Windows structure/flag/error checks.
 - [ ] Mouse/raw messages contain correct independent payloads and lifetimes.
 - [ ] Relative movement and capture work on a real Wayland compositor.
 - [ ] Global/background/warp limitations cannot be mistaken for supported raw input.
+
+Execution record
+Owner / agent / session: agent session (Claude Code, desktop), from 2026-11-24.
+Claimed UTC: 2026-11-24T20:34Z, before any implementation edit; progress notes in `target/m9/task-28/task28-progress.md` (the group's notes folder is not in the repository).
+Starting branch, HEAD and worktree changes: master at 9a8de4b, clean worktree.
+Dependency evidence checked: Task 25 [DONE] (D339, D340: the coordinate views, the client in the toplevel's logical units and the SDL buffer; D341; D342: "mouse coordinates in a letterboxed fullscreen window map through the same fit (Task 28)"; D343: SM_CXDOUBLECLK and the system metrics); Task 26 [DONE] (D365: pointer confinement, relative mode, the mouse messages capture routes, GetCursorPos, SetCursorPos, ClipCursor, TrackMouseEvent and raw input are Task 28's, comctl32 `_TrackMouseEvent` a forwarder once TrackMouseEvent exists; D367: capture recorded only; D369, D381: the native cursor and ShowCursor's count; D370, D386: the menu bar and popups wait for mouse input; D371, D394 to D396, D403: the controls' mouse behaviour and the dropped combo box; D373, D399: DoDragDrop's targets need real points; D376: the restriction matrix's format). Task 27 [DONE] (D405: the mouse buttons' bits in the key-state array are Task 28's; D406: the input list, QS bits, key state at removal, "the position is the cursor's (Task 28)"; D418: SDL-side state synced from the runtime; D420: the SendInput guard and hands-on mode; D426; D427: message times from GetTickCount's clock).
+Decision entries and scope-ledger rows: D428 (`docs/decisions/D428-m9-task-28-scope-raw-input-relative-mode-and-the-cursor-contract.md`): the user's eight answers of 2026-11-24, before any code. Ledger at the claim (regenerated with `docs/m9-ledger.awk`, identical to the committed file): 18 T28 rows, 17 `missing` and ShowCursor `partial` (16 user32 `mouse-raw`, comctl32 `_TrackMouseEvent`, the private `input-device-bridge`). D428's scope rule moves four rows to T28: `GetMessagePos` and `GetMessageExtraInfo` (from T23, `partial`) and `WindowFromPoint` and `ChildWindowFromPointEx` (from POST, `partial`); the regenerated ledger differs from the committed one in exactly those four rows (`target/m9/task-28/ledger/`).
+Changed files / exported APIs:
+Commands, exit codes and log paths:
+Windows / compositor / hardware evidence and exact versions:
+Benchmark baseline and result, if applicable: not applicable.
+Remaining limitations / external blockers / follow-up owners:
+Finished UTC and final revision or working-tree diff hash:
 
 ### Task 29 [TODO] — Implement SDL gamepad mapping and XInput
 

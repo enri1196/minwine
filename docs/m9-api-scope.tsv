@@ -18298,7 +18298,7 @@ user32.dll	CheckProcessSession	later	later	missing	POST	post-M9	tier-default-pos
 user32.dll	CheckRadioButton	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CheckWindowThreadDesktop	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ChildWindowFromPoint	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	ChildWindowFromPointEx	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	ChildWindowFromPointEx	later	later	partial	T28	M9-bounded	mouse-cursor-raw-input	mouse-raw
 user32.dll	CliImmSetHotKey	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ClientThreadSetup	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ClientToScreen	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
@@ -18613,8 +18613,8 @@ user32.dll	GetMenuState	later	later	tested	POST	post-M9	tier-default-post-m9	pos
 user32.dll	GetMenuStringA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMenuStringW	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMessageA	later	M9	partial	T23	M9	sent-messages-msgwait	messages
-user32.dll	GetMessageExtraInfo	later	M9	partial	T23	M9	sent-messages-msgwait	messages
-user32.dll	GetMessagePos	later	M9	partial	T23	M9	sent-messages-msgwait	messages
+user32.dll	GetMessageExtraInfo	later	M9	partial	T28	M9	mouse-cursor-raw-input	mouse-raw
+user32.dll	GetMessagePos	later	M9	partial	T28	M9	mouse-cursor-raw-input	mouse-raw
 user32.dll	GetMessageTime	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	GetMessageW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	GetMonitorInfoA	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
@@ -19197,7 +19197,7 @@ user32.dll	WinHelpA	later	later	missing	POST	post-M9	tier-default-post-m9	post-t
 user32.dll	WinHelpW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	WindowFromDC	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	WindowFromPhysicalPoint	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	WindowFromPoint	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	WindowFromPoint	later	later	partial	T28	M9-bounded	mouse-cursor-raw-input	mouse-raw
 user32.dll	_UserTestTokenForInteractive	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	gSharedInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	gapfnScSendMessage	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
