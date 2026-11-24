@@ -29,6 +29,8 @@ pub const IMN_CLOSESTATUSWINDOW: u64 = 1;
 pub const IMN_OPENSTATUSWINDOW: u64 = 2;
 pub const WA_INACTIVE: u64 = 0;
 pub const WA_ACTIVE: u64 = 1;
+/// WM_ACTIVATE's WA_CLICKACTIVE (M9 Task 28, r3 `B.act:2,A`).
+pub const WA_CLICKACTIVE: u64 = 2;
 /// The minimized flag of WM_ACTIVATE's and WM_NCACTIVATE's wParam as run
 /// r3 shows it (act-minimize-active-trace: 0x200000).
 pub const MINIMIZED: u64 = 0x20_0000;
@@ -185,6 +187,9 @@ pub struct Input {
     pub async_keys: KeyState,
     /// The compositor's locks as last reported, in SDL's bits (D419).
     pub locks: u16,
+    /// The activation being made is a click's (M9 Task 28, D430):
+    /// WM_ACTIVATE says WA_CLICKACTIVE.
+    pub click: bool,
 }
 
 impl Default for Input {
@@ -207,6 +212,7 @@ impl Default for Input {
             started: false,
             async_keys: KeyState::default(),
             locks: 0,
+            click: false,
         }
     }
 }
@@ -383,7 +389,8 @@ impl Input {
         let dialog = new != 0 && Self::is_dialog(w, new);
         if new != 0 {
             out.push(send(new, WM_NCACTIVATE, u64::from(fg), old));
-            out.push(send(new, WM_ACTIVATE, WA_ACTIVE | flag(new), old));
+            let wa = if self.click { WA_CLICKACTIVE } else { WA_ACTIVE };
+            out.push(send(new, WM_ACTIVATE, wa | flag(new), old));
             if flag(new) == 0 && !dialog {
                 focus = new;
             }
@@ -872,6 +879,21 @@ impl Input {
     /// input state's key state follows.
     pub fn key_removed(&mut self, tid: u32, m: &crate::messages::Message) {
         use crate::messages::{WM_KEYDOWN, WM_SYSKEYDOWN, is_key};
+        // A mouse button's message: its virtual key goes down, toggling,
+        // or up (M9 Task 28, D429; r1 `click-keystate-*`).
+        if let Some((b, down)) = crate::mouse::button_of(m.message, m.wparam) {
+            let sid = self.sid(tid);
+            let k = &mut self.st(sid).keys.0[usize::from(crate::mouse::BUTTONS[b].0)];
+            if down {
+                if *k & 0x80 == 0 {
+                    *k ^= 1;
+                }
+                *k |= 0x80;
+            } else {
+                *k &= !0x80;
+            }
+            return;
+        }
         if !is_key(m.message) {
             return;
         }

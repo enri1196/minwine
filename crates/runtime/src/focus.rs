@@ -109,12 +109,17 @@ impl<H: Host> Runtime<H> {
                 Ok(prev)
             }
             sel::SET_FOREGROUND => {
-                let (hwnd, at, forced) = (a[1], a[2], a[3] != 0);
+                // a[3]: 1 forced (the native focus), 2 a click's activation
+                // (M9 Task 28, D430: WA_CLICKACTIVE).
+                let (hwnd, at, forced, click) = (a[1], a[2], a[3] & 1 != 0, a[3] & 2 != 0);
                 check(at)?;
                 let (r, plan) = {
                     let mut ui = lock(&self.windows);
                     let Desktop { windows, input, .. } = &mut *ui;
-                    input.set_foreground(windows, hwnd, forced)?
+                    input.click = click;
+                    let r = input.set_foreground(windows, hwnd, forced || click);
+                    input.click = false;
+                    r?
                 };
                 self.give_plan(at, plan)?;
                 if r == Foreground::Refused {

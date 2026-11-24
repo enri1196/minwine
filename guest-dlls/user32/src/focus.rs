@@ -151,6 +151,16 @@ pub(crate) fn foreground(hwnd: u64, forced: bool) -> u32 {
     v as u32
 }
 
+/// A click activates top-level window `hwnd` (M9 Task 28, D430): as the
+/// foreground, with WM_ACTIVATE's WA_CLICKACTIVE (r3 `B.act:2,A`).
+pub(crate) fn click_activate(hwnd: u64) {
+    let mut plan = 0u64;
+    let (_, e) = call_e(op::FOCUS, &[f::SET_FOREGROUND, hwnd, ptr::addr_of(&mut plan), 2]);
+    if e == 0 {
+        run_plan(plan);
+    }
+}
+
 /// The user focused `hwnd` natively (D367): its last active popup when it
 /// is disabled (a modal dialog in front of its owner), else itself.
 pub(crate) fn native_foreground(hwnd: u64) -> u64 {

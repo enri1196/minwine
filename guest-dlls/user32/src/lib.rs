@@ -18,6 +18,7 @@ mod imports;
 mod keyboard;
 mod listbox;
 mod menu;
+mod mouse;
 mod msgbox;
 mod proc;
 mod props;
@@ -557,8 +558,11 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         }
         // The scroll bars are HTVSCROLL and HTHSCROLL, and a click there
         // tracks them (D395).
-        0x84 => scroll::hit_test(hwnd, lparam)
-            .unwrap_or_else(|| call(op::DEFAULT, &[hwnd, u64::from(message), wparam, lparam])),
+        0x84 => scroll::hit_test(hwnd, lparam).unwrap_or_else(|| mouse::default_hit_test(hwnd, lparam)),
+        // The mouse (M9 Task 28, D430).
+        0x21 | 0x7B | 0x200 | 0x205 | 0x20A | 0x20C | 0x20E | 0x319 => {
+            mouse::default_mouse(hwnd, message, wparam, lparam).unwrap_or(0)
+        }
         0xA1 if matches!(wparam, 6 | 7) => {
             scroll::nc_button_down(hwnd, wparam, lparam);
             0
@@ -761,6 +765,9 @@ fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi
             rec::SENT | rec::CALLBACK => serve(&r),
             // The caret's blink: user32's own timer (M9 Task 26, D369).
             rec::CARET => cursor::caret_blink(),
+            // A pointer record: hit test, activation, WM_SETCURSOR (M9
+            // Task 28, D430), then retrieve again.
+            rec::POINTER => mouse::complete(&r),
             rec::MESSAGE_KIND => {
                 if ansi {
                     let m = ptr::read_u32(msg + 8);

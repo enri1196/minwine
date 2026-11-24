@@ -1,0 +1,328 @@
+//! The mouse (M9 Task 28, D429, D430): the cursor, the asynchronous button
+//! state, pointer records waiting in a thread's input list for completion,
+//! double clicks and the wheel's residuals. Pure state, like the queues: no
+//! guest memory, no clock (the caller passes `now`, milliseconds), no
+//! window procedure. Windows' rules are native runs r1 to r3 of
+//! `m9_mouse_probe` (`docs/m9-evidence/task28-mouse-probe-r*-windows`).
+use std::collections::HashMap;
+
+pub const WM_MOUSEMOVE: u32 = 0x200;
+pub const WM_LBUTTONDOWN: u32 = 0x201;
+pub const WM_LBUTTONUP: u32 = 0x202;
+pub const WM_RBUTTONDOWN: u32 = 0x204;
+pub const WM_RBUTTONUP: u32 = 0x205;
+pub const WM_MBUTTONDOWN: u32 = 0x207;
+pub const WM_MBUTTONUP: u32 = 0x208;
+pub const WM_MOUSEWHEEL: u32 = 0x20A;
+pub const WM_XBUTTONDOWN: u32 = 0x20B;
+pub const WM_XBUTTONUP: u32 = 0x20C;
+pub const WM_MOUSEHWHEEL: u32 = 0x20E;
+pub const WM_NCMOUSEMOVE: u32 = 0xA0;
+
+pub const MK_LBUTTON: u64 = 0x1;
+pub const MK_RBUTTON: u64 = 0x2;
+pub const MK_SHIFT: u64 = 0x4;
+pub const MK_CONTROL: u64 = 0x8;
+pub const MK_MBUTTON: u64 = 0x10;
+pub const MK_XBUTTON1: u64 = 0x20;
+pub const MK_XBUTTON2: u64 = 0x40;
+
+pub const HTCLIENT: i64 = 1;
+
+/// WHEEL_DELTA.
+pub const WHEEL_DELTA: i32 = 120;
+
+/// The buttons in Windows' order (left, right, middle, X1, X2): their
+/// virtual keys, MK_* flags and down and up messages.
+pub const BUTTONS: [(u8, u64, u32, u32); 5] = [
+    (0x01, MK_LBUTTON, WM_LBUTTONDOWN, WM_LBUTTONUP),
+    (0x02, MK_RBUTTON, WM_RBUTTONDOWN, WM_RBUTTONUP),
+    (0x04, MK_MBUTTON, WM_MBUTTONDOWN, WM_MBUTTONUP),
+    (0x05, MK_XBUTTON1, WM_XBUTTONDOWN, WM_XBUTTONUP),
+    (0x06, MK_XBUTTON2, WM_XBUTTONDOWN, WM_XBUTTONUP),
+];
+
+/// GetMessageExtraInfo's pen and touch signatures (D429).
+pub const EXTRA_PEN: u64 = 0xFF51_5700;
+pub const EXTRA_TOUCH: u64 = 0xFF51_5780;
+
+/// Is `m` a mouse message, client (WM_MOUSEFIRST to WM_MOUSELAST) or
+/// non-client (WM_NCMOUSEMOVE to WM_NCXBUTTONDBLCLK)?
+pub fn is_mouse(m: u32) -> bool {
+    (0x200..=0x20E).contains(&m) || (0xA0..=0xAD).contains(&m)
+}
+
+/// Is `m` a mouse move (QS_MOUSEMOVE) rather than a button or the wheel
+/// (QS_MOUSEBUTTON)?
+pub fn is_move(m: u32) -> bool {
+    m == WM_MOUSEMOVE || m == WM_NCMOUSEMOVE
+}
+
+/// The button a mouse message is about (Windows' order) and whether it
+/// goes down (a press or a double click), from the message and, for the X
+/// buttons, wParam's high word.
+pub fn button_of(message: u32, wparam: u64) -> Option<(usize, bool)> {
+    let m = if (0xA0..=0xAD).contains(&message) { message - 0xA0 + 0x200 } else { message };
+    let x = (wparam >> 16) as u16;
+    match m {
+        0x201 | 0x203 => Some((0, true)),
+        0x202 => Some((0, false)),
+        0x204 | 0x206 => Some((1, true)),
+        0x205 => Some((1, false)),
+        0x207 | 0x209 => Some((2, true)),
+        0x208 => Some((2, false)),
+        0x20B | 0x20D => Some((if x == 2 { 4 } else { 3 }, true)),
+        0x20C => Some((if x == 2 { 4 } else { 3 }, false)),
+        _ => None,
+    }
+}
+
+/// A pointer record's kind before completion (D429).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Move,
+    /// A button (Windows' order) went down or up.
+    Button(u8, bool),
+    /// A wheel turn: horizontal or not, in WHEEL_DELTA units.
+    Wheel(bool, i32),
+}
+
+/// A pointer record waiting in an input list for the retrieving thread to
+/// complete it (D430): where SDL saw it and how.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pointer {
+    pub kind: Kind,
+    /// The top-level window (or popup) SDL gave the event to, or the
+    /// capture window.
+    pub root: u64,
+    /// Routed to the capture window: no hit test, no WM_SETCURSOR.
+    pub captured: bool,
+    /// The cursor in the physical view (D429's canonical point).
+    pub x: i32,
+    pub y: i32,
+    /// The MK_* button flags after the event (Shift and Ctrl are added at
+    /// completion, from the receiving state's keys).
+    pub buttons: u64,
+}
+
+impl Pointer {
+    /// The message completion starts from: a move, a button's client
+    /// message, or the wheel's.
+    pub fn base(&self) -> u32 {
+        match self.kind {
+            Kind::Move => WM_MOUSEMOVE,
+            Kind::Button(b, down) => {
+                let (_, _, d, u) = BUTTONS[usize::from(b.min(4))];
+                if down { d } else { u }
+            }
+            Kind::Wheel(false, _) => WM_MOUSEWHEEL,
+            Kind::Wheel(true, _) => WM_MOUSEHWHEEL,
+        }
+    }
+
+    /// wParam before Shift and Ctrl: the buttons, an X button's number in
+    /// the high word, the wheel's delta in the high word.
+    pub fn wparam(&self) -> u64 {
+        match self.kind {
+            Kind::Move => self.buttons,
+            Kind::Button(b, _) if b >= 3 => self.buttons | (u64::from(b - 2) << 16),
+            Kind::Button(..) => self.buttons,
+            Kind::Wheel(_, d) => self.buttons | (u64::from(d as i16 as u16) << 16),
+        }
+    }
+}
+
+/// The previous press, for double clicks (D429).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Click {
+    button: u8,
+    hwnd: u64,
+    time: u64,
+    x: i32,
+    y: i32,
+    /// The press was itself a double click: the next press starts again.
+    doubled: bool,
+}
+
+/// The process's mouse.
+#[derive(Debug)]
+pub struct Mouse {
+    /// The cursor in the physical view; `known` once SDL reported it.
+    pub x: i32,
+    pub y: i32,
+    pub known: bool,
+    /// The top-level window (or popup) the pointer is over; 0 when it is
+    /// over another client.
+    pub over: u64,
+    /// The buttons down now (bits in Windows' order): the asynchronous
+    /// state (D429).
+    pub down: u8,
+    /// A mouse is present.
+    pub present: bool,
+    /// GetDoubleClickTime (D429: 500 at the start).
+    pub double_time: u32,
+    last: Option<Click>,
+    /// Wheel residuals per window and axis, in thousandths of a unit.
+    residual: HashMap<(u64, bool), i64>,
+}
+
+impl Default for Mouse {
+    fn default() -> Self {
+        Mouse {
+            x: 0,
+            y: 0,
+            known: false,
+            over: 0,
+            down: 0,
+            present: true,
+            double_time: 500,
+            last: None,
+            residual: HashMap::new(),
+        }
+    }
+}
+
+impl Mouse {
+    /// The MK_* flags of the buttons down now.
+    pub fn mk(&self) -> u64 {
+        BUTTONS.iter().enumerate().filter(|(i, _)| self.down & (1 << i) != 0).fold(0, |a, (_, b)| a | b.1)
+    }
+
+    /// SDL's button event: the asynchronous state follows at once (r1
+    /// `click-async-before-get 1`).
+    pub fn button(&mut self, button: u8, down: bool) {
+        let bit = 1u8 << button.min(4);
+        if down { self.down |= bit } else { self.down &= !bit }
+    }
+
+    /// GetAsyncKeyState's answer for a button's virtual key, if `vk` is one.
+    pub fn async_key(&self, vk: u8) -> Option<bool> {
+        BUTTONS.iter().position(|b| b.0 == vk).map(|i| self.down & (1 << i) != 0)
+    }
+
+    /// The process lost the pointer: no button is down for it any more.
+    pub fn released(&mut self) {
+        self.down = 0;
+    }
+
+    /// SDL's wheel turn of `milli` thousandths of a notch on `hwnd`'s
+    /// `horizontal` axis, in WHEEL_DELTA units; what is below one unit is
+    /// kept for the next turn (D429).
+    pub fn wheel(&mut self, hwnd: u64, horizontal: bool, milli: i32) -> i32 {
+        let r = self.residual.entry((hwnd, horizontal)).or_insert(0);
+        let total = *r + i64::from(milli) * i64::from(WHEEL_DELTA);
+        let units = total / 1000;
+        *r = total % 1000;
+        units.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i32
+    }
+
+    /// A window went: its residuals and a press on it go.
+    pub fn forget(&mut self, hwnd: u64) {
+        self.residual.retain(|(h, _), _| *h != hwnd);
+        if self.last.is_some_and(|c| c.hwnd == hwnd) {
+            self.last = None;
+        }
+        if self.over == hwnd {
+            self.over = 0;
+        }
+    }
+
+    /// A press of `button` on `hwnd` at `time` and point `at` (the
+    /// receiving thread's view): is it a double click? `dblclks` is the
+    /// class's CS_DBLCLKS; `size` SM_CXDOUBLECLK and SM_CYDOUBLECLK.
+    /// The rectangle is half open around the previous press (r2
+    /// `dbl-moved-*`); a double click is followed by a fresh press (r1
+    /// `t-triple-a`); another button or window starts again.
+    pub fn press(&mut self, button: u8, hwnd: u64, time: u64, at: (i32, i32), dblclks: bool, size: (i32, i32)) -> bool {
+        let ((x, y), (cx, cy)) = (at, size);
+        let double = dblclks
+            && self.last.is_some_and(|c| {
+                let (l, t) = (c.x - cx / 2, c.y - cy / 2);
+                !c.doubled
+                    && c.button == button
+                    && c.hwnd == hwnd
+                    && time.saturating_sub(c.time) < u64::from(self.double_time)
+                    && x >= l
+                    && x < l + cx
+                    && y >= t
+                    && y < t + cy
+            });
+        self.last = Some(Click { button, hwnd, time, x, y, doubled: double });
+        double
+    }
+
+    /// SetDoubleClickTime (r1 `dblclk-*`): 0 is 500, more than 5000 is
+    /// 5000, anything else as given.
+    pub fn set_double_time(&mut self, ms: u32) {
+        self.double_time = match ms {
+            0 => 500,
+            m if m > 5000 => 5000,
+            m => m,
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn double_clicks_follow_runs_r1_and_r2() {
+        let mut m = Mouse::default();
+        // Same point, in time: a double click; the third press starts again.
+        assert!(!m.press(0, 1, 0, (250, 150), true, (4, 4)));
+        assert!(m.press(0, 1, 100, (250, 150), true, (4, 4)));
+        assert!(!m.press(0, 1, 200, (250, 150), true, (4, 4)));
+        // The half-open rectangle (r2): +-1 and -2 are in, +2 is out.
+        for (dx, dy, dbl) in [(1, 0, true), (-1, 0, true), (2, 0, false), (-2, 0, true), (0, 2, false), (0, -2, true)] {
+            let mut m = Mouse::default();
+            m.press(0, 1, 0, (250, 150), true, (4, 4));
+            assert_eq!(m.press(0, 1, 10, (250 + dx, 150 + dy), true, (4, 4)), dbl, "moved {dx},{dy}");
+        }
+        // Late, another button between, another window, no CS_DBLCLKS.
+        let mut m = Mouse::default();
+        m.press(0, 1, 0, (0, 0), true, (4, 4));
+        assert!(!m.press(0, 1, 500, (0, 0), true, (4, 4)));
+        let mut m = Mouse::default();
+        m.press(0, 1, 0, (0, 0), true, (4, 4));
+        m.press(1, 1, 10, (0, 0), true, (4, 4));
+        assert!(!m.press(0, 1, 20, (0, 0), true, (4, 4)));
+        let mut m = Mouse::default();
+        m.press(0, 1, 0, (0, 0), true, (4, 4));
+        assert!(!m.press(0, 2, 10, (0, 0), true, (4, 4)));
+        let mut m = Mouse::default();
+        m.press(0, 1, 0, (0, 0), false, (4, 4));
+        assert!(!m.press(0, 1, 10, (0, 0), false, (4, 4)));
+    }
+
+    #[test]
+    fn the_double_click_time_follows_run_r1() {
+        let mut m = Mouse::default();
+        assert_eq!(m.double_time, 500);
+        for (set, got) in [(600, 600), (0, 500), (6000, 5000), (50, 50), (u32::MAX, 5000)] {
+            m.set_double_time(set);
+            assert_eq!(m.double_time, got);
+        }
+    }
+
+    #[test]
+    fn wheel_fractions_add_up() {
+        let mut m = Mouse::default();
+        assert_eq!(m.wheel(1, false, 1000), 120);
+        assert_eq!(m.wheel(1, false, -1000), -120);
+        // A touchpad's tenth of a notch is 12; thirds carry their residue.
+        assert_eq!(m.wheel(1, false, 100), 12);
+        let sum: i32 = (0..3).map(|_| m.wheel(2, true, 333)).sum::<i32>() + m.wheel(2, true, 1);
+        assert_eq!(sum, 120);
+    }
+
+    #[test]
+    fn records_give_windows_parameters() {
+        let p = Pointer { kind: Kind::Button(3, true), root: 1, captured: false, x: 0, y: 0, buttons: MK_XBUTTON1 };
+        assert_eq!((p.base(), p.wparam()), (WM_XBUTTONDOWN, 0x10020));
+        let p = Pointer { kind: Kind::Wheel(false, -120), buttons: 0, ..p };
+        assert_eq!((p.base(), p.wparam()), (WM_MOUSEWHEEL, 0xFF88_0000));
+        assert_eq!(button_of(0xA3, 0), Some((0, true)));
+        assert_eq!(button_of(WM_XBUTTONUP, 0x20000), Some((4, false)));
+    }
+}

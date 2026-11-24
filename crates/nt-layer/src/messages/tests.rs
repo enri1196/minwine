@@ -383,3 +383,51 @@ fn repeats_coalesce_into_the_newest_key_down() {
     q.input(A, key(42, WM_KEYDOWN, 0x42, 0x4030_0001), 0).unwrap();
     assert_eq!(input_of(take(&mut q, A, any(), true, 0)).lparam, 0x4030_0001);
 }
+
+fn pointer(root: u64, kind: crate::mouse::Kind, x: i32) -> Message {
+    let p = crate::mouse::Pointer { kind, root, captured: false, x, y: 0, buttons: 0 };
+    Message { hwnd: root, message: p.base(), wparam: p.wparam(), x, pointer: Some(p), ..Message::default() }
+}
+
+#[test]
+fn pointer_records_coalesce_set_their_bits_and_wait_for_completion() {
+    // M9 Task 28, D429, D430: runs r1 `move-coalesced-count 1`,
+    // `t-wheel-fractions-a`, `move-status`, `click-status-down`.
+    use crate::mouse::Kind;
+    let engine = Engine::new();
+    let mut q = queues(&engine);
+    q.pointer(A, pointer(7, Kind::Move, 1), 0).unwrap();
+    q.pointer(A, pointer(7, Kind::Move, 2), 0).unwrap();
+    q.pointer(A, pointer(7, Kind::Move, 3), 0).unwrap();
+    assert_eq!(q.status(A, qs::MOUSEMOVE | qs::MOUSEBUTTON, 0, false), 0x20002);
+    // One record, the newest point, handed out for completion and kept.
+    let Next::Pointer(m) = take(&mut q, A, any(), true, 0) else { panic!("a pointer record") };
+    assert_eq!(m.pointer.unwrap().x, 3);
+    assert!(matches!(take(&mut q, A, any(), true, 0), Next::Pointer(_)));
+    // A key-only retrieval leaves it alone.
+    let keys = Filter { hwnd: 0, min: WM_KEYDOWN, max: WM_KEYUP };
+    assert_eq!(take(&mut q, A, keys, true, 0), Next::Empty);
+    // Completed: the message takes its place.
+    let done = Message { hwnd: 8, message: 0x200, lparam: 0x0003_0002, ..Message::default() };
+    assert!(q.complete(A, Some((A, done.clone())), 0));
+    assert_eq!(input_of(take(&mut q, A, any(), true, 0)), done);
+    assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
+    // Wheel turns add up; a press in between keeps them apart.
+    q.pointer(A, pointer(7, Kind::Wheel(false, 30), 0), 0).unwrap();
+    q.pointer(A, pointer(7, Kind::Wheel(false, 30), 0), 0).unwrap();
+    q.pointer(A, pointer(7, Kind::Button(0, true), 0), 0).unwrap();
+    q.pointer(A, pointer(7, Kind::Wheel(false, 120), 0), 0).unwrap();
+    assert_eq!(q.status(A, qs::MOUSEBUTTON, 0, false) >> 16, qs::MOUSEBUTTON);
+    let Next::Pointer(m) = take(&mut q, A, any(), true, 0) else { panic!("wheel") };
+    assert_eq!(m.pointer.unwrap().kind, Kind::Wheel(false, 60));
+    // Dropped (eaten): the next record comes.
+    assert!(q.complete(A, None, 0));
+    let Next::Pointer(m) = take(&mut q, A, any(), true, 0) else { panic!("button") };
+    assert_eq!(m.pointer.unwrap().kind, Kind::Button(0, true));
+    // Completed for another thread's window: queued there.
+    let to_b = Message { hwnd: 9, message: 0x201, ..Message::default() };
+    assert!(q.complete(A, Some((B, to_b.clone())), 0));
+    assert_eq!(input_of(take(&mut q, B, any(), true, 0)), to_b);
+    let Next::Pointer(m) = take(&mut q, A, any(), true, 0) else { panic!("last wheel") };
+    assert_eq!(m.pointer.unwrap().kind, Kind::Wheel(false, 120));
+}

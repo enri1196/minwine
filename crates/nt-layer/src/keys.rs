@@ -429,8 +429,8 @@ impl Keyboard {
                     wparam: u64::from(vk),
                     lparam: u64::from(lparam),
                     time: now as u32,
-                    x: 0,
-                    y: 0,
+                    // The cursor's point is the runtime's to stamp (D429).
+                    ..Message::default()
                 },
             )
         };

@@ -1,0 +1,358 @@
+//! The mouse in the runtime (M9 Task 28, D429, D430): SDL's pointer events
+//! become pointer records in the input lists, with their point converted
+//! once from SDL's logical window units to the physical view; window-bridge
+//! operation 107 completes them and answers the mouse's settings.
+use crate::{Runtime, dispatch::lock, vm::Host};
+use display::topology::View;
+use nt_layer::messages::Message;
+use nt_layer::mouse::{Kind, Pointer};
+use nt_layer::windows::Desktop;
+use nt_types::window::mouse as sel;
+use platform::video::WindowEvent;
+
+type R = std::result::Result<u64, u32>;
+
+const VK_SHIFT: usize = 0x10;
+const VK_CONTROL: usize = 0x11;
+const CS_DBLCLKS: u32 = 0x8;
+/// SM_CXDOUBLECLK and SM_CYDOUBLECLK (r1 `sm-cxdoubleclk 4`).
+const DOUBLE_CX: i32 = 4;
+const DOUBLE_CY: i32 = 4;
+
+/// SDL's point in toplevel `id`'s logical units (fixed point, D429) as a
+/// point of the physical view: through the frame (and a fullscreen fit,
+/// D342), then the native rectangle's place in the window's view.
+pub(crate) fn canonical(ui: &Desktop, id: u64, x: i32, y: i32) -> Option<(i32, i32)> {
+    let w = ui.windows.get(id).ok()?;
+    let one = i64::from(sys::sdl::FIXED_ONE);
+    let n = w.geo.native_rect();
+    let (nw, nh) = w.geo.native_size();
+    let (lw, lh) = match w.geo.asked {
+        (a, b) if a > 0 && b > 0 => (a, b),
+        _ => (nw, nh),
+    };
+    let (nw, nh, lw, lh) = (i64::from(nw.max(1)), i64::from(nh.max(1)), i64::from(lw.max(1)), i64::from(lh.max(1)));
+    let (x, y) = (i64::from(x), i64::from(y));
+    let (fx, fy) = if w.geo.fullscreen && lw * nh != lh * nw {
+        // The centred, aspect-keeping part `sys::sdl::Owner::present` draws.
+        let (tw, th) = if lw * nh <= lh * nw { (lw, (lw * nh / nw).max(1)) } else { ((lh * nw / nh).max(1), lh) };
+        let (ox, oy) = ((lw - tw) * one / 2, (lh - th) * one / 2);
+        (((x - ox) * nw / tw).clamp(0, nw * one - 1), ((y - oy) * nh / th).clamp(0, nh * one - 1))
+    } else {
+        (x * nw / lw, y * nh / lh)
+    };
+    let px = i64::from(w.geo.rect.left + n.left) + fx.div_euclid(one);
+    let py = i64::from(w.geo.rect.top + n.top) + fy.div_euclid(one);
+    let view = crate::geometry::window_view(&ui.display, w);
+    Some(ui.display.topology.point(view, View::Physical, px as i32, py as i32))
+}
+
+/// The cursor (physical) in thread `tid`'s view.
+pub(crate) fn view_point(ui: &Desktop, tid: u32, x: i32, y: i32) -> (i32, i32) {
+    ui.display.topology.point(View::Physical, ui.display.thread_view(tid), x, y)
+}
+
+/// A point as MAKELPARAM of signed 16-bit values, sign-extended from 32
+/// bits as 64-bit Windows does (r2 `capture-negative-lparam`).
+pub(crate) fn pack(x: i32, y: i32) -> u64 {
+    i64::from(((x as u32) & 0xFFFF | ((y as u32) & 0xFFFF) << 16) as i32) as u64
+}
+
+/// Where a pointer event goes before hit testing (D430): the capture
+/// window of the foreground state, else the toplevel SDL gave it to.
+fn route(ui: &Desktop, id: u64) -> Option<(u32, u64, bool)> {
+    let fg = ui.input.foreground_window();
+    if let Ok(f) = ui.windows.get(fg) {
+        let cap = ui.input.state(f.owner.tid).capture;
+        if let Ok(c) = ui.windows.get(cap) {
+            return Some((c.owner.tid, cap, true));
+        }
+    }
+    let w = ui.windows.get(id).ok()?;
+    Some((w.owner.tid, id, false))
+}
+
+/// GetMessageExtraInfo's value for SDL's source (D429).
+fn extra_of(source: u8) -> u64 {
+    match source {
+        sys::sdl::SOURCE_PEN => nt_layer::mouse::EXTRA_PEN,
+        sys::sdl::SOURCE_TOUCH => nt_layer::mouse::EXTRA_TOUCH,
+        _ => 0,
+    }
+}
+
+/// Queue a pointer record of `kind` for SDL window `id`.
+fn record(ui: &mut Desktop, id: u64, kind: Kind, extra: u64, now: u64, errors: &mut Vec<String>) {
+    let Some((tid, root, captured)) = route(ui, id) else { return };
+    let p = Pointer { kind, root, captured, x: ui.mouse.x, y: ui.mouse.y, buttons: ui.mouse.mk() };
+    let m = Message {
+        hwnd: root,
+        message: p.base(),
+        wparam: p.wparam(),
+        time: now as u32,
+        x: p.x,
+        y: p.y,
+        extra,
+        pointer: Some(p),
+        ..Message::default()
+    };
+    if let Err(e) = ui.queues.pointer(tid, m, now) {
+        errors.push(format!("pointer input for thread {tid}: error {e}"));
+    }
+}
+
+/// SDL's pointer events (D429); false for any other event.
+pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors: &mut Vec<String>) -> bool {
+    let at = |ui: &mut Desktop, id: u64, x: i32, y: i32| {
+        if let Some((cx, cy)) = canonical(ui, id, x, y) {
+            ui.mouse.x = cx;
+            ui.mouse.y = cy;
+            ui.mouse.known = true;
+        }
+    };
+    match *e {
+        WindowEvent::PointerMotion { id, x, y, source, .. } => {
+            if id == 0 {
+                return true;
+            }
+            at(ui, id, x, y);
+            ui.mouse.over = id;
+            record(ui, id, Kind::Move, extra_of(source), now, errors);
+        }
+        WindowEvent::PointerButton { id, button, down, x, y, source } => {
+            if id == 0 {
+                return true;
+            }
+            at(ui, id, x, y);
+            ui.mouse.button(button, down);
+            record(ui, id, Kind::Button(button, down), extra_of(source), now, errors);
+        }
+        WindowEvent::PointerWheel { id, x, y, wheel_x, wheel_y } => {
+            if id == 0 {
+                return true;
+            }
+            at(ui, id, x, y);
+            for (horizontal, milli) in [(false, wheel_y), (true, wheel_x)] {
+                if milli == 0 {
+                    continue;
+                }
+                let d = ui.mouse.wheel(id, horizontal, milli);
+                if d != 0 {
+                    record(ui, id, Kind::Wheel(horizontal, d), 0, now, errors);
+                }
+            }
+        }
+        WindowEvent::PointerFocus { id, inside } => {
+            if inside {
+                ui.mouse.over = id;
+            } else if ui.mouse.over == id {
+                ui.mouse.over = 0;
+            }
+        }
+        WindowEvent::Pointers(present) => ui.mouse.present = present,
+        WindowEvent::PointerIgnored => {}
+        _ => return false,
+    }
+    true
+}
+
+impl<H: Host> Runtime<H> {
+    pub(crate) fn mouse_call(&self, operation: u32, a: [u64; 12]) -> Option<R> {
+        (operation == nt_types::window::MOUSE).then(|| self.mouse_op(a))
+    }
+
+    fn mouse_op(&self, a: [u64; 12]) -> R {
+        match a[0] {
+            sel::COMPLETE => self.complete(a[1], a[2] as i64, a[3]),
+            sel::GET_DOUBLE_TIME => Ok(u64::from(lock(&self.windows).mouse.double_time)),
+            sel::SET_DOUBLE_TIME => {
+                lock(&self.windows).mouse.set_double_time(a[1] as u32);
+                Ok(1)
+            }
+            _ => Err(87),
+        }
+    }
+
+    /// The calling thread's first pointer record is complete (D430): its
+    /// message, or nothing.
+    fn complete(&self, target: u64, hit: i64, flags: u64) -> R {
+        let tid = self.tid();
+        let now = self.now_ms();
+        let mut ui = lock(&self.windows);
+        let Some(m) = ui.queues.queue(tid).and_then(|q| q.first_pointer()) else { return Ok(0) };
+        let Some(p) = m.pointer else { return Ok(0) };
+        let done = if flags & sel::COMPLETE_DROP != 0 { None } else { self.finished(&mut ui, &m, &p, target, hit) };
+        Ok(u64::from(ui.queues.complete(tid, done, now)))
+    }
+
+    /// The message record `m` completes to on `target` with `hit`, and the
+    /// thread it belongs to.
+    fn finished(&self, ui: &mut Desktop, m: &Message, p: &Pointer, target: u64, hit: i64) -> Option<(u32, Message)> {
+        let w = ui.windows.get(target).ok()?;
+        let (to, class) = (w.owner.tid, w.class);
+        let dblclks = ui.windows.class(class).is_ok_and(|c| c.style & CS_DBLCLKS != 0);
+        let keys = ui.input.state(to).keys;
+        let mut wparam = p.wparam();
+        if keys.0[VK_SHIFT] & 0x80 != 0 {
+            wparam |= nt_layer::mouse::MK_SHIFT;
+        }
+        if keys.0[VK_CONTROL] & 0x80 != 0 {
+            wparam |= nt_layer::mouse::MK_CONTROL;
+        }
+        let (sx, sy) = view_point(ui, to, p.x, p.y);
+        let mut message = p.base();
+        let client = p.captured || hit == nt_layer::mouse::HTCLIENT || matches!(p.kind, Kind::Wheel(..));
+        let lparam = if matches!(p.kind, Kind::Wheel(..)) {
+            pack(sx, sy)
+        } else if client {
+            let (ox, oy) = self.client_origin(ui, to, target).ok()?;
+            pack(sx - ox, sy - oy)
+        } else {
+            // A non-client message: the hit code in wParam's low word.
+            message = message - 0x200 + 0xA0;
+            let x = if matches!(p.kind, Kind::Button(3..=4, _)) { wparam & 0xFFFF_0000 } else { 0 };
+            wparam = x | (hit as u64 & 0xFFFF);
+            pack(sx, sy)
+        };
+        if let Kind::Button(b, true) = p.kind
+            && ui.mouse.press(b, target, u64::from(m.time), (sx, sy), dblclks, (DOUBLE_CX, DOUBLE_CY))
+        {
+            message += 2;
+        }
+        Some((
+            to,
+            Message {
+                hwnd: target,
+                message,
+                wparam,
+                lparam,
+                time: m.time,
+                x: sx,
+                y: sy,
+                extra: m.extra,
+                pointer: None,
+            },
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nt_layer::CallCtx;
+    use nt_layer::messages::{Filter, Next};
+    use nt_layer::sync::Engine;
+    use nt_layer::windows::{Class, Phase};
+
+    /// A visible, unaware top-level window of thread 2 at (100, 50), its
+    /// client 240 by 200 with no menu bar, SDL's logical size the same.
+    fn desktop() -> (Desktop, u64, Engine) {
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        ui.display.known = true;
+        ui.display.topology.update(&crate::geometry::stand_in());
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "m".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x1000_0000, 0, 100, 50, 240).unwrap();
+        let w = ui.windows.get_mut(hwnd).unwrap();
+        w.phase = Phase::Live;
+        w.visible = true;
+        w.geo.context = Some(display::dpi::Context::of(display::dpi::Awareness::Unaware, 96));
+        w.geo.rect = display::Rect::new(100, 50, 340, 250);
+        w.geo.client = display::Rect::new(0, 0, 240, 200);
+        w.geo.asked = (240, 200);
+        (ui, hwnd, engine)
+    }
+
+    fn fixed(v: f64) -> i32 {
+        (v * f64::from(sys::sdl::FIXED_ONE)).round() as i32
+    }
+
+    #[test]
+    fn sdl_points_convert_once_through_the_frame_and_a_fullscreen_fit() {
+        let (mut ui, hwnd, _e) = desktop();
+        // 1:1, fractions down (D429).
+        assert_eq!(canonical(&ui, hwnd, fixed(10.7), fixed(0.2)), Some((110, 50)));
+        // A per-monitor-like buffer: the frame twice SDL's logical size.
+        ui.windows.get_mut(hwnd).unwrap().geo.asked = (120, 100);
+        assert_eq!(canonical(&ui, hwnd, fixed(10.0), fixed(5.0)), Some((120, 60)));
+        // A fullscreen window of an emulated 800x600 on a 1920x1080 output:
+        // the centred 1440x1080 part maps to the frame (D342's fit).
+        let w = ui.windows.get_mut(hwnd).unwrap();
+        w.geo.fullscreen = true;
+        w.geo.rect = display::Rect::new(0, 0, 800, 600);
+        w.geo.client = display::Rect::new(0, 0, 800, 600);
+        w.geo.asked = (1920, 1080);
+        assert_eq!(canonical(&ui, hwnd, fixed(960.0), fixed(540.0)), Some((400, 300)));
+        // The black border maps to the nearest edge.
+        assert_eq!(canonical(&ui, hwnd, fixed(10.0), fixed(0.0)), Some((0, 0)));
+        assert_eq!(pack(-30, -20), 0xFFFF_FFFF_FFEC_FFE2);
+    }
+
+    #[test]
+    fn sdl_pointer_events_become_records_for_the_window_thread() {
+        let (mut ui, hwnd, _e) = desktop();
+        let mut errors = Vec::new();
+        let ev = |e: WindowEvent, ui: &mut Desktop, errors: &mut Vec<String>| pointer_event(ui, &e, 5, errors);
+        assert!(ev(
+            WindowEvent::PointerMotion {
+                id: hwnd,
+                x: fixed(20.0),
+                y: fixed(30.0),
+                dx: 0,
+                dy: 0,
+                relative: false,
+                source: 0
+            },
+            &mut ui,
+            &mut errors
+        ));
+        assert!(ev(
+            WindowEvent::PointerButton { id: hwnd, button: 0, down: true, x: fixed(20.0), y: fixed(30.0), source: 2 },
+            &mut ui,
+            &mut errors
+        ));
+        assert!(ev(
+            WindowEvent::PointerWheel { id: hwnd, x: fixed(20.0), y: fixed(30.0), wheel_x: 0, wheel_y: 500 },
+            &mut ui,
+            &mut errors
+        ));
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!((ui.mouse.x, ui.mouse.y, ui.mouse.over, ui.mouse.down), (120, 80, hwnd, 1));
+        let mut kinds = Vec::new();
+        while let Next::Pointer(m) = ui.queues.next(2, Filter::default(), true, u32::MAX, 5, &(), &|_| true) {
+            let p = m.pointer.unwrap();
+            kinds.push((p.kind, p.root, p.x, p.y, p.buttons, m.extra));
+            ui.queues.complete(2, None, 5);
+        }
+        use nt_layer::mouse::Kind;
+        assert_eq!(
+            kinds,
+            [
+                (Kind::Move, hwnd, 120, 80, 0, 0),
+                (Kind::Button(0, true), hwnd, 120, 80, 1, nt_layer::mouse::EXTRA_PEN),
+                (Kind::Wheel(false, 60), hwnd, 120, 80, 1, 0),
+            ]
+        );
+        // Another event kind is not the mouse's.
+        assert!(!ev(WindowEvent::Exposed(hwnd), &mut ui, &mut errors));
+    }
+}

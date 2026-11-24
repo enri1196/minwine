@@ -1786,6 +1786,8 @@ pub struct Desktop {
     pub accels: crate::accels::Accels,
     /// Input contexts (M9 Task 27, D410, D417).
     pub imm: crate::imm::Imm,
+    /// The mouse (M9 Task 28, D429).
+    pub mouse: crate::mouse::Mouse,
     /// Monitors, DPI awareness and display modes (M9 Task 25).
     pub display: DisplayState,
 }

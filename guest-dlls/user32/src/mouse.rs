@@ -1,0 +1,263 @@
+//! The mouse in user32 (M9 Task 28, D429, D430): completing a pointer
+//! record in the retrieving thread (the hit test with WM_NCHITTEST, the
+//! WM_MOUSEACTIVATE chain and the click's activation, WM_SETCURSOR), and
+//! DefWindowProc's mouse messages. Orders are native runs r1 to r3 of
+//! `m9_mouse_probe`.
+use crate::{SendMessageW, call, ptr};
+use nt_types::window::{self as op, mouse as sel, record as rec};
+
+const WM_SETCURSOR: u32 = 0x20;
+const WM_MOUSEACTIVATE: u32 = 0x21;
+const WM_CONTEXTMENU: u32 = 0x7B;
+const WM_NCHITTEST: u32 = 0x84;
+const WM_MOUSEMOVE: u32 = 0x200;
+const WM_PARENTNOTIFY: u32 = 0x210;
+const WM_APPCOMMAND: u32 = 0x319;
+
+const HTERROR: i64 = -2;
+const HTTRANSPARENT: i64 = -1;
+const HTNOWHERE: i64 = 0;
+const HTCLIENT: i64 = 1;
+const HTMENU: i64 = 5;
+const HTBORDER: i64 = 18;
+
+const MA_ACTIVATE: u64 = 1;
+const MA_ACTIVATEANDEAT: u64 = 2;
+const MA_NOACTIVATEANDEAT: u64 = 4;
+
+const WS_CHILD: u32 = 0x4000_0000;
+const WS_BORDER: u32 = 0x0080_0000;
+const WS_EX_NOPARENTNOTIFY: u32 = 0x4;
+const CWP_SKIPINVISIBLE: u32 = 1;
+const CWP_SKIPDISABLED: u32 = 2;
+const GW_HWNDNEXT: u32 = 2;
+const GA_PARENT: u32 = 1;
+const GA_ROOT: u32 = 2;
+
+fn makelong(lo: i64, hi: u32) -> u64 {
+    u64::from((lo as u16 as u32) | (hi << 16))
+}
+
+fn point(lp: u64) -> (i32, i32) {
+    (i32::from(lp as u16 as i16), i32::from((lp >> 16) as u16 as i16))
+}
+
+fn pack(x: i32, y: i32) -> u64 {
+    i64::from(((x as u32) & 0xFFFF | ((y as u32) & 0xFFFF) << 16) as i32) as u64
+}
+
+fn style(h: u64) -> u32 {
+    crate::GetWindowLongW(h, -16)
+}
+
+fn ex_style(h: u64) -> u32 {
+    crate::GetWindowLongW(h, -20)
+}
+
+fn is_child(h: u64) -> bool {
+    style(h) & WS_CHILD != 0
+}
+
+fn window_rect(h: u64) -> [i32; 4] {
+    let mut r = [0i32; 4];
+    crate::geometry::GetWindowRect(h, ptr::addr_of(&mut r));
+    r
+}
+
+fn client_origin(h: u64) -> (i32, i32) {
+    let mut p = [0i32; 2];
+    crate::geometry::ClientToScreen(h, ptr::addr_of(&mut p));
+    (p[0], p[1])
+}
+
+fn inside(r: [i32; 4], x: i32, y: i32) -> bool {
+    x >= r[0] && x < r[2] && y >= r[1] && y < r[3]
+}
+
+/// The deepest visible, enabled child of `w` at screen point (x, y), or `w`.
+fn deepest(mut w: u64, x: i32, y: i32) -> u64 {
+    for _ in 0..64 {
+        let (ox, oy) = client_origin(w);
+        let pt = u64::from((x - ox) as u32) | (u64::from((y - oy) as u32) << 32);
+        let c = crate::focus::ChildWindowFromPointEx(w, pt, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED);
+        if c == 0 || c == w {
+            return w;
+        }
+        w = c;
+    }
+    w
+}
+
+/// The visible, enabled sibling beneath `w` at (x, y), if any.
+fn beneath(w: u64, x: i32, y: i32) -> Option<u64> {
+    let mut s = crate::focus::GetWindow(w, GW_HWNDNEXT);
+    for _ in 0..1024 {
+        if s == 0 {
+            return None;
+        }
+        if crate::state::IsWindowVisible(s) != 0
+            && crate::state::IsWindowEnabled(s) != 0
+            && inside(window_rect(s), x, y)
+        {
+            return Some(s);
+        }
+        s = crate::focus::GetWindow(s, GW_HWNDNEXT);
+    }
+    None
+}
+
+/// The window under (x, y) in `root` and its hit-test code (D430): the
+/// deepest child, asked with WM_NCHITTEST; HTTRANSPARENT passes the point
+/// to the window beneath, then to the parent (r1 `t-click-static`).
+fn hit_test(root: u64, x: i32, y: i32) -> (u64, i64) {
+    let mut w = deepest(root, x, y);
+    for _ in 0..64 {
+        let hit = SendMessageW(w, WM_NCHITTEST, 0, pack(x, y)) as i32 as i64;
+        if hit != HTTRANSPARENT {
+            return (w, hit);
+        }
+        if let Some(b) = beneath(w, x, y) {
+            w = deepest(b, x, y);
+        } else if is_child(w) {
+            w = crate::focus::GetAncestor(w, GA_PARENT);
+        } else {
+            return (w, HTNOWHERE);
+        }
+    }
+    (w, HTNOWHERE)
+}
+
+fn done(target: u64, hit: i64, drop: bool) {
+    let flags = if drop { sel::COMPLETE_DROP } else { 0 };
+    call(op::MOUSE, &[sel::COMPLETE, target, hit as u64, flags]);
+}
+
+fn is_press(m: u32) -> bool {
+    matches!(m, 0x201 | 0x204 | 0x207 | 0x20B)
+}
+
+/// A child's press tells its ancestors (r1 `A.pnot:0x201,51,51`): the
+/// message (and an X button in the high word) and the point in each
+/// parent's client.
+fn parent_notify(target: u64, base: u32, wparam: u64, x: i32, y: i32) {
+    let mut w = target;
+    for _ in 0..64 {
+        if !is_child(w) || ex_style(w) & WS_EX_NOPARENTNOTIFY != 0 {
+            return;
+        }
+        let p = crate::focus::GetAncestor(w, GA_PARENT);
+        if p == 0 {
+            return;
+        }
+        let (ox, oy) = client_origin(p);
+        let hi = if base == 0x20B { wparam & 0xFFFF_0000 } else { 0 };
+        SendMessageW(p, WM_PARENTNOTIFY, u64::from(base) | hi, pack(x - ox, y - oy));
+        w = p;
+    }
+}
+
+/// Complete pointer record `r` (D430) and tell the host.
+pub(crate) fn complete(r: &[u64; 8]) {
+    let (root, base, wparam, lparam, flags) = (r[1], r[2] as u32, r[3], r[4], r[6]);
+    // The capture window takes it as it is: no hit test, no WM_SETCURSOR.
+    if flags & rec::FLAG_CAPTURED != 0 {
+        done(root, HTCLIENT, false);
+        return;
+    }
+    let (x, y) = point(lparam);
+    // A disabled top-level window: WM_SETCURSOR with HTERROR only (r3
+    // `t-click-disabled-b`).
+    if crate::state::IsWindowEnabled(root) == 0 {
+        SendMessageW(root, WM_SETCURSOR, root, makelong(HTERROR, base));
+        done(root, HTERROR, true);
+        return;
+    }
+    let (target, hit) = hit_test(root, x, y);
+    if target == 0 || hit == HTNOWHERE {
+        done(target, hit, true);
+        return;
+    }
+    let mut eat = false;
+    if is_press(base) {
+        parent_notify(target, base, wparam, x, y);
+        let top = crate::focus::GetAncestor(target, GA_ROOT);
+        let top = if top == 0 { target } else { top };
+        // WM_MOUSEACTIVATE for a child, or a top-level window that is not
+        // the active one (r1 `t-dbl-child`; none on the active A).
+        if target != top || crate::focus::GetForegroundWindow() != top {
+            let ma = SendMessageW(target, WM_MOUSEACTIVATE, top, makelong(hit, base));
+            if (ma == MA_ACTIVATE || ma == MA_ACTIVATEANDEAT) && crate::focus::GetForegroundWindow() != top {
+                crate::focus::click_activate(top);
+            }
+            eat = ma == MA_ACTIVATEANDEAT || ma == MA_NOACTIVATEANDEAT;
+        }
+    }
+    SendMessageW(target, WM_SETCURSOR, target, makelong(hit, base));
+    done(target, hit, eat);
+}
+
+/// DefWindowProc's WM_NCHITTEST beyond the scroll bars (D430): a child's
+/// border, a top-level window's menu bar band, the client, or nowhere.
+pub(crate) fn default_hit_test(hwnd: u64, lparam: u64) -> u64 {
+    let (x, y) = point(lparam);
+    let wr = window_rect(hwnd);
+    if !inside(wr, x, y) {
+        return HTNOWHERE as u64;
+    }
+    let (ox, oy) = client_origin(hwnd);
+    let mut cr = [0i32; 4];
+    crate::GetClientRect(hwnd, ptr::addr_of(&mut cr));
+    if inside([ox, oy, ox + cr[2], oy + cr[3]], x, y) {
+        return HTCLIENT as u64;
+    }
+    if !is_child(hwnd) {
+        // The top-level window's native rectangle shows the menu bar above
+        // the client (D366, D370).
+        return if y < oy { HTMENU as u64 } else { HTCLIENT as u64 };
+    }
+    if style(hwnd) & WS_BORDER != 0 {
+        return HTBORDER as u64;
+    }
+    HTNOWHERE as u64
+}
+
+/// DefWindowProc's mouse messages (D430); `None` for others.
+pub(crate) fn default_mouse(hwnd: u64, message: u32, wparam: u64, lparam: u64) -> Option<u64> {
+    let parent = || if is_child(hwnd) { crate::focus::GetAncestor(hwnd, GA_PARENT) } else { 0 };
+    match message {
+        // A child asks its parent first (r1 `A.mact` after `C.mact`).
+        WM_MOUSEACTIVATE => {
+            let p = parent();
+            if p != 0 {
+                let r = SendMessageW(p, message, wparam, lparam);
+                if r != 0 {
+                    return Some(r);
+                }
+            }
+            Some(MA_ACTIVATE)
+        }
+        // The wheel goes up to the parent (r1 `t-wheel-over-child-focus-a`).
+        0x20A | 0x20E | WM_CONTEXTMENU | WM_APPCOMMAND => {
+            let p = parent();
+            Some(if p != 0 { SendMessageW(p, message, wparam, lparam) } else { 0 })
+        }
+        // A right release asks for the context menu at the screen point
+        // (r1 `A.ctxmenu:A,s250,150`).
+        0x205 => {
+            let (x, y) = point(lparam);
+            let (ox, oy) = client_origin(hwnd);
+            SendMessageW(hwnd, WM_CONTEXTMENU, hwnd, pack(x + ox, y + oy));
+            Some(0)
+        }
+        // An X button's release is a browser command (r1
+        // `A.appcmd:A,0x80010000`): FAPPCOMMAND_MOUSE with BACKWARD (1) or
+        // FORWARD (2).
+        0x20C => {
+            let x = (wparam >> 16) & 0xFFFF;
+            SendMessageW(hwnd, WM_APPCOMMAND, hwnd, (0x8000 | x) << 16);
+            Some(1)
+        }
+        WM_MOUSEMOVE => Some(0),
+        _ => None,
+    }
+}
