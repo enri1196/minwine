@@ -252,6 +252,9 @@ pub struct Frame {
     pub pixels: Vec<u8>,
     /// What changed since the last present: left, top, right, bottom.
     pub dirty: Option<[i32; 4]>,
+    /// When the frame became dirty: the owner presents a frame dirty this
+    /// long even when no finished redraw asked (M9 Task 27, D426).
+    pub dirty_since: Option<std::time::Instant>,
     /// Keep the aspect when the surface's size differs (a fullscreen
     /// window of an emulated display mode, M9 Task 25, D342).
     pub fit: bool,
@@ -261,7 +264,14 @@ pub type SharedFrame = Arc<Mutex<Frame>>;
 
 impl Frame {
     pub fn new(width: u32, height: u32) -> Frame {
-        Frame { width, height, pixels: vec![0; width as usize * height as usize * 4], dirty: None, fit: false }
+        Frame {
+            width,
+            height,
+            pixels: vec![0; width as usize * height as usize * 4],
+            dirty: None,
+            dirty_since: None,
+            fit: false,
+        }
     }
 
     /// A new size: the old pixels stay at the top left, the rest is black.
@@ -276,7 +286,7 @@ impl Frame {
             let dst = y * width as usize * 4;
             p[dst..dst + cw].copy_from_slice(&self.pixels[src..src + cw]);
         }
-        *self = Frame { width, height, pixels: p, dirty: None, fit: self.fit };
+        *self = Frame { width, height, pixels: p, dirty: None, dirty_since: None, fit: self.fit };
         self.mark_all();
     }
 
@@ -286,13 +296,27 @@ impl Frame {
             return;
         }
         self.dirty = Some(match self.dirty {
-            None => r,
+            None => {
+                self.dirty_since = Some(std::time::Instant::now());
+                r
+            }
             Some(d) => [d[0].min(r[0]), d[1].min(r[1]), d[2].max(r[2]), d[3].max(r[3])],
         });
     }
 
     pub fn mark_all(&mut self) {
         self.mark([0, 0, self.width as i32, self.height as i32]);
+    }
+
+    /// Presented: nothing is dirty.
+    pub fn clean(&mut self) {
+        self.dirty = None;
+        self.dirty_since = None;
+    }
+
+    /// Dirty for `age` or longer (D426's bound).
+    pub fn stale(&self, age: std::time::Duration) -> bool {
+        self.dirty.is_some() && self.dirty_since.is_some_and(|t| t.elapsed() >= age)
     }
 }
 
@@ -314,5 +338,20 @@ mod tests {
         f.dirty = None;
         f.mark([5, 5, 6, 6]);
         assert_eq!(f.dirty, None);
+    }
+
+    /// D426: a frame knows since when it is dirty; a present cleans it.
+    #[test]
+    fn a_dirty_frame_knows_since_when() {
+        let mut f = Frame::new(4, 4);
+        assert!(!f.stale(std::time::Duration::ZERO));
+        f.mark([0, 0, 1, 1]);
+        let since = f.dirty_since.expect("dirty");
+        f.mark([1, 1, 2, 2]);
+        assert_eq!(f.dirty_since, Some(since), "the first mark's time");
+        assert!(f.stale(std::time::Duration::ZERO));
+        assert!(!f.stale(std::time::Duration::from_secs(3600)));
+        f.clean();
+        assert_eq!((f.dirty, f.dirty_since), (None, None));
     }
 }

@@ -1,4 +1,5 @@
 // level: kernel32-only
+// link: minwine_user32
 // cflags: -ffreestanding -fno-builtin -Wno-c23-extensions -D_WIN32_WINNT=0x0A00
 //
 // M9 Task 27 (D405 to D420): keyboard layouts, translation, key state,
@@ -31,6 +32,9 @@
 // Output: "FAIL probe <line> | want <r4 line>", "probe <family>:
 // ok|fail|absent", "keymap <layout>", "m9 keyboard: pass|fail"; the exit code
 // is the failures (at most 255).
+//
+// `m9_keyboard.exe hands <seconds>` is the physical desktop's hands-on mode
+// (see `hands`): real keys, layouts and the IME, logged, not checked.
 
 #include "k32.h"
 
@@ -448,7 +452,500 @@ static void extra(void) {
     }
 }
 
+// ------------------------------------------------------------ hands-on mode
+
+// `m9_keyboard.exe hands <seconds>`: the physical desktop's hands-on mode
+// (D405's physical runs). One window, A, with a menu bar, accelerators
+// (Ctrl+O, F5), an Edit, a ListBox, a ComboBox and a button that opens D, a
+// window IsDialogMessage drives (an Edit, a check box "&Go", buttons "&Beta",
+// OK and Cancel). Every key, character and IME message is logged with the
+// window it went to, then the commands, menu loops, layout changes and the
+// Caps Lock and Num Lock state whenever it changes. Nothing is checked: the
+// user follows the printed steps and the log is the evidence.
+
+static HINSTANCE hinst_;
+static HWND ha_, h_edit_, h_list_, h_combo_, h_button_, hd_, hd_edit_, hd_check_;
+static WNDPROC sub_old_[16];
+static HWND sub_h_[16];
+static unsigned sub_paints_[16], sub_erases_[16], a_paints_;
+static unsigned sub_n_;
+static int caps_ = -1, num_ = -1;
+/// A's control that last had the focus: A gives it back when it is
+/// activated again (no mouse before Task 28, so no click can).
+static HWND a_focus_;
+static HMODULE imm_;
+
+static const char *tag_of(HWND h) {
+    if (h == ha_)
+        return "A";
+    if (h == h_edit_)
+        return "edit";
+    if (h == h_list_)
+        return "list";
+    if (h == h_combo_)
+        return "combo";
+    if (h == h_button_)
+        return "button";
+    if (h == hd_)
+        return "D";
+    if (h == hd_edit_)
+        return "D.edit";
+    if (h == hd_check_)
+        return "D.check";
+    if (h && GetParent(h) == h_combo_)
+        return "combo.child";
+    if (h && GetParent(h) == hd_)
+        return "D.button";
+    return h ? "other" : "0";
+}
+
+static const char *msg_name(UINT m) {
+    switch (m) {
+    case WM_KEYDOWN: return "keydown";
+    case WM_KEYUP: return "keyup";
+    case WM_CHAR: return "char";
+    case WM_DEADCHAR: return "deadchar";
+    case WM_SYSKEYDOWN: return "syskeydown";
+    case WM_SYSKEYUP: return "syskeyup";
+    case WM_SYSCHAR: return "syschar";
+    case WM_SYSDEADCHAR: return "sysdeadchar";
+    case WM_IME_STARTCOMPOSITION: return "ime-start";
+    case WM_IME_ENDCOMPOSITION: return "ime-end";
+    case WM_IME_COMPOSITION: return "ime-composition";
+    case WM_IME_NOTIFY: return "ime-notify";
+    case WM_IME_SETCONTEXT: return "ime-setcontext";
+    case WM_IME_CHAR: return "ime-char";
+    default: return 0;
+    }
+}
+
+/// UTF-16 units as UTF-8.
+static void out_units(const WCHAR *u, unsigned n) {
+    char b[8];
+    for (unsigned i = 0; i < n; i++) {
+        unsigned c = u[i];
+        if (c >= 0xD800 && c < 0xDC00 && i + 1 < n && u[i + 1] >= 0xDC00 && u[i + 1] < 0xE000) {
+            c = 0x10000 + ((c - 0xD800) << 10) + (u[i + 1] - 0xDC00);
+            i++;
+        }
+        unsigned k = 0;
+        if (c < 0x80) {
+            b[k++] = (char)c;
+        } else if (c < 0x800) {
+            b[k++] = (char)(0xC0 | c >> 6);
+            b[k++] = (char)(0x80 | (c & 0x3F));
+        } else if (c < 0x10000) {
+            b[k++] = (char)(0xE0 | c >> 12);
+            b[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
+            b[k++] = (char)(0x80 | (c & 0x3F));
+        } else {
+            b[k++] = (char)(0xF0 | c >> 18);
+            b[k++] = (char)(0x80 | ((c >> 12) & 0x3F));
+            b[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
+            b[k++] = (char)(0x80 | (c & 0x3F));
+        }
+        out_n(b, k);
+    }
+}
+
+static void log_locks(void) {
+    int caps = GetKeyState(VK_CAPITAL) & 1, num = GetKeyState(VK_NUMLOCK) & 1;
+    if (caps == caps_ && num == num_)
+        return;
+    caps_ = caps;
+    num_ = num;
+    out("locks caps=");
+    dec(caps);
+    out(" num=");
+    dec(num);
+    out("\n");
+}
+
+/// A composition's strings, read from the window's context.
+static void log_composition(HWND h, LPARAM lp) {
+    if (!imm_)
+        return;
+    typedef HANDLE(WINAPI * get_ctx_t)(HWND);
+    typedef LONG(WINAPI * get_str_t)(HANDLE, DWORD, void *, DWORD);
+    typedef BOOL(WINAPI * release_t)(HWND, HANDLE);
+    get_ctx_t get_ctx = (get_ctx_t)(void *)GetProcAddress(imm_, "ImmGetContext");
+    get_str_t get_str = (get_str_t)(void *)GetProcAddress(imm_, "ImmGetCompositionStringW");
+    release_t release = (release_t)(void *)GetProcAddress(imm_, "ImmReleaseContext");
+    if (!get_ctx || !get_str || !release)
+        return;
+    HANDLE c = get_ctx(h);
+    static const struct {
+        DWORD flag;
+        const char *name;
+    } parts[] = {{0x8, "comp"}, {0x800, "result"}};
+    for (unsigned i = 0; i < 2; i++) {
+        if (!(lp & parts[i].flag))
+            continue;
+        WCHAR b[128];
+        LONG n = get_str(c, parts[i].flag, b, sizeof b);
+        out("  ");
+        out(parts[i].name);
+        out("=\"");
+        if (n > 0)
+            out_units(b, (unsigned)n / 2);
+        out("\"");
+        if (parts[i].flag == 0x8) {
+            out(" cursor=");
+            dec(get_str(c, 0x80, 0, 0));
+        }
+        out("\n");
+    }
+    release(h, c);
+}
+
+static void log_msg(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    const char *name = msg_name(m);
+    if (!name)
+        return;
+    out("msg ");
+    out(tag_of(h));
+    out(" ");
+    out(name);
+    out(" ");
+    hex(wp);
+    out(" ");
+    hex((unsigned long long)lp);
+    if (m == WM_CHAR || m == WM_SYSCHAR || m == WM_DEADCHAR || m == WM_SYSDEADCHAR || m == WM_IME_CHAR) {
+        WCHAR u = (WCHAR)wp;
+        if (u >= 0x20 && u != 0x7F && (u < 0xD800 || u >= 0xE000)) {
+            out(" '");
+            out_units(&u, 1);
+            out("'");
+        }
+    }
+    out("\n");
+}
+
+/// The controls' subclass: the IME's messages are sent, not posted, so
+/// the loop never sees them; and the focus.
+static LRESULT CALLBACK sub_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    WNDPROC old = 0;
+    for (unsigned i = 0; i < sub_n_; i++)
+        if (sub_h_[i] == h) {
+            old = sub_old_[i];
+            sub_paints_[i] += m == WM_PAINT;
+            sub_erases_[i] += m == WM_ERASEBKGND;
+        }
+    if (m >= WM_IME_STARTCOMPOSITION && m <= WM_IME_COMPOSITION)
+        log_msg(h, m, wp, lp);
+    if (m == WM_IME_COMPOSITION)
+        log_composition(h, lp);
+    if (m == WM_INPUTLANGCHANGEREQUEST || m == WM_INPUTLANGCHANGE) {
+        out(m == WM_INPUTLANGCHANGE ? "inputlangchange " : "inputlangchangerequest ");
+        out(tag_of(h));
+        out(" ");
+        hex((unsigned long long)lp);
+        out("\n");
+        if (m == WM_INPUTLANGCHANGE) {
+            unsigned long long k = (unsigned long long)lp;
+            SetWindowTextW(ha_, k == 0x4100410                 ? L"m9_keyboard A - layout Italian"
+                                : (k & 0xFFFFFFFF) == 0xF0010409 ? L"m9_keyboard A - layout US-International"
+                                : k == 0x4090409                 ? L"m9_keyboard A - layout US"
+                                                                 : L"m9_keyboard A - layout other");
+        }
+    }
+    if (m == WM_SETFOCUS) {
+        if (GetParent(h) == ha_)
+            a_focus_ = h;
+        out("focus ");
+        out(tag_of(h));
+        out("\n");
+        log_locks();
+    }
+    return CallWindowProcW(old, h, m, wp, lp);
+}
+
+static void subclass(HWND h) {
+    if (sub_n_ < 16) {
+        sub_h_[sub_n_] = h;
+        sub_old_[sub_n_] = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)sub_proc);
+        sub_n_++;
+    }
+}
+
+static void open_d(void);
+
+static LRESULT CALLBACK hands_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_PAINT && h == ha_)
+        a_paints_++;
+    switch (m) {
+    case WM_COMMAND:
+        if (h == ha_ && lp == 0) {
+            // Shown in the title too: a command with no window of its own
+            // otherwise changes nothing on screen.
+            static const struct {
+                int id;
+                const WCHAR *name;
+            } names[] = {{201, L"Open"}, {202, L"Save"}, {211, L"Copy"}, {212, L"Paste"}, {221, L"Help"}, {231, L"F5"}};
+            const WCHAR *name = L"?";
+            for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++)
+                if (names[i].id == LOWORD(wp))
+                    name = names[i].name;
+            static unsigned count;
+            WCHAR title[96];
+            unsigned k = 0;
+            for (const WCHAR *t = L"m9_keyboard A - "; *t; t++)
+                title[k++] = *t;
+            for (const WCHAR *t = name; *t && k < 60; t++)
+                title[k++] = *t;
+            for (const WCHAR *t = HIWORD(wp) == 1 ? L" (shortcut) #" : L" (menu) #"; *t; t++)
+                title[k++] = *t;
+            count++;
+            WCHAR d[8];
+            unsigned dn = 0;
+            for (unsigned v = count; v || !dn; v /= 10)
+                d[dn++] = (WCHAR)('0' + v % 10);
+            while (dn)
+                title[k++] = d[--dn];
+            title[k] = 0;
+            SetWindowTextW(ha_, title);
+        }
+        if (lp == 0 || h == hd_) {
+            out("command ");
+            out(tag_of(h));
+            out(" id=");
+            dec(LOWORD(wp));
+            out(HIWORD(wp) == 1 ? " accelerator\n" : lp ? " control\n" : " menu\n");
+        } else if (HIWORD(wp) != EN_CHANGE && HIWORD(wp) != EN_UPDATE) {
+            out("notify ");
+            out(tag_of((HWND)lp));
+            out(" code=");
+            dec(HIWORD(wp));
+            out("\n");
+        }
+        if (h == ha_ && LOWORD(wp) == 13 && HIWORD(wp) == BN_CLICKED)
+            open_d();
+        if (h == hd_ && (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL)) {
+            WCHAR b[128];
+            int n = GetWindowTextW(hd_edit_, b, 128);
+            out("D closes with ");
+            out(LOWORD(wp) == IDOK ? "IDOK" : "IDCANCEL");
+            out(", its edit \"");
+            out_units(b, (unsigned)n);
+            out("\" check=");
+            dec(SendMessageW(hd_check_, BM_GETCHECK, 0, 0));
+            out("\n");
+            DestroyWindow(hd_);
+            hd_ = 0;
+            SetFocus(h_edit_);
+        }
+        return 0;
+    case WM_SYSCOMMAND:
+        out("syscommand ");
+        out(tag_of(h));
+        out(" ");
+        hex(wp & 0xFFF0);
+        out(" ");
+        hex((unsigned long long)lp);
+        out("\n");
+        break;
+    case WM_ENTERMENULOOP:
+    case WM_EXITMENULOOP:
+        out(m == WM_ENTERMENULOOP ? "menuloop enter\n" : "menuloop exit\n");
+        break;
+    case WM_CONTEXTMENU:
+        out("contextmenu ");
+        hex((unsigned long long)lp);
+        out("\n");
+        break;
+    case WM_INPUTLANGCHANGE:
+        out("inputlangchange ");
+        hex((unsigned long long)lp);
+        out("\n");
+        break;
+    case WM_ACTIVATE:
+        out(LOWORD(wp) ? "activate " : "deactivate ");
+        out(tag_of(h));
+        out("\n");
+        log_locks();
+        if (h == ha_ && LOWORD(wp) && a_focus_) {
+            SetFocus(a_focus_);
+            return 0;
+        }
+        break;
+    case WM_CLOSE:
+        if (h == hd_) {
+            SendMessageW(h, WM_COMMAND, IDCANCEL, 0);
+            return 0;
+        }
+        break;
+    }
+    return DefWindowProcW(h, m, wp, lp);
+}
+
+static HWND child(HWND p, const WCHAR *cls, const WCHAR *text, DWORD style, int x, int y, int w, int hgt, int id) {
+    HWND h = CreateWindowExW(WS_EX_CLIENTEDGE, cls, text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | style, x, y, w, hgt, p,
+                             (HMENU)(INT_PTR)id, hinst_, 0);
+    subclass(h);
+    return h;
+}
+
+static void open_d(void) {
+    if (hd_)
+        return;
+    hd_ = CreateWindowExW(0, L"m9_keyboard_hands", L"m9_keyboard D", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, 160, 160,
+                          320, 200, ha_, 0, hinst_, 0);
+    hd_edit_ = child(hd_, L"Edit", L"", ES_AUTOHSCROLL | WS_GROUP, 10, 10, 280, 24, 20);
+    hd_check_ = child(hd_, L"Button", L"&Go", BS_AUTOCHECKBOX | WS_GROUP, 10, 44, 120, 24, 21);
+    child(hd_, L"Button", L"&Beta", BS_PUSHBUTTON | WS_GROUP, 10, 80, 90, 28, 22);
+    child(hd_, L"Button", L"OK", BS_DEFPUSHBUTTON | WS_GROUP, 110, 80, 80, 28, IDOK);
+    child(hd_, L"Button", L"Cancel", BS_PUSHBUTTON, 200, 80, 80, 28, IDCANCEL);
+    ShowWindow(hd_, SW_SHOW);
+    SetFocus(hd_edit_);
+    out("D opens\n");
+}
+
+static void hands(DWORD seconds) {
+    hinst_ = GetModuleHandleW(0);
+    imm_ = LoadLibraryW(L"imm32.dll");
+    WNDCLASSW wc;
+    for (unsigned i = 0; i < sizeof wc; i++)
+        ((char *)&wc)[i] = 0;
+    wc.lpfnWndProc = hands_proc;
+    wc.hInstance = hinst_;
+    wc.lpszClassName = L"m9_keyboard_hands";
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    RegisterClassW(&wc);
+    HMENU bar = CreateMenu(), file = CreatePopupMenu(), edit = CreatePopupMenu();
+    AppendMenuW(file, MF_STRING, 201, L"&Open\tCtrl+O");
+    AppendMenuW(file, MF_STRING, 202, L"&Save");
+    AppendMenuW(file, MF_SEPARATOR, 0, 0);
+    AppendMenuW(file, MF_STRING | MF_GRAYED, 203, L"&Disabled");
+    AppendMenuW(edit, MF_STRING, 211, L"&Copy");
+    AppendMenuW(edit, MF_STRING, 212, L"&Paste");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)file, L"&File");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)edit, L"&Edit");
+    AppendMenuW(bar, MF_STRING, 221, L"&Help");
+    ACCEL acc[] = {{FVIRTKEY | FCONTROL, 'O', 201}, {FVIRTKEY, VK_F5, 231}};
+    HACCEL accel = CreateAcceleratorTableW(acc, 2);
+    ha_ = CreateWindowExW(0, L"m9_keyboard_hands", L"m9_keyboard A", WS_OVERLAPPEDWINDOW, 80, 80, 460, 360, 0, bar,
+                          hinst_, 0);
+    h_edit_ = child(ha_, L"Edit", L"", ES_AUTOHSCROLL | WS_GROUP, 10, 10, 420, 24, 10);
+    h_list_ = child(ha_, L"ListBox", 0, LBS_EXTENDEDSEL | LBS_NOTIFY | WS_VSCROLL | WS_GROUP, 10, 44, 200, 120, 11);
+    h_combo_ = child(ha_, L"ComboBox", 0, CBS_DROPDOWNLIST | WS_VSCROLL | WS_GROUP, 230, 44, 200, 160, 12);
+    h_button_ = child(ha_, L"Button", L"&Dialog...", BS_PUSHBUTTON | WS_GROUP, 230, 90, 120, 28, 13);
+    static const WCHAR *items[] = {L"alpha", L"beta", L"gamma", L"delta", L"epsilon", L"zeta", L"eta"};
+    for (unsigned i = 0; i < 7; i++) {
+        SendMessageW(h_list_, LB_ADDSTRING, 0, (LPARAM)items[i]);
+        SendMessageW(h_combo_, CB_ADDSTRING, 0, (LPARAM)items[i]);
+    }
+    ShowWindow(ha_, SW_SHOW);
+    SetFocus(h_edit_);
+    out("hands: layout ");
+    hex((unsigned long long)GetKeyboardLayout(0));
+    out(", imm32 ");
+    out(imm_ ? "loaded" : "absent");
+    out(", ");
+    dec(seconds);
+    out(" s\n");
+    out("steps: (1) menu: F10 then arrows and Enter; Alt alone; Alt+F then O; Alt+E, Escape twice; Alt+H; "
+        "Alt+Space; Shift+F10; Ctrl+O; F5. (2) edit: letters, Shift, Caps Lock, digits and punctuation, AltGr and "
+        "dead keys if the layout has them, Backspace, Ctrl+Backspace, Shift+arrows, Ctrl+C and Ctrl+V. (3) Tab to "
+        "the list: arrows, Shift+Down, Ctrl+Down, Ctrl+Space; Tab to the combo: Alt+Down, arrows, Enter, F4, "
+        "Escape. (4) Alt+D: in D, Tab and Shift+Tab, Alt+G, Alt+B, type, Enter; again, then Escape. (5) Caps Lock "
+        "in another application, come back, type. (6) Switch the keyboard layout and type. (7) With fcitx5 "
+        "Pinyin: type nihao in the edit, pick a candidate; again and Escape.\n");
+    log_locks();
+    DWORD end = GetTickCount() + seconds * 1000;
+    MSG m;
+    while ((int)(end - GetTickCount()) > 0) {
+        while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE)) {
+            log_msg(m.hwnd, m.message, m.wParam, m.lParam);
+            if (m.message >= WM_KEYFIRST && m.message <= WM_KEYLAST) {
+                out("  delay ");
+                dec((long long)(GetTickCount() - m.time));
+                out(" ms\n");
+                log_locks();
+            }
+            HWND root = GetAncestor(m.hwnd, GA_ROOT);
+            if (root == ha_ && TranslateAcceleratorW(ha_, accel, &m))
+                continue;
+            // Alt+D clicks A's "&Dialog..." button: a plain window gives
+            // Alt+letter to its menu bar, so the program does it itself.
+            if (root == ha_ && m.message == WM_SYSCHAR && (m.wParam | 0x20) == 'd') {
+                open_d();
+                continue;
+            }
+            // Tab and Shift+Tab between A's controls (a plain window has no
+            // dialog manager; the combo box's edit counts as the combo box).
+            if (root == ha_ && m.message == WM_KEYDOWN && m.wParam == VK_TAB) {
+                HWND ring[] = {h_edit_, h_list_, h_combo_, h_button_};
+                HWND f = GetFocus();
+                int at = 0;
+                for (int i = 0; i < 4; i++)
+                    if (f == ring[i] || (f && GetParent(f) == ring[i]))
+                        at = i;
+                int back = GetKeyState(VK_SHIFT) < 0;
+                SetFocus(ring[(at + (back ? 3 : 1)) % 4]);
+                continue;
+            }
+            if (hd_ && root == hd_ && IsDialogMessageW(hd_, &m))
+                continue;
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        MsgWaitForMultipleObjects(0, 0, FALSE, 100, QS_ALLINPUT);
+    }
+    WCHAR b[256];
+    int n = GetWindowTextW(h_edit_, b, 256);
+    out("end: edit \"");
+    out_units(b, (unsigned)n);
+    out("\" list-selected ");
+    dec(SendMessageW(h_list_, LB_GETSELCOUNT, 0, 0));
+    out(" combo ");
+    dec(SendMessageW(h_combo_, CB_GETCURSEL, 0, 0));
+    out("\n");
+    out("paints A ");
+    dec(a_paints_);
+    for (unsigned i = 0; i < sub_n_; i++) {
+        out(", ");
+        out(tag_of(sub_h_[i]));
+        out(" ");
+        dec(sub_paints_[i]);
+        out("/");
+        dec(sub_erases_[i]);
+    }
+    out(" (paint/erase)\n");
+    if (hd_)
+        DestroyWindow(hd_);
+    DestroyWindow(ha_);
+    DestroyAcceleratorTable(accel);
+}
+
+/// Is `w` a word of the command line? Then the index after it, else 0.
+static int word_at(const char *w) {
+    const WCHAR *cl = GetCommandLineW();
+    for (unsigned i = 0; cl[i]; i++) {
+        unsigned j = 0;
+        while (w[j] && cl[i + j] == (WCHAR)w[j])
+            j++;
+        if (!w[j] && cl[i + j] == ' ' && i && cl[i - 1] == ' ')
+            return (int)(i + j);
+    }
+    return 0;
+}
+
+static DWORD number_at(int at) {
+    const WCHAR *cl = GetCommandLineW();
+    while (cl[at] == ' ')
+        at++;
+    DWORD v = 0;
+    while (cl[at] >= '0' && cl[at] <= '9')
+        v = v * 10 + (DWORD)(cl[at++] - '0');
+    return v ? v : 300;
+}
+
 void entry(void) {
+    int at = word_at("hands");
+    if (at) {
+        hands(number_at(at));
+        ExitProcess(0);
+    }
     DWORD code = run_probe();
     if (code != 0) {
         failures++;

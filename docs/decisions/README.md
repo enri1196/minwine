@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-414 entries: 403 active, 11 superseded.
+415 entries: 404 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -361,7 +361,7 @@ is in `claude.md`, section "Decisions".
 | D334 | M9 Task 23: message scope across processes | active | M9 | — | — | [D334-m9-task-23-message-scope-across-processes.md](D334-m9-task-23-message-scope-across-processes.md) |
 | D335 | M9 Task 24: gdi32, the clear/blit subset, its objects and declared limits | active | M9 | D385 | — | [D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md](D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md) |
 | D336 | M9 Task 24: the paint lifecycle, update regions, erasing and window DCs (amends D330) | active | M9 | D341, D366 | — | [D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md](D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md) |
-| D337 | M9 Task 24: window frames and presentation on the original main thread (amends D236) | active | M9 | D340 | — | [D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md](D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md) |
+| D337 | M9 Task 24: window frames and presentation on the original main thread (amends D236) | active | M9 | D340, D426 | — | [D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md](D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md) |
 | D338 | M9 Task 24: pixel rules taken from native runs | active | M9 | — | — | [D338-m9-task-24-pixel-rules-taken-from-native-runs.md](D338-m9-task-24-pixel-rules-taken-from-native-runs.md) |
 | D339 | M9 Task 25: DPI awareness contexts, manifests and the process setters | active | M9 | — | — | [D339-m9-task-25-dpi-awareness-contexts-manifests-and-the-process-setters.md](D339-m9-task-25-dpi-awareness-contexts-manifests-and-the-process-setters.md) |
 | D340 | M9 Task 25: coordinate views, monitors and the SDL buffer (amends D337) | active | M9 | — | — | [D340-m9-task-25-the-coordinate-views-monitors-and-the-sdl-buffer-amends-d337.md](D340-m9-task-25-the-coordinate-views-monitors-and-the-sdl-buffer-amends-d337.md) |
@@ -439,5 +439,6 @@ is in `claude.md`, section "Decisions".
 | D423 | Thread alerts on arena words; the lock-free pool queue and batched wake-ups left out (M9) | active | M9 | D425 | — | [D423-thread-alerts-on-arena-words-the-lock-free-pool-queue-and-batched-wake-ups-left-out-m9.md](D423-thread-alerts-on-arena-words-the-lock-free-pool-queue-and-batched-wake-ups-left-out-m9.md) |
 | D424 | Idle thread-pool workers sleep after one poll, and the poll is timed (amends D324) (M9) | active | M9 | — | — | [D424-idle-thread-pool-workers-sleep-after-one-poll-and-the-poll-is-timed-amends-d324-m9.md](D424-idle-thread-pool-workers-sleep-after-one-poll-and-the-poll-is-timed-amends-d324-m9.md) |
 | D425 | Address-wait wakers alert through the runtime again (amends D423) (M9) | active | M9 | — | — | [D425-address-wait-wakers-alert-through-the-runtime-amends-d423-m9.md](D425-address-wait-wakers-alert-through-the-runtime-amends-d423-m9.md) |
+| D426 | M9 Task 27: presents wait for a finished redraw, and layouts are kept (amends D337) | active | M9 | — | — | [D426-m9-task-27-presents-wait-for-a-finished-redraw-amends-d337.md](D426-m9-task-27-presents-wait-for-a-finished-redraw-amends-d337.md) |
 
 <!-- index:end -->

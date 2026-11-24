@@ -269,7 +269,23 @@ pub struct Engine {
     fonts: Option<FontSystem>,
     cache: SwashCache,
     realized: HashMap<LogFont, Option<Font>>,
+    /// The latest layouts, newest last (D426): an Edit control measures its
+    /// line several times per key, and shaping is the costly part.
+    layouts: std::collections::VecDeque<(LayoutKey, Layout)>,
 }
+
+/// What a layout depends on: the face, its size and style, and the text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LayoutKey {
+    id: fontdb::ID,
+    size: u32,
+    weight: u16,
+    italic: bool,
+    text: Vec<u16>,
+}
+
+/// How many layouts [`Engine`] keeps.
+const LAYOUTS_KEPT: usize = 64;
 
 impl std::fmt::Debug for Engine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -279,7 +295,12 @@ impl std::fmt::Debug for Engine {
 
 impl Default for Engine {
     fn default() -> Self {
-        Engine { fonts: None, cache: SwashCache::new(), realized: HashMap::new() }
+        Engine {
+            fonts: None,
+            cache: SwashCache::new(),
+            realized: HashMap::new(),
+            layouts: std::collections::VecDeque::new(),
+        }
     }
 }
 
@@ -581,9 +602,24 @@ impl Engine {
     }
 
     /// GetTextExtentPoint32 and GetTextExtentExPoint's layout of `text`.
+    /// The same text in the same font is shaped once while it stays among
+    /// the [`LAYOUTS_KEPT`] latest.
     pub fn layout(&mut self, f: &Font, text: &[u16]) -> Layout {
+        let key =
+            LayoutKey { id: f.id, size: f.size.to_bits(), weight: f.weight, italic: f.italic, text: text.to_vec() };
+        if let Some(i) = self.layouts.iter().position(|(k, _)| *k == key) {
+            let hit = self.layouts.remove(i).expect("found");
+            let l = hit.1.clone();
+            self.layouts.push_back(hit);
+            return l;
+        }
         self.system();
-        self.shape(f, text).2
+        let l = self.shape(f, text).2;
+        if self.layouts.len() >= LAYOUTS_KEPT {
+            self.layouts.pop_front();
+        }
+        self.layouts.push_back((key, l.clone()));
+        l
     }
 
     /// `text` rendered from its cell's top-left: the coverage of its glyphs
@@ -689,6 +725,28 @@ mod tests {
         assert_eq!(e.realize(&lf(-12, "Segoe UI")), Some(f));
         let mono = e.realize(&lf(-12, "Courier New")).unwrap();
         assert_eq!(mono.metrics.pitch_and_family & 0xF1, 0x30, "a fixed pitch, FF_MODERN: {}", mono.family);
+    }
+
+    /// D426: a layout asked again is the kept one; the kept ones are
+    /// bounded, the oldest going first.
+    #[test]
+    fn layouts_are_kept_and_bounded() {
+        let mut e = Engine::default();
+        let f = e.realize(&lf(-12, "Segoe UI")).unwrap();
+        let bold = e.realize(&LogFont { weight: 700, ..lf(-12, "Segoe UI") }).unwrap();
+        // Realizing measures too.
+        e.layouts.clear();
+        let a = e.layout(&f, &w("hello\u{7f}world"));
+        assert_eq!(e.layouts.len(), 1);
+        assert_eq!(e.layout(&f, &w("hello\u{7f}world")), a);
+        assert_eq!(e.layouts.len(), 1, "served from the kept layouts");
+        e.layout(&bold, &w("hello\u{7f}world"));
+        assert_eq!(e.layouts.len(), 2, "another font is another layout");
+        for i in 0..LAYOUTS_KEPT as u16 {
+            e.layout(&f, &[u16::from(b'a') + i % 26, i]);
+        }
+        assert_eq!(e.layouts.len(), LAYOUTS_KEPT);
+        assert!(!e.layouts.iter().any(|(k, _)| k.text == w("hello\u{7f}world")), "the oldest went");
     }
 
     #[test]

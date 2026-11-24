@@ -40,7 +40,6 @@ pub(crate) const RDW_ALLCHILDREN: u32 = 0x80;
 /// The window frames GDI draws into (see [`Frames`]).
 pub(crate) struct RtFrames<'a> {
     pub frames: &'a Mutex<HashMap<u64, SharedFrame>>,
-    pub client: Option<&'a platform::service::Client>,
 }
 
 impl Frames for RtFrames<'_> {
@@ -52,14 +51,11 @@ impl Frames for RtFrames<'_> {
             let mut s = Surface { layout, pixel: &Pixel::Rgb32, bits: &mut g.pixels };
             f(&mut s)
         };
+        // Marked only: a finished redraw presents it (D426).
         if let Ok(c) = &r
             && !c.is_empty()
         {
             g.mark([c.left, c.top, c.right, c.bottom]);
-            drop(g);
-            if let Some(cl) = self.client {
-                cl.present(hwnd);
-            }
         }
         Some(r)
     }
@@ -75,7 +71,18 @@ impl<H: Host> Runtime<H> {
     }
 
     pub(crate) fn rt_frames(&self) -> RtFrames<'_> {
-        RtFrames { frames: &self.frames, client: self.platform.get() }
+        RtFrames { frames: &self.frames }
+    }
+
+    /// A thread finished a redraw (it retrieves messages, or ends a paint):
+    /// every dirty frame of the process is presented (D426).
+    pub(crate) fn present_dirty(&self) {
+        let Some(c) = self.platform.get() else { return };
+        let dirty: Vec<u64> =
+            lock(&self.frames).iter().filter(|(_, f)| lock(f).dirty.is_some()).map(|(h, _)| *h).collect();
+        for h in dirty {
+            c.present(h);
+        }
     }
 
     fn read_rect(&self, at: u64) -> std::result::Result<Rect, u32> {
@@ -260,6 +267,7 @@ impl<H: Host> Runtime<H> {
                 Ok(hdc)
             })(),
             op::END_PAINT => (|| {
+                self.present_dirty();
                 let hdc = self.mem.read_u64(a[1]).map_err(|_| BAD_POINTER)?;
                 let mut g = lock(&self.gdi);
                 if let Some(d) = g.dc(hdc)

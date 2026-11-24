@@ -1234,6 +1234,10 @@ impl<H: Host> Runtime<H> {
         if matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR | op::IMM) {
             self.sync_text_input();
         }
+        // A thread that retrieves messages has finished its redraw (D426).
+        if matches!(operation, op::GET | op::PEEK) {
+            self.present_dirty();
+        }
         if let Some(r) = self.paint_call(operation, a) {
             return r.map_err(Error::Win);
         }

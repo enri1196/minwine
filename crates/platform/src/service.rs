@@ -82,6 +82,11 @@ struct Shared {
     waker: Mutex<Option<WakerSlot>>,
 }
 
+/// How long a frame may stay dirty before the owner presents it unasked
+/// (D426): longer than a slow redraw takes, short enough for a program that
+/// never retrieves messages.
+pub const STALE: Duration = Duration::from_millis(100);
+
 /// What [`Client::set_waker`] installs.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
@@ -370,11 +375,22 @@ impl<B: Backend> Owner<B> {
     }
 }
 impl<B: Backend> Owner<B> {
-    /// Present the frames that asked for it.
+    /// Present the frames that asked for it, then those dirty for
+    /// [`STALE`] without a finished redraw asking (D426).
     fn present_pending(&mut self) {
         let ids = std::mem::take(&mut lock(&self.client.shared.state).presents);
         for id in ids {
             self.present_frame(id, false);
+        }
+        if !self.video {
+            return;
+        }
+        let frames: Vec<(u64, crate::video::SharedFrame)> =
+            lock(&self.client.shared.state).frames.iter().map(|(id, f)| (*id, f.clone())).collect();
+        for (id, f) in frames {
+            if lock(&f).stale(STALE) {
+                self.present_frame(id, false);
+            }
         }
     }
 
@@ -390,7 +406,7 @@ impl<B: Backend> Owner<B> {
             return;
         }
         let r = self.backend.present(id, &f);
-        f.dirty = None;
+        f.clean();
         drop(f);
         if let Err(e) = r {
             lock(&self.client.shared.state).events.push_back(crate::video::WindowEvent::Error(id, e));
@@ -612,6 +628,52 @@ mod tests {
         owner.run(|| {});
         worker.join().unwrap();
         assert_eq!(lock(&presents).first(), Some(&(7, [0, 0, 2, 2])));
+    }
+
+    /// D426: a frame drawn without a present request is presented once it
+    /// has been dirty for [`STALE`], and not before.
+    #[test]
+    fn a_frame_nobody_asks_for_is_presented_when_stale() {
+        type Log = Arc<Mutex<Vec<(u64, std::time::Instant)>>>;
+        struct Frames(Log);
+        impl Backend for Frames {
+            fn tid(&self) -> u32 {
+                1
+            }
+            fn initialize_video(&mut self) -> Result<String, String> {
+                Ok("mock".into())
+            }
+            fn pump(&mut self) {}
+            fn shutdown(&mut self) {}
+            fn present(&mut self, id: u64, _: &crate::video::Frame) -> Result<(), String> {
+                lock(&self.0).push((id, std::time::Instant::now()));
+                Ok(())
+            }
+        }
+        let presents: Log = Arc::new(Mutex::new(Vec::new()));
+        let (mut owner, c) = Owner::new(Frames(presents.clone()));
+        let frame: crate::video::SharedFrame = Arc::new(Mutex::new(crate::video::Frame::new(4, 3)));
+        c.attach_frame(7, frame.clone());
+        let cc = c.clone();
+        let p = presents.clone();
+        let marked = Arc::new(Mutex::new(None));
+        let m = marked.clone();
+        let worker = std::thread::spawn(move || {
+            cc.submit(cc.generation(), Command::InitializeVideo).unwrap().wait(Duration::from_secs(2)).unwrap();
+            lock(&frame).mark([0, 0, 1, 1]);
+            *lock(&m) = Some(std::time::Instant::now());
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while lock(&p).is_empty() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            cc.stop();
+        });
+        owner.run(|| {});
+        worker.join().unwrap();
+        let got = lock(&presents).clone();
+        assert_eq!(got.len(), 1, "one present, unasked");
+        let at = lock(&marked).expect("marked");
+        assert!(got[0].1.duration_since(at) >= STALE - Duration::from_millis(1), "not before it is stale");
     }
 
     #[test]

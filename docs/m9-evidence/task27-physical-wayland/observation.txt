@@ -1,0 +1,92 @@
+# M9 Task 27, physical Wayland desktop (D405's physical runs). Recorded
+# 2026-11-24 on the developer's desktop with the user at the keyboard.
+
+host = CachyOS, Linux 7.3.5-2-cachyos
+compositor = cosmic-comp 1:1.11.0-1.1 (COSMIC); xkb layouts us(alt-intl), it
+input method = fcitx5 5.1.23 with fcitx5-chinese-addons 5.1.15 (Pinyin), on
+  input-method-v2; stopped for session 8
+sdl = SDL 3.4.20 (pinned, D225)
+minwine = master at 1dde021 with the slice 8 changes (D426, the hands-on
+  mode), committed with this folder; debug build (target/debug/minwine)
+
+## The fixture, hands off
+
+cargo xtask m9-check --profile physical-desktop --allow-physical-desktop m9_keyboard
+-> m9_keyboard: pass (local); m9-check-results.json, m9-check-environment.json,
+   m9_keyboard-stdout.txt ("keymap us-international": the session's first
+   layout, D420's KEYMAP rule).
+
+## Hands on: `m9_keyboard.exe hands 900`
+
+One window, A: a menu bar (File: Open, Save, Disabled; Edit: Copy, Paste;
+Help, a command item on the bar), accelerators Ctrl+O and F5, an Edit, a
+ListBox, a drop-down ComboBox and a "Dialog..." button opening D, a window
+IsDialogMessage drives (an Edit, a check box "&Go", buttons "&Beta", OK and
+Cancel). Every key, character and IME message is logged with the window it
+went to, and so are the commands, menu loops, layout changes, the lock
+state, and each key message's delay (GetTickCount minus its time). Mouse
+input is Task 28's: the user worked with the keyboard only. Each session's
+log is sessionN-hands.txt (session 3's window was lost to another window
+before any typing; its log is not kept).
+
+session1 (before D426): typing, Ctrl+C and Ctrl+V reached the Edit as on
+Windows (WM_CHAR 0x03 and 0x16). The user saw the text flicker all the
+time and each Backspace take a while. Ctrl+Backspace "did not work": it
+inserts U+007F, as a plain Windows Edit does (run r3). Paint counts: idle,
+each control painted once in six seconds, so there is no repaint loop. The
+cause was the present path, fixed by D426: each GDI call presented
+(half-done redraws, and the owner blocked in SDL_RenderPresent).
+
+session2 (presents at finished redraws): flicker and lag gone (the user).
+Key repeat works (a held key's repeats, 15 coalesced into one message once).
+Key-ups after Ctrl+Backspace still waited 450 to 700 ms: every shaping of
+a line holding U+007F ran cosmic-text's font fallback, about 12 ms each in
+this debug build, several times per key. D426's kept layouts fixed it.
+
+session4 and session5 (kept layouts; then a 100 ms bound for unasked
+presents, after one flicker when a U+007F was deleted): typing stays
+instant, Ctrl+Backspace without flicker (the user). Menus: F10, Alt+F,
+Alt+E, Alt+Space, Alt+H (Help's WM_COMMAND 221 at once, r3). Alt+D, Alt+G
+and Alt+B in A did nothing: a plain window gives Alt+letter to its menu
+bar (SC_KEYMENU, no mnemonic matches, the loop ends), as on Windows; the
+hands-on mode then took Alt+D itself. List: arrows, Shift+Down, Ctrl+Down
+(LBN_SELCHANGE); drop-down list: Alt+Down, arrows, Enter, F4, Escape
+(CBN_DROPDOWN, CBN_SELCHANGE, CBN_SELENDOK and CBN_SELENDCANCEL,
+CBN_CLOSEUP). D: Tab and Shift+Tab, Alt+G ticks Go, Alt+B presses Beta,
+Enter closes with IDOK and Escape with IDCANCEL, its Edit's text kept.
+Ctrl+O and F5: TranslateAccelerator's WM_COMMAND(0x10000 | id) for both
+(command A id=201/231 accelerator); the user saw nothing until session 6
+showed each command in the title.
+
+session6: commands shown in the title (the user confirmed). Pinyin through
+fcitx5: WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION(GCS_COMPSTR, 0x1B8)
+with the composition string growing "n", "ni", "ni h", "ni ha", "ni hao",
+then a result (0x1C00) and WM_IME_ENDCOMPOSITION; DefWindowProc's
+WM_IME_CHAR gave the Edit its WM_CHARs. Once the result "nihao" (the
+letters committed), once U+1F44B: one result, two WM_CHAR units 0xD83D
+0xDC4B (supplementary text). GCS_CURSORPOS was 0 throughout, where fcitx5
+shows its cursor at the end: open.
+
+session7 (fcitx5 running): Caps Lock turned on in another application:
+back in A, `locks caps=1` (D419's focus-gain report) and letters came out
+capital without a key. The user saw the Caps Lock LED go off once typing
+started, and every switch to Italian came back to US-International at
+once (WM_INPUTLANGCHANGE 0x04100410 then 0xF0010409, no key between).
+
+session8 (fcitx5 stopped): Italian stayed until switched back (€ from
+AltGr+5, é from Shift and the key after P), and the Caps Lock LED stayed
+on (the user). So session 7's two effects are fcitx5's: it keeps its own
+layout and lock state for the keyboard it grabs while a window has text
+input. Native Wayland clients under fcitx5 were not compared.
+
+## Kept open
+
+- A modifier held when the window gains the keyboard updates only the
+  asynchronous state (D406), so an O pressed after it typed "o" where
+  Ctrl+O was meant (session5-hands.txt line 1439). r4 shows Windows sharing key
+  state; the thread's state could take the held modifiers. Follow-up.
+- A message's time can be up to about 15 ms later than GetTickCount when
+  it is retrieved (the delays are negative): message times come from the
+  interrupt clock, GetTickCount moves in ticks. Follow-up.
+- The minwine process ignored SIGTERM when its window was replaced; the
+  exact PID was stopped with SIGKILL. Follow-up.
