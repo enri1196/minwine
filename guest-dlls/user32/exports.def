@@ -143,6 +143,7 @@ GetDlgItem
 GetDlgItemInt
 GetDlgItemTextA
 GetDlgItemTextW
+GetDoubleClickTime
 GetDpiForSystem
 GetDpiForWindow
 GetDpiFromDpiAwarenessContext
@@ -336,6 +337,7 @@ SetCursor
 SetDlgItemInt
 SetDlgItemTextA
 SetDlgItemTextW
+SetDoubleClickTime
 SetFocus
 SetForegroundWindow
 SetKeyboardState
@@ -376,6 +378,7 @@ SystemParametersInfoW
 ToAscii
 ToUnicode
 ToUnicodeEx
+TrackMouseEvent
 TrackPopupMenu
 TrackPopupMenuEx
 TranslateAcceleratorA

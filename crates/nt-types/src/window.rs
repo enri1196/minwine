@@ -280,6 +280,16 @@ pub mod mouse {
     pub const GET_DOUBLE_TIME: u64 = 1;
     /// `[ms]`: SetDoubleClickTime.
     pub const SET_DOUBLE_TIME: u64 = 2;
+    /// `[hwnd, flags, hover]`: TrackMouseEvent's request (TME_HOVER,
+    /// TME_LEAVE, TME_NONCLIENT, TME_CANCEL) for the calling thread (D430).
+    /// A missing window is ERROR_INVALID_WINDOW_HANDLE (1400).
+    pub const TRACK: u64 = 3;
+    /// `[out*]`: TME_QUERY: the calling thread's tracking as three u64
+    /// (flags, window, hover time).
+    pub const TRACK_QUERY: u64 = 4;
+    /// The hover timer's id on the tracked window (consumed by retrieval
+    /// like the caret's, D430).
+    pub const HOVER_TIMER: u64 = 0xFFFF_0B0E;
 }
 
 /// [`IMM`] selectors (D410, D417). A context that is not live is

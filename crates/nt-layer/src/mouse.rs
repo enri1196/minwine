@@ -132,6 +132,48 @@ impl Pointer {
     }
 }
 
+pub const WM_MOUSELEAVE: u32 = 0x2A3;
+pub const WM_NCMOUSELEAVE: u32 = 0x2A2;
+pub const WM_MOUSEHOVER: u32 = 0x2A1;
+pub const WM_NCMOUSEHOVER: u32 = 0x2A0;
+pub const TME_HOVER: u32 = 0x1;
+pub const TME_LEAVE: u32 = 0x2;
+pub const TME_NONCLIENT: u32 = 0x10;
+pub const TME_QUERY: u32 = 0x4000_0000;
+pub const TME_CANCEL: u32 = 0x8000_0000;
+/// SPI_GETMOUSEHOVERTIME, WIDTH and HEIGHT (r1 `spi-mousehover*`).
+pub const HOVER_TIME: u32 = 400;
+pub const HOVER_SIZE: i32 = 4;
+
+/// A thread's TrackMouseEvent request (D430).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Track {
+    pub hwnd: u64,
+    pub leave: bool,
+    pub nonclient: bool,
+    /// The hover time, while hover is asked.
+    pub hover: Option<u32>,
+    /// Where and when the pointer came to rest (the thread's view, ms).
+    pub anchor: (i32, i32, u64),
+}
+
+impl Track {
+    /// TME_QUERY's flags.
+    pub fn flags(&self) -> u32 {
+        let mut f = 0;
+        if self.leave {
+            f |= TME_LEAVE;
+        }
+        if self.hover.is_some() {
+            f |= TME_HOVER;
+        }
+        if self.nonclient && f != 0 {
+            f |= TME_NONCLIENT;
+        }
+        f
+    }
+}
+
 /// The previous press, for double clicks (D429).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Click {
@@ -164,6 +206,11 @@ pub struct Mouse {
     last: Option<Click>,
     /// Wheel residuals per window and axis, in thousandths of a unit.
     residual: HashMap<(u64, bool), i64>,
+    /// TrackMouseEvent's requests by thread (D430).
+    pub tracks: HashMap<u32, Track>,
+    /// The window the last completed message of the pointer went to, and
+    /// whether it was a client message.
+    pub target: (u64, bool),
 }
 
 impl Default for Mouse {
@@ -178,6 +225,8 @@ impl Default for Mouse {
             double_time: 500,
             last: None,
             residual: HashMap::new(),
+            tracks: HashMap::new(),
+            target: (0, false),
         }
     }
 }
@@ -219,6 +268,10 @@ impl Mouse {
     /// A window went: its residuals and a press on it go.
     pub fn forget(&mut self, hwnd: u64) {
         self.residual.retain(|(h, _), _| *h != hwnd);
+        self.tracks.retain(|_, t| t.hwnd != hwnd);
+        if self.target.0 == hwnd {
+            self.target = (0, false);
+        }
         if self.last.is_some_and(|c| c.hwnd == hwnd) {
             self.last = None;
         }
@@ -249,6 +302,112 @@ impl Mouse {
             });
         self.last = Some(Click { button, hwnd, time, x, y, doubled: double });
         double
+    }
+
+    /// The pointer's messages now go to `hwnd` (`client` or not): the
+    /// tracked windows it left, each with its thread, its window and
+    /// whether the leave is a non-client one (D430; r1
+    /// `t-tmeleave-a-to-child`). Their tracking ends.
+    pub fn moved_to(&mut self, hwnd: u64, client: bool) -> Vec<(u32, u64, bool)> {
+        self.target = (hwnd, client);
+        let mut left = Vec::new();
+        self.tracks.retain(|tid, t| {
+            let still = t.hwnd == hwnd && t.nonclient != client;
+            if !still && t.leave {
+                left.push((*tid, t.hwnd, t.nonclient));
+            }
+            still || (!t.leave && t.hover.is_some() && t.hwnd == hwnd)
+        });
+        left
+    }
+
+    /// The pointer left the process's surfaces: every leave is due.
+    pub fn left_process(&mut self) -> Vec<(u32, u64, bool)> {
+        self.target = (0, false);
+        self.over = 0;
+        let left = self.tracks.iter().filter(|(_, t)| t.leave).map(|(tid, t)| (*tid, t.hwnd, t.nonclient)).collect();
+        self.tracks.clear();
+        left
+    }
+
+    /// TrackMouseEvent for thread `tid` (D430): the request as Windows
+    /// keeps it, and whether a leave is due at once (the pointer is not
+    /// over that part of the window: r1 `t-tmeleave-outside`).
+    pub fn track(&mut self, tid: u32, hwnd: u64, flags: u32, hover: u32, at: (i32, i32), now: u64) -> bool {
+        let nonclient = flags & TME_NONCLIENT != 0;
+        if flags & TME_CANCEL != 0 {
+            if let Some(t) = self.tracks.get_mut(&tid)
+                && t.hwnd == hwnd
+            {
+                if flags & TME_LEAVE != 0 {
+                    t.leave = false;
+                }
+                if flags & TME_HOVER != 0 {
+                    t.hover = None;
+                }
+                if !t.leave && t.hover.is_none() {
+                    self.tracks.remove(&tid);
+                }
+            }
+            return false;
+        }
+        if flags & (TME_LEAVE | TME_HOVER) == 0 {
+            return false;
+        }
+        let mut t = match self.tracks.get(&tid) {
+            Some(t) if t.hwnd == hwnd && t.nonclient == nonclient => *t,
+            _ => Track { hwnd, leave: false, nonclient, hover: None, anchor: (at.0, at.1, now) },
+        };
+        if flags & TME_LEAVE != 0 {
+            t.leave = true;
+        }
+        if flags & TME_HOVER != 0 {
+            // HOVER_DEFAULT and 0 are the system's time (r1, r2 `t-tmehover-*`).
+            t.hover = Some(if hover == 0 || hover == u32::MAX { HOVER_TIME } else { hover });
+            t.anchor = (at.0, at.1, now);
+        }
+        let over = self.over != 0 && self.target == (hwnd, !nonclient);
+        if t.leave && !over {
+            t.leave = false;
+            if t.hover.is_none() {
+                self.tracks.remove(&tid);
+                return true;
+            }
+            self.tracks.insert(tid, t);
+            return true;
+        }
+        self.tracks.insert(tid, t);
+        false
+    }
+
+    /// A move of the pointer to `at` on `hwnd`: a hover's resting point
+    /// starts again when it leaves the hover rectangle.
+    pub fn rest(&mut self, hwnd: u64, at: (i32, i32), now: u64) {
+        for t in self.tracks.values_mut() {
+            if t.hwnd == hwnd && t.hover.is_some() {
+                let (dx, dy) = ((at.0 - t.anchor.0).abs(), (at.1 - t.anchor.1).abs());
+                if dx > HOVER_SIZE / 2 || dy > HOVER_SIZE / 2 {
+                    t.anchor = (at.0, at.1, now);
+                }
+            }
+        }
+    }
+
+    /// Thread `tid`'s hover timer on `hwnd` fired at `now`: the point the
+    /// pointer rested at when the hover time has passed (the hover request
+    /// then ends), else `None`.
+    pub fn hover_due(&mut self, tid: u32, hwnd: u64, now: u64) -> Option<(i32, i32)> {
+        let t = self.tracks.get_mut(&tid)?;
+        let ms = t.hover?;
+        if t.hwnd != hwnd || self.target.0 != hwnd || now.saturating_sub(t.anchor.2) < u64::from(ms) {
+            return None;
+        }
+        t.hover = None;
+        let at = (t.anchor.0, t.anchor.1);
+        if !t.leave {
+            self.tracks.remove(&tid);
+        }
+        Some(at)
     }
 
     /// SetDoubleClickTime (r1 `dblclk-*`): 0 is 500, more than 5000 is
@@ -324,5 +483,41 @@ mod tests {
         assert_eq!((p.base(), p.wparam()), (WM_MOUSEWHEEL, 0xFF88_0000));
         assert_eq!(button_of(0xA3, 0), Some((0, true)));
         assert_eq!(button_of(WM_XBUTTONUP, 0x20000), Some((4, false)));
+    }
+
+    #[test]
+    fn tracking_follows_run_r1() {
+        let mut m = Mouse::default();
+        // Not over A: the leave is due at once (r1 `t-tmeleave-outside`).
+        assert!(m.track(2, 10, TME_LEAVE, 0, (0, 0), 0));
+        assert!(m.tracks.is_empty());
+        // Over A's client: kept; entering child C leaves A (r1
+        // `t-tmeleave-a-to-child`); the tracking ends.
+        m.over = 1;
+        m.moved_to(10, true);
+        assert!(!m.track(2, 10, TME_LEAVE, 0, (0, 0), 0));
+        assert_eq!(m.tracks[&2].flags(), TME_LEAVE);
+        assert!(m.moved_to(10, true).is_empty());
+        assert_eq!(m.moved_to(11, true), [(2, 10, false)]);
+        assert!(m.tracks.is_empty());
+        // Hover: HOVER_DEFAULT and 0 are 400 ms; a cancel keeps the leave
+        // (r1 `tme-query-after-cancel` flags 0x2).
+        m.moved_to(10, true);
+        m.track(2, 10, TME_HOVER | TME_LEAVE, 0, (5, 5), 0);
+        assert_eq!(m.tracks[&2].hover, Some(HOVER_TIME));
+        m.rest(10, (6, 6), 100);
+        assert_eq!(m.hover_due(2, 10, 399), None);
+        assert_eq!(m.hover_due(2, 10, 400), Some((5, 5)));
+        assert_eq!(m.tracks[&2].flags(), TME_LEAVE);
+        m.track(2, 10, TME_HOVER, u32::MAX, (5, 5), 500);
+        m.rest(10, (20, 5), 600);
+        assert_eq!(m.hover_due(2, 10, 900), None);
+        assert_eq!(m.hover_due(2, 10, 1000), Some((20, 5)));
+        m.track(2, 10, TME_LEAVE | TME_CANCEL, 0, (0, 0), 0);
+        assert!(m.tracks.is_empty());
+        // Leaving the process ends every leave request.
+        m.moved_to(10, false);
+        m.track(3, 10, TME_LEAVE | TME_NONCLIENT, 0, (0, 0), 0);
+        assert_eq!(m.left_process(), [(3, 10, true)]);
     }
 }

@@ -754,3 +754,26 @@ fn task_27_unknown_layout_characters() {
     // Alt+F: US's WM_SYSCHAR.
     assert_eq!(translate(0x104, 0x46, 0x2021_0001), [(0x106, u64::from(b'f'), 0x2021_0001)]);
 }
+
+/// M9 Task 28 (D429, D430): operation 107 checks its arguments.
+#[test]
+fn task_28_mouse_operation_checks_its_arguments() {
+    use nt_types::window::mouse as ms;
+    let t = T::new("window-task28-mouse");
+    let out = t.page + 0x3000;
+    // An unknown selector; no pointer record to complete.
+    assert_eq!(win(&t, op::MOUSE, &[99]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::COMPLETE, 0, 1, 0]), (0, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::COMPLETE, 0, 0, ms::COMPLETE_DROP]), (0, 0));
+    // The double-click time (r1 `dblclk-*`).
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_DOUBLE_TIME]), (500, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::SET_DOUBLE_TIME, 6000]), (1, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_DOUBLE_TIME]), (5000, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::SET_DOUBLE_TIME, 0]), (1, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_DOUBLE_TIME]), (500, 0));
+    // TrackMouseEvent: a bad window; the query, also to a bad buffer.
+    assert_eq!(win(&t, op::MOUSE, &[ms::TRACK, 0x1234_5678, 2, 0]), (0, 1400));
+    assert_eq!(win(&t, op::MOUSE, &[ms::TRACK_QUERY, out]), (1, 0));
+    assert_eq!(t.mem.read_vec(out, 24).unwrap(), vec![0u8; 24]);
+    assert_eq!(win(&t, op::MOUSE, &[ms::TRACK_QUERY, 0x7000_0000]), (0, 998));
+}

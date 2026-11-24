@@ -21,3 +21,4 @@ ImageList_Remove
 ImageList_ReplaceIcon
 ImageList_SetIconSize
 InitCommonControlsEx
+_TrackMouseEvent = user32.TrackMouseEvent

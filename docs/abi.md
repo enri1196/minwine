@@ -2614,6 +2614,14 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   - **GET_DOUBLE_TIME** (1): GetDoubleClickTime.
   - **SET_DOUBLE_TIME** (2) `[ms]`: SetDoubleClickTime (0 is 500, more
     than 5000 is 5000).
+  - **TRACK** (3) `[hwnd, flags, hover]`: TrackMouseEvent's request for
+    the calling thread (TME_HOVER, TME_LEAVE, TME_NONCLIENT, TME_CANCEL;
+    user32 checks cbSize and unknown flags); a missing window is
+    ERROR_INVALID_WINDOW_HANDLE (1400). A hover sets the host timer
+    `HOVER_TIMER` (0xFFFF_0B0E) on the window, which retrieval consumes
+    like the caret's: the program never sees it.
+  - **TRACK_QUERY** (4) `[out*]`: TME_QUERY, three u64 (flags, window,
+    hover time); a bad buffer is ERROR_NOACCESS (998).
   - Another selector is ERROR_INVALID_PARAMETER (87).
 - **Pointer records** (D429, D430). SDL's pointer events become records in
   the input list of the thread owning the window under the pointer, or the
@@ -2636,6 +2644,8 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
 - **op::FOCUS SET_FOREGROUND**'s fourth argument: bit 1 the native focus
   (forced), bit 2 a click's activation (WM_ACTIVATE's WA_CLICKACTIVE,
   D430).
+- **comctl32's `_TrackMouseEvent`** is a forwarder to user32's
+  TrackMouseEvent (D365, D430).
 - **op::MESSAGE_INFO** `[2]`: GetMessageExtraInfo, the last retrieved
   message's extra information (D429).
 - **Video commands:** none yet. The platform's `WindowEvent` gains

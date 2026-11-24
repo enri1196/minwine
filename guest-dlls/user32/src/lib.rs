@@ -563,8 +563,10 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         0x21 | 0x7B | 0x200 | 0x205 | 0x20A | 0x20C | 0x20E | 0x319 => {
             mouse::default_mouse(hwnd, message, wparam, lparam).unwrap_or(0)
         }
+        // A press on a scroll bar is a system command first (M9 Task 28,
+        // D430; r1 `C.syscmd:0xf080`), which then tracks the bar.
         0xA1 if matches!(wparam, 6 | 7) => {
-            scroll::nc_button_down(hwnd, wparam, lparam);
+            SendMessageW(hwnd, 0x112, 0xF080 | wparam, lparam);
             0
         }
         // The keyboard cues' UI state (M9 Task 26, D397).

@@ -101,6 +101,17 @@ fn record(ui: &mut Desktop, id: u64, kind: Kind, extra: u64, now: u64, errors: &
     }
 }
 
+/// WM_MOUSELEAVE (or WM_NCMOUSELEAVE) to tracked windows the pointer left
+/// (D430).
+pub(crate) fn post_leaves(ui: &mut Desktop, left: Vec<(u32, u64, bool)>, now: u64) {
+    for (tid, hwnd, nonclient) in left {
+        let message = if nonclient { nt_layer::mouse::WM_NCMOUSELEAVE } else { nt_layer::mouse::WM_MOUSELEAVE };
+        let (x, y) = view_point(ui, tid, ui.mouse.x, ui.mouse.y);
+        let m = Message { hwnd, message, time: now as u32, x, y, ..Message::default() };
+        let _ = ui.queues.post(tid, m, now);
+    }
+}
+
 /// SDL's pointer events (D429); false for any other event.
 pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors: &mut Vec<String>) -> bool {
     let at = |ui: &mut Desktop, id: u64, x: i32, y: i32| {
@@ -146,7 +157,9 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
             if inside {
                 ui.mouse.over = id;
             } else if ui.mouse.over == id {
-                ui.mouse.over = 0;
+                // Off the process's surfaces: every tracked leave is due.
+                let left = ui.mouse.left_process();
+                post_leaves(ui, left, now);
             }
         }
         WindowEvent::Pointers(present) => ui.mouse.present = present,
@@ -169,8 +182,66 @@ impl<H: Host> Runtime<H> {
                 lock(&self.windows).mouse.set_double_time(a[1] as u32);
                 Ok(1)
             }
+            sel::TRACK => self.track(a[1], a[2] as u32, a[3] as u32),
+            sel::TRACK_QUERY => {
+                let tid = self.tid();
+                let t = lock(&self.windows).mouse.tracks.get(&tid).copied();
+                let v = t.map_or([0u64; 3], |t| [u64::from(t.flags()), t.hwnd, u64::from(t.hover.unwrap_or(0))]);
+                let mut b = [0u8; 24];
+                for (i, x) in v.iter().enumerate() {
+                    b[8 * i..8 * i + 8].copy_from_slice(&x.to_le_bytes());
+                }
+                self.mem.write(a[1], &b).map_err(|_| 998u32)?;
+                Ok(1)
+            }
             _ => Err(87),
         }
+    }
+
+    /// TrackMouseEvent (D430): leave at once when the pointer is not
+    /// there; a hover is watched by a timer on the window.
+    fn track(&self, hwnd: u64, flags: u32, hover: u32) -> R {
+        use nt_layer::mouse::{TME_CANCEL, TME_HOVER};
+        let tid = self.tid();
+        let now = self.now_ms();
+        let mut ui = lock(&self.windows);
+        let owner = ui.windows.get(hwnd).map_err(|_| 1400u32)?.owner.tid;
+        let at = view_point(&ui, owner, ui.mouse.x, ui.mouse.y);
+        if ui.mouse.track(tid, hwnd, flags, hover, at, now) {
+            let nonclient = flags & nt_layer::mouse::TME_NONCLIENT != 0;
+            post_leaves(&mut ui, vec![(tid, hwnd, nonclient)], now);
+        }
+        if flags & TME_HOVER != 0 && flags & TME_CANCEL == 0 {
+            let ms = ui.mouse.tracks.get(&tid).and_then(|t| t.hover).unwrap_or(nt_layer::mouse::HOVER_TIME);
+            ui.queues.set_timer(owner, hwnd, sel::HOVER_TIMER, ms.max(10), 0, now);
+        }
+        Ok(1)
+    }
+
+    /// The hover timer of `hwnd` fired for thread `tid` (D430): WM_MOUSEHOVER
+    /// once the pointer rested there for the hover time.
+    pub(crate) fn hover_timer(&self, tid: u32, hwnd: u64) {
+        let now = self.now_ms();
+        let mut ui = lock(&self.windows);
+        let due = ui.mouse.hover_due(tid, hwnd, now);
+        let still = ui.mouse.tracks.get(&tid).is_some_and(|t| t.hwnd == hwnd && t.hover.is_some());
+        if !still {
+            ui.queues.kill_timer(tid, hwnd, sel::HOVER_TIMER);
+        }
+        let Some((x, y)) = due else { return };
+        let Ok((ox, oy)) = self.client_origin(&ui, tid, hwnd) else { return };
+        let mk = ui.mouse.mk();
+        let m = Message {
+            hwnd,
+            message: nt_layer::mouse::WM_MOUSEHOVER,
+            wparam: mk,
+            lparam: pack(x - ox, y - oy),
+            time: now as u32,
+            x,
+            y,
+            ..Message::default()
+        };
+        let _ = ui.queues.post(tid, m, now);
     }
 
     /// The calling thread's first pointer record is complete (D430): its
@@ -182,6 +253,17 @@ impl<H: Host> Runtime<H> {
         let Some(m) = ui.queues.queue(tid).and_then(|q| q.first_pointer()) else { return Ok(0) };
         let Some(p) = m.pointer else { return Ok(0) };
         let done = if flags & sel::COMPLETE_DROP != 0 { None } else { self.finished(&mut ui, &m, &p, target, hit) };
+        if let Some((to, d)) = &done {
+            // TrackMouseEvent: the windows the pointer left, the hover's
+            // resting point (D430).
+            let client = nt_layer::mouse::is_mouse(d.message) && d.message >= 0x200;
+            let left = ui.mouse.moved_to(d.hwnd, client);
+            post_leaves(&mut ui, left, now);
+            if p.kind == Kind::Move {
+                let at = view_point(&ui, *to, p.x, p.y);
+                ui.mouse.rest(d.hwnd, at, now);
+            }
+        }
         Ok(u64::from(ui.queues.complete(tid, done, now)))
     }
 

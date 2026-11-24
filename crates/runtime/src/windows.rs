@@ -592,6 +592,8 @@ impl<H: Host> Runtime<H> {
             let bar = ui.windows.get(h).map_or(0, |w| if w.style & 0x4000_0000 == 0 { w.menu } else { 0 });
             ui.menus.window_gone(h, bar);
             ui.imm.window_gone(h);
+            // Its double click, wheel residuals and mouse tracking (D429, D430).
+            ui.mouse.forget(h);
             let _ = ui.windows.release(h);
             let Desktop { windows, input, .. } = &mut *ui;
             input.forget(windows, h);
@@ -1002,6 +1004,18 @@ impl<H: Host> Runtime<H> {
                 // The caret's blink timer is user32's own (D369): consumed
                 // here, also by a peek that does not remove, and handed out
                 // as a caret record the program never sees.
+                // TrackMouseEvent's hover timer is the host's (M9 Task 28,
+                // D430): consumed here like the caret's, never seen.
+                (Next::Message(m), _) if m.message == WM_TIMER && m.wparam == nt_types::window::mouse::HOVER_TIMER => {
+                    if flags & 1 == 0 {
+                        let mut ui = lock(&self.windows);
+                        let Desktop { windows, queues, .. } = &mut *ui;
+                        let only = Filter { hwnd: m.hwnd, min: WM_TIMER, max: WM_TIMER };
+                        let _ = queues.next(ctx.tid, only, true, types, now, windows, &|h| windows.get(h).is_ok());
+                    }
+                    self.hover_timer(ctx.tid, m.hwnd);
+                    continue;
+                }
                 (Next::Message(m), _) if m.message == WM_TIMER && m.wparam == nt_types::window::cursor::CARET_TIMER => {
                     if flags & 1 == 0 {
                         let mut ui = lock(&self.windows);

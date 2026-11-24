@@ -261,3 +261,52 @@ pub(crate) fn default_mouse(hwnd: u64, message: u32, wparam: u64, lparam: u64) -
         _ => None,
     }
 }
+
+// ------------------------------------------------------------ settings and tracking (D429, D430)
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDoubleClickTime() -> u32 {
+    call(op::MOUSE, &[sel::GET_DOUBLE_TIME]) as u32
+}
+
+/// SetDoubleClickTime (r1 `dblclk-*`): TRUE; 0 is 500, more than 5000 is
+/// 5000. The process's setting only (D429).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetDoubleClickTime(ms: u32) -> u32 {
+    call(op::MOUSE, &[sel::SET_DOUBLE_TIME, u64::from(ms)]) as u32
+}
+
+const TME_KNOWN: u32 = 0x1 | 0x2 | 0x10 | 0x4000_0000 | 0x8000_0000;
+const TME_QUERY: u32 = 0x4000_0000;
+
+/// TrackMouseEvent (D430; r1 `tme-*`): cbSize must be 24 (87), a flag
+/// outside TME_HOVER, TME_LEAVE, TME_NONCLIENT, TME_QUERY and TME_CANCEL
+/// is 1004, a missing window 1400; TME_QUERY fills the structure.
+#[unsafe(no_mangle)]
+pub extern "system" fn TrackMouseEvent(tme: u64) -> u32 {
+    if tme == 0 || ptr::read_u32(tme) != 24 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let (flags, hwnd, hover) = (ptr::read_u32(tme + 4), ptr::read_u64(tme + 8), ptr::read_u32(tme + 16));
+    if flags & !TME_KNOWN != 0 {
+        ptr::set_last_error(1004);
+        return 0;
+    }
+    if flags & TME_QUERY != 0 {
+        let mut v = [0u64; 3];
+        call(op::MOUSE, &[sel::TRACK_QUERY, ptr::addr_of(&mut v)]);
+        ptr::write_u32(tme + 4, v[0] as u32);
+        ptr::write_u64(tme + 8, v[1]);
+        ptr::write_u32(tme + 16, v[2] as u32);
+        return 1;
+    }
+    if hwnd == 0 || crate::state::IsWindow(hwnd) == 0 {
+        ptr::set_last_error(1400);
+        return 0;
+    }
+    if flags == 0 {
+        return 1;
+    }
+    call(op::MOUSE, &[sel::TRACK, hwnd, u64::from(flags), u64::from(hover)]) as u32
+}

@@ -301,6 +301,12 @@ pub fn default_syscommand(hwnd: u64, wparam: u64, lparam: u64) -> Option<u64> {
             SendMessageW(hwnd, 0x10, 0, 0);
             Some(0)
         }
+        // SC_VSCROLL and SC_HSCROLL with the hit code: the bar's tracking
+        // (M9 Task 28, D430; Windows sends 0xF080 with HTVSCROLL, r1).
+        0xF070 | 0xF080 if matches!(wparam & 0xF, 6 | 7) => {
+            crate::scroll::nc_button_down(hwnd, wparam & 0xF, lparam);
+            Some(0)
+        }
         _ => None,
     }
 }
