@@ -179,9 +179,9 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 19] = [
     ("ole32.dll", 0x3ff8_0b00_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll", "user32.dll"]),
     ("oleaut32.dll", 0x3ff8_0c00_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll"]),
     ("shlwapi.dll", 0x3ff8_0d00_0000, &["ntdll.dll", "kernelbase.dll"]),
-    ("shell32.dll", 0x3ff8_0e00_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll"]),
+    ("shell32.dll", 0x3ff8_0e00_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll", "user32.dll"]),
     ("gdi32.dll", 0x3ff8_0f00_0000, &["ntdll.dll"]),
-    ("shcore.dll", 0x3ff8_1000_0000, &["ntdll.dll"]),
+    ("shcore.dll", 0x3ff8_1000_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("comctl32.dll", 0x3ff8_1100_0000, &["ntdll.dll", "kernelbase.dll", "user32.dll", "gdi32.dll"]),
     ("imm32.dll", 0x3ff8_1200_0000, &["ntdll.dll", "kernelbase.dll", "user32.dll"]),
 ];

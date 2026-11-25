@@ -266,7 +266,21 @@ pub const IMM: u32 = 106;
 /// `[selector, a, b, c, d]`: the mouse, the cursor and raw input ([`mouse`]
 /// selectors, M9 Task 28, D429 to D432; the private `input-device-bridge`).
 pub const MOUSE: u32 = 107;
-pub const LAST: u32 = MOUSE;
+/// `[selector, a]`: the execution state and the power status ([`power`]
+/// selectors, D436). kernelbase's, not user32's: it gives the thread no
+/// message queue.
+pub const POWER: u32 = 108;
+pub const LAST: u32 = POWER;
+
+/// [`POWER`] selectors (D436).
+pub mod power {
+    /// `[flags]`: SetThreadExecutionState for the calling thread: the
+    /// previous state, or ERROR_INVALID_PARAMETER (87).
+    pub const EXECUTION_STATE: u64 = 0;
+    /// `[out*]`: GetSystemPowerStatus's 12-byte SYSTEM_POWER_STATUS into
+    /// kernelbase's buffer; a bad buffer is ERROR_NOACCESS (998).
+    pub const STATUS: u64 = 1;
+}
 
 /// [`MOUSE`] selectors (D429 to D432).
 pub mod mouse {

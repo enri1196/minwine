@@ -3077,6 +3077,14 @@ prefix tests; compare exit/output/file/image/audio effects as declared.
 - [ ] At least two real non-3D targets reach their complete scripted end states.
 - [ ] Blocker fixes, needs-tag changes and untouched M11 exclusions have exact evidence.
 
+Progress (2026-11-25, not a completion item): static imports of the
+selected targets that earlier tasks left out are provided, found from the
+targets' import tables rather than runs: shell32's CommandLineToArgvW and
+HDROP functions, PropVariantClear, CompareStringA and seven CRT functions
+(D435), SetThreadExecutionState and GetSystemPowerStatus, moved off wontfix
+on the user's call (D436). Ledger family `target-blockers`. Left: delivering
+WM_DROPFILES from a real drop (D435), and the runs this task requires.
+
 ### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
 
 **Dependencies:** 44, 46. **Primary files:** `api/{scope,status}.txt`;

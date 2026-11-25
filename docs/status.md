@@ -120,6 +120,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the rest takes the gateway. Validated without `/dev/ntsync` by an
   exhaustive interleaving checker, a differential test against the engine
   without the fast path, stress tests and `m9_fastsync_races`.
+- The selected targets' left-out imports (M9 Task 46, D435, D436):
+  CommandLineToArgvW (shcore's, shell32 forwards), the HDROP functions and
+  DragAcceptFiles (the style only: drops from the host are not delivered
+  yet), PropVariantClear, CompareStringA, the CRT's `_strrev`, `_strlwr`,
+  `_strupr`, `_ismbblead`, `__p__acmdln`, `_wrename` and `_assert`, and
+  SetThreadExecutionState (per thread; ES_DISPLAY_REQUIRED keeps the
+  host's screen saver off) and GetSystemPowerStatus from
+  `/sys/class/power_supply`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

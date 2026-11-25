@@ -1809,4 +1809,5 @@ pub mod keys;
 pub mod menus;
 pub mod messages;
 pub mod mouse;
+pub mod power;
 pub mod windows;

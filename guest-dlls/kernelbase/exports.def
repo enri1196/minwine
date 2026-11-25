@@ -773,6 +773,7 @@ IsValidLocale
 GetLocaleInfoA
 GetLocaleInfoW
 GetLocaleInfoEx
+CompareStringA
 CompareStringW
 GetDateFormatW
 GetTimeFormatW
@@ -808,3 +809,6 @@ LCMapStringEx
     GetFileVersionInfoSizeExW
     VerFindFileA
     VerFindFileW
+; D436: the execution state and the power status (kernel32's on Windows).
+    SetThreadExecutionState
+    GetSystemPowerStatus

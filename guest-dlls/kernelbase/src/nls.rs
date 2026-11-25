@@ -572,3 +572,38 @@ pub extern "system" fn CompareStringW(lcid: u32, flags: u32, s1: u64, n1: i32, s
     };
     nls::cstr(order)
 }
+
+/// `int CompareStringA(LCID Locale, DWORD dwCmpFlags, PCNZCH lpString1, int
+/// cchCount1, PCNZCH lpString2, int cchCount2)` (D435): both strings (a
+/// negative count is NUL-terminated, a count is bytes) widened through the
+/// locale's ANSI code page, or the process's with `LOCALE_USE_CP_ACP`,
+/// then CompareStringW's comparison with its checks. Every locale minwine
+/// has (English-US, invariant) has code page 1252.
+#[unsafe(no_mangle)]
+pub extern "system" fn CompareStringA(lcid: u32, flags: u32, s1: u64, n1: i32, s2: u64, n2: i32) -> i32 {
+    if s1 == 0 || s2 == 0 {
+        fail(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let utf8 = flags & LOCALE_USE_CP_ACP != 0 && crate::ansi::utf8();
+    let bytes = |s: u64, n: i32| if n < 0 { ptr::strlen(s) } else { n as usize };
+    let widen = |s: u64, n: usize| {
+        // The units the string becomes (embedded NULs of a counted string
+        // kept), then a NUL-terminated copy of them.
+        let mut units = 0usize;
+        crate::ansi::decode_as(utf8, s, n, |_| units += 1);
+        let w = crate::base::Block::new(2 * (units as u64 + 1))?;
+        let mut at = w.0;
+        crate::ansi::decode_as(utf8, s, n, |u| {
+            ptr::write_u16(at, u);
+            at += 2;
+        });
+        ptr::write_u16(at, 0);
+        Some((w, units))
+    };
+    let (Some((w1, u1)), Some((w2, u2))) = (widen(s1, bytes(s1, n1)), widen(s2, bytes(s2, n2))) else {
+        fail(err::NOT_ENOUGH_MEMORY);
+        return 0;
+    };
+    CompareStringW(lcid, flags & !LOCALE_USE_CP_ACP, w1.0, u1 as i32, w2.0, u2 as i32)
+}

@@ -153,6 +153,11 @@ pub enum Command {
         id: u64,
         on: bool,
     },
+    /// Let the screen saver run, or inhibit it while a guest thread keeps
+    /// the display on (SetThreadExecutionState, D436).
+    ScreenSaver {
+        allow: bool,
+    },
 }
 impl Command {
     pub(crate) fn run(self, owner: &mut sys::sdl::Owner) -> Result<Vec<u8>, String> {
@@ -193,6 +198,7 @@ impl Command {
             Self::Warp { id, x, y } => owner.warp_mouse(id, x, y)?,
             Self::MouseRect { id, rect } => owner.mouse_rect(id, rect)?,
             Self::RelativeMouse { id, on } => owner.relative_mouse(id, on)?,
+            Self::ScreenSaver { allow } => owner.set_screen_saver(allow)?,
             Self::Display => {
                 let (w, h, hz) = owner.display()?;
                 return Ok([w, h, hz].iter().flat_map(|v| v.to_le_bytes()).collect());

@@ -40,6 +40,12 @@ pub fn dbcs_lead_byte(cp: u32, byte: u8) -> Option<bool> {
     })
 }
 
+/// `_ismbblead(c)` under multibyte code page `cp` (D435): is the low byte
+/// of `c` a lead byte? A page outside D210's table has no lead bytes here.
+pub fn mbb_lead(cp: u32, c: u32) -> bool {
+    dbcs_lead_byte(cp, c as u8) == Some(true)
+}
+
 /// None means outside the declared table, not an unclassified character.
 pub fn ctype1(unit: u16) -> Option<u16> {
     let i = data::CTYPE1.partition_point(|&(_, last, _)| last < unit);
@@ -91,6 +97,16 @@ mod tests {
             }
             assert_eq!(leads, count);
         }
+    }
+
+    #[test]
+    fn ismbblead_mask() {
+        assert!(mbb_lead(932, 0x81));
+        assert!(mbb_lead(932, 0x0181), "the low byte");
+        assert!(!mbb_lead(932, 0xa0));
+        assert!(!mbb_lead(1252, 0x81));
+        assert!(!mbb_lead(65001, 0xc3));
+        assert!(!mbb_lead(4, 0x81), "a page outside the table");
     }
 
     #[test]

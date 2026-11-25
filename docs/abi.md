@@ -2691,3 +2691,35 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   `PointerMotion`, `PointerButton`, `PointerWheel`, `PointerFocus`,
   `Pointers` and `PointerIgnored` (owned values; points fixed point with
   256 per unit, the wheel in thousandths of a notch).
+
+## M9 targets' left-out imports (D435) and the power operation (D436)
+
+- **Exports and imports (D435).** shcore exports `CommandLineToArgvW` and
+  now imports kernelbase (`LocalAlloc`, `LocalFree`,
+  `GetModuleFileNameW`, `SetLastError`); shell32's `CommandLineToArgvW`
+  is a forwarder to it (`shcore.CommandLineToArgvW`). shell32 exports
+  `DragAcceptFiles`, `DragQueryFileW`, `DragQueryPoint` and `DragFinish`
+  and now imports user32 (`IsWindow`, `GetWindowLongPtrW`,
+  `SetWindowLongPtrW`). combase exports `PropVariantClear` (ole32
+  forwards) and loads oleaut32's `SafeArrayDestroy` at the first SAFEARRAY
+  it clears. kernelbase exports `CompareStringA`, ucrtbase `_strrev`,
+  `_strlwr`, `_strupr`, `_ismbblead`, `__p__acmdln`, `_wrename` and
+  `_assert`. No new call.
+- **op::POWER** (108, D436), `[selector, a]`: kernelbase's, handled before
+  the bridge gives the calling thread a message queue.
+  - **EXECUTION_STATE** (0) `[flags]`: SetThreadExecutionState for the
+    calling thread; the previous state (always with ES_CONTINUOUS), or
+    ERROR_INVALID_PARAMETER (87) for an unknown bit, ES_USER_PRESENT, or
+    ES_AWAYMODE_REQUIRED without ES_CONTINUOUS. The states are per thread
+    in the runtime and end at `LdrShutdownThread`.
+  - **STATUS** (1) `[out*]`: the 12-byte SYSTEM_POWER_STATUS into
+    kernelbase's buffer, which copies it to the caller's; a bad buffer is
+    ERROR_NOACCESS (998). The data are `/sys/class/power_supply`'s, read
+    only (`sys::power`, `nt_layer::power`).
+  - Another selector is ERROR_INVALID_PARAMETER (87).
+- **Video command** (D436): `ScreenSaver { allow }`, sent when whether
+  some thread holds ES_DISPLAY_REQUIRED with ES_CONTINUOUS changes;
+  `SDL_EnableScreenSaver` or `SDL_DisableScreenSaver` on the original
+  main thread, kept until video is initialized. SDL's video is now
+  initialized with `SDL_HINT_VIDEO_ALLOW_SCREENSAVER` set, so the screen
+  saver runs unless a program asks.

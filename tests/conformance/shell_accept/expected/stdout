@@ -1,0 +1,7 @@
+window: yes
+accept before: 0
+accept on: 1
+accept on again: 1
+accept off: 0
+accept off keeps others: accept=0 toolwindow=1
+accept destroyed window: returned

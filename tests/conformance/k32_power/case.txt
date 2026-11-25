@@ -1,0 +1,9 @@
+# M9 Task 46 (D436): SetThreadExecutionState's per-thread states and
+# refused flags, and GetSystemPowerStatus's consistency, self-checking
+# (tests/guest-progs/k32_power.c). Wine 11.22 keeps one process-wide
+# state and checks no flags, so there are no goldens; the power status
+# depends on the host. No native run yet: the expected values are
+# Windows' documentation.
+exe = k32_power.exe
+since = M9
+oracle = no

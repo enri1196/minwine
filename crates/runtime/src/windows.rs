@@ -354,6 +354,10 @@ impl<H: Host> Runtime<H> {
         ui.keys.end_thread(ctx.tid);
         ui.imm.end_thread(ctx.tid);
         ui.clipboard.end_thread(ctx.tid);
+        // SetThreadExecutionState's requirements end with the thread (D436).
+        ui.power.end_thread(ctx.tid);
+        drop(ui);
+        self.sync_screen_saver();
         Ok(())
     }
     fn window_ctx(&self) -> CallCtx {
@@ -1273,6 +1277,11 @@ impl<H: Host> Runtime<H> {
     // ------------------------------------------------------------ the bridge
 
     fn window_call(&self, operation: u32, a: [u64; 12]) -> Result<u64> {
+        // kernelbase's power operation does not make the thread a GUI
+        // thread (D436).
+        if let Some(r) = self.power_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         let ctx = self.window_ctx();
         // A thread's first user32 call gives it its queue, as Windows makes a
         // thread a GUI thread at its first win32k call (run r2,

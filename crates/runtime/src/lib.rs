@@ -634,6 +634,7 @@ mod keyboard;
 mod menu;
 mod mouse;
 mod paint;
+mod power;
 mod scroll;
 mod text;
 mod windows;

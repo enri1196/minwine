@@ -1,0 +1,5 @@
+# M9 Task 46 (D435): _strrev, _strlwr, _strupr, _ismbblead, __p__acmdln
+# and _wrename, which Chocolate Doom and its SDL2 import
+# (tests/guest-progs/crt_m9_strings.c).
+exe = crt_m9_strings.exe
+since = M9

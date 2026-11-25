@@ -1788,6 +1788,8 @@ pub struct Desktop {
     pub imm: crate::imm::Imm,
     /// The mouse (M9 Task 28, D429).
     pub mouse: crate::mouse::Mouse,
+    /// SetThreadExecutionState's states (D436).
+    pub power: crate::power::Power,
     /// Monitors, DPI awareness and display modes (M9 Task 25).
     pub display: DisplayState,
 }

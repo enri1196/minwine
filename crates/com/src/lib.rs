@@ -12,7 +12,9 @@
 //! - [`wait`]: `CoWaitForMultipleHandles`' argument and result rules;
 //! - [`bstr`]: the BSTR block's layout;
 //! - [`variant`]: `VariantChangeType`'s scalar conversions, number text in
-//!   and out.
+//!   and out;
+//! - [`propvariant`]: which VARTYPEs `PropVariantClear` takes and what it
+//!   frees.
 
 #![no_std]
 
@@ -21,6 +23,7 @@ pub mod bstr;
 pub mod guid;
 pub mod hr;
 pub mod objref;
+pub mod propvariant;
 pub mod variant;
 pub mod wait;
 

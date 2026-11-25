@@ -140,6 +140,9 @@ pub struct Owner {
     /// The first keymap was reported (M9 Task 27, D413: SDL installs it
     /// during video initialization without an event).
     keymap_sent: bool,
+    /// The screen saver may run (D436): Windows' default, until a thread
+    /// keeps the display on with SetThreadExecutionState.
+    screen_saver: bool,
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
@@ -164,6 +167,7 @@ impl Owner {
             cursors: Default::default(),
             events: Vec::new(),
             keymap_sent: false,
+            screen_saver: true,
             _thread: std::marker::PhantomData,
         })
     }
@@ -185,11 +189,23 @@ impl Owner {
         }
         default_signals()?;
         mouse_hints()?;
+        // SDL inhibits the screen saver at video initialization unless told
+        // otherwise; Windows lets it run until a program asks (D436).
+        // SAFETY: static valid strings, copied by SDL.
+        if !unsafe { SDL_SetHint(sdl3_sys::hints::SDL_HINT_VIDEO_ALLOW_SCREENSAVER, c"1".as_ptr()) } {
+            return Err(last_error());
+        }
         // SAFETY: process-main thread, no pointer arguments; video is on demand.
         if !unsafe { SDL_InitSubSystem(SDL_INIT_VIDEO) } {
             return Err(last_error());
         }
         self.video = true;
+        if !self.screen_saver {
+            // A screen saver that stays on does not stop video: the result
+            // is not a reason to fail the window that needed it.
+            // SAFETY: video was initialized on this owner thread.
+            let _ = unsafe { sdl3_sys::video::SDL_DisableScreenSaver() };
+        }
         // SAFETY: video was initialized and this is its owner thread.
         let driver = c_string(unsafe { SDL_GetCurrentVideoDriver() });
         if driver != "wayland" {
@@ -543,6 +559,24 @@ impl Owner {
         let at = r.as_ref().map_or(std::ptr::null(), |r| r as *const _);
         // SAFETY: live SDL window, current original-main owner; `r` outlives the call.
         if unsafe { sdl3_sys::video::SDL_SetWindowMouseRect(p, at) } { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Let the screen saver run, or inhibit it (and the display's idle
+    /// blanking) while a guest thread keeps the display on (D436). Before
+    /// video is initialized the choice is kept and applied then.
+    pub fn set_screen_saver(&mut self, allow: bool) -> Result<(), String> {
+        self.screen_saver = allow;
+        if !self.video {
+            return Ok(());
+        }
+        let ok = if allow {
+            // SAFETY: video is initialized on this owner thread.
+            unsafe { sdl3_sys::video::SDL_EnableScreenSaver() }
+        } else {
+            // SAFETY: video is initialized on this owner thread.
+            unsafe { sdl3_sys::video::SDL_DisableScreenSaver() }
+        };
+        if ok { Ok(()) } else { Err(last_error()) }
     }
 
     /// SDL relative mouse mode on or off for window `id` (D432).

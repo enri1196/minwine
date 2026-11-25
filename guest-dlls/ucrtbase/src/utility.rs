@@ -143,38 +143,19 @@ pub extern "C" fn _byteswap_ulong(v: u32) -> u32 {
     v.swap_bytes()
 }
 
-/// `void _wassert(const wchar_t *message, const wchar_t *file, unsigned line)`:
-/// "Assertion failed: message, file file, line line" on stderr in the
-/// locale's code page ('?' for a unit it lacks), then `abort`. The message
-/// box of a Windows-subsystem program is not implemented.
-#[unsafe(no_mangle)]
-pub extern "C" fn _wassert(message: u64, file: u64, line: u32) -> ! {
+/// The assertion report on stderr, then `abort`: "Assertion failed:
+/// message, file file, line line" and a blank line. `text(put, file)`
+/// writes the message (`file` false) or the file name (true) through `put`.
+fn assert_report(line: u32, text: impl Fn(&dyn Fn(&[u8]), bool)) -> ! {
     let err = crate::stdio::__acrt_iob_func(2);
     crate::stdio::with(err, (), |s| {
         let put = |t: &[u8]| {
             s.write(t.as_ptr() as u64, t.len() as u64);
         };
-        let wide = |w: u64| {
-            if w == 0 {
-                return;
-            }
-            let mut p = w;
-            loop {
-                let u = ptr::read_u16(p);
-                if u == 0 {
-                    break;
-                }
-                match crate::locale::wide_to_mb(u32::from(u)) {
-                    Some((b, n)) => put(&b[..n]),
-                    None => put(b"?"),
-                }
-                p += 2;
-            }
-        };
         put(b"Assertion failed: ");
-        wide(message);
+        text(&put, false);
         put(b", file ");
-        wide(file);
+        text(&put, true);
         put(b", line ");
         let mut digits = [0u8; 10];
         let mut i = digits.len();
@@ -194,4 +175,43 @@ pub extern "C" fn _wassert(message: u64, file: u64, line: u32) -> ! {
         s.flush();
     });
     crate::exit::abort()
+}
+
+/// `void _assert(const char *message, const char *file, unsigned line)`
+/// (D435): `_wassert`'s report with the narrow strings written as their
+/// bytes, then `abort`. The message box of a Windows-subsystem program is
+/// not implemented.
+#[unsafe(no_mangle)]
+pub extern "C" fn _assert(message: u64, file: u64, line: u32) -> ! {
+    assert_report(line, |put, is_file| {
+        let p = if is_file { file } else { message };
+        if p != 0 {
+            put(ptr::bytes(p, ptr::strlen(p)));
+        }
+    })
+}
+
+/// `void _wassert(const wchar_t *message, const wchar_t *file, unsigned line)`:
+/// "Assertion failed: message, file file, line line" on stderr in the
+/// locale's code page ('?' for a unit it lacks), then `abort`. The message
+/// box of a Windows-subsystem program is not implemented.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wassert(message: u64, file: u64, line: u32) -> ! {
+    assert_report(line, |put, is_file| {
+        let mut p = if is_file { file } else { message };
+        if p == 0 {
+            return;
+        }
+        loop {
+            let u = ptr::read_u16(p);
+            if u == 0 {
+                break;
+            }
+            match crate::locale::wide_to_mb(u32::from(u)) {
+                Some((b, n)) => put(&b[..n]),
+                None => put(b"?"),
+            }
+            p += 2;
+        }
+    })
 }

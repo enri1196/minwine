@@ -2448,6 +2448,12 @@ plan kernel*.dll IsBadReadPtr|IsBadWritePtr|IsBadCodePtr|IsBadStringPtr*   M4
 # M6: threads and synchronisation
 # Thread-pool I/O needs completion ports (D75).
 plan kernel*.dll *ThreadpoolIo*                                             later
+# D436: SetThreadExecutionState and GetSystemPowerStatus, moved off wontfix
+# on the user's call (2026-11-25): Chocolate Doom's SDL2 imports both,
+# SumatraPDF the first. These rules must come before the wontfix lines
+# below (`SetThreadExecutionState`, `*Power*`); ntdll's power calls stay
+# wontfix.
+plan kernel*.dll SetThreadExecutionState|GetSystemPowerStatus                 M9
 # Moved by D75: contexts to M7, the thread locale and UI languages to M8;
 # fibers, debugging, profiling, CPU sets, group affinity, thread times and
 # information classes, process attribute lists, toolhelp and comm events to

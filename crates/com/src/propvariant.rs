@@ -1,0 +1,207 @@
+//! `PropVariantClear`'s rules (D435): which VARTYPEs a PROPVARIANT may
+//! hold, and what clearing each one frees. combase does the freeing.
+
+/// What clearing a PROPVARIANT of one type frees.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plan {
+    /// A value with nothing to free (scalars, `VT_EMPTY`, `VT_NULL`,
+    /// `VT_DECIMAL`, any `VT_BYREF`).
+    Nothing,
+    /// The pointer at offset 8 is a BSTR (`SysFreeString`).
+    Bstr,
+    /// The pointer at offset 8 is CoTaskMem (`VT_LPSTR`, `VT_LPWSTR`,
+    /// `VT_CLSID`).
+    CoTask,
+    /// A `BLOB` (`cbSize` at 8, `pBlobData` at 16): the data is CoTaskMem.
+    Blob,
+    /// The pointer at offset 8 is an interface to release, if not NULL.
+    Interface,
+    /// The pointer at offset 8 is a CoTaskMem `CLIPDATA` whose `pClipData`
+    /// (offset 8 in it) is CoTaskMem too.
+    ClipData,
+    /// The pointer at offset 8 is a CoTaskMem `VERSIONEDSTREAM` whose
+    /// `pStream` (offset 16 in it) is an interface to release.
+    VersionedStream,
+    /// The pointer at offset 8 is a SAFEARRAY (`SafeArrayDestroy`, which
+    /// frees its elements by their type), if not NULL.
+    SafeArray,
+    /// A counted array (`cElems` at 8, `pElems` at 16) of `size`-byte
+    /// elements, each cleared by `each`, then the array freed (CoTaskMem).
+    Vector { size: u64, each: Element },
+}
+
+/// What one element of a `VT_VECTOR` holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Element {
+    Nothing,
+    Bstr,
+    /// A CoTaskMem string pointer (`VT_LPSTR`, `VT_LPWSTR`).
+    CoTask,
+    /// A `CLIPDATA` in place: its `pClipData` (offset 8) is CoTaskMem.
+    ClipData,
+    /// A PROPVARIANT in place (24 bytes), cleared by these rules.
+    PropVariant,
+}
+
+pub const VT_EMPTY: u16 = 0;
+pub const VT_NULL: u16 = 1;
+pub const VT_I2: u16 = 2;
+pub const VT_I4: u16 = 3;
+pub const VT_R4: u16 = 4;
+pub const VT_R8: u16 = 5;
+pub const VT_CY: u16 = 6;
+pub const VT_DATE: u16 = 7;
+pub const VT_BSTR: u16 = 8;
+pub const VT_DISPATCH: u16 = 9;
+pub const VT_ERROR: u16 = 10;
+pub const VT_BOOL: u16 = 11;
+pub const VT_VARIANT: u16 = 12;
+pub const VT_UNKNOWN: u16 = 13;
+pub const VT_DECIMAL: u16 = 14;
+pub const VT_I1: u16 = 16;
+pub const VT_UI1: u16 = 17;
+pub const VT_UI2: u16 = 18;
+pub const VT_UI4: u16 = 19;
+pub const VT_I8: u16 = 20;
+pub const VT_UI8: u16 = 21;
+pub const VT_INT: u16 = 22;
+pub const VT_UINT: u16 = 23;
+pub const VT_LPSTR: u16 = 30;
+pub const VT_LPWSTR: u16 = 31;
+pub const VT_FILETIME: u16 = 64;
+pub const VT_BLOB: u16 = 65;
+pub const VT_STREAM: u16 = 66;
+pub const VT_STORAGE: u16 = 67;
+pub const VT_STREAMED_OBJECT: u16 = 68;
+pub const VT_STORED_OBJECT: u16 = 69;
+pub const VT_BLOB_OBJECT: u16 = 70;
+pub const VT_CF: u16 = 71;
+pub const VT_CLSID: u16 = 72;
+pub const VT_VERSIONED_STREAM: u16 = 73;
+pub const VT_VECTOR: u16 = 0x1000;
+pub const VT_ARRAY: u16 = 0x2000;
+pub const VT_BYREF: u16 = 0x4000;
+
+/// The size of a PROPVARIANT on x64.
+pub const SIZE: u64 = 24;
+
+/// The bytes of one value of a scalar type a vector may hold.
+fn scalar_size(t: u16) -> Option<u64> {
+    Some(match t {
+        VT_I1 | VT_UI1 => 1,
+        VT_I2 | VT_UI2 | VT_BOOL => 2,
+        VT_I4 | VT_UI4 | VT_R4 | VT_ERROR => 4,
+        VT_I8 | VT_UI8 | VT_R8 | VT_CY | VT_DATE | VT_FILETIME => 8,
+        VT_CLSID => 16,
+        _ => return None,
+    })
+}
+
+/// The element types of a SAFEARRAY a PROPVARIANT may hold (the
+/// automation types).
+fn array_element(t: u16) -> bool {
+    matches!(
+        t,
+        VT_I2
+            | VT_I4
+            | VT_R4
+            | VT_R8
+            | VT_CY
+            | VT_DATE
+            | VT_BSTR
+            | VT_DISPATCH
+            | VT_ERROR
+            | VT_BOOL
+            | VT_VARIANT
+            | VT_UNKNOWN
+            | VT_DECIMAL
+            | VT_I1
+            | VT_UI1
+            | VT_UI2
+            | VT_UI4
+            | VT_INT
+            | VT_UINT
+    )
+}
+
+/// The plan for `vt`, or `None` for a type PropVariantClear refuses
+/// (`STG_E_INVALIDPARAMETER`).
+pub fn plan(vt: u16) -> Option<Plan> {
+    if vt & VT_BYREF != 0 {
+        let base = vt & !(VT_BYREF | VT_ARRAY);
+        let known = base == VT_VARIANT || base == VT_DECIMAL || plan(base).is_some();
+        return (known && vt & VT_VECTOR == 0).then_some(Plan::Nothing);
+    }
+    if vt & VT_ARRAY != 0 {
+        return (vt & VT_VECTOR == 0 && array_element(vt & !VT_ARRAY)).then_some(Plan::SafeArray);
+    }
+    if vt & VT_VECTOR != 0 {
+        let base = vt & !VT_VECTOR;
+        let (size, each) = match base {
+            VT_BSTR => (8, Element::Bstr),
+            VT_LPSTR | VT_LPWSTR => (8, Element::CoTask),
+            VT_CF => (16, Element::ClipData),
+            VT_VARIANT => (SIZE, Element::PropVariant),
+            t => (scalar_size(t)?, Element::Nothing),
+        };
+        return Some(Plan::Vector { size, each });
+    }
+    Some(match vt {
+        VT_EMPTY | VT_NULL | VT_I1 | VT_UI1 | VT_I2 | VT_UI2 | VT_BOOL | VT_I4 | VT_UI4 | VT_R4 | VT_ERROR | VT_I8
+        | VT_UI8 | VT_R8 | VT_CY | VT_DATE | VT_FILETIME | VT_INT | VT_UINT | VT_DECIMAL => Plan::Nothing,
+        VT_BSTR => Plan::Bstr,
+        VT_LPSTR | VT_LPWSTR | VT_CLSID => Plan::CoTask,
+        VT_BLOB | VT_BLOB_OBJECT => Plan::Blob,
+        VT_UNKNOWN | VT_DISPATCH | VT_STREAM | VT_STORAGE | VT_STREAMED_OBJECT | VT_STORED_OBJECT => Plan::Interface,
+        VT_CF => Plan::ClipData,
+        VT_VERSIONED_STREAM => Plan::VersionedStream,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scalar_and_owned_types() {
+        for t in [VT_EMPTY, VT_NULL, VT_I1, VT_UI1, VT_I2, VT_UI2, VT_I4, VT_UI4, VT_I8, VT_UI8, VT_R4, VT_R8, VT_BOOL]
+        {
+            assert_eq!(plan(t), Some(Plan::Nothing), "{t}");
+        }
+        assert_eq!(plan(VT_BSTR), Some(Plan::Bstr));
+        assert_eq!(plan(VT_LPWSTR), Some(Plan::CoTask));
+        assert_eq!(plan(VT_LPSTR), Some(Plan::CoTask));
+        assert_eq!(plan(VT_CLSID), Some(Plan::CoTask));
+        assert_eq!(plan(VT_BLOB), Some(Plan::Blob));
+        assert_eq!(plan(VT_UNKNOWN), Some(Plan::Interface));
+        assert_eq!(plan(VT_STREAM), Some(Plan::Interface));
+        assert_eq!(plan(VT_CF), Some(Plan::ClipData));
+        assert_eq!(plan(VT_VERSIONED_STREAM), Some(Plan::VersionedStream));
+        assert_eq!(plan(VT_ARRAY | VT_I4), Some(Plan::SafeArray));
+        assert_eq!(plan(VT_ARRAY | VT_BSTR), Some(Plan::SafeArray));
+    }
+
+    #[test]
+    fn vectors_and_references() {
+        assert_eq!(plan(VT_VECTOR | VT_UI1), Some(Plan::Vector { size: 1, each: Element::Nothing }));
+        assert_eq!(plan(VT_VECTOR | VT_CLSID), Some(Plan::Vector { size: 16, each: Element::Nothing }));
+        assert_eq!(plan(VT_VECTOR | VT_LPWSTR), Some(Plan::Vector { size: 8, each: Element::CoTask }));
+        assert_eq!(plan(VT_VECTOR | VT_BSTR), Some(Plan::Vector { size: 8, each: Element::Bstr }));
+        assert_eq!(plan(VT_VECTOR | VT_VARIANT), Some(Plan::Vector { size: 24, each: Element::PropVariant }));
+        assert_eq!(plan(VT_VECTOR | VT_UNKNOWN), None, "no vector of interfaces");
+        assert_eq!(plan(VT_VECTOR | VT_EMPTY), None);
+        assert_eq!(plan(VT_BYREF | VT_I4), Some(Plan::Nothing));
+        assert_eq!(plan(VT_BYREF | VT_VARIANT), Some(Plan::Nothing));
+        assert_eq!(plan(VT_BYREF | VT_VECTOR | VT_I4), None);
+    }
+
+    #[test]
+    fn refused_types() {
+        assert_eq!(plan(VT_VARIANT), None, "a bare VT_VARIANT");
+        assert_eq!(plan(VT_ARRAY | VT_LPWSTR), None, "not an automation type");
+        assert_eq!(plan(VT_ARRAY | VT_VECTOR | VT_I4), None);
+        assert_eq!(plan(0x7FFF), None);
+        assert_eq!(plan(15), None);
+    }
+}

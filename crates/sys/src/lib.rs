@@ -31,6 +31,8 @@
 //! - [`sdl`]: SDL3 version and driver probes on `sdl3-sys` (D228).
 //! - [`tsc`]: the ordered `rdtsc` and the invariant-TSC checks behind
 //!   the user-mode performance counter (D109).
+//! - [`power`]: the power supplies' attributes under
+//!   `/sys/class/power_supply`, read only (D436).
 //!
 //! No replacement sandbox is planned (D89).
 
@@ -51,6 +53,7 @@ pub mod mm;
 pub mod notify;
 pub mod park;
 pub mod pipe;
+pub mod power;
 pub mod process;
 pub mod sdl;
 pub mod shm;

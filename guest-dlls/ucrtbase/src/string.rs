@@ -381,6 +381,65 @@ pub extern "C" fn strpbrk(s: u64, accept: u64) -> u64 {
     cstr(s).iter().position(|&b| set[usize::from(b)]).map_or(0, |i| s + i as u64)
 }
 
+/// `char *_strrev(char *s)` (D435): the bytes reversed in place. It does
+/// not validate `s` (a NULL string is an access violation; Learn names
+/// parameter validation for `_mbsrev` only).
+#[unsafe(no_mangle)]
+pub extern "C" fn _strrev(s: u64) -> u64 {
+    let n = strlen(s) as u64;
+    let (mut i, mut j) = (0u64, n);
+    while i + 1 < j {
+        j -= 1;
+        let (a, b) = (ptr::read_u8(s + i), ptr::read_u8(s + j));
+        ptr::write_u8(s + i, b);
+        ptr::write_u8(s + j, a);
+        i += 1;
+    }
+    s
+}
+
+/// `_strlwr`/`_strupr` (D435): each byte through the locale's `tolower` or
+/// `toupper` (ASCII in the "C" locale, cp1252's letters in a 1252
+/// locale). A NULL string is an invalid parameter: NULL and `EINVAL`.
+fn map_case_in_place(s: u64, upper: bool) -> u64 {
+    if s == 0 {
+        return invalid::fail(0);
+    }
+    let mut p = s;
+    loop {
+        let c = ptr::read_u8(p);
+        if c == 0 {
+            return s;
+        }
+        let m = if upper { toupper(i32::from(c)) } else { tolower(i32::from(c)) };
+        if m != i32::from(c) {
+            ptr::write_u8(p, m as u8);
+        }
+        p += 1;
+    }
+}
+
+/// `char *_strlwr(char *s)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _strlwr(s: u64) -> u64 {
+    map_case_in_place(s, false)
+}
+
+/// `char *_strupr(char *s)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _strupr(s: u64) -> u64 {
+    map_case_in_place(s, true)
+}
+
+/// `int _ismbblead(unsigned int c)` (D435): nonzero (1) for a lead byte of
+/// the multibyte code page, which UCRT sets to the ANSI code page at
+/// startup ("Code pages", Learn); `_setmbcp` is not provided, so it stays
+/// that.
+#[unsafe(no_mangle)]
+pub extern "C" fn _ismbblead(c: u32) -> i32 {
+    i32::from(crt::classification::mbb_lead(crate::imports::GetACP(), c))
+}
+
 /// `char *_strdup(const char *s)`: NULL gives NULL.
 #[unsafe(no_mangle)]
 pub extern "C" fn _strdup(s: u64) -> u64 {

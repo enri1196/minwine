@@ -1051,7 +1051,7 @@ api-ms-win-core-com-l1-1-0.dll	FreePropVariantArray	core	later	missing	POST	post
 api-ms-win-core-com-l1-1-0.dll	GetHGlobalFromStream	core	later	partial	T21	M9-bounded	com-apartments-factories	com
 api-ms-win-core-com-l1-1-0.dll	IIDFromString	core	later	partial	T21	M9-bounded	com-apartments-factories	com
 api-ms-win-core-com-l1-1-0.dll	ProgIDFromCLSID	core	later	partial	T21	M9-bounded	com-apartments-factories	com
-api-ms-win-core-com-l1-1-0.dll	PropVariantClear	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-com-l1-1-0.dll	PropVariantClear	core	later	implemented	T46	M9-bounded	target-blockers	t46-com
 api-ms-win-core-com-l1-1-0.dll	PropVariantCopy	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-com-l1-1-0.dll	StringFromCLSID	core	later	partial	T21	M9-bounded	com-apartments-factories	com
 api-ms-win-core-com-l1-1-0.dll	StringFromGUID2	core	later	partial	T21	M9-bounded	com-apartments-factories	com
@@ -1569,7 +1569,7 @@ api-ms-win-core-kernel32-legacy-l1-1-0.dll	GetNamedPipeClientProcessId	core	late
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	GetNamedPipeServerProcessId	core	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	GetShortPathNameA	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	GetStartupInfoA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-kernel32-legacy-l1-1-0.dll	GetSystemPowerStatus	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-kernel32-legacy-l1-1-0.dll	GetSystemPowerStatus	core	M9	partial	T46	M9	target-blockers	t46-power
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	GetTapeParameters	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	GetThreadSelectorEntry	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-0.dll	GlobalMemoryStatus	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -1623,7 +1623,7 @@ api-ms-win-core-kernel32-legacy-l1-1-3.dll	RemoveDirectoryTransactedW	core	wontf
 api-ms-win-core-kernel32-legacy-l1-1-3.dll	SetFileAttributesTransactedW	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-4.dll	GetMailslotInfo	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-5.dll	GetDllDirectoryW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-kernel32-legacy-l1-1-5.dll	SetThreadExecutionState	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-kernel32-legacy-l1-1-5.dll	SetThreadExecutionState	core	M9	partial	T46	M9	target-blockers	t46-power
 api-ms-win-core-kernel32-legacy-l1-1-6.dll	GetDevicePowerState	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-kernel32-legacy-l1-1-6.dll	GetMaximumProcessorCount	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-largeinteger-l1-1-0.dll	MulDiv	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -1760,7 +1760,7 @@ api-ms-win-core-localization-l2-1-0.dll	EnumTimeFormatsW	core	later	missing	POST
 api-ms-win-core-localization-l2-1-0.dll	GetCurrencyFormatEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l2-1-0.dll	GetCurrencyFormatW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l2-1-0.dll	GetNumberFormatEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-localization-obsolete-l1-2-0.dll	CompareStringA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-localization-obsolete-l1-2-0.dll	CompareStringA	core	later	partial	T46	M9-bounded	target-blockers	t46-nls
 api-ms-win-core-localization-obsolete-l1-2-0.dll	EnumLanguageGroupLocalesW	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
 api-ms-win-core-localization-obsolete-l1-2-0.dll	EnumSystemLanguageGroupsW	core	wontfix	missing	POST	post-M9	nls-language-group-enum-post-m9	nls-extra-post
 api-ms-win-core-localization-obsolete-l1-2-0.dll	EnumUILanguagesW	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
@@ -2829,7 +2829,7 @@ api-ms-win-crt-filesystem-l1-1-0.dll	_wmakepath	core	later	missing	POST	post-M9	
 api-ms-win-crt-filesystem-l1-1-0.dll	_wmakepath_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_wmkdir	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_wremove	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-filesystem-l1-1-0.dll	_wrename	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-filesystem-l1-1-0.dll	_wrename	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-filesystem-l1-1-0.dll	_wrmdir	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_wsplitpath	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_wsplitpath_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -3136,7 +3136,7 @@ api-ms-win-crt-multibyte-l1-1-0.dll	_ismbbkprint	core	later	missing	POST	post-M9
 api-ms-win-crt-multibyte-l1-1-0.dll	_ismbbkprint_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-multibyte-l1-1-0.dll	_ismbbkpunct	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-multibyte-l1-1-0.dll	_ismbbkpunct_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-multibyte-l1-1-0.dll	_ismbblead	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-multibyte-l1-1-0.dll	_ismbblead	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-multibyte-l1-1-0.dll	_ismbblead_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-multibyte-l1-1-0.dll	_ismbbprint	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-multibyte-l1-1-0.dll	_ismbbprint_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -3396,7 +3396,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o___fpe_flt_rounds	core	M8	partial	POST	post-
 api-ms-win-crt-private-l1-1-0.dll	_o___p___argc	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o___p___argv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o___p___wargv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o___p__acmdln	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-private-l1-1-0.dll	_o___p__acmdln	core	later	missing	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-private-l1-1-0.dll	_o___p__commode	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o___p__environ	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o___p__fmode	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -3655,7 +3655,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o__ismbbkprint	core	later	missing	POST	post-M
 api-ms-win-crt-private-l1-1-0.dll	_o__ismbbkprint_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__ismbbkpunct	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__ismbbkpunct_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__ismbblead	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-private-l1-1-0.dll	_o__ismbblead	core	later	missing	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-private-l1-1-0.dll	_o__ismbblead_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__ismbbprint	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__ismbbprint_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -3955,7 +3955,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o__stricmp	core	later	missing	POST	post-M9	ti
 api-ms-win-crt-private-l1-1-0.dll	_o__stricmp_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__stricoll	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__stricoll_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__strlwr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-private-l1-1-0.dll	_o__strlwr	core	later	missing	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-private-l1-1-0.dll	_o__strlwr_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__strlwr_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__strlwr_s_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -3979,7 +3979,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o__strtoui64	core	later	missing	POST	post-M9	
 api-ms-win-crt-private-l1-1-0.dll	_o__strtoui64_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__strtoul_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__strtoull_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__strupr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-private-l1-1-0.dll	_o__strupr	core	later	missing	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-private-l1-1-0.dll	_o__strupr_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__strupr_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__strupr_s_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4105,7 +4105,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o__wpopen	core	M9	missing	T42	M9	crt-process	
 api-ms-win-crt-private-l1-1-0.dll	_o__wputenv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wputenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wremove	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__wrename	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-private-l1-1-0.dll	_o__wrename	core	later	missing	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-private-l1-1-0.dll	_o__write	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wrmdir	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__wsearchenv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4458,7 +4458,7 @@ api-ms-win-crt-runtime-l1-1-0.dll	__fpecode	core	M8	partial	POST	post-M9	tier-de
 api-ms-win-crt-runtime-l1-1-0.dll	__p___argc	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	__p___argv	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	__p___wargv	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-runtime-l1-1-0.dll	__p__acmdln	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-runtime-l1-1-0.dll	__p__acmdln	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-runtime-l1-1-0.dll	__p__pgmptr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	__p__wcmdln	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	__p__wpgmptr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4469,7 +4469,7 @@ api-ms-win-crt-runtime-l1-1-0.dll	__threadhandle	core	later	missing	POST	post-M9
 api-ms-win-crt-runtime-l1-1-0.dll	__threadid	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	__wcserror	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	__wcserror_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-runtime-l1-1-0.dll	_assert	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-runtime-l1-1-0.dll	_assert	core	later	partial	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-runtime-l1-1-0.dll	_beginthread	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	_beginthreadex	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-runtime-l1-1-0.dll	_c_exit	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4760,7 +4760,7 @@ api-ms-win-crt-string-l1-1-0.dll	_stricmp	core	M8	tested	POST	post-M9	tier-defau
 api-ms-win-crt-string-l1-1-0.dll	_stricmp_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	_stricoll	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	_stricoll_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-string-l1-1-0.dll	_strlwr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-string-l1-1-0.dll	_strlwr	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-string-l1-1-0.dll	_strlwr_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	_strlwr_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	_strlwr_s_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -4772,10 +4772,10 @@ api-ms-win-crt-string-l1-1-0.dll	_strnicoll	core	later	missing	POST	post-M9	tier
 api-ms-win-crt-string-l1-1-0.dll	_strnicoll_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	_strnset	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	_strnset_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-string-l1-1-0.dll	_strrev	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-string-l1-1-0.dll	_strrev	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-string-l1-1-0.dll	_strset	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	_strset_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-string-l1-1-0.dll	_strupr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-string-l1-1-0.dll	_strupr	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-string-l1-1-0.dll	_strupr_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	_strupr_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-string-l1-1-0.dll	_strupr_s_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -5395,13 +5395,13 @@ api-ms-win-downlevel-ole32-l1-1-0.dll	GetErrorInfo	later	later	partial	T21	M9-bo
 api-ms-win-downlevel-ole32-l1-1-0.dll	GetHGlobalFromStream	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 api-ms-win-downlevel-ole32-l1-1-0.dll	IIDFromString	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 api-ms-win-downlevel-ole32-l1-1-0.dll	ProgIDFromCLSID	later	later	partial	T21	M9-bounded	com-apartments-factories	com
-api-ms-win-downlevel-ole32-l1-1-0.dll	PropVariantClear	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-downlevel-ole32-l1-1-0.dll	PropVariantClear	later	later	implemented	T46	M9-bounded	target-blockers	t46-com
 api-ms-win-downlevel-ole32-l1-1-0.dll	PropVariantCopy	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-ole32-l1-1-0.dll	SetErrorInfo	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 api-ms-win-downlevel-ole32-l1-1-0.dll	StringFromCLSID	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 api-ms-win-downlevel-ole32-l1-1-0.dll	StringFromGUID2	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 api-ms-win-downlevel-ole32-l1-1-0.dll	StringFromIID	later	later	partial	T21	M9-bounded	com-apartments-factories	com
-api-ms-win-downlevel-shell32-l1-1-0.dll	CommandLineToArgvW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-downlevel-shell32-l1-1-0.dll	CommandLineToArgvW	later	later	tested	T46	M9-bounded	target-blockers	t46-shell
 api-ms-win-downlevel-shell32-l1-1-0.dll	GetCurrentProcessExplicitAppUserModelID	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-shell32-l1-1-0.dll	SetCurrentProcessExplicitAppUserModelID	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	GetAcceptLanguagesW	later	later	missing	T41	M9-bounded	ui-language-mui-resources	ui-language
@@ -6101,7 +6101,7 @@ api-ms-win-service-winsvc-l1-1-0.dll	RegisterServiceCtrlHandlerExA	later	later	m
 api-ms-win-service-winsvc-l1-1-0.dll	RegisterServiceCtrlHandlerW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-service-winsvc-l1-1-0.dll	StartServiceA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-service-winsvc-l1-1-0.dll	StartServiceCtrlDispatcherA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-shcore-obsolete-l1-1-0.dll	CommandLineToArgvW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-shcore-obsolete-l1-1-0.dll	CommandLineToArgvW	later	later	tested	T46	M9-bounded	target-blockers	t46-shell
 api-ms-win-shcore-obsolete-l1-1-0.dll	SHStrDupA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-shcore-obsolete-l1-1-0.dll	SHStrDupW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-shcore-path-l1-1-0.dll	PathBuildRootA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -6282,6 +6282,7 @@ combase.dll	GetErrorInfo	later	later	partial	T21	M9-bounded	com-apartments-facto
 combase.dll	GetHGlobalFromStream	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 combase.dll	IIDFromString	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 combase.dll	ProgIDFromCLSID	later	later	partial	T21	M9-bounded	com-apartments-factories	com
+combase.dll	PropVariantClear	later	later	implemented	T46	M9-bounded	target-blockers	t46-com
 combase.dll	SetErrorInfo	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 combase.dll	StringFromCLSID	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 combase.dll	StringFromGUID2	later	later	partial	T21	M9-bounded	com-apartments-factories	com
@@ -7719,7 +7720,7 @@ kernel32.dll	CommConfigDialogA	core	later	missing	POST	post-M9	tier-default-post
 kernel32.dll	CommConfigDialogW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CompareCalendarDates	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CompareFileTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	CompareStringA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	CompareStringA	core	later	partial	T46	M9-bounded	target-blockers	t46-nls
 kernel32.dll	CompareStringEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CompareStringOrdinal	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	CompareStringW	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8340,7 +8341,7 @@ kernel32.dll	GetSystemDirectoryW	core	M4	tested	POST	post-M9	tier-default-post-m
 kernel32.dll	GetSystemFileCacheSize	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetSystemFirmwareTable	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetSystemInfo	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	GetSystemPowerStatus	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	GetSystemPowerStatus	core	M9	partial	T46	M9	target-blockers	t46-power
 kernel32.dll	GetSystemPreferredUILanguages	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
 kernel32.dll	GetSystemRegistryQuota	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetSystemTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -8966,7 +8967,7 @@ kernel32.dll	SetThreadAffinityMask	core	M6	tested	POST	post-M9	tier-default-post
 kernel32.dll	SetThreadContext	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	SetThreadDescription	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	SetThreadErrorMode	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	SetThreadExecutionState	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	SetThreadExecutionState	core	M9	partial	T46	M9	target-blockers	t46-power
 kernel32.dll	SetThreadGroupAffinity	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	SetThreadIdealProcessor	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	SetThreadIdealProcessorEx	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9239,7 +9240,7 @@ kernelbase.dll	CloseConsoleHandle	core	M4	implemented	POST	post-M9	tier-default-
 kernelbase.dll	CloseHandle	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	ClosePseudoConsole	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CompareFileTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	CompareStringA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	CompareStringA	core	later	partial	T46	M9-bounded	target-blockers	t46-nls
 kernelbase.dll	CompareStringEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CompareStringOrdinal	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	CompareStringW	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9555,6 +9556,7 @@ kernelbase.dll	GetSystemDefaultUILanguage	core	M9	missing	T41	M9	ui-language-mui
 kernelbase.dll	GetSystemDirectoryA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetSystemDirectoryW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetSystemInfo	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	GetSystemPowerStatus	core	M9	partial	T46	M9	target-blockers	t46-power
 kernelbase.dll	GetSystemPreferredUILanguages	core	M9	missing	T41	M9	ui-language-mui-resources	ui-language
 kernelbase.dll	GetSystemTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetSystemTimeAdjustment	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -9929,6 +9931,7 @@ kernelbase.dll	SetThreadAffinityMask	core	M6	tested	POST	post-M9	tier-default-po
 kernelbase.dll	SetThreadContext	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	SetThreadDescription	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	SetThreadErrorMode	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	SetThreadExecutionState	core	M9	partial	T46	M9	target-blockers	t46-power
 kernelbase.dll	SetThreadIdealProcessor	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	SetThreadIdealProcessorEx	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	SetThreadLocale	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -14404,7 +14407,7 @@ ole32.dll	PropStgNameToFmtId	later	later	missing	POST	post-M9	tier-default-post-
 ole32.dll	PropSysAllocString	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ole32.dll	PropSysFreeString	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ole32.dll	PropVariantChangeType	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ole32.dll	PropVariantClear	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ole32.dll	PropVariantClear	later	later	implemented	T46	M9-bounded	target-blockers	t46-com
 ole32.dll	PropVariantCopy	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ole32.dll	ReadClassStg	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ole32.dll	ReadClassStm	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -14899,7 +14902,7 @@ oleaut32.dll	VariantInit	later	later	partial	T21	M9-bounded	com-bstr-variant	bst
 oleaut32.dll	VariantTimeToDosDateTime	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 oleaut32.dll	VariantTimeToSystemTime	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 oleaut32.dll	VectorFromBstr	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shcore.dll	CommandLineToArgvW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shcore.dll	CommandLineToArgvW	later	later	tested	T46	M9-bounded	target-blockers	t46-shell
 shcore.dll	CreateRandomAccessStreamOnFile	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shcore.dll	CreateRandomAccessStreamOverStream	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shcore.dll	CreateStreamOverRandomAccessStream	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15006,7 +15009,7 @@ shell32.dll	CIDLData_CreateFromIDArray	later	later	missing	POST	post-M9	tier-def
 shell32.dll	CallCPLEntry16	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	CheckEscapesA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	CheckEscapesW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	CommandLineToArgvW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	CommandLineToArgvW	later	later	tested	T46	M9-bounded	target-blockers	t46-shell
 shell32.dll	Control_FillCache_RunDLL	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	Control_FillCache_RunDLLA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	Control_FillCache_RunDLLW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15027,13 +15030,13 @@ shell32.dll	DAD_SetDragImage	later	later	missing	POST	post-M9	tier-default-post-
 shell32.dll	DAD_ShowDragImage	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	DoEnvironmentSubstA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	DoEnvironmentSubstW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	DragAcceptFiles	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	DragFinish	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	DragAcceptFiles	later	later	partial	T46	M9-bounded	target-blockers	t46-shell
+shell32.dll	DragFinish	later	later	implemented	T46	M9-bounded	target-blockers	t46-shell
 shell32.dll	DragQueryFile	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	DragQueryFileA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	DragQueryFileAorW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	DragQueryFileW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shell32.dll	DragQueryPoint	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shell32.dll	DragQueryFileW	later	later	tested	T46	M9-bounded	target-blockers	t46-shell
+shell32.dll	DragQueryPoint	later	later	tested	T46	M9-bounded	target-blockers	t46-shell
 shell32.dll	DriveType	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	DuplicateIcon	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shell32.dll	ExtractAssociatedIconA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15923,7 +15926,7 @@ ucrtbase.dll	__iswcsymf	core	later	missing	POST	post-M9	tier-default-post-m9	pos
 ucrtbase.dll	__p___argc	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	__p___argv	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	__p___wargv	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	__p__acmdln	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	__p__acmdln	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	__p__commode	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	__p__environ	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	__p__fmode	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15990,7 +15993,7 @@ ucrtbase.dll	_aligned_offset_realloc	core	M8	partial	POST	post-M9	tier-default-p
 ucrtbase.dll	_aligned_offset_recalloc	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_aligned_realloc	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_aligned_recalloc	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_assert	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_assert	core	later	partial	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	_atodbl	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_atodbl_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_atof_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16248,7 +16251,7 @@ ucrtbase.dll	_ismbbkprint	core	later	missing	POST	post-M9	tier-default-post-m9	p
 ucrtbase.dll	_ismbbkprint_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_ismbbkpunct	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_ismbbkpunct_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_ismbblead	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_ismbblead	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	_ismbblead_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_ismbbprint	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_ismbbprint_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16537,7 +16540,7 @@ ucrtbase.dll	_o___fpe_flt_rounds	core	M8	partial	POST	post-M9	tier-default-post-
 ucrtbase.dll	_o___p___argc	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o___p___argv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o___p___wargv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o___p__acmdln	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_o___p__acmdln	core	later	missing	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	_o___p__commode	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o___p__environ	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o___p__fmode	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16796,7 +16799,7 @@ ucrtbase.dll	_o__ismbbkprint	core	later	missing	POST	post-M9	tier-default-post-m
 ucrtbase.dll	_o__ismbbkprint_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__ismbbkpunct	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__ismbbkpunct_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__ismbblead	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_o__ismbblead	core	later	missing	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	_o__ismbblead_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__ismbbprint	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__ismbbprint_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17096,7 +17099,7 @@ ucrtbase.dll	_o__stricmp	core	later	missing	POST	post-M9	tier-default-post-m9	po
 ucrtbase.dll	_o__stricmp_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__stricoll	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__stricoll_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__strlwr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_o__strlwr	core	later	missing	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	_o__strlwr_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__strlwr_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__strlwr_s_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17120,7 +17123,7 @@ ucrtbase.dll	_o__strtoui64	core	later	missing	POST	post-M9	tier-default-post-m9	
 ucrtbase.dll	_o__strtoui64_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__strtoul_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__strtoull_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__strupr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_o__strupr	core	later	missing	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	_o__strupr_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__strupr_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__strupr_s_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17246,7 +17249,7 @@ ucrtbase.dll	_o__wpopen	core	M9	missing	T42	M9	crt-process	process-crt
 ucrtbase.dll	_o__wputenv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wputenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wremove	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__wrename	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_o__wrename	core	later	missing	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	_o__write	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wrmdir	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__wsearchenv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17626,7 +17629,7 @@ ucrtbase.dll	_stricmp	core	M8	tested	POST	post-M9	tier-default-post-m9	post-trac
 ucrtbase.dll	_stricmp_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_stricoll	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_stricoll_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_strlwr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_strlwr	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	_strlwr_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_strlwr_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_strlwr_s_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17638,7 +17641,7 @@ ucrtbase.dll	_strnicoll	core	later	missing	POST	post-M9	tier-default-post-m9	pos
 ucrtbase.dll	_strnicoll_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_strnset	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_strnset_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_strrev	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_strrev	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	_strset	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_strset_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_strtime	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17655,7 +17658,7 @@ ucrtbase.dll	_strtoui64_l	core	later	missing	POST	post-M9	tier-default-post-m9	p
 ucrtbase.dll	_strtoul_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_strtoull_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_strtoumax_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_strupr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_strupr	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	_strupr_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_strupr_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_strupr_s_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17795,7 +17798,7 @@ ucrtbase.dll	_wpopen	core	later	missing	T42	M9-bounded	crt-process	process-crt
 ucrtbase.dll	_wputenv	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wputenv_s	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wremove	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_wrename	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_wrename	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 ucrtbase.dll	_write	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wrmdir	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wsearchenv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

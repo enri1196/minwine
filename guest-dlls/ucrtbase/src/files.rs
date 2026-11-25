@@ -370,6 +370,18 @@ pub extern "C" fn _wremove(path: u64) -> i32 {
     _wunlink(path)
 }
 
+/// `MoveFileExW`'s `MOVEFILE_COPY_ALLOWED`.
+const MOVEFILE_COPY_ALLOWED: u32 = 2;
+
+/// `int _wrename(const wchar_t *oldname, const wchar_t *newname)` (D435): as
+/// UCRT, `MoveFileExW` with `MOVEFILE_COPY_ALLOWED` (a move to another
+/// volume copies), never replacing an existing file; an OS error goes
+/// through Windows' table to `errno` and `_doserrno`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wrename(old: u64, new: u64) -> i32 {
+    os(crate::imports::MoveFileExW(old, new, MOVEFILE_COPY_ALLOWED))
+}
+
 fn access_wide(w: u64, mode: i32) -> i32 {
     if mode & !6 != 0 {
         return invalid::fail(-1);

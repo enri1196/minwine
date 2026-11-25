@@ -183,8 +183,15 @@ functions, which reproduce a native Windows run case for case; a new
 (`SHGetFolderLocation`, `SHGetKnownFolderIDList`, with `ILFree`, `ILClone`,
 `SHGetPathFromIDList` and their relatives) and as a minimal `IShellItem`
 (`SHGetKnownFolderItem`) for file-system folders, This PC and the desktop
-(D348). File associations, shell execution, the rest of the shell namespace
-and the desktop shell are not provided.
+(D348). `CommandLineToArgvW`, the HDROP functions and DragAcceptFiles
+are there too (D435), though a drop from another application does not
+reach a program yet. File associations, shell execution, the rest of the
+shell namespace and the desktop shell are not provided.
+
+SetThreadExecutionState keeps the screen saver and display blanking off
+while a program asks for the display (as SDL games do), and the screen
+saver otherwise runs as on Windows; GetSystemPowerStatus reports the AC
+line and the batteries Linux lists (D436).
 
 Application manifests (an exe's `RT_MANIFEST` resource, else
 `<exe>.manifest`) are read before any guest code runs (D313, D314): their

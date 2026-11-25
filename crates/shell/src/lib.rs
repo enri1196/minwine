@@ -12,11 +12,15 @@
 //!   buffers and their HRESULTs;
 //! - [`known`]: the known-folder table, CSIDLs and how a folder's path is
 //!   made;
-//! - [`indirect`]: the `@file,-id` indirect string form, for Task 41.
+//! - [`indirect`]: the `@file,-id` indirect string form, for Task 41;
+//! - [`argv`]: `CommandLineToArgvW`'s splitting (D435);
+//! - [`drop`]: the `DROPFILES` block of an `HDROP` (D435).
 
 #![no_std]
 
+pub mod argv;
 pub mod cch;
+pub mod drop;
 pub mod hr;
 pub mod indirect;
 pub mod known;

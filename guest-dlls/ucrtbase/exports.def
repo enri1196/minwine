@@ -13,6 +13,7 @@ __acrt_iob_func
 __doserrno
 __p___argc
 __p___argv
+__p__acmdln
 __p___wargv
 __p__commode
 __p__environ
@@ -94,6 +95,10 @@ _set_printf_count_output
 _set_thread_local_invalid_parameter_handler
 _setmode
 _strdup
+_strlwr
+_strrev
+_strupr
+_ismbblead
 _stricmp
 _strnicmp
 _strtoi64
@@ -709,6 +714,7 @@ _unlink
 _wunlink
 remove
 _wremove
+_wrename
 _access
 _waccess
 _fullpath
@@ -767,6 +773,7 @@ _getpid
 _byteswap_ushort
 _byteswap_ulong
 _wassert
+_assert
 _heapmin
 _wputenv
 _wputenv_s

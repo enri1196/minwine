@@ -17,6 +17,7 @@ mod guid;
 mod imports;
 mod marshal;
 mod memory;
+mod propvariant;
 mod ptr;
 mod stream;
 

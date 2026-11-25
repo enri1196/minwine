@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M6
-- **Amended by:** —
+- **Amended by:** D436
 - **Superseded by:** —
 
 Answered by the user at the start of M6, then refined while building it.

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-18
 - **Milestone:** M9
-- **Amended by:** D430
+- **Amended by:** D430, D435
 - **Superseded by:** —
 
 **Decision.** Task 26 covers its 36 ledger rows (35 user32 and ole32
