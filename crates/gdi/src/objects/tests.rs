@@ -318,3 +318,176 @@ fn a_blit_from_a_child_dc_reads_at_the_childs_origin() {
         assert_eq!(p[..3], [0x00, 0xFF, 0x00], "pixel {i}");
     }
 }
+
+/// D438: a memory DC over an 8x8 32 bpp DDB, white.
+fn white_dc(g: &mut Gdi, m: &VecMemory) -> Handle {
+    let dc = g.create_compatible_dc(0, TID).unwrap();
+    let bm = g.create_bitmap(8, 8, 1, 32, None).unwrap();
+    g.select(dc, bm).unwrap();
+    g.pat_blt(dc, m, &NoFrames, 0, 0, 8, 8, rop::WHITENESS).unwrap();
+    dc
+}
+
+fn at(g: &mut Gdi, m: &VecMemory, dc: Handle, x: i32, y: i32) -> u32 {
+    g.pixel(dc, m, &NoFrames, x, y, None).unwrap()
+}
+
+#[test]
+fn d438_state_saves_restores_and_maps() {
+    use dc::{point, state};
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let d = Display::plain(1024, 768, 60);
+    let dc = white_dc(&mut g, &m);
+    assert_eq!(g.dc_state(dc, state::ROP2, Some(7), d), Ok(13));
+    assert_eq!(g.dc_state(dc, state::ROP2, Some(17), d), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.dc_state(dc, state::GRAPHICS_MODE, Some(3), d), Err(0));
+    assert_eq!(g.save_dc(dc), Ok(1));
+    g.dc_state(dc, state::ROP2, Some(1), d).unwrap();
+    assert_eq!(g.dc_point(dc, point::VIEWPORT_ORG, 2, 3), Ok((0, 0)));
+    assert_eq!(g.save_dc(dc), Ok(2));
+    assert_eq!(g.restore_dc(dc, 3), Err(0));
+    assert_eq!(g.restore_dc(dc, 1), Ok(None));
+    assert_eq!(g.dc_state(dc, state::ROP2, None, d), Ok(7));
+    assert_eq!(g.restore_dc(dc, -1), Err(0));
+    // Origins: logical (1, 1) is device (3, 4).
+    g.dc_point(dc, point::VIEWPORT_ORG, 2, 3).unwrap();
+    let black = g.stock(4);
+    g.fill_rect(dc, &m, &NoFrames, Rect::new(1, 1, 2, 2), black).unwrap();
+    g.dc_point(dc, point::VIEWPORT_ORG, 0, 0).unwrap();
+    assert_eq!((at(&mut g, &m, dc, 3, 4), at(&mut g, &m, dc, 1, 1)), (0, 0xFFFFFF));
+    g.dc_point(dc, point::WINDOW_ORG, 5, 5).unwrap();
+    assert_eq!(g.dp_to_lp(dc, &[(0, 0)]), Ok(vec![(5, 5)]));
+    assert_eq!(g.dc_point(dc, point::OFFSET_WINDOW_ORG, 1, -1), Ok((5, 5)));
+    assert_eq!(g.dp_to_lp(dc, &[(0, 0)]), Ok(vec![(6, 4)]));
+    // The world transform needs GM_ADVANCED and an inverse.
+    let m2 = xform::Matrix { m11: 2.0, ..xform::Matrix::IDENTITY };
+    assert_eq!(g.set_world(dc, m2), Err(0));
+    g.dc_state(dc, state::GRAPHICS_MODE, Some(2), d).unwrap();
+    assert_eq!(g.set_world(dc, xform::Matrix { m11: 0.0, ..m2 }), Err(0));
+    assert_eq!(g.set_world(dc, m2), Ok(()));
+    assert_eq!(g.dc_state(dc, state::GRAPHICS_MODE, Some(1), d), Err(0));
+}
+
+#[test]
+fn d438_regions_and_clipping() {
+    use dc::{RGN_AND, RGN_COPY, RGN_DIFF, RGN_OR, RGN_XOR};
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let dc = white_dc(&mut g, &m);
+    let (a, b, d) = (
+        g.create_rect_rgn(0, 0, 4, 4).unwrap(),
+        g.create_rect_rgn(2, 2, 6, 6).unwrap(),
+        g.create_rect_rgn(0, 0, 0, 0).unwrap(),
+    );
+    assert_eq!(g.combine_rgn(d, a, b, RGN_AND), Ok(region::SIMPLEREGION));
+    assert_eq!(g.combine_rgn(d, a, b, RGN_OR), Ok(region::COMPLEXREGION));
+    assert_eq!(g.combine_rgn(d, a, b, RGN_DIFF), Ok(region::COMPLEXREGION));
+    assert_eq!(g.combine_rgn(d, a, 0, RGN_COPY), Ok(region::SIMPLEREGION));
+    assert_eq!(g.combine_rgn(d, a, b, 9), Err(0));
+    g.combine_rgn(d, a, b, RGN_XOR).unwrap();
+    assert_eq!(g.select_clip(dc, d, RGN_COPY), Ok(region::COMPLEXREGION));
+    let black = g.stock(4);
+    g.fill_rect(dc, &m, &NoFrames, Rect::new(0, 0, 8, 8), black).unwrap();
+    // GetPixel answers inside the clip only.
+    assert_eq!(at(&mut g, &m, dc, 1, 1), 0);
+    assert_eq!(g.pixel(dc, &m, &NoFrames, 3, 3, None), Err(0));
+    assert_eq!(g.clip_box(dc, &NoFrames, Rect::default()), Ok((region::COMPLEXREGION, Rect::new(0, 0, 6, 6))));
+    let got = g.create_rect_rgn(0, 0, 0, 0).unwrap();
+    assert_eq!(g.get_clip(dc, got), Ok(1));
+    assert_eq!(g.select_clip(dc, 0, RGN_AND), Err(0));
+    assert_eq!(g.select_clip(dc, 0, RGN_COPY), Ok(region::SIMPLEREGION));
+    assert_eq!(g.get_clip(dc, got), Ok(0));
+    assert_eq!(g.clip_rect(dc, Rect::new(1, 1, 7, 7), false), Ok(region::SIMPLEREGION));
+    assert_eq!(g.clip_rect(dc, Rect::new(3, 3, 5, 5), true), Ok(region::COMPLEXREGION));
+    assert_eq!(g.rect_visible(dc, Rect::new(3, 3, 5, 5), &NoFrames, Rect::default()), Ok(false));
+    assert_eq!(g.rect_visible(dc, Rect::new(0, 0, 2, 2), &NoFrames, Rect::default()), Ok(true));
+    // A round region is a pixel short on the right and bottom.
+    let rr = g.create_round_rgn(1, 1, 14, 10, 6, 4).unwrap();
+    assert_eq!(g.region(rr).unwrap().bounds(), Rect::new(1, 1, 13, 9));
+}
+
+#[test]
+fn d438_lines_shapes_brushes_and_pixels() {
+    use dc::state;
+    use shapes::Shape;
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let d = Display::plain(1024, 768, 60);
+    let dc = white_dc(&mut g, &m);
+    let red = g.create_pen(0, 1, 0x0000FF).unwrap();
+    g.select(dc, red).unwrap();
+    g.dc_point(dc, dc::point::MOVE_TO, 0, 0).unwrap();
+    g.line_to(dc, &m, &NoFrames, 3, 0).unwrap();
+    assert_eq!([0, 1, 2, 3].map(|x| at(&mut g, &m, dc, x, 0)), [0xFF, 0xFF, 0xFF, 0xFFFFFF]);
+    assert_eq!(g.dc(dc).unwrap().cur, (3, 0));
+    // XOR twice is nothing.
+    g.dc_state(dc, state::ROP2, Some(7), d).unwrap();
+    g.poly(dc, &m, &NoFrames, &[(0, 2), (4, 2)], false).unwrap();
+    assert_eq!(at(&mut g, &m, dc, 1, 2), 0xFFFF00);
+    g.poly(dc, &m, &NoFrames, &[(0, 2), (4, 2)], false).unwrap();
+    assert_eq!(at(&mut g, &m, dc, 1, 2), 0xFFFFFF);
+    g.dc_state(dc, state::ROP2, Some(13), d).unwrap();
+    // A rectangle with the null pen fills a pixel less each way.
+    let null = g.stock(8);
+    let black = g.stock(4);
+    g.select(dc, null).unwrap();
+    g.select(dc, black).unwrap();
+    g.shape(dc, &m, &NoFrames, Rect::new(4, 4, 7, 7), Shape::Rectangle).unwrap();
+    assert_eq!((at(&mut g, &m, dc, 5, 5), at(&mut g, &m, dc, 6, 6)), (0, 0xFFFFFF));
+    // Pixels: SetPixel answers the colour stored; outside is a failure.
+    assert_eq!(g.pixel(dc, &m, &NoFrames, 7, 0, Some(0x00123456)), Ok(0x00123456));
+    assert_eq!(g.pixel(dc, &m, &NoFrames, 9, 0, None), Err(0));
+    // A hatch keeps its 8-pixel period and the brush origin moves it.
+    let h = g.create_hatch_brush(0, 0).unwrap();
+    g.fill_rect(dc, &m, &NoFrames, Rect::new(0, 0, 8, 8), h).unwrap();
+    assert_eq!((at(&mut g, &m, dc, 0, 3), at(&mut g, &m, dc, 0, 4)), (0, 0xFFFFFF));
+    g.dc_point(dc, dc::point::BRUSH_ORG, 0, 1).unwrap();
+    g.fill_rect(dc, &m, &NoFrames, Rect::new(0, 0, 8, 8), h).unwrap();
+    assert_eq!(at(&mut g, &m, dc, 0, 4), 0);
+    assert_eq!(g.create_hatch_brush(6, 0), Err(0));
+}
+
+#[test]
+fn d438_pens_palettes_tables_and_blending() {
+    let mut g = Gdi::new();
+    let m = VecMemory::new();
+    let p = g.create_pen(9, -3, 5).unwrap();
+    let (n, b) = g.object_bytes(p, 16, true, false).unwrap();
+    assert_eq!((n, b[0], b[4]), (16, 0, 3));
+    assert_eq!(g.ext_create_pen(0, 2, (0, 0, 0), None), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.ext_create_pen(0x10008, 2, (0, 0, 0), None), Err(err::INVALID_PARAMETER));
+    assert_eq!(g.ext_create_pen(0x10000, 5, (0, 0, 0), Some(&[3, 1])), Err(err::INVALID_PARAMETER));
+    let e = g.ext_create_pen(0x10007, 5, (0, 0, 0), Some(&[3, 1])).unwrap();
+    assert_eq!((e >> 16) & 0x7F, u64::from(kind::EXTPEN));
+    assert_eq!(g.object_bytes(e, 0, false, false).map(|x| x.0), Ok(36));
+    assert_eq!(g.object_bytes(e, 16, true, false).map(|x| x.0), Ok(0));
+    // A palette selected: PALETTEINDEX and DIB_PAL_COLORS use it.
+    let dc = white_dc(&mut g, &m);
+    let pal = g.create_palette(vec![[1, 2, 3, 0], [4, 5, 6, 0]]).unwrap();
+    assert_eq!(g.select_palette(dc, pal), Ok(g.stock(15)));
+    assert_eq!(g.dc_palette(dc), Some(vec![0x010203, 0x040506]));
+    let b = g.create_brush(0x0100_0001).unwrap();
+    g.fill_rect(dc, &m, &NoFrames, Rect::new(0, 0, 1, 1), b).unwrap();
+    assert_eq!(at(&mut g, &m, dc, 0, 0), 0x060504);
+    assert_eq!(g.realize_palette(dc), Ok(0));
+    assert_eq!(g.select_palette(dc, b), Err(0));
+    // Colour tables need a DIB section of 8 bpp or fewer.
+    assert_eq!(g.color_table(dc, 0, 1, None), Err(0));
+    // Constant alpha 255 copies; 0 leaves the destination.
+    let src = white_dc(&mut g, &m);
+    let black = g.stock(4);
+    g.fill_rect(src, &m, &NoFrames, Rect::new(0, 0, 8, 8), black).unwrap();
+    g.alpha_blend(&m, &NoFrames, dc, (0, 0, 2, 2), src, (0, 0, 2, 2), 0x00_00_00_00).unwrap();
+    assert_eq!(at(&mut g, &m, dc, 1, 1), 0xFFFFFF);
+    g.alpha_blend(&m, &NoFrames, dc, (0, 0, 2, 2), src, (0, 0, 2, 2), 0x00_FF_00_00).unwrap();
+    assert_eq!(at(&mut g, &m, dc, 1, 1), 0);
+    assert_eq!(
+        g.alpha_blend(&m, &NoFrames, dc, (0, 0, 2, 2), src, (7, 7, 2, 2), 0x00_FF_00_00),
+        Err(err::INVALID_PARAMETER)
+    );
+    assert_eq!(
+        g.alpha_blend(&m, &NoFrames, dc, (0, 0, 2, 2), src, (0, 0, 2, 2), 0x00_FF_00_01),
+        Err(err::INVALID_PARAMETER)
+    );
+}

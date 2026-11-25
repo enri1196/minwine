@@ -2,9 +2,12 @@
 //! objects live behind the private window bridge (`crates/gdi` in the
 //! host); this DLL marshals arguments and owns one thing itself, the guest
 //! memory of DIB sections, which it allocates when the host has checked
-//! the BITMAPINFO and frees when the host says the section is gone.
+//! the BITMAPINFO and frees when the host says the section is gone. D438
+//! adds the DC's state, mapping and clipping, pens and shapes, pixels,
+//! alpha blending, palettes and the display DC (`dc`).
 #![no_std]
 #![allow(non_snake_case)]
+mod dc;
 mod imports;
 mod ptr;
 mod text;

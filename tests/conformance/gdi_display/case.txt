@@ -1,0 +1,14 @@
+# The display DC and a window DC's clip (D438), self-checking
+# (tests/guest-progs/gdi_draw.c in its display mode): CreateDCW of
+# "DISPLAY" and of \\.\DISPLAY1, NULL for a display or printer that does
+# not exist; GetDeviceGammaRamp's identity ramp and ERROR_INVALID_PARAMETER
+# for a memory DC; SetDeviceGammaRamp's FALSE (a Wayland client cannot set
+# gamma; restriction display-gamma); GetICMProfileW's sRGB profile and its
+# buffer sizes (Learn); IntersectClipRect meeting BeginPaint's update
+# region; GetClipBox of a window DC in logical units. Needs a display.
+exe = gdi_draw.exe
+arg = display
+since = M9
+oracle = no
+profiles = nested-wayland physical-desktop
+stderr-has = minwine[guest]: restriction display-gamma

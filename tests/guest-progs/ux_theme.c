@@ -13,12 +13,15 @@
 //   otherwise: OpenThemeData's NULL for a real class (Wine has a theme),
 //   E_HANDLE for a theme handle that is not NULL, SetWindowTheme with
 //   empty names (Learn; Wine fails), and the buffered animation's buffer
-//   (Wine has none); and DrawThemeParentBackground's WM_ERASEBKGND and
-//   WM_PRINTCLIENT drawn into the child's DC at the child's place, which
-//   needs a child window: Wine without a display (the oracle's) creates
-//   none under a message-only parent. Wine 11.22 with a display draws the
-//   same, except for a rectangle away from the child's origin, where it
-//   offsets the parent by the rectangle.
+//   (Wine has none), now the target rectangle's size and in its
+//   coordinates even left of and above the DC's origin, with an excluded
+//   rectangle and a blend function (D438); and DrawThemeParentBackground's
+//   WM_ERASEBKGND and WM_PRINTCLIENT drawn into the child's own DC with
+//   its origin moved (D438), the DC's state restored after, which needs a
+//   child window: Wine without a display (the oracle's) creates none under
+//   a message-only parent. Wine 11.22 with a display draws the same,
+//   except for a rectangle away from the child's origin, where it offsets
+//   the parent by the rectangle.
 // Wine records the goldens without a display, on message-only windows;
 // minwine has no message-only windows yet (D420), so the program falls
 // back to hidden top-level ones and the cases need a display. Relations
@@ -34,6 +37,8 @@
 
 static int parent_paints = 1;
 static char trace[512];
+// The DC the parent was handed last.
+static HDC parent_dc;
 
 static void note(const char *s) {
     if (strlen(trace) + strlen(s) + 2 < sizeof trace) {
@@ -54,8 +59,10 @@ static LRESULT CALLBACK parent_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_ERASEBKGND:
         note("erase");
+        parent_dc = (HDC)w;
         if (parent_paints) {
-            RECT r = {0, 0, 200, 200};
+            // Beyond the client area's top-left too: a child there shows it.
+            RECT r = {-100, -100, 200, 200};
             HBRUSH br = CreateSolidBrush(ERASE);
             FillRect((HDC)w, &r, br);
             DeleteObject(br);
@@ -93,7 +100,7 @@ static LRESULT CALLBACK child_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
-static HWND parent, child, lone;
+static HWND parent, child, lone, corner;
 
 static void windows(void) {
     WNDCLASSW wc = {0};
@@ -111,6 +118,9 @@ static void windows(void) {
         parent = CreateWindowExW(0, L"uxparent", L"p", WS_POPUP, 0, 0, 100, 100, NULL, NULL, wc.hInstance, NULL);
     child = CreateWindowExW(0, L"uxchild", L"c", WS_CHILD | WS_VISIBLE, 10, 20, 30, 20, parent, NULL, wc.hInstance,
                             NULL);
+    // A child partly left of and above its parent's client area.
+    corner = CreateWindowExW(0, L"uxchild", L"k", WS_CHILD | WS_VISIBLE, -10, -5, 30, 20, parent, NULL, wc.hInstance,
+                             NULL);
     lone = CreateWindowExW(0, L"uxchild", L"l", 0, 0, 0, 50, 50, HWND_MESSAGE, NULL, wc.hInstance, NULL);
     if (!lone)
         lone = CreateWindowExW(0, L"uxchild", L"l", WS_POPUP, 0, 0, 50, 50, NULL, NULL, wc.hInstance, NULL);
@@ -256,6 +266,13 @@ static void selfcheck_parent(void) {
                                                   bits[19 * 30 + 29] == ERASE_PX);
     check("parent background whole: markers at the child's place",
           bits[3 * 30 + 2] == MARKER_PX && bits[4 * 30 + 3] == MARKER_PX && bits[6 * 30 + 11] == MARKER_PX);
+    // Windows hands the parent the child's own DC (D438), its state put
+    // back afterwards: no origin left moved, no clip left.
+    check("parent background whole: the parent painted the child's DC", parent_dc == dc);
+    POINT was = {7, 7};
+    SetWindowOrgEx(dc, 0, 0, &was);
+    HRGN probe = CreateRectRgn(0, 0, 1, 1);
+    check("parent background: the DC's origin and clip restored", was.x == 0 && was.y == 0 && GetClipRgn(dc, probe) == 0);
     // A rectangle at the child's origin clips.
     RECT part = {0, 0, 12, 7};
     refill(bits);
@@ -284,6 +301,19 @@ static void selfcheck_parent(void) {
     check("parent background inner rect: erased inside", bits[5 * 30 + 5] == ERASE_PX && bits[14 * 30 + 14] == ERASE_PX);
     check("parent background inner rect: untouched outside",
           bits[0] == 0xFF && bits[3 * 30 + 2] == 0xFF && bits[15 * 30 + 15] == 0xFF && bits[4 * 30 + 14] == 0xFF);
+    // A child partly outside its parent's client area: its whole client is
+    // drawn, the part left of and above the parent's origin too (D438).
+    check("corner child window", corner != NULL);
+    refill(bits);
+    hr = DrawThemeParentBackground(corner, dc, NULL);
+    check("parent background beyond the parent's origin: drawn",
+          hr == S_OK && bits[0] == ERASE_PX && bits[4 * 30 + 9] == ERASE_PX && bits[19 * 30 + 29] == ERASE_PX);
+    RECT corner_clip = {0, 0, 6, 4};
+    refill(bits);
+    hr = DrawThemeParentBackground(corner, dc, &corner_clip);
+    check("parent background beyond the parent's origin, clipped",
+          hr == S_OK && bits[0] == ERASE_PX && bits[3 * 30 + 5] == ERASE_PX && bits[4 * 30 + 6] == 0xFF);
+    DeleteObject(probe);
     // A top-level window has no parent to draw: S_OK, nothing sent.
     refill(bits);
     trace[0] = 0;
@@ -329,6 +359,44 @@ static void selfcheck_animation(void) {
         check("animation inner rect: inside updated", bits[6 * 30 + 5] == 0x778899 && bits[15 * 30 + 14] == 0x778899);
         check("animation inner rect: outside untouched",
               bits[0] == 0xFF && bits[5 * 30 + 5] == 0xFF && bits[16 * 30 + 14] == 0xFF && bits[6 * 30 + 15] == 0xFF);
+    }
+    // Left of and above the DC's origin: the buffer still uses the target's
+    // coordinates, and the part inside the target lands (D438).
+    RECT before = {-5, -5, 10, 10};
+    refill(bits);
+    a = BeginBufferedAnimation(lone, target, &before, BPBF_COMPATIBLEBITMAP, NULL, &ap, &from, &to);
+    check("animation before the origin: a buffer", a != NULL && to != NULL);
+    if (a) {
+        FillRect(to, &all, br);
+        check("animation before the origin: end", EndBufferedAnimation(a, TRUE) == S_OK);
+        check("animation before the origin: updated", bits[0] == 0x778899 && bits[9 * 30 + 9] == 0x778899 &&
+                                                          bits[10 * 30 + 10] == 0xFF && bits[10] == 0xFF);
+    }
+    // An excluded rectangle stays as it was; a blend function blends.
+    RECT ex = {0, 0, 5, 5};
+    BP_PAINTPARAMS px = {sizeof px, 0, &ex, NULL};
+    refill(bits);
+    a = BeginBufferedAnimation(lone, target, &r, BPBF_TOPDOWNDIB, &px, &ap, &from, &to);
+    check("animation excluded rect: a buffer", a != NULL && to != NULL);
+    if (a) {
+        FillRect(to, &all, br);
+        check("animation excluded rect: end", EndBufferedAnimation(a, TRUE) == S_OK);
+        check("animation excluded rect: left alone inside, updated outside",
+              bits[0] == 0xFF && bits[4 * 30 + 4] == 0xFF && bits[5 * 30 + 5] == 0x778899);
+    }
+    BLENDFUNCTION half = {AC_SRC_OVER, 0, 128, 0};
+    BP_PAINTPARAMS pb = {sizeof pb, 0, NULL, &half};
+    for (int i = 0; i < 30 * 20; i++)
+        bits[i] = 0;
+    a = BeginBufferedAnimation(lone, target, &r, BPBF_TOPDOWNDIB, &pb, &ap, &from, &to);
+    check("animation blended: a buffer", a != NULL && to != NULL);
+    if (a) {
+        HBRUSH white = CreateSolidBrush(RGB(0xFF, 0xFF, 0xFF));
+        FillRect(to, &all, white);
+        DeleteObject(white);
+        check("animation blended: end", EndBufferedAnimation(a, TRUE) == S_OK);
+        DWORD g = bits[0] & 0xFF;
+        check("animation blended: half of white over black", g >= 0x7F && g <= 0x81);
     }
     // A duration: still a buffer to paint the final state into.
     ap.dwDuration = 200;

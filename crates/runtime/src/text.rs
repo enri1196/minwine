@@ -141,6 +141,12 @@ impl<H: Host> Runtime<H> {
         if options & ETO_GLYPH_INDEX != 0 {
             return Err(NOT_SUPPORTED);
         }
+        // The point and the rectangle are logical (D438).
+        let (x, y) = lock(&self.gdi).to_device(hdc, x, y)?;
+        let rect = match rect {
+            Some(r) => Some(lock(&self.gdi).rect_to_device(hdc, r)?),
+            None => None,
+        };
         let clip = rect.filter(|_| options & ETO_CLIPPED != 0);
         let f = self.rt_frames();
         let mem = &*self.mem;

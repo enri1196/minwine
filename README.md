@@ -156,7 +156,10 @@ exported at Windows' ordinals where Notepad++ and SumatraPDF import them
 by ordinal; `uxtheme.dll` behaves as Windows with visual styles off (no
 theme; DrawThemeParentBackground and buffered painting work, without
 animations) and `dwmapi.dll` as Windows 10 with composition on, its frame
-attributes accepted with no effect (D437); `ole32.dll` adds DoDragDrop
+attributes accepted with no effect (D437); `gdi32.dll` adds the DC
+state, mapping modes, origins and world transforms, clipping, pens and
+shapes, hatch and pattern brushes, alpha blending, palettes and the
+display DC the targets import (D438); `ole32.dll` adds DoDragDrop
 within a thread. Mouse input
 reaches windows with Task 28. Where Wayland does not
 allow what Windows does (absolute toplevel positions, a forced

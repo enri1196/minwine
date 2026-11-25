@@ -2,32 +2,55 @@
 ; ledger's 14 rows, PatBlt (the task text) and CreateRectRgn (GetUpdateRgn's
 ; region), and what SDL's GDI framebuffer and cursors reach: GetDIBits,
 ; CreateBitmap, GetObjectA (the user's call, 2026-11-16). M9 Task 26 (D385)
-; adds fonts and text output, the functions the targets import. Pens, paths
-; and palettes are missing exports.
+; adds fonts and text output, the functions the targets import. D438 adds
+; the DC state, mapping, clipping, pens, shapes, pixels, alpha blending,
+; palettes and the display DC the targets import (and SetPolyFillMode).
+; Paths, metafiles, printing and WGL are missing exports.
 LIBRARY gdi32.dll
 EXPORTS
 BitBlt
+CombineRgn
 CreateBitmap
 CreateCompatibleBitmap
 CreateCompatibleDC
+CreateDCW
 CreateDIBSection
 CreateFontIndirectW
 CreateFontW
+CreateHatchBrush
+CreatePalette
+CreatePatternBrush
+CreatePen
 CreateRectRgn
+CreateRectRgnIndirect
+CreateRoundRectRgn
 CreateSolidBrush
+DPtoLP
 DeleteDC
 DeleteObject
+Ellipse
 EnumFontFamiliesA
 EnumFontFamiliesExW
 EnumFontFamiliesW
+ExcludeClipRect
+ExtCreatePen
+ExtSelectClipRgn
 ExtTextOutA
 ExtTextOutW
+GdiAlphaBlend
 GetBkColor
 GetBkMode
+GetClipBox
+GetClipRgn
+GetDIBColorTable
 GetDIBits
 GetDeviceCaps
+GetDeviceGammaRamp
+GetICMProfileW
 GetObjectA
 GetObjectW
+GetPixel
+GetROP2
 GetStockObject
 GetTextAlign
 GetTextColor
@@ -37,13 +60,42 @@ GetTextExtentPoint32A
 GetTextExtentPoint32W
 GetTextExtentPointW
 GetTextMetricsW
+IntersectClipRect
+LineTo
+MoveToEx
+OffsetWindowOrgEx
 PatBlt
+Polygon
+Polyline
+RealizePalette
+RectVisible
+Rectangle
+RestoreDC
+RoundRect
+SaveDC
+SelectClipRgn
 SelectObject
+SelectPalette
 SetBkColor
 SetBkMode
+SetBrushOrgEx
+SetDCBrushColor
+SetDIBColorTable
+SetDIBits
 SetDIBitsToDevice
+SetDeviceGammaRamp
+SetGraphicsMode
+SetLayout
+SetMapMode
+SetPixel
+SetPolyFillMode
+SetROP2
+SetStretchBltMode
 SetTextAlign
 SetTextColor
+SetViewportOrgEx
+SetWindowOrgEx
+SetWorldTransform
 StretchBlt
 StretchDIBits
 TextOutA

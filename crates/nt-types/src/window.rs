@@ -270,7 +270,91 @@ pub const MOUSE: u32 = 107;
 /// selectors, D436). kernelbase's, not user32's: it gives the thread no
 /// message queue.
 pub const POWER: u32 = 108;
-pub const LAST: u32 = POWER;
+/// `[selector, ...]`: a DC's state, mapping and clipping, regions, pens,
+/// brushes, lines and shapes, pixels, colour tables, alpha blending,
+/// palettes and the display DC ([`gdi_dc`] selectors, D438).
+pub const GDI_DC: u32 = 109;
+pub const LAST: u32 = GDI_DC;
+
+/// [`GDI_DC`] selectors (D438). Coordinates are logical unless named
+/// device; a RECT or POINT is read or written as Windows lays it out.
+/// [`STATE`], [`GET_CLIP`], [`PIXEL`] and [`REALIZE`] set [`OK`] in their
+/// value, so a value of 0 is a failure.
+pub mod gdi_dc {
+    /// Bit 32 of a successful value of the selectors whose answer may be 0.
+    pub const OK: u64 = 1 << 32;
+    /// `[hdc, which, set, value]`: SetROP2 (0), SetStretchBltMode (1),
+    /// SetPolyFillMode (2), SetGraphicsMode (3), SetLayout (4),
+    /// SetDCBrushColor (5), the DC pen colour (6), SetMapMode (7); `set` 1
+    /// changes it. The value is the previous one.
+    pub const STATE: u64 = 0;
+    /// `[hdc, which, x, y, out*]`: SetViewportOrgEx (0), SetWindowOrgEx (1),
+    /// OffsetWindowOrgEx (2), SetBrushOrgEx (3), MoveToEx (4); the previous
+    /// point into the POINT at `out` unless NULL.
+    pub const POINT: u64 = 1;
+    /// `[hdc, points*, count]`: DPtoLP, in place.
+    pub const DP_TO_LP: u64 = 2;
+    /// `[hdc, xform*]`: SetWorldTransform.
+    pub const WORLD: u64 = 3;
+    /// `[hdc]`: SaveDC.
+    pub const SAVE: u64 = 4;
+    /// `[hdc, level, free*]`: RestoreDC; DIB bits to free as GDI_SELECT's.
+    pub const RESTORE: u64 = 5;
+    /// `[dst, src1, src2, mode]`: CombineRgn.
+    pub const COMBINE: u64 = 6;
+    /// `[l, t, r, b, w, h]`: CreateRoundRectRgn.
+    pub const ROUND_RGN: u64 = 7;
+    /// `[hdc, hrgn, mode]`: ExtSelectClipRgn (SelectClipRgn is RGN_COPY).
+    pub const SELECT_CLIP: u64 = 8;
+    /// `[hdc, l, t, r, b, exclude]`: IntersectClipRect (0) or
+    /// ExcludeClipRect (1).
+    pub const CLIP_RECT: u64 = 9;
+    /// `[hdc, rect*]`: GetClipBox.
+    pub const CLIP_BOX: u64 = 10;
+    /// `[hdc, hrgn]`: GetClipRgn (1 or 0).
+    pub const GET_CLIP: u64 = 11;
+    /// `[hdc, l, t, r, b]`: RectVisible.
+    pub const RECT_VISIBLE: u64 = 12;
+    /// `[style, width, color]`: CreatePen.
+    pub const PEN: u64 = 13;
+    /// `[style, width, brush style, brush color, brush hatch, count,
+    /// styles*]`: ExtCreatePen.
+    pub const EXT_PEN: u64 = 14;
+    /// `[style, color]`: CreateHatchBrush.
+    pub const HATCH: u64 = 15;
+    /// `[hbitmap]`: CreatePatternBrush.
+    pub const PATTERN: u64 = 16;
+    /// `[hdc, x, y]`: LineTo.
+    pub const LINE_TO: u64 = 17;
+    /// `[hdc, points*, count, polygon]`: Polyline (0) or Polygon (1).
+    pub const POLY: u64 = 18;
+    /// `[hdc, shape, l, t, r, b, w, h]`: Rectangle (0), RoundRect (1) or
+    /// Ellipse (2).
+    pub const SHAPE: u64 = 19;
+    /// `[hdc, x, y, set, color]`: GetPixel (0) or SetPixel (1); the
+    /// COLORREF.
+    pub const PIXEL: u64 = 20;
+    /// `[hdc, hbitmap, start, lines, bits*, info*, usage]`: SetDIBits.
+    pub const SET_DIBITS: u64 = 21;
+    /// `[hdc, start, count, quads*, set]`: GetDIBColorTable (0) or
+    /// SetDIBColorTable (1); the entries.
+    pub const COLOR_TABLE: u64 = 22;
+    /// `[dst, x, y, w, h, src, sx, sy, sw, sh, blend]`: GdiAlphaBlend.
+    pub const ALPHA: u64 = 23;
+    /// `[logpalette*]`: CreatePalette.
+    pub const PALETTE: u64 = 24;
+    /// `[hdc, hpal]`: SelectPalette; the previous palette.
+    pub const SELECT_PALETTE: u64 = 25;
+    /// `[hdc]`: RealizePalette.
+    pub const REALIZE: u64 = 26;
+    /// `[driver*, device*]`: CreateDCW of the display.
+    pub const DISPLAY_DC: u64 = 27;
+    /// `[hdc, ramp*, set]`: GetDeviceGammaRamp (0) or SetDeviceGammaRamp
+    /// (1).
+    pub const GAMMA: u64 = 28;
+    /// `[hdc, size*, name*]`: GetICMProfileW.
+    pub const ICM: u64 = 29;
+}
 
 /// [`POWER`] selectors (D436).
 pub mod power {

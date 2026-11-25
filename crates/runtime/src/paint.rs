@@ -397,7 +397,7 @@ impl<H: Host> Runtime<H> {
                 };
                 let parsed = Info::read(mem, a[1]).and_then(|info| {
                     let pal = if a[0] != 0 { g.dc_palette(a[0]) } else { None };
-                    dib::section(&info, a[2] as u32, pal)
+                    dib::section(&info, a[2] as u32, pal.as_deref())
                 });
                 let section = match parsed {
                     Ok(s) => s,
@@ -476,6 +476,7 @@ impl<H: Host> Runtime<H> {
                     .map(u64::from)
             })(),
             op::GDI_TEXT => self.text_op(a),
+            op::GDI_DC => self.gdi_dc_op(a),
             op::GDI_GET_DIBITS => {
                 lock(&self.gdi).get_dibits(mem, a[0], a[1], a[2] as u32, a[3] as u32, a[4], a[5]).map(u64::from)
             }

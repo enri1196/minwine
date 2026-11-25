@@ -643,12 +643,15 @@ mod themes {
     const R: Rect = Rect { l: 0, t: 0, r: 30, b: 20 };
 
     #[test]
-    fn the_animation_buffer_covers_the_target_from_the_origin() {
+    fn the_animation_buffer_is_the_target_rectangle() {
         let b = animation_buffer(&args(Some(R), 0)).unwrap();
         assert_eq!((b.format, b.width, b.height, b.animated), (Format::Compatible, 30, 20, false));
         let inner = Rect { l: 5, t: 6, r: 15, b: 16 };
         let b = animation_buffer(&args(Some(inner), 200)).unwrap();
-        assert_eq!((b.width, b.height, b.target, b.animated), (15, 16, inner, true));
+        assert_eq!((b.width, b.height, b.target, b.animated), (10, 10, inner, true));
+        // Left of and above the DC's origin too (D438).
+        let before = Rect { l: -4, t: -2, r: 3, b: 9 };
+        assert_eq!(animation_buffer(&args(Some(before), 0)).map(|b| (b.width, b.height)), Ok((7, 11)));
         for (raw, f) in [(1, Format::Dib), (2, Format::TopDownDib), (3, Format::TopDownMonoDib)] {
             let a = AnimationArgs { format: raw, ..args(Some(R), 0) };
             assert_eq!(animation_buffer(&a).unwrap().format, f);
@@ -664,30 +667,11 @@ mod themes {
         assert_eq!(animation_buffer(&a), Err(Refusal::BadArgument));
         let a = AnimationArgs { format: 4, ..args(Some(R), 0) };
         assert_eq!(animation_buffer(&a), Err(Refusal::BadArgument));
-        let a = AnimationArgs { paint: Some((16, 0, 0)), ..args(Some(R), 0) };
+        let a = AnimationArgs { paint: Some(16), ..args(Some(R), 0) };
         assert_eq!(animation_buffer(&a), Err(Refusal::BadArgument));
-        let a = AnimationArgs { paint: Some((PAINT_PARAMS_SIZE, 0, 0)), ..args(Some(R), 0) };
+        let a = AnimationArgs { paint: Some(PAINT_PARAMS_SIZE), ..args(Some(R), 0) };
         assert!(animation_buffer(&a).is_ok());
-        let a = AnimationArgs { paint: Some((PAINT_PARAMS_SIZE, 0, 0x1000)), ..args(Some(R), 0) };
-        assert_eq!(animation_buffer(&a), Err(Refusal::Unsupported));
-        let a = AnimationArgs { paint: Some((PAINT_PARAMS_SIZE, 0x1000, 0)), ..args(Some(R), 0) };
-        assert_eq!(animation_buffer(&a), Err(Refusal::Unsupported));
         assert_eq!(animation_buffer(&args(Some(Rect { l: 3, t: 0, r: 3, b: 9 }), 0)), Err(Refusal::Empty));
-        assert_eq!(animation_buffer(&args(Some(Rect { l: -1, t: 0, r: 3, b: 9 }), 0)), Err(Refusal::BeforeOrigin));
-    }
-
-    #[test]
-    fn the_parent_paints_the_part_at_its_own_coordinates() {
-        // The child at (10, 20) in its parent.
-        let (c, p) = parent_area(R, 10, 20).unwrap();
-        assert_eq!((c, p), (R, Rect { l: 10, t: 20, r: 40, b: 40 }));
-        let inner = Rect { l: 5, t: 5, r: 15, b: 15 };
-        assert_eq!(parent_area(inner, 10, 20).unwrap().1, Rect { l: 15, t: 25, r: 25, b: 35 });
-        // A child partly left of and above the parent's client area.
-        let (c, p) = parent_area(R, -10, -5).unwrap();
-        assert_eq!((c, p), (Rect { l: 10, t: 5, r: 30, b: 20 }, Rect { l: 0, t: 0, r: 20, b: 15 }));
-        assert_eq!(parent_area(R, -30, 0), None);
-        assert_eq!(parent_area(Rect { l: 4, t: 4, r: 4, b: 9 }, 0, 0), None);
     }
 }
 

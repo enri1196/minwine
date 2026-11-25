@@ -1,10 +1,8 @@
 //! uxtheme with visual styles off (D437): the checks of the buffered
-//! animation and the area DrawThemeParentBackground has the parent paint.
-//!
-//! minwine has no GDI coordinate transforms yet (no SetViewportOrgEx), so
-//! a buffer whose DC must use the target's coordinates covers the target's
-//! coordinates from the DC's origin, and the parent paints into a buffer in
-//! its own client coordinates from its origin.
+//! animation. Since D438 a buffer is the target rectangle's size and its DC
+//! uses the target's coordinates through its viewport origin, and
+//! DrawThemeParentBackground has the parent paint straight into the
+//! child's DC with its origin moved, so nothing here computes areas.
 
 /// `sizeof(BP_ANIMATIONPARAMS)`: cbSize, dwFlags, style, dwDuration.
 pub const ANIMATION_PARAMS_SIZE: u32 = 16;
@@ -69,14 +67,6 @@ pub enum Refusal {
     BadArgument,
     /// An empty target rectangle.
     Empty,
-    /// The target rectangle reaches left of or above the DC's origin:
-    /// without DC origins the buffer cannot use the target's coordinates
-    /// there.
-    BeforeOrigin,
-    /// BP_PAINTPARAMS asks for a blend function or an excluded rectangle,
-    /// which the final copy cannot apply (no AlphaBlend, no clipping
-    /// regions yet).
-    Unsupported,
 }
 
 /// What the caller read of BeginBufferedAnimation's arguments.
@@ -84,17 +74,17 @@ pub enum Refusal {
 pub struct AnimationArgs {
     pub target: Option<Rect>,
     pub format: u32,
-    /// `cbSize`, `prcExclude` and `pBlendFunction` of BP_PAINTPARAMS when
-    /// one is passed.
-    pub paint: Option<(u32, u64, u64)>,
+    /// `cbSize` of BP_PAINTPARAMS when one is passed (its excluded
+    /// rectangle and blend function are the caller's to keep).
+    pub paint: Option<u32>,
     /// `cbSize` and `dwDuration` of BP_ANIMATIONPARAMS when one is passed.
     pub animation: Option<(u32, u32)>,
 }
 
-/// The buffer BeginBufferedAnimation makes: its format and its size,
-/// which covers the target's coordinates from the DC's origin to the
-/// target rectangle's right and bottom; and whether an animation was asked
-/// (a nonzero duration), which minwine does not play: the final state is
+/// The buffer BeginBufferedAnimation makes: its format and its size, the
+/// target rectangle's (its DC's viewport origin puts the rectangle's
+/// top-left at the buffer's, D438); and whether an animation was asked (a
+/// nonzero duration), which minwine does not play: the final state is
 /// drawn at once, as with a zero duration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnimationBuffer {
@@ -112,35 +102,11 @@ pub fn animation_buffer(a: &AnimationArgs) -> Result<AnimationBuffer, Refusal> {
         return Err(Refusal::BadArgument);
     }
     let format = Format::from_raw(a.format).ok_or(Refusal::BadArgument)?;
-    if let Some((size, exclude, blend)) = a.paint {
-        if size != PAINT_PARAMS_SIZE {
-            return Err(Refusal::BadArgument);
-        }
-        if exclude != 0 || blend != 0 {
-            return Err(Refusal::Unsupported);
-        }
+    if a.paint.is_some_and(|size| size != PAINT_PARAMS_SIZE) {
+        return Err(Refusal::BadArgument);
     }
     if target.is_empty() {
         return Err(Refusal::Empty);
     }
-    if target.l < 0 || target.t < 0 {
-        return Err(Refusal::BeforeOrigin);
-    }
-    Ok(AnimationBuffer { format, width: target.r, height: target.b, target, animated: duration != 0 })
-}
-
-/// DrawThemeParentBackground's copy: `area` is the part of the child to
-/// draw, in the child's client coordinates (the argument, or the client
-/// rectangle), and (`ox`, `oy`) the child's client origin in the parent's
-/// client coordinates. The parent paints into a buffer in its own
-/// coordinates from its origin, so only the part of `area` at parent
-/// coordinates of 0 and more is drawn. Returns that part in the child's
-/// coordinates and in the parent's, or `None` when nothing is left.
-pub fn parent_area(area: Rect, ox: i32, oy: i32) -> Option<(Rect, Rect)> {
-    let child = Rect { l: area.l.max(-ox), t: area.t.max(-oy), r: area.r, b: area.b };
-    if child.is_empty() {
-        return None;
-    }
-    let parent = Rect { l: child.l + ox, t: child.t + oy, r: child.r + ox, b: child.b + oy };
-    Some((child, parent))
+    Ok(AnimationBuffer { format, width: target.width(), height: target.height(), target, animated: duration != 0 })
 }

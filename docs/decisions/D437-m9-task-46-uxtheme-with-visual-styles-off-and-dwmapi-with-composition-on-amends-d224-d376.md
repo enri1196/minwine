@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-25
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D438
 - **Superseded by:** —
 
 minwine now has a `uxtheme.dll` and a `dwmapi.dll` guest DLL that export

@@ -30,8 +30,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `gdi32.dll` over the host's object table (`crates/gdi`), user32's
   BeginPaint/EndPaint, update regions, window DCs and FillRect, and real
   pixels on screen: each window's frame is presented by the original-main
-  SDL owner through SDL's window framebuffer. Text, fonts, pens and palettes
-  are not in the subset.
+  SDL owner through SDL's window framebuffer. Text and fonts came with
+  D385, pens, shapes, clipping, mapping and palettes with D438.
 - DPI, monitors, display modes and window geometry (M9 Task 25, D339 to
   D343): DPI awareness from manifests and setters, the metrics and frames
   Windows reports at every DPI (`crates/display`), monitors as a virtual
@@ -136,6 +136,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   dwmapi with composition on (DwmSetWindowAttribute validates 10.0.19045's
   attributes, which have no effect under the compositor's frames and log
   D376 restriction lines; DwmGetColorizationColor's default accent).
+- gdi32's DC state, mapping, clipping, pens, shapes, palettes and the
+  display DC, the functions the targets import (M9 Task 46, D438): SaveDC
+  and RestoreDC, ROP2, stretch, fill and graphics modes, origins, map modes
+  and the world transform (every drawing call, FillRect and text included,
+  maps through them), clip regions met with the window's and BeginPaint's,
+  cosmetic and wide pens, Rectangle, RoundRect, Ellipse, Polygon and
+  Polyline, hatch and pattern brushes, GetPixel and SetPixel, SetDIBits,
+  DIB colour tables, GdiAlphaBlend, palettes on a true-colour display, and
+  CreateDCW of the display with an identity gamma ramp (SetDeviceGammaRamp
+  fails: restriction `display-gamma`) and the sRGB profile. LAYOUT_RTL is
+  not mirrored.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

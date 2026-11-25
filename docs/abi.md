@@ -2737,16 +2737,77 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
 - **No theme handles.** OpenThemeData always answers NULL, so every
   HTHEME a program passes is E_HANDLE.
 - **Animation buffers** are slots of a 64-entry table in the DLL: a memory
-  DC with the buffer's bitmap selected, covering the target's coordinates
-  from the DC's origin. A handle is `(serial << 8) | (slot + 1)`.
-- **DrawThemeParentBackground** sends the parent a memory DC of its own
-  (a compatible bitmap in the parent's client coordinates, starting as a
-  copy of the child's pixels) and copies it back to the child's DC.
+  DC with the buffer's bitmap selected, the target rectangle's size, its
+  viewport origin putting the rectangle's top-left at the buffer's (D438).
+  The slot keeps BP_PAINTPARAMS' excluded rectangle and blend function for
+  the final copy. A handle is `(serial << 8) | (slot + 1)`.
+- **DrawThemeParentBackground** (D438) hands the parent the child's own
+  DC: SaveDC, IntersectClipRect to the rectangle, OffsetWindowOrgEx by the
+  child's place in the parent, the two messages, RestoreDC. Since D438
+  uxtheme also imports SaveDC, RestoreDC, IntersectClipRect,
+  ExcludeClipRect, OffsetWindowOrgEx, SetViewportOrgEx and GdiAlphaBlend
+  from gdi32.
 - `dwmapi.dll` is a guest DLL at `0x3FF8_1400_0000`. It imports user32's
   IsWindow only and adds no bridge operation. It keeps no per-window
   state.
 - **Diagnostics** go through `MinwineLog`: uxtheme writes one line the
   first time an animation is asked for, and the first time it refuses a
-  buffer for want of DC origins, blending or a free slot; dwmapi writes D376 `restriction` lines (`dwm-frame-rendering`,
+  buffer for want of a free slot; dwmapi writes D376 `restriction` lines (`dwm-frame-rendering`,
   `dwm-transitions`, `dwm-taskbar-preview`, `dwm-frame-extend`) once per
   process and row, and one line per unimplemented attribute.
+
+## M9 gdi32 DC state, shapes, palettes and the display DC (D438)
+
+M9 Task 46 appends operation **109** (`nt_types::window::GDI_DC`,
+`[selector, ...]`, selectors in `nt_types::window::gdi_dc`). Coordinates
+are logical unless named device; RECT, POINT, XFORM, LOGPALETTE and
+RGBQUAD are Windows' layouts. The selectors STATE, GET_CLIP, PIXEL and
+REALIZE set `gdi_dc::OK` (bit 32) in a successful value, so a value of 0 is
+a failure; the others answer 0 for a failure as every bridge call does.
+
+- 0 STATE `[hdc, which, set, value]`: SetROP2 (0), SetStretchBltMode (1),
+  SetPolyFillMode (2), SetGraphicsMode (3), SetLayout (4), SetDCBrushColor
+  (5), the DC pen colour (6), SetMapMode (7); `set` 1 changes it; the
+  previous value. LAYOUT_RTL is kept but drawing is not mirrored
+  (restriction line `gdi-rtl-layout`).
+- 1 POINT `[hdc, which, x, y, out*]`: SetViewportOrgEx (0, device units),
+  SetWindowOrgEx (1), OffsetWindowOrgEx (2), SetBrushOrgEx (3, device
+  units), MoveToEx (4); the previous point into `out` unless NULL.
+- 2 DP_TO_LP `[hdc, points*, count]` (in place); 3 WORLD `[hdc, xform*]`.
+- 4 SAVE `[hdc]`; 5 RESTORE `[hdc, level, free*]` (DIB bits to free, as
+  GDI_SELECT's).
+- 6 COMBINE `[dst, src1, src2, mode]`; 7 ROUND_RGN `[l, t, r, b, w, h]`.
+- 8 SELECT_CLIP `[hdc, hrgn, mode]` (SelectClipRgn is RGN_COPY); 9
+  CLIP_RECT `[hdc, l, t, r, b, exclude]`; 10 CLIP_BOX `[hdc, rect*]`; 11
+  GET_CLIP `[hdc, hrgn]`; 12 RECT_VISIBLE `[hdc, l, t, r, b]`.
+- 13 PEN `[style, width, color]`; 14 EXT_PEN `[style, width, brush style,
+  brush color, brush hatch, count, styles*]` (gdi32 reads the LOGBRUSH);
+  15 HATCH `[style, color]`; 16 PATTERN `[hbitmap]`.
+- 17 LINE_TO `[hdc, x, y]`; 18 POLY `[hdc, points*, count, polygon]`; 19
+  SHAPE `[hdc, shape, l, t, r, b, w, h]`: Rectangle (0), RoundRect (1),
+  Ellipse (2).
+- 20 PIXEL `[hdc, x, y, set, color]`: GetPixel (0) or SetPixel (1); the
+  COLORREF.
+- 21 SET_DIBITS `[hdc, hbitmap, start, lines, bits*, info*, usage]`; 22
+  COLOR_TABLE `[hdc, start, count, quads*, set]` (at most 256 entries).
+- 23 ALPHA `[dst, x, y, w, h, src, sx, sy, sw, sh, blend]` (the
+  BLENDFUNCTION's four bytes).
+- 24 PALETTE `[logpalette*]`; 25 SELECT_PALETTE `[hdc, hpal]`; 26 REALIZE
+  `[hdc]`.
+- 27 DISPLAY_DC `[driver*, device*]` (UTF-16, at most 260 units): a DC of
+  the display for "DISPLAY" or a monitor's `\\.\DISPLAYn`; anything else is
+  ERROR_INVALID_PRINTER_NAME (1801).
+- 28 GAMMA `[hdc, ramp*, set]`: GetDeviceGammaRamp (0) writes the 1536-byte
+  identity ramp; SetDeviceGammaRamp (1) fails with restriction line
+  `display-gamma`.
+- 29 ICM `[hdc, size*, name*]`: GetICMProfileW.
+- Another selector is ERROR_INVALID_PARAMETER (87).
+
+gdi32 exports, besides the targets' 49 imports of these functions,
+SetPolyFillMode. Every drawing operation (PatBlt, FillRect, BitBlt,
+StretchBlt, SetDIBitsToDevice, StretchDIBits, ExtTextOut, the new shapes)
+maps its logical coordinates to the DC's device coordinates first; the
+`gdi` crate has the mapping (`xform`), the rasterizer (`raster`) and the
+operations (`objects::dc`, `objects::shapes`). A new object type, the
+extended pen, has type byte 0x50 in its handle (Windows' number).
+

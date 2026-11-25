@@ -17,7 +17,7 @@
 //!   property sheet page sizes (D398);
 //! - [`icons`]: LoadIconWithScaleDown's choice of an icon image (D434);
 //! - [`theme`]: uxtheme with visual styles off: the buffered animation's
-//!   checks and DrawThemeParentBackground's area (D437);
+//!   checks (D437, D438);
 //! - [`dwm`]: dwmapi's window attributes and colorization colour (D437).
 
 #![no_std]

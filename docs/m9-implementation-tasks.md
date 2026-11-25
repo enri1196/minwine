@@ -3089,6 +3089,14 @@ visual styles off and dwmapi with composition on, the 16 and 3 functions
 Notepad++ and SumatraPDF import; both DLLs tracked as `later`, their
 imports Task 46's rows. Left: a native run behind the self-checking cases
 `ux_selfcheck` and `dwm_attrs`.
+Then gdi32's DC state, mapping, clipping, pens, shapes, brushes, pixels,
+colour tables, alpha blending, palettes and display DC (D438), the 49
+functions D335 left out that the four targets import, and
+SetPolyFillMode; every drawing call maps logical coordinates and meets the
+DC's clip, and uxtheme's parent background and buffered animation use DC
+origins (amends D437). WGL, printing and four text functions stay with
+their owners. Left: a native run behind `gdi_draw_selfcheck` and
+`gdi_display`.
 
 ### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
 

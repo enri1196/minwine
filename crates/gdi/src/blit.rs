@@ -10,6 +10,7 @@ use crate::format::{Bits, Fault, Layout, Pixel, dither_mono, read_row, write_row
 use crate::rect::Rect;
 use crate::rop;
 use crate::stretch;
+use std::sync::Arc;
 
 /// A bitmap to draw on.
 pub struct Surface<'a> {
@@ -37,11 +38,50 @@ impl std::fmt::Debug for Source<'_> {
     }
 }
 
-/// The brush a DC has: a solid colour (RGB), or the null brush.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a drawing operation paints with: the null brush, a solid colour
+/// (RGB, dithered on a monochrome bitmap), a pen's colour (the nearest
+/// colour, never dithered: D438), or a pattern (a hatch or bitmap brush,
+/// D438) repeating from an origin in surface coordinates.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Brush {
     Null,
     Solid(u32),
+    Pen(u32),
+    Pattern(Arc<Pattern>, (i32, i32)),
+}
+
+impl Brush {
+    /// The same brush on a surface whose coordinates are the DC's moved by
+    /// (`dx`, `dy`): a pattern keeps its place on the DC.
+    pub fn moved(&self, dx: i32, dy: i32) -> Brush {
+        match self {
+            Brush::Pattern(p, (x, y)) => Brush::Pattern(p.clone(), (x.saturating_add(dx), y.saturating_add(dy))),
+            b => b.clone(),
+        }
+    }
+}
+
+/// A brush's pattern: `width` by `height` RGB cells, row by row; `None`
+/// leaves the pixel alone (a hatch's background in TRANSPARENT mode).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pattern {
+    pub width: u32,
+    pub height: u32,
+    pub cells: Vec<Option<u32>>,
+}
+
+/// SetStretchBltMode's modes: how the source pixels a shrunk destination
+/// pixel covers combine (Learn, SetStretchBltMode).
+pub mod stretch_mode {
+    /// AND of the pixels (the default).
+    pub const BLACKONWHITE: u8 = 1;
+    /// OR of the pixels.
+    pub const WHITEONBLACK: u8 = 2;
+    /// One of them, the others deleted.
+    pub const COLORONCOLOR: u8 = 3;
+    /// Their average (D438: a box filter, Windows' halftone pattern is not
+    /// reproduced).
+    pub const HALFTONE: u8 = 4;
 }
 
 /// Which source pixels each destination pixel takes: for destination
@@ -52,6 +92,8 @@ pub struct Plan {
     pub dest: Rect,
     pub cols: Vec<Vec<i32>>,
     pub rows: Vec<Vec<i32>>,
+    /// How a group of source pixels combines ([`stretch_mode`]).
+    pub mode: u8,
 }
 
 impl Plan {
@@ -67,7 +109,14 @@ impl Plan {
             dest: Rect::new(x, y, x.saturating_add(w), y.saturating_add(h)),
             cols: (0..w).map(|i| vec![sx.saturating_add(i)]).collect(),
             rows: (0..h).map(|i| vec![sy.saturating_add(i)]).collect(),
+            mode: stretch_mode::BLACKONWHITE,
         }
+    }
+
+    /// The same plan with stretch mode `mode`.
+    pub fn with_mode(mut self, mode: u8) -> Plan {
+        self.mode = mode;
+        self
     }
 
     /// StretchBlt (`one_pixel_rule`) and StretchDIBits: a negative extent
@@ -85,14 +134,14 @@ impl Plan {
     #[allow(clippy::too_many_arguments)]
     pub fn stretch(x: i32, y: i32, w: i32, h: i32, sx: i32, sy: i32, sw: i32, sh: i32, one_pixel_rule: bool) -> Plan {
         if w == 0 || h == 0 || sw == 0 || sh == 0 {
-            return Plan { dest: Rect::new(x, y, x, y), cols: Vec::new(), rows: Vec::new() };
+            return Plan { dest: Rect::new(x, y, x, y), cols: Vec::new(), rows: Vec::new(), mode: 1 };
         }
         // The width shrinking by more than one pixel (the ANDing path)
         // turns the vertical rule off.
         let shrinks_x = w.unsigned_abs() + 1 < sw.unsigned_abs();
         let (dx, dw, cols) = axis_plan(x, w, sx, sw, one_pixel_rule);
         let (dy, dh, rows) = axis_plan(y, h, sy, sh, one_pixel_rule && !shrinks_x);
-        Plan { dest: Rect::new(dx, dy, dx.saturating_add(dw), dy.saturating_add(dh)), cols, rows }
+        Plan { dest: Rect::new(dx, dy, dx.saturating_add(dw), dy.saturating_add(dh)), cols, rows, mode: 1 }
     }
 
     /// The same plan reading a source moved by (`dx`, `dy`): a window DC's
@@ -100,7 +149,7 @@ impl Plan {
     pub fn source_moved(&self, dx: i32, dy: i32) -> Plan {
         let shift =
             |v: &Vec<Vec<i32>>, d: i32| v.iter().map(|g| g.iter().map(|c| c.saturating_add(d)).collect()).collect();
-        Plan { dest: self.dest, cols: shift(&self.cols, dx), rows: shift(&self.rows, dy) }
+        Plan { dest: self.dest, cols: shift(&self.cols, dx), rows: shift(&self.rows, dy), mode: self.mode }
     }
 }
 
@@ -178,17 +227,36 @@ pub fn gather(plan: &Plan, src: &Source, dst: &Pixel, area: Rect) -> Result<Gath
         }
         for (i, cg) in cols.iter().enumerate() {
             let mut acc: Option<u32> = None;
+            // HALFTONE: channel sums and the count.
+            let mut sum = [0u64; 4];
             for &r in rg {
                 let Some(row) = cache.get(&r) else { continue };
                 for &c in cg {
                     if c >= sb.left && c < sb.right {
                         let v = row[(c - cmin) as usize];
-                        acc = Some(acc.map_or(v, |a| a & v));
+                        acc = Some(match (acc, plan.mode) {
+                            (None, _) => v,
+                            (Some(a), stretch_mode::WHITEONBLACK) => a | v,
+                            (Some(a), stretch_mode::COLORONCOLOR | stretch_mode::HALFTONE) => a,
+                            (Some(a), _) => a & v,
+                        });
+                        if plan.mode == stretch_mode::HALFTONE {
+                            let rgb = src.pixel.decode(v);
+                            sum[0] += u64::from(rgb >> 16 & 0xFF);
+                            sum[1] += u64::from(rgb >> 8 & 0xFF);
+                            sum[2] += u64::from(rgb & 0xFF);
+                            sum[3] += 1;
+                        }
                     }
                 }
             }
             let k = j * w + i;
             match acc {
+                Some(_) if plan.mode == stretch_mode::HALFTONE && sum[3] > 1 => {
+                    let n = sum[3];
+                    let ch = |s: u64| ((s + n / 2) / n) as u32;
+                    vals[k] = dst.encode(ch(sum[0]) << 16 | ch(sum[1]) << 8 | ch(sum[2]));
+                }
                 Some(v) => vals[k] = convert(src.pixel, dst, v),
                 None => {
                     present[k] = false;
@@ -200,16 +268,26 @@ pub fn gather(plan: &Plan, src: &Source, dst: &Pixel, area: Rect) -> Result<Gath
     Ok(Gathered { area, vals, present: (!all).then_some(present) })
 }
 
-/// The raw brush value at device `(x, y)` in `pixel`'s format: a solid
-/// brush on a monochrome bitmap is dithered (run r2, mono-dither-*).
-pub fn brush_raw(pixel: &Pixel, brush: Brush, x: i32, y: i32) -> u32 {
-    match brush {
+/// The raw brush value at surface `(x, y)` in `pixel`'s format: a solid
+/// brush on a monochrome bitmap is dithered (run r2, mono-dither-*);
+/// `None` where a pattern leaves the pixel alone.
+pub fn brush_raw(pixel: &Pixel, brush: &Brush, x: i32, y: i32) -> Option<u32> {
+    Some(match brush {
         Brush::Null => 0,
         Brush::Solid(rgb) => match pixel {
-            Pixel::Mono => dither_mono(rgb, x, y),
-            p => p.encode(rgb),
+            Pixel::Mono => dither_mono(*rgb, x, y),
+            p => p.encode(*rgb),
         },
-    }
+        Brush::Pen(rgb) => pixel.encode(*rgb),
+        Brush::Pattern(p, (ox, oy)) => {
+            if p.width == 0 || p.height == 0 {
+                return None;
+            }
+            let px = (i64::from(x) - i64::from(*ox)).rem_euclid(i64::from(p.width)) as usize;
+            let py = (i64::from(y) - i64::from(*oy)).rem_euclid(i64::from(p.height)) as usize;
+            pixel.encode(p.cells[py * p.width as usize + px]?)
+        }
+    })
 }
 
 /// Apply `rop` over `area` ∩ each clip rectangle, with the gathered source
@@ -220,12 +298,14 @@ pub fn apply(
     area: Rect,
     clip: &[Rect],
     r: u8,
-    brush: Brush,
+    brush: &Brush,
     src: Option<&Gathered>,
 ) -> Result<Rect, Fault> {
-    if rop::uses_pattern(r) && brush == Brush::Null {
+    if rop::uses_pattern(r) && *brush == Brush::Null {
         return Ok(Rect::default());
     }
+    let pattern = rop::uses_pattern(r);
+    let gaps = pattern && matches!(brush, Brush::Pattern(p, _) if p.cells.iter().any(Option::is_none));
     let bounds = dst.layout.bounds();
     let bpp = dst.pixel.bpp();
     let mask = dst.pixel.raw_mask();
@@ -242,7 +322,7 @@ pub fn apply(
         changed = changed.union(&part);
         let (x0, x1) = (part.left as u32, part.right as u32);
         for y in part.top..part.bottom {
-            let d = if rop::uses_destination(r) || src.is_some_and(|g| g.present.is_some()) {
+            let d = if rop::uses_destination(r) || gaps || src.is_some_and(|g| g.present.is_some()) {
                 read_row(dst.bits, &dst.layout, bpp, y as u32, x0, x1)?
             } else {
                 vec![0; (x1 - x0) as usize]
@@ -260,7 +340,14 @@ pub fn apply(
                     }
                     None => 0,
                 };
-                let p = brush_raw(dst.pixel, brush, x, y);
+                let p = if pattern {
+                    match brush_raw(dst.pixel, brush, x, y) {
+                        Some(p) => p,
+                        None => continue,
+                    }
+                } else {
+                    0
+                };
                 *o = rop::apply(r, p, s, d[i]) & mask;
             }
             write_row(dst.bits, &dst.layout, bpp, y as u32, x0, &out)?;
@@ -330,6 +417,60 @@ pub fn blend(dst: &mut Surface, cov: &Coverage, clip: &[Rect], rgb: u32) -> Resu
         }
         if touched {
             changed = changed.union(&part);
+        }
+    }
+    Ok(changed)
+}
+
+/// GdiAlphaBlend's blend (D438), Learn's formulas on 8-bit channels: with
+/// constant alpha only (`per_pixel` false) each channel, alpha included,
+/// moves from the destination toward the source by `sca`/255; with
+/// per-pixel alpha (AC_SRC_ALPHA, premultiplied source) the source scaled
+/// by `sca`/255 is added to the destination scaled by one less the scaled
+/// source alpha. `src` holds 32-bit ARGB values over its area. A
+/// destination without an alpha channel blends its colour only.
+pub fn alpha_blend(
+    dst: &mut Surface,
+    area: Rect,
+    clip: &[Rect],
+    src: &Gathered,
+    sca: u32,
+    per_pixel: bool,
+) -> Result<Rect, Fault> {
+    let bounds = dst.layout.bounds();
+    let bpp = dst.pixel.bpp();
+    let argb = *dst.pixel == Pixel::Rgb32;
+    let mut changed = Rect::default();
+    let div = |v: u32| (v + 127) / 255;
+    for c in clip {
+        let part = area.intersect(c).intersect(&bounds).intersect(&src.area);
+        if part.is_empty() {
+            continue;
+        }
+        changed = changed.union(&part);
+        let (x0, x1) = (part.left as u32, part.right as u32);
+        for y in part.top..part.bottom {
+            let mut row = read_row(dst.bits, &dst.layout, bpp, y as u32, x0, x1)?;
+            for (i, v) in row.iter_mut().enumerate() {
+                let x = part.left + i as i32;
+                let k = ((y - src.area.top) * src.area.width() + (x - src.area.left)) as usize;
+                if src.present.as_ref().is_some_and(|p| !p[k]) {
+                    continue;
+                }
+                let s = src.vals[k];
+                let d = if argb { *v } else { dst.pixel.decode(*v) };
+                let ch = |w: u32, sh: u32| (w >> sh) & 0xFF;
+                let mut out = 0u32;
+                let sa = if per_pixel { div(ch(s, 24) * sca) } else { 0 };
+                for sh in [0, 8, 16, 24] {
+                    let (sc, dc) = (ch(s, sh), ch(d, sh));
+                    let o =
+                        if per_pixel { div(sc * sca) + div(dc * (255 - sa)) } else { div(sc * sca + dc * (255 - sca)) };
+                    out |= o.min(255) << sh;
+                }
+                *v = if argb { out } else { dst.pixel.encode(out & 0xFFFFFF) };
+            }
+            write_row(dst.bits, &dst.layout, bpp, y as u32, x0, &row)?;
         }
     }
     Ok(changed)

@@ -51,4 +51,11 @@ imports! { "minwine_gdi32", raw_gdi32;
     fn DeleteObject(object: u64) -> u32;
     fn SelectObject(hdc: u64, object: u64) -> u64;
     fn BitBlt(dst: u64, x: i32, y: i32, cx: i32, cy: i32, src: u64, sx: i32, sy: i32, rop: u32) -> u32;
+    fn GdiAlphaBlend(dst: u64, x: i32, y: i32, cx: i32, cy: i32, src: u64, sx: i32, sy: i32, sw: i32, sh: i32, blend: u32) -> u32;
+    fn SaveDC(hdc: u64) -> i32;
+    fn RestoreDC(hdc: u64, level: i32) -> u32;
+    fn IntersectClipRect(hdc: u64, l: i32, t: i32, r: i32, b: i32) -> i32;
+    fn ExcludeClipRect(hdc: u64, l: i32, t: i32, r: i32, b: i32) -> i32;
+    fn OffsetWindowOrgEx(hdc: u64, x: i32, y: i32, old: u64) -> u32;
+    fn SetViewportOrgEx(hdc: u64, x: i32, y: i32, old: u64) -> u32;
 }

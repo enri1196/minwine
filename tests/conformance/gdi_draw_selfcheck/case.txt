@@ -1,0 +1,19 @@
+# gdi32's shapes, wide pens, hatches and blending (D438), self-checking
+# (tests/guest-progs/gdi_draw.c in its selfcheck mode): Windows' rules
+# where Wine 11.22 differs or the pixels are not documented. Ellipse and
+# RoundRect fill their bounding rectangle less the right and bottom edges,
+# symmetric (Learn, Ellipse; SetGraphicsMode), with NULL pens and brushes;
+# GM_ADVANCED keeps those edges; wide CreatePen pens are centred with
+# round ends, PS_INSIDEFRAME keeps inside, flat and square ends
+# (ExtCreatePen); hatches repeat every 8 pixels with the background mode
+# (CreateHatchBrush, SetBkMode); CreateRoundRectRgn's box; a quarter-turn
+# world transform; GM_COMPATIBLE refused under a transform (Learn; Wine
+# allows it); MM_LOMETRIC's upward y; GetPixel's CLR_INVALID outside the
+# clip and SetPixel's -1 (Learn; Wine ignores the clip and answers 0);
+# DIB_PAL_COLORS through the selected palette (Learn; Wine reads another
+# entry); SetStretchBltMode's four modes; GdiAlphaBlend's formulas
+# (BLENDFUNCTION) within one unit. No goldens; no native run yet.
+exe = gdi_draw.exe
+arg = selfcheck
+since = M9
+oracle = no

@@ -6,16 +6,16 @@
 //! functions that take one refuse every handle with E_HANDLE, SetWindowTheme
 //! and EnableThemeDialogTexture change nothing that can be seen, and the
 //! functions that work without a theme on Windows work here:
-//! DrawThemeParentBackground has the parent paint through WM_ERASEBKGND and
-//! WM_PRINTCLIENT, and the buffered animation gives a buffer whose final
-//! state is drawn at once (no cross-fade is played). The checks are
-//! `controls::theme`'s.
+//! DrawThemeParentBackground has the parent paint into the child's DC through
+//! WM_ERASEBKGND and WM_PRINTCLIENT, and the buffered animation gives a
+//! buffer whose final state is drawn at once (no cross-fade is played). The
+//! checks are `controls::theme`'s; DC origins came with D438.
 #![no_std]
 #![allow(non_snake_case)]
 
 mod imports;
 
-use controls::theme::{self as th, AnimationArgs, Format, Rect, Refusal};
+use controls::theme::{self as th, AnimationArgs, Format, Rect};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use guest_common::ptr;
 use imports as im;
@@ -26,7 +26,6 @@ guest_common::dll_entry!();
 const S_OK: u32 = 0;
 const E_HANDLE: u32 = 0x8007_0006;
 const E_INVALIDARG: u32 = 0x8007_0057;
-const E_OUTOFMEMORY: u32 = 0x8007_000E;
 const E_POINTER: u32 = 0x8000_4003;
 /// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`: no class of the list matches.
 const E_PROP_ID_UNSUPPORTED: u32 = 0x8007_0490;
@@ -198,15 +197,13 @@ pub extern "system" fn EnableThemeDialogTexture(hwnd: u64, _flags: u32) -> u32 {
 // ------------------------------------------------------------ the parent's background
 
 /// `HRESULT DrawThemeParentBackground(HWND, HDC, const RECT *)`: the
-/// parent paints the part of itself the child covers, the rectangle (child
-/// client coordinates) or the child's client area, through WM_ERASEBKGND
-/// then WM_PRINTCLIENT(PRF_CLIENT), and that lands in the child's DC at the
-/// child's place. Windows hands the parent the child's DC with its origin
-/// moved; minwine has no DC origins yet, so the parent paints into a
-/// buffer in its own coordinates, which starts as a copy of the child's
-/// pixels (so what the parent leaves alone stays), and the buffer is copied
-/// back (D437). A window that is not a child, or has no parent, is S_OK
-/// with nothing sent (Wine 11.22 the same).
+/// parent paints the part of itself the child covers through WM_ERASEBKGND
+/// then WM_PRINTCLIENT(PRF_CLIENT), handed the child's own DC with its
+/// origin moved to the parent's client origin and its clip narrowed to the
+/// rectangle (child client coordinates) when one is given; the DC's state
+/// is saved and restored around it (D437, D438). A window that is not a
+/// child, or has no parent, is S_OK with nothing sent (Wine 11.22 the
+/// same).
 #[unsafe(no_mangle)]
 pub extern "system" fn DrawThemeParentBackground(hwnd: u64, hdc: u64, prc: u64) -> u32 {
     if im::GetWindowLongW(hwnd, GWL_STYLE) & WS_CHILD == 0 {
@@ -219,35 +216,21 @@ pub extern "system" fn DrawThemeParentBackground(hwnd: u64, hdc: u64, prc: u64) 
     if hdc == 0 {
         return E_INVALIDARG;
     }
-    let area = if prc != 0 {
-        read_rect(prc)
-    } else {
-        let mut r = [0i32; 4];
-        im::GetClientRect(hwnd, ptr::addr_of(&mut r));
-        Rect { l: r[0], t: r[1], r: r[2], b: r[3] }
-    };
     let mut origin = [0i32; 2];
     im::MapWindowPoints(hwnd, parent, ptr::addr_of(&mut origin), 1);
-    let Some((c, p)) = th::parent_area(area, origin[0], origin[1]) else {
-        return S_OK;
-    };
-    let mem = im::CreateCompatibleDC(hdc);
-    let bmp = if mem != 0 { im::CreateCompatibleBitmap(hdc, p.r, p.b) } else { 0 };
-    if bmp == 0 {
-        if mem != 0 {
-            im::DeleteDC(mem);
-        }
-        return E_OUTOFMEMORY;
+    let saved = im::SaveDC(hdc);
+    if saved == 0 {
+        return E_INVALIDARG;
     }
-    let old = im::SelectObject(mem, bmp);
-    let (w, h) = (c.width(), c.height());
-    im::BitBlt(mem, p.l, p.t, w, h, hdc, c.l, c.t, SRCCOPY);
-    im::SendMessageW(parent, WM_ERASEBKGND, mem, 0);
-    im::SendMessageW(parent, WM_PRINTCLIENT, mem, PRF_CLIENT);
-    im::BitBlt(hdc, c.l, c.t, w, h, mem, p.l, p.t, SRCCOPY);
-    im::SelectObject(mem, old);
-    im::DeleteObject(bmp);
-    im::DeleteDC(mem);
+    if prc != 0 {
+        let r = read_rect(prc);
+        im::IntersectClipRect(hdc, r.l, r.t, r.r, r.b);
+    }
+    // Parent client coordinates: its origin lands at the child's.
+    im::OffsetWindowOrgEx(hdc, origin[0], origin[1], 0);
+    im::SendMessageW(parent, WM_ERASEBKGND, hdc, 0);
+    im::SendMessageW(parent, WM_PRINTCLIENT, hdc, PRF_CLIENT);
+    im::RestoreDC(hdc, saved);
     S_OK
 }
 
@@ -262,6 +245,12 @@ struct Slot {
     old: AtomicU64,
     target: AtomicU64,
     rect: [AtomicI32; 4],
+    /// BP_PAINTPARAMS' excluded rectangle (`has_exclude`) and blend
+    /// function (`blend`, 0 for none: AC_SRC_OVER with SourceConstantAlpha
+    /// 0 is no blend worth keeping), applied by the final copy (D438).
+    has_exclude: AtomicU32,
+    exclude: [AtomicI32; 4],
+    blend: AtomicU32,
 }
 
 const BUSY: u64 = u64::MAX;
@@ -275,14 +264,15 @@ const FREE: Slot = Slot {
     old: AtomicU64::new(0),
     target: AtomicU64::new(0),
     rect: [AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0)],
+    has_exclude: AtomicU32::new(0),
+    exclude: [AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0)],
+    blend: AtomicU32::new(0),
 };
 static TABLE: [Slot; SLOTS] = [FREE; SLOTS];
 /// Handles are `(serial << 8) | (slot + 1)`, so a stale one is refused.
 static SERIAL: AtomicU64 = AtomicU64::new(1);
 
 const NOTE_ANIMATION: u32 = 1;
-const NOTE_ORIGIN: u32 = 2;
-const NOTE_PARAMS: u32 = 4;
 const NOTE_FULL: u32 = 8;
 
 /// The buffer's bitmap in `format`, `w` by `h`.
@@ -306,13 +296,15 @@ fn buffer_bitmap(target: u64, format: Format, w: i32, h: i32) -> u64 {
 
 /// `HANIMATIONBUFFER BeginBufferedAnimation(HWND, HDC hdcTarget, const RECT
 /// *prcTarget, BP_BUFFERFORMAT, BP_PAINTPARAMS *, BP_ANIMATIONPARAMS *, HDC
-/// *phdcFrom, HDC *phdcTo)`: a buffer in the target's coordinates; the
-/// final state is drawn at once whatever the duration, so `*phdcFrom` is
-/// NULL and `*phdcTo` the buffer, Learn's zero-duration form, and
-/// EndBufferedAnimation copies it to the target. A nonzero duration is
-/// written once as a diagnostic: no cross-fade is played. NULL is the
-/// documented failure, which the caller handles by painting the target
-/// itself (`controls::theme::Refusal`, D437).
+/// *phdcFrom, HDC *phdcTo)`: a buffer the target rectangle's size whose DC
+/// uses the target's coordinates (its viewport origin, D438); the final
+/// state is drawn at once whatever the duration, so `*phdcFrom` is NULL
+/// and `*phdcTo` the buffer, Learn's zero-duration form, and
+/// EndBufferedAnimation copies it to the target, outside the excluded
+/// rectangle and through the blend function when BP_PAINTPARAMS gives
+/// them. A nonzero duration is written once as a diagnostic: no cross-fade
+/// is played. NULL is the documented failure, which the caller handles by
+/// painting the target itself (`controls::theme::Refusal`, D437).
 #[unsafe(no_mangle)]
 pub extern "system" fn BeginBufferedAnimation(
     _hwnd: u64,
@@ -327,38 +319,18 @@ pub extern "system" fn BeginBufferedAnimation(
     let args = AnimationArgs {
         target: (prc != 0).then(|| read_rect(prc)),
         format,
-        paint: (paint != 0).then(|| {
-            let size = ptr::read_u32(paint);
-            if size == th::PAINT_PARAMS_SIZE {
-                (size, ptr::read_u64(paint + 8), ptr::read_u64(paint + 16))
-            } else {
-                (size, 0, 0)
-            }
-        }),
+        paint: (paint != 0).then(|| ptr::read_u32(paint)),
         animation: (animation != 0).then(|| (ptr::read_u32(animation), ptr::read_u32(animation + 12))),
     };
     if target == 0 {
         return 0;
     }
-    let b = match th::animation_buffer(&args) {
-        Ok(b) => b,
-        Err(Refusal::BeforeOrigin) => {
-            note_once(
-                NOTE_ORIGIN,
-                &[b"uxtheme: BeginBufferedAnimation: a target rectangle left of or above the DC's origin is not \
-                  buffered (no DC origins yet); the caller paints directly (D437)"],
-            );
-            return 0;
-        }
-        Err(Refusal::Unsupported) => {
-            note_once(
-                NOTE_PARAMS,
-                &[b"uxtheme: BeginBufferedAnimation: a blend function or an excluded rectangle is not supported; the \
-                  caller paints directly (D437)"],
-            );
-            return 0;
-        }
-        Err(_) => return 0,
+    let Ok(b) = th::animation_buffer(&args) else { return 0 };
+    let (exclude, blend) = if paint != 0 {
+        let (ex, bl) = (ptr::read_u64(paint + 8), ptr::read_u64(paint + 16));
+        ((ex != 0).then(|| read_rect(ex)), if bl != 0 { ptr::read_u32(bl) } else { 0 })
+    } else {
+        (None, 0)
     };
     let Some(i) =
         TABLE.iter().position(|s| s.handle.compare_exchange(0, BUSY, Ordering::Acquire, Ordering::Relaxed).is_ok())
@@ -383,6 +355,14 @@ pub extern "system" fn BeginBufferedAnimation(
     for (dst, v) in slot.rect.iter().zip([b.target.l, b.target.t, b.target.r, b.target.b]) {
         dst.store(v, Ordering::Relaxed);
     }
+    let ex = exclude.unwrap_or_default();
+    slot.has_exclude.store(u32::from(exclude.is_some()), Ordering::Relaxed);
+    for (dst, v) in slot.exclude.iter().zip([ex.l, ex.t, ex.r, ex.b]) {
+        dst.store(v, Ordering::Relaxed);
+    }
+    slot.blend.store(blend, Ordering::Relaxed);
+    // The target rectangle's top-left is the buffer's (0, 0).
+    im::SetViewportOrgEx(mem, -b.target.l, -b.target.t, 0);
     if b.animated {
         note_once(
             NOTE_ANIMATION,
@@ -416,7 +396,19 @@ pub extern "system" fn EndBufferedAnimation(handle: u64, update: u32) -> u32 {
     let mem = slot.mem.load(Ordering::Relaxed);
     let [l, t, r, b] = [0, 1, 2, 3].map(|k| slot.rect[k].load(Ordering::Relaxed));
     if update != 0 {
-        im::BitBlt(slot.target.load(Ordering::Relaxed), l, t, r - l, b - t, mem, l, t, SRCCOPY);
+        let target = slot.target.load(Ordering::Relaxed);
+        let saved = im::SaveDC(target);
+        if slot.has_exclude.load(Ordering::Relaxed) != 0 {
+            let [el, et, er, eb] = [0, 1, 2, 3].map(|k| slot.exclude[k].load(Ordering::Relaxed));
+            im::ExcludeClipRect(target, el, et, er, eb);
+        }
+        match slot.blend.load(Ordering::Relaxed) {
+            0 => im::BitBlt(target, l, t, r - l, b - t, mem, l, t, SRCCOPY),
+            f => im::GdiAlphaBlend(target, l, t, r - l, b - t, mem, l, t, r - l, b - t, f),
+        };
+        if saved != 0 {
+            im::RestoreDC(target, saved);
+        }
     }
     im::SelectObject(mem, slot.old.load(Ordering::Relaxed));
     im::DeleteObject(slot.bitmap.load(Ordering::Relaxed));

@@ -628,6 +628,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
 mod clipboard;
 mod cursor;
 mod focus;
+mod gdi_dc;
 mod geometry;
 mod imm;
 mod keyboard;
