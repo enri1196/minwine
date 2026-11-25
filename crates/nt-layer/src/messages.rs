@@ -494,6 +494,23 @@ impl Queues {
         Ok(())
     }
 
+    /// A pointer record `m` for thread `tid` ahead of all its other input,
+    /// never merged into another: the press that ended a menu, given back
+    /// (D446).
+    pub fn pointer_front(&mut self, tid: u32, m: Message, now: u64) -> Result<(), u32> {
+        let q = self.q(tid).ok_or(1444u32)?;
+        if m.pointer.is_none() {
+            return Err(87);
+        }
+        if q.input.len() >= MAX_POSTED {
+            return Err(QUOTA);
+        }
+        q.new_bits |= input_bit(&m);
+        q.input.push_front(m);
+        self.kick(tid, now, false);
+        Ok(())
+    }
+
     /// Thread `tid` completed its first pointer record (D430): `done` takes
     /// its place, or it goes (`None`: dropped, eaten, nowhere). `to` is the
     /// thread the finished message belongs to when it is another's (a

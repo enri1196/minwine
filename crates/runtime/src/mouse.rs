@@ -125,7 +125,7 @@ pub(crate) fn extra_of(source: u8) -> u64 {
 /// Queue a pointer record of `kind` for SDL window `id`.
 fn record(ui: &mut Desktop, id: u64, kind: Kind, extra: u64, now: u64, errors: &mut Vec<String>) {
     let Some((tid, root, captured)) = route(ui, id) else { return };
-    let p = Pointer { kind, root, captured, x: ui.mouse.x, y: ui.mouse.y, buttons: ui.mouse.mk() };
+    let p = Pointer { kind, root, captured, x: ui.mouse.x, y: ui.mouse.y, buttons: ui.mouse.mk(), replay: false };
     let m = Message {
         hwnd: root,
         message: p.base(),
@@ -140,6 +140,42 @@ fn record(ui: &mut Desktop, id: u64, kind: Kind, extra: u64, now: u64, errors: &
     if let Err(e) = ui.queues.pointer(tid, m, now) {
         errors.push(format!("pointer input for thread {tid}: error {e}"));
     }
+}
+
+/// The press that ended a menu, given back (D446, MOUSE REPLAY): a new
+/// record of `button` going down at the cursor, for the toplevel under the
+/// pointer, routed as [`route`] routes now (the menu's capture is gone),
+/// ahead of that thread's other input. The button and double-click state
+/// stay as the first record left them. False when the pointer is over no
+/// surface of the process.
+pub(crate) fn replay(ui: &mut Desktop, button: u8, now: u64) -> bool {
+    let button = button.min(4);
+    let over = ui.mouse.over;
+    if over == 0 {
+        return false;
+    }
+    let Some((tid, root, captured)) = route(ui, over) else { return false };
+    let mk = nt_layer::mouse::BUTTONS[usize::from(button)].1;
+    let p = Pointer {
+        kind: Kind::Button(button, true),
+        root,
+        captured,
+        x: ui.mouse.x,
+        y: ui.mouse.y,
+        buttons: ui.mouse.mk() | mk,
+        replay: true,
+    };
+    let m = Message {
+        hwnd: root,
+        message: p.base(),
+        wparam: p.wparam(),
+        time: now as u32,
+        x: p.x,
+        y: p.y,
+        pointer: Some(p),
+        ..Message::default()
+    };
+    ui.queues.pointer_front(tid, m, now).is_ok()
 }
 
 /// WM_MOUSELEAVE (or WM_NCMOUSELEAVE) to tracked windows the pointer left
@@ -228,6 +264,10 @@ impl<H: Host> Runtime<H> {
             sel::SET_POS => self.set_pos(a[1] as i32, a[2] as i32, a[3] != 0),
             sel::CLIP => self.clip(a[1]),
             sel::GET_CLIP => self.get_clip(a[1]),
+            sel::REPLAY => {
+                let now = self.now_ms();
+                Ok(u64::from(replay(&mut lock(&self.windows), a[1] as u8, now)))
+            }
             sel::TRACK_QUERY => {
                 let tid = self.tid();
                 let t = lock(&self.windows).mouse.tracks.get(&tid).copied();
@@ -515,7 +555,9 @@ impl<H: Host> Runtime<H> {
             wparam = x | (hit as u64 & 0xFFFF);
             pack(sx, sy)
         };
+        // A replayed press (D446) is no second click of the first.
         if let Kind::Button(b, true) = p.kind
+            && !p.replay
             && ui.mouse.press(b, target, u64::from(m.time), (sx, sy), dblclks, (DOUBLE_CX, DOUBLE_CY))
         {
             message += 2;
@@ -672,5 +714,40 @@ mod tests {
         );
         // Another event kind is not the mouse's.
         assert!(!ev(WindowEvent::Exposed(hwnd), &mut ui, &mut errors));
+    }
+
+    #[test]
+    fn a_replayed_press_comes_first_for_the_window_under_the_pointer() {
+        // D446: the press that ended a menu reaches the window under the
+        // pointer as if no menu had been there.
+        let (mut ui, hwnd, _e) = desktop();
+        (ui.mouse.x, ui.mouse.y) = (120, 80);
+        // Over no surface of the process: nothing to give back.
+        assert!(!replay(&mut ui, 0, 5));
+        ui.mouse.over = hwnd;
+        // The first press set the double-click state, and the button is up
+        // again by the time the menu gives the press back.
+        assert!(!ui.mouse.press(0, hwnd, 5, (120, 80), true, (DOUBLE_CX, DOUBLE_CY)));
+        let mut errors = Vec::new();
+        record(&mut ui, hwnd, Kind::Move, 0, 6, &mut errors);
+        assert!(replay(&mut ui, 0, 7));
+        assert_eq!(ui.mouse.down, 0);
+        let Next::Pointer(m) = ui.queues.next(2, Filter::default(), true, u32::MAX, 7, &(), &|_| true) else {
+            panic!("the replayed press first")
+        };
+        let p = m.pointer.unwrap();
+        assert_eq!(
+            (p.kind, p.root, p.captured, p.x, p.y, p.buttons, p.replay),
+            (Kind::Button(0, true), hwnd, false, 120, 80, nt_layer::mouse::MK_LBUTTON, true)
+        );
+        assert_eq!((m.message, m.time), (nt_layer::mouse::WM_LBUTTONDOWN, 7));
+        ui.queues.complete(2, None, 7);
+        let Next::Pointer(m) = ui.queues.next(2, Filter::default(), true, u32::MAX, 7, &(), &|_| true) else {
+            panic!("then the move")
+        };
+        assert_eq!(m.pointer.unwrap().kind, Kind::Move);
+        // The double-click state is the first press's: a real second press
+        // now is still its double click.
+        assert!(ui.mouse.press(0, hwnd, 8, (120, 80), true, (DOUBLE_CX, DOUBLE_CY)));
     }
 }

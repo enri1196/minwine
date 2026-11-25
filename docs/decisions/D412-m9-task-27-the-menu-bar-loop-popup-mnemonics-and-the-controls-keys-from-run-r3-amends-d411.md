@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-22
 - **Milestone:** M9
-- **Amended by:** D415, D442
+- **Amended by:** D415, D442, D446
 - **Superseded by:** —
 
 **Decision.** The rules D411 asked for are run r3 of `m9_keyboard_probe`

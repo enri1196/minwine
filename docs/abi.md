@@ -2206,6 +2206,21 @@ The selectors:
 - 30 a popup menu window's size (`[menu, owner]`: width << 32 | height).
 - 31 paint a popup menu window (`[hwnd, hdc, menu, selected]`).
 - 32 the items a key chooses (`[menu, char]`: count << 32 | first).
+- 33 POPUP_ITEM_AT (`[window, menu, x, y]`, D446): the item of popup
+  menu window `window` (showing `menu`) at screen point (x, y), by the
+  popup layout and frame the window is painted with; -1 for none (the
+  frame, outside).
+- 34 BAR_ITEM_AT (`[hwnd, x, y]`, D446): the item of window `hwnd`'s
+  menu bar at screen point (x, y), by the bar's spans (GetMenuBarInfo's
+  item rectangles); -1 for none, or for a window without a bar.
+- 35 ITEM_RECT (`[window, menu, item, RECT*]`, D446): item `item`'s
+  screen rectangle in popup menu window `window`; 0 for a missing item, a
+  bad buffer ERROR_NOACCESS (998).
+
+user32 exports GetMenuItemRect and MenuItemFromPoint over 33 to 35 and
+GetMenuBarInfo (D446): a popup menu counts only while a menu loop of the
+process shows it in a `#32768` window. For its menu loops' show delay,
+user32 now imports GetTickCount from kernelbase.
 
 Guest-visible details:
 
@@ -2683,6 +2698,15 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
     while no window of the process is foreground is ERROR_ACCESS_DENIED;
     a bad buffer is 998.
   - **GET_CLIP** (8) `[RECT*]`: GetClipCursor in the caller's view.
+  - **REPLAY** (9) `[button]` (D446): the press that ended a menu is not
+    eaten. A new pointer record of `button` (Windows' order: 0 left, 1
+    right, 2 middle, 3 and 4 the X buttons) going down at the current
+    cursor point is queued for the toplevel under the pointer, routed as
+    a record is routed now (the menu loop released its capture first),
+    ahead of the receiving thread's other input and merged with nothing.
+    It leaves the button state and the double-click state alone (its
+    completion is no double click); its time is the call's. It answers 1
+    when queued, 0 when the pointer is over no surface of the process.
   - Another selector is ERROR_INVALID_PARAMETER (87).
 - **Pointer records** (D429, D430). SDL's pointer events become records in
   the input list of the thread owning the window under the pointer, or the

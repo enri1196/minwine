@@ -236,6 +236,7 @@ const WM_SYSCOMMAND: u32 = 0x112;
 const WM_CONTEXTMENU: u32 = 0x7B;
 const SC_CLOSE: u64 = 0xF060;
 const SC_KEYMENU: u64 = 0xF100;
+const SC_MOUSEMENU: u64 = 0xF090;
 const CONTEXT: u64 = 1 << 29;
 
 /// The last key-down DefWindowProc saw: thread id in the high half, the
@@ -299,6 +300,12 @@ pub fn default_syscommand(hwnd: u64, wparam: u64, lparam: u64) -> Option<u64> {
         }
         SC_CLOSE => {
             SendMessageW(hwnd, 0x10, 0, 0);
+            Some(0)
+        }
+        // SC_MOUSEMENU: the bar's loop from a press at screen point
+        // `lparam` (M9 Task 28, D446).
+        SC_MOUSEMENU => {
+            crate::menu::bar_mouse_loop(hwnd, lparam);
             Some(0)
         }
         // SC_VSCROLL and SC_HSCROLL with the hit code: the bar's tracking

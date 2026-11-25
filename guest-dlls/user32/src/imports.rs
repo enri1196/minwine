@@ -47,6 +47,7 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn CloseHandle(h: u64) -> u32;
     fn GetCurrentProcessId() -> u32;
     fn GetCurrentThreadId() -> u32;
+    fn GetTickCount() -> u32;
     fn FindResourceW(module: u64, name: u64, ty: u64) -> u64;
     fn LoadResource(module: u64, res: u64) -> u64;
     fn LockResource(data: u64) -> u64;

@@ -103,6 +103,9 @@ pub struct Pointer {
     /// The MK_* button flags after the event (Shift and Ctrl are added at
     /// completion, from the receiving state's keys).
     pub buttons: u64,
+    /// A press a menu loop gave back (D446, window-bridge MOUSE REPLAY):
+    /// completing it leaves the double-click state alone.
+    pub replay: bool,
 }
 
 impl Pointer {
@@ -493,7 +496,15 @@ mod tests {
 
     #[test]
     fn records_give_windows_parameters() {
-        let p = Pointer { kind: Kind::Button(3, true), root: 1, captured: false, x: 0, y: 0, buttons: MK_XBUTTON1 };
+        let p = Pointer {
+            kind: Kind::Button(3, true),
+            root: 1,
+            captured: false,
+            x: 0,
+            y: 0,
+            buttons: MK_XBUTTON1,
+            replay: false,
+        };
         assert_eq!((p.base(), p.wparam()), (WM_XBUTTONDOWN, 0x10020));
         let p = Pointer { kind: Kind::Wheel(false, -120), buttons: 0, ..p };
         assert_eq!((p.base(), p.wparam()), (WM_MOUSEWHEEL, 0xFF88_0000));

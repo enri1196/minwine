@@ -605,6 +605,13 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             SendMessageW(hwnd, 0x112, 0xF080 | wparam, lparam);
             0
         }
+        // A press on the menu bar is SC_MOUSEMENU with HTMENU and the screen
+        // point (M9 Task 28, D446; r4 `M.syscmd:0xf090+5`), which runs the
+        // bar's loop.
+        0xA1 if wparam == 5 => {
+            SendMessageW(hwnd, 0x112, 0xF090 | wparam, lparam);
+            0
+        }
         // The keyboard cues' UI state (M9 Task 26, D397).
         0x127 => dialog::change_ui_state(hwnd, wparam),
         0x128 => dialog::update_ui_state(hwnd, wparam),

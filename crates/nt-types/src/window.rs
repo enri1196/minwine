@@ -478,6 +478,13 @@ pub mod mouse {
     pub const CLIP: u64 = 7;
     /// `[RECT*]`: GetClipCursor.
     pub const GET_CLIP: u64 = 8;
+    /// `[button]`: the press that ended a menu is not eaten (D446): a new
+    /// pointer record of button `button` going down at the current cursor
+    /// point, routed as a record is routed now, ahead of the receiving
+    /// thread's other input; the button and double-click state stay as
+    /// they are. 1 when it was queued, 0 when the pointer is over no
+    /// surface of the process.
+    pub const REPLAY: u64 = 9;
     /// The hover timer's id on the tracked window (consumed by retrieval
     /// like the caret's, D430).
     pub const HOVER_TIMER: u64 = 0xFFFF_0B0E;
@@ -846,6 +853,17 @@ pub mod menu {
     /// `[menu, char]`: the items a key chooses: how many in the high 32
     /// bits, the first's position in the low (-1: none).
     pub const MNEMONIC: u64 = 32;
+    /// `[window, menu, x, y]`: the item of popup menu window `window`
+    /// (showing `menu`) at screen point (x, y), by the popup layout
+    /// (D386, D446); -1 for none.
+    pub const POPUP_ITEM_AT: u64 = 33;
+    /// `[hwnd, x, y]`: the item of window `hwnd`'s menu bar at screen
+    /// point (x, y), by the bar's spans (D370, D446); -1 for none.
+    pub const BAR_ITEM_AT: u64 = 34;
+    /// `[window, menu, item, RECT*]`: item `item`'s rectangle on screen in
+    /// popup menu window `window` (GetMenuItemRect, D446); 0 for a
+    /// missing item.
+    pub const ITEM_RECT: u64 = 35;
 }
 
 /// [`CLIPBOARD`] selectors (D368).

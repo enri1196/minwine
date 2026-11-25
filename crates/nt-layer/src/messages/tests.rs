@@ -385,7 +385,7 @@ fn repeats_coalesce_into_the_newest_key_down() {
 }
 
 fn pointer(root: u64, kind: crate::mouse::Kind, x: i32) -> Message {
-    let p = crate::mouse::Pointer { kind, root, captured: false, x, y: 0, buttons: 0 };
+    let p = crate::mouse::Pointer { kind, root, captured: false, x, y: 0, buttons: 0, replay: false };
     Message { hwnd: root, message: p.base(), wparam: p.wparam(), x, pointer: Some(p), ..Message::default() }
 }
 
@@ -430,4 +430,36 @@ fn pointer_records_coalesce_set_their_bits_and_wait_for_completion() {
     assert_eq!(input_of(take(&mut q, B, any(), true, 0)), to_b);
     let Next::Pointer(m) = take(&mut q, A, any(), true, 0) else { panic!("last wheel") };
     assert_eq!(m.pointer.unwrap().kind, Kind::Wheel(false, 120));
+}
+
+#[test]
+fn a_replayed_press_goes_ahead_of_other_input_and_merges_with_nothing() {
+    // M9 Task 28, D446: the press that ended a menu comes back first.
+    use crate::mouse::Kind;
+    let engine = Engine::new();
+    let mut q = queues(&engine);
+    q.input(A, key(42, WM_KEYDOWN, 0x41, 0x001E_0001), 0).unwrap();
+    q.pointer(A, pointer(7, Kind::Move, 1), 0).unwrap();
+    q.pointer(A, pointer(7, Kind::Button(0, false), 1), 0).unwrap();
+    let mut press = pointer(9, Kind::Button(0, true), 5);
+    press.pointer.as_mut().unwrap().replay = true;
+    q.pointer_front(A, press, 0).unwrap();
+    // A move ahead of a move: not merged either.
+    q.pointer_front(A, pointer(9, Kind::Move, 6), 0).unwrap();
+    assert_eq!(q.status(A, qs::MOUSEBUTTON, 0, false) >> 16, qs::MOUSEBUTTON);
+    let Next::Pointer(m) = take(&mut q, A, any(), true, 0) else { panic!("the front move") };
+    assert_eq!((m.pointer.unwrap().kind, m.pointer.unwrap().root), (Kind::Move, 9));
+    assert!(q.complete(A, None, 0));
+    let Next::Pointer(m) = take(&mut q, A, any(), true, 0) else { panic!("the replayed press") };
+    let p = m.pointer.unwrap();
+    assert_eq!((p.kind, p.root, p.replay), (Kind::Button(0, true), 9, true));
+    assert!(q.complete(A, None, 0));
+    // Then the input that was there, in its order.
+    assert!(matches!(take(&mut q, A, any(), true, 0), Next::Input(m) if m.message == WM_KEYDOWN));
+    let Next::Pointer(m) = take(&mut q, A, any(), true, 0) else { panic!("the move") };
+    assert_eq!(m.pointer.unwrap().x, 1);
+    // Not a pointer record: refused.
+    assert_eq!(q.pointer_front(A, Message::default(), 0), Err(87));
+    // No queue: ERROR_INVALID_THREAD_ID.
+    assert_eq!(q.pointer_front(99, pointer(9, Kind::Move, 0), 0), Err(1444));
 }

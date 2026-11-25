@@ -18883,7 +18883,7 @@ user32.dll	GetMenuItemCount	later	later	tested	POST	post-M9	tier-default-post-m9
 user32.dll	GetMenuItemID	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMenuItemInfoA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMenuItemInfoW	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetMenuItemRect	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetMenuItemRect	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMenuState	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMenuStringA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMenuStringW	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -19120,7 +19120,7 @@ user32.dll	MapVirtualKeyExA	later	later	missing	POST	post-M9	tier-default-post-m
 user32.dll	MapVirtualKeyExW	later	later	tested	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	MapVirtualKeyW	later	later	tested	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	MapWindowPoints	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
-user32.dll	MenuItemFromPoint	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	MenuItemFromPoint	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	MenuWindowProcA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	MenuWindowProcW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	MessageBeep	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked

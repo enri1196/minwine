@@ -3100,9 +3100,11 @@ user32.dll GetMenu                                  implemented   # post-M9 row
 user32.dll SetMenu                                  partial    # post-M9 row; the bar is drawn without item text (D384)
 user32.dll DrawMenuBar                              partial    # post-M9 row; the bar is drawn without item text (D384)
 user32.dll GetMenuBarInfo                           partial  tests=nt_layer::menus   # post-M9 row; item rectangles estimated until text metrics exist, no OBJID_SYSMENU (D384)
-user32.dll TrackPopupMenu                           partial  tests=nt_layer::menus   # no submenus, mouse (Task 28) or system-menu commands; an SDL popup (D386)
+user32.dll TrackPopupMenu                           partial  tests=nt_layer::menus   # keyboard, mouse and cascades (D446); no system-menu commands; an SDL popup (D386)
 user32.dll TrackPopupMenuEx                         partial  tests=nt_layer::menus   # as TrackPopupMenu; TPMPARAMS' exclusion rectangle not used (D386)
 user32.dll EndMenu                                  tested   tests=nt_layer::menus   # post-M9 row
+user32.dll GetMenuItemRect                          partial  tests=runtime::menu   # post-M9 row; a bar item, or a popup's item while a menu loop shows it (D446)
+user32.dll MenuItemFromPoint                        partial  tests=runtime::menu   # post-M9 row; a bar item, or a popup's item while a menu loop shows it (D446)
 user32.dll SetRect                                  implemented   # post-M9 row
 user32.dll SetRectEmpty                             implemented   # post-M9 row
 user32.dll CopyRect                                 implemented   # post-M9 row
