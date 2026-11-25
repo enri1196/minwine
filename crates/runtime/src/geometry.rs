@@ -1188,7 +1188,7 @@ impl<H: Host> Runtime<H> {
 
     /// The client rectangle's top-left in screen coordinates of the
     /// calling thread's view (the desktop and 0: the origin).
-    fn client_origin(&self, ui: &Desktop, tid: u32, hwnd: u64) -> std::result::Result<(i32, i32), u32> {
+    pub(crate) fn client_origin(&self, ui: &Desktop, tid: u32, hwnd: u64) -> std::result::Result<(i32, i32), u32> {
         if hwnd == 0 || hwnd == DESKTOP_HWND {
             return Ok((0, 0));
         }

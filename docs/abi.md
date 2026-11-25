@@ -2601,3 +2601,67 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   window while it has a context, with the area of its first candidate
   form, its composition form or its caret. It checks this before message
   retrieval and the focus, caret and IMM operations.
+
+## M9 mouse, cursor and raw input (D429 to D432)
+
+- **op::MOUSE** (107), `[selector, ...]`: the mouse, the cursor and raw
+  input; the private `input-device-bridge`. Selectors so far:
+  - **COMPLETE** (0) `[target, hit, flags]`: the calling thread's first
+    pointer record is complete; its message goes to `target` with
+    hit-test code `hit`. Flag 1 (`COMPLETE_DROP`) drops it instead
+    (eaten, nowhere, a disabled window). It answers 1 when there was a
+    record, else 0.
+  - **GET_DOUBLE_TIME** (1): GetDoubleClickTime.
+  - **SET_DOUBLE_TIME** (2) `[ms]`: SetDoubleClickTime (0 is 500, more
+    than 5000 is 5000).
+  - **TRACK** (3) `[hwnd, flags, hover]`: TrackMouseEvent's request for
+    the calling thread (TME_HOVER, TME_LEAVE, TME_NONCLIENT, TME_CANCEL;
+    user32 checks cbSize and unknown flags); a missing window is
+    ERROR_INVALID_WINDOW_HANDLE (1400). A hover sets the host timer
+    `HOVER_TIMER` (0xFFFF_0B0E) on the window, which retrieval consumes
+    like the caret's: the program never sees it.
+  - **TRACK_QUERY** (4) `[out*]`: TME_QUERY, three u64 (flags, window,
+    hover time); a bad buffer is ERROR_NOACCESS (998).
+  - **GET_POS** (5) `[POINT*, physical]`: GetCursorPos in the caller's
+    view, or GetPhysicalCursorPos; a bad buffer is 998.
+  - **SET_POS** (6) `[x, y, physical]`: SetCursorPos or
+    SetPhysicalCursorPos, clamped to the clip and the virtual screen; a
+    warp inside the surface the pointer is over, else
+    ERROR_ACCESS_DENIED (5).
+  - **CLIP** (7) `[RECT*]`: ClipCursor; 0 ends the clip; a rectangle
+    while no window of the process is foreground is ERROR_ACCESS_DENIED;
+    a bad buffer is 998.
+  - **GET_CLIP** (8) `[RECT*]`: GetClipCursor in the caller's view.
+  - Another selector is ERROR_INVALID_PARAMETER (87).
+- **Pointer records** (D429, D430). SDL's pointer events become records in
+  the input list of the thread owning the window under the pointer, or the
+  capture window's thread. GET and PEEK hand the first one out as a
+  retrieval record of kind 10 (`record::POINTER`):
+  - HWND: the top-level window or popup SDL reported, or the capture
+    window;
+  - MESSAGE: the message to start from (WM_MOUSEMOVE, WM_xBUTTONDOWN or
+    UP, WM_MOUSEWHEEL or WM_MOUSEHWHEEL);
+  - WPARAM: its wParam before Shift and Ctrl (the buttons, an X button's
+    number or the wheel's delta in the high word);
+  - LPARAM: the screen point in the thread's view;
+  - FLAGS: 4 (`FLAG_CAPTURED`) when the capture window takes it;
+  - EXTRA: GetMessageExtraInfo's value.
+
+  user32 hit-tests with WM_NCHITTEST, sends WM_PARENTNOTIFY and the
+  WM_MOUSEACTIVATE chain for a press and activates the window it clicked,
+  sends WM_SETCURSOR, answers COMPLETE and retrieves again. A record is
+  handed out only to a retrieval whose filter could take a mouse message.
+- **op::FOCUS SET_FOREGROUND**'s fourth argument: bit 1 the native focus
+  (forced), bit 2 a click's activation (WM_ACTIVATE's WA_CLICKACTIVE,
+  D430).
+- **comctl32's `_TrackMouseEvent`** is a forwarder to user32's
+  TrackMouseEvent (D365, D430).
+- **op::MESSAGE_INFO** `[2]`: GetMessageExtraInfo, the last retrieved
+  message's extra information (D429).
+- **Video commands** (D432): `Warp { id, x, y }` (fixed-point logical
+  units), `MouseRect { id, rect }` (logical x, y, width, height, or
+  `None`) and `RelativeMouse { id, on }`. The runtime syncs the
+  confinement at retrieval and the focus and cursor operations. The platform's `WindowEvent` gains
+  `PointerMotion`, `PointerButton`, `PointerWheel`, `PointerFocus`,
+  `Pointers` and `PointerIgnored` (owned values; points fixed point with
+  256 per unit, the wheel in thousandths of a notch).

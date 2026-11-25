@@ -54,6 +54,21 @@ fn default_signals() -> Result<(), String> {
     }
 }
 
+/// SDL's pointer policy for minwine (M9 Task 28, D429): relative mode starts
+/// only when minwine asks (no warp emulation), and the click that focuses a
+/// window is delivered, as on Windows.
+fn mouse_hints() -> Result<(), String> {
+    use sdl3_sys::hints::{SDL_HINT_MOUSE_EMULATE_WARP_WITH_RELATIVE, SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH};
+    for (hint, value) in [(SDL_HINT_MOUSE_EMULATE_WARP_WITH_RELATIVE, c"0"), (SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, c"1")]
+    {
+        // SAFETY: static valid C strings, copied by SDL.
+        if !unsafe { SDL_SetHint(hint, value.as_ptr()) } {
+            return Err(format!("SDL_SetHint failed: {}", last_error()));
+        }
+    }
+    Ok(())
+}
+
 /// Initialise one subsystem with `driver` forced by its hint, read the driver
 /// name back, then quit the subsystem. The hint is set before init, so a
 /// missing driver is an error rather than a fallback to another one.
@@ -169,6 +184,7 @@ impl Owner {
             return Err(last_error());
         }
         default_signals()?;
+        mouse_hints()?;
         // SAFETY: process-main thread, no pointer arguments; video is on demand.
         if !unsafe { SDL_InitSubSystem(SDL_INIT_VIDEO) } {
             return Err(last_error());
@@ -505,6 +521,35 @@ impl Owner {
             unsafe { sdl3_sys::mouse::SDL_HideCursor() }
         };
         if ok { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Warp the pointer to (`x`, `y`) of window `id`, its logical units in
+    /// fixed point (M9 Task 28, D432: `wp_pointer_warp_v1` on the surface
+    /// the pointer is over; SDL reports the motion).
+    pub fn warp_mouse(&mut self, id: u64, x: i32, y: i32) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        let f = |v: i32| (f64::from(v) / f64::from(FIXED_ONE)) as f32;
+        // SAFETY: live SDL window, current original-main owner.
+        unsafe { sdl3_sys::mouse::SDL_WarpMouseInWindow(p, f(x), f(y)) };
+        Ok(())
+    }
+
+    /// Confine the pointer to `rect` (x, y, width, height in window `id`'s
+    /// logical units), or end the confinement (D432: pointer constraints,
+    /// made by SDL only while the window has the keyboard focus).
+    pub fn mouse_rect(&mut self, id: u64, rect: Option<(i32, i32, i32, i32)>) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        let r = rect.map(|(x, y, w, h)| sdl3_sys::rect::SDL_Rect { x, y, w, h });
+        let at = r.as_ref().map_or(std::ptr::null(), |r| r as *const _);
+        // SAFETY: live SDL window, current original-main owner; `r` outlives the call.
+        if unsafe { sdl3_sys::video::SDL_SetWindowMouseRect(p, at) } { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// SDL relative mouse mode on or off for window `id` (D432).
+    pub fn relative_mouse(&mut self, id: u64, on: bool) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current original-main owner.
+        if unsafe { sdl3_sys::mouse::SDL_SetWindowRelativeMouseMode(p, on) } { Ok(()) } else { Err(last_error()) }
     }
 
     /// Free the SDL cursor of a destroyed cursor object.
@@ -861,6 +906,10 @@ impl Owner {
                     self.events.push(WindowEvent::Keyboard(present));
                     continue;
                 }
+                if let Some(e) = self.pointer_event(kind, &event) {
+                    self.events.push(e);
+                    continue;
+                }
                 if (SDL_EVENT_DISPLAY_FIRST.0..=SDL_EVENT_DISPLAY_LAST.0).contains(&kind) {
                     displays = true;
                     continue;
@@ -943,6 +992,80 @@ impl Owner {
                 self.events.push(WindowEvent::Displays(list));
             }
         }
+    }
+
+    /// SDL's pointer events as owned values (M9 Task 28, D429); `None` for
+    /// any other event.
+    fn pointer_event(&self, kind: u32, event: &sdl3_sys::events::SDL_Event) -> Option<WindowEvent> {
+        use sdl3_sys::events::*;
+        if kind == SDL_EVENT_MOUSE_MOTION.0 {
+            // SAFETY: the type above identifies an SDL_MouseMotionEvent.
+            let m = unsafe { event.motion };
+            let id = self.window_of(m.windowID);
+            // Only in relative mode are the deltas the relative pointer's
+            // unaccelerated ones (D429).
+            let relative = self.windows.get(&id).is_some_and(|p| {
+                // SAFETY: a live SDL window of this owner, on its thread.
+                unsafe { sdl3_sys::mouse::SDL_GetWindowRelativeMouseMode(*p) }
+            });
+            return Some(WindowEvent::PointerMotion {
+                id,
+                x: fixed(m.x),
+                y: fixed(m.y),
+                dx: fixed(m.xrel),
+                dy: fixed(m.yrel),
+                relative,
+                source: source(m.which),
+            });
+        }
+        if kind == SDL_EVENT_MOUSE_BUTTON_DOWN.0 || kind == SDL_EVENT_MOUSE_BUTTON_UP.0 {
+            // SAFETY: the type above identifies an SDL_MouseButtonEvent.
+            let b = unsafe { event.button };
+            // SDL's 1 to 5 are left, middle, right, X1, X2; Windows' order
+            // is left, right, middle, X1, X2.
+            let button = match b.button {
+                1 => 0,
+                2 => 2,
+                3 => 1,
+                4 => 3,
+                5 => 4,
+                _ => return Some(WindowEvent::PointerIgnored),
+            };
+            return Some(WindowEvent::PointerButton {
+                id: self.window_of(b.windowID),
+                button,
+                down: b.down,
+                x: fixed(b.x),
+                y: fixed(b.y),
+                source: source(b.which),
+            });
+        }
+        if kind == SDL_EVENT_MOUSE_WHEEL.0 {
+            // SAFETY: the type above identifies an SDL_MouseWheelEvent.
+            let w = unsafe { event.wheel };
+            let milli = |v: f32| (f64::from(v) * 1000.0).round() as i32;
+            return Some(WindowEvent::PointerWheel {
+                id: self.window_of(w.windowID),
+                x: fixed(w.mouse_x),
+                y: fixed(w.mouse_y),
+                wheel_x: milli(w.x),
+                wheel_y: milli(w.y),
+            });
+        }
+        if kind == SDL_EVENT_WINDOW_MOUSE_ENTER.0 || kind == SDL_EVENT_WINDOW_MOUSE_LEAVE.0 {
+            // SAFETY: the type above identifies an SDL_WindowEvent.
+            let w = unsafe { event.window };
+            return Some(WindowEvent::PointerFocus {
+                id: self.window_of(w.windowID),
+                inside: kind == SDL_EVENT_WINDOW_MOUSE_ENTER.0,
+            });
+        }
+        if kind == SDL_EVENT_MOUSE_ADDED.0 || kind == SDL_EVENT_MOUSE_REMOVED.0 {
+            // SAFETY: video is initialized and this is its owner thread.
+            let present = kind == SDL_EVENT_MOUSE_ADDED.0 || unsafe { sdl3_sys::mouse::SDL_HasMouse() };
+            return Some(WindowEvent::Pointers(present));
+        }
+        None
     }
 
     /// The id of the window SDL calls `sdl_id`, 0 for none of this owner's.
@@ -1130,6 +1253,70 @@ pub enum WindowEvent {
     /// SDL's lock bits when a surface gained the keyboard focus (D419):
     /// SDL_KMOD_NUM, SDL_KMOD_CAPS, SDL_KMOD_SCROLL.
     Locks(u16),
+    /// The pointer moved (M9 Task 28, D429): the window SDL gave it to (0
+    /// for none), the point in its logical units and SDL's deltas, fixed
+    /// point with [`FIXED_ONE`] per unit; `relative` when the window is in
+    /// SDL relative mode, whose deltas alone are unaccelerated.
+    PointerMotion {
+        id: u64,
+        x: i32,
+        y: i32,
+        dx: i32,
+        dy: i32,
+        relative: bool,
+        source: u8,
+    },
+    /// A button went down or up: Windows' order (0 left, 1 right, 2
+    /// middle, 3 X1, 4 X2) and the point.
+    PointerButton {
+        id: u64,
+        button: u8,
+        down: bool,
+        x: i32,
+        y: i32,
+        source: u8,
+    },
+    /// The wheel: the point, then the turns in thousandths of a notch,
+    /// right and away from the user positive, as SDL reports them.
+    PointerWheel {
+        id: u64,
+        x: i32,
+        y: i32,
+        wheel_x: i32,
+        wheel_y: i32,
+    },
+    /// The pointer entered (true) or left one of the process's surfaces.
+    PointerFocus {
+        id: u64,
+        inside: bool,
+    },
+    /// A mouse is present (false when the last one went).
+    Pointers(bool),
+    /// A pointer event minwine does not translate (a sixth button).
+    PointerIgnored,
+}
+
+/// One unit of the pointer's fixed-point values (D429).
+pub const FIXED_ONE: i32 = 256;
+
+/// SDL's `source` of a pointer event: 0 a mouse, 1 synthesized from touch,
+/// 2 from a pen (D429's extra information).
+pub const SOURCE_MOUSE: u8 = 0;
+pub const SOURCE_TOUCH: u8 = 1;
+pub const SOURCE_PEN: u8 = 2;
+
+fn fixed(v: f32) -> i32 {
+    (f64::from(v) * f64::from(FIXED_ONE)).round() as i32
+}
+
+fn source(which: sdl3_sys::mouse::SDL_MouseID) -> u8 {
+    if which == sdl3_sys::touch::SDL_TOUCH_MOUSEID {
+        SOURCE_TOUCH
+    } else if which == sdl3_sys::pen::SDL_PEN_MOUSEID {
+        SOURCE_PEN
+    } else {
+        SOURCE_MOUSE
+    }
 }
 
 /// SDL's modifier bits of the three locks (D419).

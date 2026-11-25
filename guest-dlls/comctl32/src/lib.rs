@@ -16,6 +16,11 @@ use guest_common::ptr;
 use imports as im;
 use nt_types::{RawCall, Sysno};
 
+// The forwarders of exports.def: `_TrackMouseEvent` is user32's
+// TrackMouseEvent (M9 Task 28, D365, D430).
+#[cfg(windows)]
+core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+
 guest_common::dll_entry!(dll_main);
 
 const DLL_PROCESS_ATTACH: u32 = 1;

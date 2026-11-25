@@ -33,6 +33,7 @@ CheckRadioButton
 ChildWindowFromPoint
 ChildWindowFromPointEx
 ClientToScreen
+ClipCursor
 CloseClipboard
 CopyAcceleratorTableA
 CopyAcceleratorTableW
@@ -127,6 +128,7 @@ GetClassLongW
 GetClassNameA
 GetClassNameW
 GetClientRect
+GetClipCursor
 GetClipboardData
 GetClipboardFormatNameA
 GetClipboardFormatNameW
@@ -135,6 +137,7 @@ GetClipboardSequenceNumber
 GetClipboardViewer
 GetComboBoxInfo
 GetCursor
+GetCursorPos
 GetDC
 GetDesktopWindow
 GetDialogBaseUnits
@@ -143,6 +146,7 @@ GetDlgItem
 GetDlgItemInt
 GetDlgItemTextA
 GetDlgItemTextW
+GetDoubleClickTime
 GetDpiForSystem
 GetDpiForWindow
 GetDpiFromDpiAwarenessContext
@@ -180,6 +184,7 @@ GetNextDlgGroupItem
 GetNextDlgTabItem
 GetOpenClipboardWindow
 GetParent
+GetPhysicalCursorPos
 GetPropA
 GetPropW
 GetQueueStatus
@@ -333,9 +338,11 @@ SetClassLongW
 SetClipboardData
 SetClipboardViewer
 SetCursor
+SetCursorPos
 SetDlgItemInt
 SetDlgItemTextA
 SetDlgItemTextW
+SetDoubleClickTime
 SetFocus
 SetForegroundWindow
 SetKeyboardState
@@ -345,6 +352,7 @@ SetMenuInfo
 SetMenuItemBitmaps
 SetMenuItemInfoW
 SetParent
+SetPhysicalCursorPos
 SetProcessDPIAware
 SetProcessDpiAwarenessContext
 SetPropA
@@ -376,6 +384,7 @@ SystemParametersInfoW
 ToAscii
 ToUnicode
 ToUnicodeEx
+TrackMouseEvent
 TrackPopupMenu
 TrackPopupMenuEx
 TranslateAcceleratorA

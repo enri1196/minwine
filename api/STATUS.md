@@ -58,7 +58,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-shcore-* | 71 | 0 | 0 | 5 | 0 | 66 | 0 | 0.0% |
 | api-ms-win-shell-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | bcrypt.dll | 64 | 0 | 0 | 0 | 0 | 64 | 0 | 0.0% |
-| comctl32.dll | 148 | 0 | 17 | 4 | 0 | 127 | 0 | 0.0% |
+| comctl32.dll | 148 | 0 | 17 | 5 | 0 | 126 | 0 | 0.0% |
 | dinput8.dll | 6 | 0 | 0 | 0 | 0 | 6 | 0 | 0.0% |
 | gdi32.dll | 971 | 7 | 0 | 35 | 0 | 929 | 0 | 0.7% |
 | imm32.dll | 137 | 19 | 8 | 12 | 0 | 98 | 0 | 13.9% |
@@ -69,13 +69,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | shcore.dll | 97 | 0 | 0 | 5 | 0 | 92 | 0 | 0.0% |
 | shell32.dll | 386 | 3 | 0 | 14 | 0 | 369 | 0 | 0.8% |
 | shlwapi.dll | 457 | 38 | 0 | 4 | 0 | 415 | 0 | 8.3% |
-| user32.dll | 981 | 94 | 85 | 216 | 0 | 586 | 0 | 9.6% |
+| user32.dll | 981 | 97 | 85 | 222 | 0 | 577 | 0 | 9.9% |
 | version.dll | 19 | 0 | 0 | 0 | 0 | 19 | 0 | 0.0% |
 | winmm.dll | 209 | 0 | 0 | 0 | 0 | 209 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
 | xaudio2_9.dll | 10 | 0 | 0 | 0 | 0 | 10 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0.0% |
-| **total** | 8039 | 313 | 117 | 598 | 0 | 7011 | 0 | 3.9% |
+| **total** | 8039 | 316 | 117 | 605 | 0 | 7001 | 0 | 3.9% |
 
 ### Later tier by target milestone
 
@@ -83,7 +83,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 244 | 20 | 0 | 160 | 0 | 64 |
-| later | 7630 | 179 | 110 | 394 | 0 | 6947 |
+| later | 7630 | 182 | 110 | 401 | 0 | 6937 |
 
 ## Out of scope
 

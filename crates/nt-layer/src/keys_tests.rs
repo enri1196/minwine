@@ -405,3 +405,24 @@ fn modifiers_follow_the_focus_entry() {
     assert_eq!(x.key(Q, true), [(WM_KEYDOWN, 0x51, 0x0010_0001)]);
     assert_eq!(x.key(LCTRL, false), [(WM_KEYUP, 0x11, 0xC01D_0001)]);
 }
+
+#[test]
+fn mouse_buttons_follow_removal_and_toggle_on_each_press() {
+    // M9 Task 28, D429: run r1 `click-keystate-before-get 0`,
+    // `-after-remove -127`, `-after-up 1`.
+    let mut input = crate::focus::Input::default();
+    let down = Message { message: 0x201, wparam: 1, ..Message::default() };
+    let up = Message { message: 0x202, ..Message::default() };
+    assert_eq!(input.state(1).keys.0[1], 0);
+    input.key_removed(1, &down);
+    assert_eq!(input.state(1).keys.0[1], 0x81);
+    input.key_removed(1, &up);
+    assert_eq!(input.state(1).keys.0[1], 0x01);
+    // A double click is a press too; an X button's number picks its key.
+    input.key_removed(1, &Message { message: 0x203, wparam: 1, ..Message::default() });
+    assert_eq!(input.state(1).keys.0[1], 0x80);
+    input.key_removed(1, &Message { message: 0x20B, wparam: 0x20040, ..Message::default() });
+    assert_eq!(input.state(1).keys.0[6], 0x81);
+    input.key_removed(1, &Message { message: 0xA4, wparam: 0x12, ..Message::default() });
+    assert_eq!(input.state(1).keys.0[2], 0x81);
+}

@@ -112,6 +112,10 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
     let mut lost = false;
     let mut composed = false;
     for e in events {
+        // The pointer (M9 Task 28, D429).
+        if crate::mouse::pointer_event(ui, &e, now, &mut errors) {
+            continue;
+        }
         match e {
             WindowEvent::Focus(hwnd, true) => {
                 lost = false;
@@ -142,11 +146,18 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
             // SDL's own key-ups when the focus leaves are not Windows' (D406).
             WindowEvent::Key { reset: true, .. } => {}
             WindowEvent::Key { raw, mods, down, repeat, .. } => {
-                let Desktop { keys, input, windows, queues, .. } = &mut *ui;
+                let Desktop { keys, input, windows, queues, mouse, display, .. } = &mut *ui;
                 input.report_locks(mods & sys::sdl::LOCKS, false);
                 match keys.key(input, windows, nt_layer::keys::Press { raw, mods, down, repeat }, now) {
                     Ok(messages) => {
-                        for (tid, m) in messages {
+                        for (tid, mut m) in messages {
+                            // The cursor's point (D429).
+                            (m.x, m.y) = display.topology.point(
+                                display::topology::View::Physical,
+                                display.thread_view(tid),
+                                mouse.x,
+                                mouse.y,
+                            );
                             if let Err(e) = queues.input(tid, m, now) {
                                 errors.push(format!("key input for thread {tid}: error {e}"));
                             }
@@ -259,8 +270,11 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
         }
     }
     if lost {
-        // The process lost the native focus: its menus end (D370).
+        // The process lost the native focus: its menus end (D370), and its
+        // cursor clip, as Windows ends it when the foreground leaves (D432,
+        // r1 `clip-after-minimize reset`).
         ui.menus.end_all();
+        ui.mouse.clip = None;
         let fg = ui.input.foreground_window();
         let Desktop { windows, input, .. } = &mut *ui;
         let plan = input.native_lost(windows);
@@ -302,6 +316,14 @@ fn native_focus(ui: &mut Desktop, hwnd: u64, now: u64) -> Option<String> {
     // lost the focus): the activation stays as it is, and its thread gets
     // the foreground back (run r3 box-foreground-*: box).
     let tid = ui.windows.get(hwnd).map_or(0, |w| w.owner.tid);
+    // A press on it waits for completion: the click activates it, with
+    // WA_CLICKACTIVE after WM_MOUSEACTIVATE (M9 Task 28, D430; r3
+    // `t-click-activates-b`).
+    if ui.queues.queue(tid).and_then(|q| q.first_pointer()).is_some_and(|m| {
+        m.pointer.is_some_and(|p| p.root == hwnd && matches!(p.kind, nt_layer::mouse::Kind::Button(_, true)))
+    }) {
+        return None;
+    }
     let quiet = ui.input.quiet_focus(hwnd, now);
     if quiet && ui.input.state(tid).active != hwnd {
         return ui.input.note_restriction("focus-on-show").then(|| {
@@ -573,6 +595,8 @@ impl<H: Host> Runtime<H> {
             let bar = ui.windows.get(h).map_or(0, |w| if w.style & 0x4000_0000 == 0 { w.menu } else { 0 });
             ui.menus.window_gone(h, bar);
             ui.imm.window_gone(h);
+            // Its double click, wheel residuals and mouse tracking (D429, D430).
+            ui.mouse.forget(h);
             let _ = ui.windows.release(h);
             let Desktop { windows, input, .. } = &mut *ui;
             input.forget(windows, h);
@@ -983,6 +1007,18 @@ impl<H: Host> Runtime<H> {
                 // The caret's blink timer is user32's own (D369): consumed
                 // here, also by a peek that does not remove, and handed out
                 // as a caret record the program never sees.
+                // TrackMouseEvent's hover timer is the host's (M9 Task 28,
+                // D430): consumed here like the caret's, never seen.
+                (Next::Message(m), _) if m.message == WM_TIMER && m.wparam == nt_types::window::mouse::HOVER_TIMER => {
+                    if flags & 1 == 0 {
+                        let mut ui = lock(&self.windows);
+                        let Desktop { windows, queues, .. } = &mut *ui;
+                        let only = Filter { hwnd: m.hwnd, min: WM_TIMER, max: WM_TIMER };
+                        let _ = queues.next(ctx.tid, only, true, types, now, windows, &|h| windows.get(h).is_ok());
+                    }
+                    self.hover_timer(ctx.tid, m.hwnd);
+                    continue;
+                }
                 (Next::Message(m), _) if m.message == WM_TIMER && m.wparam == nt_types::window::cursor::CARET_TIMER => {
                     if flags & 1 == 0 {
                         let mut ui = lock(&self.windows);
@@ -1000,6 +1036,17 @@ impl<H: Host> Runtime<H> {
                         [rec::MESSAGE_KIND, m.hwnd, m.message.into(), m.wparam, m.lparam, 0, 0, 0],
                     )?;
                     return Ok(if get && m.message == nt_layer::messages::WM_QUIT { 0 } else { 1 });
+                }
+                // A pointer record: user32 completes it (D430) and
+                // retrieves again.
+                (Next::Pointer(m), _) => {
+                    let Some(p) = m.pointer else { continue };
+                    let (sx, sy) = crate::mouse::view_point(&lock(&self.windows), ctx.tid, p.x, p.y);
+                    let flags = if p.captured { rec::FLAG_CAPTURED } else { 0 };
+                    let base = u64::from(p.base());
+                    let lparam = crate::mouse::pack(sx, sy);
+                    self.write_record(a[5], [rec::POINTER, p.root, base, p.wparam(), lparam, 0, flags, m.extra])?;
+                    return Ok(2);
                 }
                 (Next::Empty, _) if !get => {
                     self.write_record(a[5], [rec::EMPTY, 0, 0, 0, 0, 0, 0, 0])?;
@@ -1235,6 +1282,10 @@ impl<H: Host> Runtime<H> {
         if matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR | op::IMM) {
             self.sync_text_input();
         }
+        // The pointer's confinement follows the clip and the focus (D432).
+        if matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR) {
+            self.sync_pointer();
+        }
         // A thread that retrieves messages has finished its redraw (D426).
         if matches!(operation, op::GET | op::PEEK) {
             self.present_dirty();
@@ -1249,6 +1300,9 @@ impl<H: Host> Runtime<H> {
             return r.map_err(Error::Win);
         }
         if let Some(r) = self.keyboard_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
+        if let Some(r) = self.mouse_call(operation, a) {
             return r.map_err(Error::Win);
         }
         match operation {
@@ -1294,7 +1348,13 @@ impl<H: Host> Runtime<H> {
                     return Err(Error::Win(SYNC_ONLY));
                 }
                 let now = self.now_ms();
-                let m = Message { hwnd, message, wparam: a[2], lparam: a[3], time: now as u32, ..Message::default() };
+                let mut m =
+                    Message { hwnd, message, wparam: a[2], lparam: a[3], time: now as u32, ..Message::default() };
+                // The cursor's point when it was posted (D429, r1 `posted-pt`).
+                (m.x, m.y) = {
+                    let ui = lock(&self.windows);
+                    crate::mouse::view_point(&ui, ctx.tid, ui.mouse.x, ui.mouse.y)
+                };
                 if hwnd == 0 {
                     self.ensure_queue(ctx.tid);
                     lock(&self.windows).queues.post(ctx.tid, m, now)?;
@@ -1317,7 +1377,11 @@ impl<H: Host> Runtime<H> {
                     return Err(Error::Win(SYNC_ONLY));
                 }
                 let now = self.now_ms();
-                let m = Message { message, wparam: a[2], lparam: a[3], time: now as u32, ..Message::default() };
+                let mut m = Message { message, wparam: a[2], lparam: a[3], time: now as u32, ..Message::default() };
+                (m.x, m.y) = {
+                    let ui = lock(&self.windows);
+                    crate::mouse::view_point(&ui, ctx.tid, ui.mouse.x, ui.mouse.y)
+                };
                 // A thread with no queue (run r1, send-post-thread-noqueue)
                 // and an unknown one: ERROR_INVALID_THREAD_ID.
                 lock(&self.windows).queues.post(tid, m, now).map_err(|e| if e == 1400 { INVALID_THREAD } else { e })?;
@@ -1432,6 +1496,8 @@ impl<H: Host> Runtime<H> {
                 Ok(match a[0] {
                     0 => u64::from(q.last.time),
                     1 => u64::from((q.last.x as u32 & 0xffff) | ((q.last.y as u32 & 0xffff) << 16)),
+                    // GetMessageExtraInfo (M9 Task 28, D429).
+                    2 => q.last.extra,
                     _ => 0,
                 })
             }

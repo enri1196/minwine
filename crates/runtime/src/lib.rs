@@ -632,6 +632,7 @@ mod geometry;
 mod imm;
 mod keyboard;
 mod menu;
+mod mouse;
 mod paint;
 mod scroll;
 mod text;

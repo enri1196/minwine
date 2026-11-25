@@ -263,7 +263,44 @@ pub const ACCEL: u32 = 105;
 /// `[selector, a, b, c, d]`: input contexts ([`imm`] selectors, M9 Task
 /// 27, D410, D417).
 pub const IMM: u32 = 106;
-pub const LAST: u32 = IMM;
+/// `[selector, a, b, c, d]`: the mouse, the cursor and raw input ([`mouse`]
+/// selectors, M9 Task 28, D429 to D432; the private `input-device-bridge`).
+pub const MOUSE: u32 = 107;
+pub const LAST: u32 = MOUSE;
+
+/// [`MOUSE`] selectors (D429 to D432).
+pub mod mouse {
+    /// `[target, hit, flags]`: the calling thread's first pointer record
+    /// (a [`super::record::POINTER`] retrieval record) is complete: its
+    /// message goes to `target` with hit-test code `hit`; flags
+    /// [`COMPLETE_DROP`] drops it (eaten, nowhere, a disabled window).
+    pub const COMPLETE: u64 = 0;
+    pub const COMPLETE_DROP: u64 = 1;
+    /// GetDoubleClickTime.
+    pub const GET_DOUBLE_TIME: u64 = 1;
+    /// `[ms]`: SetDoubleClickTime.
+    pub const SET_DOUBLE_TIME: u64 = 2;
+    /// `[hwnd, flags, hover]`: TrackMouseEvent's request (TME_HOVER,
+    /// TME_LEAVE, TME_NONCLIENT, TME_CANCEL) for the calling thread (D430).
+    /// A missing window is ERROR_INVALID_WINDOW_HANDLE (1400).
+    pub const TRACK: u64 = 3;
+    /// `[out*]`: TME_QUERY: the calling thread's tracking as three u64
+    /// (flags, window, hover time).
+    pub const TRACK_QUERY: u64 = 4;
+    /// `[POINT*, physical]`: GetCursorPos (the caller's view) or
+    /// GetPhysicalCursorPos (`physical` 1); a bad buffer is 998 (D432).
+    pub const GET_POS: u64 = 5;
+    /// `[x, y, physical]`: SetCursorPos or SetPhysicalCursorPos: a warp
+    /// inside the surface the pointer is over, else ERROR_ACCESS_DENIED (5).
+    pub const SET_POS: u64 = 6;
+    /// `[RECT*]`: ClipCursor; 0 ends the clip (D432).
+    pub const CLIP: u64 = 7;
+    /// `[RECT*]`: GetClipCursor.
+    pub const GET_CLIP: u64 = 8;
+    /// The hover timer's id on the tracked window (consumed by retrieval
+    /// like the caret's, D430).
+    pub const HOVER_TIMER: u64 = 0xFFFF_0B0E;
+}
 
 /// [`IMM`] selectors (D410, D417). A context that is not live is
 /// ERROR_INVALID_HANDLE (6) unless said otherwise.
@@ -952,6 +989,15 @@ pub mod record {
     /// The caret's blink is due (M9 Task 26, D369): user32 blinks it and
     /// retrieves again.
     pub const CARET: u64 = 9;
+    /// A pointer record to complete (M9 Task 28, D430): HWND the top-level
+    /// window SDL gave it to (or the capture window), MESSAGE the message
+    /// to start from, WPARAM its wParam (buttons, an X button or the wheel's
+    /// delta), LPARAM the screen point in the thread's view, FLAGS
+    /// [`FLAG_CAPTURED`], EXTRA GetMessageExtraInfo's value. user32 hit
+    /// tests, activates, sends WM_SETCURSOR, answers with
+    /// [`super::mouse::COMPLETE`] and retrieves again.
+    pub const POINTER: u64 = 10;
+    pub const FLAG_CAPTURED: u64 = 4;
 
     pub const FLAG_UNICODE: u64 = 1;
     pub const FLAG_ANSI_SOURCE: u64 = 2;
