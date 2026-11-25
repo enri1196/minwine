@@ -38,4 +38,5 @@ imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
     fn RtlFreeHeap(heap: u64, flags: u32, p: u64) -> u32;
     fn RtlMultiByteToUnicodeN(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32) -> u32;
+    fn RtlUnicodeToMultiByteN(dst: u64, dst_bytes: u32, written: u64, src: u64, src_bytes: u32) -> u32;
 }

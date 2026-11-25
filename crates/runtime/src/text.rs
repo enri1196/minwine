@@ -222,7 +222,36 @@ impl<H: Host> Runtime<H> {
                 };
                 self.ext_text_out(hdc, x, y, options, rect, &units, dx.as_deref())
             }
+            sel::ENUM => self.enum_fonts(a[1], a[2], a[3], (a[4] != 0).then_some(a[5] as u8)),
             _ => Err(INVALID_PARAMETER),
         }
+    }
+
+    /// EnumFontFamiliesW's records (`charset` `None`) or ExW's, as many as
+    /// fit in `cap`; the number of fonts. An empty face name is the same as
+    /// NULL (all families).
+    fn enum_fonts(&self, face_at: u64, out: u64, cap: u64, charset: Option<u8>) -> R {
+        let face = if face_at == 0 {
+            None
+        } else {
+            let mut units = Vec::new();
+            for i in 0..32u64 {
+                let b = self.mem.read_vec(face_at + 2 * i, 2).map_err(|_| BAD_POINTER)?;
+                match u16::from_le_bytes([b[0], b[1]]) {
+                    0 => break,
+                    c => units.push(c),
+                }
+            }
+            (!units.is_empty()).then(|| String::from_utf16_lossy(&units))
+        };
+        let fonts = lock(&self.fonts).enumerate(face.as_deref(), charset);
+        let size = sel::ENUM_RECORD as usize;
+        for (i, f) in fonts.iter().take(cap as usize).enumerate() {
+            let mut b = Vec::with_capacity(size);
+            b.extend_from_slice(&f.logfont_w());
+            b.extend_from_slice(&f.metrics_w());
+            self.mem.write(out + (i * size) as u64, &b).map_err(|_| BAD_POINTER)?;
+        }
+        Ok(fonts.len() as u64)
     }
 }

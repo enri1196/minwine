@@ -145,7 +145,8 @@ clipboard exchanges text both ways with other Wayland clients
 (`wl-copy`, `wl-paste`), with delayed rendering bounded so the desktop
 never waits on a stuck program; minwine offers it once one of its windows
 has the keyboard, and it ends with the owning process. Cursors, icons and
-bitmaps are real objects; text is drawn with cosmic-text. `user32.dll`
+bitmaps are real objects; text is drawn with cosmic-text, and
+EnumFontFamilies lists the installed font families. `user32.dll`
 adds menus and TrackPopupMenu, the dialog manager, MessageBox and the
 Button, Static, Edit, ListBox, ComboBox and ScrollBar controls; a new
 `comctl32.dll` answers as version 5.82 or 6 with image lists and property

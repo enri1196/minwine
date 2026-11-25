@@ -555,6 +555,18 @@ pub mod gdi_text {
     pub const EXTENT: u64 = 3;
     /// `[hdc, x, y, options, rect*, string*, count, dx*]`: ExtTextOutW.
     pub const OUT: u64 = 4;
+    /// `[face*, out*, capacity, ex, charset]`: EnumFontFamiliesW's fonts
+    /// (`ex` 0; `face` NULL or empty: one per family), or with `ex` 1
+    /// EnumFontFamiliesExW's for the lfCharSet `charset` (DEFAULT_CHARSET:
+    /// each charset). Up to `capacity` records of [`ENUM_RECORD`] bytes
+    /// written; the number there are.
+    pub const ENUM: u64 = 5;
+    /// One [`ENUM`] record: ENUMLOGFONTEXW (348 bytes), then
+    /// NEWTEXTMETRICEXW (100). ENUMLOGFONTW and NEWTEXTMETRICW are their
+    /// first 284 and 76 bytes.
+    pub const ENUM_RECORD: u64 = 448;
+    /// Where NEWTEXTMETRICEXW starts in an [`ENUM`] record.
+    pub const ENUM_METRICS: u64 = 348;
 }
 
 /// [`MENU`] selectors (D370). A menu item is named by `item` and `by`
