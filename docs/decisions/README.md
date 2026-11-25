@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-432 entries: 421 active, 11 superseded.
+433 entries: 422 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -457,5 +457,6 @@ is in `claude.md`, section "Decisions".
 | D441 | M9 Task 46: PNG images in icon and cursor resources (amends D369, D434) | active | M9 | — | — | [D441-m9-task-46-png-images-in-icon-and-cursor-resources-amends-d369-d434.md](D441-m9-task-46-png-images-in-icon-and-cursor-resources-amends-d369-d434.md) |
 | D442 | M9 Task 46: window hooks (amends D329, D330, D367, D376, D395, D397, D406, D412, D429, D430) | active | M9 | — | — | [D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md](D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md) |
 | D443 | M9 Task 46: layered windows, window regions, GetDCEx, InvalidateRgn and message filters (amends D336, D337, D366, D376, D401, D430) | active | M9 | — | — | [D443-m9-task-46-layered-windows-window-regions-getdcex-invalidatergn-and-message-filters-amends-d336-d337-d366-d376-d401-d430.md](D443-m9-task-46-layered-windows-window-regions-getdcex-invalidatergn-and-message-filters-amends-d336-d337-d366-d376-d401-d430.md) |
+| D444 | Scope strategy: a core that loads anything, a Steam compatibility tool, and WoW64 to later (plan rev. 5) | active | — | — | — | [D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md](D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md) |
 
 <!-- index:end -->

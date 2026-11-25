@@ -1,6 +1,8 @@
-# A Fast Windows Runtime in Rust: Project Plan (rev. 4)
+# A Fast Windows Runtime in Rust: Project Plan (rev. 5)
 
 Working name: `minwine` (rename freely).
+
+**Changes in rev. 5 (D444):** minwine does not try to implement every DLL a program needs. It aims for a stable, faithful core that can load anything, and implements outside that core only what foreign code cannot provide (three tiers: the core is ours; foreign PE code is loaded faithfully, including program-shipped DLLs, pinned open-source PE projects and the Microsoft redistributables Steam downloads for the user; anything else is ours only when needed). The end goal includes a minwine-based Steam compatibility tool with its own Steam client bridge (M11). The display stays Wayland-only on whatever compositor Steam runs under (the distribution's, or gamescope with its Wayland client support), degrading visibly where an optional protocol is missing. 32-bit guests (WoW64) move from the non-goals to "Later".
 
 **Changes in rev. 4 (D89):** minwine is no longer a sandbox. The goal is a fast, modern 64-bit Windows runtime for real programs and games, and compatibility, performance and breadth come first. Programs run with the user's privileges, as under Wine. The broker process, the ring gateway, the runtime child-process split and the security-boundary machinery go; the default and only path is a single process with in-process NT dispatch and direct guest memory. M9 (sandbox hardening) and the escape suite are dropped. W^X, GPU and device access, child processes, overlapped I/O and APCs are no longer non-goals, and "fail closed" gives way to "fail visibly". The milestone ladder after M7 is now M8 CRT and the pivot, M9 windowing, input and audio, M10 graphics, M11 game compatibility. Wine/Proton benchmarks start in M8, and "more complete" is measured against a target set (§5.2).
 
@@ -19,13 +21,15 @@ Working name: `minwine` (rename freely).
 
 **Kept from the earlier plan.** The loader and real PE DLLs (§2, §3.1), our own CRT (M8), SEH and C++ exceptions (M7), threads and the sync engine (M6), API accounting (§5.1), `unsafe` confined to named, documented places (§8), and the no-Wine-code rule.
 
+**Three tiers (D444).** The core (ntdll, kernelbase/kernel32, the loader, memory, threads, files, registry, processes, exceptions, user32/gdi32/imm32 and their window, input and painting state, dwmapi, COM, the CRT, the platform forwarders) is ours. Foreign PE code is loaded faithfully, and loading it is core work: program-shipped DLLs, pinned open-source PE projects, and the Microsoft redistributables Steam downloads for the user (never shipped or downloaded by minwine). Anything else is implemented by minwine only when foreign code cannot serve and the target set needs it. Each DLL is placed in a tier before it is implemented.
+
 **Reused, not reimplemented.** Graphics and audio translation layers come from permissively licensed projects, loaded as the PE DLLs they already are where possible: DXVK (D3D8/9/10/11 and DXGI over Vulkan, zlib), vkd3d-proton (D3D12 over Vulkan, LGPL-2.1, used unmodified as separate DLLs), FAudio (XAudio2, zlib; from M9 a native library behind an original XAudio2 PE facade, D221) and SDL3 (windows, input, audio, zlib). Each one is pinned and gets its own D entry when it is brought in. None of them is Wine code; anything that is (Wine DLLs, `winevulkan`, `.spec` files) stays excluded.
 
 **Host requirements.** Linux x86-64, kernel 7.3 or newer (D216; the 5.11 minimum of D2 is history). A Vulkan 1.3 driver from M10. No Yama `ptrace_scope` requirement: nothing uses `process_vm_*` any more.
 
 **Non-goals (for now)**
 - Reusing Wine code, DLLs or Wine-derived data. Wine is a test oracle and a benchmark baseline only.
-- 32-bit guests (WoW64), non-x86 hosts, non-Linux hosts, emulation backends.
+- Non-x86 hosts, non-Linux hosts, emulation backends. (32-bit guests moved to "Later", D444.)
 - .NET (managed) executables, until the target set needs them.
 - Kernel-mode anti-cheat and drivers. Games that need them are out of the target set.
 - Security isolation of any kind (D89). No feature is designed around a guest being hostile, and none is held back to keep a split possible.
@@ -332,6 +336,7 @@ vanilla Wine, heap and SEH.
 ### M11: Game compatibility (open-ended, measured)
 - Work through the target set (§5.2) in rank order. For each title: a scripted run (start, menu, a fixed in-game scene or benchmark mode), a pass/fail state and frame-time statistics against Proton.
 - Typical areas: `NtQuerySystemInformation` breadth, CPU topology, `winhttp`/`ws2_32` networking, `dbghelp`, `crypt32` hashing (`bcrypt.dll` moved to M9, D195), `setupapi`, `hid`, `dinput`, shader caches, launchers' child processes, raw `syscall` instructions through Syscall User Dispatch.
+- **Steam compatibility tool (D444).** A folder Steam discovers (`compatibilitytool.vdf`, `toolmanifest.vdf`) whose entry point maps Steam's per-game environment (`STEAM_COMPAT_DATA_PATH` and the rest of Valve's compat-tool interface) onto `minwine run --prefix`, and minwine's own Steam client bridge: a guest `steamclient64.dll` forwarding the Steamworks interfaces through the host bridge to the Linux client's `steamclient.so`, with the registry keys and prefix layout `steam_api64.dll` looks for. Original code; Proton's lsteamclient is a behaviour reference only. Each part gets its own D entry when started.
 - **Exit per release:** the target-set pass count and the Proton comparison are published in `docs/targets.md`; a regression in either blocks the release.
 
 ### 5.1 API coverage (all milestones)
@@ -352,7 +357,7 @@ The goal is to account for **every known API**, not just the ones we happen to h
 - The list is chosen with the user tier by tier, once minwine can run that tier (`console` from the M8b corpus, `win32` before M9's exit, the 3D tiers in M10), and recorded in D entries (D99); it grows only through D entries, so the pass rate is comparable across releases. The manifest and runner are created with the first tier that needs them.
 
 ### Later (not scheduled)
-32-bit guests (WoW64), .NET, installers (NSIS, Inno Setup, MSI), video playback (Media Foundation, through a permissive decoder stack), printing, full GDI rendering, a native D3D-to-Vulkan path of our own if DXVK/vkd3d-proton ever limit performance, and an optional external isolation mode (a container or Landlock wrapper around the whole process, never an internal split).
+32-bit guests (WoW64; an open possibility, D444), .NET, installers (NSIS, Inno Setup, MSI), video playback (Media Foundation, through a permissive decoder stack), printing, full GDI rendering, a native D3D-to-Vulkan path of our own if DXVK/vkd3d-proton ever limit performance, and an optional external isolation mode (a container or Landlock wrapper around the whole process, never an internal split).
 
 ## 6. Testing and measurement
 
@@ -399,6 +404,7 @@ Verify all offsets against the `phnt` headers before relying on them.
 | Being faster than Wine is not a given (Wine is mature, Proton has fsync/ntsync) | Benchmarks from M8a so we learn early; the sync engine follows ntsync's interface (D69, D239). |
 | Spec drift from real NT behaviour, and Wine differing from Windows | Golden tests plus self-checking cases that follow Windows. |
 | Licensing | All our code is original. Wine and ReactOS are references for behaviour only. |
+| The Steam compatibility tool must run where Steam runs games: the distribution's Wayland compositor (KWin, Mutter, COSMIC, others), gamescope, the Steam Linux Runtime, Flatpak Steam (D444) | Standard protocols, restriction lines where an optional one is missing (D376). Only COSMIC is tested; test the other major compositors. gamescope's Wayland client support is opt-in and has no cursor or `wl_subcompositor` for Wayland clients; a nested smoke test passed (D444). Before the tool ships: verify SteamOS's session, input and pixels, and whether pressure-vessel and Flatpak allow io_uring, which D218 requires. |
 
 ## 10. First week checklist
 
