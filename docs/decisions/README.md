@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-425 entries: 414 active, 11 superseded.
+426 entries: 415 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -248,7 +248,7 @@ is in `claude.md`, section "Decisions".
 | D221 | FAudio is a native library behind an original XAudio2 PE facade | active | — | — | — | [D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md](D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md) |
 | D222 | Kernel candidate policy | active | — | — | — | [D222-kernel-candidate-policy.md](D222-kernel-candidate-policy.md) |
 | D223 | Namespace boundary: parent and descendant processes | active | — | D273, D284 | — | [D223-namespace-boundary-parent-and-descendant-processes.md](D223-namespace-boundary-parent-and-descendant-processes.md) |
-| D224 | M9 ownership ledger, bounded scope and tier additions | active | — | — | — | [D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md](D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md) |
+| D224 | M9 ownership ledger, bounded scope and tier additions | active | — | D437 | — | [D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md](D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md) |
 | D225 | Pinned native dependencies and the SDL build path (M9 Task 02) | active | M9 | — | — | [D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md](D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md) |
 | D226 | Host capability probes and the doctor report (M9 Task 02) | active | M9 | — | — | [D226-host-capability-probes-and-the-doctor-report-m9-task-02.md](D226-host-capability-probes-and-the-doctor-report-m9-task-02.md) |
 | D227 | Library bindings: use the maintained crates where they exist (M9 Task 02) | active | M9 | — | — | [D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md](D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md) |
@@ -390,7 +390,7 @@ is in `claude.md`, section "Decisions".
 | D373 | M9 Task 26: ole32 DoDragDrop and drop targets inside the process (amends D321) | active | M9 | D378, D399 | — | [D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md](D373-m9-task-26-ole32-dodragdrop-and-drop-targets-inside-the-process-amends-d321.md) |
 | D374 | M9 Task 26: rectangle, character and formatting helpers, RegisterWindowMessage and MessageBeep | active | M9 | — | — | [D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md](D374-m9-task-26-rectangle-character-and-formatting-helpers-registerwindowmessage-and-messagebeep.md) |
 | D375 | M9 Task 26: app identity: app id, title, icon and an opt-in desktop entry | active | M9 | D400 | — | [D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md](D375-m9-task-26-app-identity-app-id-title-icon-and-an-opt-in-desktop-entry.md) |
-| D376 | M9 Task 26: the Wayland restriction matrix for focus, clipboard, cursor, popups and identity | active | M9 | D384, D385, D406, D407, D410, D432 | — | [D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md](D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md) |
+| D376 | M9 Task 26: the Wayland restriction matrix for focus, clipboard, cursor, popups and identity | active | M9 | D384, D385, D406, D407, D410, D432, D437 | — | [D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md](D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md) |
 | D377 | M9 Task 26: compositor focus that is not the user's choice, and activation details (amends D367) | active | M9 | D404 | — | [D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md](D377-m9-task-26-compositor-focus-that-is-not-the-users-choice-and-activation-details-amends-d367.md) |
 | D378 | M9 Task 26: RegisterDragDrop needs OLE initialized in the process, and property atoms (amends D373) | active | M9 | — | — | [D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md](D378-m9-task-26-registerdragdrop-needs-ole-initialized-in-the-process-and-property-atoms-amends-d373.md) |
 | D379 | M9 Task 26: child-window details from the implementation (amends D366, D341) | active | M9 | — | — | [D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md](D379-m9-task-26-child-window-details-from-the-implementation-amends-d366-d341.md) |
@@ -450,5 +450,6 @@ is in `claude.md`, section "Decisions".
 | D434 | comctl32: the ordinal exports, subclassing, LoadIconWithScaleDown and the task dialog (amends D372, D398) | active | M9 | — | — | [D434-comctl32-ordinal-exports-subclassing-loadiconwithscaledown-and-the-task-dialog-amends-d372-d398.md](D434-comctl32-ordinal-exports-subclassing-loadiconwithscaledown-and-the-task-dialog-amends-d372-d398.md) |
 | D435 | M9 Task 46: the targets' left-out imports: shell32, PropVariantClear, CompareStringA and the CRT (amends D325, D365) | active | M9 | — | — | [D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md](D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md) |
 | D436 | SetThreadExecutionState and GetSystemPowerStatus, off wontfix (amends D75) | active | M9 | — | — | [D436-setthreadexecutionstate-and-getsystempowerstatus-off-wontfix-amends-d75.md](D436-setthreadexecutionstate-and-getsystempowerstatus-off-wontfix-amends-d75.md) |
+| D437 | M9 Task 46: uxtheme with visual styles off and dwmapi with composition on (amends D224, D376) | active | M9 | — | — | [D437-m9-task-46-uxtheme-with-visual-styles-off-and-dwmapi-with-composition-on-amends-d224-d376.md](D437-m9-task-46-uxtheme-with-visual-styles-off-and-dwmapi-with-composition-on-amends-d224-d376.md) |
 
 <!-- index:end -->

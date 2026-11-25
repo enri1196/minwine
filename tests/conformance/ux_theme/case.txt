@@ -1,0 +1,14 @@
+# uxtheme with visual styles off (D437), the functions Notepad++ 8.9.9
+# and SumatraPDF 3.6.1 import (tests/guest-progs/ux_theme.c): the parts
+# Wine 11.22 shares with Windows without visual styles, although its
+# default prefix has its Light theme active: OpenThemeData with a NULL or
+# unknown class list, a NULL theme's E_HANDLE, SetWindowTheme's
+# WM_THEMECHANGED, EnableThemeDialogTexture's results, and
+# DrawThemeParentBackground's parent painting at the child's place.
+# Relations only. Wine records the goldens without a display, on
+# message-only windows; minwine has no message-only windows yet (D420), so
+# the program falls back to hidden top-level ones and the case needs a
+# display.
+exe = ux_theme.exe
+since = M9
+profiles = nested-wayland physical-desktop

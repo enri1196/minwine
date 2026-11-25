@@ -632,3 +632,99 @@ mod icons {
         assert_eq!((dir_size(0), dir_size(48)), (256, 48));
     }
 }
+
+mod themes {
+    use crate::theme::*;
+
+    fn args(target: Option<Rect>, duration: u32) -> AnimationArgs {
+        AnimationArgs { target, format: 0, paint: None, animation: Some((ANIMATION_PARAMS_SIZE, duration)) }
+    }
+
+    const R: Rect = Rect { l: 0, t: 0, r: 30, b: 20 };
+
+    #[test]
+    fn the_animation_buffer_covers_the_target_from_the_origin() {
+        let b = animation_buffer(&args(Some(R), 0)).unwrap();
+        assert_eq!((b.format, b.width, b.height, b.animated), (Format::Compatible, 30, 20, false));
+        let inner = Rect { l: 5, t: 6, r: 15, b: 16 };
+        let b = animation_buffer(&args(Some(inner), 200)).unwrap();
+        assert_eq!((b.width, b.height, b.target, b.animated), (15, 16, inner, true));
+        for (raw, f) in [(1, Format::Dib), (2, Format::TopDownDib), (3, Format::TopDownMonoDib)] {
+            let a = AnimationArgs { format: raw, ..args(Some(R), 0) };
+            assert_eq!(animation_buffer(&a).unwrap().format, f);
+        }
+    }
+
+    #[test]
+    fn bad_animation_arguments_are_refused() {
+        assert_eq!(animation_buffer(&args(None, 0)), Err(Refusal::BadArgument));
+        let a = AnimationArgs { animation: None, ..args(Some(R), 0) };
+        assert_eq!(animation_buffer(&a), Err(Refusal::BadArgument));
+        let a = AnimationArgs { animation: Some((12, 0)), ..args(Some(R), 0) };
+        assert_eq!(animation_buffer(&a), Err(Refusal::BadArgument));
+        let a = AnimationArgs { format: 4, ..args(Some(R), 0) };
+        assert_eq!(animation_buffer(&a), Err(Refusal::BadArgument));
+        let a = AnimationArgs { paint: Some((16, 0, 0)), ..args(Some(R), 0) };
+        assert_eq!(animation_buffer(&a), Err(Refusal::BadArgument));
+        let a = AnimationArgs { paint: Some((PAINT_PARAMS_SIZE, 0, 0)), ..args(Some(R), 0) };
+        assert!(animation_buffer(&a).is_ok());
+        let a = AnimationArgs { paint: Some((PAINT_PARAMS_SIZE, 0, 0x1000)), ..args(Some(R), 0) };
+        assert_eq!(animation_buffer(&a), Err(Refusal::Unsupported));
+        let a = AnimationArgs { paint: Some((PAINT_PARAMS_SIZE, 0x1000, 0)), ..args(Some(R), 0) };
+        assert_eq!(animation_buffer(&a), Err(Refusal::Unsupported));
+        assert_eq!(animation_buffer(&args(Some(Rect { l: 3, t: 0, r: 3, b: 9 }), 0)), Err(Refusal::Empty));
+        assert_eq!(animation_buffer(&args(Some(Rect { l: -1, t: 0, r: 3, b: 9 }), 0)), Err(Refusal::BeforeOrigin));
+    }
+
+    #[test]
+    fn the_parent_paints_the_part_at_its_own_coordinates() {
+        // The child at (10, 20) in its parent.
+        let (c, p) = parent_area(R, 10, 20).unwrap();
+        assert_eq!((c, p), (R, Rect { l: 10, t: 20, r: 40, b: 40 }));
+        let inner = Rect { l: 5, t: 5, r: 15, b: 15 };
+        assert_eq!(parent_area(inner, 10, 20).unwrap().1, Rect { l: 15, t: 25, r: 25, b: 35 });
+        // A child partly left of and above the parent's client area.
+        let (c, p) = parent_area(R, -10, -5).unwrap();
+        assert_eq!((c, p), (Rect { l: 10, t: 5, r: 30, b: 20 }, Rect { l: 0, t: 0, r: 20, b: 15 }));
+        assert_eq!(parent_area(R, -30, 0), None);
+        assert_eq!(parent_area(Rect { l: 4, t: 4, r: 4, b: 9 }, 0, 0), None);
+    }
+}
+
+mod dwm_attributes {
+    use crate::dwm::*;
+
+    #[test]
+    fn settable_attributes_take_four_bytes_and_their_range() {
+        assert_eq!(set_attribute(20, 4, || 1), Some(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(19, 4, || 1), Some(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(20, 4, || 0), Some(Effect::None), "the default asks for nothing");
+        assert_eq!(set_attribute(20, 2, || 1), None);
+        assert_eq!(set_attribute(20, 8, || 1), None);
+        assert_eq!(set_attribute(2, 4, || 2), Some(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(2, 4, || 3), None);
+        assert_eq!(set_attribute(8, 4, || 2), Some(Effect::None));
+        assert_eq!(set_attribute(8, 4, || 3), None);
+        assert_eq!(set_attribute(3, 4, || 7), Some(Effect::Restriction("dwm-transitions")));
+        assert_eq!(set_attribute(11, 4, || 1), Some(Effect::Restriction("dwm-taskbar-preview")));
+        assert_eq!(set_attribute(13, 4, || 1), Some(Effect::NotImplemented));
+        assert_eq!(set_attribute(13, 4, || 0), Some(Effect::None));
+        assert_eq!(name(20), Some("DWMWA_USE_IMMERSIVE_DARK_MODE"));
+    }
+
+    #[test]
+    fn get_only_windows_11_and_unknown_attributes_are_refused() {
+        for id in [0, 1, 5, 9, 14, 17, 18, 21, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, u32::MAX] {
+            assert_eq!(set_attribute(id, 4, || 0), None, "attribute {id}");
+            assert_eq!(name(id), None);
+        }
+    }
+
+    #[test]
+    fn frame_extension_and_colorization() {
+        assert!(!extends_frame([0; 4]));
+        assert!(extends_frame([0, 0, 25, 0]));
+        assert!(extends_frame([-1; 4]));
+        assert_eq!(COLORIZATION, (0xC400_78D7, false));
+    }
+}

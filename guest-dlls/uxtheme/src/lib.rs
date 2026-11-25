@@ -1,0 +1,439 @@
+//! Original uxtheme (D437): the functions Notepad++ 8.9.9 and SumatraPDF
+//! 3.6.1 import, with visual styles off.
+//!
+//! minwine has no visual styles, so this DLL is Windows with the classic
+//! theme, a state programs must handle: OpenThemeData gives no theme, the
+//! functions that take one refuse every handle with E_HANDLE, SetWindowTheme
+//! and EnableThemeDialogTexture change nothing that can be seen, and the
+//! functions that work without a theme on Windows work here:
+//! DrawThemeParentBackground has the parent paint through WM_ERASEBKGND and
+//! WM_PRINTCLIENT, and the buffered animation gives a buffer whose final
+//! state is drawn at once (no cross-fade is played). The checks are
+//! `controls::theme`'s.
+#![no_std]
+#![allow(non_snake_case)]
+
+mod imports;
+
+use controls::theme::{self as th, AnimationArgs, Format, Rect, Refusal};
+use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+use guest_common::ptr;
+use imports as im;
+use nt_types::{RawCall, Sysno};
+
+guest_common::dll_entry!();
+
+const S_OK: u32 = 0;
+const E_HANDLE: u32 = 0x8007_0006;
+const E_INVALIDARG: u32 = 0x8007_0057;
+const E_OUTOFMEMORY: u32 = 0x8007_000E;
+const E_POINTER: u32 = 0x8000_4003;
+/// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`: no class of the list matches.
+const E_PROP_ID_UNSUPPORTED: u32 = 0x8007_0490;
+/// `HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE)`.
+const E_INVALID_WINDOW: u32 = 0x8007_0578;
+
+const GWL_STYLE: i32 = -16;
+const WS_CHILD: u32 = 0x4000_0000;
+const WM_ERASEBKGND: u32 = 0x0014;
+const WM_PRINTCLIENT: u32 = 0x0318;
+const WM_THEMECHANGED: u32 = 0x031A;
+const PRF_CLIENT: u64 = 0x4;
+const SRCCOPY: u32 = 0x00CC_0020;
+
+// ------------------------------------------------------------ diagnostics
+
+/// One `MinwineLog` line (D66).
+fn log(parts: &[&[u8]]) {
+    let mut buf = [0u8; 256];
+    let mut n = 0;
+    for &b in parts.iter().flat_map(|p| p.iter()) {
+        if n < buf.len() {
+            buf[n] = b;
+            n += 1;
+        }
+    }
+    let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
+}
+
+/// Diagnostics already written, one bit each.
+static NOTED: AtomicU32 = AtomicU32::new(0);
+
+fn note_once(bit: u32, parts: &[&[u8]]) {
+    if NOTED.fetch_or(bit, Ordering::Relaxed) & bit == 0 {
+        log(parts);
+    }
+}
+
+fn read_rect(at: u64) -> Rect {
+    Rect {
+        l: ptr::read_u32(at) as i32,
+        t: ptr::read_u32(at + 4) as i32,
+        r: ptr::read_u32(at + 8) as i32,
+        b: ptr::read_u32(at + 12) as i32,
+    }
+}
+
+// ------------------------------------------------------------ themes
+
+/// `HTHEME OpenThemeData(HWND, LPCWSTR pszClassList)`: no visual style is
+/// active, so no class matches: NULL with E_PROP_ID_UNSUPPORTED, or
+/// E_POINTER for a NULL list (D437).
+#[unsafe(no_mangle)]
+pub extern "system" fn OpenThemeData(_hwnd: u64, list: u64) -> u64 {
+    ptr::set_last_error(if list == 0 { E_POINTER } else { E_PROP_ID_UNSUPPORTED });
+    0
+}
+
+/// `HRESULT CloseThemeData(HTHEME)`: OpenThemeData hands out no theme, so
+/// every handle is E_HANDLE.
+#[unsafe(no_mangle)]
+pub extern "system" fn CloseThemeData(_theme: u64) -> u32 {
+    E_HANDLE
+}
+
+/// `HRESULT DrawThemeBackground(HTHEME, HDC, int, int, LPCRECT, LPCRECT)`
+#[unsafe(no_mangle)]
+pub extern "system" fn DrawThemeBackground(_t: u64, _dc: u64, _part: i32, _state: i32, _r: u64, _clip: u64) -> u32 {
+    E_HANDLE
+}
+
+/// `HRESULT DrawThemeTextEx(HTHEME, HDC, int, int, LPCWSTR, int, DWORD,
+/// LPRECT, const DTTOPTS *)`
+#[unsafe(no_mangle)]
+pub extern "system" fn DrawThemeTextEx(
+    _t: u64,
+    _dc: u64,
+    _part: i32,
+    _state: i32,
+    _text: u64,
+    _n: i32,
+    _flags: u32,
+    _r: u64,
+    _opts: u64,
+) -> u32 {
+    E_HANDLE
+}
+
+/// `HRESULT GetThemeBackgroundContentRect(HTHEME, HDC, int, int, LPCRECT,
+/// LPRECT)`: the output is left alone.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThemeBackgroundContentRect(
+    _t: u64,
+    _dc: u64,
+    _part: i32,
+    _state: i32,
+    _bounds: u64,
+    _out: u64,
+) -> u32 {
+    E_HANDLE
+}
+
+/// `HRESULT GetThemeColor(HTHEME, int, int, int, COLORREF *)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThemeColor(_t: u64, _part: i32, _state: i32, _prop: i32, _out: u64) -> u32 {
+    E_HANDLE
+}
+
+/// `HRESULT GetThemeFont(HTHEME, HDC, int, int, int, LOGFONTW *)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThemeFont(_t: u64, _dc: u64, _part: i32, _state: i32, _prop: i32, _out: u64) -> u32 {
+    E_HANDLE
+}
+
+/// `HRESULT GetThemePartSize(HTHEME, HDC, int, int, LPCRECT, THEMESIZE,
+/// SIZE *)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThemePartSize(
+    _t: u64,
+    _dc: u64,
+    _part: i32,
+    _state: i32,
+    _r: u64,
+    _size: u32,
+    _out: u64,
+) -> u32 {
+    E_HANDLE
+}
+
+/// `HRESULT GetThemeTransitionDuration(HTHEME, int, int, int, int, DWORD *)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThemeTransitionDuration(
+    _t: u64,
+    _part: i32,
+    _from: i32,
+    _to: i32,
+    _prop: i32,
+    _out: u64,
+) -> u32 {
+    E_HANDLE
+}
+
+/// `HRESULT SetWindowTheme(HWND, LPCWSTR pszSubAppName, LPCWSTR
+/// pszSubIdList)`: the window is sent WM_THEMECHANGED, as Learn says, and
+/// only it (Wine 11.22 too); a window that does not exist is E_HANDLE. The
+/// names are not kept: without visual styles nothing reads them, and
+/// minwine has no GetWindowTheme (D437).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowTheme(hwnd: u64, _app: u64, _ids: u64) -> u32 {
+    if im::IsWindow(hwnd) == 0 {
+        return E_HANDLE;
+    }
+    im::SendMessageW(hwnd, WM_THEMECHANGED, 0, 0);
+    S_OK
+}
+
+/// `HRESULT EnableThemeDialogTexture(HWND, DWORD)`: without visual styles a
+/// dialog has no texture to enable, so any flags are S_OK and nothing is
+/// sent (Wine 11.22 the same); a window that does not exist is
+/// `HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnableThemeDialogTexture(hwnd: u64, _flags: u32) -> u32 {
+    if im::IsWindow(hwnd) == 0 {
+        return E_INVALID_WINDOW;
+    }
+    S_OK
+}
+
+// ------------------------------------------------------------ the parent's background
+
+/// `HRESULT DrawThemeParentBackground(HWND, HDC, const RECT *)`: the
+/// parent paints the part of itself the child covers, the rectangle (child
+/// client coordinates) or the child's client area, through WM_ERASEBKGND
+/// then WM_PRINTCLIENT(PRF_CLIENT), and that lands in the child's DC at the
+/// child's place. Windows hands the parent the child's DC with its origin
+/// moved; minwine has no DC origins yet, so the parent paints into a
+/// buffer in its own coordinates, which starts as a copy of the child's
+/// pixels (so what the parent leaves alone stays), and the buffer is copied
+/// back (D437). A window that is not a child, or has no parent, is S_OK
+/// with nothing sent (Wine 11.22 the same).
+#[unsafe(no_mangle)]
+pub extern "system" fn DrawThemeParentBackground(hwnd: u64, hdc: u64, prc: u64) -> u32 {
+    if im::GetWindowLongW(hwnd, GWL_STYLE) & WS_CHILD == 0 {
+        return S_OK;
+    }
+    let parent = im::GetParent(hwnd);
+    if parent == 0 {
+        return S_OK;
+    }
+    if hdc == 0 {
+        return E_INVALIDARG;
+    }
+    let area = if prc != 0 {
+        read_rect(prc)
+    } else {
+        let mut r = [0i32; 4];
+        im::GetClientRect(hwnd, ptr::addr_of(&mut r));
+        Rect { l: r[0], t: r[1], r: r[2], b: r[3] }
+    };
+    let mut origin = [0i32; 2];
+    im::MapWindowPoints(hwnd, parent, ptr::addr_of(&mut origin), 1);
+    let Some((c, p)) = th::parent_area(area, origin[0], origin[1]) else {
+        return S_OK;
+    };
+    let mem = im::CreateCompatibleDC(hdc);
+    let bmp = if mem != 0 { im::CreateCompatibleBitmap(hdc, p.r, p.b) } else { 0 };
+    if bmp == 0 {
+        if mem != 0 {
+            im::DeleteDC(mem);
+        }
+        return E_OUTOFMEMORY;
+    }
+    let old = im::SelectObject(mem, bmp);
+    let (w, h) = (c.width(), c.height());
+    im::BitBlt(mem, p.l, p.t, w, h, hdc, c.l, c.t, SRCCOPY);
+    im::SendMessageW(parent, WM_ERASEBKGND, mem, 0);
+    im::SendMessageW(parent, WM_PRINTCLIENT, mem, PRF_CLIENT);
+    im::BitBlt(hdc, c.l, c.t, w, h, mem, p.l, p.t, SRCCOPY);
+    im::SelectObject(mem, old);
+    im::DeleteObject(bmp);
+    im::DeleteDC(mem);
+    S_OK
+}
+
+// ------------------------------------------------------------ buffered animation
+
+/// A live animation buffer. `handle` is 0 when free, [`BUSY`] while being
+/// filled or ended, else the handle given out.
+struct Slot {
+    handle: AtomicU64,
+    mem: AtomicU64,
+    bitmap: AtomicU64,
+    old: AtomicU64,
+    target: AtomicU64,
+    rect: [AtomicI32; 4],
+}
+
+const BUSY: u64 = u64::MAX;
+const SLOTS: usize = 64;
+
+#[allow(clippy::declare_interior_mutable_const)]
+const FREE: Slot = Slot {
+    handle: AtomicU64::new(0),
+    mem: AtomicU64::new(0),
+    bitmap: AtomicU64::new(0),
+    old: AtomicU64::new(0),
+    target: AtomicU64::new(0),
+    rect: [AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0)],
+};
+static TABLE: [Slot; SLOTS] = [FREE; SLOTS];
+/// Handles are `(serial << 8) | (slot + 1)`, so a stale one is refused.
+static SERIAL: AtomicU64 = AtomicU64::new(1);
+
+const NOTE_ANIMATION: u32 = 1;
+const NOTE_ORIGIN: u32 = 2;
+const NOTE_PARAMS: u32 = 4;
+const NOTE_FULL: u32 = 8;
+
+/// The buffer's bitmap in `format`, `w` by `h`.
+fn buffer_bitmap(target: u64, format: Format, w: i32, h: i32) -> u64 {
+    let (top_down, bits) = match format {
+        Format::Compatible => return im::CreateCompatibleBitmap(target, w, h),
+        Format::Dib => (false, 32u16),
+        Format::TopDownDib => (true, 32),
+        Format::TopDownMonoDib => (true, 1),
+    };
+    // BITMAPINFOHEADER and two palette entries (black, white) for 1 bit.
+    let mut info = [0u32; 12];
+    info[0] = 40;
+    info[1] = w as u32;
+    info[2] = if top_down { (-h) as u32 } else { h as u32 };
+    info[3] = 1 | (u32::from(bits) << 16);
+    info[11] = 0x00FF_FFFF;
+    let mut out = 0u64;
+    im::CreateDIBSection(target, ptr::addr_of(&mut info), 0, ptr::addr_of(&mut out), 0, 0)
+}
+
+/// `HANIMATIONBUFFER BeginBufferedAnimation(HWND, HDC hdcTarget, const RECT
+/// *prcTarget, BP_BUFFERFORMAT, BP_PAINTPARAMS *, BP_ANIMATIONPARAMS *, HDC
+/// *phdcFrom, HDC *phdcTo)`: a buffer in the target's coordinates; the
+/// final state is drawn at once whatever the duration, so `*phdcFrom` is
+/// NULL and `*phdcTo` the buffer, Learn's zero-duration form, and
+/// EndBufferedAnimation copies it to the target. A nonzero duration is
+/// written once as a diagnostic: no cross-fade is played. NULL is the
+/// documented failure, which the caller handles by painting the target
+/// itself (`controls::theme::Refusal`, D437).
+#[unsafe(no_mangle)]
+pub extern "system" fn BeginBufferedAnimation(
+    _hwnd: u64,
+    target: u64,
+    prc: u64,
+    format: u32,
+    paint: u64,
+    animation: u64,
+    from: u64,
+    to: u64,
+) -> u64 {
+    let args = AnimationArgs {
+        target: (prc != 0).then(|| read_rect(prc)),
+        format,
+        paint: (paint != 0).then(|| {
+            let size = ptr::read_u32(paint);
+            if size == th::PAINT_PARAMS_SIZE {
+                (size, ptr::read_u64(paint + 8), ptr::read_u64(paint + 16))
+            } else {
+                (size, 0, 0)
+            }
+        }),
+        animation: (animation != 0).then(|| (ptr::read_u32(animation), ptr::read_u32(animation + 12))),
+    };
+    if target == 0 {
+        return 0;
+    }
+    let b = match th::animation_buffer(&args) {
+        Ok(b) => b,
+        Err(Refusal::BeforeOrigin) => {
+            note_once(
+                NOTE_ORIGIN,
+                &[b"uxtheme: BeginBufferedAnimation: a target rectangle left of or above the DC's origin is not \
+                  buffered (no DC origins yet); the caller paints directly (D437)"],
+            );
+            return 0;
+        }
+        Err(Refusal::Unsupported) => {
+            note_once(
+                NOTE_PARAMS,
+                &[b"uxtheme: BeginBufferedAnimation: a blend function or an excluded rectangle is not supported; the \
+                  caller paints directly (D437)"],
+            );
+            return 0;
+        }
+        Err(_) => return 0,
+    };
+    let Some(i) =
+        TABLE.iter().position(|s| s.handle.compare_exchange(0, BUSY, Ordering::Acquire, Ordering::Relaxed).is_ok())
+    else {
+        note_once(NOTE_FULL, &[b"uxtheme: BeginBufferedAnimation: 64 buffers are live already (D437)"]);
+        return 0;
+    };
+    let slot = &TABLE[i];
+    let mem = im::CreateCompatibleDC(target);
+    let bitmap = if mem != 0 { buffer_bitmap(target, b.format, b.width, b.height) } else { 0 };
+    if bitmap == 0 {
+        if mem != 0 {
+            im::DeleteDC(mem);
+        }
+        slot.handle.store(0, Ordering::Release);
+        return 0;
+    }
+    slot.mem.store(mem, Ordering::Relaxed);
+    slot.bitmap.store(bitmap, Ordering::Relaxed);
+    slot.old.store(im::SelectObject(mem, bitmap), Ordering::Relaxed);
+    slot.target.store(target, Ordering::Relaxed);
+    for (dst, v) in slot.rect.iter().zip([b.target.l, b.target.t, b.target.r, b.target.b]) {
+        dst.store(v, Ordering::Relaxed);
+    }
+    if b.animated {
+        note_once(
+            NOTE_ANIMATION,
+            &[b"uxtheme: BeginBufferedAnimation: animations are not played; the final state is drawn at once (D437)"],
+        );
+    }
+    if from != 0 {
+        ptr::write_u64(from, 0);
+    }
+    if to != 0 {
+        ptr::write_u64(to, mem);
+    }
+    let handle = (SERIAL.fetch_add(1, Ordering::Relaxed) << 8) | (i as u64 + 1);
+    slot.handle.store(handle, Ordering::Release);
+    handle
+}
+
+/// `HRESULT EndBufferedAnimation(HANIMATIONBUFFER, BOOL fUpdateTarget)`:
+/// the buffer is copied to the target when asked, then freed; a handle
+/// that is not live is E_INVALIDARG (D437).
+#[unsafe(no_mangle)]
+pub extern "system" fn EndBufferedAnimation(handle: u64, update: u32) -> u32 {
+    let i = (handle & 0xFF) as usize;
+    if handle == BUSY || i == 0 || i > SLOTS {
+        return E_INVALIDARG;
+    }
+    let slot = &TABLE[i - 1];
+    if slot.handle.compare_exchange(handle, BUSY, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        return E_INVALIDARG;
+    }
+    let mem = slot.mem.load(Ordering::Relaxed);
+    let [l, t, r, b] = [0, 1, 2, 3].map(|k| slot.rect[k].load(Ordering::Relaxed));
+    if update != 0 {
+        im::BitBlt(slot.target.load(Ordering::Relaxed), l, t, r - l, b - t, mem, l, t, SRCCOPY);
+    }
+    im::SelectObject(mem, slot.old.load(Ordering::Relaxed));
+    im::DeleteObject(slot.bitmap.load(Ordering::Relaxed));
+    im::DeleteDC(mem);
+    slot.handle.store(0, Ordering::Release);
+    S_OK
+}
+
+/// `BOOL BufferedPaintRenderAnimation(HWND, HDC)`: no animation is ever
+/// playing, so there is no frame to paint: FALSE, and the caller paints.
+#[unsafe(no_mangle)]
+pub extern "system" fn BufferedPaintRenderAnimation(_hwnd: u64, _hdc: u64) -> u32 {
+    0
+}
+
+/// `HRESULT BufferedPaintStopAllAnimations(HWND)`: none is playing.
+#[unsafe(no_mangle)]
+pub extern "system" fn BufferedPaintStopAllAnimations(_hwnd: u64) -> u32 {
+    S_OK
+}

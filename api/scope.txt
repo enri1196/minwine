@@ -50,6 +50,10 @@ tier dinput8.dll                   later
 tier imm32.dll                     later
 tier shcore.dll                    later
 tier comctl32.dll                  later
+# D437: uxtheme and dwmapi, which D224 left untracked; Notepad++ 8.9.9 and
+# SumatraPDF 3.6.1 import 16 and 3 of their functions (Task 46's ledger rows).
+tier uxtheme.dll                   later
+tier dwmapi.dll                    later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
@@ -2606,7 +2610,7 @@ plan shcore.dll GetDpiForMonitor|GetProcessDpiAwareness|GetScaleFactorForDevice|
 # M9 Task 26 (D366, D367, D369): activation, focus, capture, cursors and icons.
 plan user32.dll AppendMenuA|AppendMenuW|AttachThreadInput|CloseClipboard|CountClipboardFormats|CreatePopupMenu|DestroyCursor|DestroyIcon|DestroyMenu|EmptyClipboard|EnumClipboardFormats|GetActiveWindow|GetCapture|GetClipboardData|GetClipboardOwner|GetCursor|GetFocus|GetForegroundWindow|IsClipboardFormatAvailable|LoadCursorA|LoadCursorW|LoadIconA|LoadIconW|OpenClipboard|RegisterClipboardFormatA|RegisterClipboardFormatW|ReleaseCapture|SetActiveWindow|SetCapture|SetClipboardData|SetCursor|SetFocus|SetForegroundWindow|TrackPopupMenu|TrackPopupMenuEx M9
 
-plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll|winmm.dll|mmdevapi.dll|xaudio2_9.dll|xinput1_4.dll|dinput8.dll|imm32.dll|comctl32.dll *   later
+plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll|winmm.dll|mmdevapi.dll|xaudio2_9.dll|xinput1_4.dll|dinput8.dll|imm32.dll|comctl32.dll|uxtheme.dll|dwmapi.dll *   later
 
 # Hosts of core-tier API set contracts that are not core-tier DLLs
 # themselves (COM, structured storage, app-model and storage brokers): the

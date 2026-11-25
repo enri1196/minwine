@@ -15,16 +15,21 @@
 //!   and GetDlgItemInt's number (D397);
 //! - [`imagelist`]: comctl32's image-list layout and indexes, and the
 //!   property sheet page sizes (D398);
-//! - [`icons`]: LoadIconWithScaleDown's choice of an icon image (D434).
+//! - [`icons`]: LoadIconWithScaleDown's choice of an icon image (D434);
+//! - [`theme`]: uxtheme with visual styles off: the buffered animation's
+//!   checks and DrawThemeParentBackground's area (D437);
+//! - [`dwm`]: dwmapi's window attributes and colorization colour (D437).
 
 #![no_std]
 
 pub mod dialog;
+pub mod dwm;
 pub mod edit;
 pub mod icons;
 pub mod imagelist;
 pub mod listbox;
 pub mod scroll;
+pub mod theme;
 
 #[cfg(test)]
 mod tests;

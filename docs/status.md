@@ -128,6 +128,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   SetThreadExecutionState (per thread; ES_DISPLAY_REQUIRED keeps the
   host's screen saver off) and GetSystemPowerStatus from
   `/sys/class/power_supply`.
+- uxtheme and dwmapi, the functions Notepad++ and SumatraPDF import (M9
+  Task 46, D437): uxtheme as Windows with visual styles off (OpenThemeData
+  gives no theme, SetWindowTheme sends WM_THEMECHANGED,
+  DrawThemeParentBackground has the parent paint through WM_ERASEBKGND and
+  WM_PRINTCLIENT, the buffered animation draws its final state at once);
+  dwmapi with composition on (DwmSetWindowAttribute validates 10.0.19045's
+  attributes, which have no effect under the compositor's frames and log
+  D376 restriction lines; DwmGetColorizationColor's default accent).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

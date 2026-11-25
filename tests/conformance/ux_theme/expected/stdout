@@ -1,0 +1,25 @@
+windows: yes
+open null list: NULL error=0x80004003
+open null list, no window: NULL error=0x80004003
+open empty list: NULL error=0x80070490
+open unknown classes: NULL error=0x80070490
+null theme close: 0x80070006
+null theme draw background: 0x80070006
+null theme draw text ex: 0x80070006
+null theme content rect: 0x80070006 untouched=1
+null theme color: 0x80070006 untouched=1
+null theme font: 0x80070006 untouched=1
+null theme part size: 0x80070006 untouched=1
+null theme transition: 0x80070006 untouched=1
+set theme explorer: 0 [themechanged]
+set theme ids: 0 [themechanged]
+set theme reset: 0 [themechanged]
+set theme on the parent: 0 [parent-themechanged]
+set theme no window: 0x80070006
+dialog texture 0x6: 0 []
+dialog texture 0x1: 0 []
+dialog texture 0x2: 0 []
+dialog texture 0xa: 0 []
+dialog texture 0: 0 []
+dialog texture 0x10: 0 []
+dialog texture no window: 0x80070578

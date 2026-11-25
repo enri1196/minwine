@@ -1,0 +1,14 @@
+# dwmapi with desktop composition always on (D437), the functions
+# Notepad++ 8.9.9 and SumatraPDF 3.6.1 import, self-checking
+# (tests/guest-progs/dwm_attrs.c): DwmSetWindowAttribute's settable
+# attributes, sizes and value ranges on 10.0.19045, the refused ones
+# (DwmGetWindowAttribute's, Windows 11's, unknown), a NULL value and a
+# window that does not exist; DwmExtendFrameIntoClientArea's answers;
+# DwmGetColorizationColor's fixed value. Wine 11.22 answers S_OK to every
+# attribute and E_NOTIMPL for the colour, so there are no goldens. The
+# window needs a display under minwine. No native run yet: the expected
+# values are D437's reading of Windows' documentation.
+exe = dwm_attrs.exe
+since = M9
+oracle = no
+profiles = nested-wayland physical-desktop

@@ -153,7 +153,11 @@ Button, Static, Edit, ListBox, ComboBox and ScrollBar controls; a new
 sheet pages, window subclassing, LoadIconWithScaleDown and task dialogs
 (TaskDialogIndirect without progress bars, hyperlinks or page navigation),
 exported at Windows' ordinals where Notepad++ and SumatraPDF import them
-by ordinal; `ole32.dll` adds DoDragDrop within a thread. Mouse input
+by ordinal; `uxtheme.dll` behaves as Windows with visual styles off (no
+theme; DrawThemeParentBackground and buffered painting work, without
+animations) and `dwmapi.dll` as Windows 10 with composition on, its frame
+attributes accepted with no effect (D437); `ole32.dll` adds DoDragDrop
+within a thread. Mouse input
 reaches windows with Task 28. Where Wayland does not
 allow what Windows does (absolute toplevel positions, a forced
 foreground), the runtime logs one `restriction` line per kind (the

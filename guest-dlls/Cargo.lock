@@ -48,6 +48,16 @@ name = "crt"
 version = "0.0.0"
 
 [[package]]
+name = "dwmapi"
+version = "0.0.0"
+dependencies = [
+ "controls",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "gdi32"
 version = "0.0.0"
 dependencies = [
@@ -220,6 +230,16 @@ dependencies = [
 
 [[package]]
 name = "user32"
+version = "0.0.0"
+dependencies = [
+ "controls",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
+name = "uxtheme"
 version = "0.0.0"
 dependencies = [
  "controls",

@@ -3084,6 +3084,11 @@ HDROP functions, PropVariantClear, CompareStringA and seven CRT functions
 (D435), SetThreadExecutionState and GetSystemPowerStatus, moved off wontfix
 on the user's call (D436). Ledger family `target-blockers`. Left: delivering
 WM_DROPFILES from a real drop (D435), and the runs this task requires.
+Then uxtheme and dwmapi (D437), which D224 left untracked: uxtheme with
+visual styles off and dwmapi with composition on, the 16 and 3 functions
+Notepad++ and SumatraPDF import; both DLLs tracked as `later`, their
+imports Task 46's rows. Left: a native run behind the self-checking cases
+`ux_selfcheck` and `dwm_attrs`.
 
 ### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
 

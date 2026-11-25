@@ -489,6 +489,8 @@ each DLL's `build.rs`.
 | shcore.dll (M9 Task 25) | `0x3FF8_1000_0000` |
 | comctl32.dll (M9 Task 26, D372) | `0x3FF8_1100_0000` |
 | imm32.dll (M9 Task 27, D410) | `0x3FF8_1200_0000` |
+| uxtheme.dll (M9 Task 46, D437) | `0x3FF8_1300_0000` |
+| dwmapi.dll (M9 Task 46, D437) | `0x3FF8_1400_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -2723,3 +2725,28 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   main thread, kept until video is initialized. SDL's video is now
   initialized with `SDL_HINT_VIDEO_ALLOW_SCREENSAVER` set, so the screen
   saver runs unless a program asks.
+
+## M9 uxtheme and dwmapi (D437)
+
+- `uxtheme.dll` is a guest DLL at `0x3FF8_1300_0000`. It imports from
+  user32 (IsWindow, GetParent, GetWindowLongW, GetClientRect,
+  MapWindowPoints, SendMessageW) and gdi32 (CreateCompatibleDC,
+  CreateCompatibleBitmap, CreateDIBSection, SelectObject, BitBlt,
+  DeleteDC, DeleteObject) and adds no bridge operation. It exports the 16
+  functions of `exports.def` by name only (lld's ordinals 1 to 16).
+- **No theme handles.** OpenThemeData always answers NULL, so every
+  HTHEME a program passes is E_HANDLE.
+- **Animation buffers** are slots of a 64-entry table in the DLL: a memory
+  DC with the buffer's bitmap selected, covering the target's coordinates
+  from the DC's origin. A handle is `(serial << 8) | (slot + 1)`.
+- **DrawThemeParentBackground** sends the parent a memory DC of its own
+  (a compatible bitmap in the parent's client coordinates, starting as a
+  copy of the child's pixels) and copies it back to the child's DC.
+- `dwmapi.dll` is a guest DLL at `0x3FF8_1400_0000`. It imports user32's
+  IsWindow only and adds no bridge operation. It keeps no per-window
+  state.
+- **Diagnostics** go through `MinwineLog`: uxtheme writes one line the
+  first time an animation is asked for, and the first time it refuses a
+  buffer for want of DC origins, blending or a free slot; dwmapi writes D376 `restriction` lines (`dwm-frame-rendering`,
+  `dwm-transitions`, `dwm-taskbar-preview`, `dwm-frame-extend`) once per
+  process and row, and one line per unimplemented attribute.

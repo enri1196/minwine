@@ -1,0 +1,18 @@
+# uxtheme with visual styles off (D437), self-checking
+# (tests/guest-progs/ux_theme.c in its selfcheck mode): what Windows
+# without visual styles does where Wine 11.22 differs. OpenThemeData of a
+# real class is NULL with E_PROP_ID_UNSUPPORTED (Wine's prefix has a
+# theme), a theme handle OpenThemeData never gave is E_HANDLE (Wine
+# faults), SetWindowTheme with empty names is S_OK (Learn; Wine fails
+# with ERROR_INVALID_NAME), DrawThemeParentBackground of a rectangle away
+# from the child's origin draws the parent at the child's place (Wine
+# offsets it by the rectangle), and the buffered animation gives a buffer
+# in the target's coordinates (Wine has none). The windows need a display
+# under minwine (D420). No goldens. No native run yet: the expected
+# values are Windows' documentation and Wine's own tests of the classic
+# theme.
+exe = ux_theme.exe
+arg = selfcheck
+since = M9
+oracle = no
+profiles = nested-wayland physical-desktop
