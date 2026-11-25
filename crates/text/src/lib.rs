@@ -205,14 +205,19 @@ pub struct Enumerated {
     pub size_em: u32,
     pub cell_height: u32,
     pub avg_width: u32,
+    /// elfScript: the charset's script name ("Western" for ANSI_CHARSET).
+    pub script: String,
+    /// FONTSIGNATURE: fsUsb[4], then fsCsb[2].
+    pub signature: [u32; 6],
 }
 
 impl Enumerated {
-    /// ENUMLOGFONTW's 284 bytes: LOGFONTW, elfFullName[64], elfStyle[32].
-    pub fn logfont_w(&self) -> [u8; 284] {
-        let mut b = [0u8; 284];
+    /// ENUMLOGFONTEXW's 348 bytes: LOGFONTW, elfFullName[64], elfStyle[32],
+    /// elfScript[32]; its first 284 are ENUMLOGFONTW.
+    pub fn logfont_w(&self) -> [u8; 348] {
+        let mut b = [0u8; 348];
         b[..92].copy_from_slice(&self.log.to_w());
-        for (at, len, s) in [(92, 64, &self.full_name), (220, 32, &self.style)] {
+        for (at, len, s) in [(92, 64, &self.full_name), (220, 32, &self.style), (284, 32, &self.script)] {
             for (i, c) in s.encode_utf16().take(len - 1).enumerate() {
                 b[at + 2 * i..at + 2 * i + 2].copy_from_slice(&c.to_le_bytes());
             }
@@ -220,16 +225,50 @@ impl Enumerated {
         b
     }
 
-    /// NEWTEXTMETRICW's 76 bytes: TEXTMETRICW (60 with its padding), then
-    /// ntmFlags, ntmSizeEM, ntmCellHeight and ntmAvgWidth.
-    pub fn metrics_w(&self) -> [u8; 76] {
-        let mut b = [0u8; 76];
+    /// NEWTEXTMETRICEXW's 100 bytes: TEXTMETRICW (60 with its padding),
+    /// ntmFlags, ntmSizeEM, ntmCellHeight and ntmAvgWidth (the 76 bytes of
+    /// NEWTEXTMETRICW), then FONTSIGNATURE.
+    pub fn metrics_w(&self) -> [u8; 100] {
+        let mut b = [0u8; 100];
         b[..60].copy_from_slice(&self.metrics.to_w());
-        for (i, v) in [self.ntm_flags, self.size_em, self.cell_height, self.avg_width].into_iter().enumerate() {
+        let tail = [self.ntm_flags, self.size_em, self.cell_height, self.avg_width].into_iter().chain(self.signature);
+        for (i, v) in tail.enumerate() {
             b[60 + 4 * i..64 + 4 * i].copy_from_slice(&v.to_le_bytes());
         }
         b
     }
+}
+
+/// DEFAULT_CHARSET: in EnumFontFamiliesEx's LOGFONT, every charset.
+pub const DEFAULT_CHARSET: u8 = 1;
+
+/// The charsets of FONTSIGNATURE's fsCsb[0] bits, with their elfScript
+/// names, in bit order (Windows' documented code page bit table).
+const CHARSETS: [(u32, u8, &str); 16] = [
+    (0, 0, "Western"),
+    (1, 238, "Central European"),
+    (2, 204, "Cyrillic"),
+    (3, 161, "Greek"),
+    (4, 162, "Turkish"),
+    (5, 177, "Hebrew"),
+    (6, 178, "Arabic"),
+    (7, 186, "Baltic"),
+    (8, 163, "Vietnamese"),
+    (16, 222, "Thai"),
+    (17, 128, "Japanese"),
+    (18, 134, "CHINESE_GB2312"),
+    (19, 129, "Hangul"),
+    (20, 136, "CHINESE_BIG5"),
+    (21, 130, "Hangul(Johab)"),
+    (31, 2, "Symbol"),
+];
+
+/// The charsets a face's code page bits cover, with their script names;
+/// none known: ANSI_CHARSET.
+fn charsets_of(csb0: u32) -> Vec<(u8, &'static str)> {
+    let v: Vec<(u8, &str)> =
+        CHARSETS.iter().filter(|(bit, _, _)| csb0 & (1 << bit) != 0).map(|&(_, c, n)| (c, n)).collect();
+    if v.is_empty() { vec![(0, "Western")] } else { v }
 }
 
 /// The style names of a weight and slant, and its NTM_* flags.
@@ -431,6 +470,9 @@ struct Tables {
     weight: u16,
     underline: Option<(f32, f32)>,
     strikeout: Option<(f32, f32)>,
+    /// FONTSIGNATURE: OS/2's ulUnicodeRange1-4 and ulCodePageRange1-2
+    /// (no code page ranges, as in a version 0 table: Latin 1 alone).
+    signature: [u32; 6],
 }
 
 fn tables(data: &[u8], index: u32) -> Option<Tables> {
@@ -457,6 +499,11 @@ fn tables(data: &[u8], index: u32) -> Option<Tables> {
         weight: os2.as_ref().map_or(400, |o| o.us_weight_class()),
         underline: post
             .map(|p| (f32::from(p.underline_position().to_i16()), f32::from(p.underline_thickness().to_i16()))),
+        signature: os2.as_ref().map_or([0, 0, 0, 0, 1, 0], |o| {
+            let cp = o.ul_code_page_range_1().map(|c| (c, o.ul_code_page_range_2().unwrap_or(0)));
+            let (c1, c2) = cp.filter(|&(c1, _)| c1 != 0).unwrap_or((1, 0));
+            [o.ul_unicode_range_1(), o.ul_unicode_range_2(), o.ul_unicode_range_3(), o.ul_unicode_range_4(), c1, c2]
+        }),
         strikeout: os2.map(|o| (f32::from(o.y_strikeout_position()), f32::from(o.y_strikeout_size()))),
     })
 }
@@ -600,12 +647,17 @@ impl Engine {
         Some(font)
     }
 
-    /// EnumFontFamiliesW's fonts: with no face, one per installed family
-    /// (its regular style, else the nearest), sorted by name; with a face,
-    /// that family's styles (no match: none). The families are the
+    /// The fonts EnumFontFamilies reports: with no face, one per installed
+    /// family (its regular style, else the nearest), sorted by name; with a
+    /// face, that family's styles (no match: none). The families are the
     /// installed ones: a Windows face name that only stands for a generic
     /// family is not reported.
-    pub fn enumerate(&mut self, face: Option<&str>) -> Vec<Enumerated> {
+    ///
+    /// `charset` `None` is EnumFontFamiliesW: each font once, in the first
+    /// charset its code page bits cover. EnumFontFamiliesExW passes its
+    /// lfCharSet: [`DEFAULT_CHARSET`] gives each font once per charset it
+    /// covers, another charset only the fonts covering it.
+    pub fn enumerate(&mut self, face: Option<&str>, charset: Option<u8>) -> Vec<Enumerated> {
         // (family, weight, italic) for each installed face.
         let mut faces: Vec<(String, u16, bool)> = self
             .system()
@@ -642,7 +694,26 @@ impl Engine {
                 out
             }
         };
-        picked.into_iter().filter_map(|(family, weight, italic)| self.enumerated(&family, weight, italic)).collect()
+        let mut out = Vec::new();
+        for (family, weight, italic) in picked {
+            let Some(base) = self.enumerated(&family, weight, italic) else {
+                continue;
+            };
+            for (c, script) in charsets_of(base.signature[4]) {
+                if charset.is_some_and(|want| want != DEFAULT_CHARSET && want != c) {
+                    continue;
+                }
+                let mut f = base.clone();
+                f.log.charset = c;
+                f.metrics.charset = c;
+                f.script = script.to_string();
+                out.push(f);
+                if charset.is_none() {
+                    break;
+                }
+            }
+        }
+        out
     }
 
     fn enumerated(&mut self, family: &str, weight: u16, italic: bool) -> Option<Enumerated> {
@@ -683,6 +754,8 @@ impl Engine {
             size_em: t.upem as u32,
             cell_height: (t.win_ascent + t.win_descent).max(0.0) as u32,
             avg_width: t.avg_width.max(0.0) as u32,
+            script: String::new(),
+            signature: t.signature,
         })
     }
 
@@ -848,16 +921,23 @@ mod tests {
             size_em: 2048,
             cell_height: 2400,
             avg_width: 900,
+            script: "Western".into(),
+            signature: [1, 2, 3, 4, 0x8000_0001, 6],
         };
         let b = e.logfont_w();
         assert_eq!(LogFont::from_w(&b[..92]), lf(16, "Face"));
         assert_eq!(&b[92..96], &[b'F', 0, b'a', 0]);
         assert_eq!(&b[220..224], &[b'B', 0, b'o', 0]);
+        assert_eq!(&b[284..288], &[b'W', 0, b'e', 0]);
         let m = e.metrics_w();
         assert_eq!(&m[..4], &16i32.to_le_bytes());
         assert_eq!(&m[60..64], &0x20u32.to_le_bytes());
         assert_eq!(&m[64..68], &2048u32.to_le_bytes());
         assert_eq!(&m[72..76], &900u32.to_le_bytes());
+        assert_eq!(&m[76..80], &1u32.to_le_bytes(), "fsUsb[0]");
+        assert_eq!(&m[92..96], &0x8000_0001u32.to_le_bytes(), "fsCsb[0]");
+        assert_eq!(charsets_of(0x8000_0001), vec![(0, "Western"), (2, "Symbol")]);
+        assert_eq!(charsets_of(0), vec![(0, "Western")], "no code page bits: ANSI");
         assert_eq!(style_of(400, false), ("Regular", 0x40));
         assert_eq!(style_of(700, true), ("Bold Italic", 0x21));
     }
@@ -866,7 +946,7 @@ mod tests {
     fn enumerate_families_and_styles() {
         let mut e = Engine::default();
         assert!(e.has_fonts(), "the host has no fonts installed");
-        let all = e.enumerate(None);
+        let all = e.enumerate(None, None);
         assert!(!all.is_empty());
         let names: Vec<String> = all.iter().map(|f| String::from_utf16_lossy(&f.log.face)).collect();
         let mut sorted = names.clone();
@@ -879,13 +959,26 @@ mod tests {
             assert!(matches!(f.log.pitch_family & 3, 1 | 2));
         }
         // A family's styles: each named once, the family's name kept.
-        let styles = e.enumerate(Some(&names[0].to_uppercase()));
+        let styles = e.enumerate(Some(&names[0].to_uppercase()), None);
         assert!(!styles.is_empty());
         assert!(styles.iter().all(|s| s.log.face == all[0].log.face));
         let mut seen: Vec<&str> = styles.iter().map(|s| s.style.as_str()).collect();
         seen.dedup();
         assert_eq!(seen.len(), styles.len());
-        assert!(e.enumerate(Some("No Such Family 1234")).is_empty());
+        assert!(e.enumerate(Some("No Such Family 1234"), None).is_empty());
+        // EnumFontFamiliesExW: DEFAULT_CHARSET lists each charset a family
+        // covers, a charset only the families covering it.
+        let every = e.enumerate(None, Some(DEFAULT_CHARSET));
+        assert!(every.len() >= all.len());
+        for f in &all {
+            let n = every.iter().filter(|x| x.log.face == f.log.face).count();
+            assert_eq!(n, charsets_of(f.signature[4]).len(), "{}", f.full_name);
+            assert_eq!(f.log.charset, charsets_of(f.signature[4])[0].0, "W: the first charset");
+        }
+        let ansi = e.enumerate(None, Some(0));
+        assert!(ansi.iter().all(|f| f.log.charset == 0 && f.script == "Western"));
+        assert!(ansi.len() <= all.len());
+        assert!(e.enumerate(None, Some(0xEE)).iter().all(|f| f.log.charset == 0xEE && f.metrics.charset == 0xEE));
     }
 
     #[test]
