@@ -3002,10 +3002,10 @@ user32.dll FindWindowW                              partial  tests=nt_layer::win
 user32.dll FindWindowA                              partial  tests=nt_layer::windows   # post-M9 row; this process's windows (D334)
 user32.dll FindWindowExW                            partial  tests=nt_layer::windows   # post-M9 row; no message-only windows
 user32.dll FindWindowExA                            partial  tests=nt_layer::windows   # post-M9 row; no message-only windows
-user32.dll LoadCursorW                              partial  tests=nt_layer::cursors   # system cursors and module RT_GROUP_CURSOR; PNG images not yet (D380)
-user32.dll LoadCursorA                              partial  tests=nt_layer::cursors   # as LoadCursorW
-user32.dll LoadIconW                                partial  tests=nt_layer::cursors   # system icons and module RT_GROUP_ICON; PNG images not yet (D380)
-user32.dll LoadIconA                                partial  tests=nt_layer::cursors   # as LoadIconW
+user32.dll LoadCursorW                              tested   tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # system cursors and module RT_GROUP_CURSOR, DIB or PNG images (D380, D441)
+user32.dll LoadCursorA                              partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # as LoadCursorW; the ANSI name untested
+user32.dll LoadIconW                                tested   tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # system icons and module RT_GROUP_ICON, DIB or PNG images (D380, D441)
+user32.dll LoadIconA                                partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # as LoadIconW; the ANSI name untested
 user32.dll DestroyCursor                            tested   tests=nt_layer::cursors
 user32.dll DestroyIcon                              tested   tests=nt_layer::cursors
 user32.dll SetCursor                                partial  tests=nt_layer::cursors   # SDL's cursor follows it over the process's surfaces (D381)
@@ -3020,18 +3020,18 @@ user32.dll SetCursorPos                             partial  tests=runtime::mous
 user32.dll SetPhysicalCursorPos                     partial  tests=runtime::mouse   # as SetCursorPos in the physical view (D432)
 user32.dll ClipCursor                               partial  tests=runtime::mouse   # confinement inside the foreground toplevel's surface only (D432)
 user32.dll GetClipCursor                            tested   tests=runtime::mouse   # the program's rectangle or the virtual screen (D432)
-user32.dll LoadImageW                               partial  tests=nt_layer::cursors   # post-M9 row; icons, cursors and bitmaps, no files (D380, D381)
+user32.dll LoadImageW                               partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # post-M9 row; icons (DIB or PNG images), cursors and bitmaps, no files (D380, D381, D441)
 user32.dll LoadImageA                               partial  tests=nt_layer::cursors   # post-M9 row; as LoadImageW
 user32.dll CopyImage                                partial  tests=nt_layer::cursors   # post-M9 row; icons and cursors only
 user32.dll CreateCursor                             tested   tests=nt_layer::cursors   # post-M9 row
 user32.dll CreateIcon                               partial  tests=nt_layer::cursors   # post-M9 row; monochrome planes only (D380)
 user32.dll CreateIconIndirect                       partial  tests=nt_layer::cursors   # post-M9 row; 1-bit masks and 32-bit colour (D380)
-user32.dll CreateIconFromResource                   partial  tests=nt_layer::cursors   # post-M9 row; no PNG images yet
-user32.dll CreateIconFromResourceEx                 partial  tests=nt_layer::cursors   # post-M9 row; no PNG images yet
+user32.dll CreateIconFromResource                   partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # post-M9 row; as CreateIconFromResourceEx
+user32.dll CreateIconFromResourceEx                 partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # post-M9 row; DIB and PNG images (D441); LR_SHARED and LR_MONOCHROME ignored
 user32.dll LookupIconIdFromDirectory                implemented   # post-M9 row
-user32.dll LookupIconIdFromDirectoryEx              implemented   # post-M9 row
-user32.dll GetIconInfo                              tested   tests=nt_layer::cursors   # post-M9 row
-user32.dll DrawIconEx                               partial  tests=nt_layer::cursors   # post-M9 row; DI_MASK and DI_IMAGE, no animation steps or flicker-free brush
+user32.dll LookupIconIdFromDirectoryEx              tested   tests=conformance:png_icons,conformance:png_icons_oracle   # post-M9 row
+user32.dll GetIconInfo                              tested   tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # post-M9 row
+user32.dll DrawIconEx                               partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # post-M9 row; DI_MASK and DI_IMAGE, an image with alpha blended (D441), no animation steps or flicker-free brush
 user32.dll DrawIcon                                 partial  tests=nt_layer::cursors   # post-M9 row; as DrawIconEx
 user32.dll MessageBeep                              partial  tests=nt_layer::cursors   # post-M9 row; no sound: TRUE with ERROR_NOT_SUPPORTED (D374)
 user32.dll GetCaretBlinkTime                        tested   tests=nt_layer::focus   # post-M9 row; 530 ms
@@ -3346,11 +3346,11 @@ comctl32.dll ImageList_GetIconSize                  implemented   # (D398)
 comctl32.dll ImageList_GetImageCount                implemented   # post-M9 row (D398)
 comctl32.dll ImageList_GetImageInfo                 implemented   # the list's own bitmaps and the image's rectangle (D398)
 comctl32.dll ImageList_Remove                       implemented   # -1 empties the list; later images move down (D398)
-comctl32.dll ImageList_ReplaceIcon                  implemented   # -1 appends; ends with ERROR_INVALID_HANDLE as r3 (D398)
+comctl32.dll ImageList_ReplaceIcon                  tested   tests=conformance:png_icons,conformance:png_icons_oracle   # -1 appends; ends with ERROR_INVALID_HANDLE as r3 (D398)
 comctl32.dll ImageList_SetIconSize                  implemented   # empties the list (D398)
 comctl32.dll InitCommonControls                     partial  tests=conformance:cc_ordinals,conformance:cc_status   # #17; registers ICC_WIN95_CLASSES' tab, tooltip, toolbar and status bar classes; a diagnostic names the classes not built (D434, D440)
 comctl32.dll InitCommonControlsEx                   partial  tests=conformance:cc_tab,conformance:cc_toolbar,conformance:cc_tooltip,conformance:cc_status,conformance:cc_rebar   # registers SysTabControl32, tooltips_class32, ToolbarWindow32, msctls_statusbar32 and ReBarWindow32; a family with a class not built is FALSE with ERROR_NOT_SUPPORTED (D372, D398, D440)
-comctl32.dll LoadIconWithScaleDown                  partial  tests=conformance:cc_ordinals,conformance:cc_selfcheck,controls::tests::icons   # #381; a larger image scaled down; PNG images are left out (not decoded yet); a module's own icon group untested (D434)
+comctl32.dll LoadIconWithScaleDown                  tested   tests=conformance:cc_ordinals,conformance:cc_selfcheck,conformance:png_icons,controls::tests::icons   # #381; a larger image scaled down; PNG images chosen like DIBs (D434, D441)
 comctl32.dll RemoveWindowSubclass                   tested   tests=conformance:cc_ordinals   # #412; during a message a hole, the original procedure back when empty (D434)
 comctl32.dll SetWindowSubclass                      tested   tests=conformance:cc_ordinals,conformance:cc_selfcheck   # #410; keyed by (callback, id), newest first; this thread's windows only (D434)
 comctl32.dll TaskDialog                             partial  tests=conformance:cc_taskdialog   # #344; post-M9 row; TaskDialogIndirect's slice (D434)

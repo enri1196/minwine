@@ -5,13 +5,11 @@
 //! The icon comes from a module's icon group, from a `.ico` file (no
 //! module, a name), or from the system's icons (no module, an IDI_*
 //! ordinal), always as a new icon the caller destroys. The images go
-//! through user32's CreateIconFromResourceEx, which cannot decode PNG
-//! images yet: those are left out, with a diagnostic when one would have
-//! been chosen.
+//! through user32's CreateIconFromResourceEx, DIBs and PNG images alike
+//! (D441).
 
 use crate::imports as im;
 use controls::icons::{self, Image};
-use core::sync::atomic::{AtomicBool, Ordering};
 use guest_common::ptr;
 
 const E_INVALIDARG: u32 = 0x8007_0057;
@@ -23,12 +21,8 @@ const FILE_SHARE_READ: u32 = 1;
 const OPEN_EXISTING: u32 = 3;
 const INVALID_HANDLE: u64 = u64::MAX;
 const ERROR_INVALID_DATA: u32 = 13;
-const ERROR_NOT_SUPPORTED: u32 = 50;
 /// The largest icon file read (4 MB).
 const MAX_FILE: u64 = 4 << 20;
-
-/// The PNG-skipped diagnostic was written.
-static PNG_NOTED: AtomicBool = AtomicBool::new(false);
 
 fn hresult_from_last_error() -> u32 {
     match ptr::last_error() {
@@ -38,24 +32,16 @@ fn hresult_from_last_error() -> u32 {
     }
 }
 
-/// An image's own header: PNG, or a DIB's colour depth.
+/// An image's colour depth from its own header: a DIB's bit count, 32
+/// for a PNG image (always decoded to 32 bpp with alpha, D441).
 fn image_of(bits: u64, size: u64, w: u32, h: u32) -> Image {
     let png = size >= 8 && ptr::read_u32(bits) == 0x474E_5089;
     let depth = if !png && size >= 16 { ptr::read_u16(bits + 14) } else { 32 };
-    Image { w, h, bits: depth, png }
+    Image { w, h, bits: depth, missing: false }
 }
 
-/// The choice among `n` images, leaving out PNG ones; the diagnostic when
-/// a PNG image would have been taken.
-fn choose(n: usize, image: impl Fn(usize) -> Image, cx: u32, cy: u32) -> Option<usize> {
-    let any = icons::scale_down_choice(n, &image, cx, cy, false);
-    let chosen = icons::scale_down_choice(n, &image, cx, cy, true);
-    if any != chosen && !PNG_NOTED.swap(true, Ordering::Relaxed) {
-        crate::log(&[b"comctl32: LoadIconWithScaleDown: a PNG icon image was passed over; \
-                       PNG images are not decoded yet (D434)"]);
-    }
-    chosen
-}
+/// A missing image: never chosen.
+const MISSING: Image = Image { w: 0, h: 0, bits: 0, missing: true };
 
 fn make(bits: u64, size: u32, cx: i32, cy: i32) -> u64 {
     im::CreateIconFromResourceEx(bits, size, 1, 0x0003_0000, cx, cy, 0)
@@ -83,14 +69,17 @@ fn from_module(module: u64, name: u64, cx: i32, cy: i32) -> u64 {
         let (w, h) = (icons::dir_size(ptr::read_u8(e)), icons::dir_size(ptr::read_u8(e + 1)));
         let r = image_res(i);
         if r == 0 {
-            // A missing image is never chosen over a present one.
-            return Image { w: 0, h: 0, bits: 0, png: true };
+            return MISSING;
         }
         let bits = im::LockResource(im::LoadResource(module, r));
         image_of(bits, u64::from(im::SizeofResource(module, r)), w, h)
     };
-    let Some(i) = choose(n, image, cx as u32, cy as u32) else {
-        ptr::set_last_error(if n == 0 { ERROR_INVALID_DATA } else { ERROR_NOT_SUPPORTED });
+    let Some(i) = icons::scale_down_choice(n, image, cx as u32, cy as u32) else {
+        // No entry, or none whose RT_ICON exists (FindResource's error
+        // stays).
+        if n == 0 {
+            ptr::set_last_error(ERROR_INVALID_DATA);
+        }
         return 0;
     };
     let r = image_res(i);
@@ -148,10 +137,10 @@ fn from_ico(buf: u64, size: u64, cx: i32, cy: i32) -> u64 {
         let (w, h) = (icons::dir_size(ptr::read_u8(e)), icons::dir_size(ptr::read_u8(e + 1)));
         match span(i) {
             Some((off, len)) => image_of(buf + off, len, w, h),
-            None => Image { w: 0, h: 0, bits: 0, png: true },
+            None => MISSING,
         }
     };
-    let Some((off, len)) = choose(n, image, cx as u32, cy as u32).and_then(span) else {
+    let Some((off, len)) = icons::scale_down_choice(n, image, cx as u32, cy as u32).and_then(span) else {
         ptr::set_last_error(ERROR_INVALID_DATA);
         return 0;
     };

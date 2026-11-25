@@ -36,6 +36,10 @@ cosmic-text = { version = "=0.19.0", default-features = false, features = ["std"
 # zeno fills GetGlyphOutline's bitmaps (D439): swash's own rasterizer, already
 # in cosmic-text's closure at this version, made a direct dependency.
 zeno = { version = "=0.3.3", default-features = false, features = ["eval", "std"] }
+# PNG images in icon and cursor resources (D441): decoded on the host from
+# guest bytes. Default features off: no SSE paths (`sse`), no std (`std`
+# only adds runtime CPU detection and std::error::Error).
+zune-png = { version = "=0.5.2", default-features = false }
 
 nt-types = { path = "crates/nt-types" }
 nt-abi = { path = "crates/nt-abi" }

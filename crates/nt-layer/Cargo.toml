@@ -17,6 +17,7 @@ gdi.workspace = true
 display.workspace = true
 controls.workspace = true
 keyboard.workspace = true
+zune-png.workspace = true
 
 [lints]
 workspace = true

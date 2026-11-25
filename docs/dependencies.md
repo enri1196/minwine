@@ -66,6 +66,24 @@ libc is already pinned in §1a. Their licences are MIT, Apache-2.0, Zlib
 or Unicode-3.0, alone or as alternatives. self_cell is "Apache-2.0 OR
 GPL-2.0-only" and is used under Apache-2.0.
 
+## 1d. PNG icon images (D441)
+
+| Crate | Version | Source and identity | Licence | Consumer | Notes |
+|---|---|---|---|---|---|
+| `zune-png` | 0.5.2 (`=0.5.2`, `default-features = false`) | crates.io; crate SHA-256 `5a321146329f7617ba0a5b26982cba45b7ce78163135aba78be25850aefcea80` | MIT OR Apache-2.0 OR Zlib | `crates/nt-layer` (`cursors::png`), so the host runtime only (never a guest DLL) | Decodes PNG images in icon and cursor resources, which come from the guest. Features off: `sse` (SIMD paths not needed at 256 x 256 pixels) and `std` (only runtime CPU detection and `std::error::Error`); `log` stays off. The chunk checks, size limit and dropped ancillary chunks are minwine's (D441). The user chose it over `png` 0.18.1 on 2026-11-25. |
+
+Its closure adds 4 crates.io packages to `Cargo.lock`, and nothing else:
+
+| Crate | Version | Crate SHA-256 | Licence | `unsafe` lines | Pulled by |
+|---|---|---|---|---|---|
+| `zune-png` | 0.5.2 | `5a321146329f7617ba0a5b26982cba45b7ce78163135aba78be25850aefcea80` | MIT OR Apache-2.0 OR Zlib | 12 | `nt-layer` |
+| `zune-core` | 0.5.3 | `d56377fd46368984a170bc5aac5567e52ca5da874caa60bea39fcbca78fb658b` | MIT OR Apache-2.0 OR Zlib | 10 | zune-png (no features) |
+| `zune-inflate` | 0.2.54 | `73ab332fe2f6680068f3582b16a24f90ad7096d5d39b974d1c0aff0125116f02` | MIT OR Apache-2.0 OR Zlib | 0 | zune-png (`zlib` only) |
+| `simd-adler32` | 0.3.10 | `3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea` | MIT | 36 | zune-inflate's `zlib` (no default features) |
+
+The `unsafe` counts are the lines of each crate's `src/` that contain the
+word, at these versions.
+
 ## 2. Cryptography for Tasks 36–38 (selected, not yet locked)
 
 The plan requires mature, permissively licensed primitives and no hand-written

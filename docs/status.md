@@ -168,6 +168,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   DefWindowProc handles WM_PRINT. No themed drawing, customization dialog
   or band dragging, and list view, tree view and the other classes are
   not built.
+- PNG images in icon and cursor resources (M9 Task 46, D441): decoded on
+  the host with `zune-png` after minwine's own checks (at most 256 pixels
+  a side, ancillary chunks dropped), for CreateIconFromResource(Ex),
+  LoadImage, LoadIcon, LoadCursor and LoadIconWithScaleDown; a PNG or
+  32-bpp image keeps per-pixel alpha, and DrawIconEx blends it.
+  LoadImage from a file is still not supported.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

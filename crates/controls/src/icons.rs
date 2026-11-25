@@ -3,8 +3,7 @@
 //! Windows' documentation: the function loads an image larger than the
 //! size asked and scales it down, rather than a smaller one scaled up; with
 //! no larger image it takes the closest smaller one. Among images of one
-//! size the deepest colour wins. minwine cannot decode PNG images yet
-//! (user32's CreateIconFromResourceEx), so a choice may leave them out.
+//! size the deepest colour wins. PNG images take part like DIBs (D441).
 
 /// One image of an icon directory.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -14,8 +13,9 @@ pub struct Image {
     pub h: u32,
     /// Bits per pixel.
     pub bits: u16,
-    /// A PNG image rather than a DIB.
-    pub png: bool,
+    /// The image's data is missing (no RT_ICON of its id, or outside its
+    /// file): never chosen.
+    pub missing: bool,
 }
 
 /// A directory entry's size byte: 0 is 256.
@@ -25,13 +25,13 @@ pub fn dir_size(b: u8) -> u32 {
 
 /// The index of the image LoadIconWithScaleDown takes for `cx` by `cy`
 /// among `n` images: the smallest that covers both (by area), else the
-/// largest; the deepest colour among equal sizes, then the first. PNG
-/// images are left out when `skip_png`. `None` when no image is left.
-pub fn scale_down_choice(n: usize, image: impl Fn(usize) -> Image, cx: u32, cy: u32, skip_png: bool) -> Option<usize> {
+/// largest; the deepest colour among equal sizes, then the first. Missing
+/// images are left out. `None` when no image is left.
+pub fn scale_down_choice(n: usize, image: impl Fn(usize) -> Image, cx: u32, cy: u32) -> Option<usize> {
     let mut best: Option<(usize, Image)> = None;
     for i in 0..n {
         let im = image(i);
-        if skip_png && im.png {
+        if im.missing {
             continue;
         }
         let better = match best {

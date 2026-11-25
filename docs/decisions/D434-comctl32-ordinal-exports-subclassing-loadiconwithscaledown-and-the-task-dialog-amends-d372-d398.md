@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-25
 - **Milestone:** M9
-- **Amended by:** D440
+- **Amended by:** D440, D441
 - **Superseded by:** —
 
 minwine's `comctl32.dll` exports, at Windows' ordinals, the seven

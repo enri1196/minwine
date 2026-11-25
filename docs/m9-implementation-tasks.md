@@ -3119,6 +3119,19 @@ over their owner's toplevel; user32's DefWindowProc handles WM_PRINT
 bars to the docking manager, where it meets PNG-only icon resources (not
 decoded, D434) and SetWindowsHookExW (missing). Left: list view, tree view
 and the other classes; a native run behind the five cases.
+Then PNG images in icon and cursor resources (D441), which D434 left
+undecoded: Notepad++'s toolbar icon 501 has only PNG images. They are
+decoded on the host with `zune-png` 0.5.2 (the user's choice;
+`docs/dependencies.md` §1d) after minwine's own chunk checks (bounds,
+order, at most 256 pixels a side, ancillary chunks dropped), for every
+path that builds an icon from image data: CreateIconFromResource(Ex),
+LoadImage, LoadIcon, LoadCursor and LoadIconWithScaleDown, which now
+chooses PNG images like DIBs. A PNG or 32-bpp image keeps per-pixel alpha
+and DrawIconEx blends it (amends D369, D434). Fixtures from
+`tools/icons/make_png_icons.py`; guest-progs gains a `// rc:` resource
+step. Cases `png_icons` (self-checking) and `png_icons_oracle` (Wine
+goldens). Notepad++ no longer asks about icon 501 and goes on to
+SetWindowsHookExW (missing). Left: a native run behind `png_icons`.
 
 ### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
 

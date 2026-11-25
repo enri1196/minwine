@@ -41,6 +41,8 @@ const SRCINVERT: u32 = 0x0066_0046;
 const SRCCOPY: u32 = 0x00CC_0020;
 const DI_MASK: u64 = 1;
 const DI_IMAGE: u64 = 2;
+/// BLENDFUNCTION { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA }.
+const AC_SRC_ALPHA_OVER: u32 = 0x01FF_0000;
 
 impl<H: Host> Runtime<H> {
     pub(crate) fn cursor_op(&self, a: [u64; 12]) -> R {
@@ -136,10 +138,8 @@ impl<H: Host> Runtime<H> {
             sel::FROM_RESOURCE => {
                 let (at, size, icon, cx, cy) = (a[1], a[2] as usize, a[3] != 0, a[4] as i32, a[5] as i32);
                 let data = self.mem.read_vec(at, size.min(1 << 20)).map_err(|_| BAD_POINTER)?;
-                if data.starts_with(b"\x89PNG") {
-                    // PNG images in icon resources come later (D369).
-                    return Err(NOT_SUPPORTED);
-                }
+                // A DIB or a PNG image (D441); one that does not decode is
+                // NULL.
                 let Some(img) = nt_layer::cursors::from_resource(&data, icon) else { return Ok(0) };
                 let img = img.scaled(cx, cy);
                 Ok(lock(&self.windows).cursors.create(img, false)?)
@@ -256,9 +256,11 @@ impl<H: Host> Runtime<H> {
             if cbpp != 32 {
                 return Err(NOT_SUPPORTED);
             }
-            Image { icon, hot: (hx, hy), width: cw as i32, height: ch as i32, mask: mbits, color: Some(cbits) }
+            let (width, height) = (cw as i32, ch as i32);
+            Image { icon, hot: (hx, hy), width, height, mask: mbits, color: Some(cbits), alpha: false }
         } else {
-            Image { icon, hot: (hx, hy), width: mw as i32, height: mh as i32 / 2, mask: mbits, color: None }
+            let (width, height) = (mw as i32, mh as i32 / 2);
+            Image { icon, hot: (hx, hy), width, height, mask: mbits, color: None, alpha: false }
         };
         drop(g);
         let hot = if icon { (img.width / 2, img.height / 2) } else { img.hot };
@@ -267,7 +269,10 @@ impl<H: Host> Runtime<H> {
 
     /// DrawIconEx (D369): the mask with SRCAND, then the image with
     /// SRCINVERT (a monochrome image's XOR plane, or its colour plane),
-    /// stretched to `cx` by `cy` (0: the image's size).
+    /// stretched to `cx` by `cy` (0: the image's size). An image with
+    /// alpha (D441) is blended instead, as GdiAlphaBlend with AC_SRC_ALPHA
+    /// blends its premultiplied colour, the mask aside; DI_MASK alone
+    /// still draws the mask.
     fn draw_icon(&self, a: [u64; 12]) -> R {
         let (hdc, x, y, h, flags) = (a[1], a[2] as i32, a[3] as i32, a[4], a[7]);
         let img = lock(&self.windows).cursors.get(h)?.clone();
@@ -282,13 +287,18 @@ impl<H: Host> Runtime<H> {
         }
         let mdc = g.create_compatible_dc(hdc, tid)?;
         let mask = g.create_bitmap(img.width, img.mask_height(), 1, 1, Some(&img.mask))?;
-        let color = match &img.color {
-            Some(c) => g.create_bitmap(img.width, img.height, 1, 32, Some(c))?,
-            None => 0,
+        let blend = if flags & DI_IMAGE != 0 { img.premultiplied() } else { None };
+        let color = match (&blend, &img.color) {
+            (Some(c), _) | (None, Some(c)) => g.create_bitmap(img.width, img.height, 1, 32, Some(c))?,
+            _ => 0,
         };
         let dst = (x, y, cx, cy);
         let mut r = Ok(());
-        if g.select(mdc, mask).is_ok() {
+        if blend.is_some() {
+            if g.select(mdc, color).is_ok() {
+                r = g.alpha_blend(&*self.mem, &f, hdc, dst, mdc, (0, 0, img.width, img.height), AC_SRC_ALPHA_OVER);
+            }
+        } else if g.select(mdc, mask).is_ok() {
             if flags & DI_MASK != 0 {
                 let rop = if flags & DI_IMAGE != 0 { SRCAND } else { SRCCOPY };
                 r = g.stretch_blt(&*self.mem, &f, hdc, dst, mdc, (0, 0, img.width, img.height), rop, true);

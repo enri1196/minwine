@@ -79,9 +79,11 @@ pub extern "system" fn LookupIconIdFromDirectory(dir: u64, icon: u32) -> i32 {
     LookupIconIdFromDirectoryEx(dir, icon, 0, 0, 0)
 }
 
-/// CreateIconFromResourceEx: an RT_ICON or RT_CURSOR image (Windows 3.x
-/// format; a PNG image is ERROR_NOT_SUPPORTED for now); cx and cy 0 keep
-/// its size unless LR_DEFAULTSIZE asks for the default.
+/// CreateIconFromResourceEx: an RT_ICON or RT_CURSOR image, a DIB
+/// (Windows 3.x format) or a whole PNG file (D441, decoded on the host);
+/// cx and cy 0 keep the image's own size (a PNG's from its IHDR, whatever
+/// its directory entry said) unless LR_DEFAULTSIZE asks for the default.
+/// An image that does not decode is NULL.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateIconFromResourceEx(
     bits: u64,
