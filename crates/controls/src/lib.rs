@@ -18,7 +18,10 @@
 //! - [`icons`]: LoadIconWithScaleDown's choice of an icon image (D434);
 //! - [`theme`]: uxtheme with visual styles off: the buffered animation's
 //!   checks (D437, D438);
-//! - [`dwm`]: dwmapi's window attributes and colorization colour (D437).
+//! - [`dwm`]: dwmapi's window attributes and colorization colour (D437);
+//! - [`tabs`], [`toolbar`], [`status`], [`rebar`] and [`tooltip`]:
+//!   comctl32's tab control, toolbar, status bar, rebar and tooltip
+//!   layouts and timing (D440).
 
 #![no_std]
 
@@ -28,8 +31,13 @@ pub mod edit;
 pub mod icons;
 pub mod imagelist;
 pub mod listbox;
+pub mod rebar;
 pub mod scroll;
+pub mod status;
+pub mod tabs;
 pub mod theme;
+pub mod toolbar;
+pub mod tooltip;
 
 #[cfg(test)]
 mod tests;

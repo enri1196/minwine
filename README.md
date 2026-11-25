@@ -153,7 +153,8 @@ Button, Static, Edit, ListBox, ComboBox and ScrollBar controls; a new
 sheet pages, window subclassing, LoadIconWithScaleDown and task dialogs
 (TaskDialogIndirect without progress bars, hyperlinks or page navigation),
 exported at Windows' ordinals where Notepad++ and SumatraPDF import them
-by ordinal; `uxtheme.dll` behaves as Windows with visual styles off (no
+by ordinal, and the tab control, toolbar, tooltip, status bar and rebar
+window classes in the classic look (D440); `uxtheme.dll` behaves as Windows with visual styles off (no
 theme; DrawThemeParentBackground and buffered painting work, without
 animations) and `dwmapi.dll` as Windows 10 with composition on, its frame
 attributes accepted with no effect (D437); `gdi32.dll` adds the DC

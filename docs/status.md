@@ -56,7 +56,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     MessageBox and six controls (`crates/controls`);
   - a new `comctl32.dll` (versions 5.82 and 6, image lists; the
     functions the targets import by ordinal: InitCommonControls, the
-    subclass helpers, LoadIconWithScaleDown and a task dialog, D434);
+    subclass helpers, LoadIconWithScaleDown and a task dialog, D434;
+    the tab control, toolbar, tooltip, status bar and rebar classes,
+    D440);
   - DoDragDrop within a thread;
   - the app id, icon and `minwine desktop-entry`;
   - Wayland's restrictions logged as `restriction` lines (D376).
@@ -156,6 +158,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   GGO_NATIVE and GGO_BEZIER outlines under any MAT2; and
   GetOutlineTextMetricsW with its names. No simulated bold, and fonts are
   not scaled by the DC's mapping.
+- comctl32's window classes Notepad++'s main window creates (M9 Task 46,
+  D440): `SysTabControl32` (owner-drawn tabs, rows, scrolling, tooltips),
+  `ToolbarWindow32` (image lists, drop-down buttons, check groups, custom
+  draw, tooltips), `tooltips_class32` (shown as compositor tooltips,
+  tracking tips), `msctls_statusbar32` (parts, owner-drawn parts, simple
+  mode) and `ReBarWindow32` (bands, chevrons), in the classic look,
+  registered by family as application global classes; user32's
+  DefWindowProc handles WM_PRINT. No themed drawing, customization dialog
+  or band dragging, and list view, tree view and the other classes are
+  not built.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

@@ -712,3 +712,397 @@ mod dwm_attributes {
         assert_eq!(COLORIZATION, (0xC400_78D7, false));
     }
 }
+
+mod tab_layout {
+    use super::std;
+    use crate::tabs::*;
+    use crate::theme::Rect;
+    use std::vec::Vec;
+
+    fn metrics(style: u32, width: i32) -> Metrics {
+        Metrics { width, height: 200, style, tab_height: 20, fixed_width: 0, min_width: MIN_WIDTH, first: 0, arrow: 16 }
+    }
+
+    fn lay(m: &Metrics, widths: &[i32], sel: Option<usize>) -> (Placed, Vec<Rect>) {
+        let mut out = std::vec![Rect::default(); widths.len()];
+        let p = layout(m, widths.len(), sel, &|i| widths[i], &mut |i, r| out[i] = r);
+        (p, out)
+    }
+
+    #[test]
+    fn a_single_line_sits_side_by_side_after_the_edge() {
+        let (p, r) = lay(&metrics(0, 400), &[60, 80, 50], Some(0));
+        assert_eq!(p, Placed { rows: 1, scroll: false, first: 0 });
+        assert_eq!(r[0], Rect { l: EDGE, t: EDGE, r: EDGE + 60, b: EDGE + 20 });
+        assert_eq!(r[1].l, r[0].r);
+        assert_eq!(r[2].l, r[1].r);
+        // The minimum width (TCM_SETMINTABWIDTH) widens a narrow tab.
+        let (_, r) = lay(&metrics(0, 400), &[10], None);
+        assert_eq!(r[0].width(), MIN_WIDTH);
+    }
+
+    #[test]
+    fn a_long_single_line_scrolls_from_the_first_tab_shown() {
+        let mut m = metrics(0, 200);
+        let w = [80, 80, 80, 80];
+        let (p, r) = lay(&m, &w, None);
+        assert!(p.scroll);
+        assert_eq!(r[0].l, EDGE);
+        m.first = 2;
+        let (p, r) = lay(&m, &w, None);
+        assert_eq!(p.first, 2);
+        assert_eq!(r[2].l, EDGE);
+        assert!(r[0].r <= 0, "the hidden tabs sit before the control");
+        assert!(more_right(&metrics(0, 200), 4, 0, &|i| w[i]));
+        assert!(!more_right(&metrics(0, 200), 4, 3, &|i| w[i]));
+        let (left, right) = arrows(&m);
+        assert_eq!(right.r, 200);
+        assert_eq!(left.r, right.l);
+    }
+
+    #[test]
+    fn multiline_rows_stretch_and_the_selected_row_moves_next_to_the_panel() {
+        let m = metrics(TCS_MULTILINE, 204);
+        let w = [80, 80, 80, 80, 80];
+        // Two tabs a row: 3 rows.
+        let (p, r) = lay(&m, &w, Some(0));
+        assert_eq!(p.rows, 3);
+        // Stretched to fill the 200 pixels of room (TCS_RAGGEDRIGHT off).
+        assert_eq!(r[0].width() + r[1].width(), 200);
+        // Tab 0's row is the panel's neighbour: the lowest.
+        assert!(r[0].t > r[2].t && r[0].t > r[4].t);
+        let (_, r) = lay(&m, &w, Some(4));
+        assert!(r[4].t > r[0].t);
+        // Ragged right keeps the widths.
+        let (_, r) = lay(&metrics(TCS_MULTILINE | TCS_RAGGEDRIGHT, 204), &w, Some(0));
+        assert_eq!(r[0].width(), 80);
+        // Buttons do not rotate rows.
+        let (_, r) = lay(&metrics(TCS_MULTILINE | TCS_BUTTONS, 204), &w, Some(4));
+        assert!(r[4].t > r[0].t);
+        let (_, r) = lay(&metrics(TCS_MULTILINE | TCS_BUTTONS, 204), &w, Some(0));
+        assert_eq!(r[0].t, 0);
+    }
+
+    #[test]
+    fn bottom_and_vertical_tabs_turn_the_layout() {
+        let (_, r) = lay(&metrics(TCS_BOTTOM, 400), &[60], None);
+        assert_eq!(r[0].b, 200 - EDGE);
+        let (_, r) = lay(&metrics(TCS_VERTICAL, 400), &[60], None);
+        assert_eq!(r[0], Rect { l: EDGE, t: EDGE, r: EDGE + 20, b: EDGE + 60 });
+        let (_, r) = lay(&metrics(TCS_VERTICAL | TCS_BOTTOM, 400), &[60], None);
+        assert_eq!(r[0].r, 400 - EDGE);
+    }
+
+    #[test]
+    fn fixed_width_tabs_take_the_size_set() {
+        let mut m = metrics(TCS_FIXEDWIDTH, 400);
+        m.fixed_width = 70;
+        let (_, r) = lay(&m, &[10, 300], None);
+        assert_eq!((r[0].width(), r[1].width()), (70, 70));
+    }
+
+    #[test]
+    fn adjust_rect_round_trips_and_keeps_the_display_below_the_tabs() {
+        let m = metrics(0, 400);
+        let w = Rect { l: 0, t: 0, r: 400, b: 200 };
+        let d = adjust(&m, 1, w, false);
+        assert!(d.t >= EDGE + 20 && d.l > 0 && d.r < 400 && d.b < 200);
+        assert_eq!(adjust(&m, 1, d, true), w);
+        let two = adjust(&m, 2, w, false);
+        assert_eq!(two.t - d.t, 20);
+        let b = adjust(&metrics(TCS_BOTTOM, 400), 1, w, false);
+        assert!(b.b <= 200 - EDGE - 20 && b.t < d.t);
+        assert_eq!(panel(&m, 1).t, d.t - EDGE);
+    }
+
+    #[test]
+    fn hit_testing_tries_the_larger_selected_tab_first() {
+        let rects = [Rect { l: 2, t: 2, r: 62, b: 22 }, Rect { l: 62, t: 2, r: 122, b: 22 }];
+        assert_eq!(hit(2, None, 0, &|i| rects[i], 70, 10), Some(1));
+        // The selected tab 0 covers 2 pixels of tab 1.
+        assert_eq!(hit(2, Some(0), 0, &|i| rects[i], 63, 10), Some(0));
+        assert_eq!(hit(2, Some(0), 0, &|i| rects[i], 1, 1), Some(0));
+        assert_eq!(hit(2, None, 0, &|i| rects[i], 300, 10), None);
+        assert_eq!(hit_flags(rects[0], 16, 6, 10, 10), TCHT_ONITEMICON);
+        assert_eq!(hit_flags(rects[0], 16, 6, 40, 10), TCHT_ONITEMLABEL);
+        assert_eq!(hit_flags(rects[0], 0, 6, 10, 10), TCHT_ONITEMLABEL);
+        assert_eq!(hit_flags(rects[0], 16, 6, 100, 10), TCHT_NOWHERE);
+    }
+
+    #[test]
+    fn widths_and_heights_come_from_the_label() {
+        assert_eq!(natural_width(40, 0, 6), 52);
+        assert_eq!(natural_width(40, 16, 6), 52 + 16 + ICON_GAP);
+        assert_eq!(natural_width(0, 16, 6), 28);
+        assert_eq!(tab_height(13, 16, 3), 24);
+    }
+}
+
+mod toolbar_layout {
+    use super::std;
+    use crate::theme::Rect;
+    use crate::toolbar::*;
+    use std::vec::Vec;
+
+    fn metrics() -> Metrics {
+        Metrics {
+            width: 300,
+            style: CCS_NODIVIDER,
+            ex_style: 0,
+            button: button_size(BUTTON_SIZE, BITMAP_SIZE, PADDING, false, (0, 0)),
+            bitmap: BITMAP_SIZE,
+            padding: PADDING,
+            indent: 0,
+            spacing: (0, 0),
+            labels: false,
+        }
+    }
+
+    fn lay(m: &Metrics, b: &[Button]) -> ((u32, i32, i32), Vec<Rect>) {
+        let mut out = std::vec![Rect::default(); b.len()];
+        let r = layout(m, b.len(), &|i| b[i], &mut |i, r| out[i] = r);
+        (r, out)
+    }
+
+    fn button() -> Button {
+        Button { style: 0, state: TBSTATE_ENABLED, bitmap: 0, cx: 0, text: 0 }
+    }
+
+    #[test]
+    fn learn_defaults_give_24_by_22() {
+        assert_eq!(button_size(BUTTON_SIZE, BITMAP_SIZE, PADDING, false, (0, 0)), (24, 22));
+        // A size set smaller than the bitmap and padding is raised to it.
+        assert_eq!(button_size((16, 16), (16, 16), PADDING, false, (0, 0)), (23, 22));
+        // Labels under the image, or beside it with TBSTYLE_LIST.
+        assert_eq!(button_size(BUTTON_SIZE, BITMAP_SIZE, PADDING, false, (40, 13)), (47, 34));
+        assert_eq!(button_size(BUTTON_SIZE, BITMAP_SIZE, PADDING, true, (40, 13)), (16 + LIST_GAP + 40 + 7, 22));
+    }
+
+    #[test]
+    fn buttons_separators_and_hidden_buttons() {
+        let m = metrics();
+        let sep = Button { style: BTNS_SEP, ..button() };
+        let hidden = Button { state: TBSTATE_HIDDEN, ..button() };
+        let wide_sep = Button { style: BTNS_SEP, bitmap: 20, ..button() };
+        let ((rows, w, h), r) = lay(&m, &[button(), sep, hidden, wide_sep, button()]);
+        assert_eq!(rows, 1);
+        assert_eq!(r[0], Rect { l: 0, t: 0, r: 24, b: 22 });
+        assert_eq!(r[1].width(), SEPARATOR);
+        assert!(r[2].is_empty());
+        assert_eq!(r[3].width(), 20);
+        assert_eq!(r[4].l, 24 + SEPARATOR + 20);
+        assert_eq!((w, h), (r[4].r, 22));
+    }
+
+    #[test]
+    fn dropdowns_autosize_and_mixed_buttons() {
+        let mut m = metrics();
+        let dd = Button { style: BTNS_DROPDOWN, ..button() };
+        assert_eq!(width(&m, &dd), 24);
+        m.ex_style = TBSTYLE_EX_DRAWDDARROWS;
+        assert_eq!(width(&m, &dd), 24 + DROPDOWN);
+        assert!(split_arrow(&m, &dd));
+        assert_eq!(width(&m, &Button { style: BTNS_WHOLEDROPDOWN, ..button() }), 24 + DROPDOWN);
+        assert_eq!(width(&m, &Button { cx: 50, ..button() }), 50);
+        // Mixed buttons: a label shows only with BTNS_SHOWTEXT.
+        m.ex_style = TBSTYLE_EX_MIXEDBUTTONS;
+        m.style |= TBSTYLE_LIST;
+        let quiet = Button { text: 40, ..button() };
+        let loud = Button { style: BTNS_SHOWTEXT, text: 40, ..button() };
+        assert!(!shows_text(&m, &quiet));
+        assert!(shows_text(&m, &loud));
+        assert_eq!(width(&m, &quiet), 16 + 7);
+        assert_eq!(width(&m, &loud), 16 + 7 + LIST_GAP + 40);
+    }
+
+    #[test]
+    fn wrapping_and_the_divider() {
+        let mut m = metrics();
+        m.style |= TBSTYLE_WRAPABLE;
+        m.width = 60;
+        let ((rows, _, h), r) = lay(&m, &[button(), button(), button()]);
+        assert_eq!(rows, 2);
+        assert_eq!(r[2], Rect { l: 0, t: 22, r: 24, b: 44 });
+        assert_eq!(h, 44);
+        assert_eq!(height(&m, rows), 44);
+        // TBSTATE_WRAP breaks after its button.
+        let mut m = metrics();
+        let (_, r) = lay(&m, &[Button { state: TBSTATE_ENABLED | TBSTATE_WRAP, ..button() }, button()]);
+        assert_eq!(r[1].t, 22);
+        m.style = 0;
+        assert_eq!(top(&m), DIVIDER);
+        assert_eq!(height(&m, 1), DIVIDER + 22);
+    }
+
+    #[test]
+    fn content_places_the_image_and_label() {
+        let m = metrics();
+        let r = Rect { l: 0, t: 0, r: 24, b: 22 };
+        let (img, _) = content(&m, r, false, 0, false);
+        assert_eq!(img, Rect { l: 4, t: 3, r: 20, b: 18 });
+        let (moved, _) = content(&m, r, false, 0, true);
+        assert_eq!((moved.l, moved.t), (5, 4));
+        assert_eq!(arrow_part(Rect { l: 0, t: 0, r: 38, b: 22 }).l, 38 - DROPDOWN);
+    }
+}
+
+mod status_layout {
+    use super::std;
+    use crate::status::*;
+    use crate::theme::Rect;
+
+    #[test]
+    fn parts_run_from_edge_to_edge_with_the_gap() {
+        let e = [100, 200, -1];
+        let p = |i| part(400, 24, 3, &|k| e[k], i);
+        assert_eq!(p(0), Rect { l: BORDERS[0], t: BORDERS[1], r: 100, b: 24 });
+        assert_eq!(p(1).l, 100 + BORDERS[2]);
+        assert_eq!(p(2).r, 400);
+        // An edge past the window ends at the window.
+        assert_eq!(part(150, 24, 3, &|k| e[k], 1).r, 150);
+        // A simple bar is one part.
+        assert_eq!(part(400, 24, 0, &|_| 0, 0).r, 400);
+        assert_eq!(part_at(400, 24, 3, &|k| e[k], 150), Some(1));
+        assert_eq!(part_at(400, 24, 3, &|k| e[k], 399), Some(2));
+    }
+
+    #[test]
+    fn tabs_split_the_text_into_three_alignments() {
+        let s: std::vec::Vec<u16> = "L\tC\tR".encode_utf16().collect();
+        assert_eq!(runs(&s, true), [(0, 1), (2, 3), (4, 5)]);
+        assert_eq!(runs(&s, false), [(0, 5), (5, 5), (5, 5)]);
+        let one: std::vec::Vec<u16> = "A\tB".encode_utf16().collect();
+        assert_eq!(runs(&one, true), [(0, 1), (2, 3), (3, 3)]);
+    }
+
+    #[test]
+    fn height_and_the_grip() {
+        // SB_SETMINHEIGHT: the minimum plus twice the vertical border.
+        assert_eq!(height(13, 40), 40 + 2 * BORDERS[1]);
+        assert_eq!(height(13, 0), 13 + 4 + 2 * BORDERS[1]);
+        assert!(on_grip(400, 24, 395, 20));
+        assert!(!on_grip(400, 24, 300, 20));
+    }
+}
+
+mod rebar_layout {
+    use super::std;
+    use crate::rebar::*;
+    use crate::theme::Rect;
+    use std::vec::Vec;
+
+    fn band(cx: i32, cy: i32) -> Band {
+        Band { style: 0, cx, min_cx: 20, min_cy: cy, max_cy: 0, cy: 0, ideal: 0, header: 0, has_child: true }
+    }
+
+    fn lay(m: &Metrics, b: &[Band]) -> ((i32, u32), Vec<Placed>) {
+        let mut out = std::vec![Placed::default(); b.len()];
+        let r = layout(m, b.len(), &|i| b[i], &mut |i, p| out[i] = p);
+        (r, out)
+    }
+
+    #[test]
+    fn one_band_fills_its_row_without_a_gripper() {
+        let m = Metrics { width: 300, style: 0, shown: 1 };
+        let ((h, rows), p) = lay(&m, &[band(100, 30)]);
+        assert_eq!((h, rows), (30, 1));
+        assert_eq!(p[0].band, Rect { l: 0, t: 0, r: 300, b: 30 });
+        assert_eq!(p[0].child.l, 0);
+        // RBBS_GRIPPERALWAYS gives one anyway.
+        let ((_, _), p) = lay(&m, &[Band { style: RBBS_GRIPPERALWAYS, ..band(100, 30) }]);
+        assert_eq!(p[0].child.l, GRIPPER);
+    }
+
+    #[test]
+    fn bands_share_a_row_and_break_into_rows() {
+        let m = Metrics { width: 300, style: RBS_VARHEIGHT | RBS_BANDBORDERS, shown: 3 };
+        let b = [band(100, 30), band(100, 20), Band { style: RBBS_BREAK, ..band(100, 24) }];
+        let ((h, rows), p) = lay(&m, &b);
+        assert_eq!(rows, 2);
+        assert_eq!(p[0].band.r, 100);
+        assert_eq!(p[1].band.l, 100 + BORDER);
+        assert_eq!(p[1].band.r, 300, "the last band of a row takes the rest");
+        assert_eq!(p[2].band.t, 30 + BORDER);
+        assert_eq!(h, 30 + BORDER + 24);
+        // Without RBS_VARHEIGHT every row is as high as the highest band.
+        let m = Metrics { width: 300, style: 0, shown: 3 };
+        let ((h, _), _) = lay(&m, &b);
+        assert_eq!(h, 60);
+    }
+
+    #[test]
+    fn hidden_bands_and_chevrons() {
+        let m = Metrics { width: 300, style: 0, shown: 1 };
+        let b = [
+            Band { style: RBBS_HIDDEN, ..band(100, 30) },
+            Band { style: RBBS_USECHEVRON, ideal: 500, ..band(100, 20) },
+        ];
+        let ((h, rows), p) = lay(&m, &b);
+        assert_eq!((h, rows), (20, 1));
+        assert_eq!(p[1].band.l, 0);
+        let c = p[1].chevron.expect("a chevron");
+        assert_eq!(c.r, 300);
+        assert_eq!(p[1].child.r, c.l);
+    }
+
+    #[test]
+    fn a_row_too_long_shrinks_from_its_last_band() {
+        let m = Metrics { width: 200, style: 0, shown: 2 };
+        let ((_, _), p) = lay(&m, &[band(150, 20), band(150, 20)]);
+        // Band 1 gives first (down to its minimum), so band 0 keeps its 150.
+        assert_eq!(p[0].band.r, 150);
+        assert_eq!(p[1].band, Rect { l: 150, t: 0, r: 200, b: 20 });
+        // When the last band is at its minimum, the one before gives.
+        let ((_, _), p) = lay(&m, &[band(250, 20), band(150, 20)]);
+        assert_eq!(p[1].band.width(), 30);
+        assert_eq!(p[0].band.r, 170);
+    }
+
+    #[test]
+    fn heights_follow_the_child_sizes() {
+        assert_eq!(band_height(&band(0, 25)), 25);
+        assert_eq!(band_height(&Band { style: RBBS_CHILDEDGE, ..band(0, 25) }), 25 + 2 * CHILD_EDGE);
+        let v = Band { style: RBBS_VARIABLEHEIGHT, cy: 40, max_cy: 35, ..band(0, 25) };
+        assert_eq!(band_height(&v), 35);
+    }
+}
+
+mod tooltip_timing {
+    use crate::theme::Rect;
+    use crate::tooltip::*;
+
+    #[test]
+    fn learn_delays_from_the_double_click_time() {
+        let mut d = Delays::automatic(500);
+        assert_eq!(d, Delays { initial: 500, autopop: 5000, reshow: 100 });
+        d.set(TTDT_INITIAL, 300, 500);
+        assert_eq!(d.get(TTDT_INITIAL), 300);
+        d.set(TTDT_AUTOMATIC, 200, 500);
+        assert_eq!(d, Delays { initial: 200, autopop: 2000, reshow: 40 });
+        d.set(TTDT_AUTOMATIC, -1, 500);
+        assert_eq!(d, Delays::automatic(500));
+        d.set(TTDT_RESHOW, -1, 400);
+        assert_eq!(d.get(TTDT_RESHOW), 80);
+    }
+
+    #[test]
+    fn the_tip_goes_below_the_cursor_and_stays_on_the_screen() {
+        let screen = Rect { l: 0, t: 0, r: 800, b: 600 };
+        let r = place((100, 100), (50, 20), true, screen);
+        assert_eq!(r, Rect { l: 100, t: 100 + BELOW_CURSOR, r: 150, b: 140 });
+        let r = place((790, 595), (50, 20), true, screen);
+        assert_eq!((r.r, r.b), (800, 595));
+        let r = place((120, 130), (50, 20), false, screen);
+        assert_eq!((r.l, r.t), (120, 130));
+        let c = centred(Rect { l: 100, t: 0, r: 200, b: 30 }, (40, 20), screen);
+        assert_eq!((c.l, c.t), (130, 30));
+    }
+
+    #[test]
+    fn size_and_text_rect_agree() {
+        let m = Rect { l: 1, t: 2, r: 3, b: 4 };
+        let s = size((100, 13), m);
+        let t = text_rect(s, m);
+        assert_eq!((t.width(), t.height()), (100, 13));
+    }
+}

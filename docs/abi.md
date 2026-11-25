@@ -2336,7 +2336,7 @@ realized by `crates/text` (cosmic-text) in the host.
 - MessageBox builds a DLGTEMPLATE in heap memory and runs it as a modal
   dialog; no bridge operation is added.
 
-## M9 comctl32 (D372, D398, D434)
+## M9 comctl32 (D372, D398, D434, D440)
 
 - `comctl32.dll` is a guest DLL at `0x3FF8_1100_0000`. It imports from
   ntdll, kernelbase, user32 and gdi32 and adds no bridge operation.
@@ -2352,9 +2352,30 @@ realized by `crates/text` (cosmic-text) in the host.
 - **Property sheet pages** are copies after an 8-byte header; the handle
   is the copy.
 - **Diagnostics** go through `MinwineLog`: one line per
-  InitCommonControls or InitCommonControlsEx call that asks for families
-  with no classes yet, and one line when comctl32 runs under an activated
-  context of the program's own.
+  InitCommonControls or InitCommonControlsEx call that asks for classes
+  minwine does not have (naming them, D440), and one line when comctl32
+  runs under an activated context of the program's own.
+- **Window classes** (D440). `SysTabControl32`, `ToolbarWindow32`,
+  `tooltips_class32`, `msctls_statusbar32` and `ReBarWindow32` are
+  registered by InitCommonControls and InitCommonControlsEx (by family) as
+  CS_GLOBALCLASS classes of comctl32's instance with 8 window extra bytes:
+  the address of the control's heap block of state. No bridge operation is
+  added; the controls draw through gdi32 and user32.
+- **Application global classes** (D440). The runtime's class lookup
+  (`nt_layer::windows::Windows::find`, behind CreateWindowEx,
+  GetClassInfo, FindWindow and UnregisterClass) finds a module's own class
+  first, then a CS_GLOBALCLASS class of the process for any instance, then
+  a system class.
+- **Tooltip windows** (D440). A top-level window of a class named
+  `tooltips_class32` with an owner is drawn in its own frame and shown as
+  an SDL tooltip popup (`video::Command::Popup` with `tooltip: true`) over
+  its owner's toplevel, made when it shows and destroyed when it hides, as
+  a combo box's list is (D396). Without an owner it is an ordinary
+  toplevel.
+- **WM_PRINT** (D440). user32's DefWindowProc answers WM_PRINT with
+  WM_ERASEBKGND (PRF_ERASEBKGND) and WM_PRINTCLIENT (PRF_CLIENT) to the
+  window, with the DC; nothing for a hidden window under
+  PRF_CHECKVISIBLE.
 - **Ordinals** (D434). InitCommonControls is exported at 17, TaskDialog at
   344, TaskDialogIndirect at 345, LoadIconWithScaleDown at 381, and
   SetWindowSubclass, GetWindowSubclass, RemoveWindowSubclass and

@@ -573,6 +573,22 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         0x127 => dialog::change_ui_state(hwnd, wparam),
         0x128 => dialog::update_ui_state(hwnd, wparam),
         0x129 => dialog::query_ui_state(hwnd),
+        // WM_PRINT (D440, Learn's DefWindowProc for WM_PRINT): nothing for
+        // a hidden window under PRF_CHECKVISIBLE; WM_ERASEBKGND under
+        // PRF_ERASEBKGND, then WM_PRINTCLIENT under PRF_CLIENT, with the
+        // DC. PRF_NONCLIENT, PRF_CHILDREN and PRF_OWNED are not drawn.
+        0x317 => {
+            if lparam & 0x1 != 0 && style_of(hwnd, -16) & 0x1000_0000 == 0 {
+                return 0;
+            }
+            if lparam & 0x8 != 0 {
+                SendMessageW(hwnd, 0x14, wparam, 0);
+            }
+            if lparam & 0x4 != 0 {
+                SendMessageW(hwnd, 0x318, wparam, lparam);
+            }
+            0
+        }
         // WM_CANCELMODE releases the window's capture (M9 Task 26, run r3
         // cap-disable-capture-trace).
         0x1F => {

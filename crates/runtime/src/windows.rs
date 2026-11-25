@@ -52,6 +52,8 @@ const WM_PAINT: u32 = 0x0F;
 const WM_ERASEBKGND: u32 = 0x14;
 const WM_TIMER: u32 = 0x113;
 const HWND_BROADCAST: u64 = 0xFFFF;
+/// comctl32's tooltip class: its windows are compositor tooltips (D440).
+const TOOLTIP_CLASS: &str = "tooltips_class32";
 /// `ERROR_MESSAGE_SYNC_ONLY`.
 const SYNC_ONLY: u32 = 1159;
 const INVALID_THREAD: u32 = 1444;
@@ -685,8 +687,10 @@ impl<H: Host> Runtime<H> {
         }
         // A combo box's list (ComboLBox, its combo box the creation
         // parameter): drawing its own frame, an SDL popup of the combo box's
-        // toplevel made when it shows (D396).
-        if let Some(combo) = self.combo_of(hwnd, model::quad(&b, 0)) {
+        // toplevel made when it shows (D396). A tooltip window (comctl32's
+        // tooltips_class32 with an owner) is the same, an SDL tooltip of
+        // its owner's toplevel (D440).
+        if let Some(combo) = self.combo_of(hwnd, model::quad(&b, 0)).or_else(|| self.tooltip_of(hwnd, owner)) {
             {
                 let mut ui = lock(&self.windows);
                 let w = ui.windows.get_mut(hwnd)?;
@@ -744,6 +748,22 @@ impl<H: Host> Runtime<H> {
             .then_some(param)
     }
 
+    /// The owner of new window `hwnd` when it is a tooltip: a window of a
+    /// class named `tooltips_class32` (comctl32's, D440) with a live owner.
+    fn tooltip_of(&self, hwnd: u64, owner: u64) -> Option<u64> {
+        let ui = lock(&self.windows);
+        let w = ui.windows.get(hwnd).ok()?;
+        let c = ui.windows.class(w.class).ok()?;
+        (owner != 0 && c.name.eq_ignore_ascii_case(TOOLTIP_CLASS) && ui.windows.get(owner).is_ok()).then_some(owner)
+    }
+
+    /// Whether `hwnd` is a tooltip window (its SDL popup is a tooltip).
+    fn is_tooltip(&self, hwnd: u64) -> bool {
+        let ui = lock(&self.windows);
+        let Ok(w) = ui.windows.get(hwnd) else { return false };
+        ui.windows.class(w.class).is_ok_and(|c| c.name.eq_ignore_ascii_case(TOOLTIP_CLASS))
+    }
+
     /// Show or hide a combo box's list natively (D396): its SDL popup is
     /// made over the combo box's toplevel at its rectangle when it shows
     /// and goes when it hides. False when `hwnd` is no such list.
@@ -774,22 +794,14 @@ impl<H: Host> Runtime<H> {
             let _ = self.native_window(Video::Destroy { id: hwnd });
         }
         let (x, y) = self.popup_offset(hwnd, parent);
+        let tooltip = self.is_tooltip(hwnd);
         let (lw, lh, hd) = {
             let ui = lock(&self.windows);
             let Ok(w) = ui.windows.get(hwnd) else { return true };
             crate::geometry::logical_size(&ui.display, w)
         };
         let ok = self
-            .native_window(Video::Popup {
-                id: hwnd,
-                parent,
-                x,
-                y,
-                width: lw,
-                height: lh,
-                tooltip: false,
-                high_density: hd,
-            })
+            .native_window(Video::Popup { id: hwnd, parent, x, y, width: lw, height: lh, tooltip, high_density: hd })
             .is_ok();
         if ok {
             let _ = self.native_window(Video::Show { id: hwnd, visible: true, activate: false });

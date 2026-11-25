@@ -9,6 +9,8 @@ pub const INVALID_WINDOW: u32 = 1400;
 pub const INVALID_INDEX: u32 = 1413;
 pub const ACCESS: u32 = 5;
 pub const BAD_POINTER: u32 = 998;
+/// CS_GLOBALCLASS: an application global class (D440).
+pub const CS_GLOBALCLASS: u32 = 0x4000;
 
 pub fn bytes(mem: &dyn GuestMemory, p: u64, n: usize) -> Result<Vec<u8>> {
     p.checked_add(n as u64).ok_or(BAD_POINTER)?;
@@ -521,30 +523,29 @@ impl Windows {
         s.value.as_ref().ok_or(1411)
     }
     /// A class by atom or name: the process's own classes of `instance` (0:
-    /// any), then the system classes, which any instance finds (D386).
+    /// any), then its application global classes (CS_GLOBALCLASS, any
+    /// instance: Learn, "About Window Classes", D440), then the system
+    /// classes, which any instance finds (D386).
     pub fn find(&self, mem: &dyn GuestMemory, selector: u64, instance: u64, pid: u32) -> Result<u16> {
         if selector <= 0xffff {
             let c = self.class(selector as u16)?;
-            return if c.system || (c.pid == pid && (instance == 0 || c.instance == instance)) {
-                Ok(selector as u16)
-            } else {
-                Err(1411)
-            };
+            let mine = c.pid == pid && (instance == 0 || c.instance == instance || c.style & CS_GLOBALCLASS != 0);
+            return if c.system || mine { Ok(selector as u16) } else { Err(1411) };
         }
         let name = wide(mem, selector)?.to_lowercase();
-        let found = |system: bool| {
+        let found = |kind: u8| {
             self.classes.iter().enumerate().find_map(|(i, s)| {
                 let c = s.value.as_ref()?;
                 let ok = c.name.to_lowercase() == name
-                    && if system {
-                        c.system
-                    } else {
-                        !c.system && c.pid == pid && (c.instance == instance || instance == 0)
+                    && match kind {
+                        0 => !c.system && c.pid == pid && (c.instance == instance || instance == 0),
+                        1 => !c.system && c.pid == pid && c.style & CS_GLOBALCLASS != 0,
+                        _ => c.system,
                     };
                 ok.then(|| self.atom_of(i)).flatten()
             })
         };
-        found(false).or_else(|| found(true)).ok_or(1411)
+        found(0).or_else(|| found(1)).or_else(|| found(2)).ok_or(1411)
     }
     pub fn unregister(&mut self, atom: u16, pid: u32) -> Result<()> {
         let c = self.class(atom)?;
@@ -1565,6 +1566,33 @@ mod tests {
         s.release(w).unwrap();
         assert_eq!(s.class(32768).unwrap().live, 0);
         assert_eq!(s.find(&m, 0x10100, 1, 1), Err(1411));
+    }
+
+    /// D440: an application global class (CS_GLOBALCLASS) is found for any
+    /// instance of its process, after the instance's own classes and before
+    /// the system classes (Learn, "About Window Classes").
+    #[test]
+    fn application_global_classes() {
+        let mut s = Windows::default();
+        let m = VecMemory::new();
+        m.map(0x10000, 0x1000);
+        let b: Vec<u8> = "Tabs".encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        m.write(0x10000, &b).unwrap();
+        let global = s.register(Class { name: "Tabs".into(), instance: 7, style: CS_GLOBALCLASS, ..class() }).unwrap();
+        // Another module's instance finds it, by name and by atom.
+        assert_eq!(s.find(&m, 0x10000, 0x40_0000, 1), Ok(global));
+        assert_eq!(s.find(&m, u64::from(global), 0x40_0000, 1), Ok(global));
+        // Another process does not.
+        assert_eq!(s.find(&m, 0x10000, 0x40_0000, 2), Err(1411));
+        // A local class of the instance comes first.
+        let local = s.register(Class { name: "Tabs".into(), instance: 0x40_0000, ..class() }).unwrap();
+        assert_eq!(s.find(&m, 0x10000, 0x40_0000, 1), Ok(local));
+        assert_eq!(s.find(&m, 0x10000, 9, 1), Ok(global));
+        // A class without the style stays its module's.
+        s.unregister(global, 1).unwrap();
+        let plain = s.register(Class { name: "Tabs".into(), instance: 7, ..class() }).unwrap();
+        assert_eq!(s.find(&m, 0x10000, 9, 1), Err(1411));
+        assert_eq!(s.find(&m, 0x10000, 7, 1), Ok(plain));
     }
 
     #[test]

@@ -1,0 +1,15 @@
+# comctl32's ReBarWindow32: bands with child windows, RBN_HEIGHTCHANGE and
+# the rebar's height, band information, rows (RBBS_BREAK), hit testing, the
+# chevron (RB_PUSHCHEVRON, RBN_CHEVRONPUSHED), a child's WM_COMMAND reaching
+# the parent, hiding, RBN_DELETINGBAND and RBN_DELETEDBAND, and the band's
+# colour (D440), self-checking (tests/guest-progs/cc_controls.c in its rebar
+# mode). The control is a child window of a visible window, which the
+# oracle's Wine (run without a display) cannot make, so the case has no
+# goldens. No native run yet: the expected values are Windows' documentation
+# (Learn), never undocumented metrics.
+exe = cc_controls.exe
+arg = rebar
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

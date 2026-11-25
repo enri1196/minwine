@@ -1,0 +1,15 @@
+# comctl32's msctls_statusbar32 (registered by InitCommonControls): its own
+# size and place, parts, rectangles, borders, text with its type, an
+# owner-drawn part (its data and WM_DRAWITEM), icons, tips, simple mode
+# (SBN_SIMPLEMODECHANGE), NM_CLICK with the part, SB_SETMINHEIGHT and the
+# bar's colour (D440), self-checking (tests/guest-progs/cc_controls.c in its
+# status mode). The control is a child window of a visible window, which the
+# oracle's Wine (run without a display) cannot make, so the case has no
+# goldens. No native run yet: the expected values are Windows' documentation
+# (Learn), never undocumented metrics.
+exe = cc_controls.exe
+arg = status
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

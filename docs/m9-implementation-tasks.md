@@ -3106,6 +3106,19 @@ GetOutlineTextMetricsW, over GDI_TEXT selectors 6 to 9 (amends D385,
 D433, D438). Tested with fonts drawn for the purpose
 (`tools/gdi/make_test_fonts.py`). Left: a native run behind
 `gdi_glyph_selfcheck` and the Wine-only answers in `gdi_glyph`.
+Then comctl32's window classes (D440), which D372 left until a target
+reached them: Notepad++ 8.9.9 stopped at its tab bar's CreateWindowEx.
+`SysTabControl32`, `ToolbarWindow32`, `tooltips_class32`,
+`msctls_statusbar32` and `ReBarWindow32`, registered by family as
+application global classes (the runtime's class lookup now knows
+CS_GLOBALCLASS), with the messages, notifications, owner and custom draw
+the targets use and the classic look; tooltips are compositor tooltips
+over their owner's toplevel; user32's DefWindowProc handles WM_PRINT
+(amends D372, D434). Self-checking cases `cc_tab`, `cc_toolbar`,
+`cc_tooltip`, `cc_status` and `cc_rebar`. Notepad++ now gets past its tab
+bars to the docking manager, where it meets PNG-only icon resources (not
+decoded, D434) and SetWindowsHookExW (missing). Left: list view, tree view
+and the other classes; a native run behind the five cases.
 
 ### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
 
