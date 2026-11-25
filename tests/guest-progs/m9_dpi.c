@@ -16,7 +16,9 @@
 //   - DISPLAY: the value describes the runner's display (its 1024 x 768
 //     monitor, its work area, its modes, its adapter, the cascade of
 //     CW_USEDEFAULT windows in its session, a maximized window's size, the
-//     topology of MonitorFrom*): skipped here, checked by the live part;
+//     topology of MonitorFrom*), or its mouse (SM_MOUSEHORIZONTALWHEELPRESENT:
+//     the runner's mouse has no horizontal wheel, minwine answers 1 while
+//     SDL has a mouse, D429): skipped here, checked by the live part;
 //   - TRACE (every message trace): without the activation messages
 //     (WM_ACTIVATEAPP, WM_NCACTIVATE, WM_ACTIVATE, WM_SETFOCUS, WM_KILLFOCUS
 //     and the activating SetWindowPos with flags 3 and, in a trace that
@@ -108,6 +110,7 @@ static const struct {
     {"sm-78 ", DISPLAY},
     {"sm-79 ", DISPLAY},
     {"sm-80 ", DISPLAY},
+    {"sm-91 ", DISPLAY},
     {"sm-93 ", DISPLAY},
     {"smdpi-", DISPLAY},
     {"workarea", DISPLAY},

@@ -179,6 +179,15 @@ fn screen(ds: &DisplayState, view: View) -> Screen {
     }
 }
 
+/// The wheel metrics follow SDL's mouse (D429): SM_MOUSEWHEELPRESENT (75)
+/// and SM_MOUSEHORIZONTALWHEELPRESENT (91) are 1 while SDL has a mouse,
+/// since horizontal axis events can come from any wl_pointer, and 0
+/// without one (the runner's table has 0 for the horizontal wheel, r1
+/// `sm-mousehwheelpresent 0`). `None` for another metric.
+fn mouse_metric(index: i32, present: bool) -> Option<i32> {
+    matches!(index, 75 | 91).then_some(i32::from(present))
+}
+
 /// Windows that get WM_GETMINMAXINFO (run r2: overlapped windows and
 /// sizing borders, at creation and when sized).
 pub(crate) fn gets_minmax(style: u32) -> bool {
@@ -728,7 +737,7 @@ impl<H: Host> Runtime<H> {
         if e != 0 {
             return Err(e);
         }
-        Ok(u64::from(v as u32))
+        Ok(u64::from(mouse_metric(a[0] as i32, ui.mouse.present).unwrap_or(v) as u32))
     }
 
     /// `[record*, style, menu, ex, dpi, for_dpi]`: the frame's thickness on
@@ -2299,5 +2308,21 @@ impl<H: Host> Runtime<H> {
         self.write_rect_at(a[1], r)?;
         self.write_slots(a[2], &[0, u64::from(new_dpi), u64::from(v2)])?;
         Ok(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mouse_metric;
+
+    #[test]
+    fn the_wheel_metrics_follow_sdls_mouse() {
+        // D429: both wheels while SDL has a mouse (r1 had 0 for the
+        // horizontal one: the runner's mouse has none), neither without.
+        assert_eq!(mouse_metric(75, true), Some(1));
+        assert_eq!(mouse_metric(91, true), Some(1));
+        assert_eq!(mouse_metric(75, false), Some(0));
+        assert_eq!(mouse_metric(91, false), Some(0));
+        assert_eq!(mouse_metric(19, true), None);
     }
 }
