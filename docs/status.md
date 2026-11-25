@@ -53,7 +53,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     EnumFontFamiliesW, ExW and A;
   - menus with TrackPopupMenu on SDL popups, the dialog manager,
     MessageBox and six controls (`crates/controls`);
-  - a new `comctl32.dll` (versions 5.82 and 6, image lists);
+  - a new `comctl32.dll` (versions 5.82 and 6, image lists; the
+    functions the targets import by ordinal: InitCommonControls, the
+    subclass helpers, LoadIconWithScaleDown and a task dialog, D434);
   - DoDragDrop within a thread;
   - the app id, icon and `minwine desktop-entry`;
   - Wayland's restrictions logged as `restriction` lines (D376).

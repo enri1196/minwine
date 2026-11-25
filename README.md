@@ -149,8 +149,11 @@ bitmaps are real objects; text is drawn with cosmic-text, and
 EnumFontFamilies lists the installed font families. `user32.dll`
 adds menus and TrackPopupMenu, the dialog manager, MessageBox and the
 Button, Static, Edit, ListBox, ComboBox and ScrollBar controls; a new
-`comctl32.dll` answers as version 5.82 or 6 with image lists and property
-sheet pages; `ole32.dll` adds DoDragDrop within a thread. Mouse input
+`comctl32.dll` answers as version 5.82 or 6 with image lists, property
+sheet pages, window subclassing, LoadIconWithScaleDown and task dialogs
+(TaskDialogIndirect without progress bars, hyperlinks or page navigation),
+exported at Windows' ordinals where Notepad++ and SumatraPDF import them
+by ordinal; `ole32.dll` adds DoDragDrop within a thread. Mouse input
 reaches windows with Task 28. Where Wayland does not
 allow what Windows does (absolute toplevel positions, a forced
 foreground), the runtime logs one `restriction` line per kind (the

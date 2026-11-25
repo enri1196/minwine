@@ -1,5 +1,16 @@
+; Exports of our comctl32.dll (M9 Task 26, D372, D398, D434). The
+; functions with an ordinal are at Windows' ordinals: Notepad++ and
+; SumatraPDF import them by ordinal (D434). The others keep their names.
 LIBRARY comctl32.dll
 EXPORTS
+InitCommonControls @17
+TaskDialog @344
+TaskDialogIndirect @345
+LoadIconWithScaleDown @381
+SetWindowSubclass @410
+GetWindowSubclass @411
+RemoveWindowSubclass @412
+DefSubclassProc @413
 CreatePropertySheetPageW
 DestroyPropertySheetPage
 DllGetVersion

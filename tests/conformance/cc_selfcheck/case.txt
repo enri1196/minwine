@@ -1,0 +1,16 @@
+# What Windows documents for comctl32's ordinal imports and Wine 11.22
+# does otherwise (D434), self-checking (tests/guest-progs/cc_ordinals_v6.c
+# in its selfcheck mode, run by cc_ordinals.exe under a Common-Controls 6
+# manifest): LoadIconWithScaleDown scales a larger image down rather than
+# a closer smaller one up (Wine takes LoadImage's closest image), and
+# SetWindowSubclass fails for a window that no longer exists (Wine
+# answers TRUE). The subclass check needs a window, and minwine has no
+# message-only windows yet (D420), so the case needs a display. No
+# goldens. No native run yet: the expected values are Windows'
+# documentation.
+exe = cc_ordinals.exe
+files = cc_ordinals_v6.exe
+arg = selfcheck
+since = M9
+oracle = no
+profiles = nested-wayland physical-desktop

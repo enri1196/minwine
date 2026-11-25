@@ -1,0 +1,16 @@
+# comctl32's functions the targets import by ordinal (D434), imported by
+# ordinal (tests/guest-progs/cc_ordinals_v6.c, run by cc_ordinals.exe under
+# a Common-Controls 6 manifest): InitCommonControls; the subclass chain on
+# message-only windows (order, ids and reference data, updates, removal
+# and addition during a message, nested messages, the original procedure
+# restored, an ANSI window, WM_NCDESTROY); LoadIconWithScaleDown's system
+# icons, a .ico file where Windows' documented choice and Wine's agree,
+# and its errors. Relations only. Wine records the goldens without a
+# display, on message-only windows; minwine has no message-only windows
+# yet (D420), so the program falls back to hidden top-level ones and the
+# case needs a display.
+exe = cc_ordinals.exe
+files = cc_ordinals_v6.exe
+arg = oracle
+since = M9
+profiles = nested-wayland physical-desktop

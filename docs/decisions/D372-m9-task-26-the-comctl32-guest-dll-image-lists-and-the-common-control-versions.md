@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-18
 - **Milestone:** M9
-- **Amended by:** D398
+- **Amended by:** D398, D434
 - **Superseded by:** —
 
 **Context.** D365 adds a `comctl32.dll` guest DLL at preferred base

@@ -2334,7 +2334,7 @@ realized by `crates/text` (cosmic-text) in the host.
 - MessageBox builds a DLGTEMPLATE in heap memory and runs it as a modal
   dialog; no bridge operation is added.
 
-## M9 comctl32 (D372, D398)
+## M9 comctl32 (D372, D398, D434)
 
 - `comctl32.dll` is a guest DLL at `0x3FF8_1100_0000`. It imports from
   ntdll, kernelbase, user32 and gdi32 and adds no bridge operation.
@@ -2350,9 +2350,25 @@ realized by `crates/text` (cosmic-text) in the host.
 - **Property sheet pages** are copies after an 8-byte header; the handle
   is the copy.
 - **Diagnostics** go through `MinwineLog`: one line per
-  InitCommonControlsEx call that asks for families with no classes yet,
-  and one line when comctl32 runs under an activated context of the
-  program's own.
+  InitCommonControls or InitCommonControlsEx call that asks for families
+  with no classes yet, and one line when comctl32 runs under an activated
+  context of the program's own.
+- **Ordinals** (D434). InitCommonControls is exported at 17, TaskDialog at
+  344, TaskDialogIndirect at 345, LoadIconWithScaleDown at 381, and
+  SetWindowSubclass, GetWindowSubclass, RemoveWindowSubclass and
+  DefSubclassProc at 410 to 413, Windows' ordinals, with their names. The
+  other exports have names only; their ordinals are lld's (414 and up).
+  All are exported in versions 5.82 and 6.
+- **Subclassed windows** (D434) have the window property
+  `CC32SubclassInfo`, a heap block of comctl32's, and comctl32's master
+  procedure as their window procedure (set with SetWindowLongPtrW, so the
+  window is Unicode while subclassed). The original procedure comes back
+  when the last callback is removed, unless another procedure was set over
+  the master one.
+- **Task dialogs** (D434) are `#32770` dialogs with standard child
+  controls, not DirectUI. Their control ids (0x3000 up for buttons, 0x3800
+  up for radio buttons, 0x3E00 to 0x3E05 for the icon, texts and check box)
+  are comctl32's own; TDM_* messages take the caller's ids.
 
 ## M9 app identity (D375, D400)
 

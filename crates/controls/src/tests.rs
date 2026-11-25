@@ -594,3 +594,41 @@ mod image_lists {
         assert_eq!((mono_stride(16), mono_stride(33), mono_stride(0)), (4, 8, 0));
     }
 }
+
+mod icons {
+    use crate::icons::*;
+
+    fn im(w: u32, bits: u16, png: bool) -> Image {
+        Image { w, h: w, bits, png }
+    }
+
+    fn pick(set: &[Image], size: u32, skip_png: bool) -> Option<usize> {
+        scale_down_choice(set.len(), |i| set[i], size, size, skip_png)
+    }
+
+    #[test]
+    fn the_smallest_larger_image_is_scaled_down() {
+        let set = [im(24, 32, false), im(48, 32, false), im(16, 32, false)];
+        // LoadImage's closest size would be 24 for 32; scaling down takes 48.
+        assert_eq!(pick(&set, 32, true), Some(1));
+        assert_eq!(pick(&set, 24, true), Some(0), "an exact size");
+        assert_eq!(pick(&set, 17, true), Some(0));
+        assert_eq!(pick(&set, 8, true), Some(2));
+        // Nothing larger: the largest.
+        assert_eq!(pick(&set, 64, true), Some(1));
+        // A size covers only when both sides do.
+        assert_eq!(scale_down_choice(set.len(), |i| set[i], 20, 40, true), Some(1));
+    }
+
+    #[test]
+    fn colour_depth_breaks_ties_and_png_is_left_out() {
+        let set = [im(48, 4, false), im(48, 32, false), im(48, 8, false)];
+        assert_eq!(pick(&set, 32, true), Some(1));
+        let set = [im(256, 32, true), im(48, 32, false), im(32, 32, false)];
+        assert_eq!(pick(&set, 64, false), Some(0));
+        assert_eq!(pick(&set, 64, true), Some(1), "without PNG: the largest DIB");
+        assert_eq!(pick(&[im(256, 32, true)], 16, true), None);
+        assert_eq!(pick(&[], 16, false), None);
+        assert_eq!((dir_size(0), dir_size(48)), (256, 48));
+    }
+}

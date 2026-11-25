@@ -1,0 +1,74 @@
+init-common-controls returned
+sub-window yes
+sub-set-null-window no
+sub-set-null-proc no
+sub-get-none no
+sub-remove-none no
+sub-def-unsubclassed-zero yes
+sub-set-a yes
+sub-proc-replaced yes
+sub-set-b yes
+sub-chain "B(2,22)1 A(1,11)1 O1 "
+sub-chain-result 0x81
+sub-set-a3 yes
+sub-chain-a3 "A(3,33)1 B(2,22)1 A(1,11)1 O1 "
+sub-chain-a3-result 0x82
+sub-reset-a yes
+sub-get-a yes
+sub-get-a-data yes
+sub-get-a-null-out yes
+sub-get-wrong-id no
+sub-chain-reset "A(3,33)1 B(2,22)1 A(1,99)1 O1 "
+sub-chain-reset-result 0x82
+sub-remove-a3 yes
+sub-remove-a3-again no
+sub-remove-self "B(2,22)2 [rm-self] [gone] A(1,99)2 O2 "
+sub-remove-self-result 0x81
+sub-after-remove-self "A(1,99)1 O1 "
+sub-after-remove-self-result 0x71
+sub-set-b-again yes
+sub-remove-below "B(2,22)3 [rm-a] O3 "
+sub-remove-below-result 0x80
+sub-after-remove-below "B(2,22)1 O1 "
+sub-after-remove-below-result 0x80
+sub-add "B(2,22)4 [add-c] O4 "
+sub-add-result 0x80
+sub-after-add "C(5,50)1 B(2,22)1 O1 "
+sub-after-add-result 0x80
+sub-remove-c yes
+sub-set-a-again yes
+sub-nested "A(1,11)5 B(2,22)5 A(1,11)6 B(2,22)6 O6 O5 "
+sub-nested-result 0x81
+sub-remove-a yes
+sub-remove-b yes
+sub-proc-restored yes
+sub-unsubclassed "O1 "
+sub-unsubclassed-result 0x70
+sub-set-d yes
+sub-set-e yes
+sub-destroy yes
+sub-ncdestroy "E:ncdestroy [rm-e] D:ncdestroy O:ncdestroy "
+sub-gone no
+sub-ansi-window yes
+sub-ansi-unicode-before no
+sub-ansi-set yes
+sub-ansi-unicode-during yes
+sub-ansi-text-converted yes
+sub-ansi-remove yes
+sub-ansi-unicode-after no
+icon-system-20 hr=0x0
+icon-system-20-width 20
+icon-system-20-height 20
+icon-system-20-destroy yes
+icon-system-48-width 48
+icon-system-48-height 48
+icon-system-48-ok yes
+icon-module-missing hr=0x80070714
+icon-module-missing-null yes
+icon-file-missing hr=0x80070002
+icon-file-missing-null yes
+icon-file-written yes
+icon-file-16 hr=0x0 icon=yes size=16x16 colour=R
+icon-file-48 hr=0x0 icon=yes size=48x48 colour=B
+icon-file-40 hr=0x0 icon=yes size=40x40 colour=B
+icon-file-64 hr=0x0 icon=yes size=64x64 colour=B

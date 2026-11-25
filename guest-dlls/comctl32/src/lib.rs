@@ -1,15 +1,23 @@
 //! Original comctl32 (M9 Task 26, D372, D398): InitCommonControlsEx,
-//! DllGetVersion, the image lists and property sheet pages.
+//! DllGetVersion, the image lists and property sheet pages; and (D434) the
+//! functions the targets import by ordinal: InitCommonControls, the
+//! subclass helpers, LoadIconWithScaleDown, TaskDialogIndirect and
+//! TaskDialog.
 //!
 //! One DLL serves both versions: it behaves as version 6 (6.16) for a
 //! process whose manifest depends on Common-Controls 6.0, and as version 5
-//! (5.82) otherwise (D372). No common-control window class is implemented
-//! yet; InitCommonControlsEx says so.
+//! (5.82) otherwise (D372). The functions only version 6 has on Windows
+//! (TaskDialog, TaskDialogIndirect, LoadIconWithScaleDown) work in both
+//! (D434). No common-control window class is implemented yet;
+//! InitCommonControls and InitCommonControlsEx say so.
 #![no_std]
 #![allow(non_snake_case)]
 
+mod icon;
 mod imagelist;
 mod imports;
+mod subclass;
+mod taskdialog;
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use guest_common::ptr;
@@ -22,6 +30,44 @@ use nt_types::{RawCall, Sysno};
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!(dll_main);
+
+/// Export `name` at its ordinal (D434, as oleaut32 does, D321): rustc would
+/// export a `#[no_mangle]` function itself at an ordinal of its own
+/// choosing, so each of these is an assembly label that jumps to the Rust
+/// function, and `exports.def`'s `name @N` line makes guest-build's
+/// `-export:name,@N` directive export that label.
+macro_rules! export {
+    ($($name:ident => $f:path),* $(,)?) => {
+        $(
+            #[cfg(windows)]
+            core::arch::global_asm!(
+                ".text",
+                concat!(".globl ", stringify!($name)),
+                concat!(".def ", stringify!($name), "; .scl 2; .type 32; .endef"),
+                concat!(stringify!($name), ":"),
+                "jmp {f}",
+                f = sym $f,
+            );
+        )*
+        // Elsewhere (a host type-check), keep the functions used.
+        #[cfg(not(windows))]
+        pub fn _exported() {
+            $(let _ = $f as *const ();)*
+        }
+    };
+}
+
+// Windows' ordinals (Notepad++ and SumatraPDF import these by ordinal).
+export! {
+    InitCommonControls => init_common_controls,
+    TaskDialog => taskdialog::TaskDialog,
+    TaskDialogIndirect => taskdialog::TaskDialogIndirect,
+    LoadIconWithScaleDown => icon::LoadIconWithScaleDown,
+    SetWindowSubclass => subclass::SetWindowSubclass,
+    GetWindowSubclass => subclass::GetWindowSubclass,
+    RemoveWindowSubclass => subclass::RemoveWindowSubclass,
+    DefSubclassProc => subclass::DefSubclassProc,
+}
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 const ERROR_NOT_SUPPORTED: u32 = 50;
@@ -188,26 +234,7 @@ pub extern "system" fn InitCommonControlsEx(p: u64) -> u32 {
         return 0;
     }
     let icc = ptr::read_u32(p + 4);
-    let asked: u32 = FAMILIES.iter().filter(|(bit, _)| icc & bit != 0).map(|(bit, _)| bit).sum();
-    if asked != 0 {
-        // One line names the families not named before (D66 allows 64 a
-        // process).
-        let new = asked & !NOTED.fetch_or(asked, Ordering::Relaxed);
-        if new != 0 {
-            let mut line = [0u8; 256];
-            let mut n = 0;
-            for (bit, name) in FAMILIES {
-                if new & bit != 0 {
-                    for &b in name.iter().chain(b" ") {
-                        if n < line.len() {
-                            line[n] = b;
-                            n += 1;
-                        }
-                    }
-                }
-            }
-            log(&[b"comctl32: InitCommonControlsEx: no window classes yet for ", &line[..n], b"(D372)"]);
-        }
+    if note_families(icc, b"InitCommonControlsEx") {
         ptr::set_last_error(ERROR_NOT_SUPPORTED);
         return 0;
     }
@@ -215,6 +242,44 @@ pub extern "system" fn InitCommonControlsEx(p: u64) -> u32 {
         ptr::set_last_error(ERROR_CLASS_ALREADY_EXISTS);
     }
     1
+}
+
+/// Whether `icc` names a family with no classes yet; if so, one line names
+/// the families not named before (D66 allows 64 a process).
+fn note_families(icc: u32, caller: &[u8]) -> bool {
+    let asked: u32 = FAMILIES.iter().filter(|(bit, _)| icc & bit != 0).map(|(bit, _)| bit).sum();
+    if asked == 0 {
+        return false;
+    }
+    let new = asked & !NOTED.fetch_or(asked, Ordering::Relaxed);
+    if new != 0 {
+        let mut line = [0u8; 256];
+        let mut n = 0;
+        for (bit, name) in FAMILIES {
+            if new & bit != 0 {
+                for &b in name.iter().chain(b" ") {
+                    if n < line.len() {
+                        line[n] = b;
+                        n += 1;
+                    }
+                }
+            }
+        }
+        log(&[b"comctl32: ", caller, b": no window classes yet for ", &line[..n], b"(D372)"]);
+    }
+    true
+}
+
+/// ICC_WIN95_CLASSES: the families InitCommonControls registers.
+const ICC_WIN95_CLASSES: u32 = 0xFF;
+
+/// `void InitCommonControls(void)`, ordinal 17 (D434): on Windows it
+/// registers the ICC_WIN95_CLASSES families. minwine has no class of them
+/// yet, so it writes InitCommonControlsEx's diagnostic for them; it has no
+/// result and leaves the last error alone.
+pub extern "system" fn init_common_controls() {
+    note_activated_context();
+    note_families(ICC_WIN95_CLASSES, b"InitCommonControls");
 }
 
 // ------------------------------------------------------------ handles

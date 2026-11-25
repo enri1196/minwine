@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-21
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D434
 - **Superseded by:** —
 
 **Context.** Slice 7e builds D372's `comctl32.dll`. Compared with native
