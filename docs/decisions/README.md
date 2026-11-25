@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-427 entries: 416 active, 11 superseded.
+428 entries: 417 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -399,7 +399,7 @@ is in `claude.md`, section "Decisions".
 | D382 | M9 Task 26: the process clipboard as built, and the OEM code page (amends D368) | active | M9 | — | — | [D382-m9-task-26-the-process-clipboard-as-built-and-the-oem-code-page-amends-d368.md](D382-m9-task-26-the-process-clipboard-as-built-and-the-oem-code-page-amends-d368.md) |
 | D383 | M9 Task 26: the clipboard's Wayland bridge as built (amends D368) | active | M9 | — | — | [D383-m9-task-26-the-clipboard-s-wayland-bridge-as-built-amends-d368.md](D383-m9-task-26-the-clipboard-s-wayland-bridge-as-built-amends-d368.md) |
 | D384 | M9 Task 26: menu objects and the menu bar as built (amends D370, D366, D376) | active | M9 | D385 | — | [D384-m9-task-26-menu-objects-and-the-menu-bar-as-built-amends-d370-d366-d376.md](D384-m9-task-26-menu-objects-and-the-menu-bar-as-built-amends-d370-d366-d376.md) |
-| D385 | M9 Task 26: text output with cosmic-text (amends D335, D384, D376) | active | M9 | D433 | — | [D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md](D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md) |
+| D385 | M9 Task 26: text output with cosmic-text (amends D335, D384, D376) | active | M9 | D433, D439 | — | [D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md](D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md) |
 | D386 | M9 Task 26: popup menus, system classes and the menu loop as built (amends D370, D371) | active | M9 | D411, D430 | — | [D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md](D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md) |
 | D387 | M9 Task 26: drawing helpers, cheap helpers and the Button and Static controls as built (amends D371) | active | M9 | D397 | — | [D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md](D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md) |
 | D389 | A host stat is one statx relative to the directory, not an O_PATH open | active | M9 | — | — | [D389-a-host-stat-is-one-statx-relative-to-the-directory-not-an-o-path-open.md](D389-a-host-stat-is-one-statx-relative-to-the-directory-not-an-o-path-open.md) |
@@ -446,11 +446,12 @@ is in `claude.md`, section "Decisions".
 | D430 | M9 Task 28: mouse routing, hit testing, activation clicks, capture and TrackMouseEvent (amends D365, D367, D386) | active | M9 | — | — | [D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md](D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md) |
 | D431 | M9 Task 28: raw input: devices, registration, records and their lifetimes | active | M9 | — | — | [D431-m9-task-28-raw-input-devices-registration-records-and-their-lifetimes.md](D431-m9-task-28-raw-input-devices-registration-records-and-their-lifetimes.md) |
 | D432 | M9 Task 28: the cursor functions, relative mode, confinement, warping and the restriction rows (amends D369, D376) | active | M9 | — | — | [D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md](D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md) |
-| D433 | Font enumeration over the installed families (amends D385) | active | M9 | — | — | [D433-font-enumeration-over-the-installed-families-amends-d385.md](D433-font-enumeration-over-the-installed-families-amends-d385.md) |
+| D433 | Font enumeration over the installed families (amends D385) | active | M9 | D439 | — | [D433-font-enumeration-over-the-installed-families-amends-d385.md](D433-font-enumeration-over-the-installed-families-amends-d385.md) |
 | D434 | comctl32: the ordinal exports, subclassing, LoadIconWithScaleDown and the task dialog (amends D372, D398) | active | M9 | — | — | [D434-comctl32-ordinal-exports-subclassing-loadiconwithscaledown-and-the-task-dialog-amends-d372-d398.md](D434-comctl32-ordinal-exports-subclassing-loadiconwithscaledown-and-the-task-dialog-amends-d372-d398.md) |
 | D435 | M9 Task 46: the targets' left-out imports: shell32, PropVariantClear, CompareStringA and the CRT (amends D325, D365) | active | M9 | — | — | [D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md](D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md) |
 | D436 | SetThreadExecutionState and GetSystemPowerStatus, off wontfix (amends D75) | active | M9 | — | — | [D436-setthreadexecutionstate-and-getsystempowerstatus-off-wontfix-amends-d75.md](D436-setthreadexecutionstate-and-getsystempowerstatus-off-wontfix-amends-d75.md) |
 | D437 | M9 Task 46: uxtheme with visual styles off and dwmapi with composition on (amends D224, D376) | active | M9 | D438 | — | [D437-m9-task-46-uxtheme-with-visual-styles-off-and-dwmapi-with-composition-on-amends-d224-d376.md](D437-m9-task-46-uxtheme-with-visual-styles-off-and-dwmapi-with-composition-on-amends-d224-d376.md) |
-| D438 | M9 Task 46: gdi32's DC state, mapping, clipping, pens, shapes, palettes and the display DC (amends D335, D376, D437) | active | M9 | — | — | [D438-m9-task-46-gdi32-dc-state-mapping-clipping-pens-shapes-palettes-and-the-display-dc-amends-d335-d376-d437.md](D438-m9-task-46-gdi32-dc-state-mapping-clipping-pens-shapes-palettes-and-the-display-dc-amends-d335-d376-d437.md) |
+| D438 | M9 Task 46: gdi32's DC state, mapping, clipping, pens, shapes, palettes and the display DC (amends D335, D376, D437) | active | M9 | D439 | — | [D438-m9-task-46-gdi32-dc-state-mapping-clipping-pens-shapes-palettes-and-the-display-dc-amends-d335-d376-d437.md](D438-m9-task-46-gdi32-dc-state-mapping-clipping-pens-shapes-palettes-and-the-display-dc-amends-d335-d376-d437.md) |
+| D439 | M9 Task 46: gdi32's private fonts and glyph data (amends D385, D433, D438) | active | M9 | — | — | [D439-m9-task-46-gdi32-private-fonts-and-glyph-data-amends-d385-d433-d438.md](D439-m9-task-46-gdi32-private-fonts-and-glyph-data-amends-d385-d433-d438.md) |
 
 <!-- index:end -->

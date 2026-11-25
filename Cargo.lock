@@ -557,6 +557,7 @@ name = "text"
 version = "0.0.0"
 dependencies = [
  "cosmic-text",
+ "zeno",
 ]
 
 [[package]]

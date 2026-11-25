@@ -1,0 +1,17 @@
+# Private fonts and glyph data (D439), self-checking
+# (tests/guest-progs/gdi_glyph.c in its selfcheck mode): Learn's rules
+# where Wine 11.22 answers otherwise (FR_NOT_ENUM fonts are not
+# enumerated; otmusMinimumPPEM is head's lowestRecPPEM), minwine's choices
+# where Learn is silent (a missing character is the font's .notdef; a
+# quarter turn's black box; GGO_BEZIER's exact cubics), the pixels of
+# GGO_BITMAP and GGO_GRAYn_BITMAP for whole-pixel shapes, and the private
+# font in the rest of GDI: the TEXTMETRIC inside OUTLINETEXTMETRICW,
+# GetTextExtentPoint32W's extent as the cell increments' sum, ExtTextOutW
+# drawing the private face, a collection's bold face and a simulated
+# italic. No goldens; no native run yet.
+exe = gdi_glyph.exe
+arg = selfcheck
+input = minwine-test.ttf minwine-test.ttf
+input = minwine-pair.ttc minwine-pair.ttc
+since = M9
+oracle = no

@@ -48,6 +48,7 @@ Where a maintained crate exists, the code uses it rather than hand-written FFI.
 | Crate | Version | Source and identity | Licence | Consumer | Notes |
 |---|---|---|---|---|---|
 | `cosmic-text` | 0.19.0 (`=0.19.0`, `default-features = false`, features `std`, `swash`) | crates.io; crate SHA-256 `be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73` | MIT OR Apache-2.0 | `crates/text`, so the host runtime only (never a guest DLL) | Pure Rust. With `fontconfig` off, fontdb scans the font folders itself, so no C library is linked. Shaping is harfrust; rasterizing is swash. |
+| `zeno` | 0.3.3 (`=0.3.3`, `default-features = false`, features `eval`, `std`) | crates.io; crate SHA-256 `6df3dc4292935e51816d896edcd52aa30bc297907c26167fec31e2b0c6a32524` | Apache-2.0 OR MIT | `crates/text` (D439): GetGlyphOutline's bitmaps | swash's own rasterizer, already in cosmic-text's closure at this version; a direct dependency so a glyph's transformed outline can be filled. Adds no package to `Cargo.lock`. |
 
 Its closure adds 37 crates.io packages, pinned by `Cargo.lock`:
 - bitflags, bytemuck, bytemuck_derive, core_maths;

@@ -12,6 +12,11 @@
 //! - tmExternalLeading is what hhea's line gap adds beyond the cell.
 //!
 //! The glyph shapes and widths are the installed fonts', not Windows'.
+//! A process may add its own fonts (AddFontResourceExW, D439), and
+//! [`glyph`] gives the glyph data of GetGlyphOutlineW and its kin.
+
+mod glyph;
+pub use glyph::{GGO_GLYPH_INDEX, GGO_UNHINTED, Glyph, GlyphFormat, GlyphMetrics, GlyphRequest, Mat2, OTM_SIZE};
 
 use cosmic_text::skrifa::raw::TableProvider;
 use cosmic_text::{
@@ -364,6 +369,17 @@ pub struct Engine {
     /// The latest layouts, newest last (D426): an Edit control measures its
     /// line several times per key, and shaping is the costly part.
     layouts: std::collections::VecDeque<(LayoutKey, Layout)>,
+    /// The font files the process added (D439), newest last.
+    added: Vec<Added>,
+    /// Faces added with FR_NOT_ENUM: realized, never enumerated.
+    hidden: HashSet<fontdb::ID>,
+}
+
+/// A font file AddFontResourceExW added, and its faces.
+#[derive(Clone, Debug)]
+struct Added {
+    data: std::sync::Arc<Vec<u8>>,
+    ids: Vec<fontdb::ID>,
 }
 
 /// What a layout depends on: the face, its size and style, and the text.
@@ -392,6 +408,8 @@ impl Default for Engine {
             cache: SwashCache::new(),
             realized: HashMap::new(),
             layouts: std::collections::VecDeque::new(),
+            added: Vec::new(),
+            hidden: HashSet::new(),
         }
     }
 }
@@ -628,6 +646,7 @@ impl Engine {
         };
         let weight = if lf.weight <= 0 { 400 } else { lf.weight.clamp(1, 1000) as u16 };
         let style = if lf.italic { fontdb::Style::Italic } else { fontdb::Style::Normal };
+        let private = self.added_face(&face, weight, lf.italic);
         let fs = self.system();
         let mut families = Vec::new();
         if !face.is_empty() {
@@ -641,7 +660,10 @@ impl Engine {
             stretch: fontdb::Stretch::Normal,
             style,
         };
-        let id = fs.db().query(&q).or_else(|| fs.db().faces().next().map(|f| f.id))?;
+        let id = match private {
+            Some(id) => id,
+            None => fs.db().query(&q).or_else(|| fs.db().faces().next().map(|f| f.id))?,
+        };
         let family = fs.db().face(id)?.families.first()?.0.clone();
         let t = fs.db().with_face_data(id, tables)??;
         let (metrics, s) = metrics_of(&t, lf, &face);
@@ -672,6 +694,55 @@ impl Engine {
         Some(font)
     }
 
+    /// AddFontResourceExW's font file `data` (D439): the number of faces
+    /// added, 0 when none can be read. The same file added again answers
+    /// its faces again without loading them twice. With `not_enum`
+    /// (FR_NOT_ENUM) the faces are realized but never enumerated. Every
+    /// LOGFONT is realized afresh afterwards, since its face name may now
+    /// name an added face.
+    pub fn add_font(&mut self, data: Vec<u8>, not_enum: bool) -> usize {
+        if let Some(a) = self.added.iter().find(|a| *a.data == data) {
+            if !not_enum {
+                for id in &a.ids {
+                    self.hidden.remove(id);
+                }
+            }
+            return a.ids.len();
+        }
+        let data = std::sync::Arc::new(data);
+        let ids: Vec<fontdb::ID> =
+            self.system().db_mut().load_font_source(fontdb::Source::Binary(data.clone())).into_iter().collect();
+        if ids.is_empty() {
+            return 0;
+        }
+        if not_enum {
+            self.hidden.extend(ids.iter().copied());
+        }
+        self.realized.clear();
+        let n = ids.len();
+        self.added.push(Added { data, ids });
+        n
+    }
+
+    /// The added face of the family `face`, the slant asked for first, then
+    /// the nearest weight: a private font is chosen over an installed one
+    /// of the same name (Learn, AddFontResourceExW).
+    fn added_face(&mut self, face: &str, weight: u16, italic: bool) -> Option<fontdb::ID> {
+        if face.is_empty() || self.added.is_empty() {
+            return None;
+        }
+        let want = face.to_lowercase();
+        let ids: Vec<fontdb::ID> = self.added.iter().flat_map(|a| a.ids.iter().copied()).collect();
+        let db = self.system().db();
+        ids.into_iter()
+            .filter_map(|id| db.face(id).map(|f| (id, f)))
+            .filter(|(_, f)| f.families.iter().any(|(n, _)| n.to_lowercase() == want))
+            .min_by_key(|(_, f)| {
+                ((f.style != fontdb::Style::Normal) != italic, (i32::from(f.weight.0) - i32::from(weight)).abs())
+            })
+            .map(|(id, _)| id)
+    }
+
     /// The installed family whose name `face` begins, when `face` fills
     /// lfFaceName (31 characters) and is no family itself: EnumFontFamilies
     /// reports a longer name cut to fit, and the font mapper finds it again.
@@ -697,11 +768,14 @@ impl Engine {
     /// lfCharSet: [`DEFAULT_CHARSET`] gives each font once per charset it
     /// covers, another charset only the fonts covering it.
     pub fn enumerate(&mut self, face: Option<&str>, charset: Option<u8>) -> Vec<Enumerated> {
-        // (family, weight, italic, normal width, the face) for each one.
+        // (family, weight, italic, normal width, the face) for each one;
+        // not the faces added with FR_NOT_ENUM.
+        let hidden = self.hidden.clone();
         let mut faces: Vec<(String, u16, bool, bool, fontdb::ID)> = self
             .system()
             .db()
             .faces()
+            .filter(|f| !hidden.contains(&f.id))
             .filter_map(|f| {
                 let name = f.families.first()?.0.clone();
                 Some((name, f.weight.0, f.style != fontdb::Style::Normal, f.stretch == fontdb::Stretch::Normal, f.id))

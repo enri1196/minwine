@@ -31,7 +31,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   BeginPaint/EndPaint, update regions, window DCs and FillRect, and real
   pixels on screen: each window's frame is presented by the original-main
   SDL owner through SDL's window framebuffer. Text and fonts came with
-  D385, pens, shapes, clipping, mapping and palettes with D438.
+  D385, pens, shapes, clipping, mapping and palettes with D438, private
+  fonts and glyph data with D439.
 - DPI, monitors, display modes and window geometry (M9 Task 25, D339 to
   D343): DPI awareness from manifests and setters, the metrics and frames
   Windows reports at every DPI (`crates/display`), monitors as a virtual
@@ -147,6 +148,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   CreateDCW of the display with an identity gamma ramp (SetDeviceGammaRamp
   fails: restriction `display-gamma`) and the sRGB profile. LAYOUT_RTL is
   not mirrored.
+- gdi32's private fonts and glyph data, the text functions OpenTTD imports
+  (M9 Task 46, D439): AddFontResourceExW adds a TrueType or OpenType file
+  or collection for the process (FR_NOT_ENUM keeps it out of
+  EnumFontFamilies; a face name finds an added face first);
+  GetGlyphIndicesW; GetGlyphOutlineW's metrics, 1 bpp and gray bitmaps,
+  GGO_NATIVE and GGO_BEZIER outlines under any MAT2; and
+  GetOutlineTextMetricsW with its names. No simulated bold, and fonts are
+  not scaled by the DC's mapping.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

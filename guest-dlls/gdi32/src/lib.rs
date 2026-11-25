@@ -4,10 +4,12 @@
 //! memory of DIB sections, which it allocates when the host has checked
 //! the BITMAPINFO and frees when the host says the section is gone. D438
 //! adds the DC's state, mapping and clipping, pens and shapes, pixels,
-//! alpha blending, palettes and the display DC (`dc`).
+//! alpha blending, palettes and the display DC (`dc`); D439 private fonts
+//! and glyph data (`font`).
 #![no_std]
 #![allow(non_snake_case)]
 mod dc;
+mod font;
 mod imports;
 mod ptr;
 mod text;

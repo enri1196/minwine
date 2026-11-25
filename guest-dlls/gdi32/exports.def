@@ -5,9 +5,11 @@
 ; adds fonts and text output, the functions the targets import. D438 adds
 ; the DC state, mapping, clipping, pens, shapes, pixels, alpha blending,
 ; palettes and the display DC the targets import (and SetPolyFillMode).
+; D439 adds AddFontResourceExW and the glyph functions OpenTTD imports.
 ; Paths, metafiles, printing and WGL are missing exports.
 LIBRARY gdi32.dll
 EXPORTS
+AddFontResourceExW
 BitBlt
 CombineRgn
 CreateBitmap
@@ -46,9 +48,12 @@ GetDIBColorTable
 GetDIBits
 GetDeviceCaps
 GetDeviceGammaRamp
+GetGlyphIndicesW
+GetGlyphOutlineW
 GetICMProfileW
 GetObjectA
 GetObjectW
+GetOutlineTextMetricsW
 GetPixel
 GetROP2
 GetStockObject

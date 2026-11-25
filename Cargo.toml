@@ -33,6 +33,9 @@ sdl3-sys = { version = "=0.7.3", default-features = false, features = ["use-pkg-
 # Text output (M9 Task 26, D385): font discovery, shaping and rasterizing,
 # pure Rust; fontconfig off (fontdb scans the font folders itself).
 cosmic-text = { version = "=0.19.0", default-features = false, features = ["std", "swash"] }
+# zeno fills GetGlyphOutline's bitmaps (D439): swash's own rasterizer, already
+# in cosmic-text's closure at this version, made a direct dependency.
+zeno = { version = "=0.3.3", default-features = false, features = ["eval", "std"] }
 
 nt-types = { path = "crates/nt-types" }
 nt-abi = { path = "crates/nt-abi" }

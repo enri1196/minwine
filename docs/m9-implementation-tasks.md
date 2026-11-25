@@ -3097,6 +3097,15 @@ DC's clip, and uxtheme's parent background and buffered animation use DC
 origins (amends D437). WGL, printing and four text functions stay with
 their owners. Left: a native run behind `gdi_draw_selfcheck` and
 `gdi_display`.
+Then gdi32's private fonts and glyph data (D439), the four text functions
+D438 left out that OpenTTD imports: AddFontResourceExW (the file read
+through ntdll, its faces realized first by name, FR_NOT_ENUM honoured),
+GetGlyphIndicesW, GetGlyphOutlineW (every format and MAT2, skrifa
+outlines hinted by the font's own instructions, zeno bitmaps) and
+GetOutlineTextMetricsW, over GDI_TEXT selectors 6 to 9 (amends D385,
+D433, D438). Tested with fonts drawn for the purpose
+(`tools/gdi/make_test_fonts.py`). Left: a native run behind
+`gdi_glyph_selfcheck` and the Wine-only answers in `gdi_glyph`.
 
 ### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
 

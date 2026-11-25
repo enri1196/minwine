@@ -6488,7 +6488,7 @@ gdi32.dll	AbortPath	later	later	missing	POST	post-M9	tier-default-post-m9	post-t
 gdi32.dll	AddFontMemResourceEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	AddFontResourceA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	AddFontResourceExA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-gdi32.dll	AddFontResourceExW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+gdi32.dll	AddFontResourceExW	later	M9	partial	T46	M9	target-blockers	t46-gdi
 gdi32.dll	AddFontResourceTracking	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	AddFontResourceW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	AngleArc	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7141,10 +7141,10 @@ gdi32.dll	GetFontRealizationInfo	later	later	missing	POST	post-M9	tier-default-p
 gdi32.dll	GetFontResourceInfoW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	GetFontUnicodeRanges	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	GetGlyphIndicesA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-gdi32.dll	GetGlyphIndicesW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+gdi32.dll	GetGlyphIndicesW	later	M9	partial	T46	M9	target-blockers	t46-gdi
 gdi32.dll	GetGlyphOutline	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	GetGlyphOutlineA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-gdi32.dll	GetGlyphOutlineW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+gdi32.dll	GetGlyphOutlineW	later	M9	partial	T46	M9	target-blockers	t46-gdi
 gdi32.dll	GetGlyphOutlineWow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	GetGraphicsMode	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	GetHFONT	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7171,7 +7171,7 @@ gdi32.dll	GetObjectA	later	M9	partial	T24	M9	gdi-clear-blit	paint-gdi32
 gdi32.dll	GetObjectType	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	GetObjectW	later	M9	partial	T24	M9	gdi-clear-blit	paint-gdi32
 gdi32.dll	GetOutlineTextMetricsA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-gdi32.dll	GetOutlineTextMetricsW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+gdi32.dll	GetOutlineTextMetricsW	later	M9	partial	T46	M9	target-blockers	t46-gdi
 gdi32.dll	GetPaletteEntries	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	GetPath	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 gdi32.dll	GetPhysicalMonitorDescription	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

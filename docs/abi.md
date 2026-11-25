@@ -2811,3 +2811,35 @@ maps its logical coordinates to the DC's device coordinates first; the
 operations (`objects::dc`, `objects::shapes`). A new object type, the
 extended pen, has type byte 0x50 in its handle (Windows' number).
 
+
+## M9 private fonts and glyph data (D439)
+
+M9 Task 46 appends four selectors to operation **101** (`GDI_TEXT`, D385):
+
+- 6 ADD_FONT `[data*, size, flags]`: the bytes of a font file (TrueType,
+  OpenType, or a collection) added to the process's font engine; `flags`
+  FR_NOT_ENUM (0x20) keeps its faces out of selector 5. The value is the
+  number of faces added (0: none could be read, or more than 256 MiB). The
+  same bytes added again answer their faces again.
+- 7 GLYPH_INDICES `[hdc, string*, count, out*, flags]`: GetGlyphIndicesW,
+  `count` WORDs written; `flags` bit 0 GGI_MARK_NONEXISTING_GLYPHS.
+- 8 GLYPH_OUTLINE `[hdc, char, format, metrics*, size, buffer*, m11, m12,
+  m21, m22]`: GetGlyphOutlineW, the MAT2's FIXED values as 16.16 integers;
+  GLYPHMETRICS (20 bytes) written unless `metrics` is NULL. The value is 1
+  for GGO_METRICS, the size needed for a NULL buffer or a zero size, else
+  the bytes written; GDI_ERROR (0xFFFFFFFF) with no error code for an
+  unknown format, a glyph index past the face, a face without outlines, a
+  small buffer, or a buffer for a glyph with no bits.
+- 9 OUTLINE_METRICS `[hdc, size, out*]`: GetOutlineTextMetricsW's 232-byte
+  OUTLINETEXTMETRICW followed by the family, style, face and full names
+  (NUL-terminated UTF-16, their offsets in the four name members); the
+  size needed when `out` is NULL, else the bytes copied (at most `size`);
+  0 for a face without outlines.
+
+gdi32 exports AddFontResourceExW, GetGlyphIndicesW, GetGlyphOutlineW and
+GetOutlineTextMetricsW. AddFontResourceExW reads the file itself through
+ntdll (RtlDosPathNameToNtPathName_U, NtOpenFile, NtQueryInformationFile,
+NtReadFile, NtClose, RtlFreeUnicodeString, which gdi32 now imports), so
+the NT file layer resolves the guest path; GetGlyphOutlineW reads the
+MAT2 in the caller (a NULL MAT2 is GDI_ERROR). The host's `crates/text`
+gains `glyph` (skrifa outlines, zeno bitmaps).

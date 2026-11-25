@@ -2874,6 +2874,11 @@ gdi32.dll CreateDCW                               partial  tests=conformance:gdi
 gdi32.dll GetDeviceGammaRamp                      partial  tests=conformance:gdi_display   # the identity ramp (D438)
 gdi32.dll SetDeviceGammaRamp                      partial  tests=conformance:gdi_display   # always FALSE: a Wayland client cannot set gamma (restriction display-gamma, D438)
 gdi32.dll GetICMProfileW                          partial  tests=conformance:gdi_display   # the sRGB profile's path; the file is not in the prefix (D438)
+# M9 Task 46 (D439): private fonts and glyph data.
+gdi32.dll AddFontResourceExW                      partial  tests=conformance:gdi_glyph,conformance:gdi_glyph_selfcheck,text::glyph::tests   # TrueType/OpenType files and collections read through ntdll, kept for the process whatever fl says; FR_NOT_ENUM honoured; no .fon/.fnt/Type 1 or '|' lists (D439)
+gdi32.dll GetGlyphIndicesW                        partial  tests=conformance:gdi_glyph,text::glyph::tests   # the realized face's cmap; a missing unit is 0xFFFF with GGI_MARK_NONEXISTING_GLYPHS, else the default glyph (D439)
+gdi32.dll GetGlyphOutlineW                        partial  tests=conformance:gdi_glyph,conformance:gdi_glyph_selfcheck,text::glyph::tests   # every format and MAT2; the font's own hinting only, bitmaps filled by zeno, no simulated bold; DC mapping not applied (D439)
+gdi32.dll GetOutlineTextMetricsW                  partial  tests=conformance:gdi_glyph,conformance:gdi_glyph_selfcheck,text::glyph::tests   # OS/2, hhea, head and post scaled to the em; names family, style, face, full; device units whatever the mapping (D439)
 # M9 Task 25 (D339 to D343): DPI awareness, metrics, monitors, display modes,
 # window geometry; shcore is new.
 user32.dll AdjustWindowRect                         partial  tests=conformance:m9_dpi,display::evidence   # frames of D343 at the caller's DPI

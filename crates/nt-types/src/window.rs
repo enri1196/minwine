@@ -665,6 +665,20 @@ pub mod gdi_text {
     pub const ENUM_RECORD: u64 = 448;
     /// Where NEWTEXTMETRICEXW starts in an [`ENUM`] record.
     pub const ENUM_METRICS: u64 = 348;
+    /// `[data*, size, flags]`: AddFontResourceExW's font file, read by
+    /// gdi32 through ntdll (D439); `flags` FR_NOT_ENUM (0x20) keeps its
+    /// faces out of [`ENUM`]. The number of faces added.
+    pub const ADD_FONT: u64 = 6;
+    /// `[hdc, string*, count, out*, flags]`: GetGlyphIndicesW; the number
+    /// of indices written.
+    pub const GLYPH_INDICES: u64 = 7;
+    /// `[hdc, char, format, metrics*, size, buffer*, m11, m12, m21, m22]`:
+    /// GetGlyphOutlineW with the MAT2's four FIXED values as 16.16
+    /// integers; its value, GDI_ERROR (0xFFFFFFFF) with no error code.
+    pub const GLYPH_OUTLINE: u64 = 8;
+    /// `[hdc, size, out*]`: GetOutlineTextMetricsW; the size needed
+    /// (`out` NULL), the bytes copied, or 0.
+    pub const OUTLINE_METRICS: u64 = 9;
 }
 
 /// [`MENU`] selectors (D370). A menu item is named by `item` and `by`

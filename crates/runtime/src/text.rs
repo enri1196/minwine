@@ -27,6 +27,11 @@ const TA_HORIZONTAL: u32 = 6;
 const TA_VERTICAL: u32 = 24;
 /// The longest string measured or drawn at once.
 const MAX_UNITS: usize = 1 << 16;
+/// The largest font file AddFontResourceExW takes (larger: 0 fonts added).
+const MAX_FONT_FILE: u64 = 256 << 20;
+const FR_NOT_ENUM: u64 = 0x20;
+const GGI_MARK_NONEXISTING_GLYPHS: u64 = 1;
+const GDI_ERROR: u64 = 0xFFFF_FFFF;
 
 /// Text drawn: where its cell is and what it covers.
 pub(crate) struct Drawn {
@@ -229,8 +234,82 @@ impl<H: Host> Runtime<H> {
                 self.ext_text_out(hdc, x, y, options, rect, &units, dx.as_deref())
             }
             sel::ENUM => self.enum_fonts(a[1], a[2], a[3], (a[4] != 0).then_some(a[5] as u8)),
+            sel::ADD_FONT => {
+                if a[2] == 0 || a[2] > MAX_FONT_FILE {
+                    return Ok(0);
+                }
+                let data = self.mem.read_vec(a[1], a[2] as usize).map_err(|_| BAD_POINTER)?;
+                Ok(lock(&self.fonts).add_font(data, a[3] & FR_NOT_ENUM != 0) as u64)
+            }
+            sel::GLYPH_INDICES => {
+                if !lock(&self.gdi).is_dc(hdc) {
+                    return Err(INVALID_HANDLE);
+                }
+                let units = self.read_units(a[2], a[3])?;
+                let f = self.dc_font(hdc)?;
+                let Some(g) = lock(&self.fonts).glyph_indices(&f, &units, a[5] & GGI_MARK_NONEXISTING_GLYPHS != 0)
+                else {
+                    return Ok(GDI_ERROR);
+                };
+                let b: Vec<u8> = g.iter().flat_map(|v| v.to_le_bytes()).collect();
+                self.mem.write(a[4], &b).map_err(|_| BAD_POINTER)?;
+                Ok(g.len() as u64)
+            }
+            sel::GLYPH_OUTLINE => self.glyph_outline(a),
+            sel::OUTLINE_METRICS => {
+                if !lock(&self.gdi).is_dc(hdc) {
+                    return Err(INVALID_HANDLE);
+                }
+                let f = self.dc_font(hdc)?;
+                let Some(b) = lock(&self.fonts).outline_metrics(&f) else {
+                    return Ok(0);
+                };
+                if a[3] == 0 {
+                    return Ok(b.len() as u64);
+                }
+                // A smaller buffer gets the first bytes (Wine 11.22's answer).
+                let n = b.len().min(a[2] as usize);
+                self.mem.write(a[3], &b[..n]).map_err(|_| BAD_POINTER)?;
+                Ok(n as u64)
+            }
             _ => Err(INVALID_PARAMETER),
         }
+    }
+
+    /// GetGlyphOutlineW (D439): GLYPHMETRICS written when `metrics*` is not
+    /// NULL; for GGO_METRICS the value 1; for a buffer format the size
+    /// needed with a NULL buffer or a zero size, else the bytes written.
+    /// GDI_ERROR (no error code, as Wine 11.22) for an unknown format, a
+    /// glyph index past the face's glyphs, a face without outlines, a
+    /// buffer too small, or a buffer for a glyph with no bits.
+    fn glyph_outline(&self, a: [u64; 12]) -> R {
+        let (hdc, code, format, gm, size, buf) = (a[1], a[2] as u32, a[3] as u32, a[4], a[5], a[6]);
+        if !lock(&self.gdi).is_dc(hdc) {
+            return Err(INVALID_HANDLE);
+        }
+        let Some(req) = text::GlyphRequest::from_ggo(format) else {
+            return Ok(GDI_ERROR);
+        };
+        let m = text::Mat2::from_fixed([a[7] as i32, a[8] as i32, a[9] as i32, a[10] as i32]);
+        let f = self.dc_font(hdc)?;
+        let Some(g) = lock(&self.fonts).glyph(&f, code, req, m) else {
+            return Ok(GDI_ERROR);
+        };
+        if gm != 0 {
+            self.mem.write(gm, &g.metrics.to_bytes()).map_err(|_| BAD_POINTER)?;
+        }
+        if req.format == text::GlyphFormat::Metrics {
+            return Ok(1);
+        }
+        let need = g.data.len() as u64;
+        if buf == 0 || size == 0 {
+            return Ok(need);
+        }
+        if need == 0 || size < need {
+            return Ok(GDI_ERROR);
+        }
+        self.mem.write(buf, &g.data).map_err(|_| BAD_POINTER)?;
+        Ok(need)
     }
 
     /// EnumFontFamiliesW's records (`charset` `None`) or ExW's, as many as
