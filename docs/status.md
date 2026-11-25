@@ -199,6 +199,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   child's colour key or partial alpha is drawn opaque),
   ChangeWindowMessageFilterEx (answers per window, filters nothing: no
   integrity levels). No UpdateLayeredWindow.
+- Image sections (M9 Task 46, D445): CreateFileMapping and NtCreateSection
+  with SEC_IMAGE and SEC_IMAGE_NO_EXECUTE for i386, ARMNT, x86-64 and ARM64
+  images, validated and laid out by the loader's own PE code; views mapped
+  whole and copy-on-write with each section's protection (MEM_IMAGE), at
+  the image base or elsewhere with STATUS_IMAGE_NOT_AT_BASE and no
+  relocation, another machine's image with
+  STATUS_IMAGE_MACHINE_TYPE_MISMATCH; NtQuerySection's basic, image and
+  original-base classes; while a section or view lives, opens for write
+  and deletes of the file are refused in every process of the prefix.
+  No ASLR (Windows relocates dynamic-base images); image section handles
+  are not inherited by children. dbghelp.dll exports ImageNtHeader,
+  ImageRvaToVa and ImageDirectoryEntryToData (forwarders to ntdll).
+  LoadLibraryExW searches the DLL's directory for its dependencies with
+  LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, and the search flags now apply to the
+  dependencies.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

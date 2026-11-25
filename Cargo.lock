@@ -288,6 +288,7 @@ dependencies = [
  "keyboard",
  "nt-abi",
  "nt-types",
+ "pe",
  "registry",
  "rtl",
  "sys",
@@ -309,6 +310,7 @@ name = "pe"
 version = "0.0.0"
 dependencies = [
  "goblin",
+ "nt-types",
 ]
 
 [[package]]

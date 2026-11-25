@@ -280,6 +280,8 @@ syscalls! {
     // Cancel the synchronous request a thread waits in (D362; 148 at the
     // merge with D344 to D349, D364).
     148 NtCancelSynchronousIoFile   Broker  3;
+    // The section queries (D445).
+    149 NtQuerySection              Broker  5;
 }
 
 impl Sysno {
@@ -426,7 +428,9 @@ mod tests {
         // D362, D364: appended after 147.
         assert_eq!(Sysno::from_raw(148), Some(Sysno::NtCancelSynchronousIoFile));
         assert_eq!(Sysno::NtCancelSynchronousIoFile.desc().argc, 3);
-        assert_eq!(Sysno::from_raw(149), None);
+        assert_eq!(Sysno::from_raw(149), Some(Sysno::NtQuerySection));
+        assert_eq!(Sysno::NtQuerySection.desc().argc, 5);
+        assert_eq!(Sysno::from_raw(150), None);
     }
 
     #[test]

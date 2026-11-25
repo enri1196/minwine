@@ -350,6 +350,9 @@ impl NtLayer {
                 Object::IoCompletion(p) => {
                     Inherited::Port { id: self.engine.promote(&p.obj)?, name: name_units(&p.name) }
                 }
+                // An image section's layout does not cross (D445): fail
+                // visibly.
+                Object::Section(s) if s.core.image.is_some() => return Err(unsupported()),
                 Object::Section(s) => Inherited::Section {
                     fd: fds.index(Arc::as_ptr(&s.core) as usize, s.core.backing.descriptor())?,
                     size: s.core.size,
@@ -694,14 +697,26 @@ fn import(
                             std::fs::File::from(owned.try_clone().map_err(|_| bad)?).metadata().map_err(|_| bad)?;
                         let backing = Arc::new(sys::mm::Backing::from_fd(owned, false));
                         sections.insert((st.dev(), st.ino()), &backing);
-                        let core = Arc::new(SectionCore { backing, size: *size, protection: *protection, file: true });
+                        let core = Arc::new(SectionCore {
+                            backing,
+                            size: *size,
+                            protection: *protection,
+                            file: true,
+                            image: None,
+                        });
                         let s =
                             Arc::new(SectionObject { core, name: name.as_ref().map(|n| String::from_utf16_lossy(n)) });
                         secs.insert(*fd, s.clone());
                         Object::Section(s)
                     } else {
                         let backing = Arc::new(sys::mm::Backing::from_fd(owned, true));
-                        let core = Arc::new(SectionCore { backing, size: *size, protection: *protection, file: false });
+                        let core = Arc::new(SectionCore {
+                            backing,
+                            size: *size,
+                            protection: *protection,
+                            file: false,
+                            image: None,
+                        });
                         let s =
                             Arc::new(SectionObject { core, name: name.as_ref().map(|n| String::from_utf16_lossy(n)) });
                         secs.insert(*fd, s.clone());

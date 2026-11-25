@@ -98,6 +98,7 @@ NtQueryKey
 NtQueryMultipleValueKey
 NtQueryMutant
 NtQueryObject
+NtQuerySection
 NtQueryOpenSubKeys
 NtQueryOpenSubKeysEx
 NtQueryPerformanceCounter
@@ -542,6 +543,7 @@ ZwQueryKey = NtQueryKey
 ZwQueryMultipleValueKey = NtQueryMultipleValueKey
 ZwQueryMutant = NtQueryMutant
 ZwQueryObject = NtQueryObject
+ZwQuerySection = NtQuerySection
 ZwQueryOpenSubKeys = NtQueryOpenSubKeys
 ZwQueryOpenSubKeysEx = NtQueryOpenSubKeysEx
 ZwQueryPerformanceCounter = NtQueryPerformanceCounter

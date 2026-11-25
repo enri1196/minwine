@@ -49,6 +49,7 @@ pub mod client;
 pub mod clock;
 pub mod dispatch;
 pub mod identity;
+pub mod image_section;
 pub mod io;
 pub mod launch;
 pub mod local;

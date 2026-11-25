@@ -170,7 +170,9 @@ state, mapping modes, origins and world transforms, clipping, pens and
 shapes, hatch and pattern brushes, alpha blending, palettes and the
 display DC the targets import (D438), and private fonts
 (AddFontResourceExW) with glyph indices, outlines and outline metrics
-(D439); `ole32.dll` adds DoDragDrop
+(D439); image sections (CreateFileMapping with SEC_IMAGE) map PE images
+as Windows' memory manager does, and a new `dbghelp.dll` answers
+ImageNtHeader (D445); `ole32.dll` adds DoDragDrop
 within a thread. Mouse input
 reaches windows with Task 28. Where Wayland does not
 allow what Windows does (absolute toplevel positions, a forced

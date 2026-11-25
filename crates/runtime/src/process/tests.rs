@@ -199,7 +199,8 @@ fn stack_reserve_rounding_and_bound() {
 
 #[test]
 fn section_characteristics_map_to_image_protections() {
-    let p = |read, write, execute| section_protect(pe::Prot { read, write, execute });
+    let p =
+        |read, write, execute| Protect::from_win32(pe::section_protection(pe::Prot { read, write, execute })).unwrap();
     assert_eq!(p(true, true, true), Protect::ExecuteWriteCopy, "W+X sections map as Windows reports them");
     assert_eq!(p(false, true, true), Protect::ExecuteWriteCopy);
     assert_eq!(p(true, true, false), Protect::WriteCopy);

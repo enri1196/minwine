@@ -13,6 +13,10 @@
 //! operations only touch memory this manager reserved, so `MAP_FIXED` is
 //! never used over memory it does not own.
 //!
+//! M9 (D445): a view of an image section is a [`MemType::Image`] region
+//! with a view: the section's laid-out image (a memfd) mapped
+//! copy-on-write, each page with the protection of its section.
+//!
 //! M8b (D170): a view of a section is a [`MemType::Mapped`] region whose
 //! host mapping is the backing itself (`MAP_SHARED`, or `MAP_PRIVATE` for
 //! copy-on-write), placed with `MAP_FIXED_NOREPLACE` like a reservation. The
@@ -506,47 +510,114 @@ impl<H: Host> Vm<H> {
         if size == 0 || !size.is_multiple_of(PAGE_SIZE) {
             return Err(VmError::InvalidParameter);
         }
-        let map = |vm: &mut Self, base: u64| vm.host.map_view(base, size, protect, &source, offset, shared);
-        let base = match addr {
-            Some(addr) => {
-                let (start, end) = self.page_range(addr, size)?;
-                if start != addr || !addr.is_multiple_of(ALLOCATION_GRANULARITY) {
-                    return Err(VmError::InvalidParameter);
-                }
-                if !self.is_free(addr, end) {
-                    return Err(VmError::Conflict { addr });
-                }
-                match map(self, addr) {
-                    Ok(()) => addr,
-                    Err(HostError::Occupied) => return Err(VmError::Conflict { addr }),
-                    Err(HostError::Denied) => return Err(VmError::AccessDenied { addr }),
-                    Err(e) => return Err(e.into()),
-                }
-            }
-            None => {
-                let mut from = self.start;
-                let mut placed = None;
-                for _ in 0..MAX_PLACEMENT_RETRIES {
-                    let base = self.find_free(from, size).ok_or(VmError::NoMemory { size })?;
-                    match map(self, base) {
-                        Ok(()) => {
-                            placed = Some(base);
-                            break;
-                        }
-                        Err(HostError::Occupied) => from = base + ALLOCATION_GRANULARITY,
-                        Err(HostError::Denied) => return Err(VmError::AccessDenied { addr: base }),
-                        Err(e) => return Err(e.into()),
-                    }
-                }
-                placed.ok_or(VmError::NoMemory { size })?
-            }
-        };
+        let base = self.place_mapping(addr, None, size, |vm, base| {
+            vm.host.map_view(base, size, protect, &source, offset, shared)
+        })?;
         let id = self.next_view;
         self.next_view += 1;
         let pages = vec![Some(protect); (size / PAGE_SIZE) as usize];
         let view = View { id, source, offset, shared, max: protect };
         let region =
             Region { base, size, kind: MemType::Mapped, alloc_protect: protect.to_win32(), pages, view: Some(view) };
+        self.regions.insert(base, region);
+        Ok((base, id))
+    }
+
+    /// Place a mapping of `size` bytes with `map`: at `addr` (64 KiB
+    /// aligned) exactly; else at `preferred` if that range is free and maps,
+    /// then (`preferred` being `Some((base, false))` forbids it) at the
+    /// lowest free granule that maps. Returns the base.
+    fn place_mapping(
+        &mut self,
+        addr: Option<u64>,
+        preferred: Option<(u64, bool)>,
+        size: u64,
+        mut map: impl FnMut(&mut Self, u64) -> Result<(), HostError>,
+    ) -> Result<u64, VmError> {
+        let exact = |vm: &mut Self, addr: u64, map: &mut dyn FnMut(&mut Self, u64) -> Result<(), HostError>| {
+            let (start, end) = vm.page_range(addr, size)?;
+            if start != addr || !addr.is_multiple_of(ALLOCATION_GRANULARITY) {
+                return Err(VmError::InvalidParameter);
+            }
+            if !vm.is_free(addr, end) {
+                return Err(VmError::Conflict { addr });
+            }
+            match map(vm, addr) {
+                Ok(()) => Ok(addr),
+                Err(HostError::Occupied) => Err(VmError::Conflict { addr }),
+                Err(HostError::Denied) => Err(VmError::AccessDenied { addr }),
+                Err(e) => Err(e.into()),
+            }
+        };
+        if let Some(addr) = addr {
+            return exact(self, addr, &mut map);
+        }
+        if let Some((want, elsewhere)) = preferred {
+            match exact(self, want, &mut map) {
+                Ok(b) => return Ok(b),
+                Err(VmError::Conflict { .. } | VmError::OutOfRange { .. } | VmError::InvalidParameter) if elsewhere => {
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let mut from = self.start;
+        for _ in 0..MAX_PLACEMENT_RETRIES {
+            let base = self.find_free(from, size).ok_or(VmError::NoMemory { size })?;
+            match map(self, base) {
+                Ok(()) => return Ok(base),
+                Err(HostError::Occupied) => from = base + ALLOCATION_GRANULARITY,
+                Err(HostError::Denied) => return Err(VmError::AccessDenied { addr: base }),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(VmError::NoMemory { size })
+    }
+
+    /// Map a view of an image section (D445): `pages.len()` pages of
+    /// `source` from offset 0, copy-on-write, each page with its
+    /// protection; at `addr` exactly, else at `preferred` (an image's base)
+    /// if free, else, when `elsewhere`, at the lowest free granule. The
+    /// region is `MEM_IMAGE` with allocation protection
+    /// `PAGE_EXECUTE_WRITECOPY`. Returns the base and the view's id.
+    /// Nothing changes on failure.
+    pub fn map_image_view(
+        &mut self,
+        addr: Option<u64>,
+        preferred: Option<u64>,
+        elsewhere: bool,
+        pages: &[Protect],
+        source: H::Source,
+    ) -> Result<(u64, u64), VmError> {
+        let size = pages.len() as u64 * PAGE_SIZE;
+        if size == 0 {
+            return Err(VmError::InvalidParameter);
+        }
+        let base = self.place_mapping(addr, preferred.map(|p| (p, elsewhere)), size, |vm, base| {
+            vm.host.map_view(base, size, Protect::ReadOnly, &source, 0, false)?;
+            let mut i = 0;
+            while i < pages.len() {
+                let run = pages[i..].iter().take_while(|&&p| p == pages[i]).count();
+                if pages[i] != Protect::ReadOnly
+                    && let Err(e) = vm.host.protect(base + i as u64 * PAGE_SIZE, run as u64 * PAGE_SIZE, pages[i])
+                {
+                    let _ = vm.host.release(base, size);
+                    return Err(e);
+                }
+                i += run;
+            }
+            Ok(())
+        })?;
+        let id = self.next_view;
+        self.next_view += 1;
+        let view = View { id, source, offset: 0, shared: false, max: Protect::ExecuteWriteCopy };
+        let region = Region {
+            base,
+            size,
+            kind: MemType::Image,
+            alloc_protect: PAGE_EXECUTE_WRITECOPY,
+            pages: pages.iter().map(|&p| Some(p)).collect(),
+            view: Some(view),
+        };
         self.regions.insert(base, region);
         Ok((base, id))
     }

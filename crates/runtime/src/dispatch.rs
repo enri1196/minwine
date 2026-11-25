@@ -215,6 +215,8 @@ pub(crate) fn deadline(t: i64, system_time: u64) -> Instant {
 
 impl<H: Host> Runtime<H> {
     pub fn new(vm: Arc<Mutex<Vm<H>>>, gw: Arc<dyn NtGateway>, mem: Arc<dyn GuestMemory>, ctx: CallCtx) -> Self {
+        // The NT layer's image sections parse with the loader's PE code (D445).
+        crate::image_section::install();
         Runtime {
             vm,
             gw,
@@ -995,10 +997,22 @@ impl<H: Host> Runtime<H> {
             Some(Err(s)) => return status(s),
             Some(Ok(g)) => g,
         };
-        let plan = match local::plan_view(v.base, v.zero_bits, v.offset, v.size, grant.size) {
+        // An image view is always the whole image from offset 0; the size
+        // asked is not used (D445).
+        let image = grant.image.as_ref().map(|i| local::ImageViewPlan {
+            pages: i.pages.clone(),
+            preferred_base: i.preferred_base,
+            relocs_stripped: i.relocs_stripped,
+            machine: i.machine,
+        });
+        let size = if image.is_some() { 0 } else { v.size };
+        let plan = match local::plan_view(v.base, v.zero_bits, v.offset, size, grant.size) {
             Ok(p) => p,
             Err(s) => return status(s),
         };
+        if image.is_some() && plan.offset != 0 {
+            return status(NtStatus::INVALID_PARAMETER);
+        }
         if v.commit_size > plan.size {
             return status(NtStatus::INVALID_PARAMETER);
         }
@@ -1018,9 +1032,14 @@ impl<H: Host> Runtime<H> {
         }
         // Held across the VM lock, so no last reference drops under it.
         let keep = grant.backing.clone();
-        let mapped =
-            local::map_view(&mut self.lock_vm(), &plan, grant.protection, H::source(grant.backing), grant.shared);
-        let (base, id) = match mapped {
+        let mapped = match &image {
+            Some(i) => local::map_image_view(&mut self.lock_vm(), &plan, i, H::source(grant.backing)),
+            None => {
+                local::map_view(&mut self.lock_vm(), &plan, grant.protection, H::source(grant.backing), grant.shared)
+                    .map(|(b, id)| (b, id, NtStatus::SUCCESS))
+            }
+        };
+        let (base, id, success) = match mapped {
             Ok(m) => m,
             Err((s, removed)) => {
                 drop(removed);
@@ -1036,7 +1055,7 @@ impl<H: Host> Runtime<H> {
             return status(NtStatus::ACCESS_VIOLATION);
         }
         drop(keep);
-        status(NtStatus::SUCCESS)
+        status(success)
     }
 
     /// End the process with `code`, recorded by the broker as

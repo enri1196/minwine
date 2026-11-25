@@ -496,6 +496,15 @@ pub enum NtRequest {
         access: u32,
         object: ObjectAttributes,
     },
+    /// `NtQuerySection` (D445). `length` is the caller's `SIZE_T`;
+    /// `return_length` a `PSIZE_T`.
+    QuerySection {
+        section: Handle,
+        class: u32,
+        buffer: GuestPtr<u8>,
+        length: u64,
+        return_length: Option<GuestPtr<u64>>,
+    },
 }
 
 /// Where a removal writes its packets (D267).
@@ -1352,6 +1361,17 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             // (SectionHandle, DesiredAccess, ObjectAttributes)
             let handle_out = out_ptr(a[0], 8)?;
             Ok(NtRequest::OpenSection { handle_out, access: a[1] as u32, object: read_object_attributes(mem, a[2])? })
+        }
+        Sysno::NtQuerySection => {
+            // (SectionHandle, SectionInformationClass, SectionInformation,
+            // SectionInformationLength, ReturnLength)
+            Ok(NtRequest::QuerySection {
+                section: Handle(a[0]),
+                class: a[1] as u32,
+                buffer: GuestPtr::new(a[2]),
+                length: a[3],
+                return_length: opt_out_ptr(a[4], 8)?,
+            })
         }
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }

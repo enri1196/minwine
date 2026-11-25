@@ -193,6 +193,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 146 | NtQueueApcThreadEx | Local | 6 |
 | 147 | NtAlertResumeThread | Broker | 2 |
 | 148 | NtCancelSynchronousIoFile | Broker | 3 |
+| 149 | NtQuerySection | Broker | 5 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -491,6 +492,7 @@ each DLL's `build.rs`.
 | imm32.dll (M9 Task 27, D410) | `0x3FF8_1200_0000` |
 | uxtheme.dll (M9 Task 46, D437) | `0x3FF8_1300_0000` |
 | dwmapi.dll (M9 Task 46, D437) | `0x3FF8_1400_0000` |
+| dbghelp.dll (M9 Task 46, D445) | `0x3FF8_1500_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -2969,3 +2971,63 @@ waits for its first SetLayeredWindowAttributes.
 user32 exports GetDCEx, InvalidateRgn, ValidateRgn, SetWindowRgn,
 GetWindowRgn, GetWindowRgnBox, SetLayeredWindowAttributes,
 GetLayeredWindowAttributes and ChangeWindowMessageFilterEx.
+
+## M9 image sections (D445)
+
+M9 Task 46 appends syscall **149 `NtQuerySection(SectionHandle,
+SectionInformationClass, SectionInformation, SectionInformationLength,
+ReturnLength)`** (Broker, 5 arguments; `NtRequest::QuerySection`, the
+length a `SIZE_T`, `ReturnLength` an optional `PSIZE_T`, 8-aligned). A
+pseudo or non-section handle is `STATUS_OBJECT_TYPE_MISMATCH`, a handle
+without `SECTION_QUERY` `STATUS_ACCESS_DENIED`. Classes
+(`nt_types::section::class`): 0 `SECTION_BASIC_INFORMATION` (24 bytes:
+`BaseAddress` 0, `AllocationAttributes` — `SEC_FILE | SEC_IMAGE` or
+`SEC_FILE | SEC_IMAGE_NO_EXECUTE` for an image, `SEC_FILE | SEC_COMMIT`
+for a data file, `SEC_COMMIT` for a pagefile section — and
+`MaximumSize`); 1 `SECTION_IMAGE_INFORMATION` (64 bytes, layout in
+`nt_types::section::image_information`) and 3
+`SectionOriginalBaseInformation` (the image base, 8 bytes), both
+`STATUS_SECTION_NOT_IMAGE` (0xC0000049) for a section that is not an
+image; 2 and 4 `STATUS_NOT_IMPLEMENTED`; others
+`STATUS_INVALID_INFO_CLASS`. A buffer shorter than the class is
+`STATUS_INFO_LENGTH_MISMATCH`. ntdll exports it and `ZwQuerySection`.
+
+`NtCreateSection` accepts `SEC_IMAGE` and `SEC_IMAGE_NO_EXECUTE` alone
+(any other attribute with them is `STATUS_INVALID_PARAMETER_6`; no file is
+`STATUS_INVALID_FILE_FOR_SECTION`; `SEC_IMAGE_NO_EXECUTE` with a
+protection other than `PAGE_READONLY` is `STATUS_INVALID_PAGE_PROTECTION`).
+The file must be an image: empty `STATUS_MAPPED_FILE_SIZE_ZERO`, no `MZ`
+or no `PE\0\0` at `e_lfanew` `STATUS_INVALID_IMAGE_NOT_MZ` (D281's
+rule), headers the memory manager refuses `STATUS_INVALID_IMAGE_FORMAT`.
+`MaximumSize` is not used: the section is `SizeOfImage` rounded up to a
+page.
+
+`NtMapViewOfSection` of an image section maps the whole image from
+offset 0 (a nonzero offset is `STATUS_INVALID_PARAMETER`, `ViewSize` in is
+not used and out is the image's size); `Win32Protect` must be a valid
+protection the handle's access allows and otherwise has no effect
+(`PAGE_READONLY` only for `SEC_IMAGE_NO_EXECUTE`, else
+`STATUS_SECTION_PROTECTION`). Success statuses: `STATUS_SUCCESS` at the
+image base, `STATUS_IMAGE_NOT_AT_BASE` (0x40000003) elsewhere,
+`STATUS_IMAGE_MACHINE_TYPE_MISMATCH` (0x4000000E) for an image of a
+machine other than x86-64, which takes precedence. An image with
+`IMAGE_FILE_RELOCS_STRIPPED` whose base is taken is
+`STATUS_CONFLICTING_ADDRESSES`. kernelbase's `MapViewOfFileEx` counts any
+`NT_SUCCESS` status a success. The region is `MEM_IMAGE` and
+`NtUnmapViewOfSection` unmaps it; a module the loader mapped stays
+`STATUS_NOT_SUPPORTED`.
+
+The section's host object is a memfd holding the laid-out image
+(`sys::mm::Backing::write_at`), mapped `MAP_PRIVATE`; `Backing` gains a
+keep-alive payload (`with_keepalive`), which carries the image's share
+catalog record. The catalog's record flags gain `R_IMAGE` (bit 10) for
+an image section or view of the file in the member's process; the
+catalog layout and version are unchanged.
+
+`LdrLoadDll`'s search flags gain `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR`
+(0x100): with it a name without a path is `STATUS_INVALID_PARAMETER`.
+
+`dbghelp.dll` is a guest DLL at `0x3FF8_1500_0000` that imports nothing
+of its own; its three exports are forwarders to ntdll
+(`ImageNtHeader`, `ImageRvaToVa`, `ImageDirectoryEntryToData`).
+

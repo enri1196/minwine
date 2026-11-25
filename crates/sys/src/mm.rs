@@ -583,17 +583,30 @@ impl Drop for SharedRegion {
 /// becomes a handle value; it closes when the last owner drops it. Views
 /// map it directly, so every view, `pread` and `pwrite` of the file share
 /// one page cache: no byte is ever copied to stand in for a mapping.
-#[derive(Debug)]
 pub struct Backing {
     file: std::fs::File,
     anonymous: bool,
+    /// Dropped with the backing: what must live exactly as long as the
+    /// section or a view does (an image section's share-catalog record,
+    /// D445).
+    keep: Option<Box<dyn Send + Sync>>,
+}
+
+impl fmt::Debug for Backing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Backing")
+            .field("file", &self.file)
+            .field("anonymous", &self.anonymous)
+            .field("keep", &self.keep.is_some())
+            .finish()
+    }
 }
 
 impl Backing {
     /// A backing over `file`'s inode. The duplicate shares the open file
     /// description, whose offset nothing here reads or moves.
     pub fn of_file(file: &std::fs::File) -> io::Result<Backing> {
-        Ok(Backing { file: file.try_clone()?, anonymous: false })
+        Ok(Backing { file: file.try_clone()?, anonymous: false, keep: None })
     }
 
     /// A zero-filled memfd of `size` bytes (a pagefile section).
@@ -611,13 +624,29 @@ impl Backing {
         if unsafe { ftruncate(fd.as_raw_fd(), len) } != 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(Backing { file: std::fs::File::from(fd), anonymous: true })
+        Ok(Backing { file: std::fs::File::from(fd), anonymous: true, keep: None })
+    }
+
+    /// Write `data` at `offset` of a memfd backing: an image section's
+    /// laid-out image (D445). A file's backing is never written here.
+    pub fn write_at(&self, offset: u64, data: &[u8]) -> io::Result<()> {
+        use std::os::unix::fs::FileExt;
+        if !self.anonymous {
+            return Err(err(EINVAL));
+        }
+        self.file.write_all_at(data, offset)
+    }
+
+    /// Keep `k` alive exactly as long as the backing (D445).
+    pub fn with_keepalive(mut self, k: Box<dyn Send + Sync>) -> Backing {
+        self.keep = Some(k);
+        self
     }
 
     /// A backing over a descriptor received from a parent (D271): a file's
     /// duplicate, or a pagefile section's memfd (`anonymous`).
     pub fn from_fd(fd: OwnedFd, anonymous: bool) -> Backing {
-        Backing { file: std::fs::File::from(fd), anonymous }
+        Backing { file: std::fs::File::from(fd), anonymous, keep: None }
     }
 
     /// The backing's descriptor, to hand to a child (D271).
@@ -1073,6 +1102,39 @@ pub(crate) mod tests {
         mem.read(a2 + 0x100, &mut six).unwrap();
         assert_eq!(&six, b"shared");
         unmap(a2, 0x2000).unwrap();
+    }
+
+    #[test]
+    fn an_image_memfd_is_written_privately_and_keeps_its_payload() {
+        claim();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
+        let mem = crate::guest_copy::GuestAccess::new().unwrap();
+        struct Flag(std::sync::Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for Flag {
+            fn drop(&mut self) {
+                self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let dropped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let b = Backing::anonymous(0x2000).unwrap();
+        b.write_at(0x1000, b"image").unwrap();
+        let b = b.with_keepalive(Box::new(Flag(dropped.clone())));
+        let a = 0x2000_0016_0000;
+        b.map_into_guest(a, 0x2000, Prot::RW, 0, false).unwrap();
+        mem.write(a + 0x1000, b"IM").unwrap();
+        let mut got = [0u8; 5];
+        mem.read(a + 0x1000, &mut got).unwrap();
+        assert_eq!(&got, b"IMage", "copy-on-write over the laid-out bytes");
+        assert!(!dropped.load(std::sync::atomic::Ordering::SeqCst));
+        drop(b);
+        assert!(dropped.load(std::sync::atomic::Ordering::SeqCst), "the payload goes with the backing");
+        unmap(a, 0x2000).unwrap();
+        // A file's backing is never written.
+        let path = std::env::temp_dir().join(format!("minwine-mm-image-{}", std::process::id()));
+        std::fs::write(&path, b"x").unwrap();
+        let f = Backing::of_file(&std::fs::File::open(&path).unwrap()).unwrap();
+        assert!(f.write_at(0, b"y").is_err());
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

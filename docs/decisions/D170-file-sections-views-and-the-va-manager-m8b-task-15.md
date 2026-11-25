@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-04
 - **Milestone:** M8b
-- **Amended by:** D173, D176
+- **Amended by:** D173, D176, D445
 - **Superseded by:** —
 
 Recorded on 2026-11-04, before any code. **Approved by the user on 2026-11-04,

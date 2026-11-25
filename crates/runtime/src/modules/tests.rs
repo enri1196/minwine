@@ -178,8 +178,54 @@ fn ldr_requests_and_search_flags() {
     }
     assert_eq!(Search::from_flags(0), Search::DEFAULT);
     assert_eq!(Search::from_flags(0x800), Search::SYSTEM32);
-    assert_eq!(Search::from_flags(0x200), Search { app: true, system32: false });
+    assert_eq!(Search::from_flags(0x200), Search { dll_dir: false, app: true, system32: false });
     assert_eq!(Search::from_flags(0x1000 | 0x800), Search::DEFAULT);
+    assert_eq!(Search::from_flags(0x400), Search::DEFAULT, "user directories are kernelbase's (D179)");
+    assert_eq!(Search::from_flags(0x100), Search { dll_dir: true, app: false, system32: false });
+    assert_eq!(Search::from_flags(0x100 | 0x1000), Search { dll_dir: true, app: true, system32: true });
+}
+
+/// fixexe.exe marked as a DLL: it imports fixdll.dll and two API sets.
+fn dll_importing_fixdll() -> Vec<u8> {
+    let mut b = fixture("fixexe.exe");
+    let chars = u32_at(&b, 0x3C) + 4 + 18;
+    b[chars + 1] |= 0x20;
+    b
+}
+
+#[test]
+fn the_dll_load_dir_is_searched_for_dependencies() {
+    let plug = r"\??\C:\work\plug\";
+    let setup = || {
+        let (mut e, mut m) = (env(), modules());
+        m.end_process_start();
+        e.sys("kernel32.dll", plain_dll());
+        e.sys("kernelbase.dll", plain_dll());
+        let fixdll = e.files.remove(&format!("{SYSTEM32}fixdll.dll")).unwrap();
+        e.files.insert(format!("{plug}fixdll.dll"), fixdll);
+        e.files.insert(format!("{plug}p.dll"), dll_importing_fixdll());
+        (e, m)
+    };
+    let req = parse_request(r"C:\work\plug\p.dll").unwrap();
+    // The standard order does not look in the DLL's directory.
+    let (mut e, mut m) = setup();
+    let r = m.load_dynamic(&mut e, &req, Search::DEFAULT);
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND);
+    // The search flags apply to the dependencies: System32 alone misses it.
+    let r = m.load_dynamic(&mut e, &req, Search::from_flags(0x800));
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND);
+    // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS.
+    let l = m.load_dynamic(&mut e, &req, Search::from_flags(0x100 | 0x1000)).unwrap();
+    assert_eq!(m.get("fixdll.dll").unwrap().path, r"C:\work\plug\fixdll.dll");
+    assert_eq!(m.get("p.dll").unwrap().base, l.base);
+    assert!(e.reads.iter().any(|r| r == &format!("{plug}fixdll.dll")));
+    // Alone, it is enough here: the API sets' host comes from System32.
+    let (mut e, mut m) = setup();
+    m.load_dynamic(&mut e, &req, Search::from_flags(0x100)).unwrap();
+    assert_eq!(m.get("fixdll.dll").unwrap().path, r"C:\work\plug\fixdll.dll");
+    // "The lpFileName parameter must specify a fully qualified path."
+    let r = m.load_dynamic(&mut e, &Request::Name("p.dll".into()), Search::from_flags(0x100));
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::INVALID_PARAMETER);
 }
 
 #[test]

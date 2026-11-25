@@ -77,27 +77,33 @@ pub trait ModuleEnv {
     fn log(&mut self, _msg: &str) {}
 }
 
-/// Where a DLL named without a path is looked for.
+/// Where a DLL named without a path is looked for, and its dependencies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Search {
+    /// `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR`: the directory of the DLL being
+    /// loaded comes first, for its dependencies (D445).
+    pub dll_dir: bool,
     pub app: bool,
     pub system32: bool,
 }
 
 impl Search {
     /// The application directory, then `C:\Windows\System32`.
-    pub const DEFAULT: Search = Search { app: true, system32: true };
-    pub const SYSTEM32: Search = Search { app: false, system32: true };
+    pub const DEFAULT: Search = Search { dll_dir: false, app: true, system32: true };
+    pub const SYSTEM32: Search = Search { dll_dir: false, app: false, system32: true };
 
     /// The `LOAD_LIBRARY_SEARCH_*` flags `LdrLoadDll` gets in its search
-    /// path argument: application directory (0x200), System32 (0x800),
-    /// default directories (0x1000). Without one of those, the default
-    /// order. `LOAD_LIBRARY_SEARCH_USER_DIRS` adds nothing: there is no way
-    /// to add a directory yet.
+    /// path argument: the DLL's directory (0x100, D445), application
+    /// directory (0x200), System32 (0x800), default directories (0x1000,
+    /// application directory and System32). Without one of those, the
+    /// default order. `LOAD_LIBRARY_SEARCH_USER_DIRS` adds nothing here:
+    /// kernelbase tries the added directories itself (D179). The flags
+    /// apply to the DLL and its dependencies (LoadLibraryExW).
     pub fn from_flags(flags: u32) -> Search {
-        let app = flags & 0x200 != 0;
-        let system32 = flags & 0x800 != 0;
-        if flags & 0x1000 != 0 || !(app || system32) { Search::DEFAULT } else { Search { app, system32 } }
+        let dll_dir = flags & 0x100 != 0;
+        let app = flags & (0x200 | 0x1000) != 0;
+        let system32 = flags & (0x800 | 0x1000) != 0;
+        if dll_dir || app || system32 { Search { dll_dir, app, system32 } } else { Search::DEFAULT }
     }
 }
 
@@ -298,6 +304,9 @@ pub struct Modules {
     shutdown: bool,
     /// The last epoch written to `KiUserInvertedFunctionTable` (M7).
     table_epoch: u32,
+    /// During a `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR` load: the directory of
+    /// the DLL being loaded, with its trailing backslash (D445).
+    load_dir: Option<String>,
 }
 
 /// What a dynamic load produced.
@@ -389,7 +398,8 @@ impl Modules {
         let mut added = Vec::new();
         let path = image_path.to_string();
         let key = module_key(file_name);
-        let r = self.map_and_bind(env, &key, &path, &image, pe::map(bytes, &image), 0, &mut added, true);
+        let r =
+            self.map_and_bind(env, &key, &path, &image, pe::map(bytes, &image), Search::DEFAULT, 0, &mut added, true);
         match r {
             Ok(base) => {
                 self.commit_refs(&added, None);
@@ -441,8 +451,21 @@ impl Modules {
                 status: NtStatus::DLL_INIT_FAILED,
             });
         }
+        // LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: "The lpFileName parameter must
+        // specify a fully qualified path" (LoadLibraryExW, D445).
+        self.load_dir = match (search.dll_dir, req) {
+            (false, _) => None,
+            (true, Request::Path { dos, .. }) => dos.rsplit_once('\\').map(|(dir, _)| format!("{dir}\\")),
+            (true, Request::Name(_)) => {
+                return Err(RunError::Status {
+                    what: "LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR without a full path".into(),
+                    status: NtStatus::INVALID_PARAMETER,
+                });
+            }
+        };
         let mut added = Vec::new();
         let r = self.load_dll_inner(env, req, "", search, 0, false, &mut added);
+        self.load_dir = None;
         let base = match r {
             Ok(b) => b,
             Err(e) => {
@@ -499,7 +522,7 @@ impl Modules {
         };
         let image = pe::parse(&bytes).map_err(LoadError::Pe)?;
         loader::process::check_image(&image, &key, true)?;
-        self.map_and_bind(env, &key, &path, &image, pe::map(&bytes, &image), depth, added, false)
+        self.map_and_bind(env, &key, &path, &image, pe::map(&bytes, &image), search, depth, added, false)
     }
 
     /// Find and read a DLL: its DOS path and bytes.
@@ -520,6 +543,12 @@ impl Modules {
             Request::Path { nt, dos } => vec![(nt.clone(), dos.clone())],
             Request::Name(_) => {
                 let mut c = Vec::new();
+                if search.dll_dir
+                    && let Some(dir) = self.load_dir.as_deref()
+                {
+                    let dos = format!("{dir}{key}");
+                    c.push((format!(r"\??\{dos}"), dos));
+                }
                 if search.app
                     && let Some(app) = self.app_dir.as_deref()
                 {
@@ -678,8 +707,8 @@ impl Modules {
         });
     }
 
-    /// Reserve, relocate, assign TLS, register, load the imports, bind,
-    /// write.
+    /// Reserve, relocate, assign TLS, register, load the imports (searched
+    /// as `search` says), bind, write.
     #[allow(clippy::too_many_arguments)]
     fn map_and_bind<E: ModuleEnv>(
         &mut self,
@@ -688,6 +717,7 @@ impl Modules {
         path: &str,
         image: &Image,
         mut mapped: Vec<u8>,
+        search: Search,
         depth: u32,
         added: &mut Vec<String>,
         is_exe: bool,
@@ -738,7 +768,7 @@ impl Modules {
             m.exception = (d.rva, d.size);
         }
         for imp in &imports {
-            self.load_dll_inner(env, &Request::Name(imp.dll.clone()), key, Search::DEFAULT, depth + 1, true, added)?;
+            self.load_dll_inner(env, &Request::Name(imp.dll.clone()), key, search, depth + 1, true, added)?;
         }
         // A forwarder can lead to a DLL nothing imports yet (kernel32 to
         // kernelbase): load it, as Windows does, and bind again. Each round
@@ -756,15 +786,7 @@ impl Modules {
             match r {
                 Ok(_) => break,
                 Err(LoadError::DllNotFound(dll)) if self.get(&dll).is_none() => {
-                    self.load_dll_inner(
-                        env,
-                        &Request::Name(dll.clone()),
-                        key,
-                        Search::DEFAULT,
-                        depth + 1,
-                        false,
-                        added,
-                    )?;
+                    self.load_dll_inner(env, &Request::Name(dll.clone()), key, search, depth + 1, false, added)?;
                     // It initializes before the module that needed it.
                     if let Some(m) = self.get_mut(key)
                         && !m.deps.contains(&dll)

@@ -173,17 +173,24 @@ pub extern "system" fn RtlImageRvaToVa(nt: u64, base: u64, rva: u32, last: u64) 
 }
 
 /// `PVOID RtlImageDirectoryEntryToData(PVOID Base, BOOLEAN MappedAsImage,
-/// USHORT DirectoryEntry, PULONG Size)`
+/// USHORT DirectoryEntry, PULONG Size)`: a PE32+ or a PE32 image (an x86
+/// image mapped as an image section or a file, D445).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlImageDirectoryEntryToData(base: u64, mapped: u8, entry: u16, size: u64) -> u64 {
     // A data-file mapping has bit 0 of the base set.
     let b = base & !1;
     let Some(nt) = nt_headers(b, 0x1000_0000) else { return 0 };
     let opt = nt + 24;
-    if read_u16(opt) != 0x20B || entry as u32 >= read_u32(opt + 108) {
+    // NumberOfRvaAndSizes and the directory array of each header format.
+    let (count_at, dirs_at) = match read_u16(opt) {
+        0x20B => (108, 112),
+        0x10B => (92, 96),
+        _ => return 0,
+    };
+    if entry as u32 >= read_u32(opt + count_at) {
         return 0;
     }
-    let dir = opt + 112 + 8 * entry as u64;
+    let dir = opt + dirs_at + 8 * entry as u64;
     let (rva, len) = (read_u32(dir), read_u32(dir + 4));
     if rva == 0 {
         return 0;

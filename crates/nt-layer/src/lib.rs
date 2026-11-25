@@ -1367,6 +1367,16 @@ impl NtLayer {
                 return sections::create(self, ctx, req).unwrap_or_else(|s| Handled::Reply(NtReply::Status(s)));
             }
             NtRequest::OpenSection { handle_out, access, object } => sections::open(self, handle_out, access, &object),
+            NtRequest::QuerySection { section, class, buffer, length, return_length } => {
+                sections::query(self, section, class, length).map(|data| {
+                    let mut outputs = vec![];
+                    if let Some(rl) = return_length {
+                        outputs.push(Output::u64(rl, data.len() as u64));
+                    }
+                    outputs.insert(0, Output::new(buffer.addr(), data));
+                    NtReply::Out { status: NtStatus::SUCCESS, outputs }
+                })
+            }
         };
         Handled::Reply(r.unwrap_or_else(NtReply::Status))
     }

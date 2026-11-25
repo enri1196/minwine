@@ -99,6 +99,10 @@ const E_PENDING: u32 = E_DISP | E_DOC | E_POSIX;
 const R_LIVE: u32 = 1;
 const R_DOC: u32 = 1 << 8;
 const R_POSIX: u32 = 1 << 9;
+/// An image section of the file, or a view of one, in the record's process
+/// (D445). It needs nothing of the share, so share checks pass it by; it
+/// refuses opens for write and deletes instead (`MmFlushImageSection`).
+const R_IMAGE: u32 = 1 << 10;
 
 /// What an open needs of the others' share (D292 rule 1): read or execute,
 /// write or append, delete, as `FILE_SHARE_*` bits. 0 for an attribute-only
@@ -309,8 +313,35 @@ impl Catalog {
             }
             g.reap(p);
         }
+        // A mapped image refuses an open for write (MmFlushForWrite, a
+        // sharing violation) and a delete-on-close open (MmFlushForDelete,
+        // STATUS_CANNOT_DELETE), as the FASTFAT sample's open does (D445).
+        if (access & acc::FILE_WRITE_DATA != 0 || doc.is_some())
+            && let Some(i) = g.find(id)
+            && g.image_held(i)
+        {
+            return Err(Refused::Status(if doc.is_some() {
+                NtStatus::CANNOT_DELETE
+            } else {
+                NtStatus::SHARING_VIOLATION
+            }));
+        }
         let flags = R_LIVE | need << 1 | (share & sh::VALID) << 4 | if doc.is_some() { R_DOC } else { 0 };
         g.add(id, flags, doc).map(|r| Rec::new(self.clone(), r, id)).map_err(Refused::Status)
+    }
+
+    /// Record an image section of the file `id` (D445): the record lives as
+    /// long as the section or any view of it, and takes no part in share
+    /// checks.
+    pub fn image(self: &Arc<Self>, id: (u64, u64)) -> Result<Rec, NtStatus> {
+        let g = self.lock()?;
+        g.add(id, R_LIVE | R_IMAGE | sh::VALID << 4, None).map(|r| Rec::new(self.clone(), r, id))
+    }
+
+    /// Does a process of the prefix map the file `id` as an image (D445)?
+    pub fn image_mapped(&self, id: (u64, u64)) -> Result<bool, NtStatus> {
+        let g = self.lock()?;
+        Ok(g.find(id).is_some_and(|i| g.image_held(i)))
     }
 
     /// The child's own record of an inherited file object (D293 "Import"):
@@ -652,6 +683,15 @@ impl Locked<'_> {
         }
     }
 
+    /// Does a live member hold an image record of entry `i` (D445)? Dead
+    /// members' records are swept first.
+    fn image_held(&self, i: u32) -> bool {
+        let id = self.ident(i);
+        self.sweep_entry(id);
+        let Some(i) = self.find(id) else { return false };
+        self.list(i).into_iter().any(|r| self.get(Self::r(r) + R_FLAGS) & R_IMAGE != 0)
+    }
+
     fn alive(&self, slot: u32) -> bool {
         if slot == self.0.slot {
             return true;
@@ -842,10 +882,15 @@ impl Rec {
 
     /// A delete disposition through this file object (D292 rules 7 and 8):
     /// set (`delete`), POSIX or classic, with the file's host path, or
-    /// reset.
-    pub fn dispose(&self, delete: bool, posix: bool, path: Option<&[u8]>) -> Result<(), NtStatus> {
+    /// reset. `image_check`: a mapped image refuses the delete with
+    /// `STATUS_CANNOT_DELETE` (D445).
+    pub fn dispose(&self, delete: bool, posix: bool, image_check: bool, path: Option<&[u8]>) -> Result<(), NtStatus> {
         self.with(|g, r| {
             let o = Locked::r(r);
+            // Before the entry is read: the check may sweep and move it.
+            if delete && image_check && g.image_held(g.get(o + R_FILE)) {
+                return Err(NtStatus::CANNOT_DELETE);
+            }
             let e = Locked::e(g.get(o + R_FILE));
             if !delete {
                 let posix_set = g.get(o + R_FLAGS) & R_POSIX != 0;
@@ -911,6 +956,49 @@ mod tests {
         assert!(!conflicts(sh::READ, sh::READ, sh::READ, sh::READ));
         assert!(!conflicts(0, 0, sh::VALID, 0), "attribute-only takes no part");
         assert!(!conflicts(sh::VALID, 0, 0, 0));
+    }
+
+    #[test]
+    fn an_image_record_refuses_writes_and_deletes_in_every_member() {
+        let dir = std::env::temp_dir().join(format!("minwine-share-image-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("share-catalog");
+        let open = || std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path);
+        let (a, b) = (Catalog::attach(open().unwrap()).unwrap(), Catalog::attach(open().unwrap()).unwrap());
+        assert_ne!(a.slot(), b.slot());
+        let id = (1, 42);
+        let reader = b.open(id, acc::FILE_READ_DATA, sh::READ | sh::DELETE, None).unwrap();
+        let image = a.image(id).unwrap();
+        assert!(b.image_mapped(id).unwrap());
+        let refused = |r: Result<Rec, Refused>| r.err();
+        assert_eq!(
+            refused(b.open(id, acc::FILE_WRITE_DATA, sh::VALID, None)),
+            Some(Refused::Status(NtStatus::SHARING_VIOLATION)),
+            "MmFlushForWrite"
+        );
+        assert_eq!(
+            refused(b.open(id, acc::DELETE, sh::VALID, Some(b"/nonexistent/x"))),
+            Some(Refused::Status(NtStatus::CANNOT_DELETE)),
+            "MmFlushForDelete"
+        );
+        // The image record takes no part in share checks: the reader's
+        // share (no write) still decides.
+        assert_eq!(
+            refused(b.open(id, acc::FILE_APPEND_DATA, sh::VALID, None)),
+            Some(Refused::Status(NtStatus::SHARING_VIOLATION)),
+            "the reader does not share write"
+        );
+        drop(reader);
+        let appender = b.open(id, acc::FILE_APPEND_DATA, sh::VALID, None).unwrap();
+        let deleter = b.open(id, acc::DELETE, sh::VALID, None).unwrap();
+        assert_eq!(deleter.dispose(true, false, true, Some(b"/nonexistent/x")), Err(NtStatus::CANNOT_DELETE));
+        assert_eq!(b.replace_check(id), Err(NtStatus::ACCESS_DENIED), "a rename cannot replace it");
+        drop(image);
+        assert!(!b.image_mapped(id).unwrap());
+        drop((appender, deleter));
+        b.open(id, acc::FILE_WRITE_DATA, sh::VALID, None).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

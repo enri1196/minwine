@@ -556,3 +556,131 @@ impl S {
         h
     }
 }
+
+// ------------------------------------------------------------ image views (D445)
+
+/// A minimal image: headers 0x200 bytes, `.text` (RX) at 0x1000, `.data`
+/// (RW, 0x1800 bytes) at 0x2000, SizeOfImage 0x4000; PE32 when `pe32`.
+fn tiny_image(machine: u16, pe32: bool, base: u64, characteristics: u16) -> Vec<u8> {
+    let mut f = vec![0u8; 0x600];
+    let p16 = |f: &mut Vec<u8>, o: usize, v: u16| f[o..o + 2].copy_from_slice(&v.to_le_bytes());
+    let p32 = |f: &mut Vec<u8>, o: usize, v: u32| f[o..o + 4].copy_from_slice(&v.to_le_bytes());
+    f[0..2].copy_from_slice(b"MZ");
+    p32(&mut f, 0x3C, 0x40);
+    f[0x40..0x44].copy_from_slice(b"PE\0\0");
+    let opt_size = if pe32 { 224 } else { 240 };
+    p16(&mut f, 0x44, machine);
+    p16(&mut f, 0x46, 2);
+    p16(&mut f, 0x54, opt_size as u16);
+    p16(&mut f, 0x56, characteristics);
+    let o = 0x58;
+    p16(&mut f, o, if pe32 { 0x10b } else { 0x20b });
+    p32(&mut f, o + 16, 0x1000);
+    if pe32 {
+        p32(&mut f, o + 28, base as u32);
+    } else {
+        f[o + 24..o + 32].copy_from_slice(&base.to_le_bytes());
+    }
+    p32(&mut f, o + 32, 0x1000);
+    p32(&mut f, o + 36, 0x200);
+    p32(&mut f, o + 56, 0x4000);
+    p32(&mut f, o + 60, 0x200);
+    p32(&mut f, o + if pe32 { 92 } else { 108 }, 16);
+    let t = o + opt_size;
+    for (i, (name, rva, vsize, raw, chars)) in [
+        (b".text\0\0\0", 0x1000u32, 0x10u32, 0x200u32, 0x6000_0020u32),
+        (b".data\0\0\0", 0x2000, 0x1800, 0x400, 0xC000_0040),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let h = t + 40 * i;
+        f[h..h + 8].copy_from_slice(name);
+        p32(&mut f, h + 8, vsize);
+        p32(&mut f, h + 12, rva);
+        p32(&mut f, h + 16, 0x200);
+        p32(&mut f, h + 20, raw);
+        p32(&mut f, h + 36, chars);
+    }
+    f
+}
+
+impl S {
+    fn image_section(&self, file: Handle) -> Handle {
+        let c = RawCall::new(
+            Sysno::NtCreateSection,
+            &[self.at(OUT), s::ALL_ACCESS as u64, 0, 0, PAGE_READONLY as u64, sec::IMAGE as u64, file.0],
+        );
+        let (st, h) = self.handle(c);
+        assert_eq!(st, NtStatus::SUCCESS);
+        h
+    }
+}
+
+#[test]
+fn image_views_are_laid_out_at_their_base_page_by_page() {
+    let t = S::new("image");
+    let base = 0x1_8000_0000;
+    let f = t.file("a.dll", &tiny_image(0x8664, false, base, 0x2022), acc::GENERIC_READ);
+    let h = t.image_section(f);
+    // The size asked is not used: the whole image is mapped.
+    assert_eq!(t.map(h, 0, 0x1000, PAGE_READONLY), NtStatus::SUCCESS);
+    assert_eq!((t.read(BASE), t.read(SIZE)), (base, 0x4000));
+    // VirtualQuery: MEM_IMAGE, PAGE_EXECUTE_WRITECOPY allocations, each
+    // section's protection.
+    assert_eq!(t.query(base), (base, PAGE_EXECUTE_WRITECOPY, 0x1000, MEM_COMMIT, PAGE_READONLY, MEM_IMAGE));
+    assert_eq!(
+        t.query(base + 0x1000),
+        (base, PAGE_EXECUTE_WRITECOPY, 0x1000, MEM_COMMIT, PAGE_EXECUTE_READ, MEM_IMAGE)
+    );
+    assert_eq!(t.query(base + 0x2800), (base, PAGE_EXECUTE_WRITECOPY, 0x2000, MEM_COMMIT, PAGE_WRITECOPY, MEM_IMAGE));
+    // One copy-on-write host mapping of the laid-out image, then the
+    // protections.
+    let host = t.rt.with_vm(|vm| vm.host().views.clone());
+    let (addr, len, prot, _, off, shared) = host[0];
+    assert_eq!((addr, len, prot, off, shared), (base, 0x4000, Protect::ReadOnly, 0, false));
+    let protects = t.rt.with_vm(|vm| vm.host().protects.clone());
+    assert!(protects.contains(&(base + 0x1000, 0x1000, Protect::ExecuteRead)));
+    assert!(protects.contains(&(base + 0x2000, 0x2000, Protect::WriteCopy)));
+    // The base is taken: elsewhere, unrelocated, STATUS_IMAGE_NOT_AT_BASE.
+    assert_eq!(t.map(h, 0, 0, PAGE_READONLY), NtStatus::IMAGE_NOT_AT_BASE);
+    let second = t.read(BASE);
+    assert_ne!(second, base);
+    assert_eq!(t.query(second + 0x1000).4, PAGE_EXECUTE_READ);
+    // At a requested base.
+    assert_eq!(t.map(h, 0x7000_0000, 0, PAGE_READONLY), NtStatus::IMAGE_NOT_AT_BASE);
+    assert_eq!(t.read(BASE), 0x7000_0000);
+    // Offsets: only 0.
+    assert_eq!(t.map_raw(h, 0, 0, Some(0x1_0000), 0, 1, 0, PAGE_READONLY), NtStatus::INVALID_VIEW_SIZE);
+    // The memory calls treat an image view as a module.
+    assert_eq!(t.protect(second + 0x1000, 0x1000, PAGE_EXECUTE_READWRITE), NtStatus::SUCCESS);
+    assert_eq!(t.free(second, 0, MEM_RELEASE), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.flush(second, 0), NtStatus::NOT_MAPPED_DATA);
+    // Unmapped like any view, by any address inside it.
+    assert_eq!(t.views(), 3);
+    for v in [base + 0x3fff, second, 0x7000_0000] {
+        assert_eq!(t.unmap(v), NtStatus::SUCCESS);
+    }
+    assert_eq!(t.query(base).3, MEM_FREE);
+    // A module the loader mapped is not a view.
+    let module = t.rt.with_vm(|vm| vm.reserve(None, 0x1_0000, MemType::Image, Protect::ReadOnly)).unwrap();
+    assert_eq!(t.unmap(module), NtStatus::NOT_SUPPORTED);
+}
+
+#[test]
+fn image_views_of_other_machines_and_stripped_images() {
+    let t = S::new("image-kinds");
+    let x86 = t.file("x86.dll", &tiny_image(0x14c, true, 0x1000_0000, 0x2102), acc::GENERIC_READ);
+    let h = t.image_section(x86);
+    assert_eq!(t.map(h, 0, 0, PAGE_READONLY), NtStatus::IMAGE_MACHINE_TYPE_MISMATCH, "mapped, with the warning");
+    assert_eq!(t.read(BASE), 0x1000_0000);
+    assert_eq!(t.query(0x1000_1000).5, MEM_IMAGE);
+    // Relocations stripped: its base or nothing.
+    let stripped = t.file("s.exe", &tiny_image(0x8664, false, 0x1_4000_0000, 0x0023), acc::GENERIC_READ);
+    let h = t.image_section(stripped);
+    assert_eq!(t.map(h, 0, 0, PAGE_READONLY), NtStatus::SUCCESS);
+    assert_eq!(t.read(BASE), 0x1_4000_0000);
+    assert_eq!(t.map(h, 0, 0, PAGE_READONLY), NtStatus::CONFLICTING_ADDRESSES);
+    assert_eq!(t.map(h, 0x7000_0000, 0, PAGE_READONLY), NtStatus::CONFLICTING_ADDRESSES);
+    assert_eq!(t.views(), 2);
+}

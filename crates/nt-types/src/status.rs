@@ -18,6 +18,9 @@ impl NtStatus {
     /// directory (D297).
     pub const NOTIFY_ENUM_DIR: Self = Self(0x0000_010C);
     pub const OBJECT_NAME_EXISTS: Self = Self(0x4000_0000);
+    /// An image view not at the image's preferred base: the caller applies
+    /// the fixups (D445).
+    pub const IMAGE_NOT_AT_BASE: Self = Self(0x4000_0003);
     pub const IMAGE_MACHINE_TYPE_MISMATCH: Self = Self(0x4000_000E);
     pub const DATATYPE_MISALIGNMENT: Self = Self(0x8000_0002);
     pub const BUFFER_OVERFLOW: Self = Self(0x8000_0005);
@@ -176,6 +179,8 @@ impl NtStatus {
     // M8b: file sections and views (D170).
     pub const INVALID_VIEW_SIZE: Self = Self(0xC000_001F);
     pub const INVALID_FILE_FOR_SECTION: Self = Self(0xC000_0020);
+    /// `SectionImageInformation` of a section that is not an image (D445).
+    pub const SECTION_NOT_IMAGE: Self = Self(0xC000_0049);
     pub const SECTION_TOO_BIG: Self = Self(0xC000_0040);
     pub const SECTION_PROTECTION: Self = Self(0xC000_004E);
     pub const NOT_MAPPED_DATA: Self = Self(0xC000_0088);
@@ -225,6 +230,7 @@ impl NtStatus {
             0x0000_010B => "STATUS_NOTIFY_CLEANUP",
             0x0000_010C => "STATUS_NOTIFY_ENUM_DIR",
             0x4000_0000 => "STATUS_OBJECT_NAME_EXISTS",
+            0x4000_0003 => "STATUS_IMAGE_NOT_AT_BASE",
             0x4000_000E => "STATUS_IMAGE_MACHINE_TYPE_MISMATCH",
             0x8000_0002 => "STATUS_DATATYPE_MISALIGNMENT",
             0x8000_0005 => "STATUS_BUFFER_OVERFLOW",
@@ -357,6 +363,7 @@ impl NtStatus {
             0xC000_0420 => "STATUS_ASSERTION_FAILURE",
             0xC000_001F => "STATUS_INVALID_VIEW_SIZE",
             0xC000_0020 => "STATUS_INVALID_FILE_FOR_SECTION",
+            0xC000_0049 => "STATUS_SECTION_NOT_IMAGE",
             0xC000_0040 => "STATUS_SECTION_TOO_BIG",
             0xC000_004E => "STATUS_SECTION_PROTECTION",
             0xC000_0088 => "STATUS_NOT_MAPPED_DATA",

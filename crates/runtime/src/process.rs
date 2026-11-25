@@ -111,31 +111,15 @@ fn place<H: Host>(
     Ok(base)
 }
 
-/// The protection of a section's pages. Writable sections are reported as
-/// `PAGE_WRITECOPY`, or `PAGE_EXECUTE_WRITECOPY` if also executable, as
-/// Windows does for images (D98).
-fn section_protect(p: pe::Prot) -> Protect {
-    match (p.read, p.write, p.execute) {
-        (_, true, true) => Protect::ExecuteWriteCopy,
-        (_, true, false) => Protect::WriteCopy,
-        (true, false, true) => Protect::ExecuteRead,
-        (false, false, true) => Protect::Execute,
-        (true, false, false) => Protect::ReadOnly,
-        (false, false, false) => Protect::NoAccess,
-    }
-}
-
 /// The protection of every page of a mapped image: headers and gaps
-/// read-only, each section per its characteristics.
+/// read-only, each section per its characteristics, writable sections
+/// copy-on-write as Windows reports them (D98). Shared with image sections
+/// (`pe::page_protections`, D445).
 pub fn image_page_protections(image: &Image) -> Vec<Protect> {
-    let pages = (image.size_of_image as u64).div_ceil(PAGE_SIZE) as usize;
-    let mut prot = vec![Protect::ReadOnly; pages];
-    for s in &image.sections {
-        let first = (s.rva as u64 / PAGE_SIZE) as usize;
-        let last = ((s.rva as u64 + s.virtual_size as u64).div_ceil(PAGE_SIZE) as usize).min(pages);
-        prot[first..last].fill(section_protect(s.prot));
-    }
-    prot
+    pe::page_protections(image)
+        .into_iter()
+        .map(|p| Protect::from_win32(p).expect("pe gives valid PAGE_* values"))
+        .collect()
 }
 
 /// Reserve an image's address range: at its preferred base if that is

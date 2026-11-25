@@ -5,8 +5,12 @@
 //! with an explicit error, because silent acceptance turns into confusing
 //! loader bugs later, and it is a fuzzing target.
 //!
-//! - [`parse`]: header and section-table validation.
-//! - [`map`]: lay the image out in a zeroed buffer of `SizeOfImage` bytes.
+//! - [`parse`]: header and section-table validation for the loader.
+//! - [`parse_image_file`]: the memory manager's validation for an image
+//!   section (`SEC_IMAGE`, D445): any machine Windows knows, PE32 or PE32+.
+//! - [`map`]: lay the image out in a zeroed buffer of `SizeOfImage` bytes,
+//!   by [`layout`], which image sections share; [`page_protections`]: the
+//!   protection of each page of the laid-out image.
 //!   Everything below works on that buffer, where an RVA is an offset.
 //! - [`relocate`]: apply `.reloc` (DIR64 and ABSOLUTE only) for any base.
 //! - [`exports`], [`imports`], [`tls`]: the export, import and TLS
@@ -19,7 +23,7 @@
 use std::fmt;
 
 use goblin::pe::header::{COFF_MACHINE_X86_64, Header};
-use goblin::pe::optional_header::MAGIC_64;
+use goblin::pe::optional_header::{MAGIC_32, MAGIC_64};
 use goblin::pe::section_table::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE};
 
 mod exports;
@@ -55,6 +59,12 @@ pub enum PeError {
     NoOptionalHeader,
     /// PE32 (32-bit) images are a non-goal (plan §1).
     NotPe32Plus(u16),
+    /// An optional header magic that does not match the machine (image
+    /// sections, D445).
+    BadMagic {
+        machine: u16,
+        magic: u16,
+    },
     /// `SectionAlignment` below the 4 KiB page size.
     SectionAlignmentTooSmall(u32),
     /// `SectionAlignment` not a power of two.
@@ -136,6 +146,9 @@ impl fmt::Display for PeError {
             PeError::UnsupportedMachine(m) => write!(f, "unsupported machine {m:#06x} (x86-64 only)"),
             PeError::NoOptionalHeader => f.write_str("missing optional header"),
             PeError::NotPe32Plus(m) => write!(f, "optional header magic {m:#06x}: only PE32+ (64-bit) is supported"),
+            PeError::BadMagic { machine, magic } => {
+                write!(f, "optional header magic {magic:#06x} does not match machine {machine:#06x}")
+            }
             PeError::SectionAlignmentTooSmall(a) => write!(f, "SectionAlignment {a:#x} is below the 4096-byte page"),
             PeError::BadSectionAlignment(a) => write!(f, "SectionAlignment {a:#x} must be a power of two"),
             PeError::BadFileAlignment(a) => {
@@ -211,9 +224,16 @@ pub struct Dirs {
     pub clr: Option<Dir>,
 }
 
-/// A validated PE32+ image description.
+/// A validated image description: PE32+ x86-64 from [`parse`], any
+/// machine Windows knows from [`parse_image_file`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
+    /// `FileHeader.Machine`.
+    pub machine: u16,
+    /// PE32+ (optional header magic 0x20B) rather than PE32 (0x10B).
+    pub pe32plus: bool,
+    /// `FileHeader.Characteristics`.
+    pub characteristics: u16,
     pub is_dll: bool,
     /// `IMAGE_FILE_RELOCS_STRIPPED`: the image can only load at its
     /// preferred base.
@@ -228,8 +248,53 @@ pub struct Image {
     pub dll_characteristics: u16,
     pub stack_reserve: u64,
     pub stack_commit: u64,
+    /// `SizeOfCode`, `CheckSum` and `LoaderFlags`.
+    pub size_of_code: u32,
+    pub checksum: u32,
+    pub loader_flags: u32,
+    /// (major, minor) operating-system and subsystem versions.
+    pub os_version: (u16, u16),
+    pub subsystem_version: (u16, u16),
     pub sections: Vec<Section>,
     pub dirs: Dirs,
+}
+
+impl Image {
+    /// `SectionAlignment` below the page size: Windows maps such an image
+    /// flat (file offset = RVA), which only image sections accept.
+    pub fn mapped_flat(&self) -> bool {
+        self.section_alignment < PAGE_SIZE
+    }
+}
+
+/// `IMAGE_FILE_MACHINE_*` values of the machines Windows knows (image
+/// sections, D445).
+pub const MACHINE_I386: u16 = 0x014C;
+pub const MACHINE_ARMNT: u16 = 0x01C4;
+pub const MACHINE_AMD64: u16 = 0x8664;
+pub const MACHINE_ARM64: u16 = 0xAA64;
+
+/// Why a file cannot back an image section (D445).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageFileError {
+    /// The file is empty.
+    Empty,
+    /// No `MZ`, or no `PE\0\0` signature at `e_lfanew` (D281's rule).
+    NotPe,
+    /// A PE signature with headers the memory manager refuses.
+    Bad(PeError),
+}
+
+/// Which checks [`parse_with`] runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    /// The loader: PE32+ x86-64 only, entry point and data directories
+    /// checked.
+    Loader,
+    /// An image section: any machine Windows knows, PE32 or PE32+, flat
+    /// images, no entry point check, data directories past the image
+    /// ignored.
+    Section,
 }
 
 fn align_up(v: u64, a: u64) -> u64 {
@@ -243,27 +308,63 @@ fn section_name(raw: &[u8; 8]) -> String {
 
 /// Parse and validate a PE32+ x86-64 image.
 pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
+    parse_with(bytes, Mode::Loader)
+}
+
+/// Parse and validate a file as the memory manager does for an image
+/// section (D445): `MZ` and a `PE\0\0` signature at `e_lfanew`, then the
+/// headers. Machines i386, ARMNT, x86-64 and ARM64 with the matching
+/// optional header (PE32 for the 32-bit ones, PE32+ for the others).
+/// A `SectionAlignment` below the page size needs `FileAlignment` equal to
+/// it (the PE format's rule) and maps the image flat.
+pub fn parse_image_file(bytes: &[u8]) -> Result<Image, ImageFileError> {
+    if bytes.is_empty() {
+        return Err(ImageFileError::Empty);
+    }
+    if bytes.len() < 0x40 || &bytes[..2] != b"MZ" {
+        return Err(ImageFileError::NotPe);
+    }
+    let lfanew = u32::from_le_bytes([bytes[0x3C], bytes[0x3D], bytes[0x3E], bytes[0x3F]]) as usize;
+    if lfanew.checked_add(4).is_none_or(|e| e > bytes.len()) || &bytes[lfanew..lfanew + 4] != b"PE\0\0" {
+        return Err(ImageFileError::NotPe);
+    }
+    parse_with(bytes, Mode::Section).map_err(ImageFileError::Bad)
+}
+
+fn parse_with(bytes: &[u8], mode: Mode) -> Result<Image, PeError> {
     let header = Header::parse(bytes).map_err(|e| PeError::Malformed(e.to_string()))?;
     let coff = header.coff_header;
-    if coff.machine != COFF_MACHINE_X86_64 {
-        return Err(PeError::UnsupportedMachine(coff.machine));
-    }
+    let wide = match (mode, coff.machine) {
+        (Mode::Loader, COFF_MACHINE_X86_64) => true,
+        (Mode::Section, MACHINE_AMD64 | MACHINE_ARM64) => true,
+        (Mode::Section, MACHINE_I386 | MACHINE_ARMNT) => false,
+        _ => return Err(PeError::UnsupportedMachine(coff.machine)),
+    };
     let opt = header.optional_header.ok_or(PeError::NoOptionalHeader)?;
-    if opt.standard_fields.magic != MAGIC_64 {
-        return Err(PeError::NotPe32Plus(opt.standard_fields.magic));
+    let magic = opt.standard_fields.magic;
+    match mode {
+        Mode::Loader if magic != MAGIC_64 => return Err(PeError::NotPe32Plus(magic)),
+        Mode::Section if magic != if wide { MAGIC_64 } else { MAGIC_32 } => {
+            return Err(PeError::BadMagic { machine: coff.machine, magic });
+        }
+        _ => {}
     }
     let w = opt.windows_fields;
 
     let sa = w.section_alignment;
-    if sa < PAGE_SIZE {
-        return Err(PeError::SectionAlignmentTooSmall(sa));
-    }
-    if !sa.is_power_of_two() {
-        return Err(PeError::BadSectionAlignment(sa));
-    }
     let fa = w.file_alignment;
-    if fa < 512 || !fa.is_power_of_two() || fa > sa {
-        return Err(PeError::BadFileAlignment(fa));
+    if sa < PAGE_SIZE {
+        // The PE format: below the page size, FileAlignment must match.
+        if mode == Mode::Loader || sa == 0 || !sa.is_power_of_two() || fa != sa {
+            return Err(PeError::SectionAlignmentTooSmall(sa));
+        }
+    } else {
+        if !sa.is_power_of_two() {
+            return Err(PeError::BadSectionAlignment(sa));
+        }
+        if fa < 512 || !fa.is_power_of_two() || fa > sa {
+            return Err(PeError::BadFileAlignment(fa));
+        }
     }
     let size_of_image = w.size_of_image;
     if size_of_image == 0 || size_of_image > MAX_IMAGE_SIZE {
@@ -331,7 +432,8 @@ pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
 
     let entry_rva = opt.standard_fields.address_of_entry_point;
     let is_dll = coff.characteristics & IMAGE_FILE_DLL != 0;
-    if entry_rva != 0 || !is_dll {
+    // The memory manager does not look at the entry point (the loader does).
+    if mode == Mode::Loader && (entry_rva != 0 || !is_dll) {
         let ok = sections
             .iter()
             .any(|s| s.prot.execute && entry_rva >= s.rva && (entry_rva as u64) < s.rva as u64 + s.virtual_size as u64);
@@ -349,6 +451,9 @@ pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
                     .checked_add(d.size)
                     .ok_or_else(|| PeError::SizeOverflow { what: format!("data directory {index}") })?;
                 if end > size_of_image {
+                    if mode == Mode::Section {
+                        return Ok(None);
+                    }
                     return Err(PeError::BadDataDirectory { index });
                 }
                 Ok(Some(Dir { rva: d.virtual_address, size: d.size }))
@@ -369,6 +474,9 @@ pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
     };
 
     Ok(Image {
+        machine: coff.machine,
+        pe32plus: wide,
+        characteristics: coff.characteristics,
         is_dll,
         relocs_stripped: coff.characteristics & IMAGE_FILE_RELOCS_STRIPPED != 0,
         preferred_base: w.image_base,
@@ -381,9 +489,181 @@ pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
         dll_characteristics: w.dll_characteristics,
         stack_reserve: w.size_of_stack_reserve,
         stack_commit: w.size_of_stack_commit,
+        size_of_code: opt.standard_fields.size_of_code as u32,
+        checksum: w.check_sum,
+        loader_flags: w.loader_flags,
+        os_version: (w.major_operating_system_version, w.minor_operating_system_version),
+        subsystem_version: (w.major_subsystem_version, w.minor_subsystem_version),
         sections,
         dirs,
     })
+}
+
+/// Where an image's file bytes go when it is laid out: (offset in the
+/// image, offset in the file, length), for a file of `file_len` bytes. The
+/// headers at 0 and each section's `min(SizeOfRawData, VirtualSize)` raw
+/// bytes at its RVA; an image mapped flat ([`Image::mapped_flat`]) is the
+/// file itself, up to `SizeOfImage`. Everything else is zero. [`map`] and
+/// image sections (D445) both lay images out by this.
+pub fn layout(image: &Image, file_len: usize) -> Vec<(usize, usize, usize)> {
+    if image.mapped_flat() {
+        return vec![(0, 0, file_len.min(image.size_of_image as usize))];
+    }
+    let mut plan = vec![(0, 0, image.size_of_headers as usize)];
+    for s in &image.sections {
+        let n = s.raw_size.min(s.virtual_size) as usize;
+        // No raw data (bss): `PointerToRawData` is meaningless and unchecked.
+        if n != 0 {
+            plan.push((s.rva as usize, s.raw_offset as usize, n));
+        }
+    }
+    plan
+}
+
+/// The `PAGE_*` values [`page_protections`] gives.
+pub mod page {
+    pub const NOACCESS: u32 = 0x01;
+    pub const READONLY: u32 = 0x02;
+    pub const WRITECOPY: u32 = 0x08;
+    pub const EXECUTE: u32 = 0x10;
+    pub const EXECUTE_READ: u32 = 0x20;
+    pub const EXECUTE_WRITECOPY: u32 = 0x80;
+}
+
+/// The protection of a section's pages. Writable sections are
+/// copy-on-write (`PAGE_WRITECOPY`, or `PAGE_EXECUTE_WRITECOPY` if also
+/// executable), as Windows maps images (D98).
+pub fn section_protection(p: Prot) -> u32 {
+    match (p.read, p.write, p.execute) {
+        (_, true, true) => page::EXECUTE_WRITECOPY,
+        (_, true, false) => page::WRITECOPY,
+        (true, false, true) => page::EXECUTE_READ,
+        (false, false, true) => page::EXECUTE,
+        (true, false, false) => page::READONLY,
+        (false, false, false) => page::NOACCESS,
+    }
+}
+
+/// The `PAGE_*` protection of every page of a laid-out image: headers and
+/// gaps read-only, each section per its characteristics; an image mapped
+/// flat is `PAGE_EXECUTE_WRITECOPY` throughout. The loader (D98) and image
+/// sections (D445) share it.
+pub fn page_protections(image: &Image) -> Vec<u32> {
+    let pages = (image.size_of_image as u64).div_ceil(PAGE_SIZE as u64) as usize;
+    if image.mapped_flat() {
+        return vec![page::EXECUTE_WRITECOPY; pages];
+    }
+    let mut prot = vec![page::READONLY; pages];
+    for s in &image.sections {
+        let first = (s.rva as u64 / PAGE_SIZE as u64) as usize;
+        let last = ((s.rva as u64 + s.virtual_size as u64).div_ceil(PAGE_SIZE as u64) as usize).min(pages);
+        prot[first..last].fill(section_protection(s.prot));
+    }
+    prot
+}
+
+/// The file offset of `rva` in an image file: in the headers, or in a
+/// section's raw data.
+pub fn file_offset(image: &Image, rva: u32) -> Option<usize> {
+    if image.mapped_flat() || rva < image.size_of_headers {
+        return Some(rva as usize);
+    }
+    image.sections.iter().find_map(|s| {
+        let off = rva.checked_sub(s.rva)?;
+        (off < s.raw_size.min(s.virtual_size)).then(|| s.raw_offset as usize + off as usize)
+    })
+}
+
+/// An image section's facts (D445): what the memory manager keeps of an
+/// image file, for the NT layer, which does not parse PE (D90).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SectionImage {
+    /// `SizeOfImage` rounded up to a page.
+    pub size: u64,
+    /// [`layout`] of the file.
+    pub layout: Vec<(usize, usize, usize)>,
+    /// [`page_protections`], execute dropped for `SEC_IMAGE_NO_EXECUTE`.
+    pub pages: Vec<u32>,
+    pub preferred_base: u64,
+    pub relocs_stripped: bool,
+    pub machine: u16,
+    /// `SECTION_IMAGE_INFORMATION` (x64), as `NtQuerySection` gives it.
+    pub info: [u8; nt_types::section::image_information::SIZE],
+}
+
+/// Validate an image file ([`parse_image_file`]) and give its section
+/// facts, with execute dropped when `no_execute` (`SEC_IMAGE_NO_EXECUTE`).
+pub fn section_image(bytes: &[u8], no_execute: bool) -> Result<SectionImage, ImageFileError> {
+    let image = parse_image_file(bytes)?;
+    let pages = page_protections(&image).into_iter().map(|p| if no_execute { drop_execute(p) } else { p }).collect();
+    Ok(SectionImage {
+        size: (image.size_of_image as u64).next_multiple_of(PAGE_SIZE as u64),
+        layout: layout(&image, bytes.len()),
+        pages,
+        preferred_base: image.preferred_base,
+        relocs_stripped: image.relocs_stripped,
+        machine: image.machine,
+        info: image_information(&image, bytes),
+    })
+}
+
+/// The protection without execute rights (`SEC_IMAGE_NO_EXECUTE`).
+fn drop_execute(p: u32) -> u32 {
+    match p {
+        page::EXECUTE | page::EXECUTE_READ => page::READONLY,
+        page::EXECUTE_WRITECOPY => page::WRITECOPY,
+        p => p,
+    }
+}
+
+/// `SECTION_IMAGE_INFORMATION` from the headers (D445).
+fn image_information(image: &Image, bytes: &[u8]) -> [u8; nt_types::section::image_information::SIZE] {
+    use nt_types::section::image_information as ii;
+    let mut out = [0u8; ii::SIZE];
+    let mut put = |off: usize, v: &[u8]| out[off..off + v.len()].copy_from_slice(v);
+    put(ii::TRANSFER_ADDRESS, &image.preferred_base.wrapping_add(image.entry_rva as u64).to_le_bytes());
+    put(ii::MAXIMUM_STACK_SIZE, &image.stack_reserve.to_le_bytes());
+    put(ii::COMMITTED_STACK_SIZE, &image.stack_commit.to_le_bytes());
+    put(ii::SUBSYSTEM_TYPE, &(image.subsystem as u32).to_le_bytes());
+    put(ii::SUBSYSTEM_VERSION, &image.subsystem_version.1.to_le_bytes());
+    put(ii::SUBSYSTEM_VERSION + 2, &image.subsystem_version.0.to_le_bytes());
+    put(ii::OPERATING_SYSTEM_VERSION, &image.os_version.0.to_le_bytes());
+    put(ii::OPERATING_SYSTEM_VERSION + 2, &image.os_version.1.to_le_bytes());
+    put(ii::IMAGE_CHARACTERISTICS, &image.characteristics.to_le_bytes());
+    put(ii::DLL_CHARACTERISTICS, &image.dll_characteristics.to_le_bytes());
+    put(ii::MACHINE, &image.machine.to_le_bytes());
+    const SCN_CNT_CODE: u32 = 0x20;
+    let code = image.size_of_code != 0
+        || image.sections.iter().any(|s| s.prot.execute || s.characteristics & SCN_CNT_CODE != 0);
+    put(ii::IMAGE_CONTAINS_CODE, &[code as u8]);
+    let mut flags = 0u8;
+    if let Some(clr) = clr_flags(bytes, image) {
+        const COMIMAGE_FLAGS_ILONLY: u32 = 0x1;
+        const COMIMAGE_FLAGS_32BITPREFERRED: u32 = 0x2_0000;
+        if clr & COMIMAGE_FLAGS_ILONLY != 0 {
+            flags |= ii::COM_PLUS_IL_ONLY;
+        }
+        if clr & COMIMAGE_FLAGS_32BITPREFERRED != 0 {
+            flags |= ii::COM_PLUS_PREFER_32BIT;
+        }
+    }
+    if image.mapped_flat() {
+        flags |= ii::IMAGE_MAPPED_FLAT;
+    }
+    put(ii::IMAGE_FLAGS, &[flags]);
+    put(ii::LOADER_FLAGS, &image.loader_flags.to_le_bytes());
+    put(ii::IMAGE_FILE_SIZE, &(bytes.len().min(u32::MAX as usize) as u32).to_le_bytes());
+    put(ii::CHECKSUM, &image.checksum.to_le_bytes());
+    out
+}
+
+/// The `Flags` of the image's CLR (COR20) header, read from the file, if it
+/// has one.
+pub fn clr_flags(bytes: &[u8], image: &Image) -> Option<u32> {
+    let d = image.dirs.clr?;
+    let at = file_offset(image, d.rva.checked_add(16)?)?;
+    let b = bytes.get(at..at.checked_add(4)?)?;
+    Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
 /// Lay out a validated image: a zeroed buffer of `SizeOfImage` bytes with
@@ -391,15 +671,7 @@ pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
 /// `min(SizeOfRawData, VirtualSize)` bytes are copied, as Windows does.
 pub fn map(bytes: &[u8], image: &Image) -> Vec<u8> {
     let mut out = vec![0u8; image.size_of_image as usize];
-    let h = image.size_of_headers as usize;
-    out[..h].copy_from_slice(&bytes[..h]);
-    for s in &image.sections {
-        let n = s.raw_size.min(s.virtual_size) as usize;
-        // No raw data (bss): `PointerToRawData` is meaningless and unchecked.
-        if n == 0 {
-            continue;
-        }
-        let (src, dst) = (s.raw_offset as usize, s.rva as usize);
+    for (dst, src, n) in layout(image, bytes.len()) {
         out[dst..dst + n].copy_from_slice(&bytes[src..src + n]);
     }
     out

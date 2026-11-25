@@ -1,4 +1,5 @@
-//! File mappings (D170, D173). All backing and VA operations go through ntdll.
+//! File mappings (D170, D173) and image sections (D445). All backing and VA
+//! operations go through ntdll.
 
 use guest_common::ptr::addr_of;
 use nt_types::NtStatus;
@@ -109,7 +110,10 @@ pub extern "system" fn MapViewOfFileEx(section: u64, access: u32, hi: u32, lo: u
         allocation,
         protection,
     );
-    if s != 0 {
+    // An image view's informational statuses (STATUS_IMAGE_NOT_AT_BASE,
+    // STATUS_IMAGE_MACHINE_TYPE_MISMATCH) are successes: the view is mapped
+    // (D445).
+    if (s as i32) < 0 {
         base::nt_error(s);
         return 0;
     }

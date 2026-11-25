@@ -3174,6 +3174,31 @@ answers ExtStatus; nothing is filtered without integrity levels. Amends
 D336, D337, D366, D376, D401, D430. Case `m9_shape` (self-checking).
 RegisterDeviceNotificationW (SDL2) has no M9 owner; Task 29 is the
 nearest. Left: a native run behind `m9_shape`; UpdateLayeredWindow.
+Then image sections (D445), which D170 left out and Notepad++'s plugin
+check reaches: CreateFileMapping and NtCreateSection with SEC_IMAGE and
+SEC_IMAGE_NO_EXECUTE, validated by the loader's PE code in a memory
+manager mode (`pe::parse_image_file`: any machine Windows knows, PE32 or
+PE32+) and laid out by its layout (`pe::layout`, now `pe::map`'s) in a
+memfd; views mapped whole and copy-on-write with each section's
+protection (`pe::page_protections`, shared with the loader), MEM_IMAGE,
+at the image base else elsewhere with STATUS_IMAGE_NOT_AT_BASE and no
+relocation, another machine's image with STATUS_IMAGE_MACHINE_TYPE_MISMATCH
+(MapViewOfFile counts both successes); the new NtQuerySection (syscall
+149); while a section or view lives, write opens and deletes of the file
+are refused across the prefix (a share-catalog image record). dbghelp.dll
+is a guest DLL forwarding ImageNtHeader, ImageRvaToVa and
+ImageDirectoryEntryToData to ntdll (D444 tier 3), and LoadLibraryExW
+searches the DLL's directory with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, the
+search flags now applying to dependencies (amends D170, D179, D224, D293;
+rules `t46-sections`, `t46-loader`, `t46-dbghelp`). Case `image_sections`
+(self-checking: placement differs from Windows' ASLR). Notepad++ with its
+plugins now passes the architecture check, loads mimeTools, NppConverter
+and NppExport with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
+LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, and shows its main window; the next
+missing calls are GetPrivateProfileSectionNamesW, the ComboBoxEx32 class,
+the application-restart functions and PathMatchSpecW. Left: a native run
+behind `image_sections`; image section handles in child processes; the
+data-file and image-resource loads.
 
 ### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
 
