@@ -459,6 +459,18 @@ pub extern "system" fn ChildWindowFromPointEx(hwnd: u64, pt: u64, flags: u32) ->
     )
 }
 
+/// ChildWindowFromPointEx for the mouse hit test (D443): window regions
+/// and layered transparency let the point through.
+pub(crate) fn child_hit(hwnd: u64, pt: u64, flags: u32) -> u64 {
+    relation(
+        hwnd,
+        rel::CHILD_FROM_POINT,
+        pt as u32 as i32 as i64 as u64,
+        (pt >> 32) as u32 as i32 as i64 as u64,
+        u64::from(flags) | nt_types::window::CWP_HITTEST,
+    )
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn ChildWindowFromPoint(hwnd: u64, pt: u64) -> u64 {
     ChildWindowFromPointEx(hwnd, pt, 0)

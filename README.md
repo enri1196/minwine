@@ -152,7 +152,11 @@ adds menus and TrackPopupMenu, the dialog manager, MessageBox and the
 Button, Static, Edit, ListBox, ComboBox and ScrollBar controls, and
 window hooks (SetWindowsHookExW for this process's threads: message,
 CBT, filter, keyboard and mouse hooks, and low-level hooks that see the
-process's own input, D442); a new
+process's own input, D442), GetDCEx, InvalidateRgn, window regions and
+layered windows (constant alpha through the compositor's
+wp_alpha_modifier_v1, colour keys and region shapes for windows created
+layered) and ChangeWindowMessageFilterEx, which filters nothing without
+integrity levels (D443); a new
 `comctl32.dll` answers as version 5.82 or 6 with image lists, property
 sheet pages, window subclassing, LoadIconWithScaleDown and task dialogs
 (TaskDialogIndirect without progress bars, hyperlinks or page navigation),

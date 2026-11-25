@@ -638,5 +638,6 @@ mod mouse;
 mod paint;
 mod power;
 mod scroll;
+mod shape;
 mod text;
 mod windows;

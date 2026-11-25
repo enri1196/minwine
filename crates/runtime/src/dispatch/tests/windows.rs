@@ -140,6 +140,79 @@ fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
     client.stop();
     join.join().unwrap();
 }
+/// M9 Task 46 (D443): a window made with WS_EX_LAYERED gets an SDL window
+/// with an alpha channel and is not shown until its attributes come; the
+/// alpha reaches the compositor as the opacity, the colour key as the
+/// frame's shape; clearing WS_EX_LAYERED undoes both.
+#[test]
+fn layered_windows_wait_for_their_attributes_and_reach_the_compositor() {
+    let t = T::new("window-layered");
+    t.mock();
+    let base_out = t.page + 0x600;
+    assert_eq!(
+        t.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, t.unicode("fixdll.dll"), base_out])),
+        NtStatus::SUCCESS
+    );
+    let base = t.mem.read_u64(base_out).unwrap();
+    let _current = threads::enter(Current {
+        gw: t.rt.gw.clone(),
+        ctx: t.rt.ctx,
+        info: ThreadInfo::new(1, 0),
+        caller: Arc::new(NoProc),
+    });
+    let native = Native::default();
+    let trace = native.trace.clone();
+    let (mut owner, client) = Owner::new(native);
+    t.rt.platform.set(client.clone()).unwrap();
+    let join = std::thread::spawn(move || owner.run(|| {}));
+    let name = t.page + 0x900;
+    t.mem.write(name, &[b'l', 0, 0, 0]).unwrap();
+    let mut wc = [0; 80];
+    wc[..4].copy_from_slice(&80u32.to_le_bytes());
+    wc[8..16].copy_from_slice(&(base + 0x1000).to_le_bytes());
+    wc[24..32].copy_from_slice(&base.to_le_bytes());
+    wc[64..72].copy_from_slice(&name.to_le_bytes());
+    let class = t.page + 0x800;
+    t.mem.write(class, &wc).unwrap();
+    let (atom, _) = win(&t, op::REGISTER, &[class, 0]);
+    let mut cs = [0; 80];
+    cs[8..16].copy_from_slice(&base.to_le_bytes());
+    cs[64..72].copy_from_slice(&atom.to_le_bytes());
+    cs[32..36].copy_from_slice(&40u32.to_le_bytes());
+    cs[36..40].copy_from_slice(&60u32.to_le_bytes());
+    cs[48..52].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+    cs[72..76].copy_from_slice(&0x8_0000u32.to_le_bytes());
+    let create = t.page + 0x1000;
+    t.mem.write(create, &cs).unwrap();
+    let (hwnd, e) = win(&t, op::CREATE, &[create]);
+    assert_eq!(e, 0);
+    assert_eq!(win(&t, op::CREATE_DONE, &[hwnd, 1]), (hwnd, 0));
+    assert!(
+        trace.lock().unwrap().iter().any(|c| matches!(c, Video::Create { id, transparent: true, .. } if *id == hwnd))
+    );
+    let shows = |trace: &Arc<Mutex<Vec<Video>>>| {
+        trace.lock().unwrap().iter().filter(|c| matches!(c, Video::Show { visible: true, .. })).count()
+    };
+    win(&t, op::SHOW, &[hwnd, 5]);
+    assert_eq!(shows(&trace), 0, "held until the attributes");
+    use nt_types::window::shape as sel;
+    assert_eq!(win(&t, op::SHAPE, &[sel::LAYERED_SET, hwnd, 0x00FF_00FF, 128, 3]), (1, 0));
+    assert_eq!(shows(&trace), 1, "shown now");
+    assert!(trace.lock().unwrap().iter().any(|c| matches!(c, Video::Opacity { alpha: 128, .. })));
+    let shape = || lock(&t.rt.frames).get(&hwnd).map(|f| lock(f).shape.clone()).unwrap();
+    assert_eq!(shape().and_then(|s| s.key), Some(0x00FF_00FF));
+    // A window that is not layered refuses the attributes.
+    let ex = 0u64;
+    win(&t, op::LONG, &[hwnd, (-20i64) as u64, 1, ex, 4, 0]);
+    assert!(trace.lock().unwrap().iter().any(|c| matches!(c, Video::Opacity { alpha: 255, .. })));
+    assert_eq!(shape(), None);
+    assert_eq!(win(&t, op::SHAPE, &[sel::LAYERED_SET, hwnd, 0, 128, 2]), (0, 87));
+    assert_eq!(win(&t, op::DESTROY, &[hwnd]), (1, 0));
+    assert_eq!(win(&t, op::DESTROY_DONE, &[hwnd]), (1, 0));
+    client.stop();
+    join.join().unwrap();
+}
+
 #[test]
 fn output_faults_precede_side_effects_and_quit_is_not_a_dispatch() {
     let t = T::new("window-bad-pointers");

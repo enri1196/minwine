@@ -79,7 +79,8 @@ fn deepest(mut w: u64, x: i32, y: i32) -> u64 {
     for _ in 0..64 {
         let (ox, oy) = client_origin(w);
         let pt = u64::from((x - ox) as u32) | (u64::from((y - oy) as u32) << 32);
-        let c = crate::focus::ChildWindowFromPointEx(w, pt, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED);
+        // The hit test: window regions and layered transparency count (D443).
+        let c = crate::focus::child_hit(w, pt, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED);
         if c == 0 || c == w {
             return w;
         }
@@ -98,6 +99,7 @@ fn beneath(w: u64, x: i32, y: i32) -> Option<u64> {
         if crate::state::IsWindowVisible(s) != 0
             && crate::state::IsWindowEnabled(s) != 0
             && inside(window_rect(s), x, y)
+            && crate::shape::takes_point(s, x, y)
         {
             return Some(s);
         }
@@ -108,11 +110,21 @@ fn beneath(w: u64, x: i32, y: i32) -> Option<u64> {
 
 /// The window under (x, y) in `root` and its hit-test code (D430): the
 /// deepest child, asked with WM_NCHITTEST; HTTRANSPARENT passes the point
-/// to the window beneath, then to the parent (r1 `t-click-static`).
+/// to the window beneath, then to the parent (r1 `t-click-static`). A
+/// point outside a window's region, or on a layered window's transparent
+/// part, passes the same way without a WM_NCHITTEST (D443); off the
+/// top-level window it is nowhere.
 fn hit_test(root: u64, x: i32, y: i32) -> (u64, i64) {
+    if !crate::shape::takes_point(root, x, y) {
+        return (root, HTNOWHERE);
+    }
     let mut w = deepest(root, x, y);
     for _ in 0..64 {
-        let hit = SendMessageW(w, WM_NCHITTEST, 0, pack(x, y)) as i32 as i64;
+        let hit = if w == root || crate::shape::takes_point(w, x, y) {
+            SendMessageW(w, WM_NCHITTEST, 0, pack(x, y)) as i32 as i64
+        } else {
+            HTTRANSPARENT
+        };
         if hit != HTTRANSPARENT {
             return (w, hit);
         }

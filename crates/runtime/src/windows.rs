@@ -425,6 +425,12 @@ impl<H: Host> Runtime<H> {
         self.mem.write(at, &b).map_err(|_| Error::Win(998))
     }
     fn native_window(&self, command: Video) -> Result<()> {
+        // A layered window's show waits for its attributes (D443).
+        if let Video::Show { id, visible, activate } = &command
+            && self.hold_show(*id, *visible, *activate)
+        {
+            return Ok(());
+        }
         // A render wait of the main thread on this thread ends (D368).
         crate::clipboard::abandon_render_wait(self.tid());
         let creating = matches!(command, Video::Create { .. } | Video::Popup { .. });
@@ -627,7 +633,12 @@ impl<H: Host> Runtime<H> {
             self.detach_frame(hwnd);
         }
         let mut ui = lock(&self.windows);
+        let mut regions = Vec::new();
         for h in tree.into_iter().rev() {
+            // Its window region's handle goes with it (D443).
+            if let Some((_, r)) = ui.windows.get(h).ok().and_then(|w| w.region.as_ref()) {
+                regions.push(*r);
+            }
             // A top-level window's menu bar and system menu go with it (D370).
             let bar = ui.windows.get(h).map_or(0, |w| if w.style & 0x4000_0000 == 0 { w.menu } else { 0 });
             ui.menus.window_gone(h, bar);
@@ -652,6 +663,8 @@ impl<H: Host> Runtime<H> {
             let now = self.now_ms();
             crate::geometry::queue_private(&mut ui, next, private::FOREGROUND, 0, 0, now);
         }
+        drop(ui);
+        self.drop_region_handles(regions);
     }
 
     // ------------------------------------------------------------ lifetime
@@ -745,7 +758,12 @@ impl<H: Host> Runtime<H> {
                 let (x, y) = self.popup_offset(hwnd, parent);
                 Video::Popup { id: hwnd, parent, x, y, width: lw, height: lh, tooltip: false, high_density }
             }
-            None => Video::Create { id: hwnd, title, width: lw, height: lh, high_density },
+            None => {
+                // A window made layered gets an alpha channel (D443).
+                let transparent = ex_style & nt_layer::windows::WS_EX_LAYERED != 0;
+                lock(&self.windows).windows.get_mut(hwnd)?.native.transparent = transparent;
+                Video::Create { id: hwnd, title, width: lw, height: lh, high_density, transparent }
+            }
         };
         if let Err(e) = self.native_window(create) {
             self.rollback_window(hwnd);
@@ -1390,6 +1408,9 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = self.hook_call(operation, a) {
             return r.map_err(Error::Win);
         }
+        if let Some(r) = self.shape_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         match operation {
             op::REGISTER => {
                 let mut class = model::Class::read(&*self.mem, a[0], ctx.pid)?;
@@ -1656,7 +1677,14 @@ impl<H: Host> Runtime<H> {
                         w.unicode = unicode;
                         return Ok(ui.windows.proc_value(old, old_unicode, want_unicode, false));
                     }
-                    Ok(ui.windows.set_long(a[0], ctx, index, a[3], width)?)
+                    // WS_EX_LAYERED set or cleared (D443).
+                    let was_hidden = ui.windows.get(a[0]).is_ok_and(|w| w.layered_hidden());
+                    let old = ui.windows.set_long(a[0], ctx, index, a[3], width)?;
+                    if index == -20 {
+                        drop(ui);
+                        self.layered_style_changed(a[0], old as u32, was_hidden);
+                    }
+                    Ok(old)
                 } else if operation == op::LONG {
                     if index == -4 {
                         let w = ui.windows.get(a[0])?;
@@ -1858,19 +1886,32 @@ impl<H: Host> Runtime<H> {
         match (was_child, to_desktop) {
             (false, true) => return Ok(DESKTOP_HWND),
             (true, true) => {
-                let (rect, title, visible) = {
+                let (rect, title, visible, transparent) = {
                     let mut ui = lock(&self.windows);
                     let r = ui.windows.screen_rect(hwnd)?;
                     ui.windows.unlink_child(hwnd)?;
                     // A top-level window clips its siblings (run r3
                     // own-setparent-to-desktop-style 0x44000000).
-                    ui.windows.get_mut(hwnd)?.style |= nt_layer::windows::WS_CLIPSIBLINGS;
-                    let w = ui.windows.get(hwnd)?;
-                    (r, String::from_utf16_lossy(&w.text), w.visible)
+                    let w = ui.windows.get_mut(hwnd)?;
+                    w.style |= nt_layer::windows::WS_CLIPSIBLINGS;
+                    // A new SDL window: a layered one gets an alpha channel (D443).
+                    w.native = nt_layer::windows::NativeShape {
+                        transparent: w.ex_style & nt_layer::windows::WS_EX_LAYERED != 0,
+                        ..Default::default()
+                    };
+                    (r, String::from_utf16_lossy(&w.text), w.visible, w.native.transparent)
                 };
                 let (lw, lh, cw, ch, high_density) = self.begin_geometry(hwnd, rect);
                 self.attach_frame(hwnd, cw.min(16384), ch.min(16384));
-                self.native_window(Video::Create { id: hwnd, title, width: lw, height: lh, high_density })?;
+                self.native_window(Video::Create {
+                    id: hwnd,
+                    title,
+                    width: lw,
+                    height: lh,
+                    high_density,
+                    transparent,
+                })?;
+                self.sync_native_shape(hwnd);
                 if visible {
                     self.native_window(Video::Show { id: hwnd, visible: true, activate: false })?;
                 }

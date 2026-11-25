@@ -251,7 +251,11 @@ impl Backend for SdlBackend {
     }
     fn present(&mut self, id: u64, f: &crate::video::Frame) -> Result<(), String> {
         let d = f.dirty.unwrap_or([0, 0, f.width as i32, f.height as i32]);
-        self.owner.present(id, f.width, f.height, &f.pixels, d, f.fit)
+        match &f.shape {
+            // A layered or shaped window's alpha channel (D443).
+            Some(s) => self.owner.present(id, f.width, f.height, &s.argb(f), d, f.fit, true),
+            None => self.owner.present(id, f.width, f.height, &f.pixels, d, f.fit, false),
+        }
     }
     fn tid(&self) -> u32 {
         sys::thread::gettid()

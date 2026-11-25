@@ -127,6 +127,13 @@ pub struct WindowDc {
     pub root: u64,
     pub origin: (i32, i32),
     pub place_vis: Option<Region>,
+    /// M9 Task 46 (D443): GetDCEx's DCX_NORESETATTRS: ReleaseDC keeps the
+    /// DC's attributes, and the next GetDC of the window that takes this
+    /// handle again finds them.
+    pub keep: bool,
+    /// The DCX_INTERSECTRGN or DCX_EXCLUDERGN region the system owns from
+    /// GetDCEx on (Learn): deleted when the DC is released.
+    pub owned_rgn: Handle,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -572,19 +579,30 @@ impl Gdi {
                 root: 0,
                 origin: (0, 0),
                 place_vis: None,
+                keep: false,
+                owned_rgn: 0,
             })
         };
         if hwnd != 0 && !own {
             let reuse = self.slots.iter().enumerate().find_map(|(i, s)| match &s.obj {
                 Some(Object::Dc(d)) => match &d.kind {
-                    DcKind::Window(w) if w.hwnd == hwnd && w.cached => Some(handle(i, s, kind::DC)),
+                    DcKind::Window(w) if w.hwnd == hwnd && w.cached => Some((handle(i, s, kind::DC), w.keep)),
                     _ => None,
                 },
                 _ => None,
             });
-            if let Some(h) = reuse {
-                let dc = self.new_dc(kind, tid);
-                *self.dc_mut(h).expect("cached dc") = dc;
+            if let Some((h, keep)) = reuse {
+                let fresh = (!keep).then(|| self.new_dc(kind.clone(), tid));
+                let dc = self.dc_mut(h).expect("cached dc");
+                match fresh {
+                    Some(f) => *dc = f,
+                    None => {
+                        // Released under DCX_NORESETATTRS (D443): the
+                        // attributes stay.
+                        dc.kind = kind;
+                        dc.tid = tid;
+                    }
+                }
                 return Ok(h);
             }
         }
@@ -600,6 +618,27 @@ impl Gdi {
     pub fn set_vis(&mut self, hdc: Handle, vis: Option<Region>) {
         if let Some(Dc { kind: DcKind::Window(w), .. }) = self.dc_mut(hdc) {
             w.vis = vis;
+        }
+    }
+
+    /// GetDCEx's extras for a window DC (M9 Task 46, D443): whether its
+    /// release keeps its attributes, and the region the system now owns and
+    /// deletes when the DC is released.
+    pub fn set_dc_extras(&mut self, hdc: Handle, keep: bool, owned_rgn: Handle) {
+        if let Some(Dc { kind: DcKind::Window(w), .. }) = self.dc_mut(hdc) {
+            w.keep = keep;
+            w.owned_rgn = owned_rgn;
+        }
+    }
+
+    /// Delete the region a window DC owns (D443).
+    fn drop_owned_rgn(&mut self, hdc: Handle) {
+        let owned = match self.dc_mut(hdc) {
+            Some(Dc { kind: DcKind::Window(w), .. }) => std::mem::take(&mut w.owned_rgn),
+            _ => 0,
+        };
+        if owned != 0 && self.region(owned).is_some() {
+            let _ = self.delete_object(owned);
         }
     }
 
@@ -822,6 +861,7 @@ impl Gdi {
             let dc_shaped = hdc != 0 && hdc >> 32 == 0 && (hdc >> 16) & 0x7F == u64::from(kind::DC);
             return Err(if dc_shaped { 0 } else { err::INVALID_HANDLE });
         };
+        self.drop_owned_rgn(hdc);
         let bm = self.dc(hdc).expect("dc").bitmap;
         let mut free = None;
         if let Some(b) = self.bitmap_mut(bm) {
@@ -846,12 +886,18 @@ impl Gdi {
         match &dc.kind {
             DcKind::Memory => Err(err::DC_NOT_FOUND),
             _ if dc.tid != tid => Err(err::DC_NOT_FOUND),
-            DcKind::Window(w) if w.own => Ok(()),
+            DcKind::Window(w) if w.own => {
+                self.drop_owned_rgn(hdc);
+                Ok(())
+            }
             DcKind::Window(_) => {
+                self.drop_owned_rgn(hdc);
                 if let Some(Dc { kind: DcKind::Window(w), clip, .. }) = self.dc_mut(hdc) {
                     w.cached = true;
                     w.vis = None;
-                    *clip = None;
+                    if !w.keep {
+                        *clip = None;
+                    }
                 }
                 Ok(())
             }
@@ -874,6 +920,8 @@ impl Gdi {
             .map(|(i, _)| i)
             .collect();
         for i in gone {
+            let h = handle(i, &self.slots[i], kind::DC);
+            self.drop_owned_rgn(h);
             self.release(i);
         }
     }

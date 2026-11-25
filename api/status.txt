@@ -2771,10 +2771,10 @@ user32.dll BeginPaint                                 partial  tests=conformance
 user32.dll EndPaint                                   partial  tests=conformance:m9_gdi,gdi::evidence
 user32.dll FillRect                                   partial  tests=conformance:m9_gdi,gdi::evidence   # solid brushes and COLOR_* + 1 (D335)
 user32.dll GetClientRect                              partial  tests=conformance:m9_gdi,gdi::evidence   # the client is the whole window: no non-client frame (D336)
-user32.dll GetDC                                      partial  tests=conformance:m9_gdi,gdi::evidence   # no child windows or DCX flags; the screen DC cannot be drawn on (D335, D336)
+user32.dll GetDC                                      partial  tests=conformance:m9_gdi,conformance:m9_shape,gdi::evidence   # GetDCEx with the styles' clipping and CS_PARENTDC; the screen DC cannot be drawn on (D335, D336, D443)
 user32.dll GetUpdateRect                              partial  tests=conformance:m9_gdi,gdi::evidence
 user32.dll GetUpdateRgn                               partial  tests=conformance:m9_gdi,gdi::evidence
-user32.dll GetWindowDC                                partial  tests=conformance:m9_gdi,gdi::evidence   # the same area as the client (D336)
+user32.dll GetWindowDC                                partial  tests=conformance:m9_gdi,conformance:m9_shape,gdi::evidence   # a top-level window's native rectangle (its frame is the compositor's), a child's whole window (D336, D395, D443)
 user32.dll InvalidateRect                             partial  tests=conformance:m9_gdi,gdi::evidence
 user32.dll RedrawWindow                               partial  tests=conformance:m9_gdi,gdi::evidence   # no child windows: RDW_ALLCHILDREN and RDW_NOCHILDREN change nothing (D336)
 user32.dll ReleaseDC                                  partial  tests=conformance:m9_gdi,gdi::evidence
@@ -3405,3 +3405,15 @@ user32.dll SetWindowsHookExW                        partial  tests=nt_layer::hoo
 user32.dll UnhookWindowsHookEx                      tested   tests=nt_layer::hooks,runtime::dispatch,conformance:hooks,conformance:hooks_oracle   # any thread of the process; a running procedure goes on; ERROR_INVALID_HOOK_HANDLE, NULL included (D442)
 user32.dll CallNextHookEx                           tested   tests=nt_layer::hooks,runtime::dispatch,conformance:hooks,conformance:hooks_oracle   # hhk ignored; from the thread's innermost hook call; 0 outside one; another thread's low-level hook through a forwarded send (D442)
 user32.dll NotifyWinEvent                           implemented   tests=conformance:hooks,conformance:hooks_oracle   # no SetWinEventHook: no listener, nothing done (D442)
+# M9 Task 46 (D443): layered windows, window regions, GetDCEx, InvalidateRgn
+# and message filters, which no earlier task owned (POST rows Notepad++,
+# SumatraPDF and SDL2 import; the Get and Validate forms fall out).
+user32.dll GetDCEx                                  partial  tests=conformance:m9_shape,gdi::objects   # every DCX_* flag; hrgnClip in screen coordinates, owned and deleted at ReleaseDC; CS_CLASSDC is one DC per window (D443)
+user32.dll InvalidateRgn                            tested   tests=conformance:m9_shape   # always nonzero; children as InvalidateRect (D443)
+user32.dll ValidateRgn                              tested   tests=conformance:m9_shape   # (D443)
+user32.dll SetWindowRgn                             partial  tests=conformance:m9_shape,nt_layer::windows   # clips drawing and hit testing; at the compositor only for windows created with WS_EX_LAYERED, input still reaches the surface, the compositor's frame is not clipped (D376 restriction lines, D443)
+user32.dll GetWindowRgn                             tested   tests=conformance:m9_shape   # (D443)
+user32.dll GetWindowRgnBox                          tested   tests=conformance:m9_shape   # (D443)
+user32.dll SetLayeredWindowAttributes               partial  tests=conformance:m9_shape,runtime::dispatch,nt_layer::windows   # top-level alpha through wp_alpha_modifier_v1, colour key for windows created with WS_EX_LAYERED; a layered child's colour key and partial alpha drawn opaque (D376 restriction lines, D443)
+user32.dll GetLayeredWindowAttributes               tested   tests=conformance:m9_shape   # ERROR_INVALID_PARAMETER before SetLayeredWindowAttributes (D443)
+user32.dll ChangeWindowMessageFilterEx              partial  tests=conformance:m9_shape   # per-window list and ExtStatus; no integrity levels, so nothing is filtered; MSGFLTINFO_ALLOWED_HIGHER never answered (D443)

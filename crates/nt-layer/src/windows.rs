@@ -188,6 +188,82 @@ pub struct Window {
     /// The keyboard-cue UI state (UISF_HIDEFOCUS, UISF_HIDEACCEL,
     /// UISF_ACTIVE; D397).
     pub ui_state: u32,
+    /// M9 Task 46 (D443): SetLayeredWindowAttributes' colour key, alpha
+    /// and LWA_* flags; `None` until it is called, and again once
+    /// WS_EX_LAYERED is cleared.
+    pub layered: Option<Layered>,
+    /// SetWindowRgn's region in window coordinates, and the region handle
+    /// the system owns from then on (deleted when replaced or when the
+    /// window goes).
+    pub region: Option<(Region, u64)>,
+    /// ChangeWindowMessageFilterEx's per-window list: (message, allowed).
+    pub msg_filter: Vec<(u32, bool)>,
+    /// What a top-level window's SDL window was given of its layering and
+    /// region (D443).
+    pub native: NativeShape,
+}
+
+/// A top-level window's native shape state (D443).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeShape {
+    /// The SDL window was made with an alpha channel (SDL_WINDOW_TRANSPARENT:
+    /// created with WS_EX_LAYERED).
+    pub transparent: bool,
+    /// The opacity last given to the compositor.
+    pub alpha: u8,
+    /// Its show waits for SetLayeredWindowAttributes (a layered window with
+    /// no attributes is not shown, Learn): whether the show activates.
+    pub held: Option<bool>,
+    /// The compositor refused the opacity (no wp_alpha_modifier_v1): the
+    /// buffer carries the alpha where it has a channel.
+    pub alpha_refused: bool,
+}
+
+impl Default for NativeShape {
+    fn default() -> Self {
+        NativeShape { transparent: false, alpha: 255, held: None, alpha_refused: false }
+    }
+}
+
+/// `WS_EX_TRANSPARENT`, `WS_EX_LAYERED`, and SetLayeredWindowAttributes'
+/// `LWA_COLORKEY` and `LWA_ALPHA` (M9 Task 46, D443).
+pub const WS_EX_TRANSPARENT: u32 = 0x20;
+pub const WS_EX_LAYERED: u32 = 0x8_0000;
+pub const LWA_COLORKEY: u32 = 1;
+pub const LWA_ALPHA: u32 = 2;
+
+/// A layered window's attributes (D443): the colour key (a COLORREF), the
+/// constant alpha and which of them apply.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Layered {
+    pub key: u32,
+    pub alpha: u8,
+    pub flags: u32,
+}
+
+impl Window {
+    /// A layered window that shows nothing (D443): no attributes yet
+    /// (Learn: not visible until SetLayeredWindowAttributes), or LWA_ALPHA
+    /// with alpha 0.
+    pub fn layered_hidden(&self) -> bool {
+        self.ex_style & WS_EX_LAYERED != 0
+            && match self.layered {
+                None => true,
+                Some(l) => l.flags & LWA_ALPHA != 0 && l.alpha == 0,
+            }
+    }
+
+    /// The mouse passes through all of the window (Learn, "Layered
+    /// Windows"): a layered window with WS_EX_TRANSPARENT, or one that shows
+    /// nothing.
+    pub fn mouse_through(&self) -> bool {
+        self.ex_style & WS_EX_LAYERED != 0 && (self.ex_style & WS_EX_TRANSPARENT != 0 || self.layered_hidden())
+    }
+
+    /// Whether window point (x, y) is in the window region (no region: yes).
+    pub fn in_region(&self, x: i32, y: i32) -> bool {
+        self.region.as_ref().is_none_or(|(r, _)| r.contains(x, y))
+    }
 }
 
 /// A window's show state.
@@ -617,6 +693,10 @@ impl Windows {
             flashing: false,
             scroll: None,
             ui_state: 0,
+            layered: None,
+            region: None,
+            msg_filter: Vec::new(),
+            native: NativeShape::default(),
         };
         let i = self
             .windows
@@ -883,7 +963,14 @@ impl Windows {
             -6 => w.instance = value,
             -12 => w.menu = value,
             -16 => w.style = value as u32,
-            -20 => w.ex_style = value as u32,
+            -20 => {
+                // Clearing WS_EX_LAYERED drops the layered attributes: the
+                // next layering needs SetLayeredWindowAttributes again (D443).
+                if value as u32 & WS_EX_LAYERED == 0 {
+                    w.layered = None;
+                }
+                w.ex_style = value as u32
+            }
             -21 => w.user_data = value,
             n if n >= 0 => put_extra(&mut w.extra, n as usize, value, width)?,
             _ => return Err(INVALID_INDEX),
@@ -1181,6 +1268,25 @@ pub struct Place {
     pub vis: Option<Region>,
 }
 
+/// What a DC of a window leaves out (GetDCEx's DCX_* choices, D443):
+/// `window` is a window DC, `children` and `siblings` clip them, `parent`
+/// draws in the parent's visible region (DCX_PARENTCLIP).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Clip {
+    pub window: bool,
+    pub children: bool,
+    pub siblings: bool,
+    pub parent: bool,
+}
+
+impl Clip {
+    /// The clipping a window's styles give its DCs (GetDC, GetWindowDC,
+    /// BeginPaint): WS_CLIPCHILDREN and WS_CLIPSIBLINGS.
+    pub fn of_style(style: u32, window: bool) -> Clip {
+        Clip { window, children: style & WS_CLIPCHILDREN != 0, siblings: style & WS_CLIPSIBLINGS != 0, parent: false }
+    }
+}
+
 fn grect(r: display::Rect) -> Rect {
     Rect::new(r.left, r.top, r.right, r.bottom)
 }
@@ -1289,16 +1395,17 @@ impl Windows {
     /// its visible children under WS_CLIPCHILDREN.
     pub fn dc_place(&self, hwnd: u64) -> Result<Place> {
         let w = self.get(hwnd)?;
-        let (root, ox, oy) = self.client_in_root(hwnd)?;
-        let clip_children = w.style & WS_CLIPCHILDREN != 0 && w.children.iter().any(|k| self.shown(*k));
-        if w.parent == 0 && !clip_children && w.geo.native_inset() == (0, 0) && !w.geo.own_frame {
+        let clip = Clip::of_style(w.style, false);
+        if w.parent == 0
+            && !(clip.children && w.children.iter().any(|k| self.shown(*k)))
+            && w.geo.native_inset() == (0, 0)
+            && !w.geo.own_frame
+            && w.region.is_none()
+        {
+            let (root, ox, oy) = self.client_in_root(hwnd)?;
             return Ok(Place { root, origin: (ox, oy), vis: None });
         }
-        // In root client coordinates first.
-        let size = w.geo.client;
-        let vis = Region::from_rect(Rect::new(ox, oy, ox + size.width(), oy + size.height()));
-        let vis = self.clipped(hwnd, vis, clip_children)?;
-        Ok(Place { root, origin: (ox, oy), vis: Some(vis.offset(-ox, -oy)) })
+        self.place_ex(hwnd, clip)
     }
 
     /// Where a child's window DC (GetWindowDC) draws (D395): its whole
@@ -1307,18 +1414,81 @@ impl Windows {
     /// top-left.
     pub fn window_dc_place(&self, hwnd: u64) -> Result<Place> {
         let w = self.get(hwnd)?;
-        let (root, r) = self.rect_in_root(hwnd)?;
-        let clip_children = w.style & WS_CLIPCHILDREN != 0 && w.children.iter().any(|k| self.shown(*k));
-        let vis = self.clipped(hwnd, Region::from_rect(grect(r)), clip_children)?;
-        Ok(Place { root, origin: (r.left, r.top), vis: Some(vis.offset(-r.left, -r.top)) })
+        self.place_ex(hwnd, Clip::of_style(w.style, true))
     }
 
-    /// `vis` (root client coordinates) within every ancestor's client, less
-    /// the visible siblings above that WS_CLIPSIBLINGS names, less the
-    /// visible children under `clip_children`.
-    fn clipped(&self, hwnd: u64, vis: Region, clip_children: bool) -> Result<Region> {
+    /// Where a DC of `hwnd` draws under GetDCEx's clipping choices (M9
+    /// Task 46, D443): its client (or with `clip.window` its window
+    /// rectangle) within its ancestors' clients and window regions and its
+    /// own region, less the siblings above it (`clip.siblings`) and its
+    /// children (`clip.children`) where they show; with `clip.parent` the
+    /// parent's visible region instead of its own rectangle. The origin is
+    /// the client's (or the window's) top-left. Siblings and children cover
+    /// what their window regions hold, and a layered window that shows
+    /// nothing covers nothing and draws nothing (D443).
+    pub fn place_ex(&self, hwnd: u64, clip: Clip) -> Result<Place> {
+        let w = self.get(hwnd)?;
+        let (root, r) = self.rect_in_root(hwnd)?;
+        let (_, cx, cy) = self.client_in_root(hwnd)?;
+        let origin = if clip.window { (r.left, r.top) } else { (cx, cy) };
+        let parent_clip = clip.parent && w.parent != 0;
+        let vis = if parent_clip {
+            // The parent's visible region (its client within its own
+            // ancestors), its own WS_CLIPCHILDREN ignored (Learn, GetDCEx).
+            let p = self.get(w.parent)?;
+            let (_, px, py) = self.client_in_root(w.parent)?;
+            let pc = p.geo.client;
+            let pvis = Region::from_rect(Rect::new(px, py, px + pc.width(), py + pc.height()));
+            let pclip = Clip { siblings: p.style & WS_CLIPSIBLINGS != 0, ..Clip::default() };
+            self.clipped(w.parent, pvis, pclip, true)?
+        } else if clip.window {
+            Region::from_rect(grect(r))
+        } else {
+            let size = w.geo.client;
+            Region::from_rect(Rect::new(cx, cy, cx + size.width(), cy + size.height()))
+        };
+        let vis = if parent_clip {
+            // Its siblings and children still go when the flags ask.
+            self.clipped_own(hwnd, vis, clip)?
+        } else {
+            self.clipped(hwnd, vis, clip, true)?
+        };
+        Ok(Place { root, origin, vis: Some(vis.offset(-origin.0, -origin.1)) })
+    }
+
+    /// The part of the root frame window `hwnd` covers for the windows
+    /// beneath it: its window rectangle within its window region; nothing
+    /// for a layered window that shows nothing (D443).
+    fn covered(&self, hwnd: u64) -> Result<Region> {
+        let w = self.get(hwnd)?;
+        if w.layered_hidden() {
+            return Ok(Region::new());
+        }
+        let (_, r) = self.rect_in_root(hwnd)?;
+        let area = Region::from_rect(grect(r));
+        Ok(match &w.region {
+            Some((rgn, _)) => area.intersect(&rgn.offset(r.left, r.top)),
+            None => area,
+        })
+    }
+
+    /// `vis` (root client coordinates) within every ancestor's client and
+    /// window region, less the visible siblings above that WS_CLIPSIBLINGS
+    /// names (`clip.siblings` for `hwnd` itself), less the visible children
+    /// under `clip.children`; with `own`, within `hwnd`'s own window
+    /// region, and nothing for a layered child that shows nothing (D443).
+    fn clipped(&self, hwnd: u64, vis: Region, clip: Clip, own: bool) -> Result<Region> {
         let w = self.get(hwnd)?;
         let mut vis = vis;
+        if own {
+            if w.parent != 0 && w.layered_hidden() {
+                return Ok(Region::new());
+            }
+            if let Some((rgn, _)) = &w.region {
+                let (_, r) = self.rect_in_root(hwnd)?;
+                vis = vis.intersect(&rgn.offset(r.left, r.top));
+            }
+        }
         let mut node = hwnd;
         for _ in 0..1024 {
             let n = self.get(node)?;
@@ -1329,25 +1499,99 @@ impl Windows {
             let (_, px, py) = self.client_in_root(n.parent)?;
             let pc = p.geo.client;
             vis = vis.intersect_rect(Rect::new(px, py, px + pc.width(), py + pc.height()));
-            if n.style & WS_CLIPSIBLINGS != 0 {
+            if let Some((rgn, _)) = &p.region {
+                let (_, r) = self.rect_in_root(n.parent)?;
+                vis = vis.intersect(&rgn.offset(r.left, r.top));
+            }
+            if p.parent != 0 && p.layered_hidden() {
+                return Ok(Region::new());
+            }
+            let siblings = if node == hwnd { clip.siblings } else { n.style & WS_CLIPSIBLINGS != 0 };
+            if siblings {
                 for &sib in p.children.iter().take_while(|k| **k != node) {
                     if self.shown(sib) {
-                        let (_, r) = self.rect_in_root(sib)?;
-                        vis = vis.subtract(&Region::from_rect(grect(r)));
+                        vis = vis.subtract(&self.covered(sib)?);
                     }
                 }
             }
             node = n.parent;
         }
-        if clip_children {
+        if clip.children {
             for &k in &w.children {
                 if self.shown(k) {
-                    let (_, r) = self.rect_in_root(k)?;
-                    vis = vis.subtract(&Region::from_rect(grect(r)));
+                    vis = vis.subtract(&self.covered(k)?);
                 }
             }
         }
         Ok(vis)
+    }
+
+    /// `vis` less `hwnd`'s siblings above it and its children as `clip`
+    /// asks (DCX_PARENTCLIP's area, already the parent's visible region).
+    fn clipped_own(&self, hwnd: u64, vis: Region, clip: Clip) -> Result<Region> {
+        let w = self.get(hwnd)?;
+        let mut vis = vis;
+        if w.layered_hidden() {
+            return Ok(Region::new());
+        }
+        if clip.siblings && w.parent != 0 {
+            for &sib in self.get(w.parent)?.children.iter().take_while(|k| **k != hwnd) {
+                if self.shown(sib) {
+                    vis = vis.subtract(&self.covered(sib)?);
+                }
+            }
+        }
+        if clip.children {
+            for &k in &w.children {
+                if self.shown(k) {
+                    vis = vis.subtract(&self.covered(k)?);
+                }
+            }
+        }
+        Ok(vis)
+    }
+
+    /// Whether window `hwnd` takes the mouse at screen point (x, y) of its
+    /// view (D443): see [`Self::takes_point`].
+    pub fn hit_shape(&self, hwnd: u64, x: i32, y: i32, keyed: &dyn Fn(u64, i32, i32, u32) -> bool) -> Result<bool> {
+        let r = self.screen_rect(hwnd)?;
+        self.takes_point(hwnd, x - r.left, y - r.top, keyed)
+    }
+
+    /// Whether window `hwnd` takes the mouse at (x, y) of its window
+    /// rectangle (D443): inside the rectangle and its window region, not a
+    /// layered window the mouse passes through, and not a colour-keyed
+    /// pixel (`keyed` answers whether the pixel at (x, y) of top-level
+    /// frame `root` is colour key `key`). Learn, "Layered Windows": the
+    /// colour-keyed and alpha-0 areas "let the mouse messages through".
+    pub fn takes_point(&self, hwnd: u64, x: i32, y: i32, keyed: &dyn Fn(u64, i32, i32, u32) -> bool) -> Result<bool> {
+        let w = self.get(hwnd)?;
+        if x < 0 || y < 0 || x >= w.geo.rect.width() || y >= w.geo.rect.height() {
+            return Ok(false);
+        }
+        if !w.in_region(x, y) || w.mouse_through() {
+            return Ok(false);
+        }
+        if let Some(l) = w.layered.filter(|l| l.flags & LWA_COLORKEY != 0 && w.ex_style & WS_EX_LAYERED != 0) {
+            let c = w.geo.client;
+            let (root, ox, oy) = self.client_in_root(hwnd)?;
+            let (cx, cy) = (x - c.left, y - c.top);
+            if cx >= 0 && cy >= 0 && cx < c.width() && cy < c.height() && keyed(root, ox + cx, oy + cy, l.key) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The part of its parent's client that child `hwnd` covers (D443),
+    /// in the parent's client coordinates.
+    pub fn covered_in_parent(&self, hwnd: u64) -> Option<(u64, Region)> {
+        let w = self.get(hwnd).ok()?;
+        if w.parent == 0 || !self.shown(hwnd) {
+            return None;
+        }
+        let (_, px, py) = self.client_in_root(w.parent).ok()?;
+        Some((w.parent, self.covered(hwnd).ok()?.offset(-px, -py)))
     }
 
     fn shown(&self, hwnd: u64) -> bool {
@@ -1730,6 +1974,65 @@ mod tests {
         assert_eq!(s.get(top).unwrap().children, vec![c2]);
         s.release(c2).unwrap();
         assert!(s.get(top).unwrap().children.is_empty());
+    }
+
+    /// D443: GetDCEx's clipping choices, window regions, layered children
+    /// and the hit test through them.
+    #[test]
+    fn regions_and_layering_clip_and_hit_test() {
+        let mut s = Windows::default();
+        let a = s.register(class()).unwrap();
+        let top = s.reserve(a, CTX, WS_CLIPCHILDREN, 0, 0, 200, 100).unwrap();
+        let c1 = s.reserve(a, CTX, WS_CHILD, 0, 101, 50, 40).unwrap();
+        let c2 = s.reserve(a, CTX, WS_CHILD, 0, 102, 50, 40).unwrap();
+        s.link_child(top, c1).unwrap();
+        s.link_child(top, c2).unwrap();
+        let r = |x, y, w, h| display::Rect::sized(x, y, w, h);
+        let geo = |s: &mut Windows, h: u64, rect: display::Rect, client: display::Rect| {
+            let w = s.get_mut(h).unwrap();
+            w.geo.rect = rect;
+            w.geo.client = client;
+            w.visible = true;
+        };
+        geo(&mut s, top, r(0, 0, 200, 100), r(0, 0, 200, 100));
+        geo(&mut s, c1, r(10, 10, 50, 40), r(0, 0, 50, 40));
+        geo(&mut s, c2, r(40, 20, 50, 40), r(0, 0, 50, 40));
+        // DCX_CLIPSIBLINGS for C2 alone; DCX_PARENTCLIP reaches the parent.
+        let plain = Clip::default();
+        assert!(s.place_ex(c2, plain).unwrap().vis.unwrap().contains(5, 5), "over C1");
+        let sib = Clip { siblings: true, ..plain };
+        assert!(!s.place_ex(c2, sib).unwrap().vis.unwrap().contains(5, 5), "not under C1");
+        let pc = s.place_ex(c2, Clip { parent: true, ..plain }).unwrap();
+        assert_eq!(pc.origin, (40, 20));
+        assert!(pc.vis.unwrap().contains(-30, -15), "the parent's area");
+        // C1's region (window coordinates) clips its DC, and only it covers
+        // the parent's WS_CLIPCHILDREN DC and takes the mouse.
+        s.get_mut(c1).unwrap().region = Some((Region::from_rect(Rect::new(0, 0, 20, 20)), 7));
+        let v = s.dc_place(c1).unwrap().vis.unwrap();
+        assert!(v.contains(5, 5) && !v.contains(30, 30));
+        let pv = s.dc_place(top).unwrap().vis.unwrap();
+        assert!(!pv.contains(15, 15) && pv.contains(45, 15) && !pv.contains(45, 25), "C1's region, then C2");
+        let never = |_: u64, _: i32, _: i32, _: u32| false;
+        assert_eq!(s.takes_point(c1, 5, 5, &never), Ok(true));
+        assert_eq!(s.takes_point(c1, 30, 30, &never), Ok(false));
+        assert_eq!(s.covered_in_parent(c1).map(|(p, r)| (p, r.bounds())), Some((top, Rect::new(10, 10, 30, 30))));
+        // A layered child: nothing until its attributes, nothing at alpha 0;
+        // a colour key lets the mouse through its keyed pixels.
+        s.get_mut(c2).unwrap().ex_style |= WS_EX_LAYERED;
+        assert!(s.dc_place(c2).unwrap().vis.unwrap().is_empty());
+        assert!(s.dc_place(top).unwrap().vis.unwrap().contains(45, 45), "C2 covers nothing");
+        assert_eq!(s.takes_point(c2, 5, 5, &never), Ok(false));
+        s.get_mut(c2).unwrap().layered = Some(Layered { key: 0x030201, alpha: 255, flags: LWA_COLORKEY });
+        assert!(!s.dc_place(c2).unwrap().vis.unwrap().is_empty());
+        let keyed = |root: u64, x: i32, y: i32, key: u32| root == top && x < 50 && y >= 0 && key == 0x030201;
+        assert_eq!(s.takes_point(c2, 5, 5, &keyed), Ok(false), "frame x 45 is keyed");
+        assert_eq!(s.takes_point(c2, 15, 5, &keyed), Ok(true), "frame x 55 is not");
+        s.get_mut(c2).unwrap().layered = Some(Layered { key: 0, alpha: 0, flags: LWA_ALPHA });
+        assert!(s.get(c2).unwrap().mouse_through());
+        // Clearing WS_EX_LAYERED drops the attributes.
+        let ex = s.get(c2).unwrap().ex_style & !WS_EX_LAYERED;
+        s.set_long(c2, CTX, -20, u64::from(ex), 4).unwrap();
+        assert_eq!(s.get(c2).unwrap().layered, None);
     }
 
     /// D366, run r3 prop-*: names, atoms, replacement, errors.

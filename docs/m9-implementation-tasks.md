@@ -3153,6 +3153,27 @@ architecture check fails; version.dll and dbghelp's ImageNtHeader are
 missing); without them its main window is shown, and the next calls are
 ComboBoxEx32, the application-restart functions and PathMatchSpecW. Left:
 a native run behind `hooks`.
+Then layered windows, window regions, GetDCEx and the message filter
+(D443): SetLayeredWindowAttributes, GetDCEx, InvalidateRgn, SetWindowRgn
+and ChangeWindowMessageFilterEx, POST rows no task owned that Notepad++,
+SumatraPDF and SDL2 import, with GetLayeredWindowAttributes, ValidateRgn,
+GetWindowRgn and GetWindowRgnBox, which fall out (rule `t46-shape`).
+GetDC and GetWindowDC become GetDCEx calls with the styles' clipping
+(CS_PARENTDC now honoured); DCX_INTERSECTRGN's screen region is deleted at
+ReleaseDC; DCX_NORESETATTRS keeps a cache DC's attributes. Window regions
+clip every DC of the window and its descendants and the hit test
+(WindowFromPoint and user32's mouse test). A layered window is not shown
+until its attributes; a top-level window's alpha is its SDL window's
+opacity (wp_alpha_modifier_v1); a window created with WS_EX_LAYERED gets
+an SDL window with an alpha channel, so its colour key and region reach
+the compositor as buffer alpha. Restriction rows `layered-alpha`,
+`shape-opaque-window`, `shape-input` and `region-frame` (amends D376); a
+layered child's colour key or partial alpha is drawn opaque (`limit
+layered-child`). ChangeWindowMessageFilterEx keeps the per-window list and
+answers ExtStatus; nothing is filtered without integrity levels. Amends
+D336, D337, D366, D376, D401, D430. Case `m9_shape` (self-checking).
+RegisterDeviceNotificationW (SDL2) has no M9 owner; Task 29 is the
+nearest. Left: a native run behind `m9_shape`; UpdateLayeredWindow.
 
 ### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
 

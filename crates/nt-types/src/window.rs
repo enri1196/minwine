@@ -62,7 +62,11 @@ pub const QUEUE: u32 = 33;
 
 /// `[hwnd, RECT*]`: GetClientRect.
 pub const CLIENT_RECT: u32 = 34;
-/// `[hwnd, whole]`: GetDC (0) or GetWindowDC (1); hwnd 0 is the screen.
+/// `[hwnd, DCX_* flags, hrgnClip, use_style]`: GetDCEx (M9 Task 46,
+/// D443); GetDC and GetWindowDC pass `use_style` 1 (the clipping follows the
+/// window's styles and CS_PARENTDC) with flags 0 or DCX_WINDOW (1). hwnd 0
+/// is the screen. The host owns hrgnClip under DCX_INTERSECTRGN or
+/// DCX_EXCLUDERGN and deletes it at ReleaseDC.
 pub const GET_DC: u32 = 35;
 /// `[hwnd, hdc]`: ReleaseDC.
 pub const RELEASE_DC: u32 = 36;
@@ -74,7 +78,8 @@ pub const BEGIN_PAINT: u32 = 37;
 /// `[hwnd, PAINTSTRUCT*]`: EndPaint.
 pub const END_PAINT: u32 = 38;
 /// `[hwnd, RECT* or 0, HRGN or 0, RDW_* flags]`: InvalidateRect,
-/// ValidateRect and RedrawWindow's region part.
+/// InvalidateRgn, ValidateRect, ValidateRgn and RedrawWindow's region part
+/// (an HRGN that is no region is ERROR_INVALID_HANDLE, D443).
 pub const INVALIDATE: u32 = 39;
 /// `[hwnd, RECT* or 0]`: GetUpdateRect (the erase is [`ERASE_NOW`]).
 pub const UPDATE_RECT: u32 = 40;
@@ -276,7 +281,40 @@ pub const POWER: u32 = 108;
 pub const GDI_DC: u32 = 109;
 /// `[selector, ...]`: window hooks ([`hook`] selectors, M9 Task 46, D442).
 pub const HOOK: u32 = 110;
-pub const LAST: u32 = HOOK;
+/// `[selector, hwnd, ...]`: layered windows, window regions and message
+/// filters ([`shape`] selectors, M9 Task 46, D443).
+pub const SHAPE: u32 = 111;
+pub const LAST: u32 = SHAPE;
+
+/// A RELATION CHILD_FROM_POINT flag of user32's own, above the u32 CWP_*
+/// flags: the mouse hit test, which window regions and layered windows'
+/// transparency take part in (D443).
+pub const CWP_HITTEST: u64 = 1 << 32;
+
+/// [`SHAPE`] selectors (D443).
+pub mod shape {
+    /// `[hwnd, crKey, bAlpha, dwFlags]`: SetLayeredWindowAttributes.
+    pub const LAYERED_SET: u64 = 0;
+    /// `[hwnd, out*]`: GetLayeredWindowAttributes: the key, alpha and flags
+    /// as three u32 into `out`.
+    pub const LAYERED_GET: u64 = 1;
+    /// `[hwnd, hrgn, redraw]`: SetWindowRgn's host part: the region becomes
+    /// the system's, and with `redraw` a visible window and the part of its
+    /// parent it uncovers are invalidated (the WM_WINDOWPOSCHANGING and
+    /// WM_WINDOWPOSCHANGED are user32's).
+    pub const RGN_SET: u64 = 2;
+    /// `[hwnd, hrgn]`: GetWindowRgn: the region type, the window region
+    /// copied into `hrgn`.
+    pub const RGN_GET: u64 = 3;
+    /// `[hwnd, RECT*]`: GetWindowRgnBox: the region type and its bounds.
+    pub const RGN_BOX: u64 = 4;
+    /// `[hwnd, x, y]`: whether window `hwnd` takes the mouse at screen point
+    /// (x, y): its window region, a layered window's transparency.
+    pub const HIT: u64 = 5;
+    /// `[hwnd, message, action, CHANGEFILTERSTRUCT* or 0]`:
+    /// ChangeWindowMessageFilterEx.
+    pub const MSG_FILTER: u64 = 6;
+}
 
 /// [`HOOK`] selectors (D442). A chain record is eight slots: the hook
 /// procedure, its HHOOK, the installing thread, its install sequence, 1 for

@@ -1807,11 +1807,11 @@ it does not import gdi32.
 | op | operation | argument slots |
 |---:|---|---|
 | 34 | GetClientRect | HWND, RECT out |
-| 35 | GetDC, GetWindowDC | HWND (0: the screen), 1 for GetWindowDC |
+| 35 | GetDCEx, GetDC, GetWindowDC | HWND (0: the screen), DCX_* flags (GetWindowDC: DCX_WINDOW, 1), hrgnClip, 1 for GetDC and GetWindowDC (clipping from the styles, D443) |
 | 36 | ReleaseDC | HWND, HDC |
 | 37 | BeginPaint's host part | HWND, PAINTSTRUCT out (72 bytes), record (HWND slot: WM_NCPAINT due; MESSAGE: WM_ERASEBKGND due; EXTRA: fErase without a message) |
 | 38 | EndPaint | HWND, PAINTSTRUCT |
-| 39 | invalidate or validate | HWND (0: every window), RECT or 0, HRGN or 0, RDW_* flags |
+| 39 | invalidate or validate | HWND (0: every window), RECT or 0, HRGN or 0 (no region: ERROR_INVALID_HANDLE, D443), RDW_* flags |
 | 40 | GetUpdateRect | HWND, RECT out or 0 |
 | 41 | GetUpdateRgn | HWND, HRGN |
 | 42 | a pending WM_NCPAINT and erase | HWND, record (HWND slot: WM_NCPAINT; PROC: a DC on the update region for WM_ERASEBKGND, or 0) |
@@ -2918,3 +2918,54 @@ The retrieval steps change as follows (operations 8 and 9):
 user32 exports SetWindowsHookExW, UnhookWindowsHookEx, CallNextHookEx and
 NotifyWinEvent; it calls the hook procedures under the kernel-callback
 guard (D329).
+
+## M9 layered windows, window regions and GetDCEx (D443)
+
+M9 Task 46 widens operation **35** (GET_DC) to `[hwnd, flags, hrgnClip,
+use_style]`: GetDCEx passes its DCX_* flags and region with `use_style`
+0; GetDC passes `[hwnd, 0, 0, 1]` and GetWindowDC `[hwnd, DCX_WINDOW, 0,
+1]`, whose clipping follows WS_CLIPCHILDREN, WS_CLIPSIBLINGS and the
+class's CS_PARENTDC. Under DCX_INTERSECTRGN or DCX_EXCLUDERGN the host
+owns hrgnClip (screen coordinates) once the call succeeds and deletes it
+at ReleaseDC. Operation 39 (invalidate) answers ERROR_INVALID_HANDLE for
+an HRGN that is no region. Operation 95 (RELATION) CHILD_FROM_POINT takes
+`nt_types::window::CWP_HITTEST` (bit 32) above the CWP_* flags: user32's
+mouse hit test, which window regions and layered transparency take part
+in.
+
+It appends operation **111** (`nt_types::window::SHAPE`, `[selector,
+hwnd, ...]`, selectors in `nt_types::window::shape`):
+
+- 0 LAYERED_SET `[hwnd, crKey, bAlpha, dwFlags]`: SetLayeredWindowAttributes;
+  1, or 0 with ERROR_INVALID_PARAMETER (87) for unknown flags or a window
+  without WS_EX_LAYERED.
+- 1 LAYERED_GET `[hwnd, out*]`: the key, alpha and flags as three u32; 0
+  with ERROR_INVALID_PARAMETER before SetLayeredWindowAttributes.
+- 2 RGN_SET `[hwnd, hrgn, redraw]`: SetWindowRgn's host part; the region
+  (window coordinates) becomes the host's, the handle deleted when another
+  replaces it or the window goes; with `redraw` a visible window and what
+  it uncovers of its parent are invalidated. An hrgn that is no region is
+  ERROR_INVALID_HANDLE (6). user32 then sends the position messages with
+  SetWindowPos(SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE |
+  SWP_FRAMECHANGED, and SWP_NOREDRAW without `redraw`).
+- 3 RGN_GET `[hwnd, hrgn]`: GetWindowRgn; the region type, ERROR (0)
+  without a window region. 4 RGN_BOX `[hwnd, RECT*]`: GetWindowRgnBox.
+- 5 HIT `[hwnd, x, y]`: 1 when the window takes the mouse at screen point
+  (x, y): inside its window region, not a layered window the mouse passes
+  through (WS_EX_TRANSPARENT, no attributes yet, alpha 0), not a
+  colour-keyed pixel.
+- 6 MSG_FILTER `[hwnd, message, action, CHANGEFILTERSTRUCT* or 0]`:
+  ChangeWindowMessageFilterEx; ExtStatus written at offset 4; a cbSize
+  other than 8 or an action above 2 is ERROR_INVALID_PARAMETER.
+
+The platform's `video::Command::Create` gains `transparent`
+(SDL_WINDOW_TRANSPARENT, for a window created with WS_EX_LAYERED) and a
+new `Opacity { id, alpha }` command (SDL_SetWindowOpacity, which needs
+the compositor's wp_alpha_modifier_v1). A frame's `shape` (colour key,
+window region in frame coordinates, a buffer alpha) makes the owner
+present it as premultiplied ARGB. A WS_EX_LAYERED window's native show
+waits for its first SetLayeredWindowAttributes.
+
+user32 exports GetDCEx, InvalidateRgn, ValidateRgn, SetWindowRgn,
+GetWindowRgn, GetWindowRgnBox, SetLayeredWindowAttributes,
+GetLayeredWindowAttributes and ChangeWindowMessageFilterEx.

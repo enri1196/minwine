@@ -483,6 +483,12 @@ struct Native {
 impl<H: Host> Runtime<H> {
     /// One SDL command; false without a platform or on its failure.
     pub(crate) fn video(&self, command: Video) -> bool {
+        // A layered window's show waits for its attributes (D443).
+        if let Video::Show { id, visible, activate } = &command
+            && self.hold_show(*id, *visible, *activate)
+        {
+            return true;
+        }
         // A render wait of the main thread on this thread ends (D368).
         crate::clipboard::abandon_render_wait(self.tid());
         let Some(c) = self.platform.get() else { return false };

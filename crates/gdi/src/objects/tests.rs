@@ -109,6 +109,29 @@ fn window_dcs_belong_to_their_thread_and_go_with_the_window() {
     assert_eq!(g.pat_blt(s, &m, &NoFrames, 0, 0, 1, 1, rop::BLACKNESS), Err(err::NOT_SUPPORTED));
 }
 
+/// D443: GetDCEx's DCX_NORESETATTRS keeps a released DC's attributes for
+/// its next GetDC; the region the system owns goes at ReleaseDC.
+#[test]
+fn getdcex_keeps_attributes_and_deletes_its_region() {
+    let mut g = Gdi::new();
+    let w = 0x4d57_0000_0001_0001;
+    let d = g.window_dc(w, None, false, TID).unwrap();
+    g.dc_mut(d).unwrap().text_color = 0x030201;
+    g.release_dc(d, TID).unwrap();
+    let again = g.window_dc(w, None, false, TID).unwrap();
+    assert_eq!((again, g.dc(again).unwrap().text_color), (d, 0), "reset");
+    g.set_dc_extras(again, true, 0);
+    g.dc_mut(again).unwrap().text_color = 0x030201;
+    g.release_dc(again, TID).unwrap();
+    let kept = g.window_dc(w, None, false, TID).unwrap();
+    assert_eq!((kept, g.dc(kept).unwrap().text_color), (d, 0x030201), "kept");
+    let r = g.create_rect_rgn(0, 0, 4, 4).unwrap();
+    g.set_dc_extras(kept, false, r);
+    assert!(g.region(r).is_some());
+    g.release_dc(kept, TID).unwrap();
+    assert!(g.region(r).is_none(), "deleted at ReleaseDC");
+}
+
 #[test]
 fn a_dib_section_on_a_bad_pointer_is_an_error_not_a_crash() {
     let mut g = Gdi::new();

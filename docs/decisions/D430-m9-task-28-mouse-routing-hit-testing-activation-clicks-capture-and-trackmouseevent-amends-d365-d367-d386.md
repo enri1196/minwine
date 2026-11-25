@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-24
 - **Milestone:** M9
-- **Amended by:** D442
+- **Amended by:** D442, D443
 - **Superseded by:** —
 
 **Decision.** A pointer record (D429) is completed by the thread that

@@ -19,6 +19,7 @@ CallWindowProcW
 ChangeClipboardChain
 ChangeDisplaySettingsExW
 ChangeDisplaySettingsW
+ChangeWindowMessageFilterEx
 CharLowerBuffW
 CharLowerW
 CharToOemA
@@ -140,6 +141,7 @@ GetComboBoxInfo
 GetCursor
 GetCursorPos
 GetDC
+GetDCEx
 GetDesktopWindow
 GetDialogBaseUnits
 GetDlgCtrlID
@@ -164,6 +166,7 @@ GetKeyboardLayoutNameW
 GetKeyboardState
 GetKeyboardType
 GetLastActivePopup
+GetLayeredWindowAttributes
 GetListBoxInfo
 GetMenu
 GetMenuBarInfo
@@ -213,6 +216,8 @@ GetWindowLongPtrW
 GetWindowLongW
 GetWindowPlacement
 GetWindowRect
+GetWindowRgn
+GetWindowRgnBox
 GetWindowTextA
 GetWindowTextLengthA
 GetWindowTextLengthW
@@ -227,6 +232,7 @@ InsertMenuItemW
 InsertMenuW
 IntersectRect
 InvalidateRect
+InvalidateRgn
 IsCharAlphaNumericW
 IsCharAlphaW
 IsCharLowerW
@@ -348,6 +354,7 @@ SetDoubleClickTime
 SetFocus
 SetForegroundWindow
 SetKeyboardState
+SetLayeredWindowAttributes
 SetMenu
 SetMenuDefaultItem
 SetMenuInfo
@@ -372,6 +379,7 @@ SetWindowLongPtrW
 SetWindowLongW
 SetWindowPlacement
 SetWindowPos
+SetWindowRgn
 SetWindowTextA
 SetWindowTextW
 SetWindowsHookExW
@@ -400,6 +408,7 @@ UnregisterClassA
 UnregisterClassW
 UpdateWindow
 ValidateRect
+ValidateRgn
 VkKeyScanA
 VkKeyScanExW
 VkKeyScanW

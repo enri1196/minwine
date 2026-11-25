@@ -26,6 +26,7 @@ mod props;
 mod ptr;
 mod rect;
 mod scroll;
+mod shape;
 mod state;
 mod text;
 
@@ -1235,15 +1236,28 @@ pub extern "system" fn GetClientRect(hwnd: u64, rect: u64) -> u32 {
     call(op::CLIENT_RECT, &[hwnd, rect]) as u32
 }
 
+/// GetDC: GetDCEx's client DC with the clipping the window's styles and
+/// its class's CS_PARENTDC give (M9 Task 46, D443).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDC(hwnd: u64) -> u64 {
-    call(op::GET_DC, &[hwnd, 0])
+    call(op::GET_DC, &[hwnd, 0, 0, 1])
 }
 
+/// GetWindowDC: GetDCEx's window DC (DCX_WINDOW) with the styles' clipping.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetWindowDC(hwnd: u64) -> u64 {
-    call(op::GET_DC, &[hwnd, 1])
+    call(op::GET_DC, &[hwnd, DCX_WINDOW, 0, 1])
 }
+
+/// GetDCEx (D443): the DCX_* flags choose the DC and its clipping; under
+/// DCX_INTERSECTRGN or DCX_EXCLUDERGN the system owns `hrgn` once the call
+/// succeeds and deletes it when the DC is released.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDCEx(hwnd: u64, hrgn: u64, flags: u32) -> u64 {
+    call(op::GET_DC, &[hwnd, u64::from(flags), hrgn, 0])
+}
+
+const DCX_WINDOW: u64 = 0x1;
 
 #[unsafe(no_mangle)]
 pub extern "system" fn ReleaseDC(hwnd: u64, hdc: u64) -> i32 {
@@ -1298,6 +1312,27 @@ pub extern "system" fn InvalidateRect(hwnd: u64, rect: u64, erase: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn ValidateRect(hwnd: u64, rect: u64) -> u32 {
     call(op::INVALIDATE, &[hwnd, rect, 0, u64::from(RDW_VALIDATE)]) as u32
+}
+
+/// InvalidateRgn (M9 Task 46, D443): `hrgn` in client coordinates joins
+/// the update region (NULL: the whole client), children as InvalidateRect
+/// takes them; the answer is always nonzero (Learn), an error is only the
+/// last error.
+#[unsafe(no_mangle)]
+pub extern "system" fn InvalidateRgn(hwnd: u64, hrgn: u64, erase: u32) -> u32 {
+    let flags = RDW_INVALIDATE | if erase != 0 { RDW_ERASE } else { 0 };
+    let (_, e) = call_e(op::INVALIDATE, &[hwnd, 0, hrgn, u64::from(flags)]);
+    if e != 0 {
+        ptr::set_last_error(e);
+    }
+    1
+}
+
+/// ValidateRgn (D443): `hrgn` in client coordinates leaves the update
+/// region (NULL: all of it).
+#[unsafe(no_mangle)]
+pub extern "system" fn ValidateRgn(hwnd: u64, hrgn: u64) -> u32 {
+    call(op::INVALIDATE, &[hwnd, 0, hrgn, u64::from(RDW_VALIDATE)]) as u32
 }
 
 /// UpdateWindow sends WM_PAINT now if the update region is not empty.

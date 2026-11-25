@@ -18314,7 +18314,7 @@ user32.dll	ChangeDisplaySettingsW	later	M9	partial	T25	M9	dpi-monitors-resize	dp
 user32.dll	ChangeMenuA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ChangeMenuW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ChangeWindowMessageFilter	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	ChangeWindowMessageFilterEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	ChangeWindowMessageFilterEx	later	M9	partial	T46	M9	target-blockers	t46-shape
 user32.dll	CharLowerA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CharLowerBuffA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CharLowerBuffW	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18591,7 +18591,7 @@ user32.dll	GetCursorFrameInfo	later	later	missing	POST	post-M9	tier-default-post
 user32.dll	GetCursorInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetCursorPos	later	later	partial	T28	M9-bounded	mouse-cursor-raw-input	mouse-raw
 user32.dll	GetDC	later	M9	partial	T24	M9	paint-lifecycle	paint-user32
-user32.dll	GetDCEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetDCEx	later	M9	partial	T46	M9	target-blockers	t46-shape
 user32.dll	GetDesktopID	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetDesktopWindow	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	GetDialogBaseUnits	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18637,7 +18637,7 @@ user32.dll	GetKeyboardState	later	later	tested	T27	M9-bounded	keyboard-unicode	k
 user32.dll	GetKeyboardType	later	later	implemented	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	GetLastActivePopup	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetLastInputInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetLayeredWindowAttributes	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetLayeredWindowAttributes	later	M9	tested	T46	M9	target-blockers	t46-shape
 user32.dll	GetListBoxInfo	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMagnificationDesktopColorEffect	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetMagnificationDesktopMagnification	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18758,8 +18758,8 @@ user32.dll	GetWindowModuleFileNameA	later	later	missing	POST	post-M9	tier-defaul
 user32.dll	GetWindowModuleFileNameW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetWindowPlacement	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	GetWindowRect	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
-user32.dll	GetWindowRgn	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	GetWindowRgnBox	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	GetWindowRgn	later	M9	tested	T46	M9	target-blockers	t46-shape
+user32.dll	GetWindowRgnBox	later	M9	tested	T46	M9	target-blockers	t46-shape
 user32.dll	GetWindowRgnEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetWindowTextA	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	GetWindowTextLengthA	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18803,7 +18803,7 @@ user32.dll	InternalGetWindowIcon	later	later	missing	POST	post-M9	tier-default-p
 user32.dll	InternalGetWindowText	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	IntersectRect	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	InvalidateRect	later	M9	partial	T24	M9	paint-lifecycle	paint-user32
-user32.dll	InvalidateRgn	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	InvalidateRgn	later	M9	tested	T46	M9	target-blockers	t46-shape
 user32.dll	InvertRect	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	IsCharAlphaA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	IsCharAlphaNumericA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -19074,7 +19074,7 @@ user32.dll	SetImmersiveBackgroundWindow	later	later	missing	POST	post-M9	tier-de
 user32.dll	SetInternalWindowPos	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetKeyboardState	later	later	tested	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	SetLastErrorEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	SetLayeredWindowAttributes	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	SetLayeredWindowAttributes	later	M9	partial	T46	M9	target-blockers	t46-shape
 user32.dll	SetLogonNotifyWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetMagnificationDesktopColorEffect	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetMagnificationDesktopMagnification	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -19136,7 +19136,7 @@ user32.dll	SetWindowLongPtrW	later	M9	partial	T04	M9	window-class-queue-core	win
 user32.dll	SetWindowLongW	later	M9	partial	T04	M9	window-class-queue-core	win-identity
 user32.dll	SetWindowPlacement	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
 user32.dll	SetWindowPos	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-user32
-user32.dll	SetWindowRgn	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	SetWindowRgn	later	M9	partial	T46	M9	target-blockers	t46-shape
 user32.dll	SetWindowRgnEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetWindowStationUser	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetWindowTextA	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -19224,7 +19224,7 @@ user32.dll	UserRegisterWowHandlers	later	later	missing	POST	post-M9	tier-default
 user32.dll	VRipOutput	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	VTagOutput	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ValidateRect	later	M9	partial	T24	M9	paint-lifecycle	paint-user32
-user32.dll	ValidateRgn	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	ValidateRgn	later	M9	tested	T46	M9	target-blockers	t46-shape
 user32.dll	VkKeyScanA	later	later	implemented	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	VkKeyScanExA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	VkKeyScanExW	later	later	tested	T27	M9-bounded	keyboard-unicode	keyboard-user32

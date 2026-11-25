@@ -219,6 +219,8 @@ impl Owner {
     /// owned IDs leave sys. `high_density` asks for a buffer in output
     /// pixels (DPI-aware Windows windows, M9 Task 25, D340); without it the
     /// buffer is in logical units and the compositor scales it.
+    /// `transparent` gives the buffer an alpha channel (a layered window,
+    /// M9 Task 46, D443: SDL_WINDOW_TRANSPARENT, fixed at creation).
     pub fn create_window(
         &mut self,
         id: u64,
@@ -226,6 +228,7 @@ impl Owner {
         width: i32,
         height: i32,
         high_density: bool,
+        transparent: bool,
     ) -> Result<(), String> {
         self.initialize_video()?;
         if self.windows.contains_key(&id) || width <= 0 || height <= 0 {
@@ -235,6 +238,9 @@ impl Owner {
         let mut flags = sdl3_sys::video::SDL_WINDOW_HIDDEN | sdl3_sys::video::SDL_WINDOW_RESIZABLE;
         if high_density {
             flags |= sdl3_sys::video::SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        }
+        if transparent {
+            flags |= sdl3_sys::video::SDL_WINDOW_TRANSPARENT;
         }
         // SAFETY: owner thread, valid title copied synchronously; no guest pointer.
         let p = unsafe { sdl3_sys::video::SDL_CreateWindow(title.as_ptr(), width, height, flags) };
@@ -297,14 +303,29 @@ impl Owner {
             if unsafe { sdl3_sys::video::SDL_HideWindow(p) } { Ok(()) } else { Err(last_error()) }
         }
     }
+    /// Window `id`'s opacity at the compositor, 0.0 to 1.0 (M9 Task 46,
+    /// D443). SDL's Wayland driver applies it with wp_alpha_modifier_v1
+    /// and fails when the compositor lacks that protocol.
+    pub fn set_opacity(&mut self, id: u64, opacity: f32) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current original-main owner.
+        if unsafe { sdl3_sys::video::SDL_SetWindowOpacity(p, opacity.clamp(0.0, 1.0)) } {
+            Ok(())
+        } else {
+            Err(last_error())
+        }
+    }
+
     /// Copy rectangle `r` (left, top, right, bottom) of a frame (`width` x
-    /// `height`, 32 bpp XRGB, top-down) to window `id`'s SDL surface and
+    /// `height`, 32 bpp XRGB, or premultiplied ARGB with `alpha` (a layered
+    /// or shaped window, D443), top-down) to window `id`'s SDL surface and
     /// update that part of the window. The surface is SDL's window
     /// framebuffer, an `opengles2` texture renderer under Wayland (D237);
     /// a surface of another size than the frame gets the frame scaled by
     /// nearest pixels: stretched to it, or with `fit` (a fullscreen window
     /// of an emulated mode, D342) at the largest size that keeps its aspect,
     /// centred on black. A hidden window presents nothing.
+    #[allow(clippy::too_many_arguments)]
     pub fn present(
         &mut self,
         id: u64,
@@ -313,6 +334,7 @@ impl Owner {
         pixels: &[u8],
         r: [i32; 4],
         fit: bool,
+        alpha: bool,
     ) -> Result<(), String> {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
         // SAFETY: live SDL window owned by this token, on its thread.
@@ -342,24 +364,37 @@ impl Owner {
         let r = if fit && (ox, oy) != (0, 0) {
             // The borders are black: present the whole frame each time.
             let all = sdl3_sys::rect::SDL_Rect { x: 0, y: 0, w: dw, h: dh };
-            // SAFETY: valid surface and rectangle; SDL fills it with 0.
-            unsafe { sdl3_sys::surface::SDL_FillSurfaceRect(dst, &all, 0) };
+            // SAFETY: valid surface; opaque black in its format (an alpha
+            // channel's too, D443).
+            let black = unsafe { sdl3_sys::surface::SDL_MapSurfaceRGB(dst, 0, 0, 0) };
+            // SAFETY: valid surface and rectangle.
+            unsafe { sdl3_sys::surface::SDL_FillSurfaceRect(dst, &all, black) };
             [0, 0, width as i32, height as i32]
         } else {
             r
         };
+        let format =
+            if alpha { sdl3_sys::pixels::SDL_PIXELFORMAT_ARGB8888 } else { sdl3_sys::pixels::SDL_PIXELFORMAT_XRGB8888 };
         // SAFETY: `pixels` holds `need` bytes and outlives the surface,
         // which is destroyed below; a blit source is only read.
         let src = unsafe {
             sdl3_sys::surface::SDL_CreateSurfaceFrom(
                 width as i32,
                 height as i32,
-                sdl3_sys::pixels::SDL_PIXELFORMAT_XRGB8888,
+                format,
                 pixels.as_ptr() as *mut std::ffi::c_void,
                 (width * 4) as i32,
             )
         };
         if src.is_null() {
+            return Err(last_error());
+        }
+        // The alpha is copied, not blended over what the surface held.
+        // SAFETY: the surface made above.
+        if alpha && !unsafe { sdl3_sys::surface::SDL_SetSurfaceBlendMode(src, sdl3_sys::blendmode::SDL_BLENDMODE_NONE) }
+        {
+            // SAFETY: the surface made above, no longer used.
+            unsafe { sdl3_sys::surface::SDL_DestroySurface(src) };
             return Err(last_error());
         }
         let (sx, sy) = (f64::from(ww) / f64::from(width.max(1)), f64::from(wh) / f64::from(height.max(1)));

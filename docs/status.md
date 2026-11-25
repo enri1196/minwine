@@ -186,6 +186,19 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   thread, holding the process's own input until they answer (1000 ms).
   Journaling hooks fail as on Windows 11; WH_SHELL and WH_DEBUG are never
   called; no SetWinEventHook.
+- Layered windows, window regions, GetDCEx and InvalidateRgn (M9 Task 46,
+  D443): GetDCEx with every DCX_* flag (GetDC and GetWindowDC go through
+  it; CS_PARENTDC honoured; the DCX_INTERSECTRGN/EXCLUDERGN region deleted
+  at ReleaseDC), InvalidateRgn and ValidateRgn, SetWindowRgn with
+  GetWindowRgn and GetWindowRgnBox (drawing clipped, hit testing through
+  the region), SetLayeredWindowAttributes and GetLayeredWindowAttributes (a
+  layered window shows nothing until its attributes; the alpha reaches the
+  compositor through wp_alpha_modifier_v1; colour keys and region shapes
+  only for windows created with WS_EX_LAYERED; the mouse passes through
+  transparent parts within the process, not to other clients; a layered
+  child's colour key or partial alpha is drawn opaque),
+  ChangeWindowMessageFilterEx (answers per window, filters nothing: no
+  integrity levels). No UpdateLayeredWindow.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

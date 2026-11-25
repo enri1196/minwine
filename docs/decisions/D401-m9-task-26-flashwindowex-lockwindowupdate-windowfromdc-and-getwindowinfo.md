@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-21
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D443
 - **Superseded by:** —
 
 **Context.** D365 put these four in Task 26's scope ("window relations and

@@ -30,6 +30,9 @@ const GA_ROOTOWNER: u64 = 3;
 const CWP_SKIPINVISIBLE: u64 = 1;
 const CWP_SKIPDISABLED: u64 = 2;
 const CWP_SKIPTRANSPARENT: u64 = 4;
+/// minwine's own: the mouse hit test, which window regions and layered
+/// transparency take part in (D443; outside the u32 flags programs pass).
+const CWP_HITTEST: u64 = nt_types::window::CWP_HITTEST;
 const WS_EX_TRANSPARENT: u32 = 0x20;
 
 impl<H: Host> Runtime<H> {
@@ -594,28 +597,39 @@ impl<H: Host> Runtime<H> {
 
     /// WindowFromPoint (D366): the deepest visible window of the process at
     /// a screen point of the caller's view; 0 off the process's windows.
+    /// Window regions and layered windows' transparent parts let the point
+    /// through, as Windows' hit test does (M9 Task 46, D443).
     fn window_from_point(&self, tid: u32, x: i32, y: i32) -> R {
         self.display_ready();
         let ui = lock(&self.windows);
+        let keyed = |root: u64, px: i32, py: i32, key: u32| self.pixel_is(root, px, py, crate::shape::rgb_of(key));
         for h in ui.windows.top_level() {
             let Ok(w) = ui.windows.get(h) else { continue };
             if !w.visible {
                 continue;
             }
             let r = self.rect_for_caller(&ui, tid, h)?;
-            if x >= r.left && x < r.right && y >= r.top && y < r.bottom {
-                return Ok(self.deepest(&ui, h, x - r.left, y - r.top, CWP_SKIPINVISIBLE));
+            if x >= r.left
+                && x < r.right
+                && y >= r.top
+                && y < r.bottom
+                && ui.windows.takes_point(h, x - r.left, y - r.top, &keyed).unwrap_or(true)
+            {
+                return Ok(self.deepest(&ui, h, x - r.left, y - r.top, CWP_SKIPINVISIBLE | CWP_HITTEST));
             }
         }
         Ok(0)
     }
 
     /// The deepest child of `hwnd` at a point relative to `hwnd`'s window
-    /// rectangle (children come with Task 26's child windows).
+    /// rectangle (children come with Task 26's child windows); under
+    /// [`CWP_HITTEST`] a child's window region and layered transparency
+    /// count (D443).
     fn deepest(&self, ui: &Desktop, hwnd: u64, x: i32, y: i32, skip: u64) -> u64 {
         let Ok(w) = ui.windows.get(hwnd) else { return hwnd };
         let c = w.geo.client;
         let (cx, cy) = (x - c.left, y - c.top);
+        let keyed = |root: u64, px: i32, py: i32, key: u32| self.pixel_is(root, px, py, crate::shape::rgb_of(key));
         for &k in &w.children {
             let Ok(cw) = ui.windows.get(k) else { continue };
             if (skip & CWP_SKIPINVISIBLE != 0 && !cw.visible)
@@ -625,7 +639,13 @@ impl<H: Host> Runtime<H> {
                 continue;
             }
             let r = cw.geo.rect;
-            if cx >= r.left && cx < r.right && cy >= r.top && cy < r.bottom {
+            if cx >= r.left
+                && cx < r.right
+                && cy >= r.top
+                && cy < r.bottom
+                && (skip & CWP_HITTEST == 0
+                    || ui.windows.takes_point(k, cx - r.left, cy - r.top, &keyed).unwrap_or(true))
+            {
                 return self.deepest(ui, k, cx - r.left, cy - r.top, skip);
             }
         }
@@ -642,6 +662,7 @@ impl<H: Host> Runtime<H> {
         if x < 0 || y < 0 || x >= c.width() || y >= c.height() {
             return Ok(0);
         }
+        let keyed = |root: u64, px: i32, py: i32, key: u32| self.pixel_is(root, px, py, crate::shape::rgb_of(key));
         for &k in &w.children {
             let Ok(cw) = ui.windows.get(k) else { continue };
             if (flags & CWP_SKIPINVISIBLE != 0 && !cw.visible)
@@ -651,7 +672,15 @@ impl<H: Host> Runtime<H> {
                 continue;
             }
             let r = cw.geo.rect;
-            if x >= r.left && x < r.right && y >= r.top && y < r.bottom {
+            // user32's mouse hit test asks with CWP_HITTEST: a window
+            // region and layered transparency let the point through (D443).
+            if x >= r.left
+                && x < r.right
+                && y >= r.top
+                && y < r.bottom
+                && (flags & CWP_HITTEST == 0
+                    || ui.windows.takes_point(k, x - r.left, y - r.top, &keyed).unwrap_or(true))
+            {
                 return Ok(k);
             }
         }
