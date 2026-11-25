@@ -33,7 +33,8 @@
 // cursor position, ClipCursor), track (TrackMouseEvent and
 // _TrackMouseEvent), rawinfo (device list and info, registration rules),
 // si-check, clicks, wheel, capture and rawsi (WM_INPUT, GetRawInputData and
-// GetRawInputBuffer).
+// GetRawInputBuffer), and (run r4) menubar and popupmenu: the menu bar's
+// loop and TrackPopupMenu driven by the mouse.
 
 #include "m9probe.h"
 
@@ -108,6 +109,15 @@ typedef unsigned long long QWORD;
 #define GetClassNameW(...) UF(GetClassNameW)(__VA_ARGS__)
 #define SetWindowPos(...) UF(SetWindowPos)(__VA_ARGS__)
 #define GetWindowLongW(...) UF(GetWindowLongW)(__VA_ARGS__)
+#define CreateMenu(...) UF(CreateMenu)(__VA_ARGS__)
+#define CreatePopupMenu(...) UF(CreatePopupMenu)(__VA_ARGS__)
+#define AppendMenuW(...) UF(AppendMenuW)(__VA_ARGS__)
+#define SetMenu(...) UF(SetMenu)(__VA_ARGS__)
+#define DestroyMenu(...) UF(DestroyMenu)(__VA_ARGS__)
+#define TrackPopupMenu(...) UF(TrackPopupMenu)(__VA_ARGS__)
+#define GetMenuBarInfo(...) UF(GetMenuBarInfo)(__VA_ARGS__)
+#define GetMenuItemRect(...) UF(GetMenuItemRect)(__VA_ARGS__)
+#define GetGUIThreadInfo(...) UF(GetGUIThreadInfo)(__VA_ARGS__)
 
 typedef BOOL(WINAPI *track_fn)(LPTRACKMOUSEEVENT);
 
@@ -135,6 +145,26 @@ static const char *wtag(HWND h) {
     for (int i = 0; i < 16; i++)
         if (tag_h[i] == h)
             return tag_n[i];
+    return "x";
+}
+
+/// Menus print as tags too (run r4's menu families).
+static HMENU mtag_h[8];
+static const char *mtag_n[8];
+static void mtag_set(HMENU h, const char *n) {
+    for (int i = 0; i < 8; i++)
+        if (!mtag_h[i] || mtag_h[i] == h) {
+            mtag_h[i] = h;
+            mtag_n[i] = n;
+            return;
+        }
+}
+static const char *mtag(HMENU h) {
+    if (!h)
+        return "0";
+    for (int i = 0; i < 8; i++)
+        if (mtag_h[i] == h)
+            return mtag_n[i];
     return "x";
 }
 
@@ -354,7 +384,36 @@ static void trace_msg(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         tb_s(m == WM_VSCROLL ? "vscroll:" : "hscroll:");
         tb_n(LOWORD(wp));
         break;
-    case WM_SYSCOMMAND: tb_s("syscmd:"); tb_x(wp & 0xFFF0); break;
+    // The command, then the low four bits when set (r4: "+5" is HTMENU).
+    case WM_SYSCOMMAND:
+        tb_s("syscmd:");
+        tb_x(wp & 0xFFF0);
+        if (wp & 0xF) {
+            tb_s("+");
+            tb_n((LONG)(wp & 0xF));
+        }
+        break;
+    case WM_ENTERMENULOOP: tb_s("entermenu:"); tb_n(wp != 0); break;
+    case WM_EXITMENULOOP: tb_s("exitmenu:"); tb_n(wp != 0); break;
+    case WM_INITMENU: tb_s("initmenu:"); tb_s(mtag((HMENU)wp)); break;
+    case WM_INITMENUPOPUP:
+        tb_s("initpopup:");
+        tb_s(mtag((HMENU)wp));
+        tb_s(",");
+        tb_n(LOWORD(lp));
+        tb_s(",");
+        tb_n(HIWORD(lp));
+        break;
+    case WM_UNINITMENUPOPUP: tb_s("uninitpopup:"); tb_s(mtag((HMENU)wp)); break;
+    case WM_MENUSELECT:
+        tb_s("menusel:");
+        tb_x(LOWORD(wp));
+        tb_s(",");
+        tb_x(HIWORD(wp));
+        tb_s(",");
+        tb_s(mtag((HMENU)lp));
+        break;
+    case WM_COMMAND: tb_s("cmd:"); tb_x(wp); break;
     case WM_INPUT_DEVICE_CHANGE: tb_s("devchg:"); tb_n((LONG)wp); break;
     case WM_KEYDOWN:
     case WM_KEYUP:
@@ -449,6 +508,8 @@ static void tb_raw(HWND h, WPARAM wp, HRAWINPUT hr) {
 #define F_NOACT 1
 #define F_EAT 2
 #define F_NODEF 4
+/// WM_SYSCOMMAND goes to DefWindowProc (run r4: the menu bar's loop).
+#define F_SYSDEF 8
 
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     LONG_PTR f = GetWindowLongPtrW(h, GWLP_USERDATA);
@@ -486,8 +547,12 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (f & F_NOACT)
             return MA_NOACTIVATE;
         break;
-    // Traced, never passed on: no menu loop, move loop or shell command.
+    // Traced, never passed on: no menu loop, move loop or shell command
+    // (run r4's menu window M passes WM_SYSCOMMAND on).
     case WM_SYSCOMMAND:
+        if (f & F_SYSDEF)
+            break;
+        return 0;
     case WM_CONTEXTMENU:
         return 0;
     case WM_APPCOMMAND:
@@ -1918,6 +1983,295 @@ static void family_capture(void) {
     end_windows();
 }
 
+// ------------------------------------------------------------ menus by mouse (r4)
+
+// A script of mouse steps another thread sends while a menu loop holds the
+// window's thread (Task 27's keyboard probe did the same with keys). Each
+// step first moves to its target, when it has one, then acts.
+enum { A_MOVE, A_DOWN, A_UP, A_CLICK, A_RCLICK };
+enum { T_NONE, T_BAR, T_POP, T_CLIENT, T_B };
+typedef struct {
+    BYTE act, target, menu;
+    signed char item;
+    WORD ms;
+} mstep_t;
+
+static HWND mw_, mb_;
+static HMENU mn_[6];
+static const mstep_t *ms_seq_;
+static unsigned ms_n_;
+static DWORD ms_tid_;
+static volatile LONG ms_left_, ms_norect_;
+
+static int in_menu(DWORD tid) {
+    GUITHREADINFO g;
+    zero(&g, sizeof g);
+    g.cbSize = sizeof g;
+    if (!GetGUIThreadInfo(tid, &g))
+        return 0;
+    return (g.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE)) != 0;
+}
+
+/// The screen point step `s` acts at: a bar item's centre, a shown popup
+/// item's centre, M's client away from the popups, or B's client.
+static int step_point(const mstep_t *s, POINT *p) {
+    RECT r;
+    switch (s->target) {
+    case T_BAR: {
+        MENUBARINFO mb;
+        zero(&mb, sizeof mb);
+        mb.cbSize = sizeof mb;
+        if (!GetMenuBarInfo(mw_, OBJID_MENU, s->item + 1, &mb))
+            return 0;
+        r = mb.rcBar;
+        break;
+    }
+    case T_POP:
+        if (!GetMenuItemRect(0, mn_[s->menu], (UINT)s->item, &r))
+            return 0;
+        break;
+    case T_CLIENT: *p = screen_of(mw_, 300, 170); return 1;
+    case T_B: *p = screen_of(mb_, 100, 80); return 1;
+    default: return 0;
+    }
+    p->x = (r.left + r.right) / 2;
+    p->y = (r.top + r.bottom) / 2;
+    return 1;
+}
+
+static DWORD WINAPI menu_sender(void *unused) {
+    (void)unused;
+    Sleep(250);
+    for (unsigned i = 0; i < ms_n_; i++) {
+        const mstep_t *s = &ms_seq_[i];
+        if (s->target) {
+            POINT p;
+            if (!step_point(s, &p)) {
+                InterlockedIncrement(&ms_norect_);
+                continue;
+            }
+            send_abs(p);
+            Sleep(80);
+        }
+        switch (s->act) {
+        case A_DOWN: press(0); break;
+        case A_UP: release(0); break;
+        case A_CLICK:
+            press(0);
+            Sleep(50);
+            release(0);
+            break;
+        case A_RCLICK:
+            press(1);
+            Sleep(50);
+            release(1);
+            break;
+        }
+        Sleep(s->ms ? s->ms : 200);
+    }
+    Sleep(300);
+    LONG left = 0;
+    for (int i = 0; i < 4 && in_menu(ms_tid_); i++) {
+        left = 1;
+        send_key(VK_ESCAPE, 0x01, 0);
+        send_key(VK_ESCAPE, 0x01, KEYEVENTF_KEYUP);
+        Sleep(150);
+    }
+    InterlockedExchange(&ms_left_, left);
+    return 0;
+}
+
+static HANDLE menu_start(const mstep_t *s, unsigned n) {
+    SetForegroundWindow(mw_);
+    move_to(mw_, 300, 170);
+    pump_w(200);
+    tr_clear();
+    si_refused_ = 0;
+    ms_seq_ = s;
+    ms_n_ = n;
+    ms_tid_ = GetCurrentThreadId();
+    InterlockedExchange(&ms_left_, 0);
+    InterlockedExchange(&ms_norect_, 0);
+    return CreateThread(0, 0, menu_sender, 0, 0, 0);
+}
+
+static void menu_end(HANDLE th) {
+    while (WaitForSingleObject(th, 0) != WAIT_OBJECT_0)
+        pump_w(50);
+    pump_w(250);
+    CloseHandle(th);
+    release_all();
+}
+
+static void menu_trace(void) {
+    out("left-open=");
+    dec(InterlockedCompareExchange(&ms_left_, 0, 0));
+    out(" norect=");
+    dec(InterlockedCompareExchange(&ms_norect_, 0, 0));
+    out(" fg=");
+    out(wtag(GetForegroundWindow()));
+    out(" cap=");
+    out(wtag(GetCapture()));
+    out(" ");
+    EnterCriticalSection(&tlock_);
+    if (!tlen_)
+        out("-");
+    out_n(tbuf_, tlen_);
+    tlen_ = 0;
+    LeaveCriticalSection(&tlock_);
+    out("\n");
+}
+
+/// The menu bar's loop driven by mouse steps.
+static void mbar_case(const char *name, const mstep_t *s, unsigned n) {
+    HANDLE th = menu_start(s, n);
+    menu_end(th);
+    head("mm", name);
+    menu_trace();
+}
+#define MM(name, ...)                                                                                                  \
+    do {                                                                                                               \
+        static const mstep_t s_[] = {__VA_ARGS__};                                                                     \
+        mbar_case(name, s_, sizeof s_ / sizeof s_[0]);                                                                 \
+    } while (0)
+
+/// TrackPopupMenu(P) at M's client point (40, 40) with `flags`, driven by
+/// mouse steps: its result and error, then the trace.
+static void mpop_case(const char *name, UINT flags, const mstep_t *s, unsigned n) {
+    HANDLE th = menu_start(s, n);
+    POINT o = screen_of(mw_, 40, 40);
+    SetLastError(0);
+    UINT_PTR r = (UINT_PTR)TrackPopupMenu(mn_[3], flags, o.x, o.y, 0, mw_, 0);
+    DWORD e = GetLastError();
+    menu_end(th);
+    head("pmm", name);
+    dec((long long)r);
+    out(" ");
+    dec(e);
+    out(" ");
+    menu_trace();
+}
+#define PMM(name, flags, ...)                                                                                          \
+    do {                                                                                                               \
+        static const mstep_t s_[] = {__VA_ARGS__};                                                                     \
+        mpop_case(name, flags, s_, sizeof s_ / sizeof s_[0]);                                                          \
+    } while (0)
+
+#define CLICK_BAR(i) {A_CLICK, T_BAR, 0, i, 0}
+#define MOVE_BAR(i) {A_MOVE, T_BAR, 0, i, 0}
+#define CLICK_POP(m, i) {A_CLICK, T_POP, m, i, 0}
+#define MOVE_POP(m, i, ms) {A_MOVE, T_POP, m, i, ms}
+#define CLICK_AT(t) {A_CLICK, t, 0, 0, 0}
+
+/// Window M (a menu bar: File, Edit, Help) and window B beside it; the
+/// menus are mn_[0] file (Open, Save, separator, Recent >, Gray, Exit),
+/// [1] edit (Copy, Paste), [2] recent (One, Two), [3] P for
+/// TrackPopupMenu (One, Two, Gray, separator, Sub >), [4] its Sub (S1, S2).
+static void menu_windows(void) {
+    register_classes();
+    tags_reset();
+    for (int i = 0; i < 8; i++)
+        mtag_h[i] = 0;
+    mw_ = CreateWindowExW(0, L"M9MsN", L"m9 mouse probe menus", WS_OVERLAPPEDWINDOW, 60, 60, 420, 280, 0, 0, inst, 0);
+    tag_set(mw_, "M");
+    SetWindowLongPtrW(mw_, GWLP_USERDATA, F_SYSDEF);
+    mb_ = make_top("B", L"M9MsN", 520, 60);
+    HMENU bar = CreateMenu();
+    for (int i = 0; i < 5; i++)
+        mn_[i] = CreatePopupMenu();
+    AppendMenuW(mn_[0], MF_STRING, 100, L"&Open");
+    AppendMenuW(mn_[0], MF_STRING, 101, L"&Save");
+    AppendMenuW(mn_[0], MF_SEPARATOR, 0, 0);
+    AppendMenuW(mn_[0], MF_POPUP, (UINT_PTR)mn_[2], L"&Recent");
+    AppendMenuW(mn_[0], MF_STRING | MF_GRAYED, 102, L"&Gray");
+    AppendMenuW(mn_[0], MF_STRING, 103, L"E&xit");
+    AppendMenuW(mn_[1], MF_STRING, 110, L"&Copy");
+    AppendMenuW(mn_[1], MF_STRING, 111, L"&Paste");
+    AppendMenuW(mn_[2], MF_STRING, 130, L"&One");
+    AppendMenuW(mn_[2], MF_STRING, 131, L"&Two");
+    AppendMenuW(mn_[3], MF_STRING, 201, L"&One");
+    AppendMenuW(mn_[3], MF_STRING, 202, L"&Two");
+    AppendMenuW(mn_[3], MF_STRING | MF_GRAYED, 203, L"&Gray");
+    AppendMenuW(mn_[3], MF_SEPARATOR, 0, 0);
+    AppendMenuW(mn_[3], MF_POPUP, (UINT_PTR)mn_[4], L"&Sub");
+    AppendMenuW(mn_[4], MF_STRING, 211, L"S&1");
+    AppendMenuW(mn_[4], MF_STRING, 212, L"S&2");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)mn_[0], L"&File");
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)mn_[1], L"&Edit");
+    AppendMenuW(bar, MF_STRING, 120, L"&Help");
+    SetMenu(mw_, bar);
+    mtag_set(bar, "bar");
+    mtag_set(mn_[0], "file");
+    mtag_set(mn_[1], "edit");
+    mtag_set(mn_[2], "recent");
+    mtag_set(mn_[3], "P");
+    mtag_set(mn_[4], "sub");
+    ShowWindow(mb_, SW_SHOW);
+    ShowWindow(mw_, SW_SHOW);
+    UpdateWindow(mw_);
+    UpdateWindow(mb_);
+    SetForegroundWindow(mw_);
+    SetFocus(mw_);
+    pump_w(300);
+    UINT delay = 0;
+    SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0);
+    obs("menu-show-delay", "", delay);
+    obs_s("menu-foreground", "", wtag(GetForegroundWindow()));
+    tr_clear();
+}
+
+static void menu_windows_end(void) {
+    release_all();
+    pump_w(100);
+    tr_clear();
+    obs("buttons-at-end", "", buttons(1));
+    DestroyMenu(mn_[3]);
+    DestroyWindow(mw_);
+    DestroyWindow(mb_);
+    pump_w(50);
+    tr_clear();
+    tags_reset();
+}
+
+static void family_menubar(void) {
+    menu_windows();
+    MM("click-file", CLICK_BAR(0));
+    MM("click-file-twice", CLICK_BAR(0), CLICK_BAR(0));
+    MM("click-file-move-edit", CLICK_BAR(0), MOVE_BAR(1));
+    MM("click-file-click-open", CLICK_BAR(0), CLICK_POP(0, 0));
+    MM("press-file-drag-save-release", {A_DOWN, T_BAR, 0, 0, 0}, MOVE_POP(0, 1, 250), {A_UP, T_NONE, 0, 0, 0});
+    MM("click-file-click-gray", CLICK_BAR(0), CLICK_POP(0, 4));
+    MM("click-file-click-separator", CLICK_BAR(0), CLICK_POP(0, 2));
+    MM("click-file-hover-recent-click-two", CLICK_BAR(0), MOVE_POP(0, 3, 900), CLICK_POP(2, 1));
+    MM("click-file-click-recent", CLICK_BAR(0), CLICK_POP(0, 3), MOVE_POP(2, 0, 300));
+    MM("click-file-move-open-move-client", CLICK_BAR(0), MOVE_POP(0, 0, 250), {A_MOVE, T_CLIENT, 0, 0, 300});
+    MM("click-file-click-client", CLICK_BAR(0), CLICK_AT(T_CLIENT));
+    MM("click-file-click-b", CLICK_BAR(0), CLICK_AT(T_B));
+    MM("click-help", CLICK_BAR(2));
+    MM("press-help-release-client", {A_DOWN, T_BAR, 0, 2, 0}, {A_MOVE, T_CLIENT, 0, 0, 200}, {A_UP, T_NONE, 0, 0, 0});
+    MM("rclick-file", {A_RCLICK, T_BAR, 0, 0, 0});
+    MM("click-file-rclick-open", CLICK_BAR(0), {A_RCLICK, T_POP, 0, 0, 0});
+    menu_windows_end();
+}
+
+static void family_popupmenu(void) {
+    menu_windows();
+    PMM("click-two-returncmd", TPM_RETURNCMD, CLICK_POP(3, 1));
+    PMM("click-two-command", 0, CLICK_POP(3, 1));
+    PMM("click-gray", TPM_RETURNCMD, CLICK_POP(3, 2));
+    PMM("click-separator", TPM_RETURNCMD, CLICK_POP(3, 3));
+    PMM("hover-two", TPM_RETURNCMD, MOVE_POP(3, 1, 300));
+    PMM("click-client", TPM_RETURNCMD, CLICK_AT(T_CLIENT));
+    PMM("click-b", TPM_RETURNCMD, CLICK_AT(T_B));
+    PMM("rclick-two", TPM_RETURNCMD, {A_RCLICK, T_POP, 3, 1, 0});
+    PMM("rclick-two-rightbutton", TPM_RETURNCMD | TPM_RIGHTBUTTON, {A_RCLICK, T_POP, 3, 1, 0});
+    PMM("hover-sub-click-s2", TPM_RETURNCMD, MOVE_POP(3, 4, 900), CLICK_POP(4, 1));
+    PMM("click-sub", TPM_RETURNCMD, CLICK_POP(3, 4), MOVE_POP(4, 0, 300));
+    PMM("press-two-drag-one-release", TPM_RETURNCMD, {A_DOWN, T_POP, 3, 1, 0}, MOVE_POP(3, 0, 250),
+        {A_UP, T_NONE, 0, 0, 0});
+    menu_windows_end();
+}
+
 // ------------------------------------------------------------ rawsi
 
 static void reg_q(USHORT page, USHORT usage, DWORD flags, HWND h) {
@@ -2170,7 +2524,8 @@ void entry(void) {
             obs_s("missing", "user32", names[i]);
     if (fam("basics", family_basics) && fam("track", family_track) && fam("rawinfo", family_rawinfo) &&
         fam_si("si-check", family_si_check, 0) && fam_si("clicks", family_clicks, 1) &&
-        fam_si("wheel", family_wheel, 1) && fam_si("capture", family_capture, 1) && fam_si("rawsi", family_rawsi, 1))
+        fam_si("wheel", family_wheel, 1) && fam_si("capture", family_capture, 1) && fam_si("menubar", family_menubar, 1) &&
+        fam_si("popupmenu", family_popupmenu, 1) && fam_si("rawsi", family_rawsi, 1))
         out("observe done\n");
     ExitProcess(0);
 }
