@@ -603,6 +603,11 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
         if crate::GetMessageW(ptr::addr_of(&mut m), 0, 0, 0) <= 0 {
             break;
         }
+        // WH_SYSMSGFILTER and WH_MSGFILTER with MSGF_SCROLLBAR (M9 Task 46,
+        // D442).
+        if crate::hooks::msg_filter(ptr::addr_of(&mut m), crate::hooks::MSGF_SCROLLBAR) {
+            continue;
+        }
         let (hwnd, message, lp) = (ptr::read_u64(ptr::addr_of(&mut m)), ptr::read_u32(ptr::addr_of(&mut m) + 8), {
             ptr::read_u64(ptr::addr_of(&mut m) + 24)
         });

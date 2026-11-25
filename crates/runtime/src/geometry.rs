@@ -2217,6 +2217,29 @@ impl<H: Host> Runtime<H> {
                 }
                 Ok(1)
             }
+            // A WH_CBT hook changed the CREATESTRUCT at HCBT_CREATEWND (M9
+            // Task 46, D442): `[hwnd, 3, cs*, hwndInsertAfter, moved]`. The
+            // rectangle again from the CREATESTRUCT (with CW_USEDEFAULT as
+            // at creation), and a top-level window placed in the z-order.
+            3 => {
+                if a[4] != 0 {
+                    let b = self.mem.read_vec(at, 80).map_err(|_| BAD_POINTER)?;
+                    let word = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4 bytes"));
+                    let (cy, cx, y, x, style) =
+                        (word(32) as i32, word(36) as i32, word(40) as i32, word(44) as i32, word(48));
+                    let rect = self.initial_rect(style, x, y, cx, cy);
+                    let (lw, lh, cw, ch, _) = self.begin_geometry(hwnd, rect);
+                    crate::paint::resize_frame(&self.frames, hwnd, cw.min(16384), ch.min(16384));
+                    let top = lock(&self.windows).windows.get(hwnd).is_ok_and(|w| w.parent == 0);
+                    if top {
+                        self.video(Video::Resize { id: hwnd, width: lw, height: lh });
+                    }
+                }
+                if a[3] != 0 {
+                    lock(&self.windows).windows.place(hwnd, a[3]);
+                }
+                Ok(1)
+            }
             // After WM_CREATE: WM_SIZE and WM_MOVE now for a window that does
             // not wait for its first WM_WINDOWPOSCHANGED.
             _ => {

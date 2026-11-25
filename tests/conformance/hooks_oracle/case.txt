@@ -1,0 +1,13 @@
+# Window hooks (D442): what needs no display and Wine 11.22 does as D442
+# decides (tests/guest-progs/hooks.c in its oracle mode): the
+# SetWindowsHookExW errors for a NULL procedure, the journaling types, a
+# global-only type for one thread, a global hook without a module and a
+# thread that does not exist, a low-level hook without a module,
+# UnhookWindowsHookEx twice, CallNextHookEx outside a hook,
+# NotifyWinEvent, and WH_GETMESSAGE with thread messages (chain order,
+# PM_NOREMOVE and PM_REMOVE, a changed MSG, a stopped chain, hooks removed
+# while running and by another thread, another thread's thread hook,
+# WM_QUIT). Case hooks checks the rest itself, where Wine differs too.
+exe = hooks.exe
+arg = oracle
+since = M9

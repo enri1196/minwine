@@ -149,7 +149,10 @@ bitmaps are real objects (icon images as DIBs or PNG files, with
 per-pixel alpha, D441); text is drawn with cosmic-text, and
 EnumFontFamilies lists the installed font families. `user32.dll`
 adds menus and TrackPopupMenu, the dialog manager, MessageBox and the
-Button, Static, Edit, ListBox, ComboBox and ScrollBar controls; a new
+Button, Static, Edit, ListBox, ComboBox and ScrollBar controls, and
+window hooks (SetWindowsHookExW for this process's threads: message,
+CBT, filter, keyboard and mouse hooks, and low-level hooks that see the
+process's own input, D442); a new
 `comctl32.dll` answers as version 5.82 or 6 with image lists, property
 sheet pages, window subclassing, LoadIconWithScaleDown and task dialogs
 (TaskDialogIndirect without progress bars, hyperlinks or page navigation),

@@ -1,0 +1,213 @@
+//! Window hooks behind the private window bridge (M9 Task 46, D442):
+//! operation 110's selectors over `nt_layer::hooks`, and the platform input
+//! held for WH_KEYBOARD_LL and WH_MOUSE_LL. user32 calls every hook
+//! procedure; this side keeps the chains, each thread's call frames, and
+//! delivers low-level calls as sync sends to the installing thread.
+use crate::{Runtime, dispatch::lock, vm::Host};
+use nt_layer::hooks::{self as model, LOW_LEVEL_TIMEOUT, LowLevel, Step, wh};
+use nt_layer::keys::Press;
+use nt_layer::messages::{Envelope, Message, SendKind};
+use nt_layer::windows::Desktop;
+use nt_types::window::{self as op, hook as sel, private, record as rec};
+use platform::video::WindowEvent;
+
+type R = std::result::Result<u64, u32>;
+
+const BAD_POINTER: u32 = 998;
+
+/// The record of a chain step (`nt_types::window::hook`'s layout).
+fn step_record(s: Step) -> [u64; 8] {
+    let h = s.hook;
+    [h.proc, h.handle, u64::from(h.owner), h.seq, u64::from(h.global()), h.id as i64 as u64, u64::from(s.pushed), 0]
+}
+
+/// The low-level events platform event `e` makes, when low-level hooks
+/// must see it first (D442), or `Some` of nothing when it only waits
+/// behind input already held; `None` to deliver it now.
+pub(crate) fn hold_for(ui: &Desktop, e: &WindowEvent, now: u64) -> Option<Vec<LowLevel>> {
+    let low = low_level_events(ui, e, now);
+    if !low.is_empty() || ui.hooks.holding() { Some(low) } else { None }
+}
+
+fn kbd(vk: u8, scan: u32, flags: u32, time: u32) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[0..4].copy_from_slice(&u32::from(vk).to_le_bytes());
+    b[4..8].copy_from_slice(&scan.to_le_bytes());
+    b[8..12].copy_from_slice(&flags.to_le_bytes());
+    b[12..16].copy_from_slice(&time.to_le_bytes());
+    b
+}
+
+fn msll(x: i32, y: i32, data: u32, time: u32, extra: u64) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[0..4].copy_from_slice(&x.to_le_bytes());
+    b[4..8].copy_from_slice(&y.to_le_bytes());
+    b[8..12].copy_from_slice(&data.to_le_bytes());
+    b[16..20].copy_from_slice(&time.to_le_bytes());
+    b[24..32].copy_from_slice(&extra.to_le_bytes());
+    b
+}
+
+/// The low-level events of `e` for the hook types installed: keys through
+/// the key path's own rules (`Keyboard::low_level`), pointer events with
+/// the point in the physical view ("per-monitor aware screen
+/// coordinates", Learn's MSLLHOOKSTRUCT), flags 0 (real input, never
+/// injected).
+fn low_level_events(ui: &Desktop, e: &WindowEvent, now: u64) -> Vec<LowLevel> {
+    let time = now as u32;
+    match *e {
+        WindowEvent::Key { reset: false, raw, mods, down, repeat, .. } if ui.hooks.any(wh::KEYBOARD_LL) => ui
+            .keys
+            .low_level(&ui.input, &ui.windows, Press { raw, mods, down, repeat })
+            .into_iter()
+            .map(|k| LowLevel {
+                id: wh::KEYBOARD_LL,
+                message: k.message,
+                data: kbd(k.vk, k.scan, k.flags, time),
+                len: 24,
+            })
+            .collect(),
+        WindowEvent::PointerMotion { id, x, y, source, .. } if id != 0 && ui.hooks.any(wh::MOUSE_LL) => {
+            let (px, py) = crate::mouse::canonical(ui, id, x, y).unwrap_or((ui.mouse.x, ui.mouse.y));
+            let data = msll(px, py, 0, time, crate::mouse::extra_of(source));
+            vec![LowLevel { id: wh::MOUSE_LL, message: nt_layer::mouse::WM_MOUSEMOVE, data, len: 32 }]
+        }
+        WindowEvent::PointerButton { id, button, down, x, y, source } if id != 0 && ui.hooks.any(wh::MOUSE_LL) => {
+            let (px, py) = crate::mouse::canonical(ui, id, x, y).unwrap_or((ui.mouse.x, ui.mouse.y));
+            let (_, _, d, u) = nt_layer::mouse::BUTTONS[usize::from(button.min(4))];
+            // An X button's number in mouseData's high word.
+            let xb = if button >= 3 { u32::from(button - 2) << 16 } else { 0 };
+            let data = msll(px, py, xb, time, crate::mouse::extra_of(source));
+            vec![LowLevel { id: wh::MOUSE_LL, message: if down { d } else { u }, data, len: 32 }]
+        }
+        WindowEvent::PointerWheel { id, x, y, wheel_x, wheel_y } if id != 0 && ui.hooks.any(wh::MOUSE_LL) => {
+            let (px, py) = crate::mouse::canonical(ui, id, x, y).unwrap_or((ui.mouse.x, ui.mouse.y));
+            let mut v = Vec::new();
+            for (message, milli) in
+                [(nt_layer::mouse::WM_MOUSEWHEEL, wheel_y), (nt_layer::mouse::WM_MOUSEHWHEEL, wheel_x)]
+            {
+                // WHEEL_DELTA units of this turn (the key path's residuals
+                // are its own).
+                let delta = milli * nt_layer::mouse::WHEEL_DELTA / 1000;
+                if delta != 0 {
+                    let data = msll(px, py, u32::from(delta as i16 as u16) << 16, time, 0);
+                    v.push(LowLevel { id: wh::MOUSE_LL, message, data, len: 32 });
+                }
+            }
+            v
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Move the held input on (D442): the events whose low-level calls went
+/// through, ready to deliver, and one line per hook removed for not
+/// answering in time.
+pub(crate) fn advance_held(ui: &mut Desktop, now: u64) -> (Vec<WindowEvent>, Vec<String>) {
+    let Desktop { hooks, queues, .. } = ui;
+    let r = hooks.advance(queues, now, LOW_LEVEL_TIMEOUT);
+    let lines = r
+        .timed_out
+        .iter()
+        .map(|h| {
+            format!(
+                "low-level hook {:#x} of thread {} did not answer within {LOW_LEVEL_TIMEOUT} ms: removed (D442)",
+                h.handle, h.owner
+            )
+        })
+        .collect();
+    let ready = r.ready.into_iter().filter_map(|e| e.downcast::<WindowEvent>().ok().map(|b| *b)).collect();
+    (ready, lines)
+}
+
+impl<H: Host> Runtime<H> {
+    /// The hook operation; `None` for another operation.
+    pub(crate) fn hook_call(&self, operation: u32, a: [u64; 12]) -> Option<R> {
+        (operation == op::HOOK).then(|| self.hook_op(a))
+    }
+
+    fn write_step(&self, at: u64, s: Option<Step>) -> R {
+        let Some(s) = s else { return Ok(0) };
+        let b: Vec<u8> = step_record(s).iter().flat_map(|v| v.to_le_bytes()).collect();
+        self.mem.write(at, &b).map_err(|_| BAD_POINTER)?;
+        Ok(1)
+    }
+
+    fn hook_op(&self, a: [u64; 12]) -> R {
+        let tid = self.tid();
+        match a[0] {
+            sel::INSTALL => {
+                let (id, proc, module, thread) = (a[1] as u32 as i32, a[2], a[3], a[4] as u32);
+                let thread_ok = thread == tid || self.threads.get(thread).is_some();
+                let handle = lock(&self.windows).hooks.install(id, proc, module, tid, thread, thread_ok)?;
+                if model::low_level(id) {
+                    // Learn: low-level hooks see input to every thread of
+                    // the desktop; a Wayland client sees its own (D376).
+                    self.restriction(
+                        "low-level-hooks-local",
+                        "absent (protocol)",
+                        "WH_KEYBOARD_LL and WH_MOUSE_LL see input to the process's own surfaces only; input to \
+                         other clients is not visible",
+                    );
+                }
+                Ok(handle)
+            }
+            sel::REMOVE => {
+                let h = lock(&self.windows).hooks.remove(a[1])?;
+                self.release_held();
+                Ok((u64::from(h.id as u32) << 32) | 1)
+            }
+            sel::BEGIN => {
+                let s = lock(&self.windows).hooks.begin(tid, a[1] as u32 as i32);
+                self.write_step(a[2], s)
+            }
+            sel::BEGIN_AT => {
+                let s = lock(&self.windows).hooks.begin_at(tid, a[1] as u32 as i32, a[2], a[3] != 0);
+                self.write_step(a[4], s)
+            }
+            sel::NEXT => {
+                let s = lock(&self.windows).hooks.next(tid);
+                self.write_step(a[1], s)
+            }
+            sel::END => {
+                lock(&self.windows).hooks.end(tid);
+                Ok(0)
+            }
+            sel::LL_EVENT => {
+                let Some(l) = lock(&self.windows).hooks.low_level_event(a[1]) else { return Ok(0) };
+                self.mem.write(a[2], &l.data[..l.len]).map_err(|_| BAD_POINTER)?;
+                Ok((u64::from(l.id as u32) << 32) | u64::from(l.message))
+            }
+            sel::SKIP => {
+                let m = Message::read(&*self.mem, a[1]).map_err(|_| BAD_POINTER)?;
+                Ok(u64::from(lock(&self.windows).queues.remove_input(tid, &m)))
+            }
+            sel::FORWARD => {
+                let (to, block, out) = (a[1] as u32, a[2], a[3]);
+                let now = self.now_ms();
+                let e = Envelope::new(0, private::HOOK_FORWARD, block, 0, false, SendKind::Sync);
+                let id = lock(&self.windows).queues.send(tid, to, e, now).map_err(|_| 1444u32)?;
+                let deadline = now.saturating_add(LOW_LEVEL_TIMEOUT);
+                let r = [rec::PENDING, 0, u64::from(private::HOOK_FORWARD), 0, deadline, 0, 0, id];
+                let b: Vec<u8> = r.iter().flat_map(|v| v.to_le_bytes()).collect();
+                self.mem.write(out, &b).map_err(|_| BAD_POINTER)?;
+                Ok(1)
+            }
+            _ => Err(87),
+        }
+    }
+
+    /// Deliver the held input whose low-level calls went through (D442).
+    pub(crate) fn release_held(&self) {
+        let now = self.now_ms();
+        let mut ui = lock(&self.windows);
+        if !ui.hooks.holding() {
+            return;
+        }
+        let errors = crate::windows::release_held(&mut ui, now);
+        drop(ui);
+        for e in errors {
+            self.log(&e);
+        }
+    }
+}

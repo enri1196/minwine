@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** D336, D406
+- **Amended by:** D336, D406, D442
 - **Superseded by:** —
 
 **Context.** Task 04 had one posted-message FIFO and a quit flag (D235,

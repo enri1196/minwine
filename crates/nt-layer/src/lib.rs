@@ -1804,6 +1804,7 @@ pub mod accels;
 pub mod clipboard;
 pub mod cursors;
 pub mod focus;
+pub mod hooks;
 pub mod imm;
 pub mod keys;
 pub mod menus;

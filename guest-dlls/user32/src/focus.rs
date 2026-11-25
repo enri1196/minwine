@@ -95,15 +95,44 @@ pub extern "system" fn GetForegroundWindow() -> u64 {
     call(op::FOCUS, &[f::GET_FOREGROUND])
 }
 
-/// SetActiveWindow: the previous active window (D367).
+/// WH_CBT's HCBT_ACTIVATE before window `hwnd` of this process becomes
+/// the active window (M9 Task 46, D442): CBTACTIVATESTRUCT names the
+/// active window and whether a click activates. True for a veto. Called
+/// where the program or the user asks for an activation (SetActiveWindow,
+/// SetForegroundWindow, a click, the compositor's focus); the activations
+/// a plan makes inside other calls are not told.
+fn activation_vetoed(hwnd: u64, mouse: bool) -> bool {
+    if !crate::hooks::installed(crate::hooks::WH_CBT) || crate::state::IsWindow(hwnd) == 0 {
+        return false;
+    }
+    let active = GetActiveWindow();
+    if hwnd == active {
+        return false;
+    }
+    let mut s = [u64::from(mouse), active];
+    crate::hooks::cbt(crate::hooks::HCBT_ACTIVATE, hwnd, ptr::addr_of(&mut s))
+}
+
+/// SetActiveWindow: the previous active window (D367); 0 when a WH_CBT
+/// hook vetoes it (D442).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetActiveWindow(hwnd: u64) -> u64 {
+    if activation_vetoed(hwnd, false) {
+        return 0;
+    }
     change(f::SET_ACTIVE, hwnd)
 }
 
-/// SetFocus: the previous focus window (D367).
+/// SetFocus: the previous focus window (D367); 0 when a WH_CBT hook
+/// vetoes the change with HCBT_SETFOCUS (D442).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetFocus(hwnd: u64) -> u64 {
+    if crate::hooks::installed(crate::hooks::WH_CBT) && (hwnd == 0 || crate::state::IsWindow(hwnd) != 0) {
+        let old = GetFocus();
+        if hwnd != old && crate::hooks::cbt(crate::hooks::HCBT_SETFOCUS, hwnd, old) {
+            return 0;
+        }
+    }
     change(f::SET_FOCUS, hwnd)
 }
 
@@ -141,6 +170,9 @@ pub extern "system" fn SetForegroundWindow(hwnd: u64) -> u32 {
 }
 
 pub(crate) fn foreground(hwnd: u64, forced: bool) -> u32 {
+    if activation_vetoed(hwnd, false) {
+        return 0;
+    }
     let mut plan = 0u64;
     let (v, e) = call_e(op::FOCUS, &[f::SET_FOREGROUND, hwnd, ptr::addr_of(&mut plan), u64::from(forced)]);
     if e != 0 {
@@ -154,6 +186,9 @@ pub(crate) fn foreground(hwnd: u64, forced: bool) -> u32 {
 /// A click activates top-level window `hwnd` (M9 Task 28, D430): as the
 /// foreground, with WM_ACTIVATE's WA_CLICKACTIVE (r3 `B.act:2,A`).
 pub(crate) fn click_activate(hwnd: u64) {
+    if activation_vetoed(hwnd, true) {
+        return;
+    }
     let mut plan = 0u64;
     let (_, e) = call_e(op::FOCUS, &[f::SET_FOREGROUND, hwnd, ptr::addr_of(&mut plan), 2]);
     if e == 0 {

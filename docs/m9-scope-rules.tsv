@@ -37,6 +37,8 @@ t46-dwmapi	^(dwmapi|api-ms-win-dwmapi-.*|ext-ms-win-dwmapi-ext-.*)[.]dll$	^(DwmS
 # adds the text functions OpenTTD imports (AddFontResourceExW, GetGlyphIndicesW, GetGlyphOutlineW,
 # GetOutlineTextMetricsW). WGL and printing stay post-M9 by the catch-all.
 t46-gdi	^gdi32[.]dll$	^(AddFontResourceExW|CombineRgn|CreateDCW|CreateHatchBrush|CreatePalette|CreatePatternBrush|CreatePen|CreateRectRgnIndirect|CreateRoundRectRgn|DPtoLP|Ellipse|ExcludeClipRect|ExtCreatePen|ExtSelectClipRgn|GdiAlphaBlend|GetClipBox|GetClipRgn|GetDIBColorTable|GetDeviceGammaRamp|GetGlyphIndicesW|GetGlyphOutlineW|GetICMProfileW|GetOutlineTextMetricsW|GetPixel|GetROP2|IntersectClipRect|LineTo|MoveToEx|OffsetWindowOrgEx|Polygon|Polyline|RealizePalette|RectVisible|Rectangle|RestoreDC|RoundRect|SaveDC|SelectClipRgn|SelectPalette|SetBrushOrgEx|SetDCBrushColor|SetDIBColorTable|SetDIBits|SetDeviceGammaRamp|SetGraphicsMode|SetLayout|SetMapMode|SetPixel|SetPolyFillMode|SetROP2|SetStretchBltMode|SetViewportOrgEx|SetWindowOrgEx|SetWorldTransform)$	T46	target-blockers
+# D442: the window hooks Notepad++ 8.9.9 and Chocolate Doom's SDL2 import (POST rows no task owned).
+t46-hooks	^user32[.]dll$	^(SetWindowsHookExW|UnhookWindowsHookEx|CallNextHookEx|NotifyWinEvent)$	T46	target-blockers
 # ---- CRT (ucrtbase and api-ms-win-crt-*; msvcrt is post-M9 by the catch-all) ----
 conio-crt	^(ucrtbase[.]dll|api-ms-win-crt-.*[.]dll)$	^(conio_common_.*|cget(w)?s(_s)?|cput(w)?s|beep|kbhit|get(w)?ch(e)?(_nolock)?|put(w)?ch(_nolock)?|unget(w)?ch(_nolock)?)$	T40	crt-conio
 process-crt	^(ucrtbase[.]dll|api-ms-win-crt-.*[.]dll)$	^(cwait|wexec[a-z]*|exec[a-z]*|wspawn[a-z]*|spawn[a-z]*|wpopen|popen|pclose|pipe|wsystem|system|loaddll|unloaddll|getdllprocaddr|execute_onexit_table)$	T42	crt-process

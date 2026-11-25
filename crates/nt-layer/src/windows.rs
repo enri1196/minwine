@@ -1818,6 +1818,8 @@ pub struct Desktop {
     pub mouse: crate::mouse::Mouse,
     /// SetThreadExecutionState's states (D436).
     pub power: crate::power::Power,
+    /// Window hooks and the input held for low-level hooks (D442).
+    pub hooks: crate::hooks::Hooks,
     /// Monitors, DPI awareness and display modes (M9 Task 25).
     pub display: DisplayState,
 }

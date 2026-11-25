@@ -3132,6 +3132,27 @@ and DrawIconEx blends it (amends D369, D434). Fixtures from
 step. Cases `png_icons` (self-checking) and `png_icons_oracle` (Wine
 goldens). Notepad++ no longer asks about icon 501 and goes on to
 SetWindowsHookExW (missing). Left: a native run behind `png_icons`.
+Then window hooks (D442): SetWindowsHookExW, UnhookWindowsHookEx,
+CallNextHookEx and NotifyWinEvent, POST rows no task owned that Notepad++
+and SDL2 import (rule `t46-hooks`). The chains are the host's
+(`nt_layer::hooks`, operation 110); user32 calls the procedures under
+D329's kernel-callback guard at Learn's points: around sent messages,
+in GetMessage/PeekMessage (WH_KEYBOARD, WH_MOUSE, WH_GETMESSAGE,
+WH_FOREGROUNDIDLE), WH_CBT's create/destroy/activate/focus/min-max/
+system-command codes with vetoes, the message filters in the dialog, menu
+and scroll loops. Low-level hooks run in the installing thread through a
+sync send, the process's input held until they answer, 1000 ms at most
+(a D376 restriction row: only the process's own input). Journaling is
+ERROR_ACCESS_DENIED as on Windows 11; WH_SHELL and WH_DEBUG are accepted
+and never called; HCBT_MOVESIZE and HCBT_QS are not produced. Amends
+D329, D330, D367, D376, D395, D397, D406, D412, D429, D430. Cases `hooks`
+(self-checking) and `hooks_oracle` (Wine goldens). Notepad++ gets past its
+docking manager: with its plugins it stops at a box per plugin
+(CreateFileMapping with SEC_IMAGE is STATUS_NOT_SUPPORTED, D170, so its
+architecture check fails; version.dll and dbghelp's ImageNtHeader are
+missing); without them its main window is shown, and the next calls are
+ComboBoxEx32, the application-restart functions and PathMatchSpecW. Left:
+a native run behind `hooks`.
 
 ### Task 47 [TODO] — Reconcile API scope, status and whole-milestone obligations
 

@@ -274,7 +274,52 @@ pub const POWER: u32 = 108;
 /// brushes, lines and shapes, pixels, colour tables, alpha blending,
 /// palettes and the display DC ([`gdi_dc`] selectors, D438).
 pub const GDI_DC: u32 = 109;
-pub const LAST: u32 = GDI_DC;
+/// `[selector, ...]`: window hooks ([`hook`] selectors, M9 Task 46, D442).
+pub const HOOK: u32 = 110;
+pub const LAST: u32 = HOOK;
+
+/// [`HOOK`] selectors (D442). A chain record is eight slots: the hook
+/// procedure, its HHOOK, the installing thread, its install sequence, 1 for
+/// a global hook, its type, 1 when the host pushed a call frame for the
+/// calling thread (the procedure is to be called here), 0 when it is a
+/// low-level hook of another thread (forward it).
+pub mod hook {
+    /// `[id, proc, hmod, thread]`: SetWindowsHookExW; the HHOOK or 0 with
+    /// the error.
+    pub const INSTALL: u64 = 0;
+    /// `[hhook]`: UnhookWindowsHookEx; 1 with the hook's type in the high
+    /// half, or 0 with ERROR_INVALID_HOOK_HANDLE (1404).
+    pub const REMOVE: u64 = 1;
+    /// `[id, record*]`: the first hook of type `id` for the calling thread
+    /// (its thread hooks, then the global ones, newest first); 1 with the
+    /// record, 0 when there is none.
+    pub const BEGIN: u64 = 2;
+    /// `[record*]`: CallNextHookEx: the hook after the calling thread's
+    /// innermost call frame; 1 with the record, 0 when there is none (or no
+    /// frame).
+    pub const NEXT: u64 = 3;
+    /// `[]`: the innermost call frame of the calling thread ends.
+    pub const END: u64 = 4;
+    /// `[id, sequence, global, record*]`: the hook of type `id` with that
+    /// install sequence, or the first one after it (a forwarded low-level
+    /// call); as [`BEGIN`].
+    pub const BEGIN_AT: u64 = 5;
+    /// `[event, out*]`: the held low-level input event `event`'s structure
+    /// (KBDLLHOOKSTRUCT, 24 bytes, or MSLLHOOKSTRUCT, 32 bytes) into `out`;
+    /// the value is the hook type in the high half and the message in the
+    /// low half, 0 when the event is gone.
+    pub const LL_EVENT: u64 = 6;
+    /// `[MSG*]`: remove the first input message equal to the MSG from the
+    /// calling thread's input list (a WH_KEYBOARD or WH_MOUSE hook blocked
+    /// a message PeekMessage left in the queue).
+    pub const SKIP: u64 = 7;
+    /// `[thread, block*, record*]`: a low-level hook call forwarded to the
+    /// installing thread: a sync send of [`super::private::HOOK_FORWARD`]
+    /// whose wParam is the block (six slots: id, sequence, global, code,
+    /// wParam, lParam) in the sender's memory; the record is a send's
+    /// (PENDING, its id and deadline: LowLevelHooksTimeout) for SEND_WAIT.
+    pub const FORWARD: u64 = 8;
+}
 
 /// [`GDI_DC`] selectors (D438). Coordinates are logical unless named
 /// device; a RECT or POINT is read or written as Windows lays it out.
@@ -1060,6 +1105,15 @@ pub mod private {
     /// window's thread; user32 takes them (IMM selector TAKE) and sends
     /// them.
     pub const IME: u32 = 0x7FFF_000A;
+    /// M9 Task 46 (D442): a low-level hook call for held input (a sync
+    /// send from the host to the installing thread, window 0): wParam the
+    /// held event
+    /// ([`super::hook::LL_EVENT`]); the hook's result is the reply.
+    pub const HOOK_LL: u32 = 0x7FFF_000B;
+    /// M9 Task 46 (D442): a low-level hook call forwarded by another
+    /// thread ([`super::hook::FORWARD`]): wParam the block in the sender's
+    /// memory.
+    pub const HOOK_FORWARD: u32 = 0x7FFF_000C;
     /// The first private message number.
     pub const FIRST: u32 = 0x7FFF_0000;
 }
@@ -1110,6 +1164,13 @@ pub mod record {
     /// [`super::mouse::COMPLETE`] and retrieves again.
     pub const POINTER: u64 = 10;
     pub const FLAG_CAPTURED: u64 = 4;
+    /// M9 Task 46 (D442): GetMessage asked to be told (its seventh slot)
+    /// and is about to wait: user32 calls WH_FOREGROUNDIDLE and retrieves
+    /// again without asking.
+    pub const IDLE: u64 = 11;
+    /// A [`MESSAGE_KIND`] record of hardware input (a key or mouse message
+    /// from the input list, D442): EXTRA is GetMessageExtraInfo's value.
+    pub const FLAG_INPUT: u64 = 8;
 
     pub const FLAG_UNICODE: u64 = 1;
     pub const FLAG_ANSI_SOURCE: u64 = 2;

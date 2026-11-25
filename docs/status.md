@@ -174,6 +174,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   LoadImage, LoadIcon, LoadCursor and LoadIconWithScaleDown; a PNG or
   32-bpp image keeps per-pixel alpha, and DrawIconEx blends it.
   LoadImage from a file is still not supported.
+- Window hooks (M9 Task 46, D442): SetWindowsHookExW, UnhookWindowsHookEx,
+  CallNextHookEx and NotifyWinEvent. Thread hooks of this process's threads
+  and global hooks reaching every thread of the process (not other
+  processes), chains newest first, CallNextHookEx from the calling thread's
+  hook call; WH_CALLWNDPROC(RET) around sent messages, WH_GETMESSAGE,
+  WH_KEYBOARD and WH_MOUSE at retrieval, WH_CBT's create, destroy,
+  activate, focus, min/max, system-command and skipped codes with vetoes,
+  WH_MSGFILTER and WH_SYSMSGFILTER in the dialog, menu and scroll loops,
+  WH_FOREGROUNDIDLE; WH_KEYBOARD_LL and WH_MOUSE_LL in the installing
+  thread, holding the process's own input until they answer (1000 ms).
+  Journaling hooks fail as on Windows 11; WH_SHELL and WH_DEBUG are never
+  called; no SetWinEventHook.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

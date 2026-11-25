@@ -13,6 +13,7 @@ AttachThreadInput
 BeginDeferWindowPos
 BeginPaint
 BringWindowToTop
+CallNextHookEx
 CallWindowProcA
 CallWindowProcW
 ChangeClipboardChain
@@ -286,6 +287,7 @@ MonitorFromWindow
 MoveWindow
 MsgWaitForMultipleObjects
 MsgWaitForMultipleObjectsEx
+NotifyWinEvent
 OemToCharA
 OemToCharBuffA
 OemToCharW
@@ -372,6 +374,7 @@ SetWindowPlacement
 SetWindowPos
 SetWindowTextA
 SetWindowTextW
+SetWindowsHookExW
 ShowCaret
 ShowCursor
 ShowScrollBar
@@ -390,6 +393,7 @@ TrackPopupMenuEx
 TranslateAcceleratorA
 TranslateAcceleratorW
 TranslateMessage
+UnhookWindowsHookEx
 UnionRect
 UnloadKeyboardLayout
 UnregisterClassA

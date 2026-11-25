@@ -6400,7 +6400,7 @@ comctl32.dll	ImageList_Read	later	later	missing	POST	post-M9	tier-default-post-m
 comctl32.dll	ImageList_ReadEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	ImageList_Remove	later	later	implemented	T26	M9-bounded	comctl32-targets	comctl32
 comctl32.dll	ImageList_Replace	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-comctl32.dll	ImageList_ReplaceIcon	later	later	implemented	T26	M9-bounded	comctl32-targets	comctl32
+comctl32.dll	ImageList_ReplaceIcon	later	later	tested	T26	M9-bounded	comctl32-targets	comctl32
 comctl32.dll	ImageList_Resize	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	ImageList_SetBkColor	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	ImageList_SetDragCursorImage	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -6417,7 +6417,7 @@ comctl32.dll	InitMUILanguage	later	later	missing	T41	M9-bounded	ui-language-mui-
 comctl32.dll	InitializeFlatSB	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	LBItemFromPt	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	LoadIconMetric	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-comctl32.dll	LoadIconWithScaleDown	later	later	partial	T26	M9-bounded	comctl32-targets	comctl32
+comctl32.dll	LoadIconWithScaleDown	later	later	tested	T26	M9-bounded	comctl32-targets	comctl32
 comctl32.dll	MakeDragList	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	MenuHelp	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	PropertySheet	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18300,7 +18300,7 @@ user32.dll	CalculatePopupWindowPosition	later	later	missing	POST	post-M9	tier-de
 user32.dll	CallMsgFilter	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CallMsgFilterA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	CallMsgFilterW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	CallNextHookEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	CallNextHookEx	later	M9	tested	T46	M9	target-blockers	t46-hooks
 user32.dll	CallWindowProcA	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	CallWindowProcW	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	CancelShutdown	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18856,9 +18856,9 @@ user32.dll	LoadBitmapW	later	later	partial	POST	post-M9	tier-default-post-m9	pos
 user32.dll	LoadCursorA	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	LoadCursorFromFileA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	LoadCursorFromFileW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	LoadCursorW	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	LoadCursorW	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	LoadIconA	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
-user32.dll	LoadIconW	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
+user32.dll	LoadIconW	later	M9	tested	T26	M9	focus-clipboard-cursor-popups	focus-clipboard
 user32.dll	LoadImageA	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	LoadImageW	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	LoadKeyboardLayoutA	later	later	partial	T27	M9-bounded	keyboard-unicode	keyboard-user32
@@ -18879,7 +18879,7 @@ user32.dll	LockWorkStation	later	later	missing	POST	post-M9	tier-default-post-m9
 user32.dll	LogicalToPhysicalPoint	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	LogicalToPhysicalPointForPerMonitorDPI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	LookupIconIdFromDirectory	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	LookupIconIdFromDirectoryEx	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	LookupIconIdFromDirectoryEx	later	later	tested	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	MBToWCSEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	MBToWCSExt	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	MB_GetString	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -18910,7 +18910,7 @@ user32.dll	MoveWindow	later	M9	partial	T25	M9	dpi-monitors-resize	dpi-monitor-us
 user32.dll	MsgWaitForMultipleObjects	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	MsgWaitForMultipleObjectsEx	later	M9	partial	T23	M9	sent-messages-msgwait	messages
 user32.dll	NotifyOverlayWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	NotifyWinEvent	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	NotifyWinEvent	later	M9	implemented	T46	M9	target-blockers	t46-hooks
 user32.dll	OemKeyScan	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	OemToCharA	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	OemToCharBuffA	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -19144,7 +19144,7 @@ user32.dll	SetWindowTextW	later	later	tested	T04	M9-bounded	window-class-queue-c
 user32.dll	SetWindowWord	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetWindowsHookA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	SetWindowsHookExA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	SetWindowsHookExW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	SetWindowsHookExW	later	M9	partial	T46	M9	target-blockers	t46-hooks
 user32.dll	SetWindowsHookW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ShellMigrateWindow	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	ShellSetWindowPos	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -19190,7 +19190,7 @@ user32.dll	TranslateMessage	later	M9	tested	T27	M9	keyboard-unicode	keyboard-use
 user32.dll	TranslateMessageEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	UnhookWinEvent	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	UnhookWindowsHook	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-user32.dll	UnhookWindowsHookEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+user32.dll	UnhookWindowsHookEx	later	M9	tested	T46	M9	target-blockers	t46-hooks
 user32.dll	UnionRect	later	later	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 user32.dll	UnloadKeyboardLayout	later	later	tested	T27	M9-bounded	keyboard-unicode	keyboard-user32
 user32.dll	UnlockWindowStation	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

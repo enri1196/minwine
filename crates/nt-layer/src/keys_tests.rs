@@ -426,3 +426,33 @@ fn mouse_buttons_follow_removal_and_toggle_on_each_press() {
     input.key_removed(1, &Message { message: 0xA4, wparam: 0x12, ..Message::default() });
     assert_eq!(input.state(1).keys.0[2], 0x81);
 }
+
+/// WH_KEYBOARD_LL's view (D442): left and right keys apart, the set-1
+/// byte with LLKHF_EXTENDED, LLKHF_ALTDOWN and LLKHF_UP, AltGr's fake left
+/// Ctrl as scan code 0x21D, and nothing changed by looking.
+#[test]
+fn low_level_events_before_the_key_path() {
+    let mut x = World::new("us", false);
+    let ll = |x: &World, raw: u16, down: bool| {
+        x.kb.low_level(&x.input, &x.w, Press { raw, mods: 0, down, repeat: false })
+            .into_iter()
+            .map(|k| (k.message, k.vk, k.scan, k.flags))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ll(&x, A, true), [(WM_KEYDOWN, 0x41, 0x1E, 0)]);
+    assert_eq!(ll(&x, LSHIFT, true), [(WM_KEYDOWN, 0xA0, 0x2A, 0)]);
+    assert_eq!(ll(&x, LALT, true), [(WM_SYSKEYDOWN, 0xA4, 0x38, LLKHF_ALTDOWN)]);
+    // Looking changed nothing: the key path still sees the first press.
+    assert_eq!(x.key(LALT, true), [(WM_SYSKEYDOWN, 0x12, 0x2038_0001)]);
+    assert_eq!(ll(&x, F, true), [(WM_SYSKEYDOWN, 0x46, 0x21, LLKHF_ALTDOWN)]);
+    x.key(F, true);
+    x.key(F, false);
+    assert_eq!(ll(&x, LALT, false), [(WM_KEYUP, 0xA4, 0x38, LLKHF_UP)]);
+    x.key(LALT, false);
+    assert_eq!(ll(&x, 105, false), [(WM_KEYUP, 0x25, 0x4B, LLKHF_UP | LLKHF_EXTENDED)]);
+    let x = World::new("it", false);
+    assert_eq!(
+        ll(&x, RALT, true),
+        [(WM_KEYDOWN, 0xA2, 0x21D, 0), (WM_KEYDOWN, 0xA5, 0x38, LLKHF_EXTENDED | LLKHF_ALTDOWN)]
+    );
+}

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-24
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D442
 - **Superseded by:** —
 
 **Decision.** SDL's pointer events travel as owned values from `sys`

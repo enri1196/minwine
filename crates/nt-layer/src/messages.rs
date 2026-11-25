@@ -523,6 +523,25 @@ impl Queues {
         true
     }
 
+    /// Remove the first message of thread `tid`'s input list equal to `m`
+    /// (window, message and parameters): a WH_KEYBOARD or WH_MOUSE hook
+    /// blocked it while PeekMessage left it in the queue (D442). False when
+    /// there is none.
+    pub fn remove_input(&mut self, tid: u32, m: &Message) -> bool {
+        let Some(q) = self.q(tid) else { return false };
+        let Some(i) = q.input.iter().position(|x| {
+            x.pointer.is_none()
+                && x.hwnd == m.hwnd
+                && x.message == m.message
+                && x.wparam == m.wparam
+                && x.lparam == m.lparam
+        }) else {
+            return false;
+        };
+        q.input.remove(i);
+        true
+    }
+
     /// Thread `tid`'s pointer records and mouse messages go (its window
     /// went, or the input is cancelled); `keep` says which to keep.
     pub fn drop_pointer(&mut self, tid: u32, keep: impl Fn(&Message) -> bool) {
@@ -635,7 +654,9 @@ impl Queues {
             while let Some(id) = self.threads.get_mut(&tid).and_then(|q| q.incoming.pop_front()) {
                 let Some(e) = self.sends.get_mut(&id) else { continue };
                 e.state = State::Received;
-                if !live(e.hwnd) {
+                // A thread-addressed send (window 0, a hook call, D442) has
+                // no window to lose.
+                if e.hwnd != 0 && !live(e.hwnd) {
                     // Destroyed while the send waited: the sender gets TRUE
                     // and 0 (run r1, cross-destroyed).
                     self.finish(id, 0, now);

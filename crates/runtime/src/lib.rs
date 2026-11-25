@@ -630,6 +630,7 @@ mod cursor;
 mod focus;
 mod gdi_dc;
 mod geometry;
+mod hooks;
 mod imm;
 mod keyboard;
 mod menu;

@@ -809,3 +809,47 @@ fn task_28_mouse_operation_checks_its_arguments() {
     assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, 0]), (0, 998));
     assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, out]), (1, 0));
 }
+/// Operation 110 (D442): SetWindowsHookExW's errors, the chain records,
+/// CallNextHookEx's frames, UnhookWindowsHookEx's value with the type, and
+/// a forwarded low-level call as a pending send.
+#[test]
+fn hook_operations_keep_chains_and_frames() {
+    use nt_types::window::hook as sel;
+    let t = T::new("window-hooks");
+    let rec = t.page + 0x3000;
+    let tid = t.rt.ctx.tid;
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 15, 0x1000, 0, 0]), (0, 1426));
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 5, 0, 0, u64::from(tid)]), (0, 1427));
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 0, 0x1000, 1, 0]), (0, 5));
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 13, 0x1000, 1, u64::from(tid)]), (0, 1429));
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 5, 0x1000, 0, 0]), (0, 1428));
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 5, 0x1000, 0, 0x7fff_fff0]), (0, 87));
+    let (global, e) = win(&t, op::HOOK, &[sel::INSTALL, 3, 0x2000, 1, 0]);
+    assert_eq!(e, 0);
+    let (local, e) = win(&t, op::HOOK, &[sel::INSTALL, 3, 0x3000, 0, u64::from(tid)]);
+    assert_eq!(e, 0);
+    // The thread's hook first, with a frame; then the global one.
+    assert_eq!(win(&t, op::HOOK, &[sel::BEGIN, 3, rec]), (1, 0));
+    let r = record(&t, rec);
+    assert_eq!((r[0], r[1], r[4], r[5], r[6]), (0x3000, local, 0, 3, 1));
+    assert_eq!(win(&t, op::HOOK, &[sel::NEXT, rec]), (1, 0));
+    let r = record(&t, rec);
+    assert_eq!((r[0], r[1], r[4]), (0x2000, global, 1));
+    assert_eq!(win(&t, op::HOOK, &[sel::NEXT, rec]), (0, 0));
+    assert_eq!(win(&t, op::HOOK, &[sel::END]), (0, 0));
+    assert_eq!(win(&t, op::HOOK, &[sel::END]), (0, 0));
+    assert_eq!(win(&t, op::HOOK, &[sel::NEXT, rec]), (0, 0), "no frame: nothing");
+    assert_eq!(win(&t, op::HOOK, &[sel::BEGIN, 5, rec]), (0, 0));
+    assert_eq!(win(&t, op::HOOK, &[sel::REMOVE, local]), ((3 << 32) | 1, 0));
+    assert_eq!(win(&t, op::HOOK, &[sel::REMOVE, local]), (0, 1404));
+    let (msgfilter, _) = win(&t, op::HOOK, &[sel::INSTALL, u64::MAX, 0x4000, 0, u64::from(tid)]);
+    assert_eq!(win(&t, op::HOOK, &[sel::REMOVE, msgfilter]), ((0xFFFF_FFFF << 32) | 1, 0));
+    // A forwarded low-level call is a send to that thread, to wait for.
+    let block = t.page + 0x3100;
+    assert_eq!(win(&t, op::QUEUE, &[]).1, 0);
+    assert_eq!(win(&t, op::HOOK, &[sel::FORWARD, u64::from(tid), block, rec]), (1, 0));
+    let r = record(&t, rec);
+    assert_eq!((r[0], r[2]), (nt_types::window::record::PENDING, u64::from(nt_types::window::private::HOOK_FORWARD)));
+    assert_eq!(win(&t, op::HOOK, &[sel::FORWARD, 0x7fff_fff0, block, rec]), (0, 1444));
+    assert_eq!(win(&t, op::HOOK, &[99]), (0, 87));
+}

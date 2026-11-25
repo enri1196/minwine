@@ -598,6 +598,11 @@ fn track(menu: u64, flags: u32, x: i32, y: i32, owner: u64, tpm: u64) -> u32 {
             continue;
         }
         idle_sent = false;
+        // WH_SYSMSGFILTER and WH_MSGFILTER with MSGF_MENU (M9 Task 46,
+        // D442).
+        if crate::hooks::msg_filter(ptr::addr_of(&mut msg), crate::hooks::MSGF_MENU) {
+            continue;
+        }
         let message = u32::from_le_bytes(msg[8..12].try_into().expect("4"));
         let wparam = u64::from_le_bytes(msg[16..24].try_into().expect("8"));
         match message {
@@ -1021,6 +1026,9 @@ pub(crate) fn bar_loop(owner: u64, lparam: u64) {
         }
         if crate::PeekMessageW(ptr::addr_of(&mut msg), 0, 0, 0, 1) == 0 {
             crate::MsgWaitForMultipleObjects(0, 0, 0, 100, 0x4FF);
+            continue;
+        }
+        if crate::hooks::msg_filter(ptr::addr_of(&mut msg), crate::hooks::MSGF_MENU) {
             continue;
         }
         let message = u32::from_le_bytes(msg[8..12].try_into().expect("4"));

@@ -2864,3 +2864,57 @@ NtReadFile, NtClose, RtlFreeUnicodeString, which gdi32 now imports), so
 the NT file layer resolves the guest path; GetGlyphOutlineW reads the
 MAT2 in the caller (a NULL MAT2 is GDI_ERROR). The host's `crates/text`
 gains `glyph` (skrifa outlines, zeno bitmaps).
+
+## M9 window hooks (D442)
+
+M9 Task 46 appends operation **110** (`nt_types::window::HOOK`,
+`[selector, ...]`, selectors in `nt_types::window::hook`). A chain record
+is eight slots: the hook procedure, its HHOOK (`0x7A000000 | n`), the
+installing thread, its install sequence, 1 for a global hook, its type, 1
+when the host pushed a call frame for the calling thread (call the
+procedure here) or 0 for another thread's low-level hook (forward it), 0.
+
+- 0 INSTALL `[id, proc, hmod, thread]`: SetWindowsHookExW; the HHOOK, or 0
+  with ERROR_INVALID_HOOK_FILTER (1426), ERROR_INVALID_FILTER_PROC (1427),
+  ERROR_ACCESS_DENIED (5, journaling), ERROR_GLOBAL_ONLY_HOOK (1429),
+  ERROR_HOOK_NEEDS_HMOD (1428) or ERROR_INVALID_PARAMETER (87, no such
+  thread), checked in that order.
+- 1 REMOVE `[hhook]`: 1 with the hook's type in the high half, or 0 with
+  ERROR_INVALID_HOOK_HANDLE (1404).
+- 2 BEGIN `[id, record*]`: the first hook of type `id` for the calling
+  thread (its thread hooks, then the global ones, newest first); 1 with the
+  record, 0 for none. 5 BEGIN_AT `[id, sequence, global, record*]`: the
+  hook with that sequence or the first after it (a forwarded call).
+- 3 NEXT `[record*]`: CallNextHookEx, from the innermost call frame; 4 END
+  `[]` ends that frame.
+- 6 LL_EVENT `[event, out*]`: a held low-level event's KBDLLHOOKSTRUCT (24
+  bytes) or MSLLHOOKSTRUCT (32) into `out`; the value is the type in the
+  high half and the message in the low half, 0 when the event is gone.
+- 7 SKIP `[MSG*]`: remove that input message from the calling thread's
+  input list (a WH_KEYBOARD or WH_MOUSE hook blocked a message PeekMessage
+  left).
+- 8 FORWARD `[thread, block*, record*]`: a sync send of private message
+  `HOOK_FORWARD` (0x7FFF000C, window 0) whose wParam is the six-slot block
+  (type, sequence, global, code, wParam, lParam) in the sender's memory;
+  the record is a pending send for SEND_WAIT, deadline 1000 ms (an unknown
+  thread is ERROR_INVALID_THREAD_ID, 1444).
+
+The retrieval steps change as follows (operations 8 and 9):
+
+- A **hardware input message** (a key or mouse message from the input list)
+  comes with record flag `FLAG_INPUT` (8) and its extra information in the
+  record's extra slot. user32 calls WH_KEYBOARD or WH_MOUSE first.
+- **GetMessage's seventh slot**, when 1, asks for record kind `IDLE` (11)
+  before the thread would wait. user32 calls WH_FOREGROUNDIDLE and asks
+  again with 0.
+- **Sent work addressed to a thread** (record HWND 0) is a hook call: the
+  host's `HOOK_LL` (0x7FFF000B, wParam the held event) for a low-level hook
+  watching held input, or `HOOK_FORWARD`. user32 runs the chain from there
+  and answers with RECEIVED. While a low-level hook of a type is installed,
+  platform key or pointer events wait for its answer, and every event
+  behind them waits too. A hook that has not answered after 1000 ms is
+  removed.
+
+user32 exports SetWindowsHookExW, UnhookWindowsHookEx, CallNextHookEx and
+NotifyWinEvent; it calls the hook procedures under the kernel-callback
+guard (D329).

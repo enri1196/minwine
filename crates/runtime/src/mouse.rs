@@ -114,7 +114,7 @@ fn route(ui: &Desktop, id: u64) -> Option<(u32, u64, bool)> {
 }
 
 /// GetMessageExtraInfo's value for SDL's source (D429).
-fn extra_of(source: u8) -> u64 {
+pub(crate) fn extra_of(source: u8) -> u64 {
     match source {
         sys::sdl::SOURCE_PEN => nt_layer::mouse::EXTRA_PEN,
         sys::sdl::SOURCE_TOUCH => nt_layer::mouse::EXTRA_TOUCH,

@@ -108,12 +108,39 @@ const INPUTLANGCHANGE_SYSCHARSET: u64 = 1;
 /// resizes the frame when user32 commits it. Errors are returned for the
 /// caller to log.
 fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, now: u64) -> Vec<String> {
+    let mut errors = deliver_events(ui, events, now, true);
+    errors.extend(release_held(ui, now));
+    errors
+}
+
+/// Deliver the held input whose low-level hook calls went through, in
+/// order, until a call is in flight (D442).
+pub(crate) fn release_held(ui: &mut Desktop, now: u64) -> Vec<String> {
+    let mut errors = Vec::new();
+    loop {
+        let (ready, lines) = crate::hooks::advance_held(ui, now);
+        errors.extend(lines);
+        if ready.is_empty() {
+            return errors;
+        }
+        errors.extend(deliver_events(ui, ready, now, false));
+    }
+}
+
+/// [`post_events`]'s body; with `hold`, an input event low-level hooks
+/// must see first, and every event behind one, is held (D442).
+fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bool) -> Vec<String> {
     let mut errors = Vec::new();
     // A focus that moves between two of the process's toplevels is a loss
     // then a gain: only a loss nothing regains leaves the process (D367).
     let mut lost = false;
     let mut composed = false;
     for e in events {
+        // Low-level hooks see input before the queues (D442).
+        if hold && let Some(low) = crate::hooks::hold_for(ui, &e, now) {
+            ui.hooks.hold(Box::new(e), low);
+            continue;
+        }
         // The pointer (M9 Task 28, D429).
         if crate::mouse::pointer_event(ui, &e, now, &mut errors) {
             continue;
@@ -352,6 +379,8 @@ impl<H: Host> Runtime<H> {
         let now = self.now_ms();
         let mut ui = lock(&self.windows);
         ui.queues.end_thread(ctx.tid, now);
+        // Its hooks and the hooks that watch it go with it (D442).
+        ui.hooks.end_thread(ctx.tid);
         ui.input.end_thread(ctx.tid);
         ui.keys.end_thread(ctx.tid);
         ui.imm.end_thread(ctx.tid);
@@ -359,6 +388,8 @@ impl<H: Host> Runtime<H> {
         // SetThreadExecutionState's requirements end with the thread (D436).
         ui.power.end_thread(ctx.tid);
         drop(ui);
+        // Input held for its low-level hooks goes on (D442).
+        self.release_held();
         self.sync_screen_saver();
         Ok(())
     }
@@ -969,6 +1000,11 @@ impl<H: Host> Runtime<H> {
         self.ensure_queue(ctx.tid);
         loop {
             self.native_events();
+            // A low-level hook call past its timeout lets its input go on
+            // (D442).
+            if lock(&self.windows).hooks.holding() {
+                self.release_held();
+            }
             let now = self.now_ms();
             let (next, wait) = {
                 let mut ui = lock(&self.windows);
@@ -991,6 +1027,9 @@ impl<H: Host> Runtime<H> {
                     w.internal = false;
                 }
                 let proc = match &next {
+                    // A thread-addressed send (a hook call, D442) names no
+                    // procedure: user32 serves it itself.
+                    Next::Sent(_, e) if e.hwnd == 0 => Some((0, true)),
                     Next::Sent(_, e) => windows.get(e.hwnd).map(|w| (w.proc, w.unicode)).ok(),
                     _ => None,
                 };
@@ -1045,13 +1084,23 @@ impl<H: Host> Runtime<H> {
                     self.write_record(a[5], [rec::CARET, m.hwnd, 0, 0, 0, 0, 0, 0])?;
                     return Ok(2);
                 }
-                (Next::Message(m) | Next::Input(m), _) => {
+                (Next::Message(m), _) => {
                     self.mem.write(a[0], &m.bytes()).map_err(|_| 998u32)?;
                     self.write_record(
                         a[5],
                         [rec::MESSAGE_KIND, m.hwnd, m.message.into(), m.wparam, m.lparam, 0, 0, 0],
                     )?;
                     return Ok(if get && m.message == nt_layer::messages::WM_QUIT { 0 } else { 1 });
+                }
+                // Hardware input: user32 calls WH_KEYBOARD or WH_MOUSE first
+                // (D442), with its extra information.
+                (Next::Input(m), _) => {
+                    self.mem.write(a[0], &m.bytes()).map_err(|_| 998u32)?;
+                    self.write_record(
+                        a[5],
+                        [rec::MESSAGE_KIND, m.hwnd, m.message.into(), m.wparam, m.lparam, 0, rec::FLAG_INPUT, m.extra],
+                    )?;
+                    return Ok(1);
                 }
                 // A pointer record: user32 completes it (D430) and
                 // retrieves again.
@@ -1067,6 +1116,13 @@ impl<H: Host> Runtime<H> {
                 (Next::Empty, _) if !get => {
                     self.write_record(a[5], [rec::EMPTY, 0, 0, 0, 0, 0, 0, 0])?;
                     return Ok(0);
+                }
+                // GetMessage asked to be told before it waits: user32 calls
+                // WH_FOREGROUNDIDLE (D442).
+                (Next::Empty, _) if a[6] != 0 => {
+                    lock(&self.windows).queues.disarm(ctx.tid);
+                    self.write_record(a[5], [rec::IDLE, 0, 0, 0, 0, 0, 0, 0])?;
+                    return Ok(2);
                 }
                 (Next::Empty, _) => {}
             }
@@ -1163,6 +1219,11 @@ impl<H: Host> Runtime<H> {
                         })
                     };
                     match next {
+                        // A hook call (D442): user32 serves it itself.
+                        Next::Sent(sid, e) if e.hwnd == 0 => {
+                            let f = if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 } | rec::FLAG_UNICODE;
+                            Some((rec::SENT, [0, e.message.into(), e.wparam, e.lparam, 0, f, 0], sid))
+                        }
                         Next::Sent(sid, e) => match windows.get(e.hwnd) {
                             Ok(w) => {
                                 let f = proc_flags(w.unicode) | if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 };
@@ -1326,6 +1387,9 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = self.mouse_call(operation, a) {
             return r.map_err(Error::Win);
         }
+        if let Some(r) = self.hook_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         match operation {
             op::REGISTER => {
                 let mut class = model::Class::read(&*self.mem, a[0], ctx.pid)?;
@@ -1467,6 +1531,8 @@ impl<H: Host> Runtime<H> {
             op::RECEIVED => {
                 let now = self.now_ms();
                 lock(&self.windows).queues.received(ctx.tid, a[0], a[1], now);
+                // A low-level hook call answered: its input goes on (D442).
+                self.release_held();
                 Ok(0)
             }
             op::REPLY => {
@@ -2201,5 +2267,104 @@ mod key_tests {
         // An evdev code without a scan code: logged once.
         assert_eq!(post_events(&mut ui, &frames, vec![key(240, true)], 11).len(), 1);
         assert!(post_events(&mut ui, &frames, vec![key(240, true)], 11).is_empty());
+    }
+
+    /// WH_KEYBOARD_LL (D442): a key waits for the installing thread's hook
+    /// call, events behind it keep their place, a nonzero answer drops the
+    /// key, and its asynchronous state stays untouched until it passes.
+    #[test]
+    fn low_level_keyboard_hooks_hold_keys_until_they_answer() {
+        use nt_layer::hooks::wh;
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        let hooker = 3;
+        ui.queues.create(ctx.tid, engine.ready_source());
+        ui.queues.create(hooker, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "k".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x10CF_0000, 0, 0, 40, 30).unwrap();
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.phase = Phase::Live;
+            w.visible = true;
+        }
+        let Desktop { windows, input, .. } = &mut ui;
+        let (_, p) = input.set_foreground(windows, hwnd, true).unwrap();
+        while input.next(p).is_some() {}
+        let (_, p) = input.set_focus(windows, ctx.tid, hwnd).unwrap();
+        while input.next(p).is_some() {}
+        let frames: FrameMap = Default::default();
+        let key = |raw: u16, down: bool| WindowEvent::Key {
+            id: hwnd,
+            raw,
+            scancode: 0,
+            key: 0,
+            mods: 0,
+            down,
+            repeat: false,
+            reset: false,
+        };
+        ui.hooks.install(wh::KEYBOARD_LL, 0x5000, 0, hooker, 0, false).unwrap();
+        // A, then a close request behind it.
+        let errors = post_events(&mut ui, &frames, vec![key(30, true), WindowEvent::Close(hwnd)], 20);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!ui.input.async_keys.down(0x41), "the hook runs before the asynchronous state");
+        assert_eq!(ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 20, &(), &|_| true), Next::Empty);
+        // The hook call waits on the installing thread: its KBDLLHOOKSTRUCT.
+        let Next::Sent(id, e) = ui.queues.next(hooker, Filter::default(), true, u32::MAX, 20, &(), &|_| true) else {
+            panic!("no hook call")
+        };
+        assert_eq!((e.hwnd, e.message), (0, private::HOOK_LL));
+        let l = ui.hooks.low_level_event(e.wparam).unwrap();
+        assert_eq!((l.id, l.message, l.len), (wh::KEYBOARD_LL, 0x100, 24));
+        assert_eq!(&l.data[..16], &[0x41, 0, 0, 0, 0x1E, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0]);
+        // It passes: the key and the WM_CLOSE behind it (a posted message
+        // is retrieved before input, run r1 of Task 27's `si-order`).
+        ui.queues.received(hooker, id, 0, 21);
+        assert!(release_held(&mut ui, 21).is_empty());
+        assert!(ui.input.async_keys.down(0x41));
+        let Next::Message(m) = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 21, &(), &|_| true) else {
+            panic!("WM_CLOSE")
+        };
+        assert_eq!(m.message, WM_CLOSE);
+        let Next::Input(m) = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 21, &(), &|_| true) else {
+            panic!("the key")
+        };
+        assert_eq!((m.message, m.wparam), (0x100, 0x41));
+        // Blocked: the key-up never reaches the queue.
+        post_events(&mut ui, &frames, vec![key(30, false)], 22);
+        let Next::Sent(id, _) = ui.queues.next(hooker, Filter::default(), true, u32::MAX, 22, &(), &|_| true) else {
+            panic!("no hook call")
+        };
+        ui.queues.received(hooker, id, 1, 22);
+        assert!(release_held(&mut ui, 22).is_empty());
+        assert_eq!(ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 22, &(), &|_| true), Next::Empty);
+        assert!(ui.input.async_keys.down(0x41), "a blocked key changes nothing");
+        // A hook that does not answer in time is removed; the input goes on.
+        post_events(&mut ui, &frames, vec![key(48, true)], 30);
+        let lines = release_held(&mut ui, 30 + nt_layer::hooks::LOW_LEVEL_TIMEOUT);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(!ui.hooks.any(wh::KEYBOARD_LL));
+        let Next::Input(m) = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 30, &(), &|_| true) else {
+            panic!("the key")
+        };
+        assert_eq!(m.wparam, 0x42);
     }
 }
