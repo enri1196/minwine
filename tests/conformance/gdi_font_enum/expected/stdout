@@ -1,0 +1,42 @@
+dc yes
+w-all: some yes
+w-all: ret 1 yes
+w-all: lparam yes
+w-all: truetype family yes
+w-all: ret is the last callback's yes
+w-stop: ret 0 calls 1
+w-stop-second: ret 0 calls 2
+w-none: ret 1 calls 0
+styles: some yes
+styles: ret 1 yes
+styles: face yes
+styles: truetype yes
+styles: height yes
+styles: width yes
+styles: weight yes
+styles: italic yes
+styles: charset yes
+styles: pitch yes
+styles: names yes
+styles: ntm yes
+styles: precision 3 2 1
+ex-default: at least w's yes
+ex-default: ret 1 yes
+ex-ansi: some yes
+ex-ansi: ansi charset yes
+ex-ansi: western yes
+ex-stop: ret 0 calls 1
+ex-family: at least w's styles yes
+ex-family: face yes
+ex-family: script yes
+ex-family: code pages yes
+ex-family: charset yes
+ex-none: ret 1 calls 0
+a-all: as w yes
+a-styles: as w yes
+a-styles: face yes
+a-styles: names yes
+a-styles: height yes
+a-stop: ret 0 calls 1
+a-none: ret 1 calls 0
+font enum: done

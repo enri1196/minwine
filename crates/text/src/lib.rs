@@ -508,6 +508,67 @@ fn tables(data: &[u8], index: u32) -> Option<Tables> {
     })
 }
 
+/// The TEXTMETRIC of a face with tables `t` realized for `lf` (`face` its
+/// lfFaceName), and the scale from font units to pixels. tmAveCharWidth is
+/// 0 when OS/2 has none, and TMPF_FIXED_PITCH is unset: both need the
+/// glyphs.
+fn metrics_of(t: &Tables, lf: &LogFont, face: &str) -> (TextMetrics, f32) {
+    // The em and the scale (font units to pixels).
+    let cell = t.win_ascent + t.win_descent;
+    let s = match lf.height {
+        h if h < 0 => -(h as f32) / t.upem,
+        h if h > 0 => h as f32 / cell,
+        // The font mapper's default height: a 16-pixel cell.
+        _ => 16.0 / cell,
+    };
+    let ascent = round(t.win_ascent * s);
+    let descent = round(t.win_descent * s);
+    let em = t.upem * s;
+    let height = ascent + descent;
+    let external = round((t.line_gap - (cell - (t.hhea_ascent - t.hhea_descent))).max(0.0) * s);
+    let family_bits = match generic_of(face, lf.pitch_family) {
+        Generic::Mono => 0x30,
+        Generic::Serif => 0x10,
+        Generic::Sans => 0x20,
+    };
+    // 6 is TMPF_VECTOR | TMPF_TRUETYPE; TMPF_FIXED_PITCH (1), meaning a
+    // variable pitch, is the caller's to set once the glyphs are measured.
+    let pitch = family_bits | 6;
+    let metrics = TextMetrics {
+        height,
+        ascent,
+        descent,
+        internal_leading: height - round(em),
+        external_leading: external,
+        ave_char_width: round(t.avg_width * s),
+        max_char_width: round(t.max_advance * s),
+        weight: if lf.weight <= 0 { i32::from(t.weight) } else { lf.weight },
+        overhang: 0,
+        digitized_x: 96,
+        digitized_y: 96,
+        first_char: 0x20,
+        last_char: 0xFFFC,
+        default_char: 0x1F,
+        break_char: 0x20,
+        italic: lf.italic,
+        underlined: lf.underline,
+        struck_out: lf.strikeout,
+        pitch_and_family: pitch,
+        charset: if lf.charset == 1 { 0 } else { lf.charset },
+    };
+    (metrics, s)
+}
+
+/// The advances of 'i', 'W' and 'x' in font units (0 for a character the
+/// face lacks).
+fn advances(data: &[u8], index: u32) -> Option<[f32; 3]> {
+    use skrifa::MetadataProvider;
+    let f = skrifa::FontRef::from_index(data, index).ok()?;
+    let map = f.charmap();
+    let m = f.glyph_metrics(skrifa::instance::Size::unscaled(), skrifa::instance::LocationRef::default());
+    Some(['i', 'W', 'x'].map(|c| map.map(c).and_then(|g| m.advance_width(g)).unwrap_or(0.0)))
+}
+
 fn round(v: f32) -> i32 {
     v.round() as i32
 }
@@ -554,7 +615,12 @@ impl Engine {
     }
 
     fn realize_new(&mut self, lf: &LogFont) -> Option<Font> {
-        let face = lf.face_name();
+        let mut face = lf.face_name();
+        if face.encode_utf16().count() == 31
+            && let Some(long) = self.long_family(&face)
+        {
+            face = long;
+        }
         let generic = match generic_of(&face, lf.pitch_family) {
             Generic::Sans => fontdb::Family::SansSerif,
             Generic::Serif => fontdb::Family::Serif,
@@ -578,49 +644,8 @@ impl Engine {
         let id = fs.db().query(&q).or_else(|| fs.db().faces().next().map(|f| f.id))?;
         let family = fs.db().face(id)?.families.first()?.0.clone();
         let t = fs.db().with_face_data(id, tables)??;
-        // The em and the scale (font units to pixels).
-        let cell = t.win_ascent + t.win_descent;
-        let s = match lf.height {
-            h if h < 0 => -(h as f32) / t.upem,
-            h if h > 0 => h as f32 / cell,
-            // The font mapper's default height: a 16-pixel cell.
-            _ => 16.0 / cell,
-        };
-        let ascent = round(t.win_ascent * s);
-        let descent = round(t.win_descent * s);
+        let (metrics, s) = metrics_of(&t, lf, &face);
         let em = t.upem * s;
-        let height = ascent + descent;
-        let external = round((t.line_gap - (cell - (t.hhea_ascent - t.hhea_descent))).max(0.0) * s);
-        let family_bits = match generic_of(&face, lf.pitch_family) {
-            Generic::Mono => 0x30,
-            Generic::Serif => 0x10,
-            Generic::Sans => 0x20,
-        };
-        // 6 is TMPF_VECTOR | TMPF_TRUETYPE; TMPF_FIXED_PITCH (1), meaning a
-        // variable pitch, is set below once the glyphs are measured.
-        let pitch = family_bits | 6;
-        let metrics = TextMetrics {
-            height,
-            ascent,
-            descent,
-            internal_leading: height - round(em),
-            external_leading: external,
-            ave_char_width: round(t.avg_width * s),
-            max_char_width: round(t.max_advance * s),
-            weight: if lf.weight <= 0 { i32::from(t.weight) } else { lf.weight },
-            overhang: 0,
-            digitized_x: 96,
-            digitized_y: 96,
-            first_char: 0x20,
-            last_char: 0xFFFC,
-            default_char: 0x1F,
-            break_char: 0x20,
-            italic: lf.italic,
-            underlined: lf.underline,
-            struck_out: lf.strikeout,
-            pitch_and_family: pitch,
-            charset: if lf.charset == 1 { 0 } else { lf.charset },
-        };
         let thick = |v: f32| round(v * s).max(1);
         let mut font = Font {
             id,
@@ -647,9 +672,23 @@ impl Engine {
         Some(font)
     }
 
+    /// The installed family whose name `face` begins, when `face` fills
+    /// lfFaceName (31 characters) and is no family itself: EnumFontFamilies
+    /// reports a longer name cut to fit, and the font mapper finds it again.
+    fn long_family(&mut self, face: &str) -> Option<String> {
+        let want = face.to_lowercase();
+        let db = self.system().db();
+        let names = || db.faces().filter_map(|f| f.families.first()).map(|(n, _)| n);
+        if names().any(|n| n.to_lowercase() == want) {
+            return None;
+        }
+        names().find(|n| n.encode_utf16().count() > 31 && n.to_lowercase().starts_with(&want)).cloned()
+    }
+
     /// The fonts EnumFontFamilies reports: with no face, one per installed
     /// family (its regular style, else the nearest), sorted by name; with a
-    /// face, that family's styles (no match: none). The families are the
+    /// face, that family's styles, each the normal-width face nearest its
+    /// weight (400, or 700 for bold) (no match: none). The families are the
     /// installed ones: a Windows face name that only stands for a generic
     /// family is not reported.
     ///
@@ -658,45 +697,44 @@ impl Engine {
     /// lfCharSet: [`DEFAULT_CHARSET`] gives each font once per charset it
     /// covers, another charset only the fonts covering it.
     pub fn enumerate(&mut self, face: Option<&str>, charset: Option<u8>) -> Vec<Enumerated> {
-        // (family, weight, italic) for each installed face.
-        let mut faces: Vec<(String, u16, bool)> = self
+        // (family, weight, italic, normal width, the face) for each one.
+        let mut faces: Vec<(String, u16, bool, bool, fontdb::ID)> = self
             .system()
             .db()
             .faces()
             .filter_map(|f| {
                 let name = f.families.first()?.0.clone();
-                Some((name, f.weight.0, f.style != fontdb::Style::Normal))
+                Some((name, f.weight.0, f.style != fontdb::Style::Normal, f.stretch == fontdb::Stretch::Normal, f.id))
             })
             .collect();
-        faces.sort_by(|a, b| {
-            let key = |f: &(String, u16, bool)| (f.0.to_lowercase(), f.2, (i32::from(f.1) - 400).abs(), f.1);
-            key(a).cmp(&key(b))
+        // By family, then style; within a style, the normal width and the
+        // weight nearest the style's (400 regular, 700 bold) first.
+        faces.sort_by_cached_key(|f| {
+            let bold = f.1 >= 600;
+            let near = (i32::from(f.1) - if bold { 700 } else { 400 }).abs();
+            (f.0.to_lowercase(), f.2, bold, !f.3, near, f.1)
         });
-        let picked: Vec<(String, u16, bool)> = match face {
-            None => {
-                // The first of each family is its nearest-to-regular face.
-                let mut out: Vec<(String, u16, bool)> = Vec::new();
-                for f in faces {
-                    if out.last().is_none_or(|l| !l.0.eq_ignore_ascii_case(&f.0)) {
-                        out.push(f);
-                    }
+        // A name cut to lfFaceName's 31 characters stands for its family.
+        let want = face.map(|f| self.long_family(f).unwrap_or_else(|| f.to_string()).to_lowercase());
+        let mut picked: Vec<(String, u16, bool, bool, fontdb::ID)> = Vec::new();
+        for f in faces {
+            let same_family = |o: &(String, u16, bool, bool, fontdb::ID)| o.0.to_lowercase() == f.0.to_lowercase();
+            let keep = match &want {
+                // The first of each family: its regular style, else the
+                // nearest.
+                None => picked.last().is_none_or(|l| !same_family(l)),
+                // One entry per style name, as Windows lists styles.
+                Some(name) => {
+                    f.0.to_lowercase() == *name && !picked.iter().any(|o| o.2 == f.2 && (o.1 >= 600) == (f.1 >= 600))
                 }
-                out
+            };
+            if keep {
+                picked.push(f);
             }
-            Some(name) => {
-                let mut out: Vec<(String, u16, bool)> = Vec::new();
-                for f in faces.into_iter().filter(|f| f.0.eq_ignore_ascii_case(name)) {
-                    // One entry per style name, as Windows lists styles.
-                    if !out.iter().any(|o| o.2 == f.2 && (o.1 >= 600) == (f.1 >= 600)) {
-                        out.push(f);
-                    }
-                }
-                out
-            }
-        };
+        }
         let mut out = Vec::new();
-        for (family, weight, italic) in picked {
-            let Some(base) = self.enumerated(&family, weight, italic) else {
+        for (family, weight, italic, _, id) in picked {
+            let Some(base) = self.enumerated(id, &family, weight, italic) else {
                 continue;
             };
             for (c, script) in charsets_of(base.signature[4]) {
@@ -716,15 +754,28 @@ impl Engine {
         out
     }
 
-    fn enumerated(&mut self, family: &str, weight: u16, italic: bool) -> Option<Enumerated> {
+    /// Face `id` as EnumFontFamilies reports it, from its tables alone:
+    /// realizing every installed face (loading and shaping each) would make
+    /// the first enumeration take seconds. The TEXTMETRIC follows
+    /// [`Engine::realize`]'s rules for the default 16-pixel cell, with the
+    /// advances of 'i', 'W' and 'x' from hmtx in place of shaped ones: the
+    /// LOGFONT realizes to the same TEXTMETRIC.
+    fn enumerated(&mut self, id: fontdb::ID, family: &str, weight: u16, italic: bool) -> Option<Enumerated> {
+        let (t, [i, w, x]) = self.system().db().with_face_data(id, |d, n| Some((tables(d, n)?, advances(d, n)?)))??;
         let face: Vec<u16> = family.encode_utf16().take(31).collect();
         let want = LogFont { weight: i32::from(weight), italic, face: face.clone(), ..LogFont::default() };
-        let font = self.realize(&want)?;
-        if !font.family.eq_ignore_ascii_case(family) {
-            return None;
+        let (mut m, s) = metrics_of(&t, &want, &want.face_name());
+        if m.ave_char_width <= 0 {
+            m.ave_char_width = round(x * s).max(1);
         }
-        let t = self.system().db().with_face_data(font.id, tables)??;
-        let m = font.metrics;
+        // A variable pitch as realize finds it: 'i' and 'W' differ, or one
+        // is missing (realize shapes it in a fallback face). A fixed pitch
+        // is FF_MODERN, as realize maps FIXED_PITCH.
+        if i == 0.0 || w == 0.0 || i != w {
+            m.pitch_and_family |= 1;
+        } else {
+            m.pitch_and_family = (m.pitch_and_family & 0x0F) | 0x30;
+        }
         // LOGFONT's pitch is FIXED_PITCH (1) or VARIABLE_PITCH (2);
         // TEXTMETRIC's bit 1 means a variable pitch.
         let pitch = if m.pitch_and_family & 1 != 0 { 2 } else { 1 };
@@ -743,7 +794,7 @@ impl Engine {
             face,
             ..LogFont::default()
         };
-        let (style, ntm_flags) = style_of(font.weight, italic);
+        let (style, ntm_flags) = style_of(weight, italic);
         let full_name = if style == "Regular" { family.to_string() } else { format!("{family} {style}") };
         Some(Enumerated {
             log,
@@ -753,7 +804,7 @@ impl Engine {
             ntm_flags,
             size_em: t.upem as u32,
             cell_height: (t.win_ascent + t.win_descent).max(0.0) as u32,
-            avg_width: t.avg_width.max(0.0) as u32,
+            avg_width: if t.avg_width > 0.0 { t.avg_width } else { x }.max(0.0) as u32,
             script: String::new(),
             signature: t.signature,
         })
@@ -979,6 +1030,24 @@ mod tests {
         assert!(ansi.iter().all(|f| f.log.charset == 0 && f.script == "Western"));
         assert!(ansi.len() <= all.len());
         assert!(e.enumerate(None, Some(0xEE)).iter().all(|f| f.log.charset == 0xEE && f.metrics.charset == 0xEE));
+    }
+
+    #[test]
+    fn enumerated_fonts_realize_as_reported() {
+        let mut e = Engine::default();
+        let all = e.enumerate(None, None);
+        // Every family whose name is cut to fit lfFaceName, and a sample.
+        let long = all.iter().filter(|f| f.log.face.len() == 31);
+        for f in all.iter().take(30).chain(long) {
+            let r = e.realize(&f.log).expect("realized");
+            let face = String::from_utf16_lossy(&f.log.face);
+            assert!(r.family.to_lowercase().starts_with(&face.to_lowercase()), "{face} realized as {}", r.family);
+            assert_eq!(r.metrics, f.metrics, "{face}");
+            if f.log.face.len() == 31 {
+                let styles = e.enumerate(Some(&face), None);
+                assert!(styles.iter().any(|s| s.log.face == f.log.face), "{face}: its styles by the cut name");
+            }
+        }
     }
 
     #[test]

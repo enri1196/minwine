@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-421 entries: 410 active, 11 superseded.
+422 entries: 411 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -399,7 +399,7 @@ is in `claude.md`, section "Decisions".
 | D382 | M9 Task 26: the process clipboard as built, and the OEM code page (amends D368) | active | M9 | — | — | [D382-m9-task-26-the-process-clipboard-as-built-and-the-oem-code-page-amends-d368.md](D382-m9-task-26-the-process-clipboard-as-built-and-the-oem-code-page-amends-d368.md) |
 | D383 | M9 Task 26: the clipboard's Wayland bridge as built (amends D368) | active | M9 | — | — | [D383-m9-task-26-the-clipboard-s-wayland-bridge-as-built-amends-d368.md](D383-m9-task-26-the-clipboard-s-wayland-bridge-as-built-amends-d368.md) |
 | D384 | M9 Task 26: menu objects and the menu bar as built (amends D370, D366, D376) | active | M9 | D385 | — | [D384-m9-task-26-menu-objects-and-the-menu-bar-as-built-amends-d370-d366-d376.md](D384-m9-task-26-menu-objects-and-the-menu-bar-as-built-amends-d370-d366-d376.md) |
-| D385 | M9 Task 26: text output with cosmic-text (amends D335, D384, D376) | active | M9 | — | — | [D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md](D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md) |
+| D385 | M9 Task 26: text output with cosmic-text (amends D335, D384, D376) | active | M9 | D433 | — | [D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md](D385-m9-task-26-text-output-with-cosmic-text-amends-d335-d384-d376.md) |
 | D386 | M9 Task 26: popup menus, system classes and the menu loop as built (amends D370, D371) | active | M9 | D411, D430 | — | [D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md](D386-m9-task-26-popup-menus-system-classes-and-the-menu-loop-as-built-amends-d370-d371.md) |
 | D387 | M9 Task 26: drawing helpers, cheap helpers and the Button and Static controls as built (amends D371) | active | M9 | D397 | — | [D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md](D387-m9-task-26-drawing-helpers-cheap-helpers-and-the-button-and-static-controls-as-built-amends-d371.md) |
 | D389 | A host stat is one statx relative to the directory, not an O_PATH open | active | M9 | — | — | [D389-a-host-stat-is-one-statx-relative-to-the-directory-not-an-o-path-open.md](D389-a-host-stat-is-one-statx-relative-to-the-directory-not-an-o-path-open.md) |
@@ -446,5 +446,6 @@ is in `claude.md`, section "Decisions".
 | D430 | M9 Task 28: mouse routing, hit testing, activation clicks, capture and TrackMouseEvent (amends D365, D367, D386) | active | M9 | — | — | [D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md](D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md) |
 | D431 | M9 Task 28: raw input: devices, registration, records and their lifetimes | active | M9 | — | — | [D431-m9-task-28-raw-input-devices-registration-records-and-their-lifetimes.md](D431-m9-task-28-raw-input-devices-registration-records-and-their-lifetimes.md) |
 | D432 | M9 Task 28: the cursor functions, relative mode, confinement, warping and the restriction rows (amends D369, D376) | active | M9 | — | — | [D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md](D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md) |
+| D433 | Font enumeration over the installed families (amends D385) | active | M9 | — | — | [D433-font-enumeration-over-the-installed-families-amends-d385.md](D433-font-enumeration-over-the-installed-families-amends-d385.md) |
 
 <!-- index:end -->

@@ -49,7 +49,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - the clipboard with delayed rendering, exchanged with other Wayland
     clients both ways;
   - cursors, icons, the caret and system bitmaps; text through
-    cosmic-text (`crates/text`);
+    cosmic-text (`crates/text`), and the installed font families through
+    EnumFontFamiliesW, ExW and A;
   - menus with TrackPopupMenu on SDL popups, the dialog manager,
     MessageBox and six controls (`crates/controls`);
   - a new `comctl32.dll` (versions 5.82 and 6, image lists);

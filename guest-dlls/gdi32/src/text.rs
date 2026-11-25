@@ -274,12 +274,13 @@ fn fonts(face: u64, ex: Option<u8>) -> Option<(Buf, u64)> {
         ptr::set_last_error(8);
         return None;
     }
-    let (n, e) = call_e(op::GDI_TEXT, &[t::ENUM, face, b.0, n, is_ex, charset]);
+    let (got, e) = call_e(op::GDI_TEXT, &[t::ENUM, face, b.0, n, is_ex, charset]);
     if e != 0 {
         ptr::set_last_error(e);
         return None;
     }
-    Some((b, n))
+    // The records written: no more than the buffer holds.
+    Some((b, got.min(n)))
 }
 
 /// Each record to `each` until it returns 0: its value, or 1 when there
@@ -338,8 +339,10 @@ fn narrow(dst: u64, cap: u32, src: u64, units: u64) {
 
 /// `int EnumFontFamiliesA(HDC, LPCSTR face, FONTENUMPROCA, LPARAM)`: as
 /// EnumFontFamiliesW, the face name read and the procedure's ENUMLOGFONTA
-/// (156 bytes) and NEWTEXTMETRICA (72) written in the ANSI code page. The
-/// TEXTMETRIC characters are bytes as in GetTextMetricsA.
+/// and NEWTEXTMETRICA written in the ANSI code page. They are the first 156
+/// and 72 bytes of the ENUMLOGFONTEXA (188) and NEWTEXTMETRICEXA (96) it
+/// gets, as W's procedure gets the Ex structs. The TEXTMETRIC characters
+/// are bytes as in GetTextMetricsA.
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumFontFamiliesA(_hdc: u64, face: u64, proc: u64, lparam: u64) -> i32 {
     let wide = if face == 0 {
@@ -356,24 +359,25 @@ pub extern "system" fn EnumFontFamiliesA(_hdc: u64, face: u64, proc: u64, lparam
         return 0;
     };
     each_font(&b, n, |rec| {
-        // ENUMLOGFONTA: LOGFONTA (the 28 bytes before lfFaceName, then
-        // lfFaceName[32]), elfFullName[64], elfStyle[32].
-        let mut elf = [0u8; 156];
-        let mut ntm = [0u8; 72];
+        // ENUMLOGFONTEXA: LOGFONTA (the 28 bytes before lfFaceName, then
+        // lfFaceName[32]), elfFullName[64], elfStyle[32], elfScript[32].
+        let mut elf = [0u8; 188];
+        let mut ntm = [0u8; 96];
         let (a, m) = (ptr::addr_of(&mut elf), ptr::addr_of(&mut ntm));
         ptr::copy(a, rec, 28);
         narrow(a + 28, 32, rec + 28, 32);
         narrow(a + 60, 64, rec + 92, 64);
         narrow(a + 124, 32, rec + 220, 32);
-        // NEWTEXTMETRICA: the 11 LONGs, the 4 characters as bytes, the 5
-        // BYTEs, padding, then the ntm fields.
+        narrow(a + 156, 32, rec + 284, 32);
+        // NEWTEXTMETRICEXA: the 11 LONGs, the 4 characters as bytes, the
+        // 5 BYTEs, padding, the ntm fields, then FONTSIGNATURE.
         let w = rec + t::ENUM_METRICS;
         ptr::copy(m, w, 44);
         for i in 0..4 {
             ptr::write_u8(m + 44 + i, ptr::read_u16(w + 44 + 2 * i).min(0xFF) as u8);
         }
         ptr::copy(m + 48, w + 52, 5);
-        ptr::copy(m + 56, w + 60, 16);
+        ptr::copy(m + 56, w + 60, 40);
         ptr::call4(proc, a, m, TRUETYPE_FONTTYPE, lparam) as i32
     })
 }

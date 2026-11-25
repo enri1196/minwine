@@ -2253,6 +2253,13 @@ The selectors:
 - 3 GetTextExtentExPointW (`[hdc, string*, count, max_extent, fit*,
   dx*, size*]`; a `max_extent` of -1 asks for no fit).
 - 4 ExtTextOutW (`[hdc, x, y, options, rect*, string*, count, dx*]`).
+- 5 the fonts EnumFontFamilies reports (`[face*, out*, capacity, ex,
+  charset]`): EnumFontFamiliesW's (`ex` 0) or EnumFontFamiliesExW's for
+  lfCharSet `charset` (`ex` 1). `face` is a UTF-16 name of up to 32
+  units, NULL or empty for every family. Up to `capacity` records of 448
+  bytes are written (`gdi_text::ENUM_RECORD`: ENUMLOGFONTEXW, then
+  NEWTEXTMETRICEXW at `ENUM_METRICS`, 348); the value is how many fonts
+  there are.
 
 gdi32 exports:
 
@@ -2260,9 +2267,12 @@ gdi32 exports:
 - ExtTextOutW/A and TextOutW/A;
 - GetTextExtentPoint32W/A, GetTextExtentPointW and GetTextExtentExPointW/A;
 - GetTextMetricsW;
+- EnumFontFamiliesW, EnumFontFamiliesExW and EnumFontFamiliesA, calling
+  the procedure in-process over records fetched with selector 5;
 - Set/GetTextColor, Set/GetBkColor, Set/GetBkMode and Set/GetTextAlign.
 
-The A forms convert with ntdll's RtlMultiByteToUnicodeN; gdi32 now also
+The A forms convert with ntdll's RtlMultiByteToUnicodeN, and
+EnumFontFamiliesA's names back with RtlUnicodeToMultiByteN; gdi32 now also
 imports RtlAllocateHeap and RtlFreeHeap. The fonts are the system's,
 realized by `crates/text` (cosmic-text) in the host.
 
