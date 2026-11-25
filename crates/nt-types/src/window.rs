@@ -485,6 +485,22 @@ pub mod mouse {
     /// they are. 1 when it was queued, 0 when the pointer is over no
     /// surface of the process.
     pub const REPLAY: u64 = 9;
+    /// `[RAWINPUTDEVICE*, count, cbSize]`: RegisterRawInputDevices (D431),
+    /// all or nothing; 1, or ERROR_INVALID_PARAMETER (87),
+    /// ERROR_INVALID_FLAGS (1004) or ERROR_NOACCESS (998).
+    pub const RAW_REGISTER: u64 = 10;
+    /// `[RAWINPUTDEVICE*, count*, cbSize]`: GetRegisteredRawInputDevices;
+    /// the count, the needed count written on 122 or with no buffer.
+    pub const RAW_REGISTERED: u64 = 11;
+    /// `[RAWINPUTDEVICELIST*, count*, cbSize]`: GetRawInputDeviceList.
+    pub const RAW_DEVICES: u64 = 12;
+    /// `[device, command, data*, size*, ansi]`: GetRawInputDeviceInfoW or
+    /// (`ansi` 1) GetRawInputDeviceInfoA.
+    pub const RAW_DEVICE_INFO: u64 = 13;
+    /// `[HRAWINPUT, command, data*, size*, cbSizeHeader]`: GetRawInputData.
+    pub const RAW_DATA: u64 = 14;
+    /// `[RAWINPUT*, size*, cbSizeHeader]`: GetRawInputBuffer.
+    pub const RAW_BUFFER: u64 = 15;
     /// The hover timer's id on the tracked window (consumed by retrieval
     /// like the caret's, D430).
     pub const HOVER_TIMER: u64 = 0xFFFF_0B0E;

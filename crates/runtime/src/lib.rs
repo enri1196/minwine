@@ -638,6 +638,7 @@ mod menu;
 mod mouse;
 mod paint;
 mod power;
+mod rawinput;
 mod scroll;
 mod shape;
 mod text;

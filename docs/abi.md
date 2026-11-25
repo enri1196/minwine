@@ -2707,7 +2707,38 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
     It leaves the button state and the double-click state alone (its
     completion is no double click); its time is the call's. It answers 1
     when queued, 0 when the pointer is over no surface of the process.
+  - Raw input (D431). user32's functions pass their arguments through;
+    the host validates, writes the counts and sizes and copies the
+    structures (Windows' 64-bit layouts) into the guest buffers. An error
+    is the UINT functions' -1 (RegisterRawInputDevices' FALSE) with the
+    error as the last error; a count or size written with
+    ERROR_INSUFFICIENT_BUFFER (122) stays written.
+    - **RAW_REGISTER** (10) `[RAWINPUTDEVICE*, count, cbSize]`:
+      RegisterRawInputDevices, all or nothing; 1, or 87, 1004 or 998 (an
+      unreadable array).
+    - **RAW_REGISTERED** (11) `[RAWINPUTDEVICE*, count*, cbSize]`:
+      GetRegisteredRawInputDevices, sorted by usage page and usage, without
+      RIDEV_DEVNOTIFY; a null count is 998.
+    - **RAW_DEVICES** (12) `[RAWINPUTDEVICELIST*, count*, cbSize]`:
+      GetRawInputDeviceList: the seat's mouse (`0x2_0001`) and keyboard
+      (`0x2_0002`) while SDL reports them.
+    - **RAW_DEVICE_INFO** (13) `[device, command, data*, size*, ansi]`:
+      GetRawInputDeviceInfoW, or GetRawInputDeviceInfoA with `ansi` 1
+      (RIDI_DEVICENAME's size twice the characters, as Windows reports it).
+    - **RAW_DATA** (14) `[HRAWINPUT, command, data*, size*, cbSizeHeader]`:
+      GetRawInputData on the calling thread's readable record.
+    - **RAW_BUFFER** (15) `[RAWINPUT*, size*, cbSizeHeader]`:
+      GetRawInputBuffer: the thread's queued records, oldest first, each
+      block at the next 8-byte boundary; their WM_INPUT messages go.
   - Another selector is ERROR_INVALID_PARAMETER (87).
+- **WM_INPUT** (0xFF, D431) is an input-list entry (QS_RAWINPUT, 0x400)
+  queued before the legacy message of the same SDL event, wParam
+  RIM_INPUT (0), lParam the HRAWINPUT: `(generation << 16) | (slot + 1)`,
+  below 2^31, never 0. A record reads from the removal of its WM_INPUT
+  until the thread's next removing retrieval; one only peeked does not
+  read. RIDEV_NOLEGACY leaves the legacy message out.
+  WM_INPUT_DEVICE_CHANGE (0xFE) is posted for RIDEV_DEVNOTIFY with
+  GIDC_ARRIVAL (1) or GIDC_REMOVAL (2) and the device handle.
 - **Pointer records** (D429, D430). SDL's pointer events become records in
   the input list of the thread owning the window under the pointer, or the
   capture window's thread. GET and PEEK hand the first one out as a

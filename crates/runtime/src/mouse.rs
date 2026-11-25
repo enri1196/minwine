@@ -7,6 +7,7 @@ use display::topology::View;
 use guest_mem::GuestMemoryExt;
 use nt_layer::messages::Message;
 use nt_layer::mouse::{Kind, Pointer};
+use nt_layer::rawinput::Kind as RawKind;
 use nt_layer::windows::Desktop;
 use nt_types::window::mouse as sel;
 use platform::video::{Command as Video, WindowEvent};
@@ -199,13 +200,20 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
         }
     };
     match *e {
-        WindowEvent::PointerMotion { id, x, y, source, .. } => {
+        WindowEvent::PointerMotion { id, x, y, dx, dy, relative, source } => {
             if id == 0 {
                 return true;
             }
             at(ui, id, x, y);
             ui.mouse.over = id;
-            record(ui, id, Kind::Move, extra_of(source), now, errors);
+            // Raw input first (D431): SDL relative mode's unaccelerated
+            // deltas, else the absolute place.
+            ui.raw.relative = relative;
+            let rel = relative.then(|| ui.raw.relative_motion(dx, dy, sys::sdl::FIXED_ONE));
+            let data = crate::rawinput::mouse_data(ui, rel, 0, 0);
+            if !crate::rawinput::deliver(ui, RawKind::Mouse, data, now, errors) {
+                record(ui, id, Kind::Move, extra_of(source), now, errors);
+            }
         }
         WindowEvent::PointerButton { id, button, down, x, y, source } => {
             if id == 0 {
@@ -213,7 +221,23 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
             }
             at(ui, id, x, y);
             ui.mouse.button(button, down);
-            record(ui, id, Kind::Button(button, down), extra_of(source), now, errors);
+            let data = crate::rawinput::mouse_data(ui, None, nt_layer::rawinput::button_flags(button, down), 0);
+            if !crate::rawinput::deliver(ui, RawKind::Mouse, data, now, errors) {
+                record(ui, id, Kind::Button(button, down), extra_of(source), now, errors);
+            } else if let Some((tid, ..)) = route(ui, id) {
+                // RIDEV_NOLEGACY: no message, but the key state follows (D431).
+                let p = Pointer {
+                    kind: Kind::Button(button, down),
+                    root: id,
+                    captured: false,
+                    x: 0,
+                    y: 0,
+                    buttons: 0,
+                    replay: false,
+                };
+                let m = Message { message: p.base(), wparam: p.wparam(), ..Message::default() };
+                ui.input.key_removed(tid, &m);
+            }
         }
         WindowEvent::PointerWheel { id, x, y, wheel_x, wheel_y } => {
             if id == 0 {
@@ -224,8 +248,17 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
                 if milli == 0 {
                     continue;
                 }
+                // The raw wheel: one record per SDL event, never coalesced.
+                let units = ui.raw.wheel_units(horizontal, milli);
+                let nolegacy = ui.raw.for_kind(RawKind::Mouse).is_some_and(|r| r.nolegacy());
+                if units != 0 {
+                    use nt_layer::rawinput::{RI_MOUSE_HWHEEL, RI_MOUSE_WHEEL};
+                    let flag = if horizontal { RI_MOUSE_HWHEEL } else { RI_MOUSE_WHEEL };
+                    let data = crate::rawinput::mouse_data(ui, None, flag, units as i16 as u16);
+                    crate::rawinput::deliver(ui, RawKind::Mouse, data, now, errors);
+                }
                 let d = ui.mouse.wheel(id, horizontal, milli);
-                if d != 0 {
+                if d != 0 && !nolegacy {
                     record(ui, id, Kind::Wheel(horizontal, d), 0, now, errors);
                 }
             }
@@ -239,7 +272,7 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
                 post_leaves(ui, left, now);
             }
         }
-        WindowEvent::Pointers(present) => ui.mouse.present = present,
+        WindowEvent::Pointers(present) => crate::rawinput::device_change(ui, RawKind::Mouse, present, now),
         WindowEvent::PointerIgnored => {}
         _ => return false,
     }
@@ -268,6 +301,7 @@ impl<H: Host> Runtime<H> {
                 let now = self.now_ms();
                 Ok(u64::from(replay(&mut lock(&self.windows), a[1] as u8, now)))
             }
+            sel::RAW_REGISTER..=sel::RAW_BUFFER => self.raw_call(a),
             sel::TRACK_QUERY => {
                 let tid = self.tid();
                 let t = lock(&self.windows).mouse.tracks.get(&tid).copied();

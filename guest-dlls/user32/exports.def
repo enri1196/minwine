@@ -193,6 +193,12 @@ GetPhysicalCursorPos
 GetPropA
 GetPropW
 GetQueueStatus
+GetRawInputBuffer
+GetRawInputData
+GetRawInputDeviceInfoA
+GetRawInputDeviceInfoW
+GetRawInputDeviceList
+GetRegisteredRawInputDevices
 GetScrollBarInfo
 GetScrollInfo
 GetScrollPos
@@ -316,6 +322,7 @@ RegisterClassExW
 RegisterClassW
 RegisterClipboardFormatA
 RegisterClipboardFormatW
+RegisterRawInputDevices
 RegisterWindowMessageA
 RegisterWindowMessageW
 ReleaseCapture

@@ -882,6 +882,168 @@ fn task_28_mouse_operation_checks_its_arguments() {
     assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, 0]), (0, 998));
     assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, out]), (1, 0));
 }
+/// Operation 107's raw-input selectors (D431) against run r1's `ridl-*`,
+/// `ridi-*`, `reg-*`, `rid-*` and `rib-*` answers.
+#[test]
+fn task_28_raw_input_operations_follow_run_r1() {
+    use nt_layer::rawinput::{KEYBOARD_DEVICE, MOUSE_DEVICE, RIDI_DEVICEINFO, RIDI_DEVICENAME, RIDI_PREPARSEDDATA};
+    use nt_types::window::mouse as ms;
+    let t = T::new("window-task28-raw");
+    let (buf, cnt) = (t.page + 0x3000, t.page + 0x3800);
+    let a = live_window(&t, "raw-a");
+    let n = |t: &T| t.mem.read_u32(cnt).unwrap();
+    let set = |t: &T, v: u32| t.mem.write_u32(cnt, v).unwrap();
+    // GetRawInputDeviceList: the size query, a bad size, a null count, a
+    // short list, the list (the count left as it was).
+    set(&t, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, 0, cnt, 16]), (0, 0));
+    assert_eq!(n(&t), 2);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, 0, cnt, 15]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, buf, 0, 16]), (0, 998));
+    set(&t, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, buf, cnt, 16]), (0, 122));
+    assert_eq!(n(&t), 2);
+    set(&t, 32);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, buf, cnt, 16]), (2, 0));
+    assert_eq!(n(&t), 32);
+    assert_eq!(t.mem.read_u64(buf).unwrap(), MOUSE_DEVICE);
+    assert_eq!(t.mem.read_u32(buf + 8).unwrap(), 0);
+    assert_eq!(t.mem.read_u64(buf + 16).unwrap(), KEYBOARD_DEVICE);
+    assert_eq!(t.mem.read_u32(buf + 24).unwrap(), 1);
+    // GetRawInputDeviceInfo: the name in characters (twice that for A).
+    let info = |t: &T, dev: u64, cmd: u32, data: u64, ansi: u64| {
+        win(t, op::MOUSE, &[ms::RAW_DEVICE_INFO, dev, u64::from(cmd), data, cnt, ansi])
+    };
+    let chars = nt_layer::rawinput::Kind::Mouse.name().len() as u32 + 1;
+    set(&t, 0);
+    assert_eq!(info(&t, MOUSE_DEVICE, RIDI_DEVICENAME, 0, 0), (0, 0));
+    assert_eq!(n(&t), chars);
+    assert_eq!(info(&t, MOUSE_DEVICE, RIDI_DEVICENAME, 0, 1), (0, 0));
+    assert_eq!(n(&t), 2 * chars);
+    set(&t, 2);
+    assert_eq!(info(&t, MOUSE_DEVICE, RIDI_DEVICENAME, buf, 0), (0, 122));
+    assert_eq!(n(&t), chars);
+    set(&t, 512);
+    assert_eq!(info(&t, MOUSE_DEVICE, RIDI_DEVICENAME, buf, 0), (u64::from(chars), 0));
+    assert_eq!(t.mem.read_vec(buf, 8).unwrap(), [b'\\', 0, b'\\', 0, b'?', 0, b'\\', 0]);
+    set(&t, 32);
+    assert_eq!(info(&t, KEYBOARD_DEVICE, RIDI_DEVICEINFO, buf, 0), (32, 0));
+    assert_eq!(t.mem.read_u32(buf + 8).unwrap(), 81);
+    set(&t, 4);
+    assert_eq!(info(&t, KEYBOARD_DEVICE, RIDI_DEVICEINFO, buf, 0), (0, 122));
+    assert_eq!(n(&t), 32);
+    assert_eq!(info(&t, MOUSE_DEVICE, RIDI_PREPARSEDDATA, 0, 0), (0, 0));
+    assert_eq!(n(&t), 0);
+    assert_eq!(info(&t, MOUSE_DEVICE, 0x12345, 0, 0), (0, 87));
+    assert_eq!(info(&t, 0x1234, RIDI_DEVICENAME, 0, 0), (0, 6));
+    assert_eq!(info(&t, 0, RIDI_DEVICENAME, 0, 0), (0, 6));
+    // RegisterRawInputDevices and GetRegisteredRawInputDevices.
+    let entry = |t: &T, at: u64, page: u16, usage: u16, flags: u32, hwnd: u64| {
+        let mut b = [0u8; 16];
+        b[0..2].copy_from_slice(&page.to_le_bytes());
+        b[2..4].copy_from_slice(&usage.to_le_bytes());
+        b[4..8].copy_from_slice(&flags.to_le_bytes());
+        b[8..16].copy_from_slice(&hwnd.to_le_bytes());
+        t.mem.write(at, &b).unwrap();
+    };
+    entry(&t, buf, 1, 2, 0, a);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 15]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, 0, 1, 16]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 0, 16]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 16]), (1, 0));
+    entry(&t, buf + 16, 1, 6, 1, a);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 2, 16]), (0, 87), "reg-two-one-bad");
+    entry(&t, buf, 1, 2, 2, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 16]), (0, 1004));
+    set(&t, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, 0, cnt, 16]), (0, 0));
+    assert_eq!(n(&t), 1);
+    set(&t, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, buf, cnt, 16]), (0, 122));
+    assert_eq!(n(&t), 1);
+    set(&t, 16);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, buf, cnt, 16]), (1, 0));
+    assert_eq!(t.mem.read_u32(buf).unwrap(), 0x0002_0001);
+    assert_eq!(t.mem.read_u64(buf + 8).unwrap(), a);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, buf, cnt, 8]), (0, 87));
+    // GetRawInputData and GetRawInputBuffer without input.
+    let data = |t: &T, h: u64, header: u64| win(t, op::MOUSE, &[ms::RAW_DATA, h, 0x1000_0003, 0, cnt, header]);
+    assert_eq!(data(&t, 0, 24), (0, 6));
+    assert_eq!(data(&t, 0x1234, 24), (0, 6));
+    assert_eq!(data(&t, 0x1234, 16), (0, 87));
+    set(&t, 1024);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, 0, cnt, 24]), (0, 0));
+    assert_eq!(n(&t), 0);
+    set(&t, 1024);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (0, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 16]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, 0, 24]), (0, 87));
+    // With records: three mouse moves and a key in the thread's queue.
+    use nt_layer::messages::{Filter, Message, Next};
+    use nt_layer::rawinput::{Data, Record};
+    let tid = t.rt.ctx.tid;
+    let engine = nt_layer::sync::Engine::new();
+    let queue = |x: i32| {
+        let data = Data::Mouse { flags: 0, buttons: 0, data: 0, x, y: 0 };
+        let r = Record { device: MOUSE_DEVICE, wparam: 0, data };
+        lock(&t.rt.windows).queues.raw_input(tid, Message { hwnd: a, ..Message::default() }, r, 0).unwrap()
+    };
+    lock(&t.rt.windows).queues.create(tid, engine.ready_source());
+    for x in 1..=3 {
+        queue(x);
+    }
+    {
+        let data = nt_layer::rawinput::key_data(0x1E, true, 0x41, 0x100);
+        let r = Record { device: KEYBOARD_DEVICE, wparam: 0, data };
+        lock(&t.rt.windows).queues.raw_input(tid, Message { hwnd: a, ..Message::default() }, r, 0).unwrap();
+    }
+    // rib-query, rib-small: the first record's size.
+    set(&t, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, 0, cnt, 24]), (0, 0));
+    assert_eq!(n(&t), 48);
+    set(&t, 8);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (0, 122));
+    assert_eq!(n(&t), 48);
+    // Two fit in 100 bytes; the rest stays queued.
+    set(&t, 100);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (2, 0));
+    assert_eq!(n(&t), 100, "rib-read-size: the size stays");
+    assert_eq!((t.mem.read_u32(buf + 4).unwrap(), t.mem.read_u32(buf + 36).unwrap()), (48, 1));
+    assert_eq!((t.mem.read_u32(buf + 48 + 4).unwrap(), t.mem.read_u32(buf + 48 + 36).unwrap()), (48, 2));
+    // rib-entry-*: each block at the next 8-byte boundary, the key's 40.
+    set(&t, 1024);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (2, 0));
+    assert_eq!(t.mem.read_u32(buf + 36).unwrap(), 3);
+    assert_eq!((t.mem.read_u32(buf + 48).unwrap(), t.mem.read_u32(buf + 52).unwrap()), (1, 40));
+    assert_eq!(t.mem.read_u32(buf + 48 + 24).unwrap() & 0xFFFF, 0x1E);
+    // rib-left-wm-input 0: their WM_INPUT messages went.
+    let mut ui = lock(&t.rt.windows);
+    let any = Filter::default();
+    assert_eq!(ui.queues.next(tid, any, true, u32::MAX, 0, &(), &|_| true), Next::Empty);
+    drop(ui);
+    // GetRawInputData: unreadable until removed; then the record, the
+    // header alone, the size query and a short buffer (life-*).
+    let h = queue(7);
+    let read = |t: &T, cmd: u64, data: u64| win(t, op::MOUSE, &[ms::RAW_DATA, h, cmd, data, cnt, 24]);
+    set(&t, 1024);
+    assert_eq!(read(&t, 0x1000_0003, buf), (0, 6), "life-noremove-read");
+    let Next::Input(m) = lock(&t.rt.windows).queues.next(tid, any, true, u32::MAX, 0, &(), &|_| true) else {
+        panic!("WM_INPUT")
+    };
+    assert_eq!((m.message, m.lparam), (0xFF, h));
+    assert_eq!(read(&t, 0x1000_0003, buf), (48, 0));
+    assert_eq!(t.mem.read_u32(buf + 36).unwrap(), 7);
+    assert_eq!(read(&t, 0x1000_0005, buf), (24, 0));
+    assert_eq!(read(&t, 0x12345, buf), (0, 87));
+    set(&t, 0);
+    assert_eq!(read(&t, 0x1000_0003, 0), (0, 0));
+    assert_eq!(n(&t), 48);
+    set(&t, 8);
+    assert_eq!(read(&t, 0x1000_0003, buf), (0, 122));
+    assert_eq!(n(&t), 48);
+    lock(&t.rt.windows).queues.end_thread(tid, 0);
+    assert_eq!(read(&t, 0x1000_0003, buf), (0, 6));
+}
 /// Operation 110 (D442): SetWindowsHookExW's errors, the chain records,
 /// CallNextHookEx's frames, UnhookWindowsHookEx's value with the type, and
 /// a forwarded low-level call as a pending send.

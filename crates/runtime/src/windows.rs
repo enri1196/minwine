@@ -175,11 +175,22 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
             // SDL's own key-ups when the focus leaves are not Windows' (D406).
             WindowEvent::Key { reset: true, .. } => {}
             WindowEvent::Key { raw, mods, down, repeat, .. } => {
-                let Desktop { keys, input, windows, queues, mouse, display, .. } = &mut *ui;
-                input.report_locks(mods & sys::sdl::LOCKS, false);
-                match keys.key(input, windows, nt_layer::keys::Press { raw, mods, down, repeat }, now) {
+                let keyed = {
+                    let Desktop { keys, input, windows, .. } = &mut *ui;
+                    input.report_locks(mods & sys::sdl::LOCKS, false);
+                    keys.key(input, windows, nt_layer::keys::Press { raw, mods, down, repeat }, now)
+                };
+                match keyed {
                     Ok(messages) => {
+                        // Raw input first (D431); RIDEV_NOLEGACY leaves the
+                        // key messages out, the key state still follows.
+                        let legacy = !crate::rawinput::key(ui, raw, down, &messages, now, &mut errors);
+                        let Desktop { input, queues, mouse, display, .. } = &mut *ui;
                         for (tid, mut m) in messages {
+                            if !legacy {
+                                input.key_removed(tid, &m);
+                                continue;
+                            }
                             // The cursor's point (D429).
                             (m.x, m.y) = display.topology.point(
                                 display::topology::View::Physical,
@@ -237,8 +248,11 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
             WindowEvent::Keyboard(false) => {
                 let Desktop { keys, input, .. } = &mut *ui;
                 keys.focus_lost(input);
+                crate::rawinput::device_change(ui, nt_layer::rawinput::Kind::Keyboard, false, now);
             }
-            WindowEvent::Keyboard(true) => {}
+            WindowEvent::Keyboard(true) => {
+                crate::rawinput::device_change(ui, nt_layer::rawinput::Kind::Keyboard, true, now)
+            }
             // The locks at a focus gain: every thread's toggles (D419).
             WindowEvent::Locks(locks) => ui.input.report_locks(locks, true),
             // A key's text is TranslateMessage's (D407), kept for an unknown
@@ -382,6 +396,9 @@ impl<H: Host> Runtime<H> {
         // Its hooks and the hooks that watch it go with it (D442).
         ui.hooks.end_thread(ctx.tid);
         ui.input.end_thread(ctx.tid);
+        // Raw input registrations for its windows go (D431, r1
+        // `reg-list-other-thread-gone`).
+        ui.raw.end_thread(ctx.tid);
         ui.keys.end_thread(ctx.tid);
         ui.imm.end_thread(ctx.tid);
         ui.clipboard.end_thread(ctx.tid);
@@ -2407,5 +2424,105 @@ mod key_tests {
             panic!("the key")
         };
         assert_eq!(m.wparam, 0x42);
+    }
+
+    /// Raw keyboard input (D431): WM_INPUT before each key message (r2
+    /// `t-raw-key-a`), the right Ctrl's E0 flag (r1 `t-raw-key-rctrl`),
+    /// Pause's E1, and RIDEV_NOLEGACY leaving the key messages out while
+    /// the key state follows (r2 `t-raw-key-nolegacy`).
+    #[test]
+    fn raw_keys_come_before_their_key_messages() {
+        use nt_layer::rawinput::{Data, KEYBOARD_DEVICE, RIDEV_NOLEGACY, WM_INPUT};
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "r".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x10CF_0000, 0, 0, 40, 30).unwrap();
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.phase = Phase::Live;
+            w.visible = true;
+        }
+        let Desktop { windows, input, .. } = &mut ui;
+        let (_, p) = input.set_foreground(windows, hwnd, true).unwrap();
+        while input.next(p).is_some() {}
+        let (_, p) = input.set_focus(windows, ctx.tid, hwnd).unwrap();
+        while input.next(p).is_some() {}
+        let frames: FrameMap = Default::default();
+        let key = |raw: u16, down: bool| WindowEvent::Key {
+            id: hwnd,
+            raw,
+            scancode: 0,
+            key: 0,
+            mods: 0,
+            down,
+            repeat: false,
+            reset: false,
+        };
+        let reg = |ui: &mut Desktop, flags: u32| {
+            let Desktop { raw, windows, .. } = ui;
+            raw.register(&[(1, 6, flags, 0)], &|h| windows.get(h).ok().map(|w| w.owner.tid)).unwrap();
+        };
+        let drain = |ui: &mut Desktop| {
+            let mut out = Vec::new();
+            while let Next::Input(m) = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 20, &(), &|_| true) {
+                if m.message == WM_INPUT {
+                    let r = ui.queues.raw.read(ctx.tid, m.lparam).unwrap();
+                    assert_eq!((r.device, m.hwnd), (KEYBOARD_DEVICE, hwnd));
+                    let Data::Keyboard { make, flags, vk, message } = r.data else { panic!("a key record") };
+                    out.push((WM_INPUT, u64::from(make), u64::from(flags), u64::from(vk), message));
+                } else {
+                    out.push((m.message, m.wparam, 0, 0, 0));
+                }
+            }
+            out
+        };
+        reg(&mut ui, 0);
+        // A (evdev 30), the right Ctrl (97), Pause (119).
+        let events = [(30, true), (30, false), (97, true), (97, false), (119, true), (119, false)];
+        post_events(&mut ui, &frames, events.iter().map(|&(k, d)| key(k, d)).collect(), 20);
+        assert_eq!(
+            drain(&mut ui),
+            [
+                (WM_INPUT, 0x1E, 0, 0x41, 0x100),
+                (0x100, 0x41, 0, 0, 0),
+                (WM_INPUT, 0x1E, 1, 0x41, 0x101),
+                (0x101, 0x41, 0, 0, 0),
+                (WM_INPUT, 0x1D, 2, 0x11, 0x100),
+                (0x100, 0x11, 0, 0, 0),
+                (WM_INPUT, 0x1D, 3, 0x11, 0x101),
+                (0x101, 0x11, 0, 0, 0),
+                (WM_INPUT, 0x1D, 4, 0x13, 0x100),
+                (0x100, 0x13, 0, 0, 0),
+                (WM_INPUT, 0x1D, 5, 0x13, 0x101),
+                (0x101, 0x13, 0, 0, 0),
+            ]
+        );
+        // RIDEV_NOLEGACY: B (evdev 48) as raw input only; GetKeyState follows.
+        reg(&mut ui, RIDEV_NOLEGACY);
+        post_events(&mut ui, &frames, vec![key(48, true)], 20);
+        assert_eq!(drain(&mut ui), [(WM_INPUT, 0x30, 0, 0x42, 0x100)]);
+        assert_eq!(ui.input.state(ctx.tid).keys.0[0x42] & 0x80, 0x80);
+        post_events(&mut ui, &frames, vec![key(48, false)], 20);
+        assert_eq!(drain(&mut ui), [(WM_INPUT, 0x30, 1, 0x42, 0x101)]);
+        assert_eq!(ui.input.state(ctx.tid).keys.0[0x42] & 0x80, 0);
     }
 }

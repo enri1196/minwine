@@ -24,6 +24,7 @@ mod msgbox;
 mod proc;
 mod props;
 mod ptr;
+mod rawinput;
 mod rect;
 mod scroll;
 mod shape;
