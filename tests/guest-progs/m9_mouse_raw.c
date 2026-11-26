@@ -1217,8 +1217,10 @@ static LRESULT CALLBACK hands_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_RBUTTONUP:
     case WM_MBUTTONUP:
     case WM_XBUTTONUP: {
-        static const char *const names[] = {"ldown", "lup", "ldbl", "rdown", "rup", "rdbl",
-                                            "mdown", "mup", "mdbl", "xdown", "xup", "xdbl"};
+        // By offset from WM_LBUTTONDOWN; WM_MOUSEWHEEL (0x20A) sits between
+        // the middle and X buttons (the second physical session's log).
+        static const char *const names[] = {"ldown", "lup", "ldbl", "rdown", "rup", "rdbl", "mdown",
+                                            "mup",   "mdbl", "wheel", "xdown", "xup", "xdbl"};
         out(names[m - WM_LBUTTONDOWN]);
         out(" ");
         out(htag(h));
