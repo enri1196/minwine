@@ -135,3 +135,97 @@ What this changes in §5:
 3. **Expected failures.** Should a self-checking case be able to declare
    expected failures, or should the fixture skip the behaviours that are not
    supported and print `skip <reason>`?
+
+## 8. Draft decision entries (proposed, not recorded)
+
+These drafts are for the user to review. When accepted, each becomes a file in
+`docs/decisions/` with the next free number. The header fields are added then,
+and `cargo xtask decisions --index` is run.
+
+### Draft A. One shared object region for each prefix, instead of one for each family (amends D272, D273)
+
+**Decision.** Every process running in a prefix shares one object region. It
+replaces the memfd arena each family has today (D272). The region holds:
+- the named events, mutexes and semaphores, with their name catalog (D273);
+- the member table and the process/thread id allocator;
+- from phase 4, the window table.
+
+Two `minwine run` launches in the same prefix therefore see the same names, as
+all of one user's processes in one Windows session do. Named pipes (D284), the
+registry (D304) and byte-range locks (D289) already work this way.
+
+**Context.** The launcher probe under minwine
+(`docs/m9-evidence/launcher-probe-minwine-r1/`, §6.1) shows that the
+single-instance and store-client cases (B5) can never be met while each family
+has its own namespace: the second copy is always a separate launch. The user
+chose the prefix scope on 2026-11-26.
+
+**Design.**
+- **Location.** A file at `<prefix>/run/objects`, mapped `MAP_SHARED` by every
+  process in the prefix and opened with `O_CLOEXEC`. Its layout is the D272
+  layout plus a header with a magic value, a layout version and the size of
+  each table. A process whose layout version differs refuses to start, with a
+  capability diagnostic. It never reads a region it does not understand.
+- **Lock and liveness.** The same robust, process-shared mutex as D272. Each
+  member slot records the host pid, a pidfd-checked start time and a
+  generation. A process that takes the lock with `EOWNERDEAD` clears the dead
+  members' references before it continues (D272's sweep).
+- **Recovery.** If the header fails its check and the member table shows no
+  live process, the region is recreated. If live processes are present, the
+  new process refuses to start and names the file. A region is never repaired
+  while it is in use.
+- **Named sections.** A named section is backed by a file in
+  `<prefix>/run/sections/`, named by the catalog slot and its generation. Any
+  member opens the file by path, so no member ever needs another's
+  descriptors, as D273 requires. This is D273's proposed path, at prefix
+  scope.
+- **`OpenProcess`.** It opens any live member by its Windows process id. The
+  object is a pidfd the opener gets itself with `pidfd_open` on the member's
+  host pid, after checking the start time. This lifts D278's limit.
+- **Families keep their meaning** for inheritance and job-like lifetime (D223,
+  D271). They stop being a namespace boundary.
+
+**Rules out:**
+- a server process, or any process that answers lookups for others;
+- a region that holds descriptor numbers or pointers;
+- reading a region whose layout version is not understood;
+- a namespace for each launch.
+
+### Draft B. Expected failures in self-checking conformance cases
+
+**Decision.** A self-checking case (`oracle = no`) may list the checks it is
+expected to fail:
+
+```
+xfail = B3 B4 B5 B7
+```
+
+The fixture prints one line per check, `check <id> pass` or
+`check <id> fail <detail>`. The runner then judges the case from those lines,
+not from the exit code:
+- a listed check that fails is reported as `xfail`;
+- a listed check that **passes** fails the case ("unexpected pass: remove it
+  from xfail");
+- an unlisted check that fails fails the case.
+
+A case with `xfail` keeps its exit code out of the verdict, because the
+fixture exits with its failure count.
+
+**Context.** The `m9_launcher` fixture (phase 2) checks behaviours that
+minwine does not support yet. The alternatives were:
+- skipping those checks, which hides the moment they start to pass;
+- leaving the case red, which hides new regressions behind known failures.
+
+"Fail visibly" (D89) favours a list that must be shrunk by hand. The user
+chose this on 2026-11-26.
+
+**Consequences.**
+- `xtask/src/oracle.rs` takes the new key.
+- The conformance report prints `xfail` and `unexpected-pass` counts.
+- `api/status.txt` may not claim `tested` from a check that is listed in
+  `xfail`.
+- `xfail` is refused under the `native-windows` profile: Windows is the
+  reference, so nothing is expected to fail there.
+
+**Rules out:** skip lines in fixtures standing in for unsupported behaviour,
+and an expected failure that is not tied to a named check id.
