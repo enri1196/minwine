@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-26
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D464
 - **Superseded by:** —
 
 **Decision.** DirectInput lists two kinds of game controller, after the

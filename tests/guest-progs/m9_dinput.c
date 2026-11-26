@@ -40,8 +40,9 @@
 //   where Windows' base is arbitrary and differs between runs (r1 23, r2
 //   and r3 24 nonzero bytes; r2's and r3's `dm-abs-*` values): in
 //   `joy-on-mouse-state-80` and `joy-on-mouse-state2-272` the nonzero byte
-//   count may be 16 (the four absent POVs' 0xFFFFFFFF) to 24, the rest
-//   exact; in `dm-abs-before` and `dm-abs-after` lX and lY may be any
+//   count may be 16 (the four absent POVs' 0xFFFFFFFF) to 24, and the
+//   untouched (0xcc) count at most 16 fewer, since lX's and lY's bytes are
+//   arbitrary (fixture run r1: 23 and 1), the rest exact; in `dm-abs-before` and `dm-abs-after` lX and lY may be any
 //   integers (`dm-abs-delta` and `dm-abs-events-minus-before` stay exact);
 //   a `dm-abs-events-<n>` record's data must equal the probe's own
 //   `dm-abs-after` value of its axis, the rest exact;
@@ -539,14 +540,19 @@ static int unload_key(const Line *x) {
     return 0;
 }
 
-/// ABS-BASE: `0x0 nonzero=N untouched=0 tail=cccccccc` with N 16 to 24.
+/// ABS-BASE: `0x0 nonzero=N untouched=U tail=cccccccc` with N 16 to 24 and
+/// U at most N - 16: only lX's and lY's 8 bytes are arbitrary, and one of
+/// them may be 0 or happen to be 0xcc (fixture run r1, run 45888432017:
+/// `nonzero=23 untouched=1`).
 static int nonzero_ok(const Line *g, const Line *x) {
-    unsigned a;
+    unsigned a, b;
     const char *w = word(g->val, g->vn, 1, &a);
-    if (!starts(w, a, "nonzero=") || !is_int(w + 8, a - 8))
+    const char *u = word(g->val, g->vn, 2, &b);
+    if (!starts(w, a, "nonzero=") || !is_int(w + 8, a - 8) || !starts(u, b, "untouched=") || !is_int(u + 10, b - 10))
         return 0;
-    long long n = number(w + 8, a - 8);
-    return n >= 16 && n <= 24 && words_equal_but(g->val, g->vn, x->val, x->vn, 1u << 1);
+    long long n = number(w + 8, a - 8), un = number(u + 10, b - 10);
+    return n >= 16 && n <= 24 && un >= 0 && un <= n - 16 &&
+           words_equal_but(g->val, g->vn, x->val, x->vn, (1u << 1) | (1u << 2));
 }
 
 /// ABS-BASE: lX and lY of `dm-abs-before`/`dm-abs-after` any integers.

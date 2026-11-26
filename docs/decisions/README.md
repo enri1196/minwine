@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-452 entries: 441 active, 11 superseded.
+453 entries: 442 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -475,7 +475,8 @@ is in `claude.md`, section "Decisions".
 | D459 | M9 Task 30: scope, DirectInput devices, XInput pads, joysticks, force feedback, cooperative levels and dinput.dll | active | M9 | — | — | [D459-m9-task-30-scope-directinput-devices-xinput-pads-joysticks-force-feedback-cooperative-levels-and-dinput-dll.md](D459-m9-task-30-scope-directinput-devices-xinput-pads-joysticks-force-feedback-cooperative-levels-and-dinput-dll.md) |
 | D460 | M9 Task 30: dinput8 and dinput, their exports, creation, COM objects and class registrations | active | M9 | — | — | [D460-m9-task-30-dinput8-and-dinput-their-exports-creation-com-objects-and-class-registrations.md](D460-m9-task-30-dinput8-and-dinput-their-exports-creation-com-objects-and-class-registrations.md) |
 | D461 | M9 Task 30: the system keyboard and mouse as DirectInput devices | active | M9 | — | — | [D461-m9-task-30-the-system-keyboard-and-mouse-as-directinput-devices.md](D461-m9-task-30-the-system-keyboard-and-mouse-as-directinput-devices.md) |
-| D462 | M9 Task 30: pads and joysticks as DirectInput game controllers | active | M9 | — | — | [D462-m9-task-30-pads-and-joysticks-as-directinput-game-controllers.md](D462-m9-task-30-pads-and-joysticks-as-directinput-game-controllers.md) |
+| D462 | M9 Task 30: pads and joysticks as DirectInput game controllers | active | M9 | D464 | — | [D462-m9-task-30-pads-and-joysticks-as-directinput-game-controllers.md](D462-m9-task-30-pads-and-joysticks-as-directinput-game-controllers.md) |
 | D463 | M9 Task 30: the DirectInput input path, buffers, acquisition, focus, exclusive modes and window-bridge operation 113 | active | M9 | — | — | [D463-m9-task-30-the-directinput-input-path-buffers-acquisition-focus-exclusive-modes-and-window-bridge-operation-113.md](D463-m9-task-30-the-directinput-input-path-buffers-acquisition-focus-exclusive-modes-and-window-bridge-operation-113.md) |
+| D464 | M9 Task 30: joysticks are what SDL reports, and SDL's blacklist hint hides one (amends D462) | active | M9 | — | — | [D464-m9-task-30-joysticks-are-what-sdl-reports-and-sdls-blacklist-hint-hides-one-amends-d462.md](D464-m9-task-30-joysticks-are-what-sdl-reports-and-sdls-blacklist-hint-hides-one-amends-d462.md) |
 
 <!-- index:end -->

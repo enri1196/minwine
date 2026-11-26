@@ -1,0 +1,31 @@
+probe dlls: ok
+probe registry: ok
+probe create8: ok
+probe create-legacy: ok
+probe enum: ok
+probe semantics: ok
+probe device: ok
+probe format: ok
+probe coop: ok
+probe props: ok
+probe moved: ok
+probe legacy-objects: ok
+probe si-check: ok
+probe data-keyboard: ok
+probe data-overflow: ok
+probe data-mouse: ok
+probe data-notify: ok
+probe data-focus: ok
+probe data-exclusive: ok
+probe data-moved: ok
+probe legacy-data: ok
+probe data-lost: ok
+probe data-acquire: ok
+FAIL probe observe joy-on-mouse-state-80 0x0 nonzero=23 untouched=1 tail=cccccccc | want observe joy-on-mouse-state-80 0x0 nonzero=24 untouched=0 tail=cccccccc
+FAIL probe observe joy-on-mouse-state2-272 0x0 nonzero=23 untouched=1 tail=cccccccc | want observe joy-on-mouse-state2-272 0x0 nonzero=24 untouched=0 tail=cccccccc
+probe joystick: fail
+probe lifetime: ok
+probe configure: ok
+probe extra lines: ok
+probe against r3: fail
+m9 dinput: fail
