@@ -2412,7 +2412,7 @@ Benchmark baseline and result, if applicable: not applicable. The pointer path a
 Remaining limitations / external blockers / follow-up owners: SendInput and mouse_event are post-M9 (D428), so the probe's injecting families stay ABSENT under minwine and the controls are checked by a replay; not exercised by hand: a touchpad, the horizontal wheel, fractional scaling and a real game (no IWAD on the machine; Chocolate Doom's SDL2 path waits for one); Notepad++ does not start under minwine (wintrust.dll and its other missing imports, then a crash after bcrypt in a scratch build: Task 46 and the bcrypt tasks 35 to 39), so the controls with real input in a real application are unchecked; not observable in r5 and left as built: BN_DBLCLK with BS_NOTIFY, BS_RADIOBUTTON or BS_OWNERDRAW, SS_NOTIFY clicks, the Edit's auto-scroll dragging outside, a press on a dropped list's scroll bar or border, a list dropped upwards, the repeat leaving the bar sideways, GiveFeedback's cursor (D449); values minwine chose without a measurement: the list's auto-scroll every 100 ms, the thumb's snap-back distance of four thicknesses, the arrow's 400 ms first delay with 65 ms repeats (D449); minwine's list auto-scroll follows the last mouse message, not the cursor (D451); not reproduced: the menu loops' WM_SETCURSOR(owner, HTCAPTION) and WM_NCMOUSELEAVE as they take the capture (D446), the data object's extra QueryInterface (D449), Windows' auto-scroll reading a cursor no mouse message brought (D451); the windowless ClipCursor follows D432's foreground rule, which r1 to r4 do not settle (D447: a probe could); SystemParametersInfo's mouse setters still answer ERROR_NOT_SUPPORTED (D447); the device names' lengths and the horizontal wheel differ from the runner by design (D429, D431); `m9-check --profile physical-desktop` for m9_mouse_raw and m9_mouse_controls was not run at the close-out; the private `input-device-bridge` row's status is Task 47's reconciliation.
 Finished UTC and final revision or working-tree diff hash: 2026-11-26T13:04Z; the close-out commit after 497a979 (the ledger check, the GetRawInputData note, the argument test and `popup_rows`' menu check, the physical evidence, this record and the docs). All three completion items are ticked with evidence: Task 28 is `[DONE]`.
 
-### Task 29 [TODO] — Implement SDL gamepad mapping and XInput
+### Task 29 [PROGRESS] — Implement SDL gamepad mapping and XInput
 
 **Dependencies:** 05, 26. **Primary files:** new `guest-dlls/xinput1_4`;
 safe controller registry; SDL gamepad/haptic boundary; API tracking/build tables.
@@ -2443,6 +2443,19 @@ M9 XInput guest uses Windows APIs only and prints stable assertions.
 - [ ] State/capability/disconnect behavior passes the SDL-free XInput fixture.
 - [ ] Physical rumble and hotplug are verified separately from virtual tests.
 - [ ] Mapping provenance and supported DLL variants are pinned and accounted for.
+
+Execution record
+Owner / agent / session: agent session (Claude Code, desktop), started 2026-11-26 from the M9 coordinating session.
+Claimed UTC: 2026-11-26T13:24Z, before any implementation edit; progress notes in `target/m9/task-29/task29-progress.md`.
+Starting branch, HEAD and worktree changes: master at 7ebb5b1, clean worktree.
+Dependency evidence checked: Task 05 [DONE], Task 26 [DONE]. Orientation: the ledger gives T29 seven `xinput1_4.dll` rows, all `missing` (`docs/m9-scope-rules.tsv` rule `xinput`); no target imports an XInput DLL statically; Chocolate Doom's bundled `SDL2.dll` and `SDL3.dll` load `XInput1_4.dll`, then `XInput1_3.dll`, then `XInput9_1_0.dll` at run time, and the pinned SDL 3.4.20 source (`src/core/windows/SDL_xinput.c`) takes ordinal 100 before `XInputGetState`, and ordinal 108, `XInputSetState`, `XInputGetCapabilities` and `XInputGetBatteryInformation` by name. The pinned SDL build has `SDL_JOYSTICK`, `SDL_HAPTIC`, `SDL_HIDAPI`, `SDL_HIDAPI_JOYSTICK` and `SDL_LIBUDEV` on (`target/deps/sdl3-build/CMakeCache.txt`).
+Decision entries and scope-ledger rows: pending the user's scope answers.
+Changed files / exported APIs: none yet.
+Commands, exit codes and log paths: none yet.
+Windows / compositor / hardware evidence and exact versions: none yet.
+Benchmark baseline and result, if applicable: not applicable.
+Remaining limitations / external blockers / follow-up owners: open.
+Finished UTC and final revision or working-tree diff hash: open.
 
 ### Task 30 [TODO] — Implement DirectInput 8's declared device/object subset
 

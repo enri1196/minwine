@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-440 entries: 429 active, 11 superseded.
+441 entries: 430 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -465,5 +465,6 @@ is in `claude.md`, section "Decisions".
 | D449 | M9 Task 28: the controls and DoDragDrop by mouse, from run r5 (amends D371, D373, D394, D395, D396, D399, D430, D447) | active | M9 | D450, D451 | — | [D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md](D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md) |
 | D450 | M9 Task 28: the fixture's native run r3, the held arrow's position and the replay exe (amends D449) | active | M9 | D451 | — | [D450-m9-task-28-the-fixtures-native-run-r3-the-held-arrows-position-and-the-replay-exe-amends-d449.md](D450-m9-task-28-the-fixtures-native-run-r3-the-held-arrows-position-and-the-replay-exe-amends-d449.md) |
 | D451 | M9 Task 28: the fixture's native run r4 passes, and the replay's first native run (amends D449, D450) | active | M9 | — | — | [D451-m9-task-28-the-fixtures-native-run-r4-passes-and-the-replays-first-native-run-amends-d449-d450.md](D451-m9-task-28-the-fixtures-native-run-r4-passes-and-the-replays-first-native-run-amends-d449-d450.md) |
+| D452 | M9 Task 29: scope, XInput exports, pads, mappings, background input and test devices | active | M9 | — | — | [D452-m9-task-29-scope-xinput-exports-pads-mappings-background-input-and-test-devices.md](D452-m9-task-29-scope-xinput-exports-pads-mappings-background-input-and-test-devices.md) |
 
 <!-- index:end -->
