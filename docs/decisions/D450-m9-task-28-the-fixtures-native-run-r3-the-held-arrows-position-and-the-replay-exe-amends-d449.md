@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-26
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D451
 - **Superseded by:** —
 
 **Context.** The m9_mouse_raw fixture's third native run (r3, run

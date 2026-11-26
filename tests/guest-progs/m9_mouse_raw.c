@@ -1706,12 +1706,22 @@ static void ct_lists(void) {
     ct_is("ls-wheel-40x3-top", SendMessageW(l1, LB_GETTOPINDEX, 0, 0), 3);
     ct_log_is("ls-wheel-40x3", "");
     // Held below the list: it scrolls to its end (t-ls-drag-below-hold).
+    // Windows' auto-scroll reads the cursor, which real input puts where
+    // the last move was, so the cursor goes below the list too (D451:
+    // native run 45818635579 stopped at the runner's cursor). minwine
+    // follows the last mouse message, and its SetCursorPos may refuse.
     SendMessageW(l1, LB_SETTOPINDEX, 0, 0);
     RECT cr;
     GetClientRect(l1, &cr);
+    POINT was = {0, 0};
+    GetCursorPos(&was);
+    POINT below = {cr.right / 2, cr.bottom + 25};
+    ClientToScreen(l1, &below);
+    SetCursorPos(below.x, below.y);
     SendMessageW(l1, WM_LBUTTONDOWN, MK_LBUTTON, ct_item(l1, 1));
     ct_send(l1, WM_MOUSEMOVE, MK_LBUTTON, cr.right / 2, cr.bottom + 25);
     ct_pump(1500);
+    SetCursorPos(was.x, was.y);
     LRESULT ih = SendMessageW(l1, LB_GETITEMHEIGHT, 0, 0);
     int shown = ih > 0 ? cr.bottom / (int)ih : 1;
     ct_is("ls-drag-below-hold-cursel", SendMessageW(l1, LB_GETCURSEL, 0, 0), 11);

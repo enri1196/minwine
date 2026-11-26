@@ -1,0 +1,19 @@
+warp moved
+clip set
+probe basics: ok
+probe track: ok
+probe rawinfo: ok
+probe si-check: ok
+probe clicks: ok
+probe wheel: ok
+probe capture: ok
+probe menubar: ok
+probe popupmenu: ok
+probe buttons: ok
+probe edits: ok
+probe lists: ok
+probe combo: ok
+probe scrollbars: ok
+probe dragdrop: ok
+probe rawsi: ok
+m9 mouse raw: pass
