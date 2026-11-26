@@ -1,0 +1,4 @@
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: app identity: app id minwine.m9_dinput (derived), name "m9_dinput"; xdg-toplevel-icon-v1 not tried (no icon yet)
+minwine[guest]: restriction directinput-mouse-motion accelerated: a non-exclusive DirectInput mouse reports the pointer's motion as the compositor accelerated it
+minwine: restriction clipboard-unfocused absent (protocol): the selection is shown to the focused client only; the clipboard keeps the last offer seen

@@ -216,6 +216,16 @@ Windows. Checked on a DualSense and a Steam Controller together, with
 hotplug (a DualSense on USB pulses about every 2 s while a rumble is held,
 as the pinned SDL drives it, D458). xinput1_3 and xinput9_1_0 wait for a program that imports them.
 
+DirectInput (D459 to D465): new `dinput8.dll` and the legacy `dinput.dll`
+serve the keyboard, the mouse, every SDL-mapped pad (listed as Windows
+lists an XInput pad, so SDL-based programs use XInput for it) and every
+other joystick SDL reports, with buffered and immediate data, focus and
+exclusive modes as native Windows runs show them. An exclusive mouse uses
+the compositor's pointer lock; a non-exclusive one reports the pointer's
+(accelerated) motion. No force feedback. SDL reports some non-controllers
+as joysticks (a keyboard's system-control keys, say); hide one with
+`SDL_JOYSTICK_BLACKLIST_DEVICES=0xVVVV/0xPPPP`.
+
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their
 relatives from the prefix registry (User Shell Folders, `ProfileList`) and

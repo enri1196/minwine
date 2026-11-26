@@ -19,7 +19,8 @@
 # (FOCUS-LOCK, D367, D463). No goldens. Under minwine the same comparison
 # is case m9_dinput_nopads; game controllers are m9_dinput_scripted's
 # (scripted virtual pads and joysticks) and the physical session's
-# (`m9_dinput.exe hands <seconds>`, D459 item 7).
+# (`m9_dinput.exe hands <seconds>`, D459 item 7). The windows-evidence is
+# the fixture's own native run r2 (run 45889493931, `m9 dinput: pass`).
 exe = m9_dinput.exe
 files = m9_dinput_probe.exe
 since = M9
@@ -27,3 +28,4 @@ oracle = no
 timeout-seconds = 600
 profiles = native-windows
 release-profiles = native-windows
+windows-evidence = docs/m9-evidence/task30-dinput-r2-windows

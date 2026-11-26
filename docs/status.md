@@ -9,15 +9,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 in progress.** Tasks 01 to 29 are done (the first real window, waits,
+- **M9 in progress.** Tasks 01 to 30 are done (the first real window, waits,
   APCs, timers, asynchronous I/O and completion ports, processes, pipes,
   directory notifications, the registry, manifests, COM, known folders, sent
   messages, painting, DPI, focus, the clipboard, menus and dialogs,
   keyboard input, layouts and the IME, mouse input, raw input and
-  relative mode, and gamepads and XInput), and
+  relative mode, gamepads and XInput, and DirectInput), and
   the ledger rows those tasks owned but had left missing are implemented,
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
-  47). Tasks 30 to 50 (DirectInput, audio, bcrypt, the console, targets and
+  47). Tasks 31 to 50 (audio, bcrypt, the console, targets and
   release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
@@ -139,6 +139,27 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - the m9_xinput fixture against run r1 (on Windows and under minwine),
     43 scripted steps on SDL virtual pads, and a physical session with a
     DualSense and a Steam Controller (D457).
+- DirectInput (M9 Task 30, D459 to D465):
+  - new `dinput8.dll` (DirectInput8Create) and the legacy `dinput.dll`
+    (DirectInputCreateA/W/Ex), from one guest crate, with their class
+    factories and the four classes in the prefix registry, so
+    `CoCreateInstance(CLSID_DirectInput8)` works (D460);
+  - the system keyboard and mouse as native runs r1 to r3 show them:
+    enumeration, the 127-key and mouse object lists, data formats with
+    their two offsets, cooperative levels and properties (D461);
+  - every SDL-mapped pad as Windows lists an XInput pad (`IG_` in its
+    path, so SDL does not open it twice) and every unmapped SDL joystick
+    as a HID joystick, with stable instance GUIDs and hotplug; no force
+    feedback (D462, D464);
+  - immediate state and buffered records from the same events as window
+    messages and raw input, one sequence counter, overflow, notification,
+    focus loss, the exclusive keyboard and the exclusive mouse in
+    relative mode; a non-exclusive mouse reports the compositor's
+    accelerated pointer deltas (window-bridge operation 113, D463);
+  - the m9_dinput fixture against run r3 (passing on Windows), 14
+    scripted steps on SDL virtual pads and joysticks, and a physical
+    session with the keyboard, the mouse, a DualSense and a Steam
+    Controller (D465).
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

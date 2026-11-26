@@ -3449,16 +3449,17 @@ xinput1_4.dll XInputEnable                           tested   tests=conformance:
 xinput1_4.dll XInputGetStateEx                       tested   tests=conformance:m9_xinput,conformance:m9_xinput_nopads,conformance:m9_xinput_scripted,nt_layer::gamepad   # ordinal 100, no name: XInputGetState with the Guide bit (0x0400); the packet number counts it (D453, D454)
 xinput1_4.dll XInputGetCapabilitiesEx                tested   tests=conformance:m9_xinput,conformance:m9_xinput_nopads,conformance:m9_xinput_scripted,nt_layer::gamepad   # ordinal 108, no name: the user index, then its first argument 1 (else ERROR_INVALID_DATA), then the flags; SDL's vendor, product and version, two zero fields (D453)
 
-# M9 Task 30 (D459 to D463): dinput8 and dinput over window-bridge operation
-# 113, sharing guest-dlls/dinput-core. The system keyboard and mouse only
-# (game controllers are D462's, a later slice); compared with native run r3
-# of m9_dinput_probe by hand (target/m9/task-30/s2-probe-vs-r3.md) until the
-# fixture comes.
-dinput8.dll DirectInput8Create                       partial  # D460's checks (pointer, IID, module handle, version 0x0800); an outer object answers S_OK with NULL; IDirectInput8 W/A over operation 113: keyboard and mouse only, no game controllers yet, no action mapping (D461)
-dinput8.dll DllGetClassObject                        partial  # CLSID_DirectInput8 and CLSID_DirectInputDevice8 factories, uninitialized objects, no aggregation (D460); the devices as DirectInput8Create's
-dinput8.dll DllCanUnloadNow                          partial  # S_OK exactly when no object, factory or lock is alive; dinput8 leaks nothing for an outer object, unlike Windows (D460)
-dinput.dll DirectInputCreateA                        partial  # versions 0x0300 to 0x0700; the legacy IDirectInput/2/7 A pointer over operation 113: keyboard and mouse only, no game controllers yet (D460)
-dinput.dll DirectInputCreateW                        partial  # as DirectInputCreateA, the W pointer (D460)
-dinput.dll DirectInputCreateEx                       partial  # IDirectInput, 2 and 7, A or W, for any accepted version; another IID E_NOINTERFACE before the version check (D460); keyboard and mouse only
-dinput.dll DllGetClassObject                         partial  # CLSID_DirectInput and CLSID_DirectInputDevice factories, uninitialized objects, no aggregation (D460)
-dinput.dll DllCanUnloadNow                           partial  # S_OK exactly when no object, factory or lock is alive (D460)
+# M9 Task 30 (D459 to D464): dinput8 and dinput over window-bridge operation
+# 113, sharing guest-dlls/dinput-core: the system keyboard and mouse as native
+# runs r1 to r3 of m9_dinput_probe show them, SDL-mapped pads as XInput pads
+# (IG_ paths) and unmapped SDL joysticks as HID joysticks, no force feedback;
+# fixture run r2 (run 45889493931) passes; the physical session of 2026-11-26
+# is docs/m9-evidence/task30-physical-wayland.
+dinput8.dll DirectInput8Create                       tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # D460's checks (pointer, IID, module handle, version 0x0800); an outer object answers S_OK with NULL; IDirectInput8 W/A over operation 113 (D460, D461, D463)
+dinput8.dll DllGetClassObject                        tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # CLSID_DirectInput8 and CLSID_DirectInputDevice8 factories, uninitialized objects, no aggregation; the classes registered by the registry seeds, so CoCreateInstance finds them (D460)
+dinput8.dll DllCanUnloadNow                          tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # S_OK exactly when no object, factory or lock is alive; dinput8 leaks nothing for an outer object, unlike Windows (D460)
+dinput.dll DirectInputCreateA                        tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # versions 0x0300 to 0x0700; the legacy IDirectInput/2/7 A pointer over operation 113, 16-byte records and legacy device types (D460, D461, D462)
+dinput.dll DirectInputCreateW                        tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # as DirectInputCreateA, the W pointer (D460)
+dinput.dll DirectInputCreateEx                       tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # IDirectInput, 2 and 7, A or W, for any accepted version; another IID E_NOINTERFACE before the version check (D460)
+dinput.dll DllGetClassObject                         tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # CLSID_DirectInput and CLSID_DirectInputDevice factories, uninitialized objects, no aggregation (D460)
+dinput.dll DllCanUnloadNow                           tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # S_OK exactly when no object, factory or lock is alive (D460)

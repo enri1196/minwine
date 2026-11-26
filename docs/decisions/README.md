@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-453 entries: 442 active, 11 superseded.
+454 entries: 443 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -478,5 +478,6 @@ is in `claude.md`, section "Decisions".
 | D462 | M9 Task 30: pads and joysticks as DirectInput game controllers | active | M9 | D464 | — | [D462-m9-task-30-pads-and-joysticks-as-directinput-game-controllers.md](D462-m9-task-30-pads-and-joysticks-as-directinput-game-controllers.md) |
 | D463 | M9 Task 30: the DirectInput input path, buffers, acquisition, focus, exclusive modes and window-bridge operation 113 | active | M9 | — | — | [D463-m9-task-30-the-directinput-input-path-buffers-acquisition-focus-exclusive-modes-and-window-bridge-operation-113.md](D463-m9-task-30-the-directinput-input-path-buffers-acquisition-focus-exclusive-modes-and-window-bridge-operation-113.md) |
 | D464 | M9 Task 30: joysticks are what SDL reports, and SDL's blacklist hint hides one (amends D462) | active | M9 | — | — | [D464-m9-task-30-joysticks-are-what-sdl-reports-and-sdls-blacklist-hint-hides-one-amends-d462.md](D464-m9-task-30-joysticks-are-what-sdl-reports-and-sdls-blacklist-hint-hides-one-amends-d462.md) |
+| D465 | M9 Task 30: the m9_dinput fixture and its rules | active | M9 | — | — | [D465-m9-task-30-the-m9-dinput-fixture-and-its-rules.md](D465-m9-task-30-the-m9-dinput-fixture-and-its-rules.md) |
 
 <!-- index:end -->
