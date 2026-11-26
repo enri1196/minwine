@@ -288,6 +288,38 @@ static void child_names(void) {
     h = OpenMutexW(SYNCHRONIZE, FALSE, upper(nm(L"Local\\", "mutex")));
     open_report("mutex-open-upper-case", h);
     CloseHandle(h);
+    // Run r1 showed the line above fails with 3 on Windows; these separate the
+    // prefix from the name (docs/launcher-plan.md §6.2).
+    SetLastError(0);
+    h = OpenMutexW(SYNCHRONIZE, FALSE, nm(L"LOCAL\\", "mutex"));
+    open_report("mutex-open-upper-prefix", h);
+    CloseHandle(h);
+    SetLastError(0);
+    h = OpenMutexW(SYNCHRONIZE, FALSE, nm(L"local\\", "mutex"));
+    open_report("mutex-open-lower-prefix", h);
+    CloseHandle(h);
+    {
+        // "Local\" then the name in upper case.
+        WCHAR *b = nbufs_[nnext2_++ & 7];
+        WCHAR *d = wput(b, L"Local\\");
+        wput(d, upper(nm(L"", "mutex")));
+        SetLastError(0);
+        h = OpenMutexW(SYNCHRONIZE, FALSE, b);
+        open_report("mutex-open-upper-name", h);
+        CloseHandle(h);
+    }
+    SetLastError(0);
+    h = OpenMutexW(SYNCHRONIZE, FALSE, upper(nm(L"", "mutex")));
+    open_report("mutex-open-upper-bare", h);
+    CloseHandle(h);
+    SetLastError(0);
+    h = OpenEventW(SYNCHRONIZE, FALSE, upper(nm(L"", "event")));
+    open_report("event-open-upper-bare", h);
+    CloseHandle(h);
+    SetLastError(0);
+    h = OpenFileMappingW(FILE_MAP_READ, FALSE, upper(nm(L"", "section")));
+    open_report("section-open-upper-bare", h);
+    CloseHandle(h);
     SetLastError(0);
     h = CreateMutexW(0, FALSE, nm(L"Local\\", "mutex"));
     open_report("mutex-create-existing", h);
