@@ -1,0 +1,11 @@
+; Exports of our dinput.dll (M9 Task 30, D460): Windows' ordinals (run r2
+; `exports-dinput`: base 1, alphabetical). DllRegisterServer (6) and
+; DllUnregisterServer (7) stay post-M9 (D459). DllMain is not exported
+; (D11).
+LIBRARY dinput.dll
+EXPORTS
+DirectInputCreateA @1
+DirectInputCreateEx @2
+DirectInputCreateW @3
+DllCanUnloadNow @4
+DllGetClassObject @5

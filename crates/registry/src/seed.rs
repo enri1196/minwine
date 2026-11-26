@@ -5,14 +5,16 @@
 //!
 //! Level 1 (M9 Task 18): the root skeleton, the emulated version and the
 //! prefix user's identity. Later tasks raise [`LEVEL`] for what they need
-//! (COM, known folders, audio) and add their entries with that level.
+//! (COM, known folders, audio) and add their entries with that level:
+//! level 2 (Task 19) the hardware profile and the 32-bit view, level 3
+//! (Task 22) the known folders, level 4 (Task 30) DirectInput's classes.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 3;
+pub const LEVEL: u32 = 4;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -276,11 +278,62 @@ fn known_folder_entries(ctx: &Context<'_>) -> Vec<Entry> {
     ]
 }
 
+/// DirectInput's four classes (D460; native run r2 of the M9 Task 30
+/// probe, `reg-*`): the class key below the machine hive, its one subkey
+/// (spelled `InProcServer32`, as Windows enumerates it), the class's
+/// name and the server DLL.
+pub const DIRECTINPUT_CLASSES: [(&str, &str, &str, &str); 4] = [
+    (
+        r"SOFTWARE\Classes\CLSID\{25E609E4-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\CLSID\{25E609E4-B259-11CF-BFC7-444553540000}\InProcServer32",
+        "Microsoft DirectInput8",
+        "dinput8.dll",
+    ),
+    (
+        r"SOFTWARE\Classes\CLSID\{25E609E5-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\CLSID\{25E609E5-B259-11CF-BFC7-444553540000}\InProcServer32",
+        "Microsoft DirectInput8",
+        "dinput8.dll",
+    ),
+    (
+        r"SOFTWARE\Classes\CLSID\{25E609E0-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\CLSID\{25E609E0-B259-11CF-BFC7-444553540000}\InProcServer32",
+        "Microsoft DirectInput",
+        "dinput.dll",
+    ),
+    (
+        r"SOFTWARE\Classes\CLSID\{25E609E1-B259-11CF-BFC7-444553540000}",
+        r"SOFTWARE\Classes\CLSID\{25E609E1-B259-11CF-BFC7-444553540000}\InProcServer32",
+        "Microsoft DirectInputDevice",
+        "dinput.dll",
+    ),
+];
+
+/// Level 4 (M9 Task 30, D460): DirectInput's class registrations, in
+/// Windows' shape: the class key's default value is its name; its one
+/// subkey has the REG_SZ full path of the server and `ThreadingModel`
+/// `Both` (D319's lookup then finds minwine's dinput8 and dinput).
+fn com_entries() -> Vec<Entry> {
+    let key = |path| Entry { level: 4, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let mut out = Vec::new();
+    for (class, server, name, dll) in DIRECTINPUT_CLASSES {
+        out.push(Entry { values: vec![("", REG_SZ, sz(name))], ..key(class) });
+        out.push(Entry {
+            values: vec![
+                ("", REG_SZ, sz(&format!(r"C:\Windows\System32\{dll}"))),
+                ("ThreadingModel", REG_SZ, sz("Both")),
+            ],
+            ..key(server)
+        });
+    }
+    out
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
     let from = txn.tree().seed_level();
-    let all = entries(ctx).into_iter().chain(known_folder_entries(ctx));
+    let all = entries(ctx).into_iter().chain(known_folder_entries(ctx)).chain(com_entries());
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();
         let mut id = ROOT;

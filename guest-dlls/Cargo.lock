@@ -57,6 +57,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "dinput"
+version = "0.0.0"
+dependencies = [
+ "dinput-core",
+ "guest-build",
+ "guest-common",
+]
+
+[[package]]
+name = "dinput-core"
+version = "0.0.0"
+dependencies = [
+ "com",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
+name = "dinput8"
+version = "0.0.0"
+dependencies = [
+ "dinput-core",
+ "guest-build",
+ "guest-common",
+]
+
+[[package]]
 name = "dwmapi"
 version = "0.0.0"
 dependencies = [

@@ -494,6 +494,8 @@ each DLL's `build.rs`.
 | dwmapi.dll (M9 Task 46, D437) | `0x3FF8_1400_0000` |
 | dbghelp.dll (M9 Task 46, D445) | `0x3FF8_1500_0000` |
 | xinput1_4.dll (M9 Task 29, D454) | `0x3FF8_1600_0000` |
+| dinput8.dll (M9 Task 30, D460) | `0x3FF8_1700_0000` |
+| dinput.dll (M9 Task 30, D460) | `0x3FF8_1800_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -3241,6 +3243,19 @@ is `dinput8.dll`'s and `dinput.dll`'s (D460), handled before the bridge
 gives the calling thread a message queue, like `GAMEPAD`. No syscall
 number is added. The devices live in `nt_layer::dinput`, beside raw input
 in the runtime's `Desktop` (D463).
+
+**The DLLs.** `dinput8.dll` (`0x3FF8_1700_0000`: `DirectInput8Create` 1,
+`DllCanUnloadNow` 2, `DllGetClassObject` 3) and `dinput.dll`
+(`0x3FF8_1800_0000`: `DirectInputCreateA` 1, `DirectInputCreateEx` 2,
+`DirectInputCreateW` 3, `DllCanUnloadNow` 4, `DllGetClassObject` 5) are
+guest DLLs built from one guest library crate, `guest-dlls/dinput-core`,
+of which each links its own copy. They import only ntdll
+(`RtlAllocateHeap`, `RtlFreeHeap`, `RtlPcToFileHeader`) and kernelbase
+(`GetProcessHeap`, `MultiByteToWideChar`). They have no `DllMain` export
+(D11), and neither the registration exports nor `GetdfDIJoystick` (D459).
+A module handle is valid when `RtlPcToFileHeader(hinst)` gives `hinst`
+back. The registry's seed level 4 adds the four DirectInput classes below
+`HKLM\SOFTWARE\Classes\CLSID` (D460).
 
 **Answers.** The value's low 32 bits are the HRESULT the method returns;
 `ENUM`, `OBJECTS` and `DATA` put a count in the high 32 bits, `CREATE`

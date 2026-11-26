@@ -1,0 +1,9 @@
+; Exports of our dinput8.dll (M9 Task 30, D460): Windows' ordinals (run r2
+; `exports-dinput8`: base 1, alphabetical). DllRegisterServer (4),
+; DllUnregisterServer (5) and GetdfDIJoystick (6) stay post-M9 (D459):
+; absent, so GetProcAddress returns NULL. DllMain is not exported (D11).
+LIBRARY dinput8.dll
+EXPORTS
+DirectInput8Create @1
+DllCanUnloadNow @2
+DllGetClassObject @3
