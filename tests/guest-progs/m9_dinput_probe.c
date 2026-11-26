@@ -53,9 +53,21 @@
 //
 // Families, each in its own thread (m9probe.h's runner, at most 60 s,
 // exceptions caught): dlls, registry, create8, create-legacy, enum,
-// device, format, coop, props, si-check, then data-keyboard,
-// data-overflow, data-mouse, data-notify, data-focus and data-exclusive
+// semantics, device, format, coop, props, moved, legacy-objects,
+// si-check, then data-keyboard, data-overflow, data-mouse, data-notify,
+// data-focus, data-exclusive, data-moved, legacy-data and data-lost
 // (injected input), data-acquire, joystick, lifetime and configure.
+//
+// Run r3 adds: readable `props` names ("pr-<dev>-<prop>-<how>-<phase>",
+// r2's were mangled by the name builder, as were the last two EnumObjects
+// filter names); formats that move objects away from their native offsets
+// (`moved`, `data-moved`); BUFFERSIZE 1, 2, 3 and 8 against N + 2 events
+// (`do-cap-*`); the DirectX 3 and 7 keyboards' objects and data
+// (`legacy-objects`, `legacy-data`); DIERR_INPUTLOST without a re-Acquire
+// and a destroyed cooperative window (`data-lost`); the exclusive mouse's
+// cursor against A's centres; the wheel's and button 0's properties and
+// the mouse in absolute mode; SendDeviceData, Escape and a count of 0 on
+// acquired devices.
 
 #define DIRECTINPUT_VERSION 0x0800
 #include "m9probe.h"
@@ -323,6 +335,18 @@ static const char *J(const char *a, const char *b) {
 }
 #define J3(a, b, c) J(J(a, b), c)
 #define J4(a, b, c, d) J(J(J(a, b), c), d)
+/// J's buffers rotate: a prefix used across more than a few J calls (a
+/// loop) is first copied into a local buffer (run r2's props and
+/// EnumObjects names were mangled without it).
+#define KEEP(b)                                                                                                        \
+    char keep_##b[160];                                                                                                \
+    {                                                                                                                  \
+        unsigned k_ = 0;                                                                                               \
+        for (; b && b[k_] && k_ < 159; k_++)                                                                           \
+            keep_##b[k_] = b[k_];                                                                                      \
+        keep_##b[k_] = 0;                                                                                              \
+    }                                                                                                                  \
+    b = keep_##b
 
 static const char *outrel(const void *p) {
     return !p ? "null" : p == PAT ? "untouched" : "set";
@@ -1050,7 +1074,8 @@ static const char *mofs(DWORD o) {
 
 static unsigned char evbuf_[64 * 32] __attribute__((aligned(16)));
 
-/// One line per record of `cb` bytes: offset (DIK code or mouse object),
+/// One line per record of `cb` bytes: offset (DIK code or mouse object;
+/// `mouse` 2: the offset in hex and the data signed, for moved formats),
 /// data, sequence relation, time stamp in [t0, t1] ("-" when both are 0),
 /// application data.
 static void ev_lines(const char *name, DWORD cb, DWORD n, int mouse, DWORD t0, DWORD t1) {
@@ -1059,9 +1084,9 @@ static void ev_lines(const char *name, DWORD cb, DWORD n, int mouse, DWORD t0, D
         const DWORD *e = (const DWORD *)r;
         head(name, num(i));
         out("ofs=");
-        out(mouse ? mofs(e[0]) : numx(e[0]));
+        out(mouse == 1 ? mofs(e[0]) : numx(e[0]));
         out(" data=");
-        out(mouse && e[0] < 12 ? num((LONG)e[1]) : numx(e[1]));
+        out(mouse == 2 || (mouse == 1 && e[0] < 12) ? num((LONG)e[1]) : numx(e[1]));
         out(" seq=");
         out(seq_rel(e[3]));
         out(!t0 && !t1 ? " ts=-" : e[2] - t0 <= t1 - t0 ? " ts=in" : " ts=out");
@@ -1544,6 +1569,7 @@ static void reg_subkeys(const char *name, HKEY k) {
 
 static void reg_class(const char *tag, const WCHAR *path) {
     const char *b = J("reg", tag);
+    KEEP(b);
     HKEY k = 0;
     LONG r = RegOpenKeyExW(HKEY_CLASSES_ROOT, path, 0, KEY_READ, &k);
     obs(b, "open", r);
@@ -1593,6 +1619,7 @@ static void uninit_methods(const char *b, DI8 *u) {
 static DWORD WINAPI cocreate_thread(void *arg) {
     int mode = (int)(ULONG_PTR)arg;
     const char *b = J("cocreate", mode == 0 ? "none" : mode == 1 ? "sta" : "mta");
+    KEEP(b);
     if (mode)
         hrl(J(b, "init"), CoInitializeEx(0, mode == 1 ? COINIT_APARTMENTTHREADED : COINIT_MULTITHREADED));
     DI8 *p = PAT;
@@ -2254,6 +2281,7 @@ static const char *const eofn_[] = {"all",        "axis",       "relaxis", "absa
                                     "collection", "alias",      "vendordefined", "bad-0x20", "bad-0x40000000"};
 
 static void enum_objects(const char *b, DEV *d, int detail) {
+    KEEP(b);
     for (unsigned f = 0; f < N(eof_); f++) {
         struct eo_ctx c = {detail && f == 0 ? J(b, "obj") : 0, 0};
         HRN(J(b, eofn_[f]), M(d, EnumObjects, eo_w, &c, eof_[f]), c.n);
@@ -2936,19 +2964,26 @@ static void prop_set(const char *name, DEV *d, unsigned p, DWORD obj, DWORD how)
     prop_get(J(name, "after"), d, p, obj, how);
 }
 
-static void props_state(const char *b, DEV *d, int mouse, int set) {
+/// "pr-<dev>-<prop>-<how>-<phase>" for get, plus "-set" and "-after" for a
+/// set and its read-back (run r3: r2's names were mangled).
+static void props_state(const char *dev, const char *phase, DEV *d, int mouse, int set) {
+    KEEP(dev);
+    KEEP(phase);
     DWORD ofs = mouse ? DIMOFS_X : DIK_A, id = mouse ? mouse_x_id_ : kbd_a_id_;
-    for (unsigned p = 0; p < N(props_); p++) {
-        const char *n = props_[p].name;
-        prop_get(J3(b, "dev", n), d, p, 0, DIPH_DEVICE);
-        prop_get(J3(b, "ofs", n), d, p, ofs, DIPH_BYOFFSET);
-        prop_get(J3(b, "id", n), d, p, id, DIPH_BYID);
-        if (set) {
-            prop_set(J3(b, "dev", n), d, p, 0, DIPH_DEVICE);
-            prop_set(J3(b, "ofs", n), d, p, ofs, DIPH_BYOFFSET);
-            prop_set(J3(b, "id", n), d, p, id, DIPH_BYID);
+    static const char *const hows[3] = {"dev", "ofs", "id"};
+    DWORD objs[3] = {0, ofs, id}, how[3] = {DIPH_DEVICE, DIPH_BYOFFSET, DIPH_BYID};
+    for (unsigned p = 0; p < N(props_); p++)
+        for (int h = 0; h < 3; h++) {
+            char name[160];
+            const char *n = J4(J("pr", dev), props_[p].name, hows[h], phase);
+            unsigned k = 0;
+            for (; n[k] && k < 159; k++)
+                name[k] = n[k];
+            name[k] = 0;
+            prop_get(name, d, p, objs[h], how[h]);
+            if (set)
+                prop_set(name, d, p, objs[h], how[h]);
         }
-    }
 }
 
 static void props_kind(DI8 *di, int mouse) {
@@ -2961,11 +2996,11 @@ static void props_kind(DI8 *di, int mouse) {
     // The object ids, from an enumeration (as the device family found them).
     struct eo_ctx c = {0, 0};
     M(d, EnumObjects, eo_w, &c, DIDFT_ALL);
-    props_state(J(b, "pre"), d, mouse, 0);
+    props_state(mouse ? "mouse" : "kbd", "pre", d, mouse, 0);
     hrl(J(b, "setformat"), M(d, SetDataFormat, mouse ? &df_mouse_ : &df_kbd_));
-    props_state(J(b, "fmt"), d, mouse, 1);
+    props_state(mouse ? "mouse" : "kbd", "fmt", d, mouse, 1);
     hrl(J(b, "acquire"), M(d, Acquire));
-    props_state(J(b, "acq"), d, mouse, 1);
+    props_state(mouse ? "mouse" : "kbd", "acq", d, mouse, 1);
     hrl(J(b, "unacquire"), M(d, Unacquire));
     // Bad headers, on DIPROP_BUFFERSIZE.
     static const struct {
@@ -3013,6 +3048,27 @@ static void props_kind(DI8 *di, int mouse) {
         put_dw(v, 0);
         out("\n");
     }
+    if (mouse) {
+        // Run r3: the wheel and button 0, then X and Z in absolute mode.
+        unsigned gi = 2, ri = 3;
+        prop_get("pr-mouse-z-granularity-ofs", d, gi, DIMOFS_Z, DIPH_BYOFFSET);
+        prop_get("pr-mouse-z-range-ofs", d, ri, DIMOFS_Z, DIPH_BYOFFSET);
+        prop_get("pr-mouse-b0-granularity-ofs", d, gi, DIMOFS_BUTTON0, DIPH_BYOFFSET);
+        prop_get("pr-mouse-b0-range-ofs", d, ri, DIMOFS_BUTTON0, DIPH_BYOFFSET);
+        hrl("pr-mouse-abs-set", setdw(d, 2, DIPH_DEVICE, 0, DIPROPAXISMODE_ABS));
+        prop_get("pr-mouse-abs-axismode-dev", d, 1, 0, DIPH_DEVICE);
+        prop_get("pr-mouse-abs-x-granularity-ofs", d, gi, DIMOFS_X, DIPH_BYOFFSET);
+        prop_get("pr-mouse-abs-x-range-ofs", d, ri, DIMOFS_X, DIPH_BYOFFSET);
+        prop_get("pr-mouse-abs-z-granularity-ofs", d, gi, DIMOFS_Z, DIPH_BYOFFSET);
+        prop_get("pr-mouse-abs-z-range-ofs", d, ri, DIMOFS_Z, DIPH_BYOFFSET);
+        struct eo_ctx c = {"pr-mouse-abs-eo-obj", 0};
+        HRN("pr-mouse-abs-eo-all", M(d, EnumObjects, eo_w, &c, DIDFT_ALL), c.n);
+        struct eo_ctx ca = {0, 0};
+        HRN("pr-mouse-abs-eo-absaxis", M(d, EnumObjects, eo_w, &ca, DIDFT_ABSAXIS), ca.n);
+        struct eo_ctx cr = {0, 0};
+        HRN("pr-mouse-abs-eo-relaxis", M(d, EnumObjects, eo_w, &cr, DIDFT_RELAXIS), cr.n);
+        hrl("pr-mouse-rel-set", setdw(d, 2, DIPH_DEVICE, 0, DIPROPAXISMODE_REL));
+    }
     obs(b, "release", urel(d));
 }
 
@@ -3023,6 +3079,290 @@ static void family_props(void) {
     props_kind(di, 0);
     props_kind(di, 1);
     urel(di);
+}
+
+// ------------------------------------------------------------ moved (run r3)
+// Custom formats that move objects away from their native offsets (as
+// SDL's own format does): where EnumObjects, GetObjectInfo and properties
+// by offset find them.
+
+/// The keyboard format: DIK_A at 4, DIK_B at 9, 12 bytes. The mouse
+/// format: button 0 at 0, X at 8, Y at 12, 16 bytes. Button 0 is the first
+/// button of any instance, as in c_dfDIMouse: Windows numbers the mouse's
+/// buttons from instance 3 (run r2, dwType 0x304).
+static void set_moved(int mouse) {
+    if (mouse) {
+        set_obj(&tobjs_[0], 0, 0, DIDFT_BUTTON | ANYI, 0);
+        set_obj(&tobjs_[1], &g_xaxis, 8, DIDFT_AXIS | ANYI, 0);
+        set_obj(&tobjs_[2], &g_yaxis, 12, DIDFT_AXIS | ANYI, 0);
+        tdf_custom(DIDF_RELAXIS, 16, 3);
+    } else {
+        set_obj(&tobjs_[0], &g_key, 4, DIDFT_BUTTON | DIDFT_MAKEINSTANCE(DIK_A), 0);
+        set_obj(&tobjs_[1], &g_key, 9, DIDFT_BUTTON | DIDFT_MAKEINSTANCE(DIK_B), 0);
+        tdf_custom(DIDF_RELAXIS, 12, 2);
+    }
+}
+
+static const struct {
+    const char *n;
+    DWORD fofs, nofs;
+} mv_kbd_[2] = {{"a", 4, DIK_A}, {"b", 9, DIK_B}}, mv_mouse_[3] = {{"b0", 0, 12}, {"x", 8, 0}, {"y", 12, 4}};
+
+/// Is `o` one of the moved objects? Its tag, or 0. Button 0 is the first
+/// button enumerated (`*button_seen` tracks it).
+static const char *mv_tag(LPCDIDEVICEOBJECTINSTANCEW o, int mouse, int *button_seen) {
+    if (mouse) {
+        if (geq(&o->guidType, &g_xaxis))
+            return "x";
+        if (geq(&o->guidType, &g_yaxis))
+            return "y";
+        if ((o->dwType & DIDFT_BUTTON) && !*button_seen) {
+            *button_seen = 1;
+            return "b0";
+        }
+        return 0;
+    }
+    if (!geq(&o->guidType, &g_key))
+        return 0;
+    return DIDFT_GETINSTANCE(o->dwType) == DIK_A ? "a" : DIDFT_GETINSTANCE(o->dwType) == DIK_B ? "b" : 0;
+}
+struct mv_ctx {
+    const char *line;
+    int mouse, n, others, others_ffff;
+    DWORD first_other_ofs;
+    int button_seen;
+};
+static BOOL CALLBACK mv_eo(LPCDIDEVICEOBJECTINSTANCEW o, LPVOID r) {
+    struct mv_ctx *c = (struct mv_ctx *)r;
+    const char *t = mv_tag(o, c->mouse, &c->button_seen);
+    if (t) {
+        head(J(c->line, t), "");
+        put_obj_w(o, o->dwSize);
+        out("\n");
+    } else {
+        if (!c->others)
+            c->first_other_ofs = o->dwOfs;
+        c->others++;
+        if (o->dwOfs == 0xFFFFFFFF)
+            c->others_ffff++;
+    }
+    c->n++;
+    return DIENUM_CONTINUE;
+}
+/// EnumObjects(DIDFT_ALL): the moved objects in full, then the others'
+/// count, how many of them have dwOfs 0xFFFFFFFF, and the first one's dwOfs.
+static void mv_enum(const char *b, DEV *d, int mouse) {
+    KEEP(b);
+    struct mv_ctx c = {J(b, "eo"), mouse, 0, 0, 0, 0, 0};
+    HRESULT h = M(d, EnumObjects, mv_eo, &c, DIDFT_ALL);
+    head(J(b, "eo-all"), "");
+    hex((unsigned)h);
+    out(" ");
+    dec(c.n);
+    out(" others=");
+    dec(c.others);
+    out(" others-ffffffff=");
+    dec(c.others_ffff);
+    out(" first-other-ofs=");
+    dec(c.first_other_ofs);
+    out("\n");
+}
+
+static unsigned pidx(int id) {
+    for (unsigned i = 0; i < N(props_); i++)
+        if (props_[i].id == id)
+            return i;
+    return 0;
+}
+
+static void moved_kind(DI8 *di, int mouse) {
+    const char *b = mouse ? "mv-mouse" : "mv-kbd";
+    DEV *d = mkdev(di, mouse ? &g_sysmouse : &g_syskbd);
+    if (!d) {
+        obs_s(b, "", "no-device");
+        return;
+    }
+    set_moved(mouse);
+    hrl(J(b, "setformat"), M(d, SetDataFormat, &tdf_));
+    mv_enum(b, d, mouse);
+    unsigned n = mouse ? 3 : 2;
+    static const int kprops[] = {20, 23, 22}, mprops[] = {3, 4, 22};
+    for (unsigned i = 0; i < n; i++) {
+        const char *t = mouse ? mv_mouse_[i].n : mv_kbd_[i].n;
+        DWORD fo = mouse ? mv_mouse_[i].fofs : mv_kbd_[i].fofs, no = mouse ? mv_mouse_[i].nofs : mv_kbd_[i].nofs;
+        oi_line(J3(b, t, "oi-fmtofs"), d, sizeof(DIDEVICEOBJECTINSTANCEW), fo, DIPH_BYOFFSET);
+        oi_line(J3(b, t, "oi-natofs"), d, sizeof(DIDEVICEOBJECTINSTANCEW), no, DIPH_BYOFFSET);
+        for (unsigned k = 0; k < 3; k++) {
+            unsigned pi = pidx(mouse ? mprops[k] : kprops[k]);
+            prop_get(J4(b, t, props_[pi].name, "fmtofs"), d, pi, fo, DIPH_BYOFFSET);
+            prop_get(J4(b, t, props_[pi].name, "natofs"), d, pi, no, DIPH_BYOFFSET);
+        }
+    }
+    // APPDATA set through each offset of the first moved object, read back
+    // through both and by id.
+    {
+        unsigned pi = pidx(22);
+        const char *t = mouse ? mv_mouse_[0].n : mv_kbd_[0].n;
+        DWORD fo = mouse ? mv_mouse_[0].fofs : mv_kbd_[0].fofs, no = mouse ? mv_mouse_[0].nofs : mv_kbd_[0].nofs;
+        DIPROPPOINTER pp;
+        zero(&pp, sizeof pp);
+        pp.diph.dwSize = sizeof pp;
+        pp.diph.dwHeaderSize = sizeof pp.diph;
+        pp.diph.dwHow = DIPH_BYOFFSET;
+        pp.diph.dwObj = fo;
+        pp.uData = 0xA1;
+        hrl(J3(b, t, "appdata-set-fmtofs"), M(d, SetProperty, PROP(22), &pp.diph));
+        prop_get(J3(b, t, "appdata-after-fmtset-fmtofs"), d, pi, fo, DIPH_BYOFFSET);
+        prop_get(J3(b, t, "appdata-after-fmtset-natofs"), d, pi, no, DIPH_BYOFFSET);
+        pp.diph.dwObj = no;
+        pp.uData = 0xB2;
+        hrl(J3(b, t, "appdata-set-natofs"), M(d, SetProperty, PROP(22), &pp.diph));
+        prop_get(J3(b, t, "appdata-after-natset-fmtofs"), d, pi, fo, DIPH_BYOFFSET);
+        prop_get(J3(b, t, "appdata-after-natset-natofs"), d, pi, no, DIPH_BYOFFSET);
+    }
+    // An object absent from the format, by its native offset (the mouse's
+    // button 1 at 13, which no moved object uses).
+    oi_line(J(b, "absent-oi-natofs"), d, sizeof(DIDEVICEOBJECTINSTANCEW), mouse ? 13 : DIK_C, DIPH_BYOFFSET);
+    // Acquired (the default cooperative level): the state's size checks.
+    hrl(J(b, "acquire"), M(d, Acquire));
+    state_bytes(J(b, "state"), d, mouse ? 16 : 12);
+    state_bytes(J(b, "state-native-size"), d, mouse ? sizeof(DIMOUSESTATE) : 256);
+    hrl(J(b, "unacquire"), M(d, Unacquire));
+    obs(b, "release", urel(d));
+}
+
+static void family_moved(void) {
+    DI8 *di = mk8w("moved");
+    if (!di)
+        return;
+    moved_kind(di, 0);
+    moved_kind(di, 1);
+    urel(di);
+}
+
+// ------------------------------------------------------------ legacy-objects (run r3)
+// The objects of DirectX 3 (0x0300) and DirectX 7 (0x0700) keyboards
+// against the DirectInput 8 keyboard's: only the differences print, and
+// the 128th object.
+
+static DWORD lo_ref_[300];
+static unsigned lo_nref_;
+static BOOL CALLBACK lo_ref_cb(LPCDIDEVICEOBJECTINSTANCEW o, LPVOID r) {
+    (void)r;
+    if (lo_nref_ < N(lo_ref_))
+        lo_ref_[lo_nref_++] = o->dwType;
+    return DIENUM_CONTINUE;
+}
+struct lo_ctx {
+    const char *b;
+    int n;
+    DWORD seen[300];
+};
+static BOOL CALLBACK lo_cb(LPCDIDEVICEOBJECTINSTANCEW o, LPVOID r) {
+    struct lo_ctx *c = (struct lo_ctx *)r;
+    int found = 0;
+    for (unsigned i = 0; i < lo_nref_; i++)
+        if (lo_ref_[i] == o->dwType)
+            found = 1;
+    if (c->n == 127) {
+        head(J(c->b, "obj-127"), "");
+        out(found ? "in-di8 " : "not-in-di8 ");
+        put_obj_w(o, o->dwSize);
+        out("\n");
+    }
+    if (!found) {
+        head(J(c->b, "extra"), num(c->n));
+        put_obj_w(o, o->dwSize);
+        out("\n");
+    }
+    if (c->n < 300)
+        c->seen[c->n] = o->dwType;
+    c->n++;
+    return DIENUM_CONTINUE;
+}
+static void lo_compare(const char *b, DEV *d) {
+    KEEP(b);
+    static struct lo_ctx c;
+    zero(&c, sizeof c);
+    c.b = b;
+    HRESULT h = M(d, EnumObjects, lo_cb, &c, DIDFT_ALL);
+    HRN(J(b, "count"), h, c.n);
+    head(J(b, "missing"), "");
+    for (unsigned i = 0; i < lo_nref_; i++) {
+        int found = 0;
+        for (int k = 0; k < c.n && k < 300; k++)
+            if (c.seen[k] == lo_ref_[i])
+                found = 1;
+        if (!found) {
+            hex(lo_ref_[i]);
+            out(" ");
+        }
+    }
+    out("end\n");
+    // Same order for the objects both have?
+    unsigned a = 0, k = 0;
+    int same = 1;
+    while (a < lo_nref_ && k < (unsigned)c.n && k < 300) {
+        int in_ref = 0;
+        for (unsigned i = 0; i < lo_nref_; i++)
+            if (lo_ref_[i] == c.seen[k])
+                in_ref = 1;
+        if (!in_ref) {
+            k++;
+            continue;
+        }
+        if (c.seen[k] != lo_ref_[a]) {
+            int in_c = 0;
+            for (int j = 0; j < c.n && j < 300; j++)
+                if (c.seen[j] == lo_ref_[a])
+                    in_c = 1;
+            if (!in_c) {
+                a++;
+                continue;
+            }
+            same = 0;
+            break;
+        }
+        a++;
+        k++;
+    }
+    obs_s(J(b, "order"), "", same ? "same" : "differs");
+}
+
+static void family_legacy_objects(void) {
+    DI8 *di = mk8w("legacy-objects");
+    if (!di)
+        return;
+    DEV *k8 = mkdev(di, &g_syskbd);
+    lo_nref_ = 0;
+    if (k8) {
+        M(k8, EnumObjects, lo_ref_cb, 0, DIDFT_ALL);
+        obs("lo8-count", "", lo_nref_);
+        urel(k8);
+    }
+    urel(di);
+    IDirectInputW *w = PAT;
+    HRESULT h = dicw(inst_, 0x0300, &w, 0);
+    if (SUCCEEDED(h) && live(w)) {
+        DEV *d = PAT;
+        if (SUCCEEDED(M(w, CreateDevice, &g_syskbd, (IDirectInputDeviceW **)&d, 0)) && live(d)) {
+            lo_compare("lo3", d);
+            urel(d);
+        }
+        urel(w);
+    } else
+        hrl("lo3-skipped", h);
+    IDirectInput7W *d7 = PAT;
+    h = dicex(inst_, 0x0700, &g_iid_di7w, &d7, 0);
+    if (SUCCEEDED(h) && live(d7)) {
+        DEV *d = PAT;
+        if (SUCCEEDED(M(d7, CreateDeviceEx, &g_syskbd, &g_iid_dev7w, (void **)&d, 0)) && live(d)) {
+            lo_compare("lo7", d);
+            urel(d);
+        }
+        urel(d7);
+    } else
+        hrl("lo7-skipped", h);
 }
 
 // ------------------------------------------------------------ si-check
@@ -3149,6 +3489,12 @@ static void family_data_keyboard(void) {
     pump_w(150);
     READ_KB("dk-c-vk", k, 0, 0);
     obs("dk-wm-keydown", "", cnt_[0][C_KEYDOWN]);
+    // DIGDD_PEEK with a count of 0 while records wait (run r3).
+    tap(KA, 0);
+    pump_w(150);
+    read_ev("dk-peek-count0", k, sizeof(DIDEVICEOBJECTDATA), DIGDD_PEEK, 0, 0, 0, 0);
+    read_ev("dk-count0", k, sizeof(DIDEVICEOBJECTDATA), 0, 0, 0, 0, 0);
+    READ_KB("dk-count0-rest", k, 0, 0);
     hrl("dk-unacquire", M(k, Unacquire));
     obs("dk-release", "", urel(k));
 done:
@@ -3201,6 +3547,39 @@ static void family_data_overflow(void) {
     pump_w(150);
     read_ev("do-unbuffered", k, sizeof(DIDEVICEOBJECTDATA), 0, 16, 0, 0, 0);
     hrl("do-unacquire", M(k, Unacquire));
+    // Capacity (run r3): BUFFERSIZE N with N + 2 key events (A down, A up,
+    // B down, ...); a key left down by an odd count is released afterwards.
+    static const DWORD caps[] = {1, 2, 3, 8};
+    for (unsigned c = 0; c < N(caps); c++) {
+        char b[32];
+        const char *t = J("do-cap", num(caps[c]));
+        unsigned q = 0;
+        for (; t[q] && q < 31; q++)
+            b[q] = t[q];
+        b[q] = 0;
+        M(k, Unacquire);
+        hrl(J(b, "set"), setdw(k, 1, DIPH_DEVICE, 0, caps[c]));
+        hrl(J(b, "acquire"), M(k, Acquire));
+        pump_w(50);
+        flush_quiet(k);
+        DWORD events = caps[c] + 2;
+        int last = -1;
+        for (DWORD i = 0; i < events; i++) {
+            last = (int)((i / 2) % 3);
+            key(last, (int)(i % 2), 0);
+            pump_w(30);
+        }
+        pump_w(200);
+        obs(b, "sent", events);
+        read_ev(J(b, "read"), k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        read_ev(J(b, "next"), k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        if (last >= 0 && kheld_[last]) {
+            key(last, 1, 0);
+            pump_w(100);
+            flush_quiet(k);
+        }
+    }
+    M(k, Unacquire);
     urel(k);
 done:
     end_windows();
@@ -3556,6 +3935,34 @@ static void key_probe_msgs(const char *name) {
     out("\n");
 }
 
+/// Screen point `c` against A's window-rect and client-rect centres and
+/// `before` (the point before the acquire): "window-centre",
+/// "client-centre", "before", or "other" with its offset from the
+/// window-rect centre (run r3).
+static void cursor_rel_line(const char *name, POINT c, POINT before) {
+    RECT wr, cl;
+    GetWindowRect(A_, &wr);
+    GetClientRect(A_, &cl);
+    POINT o = origin(A_);
+    POINT wc = {(wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2};
+    POINT cc = {o.x + (cl.left + cl.right) / 2, o.y + (cl.top + cl.bottom) / 2};
+    head(name, "");
+    if (c.x == wc.x && c.y == wc.y)
+        out("window-centre");
+    else if (c.x == cc.x && c.y == cc.y)
+        out("client-centre");
+    else if (c.x == before.x && c.y == before.y)
+        out("before");
+    else {
+        out("other ");
+        dec(c.x - wc.x);
+        out(",");
+        dec(c.y - wc.y);
+    }
+    out(c.x == before.x && c.y == before.y ? " is-before" : " not-before");
+    out("\n");
+}
+
 static void family_data_exclusive(void) {
     DI8 *di = mk8w("data-exclusive");
     if (!di)
@@ -3568,9 +3975,12 @@ static void family_data_exclusive(void) {
         cursor_line("dx-mouse-before");
         mouse_probe_msgs("dx-mouse-msgs-before");
         cursor_to(180, 140);
+        POINT before = cursor();
         hrl("dx-mouse-acquire", M(m, Acquire));
         pump_w(200);
         cursor_line("dx-mouse-acquired");
+        POINT at_acquire = cursor();
+        cursor_rel_line("dx-mouse-acquired-cursor-rel", at_acquire, before);
         {
             POINT c = cursor();
             POINT o = origin(A_);
@@ -3593,9 +4003,16 @@ static void family_data_exclusive(void) {
             M(m2, Unacquire);
             urel(m2);
         }
+        cursor_rel_line("dx-mouse-acquired-end-cursor-rel", cursor(), before);
         hrl("dx-mouse-unacquire", M(m, Unacquire));
         pump_w(200);
         cursor_line("dx-mouse-unacquired");
+        {
+            POINT c = cursor();
+            cursor_rel_line("dx-mouse-unacquired-cursor-rel", c, before);
+            obs_s("dx-mouse-unacquired-cursor-vs-acquire", "",
+                  c.x == at_acquire.x && c.y == at_acquire.y ? "same" : "other");
+        }
         cursor_to(180, 140);
         mouse_probe_msgs("dx-mouse-msgs-unacquired");
         urel(m);
@@ -3648,6 +4065,20 @@ static void family_data_acquire(void) {
         hrl(J(b, "acquire-2"), M(d, Acquire));
         hrl(J(b, "poll"), M(d, Poll));
         read_ev(J(b, "read-acquired"), d, sizeof(DIDEVICEOBJECTDATA), 0, 32, mouse, 0, 0);
+        {
+            DIDEVICEOBJECTDATA od;
+            zero(&od, sizeof od);
+            od.dwOfs = mouse ? DIMOFS_BUTTON0 : DIK_A;
+            od.dwData = 0x80;
+            DWORD n = 1;
+            HRESULT h = M(d, SendDeviceData, sizeof od, &od, &n, 0);
+            hrn(J(b, "senddevicedata-acquired"), h, n);
+            DIEFFESCAPE esc;
+            zero(&esc, sizeof esc);
+            esc.dwSize = sizeof esc;
+            GH(J(b, "escape-acquired"), M(d, Escape, &esc));
+            read_ev(J(b, "peek-count0"), d, sizeof(DIDEVICEOBJECTDATA), DIGDD_PEEK, 0, mouse, 0, 0);
+        }
         hrl(J(b, "setformat-acquired"), M(d, SetDataFormat, mouse ? &df_mouse_ : &df_kbd_));
         hrl(J(b, "coop-acquired"), M(d, SetCooperativeLevel, A_, FG_ | NE_));
         hrl(J(b, "buffer-acquired"), setdw(d, 1, DIPH_DEVICE, 0, 8));
@@ -3658,6 +4089,257 @@ static void family_data_acquire(void) {
         hrl(J(b, "poll-unacquired"), M(d, Poll));
         obs(b, "release", urel(d));
     }
+    end_windows();
+    urel(di);
+}
+
+// ------------------------------------------------------------ data-moved (run r3)
+// Injected input through the moved formats: where the records' dwOfs and
+// the state's bytes land, and whether an object outside the format gives
+// records.
+
+static void family_data_moved(void) {
+    DI8 *di = mk8w("data-moved");
+    if (!di)
+        return;
+    make_windows();
+    DEV *k = mkdev(di, &g_syskbd);
+    if (k) {
+        set_moved(0);
+        HRESULT a = M(k, SetDataFormat, &tdf_);
+        HRESULT b = M(k, SetCooperativeLevel, A_, FG_ | NE_);
+        HRESULT c = setdw(k, 1, DIPH_DEVICE, 0, 16);
+        head("dmv-kbd-setup", "");
+        hex((unsigned)a);
+        out(" ");
+        hex((unsigned)b);
+        out(" ");
+        hex((unsigned)c);
+        out("\n");
+        hrl("dmv-kbd-acquire", M(k, Acquire));
+        pump_w(100);
+        flush_quiet(k);
+        seq_have_ = 0;
+        key(KA, 0, 0);
+        pump_w(150);
+        state_bytes("dmv-kbd-state-a-held", k, 12);
+        key(KA, 1, 0);
+        pump_w(150);
+        state_bytes("dmv-kbd-state-a-released", k, 12);
+        read_ev("dmv-kbd-a-events", k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        key(KB, 0, 0);
+        pump_w(150);
+        state_bytes("dmv-kbd-state-b-held", k, 12);
+        key(KB, 1, 0);
+        pump_w(150);
+        read_ev("dmv-kbd-b-events", k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        // C is not in the format.
+        key(KC, 0, 0);
+        pump_w(150);
+        state_bytes("dmv-kbd-state-c-held", k, 12);
+        key(KC, 1, 0);
+        pump_w(150);
+        read_ev("dmv-kbd-c-events", k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        tap(KA, 0);
+        pump_w(150);
+        read_ev("dmv-kbd-a-after-c-events", k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        hrl("dmv-kbd-unacquire", M(k, Unacquire));
+        urel(k);
+    }
+    DEV *m = mkdev(di, &g_sysmouse);
+    if (m) {
+        set_moved(1);
+        HRESULT a = M(m, SetDataFormat, &tdf_);
+        HRESULT b = M(m, SetCooperativeLevel, A_, FG_ | NE_);
+        HRESULT c = setdw(m, 1, DIPH_DEVICE, 0, 16);
+        head("dmv-mouse-setup", "");
+        hex((unsigned)a);
+        out(" ");
+        hex((unsigned)b);
+        out(" ");
+        hex((unsigned)c);
+        out("\n");
+        hrl("dmv-mouse-acquire", M(m, Acquire));
+        cursor_to(180, 140);
+        state_bytes("dmv-mouse-state-start", m, 16);
+        flush_quiet(m);
+        seq_have_ = 0;
+        send_mouse(MOUSEEVENTF_MOVE, 0, 4, 3);
+        pump_w(150);
+        state_bytes("dmv-mouse-state-move", m, 16);
+        read_ev("dmv-mouse-move-events", m, sizeof(DIDEVICEOBJECTDATA), 0, 32, 2, 0, 0);
+        cursor_to(180, 140);
+        flush_quiet(m);
+        send_mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0);
+        pump_w(150);
+        state_bytes("dmv-mouse-state-left-held", m, 16);
+        send_mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0);
+        pump_w(150);
+        read_ev("dmv-mouse-left-events", m, sizeof(DIDEVICEOBJECTDATA), 0, 32, 2, 0, 0);
+        // The right button and the wheel are not in the format.
+        cursor_to(180, 140);
+        flush_quiet(m);
+        send_mouse(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0);
+        pump_w(100);
+        send_mouse(MOUSEEVENTF_RIGHTUP, 0, 0, 0);
+        pump_w(100);
+        send_mouse(MOUSEEVENTF_WHEEL, WHEEL_DELTA, 0, 0);
+        pump_w(150);
+        state_bytes("dmv-mouse-state-absent", m, 16);
+        read_ev("dmv-mouse-absent-events", m, sizeof(DIDEVICEOBJECTDATA), 0, 32, 2, 0, 0);
+        hrl("dmv-mouse-unacquire", M(m, Unacquire));
+        urel(m);
+    }
+    end_windows();
+    urel(di);
+}
+
+// ------------------------------------------------------------ legacy-data (run r3)
+// A keyboard from DirectInputCreateW at 0x0300 and from
+// DirectInputCreateEx(IID_IDirectInput7W) at 0x0700: record sizes 16 and
+// 24, a tap's records, the state.
+
+static void legacy_data_kbd(const char *b, DEV *d) {
+    KEEP(b);
+    head(J(b, "setup"), "");
+    hex((unsigned)M(d, SetDataFormat, &df_kbd_));
+    out(" ");
+    hex((unsigned)M(d, SetCooperativeLevel, A_, FG_ | NE_));
+    out(" ");
+    hex((unsigned)setdw(d, 1, DIPH_DEVICE, 0, 8));
+    out("\n");
+    hrl(J(b, "acquire"), M(d, Acquire));
+    pump_w(100);
+    {
+        DWORD n = INFINITE;
+        HRESULT h = M(d, GetDeviceData, 16, 0, &n, 0);
+        hrn(J(b, "flush16"), h, n);
+        n = INFINITE;
+        h = M(d, GetDeviceData, 24, 0, &n, 0);
+        hrn(J(b, "flush24"), h, n);
+    }
+    seq_have_ = 0;
+    tstart();
+    tap(KA, 0);
+    pump_w(150);
+    tstop();
+    read_ev(J(b, "cb16-peek"), d, 16, DIGDD_PEEK, 32, 0, t0_, t1_);
+    read_ev(J(b, "cb20-peek"), d, 20, DIGDD_PEEK, 32, 0, t0_, t1_);
+    read_ev(J(b, "cb24-peek"), d, 24, DIGDD_PEEK, 32, 0, t0_, t1_);
+    read_ev(J(b, "cb16"), d, 16, 0, 32, 0, t0_, t1_);
+    read_ev(J(b, "cb24-after"), d, 24, 0, 32, 0, t0_, t1_);
+    key(KB, 0, 0);
+    pump_w(150);
+    kstate(J(b, "state-b-held"), d, DIK_B);
+    key(KB, 1, 0);
+    pump_w(150);
+    kstate(J(b, "state-b-released"), d, DIK_B);
+    read_ev(J(b, "cb24"), d, 24, 0, 32, 0, 0, 0);
+    hrl(J(b, "unacquire"), M(d, Unacquire));
+}
+
+static void family_legacy_data(void) {
+    make_windows();
+    IDirectInputW *w = PAT;
+    HRESULT h = dicw(inst_, 0x0300, &w, 0);
+    if (SUCCEEDED(h) && live(w)) {
+        DEV *d = PAT;
+        h = M(w, CreateDevice, &g_syskbd, (IDirectInputDeviceW **)&d, 0);
+        hro("ld3-create", h, d);
+        if (live(d)) {
+            legacy_data_kbd("ld3", d);
+            urel(d);
+        }
+        urel(w);
+    } else
+        hrl("ld3-skipped", h);
+    IDirectInput7W *d7 = PAT;
+    h = dicex(inst_, 0x0700, &g_iid_di7w, &d7, 0);
+    if (SUCCEEDED(h) && live(d7)) {
+        DEV *d = PAT;
+        h = M(d7, CreateDeviceEx, &g_syskbd, &g_iid_dev7w, (void **)&d, 0);
+        hro("ld7-create", h, d);
+        if (live(d)) {
+            legacy_data_kbd("ld7", d);
+            urel(d);
+        }
+        urel(d7);
+    } else
+        hrl("ld7-skipped", h);
+    end_windows();
+}
+
+// ------------------------------------------------------------ data-lost (run r3)
+// DIERR_INPUTLOST: does it last until the next Acquire, or end when the
+// focus comes back? And a foreground device whose window is destroyed
+// while acquired.
+
+static void family_data_lost(void) {
+    DI8 *di = mk8w("data-lost");
+    if (!di)
+        return;
+    make_windows();
+    DEV *k = setup_dev("dl", di, 0, A_, FG_ | NE_, 8);
+    if (k) {
+        hrl("dl-acquire", M(k, Acquire));
+        pump_w(100);
+        flush_quiet(k);
+        seq_have_ = 0;
+        tap(KA, 0);
+        pump_w(150);
+        fg(B_);
+        obs_s("dl-foreground", "", wtag(GetForegroundWindow()));
+        read_ev("dl-read-lost-1", k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        read_ev("dl-read-lost-2", k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        // No Acquire: A comes back.
+        fg(A_);
+        obs_s("dl-foreground-back", "", wtag(GetForegroundWindow()));
+        read_ev("dl-read-back-1", k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        read_ev("dl-read-back-2", k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        kstate("dl-state-back", k, DIK_A);
+        hrl("dl-acquire-back", M(k, Acquire));
+        read_ev("dl-read-reacquired", k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        // The state read first after a loss.
+        fg(B_);
+        kstate("dl-state-lost-first", k, DIK_A);
+        read_ev("dl-read-after-state-lost", k, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        fg(A_);
+        kstate("dl-state-back-2", k, DIK_A);
+        hrl("dl-unacquire", M(k, Unacquire));
+        urel(k);
+    }
+    // A window destroyed under an acquired foreground device.
+    HWND w = make_top(L"m9 dinput probe W", 120, 120, 300, 200);
+    ShowWindow(w, SW_SHOW);
+    UpdateWindow(w);
+    fg(w);
+    obs_s("dl-w-foreground", "", w && GetForegroundWindow() == w ? "W" : wtag(GetForegroundWindow()));
+    DEV *kw = setup_dev("dl-w", di, 0, w, FG_ | NE_, 8);
+    if (kw) {
+        hrl("dl-w-acquire", M(kw, Acquire));
+        pump_w(100);
+        flush_quiet(kw);
+        tap(KA, 0);
+        pump_w(150);
+        DestroyWindow(w);
+        w = 0;
+        pump_w(250);
+        obs_s("dl-w-foreground-after-destroy", "", wtag(GetForegroundWindow()));
+        read_ev("dl-w-read-1", kw, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        read_ev("dl-w-read-2", kw, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        kstate("dl-w-state", kw, DIK_A);
+        hrl("dl-w-acquire-after", M(kw, Acquire));
+        read_ev("dl-w-read-3", kw, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        hrl("dl-w-coop-a", M(kw, SetCooperativeLevel, A_, FG_ | NE_));
+        fg(A_);
+        hrl("dl-w-acquire-a", M(kw, Acquire));
+        read_ev("dl-w-read-a", kw, sizeof(DIDEVICEOBJECTDATA), 0, 32, 0, 0, 0);
+        hrl("dl-w-unacquire", M(kw, Unacquire));
+        urel(kw);
+    }
+    if (w)
+        DestroyWindow(w);
+    fg(A_);
     end_windows();
     urel(di);
 }
@@ -3828,10 +4510,13 @@ void entry(void) {
     if (fam("dlls", family_dlls) && fam("registry", family_registry) && fam("create8", family_create8) &&
         fam("create-legacy", family_create_legacy) && fam("enum", family_enum) && fam("semantics", family_semantics) &&
         fam("device", family_device) && fam("format", family_format) && fam("coop", family_coop) &&
-        fam("props", family_props) && fam_si("si-check", family_si_check, 0) &&
+        fam("props", family_props) && fam("moved", family_moved) &&
+        fam("legacy-objects", family_legacy_objects) && fam_si("si-check", family_si_check, 0) &&
         fam_si("data-keyboard", family_data_keyboard, 1) && fam_si("data-overflow", family_data_overflow, 1) &&
         fam_si("data-mouse", family_data_mouse, 1) && fam_si("data-notify", family_data_notify, 1) &&
         fam_si("data-focus", family_data_focus, 1) && fam_si("data-exclusive", family_data_exclusive, 1) &&
+        fam_si("data-moved", family_data_moved, 1) && fam_si("legacy-data", family_legacy_data, 1) &&
+        fam_si("data-lost", family_data_lost, 1) &&
         fam("data-acquire", family_data_acquire) && fam("joystick", family_joystick) &&
         fam("lifetime", family_lifetime) && fam("configure", family_configure))
         out("observe done\n");
