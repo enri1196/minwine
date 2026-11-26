@@ -188,6 +188,33 @@ fn mouse_metric(index: i32, present: bool) -> Option<i32> {
     matches!(index, 75 | 91).then_some(i32::from(present))
 }
 
+/// SystemParametersInfo's mouse queries (D429, D430): the values written
+/// to the caller's buffer, r1 to r4's `spi-*` (Windows' defaults). The
+/// hover time and rectangle are the ones TrackMouseEvent uses.
+fn mouse_spi(action: u64) -> Option<&'static [u32]> {
+    const HOVER_TIME: u32 = nt_layer::mouse::HOVER_TIME;
+    const HOVER_SIZE: u32 = nt_layer::mouse::HOVER_SIZE as u32;
+    Some(match action {
+        // SPI_GETMOUSE: the thresholds and the acceleration.
+        0x3 => &[6, 10, 1],
+        // SPI_GETMOUSETRAILS.
+        0x5E => &[0],
+        // SPI_GETMOUSEHOVERWIDTH, SPI_GETMOUSEHOVERHEIGHT.
+        0x62 | 0x64 => &[HOVER_SIZE],
+        // SPI_GETMOUSEHOVERTIME.
+        0x66 => &[HOVER_TIME],
+        // SPI_GETWHEELSCROLLLINES, SPI_GETWHEELSCROLLCHARS.
+        0x68 | 0x6C => &[3],
+        // SPI_GETMOUSESPEED.
+        0x70 => &[10],
+        // SPI_GETMOUSESONAR.
+        0x101C => &[0],
+        // SPI_GETMOUSEWHEELROUTING: the window under the pointer (D429).
+        0x201C => &[2],
+        _ => return None,
+    })
+}
+
 /// Windows that get WM_GETMINMAXINFO (run r2: overlapped windows and
 /// sizing borders, at creation and when sized).
 pub(crate) fn gets_minmax(style: u32) -> bool {
@@ -753,7 +780,8 @@ impl<H: Host> Runtime<H> {
     }
 
     /// SystemParametersInfo(ForDpi)'s subset (D343): the work area, the
-    /// non-client metrics, the icon title font and the icon metrics.
+    /// non-client metrics, the icon title font and the icon metrics; the
+    /// mouse's settings (D429, D430, D447).
     fn spi_call(&self, a: [u64; 12]) -> R {
         const SPI_GETICONTITLELOGFONT: u64 = 0x1F;
         const SPI_GETNONCLIENTMETRICS: u64 = 0x29;
@@ -767,6 +795,13 @@ impl<H: Host> Runtime<H> {
         let d = if d == 0 { dpi::BASE } else { d };
         if pv == 0 {
             return Err(BAD_POINTER);
+        }
+        // The mouse's settings (D429, D430; r1 to r4 `spi-*`): Windows'
+        // defaults, the runner's table.
+        if let Some(v) = mouse_spi(action) {
+            let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+            self.write(pv, &b)?;
+            return Ok(1);
         }
         match action {
             SPI_GETWORKAREA => {
@@ -2313,7 +2348,7 @@ impl<H: Host> Runtime<H> {
 
 #[cfg(test)]
 mod tests {
-    use super::mouse_metric;
+    use super::{mouse_metric, mouse_spi};
 
     #[test]
     fn the_wheel_metrics_follow_sdls_mouse() {
@@ -2324,5 +2359,22 @@ mod tests {
         assert_eq!(mouse_metric(75, false), Some(0));
         assert_eq!(mouse_metric(91, false), Some(0));
         assert_eq!(mouse_metric(19, true), None);
+    }
+
+    #[test]
+    fn the_mouse_settings_follow_the_native_runs() {
+        // D429, D430, D447: r1 to r4's `spi-*` lines.
+        assert_eq!(mouse_spi(0x68), Some(&[3][..]));
+        assert_eq!(mouse_spi(0x6C), Some(&[3][..]));
+        assert_eq!(mouse_spi(0x66), Some(&[400][..]));
+        assert_eq!(mouse_spi(0x62), Some(&[4][..]));
+        assert_eq!(mouse_spi(0x64), Some(&[4][..]));
+        assert_eq!(mouse_spi(0x70), Some(&[10][..]));
+        assert_eq!(mouse_spi(0x201C), Some(&[2][..]));
+        assert_eq!(mouse_spi(0x5E), Some(&[0][..]));
+        assert_eq!(mouse_spi(0x101C), Some(&[0][..]));
+        assert_eq!(mouse_spi(0x3), Some(&[6, 10, 1][..]));
+        // A setter is not a query.
+        assert_eq!(mouse_spi(0x67), None);
     }
 }

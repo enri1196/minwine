@@ -647,6 +647,12 @@ impl<H: Host> Runtime<H> {
     /// there; a hover is watched by a timer on the window.
     fn track(&self, hwnd: u64, flags: u32, hover: u32) -> R {
         use nt_layer::mouse::{TME_CANCEL, TME_HOVER};
+        // The desktop window is accepted (r1 to r4 `tme-desktop 1 0`, D447).
+        // It belongs to no thread of the process, so no request is kept:
+        // its leave and hover could reach no procedure here.
+        if hwnd == crate::geometry::DESKTOP_HWND {
+            return Ok(1);
+        }
         let tid = self.tid();
         let now = self.now_ms();
         let mut ui = lock(&self.windows);

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-435 entries: 424 active, 11 superseded.
+436 entries: 425 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -443,7 +443,7 @@ is in `claude.md`, section "Decisions".
 | D427 | M9 Task 27: held modifiers at focus entry, message times on the tick, and default signals (amends D406) | active | M9 | — | — | [D427-m9-task-27-held-modifiers-at-focus-entry-message-times-on-the-tick-and-default-signals-amends-d406.md](D427-m9-task-27-held-modifiers-at-focus-entry-message-times-on-the-tick-and-default-signals-amends-d406.md) |
 | D428 | M9 Task 28: scope, raw input, relative mode and the cursor contract | active | M9 | — | — | [D428-m9-task-28-scope-raw-input-relative-mode-and-the-cursor-contract.md](D428-m9-task-28-scope-raw-input-relative-mode-and-the-cursor-contract.md) |
 | D429 | M9 Task 28: the pointer path from SDL to the queues, coordinates, the wheel and double clicks (amends D342, D399, D406) | active | M9 | D442 | — | [D429-m9-task-28-the-pointer-path-from-sdl-to-the-queues-coordinates-the-wheel-and-double-clicks-amends-d342-d399-d406.md](D429-m9-task-28-the-pointer-path-from-sdl-to-the-queues-coordinates-the-wheel-and-double-clicks-amends-d342-d399-d406.md) |
-| D430 | M9 Task 28: mouse routing, hit testing, activation clicks, capture and TrackMouseEvent (amends D365, D367, D386) | active | M9 | D442, D443, D446 | — | [D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md](D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md) |
+| D430 | M9 Task 28: mouse routing, hit testing, activation clicks, capture and TrackMouseEvent (amends D365, D367, D386) | active | M9 | D442, D443, D446, D447 | — | [D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md](D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md) |
 | D431 | M9 Task 28: raw input: devices, registration, records and their lifetimes | active | M9 | — | — | [D431-m9-task-28-raw-input-devices-registration-records-and-their-lifetimes.md](D431-m9-task-28-raw-input-devices-registration-records-and-their-lifetimes.md) |
 | D432 | M9 Task 28: the cursor functions, relative mode, confinement, warping and the restriction rows (amends D369, D376) | active | M9 | — | — | [D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md](D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md) |
 | D433 | Font enumeration over the installed families (amends D385) | active | M9 | D439 | — | [D433-font-enumeration-over-the-installed-families-amends-d385.md](D433-font-enumeration-over-the-installed-families-amends-d385.md) |
@@ -460,5 +460,6 @@ is in `claude.md`, section "Decisions".
 | D444 | Scope strategy: a core that loads anything, a Steam compatibility tool, and WoW64 to later (plan rev. 5) | active | — | — | — | [D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md](D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md) |
 | D445 | M9 Task 46: image sections, dbghelp and LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR (amends D170, D179, D224, D293) | active | M9 | — | — | [D445-m9-task-46-image-sections-dbghelp-and-load-library-search-dll-load-dir-amends-d170-d179-d224-d293.md](D445-m9-task-46-image-sections-dbghelp-and-load-library-search-dll-load-dir-amends-d170-d179-d224-d293.md) |
 | D446 | M9 Task 28: menus by mouse: the bar click, popup hit testing, cascades and the dismissing click (amends D370, D386, D412, D415, D430) | active | M9 | — | — | [D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md](D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md) |
+| D447 | M9 Task 28: the m9_mouse_raw fixture and its rules (amends D430) | active | M9 | — | — | [D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md](D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md) |
 
 <!-- index:end -->

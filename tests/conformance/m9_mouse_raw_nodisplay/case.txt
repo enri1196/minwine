@@ -1,0 +1,14 @@
+# M9 Task 28 (D431, D447): the SDL-free raw-input exit fixture,
+# m9_mouse_raw --no-display, where there is no display: the device list
+# and information, the registration rules, all or nothing, removal and the
+# listing order, and GetRawInputData and GetRawInputBuffer with null,
+# garbage and stale handles, bad header sizes and an empty buffer; no
+# window and no input. Checked against D431 and native probe runs r1 to r4
+# (docs/m9-evidence/task28-mouse-probe-r4-windows).
+exe = m9_mouse_raw.exe
+args = --no-display
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+release-profiles = no-display

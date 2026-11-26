@@ -867,6 +867,9 @@ fn task_28_mouse_operation_checks_its_arguments() {
     assert_eq!(win(&t, op::MOUSE, &[ms::GET_DOUBLE_TIME]), (500, 0));
     // TrackMouseEvent: a bad window; the query, also to a bad buffer.
     assert_eq!(win(&t, op::MOUSE, &[ms::TRACK, 0x1234_5678, 2, 0]), (0, 1400));
+    // The desktop window is accepted, and nothing is tracked (r1 to r4
+    // `tme-desktop 1 0`, D447).
+    assert_eq!(win(&t, op::MOUSE, &[ms::TRACK, crate::geometry::DESKTOP_HWND, 2, 0]), (1, 0));
     assert_eq!(win(&t, op::MOUSE, &[ms::TRACK_QUERY, out]), (1, 0));
     assert_eq!(t.mem.read_vec(out, 24).unwrap(), vec![0u8; 24]);
     assert_eq!(win(&t, op::MOUSE, &[ms::TRACK_QUERY, 0x7000_0000]), (0, 998));
