@@ -37,8 +37,10 @@
 //   window changes at times that vary between runs (the fixture's native
 //   run r1 against the probe's r4, D448);
 // - COUNTS: the counts that follow timing (D449): auto-repeat's
-//   SB_LINEDOWN (sb-lines-*) and DoDragDrop's calls (dd-counts-*, each
-//   name=count) must be within half and twice r5's (0 stays 0);
+//   SB_LINEDOWN (sb-lines-*), the position a held arrow reaches
+//   (sb-*-arrow-hold, D450) and DoDragDrop's calls (dd-counts-*, each
+//   name=count) must be within half and twice r5's (0 stays 0); other
+//   values on those lines are compared exactly;
 // - ABSENT: a family the probe reports as "family-absent <family>
 //   sendinput" (SendInput is post-M9, D428) is not compared; the only
 //   "missing" line allowed is user32's SendInput.
@@ -118,6 +120,8 @@ static const struct {
     {"getclip-after-beyond-is-virtual-screen", CLIP},
     {"sb-lines-", COUNTS},
     {"dd-counts-", COUNTS},
+    {"sb-ctl-arrow-hold", COUNTS},
+    {"sb-win-arrow-hold", COUNTS},
     {0, 0},
 };
 
@@ -269,8 +273,9 @@ static unsigned norm(const char *v, unsigned vn, char *b, unsigned cap, int move
 
 static char ta[1 << 14], tb[1 << 14];
 
-/// COUNTS (D449): the same words, each count (alone or after `name=`)
-/// within half and twice the native one.
+/// COUNTS (D449, D450): the same words, each count (alone or after
+/// `name=`) within half and twice the native one; a value that is not a
+/// count (`foc=P`) compared exactly.
 static int same_counts(const char *g, unsigned gn, const char *w, unsigned wn) {
     unsigned gi = 0, wi = 0;
     for (;;) {
@@ -293,9 +298,18 @@ static int same_counts(const char *g, unsigned gn, const char *w, unsigned wn) {
         unsigned gs = gk < ge ? gk + 1 : gi, ws = wk < we ? wk + 1 : wi;
         if (!same_n(g + gi, gs - gi, w + wi, ws - wi))
             return 0;
+        int digits = ge > gs && we > ws;
         for (unsigned i = gs; i < ge; i++)
-            if (g[i] < '0' || g[i] > '9')
+            digits &= g[i] >= '0' && g[i] <= '9';
+        for (unsigned i = ws; i < we; i++)
+            digits &= w[i] >= '0' && w[i] <= '9';
+        if (!digits) {
+            if (!same_n(g + gs, ge - gs, w + ws, we - ws))
                 return 0;
+            gi = ge;
+            wi = we;
+            continue;
+        }
         long long a = number(g + gs, ge - gs), b = number(w + ws, we - ws);
         if (ge == gs || 2 * a < b || a > 2 * b)
             return 0;
@@ -2031,6 +2045,11 @@ static DWORD number_at(int at) {
 }
 
 void entry(void) {
+#ifdef M9_MOUSE_CONTROLS
+    // m9_mouse_controls.exe: the replay alone, with no arguments, so the
+    // native runner (which passes none) runs it as its own case.
+    controls();
+#endif
     int at = word_at("hands");
     if (at) {
         hands(number_at(at));

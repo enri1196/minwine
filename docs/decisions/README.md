@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-438 entries: 427 active, 11 superseded.
+439 entries: 428 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -462,6 +462,7 @@ is in `claude.md`, section "Decisions".
 | D446 | M9 Task 28: menus by mouse: the bar click, popup hit testing, cascades and the dismissing click (amends D370, D386, D412, D415, D430) | active | M9 | — | — | [D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md](D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md) |
 | D447 | M9 Task 28: the m9_mouse_raw fixture and its rules (amends D430) | active | M9 | D448, D449 | — | [D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md](D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md) |
 | D448 | M9 Task 28: the m9_mouse_raw fixture's native run r1 and the system's mouse moves (amends D447) | active | M9 | — | — | [D448-m9-task-28-the-m9-mouse-raw-fixtures-native-run-r1-and-the-systems-mouse-moves-amends-d447.md](D448-m9-task-28-the-m9-mouse-raw-fixtures-native-run-r1-and-the-systems-mouse-moves-amends-d447.md) |
-| D449 | M9 Task 28: the controls and DoDragDrop by mouse, from run r5 (amends D371, D373, D394, D395, D396, D399, D430, D447) | active | M9 | — | — | [D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md](D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md) |
+| D449 | M9 Task 28: the controls and DoDragDrop by mouse, from run r5 (amends D371, D373, D394, D395, D396, D399, D430, D447) | active | M9 | D450 | — | [D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md](D449-m9-task-28-controls-and-dodragdrop-by-mouse-from-run-r5-amends-d371-d373-d394-d395-d396-d399-d430-d447.md) |
+| D450 | M9 Task 28: the fixture's native run r3, the held arrow's position and the replay exe (amends D449) | active | M9 | — | — | [D450-m9-task-28-the-fixtures-native-run-r3-the-held-arrows-position-and-the-replay-exe-amends-d449.md](D450-m9-task-28-the-fixtures-native-run-r3-the-held-arrows-position-and-the-replay-exe-amends-d449.md) |
 
 <!-- index:end -->

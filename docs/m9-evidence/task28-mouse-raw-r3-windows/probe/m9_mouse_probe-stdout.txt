@@ -1,0 +1,290 @@
+observe user32 loaded
+observe comctl32 loaded
+observe begin-basics 
+observe system-dpi 96
+observe sm-cxdoubleclk 4
+observe sm-cydoubleclk 4
+observe sm-cmousebuttons 5
+observe sm-mousepresent 1
+observe sm-mousewheelpresent 1
+observe sm-mousehwheelpresent 0
+observe sm-swapbutton 0
+observe sm-cxdrag 4
+observe sm-cydrag 4
+observe sm-cxcursor 32
+observe sm-cycursor 32
+observe sm-remotesession 0
+observe sm-digitizer 0
+observe sm-maximumtouches 0
+observe sm-cmonitors 1
+observe spi-wheelscrolllines 1 3 0
+observe spi-wheelscrollchars 1 3 0
+observe spi-mousehovertime 1 400 0
+observe spi-mousehoverwidth 1 4 0
+observe spi-mousehoverheight 1 4 0
+observe spi-mousespeed 1 10 0
+observe spi-mousewheelrouting 1 2 0
+observe spi-mousetrails 1 0 0
+observe spi-mousesonar 1 0 0
+observe spi-mouse 1 0
+observe spi-mouse-values 6,10,1
+observe dblclk-time 500
+observe dblclk-set-600 1 0
+observe dblclk-after-600 600
+observe dblclk-set-0 1 0
+observe dblclk-after-0 500
+observe dblclk-set-6000 1 0
+observe dblclk-after-6000 5000
+observe dblclk-set-50 1 0
+observe dblclk-after-50 50
+observe dblclk-set-0xffffffff 1 0
+observe dblclk-after-0xffffffff 5000
+observe dblclk-restored 1
+observe showcursor-false-1 -1 0
+observe showcursor-false-2 -2 0
+observe showcursor-true-1 -1 0
+observe showcursor-true-2 0 0
+observe showcursor-true-3 1 0
+observe showcursor-false-3 0 0
+observe getcursor-start set
+observe setcursor-null-old same
+observe getcursor-after-null zero
+observe getcursorpos 1 0
+observe getcursorpos-null 0 998
+observe getphysicalcursorpos-null 0 998
+observe physical-vs-logical same
+observe setcursorpos-100 1 0
+observe cursor-after-100 100,100
+observe setcursorpos-outside 1 0
+observe cursor-after-outside 0,-1
+observe setphysicalcursorpos-120 1 0
+observe cursor-after-physical-120 120,120
+observe getclip 1 0
+observe getclip-start-is-virtual-screen yes
+observe getclip-null 0 998
+observe clip-a 1 0
+observe getclip-after-a 100,100,200,150
+observe cursor-clipped-low 100,100
+observe cursor-clipped-high 199,149
+observe clip-empty 1 0
+observe getclip-after-empty 150,120,150,120
+observe cursor-after-empty 149,119
+observe clip-inverted 0 5
+observe getclip-after-inverted 150,120,150,120
+observe clip-beyond 0 5
+observe getclip-after-beyond-is-virtual-screen no
+observe clip-a-again 0 5
+observe clip-null 1 0
+observe getclip-after-null-is-virtual-screen yes
+observe clip-after-activate-other kept
+observe clip-after-destroy-active kept
+observe clip-fg-foreground ours
+observe clip-fg-empty 1 0
+observe clip-fg-inverted 1 0
+observe getclip-after-fg-inverted 0,0,1024,768
+observe clip-fg-beyond 1 0
+observe getclip-after-fg-beyond-is-virtual-screen yes
+observe clip-fg-a 1 0
+observe clip-after-minimize reset
+observe clip-bad-pointer 0 998
+observe getcursorpos-bad-pointer 0 998
+observe begin-track 
+observe tme-size0 0 87
+observe tme-size-big 0 87
+observe tme-badwnd 0 1400
+observe tme-nullwnd 0 1400
+observe tme-unknown-flag 0 1004
+observe tme-noflags 1 0
+observe tme-query-none 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe tme-leave-outside 1 0
+observe t-tmeleave-outside A.leave
+observe tme-leave-a 1 0
+observe tme-query-leave 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe t-tmeleave-a-to-b A.leave
+observe tme-query-after-leave 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe tme-leave-a2 1 0
+observe t-tmeleave-a-to-child A.leave
+observe tme-hover-default 1 0
+observe tme-query-hover 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe t-tmehover-default -
+observe tme-hover-100-cancel 1 0
+observe tme-cancel-hover 1 0
+observe tme-query-after-cancel 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe t-tmeafter-cancel A.leave
+observe tme-cancel-leave 1 0
+observe tme-hover-0 1 0
+observe t-tmehover-0 -
+observe tme-nonclient-leave 1 0
+observe t-tmenonclient-leave A.ncleave
+observe tme-desktop 1 0
+observe cctme-size0 0 87
+observe cctme-size-big 0 87
+observe cctme-badwnd 0 1400
+observe cctme-nullwnd 0 1400
+observe cctme-unknown-flag 0 1004
+observe cctme-noflags 1 0
+observe cctme-query-none 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe cctme-leave-outside 1 0
+observe t-cctmeleave-outside A.leave
+observe cctme-leave-a 1 0
+observe cctme-query-leave 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe t-cctmeleave-a-to-b A.leave
+observe cctme-query-after-leave 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe cctme-leave-a2 1 0
+observe t-cctmeleave-a-to-child A.leave
+observe cctme-hover-default 1 0
+observe cctme-query-hover 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe t-cctmehover-default -
+observe cctme-hover-100-cancel 1 0
+observe cctme-cancel-hover 1 0
+observe cctme-query-after-cancel 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe t-cctmeafter-cancel A.leave
+observe cctme-cancel-leave 1 0
+observe cctme-hover-0 1 0
+observe t-cctmehover-0 -
+observe cctme-nonclient-leave 1 0
+observe t-cctmenonclient-leave A.ncleave
+observe cctme-desktop 1 0
+observe begin-rawinfo 
+observe ridl-count-query 0 0
+observe ridl-bad-size -1 87
+observe ridl-null-count -1 998
+observe ridl-small -1 122
+observe ridl-small-count 2
+observe ridl-list 2 0
+observe ridl-list-count-unchanged 1
+observe ridl-total 2
+observe ridl-mice 1
+observe ridl-keyboards 1
+observe ridl-hid 0
+observe ridi-name-size-w-mouse 0 0
+observe ridi-name-chars-w-mouse 104
+observe ridi-name-chars-a-mouse 208
+observe ridi-name-w-result-mouse 104
+observe ridi-name-w-prefix-mouse \\?\
+observe ridi-name-w-len-mouse 103
+observe ridi-name-small-mouse -1 122
+observe ridi-name-small-size-mouse 104
+observe ridi-info-mouse 32 0
+observe ridi-info-size-mouse 32
+observe ridi-info-type-mouse 0
+observe ridi-mouse-id-mouse 256
+observe ridi-mouse-buttons-mouse 5
+observe ridi-mouse-rate-mouse 0
+observe ridi-mouse-hwheel-mouse 0
+observe ridi-info-cbsize0-mouse 32 0
+observe ridi-info-small-mouse -1 122
+observe ridi-info-small-size-mouse 32
+observe ridi-preparsed-size-mouse 0 0
+observe ridi-preparsed-bytes-mouse 0
+observe ridi-bad-command-mouse -1 87
+observe ridi-name-size-w-keyboard 0 0
+observe ridi-name-chars-w-keyboard 127
+observe ridi-name-chars-a-keyboard 254
+observe ridi-name-w-result-keyboard 127
+observe ridi-name-w-prefix-keyboard \\?\
+observe ridi-name-w-len-keyboard 126
+observe ridi-name-small-keyboard -1 122
+observe ridi-name-small-size-keyboard 127
+observe ridi-info-keyboard 32 0
+observe ridi-info-size-keyboard 32
+observe ridi-info-type-keyboard 1
+observe ridi-kbd-type-keyboard 81
+observe ridi-kbd-subtype-keyboard 0
+observe ridi-kbd-mode-keyboard 1
+observe ridi-kbd-fkeys-keyboard 12
+observe ridi-kbd-indicators-keyboard 3
+observe ridi-kbd-keys-keyboard 101
+observe ridi-info-cbsize0-keyboard 32 0
+observe ridi-info-small-keyboard -1 122
+observe ridi-info-small-size-keyboard 32
+observe ridi-preparsed-size-keyboard 0 0
+observe ridi-preparsed-bytes-keyboard 0
+observe ridi-bad-command-keyboard -1 87
+observe ridi-bad-handle -1 6
+observe ridi-null-handle -1 6
+observe reg-list-start 0 0
+observe reg-mouse 1 0
+observe reg-list-mouse 1 0 1/2/0x0/0
+observe reg-mouse-again-hwnd 1 0
+observe reg-list-mouse-hwnd 1 0 1/2/0x0/A
+observe reg-bad-size 0 87
+observe reg-bad-size-big 0 87
+observe reg-null 0 87
+observe reg-count0 0 87
+observe reg-remove-with-hwnd 0 87
+observe reg-inputsink-no-hwnd 0 87
+observe reg-inputsink-hwnd 1 0
+observe reg-list-inputsink 1 0 1/2/0x100/A
+observe reg-exinputsink-hwnd 1 0
+observe reg-inputsink-exinputsink 1 0
+observe reg-capturemouse-alone 0 1004
+observe reg-capturemouse-nolegacy-no-hwnd 0 1004
+observe reg-capturemouse-nolegacy 1 0
+observe reg-list-capturemouse 1 0 1/2/0x230/A
+observe reg-nolegacy 1 0
+observe reg-nohotkeys-mouse 0 1004
+observe reg-appkeys-mouse 0 1004
+observe reg-appkeys-keyboard-alone 0 1004
+observe reg-appkeys-keyboard-nolegacy 1 0
+observe reg-capturemouse-keyboard 1 0
+observe reg-keyboard 1 0
+observe reg-unknown-flag 0 1004
+observe reg-unknown-flag-high 0 1004
+observe reg-page0 0 87
+observe reg-usage0 0 87
+observe reg-pageonly-usage 0 87
+observe reg-pageonly 1 0
+observe reg-exclude 1 0
+observe reg-exclude-hwnd 0 87
+observe reg-gamepad-sink-devnotify 1 0
+observe reg-joystick-sink-devnotify 1 0
+observe reg-vendor-page 1 0
+observe reg-bad-hwnd 0 87
+observe reg-list-many 6 0 1/0/0x20/0 1/2/0x30/0 1/4/0x100/A 1/5/0x100/A 1/6/0x0/0 65280/1/0x0/0
+observe reg-other-thread-hwnd 1 0
+observe reg-list-other-thread 6 0 1/0/0x20/0 1/2/0x0/O 1/4/0x100/A 1/5/0x100/A 1/6/0x0/0 65280/1/0x0/0
+observe reg-list-other-thread-gone 5 0 1/0/0x20/0 1/4/0x100/A 1/5/0x100/A 1/6/0x0/0 65280/1/0x0/0
+observe reg-two-one-bad 0 87
+observe reg-list-two-one-bad 5 0 1/0/0x20/0 1/4/0x100/A 1/5/0x100/A 1/6/0x0/0 65280/1/0x0/0
+observe reg-remove-mouse 1 0
+observe reg-remove-mouse-again 1 0
+observe reg-remove-keyboard 1 0
+observe reg-remove-never 1 0
+observe reg-list-after-removes 4 0 1/0/0x20/0 1/4/0x100/A 1/5/0x100/A 65280/1/0x0/0
+observe regd-query 0 0
+observe regd-query-count 4
+observe reg-mouse-w 1 0
+observe reg-list-after-destroy-target 5 0 1/0/0x20/0 1/2/0x0/W 1/4/0x100/A 1/5/0x100/A 65280/1/0x0/0
+observe reg-list-end 0 0
+observe rid-null-handle -1 6
+observe rid-bad-handle -1 6
+observe rib-empty-query 0 0
+observe rib-empty-query-size 0
+observe rib-empty 0 0
+observe rib-bad-header -1 87
+observe rib-null-size -1 87
+observe begin-si-check 
+observe sic-foreground x
+observe sendinput-refused not-foreground
+observe sic-send-abs 0 0
+observe sic-landed -10,-10
+observe t-sic-abs -
+observe sic-send-rel 0 0
+observe sic-rel-moved 0,0
+observe t-sic-rel -
+observe sic-ok 0
+observe buttons-at-end 0
+observe family-skipped-clicks si-check
+observe family-skipped-wheel si-check
+observe family-skipped-capture si-check
+observe family-skipped-menubar si-check
+observe family-skipped-popupmenu si-check
+observe family-skipped-buttons si-check
+observe family-skipped-edits si-check
+observe family-skipped-lists si-check
+observe family-skipped-combo si-check
+observe family-skipped-scrollbars si-check
+observe family-skipped-dragdrop si-check
+observe family-skipped-rawsi si-check
+observe done
