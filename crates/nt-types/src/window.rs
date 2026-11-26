@@ -288,7 +288,11 @@ pub const SHAPE: u32 = 111;
 /// D453, D454). xinput1_4's, not user32's: it gives the thread no message
 /// queue.
 pub const GAMEPAD: u32 = 112;
-pub const LAST: u32 = GAMEPAD;
+/// `[selector, ...]`: DirectInput's devices ([`dinput`] selectors, M9
+/// Task 30, D460 to D463). dinput8's and dinput's, not user32's: it gives
+/// the thread no message queue.
+pub const DINPUT: u32 = 113;
+pub const LAST: u32 = DINPUT;
 
 /// A RELATION CHILD_FROM_POINT flag of user32's own, above the u32 CWP_*
 /// flags: the mouse hit test, which window regions and layered windows'
@@ -481,6 +485,76 @@ pub mod gamepad {
     pub const ENABLE: u64 = 8;
     /// Added to the value: the caller sets the last error to 0.
     pub const LAST_ERROR_ZERO: u64 = 1 << 32;
+}
+
+/// [`DINPUT`] selectors (M9 Task 30, D460 to D463; `docs/abi.md` "M9
+/// DirectInput"). `id` is a device id from [`dinput::CREATE`]. The value's
+/// low 32 bits are the HRESULT the method returns; some selectors put a
+/// count or an id in the high 32 bits. Structures are Windows' x64
+/// layouts. Inputs are read where the arguments point (the caller's or a
+/// copy the DLL made); outputs are written to the DLL's own buffer, which
+/// the DLL copies to the caller only when the HRESULT says the method
+/// wrote (D457's design). The bridge's Win32 error is 0, except
+/// ERROR_INVALID_HANDLE (6) for an unknown or stale device id,
+/// ERROR_INVALID_PARAMETER (87) for an unknown selector and ERROR_NOACCESS
+/// (998) for guest memory the runtime could not read or write.
+pub mod dinput {
+    /// `[type, flags, legacy, wide, out*, first, capacity]`: EnumDevices'
+    /// list. Writes the devices from index `first`, at most `capacity`,
+    /// each a full DIDEVICEINSTANCEW (1100 bytes, `wide` 1) or
+    /// DIDEVICEINSTANCEA (580); the high half is the number of devices
+    /// listed in all. `legacy` 1: the filter and the types are DirectInput
+    /// 7's and earlier.
+    pub const ENUM: u64 = 0;
+    /// `[guid*]`: GetDeviceStatus.
+    pub const STATUS: u64 = 1;
+    /// `[class guid*, name*, out*]`: FindDevice; `name` is UTF-16, `out`
+    /// receives the instance GUID (16 bytes).
+    pub const FIND: u64 = 2;
+    /// `[guid*, legacy, id]`: CreateDevice (`id` 0), or a device's
+    /// Initialize (`id` the device to re-initialize). The high half is the
+    /// device id.
+    pub const CREATE: u64 = 3;
+    /// `[id]`: the device's last Release: it is unacquired and freed.
+    pub const CLOSE: u64 = 4;
+    /// `[id, wide, size, out*]`: GetDeviceInfo, `size` the caller's
+    /// dwSize; writes `size` bytes.
+    pub const INFO: u64 = 5;
+    /// `[id, size, out*]`: GetCapabilities; writes `size` bytes.
+    pub const CAPS: u64 = 6;
+    /// `[id, filter, wide, out*, first, capacity]`: EnumObjects' list, as
+    /// [`ENUM`]'s: full DIDEVICEOBJECTINSTANCEW (576 bytes) or ...A (316).
+    pub const OBJECTS: u64 = 7;
+    /// `[id, obj, how, wide, size, out*]`: GetObjectInfo, `size` the
+    /// caller's dwSize; writes `size` bytes.
+    pub const OBJECT_INFO: u64 = 8;
+    /// `[id, DIDATAFORMAT*]`: SetDataFormat (0 for NULL).
+    pub const SET_FORMAT: u64 = 9;
+    /// `[id, hwnd, flags]`: SetCooperativeLevel.
+    pub const SET_COOP: u64 = 10;
+    /// `[id, property, header*, out*]`: GetProperty; `property` is the
+    /// REFGUID's value (a MAKEDIPROP number, or a GUID's address). Writes
+    /// the header's dwSize bytes: the header, then the value.
+    pub const GET_PROP: u64 = 11;
+    /// `[id, property, header*]`: SetProperty; the value follows the header.
+    pub const SET_PROP: u64 = 12;
+    /// `[id]`: Acquire.
+    pub const ACQUIRE: u64 = 13;
+    /// `[id]`: Unacquire.
+    pub const UNACQUIRE: u64 = 14;
+    /// `[id]`: Poll.
+    pub const POLL: u64 = 15;
+    /// `[id, size, out*]`: GetDeviceState; writes `size` bytes.
+    pub const STATE: u64 = 16;
+    /// `[id, record size, out*, count, flags]`: GetDeviceData, `count` the
+    /// caller's `*pdwInOut`, `out` 0 for a NULL buffer. Writes the records;
+    /// the high half is the count to store back.
+    pub const DATA: u64 = 17;
+    /// `[id, event handle]`: SetEventNotification.
+    pub const NOTIFY: u64 = 18;
+    /// `[id]`: SendDeviceData's answer (its count is set to 0 when the
+    /// answer is E_NOTIMPL).
+    pub const SEND: u64 = 19;
 }
 
 /// [`POWER`] selectors (D436).

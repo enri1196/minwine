@@ -489,6 +489,13 @@ impl NtLayer {
         &self.engine
     }
 
+    /// The event behind handle `h`, which must grant EVENT_MODIFY_STATE:
+    /// DirectInput's SetEventNotification keeps the object, not the handle
+    /// (M9 Task 30, D463).
+    pub fn event_object(&self, h: Handle) -> Result<sync::SyncObject, NtStatus> {
+        waits::sync_of(self, h, nt_abi::SyncKind::Event, nt_types::sync::event::MODIFY_STATE).map(|s| s.obj.clone())
+    }
+
     /// `NtQueueApcThread` (D245): queue `apc` on the thread behind
     /// `thread`, which needs `THREAD_SET_CONTEXT`, and wake its alertable
     /// wait. The runtime has checked the routine.
@@ -1813,6 +1820,7 @@ mod tests;
 pub mod accels;
 pub mod clipboard;
 pub mod cursors;
+pub mod dinput;
 pub mod focus;
 pub mod gamepad;
 pub mod hooks;

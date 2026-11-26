@@ -2121,6 +2121,8 @@ pub struct Desktop {
     pub mouse: crate::mouse::Mouse,
     /// Raw input's devices and registrations (M9 Task 28, D431).
     pub raw: crate::rawinput::RawInput,
+    /// DirectInput's devices (M9 Task 30, D463).
+    pub dinput: crate::dinput::DirectInput,
     /// SetThreadExecutionState's states (D436).
     pub power: crate::power::Power,
     /// Window hooks and the input held for low-level hooks (D442).

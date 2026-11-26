@@ -157,6 +157,9 @@ pub struct Runtime<H: Host> {
     /// The platform's gamepad part was asked for at the first XInput call:
     /// whether it runs.
     pub(crate) gamepad_start: OnceLock<bool>,
+    /// A foreground DirectInput device is acquired: each window call is
+    /// followed by a focus check (M9 Task 30, D463).
+    pub(crate) dinput_watch: AtomicBool,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -259,6 +262,7 @@ impl<H: Host> Runtime<H> {
             icon_protocol: std::sync::atomic::AtomicU8::new(0),
             gamepads: Arc::default(),
             gamepad_start: OnceLock::new(),
+            dinput_watch: AtomicBool::new(false),
         }
     }
 
@@ -385,6 +389,8 @@ impl<H: Host> Runtime<H> {
     fn stop_platform(&self) {
         // The pads' motors stop before the platform does (D454).
         self.stop_gamepads();
+        // DirectInput's devices are unacquired (D463).
+        self.end_dinput();
         if let Some(client) = self.platform.get() {
             client.stop();
         }

@@ -36,10 +36,12 @@ fn window_of(ui: &Desktop, r: &Registration) -> Option<(u32, u64)> {
 /// Device `kind`'s event as raw input (D431): a WM_INPUT carrying `data`,
 /// queued before the legacy message made from the same event. Nothing is
 /// delivered while no window of the process is foreground (no background
-/// raw input). True when the registration holds RIDEV_NOLEGACY: the event
-/// then makes no legacy message.
+/// raw input). DirectInput's devices get the event first (D463). True when
+/// the registration holds RIDEV_NOLEGACY, or an exclusive DirectInput
+/// device of the kind is acquired: the event then makes no legacy message.
 pub(crate) fn deliver(ui: &mut Desktop, kind: Kind, data: Data, now: u64, errors: &mut Vec<String>) -> bool {
-    let Some(r) = ui.raw.for_kind(kind) else { return false };
+    let exclusive = crate::dinput::feed(ui, kind, data, now);
+    let Some(r) = ui.raw.for_kind(kind) else { return exclusive };
     if ui.input.foreground_window() != 0
         && let Some((tid, hwnd)) = window_of(ui, &r)
     {
@@ -50,7 +52,13 @@ pub(crate) fn deliver(ui: &mut Desktop, kind: Kind, data: Data, now: u64, errors
             errors.push(format!("raw input for thread {tid}: error {e}"));
         }
     }
-    r.nolegacy()
+    r.nolegacy() || exclusive
+}
+
+/// Device `kind`'s events make no legacy messages now: a raw registration
+/// with RIDEV_NOLEGACY (D431) or an exclusive DirectInput device (D463).
+pub(crate) fn nolegacy(ui: &Desktop, kind: Kind) -> bool {
+    ui.raw.for_kind(kind).is_some_and(|r| r.nolegacy()) || crate::dinput::suppresses(ui, kind)
 }
 
 /// A mouse record's motion part: SDL relative mode's deltas (`rel`, whole
@@ -88,7 +96,7 @@ pub(crate) fn key(
     errors: &mut Vec<String>,
 ) -> bool {
     let (Some((_, m)), Some(sc)) = (messages.last(), keyboard::scan::from_evdev(evdev)) else {
-        return ui.raw.for_kind(Kind::Keyboard).is_some_and(|r| r.nolegacy());
+        return nolegacy(ui, Kind::Keyboard);
     };
     let data = raw::key_data(sc, down, m.wparam as u8, m.message);
     deliver(ui, Kind::Keyboard, data, now, errors)

@@ -171,6 +171,8 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
                 ui.input.keyboard = false;
                 let Desktop { keys, input, .. } = &mut *ui;
                 keys.focus_lost(input);
+                // No key is down for DirectInput either (D463).
+                ui.dinput.keyboard_reset();
             }
             // SDL's own key-ups when the focus leaves are not Windows' (D406).
             WindowEvent::Key { reset: true, .. } => {}
@@ -248,6 +250,7 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
             WindowEvent::Keyboard(false) => {
                 let Desktop { keys, input, .. } = &mut *ui;
                 keys.focus_lost(input);
+                ui.dinput.keyboard_reset();
                 crate::rawinput::device_change(ui, nt_layer::rawinput::Kind::Keyboard, false, now);
             }
             WindowEvent::Keyboard(true) => {
@@ -326,6 +329,8 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
             crate::geometry::queue_private(ui, fg, private::PLAN, plan, 0, now);
         }
     }
+    // Foreground DirectInput devices follow the foreground (D463).
+    crate::dinput::sync(ui);
     errors
 }
 
@@ -1397,6 +1402,10 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = self.gamepad_call(operation, a) {
             return r.map_err(Error::Win);
         }
+        // Nor do dinput8's and dinput's (D463).
+        if let Some(r) = self.dinput_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         let ctx = self.window_ctx();
         // A thread's first user32 call gives it its queue, as Windows makes a
         // thread a GUI thread at its first win32k call (run r2,
@@ -1986,6 +1995,8 @@ impl<H: Host> Runtime<H> {
             Err(Error::Win(e)) => (if r.operation == op::GET { u64::MAX } else { 0 }, e),
             Err(Error::Terminal(g)) => return g,
         };
+        // A foreground DirectInput device follows the foreground (D463).
+        self.dinput_after_window_call();
         let mut b = [0; 16];
         b[..8].copy_from_slice(&value.to_le_bytes());
         b[8..12].copy_from_slice(&error.to_le_bytes());

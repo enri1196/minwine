@@ -157,6 +157,10 @@ pub(crate) fn wanted_relative(ui: &Desktop) -> Option<u64> {
     if ui.raw.captures_mouse() {
         return Some(root);
     }
+    // A foreground exclusive DirectInput mouse acquired on it (D463).
+    if ui.dinput.exclusive_mouse(&crate::dinput::focus(ui)) == Some(root) {
+        return Some(root);
+    }
     let (l, t, r, b) = ui.mouse.clip?;
     let c = client_rect(ui, root)?;
     (ui.cursors.hidden() && l >= c.left && t >= c.top && r <= c.right && b <= c.bottom).then_some(root)
@@ -232,14 +236,14 @@ pub(crate) fn pointer_plan(ui: &mut Desktop) -> (Vec<Video>, bool) {
 
 /// SetCursorPos in relative mode (D432): the virtual cursor takes the
 /// point (`px`, `py`, physical, already clamped) with no warp, and a move
-/// record follows as after a warp, unless RIDEV_NOLEGACY leaves the mouse
-/// without legacy messages.
+/// record follows as after a warp, unless RIDEV_NOLEGACY or an exclusive
+/// DirectInput mouse (D463) leaves the mouse without legacy messages.
 pub(crate) fn relative_set_pos(ui: &mut Desktop, px: i32, py: i32, now: u64, errors: &mut Vec<String>) {
     let Some(id) = ui.mouse.relative_sent else { return };
     (ui.mouse.x, ui.mouse.y) = (px, py);
     ui.mouse.known = true;
     ui.mouse.virtual_reset();
-    if !ui.raw.for_kind(RawKind::Mouse).is_some_and(|r| r.nolegacy()) {
+    if !crate::rawinput::nolegacy(ui, RawKind::Mouse) {
         record(ui, id, Kind::Move, 0, now, errors);
     }
 }
@@ -419,7 +423,7 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
                 }
                 // The raw wheel: one record per SDL event, never coalesced.
                 let units = ui.raw.wheel_units(horizontal, milli);
-                let nolegacy = ui.raw.for_kind(RawKind::Mouse).is_some_and(|r| r.nolegacy());
+                let nolegacy = crate::rawinput::nolegacy(ui, RawKind::Mouse);
                 if units != 0 {
                     use nt_layer::rawinput::{RI_MOUSE_HWHEEL, RI_MOUSE_WHEEL};
                     let flag = if horizontal { RI_MOUSE_HWHEEL } else { RI_MOUSE_WHEEL };
@@ -537,6 +541,8 @@ impl<H: Host> Runtime<H> {
             let (px, py) = ui.display.topology.point(view, View::Physical, x, y);
             let (px, py) = ui.mouse.bounded(px, py, screen(&ui));
             if ui.mouse.relative_sent.is_some() {
+                // DirectInput sees no motion from SetCursorPos (r2 `dm-*`).
+                ui.dinput.pointer_at((px, py));
                 let mut errors = Vec::new();
                 relative_set_pos(&mut ui, px, py, now, &mut errors);
                 drop(ui);
@@ -550,6 +556,7 @@ impl<H: Host> Runtime<H> {
                 Some((lx, ly)) if over != 0 => {
                     ui.mouse.x = px;
                     ui.mouse.y = py;
+                    ui.dinput.pointer_at((px, py));
                     Some((over, lx, ly))
                 }
                 _ => None,

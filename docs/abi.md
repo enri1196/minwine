@@ -3232,3 +3232,90 @@ touched. SET_STATE and AUDIO get the caller's pointers, read only for a
 connected slot; when the operation answers ERROR_NOACCESS, the DLL makes
 the same reads and writes itself, which raise the access violation. The
 DLL sets the last error to 0 when the answer carries `LAST_ERROR_ZERO`.
+
+## M9 DirectInput (D460 to D463)
+
+M9 Task 30 appends window-bridge operation **113 `DINPUT`**
+(`nt_types::window::DINPUT`, `LAST` is now 113), `[selector, ...]`. It
+is `dinput8.dll`'s and `dinput.dll`'s (D460), handled before the bridge
+gives the calling thread a message queue, like `GAMEPAD`. No syscall
+number is added. The devices live in `nt_layer::dinput`, beside raw input
+in the runtime's `Desktop` (D463).
+
+**Answers.** The value's low 32 bits are the HRESULT the method returns;
+`ENUM`, `OBJECTS` and `DATA` put a count in the high 32 bits, `CREATE`
+the device id. The bridge's Win32 error is 0, except
+ERROR_INVALID_HANDLE (6) for a device id that is not, or no longer, a
+device's (value 0), ERROR_INVALID_PARAMETER (87) for an unknown selector,
+and ERROR_NOACCESS (998) for guest memory the runtime could not read or
+write (value 0; nothing changed). A device id is a nonzero u32: the slot
+plus one in bits 0 to 15, the slot's generation (1 to 0x7FFF) in bits 16
+to 30; a released device's id is stale. At most 4096 devices are alive
+(CREATE answers E_OUTOFMEMORY beyond).
+
+**Pointers** (D457's design). Every structure is Windows' x64 layout.
+Inputs (GUIDs, DIDATAFORMAT with its object array and their GUIDs,
+DIPROPHEADER and the property's value) are read where the arguments
+point: the DLL passes the caller's pointer after touching it, or a copy
+in its own memory. Outputs are written into the DLL's own buffer, which
+the DLL copies to the caller's only when the HRESULT says the method
+wrote (S_OK, and S_FALSE where it carries data: DI_BUFFEROVERFLOW,
+USERNAME's empty string). So a bad caller pointer faults in the caller's
+thread and a refused call never touches the caller's memory. A NULL caller
+pointer is passed as 0 and answered as Windows answers it (E_POINTER or
+E_INVALIDARG, per method). `wide` is 1 for a W interface pointer, 0 for
+an A one (ANSI names are the ASCII names, other characters `?`).
+
+| selector | arguments | answer and output |
+|---:|---|---|
+| 0 `ENUM` | type, flags, legacy, wide, out*, first, capacity | EnumDevices' list: the devices from index `first`, at most `capacity`, each a full DIDEVICEINSTANCEW (1100 bytes) or A (580) with dwSize full; high half: how many are listed. `legacy` 1: DirectInput 7's types (DIDEVTYPE_*, with DIDEVTYPE_HID) for the filter and dwDevType |
+| 1 `STATUS` | guid* | GetDeviceStatus: S_OK, DI_NOTATTACHED (1) for an Em/Em2 alias, DIERR_DEVICENOTREG, E_POINTER for 0 |
+| 2 `FIND` | class guid*, name* (UTF-16), out* | FindDevice: `out` receives the 16-byte instance GUID on S_OK; no path names the keyboard or the mouse (DIERR_DEVICENOTREG) |
+| 3 `CREATE` | guid*, legacy, id | CreateDevice (`id` 0): a new device, its id in the high half. With an `id`: the device's Initialize: another GUID makes it that device with nothing set; the same GUID changes nothing |
+| 4 `CLOSE` | id | the device's last Release: unacquired and freed, its event released |
+| 5 `INFO` | id, wide, size, out* | GetDeviceInfo with the caller's dwSize (W 1100 or 1080, A 580 or 560): `size` bytes, dwSize as given |
+| 6 `CAPS` | id, size, out* | GetCapabilities with dwSize 24 or 44: `size` bytes |
+| 7 `OBJECTS` | id, filter, wide, out*, first, capacity | EnumObjects' list as `ENUM`'s: full DIDEVICEOBJECTINSTANCEW (576 bytes) or A (316), native offsets |
+| 8 `OBJECT_INFO` | id, obj, how, wide, size, out* | GetObjectInfo with the caller's dwSize (W 576 or 552, A 316 or 292): `size` bytes |
+| 9 `SET_FORMAT` | id, DIDATAFORMAT* | SetDataFormat |
+| 10 `SET_COOP` | id, hwnd, flags | SetCooperativeLevel; the runtime classifies the window (NULL; a live top-level window of the process or the desktop window; anything else) |
+| 11 `GET_PROP` | id, property, header*, out* | GetProperty: `property` is the REFGUID's value (a MAKEDIPROP number up to 0xFFFF, else a GUID's address, which no property matches). `out` receives the header's dwSize bytes: the header as given, then the value |
+| 12 `SET_PROP` | id, property, header* | SetProperty: the value follows the header |
+| 13 `ACQUIRE` | id | Acquire |
+| 14 `UNACQUIRE` | id | Unacquire |
+| 15 `POLL` | id | Poll |
+| 16 `STATE` | id, size, out* | GetDeviceState: exactly the format's size, `size` bytes |
+| 17 `DATA` | id, record size, out*, count, flags | GetDeviceData with the caller's `*pdwInOut` as `count`, `out` 0 for a NULL buffer: the records (24 bytes, or 16 for a legacy device), oldest first; high half: the count to store back. `out` must hold min(count, 65536) records (a device keeps at most 65536) |
+| 18 `NOTIFY` | id, event handle | SetEventNotification: the runtime resolves the handle (EVENT_MODIFY_STATE) to the event object, which the device keeps |
+| 19 `SEND` | id | SendDeviceData's answer: DIERR_NOTACQUIRED, DIERR_INPUTLOST, or E_NOTIMPL when acquired (the DLL then sets the count to 0) |
+
+**What the DLL keeps.** The COM objects, their reference counts and A/W
+pointers, class factories, version and hinst checks, and the uninitialized
+state of an object a factory made (D460) are the DLL's: an uninitialized
+device has no id. `ENUM` and `OBJECTS` fetch the list page by page into
+the DLL's buffer; the DLL then calls the program's callback for each entry
+in the guest, with no host lock held, and stops at DIENUM_STOP. The NULL
+callback checks, the action-mapping methods, the force-feedback methods
+and Escape (D461's answers that need no state) are the DLL's too.
+
+**The input path** (D463). The runtime feeds the devices at
+`runtime::rawinput::deliver`, before raw input, from the events that make
+the window messages: a key's DIK code is its set-1 scan code with 0x80 for
+an `E0` key (Pause 0xC5), a key without a scan code makes nothing, an
+auto-repeat makes nothing and takes no number; buttons; the wheel in
+WHEEL_DELTA units; motion as SDL relative mode's deltas for an exclusive
+mouse under the pointer lock, else as the difference between pointer
+positions in physical pixels (`restriction directinput-mouse-motion
+accelerated`, once). Time stamps are the message time. Every event takes
+the next number of the process's one sequence counter; X and Y of one
+event share it. A foreground device records while its window is the
+foreground window; a background keyboard or mouse while the process has
+the keyboard focus or the pointer (`restriction directinput-background
+absent`, once). A foreground device whose window stops being the
+foreground window or is destroyed is lost (DIERR_INPUTLOST until the next
+Acquire). While a foreground exclusive keyboard is acquired the process
+gets no legacy key messages; while a foreground exclusive mouse is
+acquired its window is in SDL relative mode, the cursor is at the centre
+of the window's rectangle, the process gets no legacy mouse messages, and
+the cursor goes back where it was when that ends. The process's end
+unacquires every device.

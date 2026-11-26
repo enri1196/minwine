@@ -299,3 +299,27 @@ fn after_process_shutdown_commits_a_late_completion_writes_and_signals_nothing()
     };
     assert!(matches!(t.b.dispatch(&CTX, again), Handled::Reply(NtReply::Status(NtStatus::PROCESS_IS_TERMINATING))));
 }
+
+/// DirectInput's SetEventNotification (M9 Task 30, D463) keeps the event
+/// object of a handle with EVENT_MODIFY_STATE.
+#[test]
+fn an_event_object_is_found_behind_its_handle() {
+    let mut t = T::new("dinput-event-object");
+    let ev = t.new_event(event::ALL_ACCESS, false);
+    let wait_only = t.new_event(acc::SYNCHRONIZE, false);
+    let call = RawCall::new(Sysno::NtCreateMutant, &[OUT, mutant::ALL_ACCESS as u64, 0, 0]);
+    assert_eq!(t.call(call), NtStatus::SUCCESS);
+    let mutex = Handle(t.m.read_u64(OUT).unwrap());
+    let obj = t.b.event_object(ev).unwrap();
+    t.b.engine().set_event(&obj).unwrap();
+    assert!(t.signaled(ev), "the same object");
+    for (h, status) in [
+        (Handle(0x7FF0), NtStatus::INVALID_HANDLE),
+        (Handle(0), NtStatus::INVALID_HANDLE),
+        (mutex, NtStatus::OBJECT_TYPE_MISMATCH),
+        (Handle::CURRENT_THREAD, NtStatus::OBJECT_TYPE_MISMATCH),
+        (wait_only, NtStatus::ACCESS_DENIED),
+    ] {
+        assert_eq!(t.b.event_object(h).err(), Some(status), "{h:?}");
+    }
+}
