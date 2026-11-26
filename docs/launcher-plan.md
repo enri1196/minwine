@@ -1,0 +1,104 @@
+# Launchers and cooperating processes: plan
+
+Status: draft, 2026-11-26. Nothing here is decided until it is recorded as a
+D entry. Entries this plan proposes are marked "proposed, not recorded".
+
+## 1. Why
+
+Many games are started by a launcher, or run beside a store client, and the two
+programs cooperate. The target set (`tests/targets/manifest.txt`) has eight
+`win32` entries. Each is a standalone free program, and none of them needs a
+second process to start or run. So the current targets cannot detect a gap
+here. The 3D tiers that would bring launchers in are chosen in M10 (plan §5.2).
+
+The plan lists "launchers' child processes" under M11. This plan moves the
+observation work forward, into M9, so that the architecture choices are made
+from evidence before M10 selects targets. The implementation phases (§5,
+phases 3 and 4) need a milestone chosen by the user (§7).
+
+## 2. What minwine does today
+
+The rules below come from the decisions that are in force.
+
+| Behaviour | Within a family (a root and its descendants, D223, D272) | Between independent roots (two `minwine run` launches, same prefix) |
+|---|---|---|
+| `CreateProcess`, inherited handles, waiting on a process and reading its exit code | yes (D271, D272, Task 14) | — |
+| Named events, mutexes and semaphores | yes, through the arena name catalog (D273) | no: `STATUS_OBJECT_NAME_NOT_FOUND` (D273, asserted by a test) |
+| Named sections (shared memory by name) | no, each name stays in the creating process (D273, "not yet family-wide") | no |
+| Named pipes | yes | yes, the pipe names are per prefix (D284) |
+| Registry, file sharing, byte-range locks | yes | yes, per prefix (D289, D304) |
+| Another process's HWND (`FindWindow`, `SendMessage`, `WM_COPYDATA`, `HWND_BROADCAST`) | no, an invalid handle (D334) | no |
+| `OpenProcess` by process id | to be observed (phase 1) | to be observed |
+
+## 3. Launcher behaviours to cover
+
+| # | Behaviour | Typical use |
+|---|---|---|
+| B1 | The launcher starts the game as a child, passes arguments and an inherited event or pipe, waits for it to exit and reads its exit code | almost every launcher |
+| B2 | The game opens an event, mutex or semaphore **by name** that the launcher created | "launcher is running" checks, ready signals |
+| B3 | The game opens a **named section** that the launcher created, and both sides see each other's writes | shared status blocks, overlays, the store client SDK |
+| B4 | The game finds the launcher's window (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and sends it `WM_COPYDATA` or a posted message | status reporting, handing over the command line |
+| B5 | A second, separately started copy finds the first through a named mutex plus its window, hands over its command line and exits | single-instance programs: Notepad++, SumatraPDF `-reuse-instance`, most store clients |
+| B6 | The two programs talk over a named pipe | many launchers' IPC |
+| B7 | The game opens the launcher's process by id (`OpenProcess`) and waits on it, to exit when the launcher goes | anti-tamper "parent alive" checks |
+
+B5 is the only behaviour that **requires two independent roots**. All the
+others happen between a parent and its child.
+
+## 4. Test strategy
+
+1. **Observation probe, `m9_launcher_probe`** (phase 1). An observation-only
+   guest program, written the same way as the other M9 probes (`m9probe.h`).
+   - It is one exe in several roles: the launcher (no arguments) starts copies
+     of itself as `game`, `second` and so on.
+   - It prints `observe` lines and gives no verdict.
+   - It runs natively through `.github/workflows/m9-inherit-windows.yml`.
+   - Its native output becomes the evidence for each rule a later decision takes.
+   - Under minwine it shows where today's behaviour differs. No golden output is
+     compared, because there is none yet.
+2. **Self-checking fixture, `m9_launcher`** (phase 2). It turns the native
+   observations into pass/fail lines, one per behaviour B1 to B7. Its `case.txt`
+   names the evidence (`oracle = no`).
+   - Behaviours that minwine does not support yet are listed as expected
+     failures. A case grammar for that may be needed; check xtask first.
+   - B5 between two independent roots needs the conformance runner to start a
+     second root. That is an xtask addition (proposed, not recorded).
+3. **Real programs** (phase 4). A second-instance script for Notepad++ and
+   SumatraPDF, which are already selected (D242): open file A, then start the
+   program again with file B. On Windows, B opens in the first window and the
+   second process exits. These checks are additions to scripts of selected
+   targets, so they need a D entry.
+4. **M10 target selection** (phase 5). At least one game started by its
+   launcher as a child (B1 to B4, B6), and one that needs a running store
+   client or single-instance hand-over (B5).
+
+## 5. Phases
+
+| Phase | Work | Output | Needs |
+|---|---|---|---|
+| 0 | This plan and the first version of the probe | `docs/launcher-plan.md`, `tests/guest-progs/m9_launcher_probe.c`, `tests/conformance/m9_launcher_probe/case.txt` | — |
+| 1 | Native run of the probe; file the evidence | `docs/m9-evidence/launcher-probe-r1-windows/` | the user's yes for each workflow run (claude.md) |
+| 1b | Run the probe under minwine and list the differences | a table in this plan, §6 | — |
+| 2 | `m9_launcher` self-checking fixture; second-root support in the conformance runner | fixture, case, xtask change, D entry | phase 1 |
+| 3a | Named sections family-wide (D273's proposed path-backed backing) | D entry, nt-layer | phase 2 |
+| 3b | A prefix-wide named-object namespace for events, mutexes, semaphores and sections, so that independent roots meet. It amends D273's "independent roots" rule. | D entry, arena or prefix map, nt-layer | the user's decision (§7) |
+| 4 | A window namespace shared by processes, for lookup (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and `WM_COPYDATA` / posted messages with marshaling. It amends D334. | D entry, user32 | phase 3b's shared region |
+| 4b | Real-program second-instance scripts for Notepad++ and SumatraPDF | targets D entry, scripts | phase 4 |
+| 5 | Launcher titles in the M10 target set | M10 selection D entry | M10 |
+
+## 6. Findings
+
+(Filled in after phases 1 and 1b.)
+
+## 7. Open questions for the user
+
+1. **Milestone.** Should phases 3 and 4 be done as M9 follow-ups (the area of
+   Tasks 13 and 23) or in M11, as plan §5 has it now?
+2. **Scope of sharing.** Should the shared namespace (3b, 4) cover the whole
+   prefix, as named pipes do (D284), or should it stay with families and treat
+   independent roots as Windows sessions? The prefix is the Windows behaviour
+   for one user. The cost is that one shared region serves every program in the
+   prefix.
+3. **Expected failures.** Should a self-checking case be able to declare
+   expected failures, or should the fixture skip the behaviours that are not
+   supported and print `skip <reason>`?
