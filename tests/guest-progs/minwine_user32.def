@@ -165,3 +165,8 @@ RegisterRawInputDevices
 SetCursorPos
 ShowCursor
 TrackMouseEvent
+GetKeyboardState
+SetKeyboardState
+GetScrollPos
+SetScrollInfo
+GetScrollBarInfo

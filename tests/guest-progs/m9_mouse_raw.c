@@ -2,12 +2,13 @@
 // link: minwine_user32
 // cflags: -ffreestanding -fno-builtin -Wno-c23-extensions -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 28 (D428 to D432, D446 to D448): mouse messages, raw input and the
+// M9 Task 28 (D428 to D432, D446 to D449): mouse messages, raw input and the
 // cursor functions, self-checking. It runs the native probe
 // (m9_mouse_probe.exe, beside it) and compares every line it prints with
-// the line of the same name and occurrence native run r4 printed on
-// Windows Server 2025 (run 45704776404), embedded unedited from
-// docs/m9-evidence/task28-mouse-probe-r4-windows/m9_mouse_probe-stdout.txt.
+// the line of the same name and occurrence native run r5 printed on
+// Windows Server 2025 (run 45802158677; r4's families and the built-in
+// controls and DoDragDrop by mouse), embedded unedited from
+// docs/m9-evidence/task28-mouse-probe-r5-windows/m9_mouse_probe-stdout.txt.
 //
 // Every value, and the trace it ends with, leaves out the runner's items
 // (D447): the system thread timers (thr.0x113, r1). Lines follow a stated
@@ -18,7 +19,7 @@
 //   mouse, D429), the current cursor at the start (NULL, D380);
 // - NAMES: the device names are minwine's own (D431): their sizes are
 //   checked as relations (A twice W, the result W, the length W - 1, a
-//   short buffer's size W), not as r4's numbers;
+//   short buffer's size W), not as the native numbers;
 // - SESSION: the value describes the session's display (D340): the
 //   monitor count and the virtual screen an inverted clip leaves, checked
 //   against this process's GetSystemMetrics;
@@ -35,11 +36,14 @@
 //   WM_SETCURSOR (setcur:...,0x200): Windows adds them around clicks and
 //   window changes at times that vary between runs (the fixture's native
 //   run r1 against the probe's r4, D448);
+// - COUNTS: the counts that follow timing (D449): auto-repeat's
+//   SB_LINEDOWN (sb-lines-*) and DoDragDrop's calls (dd-counts-*, each
+//   name=count) must be within half and twice r5's (0 stays 0);
 // - ABSENT: a family the probe reports as "family-absent <family>
 //   sendinput" (SendInput is post-M9, D428) is not compared; the only
 //   "missing" line allowed is user32's SendInput.
 //
-// Output: "FAIL probe <line> | want <r4 line>", "probe <family>:
+// Output: "FAIL probe <line> | want <r5 line>", "probe <family>:
 // ok|fail|absent", "m9 mouse raw: pass|fail"; the exit code is the failures
 // (at most 255).
 //
@@ -50,6 +54,10 @@
 //
 // `m9_mouse_raw.exe hands <seconds>` is the physical desktop's hands-on
 // mode (D428 item 8; see `hands`): real pointer input, logged, not checked.
+//
+// `m9_mouse_raw.exe controls` (case m9_mouse_controls, D449) replays the
+// mouse messages r5's control families depend on and checks r5's results
+// (see `controls`).
 
 #include "k32.h"
 
@@ -58,6 +66,7 @@
 #define CLIP 3
 #define SESSION 4
 #define NAMES 5
+#define COUNTS 6
 
 // A key ending in '-' is a prefix; any other is the whole key.
 static const struct {
@@ -107,12 +116,14 @@ static const struct {
     {"getclip-after-empty", CLIP},
     {"getclip-after-inverted", CLIP},
     {"getclip-after-beyond-is-virtual-screen", CLIP},
+    {"sb-lines-", COUNTS},
+    {"dd-counts-", COUNTS},
     {0, 0},
 };
 
-/// Native run r4's stdout, unedited.
+/// Native run r5's stdout, unedited.
 static const char NATIVE[] = {
-#embed "../../docs/m9-evidence/task28-mouse-probe-r4-windows/m9_mouse_probe-stdout.txt"
+#embed "../../docs/m9-evidence/task28-mouse-probe-r5-windows/m9_mouse_probe-stdout.txt"
     , 0};
 
 static int failures, family_failures, family_absent, no_warp, no_clip;
@@ -258,6 +269,41 @@ static unsigned norm(const char *v, unsigned vn, char *b, unsigned cap, int move
 
 static char ta[1 << 14], tb[1 << 14];
 
+/// COUNTS (D449): the same words, each count (alone or after `name=`)
+/// within half and twice the native one.
+static int same_counts(const char *g, unsigned gn, const char *w, unsigned wn) {
+    unsigned gi = 0, wi = 0;
+    for (;;) {
+        while (gi < gn && g[gi] == ' ')
+            gi++;
+        while (wi < wn && w[wi] == ' ')
+            wi++;
+        if (gi >= gn || wi >= wn)
+            return gi >= gn && wi >= wn;
+        unsigned ge = gi, we = wi;
+        while (ge < gn && g[ge] != ' ')
+            ge++;
+        while (we < wn && w[we] != ' ')
+            we++;
+        unsigned gk = gi, wk = wi;
+        while (gk < ge && g[gk] != '=')
+            gk++;
+        while (wk < we && w[wk] != '=')
+            wk++;
+        unsigned gs = gk < ge ? gk + 1 : gi, ws = wk < we ? wk + 1 : wi;
+        if (!same_n(g + gi, gs - gi, w + wi, ws - wi))
+            return 0;
+        for (unsigned i = gs; i < ge; i++)
+            if (g[i] < '0' || g[i] > '9')
+                return 0;
+        long long a = number(g + gs, ge - gs), b = number(w + ws, we - ws);
+        if (ge == gs || 2 * a < b || a > 2 * b)
+            return 0;
+        gi = ge;
+        wi = we;
+    }
+}
+
 static int same_trace(const char *g, unsigned gn, const char *w, unsigned wn, int moves) {
     unsigned a = norm(g, gn, ta, sizeof ta, moves);
     unsigned b = norm(w, wn, tb, sizeof tb, moves);
@@ -388,7 +434,7 @@ static void end_family(void) {
     family_name[0] = 0;
 }
 
-/// The occurrences of each key seen so far in r4, for repeated keys.
+/// The occurrences of each key seen so far in r5, for repeated keys.
 #define MAX_KEYS 1024
 static const char *seen_k[MAX_KEYS];
 static unsigned seen_n[MAX_KEYS], seen_c[MAX_KEYS], seen_count;
@@ -535,6 +581,11 @@ static void compare(void) {
             }
             continue;
         }
+        if (rule == COUNTS) {
+            if (!same_counts(gval, gv, wval, wv))
+                fail_line(g, gl, x, xn);
+            continue;
+        }
         // Traces (t-*) and values alike are compared as traces; the traces
         // of injected input (t-*, mm-*, pmm-*) without the system's mouse
         // moves (MOVES, D448).
@@ -547,7 +598,7 @@ static void compare(void) {
     end_family();
 }
 
-/// Lines the probe printed that r4 has not: only SendInput's absence.
+/// Lines the probe printed that r5 has not: only SendInput's absence.
 static void extra(void) {
     unsigned at = 0;
     const char *l;
@@ -565,7 +616,7 @@ static void extra(void) {
         } else if (starts(l + ls, lk, "family-absent-")) {
             continue;
         } else {
-            // Present in r4 under the same key: compared above.
+            // Present in r5 under the same key: compared above.
             unsigned wat = 0;
             const char *w;
             unsigned wn;
@@ -1307,6 +1358,649 @@ static void hands(DWORD seconds) {
     out("\n");
 }
 
+// ------------------------------------------------------------ controls
+
+// The controls' mouse replay (case m9_mouse_controls, D449): minwine has
+// no SendInput (post-M9), so the probe's r5 families are absent under it.
+// This mode sends the built-in controls the mouse messages the system
+// would deliver (MK_* in wParam, the client point, the key state set for
+// Shift and Ctrl) and checks what native run r5 (run 45802158677) showed:
+// the parent's notifications in order, the selection and the capture.
+// Notifications log as "c<id>.<code>", WM_LBTRACKPOINT as "t<item>",
+// WM_VSCROLL as "v<code>.<pos>", WM_SYSCOMMAND as "s<hex>", the scroll
+// window's WM_CAPTURECHANGED as "kW" (itself) or "k0".
+
+static int ct_failures, ct_group_failures;
+static char ct_log[512];
+static unsigned ct_n;
+static HWND ct_p, ct_w;
+
+static void ct_add(const char *s) {
+    if (ct_n && ct_n < sizeof ct_log - 1)
+        ct_log[ct_n++] = ' ';
+    while (*s && ct_n < sizeof ct_log - 1)
+        ct_log[ct_n++] = *s++;
+    ct_log[ct_n] = 0;
+}
+static void ct_addn(char tag, long long a, int two, long long b) {
+    char t[48];
+    unsigned k = 0;
+    t[k++] = tag;
+    k += put_dec(t + k, a);
+    if (two) {
+        t[k++] = '.';
+        k += put_dec(t + k, b);
+    }
+    t[k] = 0;
+    ct_add(t);
+}
+static void ct_clear(void) {
+    ct_n = 0;
+    ct_log[0] = 0;
+}
+
+static void ct_fail_s(const char *what, const char *got, const char *want) {
+    ct_failures++;
+    ct_group_failures++;
+    out("FAIL controls ");
+    out(what);
+    out(" ");
+    out(got);
+    out(" | want ");
+    out(want);
+    out("\n");
+}
+static void ct_is(const char *what, long long g, long long w) {
+    if (g == w)
+        return;
+    char a[24], b[24];
+    a[put_dec(a, g)] = 0;
+    b[put_dec(b, w)] = 0;
+    ct_fail_s(what, a, b);
+}
+/// The log so far, then cleared.
+static void ct_log_is(const char *what, const char *want) {
+    if (!same(ct_log, want))
+        ct_fail_s(what, ct_n ? ct_log : "-", *want ? want : "-");
+    ct_clear();
+}
+static void ct_end(const char *group) {
+    out("controls ");
+    out(group);
+    out(ct_group_failures ? ": fail\n" : ": ok\n");
+    ct_group_failures = 0;
+}
+
+static LRESULT CALLBACK ct_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    switch (m) {
+    case WM_COMMAND:
+        if (lp)
+            ct_addn('c', LOWORD(wp), 1, HIWORD(wp));
+        return 0;
+    case 0x0131: // WM_LBTRACKPOINT
+        ct_addn('t', (long long)wp, 0, 0);
+        return 0;
+    case WM_MOUSEWHEEL:
+        ct_add("w");
+        return 0;
+    case WM_CAPTURECHANGED:
+        if (h == ct_w)
+            ct_add((HWND)lp == h ? "kW" : "k0");
+        return 0;
+    case WM_SYSCOMMAND: {
+        char t[16];
+        unsigned k = 0;
+        t[k++] = 's';
+        t[k++] = '0';
+        t[k++] = 'x';
+        for (int i = 3; i >= 0; i--)
+            t[k++] = "0123456789abcdef"[(wp >> (4 * i)) & 15];
+        t[k] = 0;
+        ct_add(t);
+        break;
+    }
+    case WM_VSCROLL: {
+        ct_addn('v', LOWORD(wp), 1, HIWORD(wp));
+        // Moved as an application moves it.
+        int bar = lp ? SB_CTL : SB_VERT;
+        HWND t = lp ? (HWND)lp : h;
+        int pos = GetScrollPos(t, bar);
+        switch (LOWORD(wp)) {
+        case SB_LINEDOWN: pos += 1; break;
+        case SB_LINEUP: pos -= 1; break;
+        case SB_THUMBTRACK:
+        case SB_THUMBPOSITION: pos = HIWORD(wp); break;
+        }
+        SCROLLINFO si;
+        for (unsigned i = 0; i < sizeof si; i++)
+            ((char *)&si)[i] = 0;
+        si.cbSize = sizeof si;
+        si.fMask = SIF_POS;
+        si.nPos = pos;
+        SetScrollInfo(t, bar, &si, TRUE);
+        return 0;
+    }
+    }
+    return DefWindowProcW(h, m, wp, lp);
+}
+
+static void ct_pump(DWORD ms) {
+    DWORD end = GetTickCount() + ms;
+    MSG m;
+    for (;;) {
+        while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        if ((int)(end - GetTickCount()) <= 0)
+            return;
+        MsgWaitForMultipleObjects(0, 0, FALSE, 20, QS_ALLINPUT);
+    }
+}
+
+#define CT_WHEEL(d) ((WPARAM)((DWORD)(WORD)(short)(d) << 16))
+
+static LPARAM ct_pt(int x, int y) {
+    return (LPARAM)(((DWORD)(WORD)(short)y << 16) | (WORD)(short)x);
+}
+static LRESULT ct_send(HWND h, UINT m, WPARAM wp, int x, int y) {
+    return SendMessageW(h, m, wp, ct_pt(x, y));
+}
+/// Shift (VK_SHIFT) or Ctrl held, or not, in the thread's key state.
+static void ct_key(int vk, int down) {
+    BYTE k[256];
+    GetKeyboardState(k);
+    k[vk] = down ? 0x80 : 0;
+    SetKeyboardState(k);
+}
+static HWND ct_child(const WCHAR *cls, DWORD style, int x, int y, int w, int h, int id, const WCHAR *text) {
+    return CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, ct_p, (HMENU)(INT_PTR)id,
+                           GetModuleHandleW(0), 0);
+}
+
+// Buttons (r5 `buttons`).
+static void ct_buttons(void) {
+    HWND b = ct_child(L"BUTTON", BS_PUSHBUTTON, 20, 20, 100, 30, 101, L"One");
+    HWND ck = ct_child(L"BUTTON", BS_AUTOCHECKBOX, 20, 70, 120, 24, 102, L"Check");
+    ct_clear();
+    // A click: BN_CLICKED (t-bt-click).
+    ct_send(b, WM_LBUTTONDOWN, MK_LBUTTON, 50, 15);
+    ct_is("bt-click-state-down (0x6c: pushed, focus, the mouse's 0x60)", SendMessageW(b, BM_GETSTATE, 0, 0), 0x6c);
+    ct_is("bt-click-capture-down", GetCapture() == b, 1);
+    ct_send(b, WM_LBUTTONUP, 0, 50, 15);
+    ct_log_is("bt-click", "c101.0");
+    ct_is("bt-click-state", SendMessageW(b, BM_GETSTATE, 0, 0), 0x8);
+    ct_is("bt-click-capture", GetCapture() == 0, 1);
+    // Off the button and released there: nothing (t-bt-press-out-release).
+    ct_send(b, WM_LBUTTONDOWN, MK_LBUTTON, 50, 15);
+    ct_send(b, WM_MOUSEMOVE, MK_LBUTTON, 280, 240);
+    ct_is("bt-press-out-state (0x68)", SendMessageW(b, BM_GETSTATE, 0, 0), 0x68);
+    ct_send(b, WM_LBUTTONUP, 0, 280, 240);
+    ct_log_is("bt-press-out-release", "");
+    ct_is("bt-press-out-release-state", SendMessageW(b, BM_GETSTATE, 0, 0), 0x8);
+    // Off and back: a click (t-bt-press-out-back-release).
+    ct_send(b, WM_LBUTTONDOWN, MK_LBUTTON, 50, 15);
+    ct_send(b, WM_MOUSEMOVE, MK_LBUTTON, 280, 240);
+    ct_send(b, WM_MOUSEMOVE, MK_LBUTTON, 50, 15);
+    ct_is("bt-press-back-state (0x6c)", SendMessageW(b, BM_GETSTATE, 0, 0), 0x6c);
+    ct_send(b, WM_LBUTTONUP, 0, 50, 15);
+    ct_log_is("bt-press-out-back-release", "c101.0");
+    // A double click: two BN_CLICKED, no BN_DBLCLK without BS_NOTIFY
+    // (t-bt-dbl).
+    ct_send(b, WM_LBUTTONDOWN, MK_LBUTTON, 50, 15);
+    ct_send(b, WM_LBUTTONUP, 0, 50, 15);
+    ct_send(b, WM_LBUTTONDBLCLK, MK_LBUTTON, 50, 15);
+    ct_send(b, WM_LBUTTONUP, 0, 50, 15);
+    ct_log_is("bt-dbl", "c101.0 c101.0");
+    // A check box's double click checks it twice (t-bt-dbl-check).
+    ct_send(ck, WM_LBUTTONDOWN, MK_LBUTTON, 60, 12);
+    ct_send(ck, WM_LBUTTONUP, 0, 60, 12);
+    ct_send(ck, WM_LBUTTONDBLCLK, MK_LBUTTON, 60, 12);
+    ct_send(ck, WM_LBUTTONUP, 0, 60, 12);
+    ct_log_is("bt-dbl-check", "c102.0 c102.0");
+    ct_is("bt-dbl-check-state", SendMessageW(ck, BM_GETSTATE, 0, 0), 0x8);
+    DestroyWindow(b);
+    DestroyWindow(ck);
+    ct_end("buttons");
+}
+
+/// The client point a little into character `ch` of edit `e`.
+static LPARAM ct_char(HWND e, int ch) {
+    LRESULT r = SendMessageW(e, EM_POSFROMCHAR, (WPARAM)ch, 0);
+    return ct_pt((short)LOWORD(r) + 1, (short)HIWORD(r) + 3);
+}
+
+// Edits (r5 `edits`).
+static void ct_edits(void) {
+    HWND e = ct_child(L"EDIT", WS_BORDER | ES_AUTOHSCROLL, 20, 20, 200, 24, 201, L"alpha beta gamma delta epsilon");
+    HWND m = ct_child(L"EDIT", WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL, 20, 60, 200, 80, 202,
+                      L"1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n10\r\n11\r\n12");
+    ct_clear();
+    // Shift extends from the anchor (ed-shift-click 3,13).
+    SendMessageW(e, WM_LBUTTONDOWN, MK_LBUTTON, ct_char(e, 3));
+    SendMessageW(e, WM_LBUTTONUP, 0, ct_char(e, 3));
+    ct_key(VK_SHIFT, 1);
+    SendMessageW(e, WM_LBUTTONDOWN, MK_LBUTTON | MK_SHIFT, ct_char(e, 13));
+    SendMessageW(e, WM_LBUTTONUP, MK_SHIFT, ct_char(e, 13));
+    ct_key(VK_SHIFT, 0);
+    LRESULT s = SendMessageW(e, EM_GETSEL, 0, 0);
+    ct_is("ed-shift-click-start", LOWORD(s), 3);
+    ct_is("ed-shift-click-end", HIWORD(s), 13);
+    // A double click: the word and its space, the capture until the
+    // release (ed-dbl-word 6,11).
+    SendMessageW(e, WM_LBUTTONDOWN, MK_LBUTTON, ct_char(e, 8));
+    SendMessageW(e, WM_LBUTTONUP, 0, ct_char(e, 8));
+    SendMessageW(e, WM_LBUTTONDBLCLK, MK_LBUTTON, ct_char(e, 8));
+    s = SendMessageW(e, EM_GETSEL, 0, 0);
+    ct_is("ed-dbl-word-start", LOWORD(s), 6);
+    ct_is("ed-dbl-word-end", HIWORD(s), 11);
+    ct_is("ed-dbl-word-capture", GetCapture() == e, 1);
+    // And a drag after it goes by words (ed-dbl-drag 6,17).
+    SendMessageW(e, WM_MOUSEMOVE, MK_LBUTTON, ct_char(e, 13));
+    SendMessageW(e, WM_LBUTTONUP, 0, ct_char(e, 13));
+    s = SendMessageW(e, EM_GETSEL, 0, 0);
+    ct_is("ed-dbl-drag-start", LOWORD(s), 6);
+    ct_is("ed-dbl-drag-end", HIWORD(s), 17);
+    ct_is("ed-dbl-drag-capture", GetCapture() == 0, 1);
+    // A third of a notch a line, EN_VSCROLL each, the wheel kept
+    // (ed-multi-wheel-40x3).
+    ct_clear();
+    for (int i = 0; i < 3; i++)
+        SendMessageW(m, WM_MOUSEWHEEL, CT_WHEEL(-40), 0);
+    ct_is("ed-multi-wheel-40x3-first", SendMessageW(m, EM_GETFIRSTVISIBLELINE, 0, 0), 3);
+    ct_log_is("ed-multi-wheel-40x3", "c202.1538 c202.1538 c202.1538");
+    // Down to the end: the last line shows at the bottom, no more.
+    for (int i = 0; i < 10; i++)
+        SendMessageW(m, WM_MOUSEWHEEL, CT_WHEEL(-120), 0);
+    LRESULT l0 = SendMessageW(m, EM_POSFROMCHAR, 0, 0);
+    LRESULT l1 = SendMessageW(m, EM_POSFROMCHAR, (WPARAM)SendMessageW(m, EM_LINEINDEX, 1, 0), 0);
+    int lh = (short)HIWORD(l1) - (short)HIWORD(l0);
+    RECT fr;
+    SendMessageW(m, EM_GETRECT, 0, (LPARAM)&fr);
+    int shown = lh > 0 ? (fr.bottom - fr.top) / lh : 1;
+    ct_is("ed-multi-wheel-end-first (lines - shown)", SendMessageW(m, EM_GETFIRSTVISIBLELINE, 0, 0),
+          SendMessageW(m, EM_GETLINECOUNT, 0, 0) - shown);
+    ct_clear();
+    DestroyWindow(e);
+    DestroyWindow(m);
+    ct_end("edits");
+}
+
+static LPARAM ct_item(HWND l, int i) {
+    RECT r;
+    SendMessageW(l, LB_GETITEMRECT, (WPARAM)i, (LPARAM)&r);
+    return ct_pt((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+}
+/// L2's selected items as "1+3", its caret and anchor.
+static void ct_sel_is(const char *what, HWND l, const char *want, int caret, int anchor) {
+    int items[8];
+    LONG c = (LONG)SendMessageW(l, LB_GETSELITEMS, 8, (LPARAM)items);
+    char b[40];
+    unsigned k = 0;
+    for (LONG i = 0; i < c && i < 8; i++) {
+        if (i)
+            b[k++] = '+';
+        k += put_dec(b + k, items[i]);
+    }
+    b[k] = 0;
+    if (!same(b, want))
+        ct_fail_s(what, k ? b : "-", want);
+    ct_is(what, SendMessageW(l, LB_GETCARETINDEX, 0, 0), caret);
+    ct_is(what, SendMessageW(l, LB_GETANCHORINDEX, 0, 0), anchor);
+}
+
+// List boxes (r5 `lists`).
+static void ct_lists(void) {
+    HWND l1 = ct_child(L"LISTBOX", WS_BORDER | WS_VSCROLL | LBS_NOTIFY, 240, 20, 140, 100, 203, L"");
+    HWND l2 = ct_child(L"LISTBOX", WS_BORDER | LBS_NOTIFY | LBS_EXTENDEDSEL, 240, 170, 140, 110, 204, L"");
+    WCHAR t[4] = {'a', '0', 0, 0};
+    for (int i = 0; i < 12; i++) {
+        t[1] = (WCHAR)('a' + i);
+        SendMessageW(l1, LB_ADDSTRING, 0, (LPARAM)t);
+    }
+    for (int i = 0; i < 6; i++) {
+        t[1] = (WCHAR)('a' + i);
+        SendMessageW(l2, LB_ADDSTRING, 0, (LPARAM)t);
+    }
+    ct_clear();
+    // A press tells LBN_SETFOCUS and WM_LBTRACKPOINT; LBN_SELCHANGE comes
+    // with the release (t-ls-click).
+    SendMessageW(l1, WM_LBUTTONDOWN, MK_LBUTTON, ct_item(l1, 2));
+    ct_log_is("ls-click-press", "c203.4 t2");
+    ct_is("ls-click-capture", GetCapture() == l1, 1);
+    SendMessageW(l1, WM_LBUTTONUP, 0, ct_item(l1, 2));
+    ct_log_is("ls-click-release", "c203.1");
+    ct_is("ls-click-cursel", SendMessageW(l1, LB_GETCURSEL, 0, 0), 2);
+    // A drag: one LBN_SELCHANGE at the end (t-ls-drag).
+    SendMessageW(l1, WM_LBUTTONDOWN, MK_LBUTTON, ct_item(l1, 1));
+    SendMessageW(l1, WM_MOUSEMOVE, MK_LBUTTON, ct_item(l1, 4));
+    ct_is("ls-drag-cursel-held", SendMessageW(l1, LB_GETCURSEL, 0, 0), 4);
+    SendMessageW(l1, WM_LBUTTONUP, 0, ct_item(l1, 4));
+    ct_log_is("ls-drag", "t1 c203.1");
+    // A double click: the capture taken and let go, LBN_DBLCLK, nothing at
+    // the release (t-ls-dbl).
+    SendMessageW(l1, WM_LBUTTONDOWN, MK_LBUTTON, ct_item(l1, 3));
+    SendMessageW(l1, WM_LBUTTONUP, 0, ct_item(l1, 3));
+    SendMessageW(l1, WM_LBUTTONDBLCLK, MK_LBUTTON, ct_item(l1, 3));
+    ct_is("ls-dbl-capture", GetCapture() == 0, 1);
+    SendMessageW(l1, WM_LBUTTONUP, 0, ct_item(l1, 3));
+    ct_log_is("ls-dbl", "t3 c203.1 c203.2");
+    // The wheel: a line a third of a notch, nothing told (ls-wheel-40x3).
+    SendMessageW(l1, LB_SETTOPINDEX, 0, 0);
+    for (int i = 0; i < 3; i++)
+        SendMessageW(l1, WM_MOUSEWHEEL, CT_WHEEL(-40), 0);
+    ct_is("ls-wheel-40x3-top", SendMessageW(l1, LB_GETTOPINDEX, 0, 0), 3);
+    ct_log_is("ls-wheel-40x3", "");
+    // Held below the list: it scrolls to its end (t-ls-drag-below-hold).
+    SendMessageW(l1, LB_SETTOPINDEX, 0, 0);
+    RECT cr;
+    GetClientRect(l1, &cr);
+    SendMessageW(l1, WM_LBUTTONDOWN, MK_LBUTTON, ct_item(l1, 1));
+    ct_send(l1, WM_MOUSEMOVE, MK_LBUTTON, cr.right / 2, cr.bottom + 25);
+    ct_pump(1500);
+    LRESULT ih = SendMessageW(l1, LB_GETITEMHEIGHT, 0, 0);
+    int shown = ih > 0 ? cr.bottom / (int)ih : 1;
+    ct_is("ls-drag-below-hold-cursel", SendMessageW(l1, LB_GETCURSEL, 0, 0), 11);
+    ct_is("ls-drag-below-hold-top (12 - shown)", SendMessageW(l1, LB_GETTOPINDEX, 0, 0), 12 - shown);
+    ct_send(l1, WM_LBUTTONUP, 0, cr.right / 2, cr.bottom + 25);
+    ct_clear();
+    // Extended selection: Ctrl toggles, Shift extends from the anchor, a
+    // drag selects from the anchor (ls-ext-*).
+    SendMessageW(l2, WM_LBUTTONDOWN, MK_LBUTTON, ct_item(l2, 1));
+    SendMessageW(l2, WM_LBUTTONUP, 0, ct_item(l2, 1));
+    ct_key(VK_CONTROL, 1);
+    SendMessageW(l2, WM_LBUTTONDOWN, MK_LBUTTON | MK_CONTROL, ct_item(l2, 3));
+    SendMessageW(l2, WM_LBUTTONUP, MK_CONTROL, ct_item(l2, 3));
+    ct_key(VK_CONTROL, 0);
+    ct_sel_is("ls-ext-ctrl-click", l2, "1+3", 3, 3);
+    SendMessageW(l2, WM_LBUTTONDOWN, MK_LBUTTON, ct_item(l2, 1));
+    SendMessageW(l2, WM_LBUTTONUP, 0, ct_item(l2, 1));
+    ct_key(VK_SHIFT, 1);
+    SendMessageW(l2, WM_LBUTTONDOWN, MK_LBUTTON | MK_SHIFT, ct_item(l2, 4));
+    SendMessageW(l2, WM_LBUTTONUP, MK_SHIFT, ct_item(l2, 4));
+    ct_key(VK_SHIFT, 0);
+    ct_sel_is("ls-ext-shift-click", l2, "1+2+3+4", 4, 1);
+    SendMessageW(l2, WM_LBUTTONDOWN, MK_LBUTTON, ct_item(l2, 0));
+    SendMessageW(l2, WM_MOUSEMOVE, MK_LBUTTON, ct_item(l2, 3));
+    SendMessageW(l2, WM_LBUTTONUP, 0, ct_item(l2, 3));
+    ct_sel_is("ls-ext-drag", l2, "0+1+2+3", 3, 0);
+    ct_clear();
+    DestroyWindow(l1);
+    DestroyWindow(l2);
+    ct_end("lists");
+}
+
+// Combo boxes (r5 `combo`).
+static HWND ct_cb_list(HWND c, COMBOBOXINFO *ci) {
+    for (unsigned i = 0; i < sizeof *ci; i++)
+        ((char *)ci)[i] = 0;
+    ci->cbSize = sizeof *ci;
+    SendMessageW(c, CB_GETCOMBOBOXINFO, 0, (LPARAM)ci);
+    return ci->hwndList;
+}
+/// Item `i` of a dropped list, in the client of window `to`.
+static LPARAM ct_cb_item(HWND list, int i, HWND to) {
+    RECT r;
+    SendMessageW(list, LB_GETITEMRECT, (WPARAM)i, (LPARAM)&r);
+    POINT p = {(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+    MapWindowPoints(list, to, &p, 1);
+    return ct_pt(p.x, p.y);
+}
+
+static void ct_combo(void) {
+    HWND c = ct_child(L"COMBOBOX", WS_VSCROLL | CBS_DROPDOWNLIST, 20, 20, 150, 200, 301, L"");
+    WCHAR t[3] = {'c', '0', 0};
+    for (int i = 0; i < 5; i++) {
+        t[1] = (WCHAR)('0' + i);
+        SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)t);
+    }
+    COMBOBOXINFO ci;
+    HWND list = ct_cb_list(c, &ci);
+    int bx = (ci.rcButton.left + ci.rcButton.right) / 2, by = (ci.rcButton.top + ci.rcButton.bottom) / 2;
+    ct_pump(50);
+    ct_clear();
+    // Click the face, click an item: SELENDOK, CLOSEUP, SELCHANGE
+    // (t-cb-dl-click-button-click-item).
+    ct_send(c, WM_LBUTTONDOWN, MK_LBUTTON, bx, by);
+    ct_is("cb-click-dropped", SendMessageW(c, CB_GETDROPPEDSTATE, 0, 0), 1);
+    ct_is("cb-click-capture-face (C1)", GetCapture() == c, 1);
+    ct_send(c, WM_LBUTTONUP, 0, bx, by);
+    ct_is("cb-click-capture-list (CL1)", GetCapture() == list, 1);
+    SendMessageW(list, WM_LBUTTONDOWN, MK_LBUTTON, ct_cb_item(list, 2, list));
+    SendMessageW(list, WM_LBUTTONUP, 0, ct_cb_item(list, 2, list));
+    ct_log_is("cb-dl-click-button-click-item", "c301.3 c301.7 c301.9 c301.8 c301.1");
+    ct_is("cb-click-item-cursel", SendMessageW(c, CB_GETCURSEL, 0, 0), 2);
+    ct_is("cb-click-item-dropped", SendMessageW(c, CB_GETDROPPEDSTATE, 0, 0), 0);
+    ct_is("cb-click-item-capture", GetCapture() == 0, 1);
+    // A press off the list cancels; nothing chosen (t-cb-dl-click-outside).
+    SendMessageW(c, CB_SETCURSEL, (WPARAM)-1, 0);
+    ct_send(c, WM_LBUTTONDOWN, MK_LBUTTON, bx, by);
+    ct_send(c, WM_LBUTTONUP, 0, bx, by);
+    ct_clear();
+    ct_send(list, WM_LBUTTONDOWN, MK_LBUTTON, -40, -60);
+    ct_log_is("cb-dl-click-outside", "c301.10 c301.8");
+    ct_is("cb-click-outside-cursel", SendMessageW(c, CB_GETCURSEL, 0, 0), -1);
+    ct_is("cb-click-outside-dropped", SendMessageW(c, CB_GETDROPPEDSTATE, 0, 0), 0);
+    // Press the face, drag onto an item, release (t-cb-dl-press-drag-release).
+    ct_send(c, WM_LBUTTONDOWN, MK_LBUTTON, bx, by);
+    ct_clear();
+    SendMessageW(c, WM_MOUSEMOVE, MK_LBUTTON, ct_cb_item(list, 3, c));
+    ct_is("cb-press-drag-capture-list", GetCapture() == list, 1);
+    SendMessageW(list, WM_LBUTTONUP, 0, ct_cb_item(list, 3, list));
+    ct_log_is("cb-dl-press-drag-release", "c301.9 c301.8 c301.1");
+    ct_is("cb-press-drag-cursel", SendMessageW(c, CB_GETCURSEL, 0, 0), 3);
+    ct_clear();
+    DestroyWindow(c);
+    ct_end("combo");
+}
+
+static int ct_sb_part(HWND w, int which, POINT *p) {
+    SCROLLBARINFO i;
+    for (unsigned k = 0; k < sizeof i; k++)
+        ((char *)&i)[k] = 0;
+    i.cbSize = sizeof i;
+    if (!GetScrollBarInfo(w, OBJID_VSCROLL, &i))
+        return 0;
+    RECT r = i.rcScrollBar;
+    p->x = (r.left + r.right) / 2;
+    p->y = which ? r.top + (i.xyThumbTop + i.xyThumbBottom) / 2 : r.bottom - i.dxyLineButton / 2;
+    return 1;
+}
+static void ct_sb_reset(void) {
+    SCROLLINFO si;
+    for (unsigned i = 0; i < sizeof si; i++)
+        ((char *)&si)[i] = 0;
+    si.cbSize = sizeof si;
+    si.fMask = SIF_ALL;
+    si.nMax = 100;
+    si.nPage = 10;
+    SetScrollInfo(ct_w, SB_VERT, &si, TRUE);
+}
+
+// A window's scroll bar (r5 `scrollbars`, r1 `C.syscmd`): the tracking
+// loop ends at a WM_LBUTTONUP posted before the press.
+static void ct_scrollbars(void) {
+    ct_w = CreateWindowExW(0, L"m9_mouse_raw_controls", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL, 80, 20,
+                           200, 200, ct_p, (HMENU)(INT_PTR)402, GetModuleHandleW(0), 0);
+    ct_sb_reset();
+    ct_pump(50);
+    POINT a, th;
+    if (!ct_sb_part(ct_w, 0, &a) || !ct_sb_part(ct_w, 1, &th)) {
+        ct_fail_s("sb-parts", "none", "the bar's parts");
+        ct_end("scrollbars");
+        return;
+    }
+    ct_clear();
+    // A press on the down arrow: SC_HSCROLL's code with HTVSCROLL, one
+    // line, the capture gone, SB_ENDSCROLL (t-sb-win-arrow).
+    PostMessageW(ct_w, WM_LBUTTONUP, 0, 0);
+    SendMessageW(ct_w, WM_NCLBUTTONDOWN, HTVSCROLL, ct_pt(a.x, a.y));
+    ct_log_is("sb-win-arrow", "s0xf087 v1.0 k0 v8.0");
+    // A double click there: SC_VSCROLL's code, and the same tracking
+    // (t-sb-win-arrow-dbl: W.syscmd:0xf070+7).
+    PostMessageW(ct_w, WM_LBUTTONUP, 0, 0);
+    SendMessageW(ct_w, WM_NCLBUTTONDBLCLK, HTVSCROLL, ct_pt(a.x, a.y));
+    ct_log_is("sb-win-arrow-dbl", "s0xf077 v1.0 k0 v8.0");
+    ct_is("sb-win-arrow-dbl-pos", GetScrollPos(ct_w, SB_VERT), 2);
+    // The thumb: SB_THUMBTRACK at the press, the capture taken again,
+    // then SB_THUMBPOSITION and SB_ENDSCROLL (t-sb-win-thumb-drag).
+    ct_sb_reset();
+    ct_sb_part(ct_w, 1, &th);
+    PostMessageW(ct_w, WM_LBUTTONUP, 0, 0);
+    SendMessageW(ct_w, WM_NCLBUTTONDOWN, HTVSCROLL, ct_pt(th.x, th.y));
+    ct_log_is("sb-win-thumb-press", "s0xf087 v5.0 kW k0 v4.0 v8.0");
+    ct_clear();
+    DestroyWindow(ct_w);
+    ct_w = 0;
+    ct_end("scrollbars");
+}
+
+// DoDragDrop (r5 `dragdrop`): the keys start from the thread's key state,
+// and the loop keeps asking while nothing moves; no target takes the drop.
+static int ct_dd_calls, ct_dd_gf;
+static DWORD ct_dd_keys = 0xFFFF;
+/// IUnknown ({00000000-0000-0000-C000-000000000046}) or the interface whose
+/// first word is `first` with the same tail.
+static int ct_iid(REFIID r, DWORD first) {
+    const unsigned char *b = (const unsigned char *)r;
+    static const unsigned char tail[12] = {0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
+    for (int i = 0; i < 12; i++)
+        if (b[4 + i] != tail[i])
+            return 0;
+    DWORD w = (DWORD)b[0] | (DWORD)b[1] << 8 | (DWORD)b[2] << 16 | (DWORD)b[3] << 24;
+    return w == 0 || w == first;
+}
+static HRESULT STDMETHODCALLTYPE ct_ds_qi(IDropSource *t, REFIID r, void **o) {
+    *o = ct_iid(r, 0x121) ? t : 0;
+    return *o ? S_OK : E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE ct_ds_ref(IDropSource *t) {
+    (void)t;
+    return 1;
+}
+static HRESULT STDMETHODCALLTYPE ct_ds_qcd(IDropSource *t, BOOL esc, DWORD keys) {
+    (void)t;
+    (void)esc;
+    if (!ct_dd_calls++)
+        ct_dd_keys = keys;
+    return ct_dd_calls >= 6 ? DRAGDROP_S_DROP : S_OK;
+}
+static HRESULT STDMETHODCALLTYPE ct_ds_gf(IDropSource *t, DWORD e) {
+    (void)t;
+    (void)e;
+    ct_dd_gf++;
+    return DRAGDROP_S_USEDEFAULTCURSORS;
+}
+static IDropSourceVtbl ct_ds_vt = {ct_ds_qi, ct_ds_ref, ct_ds_ref, ct_ds_qcd, ct_ds_gf};
+static IDropSource ct_ds = {&ct_ds_vt};
+static HRESULT STDMETHODCALLTYPE ct_do_qi(IDataObject *t, REFIID r, void **o) {
+    *o = ct_iid(r, 0x10E) ? t : 0;
+    return *o ? S_OK : E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE ct_do_ref(IDataObject *t) {
+    (void)t;
+    return 1;
+}
+static HRESULT STDMETHODCALLTYPE ct_do_no(IDataObject *t) {
+    (void)t;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE ct_do_enum(IDataObject *t, DWORD d, IEnumFORMATETC **e) {
+    (void)t;
+    (void)d;
+    *e = 0;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE ct_do_qgd(IDataObject *t, FORMATETC *f) {
+    (void)t;
+    (void)f;
+    return DV_E_FORMATETC;
+}
+static IDataObjectVtbl ct_do_vt;
+static IDataObject ct_do = {&ct_do_vt};
+static volatile LONG ct_dd_done;
+static DWORD WINAPI ct_dd_guard(void *tid) {
+    for (int i = 0; i < 100 && !ct_dd_done; i++)
+        Sleep(50);
+    if (!ct_dd_done)
+        PostThreadMessageW((DWORD)(DWORD_PTR)tid, WM_QUIT, 0, 0);
+    return 0;
+}
+
+static void ct_dragdrop(void) {
+    HMODULE ole = LoadLibraryW(L"ole32.dll");
+    typedef HRESULT(WINAPI * init_t)(void *);
+    typedef void(WINAPI * uninit_t)(void);
+    typedef HRESULT(WINAPI * dd_t)(IDataObject *, IDropSource *, DWORD, DWORD *);
+    init_t init = ole ? (init_t)(void *)GetProcAddress(ole, "OleInitialize") : 0;
+    uninit_t uninit = ole ? (uninit_t)(void *)GetProcAddress(ole, "OleUninitialize") : 0;
+    dd_t dd = ole ? (dd_t)(void *)GetProcAddress(ole, "DoDragDrop") : 0;
+    if (!init || !uninit || !dd) {
+        ct_fail_s("dd-ole32", "absent", "loaded");
+        ct_end("dragdrop");
+        return;
+    }
+    void **v = (void **)&ct_do_vt;
+    for (unsigned i = 0; i < sizeof ct_do_vt / sizeof(void *); i++)
+        v[i] = (void *)ct_do_no;
+    ct_do_vt.QueryInterface = ct_do_qi;
+    ct_do_vt.AddRef = ct_do_ref;
+    ct_do_vt.Release = ct_do_ref;
+    ct_do_vt.EnumFormatEtc = ct_do_enum;
+    ct_do_vt.QueryGetData = ct_do_qgd;
+    init(0);
+    ct_key(VK_LBUTTON, 1);
+    ct_pump(50);
+    PostMessageW(ct_p, WM_MOUSEMOVE, MK_LBUTTON, ct_pt(60, 150));
+    ct_dd_done = 0;
+    HANDLE g = CreateThread(0, 0, ct_dd_guard, (void *)(DWORD_PTR)GetCurrentThreadId(), 0, 0);
+    DWORD eff = 0x55;
+    HRESULT hr = dd((IDataObject *)&ct_do, &ct_ds, DROPEFFECT_COPY | DROPEFFECT_MOVE, &eff);
+    ct_dd_done = 1;
+    WaitForSingleObject(g, 10000);
+    CloseHandle(g);
+    MSG q;
+    while (PeekMessageW(&q, 0, WM_QUIT, WM_QUIT, PM_REMOVE))
+        ;
+    ct_key(VK_LBUTTON, 0);
+    // r5 t-dd-*: ds.qcd:0,0x1 first; dd-counts-still-over-b: the calls go
+    // on while still; dd-drop-on-source: DROP with no target, effect 0,
+    // GiveFeedback once.
+    ct_is("dd-first-keys (MK_LBUTTON)", ct_dd_keys & MK_LBUTTON, MK_LBUTTON);
+    ct_is("dd-calls-while-still", ct_dd_calls, 6);
+    ct_is("dd-drop-without-target-hr", (unsigned)hr, 0x40100);
+    ct_is("dd-drop-without-target-effect", eff, 0);
+    ct_is("dd-feedback-without-target", ct_dd_gf, 1);
+    uninit();
+    ct_end("dragdrop");
+}
+
+static void controls(void) {
+    WNDCLASSW wc;
+    for (unsigned i = 0; i < sizeof wc; i++)
+        ((char *)&wc)[i] = 0;
+    wc.style = CS_DBLCLKS;
+    wc.lpfnWndProc = ct_proc;
+    wc.hInstance = GetModuleHandleW(0);
+    wc.hCursor = LoadCursorW(0, (LPCWSTR)IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = L"m9_mouse_raw_controls";
+    RegisterClassW(&wc);
+    ct_p = CreateWindowExW(0, L"m9_mouse_raw_controls", L"m9_mouse_raw controls", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                           60, 60, 480, 330, 0, 0, GetModuleHandleW(0), 0);
+    ShowWindow(ct_p, SW_SHOW);
+    ct_pump(200);
+    ct_buttons();
+    ct_edits();
+    ct_lists();
+    ct_combo();
+    ct_scrollbars();
+    ct_dragdrop();
+    DestroyWindow(ct_p);
+    out(ct_failures ? "m9 mouse raw controls: fail\n" : "m9 mouse raw controls: pass\n");
+    ExitProcess((UINT)(ct_failures > 255 ? 255 : ct_failures));
+}
+
 // ------------------------------------------------------------ entry
 
 /// Is `w` a word of the command line? Then the index after it, else 0.
@@ -1344,6 +2038,8 @@ void entry(void) {
     }
     if (word_at("--no-display"))
         nodisplay();
+    if (word_at("controls"))
+        controls();
     DWORD code = run_probe();
     if (code != 0) {
         failures++;

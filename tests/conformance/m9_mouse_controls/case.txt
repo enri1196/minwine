@@ -1,0 +1,22 @@
+# M9 Task 28 (D449): the built-in controls and DoDragDrop by mouse, as a
+# replay (tests/guest-progs/m9_mouse_raw.c, mode `controls`). minwine has no
+# SendInput (post-M9, D428), so native probe run r5's control families are
+# absent under it (run 45802158677,
+# docs/m9-evidence/task28-mouse-probe-r5-windows). This mode sends the
+# controls the mouse messages the system would deliver (MK_* flags, client
+# points, the key state for Shift and Ctrl) and checks r5's notifications in
+# order, selections and capture: a button released off itself, pressed
+# off and back, double-clicked; an edit's Shift click, double click, word
+# drag and wheel; list boxes' release-time LBN_SELCHANGE, WM_LBTRACKPOINT,
+# LBN_DBLCLK, wheel, auto-scroll and extended selection; a dropped combo
+# list's click, cancel and drag; a window scroll bar's press, non-client
+# double click and thumb; DoDragDrop's keys, idle turns and drop with no
+# target. No goldens; no native run of this mode yet (it uses no SendInput,
+# so a native run checks the replay itself against Windows).
+exe = m9_mouse_raw.exe
+args = controls
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = nested-wayland physical-desktop native-windows
+release-profiles = nested-wayland native-windows

@@ -69,6 +69,11 @@ const STATE_SYSTEM_UNAVAILABLE: u32 = 0x1;
 const STATE_SYSTEM_INVISIBLE: u32 = 0x8000;
 /// The repeat timer while an arrow or the track is held.
 const REPEAT_TIMER: u64 = 0xFFFF_5C01;
+/// The first repeat (D395) and the repeats after it: run r5 holds an arrow
+/// 700 ms for six SB_LINEDOWN, the press's and five repeats
+/// (`sb-lines-ctl-arrow-hold 6`, `sb-lines-win-arrow-hold 6`, D449).
+const FIRST_REPEAT_MS: u32 = 400;
+const REPEAT_MS: u32 = 65;
 
 const SCROLLBAR: &[u16] = &[83, 99, 114, 111, 108, 108, 66, 97, 114, 0];
 
@@ -583,11 +588,17 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
         crate::SendMessageW(notify, msg, wp, control);
     };
     let grab = along(at.0, at.1) - p.thumb.0;
-    if code != SB_THUMBTRACK {
+    // The capture first; the thumb's press tells SB_THUMBTRACK at the
+    // position and takes the capture again (run r5 `t-sb-ctl-thumb-drag`:
+    // `P.vscroll:5,0,S1 S1.capchg:S1`, `t-sb-win-thumb-drag`, D449).
+    crate::focus::SetCapture(owner);
+    if code == SB_THUMBTRACK {
+        send(SB_THUMBTRACK, s.bar.pos);
+        crate::focus::SetCapture(owner);
+    } else {
         send(code, 0);
     }
-    crate::focus::SetCapture(owner);
-    crate::SetTimer(owner, REPEAT_TIMER, 400, 0);
+    crate::SetTimer(owner, REPEAT_TIMER, FIRST_REPEAT_MS, 0);
     let mut last = at;
     let mut tracked = s.bar.pos;
     let mut m = [0u8; 48];
@@ -621,7 +632,14 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
                 last = point();
                 if code == SB_THUMBTRACK {
                     let Ok(now) = state(owner, bar_id) else { break };
-                    let pos = sb::pos_at(&now.bar, &p, along(last.0, last.1) - grab);
+                    // Far beside the bar the thumb goes back to where it
+                    // started (run r5 `t-sb-ctl-thumb-away`: `vscroll:5,0`).
+                    let side = if vertical { last.0 - r.l } else { last.1 - r.t };
+                    let pos = if sb::thumb_follows(side, thick) {
+                        sb::pos_at(&now.bar, &p, along(last.0, last.1) - grab)
+                    } else {
+                        s.bar.pos
+                    };
                     if pos != tracked {
                         tracked = pos;
                         let _ = call_e(op::SCROLL, &[sel::TRACK, owner, u64::from(bar_id), pos as i64 as u64]);
@@ -630,7 +648,7 @@ fn track(owner: u64, bar_id: u32, r: Rc, vertical: bool, at: (i32, i32), notify:
                 }
             }
             WM_TIMER if hwnd == owner && ptr::read_u64(ptr::addr_of(&mut m) + 16) == REPEAT_TIMER => {
-                crate::SetTimer(owner, REPEAT_TIMER, 50, 0);
+                crate::SetTimer(owner, REPEAT_TIMER, REPEAT_MS, 0);
                 if code != SB_THUMBTRACK
                     && let Ok(now) = state(owner, bar_id)
                 {

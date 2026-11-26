@@ -606,6 +606,14 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
             SendMessageW(hwnd, 0x112, 0xF080 | wparam, lparam);
             0
         }
+        // A double click there is SC_VSCROLL with the hit code (0xF070 even
+        // for the vertical bar, as the press's 0xF080 is), which tracks the
+        // bar as a press does (M9 Task 28, D449; r5 `t-sb-win-arrow-dbl`:
+        // `W.ncldbl:0x7 W.syscmd:0xf070+7 W.vscroll:1`).
+        0xA3 if matches!(wparam, 6 | 7) => {
+            SendMessageW(hwnd, 0x112, 0xF070 | wparam, lparam);
+            0
+        }
         // A press on the menu bar is SC_MOUSEMENU with HTMENU and the screen
         // point (M9 Task 28, D446; r4 `M.syscmd:0xf090+5`), which runs the
         // bar's loop.

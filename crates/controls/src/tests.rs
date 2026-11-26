@@ -142,6 +142,18 @@ fn moves_and_words() {
 }
 
 #[test]
+fn a_word_drag_follows_r5() {
+    // r5 `t-ed-dbl-drag`: "beta " (6..11) double-clicked, then dragged into
+    // "gamma": 6..17; back before it: from its end to the word's start.
+    let t: Vec<u16> = "alpha beta gamma delta epsilon".encode_utf16().collect();
+    assert_eq!(word_at(&t, 8), (6, 11), "r5 ed-dbl-word 6,11");
+    assert_eq!(word_drag(&t, (6, 11), 13), (6, 17), "r5 ed-dbl-drag 6,17");
+    assert_eq!(word_drag(&t, (6, 11), 8), (6, 11), "inside the word");
+    assert_eq!(word_drag(&t, (6, 11), 2), (11, 0), "before it");
+    assert_eq!(word_drag(&t, (6, 11), 30), (6, 30), "past the end");
+}
+
+#[test]
 fn selection_follows_em_setsel() {
     let t = w("hello");
     let mut st = State::new();
@@ -293,6 +305,8 @@ fn state_words_round_trip() {
         word_break: 0x1_0000_2000,
         ime_status: 1,
         goal_x: 77,
+        word: (6, 11),
+        wheel: -80,
     };
     assert_eq!(State::from_words(&st.to_words()), st);
 }
@@ -353,6 +367,36 @@ mod scroll_bars {
         let p = parts(&b, 20, 17);
         assert_eq!((p.arrow, p.thumb.0 == p.thumb.1), (10, true));
         assert_eq!(hit(&p, 12), Some(1));
+    }
+
+    #[test]
+    fn wheel_fractions_scroll_lines_as_r5() {
+        // r5 ed-multi-wheel-40x3 and ls-wheel-40x3: three turns of -40 with
+        // three lines a notch scroll a line each.
+        let mut rest = 0;
+        assert_eq!(
+            [wheel_lines(&mut rest, -40, 3), wheel_lines(&mut rest, -40, 3), wheel_lines(&mut rest, -40, 3)],
+            [1, 1, 1]
+        );
+        assert_eq!(rest, 0);
+        assert_eq!(wheel_lines(&mut rest, 120, 3), -3, "a notch up");
+        assert_eq!(wheel_lines(&mut rest, -20, 3), 0, "half a line kept");
+        assert_eq!(rest, -60);
+        assert_eq!(wheel_lines(&mut rest, -20, 3), 1, "the rest adds up");
+        assert_eq!(wheel_lines(&mut rest, -20, 3), 0);
+        assert_eq!(wheel_lines(&mut rest, 30, 3), 0, "the other way drops the rest");
+        assert_eq!(rest, 90);
+        assert_eq!(wheel_lines(&mut rest, -120, 0), 0, "no lines a notch");
+        assert_eq!(rest, 0);
+    }
+
+    #[test]
+    fn a_thumb_far_beside_its_bar_goes_back() {
+        // r5 t-sb-ctl-thumb-away: 150 pixels beside a 17-pixel bar.
+        assert!(thumb_follows(0, 17) && thumb_follows(16, 17) && thumb_follows(40, 17));
+        assert!(thumb_follows(-40, 17) && thumb_follows(84, 17));
+        assert!(!thumb_follows(150 - 8, 17), "r5: back to 0");
+        assert!(!thumb_follows(-68, 17) && !thumb_follows(85, 17));
     }
 }
 
@@ -424,6 +468,17 @@ mod list_boxes {
         assert_eq!(key_target(1, 0x23, 5, 3), Some(4));
         assert_eq!(key_target(4, 0x28, 5, 3), Some(4));
         assert_eq!(key_target(0, 0x41, 5, 3), None);
+    }
+
+    #[test]
+    fn a_drag_held_outside_steps_as_r5() {
+        // r5 t-ls-drag-below-hold: 12 items, 6 shown; held below, one item
+        // past the view each step, up to a11 at the end.
+        assert_eq!(drag_step(0, 6, 12, true), Some(6));
+        assert_eq!(drag_step(6, 6, 12, true), Some(11));
+        assert_eq!(drag_step(3, 6, 12, false), Some(2));
+        assert_eq!(drag_step(0, 6, 12, false), Some(0));
+        assert_eq!(drag_step(0, 6, 0, true), None);
     }
 }
 
