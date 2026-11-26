@@ -77,8 +77,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | winmm.dll | 209 | 0 | 0 | 0 | 0 | 209 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
 | xaudio2_9.dll | 10 | 0 | 0 | 0 | 0 | 10 | 0 | 0.0% |
-| xinput1_4.dll | 7 | 5 | 0 | 2 | 0 | 0 | 0 | 71.4% |
-| **total** | 8392 | 362 | 119 | 680 | 0 | 7231 | 0 | 4.3% |
+| xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
+| **total** | 8392 | 364 | 119 | 678 | 0 | 7231 | 0 | 4.3% |
 
 ### Later tier by target milestone
 
@@ -86,7 +86,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 314 | 32 | 1 | 217 | 0 | 64 |
-| later | 7913 | 216 | 111 | 419 | 0 | 7167 |
+| later | 7913 | 218 | 111 | 417 | 0 | 7167 |
 
 ## Out of scope
 

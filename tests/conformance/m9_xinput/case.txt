@@ -12,10 +12,15 @@
 # (TIMING). No goldens. Gamepads need no display. Connected pads are
 # m9_xinput_scripted's; real pads the physical session's
 # (`m9_xinput.exe hands <seconds>`, D452 item 1).
+# Under minwine the same comparison is case m9_xinput_nopads, whose empty
+# test script keeps the host's real pads out (D457). The windows-evidence
+# is fixture run r1 (run 45844409874 from 34c1f25,
+# `m9 xinput: pass`); probe run r2 of the same run equals r1 but for timing.
 exe = m9_xinput.exe
 files = m9_xinput_probe.exe
 since = M9
 oracle = no
 timeout-seconds = 120
-profiles = no-display native-windows
-release-profiles = no-display
+profiles = native-windows
+release-profiles = native-windows
+windows-evidence = docs/m9-evidence/task29-xinput-r1-windows

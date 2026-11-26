@@ -206,6 +206,16 @@ window, and raw input registered for the background arrives only while
 the program has the focus; each logs a `restriction` line. SendInput and
 mouse_event are post-M9.
 
+Gamepads and XInput (D452 to D458): a new `xinput1_4.dll` with Windows'
+exports and ordinals 100 and 108 serves every gamepad SDL has a mapping
+for (SDL's table plus a pinned SDL_GameControllerDB) in slots 0 to 3, the
+lowest free first: state with packet numbers, capabilities, battery,
+keystrokes with repeats, XInputEnable, and rumble on both motors until the
+program stops it. Pads work without a window and whatever the focus, as on
+Windows. Checked on a DualSense and a Steam Controller together, with
+hotplug (a DualSense on USB pulses about every 2 s while a rumble is held,
+as the pinned SDL drives it, D458). xinput1_3 and xinput9_1_0 wait for a program that imports them.
+
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their
 relatives from the prefix registry (User Shell Folders, `ProfileList`) and

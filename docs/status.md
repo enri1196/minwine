@@ -9,15 +9,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 in progress.** Tasks 01 to 28 are done (the first real window, waits,
+- **M9 in progress.** Tasks 01 to 29 are done (the first real window, waits,
   APCs, timers, asynchronous I/O and completion ports, processes, pipes,
   directory notifications, the registry, manifests, COM, known folders, sent
   messages, painting, DPI, focus, the clipboard, menus and dialogs,
-  keyboard input, layouts and the IME, and mouse input, raw input and
-  relative mode), and
+  keyboard input, layouts and the IME, mouse input, raw input and
+  relative mode, and gamepads and XInput), and
   the ledger rows those tasks owned but had left missing are implemented,
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
-  47). Tasks 29 to 50 (gamepads, audio, bcrypt, the console, targets and
+  47). Tasks 30 to 50 (DirectInput, audio, bcrypt, the console, targets and
   release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
@@ -122,6 +122,23 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m9_mouse_raw_nodisplay` passes without a display; clicks, capture
   drags, the wheel, relative mode, confinement and a warp were checked on
   the physical desktop. SendInput and mouse_event are post-M9.
+- Gamepads and XInput (M9 Task 29, D452 to D458):
+  - SDL's gamepad subsystem on the original main thread, started by a
+    process's first XInput call, with no window needed and pad input
+    whatever the focus; SDL's mapping table plus the pinned
+    SDL_GameControllerDB's Linux mappings (`cargo xtask gamepad-db`, D455);
+  - a new `xinput1_4.dll`: the seven documented functions at Windows'
+    ordinals and the nameless ordinals 100 (XInputGetStateEx) and 108
+    (XInputGetCapabilitiesEx), with native run r1's argument checks and
+    disconnected answers (D453, D456);
+  - slots 0 to 3 the lowest free first, state, packet numbers, VK_PAD_*
+    keystrokes with repeats, capabilities, battery, XInputEnable and rumble
+    on both motors until changed, stopped at disable, removal and exit;
+    held rumble left to SDL, so a DualSense on USB pulses about every
+    2 s (D454, D458);
+  - the m9_xinput fixture against run r1 (on Windows and under minwine),
+    43 scripted steps on SDL virtual pads, and a physical session with a
+    DualSense and a Steam Controller (D457).
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

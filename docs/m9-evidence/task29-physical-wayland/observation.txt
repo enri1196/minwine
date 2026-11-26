@@ -1,0 +1,74 @@
+# M9 Task 29, physical Wayland desktop (D452 item 1). Recorded 2026-11-26 on
+# the developer's desktop with the user at the controllers.
+
+host = CachyOS, Linux 7.3.5-2-cachyos
+compositor = cosmic-comp 1:1.11.0-1.1 (COSMIC); gamepads need no window or display
+sdl = SDL 3.4.20 (pinned, D225), HIDAPI drivers (SDL_LOGGING in two-2, two-3)
+minwine = master at 34c1f25: debug build (target/debug/minwine), the
+  release guest DLLs of target/guest/system32; the last rumble check
+  (below) with D458's keep-alive on top, uncommitted then
+controllers = a DualSense (054c:0ce6) on USB, HIDAPI PS5 driver; a Steam
+  Controller through its dongle ("Steam Controller Puck", 28de:1304),
+  HIDAPI Steam driver; the Steam client not running
+
+## Hands on: `m9_xinput.exe hands <seconds>`
+
+Each slot's connection with its capabilities and battery, every packet's
+state, every keystroke (XInputGetKeystroke with 255), and XInputSetState
+while A (left motor) or B (right motor) is held. Nothing is checked.
+
+ds-usb-1-hands.txt (75 s): the user missed the run; the DualSense
+  connected to slot 0 (type 1, subtype 1, flags 0x1 FFB, motors 0xffff,
+  vendor 0x54c, product 0xce6, version 0x100, battery WIRED FULL) and only
+  stick noise followed.
+ds-usb-2-hands.txt (90 s): every button bit but Guide (0x1 to 0x8000:
+  D-pad, start, back, the stick presses, shoulders, A, B, X, Y) and its
+  VK_PAD key down and up; sticks to their ends (lx, ly -32768 to 32767, Y
+  up positive), triggers 0 to 255, the stick and trigger keys; one REPEAT;
+  XInputSetState 65535/0 on Cross and 0/65535 on Circle, 0 on release,
+  each answered 0. The user felt the left and right motors (but see the
+  rumble finding below: short pulses on this pad).
+ds-usb-3-hands.txt (45 s): held X and the left trigger with KEYDOWN|REPEAT
+  (0x5) keystrokes; the cable pulled: "slot 0 disconnected", plugged back:
+  "slot 0 connected" with the same capabilities and packet 1; rumble again
+  after the reconnection.
+two-1-hands.txt (60 s): both pads at once: the Steam Controller in slot 0
+  (vendor 0x28de, product 0x1304, version 0x2, flags 0x1), the DualSense in
+  slot 1; each slot's own XInputSetState; the Steam Controller's dongle
+  pulled and plugged back: slot 0 disconnected and connected again while
+  the DualSense kept slot 1. The user: the Steam Controller rumbled while
+  A was held, the DualSense only briefly.
+two-2-hands.txt (40 s): the user missed the run; SDL's input log (stderr)
+  shows the HIDAPI devices: four Steam Controller interfaces and the puck
+  (SDL_JOYSTICK_HIDAPI_STEAM), the DualSense (SDL_JOYSTICK_HIDAPI_PS5).
+two-3-hands.txt (90 s): Cross on the DualSense twice, A on the Steam
+  Controller, Cross again: each a single XInputSetState on and off for its
+  own slot. The user: the DualSense rumbled and stopped at once while
+  Cross stayed held; the Steam Controller rumbled as long as A was held.
+
+## The DualSense's held rumble (D458)
+
+scratch/ holds the programs of the investigation (not part of minwine):
+rumble.c, decay.c and bisect.c use the pinned SDL alone; xrumble.c is a
+guest program that sets the DualSense's left motor once with
+XInputSetState for 5 s.
+- rumble.c T1 (one request held 5 s) and T2 (re-sent every 100 ms with
+  the value alternating by 1): the user first reported both as 5 s.
+- xrumble.c under minwine, with and without polling XInputGetState every
+  8 ms: a short pulse only.
+- bisect.c V1 to V4 (SDL alone with minwine's habits added one by one:
+  opening on the added event, reading the state each pump, the pinned
+  mappings, the same request each pump): every variant three pulses in
+  5 s, about 2 s apart (SDL's own resend, SDL_RUMBLE_RESEND_MS).
+- decay.c R1 (one request, 6 s): pulses; R2 (re-sent every 100 ms with the
+  value alternating by 1): continuous.
+So each request to this DualSense fades within about a second; SDL resends
+a held rumble only every 2 s and passes an unchanged value to no driver.
+A 100 ms keep-alive for PS5 pads was implemented and felt continuous for
+5 s (xrumble.c under minwine, the user, 2026-11-26), then withdrawn at the
+user's choice before any commit: held rumble is left to SDL (D458), and
+the DualSense pulses while a rumble is held.
+
+Not covered: a Bluetooth connection, an Xbox pad (none available), the
+headset (no XInput audio device is exposed), battery levels on battery
+power (both pads reported wired), a real game's XInput use.
