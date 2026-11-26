@@ -5,9 +5,11 @@
 # Global\ and different case), OpenProcess on the launcher by id, finding the
 # launcher's window from the child and WM_COPYDATA, sent, posted and broadcast
 # messages both ways, and a single-instance hand-over through a named mutex and
-# WM_COPYDATA. No verdict and no golden. Native Windows only until its native
-# run is filed under docs/m9-evidence/ and named here; like the other probe
-# cases it names no windows-evidence (raw values).
+# WM_COPYDATA. No verdict and no golden. Native Windows only. Native run r1
+# 45891538951 (windows-2025, build 10.0.26100.33828, built from 1b85de0),
+# docs/m9-evidence/launcher-probe-r1-windows; compared with minwine in
+# docs/launcher-plan.md §6.2. Like the other probe cases it names no
+# windows-evidence (raw values).
 exe = m9_launcher_probe.exe
 since = M9
 oracle = no

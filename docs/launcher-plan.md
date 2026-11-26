@@ -99,9 +99,9 @@ nothing between independent roots.
 |---|---|---|
 | B1 inherited event, exit code | works | `inherited-event-set 0`, `child-exit 0x4c500001 expected` |
 | B2 named mutex, event, semaphore | works within the family: open, wait, signal and release are visible both ways, and `CreateMutex` on an existing name gives 183 | `names-child-mutex-*`, `names-child-event-*`, `names-child-semaphore-*`, `names-event-after-child 0`, `names-semaphore-previous-after-child 3` |
-| B2 `Global\` prefix | not found (2). Compare with native. | `names-child-mutex-open-global 0 2` |
-| B2 different case | found. Compare with native: Windows lookups are case-insensitive by default, through the object manager's `ObCaseInsensitive`, but this has to be confirmed. | `names-child-mutex-open-upper-case 1 0` |
-| B2 wrong type under a name | error 6 (`ERROR_INVALID_HANDLE`). Compare with native. | `names-child-event-open-as-semaphore 0 6` |
+| B2 `Global\` prefix | not found (2), as on Windows (§6.2). | `names-child-mutex-open-global 0 2` |
+| B2 different case | found. **Differs from Windows**, which gives 3 (§6.2). | `names-child-mutex-open-upper-case 1 0` |
+| B2 wrong type under a name | error 6 (`ERROR_INVALID_HANDLE`), as on Windows (§6.2). | `names-child-event-open-as-semaphore 0 6` |
 | **B3 named section** | **missing.** The child gets 2 on open. `CreateFileMapping` on the same name creates a second, separate section and reports error 0, not 183. Neither side sees the other's writes. | `names-child-section-*`, `names-section-game-write not-seen` |
 | **B7 `OpenProcess` by id** | **missing for the parent.** It fails with 50 (`ERROR_NOT_SUPPORTED`). This is D278's documented limit: only the process itself and its own children. | `names-child-process-open-launcher 0 50` |
 | **B4 another process's window** | **missing** (D334). `FindWindow`, `FindWindowEx` and `EnumWindows` see nothing. `SendMessage`, `SendMessageTimeout` and `WM_COPYDATA` to the NULL that comes back fail with 1400. The posted and broadcast messages never reach the launcher. | `window-child-*`, `window-post-seen 0`, `window-broadcast-seen 0` |
@@ -120,8 +120,59 @@ What this changes in §5:
 - **B3 (phase 3a) and B4 (phase 4) are confirmed as the main gaps.** Even a
   launcher that starts its game as a child cannot share memory by name or
   reach the game's window.
-- **The case and prefix differences** wait for the native run (phase 1)
-  before any change.
+- **The case difference** was confirmed by the native run (§6.2). The
+  prefix and wrong-type results match Windows.
+
+### 6.2 Phase 1: the probe on native Windows (run r1, 2026-11-26)
+
+Evidence: `docs/m9-evidence/launcher-probe-r1-windows/`.
+- Workflow `m9-inherit-windows`, run 45891538951.
+- Windows Server 2025, build 10.0.26100.33828, runner image `win25-vs2026
+  20261123.321.1`.
+- Built from `1b85de0`; `m9_launcher_probe.exe` SHA-256 `59417493…026678`.
+- The probe printed `observe done` and exited 0.
+- The folder was taken from the base64 tar in the job log. The tar's SHA-256
+  (`b87038a1…`) and every file listed in `SHA256SUMS` were checked. The exe
+  itself is not retained.
+
+Compared line by line with the minwine run r1 (§6.1):
+
+| Behaviour | Windows | minwine r1 | Verdict |
+|---|---|---|---|
+| B1 inherited event, exit code | works | works | same |
+| B2 named mutex, event, semaphore in a child | works; 183 on create-existing; zero wait on the owned mutex times out (258) | same | same |
+| B2 `Global\` prefix on a `Local\` name | 2 (not found) | 2 | same |
+| B2 wrong type under a name | 6 (`ERROR_INVALID_HANDLE`) | 6 | same |
+| **B2 different case** | **3 (`ERROR_PATH_NOT_FOUND`)** | found (1, 0) | **differs** |
+| B3 named section | the child opens it, reads the launcher's token and writes its own; 183 on create-existing | 2; a second section is created | **missing** (D421) |
+| B7 `OpenProcess` on the launcher | opens; zero wait 258; `GetProcessId` is the parent's | 50 | **missing** (D421) |
+| B4 window lookup | `FindWindow` by class and by title, `FindWindowEx` and `EnumWindows` all find the launcher's window; owner process is the parent; title and class read back | nothing found | **missing** |
+| B4 `WM_COPYDATA` | delivered with data intact (`cbData` 13, including the NUL); `wParam` is the child's window; `InSendMessage` 1 in the receiver; result 0x4c50 returned to the sender | 1400 | **missing** |
+| B4 sent message, `SendMessageTimeout` | delivered; results 77 and 42 returned | 1400 | **missing** |
+| B4 send back to a sender blocked in `SendMessage` | the launcher sends to the child's window from inside its handler; the child processes it while waiting (`in-send=1`) and the launcher gets 99 | not reached | **missing** |
+| B4 posted and broadcast messages | both arrive (`post-args 7009`, `broadcast-seen 1`) | neither arrives | **missing** |
+| B4 `PostMessage(HWND_BROADCAST)` last error | succeeds with last error 5 | succeeds with 0 | minor; see below |
+| B5 single instance | 183, the first window is found, the hand-over is delivered (`0x5eed match`), result 1 | 183, then the window is not found | **missing** |
+
+Notes:
+- **Case.** The probe upper-cased the whole name, the `Local\` prefix
+  included. On Windows the failure is 3, "path not found", not 2. So the
+  `LOCAL` component did not resolve: Win32's named-object functions look
+  names up case-sensitively, and `Local` is a link in the session directory.
+  Whether the last component alone is case-sensitive is not shown yet. A
+  follow-up probe line should upper-case only the part after `Local\`. Until
+  then the rule is: no `OBJ_CASE_INSENSITIVE` from the Win32 functions, so an
+  exact match is required. This contradicts minwine's current behaviour, and
+  the probe's follow-up should settle it before a decision is recorded.
+- **Broadcast last error.** Windows returned success with last error 5
+  (`ERROR_ACCESS_DENIED`), most likely from a window on the runner's desktop
+  that UIPI does not let a medium-integrity process post to. It is not part of
+  the launcher contract, and no rule is taken from it.
+- **Nesting.** The native order of lines shows the nesting: the launcher's
+  `window-send-back-result` comes before its `window-copydata`, and the
+  child's `window-child-back` before its `window-child-hello-result`. Phase 4
+  must deliver a send to a thread that is itself waiting in a cross-process
+  send, as Windows does within a process (Task 23).
 
 ## 7. Open questions for the user
 
