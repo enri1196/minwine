@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-436 entries: 425 active, 11 superseded.
+437 entries: 426 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -460,6 +460,7 @@ is in `claude.md`, section "Decisions".
 | D444 | Scope strategy: a core that loads anything, a Steam compatibility tool, and WoW64 to later (plan rev. 5) | active | — | — | — | [D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md](D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md) |
 | D445 | M9 Task 46: image sections, dbghelp and LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR (amends D170, D179, D224, D293) | active | M9 | — | — | [D445-m9-task-46-image-sections-dbghelp-and-load-library-search-dll-load-dir-amends-d170-d179-d224-d293.md](D445-m9-task-46-image-sections-dbghelp-and-load-library-search-dll-load-dir-amends-d170-d179-d224-d293.md) |
 | D446 | M9 Task 28: menus by mouse: the bar click, popup hit testing, cascades and the dismissing click (amends D370, D386, D412, D415, D430) | active | M9 | — | — | [D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md](D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md) |
-| D447 | M9 Task 28: the m9_mouse_raw fixture and its rules (amends D430) | active | M9 | — | — | [D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md](D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md) |
+| D447 | M9 Task 28: the m9_mouse_raw fixture and its rules (amends D430) | active | M9 | D448 | — | [D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md](D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md) |
+| D448 | M9 Task 28: the m9_mouse_raw fixture's native run r1 and the system's mouse moves (amends D447) | active | M9 | — | — | [D448-m9-task-28-the-m9-mouse-raw-fixtures-native-run-r1-and-the-systems-mouse-moves-amends-d447.md](D448-m9-task-28-the-m9-mouse-raw-fixtures-native-run-r1-and-the-systems-mouse-moves-amends-d447.md) |
 
 <!-- index:end -->

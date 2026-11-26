@@ -2,7 +2,7 @@
 // link: minwine_user32
 // cflags: -ffreestanding -fno-builtin -Wno-c23-extensions -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 28 (D428 to D432, D446, D447): mouse messages, raw input and the
+// M9 Task 28 (D428 to D432, D446 to D448): mouse messages, raw input and the
 // cursor functions, self-checking. It runs the native probe
 // (m9_mouse_probe.exe, beside it) and compares every line it prints with
 // the line of the same name and occurrence native run r4 printed on
@@ -30,6 +30,11 @@
 // - CLIP: where the probe's first ClipCursor, made before it has a
 //   window, answered FALSE with 5 (D432's foreground rule), the lines that
 //   follow from that clip are not compared;
+// - MOVES: the traces of injected input (t-*, mm-*, pmm-*) leave out the
+//   system's mouse moves, WM_MOUSEMOVE with its WM_NCHITTEST and its
+//   WM_SETCURSOR (setcur:...,0x200): Windows adds them around clicks and
+//   window changes at times that vary between runs (the fixture's native
+//   run r1 against the probe's r4, D448);
 // - ABSENT: a family the probe reports as "family-absent <family>
 //   sendinput" (SendInput is post-M9, D428) is not compared; the only
 //   "missing" line allowed is user32's SendInput.
@@ -211,8 +216,25 @@ static unsigned put_dec(char *b, long long v) {
 
 // ------------------------------------------------------------ traces
 
-/// Trace `v` without the runner's items (thr.0x113), into `b`.
-static unsigned norm(const char *v, unsigned vn, char *b, unsigned cap) {
+/// Is trace item `w` one of the system's mouse moves (D448): a window's
+/// WM_MOUSEMOVE (`X.move:`), its WM_NCHITTEST (`X.nchit:`) or a
+/// WM_SETCURSOR for a move (`X.setcur:...,0x200`)?
+static int system_move(const char *w, unsigned wn) {
+    unsigned d = 0;
+    while (d < wn && w[d] != '.')
+        d++;
+    if (d++ >= wn)
+        return 0;
+    const char *m = w + d;
+    unsigned mn = wn - d;
+    if ((mn >= 5 && same_n(m, 5, "move:", 5)) || (mn >= 6 && same_n(m, 6, "nchit:", 6)))
+        return 1;
+    return mn >= 7 && same_n(m, 7, "setcur:", 7) && wn >= 6 && same_n(w + wn - 6, 6, ",0x200", 6);
+}
+
+/// Trace `v` without the runner's items (thr.0x113) and, with `moves`, the
+/// system's mouse moves (D448), into `b`.
+static unsigned norm(const char *v, unsigned vn, char *b, unsigned cap, int moves) {
     unsigned k = 0, at = 0;
     while (at < vn) {
         while (at < vn && v[at] == ' ')
@@ -224,6 +246,8 @@ static unsigned norm(const char *v, unsigned vn, char *b, unsigned cap) {
         unsigned wn = at - i;
         if (!wn || same_n(w, wn, "-", 1) || same_n(w, wn, "thr.0x113", 9))
             continue;
+        if (moves && system_move(w, wn))
+            continue;
         if (k && k < cap)
             b[k++] = ' ';
         for (unsigned j = 0; j < wn && k < cap; j++)
@@ -234,9 +258,9 @@ static unsigned norm(const char *v, unsigned vn, char *b, unsigned cap) {
 
 static char ta[1 << 14], tb[1 << 14];
 
-static int same_trace(const char *g, unsigned gn, const char *w, unsigned wn) {
-    unsigned a = norm(g, gn, ta, sizeof ta);
-    unsigned b = norm(w, wn, tb, sizeof tb);
+static int same_trace(const char *g, unsigned gn, const char *w, unsigned wn, int moves) {
+    unsigned a = norm(g, gn, ta, sizeof ta, moves);
+    unsigned b = norm(w, wn, tb, sizeof tb, moves);
     return same_n(ta, a, tb, b);
 }
 
@@ -511,8 +535,13 @@ static void compare(void) {
             }
             continue;
         }
-        // Traces (t-*) and values alike are compared as traces.
-        if (!same_trace(gval, gv, wval, wv))
+        // Traces (t-*) and values alike are compared as traces; the traces
+        // of injected input (t-*, mm-*, pmm-*) without the system's mouse
+        // moves (MOVES, D448).
+        const char *key = x + xs;
+        int moves = (xk > 2 && same_n(key, 2, "t-", 2)) || (xk > 3 && same_n(key, 3, "mm-", 3)) ||
+                    (xk > 4 && same_n(key, 4, "pmm-", 4));
+        if (!same_trace(gval, gv, wval, wv, moves))
             fail_line(g, gl, x, xn);
     }
     end_family();

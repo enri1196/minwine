@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-26
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D448
 - **Superseded by:** —
 
 **Context.** Task 28's fixture is `tests/guest-progs/m9_mouse_raw.c`, case
