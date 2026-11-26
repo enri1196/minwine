@@ -1814,6 +1814,7 @@ pub mod accels;
 pub mod clipboard;
 pub mod cursors;
 pub mod focus;
+pub mod gamepad;
 pub mod hooks;
 pub mod imm;
 pub mod keys;

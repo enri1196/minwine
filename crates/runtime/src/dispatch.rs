@@ -151,6 +151,12 @@ pub struct Runtime<H: Host> {
     /// `xdg-toplevel-icon-v1` as the first icon set found it: 0 not known,
     /// 1 present, 2 absent.
     pub(crate) icon_protocol: std::sync::atomic::AtomicU8,
+    /// XInput's pads (M9 Task 29, D454), under their own lock: never taken
+    /// with `windows`, never held across a platform round trip.
+    pub(crate) gamepads: Arc<Mutex<crate::gamepad::GamepadState>>,
+    /// The platform's gamepad part was asked for at the first XInput call:
+    /// whether it runs.
+    pub(crate) gamepad_start: OnceLock<bool>,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -251,6 +257,8 @@ impl<H: Host> Runtime<H> {
             app_sent: std::sync::atomic::AtomicBool::new(false),
             app_logged: std::sync::atomic::AtomicBool::new(false),
             icon_protocol: std::sync::atomic::AtomicU8::new(0),
+            gamepads: Arc::default(),
+            gamepad_start: OnceLock::new(),
         }
     }
 
@@ -375,6 +383,8 @@ impl<H: Host> Runtime<H> {
     }
 
     fn stop_platform(&self) {
+        // The pads' motors stop before the platform does (D454).
+        self.stop_gamepads();
         if let Some(client) = self.platform.get() {
             client.stop();
         }

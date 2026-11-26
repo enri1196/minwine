@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-443 entries: 432 active, 11 superseded.
+445 entries: 434 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -466,7 +466,9 @@ is in `claude.md`, section "Decisions".
 | D450 | M9 Task 28: the fixture's native run r3, the held arrow's position and the replay exe (amends D449) | active | M9 | D451 | — | [D450-m9-task-28-the-fixtures-native-run-r3-the-held-arrows-position-and-the-replay-exe-amends-d449.md](D450-m9-task-28-the-fixtures-native-run-r3-the-held-arrows-position-and-the-replay-exe-amends-d449.md) |
 | D451 | M9 Task 28: the fixture's native run r4 passes, and the replay's first native run (amends D449, D450) | active | M9 | — | — | [D451-m9-task-28-the-fixtures-native-run-r4-passes-and-the-replays-first-native-run-amends-d449-d450.md](D451-m9-task-28-the-fixtures-native-run-r4-passes-and-the-replays-first-native-run-amends-d449-d450.md) |
 | D452 | M9 Task 29: scope, XInput exports, pads, mappings, background input and test devices | active | M9 | — | — | [D452-m9-task-29-scope-xinput-exports-pads-mappings-background-input-and-test-devices.md](D452-m9-task-29-scope-xinput-exports-pads-mappings-background-input-and-test-devices.md) |
-| D453 | M9 Task 29: xinput1_4's exports, argument checks, disconnected answers and connected layouts | active | M9 | — | — | [D453-m9-task-29-xinput1-4-exports-argument-checks-disconnected-answers-and-connected-layouts.md](D453-m9-task-29-xinput1-4-exports-argument-checks-disconnected-answers-and-connected-layouts.md) |
+| D453 | M9 Task 29: xinput1_4's exports, argument checks, disconnected answers and connected layouts | active | M9 | D456 | — | [D453-m9-task-29-xinput1-4-exports-argument-checks-disconnected-answers-and-connected-layouts.md](D453-m9-task-29-xinput1-4-exports-argument-checks-disconnected-answers-and-connected-layouts.md) |
 | D454 | M9 Task 29: the SDL gamepad service, slots, state, rumble and scripted virtual pads | active | M9 | — | — | [D454-m9-task-29-the-sdl-gamepad-service-slots-state-rumble-and-scripted-virtual-pads.md](D454-m9-task-29-the-sdl-gamepad-service-slots-state-rumble-and-scripted-virtual-pads.md) |
+| D455 | SDL_GameControllerDB: pinned Linux mappings vendored as a generated file | active | M9 | — | — | [D455-sdl-gamecontrollerdb-pinned-linux-mappings-vendored-as-a-generated-file.md](D455-sdl-gamecontrollerdb-pinned-linux-mappings-vendored-as-a-generated-file.md) |
+| D456 | M9 Task 29: XInput's keystroke layout, the VK_PAD range and the audio count rule (amends D453) | active | M9 | — | — | [D456-m9-task-29-xinput-keystroke-layout-vk-pad-range-and-the-audio-count-rule-amends-d453.md](D456-m9-task-29-xinput-keystroke-layout-vk-pad-range-and-the-audio-count-rule-amends-d453.md) |
 
 <!-- index:end -->

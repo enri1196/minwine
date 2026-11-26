@@ -24,6 +24,8 @@ pub enum Command {
     Identity(Vec<u8>),
     InitializeVideo,
     Window(crate::video::Command),
+    /// The gamepad part (M9 Task 29, D454): no video needed.
+    Gamepad(crate::gamepad::Command),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,6 +69,8 @@ struct State {
     queue: VecDeque<Job>,
     pending: BTreeMap<CommandId, mpsc::Sender<Answer>>,
     events: VecDeque<crate::video::WindowEvent>,
+    /// Pad records for the runtime (D454).
+    pads: VecDeque<crate::gamepad::PadEvent>,
     /// Window frames GDI draws into (D337), and the windows whose frame
     /// changed since the owner last presented it.
     frames: BTreeMap<u64, crate::video::SharedFrame>,
@@ -80,6 +84,10 @@ struct Shared {
     /// Called (outside the state lock) after window events were queued:
     /// the runtime moves them to the windows' message queues at once.
     waker: Mutex<Option<WakerSlot>>,
+    /// Called (outside the state lock) after every pump once the gamepad
+    /// part is on: the runtime applies the pad records and sends again the
+    /// vibrations SDL would end (D454).
+    pad_waker: Mutex<Option<WakerSlot>>,
 }
 
 /// How long a frame may stay dirty before the owner presents it unasked
@@ -163,6 +171,13 @@ impl Client {
     pub fn drain_window_events(&self) -> Vec<crate::video::WindowEvent> {
         lock(&self.shared.state).events.drain(..).collect()
     }
+    /// Call `waker` after every pump once the gamepad part is on.
+    pub fn set_pad_waker(&self, waker: Waker) {
+        *lock(&self.shared.pad_waker) = Some(WakerSlot(waker));
+    }
+    pub fn drain_pad_events(&self) -> Vec<crate::gamepad::PadEvent> {
+        lock(&self.shared.state).pads.drain(..).collect()
+    }
     pub fn generation(&self) -> u64 {
         self.shared.generation
     }
@@ -198,6 +213,27 @@ impl Client {
         Ok(Pending { id, shared: Arc::downgrade(&self.shared), answer: rx })
     }
 
+    /// Queue `command` with nobody waiting for its answer (the owner thread
+    /// itself may post). A failed gamepad command becomes a
+    /// [`crate::gamepad::PadEvent::Error`].
+    pub fn post(&self, generation: u64, command: Command) -> Result<(), Error> {
+        if generation != self.generation() {
+            return Err(Error::StaleGeneration);
+        }
+        let mut state = lock(&self.shared.state);
+        if state.phase != Phase::Running {
+            return Err(Error::Stopping);
+        }
+        if state.queue.len() >= MAX_PENDING {
+            return Err(Error::QueueFull);
+        }
+        let sequence = state.next;
+        state.next = sequence.checked_add(1).ok_or(Error::IdExhausted)?;
+        state.queue.push_back(Job { id: CommandId { generation, sequence }, command });
+        self.shared.wake.notify_one();
+        Ok(())
+    }
+
     /// Linearization point: reject new commands, wake every pending caller.
     /// In-flight native work owns its payload and can safely finish late.
     pub fn stop(&self) {
@@ -231,18 +267,67 @@ pub trait Backend {
     fn present(&mut self, _id: u64, _frame: &crate::video::Frame) -> Result<(), String> {
         Err("window backend unavailable".into())
     }
+    /// A gamepad command (D454); the payload is the command's.
+    fn gamepad(&mut self, _command: crate::gamepad::Command) -> Result<Vec<u8>, String> {
+        Err("gamepad backend unavailable".into())
+    }
+    fn pad_events(&mut self) -> Vec<crate::gamepad::PadEvent> {
+        Vec::new()
+    }
+    /// A pad is open: the pump runs every 4 ms rather than 8 (D454).
+    fn pads_open(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug)]
 pub struct SdlBackend {
     owner: sys::sdl::Owner,
+    /// The gamepad test script (D454), when one was given.
+    script: Option<crate::gamepad::Script>,
 }
 impl SdlBackend {
     pub fn new() -> Result<Self, String> {
-        Ok(Self { owner: sys::sdl::Owner::new()? })
+        Ok(Self { owner: sys::sdl::Owner::new()?, script: None })
+    }
+
+    /// Apply the script's next step: its failed lines, one per line.
+    fn script_step(&mut self) -> Vec<u8> {
+        let Some(script) = self.script.as_mut() else { return Vec::new() };
+        let mut failed = String::new();
+        for (line, step) in script.next_step() {
+            if let Err(e) = self.owner.test_step(&step) {
+                failed.push_str(&format!("{line} ({e})\n"));
+            }
+        }
+        failed.into_bytes()
     }
 }
 impl Backend for SdlBackend {
+    fn gamepad(&mut self, command: crate::gamepad::Command) -> Result<Vec<u8>, String> {
+        use crate::gamepad::Command as G;
+        match command {
+            G::Start { script } => {
+                self.owner.start_gamepads()?;
+                let mut failed = Vec::new();
+                match script.map(|t| crate::gamepad::Script::parse(&t)) {
+                    Some(Ok(s)) => self.script = Some(s),
+                    Some(Err(e)) => failed = format!("script: {e}\n").into_bytes(),
+                    None => {}
+                }
+                failed.extend(self.script_step());
+                Ok(failed)
+            }
+            G::Rumble { instance, low, high } => self.owner.rumble_pad(instance, low, high).map(|()| Vec::new()),
+            G::TestStep => Ok(self.script_step()),
+        }
+    }
+    fn pad_events(&mut self) -> Vec<crate::gamepad::PadEvent> {
+        self.owner.drain_pad_events()
+    }
+    fn pads_open(&self) -> bool {
+        self.owner.pads_open()
+    }
     fn window(&mut self, command: crate::video::Command) -> Result<Vec<u8>, String> {
         command.run(&mut self.owner)
     }
@@ -268,6 +353,7 @@ impl Backend for SdlBackend {
     }
     fn shutdown(&mut self) {
         self.owner.shutdown();
+        self.owner.stop_gamepads();
     }
 }
 
@@ -276,6 +362,8 @@ pub struct Owner<B: Backend> {
     client: Client,
     backend: B,
     video: bool,
+    /// The gamepad part is on (D454).
+    gamepads: bool,
     pumps: u64,
 }
 impl<B: Backend> Owner<B> {
@@ -291,30 +379,30 @@ impl<B: Backend> Owner<B> {
                 queue: VecDeque::new(),
                 pending: BTreeMap::new(),
                 events: VecDeque::new(),
+                pads: VecDeque::new(),
                 frames: BTreeMap::new(),
                 presents: BTreeSet::new(),
             }),
             wake: Condvar::new(),
             waker: Mutex::new(None),
+            pad_waker: Mutex::new(None),
         });
         let client = Client { shared };
-        (Self { client: client.clone(), backend, video: false, pumps: 0 }, client)
+        (Self { client: client.clone(), backend, video: false, gamepads: false, pumps: 0 }, client)
     }
 
-    /// Run on the original main thread. No polling or SDL calls before video;
-    /// once active pump at least every 8 ms while command/stop wakes are immediate.
+    /// Run on the original main thread. No polling or SDL calls before video
+    /// or gamepads; once active pump at least every 8 ms, and every 4 ms
+    /// while a pad is open (D454), while command/stop wakes are immediate.
     pub fn run(&mut self, detach_workers: impl FnOnce()) {
         loop {
+            let interval = self.interval();
             let job = {
                 let mut state = lock(&self.client.shared.state);
                 while state.phase == Phase::Running && state.queue.is_empty() && state.presents.is_empty() {
-                    if self.video {
-                        let (next, _) = self
-                            .client
-                            .shared
-                            .wake
-                            .wait_timeout(state, Duration::from_millis(8))
-                            .unwrap_or_else(|p| p.into_inner());
+                    if let Some(interval) = interval {
+                        let (next, _) =
+                            self.client.shared.wake.wait_timeout(state, interval).unwrap_or_else(|p| p.into_inner());
                         state = next;
                         break;
                     }
@@ -332,6 +420,7 @@ impl<B: Backend> Owner<B> {
                     Command::Window(crate::video::Command::Show { id, visible: true, .. }) => Some(*id),
                     _ => None,
                 };
+                let gamepad = matches!(command, Command::Gamepad(_));
                 let payload = match command {
                     Command::Identity(p) => Ok(p),
                     Command::Window(command) => self
@@ -350,22 +439,37 @@ impl<B: Backend> Owner<B> {
                             driver.into_bytes()
                         })
                         .map_err(Error::Native),
+                    Command::Gamepad(command) => {
+                        let start = matches!(command, crate::gamepad::Command::Start { .. });
+                        let r = self.backend.gamepad(command).map_err(Error::Native);
+                        self.gamepads |= start && r.is_ok();
+                        r
+                    }
                 };
                 if let (Some(w), Ok(_)) = (shown, &payload) {
                     self.present_frame(w, true);
                 }
                 // Finish a first pump before acknowledging init, for observable
-                // owner identity/pump evidence and no init-to-pump wait cycle.
-                if self.video {
+                // owner identity/pump evidence and no init-to-pump wait cycle
+                // (and before a gamepad start or test step answers, D454).
+                if self.video || self.gamepads {
                     self.pump_events();
                 }
                 let answer =
                     payload.map(|payload| Completion { id, owner_tid: self.backend.tid(), pumps: self.pumps, payload });
-                let tx = lock(&self.client.shared.state).pending.remove(&id);
-                if let Some(tx) = tx {
-                    let _ = tx.send(answer);
+                let mut state = lock(&self.client.shared.state);
+                match state.pending.remove(&id) {
+                    Some(tx) => {
+                        let _ = tx.send(answer);
+                    }
+                    // A posted gamepad command's failure goes to the runtime.
+                    None => {
+                        if let (true, Err(Error::Native(e))) = (gamepad, answer) {
+                            state.pads.push_back(crate::gamepad::PadEvent::Error(e));
+                        }
+                    }
                 }
-            } else if self.video {
+            } else if self.video || self.gamepads {
                 self.pump_events();
             }
             self.present_pending();
@@ -374,11 +478,24 @@ impl<B: Backend> Owner<B> {
         lock(&self.client.shared.state).phase = Phase::WorkersDetached;
         self.backend.shutdown();
         self.video = false;
+        self.gamepads = false;
         lock(&self.client.shared.state).phase = Phase::ObjectsDestroyed;
         lock(&self.client.shared.state).phase = Phase::Stopped;
     }
 }
 impl<B: Backend> Owner<B> {
+    /// How long the loop may sleep: forever before video and gamepads,
+    /// 4 ms while a pad is open, else 8 ms (D454).
+    fn interval(&self) -> Option<Duration> {
+        if self.gamepads && self.backend.pads_open() {
+            Some(Duration::from_millis(4))
+        } else if self.video || self.gamepads {
+            Some(Duration::from_millis(8))
+        } else {
+            None
+        }
+    }
+
     /// Present the frames that asked for it, then those dirty for
     /// [`STALE`] without a finished redraw asking (D426).
     fn present_pending(&mut self) {
@@ -440,6 +557,20 @@ impl<B: Backend> Owner<B> {
         self.pumps += 1;
         if queued {
             let waker = lock(&self.client.shared.waker).clone();
+            if let Some(w) = waker {
+                (w.0)();
+            }
+        }
+        if self.gamepads {
+            let pads = self.backend.pad_events();
+            let mut state = lock(&self.client.shared.state);
+            for e in pads {
+                if state.pads.len() < 4096 {
+                    state.pads.push_back(e);
+                }
+            }
+            drop(state);
+            let waker = lock(&self.client.shared.pad_waker).clone();
             if let Some(w) = waker {
                 (w.0)();
             }
@@ -678,6 +809,136 @@ mod tests {
         assert_eq!(got.len(), 1, "one present, unasked");
         let at = lock(&marked).expect("marked");
         assert!(got[0].1.duration_since(at) >= STALE - Duration::from_millis(1), "not before it is stale");
+    }
+
+    /// D454: the gamepad part starts on demand without video, answers after
+    /// a first pump, pumps every 4 ms with a pad open (8 ms without), gives
+    /// the pad records to the pad waker, reports a posted command's failure
+    /// and stops with the owner; a failed start pumps nothing.
+    #[test]
+    fn gamepads_start_on_demand_pump_and_stop() {
+        use crate::gamepad::{Command as G, PadEvent, PadInfo, PadPower, PadState};
+        type Trace = Arc<Mutex<Vec<(String, std::time::Instant)>>>;
+        struct Pads {
+            trace: Trace,
+            fail_start: bool,
+            open: bool,
+            pending: Vec<PadEvent>,
+        }
+        impl Pads {
+            fn note(&self, what: &str) {
+                lock(&self.trace).push((what.to_string(), std::time::Instant::now()));
+            }
+        }
+        impl Backend for Pads {
+            fn tid(&self) -> u32 {
+                1
+            }
+            fn initialize_video(&mut self) -> Result<String, String> {
+                self.note("video");
+                Ok("mock".into())
+            }
+            fn pump(&mut self) {
+                self.note("pump");
+            }
+            fn shutdown(&mut self) {
+                self.note("destroy");
+            }
+            fn gamepad(&mut self, c: G) -> Result<Vec<u8>, String> {
+                self.note(&format!("{c:?}"));
+                match c {
+                    G::Start { .. } if self.fail_start => Err("no joystick support".into()),
+                    G::Start { .. } => {
+                        self.open = true;
+                        let info = PadInfo {
+                            instance: 9,
+                            name: "pad".into(),
+                            vendor: 1,
+                            product: 2,
+                            version: 3,
+                            wireless: false,
+                            rumble: true,
+                            power: PadPower::Wired,
+                        };
+                        self.pending.push(PadEvent::Added(info, PadState::default()));
+                        Ok(Vec::new())
+                    }
+                    G::Rumble { .. } => Err("rumble refused".into()),
+                    G::TestStep => Ok(b"line (failed)\n".to_vec()),
+                }
+            }
+            fn pad_events(&mut self) -> Vec<PadEvent> {
+                std::mem::take(&mut self.pending)
+            }
+            fn pads_open(&self) -> bool {
+                self.open
+            }
+        }
+        // A failed start: an error answer, no gamepad part, no pumping.
+        let trace: Trace = Arc::default();
+        let (mut owner, c) = Owner::new(Pads { trace: trace.clone(), fail_start: true, open: false, pending: vec![] });
+        let cc = c.clone();
+        let worker = std::thread::spawn(move || {
+            let r = cc.submit(cc.generation(), Command::Gamepad(G::Start { script: None })).unwrap();
+            assert_eq!(r.wait(Duration::from_secs(2)), Err(Error::Native("no joystick support".into())));
+            std::thread::sleep(Duration::from_millis(30));
+            cc.stop();
+        });
+        owner.run(|| {});
+        worker.join().unwrap();
+        let names: Vec<String> = lock(&trace).iter().map(|(n, _)| n.clone()).collect();
+        assert_eq!(names, ["Start { script: None }", "destroy"]);
+        // A start: answered after a pump, records to the waker, the cadence.
+        let trace: Trace = Arc::default();
+        let (mut owner, c) = Owner::new(Pads { trace: trace.clone(), fail_start: false, open: false, pending: vec![] });
+        let woken = Arc::new(AtomicU64::new(0));
+        let w = woken.clone();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (cw, sw) = (c.clone(), seen.clone());
+        c.set_pad_waker(Arc::new(move || {
+            w.fetch_add(1, Ordering::Relaxed);
+            lock(&sw).extend(cw.drain_pad_events());
+        }));
+        let cc = c.clone();
+        let (s, t) = (seen.clone(), trace.clone());
+        let worker = std::thread::spawn(move || {
+            let script = Some("sync".to_string());
+            let done =
+                cc.submit(cc.generation(), Command::Gamepad(G::Start { script })).unwrap().wait(Duration::from_secs(2));
+            assert!(done.unwrap().pumps > 0, "answered after a pump");
+            assert!(matches!(lock(&s).as_slice(), [PadEvent::Added(i, _)] if i.instance == 9), "applied by then");
+            let step = cc.submit(cc.generation(), Command::Gamepad(G::TestStep)).unwrap();
+            assert_eq!(step.wait(Duration::from_secs(2)).unwrap().payload, b"line (failed)\n");
+            // A posted command's failure reaches the pad records.
+            cc.post(cc.generation(), Command::Gamepad(G::Rumble { instance: 9, low: 1, high: 1 })).unwrap();
+            assert_eq!(cc.post(cc.generation() + 1, Command::Gamepad(G::TestStep)), Err(Error::StaleGeneration));
+            let start = std::time::Instant::now();
+            std::thread::sleep(Duration::from_millis(200));
+            let pumps = lock(&t).iter().filter(|(n, at)| n == "pump" && *at >= start).count();
+            assert!((10..=80).contains(&pumps), "pumped about every 4 ms with a pad open: {pumps} in 200 ms");
+            cc.stop();
+            assert_eq!(cc.post(cc.generation(), Command::Gamepad(G::TestStep)), Err(Error::Stopping));
+        });
+        owner.run(|| {});
+        worker.join().unwrap();
+        assert!(woken.load(Ordering::Relaxed) > 20, "the pad waker runs after every pump");
+        assert!(lock(&seen).contains(&PadEvent::Error("rumble refused".into())));
+        let names: Vec<String> = lock(&trace).iter().map(|(n, _)| n.clone()).collect();
+        assert!(!names.contains(&"video".to_string()), "no video for gamepads");
+        assert_eq!(names.last().map(String::as_str), Some("destroy"));
+        let start = names.iter().position(|n| n.starts_with("Start")).unwrap();
+        assert_eq!(names[start + 1], "pump");
+        // The cadence itself.
+        let (mut owner, _c) =
+            Owner::new(Pads { trace: Arc::default(), fail_start: false, open: false, pending: vec![] });
+        assert_eq!(owner.interval(), None, "no polling before video or gamepads");
+        owner.gamepads = true;
+        assert_eq!(owner.interval(), Some(Duration::from_millis(8)));
+        owner.backend.open = true;
+        assert_eq!(owner.interval(), Some(Duration::from_millis(4)));
+        owner.gamepads = false;
+        owner.video = true;
+        assert_eq!(owner.interval(), Some(Duration::from_millis(8)), "pads count only with the gamepad part");
     }
 
     #[test]

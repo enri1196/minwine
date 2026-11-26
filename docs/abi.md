@@ -3106,3 +3106,103 @@ catalog layout and version are unchanged.
 of its own; its three exports are forwarders to ntdll
 (`ImageNtHeader`, `ImageRvaToVa`, `ImageDirectoryEntryToData`).
 
+
+## M9 gamepads and XInput (D453 to D455)
+
+M9 Task 29 appends window-bridge operation **112 `GAMEPAD`**
+(`nt_types::window::GAMEPAD`, `LAST` is now 112), `[selector, ...]`.
+It is `xinput1_4.dll`'s, handled before the bridge gives the calling
+thread a message queue, like `POWER` (D436). No syscall number is added.
+The first call of the process starts the platform's gamepad part; without
+one (no platform service, no SDL joystick support) the runtime logs
+`restriction gamepads-unavailable` once and every slot reads
+disconnected.
+
+The value is the DWORD the XInput function returns, plus
+`gamepad::LAST_ERROR_ZERO` (bit 32) when the caller must set the last error
+to 0: a 1167 or 4306 answer that queried a slot (D453; never while
+XInputEnable(FALSE) holds, except for the audio query, which is not
+gated). Otherwise the last error is left alone. The bridge's Win32 error is
+0, except ERROR_NOACCESS (998), value 0, when a guest buffer the answer
+needed could not be read or written (the guest raises or reports it), and
+ERROR_INVALID_PARAMETER (87) for an unknown selector. `index` is a DWORD.
+
+| selector | arguments | answer |
+|---:|---|---|
+| 0 `STATE` | index, out* | XInputGetState: 16-byte XINPUT_STATE (packet number, XINPUT_GAMEPAD), no Guide bit |
+| 1 `STATE_EX` | index, out* | ordinal 100: the same 16 bytes with Guide (0x0400) |
+| 2 `SET_STATE` | index, vibration* | XInputSetState: the 4-byte XINPUT_VIBRATION, read only for a connected slot |
+| 3 `CAPS` | index, flags, out* | XInputGetCapabilities: 20-byte XINPUT_CAPABILITIES |
+| 4 `CAPS_EX` | index, flags, out* | ordinal 108 once its first argument was checked: 32-byte XINPUT_CAPABILITIES_EX (vendor, product, version, two zero fields) |
+| 5 `BATTERY` | index, device type, out* | XInputGetBatteryInformation: 2-byte XINPUT_BATTERY_INFORMATION; written (`0000`) for an empty slot too |
+| 6 `KEYSTROKE` | index, out* | XInputGetKeystroke: 8-byte XINPUT_KEYSTROKE; index 255 is any slot |
+| 7 `AUDIO` | index, render*, render count*, capture*, capture count* | XInputGetAudioDeviceIds (u32 counts in WCHARs): a connected pad has no headset (counts 0, an empty string in a buffer of a unit or more) |
+| 8 `ENABLE` | enable | XInputEnable; value 0 |
+
+The guest checks D453's arguments first, in Windows' order; the operation
+refuses them again itself with 160 and the last error kept: an index other
+than 0 to 3 (or 255 for `KEYSTROKE`), flags other than 0 or 1 (`CAPS`,
+`CAPS_EX`), a null output or vibration pointer, and for `AUDIO` a buffer
+without its count or no count at all. Ordinal 108's first argument (1, else
+ERROR_INVALID_DATA) is the guest's alone. A non-null pointer of an empty
+slot is never touched. The model is `nt_layer::gamepad`: slots (lowest free;
+a fifth pad waits; an SDL instance id is never a slot), D453's conversion,
+packet numbers (1 for a new connection, moved only by a data change, the
+Guide bit included; kept while disabled), VK_PAD_* keystrokes (dead zones
+7849 and 8689, trigger threshold 30, KEYDOWN, KEYUP, KEYDOWN|REPEAT after
+400 ms then every 100 ms at reads, 32 events a slot), and the vibration.
+
+**Platform commands** (`platform::gamepad::Command`, inside
+`service::Command::Gamepad`, run on the original main thread, no video
+needed):
+
+- `Start { script }`: `sys::sdl::Owner::start_gamepads` sets
+  `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS`, adds the 753 pinned
+  SDL_GameControllerDB Linux mappings (`crates/sys/data/gamecontrollerdb-linux.txt`,
+  D455) with `SDL_AddGamepadMapping` before `SDL_InitSubSystem(SDL_INIT_GAMEPAD)`,
+  and answers after a first pump. Mappings SDL refuses are reported as a
+  pad error record.
+- `Rumble { instance, low, high }`: `SDL_RumbleGamepad` for 0xFFFF ms (SDL's
+  longest, `SDL_MAX_RUMBLE_DURATION_MS`), 0 ms for zero. The runtime posts
+  it without waiting (`Client::post`) when a pad's vibration changes, at
+  XInputEnable, and again every 30 s while it runs; at the process's end
+  it sends zero to every running pad before the platform stops, and SDL's
+  owner stops every pad's motors before closing it.
+- `TestStep`: the test script's next step, then a pump.
+
+Once the part is on, the main loop pumps every 4 ms while a pad is open and
+every 8 ms otherwise, with or without video. Each pump turns SDL's
+`GAMEPAD_ADDED`, `REMOVED`, `REMAPPED`, `AXIS_MOTION`, `BUTTON_DOWN`/`UP`
+and `JOYSTICK_BATTERY_UPDATED` into owned records (`PadEvent`: `Added`
+with instance id, name, vendor, product, version, wireless, rumble
+capability, power and state; `Removed`; `State`, at most one per pad per
+pump, the 15 positional buttons as bits 0 to 14 in SDL's order and the six
+axes; `Power`; `Error`), which the runtime's pad waker applies to the model
+after every pump.
+
+**Test script** (tests only): `MINWINE_TEST_GAMEPADS` names a text file read
+when the gamepad part starts. One action per line, `#` comment lines and
+blank lines skipped:
+
+```text
+attach <label> <vendor hex> <product hex> wired|wireless rumble|norumble <name...>
+button <label> <button> down|up
+axis <label> <axis> <value>
+detach <label>
+rumble <label> <low> <high>
+sync
+```
+
+`attach` makes an SDL virtual joystick of type gamepad (15 buttons, 6 axes,
+SDL's gamepad order) with a rumble callback that only records the last
+values, or none; the wireless flag is the script's (SDL's virtual driver
+has no connection state). Buttons are SDL's names (`south`, `east`,
+`west`, `north`, `back`, `guide`, `start`, `leftstick`, `rightstick`,
+`leftshoulder`, `rightshoulder`, `dpup`, `dpdown`, `dpleft`, `dpright`) or
+0 to 14; axes `leftx`, `lefty`, `rightx`, `righty`, `lefttrigger`,
+`righttrigger` or 0 to 5, with the raw value `SDL_SetJoystickVirtualAxis`
+takes (a trigger rests at -32768; SDL's stick Y is positive down).
+`rumble` checks the callback's last values. `sync` ends a step: the lines
+before the first `sync` are applied at start, and each `XInputEnable(TRUE)`
+applies the next step and a pump before it returns. A failed line is logged
+as `gamepad-test FAIL <line> (<reason>)`.

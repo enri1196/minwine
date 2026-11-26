@@ -1393,6 +1393,10 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = self.power_call(operation, a) {
             return r.map_err(Error::Win);
         }
+        // Nor does xinput1_4's gamepad operation (D454).
+        if let Some(r) = self.gamepad_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         let ctx = self.window_ctx();
         // A thread's first user32 call gives it its queue, as Windows makes a
         // thread a GUI thread at its first win32k call (run r2,

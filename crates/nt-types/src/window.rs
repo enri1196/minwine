@@ -284,7 +284,11 @@ pub const HOOK: u32 = 110;
 /// `[selector, hwnd, ...]`: layered windows, window regions and message
 /// filters ([`shape`] selectors, M9 Task 46, D443).
 pub const SHAPE: u32 = 111;
-pub const LAST: u32 = SHAPE;
+/// `[selector, ...]`: XInput's pads ([`gamepad`] selectors, M9 Task 29,
+/// D453, D454). xinput1_4's, not user32's: it gives the thread no message
+/// queue.
+pub const GAMEPAD: u32 = 112;
+pub const LAST: u32 = GAMEPAD;
 
 /// A RELATION CHILD_FROM_POINT flag of user32's own, above the u32 CWP_*
 /// flags: the mouse hit test, which window regions and layered windows'
@@ -437,6 +441,46 @@ pub mod gdi_dc {
     pub const GAMMA: u64 = 28;
     /// `[hdc, size*, name*]`: GetICMProfileW.
     pub const ICM: u64 = 29;
+}
+
+/// [`GAMEPAD`] selectors (M9 Task 29, D453, D454). `index` is the XInput
+/// user index (a DWORD), pointers are the caller's. The value is the
+/// DWORD the XInput function returns, with [`gamepad::LAST_ERROR_ZERO`]
+/// added when the caller must set the last error to 0 (D453: a 1167 or
+/// 4306 answer that queried a slot); the bridge's Win32 error stays 0
+/// (the last error left alone), except ERROR_NOACCESS (998) for a guest
+/// buffer the runtime could not read or write and ERROR_INVALID_PARAMETER
+/// (87) for an unknown selector.
+pub mod gamepad {
+    /// `[index, out*]`: XInputGetState's 16-byte XINPUT_STATE, without the
+    /// Guide button.
+    pub const STATE: u64 = 0;
+    /// `[index, out*]`: ordinal 100 (XInputGetStateEx): the same 16 bytes,
+    /// with the Guide button (0x0400).
+    pub const STATE_EX: u64 = 1;
+    /// `[index, vibration*]`: XInputSetState; the 4-byte XINPUT_VIBRATION
+    /// is read only for a connected slot.
+    pub const SET_STATE: u64 = 2;
+    /// `[index, flags, out*]`: XInputGetCapabilities' 20-byte
+    /// XINPUT_CAPABILITIES.
+    pub const CAPS: u64 = 3;
+    /// `[index, flags, out*]`: ordinal 108 (XInputGetCapabilitiesEx) after
+    /// its first argument was checked: the 32-byte XINPUT_CAPABILITIES_EX.
+    pub const CAPS_EX: u64 = 4;
+    /// `[index, device type, out*]`: XInputGetBatteryInformation's 2-byte
+    /// XINPUT_BATTERY_INFORMATION.
+    pub const BATTERY: u64 = 5;
+    /// `[index, out*]`: XInputGetKeystroke's 8-byte XINPUT_KEYSTROKE;
+    /// `index` may be XUSER_INDEX_ANY (255).
+    pub const KEYSTROKE: u64 = 6;
+    /// `[index, render*, render count*, capture*, capture count*]`:
+    /// XInputGetAudioDeviceIds (counts in WCHARs, u32).
+    pub const AUDIO: u64 = 7;
+    /// `[enable]`: XInputEnable; with a test script (D454), a nonzero
+    /// argument also applies its next step.
+    pub const ENABLE: u64 = 8;
+    /// Added to the value: the caller sets the last error to 0.
+    pub const LAST_ERROR_ZERO: u64 = 1 << 32;
 }
 
 /// [`POWER`] selectors (D436).

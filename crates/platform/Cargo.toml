@@ -11,3 +11,9 @@ sys.workspace = true
 
 [lints]
 workspace = true
+
+# A real-SDL check of the gamepad part (M9 Task 29, D454) on the process's
+# main thread, which SDL's owner needs: it runs only with `--ignored`.
+[[test]]
+name = "sdl_gamepads"
+harness = false

@@ -3,8 +3,9 @@
 This record is the pin table for M9 Task 02 (`docs/m9-implementation-tasks.md`).
 Every upstream input is named by an exact version, a commit or a SHA-256, and a
 licence. Nothing is fetched by a build or at application start. Only
-`cargo xtask fetch-tools` downloads, and each archive is checked against its
-SHA-256 before it is unpacked.
+`cargo xtask fetch-tools` (and the build commands that call it) and
+`cargo xtask gamepad-db` download, and each file is checked against its
+SHA-256 before it is unpacked or used.
 
 Snapshot: 2026-11-07. "Latest" means the newest stable (non-prerelease, not
 yanked) release at that time, selected by version number, not by upload order.
@@ -17,6 +18,7 @@ yanked) release at that time, selected by version number, not by upload order.
 | SDL3 source, crates.io | `sdl3-src` 3.4.20 | crate SHA-256 `dc5181b85760f18170dbc15b27b00d5aaaa003058bb14333ec7dd280665ef3a4`; same tree as the SDL archive (checked file for file, only `examples/` and `test/` omitted) | Zlib | equivalent source; not a Cargo dependency yet | verified equal to the upstream tag |
 | FAudio | 26.11 | GitHub archive; commit `0c423758079863fc3044ba26dd00fc89c41f469e`; archive SHA-256 `8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03` | Zlib | XAudio2 facade (Task 34, D221) | fetched, verified and built by `cargo xtask faudio-build` (static, against the pinned SDL3; §5) |
 | CMake | 4.4.5 | `cmake-4.4.5-linux-x86_64.tar.gz`, SHA-256 `ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0` (equal to the upstream `cmake-4.4.5-SHA-256.txt`) | BSD-3-Clause | builds SDL and FAudio | fetched, verified, runs (`cmake version 4.4.5`) |
+| SDL_GameControllerDB | commit `01af257a606ebec9b932f274129c383873bbda67` (2026-11-26) | `https://github.com/mdqinc/SDL_GameControllerDB`; `gamecontrollerdb.txt` (616,066 bytes) SHA-256 `70215ee73f266b91e863fe42bd798bd5a1cee471932748c6660d9c9b97b96c7c`; `LICENSE` (884 bytes) SHA-256 `97f35b302b361680ec1e891e95d2d52097bb95abff361434916d99dc1305f127` | Zlib | `sys`'s gamepad part, through `SDL_AddGamepadMapping` (D454, D455) | fetched and verified by `cargo xtask gamepad-db`; its 753 `platform:Linux` lines vendored as the generated `crates/sys/data/gamecontrollerdb-linux.txt`, the licence beside it (`--check` regenerates and compares) |
 | Linux kernel (reference) | 7.3.3 (stable, 2026-11-06) | kernel.org `releases.json` | GPL-2.0 | host baseline (D216, D222) | pinned as reference; host runs 7.3.1-1-cachyos |
 | Rust toolchain | 1.97.0 (repo pin) | `rust-toolchain.toml` | MIT / Apache-2.0 | everything | unchanged; stable channel is 1.99.1 (see §4) |
 | llvm-mingw | 20261006 (repo pin) | `docs/decisions/README.md` | per project | guest DLLs and test programs | unchanged; latest is 20261104 (see §4) |

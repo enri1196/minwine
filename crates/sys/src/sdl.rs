@@ -122,6 +122,9 @@ mod tests {
     }
 }
 
+mod gamepad;
+pub use gamepad::{MAPPINGS, PadEvent, PadInfo, PadPower, PadState, RUMBLE_MS, TestStep};
+
 static OWNER_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Process-main-thread SDL ownership. Never Send/Sync: native objects and
@@ -143,6 +146,8 @@ pub struct Owner {
     /// The screen saver may run (D436): Windows' default, until a thread
     /// keeps the display on with SetThreadExecutionState.
     screen_saver: bool,
+    /// The gamepad part (M9 Task 29, D454), once started.
+    gamepad: Option<gamepad::Part>,
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
@@ -168,6 +173,7 @@ impl Owner {
             events: Vec::new(),
             keymap_sent: false,
             screen_saver: true,
+            gamepad: None,
             _thread: std::marker::PhantomData,
         })
     }
@@ -904,9 +910,10 @@ impl Owner {
 
     pub fn pump(&mut self) {
         debug_assert_eq!(self.tid, crate::thread::gettid());
-        if self.video {
+        // Gamepads are pumped with or without video (D454).
+        if self.video || self.gamepad.is_some() {
             let mut displays = false;
-            if !self.keymap_sent {
+            if self.video && !self.keymap_sent {
                 self.keymap_sent = true;
                 self.events.push(WindowEvent::Keymap(keymap()));
             }
@@ -924,6 +931,9 @@ impl Owner {
                 // SAFETY: the event type is the common initial field of every union variant.
                 let kind = unsafe { event.r#type };
                 use sdl3_sys::events::*;
+                if self.gamepad_event(kind, &event) {
+                    continue;
+                }
                 let key_down = std::mem::replace(&mut after_key_down, false);
                 if kind == SDL_EVENT_KEY_DOWN.0 || kind == SDL_EVENT_KEY_UP.0 {
                     // SAFETY: the type above identifies an SDL_KeyboardEvent.
@@ -1056,6 +1066,7 @@ impl Owner {
                     }
                 }
             }
+            self.gamepads_polled();
             // The display list as it is now, read here on the owner thread.
             if displays && let Ok(list) = self.displays() {
                 self.events.push(WindowEvent::Displays(list));
@@ -1169,6 +1180,7 @@ impl Owner {
 impl Drop for Owner {
     fn drop(&mut self) {
         self.shutdown();
+        self.stop_gamepads();
         OWNER_TAKEN.store(false, std::sync::atomic::Ordering::Release);
     }
 }

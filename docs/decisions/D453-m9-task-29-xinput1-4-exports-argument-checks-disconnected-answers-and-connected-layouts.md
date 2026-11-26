@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-26
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D456
 - **Superseded by:** —
 
 **Decision.** minwine's `xinput1_4.dll` has Windows' export table shape and

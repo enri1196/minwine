@@ -518,4 +518,5 @@ fn callback_registration_waits_for_an_unload_to_finish() {
 }
 
 mod apc;
+mod gamepad;
 mod windows;

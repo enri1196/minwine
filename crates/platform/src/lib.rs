@@ -11,6 +11,7 @@
 //! - [`report`]: the JSON rendering used by `minwine doctor --json`.
 
 pub mod capability;
+pub mod gamepad;
 pub mod host;
 pub mod report;
 
