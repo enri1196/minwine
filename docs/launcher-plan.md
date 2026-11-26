@@ -160,10 +160,10 @@ Notes:
   `LOCAL` component did not resolve: Win32's named-object functions look
   names up case-sensitively, and `Local` is a link in the session directory.
   Whether the last component alone is case-sensitive is not shown yet. A
-  follow-up probe line should upper-case only the part after `Local\`. Until
-  then the rule is: no `OBJ_CASE_INSENSITIVE` from the Win32 functions, so an
-  exact match is required. This contradicts minwine's current behaviour, and
-  the probe's follow-up should settle it before a decision is recorded.
+  follow-up probe line should upper-case only the part after `Local\`, and
+  another should change only the prefix. minwine finds the name either way,
+  so there is a real difference, but its exact rule waits for that follow-up
+  before a decision is recorded.
 - **Broadcast last error.** Windows returned success with last error 5
   (`ERROR_ACCESS_DENIED`), most likely from a window on the runner's desktop
   that UIPI does not let a medium-integrity process post to. It is not part of
