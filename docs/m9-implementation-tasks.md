@@ -2449,10 +2449,12 @@ Owner / agent / session: agent session (Claude Code, desktop), started 2026-11-2
 Claimed UTC: 2026-11-26T13:24Z, before any implementation edit; progress notes in `target/m9/task-29/task29-progress.md`.
 Starting branch, HEAD and worktree changes: master at 7ebb5b1, clean worktree.
 Dependency evidence checked: Task 05 [DONE], Task 26 [DONE]. Orientation: the ledger gives T29 seven `xinput1_4.dll` rows, all `missing` (`docs/m9-scope-rules.tsv` rule `xinput`); no target imports an XInput DLL statically; Chocolate Doom's bundled `SDL2.dll` and `SDL3.dll` load `XInput1_4.dll`, then `XInput1_3.dll`, then `XInput9_1_0.dll` at run time, and the pinned SDL 3.4.20 source (`src/core/windows/SDL_xinput.c`) takes ordinal 100 before `XInputGetState`, and ordinal 108, `XInputSetState`, `XInputGetCapabilities` and `XInputGetBatteryInformation` by name. The pinned SDL build has `SDL_JOYSTICK`, `SDL_HAPTIC`, `SDL_HIDAPI`, `SDL_HIDAPI_JOYSTICK` and `SDL_LIBUDEV` on (`target/deps/sdl3-build/CMakeCache.txt`).
-Decision entries and scope-ledger rows: pending the user's scope answers.
+Decision entries and scope-ledger rows: D452 (`docs/decisions/D452-m9-task-29-scope-xinput-exports-pads-mappings-background-input-and-test-devices.md`): the user's eight answers of 2026-11-26, before any code (a DualSense and a Steam Controller for the hands-on session; every SDL gamepad an XInput pad; the seven ledger exports plus ordinals 100 and 108, no older XInput DLLs; SDL's mapping table plus a pinned SDL_GameControllerDB; pad input whatever the focus; disconnected-only native evidence, after ViGEmBus proved unusable on Windows Server runners; SDL virtual gamepads for minwine's tests; XInputGetKeystroke implemented). The ledger's seven T29 rows are unchanged by it.
+Probe: `tests/guest-progs/m9_xinput_probe.c` (case-less, observation only, native-windows; families dlls, getstate, caps, setstate, battery, keystroke, audio, enable, pointers, timing). Run r1, run 45830642271 from 7fe8298 on `windows-2025` (Windows Server 2025 Datacenter 10.0.26100.33828), approved in the chat, exit 0, `observe done`, filed unedited (`docs/m9-evidence/task29-xinput-probe-r1-windows`).
+Design decisions (2026-11-26, from r1, before any implementation): D453 xinput1_4's exports, argument checks, disconnected answers and the connected layouts (documented, unobserved); D454 the SDL gamepad service, slots, state, rumble and the scripted virtual pads (window-bridge operation 112 GAMEPAD, xinput1_4 at `0x3FF8_1600_0000`).
 Changed files / exported APIs: none yet.
 Commands, exit codes and log paths: none yet.
-Windows / compositor / hardware evidence and exact versions: none yet.
+Windows / compositor / hardware evidence and exact versions: run r1 above.
 Benchmark baseline and result, if applicable: not applicable.
 Remaining limitations / external blockers / follow-up owners: open.
 Finished UTC and final revision or working-tree diff hash: open.
