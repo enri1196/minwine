@@ -1,7 +1,8 @@
-//! DirectInput's devices (M9 Task 30, D461, D463): the process's device
+//! DirectInput's devices (M9 Task 30, D461 to D463): the process's device
 //! table, each device's data format, cooperative level, properties,
 //! acquisition, immediate state and buffered records, the one sequence
-//! counter, and the focus rules. Windows' rules are native runs r2 and r3
+//! counter, and the focus rules; the game controllers of D462 in
+//! `controllers.rs`. Windows' rules are native runs r2 and r3
 //! of `m9_dinput_probe`, digested in
 //! `docs/m9-evidence/task30-dinput-probe-digest.md` (cited "digest N").
 //!
@@ -16,9 +17,11 @@
 //! generation: a released device's id is stale and refused
 //! ([`Error::BadId`]).
 
+mod controllers;
 mod objects;
 mod props;
 
+pub use controllers::*;
 pub use objects::*;
 
 use crate::sync::{Engine, SyncBackend, SyncObject};
@@ -315,6 +318,8 @@ struct Device {
     kind: Kind,
     legacy: bool,
     instance: Instance,
+    /// A game controller's index in [`DirectInput`]'s list (D462).
+    ctrl: Option<usize>,
     objects: Vec<Object>,
     props: Vec<ObjectProps>,
     dev: DeviceProps,
@@ -332,13 +337,14 @@ struct Device {
 }
 
 impl Device {
-    fn new(instance: Instance, legacy: bool) -> Device {
-        let objects = instance.kind.objects(legacy);
+    fn new(instance: Instance, legacy: bool, ctrl: Option<usize>) -> Device {
+        let objects = instance.objects(legacy);
         let n = objects.len();
         Device {
             kind: instance.kind,
             legacy,
             instance,
+            ctrl,
             objects,
             props: vec![ObjectProps::default(); n],
             dev: DeviceProps::default(),
@@ -367,17 +373,23 @@ impl Device {
     }
 
     /// Axis data is relative (the mouse's natural mode until a format or
-    /// DIPROP_AXISMODE says absolute).
+    /// DIPROP_AXISMODE says absolute); a game controller's is always
+    /// absolute (D462).
     fn relative(&self) -> bool {
-        self.dev.axis_mode != Some(false)
+        self.dev.axis_mode != Some(false) && !self.kind.is_controller()
     }
 
-    /// Does an event reach this acquired device now (D463)?
+    /// Does an event reach this acquired device now (D463)? A background
+    /// game controller gets input whatever the focus (D452 item 5).
     fn delivers(&self, f: &Focus) -> bool {
         if !self.acquired() {
             return false;
         }
-        if self.foreground() { f.foreground != 0 && self.coop_window == f.foreground } else { f.keyboard || f.pointer }
+        if self.foreground() {
+            f.foreground != 0 && self.coop_window == f.foreground
+        } else {
+            self.kind.is_controller() || f.keyboard || f.pointer
+        }
     }
 
     /// The object of a DIK code.
@@ -399,6 +411,10 @@ impl Device {
                 self.value[obj] = self.value[obj].wrapping_add(d);
                 self.pending[obj] = self.pending[obj].wrapping_add(d);
                 if self.relative() { d as u32 } else { self.value[obj] as u32 }
+            }
+            Change::Abs(v) => {
+                self.value[obj] = v;
+                v as u32
             }
         };
         if self.dev.buffer_size > 0 {
@@ -449,6 +465,8 @@ impl Device {
 enum Change {
     Button(bool),
     Axis(i32),
+    /// A game controller's axis or POV took this value.
+    Abs(i32),
 }
 
 #[derive(Debug, Default)]
@@ -474,6 +492,13 @@ pub struct DirectInput {
     /// Where the cursor was before an exclusive mouse took it (D463); the
     /// runtime puts it back when the exclusive mouse ends.
     pub saved_cursor: Option<(i32, i32)>,
+    /// Every game controller the process has seen (D462), connected or
+    /// gone, in first-connection order; never shrinks.
+    controllers: Vec<Ctrl>,
+    /// Connections so far: the joysticks' order.
+    connections: u64,
+    /// A joystick with more objects than DIJOYSTATE2 holds connected.
+    truncated: bool,
 }
 
 const ID_SLOT_MASK: u32 = 0xFFFF;
@@ -536,7 +561,12 @@ impl DirectInput {
             return hr(E_INVALIDARG);
         }
         let Some(filter) = filter(ty, legacy) else { return hr(E_INVALIDARG) };
-        let list: Vec<&Instance> = SYSTEM
+        // The mouse and the keyboard, then the connected game controllers
+        // (D461, D462); a gone controller is left out, with or without
+        // DIEDFL_ATTACHEDONLY.
+        let mut all: Vec<Instance> = SYSTEM.to_vec();
+        all.extend(self.controller_instances());
+        let list: Vec<&Instance> = all
             .iter()
             .filter(|i| !i.alias || flags & DIEDFL_INCLUDEALIASES != 0)
             // No device has force feedback (D459 item 4).
@@ -557,27 +587,41 @@ impl DirectInput {
         with(S_OK, list.len() as u32)
     }
 
-    /// GetDeviceStatus (digest 4).
+    /// GetDeviceStatus (digest 4, D462): a game controller is S_OK while
+    /// connected, DI_NOTATTACHED once gone.
     pub fn status(&self, mem: &dyn GuestMemory, at: u64) -> Answer {
         if at == 0 {
             return hr(E_POINTER);
         }
-        match system_instance(&read_guid(mem, at)?) {
+        let g = read_guid(mem, at)?;
+        match system_instance(&g) {
             Some(i) if i.alias => hr(S_FALSE),
             Some(_) => hr(S_OK),
-            None => hr(DEVICENOTREG),
+            None => match self.ctrl_by_guid(&g) {
+                Some(i) if self.controllers[i].connected() => hr(S_OK),
+                Some(_) => hr(S_FALSE),
+                None => hr(DEVICENOTREG),
+            },
         }
     }
 
-    /// FindDevice (digest 4): no HID path names the keyboard or the mouse.
-    pub fn find(&self, class: u64, name: u64, out: u64) -> Answer {
+    /// FindDevice (digest 4, D462): no HID path names the keyboard or the
+    /// mouse; a connected game controller's path, with the HID class or
+    /// interface GUID, gives its instance GUID at `out`.
+    pub fn find(&self, mem: &dyn GuestMemory, class: u64, name: u64, out: u64) -> Answer {
         if class == 0 || out == 0 {
             return hr(E_POINTER);
         }
         if name == 0 {
             return hr(E_INVALIDARG);
         }
-        hr(DEVICENOTREG)
+        match self.find_path(mem, &read_guid(mem, class)?, name)? {
+            Some(g) => {
+                write(mem, out, &g)?;
+                hr(S_OK)
+            }
+            None => hr(DEVICENOTREG),
+        }
     }
 
     // ------------------------------------------------------------ devices
@@ -591,13 +635,21 @@ impl DirectInput {
         if at == 0 {
             return hr(E_POINTER);
         }
-        let Some(instance) = system_instance(&read_guid(mem, at)?) else { return hr(DEVICENOTREG) };
+        let g = read_guid(mem, at)?;
+        // The two system devices, or a connected game controller (D462).
+        let (instance, ctrl) = match system_instance(&g) {
+            Some(i) => (i, None),
+            None => match self.connected_instance(&g) {
+                Some((i, c)) => (i, Some(c)),
+                None => return hr(DEVICENOTREG),
+            },
+        };
         if id != 0 {
             let d = self.dev_mut(id)?;
             // Another device: it becomes that one, with nothing set (D460,
             // minwine's rule); the same one stays as it is.
-            if d.instance != instance || d.legacy != legacy {
-                *d = Device::new(instance, legacy);
+            if d.instance.instance != instance.instance || d.legacy != legacy {
+                *d = Device::new(instance, legacy, ctrl);
             }
             return with(S_OK, id as u32);
         }
@@ -616,7 +668,7 @@ impl DirectInput {
             0 => 1,
             g => g,
         };
-        s.device = Some(Box::new(Device::new(instance, legacy)));
+        s.device = Some(Box::new(Device::new(instance, legacy, ctrl)));
         self.live += 1;
         with(S_OK, (u32::from(s.generation) << 16) | (i as u32 + 1))
     }
@@ -646,14 +698,20 @@ impl DirectInput {
     }
 
     /// GetCapabilities: dwSize 24 or 44, exactly that many bytes (digest 5).
+    /// A game controller is only DIDC_ATTACHED, and not that once gone
+    /// (D462).
     pub fn caps(&self, mem: &dyn GuestMemory, id: u64, size: u32, out: u64) -> Answer {
         let d = self.dev(id)?;
         if size != CAPS_DX3 && size != CAPS {
             return hr(E_INVALIDARG);
         }
-        let (axes, buttons, povs) = d.kind.counts();
-        let words =
-            [size, DIDC_ATTACHED | DIDC_EMULATED, d.kind.dev_type(d.legacy), axes, buttons, povs, 0, 0, 0, 0, 0];
+        let (axes, buttons, povs) = d.instance.counts();
+        let flags = match d.ctrl {
+            Some(i) if self.controllers[i].connected() => DIDC_ATTACHED,
+            Some(_) => 0,
+            None => DIDC_ATTACHED | DIDC_EMULATED,
+        };
+        let words = [size, flags, d.kind.dev_type(d.legacy), axes, buttons, povs, 0, 0, 0, 0, 0];
         let b: Vec<u8> = words.iter().take(size as usize / 4).flat_map(|w| w.to_le_bytes()).collect();
         write(mem, out, &b)?;
         hr(S_OK)
@@ -686,11 +744,17 @@ impl DirectInput {
     }
 
     /// The object `obj` names with `how` (D461): by format offset, by
-    /// dwType, or by usage (none on the keyboard and the mouse).
+    /// dwType, or by usage (`DIMAKEUSAGEDWORD`, the usage in the low word
+    /// and the page in the high one: a game controller's first object with
+    /// them, D462; none on the keyboard and the mouse).
     fn resolve(d: &Device, obj: u32, how: u32) -> Result<usize, u32> {
         match how {
             DIPH_BYOFFSET => d.format.as_ref().and_then(|f| f.object_at(obj)).ok_or(OBJECTNOTFOUND),
             DIPH_BYID => d.objects.iter().position(|o| o.ty == obj).ok_or(OBJECTNOTFOUND),
+            DIPH_BYUSAGE if d.kind.is_controller() => {
+                let (usage, page) = (obj as u16, (obj >> 16) as u16);
+                d.objects.iter().position(|o| o.usage_page == page && o.usage == usage).ok_or(OBJECTNOTFOUND)
+            }
             DIPH_BYUSAGE => Err(UNSUPPORTED),
             _ => Err(E_INVALIDARG),
         }
@@ -789,8 +853,9 @@ impl DirectInput {
             CoopWindow::Null | CoopWindow::Invalid => return hr(E_HANDLE),
         };
         // The keyboard and the mouse refuse background exclusive, and the
-        // keyboard background with NOWINKEY (digest 7).
-        if bg && (ex || (d.kind == Kind::Keyboard && flags & DISCL_NOWINKEY != 0)) {
+        // keyboard background with NOWINKEY (digest 7); a game controller
+        // takes background exclusive (D462).
+        if bg && ((ex && !d.kind.is_controller()) || (d.kind == Kind::Keyboard && flags & DISCL_NOWINKEY != 0)) {
             return hr(UNSUPPORTED);
         }
         d.coop_flags = flags;
@@ -814,9 +879,11 @@ impl DirectInput {
         lost
     }
 
-    /// Acquire (digest 9, 13.5, D463).
+    /// Acquire (digest 9, 13.5, D463; a game controller that is gone is
+    /// DIERR_UNPLUGGED, D462).
     pub fn acquire(&mut self, id: u64, f: &Focus) -> Result<(u32, AcquireNote), Error> {
         let (keys, buttons) = (self.keys, self.buttons);
+        let ctrl = self.dev(id)?.ctrl.map(|i| (self.controllers[i].connected(), self.controllers[i].input.clone()));
         let d = self.dev_mut(id)?;
         if d.format.is_none() {
             return Ok((E_INVALIDARG, AcquireNote::default()));
@@ -824,24 +891,36 @@ impl DirectInput {
         if d.acquired() {
             return Ok((S_FALSE, AcquireNote::default()));
         }
+        if let Some((false, _)) = ctrl {
+            d.acq = Acq::No;
+            return Ok((UNPLUGGED, AcquireNote::default()));
+        }
         if d.foreground() && (f.foreground == 0 || d.coop_window != f.foreground) {
             // A lost device that fails to come back is just unacquired.
             d.acq = Acq::No;
             return Ok((ACCESSDENIED, AcquireNote::default()));
         }
         d.acq = Acq::Yes;
-        // The keys and buttons held now; axes start from no motion.
-        for (i, o) in d.objects.iter().enumerate() {
+        // The keys and buttons held now; axes start from no motion; a game
+        // controller's objects read its state now.
+        for i in 0..d.objects.len() {
             d.pending[i] = 0;
-            if o.width() == 1 {
-                d.value[i] = i32::from(match d.kind {
-                    Kind::Keyboard => keys[(o.ofs / 64) as usize] >> (o.ofs % 64) & 1 != 0,
-                    Kind::Mouse => o.ofs >= 12 && buttons >> (o.ofs - 12) & 1 != 0,
-                });
+            let o = &d.objects[i];
+            match (&ctrl, d.kind) {
+                (Some((_, input)), _) => d.value[i] = d.ctrl_value(i, input),
+                (None, Kind::Keyboard) if o.width() == 1 => {
+                    d.value[i] = i32::from(keys[(o.ofs / 64) as usize] >> (o.ofs % 64) & 1 != 0)
+                }
+                (None, Kind::Mouse) if o.width() == 1 => {
+                    d.value[i] = i32::from(o.ofs >= 12 && buttons >> (o.ofs - 12) & 1 != 0)
+                }
+                _ => {}
             }
         }
-        let note =
-            AcquireNote { accelerated_motion: d.kind == Kind::Mouse && !d.exclusive(), background: !d.foreground() };
+        let note = AcquireNote {
+            accelerated_motion: d.kind == Kind::Mouse && !d.exclusive(),
+            background: !d.foreground() && !d.kind.is_controller(),
+        };
         Ok((S_OK, note))
     }
 
@@ -853,7 +932,8 @@ impl DirectInput {
         hr(if was { S_OK } else { S_FALSE })
     }
 
-    /// Poll: the keyboard and the mouse are not polled devices.
+    /// Poll: no device is a polled one (a game controller's state refreshes
+    /// at every pump, D462).
     pub fn poll(&self, id: u64) -> Answer {
         hr(match self.dev(id)?.acq {
             Acq::Yes => S_FALSE,
@@ -1032,7 +1112,7 @@ impl DirectInput {
                         Some(o) => o,
                         None => continue,
                     },
-                    Kind::Mouse => obj,
+                    _ => obj,
                 };
                 changed |= d.apply(obj, change, time, seq);
             }
@@ -1078,27 +1158,31 @@ impl DirectInput {
     }
 }
 
-/// EnumDevices' filter (digest 4): DirectInput 8's classes and types, or
-/// the legacy types with their HID bit.
+/// EnumDevices' filter (digest 4, D462): DirectInput 8's classes and
+/// types, or the legacy types with their HID bit.
 fn filter(ty: u32, legacy: bool) -> Option<Box<dyn Fn(Kind) -> bool>> {
     if legacy {
         if ty & !(DIDEVTYPE_HID | 0xFF) != 0 {
             return None;
         }
-        // No keyboard or mouse is a HID device.
+        // No keyboard or mouse is a HID device; every game controller is,
+        // and is a DIDEVTYPE_JOYSTICK.
         let hid = ty & DIDEVTYPE_HID != 0;
         return match ty & 0xFF {
-            0 => Some(Box::new(move |_| !hid)),
-            1 | 4 => Some(Box::new(|_| false)),
+            0 => Some(Box::new(move |k| !hid || k.is_controller())),
+            1 => Some(Box::new(|_| false)),
             2 => Some(Box::new(move |k| !hid && k == Kind::Mouse)),
             3 => Some(Box::new(move |k| !hid && k == Kind::Keyboard)),
+            4 => Some(Box::new(|k| k.is_controller())),
             _ => None,
         };
     }
     match ty {
         0 => Some(Box::new(|_| true)),
-        // DI8DEVCLASS_DEVICE and GAMECTRL: no system device.
-        1 | 4 => Some(Box::new(|_| false)),
+        // DI8DEVCLASS_DEVICE matches nothing.
+        1 => Some(Box::new(|_| false)),
+        // DI8DEVCLASS_GAMECTRL: the pads and joysticks (D462).
+        4 => Some(Box::new(|k| k.is_controller())),
         2 => Some(Box::new(|k| k == Kind::Mouse)),
         3 => Some(Box::new(|k| k == Kind::Keyboard)),
         0x11..=0x1C => Some(Box::new(move |k| k.dev_type(false) & 0xFF == ty)),

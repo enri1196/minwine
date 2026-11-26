@@ -1,6 +1,7 @@
 //! Owned gamepad commands for the original-main SDL loop and the test
-//! script of scripted virtual pads (M9 Task 29, D454). XInput's slots and
-//! answers live in nt-layer.
+//! script of scripted virtual pads (M9 Task 29, D454) and joysticks (M9
+//! Task 30, D463). XInput's slots and DirectInput's devices live in
+//! nt-layer.
 //!
 //! The test script (`MINWINE_TEST_GAMEPADS`, tests only) is plain text, one
 //! action per line; `#` starts a comment line and blank lines are skipped:
@@ -11,6 +12,8 @@
 //! axis <label> <axis> <value>
 //! detach <label>
 //! rumble <label> <low> <high>
+//! joystick <label> <vendor> <product> <axes> <buttons> <hats> <name...>
+//! hat <label> <hat> <position>
 //! sync
 //! ```
 //!
@@ -22,12 +25,20 @@
 //! - `button` sets an SDL gamepad button: `south`, `east`, `west`,
 //!   `north`, `back`, `guide`, `start`, `leftstick`, `rightstick`,
 //!   `leftshoulder`, `rightshoulder`, `dpup`, `dpdown`, `dpleft`,
-//!   `dpright`, or its number 0 to 14.
+//!   `dpright`, or a button's number 0 to 255 (a pad has 0 to 14).
 //! - `axis` sets a virtual axis to a value -32768 to 32767 as
 //!   `SDL_SetJoystickVirtualAxis` takes it: `leftx`, `lefty`, `rightx`,
-//!   `righty`, `lefttrigger`, `righttrigger`, or 0 to 5 (a trigger rests at
-//!   -32768 and is full at 32767; SDL's stick Y is positive down).
-//! - `detach` removes the pad.
+//!   `righty`, `lefttrigger`, `righttrigger`, or an axis's number 0 to 255
+//!   (a pad has 0 to 5; a trigger rests at -32768 and is full at 32767;
+//!   SDL's stick Y is positive down).
+//! - `detach` removes the pad or joystick.
+//! - `joystick` makes an SDL virtual joystick that is not a gamepad (SDL's
+//!   flight-stick type, no mapping) named `<name...>`, with the vendor and
+//!   product ids in hex and its counts of axes, buttons and hats in
+//!   decimal (0 to 65535). `button`, `axis`, `hat` and `detach` work on it.
+//! - `hat` sets a virtual hat: `centered`, `up`, `right`, `down`, `left`,
+//!   `rightup`, `rightdown`, `leftup`, `leftdown`, or SDL's `SDL_HAT_*`
+//!   bits as a number 0 to 15.
 //! - `rumble` checks the last values (decimal) the pad's rumble callback
 //!   received; a mismatch is a failure.
 //! - `sync` ends a step. The lines before the first `sync` are applied when
@@ -37,7 +48,7 @@
 //! A line that fails (a failed check, an SDL error, a malformed line) is
 //! reported back; the runtime logs it as `gamepad-test FAIL <line>`.
 
-pub use sys::sdl::{PadEvent, PadInfo, PadPower, PadState, TestStep};
+pub use sys::sdl::{JoystickInfo, JoystickState, PadEvent, PadInfo, PadPower, PadState, TestStep};
 
 /// The environment variable naming a test script (D454).
 pub const TEST_SCRIPT_VAR: &str = "MINWINE_TEST_GAMEPADS";
@@ -96,6 +107,29 @@ fn index(names: &[&str], word: &str) -> Option<u8> {
         .map(|i| i as u8)
 }
 
+/// A name of `names`, or any number up to 255 (a joystick's button or
+/// axis; SDL refuses one the device lacks).
+fn index_or_number(names: &[&str], word: &str) -> Option<u8> {
+    index(names, word).or_else(|| word.parse::<u8>().ok())
+}
+
+/// SDL's hat positions (`SDL_HAT_*`).
+const HATS: [(&str, u8); 9] = [
+    ("centered", 0),
+    ("up", 1),
+    ("right", 2),
+    ("down", 4),
+    ("left", 8),
+    ("rightup", 3),
+    ("rightdown", 6),
+    ("leftup", 9),
+    ("leftdown", 12),
+];
+
+fn hat(word: &str) -> Option<u8> {
+    HATS.iter().find(|(n, _)| *n == word).map(|(_, v)| *v).or_else(|| word.parse::<u8>().ok().filter(|v| *v < 16))
+}
+
 fn hex(word: &str) -> Option<u16> {
     u16::from_str_radix(word.trim_start_matches("0x"), 16).ok()
 }
@@ -125,7 +159,7 @@ fn action(line: &str) -> Result<Option<TestStep>, String> {
         },
         "button" if w.len() == 4 => TestStep::Button {
             label: label(1)?,
-            button: index(&BUTTONS, w[2]).ok_or_else(bad)?,
+            button: index_or_number(&BUTTONS, w[2]).ok_or_else(bad)?,
             down: match w[3] {
                 "down" => true,
                 "up" => false,
@@ -134,10 +168,22 @@ fn action(line: &str) -> Result<Option<TestStep>, String> {
         },
         "axis" if w.len() == 4 => TestStep::Axis {
             label: label(1)?,
-            axis: index(&AXES, w[2]).ok_or_else(bad)?,
+            axis: index_or_number(&AXES, w[2]).ok_or_else(bad)?,
             value: w[3].parse().map_err(|_| bad())?,
         },
         "detach" if w.len() == 2 => TestStep::Detach { label: label(1)? },
+        "joystick" if w.len() >= 8 => TestStep::Joystick {
+            label: label(1)?,
+            vendor: hex(w[2]).ok_or_else(bad)?,
+            product: hex(w[3]).ok_or_else(bad)?,
+            axes: w[4].parse().map_err(|_| bad())?,
+            buttons: w[5].parse().map_err(|_| bad())?,
+            hats: w[6].parse().map_err(|_| bad())?,
+            name: w[7..].join(" "),
+        },
+        "hat" if w.len() == 4 => {
+            TestStep::Hat { label: label(1)?, hat: w[2].parse().map_err(|_| bad())?, value: hat(w[3]).ok_or_else(bad)? }
+        }
         "rumble" if w.len() == 4 => TestStep::Rumble {
             label: label(1)?,
             low: w[2].parse().map_err(|_| bad())?,
@@ -224,6 +270,57 @@ mod tests {
         assert_eq!(index(&BUTTONS, "dpright"), Some(14));
         assert_eq!(index(&BUTTONS, "14"), Some(14));
         assert_eq!(index(&BUTTONS, "15"), None);
+    }
+
+    /// D463: a joystick that is not a gamepad, its hats, and the buttons
+    /// and axes beyond a pad's by number.
+    #[test]
+    fn joystick_steps_parse() {
+        let text = "joystick j1 044f b10a 9 130 5 Test Flight Stick\n\
+                    sync\n\
+                    hat j1 0 rightup\n\
+                    hat j1 3 12\n\
+                    button j1 129 down\n\
+                    axis j1 8 -32768\n\
+                    detach j1\n";
+        let mut s = Script::parse(text).unwrap();
+        let first: Vec<TestStep> = s.next_step().into_iter().map(|(_, a)| a).collect();
+        assert_eq!(
+            first,
+            [TestStep::Joystick {
+                label: "j1".into(),
+                name: "Test Flight Stick".into(),
+                vendor: 0x044f,
+                product: 0xb10a,
+                axes: 9,
+                buttons: 130,
+                hats: 5
+            }]
+        );
+        let second: Vec<TestStep> = s.next_step().into_iter().map(|(_, a)| a).collect();
+        assert_eq!(
+            second,
+            [
+                TestStep::Hat { label: "j1".into(), hat: 0, value: 3 },
+                TestStep::Hat { label: "j1".into(), hat: 3, value: 12 },
+                TestStep::Button { label: "j1".into(), button: 129, down: true },
+                TestStep::Axis { label: "j1".into(), axis: 8, value: -32768 },
+                TestStep::Detach { label: "j1".into() },
+            ]
+        );
+        for bad in [
+            "joystick j1 044f b10a 9 130 Stick",
+            "joystick j1 044f b10a 9 70000 5 Stick",
+            "joystick j1 zz b10a 9 1 5 Stick",
+            "hat j1 0 north",
+            "hat j1 0 16",
+            "hat j1 x up",
+            "button j1 256 down",
+            "axis j1 300 0",
+        ] {
+            let e = Script::parse(&format!("{bad}\n")).unwrap_err();
+            assert!(e.starts_with("line 1: "), "{bad}: {e}");
+        }
     }
 
     #[test]

@@ -3183,6 +3183,20 @@ pump, the 15 positional buttons as bits 0 to 14 in SDL's order and the six
 axes; `Power`; `Error`), which the runtime's pad waker applies to the model
 after every pump.
 
+M9 Task 30 (D463) adds joysticks. The part also opens every joystick SDL
+reports that is not a gamepad (`SDL_EVENT_JOYSTICK_ADDED` with
+`SDL_IsGamepad` false) and turns `JOYSTICK_ADDED`, `REMOVED`,
+`AXIS_MOTION`, `HAT_MOTION` and `BUTTON_DOWN`/`UP` of those into their own
+records: `JoystickAdded` (`JoystickInfo`: instance id, name, vendor,
+product, version, SDL's counts of axes, buttons and hats; and the state),
+`JoystickRemoved`, and `JoystickState`, at most one per joystick per pump
+(`JoystickState`: every axis, the first 128 buttons as the bits of a
+`u128`, every hat as SDL's `SDL_HAT_*` bits). A joystick that a new mapping
+makes a gamepad is removed as a joystick before it is added as a pad.
+XInput ignores the joystick records; the pad waker feeds them, and the pad
+records of the pads that have an XInput slot, to DirectInput's devices
+(below). A pad or joystick open keeps the 4 ms pump.
+
 **Test script** (tests only): `MINWINE_TEST_GAMEPADS` names a text file read
 when the gamepad part starts. One action per line, `#` comment lines and
 blank lines skipped:
@@ -3193,6 +3207,8 @@ button <label> <button> down|up
 axis <label> <axis> <value>
 detach <label>
 rumble <label> <low> <high>
+joystick <label> <vendor hex> <product hex> <axes> <buttons> <hats> <name...>
+hat <label> <hat> <position>
 sync
 ```
 
@@ -3205,12 +3221,21 @@ has no connection state). Buttons are SDL's names (`south`, `east`,
 0 to 14; axes `leftx`, `lefty`, `rightx`, `righty`, `lefttrigger`,
 `righttrigger` or 0 to 5, with the raw value `SDL_SetJoystickVirtualAxis`
 takes (a trigger rests at -32768; SDL's stick Y is positive down).
-`rumble` checks the callback's last values. `sync` ends a step: the lines
+`rumble` checks the callback's last values. `joystick` (M9 Task 30, D463)
+makes an SDL virtual joystick that is not a gamepad (SDL's flight-stick
+type, which has no mapping) with the given counts (decimal, 0 to 65535);
+`button`, `axis`, `hat` and `detach` work on it, and `button` and `axis`
+also take any number 0 to 255 (SDL refuses one the device lacks, which is
+a failed line). `hat` sets a virtual hat to `centered`, `up`, `right`,
+`down`, `left`, `rightup`, `rightdown`, `leftup`, `leftdown` or SDL's
+`SDL_HAT_*` bits as a number 0 to 15. `sync` ends a step: the lines
 before the first `sync` are applied at start, and each `XInputEnable(TRUE)`
 applies the next step and a pump before it returns. A failed line is logged
 as `gamepad-test FAIL <line> (<reason>)`. While a script runs, the gamepad
-part opens only the pads the script attached: a real pad on the host gets
-no slot (`Owner::gamepads_virtual_only`).
+part opens only the pads and joysticks the script attached: a real pad on
+the host gets no slot and a real joystick is not opened
+(`Owner::gamepads_virtual_only`). DirectInput's calls do not advance the
+steps; only `XInputEnable(TRUE)` does.
 
 **`xinput1_4.dll`** (M9 Task 29, D452 to D456) is a guest DLL at
 `0x3FF8_1600_0000` that imports nothing; it reaches the runtime only
@@ -3283,9 +3308,9 @@ an A one (ANSI names are the ASCII names, other characters `?`).
 
 | selector | arguments | answer and output |
 |---:|---|---|
-| 0 `ENUM` | type, flags, legacy, wide, out*, first, capacity | EnumDevices' list: the devices from index `first`, at most `capacity`, each a full DIDEVICEINSTANCEW (1100 bytes) or A (580) with dwSize full; high half: how many are listed. `legacy` 1: DirectInput 7's types (DIDEVTYPE_*, with DIDEVTYPE_HID) for the filter and dwDevType |
-| 1 `STATUS` | guid* | GetDeviceStatus: S_OK, DI_NOTATTACHED (1) for an Em/Em2 alias, DIERR_DEVICENOTREG, E_POINTER for 0 |
-| 2 `FIND` | class guid*, name* (UTF-16), out* | FindDevice: `out` receives the 16-byte instance GUID on S_OK; no path names the keyboard or the mouse (DIERR_DEVICENOTREG) |
+| 0 `ENUM` | type, flags, legacy, wide, out*, first, capacity | EnumDevices' list: the devices from index `first`, at most `capacity`, each a full DIDEVICEINSTANCEW (1100 bytes) or A (580) with dwSize full; high half: how many are listed. `legacy` 1: DirectInput 7's types (DIDEVTYPE_*, with DIDEVTYPE_HID) for the filter and dwDevType. The mouse, the keyboard, then the connected game controllers |
+| 1 `STATUS` | guid* | GetDeviceStatus: S_OK, DI_NOTATTACHED (1) for an Em/Em2 alias or a game controller the process saw that is gone, DIERR_DEVICENOTREG, E_POINTER for 0 |
+| 2 `FIND` | class guid*, name* (UTF-16), out* | FindDevice: `out` receives the 16-byte instance GUID on S_OK; no path names the keyboard or the mouse (DIERR_DEVICENOTREG); with GUID_DEVCLASS_HIDCLASS or GUID_DEVINTERFACE_HID, a connected game controller's DIPROP_GUIDANDPATH path (any case) names it |
 | 3 `CREATE` | guid*, legacy, id | CreateDevice (`id` 0): a new device, its id in the high half. With an `id`: the device's Initialize: another GUID makes it that device with nothing set; the same GUID changes nothing |
 | 4 `CLOSE` | id | the device's last Release: unacquired and freed, its event released |
 | 5 `INFO` | id, wide, size, out* | GetDeviceInfo with the caller's dwSize (W 1100 or 1080, A 580 or 560): `size` bytes, dwSize as given |
@@ -3296,7 +3321,7 @@ an A one (ANSI names are the ASCII names, other characters `?`).
 | 10 `SET_COOP` | id, hwnd, flags | SetCooperativeLevel; the runtime classifies the window (NULL; a live top-level window of the process or the desktop window; anything else) |
 | 11 `GET_PROP` | id, property, header*, out* | GetProperty: `property` is the REFGUID's value (a MAKEDIPROP number up to 0xFFFF, else a GUID's address, which no property matches). `out` receives the header's dwSize bytes: the header as given, then the value |
 | 12 `SET_PROP` | id, property, header* | SetProperty: the value follows the header |
-| 13 `ACQUIRE` | id | Acquire |
+| 13 `ACQUIRE` | id | Acquire; DIERR_UNPLUGGED (0x80040209) for a game controller that is gone |
 | 14 `UNACQUIRE` | id | Unacquire |
 | 15 `POLL` | id | Poll |
 | 16 `STATE` | id, size, out* | GetDeviceState: exactly the format's size, `size` bytes |
@@ -3334,3 +3359,67 @@ acquired its window is in SDL relative mode, the cursor is at the centre
 of the window's rectangle, the process gets no legacy mouse messages, and
 the cursor goes back where it was when that ends. The process's end
 unacquires every device.
+
+**Game controllers** (D462, D463; every value unobserved on Windows). The
+platform's gamepad part starts, once and as at XInput's first call, at
+the first `DINPUT` call that may involve a game controller: `ENUM` for
+type 0 or DI8DEVCLASS_GAMECTRL (4) or the types 0x14 to 0x18 (legacy: 0 or
+DIDEVTYPE_JOYSTICK, with or without DIDEVTYPE_HID), `CREATE` and `STATUS`
+for a GUID that is not the keyboard's, the mouse's or an alias's, and
+`FIND`; the records of its first pump are in the devices before the call
+answers. After every pump the pad waker (on the original main thread)
+applies the pad records to XInput's model and then, with the pads' lock
+still held, takes the windows lock and feeds `nt_layer::dinput`; no code
+holds the windows lock across a round trip to the main thread. DirectInput
+lists, after the mouse and the keyboard, every pad that has an XInput slot
+(in slot order; a fifth pad waiting for a slot is not listed) and every
+joystick that is not a gamepad (in connection order):
+- dwDevType 0x10215 for a pad (0x10804 legacy), 0x10214 for a joystick
+  (0x10204 legacy); usage page and usage 1/5 and 1/4; guidFFDriver
+  GUID_NULL; the instance and product names SDL's name;
+- guidProduct `{vendor | product << 16, 0, 0, 00 00 'P' 'I' 'D' 'V' 'I'
+  'D'}`; guidInstance the same Data1, Data2 the lowest ordinal no connected
+  device with the same ids has, Data3 0, Data4 `00 00 'M' 'I' 'N' 'W' 'N'
+  'E'`; a device that goes and comes back gets its GUID back, and its old
+  device objects take it again;
+- DIPROP_GUIDANDPATH: GUID_DEVCLASS_HIDCLASS and
+  `\\?\hid#vid_<vvvv>&pid_<pppp>&ig_<nn>#minwine&<ordinal>&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}`
+  (`&ig_<nn>`, the XInput slot in hex, for a pad only; ids and ordinal in
+  lowercase hex); DIPROP_VIDPID `vendor | product << 16`;
+  DIPROP_PRODUCTNAME and DIPROP_INSTANCENAME SDL's name;
+  DIPROP_JOYSTICKID the index among the listed game controllers (the last
+  one for a device that went); DIPROP_TYPENAME DIERR_UNSUPPORTED;
+- objects at `c_dfDIJoystick2`'s native offsets: axes X, Y, Z, Rx, Ry, Rz,
+  Slider, Slider at 0 to 28 (DIDFT_ABSAXIS, DIDOI_ASPECTPOSITION, HID
+  usages 0x30 to 0x36), POVs at 32 to 44 (DIDFT_POV, `Hat Switch`, usage
+  0x39), buttons from 48 (DIDFT_PSHBUTTON, `Button <n>`, page 9 usage
+  n + 1), instances per kind from 0; DIPH_BYUSAGE takes
+  `DIMAKEUSAGEDWORD(page, usage)`. A pad has X and Y (left stick, Y down as
+  SDL reports it), Z (left trigger minus right trigger), Rx and Ry (right
+  stick), the D-pad as POV 0, and buttons A, B, X, Y, LB, RB, Back, Start,
+  LS, RS (no Guide). A joystick has SDL's first 8 axes, 4 hats and 128
+  buttons; one with more logs `restriction directinput-joystick-objects
+  truncated` once, at the next `DINPUT` call;
+- values: an axis maps SDL's -32768 to 32767 linearly onto its
+  DIPROP_RANGE (default 0 to 65535) after DIPROP_DEADZONE (inside it, the
+  centre) and DIPROP_SATURATION (beyond it, the end); RANGE, DEADZONE and
+  SATURATION are read per axis and set per axis or on the device (every
+  axis); a RANGE minimum not below its maximum is E_INVALIDARG;
+  LOGICALRANGE and PHYSICALRANGE read -32768 to 32767, GRANULARITY 1;
+  AXISMODE reads absolute and setting relative is DI_PROPNOEFFECT; a POV
+  reads hundredths of a degree clockwise from up, 0xFFFFFFFF centred; a
+  button 0x80 or 0;
+- GetCapabilities: DIDC_ATTACHED only (0 once the device is gone), the
+  counts above; SetCooperativeLevel takes BACKGROUND with EXCLUSIVE; Poll
+  answers DI_NOEFFECT while acquired; a background device records
+  whatever the focus, a foreground one while its window is the foreground
+  window;
+- each pump that changes a controller's state takes one number of the
+  process's sequence counter, shared by every record it makes on each
+  device (one per changed object, in object order), time-stamped with the
+  pump's tick count; the notification event is set once per device the
+  pump changed. XInputEnable does not gate it;
+- hotplug: a controller that goes makes its acquired devices lost
+  (DIERR_INPUTLOST), empties their buffers, leaves EnumDevices, answers
+  DI_NOTATTACHED to GetDeviceStatus, and makes Acquire DIERR_UNPLUGGED and
+  CreateDevice DIERR_DEVICENOTREG until it comes back.

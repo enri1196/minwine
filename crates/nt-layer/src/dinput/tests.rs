@@ -381,10 +381,10 @@ fn device_status_and_find_device_follow_digest_4() {
     }
     assert_eq!(lo(di.status(&m, 0)), E_POINTER);
     assert_eq!(di.status(&m, BAD), Err(Error::Fault));
-    assert_eq!(lo(di.find(0, 0, 0)), E_POINTER);
-    assert_eq!(lo(di.find(GUID_AT, 0, OUT)), E_INVALIDARG);
-    assert_eq!(lo(di.find(GUID_AT, OUT + 64, OUT)), DEVICENOTREG);
-    assert_eq!(lo(di.find(GUID_AT, OUT + 64, 0)), E_POINTER);
+    assert_eq!(lo(di.find(&m, 0, 0, 0)), E_POINTER);
+    assert_eq!(lo(di.find(&m, GUID_AT, 0, OUT)), E_INVALIDARG);
+    assert_eq!(lo(di.find(&m, GUID_AT, OUT + 64, OUT)), DEVICENOTREG);
+    assert_eq!(lo(di.find(&m, GUID_AT, OUT + 64, 0)), E_POINTER);
 }
 
 // ------------------------------------------------------------ capabilities and objects
@@ -1530,3 +1530,7 @@ fn event_notification_follows_data_notify() {
     assert_eq!(lo(di.notify(k, NotifyArg::Event(event(true)))), S_OK);
     assert_eq!(lo(di.close(k)), S_OK);
 }
+
+// Game controllers (D462) live in their own file.
+#[path = "controller_tests.rs"]
+mod controllers;

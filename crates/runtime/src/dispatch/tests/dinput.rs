@@ -4,7 +4,7 @@
 use super::*;
 use nt_layer::dinput::{
     self as model, ACQUIRED, CAPS, DEVICENOTREG, DISCL_BACKGROUND, DISCL_EXCLUSIVE, DISCL_FOREGROUND,
-    DISCL_NONEXCLUSIVE, E_HANDLE, E_INVALIDARG, E_POINTER, GUID_JOYSTICK, GUID_SYS_KEYBOARD, GUID_SYS_MOUSE,
+    DISCL_NONEXCLUSIVE, E_HANDLE, E_INVALIDARG, E_POINTER, GUID_JOYSTICK, GUID_SYS_KEYBOARD, GUID_SYS_MOUSE, INPUTLOST,
     INSTANCE_W, NOTACQUIRED, NOTBUFFERED, S_FALSE, S_OK, UNSUPPORTED,
 };
 use nt_types::window::{self as op, dinput as di};
@@ -142,4 +142,154 @@ fn task_30_dinput_operation_checks_its_arguments() {
     // The operation gives the calling thread no message queue (D463).
     assert!(!lock(&t.rt.windows).queues.has(t.rt.tid()));
     assert!(!t.rt.dinput_watch.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+/// A platform double for game controllers: the gamepad part starts with a
+/// pad and a joystick connected; the test injects records.
+struct Controllers {
+    events: std::sync::Arc<std::sync::Mutex<Vec<platform::gamepad::PadEvent>>>,
+    starts: std::sync::Arc<std::sync::atomic::AtomicU32>,
+}
+impl platform::service::Backend for Controllers {
+    fn tid(&self) -> u32 {
+        123
+    }
+    fn initialize_video(&mut self) -> Result<String, String> {
+        Err("no video in this test".into())
+    }
+    fn pump(&mut self) {}
+    fn shutdown(&mut self) {}
+    fn gamepad(&mut self, c: platform::gamepad::Command) -> Result<Vec<u8>, String> {
+        use platform::gamepad::{Command as G, JoystickInfo, JoystickState, PadEvent, PadInfo, PadPower, PadState};
+        match c {
+            G::Start { .. } => {
+                self.starts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let pad = PadInfo {
+                    instance: 7,
+                    name: "pad".into(),
+                    vendor: 0x045e,
+                    product: 0x028e,
+                    version: 1,
+                    wireless: false,
+                    rumble: true,
+                    power: PadPower::Wired,
+                };
+                let stick = JoystickInfo {
+                    instance: 9,
+                    name: "stick".into(),
+                    vendor: 0x044f,
+                    product: 0xb10a,
+                    version: 1,
+                    axes: 3,
+                    buttons: 12,
+                    hats: 1,
+                };
+                let at_rest = JoystickState { axes: vec![0; 3], buttons: 0, hats: vec![0] };
+                let mut e = self.events.lock().unwrap();
+                e.push(PadEvent::Added(pad, PadState::default()));
+                e.push(PadEvent::JoystickAdded(stick, at_rest));
+                Ok(Vec::new())
+            }
+            G::Rumble { .. } => Ok(Vec::new()),
+            G::TestStep => Err("no script".into()),
+        }
+    }
+    fn pad_events(&mut self) -> Vec<platform::gamepad::PadEvent> {
+        std::mem::take(&mut *self.events.lock().unwrap())
+    }
+    fn pads_open(&self) -> bool {
+        true
+    }
+}
+
+/// D463: the gamepad part starts at the first DirectInput call that may
+/// involve a game controller, once, and the pad waker feeds the devices
+/// after every pump, without any call; removal is DIERR_INPUTLOST.
+#[test]
+fn task_30_game_controllers_start_on_demand_and_follow_the_pumps() {
+    use platform::gamepad::{JoystickState, PadEvent};
+    let t = T::new("window-task30-controllers");
+    let events: std::sync::Arc<std::sync::Mutex<Vec<PadEvent>>> = Default::default();
+    let starts: std::sync::Arc<std::sync::atomic::AtomicU32> = Default::default();
+    let (mut owner, client) =
+        platform::service::Owner::new(Controllers { events: events.clone(), starts: starts.clone() });
+    t.rt.platform.set(client.clone()).unwrap();
+    let join = std::thread::spawn(move || owner.run(|| {}));
+    let (guid, out, fmt, objs, xguid) =
+        (t.page + 0x2000, t.page + 0x3000, t.page + 0x2100, t.page + 0x2200, t.page + 0x2300);
+    // The keyboard's and mouse's calls start nothing.
+    assert_eq!(win(&t, &[di::ENUM, 3, 0, 0, 1, out, 0, 4]), (1 << 32, 0));
+    assert_eq!(win(&t, &[di::ENUM, 2, 0, 1, 1, out, 0, 4]), (1 << 32, 0));
+    t.mem.write(guid, &GUID_SYS_KEYBOARD).unwrap();
+    assert_eq!(win(&t, &[di::STATUS, guid]), hr(S_OK));
+    assert_eq!(win(&t, &[di::CREATE, guid, 0, 0]).0 as u32, S_OK);
+    t.mem.write(guid, &model::GUID_SYS_MOUSE_EM).unwrap();
+    assert_eq!(win(&t, &[di::STATUS, guid]), hr(S_FALSE));
+    assert_eq!(t.rt.gamepad_start.get(), None);
+    // EnumDevices of every device starts it: the pad and the joystick of
+    // the first pump are listed by its answer.
+    assert_eq!(win(&t, &[di::ENUM, 0, 0, 0, 1, out, 0, 8]), (4 << 32, 0));
+    assert_eq!(t.rt.gamepad_start.get(), Some(&true));
+    assert_eq!(t.mem.read_u32(out + 2 * 1100 + 36).unwrap(), 0x1_0215, "the pad");
+    let stick: [u8; 16] = t.mem.read_vec(out + 3 * 1100 + 4, 16).unwrap().try_into().unwrap();
+    assert_eq!(stick, model::instance_guid(0x044f, 0xb10a, 0));
+    assert_eq!(win(&t, &[di::ENUM, 4, 0, 0, 1, out, 0, 8]), (2 << 32, 0));
+    assert_eq!(starts.load(std::sync::atomic::Ordering::Relaxed), 1, "once");
+    // The joystick: X and button 0, background non-exclusive, acquired.
+    t.mem.write(guid, &stick).unwrap();
+    let (v, e) = win(&t, &[di::CREATE, guid, 0, 0]);
+    assert_eq!((v as u32, e), (S_OK, 0));
+    let j = v >> 32;
+    t.mem.write(xguid, &model::GUID_X_AXIS).unwrap();
+    let mut h = Vec::new();
+    for v in [32u32, 24, model::DIDF_ABSAXIS, 8, 2, 0] {
+        h.extend_from_slice(&v.to_le_bytes());
+    }
+    h.extend_from_slice(&objs.to_le_bytes());
+    t.mem.write(fmt, &h).unwrap();
+    let mut o = Vec::new();
+    for (g, ofs, ty) in [
+        (xguid, 0u32, model::DIDFT_AXIS | model::DIDFT_ANYINSTANCE),
+        (0, 4, model::DIDFT_BUTTON | model::DIDFT_ANYINSTANCE),
+    ] {
+        o.extend_from_slice(&g.to_le_bytes());
+        for v in [ofs, ty, 0, 0] {
+            o.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    t.mem.write(objs, &o).unwrap();
+    assert_eq!(win(&t, &[di::SET_FORMAT, j, fmt]), hr(S_OK));
+    let (bg, ex) = (u64::from(DISCL_BACKGROUND), u64::from(DISCL_EXCLUSIVE));
+    let desktop = crate::geometry::DESKTOP_HWND;
+    assert_eq!(win(&t, &[di::SET_COOP, j, desktop, bg | ex]), hr(S_OK), "background exclusive (D462)");
+    assert_eq!(win(&t, &[di::ACQUIRE, j]), hr(S_OK));
+    assert_eq!(win(&t, &[di::POLL, j]), hr(S_FALSE));
+    let read = |t: &T| {
+        assert_eq!(win(t, &[di::STATE, j, 8, out]), hr(S_OK));
+        (t.mem.read_u32(out).unwrap(), t.mem.read_vec(out + 4, 1).unwrap()[0])
+    };
+    assert_eq!(read(&t), (32768, 0));
+    // A pump's state reaches the device with no call in between.
+    events
+        .lock()
+        .unwrap()
+        .push(PadEvent::JoystickState(9, JoystickState { axes: vec![32767, 0, 0], buttons: 1, hats: vec![0] }));
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while read(&t) != (65535, 0x80) {
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for the joystick's state");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // The joystick goes: its acquired device is lost.
+    events.lock().unwrap().push(PadEvent::JoystickRemoved(9));
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while win(&t, &[di::STATE, j, 8, out]) != hr(INPUTLOST) {
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for the removal");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(win(&t, &[di::ACQUIRE, j]), hr(model::UNPLUGGED));
+    t.mem.write(guid, &stick).unwrap();
+    assert_eq!(win(&t, &[di::STATUS, guid]), hr(S_FALSE), "known and gone");
+    assert!(!lock(&t.rt.windows).queues.has(t.rt.tid()));
+    client.stop();
+    join.join().unwrap();
 }

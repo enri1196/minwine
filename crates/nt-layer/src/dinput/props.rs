@@ -1,8 +1,8 @@
 //! GetProperty and SetProperty on the keyboard and the mouse (D461; digest
-//! section 8, rebuilt from r3's names, and 13.1). The header is checked
-//! first, then the object it names, then the property's own answer; a set
-//! checks read-only properties, those never settable, and the lock while
-//! acquired, in that order.
+//! section 8, rebuilt from r3's names, and 13.1) and on game controllers
+//! (D462). The header is checked first, then the object it names, then the
+//! property's own answer; a set checks read-only properties, those never
+//! settable, and the lock while acquired, in that order.
 
 use super::*;
 
@@ -74,6 +74,8 @@ enum Value {
     Range(i32, i32),
     Pointer(u64),
     Text(String),
+    /// DIPROPGUIDANDPATH: the class GUID and the path.
+    GuidPath(Guid, String),
 }
 
 /// What a header names.
@@ -117,6 +119,94 @@ impl Device {
             Target::Object(o) if self.kind == Kind::Mouse && self.objects[o].is_axis() => Some(o),
             _ => None,
         }
+    }
+
+    /// A game controller's answer (D462): `c` its controller and its
+    /// DIPROP_JOYSTICKID. Range, dead zone, saturation, granularity and
+    /// the logical and physical ranges are an axis's.
+    fn get_controller(&self, p: u32, t: Target, c: &Ctrl, joystick_id: u32) -> Result<(u32, Value), u32> {
+        let axis = match t {
+            Target::Object(o) if self.objects[o].is_axis() => Some(o),
+            _ => None,
+        };
+        let axis_props = || self.props[axis.expect("an axis")];
+        Ok(match (p, t) {
+            (DIPROP_BUFFERSIZE, Target::Device) => (S_OK, Value::Dword(self.dev.buffer_size)),
+            // Absolute, whatever a format said.
+            (DIPROP_AXISMODE, Target::Device) => (S_OK, Value::Dword(0)),
+            (DIPROP_GRANULARITY, _) if axis.is_some() => (S_OK, Value::Dword(1)),
+            (DIPROP_RANGE, _) if axis.is_some() => {
+                let (lo, hi) = axis_props().range;
+                (S_OK, Value::Range(lo, hi))
+            }
+            (DIPROP_DEADZONE, _) if axis.is_some() => (S_OK, Value::Dword(axis_props().dead_zone)),
+            (DIPROP_SATURATION, _) if axis.is_some() => (S_OK, Value::Dword(axis_props().saturation)),
+            (DIPROP_LOGICALRANGE | DIPROP_PHYSICALRANGE, _) if axis.is_some() => (S_OK, Value::Range(-32768, 32767)),
+            (DIPROP_FFGAIN, Target::Device) => (S_OK, Value::Dword(self.dev.ff_gain)),
+            (DIPROP_GUIDANDPATH, Target::Device) => (S_OK, Value::GuidPath(GUID_DEVCLASS_HIDCLASS, c.path())),
+            (DIPROP_VIDPID, Target::Device) => (S_OK, Value::Dword(u32::from(c.vendor) | u32::from(c.product) << 16)),
+            (DIPROP_PRODUCTNAME | DIPROP_INSTANCENAME, Target::Device) => (S_OK, Value::Text(c.name.clone())),
+            (DIPROP_JOYSTICKID, Target::Device) => (S_OK, Value::Dword(joystick_id)),
+            (DIPROP_APPDATA, Target::Object(o)) => {
+                if self.format.is_none() {
+                    return Err(NOTINITIALIZED);
+                }
+                (S_OK, Value::Pointer(self.props[o].app_data))
+            }
+            (DIPROP_USERNAME, Target::Device) => (S_FALSE, Value::Text(String::new())),
+            _ => return Err(UNSUPPORTED),
+        })
+    }
+
+    /// A game controller's settable axis properties (D462): RANGE (a
+    /// minimum not below the maximum is E_INVALIDARG), DEADZONE and
+    /// SATURATION (0 to 10000), per axis or for every axis on the device;
+    /// AXISMODE, which cannot become relative. `None` for the other
+    /// properties.
+    fn set_controller(&mut self, p: u32, t: Target, data: &[u8]) -> Option<u32> {
+        let axes: Vec<usize> = match t {
+            Target::Device => (0..self.objects.len()).filter(|&o| self.objects[o].is_axis()).collect(),
+            Target::Object(o) if self.objects[o].is_axis() => vec![o],
+            Target::Object(_) => Vec::new(),
+        };
+        let dword = u32_at(data, 0);
+        Some(match p {
+            DIPROP_AXISMODE if t == Target::Device => match dword {
+                // DI_PROPNOEFFECT, as the keyboard answers (D462).
+                1 => S_FALSE,
+                0 => S_OK,
+                _ => E_INVALIDARG,
+            },
+            DIPROP_RANGE if !axes.is_empty() => {
+                let (lo, hi) = (dword as i32, u32_at(data, 4) as i32);
+                if lo >= hi {
+                    return Some(E_INVALIDARG);
+                }
+                axes.iter().for_each(|&o| self.props[o].range = (lo, hi));
+                S_OK
+            }
+            DIPROP_DEADZONE | DIPROP_SATURATION if !axes.is_empty() => {
+                if dword > 10000 {
+                    return Some(E_INVALIDARG);
+                }
+                for &o in &axes {
+                    if p == DIPROP_DEADZONE {
+                        self.props[o].dead_zone = dword;
+                    } else {
+                        self.props[o].saturation = dword;
+                    }
+                }
+                if t == Target::Device {
+                    if p == DIPROP_DEADZONE {
+                        self.dev.dead_zone = dword;
+                    } else {
+                        self.dev.saturation = dword;
+                    }
+                }
+                S_OK
+            }
+            _ => return None,
+        })
     }
 
     /// GetProperty's answer (digest 8's "get" columns).
@@ -181,6 +271,11 @@ impl Device {
         if self.acquired() && p != DIPROP_FFGAIN {
             return ACQUIRED;
         }
+        if self.kind.is_controller()
+            && let Some(code) = self.set_controller(p, t, data)
+        {
+            return code;
+        }
         let dword = || u32_at(data, 0);
         match (p, t) {
             (DIPROP_BUFFERSIZE, Target::Device) => {
@@ -239,7 +334,11 @@ impl DirectInput {
             Err(code) => return hr(code),
         };
         let Some(p) = p else { return hr(UNSUPPORTED) };
-        let (code, value) = match d.get(p, t) {
+        let answer = match d.ctrl {
+            Some(i) => d.get_controller(p, t, &self.controllers[i], self.joystick_id(i)),
+            None => d.get(p, t),
+        };
+        let (code, value) = match answer {
             Ok(v) => v,
             Err(code) => return hr(code),
         };
@@ -253,6 +352,10 @@ impl DirectInput {
             }
             Value::Pointer(v) => b.extend_from_slice(&v.to_le_bytes()),
             Value::Text(s) => b.extend_from_slice(&tchars(&s, 260, true)),
+            Value::GuidPath(g, path) => {
+                b.extend_from_slice(&g);
+                b.extend_from_slice(&tchars(&path, 260, true));
+            }
         }
         b.resize(size, 0);
         write(mem, out, &b)?;

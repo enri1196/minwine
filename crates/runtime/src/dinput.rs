@@ -68,7 +68,7 @@ pub(crate) fn feed(ui: &mut Desktop, k: RawKind, data: Data, now: u64) -> bool {
     ui.dinput.suppresses(kind(k), &focus(ui))
 }
 
-fn alive(w: &nt_layer::windows::Windows, h: u64) -> bool {
+pub(crate) fn alive(w: &nt_layer::windows::Windows, h: u64) -> bool {
     w.get(h).is_ok_and(|w| w.phase != Phase::Destroying)
 }
 
@@ -154,13 +154,36 @@ impl<H: Host> Runtime<H> {
         })
     }
 
+    /// Does this call need the game controllers (D463)? EnumDevices for
+    /// every device or a game controller class or type; CreateDevice and
+    /// GetDeviceStatus for a GUID that is not the keyboard's or the
+    /// mouse's (or their aliases'); FindDevice.
+    fn needs_controllers(&self, a: &[u64; 12]) -> bool {
+        match a[0] {
+            sel::ENUM if a[3] != 0 => matches!(a[1] & 0xFF, 0 | 4),
+            sel::ENUM => matches!(a[1], 0 | 4 | 0x14..=0x18),
+            sel::CREATE | sel::STATUS => guest_mem::GuestMemoryExt::read_vec(&*self.mem, a[1], 16)
+                .ok()
+                .and_then(|g| g.try_into().ok())
+                .is_some_and(|g: model::Guid| a[1] != 0 && model::system_instance(&g).is_none()),
+            sel::FIND => a[1] != 0,
+            _ => false,
+        }
+    }
+
     fn dinput_op(&self, a: [u64; 12]) -> R {
         let mem = &*self.mem;
+        // The gamepad part starts at the first call that may involve a game
+        // controller, as at XInput's first call (D463); its first pump's
+        // records are in the devices before it answers. No lock is held.
+        if self.needs_controllers(&a) && self.ensure_gamepads() {
+            self.gamepad_logs();
+        }
         // Resolved before the windows lock: the NT layer has its own.
         let mut notify = (a[0] == sel::NOTIFY).then(|| self.notify_arg(a[2]));
         let id = a[1];
         let mut note = None;
-        let (r, pointer, watching) = {
+        let (r, pointer, watching, truncated) = {
             let mut ui = lock(&self.windows);
             let mut changed = sync(&mut ui);
             let f = focus(&ui);
@@ -171,7 +194,7 @@ impl<H: Host> Runtime<H> {
                     d.enumerate(mem, a[1] as u32, a[2] as u32, a[3] != 0, a[4] != 0, a[5], a[6] as u32, a[7] as u32)
                 }
                 sel::STATUS => d.status(mem, a[1]),
-                sel::FIND => d.find(a[1], a[2], a[3]),
+                sel::FIND => d.find(mem, a[1], a[2], a[3]),
                 sel::CREATE => d.create(mem, a[1], a[2] != 0, a[3]),
                 sel::CLOSE => d.close(id),
                 sel::INFO => d.info(mem, id, a[2] != 0, a[3] as u32, a[4]),
@@ -198,9 +221,17 @@ impl<H: Host> Runtime<H> {
             };
             // The exclusive mouse may have started or ended.
             changed |= sync(&mut ui);
-            (r, changed, ui.dinput.watching())
+            let truncated = ui.dinput.take_truncated();
+            (r, changed, ui.dinput.watching(), truncated)
         };
         self.dinput_watch.store(watching, Ordering::Relaxed);
+        if truncated {
+            self.restriction(
+                "directinput-joystick-objects",
+                "truncated",
+                "a joystick presents its first 8 axes, 4 hats and 128 buttons only (DIJOYSTATE2's layout)",
+            );
+        }
         if let Some(n) = note {
             if n.accelerated_motion {
                 self.restriction(

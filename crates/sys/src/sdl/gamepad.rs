@@ -1,7 +1,9 @@
 //! The SDL owner's gamepad part (M9 Task 29, D454, D455): SDL's gamepad
 //! subsystem on the original main thread, started on demand, its events
 //! turned into owned pad records, rumble, and the scripted virtual pads of
-//! the tests. No SDL pointer leaves `sys`.
+//! the tests. No SDL pointer leaves `sys`. It also opens every joystick
+//! SDL reports that is not a gamepad, for DirectInput (M9 Task 30, D463),
+//! with owned records of its own.
 //!
 //! Started by [`Owner::start_gamepads`]: SDL's background-events hint is
 //! set (pad input whatever the focus, D452), the pinned
@@ -70,6 +72,31 @@ pub struct PadState {
     pub axes: [i16; 6],
 }
 
+/// What SDL reports of a joystick that is not a gamepad when it connects
+/// (D463): its counts are SDL's, all of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JoystickInfo {
+    /// SDL's instance id: a key, never a DirectInput identity.
+    pub instance: u32,
+    pub name: String,
+    pub vendor: u16,
+    pub product: u16,
+    pub version: u16,
+    pub axes: u32,
+    pub buttons: u32,
+    pub hats: u32,
+}
+
+/// A joystick's whole state: every axis as SDL reports it (-32768 to
+/// 32767), its first 128 buttons as bits, every hat as SDL's
+/// `SDL_HAT_*` bits.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JoystickState {
+    pub axes: Vec<i16>,
+    pub buttons: u128,
+    pub hats: Vec<u8>,
+}
+
 /// An owned pad record from a pump.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PadEvent {
@@ -82,6 +109,13 @@ pub enum PadEvent {
     Power(u32, PadPower),
     /// A gamepad command nobody waited for failed (the platform's).
     Error(String),
+    /// A joystick that is not a gamepad connected, with its state then
+    /// (D463; XInput ignores the joystick records).
+    JoystickAdded(JoystickInfo, JoystickState),
+    JoystickRemoved(u32),
+    /// A joystick's whole state after a pump that changed it (at most one
+    /// per joystick per pump).
+    JoystickState(u32, JoystickState),
 }
 
 /// One step of a test script (D454, `docs/abi.md`): SDL virtual gamepads,
@@ -98,13 +132,14 @@ pub enum TestStep {
         wireless: bool,
         rumble: bool,
     },
-    /// Set SDL gamepad button `button` (0 to 14) down or up.
+    /// Set SDL gamepad button `button` (0 to 14), or a joystick's button,
+    /// down or up.
     Button {
         label: String,
         button: u8,
         down: bool,
     },
-    /// Set virtual axis `axis` (0 to 5) to `value`, as
+    /// Set virtual axis `axis` (a pad's 0 to 5, a joystick's any) to `value`, as
     /// `SDL_SetJoystickVirtualAxis` takes it (a trigger rests at -32768).
     Axis {
         label: String,
@@ -113,6 +148,23 @@ pub enum TestStep {
     },
     Detach {
         label: String,
+    },
+    /// Attach a virtual joystick that is not a gamepad (D463): SDL's
+    /// flight-stick type, no mapping, the given counts.
+    Joystick {
+        label: String,
+        name: String,
+        vendor: u16,
+        product: u16,
+        axes: u16,
+        buttons: u16,
+        hats: u16,
+    },
+    /// Set virtual hat `hat` to `value` (`SDL_HAT_*` bits).
+    Hat {
+        label: String,
+        hat: u8,
+        value: u8,
     },
     /// Check the last values the pad's rumble callback received.
     Rumble {
@@ -143,6 +195,10 @@ struct Virtual {
 pub(super) struct Part {
     open: BTreeMap<u32, *mut SDL_Gamepad>,
     dirty: BTreeSet<u32>,
+    /// The joysticks that are not gamepads, open (D463), and those a pump
+    /// changed.
+    joysticks: BTreeMap<u32, *mut SDL_Joystick>,
+    joysticks_dirty: BTreeSet<u32>,
     events: Vec<PadEvent>,
     virtuals: BTreeMap<String, Virtual>,
     /// The script's wireless flag of each virtual pad: SDL's virtual
@@ -200,6 +256,38 @@ fn read_state(g: *mut SDL_Gamepad) -> PadState {
     s
 }
 
+/// Joystick `j`'s whole state now: every axis and hat, the first 128
+/// buttons.
+fn read_joystick(j: *mut SDL_Joystick) -> JoystickState {
+    // SAFETY: `j` is an open joystick of the part, on the owner thread.
+    let axes = unsafe { js::SDL_GetNumJoystickAxes(j) }.max(0);
+    // SAFETY: as above.
+    let buttons = unsafe { js::SDL_GetNumJoystickButtons(j) }.clamp(0, 128);
+    // SAFETY: as above.
+    let hats = unsafe { js::SDL_GetNumJoystickHats(j) }.max(0);
+    let mut s = JoystickState::default();
+    for a in 0..axes {
+        // SAFETY: as above, an axis SDL counts.
+        s.axes.push(unsafe { js::SDL_GetJoystickAxis(j, a) });
+    }
+    for b in 0..buttons {
+        // SAFETY: as above, a button SDL counts.
+        if unsafe { js::SDL_GetJoystickButton(j, b) } {
+            s.buttons |= 1 << b;
+        }
+    }
+    for h in 0..hats {
+        // SAFETY: as above, a hat SDL counts.
+        s.hats.push(unsafe { js::SDL_GetJoystickHat(j, h) });
+    }
+    s
+}
+
+/// SDL's count, 0 for its error answer (-1).
+fn count(n: i32) -> u32 {
+    u32::try_from(n).unwrap_or(0)
+}
+
 impl Owner {
     /// Start the gamepad part (D454); again, nothing. A failure (no SDL
     /// joystick support) is the caller's to report.
@@ -250,9 +338,9 @@ impl Owner {
         }
     }
 
-    /// Is a pad open (the pump's 4 ms cadence, D454)?
+    /// Is a pad or a joystick open (the pump's 4 ms cadence, D454)?
     pub fn pads_open(&self) -> bool {
-        self.gamepad.as_ref().is_some_and(|g| !g.open.is_empty())
+        self.gamepad.as_ref().is_some_and(|g| !g.open.is_empty() || !g.joysticks.is_empty())
     }
 
     /// The pad records of the pumps since the last drain.
@@ -305,18 +393,40 @@ impl Owner {
             if part.open.contains_key(&b.which.0) {
                 part.events.push(PadEvent::Power(b.which.0, power(b.state, b.percent)));
             }
+        } else if kind == SDL_EVENT_JOYSTICK_ADDED.0 {
+            // SAFETY: the type above identifies an SDL_JoyDeviceEvent.
+            let which = unsafe { event.jdevice }.which;
+            part.joystick_added(which);
+        } else if kind == SDL_EVENT_JOYSTICK_REMOVED.0 {
+            // SAFETY: as above.
+            let which = unsafe { event.jdevice }.which.0;
+            part.joystick_removed(which);
+        } else if kind == SDL_EVENT_JOYSTICK_AXIS_MOTION.0 {
+            // SAFETY: the type above identifies an SDL_JoyAxisEvent.
+            part.joystick_changed(unsafe { event.jaxis }.which.0);
+        } else if kind == SDL_EVENT_JOYSTICK_HAT_MOTION.0 {
+            // SAFETY: the type above identifies an SDL_JoyHatEvent.
+            part.joystick_changed(unsafe { event.jhat }.which.0);
+        } else if kind == SDL_EVENT_JOYSTICK_BUTTON_DOWN.0 || kind == SDL_EVENT_JOYSTICK_BUTTON_UP.0 {
+            // SAFETY: the type above identifies an SDL_JoyButtonEvent.
+            part.joystick_changed(unsafe { event.jbutton }.which.0);
         } else {
             return false;
         }
         true
     }
 
-    /// After a poll: the whole state of each pad that changed.
+    /// After a poll: the whole state of each pad and joystick that changed.
     pub(super) fn gamepads_polled(&mut self) {
         let Some(part) = self.gamepad.as_mut() else { return };
         for id in std::mem::take(&mut part.dirty) {
             if let Some(&g) = part.open.get(&id) {
                 part.events.push(PadEvent::State(id, read_state(g)));
+            }
+        }
+        for id in std::mem::take(&mut part.joysticks_dirty) {
+            if let Some(&j) = part.joysticks.get(&id) {
+                part.events.push(PadEvent::JoystickState(id, read_joystick(j)));
             }
         }
     }
@@ -332,6 +442,10 @@ impl Owner {
             let _ = unsafe { gp::SDL_RumbleGamepad(g, 0, 0, 0) };
             // SAFETY: as above; closed once, here.
             unsafe { gp::SDL_CloseGamepad(g) };
+        }
+        for (_, j) in std::mem::take(&mut part.joysticks) {
+            // SAFETY: the part's open handle of a joystick; closed once, here.
+            unsafe { js::SDL_CloseJoystick(j) };
         }
         for (_, v) in std::mem::take(&mut part.virtuals) {
             // SAFETY: the part's own open handle of this virtual pad.
@@ -385,6 +499,47 @@ impl Owner {
                 part.virtuals.insert(label.clone(), Virtual { instance: id.0, joystick, record });
                 Ok(())
             }
+            TestStep::Joystick { label, name, vendor, product, axes, buttons, hats } => {
+                if part.virtuals.contains_key(label) {
+                    return Err(format!("device {label} is attached already"));
+                }
+                let name = CString::new(name.as_str()).map_err(|_| "NUL in name")?;
+                // A record that stays 0, 0: a joystick has no rumble here.
+                part.records.push(std::sync::Arc::default());
+                let record = part.records.len() - 1;
+                let mut desc = js::SDL_VirtualJoystickDesc::new();
+                desc.r#type = js::SDL_JOYSTICK_TYPE_FLIGHT_STICK.0 as u16;
+                desc.vendor_id = *vendor;
+                desc.product_id = *product;
+                desc.naxes = *axes;
+                desc.nbuttons = *buttons;
+                desc.nhats = *hats;
+                desc.name = name.as_ptr();
+                // SAFETY: a valid descriptor whose name SDL copies.
+                let id = unsafe { js::SDL_AttachVirtualJoystick(&desc) };
+                if id.0 == 0 {
+                    return Err(last_error());
+                }
+                // SAFETY: the instance just attached; owner thread.
+                let joystick = unsafe { js::SDL_OpenJoystick(id) };
+                if joystick.is_null() {
+                    let e = last_error();
+                    // SAFETY: as above.
+                    let _ = unsafe { js::SDL_DetachVirtualJoystick(id) };
+                    return Err(e);
+                }
+                part.virtuals.insert(label.clone(), Virtual { instance: id.0, joystick, record });
+                Ok(())
+            }
+            TestStep::Hat { label, hat, value } => {
+                let v = part.virtuals.get(label).ok_or_else(|| format!("no device {label}"))?;
+                // SAFETY: the part's open handle of a virtual device.
+                if unsafe { js::SDL_SetJoystickVirtualHat(v.joystick, i32::from(*hat), *value) } {
+                    Ok(())
+                } else {
+                    Err(last_error())
+                }
+            }
             TestStep::Button { label, button, down } => {
                 let v = part.virtuals.get(label).ok_or_else(|| format!("no pad {label}"))?;
                 // SAFETY: the part's open handle of a virtual pad.
@@ -431,6 +586,8 @@ impl Part {
             self.dirty.insert(which.0);
             return;
         }
+        // A joystick a new mapping made a gamepad is a joystick no more.
+        self.joystick_removed(which.0);
         // Under a test script, a pad it did not attach is not opened: its
         // events are then ignored as any unopened pad's.
         if self.virtual_only && !self.virtuals.values().any(|v| v.instance == which.0) {
@@ -486,5 +643,72 @@ impl Part {
         // SAFETY: as above; closed once, here.
         unsafe { gp::SDL_CloseGamepad(g) };
         self.events.push(PadEvent::Removed(which));
+    }
+
+    /// SDL's JOYSTICK_ADDED for `which`: a joystick that is not a gamepad
+    /// is opened and recorded (D463); a gamepad is the pad records'.
+    fn joystick_added(&mut self, which: SDL_JoystickID) {
+        // SAFETY: an instance id from SDL's event; owner thread.
+        if self.joysticks.contains_key(&which.0) || unsafe { gp::SDL_IsGamepad(which) } {
+            return;
+        }
+        // Under a test script, only its own virtual devices (D454).
+        if self.virtual_only && !self.virtuals.values().any(|v| v.instance == which.0) {
+            return;
+        }
+        // SAFETY: as above.
+        let j = unsafe { js::SDL_OpenJoystick(which) };
+        if j.is_null() {
+            // A device already gone again (attached and detached before the
+            // pump) is no error.
+            // SAFETY: as above; SDL owns the string.
+            if !unsafe { js::SDL_GetJoystickNameForID(which) }.is_null() {
+                self.events.push(PadEvent::Error(format!("SDL_OpenJoystick: {}", last_error())));
+            }
+            return;
+        }
+        // SAFETY: the joystick just opened; SDL owns the string.
+        let name = c_string(unsafe { js::SDL_GetJoystickName(j) });
+        // SAFETY: as above.
+        let vendor = unsafe { js::SDL_GetJoystickVendor(j) };
+        // SAFETY: as above.
+        let product = unsafe { js::SDL_GetJoystickProduct(j) };
+        // SAFETY: as above.
+        let version = unsafe { js::SDL_GetJoystickProductVersion(j) };
+        // SAFETY: as above.
+        let axes = unsafe { js::SDL_GetNumJoystickAxes(j) };
+        // SAFETY: as above.
+        let buttons = unsafe { js::SDL_GetNumJoystickButtons(j) };
+        // SAFETY: as above.
+        let hats = unsafe { js::SDL_GetNumJoystickHats(j) };
+        self.joysticks.insert(which.0, j);
+        let info = JoystickInfo {
+            instance: which.0,
+            name,
+            vendor,
+            product,
+            version,
+            axes: count(axes),
+            buttons: count(buttons),
+            hats: count(hats),
+        };
+        self.events.push(PadEvent::JoystickAdded(info, read_joystick(j)));
+    }
+
+    /// SDL's JOYSTICK_REMOVED (or a joystick that became a gamepad): it
+    /// closes and its removal is recorded.
+    fn joystick_removed(&mut self, which: u32) {
+        self.joysticks_dirty.remove(&which);
+        let Some(j) = self.joysticks.remove(&which) else { return };
+        // SAFETY: the part's open handle; closed once, here.
+        unsafe { js::SDL_CloseJoystick(j) };
+        self.events.push(PadEvent::JoystickRemoved(which));
+    }
+
+    /// A joystick's axis, hat or button moved: its state after the poll.
+    fn joystick_changed(&mut self, which: u32) {
+        if self.joysticks.contains_key(&which) {
+            self.joysticks_dirty.insert(which);
+        }
     }
 }

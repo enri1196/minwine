@@ -2,6 +2,9 @@
 //! sections 4, 5 and 13.2 of `docs/m9-evidence/task30-dinput-probe-digest.md`):
 //! GUIDs, device types, the object lists with their names, and the
 //! structures that describe them (DIDEVICEINSTANCE, DIDEVICEOBJECTINSTANCE).
+//! Game controllers' identity and objects are D462's (`controllers.rs`).
+
+use std::borrow::Cow;
 
 /// A GUID in its memory layout (Data1, Data2 and Data3 little-endian).
 pub type Guid = [u8; 16];
@@ -64,13 +67,15 @@ pub const fn instance(ty: u32) -> u32 {
     (ty >> 8) & 0xFFFF
 }
 
-/// A device kind. The keyboard and the mouse are D461's; game controllers
-/// (D462) join this enum in a later slice, with their own objects and
-/// property answers.
+/// A device kind. The keyboard and the mouse are D461's; the game
+/// controllers are D462's: an SDL-mapped pad, shown as Windows shows an
+/// XInput pad, and an SDL joystick without a gamepad mapping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Keyboard,
     Mouse,
+    Pad,
+    Joystick,
 }
 
 /// One device object.
@@ -215,63 +220,115 @@ pub fn mouse_objects() -> Vec<Object> {
     v
 }
 
+/// A game controller's objects (D462): how many axes, POVs and buttons it
+/// presents, within DIJOYSTATE2's layout. The keyboard's and the mouse's
+/// are fixed (0).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shape {
+    pub axes: u8,
+    pub povs: u8,
+    pub buttons: u8,
+}
+
 /// A device instance as EnumDevices and GetDeviceInfo describe it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Instance {
     pub instance: Guid,
     pub product: Guid,
     pub kind: Kind,
     /// An Em or Em2 alias (DI_NOTATTACHED to GetDeviceStatus).
     pub alias: bool,
+    /// tszInstanceName and tszProductName.
+    pub name: Cow<'static, str>,
+    pub shape: Shape,
+}
+
+const fn system(instance: Guid, product: Guid, kind: Kind, alias: bool, name: &'static str) -> Instance {
+    Instance {
+        instance,
+        product,
+        kind,
+        alias,
+        name: Cow::Borrowed(name),
+        shape: Shape { axes: 0, povs: 0, buttons: 0 },
+    }
 }
 
 /// The keyboard's and the mouse's instances with their aliases, in
-/// EnumDevices' order (digest 4).
+/// EnumDevices' order (digest 4); the names are en-US (D461).
 pub const SYSTEM: [Instance; 6] = [
-    Instance { instance: GUID_SYS_MOUSE, product: GUID_SYS_MOUSE, kind: Kind::Mouse, alias: false },
-    Instance { instance: GUID_SYS_MOUSE_EM, product: GUID_SYS_MOUSE, kind: Kind::Mouse, alias: true },
-    Instance { instance: GUID_SYS_MOUSE_EM2, product: GUID_SYS_MOUSE, kind: Kind::Mouse, alias: true },
-    Instance { instance: GUID_SYS_KEYBOARD, product: GUID_SYS_KEYBOARD, kind: Kind::Keyboard, alias: false },
-    Instance { instance: GUID_SYS_KEYBOARD_EM, product: GUID_SYS_KEYBOARD, kind: Kind::Keyboard, alias: true },
-    Instance { instance: GUID_SYS_KEYBOARD_EM2, product: GUID_SYS_KEYBOARD, kind: Kind::Keyboard, alias: true },
+    system(GUID_SYS_MOUSE, GUID_SYS_MOUSE, Kind::Mouse, false, "Mouse"),
+    system(GUID_SYS_MOUSE_EM, GUID_SYS_MOUSE, Kind::Mouse, true, "Mouse"),
+    system(GUID_SYS_MOUSE_EM2, GUID_SYS_MOUSE, Kind::Mouse, true, "Mouse"),
+    system(GUID_SYS_KEYBOARD, GUID_SYS_KEYBOARD, Kind::Keyboard, false, "Keyboard"),
+    system(GUID_SYS_KEYBOARD_EM, GUID_SYS_KEYBOARD, Kind::Keyboard, true, "Keyboard"),
+    system(GUID_SYS_KEYBOARD_EM2, GUID_SYS_KEYBOARD, Kind::Keyboard, true, "Keyboard"),
 ];
 
 /// The system instance with GUID `g`.
 pub fn system_instance(g: &Guid) -> Option<Instance> {
-    SYSTEM.iter().find(|i| &i.instance == g).copied()
+    SYSTEM.iter().find(|i| &i.instance == g).cloned()
 }
 
 impl Kind {
-    /// dwDevType: DirectInput 8's, or DirectInput 7's and earlier.
+    /// A game controller (D462)?
+    pub fn is_controller(self) -> bool {
+        matches!(self, Kind::Pad | Kind::Joystick)
+    }
+
+    /// dwDevType: DirectInput 8's, or DirectInput 7's and earlier. A pad
+    /// is a standard HID gamepad (a joystick of the gamepad subtype for a
+    /// legacy object), a joystick a standard HID joystick (D462).
     pub fn dev_type(self, legacy: bool) -> u32 {
         match (self, legacy) {
             (Kind::Mouse, false) => 0x112,
             (Kind::Keyboard, false) => 0x413,
             (Kind::Mouse, true) => 0x102,
             (Kind::Keyboard, true) => 0x403,
+            (Kind::Pad, false) => 0x1_0215,
+            (Kind::Pad, true) => 0x1_0804,
+            (Kind::Joystick, false) => 0x1_0214,
+            (Kind::Joystick, true) => 0x1_0204,
         }
     }
 
-    /// Its name, both instance and product (en-US, D461).
+    /// The keyboard's and the mouse's name (en-US, D461).
     pub fn name(self) -> &'static str {
         match self {
             Kind::Mouse => "Mouse",
             Kind::Keyboard => "Keyboard",
+            Kind::Pad | Kind::Joystick => "",
         }
     }
 
-    /// GetCapabilities' axes, buttons and POVs.
-    pub fn counts(self) -> (u32, u32, u32) {
+    /// The HID usage page and usage: a gamepad 1/5, a joystick 1/4, the
+    /// keyboard and the mouse none (digest 4, D462).
+    pub fn usage(self) -> (u16, u16) {
         match self {
+            Kind::Pad => (1, 5),
+            Kind::Joystick => (1, 4),
+            Kind::Keyboard | Kind::Mouse => (0, 0),
+        }
+    }
+}
+
+impl Instance {
+    /// GetCapabilities' axes, buttons and POVs.
+    pub fn counts(&self) -> (u32, u32, u32) {
+        match self.kind {
             Kind::Mouse => (3, 5, 0),
             Kind::Keyboard => (0, 128, 0),
+            Kind::Pad | Kind::Joystick => {
+                (u32::from(self.shape.axes), u32::from(self.shape.buttons), u32::from(self.shape.povs))
+            }
         }
     }
 
-    pub fn objects(self, legacy: bool) -> Vec<Object> {
-        match self {
+    pub fn objects(&self, legacy: bool) -> Vec<Object> {
+        match self.kind {
             Kind::Keyboard => keyboard_objects(legacy),
             Kind::Mouse => mouse_objects(),
+            Kind::Pad | Kind::Joystick => super::controller_objects(self.shape),
         }
     }
 }
@@ -309,12 +366,14 @@ pub fn instance_bytes(i: &Instance, legacy: bool, wide: bool) -> Vec<u8> {
     b.extend_from_slice(&i.instance);
     b.extend_from_slice(&i.product);
     b.extend_from_slice(&i.kind.dev_type(legacy).to_le_bytes());
-    let name = tchars(i.kind.name(), 260, wide);
+    let name = tchars(&i.name, 260, wide);
     b.extend_from_slice(&name);
     b.extend_from_slice(&name);
-    // guidFFDriver GUID_NULL, usage page and usage 0.
+    // guidFFDriver GUID_NULL (no force feedback, D459), the HID usages.
     b.extend_from_slice(&GUID_NULL);
-    b.extend_from_slice(&[0; 4]);
+    let (page, usage) = i.kind.usage();
+    b.extend_from_slice(&page.to_le_bytes());
+    b.extend_from_slice(&usage.to_le_bytes());
     debug_assert_eq!(b.len(), size as usize);
     b
 }
