@@ -173,8 +173,7 @@ display DC the targets import (D438), and private fonts
 (D439); image sections (CreateFileMapping with SEC_IMAGE) map PE images
 as Windows' memory manager does, and a new `dbghelp.dll` answers
 ImageNtHeader (D445); `ole32.dll` adds DoDragDrop
-within a thread. Mouse input
-reaches windows with Task 28. Where Wayland does not
+within a thread. Where Wayland does not
 allow what Windows does (absolute toplevel positions, a forced
 foreground), the runtime logs one `restriction` line per kind (the
 matrix: [D376](docs/decisions/D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md)).
@@ -191,6 +190,21 @@ as fcitx5 composes through SDL's text input, and the program gets
 WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION and the result's characters,
 surrogate pairs included. Caps Lock and Num Lock follow the compositor.
 SendInput and keyboard hooks are post-M9.
+
+Mouse input, raw input and relative mode (D428 to D432, D446 to D451): the
+pointer reaches windows as Windows' mouse messages, with hit testing,
+activation clicks, double clicks, capture, the wheel and TrackMouseEvent's
+leave and hover. The menu bar, popup menus and their cascades, the
+built-in controls and DoDragDrop work with the mouse. Raw input serves the
+mouse and the keyboard: WM_INPUT, GetRawInputData and GetRawInputBuffer
+with Windows' record lifetimes. A program that registers a raw mouse
+without legacy messages, or hides the cursor and clips it to its window,
+gets SDL relative mode: unaccelerated deltas and a virtual cursor, let go
+when the window loses the focus. SetCursorPos warps only inside the
+surface the pointer is over, ClipCursor confines inside the foreground
+window, and raw input registered for the background arrives only while
+the program has the focus; each logs a `restriction` line. SendInput and
+mouse_event are post-M9.
 
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their

@@ -885,6 +885,47 @@ fn task_28_mouse_operation_checks_its_arguments() {
     assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, 0]), (0, 998));
     assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, out]), (1, 0));
 }
+/// D446's operations: MOUSE REPLAY, and MENU's hit tests POPUP_ITEM_AT,
+/// BAR_ITEM_AT and ITEM_RECT, with bad windows, menus, items and buffers.
+#[test]
+fn task_28_menu_hit_tests_and_replay_check_their_arguments() {
+    use nt_types::window::{menu as mn, mouse as ms};
+    let t = T::new("window-task28-menus");
+    let (mii, text, out) = (t.page + 0x3000, t.page + 0x3100, t.page + 0x3200);
+    // REPLAY: the pointer over no surface of the process gives nothing back.
+    assert_eq!(win(&t, op::MOUSE, &[ms::REPLAY, 0]), (0, 0));
+    // A popup menu with one string item, and a window to lay it out in.
+    let (menu, _) = win(&t, op::MENU, &[mn::CREATE, 1]);
+    assert_ne!(menu, 0);
+    t.mem.write(text, &[b'a', 0, 0, 0]).unwrap();
+    let mut b = [0u8; 80];
+    b[..4].copy_from_slice(&80u32.to_le_bytes());
+    // MIIM_ID | MIIM_STRING, id 7, the text.
+    b[4..8].copy_from_slice(&0x42u32.to_le_bytes());
+    b[16..20].copy_from_slice(&7u32.to_le_bytes());
+    b[56..64].copy_from_slice(&text.to_le_bytes());
+    t.mem.write(mii, &b).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::INSERT, menu, 0, 1, mii]), (1, 0));
+    let w = live_window(&t, "menus-w");
+    // A bad menu, a bad window.
+    assert_eq!(win(&t, op::MENU, &[mn::POPUP_ITEM_AT, w, 0x1234, 0, 0]).1, 1401);
+    assert_eq!(win(&t, op::MENU, &[mn::POPUP_ITEM_AT, 0x1234_5678, menu, 0, 0]).1, 1400);
+    assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, 0x1234, 0, out]).1, 1401);
+    assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, 0x1234_5678, menu, 0, out]).1, 1400);
+    // A point on no item; an item past the end; a bad buffer.
+    assert_eq!(win(&t, op::MENU, &[mn::POPUP_ITEM_AT, w, menu, -100i64 as u64, -100i64 as u64]), (u64::MAX, 0));
+    assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, menu, 5, out]), (0, 0));
+    assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, menu, 0, 0x7000_0000]), (0, 998));
+    // The item's rectangle, and the item at its centre.
+    assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, menu, 0, out]), (1, 0));
+    let r = |i: u64| t.mem.read_u32(out + 4 * i).unwrap() as i32;
+    let (cx, cy) = ((r(0) + r(2)) / 2, (r(1) + r(3)) / 2);
+    assert!(r(2) > r(0) && r(3) > r(1));
+    assert_eq!(win(&t, op::MENU, &[mn::POPUP_ITEM_AT, w, menu, cx as i64 as u64, cy as i64 as u64]), (0, 0));
+    // BAR_ITEM_AT: a bad window; a window with no menu bar.
+    assert_eq!(win(&t, op::MENU, &[mn::BAR_ITEM_AT, 0x1234_5678, 0, 0]).1, 1400);
+    assert_eq!(win(&t, op::MENU, &[mn::BAR_ITEM_AT, w, 0, 0]), (u64::MAX, 0));
+}
 /// Operation 107's raw-input selectors (D431) against run r1's `ridl-*`,
 /// `ridi-*`, `reg-*`, `rid-*` and `rib-*` answers.
 #[test]

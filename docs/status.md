@@ -9,14 +9,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 in progress.** Tasks 01 to 27 are done (the first real window, waits,
+- **M9 in progress.** Tasks 01 to 28 are done (the first real window, waits,
   APCs, timers, asynchronous I/O and completion ports, processes, pipes,
   directory notifications, the registry, manifests, COM, known folders, sent
-  messages, painting, DPI, focus, the clipboard, menus and dialogs, and
-  keyboard input, layouts and the IME), and
+  messages, painting, DPI, focus, the clipboard, menus and dialogs,
+  keyboard input, layouts and the IME, and mouse input, raw input and
+  relative mode), and
   the ledger rows those tasks owned but had left missing are implemented,
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
-  47). Tasks 28 to 50 (mouse input, audio, bcrypt, the console, targets and
+  47). Tasks 29 to 50 (gamepads, audio, bcrypt, the console, targets and
   release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
@@ -64,7 +65,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - Wayland's restrictions logged as `restriction` lines (D376).
 
   Native fixture run r2 and the physical desktop pass
-  (`docs/m9-evidence/task26-*`). Mouse input is Task 28's.
+  (`docs/m9-evidence/task26-*`).
 - Keyboard input, Unicode text and the IME (M9 Task 27, D405 to D420,
   D426 and D427):
   - physical keys from SDL become Windows' key messages, with set-1 scan
@@ -91,6 +92,36 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   and under minwine; typing, menus, controls, layouts, Caps Lock and Pinyin
   through fcitx5 were checked on the physical desktop
   (`docs/m9-evidence/task27-*`). SendInput and hooks are post-M9.
+- Mouse input, raw input and relative-pointer capture (M9 Task 28, D428
+  to D432, D446 to D451):
+  - SDL's pointer events become Windows' mouse messages in the physical
+    view, with D342's fullscreen fit, double clicks by Windows' time and
+    rectangle, the wheel with its fractions carried and the cursor's
+    point on input and posted messages (D429);
+  - routing by WM_NCHITTEST, HTTRANSPARENT, WM_PARENTNOTIFY and the
+    WM_MOUSEACTIVATE chain, activation clicks, capture, and
+    TrackMouseEvent's leave and hover (D430);
+  - menus by mouse: the bar's click, hover selection, cascades and the
+    dismissing click given back (D446);
+  - raw input for the seat's mouse and keyboard: registration, WM_INPUT,
+    GetRawInputData and GetRawInputBuffer with generation-checked handles
+    and Windows' lifetimes, RIDEV_NOLEGACY and RIDEV_DEVNOTIFY (D431);
+  - GetCursorPos, SetCursorPos inside the pointer's surface, ClipCursor
+    as confinement, and SDL relative mode with a virtual cursor for a raw
+    mouse without legacy messages or a hidden cursor clipped to the
+    client (D432);
+  - the controls and DoDragDrop by mouse as native run r5 shows (D449,
+    D451);
+  - `restriction` lines for a stale cursor position, a warp outside the
+    pointer's surface, a clip beyond the surface and background raw
+    input (D432).
+
+  The `m9_mouse_raw` fixture passes against native probe run r5 on
+  Windows and under minwine, as does the controls replay
+  `m9_mouse_controls` (`docs/m9-evidence/task28-*`), and
+  `m9_mouse_raw_nodisplay` passes without a display; clicks, capture
+  drags, the wheel, relative mode, confinement and a warp were checked on
+  the physical desktop. SendInput and mouse_event are post-M9.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

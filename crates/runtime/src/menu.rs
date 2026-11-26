@@ -506,6 +506,9 @@ impl<H: Host> Runtime<H> {
     /// Popup menu window `window`'s item rows on screen: D386's layout of
     /// `menu` inside the window's frame, as [`Self::draw_popup`] draws them.
     fn popup_rows(&self, window: u64, menu: u64) -> std::result::Result<Vec<Rect>, u32> {
+        // A handle that is no menu is ERROR_INVALID_MENU_HANDLE, as every
+        // other MENU selector answers it.
+        lock(&self.windows).menus.get(menu)?;
         let dpi = self.dpi_of(window);
         let (_, l) = self.popup_layout(menu, dpi)?;
         let r = lock(&self.windows).windows.screen_rect(window).map_err(|_| INVALID_WINDOW)?;
