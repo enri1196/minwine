@@ -152,6 +152,9 @@ pub(super) struct Part {
     /// is quit (SDL may hold a detached pad's data until its last close);
     /// each at a fixed address.
     records: Vec<std::sync::Arc<RumbleRecord>>,
+    /// A test script runs: only its virtual pads are opened, never a
+    /// real one the host has (D454, tests only).
+    virtual_only: bool,
 }
 
 /// The rumble callback of a scripted virtual pad: it only records the
@@ -236,6 +239,15 @@ impl Owner {
         }
         self.gamepad = Some(part);
         Ok(())
+    }
+
+    /// A test script runs (D454): from now on the part opens only the
+    /// virtual pads the script attaches, so the host's real pads cannot
+    /// reach a deterministic test. Nothing when the part is not started.
+    pub fn gamepads_virtual_only(&mut self) {
+        if let Some(part) = self.gamepad.as_mut() {
+            part.virtual_only = true;
+        }
     }
 
     /// Is a pad open (the pump's 4 ms cadence, D454)?
@@ -417,6 +429,11 @@ impl Part {
     fn added(&mut self, which: SDL_JoystickID) {
         if self.open.contains_key(&which.0) {
             self.dirty.insert(which.0);
+            return;
+        }
+        // Under a test script, a pad it did not attach is not opened: its
+        // events are then ignored as any unopened pad's.
+        if self.virtual_only && !self.virtuals.values().any(|v| v.instance == which.0) {
             return;
         }
         // SAFETY: an instance id from SDL's event; owner thread.

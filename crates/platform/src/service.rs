@@ -309,6 +309,10 @@ impl Backend for SdlBackend {
         match command {
             G::Start { script } => {
                 self.owner.start_gamepads()?;
+                // A test script sees its own virtual pads only (D454).
+                if script.is_some() {
+                    self.owner.gamepads_virtual_only();
+                }
                 let mut failed = Vec::new();
                 match script.map(|t| crate::gamepad::Script::parse(&t)) {
                     Some(Ok(s)) => self.script = Some(s),

@@ -3432,3 +3432,19 @@ user32.dll ChangeWindowMessageFilterEx              partial  tests=conformance:m
 # to ntdll's Rtl functions and take their status (conformance:image_sections).
 ntdll.dll NtQuerySection                             partial  tests=conformance:image_sections,nt_layer::tests::sections   # SectionBasicInformation, SectionImageInformation (from the headers; ImageDynamicallyRelocated, ComPlusNativeReady and BaseBelow4gb never set), SectionOriginalBaseInformation; SectionRelocationInformation and SectionInternalImageInformation NOT_IMPLEMENTED (D445)
 ntdll.dll ZwQuerySection                             partial  tests=conformance:image_sections,nt_layer::tests::sections   # (alias of NtQuerySection)
+
+# M9 Task 29 (D452 to D456): xinput1_4 over window-bridge operation 112 and
+# SDL's gamepads. The disconnected and argument answers are native run r1's
+# (conformance:m9_xinput); the connected answers follow Microsoft's
+# documentation and are checked on SDL virtual pads (conformance:
+# m9_xinput_scripted). Ordinals 100 (XInputGetStateEx) and 108
+# (XInputGetCapabilitiesEx) have no name, as on Windows, and the same tests.
+xinput1_4.dll XInputGetState                         tested   tests=conformance:m9_xinput,conformance:m9_xinput_scripted,nt_layer::gamepad,runtime::dispatch   # slots 0 to 3 lowest free; D453's conversion (no Guide bit; ordinal 100 has it); packet numbers move only on a change; 1167 with the last error 0 for an empty slot (D453, D454)
+xinput1_4.dll XInputGetCapabilities                  tested   tests=conformance:m9_xinput,conformance:m9_xinput_scripted,nt_layer::gamepad   # gamepad type and subtype; FFB and wireless flags from what SDL reports; flags 0 and 1 only (D453)
+xinput1_4.dll XInputGetBatteryInformation            tested   tests=conformance:m9_xinput,conformance:m9_xinput_scripted,nt_layer::gamepad   # WIRED/FULL on a cable, UNKNOWN type with SDL's level on a battery, no headset; DISCONNECTED/EMPTY written for an empty slot (D453)
+xinput1_4.dll XInputGetKeystroke                     tested   tests=conformance:m9_xinput,conformance:m9_xinput_scripted,nt_layer::gamepad   # VK_PAD_* from state changes, KEYUP before KEYDOWN, repeat after 400 ms then every 100 ms (minwine's timing), 32 a slot, 255 the oldest of any slot (D453, D456)
+xinput1_4.dll XInputGetAudioDeviceIds                tested   tests=conformance:m9_xinput,conformance:m9_xinput_scripted,nt_layer::gamepad   # no pad headset: counts 0 and an empty string; r1's count rule (D456)
+xinput1_4.dll XInputSetState                         partial  tests=conformance:m9_xinput,conformance:m9_xinput_scripted,nt_layer::gamepad   # both motors through SDL_RumbleGamepad, checked on SDL virtual pads; physical rumble not yet verified (Task 29's physical session) (D454)
+xinput1_4.dll XInputEnable                           partial  tests=conformance:m9_xinput,conformance:m9_xinput_scripted,nt_layer::gamepad   # neutral data with the packet number kept, motors stopped and the vibration sent again at enable, checked on SDL virtual pads; physical rumble not yet verified (D453)
+xinput1_4.dll XInputGetStateEx                       tested   tests=conformance:m9_xinput,conformance:m9_xinput_scripted,nt_layer::gamepad   # ordinal 100, no name: XInputGetState with the Guide bit (0x0400); the packet number counts it (D453, D454)
+xinput1_4.dll XInputGetCapabilitiesEx                tested   tests=conformance:m9_xinput,conformance:m9_xinput_scripted,nt_layer::gamepad   # ordinal 108, no name: the user index, then its first argument 1 (else ERROR_INVALID_DATA), then the flags; SDL's vendor, product and version, two zero fields (D453)

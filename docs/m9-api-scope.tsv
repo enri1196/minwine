@@ -20070,10 +20070,10 @@ xaudio2_9.dll	XAudio2Create	later	later	missing	T34	M9-bounded	xaudio2-faudio-fa
 xaudio2_9.dll	XAudio2CreateV2_9	later	later	missing	T34	M9-bounded	xaudio2-faudio-facade	xaudio2-faudio
 xaudio2_9.dll	XAudio2CreateWithSharedContexts	later	later	missing	T34	M9-bounded	xaudio2-faudio-facade	xaudio2-faudio
 xaudio2_9.dll	XAudio2CreateWithVersionInfo	later	later	missing	T34	M9-bounded	xaudio2-faudio-facade	xaudio2-faudio
-xinput1_4.dll	XInputEnable	later	later	missing	T29	M9-bounded	xinput-1-4	xinput
-xinput1_4.dll	XInputGetAudioDeviceIds	later	later	missing	T29	M9-bounded	xinput-1-4	xinput
-xinput1_4.dll	XInputGetBatteryInformation	later	later	missing	T29	M9-bounded	xinput-1-4	xinput
-xinput1_4.dll	XInputGetCapabilities	later	later	missing	T29	M9-bounded	xinput-1-4	xinput
-xinput1_4.dll	XInputGetKeystroke	later	later	missing	T29	M9-bounded	xinput-1-4	xinput
-xinput1_4.dll	XInputGetState	later	later	missing	T29	M9-bounded	xinput-1-4	xinput
-xinput1_4.dll	XInputSetState	later	later	missing	T29	M9-bounded	xinput-1-4	xinput
+xinput1_4.dll	XInputEnable	later	later	partial	T29	M9-bounded	xinput-1-4	xinput
+xinput1_4.dll	XInputGetAudioDeviceIds	later	later	tested	T29	M9-bounded	xinput-1-4	xinput
+xinput1_4.dll	XInputGetBatteryInformation	later	later	tested	T29	M9-bounded	xinput-1-4	xinput
+xinput1_4.dll	XInputGetCapabilities	later	later	tested	T29	M9-bounded	xinput-1-4	xinput
+xinput1_4.dll	XInputGetKeystroke	later	later	tested	T29	M9-bounded	xinput-1-4	xinput
+xinput1_4.dll	XInputGetState	later	later	tested	T29	M9-bounded	xinput-1-4	xinput
+xinput1_4.dll	XInputSetState	later	later	partial	T29	M9-bounded	xinput-1-4	xinput

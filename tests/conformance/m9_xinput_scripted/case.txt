@@ -1,0 +1,23 @@
+# M9 Task 29 (D453, D454, D456, D457): connected XInput pads, minwine only
+# (`m9_xinput.exe scripted`, tests/guest-progs/m9_xinput.c). With
+# MINWINE_TEST_GAMEPADS naming gamepads.txt (copied into the work
+# directory), SDL virtual gamepads are attached, changed and detached one
+# script step per XInputEnable(TRUE), and the fixture checks D453's and
+# D456's connected rules (unobserved on Windows: run r1 had no pad, D452
+# item 6) and D454's slots: slot assignment and a waiting fifth pad, the
+# state conversion and packet numbers, capabilities, battery, audio,
+# keystrokes and their repeat, XInputEnable(FALSE), hotplug, a bad pointer
+# on a connected slot, and the vibration each virtual pad's rumble callback
+# received (the script's `rumble` lines: a failed one is logged as
+# `gamepad-test FAIL`, which fails the case). Only the script's pads are
+# opened: a real pad on the host cannot reach the test.
+exe = m9_xinput.exe
+args = scripted
+since = M9
+oracle = no
+timeout-seconds = 120
+input = gamepads.txt gamepads.txt
+host-env = MINWINE_TEST_GAMEPADS=gamepads.txt
+stderr-lacks = minwine[guest]: gamepad-test FAIL
+profiles = no-display
+release-profiles = no-display

@@ -272,6 +272,7 @@ mod tests {
             expect_exit: None,
             host_env: Vec::new(),
             stderr_has: Vec::new(),
+            stderr_lacks: Vec::new(),
         }
     }
 

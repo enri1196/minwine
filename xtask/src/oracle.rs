@@ -119,6 +119,9 @@ pub struct Case {
     pub host_env: Vec<(String, String)>,
     /// Starts of lines minwine's raw stderr must hold (`stderr-has`, D262).
     pub stderr_has: Vec<String>,
+    /// Starts of lines minwine's raw stderr must not hold (`stderr-lacks`:
+    /// a test's own failure lines, D454's `gamepad-test FAIL`).
+    pub stderr_lacks: Vec<String>,
 }
 
 impl Case {
@@ -233,7 +236,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         let mut compare: Vec<String> = OUTPUTS.iter().map(|s| s.to_string()).collect();
         let mut host = HostMeta::default();
         let mut expect_exit = None;
-        let (mut host_env, mut stderr_has) = (Vec::new(), Vec::new());
+        let (mut host_env, mut stderr_has, mut stderr_lacks) = (Vec::new(), Vec::new(), Vec::new());
         for (n, l) in data_lines(&text) {
             let at = |msg: String| format!("{name}/case.txt:{n}: {msg}");
             let (k, v) = l.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
@@ -297,6 +300,13 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                     }
                     stderr_has.push(text.to_string());
                 }
+                "stderr-lacks" => {
+                    let text = v.trim();
+                    if text.is_empty() {
+                        return Err(at("stderr-lacks takes the start of a line".into()));
+                    }
+                    stderr_lacks.push(text.to_string());
+                }
                 other => return Err(at(format!("unknown key {other:?}"))),
             }
         }
@@ -309,8 +319,12 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         if expect_exit.is_some() && use_oracle {
             return Err(format!("{name}/case.txt: expect-exit needs oracle = no (a golden case has its exit golden)"));
         }
-        if (!host_env.is_empty() || !stderr_has.is_empty()) && host.profiles.contains(&Profile::NativeWindows) {
-            return Err(format!("{name}/case.txt: host-env and stderr-has have no meaning under native-windows"));
+        if (!host_env.is_empty() || !stderr_has.is_empty() || !stderr_lacks.is_empty())
+            && host.profiles.contains(&Profile::NativeWindows)
+        {
+            return Err(format!(
+                "{name}/case.txt: host-env, stderr-has and stderr-lacks have no meaning under native-windows"
+            ));
         }
         if legacy_args.is_some() && !arg_lines.is_empty() {
             return Err(format!("{name}/case.txt: args and arg cannot both be given"));
@@ -335,6 +349,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             expect_exit,
             host_env,
             stderr_has,
+            stderr_lacks,
         });
     }
     check_names(&cases, only)?;
@@ -607,11 +622,16 @@ mod tests {
         let base = "exe = a.exe\nsince = M9\noracle = no\n";
         let c = load(
             "he-ok",
-            &format!("{base}host-env = MINWINE_X=off\nhost-env = B_2=a=b\nstderr-has = minwine[guest]: io\n"),
+            &format!(
+                "{base}host-env = MINWINE_X=off\nhost-env = B_2=a=b\nstderr-has = minwine[guest]: io\n\
+                 stderr-lacks = minwine[guest]: x FAIL\n"
+            ),
         )
         .unwrap();
         assert_eq!(c[0].host_env, vec![("MINWINE_X".into(), "off".into()), ("B_2".into(), "a=b".into())]);
         assert_eq!(c[0].stderr_has, vec!["minwine[guest]: io".to_string()]);
+        assert_eq!(c[0].stderr_lacks, vec!["minwine[guest]: x FAIL".to_string()]);
+        assert!(load("he-lacks", &format!("{base}stderr-lacks =\n")).is_err(), "empty text");
         assert!(load("he-name", &format!("{base}host-env = A-B=1\n")).is_err(), "bad name");
         assert!(load("he-novalue", &format!("{base}host-env = AB\n")).is_err(), "no =");
         assert!(load("he-empty", &format!("{base}stderr-has =\n")).is_err(), "empty text");

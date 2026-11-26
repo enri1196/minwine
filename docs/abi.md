@@ -493,6 +493,7 @@ each DLL's `build.rs`.
 | uxtheme.dll (M9 Task 46, D437) | `0x3FF8_1300_0000` |
 | dwmapi.dll (M9 Task 46, D437) | `0x3FF8_1400_0000` |
 | dbghelp.dll (M9 Task 46, D445) | `0x3FF8_1500_0000` |
+| xinput1_4.dll (M9 Task 29, D454) | `0x3FF8_1600_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -3205,4 +3206,29 @@ takes (a trigger rests at -32768; SDL's stick Y is positive down).
 `rumble` checks the callback's last values. `sync` ends a step: the lines
 before the first `sync` are applied at start, and each `XInputEnable(TRUE)`
 applies the next step and a pump before it returns. A failed line is logged
-as `gamepad-test FAIL <line> (<reason>)`.
+as `gamepad-test FAIL <line> (<reason>)`. While a script runs, the gamepad
+part opens only the pads the script attached: a real pad on the host gets
+no slot (`Owner::gamepads_virtual_only`).
+
+**`xinput1_4.dll`** (M9 Task 29, D452 to D456) is a guest DLL at
+`0x3FF8_1600_0000` that imports nothing; it reaches the runtime only
+through operation 112 (`MinwineWindow` through the gate). Its exports are
+`XInputGetState` 2, `XInputSetState` 3, `XInputGetCapabilities` 4,
+`XInputEnable` 5, `XInputGetBatteryInformation` 7, `XInputGetKeystroke` 8,
+`XInputGetAudioDeviceIds` 10, and, without a name as on Windows, 100
+(`XInputGetStateEx`) and 108 (`XInputGetCapabilitiesEx`); there is no
+`DllMain` export (D11). An `exports.def` line `Name @N NONAME` is an export
+by ordinal only: guest-build gives it `-export:Name,@N,NONAME`,
+`check-guest-binaries` checks that the binary has it at `N` with no name
+and no other nameless entry, and `api-status` takes its status line
+without a reference name. Each function checks D453's arguments first
+(the index, ordinal 108's first argument, the flags, a null pointer) and
+answers them without the operation. The operation writes STATE,
+STATE_EX, CAPS, CAPS_EX, BATTERY and KEYSTROKE answers into the DLL's
+own stack buffers, which the DLL copies to the caller's pointer when the
+answer writes it (a success; for BATTERY a 1167 too), so a bad pointer
+faults in the caller's thread and an empty slot's pointer is never
+touched. SET_STATE and AUDIO get the caller's pointers, read only for a
+connected slot; when the operation answers ERROR_NOACCESS, the DLL makes
+the same reads and writes itself, which raise the access violation. The
+DLL sets the last error to 0 when the answer carries `LAST_ERROR_ZERO`.
