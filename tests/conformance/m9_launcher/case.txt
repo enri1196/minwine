@@ -3,7 +3,8 @@
 # from the native observations of m9_launcher_probe run r1 45891538951
 # (docs/m9-evidence/launcher-probe-r1-windows, plan §6.2). One "check <id>"
 # line per behaviour: B1 inherited event and exit code, B2 named
-# mutex/event/semaphore, B3 named section, B4-find/-copydata/-post/-nested
+# mutex/event/semaphore, B2-case case-sensitive names (probe run r2
+# 45894988321), B3 named section, B4-find/-copydata/-post/-nested
 # windows across processes, B5 single-instance hand-over, B6 named pipe, B7
 # OpenProcess on the launcher. Under minwine the checks D421 has not built
 # yet are expected to fail (D422); each one must be removed from xfail when
@@ -16,4 +17,4 @@ oracle = no
 timeout-seconds = 300
 profiles = nested-wayland native-windows
 release-profiles = native-windows
-xfail = B3 B4-find B4-copydata B4-post B4-nested B5 B7
+xfail = B2-case B3 B4-find B4-copydata B4-post B4-nested B5 B7

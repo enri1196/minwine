@@ -12,6 +12,7 @@
 //
 //   check B1 pass|fail <detail>   inherited event and full 32-bit exit code
 //   check B2 ...                  named mutex, event, semaphore opened in a child
+//   check B2-case ...             another case of the prefix or name is not found
 //   check B3 ...                  named section shared both ways
 //   check B4-find ...             the child finds the launcher's window
 //   check B4-copydata ...         WM_COPYDATA from the child, data intact
@@ -162,6 +163,7 @@ static void test_inherit(void) {
 #define NB_SECTION 0x10
 #define NB_PROCESS 0x20
 #define NB_PIPE 0x40
+#define NB_CASE 0x80
 
 static const char token_l[] = "LAUNCHER-TOKEN-1";
 static const char token_g[] = "GAME-TOKEN-0002";
@@ -224,6 +226,7 @@ static void test_names(void) {
           (b & (NB_MUTEX | NB_EVENT | NB_SEM | NB_EXISTS)) == (NB_MUTEX | NB_EVENT | NB_SEM | NB_EXISTS) &&
               WaitForSingleObject(ev, 0) == WAIT_OBJECT_0 && prev == 3,
           "a named mutex, event or semaphore was not shared with the child");
+    verdict("B2-case", b & NB_CASE, "a name in another case was found (Windows: case-sensitive)");
     verdict("B3", (b & NB_SECTION) && seen, "the named section was not shared both ways");
     verdict("B6", (b & NB_PIPE) && pipe_ok, "the named pipe exchange failed");
     verdict("B7", b & NB_PROCESS, "the child could not open the launcher's process by id");
@@ -247,6 +250,26 @@ static void child_names(void) {
     if (h && GetLastError() == ERROR_ALREADY_EXISTS)
         r |= NB_EXISTS;
     CloseHandle(h);
+    // Names are case-sensitive on Windows: another case of the prefix is
+    // ERROR_PATH_NOT_FOUND, of the name ERROR_FILE_NOT_FOUND (probe run r2).
+    {
+        static WCHAR b[96];
+        const WCHAR *n = nm(L"", "mutex");
+        WCHAR *d = wput(b, L"Local\\");
+        for (unsigned i = 0; n[i]; i++)
+            *d++ = n[i] >= 'a' && n[i] <= 'z' ? (WCHAR)(n[i] - 32) : n[i];
+        *d = 0;
+        SetLastError(0);
+        HANDLE u = OpenMutexW(SYNCHRONIZE, FALSE, b);
+        DWORD eu = GetLastError();
+        CloseHandle(u);
+        SetLastError(0);
+        HANDLE p = OpenMutexW(SYNCHRONIZE, FALSE, nm(L"LOCAL\\", "mutex"));
+        DWORD ep = GetLastError();
+        CloseHandle(p);
+        if (!u && eu == ERROR_FILE_NOT_FOUND && !p && ep == ERROR_PATH_NOT_FOUND)
+            r |= NB_CASE;
+    }
     h = OpenEventW(EVENT_MODIFY_STATE, FALSE, nm(L"Local\\", "event"));
     if (h && SetEvent(h))
         r |= NB_EVENT;

@@ -143,7 +143,7 @@ Compared line by line with the minwine run r1 (§6.1):
 | B2 named mutex, event, semaphore in a child | works; 183 on create-existing; zero wait on the owned mutex times out (258) | same | same |
 | B2 `Global\` prefix on a `Local\` name | 2 (not found) | 2 | same |
 | B2 wrong type under a name | 6 (`ERROR_INVALID_HANDLE`) | 6 | same |
-| **B2 different case** | **3 (`ERROR_PATH_NOT_FOUND`)** | found (1, 0) | **differs** |
+| **B2 different case** | **3 for another case of the prefix, 2 for another case of the name** (run r2) | found | **differs** |
 | B3 named section | the child opens it, reads the launcher's token and writes its own; 183 on create-existing | 2; a second section is created | **missing** (D421) |
 | B7 `OpenProcess` on the launcher | opens; zero wait 258; `GetProcessId` is the parent's | 50 | **missing** (D421) |
 | B4 window lookup | `FindWindow` by class and by title, `FindWindowEx` and `EnumWindows` all find the launcher's window; owner process is the parent; title and class read back | nothing found | **missing** |
@@ -155,15 +155,23 @@ Compared line by line with the minwine run r1 (§6.1):
 | B5 single instance | 183, the first window is found, the hand-over is delivered (`0x5eed match`), result 1 | 183, then the window is not found | **missing** |
 
 Notes:
-- **Case.** The probe upper-cased the whole name, the `Local\` prefix
-  included. On Windows the failure is 3, "path not found", not 2. So the
-  `LOCAL` component did not resolve: Win32's named-object functions look
-  names up case-sensitively, and `Local` is a link in the session directory.
-  Whether the last component alone is case-sensitive is not shown yet. A
-  follow-up probe line should upper-case only the part after `Local\`, and
-  another should change only the prefix. minwine finds the name either way,
-  so there is a real difference, but its exact rule waits for that follow-up
-  before a decision is recorded.
+- **Case (settled by run r2, 45894988321,
+  `docs/m9-evidence/launcher-probe-r2-windows/`, built from `87d3d55`).**
+  Win32's named-object lookups are case-sensitive in both parts of the name:
+  - `LOCAL\` or `local\` followed by the exact name gives 3
+    (`ERROR_PATH_NOT_FOUND`): the prefix is a link that is only found with
+    its exact spelling;
+  - `Local\` followed by the name in upper case, and a bare name in upper
+    case, give 2 (`ERROR_FILE_NOT_FOUND`), for a mutex, an event and a
+    section alike.
+
+  minwine finds every mutex and event variant (r2 lines under minwine: all
+  `1 0`). The `m9_launcher` fixture checks this as `B2-case`, which is in its
+  `xfail` list until the rule is fixed. The fix is a decision of its own: the
+  catalog lookup of D273 compares case-insensitively only when
+  `OBJ_CASE_INSENSITIVE` is given, so the difference is probably in what
+  kernelbase passes. That has to be checked in the code before the entry is
+  written.
 - **Broadcast last error.** Windows returned success with last error 5
   (`ERROR_ACCESS_DENIED`), most likely from a window on the runner's desktop
   that UIPI does not let a medium-integrity process post to. It is not part of
