@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-448 entries: 437 active, 11 superseded.
+452 entries: 441 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -473,5 +473,9 @@ is in `claude.md`, section "Decisions".
 | D457 | M9 Task 29: the m9_xinput fixture, its rules and xinput1_4's pointer design (amends D454) | active | M9 | — | — | [D457-m9-task-29-the-m9-xinput-fixture-its-rules-and-the-xinput1-4-pointer-design-amends-d454.md](D457-m9-task-29-the-m9-xinput-fixture-its-rules-and-the-xinput1-4-pointer-design-amends-d454.md) |
 | D458 | M9 Task 29: held rumble left to SDL, and the DualSense's pulses (amends D454) | active | M9 | — | — | [D458-m9-task-29-held-rumble-left-to-sdl-and-the-dualsense-pulses-amends-d454.md](D458-m9-task-29-held-rumble-left-to-sdl-and-the-dualsense-pulses-amends-d454.md) |
 | D459 | M9 Task 30: scope, DirectInput devices, XInput pads, joysticks, force feedback, cooperative levels and dinput.dll | active | M9 | — | — | [D459-m9-task-30-scope-directinput-devices-xinput-pads-joysticks-force-feedback-cooperative-levels-and-dinput-dll.md](D459-m9-task-30-scope-directinput-devices-xinput-pads-joysticks-force-feedback-cooperative-levels-and-dinput-dll.md) |
+| D460 | M9 Task 30: dinput8 and dinput, their exports, creation, COM objects and class registrations | active | M9 | — | — | [D460-m9-task-30-dinput8-and-dinput-their-exports-creation-com-objects-and-class-registrations.md](D460-m9-task-30-dinput8-and-dinput-their-exports-creation-com-objects-and-class-registrations.md) |
+| D461 | M9 Task 30: the system keyboard and mouse as DirectInput devices | active | M9 | — | — | [D461-m9-task-30-the-system-keyboard-and-mouse-as-directinput-devices.md](D461-m9-task-30-the-system-keyboard-and-mouse-as-directinput-devices.md) |
+| D462 | M9 Task 30: pads and joysticks as DirectInput game controllers | active | M9 | — | — | [D462-m9-task-30-pads-and-joysticks-as-directinput-game-controllers.md](D462-m9-task-30-pads-and-joysticks-as-directinput-game-controllers.md) |
+| D463 | M9 Task 30: the DirectInput input path, buffers, acquisition, focus, exclusive modes and window-bridge operation 113 | active | M9 | — | — | [D463-m9-task-30-the-directinput-input-path-buffers-acquisition-focus-exclusive-modes-and-window-bridge-operation-113.md](D463-m9-task-30-the-directinput-input-path-buffers-acquisition-focus-exclusive-modes-and-window-bridge-operation-113.md) |
 
 <!-- index:end -->
