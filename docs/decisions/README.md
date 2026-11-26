@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-409 entries: 398 active, 11 superseded.
+411 entries: 400 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -296,13 +296,13 @@ is in `claude.md`, section "Decisions".
 | D269 | M9 Task 12: native evidence: an associated file refuses an APC routine, and a synchronous file refuses a port (amends D267) | active | M9 | — | — | [D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md](D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md) |
 | D270 | M9 Task 12: the remaining limitations are closed as bounded or not needed; SuspendThread's effect on the active count is observed natively | active | M9 | — | — | [D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md](D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md) |
 | D271 | M9 Task 13: the application-child bootstrap protocol and the handle transfer ABI | active | M9 | D274, D275, D276, D282, D328 | — | [D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md](D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md) |
-| D272 | M9 Task 13: the family arena: shared sync objects, mixed waits, owner death and process/thread ids | active | M9 | D276 | — | [D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md](D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md) |
-| D273 | M9 Task 13: the namespace reach of a process family, descriptor custody, and independent roots | active | M9 | D276, D284 | — | [D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md](D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md) |
+| D272 | M9 Task 13: the family arena: shared sync objects, mixed waits, owner death and process/thread ids | active | M9 | D276, D421 | — | [D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md](D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md) |
+| D273 | M9 Task 13: the namespace reach of a process family, descriptor custody, and independent roots | active | M9 | D276, D284, D421 | — | [D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md](D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md) |
 | D274 | M9 Task 13: bootstrap details settled in implementation (amends D271) | active | M9 | — | — | [D274-m9-task-13-bootstrap-details-settled-in-implementation-amends-d271.md](D274-m9-task-13-bootstrap-details-settled-in-implementation-amends-d271.md) |
 | D275 | M9 Task 13: native evidence: inheritable completion ports and waitable timers reach the child (amends D271) | active | M9 | D276 | — | [D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md](D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md) |
 | D276 | M9 Task 13: the user's decisions on the four Task 13 choices | active | M9 | — | — | [D276-m9-task-13-the-users-decisions-on-the-task-13-choices.md](D276-m9-task-13-the-users-decisions-on-the-task-13-choices.md) |
 | D277 | M9 Task 13: family waitable timers and family completion ports | active | M9 | — | — | [D277-m9-task-13-family-waitable-timers-and-family-completion-ports.md](D277-m9-task-13-family-waitable-timers-and-family-completion-ports.md) |
-| D278 | M9 Task 14: CreateProcess through a private child entry, a clone3/exec stub and pidfd-backed process objects | active | M9 | D328 | — | [D278-m9-task-14-createprocess-a-private-child-entry-clone3-exec-and-pidfd-process-objects.md](D278-m9-task-14-createprocess-a-private-child-entry-clone3-exec-and-pidfd-process-objects.md) |
+| D278 | M9 Task 14: CreateProcess through a private child entry, a clone3/exec stub and pidfd-backed process objects | active | M9 | D328, D421 | — | [D278-m9-task-14-createprocess-a-private-child-entry-clone3-exec-and-pidfd-process-objects.md](D278-m9-task-14-createprocess-a-private-child-entry-clone3-exec-and-pidfd-process-objects.md) |
 | D279 | M9 evidence: a GitHub-hosted Windows runner counts as native evidence | active | M9 | — | — | [D279-m9-evidence-a-github-hosted-windows-runner-counts-as-native-evidence.md](D279-m9-evidence-a-github-hosted-windows-runner-counts-as-native-evidence.md) |
 | D280 | M9 Task 14: decisions on console flags, cross-member OpenProcess and unrecorded deaths | active | M9 | D328 | — | [D280-m9-task-14-decisions-on-console-flags-cross-member-openprocess-and-signal-deaths.md](D280-m9-task-14-decisions-on-console-flags-cross-member-openprocess-and-signal-deaths.md) |
 | D281 | M9 Task 14: the status of a file named `.exe` that is not an image | active | M9 | — | — | [D281-m9-task-14-the-status-of-a-file-that-is-not-an-image.md](D281-m9-task-14-the-status-of-a-file-that-is-not-an-image.md) |
@@ -434,5 +434,7 @@ is in `claude.md`, section "Decisions".
 | D418 | M9 Task 27: composition, text input and the candidate area as built (amends D410) | active | M9 | — | — | [D418-m9-task-27-composition-text-input-and-the-candidate-area-as-built-amends-d410.md](D418-m9-task-27-composition-text-input-and-the-candidate-area-as-built-amends-d410.md) |
 | D419 | M9 Task 27: lock toggles from the compositor and an unknown layout's characters (amends D407, D410, D414) | active | M9 | — | — | [D419-m9-task-27-lock-toggles-from-the-compositor-and-an-unknown-layouts-characters-amends-d407-d410-d414.md](D419-m9-task-27-lock-toggles-from-the-compositor-and-an-unknown-layouts-characters-amends-d407-d410-d414.md) |
 | D420 | M9 Task 27: the m9_keyboard fixture and its rules (amends D408) | active | M9 | — | — | [D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md](D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md) |
+| D421 | One shared object region for each prefix, instead of one for each family | active | M9 | — | — | [D421-one-shared-object-region-for-each-prefix-instead-of-one-for-each-family.md](D421-one-shared-object-region-for-each-prefix-instead-of-one-for-each-family.md) |
+| D422 | Expected failures in self-checking conformance cases | active | M9 | — | — | [D422-expected-failures-in-self-checking-conformance-cases.md](D422-expected-failures-in-self-checking-conformance-cases.md) |
 
 <!-- index:end -->

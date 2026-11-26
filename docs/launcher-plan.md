@@ -125,22 +125,24 @@ What this changes in §5:
 
 ## 7. Open questions for the user
 
-1. **Milestone.** Should phases 3 and 4 be done as M9 follow-ups (the area of
+1. *(Answered 2026-11-26, D421: phase 3a as an M9 follow-up, 3b and 4 as the first M10 work.)* **Milestone.** Should phases 3 and 4 be done as M9 follow-ups (the area of
    Tasks 13 and 23) or in M11, as plan §5 has it now?
-2. **Scope of sharing.** Should the shared namespace (3b, 4) cover the whole
+2. *(Answered 2026-11-26, D421: the whole prefix.)* **Scope of sharing.** Should the shared namespace (3b, 4) cover the whole
    prefix, as named pipes do (D284), or should it stay with families and treat
    independent roots as Windows sessions? The prefix is the Windows behaviour
    for one user. The cost is that one shared region serves every program in the
    prefix.
-3. **Expected failures.** Should a self-checking case be able to declare
+3. *(Answered 2026-11-26, D422: `xfail` in `case.txt`.)* **Expected failures.** Should a self-checking case be able to declare
    expected failures, or should the fixture skip the behaviours that are not
    supported and print `skip <reason>`?
 
-## 8. Draft decision entries (proposed, not recorded)
+## 8. Draft decision entries
 
-These drafts are for the user to review. When accepted, each becomes a file in
-`docs/decisions/` with the next free number. The header fields are added then,
-and `cargo xtask decisions --index` is run.
+Both drafts were recorded on 2026-11-26. Draft A is D421
+(`docs/decisions/D421-one-shared-object-region-for-each-prefix-instead-of-one-for-each-family.md`)
+and Draft B is D422
+(`docs/decisions/D422-expected-failures-in-self-checking-conformance-cases.md`).
+The recorded entries are the reference; the drafts below are kept as history.
 
 ### Draft A. One shared object region for each prefix, instead of one for each family (amends D272, D273)
 
