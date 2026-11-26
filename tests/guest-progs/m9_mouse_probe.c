@@ -33,10 +33,21 @@
 // cursor position, ClipCursor), track (TrackMouseEvent and
 // _TrackMouseEvent), rawinfo (device list and info, registration rules),
 // si-check, clicks, wheel, capture and rawsi (WM_INPUT, GetRawInputData and
-// GetRawInputBuffer), and (run r4) menubar and popupmenu: the menu bar's
-// loop and TrackPopupMenu driven by the mouse.
+// GetRawInputBuffer), (run r4) menubar and popupmenu: the menu bar's
+// loop and TrackPopupMenu driven by the mouse, and (run r5) buttons, edits,
+// lists, combo, scrollbars and dragdrop: the built-in controls (push, default,
+// check and radio buttons; single- and multi-line edits; single and
+// extended-selection list boxes; drop-down and drop-down-list combo boxes
+// and their dropped lists; a scroll bar control and a window's scroll bar)
+// and OLE's DoDragDrop, each driven by mouse steps another thread sends
+// while the window's thread pumps or sits in the control's own loop. The
+// controls are subclassed to trace what they receive; each case prints its
+// trace (with "snap:" states taken mid-case) and then the controls' state.
+// Counts that depend on timing (auto-repeat, DoDragDrop's calls) print on
+// lines of their own.
 
 #include "m9probe.h"
+#include <ole2.h>
 
 static HMODULE user32_, comctl32_;
 // NEXTRAWINPUTBLOCK aligns with QWORD, which the headers leave undeclared.
@@ -118,6 +129,16 @@ typedef unsigned long long QWORD;
 #define GetMenuBarInfo(...) UF(GetMenuBarInfo)(__VA_ARGS__)
 #define GetMenuItemRect(...) UF(GetMenuItemRect)(__VA_ARGS__)
 #define GetGUIThreadInfo(...) UF(GetGUIThreadInfo)(__VA_ARGS__)
+#define SendMessageW(...) UF(SendMessageW)(__VA_ARGS__)
+#define CallWindowProcW(...) UF(CallWindowProcW)(__VA_ARGS__)
+#define GetComboBoxInfo(...) UF(GetComboBoxInfo)(__VA_ARGS__)
+#define GetScrollBarInfo(...) UF(GetScrollBarInfo)(__VA_ARGS__)
+#define SetScrollInfo(...) UF(SetScrollInfo)(__VA_ARGS__)
+#define GetScrollInfo(...) UF(GetScrollInfo)(__VA_ARGS__)
+#define SetScrollPos(...) UF(SetScrollPos)(__VA_ARGS__)
+#define GetScrollPos(...) UF(GetScrollPos)(__VA_ARGS__)
+#define GetWindowTextW(...) UF(GetWindowTextW)(__VA_ARGS__)
+#define IsWindowVisible(...) UF(IsWindowVisible)(__VA_ARGS__)
 
 typedef BOOL(WINAPI *track_fn)(LPTRACKMOUSEEVENT);
 
@@ -564,6 +585,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, m, wp, lp);
 }
 
+static LRESULT CALLBACK cproc(HWND h, UINT m, WPARAM wp, LPARAM lp);
+
 static int registered_;
 static void register_classes(void) {
     if (registered_)
@@ -581,6 +604,12 @@ static void register_classes(void) {
     RegisterClassExW(&wc);
     wc.style = 0;
     wc.lpszClassName = L"M9MsN";
+    RegisterClassExW(&wc);
+    // Run r5's controls' parent (and its scroll window and drag windows).
+    wc.lpfnWndProc = cproc;
+    wc.style = CS_DBLCLKS;
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = L"M9MsP";
     RegisterClassExW(&wc);
 }
 
@@ -2272,6 +2301,1272 @@ static void family_popupmenu(void) {
     menu_windows_end();
 }
 
+// ------------------------------------------------------------ controls by mouse (r5)
+
+// The built-in controls and DoDragDrop driven by the mouse (run r5). As in
+// the menu families, another thread sends a script of guarded steps while
+// the family's thread pumps or sits in a control's own loop. The controls
+// are subclassed to trace what they receive; their parent P (class M9MsP,
+// `cproc`) traces the notifications. Each case prints its trace
+// ("t-<family>-<case>", with "snap:" items the sender took mid-case) and
+// then the state ("<family>-<case> cap=<capture> foc=<focus> ...").
+
+enum { C_NONE, C_MOVE, C_DRAG, C_DOWN, C_UP, C_CLICK, C_DBL, C_DBLDOWN, C_SCLICK, C_CCLICK, C_ESC, C_WHEEL, C_SNAP };
+typedef struct {
+    BYTE act, pt;
+    WORD ms;
+} cstep_t;
+
+/// The points the steps act at, by index (0: none): a screen point fixed
+/// before the case, or a dropped combo list's item found when the step runs.
+enum { PK_SCREEN = 1, PK_CBITEM };
+typedef struct {
+    int kind;
+    POINT p;
+    HWND h;
+    int item;
+} cpt_t;
+static cpt_t cpt_[24];
+static const cstep_t *cs_seq_;
+static unsigned cs_n_;
+static DWORD cs_tid_;
+static volatile LONG cs_nopt_;
+static void (*cs_snap_)(void);
+static HWND ctlp_;
+
+static void pt_at(int i, HWND h, int x, int y) {
+    cpt_[i].kind = PK_SCREEN;
+    cpt_[i].p = screen_of(h, x, y);
+}
+static void pt_mid(int i, HWND h) {
+    RECT r;
+    GetClientRect(h, &r);
+    pt_at(i, h, r.right / 2, r.bottom / 2);
+}
+static void pt_cbitem(int i, HWND cb, int item) {
+    cpt_[i].kind = PK_CBITEM;
+    cpt_[i].h = cb;
+    cpt_[i].item = item;
+}
+/// Run in the sender's thread.
+static int pt_get(int i, POINT *p) {
+    cpt_t *c = &cpt_[i];
+    if (c->kind == PK_SCREEN) {
+        *p = c->p;
+        return 1;
+    }
+    if (c->kind != PK_CBITEM)
+        return 0;
+    COMBOBOXINFO ci;
+    zero(&ci, sizeof ci);
+    ci.cbSize = sizeof ci;
+    if (!GetComboBoxInfo(c->h, &ci) || !ci.hwndList || !IsWindowVisible(ci.hwndList))
+        return 0;
+    RECT r;
+    if (SendMessageW(ci.hwndList, LB_GETITEMRECT, (WPARAM)c->item, (LPARAM)&r) == LB_ERR)
+        return 0;
+    POINT q = {(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+    ClientToScreen(ci.hwndList, &q);
+    *p = q;
+    return 1;
+}
+
+/// A line built in the sender's thread (num() and tb_ belong to the
+/// family's thread).
+typedef struct {
+    char b[240];
+    unsigned k;
+} sbuf_t;
+static void sb_s(sbuf_t *s, const char *t) {
+    while (*t && s->k < sizeof s->b - 1)
+        s->b[s->k++] = *t++;
+    s->b[s->k] = 0;
+}
+static void sb_n(sbuf_t *s, long long v) {
+    char t[24];
+    unsigned n = 0;
+    unsigned long long u = v < 0 ? (unsigned long long)-v : (unsigned long long)v;
+    do {
+        t[n++] = (char)('0' + u % 10);
+        u /= 10;
+    } while (u);
+    if (v < 0)
+        sb_s(s, "-");
+    while (n) {
+        char c[2] = {t[--n], 0};
+        sb_s(s, c);
+    }
+}
+static void sb_x(sbuf_t *s, unsigned long long v) {
+    sb_s(s, "0x");
+    int started = 0;
+    for (int i = 15; i >= 0; i--) {
+        int d = (v >> (4 * i)) & 15;
+        if (d || started || i == 0) {
+            char c[2] = {"0123456789abcdef"[d], 0};
+            sb_s(s, c);
+            started = 1;
+        }
+    }
+}
+/// "snap:cap=<capture>,foc=<focus>" of the family's thread.
+static void snap_head(sbuf_t *s) {
+    GUITHREADINFO g;
+    zero(&g, sizeof g);
+    g.cbSize = sizeof g;
+    GetGUIThreadInfo(cs_tid_, &g);
+    s->k = 0;
+    s->b[0] = 0;
+    sb_s(s, "snap:cap=");
+    sb_s(s, wtag(g.hwndCapture));
+    sb_s(s, ",foc=");
+    sb_s(s, wtag(g.hwndFocus));
+}
+
+/// Left button up, only when the probe holds it.
+static void up0(void) {
+    if (held_ & 1)
+        release(0);
+}
+
+static DWORD WINAPI cs_sender(void *unused) {
+    (void)unused;
+    Sleep(250);
+    for (unsigned i = 0; i < cs_n_; i++) {
+        const cstep_t *s = &cs_seq_[i];
+        if (s->pt) {
+            POINT p;
+            if (!pt_get(s->pt, &p)) {
+                InterlockedIncrement(&cs_nopt_);
+                continue;
+            }
+            if (s->act == C_DRAG) {
+                POINT c = cursor();
+                for (int k = 1; k <= 4; k++) {
+                    POINT q = {c.x + (p.x - c.x) * k / 4, c.y + (p.y - c.y) * k / 4};
+                    send_abs(q);
+                    Sleep(40);
+                }
+            } else {
+                send_abs(p);
+            }
+            Sleep(80);
+        }
+        switch (s->act) {
+        case C_DOWN: press(0); break;
+        case C_UP: up0(); break;
+        case C_CLICK:
+            press(0);
+            Sleep(30);
+            up0();
+            break;
+        case C_DBL:
+        case C_DBLDOWN:
+            press(0);
+            Sleep(30);
+            up0();
+            Sleep(60);
+            press(0);
+            if (s->act == C_DBL) {
+                Sleep(30);
+                up0();
+            }
+            break;
+        case C_SCLICK:
+        case C_CCLICK: {
+            WORD vk = s->act == C_SCLICK ? VK_SHIFT : VK_CONTROL;
+            WORD sc = s->act == C_SCLICK ? 0x2A : 0x1D;
+            send_key(vk, sc, 0);
+            Sleep(30);
+            press(0);
+            Sleep(30);
+            up0();
+            Sleep(30);
+            send_key(vk, sc, KEYEVENTF_KEYUP);
+            break;
+        }
+        case C_ESC:
+            send_key(VK_ESCAPE, 0x01, 0);
+            Sleep(30);
+            send_key(VK_ESCAPE, 0x01, KEYEVENTF_KEYUP);
+            break;
+        // A third of a notch down (a touchpad's step).
+        case C_WHEEL: send_mouse(MOUSEEVENTF_WHEEL, (DWORD)-40, 0, 0, 0); break;
+        case C_SNAP:
+            if (cs_snap_)
+                cs_snap_();
+            break;
+        }
+        Sleep(s->ms ? s->ms : 200);
+    }
+    up0();
+    Sleep(250);
+    return 0;
+}
+
+/// Run one case's steps: no double click with the case before, the trace
+/// cleared, the sender started and waited for while this thread pumps; then
+/// "t-<fam>-<name>".
+static void cs_case(const char *fam_, const char *name, const cstep_t *s, unsigned n) {
+    pump_w(GetDoubleClickTime() + 100);
+    tr_clear();
+    si_refused_ = 0;
+    cs_seq_ = s;
+    cs_n_ = n;
+    cs_tid_ = GetCurrentThreadId();
+    InterlockedExchange(&cs_nopt_, 0);
+    HANDLE th = CreateThread(0, 0, cs_sender, 0, 0, 0);
+    while (WaitForSingleObject(th, 0) != WAIT_OBJECT_0)
+        pump_w(50);
+    pump_w(250);
+    CloseHandle(th);
+    char k[96];
+    unsigned j = 0;
+    for (const char *p = fam_; *p && j < 40; p++)
+        k[j++] = *p;
+    k[j++] = '-';
+    for (const char *p = name; *p && j < 94; p++)
+        k[j++] = *p;
+    k[j] = 0;
+    obs_trace("t", k);
+    LONG np = InterlockedCompareExchange(&cs_nopt_, 0, 0);
+    if (np)
+        obs("nopoint", k, np);
+}
+#define CASE(fn, name, ...)                                                                                            \
+    do {                                                                                                               \
+        static const cstep_t s_[] = {__VA_ARGS__};                                                                     \
+        fn(name, s_, sizeof s_ / sizeof s_[0]);                                                                        \
+    } while (0)
+
+/// "observe <fam>-<name> cap=<capture> foc=<focus>", the line left open.
+static void st_head(const char *fam_, const char *name) {
+    head(fam_, name);
+    out("cap=");
+    out(wtag(GetCapture()));
+    out(" foc=");
+    out(wtag(GetFocus()));
+}
+static void st_end(void) {
+    out("\n");
+    release_all();
+    pump_w(100);
+    ReleaseCapture();
+    tr_clear();
+}
+
+// The controls' trace.
+
+static WNDPROC sub_orig_[16];
+static int tag_idx(HWND h) {
+    for (int i = 0; i < 16; i++)
+        if (h && tag_h[i] == h)
+            return i;
+    return -1;
+}
+
+/// Hold-to-repeat cases count SB_LINEDOWN instead of tracing each.
+static int sb_count_mode_, sb_lines_;
+
+static void ctl_trace(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    switch (m) {
+    case WM_MOUSEMOVE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_LBUTTONDBLCLK:
+    case WM_MOUSEWHEEL:
+    case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONUP:
+    case WM_NCLBUTTONDBLCLK:
+    case WM_CAPTURECHANGED:
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+    case WM_CANCELMODE:
+    case WM_KEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSCOMMAND:
+    case WM_PARENTNOTIFY: trace_msg(h, m, wp, lp); return;
+    // "<window>.cmd:<control>,<code>" (a menu or accelerator: "0,<code>,<id>").
+    case WM_COMMAND:
+        tb_reset();
+        tb_s(wtag(h));
+        tb_s(".cmd:");
+        tb_s(wtag((HWND)lp));
+        tb_s(",");
+        tb_n(HIWORD(wp));
+        if (!lp) {
+            tb_s(",");
+            tb_n(LOWORD(wp));
+        }
+        tr(tb_);
+        return;
+    // "<window>.vscroll:<code>,<position word>,<bar control or 0>".
+    case WM_VSCROLL:
+    case WM_HSCROLL:
+        tb_reset();
+        tb_s(wtag(h));
+        tb_s(m == WM_VSCROLL ? ".vscroll:" : ".hscroll:");
+        tb_n(LOWORD(wp));
+        tb_s(",");
+        tb_n(HIWORD(wp));
+        tb_s(",");
+        tb_s(wtag((HWND)lp));
+        tr(tb_);
+        return;
+    }
+    const char *n = 0;
+    int two = 0, hexw = 0;
+    switch (m) {
+    case BM_SETSTATE: n = "bmstate"; break;
+    case BM_SETCHECK: n = "bmcheck"; break;
+    case BM_CLICK: n = "bmclick"; break;
+    case BM_SETSTYLE:
+        n = "bmstyle";
+        hexw = 1;
+        break;
+    case CB_SHOWDROPDOWN: n = "cbshow"; break;
+    case CB_SETCURSEL: n = "cbsetcur"; break;
+    case LB_SETCURSEL: n = "lbsetcur"; break;
+    case LB_SETSEL:
+        n = "lbsetsel";
+        two = 1;
+        break;
+    case LB_SETTOPINDEX: n = "lbtop"; break;
+    case LB_SETCARETINDEX: n = "lbcaret"; break;
+    case EM_SETSEL:
+        n = "emsetsel";
+        two = 1;
+        break;
+    case 0x0131: // WM_LBTRACKPOINT
+        n = "lbtrack";
+        two = 1;
+        break;
+    }
+    if (!n)
+        return;
+    tb_reset();
+    tb_s(wtag(h));
+    tb_s(".");
+    tb_s(n);
+    tb_s(":");
+    if (hexw)
+        tb_x(wp);
+    else
+        tb_n((LONG)wp);
+    if (two) {
+        tb_s(",");
+        tb_n((LONG)lp);
+    }
+    tr(tb_);
+}
+
+static LRESULT CALLBACK sub_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    int i = tag_idx(h);
+    WNDPROC o = i >= 0 ? sub_orig_[i] : 0;
+    if (!o)
+        return DefWindowProcW(h, m, wp, lp);
+    ctl_trace(h, m, wp, lp);
+    return CallWindowProcW(o, h, m, wp, lp);
+}
+static HWND subclass(HWND h, const char *tag) {
+    if (!h)
+        return h;
+    tag_set(h, tag);
+    int i = tag_idx(h);
+    if (i < 0)
+        return h;
+    sub_orig_[i] = (WNDPROC)GetWindowLongPtrW(h, GWLP_WNDPROC);
+    SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)sub_proc);
+    return h;
+}
+static HWND ctl(HWND parent, const char *tag, const WCHAR *cls, DWORD style, int x, int y, int w, int hgt, int id,
+                const WCHAR *text) {
+    HWND h = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, hgt, parent,
+                             (HMENU)(INT_PTR)id, inst, 0);
+    return subclass(h, tag);
+}
+
+// DoDragDrop's source window: a press in it starts the drag.
+static HWND dd_a_;
+static void dd_start(void);
+
+/// P's procedure (also the scroll window W and the drag windows A and B):
+/// traced; it moves its scroll bars as an application does.
+static LRESULT CALLBACK cproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_VSCROLL || m == WM_HSCROLL) {
+        int code = LOWORD(wp);
+        int quiet = sb_count_mode_ && code == SB_LINEDOWN && sb_lines_++;
+        if (!quiet)
+            ctl_trace(h, m, wp, lp);
+        HWND bar = (HWND)lp;
+        int which = bar ? SB_CTL : m == WM_VSCROLL ? SB_VERT : SB_HORZ;
+        HWND t = bar ? bar : h;
+        SCROLLINFO si;
+        zero(&si, sizeof si);
+        si.cbSize = sizeof si;
+        si.fMask = SIF_ALL;
+        GetScrollInfo(t, which, &si);
+        int pos = si.nPos;
+        switch (code) {
+        case SB_LINEUP: pos -= 1; break;
+        case SB_LINEDOWN: pos += 1; break;
+        case SB_PAGEUP: pos -= 10; break;
+        case SB_PAGEDOWN: pos += 10; break;
+        case SB_THUMBTRACK: pos = si.nTrackPos; break;
+        case SB_THUMBPOSITION: pos = HIWORD(wp); break;
+        case SB_TOP: pos = si.nMin; break;
+        case SB_BOTTOM: pos = si.nMax; break;
+        }
+        if (pos != si.nPos)
+            SetScrollPos(t, which, pos, TRUE);
+        return 0;
+    }
+    ctl_trace(h, m, wp, lp);
+    if (m == WM_LBUTTONDOWN && h == dd_a_ && dd_a_) {
+        dd_start();
+        return 0;
+    }
+    return DefWindowProcW(h, m, wp, lp);
+}
+
+static HWND cparent(void) {
+    register_classes();
+    tags_reset();
+    ctlp_ = CreateWindowExW(0, L"M9MsP", L"m9 mouse probe controls", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 60, 60, 480,
+                          330, 0, 0, inst, 0);
+    tag_set(ctlp_, "P");
+    return ctlp_;
+}
+static void cparent_show(void) {
+    ShowWindow(ctlp_, SW_SHOW);
+    UpdateWindow(ctlp_);
+    SetForegroundWindow(ctlp_);
+    SetFocus(ctlp_);
+    pump_w(300);
+    obs_s("ctl-foreground", "", wtag(GetForegroundWindow()));
+    tr_clear();
+}
+/// Every button up before the windows go; "buttons-at-end-<fam>".
+static void cparent_end(const char *fam_) {
+    release_all();
+    pump_w(100);
+    ReleaseCapture();
+    tr_clear();
+    obs("buttons-at-end", fam_, buttons(1));
+    cs_snap_ = 0;
+    DestroyWindow(ctlp_);
+    ctlp_ = 0;
+    pump_w(50);
+    tr_clear();
+    tags_reset();
+}
+
+// ------------------------------------------------------------ buttons (r5)
+
+// Push buttons B1 and B2, a default push button DB, an auto check box CK
+// and an auto radio group R1 to R3 (R1 checked before each case). States
+// print as BM_GETSTATE (1 checked, 4 pushed, 8 focus); push buttons' styles
+// as their low four bits.
+
+static HWND bt_[7];
+static const char *const bt_tag_[7] = {"B1", "B2", "DB", "CK", "R1", "R2", "R3"};
+
+static void bt_snap(void) {
+    sbuf_t s;
+    snap_head(&s);
+    for (int i = 0; i < 7; i++) {
+        LRESULT st = SendMessageW(bt_[i], BM_GETSTATE, 0, 0);
+        if (st) {
+            sb_s(&s, ",");
+            sb_s(&s, bt_tag_[i]);
+            sb_s(&s, "=");
+            sb_x(&s, (unsigned long long)st);
+        }
+    }
+    tr(s.b);
+}
+
+static void bt_case(const char *name, const cstep_t *s, unsigned n) {
+    ReleaseCapture();
+    SetFocus(ctlp_);
+    for (int i = 0; i < 7; i++) {
+        SendMessageW(bt_[i], BM_SETSTATE, FALSE, 0);
+        SendMessageW(bt_[i], BM_SETCHECK, i == 4 ? BST_CHECKED : BST_UNCHECKED, 0);
+    }
+    SendMessageW(bt_[0], BM_SETSTYLE, BS_PUSHBUTTON, TRUE);
+    SendMessageW(bt_[1], BM_SETSTYLE, BS_PUSHBUTTON, TRUE);
+    SendMessageW(bt_[2], BM_SETSTYLE, BS_DEFPUSHBUTTON, TRUE);
+    pump_w(50);
+    cs_case("bt", name, s, n);
+    st_head("bt", name);
+    for (int i = 0; i < 7; i++) {
+        out(" ");
+        out(bt_tag_[i]);
+        out("=");
+        out(numx((unsigned long long)SendMessageW(bt_[i], BM_GETSTATE, 0, 0)));
+    }
+    for (int i = 0; i < 3; i++) {
+        out(" ");
+        out(bt_tag_[i]);
+        out("s=");
+        out(num(GetWindowLongW(bt_[i], GWL_STYLE) & 0xF));
+    }
+    st_end();
+}
+
+static void family_buttons(void) {
+    cparent();
+    static const struct {
+        const WCHAR *t;
+        DWORD st;
+        int x, y, w, h;
+    } d[7] = {{L"One", BS_PUSHBUTTON | WS_GROUP, 20, 20, 100, 30},
+              {L"Two", BS_PUSHBUTTON | WS_GROUP, 140, 20, 100, 30},
+              {L"Def", BS_DEFPUSHBUTTON | WS_GROUP, 260, 20, 100, 30},
+              {L"Check", BS_AUTOCHECKBOX | WS_GROUP, 20, 70, 120, 24},
+              {L"Radio 1", BS_AUTORADIOBUTTON | WS_GROUP, 20, 110, 120, 24},
+              {L"Radio 2", BS_AUTORADIOBUTTON, 20, 140, 120, 24},
+              {L"Radio 3", BS_AUTORADIOBUTTON, 20, 170, 120, 24}};
+    for (int i = 0; i < 7; i++)
+        bt_[i] = ctl(ctlp_, bt_tag_[i], L"BUTTON", d[i].st, d[i].x, d[i].y, d[i].w, d[i].h, 101 + i, d[i].t);
+    cparent_show();
+    // 1 B1, 2 B2, 3 DB, 4 CK, 5 R1, 6 R2, 7 R3 (centres), 8 P's client.
+    for (int i = 0; i < 7; i++)
+        pt_mid(i + 1, bt_[i]);
+    pt_at(8, ctlp_, 300, 260);
+    cs_snap_ = bt_snap;
+    CASE(bt_case, "click", {C_CLICK, 1, 0});
+    CASE(bt_case, "press-out-release", {C_DOWN, 1, 0}, {C_SNAP, 0, 0}, {C_DRAG, 8, 0}, {C_SNAP, 0, 0}, {C_UP, 0, 0});
+    CASE(bt_case, "press-out-back-release", {C_DOWN, 1, 0}, {C_DRAG, 8, 0}, {C_SNAP, 0, 0}, {C_DRAG, 1, 0},
+         {C_SNAP, 0, 0}, {C_UP, 0, 0});
+    CASE(bt_case, "dbl", {C_DBL, 1, 0});
+    CASE(bt_case, "click-check", {C_CLICK, 4, 0});
+    CASE(bt_case, "dbl-check", {C_DBL, 4, 0});
+    CASE(bt_case, "click-radio", {C_CLICK, 6, 0});
+    CASE(bt_case, "dbl-radio", {C_DBL, 7, 0});
+    CASE(bt_case, "press-a-release-b", {C_DOWN, 1, 0}, {C_DRAG, 2, 0}, {C_SNAP, 0, 0}, {C_UP, 0, 0});
+    CASE(bt_case, "click-def", {C_CLICK, 3, 0});
+    CASE(bt_case, "click-b2-then-def", {C_CLICK, 2, 0}, {C_SNAP, 0, 0}, {C_CLICK, 3, 0});
+    cparent_end("bt");
+}
+
+// ------------------------------------------------------------ edits (r5)
+
+// A single-line ES_AUTOHSCROLL edit E1 and a multi-line edit E2. Points are
+// a character's left edge (EM_POSFROMCHAR) plus 2, 6 pixels into its line.
+// States print as EM_GETSEL's start,end and EM_GETFIRSTVISIBLELINE.
+
+static HWND e1_, e2_;
+
+static void ed_points(void) {
+    static const struct {
+        int pt, multi, ch;
+    } d[] = {{1, 0, 6}, {2, 0, 2}, {3, 0, 9}, {4, 0, 8}, {5, 0, 3}, {6, 0, 13}, {7, 1, 21}, {8, 1, 3}, {9, 1, 26}};
+    for (unsigned i = 0; i < sizeof d / sizeof d[0]; i++) {
+        HWND e = d[i].multi ? e2_ : e1_;
+        LRESULT r = SendMessageW(e, EM_POSFROMCHAR, (WPARAM)d[i].ch, 0);
+        pt_at(d[i].pt, e, (short)LOWORD(r) + 2, (short)HIWORD(r) + 6);
+    }
+    // 10: right of E1, in P; 11: E2's middle.
+    pt_at(10, ctlp_, 232, 32);
+    pt_mid(11, e2_);
+}
+
+static void ed_sel(sbuf_t *s, const char *tag, HWND e) {
+    LRESULT r = SendMessageW(e, EM_GETSEL, 0, 0);
+    sb_s(s, ",");
+    sb_s(s, tag);
+    sb_s(s, "=");
+    sb_n(s, LOWORD(r));
+    sb_s(s, ",");
+    sb_n(s, HIWORD(r));
+}
+static void ed_snap(void) {
+    sbuf_t s;
+    snap_head(&s);
+    ed_sel(&s, "E1", e1_);
+    ed_sel(&s, "E2", e2_);
+    tr(s.b);
+}
+
+static void ed_state(const char *tag, HWND e) {
+    LRESULT r = SendMessageW(e, EM_GETSEL, 0, 0);
+    out(" ");
+    out(tag);
+    out("=");
+    out(num(LOWORD(r)));
+    out(",");
+    out(num(HIWORD(r)));
+    out(",");
+    out(num(SendMessageW(e, EM_GETFIRSTVISIBLELINE, 0, 0)));
+}
+
+static void ed_case(const char *name, const cstep_t *s, unsigned n) {
+    ReleaseCapture();
+    SetFocus(ctlp_);
+    HWND e[2] = {e1_, e2_};
+    for (int i = 0; i < 2; i++) {
+        SendMessageW(e[i], EM_SETSEL, 0, 0);
+        SendMessageW(e[i], EM_SCROLLCARET, 0, 0);
+    }
+    pump_w(50);
+    ed_points();
+    cs_case("ed", name, s, n);
+    st_head("ed", name);
+    ed_state("E1", e1_);
+    ed_state("E2", e2_);
+    st_end();
+}
+
+static void family_edits(void) {
+    cparent();
+    e1_ = ctl(ctlp_, "E1", L"EDIT", WS_BORDER | ES_AUTOHSCROLL, 20, 20, 200, 24, 201, L"alpha beta gamma delta epsilon");
+    e2_ = ctl(ctlp_, "E2", L"EDIT", WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL, 20, 60, 200, 80, 202,
+              L"one two three\r\nfour five six\r\nseven eight nine\r\nten eleven\r\ntwelve\r\nthirteen");
+    cparent_show();
+    cs_snap_ = ed_snap;
+    CASE(ed_case, "click", {C_CLICK, 1, 0});
+    CASE(ed_case, "drag", {C_MOVE, 2, 0}, {C_DOWN, 0, 0}, {C_DRAG, 3, 0}, {C_SNAP, 0, 0}, {C_UP, 0, 0});
+    CASE(ed_case, "dbl-word", {C_DBL, 4, 0});
+    CASE(ed_case, "dbl-drag", {C_DBLDOWN, 4, 0}, {C_DRAG, 6, 0}, {C_SNAP, 0, 0}, {C_UP, 0, 0});
+    CASE(ed_case, "shift-click", {C_CLICK, 5, 0}, {C_SCLICK, 6, 0});
+    CASE(ed_case, "drag-out-right-hold", {C_MOVE, 2, 0}, {C_DOWN, 0, 0}, {C_DRAG, 10, 600}, {C_SNAP, 0, 0},
+         {C_UP, 0, 0});
+    CASE(ed_case, "multi-click", {C_CLICK, 7, 0});
+    CASE(ed_case, "multi-drag-lines", {C_MOVE, 8, 0}, {C_DOWN, 0, 0}, {C_DRAG, 7, 0}, {C_UP, 0, 0});
+    CASE(ed_case, "multi-dbl-word", {C_DBL, 9, 0});
+    CASE(ed_case, "multi-wheel-40x3", {C_MOVE, 11, 0}, {C_WHEEL, 0, 100}, {C_WHEEL, 0, 100}, {C_WHEEL, 0, 100});
+    cparent_end("ed");
+}
+
+// ------------------------------------------------------------ list boxes (r5)
+
+// A single-selection LBS_NOTIFY list box L1 (items a0 to a11, 6 or so
+// shown) and an LBS_EXTENDEDSEL one L2 (b0 to b5). States print L1's
+// LB_GETCURSEL,LB_GETTOPINDEX,LB_GETCARETINDEX and L2's selected items,
+// caret and anchor.
+
+static HWND l1_, l2_;
+
+static void ls_item(int pt, HWND l, int item) {
+    RECT r;
+    zero(&r, sizeof r);
+    SendMessageW(l, LB_GETITEMRECT, (WPARAM)item, (LPARAM)&r);
+    pt_at(pt, l, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+}
+static void ls_points(void) {
+    // 1 to 4: L1's items 2, 1, 4, 3; 5: below L1, in P; 6 to 9: L2's items
+    // 1, 3, 4, 0.
+    ls_item(1, l1_, 2);
+    ls_item(2, l1_, 1);
+    ls_item(3, l1_, 4);
+    ls_item(4, l1_, 3);
+    RECT r;
+    GetWindowRect(l1_, &r);
+    POINT b = {(r.left + r.right) / 2, r.bottom + 25};
+    cpt_[5].kind = PK_SCREEN;
+    cpt_[5].p = b;
+    ls_item(6, l2_, 1);
+    ls_item(7, l2_, 3);
+    ls_item(8, l2_, 4);
+    ls_item(9, l2_, 0);
+}
+
+static void ls_snap(void) {
+    sbuf_t s;
+    snap_head(&s);
+    sb_s(&s, ",L1=");
+    sb_n(&s, (LONG)SendMessageW(l1_, LB_GETCURSEL, 0, 0));
+    sb_s(&s, ",");
+    sb_n(&s, (LONG)SendMessageW(l1_, LB_GETTOPINDEX, 0, 0));
+    sb_s(&s, ",L2=");
+    sb_n(&s, (LONG)SendMessageW(l2_, LB_GETSELCOUNT, 0, 0));
+    tr(s.b);
+}
+
+static void ls_case(const char *name, const cstep_t *s, unsigned n) {
+    ReleaseCapture();
+    SetFocus(ctlp_);
+    SendMessageW(l1_, LB_SETCURSEL, (WPARAM)-1, 0);
+    SendMessageW(l1_, LB_SETTOPINDEX, 0, 0);
+    SendMessageW(l1_, LB_SETCARETINDEX, 0, FALSE);
+    SendMessageW(l2_, LB_SETSEL, FALSE, -1);
+    SendMessageW(l2_, LB_SETANCHORINDEX, 0, 0);
+    SendMessageW(l2_, LB_SETCARETINDEX, 0, FALSE);
+    pump_w(50);
+    ls_points();
+    cs_case("ls", name, s, n);
+    st_head("ls", name);
+    out(" L1=");
+    out(num((LONG)SendMessageW(l1_, LB_GETCURSEL, 0, 0)));
+    out(",");
+    out(num((LONG)SendMessageW(l1_, LB_GETTOPINDEX, 0, 0)));
+    out(",");
+    out(num((LONG)SendMessageW(l1_, LB_GETCARETINDEX, 0, 0)));
+    int items[8];
+    LONG c = (LONG)SendMessageW(l2_, LB_GETSELITEMS, 8, (LPARAM)items);
+    out(" L2=");
+    if (c <= 0)
+        out("-");
+    for (LONG i = 0; i < c && i < 8; i++) {
+        if (i)
+            out("+");
+        out(num(items[i]));
+    }
+    out(",");
+    out(num((LONG)SendMessageW(l2_, LB_GETCARETINDEX, 0, 0)));
+    out(",");
+    out(num((LONG)SendMessageW(l2_, LB_GETANCHORINDEX, 0, 0)));
+    st_end();
+}
+
+static void family_lists(void) {
+    cparent();
+    l1_ = ctl(ctlp_, "L1", L"LISTBOX", WS_BORDER | WS_VSCROLL | LBS_NOTIFY, 240, 20, 140, 100, 203, L"");
+    l2_ = ctl(ctlp_, "L2", L"LISTBOX", WS_BORDER | LBS_NOTIFY | LBS_EXTENDEDSEL, 240, 170, 140, 110, 204, L"");
+    WCHAR t[4] = {'a', '0', 0, 0};
+    for (int i = 0; i < 12; i++) {
+        t[1] = (WCHAR)(i < 10 ? '0' + i : '1');
+        t[2] = (WCHAR)(i < 10 ? 0 : '0' + i - 10);
+        SendMessageW(l1_, LB_ADDSTRING, 0, (LPARAM)t);
+    }
+    t[0] = 'b';
+    t[2] = 0;
+    for (int i = 0; i < 6; i++) {
+        t[1] = (WCHAR)('0' + i);
+        SendMessageW(l2_, LB_ADDSTRING, 0, (LPARAM)t);
+    }
+    cparent_show();
+    cs_snap_ = ls_snap;
+    CASE(ls_case, "click", {C_CLICK, 1, 0});
+    CASE(ls_case, "drag", {C_MOVE, 2, 0}, {C_DOWN, 0, 0}, {C_DRAG, 3, 0}, {C_SNAP, 0, 0}, {C_UP, 0, 0});
+    CASE(ls_case, "dbl", {C_DBL, 4, 0});
+    CASE(ls_case, "drag-below-hold", {C_MOVE, 2, 0}, {C_DOWN, 0, 0}, {C_DRAG, 5, 600}, {C_SNAP, 0, 0}, {C_UP, 0, 0});
+    CASE(ls_case, "wheel-40x3", {C_MOVE, 4, 0}, {C_WHEEL, 0, 100}, {C_WHEEL, 0, 100}, {C_WHEEL, 0, 100});
+    CASE(ls_case, "ext-ctrl-click", {C_CLICK, 6, 0}, {C_CCLICK, 7, 0});
+    CASE(ls_case, "ext-shift-click", {C_CLICK, 6, 0}, {C_SCLICK, 8, 0});
+    CASE(ls_case, "ext-drag", {C_MOVE, 9, 0}, {C_DOWN, 0, 0}, {C_DRAG, 7, 0}, {C_UP, 0, 0});
+    cparent_end("ls");
+}
+
+// ------------------------------------------------------------ combo boxes (r5)
+
+// A CBS_DROPDOWNLIST combo box C1 (items c0 to c4, its list CL1) and a
+// CBS_DROPDOWN one C2 (d0 to d4, its list CL2 and edit CE2). States print
+// CB_GETDROPPEDSTATE,CB_GETCURSEL per combo box and C2's text.
+
+static HWND cb_[2];
+static const char *const cb_tag_[2] = {"C1", "C2"};
+
+static void cb_snap(void) {
+    sbuf_t s;
+    snap_head(&s);
+    for (int i = 0; i < 2; i++) {
+        COMBOBOXINFO ci;
+        zero(&ci, sizeof ci);
+        ci.cbSize = sizeof ci;
+        GetComboBoxInfo(cb_[i], &ci);
+        sb_s(&s, ",");
+        sb_s(&s, cb_tag_[i]);
+        sb_s(&s, "=");
+        sb_n(&s, (LONG)SendMessageW(cb_[i], CB_GETDROPPEDSTATE, 0, 0));
+        sb_s(&s, ",");
+        sb_n(&s, (LONG)SendMessageW(cb_[i], CB_GETCURSEL, 0, 0));
+        sb_s(&s, ",");
+        sb_n(&s, ci.hwndList ? (LONG)SendMessageW(ci.hwndList, LB_GETCURSEL, 0, 0) : -9);
+    }
+    tr(s.b);
+}
+
+static void cb_case(const char *name, const cstep_t *s, unsigned n) {
+    ReleaseCapture();
+    for (int i = 0; i < 2; i++) {
+        SendMessageW(cb_[i], CB_SHOWDROPDOWN, FALSE, 0);
+        SendMessageW(cb_[i], CB_SETCURSEL, (WPARAM)-1, 0);
+    }
+    SetFocus(ctlp_);
+    pump_w(50);
+    cs_case("cb", name, s, n);
+    st_head("cb", name);
+    for (int i = 0; i < 2; i++) {
+        out(" ");
+        out(cb_tag_[i]);
+        out("=");
+        out(num((LONG)SendMessageW(cb_[i], CB_GETDROPPEDSTATE, 0, 0)));
+        out(",");
+        out(num((LONG)SendMessageW(cb_[i], CB_GETCURSEL, 0, 0)));
+    }
+    int k = GetWindowTextW(cb_[1], wbuf, 32);
+    out(" C2text=");
+    put_name(wbuf, k > 0 ? (unsigned)k : 0);
+    st_end();
+}
+
+static void family_combo(void) {
+    cparent();
+    cb_[0] = ctl(ctlp_, "C1", L"COMBOBOX", WS_VSCROLL | CBS_DROPDOWNLIST, 20, 20, 150, 200, 301, L"");
+    cb_[1] = ctl(ctlp_, "C2", L"COMBOBOX", WS_VSCROLL | CBS_DROPDOWN, 220, 20, 150, 200, 302, L"");
+    WCHAR t[3] = {'c', '0', 0};
+    for (int c = 0; c < 2; c++) {
+        t[0] = c ? 'd' : 'c';
+        for (int i = 0; i < 5; i++) {
+            t[1] = (WCHAR)('0' + i);
+            SendMessageW(cb_[c], CB_ADDSTRING, 0, (LPARAM)t);
+        }
+    }
+    COMBOBOXINFO ci[2];
+    for (int c = 0; c < 2; c++) {
+        zero(&ci[c], sizeof ci[c]);
+        ci[c].cbSize = sizeof ci[c];
+        obs("cb-info", cb_tag_[c], GetComboBoxInfo(cb_[c], &ci[c]));
+        subclass(ci[c].hwndList, c ? "CL2" : "CL1");
+        if (ci[c].hwndItem && ci[c].hwndItem != cb_[c])
+            subclass(ci[c].hwndItem, c ? "CE2" : "CE1");
+    }
+    cparent_show();
+    // 1 C1's button, 2 C1's item area, 3 C2's button, 4 C2's edit, 5 P's
+    // client; 6 and 7 C1's dropped items 2 and 3, 8 C2's dropped item 1.
+    for (int c = 0; c < 2; c++) {
+        RECT b = ci[c].rcButton, it = ci[c].rcItem;
+        pt_at(c ? 3 : 1, cb_[c], (b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        pt_at(c ? 4 : 2, cb_[c], (it.left + it.right) / 2, (it.top + it.bottom) / 2);
+    }
+    pt_at(5, ctlp_, 300, 260);
+    pt_cbitem(6, cb_[0], 2);
+    pt_cbitem(7, cb_[0], 3);
+    pt_cbitem(8, cb_[1], 1);
+    cs_snap_ = cb_snap;
+    CASE(cb_case, "dl-click-button-click-item", {C_CLICK, 1, 0}, {C_SNAP, 0, 0}, {C_CLICK, 6, 0}, {C_SNAP, 0, 0});
+    CASE(cb_case, "dl-press-drag-release", {C_DOWN, 1, 0}, {C_SNAP, 0, 0}, {C_DRAG, 7, 0}, {C_SNAP, 0, 0},
+         {C_UP, 0, 0});
+    CASE(cb_case, "dl-click-outside", {C_CLICK, 1, 0}, {C_SNAP, 0, 0}, {C_CLICK, 5, 0}, {C_SNAP, 0, 0});
+    CASE(cb_case, "dl-click-button-twice", {C_CLICK, 1, 700}, {C_SNAP, 0, 0}, {C_CLICK, 1, 0}, {C_SNAP, 0, 0});
+    CASE(cb_case, "dl-click-item-area", {C_CLICK, 2, 0}, {C_SNAP, 0, 0}, {C_CLICK, 7, 0});
+    CASE(cb_case, "dl-hover-escape", {C_CLICK, 1, 0}, {C_MOVE, 7, 0}, {C_SNAP, 0, 0}, {C_ESC, 0, 0});
+    CASE(cb_case, "dd-click-edit", {C_CLICK, 4, 0}, {C_SNAP, 0, 0});
+    CASE(cb_case, "dd-click-button-click-item", {C_CLICK, 3, 0}, {C_SNAP, 0, 0}, {C_CLICK, 8, 0});
+    cparent_end("cb");
+}
+
+// ------------------------------------------------------------ scroll bars (r5)
+
+// A scroll bar control S1 (SBS_VERT) and a child window W with WS_VSCROLL,
+// both 0 to 100 with a page of 10. P (S1's parent) and W move the position
+// on each WM_VSCROLL as an application does. A hold-to-repeat case traces
+// its first SB_LINEDOWN and prints the count apart (timing varies).
+
+static HWND sb1_, sbw_;
+
+static int sb_parts(HWND h, LONG obj, int base) {
+    SCROLLBARINFO i;
+    zero(&i, sizeof i);
+    i.cbSize = sizeof i;
+    if (!GetScrollBarInfo(h, obj, &i))
+        return 0;
+    RECT r = i.rcScrollBar;
+    int cx = (r.left + r.right) / 2, a = i.dxyLineButton;
+    int ty = r.top + (i.xyThumbTop + i.xyThumbBottom) / 2;
+    // base: the down arrow; +1 the page below the thumb; +2 the thumb;
+    // +3 the thumb 40 down; +4 that and 150 to the right.
+    POINT p[5] = {{cx, r.bottom - a / 2},
+                  {cx, r.top + (i.xyThumbBottom + (r.bottom - r.top - a)) / 2},
+                  {cx, ty},
+                  {cx, ty + 40},
+                  {cx + 150, ty + 40}};
+    for (int k = 0; k < 5; k++) {
+        cpt_[base + k].kind = PK_SCREEN;
+        cpt_[base + k].p = p[k];
+    }
+    return 1;
+}
+
+static void sb_snap(void) {
+    sbuf_t s;
+    snap_head(&s);
+    SCROLLINFO si;
+    zero(&si, sizeof si);
+    si.cbSize = sizeof si;
+    si.fMask = SIF_POS | SIF_TRACKPOS;
+    GetScrollInfo(sb1_, SB_CTL, &si);
+    sb_s(&s, ",S1=");
+    sb_n(&s, si.nPos);
+    sb_s(&s, ",");
+    sb_n(&s, si.nTrackPos);
+    GetScrollInfo(sbw_, SB_VERT, &si);
+    sb_s(&s, ",W=");
+    sb_n(&s, si.nPos);
+    sb_s(&s, ",");
+    sb_n(&s, si.nTrackPos);
+    tr(s.b);
+}
+
+static void sb_reset(void) {
+    SCROLLINFO si;
+    zero(&si, sizeof si);
+    si.cbSize = sizeof si;
+    si.fMask = SIF_ALL;
+    si.nMin = 0;
+    si.nMax = 100;
+    si.nPage = 10;
+    si.nPos = 0;
+    SetScrollInfo(sb1_, SB_CTL, &si, TRUE);
+    SetScrollInfo(sbw_, SB_VERT, &si, TRUE);
+}
+
+static void sb_run(const char *name, const cstep_t *s, unsigned n, int count) {
+    ReleaseCapture();
+    SetFocus(ctlp_);
+    sb_reset();
+    pump_w(50);
+    if (!sb_parts(sb1_, OBJID_CLIENT, 1) || !sb_parts(sbw_, OBJID_VSCROLL, 6))
+        obs("sb-parts", name, 0);
+    sb_count_mode_ = count;
+    sb_lines_ = 0;
+    cs_case("sb", name, s, n);
+    sb_count_mode_ = 0;
+    if (count) {
+        obs("sb-lines", name, sb_lines_);
+        obs_s("sb-repeat", name, sb_lines_ > 1 ? "yes" : "no");
+    }
+    st_head("sb", name);
+    out(" S1=");
+    out(num(GetScrollPos(sb1_, SB_CTL)));
+    out(" W=");
+    out(num(GetScrollPos(sbw_, SB_VERT)));
+    st_end();
+}
+static void sb_case(const char *name, const cstep_t *s, unsigned n) {
+    sb_run(name, s, n, 0);
+}
+static void sb_hold(const char *name, const cstep_t *s, unsigned n) {
+    sb_run(name, s, n, 1);
+}
+
+static void family_scrollbars(void) {
+    cparent();
+    sb1_ = ctl(ctlp_, "S1", L"SCROLLBAR", SBS_VERT, 20, 20, GetSystemMetrics(SM_CXVSCROLL), 200, 401, L"");
+    sbw_ = CreateWindowExW(0, L"M9MsP", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL, 80, 20, 200, 200, ctlp_,
+                           (HMENU)(INT_PTR)402, inst, 0);
+    tag_set(sbw_, "W");
+    cparent_show();
+    cs_snap_ = sb_snap;
+    // S1: 1 down arrow, 2 page, 3 thumb, 4 thumb+40, 5 away; W: 6 to 10.
+    CASE(sb_case, "ctl-arrow", {C_CLICK, 1, 0});
+    CASE(sb_case, "ctl-page", {C_CLICK, 2, 0});
+    CASE(sb_case, "ctl-thumb-drag", {C_MOVE, 3, 0}, {C_DOWN, 0, 0}, {C_DRAG, 4, 0}, {C_SNAP, 0, 0}, {C_UP, 0, 0});
+    CASE(sb_case, "ctl-thumb-away", {C_MOVE, 3, 0}, {C_DOWN, 0, 0}, {C_DRAG, 4, 0}, {C_SNAP, 0, 0}, {C_DRAG, 5, 0},
+         {C_SNAP, 0, 0}, {C_UP, 0, 0});
+    CASE(sb_case, "ctl-arrow-dbl", {C_DBL, 1, 0});
+    CASE(sb_hold, "ctl-arrow-hold", {C_MOVE, 1, 0}, {C_DOWN, 0, 700}, {C_UP, 0, 0});
+    CASE(sb_case, "win-arrow", {C_CLICK, 6, 0});
+    CASE(sb_case, "win-page", {C_CLICK, 7, 0});
+    CASE(sb_case, "win-thumb-drag", {C_MOVE, 8, 0}, {C_DOWN, 0, 0}, {C_DRAG, 9, 0}, {C_SNAP, 0, 0}, {C_UP, 0, 0});
+    CASE(sb_case, "win-thumb-away", {C_MOVE, 8, 0}, {C_DOWN, 0, 0}, {C_DRAG, 9, 0}, {C_SNAP, 0, 0}, {C_DRAG, 10, 0},
+         {C_SNAP, 0, 0}, {C_UP, 0, 0});
+    CASE(sb_case, "win-arrow-dbl", {C_DBL, 6, 0});
+    CASE(sb_hold, "win-arrow-hold", {C_MOVE, 6, 0}, {C_DOWN, 0, 700}, {C_UP, 0, 0});
+    cparent_end("sb");
+}
+
+// ------------------------------------------------------------ DoDragDrop (r5)
+
+// Window P (the source: a press in its client calls DoDragDrop) with a
+// child B registered as a drop target. The source answers as an
+// application does (cancel on Escape, drop when the left button is up,
+// default cursors); the target accepts copies. Traces show the source's
+// deciding QueryContinueDrag (keys), GiveFeedback's effect changes, the
+// target's DragEnter (keys, point in B, offered effects), its first
+// DragOver after each enter, DragLeave and Drop, and each data object
+// method once; the call counts print apart (timing varies).
+
+static HMODULE ole32_;
+#define OF(name) ((__typeof__(&name))(void *)resolve(ole32_, #name))
+
+static const GUID dd_iid_unknown_ = {0x00000000, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+static const GUID dd_iid_dropsource_ = {0x00000121, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+static const GUID dd_iid_droptarget_ = {0x00000122, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+static const GUID dd_iid_dataobject_ = {0x0000010E, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+static int dd_guid_eq(REFIID a, const GUID *b) {
+    const unsigned char *x = (const unsigned char *)a, *y = (const unsigned char *)b;
+    for (int i = 0; i < 16; i++)
+        if (x[i] != y[i])
+            return 0;
+    return 1;
+}
+
+static HWND dd_b_;
+static int dd_qcd_, dd_gf_, dd_over_, dd_last_effect_, dd_over_traced_, dd_do_seen_;
+static HRESULT dd_hr_;
+static DWORD dd_effect_;
+static int dd_ran_;
+
+static void dd_pt(POINTL p) {
+    POINT q = {p.x, p.y};
+    tb_s(",");
+    tb_s(rel_pt(dd_b_, q));
+}
+
+static HRESULT STDMETHODCALLTYPE dds_qi(IDropSource *t, REFIID r, void **o) {
+    if (dd_guid_eq(r, &dd_iid_unknown_) || dd_guid_eq(r, &dd_iid_dropsource_)) {
+        *o = t;
+        return S_OK;
+    }
+    *o = 0;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE dds_addref(IDropSource *t) {
+    (void)t;
+    return 2;
+}
+static ULONG STDMETHODCALLTYPE dds_release(IDropSource *t) {
+    (void)t;
+    return 1;
+}
+static HRESULT STDMETHODCALLTYPE dds_qcd(IDropSource *t, BOOL esc, DWORD keys) {
+    (void)t;
+    dd_qcd_++;
+    HRESULT r = esc ? DRAGDROP_S_CANCEL : !(keys & MK_LBUTTON) ? DRAGDROP_S_DROP : S_OK;
+    if (dd_qcd_ == 1 || r != S_OK) {
+        tb_reset();
+        tb_s("ds.qcd:");
+        tb_n(esc);
+        tb_s(",");
+        tb_x(keys);
+        tr(tb_);
+    }
+    return r;
+}
+static HRESULT STDMETHODCALLTYPE dds_gf(IDropSource *t, DWORD effect) {
+    (void)t;
+    dd_gf_++;
+    if (dd_gf_ == 1 || (int)effect != dd_last_effect_) {
+        tb_reset();
+        tb_s("ds.gf:");
+        tb_x(effect);
+        tr(tb_);
+    }
+    dd_last_effect_ = (int)effect;
+    return DRAGDROP_S_USEDEFAULTCURSORS;
+}
+static IDropSourceVtbl dds_vt = {dds_qi, dds_addref, dds_release, dds_qcd, dds_gf};
+static IDropSource dds_obj = {&dds_vt};
+
+static void ddo_once(int bit, const char *n) {
+    if (dd_do_seen_ & (1 << bit))
+        return;
+    dd_do_seen_ |= 1 << bit;
+    tr(n);
+}
+static HRESULT STDMETHODCALLTYPE ddo_qi(IDataObject *t, REFIID r, void **o) {
+    if (dd_guid_eq(r, &dd_iid_unknown_) || dd_guid_eq(r, &dd_iid_dataobject_)) {
+        *o = t;
+        return S_OK;
+    }
+    ddo_once(0, "do.qi-other");
+    *o = 0;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE ddo_addref(IDataObject *t) {
+    (void)t;
+    return 2;
+}
+static ULONG STDMETHODCALLTYPE ddo_release(IDataObject *t) {
+    (void)t;
+    return 1;
+}
+static HRESULT STDMETHODCALLTYPE ddo_getdata(IDataObject *t, FORMATETC *f, STGMEDIUM *m) {
+    (void)t;
+    (void)f;
+    (void)m;
+    ddo_once(1, "do.getdata");
+    return DV_E_FORMATETC;
+}
+static HRESULT STDMETHODCALLTYPE ddo_getdatahere(IDataObject *t, FORMATETC *f, STGMEDIUM *m) {
+    (void)t;
+    (void)f;
+    (void)m;
+    ddo_once(2, "do.getdatahere");
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE ddo_querygetdata(IDataObject *t, FORMATETC *f) {
+    (void)t;
+    (void)f;
+    ddo_once(3, "do.querygetdata");
+    return DV_E_FORMATETC;
+}
+static HRESULT STDMETHODCALLTYPE ddo_canon(IDataObject *t, FORMATETC *a, FORMATETC *b) {
+    (void)t;
+    (void)a;
+    (void)b;
+    ddo_once(4, "do.canonical");
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE ddo_setdata(IDataObject *t, FORMATETC *f, STGMEDIUM *m, BOOL r) {
+    (void)t;
+    (void)f;
+    (void)m;
+    (void)r;
+    ddo_once(5, "do.setdata");
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE ddo_enum(IDataObject *t, DWORD d, IEnumFORMATETC **e) {
+    (void)t;
+    (void)d;
+    ddo_once(6, "do.enumformatetc");
+    *e = 0;
+    return E_NOTIMPL;
+}
+static HRESULT STDMETHODCALLTYPE ddo_dadvise(IDataObject *t, FORMATETC *f, DWORD a, IAdviseSink *s, DWORD *c) {
+    (void)t;
+    (void)f;
+    (void)a;
+    (void)s;
+    (void)c;
+    ddo_once(7, "do.dadvise");
+    return OLE_E_ADVISENOTSUPPORTED;
+}
+static HRESULT STDMETHODCALLTYPE ddo_dunadvise(IDataObject *t, DWORD c) {
+    (void)t;
+    (void)c;
+    ddo_once(8, "do.dunadvise");
+    return OLE_E_ADVISENOTSUPPORTED;
+}
+static HRESULT STDMETHODCALLTYPE ddo_enumdadvise(IDataObject *t, IEnumSTATDATA **e) {
+    (void)t;
+    ddo_once(9, "do.enumdadvise");
+    *e = 0;
+    return OLE_E_ADVISENOTSUPPORTED;
+}
+static IDataObjectVtbl ddo_vt = {ddo_qi,    ddo_addref,  ddo_release, ddo_getdata, ddo_getdatahere, ddo_querygetdata,
+                                 ddo_canon, ddo_setdata, ddo_enum,    ddo_dadvise, ddo_dunadvise,   ddo_enumdadvise};
+static IDataObject ddo_obj = {&ddo_vt};
+
+static HRESULT STDMETHODCALLTYPE ddt_qi(IDropTarget *t, REFIID r, void **o) {
+    if (dd_guid_eq(r, &dd_iid_unknown_) || dd_guid_eq(r, &dd_iid_droptarget_)) {
+        *o = t;
+        return S_OK;
+    }
+    *o = 0;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE ddt_addref(IDropTarget *t) {
+    (void)t;
+    return 2;
+}
+static ULONG STDMETHODCALLTYPE ddt_release(IDropTarget *t) {
+    (void)t;
+    return 1;
+}
+static void ddt_line(const char *n, DWORD k, POINTL p, DWORD e) {
+    tb_reset();
+    tb_s(n);
+    tb_x(k);
+    dd_pt(p);
+    tb_s(",");
+    tb_x(e);
+    tr(tb_);
+}
+static HRESULT STDMETHODCALLTYPE ddt_enter(IDropTarget *t, IDataObject *d, DWORD k, POINTL p, DWORD *e) {
+    (void)t;
+    ddt_line(d == &ddo_obj ? "dt.enter:" : "dt.enter-wrapped:", k, p, *e);
+    dd_over_traced_ = 0;
+    *e &= DROPEFFECT_COPY;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE ddt_over(IDropTarget *t, DWORD k, POINTL p, DWORD *e) {
+    (void)t;
+    dd_over_++;
+    if (!dd_over_traced_) {
+        dd_over_traced_ = 1;
+        ddt_line("dt.over:", k, p, *e);
+    }
+    *e &= DROPEFFECT_COPY;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE ddt_leave(IDropTarget *t) {
+    (void)t;
+    tr("dt.leave");
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE ddt_drop(IDropTarget *t, IDataObject *d, DWORD k, POINTL p, DWORD *e) {
+    (void)t;
+    ddt_line(d == &ddo_obj ? "dt.drop:" : "dt.drop-wrapped:", k, p, *e);
+    *e &= DROPEFFECT_COPY;
+    return S_OK;
+}
+static IDropTargetVtbl ddt_vt = {ddt_qi, ddt_addref, ddt_release, ddt_enter, ddt_over, ddt_leave, ddt_drop};
+static IDropTarget ddt_obj = {&ddt_vt};
+
+/// P's WM_LBUTTONDOWN: the drag, in P's procedure.
+static void dd_start(void) {
+    dd_ran_++;
+    dd_effect_ = 0x55;
+    tr("dodragdrop");
+    dd_hr_ = OF(DoDragDrop)(&ddo_obj, &dds_obj, DROPEFFECT_COPY | DROPEFFECT_MOVE, &dd_effect_);
+    tb_reset();
+    tb_s("dodragdrop-end:");
+    tb_x((unsigned)dd_hr_);
+    tr(tb_);
+}
+
+static void dd_case(const char *name, const cstep_t *s, unsigned n) {
+    ReleaseCapture();
+    SetFocus(ctlp_);
+    dd_qcd_ = dd_gf_ = dd_over_ = dd_over_traced_ = dd_do_seen_ = dd_ran_ = 0;
+    dd_last_effect_ = -1;
+    dd_hr_ = 0;
+    dd_effect_ = 0;
+    pump_w(50);
+    cs_case("dd", name, s, n);
+    st_head("dd", name);
+    out(" ran=");
+    out(num(dd_ran_));
+    out(" hr=");
+    out(numx((unsigned)dd_hr_));
+    out(" effect=");
+    out(numx(dd_effect_));
+    out(" fg=");
+    out(wtag(GetForegroundWindow()));
+    out("\n");
+    head("dd-counts", name);
+    out("qcd=");
+    out(num(dd_qcd_));
+    out(" gf=");
+    out(num(dd_gf_));
+    out(" over=");
+    out(num(dd_over_));
+    st_end();
+}
+
+static void family_dragdrop(void) {
+    ole32_ = LoadLibraryW(L"ole32.dll");
+    obs_s("dd-ole32", "", ole32_ ? "loaded" : "absent");
+    if (!ole32_)
+        return;
+    obs_hex("dd-oleinitialize", "", (unsigned)OF(OleInitialize)(0));
+    cparent();
+    dd_b_ = CreateWindowExW(0, L"M9MsP", L"", WS_CHILD | WS_VISIBLE | WS_BORDER, 220, 20, 200, 220, ctlp_,
+                            (HMENU)(INT_PTR)501, inst, 0);
+    tag_set(dd_b_, "B");
+    obs_hex("dd-registerdragdrop", "", (unsigned)OF(RegisterDragDrop)(dd_b_, &ddt_obj));
+    cparent_show();
+    dd_a_ = ctlp_;
+    // 1 and 2: P's client left of B; 3 and 4: in B.
+    pt_at(1, ctlp_, 60, 150);
+    pt_at(2, ctlp_, 140, 150);
+    pt_at(3, dd_b_, 90, 100);
+    pt_at(4, dd_b_, 60, 60);
+    cs_snap_ = 0;
+    CASE(dd_case, "drop-on-b", {C_DOWN, 1, 0}, {C_DRAG, 3, 0}, {C_DRAG, 4, 0}, {C_UP, 0, 0});
+    CASE(dd_case, "escape-over-b", {C_DOWN, 1, 0}, {C_DRAG, 3, 0}, {C_ESC, 0, 0}, {C_UP, 0, 0});
+    CASE(dd_case, "drop-on-source", {C_DOWN, 1, 0}, {C_DRAG, 2, 0}, {C_UP, 0, 0});
+    CASE(dd_case, "still-over-b", {C_DOWN, 1, 0}, {C_DRAG, 3, 800}, {C_UP, 0, 0});
+    dd_a_ = 0;
+    obs_hex("dd-revokedragdrop", "", (unsigned)OF(RevokeDragDrop)(dd_b_));
+    cparent_end("dd");
+    OF(OleUninitialize)();
+}
+
 // ------------------------------------------------------------ rawsi
 
 static void reg_q(USHORT page, USHORT usage, DWORD flags, HWND h) {
@@ -2525,7 +3820,10 @@ void entry(void) {
     if (fam("basics", family_basics) && fam("track", family_track) && fam("rawinfo", family_rawinfo) &&
         fam_si("si-check", family_si_check, 0) && fam_si("clicks", family_clicks, 1) &&
         fam_si("wheel", family_wheel, 1) && fam_si("capture", family_capture, 1) && fam_si("menubar", family_menubar, 1) &&
-        fam_si("popupmenu", family_popupmenu, 1) && fam_si("rawsi", family_rawsi, 1))
+        fam_si("popupmenu", family_popupmenu, 1) && fam_si("buttons", family_buttons, 1) &&
+        fam_si("edits", family_edits, 1) && fam_si("lists", family_lists, 1) && fam_si("combo", family_combo, 1) &&
+        fam_si("scrollbars", family_scrollbars, 1) && fam_si("dragdrop", family_dragdrop, 1) &&
+        fam_si("rawsi", family_rawsi, 1))
         out("observe done\n");
     ExitProcess(0);
 }
