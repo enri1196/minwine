@@ -3037,7 +3037,8 @@ static void family_si_check(void) {
     pump_w(100);
     key(KC, 1, 0);
     pump_w(200);
-    obs("sic-keydown-a", "", cnt_[0][C_KEYDOWN]);
+    int keydowns = cnt_[0][C_KEYDOWN];
+    obs("sic-keydown-a", "", keydowns);
     cursor_to(180, 140);
     pump_w(100);
     cnt_reset();
@@ -3046,7 +3047,7 @@ static void family_si_check(void) {
     obs2("sic-send-move", "", m, GetLastError());
     pump_w(200);
     obs("sic-move-a", "", cnt_[0][C_MOVE]);
-    si_ok_ = r == 1 && m == 1 && cnt_[0][C_KEYDOWN] > 0 && cnt_[0][C_MOVE] > 0 && GetForegroundWindow() == A_;
+    si_ok_ = r == 1 && m == 1 && keydowns > 0 && cnt_[0][C_MOVE] > 0 && GetForegroundWindow() == A_;
     obs("sic-ok", "", si_ok_);
     end_windows();
 }
