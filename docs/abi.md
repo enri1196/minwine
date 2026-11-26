@@ -1570,8 +1570,13 @@ guests.
 - **`NtOpenProcess(ProcessHandle, DesiredAccess, ObjectAttributes, ClientId)`,
   102, `Broker`, argc 4; `NtGetNextProcess(ProcessHandle, DesiredAccess,
   HandleAttributes, Flags, NewProcessHandle)`, 103, `Broker`, argc 5.** As
-  Windows; the processes a process reaches are itself and the children it
-  created (D278).
+  Windows. `NtOpenProcess` reaches the process itself, the children it
+  created (D278) and any other live member of its family by id (D423).
+  `NtGetNextProcess` walks only the process and its children. A member that
+  is not a child can be waited on and queried, but not terminated
+  (`STATUS_NOT_SUPPORTED`). Its exit code is the one it wrote in its arena
+  slot as it ended; if it wrote none, `ProcessBasicInformation` fails with
+  `STATUS_NOT_SUPPORTED`.
 - **The child entry.** `minwine-child`, a second binary of `crates/cli` beside
   `minwine`, private: it takes no arguments; descriptor 3 is the bootstrap
   socket (D271) and descriptor 4 the write end of a nonblocking status pipe on

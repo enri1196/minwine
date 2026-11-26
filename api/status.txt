@@ -2434,12 +2434,12 @@ kernelbase.dll CreateProcessInternalW                   partial  tests=conforman
 kernelbase.dll GetExitCodeProcess                       tested   tests=conformance:m9_createprocess,conformance:m9_inherit_native,nt_layer::tests::m9_process   # STILL_ACTIVE until reaped; 32-bit codes (D278)
 kernelbase.dll GetProcessId                             tested   tests=conformance:m9_createprocess,nt_layer::tests::m9_process
 kernelbase.dll GetProcessTimes                          tested   tests=conformance:m9_createprocess,nt_layer::tests::m9_process   # a child's kernel and user time from /proc (D278)
-kernelbase.dll OpenProcess                              partial  tests=conformance:m9_createprocess,nt_layer::tests::m9_process   # this process and its own children; another family member ERROR_NOT_SUPPORTED (D278)
+kernelbase.dll OpenProcess                              partial  tests=conformance:m9_createprocess,conformance:m9_launcher,nt_layer::tests::m9_process   # this process, its own children and any live family member (D278, D423); a member's exit code only if it wrote one
 kernelbase.dll InitializeProcThreadAttributeList        tested   tests=conformance:m9_createprocess   # our opaque layout, Windows x64 sizes (D278)
 kernelbase.dll UpdateProcThreadAttribute                partial  tests=conformance:m9_createprocess   # stores known attributes; CreateProcess accepts only the handle list (D278)
 kernelbase.dll DeleteProcThreadAttributeList            tested   tests=conformance:m9_createprocess
-ntdll.dll NtOpenProcess                                 partial  tests=nt_layer::tests::m9_process,nt_abi::tests,conformance:m9_createprocess   # by client id: this process and its own children; another family member NOT_SUPPORTED (D278)
-ntdll.dll ZwOpenProcess                                 partial  tests=nt_layer::tests::m9_process,nt_abi::tests,conformance:m9_createprocess   # (alias of NtOpenProcess)
+ntdll.dll NtOpenProcess                                 partial  tests=nt_layer::tests::m9_process,nt_abi::tests,conformance:m9_createprocess,conformance:m9_launcher   # by client id: this process, its own children and any live family member (D278, D423)
+ntdll.dll ZwOpenProcess                                 partial  tests=nt_layer::tests::m9_process,nt_abi::tests,conformance:m9_createprocess,conformance:m9_launcher   # (alias of NtOpenProcess)
 ntdll.dll NtGetNextProcess                              partial  tests=nt_layer::tests::m9_process,nt_abi::tests   # this process, then its children in creation order (D278)
 ntdll.dll ZwGetNextProcess                              partial  tests=nt_layer::tests::m9_process,nt_abi::tests   # (alias of NtGetNextProcess)
 

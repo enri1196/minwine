@@ -371,6 +371,23 @@ pub fn times_of(pid: i32) -> io::Result<(u64, u64)> {
     Ok((num(11)? * per, num(12)? * per))
 }
 
+/// When process `pid` started, as an NT system time (100 ns units since
+/// 1601): the boot time from `/proc/stat` plus field 22 of
+/// `/proc/<pid>/stat` (D423).
+pub fn start_time_of(pid: i32) -> io::Result<u64> {
+    let bad = || io::Error::other("bad stat");
+    let stat = std::fs::read(format!("/proc/{pid}/stat"))?;
+    let end = stat.iter().rposition(|&b| b == b')').ok_or_else(bad)?;
+    let rest = std::str::from_utf8(&stat[end + 1..]).map_err(|_| bad())?;
+    // starttime is field 22 (1-based), the 20th after the name.
+    let ticks: u64 = rest.split_ascii_whitespace().nth(19).and_then(|v| v.parse().ok()).ok_or_else(bad)?;
+    let boot = std::fs::read_to_string("/proc/stat")?;
+    let btime: u64 =
+        boot.lines().find_map(|l| l.strip_prefix("btime ")).and_then(|v| v.trim().parse().ok()).ok_or_else(bad)?;
+    const UNIX_EPOCH_AS_FILETIME: u64 = 116_444_736_000_000_000;
+    Ok(UNIX_EPOCH_AS_FILETIME + btime * 10_000_000 + ticks * (10_000_000 / clock_ticks().max(1)))
+}
+
 /// This process's user and kernel time in 100 ns units (`getrusage`).
 pub fn self_times() -> (u64, u64) {
     // SAFETY: an all-zero rusage is a valid value of the plain C struct.
@@ -391,6 +408,16 @@ mod tests {
         let argv: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         let env = [(OsStr::new("PATH"), OsStr::new("/usr/bin:/bin"))];
         ExecPlan::new(OsStr::new(path), &argv, env, fd3, fd4).unwrap()
+    }
+
+    #[test]
+    fn the_start_time_of_this_process_is_before_now_and_after_boot() {
+        let t = start_time_of(std::process::id() as i32).unwrap();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        let now = 116_444_736_000_000_000 + now.as_secs() * 10_000_000;
+        assert!(t <= now + 10_000_000, "{t} <= {now}");
+        assert!(now - t < 10 * 86_400 * 10_000_000 * 365, "started within the last ten years");
+        assert!(start_time_of(-1).is_err());
     }
 
     #[test]

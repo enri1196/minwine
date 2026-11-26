@@ -60,6 +60,8 @@ struct State {
     suspend: u32,
     /// The resume record went (or the thread was never suspended).
     started: bool,
+    /// A family member that ended without writing its exit code (D423).
+    no_code: bool,
 }
 
 /// A child process this process created (D278).
@@ -79,6 +81,9 @@ pub struct ChildProcess {
     state: Mutex<State>,
     channel: Mutex<Option<OwnedFd>>,
     status: Mutex<Option<OwnedFd>>,
+    /// Set for a family member this process did not create, opened by id
+    /// (D423): not waitable with `waitid`, not terminable from here.
+    pub member: Option<crate::family::MemberRef>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -117,7 +122,55 @@ impl ChildProcess {
             state: Mutex::new(state),
             channel: Mutex::new(Some(spec.channel)),
             status: Mutex::new(Some(spec.status)),
+            member: None,
         })
+    }
+
+    /// A family member that is not this process's child (D423), with the
+    /// pidfd the opener made and checked.
+    pub(crate) fn of_member(
+        engine: &Engine,
+        pid: u32,
+        r: crate::family::MemberRef,
+        pidfd: OwnedFd,
+    ) -> Result<ChildProcess, NtStatus> {
+        let exited = engine.create_event(true, false).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+        Ok(ChildProcess {
+            pid,
+            tid: 0,
+            parent_pid: r.parent_pid,
+            host_pid: r.host_pid,
+            pidfd: Arc::new(pidfd),
+            exited,
+            engine: engine.clone(),
+            create_time: sys::process::start_time_of(r.host_pid).unwrap_or(0),
+            state: Mutex::new(State { started: true, ..State::default() }),
+            channel: Mutex::new(None),
+            status: Mutex::new(None),
+            member: Some(r),
+        })
+    }
+
+    /// The exit status a query reports (D423): the code once known,
+    /// `STATUS_PENDING` while running, `STATUS_NOT_SUPPORTED` for a member
+    /// that ended without writing one.
+    pub fn exit_status(&self) -> Result<u32, NtStatus> {
+        let st = lock(&self.state);
+        match st.exit {
+            _ if st.no_code => Err(NtStatus::NOT_SUPPORTED),
+            Some(code) => Ok(code),
+            None => Ok(NtStatus::PENDING.to_raw()),
+        }
+    }
+
+    /// Block until the process has ended: `waitid` for a child, the pidfd
+    /// becoming readable for a member (D423).
+    pub fn wait_end(&self) {
+        if self.member.is_some() {
+            let _ = sys::notify::wait_readable(self.pidfd.as_fd(), None);
+        } else {
+            let _ = sys::process::wait_exit(self.pidfd.as_fd(), false, true);
+        }
     }
 
     /// The exit code, once the child has ended and been reaped.
@@ -130,7 +183,20 @@ impl ChildProcess {
     /// time, the exit time. Returns false if the child is still running (a
     /// spurious wake). Runs without the NT-layer lock.
     pub fn reap(&self, now: u64) -> bool {
-        if lock(&self.state).exit.is_some() {
+        if lock(&self.state).exit.is_some() || lock(&self.state).no_code {
+            return true;
+        }
+        if let Some(r) = &self.member {
+            // Not our child: its code is the one it wrote in its slot, if
+            // any (D423). A readable pidfd means it has ended.
+            let code = self.engine.family().and_then(|f| f.member_exit_code(r));
+            {
+                let mut st = lock(&self.state);
+                st.exit = code;
+                st.no_code = code.is_none();
+                st.exit_time = now;
+            }
+            let _ = self.engine.set_event(&self.exited);
             return true;
         }
         let exit = match sys::process::wait_exit(self.pidfd.as_fd(), true, true) {
@@ -158,6 +224,9 @@ impl ChildProcess {
     /// `TerminateProcess` (D278): record `code` (the first wins) and send
     /// `SIGKILL` through the pidfd.
     pub fn terminate(&self, code: u32) -> Result<(), NtStatus> {
+        if self.member.is_some() {
+            return Err(NtStatus::NOT_SUPPORTED);
+        }
         {
             let mut st = lock(&self.state);
             if st.exit.is_some() {
@@ -362,7 +431,7 @@ pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64
             return Ok(out);
         }
         let Proc::Child(c) = p else { unreachable!("the current process's basic class is info's") };
-        let exit = c.exit_code().unwrap_or(NtStatus::PENDING.to_raw());
+        let exit = c.exit_status()?;
         put(&mut out, pbi::EXIT_STATUS, &exit.to_le_bytes());
         put(&mut out, pbi::AFFINITY_MASK, &crate::info::affinity_mask(b.system.number_of_processors).to_le_bytes());
         put(&mut out, pbi::BASE_PRIORITY, &crate::info::NORMAL_PRIORITY.to_le_bytes());
@@ -377,8 +446,8 @@ fn entry(object: Object, access: u32, attributes: u32) -> Entry {
     Entry { object, access: Access(access), inherit: attributes & OBJ_INHERIT != 0, protect: false }
 }
 
-/// `NtOpenProcess` (D278): the current process, or a child this process
-/// holds; another family member is `STATUS_NOT_SUPPORTED`, any other id
+/// `NtOpenProcess` (D278, D423): the current process, a child this process
+/// holds, or another live member of its family; any other id is
 /// `STATUS_INVALID_PARAMETER`.
 pub(crate) fn open(
     b: &mut NtLayer,
@@ -403,15 +472,34 @@ pub(crate) fn open(
         Object::Process
     } else if let Some(c) = b.child(pid) {
         Object::Child(c)
+    } else if let Some(m) = b.member(pid) {
+        Object::Child(m)
     } else if pid <= u32::MAX as u64
-        && b.engine.family().and_then(|f| f.member_of_pid(pid as u32)).is_some_and(|m| m != b.family_member())
+        && let Some(m) = open_member(b, pid as u32)?
     {
-        return Err(NtStatus::NOT_SUPPORTED);
+        Object::Child(m)
     } else {
         return Err(NtStatus::INVALID_PARAMETER);
     };
     let handle = b.handles.insert_entry(entry(found, access, object.attributes))?;
     Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
+}
+
+/// A member process object for the live family member `pid` (D423): the
+/// pidfd is kept only if the member still holds its slot and its liveness
+/// lock after it was made. `None` if there is no such member.
+fn open_member(b: &mut NtLayer, pid: u32) -> Result<Option<Arc<ChildProcess>>, NtStatus> {
+    let Some(f) = b.engine.family().cloned() else { return Ok(None) };
+    let Some(r) = f.live_member_of_pid(pid) else { return Ok(None) };
+    let Ok(pidfd) = sys::process::pidfd_open(r.host_pid) else { return Ok(None) };
+    if !f.member_still_live(&r) {
+        return Ok(None);
+    }
+    let m = Arc::new(ChildProcess::of_member(&b.engine, pid, r, pidfd)?);
+    b.members.retain(|w| w.strong_count() > 0);
+    b.members.push(Arc::downgrade(&m));
+    b.member_watches.push(m.clone());
+    Ok(Some(m))
 }
 
 /// `NtGetNextProcess` (D278): the current process, then the children this
@@ -480,13 +568,19 @@ impl NtLayer {
         self.children.iter().filter_map(Weak::upgrade).find(|c| c.pid as u64 == pid)
     }
 
-    fn live_children(&self) -> Vec<Arc<ChildProcess>> {
-        self.children.iter().filter_map(Weak::upgrade).collect()
+    /// A member process object (D423) this process still holds for `pid`.
+    fn member(&self, pid: u64) -> Option<Arc<ChildProcess>> {
+        self.members.iter().filter_map(Weak::upgrade).find(|c| c.pid as u64 == pid)
     }
 
-    /// This process's member index in its family (`u32::MAX` without one).
-    fn family_member(&self) -> u32 {
-        self.engine.family().map_or(u32::MAX, |f| f.member())
+    /// Member process objects opened since the last call (D423): the
+    /// runtime watches their pidfds, as it does a new child's.
+    pub fn take_member_watches(&mut self) -> Vec<Arc<ChildProcess>> {
+        std::mem::take(&mut self.member_watches)
+    }
+
+    fn live_children(&self) -> Vec<Arc<ChildProcess>> {
+        self.children.iter().filter_map(Weak::upgrade).collect()
     }
 
     /// The process's creation time (an NT system time), for `ProcessTimes`;

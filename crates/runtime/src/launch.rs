@@ -312,8 +312,9 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Reap `child` when its pidfd is readable (D278): on the reactor's
-    /// thread, or on a host thread of its own if the reactor refuses.
-    fn watch_child(&self, child: Arc<ChildProcess>) {
+    /// thread, or on a host thread of its own if the reactor refuses. A
+    /// family member opened by id is watched the same way (D423).
+    pub(crate) fn watch_child(&self, child: Arc<ChildProcess>) {
         let time = self.time();
         if let Some(io) = &self.io {
             let holder: sys::uring::Holder = child.pidfd.clone();
@@ -350,7 +351,7 @@ fn reap_on_thread(child: Arc<ChildProcess>, time: crate::clock::TimeBase) -> boo
     std::thread::Builder::new()
         .name(name)
         .spawn(move || {
-            let _ = sys::process::wait_exit(child.pidfd.as_fd(), false, true);
+            child.wait_end();
             child.reap(time.system_time());
         })
         .is_ok()

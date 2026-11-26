@@ -679,6 +679,16 @@ impl<H: Host> Runtime<H> {
                     // Once, on the thread whose request it refused (D257).
                     self.log(&why);
                 }
+                // A family member opened by id: its pidfd is watched like a
+                // child's, so waits on it end when it does (D423).
+                if nr == Sysno::NtOpenProcess
+                    && c == Completion::Return(NtStatus::SUCCESS)
+                    && let Some(g) = self.in_process.clone()
+                {
+                    for m in g.with_nt_layer(|nt| nt.take_member_watches()) {
+                        self.watch_child(m);
+                    }
+                }
                 if nr == Sysno::NtTerminateProcess && call.args[0] == 0 && c == Completion::Return(NtStatus::SUCCESS) {
                     // The broker ended the other threads: park them (D72).
                     self.threads.park_others(self.tid());

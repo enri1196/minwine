@@ -80,6 +80,10 @@ const M_GEN: usize = 4;
 const M_PID: usize = 8;
 const M_HOST_PID: usize = 12;
 const M_PARENT: usize = 16;
+/// The member's exit code, written by the member itself as it ends (D423).
+const M_EXIT_CODE: usize = 20;
+/// 1 once `M_EXIT_CODE` holds the code (D423); 0 in a slot version-1 code wrote.
+const M_EXIT_SET: usize = 24;
 
 // Objects.
 const OBJECTS: usize = MEMBERS + MEMBER_CAP * MEMBER_SIZE;
@@ -288,6 +292,15 @@ fn name_hash(units: &[u16]) -> u32 {
     h
 }
 
+/// A member of the family, as `NtOpenProcess` found it (D423).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemberRef {
+    pub index: u32,
+    pub generation: u32,
+    pub host_pid: i32,
+    pub parent_pid: u32,
+}
+
 impl Family {
     /// A new arena with this process as member 0. `pid` is its Windows
     /// process id; `next_id` the next id its own allocator would give.
@@ -438,6 +451,8 @@ impl Family {
         self.put(m + M_PID, pid);
         self.put(m + M_HOST_PID, 0);
         self.put(m + M_PARENT, self.member);
+        self.put(m + M_EXIT_CODE, 0);
+        self.put(m + M_EXIT_SET, 0);
         self.w32(m + M_STATE).store(RESERVED, Ordering::Release);
         drop(g);
         Ok(i)
@@ -483,6 +498,51 @@ impl Family {
         let _g = self.lock();
         (0..MEMBER_CAP as u32)
             .find(|&i| self.get(self.member_off(i) + M_STATE) != FREE && self.get(self.member_off(i) + M_PID) == pid)
+    }
+
+    /// A live member other than this one, by Windows process id, for
+    /// `NtOpenProcess` (D423): its index, slot generation, host pid and
+    /// parent's Windows process id (0 for the root).
+    pub fn live_member_of_pid(&self, pid: u32) -> Option<MemberRef> {
+        let _g = self.lock();
+        let i = (0..MEMBER_CAP as u32).find(|&i| {
+            let m = self.member_off(i);
+            i != self.member && self.get(m + M_STATE) == LIVE && self.get(m + M_PID) == pid
+        })?;
+        let m = self.member_off(i);
+        let parent = self.get(m + M_PARENT);
+        let parent_pid = if parent == NO_MEMBER { 0 } else { self.get(self.member_off(parent) + M_PID) };
+        Some(MemberRef {
+            index: i,
+            generation: self.get(m + M_GEN),
+            host_pid: self.get(m + M_HOST_PID) as i32,
+            parent_pid,
+        })
+    }
+
+    /// Is the member `r` names still in its slot and alive (holding its
+    /// liveness lock)? Checked after the opener made its pidfd (D423).
+    pub fn member_still_live(&self, r: &MemberRef) -> bool {
+        let _g = self.lock();
+        let m = self.member_off(r.index);
+        self.get(m + M_STATE) == LIVE && self.get(m + M_GEN) == r.generation && self.alive(r.index)
+    }
+
+    /// This member is ending with `code` (D423): other members holding a
+    /// handle to it read the code once its pidfd fires.
+    pub fn record_exit_code(&self, code: u32) {
+        let _g = self.lock();
+        let m = self.member_off(self.member);
+        self.put(m + M_EXIT_CODE, code);
+        self.w32(m + M_EXIT_SET).store(1, Ordering::Release);
+    }
+
+    /// The exit code the member `r` names wrote, if its slot still has the
+    /// same generation and it wrote one (D423).
+    pub fn member_exit_code(&self, r: &MemberRef) -> Option<u32> {
+        let _g = self.lock();
+        let m = self.member_off(r.index);
+        (self.get(m + M_GEN) == r.generation && self.get(m + M_EXIT_SET) == 1).then(|| self.get(m + M_EXIT_CODE))
     }
 
     /// A new process or thread id (D272): never reused within the family.
