@@ -408,6 +408,9 @@ impl<H: Host> Runtime<H> {
         // Input held for its low-level hooks goes on (D442).
         self.release_held();
         self.sync_screen_saver();
+        // Its windows and raw registrations went: relative mode may end
+        // (D432).
+        self.sync_pointer();
         Ok(())
     }
     fn window_ctx(&self) -> CallCtx {
@@ -1414,6 +1417,11 @@ impl<H: Host> Runtime<H> {
             return r.map_err(Error::Win);
         }
         if let Some(r) = self.focus_call(operation, a) {
+            // Relative mode follows the activation, ShowCursor and SetCursor
+            // (D432).
+            if matches!(operation, op::FOCUS | op::CURSOR) {
+                self.sync_pointer();
+            }
             return r.map_err(Error::Win);
         }
         if let Some(r) = self.keyboard_call(operation, a) {
@@ -1458,10 +1466,16 @@ impl<H: Host> Runtime<H> {
             }
             op::CREATE => self.create_window(a),
             op::CREATE_DONE => self.create_done(a[0], a[1] != 0),
-            op::DESTROY => self.destroy_begin(a[0]),
+            op::DESTROY => {
+                let r = self.destroy_begin(a[0]);
+                // The window's destruction ends relative mode (D432).
+                self.sync_pointer();
+                r
+            }
             op::DESTROY_DONE => {
                 lock(&self.windows).windows.owned(a[0], ctx)?;
                 self.rollback_window(a[0]);
+                self.sync_pointer();
                 Ok(1)
             }
             op::SHOW => self.show_window(a[0], a[1]),

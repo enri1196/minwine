@@ -2693,7 +2693,9 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   - **SET_POS** (6) `[x, y, physical]`: SetCursorPos or
     SetPhysicalCursorPos, clamped to the clip and the virtual screen; a
     warp inside the surface the pointer is over, else
-    ERROR_ACCESS_DENIED (5).
+    ERROR_ACCESS_DENIED (5). In relative mode it places the virtual
+    cursor with no warp and succeeds; a WM_MOUSEMOVE record follows
+    unless the raw mouse holds RIDEV_NOLEGACY.
   - **CLIP** (7) `[RECT*]`: ClipCursor; 0 ends the clip; a rectangle
     while no window of the process is foreground is ERROR_ACCESS_DENIED;
     a bad buffer is 998.
@@ -2766,11 +2768,29 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   message's extra information (D429).
 - **Video commands** (D432): `Warp { id, x, y }` (fixed-point logical
   units), `MouseRect { id, rect }` (logical x, y, width, height, or
-  `None`) and `RelativeMouse { id, on }`. The runtime syncs the
-  confinement at retrieval and the focus and cursor operations. The platform's `WindowEvent` gains
+  `None`) and `RelativeMouse { id, on }`. The platform's `WindowEvent` gains
   `PointerMotion`, `PointerButton`, `PointerWheel`, `PointerFocus`,
   `Pointers` and `PointerIgnored` (owned values; points fixed point with
   256 per unit, the wheel in thousandths of a notch).
+- **Relative mode and the confinement** (D432). The runtime keeps what it
+  last sent and sends only changes. It checks before GET, PEEK, FOCUS and
+  CURSOR (operation 4) are handled, after FOCUS, CURSOR, DESTROY,
+  DESTROY_DONE and every MOUSE selector but COMPLETE, and at a thread's
+  end (its windows and raw registrations go). The foreground state's
+  active toplevel is in relative mode while the process holds the native
+  focus and either a raw mouse (page 1, usage 2) is registered with
+  RIDEV_NOLEGACY or RIDEV_CAPTUREMOUSE, or the cursor is hidden
+  (ShowCursor's count below 0, or SetCursor(NULL) after a SetCursor) and
+  the clip lies inside that window's client (physical view). The
+  commands go in this order: `RelativeMouse { old, false }` with a
+  `Warp` to the virtual cursor (when it is on that surface and the
+  process keeps the focus), the `MouseRect` changes, then
+  `RelativeMouse { new, true }`. While SDL reports relative motion its
+  deltas, scaled from logical units to the surface's physical pixels
+  and with their fractions carried, move the cursor (clamped to the
+  clip, then the virtual screen): GetCursorPos, WM_MOUSEMOVE, a press's
+  and a wheel turn's point and WH_MOUSE_LL's point follow it. No new
+  selector.
 
 ## M9 targets' left-out imports (D435) and the power operation (D436)
 

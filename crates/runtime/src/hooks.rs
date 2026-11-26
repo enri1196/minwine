@@ -67,13 +67,18 @@ fn low_level_events(ui: &Desktop, e: &WindowEvent, now: u64) -> Vec<LowLevel> {
                 len: 24,
             })
             .collect(),
-        WindowEvent::PointerMotion { id, x, y, source, .. } if id != 0 && ui.hooks.any(wh::MOUSE_LL) => {
-            let (px, py) = crate::mouse::canonical(ui, id, x, y).unwrap_or((ui.mouse.x, ui.mouse.y));
+        WindowEvent::PointerMotion { id, x, y, dx, dy, relative, source } if id != 0 && ui.hooks.any(wh::MOUSE_LL) => {
+            // In relative mode the virtual cursor's next place (D432).
+            let (px, py) = if relative {
+                crate::mouse::virtual_point(ui, id, dx, dy)
+            } else {
+                crate::mouse::canonical(ui, id, x, y).unwrap_or((ui.mouse.x, ui.mouse.y))
+            };
             let data = msll(px, py, 0, time, crate::mouse::extra_of(source));
             vec![LowLevel { id: wh::MOUSE_LL, message: nt_layer::mouse::WM_MOUSEMOVE, data, len: 32 }]
         }
         WindowEvent::PointerButton { id, button, down, x, y, source } if id != 0 && ui.hooks.any(wh::MOUSE_LL) => {
-            let (px, py) = crate::mouse::canonical(ui, id, x, y).unwrap_or((ui.mouse.x, ui.mouse.y));
+            let (px, py) = crate::mouse::press_point(ui, id, x, y);
             let (_, _, d, u) = nt_layer::mouse::BUTTONS[usize::from(button.min(4))];
             // An X button's number in mouseData's high word.
             let xb = if button >= 3 { u32::from(button - 2) << 16 } else { 0 };
@@ -81,7 +86,7 @@ fn low_level_events(ui: &Desktop, e: &WindowEvent, now: u64) -> Vec<LowLevel> {
             vec![LowLevel { id: wh::MOUSE_LL, message: if down { d } else { u }, data, len: 32 }]
         }
         WindowEvent::PointerWheel { id, x, y, wheel_x, wheel_y } if id != 0 && ui.hooks.any(wh::MOUSE_LL) => {
-            let (px, py) = crate::mouse::canonical(ui, id, x, y).unwrap_or((ui.mouse.x, ui.mouse.y));
+            let (px, py) = crate::mouse::press_point(ui, id, x, y);
             let mut v = Vec::new();
             for (message, milli) in
                 [(nt_layer::mouse::WM_MOUSEWHEEL, wheel_y), (nt_layer::mouse::WM_MOUSEHWHEEL, wheel_x)]

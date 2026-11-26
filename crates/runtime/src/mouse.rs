@@ -89,6 +89,161 @@ fn surface(ui: &Desktop, id: u64) -> Option<display::Rect> {
     Some(ui.display.topology.rect(view, View::Physical, &r))
 }
 
+/// The virtual screen in the physical view (left, top, right, bottom).
+fn screen(ui: &Desktop) -> (i32, i32, i32, i32) {
+    let v = ui.display.topology.virtual_screen(View::Physical);
+    (v.left, v.top, v.right, v.bottom)
+}
+
+/// SDL's relative motion (`dx`, `dy`, toplevel `id`'s logical units,
+/// fixed point) in the physical view, still fixed point: the surface's
+/// physical size over the logical size it shows (a fullscreen fit's part,
+/// D342). No acceleration is applied (D432).
+fn physical_delta(ui: &Desktop, id: u64, dx: i32, dy: i32) -> Option<(i64, i64)> {
+    let w = ui.windows.get(id).ok()?;
+    let (nw, nh) = w.geo.native_size();
+    let (lw, lh) = match w.geo.asked {
+        (a, b) if a > 0 && b > 0 => (a, b),
+        _ => (nw, nh),
+    };
+    let (nw, nh, lw, lh) = (i64::from(nw.max(1)), i64::from(nh.max(1)), i64::from(lw.max(1)), i64::from(lh.max(1)));
+    let (tw, th) = if w.geo.fullscreen && lw * nh != lh * nw {
+        if lw * nh <= lh * nw { (lw, (lw * nh / nw).max(1)) } else { ((lh * nw / nh).max(1), lh) }
+    } else {
+        (lw, lh)
+    };
+    let s = surface(ui, id)?;
+    let (sw, sh) = (i64::from(s.width().max(1)), i64::from(s.height().max(1)));
+    Some((i64::from(dx) * sw / tw, i64::from(dy) * sh / th))
+}
+
+/// Where SDL's relative motion takes the virtual cursor (D432), without
+/// moving it: for a low-level hook that sees the event first (D442).
+pub(crate) fn virtual_point(ui: &Desktop, id: u64, dx: i32, dy: i32) -> (i32, i32) {
+    let one = i64::from(sys::sdl::FIXED_ONE);
+    match physical_delta(ui, id, dx, dy) {
+        Some((x, y)) => ui.mouse.virtual_step(x, y, one, screen(ui)).0,
+        None => (ui.mouse.x, ui.mouse.y),
+    }
+}
+
+/// The point of SDL's button or wheel event: the virtual cursor in
+/// relative mode (D432), else SDL's point.
+pub(crate) fn press_point(ui: &Desktop, id: u64, x: i32, y: i32) -> (i32, i32) {
+    if ui.mouse.relative_sent.is_some() {
+        return (ui.mouse.x, ui.mouse.y);
+    }
+    canonical(ui, id, x, y).unwrap_or((ui.mouse.x, ui.mouse.y))
+}
+
+/// Toplevel `id`'s client in the physical view.
+fn client_rect(ui: &Desktop, id: u64) -> Option<display::Rect> {
+    let w = ui.windows.get(id).ok()?;
+    let c = ui.windows.screen_client(id).ok()?;
+    let view = crate::geometry::window_view(&ui.display, w);
+    Some(ui.display.topology.rect(view, View::Physical, &c))
+}
+
+/// The toplevel SDL relative mode should be on for (D432, D428 item 3):
+/// the foreground state's active toplevel while the process holds the
+/// native focus, when a raw mouse is registered with RIDEV_NOLEGACY or
+/// RIDEV_CAPTUREMOUSE, or the cursor is hidden (D369) and the clip lies
+/// inside that window's client.
+pub(crate) fn wanted_relative(ui: &Desktop) -> Option<u64> {
+    if !ui.input.keyboard {
+        return None;
+    }
+    let root = ui.windows.root(ui.input.foreground_window()).ok().filter(|&r| r != 0)?;
+    if ui.raw.captures_mouse() {
+        return Some(root);
+    }
+    let (l, t, r, b) = ui.mouse.clip?;
+    let c = client_rect(ui, root)?;
+    (ui.cursors.hidden() && l >= c.left && t >= c.top && r <= c.right && b <= c.bottom).then_some(root)
+}
+
+/// The SDL commands that bring relative mode and the confinement to what
+/// the process asks now (D432), recording them as sent; empty when nothing
+/// changed. In order: leaving relative mode (and the pointer back at the
+/// virtual cursor), the confinement, entering relative mode. The flag is
+/// set when a confinement sent reaches outside the surface.
+pub(crate) fn pointer_plan(ui: &mut Desktop) -> (Vec<Video>, bool) {
+    let mut out = Vec::new();
+    let want_relative = wanted_relative(ui);
+    let sent_relative = ui.mouse.relative_sent;
+    if let Some(old) = sent_relative.filter(|&old| want_relative != Some(old)) {
+        out.push(Video::RelativeMouse { id: old, on: false });
+        // SDL puts the pointer back at its own idea of it: the virtual
+        // cursor is the process's. Not after a focus loss: the pointer is
+        // another client's then.
+        if ui.input.keyboard
+            && let Some((x, y)) = logical_of(ui, old, ui.mouse.x, ui.mouse.y)
+        {
+            out.push(Video::Warp { id: old, x, y });
+        }
+    }
+    ui.mouse.relative_sent = want_relative;
+    // The confinement: the clip's part inside the foreground toplevel's
+    // surface while the process has the native focus, in that toplevel's
+    // logical units.
+    let fg = ui.input.foreground_window();
+    let root = ui.windows.root(fg).unwrap_or(0);
+    let mut beyond = false;
+    let want = match (ui.input.keyboard, ui.mouse.clip, surface(ui, root)) {
+        (true, Some((l, t, r, b)), Some(s)) if root != 0 => {
+            let c = display::Rect::new(l, t, r, b);
+            let i = c.intersect(&s);
+            beyond = i != c;
+            let tl = logical_of(ui, root, i.left, i.top);
+            let br = logical_of(ui, root, i.right - 1, i.bottom - 1);
+            match (tl, br, i.is_empty()) {
+                (Some((x0, y0)), Some((x1, y1)), false) => {
+                    let one = sys::sdl::FIXED_ONE;
+                    let (x0, y0, x1, y1) = (x0 / one, y0 / one, x1 / one, y1 / one);
+                    Some((root, (x0, y0, (x1 - x0 + 1).max(1), (y1 - y0 + 1).max(1))))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let sent = ui.mouse.rect_sent;
+    let mut confined = false;
+    if want != sent {
+        ui.mouse.rect_sent = want;
+        if let Some((old, _)) = sent
+            && want.is_none_or(|(id, _)| id != old)
+        {
+            out.push(Video::MouseRect { id: old, rect: None });
+        }
+        if let Some((id, rect)) = want {
+            out.push(Video::MouseRect { id, rect: Some(rect) });
+            confined = beyond;
+        }
+    }
+    if let Some(new) = want_relative
+        && sent_relative != Some(new)
+    {
+        ui.mouse.virtual_reset();
+        out.push(Video::RelativeMouse { id: new, on: true });
+    }
+    (out, confined)
+}
+
+/// SetCursorPos in relative mode (D432): the virtual cursor takes the
+/// point (`px`, `py`, physical, already clamped) with no warp, and a move
+/// record follows as after a warp, unless RIDEV_NOLEGACY leaves the mouse
+/// without legacy messages.
+pub(crate) fn relative_set_pos(ui: &mut Desktop, px: i32, py: i32, now: u64, errors: &mut Vec<String>) {
+    let Some(id) = ui.mouse.relative_sent else { return };
+    (ui.mouse.x, ui.mouse.y) = (px, py);
+    ui.mouse.known = true;
+    ui.mouse.virtual_reset();
+    if !ui.raw.for_kind(RawKind::Mouse).is_some_and(|r| r.nolegacy()) {
+        record(ui, id, Kind::Move, 0, now, errors);
+    }
+}
+
 /// The cursor (physical) in thread `tid`'s view.
 pub(crate) fn view_point(ui: &Desktop, tid: u32, x: i32, y: i32) -> (i32, i32) {
     ui.display.topology.point(View::Physical, ui.display.thread_view(tid), x, y)
@@ -204,7 +359,16 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
             if id == 0 {
                 return true;
             }
-            at(ui, id, x, y);
+            if relative {
+                // SDL relative mode (D432): the deltas move the virtual
+                // cursor; SDL's own position means nothing under the lock.
+                if let Some((px, py)) = physical_delta(ui, id, dx, dy) {
+                    let v = screen(ui);
+                    ui.mouse.virtual_move(px, py, i64::from(sys::sdl::FIXED_ONE), v);
+                }
+            } else {
+                at(ui, id, x, y);
+            }
             ui.mouse.over = id;
             // Raw input first (D431): SDL relative mode's unaccelerated
             // deltas, else the absolute place.
@@ -219,7 +383,10 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
             if id == 0 {
                 return true;
             }
-            at(ui, id, x, y);
+            // In relative mode a press acts at the virtual cursor (D432).
+            if ui.mouse.relative_sent.is_none() {
+                at(ui, id, x, y);
+            }
             ui.mouse.button(button, down);
             let data = crate::rawinput::mouse_data(ui, None, nt_layer::rawinput::button_flags(button, down), 0);
             if !crate::rawinput::deliver(ui, RawKind::Mouse, data, now, errors) {
@@ -243,7 +410,9 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
             if id == 0 {
                 return true;
             }
-            at(ui, id, x, y);
+            if ui.mouse.relative_sent.is_none() {
+                at(ui, id, x, y);
+            }
             for (horizontal, milli) in [(false, wheel_y), (true, wheel_x)] {
                 if milli == 0 {
                     continue;
@@ -281,7 +450,15 @@ pub(crate) fn pointer_event(ui: &mut Desktop, e: &WindowEvent, now: u64, errors:
 
 impl<H: Host> Runtime<H> {
     pub(crate) fn mouse_call(&self, operation: u32, a: [u64; 12]) -> Option<R> {
-        (operation == nt_types::window::MOUSE).then(|| self.mouse_op(a))
+        (operation == nt_types::window::MOUSE).then(|| {
+            let r = self.mouse_op(a);
+            // Relative mode and the confinement follow registrations, clips
+            // and the cursor (D432); a completion changes none of them.
+            if a[0] != sel::COMPLETE {
+                self.sync_pointer();
+            }
+            r
+        })
     }
 
     fn mouse_op(&self, a: [u64; 12]) -> R {
@@ -353,13 +530,21 @@ impl<H: Host> Runtime<H> {
     /// virtual screen; a warp inside the surface the pointer is over,
     /// else ERROR_ACCESS_DENIED.
     fn set_pos(&self, x: i32, y: i32, physical: bool) -> R {
+        let now = self.now_ms();
         let warp = {
             let mut ui = lock(&self.windows);
             let view = self.caller_view(&ui, physical);
             let (px, py) = ui.display.topology.point(view, View::Physical, x, y);
-            let (px, py) = ui.mouse.clipped(px, py);
-            let v = ui.display.topology.virtual_screen(View::Physical);
-            let (px, py) = (px.max(v.left).min(v.right - 1), py.max(v.top).min(v.bottom - 1));
+            let (px, py) = ui.mouse.bounded(px, py, screen(&ui));
+            if ui.mouse.relative_sent.is_some() {
+                let mut errors = Vec::new();
+                relative_set_pos(&mut ui, px, py, now, &mut errors);
+                drop(ui);
+                for e in errors {
+                    self.log(&e);
+                }
+                return Ok(1);
+            }
             let over = ui.mouse.over;
             match logical_of(&ui, over, px, py) {
                 Some((lx, ly)) if over != 0 => {
@@ -439,55 +624,22 @@ impl<H: Host> Runtime<H> {
         Ok(1)
     }
 
-    /// The confinement SDL should have (D432): the clip's part inside the
-    /// foreground toplevel's surface while the process has the native
-    /// focus, in that toplevel's logical units; sent when it changed.
+    /// SDL's pointer state follows the process's (D432, D418's pattern):
+    /// relative mode and the confinement, each sent only when it changed
+    /// ([`pointer_plan`]).
     pub(crate) fn sync_pointer(&self) {
-        let (want, sent, beyond) = {
-            let mut ui = lock(&self.windows);
-            let fg = ui.input.foreground_window();
-            let root = ui.windows.root(fg).unwrap_or(0);
-            let mut beyond = false;
-            let want = match (ui.input.keyboard, ui.mouse.clip, surface(&ui, root)) {
-                (true, Some((l, t, r, b)), Some(s)) if root != 0 => {
-                    let c = display::Rect::new(l, t, r, b);
-                    let i = c.intersect(&s);
-                    beyond = i != c;
-                    let tl = logical_of(&ui, root, i.left, i.top);
-                    let br = logical_of(&ui, root, i.right - 1, i.bottom - 1);
-                    match (tl, br, i.is_empty()) {
-                        (Some((x0, y0)), Some((x1, y1)), false) => {
-                            let one = sys::sdl::FIXED_ONE;
-                            let (x0, y0, x1, y1) = (x0 / one, y0 / one, x1 / one, y1 / one);
-                            Some((root, (x0, y0, (x1 - x0 + 1).max(1), (y1 - y0 + 1).max(1))))
-                        }
-                        _ => None,
-                    }
-                }
-                _ => None,
-            };
-            let sent = ui.mouse.rect_sent;
-            if want == sent {
-                return;
-            }
-            ui.mouse.rect_sent = want;
-            (want, sent, beyond)
-        };
-        if let Some((old, _)) = sent
-            && want.is_none_or(|(id, _)| id != old)
-        {
-            self.video(Video::MouseRect { id: old, rect: None });
+        let (commands, beyond) = pointer_plan(&mut lock(&self.windows));
+        if beyond {
+            self.restriction(
+                "clip-beyond-surface",
+                "absent",
+                "ClipCursor's rectangle reaches outside the process's surface; the pointer is confined to the part \
+                 inside it",
+            );
         }
-        if let Some((id, rect)) = want {
-            if beyond {
-                self.restriction(
-                    "clip-beyond-surface",
-                    "absent",
-                    "ClipCursor's rectangle reaches outside the process's surface; the pointer is confined to the part \
-                     inside it",
-                );
-            }
-            self.video(Video::MouseRect { id, rect: Some(rect) });
+        // A window already gone takes nothing: SDL ended its modes with it.
+        for c in commands {
+            self.video(c);
         }
     }
 
@@ -785,3 +937,7 @@ mod tests {
         assert!(ui.mouse.press(0, hwnd, 8, (120, 80), true, (DOUBLE_CX, DOUBLE_CY)));
     }
 }
+
+#[cfg(test)]
+#[path = "mouse_relative_tests.rs"]
+mod relative_tests;

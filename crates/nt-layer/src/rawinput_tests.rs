@@ -114,6 +114,30 @@ fn the_registration_of_a_kind_and_its_notifications() {
 }
 
 #[test]
+fn a_mouse_without_legacy_messages_asks_for_relative_mode() {
+    // D432's first case: a raw mouse with RIDEV_NOLEGACY or
+    // RIDEV_CAPTUREMOUSE (which needs NOLEGACY, r1 `reg-capturemouse-*`).
+    let mut r = RawInput::default();
+    assert!(!r.captures_mouse());
+    reg(&mut r, 1, 2, 0, 0).unwrap();
+    reg(&mut r, 1, 6, RIDEV_NOLEGACY, 0).unwrap();
+    assert!(!r.captures_mouse(), "legacy mouse messages, a keyboard without them");
+    reg(&mut r, 1, 2, RIDEV_NOLEGACY, 0).unwrap();
+    assert!(r.captures_mouse());
+    reg(&mut r, 1, 2, RIDEV_NOLEGACY | RIDEV_CAPTUREMOUSE, A).unwrap();
+    assert!(r.captures_mouse());
+    // A page-only registration is no NOLEGACY (one mode field).
+    reg(&mut r, 1, 2, RIDEV_REMOVE, 0).unwrap();
+    assert!(!r.captures_mouse(), "the registration removed");
+    reg(&mut r, 1, 0, RIDEV_PAGEONLY, 0).unwrap();
+    assert!(!r.captures_mouse());
+    // The registration goes with its window's thread.
+    reg(&mut r, 1, 2, RIDEV_NOLEGACY | RIDEV_CAPTUREMOUSE, A).unwrap();
+    r.end_thread(1);
+    assert!(!r.captures_mouse());
+}
+
+#[test]
 fn devices_answer_as_run_r1() {
     // ridi-name-chars-w: the size counts the terminating zero.
     for k in [Kind::Mouse, Kind::Keyboard] {

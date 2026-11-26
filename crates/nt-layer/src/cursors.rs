@@ -158,6 +158,9 @@ pub struct Cursors {
     /// What the native cursor shows now: the object and whether it is
     /// visible (None before the first change).
     pub native: Option<(u64, bool)>,
+    /// SetCursor was called: from then on a null current cursor is no
+    /// cursor (before it the pointer keeps the desktop's, D369).
+    pub chosen: bool,
 }
 
 const MARK: u64 = 0x4d55;
@@ -227,6 +230,7 @@ impl Cursors {
         if h != 0 {
             self.get(h)?;
         }
+        self.chosen = true;
         let old = std::mem::replace(&mut self.current, h);
         if old != h
             && let Some(i) = self.index(old)
@@ -242,6 +246,13 @@ impl Cursors {
     pub fn show(&mut self, show: bool) -> i32 {
         self.show_count += if show { 1 } else { -1 };
         self.show_count
+    }
+
+    /// The cursor is hidden over the process's surfaces: ShowCursor's count
+    /// below 0, or SetCursor(NULL) (D369); relative mode's second case
+    /// (D432).
+    pub fn hidden(&self) -> bool {
+        self.show_count < 0 || (self.chosen && self.current == 0)
     }
 
     /// The system cursor id of a shared system cursor object.
@@ -813,6 +824,29 @@ mod tests {
 
     /// D369, run r3 cur-*, icon-*: shared system objects, sizes and hot
     /// spots, lifetime, SetCursor and ShowCursor.
+    /// D369, D432: the cursor is hidden by a count below 0 or by
+    /// SetCursor(NULL), not by the null cursor before any SetCursor.
+    #[test]
+    fn a_count_below_zero_or_a_null_cursor_hides_it() {
+        let mut c = Cursors::default();
+        assert!(!c.hidden(), "no SetCursor yet: the desktop's cursor");
+        assert_eq!(c.show(false), -1);
+        assert!(c.hidden());
+        assert_eq!(c.show(true), 0);
+        assert!(!c.hidden());
+        let arrow = c.system(false, 32512).unwrap();
+        c.set(arrow).unwrap();
+        assert!(!c.hidden());
+        c.set(0).unwrap();
+        assert!(c.hidden());
+        // A bad handle changes nothing.
+        let mut d = Cursors::default();
+        assert_eq!(d.set(0x1234_5678), Err(INVALID_CURSOR));
+        assert!(!d.chosen && !d.hidden());
+        c.set(arrow).unwrap();
+        assert!(!c.hidden(), "shown again");
+    }
+
     #[test]
     fn cursors_and_icons_follow_run_r3() {
         let mut c = Cursors::default();

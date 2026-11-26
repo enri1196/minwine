@@ -463,6 +463,15 @@ impl RawInput {
         self.regs.iter().find(|r| r.page == 1 && r.flags & MODE == RIDEV_PAGEONLY).copied()
     }
 
+    /// A raw mouse (usage page 1, usage 2) is registered with
+    /// RIDEV_NOLEGACY or RIDEV_CAPTUREMOUSE: relative mode's first case
+    /// (D428, D432).
+    pub fn captures_mouse(&self) -> bool {
+        self.regs.iter().any(|r| {
+            r.page == 1 && r.usage == Kind::Mouse.usage() && (r.nolegacy() || r.flags & RIDEV_CAPTUREMOUSE != 0)
+        })
+    }
+
     /// The kinds registration `r` notifies about.
     pub fn kinds_of(r: &Registration) -> Vec<Kind> {
         [Kind::Mouse, Kind::Keyboard]

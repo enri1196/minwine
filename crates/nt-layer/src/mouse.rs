@@ -219,6 +219,12 @@ pub struct Mouse {
     /// The confinement last given to SDL: the toplevel and its rectangle
     /// in logical units (x, y, width, height).
     pub rect_sent: Option<(u64, (i32, i32, i32, i32))>,
+    /// The toplevel last put in SDL relative mode (D432); `None` outside
+    /// it.
+    pub relative_sent: Option<u64>,
+    /// The virtual cursor's fractions in relative mode (fixed point of the
+    /// physical view), carried to the next move so the sum is exact.
+    moved: (i64, i64),
 }
 
 impl Default for Mouse {
@@ -237,6 +243,8 @@ impl Default for Mouse {
             target: (0, false),
             clip: None,
             rect_sent: None,
+            relative_sent: None,
+            moved: (0, 0),
         }
     }
 }
@@ -321,6 +329,40 @@ impl Mouse {
             Some((l, t, r, b)) => (x.max(l).min(r - 1), y.max(t).min(b - 1)),
             None => (x, y),
         }
+    }
+
+    /// A point clamped to the clip, then to the virtual screen `screen`
+    /// (left, top, right, bottom), as SetCursorPos leaves the cursor (r1
+    /// `cursor-after-outside`) and relative mode moves it (D432).
+    pub fn bounded(&self, x: i32, y: i32, screen: (i32, i32, i32, i32)) -> (i32, i32) {
+        let (x, y) = self.clipped(x, y);
+        let (l, t, r, b) = screen;
+        (x.max(l).min(r - 1), y.max(t).min(b - 1))
+    }
+
+    /// Where relative motion of (`dx`, `dy`) takes the virtual cursor
+    /// (D432), fixed point with `one` per pixel of the physical view, with
+    /// the fractions it leaves; nothing changes.
+    pub fn virtual_step(&self, dx: i64, dy: i64, one: i64, screen: (i32, i32, i32, i32)) -> ((i32, i32), (i64, i64)) {
+        let (rx, ry) = (self.moved.0 + dx, self.moved.1 + dy);
+        let whole = |at: i32, d: i64| (i64::from(at) + d / one).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        (self.bounded(whole(self.x, rx), whole(self.y, ry), screen), (rx % one, ry % one))
+    }
+
+    /// Relative motion moves the virtual cursor (D432): whole pixels now,
+    /// the fractions carried; clamped to the clip, then the virtual screen.
+    pub fn virtual_move(&mut self, dx: i64, dy: i64, one: i64, screen: (i32, i32, i32, i32)) -> (i32, i32) {
+        let (p, moved) = self.virtual_step(dx, dy, one, screen);
+        (self.x, self.y) = p;
+        self.moved = moved;
+        self.known = true;
+        p
+    }
+
+    /// The virtual cursor was placed (relative mode entered, SetCursorPos):
+    /// no fraction carries over.
+    pub fn virtual_reset(&mut self) {
+        self.moved = (0, 0);
     }
 
     /// The pointer's messages now go to `hwnd` (`client` or not): the
@@ -546,5 +588,41 @@ mod tests {
         m.moved_to(10, false);
         m.track(3, 10, TME_LEAVE | TME_NONCLIENT, 0, (0, 0), 0);
         assert_eq!(m.left_process(), [(3, 10, true)]);
+    }
+
+    #[test]
+    fn the_virtual_cursor_carries_fractions_and_stays_in_the_clip_then_the_screen() {
+        // D432: deltas move it, clamped to the clip, then the virtual screen.
+        let screen = (0, 0, 1024, 768);
+        let mut m = Mouse { x: 100, y: 100, ..Mouse::default() };
+        // Thirds of a pixel add up to whole pixels; nothing is lost.
+        for _ in 0..3 {
+            m.virtual_move(256 / 3 + 1, -(256 / 3 + 1), 256, screen);
+        }
+        assert_eq!((m.x, m.y), (101, 99));
+        assert!(m.known);
+        // A step answers without moving.
+        assert_eq!(m.virtual_step(512, 0, 256, screen).0, (103, 99));
+        assert_eq!((m.x, m.y), (101, 99));
+        // The virtual screen's edge: right - 1 and the top.
+        m.virtual_move(256 * 5000, -256 * 5000, 256, screen);
+        assert_eq!((m.x, m.y), (1023, 0));
+        // The clip first: an empty one pins at (left - 1 .. right - 1) as
+        // SetCursorPos does (r1 `cursor-after-empty 149,119`).
+        m.clip = Some((200, 150, 400, 300));
+        m.virtual_move(0, 0, 256, screen);
+        assert_eq!((m.x, m.y), (399, 150));
+        m.virtual_move(-256 * 1000, 256 * 1000, 256, screen);
+        assert_eq!((m.x, m.y), (200, 299));
+        m.clip = Some((150, 120, 150, 120));
+        m.virtual_move(256, 256, 256, screen);
+        assert_eq!((m.x, m.y), (149, 119));
+        // A reset drops the fractions.
+        m.clip = None;
+        m.virtual_move(200, 0, 256, screen);
+        m.virtual_reset();
+        m.virtual_move(200, 0, 256, screen);
+        assert_eq!(m.x, 149);
+        assert_eq!(m.bounded(-5, 900, screen), (0, 767));
     }
 }
