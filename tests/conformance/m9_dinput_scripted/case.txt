@@ -1,0 +1,33 @@
+# M9 Task 30 (D459, D460, D462, D463): game controllers through DirectInput,
+# minwine only (`m9_dinput.exe scripted`, tests/guest-progs/m9_dinput.c).
+# With MINWINE_TEST_GAMEPADS naming gamepads.txt (copied into the work
+# directory), SDL virtual pads and joysticks are attached, changed and
+# detached one script step per XInputEnable(TRUE), and the fixture checks
+# through dinput8 and dinput.dll what D462 and D463 give them (unobserved
+# on Windows: native runs r1 to r3 had no controller, D459 item 6):
+# enumeration order and filters, the legacy types, device instances and
+# their GUIDs, names and usages, DIPROP_GUIDANDPATH (`IG_` for the pad
+# only), VIDPID, PRODUCTNAME, INSTANCENAME, JOYSTICKID, FindDevice,
+# GetDeviceStatus, capabilities and objects (DIPH_BYUSAGE), the standard
+# joystick format and a custom one, ranges, dead zone, saturation, POVs,
+# the pad's triggers on Z, immediate state and buffered records (one
+# sequence number per pump, records for changed objects only),
+# BACKGROUND|EXCLUSIVE, Poll, hotplug and a returning device, XInputEnable
+# (FALSE) leaving DirectInput alone, a joystick truncated to DIJOYSTATE2's
+# objects (its restriction line, stderr-has), and SDL's route
+# (CoCreateInstance, Initialize, EnumDevices(GAMECTRL, ATTACHEDONLY)). A
+# failed script line is logged as `gamepad-test FAIL`, which fails the
+# case. Only the script's devices are opened: a real controller on the host
+# cannot reach the test. Gamepads need no display; GetDesktopWindow serves
+# as the exclusive level's window.
+exe = m9_dinput.exe
+args = scripted
+since = M9
+oracle = no
+timeout-seconds = 120
+input = gamepads.txt gamepads.txt
+host-env = MINWINE_TEST_GAMEPADS=gamepads.txt
+stderr-has = minwine[guest]: restriction directinput-joystick-objects truncated
+stderr-lacks = minwine[guest]: gamepad-test FAIL
+profiles = no-display
+release-profiles = no-display
