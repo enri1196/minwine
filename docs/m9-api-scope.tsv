@@ -6667,6 +6667,13 @@ dbghelp.dll	stackdbg	later	later	missing	POST	post-M9	tier-default-post-m9	post-
 dbghelp.dll	sym	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 dbghelp.dll	symsrv	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 dbghelp.dll	vc7fpo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+dinput.dll	DirectInputCreateA	later	later	missing	T30	M9-bounded	directinput-legacy	dinput-legacy
+dinput.dll	DirectInputCreateEx	later	later	missing	T30	M9-bounded	directinput-legacy	dinput-legacy
+dinput.dll	DirectInputCreateW	later	later	missing	T30	M9-bounded	directinput-legacy	dinput-legacy
+dinput.dll	DllCanUnloadNow	later	later	missing	T30	M9-bounded	directinput-legacy	dinput-legacy
+dinput.dll	DllGetClassObject	later	later	missing	T30	M9-bounded	directinput-legacy	dinput-legacy
+dinput.dll	DllRegisterServer	later	later	missing	POST	post-M9	directinput-registration-post	dinput-post
+dinput.dll	DllUnregisterServer	later	later	missing	POST	post-M9	directinput-registration-post	dinput-post
 dinput8.dll	DirectInput8Create	later	later	missing	T30	M9-bounded	directinput8-basics	dinput8-basics
 dinput8.dll	DllCanUnloadNow	later	later	missing	T30	M9-bounded	directinput8-basics	dinput8-basics
 dinput8.dll	DllGetClassObject	later	later	missing	T30	M9-bounded	directinput8-basics	dinput8-basics

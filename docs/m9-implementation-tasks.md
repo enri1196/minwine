@@ -2469,7 +2469,7 @@ Benchmark baseline and result, if applicable: not applicable.
 Remaining limitations / external blockers / follow-up owners: a DualSense on USB pulses while a rumble is held (D458; the pinned SDL's behaviour, reported upstream by the user); no Xbox pad, Bluetooth connection, battery-powered state or headset was available for the physical session; the connected rules are Microsoft's documentation, not native observation (D452 item 6, no virtual pad on Windows Server runners); `xinput1_3.dll` and `xinput9_1_0.dll` wait for a selected target that imports them (Task 46 or M11); DirectInput's view of the same pads is Task 30's.
 Finished UTC and final revision or working-tree diff hash: 2026-11-26T16:14Z, the close-out commit after 34c1f25 on master.
 
-### Task 30 [TODO] — Implement DirectInput 8's declared device/object subset
+### Task 30 [PROGRESS] — Implement DirectInput 8's declared device/object subset
 
 **Dependencies:** 21, 27, 28, 29. **Primary files:** new `guest-dlls/dinput8`;
 original COM device facades; common input state and SDL boundary.
@@ -2500,6 +2500,14 @@ physical acquire/focus/hotplug tests; custom format and stale-object/error cases
 - [ ] Declared keyboard/mouse/controller paths have Windows-facing COM conformance.
 - [ ] Buffered events, acquisition and hotplug behave under real input.
 - [ ] Force-feedback/exclusive-mode limitations are documented and accurately reported.
+
+Execution record
+Owner / agent / session: agent session (Claude Code, desktop), started 2026-11-26 from the M9 coordinating session.
+Claimed UTC: 2026-11-26T16:19Z, before any implementation edit; progress notes in `target/m9/task-30/`.
+Starting branch, HEAD and worktree changes: master at eb58aa4, clean worktree.
+Dependency evidence checked: Tasks 21, 27, 28 and 29 [DONE]. Orientation: the ledger gives T30 three `dinput8.dll` rows (`DirectInput8Create`, `DllCanUnloadNow`, `DllGetClassObject`), all `missing` (rule `dinput8-basics`); `DllRegisterServer`, `DllUnregisterServer` and `GetdfDIJoystick` are post-M9 (rule `dinput8-post`). No target imports `dinput8.dll` statically (Task 22's copies, `objdump -p`). Chocolate Doom's bundled `SDL2.dll` and `SDL3.dll` reach DirectInput at run time through `CoCreateInstance(CLSID_DirectInput8, IID_IDirectInput8W)` and `IDirectInput8::Initialize`; the pinned SDL 3.4.20 source (`src/joystick/windows/SDL_dinputjoystick.c`, `src/haptic/windows/SDL_dinputhaptic.c`) enumerates DI8DEVCLASS_GAMECTRL with DIEDFL_ATTACHEDONLY, reads DIPROP_GUIDANDPATH, DIPROP_VIDPID and DIPROP_PRODUCTNAME, skips a device whose path contains `IG_` (an XInput device), and otherwise uses SetCooperativeLevel(EXCLUSIVE|BACKGROUND), a custom data format, GetCapabilities, EnumObjects, DIPROP_RANGE, DIPROP_DEADZONE, DIPROP_BUFFERSIZE, Acquire, Poll, GetDeviceData, GetDeviceState and the force-feedback calls.
+Decision entries and scope-ledger rows: reserved D459 to D468, window-bridge operation 113 and base `0x3FF8_1700_0000` (shared notes `task30-reservations.md`). D459 (`docs/decisions/D459-m9-task-30-scope-directinput-devices-xinput-pads-joysticks-force-feedback-cooperative-levels-and-dinput-dll.md`): the user's eight answers of 2026-11-26, before any code (the keyboard, the mouse and pads; an SDL-mapped pad listed as Windows lists an XInput pad, with `IG_` in its path; unmapped SDL joysticks as generic joysticks, tested on SDL virtual joysticks only; no force feedback; Task 28's cooperative-level rules; injected keyboard and mouse input in the native probe with Task 28's safeguards; a DualSense, a Steam Controller and the keyboard and mouse for the hands-on session; the legacy `dinput.dll` too, and the COM classes registered in the prefix). Ledger: `api/scope.txt` gains `tier dinput.dll later`, `docs/m9-scope-rules.tsv` the rules `dinput-legacy` (T30) and `dinput-post`; the regenerated ledger differs from the committed one in exactly seven new `dinput.dll` rows (five T30, two post-M9; `target/m9/task-30/ledger/`).
+Probe: `tests/guest-progs/m9_dinput_probe.c` (case-less, observation only, native-windows; families dlls, registry, create8, create-legacy, enum, semantics, device, format, coop, props, si-check, data-keyboard, data-overflow, data-mouse, data-notify, data-focus, data-exclusive, data-acquire, joystick, lifetime, configure; injected keys A, B, C, Right Ctrl and Left Shift and the left and right buttons only, under Task 28's guard; RunControlPanel never called, ConfigureDevices once with null arguments). Under minwine before any implementation: exit 0, every DirectInput family `skipped` (no dinput8.dll).
 
 ### Task 31 [TODO] — Build the SDL audio service with explicit buffer and clock semantics
 

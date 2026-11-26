@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-447 entries: 436 active, 11 superseded.
+448 entries: 437 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -472,5 +472,6 @@ is in `claude.md`, section "Decisions".
 | D456 | M9 Task 29: XInput's keystroke layout, the VK_PAD range and the audio count rule (amends D453) | active | M9 | — | — | [D456-m9-task-29-xinput-keystroke-layout-vk-pad-range-and-the-audio-count-rule-amends-d453.md](D456-m9-task-29-xinput-keystroke-layout-vk-pad-range-and-the-audio-count-rule-amends-d453.md) |
 | D457 | M9 Task 29: the m9_xinput fixture, its rules and xinput1_4's pointer design (amends D454) | active | M9 | — | — | [D457-m9-task-29-the-m9-xinput-fixture-its-rules-and-the-xinput1-4-pointer-design-amends-d454.md](D457-m9-task-29-the-m9-xinput-fixture-its-rules-and-the-xinput1-4-pointer-design-amends-d454.md) |
 | D458 | M9 Task 29: held rumble left to SDL, and the DualSense's pulses (amends D454) | active | M9 | — | — | [D458-m9-task-29-held-rumble-left-to-sdl-and-the-dualsense-pulses-amends-d454.md](D458-m9-task-29-held-rumble-left-to-sdl-and-the-dualsense-pulses-amends-d454.md) |
+| D459 | M9 Task 30: scope, DirectInput devices, XInput pads, joysticks, force feedback, cooperative levels and dinput.dll | active | M9 | — | — | [D459-m9-task-30-scope-directinput-devices-xinput-pads-joysticks-force-feedback-cooperative-levels-and-dinput-dll.md](D459-m9-task-30-scope-directinput-devices-xinput-pads-joysticks-force-feedback-cooperative-levels-and-dinput-dll.md) |
 
 <!-- index:end -->

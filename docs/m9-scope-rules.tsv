@@ -120,6 +120,9 @@ xinput	^xinput1_4[.]dll$	^XInput	T29	xinput-1-4
 # ---- DirectInput 8 basics (Task 30) ----
 dinput8-basics	^dinput8[.]dll$	^(DirectInput8Create|DllCanUnloadNow|DllGetClassObject)$	T30	directinput8-basics
 dinput8-post	^dinput8[.]dll$	.	POST	directinput8-registration-post
+# D459: the legacy dinput.dll, added to Task 30 by the user; its registration exports stay post-M9.
+dinput-legacy	^dinput[.]dll$	^(DirectInputCreate[AW]|DirectInputCreateEx|DllCanUnloadNow|DllGetClassObject)$	T30	directinput-legacy
+dinput-post	^dinput[.]dll$	.	POST	directinput-registration-post
 # ---- mmdevapi, XAudio2 through FAudio, winmm waveOut and timers (Tasks 32-34, 33) ----
 winmm-wave-timers	^winmm[.]dll$	^(timeBeginPeriod|timeEndPeriod|timeGetTime|timeGetDevCaps|timeGetSystemTime|timeSetEvent|timeKillEvent|waveOut[A-Za-z]*|PlaySound[AW]?|sndPlaySound[AW]|mmsystemGetVersion)$	T33	winmm-waveout-timers
 mmdevapi-device	^mmdevapi[.]dll$	^(ActivateAudioInterfaceAsync|MMDeviceGetDeviceEnumerator|MMDeviceCreateRegistryPropertyStore|GetClassFromEndpointId|GetEndpointIdFromDeviceInterfaceId|GetEndpointGuidFromEndpointId|GetSessionIdFromEndpointId|GetNeverSetAsDefaultProperty)$	T32	mmdevapi-wasapi-shared
