@@ -1,0 +1,72 @@
+observe user32 loaded
+observe begin-inherit 
+observe child-created 1 0
+observe inherited-event-set 0
+observe inherit-set-event 1 0
+observe child-exit 0x4c500001 expected
+observe begin-names 
+observe names-mutex-create 1 0
+observe names-event-create 1 0
+observe names-semaphore-create 1 0
+observe names-section-create 1 0
+observe names-section-view 1
+observe child-created 1 0
+observe names-child-mutex-open-local 1 0
+observe names-child-mutex-wait0 258
+observe names-child-mutex-open-bare 1 0
+observe names-child-mutex-open-global 0 2
+observe names-child-mutex-open-upper-case 1 0
+observe names-child-mutex-create-existing 1 183
+observe names-child-mutex-open-absent 0 2
+observe names-child-event-open-local 1 0
+observe names-child-event-set 1 0
+observe names-child-event-open-as-semaphore 0 6
+observe names-child-semaphore-open 1 0
+observe names-child-semaphore-release 1 0
+observe names-child-semaphore-previous 2
+observe names-child-section-open 0 2
+observe names-child-section-view 0
+observe names-child-section-launcher-token not-seen
+observe names-child-section-create-existing 1 0
+observe names-child-process-open-launcher 0 50
+observe names-child-process-launcher-wait0 4294967295
+observe names-child-process-launcher-id zero
+observe child-exit 0x4c500002 expected
+observe names-event-after-child 0
+observe names-semaphore-release-after-child 1 0
+observe names-semaphore-previous-after-child 3
+observe names-section-game-write not-seen
+observe begin-window 
+observe window-registered-message-nonzero 1
+observe window-created 1
+observe child-created 1 0
+observe window-child-find-by-class 0
+observe window-child-find-by-title none
+observe window-child-find-ex none
+observe window-child-is-window 0
+observe window-child-launcher-window-process zero
+observe window-child-launcher-title differ
+observe window-child-launcher-class differ
+observe window-child-enum-launcher-windows 0
+observe window-child-created 1
+observe window-child-hello-result 0 1400
+observe window-child-copydata-result 0 1400
+observe window-child-sent-timeout 0 1400
+observe window-child-sent-result 0
+observe window-child-post 1 0
+observe window-child-broadcast-post 1 0
+observe child-exit 0x4c500003 expected
+observe window-post-seen 0
+observe window-post-args 0
+observe window-broadcast-seen 0
+observe begin-single 
+observe single-first-mutex 1 0
+observe single-created 1
+observe child-created 1 0
+observe single-child-mutex 1 183
+observe single-child-instance second
+observe single-child-find-first 0
+observe single-child-handover-result 0 1400
+observe child-exit 0x4c500004 expected
+observe single-handovers 0
+observe done

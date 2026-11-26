@@ -28,7 +28,7 @@ The rules below come from the decisions that are in force.
 | Named pipes | yes | yes, the pipe names are per prefix (D284) |
 | Registry, file sharing, byte-range locks | yes | yes, per prefix (D289, D304) |
 | Another process's HWND (`FindWindow`, `SendMessage`, `WM_COPYDATA`, `HWND_BROADCAST`) | no, an invalid handle (D334) | no |
-| `OpenProcess` by process id | to be observed (phase 1) | to be observed |
+| `OpenProcess` by process id | only for the process itself and its own children. Any other family member, the parent included, gets error 50, `ERROR_NOT_SUPPORTED` (D278, §6.1). | no |
 
 ## 3. Launcher behaviours to cover
 
@@ -80,7 +80,7 @@ others happen between a parent and its child.
 | 1 | Native run of the probe; file the evidence | `docs/m9-evidence/launcher-probe-r1-windows/` | the user's yes for each workflow run (claude.md) |
 | 1b | Run the probe under minwine and list the differences | a table in this plan, §6 | — |
 | 2 | `m9_launcher` self-checking fixture; second-root support in the conformance runner | fixture, case, xtask change, D entry | phase 1 |
-| 3a | Named sections family-wide (D273's proposed path-backed backing) | D entry, nt-layer | phase 2 |
+| 3a | Named sections across a family (D273's proposed path-backed backing), and `OpenProcess` by id for family members (B7, §6.1) | D entry, nt-layer | phase 2 |
 | 3b | A prefix-wide named-object namespace for events, mutexes, semaphores and sections, so that independent roots meet. It amends D273's "independent roots" rule. | D entry, arena or prefix map, nt-layer | the user's decision (§7) |
 | 4 | A window namespace shared by processes, for lookup (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and `WM_COPYDATA` / posted messages with marshaling. It amends D334. | D entry, user32 | phase 3b's shared region |
 | 4b | Real-program second-instance scripts for Notepad++ and SumatraPDF | targets D entry, scripts | phase 4 |
@@ -88,7 +88,40 @@ others happen between a parent and its child.
 
 ## 6. Findings
 
-(Filled in after phases 1 and 1b.)
+### 6.1 Phase 1b: the probe under minwine (run r1, 2026-11-26)
+
+Raw output: `docs/m9-evidence/launcher-probe-minwine-r1/` (`stdout.txt`,
+`notes.txt`). The run used the headless Weston backend as the Wayland display.
+Every child the probe starts is in the launcher's family, so this run covers
+nothing between independent roots.
+
+| Behaviour | Result under minwine | Lines |
+|---|---|---|
+| B1 inherited event, exit code | works | `inherited-event-set 0`, `child-exit 0x4c500001 expected` |
+| B2 named mutex, event, semaphore | works within the family: open, wait, signal and release are visible both ways, and `CreateMutex` on an existing name gives 183 | `names-child-mutex-*`, `names-child-event-*`, `names-child-semaphore-*`, `names-event-after-child 0`, `names-semaphore-previous-after-child 3` |
+| B2 `Global\` prefix | not found (2). Compare with native. | `names-child-mutex-open-global 0 2` |
+| B2 different case | found. Compare with native: Windows lookups are case-insensitive by default, through the object manager's `ObCaseInsensitive`, but this has to be confirmed. | `names-child-mutex-open-upper-case 1 0` |
+| B2 wrong type under a name | error 6 (`ERROR_INVALID_HANDLE`). Compare with native. | `names-child-event-open-as-semaphore 0 6` |
+| **B3 named section** | **missing.** The child gets 2 on open. `CreateFileMapping` on the same name creates a second, separate section and reports error 0, not 183. Neither side sees the other's writes. | `names-child-section-*`, `names-section-game-write not-seen` |
+| **B7 `OpenProcess` by id** | **missing for the parent.** It fails with 50 (`ERROR_NOT_SUPPORTED`). This is D278's documented limit: only the process itself and its own children. | `names-child-process-open-launcher 0 50` |
+| **B4 another process's window** | **missing** (D334). `FindWindow`, `FindWindowEx` and `EnumWindows` see nothing. `SendMessage`, `SendMessageTimeout` and `WM_COPYDATA` to the NULL that comes back fail with 1400. The posted and broadcast messages never reach the launcher. | `window-child-*`, `window-post-seen 0`, `window-broadcast-seen 0` |
+| **B5 single instance** | **half works.** The named mutex detects the first copy (183), but the hand-over fails because the window cannot be found. | `single-child-mutex 1 183`, `single-child-find-first 0`, `single-handovers 0` |
+
+Note: `window-child-post 1 0` and `window-child-broadcast-post 1 0` are not
+deliveries. Posting to the NULL window from `FindWindow` posts to the calling
+thread, which succeeds on Windows too, and the broadcast reached only the
+child's own windows (D334).
+
+What this changes in §5:
+- **B7 joins phase 3a.** Opening any family member's process by id, which
+  lifts D278's limit, is the smallest gap. The arena's member table (D272) already holds the Windows
+  process ids, so a launcher-alive check needs only a process object that
+  refers to a member.
+- **B3 (phase 3a) and B4 (phase 4) are confirmed as the main gaps.** Even a
+  launcher that starts its game as a child cannot share memory by name or
+  reach the game's window.
+- **The case and prefix differences** wait for the native run (phase 1)
+  before any change.
 
 ## 7. Open questions for the user
 
