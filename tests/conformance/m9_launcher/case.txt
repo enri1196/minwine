@@ -10,11 +10,13 @@
 # yet are expected to fail (D422); each one must be removed from xfail when
 # it starts to pass. The window checks need a Wayland display
 # (nested-wayland); without one they fail for that reason and are still
-# listed. Native Windows: every check must pass (exit 0).
+# listed. Native Windows: every check must pass (exit 0); run r1 45896115707
+# (windows-2025, built from b7e18df): all eleven checks pass, exit 0.
 exe = m9_launcher.exe
 since = M9
 oracle = no
 timeout-seconds = 300
 profiles = nested-wayland native-windows
 release-profiles = native-windows
+windows-evidence = docs/m9-evidence/launcher-r1-windows
 xfail = B2-case B3 B4-find B4-copydata B4-post B4-nested B5 B7

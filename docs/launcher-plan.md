@@ -76,10 +76,10 @@ others happen between a parent and its child.
 
 | Phase | Work | Output | Needs |
 |---|---|---|---|
-| 0 | This plan and the first version of the probe | `docs/launcher-plan.md`, `tests/guest-progs/m9_launcher_probe.c`, `tests/conformance/m9_launcher_probe/case.txt` | — |
-| 1 | Native run of the probe; file the evidence | `docs/m9-evidence/launcher-probe-r1-windows/` | the user's yes for each workflow run (claude.md) |
-| 1b | Run the probe under minwine and list the differences | a table in this plan, §6 | — |
-| 2 | `m9_launcher` self-checking fixture; second-root support in the conformance runner | fixture, case, xtask change, D entry | phase 1 |
+| 0 | **Done.** This plan and the first version of the probe | `docs/launcher-plan.md`, `tests/guest-progs/m9_launcher_probe.c`, `tests/conformance/m9_launcher_probe/case.txt` | — |
+| 1 | **Done** (runs r1 45891538951 and r2 45894988321, §6.2). Native run of the probe; file the evidence | `docs/m9-evidence/launcher-probe-r1-windows/` | the user's yes for each workflow run (claude.md) |
+| 1b | **Done** (§6.1). Run the probe under minwine and list the differences | a table in this plan, §6 | — |
+| 2 | **Fixture and D422 done:** `m9_launcher` passes all eleven checks natively (run 45896115707, `docs/m9-evidence/launcher-r1-windows/`) and is `ok` under minwine with eight xfail. **Still open:** second-root support in the conformance runner, needed only from phase 3b. `m9_launcher` self-checking fixture; second-root support in the conformance runner | fixture, case, xtask change, D entry | phase 1 |
 | 3a | Named sections across a family (D273's proposed path-backed backing), and `OpenProcess` by id for family members (B7, §6.1) | D entry, nt-layer | phase 2 |
 | 3b | A prefix-wide named-object namespace for events, mutexes, semaphores and sections, so that independent roots meet. It amends D273's "independent roots" rule. | D entry, arena or prefix map, nt-layer | the user's decision (§7) |
 | 4 | A window namespace shared by processes, for lookup (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and `WM_COPYDATA` / posted messages with marshaling. It amends D334. | D entry, user32 | phase 3b's shared region |
