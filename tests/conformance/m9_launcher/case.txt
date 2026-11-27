@@ -19,4 +19,4 @@ timeout-seconds = 300
 profiles = nested-wayland native-windows
 release-profiles = native-windows
 windows-evidence = docs/m9-evidence/launcher-r1-windows
-xfail = B2-case B4-find B4-copydata B4-post B4-nested B5
+xfail = B4-find B4-copydata B4-post B4-nested B5

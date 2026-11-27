@@ -165,13 +165,12 @@ Notes:
     case, give 2 (`ERROR_FILE_NOT_FOUND`), for a mutex, an event and a
     section alike.
 
-  minwine finds every mutex and event variant (r2 lines under minwine: all
-  `1 0`). The `m9_launcher` fixture checks this as `B2-case`, which is in its
-  `xfail` list until the rule is fixed. The fix is a decision of its own: the
-  catalog lookup of D273 compares case-insensitively only when
-  `OBJ_CASE_INSENSITIVE` is given, so the difference is probably in what
-  kernelbase passes. That has to be checked in the code before the entry is
-  written.
+  minwine found every mutex and event variant (r2 lines under minwine: all
+  `1 0`). **Fixed by D425** (kernelbase no longer folds the case): the
+  `m9_launcher` fixture's `B2-case` check passes and is off its `xfail`
+  list. The cause was kernelbase: it passed `OBJ_CASE_INSENSITIVE` and
+  matched the `Global\` and `Local\` prefixes in any case, as D75 had
+  recorded.
 - **Broadcast last error.** Windows returned success with last error 5
   (`ERROR_ACCESS_DENIED`), most likely from a window on the runner's desktop
   that UIPI does not let a medium-integrity process post to. It is not part of
