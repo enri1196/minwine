@@ -289,3 +289,145 @@ chose this on 2026-11-26.
 
 **Rules out:** skip lines in fixtures standing in for unsupported behaviour,
 and an expected failure that is not tied to a named check id.
+
+## 9. Phase 4 design: windows across processes (Draft C, proposed, not recorded)
+
+The draft is for the user's review. When accepted it becomes a D entry
+amending D234 (HWND identities), D334 (message scope) and D426 (the
+region's layout).
+
+### What it must make pass
+
+- `m9_launcher`: B4-find, B4-copydata, B4-post, B4-nested, B5.
+- `m9_cross_launch`: X-find, X-copydata.
+- The probe's native lines (§6.2):
+  - `FindWindow` by class and title, `FindWindowEx`, `EnumWindows`;
+  - `GetWindowThreadProcessId`, `IsWindow`, `GetWindowText` and
+    `GetClassName` of another process's window;
+  - sent, posted and `SendMessageTimeout` messages, `WM_COPYDATA` with its
+    data intact, and a registered message posted to `HWND_BROADCAST`;
+  - a send back to a sender that is itself waiting in a cross-process
+    `SendMessage` (the nesting of §6.2).
+
+### 1. One HWND namespace for the prefix
+
+HWNDs today are 64-bit values, `0x4d57…` plus a generation and a slot,
+unique only within a process (D234). Two things change:
+- **Windows HWNDs fit in 32 bits.** A program may keep one in a `DWORD`,
+  pass it in a 32-bit message parameter, or print it, and it must mean the
+  same window in every process.
+- **They come from the region.** A process in a region allocates every
+  HWND from a window table in the prefix region. The value is the table
+  slot plus 1 in the low 16 bits and a 16-bit generation in the high bits,
+  like Windows' own handles. `0` stays "no window".
+
+A process without a region (unit tests) keeps a local allocator of the
+same format. The value change is internal: no golden output prints an
+HWND (probes print relations), and the decode is in one place,
+`windows.rs`.
+
+### 2. The window table (in the region, layout version 3)
+
+| Field | Entry kind | Notes |
+|---|---|---|
+| state, generation | every window | |
+| owner member, Windows pid, tid | every window | |
+| parent HWND, style bits (visible, top-level, child) | every window | |
+| class atom (local) and class name, up to 256 UTF-16 units | top-level only | |
+| title, up to 256 UTF-16 units | top-level only | longer titles are cut for other processes (Windows keeps them whole; recorded as a difference) |
+
+- **Capacity.** 16,384 windows and 4,096 top-level text entries, about
+  4.5 MB. The region grows from about 6 MB.
+- **Updates.** The owner process writes its entries under the region lock
+  at create, destroy, `SetWindowText`, show/hide and reparent. Local state
+  stays authoritative for everything else (rectangles, procedures, long
+  values). Other processes read only the table.
+- **Death.** A dead member's entries are freed by the sweep, as its objects
+  are (D272).
+- **Layout version 3.** The bump makes a region of version 2, still in use
+  by an older minwine, refuse the newer one, as D426 says.
+
+### 3. What another process's HWND can do (v1)
+
+| Call | Answer |
+|---|---|
+| `IsWindow`, `GetWindowThreadProcessId`, `IsWindowVisible`, `GetParent` | from the table |
+| `GetWindowText`, `GetClassName` of a top-level window | from the table, with no message, as Windows does for another process |
+| `FindWindow(Ex)`, `EnumWindows` | local and table windows, top-level ones by class and title |
+| `PostMessage`, `SendMessage`, `SendMessageTimeout`, `SendNotifyMessage` | across processes (§4) |
+| `PostMessage(HWND_BROADCAST)` | every top-level window of the prefix |
+| anything that changes or reads another process's window state (`SetWindowLongPtr`, `MoveWindow`, `SetWindowText`, `DestroyWindow`, `SetForegroundWindow`, ...) | `ERROR_ACCESS_DENIED`, with one diagnostic per call kind |
+
+Changing another process's window is refused so that only the owner ever
+writes its windows. A program that needs one of these gets a visible
+refusal, not a silent success.
+
+### 4. Messages across processes
+
+- **An inbox per thread.** Every thread that owns a window has one in the
+  region: a ring of message records plus a family event (D272) that its
+  message waits (GetMessage, MsgWait, a sender's own wait) include, as D331
+  includes the queue's readiness source. Mixed waits already exist (D272),
+  so no new wait mechanism is needed.
+- **A post** writes a record (HWND, message, wParam, lParam) and sets the
+  inbox event. The receiver moves records into its local queue when it
+  next looks at its queue, so posted order is kept per sender.
+- **A send** writes a record with a reply slot and sets the receiver's
+  inbox event. It then waits on its own inbox event while still serving
+  its own incoming sends, which gives the nesting Windows shows. The
+  receiver delivers the record as a local sent message (D329). Its reply
+  goes to the slot, and it sets the sender's event.
+- **`SendMessageTimeout`** gives up after its time and frees the slot.
+  `SMTO_ABORTIFHUNG` uses Windows' 5-second "hung" rule against the
+  receiver's last queue look.
+- **Message data:**
+  - Message numbers whose parameters are plain values pass as they are:
+    `WM_USER` and above, registered messages, and system messages with no
+    pointer.
+  - `WM_COPYDATA`'s `COPYDATASTRUCT` and data are copied into a data pool
+    in the region, at most 64 KiB per message (4 MiB in all). The receiver
+    gets a copy valid during the call, as on Windows.
+  - Other pointer messages across processes (`WM_SETTEXT`, `WM_GETTEXT`,
+    and the rest of Windows' marshaled list) are `ERROR_MESSAGE_SYNC_ONLY`
+    in v1, with a diagnostic, until a program needs one.
+- **Death:**
+  - A send to a process that dies completes with 0 and
+    `ERROR_INVALID_WINDOW_HANDLE` when the sweep frees its windows.
+  - A record whose sender died is discarded: its reply slot's generation
+    no longer matches.
+- **Order and security.** No process ever calls into another. Every
+  procedure runs on its own window's thread, as on Windows (D234).
+
+### 5. What it does not do (v1)
+
+- Hooks across processes (`SetWindowsHookEx` with another thread).
+- DDE.
+- Focus or activation across processes.
+- Changing or subclassing another process's window.
+- Text of child windows of another process.
+- Pointer messages other than `WM_COPYDATA`.
+
+Each one fails visibly and gets a task when a target program needs it.
+
+### 6. Order of work
+
+1. HWND format and region allocation, local behaviour unchanged. All
+   window cases must stay `ok`.
+2. The window table and the lookups of §3. B4-find and X-find pass.
+3. Inboxes, posts and broadcast. B4-post passes.
+4. Sends, `SendMessageTimeout`, nesting and `WM_COPYDATA`. B4-copydata,
+   B4-nested, B5 and X-copydata pass.
+5. A native run of the extended probe for any rule not yet observed, for
+   example `SMTO_ABORTIFHUNG`'s timing.
+
+### Points for the user to decide
+
+1. **The 32-bit, prefix-wide HWND format** (§1). It touches every window
+   path, but it is what lets an HWND mean the same window in every
+   process.
+2. **Refusing changes to another process's window** (§3), rather than
+   allowing them through messages.
+3. **The v1 message scope** (§4): plain-value messages and `WM_COPYDATA`,
+   with other pointer messages refused.
+4. **The table limits**: 256-unit titles for other processes, 16,384
+   windows per prefix, top-level text only.
