@@ -14,4 +14,4 @@ oracle = no
 timeout-seconds = 300
 profiles = nested-wayland native-windows
 second-launch = second
-xfail = X-find X-copydata
+xfail = X-copydata

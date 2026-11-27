@@ -319,3 +319,12 @@ fn published_windows_are_read_by_other_members() {
     assert_eq!(f.foreign_window(top, gt), None);
     assert!(f.foreign_top_level().is_empty());
 }
+
+/// Slot 15 with generation 1 is the desktop window's HWND, 0x0001_0010: the
+/// table never hands it out (D427).
+#[test]
+fn the_desktop_windows_slot_is_never_allocated() {
+    let f = Family::create(8, 16).unwrap();
+    let slots: Vec<u32> = (0..20).map(|_| f.alloc_window(12).unwrap().0).collect();
+    assert!(!slots.contains(&(DESKTOP_SLOT as u32)), "{slots:?}");
+}

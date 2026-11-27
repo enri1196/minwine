@@ -38,6 +38,9 @@ const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY3");
 pub const VERSION: u32 = 3;
 /// Windows in the prefix at once (D427): the window table's entries.
 pub const WINDOW_CAP: usize = 16384;
+/// The window slot never allocated: slot 15 with generation 1 is
+/// `0x0001_0010`, the desktop window's HWND (Windows' value, D427).
+pub const DESKTOP_SLOT: usize = 15;
 /// The highest window generation: HWNDs never have bit 31 set, so a
 /// sign-extended copy is the same window (D427).
 pub const WINDOW_GEN_MAX: u32 = 0x7FFF;
@@ -811,7 +814,7 @@ impl Family {
         let slot = (0..WINDOW_CAP)
             .find(|&w| {
                 let o = WINDOWS + w * WINDOW_SIZE;
-                self.get(o + WN_STATE) == FREE && self.get(o + WN_GEN) < WINDOW_GEN_MAX
+                w != DESKTOP_SLOT && self.get(o + WN_STATE) == FREE && self.get(o + WN_GEN) < WINDOW_GEN_MAX
             })
             .ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
         let o = WINDOWS + slot * WINDOW_SIZE;

@@ -643,11 +643,20 @@ impl Windows {
                 (i as usize, g)
             }
             None => {
-                let i = self
+                let mut i = self
                     .windows
                     .iter()
-                    .position(|s| s.value.is_none() && s.generation < crate::family::WINDOW_GEN_MAX)
+                    .enumerate()
+                    .position(|(i, s)| {
+                        i != crate::family::DESKTOP_SLOT
+                            && s.value.is_none()
+                            && s.generation < crate::family::WINDOW_GEN_MAX
+                    })
                     .unwrap_or(self.windows.len());
+                // The desktop window's slot is never a window's (D427).
+                if i == crate::family::DESKTOP_SLOT {
+                    i += 1;
+                }
                 if i >= 0xFFFF {
                     return Err(8);
                 }
@@ -1620,6 +1629,16 @@ mod tests {
         assert_eq!(region.windows_in_use(), 2);
         a.release(ha).unwrap();
         assert_eq!(region.windows_in_use(), 1, "released in the table too");
+    }
+
+    #[test]
+    fn no_window_gets_the_desktop_windows_hwnd() {
+        let mut s = Windows::default();
+        let c = s.register(class()).unwrap();
+        for _ in 0..20 {
+            let h = s.reserve(c, CTX, 0, 0, 0, 10, 10).unwrap();
+            assert_ne!(h, 0x0001_0010, "the desktop window's value (D427)");
+        }
     }
 
     #[test]
