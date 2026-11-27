@@ -250,10 +250,19 @@ impl NtLayer {
             return Ok(f.clone());
         }
         let fam = Arc::new(Family::create(self.process_id as u32, self.client_ids.next)?);
+        self.give_sections_dir(&fam);
         self.engine.set_family(fam.clone()).map_err(|_| NtStatus::INTERNAL_ERROR)?;
         self.client_ids.family = Some(fam.clone());
         crate::waits::promote_names(self, &fam)?;
         Ok(fam)
+    }
+
+    /// Give `fam` this process's `run/sections/` directory (D421), if the
+    /// prefix has one.
+    fn give_sections_dir(&self, fam: &Family) {
+        if let Some(d) = self.vfs.sections_dir().and_then(|d| d.try_clone_to_owned().ok()) {
+            fam.set_sections_dir(d);
+        }
     }
 
     /// Prepare a child's inherited handles (D271): every inheritable handle,
@@ -467,6 +476,7 @@ impl NtLayer {
         std: [StdSource; 3],
     ) -> Result<NtLayer, NtStatus> {
         let mut b = NtLayer::new(streams, vfs, system);
+        b.give_sections_dir(&family);
         b.engine.set_family(family.clone()).map_err(|_| NtStatus::INTERNAL_ERROR)?;
         b.client_ids.family = Some(family.clone());
         b.process_id = ids.0 as u64;
@@ -694,14 +704,14 @@ fn import(
                             std::fs::File::from(owned.try_clone().map_err(|_| bad)?).metadata().map_err(|_| bad)?;
                         let backing = Arc::new(sys::mm::Backing::from_fd(owned, false));
                         sections.insert((st.dev(), st.ino()), &backing);
-                        let core = Arc::new(SectionCore { backing, size: *size, protection: *protection, file: true });
+                        let core = Arc::new(SectionCore::new(backing, *size, *protection, true));
                         let s =
                             Arc::new(SectionObject { core, name: name.as_ref().map(|n| String::from_utf16_lossy(n)) });
                         secs.insert(*fd, s.clone());
                         Object::Section(s)
                     } else {
                         let backing = Arc::new(sys::mm::Backing::from_fd(owned, true));
-                        let core = Arc::new(SectionCore { backing, size: *size, protection: *protection, file: false });
+                        let core = Arc::new(SectionCore::new(backing, *size, *protection, false));
                         let s =
                             Arc::new(SectionObject { core, name: name.as_ref().map(|n| String::from_utf16_lossy(n)) });
                         secs.insert(*fd, s.clone());

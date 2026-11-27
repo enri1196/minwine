@@ -585,3 +585,125 @@ fn file_position_is_untouched() {
     assert_eq!(t.query_file(f, ic::FILE_POSITION_INFORMATION, 8), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u64(BUF).unwrap(), 42, "and by flush");
 }
+
+// ----- named sections across a family (D421) -----
+
+impl T {
+    /// The files in the test's `run/sections/` directory.
+    fn section_files(&self) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(self._dirs.path(".sections"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+}
+
+#[test]
+fn a_named_pagefile_section_has_a_file_until_its_last_handle_closes() {
+    let mut t = T::new("sec-file");
+    let unnamed = ok(t.section(0, Some(0x2000), PAGE_READWRITE, Handle::NULL));
+    assert!(t.section_files().is_empty(), "an unnamed section keeps a memfd");
+    let oa = t.sec_name(NAME_1, 0);
+    let named = ok(t.section(oa, Some(0x3000), PAGE_READWRITE, Handle::NULL));
+    let files = t.section_files();
+    assert_eq!(files.len(), 1);
+    let len = std::fs::metadata(t._dirs.path(&format!(".sections/{}", files[0]))).unwrap().len();
+    assert_eq!(len, 0x3000);
+    assert!(!t.core_of(named).file, "still a pagefile section");
+    let oa = t.sec_name(NAME_1, 0);
+    let again = ok(t.open_section(s::MAP_READ, oa));
+    assert_eq!(t.close(named), NtStatus::SUCCESS);
+    assert_eq!(t.section_files().len(), 1, "a handle is still open");
+    assert_eq!(t.close(again), NtStatus::SUCCESS);
+    assert!(t.section_files().is_empty(), "the last handle unlinks it");
+    assert_eq!(t.close(unnamed), NtStatus::SUCCESS);
+}
+
+/// The family section named `name`, as the catalog holds it.
+fn catalog_section(fam: &crate::family::Family, name: &str) -> Option<crate::family::SectionInfo> {
+    let units: Vec<u16> = name.encode_utf16().collect();
+    let g = fam.lock();
+    let id = fam.lookup_name(&g, &units, false)?;
+    fam.section(&g, id)
+}
+
+#[test]
+fn a_named_section_enters_the_family_catalog_when_made_and_when_promoted() {
+    let mut t = T::new("sec-catalog");
+    // Made before the family: promoted with it.
+    let oa = t.sec_name(NAME_1, 0);
+    let before = ok(t.section(oa, Some(0x2000), PAGE_READWRITE, Handle::NULL));
+    let fam = t.b.family().unwrap();
+    let info = catalog_section(&fam, NAME_1).expect("promoted");
+    assert_eq!((info.size, info.protection), (0x2000, PAGE_READWRITE));
+    assert_eq!(t.section_files(), vec![crate::family::section_file_name(info.file_id)]);
+    // Made in a family member: entered at once.
+    let name_2 = r"\BaseNamedObjects\minwine-section-2";
+    let oa = t.sec_name(name_2, 0);
+    let after = ok(t.section(oa, Some(0x1000), PAGE_READONLY, Handle::NULL));
+    assert_eq!(catalog_section(&fam, name_2).map(|i| i.protection), Some(PAGE_READONLY));
+    assert_eq!(t.section_files().len(), 2);
+    let in_use = fam.objects_in_use();
+    // The last handle drops this member's reference; the family unlinks.
+    assert_eq!(t.close(before), NtStatus::SUCCESS);
+    assert_eq!(t.close(after), NtStatus::SUCCESS);
+    assert!(t.section_files().is_empty());
+    assert_eq!(fam.objects_in_use(), in_use - 2);
+    assert!(catalog_section(&fam, NAME_1).is_none());
+}
+
+#[test]
+fn another_members_section_is_opened_by_name_and_outlives_this_members_handles() {
+    let mut t = T::new("sec-member");
+    let fam = t.b.family().unwrap();
+    // Another member, simulated by a second mapping of the arena with its
+    // own liveness lock, makes a section and its file.
+    let i = fam.reserve_member(0x1000).unwrap();
+    let other = crate::family::Family::attach(fam.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    fam.release_reservation(i);
+    let dir = std::fs::File::open(t._dirs.path(".sections")).unwrap();
+    other.set_sections_dir(std::os::fd::OwnedFd::from(dir));
+    let file_id = 0x0000_0001_0000_0001;
+    let path = t._dirs.path(&format!(".sections/{}", crate::family::section_file_name(file_id)));
+    std::fs::write(&path, vec![0x5Au8; 0x2000]).unwrap();
+    {
+        let units: Vec<u16> = NAME_1.encode_utf16().collect();
+        let g = other.lock();
+        let info = crate::family::SectionInfo { file_id, size: 0x2000, protection: PAGE_READWRITE };
+        let id = other.create_section(&g, info).unwrap();
+        other.insert_name(&g, &units, id).unwrap();
+    }
+    // Opened here by name: the same file, as a pagefile section.
+    let oa = t.sec_name(NAME_1, 0);
+    let h = ok(t.open_section(s::MAP_READ | s::MAP_WRITE, oa));
+    let core = t.core_of(h);
+    assert_eq!((core.size, core.protection, core.file), (0x2000, PAGE_READWRITE, false));
+    assert_eq!(t.grant(h, PAGE_READWRITE).unwrap().size, 0x2000);
+    // A create of the name: a collision, or the same section with OPENIF.
+    let oa = t.sec_name(NAME_1, 0);
+    assert_eq!(t.section(oa, Some(0x1000), PAGE_READWRITE, Handle::NULL).0, NtStatus::OBJECT_NAME_COLLISION);
+    let oa = t.sec_name(NAME_1, OBJ_OPENIF);
+    let (st, h2) = t.section(oa, Some(0x1000), PAGE_READWRITE, Handle::NULL);
+    assert_eq!(st, NtStatus::OBJECT_NAME_EXISTS);
+    assert!(Arc::ptr_eq(&t.core_of(h2), &core), "the same section");
+    drop(core);
+    // This member's handles go: the other member still holds the file.
+    assert_eq!(t.close(h), NtStatus::SUCCESS);
+    assert_eq!(t.close(h2), NtStatus::SUCCESS);
+    assert!(path.exists());
+    // The other member goes too: its reference is swept, the file unlinked.
+    drop(other);
+    fam.sweep();
+    assert!(!path.exists());
+    // A name of another type is a type mismatch.
+    let units: Vec<u16> = r"\BaseNamedObjects\an-event".encode_utf16().collect();
+    {
+        let g = fam.lock();
+        let id = fam.create_object(&g, crate::family::ObjState::Event { manual: true, signaled: false }).unwrap();
+        fam.insert_name(&g, &units, id).unwrap();
+    }
+    let oa = t.sec_name(r"\BaseNamedObjects\an-event", 0);
+    assert_eq!(t.open_section(s::MAP_READ, oa).0, NtStatus::OBJECT_TYPE_MISMATCH);
+}

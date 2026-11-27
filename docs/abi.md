@@ -214,7 +214,10 @@ suspended and accepts a TEB once per thread.
 **File sections (D170, implemented in M8b Task 16).** `NtCreateSection` and
 `NtOpenSection` are broker calls; `NtCreateSection`'s host work (`fstat`,
 extension, the descriptor duplicate or memfd) runs without the NT-layer
-lock and its handle is published under it again. The three view calls are
+lock and its handle is published under it again. A named pagefile section
+is backed by a file of `<prefix>/run/sections/` instead of a memfd (D421),
+so that another family member can open it; `NtOpenSection` of another
+member's section opens that file in the same lock-free phase. The three view calls are
 `Local`: the NT-layer and VM locks are never held together, and flush data
 work runs outside every lock.
 
@@ -1377,9 +1380,12 @@ guests.
   take the arena lock, then the engine lock. A process without children has
   no arena and its waits are unchanged.
 - **Namespace reach (D223, D273).** Named events, mutexes and semaphores of a
-  family member are in the family catalog; named sections, ports and timers
-  stay in the creating process. Independent root launches do not share
-  names.
+  family member are in the family catalog, and so are named pagefile
+  sections (D421): a family `Section` object holds the file id, size and
+  protection of its `run/sections/` file, which goes with the last
+  reference. Ports and timers stay in the creating process. Independent
+  root launches do not share names yet (D421 moves the region to the
+  prefix).
 
 ## M9 anonymous pipes (D282)
 

@@ -146,7 +146,8 @@ fn family_find(b: &mut NtLayer, name: &str, ci: bool) -> Result<Option<Named>, N
 }
 
 /// Enter this process's live named events, mutexes and semaphores in its
-/// new family's catalog (D273), promoting each.
+/// new family's catalog (D273), promoting each, and its named pagefile
+/// sections (D421).
 pub(crate) fn promote_names(b: &mut NtLayer, fam: &crate::family::Family) -> Result<(), NtStatus> {
     let named: Vec<(String, Arc<SyncHandle>)> = b
         .names
@@ -162,6 +163,22 @@ pub(crate) fn promote_names(b: &mut NtLayer, fam: &crate::family::Family) -> Res
         let units: Vec<u16> = name.encode_utf16().collect();
         let g = fam.lock();
         fam.insert_name(&g, &units, fid)?;
+    }
+    // Named pagefile sections with a file in `run/sections/` too (D421);
+    // one backed by a memfd (no prefix directory) stays in this process.
+    let sections: Vec<(String, Arc<crate::sections::SectionObject>)> = b
+        .names
+        .map
+        .iter()
+        .filter_map(|(k, w)| match w.upgrade() {
+            Some(Named::Section(s)) => Some((k.clone(), s)),
+            _ => None,
+        })
+        .collect();
+    let fam = b.engine.family().cloned().ok_or(NtStatus::INTERNAL_ERROR)?;
+    for (name, s) in sections {
+        let units: Vec<u16> = name.encode_utf16().collect();
+        s.core.enter_family(&fam, &units)?;
     }
     Ok(())
 }

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-412 entries: 401 active, 11 superseded.
+413 entries: 402 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -434,8 +434,9 @@ is in `claude.md`, section "Decisions".
 | D418 | M9 Task 27: composition, text input and the candidate area as built (amends D410) | active | M9 | — | — | [D418-m9-task-27-composition-text-input-and-the-candidate-area-as-built-amends-d410.md](D418-m9-task-27-composition-text-input-and-the-candidate-area-as-built-amends-d410.md) |
 | D419 | M9 Task 27: lock toggles from the compositor and an unknown layout's characters (amends D407, D410, D414) | active | M9 | — | — | [D419-m9-task-27-lock-toggles-from-the-compositor-and-an-unknown-layouts-characters-amends-d407-d410-d414.md](D419-m9-task-27-lock-toggles-from-the-compositor-and-an-unknown-layouts-characters-amends-d407-d410-d414.md) |
 | D420 | M9 Task 27: the m9_keyboard fixture and its rules (amends D408) | active | M9 | — | — | [D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md](D420-m9-task-27-the-m9-keyboard-fixture-and-its-rules-amends-d408.md) |
-| D421 | One shared object region for each prefix, instead of one for each family | active | M9 | — | — | [D421-one-shared-object-region-for-each-prefix-instead-of-one-for-each-family.md](D421-one-shared-object-region-for-each-prefix-instead-of-one-for-each-family.md) |
+| D421 | One shared object region for each prefix, instead of one for each family | active | M9 | D424 | — | [D421-one-shared-object-region-for-each-prefix-instead-of-one-for-each-family.md](D421-one-shared-object-region-for-each-prefix-instead-of-one-for-each-family.md) |
 | D422 | Expected failures in self-checking conformance cases | active | M9 | — | — | [D422-expected-failures-in-self-checking-conformance-cases.md](D422-expected-failures-in-self-checking-conformance-cases.md) |
-| D423 | OpenProcess for every family member, and member exit codes | active | M9 | — | — | [D423-openprocess-for-every-family-member-and-member-exit-codes.md](D423-openprocess-for-every-family-member-and-member-exit-codes.md) |
+| D423 | OpenProcess for every family member, and member exit codes | active | M9 | D424 | — | [D423-openprocess-for-every-family-member-and-member-exit-codes.md](D423-openprocess-for-every-family-member-and-member-exit-codes.md) |
+| D424 | Family sections as arena objects, and the arena version in D421 and D423 | active | M9 | — | — | [D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md](D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md) |
 
 <!-- index:end -->

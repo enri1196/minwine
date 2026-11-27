@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-26
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D424
 - **Superseded by:** —
 
 **Decision.** `NtOpenProcess` opens any live member of this process's family

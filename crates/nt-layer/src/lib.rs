@@ -1353,7 +1353,10 @@ impl NtLayer {
                 };
                 return sections::create(self, ctx, req).unwrap_or_else(|s| Handled::Reply(NtReply::Status(s)));
             }
-            NtRequest::OpenSection { handle_out, access, object } => sections::open(self, handle_out, access, &object),
+            NtRequest::OpenSection { handle_out, access, object } => {
+                return sections::open(self, handle_out, access, &object)
+                    .unwrap_or_else(|s| Handled::Reply(NtReply::Status(s)));
+            }
         };
         Handled::Reply(r.unwrap_or_else(NtReply::Status))
     }

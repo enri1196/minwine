@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-26
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D424
 - **Superseded by:** —
 
 **Decision.** Every process running in a prefix shares one object region. It

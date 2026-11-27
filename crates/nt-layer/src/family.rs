@@ -188,6 +188,9 @@ pub enum ObjKind {
     Event = 3,
     /// A completion port (D277).
     Port = 4,
+    /// A named pagefile section, backed by a file of the prefix's
+    /// `run/sections/` (D421): not a sync object.
+    Section = 5,
 }
 
 impl ObjKind {
@@ -197,6 +200,7 @@ impl ObjKind {
             2 => Some(ObjKind::Mutex),
             3 => Some(ObjKind::Event),
             4 => Some(ObjKind::Port),
+            5 => Some(ObjKind::Section),
             _ => None,
         }
     }
@@ -260,6 +264,24 @@ pub struct Family {
     member: u32,
     /// Children's reservation bytes this member's description holds.
     reserved: Mutex<HashSet<u32>>,
+    /// The prefix's `run/sections/` directory (D421): a section's file is
+    /// unlinked there when its last reference goes.
+    sections_dir: std::sync::OnceLock<OwnedFd>,
+}
+
+/// A family section (D421): its backing file's id (the file name in
+/// `run/sections/`, [`section_file_name`]), its exact size and `PAGE_*`
+/// protection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SectionInfo {
+    pub file_id: u64,
+    pub size: u64,
+    pub protection: u32,
+}
+
+/// The file name of section file `id` in `run/sections/` (D421).
+pub fn section_file_name(id: u64) -> String {
+    format!("{id:016x}")
 }
 
 /// The arena lock, held.
@@ -322,7 +344,8 @@ impl Family {
         }
         map.u32_at(H_FREE_PACKET).store(1, Ordering::Relaxed);
         let live = sys::shm::reopen(fd.as_fd()).map_err(io_status)?;
-        let f = Family { fd, map, live, member: 0, reserved: Mutex::new(HashSet::new()) };
+        let f =
+            Family { fd, map, live, member: 0, reserved: Mutex::new(HashSet::new()), sections_dir: Default::default() };
         f.take_liveness(0)?;
         let m = f.member_off(0);
         f.map.u32_at(m + M_PID).store(pid, Ordering::Relaxed);
@@ -354,7 +377,8 @@ impl Family {
             return Err(bad);
         }
         let live = sys::shm::reopen(fd.as_fd()).map_err(io_status)?;
-        let f = Family { fd, map, live, member, reserved: Mutex::new(HashSet::new()) };
+        let f =
+            Family { fd, map, live, member, reserved: Mutex::new(HashSet::new()), sections_dir: Default::default() };
         f.take_liveness(member)?;
         let g = f.lock();
         let m = f.member_off(member);
@@ -735,6 +759,8 @@ impl Family {
             ObjKind::Mutex => ObjState::Mutex { owner: a, count: b, dead: c != 0 },
             ObjKind::Event => ObjState::Event { manual: a != 0, signaled: b != 0 },
             ObjKind::Port => ObjState::Port { concurrency: a, closed: c != 0 },
+            // Sections have no sync state ([`section`](Self::section)).
+            ObjKind::Section => return Err(SyncError::Invalid),
         })
     }
 
@@ -844,6 +870,14 @@ impl Family {
                     }
                 }
             }
+            if self.get(o + O_KIND) == ObjKind::Section as u32 {
+                // The last reference: its file goes (D421). A member without
+                // the directory leaves it; a running view keeps its pages.
+                let file = section_file_name(self.w64(o + O_X0).load(Ordering::Relaxed));
+                if let Some(dir) = self.sections_dir() {
+                    let _ = sys::fs::unlink_in(dir, file.as_bytes(), false);
+                }
+            }
             self.put(o + O_FLAGS, 0);
             let name = self.get(o + O_NAME);
             if name != 0 {
@@ -853,6 +887,40 @@ impl Family {
             self.put(o + O_GEN, self.get(o + O_GEN).wrapping_add(1));
             self.put(o + O_NAME, 0);
         }
+    }
+
+    /// The prefix's `run/sections/` directory, for this member (D421). Set
+    /// once; a member without one cannot create or open family sections.
+    pub fn set_sections_dir(&self, dir: OwnedFd) {
+        let _ = self.sections_dir.set(dir);
+    }
+
+    /// The `run/sections/` directory, if set.
+    pub fn sections_dir(&self) -> Option<BorrowedFd<'_>> {
+        self.sections_dir.get().map(|d| d.as_fd())
+    }
+
+    /// A new family section, referenced by this member (D421).
+    pub fn create_section(&self, g: &Guard<'_>, info: SectionInfo) -> Result<ObjId, NtStatus> {
+        // An event in the slot first, so that every field is reset as for
+        // any object; then the kind and the section's fields.
+        let id = self.create_object(g, ObjState::Event { manual: true, signaled: false })?;
+        let o = self.obj_off(id.slot);
+        self.put(o + O_A, info.protection);
+        self.w64(o + O_X0).store(info.file_id, Ordering::Relaxed);
+        self.w64(o + O_X1).store(info.size, Ordering::Relaxed);
+        self.put(o + O_KIND, ObjKind::Section as u32);
+        Ok(id)
+    }
+
+    /// The section `id`, if it is one and still live (D421).
+    pub fn section(&self, _g: &Guard<'_>, id: ObjId) -> Option<SectionInfo> {
+        let o = self.valid(id)?;
+        (self.get(o + O_KIND) == ObjKind::Section as u32).then(|| SectionInfo {
+            file_id: self.w64(o + O_X0).load(Ordering::Relaxed),
+            size: self.w64(o + O_X1).load(Ordering::Relaxed),
+            protection: self.get(o + O_A),
+        })
     }
 
     /// Objects in use (for tests).
