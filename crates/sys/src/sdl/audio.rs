@@ -630,9 +630,14 @@ impl AudioStream {
             frame_bytes: u64::from(spec.frame_bytes()),
             wake,
         });
-        // No format request: SDL picks the device's (D468: SDL converts).
-        // SAFETY: a device id and a null spec; safe from any thread.
-        let device = unsafe { au::SDL_OpenAudioDevice(devid, std::ptr::null()) };
+        // The stream's own format as SDL's hint (D473): a physical device
+        // not yet open opens in it, so equal rates need no resampling in SDL
+        // and nothing is held back; an open device keeps its format and SDL
+        // converts (D468).
+        let hint = spec.to_sdl();
+        // SAFETY: a device id and a valid spec, read by SDL during the call;
+        // safe from any thread.
+        let device = unsafe { au::SDL_OpenAudioDevice(devid, &hint) };
         if device.0 == 0 {
             return Err(last_error());
         }
@@ -802,6 +807,16 @@ impl AudioStream {
         let _live = self.live()?;
         // SAFETY: a live stream.
         Self::sdl_count(unsafe { au::SDL_GetAudioStreamAvailable(self.stream) })
+    }
+
+    /// Make the frames SDL keeps back for its resampler available to the
+    /// device (`SDL_FlushAudioStream`), so a drained playback stream's queue
+    /// can reach 0 (D473). Data put after a flush may start with a gap; the
+    /// platform flushes only a stream that already ran dry.
+    pub fn flush(&self) -> Result<(), String> {
+        let _live = self.live()?;
+        // SAFETY: a live stream.
+        Self::sdl_bool(unsafe { au::SDL_FlushAudioStream(self.stream) })
     }
 
     /// Drop everything queued (`SDL_ClearAudioStream`); a playback stream

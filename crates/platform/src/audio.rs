@@ -35,6 +35,11 @@
 //! flag that tells the reader to re-list ([`Drained`]). The endpoints present
 //! at start are in the table before the start answers and queue nothing.
 //!
+//! **Streams.** [`format`] checks a guest format against D468's set and
+//! does the copy's sample work; [`stream`] is the stream model (D468 as
+//! amended by D473), which the runtime holds per process. The owner thread
+//! queues the stream records below ([`StreamEvent`]) for it.
+//!
 //! **Locking.** The table, the queue and the stream records sit behind one
 //! mutex in the service's shared block. The owner thread takes it only to
 //! apply a pump's records, never across an SDL call, a backend call or a
@@ -43,6 +48,9 @@
 
 use std::collections::VecDeque;
 use std::fmt;
+
+pub mod format;
+pub mod stream;
 
 pub use sys::sdl::audio::{AudioDevice, AudioEvent, DeviceFormat, Direction, SampleFormat};
 
@@ -303,8 +311,9 @@ pub struct Drained {
     pub notifications: Vec<Notification>,
 }
 
-/// A stream-keyed record from SDL (`key` is `sys`'s `AudioStream::key`):
-/// not an endpoint notification; the stream model consumes these.
+/// A record for the stream model ([`stream::StreamTable::apply_events`]),
+/// not an endpoint notification: `sys`'s stream-keyed records (`key` is
+/// `sys`'s `AudioStream::key`) and the net default changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamEvent {
     /// The fixed device under stream `key` went (it comes before the
@@ -313,6 +322,12 @@ pub enum StreamEvent {
     /// The device under stream `key` changed format, or a following
     /// stream moved to a device of another format.
     FormatChanged { key: u32, direction: Direction },
+    /// The default endpoint of `direction` changed in a pump (the same net
+    /// change a [`Change::DefaultChanged`] notification reports). SDL moves
+    /// the following streams of that direction, with a `FormatChanged`
+    /// record only when the format differs (Task 31 spike), so this is how
+    /// the model learns of every such move.
+    DefaultChanged { direction: Direction },
 }
 
 fn index(d: Direction) -> usize {
@@ -347,14 +362,12 @@ impl Shared {
 
     /// The stream records since the last drain, and whether some were
     /// dropped (then every stream's device should be checked).
-    #[cfg_attr(not(test), expect(dead_code, reason = "the stream model's input (Task 31 slice 3)"))]
     pub(crate) fn drain_streams(&mut self) -> (bool, Vec<StreamEvent>) {
         (std::mem::take(&mut self.streams_lost), self.streams.drain(..).collect())
     }
 
     /// The SDL instance id of active endpoint `guid` of `direction`: the
     /// key that opens a fixed stream on it (D467).
-    #[cfg_attr(not(test), expect(dead_code, reason = "the stream model opens fixed streams (Task 31 slice 3)"))]
     pub(crate) fn instance(&self, direction: Direction, guid: &Guid) -> Option<u32> {
         self.endpoints.iter().find(|e| e.direction == direction && e.guid == *guid).and_then(|e| e.instance)
     }
@@ -403,6 +416,9 @@ impl Shared {
             let now = self.resolve_default(direction);
             if now != before {
                 queued |= self.changed(notify, direction, Change::DefaultChanged(now));
+                if notify {
+                    queued |= self.stream(StreamEvent::DefaultChanged { direction });
+                }
             }
         }
         queued
@@ -739,6 +755,19 @@ mod tests {
         assert_eq!(d.notifications.first().unwrap().generation, last - MAX_NOTIFICATIONS as u64 + 1, "oldest dropped");
         assert_eq!(d.notifications.last().unwrap().generation, last);
         assert_eq!(s.drain(), Drained::default(), "the flag clears with the drain");
+    }
+
+    #[test]
+    fn a_net_default_change_is_a_stream_record_too() {
+        let mut s = started();
+        assert_eq!(s.drain_streams(), (false, vec![]), "the start queues no stream record");
+        let set = |name: &str| AudioEvent::DefaultChanged { direction: Direction::Playback, name: Some(name.into()) };
+        assert!(s.apply(vec![set("twin")], true));
+        assert_eq!(s.drain_streams(), (false, vec![StreamEvent::DefaultChanged { direction: Direction::Playback }]));
+        // The same default again, or a move and back in one pump: none.
+        s.apply(vec![set("twin")], true);
+        s.apply(vec![set("sink"), set("twin")], true);
+        assert_eq!(s.drain_streams(), (false, vec![]));
     }
 
     #[test]

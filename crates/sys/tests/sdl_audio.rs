@@ -106,7 +106,11 @@ fn playback(sink: &sys::sdl::audio::AudioDevice) {
         .join()
         .unwrap()
         .expect("open a playback stream on the test sink");
-    println!("playback: {s:?}, device format {:?}", s.device_format().unwrap());
+    let device = s.device_format().unwrap();
+    println!("playback: {s:?}, device format {device:?}");
+    // The stream's spec is SDL's hint, and the sink was not open: SDL opens
+    // it in the stream's format (D473).
+    assert_eq!((device.freq, device.format), (48000, Some(SampleFormat::F32)), "the hint opened the device");
     assert!(!s.running(), "opened paused");
     let half_second: Vec<u8> = (0..24_000)
         .flat_map(|i| {
@@ -121,9 +125,9 @@ fn playback(sink: &sys::sdl::audio::AudioDevice) {
     assert_eq!(s.counters().callbacks, 0, "no callback while paused");
     let t0 = Instant::now();
     s.resume().expect("resume");
-    // SDL keeps the last few frames for its resampler (48000 to the
-    // device's rate) until more data comes or the stream is flushed: the
-    // queue drains to that remainder, not to 0.
+    // With equal rates SDL resamples nothing and keeps nothing back. (A
+    // resampling stream keeps a few frames until more data comes or it is
+    // flushed, D473; the bound allows for that.)
     assert!(
         wait(Duration::from_secs(3), || s.queued_bytes().unwrap() < 8 * 64),
         "the tone drains: queued {:?}, {:?}, running {}",

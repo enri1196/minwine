@@ -198,8 +198,20 @@ impl Client {
     pub fn drain_audio_notifications(&self) -> crate::audio::Drained {
         lock(&self.shared.audio).drain()
     }
+    /// The SDL instance id of active endpoint `guid` of `direction`: the
+    /// key a fixed stream opens on, inside the platform only (D467).
+    pub(crate) fn audio_instance(&self, direction: crate::audio::Direction, guid: &crate::audio::Guid) -> Option<u32> {
+        lock(&self.shared.audio).instance(direction, guid)
+    }
+    /// The stream model's records since the last drain, and whether some
+    /// were dropped ([`crate::audio::stream::StreamTable::apply_events`]).
+    pub(crate) fn drain_audio_stream_events(&self) -> (bool, Vec<crate::audio::StreamEvent>) {
+        lock(&self.shared.audio).drain_streams()
+    }
     /// Call `waker` after a pump that queued endpoint notifications or
-    /// stream records. It runs on the owner thread with no lock held.
+    /// stream records. It runs on the owner thread with no lock held; the
+    /// runtime's waker drains the notifications and calls
+    /// [`crate::audio::stream::StreamTable::apply_events`].
     pub fn set_audio_waker(&self, waker: Waker) {
         *lock(&self.shared.audio_waker) = Some(WakerSlot(waker));
     }

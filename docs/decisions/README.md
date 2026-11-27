@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-460 entries: 449 active, 11 superseded.
+462 entries: 451 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -481,9 +481,11 @@ is in `claude.md`, section "Decisions".
 | D465 | M9 Task 30: the m9_dinput fixture and its rules | active | M9 | — | — | [D465-m9-task-30-the-m9-dinput-fixture-and-its-rules.md](D465-m9-task-30-the-m9-dinput-fixture-and-its-rules.md) |
 | D466 | M9 Task 31: scope, capture, endpoint identity, the owned PipeWire instance and physical evidence | active | M9 | — | — | [D466-m9-task-31-scope-capture-endpoint-identity-the-owned-pipewire-instance-and-physical-evidence.md](D466-m9-task-31-scope-capture-endpoint-identity-the-owned-pipewire-instance-and-physical-evidence.md) |
 | D467 | M9 Task 31: the SDL audio service, thread ownership, endpoints and device events | active | M9 | D472 | — | [D467-m9-task-31-the-sdl-audio-service-thread-ownership-endpoints-and-device-events.md](D467-m9-task-31-the-sdl-audio-service-thread-ownership-endpoints-and-device-events.md) |
-| D468 | M9 Task 31: audio streams, formats, bounded buffers, the sample clock and counters | active | M9 | — | — | [D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md](D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md) |
+| D468 | M9 Task 31: audio streams, formats, bounded buffers, the sample clock and counters | active | M9 | D473, D474 | — | [D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md](D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md) |
 | D469 | M9 Task 31: window-bridge operation 114, the audio bridge, notifications and guest callback threads | active | M9 | — | — | [D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md](D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md) |
 | D470 | M9 Task 31: the owned PipeWire instance and the audio-loopback profile (amends D241) | active | M9 | — | — | [D470-m9-task-31-the-owned-pipewire-instance-and-the-audio-loopback-profile-amends-d241.md](D470-m9-task-31-the-owned-pipewire-instance-and-the-audio-loopback-profile-amends-d241.md) |
 | D472 | M9 Task 31: endpoint occurrences, defaults by name and the failed start (amends D467) | active | M9 | — | — | [D472-m9-task-31-endpoint-occurrences-defaults-by-name-and-the-failed-start-amends-d467.md](D472-m9-task-31-endpoint-occurrences-defaults-by-name-and-the-failed-start-amends-d467.md) |
+| D473 | M9 Task 31: the device format hint and flushing a drained stream (amends D468) | active | M9 | — | — | [D473-m9-task-31-the-device-format-hint-and-flushing-a-drained-stream-amends-d468.md](D473-m9-task-31-the-device-format-hint-and-flushing-a-drained-stream-amends-d468.md) |
+| D474 | M9 Task 31: stream model details: capacity, channel masks, counters and stream events (amends D468) | active | M9 | — | — | [D474-m9-task-31-stream-model-details-capacity-channel-masks-counters-and-stream-events-amends-d468.md](D474-m9-task-31-stream-model-details-capacity-channel-masks-counters-and-stream-events-amends-d468.md) |
 
 <!-- index:end -->
