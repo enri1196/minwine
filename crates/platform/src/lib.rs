@@ -10,6 +10,7 @@
 //!   profiles. Unit tests drive it with synthetic facts.
 //! - [`report`]: the JSON rendering used by `minwine doctor --json`.
 
+pub mod audio;
 pub mod capability;
 pub mod gamepad;
 pub mod host;

@@ -3,6 +3,8 @@
 //! Lock order: the one queue mutex protects admission/completion only. It is
 //! never held during native work, guest execution, detach, or a caller wait.
 //! A timeout/drop cancels a waiter; a running command owns all its data.
+//! The audio part's mutex (D467) is a leaf: never held with the queue mutex,
+//! across a backend call or while a waker runs.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,6 +28,8 @@ pub enum Command {
     Window(crate::video::Command),
     /// The gamepad part (M9 Task 29, D454): no video needed.
     Gamepad(crate::gamepad::Command),
+    /// The audio part (M9 Task 31, D467): no video needed.
+    Audio(crate::audio::Command),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +92,12 @@ struct Shared {
     /// part is on: the runtime applies the pad records and sends again the
     /// vibrations SDL would end (D454).
     pad_waker: Mutex<Option<WakerSlot>>,
+    /// The audio part's endpoint table, notifications and stream records
+    /// (D467), written by the owner thread after each pump.
+    audio: Mutex<crate::audio::Shared>,
+    /// Called (outside every lock) after a pump that queued endpoint
+    /// notifications or stream records (D467).
+    audio_waker: Mutex<Option<WakerSlot>>,
 }
 
 /// How long a frame may stay dirty before the owner presents it unasked
@@ -178,6 +188,21 @@ impl Client {
     pub fn drain_pad_events(&self) -> Vec<crate::gamepad::PadEvent> {
         lock(&self.shared.state).pads.drain(..).collect()
     }
+    /// The audio endpoint table now (D467): generation 0 and no endpoint
+    /// before the audio part started or after a failed start.
+    pub fn audio_endpoints(&self) -> crate::audio::Snapshot {
+        lock(&self.shared.audio).snapshot()
+    }
+    /// The endpoint notifications since the last drain, and whether some
+    /// were dropped (then re-list).
+    pub fn drain_audio_notifications(&self) -> crate::audio::Drained {
+        lock(&self.shared.audio).drain()
+    }
+    /// Call `waker` after a pump that queued endpoint notifications or
+    /// stream records. It runs on the owner thread with no lock held.
+    pub fn set_audio_waker(&self, waker: Waker) {
+        *lock(&self.shared.audio_waker) = Some(WakerSlot(waker));
+    }
     pub fn generation(&self) -> u64 {
         self.shared.generation
     }
@@ -194,6 +219,9 @@ impl Client {
         }
         if matches!(&command,Command::Window(crate::video::Command::Create{title,..} | crate::video::Command::Title{title,..}) if title.len()>MAX_PAYLOAD)
         {
+            return Err(Error::PayloadTooLarge);
+        }
+        if too_large(&command) {
             return Err(Error::PayloadTooLarge);
         }
         let (tx, rx) = mpsc::channel();
@@ -219,6 +247,9 @@ impl Client {
     pub fn post(&self, generation: u64, command: Command) -> Result<(), Error> {
         if generation != self.generation() {
             return Err(Error::StaleGeneration);
+        }
+        if too_large(&command) {
+            return Err(Error::PayloadTooLarge);
         }
         let mut state = lock(&self.shared.state);
         if state.phase != Phase::Running {
@@ -250,6 +281,12 @@ impl Client {
     }
 }
 
+/// An audio start's stream name beyond its bound.
+fn too_large(command: &Command) -> bool {
+    matches!(command, Command::Audio(crate::audio::Command::Start { stream_name })
+        if stream_name.len() > crate::audio::MAX_STREAM_NAME)
+}
+
 /// Safe injection point for deterministic lifecycle/race tests. Production
 /// implements it with the non-Send sys SDL owner, never a guest callback.
 pub trait Backend {
@@ -278,6 +315,23 @@ pub trait Backend {
     fn pads_open(&self) -> bool {
         false
     }
+    /// An audio command (D467). A start answers the records of the
+    /// endpoints present at start: each device as `Added`, in instance-id
+    /// order per direction, then each direction's `DefaultChanged`.
+    fn audio(&mut self, _command: crate::audio::Command) -> Result<Vec<crate::audio::AudioEvent>, String> {
+        Err("audio backend unavailable".into())
+    }
+    /// The audio records of the pumps since the last call.
+    fn audio_events(&mut self) -> Vec<crate::audio::AudioEvent> {
+        Vec::new()
+    }
+    /// The audio part is on.
+    fn audio_on(&self) -> bool {
+        false
+    }
+    /// Stop the audio part: after [`Backend::shutdown`], in D232's
+    /// `ObjectsDestroyed` phase, once nothing can hold a stream (D467).
+    fn stop_audio(&mut self) {}
 }
 
 #[derive(Debug)]
@@ -332,6 +386,28 @@ impl Backend for SdlBackend {
     fn pads_open(&self) -> bool {
         self.owner.pads_open()
     }
+    fn audio(&mut self, command: crate::audio::Command) -> Result<Vec<crate::audio::AudioEvent>, String> {
+        use crate::audio::{AudioEvent, Command as A, Direction};
+        match command {
+            A::Start { stream_name } => {
+                self.owner.start_audio(&stream_name)?;
+                let mut records: Vec<_> = self.owner.audio_devices().into_iter().map(AudioEvent::Added).collect();
+                for direction in [Direction::Playback, Direction::Recording] {
+                    records.push(AudioEvent::DefaultChanged { direction, name: self.owner.audio_default(direction) });
+                }
+                Ok(records)
+            }
+        }
+    }
+    fn audio_events(&mut self) -> Vec<crate::audio::AudioEvent> {
+        self.owner.drain_audio_events()
+    }
+    fn audio_on(&self) -> bool {
+        self.owner.audio_started()
+    }
+    fn stop_audio(&mut self) {
+        self.owner.stop_audio();
+    }
     fn window(&mut self, command: crate::video::Command) -> Result<Vec<u8>, String> {
         command.run(&mut self.owner)
     }
@@ -361,6 +437,16 @@ impl Backend for SdlBackend {
     }
 }
 
+/// The audio part's lifecycle on the owner thread (D467).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Audio {
+    Off,
+    On,
+    /// The first start failed: every later start answers this, and SDL is
+    /// not initialised again.
+    Failed(String),
+}
+
 #[derive(Debug)]
 pub struct Owner<B: Backend> {
     client: Client,
@@ -368,6 +454,7 @@ pub struct Owner<B: Backend> {
     video: bool,
     /// The gamepad part is on (D454).
     gamepads: bool,
+    audio: Audio,
     pumps: u64,
 }
 impl<B: Backend> Owner<B> {
@@ -390,14 +477,17 @@ impl<B: Backend> Owner<B> {
             wake: Condvar::new(),
             waker: Mutex::new(None),
             pad_waker: Mutex::new(None),
+            audio: Mutex::new(crate::audio::Shared::default()),
+            audio_waker: Mutex::new(None),
         });
         let client = Client { shared };
-        (Self { client: client.clone(), backend, video: false, gamepads: false, pumps: 0 }, client)
+        (Self { client: client.clone(), backend, video: false, gamepads: false, audio: Audio::Off, pumps: 0 }, client)
     }
 
-    /// Run on the original main thread. No polling or SDL calls before video
-    /// or gamepads; once active pump at least every 8 ms, and every 4 ms
-    /// while a pad is open (D454), while command/stop wakes are immediate.
+    /// Run on the original main thread. No polling or SDL calls before video,
+    /// gamepads or audio; once active pump at least every 8 ms, and every
+    /// 4 ms while a pad is open (D454, D467), while command/stop wakes are
+    /// immediate.
     pub fn run(&mut self, detach_workers: impl FnOnce()) {
         loop {
             let interval = self.interval();
@@ -449,14 +539,16 @@ impl<B: Backend> Owner<B> {
                         self.gamepads |= start && r.is_ok();
                         r
                     }
+                    Command::Audio(command) => self.audio_command(command),
                 };
                 if let (Some(w), Ok(_)) = (shown, &payload) {
                     self.present_frame(w, true);
                 }
                 // Finish a first pump before acknowledging init, for observable
                 // owner identity/pump evidence and no init-to-pump wait cycle
-                // (and before a gamepad start or test step answers, D454).
-                if self.video || self.gamepads {
+                // (and before a gamepad start or test step answers, D454,
+                // or an audio start, D467).
+                if self.active() {
                     self.pump_events();
                 }
                 let answer =
@@ -473,7 +565,7 @@ impl<B: Backend> Owner<B> {
                         }
                     }
                 }
-            } else if self.video || self.gamepads {
+            } else if self.active() {
                 self.pump_events();
             }
             self.present_pending();
@@ -483,20 +575,59 @@ impl<B: Backend> Owner<B> {
         self.backend.shutdown();
         self.video = false;
         self.gamepads = false;
+        // Last: the workers that could hold streams are detached and the
+        // windows and pads are gone (D232 ObjectsDestroyed, D467).
+        if self.audio == Audio::On {
+            self.backend.stop_audio();
+        }
+        self.audio = Audio::Off;
         lock(&self.client.shared.state).phase = Phase::ObjectsDestroyed;
         lock(&self.client.shared.state).phase = Phase::Stopped;
     }
 }
 impl<B: Backend> Owner<B> {
-    /// How long the loop may sleep: forever before video and gamepads,
-    /// 4 ms while a pad is open, else 8 ms (D454).
+    /// The audio part is on (D467).
+    fn audio_on(&self) -> bool {
+        self.audio == Audio::On && self.backend.audio_on()
+    }
+
+    /// Something needs SDL's events pumped.
+    fn active(&self) -> bool {
+        self.video || self.gamepads || self.audio_on()
+    }
+
+    /// How long the loop may sleep: forever before video, gamepads and
+    /// audio, 4 ms while a pad is open, else 8 ms (D454, D467).
     fn interval(&self) -> Option<Duration> {
         if self.gamepads && self.backend.pads_open() {
             Some(Duration::from_millis(4))
-        } else if self.video || self.gamepads {
+        } else if self.active() {
             Some(Duration::from_millis(8))
         } else {
             None
+        }
+    }
+
+    /// An audio command. A start fills the table with the endpoints present
+    /// at start (queueing no notification) before it answers; a failed
+    /// start is remembered and answered again without the backend (D467).
+    fn audio_command(&mut self, command: crate::audio::Command) -> Result<Vec<u8>, Error> {
+        match command {
+            crate::audio::Command::Start { .. } => match &self.audio {
+                Audio::On => Ok(Vec::new()),
+                Audio::Failed(e) => Err(Error::Native(e.clone())),
+                Audio::Off => match self.backend.audio(command) {
+                    Ok(records) => {
+                        lock(&self.client.shared.audio).apply(records, false);
+                        self.audio = Audio::On;
+                        Ok(Vec::new())
+                    }
+                    Err(e) => {
+                        self.audio = Audio::Failed(e.clone());
+                        Err(Error::Native(e))
+                    }
+                },
+            },
         }
     }
 
@@ -577,6 +708,16 @@ impl<B: Backend> Owner<B> {
             let waker = lock(&self.client.shared.pad_waker).clone();
             if let Some(w) = waker {
                 (w.0)();
+            }
+        }
+        if self.audio_on() {
+            let records = self.backend.audio_events();
+            let queued = !records.is_empty() && lock(&self.client.shared.audio).apply(records, true);
+            if queued {
+                let waker = lock(&self.client.shared.audio_waker).clone();
+                if let Some(w) = waker {
+                    (w.0)();
+                }
             }
         }
     }
@@ -943,6 +1084,169 @@ mod tests {
         owner.gamepads = false;
         owner.video = true;
         assert_eq!(owner.interval(), Some(Duration::from_millis(8)), "pads count only with the gamepad part");
+    }
+
+    /// D467: the audio part starts on demand without video, fills the
+    /// endpoint table before it answers (after a first pump), turns later
+    /// records into notifications for the audio waker, pumps every 8 ms
+    /// (4 ms while a pad is open) and stops last, after the workers are
+    /// detached and the other parts destroyed; a failed start is answered
+    /// again without the backend and leaves the table empty.
+    #[test]
+    fn audio_starts_on_demand_notifies_and_stops_last() {
+        use crate::audio::{AudioDevice, AudioEvent, Change, Command as A, DeviceFormat, Direction, State};
+        type Trace = Arc<Mutex<Vec<String>>>;
+        type Records = Arc<Mutex<Vec<AudioEvent>>>;
+        struct Sound {
+            trace: Trace,
+            fail: bool,
+            on: bool,
+            pads: bool,
+            records: Records,
+        }
+        impl Backend for Sound {
+            fn tid(&self) -> u32 {
+                1
+            }
+            fn initialize_video(&mut self) -> Result<String, String> {
+                lock(&self.trace).push("video".into());
+                Ok("mock".into())
+            }
+            fn pump(&mut self) {
+                lock(&self.trace).push("pump".into());
+            }
+            fn shutdown(&mut self) {
+                lock(&self.trace).push("destroy".into());
+            }
+            fn audio(&mut self, c: A) -> Result<Vec<AudioEvent>, String> {
+                lock(&self.trace).push(format!("{c:?}"));
+                if self.fail {
+                    return Err("no PipeWire".into());
+                }
+                self.on = true;
+                Ok(vec![
+                    AudioEvent::Added(dev(2, Direction::Playback, "sink")),
+                    AudioEvent::Added(dev(4, Direction::Recording, "mic")),
+                    AudioEvent::DefaultChanged { direction: Direction::Playback, name: Some("sink".into()) },
+                    AudioEvent::DefaultChanged { direction: Direction::Recording, name: Some("mic".into()) },
+                ])
+            }
+            fn audio_events(&mut self) -> Vec<AudioEvent> {
+                std::mem::take(&mut *lock(&self.records))
+            }
+            fn audio_on(&self) -> bool {
+                self.on
+            }
+            fn pads_open(&self) -> bool {
+                self.pads
+            }
+            fn stop_audio(&mut self) {
+                lock(&self.trace).push("stop audio".into());
+                self.on = false;
+            }
+        }
+        fn dev(instance: u32, direction: Direction, name: &str) -> AudioDevice {
+            let format =
+                DeviceFormat { sdl_format: 0x8010, format: None, channels: 2, freq: 44100, sample_frames: 1024 };
+            AudioDevice { instance, direction, name: name.into(), format }
+        }
+        let start = || Command::Audio(A::Start { stream_name: "game.exe".into() });
+        let names = |t: &Trace| lock(t).clone();
+
+        // A failed start: the same failure twice, the backend asked once,
+        // no table, no pumping, nothing to stop.
+        let trace: Trace = Arc::default();
+        let sound = Sound { trace: trace.clone(), fail: true, on: false, pads: false, records: Arc::default() };
+        let (mut owner, c) = Owner::new(sound);
+        let cc = c.clone();
+        let worker = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let r = cc.submit(cc.generation(), start()).unwrap().wait(Duration::from_secs(2));
+                assert_eq!(r, Err(Error::Native("no PipeWire".into())));
+            }
+            assert_eq!(cc.audio_endpoints(), crate::audio::Snapshot::default(), "the table stays empty");
+            cc.stop();
+        });
+        owner.run(|| {});
+        worker.join().unwrap();
+        assert_eq!(names(&trace), ["Start { stream_name: \"game.exe\" }", "destroy"]);
+
+        // A start, records, notifications, the waker and the order of stop.
+        let trace: Trace = Arc::default();
+        let records: Records = Arc::default();
+        let sound = Sound { trace: trace.clone(), fail: false, on: false, pads: false, records: records.clone() };
+        let (mut owner, c) = Owner::new(sound);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (cw, sw) = (c.clone(), seen.clone());
+        c.set_audio_waker(Arc::new(move || {
+            // No lock is held while the waker runs: it reads the table.
+            let generation = cw.audio_endpoints().generation;
+            let d = cw.drain_audio_notifications();
+            assert!(d.notifications.iter().all(|n| n.generation <= generation));
+            lock(&sw).extend(d.notifications);
+        }));
+        let cc = c.clone();
+        let worker = std::thread::spawn(move || {
+            let long = Command::Audio(A::Start { stream_name: "x".repeat(crate::audio::MAX_STREAM_NAME + 1) });
+            assert!(matches!(cc.submit(cc.generation(), long.clone()), Err(Error::PayloadTooLarge)));
+            assert_eq!(cc.post(cc.generation(), long), Err(Error::PayloadTooLarge));
+            let done = cc.submit(cc.generation(), start()).unwrap().wait(Duration::from_secs(2)).unwrap();
+            assert!(done.pumps > 0, "answered after a pump");
+            // The endpoints present at start are there, with no notification.
+            let snap = cc.audio_endpoints();
+            assert_eq!(snap.generation, 4);
+            assert_eq!(snap.endpoints.len(), 2);
+            assert!(snap.endpoints.iter().all(|e| e.state == State::Active && e.default));
+            assert_eq!(cc.drain_audio_notifications(), crate::audio::Drained::default());
+            let sink = snap.endpoints[0].guid;
+            // Later records: notifications through the waker, after a pump.
+            let wait_for = |n: usize| {
+                let end = std::time::Instant::now() + Duration::from_secs(2);
+                while lock(&seen).len() < n && std::time::Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                lock(&seen).clone()
+            };
+            lock(&records).push(AudioEvent::Removed { instance: 2, direction: Direction::Playback });
+            let got = wait_for(2);
+            assert_eq!(got[0].change, Change::Removed(sink));
+            assert_eq!(got[1].change, Change::DefaultChanged(None));
+            lock(&records).push(AudioEvent::Added(dev(9, Direction::Playback, "sink")));
+            let got = wait_for(4);
+            assert_eq!(got[2].change, Change::Added(sink), "the same endpoint again");
+            assert_eq!(got[3].change, Change::DefaultChanged(Some(sink)));
+            assert_eq!(cc.audio_endpoints().generation, got[3].generation);
+            // A second start answers at once.
+            cc.submit(cc.generation(), start()).unwrap().wait(Duration::from_secs(2)).unwrap();
+            cc.stop();
+        });
+        owner.run(|| lock(&trace).push("detach".into()));
+        worker.join().unwrap();
+        let t = names(&trace);
+        assert!(!t.contains(&"video".to_string()), "no video for audio");
+        assert_eq!(t.iter().filter(|n| n.starts_with("Start")).count(), 1, "one backend start");
+        let at = |what: &str| t.iter().position(|n| n == what).unwrap();
+        assert_eq!(t[at("Start { stream_name: \"game.exe\" }") + 1], "pump");
+        assert!(at("detach") < at("destroy") && at("destroy") < at("stop audio"), "audio stops last: {t:?}");
+        assert_eq!(t.last().map(String::as_str), Some("stop audio"));
+        assert_eq!(c.phase(), Phase::Stopped);
+
+        // The cadence.
+        let sound = Sound { trace: Arc::default(), fail: false, on: false, pads: false, records: Arc::default() };
+        let (mut owner, _c) = Owner::new(sound);
+        assert_eq!(owner.interval(), None, "no polling before a part is on");
+        owner.audio = Audio::On;
+        assert_eq!(owner.interval(), None, "the backend's part is off");
+        owner.backend.on = true;
+        assert_eq!(owner.interval(), Some(Duration::from_millis(8)), "8 ms with audio on");
+        owner.gamepads = true;
+        assert_eq!(owner.interval(), Some(Duration::from_millis(8)));
+        owner.backend.pads = true;
+        assert_eq!(owner.interval(), Some(Duration::from_millis(4)), "an open pad wins");
+        owner.backend.pads = false;
+        owner.audio = Audio::Failed("no PipeWire".into());
+        owner.gamepads = false;
+        assert_eq!(owner.interval(), None, "a failed start pumps nothing");
     }
 
     #[test]
