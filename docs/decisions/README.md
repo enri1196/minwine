@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-413 entries: 402 active, 11 superseded.
+414 entries: 403 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -99,7 +99,7 @@ is in `claude.md`, section "Decisions".
 | D72 | Process exit with threads running (decided before M6) | active | — | — | — | [D72-process-exit-with-threads-running-decided-before-m6.md](D72-process-exit-with-threads-running-decided-before-m6.md) |
 | D73 | Locking inside the guest process (decided before M6) | active | — | — | — | [D73-locking-inside-the-guest-process-decided-before-m6.md](D73-locking-inside-the-guest-process-decided-before-m6.md) |
 | D74 | Smaller M6 defaults (decided before M6) | active | — | — | — | [D74-smaller-m6-defaults-decided-before-m6.md](D74-smaller-m6-defaults-decided-before-m6.md) |
-| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | — | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
+| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | D425 | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
 | D76 | Host signals become guest exceptions (decided before M7) | active | — | — | — | [D76-host-signals-become-guest-exceptions-decided-before-m7.md](D76-host-signals-become-guest-exceptions-decided-before-m7.md) |
 | D77 | The unwinder and function lookup (decided before M7) | active | — | — | — | [D77-the-unwinder-and-function-lookup-decided-before-m7.md](D77-the-unwinder-and-function-lookup-decided-before-m7.md) |
 | D78 | No new syscalls: continuing, raising and thread contexts stay in the guest (decided before M7) | active | — | — | — | [D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md](D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md) |
@@ -438,5 +438,6 @@ is in `claude.md`, section "Decisions".
 | D422 | Expected failures in self-checking conformance cases | active | M9 | — | — | [D422-expected-failures-in-self-checking-conformance-cases.md](D422-expected-failures-in-self-checking-conformance-cases.md) |
 | D423 | OpenProcess for every family member, and member exit codes | active | M9 | D424 | — | [D423-openprocess-for-every-family-member-and-member-exit-codes.md](D423-openprocess-for-every-family-member-and-member-exit-codes.md) |
 | D424 | Family sections as arena objects, and the arena version in D421 and D423 | active | M9 | — | — | [D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md](D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md) |
+| D425 | Win32 named-object names are case-sensitive | active | M9 | — | — | [D425-win32-named-object-names-are-case-sensitive.md](D425-win32-named-object-names-are-case-sensitive.md) |
 
 <!-- index:end -->
