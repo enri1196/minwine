@@ -152,6 +152,22 @@ impl SharedMap {
         }
     }
 
+    /// As [`mutex_lock`](Self::mutex_lock), giving up after `timeout`:
+    /// `Ok(None)` if the mutex is still held by then (D426's diagnostic).
+    pub fn mutex_lock_for(&self, off: usize, timeout: std::time::Duration) -> io::Result<Option<bool>> {
+        // A robust mutex's deadline is on CLOCK_REALTIME.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let due = now + timeout;
+        let ts = libc::timespec { tv_sec: due.as_secs() as libc::time_t, tv_nsec: due.subsec_nanos() as libc::c_long };
+        // SAFETY: as in `mutex_lock`; `ts` is a live timespec.
+        match unsafe { libc::pthread_mutex_timedlock(self.mutex(off), &ts) } {
+            0 => Ok(Some(false)),
+            EOWNERDEAD => Ok(Some(true)),
+            libc::ETIMEDOUT => Ok(None),
+            e => Err(io::Error::from_raw_os_error(e)),
+        }
+    }
+
     /// Mark the mutex at `off`, which the caller holds after an owner died,
     /// consistent again.
     pub fn mutex_consistent(&self, off: usize) -> io::Result<()> {

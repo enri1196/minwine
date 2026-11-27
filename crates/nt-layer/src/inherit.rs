@@ -269,6 +269,7 @@ impl NtLayer {
         let run = self.vfs.run_dir().ok_or(NtStatus::DEVICE_NOT_READY)?;
         let sections = self.vfs.sections_dir().and_then(|d| d.try_clone_to_owned().ok());
         let (fam, pid, tid) = Family::join_prefix(run, sections)?;
+        fam.set_reporter(crate::family::Reporter(Box::new(self.diagnostics.line_writer())));
         let fam = Arc::new(fam);
         self.process_id = pid as u64;
         self.main_thread_id = tid as u64;
@@ -289,6 +290,8 @@ impl NtLayer {
         if let Some(d) = self.vfs.sections_dir().and_then(|d| d.try_clone_to_owned().ok()) {
             fam.set_sections_dir(d);
         }
+        // And where a long lock wait is reported (D426).
+        fam.set_reporter(crate::family::Reporter(Box::new(self.diagnostics.line_writer())));
     }
 
     /// Prepare a child's inherited handles (D271): every inheritable handle,

@@ -1,0 +1,17 @@
+# Launcher plan phase 3b (docs/launcher-plan.md; D421, D426): two
+# independently started programs in one prefix (tests/guest-progs/
+# m9_cross_launch.c). The runner starts it as "first" and, at the same time,
+# as a separate `minwine run` with "second" (second-launch, D426). The second
+# finds the first's mutex, section (with its process id), process and events
+# by name; window lookup and WM_COPYDATA across processes (X-find,
+# X-copydata) wait for phase 4 and are expected to fail (D422). Natively (no
+# arguments) the program starts the second role itself; no native run is
+# filed yet.
+exe = m9_cross_launch.exe
+args = first
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = nested-wayland native-windows
+second-launch = second
+xfail = X-find X-copydata

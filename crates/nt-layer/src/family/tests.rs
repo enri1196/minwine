@@ -211,3 +211,36 @@ fn a_thousand_and_twenty_four_members_fit_and_the_sweep_reaps_the_dead_ones() {
     assert!(took < std::time::Duration::from_secs(2), "a full sweep of 1,023 dead members took {took:?}");
     assert_eq!(f.member_info(0).map(|m| m.1), Some(true), "the sweeper itself is alive");
 }
+
+/// Indices read from a damaged region end a walk or are ignored: no hang,
+/// no out-of-range offset (D426).
+#[test]
+fn a_damaged_packet_chain_or_index_ends_the_walk() {
+    let f = Family::create(8, 16).unwrap();
+    let g = f.lock();
+    let port = f.create_object(&g, ObjState::Port { concurrency: 4, closed: false }).unwrap();
+    let packet = crate::sync::Packet { key: 1, context: 2, status: 0, information: 3 };
+    f.post(&g, port, packet).unwrap();
+    f.post(&g, port, packet).unwrap();
+    drop(g);
+    // A cycle in the free list: counting stops at the pool's size.
+    let head = f.get(H_FREE_PACKET);
+    f.put(Family::packet_off(head) + P_NEXT, head);
+    assert!(f.free_packets() <= PACKET_CAP);
+    // A free-list head out of range: a post is refused, not a panic.
+    f.put(H_FREE_PACKET, u32::MAX);
+    let g = f.lock();
+    assert_eq!(f.post(&g, port, packet), Err(SyncError::Overflow));
+    // A queue that loops on itself: a removal takes what it can and stops.
+    let o = f.obj_off(port.slot);
+    let first = f.get(o + O_X0);
+    f.put(Family::packet_off(first) + P_NEXT, u32::MAX);
+    let taken = f.take_packets(&g, port, 8).unwrap();
+    assert_eq!(taken.len(), 1, "the damaged link ends the walk");
+    // Freeing the port walks its queue with a bound, too.
+    f.put(o + O_X0, first);
+    f.put(Family::packet_off(first) + P_NEXT, first);
+    f.release_with(&g, port);
+    drop(g);
+    assert_eq!(f.objects_in_use(), 0);
+}

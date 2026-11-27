@@ -38,6 +38,11 @@
 //!                                        stderr-has = TEXT     (optional, repeatable: a line of minwine's raw
 //!                                                               stderr must start with TEXT; not with
 //!                                                               `native-windows`, D262)
+//!                                        second-launch = second
+//!                                                              (optional, `oracle = no` only: the arguments of
+//!                                                               a second, independent `minwine run` of the
+//!                                                               program in the same prefix, started with the
+//!                                                               first; its output follows the first's, D426)
 //!                                        xfail = B3 B4         (optional, repeatable, `oracle = no` only, not
 //!                                                               with `expect-exit`: check ids expected to fail
 //!                                                               under minwine; the verdict then comes from the
@@ -128,6 +133,10 @@ pub struct Case {
     /// Check ids a self-checking case is expected to fail under minwine
     /// (`xfail`, D422). Non-empty: the verdict comes from the `check` lines.
     pub xfail: Vec<String>,
+    /// The arguments of a second, independent `minwine run` of the same
+    /// program in the same prefix, started with the first (`second-launch`,
+    /// D426). `oracle = no` only.
+    pub second_launch: Option<Vec<String>>,
 }
 
 impl Case {
@@ -250,6 +259,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         let mut expect_exit = None;
         let (mut host_env, mut stderr_has) = (Vec::new(), Vec::new());
         let mut xfail: Vec<String> = Vec::new();
+        let mut second_launch: Option<Vec<String>> = None;
         for (n, l) in data_lines(&text) {
             let at = |msg: String| format!("{name}/case.txt:{n}: {msg}");
             let (k, v) = l.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
@@ -313,6 +323,12 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                     }
                     stderr_has.push(text.to_string());
                 }
+                "second-launch" => {
+                    if second_launch.is_some() {
+                        return Err(at("second-launch is given twice".into()));
+                    }
+                    second_launch = Some(v.split_whitespace().map(String::from).collect());
+                }
                 "xfail" => {
                     let ids: Vec<&str> = v.split_whitespace().collect();
                     if ids.is_empty() {
@@ -356,6 +372,9 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                 ));
             }
         }
+        if second_launch.is_some() && use_oracle {
+            return Err(format!("{name}/case.txt: second-launch needs oracle = no (D426)"));
+        }
         if legacy_args.is_some() && !arg_lines.is_empty() {
             return Err(format!("{name}/case.txt: args and arg cannot both be given"));
         }
@@ -380,6 +399,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             host_env,
             stderr_has,
             xfail,
+            second_launch,
         });
     }
     check_names(&cases, only)?;
@@ -721,6 +741,18 @@ mod tests {
         }
         let golden = "exe = a.exe\nsince = M9\nexpect-exit = 3\n";
         assert!(load("ee-golden", golden).is_err(), "a golden case has its exit golden");
+    }
+
+    #[test]
+    fn second_launch_is_parsed_and_checked() {
+        let base = "exe = a.exe\nsince = M9\noracle = no\n";
+        assert_eq!(load("sl-none", base).unwrap()[0].second_launch, None);
+        let c = load("sl-ok", &format!("{base}second-launch = second x\n")).unwrap();
+        assert_eq!(c[0].second_launch, Some(vec!["second".to_string(), "x".to_string()]));
+        let c = load("sl-empty", &format!("{base}second-launch =\n")).unwrap();
+        assert_eq!(c[0].second_launch, Some(Vec::new()), "no arguments");
+        assert!(load("sl-twice", &format!("{base}second-launch = a\nsecond-launch = b\n")).is_err());
+        assert!(load("sl-golden", "exe = a.exe\nsince = M9\nsecond-launch = a\n").is_err());
     }
 
     #[test]

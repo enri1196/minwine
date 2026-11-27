@@ -70,6 +70,12 @@ const H_FREE_PACKET: usize = 112;
 const H_SEQ: usize = 116;
 /// The next family timer generation, above every local one (D277).
 const H_TIMER_GEN: usize = 120;
+/// The host pid and thread id of the lock's holder, 0 when free (D426): for
+/// the diagnostic of a waiter that waits too long.
+const H_HOLDER_PID: usize = 128;
+const H_HOLDER_TID: usize = 132;
+/// How long a lock waits before it reports its holder (D426).
+const LOCK_REPORT_AFTER: Duration = Duration::from_secs(5);
 const FIRST_TIMER_GEN: u64 = 1 << 40;
 
 // Members.
@@ -272,6 +278,17 @@ pub struct Family {
     /// The prefix's `run/sections/` directory (D421): a section's file is
     /// unlinked there when its last reference goes.
     sections_dir: std::sync::OnceLock<OwnedFd>,
+    /// Where a lock that waits too long is reported (D426).
+    reporter: std::sync::OnceLock<Reporter>,
+}
+
+/// A diagnostic sink for the region (D426).
+pub struct Reporter(pub Box<dyn Fn(&str) + Send + Sync>);
+
+impl std::fmt::Debug for Reporter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Reporter")
+    }
 }
 
 /// A family section (D421): its backing file's id (the file name in
@@ -297,6 +314,8 @@ pub struct Guard<'a> {
 
 impl Drop for Guard<'_> {
     fn drop(&mut self) {
+        self.f.map.u32_at(H_HOLDER_TID).store(0, Ordering::Relaxed);
+        self.f.map.u32_at(H_HOLDER_PID).store(0, Ordering::Release);
         self.f.map.mutex_unlock(H_LOCK);
     }
 }
@@ -376,8 +395,15 @@ impl Family {
         init_layout(&map, next_id).map_err(io_status)?;
         map.u64_at(H_MAGIC).store(MAGIC, Ordering::Release);
         let live = sys::shm::reopen(fd.as_fd()).map_err(io_status)?;
-        let f =
-            Family { fd, map, live, member: 0, reserved: Mutex::new(HashSet::new()), sections_dir: Default::default() };
+        let f = Family {
+            fd,
+            map,
+            live,
+            member: 0,
+            reserved: Mutex::new(HashSet::new()),
+            sections_dir: Default::default(),
+            reporter: Default::default(),
+        };
         f.take_liveness(0)?;
         let m = f.member_off(0);
         f.map.u32_at(m + M_PID).store(pid, Ordering::Relaxed);
@@ -436,6 +462,7 @@ impl Family {
             member: NO_MEMBER,
             reserved: Mutex::new(HashSet::new()),
             sections_dir: Default::default(),
+            reporter: Default::default(),
         };
         if let Some(dir) = sections {
             if fresh {
@@ -496,8 +523,15 @@ impl Family {
             return Err(bad);
         }
         let live = sys::shm::reopen(fd.as_fd()).map_err(io_status)?;
-        let f =
-            Family { fd, map, live, member, reserved: Mutex::new(HashSet::new()), sections_dir: Default::default() };
+        let f = Family {
+            fd,
+            map,
+            live,
+            member,
+            reserved: Mutex::new(HashSet::new()),
+            sections_dir: Default::default(),
+            reporter: Default::default(),
+        };
         f.take_liveness(member)?;
         let g = f.lock();
         let m = f.member_off(member);
@@ -564,7 +598,26 @@ impl Family {
     /// Take the arena lock. If its last owner died holding it, the lock is
     /// made consistent and every dead member is reaped before this returns.
     pub fn lock(&self) -> Guard<'_> {
-        let died = self.map.mutex_lock(H_LOCK).expect("the family lock is initialised");
+        let mut reported = false;
+        let died = loop {
+            match self.map.mutex_lock_for(H_LOCK, LOCK_REPORT_AFTER).expect("the family lock is initialised") {
+                Some(died) => break died,
+                // Held too long: say by whom, once, and keep waiting (D426).
+                None if !reported => {
+                    reported = true;
+                    let pid = self.map.u32_at(H_HOLDER_PID).load(Ordering::Acquire);
+                    let tid = self.map.u32_at(H_HOLDER_TID).load(Ordering::Relaxed);
+                    self.report(&format!(
+                        "the prefix object region's lock has been held for {} s by host process {pid} thread {tid}; \
+                         waiting (a stopped or debugged minwine process holds it)",
+                        LOCK_REPORT_AFTER.as_secs()
+                    ));
+                }
+                None => {}
+            }
+        };
+        self.map.u32_at(H_HOLDER_TID).store(sys::thread::gettid(), Ordering::Relaxed);
+        self.map.u32_at(H_HOLDER_PID).store(sys::shm::host_pid(), Ordering::Release);
         let g = Guard { f: self };
         if died {
             self.map.mutex_consistent(H_LOCK).expect("the family lock is held");
@@ -654,7 +707,7 @@ impl Family {
         })?;
         let m = self.member_off(i);
         let parent = self.get(m + M_PARENT);
-        let parent_pid = if parent == NO_MEMBER { 0 } else { self.get(self.member_off(parent) + M_PID) };
+        let parent_pid = if (parent as usize) < MEMBER_CAP { self.get(self.member_off(parent) + M_PID) } else { 0 };
         Some(MemberRef {
             index: i,
             generation: self.get(m + M_GEN),
@@ -786,12 +839,15 @@ impl Family {
             let a = ASSOCS + e * ASSOC_SIZE;
             if self.get(a + A_STATE) != FREE && self.get(a + A_MEMBER) == i {
                 let n = self.w32(a + A_COUNT).swap(0, Ordering::SeqCst);
-                let port = self.obj_off(self.get(a + A_PORT));
-                let _ = self
-                    .w32(port + O_B)
-                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
+                let slot = self.get(a + A_PORT);
                 self.put(a + A_STATE, FREE);
-                self.release_removers(self.get(a + A_PORT));
+                if (slot as usize) < OBJECT_CAP {
+                    let port = self.obj_off(slot);
+                    let _ = self
+                        .w32(port + O_B)
+                        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
+                    self.release_removers(slot);
+                }
             }
         }
         let m = self.member_off(i);
@@ -999,12 +1055,23 @@ impl Family {
             }
             self.put(o + O_FLAGS, 0);
             let name = self.get(o + O_NAME);
-            if name != 0 {
+            if name != 0 && (name as usize) <= NAME_CAP {
                 self.put(self.name_off(name - 1) + N_STATE, FREE);
             }
             self.put(o + O_KIND, 0);
             self.put(o + O_GEN, self.get(o + O_GEN).wrapping_add(1));
             self.put(o + O_NAME, 0);
+        }
+    }
+
+    /// Where this member reports a lock that waits too long (D426). Set once.
+    pub fn set_reporter(&self, r: Reporter) {
+        let _ = self.reporter.set(r);
+    }
+
+    fn report(&self, message: &str) {
+        if let Some(r) = self.reporter.get() {
+            (r.0)(message)
         }
     }
 
@@ -1174,6 +1241,13 @@ impl Family {
         PACKETS + (i as usize - 1) * PACKET_SIZE
     }
 
+    /// Is `i` a packet index (1-based)? Every index read from the region is
+    /// checked before use, and every chain walk is bounded by the pool's
+    /// size, so a damaged region ends a walk instead of looping (D426).
+    fn packet_ok(i: u32) -> bool {
+        (1..=PACKET_CAP as u32).contains(&i)
+    }
+
     /// Queue `packet` on port `id`: refused when closed (`Abandoned`) or the
     /// pool is empty (`Overflow`). Pokes the most recent remover if the port
     /// allows another active thread, and the port's plain waiters.
@@ -1186,7 +1260,7 @@ impl Family {
             return Err(SyncError::Abandoned);
         }
         let i = self.get(H_FREE_PACKET);
-        if i == 0 {
+        if !Self::packet_ok(i) {
             return Err(SyncError::Overflow);
         }
         let p = Self::packet_off(i);
@@ -1197,7 +1271,7 @@ impl Family {
         self.put(p + P_STATUS, packet.status);
         self.put(p + P_NEXT, 0);
         let tail = self.get(o + O_X0 + 4);
-        if tail == 0 {
+        if !Self::packet_ok(tail) {
             self.put(o + O_X0, i);
         } else {
             self.put(Self::packet_off(tail) + P_NEXT, i);
@@ -1234,6 +1308,9 @@ impl Family {
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
             let i = self.get(o + O_X0);
+            if !Self::packet_ok(i) {
+                break;
+            }
             let p = Self::packet_off(i);
             out.push(crate::sync::Packet {
                 key: self.w64(p + P_KEY).load(Ordering::Relaxed),
@@ -1249,14 +1326,17 @@ impl Family {
             self.put(p + P_NEXT, self.get(H_FREE_PACKET));
             self.put(H_FREE_PACKET, i);
         }
-        self.put(o + O_X1, (count - n) as u32);
+        self.put(o + O_X1, (count - out.len()) as u32);
         Some(out)
     }
 
     fn discard_packets(&self, _g: &Guard<'_>, slot: u32) {
         let o = self.obj_off(slot);
         let mut i = self.get(o + O_X0);
-        while i != 0 {
+        for _ in 0..PACKET_CAP {
+            if !Self::packet_ok(i) {
+                break;
+            }
             let p = Self::packet_off(i);
             let next = self.get(p + P_NEXT);
             self.put(p + P_NEXT, self.get(H_FREE_PACKET));
@@ -1273,7 +1353,7 @@ impl Family {
         let _g = self.lock();
         let mut n = 0;
         let mut i = self.get(H_FREE_PACKET);
-        while i != 0 {
+        while Self::packet_ok(i) && n < PACKET_CAP {
             n += 1;
             i = self.get(Self::packet_off(i) + P_NEXT);
         }
@@ -1307,11 +1387,17 @@ impl Family {
     /// under an engine lock, without the arena lock (D277). A decrement that
     /// lets a packet go pokes the most recent remover.
     pub fn active_add(&self, e: u32, delta: i32) {
+        if e as usize >= ASSOC_CAP {
+            return;
+        }
         let a = ASSOCS + e as usize * ASSOC_SIZE;
         if self.get(a + A_STATE) == FREE {
             return;
         }
         let slot = self.get(a + A_PORT);
+        if slot as usize >= OBJECT_CAP {
+            return;
+        }
         let port = self.obj_off(slot);
         let sat = |v: u32| {
             Some(if delta >= 0 { v.saturating_add(delta as u32) } else { v.saturating_sub(delta.unsigned_abs()) })

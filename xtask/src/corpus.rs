@@ -273,6 +273,7 @@ mod tests {
             host_env: Vec::new(),
             stderr_has: Vec::new(),
             xfail: Vec::new(),
+            second_launch: None,
         }
     }
 

@@ -139,6 +139,9 @@ pub(crate) struct Run {
     pub(crate) left: Vec<u32>,
     /// The staged program that ran.
     pub(crate) exe: PathBuf,
+    /// How the second launch ended (`second-launch`, D426), if the case has
+    /// one.
+    pub(crate) second_exit: Option<String>,
 }
 
 /// How [`execute`] runs a case: where its files go and what host
@@ -235,47 +238,75 @@ pub(crate) fn execute(root: &Path, minwine: &Path, case: &Case, exec: &Exec) -> 
     // sees the same kind of handle (GetFileType) in both.
     let (out_path, err_path) = (outs.join("stdout"), outs.join("stderr"));
     let create = |p: &Path| std::fs::File::create(p).map_err(|e| format!("{}: {e}", p.display()));
-    let mut command = Command::new(minwine);
-    command.arg("run").arg("--prefix").arg(&prefix).arg("--system32").arg(root.join("target/guest/system32"));
     let mut env = oracle::fixture_environment();
     if case.name == "prefix_namespace" {
         env.extend(oracle::namespace_fixture(&prefix)?);
     }
-    for (k, v) in env {
-        command.arg("--env").arg(format!("{k}={v}"));
-    }
-    for k in &exec.env_remove {
-        command.env_remove(k);
-    }
-    command.envs(exec.env_set.iter().map(|(k, v)| (k, v)));
-    // The case's own host variables (D262) come last.
-    command.envs(case.host_env.iter().map(|(k, v)| (k, v)));
-    let mut child = command
-        .arg("--work-dir")
-        .arg(&work)
-        .arg(&exe)
-        .args(&case.args)
-        .current_dir(&work)
-        .stdin(stdin)
-        .stdout(create(&out_path)?)
-        .stderr(create(&err_path)?)
-        // A group of its own, so a process minwine leaves behind is found
-        // even outside the work directory.
-        .process_group(0)
-        .spawn()
-        .map_err(|e| format!("{}: {e}", minwine.display()))?;
+    // One `minwine run` of the case's program with `args` in the case's
+    // prefix and work directory, in a process group of its own, so a
+    // process minwine leaves behind is found even outside the work
+    // directory.
+    let launch = |args: &[String], stdin: Stdio, out: &Path, err: &Path| -> Result<Child> {
+        let mut command = Command::new(minwine);
+        command.arg("run").arg("--prefix").arg(&prefix).arg("--system32").arg(root.join("target/guest/system32"));
+        for (k, v) in &env {
+            command.arg("--env").arg(format!("{k}={v}"));
+        }
+        for k in &exec.env_remove {
+            command.env_remove(k);
+        }
+        command.envs(exec.env_set.iter().map(|(k, v)| (k, v)));
+        // The case's own host variables (D262) come last.
+        command.envs(case.host_env.iter().map(|(k, v)| (k, v)));
+        command
+            .arg("--work-dir")
+            .arg(&work)
+            .arg(&exe)
+            .args(args)
+            .current_dir(&work)
+            .stdin(stdin)
+            .stdout(create(out)?)
+            .stderr(create(err)?)
+            .process_group(0)
+            .spawn()
+            .map_err(|e| format!("{}: {e}", minwine.display()))
+    };
+    let mut child = launch(&case.args, stdin, &out_path, &err_path)?;
+    // An independent second launch in the same prefix (D426): started with
+    // the first, its own process group, its output after the first's.
+    let (out2, err2) = (outs.join("stdout-second"), outs.join("stderr-second"));
+    let mut second = match &case.second_launch {
+        Some(args) => Some(launch(args, Stdio::null(), &out2, &err2)?),
+        None => None,
+    };
     let pgid = child.id();
     let ended = run_bounded(&mut child, case.timeout)?;
+    let second_ended = match second.as_mut() {
+        Some(c) => Some(run_bounded(c, case.timeout)?),
+        None => None,
+    };
     let work_dir = work.canonicalize().map_err(|e| format!("{}: {e}", work.display()))?;
-    let left = leftovers(&work_dir, Some(pgid));
+    let mut left = leftovers(&work_dir, Some(pgid));
+    if let Some(c) = &second {
+        left.extend(leftovers(&work_dir, Some(c.id())));
+        left.sort_unstable();
+        left.dedup();
+    }
     // Exactly the processes found, so the next run starts clean.
     kill_exact(&left);
     let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
-    let raw_stderr = read(&err_path)?;
+    let mut raw_stderr = read(&err_path)?;
+    let mut stdout = read(&out_path)?;
+    if second.is_some() {
+        stdout.extend(read(&out2)?);
+        raw_stderr.extend(read(&err2)?);
+    }
     Ok(Run {
         exit: ended.to_string(),
-        timed_out: matches!(ended, Ended::TimedOut(_)),
-        stdout: read(&out_path)?,
+        timed_out: matches!(ended, Ended::TimedOut(_))
+            || second_ended.as_ref().is_some_and(|e| matches!(e, Ended::TimedOut(_))),
+        second_exit: second_ended.map(|e| e.to_string()),
+        stdout,
         stderr: guest_stderr(&raw_stderr),
         raw_stderr,
         work: tree(&work)?,
@@ -298,6 +329,14 @@ pub(crate) fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
         .collect();
     if !missing.is_empty() {
         return Ok(missing);
+    }
+    // The second launch (D426) must end with 0, unless its checks are
+    // judged by their lines (xfail, D422), where it exits with its count.
+    if let Some(e) = &out.second_exit
+        && e != "0"
+        && case.xfail.is_empty()
+    {
+        return Ok(vec![format!("second launch: exit {e}, stdout: {}", show(&out.stdout))]);
     }
     if !case.oracle && !case.xfail.is_empty() {
         // D422: the verdict comes from the `check` lines, not the exit code.
@@ -554,6 +593,7 @@ mod tests {
             host_env: Vec::new(),
             stderr_has: Vec::new(),
             xfail: Vec::new(),
+            second_launch: None,
         }
     }
 
@@ -567,6 +607,7 @@ mod tests {
             work: work.iter().map(|(k, v)| (PathBuf::from(k), v.as_bytes().to_vec())).collect(),
             left: Vec::new(),
             exe: PathBuf::new(),
+            second_exit: None,
         }
     }
 

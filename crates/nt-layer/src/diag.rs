@@ -79,6 +79,19 @@ impl Diagnostics {
         Some(DiagnosticWrite { out: self.out.clone(), line })
     }
 
+    /// A line writer for host code that has no NT layer at hand (the
+    /// prefix region's lock diagnostic, D426): each call writes one
+    /// sanitized line. Not counted against the guest's message limit.
+    pub fn line_writer(&self) -> impl Fn(&str) + Send + Sync + 'static {
+        let out = self.out.clone();
+        move |m: &str| {
+            let line = format!("{PREFIX}{}\n", sanitize(m.as_bytes()));
+            let mut out = out.lock().unwrap_or_else(|p| p.into_inner());
+            let _ = out.write_all(line.as_bytes());
+            let _ = out.flush();
+        }
+    }
+
     /// Convenience for callers that do not hold the global NT-layer lock.
     pub fn message(&mut self, bytes: &[u8]) {
         if let Some(op) = self.prepare(bytes) {

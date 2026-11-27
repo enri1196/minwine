@@ -1388,7 +1388,11 @@ guests.
   later roots the next free ids. A damaged file or another layout is made
   again only when no member's liveness byte is held; otherwise the process
   does not start (`STATUS_DEVICE_NOT_READY`). The initialiser empties
-  `run/sections/`.
+  `run/sections/`. The lock's holder (host pid and thread id) is kept in
+  header words 128 and 132; a waiter that waits 5 s writes one diagnostic
+  naming it and keeps waiting. Indices read from the region (packet links,
+  ports, parents, names) are checked before use, and packet chains are
+  walked at most the pool's size.
 - **Namespace reach (D223, D273).** Named events, mutexes and semaphores of a
   family member are in the family catalog, and so are named pagefile
   sections (D421): a family `Section` object holds the file id, size and
