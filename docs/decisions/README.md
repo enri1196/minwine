@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-465 entries: 454 active, 11 superseded.
+467 entries: 456 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -482,13 +482,15 @@ is in `claude.md`, section "Decisions".
 | D466 | M9 Task 31: scope, capture, endpoint identity, the owned PipeWire instance and physical evidence | active | M9 | — | — | [D466-m9-task-31-scope-capture-endpoint-identity-the-owned-pipewire-instance-and-physical-evidence.md](D466-m9-task-31-scope-capture-endpoint-identity-the-owned-pipewire-instance-and-physical-evidence.md) |
 | D467 | M9 Task 31: the SDL audio service, thread ownership, endpoints and device events | active | M9 | D472 | — | [D467-m9-task-31-the-sdl-audio-service-thread-ownership-endpoints-and-device-events.md](D467-m9-task-31-the-sdl-audio-service-thread-ownership-endpoints-and-device-events.md) |
 | D468 | M9 Task 31: audio streams, formats, bounded buffers, the sample clock and counters | active | M9 | D473, D474 | — | [D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md](D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md) |
-| D469 | M9 Task 31: window-bridge operation 114, the audio bridge, notifications and guest callback threads | active | M9 | D475 | — | [D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md](D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md) |
+| D469 | M9 Task 31: window-bridge operation 114, the audio bridge, notifications and guest callback threads | active | M9 | D475, D478 | — | [D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md](D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md) |
 | D470 | M9 Task 31: the owned PipeWire instance and the audio-loopback profile (amends D241) | active | M9 | D476 | — | [D470-m9-task-31-the-owned-pipewire-instance-and-the-audio-loopback-profile-amends-d241.md](D470-m9-task-31-the-owned-pipewire-instance-and-the-audio-loopback-profile-amends-d241.md) |
 | D471 | M9 Task 31: the m9_audio_service fixture and its rules | active | M9 | — | — | [D471-m9-task-31-the-m9-audio-service-fixture-and-its-rules.md](D471-m9-task-31-the-m9-audio-service-fixture-and-its-rules.md) |
 | D472 | M9 Task 31: endpoint occurrences, defaults by name and the failed start (amends D467) | active | M9 | — | — | [D472-m9-task-31-endpoint-occurrences-defaults-by-name-and-the-failed-start-amends-d467.md](D472-m9-task-31-endpoint-occurrences-defaults-by-name-and-the-failed-start-amends-d467.md) |
 | D473 | M9 Task 31: the device format hint and flushing a drained stream (amends D468) | active | M9 | — | — | [D473-m9-task-31-the-device-format-hint-and-flushing-a-drained-stream-amends-d468.md](D473-m9-task-31-the-device-format-hint-and-flushing-a-drained-stream-amends-d468.md) |
 | D474 | M9 Task 31: stream model details: capacity, channel masks, counters and stream events (amends D468) | active | M9 | — | — | [D474-m9-task-31-stream-model-details-capacity-channel-masks-counters-and-stream-events-amends-d468.md](D474-m9-task-31-stream-model-details-capacity-channel-masks-counters-and-stream-events-amends-d468.md) |
-| D475 | M9 Task 31: the audio bridge's answers, layouts and relay rules (amends D469) | active | M9 | — | — | [D475-m9-task-31-the-audio-bridge-answers-layouts-and-relay-rules-amends-d469.md](D475-m9-task-31-the-audio-bridge-answers-layouts-and-relay-rules-amends-d469.md) |
+| D475 | M9 Task 31: the audio bridge's answers, layouts and relay rules (amends D469) | active | M9 | D478 | — | [D475-m9-task-31-the-audio-bridge-answers-layouts-and-relay-rules-amends-d469.md](D475-m9-task-31-the-audio-bridge-answers-layouts-and-relay-rules-amends-d469.md) |
 | D476 | M9 Task 31: the loopback harness: case keys, analysis limits and the self-test (amends D470) | active | M9 | — | — | [D476-m9-task-31-the-loopback-harness-case-keys-analysis-limits-and-self-test-amends-d470.md](D476-m9-task-31-the-loopback-harness-case-keys-analysis-limits-and-self-test-amends-d470.md) |
+| D477 | M9 Task 32: scope, interfaces, the native probe, the physical session and the format policy | active | M9 | — | — | [D477-m9-task-32-scope-interfaces-the-native-probe-the-physical-session-and-format-policy.md](D477-m9-task-32-scope-interfaces-the-native-probe-the-physical-session-and-format-policy.md) |
+| D478 | M9 Task 32: operation 114 selector EVENT sets a stream's event after OPEN (amends D469, D475) | active | M9 | — | — | [D478-m9-task-32-operation-114-selector-event-sets-a-streams-event-after-open-amends-d469-d475.md](D478-m9-task-32-operation-114-selector-event-sets-a-streams-event-after-open-amends-d469-d475.md) |
 
 <!-- index:end -->

@@ -86,6 +86,19 @@ Its closure adds 4 crates.io packages to `Cargo.lock`, and nothing else:
 The `unsafe` counts are the lines of each crate's `src/` that contain the
 word, at these versions.
 
+## 1e. CI-only test inputs (D477)
+
+Downloaded only inside a GitHub Actions job, never on a development host,
+never committed, and never used by a build, a test or minwine itself.
+
+| Input | Pinned version | Source and identity | Licence | Consumer | Status |
+|---|---|---|---|---|---|
+| Scream (virtual audio driver) | 4.0 (tag `4.0`, commit `aa11ca9127c52dbd84879547ce6609b4ba02522a`, released 2022-09-17) | `https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip`, 614,427 bytes; archive SHA-256 **UNPINNED** (the releases API gives no digest for this asset); the files the install uses are checked against their git blob ids at the tag: `Install/driver/x64/Scream.inf` `bb917a70696959a2fd7a3047525658c0526b860c` (LF form), `Install/driver/x64/Scream.sys` `3520d98e7c5478a2ac6fe8ac84aff0bc05f95639`, `Install/driver/x64/scream.cat` `4310f041f6128bcb90d547d0315f561c3f90a600`, `Install/helpers/devcon-x64.exe` `ae9a38963a779c1b0f79b3d51d309a6ed42a2e42` | MS-PL | `.github/workflows/m9-inherit-windows.yml` with `audio=scream`: M9 Task 32's native probe run 2 (D477 item 2) | not yet fetched; the workflow stops after the blob check and prints the archive's SHA-256 until it is pinned here and in the workflow |
+
+Scream's driver is cross-signed, so Windows may refuse to load it where
+Secure Boot applies (Scream's README). A refusal is recorded as the run's
+outcome (D477).
+
 ## 2. Cryptography for Tasks 36–38 (selected, not yet locked)
 
 The plan requires mature, permissively licensed primitives and no hand-written

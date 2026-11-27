@@ -23,6 +23,20 @@ name: m9-inherit-windows
 # log also carries the evidence folders as a base64 gzip tar between
 # "----- begin evidence.tgz base64" and "----- end evidence.tgz base64"
 # lines, for a session that can read job logs but not download artifacts.
+#
+# Input `audio` (M9 Task 32, D477): `none` (the default) leaves the runner as
+# it is; a hosted runner has no audio device. `scream` first installs the
+# Scream 4.0 virtual audio driver (MS-PL) in the run job, and only there:
+# the release archive is fetched from SCREAM_URL, checked against
+# SCREAM_ZIP_SIZE and SCREAM_ZIP_SHA256, unpacked, and each file the
+# install uses is checked against its git blob id at the upstream tag 4.0
+# (SCREAM_BLOBS, read from the tag's tree through the GitHub API). Any
+# mismatch stops the job before anything is installed. While
+# SCREAM_ZIP_SHA256 is UNPINNED, the job checks the blob ids, prints the
+# archive's SHA-256 and stops: pin that value here and in
+# docs/dependencies.md §1e, then run again. The setup's log and the
+# endpoint check go to evidence/audio-setup/; the fixtures run even when
+# the check fails, so the run keeps what Windows answered.
 
 on:
   workflow_dispatch:
@@ -35,6 +49,14 @@ on:
         description: "Space-separated DLL programs (`// output: dll`, without .dll) placed next to the exes"
         required: false
         default: ""
+      audio:
+        description: "Audio device for the run job: none, or scream (the pinned Scream 4.0 virtual driver, D477)"
+        required: false
+        type: choice
+        options:
+          - none
+          - scream
+        default: none
 
 permissions:
   contents: read
@@ -44,6 +66,21 @@ env:
   LLVM_MINGW_VERSION: "20261006"
   PROGRAMS: ${{ inputs.programs }}
   DLLS: ${{ inputs.dlls }}
+  AUDIO: ${{ inputs.audio }}
+  # Scream 4.0 (D477, docs/dependencies.md §1e): the release asset, its size
+  # as the releases API reports it, and its SHA-256 (UNPINNED until a run
+  # has checked the blob ids and printed it; see the header).
+  SCREAM_URL: "https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip"
+  SCREAM_ZIP_SIZE: "614427"
+  SCREAM_ZIP_SHA256: "UNPINNED"
+  # Git blob ids (SHA-1 of "blob <size>\0" + content) of the files the
+  # install uses, at tag 4.0 (commit aa11ca9127c52dbd84879547ce6609b4ba02522a),
+  # path below Install/ = blob id. The .inf's id is of its LF form.
+  SCREAM_BLOBS: >-
+    driver/x64/Scream.inf=bb917a70696959a2fd7a3047525658c0526b860c
+    driver/x64/Scream.sys=3520d98e7c5478a2ac6fe8ac84aff0bc05f95639
+    driver/x64/scream.cat=4310f041f6128bcb90d547d0315f561c3f90a600
+    helpers/devcon-x64.exe=ae9a38963a779c1b0f79b3d51d309a6ed42a2e42
 
 jobs:
   build:
@@ -119,6 +156,113 @@ jobs:
             "$name expected $expected actual $actual"
             if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
           }
+
+      - name: Fetch and verify the pinned Scream release
+        if: ${{ env.AUDIO == 'scream' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $log = 'evidence/audio-setup/setup.txt'
+          New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
+          function Say($m) { $m | Tee-Object -FilePath $log -Append }
+          $dir = Join-Path $env:RUNNER_TEMP 'scream'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $zip = Join-Path $dir 'Scream4.0.zip'
+          Invoke-WebRequest -Uri $env:SCREAM_URL -OutFile $zip -UseBasicParsing
+          $size = (Get-Item $zip).Length
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          Say "scream-url $env:SCREAM_URL"
+          Say "scream-zip size $size sha256 $hash"
+          if ($size -ne [int64]$env:SCREAM_ZIP_SIZE) { throw "size differs from the release's $env:SCREAM_ZIP_SIZE" }
+          $pinned = $env:SCREAM_ZIP_SHA256 -ne 'UNPINNED'
+          if ($pinned -and $hash -ne $env:SCREAM_ZIP_SHA256.ToLower()) { throw "sha256 differs from the pin" }
+          $x = Join-Path $dir 'x'
+          Expand-Archive -LiteralPath $zip -DestinationPath $x -Force
+          # Git stores the tag's text files with LF line ends (its
+          # .gitattributes has `* text=auto`); the .inf is compared the
+          # same way, CR LF read as LF. Binary files are compared as they are.
+          function BlobId($path, [bool]$text) {
+            $b = [IO.File]::ReadAllBytes($path)
+            if ($text) {
+              $l = New-Object System.Collections.Generic.List[byte]
+              for ($i = 0; $i -lt $b.Length; $i++) {
+                if ($b[$i] -eq 13 -and $i + 1 -lt $b.Length -and $b[$i + 1] -eq 10) { continue }
+                $l.Add($b[$i])
+              }
+              $b = $l.ToArray()
+            }
+            $h = [Text.Encoding]::ASCII.GetBytes("blob $($b.Length)`0")
+            $sha = [Security.Cryptography.SHA1]::Create()
+            [void]$sha.TransformBlock($h, 0, $h.Length, $null, 0)
+            [void]$sha.TransformFinalBlock($b, 0, $b.Length)
+            ($sha.Hash | ForEach-Object { $_.ToString('x2') }) -join ''
+          }
+          $files = Get-ChildItem -Recurse -File $x
+          foreach ($pair in ($env:SCREAM_BLOBS -split '\s+' | Where-Object { $_ })) {
+            $rel, $want = $pair -split '=', 2
+            $suffix = '\' + ($rel -replace '/', '\').ToLower()
+            $found = @($files | Where-Object { $_.FullName.ToLower().EndsWith($suffix) })
+            if ($found.Count -ne 1) { throw "$rel found $($found.Count) times in the archive" }
+            $id = BlobId $found[0].FullName ($rel -like '*.inf')
+            Say "scream-file $rel blob $id"
+            if ($id -ne $want) { throw "$rel differs from tag 4.0 ($want)" }
+            switch -Wildcard ($rel) {
+              '*.inf' { "SCREAM_INF=$($found[0].FullName)" >> $env:GITHUB_ENV }
+              '*.cat' { "SCREAM_CAT=$($found[0].FullName)" >> $env:GITHUB_ENV }
+              '*devcon*' { "SCREAM_DEVCON=$($found[0].FullName)" >> $env:GITHUB_ENV }
+            }
+          }
+          if (-not $pinned) {
+            throw "SCREAM_ZIP_SHA256 is UNPINNED: the archive's files match tag 4.0; pin sha256 $hash, then run again"
+          }
+
+      - name: Install Scream and start the audio service
+        if: ${{ env.AUDIO == 'scream' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $log = 'evidence/audio-setup/setup.txt'
+          function Say($m) { $m | Tee-Object -FilePath $log -Append }
+          foreach ($svc in 'AudioEndpointBuilder', 'Audiosrv') {
+            Set-Service -Name $svc -StartupType Automatic
+            Start-Service -Name $svc
+          }
+          $sig = Get-AuthenticodeSignature $env:SCREAM_CAT
+          Say "scream-cat signature $($sig.Status)"
+          if ($sig.SignerCertificate) {
+            # Trusting the catalog's signer keeps devcon from waiting on the
+            # "install this device software?" prompt, which nobody answers.
+            $cer = Join-Path $env:RUNNER_TEMP 'scream-signer.cer'
+            Export-Certificate -Cert $sig.SignerCertificate -FilePath $cer | Out-Null
+            certutil -addstore TrustedPublisher $cer | Out-Null
+            Say "scream-signer trusted $LASTEXITCODE"
+          }
+          $out = Join-Path $env:RUNNER_TEMP 'devcon.txt'
+          $p = Start-Process -FilePath $env:SCREAM_DEVCON -ArgumentList @('install', $env:SCREAM_INF, '*Scream') `
+            -WorkingDirectory (Split-Path $env:SCREAM_INF) -NoNewWindow -PassThru -RedirectStandardOutput $out
+          if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw "devcon did not end within 120 s" }
+          Get-Content $out | ForEach-Object { Say "devcon $_" }
+          Say "devcon-exit $($p.ExitCode)"
+          Restart-Service -Name AudioEndpointBuilder -Force
+          Start-Service -Name Audiosrv
+
+      - name: Confirm an audio endpoint exists
+        if: ${{ env.AUDIO == 'scream' && !cancelled() }}
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $log = 'evidence/audio-setup/setup.txt'
+          New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
+          function Say($m) { $m | Tee-Object -FilePath $log -Append }
+          Start-Sleep -Seconds 5
+          foreach ($svc in Get-Service -Name AudioEndpointBuilder, Audiosrv) { Say "service $($svc.Name) $($svc.Status)" }
+          foreach ($d in @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains '*Scream' })) {
+            Say "scream-device status $($d.Status) class $($d.Class) problem $($d.Problem)"
+          }
+          $eps = @(Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue)
+          $ok = @($eps | Where-Object { $_.Status -eq 'OK' })
+          Say "audio-endpoints present $($eps.Count) ok $($ok.Count)"
+          if ($ok.Count -lt 1) { throw "no working audio endpoint" }
 
       - name: Run the fixtures and record the outputs
         if: ${{ !cancelled() }}
