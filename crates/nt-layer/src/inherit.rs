@@ -284,6 +284,12 @@ impl NtLayer {
         Ok(())
     }
 
+    /// The prefix region or family arena this process belongs to, if any
+    /// (D426); never made here.
+    pub fn region(&self) -> Option<Arc<Family>> {
+        self.engine.family().cloned()
+    }
+
     /// Give `fam` this process's `run/sections/` directory (D421), if the
     /// prefix has one.
     fn give_sections_dir(&self, fam: &Family) {

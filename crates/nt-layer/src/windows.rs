@@ -463,6 +463,23 @@ pub struct Windows {
     /// or its descendants was handed out while it was locked.
     pub locked: u64,
     pub lock_drawn: bool,
+    /// The prefix region (D426, D427): every HWND is allocated in its
+    /// window table, so HWNDs are unique in the prefix. `None` without one.
+    pub region: Option<std::sync::Arc<crate::family::Family>>,
+}
+
+/// The HWND of window slot `i` with `generation` (D427): the slot plus 1 in
+/// bits 0 to 15, the generation in bits 16 to 30.
+pub fn hwnd_of(i: usize, generation: u32) -> u64 {
+    (u64::from(generation & crate::family::WINDOW_GEN_MAX) << 16) | (i as u64 + 1)
+}
+
+/// The slot and generation of an HWND argument: only its low 32 bits count,
+/// as on Windows (D427). `None` for 0 in the slot bits.
+pub fn hwnd_parts(hwnd: u64) -> Option<(usize, u32)> {
+    let h = hwnd as u32;
+    let slot = h & 0xFFFF;
+    (slot != 0).then(|| ((slot - 1) as usize, h >> 16))
 }
 
 /// The first procedure handle; handles are `HANDLE_BASE | index`.
@@ -617,22 +634,34 @@ impl Windows {
             scroll: None,
             ui_state: 0,
         };
-        let i = self
-            .windows
-            .iter()
-            .position(|s| s.value.is_none() && s.generation < u32::MAX)
-            .unwrap_or(self.windows.len());
-        if i == self.windows.len() {
-            if i >= 65535 {
-                return Err(8);
+        let slot = self.class_slot(atom).ok_or(1411u32)?;
+        // The HWND's slot and generation: from the prefix region's window
+        // table in a region (D427), else from this process's own slots.
+        let (i, generation) = match &self.region {
+            Some(f) => {
+                let (i, g) = f.alloc_window(ctx.tid).map_err(|_| 8u32)?;
+                (i as usize, g)
             }
+            None => {
+                let i = self
+                    .windows
+                    .iter()
+                    .position(|s| s.value.is_none() && s.generation < crate::family::WINDOW_GEN_MAX)
+                    .unwrap_or(self.windows.len());
+                if i >= 0xFFFF {
+                    return Err(8);
+                }
+                (i, self.windows.get(i).map_or(1, |s| s.generation.max(1)))
+            }
+        };
+        while self.windows.len() <= i {
             self.windows.push(Slot { generation: 1, value: None });
         }
-        let slot = self.class_slot(atom).ok_or(1411u32)?;
         self.classes[slot].value.as_mut().expect("class").live += 1;
         let s = &mut self.windows[i];
+        s.generation = generation;
         s.value = Some(w);
-        let hwnd = 0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64;
+        let hwnd = hwnd_of(i, generation);
         // A new top-level window goes to the top of its band (D366, run r3
         // own-top-zorder); it owns nothing yet.
         let at = self.band_start(ex_style & WS_EX_TOPMOST != 0);
@@ -640,12 +669,9 @@ impl Windows {
         Ok(hwnd)
     }
     fn index(&self, hwnd: u64) -> Result<usize> {
-        if hwnd >> 48 != 0x4d57 || hwnd & 0xffff == 0 {
-            return Err(INVALID_WINDOW);
-        }
-        let i = ((hwnd & 0xffff) - 1) as usize;
+        let (i, generation) = hwnd_parts(hwnd).ok_or(INVALID_WINDOW)?;
         let s = self.windows.get(i).ok_or(INVALID_WINDOW)?;
-        if u64::from(s.generation) != (hwnd >> 16) & 0xffff_ffff || s.value.is_none() {
+        if s.generation != generation || s.value.is_none() {
             return Err(INVALID_WINDOW);
         }
         Ok(i)
@@ -656,8 +682,7 @@ impl Windows {
             .enumerate()
             .filter_map(|(i, s)| {
                 let w = s.value.as_ref()?;
-                (w.owner == ctx && w.phase != Phase::Destroying)
-                    .then_some(0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64)
+                (w.owner == ctx && w.phase != Phase::Destroying).then_some(hwnd_of(i, s.generation))
             })
             .collect()
     }
@@ -695,7 +720,11 @@ impl Windows {
         if let Some(slot) = self.class_slot(w.class) {
             self.classes[slot].value.as_mut().expect("retained class").live -= 1;
         }
-        self.windows[i].generation = self.windows[i].generation.saturating_add(1);
+        let generation = self.windows[i].generation;
+        self.windows[i].generation = generation.saturating_add(1);
+        if let Some(f) = &self.region {
+            f.free_window(i as u32, generation);
+        }
         Ok(())
     }
     /// The value a procedure `proc` of character set `unicode` has for a
@@ -732,8 +761,7 @@ impl Windows {
             .enumerate()
             .filter_map(|(i, s)| {
                 let w = s.value.as_ref()?;
-                (w.owner.tid == tid && w.needs_paint())
-                    .then_some(0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64)
+                (w.owner.tid == tid && w.needs_paint()).then_some(hwnd_of(i, s.generation))
             })
             // A child of a hidden window is not painted (D366).
             .filter(|h| self.visible_tree(*h).unwrap_or(false))
@@ -747,8 +775,7 @@ impl Windows {
             .enumerate()
             .filter_map(|(i, s)| {
                 let w = s.value.as_ref()?;
-                (w.phase == Phase::Live)
-                    .then_some((0x4d57_0000_0000_0000 | (u64::from(s.generation) << 16) | (i + 1) as u64, w.owner))
+                (w.phase == Phase::Live).then_some((hwnd_of(i, s.generation), w.owner))
             })
             .collect()
     }
@@ -1533,6 +1560,36 @@ mod tests {
         }
     }
     const CTX: CallCtx = CallCtx { pid: 1, tid: 2 };
+    #[test]
+    fn hwnds_are_32_bit_and_read_from_their_low_half() {
+        assert_eq!(hwnd_of(0, 1), 0x0001_0001);
+        assert_eq!(hwnd_of(0x2A, 0x7FFF), 0x7FFF_002B);
+        assert_eq!(hwnd_parts(0x0001_0001), Some((0, 1)));
+        // Upper bits are ignored: a sign-extended or garbage-topped copy is
+        // the same window (D427).
+        assert_eq!(hwnd_parts(0xFFFF_FFFF_0003_0005), Some((4, 3)));
+        assert_eq!(hwnd_parts(0x4d57_0000_0003_0005), Some((4, 3)));
+        assert_eq!(hwnd_parts(0x0003_0000), None, "slot bits 0: no window");
+        assert_eq!(hwnd_parts(0), None);
+    }
+
+    #[test]
+    fn two_processes_of_one_region_get_distinct_hwnds() {
+        let region = std::sync::Arc::new(crate::family::Family::create(8, 16).unwrap());
+        let mut a = Windows { region: Some(region.clone()), ..Windows::default() };
+        let mut b = Windows { region: Some(region.clone()), ..Windows::default() };
+        let ca = a.register(class()).unwrap();
+        let cb = b.register(class()).unwrap();
+        let ha = a.reserve(ca, CallCtx { pid: 1, tid: 2 }, 0, 0, 0, 10, 10).unwrap();
+        let hb = b.reserve(cb, CallCtx { pid: 1, tid: 2 }, 0, 0, 0, 10, 10).unwrap();
+        assert_ne!(ha, hb, "unique in the prefix");
+        assert!(ha >> 32 == 0 && hb >> 32 == 0);
+        assert!(a.get(ha).is_ok() && a.get(hb).is_err(), "each process's state holds only its own");
+        assert_eq!(region.windows_in_use(), 2);
+        a.release(ha).unwrap();
+        assert_eq!(region.windows_in_use(), 1, "released in the table too");
+    }
+
     /// D386: system classes (r3 ctl-classinfo-menu 32768).
     #[test]
     fn system_classes() {

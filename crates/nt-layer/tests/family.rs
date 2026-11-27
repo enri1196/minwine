@@ -362,8 +362,20 @@ fn the_prefix_region_is_made_joined_and_recovered_only_when_unused() {
     assert_eq!(Family::join_prefix(run().as_fd(), secs()).err(), Some(nt_types::NtStatus::DEVICE_NOT_READY));
 
     // Nobody alive: made again, ids from the start, run/sections emptied.
+    // Dropping a member inside a running process can leave its liveness
+    // description open for a moment in a child another test of this binary
+    // is forking (until that child's exec closes it); a real member's
+    // descriptions all close with its process. So the join may need a
+    // second look.
     drop((a, b));
-    let (c, pid_c, _) = Family::join_prefix(run().as_fd(), secs()).unwrap();
+    let start = Instant::now();
+    let (c, pid_c, _) = loop {
+        match Family::join_prefix(run().as_fd(), secs()) {
+            Ok(r) => break r,
+            Err(_) if start.elapsed() < Duration::from_secs(5) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => panic!("join after every member left: {e:?}"),
+        }
+    };
     assert_eq!(pid_c, 8);
     assert!(!sections.join("in-use").exists());
     // Another layout of the right size, in use: refused too.

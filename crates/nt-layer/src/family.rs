@@ -32,10 +32,15 @@ use sys::shm::SharedMap;
 
 use crate::sync::{MutexState, SyncError};
 
-/// `MWFAMLY1`.
-const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY2");
+/// `MWFAMLY3`: the arena with the window table (D427).
+const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY3");
 /// The arena layout version (D272; 2 since D276/D277).
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
+/// Windows in the prefix at once (D427): the window table's entries.
+pub const WINDOW_CAP: usize = 16384;
+/// The highest window generation: HWNDs never have bit 31 set, so a
+/// sign-extended copy is the same window (D427).
+pub const WINDOW_GEN_MAX: u32 = 0x7FFF;
 
 /// Live members at once (D276).
 pub const MEMBER_CAP: usize = 1024;
@@ -60,6 +65,8 @@ const H_MEMBERS: usize = 12;
 const H_OBJECTS: usize = 16;
 const H_WAITERS: usize = 20;
 const H_NAMES: usize = 24;
+/// The window table's capacity (D427).
+const H_WINDOWS: usize = 28;
 const H_NEXT_ID: usize = 32;
 const H_LAST_SWEEP: usize = 40;
 const H_SWEEPS: usize = 48;
@@ -165,7 +172,18 @@ const N_LEN: usize = 16;
 const N_UNITS: usize = 32;
 
 /// The arena's size in bytes.
-pub const SIZE: usize = (NAMES + NAME_CAP * NAME_SIZE).next_multiple_of(4096);
+// The window table (D427): one entry per window of the prefix.
+const WINDOWS: usize = NAMES + NAME_CAP * NAME_SIZE;
+const WINDOW_SIZE: usize = 32;
+const WN_STATE: usize = 0;
+const WN_GEN: usize = 4;
+const WN_MEMBER: usize = 8;
+const WN_PID: usize = 12;
+const WN_TID: usize = 16;
+const WN_PARENT: usize = 20;
+const WN_STYLE: usize = 24;
+
+pub const SIZE: usize = (WINDOWS + WINDOW_CAP * WINDOW_SIZE).next_multiple_of(4096);
 
 /// Liveness bytes, far past the end of the file (OFD locks need no data).
 const LIVENESS: u64 = 1 << 40;
@@ -328,6 +346,7 @@ fn init_layout(map: &SharedMap, next_id: u64) -> io::Result<()> {
     map.u32_at(H_OBJECTS).store(OBJECT_CAP as u32, Ordering::Relaxed);
     map.u32_at(H_WAITERS).store(WAITER_CAP as u32, Ordering::Relaxed);
     map.u32_at(H_NAMES).store(NAME_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_WINDOWS).store(WINDOW_CAP as u32, Ordering::Relaxed);
     map.u64_at(H_NEXT_ID).store(next_id, Ordering::Relaxed);
     map.mutex_init(H_LOCK)?;
     map.u64_at(H_TIMER_GEN).store(FIRST_TIMER_GEN, Ordering::Relaxed);
@@ -348,6 +367,7 @@ fn header_ok(map: &SharedMap) -> bool {
         (H_OBJECTS, OBJECT_CAP as u32),
         (H_WAITERS, WAITER_CAP as u32),
         (H_NAMES, NAME_CAP as u32),
+        (H_WINDOWS, WINDOW_CAP as u32),
     ];
     map.u64_at(H_MAGIC).load(Ordering::Acquire) == MAGIC
         && header.iter().all(|&(off, v)| map.u32_at(off).load(Ordering::Relaxed) == v)
@@ -516,6 +536,7 @@ impl Family {
             (H_OBJECTS, OBJECT_CAP as u32),
             (H_WAITERS, WAITER_CAP as u32),
             (H_NAMES, NAME_CAP as u32),
+            (H_WINDOWS, WINDOW_CAP as u32),
         ];
         if map.u64_at(H_MAGIC).load(Ordering::Acquire) != MAGIC
             || header.iter().any(|&(off, v)| map.u32_at(off).load(Ordering::Relaxed) != v)
@@ -741,6 +762,71 @@ impl Family {
         (self.get(m + M_GEN) == r.generation && self.get(m + M_EXIT_SET) == 1).then(|| self.get(m + M_EXIT_CODE))
     }
 
+    // ----- windows (D427) -----
+
+    /// A window table entry for a new window of thread `tid` of this
+    /// member: its slot and generation, from which the HWND is made. A slot
+    /// whose generation reached [`WINDOW_GEN_MAX`] is retired.
+    /// `STATUS_INSUFFICIENT_RESOURCES` with a full table.
+    pub fn alloc_window(&self, tid: u32) -> Result<(u32, u32), NtStatus> {
+        let _g = self.lock();
+        let slot = (0..WINDOW_CAP)
+            .find(|&w| {
+                let o = WINDOWS + w * WINDOW_SIZE;
+                self.get(o + WN_STATE) == FREE && self.get(o + WN_GEN) < WINDOW_GEN_MAX
+            })
+            .ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
+        let o = WINDOWS + slot * WINDOW_SIZE;
+        let generation = self.get(o + WN_GEN).max(1);
+        let pid = self.get(self.member_off(self.member) + M_PID);
+        self.put(o + WN_GEN, generation);
+        self.put(o + WN_MEMBER, self.member);
+        self.put(o + WN_PID, pid);
+        self.put(o + WN_TID, tid);
+        self.put(o + WN_PARENT, 0);
+        self.put(o + WN_STYLE, 0);
+        self.w32(o + WN_STATE).store(LIVE, Ordering::Release);
+        Ok((slot as u32, generation))
+    }
+
+    /// This member's window at `slot` with `generation` is destroyed.
+    pub fn free_window(&self, slot: u32, generation: u32) {
+        if slot as usize >= WINDOW_CAP {
+            return;
+        }
+        let _g = self.lock();
+        let o = WINDOWS + slot as usize * WINDOW_SIZE;
+        if self.get(o + WN_STATE) == LIVE
+            && self.get(o + WN_GEN) == generation
+            && self.get(o + WN_MEMBER) == self.member
+        {
+            self.free_window_at(o);
+        }
+    }
+
+    fn free_window_at(&self, o: usize) {
+        self.put(o + WN_GEN, self.get(o + WN_GEN).saturating_add(1).min(WINDOW_GEN_MAX));
+        self.w32(o + WN_STATE).store(FREE, Ordering::Release);
+    }
+
+    /// The live window at `slot` with `generation`: its owner's Windows
+    /// process id and thread id (D427).
+    pub fn window_owner(&self, slot: u32, generation: u32) -> Option<(u32, u32)> {
+        if slot as usize >= WINDOW_CAP {
+            return None;
+        }
+        let _g = self.lock();
+        let o = WINDOWS + slot as usize * WINDOW_SIZE;
+        (self.get(o + WN_STATE) == LIVE && self.get(o + WN_GEN) == generation)
+            .then(|| (self.get(o + WN_PID), self.get(o + WN_TID)))
+    }
+
+    /// Windows in the table (for tests).
+    pub fn windows_in_use(&self) -> usize {
+        let _g = self.lock();
+        (0..WINDOW_CAP).filter(|&w| self.get(WINDOWS + w * WINDOW_SIZE + WN_STATE) == LIVE).count()
+    }
+
     /// A new process or thread id (D272): never reused within the family.
     pub fn allocate_id(&self) -> Result<u64, NtStatus> {
         let _g = self.lock();
@@ -848,6 +934,13 @@ impl Family {
                         .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
                     self.release_removers(slot);
                 }
+            }
+        }
+        // Its windows go (D427).
+        for w in 0..WINDOW_CAP {
+            let o = WINDOWS + w * WINDOW_SIZE;
+            if self.get(o + WN_STATE) == LIVE && self.get(o + WN_MEMBER) == i {
+                self.free_window_at(o);
             }
         }
         let m = self.member_off(i);

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D427
 - **Superseded by:** —
 
 **Decision.** D421's prefix region is built as follows:

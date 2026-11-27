@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-415 entries: 404 active, 11 superseded.
+416 entries: 405 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -258,7 +258,7 @@ is in `claude.md`, section "Decisions".
 | D231 | Original-main platform owner and bounded private commands (M9 Task 03) | active | M9 | — | — | [D231-original-main-platform-owner-and-bounded-private-commands-m9-task-03.md](D231-original-main-platform-owner-and-bounded-private-commands-m9-task-03.md) |
 | D232 | Callback registration, lock order and shutdown (M9 Task 03) | active | M9 | D310 | — | [D232-callback-registration-lock-order-and-shutdown-m9-task-03.md](D232-callback-registration-lock-order-and-shutdown-m9-task-03.md) |
 | D233 | Original PE user32 and Task 04 export boundary | active | — | D329 | — | [D233-original-pe-user32-and-task-04-export-boundary.md](D233-original-pe-user32-and-task-04-export-boundary.md) |
-| D234 | Process-owned generation identities and callback lifetime | active | — | — | — | [D234-process-owned-generation-identities-and-callback-lifetime.md](D234-process-owned-generation-identities-and-callback-lifetime.md) |
+| D234 | Process-owned generation identities and callback lifetime | active | — | D427 | — | [D234-process-owned-generation-identities-and-callback-lifetime.md](D234-process-owned-generation-identities-and-callback-lifetime.md) |
 | D235 | Thread queues and synchronous lifetime transactions | active | — | D329 | — | [D235-thread-queues-and-synchronous-lifetime-transactions.md](D235-thread-queues-and-synchronous-lifetime-transactions.md) |
 | D236 | SDL-only initial presentation on the original main thread | active | — | D337 | — | [D236-sdl-only-initial-presentation-on-the-original-main-thread.md](D236-sdl-only-initial-presentation-on-the-original-main-thread.md) |
 | D237 | Enable SDL's GLES presentation dependency for its Wayland surface API | active | — | — | — | [D237-enable-sdls-gles-presentation-dependency-for-its-wayland-surface-api.md](D237-enable-sdls-gles-presentation-dependency-for-its-wayland-surface-api.md) |
@@ -358,7 +358,7 @@ is in `claude.md`, section "Decisions".
 | D331 | M9 Task 23: MsgWaitForMultipleObjects and queue waits on the queue's readiness source | active | M9 | — | — | [D331-m9-task-23-msgwaitformultipleobjects-and-queue-waits-on-the-readiness-source.md](D331-m9-task-23-msgwaitformultipleobjects-and-queue-waits-on-the-readiness-source.md) |
 | D332 | M9 Task 23: ANSI and Unicode classes, procedures and message conversion | active | M9 | D408 | — | [D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md](D332-m9-task-23-ansi-and-unicode-classes-procedures-and-message-conversion.md) |
 | D333 | M9 Task 23: the STA message pump and CoWait's window-message flags (amends D320) | active | M9 | — | — | [D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md](D333-m9-task-23-the-sta-message-pump-and-cowait-window-message-flags-amends-d320.md) |
-| D334 | M9 Task 23: message scope across processes | active | M9 | — | — | [D334-m9-task-23-message-scope-across-processes.md](D334-m9-task-23-message-scope-across-processes.md) |
+| D334 | M9 Task 23: message scope across processes | active | M9 | D427 | — | [D334-m9-task-23-message-scope-across-processes.md](D334-m9-task-23-message-scope-across-processes.md) |
 | D335 | M9 Task 24: gdi32, the clear/blit subset, its objects and declared limits | active | M9 | D385 | — | [D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md](D335-m9-task-24-gdi32-the-clear-blit-subset-objects-and-declared-limits.md) |
 | D336 | M9 Task 24: the paint lifecycle, update regions, erasing and window DCs (amends D330) | active | M9 | D341, D366 | — | [D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md](D336-m9-task-24-paint-lifecycle-update-regions-erase-and-window-dcs-amends-d330.md) |
 | D337 | M9 Task 24: window frames and presentation on the original main thread (amends D236) | active | M9 | D340 | — | [D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md](D337-m9-task-24-window-frames-and-presentation-on-the-original-main-thread-amends-d236.md) |
@@ -439,6 +439,7 @@ is in `claude.md`, section "Decisions".
 | D423 | OpenProcess for every family member, and member exit codes | active | M9 | D424 | — | [D423-openprocess-for-every-family-member-and-member-exit-codes.md](D423-openprocess-for-every-family-member-and-member-exit-codes.md) |
 | D424 | Family sections as arena objects, and the arena version in D421 and D423 | active | M9 | — | — | [D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md](D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md) |
 | D425 | Win32 named-object names are case-sensitive | active | M9 | — | — | [D425-win32-named-object-names-are-case-sensitive.md](D425-win32-named-object-names-are-case-sensitive.md) |
-| D426 | The prefix object region: joining, ids and recovery | active | M10 | — | — | [D426-the-prefix-object-region-joining-ids-and-recovery.md](D426-the-prefix-object-region-joining-ids-and-recovery.md) |
+| D426 | The prefix object region: joining, ids and recovery | active | M10 | D427 | — | [D426-the-prefix-object-region-joining-ids-and-recovery.md](D426-the-prefix-object-region-joining-ids-and-recovery.md) |
+| D427 | Windows across processes: a prefix-wide window table, HWNDs and inboxes | active | M10 | — | — | [D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md](D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md) |
 
 <!-- index:end -->

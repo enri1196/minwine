@@ -244,3 +244,35 @@ fn a_damaged_packet_chain_or_index_ends_the_walk() {
     drop(g);
     assert_eq!(f.objects_in_use(), 0);
 }
+
+/// The window table (D427): distinct slots, a new generation on reuse, a
+/// retired slot at the cap, and a dead member's windows freed by the sweep.
+#[test]
+fn window_slots_come_from_the_table_and_go_with_their_member() {
+    let f = Family::create(8, 16).unwrap();
+    let (a, ga) = f.alloc_window(12).unwrap();
+    let (b, _) = f.alloc_window(12).unwrap();
+    assert_ne!(a, b);
+    assert_eq!(f.window_owner(a, ga), Some((8, 12)));
+    f.free_window(a, ga);
+    assert_eq!(f.window_owner(a, ga), None, "gone");
+    let (a2, ga2) = f.alloc_window(12).unwrap();
+    assert_eq!((a2, ga2), (a, ga + 1), "the slot again, with the next generation");
+    // A slot at the highest generation is retired.
+    let o = WINDOWS + a2 as usize * WINDOW_SIZE;
+    f.free_window(a2, ga2);
+    f.put(o + WN_GEN, WINDOW_GEN_MAX);
+    let (c, _) = f.alloc_window(12).unwrap();
+    assert_ne!(c, a2, "a retired slot is not reused");
+    // A member that dies: its windows are freed by the sweep.
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    let (d, gd) = other.alloc_window(44).unwrap();
+    assert_eq!(f.window_owner(d, gd), Some((40, 44)));
+    let before = f.windows_in_use();
+    drop(other);
+    f.sweep();
+    assert_eq!(f.window_owner(d, gd), None);
+    assert_eq!(f.windows_in_use(), before - 1);
+}

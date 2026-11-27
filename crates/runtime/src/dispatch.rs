@@ -281,6 +281,10 @@ impl<H: Host> Runtime<H> {
             });
             rt.io = Some(reactor);
         }
+        // Windows get their HWNDs from the prefix region's table (D427).
+        if let Some(region) = gateway.with_nt_layer(|nt| nt.region()) {
+            rt.windows.lock().unwrap_or_else(|p| p.into_inner()).windows.region = Some(region);
+        }
         rt.in_process = Some(gateway);
         let rt = Arc::new(rt);
         let _ = rt.me.set(Arc::downgrade(&rt));
