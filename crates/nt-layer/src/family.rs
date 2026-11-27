@@ -163,6 +163,11 @@ pub const SIZE: usize = (NAMES + NAME_CAP * NAME_SIZE).next_multiple_of(4096);
 
 /// Liveness bytes, far past the end of the file (OFD locks need no data).
 const LIVENESS: u64 = 1 << 40;
+/// The prefix region's init byte (D426): held while a process initialises or
+/// checks it.
+const INIT_BYTE: u64 = LIVENESS - 1;
+/// The first process id of a fresh region (D40, D426).
+const FIRST_ID: u64 = 8;
 
 const FREE: u32 = 0;
 const RESERVED: u32 = 1;
@@ -296,6 +301,46 @@ impl Drop for Guard<'_> {
     }
 }
 
+/// Every header and pool field of a new arena but the magic, which the
+/// caller writes last.
+fn init_layout(map: &SharedMap, next_id: u64) -> io::Result<()> {
+    map.u32_at(H_VERSION).store(VERSION, Ordering::Relaxed);
+    map.u32_at(H_MEMBERS).store(MEMBER_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_OBJECTS).store(OBJECT_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_WAITERS).store(WAITER_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_NAMES).store(NAME_CAP as u32, Ordering::Relaxed);
+    map.u64_at(H_NEXT_ID).store(next_id, Ordering::Relaxed);
+    map.mutex_init(H_LOCK)?;
+    map.u64_at(H_TIMER_GEN).store(FIRST_TIMER_GEN, Ordering::Relaxed);
+    // The packet pool's free list: 1 -> 2 -> ... -> PACKET_CAP -> none.
+    for i in 0..PACKET_CAP {
+        let next = if i + 1 < PACKET_CAP { i as u32 + 2 } else { 0 };
+        map.u32_at(PACKETS + i * PACKET_SIZE + P_NEXT).store(next, Ordering::Relaxed);
+    }
+    map.u32_at(H_FREE_PACKET).store(1, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Is `map` an arena of this layout (magic, version and capacities)?
+fn header_ok(map: &SharedMap) -> bool {
+    let header = [
+        (H_VERSION, VERSION),
+        (H_MEMBERS, MEMBER_CAP as u32),
+        (H_OBJECTS, OBJECT_CAP as u32),
+        (H_WAITERS, WAITER_CAP as u32),
+        (H_NAMES, NAME_CAP as u32),
+    ];
+    map.u64_at(H_MAGIC).load(Ordering::Acquire) == MAGIC
+        && header.iter().all(|&(off, v)| map.u32_at(off).load(Ordering::Relaxed) == v)
+}
+
+/// Does any process hold a member's liveness byte of the region `file`
+/// (D272)? An error answers yes: a region is never cleared on doubt.
+fn anyone_alive(file: &std::fs::File) -> Result<bool, NtStatus> {
+    let mine = sys::shm::reopen(file.as_fd()).map_err(|_| NtStatus::DEVICE_NOT_READY)?;
+    Ok((0..2 * MEMBER_CAP as u64).any(|b| sys::shm::ofd_locked_elsewhere(mine.as_fd(), LIVENESS + b).unwrap_or(true)))
+}
+
 fn io_status(e: io::Error) -> NtStatus {
     match e.raw_os_error() {
         Some(12) => NtStatus::NO_MEMORY,
@@ -328,21 +373,8 @@ impl Family {
     /// process id; `next_id` the next id its own allocator would give.
     pub fn create(pid: u32, next_id: u64) -> Result<Family, NtStatus> {
         let (fd, map) = SharedMap::create("minwine-family", SIZE).map_err(io_status)?;
-        map.u64_at(H_MAGIC).store(MAGIC, Ordering::Relaxed);
-        map.u32_at(H_VERSION).store(VERSION, Ordering::Relaxed);
-        map.u32_at(H_MEMBERS).store(MEMBER_CAP as u32, Ordering::Relaxed);
-        map.u32_at(H_OBJECTS).store(OBJECT_CAP as u32, Ordering::Relaxed);
-        map.u32_at(H_WAITERS).store(WAITER_CAP as u32, Ordering::Relaxed);
-        map.u32_at(H_NAMES).store(NAME_CAP as u32, Ordering::Relaxed);
-        map.u64_at(H_NEXT_ID).store(next_id, Ordering::Relaxed);
-        map.mutex_init(H_LOCK).map_err(io_status)?;
-        map.u64_at(H_TIMER_GEN).store(FIRST_TIMER_GEN, Ordering::Relaxed);
-        // The packet pool's free list: 1 -> 2 -> ... -> PACKET_CAP -> none.
-        for i in 0..PACKET_CAP {
-            let next = if i + 1 < PACKET_CAP { i as u32 + 2 } else { 0 };
-            map.u32_at(PACKETS + i * PACKET_SIZE + P_NEXT).store(next, Ordering::Relaxed);
-        }
-        map.u32_at(H_FREE_PACKET).store(1, Ordering::Relaxed);
+        init_layout(&map, next_id).map_err(io_status)?;
+        map.u64_at(H_MAGIC).store(MAGIC, Ordering::Release);
         let live = sys::shm::reopen(fd.as_fd()).map_err(io_status)?;
         let f =
             Family { fd, map, live, member: 0, reserved: Mutex::new(HashSet::new()), sections_dir: Default::default() };
@@ -353,6 +385,93 @@ impl Family {
         f.map.u32_at(m + M_PARENT).store(NO_MEMBER, Ordering::Relaxed);
         f.map.u32_at(m + M_STATE).store(LIVE, Ordering::Release);
         Ok(f)
+    }
+
+    /// Join the prefix object region (D426): the file `objects` in `run`
+    /// (the prefix's `run/`), made or initialised again if nobody uses it.
+    /// This process becomes a root member with no parent; the result holds
+    /// its process and main-thread ids from the region's allocator.
+    /// `sections` is `run/sections/`: emptied when this process initialises
+    /// the region, since then no file there is referenced.
+    /// `STATUS_DEVICE_NOT_READY` for a region of another layout in use, or a
+    /// file that cannot be made.
+    pub fn join_prefix(run: BorrowedFd<'_>, sections: Option<OwnedFd>) -> Result<(Family, u32, u32), NtStatus> {
+        use sys::fs::flags::{O_CLOEXEC, O_CREAT, O_RDWR};
+        let not_ready = |_| NtStatus::DEVICE_NOT_READY;
+        let fd = sys::fs::open_at(run, b"objects", O_RDWR | O_CREAT | O_CLOEXEC, 0o600).map_err(not_ready)?;
+        let file = std::fs::File::from(fd);
+        // One process initialises or checks at a time (the catalog's way,
+        // D294): an OFD lock on the init byte of a private description.
+        let guard = sys::shm::reopen(file.as_fd()).map_err(not_ready)?;
+        let start = std::time::Instant::now();
+        while !sys::shm::ofd_lock(guard.as_fd(), INIT_BYTE, true).map_err(not_ready)? {
+            if start.elapsed() > Duration::from_secs(10) {
+                return Err(NtStatus::DEVICE_NOT_READY);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let len = file.metadata().map_err(not_ready)?.len();
+        let current = (len == SIZE as u64).then(|| SharedMap::map(file.as_fd(), SIZE).ok()).flatten().filter(header_ok);
+        let (map, fresh) = match current {
+            Some(map) => (map, false),
+            None => {
+                // Empty, damaged or another layout: initialised again only if
+                // no member is alive (D421, D426).
+                if len != 0 && anyone_alive(&file)? {
+                    return Err(NtStatus::DEVICE_NOT_READY);
+                }
+                file.set_len(0).and_then(|()| file.set_len(SIZE as u64)).map_err(not_ready)?;
+                let map = SharedMap::map(file.as_fd(), SIZE).map_err(not_ready)?;
+                init_layout(&map, FIRST_ID).map_err(not_ready)?;
+                // The magic last: a reader that sees it sees a whole region.
+                map.u64_at(H_MAGIC).store(MAGIC, Ordering::Release);
+                (map, true)
+            }
+        };
+        let live = sys::shm::reopen(file.as_fd()).map_err(not_ready)?;
+        let mut f = Family {
+            fd: file.into(),
+            map,
+            live,
+            member: NO_MEMBER,
+            reserved: Mutex::new(HashSet::new()),
+            sections_dir: Default::default(),
+        };
+        if let Some(dir) = sections {
+            if fresh {
+                for name in sys::fs::list_dir(dir.as_fd()).unwrap_or_default() {
+                    let _ = sys::fs::unlink_in(dir.as_fd(), &name, false);
+                }
+            }
+            f.set_sections_dir(dir);
+        }
+        let (i, pid, tid) = {
+            let g = f.lock();
+            f.reap_dead(&g);
+            let i = (0..MEMBER_CAP as u32)
+                .find(|&i| f.get(f.member_off(i) + M_STATE) == FREE)
+                .ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
+            if !sys::shm::ofd_lock(f.live.as_fd(), LIVENESS + 2 * i as u64 + 1, true).map_err(io_status)? {
+                return Err(NtStatus::INSUFFICIENT_RESOURCES);
+            }
+            let next = f.w64(H_NEXT_ID).load(Ordering::Relaxed);
+            if next + 4 > LAST_ID {
+                return Err(NtStatus::INSUFFICIENT_RESOURCES);
+            }
+            f.w64(H_NEXT_ID).store(next + 8, Ordering::Relaxed);
+            let m = f.member_off(i);
+            f.put(m + M_PID, next as u32);
+            f.put(m + M_HOST_PID, sys::shm::host_pid());
+            f.put(m + M_PARENT, NO_MEMBER);
+            f.put(m + M_EXIT_CODE, 0);
+            f.put(m + M_EXIT_SET, 0);
+            f.w32(m + M_STATE).store(LIVE, Ordering::Release);
+            drop(g);
+            (i, next as u32, next as u32 + 4)
+        };
+        f.member = i;
+        let _ = sys::shm::ofd_lock(guard.as_fd(), INIT_BYTE, false);
+        Ok((f, pid, tid))
     }
 
     /// Map an arena a parent sent, as the member it reserved (`member`).

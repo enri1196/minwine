@@ -1364,8 +1364,11 @@ guests.
   quota, maximum instances `u32` (instances nonzero, D283); the asynchronous end's
   event (slot, generation, present flag) as for kind 1. A `\Device\NamedPipe\`
   handle does not transfer.
-- **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).** A
-  memfd (`MWFAMLY2`, layout version 2) mapped by every member: a robust
+- **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).**
+  Since D426 it is the prefix object region, `<prefix>/run/objects`
+  (`MWFAMLY2`, layout version 2), joined by every root process at startup
+  and passed to children as before. A private memfd arena remains only
+  for an NT layer that never joined a region. It holds a robust
   process-shared mutex, the id allocator (process and thread ids are never
   reused within a family), 1,024 members, 4,096 objects of 512 bytes (event,
   mutex, semaphore, timer and port state; reference, waiter and port-handle
@@ -1377,15 +1380,22 @@ guests.
   most recent remover first and counts the active threads of every member.
   Liveness is an OFD write lock per member on a byte past the end of the file.
   An exported object's engine object becomes a proxy; waits that involve one
-  take the arena lock, then the engine lock. A process without children has
-  no arena and its waits are unchanged.
+  take the arena lock, then the engine lock. An object never shared stays
+  local and its waits are unchanged.
+- **The prefix region's lifecycle (D426).** The first root of a fresh prefix
+  makes and initialises the file under an OFD lock on an init byte (magic
+  last, as the share catalog, D294); it gets process id 8 and thread id 12,
+  later roots the next free ids. A damaged file or another layout is made
+  again only when no member's liveness byte is held; otherwise the process
+  does not start (`STATUS_DEVICE_NOT_READY`). The initialiser empties
+  `run/sections/`.
 - **Namespace reach (D223, D273).** Named events, mutexes and semaphores of a
   family member are in the family catalog, and so are named pagefile
   sections (D421): a family `Section` object holds the file id, size and
   protection of its `run/sections/` file, which goes with the last
-  reference. Ports and timers stay in the creating process. Independent
-  root launches do not share names yet (D421 moves the region to the
-  prefix).
+  reference. Ports and timers stay in the creating process. Since D426
+  every process of the prefix is a member, so independent root launches
+  share these names too.
 
 ## M9 anonymous pipes (D282)
 

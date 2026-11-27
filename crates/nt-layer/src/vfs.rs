@@ -270,6 +270,8 @@ pub struct Vfs {
     pipes: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
     /// `<prefix>/run/sections/`, made on first use (D421).
     sections: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
+    /// `<prefix>/run/`, made on first use (D426).
+    run: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
 }
 
 #[derive(Debug)]
@@ -319,6 +321,7 @@ impl Vfs {
             names: Mutex::new(HashMap::new()),
             pipes: std::sync::OnceLock::new(),
             sections: std::sync::OnceLock::new(),
+            run: std::sync::OnceLock::new(),
         })
     }
 
@@ -405,14 +408,43 @@ impl Vfs {
         };
         self.sections
             .get_or_init(|| {
-                let parent = sys::fs::open_at(self.drive_c.as_fd(), b"..", O_PATH | O_DIRECTORY, 0).ok()?;
-                made(parent.as_fd(), b"run")?;
-                let run = sys::fs::open_at(parent.as_fd(), b"run", O_PATH | O_DIRECTORY, 0).ok()?;
-                made(run.as_fd(), b"sections")?;
-                sys::fs::open_at(run.as_fd(), b"sections", O_PATH | O_DIRECTORY, 0).ok()
+                let run = self.run_dir()?;
+                made(run, b"sections")?;
+                sys::fs::open_at(run, b"sections", O_PATH | O_DIRECTORY, 0).ok()
             })
             .as_ref()
             .map(|f| f.as_fd())
+    }
+
+    /// The prefix's runtime directory, `<prefix>/run/` (D426): the object
+    /// region and `sections/` live there. Made on first use; `None` if it
+    /// cannot be.
+    pub fn run_dir(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        use sys::fs::flags::{O_DIRECTORY, O_PATH};
+        self.run
+            .get_or_init(|| {
+                let parent = sys::fs::open_at(self.drive_c.as_fd(), b"..", O_PATH | O_DIRECTORY, 0).ok()?;
+                match sys::fs::mkdir_in(parent.as_fd(), b"run", 0o700) {
+                    Ok(()) => {}
+                    Err(e) if e.raw_os_error() == Some(sys::fs::EEXIST) => {}
+                    Err(_) => return None,
+                }
+                sys::fs::open_at(parent.as_fd(), b"run", O_PATH | O_DIRECTORY, 0).ok()
+            })
+            .as_ref()
+            .map(|f| f.as_fd())
+    }
+
+    /// Use `dir` as the runtime directory instead of `<prefix>/run/`
+    /// (tests). `false` once the directory is chosen.
+    pub fn set_run_dir(&self, dir: &Path) -> bool {
+        use sys::fs::flags::{O_DIRECTORY, O_PATH};
+        let Ok(fd) =
+            sys::fs::open_at(self.drive_c.as_fd(), dir.as_os_str().as_encoded_bytes(), O_PATH | O_DIRECTORY, 0)
+        else {
+            return false;
+        };
+        self.run.set(Some(fd)).is_ok()
     }
 
     /// The host name of `want` in `dir`: the exact name if it exists,

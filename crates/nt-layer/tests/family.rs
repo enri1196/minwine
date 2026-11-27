@@ -330,3 +330,48 @@ fn role_generation_3() {
     );
     std::fs::write(dir().join("g3-ok"), report).unwrap();
 }
+
+/// The prefix object region (D426): made by the first root, joined by the
+/// next, refused while in use with a damaged header, made again once nobody
+/// uses it; its initialiser empties `run/sections/`.
+#[test]
+fn the_prefix_region_is_made_joined_and_recovered_only_when_unused() {
+    use std::os::unix::fs::FileExt;
+    let dir = std::env::temp_dir().join(format!("minwine-region-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let sections = dir.join("sections");
+    std::fs::create_dir_all(&sections).unwrap();
+    let run = || OwnedFd::from(std::fs::File::open(&dir).unwrap());
+    let secs = || Some(OwnedFd::from(std::fs::File::open(&sections).unwrap()));
+    std::fs::write(sections.join("stale"), b"x").unwrap();
+
+    let (a, pid_a, tid_a) = Family::join_prefix(run().as_fd(), secs()).unwrap();
+    assert_eq!((pid_a, tid_a), (8, 12), "a fresh region starts at D40's ids");
+    assert!(!sections.join("stale").exists(), "the initialiser empties run/sections");
+    std::fs::write(sections.join("in-use"), b"x").unwrap();
+    let (b, pid_b, tid_b) = Family::join_prefix(run().as_fd(), secs()).unwrap();
+    assert_eq!((pid_b, tid_b), (16, 20), "the next root gets the next ids");
+    assert_ne!(a.member(), b.member());
+    assert!(sections.join("in-use").exists(), "joining an existing region removes nothing");
+
+    // A damaged header while members live: refused, never repaired.
+    let objects = std::fs::OpenOptions::new().read(true).write(true).open(dir.join("objects")).unwrap();
+    let mut version = [0u8; 4];
+    objects.read_exact_at(&mut version, 8).unwrap();
+    objects.write_all_at(&[0xFF; 4], 8).unwrap();
+    assert_eq!(Family::join_prefix(run().as_fd(), secs()).err(), Some(nt_types::NtStatus::DEVICE_NOT_READY));
+
+    // Nobody alive: made again, ids from the start, run/sections emptied.
+    drop((a, b));
+    let (c, pid_c, _) = Family::join_prefix(run().as_fd(), secs()).unwrap();
+    assert_eq!(pid_c, 8);
+    assert!(!sections.join("in-use").exists());
+    // Another layout of the right size, in use: refused too.
+    objects.write_all_at(&[0xFF; 4], 8).unwrap();
+    assert_eq!(Family::join_prefix(run().as_fd(), secs()).err(), Some(nt_types::NtStatus::DEVICE_NOT_READY));
+    objects.write_all_at(&version, 8).unwrap();
+    let (d, pid_d, _) = Family::join_prefix(run().as_fd(), secs()).unwrap();
+    assert_eq!(pid_d, 16, "the header is whole again: joined");
+    drop((c, d));
+    let _ = std::fs::remove_dir_all(&dir);
+}

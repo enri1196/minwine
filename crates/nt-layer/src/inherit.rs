@@ -257,6 +257,32 @@ impl NtLayer {
         Ok(fam)
     }
 
+    /// Join the prefix's object region (D426) as a root process: from now on
+    /// its names, sections and ids are the prefix's. The process and
+    /// main-thread ids become the region's. Called by the runtime before
+    /// any id is handed out; a process that has a family already (a child)
+    /// is left as it is.
+    pub fn join_prefix(&mut self) -> Result<(), NtStatus> {
+        if self.engine.family().is_some() {
+            return Ok(());
+        }
+        let run = self.vfs.run_dir().ok_or(NtStatus::DEVICE_NOT_READY)?;
+        let sections = self.vfs.sections_dir().and_then(|d| d.try_clone_to_owned().ok());
+        let (fam, pid, tid) = Family::join_prefix(run, sections)?;
+        let fam = Arc::new(fam);
+        self.process_id = pid as u64;
+        self.main_thread_id = tid as u64;
+        self.threads = crate::threads::Threads::new(
+            &self.engine,
+            tid,
+            crate::threads::process_affinity(self.system.number_of_processors),
+        );
+        self.engine.set_family(fam.clone()).map_err(|_| NtStatus::INTERNAL_ERROR)?;
+        self.client_ids.family = Some(fam.clone());
+        crate::waits::promote_names(self, &fam)?;
+        Ok(())
+    }
+
     /// Give `fam` this process's `run/sections/` directory (D421), if the
     /// prefix has one.
     fn give_sections_dir(&self, fam: &Family) {

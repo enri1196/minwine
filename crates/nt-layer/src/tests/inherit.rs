@@ -194,8 +194,11 @@ fn inherited_handles_keep_their_values_access_flags_and_objects() {
     assert_eq!((cs.core.size, cs.core.protection, cs.core.file), (0x2000, PAGE_READWRITE, false));
 }
 
+/// NT layers that never joined a prefix region (unit tests, embeddings
+/// without a prefix) keep separate namespaces (D223, D273); real roots join
+/// the region (D426, the next test).
 #[test]
-fn a_name_in_one_family_is_not_found_by_an_independent_root() {
+fn a_name_in_one_family_is_not_found_by_a_root_outside_the_region() {
     let mut p = T::new("inherit-root-a");
     let e = p.inh_event(Some(r"\BaseNamedObjects\only-in-a"));
     p.inheritable(e);
@@ -209,7 +212,7 @@ fn a_name_in_one_family_is_not_found_by_an_independent_root() {
     let mut other = T::new("inherit-root-b");
     let oa = other.oa_named(Some(r"\BaseNamedObjects\only-in-a"));
     let (st, _) = other.out_handle(RawCall::new(Sysno::NtOpenEvent, &[OUT, event::ALL_ACCESS as u64, oa]));
-    assert_eq!(st, NtStatus::OBJECT_NAME_NOT_FOUND, "independent roots are separate namespaces (D223, D273)");
+    assert_eq!(st, NtStatus::OBJECT_NAME_NOT_FOUND, "no region joined: separate namespaces (D273, D426)");
 }
 
 #[test]
@@ -542,4 +545,66 @@ fn standard_handles_duplicate_into_the_child_and_values_may_dangle() {
     // One object: the child's write shows through the parent's handle.
     assert_eq!(c.write(Handle(4), b"dup", Some(0)), NtStatus::SUCCESS);
     assert_eq!(p.read(f, 16, Some(0)), (NtStatus::SUCCESS, b"dup".to_vec()));
+}
+
+/// A root that joined the prefix region in `run` (D426), with its sections
+/// in `run/sections/` as in a real prefix.
+fn root_in(run: &std::path::Path, name: &str) -> T {
+    let dirs = Dirs::new(name);
+    let vfs = Vfs::new(&Roots { drive_c: &dirs.base, system32: Some(&dirs.path("system32")), work: None }).unwrap();
+    std::fs::create_dir_all(dirs.path(".pipes")).unwrap();
+    assert!(vfs.set_pipe_root(&dirs.path(".pipes")));
+    assert!(vfs.set_run_dir(run));
+    let streams = Streams::new(Box::new(&b""[..]), Box::new(Capture::default()), Box::new(Capture::default()));
+    let m = VecMemory::new();
+    m.map(BUF, 0x1_0000).map(IOSB, 16).map(OUT, 16).map(OA, 0x100).map(NAME, 0x1000);
+    let mut t =
+        T { b: NtLayer::new(streams, vfs, SYSTEM), m, out: Capture::default(), err: Capture::default(), _dirs: dirs };
+    t.b.join_prefix().unwrap();
+    t
+}
+
+#[test]
+fn roots_that_join_the_prefix_region_share_names_sections_and_ids() {
+    let run = std::env::temp_dir().join(format!("minwine-region-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&run);
+    std::fs::create_dir_all(&run).unwrap();
+    let mut a = root_in(&run, "region-a");
+    let mut b = root_in(&run, "region-b");
+    // Ids from the region: the first root gets D40's, the second the next.
+    assert_eq!((a.b.process_id(), a.b.main_thread_id), (8, 12));
+    assert_eq!((b.b.process_id(), b.b.main_thread_id), (16, 20));
+    assert!(run.join("objects").is_file());
+    let b_ctx = CallCtx { pid: 16, tid: 20 };
+    // A named event made by one root is opened by the other (D421).
+    let e = a.inh_event(Some(r"\BaseNamedObjects\in-the-prefix"));
+    let oa = b.oa_named(Some(r"\BaseNamedObjects\in-the-prefix"));
+    b.m.write_u64(OUT, 0).unwrap();
+    let st = b.call_as(&b_ctx, RawCall::new(Sysno::NtOpenEvent, &[OUT, event::ALL_ACCESS as u64, oa]));
+    assert_eq!(st, NtStatus::SUCCESS, "found from another root");
+    let be = Handle(b.m.read_u64(OUT).unwrap());
+    assert_eq!(b.call_as(&b_ctx, RawCall::new(Sysno::NtSetEvent, &[be.0, 0])), NtStatus::SUCCESS);
+    assert_eq!(a.inh_poll(e), NtStatus::SUCCESS, "the other root's set is seen");
+    // A named section too.
+    a.m.write_u64(BUF + 0xA000, 0x2000).unwrap();
+    let oa = a.oa_named(Some(r"\BaseNamedObjects\prefix-section"));
+    let (st, _sec) = a.out_handle(RawCall::new(
+        Sysno::NtCreateSection,
+        &[OUT, s::ALL_ACCESS as u64, oa, BUF + 0xA000, PAGE_READWRITE as u64, sec::COMMIT as u64, 0],
+    ));
+    assert_eq!(st, NtStatus::SUCCESS);
+    let oa = b.oa_named(Some(r"\BaseNamedObjects\prefix-section"));
+    b.m.write_u64(OUT, 0).unwrap();
+    let st = b.call_as(&b_ctx, RawCall::new(Sysno::NtOpenSection, &[OUT, s::MAP_READ as u64, oa]));
+    assert_eq!(st, NtStatus::SUCCESS, "a section of another root");
+    // And the other root's process, by id (D423).
+    a.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
+    a.m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
+    a.m.write_u32(OA + oa::ATTRIBUTES as u64, 0).unwrap();
+    a.m.write_u64(BUF + 0xC000, 16).unwrap();
+    a.m.write_u64(BUF + 0xC008, 0).unwrap();
+    let (st, _) = a.out_handle(RawCall::new(Sysno::NtOpenProcess, &[OUT, 0x0010_1000, OA, BUF + 0xC000]));
+    assert_eq!(st, NtStatus::SUCCESS, "OpenProcess on another root");
+    drop((a, b));
+    let _ = std::fs::remove_dir_all(&run);
 }

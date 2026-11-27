@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-414 entries: 403 active, 11 superseded.
+415 entries: 404 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -64,7 +64,7 @@ is in `claude.md`, section "Decisions".
 | D37 | Process environment details (M2) | active | M2 | — | — | [D37-process-environment-details-m2.md](D37-process-environment-details-m2.md) |
 | D38 | Fault-handling stopgap (M2, until M7) | superseded | M2 | — | D76 | [D38-fault-handling-stopgap-m2-until-m7.md](archive/D38-fault-handling-stopgap-m2-until-m7.md) |
 | D39 | The gate (M3) | active | M3 | — | — | [D39-the-gate-m3.md](D39-the-gate-m3.md) |
-| D40 | Client ids and process setup in the broker (M3) | active | M3 | — | — | [D40-client-ids-and-process-setup-in-the-broker-m3.md](D40-client-ids-and-process-setup-in-the-broker-m3.md) |
+| D40 | Client ids and process setup in the broker (M3) | active | M3 | D426 | — | [D40-client-ids-and-process-setup-in-the-broker-m3.md](D40-client-ids-and-process-setup-in-the-broker-m3.md) |
 | D41 | The oracle runs programs with minwine's environment (M3) | active | M3 | — | — | [D41-the-oracle-runs-programs-with-minwines-environment-m3.md](D41-the-oracle-runs-programs-with-minwines-environment-m3.md) |
 | D42 | The virtual-memory calls (M3) | active | M3 | — | — | [D42-the-virtual-memory-calls-m3.md](D42-the-virtual-memory-calls-m3.md) |
 | D43 | Phase-1 guest memory follows the VA manager (M3) | active | M3 | — | — | [D43-phase-1-guest-memory-follows-the-va-manager-m3.md](D43-phase-1-guest-memory-follows-the-va-manager-m3.md) |
@@ -296,8 +296,8 @@ is in `claude.md`, section "Decisions".
 | D269 | M9 Task 12: native evidence: an associated file refuses an APC routine, and a synchronous file refuses a port (amends D267) | active | M9 | — | — | [D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md](D269-m9-task-12-native-evidence-an-associated-file-refuses-an-apc-routine-and-a-synchronous-file-refuses-a-port-amends-d267.md) |
 | D270 | M9 Task 12: the remaining limitations are closed as bounded or not needed; SuspendThread's effect on the active count is observed natively | active | M9 | — | — | [D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md](D270-m9-task-12-limitations-closed-as-bounded-or-not-needed-and-a-native-suspend-check.md) |
 | D271 | M9 Task 13: the application-child bootstrap protocol and the handle transfer ABI | active | M9 | D274, D275, D276, D282, D328 | — | [D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md](D271-m9-task-13-child-bootstrap-protocol-and-the-handle-transfer-abi.md) |
-| D272 | M9 Task 13: the family arena: shared sync objects, mixed waits, owner death and process/thread ids | active | M9 | D276, D421 | — | [D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md](D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md) |
-| D273 | M9 Task 13: the namespace reach of a process family, descriptor custody, and independent roots | active | M9 | D276, D284, D421 | — | [D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md](D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md) |
+| D272 | M9 Task 13: the family arena: shared sync objects, mixed waits, owner death and process/thread ids | active | M9 | D276, D421, D426 | — | [D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md](D272-m9-task-13-the-family-arena-shared-sync-objects-mixed-waits-owner-death-and-ids.md) |
+| D273 | M9 Task 13: the namespace reach of a process family, descriptor custody, and independent roots | active | M9 | D276, D284, D421, D426 | — | [D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md](D273-m9-task-13-namespace-reach-of-a-process-family-descriptor-custody-and-independent-roots.md) |
 | D274 | M9 Task 13: bootstrap details settled in implementation (amends D271) | active | M9 | — | — | [D274-m9-task-13-bootstrap-details-settled-in-implementation-amends-d271.md](D274-m9-task-13-bootstrap-details-settled-in-implementation-amends-d271.md) |
 | D275 | M9 Task 13: native evidence: inheritable completion ports and waitable timers reach the child (amends D271) | active | M9 | D276 | — | [D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md](D275-m9-task-13-native-evidence-inheritable-ports-and-timers-reach-the-child-amends-d271.md) |
 | D276 | M9 Task 13: the user's decisions on the four Task 13 choices | active | M9 | — | — | [D276-m9-task-13-the-users-decisions-on-the-task-13-choices.md](D276-m9-task-13-the-users-decisions-on-the-task-13-choices.md) |
@@ -439,5 +439,6 @@ is in `claude.md`, section "Decisions".
 | D423 | OpenProcess for every family member, and member exit codes | active | M9 | D424 | — | [D423-openprocess-for-every-family-member-and-member-exit-codes.md](D423-openprocess-for-every-family-member-and-member-exit-codes.md) |
 | D424 | Family sections as arena objects, and the arena version in D421 and D423 | active | M9 | — | — | [D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md](D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md) |
 | D425 | Win32 named-object names are case-sensitive | active | M9 | — | — | [D425-win32-named-object-names-are-case-sensitive.md](D425-win32-named-object-names-are-case-sensitive.md) |
+| D426 | The prefix object region: joining, ids and recovery | active | M10 | — | — | [D426-the-prefix-object-region-joining-ids-and-recovery.md](D426-the-prefix-object-region-joining-ids-and-recovery.md) |
 
 <!-- index:end -->
