@@ -3423,3 +3423,161 @@ joystick that is not a gamepad (in connection order):
   (DIERR_INPUTLOST), empties their buffers, leaves EnumDevices, answers
   DI_NOTATTACHED to GetDeviceStatus, and makes Acquire DIERR_UNPLUGGED and
   CreateDevice DIERR_DEVICENOTREG until it comes back.
+
+## M9 audio service (D467 to D469, D472 to D475)
+
+M9 Task 31 appends window-bridge operation **114 `AUDIO`**
+(`nt_types::window::AUDIO`, `LAST` is now 114), `[selector, ...]`, the
+ledger's private `audio-service-bridge`. It is the guest audio DLLs'
+(Tasks 32 to 34), handled before the bridge gives the calling thread a
+message queue, like `GAMEPAD` and `DINPUT`. No syscall number and no
+Windows export are added.
+
+**Answers** (D475). The value's low 32 bits are an NTSTATUS; some selectors
+put a count or a flag in the high 32 bits. The bridge's Win32 error is
+always 0: every refusal is an NTSTATUS, an unknown selector
+`STATUS_NOT_IMPLEMENTED`. Bad scalar arguments (a direction other than 0
+or 1, unknown WRITE flags, a value wider than its field) answer
+`STATUS_INVALID_PARAMETER` before anything is touched. Every guest range
+is read or written through the guarded copy, once; a failed copy answers
+`STATUS_ACCESS_VIOLATION`.
+
+| refusal | NTSTATUS |
+|---|---|
+| no such stream, a stale id | `STATUS_INVALID_HANDLE` (0xC0000008) |
+| 64 streams open, or the relay could not be armed | `STATUS_INSUFFICIENT_RESOURCES` (0xC000009A) |
+| a data call of the other direction | `STATUS_INVALID_DEVICE_REQUEST` (0xC0000010) |
+| the stream's fixed endpoint went | `STATUS_DEVICE_REMOVED` (0xC00002B6) |
+| RESET while running | `STATUS_INVALID_DEVICE_STATE` (0xC0000184) |
+| no such active endpoint, no default, or no audio part | `STATUS_NO_SUCH_DEVICE` (0xC000000E) |
+| a refused format | `STATUS_NOT_SUPPORTED` (0xC00000BB), the reason in the high half |
+| a capacity out of range | `STATUS_INVALID_BUFFER_SIZE` (0xC0000206) |
+| a write larger than the free space | `STATUS_BUFFER_TOO_SMALL` (0xC0000023), the padding in the high half |
+| a bad gain or factors | `STATUS_INVALID_PARAMETER` (0xC000000D) |
+| no memory for the staging buffer | `STATUS_NO_MEMORY` (0xC0000017) |
+| SDL refused (logged `audio: SDL: <error>`) | `STATUS_IO_DEVICE_ERROR` (0xC0000185) |
+| START: the audio part could not start | `STATUS_DEVICE_NOT_CONNECTED` (0xC000009D) |
+
+An event handle that is not an event with EVENT_MODIFY_STATE answers as
+`NtSetEvent` would (`STATUS_INVALID_HANDLE`, `STATUS_OBJECT_TYPE_MISMATCH`,
+`STATUS_ACCESS_DENIED`). The operation keeps the event *object*, so closing
+the handle does not stop the signals.
+
+**Start.** The first START, ENDPOINTS, NOTIFICATIONS, NOTIFY, FORMAT or
+OPEN of the process starts the platform's audio part (`Audio(Start)` with
+the guest executable's base name as the stream name, D467). Without a
+platform service or PipeWire, the runtime logs `restriction
+audio-unavailable: <error>` once; START then answers
+`STATUS_DEVICE_NOT_CONNECTED`, ENDPOINTS an empty table at generation 0,
+FORMAT and OPEN `STATUS_NO_SUCH_DEVICE`. The stream selectors never start
+it.
+
+**Arguments.** `direction` is 0 for playback (eRender) and 1 for capture
+(eCapture). `guid*` points at a 16-byte Windows `GUID` (an endpoint's, from
+ENDPOINTS), or is 0 for the default endpoint of the direction (a
+*following* stream, D468). A format is six slots, normalised by the DLL
+from WAVEFORMATEX or WAVEFORMATEXTENSIBLE: `tag` (1 `WAVE_FORMAT_PCM`, 3
+`WAVE_FORMAT_IEEE_FLOAT`; any other tag is refused as an encoding),
+`bits` (`wBitsPerSample`), `valid` (`wValidBitsPerSample`, or `bits`),
+`channels`, `rate` and `mask` (`dwChannelMask`, or `NO_MASK` = 1 << 32 for
+a plain WAVEFORMATEX). D468 and D474 give the accepted set. An `id` is a
+stream id from OPEN: the slot (0 to 63) in bits 0 to 7, the slot's
+generation from 1 above it; never 0.
+
+| selector | arguments | answer |
+|---:|---|---|
+| 0 `START` | — | success, or `STATUS_DEVICE_NOT_CONNECTED` |
+| 1 `ENDPOINTS` | out*, first, count | the header, then the records from index `first`, at most `count` and at most 64; high half: records written |
+| 2 `NOTIFICATIONS` | out*, count | at most `count` (at most 64) notification records, oldest first; high half: bits 32 to 62 the records written, bit 63 `LOST` |
+| 3 `NOTIFY` | event handle | the event set when a notification is queued; 0 clears |
+| 4 `FORMAT` | direction, guid*, tag, bits, valid, channels, rate, mask | success when the endpoint is active (or a default exists) and the format is accepted; else `STATUS_NO_SUCH_DEVICE` or `STATUS_NOT_SUPPORTED` with the reason. It never names a closest format |
+| 5 `OPEN` | direction, guid*, tag, bits, valid, channels, rate, mask, capacity, event handle, out* | opens a stream (paused) and arms its relay; `out` receives the open record. `capacity` 0 asks for the minimum |
+| 6 `CLOSE` | id | the relay ends, then the stream closes |
+| 7 `START_STREAM` | id | high half 1 when it was stopped (0: already running) |
+| 8 `STOP_STREAM` | id | high half 1 when it was running (0: already stopped); queued data kept |
+| 9 `RESET` | id | only when stopped: queue cleared, counts zeroed, a new epoch |
+| 10 `WRITE` | id, data*, frames, flags | queues `frames` of the stream's format from `data`, whole, or refuses them whole (`STATUS_BUFFER_TOO_SMALL`, an overflow counted). Flag `SILENT` (1): silence, `data` not read |
+| 11 `READ` | id, out*, max frames | at most `max frames` (and the capacity) to `out`; high half: bits 32 to 62 the frames, bit 63 `DISCONTINUITY` (data was discarded before them). `out` 0 is refused before anything is taken; a copy that fails loses those frames and the next read reports the discontinuity |
+| 12 `STATUS` | id, out* | the status record; allowed in every state |
+| 13 `GAIN` | id, gain, factors*, count | `gain`: an f32's bits (SDL's scalar stream gain); `count` f32 factors, one per channel (at most 8), applied by the copy, or 0 for none |
+
+FORMAT's and OPEN's reasons (`audio::REASON_*`): 1 the encoding, 2 the
+channels, 3 the rate, 4 a mask with fewer speakers than channels, 5 a
+speaker SDL's layout lacks, 6 two speakers in one place.
+
+**Records** (little-endian; offsets in bytes).
+
+ENDPOINTS' header (16 bytes): u64 generation at 0, u32 total endpoints at
+8, u32 records written at 12. An endpoint record (560 bytes):
+
+| offset | field |
+|---:|---|
+| 0 | GUID (16 bytes, Windows layout) |
+| 16 | u32 direction |
+| 20 | u32 state: 0 active, 1 absent (kept so a GUID keeps resolving) |
+| 24 | u32 1 for the direction's default |
+| 28 | u32 the name's full length in UTF-16 units |
+| 32 | SDL's device format, labelled SDL's choice (D467): u32 `SDL_AudioFormat`, u32 channels, u32 rate, u32 buffer frames |
+| 48 | the name: 256 UTF-16 units, NUL-terminated; longer names are cut at 255 units, never inside a surrogate pair |
+
+A notification record (48 bytes): u64 generation at 0 (the table's
+generation the change made), u32 direction at 8, u32 kind at 12 (1 added,
+2 removed, 3 default changed, 4 format changed), the GUID at 16 (all zero
+for "no default"), and for a format change SDL's device format at 32 (as
+in the endpoint record). The process keeps at most 64; on overflow the
+oldest go and `LOST` is reported once (re-list). A record leaves the
+queue only after it was copied.
+
+OPEN's record (24 bytes): u64 stream id at 0, u32 capacity at 8 (the
+frames granted: at least one SDL device buffer at the stream's rate,
+D474), u32 minimum at 12 and u32 maximum at 16, written only with
+`STATUS_INVALID_BUFFER_SIZE` (then the id is 0, the capacity is the one
+asked for, and the minimum is 0 when the request exceeded two seconds
+before a device was opened), u32 0 at 20. When the record cannot be
+written the stream is closed again before the answer.
+
+STATUS's record (136 bytes; frames are the stream's own):
+
+| offset | field |
+|---:|---|
+| 0 | u32 direction |
+| 4 | u32 state: 0 stopped, 1 running, 2 invalidated |
+| 8 | u64 epoch (0, then one more per RESET) |
+| 16 | u32 capacity |
+| 20 | u32 padding: playback, written and not yet taken by SDL; capture, ready to read |
+| 24 | u64 written (playback) |
+| 32 | u64 consumed (playback): the position, frames SDL took; not frames played |
+| 40 | u64 delivered (capture) |
+| 48 | u64 captured (capture), discarded frames included |
+| 56 | u32 SDL's device buffer frames (no latency) |
+| 60 | u32 flags: bit 0, the device format below is known |
+| 64 | SDL's device format: u32 `SDL_AudioFormat`, u32 channels, u32 rate, u32 buffer frames |
+| 80 | u64 the latest callback's time, performance-counter units (0 before the first) |
+| 88 | u64 this query's time, performance-counter units |
+| 96 | u64 underflows (exact) |
+| 104 | u64 silent frames (an upper bound) |
+| 112 | u64 overflows |
+| 120 | u64 discontinuities |
+| 128 | u64 reroutes |
+
+The times are `NtQueryPerformanceCounter`'s counter (10 MHz from process
+start, D53, D109): a `CLOCK_MONOTONIC` time `t` is the counter now minus
+`(monotonic now - t) / 100`, read together. Underflows, silent frames,
+overflows, discontinuities and reroutes count over the stream's life;
+the rest is zeroed by RESET (D474).
+
+**Notifications and the relay** (D469, D475). Each stream's SDL callback
+writes its eventfd. At OPEN the runtime arms a background watch of the io
+reactor (D298) on it; if it cannot, OPEN is undone and answers
+`STATUS_INSUFFICIENT_RESOURCES`. On each wake, on the reactor thread with
+no SDL lock, the wake handler drains the eventfd, trims capture past its
+capacity (a discontinuity), flushes a running playback stream that ran dry
+(D473), and the relay sets the stream's event when a callback ran since
+the last wake or the stream was found invalidated. After every pump that
+queued records, the audio waker (on the original main thread, no lock
+held) applies the stream records (device loss invalidates a fixed stream,
+a default or format change reroutes a following one) and sets the event
+of each stream they changed, then the NOTIFY event when a notification
+waits. CLOSE ends the watch; at the process's end `stop_platform` ends
+every watch and closes every stream before the platform stops. A process
+holds at most 64 streams, so at most 64 eventfds and watches.

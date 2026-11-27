@@ -156,6 +156,19 @@ impl TimeBase {
         self.mapped(tsc.map.get().copied().flatten())
     }
 
+    /// The performance counter's value (the interrupt time) at
+    /// `CLOCK_MONOTONIC` time `ns` (`sys::timer::monotonic_ns`'s clock): the
+    /// counter now, moved by the distance from now, both read together
+    /// (D475: the audio service's callback and query times).
+    pub fn qpc_at_monotonic_ns(&self, ns: u64) -> u64 {
+        let now_ns = sys::timer::monotonic_ns();
+        let qpc = self.interrupt_time();
+        match now_ns.checked_sub(ns) {
+            Some(ago) => qpc.saturating_sub(ago / 100),
+            None => qpc.saturating_add((ns - now_ns) / 100),
+        }
+    }
+
     /// The counter by the TSC mapping, or by `CLOCK_MONOTONIC` without one.
     fn mapped(&self, map: Option<(u64, i64)>) -> u64 {
         match map {
@@ -341,6 +354,26 @@ mod tests {
         let a = t.interrupt_time();
         std::thread::sleep(Duration::from_millis(2));
         assert!(t.interrupt_time() >= a + 20_000, "100 ns units");
+    }
+
+    /// D475: a monotonic time as the performance counter's value then.
+    #[test]
+    fn monotonic_times_become_counter_values() {
+        for t in [TimeBase::with_tsc(false), TimeBase::new()] {
+            // The counter starts at the time base's start.
+            std::thread::sleep(Duration::from_millis(20));
+            let before = t.interrupt_time();
+            let ns = sys::timer::monotonic_ns();
+            let after = t.interrupt_time();
+            let q = t.qpc_at_monotonic_ns(ns);
+            // Within the two reads, give or take the TSC mapping's error and
+            // a preemption between a call's two reads.
+            assert!(q + 5_000 >= before && q <= after + 5_000, "{before} <= {q} <= {after}");
+            // 10 ms earlier is 100000 counts earlier.
+            let earlier = t.qpc_at_monotonic_ns(ns - 10_000_000);
+            assert!(q.abs_diff(earlier + 100_000) < 5_000, "{q} vs {earlier}");
+            assert_eq!(t.qpc_at_monotonic_ns(0), 0, "before process start saturates");
+        }
     }
 
     #[test]

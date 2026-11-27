@@ -1406,6 +1406,10 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = self.dinput_call(operation, a) {
             return r.map_err(Error::Win);
         }
+        // Nor do the audio DLLs' (D469).
+        if let Some(r) = self.audio_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         let ctx = self.window_ctx();
         // A thread's first user32 call gives it its queue, as Windows makes a
         // thread a GUI thread at its first win32k call (run r2,

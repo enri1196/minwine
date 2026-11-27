@@ -292,7 +292,11 @@ pub const GAMEPAD: u32 = 112;
 /// Task 30, D460 to D463). dinput8's and dinput's, not user32's: it gives
 /// the thread no message queue.
 pub const DINPUT: u32 = 113;
-pub const LAST: u32 = DINPUT;
+/// `[selector, ...]`: the SDL audio service ([`audio`] selectors, M9
+/// Task 31, D469, D475; the private `audio-service-bridge`). The audio
+/// DLLs', not user32's: it gives the thread no message queue.
+pub const AUDIO: u32 = 114;
+pub const LAST: u32 = AUDIO;
 
 /// A RELATION CHILD_FROM_POINT flag of user32's own, above the u32 CWP_*
 /// flags: the mouse hit test, which window regions and layered windows'
@@ -555,6 +559,116 @@ pub mod dinput {
     /// `[id]`: SendDeviceData's answer (its count is set to 0 when the
     /// answer is E_NOTIMPL).
     pub const SEND: u64 = 19;
+}
+
+/// [`AUDIO`] selectors (M9 Task 31, D469, D475; `docs/abi.md` "M9 audio
+/// service"). The value's low 32 bits are the NTSTATUS; some selectors put
+/// a count or a flag in the high 32 bits. The bridge's Win32 error is
+/// always 0. `id` is a stream id from [`audio::OPEN`]; `direction` is 0
+/// for playback (eRender) and 1 for capture (eCapture). Records are
+/// little-endian, at the offsets below; every guest range is reached
+/// through the guarded copy (`STATUS_ACCESS_VIOLATION` when it fails).
+pub mod audio {
+    /// `[]`: start the audio part (idempotent); `STATUS_DEVICE_NOT_CONNECTED`
+    /// when it could not start.
+    pub const START: u64 = 0;
+    /// `[out*, first, count]`: the endpoint table: an [`ENDPOINTS_HEADER`]
+    /// header, then the records from index `first`, at most `count` (and
+    /// at most [`MAX_RECORDS`]), [`ENDPOINT_SIZE`] bytes each. High half:
+    /// the records written.
+    pub const ENDPOINTS: u64 = 1;
+    /// `[out*, count]`: drain at most `count` (at most [`MAX_RECORDS`])
+    /// endpoint notifications, [`NOTIFICATION_SIZE`] bytes each. High half:
+    /// the records written, with [`LOST`] when some were dropped.
+    pub const NOTIFICATIONS: u64 = 2;
+    /// `[event handle]`: the event signalled when a notification is
+    /// queued; 0 clears it.
+    pub const NOTIFY: u64 = 3;
+    /// `[direction, guid*, tag, bits, valid bits, channels, rate, mask]`:
+    /// is the format accepted on the endpoint (`guid*` 0: the default)?
+    /// `STATUS_NOT_SUPPORTED` with a `REASON_*` in the high half if not.
+    pub const FORMAT: u64 = 4;
+    /// `[direction, guid*, tag, bits, valid bits, channels, rate, mask,
+    /// capacity, event handle, out*]`: open a stream; `out` receives the
+    /// [`OPEN_SIZE`]-byte record.
+    pub const OPEN: u64 = 5;
+    /// `[id]`.
+    pub const CLOSE: u64 = 6;
+    /// `[id]`: high half 1 when it was stopped.
+    pub const START_STREAM: u64 = 7;
+    /// `[id]`: high half 1 when it was running.
+    pub const STOP_STREAM: u64 = 8;
+    /// `[id]`: only when stopped.
+    pub const RESET: u64 = 9;
+    /// `[id, data*, frames, flags]`: queue `frames` whole or refuse them
+    /// (`STATUS_BUFFER_TOO_SMALL`, the padding in the high half).
+    pub const WRITE: u64 = 10;
+    /// `[id, out*, max frames]`: high half: the frames read, with
+    /// [`DISCONTINUITY`].
+    pub const READ: u64 = 11;
+    /// `[id, out*]`: the [`STATUS_SIZE`]-byte record.
+    pub const STATUS: u64 = 12;
+    /// `[id, gain, factors*, count]`: `gain` an f32's bits; `count` f32
+    /// factors, one per channel, or 0 for none.
+    pub const GAIN: u64 = 13;
+
+    /// FORMAT's and OPEN's `tag`: `WAVE_FORMAT_PCM`.
+    pub const TAG_PCM: u64 = 1;
+    /// FORMAT's and OPEN's `tag`: `WAVE_FORMAT_IEEE_FLOAT`.
+    pub const TAG_FLOAT: u64 = 3;
+    /// FORMAT's and OPEN's `mask` for a format without one (a plain
+    /// WAVEFORMATEX); otherwise the u32 `dwChannelMask`.
+    pub const NO_MASK: u64 = 1 << 32;
+    /// WRITE's flag: put silence, read nothing (`AUDCLNT_BUFFERFLAGS_SILENT`).
+    pub const SILENT: u64 = 1;
+    /// In READ's answer: data was discarded before these frames.
+    pub const DISCONTINUITY: u64 = 1 << 63;
+    /// In NOTIFICATIONS' answer: notifications were dropped; re-list.
+    pub const LOST: u64 = 1 << 63;
+    /// The count in READ's and NOTIFICATIONS' high half (bits 32 to 62).
+    pub const COUNT_MASK: u64 = 0x7FFF_FFFF << 32;
+
+    /// FORMAT's reasons: not one of the accepted encodings.
+    pub const REASON_ENCODING: u32 = 1;
+    pub const REASON_CHANNELS: u32 = 2;
+    pub const REASON_RATE: u32 = 3;
+    /// The mask names fewer speakers than there are channels.
+    pub const REASON_MASK_TOO_FEW: u32 = 4;
+    /// A speaker SDL's layout for the channel count lacks.
+    pub const REASON_SPEAKER: u32 = 5;
+    /// Two of the mask's speakers take one place in SDL's layout.
+    pub const REASON_SAME_PLACE: u32 = 6;
+
+    /// The most records ENDPOINTS and NOTIFICATIONS copy in one call.
+    pub const MAX_RECORDS: usize = 64;
+    /// The most factors GAIN takes (SDL's layouts end at 7.1).
+    pub const MAX_FACTORS: usize = 8;
+
+    /// ENDPOINTS' header: u64 generation, u32 total, u32 written.
+    pub const ENDPOINTS_HEADER: usize = 16;
+    /// An endpoint record: GUID (16), u32 direction, u32 state (0 active,
+    /// 1 absent), u32 default, u32 name length in UTF-16 units, SDL's
+    /// device format (u32 SDL_AudioFormat, channels, rate, buffer frames),
+    /// then the name: [`NAME_UNITS`] UTF-16 units, NUL-terminated.
+    pub const ENDPOINT_SIZE: usize = 560;
+    pub const ENDPOINT_NAME: usize = 48;
+    /// The name's units in a record, its NUL included.
+    pub const NAME_UNITS: usize = 256;
+    /// A notification record: u64 generation, u32 direction, u32 kind
+    /// (`KIND_*`), GUID (16; zero for no default), then for a format
+    /// change SDL's device format (u32 SDL_AudioFormat, channels, rate,
+    /// buffer frames).
+    pub const NOTIFICATION_SIZE: usize = 48;
+    pub const KIND_ADDED: u32 = 1;
+    pub const KIND_REMOVED: u32 = 2;
+    pub const KIND_DEFAULT_CHANGED: u32 = 3;
+    pub const KIND_FORMAT_CHANGED: u32 = 4;
+    /// OPEN's record: u64 stream id, u32 capacity granted (or asked, when
+    /// refused), u32 minimum, u32 maximum (written when the capacity is
+    /// refused), u32 0.
+    pub const OPEN_SIZE: usize = 24;
+    /// STATUS's record (see `docs/abi.md` for the offsets).
+    pub const STATUS_SIZE: usize = 136;
 }
 
 /// [`POWER`] selectors (D436).

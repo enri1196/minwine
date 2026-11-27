@@ -360,6 +360,11 @@ impl Shared {
         Drained { lost: std::mem::take(&mut self.lost), notifications: self.queue.drain(..).collect() }
     }
 
+    /// A notification or a `lost` flag waits for the next drain.
+    pub(crate) fn notifications_pending(&self) -> bool {
+        self.lost || !self.queue.is_empty()
+    }
+
     /// The stream records since the last drain, and whether some were
     /// dropped (then every stream's device should be checked).
     pub(crate) fn drain_streams(&mut self) -> (bool, Vec<StreamEvent>) {

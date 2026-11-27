@@ -160,6 +160,12 @@ pub struct Runtime<H: Host> {
     /// A foreground DirectInput device is acquired: each window call is
     /// followed by a focus check (M9 Task 30, D463).
     pub(crate) dinput_watch: AtomicBool,
+    /// The audio service's process state (M9 Task 31, D469, D475): made
+    /// at the first AUDIO call.
+    pub(crate) audio: OnceLock<Arc<crate::audio::AudioState>>,
+    /// The platform's audio part was asked for at the first call that
+    /// needs it: whether it runs.
+    pub(crate) audio_start: OnceLock<bool>,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -263,6 +269,8 @@ impl<H: Host> Runtime<H> {
             gamepads: Arc::default(),
             gamepad_start: OnceLock::new(),
             dinput_watch: AtomicBool::new(false),
+            audio: OnceLock::new(),
+            audio_start: OnceLock::new(),
         }
     }
 
@@ -391,6 +399,9 @@ impl<H: Host> Runtime<H> {
         self.stop_gamepads();
         // DirectInput's devices are unacquired (D463).
         self.end_dinput();
+        // Every audio stream's relay ends and the stream closes before SDL's
+        // audio quits (D469).
+        self.stop_audio();
         if let Some(client) = self.platform.get() {
             client.stop();
         }

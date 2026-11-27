@@ -198,6 +198,12 @@ impl Client {
     pub fn drain_audio_notifications(&self) -> crate::audio::Drained {
         lock(&self.shared.audio).drain()
     }
+    /// A notification (or a `lost` flag) waits for
+    /// [`Client::drain_audio_notifications`]: the runtime's audio waker
+    /// signals the guest's notification event then (D475).
+    pub fn audio_notifications_pending(&self) -> bool {
+        lock(&self.shared.audio).notifications_pending()
+    }
     /// The SDL instance id of active endpoint `guid` of `direction`: the
     /// key a fixed stream opens on, inside the platform only (D467).
     pub(crate) fn audio_instance(&self, direction: crate::audio::Direction, guid: &crate::audio::Guid) -> Option<u32> {
@@ -1193,7 +1199,9 @@ mod tests {
         c.set_audio_waker(Arc::new(move || {
             // No lock is held while the waker runs: it reads the table.
             let generation = cw.audio_endpoints().generation;
+            assert!(cw.audio_notifications_pending(), "the waker ran for a notification");
             let d = cw.drain_audio_notifications();
+            assert!(!cw.audio_notifications_pending());
             assert!(d.notifications.iter().all(|n| n.generation <= generation));
             lock(&sw).extend(d.notifications);
         }));

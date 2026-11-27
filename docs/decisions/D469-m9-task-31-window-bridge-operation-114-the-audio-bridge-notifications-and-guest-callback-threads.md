@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D475
 - **Superseded by:** —
 
 **Decision.** Guest audio DLLs reach the service (D467, D468) through a

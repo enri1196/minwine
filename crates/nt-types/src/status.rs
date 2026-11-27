@@ -78,6 +78,16 @@ impl NtStatus {
     pub const NOT_SAME_DEVICE: Self = Self(0xC000_00D4);
     pub const INTERNAL_ERROR: Self = Self(0xC000_00E5);
     pub const INVALID_LOCK_RANGE: Self = Self(0xC000_01A1);
+    /// The audio bridge (M9 Task 31, D475): no such active endpoint.
+    pub const NO_SUCH_DEVICE: Self = Self(0xC000_000E);
+    /// The audio bridge (D475): the audio part could not start.
+    pub const DEVICE_NOT_CONNECTED: Self = Self(0xC000_009D);
+    /// The audio bridge (D475): Reset of a running stream.
+    pub const INVALID_DEVICE_STATE: Self = Self(0xC000_0184);
+    /// The audio bridge (D475): a stream capacity out of its range.
+    pub const INVALID_BUFFER_SIZE: Self = Self(0xC000_0206);
+    /// The audio bridge (D475): the stream's fixed endpoint went.
+    pub const DEVICE_REMOVED: Self = Self(0xC000_02B6);
     pub const INVALID_PARAMETER_1: Self = Self(0xC000_00EF);
     pub const INVALID_PARAMETER_2: Self = Self(0xC000_00F0);
     pub const INVALID_PARAMETER_3: Self = Self(0xC000_00F1);
@@ -286,6 +296,11 @@ impl NtStatus {
             0xC000_00E5 => "STATUS_INTERNAL_ERROR",
             0xC000_0602 => "STATUS_FAIL_FAST_EXCEPTION",
             0xC000_01A1 => "STATUS_INVALID_LOCK_RANGE",
+            0xC000_000E => "STATUS_NO_SUCH_DEVICE",
+            0xC000_009D => "STATUS_DEVICE_NOT_CONNECTED",
+            0xC000_0184 => "STATUS_INVALID_DEVICE_STATE",
+            0xC000_0206 => "STATUS_INVALID_BUFFER_SIZE",
+            0xC000_02B6 => "STATUS_DEVICE_REMOVED",
             0xC000_00EF => "STATUS_INVALID_PARAMETER_1",
             0xC000_00F0 => "STATUS_INVALID_PARAMETER_2",
             0xC000_00F1 => "STATUS_INVALID_PARAMETER_3",

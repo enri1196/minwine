@@ -466,8 +466,9 @@ impl<B: StreamBackend> StreamTable<B> {
     /// Open a stream: check the format, resolve a fixed endpoint through
     /// `instance_of` (no lock held after it answers), open the SDL stream
     /// through `opener` (paused), settle the capacity, allocate the staging
-    /// buffer and take a slot.
-    pub(crate) fn open_with(
+    /// buffer and take a slot. [`StreamTable::open`] is this over SDL; the
+    /// runtime's tests call it with a mock backend.
+    pub fn open_with(
         &self,
         request: &OpenRequest,
         instance_of: impl FnOnce(Direction, &Guid) -> Option<u32>,
