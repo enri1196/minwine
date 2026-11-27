@@ -122,6 +122,7 @@ mod tests {
     }
 }
 
+pub mod audio;
 mod gamepad;
 pub use gamepad::{JoystickInfo, JoystickState, MAPPINGS, PadEvent, PadInfo, PadPower, PadState, RUMBLE_MS, TestStep};
 
@@ -148,6 +149,8 @@ pub struct Owner {
     screen_saver: bool,
     /// The gamepad part (M9 Task 29, D454), once started.
     gamepad: Option<gamepad::Part>,
+    /// The audio part (M9 Task 31, D467), once started.
+    audio: Option<audio::Part>,
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
@@ -174,6 +177,7 @@ impl Owner {
             keymap_sent: false,
             screen_saver: true,
             gamepad: None,
+            audio: None,
             _thread: std::marker::PhantomData,
         })
     }
@@ -910,8 +914,8 @@ impl Owner {
 
     pub fn pump(&mut self) {
         debug_assert_eq!(self.tid, crate::thread::gettid());
-        // Gamepads are pumped with or without video (D454).
-        if self.video || self.gamepad.is_some() {
+        // Gamepads (D454) and audio (D467) are pumped with or without video.
+        if self.video || self.gamepad.is_some() || self.audio.is_some() {
             let mut displays = false;
             if self.video && !self.keymap_sent {
                 self.keymap_sent = true;
@@ -931,7 +935,7 @@ impl Owner {
                 // SAFETY: the event type is the common initial field of every union variant.
                 let kind = unsafe { event.r#type };
                 use sdl3_sys::events::*;
-                if self.gamepad_event(kind, &event) {
+                if self.gamepad_event(kind, &event) || self.audio_event(kind, &event) {
                     continue;
                 }
                 let key_down = std::mem::replace(&mut after_key_down, false);
@@ -1067,6 +1071,7 @@ impl Owner {
                 }
             }
             self.gamepads_polled();
+            self.audio_polled();
             // The display list as it is now, read here on the owner thread.
             if displays && let Ok(list) = self.displays() {
                 self.events.push(WindowEvent::Displays(list));
@@ -1181,6 +1186,9 @@ impl Drop for Owner {
     fn drop(&mut self) {
         self.shutdown();
         self.stop_gamepads();
+        // The platform closed its streams first (D232 ObjectsDestroyed,
+        // D469); `stop_audio` stays safe if one is left.
+        self.stop_audio();
         OWNER_TAKEN.store(false, std::sync::atomic::Ordering::Release);
     }
 }
