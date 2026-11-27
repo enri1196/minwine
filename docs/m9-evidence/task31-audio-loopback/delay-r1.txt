@@ -1,0 +1,5 @@
+# Player (pw-cat) spawn to the tone's onset in the capture, in ms (D476 item 7).
+# The capture's origin is when its file first held data, less the frames it held.
+# Evidence only; never an API answer (D468).
+sink-monitor = 90.8
+mic = 102.7

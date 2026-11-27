@@ -1,0 +1,10 @@
+discovery: ok
+format: ok
+open: ok
+bounds: ok
+playback: ok
+clock: ok
+underrun: ok
+lifecycle: ok
+capture: ok
+m9 audio service: pass

@@ -226,6 +226,15 @@ the compositor's pointer lock; a non-exclusive one reports the pointer's
 as joysticks (a keyboard's system-control keys, say); hide one with
 `SDL_JOYSTICK_BLACKLIST_DEVICES=0xVVVV/0xPPPP`.
 
+Audio (D466 to D476): an audio service over the pinned SDL on PipeWire
+lists playback and capture endpoints with stable GUIDs and runs streams
+with bounded buffers, underflow and overflow counts and a position that
+counts frames SDL took, never a guessed latency. No Windows audio API
+uses it yet: WASAPI, waveOut and XAudio2 are Tasks 32 to 34.
+`cargo xtask m9-check --profile audio-loopback` checks it in a PipeWire
+instance of its own, with null sinks and a loopback microphone, never
+in your session's PipeWire.
+
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their
 relatives from the prefix registry (User Shell Folders, `ProfileList`) and

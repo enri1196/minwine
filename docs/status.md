@@ -9,16 +9,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 in progress.** Tasks 01 to 30 are done (the first real window, waits,
+- **M9 in progress.** Tasks 01 to 31 are done (the first real window, waits,
   APCs, timers, asynchronous I/O and completion ports, processes, pipes,
   directory notifications, the registry, manifests, COM, known folders, sent
   messages, painting, DPI, focus, the clipboard, menus and dialogs,
   keyboard input, layouts and the IME, mouse input, raw input and
-  relative mode, gamepads and XInput, and DirectInput), and
+  relative mode, gamepads and XInput, DirectInput, and the SDL audio
+  service), and
   the ledger rows those tasks owned but had left missing are implemented,
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
-  47). Tasks 31 to 50 (audio, bcrypt, the console, targets and
-  release work) are not started; graphics
+  47). Tasks 32 to 50 (the Windows audio APIs, bcrypt, the console, targets
+  and release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
 ## Implemented
@@ -160,6 +161,22 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     scripted steps on SDL virtual pads and joysticks, and a physical
     session with the keyboard, the mouse, a DualSense and a Steam
     Controller (D465).
+- The SDL audio service (M9 Task 31, D466 to D476), with no Windows
+  export yet (the audio DLLs are Tasks 32 to 34):
+  - playback and capture endpoints from the pinned SDL on PipeWire, with
+    GUIDs that stay the same across lists and restarts, hotplug, default
+    changes and device loss as notifications (D467, D472);
+  - streams with a fixed format, a bounded capacity, writes accepted or
+    refused whole, a position that counts frames SDL took (no latency
+    figure is claimed), and underflow, overflow and discontinuity
+    counters; Stop, Start and Reset with epochs (D468, D473, D474);
+  - window-bridge operation 114 (`AUDIO`), with each stream's progress
+    signalled to an event the guest supplies, so the audio DLLs' own
+    threads feed and drain the streams (D469, D475);
+  - the `audio-loopback` profile, which starts its own PipeWire and
+    WirePlumber with null sinks and a loopback microphone, records the
+    sink's monitor and injects tones (D470, D476), and the
+    m9_audio_service fixture, which drives operation 114 there (D471).
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

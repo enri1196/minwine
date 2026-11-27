@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-464 entries: 453 active, 11 superseded.
+465 entries: 454 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -484,6 +484,7 @@ is in `claude.md`, section "Decisions".
 | D468 | M9 Task 31: audio streams, formats, bounded buffers, the sample clock and counters | active | M9 | D473, D474 | — | [D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md](D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md) |
 | D469 | M9 Task 31: window-bridge operation 114, the audio bridge, notifications and guest callback threads | active | M9 | D475 | — | [D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md](D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md) |
 | D470 | M9 Task 31: the owned PipeWire instance and the audio-loopback profile (amends D241) | active | M9 | D476 | — | [D470-m9-task-31-the-owned-pipewire-instance-and-the-audio-loopback-profile-amends-d241.md](D470-m9-task-31-the-owned-pipewire-instance-and-the-audio-loopback-profile-amends-d241.md) |
+| D471 | M9 Task 31: the m9_audio_service fixture and its rules | active | M9 | — | — | [D471-m9-task-31-the-m9-audio-service-fixture-and-its-rules.md](D471-m9-task-31-the-m9-audio-service-fixture-and-its-rules.md) |
 | D472 | M9 Task 31: endpoint occurrences, defaults by name and the failed start (amends D467) | active | M9 | — | — | [D472-m9-task-31-endpoint-occurrences-defaults-by-name-and-the-failed-start-amends-d467.md](D472-m9-task-31-endpoint-occurrences-defaults-by-name-and-the-failed-start-amends-d467.md) |
 | D473 | M9 Task 31: the device format hint and flushing a drained stream (amends D468) | active | M9 | — | — | [D473-m9-task-31-the-device-format-hint-and-flushing-a-drained-stream-amends-d468.md](D473-m9-task-31-the-device-format-hint-and-flushing-a-drained-stream-amends-d468.md) |
 | D474 | M9 Task 31: stream model details: capacity, channel masks, counters and stream events (amends D468) | active | M9 | — | — | [D474-m9-task-31-stream-model-details-capacity-channel-masks-counters-and-stream-events-amends-d468.md](D474-m9-task-31-stream-model-details-capacity-channel-masks-counters-and-stream-events-amends-d468.md) |

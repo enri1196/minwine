@@ -1,0 +1,44 @@
+{
+  "schema": "minwine-m9-environment/1",
+  "generated_utc": "2026-11-27T18:23:30Z",
+  "profile": "audio-loopback",
+  "availability": "available",
+  "availability_detail": "an owned PipeWire instance started by the profile, outside the user's session (D470)",
+  "revision": "68f9c903f1691510da0759a6b0ac8f4d1f992e4a",
+  "worktree_dirty": true,
+  "worktree_diff_sha256": "1cb1608f28079e63e300fea1fe3a2c1268cd7491de186a3a76500ec1b06484b7",
+  "kernel": "7.3.5-2-cachyos",
+  "arch": "x86_64",
+  "rustc": "rustc 1.97.0 (2d8144b78 2026-07-07)",
+  "sdl_pin": "SDL 3.4.20",
+  "session": {
+    "xdg_session_type": "wayland",
+    "xdg_current_desktop": "COSMIC",
+    "wayland_display_set": true
+  },
+  "compositor": {
+    "name": "cosmic-comp",
+    "path": "/usr/bin/cosmic-comp",
+    "package": "cosmic-comp 1:1.11.0-1.1",
+    "nested_verified": false
+  },
+  "gpus": [
+    {
+      "card": "card0",
+      "vendor": "0x1002",
+      "device": "0x13c0"
+    },
+    {
+      "card": "card1",
+      "vendor": "0x1002",
+      "device": "0x7550"
+    }
+  ],
+  "gamepads": [
+    "OpenLinkHub Virtual Absolute Mouse"
+  ],
+  "audio": {
+    "pipewire_socket": true,
+    "owned_sink": true
+  }
+}
