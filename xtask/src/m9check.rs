@@ -18,8 +18,12 @@
 //!   and nothing is captured from any display.
 //! - `physical-desktop` runs only with `--allow-physical-desktop`, in the
 //!   session the command was started from; it never injects input.
-//! - `audio-loopback` is absent: the harness adds no sink to the user's
-//!   PipeWire session, and an owned PipeWire instance is Task 31's.
+//! - `audio-loopback` starts its own PipeWire and WirePlumber, never the
+//!   user's session (`loopback`, D470, D476): it is absent only when the
+//!   tools are missing, and an instance that does not come up is an
+//!   `error`. Inside it run the analyser's self-test, the real-SDL tests of
+//!   `sys` and `platform`, then the guest cases, each with the recorder and
+//!   injector its `case.txt` declares and the capture analysed (`tone`).
 //! - `native-windows` never executes here. It replays a recorded native run
 //!   (`windows-evidence`, or `--evidence <dir>` for one case): the files are
 //!   checked against `SHA256SUMS`, the OS build in the observation against
@@ -43,7 +47,9 @@ use std::time::{Duration, Instant};
 
 use crate::conformance::{self, Ended, Exec};
 use crate::corpus;
+use crate::loopback::{self, CaseAudio, Instance};
 use crate::oracle::{self, Case};
+use crate::tone;
 use crate::util::{self, Result};
 
 /// Schema of `results.json`.
@@ -58,6 +64,10 @@ pub const OUT_DIR: &str = "target/m9/task-05/check";
 pub const UNIT_PACKAGES: [&str; 4] = ["xtask", "nt-layer", "platform", "registry"];
 /// The bound on one `unit-mock` package run.
 const UNIT_TIMEOUT: Duration = Duration::from_secs(1800);
+/// The bound on one real-SDL host test run of `audio-loopback`.
+const HOST_TEST_TIMEOUT: Duration = Duration::from_secs(600);
+/// The real-SDL host tests `audio-loopback` runs inside its instance (D470).
+pub const LOOPBACK_HOST_TESTS: [&str; 2] = ["sys", "platform"];
 /// How long a nested compositor may take to create its socket.
 const COMPOSITOR_START: Duration = Duration::from_secs(15);
 /// Host variables that would reach the user's display or session bus.
@@ -440,11 +450,12 @@ pub fn probe(profile: Profile, opts: &Options) -> Availability {
             [] => Absent("no joystick handler in /proc/bus/input/devices".into()),
             names => Available(format!("gamepads: {}", names.join(", "))),
         },
-        Profile::AudioLoopback => Absent(
-            "no owned audio sink: the harness adds no sink to the user's PipeWire session, and an owned PipeWire \
-             instance belongs to Task 31"
-                .into(),
-        ),
+        Profile::AudioLoopback => match loopback::missing_tools().as_slice() {
+            [] => {
+                Available("an owned PipeWire instance started by the profile, outside the user's session (D470)".into())
+            }
+            missing => Absent(format!("not on PATH: {} (D470, D476)", missing.join(", "))),
+        },
         Profile::NativeWindows => {
             Available("this host is Linux: native Windows results come only from recorded runs".into())
         }
@@ -845,7 +856,13 @@ fn command_text(root: &Path, args: &[&str]) -> Option<String> {
 
 /// Render `environment.json`: the revision, kernel, session, compositor,
 /// GPUs, gamepads and audio service of this host. Reads only.
-pub fn environment(root: &Path, out: &Path, profile: Profile, availability: &Availability) -> Result<String> {
+pub fn environment(
+    root: &Path,
+    out: &Path,
+    profile: Profile,
+    availability: &Availability,
+    owned_sink: bool,
+) -> Result<String> {
     let opt = |v: Option<String>| v.map_or(Json::Null, Json::Str);
     let var = |k: &str| opt(std::env::var(k).ok());
     let diff = Command::new("git").args(["diff", "HEAD"]).current_dir(root).output().map_err(|e| e.to_string())?;
@@ -910,7 +927,7 @@ pub fn environment(root: &Path, out: &Path, profile: Profile, availability: &Ava
         ),
         ("gpus", Json::Arr(gpus)),
         ("gamepads", Json::strs(&joysticks())),
-        ("audio", Json::obj(&[("pipewire_socket", Json::Bool(pipewire)), ("owned_sink", Json::Bool(false))])),
+        ("audio", Json::obj(&[("pipewire_socket", Json::Bool(pipewire)), ("owned_sink", Json::Bool(owned_sink))])),
     ])
     .render())
 }
@@ -1031,6 +1048,245 @@ fn local_case(root: &Path, minwine: &Path, case: &Case, exec: &Exec, release: bo
     o
 }
 
+/// The outcomes `audio-loopback` reports before its guest cases (D476 item 1).
+pub const LOOPBACK_OUTCOMES: [&str; 4] =
+    ["host:pipewire-instance", "host:analyser-smoke", "host:sys/sdl_audio", "host:platform/sdl_audio"];
+
+/// Run `audio-loopback`: start the owned instance, run the analyser's
+/// self-test and the real-SDL host tests inside it, then each guest case
+/// with its recorder and injector, and stop the instance (D470, D476).
+fn audio_loopback(
+    root: &Path,
+    out: &Path,
+    cases: &[&Case],
+    availability: &Availability,
+    log: &mut CommandLog,
+    owned_sink: &mut bool,
+) -> Result<Vec<Outcome>> {
+    let profile = Profile::AudioLoopback;
+    let every = |status: Status, why: &str| {
+        let mut v: Vec<Outcome> = LOOPBACK_OUTCOMES
+            .iter()
+            .map(|n| Outcome::new(n, status, Execution::None, true))
+            .chain(
+                cases.iter().map(|c| Outcome::new(&c.name, status, Execution::None, c.host.release.contains(&profile))),
+            )
+            .collect();
+        for o in &mut v {
+            o.details.push(why.to_string());
+        }
+        v
+    };
+    if let Availability::Absent(why) = availability {
+        return Ok(every(profile.absent_status(), why));
+    }
+    // Build first, outside the instance, so it runs only for the tests.
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    for pkg in LOOPBACK_HOST_TESTS {
+        util::run(Command::new(&cargo).current_dir(root).args([
+            "test",
+            "-q",
+            "-p",
+            pkg,
+            "--test",
+            "sdl_audio",
+            "--no-run",
+        ]))?;
+    }
+    if !cases.is_empty() {
+        util::run(Command::new(&cargo).current_dir(root).args(["build", "-q", "-p", "cli"]))?;
+    }
+    let evidence = root.join(loopback::EVIDENCE_DIR);
+    let _ = std::fs::remove_dir_all(&evidence);
+    std::fs::create_dir_all(&evidence).map_err(|e| e.to_string())?;
+    // Each step gets a fresh instance: WirePlumber remembers a configured
+    // default by node name, so one test's `wpctl set-default` would leak
+    // into the next (D476 item 2).
+    let mut steps = vec!["smoke"];
+    steps.extend(LOOPBACK_HOST_TESTS);
+    if !cases.is_empty() {
+        steps.push("cases");
+    }
+    let mut outcomes = Vec::new();
+    let mut instance = Outcome::new("host:pipewire-instance", Status::Pass, Execution::Local, true);
+    let mut leaked = 0;
+    for step in steps {
+        let started = Instant::now();
+        let mut inst = match Instance::start(&out.join("pw"), &out.join("logs"), step) {
+            Ok(i) => i,
+            Err(e) => {
+                log.record(format!("pipewire + wireplumber (owned instance, {step})"), "not ready", started, "logs")?;
+                instance.status = Status::Error;
+                instance.details.push(format!("{step}: {e}"));
+                let mut failed: Vec<Outcome> = match step {
+                    "smoke" => vec![Outcome::new("host:analyser-smoke", Status::Error, Execution::None, true)],
+                    "cases" => cases
+                        .iter()
+                        .map(|c| {
+                            Outcome::new(&c.name, Status::Error, Execution::None, c.host.release.contains(&profile))
+                        })
+                        .collect(),
+                    pkg => vec![Outcome::new(&format!("host:{pkg}/sdl_audio"), Status::Error, Execution::None, true)],
+                };
+                for o in &mut failed {
+                    o.details.push(e.clone());
+                }
+                outcomes.extend(failed);
+                continue;
+            }
+        };
+        log.record(format!("pipewire + wireplumber (owned instance, {step})"), "ready", started, "logs")?;
+        *owned_sink = true;
+        match step {
+            "smoke" => outcomes.push(analyser_smoke(root, &inst, &evidence, log)),
+            "cases" => {
+                let minwine = root.join("target/debug/minwine");
+                let mut env_remove: Vec<String> = DISPLAY_VARS.iter().map(|s| s.to_string()).collect();
+                env_remove.extend(loopback::CLEARED.iter().map(|s| s.to_string()));
+                for c in cases {
+                    let outs = out.join("cases").join(&c.name);
+                    let exec = Exec { outs, env_remove: env_remove.clone(), env_set: inst.env_set() };
+                    outcomes.push(audio_case(root, &minwine, c, &exec, &inst, &evidence, log));
+                }
+            }
+            pkg => outcomes.push(host_test(root, out, &inst, pkg, log)?),
+        }
+        let stop = inst.stop();
+        if !stop.forced.is_empty() {
+            instance.details.push(format!("{step}: {} needed SIGKILL after 5 s", stop.forced.join(", ")));
+        }
+        if !stop.leaked.is_empty() {
+            if instance.status == Status::Pass {
+                instance.status = Status::Fail;
+            }
+            instance
+                .details
+                .push(format!("{step}: {} process(es) left behind and killed by exact PID", stop.leaked.len()));
+        }
+        leaked += stop.leaked.len();
+    }
+    instance.fields.push(("leftover_processes".into(), Json::Num(leaked as i64)));
+    outcomes.insert(0, instance);
+    loopback::write_sums(&evidence)?;
+    Ok(outcomes)
+}
+
+/// `host:analyser-smoke` (D476 item 6). The delays go to `delay.txt` in
+/// the evidence folder, never into `results.json`.
+fn analyser_smoke(root: &Path, inst: &Instance, evidence: &Path, log: &mut CommandLog) -> Outcome {
+    let started = Instant::now();
+    let mut o = Outcome::new("host:analyser-smoke", Status::Error, Execution::Local, true);
+    match loopback::smoke(inst, &evidence.join("smoke")) {
+        Ok(s) => {
+            o.status = if s.ok { Status::Pass } else { Status::Fail };
+            if s.ok {
+                o.fields.push(("audio_checks".into(), Json::strs(&s.lines)));
+            } else {
+                o.details = s.lines.clone();
+            }
+            let delays: Vec<String> = s.delays_ms.iter().map(|d| format!("{d:.1}")).collect();
+            let text = format!(
+                "# Player (pw-cat) spawn to the tone's onset in the capture, in ms (D476 item 7).\n\
+                 # The capture's origin is when its file first held data, less the frames it held.\n\
+                 # Evidence only; never an API answer (D468).\n\
+                 sink-monitor = {}\nmic = {}\n",
+                delays.first().map_or("unmeasured", String::as_str),
+                delays.get(1).map_or("unmeasured", String::as_str),
+            );
+            if let Err(e) = util::write(&evidence.join("delay.txt"), &text) {
+                o.details.push(e);
+            }
+            println!("audio-loopback: write-to-capture delay (evidence only): {} ms", delays.join(" ms, "));
+        }
+        Err(e) => o.details.push(e),
+    }
+    let _ = log.record("analyser smoke (pw-cat, pw-record)".into(), o.status.name(), started, &rel(root, evidence));
+    o
+}
+
+/// Run one real-SDL host test inside the instance. A pass needs exit 0,
+/// its `sdl_audio: ok` line and nothing left behind; a skip is a failure
+/// here (D476 item 1).
+fn host_test(root: &Path, out: &Path, inst: &Instance, pkg: &str, log: &mut CommandLog) -> Result<Outcome> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let log_path = out.join("logs").join(format!("host-{pkg}-sdl_audio.log"));
+    let file = std::fs::File::create(&log_path).map_err(|e| e.to_string())?;
+    let mut cmd = inst.command(&cargo);
+    cmd.current_dir(root)
+        .args(["test", "-p", pkg, "--test", "sdl_audio", "--", "--ignored"])
+        .stdin(Stdio::null())
+        .stdout(file.try_clone().map_err(|e| e.to_string())?)
+        .stderr(file)
+        .process_group(0);
+    let started = Instant::now();
+    let mut child = cmd.spawn().map_err(|e| format!("{cargo}: {e}"))?;
+    let pgid = child.id();
+    let ended = conformance::run_bounded(&mut child, HOST_TEST_TIMEOUT)?;
+    let left = conformance::leftovers(Path::new("/nonexistent-m9-check"), Some(pgid));
+    conformance::kill_exact(&left);
+    let command = format!("cargo test -p {pkg} --test sdl_audio -- --ignored (in the owned instance)");
+    log.record(command, &ended.to_string(), started, &rel(root, &log_path))?;
+    let text = std::fs::read_to_string(&log_path).unwrap_or_default();
+    let ran = text.lines().any(|l| l.trim() == "sdl_audio: ok");
+    let status = match ended {
+        Ended::Exit(0) if ran && left.is_empty() => Status::Pass,
+        Ended::TimedOut(_) => Status::Timeout,
+        _ => Status::Fail,
+    };
+    let mut o = Outcome::new(&format!("host:{pkg}/sdl_audio"), status, Execution::Local, true);
+    if !ran {
+        o.details.push("no `sdl_audio: ok` line: the test failed or skipped".into());
+    }
+    if status != Status::Pass {
+        o.details.push(format!("cargo test -p {pkg} --test sdl_audio: {ended}; log {}", rel(root, &log_path)));
+    }
+    if !left.is_empty() {
+        o.details.push(format!("{} process(es) left behind and killed", left.len()));
+    }
+    o.fields.push(("exit".into(), Json::str(ended.to_string())));
+    Ok(o)
+}
+
+/// Run one guest case inside the instance: the recorder and the injector
+/// it declares around the run, then the capture analysed (D476 item 4).
+fn audio_case(
+    root: &Path,
+    minwine: &Path,
+    case: &Case,
+    exec: &Exec,
+    inst: &Instance,
+    evidence: &Path,
+    log: &mut CommandLog,
+) -> Outcome {
+    let release = case.host.release.contains(&Profile::AudioLoopback);
+    let session = match CaseAudio::begin(inst, &case.audio, &evidence.join("cases").join(&case.name)) {
+        Ok(s) => s,
+        Err(e) => {
+            let mut o = Outcome::new(&case.name, Status::Error, Execution::Local, release);
+            o.details.push(format!("the recorder or injector did not start: {e}"));
+            return o;
+        }
+    };
+    let mut o = local_case(root, minwine, case, exec, release, log);
+    let end = session.end();
+    let mut failed = !end.problems.is_empty();
+    o.details.extend(end.problems);
+    if let Some((path, samples)) = end.capture {
+        let a = tone::analyse(&samples, &case.audio.expect);
+        o.fields.push(("capture".into(), Json::str(rel(root, &path))));
+        if a.ok {
+            o.fields.push(("audio_checks".into(), Json::strs(&a.lines)));
+        } else {
+            failed = true;
+            o.details.extend(a.lines.into_iter().filter(|l| !l.ends_with(": ok")));
+        }
+    }
+    if failed && o.status == Status::Pass {
+        o.status = Status::Fail;
+    }
+    o
+}
+
 /// The cases a run takes: the M9 cases declaring `profile`, or the named
 /// ones, each of which must declare it.
 pub fn select<'a>(all: &'a [Case], profile: Profile, only: &[String]) -> Result<Vec<&'a Case>> {
@@ -1060,6 +1316,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let mut log = CommandLog { path: out.join("commands.jsonl"), text: String::new() };
     let mut availability = probe(profile, &opts);
     let mut outcomes = Vec::new();
+    let mut owned_sink = false;
 
     if profile == Profile::UnitMock {
         if !opts.only.is_empty() {
@@ -1071,7 +1328,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     } else {
         let all = oracle::load_cases(root, &[])?;
         let cases = select(&all, profile, &opts.only)?;
-        if cases.is_empty() {
+        // `audio-loopback` has its host tests even before a guest case
+        // declares it (D476 item 1).
+        if cases.is_empty() && profile != Profile::AudioLoopback {
             return Err(format!("m9-check: no M9 case declares the {} profile", profile.name()));
         }
         let release = |c: &Case| c.host.release.contains(&profile);
@@ -1087,6 +1346,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                     }
                 });
             }
+        } else if profile == Profile::AudioLoopback {
+            outcomes = audio_loopback(root, &out, &cases, &availability, &mut log, &mut owned_sink)?;
         } else {
             // Start what the profile needs; a failure to start makes it absent.
             let mut compositor = None;
@@ -1133,7 +1394,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 
     let results = render_results(profile, &availability, &outcomes);
     util::write(&out.join("results.json"), &results)?;
-    util::write(&out.join("environment.json"), &environment(root, &out, profile, &availability)?)?;
+    util::write(&out.join("environment.json"), &environment(root, &out, profile, &availability, owned_sink)?)?;
     let mut sorted: Vec<&Outcome> = outcomes.iter().collect();
     sorted.sort_by(|a, b| a.case.cmp(&b.case));
     for o in sorted {
@@ -1190,6 +1451,7 @@ mod tests {
             host_env: Vec::new(),
             stderr_has: Vec::new(),
             stderr_lacks: Vec::new(),
+            audio: Default::default(),
         }
     }
 
@@ -1278,7 +1540,11 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         }
-        assert!(matches!(probe(Profile::AudioLoopback, &opts), Availability::Absent(_)));
+        // Absent only when a tool is missing; never started by a probe.
+        assert_eq!(
+            matches!(probe(Profile::AudioLoopback, &opts), Availability::Absent(_)),
+            !loopback::missing_tools().is_empty()
+        );
         assert!(matches!(probe(Profile::UnitMock, &opts), Availability::Available(_)));
         if std::env::var_os("WAYLAND_DISPLAY").is_some() {
             assert!(matches!(probe(Profile::PhysicalDesktop, &opts), Availability::Absent(_)));

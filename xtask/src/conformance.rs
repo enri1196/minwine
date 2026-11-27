@@ -512,6 +512,7 @@ mod tests {
             host_env: Vec::new(),
             stderr_has: Vec::new(),
             stderr_lacks: Vec::new(),
+            audio: Default::default(),
         }
     }
 

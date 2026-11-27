@@ -38,6 +38,18 @@
 //!                                        stderr-has = TEXT     (optional, repeatable: a line of minwine's raw
 //!                                                               stderr must start with TEXT; not with
 //!                                                               `native-windows`, D262)
+//!                                        audio-record-ms = 3000
+//!                                                              (optional, `audio-loopback` only: how long the
+//!                                                               recorder captures `minwine test sink`'s monitor,
+//!                                                               from the case clock; a margin is added; D476)
+//!                                        audio-tone = left 1000 0.5 500 100..800
+//!                                                              (optional, one per channel: the tone expected
+//!                                                               there: channel, Hz, linear peak, duration ms,
+//!                                                               start window ms on the case clock)
+//!                                        audio-inject = right 440 0.5 300 200
+//!                                                              (optional, one per channel: a tone played into
+//!                                                               `minwine mic feed`: channel, Hz, peak, duration
+//!                                                               ms, offset ms on the case clock)
 //! tests/conformance/<case>/expected/     stdout, stderr, exit, wine-version, work/** (written by this command)
 //! ```
 //!
@@ -63,6 +75,7 @@ use std::time::Duration;
 use crate::conformance::{self, CASE_TIMEOUT, Ended};
 use crate::corpus::{self, Source};
 use crate::m9check::Profile;
+use crate::tone::{AudioCase, Channel, Tone};
 use crate::util::{self, Result, data_lines};
 
 /// Longest Wine's setup may take, and the longest its server may take to
@@ -122,6 +135,9 @@ pub struct Case {
     /// Starts of lines minwine's raw stderr must not hold (`stderr-lacks`:
     /// a test's own failure lines, D454's `gamepad-test FAIL`).
     pub stderr_lacks: Vec<String>,
+    /// The recording, expected tones and injected tones of an
+    /// `audio-loopback` case (D476).
+    pub audio: AudioCase,
 }
 
 impl Case {
@@ -209,6 +225,77 @@ pub fn parse_argument(value: &str) -> Result<String> {
     if chars.as_str().is_empty() { Ok(out) } else { Err("text after the closing quote".into()) }
 }
 
+/// The longest `audio-record-ms`.
+const MAX_RECORD_MS: u32 = 60_000;
+
+/// An `audio-tone` (`inject` false: `<channel> <Hz> <peak> <ms> <from>..<to>`)
+/// or `audio-inject` (`<channel> <Hz> <peak> <ms> <offset>`) value (D476).
+pub fn parse_tone(value: &str, inject: bool) -> Result<Tone> {
+    let key = if inject { "audio-inject" } else { "audio-tone" };
+    let form =
+        if inject { "<left|right> <Hz> <peak> <ms> <offset-ms>" } else { "<left|right> <Hz> <peak> <ms> <from>..<to>" };
+    let f: Vec<&str> = value.split_whitespace().collect();
+    let [c, hz, peak, ms, when] = f.as_slice() else { return Err(format!("{key} takes {form}")) };
+    let channel = Channel::parse(c).ok_or_else(|| format!("{key}: channel must be left or right, not {c:?}"))?;
+    let hz: u32 = hz.parse().map_err(|_| format!("{key}: frequency must be a whole number of Hz, not {hz:?}"))?;
+    if !(20..=20_000).contains(&hz) {
+        return Err(format!("{key}: frequency must be 20 to 20000 Hz"));
+    }
+    let peak: f64 = peak.parse().map_err(|_| format!("{key}: peak must be a number, not {peak:?}"))?;
+    if !(peak > 0.0 && peak <= 1.0) {
+        return Err(format!("{key}: peak must be above 0 and at most 1"));
+    }
+    let duration_ms: u32 = ms.parse().map_err(|_| format!("{key}: duration must be whole ms, not {ms:?}"))?;
+    if !(100..=MAX_RECORD_MS).contains(&duration_ms) {
+        return Err(format!("{key}: duration must be 100 to {MAX_RECORD_MS} ms"));
+    }
+    let whole = |s: &str| s.parse::<u32>().map_err(|_| format!("{key}: {s:?} is not whole ms"));
+    let (start_min_ms, start_max_ms) = if inject {
+        let at = whole(when)?;
+        (at, at)
+    } else {
+        let (from, to) = when.split_once("..").ok_or_else(|| format!("{key}: the start window is <from>..<to>"))?;
+        let (from, to) = (whole(from)?, whole(to)?);
+        if from > to {
+            return Err(format!("{key}: the start window {from}..{to} is empty"));
+        }
+        (from, to)
+    };
+    Ok(Tone { channel, hz, peak, duration_ms, start_min_ms, start_max_ms })
+}
+
+/// The rules across the audio keys of one case (D476 item 3).
+fn check_audio(a: &AudioCase, profiles: &[Profile]) -> Result<()> {
+    if a.is_empty() {
+        return Ok(());
+    }
+    if !profiles.contains(&Profile::AudioLoopback) {
+        return Err("audio keys need the audio-loopback profile".into());
+    }
+    for (key, tones) in [("audio-tone", &a.expect), ("audio-inject", &a.inject)] {
+        if tones.len() == 2 && tones[0].channel == tones[1].channel {
+            return Err(format!("{key} names the {} channel twice", tones[0].channel.name()));
+        }
+    }
+    if let [x, y] = a.expect.as_slice() {
+        let (lo, hi) = (x.hz.min(y.hz), x.hz.max(y.hz));
+        if f64::from(hi) <= f64::from(lo) * 1.02 {
+            return Err(format!("the expected tones ({lo} Hz, {hi} Hz) must differ by more than 2 %, so a swap shows"));
+        }
+    }
+    if !a.expect.is_empty() {
+        let record = a.record_ms.ok_or("audio-tone needs audio-record-ms")?;
+        if let Some(t) = a.expect.iter().find(|t| t.start_max_ms + t.duration_ms > record) {
+            return Err(format!(
+                "{}: its latest end ({} ms) is past audio-record-ms ({record})",
+                t.label(),
+                t.start_max_ms + t.duration_ms
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// `M<n>` -> `n`.
 pub fn milestone(s: &str) -> Option<u32> {
     s.strip_prefix('M')?.parse().ok()
@@ -237,6 +324,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         let mut host = HostMeta::default();
         let mut expect_exit = None;
         let (mut host_env, mut stderr_has, mut stderr_lacks) = (Vec::new(), Vec::new(), Vec::new());
+        let mut audio = AudioCase::default();
         for (n, l) in data_lines(&text) {
             let at = |msg: String| format!("{name}/case.txt:{n}: {msg}");
             let (k, v) = l.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
@@ -307,6 +395,15 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                     }
                     stderr_lacks.push(text.to_string());
                 }
+                "audio-record-ms" => {
+                    let ms: u32 = v.trim().parse().map_err(|_| at("audio-record-ms takes whole ms".into()))?;
+                    if !(1..=MAX_RECORD_MS).contains(&ms) {
+                        return Err(at(format!("audio-record-ms must be 1 to {MAX_RECORD_MS}")));
+                    }
+                    audio.record_ms = Some(ms);
+                }
+                "audio-tone" => audio.expect.push(parse_tone(v, false).map_err(at)?),
+                "audio-inject" => audio.inject.push(parse_tone(v, true).map_err(at)?),
                 other => return Err(at(format!("unknown key {other:?}"))),
             }
         }
@@ -326,6 +423,10 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                 "{name}/case.txt: host-env, stderr-has and stderr-lacks have no meaning under native-windows"
             ));
         }
+        if audio.expect.len() > 2 || audio.inject.len() > 2 {
+            return Err(format!("{name}/case.txt: at most one audio-tone and one audio-inject per channel"));
+        }
+        check_audio(&audio, &host.profiles).map_err(|e| format!("{name}/case.txt: {e}"))?;
         if legacy_args.is_some() && !arg_lines.is_empty() {
             return Err(format!("{name}/case.txt: args and arg cannot both be given"));
         }
@@ -350,6 +451,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             host_env,
             stderr_has,
             stderr_lacks,
+            audio,
         });
     }
     check_names(&cases, only)?;
@@ -707,6 +809,91 @@ mod tests {
         assert_eq!(signed_exit(0x8000_0000), -2_147_483_648);
         assert_eq!(signed_exit(u32::MAX), -1);
         assert_eq!(parse_exit_code("0xE0424200").map(signed_exit), Ok(-532_528_640));
+    }
+
+    #[test]
+    fn audio_keys_are_parsed_and_checked() {
+        let base = "exe = a.exe\nsince = M9\noracle = no\nprofiles = audio-loopback\n";
+        let c = load(
+            "au-ok",
+            &format!(
+                "{base}audio-record-ms = 3000\naudio-tone = left 1000 0.5 500 100..800\n\
+                 audio-tone = right 1500 0.25 500 100..800\naudio-inject = right 440 1 300 200\n"
+            ),
+        )
+        .unwrap();
+        let a = &c[0].audio;
+        assert_eq!(a.record_ms, Some(3000));
+        let left = Tone {
+            channel: Channel::Left,
+            hz: 1000,
+            peak: 0.5,
+            duration_ms: 500,
+            start_min_ms: 100,
+            start_max_ms: 800,
+        };
+        assert_eq!(a.expect[0], left);
+        assert_eq!(a.expect[1].channel, Channel::Right);
+        assert_eq!(
+            a.inject,
+            [Tone {
+                channel: Channel::Right,
+                hz: 440,
+                peak: 1.0,
+                duration_ms: 300,
+                start_min_ms: 200,
+                start_max_ms: 200
+            }]
+        );
+        assert!(load("au-none", base).unwrap()[0].audio.is_empty());
+
+        assert_eq!(parse_tone("left 1000 0.5 500 0..0", false).unwrap().start_max_ms, 0);
+        for bad in [
+            "",
+            "middle 1000 0.5 500 0..10",
+            "left 10 0.5 500 0..10",
+            "left 20001 0.5 500 0..10",
+            "left 1000.5 0.5 500 0..10",
+            "left 1000 0 500 0..10",
+            "left 1000 1.5 500 0..10",
+            "left 1000 x 500 0..10",
+            "left 1000 0.5 99 0..10",
+            "left 1000 0.5 500 10..0",
+            "left 1000 0.5 500 10",
+            "left 1000 0.5 500 0..10 extra",
+        ] {
+            assert!(parse_tone(bad, false).is_err(), "{bad:?}");
+        }
+        assert!(parse_tone("left 1000 0.5 500 0..10", true).is_err(), "an injection has one offset");
+        assert!(parse_tone("left 1000 0.5 500 -5", true).is_err());
+
+        let rec = "audio-record-ms = 2000\n";
+        let bad = |name: &str, text: &str| load(name, &format!("{base}{text}")).is_err();
+        assert!(load("au-profile", "exe = a.exe\nsince = M9\naudio-record-ms = 10\n").is_err(), "needs audio-loopback");
+        assert!(bad("au-norec", "audio-tone = left 1000 0.5 500 0..10\n"), "a tone needs a recording");
+        assert!(bad("au-long", &format!("{rec}audio-tone = left 1000 0.5 500 0..1600\n")), "ends past the recording");
+        assert!(!bad("au-fits", &format!("{rec}audio-tone = left 1000 0.5 500 0..1500\n")));
+        assert!(bad(
+            "au-twice",
+            &format!("{rec}audio-tone = left 1000 0.5 500 0..10\naudio-tone = left 2000 0.5 500 0..10\n")
+        ));
+        assert!(
+            bad(
+                "au-close",
+                &format!("{rec}audio-tone = left 1000 0.5 500 0..10\naudio-tone = right 1015 0.5 500 0..10\n")
+            ),
+            "a swap would not show"
+        );
+        assert!(bad("au-inj2", "audio-inject = left 1000 0.5 500 0\naudio-inject = left 900 0.5 500 0\n"));
+        assert!(bad(
+            "au-three",
+            &format!(
+                "{rec}audio-tone = left 1000 0.5 500 0..10\naudio-tone = right 2000 0.5 500 0..10\naudio-tone = right 3000 0.5 500 0..10\n"
+            )
+        ));
+        assert!(bad("au-rec0", "audio-record-ms = 0\n"));
+        assert!(bad("au-rec-big", "audio-record-ms = 60001\n"));
+        assert!(!bad("au-inject-only", "audio-inject = left 1000 0.5 500 0\n"), "an injection needs no recording");
     }
 
     #[test]

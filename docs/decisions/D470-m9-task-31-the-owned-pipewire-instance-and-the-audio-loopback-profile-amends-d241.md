@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D476
 - **Superseded by:** —
 
 **Decision.** `cargo xtask m9-check --profile audio-loopback` starts its

@@ -14,10 +14,12 @@ mod defs;
 mod gamepad_db;
 mod guest;
 mod keyboard;
+mod loopback;
 mod m9;
 mod m9check;
 mod oracle;
 mod targets;
+mod tone;
 mod util;
 mod xfrm;
 
