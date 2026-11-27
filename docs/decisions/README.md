@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-416 entries: 405 active, 11 superseded.
+417 entries: 406 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -440,6 +440,7 @@ is in `claude.md`, section "Decisions".
 | D424 | Family sections as arena objects, and the arena version in D421 and D423 | active | M9 | — | — | [D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md](D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md) |
 | D425 | Win32 named-object names are case-sensitive | active | M9 | — | — | [D425-win32-named-object-names-are-case-sensitive.md](D425-win32-named-object-names-are-case-sensitive.md) |
 | D426 | The prefix object region: joining, ids and recovery | active | M10 | D427 | — | [D426-the-prefix-object-region-joining-ids-and-recovery.md](D426-the-prefix-object-region-joining-ids-and-recovery.md) |
-| D427 | Windows across processes: a prefix-wide window table, HWNDs and inboxes | active | M10 | — | — | [D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md](D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md) |
+| D427 | Windows across processes: a prefix-wide window table, HWNDs and inboxes | active | M10 | D428 | — | [D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md](D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md) |
+| D428 | One inbox per process, and a host thread that delivers other processes' posts | active | M10 | — | — | [D428-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md](D428-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md) |
 
 <!-- index:end -->

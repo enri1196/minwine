@@ -131,6 +131,9 @@ pub struct Runtime<H: Host> {
     /// The engine of message-queue sources for a runtime without the
     /// in-process NT layer (dispatcher tests); otherwise the NT layer's.
     pub(crate) ui_engine: OnceLock<nt_layer::sync::Engine>,
+    /// The thread that moves messages other processes posted into this
+    /// process's queues (D428), started with its first window.
+    pub(crate) inbox: OnceLock<()>,
     /// The waitable-timer scheduler, started at the first `NtSetTimer`
     /// (D253).
     pub(crate) timers: OnceLock<crate::timers::Scheduler>,
@@ -238,6 +241,7 @@ impl<H: Host> Runtime<H> {
             fonts: Arc::new(Mutex::new(text::Engine::default())),
             frames: Arc::default(),
             ui_engine: OnceLock::new(),
+            inbox: OnceLock::new(),
             timers: OnceLock::new(),
             io: None,
             launch: OnceLock::new(),

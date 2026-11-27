@@ -594,7 +594,64 @@ impl<H: Host> Runtime<H> {
 
     // ------------------------------------------------------------ lifetime
 
+    /// Start this process's inbox thread (D428), once, if it is in a region:
+    /// it waits on the inbox event and moves the messages other processes
+    /// posted to its windows into their threads' queues, which wakes their
+    /// waits as a local post does (D331).
+    fn start_inbox(&self) {
+        if self.inbox.get().is_some() {
+            return;
+        }
+        let Some(region) = lock(&self.windows).windows.region.clone() else { return };
+        let engine = self.ui_engine();
+        let Ok(id) = region.ensure_inbox() else { return };
+        let Ok(event) = engine.import(id) else { return };
+        let Some(me) = self.me.get().cloned() else { return };
+        if self.inbox.set(()).is_err() {
+            return;
+        }
+        let started = std::thread::Builder::new().name("minwine-inbox".into()).spawn(move || {
+            loop {
+                let objs = [&event];
+                let spec = WaitSpec {
+                    objs: &objs,
+                    all: false,
+                    owner: 0,
+                    timeout: Timeout::Infinite,
+                    alertable: false,
+                    signal: None,
+                };
+                if engine.wait_with(spec).is_err() {
+                    return;
+                }
+                let Some(rt) = me.upgrade() else { return };
+                let posts = region.take_posts();
+                let now = rt.now_ms();
+                let mut ui = lock(&rt.windows);
+                for p in posts {
+                    if ui.windows.get(p.hwnd).is_err() {
+                        continue;
+                    }
+                    let m = Message {
+                        hwnd: p.hwnd,
+                        message: p.message,
+                        wparam: p.wparam,
+                        lparam: p.lparam,
+                        time: now as u32,
+                        ..Message::default()
+                    };
+                    let _ = ui.queues.post(p.tid, m, now);
+                }
+            }
+        });
+        if started.is_err() {
+            self.log("posted messages from other processes: no host thread for the inbox; they are not delivered");
+        }
+    }
+
     fn create_window(&self, a: [u64; 12]) -> Result<u64> {
+        // Other processes can post to this process's windows from now on.
+        self.start_inbox();
         // CREATESTRUCTW is guest stack storage belonging to user32 for this call.
         let b = model::bytes(&*self.mem, a[0], 80)?;
         let ctx = self.window_ctx();
@@ -1304,6 +1361,21 @@ impl<H: Host> Runtime<H> {
                     for (h, owner) in ui.windows.all_windows() {
                         let _ = ui.queues.post(owner.tid, Message { hwnd: h, ..m.clone() }, now);
                     }
+                    // And every other process's top-level window (D428).
+                    if let Some(region) = ui.windows.region.clone() {
+                        for f in ui.windows.foreign_top_level() {
+                            if let Some((i, g)) = model::hwnd_parts(f.hwnd) {
+                                let _ = region.post_to_window(i as u32, g, message, a[2], a[3]);
+                            }
+                        }
+                    }
+                    return Ok(1);
+                }
+                // Another process's window: a record for its inbox (D428).
+                if ui.windows.foreign(hwnd).is_some()
+                    && let (Some(region), Some((i, g))) = (ui.windows.region.clone(), model::hwnd_parts(hwnd))
+                {
+                    region.post_to_window(i as u32, g, message, a[2], a[3])?;
                     return Ok(1);
                 }
                 let owner = ui.windows.get(hwnd)?.owner;

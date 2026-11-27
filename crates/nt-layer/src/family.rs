@@ -72,6 +72,9 @@ const H_NAMES: usize = 24;
 const H_WINDOWS: usize = 28;
 /// The window text table's capacity (D427), after the timer generation.
 const H_TEXTS: usize = 136;
+/// The posted-record ring's capacity (D428) and its next sequence number.
+const H_POSTS: usize = 140;
+const H_POST_SEQ: usize = 144;
 const H_NEXT_ID: usize = 32;
 const H_LAST_SWEEP: usize = 40;
 const H_SWEEPS: usize = 48;
@@ -206,7 +209,36 @@ const TX_TITLE_LEN: usize = 8;
 const TX_CLASS: usize = 32;
 const TX_TITLE: usize = 32 + 2 * TEXT_UNITS;
 
-pub const SIZE: usize = (TEXTS + TEXT_CAP * TEXT_SIZE).next_multiple_of(4096);
+// The inboxes (D428): one per member, its family event.
+const INBOXES: usize = TEXTS + TEXT_CAP * TEXT_SIZE;
+const INBOX_SIZE: usize = 16;
+const IB_STATE: usize = 0;
+const IB_SLOT: usize = 4;
+const IB_GEN: usize = 8;
+// Messages posted to another member's windows (D428).
+pub const POST_CAP: usize = 8192;
+const POSTS: usize = INBOXES + MEMBER_CAP * INBOX_SIZE;
+const POST_SIZE: usize = 48;
+const PR_STATE: usize = 0;
+const PR_MEMBER: usize = 4;
+const PR_TID: usize = 8;
+const PR_HWND: usize = 12;
+const PR_MSG: usize = 16;
+const PR_SEQ: usize = 24;
+const PR_WPARAM: usize = 32;
+const PR_LPARAM: usize = 40;
+
+pub const SIZE: usize = (POSTS + POST_CAP * POST_SIZE).next_multiple_of(4096);
+
+/// A message another member posted to one of this member's windows (D428).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Posted {
+    pub tid: u32,
+    pub hwnd: u64,
+    pub message: u32,
+    pub wparam: u64,
+    pub lparam: u64,
+}
 
 /// Another member's window as the window table describes it (D427).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -386,6 +418,7 @@ fn init_layout(map: &SharedMap, next_id: u64) -> io::Result<()> {
     map.u32_at(H_NAMES).store(NAME_CAP as u32, Ordering::Relaxed);
     map.u32_at(H_WINDOWS).store(WINDOW_CAP as u32, Ordering::Relaxed);
     map.u32_at(H_TEXTS).store(TEXT_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_POSTS).store(POST_CAP as u32, Ordering::Relaxed);
     map.u64_at(H_NEXT_ID).store(next_id, Ordering::Relaxed);
     map.mutex_init(H_LOCK)?;
     map.u64_at(H_TIMER_GEN).store(FIRST_TIMER_GEN, Ordering::Relaxed);
@@ -408,6 +441,7 @@ fn header_ok(map: &SharedMap) -> bool {
         (H_NAMES, NAME_CAP as u32),
         (H_WINDOWS, WINDOW_CAP as u32),
         (H_TEXTS, TEXT_CAP as u32),
+        (H_POSTS, POST_CAP as u32),
     ];
     map.u64_at(H_MAGIC).load(Ordering::Acquire) == MAGIC
         && header.iter().all(|&(off, v)| map.u32_at(off).load(Ordering::Relaxed) == v)
@@ -578,6 +612,7 @@ impl Family {
             (H_NAMES, NAME_CAP as u32),
             (H_WINDOWS, WINDOW_CAP as u32),
             (H_TEXTS, TEXT_CAP as u32),
+            (H_POSTS, POST_CAP as u32),
         ];
         if map.u64_at(H_MAGIC).load(Ordering::Acquire) != MAGIC
             || header.iter().any(|&(off, v)| map.u32_at(off).load(Ordering::Relaxed) != v)
@@ -979,6 +1014,102 @@ impl Family {
             .then(|| (self.get(o + WN_PID), self.get(o + WN_TID)))
     }
 
+    // ----- posted messages (D428) -----
+
+    /// This member's inbox event, made at the first call: set while
+    /// messages posted to its windows wait, reset when they are taken.
+    pub fn ensure_inbox(&self) -> Result<ObjId, NtStatus> {
+        let g = self.lock();
+        let o = INBOXES + self.member as usize * INBOX_SIZE;
+        if self.get(o + IB_STATE) == LIVE {
+            let id = ObjId { slot: self.get(o + IB_SLOT), generation: self.get(o + IB_GEN) };
+            if self.valid(id).is_some() {
+                return Ok(id);
+            }
+        }
+        let id = self.create_object(&g, ObjState::Event { manual: true, signaled: false })?;
+        self.put(o + IB_SLOT, id.slot);
+        self.put(o + IB_GEN, id.generation);
+        self.w32(o + IB_STATE).store(LIVE, Ordering::Release);
+        Ok(id)
+    }
+
+    /// Post a message to another member's window `slot`/`generation`
+    /// (D428): a record for its owner's inbox, whose event is set.
+    /// `ERROR_INVALID_WINDOW_HANDLE` for no such window or an owner with no
+    /// inbox, `ERROR_NOT_ENOUGH_QUOTA` with a full ring (as a full queue on
+    /// Windows).
+    pub fn post_to_window(
+        &self,
+        slot: u32,
+        generation: u32,
+        message: u32,
+        wparam: u64,
+        lparam: u64,
+    ) -> Result<(), u32> {
+        if slot as usize >= WINDOW_CAP {
+            return Err(1400);
+        }
+        let g = self.lock();
+        let w = WINDOWS + slot as usize * WINDOW_SIZE;
+        if self.get(w + WN_STATE) != LIVE || self.get(w + WN_GEN) != generation {
+            return Err(1400);
+        }
+        let member = self.get(w + WN_MEMBER);
+        if member as usize >= MEMBER_CAP {
+            return Err(1400);
+        }
+        let ib = INBOXES + member as usize * INBOX_SIZE;
+        if self.get(ib + IB_STATE) != LIVE {
+            return Err(1400);
+        }
+        let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
+        let r = (0..POST_CAP).find(|&r| self.get(POSTS + r * POST_SIZE + PR_STATE) == FREE).ok_or(1816u32)?;
+        let o = POSTS + r * POST_SIZE;
+        let seq = self.w64(H_POST_SEQ).fetch_add(1, Ordering::Relaxed);
+        self.put(o + PR_MEMBER, member);
+        self.put(o + PR_TID, self.get(w + WN_TID));
+        self.put(o + PR_HWND, (u64::from(generation & WINDOW_GEN_MAX) << 16 | (slot as u64 + 1)) as u32);
+        self.put(o + PR_MSG, message);
+        self.w64(o + PR_SEQ).store(seq, Ordering::Relaxed);
+        self.w64(o + PR_WPARAM).store(wparam, Ordering::Relaxed);
+        self.w64(o + PR_LPARAM).store(lparam, Ordering::Relaxed);
+        self.w32(o + PR_STATE).store(LIVE, Ordering::Release);
+        let _ = self.set_state(&g, event, ObjState::Event { manual: true, signaled: true });
+        Ok(())
+    }
+
+    /// The messages posted to this member's windows, in posting order, taken
+    /// from the ring; the inbox event is reset in the same step, so no post
+    /// is missed (D428).
+    pub fn take_posts(&self) -> Vec<Posted> {
+        let g = self.lock();
+        let mut out: Vec<(u64, Posted)> = Vec::new();
+        for r in 0..POST_CAP {
+            let o = POSTS + r * POST_SIZE;
+            if self.get(o + PR_STATE) == LIVE && self.get(o + PR_MEMBER) == self.member {
+                out.push((
+                    self.w64(o + PR_SEQ).load(Ordering::Relaxed),
+                    Posted {
+                        tid: self.get(o + PR_TID),
+                        hwnd: u64::from(self.get(o + PR_HWND)),
+                        message: self.get(o + PR_MSG),
+                        wparam: self.w64(o + PR_WPARAM).load(Ordering::Relaxed),
+                        lparam: self.w64(o + PR_LPARAM).load(Ordering::Relaxed),
+                    },
+                ));
+                self.put(o + PR_STATE, FREE);
+            }
+        }
+        let ib = INBOXES + self.member as usize * INBOX_SIZE;
+        if self.get(ib + IB_STATE) == LIVE {
+            let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
+            let _ = self.set_state_quiet(&g, event, ObjState::Event { manual: true, signaled: false });
+        }
+        out.sort_by_key(|(seq, _)| *seq);
+        out.into_iter().map(|(_, p)| p).collect()
+    }
+
     /// Windows in the table (for tests).
     pub fn windows_in_use(&self) -> usize {
         let _g = self.lock();
@@ -1092,6 +1223,14 @@ impl Family {
                         .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
                     self.release_removers(slot);
                 }
+            }
+        }
+        // Its inbox and the messages posted to it go (D428).
+        self.put(INBOXES + i as usize * INBOX_SIZE + IB_STATE, FREE);
+        for r in 0..POST_CAP {
+            let o = POSTS + r * POST_SIZE;
+            if self.get(o + PR_STATE) == LIVE && self.get(o + PR_MEMBER) == i {
+                self.put(o + PR_STATE, FREE);
             }
         }
         // Its windows go (D427).

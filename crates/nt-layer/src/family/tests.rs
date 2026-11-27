@@ -328,3 +328,43 @@ fn the_desktop_windows_slot_is_never_allocated() {
     let slots: Vec<u32> = (0..20).map(|_| f.alloc_window(12).unwrap().0).collect();
     assert!(!slots.contains(&(DESKTOP_SLOT as u32)), "{slots:?}");
 }
+
+/// Messages posted to another member's window (D428): its inbox gets them
+/// in posting order, the event is set until they are taken, and a dead
+/// member's records go with it.
+#[test]
+fn posts_reach_the_owners_inbox_in_order() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    let (slot, generation) = other.alloc_window(44).unwrap();
+    assert_eq!(f.post_to_window(slot, generation, 0x8001, 1, 2), Err(1400), "no inbox yet");
+    let event = other.ensure_inbox().unwrap();
+    assert_eq!(other.ensure_inbox().unwrap(), event, "one per member");
+    let signaled = |fam: &Family| {
+        let g = fam.lock();
+        matches!(fam.state(&g, event), Ok(ObjState::Event { signaled: true, .. }))
+    };
+    assert!(!signaled(&other));
+    for n in 0..3 {
+        f.post_to_window(slot, generation, 0x8001 + n, u64::from(n), 0xFFFF_FFFF_0000_0000 | u64::from(n)).unwrap();
+    }
+    assert!(signaled(&other), "set while posts wait");
+    let got = other.take_posts();
+    assert_eq!(got.len(), 3);
+    for (n, p) in got.iter().enumerate() {
+        assert_eq!((p.message, p.wparam, p.tid), (0x8001 + n as u32, n as u64, 44));
+        assert_eq!(p.lparam >> 32, 0xFFFF_FFFF, "full 64-bit parameters");
+        assert_eq!(p.hwnd, (u64::from(generation) << 16) | (slot as u64 + 1));
+    }
+    assert!(!signaled(&other), "reset when taken");
+    assert!(other.take_posts().is_empty());
+    assert!(f.take_posts().is_empty(), "nothing for the poster");
+    assert_eq!(f.post_to_window(slot, generation + 1, 1, 0, 0), Err(1400), "a stale window");
+    // A dead member's waiting records are dropped with it.
+    f.post_to_window(slot, generation, 0x8100, 0, 0).unwrap();
+    drop(other);
+    f.sweep();
+    assert_eq!(f.post_to_window(slot, generation, 0x8101, 0, 0), Err(1400), "its windows went too");
+}
