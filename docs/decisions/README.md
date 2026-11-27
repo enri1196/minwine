@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-454 entries: 443 active, 11 superseded.
+459 entries: 448 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -265,7 +265,7 @@ is in `claude.md`, section "Decisions".
 | D238 | Test compositor and bcrypt library choices (user decisions, M9 planning) | active | — | — | — | [D238-test-compositor-and-bcrypt-library-choices-user-decisions-m9-planning.md](D238-test-compositor-and-bcrypt-library-choices-user-decisions-m9-planning.md) |
 | D239 | Remove the `/dev/ntsync` device; the sync engine keeps ntsync's interface (M9) | active | M9 | — | — | [D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md](D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md) |
 | D240 | Hold WM_QUIT behind pending messages (M9 Task 04) | active | M9 | D330 | — | [D240-hold-wm-quit-behind-pending-messages-m9-task-04.md](D240-hold-wm-quit-behind-pending-messages-m9-task-04.md) |
-| D241 | M9 host profiles, result schema and native evidence replay (M9 Task 05) | active | M9 | D317 | — | [D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md](D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md) |
+| D241 | M9 host profiles, result schema and native evidence replay (M9 Task 05) | active | M9 | D317, D470 | — | [D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md](D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md) |
 | D242 | M9 win32-tier target set: Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (M9 Task 05) | active | M9 | — | — | [D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md](D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md) |
 | D243 | M9 Task 06: the unified NT wait contract, readiness sources and the alert channel | active | M9 | D247 | — | [D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md](D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md) |
 | D244 | M9 Task 06 closed with its native Windows run deferred; Task 07 unblocked (M9) | active | M9 | — | — | [D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md](D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md) |
@@ -479,5 +479,10 @@ is in `claude.md`, section "Decisions".
 | D463 | M9 Task 30: the DirectInput input path, buffers, acquisition, focus, exclusive modes and window-bridge operation 113 | active | M9 | — | — | [D463-m9-task-30-the-directinput-input-path-buffers-acquisition-focus-exclusive-modes-and-window-bridge-operation-113.md](D463-m9-task-30-the-directinput-input-path-buffers-acquisition-focus-exclusive-modes-and-window-bridge-operation-113.md) |
 | D464 | M9 Task 30: joysticks are what SDL reports, and SDL's blacklist hint hides one (amends D462) | active | M9 | — | — | [D464-m9-task-30-joysticks-are-what-sdl-reports-and-sdls-blacklist-hint-hides-one-amends-d462.md](D464-m9-task-30-joysticks-are-what-sdl-reports-and-sdls-blacklist-hint-hides-one-amends-d462.md) |
 | D465 | M9 Task 30: the m9_dinput fixture and its rules | active | M9 | — | — | [D465-m9-task-30-the-m9-dinput-fixture-and-its-rules.md](D465-m9-task-30-the-m9-dinput-fixture-and-its-rules.md) |
+| D466 | M9 Task 31: scope, capture, endpoint identity, the owned PipeWire instance and physical evidence | active | M9 | — | — | [D466-m9-task-31-scope-capture-endpoint-identity-the-owned-pipewire-instance-and-physical-evidence.md](D466-m9-task-31-scope-capture-endpoint-identity-the-owned-pipewire-instance-and-physical-evidence.md) |
+| D467 | M9 Task 31: the SDL audio service, thread ownership, endpoints and device events | active | M9 | — | — | [D467-m9-task-31-the-sdl-audio-service-thread-ownership-endpoints-and-device-events.md](D467-m9-task-31-the-sdl-audio-service-thread-ownership-endpoints-and-device-events.md) |
+| D468 | M9 Task 31: audio streams, formats, bounded buffers, the sample clock and counters | active | M9 | — | — | [D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md](D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md) |
+| D469 | M9 Task 31: window-bridge operation 114, the audio bridge, notifications and guest callback threads | active | M9 | — | — | [D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md](D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md) |
+| D470 | M9 Task 31: the owned PipeWire instance and the audio-loopback profile (amends D241) | active | M9 | — | — | [D470-m9-task-31-the-owned-pipewire-instance-and-the-audio-loopback-profile-amends-d241.md](D470-m9-task-31-the-owned-pipewire-instance-and-the-audio-loopback-profile-amends-d241.md) |
 
 <!-- index:end -->

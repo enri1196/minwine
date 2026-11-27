@@ -2534,7 +2534,7 @@ Benchmark baseline and result, if applicable: not applicable.
 Remaining limitations / external blockers / follow-up owners: no force feedback (D459); action mapping (EnumDevicesBySemantics, ConfigureDevices, BuildActionMap, SetActionMap) answers DIERR_UNSUPPORTED (D461); background keyboard and mouse input only while the process has the focus, and a non-exclusive mouse's motion is the compositor's accelerated pointer motion (D463); game-controller values and identities follow Microsoft's documentation and minwine's rules, unobserved on Windows (no controller on the runner, D462); unmapped joysticks tested on SDL virtual joysticks only (D459 item 3); SDL lists some non-controllers as joysticks, hidden with `SDL_JOYSTICK_BLACKLIST_DEVICES` (D464); DllRegisterServer, DllUnregisterServer and GetdfDIJoystick post-M9; SendInput post-M9, so the injected families run on Windows only; a Steam Controller check with Steam closed is left to Task 48's device matrix.
 Finished UTC and final revision or working-tree diff hash: 2026-11-26T20:32Z, the close-out commit after 142c96c on master.
 
-### Task 31 [TODO] — Build the SDL audio service with explicit buffer and clock semantics
+### Task 31 [PROGRESS] — Build the SDL audio service with explicit buffer and clock semantics
 
 **Dependencies:** 05, 08. **Primary files:** safe host audio service;
 `crates/sys` SDL audio boundary; runtime notification/worker integration;
@@ -2569,6 +2569,19 @@ underflow measurements. Physical output/capture is a separate required profile.
 - [ ] Actual loopback PCM validates format, channel, sample and lifecycle behavior.
 - [ ] Audio clocks/buffers describe measured quantities without fabricated latency.
 - [ ] Callback and real-time paths have bounded memory and documented thread ownership.
+
+Execution record
+Owner / agent / session: agent session (Claude Code, desktop), 2026-11-27.
+Claimed UTC: 2026-11-27T08:11Z, before any implementation edit; progress notes in `target/m9/task-31/`.
+Starting branch, HEAD and worktree changes: master at e59fe61, clean worktree.
+Dependency evidence checked: Tasks 05 and 08 [DONE]. Orientation: the ledger gives T31 one private row (`minwine-private audio-service-bridge`, `M9-private-new`) and no Windows export; the validation matrix names the case `m9_audio_service` (format, timing, underrun) under the `audio-loopback` profile, which `m9-check` reports absent until Task 31 owns a PipeWire instance (D241). The pinned SDL 3.4.20 is built with PipeWire on and PulseAudio off (`docs/dependencies.md`); `sys::sdl::probe_audio_pipewire` and the doctor check `sdl.audio.pipewire` exist (Task 02); no other audio code exists. Host: PipeWire 1.6.11, WirePlumber 0.5.19. Spike (scratchpad, isolated runtime directory `target/m9/task-31/pwrun`, no D-Bus, every WirePlumber hardware monitor off, null sink and source, stopped by exact PID): a 1 kHz tone through the null sink is captured from its monitor at the right frequency and per-channel amplitude; the pinned SDL lists the null sink and a `pw-loopback` virtual source by their descriptions, plays and captures through them, reports the device format as 44100 Hz while the graph runs at 48000 Hz, reports hotplug as ADDED/REMOVED with new instance ids, gives no event for a default change (an opened default logical device migrates, with FORMAT_CHANGED only when the format differs), and its stream get-callback keeps asking after the queue is empty (an underflow is visible there).
+Decision entries and scope-ledger rows: reserved D466 to D471 and window-bridge operation 114; no ledger change (the private row stays T31's). D466 (`docs/decisions/D466-m9-task-31-scope-capture-endpoint-identity-the-owned-pipewire-instance-and-physical-evidence.md`): the user's four answers of 2026-11-27, before any code (playback and capture; endpoint GUIDs from SDL's device name; the owned PipeWire instance started automatically by the profile; no physical session in Task 31, left to Tasks 32 to 34 and 48). Design decisions, before any implementation: D467 (`docs/decisions/D467-m9-task-31-the-sdl-audio-service-thread-ownership-endpoints-and-device-events.md`) the thread table, start on demand, the `Send + Sync` stream handle, endpoints with version-5 GUIDs, device events, the polled default and device loss; D468 (`docs/decisions/D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md`) formats, capacity and backpressure, the callback's limits, the consumed-frames clock, counters, Stop/Start/Reset epochs and following versus fixed streams; D469 (`docs/decisions/D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md`) operation 114 and its selectors, the eventfd relay on the reactor's background watch, guest-created callback threads instead of host-initiated guest calls, bounds; D470 (`docs/decisions/D470-m9-task-31-the-owned-pipewire-instance-and-the-audio-loopback-profile-amends-d241.md`, amends D241) the owned instance, the loopback recording and injection, the analysis and the real-SDL host tests. D471 stays reserved for the `m9_audio_service` fixture and its rules.
+Changed files / exported APIs: `docs/decisions/D466` to `D470`, the D241 header (Amended by D470), the regenerated decision index; no code yet.
+Commands, exit codes and log paths: `cargo xtask decisions --index` 0; `cargo xtask decisions --check` 0 (459 entries).
+Windows / compositor / hardware evidence and exact versions: —
+Benchmark baseline and result, if applicable: not applicable.
+Remaining limitations / external blockers / follow-up owners: —
+Finished UTC and final revision or working-tree diff hash: —
 
 ### Task 32 [TODO] — Implement mmdevapi and WASAPI shared-mode COM interfaces
 

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-10
 - **Milestone:** M9
-- **Amended by:** D317
+- **Amended by:** D317, D470
 - **Superseded by:** —
 
 M9 cases declare the host profiles they are valid under in `case.txt`
