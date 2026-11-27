@@ -392,10 +392,23 @@ impl<H: Host> Runtime<H> {
                         (l, a[2], a[3])
                     } else {
                         let t = a[2] as u32;
-                        if t != 0 && !ui.queues.has(t) && ui.windows.thread_top_level(t).is_empty() {
+                        // Other processes' top-level windows too (D427).
+                        let foreign: Vec<u64> = ui
+                            .windows
+                            .foreign_top_level()
+                            .into_iter()
+                            .filter(|f| t == 0 || f.tid == t)
+                            .map(|f| f.hwnd)
+                            .collect();
+                        if t != 0
+                            && !ui.queues.has(t)
+                            && ui.windows.thread_top_level(t).is_empty()
+                            && foreign.is_empty()
+                        {
                             return Err(INVALID_PARAMETER);
                         }
-                        let l = if t == 0 { ui.windows.top_level() } else { ui.windows.thread_top_level(t) };
+                        let mut l = if t == 0 { ui.windows.top_level() } else { ui.windows.thread_top_level(t) };
+                        l.extend(foreign);
                         (l, a[3], a[4])
                     }
                 };
@@ -443,8 +456,14 @@ impl<H: Host> Runtime<H> {
                     "#32769".encode_utf16().collect()
                 } else {
                     let ui = lock(&self.windows);
-                    let w = ui.windows.get(hwnd)?;
-                    ui.windows.class(w.class)?.name.encode_utf16().collect()
+                    match ui.windows.foreign(hwnd) {
+                        // Another process's window: the table's name (D427).
+                        Some(f) => f.class,
+                        None => {
+                            let w = ui.windows.get(hwnd)?;
+                            ui.windows.class(w.class)?.name.encode_utf16().collect()
+                        }
+                    }
                 };
                 if count == 0 {
                     return Err(122);
@@ -478,32 +497,39 @@ impl<H: Host> Runtime<H> {
                 Ok(u64::from(atom))
             }
             sel::FIND => {
-                let (parent, after, class, title) = (a[1], a[2], a[3], a[4]);
+                let (parent, after, class_arg, title) = (a[1], a[2], a[3], a[4]);
                 let title = if title != 0 { Some(nt_layer::windows::wide_units(&*self.mem, title)?) } else { None };
+                // A class given by name also matches another process's
+                // windows, by that name (D427); an atom is this process's.
+                let class_name =
+                    if class_arg > 0xFFFF { Some(nt_layer::windows::wide_units(&*self.mem, class_arg)?) } else { None };
                 let ui = lock(&self.windows);
-                let class = if class != 0 {
-                    match ui.windows.find(&*self.mem, class, 0, pid) {
-                        Ok(c) => Some(c),
-                        // A class that does not exist matches no window.
-                        Err(_) => return Ok(0),
+                let class = if class_arg != 0 {
+                    match ui.windows.find(&*self.mem, class_arg, 0, pid) {
+                        Ok(c) => Some(Some(c)),
+                        // A class unknown here matches none of this
+                        // process's windows.
+                        Err(_) => Some(None),
                     }
                 } else {
                     None
                 };
-                let list = if parent == 0 || parent == DESKTOP_HWND {
-                    ui.windows.top_level()
-                } else {
-                    ui.windows.get(parent)?.children.clone()
-                };
-                if after != 0 {
-                    ui.windows.get(after)?;
+                let top = parent == 0 || parent == DESKTOP_HWND;
+                let list = if top { ui.windows.top_level() } else { ui.windows.get(parent)?.children.clone() };
+                let foreign = if top { ui.windows.foreign_top_level() } else { Vec::new() };
+                if after != 0 && ui.windows.get(after).is_err() && !foreign.iter().any(|f| f.hwnd == after) {
+                    return Err(1400);
                 }
-                let start =
-                    if after != 0 { list.iter().position(|h| *h == after).map_or(list.len(), |i| i + 1) } else { 0 };
                 let fold = |t: &[u16]| String::from_utf16_lossy(t).to_uppercase();
-                for &h in &list[start.min(list.len())..] {
+                // This process's windows, then the other processes' (D427).
+                let mut past = after == 0;
+                for &h in &list {
+                    if !past {
+                        past = h == after;
+                        continue;
+                    }
                     let Ok(w) = ui.windows.get(h) else { continue };
-                    if class.is_some_and(|c| c != w.class) {
+                    if class.is_some_and(|c| c != Some(w.class)) {
                         continue;
                     }
                     if let Some(t) = &title
@@ -512,6 +538,24 @@ impl<H: Host> Runtime<H> {
                         continue;
                     }
                     return Ok(h);
+                }
+                if class_arg != 0 && class_name.is_none() {
+                    return Ok(0);
+                }
+                for f in &foreign {
+                    if !past {
+                        past = f.hwnd == after;
+                        continue;
+                    }
+                    if class_name.as_ref().is_some_and(|c| fold(c) != fold(&f.class)) {
+                        continue;
+                    }
+                    if let Some(t) = &title
+                        && fold(t) != fold(&f.title)
+                    {
+                        continue;
+                    }
+                    return Ok(f.hwnd);
                 }
                 Ok(0)
             }

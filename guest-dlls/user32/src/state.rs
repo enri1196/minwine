@@ -311,8 +311,33 @@ fn get_text(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
     if !valid(hwnd) || hwnd == crate::geometry::GetDesktopWindow() {
         return 0;
     }
+    // Another process's window: its stored title, with no message, as on
+    // Windows (D427).
+    if foreign(hwnd) {
+        return foreign_text(hwnd, buf, count, ansi);
+    }
     let wp = count as i64 as u64;
     (if ansi { SendMessageA(hwnd, WM_GETTEXT, wp, buf) } else { SendMessageW(hwnd, WM_GETTEXT, wp, buf) }) as i32
+}
+
+/// Is `hwnd` a window of another process (D427)?
+fn foreign(hwnd: u64) -> bool {
+    hwnd != crate::geometry::GetDesktopWindow()
+        && call(op::QUERY, &[hwnd, q::PROCESS]) as u32 != crate::imports::GetCurrentProcessId()
+}
+
+/// Another process's window title from the window table (D427), into
+/// `buf` (`count` units or bytes, with a NUL).
+fn foreign_text(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
+    if !ansi {
+        return call(op::TEXT, &[hwnd, t::GET, buf, count as i64 as u64]) as i32;
+    }
+    let n = call(op::TEXT, &[hwnd, t::LENGTH]);
+    let Some(w) = Buf::new(2 * (n + 1)) else { return 0 };
+    let got = call(op::TEXT, &[hwnd, t::GET, w.0, n + 1]);
+    let bytes = crate::imports::WideCharToMultiByte(0, 0, w.0, got as i32, buf, count - 1, 0, 0).max(0);
+    ptr::write_u8(buf + bytes as u64, 0);
+    bytes
 }
 
 #[unsafe(no_mangle)]
@@ -332,6 +357,9 @@ pub extern "system" fn GetWindowTextA(hwnd: u64, buf: u64, count: i32) -> i32 {
 pub extern "system" fn GetWindowTextLengthW(hwnd: u64) -> i32 {
     if !valid(hwnd) {
         return 0;
+    }
+    if foreign(hwnd) {
+        return call(op::TEXT, &[hwnd, t::LENGTH]) as i32;
     }
     let n = SendMessageW(hwnd, WM_GETTEXTLENGTH, 0, 0);
     if crate::IsWindowUnicode(hwnd) != 0 || n == 0 {

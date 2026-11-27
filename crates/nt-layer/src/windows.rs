@@ -666,7 +666,37 @@ impl Windows {
         // own-top-zorder); it owns nothing yet.
         let at = self.band_start(ex_style & WS_EX_TOPMOST != 0);
         self.top.insert(at, hwnd);
+        self.publish(hwnd);
         Ok(hwnd)
+    }
+
+    /// Write `hwnd`'s parent, visibility and (top-level) class name and
+    /// title to the prefix region's window table, for other processes
+    /// (D427). Called whenever one of them changes; nothing without a
+    /// region.
+    pub fn publish(&self, hwnd: u64) {
+        let Some(region) = &self.region else { return };
+        let (Some((i, generation)), Ok(w)) = (hwnd_parts(hwnd), self.get(hwnd)) else { return };
+        let class: Vec<u16> = self.class(w.class).map(|c| c.name.encode_utf16().collect()).unwrap_or_default();
+        let visible = w.visible && w.phase == Phase::Live;
+        region.publish_window(i as u32, generation, w.parent, visible, &class, &w.text);
+    }
+
+    /// Another process's window `hwnd`, from the prefix region (D427):
+    /// `None` for this process's windows and for no window.
+    pub fn foreign(&self, hwnd: u64) -> Option<crate::family::ForeignWindow> {
+        let region = self.region.as_ref()?;
+        if self.index(hwnd).is_ok() {
+            return None;
+        }
+        let (i, generation) = hwnd_parts(hwnd)?;
+        region.foreign_window(i as u32, generation)
+    }
+
+    /// Other processes' top-level windows (D427), for FindWindow and
+    /// EnumWindows.
+    pub fn foreign_top_level(&self) -> Vec<crate::family::ForeignWindow> {
+        self.region.as_ref().map(|r| r.foreign_top_level()).unwrap_or_default()
     }
     fn index(&self, hwnd: u64) -> Result<usize> {
         let (i, generation) = hwnd_parts(hwnd).ok_or(INVALID_WINDOW)?;
@@ -1226,6 +1256,7 @@ impl Windows {
         }
         self.get_mut(hwnd)?.parent = parent;
         self.get_mut(parent)?.children.push(hwnd);
+        self.publish(hwnd);
         Ok(())
     }
 
@@ -1239,6 +1270,7 @@ impl Windows {
             p.children.retain(|h| *h != hwnd);
         }
         self.get_mut(hwnd)?.parent = 0;
+        self.publish(hwnd);
         if !self.top.contains(&hwnd) {
             let topmost = self.get(hwnd)?.ex_style & WS_EX_TOPMOST != 0;
             let at = self.band_start(topmost);
@@ -1588,6 +1620,29 @@ mod tests {
         assert_eq!(region.windows_in_use(), 2);
         a.release(ha).unwrap();
         assert_eq!(region.windows_in_use(), 1, "released in the table too");
+    }
+
+    #[test]
+    fn another_processes_window_is_seen_through_the_region() {
+        let region = std::sync::Arc::new(crate::family::Family::create(8, 16).unwrap());
+        let i = region.reserve_member(40).unwrap();
+        let other =
+            std::sync::Arc::new(crate::family::Family::attach(region.fd().try_clone_to_owned().unwrap(), i).unwrap());
+        region.release_reservation(i);
+        let mut a = Windows { region: Some(region.clone()), ..Windows::default() };
+        let b = Windows { region: Some(other), ..Windows::default() };
+        let ca = a.register(class()).unwrap();
+        let ha = a.reserve(ca, CTX, 0, 0, 0, 10, 10).unwrap();
+        a.get_mut(ha).unwrap().text = "Launcher".encode_utf16().collect();
+        a.publish(ha);
+        assert!(a.foreign(ha).is_none(), "its own window is not foreign");
+        let f = b.foreign(ha).expect("seen from the other process");
+        assert_eq!(f.class, "test".encode_utf16().collect::<Vec<u16>>());
+        assert_eq!(f.title, "Launcher".encode_utf16().collect::<Vec<u16>>());
+        assert!(!f.visible, "not yet live");
+        assert_eq!(b.foreign_top_level().len(), 1);
+        a.release(ha).unwrap();
+        assert!(b.foreign(ha).is_none());
     }
 
     /// D386: system classes (r3 ctl-classinfo-menu 32768).

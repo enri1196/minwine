@@ -826,7 +826,9 @@ impl<H: Host> Runtime<H> {
                 return Err(Error::Win(1400));
             }
             w.phase = Phase::Live;
-            w.style
+            let style = w.style;
+            ui.windows.publish(hwnd);
+            style
         };
         // WS_VISIBLE windows are shown by user32 after WM_CREATE (M9 Task
         // 25: ShowWindow's sequence, run r2 cs-trace-visible).
@@ -881,7 +883,9 @@ impl<H: Host> Runtime<H> {
             }
         }
         let tid = w.owner.tid;
-        if kick && w.phase == Phase::Live {
+        let live = w.phase == Phase::Live;
+        ui.windows.publish(hwnd);
+        if kick && live {
             ui.queues.invalidated(tid, now);
         }
         Ok(u64::from(old))
@@ -1598,6 +1602,19 @@ impl<H: Host> Runtime<H> {
             });
         }
         let ui = lock(&self.windows);
+        // Another process's window: what the prefix's window table holds
+        // (D427).
+        if let Some(f) = ui.windows.foreign(hwnd) {
+            return Ok(match which {
+                q::IS_WINDOW | q::ENABLED => 1,
+                q::VISIBLE => u64::from(f.visible),
+                q::THREAD => u64::from(f.tid),
+                q::PROCESS => u64::from(f.pid),
+                q::PARENT => f.parent,
+                q::CONTROL_ID => 0,
+                _ => return Err(Error::Win(87)),
+            });
+        }
         let w = match ui.windows.get(hwnd) {
             Ok(w) => w,
             // IsWindow leaves the last error alone (run r1 iswindow-*).
@@ -1634,6 +1651,23 @@ impl<H: Host> Runtime<H> {
         use nt_types::window::text as t;
         let hwnd = a[0];
         match a[1] {
+            // Another process's window is read from the window table and
+            // never changed from here (D427).
+            t::SET if lock(&self.windows).windows.foreign(hwnd).is_some() => Err(Error::Win(model::ACCESS)),
+            t::GET | t::LENGTH if lock(&self.windows).windows.foreign(hwnd).is_some() => {
+                let title = lock(&self.windows).windows.foreign(hwnd).map(|f| f.title).unwrap_or_default();
+                if a[1] == t::LENGTH {
+                    return Ok(title.len() as u64);
+                }
+                if a[3] == 0 {
+                    return Ok(0);
+                }
+                let n = title.len().min(usize::try_from(a[3] - 1).unwrap_or(usize::MAX));
+                let mut b: Vec<u8> = title[..n].iter().flat_map(|u| u.to_le_bytes()).collect();
+                b.extend_from_slice(&[0, 0]);
+                self.mem.write(a[2], &b).map_err(|_| Error::Win(model::BAD_POINTER))?;
+                Ok(n as u64)
+            }
             t::SET => {
                 let text = model::wide_units(&*self.mem, a[2])?;
                 let mut title = String::from_utf16_lossy(&text);
@@ -1646,7 +1680,9 @@ impl<H: Host> Runtime<H> {
                     let mut ui = lock(&self.windows);
                     let w = ui.windows.get_mut(hwnd)?;
                     w.text = text;
-                    w.parent == 0
+                    let top = w.parent == 0;
+                    ui.windows.publish(hwnd);
+                    top
                 };
                 // The title is the window's name, not a result: a failure
                 // to pass it on is logged, the text is kept. A child has no

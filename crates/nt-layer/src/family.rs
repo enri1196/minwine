@@ -67,6 +67,8 @@ const H_WAITERS: usize = 20;
 const H_NAMES: usize = 24;
 /// The window table's capacity (D427).
 const H_WINDOWS: usize = 28;
+/// The window text table's capacity (D427), after the timer generation.
+const H_TEXTS: usize = 136;
 const H_NEXT_ID: usize = 32;
 const H_LAST_SWEEP: usize = 40;
 const H_SWEEPS: usize = 48;
@@ -182,8 +184,41 @@ const WN_PID: usize = 12;
 const WN_TID: usize = 16;
 const WN_PARENT: usize = 20;
 const WN_STYLE: usize = 24;
+/// The entry's text slot + 1, for a top-level window (0: none).
+const WN_TEXT: usize = 28;
+/// `WN_STYLE` bits.
+const WS_PUB_VISIBLE: u32 = 1;
+const WS_PUB_TOP: u32 = 2;
 
-pub const SIZE: usize = (WINDOWS + WINDOW_CAP * WINDOW_SIZE).next_multiple_of(4096);
+// The text table (D427): the class name and title of top-level windows, as
+// other processes see them.
+pub const TEXT_CAP: usize = 4096;
+/// The most UTF-16 units of a class name or title other processes see.
+pub const TEXT_UNITS: usize = 256;
+const TEXTS: usize = WINDOWS + WINDOW_CAP * WINDOW_SIZE;
+const TEXT_SIZE: usize = 32 + 4 * TEXT_UNITS;
+const TX_STATE: usize = 0;
+const TX_CLASS_LEN: usize = 4;
+const TX_TITLE_LEN: usize = 8;
+const TX_CLASS: usize = 32;
+const TX_TITLE: usize = 32 + 2 * TEXT_UNITS;
+
+pub const SIZE: usize = (TEXTS + TEXT_CAP * TEXT_SIZE).next_multiple_of(4096);
+
+/// Another member's window as the window table describes it (D427).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeignWindow {
+    pub hwnd: u64,
+    pub pid: u32,
+    pub tid: u32,
+    /// The parent HWND, 0 for a top-level window.
+    pub parent: u64,
+    pub visible: bool,
+    pub top_level: bool,
+    /// For a top-level window: at most [`TEXT_UNITS`] units each.
+    pub class: Vec<u16>,
+    pub title: Vec<u16>,
+}
 
 /// Liveness bytes, far past the end of the file (OFD locks need no data).
 const LIVENESS: u64 = 1 << 40;
@@ -347,6 +382,7 @@ fn init_layout(map: &SharedMap, next_id: u64) -> io::Result<()> {
     map.u32_at(H_WAITERS).store(WAITER_CAP as u32, Ordering::Relaxed);
     map.u32_at(H_NAMES).store(NAME_CAP as u32, Ordering::Relaxed);
     map.u32_at(H_WINDOWS).store(WINDOW_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_TEXTS).store(TEXT_CAP as u32, Ordering::Relaxed);
     map.u64_at(H_NEXT_ID).store(next_id, Ordering::Relaxed);
     map.mutex_init(H_LOCK)?;
     map.u64_at(H_TIMER_GEN).store(FIRST_TIMER_GEN, Ordering::Relaxed);
@@ -368,6 +404,7 @@ fn header_ok(map: &SharedMap) -> bool {
         (H_WAITERS, WAITER_CAP as u32),
         (H_NAMES, NAME_CAP as u32),
         (H_WINDOWS, WINDOW_CAP as u32),
+        (H_TEXTS, TEXT_CAP as u32),
     ];
     map.u64_at(H_MAGIC).load(Ordering::Acquire) == MAGIC
         && header.iter().all(|&(off, v)| map.u32_at(off).load(Ordering::Relaxed) == v)
@@ -537,6 +574,7 @@ impl Family {
             (H_WAITERS, WAITER_CAP as u32),
             (H_NAMES, NAME_CAP as u32),
             (H_WINDOWS, WINDOW_CAP as u32),
+            (H_TEXTS, TEXT_CAP as u32),
         ];
         if map.u64_at(H_MAGIC).load(Ordering::Acquire) != MAGIC
             || header.iter().any(|&(off, v)| map.u32_at(off).load(Ordering::Relaxed) != v)
@@ -785,6 +823,7 @@ impl Family {
         self.put(o + WN_TID, tid);
         self.put(o + WN_PARENT, 0);
         self.put(o + WN_STYLE, 0);
+        self.put(o + WN_TEXT, 0);
         self.w32(o + WN_STATE).store(LIVE, Ordering::Release);
         Ok((slot as u32, generation))
     }
@@ -805,8 +844,124 @@ impl Family {
     }
 
     fn free_window_at(&self, o: usize) {
+        self.free_text(o);
         self.put(o + WN_GEN, self.get(o + WN_GEN).saturating_add(1).min(WINDOW_GEN_MAX));
         self.w32(o + WN_STATE).store(FREE, Ordering::Release);
+    }
+
+    fn free_text(&self, o: usize) {
+        let t = self.get(o + WN_TEXT);
+        if t != 0 && t as usize <= TEXT_CAP {
+            self.put(TEXTS + (t as usize - 1) * TEXT_SIZE + TX_STATE, FREE);
+        }
+        self.put(o + WN_TEXT, 0);
+    }
+
+    /// Publish this member's window `slot`/`generation` for other processes
+    /// (D427): its parent, visibility and, for a top-level window, its class
+    /// name and title (cut at [`TEXT_UNITS`]). Without a free text entry a
+    /// top-level window is published without text.
+    pub fn publish_window(&self, slot: u32, generation: u32, parent: u64, visible: bool, class: &[u16], title: &[u16]) {
+        if slot as usize >= WINDOW_CAP {
+            return;
+        }
+        let _g = self.lock();
+        let o = WINDOWS + slot as usize * WINDOW_SIZE;
+        if self.get(o + WN_STATE) != LIVE
+            || self.get(o + WN_GEN) != generation
+            || self.get(o + WN_MEMBER) != self.member
+        {
+            return;
+        }
+        let top = parent == 0;
+        self.put(o + WN_PARENT, parent as u32);
+        self.put(o + WN_STYLE, if visible { WS_PUB_VISIBLE } else { 0 } | if top { WS_PUB_TOP } else { 0 });
+        if !top {
+            self.free_text(o);
+            return;
+        }
+        let mut t = self.get(o + WN_TEXT);
+        if t == 0 || t as usize > TEXT_CAP {
+            let Some(free) = (0..TEXT_CAP).find(|&i| self.get(TEXTS + i * TEXT_SIZE + TX_STATE) == FREE) else {
+                self.put(o + WN_TEXT, 0);
+                return;
+            };
+            self.put(TEXTS + free * TEXT_SIZE + TX_STATE, LIVE);
+            t = free as u32 + 1;
+            self.put(o + WN_TEXT, t);
+        }
+        let x = TEXTS + (t as usize - 1) * TEXT_SIZE;
+        let write = |at: usize, len_at: usize, units: &[u16]| {
+            let n = units.len().min(TEXT_UNITS);
+            for (k, pair) in units[..n].chunks(2).enumerate() {
+                let w = u32::from(pair[0]) | u32::from(*pair.get(1).unwrap_or(&0)) << 16;
+                self.put(x + at + 4 * k, w);
+            }
+            self.put(x + len_at, n as u32);
+        };
+        write(TX_CLASS, TX_CLASS_LEN, class);
+        write(TX_TITLE, TX_TITLE_LEN, title);
+    }
+
+    fn read_units(&self, x: usize, at: usize, len_at: usize) -> Vec<u16> {
+        let n = (self.get(x + len_at) as usize).min(TEXT_UNITS);
+        (0..n)
+            .map(|i| {
+                let w = self.get(x + at + 4 * (i / 2));
+                if i % 2 == 0 { w as u16 } else { (w >> 16) as u16 }
+            })
+            .collect()
+    }
+
+    fn foreign_at(&self, slot: usize) -> Option<ForeignWindow> {
+        let o = WINDOWS + slot * WINDOW_SIZE;
+        if self.get(o + WN_STATE) != LIVE {
+            return None;
+        }
+        let style = self.get(o + WN_STYLE);
+        let t = self.get(o + WN_TEXT);
+        let (class, title) = if t != 0 && t as usize <= TEXT_CAP {
+            let x = TEXTS + (t as usize - 1) * TEXT_SIZE;
+            (self.read_units(x, TX_CLASS, TX_CLASS_LEN), self.read_units(x, TX_TITLE, TX_TITLE_LEN))
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        Some(ForeignWindow {
+            hwnd: (u64::from(self.get(o + WN_GEN) & WINDOW_GEN_MAX) << 16) | (slot as u64 + 1),
+            pid: self.get(o + WN_PID),
+            tid: self.get(o + WN_TID),
+            parent: u64::from(self.get(o + WN_PARENT)),
+            visible: style & WS_PUB_VISIBLE != 0,
+            top_level: style & WS_PUB_TOP != 0,
+            class,
+            title,
+        })
+    }
+
+    /// Another member's live window `slot`/`generation`, if there is one
+    /// (D427). This member's own windows are `None`: its local state
+    /// answers for them.
+    pub fn foreign_window(&self, slot: u32, generation: u32) -> Option<ForeignWindow> {
+        if slot as usize >= WINDOW_CAP {
+            return None;
+        }
+        let _g = self.lock();
+        let o = WINDOWS + slot as usize * WINDOW_SIZE;
+        if self.get(o + WN_GEN) != generation || self.get(o + WN_MEMBER) == self.member {
+            return None;
+        }
+        self.foreign_at(slot as usize)
+    }
+
+    /// Every other member's published top-level window, in table order
+    /// (D427): what `FindWindow` and `EnumWindows` add to this process's.
+    pub fn foreign_top_level(&self) -> Vec<ForeignWindow> {
+        let _g = self.lock();
+        (0..WINDOW_CAP)
+            .filter(|&w| self.get(WINDOWS + w * WINDOW_SIZE + WN_MEMBER) != self.member)
+            .filter_map(|w| self.foreign_at(w))
+            .filter(|f| f.top_level)
+            .collect()
     }
 
     /// The live window at `slot` with `generation`: its owner's Windows

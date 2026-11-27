@@ -276,3 +276,46 @@ fn window_slots_come_from_the_table_and_go_with_their_member() {
     assert_eq!(f.window_owner(d, gd), None);
     assert_eq!(f.windows_in_use(), before - 1);
 }
+
+/// What a member publishes about its windows, as another member reads it
+/// (D427): parent, visibility, a top-level window's class and title (cut
+/// at TEXT_UNITS), nothing about a child's text, nothing for its own.
+#[test]
+fn published_windows_are_read_by_other_members() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let (top, gt) = other.alloc_window(44).unwrap();
+    let long: Vec<u16> = (0..300).map(|n| b'a' as u16 + (n % 26) as u16).collect();
+    other.publish_window(top, gt, 0, true, &units("GameClass"), &long);
+    let (child, gc) = other.alloc_window(44).unwrap();
+    let hwnd_top = (u64::from(gt) << 16) | (top as u64 + 1);
+    other.publish_window(child, gc, hwnd_top, true, &units("Button"), &units("OK"));
+
+    let t = f.foreign_window(top, gt).expect("another member's window");
+    assert_eq!((t.pid, t.tid, t.parent, t.visible, t.top_level), (40, 44, 0, true, true));
+    assert_eq!(t.class, units("GameClass"));
+    assert_eq!(t.title.len(), TEXT_UNITS, "cut for other processes");
+    assert_eq!(t.title[..], long[..TEXT_UNITS]);
+    assert_eq!(t.hwnd, hwnd_top);
+    let c = f.foreign_window(child, gc).unwrap();
+    assert_eq!((c.parent, c.top_level), (hwnd_top, false));
+    assert!(c.class.is_empty() && c.title.is_empty(), "a child's text is not published");
+    let tops = f.foreign_top_level();
+    assert_eq!(tops.len(), 1);
+    assert_eq!(tops[0].hwnd, hwnd_top);
+    // Its own windows are not foreign to a member.
+    assert_eq!(other.foreign_window(top, gt), None);
+    assert!(other.foreign_top_level().is_empty());
+    // Hidden, then retitled: the reader sees the latest.
+    other.publish_window(top, gt, 0, false, &units("GameClass"), &units("Game"));
+    let t = f.foreign_window(top, gt).unwrap();
+    assert_eq!((t.visible, t.title.clone()), (false, units("Game")));
+    // A stale generation, or a freed window, is no window.
+    assert_eq!(f.foreign_window(top, gt + 1), None);
+    other.free_window(top, gt);
+    assert_eq!(f.foreign_window(top, gt), None);
+    assert!(f.foreign_top_level().is_empty());
+}
