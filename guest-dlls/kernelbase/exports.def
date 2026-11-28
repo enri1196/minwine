@@ -259,6 +259,8 @@ GetQueuedCompletionStatus
 GetQueuedCompletionStatusEx
 GetShortPathNameA
 GetShortPathNameW
+GetSidSubAuthority
+GetSidSubAuthorityCount
 GetStartupInfoA
 GetStartupInfoW
 GetStdHandle
@@ -290,6 +292,7 @@ GetTickCount
 GetTickCount64
 GetTimeZoneInformation
 GetTimeZoneInformationForYear
+GetTokenInformation
 GetVersion
 GetVersionExA
 GetVersionExW
@@ -386,6 +389,7 @@ OpenFileMappingW
 OpenMutexA
 OpenMutexW
 OpenProcess
+OpenProcessToken
 OpenSemaphoreA
 OpenSemaphoreW
 OpenThread

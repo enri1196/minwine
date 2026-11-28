@@ -284,14 +284,14 @@ impl ChildProcess {
 }
 
 /// A process handle's object: the current process, or a child.
-enum Proc {
+pub(crate) enum Proc {
     Current,
     Child(Arc<ChildProcess>),
 }
 
 /// The process behind `h` with `needed` access (`-1` is the current process
 /// with all access).
-fn process_of(b: &NtLayer, h: Handle, needed: u32) -> Result<Proc, NtStatus> {
+pub(crate) fn process_of(b: &NtLayer, h: Handle, needed: u32) -> Result<Proc, NtStatus> {
     match h {
         Handle::CURRENT_PROCESS => return Ok(Proc::Current),
         Handle::CURRENT_THREAD => return Err(NtStatus::OBJECT_TYPE_MISMATCH),

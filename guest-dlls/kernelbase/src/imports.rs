@@ -161,6 +161,8 @@ ntdll! {
     fn NtOpenThread(handle: u64, access: u32, oa: u64, client_id: u64) -> u32;
     fn NtOpenProcess(handle: u64, access: u32, oa: u64, client_id: u64) -> u32;
     fn NtQueryInformationProcess(process: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
+    fn NtOpenProcessToken(process: u64, access: u32, token: u64) -> u32;
+    fn NtQueryInformationToken(token: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
     fn NtQueryInformationThread(thread: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
     fn NtSetInformationThread(thread: u64, class: u32, info: u64, length: u32) -> u32;
     fn RtlExitUserThread(status: u32) -> ();

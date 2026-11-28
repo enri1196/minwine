@@ -16,6 +16,7 @@
 //!   API sets (M9 Task 19, D307);
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
 //!   (`FormatMessage`);
+//! - [`security`]: read-only process tokens (D432);
 //! - [`except`]: `RaiseException`, the unhandled-exception filter, thread
 //!   contexts and the extended context (M7).
 //!
@@ -52,6 +53,7 @@ pub mod process;
 pub mod registry;
 pub mod registry_a;
 pub mod resource;
+pub mod security;
 pub mod shlwapi;
 pub mod string;
 pub mod sync;

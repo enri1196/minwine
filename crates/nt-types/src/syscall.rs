@@ -280,6 +280,10 @@ syscalls! {
     // Cancel the synchronous request a thread waits in (D362; 148 at the
     // merge with D344 to D349, D364).
     148 NtCancelSynchronousIoFile   Broker  3;
+    // D432: read-only process tokens.
+    149 NtOpenProcessToken          Broker  3;
+    150 NtOpenProcessTokenEx        Broker  4;
+    151 NtQueryInformationToken     Broker  5;
 }
 
 impl Sysno {
@@ -426,7 +430,12 @@ mod tests {
         // D362, D364: appended after 147.
         assert_eq!(Sysno::from_raw(148), Some(Sysno::NtCancelSynchronousIoFile));
         assert_eq!(Sysno::NtCancelSynchronousIoFile.desc().argc, 3);
-        assert_eq!(Sysno::from_raw(149), None);
+        // D432: appended after 148.
+        assert_eq!(Sysno::from_raw(149), Some(Sysno::NtOpenProcessToken));
+        assert_eq!(Sysno::from_raw(150), Some(Sysno::NtOpenProcessTokenEx));
+        assert_eq!(Sysno::from_raw(151), Some(Sysno::NtQueryInformationToken));
+        assert_eq!(Sysno::NtQueryInformationToken.desc().argc, 5);
+        assert_eq!(Sysno::from_raw(152), None);
     }
 
     #[test]

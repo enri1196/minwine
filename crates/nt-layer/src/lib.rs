@@ -62,6 +62,7 @@ pub mod share;
 pub mod sync;
 pub mod threads;
 pub mod timers;
+pub mod tokens;
 pub mod vfs;
 pub mod waits;
 
@@ -1262,6 +1263,12 @@ impl NtLayer {
                 process::query(self, process, class, length, buffer.addr())
                     .unwrap_or_else(|| info::query_process(self, process, class, length, buffer.addr()))
                     .map(|data| query_reply(buffer.addr(), data, return_length))
+            }
+            NtRequest::OpenProcessToken { process, access, attributes, handle_out } => {
+                tokens::open(self, process, access, attributes, handle_out)
+            }
+            NtRequest::QueryInformationToken { token, class, buffer, length, return_length } => {
+                tokens::query(self, token, class, buffer.addr(), length, return_length)
             }
             NtRequest::QuerySystemInformation { class, buffer, length, return_length } => {
                 info::query_system(self, class, length, buffer.addr())

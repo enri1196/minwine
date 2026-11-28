@@ -152,7 +152,8 @@ pub(crate) fn file_of(b: &mut NtLayer, h: Handle) -> Result<(Arc<FileObject>, Ac
         | Object::IoCompletion(_)
         | Object::Child(_)
         | Object::ChildThread(_)
-        | Object::Key(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        | Object::Key(_)
+        | Object::Token => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => Err(NtStatus::INVALID_DEVICE_REQUEST),
     }
 }
@@ -661,6 +662,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
             | Object::Child(_)
             | Object::ChildThread(_)
             | Object::Key(_)
+            | Object::Token
     ) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -1211,7 +1213,8 @@ impl Target {
             | Object::IoCompletion(_)
             | Object::Child(_)
             | Object::ChildThread(_)
-            | Object::Key(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            | Object::Key(_)
+            | Object::Token => Err(NtStatus::OBJECT_TYPE_MISMATCH),
             Object::File(f) => read_file(f, &self.locks, length, byte_offset, Vec::new()),
         }
     }
@@ -1304,7 +1307,8 @@ impl Target {
             | Object::IoCompletion(_)
             | Object::Child(_)
             | Object::ChildThread(_)
-            | Object::Key(_) => {
+            | Object::Key(_)
+            | Object::Token => {
                 return Err(NtStatus::OBJECT_TYPE_MISMATCH);
             }
             Object::File(f) => return write_file(f, append_only, &self.locks, data, byte_offset),
@@ -1344,7 +1348,8 @@ impl Target {
             | Object::IoCompletion(_)
             | Object::Child(_)
             | Object::ChildThread(_)
-            | Object::Key(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            | Object::Key(_)
+            | Object::Token => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         }
     }
 
@@ -1370,7 +1375,8 @@ impl Target {
             | Object::IoCompletion(_)
             | Object::Child(_)
             | Object::ChildThread(_)
-            | Object::Key(_) => {
+            | Object::Key(_)
+            | Object::Token => {
                 return Err(NtStatus::OBJECT_TYPE_MISMATCH);
             }
             _ if class == ic::FILE_POSITION_INFORMATION => {
@@ -1576,7 +1582,8 @@ pub(crate) fn query_information(
         | Object::IoCompletion(_)
         | Object::Child(_)
         | Object::ChildThread(_)
-        | Object::Key(_) => {
+        | Object::Key(_)
+        | Object::Token => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -1677,7 +1684,8 @@ pub(crate) fn cancel_io(
         | Object::IoCompletion(_)
         | Object::Child(_)
         | Object::ChildThread(_)
-        | Object::Key(_) => {
+        | Object::Key(_)
+        | Object::Token => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -1735,7 +1743,8 @@ pub(crate) fn cancel_io_thread(
         | Object::IoCompletion(_)
         | Object::Child(_)
         | Object::ChildThread(_)
-        | Object::Key(_) => {
+        | Object::Key(_)
+        | Object::Token => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
@@ -1867,7 +1876,8 @@ pub(crate) fn set_information(
         | Object::IoCompletion(_)
         | Object::Child(_)
         | Object::ChildThread(_)
-        | Object::Key(_) => {
+        | Object::Key(_)
+        | Object::Token => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
         // Positions of streams and devices are not kept; nothing else
@@ -2102,7 +2112,8 @@ pub(crate) fn query_volume(
         | Object::IoCompletion(_)
         | Object::Child(_)
         | Object::ChildThread(_)
-        | Object::Key(_) => {
+        | Object::Key(_)
+        | Object::Token => {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         }
     };
