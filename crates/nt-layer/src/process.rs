@@ -441,6 +441,49 @@ pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64
     })())
 }
 
+/// `NtQueryInformationProcess(ProcessImageFileNameWin32)` (D432): the main
+/// image's path as a `UNICODE_STRING` whose buffer follows it, for the
+/// process itself or a family member, with
+/// `PROCESS_QUERY_LIMITED_INFORMATION`. A buffer too small is
+/// `STATUS_INFO_LENGTH_MISMATCH` with the size in `ReturnLength`; a member
+/// whose path was too long to record is `STATUS_NAME_TOO_LONG`.
+pub(crate) fn image_name(
+    b: &NtLayer,
+    h: Handle,
+    length: u32,
+    buffer: u64,
+    return_length: Option<GuestPtr<u32>>,
+) -> Result<NtReply, NtStatus> {
+    let units = match process_of(b, h, pr::QUERY_LIMITED_INFORMATION)? {
+        Proc::Current => b.image_path.clone(),
+        Proc::Child(c) => {
+            let f = b.engine.family().ok_or(NtStatus::UNSUCCESSFUL)?;
+            f.image_path_of_pid(c.pid)?.ok_or(NtStatus::UNSUCCESSFUL)?
+        }
+    };
+    let bytes = 2 * units.len();
+    let size = 16 + bytes + 2;
+    let mut outputs = Vec::new();
+    if let Some(rl) = return_length {
+        outputs.push(Output::u32(rl, size as u32));
+    }
+    if (length as usize) < size {
+        return Ok(NtReply::Out { status: NtStatus::INFO_LENGTH_MISMATCH, outputs });
+    }
+    if !buffer.is_multiple_of(8) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
+    let mut out = vec![0u8; size];
+    out[0..2].copy_from_slice(&(bytes as u16).to_le_bytes());
+    out[2..4].copy_from_slice(&((bytes + 2) as u16).to_le_bytes());
+    out[8..16].copy_from_slice(&(buffer + 16).to_le_bytes());
+    for (i, u) in units.iter().enumerate() {
+        out[16 + 2 * i..18 + 2 * i].copy_from_slice(&u.to_le_bytes());
+    }
+    outputs.insert(0, Output::new(buffer, out));
+    Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
+}
+
 /// The handle entry for a new handle to `object`.
 fn entry(object: Object, access: u32, attributes: u32) -> Entry {
     Entry { object, access: Access(access), inherit: attributes & OBJ_INHERIT != 0, protect: false }

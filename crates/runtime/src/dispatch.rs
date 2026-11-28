@@ -456,6 +456,14 @@ impl<H: Host> Runtime<H> {
         Err(NtStatus::NOT_SUPPORTED)
     }
 
+    /// The main image's path as the guest sees it (D432), for
+    /// `QueryFullProcessImageNameW` here and in other processes.
+    pub fn image_started(&self, path: &str) {
+        if let Some(gateway) = &self.in_process {
+            gateway.with_nt_layer(|nt| nt.set_image_path(path));
+        }
+    }
+
     /// Typed thread start. The suspended start gate never holds the NT lock.
     pub(crate) fn thread_started(&self, teb: u64) -> Completion {
         let Some(gateway) = &self.in_process else {

@@ -16,9 +16,7 @@ oracle = no
 timeout-seconds = 300
 profiles = nested-wayland native-windows
 second-launch = second
-# Expected to fail (D422, D432): GetAncestor(GA_PARENT) of a message-only
-# window is 0 in minwine (Windows gives its message root), and minwine
-# cannot yet give another process's image path, so the first never trusts
-# the sender and nothing after N-image happens. SumatraPDF's hand-over
-# passes.
-xfail = N-msgonly-parent N-image N-confirm N-confirm-sender N-data
+# Both hand-overs pass (D432). Expected to fail (D422): GetAncestor
+# (GA_PARENT) of a message-only window is 0 in minwine, where Windows gives
+# its message root (a difference D432 records).
+xfail = N-msgonly-parent

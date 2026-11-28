@@ -324,6 +324,9 @@ pub struct NtLayer {
     started: bool,
     /// `ProcessCookie`, for `RtlEncodePointer`.
     cookie: u32,
+    /// The main image's path as the guest sees it (D432), for
+    /// `ProcessImageFileNameWin32`.
+    image_path: Vec<u16>,
     diagnostics: Diagnostics,
     /// The file-id table, shared with directory watches (D300).
     ids: files::SharedIds,
@@ -425,6 +428,7 @@ impl NtLayer {
             peb: 0,
             started: false,
             cookie: 0,
+            image_path: Vec::new(),
             diagnostics: Diagnostics::stderr(),
             ids: files::SharedIds::default(),
             io_locks: files::IoLocks::default(),
@@ -651,6 +655,16 @@ impl NtLayer {
     /// calls.
     pub fn set_cookie(&mut self, cookie: u32) {
         self.cookie = cookie;
+    }
+
+    /// Process setup: the main image's path as the guest sees it (D432),
+    /// also written to the family's member table for other processes. Not
+    /// reachable from guest calls.
+    pub fn set_image_path(&mut self, path: &str) {
+        self.image_path = path.encode_utf16().collect();
+        if let Some(f) = self.engine.family() {
+            f.set_image_path(&self.image_path);
+        }
     }
 
     /// Where `MinwineLog` messages go (the host's stderr by default).
@@ -1258,6 +1272,11 @@ impl NtLayer {
             NtRequest::CreateNamedPipeFile(cp) => pipes::create(self, cp),
             NtRequest::FsControlFile { file, notify, io_status, code, input, output, output_length } => {
                 pipes::fs_control(self, file, notify, io_status, code, &input, output, output_length)
+            }
+            NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
+                if class == nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 =>
+            {
+                process::image_name(self, process, length, buffer.addr(), return_length)
             }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
                 process::query(self, process, class, length, buffer.addr())

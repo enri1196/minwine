@@ -1,7 +1,7 @@
-//! Read-only process tokens (D432): `OpenProcessToken`,
-//! `GetTokenInformation` for `TokenIntegrityLevel`, and the two SID readers
-//! Notepad++'s sender check uses. advapi32 forwards them here, as Windows'
-//! does through the API sets.
+//! What Notepad++'s sender check needs (D432): read-only process tokens
+//! (`OpenProcessToken`, `GetTokenInformation` for `TokenIntegrityLevel`, the
+//! two SID readers), which advapi32 forwards here as Windows' does through
+//! the API sets, and `QueryFullProcessImageNameW`.
 
 use guest_common::ptr;
 use nt_types::NtStatus;
@@ -45,4 +45,51 @@ pub extern "system" fn GetSidSubAuthority(sid: u64, n: u32) -> u64 {
 pub extern "system" fn GetSidSubAuthorityCount(sid: u64) -> u64 {
     ptr::set_last_error(0);
     sid + 1
+}
+
+const INVALID_PARAMETER: u32 = 87;
+const INSUFFICIENT_BUFFER: u32 = 122;
+const NOT_ENOUGH_MEMORY: u32 = 8;
+
+/// QueryFullProcessImageNameW (D432): the main image's path, as
+/// `GetModuleFileNameW(0)` gives it in that process, through
+/// `NtQueryInformationProcess(ProcessImageFileNameWin32)`. Flags 0 only
+/// (`PROCESS_NAME_NATIVE` is ERROR_INVALID_PARAMETER); a buffer too small
+/// for the path and its NUL is ERROR_INSUFFICIENT_BUFFER; `*size` becomes
+/// the length without the NUL.
+#[unsafe(no_mangle)]
+pub extern "system" fn QueryFullProcessImageNameW(process: u64, flags: u32, out: u64, size: u64) -> u32 {
+    use nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 as CLASS;
+    if flags != 0 || size == 0 {
+        return fail(INVALID_PARAMETER);
+    }
+    // The size first: a 0-length query gives it in ReturnLength.
+    let mut need = 0u32;
+    let s = imports::NtQueryInformationProcess(process, CLASS, 0, 0, ptr::addr_of(&mut need));
+    if s != NtStatus::INFO_LENGTH_MISMATCH.to_raw() {
+        return bool_of(if NtStatus(s).is_success() { NtStatus::UNSUCCESSFUL.to_raw() } else { s });
+    }
+    let buf = crate::base::alloc(u64::from(need));
+    if buf == 0 {
+        return fail(NOT_ENOUGH_MEMORY);
+    }
+    let s = imports::NtQueryInformationProcess(process, CLASS, buf, need, 0);
+    let ok = if !NtStatus(s).is_success() {
+        bool_of(s)
+    } else {
+        let units = u32::from(ptr::read_u16(buf)) / 2;
+        let text = ptr::read_u64(buf + 8);
+        if units + 1 > ptr::read_u32(size) {
+            fail(INSUFFICIENT_BUFFER)
+        } else {
+            for i in 0..u64::from(units) {
+                ptr::write_u16(out + 2 * i, ptr::read_u16(text + 2 * i));
+            }
+            ptr::write_u16(out + 2 * u64::from(units), 0);
+            ptr::write_u32(size, units);
+            1
+        }
+    };
+    crate::base::free(buf);
+    ok
 }

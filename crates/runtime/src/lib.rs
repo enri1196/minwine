@@ -534,6 +534,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     rt.with_vm(|vm| process::place_activation_contexts(vm, p.peb, context.as_deref(), &system))?;
     rt.process_started(p.peb)
         .map_err(|status| RunError::Status { what: "registering the process PEB".into(), status })?;
+    rt.image_started(image_path);
     rt.set_peb(p.peb)?;
     rt.set_main_teb(p.teb)?;
     let thread_start = rt.set_thread_start(image.stack_reserve);

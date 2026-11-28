@@ -457,3 +457,25 @@ fn message_only_windows_are_published_apart_from_top_level_ones() {
     assert_eq!(m[0].hwnd, w.hwnd);
     assert!(other.foreign_message_only().is_empty(), "its own are not foreign");
 }
+
+/// Each member records its image path for the others (D432); a path over
+/// IMAGE_UNITS is marked too long, and a reused slot starts without one.
+#[test]
+fn members_image_paths_are_read_by_process_id() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    assert_eq!(f.image_path_of_pid(40), Ok(None), "none recorded yet");
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    other.set_image_path(&units(r"C:\Program Files\Notepad++\notepad++.exe"));
+    assert_eq!(f.image_path_of_pid(40), Ok(Some(units(r"C:\Program Files\Notepad++\notepad++.exe"))));
+    // An odd length keeps its last unit.
+    other.set_image_path(&units(r"C:\a.exe"));
+    assert_eq!(f.image_path_of_pid(40), Ok(Some(units(r"C:\a.exe"))));
+    other.set_image_path(&vec![b'a' as u16; IMAGE_UNITS + 1]);
+    assert_eq!(f.image_path_of_pid(40), Err(NtStatus::NAME_TOO_LONG));
+    other.set_image_path(&vec![b'a' as u16; IMAGE_UNITS]);
+    assert_eq!(f.image_path_of_pid(40).unwrap().map(|p| p.len()), Some(IMAGE_UNITS));
+    assert_eq!(f.image_path_of_pid(41), Err(NtStatus::INVALID_PARAMETER), "no such member");
+}

@@ -462,6 +462,7 @@ PostQueuedCompletionStatus
 PulseEvent
 QueryActCtxSettingsW
 QueryActCtxW
+QueryFullProcessImageNameW
 QueryPerformanceCounter
 QueryPerformanceFrequency
 QueryThreadpoolStackInformation

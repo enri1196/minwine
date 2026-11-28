@@ -32,10 +32,12 @@ use sys::shm::SharedMap;
 
 use crate::sync::{MutexState, SyncError};
 
-/// `MWFAMLY3`: the arena with the window table (D427).
-const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY3");
-/// The arena layout version (D272; 2 since D276/D277).
-pub const VERSION: u32 = 3;
+/// `MWFAMLY4`: the arena with the window table (D427) and the members'
+/// image paths (D432).
+const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY4");
+/// The arena layout version (D272; 2 since D276/D277, 3 since D427, 4 since
+/// D432).
+pub const VERSION: u32 = 4;
 /// Windows in the prefix at once (D427): the window table's entries.
 pub const WINDOW_CAP: usize = 16384;
 /// The window slot never allocated: slot 15 with generation 1 is
@@ -75,6 +77,8 @@ const H_TEXTS: usize = 136;
 /// The posted-record ring's capacity (D428) and its next sequence number.
 const H_POSTS: usize = 140;
 const H_POST_SEQ: usize = 144;
+/// The image path array's units per member (D432).
+const H_IMAGES: usize = 152;
 const H_NEXT_ID: usize = 32;
 const H_LAST_SWEEP: usize = 40;
 const H_SWEEPS: usize = 48;
@@ -260,7 +264,19 @@ pub const DATA_SLOT_SIZE: usize = 64 * 1024;
 const DATA_MAP: usize = POSTS + POST_CAP * POST_SIZE;
 const DATA: usize = (DATA_MAP + 4 * DATA_SLOTS).next_multiple_of(4096);
 
-pub const SIZE: usize = (DATA + DATA_SLOTS * DATA_SLOT_SIZE).next_multiple_of(4096);
+// The members' image paths (D432): one entry per member slot, written by
+// the member itself as it starts, for QueryFullProcessImageNameW from
+// other processes.
+/// Most UTF-16 units of a stored path, its NUL not counted.
+pub const IMAGE_UNITS: usize = 1023;
+const IMAGES: usize = (DATA + DATA_SLOTS * DATA_SLOT_SIZE).next_multiple_of(4096);
+const IMAGE_SIZE: usize = 8 + 2 * (IMAGE_UNITS + 1);
+const IM_LEN: usize = 0;
+/// 1 when the member's path was longer than [`IMAGE_UNITS`] (not stored).
+const IM_LONG: usize = 4;
+const IM_UNITS: usize = 8;
+
+pub const SIZE: usize = (IMAGES + MEMBER_CAP * IMAGE_SIZE).next_multiple_of(4096);
 
 /// What a member's inbox holds (D428, D429).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -479,6 +495,7 @@ fn init_layout(map: &SharedMap, next_id: u64) -> io::Result<()> {
     map.u32_at(H_WINDOWS).store(WINDOW_CAP as u32, Ordering::Relaxed);
     map.u32_at(H_TEXTS).store(TEXT_CAP as u32, Ordering::Relaxed);
     map.u32_at(H_POSTS).store(POST_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_IMAGES).store(IMAGE_UNITS as u32, Ordering::Relaxed);
     map.u64_at(H_NEXT_ID).store(next_id, Ordering::Relaxed);
     map.mutex_init(H_LOCK)?;
     map.u64_at(H_TIMER_GEN).store(FIRST_TIMER_GEN, Ordering::Relaxed);
@@ -502,6 +519,7 @@ fn header_ok(map: &SharedMap) -> bool {
         (H_WINDOWS, WINDOW_CAP as u32),
         (H_TEXTS, TEXT_CAP as u32),
         (H_POSTS, POST_CAP as u32),
+        (H_IMAGES, IMAGE_UNITS as u32),
     ];
     map.u64_at(H_MAGIC).load(Ordering::Acquire) == MAGIC
         && header.iter().all(|&(off, v)| map.u32_at(off).load(Ordering::Relaxed) == v)
@@ -646,6 +664,7 @@ impl Family {
             f.put(m + M_PARENT, NO_MEMBER);
             f.put(m + M_EXIT_CODE, 0);
             f.put(m + M_EXIT_SET, 0);
+            f.clear_image(i);
             f.w32(m + M_STATE).store(LIVE, Ordering::Release);
             drop(g);
             (i, next as u32, next as u32 + 4)
@@ -673,6 +692,7 @@ impl Family {
             (H_WINDOWS, WINDOW_CAP as u32),
             (H_TEXTS, TEXT_CAP as u32),
             (H_POSTS, POST_CAP as u32),
+            (H_IMAGES, IMAGE_UNITS as u32),
         ];
         if map.u64_at(H_MAGIC).load(Ordering::Acquire) != MAGIC
             || header.iter().any(|&(off, v)| map.u32_at(off).load(Ordering::Relaxed) != v)
@@ -806,6 +826,7 @@ impl Family {
         self.put(m + M_PARENT, self.member);
         self.put(m + M_EXIT_CODE, 0);
         self.put(m + M_EXIT_SET, 0);
+        self.clear_image(i);
         self.w32(m + M_STATE).store(RESERVED, Ordering::Release);
         drop(g);
         Ok(i)
@@ -844,6 +865,65 @@ impl Family {
             FREE => None,
             s => Some((self.get(m + M_PID), s == LIVE)),
         }
+    }
+
+    fn image_off(&self, i: u32) -> usize {
+        IMAGES + i as usize * IMAGE_SIZE
+    }
+
+    fn clear_image(&self, i: u32) {
+        let o = self.image_off(i);
+        self.put(o + IM_LEN, 0);
+        self.put(o + IM_LONG, 0);
+    }
+
+    /// Record this member's image path (D432), as the guest sees it, for
+    /// other members' `QueryFullProcessImageNameW`. A path longer than
+    /// [`IMAGE_UNITS`] is not stored, only marked as too long.
+    pub fn set_image_path(&self, units: &[u16]) {
+        if self.member as usize >= MEMBER_CAP {
+            return;
+        }
+        let _g = self.lock();
+        let o = self.image_off(self.member);
+        if units.len() > IMAGE_UNITS {
+            self.put(o + IM_LEN, 0);
+            self.put(o + IM_LONG, 1);
+            return;
+        }
+        for (k, pair) in units.chunks(2).enumerate() {
+            let w = u32::from(pair[0]) | u32::from(*pair.get(1).unwrap_or(&0)) << 16;
+            self.put(o + IM_UNITS + 4 * k, w);
+        }
+        self.put(o + IM_LONG, 0);
+        self.put(o + IM_LEN, units.len() as u32);
+    }
+
+    /// The image path the member with Windows process id `pid` recorded
+    /// (D432): `Ok(None)` when it recorded none yet, `Err(NAME_TOO_LONG)`
+    /// for one too long to store, and `Err(INVALID_PARAMETER)` for no such
+    /// member.
+    pub fn image_path_of_pid(&self, pid: u32) -> Result<Option<Vec<u16>>, NtStatus> {
+        let _g = self.lock();
+        let i = (0..MEMBER_CAP as u32)
+            .find(|&i| self.get(self.member_off(i) + M_STATE) != FREE && self.get(self.member_off(i) + M_PID) == pid)
+            .ok_or(NtStatus::INVALID_PARAMETER)?;
+        let o = self.image_off(i);
+        if self.get(o + IM_LONG) != 0 {
+            return Err(NtStatus::NAME_TOO_LONG);
+        }
+        let n = (self.get(o + IM_LEN) as usize).min(IMAGE_UNITS);
+        if n == 0 {
+            return Ok(None);
+        }
+        Ok(Some(
+            (0..n)
+                .map(|k| {
+                    let w = self.get(o + IM_UNITS + 4 * (k / 2));
+                    if k % 2 == 0 { w as u16 } else { (w >> 16) as u16 }
+                })
+                .collect(),
+        ))
     }
 
     /// The member with Windows process id `pid`, if one is in the table.
