@@ -2,10 +2,10 @@
 // link: ntdll advapi32
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// D435's first check: OpenGL through Mesa's Zink on Vulkan, with the pinned
+// D491's first check: OpenGL through Mesa's Zink on Vulkan, with the pinned
 // mesa-dist-win build (opengl32.dll and libgallium_wgl.dll) next to the exe.
 // Before loading opengl32.dll the program sets GALLIUM_DRIVER=zink unless it
-// is set, as D435 has minwine do. If lvp_icd.x86_64.json (Mesa's lavapipe
+// is set, as D491 has minwine do. If lvp_icd.x86_64.json (Mesa's lavapipe
 // Vulkan driver, from the same archive) is next to the exe, the Vulkan
 // loader is pointed at it alone (VK_DRIVER_FILES), for a host without a GPU
 // such as the Windows runner, and LIBGL_ALWAYS_SOFTWARE=1 lets Zink take

@@ -291,7 +291,7 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
     let mut nt_layer = NtLayer::new(Streams::host(), vfs, system);
     nt_layer.set_cookie(random_u32());
-    // The prefix's object region (D426): before any id is handed out.
+    // The prefix's object region (D482): before any id is handed out.
     nt_layer
         .join_prefix()
         .map_err(|status| RunError::Status { what: "joining the prefix object region (run/objects)".into(), status })?;

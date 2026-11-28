@@ -3,13 +3,13 @@
 # calls their sources make, in the same order
 # (tests/guest-progs/m9_second_instance.c). The runner starts it as "first"
 # and, at the same time, as a separate `minwine run` with "second"
-# (second-launch, D426). Natively (no arguments) the program starts the
+# (second-launch, D482). Natively (no arguments) the program starts the
 # second role itself. Native run r1 46134229772 (windows-2025, build
 # 10.0.26100.33828, built from 5487955), docs/m9-evidence/second-instance-r1-windows:
 # every check passed but N-msgonly-hidden, since FindWindow finds another
 # process's message-only window; that check is replaced by the N-msgonly-*
 # lookups. Run r2 46138080600 (built from d316a0e),
-# docs/m9-evidence/second-instance-r2-windows: all 23 checks pass (D433).
+# docs/m9-evidence/second-instance-r2-windows: all 23 checks pass (D489).
 exe = m9_second_instance.exe
 args = first
 since = M9
@@ -17,7 +17,7 @@ oracle = no
 timeout-seconds = 300
 profiles = nested-wayland native-windows
 second-launch = second
-# Both hand-overs pass (D432). Expected to fail (D422): GetAncestor
+# Both hand-overs pass (D488). Expected to fail (D478): GetAncestor
 # (GA_PARENT) of a message-only window is 0 in minwine, where Windows gives
-# its message root (a difference D433 records).
+# its message root (a difference D489 records).
 xfail = N-msgonly-parent

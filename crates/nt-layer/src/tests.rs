@@ -57,7 +57,7 @@ impl Dirs {
         // Named pipes stay in the test's own directory (D284).
         std::fs::create_dir_all(self.path(".pipes")).unwrap();
         assert!(vfs.set_pipe_root(&self.path(".pipes")));
-        // So do named sections' files (D421).
+        // So do named sections' files (D477).
         std::fs::create_dir_all(self.path(".sections")).unwrap();
         assert!(vfs.set_sections_dir(&self.path(".sections")));
         vfs

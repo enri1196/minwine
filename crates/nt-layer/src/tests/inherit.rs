@@ -196,7 +196,7 @@ fn inherited_handles_keep_their_values_access_flags_and_objects() {
 
 /// NT layers that never joined a prefix region (unit tests, embeddings
 /// without a prefix) keep separate namespaces (D223, D273); real roots join
-/// the region (D426, the next test).
+/// the region (D482, the next test).
 #[test]
 fn a_name_in_one_family_is_not_found_by_a_root_outside_the_region() {
     let mut p = T::new("inherit-root-a");
@@ -212,7 +212,7 @@ fn a_name_in_one_family_is_not_found_by_a_root_outside_the_region() {
     let mut other = T::new("inherit-root-b");
     let oa = other.oa_named(Some(r"\BaseNamedObjects\only-in-a"));
     let (st, _) = other.out_handle(RawCall::new(Sysno::NtOpenEvent, &[OUT, event::ALL_ACCESS as u64, oa]));
-    assert_eq!(st, NtStatus::OBJECT_NAME_NOT_FOUND, "no region joined: separate namespaces (D273, D426)");
+    assert_eq!(st, NtStatus::OBJECT_NAME_NOT_FOUND, "no region joined: separate namespaces (D273, D482)");
 }
 
 #[test]
@@ -547,7 +547,7 @@ fn standard_handles_duplicate_into_the_child_and_values_may_dangle() {
     assert_eq!(p.read(f, 16, Some(0)), (NtStatus::SUCCESS, b"dup".to_vec()));
 }
 
-/// A root that joined the prefix region in `run` (D426), with its sections
+/// A root that joined the prefix region in `run` (D482), with its sections
 /// in `run/sections/` as in a real prefix.
 fn root_in(run: &std::path::Path, name: &str) -> T {
     let dirs = Dirs::new(name);
@@ -576,7 +576,7 @@ fn roots_that_join_the_prefix_region_share_names_sections_and_ids() {
     assert_eq!((b.b.process_id(), b.b.main_thread_id), (16, 20));
     assert!(run.join("objects").is_file());
     let b_ctx = CallCtx { pid: 16, tid: 20 };
-    // A named event made by one root is opened by the other (D421).
+    // A named event made by one root is opened by the other (D477).
     let e = a.inh_event(Some(r"\BaseNamedObjects\in-the-prefix"));
     let oa = b.oa_named(Some(r"\BaseNamedObjects\in-the-prefix"));
     b.m.write_u64(OUT, 0).unwrap();
@@ -597,7 +597,7 @@ fn roots_that_join_the_prefix_region_share_names_sections_and_ids() {
     b.m.write_u64(OUT, 0).unwrap();
     let st = b.call_as(&b_ctx, RawCall::new(Sysno::NtOpenSection, &[OUT, s::MAP_READ as u64, oa]));
     assert_eq!(st, NtStatus::SUCCESS, "a section of another root");
-    // And the other root's process, by id (D423).
+    // And the other root's process, by id (D479).
     a.m.write_u32(OA + oa::LENGTH as u64, oa::SIZE as u32).unwrap();
     a.m.write_u64(OA + oa::OBJECT_NAME as u64, 0).unwrap();
     a.m.write_u32(OA + oa::ATTRIBUTES as u64, 0).unwrap();

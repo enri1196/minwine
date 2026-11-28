@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-13
 - **Milestone:** M9
-- **Amended by:** D328, D421, D423
+- **Amended by:** D328, D477, D479
 - **Superseded by:** —
 
 **Decision.** `CreateProcessW` resolves and validates in kernelbase, then makes

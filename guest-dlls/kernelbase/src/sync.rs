@@ -70,7 +70,7 @@ struct ObjectName {
 }
 
 /// Does the UTF-16 string at `s` start with the ASCII `prefix`, in exactly
-/// that case? `LOCAL\x` is not `Local\x` on Windows (D425).
+/// that case? `LOCAL\x` is not `Local\x` on Windows (D481).
 fn has_prefix(s: u64, n: usize, prefix: &str) -> bool {
     prefix.len() <= n && prefix.bytes().enumerate().all(|(i, b)| ptr::read_u16(s + 2 * i as u64) == b as u16)
 }
@@ -126,7 +126,7 @@ pub(crate) fn create_named(name: u64, attributes: u32, create: impl FnOnce(u64, 
     let mut h = 0u64;
     let s = match n.as_mut() {
         Some(n) => {
-            // Case-sensitive, as on Windows (D425).
+            // Case-sensitive, as on Windows (D481).
             let mut oa = ObjectAttributes::new(&mut n.us, attributes | OBJ_OPENIF);
             create(addr_of(&mut h), addr_of(&mut oa))
         }
@@ -167,7 +167,7 @@ pub(crate) fn open_named(name: u64, inherit_handle: u32, open: impl FnOnce(u64, 
             return 0;
         }
     };
-    // Case-sensitive, as on Windows (D425).
+    // Case-sensitive, as on Windows (D481).
     let attributes = if inherit_handle != 0 { OBJ_INHERIT } else { 0 };
     let mut oa = ObjectAttributes::new(&mut n.us, attributes);
     let mut h = 0u64;

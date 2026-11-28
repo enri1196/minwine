@@ -1,4 +1,4 @@
-# D433. Native runs of m9_second_instance: how message-only windows are found
+# D489. Native runs of m9_second_instance: how message-only windows are found
 
 - **Status:** active
 - **Recorded:** 2026-11-28
@@ -8,7 +8,7 @@
 
 **Decision.** Two native runs of `m9_second_instance` on Windows Server 2025
 (build 10.0.26100.33828) show how another process finds a message-only
-window. D432 item 1 said `FindWindow` skips it, which is wrong. The rules
+window. D488 item 1 said `FindWindow` skips it, which is wrong. The rules
 become:
 
 | Lookup of another process's message-only window | Windows (run) | minwine |
@@ -21,13 +21,13 @@ become:
 | `GetParent` (in its own process) | 0 (r2) | 0 |
 | `GetAncestor(GA_PARENT)` (in its own process) | a window that is not the desktop window (r2) | 0, a recorded difference |
 
-- **`FindWindowEx(HWND_MESSAGE, …)` finds them.** D432 recorded the opposite
+- **`FindWindowEx(HWND_MESSAGE, …)` finds them.** D488 recorded the opposite
   as a difference; that difference is closed.
 - **The message root stays a difference.** Windows parents every
   message-only window to a hidden window of its own. minwine has none, so
   `GetAncestor(GA_PARENT)` gives 0. `N-msgonly-parent` stays xfail until a
   target needs that window.
-- **What does not change.** The rest of D432 item 1 stays as recorded (no
+- **What does not change.** The rest of D488 item 1 stays as recorded (no
   showing, no native window, sends and posts across processes), as do
   items 2 to 4.
 
@@ -42,7 +42,7 @@ become:
 - Under minwine, the same case is ok with `N-msgonly-parent` its only
   xfail.
 
-It amends **D432** (item 1, the lookups of message-only windows).
+It amends **D488** (item 1, the lookups of message-only windows).
 
 Evidence: `docs/m9-evidence/second-instance-r1-windows`,
 `docs/m9-evidence/second-instance-r2-windows`,

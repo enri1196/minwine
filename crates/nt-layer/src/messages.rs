@@ -122,7 +122,7 @@ pub enum SendKind {
     Notify,
     /// `SendMessageCallback`: the sender's thread gets the result later.
     Callback { proc: u64, data: u64 },
-    /// A send from another process (D429), queued by this process's inbox
+    /// A send from another process (D485), queued by this process's inbox
     /// thread from its proxy queue: the receiver sees a plain send
     /// (`ISMEX_SEND`). The proxy queue gets two completions with `data`: the
     /// result ([`PROXY_REPLIED`], early after a `ReplyMessage`), for the
@@ -131,12 +131,12 @@ pub enum SendKind {
     Proxy { data: u64 },
 }
 
-/// The thread id of a process's proxy queue (D429): the inbox thread's,
+/// The thread id of a process's proxy queue (D485): the inbox thread's,
 /// never a Windows thread id (those are multiples of 4).
 pub const PROXY_TID: u32 = 1;
-/// A proxy send's completion `proc`: its result (D429).
+/// A proxy send's completion `proc`: its result (D485).
 pub const PROXY_REPLIED: u64 = 0;
-/// A proxy send's completion `proc`: its window procedure returned (D429).
+/// A proxy send's completion `proc`: its window procedure returned (D485).
 pub const PROXY_DONE: u64 = 1;
 
 /// A sent message between threads (an envelope): what the receiver's
@@ -634,7 +634,7 @@ impl Queues {
         Ok(id)
     }
 
-    /// A send by thread `from` to another process's window (D429): an
+    /// A send by thread `from` to another process's window (D485): an
     /// envelope that waits for the reply the inbox thread brings
     /// ([`complete`](Self::complete)) and is never handed to a thread of
     /// this process. Its id, for the sender's wait.
@@ -648,7 +648,7 @@ impl Queues {
         id
     }
 
-    /// The reply from another process to outgoing send `id` (D429): its
+    /// The reply from another process to outgoing send `id` (D485): its
     /// sender wakes as for a local reply. Nothing for a send its sender
     /// gave up on.
     pub fn complete(&mut self, id: u64, result: u64, now: u64) {
@@ -693,7 +693,7 @@ impl Queues {
         None
     }
 
-    /// Withdraw send `id` if its receiver has not started it (D429: another
+    /// Withdraw send `id` if its receiver has not started it (D485: another
     /// process's sender gave up): true if it was withdrawn, and then nothing
     /// is delivered for it.
     pub fn withdraw_queued(&mut self, id: u64) -> bool {
@@ -709,7 +709,7 @@ impl Queues {
         true
     }
 
-    /// Is `id` an outgoing send to another process (D429)?
+    /// Is `id` an outgoing send to another process (D485)?
     pub fn is_outgoing(&self, id: u64) -> bool {
         self.sends.get(&id).is_some_and(|e| e.receiver == PROXY_TID)
     }

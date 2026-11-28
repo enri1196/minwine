@@ -268,9 +268,9 @@ pub struct Vfs {
     names: Mutex<HashMap<(u64, u64), NameCache>>,
     /// `<prefix>/named-pipes/`, made on first use (D284).
     pipes: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
-    /// `<prefix>/run/sections/`, made on first use (D421).
+    /// `<prefix>/run/sections/`, made on first use (D477).
     sections: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
-    /// `<prefix>/run/`, made on first use (D426).
+    /// `<prefix>/run/`, made on first use (D482).
     run: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
 }
 
@@ -397,7 +397,7 @@ impl Vfs {
             .map(|f| f.as_fd())
     }
 
-    /// The named sections' directory, `<prefix>/run/sections/` (D421), made
+    /// The named sections' directory, `<prefix>/run/sections/` (D477), made
     /// on first use; `None` if it cannot be.
     pub fn sections_dir(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
         use sys::fs::flags::{O_DIRECTORY, O_PATH};
@@ -416,7 +416,7 @@ impl Vfs {
             .map(|f| f.as_fd())
     }
 
-    /// The prefix's runtime directory, `<prefix>/run/` (D426): the object
+    /// The prefix's runtime directory, `<prefix>/run/` (D482): the object
     /// region and `sections/` live there. Made on first use; `None` if it
     /// cannot be.
     pub fn run_dir(&self) -> Option<std::os::fd::BorrowedFd<'_>> {

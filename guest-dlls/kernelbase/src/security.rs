@@ -1,4 +1,4 @@
-//! What Notepad++'s sender check needs (D432): read-only process tokens
+//! What Notepad++'s sender check needs (D488): read-only process tokens
 //! (`OpenProcessToken`, `GetTokenInformation` for `TokenIntegrityLevel`, the
 //! two SID readers), which advapi32 forwards here as Windows' does through
 //! the API sets, and `QueryFullProcessImageNameW`.
@@ -12,14 +12,14 @@ use crate::imports;
 /// `ERROR_CALL_NOT_IMPLEMENTED`: a token class minwine does not answer.
 const CALL_NOT_IMPLEMENTED: u32 = 120;
 
-/// OpenProcessToken (D432): through `NtOpenProcessToken`; only query rights
+/// OpenProcessToken (D488): through `NtOpenProcessToken`; only query rights
 /// are granted.
 #[unsafe(no_mangle)]
 pub extern "system" fn OpenProcessToken(process: u64, access: u32, token: u64) -> u32 {
     bool_of(imports::NtOpenProcessToken(process, access, token))
 }
 
-/// GetTokenInformation (D432): `TokenIntegrityLevel` only; a buffer too
+/// GetTokenInformation (D488): `TokenIntegrityLevel` only; a buffer too
 /// small is ERROR_INSUFFICIENT_BUFFER with the size in `ReturnLength`, any
 /// other class ERROR_CALL_NOT_IMPLEMENTED.
 #[unsafe(no_mangle)]
@@ -51,7 +51,7 @@ const INVALID_PARAMETER: u32 = 87;
 const INSUFFICIENT_BUFFER: u32 = 122;
 const NOT_ENOUGH_MEMORY: u32 = 8;
 
-/// QueryFullProcessImageNameW (D432): the main image's path, as
+/// QueryFullProcessImageNameW (D488): the main image's path, as
 /// `GetModuleFileNameW(0)` gives it in that process, through
 /// `NtQueryInformationProcess(ProcessImageFileNameWin32)`. Flags 0 only
 /// (`PROCESS_NAME_NATIVE` is ERROR_INVALID_PARAMETER); a buffer too small

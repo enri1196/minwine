@@ -264,7 +264,7 @@ fn nt_open_process_finds_itself_and_its_children() {
     assert_eq!(st, NtStatus::INVALID_PARAMETER, "id 0");
     let (st, _) = t.open_process(0x7777_7770, pr::QUERY_LIMITED_INFORMATION);
     assert_eq!(st, NtStatus::INVALID_PARAMETER, "no such process");
-    // A member of the family that is reserved and not up yet (D423).
+    // A member of the family that is reserved and not up yet (D479).
     let fam = t.b.family().unwrap();
     let other = fam.reserve_member(0x1000).unwrap();
     let (st, _) = t.open_process(0x1000, pr::QUERY_LIMITED_INFORMATION);
@@ -419,7 +419,7 @@ fn a_member_that_ends_without_writing_its_code_has_none() {
     drop(other);
     assert!(watched[0].reap(5_000));
     assert_eq!(t.wait0(h), NtStatus::SUCCESS, "its end is still seen");
-    assert_eq!(t.basic(h).0, NtStatus::NOT_SUPPORTED, "no code is invented (D423)");
+    assert_eq!(t.basic(h).0, NtStatus::NOT_SUPPORTED, "no code is invented (D479)");
 }
 
 #[test]

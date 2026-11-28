@@ -68,7 +68,7 @@ fn client_ids_are_synthetic() {
         0xC3,                                        // ret
     ];
     // Process 8 plus main thread 12, whatever the host pid is: the first
-    // root of a fresh prefix region (D426), so not the shared test prefix,
+    // root of a fresh prefix region (D482), so not the shared test prefix,
     // where other tests' runs have taken ids already.
     let exe = scratch_exe("cid.exe", &min_with_code(&code));
     let o = minwine_in(&common::own_prefix("cid")).arg(&exe).output().unwrap();

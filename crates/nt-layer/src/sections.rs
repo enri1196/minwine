@@ -19,7 +19,7 @@
 //!   section or a view; truncating such a file fails with
 //!   `STATUS_USER_MAPPED_FILE` ([`crate::files`]).
 //! - A named pagefile section is backed by a file of the prefix's
-//!   `run/sections/` (D421), not a memfd, so that another member of the
+//!   `run/sections/` (D477), not a memfd, so that another member of the
 //!   family can open it by name: its name and file enter the family catalog
 //!   (a family `Section` object), and the file is unlinked when the last
 //!   reference goes. Opening another member's section opens that file in
@@ -57,12 +57,12 @@ pub struct SectionCore {
     pub protection: u32,
     /// A file section, not a pagefile one.
     pub file: bool,
-    /// A named pagefile section's file in `run/sections/` (D421).
+    /// A named pagefile section's file in `run/sections/` (D477).
     pub shared: Mutex<Option<SectionFile>>,
 }
 
 /// A named pagefile section's backing file in the prefix's `run/sections/`
-/// (D421).
+/// (D477).
 #[derive(Debug)]
 pub struct SectionFile {
     pub id: u64,
@@ -82,7 +82,7 @@ impl SectionCore {
     }
 
     /// Enter this named pagefile section in `fam`'s catalog as `name`
-    /// (D421): its creation in a family member, or its promotion when the
+    /// (D477): its creation in a family member, or its promotion when the
     /// family is made. False if it has no file or is already entered.
     pub(crate) fn enter_family(&self, fam: &Arc<Family>, name: &[u16]) -> Result<bool, NtStatus> {
         let mut sh = self.shared();
@@ -121,7 +121,7 @@ impl Drop for SectionCore {
     }
 }
 
-/// The next section file number of this process (D421): a file id is the
+/// The next section file number of this process (D477): a file id is the
 /// host pid in the high half and this number in the low one.
 static NEXT_FILE: AtomicU32 = AtomicU32::new(1);
 
@@ -267,7 +267,7 @@ fn existing_name(
     })
 }
 
-/// A section of the family catalog named `name` (D421): the arena, the
+/// A section of the family catalog named `name` (D477): the arena, the
 /// object (with a reference for this member) and its description. `Err`
 /// for a name of another type.
 fn family_section(
@@ -294,7 +294,7 @@ fn family_section(
     }
 }
 
-/// A duplicate of the prefix's `run/sections/` directory (D421).
+/// A duplicate of the prefix's `run/sections/` directory (D477).
 fn sections_dir(b: &NtLayer) -> Option<OwnedFd> {
     b.vfs.sections_dir().and_then(|d| d.try_clone_to_owned().ok())
 }
@@ -340,7 +340,7 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
     {
         return r.map(Handled::Reply);
     }
-    // Another member's section of that name (D421).
+    // Another member's section of that name (D477).
     if let Some(n) = &name
         && let Some((fam, id, info)) = family_section(b, n, obj_attributes & OBJ_CASE_INSENSITIVE != 0)?
     {
@@ -393,7 +393,7 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
             return Err(NtStatus::SECTION_TOO_BIG);
         }
     }
-    // A named pagefile section gets a file other members can open (D421).
+    // A named pagefile section gets a file other members can open (D477).
     let dir = if file.is_none() && name.is_some() { sections_dir(b) } else { None };
     Ok(Handled::Block(crate::Blocking::Section(SectionOp {
         file,
@@ -432,9 +432,9 @@ pub struct SectionOp {
     protection: u32,
     registry: Registry,
     /// `run/sections/`: where a named pagefile section's file is made or
-    /// another member's is opened (D421).
+    /// another member's is opened (D477).
     dir: Option<OwnedFd>,
-    /// Another member's section to open instead of making one (D421).
+    /// Another member's section to open instead of making one (D477).
     open: Option<(Arc<Family>, ObjId, SectionInfo)>,
     pending: Pending,
 }
@@ -451,7 +451,7 @@ impl SectionOp {
         use sys::fs::flags::{O_CLOEXEC, O_CREAT, O_EXCL, O_RDWR};
         if let Some((fam, id, info)) = self.open {
             // Another member's section: its file, with this member's
-            // reference, which the core now holds (D421).
+            // reference, which the core now holds (D477).
             let dir = self.dir.expect("checked in phase 1");
             let name = section_file_name(info.file_id);
             let opened = sys::fs::open_at(dir.as_fd(), name.as_bytes(), O_RDWR | O_CLOEXEC, 0)
@@ -533,13 +533,13 @@ pub(crate) fn finish(b: &mut NtLayer, prepared: Prepared) -> NtReply {
     {
         // A racing creator won: ours is dropped. An opened family section
         // leaves its reference to the local one, which is the same object
-        // or holds its own (D421).
+        // or holds its own (D477).
         if core.family_id().is_some_and(|id| local_family_id(b, n) == Some(id)) {
             core.shared().take();
         }
         return r.unwrap_or_else(NtReply::Status);
     }
-    // A new named section in a family member enters the catalog (D421).
+    // A new named section in a family member enters the catalog (D477).
     if let Some(n) = &p.name
         && p.status == NtStatus::SUCCESS
         && let Some(fam) = b.engine.family().cloned()
@@ -574,7 +574,7 @@ fn local_family_id(b: &NtLayer, name: &str) -> Option<ObjId> {
 
 /// `NtOpenSection`.
 /// `NtOpenSection`: a section of this process's namespace, or another
-/// family member's, whose file is opened in phase 2 (D421).
+/// family member's, whose file is opened in phase 2 (D477).
 pub(crate) fn open(
     b: &mut NtLayer,
     handle_out: GuestPtr<Handle>,

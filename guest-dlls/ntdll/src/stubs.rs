@@ -464,14 +464,14 @@ pub extern "system" fn NtCancelSynchronousIoFile(thread: u64, request: u64, io_s
 }
 
 /// `NTSTATUS NtOpenProcessToken(HANDLE ProcessHandle, ACCESS_MASK
-/// DesiredAccess, PHANDLE TokenHandle)` (D432): a read-only token.
+/// DesiredAccess, PHANDLE TokenHandle)` (D488): a read-only token.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtOpenProcessToken(process: u64, access: u32, token: u64) -> u32 {
     call(Sysno::NtOpenProcessToken, &[process, access as u64, token])
 }
 
 /// `NTSTATUS NtOpenProcessTokenEx(HANDLE ProcessHandle, ACCESS_MASK
-/// DesiredAccess, ULONG HandleAttributes, PHANDLE TokenHandle)` (D432).
+/// DesiredAccess, ULONG HandleAttributes, PHANDLE TokenHandle)` (D488).
 #[unsafe(no_mangle)]
 pub extern "system" fn NtOpenProcessTokenEx(process: u64, access: u32, attributes: u32, token: u64) -> u32 {
     call(Sysno::NtOpenProcessTokenEx, &[process, access as u64, attributes as u64, token])
@@ -479,7 +479,7 @@ pub extern "system" fn NtOpenProcessTokenEx(process: u64, access: u32, attribute
 
 /// `NTSTATUS NtQueryInformationToken(HANDLE TokenHandle,
 /// TOKEN_INFORMATION_CLASS TokenInformationClass, PVOID TokenInformation,
-/// ULONG TokenInformationLength, PULONG ReturnLength)` (D432):
+/// ULONG TokenInformationLength, PULONG ReturnLength)` (D488):
 /// `TokenIntegrityLevel` only.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQueryInformationToken(token: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {

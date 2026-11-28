@@ -1,4 +1,4 @@
-//! Read-only process tokens (D432): `NtOpenProcessToken(Ex)` on a process
+//! Read-only process tokens (D488): `NtOpenProcessToken(Ex)` on a process
 //! `NtOpenProcess` can open, and `NtQueryInformationToken` for
 //! `TokenIntegrityLevel` only. Every process of a prefix runs at the medium
 //! integrity level, so every token says the same and a token object holds
@@ -13,7 +13,7 @@ use crate::handles::Entry;
 use crate::{Access, NtLayer, Object};
 
 /// `TOKEN_QUERY`, `TOKEN_QUERY_SOURCE` and `READ_CONTROL`: the only rights
-/// a token is opened with (D432).
+/// a token is opened with (D488).
 pub const QUERY: u32 = 0x0008;
 pub const QUERY_SOURCE: u32 = 0x0010;
 pub const READ_CONTROL: u32 = 0x0002_0000;
@@ -65,7 +65,7 @@ fn granted(access: u32) -> Result<u32, NtStatus> {
     Ok(a)
 }
 
-/// `NtOpenProcessToken(Ex)` (D432): the token of the process itself, a
+/// `NtOpenProcessToken(Ex)` (D488): the token of the process itself, a
 /// child or a family member, through a process handle with
 /// `PROCESS_QUERY_LIMITED_INFORMATION`.
 pub(crate) fn open(
@@ -100,7 +100,7 @@ pub fn integrity_level(buffer: u64) -> [u8; INTEGRITY_LEVEL_SIZE] {
     out
 }
 
-/// `NtQueryInformationToken` (D432): `TokenIntegrityLevel` only, with
+/// `NtQueryInformationToken` (D488): `TokenIntegrityLevel` only, with
 /// `TOKEN_QUERY`. A buffer too small is `STATUS_BUFFER_TOO_SMALL` with the
 /// size in `ReturnLength`.
 pub(crate) fn query(

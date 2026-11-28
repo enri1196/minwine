@@ -1,4 +1,4 @@
-# D424. Family sections as arena objects, and the arena version in D421 and D423
+# D480. Family sections as arena objects, and the arena version in D477 and D479
 
 - **Status:** active
 - **Recorded:** 2026-11-27
@@ -6,7 +6,7 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-**Decision.** D421's named sections are built for families, as follows:
+**Decision.** D477's named sections are built for families, as follows:
 - **The backing file.** Every named pagefile section of a process whose
   prefix has a `run/sections/` directory is backed by a file there, not a
   memfd: `O_EXCL`, mode 0600, named by a 64-bit id (the host pid in the high
@@ -28,9 +28,9 @@
     last reference unlinks it, and so does the sweep of a dead member;
   - the process's own last handle, for one that never entered a catalog.
 
-This also corrects D421 and D423, whose bodies stay as written:
+This also corrects D477 and D479, whose bodies stay as written:
 - The arena is at layout version 2 (D276, D277), not 1.
-- D423's two member fields (bytes 20 to 31 of a member slot) and this
+- D479's two member fields (bytes 20 to 31 of a member slot) and this
   entry's object kind 5 do not change the version: version-2 code never read
   those bytes, and treats an unknown kind as no sync object.
 
@@ -47,7 +47,7 @@ passes and is off the case's `xfail` list.
   - every member of a family dies before any of them sweeps.
 
   Nothing removes such files yet. A cleanup is left for when the region
-  moves to the prefix (D421), where every process of the prefix can check
+  moves to the prefix (D477), where every process of the prefix can check
   which files are still referenced.
 - **A creation race.** Two members creating the same name at the same moment
   can both pass phase 1. The later one then gets
@@ -56,7 +56,7 @@ passes and is off the case's `xfail` list.
 - **Write-back.** `run/sections/` is on the prefix's file system, so pages
   written through a shared view are written back to disk like any mapped
   file's. A tmpfs location would avoid that I/O; it is not chosen here,
-  because D421 placed the files in the prefix.
+  because D477 placed the files in the prefix.
 - **Without the directory.** A process whose prefix cannot hold
   `run/sections/` keeps memfd-backed named sections, which stay in that
   process.
@@ -64,4 +64,4 @@ passes and is off the case's `xfail` list.
 ## Rules out
 
 - A section shared between members by passing descriptors (D273).
-- An arena version change for kind 5 or D423's fields.
+- An arena version change for kind 5 or D479's fields.

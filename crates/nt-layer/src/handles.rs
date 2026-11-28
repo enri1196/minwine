@@ -299,7 +299,7 @@ pub enum Object {
     ChildThread(Arc<crate::process::ChildProcess>),
     /// A registry key (D305).
     Key(Arc<crate::registry::KeyObject>),
-    /// A read-only process token (D432): every one is the same medium-level
+    /// A read-only process token (D488): every one is the same medium-level
     /// token.
     Token,
 }

@@ -313,7 +313,7 @@ impl<H: Host> Runtime<H> {
 
     /// Reap `child` when its pidfd is readable (D278): on the reactor's
     /// thread, or on a host thread of its own if the reactor refuses. A
-    /// family member opened by id is watched the same way (D423).
+    /// family member opened by id is watched the same way (D479).
     pub(crate) fn watch_child(&self, child: Arc<ChildProcess>) {
         let time = self.time();
         if let Some(io) = &self.io {

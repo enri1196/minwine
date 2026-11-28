@@ -1,4 +1,4 @@
-# Launcher plan phase 2 (docs/launcher-plan.md; D421, D422): a self-checking
+# Launcher plan phase 2 (docs/launcher-plan.md; D477, D478): a self-checking
 # fixture of a launcher and its game (tests/guest-progs/m9_launcher.c), built
 # from the native observations of m9_launcher_probe run r1 45891538951
 # (docs/m9-evidence/launcher-probe-r1-windows, plan §6.2). One "check <id>"
@@ -7,8 +7,8 @@
 # 45894988321), B3 named section, B4-find/-copydata/-post/-nested
 # windows across processes, B5 single-instance hand-over, B6 named pipe, B7
 # OpenProcess on the launcher. Under minwine every check passes since phase
-# 4 (D427-D429); a check that a later change cannot yet meet would be listed
-# in xfail (D422). The window checks need a Wayland display
+# 4 (D483-D485); a check that a later change cannot yet meet would be listed
+# in xfail (D478). The window checks need a Wayland display
 # (nested-wayland); without one they fail for that reason and are still
 # listed. Native Windows: every check must pass (exit 0); run r1 45896115707
 # (windows-2025, built from b7e18df): all eleven checks pass, exit 0.

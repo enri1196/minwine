@@ -154,7 +154,7 @@ notes = MFC application; gdiplus (untracked in M9)
 
 # Launcher plan phase 5 (docs/launcher-plan.md §6.4): candidates for the
 # M10 target set that start, or hand over to, other processes. The user
-# selected unvanquished and unvanquished-server (D434); openmw stays a
+# selected unvanquished and unvanquished-server (D490); openmw stays a
 # candidate. Hashes are of
 # the files as downloaded on 2026-11-28 from the `source` named, into a
 # scratch directory; no downloaded program was run. Inner hashes are of
@@ -165,7 +165,7 @@ name = Unvanquished (Daemon engine, Windows x64)
 version = 0.56.2
 tier = gl
 status = selected
-decision = D434
+decision = D490
 availability = free
 licence = engine BSD-3-Clause (Daemon), game code GPL-3.0, media CC BY-SA 2.5
 source = https://github.com/Unvanquished/Unvanquished/releases/download/v0.56.2/unvanquished_0.56.2.zip (the universal zip: pkg/ plus one engine archive per OS)
@@ -183,7 +183,7 @@ name = Unvanquished dedicated server (daemonded.exe)
 version = 0.56.2
 tier = console
 status = selected
-decision = D434
+decision = D490
 availability = free
 licence = engine BSD-3-Clause (Daemon), game code GPL-3.0, media CC BY-SA 2.5
 source = https://github.com/Unvanquished/Unvanquished/releases/download/v0.56.2/unvanquished_0.56.2.zip (the same download as [unvanquished])

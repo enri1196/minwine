@@ -324,7 +324,7 @@ pub struct NtLayer {
     started: bool,
     /// `ProcessCookie`, for `RtlEncodePointer`.
     cookie: u32,
-    /// The main image's path as the guest sees it (D432), for
+    /// The main image's path as the guest sees it (D488), for
     /// `ProcessImageFileNameWin32`.
     image_path: Vec<u16>,
     diagnostics: Diagnostics,
@@ -365,9 +365,9 @@ pub struct NtLayer {
     serving: Arc<Serving>,
     /// The children this process created, in creation order (D278).
     children: Vec<std::sync::Weak<process::ChildProcess>>,
-    /// Family members opened by id that are not children (D423).
+    /// Family members opened by id that are not children (D479).
     members: Vec<std::sync::Weak<process::ChildProcess>>,
-    /// Member objects the runtime has not started watching yet (D423).
+    /// Member objects the runtime has not started watching yet (D479).
     member_watches: Vec<std::sync::Arc<process::ChildProcess>>,
     /// The process's creation time, an NT system time (`ProcessTimes`).
     create_time: u64,
@@ -657,7 +657,7 @@ impl NtLayer {
         self.cookie = cookie;
     }
 
-    /// Process setup: the main image's path as the guest sees it (D432),
+    /// Process setup: the main image's path as the guest sees it (D488),
     /// also written to the family's member table for other processes. Not
     /// reachable from guest calls.
     pub fn set_image_path(&mut self, path: &str) {
@@ -1392,7 +1392,7 @@ impl NtLayer {
             || !process.is_pseudo() && matches!(self.handles.get(process).map(|e| &e.object), Ok(Object::Process));
         if own {
             let exit_status = sys::terminal::select(sys::terminal::Kind::Guest, exit_status);
-            // Other family members read the code from its slot (D423).
+            // Other family members read the code from its slot (D479).
             if let Some(f) = self.engine.family() {
                 f.record_exit_code(exit_status);
             }

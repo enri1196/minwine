@@ -139,7 +139,7 @@ pub(crate) struct Run {
     pub(crate) left: Vec<u32>,
     /// The staged program that ran.
     pub(crate) exe: PathBuf,
-    /// How the second launch ended (`second-launch`, D426), if the case has
+    /// How the second launch ended (`second-launch`, D482), if the case has
     /// one.
     pub(crate) second_exit: Option<String>,
 }
@@ -272,7 +272,7 @@ pub(crate) fn execute(root: &Path, minwine: &Path, case: &Case, exec: &Exec) -> 
             .map_err(|e| format!("{}: {e}", minwine.display()))
     };
     let mut child = launch(&case.args, stdin, &out_path, &err_path)?;
-    // An independent second launch in the same prefix (D426): started with
+    // An independent second launch in the same prefix (D482): started with
     // the first, its own process group, its output after the first's.
     let (out2, err2) = (outs.join("stdout-second"), outs.join("stderr-second"));
     let mut second = match &case.second_launch {
@@ -330,8 +330,8 @@ pub(crate) fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
     if !missing.is_empty() {
         return Ok(missing);
     }
-    // The second launch (D426) must end with 0, unless its checks are
-    // judged by their lines (xfail, D422), where it exits with its count.
+    // The second launch (D482) must end with 0, unless its checks are
+    // judged by their lines (xfail, D478), where it exits with its count.
     if let Some(e) = &out.second_exit
         && e != "0"
         && case.xfail.is_empty()
@@ -339,7 +339,7 @@ pub(crate) fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
         return Ok(vec![format!("second launch: exit {e}, stdout: {}", show(&out.stdout))]);
     }
     if !case.oracle && !case.xfail.is_empty() {
-        // D422: the verdict comes from the `check` lines, not the exit code.
+        // D478: the verdict comes from the `check` lines, not the exit code.
         if out.timed_out {
             return Ok(vec![format!("timed out (exit {}), stdout: {}", out.exit, show(&out.stdout))]);
         }
@@ -388,7 +388,7 @@ pub(crate) fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
     Ok(diffs)
 }
 
-/// The verdict of a case with `xfail` (D422) from its `check <id> pass` and
+/// The verdict of a case with `xfail` (D478) from its `check <id> pass` and
 /// `check <id> fail <detail>` lines: a listed check must fail, an unlisted
 /// one must not, and every listed check must be reported. Returns the
 /// differences.
@@ -535,7 +535,7 @@ pub fn run(root: &Path, repeat: u32, only: &[String], corpus_run: bool) -> Resul
         match run_case(root, &minwine, case, repeat) {
             Ok(diffs) if diffs.is_empty() => {
                 if !case.xfail.is_empty() {
-                    // Each listed check failed as expected (D422).
+                    // Each listed check failed as expected (D478).
                     let runs = if repeat > 1 { format!(", {repeat} runs") } else { String::new() };
                     println!("{}: ok ({} xfail: {}{runs})", case.name, case.xfail.len(), case.xfail.join(" "));
                 } else if repeat > 1 {

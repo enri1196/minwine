@@ -153,7 +153,7 @@ impl SharedMap {
     }
 
     /// As [`mutex_lock`](Self::mutex_lock), giving up after `timeout`:
-    /// `Ok(None)` if the mutex is still held by then (D426's diagnostic).
+    /// `Ok(None)` if the mutex is still held by then (D482's diagnostic).
     pub fn mutex_lock_for(&self, off: usize, timeout: std::time::Duration) -> io::Result<Option<bool>> {
         // A robust mutex's deadline is on CLOCK_REALTIME.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();

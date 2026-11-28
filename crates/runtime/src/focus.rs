@@ -360,7 +360,7 @@ impl<H: Host> Runtime<H> {
                             w.parent
                         } else if w.message_only {
                             // Windows gives its hidden message root; minwine
-                            // has none (D433).
+                            // has none (D489).
                             0
                         } else {
                             DESKTOP_HWND
@@ -396,7 +396,7 @@ impl<H: Host> Runtime<H> {
                         (l, a[2], a[3])
                     } else {
                         let t = a[2] as u32;
-                        // Other processes' top-level windows too (D427).
+                        // Other processes' top-level windows too (D483).
                         let foreign: Vec<u64> = ui
                             .windows
                             .foreign_top_level()
@@ -461,7 +461,7 @@ impl<H: Host> Runtime<H> {
                 } else {
                     let ui = lock(&self.windows);
                     match ui.windows.foreign(hwnd) {
-                        // Another process's window: the table's name (D427).
+                        // Another process's window: the table's name (D483).
                         Some(f) => f.class,
                         None => {
                             let w = ui.windows.get(hwnd)?;
@@ -504,7 +504,7 @@ impl<H: Host> Runtime<H> {
                 let (parent, after, class_arg, title) = (a[1], a[2], a[3], a[4]);
                 let title = if title != 0 { Some(nt_layer::windows::wide_units(&*self.mem, title)?) } else { None };
                 // A class given by name also matches another process's
-                // windows, by that name (D427); an atom is this process's.
+                // windows, by that name (D483); an atom is this process's.
                 let class_name =
                     if class_arg > 0xFFFF { Some(nt_layer::windows::wide_units(&*self.mem, class_arg)?) } else { None };
                 let ui = lock(&self.windows);
@@ -520,7 +520,7 @@ impl<H: Host> Runtime<H> {
                 };
                 // Parent 0 searches the top-level windows and then the
                 // message-only ones; the desktop window only the top-level
-                // ones, HWND_MESSAGE only the message-only ones (D433, runs
+                // ones, HWND_MESSAGE only the message-only ones (D489, runs
                 // r1 and r2 of m9_second_instance).
                 let message = crate::windows::is_hwnd_message(parent);
                 let top = parent == 0 || parent == DESKTOP_HWND;
@@ -541,7 +541,7 @@ impl<H: Host> Runtime<H> {
                     return Err(1400);
                 }
                 let fold = |t: &[u16]| String::from_utf16_lossy(t).to_uppercase();
-                // This process's windows, then the other processes' (D427).
+                // This process's windows, then the other processes' (D483).
                 let mut past = after == 0;
                 for &h in &list {
                     if !past {

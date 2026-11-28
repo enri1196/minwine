@@ -42,13 +42,13 @@
 //!                                                              (optional, `oracle = no` only: the arguments of
 //!                                                               a second, independent `minwine run` of the
 //!                                                               program in the same prefix, started with the
-//!                                                               first; its output follows the first's, D426)
+//!                                                               first; its output follows the first's, D482)
 //!                                        xfail = B3 B4         (optional, repeatable, `oracle = no` only, not
 //!                                                               with `expect-exit`: check ids expected to fail
 //!                                                               under minwine; the verdict then comes from the
 //!                                                               program's `check <id> pass|fail` lines, an
 //!                                                               unexpected pass fails; native runs ignore it,
-//!                                                               D422)
+//!                                                               D478)
 //! tests/conformance/<case>/expected/    stdout, stderr, exit, wine-version, work/** (written by this command)
 //! ```
 //!
@@ -131,11 +131,11 @@ pub struct Case {
     /// Starts of lines minwine's raw stderr must hold (`stderr-has`, D262).
     pub stderr_has: Vec<String>,
     /// Check ids a self-checking case is expected to fail under minwine
-    /// (`xfail`, D422). Non-empty: the verdict comes from the `check` lines.
+    /// (`xfail`, D478). Non-empty: the verdict comes from the `check` lines.
     pub xfail: Vec<String>,
     /// The arguments of a second, independent `minwine run` of the same
     /// program in the same prefix, started with the first (`second-launch`,
-    /// D426). `oracle = no` only.
+    /// D482). `oracle = no` only.
     pub second_launch: Option<Vec<String>>,
 }
 
@@ -146,7 +146,7 @@ impl Case {
     }
 }
 
-/// A check id of a `check <id> pass|fail` line (D422): letters, digits,
+/// A check id of a `check <id> pass|fail` line (D478): letters, digits,
 /// `-` and `_`.
 pub fn is_check_id(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -361,19 +361,19 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         }
         if !xfail.is_empty() {
             if use_oracle {
-                return Err(format!("{name}/case.txt: xfail needs oracle = no (D422)"));
+                return Err(format!("{name}/case.txt: xfail needs oracle = no (D478)"));
             }
             if expect_exit.is_some() {
-                return Err(format!("{name}/case.txt: xfail and expect-exit cannot both be given (D422)"));
+                return Err(format!("{name}/case.txt: xfail and expect-exit cannot both be given (D478)"));
             }
             if host.profiles.iter().all(|p| *p == Profile::NativeWindows) {
                 return Err(format!(
-                    "{name}/case.txt: xfail applies to minwine's profiles, and this case has only native-windows (D422)"
+                    "{name}/case.txt: xfail applies to minwine's profiles, and this case has only native-windows (D478)"
                 ));
             }
         }
         if second_launch.is_some() && use_oracle {
-            return Err(format!("{name}/case.txt: second-launch needs oracle = no (D426)"));
+            return Err(format!("{name}/case.txt: second-launch needs oracle = no (D482)"));
         }
         if legacy_args.is_some() && !arg_lines.is_empty() {
             return Err(format!("{name}/case.txt: args and arg cannot both be given"));

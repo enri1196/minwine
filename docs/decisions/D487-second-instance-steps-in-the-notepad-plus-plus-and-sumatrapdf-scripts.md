@@ -1,4 +1,4 @@
-# D431. Second-instance steps in the Notepad++ and SumatraPDF scripts
+# D487. Second-instance steps in the Notepad++ and SumatraPDF scripts
 
 - **Status:** active
 - **Recorded:** 2026-11-28
@@ -40,7 +40,7 @@ same order as its source at the pinned version.
 
 **Consequences.** Task 45 writes these steps into the two case files when it
 writes the rest. Until then, the hand-overs are covered only by
-`m9_second_instance`. Notepad++'s hand-over also needs D432.
+`m9_second_instance`. Notepad++'s hand-over also needs D488.
 
 It amends **D242** (the scripts and end states of two targets).
 

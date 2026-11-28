@@ -1,4 +1,4 @@
-# D422. Expected failures in self-checking conformance cases
+# D478. Expected failures in self-checking conformance cases
 
 - **Status:** active
 - **Recorded:** 2026-11-26
@@ -21,7 +21,7 @@ expected to fail, as `xfail = <id> ...` in its `case.txt`.
 ## Context
 
 The `m9_launcher` fixture (launcher plan phase 2, `docs/launcher-plan.md`)
-checks behaviours that minwine does not support yet (D421). The alternatives
+checks behaviours that minwine does not support yet (D477). The alternatives
 were:
 - skipping those checks, which hides the moment they start to pass;
 - leaving the case failing, which hides new regressions behind known failures.

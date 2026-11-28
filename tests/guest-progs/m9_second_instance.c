@@ -22,7 +22,7 @@
 //   WM_COPYDATA "DdeW" with the open command and wParam 0, answered TRUE.
 //
 // The conformance case starts it twice in one prefix (`second-launch`,
-// D426): "first" makes the objects and windows and pumps until "done";
+// D482): "first" makes the objects and windows and pumps until "done";
 // "second" acts on them. Natively (no arguments) the first starts the
 // second itself, as a child that inherits nothing. One "check <id>" line per
 // behaviour; each role exits with its failure count.

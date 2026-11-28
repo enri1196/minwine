@@ -1,9 +1,9 @@
-# D432. Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths
+# D488. Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths
 
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M10
-- **Amended by:** D433
+- **Amended by:** D489
 - **Superseded by:** —
 
 **Decision.** The user accepted the launcher plan's Draft E on 2026-11-28.
@@ -12,7 +12,7 @@ uses, each in its smallest form:
 
 1. **Message-only windows.** `CreateWindowEx` with a parent of
    `HWND_MESSAGE` makes a message-only window.
-   - Its HWND is in the region's window table (D427) like any other, so
+   - Its HWND is in the region's window table (D483) like any other, so
      another process can send and post to it.
    - It is never shown: `WS_VISIBLE` and `ShowWindow` have no effect, and
      it never paints or gets input.
@@ -30,7 +30,7 @@ uses, each in its smallest form:
    - A handle that is not a window fails with `ERROR_INVALID_WINDOW_HANDLE`.
 3. **Read-only process tokens.**
    - **Opening.** `OpenProcessToken` opens the token of the process itself
-     or of any process `NtOpenProcess` can open (D278, D423). The process
+     or of any process `NtOpenProcess` can open (D278, D479). The process
      handle needs `PROCESS_QUERY_LIMITED_INFORMATION`. Only query rights
      are granted (`TOKEN_QUERY`, `TOKEN_QUERY_SOURCE`, `READ_CONTROL`); any
      other right fails with `ERROR_ACCESS_DENIED`. The NT calls are new rows
@@ -83,10 +83,10 @@ listed as xfail.
 - The xfail ids of `m9_second_instance` are removed as their checks pass.
 
 **Consequences.** The region's layout version changes from 3 to 4. A prefix
-region of version 3 that is still live is refused as D426 refuses any other
+region of version 3 that is still live is refused as D482 refuses any other
 layout. Once nothing uses it, it is recreated.
 
-It amends **D427** (the region's layout, and message-only windows in the
+It amends **D483** (the region's layout, and message-only windows in the
 window table).
 
 Evidence: `docs/launcher-plan.md` §6.3 and §8,

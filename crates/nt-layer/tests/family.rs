@@ -331,7 +331,7 @@ fn role_generation_3() {
     std::fs::write(dir().join("g3-ok"), report).unwrap();
 }
 
-/// The prefix object region (D426): made by the first root, joined by the
+/// The prefix object region (D482): made by the first root, joined by the
 /// next, refused while in use with a damaged header, made again once nobody
 /// uses it; its initialiser empties `run/sections/`.
 #[test]
@@ -389,7 +389,7 @@ fn the_prefix_region_is_made_joined_and_recovered_only_when_unused() {
 }
 
 /// A lock held too long is reported once, naming its holder, and the waiter
-/// still gets it when it is released (D426).
+/// still gets it when it is released (D482).
 #[test]
 fn a_long_lock_wait_is_reported_with_its_holder() {
     use std::sync::Mutex;
@@ -451,7 +451,7 @@ fn region_churn_member() {
 
 /// Members killed at random, often while holding the region's lock: the
 /// next lock recovers it, the sweep drops every reference and slot of the
-/// dead, and the region is as before (D272, D426).
+/// dead, and the region is as before (D272, D482).
 #[test]
 fn members_killed_at_random_leave_a_consistent_region() {
     if role().is_some() {

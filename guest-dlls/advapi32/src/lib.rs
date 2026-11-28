@@ -4,7 +4,7 @@
 //! kernelbase (`exports.def`); this crate holds those of
 //! `api-ms-win-core-registry-l2`: the Win 3.1 forms, the transacted forms,
 //! remote registries, reflection, replace and the plain save. The
-//! read-only token functions of D432 forward to kernelbase too. advapi32's
+//! read-only token functions of D488 forward to kernelbase too. advapi32's
 //! other families (the rest of security, services, event log,
 //! cryptography) are not exported (D307).
 

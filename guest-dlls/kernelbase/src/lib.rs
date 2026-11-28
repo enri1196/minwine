@@ -16,7 +16,7 @@
 //!   API sets (M9 Task 19, D307);
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
 //!   (`FormatMessage`);
-//! - [`security`]: read-only process tokens (D432);
+//! - [`security`]: read-only process tokens (D488);
 //! - [`except`]: `RaiseException`, the unhandled-exception filter, thread
 //!   contexts and the extended context (M7).
 //!

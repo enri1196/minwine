@@ -196,7 +196,7 @@ fn notify_and_callback_sends() {
 
 #[test]
 fn a_proxy_send_answers_first_and_reports_its_end_after() {
-    // A stands for the proxy queue (D429): its thread id is PROXY_TID.
+    // A stands for the proxy queue (D485): its thread id is PROXY_TID.
     assert_eq!(A, PROXY_TID);
     let e = Engine::new();
     let mut q = queues(&e);

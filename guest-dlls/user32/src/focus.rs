@@ -419,7 +419,7 @@ pub extern "system" fn ChildWindowFromPoint(hwnd: u64, pt: u64) -> u64 {
     ChildWindowFromPointEx(hwnd, pt, 0)
 }
 
-/// ChangeWindowMessageFilterEx (D432): TRUE, and nothing changes. Every
+/// ChangeWindowMessageFilterEx (D488): TRUE, and nothing changes. Every
 /// process of a prefix runs at one integrity level, so no message between
 /// them is ever filtered. A `CHANGEFILTERSTRUCT` of the right size gets
 /// `ExtStatus` MSGFLTINFO_NONE; a handle that is no window is
@@ -445,7 +445,7 @@ pub extern "system" fn ChangeWindowMessageFilterEx(hwnd: u64, _message: u32, act
     1
 }
 
-/// ChangeWindowMessageFilter (D432): TRUE, and nothing changes, as for
+/// ChangeWindowMessageFilter (D488): TRUE, and nothing changes, as for
 /// ChangeWindowMessageFilterEx. MSGFLT_ADD is 1 and MSGFLT_REMOVE 2.
 #[unsafe(no_mangle)]
 pub extern "system" fn ChangeWindowMessageFilter(_message: u32, flag: u32) -> u32 {

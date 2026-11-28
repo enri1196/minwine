@@ -60,7 +60,7 @@ struct State {
     suspend: u32,
     /// The resume record went (or the thread was never suspended).
     started: bool,
-    /// A family member that ended without writing its exit code (D423).
+    /// A family member that ended without writing its exit code (D479).
     no_code: bool,
 }
 
@@ -82,7 +82,7 @@ pub struct ChildProcess {
     channel: Mutex<Option<OwnedFd>>,
     status: Mutex<Option<OwnedFd>>,
     /// Set for a family member this process did not create, opened by id
-    /// (D423): not waitable with `waitid`, not terminable from here.
+    /// (D479): not waitable with `waitid`, not terminable from here.
     pub member: Option<crate::family::MemberRef>,
 }
 
@@ -126,7 +126,7 @@ impl ChildProcess {
         })
     }
 
-    /// A family member that is not this process's child (D423), with the
+    /// A family member that is not this process's child (D479), with the
     /// pidfd the opener made and checked.
     pub(crate) fn of_member(
         engine: &Engine,
@@ -151,7 +151,7 @@ impl ChildProcess {
         })
     }
 
-    /// The exit status a query reports (D423): the code once known,
+    /// The exit status a query reports (D479): the code once known,
     /// `STATUS_PENDING` while running, `STATUS_NOT_SUPPORTED` for a member
     /// that ended without writing one.
     pub fn exit_status(&self) -> Result<u32, NtStatus> {
@@ -164,7 +164,7 @@ impl ChildProcess {
     }
 
     /// Block until the process has ended: `waitid` for a child, the pidfd
-    /// becoming readable for a member (D423).
+    /// becoming readable for a member (D479).
     pub fn wait_end(&self) {
         if self.member.is_some() {
             let _ = sys::notify::wait_readable(self.pidfd.as_fd(), None);
@@ -188,7 +188,7 @@ impl ChildProcess {
         }
         if let Some(r) = &self.member {
             // Not our child: its code is the one it wrote in its slot, if
-            // any (D423). A readable pidfd means it has ended.
+            // any (D479). A readable pidfd means it has ended.
             let code = self.engine.family().and_then(|f| f.member_exit_code(r));
             {
                 let mut st = lock(&self.state);
@@ -441,7 +441,7 @@ pub(crate) fn query(b: &NtLayer, h: Handle, class: u32, length: u32, buffer: u64
     })())
 }
 
-/// `NtQueryInformationProcess(ProcessImageFileNameWin32)` (D432): the main
+/// `NtQueryInformationProcess(ProcessImageFileNameWin32)` (D488): the main
 /// image's path as a `UNICODE_STRING` whose buffer follows it, for the
 /// process itself or a family member, with
 /// `PROCESS_QUERY_LIMITED_INFORMATION`. A buffer too small is
@@ -489,7 +489,7 @@ fn entry(object: Object, access: u32, attributes: u32) -> Entry {
     Entry { object, access: Access(access), inherit: attributes & OBJ_INHERIT != 0, protect: false }
 }
 
-/// `NtOpenProcess` (D278, D423): the current process, a child this process
+/// `NtOpenProcess` (D278, D479): the current process, a child this process
 /// holds, or another live member of its family; any other id is
 /// `STATUS_INVALID_PARAMETER`.
 pub(crate) fn open(
@@ -528,7 +528,7 @@ pub(crate) fn open(
     Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
 }
 
-/// A member process object for the live family member `pid` (D423): the
+/// A member process object for the live family member `pid` (D479): the
 /// pidfd is kept only if the member still holds its slot and its liveness
 /// lock after it was made. `None` if there is no such member.
 fn open_member(b: &mut NtLayer, pid: u32) -> Result<Option<Arc<ChildProcess>>, NtStatus> {
@@ -611,12 +611,12 @@ impl NtLayer {
         self.children.iter().filter_map(Weak::upgrade).find(|c| c.pid as u64 == pid)
     }
 
-    /// A member process object (D423) this process still holds for `pid`.
+    /// A member process object (D479) this process still holds for `pid`.
     fn member(&self, pid: u64) -> Option<Arc<ChildProcess>> {
         self.members.iter().filter_map(Weak::upgrade).find(|c| c.pid as u64 == pid)
     }
 
-    /// Member process objects opened since the last call (D423): the
+    /// Member process objects opened since the last call (D479): the
     /// runtime watches their pidfds, as it does a new child's.
     pub fn take_member_watches(&mut self) -> Vec<Arc<ChildProcess>> {
         std::mem::take(&mut self.member_watches)

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** D427
+- **Amended by:** D483
 - **Superseded by:** —
 
 **Context.** Task 23 asks for cross-process message scope to be defined

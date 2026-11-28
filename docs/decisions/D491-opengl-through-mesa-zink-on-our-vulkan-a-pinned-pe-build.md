@@ -1,4 +1,4 @@
-# D435. OpenGL through Mesa's Zink on our Vulkan: a pinned PE build
+# D491. OpenGL through Mesa's Zink on our Vulkan: a pinned PE build
 
 - **Status:** active
 - **Recorded:** 2026-11-28
@@ -59,7 +59,7 @@ GL into Vulkan calls on our `vulkan-1.dll`.
 
 **Context.**
 - Plan M10 had OpenGL "over the host GL/EGL, only if a target needs it".
-  D434 selected `unvanquished`, whose renderer imports `opengl32`.
+  D490 selected `unvanquished`, whose renderer imports `opengl32`.
 - Implementing OpenGL, or bridging WGL to the host's GL and EGL, would mean
   minwine providing:
   - contexts, pixel formats and surfaces;

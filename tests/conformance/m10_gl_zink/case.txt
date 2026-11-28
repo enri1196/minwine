@@ -1,4 +1,4 @@
-# D435's first check: OpenGL through Mesa's Zink on Vulkan, with the pinned
+# D491's first check: OpenGL through Mesa's Zink on Vulkan, with the pinned
 # mesa-dist-win build beside the exe (tests/guest-progs/m10_gl_zink.c). The
 # program sets GALLIUM_DRIVER=zink and, when Mesa's lavapipe driver is beside
 # it, points the Vulkan loader at that (a host without a GPU). Native Windows
@@ -15,7 +15,7 @@
 # only with LIBGL_ALWAYS_SOFTWARE=1, which the program now sets with lavapipe.
 # Run r3 46142153462 (built from 8c2a70b), docs/m9-evidence/gl-zink-r3-windows:
 # every check passed, exit 0; renderer "zink Vulkan 1.4(llvmpipe ...)", OpenGL
-# 4.6 compatibility and core profiles. D435's first check is met.
+# 4.6 compatibility and core profiles. D491's first check is met.
 exe = m10_gl_zink.exe
 since = M10
 oracle = no

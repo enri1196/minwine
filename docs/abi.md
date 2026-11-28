@@ -215,7 +215,7 @@ suspended and accepts a TEB once per thread.
 `NtOpenSection` are broker calls; `NtCreateSection`'s host work (`fstat`,
 extension, the descriptor duplicate or memfd) runs without the NT-layer
 lock and its handle is published under it again. A named pagefile section
-is backed by a file of `<prefix>/run/sections/` instead of a memfd (D421),
+is backed by a file of `<prefix>/run/sections/` instead of a memfd (D477),
 so that another family member can open it; `NtOpenSection` of another
 member's section opens that file in the same lock-free phase. The three view calls are
 `Local`: the NT-layer and VM locks are never held together, and flush data
@@ -1365,7 +1365,7 @@ guests.
   event (slot, generation, present flag) as for kind 1. A `\Device\NamedPipe\`
   handle does not transfer.
 - **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).**
-  Since D426 it is the prefix object region, `<prefix>/run/objects`
+  Since D482 it is the prefix object region, `<prefix>/run/objects`
   (`MWFAMLY2`, layout version 2), joined by every root process at startup
   and passed to children as before. A private memfd arena remains only
   for an NT layer that never joined a region. It holds a robust
@@ -1382,7 +1382,7 @@ guests.
   An exported object's engine object becomes a proxy; waits that involve one
   take the arena lock, then the engine lock. An object never shared stays
   local and its waits are unchanged.
-- **The prefix region's lifecycle (D426).** The first root of a fresh prefix
+- **The prefix region's lifecycle (D482).** The first root of a fresh prefix
   makes and initialises the file under an OFD lock on an init byte (magic
   last, as the share catalog, D294); it gets process id 8 and thread id 12,
   later roots the next free ids. A damaged file or another layout is made
@@ -1395,9 +1395,9 @@ guests.
   walked at most the pool's size.
 - **Namespace reach (D223, D273).** Named events, mutexes and semaphores of a
   family member are in the family catalog, and so are named pagefile
-  sections (D421): a family `Section` object holds the file id, size and
+  sections (D477): a family `Section` object holds the file id, size and
   protection of its `run/sections/` file, which goes with the last
-  reference. Ports and timers stay in the creating process. Since D426
+  reference. Ports and timers stay in the creating process. Since D482
   every process of the prefix is a member, so independent root launches
   share these names too.
 
@@ -1591,7 +1591,7 @@ guests.
   102, `Broker`, argc 4; `NtGetNextProcess(ProcessHandle, DesiredAccess,
   HandleAttributes, Flags, NewProcessHandle)`, 103, `Broker`, argc 5.** As
   Windows. `NtOpenProcess` reaches the process itself, the children it
-  created (D278) and any other live member of its family by id (D423).
+  created (D278) and any other live member of its family by id (D479).
   `NtGetNextProcess` walks only the process and its children. A member that
   is not a child can be waited on and queried, but not terminated
   (`STATUS_NOT_SUPPORTED`). Its exit code is the one it wrote in its arena

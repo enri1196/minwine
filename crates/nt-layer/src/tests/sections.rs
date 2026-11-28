@@ -586,7 +586,7 @@ fn file_position_is_untouched() {
     assert_eq!(t.m.read_u64(BUF).unwrap(), 42, "and by flush");
 }
 
-// ----- named sections across a family (D421) -----
+// ----- named sections across a family (D477) -----
 
 impl T {
     /// The files in the test's `run/sections/` directory.

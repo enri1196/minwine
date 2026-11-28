@@ -2,9 +2,9 @@
 // link: ntdll advapi32
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// Launcher plan phase 3b (docs/launcher-plan.md, D421, D426): what two
+// Launcher plan phase 3b (docs/launcher-plan.md, D477, D482): what two
 // independently started programs of one user session share. The conformance
-// case starts this program twice in one prefix (`second-launch`, D426):
+// case starts this program twice in one prefix (`second-launch`, D482):
 //
 //   first   makes a mutex, events, a section (holding its process id) and
 //           a window, then waits (pumping messages) until the second is done;
