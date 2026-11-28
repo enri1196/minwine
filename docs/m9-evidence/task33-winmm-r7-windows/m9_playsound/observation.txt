@@ -1,0 +1,24 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 46203353579 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m9_playsound
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m9_playsound
+host = GitHub-hosted runner win25-vs2026 20261123.321.1 (workflow m9-inherit-windows, run 46203353579 attempt 1)
+recorded = 2026-11-28
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33828
+os-build = 26100
+os-ubr = 33828
+build-capture = winver.txt
+source = tests/guest-progs/m9_playsound.c
+source-revision = f91dfce57d870348943b0df430c6bbb2df64780c
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from f91dfce57d870348943b0df430c6bbb2df64780c with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_playsound.exe
+exe-sha256 = aa86610a97984c27ef25a122adfa4cc50859f2f06ba8f415d6a48625aff88ae0
+not-retained = m9_playsound.exe
+runner = run.ps1
+stdout = m9_playsound-stdout.txt
+stderr = m9_playsound-stderr.txt
+exit = m9_playsound-exit.txt
