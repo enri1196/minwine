@@ -360,7 +360,7 @@ impl<H: Host> Runtime<H> {
                             w.parent
                         } else if w.message_only {
                             // Windows gives its hidden message root; minwine
-                            // has none (D432).
+                            // has none (D433).
                             0
                         } else {
                             DESKTOP_HWND
@@ -519,10 +519,9 @@ impl<H: Host> Runtime<H> {
                     None
                 };
                 // Parent 0 searches the top-level windows and then the
-                // message-only ones (run r1 N-msgonly-hidden: Windows'
-                // FindWindow finds another process's); the desktop window
-                // only the top-level ones, HWND_MESSAGE only the
-                // message-only ones (D432).
+                // message-only ones; the desktop window only the top-level
+                // ones, HWND_MESSAGE only the message-only ones (D433, runs
+                // r1 and r2 of m9_second_instance).
                 let message = crate::windows::is_hwnd_message(parent);
                 let top = parent == 0 || parent == DESKTOP_HWND;
                 let (list, foreign) = if message {

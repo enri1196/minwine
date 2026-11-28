@@ -8,7 +8,8 @@
 # 10.0.26100.33828, built from 5487955), docs/m9-evidence/second-instance-r1-windows:
 # every check passed but N-msgonly-hidden, since FindWindow finds another
 # process's message-only window; that check is replaced by the N-msgonly-*
-# lookups, not yet run natively.
+# lookups. Run r2 46138080600 (built from d316a0e),
+# docs/m9-evidence/second-instance-r2-windows: all 23 checks pass (D433).
 exe = m9_second_instance.exe
 args = first
 since = M9
@@ -18,5 +19,5 @@ profiles = nested-wayland native-windows
 second-launch = second
 # Both hand-overs pass (D432). Expected to fail (D422): GetAncestor
 # (GA_PARENT) of a message-only window is 0 in minwine, where Windows gives
-# its message root (a difference D432 records).
+# its message root (a difference D433 records).
 xfail = N-msgonly-parent

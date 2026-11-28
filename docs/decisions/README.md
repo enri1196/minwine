@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-421 entries: 410 active, 11 superseded.
+422 entries: 411 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -445,6 +445,7 @@ is in `claude.md`, section "Decisions".
 | D429 | Sends across processes: a proxy queue, send and reply records, and a data pool | active | M10 | D430 | — | [D429-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md](D429-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md) |
 | D430 | Native run r3: timed-out sends are withdrawn, SMTO_ABORTIFHUNG waits out its timeout | active | M10 | — | — | [D430-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md](D430-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md) |
 | D431 | Second-instance steps in the Notepad++ and SumatraPDF scripts | active | M10 | — | — | [D431-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md](D431-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md) |
-| D432 | Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths | active | M10 | — | — | [D432-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md](D432-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md) |
+| D432 | Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths | active | M10 | D433 | — | [D432-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md](D432-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md) |
+| D433 | Native runs of m9_second_instance: how message-only windows are found | active | M10 | — | — | [D433-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md](D433-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md) |
 
 <!-- index:end -->
