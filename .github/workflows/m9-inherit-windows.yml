@@ -94,11 +94,11 @@ env:
   # SHA-256 of each file the install uses, `name=sha256`, as the pin run
   # prints them in its `vbcable-uses` lines (none until then).
   VBCABLE_URL: "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip"
-  VBCABLE_ZIP_SIZE: "UNPINNED"
-  VBCABLE_ZIP_SHA256: "UNPINNED"
+  VBCABLE_ZIP_SIZE: "1324680"
+  VBCABLE_ZIP_SHA256: "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90"
   VBCABLE_INF: "vbMmeCable64_win10.inf"
   VBCABLE_HWID: "VBAudioVACWDM"
-  VBCABLE_FILES: ""
+  VBCABLE_FILES: "vbaudio_cable64_win10.cat=5d24c17858b49ad83bb856c66c24c5c2aecdb89cbaae2f8179c15d351124fa9f vbaudio_cable64_win10.sys=7ebcbbe7004d185f7b29613cd27fdc2dd71c1712224b767a74d2f66bdc33a7ef vbaudio_cable64arm_win10.sys=85c217af826c2e1d478b52afc7c2248889c8478030d44e8134bd4c23b8915216 vbMmeCable64_win10.inf=cecf9181b6c85842d707330efc594824a749a1d9e01db46eba0e60e72f0a66ee"
 
 jobs:
   build:
