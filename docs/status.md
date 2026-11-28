@@ -252,8 +252,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   waitable timer, periods on a grid without drift, EVENT_SET and
   EVENT_PULSE, TIME_KILL_SYNCHRONOUS, kills from the callback) and
   mmsystemGetVersion. Any other winmm import still binds to a fail-closed
-  thunk. Points the documentation leaves open are marked "to check"
-  against the native probe. The m9_winmm case checks it.
+  thunk. The m9_winmm case checks it.
+- winmm against native Windows, and MIDI and waveOut without a device (M9
+  Task 33 slice 3, D509, D510): native runs r1 to r3 settled the time
+  functions (timeGetSystemTime's TIMERR_STRUCT for NULL, period values past
+  the maximum accepted, timeKillEvent's TIMERR_NOCANDO, a NULL function and
+  SET with PULSE accepted, missed periods caught up, Windows' ID shape); the
+  19 midiOut/midiStream functions the targets import and the 23 waveOut
+  functions answer as Windows does with no device (counts of 0,
+  MMSYSERR_BADDEVICEID opens, MMSYSERR_INVALHANDLE handle calls, header
+  checks first, Windows' error texts), every export at Windows' ordinal. The
+  m9_winmm_nodevice case checks them.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

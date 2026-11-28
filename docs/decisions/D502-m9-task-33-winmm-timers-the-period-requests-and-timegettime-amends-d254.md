@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D505
+- **Amended by:** D505, D509
 - **Superseded by:** —
 
 **Decision.** winmm's multimedia timers run inside the guest, on one winmm

@@ -1,5 +1,5 @@
 //! `timeSetEvent`, `timeKillEvent` and the winmm timer thread (D502 item 1,
-//! D505 items 2 to 4).
+//! D505 items 2 to 4, D509).
 //!
 //! One thread per process, started by the first `timeSetEvent`, waits on a
 //! high-resolution waitable timer armed at the earliest deadline and on a
@@ -9,7 +9,6 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use mm::code::{MMSYSERR_INVALPARAM, TIMERR_NOERROR};
 use mm::timer::{self as tm, Action, Fire, Kill, Table};
 
 use crate::base;
@@ -123,12 +122,13 @@ pub fn set_event(delay: u32, resolution: u32, proc: u64, user: u64, flags: u32) 
     }
 }
 
-/// `timeKillEvent(uTimerID)`.
+/// `timeKillEvent(uTimerID)`: `TIMERR_NOCANDO` for an ID that is not an
+/// event, success for ID 0 (D509 item 5).
 pub fn kill_event(id: u32) -> u32 {
     let on_thread = THREAD_ID.load(Ordering::Acquire) == k::GetCurrentThreadId();
     let (kill, seen) = with(|t| (t.kill(id, on_thread), DONE.load(Ordering::Acquire)));
     match kill {
-        Kill::Invalid => return MMSYSERR_INVALPARAM,
+        Kill::Invalid => return kill.code(),
         Kill::Done => {}
         Kill::Wait => {
             // The run in progress finishes, and raises DONE, after this.
@@ -139,7 +139,7 @@ pub fn kill_event(id: u32) -> u32 {
         }
     }
     poke();
-    TIMERR_NOERROR
+    kill.code()
 }
 
 /// Run one due event, without the lock.
@@ -154,6 +154,8 @@ fn run(f: Fire) {
         Action::PulseEvent(h) => {
             k::PulseEvent(h);
         }
+        // A NULL function: never a call to address 0 (D509 item 4).
+        Action::Nothing => {}
     }
 }
 

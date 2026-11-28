@@ -2,8 +2,8 @@
 // link: winmm
 // cflags: -ffreestanding -fno-builtin -fms-extensions -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 33 slice 2 (D502, D505; the fixture's rules are D506): winmm's
-// time functions, checked by the program itself. winmm is imported
+// M9 Task 33 slices 2 and 3 (D502, D505, D509; the fixture's rules are D506
+// and D509 item 9): winmm's time functions, checked by the program itself. winmm is imported
 // statically (D505 item 1: the DLL replaces the known-DLL stand-in);
 // ntdll's NtQueryTimerResolution and combase are looked up at run time.
 // Each family prints "<family>: ok" or one "FAIL <family> <what> <got>"
@@ -12,13 +12,15 @@
 // thread ids and times are compared, never printed. Timing bounds are
 // generous: callbacks within 2 s, a periodic grid within 2.5 ms.
 //
-// Self-checking, no goldens: Wine's winmm is not what D502 and D505
-// decided, and the probe m9_winmm_probe has not run (D503). Checks marked
-// [doc] follow Microsoft's pages (timeBeginPeriod, timeEndPeriod,
-// timeGetTime, timeGetSystemTime, timeGetDevCaps, timeSetEvent,
-// timeKillEvent, re-read for D505 item 7); the others are D502's and
-// D505's choices, the points they mark "to check", not Windows' observed
-// behaviour. [minwine] checks are skipped natively.
+// Self-checking, no goldens: Wine's winmm is not what D502, D505 and D509
+// decided. Checks marked [doc] follow Microsoft's pages (timeBeginPeriod,
+// timeEndPeriod, timeGetTime, timeGetSystemTime, timeGetDevCaps,
+// timeSetEvent, timeKillEvent, re-read for D505 item 7 and D509); [win]
+// checks are Windows' answers in native runs r1 to r3 (runs 46173802511,
+// 46174330441, 46177838678: m9_winmm_probe, and this program's native mode
+// in r3, docs/m9-evidence/task33-winmm-r3-windows/; D509), which outrank
+// the pages where they differ; the rest are D502's and D505's choices that
+// no run has settled. [minwine] checks are skipped natively.
 //
 // Native mode (D506 item 3, as D496 item 2): when combase lacks minwine's
 // minwine_com_set_pump the program runs on Windows. It prints "observe
@@ -30,28 +32,30 @@
 //   accepted and the 8 bytes past TIMECAPS stay untouched; 4 and 0 bytes
 //   and a NULL pointer are TIMERR_NOCANDO ([doc] for NULL).
 // - systime: 12 bytes give TIME_MS and a value between two timeGetTime
-//   reads ([doc] the ms member); 11 bytes TIMERR_STRUCT, NULL
-//   TIMERR_NOCANDO.
+//   reads ([doc] the ms member); 11 bytes and NULL TIMERR_STRUCT ([win]).
 // - clock: timeGetTime within 50 ms of GetTickCount (one base, D53); 200 ms
 //   of Sleep measure the same on timeGetTime and QPC within 20 ms; at least
 //   50 distinct values and a smallest step of 1 in 100 ms of calls without
 //   a period (1 ms always, D502 item 3); never backwards over 1 s in DWORD
 //   arithmetic ([doc] differences). [minwine] within 2 ms of QPC's ms.
-// - period: 0 and the values past 1000000 are TIMERR_NOCANDO for begin and
-//   end ([doc] out of range); 1 and 1000000 begin and end; an end with no
-//   begin left and an end never begun are TIMERR_NOCANDO; 5, 5, 2 and 10
-//   held together end in any order. [minwine] NtQueryTimerResolution's
+// - period: 0 is TIMERR_NOCANDO for begin and end; 1, 1000000, 1000001 and
+//   0xffffffff begin and end ([win]: values past wPeriodMax are accepted,
+//   against the pages); an end with no begin left and an end never begun
+//   are TIMERR_NOCANDO ([win]); 5, 5, 2 and 10 held together end in any
+//   order. [minwine] NtQueryTimerResolution's
 //   current value is the smallest held period x 10,000, 156,250 with none
 //   (D345).
 // - oneshot: a 50 ms event fires once, not before 40 ms, on a thread that
 //   is not this one ([doc] "runs in its own thread"), with its ID ([doc]),
 //   uMsg 0, its user data ([doc]), dw1 and dw2 0, at
-//   THREAD_PRIORITY_TIME_CRITICAL, and is gone after it fired.
+//   THREAD_PRIORITY_TIME_CRITICAL ([win] all of these), and is gone after
+//   it fired (TIMERR_NOCANDO, [win]).
 // - periodic: 500 callbacks of a 2 ms event on one thread, the one-shot's;
 //   no drift: 75% of them or more fall in one half of the period, measured
 //   from the first deadline (a timer re-armed at "now plus the period"
 //   spreads over all of it); half of them or more within the time 500
-//   periods take, plus 20 ms.
+//   periods take, plus 20 ms; none before the first deadline ([minwine]:
+//   natively up to 1.5 ms early, D509 item 8).
 // - two: the callbacks of two periodic events run on that thread, never at
 //   once.
 // - event: TIME_CALLBACK_EVENT_SET sets a manual-reset event once (it stays
@@ -60,17 +64,20 @@
 //   reset ([doc] SetEvent and PulseEvent).
 // - kill-self: a one-shot event and a periodic one, with and without
 //   TIME_KILL_SYNCHRONOUS, kill themselves from their callback
-//   (TIMERR_NOERROR, no later callback, then MMSYSERR_INVALPARAM).
+//   (TIMERR_NOERROR, no later callback, then TIMERR_NOCANDO, [win]).
 // - kill-sync: a 100 ms callback killed while it runs: with
 //   TIME_KILL_SYNCHRONOUS the kill returns after it ([doc] no event after
 //   the kill), without at once; no callback starts afterwards.
-// - overdue: a 10 ms event whose first callback takes 45 ms gets one
-//   callback within 3 ms after it, then the first point of its grid after
-//   the slow callback ended, no burst (D253's rule).
-// - bad: delays 0 and 1000001, the bits 0x2 and 0x200, SET with PULSE and a
-//   NULL function give NULL; 1000000 is accepted ([doc] the range);
-//   timeKillEvent of 0, of a bogus ID and twice is MMSYSERR_INVALPARAM
-//   ([doc]); IDs are non-zero, distinct and not reused after a kill. An
+// - overdue: a 10 ms event whose first callback takes 45 ms catches up
+//   ([win] event-overdue-*, D509 item 6): each deadline missed while it ran
+//   gets one callback within 3 ms after it returned, then the next comes at
+//   the next point of its grid, and 25 or more come in 300 ms.
+// - bad: delays 0 and 1000001 and the bits 0x2 and 0x200 give NULL; 1000000
+//   is accepted ([doc] the range); SET with PULSE and a NULL function are
+//   accepted ([win]); timeKillEvent of a bogus ID and twice is
+//   TIMERR_NOCANDO and of 0 TIMERR_NOERROR ([win], against the page's
+//   MMSYSERR_INVALPARAM); IDs are non-zero, distinct, not reused after a
+//   kill, and two set in turn are 17 apart ([win] event-id-delta-two). An
 //   event set where NULL was expected (natively) is killed at once.
 
 #include "k32.h"
@@ -172,6 +179,15 @@ static void refused(const char *what, UINT delay, LPTIMECALLBACK proc, UINT flag
         timeKillEvent(id);
 }
 
+/// timeSetEvent where Windows accepts the arguments (D509 item 4): an ID,
+/// killed at once.
+static void accepted(const char *what, UINT delay, LPTIMECALLBACK proc, UINT flags) {
+    UINT id = timeSetEvent(delay, 1, proc, 0, flags);
+    EQ(what, id != 0, 1);
+    if (id)
+        EQ(what, timeKillEvent(id), TIMERR_NOERROR);
+}
+
 // ------------------------------------------------------------ version, caps, systime
 
 static void version(void) {
@@ -213,7 +229,7 @@ static void systime(void) {
     EQ("type", mt.wType, TIME_MS);
     OK("within-timeGetTime", mt.u.ms - a <= b - a, (long long)(mt.u.ms - a));
     EQ("size11", timeGetSystemTime(&mt, 11), TIMERR_STRUCT);
-    EQ("null", timeGetSystemTime(0, sizeof mt), TIMERR_NOCANDO);
+    EQ("null", timeGetSystemTime(0, sizeof mt), TIMERR_STRUCT);
     end();
 }
 
@@ -299,9 +315,11 @@ static void period(void) {
     res("res-released", none);
     EQ("begin-max", timeBeginPeriod(1000000), TIMERR_NOERROR);
     EQ("end-max", timeEndPeriod(1000000), TIMERR_NOERROR);
-    EQ("begin-max+1", timeBeginPeriod(1000001), TIMERR_NOCANDO);
-    EQ("end-max+1", timeEndPeriod(1000001), TIMERR_NOCANDO);
-    EQ("begin-ffffffff", timeBeginPeriod(0xffffffff), TIMERR_NOCANDO);
+    EQ("begin-max+1", timeBeginPeriod(1000001), TIMERR_NOERROR);
+    EQ("end-max+1", timeEndPeriod(1000001), TIMERR_NOERROR);
+    EQ("begin-ffffffff", timeBeginPeriod(0xffffffff), TIMERR_NOERROR);
+    res("res-ffffffff", none);
+    EQ("end-ffffffff", timeEndPeriod(0xffffffff), TIMERR_NOERROR);
     res("res-end", none);
     end();
 }
@@ -349,7 +367,7 @@ static void oneshot(void) {
     EQ("dw2", e.dw2, 0);
     EQ("thread-other", e.tid != GetCurrentThreadId(), 1);
     EQ("priority", e.prio, THREAD_PRIORITY_TIME_CRITICAL);
-    EQ("kill-after-fire", timeKillEvent(id), MMSYSERR_INVALPARAM);
+    EQ("kill-after-fire", timeKillEvent(id), TIMERR_NOCANDO);
     first_tid_ = e.tid;
     end();
 }
@@ -395,10 +413,12 @@ static void periodic(void) {
     // the grid they gather where the wake latency puts them; a timer that
     // re-arms at "now plus the period" drifts by that latency every
     // period, so over 500 periods its phases spread over the whole period.
+    // Natively a callback may come up to about 1 ms early (r3, D509 item 8).
+    long long slack = native_ ? 1500 : 500;
     int early = 0;
     for (LONG i = 0; i < got; i++) {
         long long since = p.t[i] - origin;
-        early += since < -500;
+        early += since < -slack;
         phase[i] = (since % PERIOD_US + PERIOD_US) % PERIOD_US;
     }
     int densest = 0;
@@ -556,7 +576,7 @@ static void self_case(const char *what, UINT flags, LONG at) {
     Sleep(150);
     EQ(label(b, what, "kill-result"), s.kill_r, TIMERR_NOERROR);
     EQ(label(b, what, "calls"), s.calls, at);
-    EQ(label(b, what, "again"), timeKillEvent(id), MMSYSERR_INVALPARAM);
+    EQ(label(b, what, "again"), timeKillEvent(id), TIMERR_NOCANDO);
 }
 
 static void kill_self(void) {
@@ -636,17 +656,24 @@ static void overdue(void) {
     OK("set", id != 0, id != 0);
     Sleep(300);
     EQ("kill", timeKillEvent(id), TIMERR_NOERROR);
-    LONG n = o.n < 64 ? o.n : 64;
-    OK("calls", n >= 5, n);
-    if (n >= 3) {
-        // One run at once after the slow one, then the first grid point
-        // after it ends: no catch-up burst.
-        OK("one-at-once-3ms", o.t[1] - o.end0 < 3000, (o.t[1] - o.end0) / 100);
-        long long g = origin + ((o.end0 - origin) / 10000 + 1) * 10000;
-        OK("then-grid", o.t[2] >= g - 300, (o.t[2] - g) / 100);
-        long long phase = ((o.t[2] - origin) % 10000 + 10000) % 10000;
+    LONG all = o.n;
+    LONG n = all < 64 ? all : 64;
+    OK("calls-300ms", all >= 25, all);
+    // The deadlines missed while the first callback ran: origin + k x 10 ms
+    // for k = 1 .. missed, all before it returned (end0).
+    long long missed = (o.end0 - origin) / 10000;
+    if (n >= missed + 2 && missed >= 1) {
+        // Each gets one callback at once after the slow one returned.
+        for (long long k = 1; k <= missed; k++)
+            OK("catch-up-3ms", o.t[k] - o.end0 < 3000, (o.t[k] - o.end0) / 100);
+        // Then the next deadline of the grid, not at once and not later
+        // than a period after it.
+        long long g = origin + (missed + 1) * 10000;
+        OK("then-grid", o.t[missed + 1] >= g - 300, (o.t[missed + 1] - g) / 100);
+        long long phase = ((o.t[missed + 1] - origin) % 10000 + 10000) % 10000;
         OK("grid-phase", phase <= 2500 || phase >= 9800, phase / 100);
-    }
+    } else
+        OK("calls", 0, n);
     end();
 }
 
@@ -664,20 +691,21 @@ static void bad(void) {
     refused("flag-2", 1000000, noop_cb, 0x2);
     refused("flag-200", 1000000, noop_cb, 0x200);
     HANDLE ev = CreateEventW(0, TRUE, FALSE, 0);
-    refused("set-and-pulse", 1000000, (LPTIMECALLBACK)ev, TIME_CALLBACK_EVENT_SET | TIME_CALLBACK_EVENT_PULSE);
+    accepted("set-and-pulse", 1000000, (LPTIMECALLBACK)ev, TIME_CALLBACK_EVENT_SET | TIME_CALLBACK_EVENT_PULSE);
     CloseHandle(ev);
-    refused("null-function", 1000000, 0, TIME_ONESHOT);
-    EQ("kill-0", timeKillEvent(0), MMSYSERR_INVALPARAM);
-    EQ("kill-bogus", timeKillEvent(0x12345678u), MMSYSERR_INVALPARAM);
+    accepted("null-function", 1000000, 0, TIME_ONESHOT);
+    EQ("kill-0", timeKillEvent(0), TIMERR_NOERROR);
+    EQ("kill-bogus", timeKillEvent(0x12345678u), TIMERR_NOCANDO);
     UINT a = timeSetEvent(1000000, 1, noop_cb, 0, TIME_ONESHOT);
     UINT b = timeSetEvent(1000000, 1, noop_cb, 0, TIME_PERIODIC);
     EQ("ids-nonzero", a && b, 1);
     EQ("ids-distinct", a != b, 1);
+    EQ("ids-17-apart", (long long)(b - a), 17);
     EQ("kill-a", timeKillEvent(a), TIMERR_NOERROR);
     UINT c = timeSetEvent(1000000, 1, noop_cb, 0, TIME_ONESHOT);
     EQ("id-not-reused", c != a && c != b && c != 0, 1);
     EQ("kill-b", timeKillEvent(b), TIMERR_NOERROR);
-    EQ("kill-b-twice", timeKillEvent(b), MMSYSERR_INVALPARAM);
+    EQ("kill-b-twice", timeKillEvent(b), TIMERR_NOCANDO);
     EQ("kill-c", timeKillEvent(c), TIMERR_NOERROR);
     end();
 }

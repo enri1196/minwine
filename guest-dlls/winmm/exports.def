@@ -1,15 +1,59 @@
-; Exports of our winmm.dll (M9 Task 33, D499, D502, D505): the time
-; functions and mmsystemGetVersion, by name. Windows' ordinals wait for the
-; probe's run r1 (`exports-winmm`, D503). Every other winmm name is absent:
-; a static import of it binds to the loader's fail-closed thunk and
+; Exports of our winmm.dll (M9 Task 33, D499, D502, D505, D509, D510): the
+; time functions, mmsystemGetVersion, D499's 19 midiOut and midiStream
+; functions and the 23 waveOut functions, at Windows' ordinals (native run
+; r1 `exports-winmm`: base 2, 181 slots, 180 names in alphabetical order;
+; D510 item 5), so minwine's table starts at 69. Every other winmm name is
+; absent: a static import of it binds to the loader's fail-closed thunk and
 ; GetProcAddress returns NULL (D505 item 1). DllMain is not exported (D11).
 LIBRARY winmm.dll
 EXPORTS
-mmsystemGetVersion
-timeBeginPeriod
-timeEndPeriod
-timeGetDevCaps
-timeGetSystemTime
-timeGetTime
-timeKillEvent
-timeSetEvent
+midiOutClose @69
+midiOutGetDevCapsA @70
+midiOutGetDevCapsW @71
+midiOutGetErrorTextW @73
+midiOutGetNumDevs @75
+midiOutLongMsg @77
+midiOutOpen @79
+midiOutPrepareHeader @80
+midiOutReset @81
+midiOutSetVolume @82
+midiOutShortMsg @83
+midiOutUnprepareHeader @84
+midiStreamClose @85
+midiStreamOpen @86
+midiStreamOut @87
+midiStreamPause @88
+midiStreamProperty @90
+midiStreamRestart @91
+midiStreamStop @92
+mmsystemGetVersion @134
+timeBeginPeriod @137
+timeEndPeriod @138
+timeGetDevCaps @139
+timeGetSystemTime @140
+timeGetTime @141
+timeKillEvent @142
+timeSetEvent @143
+waveOutBreakLoop @160
+waveOutClose @161
+waveOutGetDevCapsA @162
+waveOutGetDevCapsW @163
+waveOutGetErrorTextA @164
+waveOutGetErrorTextW @165
+waveOutGetID @166
+waveOutGetNumDevs @167
+waveOutGetPitch @168
+waveOutGetPlaybackRate @169
+waveOutGetPosition @170
+waveOutGetVolume @171
+waveOutMessage @172
+waveOutOpen @173
+waveOutPause @174
+waveOutPrepareHeader @175
+waveOutReset @176
+waveOutRestart @177
+waveOutSetPitch @178
+waveOutSetPlaybackRate @179
+waveOutSetVolume @180
+waveOutUnprepareHeader @181
+waveOutWrite @182

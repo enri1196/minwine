@@ -52,6 +52,8 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetThreadPriority(thread: u64, priority: i32) -> u32;
     fn GetCurrentThreadId() -> u32;
     fn GetModuleHandleExW(flags: u32, name: u64, out: u64) -> u32;
+    fn LoadLibraryW(name: u64) -> u64;
+    fn GetProcAddress(module: u64, name: u64) -> u64;
     fn CreateEventW(attributes: u64, manual: u32, initial: u32, name: u64) -> u64;
     fn CreateWaitableTimerExW(attributes: u64, name: u64, flags: u32, access: u32) -> u64;
     fn SetWaitableTimer(timer: u64, due: u64, period: i32, routine: u64, arg: u64, resume: u32) -> u32;

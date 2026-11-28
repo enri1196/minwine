@@ -10,7 +10,9 @@ const WRAP: u64 = (1u64 << 32) * MS;
 
 #[test]
 fn the_codes_are_the_headers_values() {
-    assert_eq!((MMSYSERR_NOERROR, MMSYSERR_ERROR, MMSYSERR_INVALPARAM), (0, 1, 11));
+    assert_eq!((MMSYSERR_NOERROR, MMSYSERR_ERROR, MMSYSERR_BADDEVICEID), (0, 1, 2));
+    assert_eq!((MMSYSERR_INVALHANDLE, MMSYSERR_NODRIVER, MMSYSERR_BADERRNUM, MMSYSERR_INVALPARAM), (5, 6, 9, 11));
+    assert_eq!((WAVERR_UNPREPARED, MIDIERR_UNPREPARED), (34, 64));
     assert_eq!((TIMERR_NOERROR, TIMERR_NOCANDO, TIMERR_STRUCT), (0, 97, 129));
 }
 
@@ -60,13 +62,18 @@ fn dev_caps_refuses_null_and_short_sizes() {
 }
 
 #[test]
-fn system_time_checks_the_size_then_the_pointer() {
+fn system_time_refuses_a_short_size_and_null_with_timerr_struct() {
+    // r1 `systime-12-*`, `systime-16-4`: 12 bytes and more.
     assert_eq!(system_time(false, 12), Ok(()));
+    assert_eq!(system_time(false, 16), Ok(()));
     assert_eq!(system_time(false, 64), Ok(()));
-    assert_eq!(system_time(false, 11), Err(TIMERR_STRUCT));
-    assert_eq!(system_time(false, 0), Err(TIMERR_STRUCT));
-    assert_eq!(system_time(true, 4), Err(TIMERR_STRUCT), "the size first");
-    assert_eq!(system_time(true, 12), Err(TIMERR_NOCANDO));
+    // r1 `systime-0-4`, `-4-4`, `-8-4`: 129.
+    for size in [0, 4, 8, 11] {
+        assert_eq!(system_time(false, size), Err(TIMERR_STRUCT), "size {size}");
+    }
+    assert_eq!(system_time(true, 4), Err(TIMERR_STRUCT));
+    // r1 `systime-null 129`, r3 `differs systime null got 129` (D509 item 2).
+    assert_eq!(system_time(true, 12), Err(TIMERR_STRUCT));
     assert_eq!((MMTIME_SIZE, TIME_MS, SYSTEM_TIME_OK), (12, 1, TIMERR_NOERROR));
 }
 
@@ -104,11 +111,18 @@ fn begin_and_end_count_per_value_and_hold_the_smallest() {
 }
 
 #[test]
-fn begin_and_end_refuse_values_out_of_range() {
+fn begin_and_end_refuse_only_zero() {
     let mut p = Periods::new();
-    for v in [0, 1_000_001, u32::MAX] {
-        assert_eq!(p.begin(v), Err(Refused::OutOfRange), "begin {v}");
-        assert_eq!(p.end(v), Err(Refused::OutOfRange), "end {v}");
+    assert_eq!(p.begin(0), Err(Refused::OutOfRange), "r1 `period-begin-0 97`");
+    assert_eq!(p.end(0), Err(Refused::OutOfRange), "r1 `period-end-0 97`");
+    // Past wPeriodMax: accepted and counted (r1 `period-begin-max+1 0`,
+    // `period-end-ffffffff 0`, D509 item 3); the request saturates and
+    // D345 clamps it to the coarsest resolution.
+    for v in [1_000_001, u32::MAX] {
+        assert_eq!(p.begin(v), Ok(Request::Set(u32::MAX)), "begin {v}");
+        assert_eq!(p.count(v), 1);
+        assert_eq!(p.end(v), Ok(Request::Release), "end {v}");
+        assert_eq!(p.end(v), Err(Refused::NotBegun), "end {v} again");
     }
     assert_eq!(p.end(1), Err(Refused::NotBegun), "never begun");
     assert_eq!(p.begin(1_000_000), Ok(Request::Set(u32::MAX)));

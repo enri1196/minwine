@@ -1,6 +1,6 @@
 [package]
 name = "winmm"
-description = "winmm's pure logic (M9 Task 33, D502, D505): the time functions' answers, the period request counts, and the multimedia timer table with 64-bit deadlines, periods without drift, kills and IDs. no_std, no dependency; used by guest-dlls/winmm and tested on the host."
+description = "winmm's pure logic (M9 Task 33, D502, D505, D509, D510): the time functions' answers, the period request counts, the multimedia timer table with 64-bit deadlines, periods without drift, kills and IDs, and the midiOut, midiStream and waveOut answers without a device with their error texts. no_std, no dependency; used by guest-dlls/winmm and tested on the host."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

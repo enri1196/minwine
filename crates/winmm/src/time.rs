@@ -21,7 +21,8 @@ pub const MMTIME_SIZE: u32 = 12;
 pub const TIME_MS: u32 = 1;
 
 /// `mmsystemGetVersion`: 3.10, the Windows 3.1 multimedia extensions'
-/// version (undocumented; to check, `mmsystem-version`).
+/// version (undocumented; Windows' answer in native runs r1 to r3,
+/// `mmsystem-version`, D509 item 1).
 pub const MMSYSTEM_VERSION: u32 = 0x030A;
 
 /// `timeGetTime` from the interrupt time: milliseconds from process start,
@@ -37,15 +38,16 @@ pub fn elapsed(earlier: u32, later: u32) -> u32 {
     later.wrapping_sub(earlier)
 }
 
-/// Is `ms` within `timeGetDevCaps`' range (a period or an event delay)?
+/// Is `ms` within `timeGetDevCaps`' range? An event delay must be
+/// (documented); a period request need only be non-zero (`period`, D509
+/// item 3).
 pub fn in_range(ms: u32) -> bool {
     (PERIOD_MIN..=PERIOD_MAX).contains(&ms)
 }
 
 /// `timeGetDevCaps`: the two values to write into the first 8 bytes, or
 /// the error. `TIMERR_NOCANDO` for a NULL pointer (documented) or a size
-/// below `TIMECAPS` (documented as "invalid"; what counts as invalid is to
-/// check, `timecaps-<size>`).
+/// below `TIMECAPS` (native runs r1 to r3 `timecaps-<size>`, D509 item 1).
 pub fn dev_caps(null: bool, size: u32) -> Result<(u32, u32), u32> {
     if null || size < TIMECAPS_SIZE {
         return Err(TIMERR_NOCANDO);
@@ -57,14 +59,12 @@ pub fn dev_caps(null: bool, size: u32) -> Result<(u32, u32), u32> {
 pub const DEV_CAPS_OK: u32 = MMSYSERR_NOERROR;
 
 /// `timeGetSystemTime`: `Ok` to write `TIME_MS` and the milliseconds, or
-/// the error. A size below `MMTIME` is `TIMERR_STRUCT`, then a NULL
-/// pointer `TIMERR_NOCANDO` (both to check, `systime-*`).
+/// the error: a size below `MMTIME` or a NULL pointer is `TIMERR_STRUCT`,
+/// as Windows answers both (native runs r1 to r3 `systime-*`, D509 items 1
+/// and 2).
 pub fn system_time(null: bool, size: u32) -> Result<(), u32> {
-    if size < MMTIME_SIZE {
+    if size < MMTIME_SIZE || null {
         return Err(TIMERR_STRUCT);
-    }
-    if null {
-        return Err(TIMERR_NOCANDO);
     }
     Ok(())
 }

@@ -1,5 +1,7 @@
-//! `timer`: the checks, the grid, the table, kills and IDs.
+//! `timer`: the checks, the grid, the table, kills and IDs, as native runs
+//! r1 to r3 settled them (D509).
 
+use crate::code::{TIMERR_NOCANDO, TIMERR_NOERROR};
 use crate::time::TICKS_PER_MS;
 use crate::timer::*;
 
@@ -42,25 +44,23 @@ fn spec_refuses_bad_arguments() {
         assert_eq!(spec(10, 1, F, 0, bad), None, "flag {bad:#x}");
         assert_eq!(spec(10, 1, F, 0, TIME_PERIODIC | bad), None, "flag {bad:#x} with periodic");
     }
-    assert_eq!(spec(10, 1, F, 0, TIME_CALLBACK_EVENT_SET | TIME_CALLBACK_EVENT_PULSE), None, "set and pulse");
-    assert_eq!(spec(10, 1, 0, 0, ONESHOT), None, "a NULL function");
-    assert_eq!(spec(10, 1, 0, 0, TIME_PERIODIC | TIME_KILL_SYNCHRONOUS), None);
 }
 
 #[test]
-fn the_grid_skips_missed_deadlines_and_never_drifts() {
-    // On time, or a little late: the next grid point.
-    assert_eq!(next_on_grid(100, 10, 100), 110);
-    assert_eq!(next_on_grid(100, 10, 103), 110);
-    // Exactly one period late: the point after now, strictly.
-    assert_eq!(next_on_grid(100, 10, 110), 120);
-    // 4.5 periods late (a slow callback): one run, then the grid.
-    assert_eq!(next_on_grid(100, 10, 145), 150);
-    assert_eq!(next_on_grid(100, 10, 149), 150);
-    assert_eq!(next_on_grid(100, 10, 150), 160);
-    // Saturates rather than wraps.
-    assert_eq!(next_on_grid(u64::MAX - 5, 10, u64::MAX - 5), u64::MAX);
-    assert_eq!(next_on_grid(0, 0, 0), 1, "a zero period cannot loop");
+fn spec_accepts_what_windows_accepts() {
+    // A NULL function is accepted and calls nothing (r1
+    // `event-bad-null-proc id`, D509 item 4).
+    assert_eq!(spec(10, 1, 0, 0x55, ONESHOT).unwrap().action, Action::Nothing);
+    let s = spec(10, 1, 0, 0, TIME_PERIODIC | TIME_KILL_SYNCHRONOUS).unwrap();
+    assert_eq!((s.action, s.periodic, s.kill_sync), (Action::Nothing, true, true));
+    // SET with PULSE is accepted and sets (r1 `event-bad-set-and-pulse
+    // id`; which one Windows does is to check).
+    let both = TIME_CALLBACK_EVENT_SET | TIME_CALLBACK_EVENT_PULSE;
+    assert_eq!(spec(10, 1, 0x88, 0, both).unwrap().action, Action::SetEvent(0x88));
+    assert_eq!(spec(10, 1, 0x88, 0, both | TIME_PERIODIC).unwrap().action, Action::SetEvent(0x88));
+    // The unknown bits the runs tried stay refused even then.
+    assert_eq!(spec(10, 1, 0, 0, 0x4), None);
+    assert_eq!(spec(10, 1, 0x88, 0, both | 0x8000), None);
 }
 
 #[test]
@@ -83,20 +83,57 @@ fn a_periodic_event_stays_on_its_grid_whatever_the_wake_latency() {
 }
 
 #[test]
-fn an_overdue_periodic_event_runs_once_then_resumes_the_grid() {
+fn an_overdue_periodic_event_catches_up_every_missed_deadline() {
+    // r1 `event-overdue-intervals 45.1 0.0 0.0 0.0 5.0 10.0 ...`: a 10 ms
+    // event whose first callback takes 45 ms runs four times at once when
+    // it returns (the deadlines 20 to 50), then at 60 (D509 item 6).
     let mut t = Table::new();
     let id = t.set(function(10, TIME_PERIODIC), 0).unwrap();
     assert_eq!(t.take_due(10 * MS).map(|f| f.id), Some(id));
-    // The callback takes 45 ms; the next deadline was taken at 10 ms: 20.
     assert_eq!(t.next_deadline(), Some(20 * MS));
     t.finish(id);
-    // At 55 ms the event is overdue by several periods: one run at once.
-    assert_eq!(t.take_due(55 * MS).map(|f| f.id), Some(id));
-    t.finish(id);
-    assert_eq!(t.next_deadline(), Some(60 * MS), "the grid, not 65");
-    assert_eq!(t.take_due(55 * MS), None, "never a burst");
+    let now = 55 * MS;
+    let mut runs = 0;
+    while let Some(f) = t.take_due(now) {
+        assert_eq!(f.id, id);
+        t.finish(id);
+        runs += 1;
+        assert!(runs <= 4, "one run per missed deadline, no more");
+    }
+    assert_eq!(runs, 4, "the deadlines at 20, 30, 40 and 50 ms");
+    assert_eq!(t.next_deadline(), Some(60 * MS), "then the grid, not 65");
     assert_eq!(t.take_due(59 * MS), None);
     assert_eq!(t.take_due(60 * MS).map(|f| f.id), Some(id));
+    // Over 300 ms every deadline has its run: 30 in all.
+    t.finish(id);
+    let mut total = 6;
+    let mut now = 60 * MS;
+    while now <= 300 * MS {
+        while let Some(f) = t.take_due(now) {
+            t.finish(f.id);
+            total += 1;
+        }
+        now += MS;
+    }
+    assert_eq!(total, 30);
+}
+
+#[test]
+fn catch_up_runs_interleave_with_other_events_in_deadline_order() {
+    let mut t = Table::new();
+    let a = t.set(function(10, TIME_PERIODIC), 0).unwrap();
+    let b = t.set(function(25, ONESHOT), 0).unwrap();
+    assert_eq!(t.take_due(10 * MS).map(|f| f.id), Some(a));
+    t.finish(a);
+    // At 40 ms: a's 20, b's 25, a's 30 and a's 40, in that order.
+    let order: [u32; 4] = core::array::from_fn(|_| {
+        let f = t.take_due(40 * MS).unwrap();
+        t.finish(f.id);
+        f.id
+    });
+    assert_eq!(order, [a, b, a, a]);
+    assert_eq!(t.take_due(40 * MS), None);
+    assert_eq!(t.next_deadline(), Some(50 * MS));
 }
 
 #[test]
@@ -114,6 +151,7 @@ fn a_one_shot_event_runs_once_and_goes_after_its_run() {
     assert_eq!(t.running(), None);
     assert!(!t.contains(id));
     assert_eq!(t.kill(id, false), Kill::Invalid, "gone after it fired");
+    assert_eq!(Kill::Invalid.code(), TIMERR_NOCANDO, "r1 `event-oneshot-kill-after-fire 97`");
     assert!(t.is_empty());
 }
 
@@ -156,10 +194,17 @@ fn deadlines_are_64_bit_across_the_dword_wrap() {
 fn kill_removes_an_event_and_answers_for_unknown_ids() {
     let mut t = Table::new();
     let id = t.set(function(10, TIME_PERIODIC), 0).unwrap();
-    assert_eq!(t.kill(0, false), Kill::Invalid);
+    // ID 0 answers success and touches nothing (r1 `event-kill-zero 0`).
+    assert_eq!(t.kill(0, false), Kill::Done);
+    assert_eq!(Kill::Done.code(), TIMERR_NOERROR);
+    assert!(t.contains(id));
+    // Not an event: TIMERR_NOCANDO, not the documented INVALPARAM (r1
+    // `event-kill-bogus 97`, `event-kill-twice 97`, D509 item 5).
     assert_eq!(t.kill(0x1234_5678, false), Kill::Invalid);
+    assert_eq!(Kill::Invalid.code(), TIMERR_NOCANDO);
     assert_eq!(t.kill(id, false), Kill::Done);
     assert_eq!(t.kill(id, false), Kill::Invalid, "twice");
+    assert_eq!(Kill::Wait.code(), TIMERR_NOERROR);
     assert_eq!(t.take_due(1_000 * MS), None, "no run after the kill");
     assert_eq!(t.next_deadline(), None);
 }
@@ -215,25 +260,36 @@ fn a_kill_during_another_events_run_does_not_wait() {
 }
 
 #[test]
-fn ids_are_nonzero_fresh_and_never_reused_while_held() {
+fn ids_have_windows_shape_and_are_never_reused_while_held() {
+    // r1 `event-id-delta-two 17`: two events set in turn.
     let mut t = Table::new();
     let a = t.set(function(10, ONESHOT), 0).unwrap();
     let b = t.set(function(10, ONESHOT), 0).unwrap();
-    assert_eq!((a, b), (1, 2));
-    assert_eq!(t.kill(a, false), Kill::Done);
-    let c = t.set(function(10, ONESHOT), 0).unwrap();
-    assert_eq!(c, 3, "a killed ID is not handed out again");
-    // At the 32-bit wrap, 0 is skipped.
-    let mut t = Table::with_next_id(u32::MAX - 1);
-    let ids: [u32; 3] = core::array::from_fn(|_| t.set(function(10, ONESHOT), 0).unwrap());
-    assert_eq!(ids, [u32::MAX - 1, u32::MAX, 1]);
-    // Wrapping onto IDs still held skips them too.
-    let mut t = Table::with_next_id(1);
-    let held = [t.set(function(10, ONESHOT), 0).unwrap(), t.set(function(10, ONESHOT), 0).unwrap()];
-    assert_eq!(held, [1, 2]);
-    t.restart_ids_at(u32::MAX);
+    assert_eq!((a, b), (16, 33), "serial x 16 + slot");
+    assert_eq!(b - a, 17);
+    // r1 `event-id-delta-after-kill 16`: set, kill, set again.
+    let mut t = Table::new();
+    let i1 = t.set(function(10, ONESHOT), 0).unwrap();
+    assert_eq!(t.kill(i1, false), Kill::Done);
+    let i2 = t.set(function(10, ONESHOT), 0).unwrap();
+    assert_eq!(i2 - i1, 16, "the same slot, the next serial");
+    // A slot past 15 keeps its low four bits.
+    let mut t = Table::new();
+    let ids: [u32; 18] = core::array::from_fn(|_| t.set(function(10, ONESHOT), 0).unwrap());
+    assert_eq!(ids[17], 18 * 16 + 1, "slot 17 mod 16");
+    // At the serial's wrap, 0 is skipped (slot 0, serial 0).
+    let mut t = Table::with_next_serial(ID_SERIAL_MASK);
     let ids: [u32; 2] = core::array::from_fn(|_| t.set(function(10, ONESHOT), 0).unwrap());
-    assert_eq!(ids, [u32::MAX, 3], "0, 1 and 2 are skipped");
+    assert_eq!(ids, [ID_SERIAL_MASK << 4, 1], "the serial wraps to 0: slot 1's ID is 1");
+    let mut t = Table::with_next_serial(0);
+    assert_eq!(t.set(function(10, ONESHOT), 0), Some(16), "0 is skipped");
+    // Wrapping onto an ID still held skips it: slots 0 to 16 hold serials
+    // 1 to 17, so slot 1 holds 33; slot 17 with serial 2 would be 33 too.
+    let mut t = Table::new();
+    let held: [u32; 17] = core::array::from_fn(|_| t.set(function(10, ONESHOT), 0).unwrap());
+    assert_eq!(held[1], 33);
+    t.restart_serial_at(2);
+    assert_eq!(t.set(function(10, ONESHOT), 0), Some(3 * 16 + 1), "33 is held: the next serial");
 }
 
 #[test]

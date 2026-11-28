@@ -1,21 +1,21 @@
-# M9 Task 33 slice 2 (D502, D505; the fixture's rules are D506): winmm's
-# time functions through a static import of winmm.dll
-# (tests/guest-progs/m9_winmm.c): mmsystemGetVersion, timeGetDevCaps,
-# timeGetSystemTime, timeGetTime against GetTickCount and QPC (one base,
-# 1 ms steps, DWORD differences), timeBeginPeriod/timeEndPeriod counts,
-# refusals and the timer resolution they hold, and timeSetEvent/
-# timeKillEvent: one-shot and periodic events on one TIME_CRITICAL timer
-# thread, a grid without drift, EVENT_SET and EVENT_PULSE, kills from the
-# callback, TIME_KILL_SYNCHRONOUS, the overdue rule, bad arguments and IDs.
-# Self-checking: Wine's winmm is not what D502 and D505 decided, and the
-# probe m9_winmm_probe has not run yet (D503), so the program checks only
-# what Microsoft documents and what D502 and D505 decided; their "to check"
-# points (the answers for an unmatched end, a short MMTIME or TIMECAPS, a
-# NULL function, SET with PULSE, the version, the callback's reserved
-# arguments and priority, the one-shot's life, the asynchronous kill, the
-# overdue rule) are minwine's choices, not Windows' observed behaviour. The
-# program has a native mode (D506 item 3) for the r1 run; no native run is
-# filed yet, so the case claims no native-windows profile.
+# M9 Task 33 slices 2 and 3 (D502, D505, D509; the fixture's rules are D506
+# and D509 item 9): winmm's time functions through a static import of
+# winmm.dll (tests/guest-progs/m9_winmm.c): mmsystemGetVersion,
+# timeGetDevCaps, timeGetSystemTime, timeGetTime against GetTickCount and
+# QPC (one base, 1 ms steps, DWORD differences), timeBeginPeriod/
+# timeEndPeriod counts, refusals and the timer resolution they hold, and
+# timeSetEvent/timeKillEvent: one-shot and periodic events on one
+# TIME_CRITICAL timer thread, a grid without drift, EVENT_SET and
+# EVENT_PULSE, kills from the callback, TIME_KILL_SYNCHRONOUS, the catch-up
+# of missed periods, bad arguments and IDs. Self-checking: Wine's winmm is
+# not what D502, D505 and D509 decided. Its checks are Windows' answers in
+# native runs r1 to r3 (runs 46173802511, 46174330441, 46177838678:
+# m9_winmm_probe, and this program's native mode in r3,
+# docs/m9-evidence/task33-winmm-r3-windows/m9_winmm/, D509), the pages, or
+# D502's and D505's choices no run has settled, as its header marks them.
+# r3 ran the program as it was before D509 (exit 17, every differs line
+# settled by D509), so the case claims no native-windows profile until a
+# run of this version is filed (D506 item 4).
 exe = m9_winmm.exe
 since = M9
 oracle = no

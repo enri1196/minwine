@@ -3744,23 +3744,29 @@ answers `AUDCLNT_E_DEVICE_INVALIDATED`. Session channel levels that cannot
 be mapped onto a stream of another channel count log `restriction
 wasapi-session-channel-volume absent: ...` once.
 
-## M9 winmm.dll (D499 to D506)
+## M9 winmm.dll (D499 to D510)
 
 M9 Task 33 adds the guest DLL **`winmm.dll`** (`0x3FF8_1A00_0000`). Slice 2
-gives it the time functions and `mmsystemGetVersion`; waveOut, the MIDI
-answers and PlaySound follow (D499, D500, D504). No syscall number, NT
-call or window-bridge operation is added.
+gives it the time functions and `mmsystemGetVersion`; slice 3 settles them
+against native runs r1 to r3 (D509) and adds D499's 19 midiOut and
+midiStream functions and the 23 waveOut functions, answering as Windows
+does without a device (D510); waveOut's device and stream path and
+PlaySound follow (D499, D500, D504). No syscall number, NT call or
+window-bridge operation is added.
 
-**Exports and imports.** `mmsystemGetVersion`, `timeBeginPeriod`,
-`timeEndPeriod`, `timeGetDevCaps`, `timeGetSystemTime`, `timeGetTime`,
-`timeKillEvent` and `timeSetEvent`, by name (Windows' ordinals wait for the
-probe, D503). It imports ntdll (`RtlAllocateHeap`, the SRW lock functions,
-`RtlWaitOnAddress`, `RtlWakeAddressAll`, `RtlGetInterruptTimePrecise`,
-`NtSetTimerResolution`) and kernelbase (`GetProcessHeap`, `CreateThread`,
-`ResumeThread`, `SetThreadPriority`, `GetCurrentThreadId`,
-`GetModuleHandleExW`, `CreateEventW`, `CreateWaitableTimerExW`,
+**Exports and imports.** 50 functions, each at Windows' ordinal (native
+run r1 `exports-winmm`, D510 item 5; the table starts at 69): the 19 MIDI
+functions (69 to 92), `mmsystemGetVersion` (134), the seven time functions
+(137 to 143) and the 23 waveOut functions (160 to 182). It imports ntdll
+(`RtlAllocateHeap`, the SRW lock functions, `RtlWaitOnAddress`,
+`RtlWakeAddressAll`, `RtlGetInterruptTimePrecise`, `NtSetTimerResolution`)
+and kernelbase (`GetProcessHeap`, `CreateThread`, `ResumeThread`,
+`SetThreadPriority`, `GetCurrentThreadId`, `GetModuleHandleExW`,
+`LoadLibraryW`, `GetProcAddress`, `CreateEventW`, `CreateWaitableTimerExW`,
 `SetWaitableTimer`, `WaitForSingleObject`, `WaitForMultipleObjects`,
-`SetEvent`, `PulseEvent`, `CloseHandle`). It has no `DllMain` export (D11).
+`SetEvent`, `PulseEvent`, `CloseHandle`); user32 is loaded on first need,
+for `IsWindow`, when a MIDI open names a window callback. It has no
+`DllMain` export (D11).
 `winmm.dll` stays in `docs/known-dlls.txt`: the loader synthesizes the
 fail-closed stand-in only when no `winmm.dll` is found; with this one in
 System32 a static import of another winmm name binds to the loader's
@@ -3771,30 +3777,48 @@ logging thunk and `GetProcAddress` of it returns NULL, as before
 truncated to a DWORD: milliseconds from process start, the base of
 `GetTickCount` (D53), at 1 ms with or without a period (D502 item 3).
 `timeGetSystemTime` writes `TIME_MS` and the same value into a 12-byte
-`MMTIME` (`TIMERR_STRUCT` below 12 bytes, `TIMERR_NOCANDO` for NULL).
+`MMTIME` (`TIMERR_STRUCT` below 12 bytes and for NULL, D509 item 2).
 `timeGetDevCaps` answers `{1, 1000000}` (`TIMERR_NOCANDO` for NULL or fewer
 than 8 bytes). `mmsystemGetVersion` answers `0x030A` (D505 item 6).
 
-**Periods** (D502 item 2, D505 item 5). A count per value from 1 to
-1,000,000 ms, at most 64 distinct values at once; out of range, an end
-without a begin and a 65th value answer `TIMERR_NOCANDO`. While any count
+**Periods** (D502 item 2, D505 item 5, D509 item 3). A count per value
+from 1 up (past 1,000,000 too, as Windows), at most 64 distinct values at
+once; 0, an end without a begin and a 65th value answer `TIMERR_NOCANDO`. While any count
 is held, winmm holds one `NtSetTimerResolution` request at the smallest held
 value × 10,000 (saturated to 32 bits) and releases it with the last count,
 so `timeBeginPeriod(1)` gives the guest's threads D391's 1 ns timer slack.
 
-**Multimedia timers** (D502 item 1, D505 items 3 and 4). The first
+**Multimedia timers** (D502 item 1, D505 items 3 and 4, D509). The first
 `timeSetEvent` makes an auto-reset command event and a high-resolution
 synchronization timer (an `IRTimer`, D345), pins winmm and starts one timer
 thread at `THREAD_PRIORITY_TIME_CRITICAL`, never waited for. The thread
 runs every event, one at a time, without the table's lock:
 `lpTimeProc(uTimerID, 0, dwUser, 0, 0)`, `SetEvent` or `PulseEvent`.
-Deadlines are 64-bit interrupt time; a periodic event's next deadline is the
-first point of its grid after now (one run for any number of missed
-deadlines). A one-shot event exists until its callback returns. At most 256
-events; IDs from 1, never 0, never one still held. `timeKillEvent` removes
-the event; with `TIME_KILL_SYNCHRONOUS`, from another thread, during its
-callback, it waits for that callback to return. A delay outside 1 to
-1,000,000 ms, an unknown `fuEvent` bit, SET with PULSE, or a NULL function
-answers NULL. Log lines, once each: `winmm: 256 timer events are set;
+Deadlines are 64-bit interrupt time; a periodic event's next deadline is its
+deadline plus the period, so a deadline missed while a callback ran runs at
+once, one run per missed deadline, as Windows catches up. A one-shot event
+exists until its callback returns. At most 256 events; IDs are `serial ×
+16 + (slot mod 16)` (Windows' deltas), never 0, never one still held.
+`timeKillEvent` removes the event; with `TIME_KILL_SYNCHRONOUS`, from
+another thread, during its callback, it waits for that callback to return;
+an ID that is not an event answers `TIMERR_NOCANDO`, 0 `TIMERR_NOERROR`. A
+delay outside 1 to 1,000,000 ms or an unknown `fuEvent` bit answers NULL; a
+NULL function (never called) and SET with PULSE (it sets) are accepted. Log lines, once each: `winmm: 256 timer events are set;
 timeSetEvent refused`, `winmm: 64 period values are held; timeBeginPeriod
 refused`, `winmm: the timer thread could not start; timeSetEvent refused`.
+
+**MIDI and waveOut without a device** (D510). `midiOutGetNumDevs` and, until
+the device slice, `waveOutGetNumDevs` answer 0. Capabilities answer 0 for a
+size of 0, `MMSYSERR_INVALPARAM` for NULL, then `MMSYSERR_BADDEVICEID` for
+every ID, the mappers included. Opens refuse NULL pointers (and, for MIDI,
+`cMidi` other than 1 and a window callback that is not a window) with
+`MMSYSERR_INVALPARAM`, then answer `MMSYSERR_BADDEVICEID` with the out
+handle NULL. Every handle call answers `MMSYSERR_INVALHANDLE`, except that
+`midiOutLongMsg` and `waveOutWrite` answer an unprepared header first
+(`MIDIERR_UNPREPARED`, `WAVERR_UNPREPARED`), `waveOutUnprepareHeader` of
+one answers 0, and the calls that also take a device ID
+(`midiOutSetVolume`, `waveOutGetVolume`, `waveOutSetVolume`,
+`waveOutMessage`) answer `MMSYSERR_BADDEVICEID`. The error-text functions
+give Windows' texts (from run r1) for `MMSYSERR` 0 to 20 and `WAVERR` 32 to
+35 or `MIDIERR` 64 to 71, cut to the buffer and NUL-terminated, and
+`MMSYSERR_BADERRNUM` otherwise.

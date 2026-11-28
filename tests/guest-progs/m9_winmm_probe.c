@@ -538,6 +538,9 @@ static void family_time_period(void) {
     EP("max+1", pmax_ + 1);
     BP("ffffffff", 0xffffffffu);
     EP("ffffffff", 0xffffffffu);
+    // An end past wPeriodMax with no begin (D510 item 8).
+    EP("max+1-never", pmax_ + 1);
+    EP("ffffffff-never", 0xffffffffu);
     BP("16", 16);
     res_line("held-16");
     EP("16", 16);
@@ -631,6 +634,7 @@ static void family_time_clock(void) {
 
 static MIDIHDR mh_;
 static char mdata_[16];
+static UINT mn_; // midiOutGetNumDevs
 
 static void midi_handles(const char *b, HMIDIOUT h, HMIDISTRM s) {
     static char nm[64];
@@ -717,22 +721,41 @@ static void midi_open(const char *b, UINT id) {
     out(outrel(s));
     out(dev == id ? " id-same" : " id-changed");
     out("\n");
+    // What *puDeviceID became (D510 item 8): never an address.
+    head("midi-stream-open-id", b);
+    if (dev == id)
+        out("same");
+    else if (dev == 0)
+        out("zero");
+    else if (dev == MIDI_MAPPER)
+        out("mapper");
+    else if (dev == mn_)
+        out("numdevs");
+    else if (dev < 0x10000) {
+        out("small ");
+        dec(dev);
+    } else
+        out("other");
+    out("\n");
     if (r == MMSYSERR_NOERROR)
         mr("midi-stream-open-close", b, midiStreamClose(s));
 }
 
 static void family_midi(void) {
     UINT n = midiOutGetNumDevs();
+    mn_ = n;
     obs("midi-numdevs", "", n);
     midi_caps("0", 0);
     midi_caps("numdevs", n);
     midi_caps("mapper", (UINT_PTR)(UINT)MIDI_MAPPER);
+    TRYMM("midi-caps-w-size0-null", "", midiOutGetDevCapsW(n, 0, 0)); // D510 item 8
     midi_open("0", 0);
     midi_open("numdevs", n);
     midi_open("mapper", MIDI_MAPPER);
     TRYMM("midi-open", "null-handle", midiOutOpen(0, n, 0, 0, CALLBACK_NULL));
     HMIDIOUT h = PAT;
     TRYMM("midi-open", "bad-window", midiOutOpen(&h, n, (DWORD_PTR)BOGUS, 0, CALLBACK_WINDOW));
+    obs_s("midi-open-bad-window-handle", "", outrel(h)); // D510 item 8
     h = PAT;
     TRYMM("midi-open", "bad-flag", midiOutOpen(&h, n, 0, 0, 0x00070000));
     HMIDISTRM s = PAT;
@@ -2076,6 +2099,20 @@ static void family_wave_errors(void) {
         out("\n");
     }
     TRYMM("errtext", "null", waveOutGetErrorTextW(MMSYSERR_BADDEVICEID, 0, MAXERRORLENGTH));
+    // D510 item 8: NULL with size 0, and the buffer after a code with no text.
+    TRYMM("errtext-size0-null", "", waveOutGetErrorTextW(MMSYSERR_BADDEVICEID, 0, 0));
+    fill(w, sizeof w, 0xcc);
+    MMRESULT rb = waveOutGetErrorTextW(21, w, MAXERRORLENGTH);
+    head("errtext-bad-fill", "");
+    dec(rb);
+    out(" ");
+    if (w[0] == 0xcccc)
+        out("untouched");
+    else if (w[0] == 0)
+        out("empty");
+    else
+        put_text(w, MAXERRORLENGTH);
+    out("\n");
     TRYMM("errtext-midi", "null", midiOutGetErrorTextW(MMSYSERR_BADDEVICEID, 0, MAXERRORLENGTH));
 }
 
@@ -2466,6 +2503,17 @@ static void family_time_event(void) {
     timeKillEvent(id);
     CloseHandle(ae);
     CloseHandle(pulse_ev_);
+    // SET with PULSE: which one fires (D510 item 8)? A manual-reset event
+    // stays set after a SetEvent and is reset after a PulseEvent.
+    ResetEvent(me);
+    id = timeSetEvent(20, 1, (LPTIMECALLBACK)me, 0, TIME_ONESHOT | TIME_CALLBACK_EVENT_SET | TIME_CALLBACK_EVENT_PULSE);
+    Sleep(100);
+    head("event-set-and-pulse-fires", "");
+    out(id ? "id " : "null ");
+    out(WaitForSingleObject(me, 0) == WAIT_OBJECT_0 ? "set" : "reset");
+    out("\n");
+    if (id)
+        timeKillEvent(id);
     CloseHandle(me);
 
     // Kill while a callback runs, with and without TIME_KILL_SYNCHRONOUS.

@@ -1,15 +1,20 @@
 //! `timeSetEvent` and `timeKillEvent`: the argument checks and the timer
-//! table the winmm timer thread serves (D502 item 1, D505 items 3 and 4).
+//! table the winmm timer thread serves (D502 item 1, D505 items 3 and 4,
+//! as native runs r1 to r3 settled them, D509).
 //!
 //! Times are interrupt time (100 ns from process start, D53), 64 bits, so
 //! no deadline wraps; programs see DWORD milliseconds (`time`). The table
 //! never runs anything: the guest DLL takes a due event, runs it without
 //! the table's lock, and reports it finished.
 
+use crate::code::{TIMERR_NOCANDO, TIMERR_NOERROR};
 use crate::time::{TICKS_PER_MS, in_range};
 
 /// Events set at once.
 pub const MAX_EVENTS: usize = 256;
+
+/// An ID's serial: the upper 28 bits (D509 item 7).
+pub const ID_SERIAL_MASK: u32 = 0x0FFF_FFFF;
 
 /// `TIME_PERIODIC` (`TIME_ONESHOT` is 0).
 pub const TIME_PERIODIC: u32 = 0x0001;
@@ -40,6 +45,10 @@ pub enum Action {
     SetEvent(u64),
     /// `PulseEvent(handle)`.
     PulseEvent(u64),
+    /// A NULL `TIME_CALLBACK_FUNCTION`: Windows accepts the event (r1
+    /// `event-bad-null-proc`); what it does when it fires is not observed,
+    /// and minwine calls nothing (D509 item 4).
+    Nothing,
 }
 
 /// A checked `timeSetEvent` request.
@@ -55,19 +64,23 @@ pub struct Spec {
 
 /// `timeSetEvent(uDelay, uResolution, lpTimeProc, dwUser, fuEvent)`'s
 /// arguments, or `None` for a NULL return: a delay outside
-/// `timeGetDevCaps`' range (documented), an unknown bit, SET with PULSE,
-/// or a NULL function (D505 item 4, to check). `uResolution` changes
-/// nothing (D502).
+/// `timeGetDevCaps`' range (documented) or an unknown bit (native runs r1
+/// to r3 `event-bad-*`). Windows accepts a NULL function and SET with
+/// PULSE (D509 item 4): the first calls nothing, the second sets the event
+/// (which one Windows does is to check). `uResolution` changes nothing
+/// (D502; r1 `event-res50-*`).
 pub fn spec(delay_ms: u32, _resolution: u32, proc: u64, user: u64, flags: u32) -> Option<Spec> {
     if !in_range(delay_ms) || flags & !KNOWN_FLAGS != 0 {
         return None;
     }
-    let action = match flags & (TIME_CALLBACK_EVENT_SET | TIME_CALLBACK_EVENT_PULSE) {
-        0 if proc == 0 => return None,
-        0 => Action::Function { proc, user },
-        TIME_CALLBACK_EVENT_SET => Action::SetEvent(proc),
-        TIME_CALLBACK_EVENT_PULSE => Action::PulseEvent(proc),
-        _ => return None,
+    let action = if flags & TIME_CALLBACK_EVENT_SET != 0 {
+        Action::SetEvent(proc)
+    } else if flags & TIME_CALLBACK_EVENT_PULSE != 0 {
+        Action::PulseEvent(proc)
+    } else if proc == 0 {
+        Action::Nothing
+    } else {
+        Action::Function { proc, user }
     };
     Some(Spec {
         delay: u64::from(delay_ms) * TICKS_PER_MS,
@@ -75,19 +88,6 @@ pub fn spec(delay_ms: u32, _resolution: u32, proc: u64, user: u64, flags: u32) -
         action,
         kill_sync: flags & TIME_KILL_SYNCHRONOUS != 0,
     })
-}
-
-/// The first deadline after `now` on a periodic event's grid
-/// (`deadline + k × period`): one run for any number of missed deadlines,
-/// never "now plus the period" (D253's rule, D502 item 1).
-pub fn next_on_grid(deadline: u64, period: u64, now: u64) -> u64 {
-    let period = period.max(1);
-    let next = deadline.saturating_add(period);
-    if next > now {
-        return next;
-    }
-    let k = (now - deadline) / period + 1;
-    deadline.saturating_add(k.saturating_mul(period))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -113,9 +113,11 @@ pub struct Fire {
 /// What `timeKillEvent` does after the table's answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kill {
-    /// No such event: `MMSYSERR_INVALPARAM`.
+    /// No such event: `TIMERR_NOCANDO`, not the documented
+    /// `MMSYSERR_INVALPARAM` (native runs r1 to r3, D509 item 5).
     Invalid,
-    /// Removed: `TIMERR_NOERROR` at once.
+    /// Removed, or ID 0, which Windows answers with success and which is
+    /// never an event (r1 `event-kill-zero 0`): `TIMERR_NOERROR` at once.
     Done,
     /// Removed while its callback runs on the timer thread, with
     /// `TIME_KILL_SYNCHRONOUS`, killed from another thread: wait for that
@@ -123,11 +125,22 @@ pub enum Kill {
     Wait,
 }
 
+impl Kill {
+    /// The `MMRESULT`, after any wait.
+    pub fn code(self) -> u32 {
+        match self {
+            Kill::Invalid => TIMERR_NOCANDO,
+            Kill::Done | Kill::Wait => TIMERR_NOERROR,
+        }
+    }
+}
+
 /// The process's timer events.
 #[derive(Clone, Debug)]
 pub struct Table {
     slots: [Option<Slot>; MAX_EVENTS],
-    next_id: u32,
+    /// The serial of the next set: an ID's upper 28 bits (D509 item 7).
+    next_serial: u32,
     next_order: u64,
     /// The event whose run the timer thread took and has not finished.
     running: Option<u32>,
@@ -141,7 +154,7 @@ impl Default for Table {
 
 impl Table {
     pub const fn new() -> Table {
-        Table { slots: [None; MAX_EVENTS], next_id: 1, next_order: 0, running: None }
+        Table { slots: [None; MAX_EVENTS], next_serial: 1, next_order: 0, running: None }
     }
 
     /// Events set and not killed or finished.
@@ -163,12 +176,16 @@ impl Table {
         self.running
     }
 
-    /// A new ID: not 0, not one in the table (D505 item 3). The table holds
-    /// at most [`MAX_EVENTS`], so this ends.
-    fn fresh_id(&mut self) -> u32 {
+    /// A new ID for the event taking `slot`: `serial × 16 + (slot mod
+    /// 16)`, the serial growing by one at each set (28 bits, wrapping), so
+    /// two events set in turn are 17 apart and an event set in the slot of
+    /// one just killed 16 after it, as Windows' are (native runs r1 to r3
+    /// `event-id-delta-*`, D509 item 7). Not 0, not one in the table; the
+    /// table holds at most [`MAX_EVENTS`], so this ends.
+    fn fresh_id(&mut self, slot: usize) -> u32 {
         loop {
-            let id = self.next_id;
-            self.next_id = self.next_id.wrapping_add(1);
+            let id = (self.next_serial << 4) | (slot as u32 & 0xF);
+            self.next_serial = self.next_serial.wrapping_add(1) & ID_SERIAL_MASK;
             if id != 0 && !self.contains(id) {
                 return id;
             }
@@ -179,7 +196,7 @@ impl Table {
     /// when [`MAX_EVENTS`] are set.
     pub fn set(&mut self, spec: Spec, now: u64) -> Option<u32> {
         let free = self.slots.iter().position(Option::is_none)?;
-        let id = self.fresh_id();
+        let id = self.fresh_id(free);
         let order = self.next_order;
         self.next_order += 1;
         self.slots[free] = Some(Slot {
@@ -201,9 +218,12 @@ impl Table {
 
     /// Take the due event with the earliest deadline (the earlier set at
     /// equal deadlines) at `now`, and mark its run in progress. A periodic
-    /// event moves to the first deadline after `now` on its grid; a
-    /// one-shot event keeps its slot, with no deadline, until
-    /// [`Table::finish`].
+    /// event's next deadline is this one plus the period, never "now plus
+    /// the period", so its grid never drifts, and a deadline missed while a
+    /// callback ran is still due: it runs at once, one run per missed
+    /// deadline, as Windows catches up (native runs r1 to r3
+    /// `event-overdue-*`, D509 item 6). A one-shot event keeps its slot,
+    /// with no deadline, until [`Table::finish`].
     pub fn take_due(&mut self, now: u64) -> Option<Fire> {
         let slot = self
             .slots
@@ -211,7 +231,7 @@ impl Table {
             .flatten()
             .filter(|s| s.deadline != NONE && s.deadline <= now)
             .min_by_key(|s| (s.deadline, s.order))?;
-        slot.deadline = if slot.period == 0 { NONE } else { deadline(next_on_grid(slot.deadline, slot.period, now)) };
+        slot.deadline = if slot.period == 0 { NONE } else { deadline(slot.deadline.saturating_add(slot.period)) };
         self.running = Some(slot.id);
         Some(Fire { id: slot.id, action: slot.action })
     }
@@ -232,6 +252,9 @@ impl Table {
     /// `timeKillEvent(id)`, called on the timer thread or not: the event is
     /// removed, so no run of it starts afterwards.
     pub fn kill(&mut self, id: u32, on_timer_thread: bool) -> Kill {
+        if id == 0 {
+            return Kill::Done;
+        }
         let Some(at) = self.slots.iter().position(|s| s.is_some_and(|e| e.id == id)) else {
             return Kill::Invalid;
         };
@@ -243,16 +266,15 @@ impl Table {
 
 #[cfg(test)]
 impl Table {
-    /// A table whose next ID is `id`: the 32-bit wrap without 4 billion
-    /// sets.
-    pub(crate) fn with_next_id(id: u32) -> Table {
+    /// A table whose next serial is `serial`: the wrap without 2^28 sets.
+    pub(crate) fn with_next_serial(serial: u32) -> Table {
         let mut t = Table::new();
-        t.next_id = id;
+        t.next_serial = serial;
         t
     }
 
-    /// Move the ID counter of a table that holds events.
-    pub(crate) fn restart_ids_at(&mut self, id: u32) {
-        self.next_id = id;
+    /// Move the serial of a table that holds events.
+    pub(crate) fn restart_serial_at(&mut self, serial: u32) {
+        self.next_serial = serial;
     }
 }

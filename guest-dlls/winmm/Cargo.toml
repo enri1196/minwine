@@ -3,7 +3,7 @@
 # cannot hold two path packages of one name. The library, and so the DLL,
 # is `winmm` (D505 item 1).
 name = "winmm-dll"
-description = "Our winmm.dll (M9 Task 33, D499 to D505): the time functions (timeGetTime, timeGetSystemTime, timeGetDevCaps, the period requests, the multimedia timers on one timer thread) and mmsystemGetVersion."
+description = "Our winmm.dll (M9 Task 33, D499 to D510): the time functions (timeGetTime, timeGetSystemTime, timeGetDevCaps, the period requests, the multimedia timers on one timer thread), mmsystemGetVersion, and the midiOut, midiStream and waveOut functions answering as Windows does without a device."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,9 +1,10 @@
 //! `timeBeginPeriod` and `timeEndPeriod`: a count per period value, and
 //! the one timer resolution request the smallest held value keeps (D502
-//! item 2, D505 item 5).
+//! item 2, D505 item 5). Every value from 1 is accepted, past
+//! `wPeriodMax` too, as Windows answers (D509 item 3).
 
 use crate::code::TIMERR_NOCANDO;
-use crate::time::{TICKS_PER_MS, in_range};
+use crate::time::TICKS_PER_MS;
 
 /// Distinct period values held at once.
 pub const MAX_VALUES: usize = 64;
@@ -11,10 +12,12 @@ pub const MAX_VALUES: usize = 64;
 /// Why a begin or an end answers `TIMERR_NOCANDO`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// Outside `timeGetDevCaps`' range (documented).
+    /// The value 0: Windows accepts every other one, past `wPeriodMax`
+    /// too, although the pages document a refusal "out of range" (native
+    /// runs r1 to r3 `period-*-max+1`, `period-*-ffffffff`; D509 item 3).
     OutOfRange,
-    /// An end with no begin of that value left (to check,
-    /// `period-end-unmatched`).
+    /// An end with no begin of that value left (r1 to r3
+    /// `period-end-1-unmatched`, `period-end-7-never`; D509 item 1).
     NotBegun,
     /// A 65th distinct value, or a count at `u32::MAX` (logged once).
     TooMany,
@@ -83,7 +86,7 @@ impl Periods {
 
     /// `timeBeginPeriod(period)`.
     pub fn begin(&mut self, period: u32) -> Result<Request, Refused> {
-        if !in_range(period) {
+        if period == 0 {
             return Err(Refused::OutOfRange);
         }
         let before = self.smallest();
@@ -98,7 +101,7 @@ impl Periods {
 
     /// `timeEndPeriod(period)`.
     pub fn end(&mut self, period: u32) -> Result<Request, Refused> {
-        if !in_range(period) {
+        if period == 0 {
             return Err(Refused::OutOfRange);
         }
         let before = self.smallest();

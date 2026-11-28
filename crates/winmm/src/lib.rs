@@ -1,10 +1,10 @@
-//! winmm's pure logic (M9 Task 33, D502, D505).
+//! winmm's pure logic (M9 Task 33, D502, D505, D509, D510).
 //!
 //! `no_std`, no allocator, no dependency, no `unsafe`: `guest-dlls/winmm`
 //! reads the clock, copies values in and out of guest memory and runs the
 //! callbacks, and asks this crate what to answer. The pieces:
 //!
-//! - [`code`]: the `MMRESULT` values the time functions return;
+//! - [`code`]: the `MMRESULT` values winmm returns;
 //! - [`time`]: `timeGetTime`'s milliseconds and DWORD arithmetic,
 //!   `timeGetDevCaps`', `timeGetSystemTime`'s and `mmsystemGetVersion`'s
 //!   answers (D502 item 3 and 4, D505 item 6);
@@ -12,19 +12,27 @@
 //!   the timer resolution request they hold (D502 item 2, D505 item 5);
 //! - [`timer`]: `timeSetEvent`'s argument checks and the timer table:
 //!   64-bit deadlines in interrupt time, periods on a grid that does not
-//!   drift, D253's overdue rule, one-shot lifetime, kills and their waits,
-//!   IDs (D502 item 1, D505 items 3 and 4).
+//!   drift, one run per missed deadline, one-shot lifetime, kills and
+//!   their waits, IDs (D502 item 1, D505 items 3 and 4, D509);
+//! - [`mme`]: the midiOut, midiStream and waveOut answers that need no
+//!   device: device IDs, headers, the opens' checks (D510);
+//! - [`text`]: the error texts and their answers (D510 item 4).
 //!
-//! What Microsoft's documentation leaves open is marked "to check" in D502
-//! and D505, with the probe line (D503) that settles it.
+//! What Microsoft's documentation leaves open was marked "to check" in D502
+//! and D505; native runs r1 to r3 settled most of it (D509, D510), and what
+//! they did not is still marked so.
 
 #![no_std]
 
 pub mod code;
+pub mod mme;
 pub mod period;
+pub mod text;
 pub mod time;
 pub mod timer;
 
+#[cfg(test)]
+mod mme_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
