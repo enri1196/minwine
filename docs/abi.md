@@ -3424,7 +3424,7 @@ joystick that is not a gamepad (in connection order):
   DI_NOTATTACHED to GetDeviceStatus, and makes Acquire DIERR_UNPLUGGED and
   CreateDevice DIERR_DEVICENOTREG until it comes back.
 
-## M9 audio service (D467 to D469, D472 to D475)
+## M9 audio service (D467 to D469, D472 to D475, D478)
 
 M9 Task 31 appends window-bridge operation **114 `AUDIO`**
 (`nt_types::window::AUDIO`, `LAST` is now 114), `[selector, ...]`, the
@@ -3500,6 +3500,7 @@ generation from 1 above it; never 0.
 | 11 `READ` | id, out*, max frames | at most `max frames` (and the capacity) to `out`; high half: bits 32 to 62 the frames, bit 63 `DISCONTINUITY` (data was discarded before them). `out` 0 is refused before anything is taken; a copy that fails loses those frames and the next read reports the discontinuity |
 | 12 `STATUS` | id, out* | the status record; allowed in every state |
 | 13 `GAIN` | id, gain, factors*, count | `gain`: an f32's bits (SDL's scalar stream gain); `count` f32 factors, one per channel (at most 8), applied by the copy, or 0 for none |
+| 14 `EVENT` | id, event handle | the event the stream's relay and the audio waker set from now on, replacing OPEN's or an earlier EVENT's; 0 clears it (D478, for `IAudioClient::SetEventHandle` after `Initialize`). A stale id answers `STATUS_INVALID_HANDLE` before the handle is looked at; a refused handle changes nothing. Allowed in every state, invalidated included; it takes only the runtime's stream-metadata lock (no stream lock, no SDL call). A wake already being handled may set the previous event once |
 
 FORMAT's and OPEN's reasons (`audio::REASON_*`): 1 the encoding, 2 the
 channels, 3 the rate, 4 a mask with fewer speakers than channels, 5 a
