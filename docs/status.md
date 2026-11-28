@@ -227,6 +227,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   default sink inside its own PipeWire instance (D495); the WASAPI
   fixtures gained a native mode for the m9-inherit-windows workflow
   (D496), not run yet.
+- Fixed audio clients stay on their endpoint (M9 Task 32, D497): a client
+  from IMMDevice::Activate or an endpoint's SWD path keeps playing there
+  when the default device changes. The pinned SDL is built with one
+  verified patch (`xtask/patches/`) that sets `node.dont-reconnect` on
+  its PipeWire streams to a specific node, so WirePlumber's
+  `linking.follow-default-target` no longer moves them; following
+  clients move through SDL's own default migration. The m9_wasapi_fixed
+  case checks it in the `audio-loopback` profile.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

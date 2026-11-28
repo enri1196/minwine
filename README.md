@@ -244,7 +244,9 @@ streams answer AUDCLNT_E_DEVICE_INVALIDATED. ActivateAudioInterfaceAsync
 (D493, D494) completes on an MTA thread of its own and activates the audio
 clients; through the default device interfaces it gives Windows 10's
 automatic stream routing: the stream follows the default device when it
-changes or goes. Exclusive mode, loopback capture (process loopback
+changes or goes. A client activated on an endpoint stays there when the
+default changes, as on Windows, also under WirePlumber's follow-default
+policy (D497: the pinned SDL is built with one small patch). Exclusive mode, loopback capture (process loopback
 included), rate adjustment, the endpoint volume and session enumeration
 are not provided; waveOut and XAudio2 are still to come (Tasks 33 and
 34).

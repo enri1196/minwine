@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-485 entries: 474 active, 11 superseded.
+486 entries: 475 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -249,7 +249,7 @@ is in `claude.md`, section "Decisions".
 | D222 | Kernel candidate policy | active | — | — | — | [D222-kernel-candidate-policy.md](D222-kernel-candidate-policy.md) |
 | D223 | Namespace boundary: parent and descendant processes | active | — | D273, D284 | — | [D223-namespace-boundary-parent-and-descendant-processes.md](D223-namespace-boundary-parent-and-descendant-processes.md) |
 | D224 | M9 ownership ledger, bounded scope and tier additions | active | — | D437, D445 | — | [D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md](D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md) |
-| D225 | Pinned native dependencies and the SDL build path (M9 Task 02) | active | M9 | — | — | [D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md](D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md) |
+| D225 | Pinned native dependencies and the SDL build path (M9 Task 02) | active | M9 | D497 | — | [D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md](D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md) |
 | D226 | Host capability probes and the doctor report (M9 Task 02) | active | M9 | — | — | [D226-host-capability-probes-and-the-doctor-report-m9-task-02.md](D226-host-capability-probes-and-the-doctor-report-m9-task-02.md) |
 | D227 | Library bindings: use the maintained crates where they exist (M9 Task 02) | active | M9 | — | — | [D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md](D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md) |
 | D228 | SDL3 is always built and linked, not a cargo feature (M9 Task 02) | active | M9 | — | — | [D228-sdl3-is-always-built-and-linked-not-a-cargo-feature-m9-task-02.md](D228-sdl3-is-always-built-and-linked-not-a-cargo-feature-m9-task-02.md) |
@@ -508,7 +508,8 @@ is in `claude.md`, section "Decisions".
 | D492 | M9 Task 32: the capture, session and hotplug fixtures | active | M9 | — | — | [D492-m9-task-32-the-capture-session-and-hotplug-fixtures.md](D492-m9-task-32-the-capture-session-and-hotplug-fixtures.md) |
 | D493 | M9 Task 32: ActivateAudioInterfaceAsync: the operation, the completion thread, paths, interfaces and parameters (amends D479, D483) | active | M9 | — | — | [D493-m9-task-32-activateaudiointerfaceasync-the-operation-the-completion-thread-paths-interfaces-and-parameters-amends-d479-d483.md](D493-m9-task-32-activateaudiointerfaceasync-the-operation-the-completion-thread-paths-interfaces-and-parameters-amends-d479-d483.md) |
 | D494 | M9 Task 32: following clients from the default device interfaces (amends D483, D486, D489) | active | M9 | — | — | [D494-m9-task-32-following-clients-from-the-default-device-interfaces-amends-d483-d486-d489.md](D494-m9-task-32-following-clients-from-the-default-device-interfaces-amends-d483-d486-d489.md) |
-| D495 | M9 Task 32: the audio-default case key (amends D476, D491) | active | M9 | — | — | [D495-m9-task-32-the-audio-default-case-key-amends-d476-d491.md](D495-m9-task-32-the-audio-default-case-key-amends-d476-d491.md) |
+| D495 | M9 Task 32: the audio-default case key (amends D476, D491) | active | M9 | D497 | — | [D495-m9-task-32-the-audio-default-case-key-amends-d476-d491.md](D495-m9-task-32-the-audio-default-case-key-amends-d476-d491.md) |
 | D496 | M9 Task 32: the m9_wasapi_activate fixture, the native mode of the WASAPI fixtures and their native run | active | M9 | — | — | [D496-m9-task-32-the-m9-wasapi-activate-fixture-the-native-mode-of-the-wasapi-fixtures-and-their-native-run.md](D496-m9-task-32-the-m9-wasapi-activate-fixture-the-native-mode-of-the-wasapi-fixtures-and-their-native-run.md) |
+| D497 | M9 Task 32: fixed streams stay on their PipeWire node, a patch to the pinned SDL (amends D225, D495) | active | M9 | — | — | [D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md](D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md) |
 
 <!-- index:end -->

@@ -3689,7 +3689,8 @@ client: its OPEN and FORMAT name no GUID, so operation 114 reroutes its
 stream when the default changes or goes, and it is never invalidated; its
 endpoint queries answer for the default at each call, and its session is
 on the default at Initialize. `\\?\SWD#MMDEVAPI#<endpoint id>#<class of its
-flow>` gives a fixed client. IAudioClient/2/3 only (else `E_NOINTERFACE`);
+flow>` gives a fixed client, which stays on its endpoint when the default
+changes (as one from IMMDevice::Activate does; D497). IAudioClient/2/3 only (else `E_NOINTERFACE`);
 other paths `E_NOTFOUND`; `VAD\Process_Loopback` and
 `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK` `E_INVALIDARG`, logged once
 as `restriction wasapi-process-loopback absent: ...`; a PROPVARIANT other

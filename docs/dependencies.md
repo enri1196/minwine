@@ -14,7 +14,7 @@ yanked) release at that time, selected by version number, not by upload order.
 
 | Input | Pinned version | Source and identity | Licence | Consumer | Status |
 |---|---|---|---|---|---|
-| SDL3 | 3.4.20 (`release-3.4.20`) | GitHub archive; commit `f00dc919ca35b9756316e86c4777392de442f9b2`; archive SHA-256 `5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb` | Zlib | built by `cargo xtask sdl-build`; bindings `sdl3-sys` 0.7.3 (§1a); always linked (D228) | fetched, verified and built: `sdl3.pc` 3.4.20, Wayland and PipeWire on, X11 off, static (§5) |
+| SDL3 | 3.4.20 (`release-3.4.20`) | GitHub archive; commit `f00dc919ca35b9756316e86c4777392de442f9b2`; archive SHA-256 `5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb` | Zlib | built by `cargo xtask sdl-build` with minwine's verified patch (§5, D497); bindings `sdl3-sys` 0.7.3 (§1a); always linked (D228) | fetched, verified, patched and built: `sdl3.pc` 3.4.20, Wayland and PipeWire on, X11 off, static (§5) |
 | SDL3 source, crates.io | `sdl3-src` 3.4.20 | crate SHA-256 `dc5181b85760f18170dbc15b27b00d5aaaa003058bb14333ec7dd280665ef3a4`; same tree as the SDL archive (checked file for file, only `examples/` and `test/` omitted) | Zlib | equivalent source; not a Cargo dependency yet | verified equal to the upstream tag |
 | FAudio | 26.11 | GitHub archive; commit `0c423758079863fc3044ba26dd00fc89c41f469e`; archive SHA-256 `8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03` | Zlib | XAudio2 facade (Task 34, D221) | fetched, verified and built by `cargo xtask faudio-build` (static, against the pinned SDL3; §5) |
 | CMake | 4.4.5 | `cmake-4.4.5-linux-x86_64.tar.gz`, SHA-256 `ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0` (equal to the upstream `cmake-4.4.5-SHA-256.txt`) | BSD-3-Clause | builds SDL and FAudio | fetched, verified, runs (`cmake version 4.4.5`) |
@@ -164,10 +164,30 @@ test vectors that check them.
 ## 5. The SDL build
 
 `cargo xtask sdl-build` does the whole step: it fetches and verifies CMake and
-SDL (as `fetch-tools` does), configures with the pinned CMake, builds with Ninja,
-installs into `target/deps/sdl3-3.4.20`, and checks that the installed
-`sdl3.pc` names 3.4.20. SDL is always linked (D228), so this step must run
-before any build of the workspace, on the development host and in CI.
+SDL (as `fetch-tools` does), applies minwine's patches (below), configures with
+the pinned CMake, builds with Ninja, installs into `target/deps/sdl3-3.4.20`,
+and checks that the installed `sdl3.pc` names 3.4.20. SDL is always linked
+(D228), so this step must run before any build of the workspace, on the
+development host and in CI.
+
+**minwine's patch (D497).** SDL is built from the verified archive with one
+patch, a committed file checked against its own SHA-256 before use:
+
+| Patch | SHA-256 | What it changes |
+|---|---|---|
+| `xtask/patches/sdl-3.4.20-pipewire-dont-reconnect.patch` | `1aa61209be761c64eee00e8aadff7ece846f4071d51163e6dcd55d65eece759b` | `src/audio/pipewire/SDL_pipewire.c`, `PIPEWIRE_OpenDevice`: a stream opened on a specific node (`target.object` set) also gets `node.dont-reconnect = true`, so WirePlumber's `linking.follow-default-target` does not move it to the next default; SDL moves the devices opened as a default itself |
+
+The archive pin is unchanged. `sdl-build` unpacks the archive afresh into
+`target/deps/sdl3-patched/` and applies the patches with
+`patch -p1 --batch --fuzz=0` (GNU patch; a patch that does not apply exactly
+stops the build), then writes a stamp of the archive and patch hashes; a tree
+whose stamp matches is reused. A new tree also removes `target/deps/sdl3-build`
+and runs `cargo clean -p sdl3-sys` (debug and release): `sdl3-sys`'s build script
+does not watch `libSDL3.a`, so cargo would otherwise keep linking the old
+library. The tree `fetch-tools` unpacks, `target/deps/SDL-release-3.4.20/`, stays
+as upstream ships it. The changed code is marked as altered (Zlib's third
+condition). `cargo test -p xtask` checks each patch against its pin
+(`the_sdl_patches_match_their_pins`).
 
 Evidence on the development host (2026-11-07): `target/deps/sdl3-build/CMakeCache.txt`
 has `SDL_STATIC=ON`, `SDL_SHARED=OFF`, `SDL_WAYLAND=ON`, `SDL_PIPEWIRE=ON`,
@@ -181,7 +201,9 @@ CI builds it in the `host` and `guest` jobs of `.github/workflows/ci.yml`, after
 installing `ninja-build build-essential pkg-config libwayland-dev wayland-protocols
 libxkbcommon-dev libegl-dev libgles-dev libdecor-0-dev libpipewire-0.3-dev`. That package set
 was checked in a clean `ubuntu:24.04` container: the build completes and every
-pkg-config module the configure reads is found.
+pkg-config module the configure reads is found. GNU `patch`, which applies
+minwine's patch (D497), comes with `build-essential` (through `dpkg-dev`); not
+re-checked in a container since the patch was added.
 
 `.cargo/config.toml` points `PKG_CONFIG_LIBDIR` at the pinned prefix, so the
 system SDL3 is never used. If the prefix is missing, the build fails at link
