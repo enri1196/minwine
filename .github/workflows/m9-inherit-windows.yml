@@ -72,7 +72,7 @@ env:
   # has checked the blob ids and printed it; see the header).
   SCREAM_URL: "https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip"
   SCREAM_ZIP_SIZE: "614427"
-  SCREAM_ZIP_SHA256: "UNPINNED"
+  SCREAM_ZIP_SHA256: "fa33e25f9a46c61e4e0cd83362c51c3d2a45c6fe4091aad7507e240e40f1a520"
   # Git blob ids (SHA-1 of "blob <size>\0" + content) of the files the
   # install uses, at tag 4.0 (commit aa11ca9127c52dbd84879547ce6609b4ba02522a),
   # path below Install/ = blob id. The .inf's id is of its LF form.
