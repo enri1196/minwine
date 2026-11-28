@@ -13,6 +13,9 @@
 # Run r2 46141502658 (built from 2d467bf), docs/m9-evidence/gl-zink-r2-windows:
 # Zink made its instance but "failed to choose pdev": it takes a CPU device
 # only with LIBGL_ALWAYS_SOFTWARE=1, which the program now sets with lavapipe.
+# Run r3 46142153462 (built from 8c2a70b), docs/m9-evidence/gl-zink-r3-windows:
+# every check passed, exit 0; renderer "zink Vulkan 1.4(llvmpipe ...)", OpenGL
+# 4.6 compatibility and core profiles. D435's first check is met.
 exe = m10_gl_zink.exe
 since = M10
 oracle = no
