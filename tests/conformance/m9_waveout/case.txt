@@ -17,16 +17,17 @@
 # the test sink is the default again. Native run r5 (46196453484, D520)
 # ran this program on VB-CABLE's endpoints with no differs line (`m9
 # waveout: pass`, exit 0; `follow` skipped natively;
-# docs/m9-evidence/task33-winmm-r5-windows/m9_waveout/). The case cannot
-# claim the native-windows profile while it keeps its stderr-has and
-# stderr-lacks lines, which the case loader refuses beside native-windows
-# (xtask oracle); how to claim it is left to the main session.
+# docs/m9-evidence/task33-winmm-r5-windows/m9_waveout/), which is the
+# case's windows-evidence: since D521 the native-windows replay skips its
+# stderr-has and stderr-lacks lines (they check minwine's log only), so the
+# case keeps them and claims the run (the source is unchanged since a3e2e6d).
 exe = m9_waveout.exe
 since = M9
 oracle = no
 timeout-seconds = 90
-profiles = audio-loopback
-release-profiles = audio-loopback
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task33-winmm-r5-windows/m9_waveout
 audio-record-ms = 11000
 audio-tone = left 440 0.5 600 0..4000
 audio-tone = right 770 0.25 600 500..5000

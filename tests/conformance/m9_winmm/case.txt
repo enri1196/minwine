@@ -14,13 +14,17 @@
 # docs/m9-evidence/task33-winmm-r3-windows/m9_winmm/, D509), the pages, or
 # D502's and D505's choices no run has settled, as its header marks them.
 # r3 ran the program as it was before D509 (exit 17, every differs line
-# settled by D509), so the case claims no native-windows profile until a
-# run of this version is filed (D506 item 4).
+# settled by D509). Native run r4 (46186161982, built from f056eaa) ran
+# this version: `m9 winmm: pass`, exit 0, no differs line
+# (docs/m9-evidence/task33-winmm-r4-windows/m9_winmm/). The source is
+# unchanged since, so r4 is the case's windows-evidence (D506 item 4); the
+# replay skips the stderr-lacks line, which checks minwine's log only (D521).
 exe = m9_winmm.exe
 since = M9
 oracle = no
 timeout-seconds = 60
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task33-winmm-r4-windows/m9_winmm
 # No table, period or thread failure line (D505).
 stderr-lacks = minwine[guest]: winmm:

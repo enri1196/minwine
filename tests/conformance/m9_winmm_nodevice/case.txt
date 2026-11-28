@@ -8,13 +8,18 @@
 # and its own texts. The answers for device 0, the mappers and NULL handles
 # are checked only while the family's device count is 0 (D510 item 6), so
 # the case stays true in no-display when the device slice gives waveOut
-# the host's devices. No native run of this program is filed yet, so the
-# case claims no native-windows profile.
+# the host's devices. Native run r4 (46186161982, built from f056eaa,
+# VB-CABLE's endpoints) ran this program: `m9 winmm nodevice: pass`, exit 0,
+# no differs line
+# (docs/m9-evidence/task33-winmm-r4-windows/m9_winmm_nodevice/). The source
+# is unchanged since, so r4 is the case's windows-evidence; the replay skips
+# the stderr-lacks line, which checks minwine's log only (D521).
 exe = m9_winmm_nodevice.exe
 since = M9
 oracle = no
 timeout-seconds = 60
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task33-winmm-r4-windows/m9_winmm_nodevice
 # No winmm failure line (D505).
 stderr-lacks = minwine[guest]: winmm:

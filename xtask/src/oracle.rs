@@ -142,10 +142,12 @@ pub struct Case {
     pub expect_exit: Option<u32>,
     /// Variables set in minwine's host environment (`host-env`, D262).
     pub host_env: Vec<(String, String)>,
-    /// Starts of lines minwine's raw stderr must hold (`stderr-has`, D262).
+    /// Starts of lines minwine's raw stderr must hold (`stderr-has`, D262);
+    /// a native-windows replay does not apply them (D521).
     pub stderr_has: Vec<String>,
     /// Starts of lines minwine's raw stderr must not hold (`stderr-lacks`:
-    /// a test's own failure lines, D454's `gamepad-test FAIL`).
+    /// a test's own failure lines, D454's `gamepad-test FAIL`); not applied
+    /// by a native-windows replay either (D521).
     pub stderr_lacks: Vec<String>,
     /// The recording, expected tones and injected tones of an
     /// `audio-loopback` case (D476).
@@ -512,11 +514,12 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         if expect_exit.is_some() && use_oracle {
             return Err(format!("{name}/case.txt: expect-exit needs oracle = no (a golden case has its exit golden)"));
         }
-        if (!host_env.is_empty() || !stderr_has.is_empty() || !stderr_lacks.is_empty())
-            && host.profiles.contains(&Profile::NativeWindows)
-        {
+        // host-env changes the run minwine makes, so a native run is not a
+        // run of the same case; stderr-has and stderr-lacks only check
+        // minwine's own log, which a native replay skips (D262, D521).
+        if !host_env.is_empty() && host.profiles.contains(&Profile::NativeWindows) {
             return Err(format!(
-                "{name}/case.txt: host-env, stderr-has and stderr-lacks have no meaning under native-windows"
+                "{name}/case.txt: host-env changes minwine's run and has no meaning under native-windows (D521)"
             ));
         }
         if audio.expect.len() > 2 || audio.inject.len() > 2 {
@@ -835,8 +838,22 @@ mod tests {
         assert!(load("he-empty", &format!("{base}stderr-has =\n")).is_err(), "empty text");
         assert!(
             load("he-native", &format!("{base}profiles = no-display native-windows\nhost-env = A=1\n")).is_err(),
-            "no meaning on Windows"
+            "host-env changes minwine's run: no native claim (D521)"
         );
+        // stderr-has and stderr-lacks describe minwine's log only: the case
+        // keeps them and may claim native evidence (D521).
+        let native = load(
+            "he-native-stderr",
+            &format!(
+                "{base}profiles = no-display native-windows\nrelease-profiles = no-display native-windows\n\
+                 windows-evidence = docs/m9-evidence/x\nstderr-has = minwine[guest]: restriction x\n\
+                 stderr-lacks = minwine[guest]: winmm:\n"
+            ),
+        )
+        .unwrap();
+        assert_eq!(native[0].stderr_has, vec!["minwine[guest]: restriction x".to_string()]);
+        assert_eq!(native[0].stderr_lacks, vec!["minwine[guest]: winmm:".to_string()]);
+        assert_eq!(native[0].host.windows_evidence.as_deref(), Some("docs/m9-evidence/x"));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-11
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D521
 - **Superseded by:** —
 
 **Context.** Task 11 must test pending requests from a guest program

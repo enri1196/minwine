@@ -689,6 +689,10 @@ pub fn replay_native(root: &Path, case: &Case, dir: &str, release_required: bool
 
 type Replayed = (Status, Vec<String>, Vec<(String, Json)>);
 
+/// The detail a replay adds for a case with `stderr-has` or `stderr-lacks`
+/// lines (D521); informational, it never fails the case.
+pub const STDERR_NOT_APPLIED: &str = "stderr-has and stderr-lacks not applied: they check minwine's own log (D521)";
+
 /// The observation of `case` in the evidence folder `base`: its own
 /// `observation-<case>.txt` when the folder records several claimed cases,
 /// else the folder's `observation.txt`.
@@ -778,6 +782,17 @@ fn replay_inner(root: &Path, case: &Case, dir: &str) -> Result<Replayed> {
     }
     let failed = details.iter().any(|d| !d.starts_with("work/ effects"));
     let status = if failed { Status::Fail } else { Status::Pass };
+    // These lines check minwine's own log; a native run's stderr is the
+    // program's, so they are reported as not applied, never judged (D521).
+    let not_applied: Vec<String> = case
+        .stderr_has
+        .iter()
+        .map(|l| format!("stderr-has = {l}"))
+        .chain(case.stderr_lacks.iter().map(|l| format!("stderr-lacks = {l}")))
+        .collect();
+    if !not_applied.is_empty() {
+        details.push(STDERR_NOT_APPLIED.into());
+    }
     let mut evidence = vec![("dir".to_string(), Json::str(dir))];
     for k in [
         "host",
@@ -801,12 +816,15 @@ fn replay_inner(root: &Path, case: &Case, dir: &str) -> Result<Replayed> {
     evidence.push(("files_verified".into(), Json::Num(verified as i64)));
     evidence.push(("not_retained".into(), Json::strs(&obs.not_retained)));
     evidence.push(("asserts".into(), Json::strs(&obs.asserts)));
-    let fields = vec![
+    let mut fields = vec![
         ("exit".to_string(), Json::str(exit)),
         ("stdout_sha256".to_string(), Json::str(&sums[f("stdout")])),
         ("stderr_sha256".to_string(), Json::str(&sums[f("stderr")])),
         ("evidence".to_string(), Json::Obj(evidence)),
     ];
+    if !not_applied.is_empty() {
+        fields.push(("not_applied".to_string(), Json::strs(&not_applied)));
+    }
     Ok((status, details, fields))
 }
 
@@ -1756,6 +1774,66 @@ mod tests {
             let _ = std::fs::remove_dir_all(
                 std::env::temp_dir().join(format!("minwine-m9check-{d}-{}", std::process::id())),
             );
+        }
+    }
+
+    #[test]
+    fn native_replay_skips_stderr_lines_and_says_so() {
+        let host = HostMeta {
+            profiles: vec![Profile::AudioLoopback, Profile::NativeWindows],
+            release: vec![Profile::AudioLoopback, Profile::NativeWindows],
+            windows_evidence: None,
+        };
+        let c = Case {
+            stderr_has: vec!["minwine[guest]: restriction winmm-acm absent: waveOutOpen".into()],
+            stderr_lacks: vec!["minwine[guest]: winmm:".into()],
+            ..case("t", false, host.clone())
+        };
+        // A pass stays a pass: the lines are listed as not applied (D521).
+        let root = scratch("replay-stderr");
+        let dir = evidence(&root, "0", "t: pass\n", "26300");
+        let o = replay_native(&root, &c, &dir, true);
+        assert_eq!(o.status, Status::Pass, "{:?}", o.details);
+        assert_eq!(o.details, vec![STDERR_NOT_APPLIED.to_string()]);
+        let text = render_results(Profile::NativeWindows, &Availability::Available("recorded".into()), &[o]);
+        assert!(text.contains("\"not_applied\": ["), "{text}");
+        assert!(text.contains("stderr-has = minwine[guest]: restriction winmm-acm absent: waveOutOpen"));
+        assert!(text.contains("stderr-lacks = minwine[guest]: winmm:"));
+        // The note never decides the status: a failed run still fails.
+        let root = scratch("replay-stderr-fail");
+        let dir = evidence(&root, "1", "t: FAIL\n", "26300");
+        let o = replay_native(&root, &c, &dir, true);
+        assert_eq!(o.status, Status::Fail);
+        assert!(o.details.contains(&STDERR_NOT_APPLIED.to_string()), "{:?}", o.details);
+        // A case without stderr lines gets neither the note nor the field.
+        let plain = replay_native(&root, &case("t", false, host), &dir, true);
+        assert!(!plain.details.iter().any(|d| d == STDERR_NOT_APPLIED));
+        assert!(!plain.fields.iter().any(|(k, _)| k == "not_applied"));
+        for d in ["replay-stderr", "replay-stderr-fail"] {
+            let _ = std::fs::remove_dir_all(
+                std::env::temp_dir().join(format!("minwine-m9check-{d}-{}", std::process::id())),
+            );
+        }
+    }
+
+    /// The audio cases that claim native runs (D521) replay as recorded
+    /// passes with their stderr lines not applied.
+    #[test]
+    fn audio_cases_with_stderr_lines_replay_their_native_runs() {
+        let root = util::root();
+        let names =
+            ["m9_mmdevice", "m9_wasapi_activate", "m9_wasapi_capture", "m9_waveout", "m9_winmm", "m9_winmm_nodevice"]
+                .map(String::from)
+                .to_vec();
+        let cases = oracle::load_cases(&root, &names).unwrap();
+        assert_eq!(cases.len(), names.len());
+        for c in &cases {
+            assert!(!c.stderr_has.is_empty() || !c.stderr_lacks.is_empty(), "{}", c.name);
+            assert!(c.host.release.contains(&Profile::NativeWindows), "{}", c.name);
+            let dir = c.host.windows_evidence.clone().unwrap_or_else(|| panic!("{} claims no run", c.name));
+            let o = replay_native(&root, c, &dir, true);
+            assert_eq!((o.status, o.execution), (Status::Pass, Execution::Recorded), "{}: {:?}", c.name, o.details);
+            assert_eq!(o.details, vec![STDERR_NOT_APPLIED.to_string()], "{}", c.name);
         }
     }
 

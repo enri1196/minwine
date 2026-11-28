@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-509 entries: 498 active, 11 superseded.
+510 entries: 499 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -286,7 +286,7 @@ is in `claude.md`, section "Decisions".
 | D259 | M9 Task 10: closes on its host tests; the guest case family and the end-to-end disabled-ring run move to Task 11 | active | M9 | — | — | [D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md](D259-m9-task-10-closes-on-its-host-tests-the-guest-case-family-and-the-end-to-end-disabled-ring-run-move-to-task-11.md) |
 | D260 | M9 Task 11: asynchronous file objects and the Win32 overlapped wrappers | active | M9 | D264, D362 | — | [D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md](D260-m9-task-11-asynchronous-file-objects-and-the-win32-overlapped-wrappers.md) |
 | D261 | M9 Task 11: NtCancelIoFile and CancelIo cancel the calling thread's requests on a file | active | M9 | — | — | [D261-m9-task-11-ntcanceliofile-and-cancelio-cancel-the-calling-thread-s-requests-on-a-file.md](D261-m9-task-11-ntcanceliofile-and-cancelio-cancel-the-calling-thread-s-requests-on-a-file.md) |
-| D262 | M9 Task 11: a diagnostic hold on reactor requests, host-environment and stderr case keys, and the native overlapped fixture | active | M9 | — | — | [D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md](D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md) |
+| D262 | M9 Task 11: a diagnostic hold on reactor requests, host-environment and stderr case keys, and the native overlapped fixture | active | M9 | D521 | — | [D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md](D262-m9-task-11-a-diagnostic-hold-on-reactor-requests-host-environment-and-stderr-case-keys-and-the-native-overlapped-fixture.md) |
 | D263 | M9 Task 11: a published IO_STATUS_BLOCK is written Information first, then Status | active | M9 | — | — | [D263-m9-task-11-a-published-io-status-block-is-written-information-first-then-status.md](D263-m9-task-11-a-published-io-status-block-is-written-information-first-then-status.md) |
 | D264 | M9 Task 11: a zero-length asynchronous read pends, a zero-length write completes at once (amends D260) | active | M9 | D284 | — | [D264-m9-task-11-a-zero-length-asynchronous-read-pends-a-zero-length-write-completes-at-once-amends-d260.md](D264-m9-task-11-a-zero-length-asynchronous-read-pends-a-zero-length-write-completes-at-once-amends-d260.md) |
 | D265 | M9 Task 10 reopens for the guarded-copy defect and closes again on a faulting-target host test and the guest run | active | M9 | — | — | [D265-m9-task-10-reopens-for-the-guarded-copy-defect-and-closes-again-on-a-host-test-and-the-guest-run.md](D265-m9-task-10-reopens-for-the-guarded-copy-defect-and-closes-again-on-a-host-test-and-the-guest-run.md) |
@@ -533,6 +533,7 @@ is in `claude.md`, section "Decisions".
 | D517 | M9 Task 32: what native run r4 settled for the audio client, its services and sessions (amends D483 to D489, D492, D496) | active | M9 | D519 | — | [D517-m9-task-32-what-native-run-r4-settled-for-the-audio-client-its-services-and-sessions-amends-d483-d489-d492-d496.md](D517-m9-task-32-what-native-run-r4-settled-for-the-audio-client-its-services-and-sessions-amends-d483-d489-d492-d496.md) |
 | D518 | M9 Task 33: PlaySound and sndPlaySound over waveOut (amends D499, D503) | active | M9 | D520 | — | [D518-m9-task-33-playsound-and-sndplaysound-over-waveout-amends-d499-d503.md](D518-m9-task-33-playsound-and-sndplaysound-over-waveout-amends-d499-d503.md) |
 | D519 | M9 Task 32: what native run r5 settled for mmdevapi and WASAPI (amends D483, D486, D488, D489, D516, D517) | active | M9 | — | — | [D519-m9-task-32-what-native-run-r5-settled-for-mmdevapi-and-wasapi-amends-d483-d486-d488-d489-d516-d517.md](D519-m9-task-32-what-native-run-r5-settled-for-mmdevapi-and-wasapi-amends-d483-d486-d488-d489-d516-d517.md) |
-| D520 | M9 Task 33: what native run r5 settled for waveOut and PlaySound (amends D515, D518) | active | M9 | — | — | [D520-m9-task-33-what-native-run-r5-settled-for-waveout-and-playsound-amends-d515-d518.md](D520-m9-task-33-what-native-run-r5-settled-for-waveout-and-playsound-amends-d515-d518.md) |
+| D520 | M9 Task 33: what native run r5 settled for waveOut and PlaySound (amends D515, D518) | active | M9 | D521 | — | [D520-m9-task-33-what-native-run-r5-settled-for-waveout-and-playsound-amends-d515-d518.md](D520-m9-task-33-what-native-run-r5-settled-for-waveout-and-playsound-amends-d515-d518.md) |
+| D521 | M9 Tasks 32 and 33: a native-windows replay skips stderr-has and stderr-lacks; host-env stays refused (amends D262, D520) | active | M9 | — | — | [D521-m9-tasks-32-and-33-a-native-windows-replay-skips-stderr-has-and-stderr-lacks-host-env-stays-refused-amends-d262-d520.md](D521-m9-tasks-32-and-33-a-native-windows-replay-skips-stderr-has-and-stderr-lacks-host-env-stays-refused-amends-d262-d520.md) |
 
 <!-- index:end -->

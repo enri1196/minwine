@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D521
 - **Superseded by:** —
 
 **Decision.** The "to check" points of D518 that native run r5 answers are

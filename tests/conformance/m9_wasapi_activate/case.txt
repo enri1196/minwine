@@ -36,12 +36,19 @@
 # task32-wasapi-r4-windows/m9_wasapi_activate/): no parameter is judged on
 # a device path; VAD\Process_Loopback with its parameters is the refused
 # (and logged) loopback.
+# Native run r5 (46196453484, built from a3e2e6d, D519): `m9 wasapi
+# activate: pass`, exit 0, no differs line, `follow` skipped natively
+# (docs/m9-evidence/task32-wasapi-r5-windows/m9_wasapi_activate/). The
+# source is unchanged since, so the run is the case's windows-evidence; the
+# replay skips the stderr-has and stderr-lacks lines, which check minwine's
+# log only (D521).
 exe = m9_wasapi_activate.exe
 since = M9
 oracle = no
 timeout-seconds = 60
-profiles = audio-loopback
-release-profiles = audio-loopback
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task32-wasapi-r5-windows/m9_wasapi_activate
 audio-record-ms = 12000
 audio-tone = left 880 0.5 500 0..2500
 audio-tone = right 1320 0.25 500 6500..11000

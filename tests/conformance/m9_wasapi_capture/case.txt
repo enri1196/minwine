@@ -16,12 +16,19 @@
 # NULL data and leaves the flags; ReleaseBuffer(0) with nothing out is S_OK.
 # Since D519 (native run r5 46196453484): the first packet carries
 # DATA_DISCONTINUITY, which the program's position check allows.
+# r5 is also this program's own native run: `m9 wasapi capture: pass`, exit
+# 0, no differs line, `tone` skipped natively
+# (docs/m9-evidence/task32-wasapi-r5-windows/m9_wasapi_capture/). The
+# source is unchanged since a3e2e6d, so the run is the case's
+# windows-evidence; the replay skips the stderr-lacks lines, which check
+# minwine's log only (D521).
 exe = m9_wasapi_capture.exe
 since = M9
 oracle = no
 timeout-seconds = 60
-profiles = audio-loopback
-release-profiles = audio-loopback
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task32-wasapi-r5-windows/m9_wasapi_capture
 audio-inject = left 1000 0.5 800 1500
 audio-inject = right 1500 0.5 800 3500
 # No operation 114 status lacks an HRESULT (D482) and no restriction is

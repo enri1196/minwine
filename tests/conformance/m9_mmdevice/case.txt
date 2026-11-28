@@ -30,12 +30,18 @@
 # SetValue E_ACCESSDENIED, Commit S_OK, a NULL IID's access violation in
 # Activate, and DllCanUnloadNow S_FALSE while the program holds the
 # enumerator; natively the left-out activations are observed.
+# Native run r5 (46196453484, built from a3e2e6d, D519) ran this program
+# with VB-CABLE's endpoints: `m9 mmdevice: pass`, exit 0, no differs line
+# (docs/m9-evidence/task32-wasapi-r5-windows/m9_mmdevice/). The source is
+# unchanged since, so the run is the case's windows-evidence; the replay
+# skips the stderr-lacks lines, which check minwine's log only (D521).
 exe = m9_mmdevice.exe
 since = M9
 oracle = no
 timeout-seconds = 60
-profiles = audio-loopback
-release-profiles = audio-loopback
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task32-wasapi-r5-windows/m9_mmdevice
 # The worker starts without a failure line, and no operation 114 status
 # lacks an HRESULT (D481, D482); slice 5 ended D480 item 6's temporary
 # session manager refusal and its line (D489 item 8, D492 item 4).
