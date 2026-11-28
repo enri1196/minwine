@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D520
+- **Amended by:** D520, D523
 - **Superseded by:** —
 
 **Decision.** `PlaySound`, `PlaySoundA`, `PlaySoundW`, `sndPlaySoundA` and

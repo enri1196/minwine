@@ -51,6 +51,17 @@
 // initialize-loopback"), followed by what a fresh client of the same device
 // answers ("observe after-loopback-*").
 //
+// D522 (native run r6 46200099519): r6 refuted D519's reading. A fresh
+// client after the loopback one answers as minwine does; r4 to r6's four
+// lines came from the checked client itself, on which six Initialize calls
+// had been refused before its 200 ms Initialize (Microsoft: after a failed
+// Initialize, release the client and activate a new one). The initialize
+// family now checks a client no refusal touched; the refusals run last
+// ("refused", part of the initialize family) on a client of their own,
+// whose later answers, and those of the client activated after it, are
+// checked under minwine and observed natively ("observe refused-then-*",
+// "observe refused-next-*").
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=vbcable since D511, audio=scream before): without minwine's combase
 // export `minwine_com_set_pump` the program prints "observe native yes", uses
@@ -491,25 +502,8 @@ static void family_initialize(IAudioClient **keep) {
     is(f, "GetDevicePeriod(default only)", (unsigned)M(c, GetDevicePeriod, &t, 0), S_OK);
     WAVEFORMATEX *mix = 0;
     M(c, GetMixFormat, &mix);
-    static WAVEFORMATEXTENSIBLE x;
-    mkfmt(&x, 0, 0, 2, 44100, 16, 0);
-    is(f, "exclusive mode (D517)", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_EXCLUSIVE, 0, 0, 0, mix, 0),
-       E_UNSUPPORTED_);
-    is(f, "an unknown stream flag (D517)", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0x1, 0, 0, mix, 0),
-       E_INVALID_FLAG_);
-    is(f, "SRC_DEFAULT_QUALITY alone (D517)",
-       (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_SRC_DEFAULT, 0, 0, mix, 0), E_INVALIDARG);
-    is(f, "a negative duration (D517)", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, -1, 0, mix, 0),
-       E_INVALIDARG);
-    is(f, "NULL format", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 0, 0, 0, 0), E_POINTER);
-    is(f, "44100 Hz without AUTOCONVERTPCM",
-       (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, &x.Format, 0), E_UNSUPPORTED_);
-    // Windows takes the loopback flag (D517); natively it is observed last,
-    // in observe_loopback (D519).
-    if (!native_)
-        is(f, "the loopback flag (D477)",
-           (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_LOOPBACK, 0, 0, mix, 0), E_INVALIDARG);
-    is(f, "a failed Initialize leaves it uninitialised", (unsigned)M(c, GetBufferSize, &n), E_NOT_INIT_);
+    // The refused Initialize calls run last, on a client of their own
+    // (family_refused, D522).
     is(f, "Initialize 200 ms", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
     is(f, "Initialize again", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0),
        E_ALREADY_INIT_);
@@ -817,6 +811,93 @@ static void family_convert(IAudioClient **keep, IAudioRenderClient **keep_rc, IA
     CloseHandle(d.ev);
 }
 
+// ------------------------------------------------------------ refused Initialize calls
+
+/// GetStreamLatency, GetService(ISimpleAudioVolume) and
+/// GetService(IAudioClockAdjustment) of an initialised client: checked under
+/// minwine (a refused Initialize leaves nothing behind, D483, D522), printed
+/// natively as "observe <b>-latency|-simplevol|-clockadj <hr>" (D522: the
+/// state Windows leaves is to check).
+static void after_refusals(Family *f, const char *b, IAudioClient *c) {
+    REFERENCE_TIME t = 0;
+    IUnknown *u = PAT;
+    HRESULT lat = M(c, GetStreamLatency, &t);
+    HRESULT sv = M(c, GetService, &g_iid_simplevol, (void **)&u);
+    rel(u);
+    u = PAT;
+    HRESULT ca = M(c, GetService, &g_iid_clockadj, (void **)&u);
+    rel(u);
+    char n[3][48];
+    static const char *const sfx[3] = {"-latency", "-simplevol", "-clockadj"};
+    for (unsigned i = 0; i < 3; i++)
+        append(n[i], append(n[i], 0, sizeof n[i], b), sizeof n[i], sfx[i]);
+    if (native_) {
+        observe_hex(n[0], (unsigned)lat);
+        observe_hex(n[1], (unsigned)sv);
+        observe_hex(n[2], (unsigned)ca);
+    } else {
+        is(f, n[0], (unsigned)lat, S_OK);
+        yes(f, "a positive latency after refusals", t > 0);
+        is(f, n[1], (unsigned)sv, S_OK);
+        is(f, n[2], (unsigned)ca, E_INVALIDARG);
+    }
+}
+
+/// The refused Initialize calls (D517; D477 for the loopback flag under
+/// minwine), last and on a client of their own (D522): their codes, that a
+/// refused call leaves the client uninitialised, a later Initialize, then
+/// the client's answers and those of a client activated at once after it.
+static void family_refused(void) {
+    Family *f = &initialize_;
+    IAudioClient *c = mkclient();
+    if (!c) {
+        fail(f, "a client for the refusals", 0, 1);
+        return;
+    }
+    UINT32 n = 0;
+    WAVEFORMATEX *mix = 0;
+    if (M(c, GetMixFormat, &mix) != S_OK || !mix) {
+        fail(f, "the mix format for the refusals", 0, 1);
+        M(c, Release);
+        return;
+    }
+    static WAVEFORMATEXTENSIBLE x;
+    mkfmt(&x, 0, 0, 2, 44100, 16, 0);
+    is(f, "exclusive mode (D517)", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_EXCLUSIVE, 0, 0, 0, mix, 0),
+       E_UNSUPPORTED_);
+    is(f, "an unknown stream flag (D517)", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0x1, 0, 0, mix, 0),
+       E_INVALID_FLAG_);
+    is(f, "SRC_DEFAULT_QUALITY alone (D517)",
+       (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_SRC_DEFAULT, 0, 0, mix, 0), E_INVALIDARG);
+    is(f, "a negative duration (D517)", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, -1, 0, mix, 0),
+       E_INVALIDARG);
+    is(f, "NULL format", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 0, 0, 0, 0), E_POINTER);
+    is(f, "44100 Hz without AUTOCONVERTPCM",
+       (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, &x.Format, 0), E_UNSUPPORTED_);
+    // Windows takes the loopback flag (D517); natively it is observed last,
+    // in observe_loopback (D519).
+    if (!native_)
+        is(f, "the loopback flag (D477)",
+           (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_LOOPBACK, 0, 0, mix, 0), E_INVALIDARG);
+    is(f, "a failed Initialize leaves it uninitialised", (unsigned)M(c, GetBufferSize, &n), E_NOT_INIT_);
+    is(f, "Initialize 200 ms after refusals",
+       (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
+    is(f, "Initialize again after refusals",
+       (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), E_ALREADY_INIT_);
+    after_refusals(f, "refused-then", c);
+    M(c, Release);
+    IAudioClient *d = mkclient();
+    if (d) {
+        is(f, "Initialize 200 ms after the refused client",
+           (unsigned)M(d, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
+        after_refusals(f, "refused-next", d);
+        M(d, Release);
+    } else {
+        fail(f, "a client after the refused one", 0, 1);
+    }
+    co_free(mix);
+}
+
 // ------------------------------------------------------------ the loopback flag, natively
 
 /// Natively, after every checked family (D519): the loopback flag's answer
@@ -936,6 +1017,7 @@ static DWORD WINAPI run_families(void *arg) {
         family_tone();
         family_convert(&conv, &conv_rc, &conv_k);
         family_release(conv, conv_rc, conv_k);
+        family_refused();
         if (native_)
             observe_loopback();
         M(sink_, Release);

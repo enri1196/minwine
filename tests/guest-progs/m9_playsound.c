@@ -42,6 +42,15 @@
 // The [minwine] lines left are the recorded differences: no default sound
 // or scheme, and 999 Hz, which the audio service cannot carry.
 //
+// D523 (native run r6 46200099519, exit 1): PlaySound(NULL) waits for a
+// synchronous sound on another thread to end (r6 did not return within
+// 600 ms); a new asynchronous sound returns at once beside it and leaves it
+// playing; a refused memory image stops the playing sound and forgets the
+// memory sound (2 after it); an asynchronous name not found is TRUE with 2,
+// an asynchronous unknown alias ID FALSE with 1814; a LIST chunk before the
+// fmt chunk is skipped. Whether the asynchronous sound waited for the
+// synchronous one is a [minwine] line (minwine queues it).
+//
 // Native mode (D496 item 2, as m9_waveout's, D515 item 4): without
 // minwine's combase export `minwine_com_set_pump` the program prints
 // "observe native yes", prints every failed check as "differs <family>
@@ -508,6 +517,13 @@ static void family_riff(void) {
     chunk("junk", "abc", 3);
     fmt_chunk(WAVE_FORMAT_PCM, 2, R44, 16, 0);
     WANT("list-and-order", mem(), 0, 0);
+    // A LIST chunk before the fmt chunk is skipped (D523: r6
+    // `ps-mem-list-first 1 0`, this image).
+    nc_ = 0;
+    chunk("LIST", "INFOISFT\x05\0\0\0abcd\0\0", 18);
+    fmt_chunk(WAVE_FORMAT_PCM, 2, R44, 16, 0);
+    chunk("data", 0, 400);
+    WANT("list-first", mem(), 1, 0);
     nc_ = 0;
     chunk("data", 0, 400);
     WANT("no-fmt", mem(), 0, 0);
@@ -522,8 +538,8 @@ static void family_riff(void) {
     fmt_chunk(WAVE_FORMAT_PCM, 1, 8000, 12, 0);
     chunk("data", 0, 400);
     WANT("bits-12", mem(), 0, 0);
-    // The data chunk's size runs past the RIFF size: in memory the bytes
-    // inside play (r5 `ps-mem-data-past-riff 1 0`).
+    // The data chunk's size runs past the RIFF size: in memory it plays
+    // (r5 `ps-mem-data-past-riff 1 0`; D523: its own size is read).
     nc_ = 0;
     fmt_chunk(WAVE_FORMAT_PCM, 2, R44, 16, 0);
     chunk("data", 0, 400);
@@ -584,6 +600,13 @@ static void family_riff(void) {
     fmt_chunk(WAVE_FORMAT_PCM, 1, 999, 16, 0);
     chunk("data", 0, 200);
     MW("rate-999", mem(), 0, 0);
+    // The last sound from memory plays everywhere: minwine refused 999 Hz,
+    // and a refused memory image forgets the memory sound (D523), so the
+    // alias family's not-found codes (3) would otherwise differ.
+    nc_ = 0;
+    fmt_chunk(WAVE_FORMAT_PCM, 2, R44, 16, 0);
+    chunk("data", 0, 400);
+    WANT("plain-last", mem(), 1, 0);
     end();
 }
 
@@ -697,6 +720,15 @@ static void family_flags(void) {
     YES("purge-name-played", ms_ >= 80);
     // After a sound from memory: 3 (D520, r5).
     WANT("purge-missing-nodefault", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_PURGE | SND_NODEFAULT), 0, 3);
+    // Asynchronously a name not found is TRUE with 2, even after a sound
+    // from memory (D523: r6 `ps-r6-missing-async-after-mem 1 2`); an
+    // unknown alias ID is FALSE with 1814 (r6 `ps-r6-unknown-id-async 0
+    // 1814`).
+    WANT("memory-again", PlaySoundW((LPCWSTR)probe_, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT), 1, 0);
+    WANT("missing-async-after-memory", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_ASYNC | SND_NODEFAULT), 1,
+         2);
+    WANT("unknown-id-async", PlaySoundW((LPCWSTR)(ULONG_PTR)0x1234, 0, SND_ALIAS_ID | SND_ASYNC | SND_NODEFAULT), 0,
+         1814);
     // The bare export is not PlaySoundA's address (D520: r5
     // `ps-export-bare-is-a no`).
     HMODULE w = GetModuleHandleW(L"winmm.dll");
@@ -713,28 +745,51 @@ static void family_flags(void) {
 
 // ------------------------------------------------------------ threads
 
+static long long th_end_;
+
 static DWORD WINAPI sync_long_thread(LPVOID p) {
     (void)p;
     long long t0 = now_ms();
     th_r_ = PlaySoundW((LPCWSTR)long_, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT);
-    th_ms_ = now_ms() - t0;
+    th_end_ = now_ms();
+    th_ms_ = th_end_ - t0;
     return 0;
 }
 
 static void family_threads(void) {
     begin("threads");
     // A synchronous sound on another thread plays to its end after
-    // PlaySound(NULL), which returns at once (D520: r5 `ps-sync-stopped
-    // stopped 1 2063.3`; this program's r5 `it stopped early got 0`).
+    // PlaySound(NULL) (D520: r5 `ps-sync-stopped stopped 1 2063.3`), which
+    // waits for it (D523: r6's `stop-other-thread returned at once got 0`;
+    // that it returns when the sound ended is checked here).
     th_r_ = -1;
     HANDLE t = CreateThread(0, 0, sync_long_thread, 0, 0, 0);
     Sleep(400);
     WANT("stop-other-thread", PlaySoundW(0, 0, 0), 1, 0);
-    YES("stop-other-thread returned at once", ms_ < 600);
+    long long null_end = now_ms();
+    YES("stop-other-thread did not return at once", ms_ >= 600);
     YES("the other thread returned", WaitForSingleObject(t, 3000) == WAIT_OBJECT_0);
     CloseHandle(t);
+    YES("stop-other-thread returned once the sound ended", null_end + 100 >= th_end_);
     YES("it played to its end", th_ms_ >= 1700);
     EQ("sync-stopped-result", th_r_, 1);
+    // A new asynchronous sound returns at once and leaves it playing (D523:
+    // r6 `ps-sync-then-async 1 0 0.1`, `-thread 1 2059.6`).
+    th_r_ = -1;
+    t = CreateThread(0, 0, sync_long_thread, 0, 0, 0);
+    Sleep(300);
+    WANT("async-beside-sync", PlaySoundW((LPCWSTR)short_, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT), 1, 0);
+    YES("async-beside-sync returned at once", ms_ < 300);
+    YES("the other thread returned again", WaitForSingleObject(t, 3000) == WAIT_OBJECT_0);
+    CloseHandle(t);
+    YES("it played to its end again", th_ms_ >= 1700);
+    EQ("async-beside-sync-result", th_r_, 1);
+    // [minwine] The asynchronous sound waited for it and plays now (D523,
+    // an inference: r7's `ps-r7-sync-then-async-queued` asks it).
+    Sleep(30);
+    MW("async-beside-sync-queued",
+       PlaySoundW((LPCWSTR)short_, 0, SND_MEMORY | SND_ASYNC | SND_NOSTOP | SND_NODEFAULT), 0, 0);
+    PlaySoundW(0, 0, 0);
     // A call whose sound is not found leaves the playing one alone (D520:
     // r5 `ps-missing-stops-async-nostop 0 0`, this program's r5
     // `nostop-after-missing 0 0`); 3 after a sound from memory.
@@ -743,6 +798,17 @@ static void family_threads(void) {
     WANT("missing", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 0, 3);
     WANT("nostop-after-missing",
          PlaySoundW((LPCWSTR)short_, 0, SND_MEMORY | SND_ASYNC | SND_NOSTOP | SND_NODEFAULT), 0, 0);
+    // A refused memory image stops it and forgets the memory sound (D523:
+    // r6 `ps-r6-junk-while-async 0 0`, `-nostop 1 0`,
+    // `ps-r6-missing-after-junk 0 2`).
+    static unsigned char junk[64];
+    for (int i = 0; i < 64; i++)
+        junk[i] = 'J';
+    WANT("junk-while-playing", PlaySoundW((LPCWSTR)junk, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT), 0, 0);
+    WANT("missing-after-junk", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 0, 2);
+    WANT("nostop-after-junk",
+         PlaySoundW((LPCWSTR)short_, 0, SND_MEMORY | SND_SYNC | SND_NOSTOP | SND_NODEFAULT), 1, 0);
+    YES("nostop-after-junk played", ms_ >= 150);
     PlaySoundW(0, 0, 0);
     end();
 }

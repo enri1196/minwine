@@ -1,8 +1,8 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 33 (D503; runs r1 to r5 filed; D518 and D520 added PlaySound
-// lines for r5 and r6): an observation-only probe of winmm on
+// M9 Task 33 (D503; runs r1 to r6 filed; D518, D520 and D523 added
+// PlaySound lines for r5, r6 and r7): an observation-only probe of winmm on
 // native Windows, for what Microsoft's documentation leaves open: winmm's
 // exports and ordinals, mmsystemGetVersion, the time functions (device
 // caps, period requests, the clocks' relation and step, multimedia timer
@@ -2485,13 +2485,116 @@ static void playsound_r6(void) {
     fmt_chunk(WAVE_FORMAT_PCM, 2, 44100, 16, 16);
     chunk("data", 0, 400);
     PS("mem-list-first", ps_img());
+    // r6 also played a data chunk 40,000 bytes past the RIFF size here,
+    // which faulted (`family-exception-playsound 0xc0000005`): it is now the
+    // last line of playsound_r7 (D523).
+    DeleteFileW(L"m9winmm.wav");
+    PS("final-stop-r6", PlaySoundW(0, 0, 0));
+}
+
+// The lines added for native run r7 (D523): how long PlaySound(NULL) waits
+// for a synchronous sound on another thread; whether an asynchronous sound
+// started beside it waits for it (SND_NOSTOP right after it ended: FALSE
+// if it did); a second synchronous sound beside it; whether an
+// asynchronous name not found forgets the memory sound; whether a refused
+// file stops the playing sound; FindResource's error asynchronously; and,
+// last because it faults on Windows, a data chunk far past the RIFF size.
+// Silence only.
+
+static long long th_end_us_;
+
+static DWORD WINAPI ps_sync_long_end(LPVOID p) {
+    (void)p;
+    long long t0 = now_us();
+    th_r_ = PlaySoundW((LPCWSTR)long_, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT);
+    th_end_us_ = now_us();
+    th_ms10_ = th_end_us_ - t0;
+    return 0;
+}
+
+/// "<result> <duration>" of the helper thread's 2 s synchronous sound.
+static void ps_thread_line(const char *b) {
+    head("ps", b);
+    dec(th_r_);
+    out(" ");
+    put_ms10(th_ms10_);
+    out("\n");
+}
+
+static void playsound_r7(void) {
+    PS("r7-null", PlaySoundW(0, 0, 0));
+    // PlaySound(NULL) 300 ms into a 2 s synchronous sound on another
+    // thread: its own duration, then whether it returned once the sound
+    // ended (its end minus the thread's, in 0.1 ms).
+    th_r_ = -1;
+    HANDLE t = CreateThread(0, 0, ps_sync_long_end, 0, 0, 0);
+    Sleep(300);
+    PS("r7-null-during-sync", PlaySoundW(0, 0, 0));
+    long long null_end = now_us();
+    if (t) {
+        WaitForSingleObject(t, 10000);
+        CloseHandle(t);
+    }
+    ps_thread_line("r7-null-during-sync-thread");
+    head("ps", "r7-null-during-sync-end-minus-thread-end");
+    put_ms10(null_end - th_end_us_);
+    out("\n");
+    // An asynchronous 100 ms sound 300 ms into it; SND_NOSTOP right after
+    // the thread's sound ended.
+    th_r_ = -1;
+    t = CreateThread(0, 0, ps_sync_long_end, 0, 0, 0);
+    Sleep(300);
+    PS("r7-sync-then-async", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT));
+    if (t) {
+        WaitForSingleObject(t, 10000);
+        CloseHandle(t);
+    }
+    ps_thread_line("r7-sync-then-async-thread");
+    PS("r7-sync-then-async-queued", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_ASYNC | SND_NOSTOP | SND_NODEFAULT));
+    PS("r7-sync-then-async-stop", PlaySoundW(0, 0, 0));
+    // A second synchronous sound 300 ms into it.
+    th_r_ = -1;
+    t = CreateThread(0, 0, ps_sync_long_end, 0, 0, 0);
+    Sleep(300);
+    PS("r7-sync-then-sync", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT));
+    if (t) {
+        WaitForSingleObject(t, 10000);
+        CloseHandle(t);
+    }
+    ps_thread_line("r7-sync-then-sync-thread");
+    // An asynchronous name not found after a sound from memory, then a
+    // synchronous one: 3 if the asynchronous call left the memory sound.
+    PS("r7-mem-sync", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT));
+    PS("r7-missing-async", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_ASYNC | SND_NODEFAULT));
+    Sleep(100);
+    PS("r7-missing-after-async-missing", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+    // A refused file while an asynchronous sound plays: SND_NOSTOP after it.
+    HANDLE f = CreateFileW(L"m9winmm.wav", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+    DWORD wr = 0;
+    int cut = f != INVALID_HANDLE_VALUE && WriteFile(f, wav_, 44 + 100, &wr, 0) && wr == 44 + 100;
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
+    if (cut) {
+        PS("r7-file-cut-while-async-long", PlaySoundW((LPCWSTR)long_, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT));
+        Sleep(100);
+        PS("r7-file-cut-while-async", PlaySoundW(L"m9winmm.wav", 0, SND_FILENAME | SND_SYNC | SND_NODEFAULT));
+        PS("r7-file-cut-while-async-nostop",
+           PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_ASYNC | SND_NOSTOP | SND_NODEFAULT));
+        PS("r7-file-cut-while-async-stop", PlaySoundW(0, 0, 0));
+    }
+    DeleteFileW(L"m9winmm.wav");
+    // FindResource's error, synchronously and asynchronously (the probe has
+    // no resources).
+    PS("r7-resource-missing", PlaySoundW(L"NOSUCH", 0, SND_RESOURCE | SND_SYNC | SND_NODEFAULT));
+    PS("r7-resource-missing-async", PlaySoundW(L"NOSUCH", 0, SND_RESOURCE | SND_ASYNC | SND_NODEFAULT));
+    PS("final-stop-r7", PlaySoundW(0, 0, 0));
+    // Last: a data chunk 40,000 bytes past the RIFF size (r6: an access
+    // violation inside the call; the family's exception line follows).
     nc_ = 0;
     fmt_chunk(WAVE_FORMAT_PCM, 2, 44100, 16, 16);
     chunk("data", 0, 400);
     put32(chunks_ + 28, 40400);
     PS("mem-data-far-past-riff", ps_img());
-    DeleteFileW(L"m9winmm.wav");
-    PS("final-stop-r6", PlaySoundW(0, 0, 0));
 }
 
 static void family_playsound(void) {
@@ -2543,6 +2646,7 @@ static void family_playsound(void) {
     PS("final-stop", PlaySoundW(0, 0, 0));
     playsound_r5();
     playsound_r6();
+    playsound_r7();
 }
 
 // ------------------------------------------------------------ time-event

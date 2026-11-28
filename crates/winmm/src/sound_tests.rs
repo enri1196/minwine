@@ -201,8 +201,8 @@ fn chunks_in_any_order_padding_and_list() {
     let b = riff(&[list.clone(), data.clone(), odd.clone(), fmt.clone()]);
     assert_eq!(parse(&b), Err(Bad::NoData));
     assert_eq!(parse_memory(&b), Err(Bad::NoData));
-    // LIST and other chunks before and between them are skipped (a LIST
-    // before fmt is to check, `ps-mem-list-first`).
+    // LIST and other chunks before and between them are skipped (D523: r6
+    // `ps-mem-list-first 1 0`).
     let b = riff(&[list.clone(), fmt.clone(), odd.clone(), data.clone()]);
     let v = parse(&b).unwrap();
     assert_eq!(v.len, 400);
@@ -228,24 +228,31 @@ fn chunks_in_any_order_padding_and_list() {
 fn chunks_past_the_end() {
     let fmt = chunk(b"fmt ", &fmt_body(WAVE_FORMAT_PCM, 2, 44100, 16));
     // A data chunk whose size runs past the RIFF size: in a file
-    // truncated (r5 `ps-file-cut 0 0`); in memory the bytes inside play
-    // (D520: r5 `ps-mem-data-past-riff 1 0`, this image).
+    // truncated (r5 `ps-file-cut 0 0`); in memory it keeps its own size,
+    // which the DLL reads past the image (D523: r5 `ps-mem-data-past-riff 1
+    // 0`, this image; r6's 40,000 bytes past faulted in the call).
     let mut b = riff(&[fmt.clone(), chunk(b"data", &[0u8; 400])]);
     let at = b.len() - 400 - 4;
     b[at..at + 4].copy_from_slice(&401u32.to_le_bytes());
     assert_eq!(parse(&b), Err(Bad::Truncated));
-    assert_eq!(parse_memory(&b).unwrap().len, 400);
-    // The RIFF size shorter than the bytes: the bytes past it are not read.
+    let v = parse_memory(&b).unwrap();
+    assert_eq!((v.data as usize, v.len), (at + 4, 401));
+    let mut far = b.clone();
+    far[at..at + 4].copy_from_slice(&40_400u32.to_le_bytes());
+    assert_eq!(parse_memory(&far).unwrap().len, 40_400, "r6 `mem-data-far-past-riff`");
+    // The RIFF size shorter than the bytes: the walk stops there, the data
+    // chunk keeps its size in memory.
     let mut b = riff(&[fmt.clone(), chunk(b"data", &[0u8; 400])]);
     let riff_size = (b.len() - 8 - 100) as u32;
     b[4..8].copy_from_slice(&riff_size.to_le_bytes());
     assert_eq!(parse(&b), Err(Bad::Truncated));
-    assert_eq!(parse_memory(&b).unwrap().len, 300, "clipped at the RIFF size");
-    // A data chunk claiming u32::MAX bytes in memory: clipped, never read past.
+    assert_eq!(parse_memory(&b).unwrap().len, 400, "not clipped at the RIFF size");
+    // A data chunk claiming u32::MAX bytes in memory: its size, never read
+    // here (the parser reads only the chunk headers and the fmt body).
     let mut b = riff(&[fmt.clone(), chunk(b"data", &[0u8; 8])]);
     let at = b.len() - 8 - 4;
     b[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert_eq!(parse_memory(&b).unwrap().len, 8);
+    assert_eq!(parse_memory(&b).unwrap().len, u32::MAX);
     // A fmt chunk past the end stays refused in memory too.
     let mut b = riff(core::slice::from_ref(&fmt));
     b[16..20].copy_from_slice(&40u32.to_le_bytes());
@@ -407,40 +414,53 @@ fn generations_wrap() {
 }
 
 #[test]
-fn a_stop_leaves_a_synchronous_sound() {
+fn a_stop_waits_for_a_synchronous_sound() {
     // D520: r5 `ps-sync-stopped stopped 1 2063.3`: a 2 s synchronous sound
-    // on another thread played to its end after PlaySound(NULL).
+    // on another thread played to its end after PlaySound(NULL); D523: r6's
+    // m9_playsound `stop-other-thread returned at once got 0`: the stop
+    // waited for it.
     let mut s = Slot::new();
     let Admit::Claimed(a) = s.admit(false, true, false) else { panic!() };
-    assert!(!s.stop(), "no wait for a synchronous sound");
-    assert!(!s.stop_asked(a));
+    assert!(s.synchronous_playing());
+    let before = s.stops();
+    assert!(s.stop(), "wait for the synchronous sound");
+    assert_ne!(s.stops(), before, "a stop is counted");
+    assert!(!s.stop_asked(a) && !s.asked(), "it is not asked to stop");
     assert!(s.playing());
-    // A new sound still asks it to stop (to check, `ps-sync-then-async`).
+    // A new sound does not ask it either and waits (D523: r6
+    // `ps-sync-then-async-thread 1 2059.6`).
     assert_eq!(s.admit(false, false, false), Admit::Wait);
-    assert!(s.stop_asked(a));
+    assert_eq!(s.admit(false, true, false), Admit::Wait);
+    assert!(!s.stop_asked(a));
+    // SND_NOSTOP still yields.
+    assert_eq!(s.admit(true, false, false), Admit::Busy);
     s.finish(a);
+    assert!(!s.synchronous_playing());
     let Admit::Claimed(b) = s.admit(false, false, false) else { panic!() };
+    assert!(!s.synchronous_playing());
     assert!(s.stop(), "an asynchronous one is asked");
-    assert!(s.stop_asked(b));
+    assert!(s.stop_asked(b) && s.asked());
 }
 
 #[test]
 fn the_not_found_code_follows_the_last_sound() {
-    // D520: 3 after a sound from memory until PlaySound(NULL), else 2.
+    // D520, D523 (r6's `ps-r6-*` lines): for a synchronous call 3 after a
+    // sound from memory until a stop, else 2; for an asynchronous call 2.
     let mut s = Slot::new();
-    assert_eq!(s.not_found(), ERROR_FILE_NOT_FOUND, "no sound yet");
+    assert_eq!(s.not_found(false), ERROR_FILE_NOT_FOUND, "no sound yet");
     let Admit::Claimed(a) = s.admit(false, true, true) else { panic!() };
-    assert_eq!(s.not_found(), ERROR_PATH_NOT_FOUND, "while it plays");
+    assert_eq!(s.not_found(false), ERROR_PATH_NOT_FOUND, "while it plays");
+    assert_eq!(s.not_found(true), ERROR_FILE_NOT_FOUND, "asynchronously");
     s.finish(a);
-    assert_eq!(s.not_found(), ERROR_PATH_NOT_FOUND, "after it ended");
+    assert_eq!(s.not_found(false), ERROR_PATH_NOT_FOUND, "after it ended");
     assert_eq!(s.admit(true, false, false), Admit::Claimed(a.wrapping_add(1)));
-    assert_eq!(s.not_found(), ERROR_FILE_NOT_FOUND, "a file or alias sound");
+    assert_eq!(s.not_found(false), ERROR_FILE_NOT_FOUND, "a file or alias sound");
     s.finish(a.wrapping_add(1));
     let Admit::Claimed(c) = s.admit(false, false, true) else { panic!() };
     assert_eq!(s.admit(true, false, false), Admit::Busy);
-    assert_eq!(s.not_found(), ERROR_PATH_NOT_FOUND, "a refused call changes nothing");
+    assert_eq!(s.not_found(false), ERROR_PATH_NOT_FOUND, "a refused call changes nothing");
     s.stop();
-    assert_eq!(s.not_found(), ERROR_FILE_NOT_FOUND, "PlaySound(NULL) forgets it");
+    assert_eq!(s.not_found(false), ERROR_FILE_NOT_FOUND, "a stop (NULL, a refused image) forgets it");
     s.finish(c);
 }
 

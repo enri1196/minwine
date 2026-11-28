@@ -310,7 +310,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   SND_SYNC on the caller, SND_ASYNC on a thread of its own, SND_LOOP,
   SND_NOSTOP, SND_NODEFAULT and stops, each as native runs r1 to r5
   showed (slice 6, D520: the not-found code, stops that leave a
-  synchronous sound or a sound not found, `.wav` added, the RIFF walk);
+  synchronous sound or a sound not found, `.wav` added, the RIFF walk;
+  slice 7, D523, native run r6: stops wait for a synchronous sound on
+  another thread, a refused memory image stops the playing sound, the
+  asynchronous not-found answers, a memory `data` chunk read to its own
+  size);
   malformed and compressed data refused. The m9_playsound case checks them
   with two tones in the audio-loopback profile; m9_waveout passed natively
   in run r5.

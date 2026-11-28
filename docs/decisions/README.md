@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-510 entries: 499 active, 11 superseded.
+512 entries: 501 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -531,9 +531,11 @@ is in `claude.md`, section "Decisions".
 | D515 | M9 Task 33: the m9_waveout fixture, its tones and its native mode | active | M9 | D520 | — | [D515-m9-task-33-the-m9-waveout-fixture-its-tones-and-its-native-mode.md](D515-m9-task-33-the-m9-waveout-fixture-its-tones-and-its-native-mode.md) |
 | D516 | M9 Task 32: what native run r4 settled for the device half (amends D479, D480, D493, D496, D507, D512) | active | M9 | D519 | — | [D516-m9-task-32-what-native-run-r4-settled-for-the-device-half-amends-d479-d480-d493-d496-d507-d512.md](D516-m9-task-32-what-native-run-r4-settled-for-the-device-half-amends-d479-d480-d493-d496-d507-d512.md) |
 | D517 | M9 Task 32: what native run r4 settled for the audio client, its services and sessions (amends D483 to D489, D492, D496) | active | M9 | D519 | — | [D517-m9-task-32-what-native-run-r4-settled-for-the-audio-client-its-services-and-sessions-amends-d483-d489-d492-d496.md](D517-m9-task-32-what-native-run-r4-settled-for-the-audio-client-its-services-and-sessions-amends-d483-d489-d492-d496.md) |
-| D518 | M9 Task 33: PlaySound and sndPlaySound over waveOut (amends D499, D503) | active | M9 | D520 | — | [D518-m9-task-33-playsound-and-sndplaysound-over-waveout-amends-d499-d503.md](D518-m9-task-33-playsound-and-sndplaysound-over-waveout-amends-d499-d503.md) |
-| D519 | M9 Task 32: what native run r5 settled for mmdevapi and WASAPI (amends D483, D486, D488, D489, D516, D517) | active | M9 | — | — | [D519-m9-task-32-what-native-run-r5-settled-for-mmdevapi-and-wasapi-amends-d483-d486-d488-d489-d516-d517.md](D519-m9-task-32-what-native-run-r5-settled-for-mmdevapi-and-wasapi-amends-d483-d486-d488-d489-d516-d517.md) |
-| D520 | M9 Task 33: what native run r5 settled for waveOut and PlaySound (amends D515, D518) | active | M9 | D521 | — | [D520-m9-task-33-what-native-run-r5-settled-for-waveout-and-playsound-amends-d515-d518.md](D520-m9-task-33-what-native-run-r5-settled-for-waveout-and-playsound-amends-d515-d518.md) |
+| D518 | M9 Task 33: PlaySound and sndPlaySound over waveOut (amends D499, D503) | active | M9 | D520, D523 | — | [D518-m9-task-33-playsound-and-sndplaysound-over-waveout-amends-d499-d503.md](D518-m9-task-33-playsound-and-sndplaysound-over-waveout-amends-d499-d503.md) |
+| D519 | M9 Task 32: what native run r5 settled for mmdevapi and WASAPI (amends D483, D486, D488, D489, D516, D517) | active | M9 | D522 | — | [D519-m9-task-32-what-native-run-r5-settled-for-mmdevapi-and-wasapi-amends-d483-d486-d488-d489-d516-d517.md](D519-m9-task-32-what-native-run-r5-settled-for-mmdevapi-and-wasapi-amends-d483-d486-d488-d489-d516-d517.md) |
+| D520 | M9 Task 33: what native run r5 settled for waveOut and PlaySound (amends D515, D518) | active | M9 | D521, D523 | — | [D520-m9-task-33-what-native-run-r5-settled-for-waveout-and-playsound-amends-d515-d518.md](D520-m9-task-33-what-native-run-r5-settled-for-waveout-and-playsound-amends-d515-d518.md) |
 | D521 | M9 Tasks 32 and 33: a native-windows replay skips stderr-has and stderr-lacks; host-env stays refused (amends D262, D520) | active | M9 | — | — | [D521-m9-tasks-32-and-33-a-native-windows-replay-skips-stderr-has-and-stderr-lacks-host-env-stays-refused-amends-d262-d520.md](D521-m9-tasks-32-and-33-a-native-windows-replay-skips-stderr-has-and-stderr-lacks-host-env-stays-refused-amends-d262-d520.md) |
+| D522 | M9 Task 32: what native run r6 settled, and the cause of m9_wasapi's four differs (amends D519) | active | M9 | — | — | [D522-m9-task-32-what-native-run-r6-settled-and-the-cause-of-m9-wasapi-s-four-differs-amends-d519.md](D522-m9-task-32-what-native-run-r6-settled-and-the-cause-of-m9-wasapi-s-four-differs-amends-d519.md) |
+| D523 | M9 Task 33: what native run r6 settled for PlaySound (amends D518, D520) | active | M9 | — | — | [D523-m9-task-33-what-native-run-r6-settled-for-playsound-amends-d518-d520.md](D523-m9-task-33-what-native-run-r6-settled-for-playsound-amends-d518-d520.md) |
 
 <!-- index:end -->

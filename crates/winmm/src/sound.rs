@@ -230,7 +230,8 @@ fn le32(b: &[u8], o: usize) -> u32 {
 
 /// The length of the RIFF image starting with `head` (its first 12 bytes
 /// or fewer): the RIFF size plus 8, or `None` when it is not `RIFF`/`WAVE`.
-/// A `SND_MEMORY` image is read this far and no further.
+/// A `SND_MEMORY` image's chunks are walked this far; its `data` chunk may
+/// run past it (D523).
 pub fn image_len(head: &[u8]) -> Option<u64> {
     if head.len() < 12 || id(head, 0) != *b"RIFF" || id(head, 8) != *b"WAVE" {
         return None;
@@ -246,9 +247,10 @@ pub fn parse(b: &[u8]) -> Result<Wave, Bad> {
 }
 
 /// Parse a RIFF/WAVE image in memory (`SND_MEMORY`, a resource): a `data`
-/// chunk that runs past the image's end plays the bytes inside it (D520:
-/// native run r5 `ps-mem-data-past-riff 1 0`, one byte past; how far past
-/// is to check).
+/// chunk that runs past the image's end keeps its own size, which the
+/// caller reads past the image (D523: native run r6's data chunk 40,000
+/// bytes past its RIFF size faulted in the call, `family-exception-playsound
+/// 0xc0000005`; r5 `ps-mem-data-past-riff 1 0`, one byte past).
 pub fn parse_memory(b: &[u8]) -> Result<Wave, Bad> {
     walk(b, true)
 }
@@ -256,7 +258,7 @@ pub fn parse_memory(b: &[u8]) -> Result<Wave, Bad> {
 /// The walk: the first `fmt `, then the first `data` after it (D520: native
 /// run r5 `ps-mem-list-order 0 0`, a `data` before the `fmt ` is not
 /// found); every other chunk skipped.
-fn walk(b: &[u8], clip_data: bool) -> Result<Wave, Bad> {
+fn walk(b: &[u8], data_past_end: bool) -> Result<Wave, Bad> {
     let Some(riff) = image_len(b) else { return Err(Bad::NotWave) };
     let limit = riff.min(b.len() as u64);
     let mut off = 12u64;
@@ -271,8 +273,8 @@ fn walk(b: &[u8], clip_data: bool) -> Result<Wave, Bad> {
         let is_fmt = tag == *b"fmt " && fmt.is_none();
         let is_data = tag == *b"data" && fmt.is_some() && data.is_none();
         if end > limit {
-            if is_data && clip_data {
-                data = Some((body, limit - body));
+            if is_data && data_past_end {
+                data = Some((body, size));
             } else if is_fmt || is_data {
                 return Err(Bad::Truncated);
             }
@@ -307,7 +309,7 @@ fn walk(b: &[u8], clip_data: bool) -> Result<Wave, Bad> {
 
 // ------------------------------------------------------------ the slot
 
-/// The process's one playing sound (D518 item 5, amended by D520).
+/// The process's one playing sound (D518 item 5, amended by D520 and D523).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Slot {
     generation: u32,
@@ -317,6 +319,9 @@ pub struct Slot {
     synchronous: bool,
     /// The last sound started came from memory, and no stop came since.
     after_memory: bool,
+    /// Stops so far ([`Slot::stop`]): an asynchronous sound waiting for a
+    /// synchronous one is cancelled by a stop after it was queued.
+    stops: u32,
 }
 
 /// What a sound that wants the slot does.
@@ -333,7 +338,7 @@ pub enum Admit {
 
 impl Slot {
     pub const fn new() -> Slot {
-        Slot { generation: 0, playing: false, stopping: false, synchronous: false, after_memory: false }
+        Slot { generation: 0, playing: false, stopping: false, synchronous: false, after_memory: false, stops: 0 }
     }
 
     pub fn playing(&self) -> bool {
@@ -345,16 +350,35 @@ impl Slot {
         self.playing && self.generation == generation && self.stopping
     }
 
+    /// Has the playing sound been asked to stop (its stop event is set)?
+    pub fn asked(&self) -> bool {
+        self.playing && self.stopping
+    }
+
+    /// Does a synchronous sound play (on another thread than the caller's)?
+    pub fn synchronous_playing(&self) -> bool {
+        self.playing && self.synchronous
+    }
+
+    /// The stops so far: an asynchronous sound queued behind a synchronous
+    /// one plays only if this has not changed since it was queued (D523).
+    pub fn stops(&self) -> u32 {
+        self.stops
+    }
+
     /// Ask for the slot for a sound that plays on its caller's thread
-    /// (`synchronous`) or not, from memory (`memory`) or not. A playing sound,
-    /// synchronous on another thread or not, is asked to stop (D520: whether
-    /// Windows stops a synchronous one here is to check).
+    /// (`synchronous`) or not, from memory (`memory`) or not. A playing
+    /// asynchronous sound is asked to stop; a synchronous one, which plays on
+    /// another thread, is waited for and plays to its end (D523: native run
+    /// r6 `ps-sync-then-async-thread 1 2059.6`).
     pub fn admit(&mut self, nostop: bool, synchronous: bool, memory: bool) -> Admit {
         if self.playing {
             if nostop {
                 return Admit::Busy;
             }
-            self.stopping = true;
+            if !self.synchronous {
+                self.stopping = true;
+            }
             return Admit::Wait;
         }
         self.generation = self.generation.wrapping_add(1);
@@ -365,25 +389,32 @@ impl Slot {
         Admit::Claimed(self.generation)
     }
 
-    /// `PlaySound(NULL)`: ask an asynchronous sound to stop; whether one
-    /// plays (then wait). A synchronous sound on another thread plays to its
-    /// end (D520: native run r5 `ps-sync-stopped stopped 1 2063.3`). The
-    /// last sound no longer counts as one from memory.
+    /// `PlaySound(NULL)`, and a refused memory image (D523): ask an
+    /// asynchronous sound to stop; whether a sound plays (then wait). A
+    /// synchronous sound on another thread is not asked: it plays to its end
+    /// and the stop waits for it (D520: native run r5 `ps-sync-stopped
+    /// stopped 1 2063.3`; D523: r6's `m9_playsound` `stop-other-thread
+    /// returned at once got 0`). The last sound no longer counts as one from
+    /// memory.
     pub fn stop(&mut self) -> bool {
         self.after_memory = false;
-        if self.playing && !self.synchronous {
-            self.stopping = true;
+        self.stops = self.stops.wrapping_add(1);
+        if self.playing {
+            if !self.synchronous {
+                self.stopping = true;
+            }
             return true;
         }
         false
     }
 
-    /// The last error of a name not found (D520): `ERROR_PATH_NOT_FOUND`
-    /// when the last sound started came from memory and no `PlaySound(NULL)`
-    /// came since, else `ERROR_FILE_NOT_FOUND` (an inference from every r5
-    /// line; the probe's `ps-r6-missing-after-*` lines test it).
-    pub fn not_found(&self) -> u32 {
-        if self.after_memory { ERROR_PATH_NOT_FOUND } else { ERROR_FILE_NOT_FOUND }
+    /// The last error of a name not found (D520, D523): for a synchronous
+    /// call `ERROR_PATH_NOT_FOUND` when the last sound started came from
+    /// memory and no stop came since (r6 `ps-r6-missing-after-mem 0 3`),
+    /// else `ERROR_FILE_NOT_FOUND`; for an asynchronous one always
+    /// `ERROR_FILE_NOT_FOUND` (r6 `ps-r6-missing-async-after-mem 1 2`).
+    pub fn not_found(&self, asynchronous: bool) -> u32 {
+        if self.after_memory && !asynchronous { ERROR_PATH_NOT_FOUND } else { ERROR_FILE_NOT_FOUND }
     }
 
     /// The sound of `generation` ended; a stale generation changes nothing.

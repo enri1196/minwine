@@ -73,6 +73,17 @@
 // `sess2-events-null-context-value-null` says whether a NULL context reaches
 // the session callback as GUID_NULL.
 //
+// D522 (after run r6): the `refused-state` family, last, isolates what
+// m9_wasapi's checked client met in r4 to r6 (GetStreamLatency
+// AUDCLNT_E_DEVICE_INVALIDATED, ISimpleAudioVolume and
+// IAudioClockAdjustment AUDCLNT_E_NOT_INITIALIZED after six refused
+// Initialize calls and a successful one): for each refusal on a fresh
+// client, its code, then on the same client Initialize 200 ms, the
+// latency, the two services and Reset (`refused-<kind>-self-*`), a client
+// activated at once after its release (`-next-*`) and one a second later
+// (`-later-*`); the exclusive-mode attempt last; then the six refusals on one
+// client, as m9_wasapi made them (`refused-all-*`).
+//
 // Runs (D477): r1 on a plain windows-2025 runner through
 // m9-inherit-windows (programs=m9_wasapi_probe); r2 through the same
 // workflow with audio=scream, after the job has installed the pinned
@@ -1716,6 +1727,105 @@ static void family_loopback_state(void) {
     com_end();
 }
 
+// ------------------------------------------------------------ the state after refused Initialize calls (D522)
+
+/// Initialize 200 ms on the existing client `c`, then its latency, the two
+/// services and Reset: "<b>-<what> <hr>".
+static void after_init(const char *b, IAudioClient *c, const WAVEFORMATEX *mix) {
+    hrl(J(b, "init"), M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0));
+    REFERENCE_TIME lat = -1;
+    hrl(J(b, "latency"), M(c, GetStreamLatency, &lat));
+    IUnknown *u = 0;
+    hrl(J(b, "simplevol"), M(c, GetService, &g_iid_simplevol, (void **)&u));
+    urel(u);
+    u = 0;
+    hrl(J(b, "clockadj"), M(c, GetService, &g_iid_clockadj, (void **)&u));
+    urel(u);
+    hrl(J(b, "reset"), M(c, Reset));
+}
+
+/// Refusal `k` on the client `c`: 0 an unknown stream flag, 1
+/// SRC_DEFAULT_QUALITY alone, 2 a negative duration, 3 a NULL format, 4
+/// 44100 Hz 16-bit without AUTOCONVERTPCM, 5 exclusive mode with the mix
+/// format (m9_wasapi's six); "<b> <hr>".
+static void refuse(const char *b, unsigned k, IAudioClient *c, const WAVEFORMATEX *mix) {
+    static WAVEFORMATEXTENSIBLE x;
+    mkfmt(&x, 0, 0, 2, 44100, 16, 16, 0);
+    HRESULT h;
+    switch (k) {
+    case 0:
+        h = M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0x1, 0, 0, mix, 0);
+        break;
+    case 1:
+        h = M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_SRC_DEFAULT_QUALITY, 0, 0, mix, 0);
+        break;
+    case 2:
+        h = M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, -1, 0, mix, 0);
+        break;
+    case 3:
+        h = M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 0, 0, 0, 0);
+        break;
+    case 4:
+        h = M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, &x.Format, 0);
+        break;
+    default:
+        h = M(c, Initialize, AUDCLNT_SHAREMODE_EXCLUSIVE, 0, 0, 0, mix, 0);
+        break;
+    }
+    hrl(b, h);
+}
+
+static void family_refused_state(void) {
+    com_begin();
+    if (!render_) {
+        obs_s("refused-state", "", "skipped no-default-render");
+        com_end();
+        return;
+    }
+    // m9_wasapi's order is exclusive mode first; alone, it runs last here.
+    static const char *const kinds[] = {"badflag", "srconly", "negative", "nullformat", "unsupported", "exclusive",
+                                        "all"};
+    for (unsigned k = 0; k < N(kinds); k++) {
+        const char *b = J("refused", kinds[k]);
+        char base[48];
+        unsigned n = 0;
+        for (; b[n] && n + 1 < sizeof base; n++)
+            base[n] = b[n];
+        base[n] = 0;
+        IAudioClient *c = mkclient(render_, 0);
+        WAVEFORMATEX *mix = 0;
+        if (!c || M(c, GetMixFormat, &mix) != S_OK || !mix) {
+            obs_s(base, "", "no-client");
+            urel(c);
+            continue;
+        }
+        if (k == 6) {
+            // As m9_wasapi did: exclusive mode first, then the other five.
+            refuse(J(base, "0"), 5, c, mix);
+            for (unsigned i = 0; i < 5; i++)
+                refuse(J(base, num(i + 1)), i, c, mix);
+        } else {
+            refuse(base, k, c, mix);
+        }
+        after_init(J(base, "self"), c, mix);
+        M(c, Release);
+        IAudioClient *d = mkclient(render_, 0);
+        if (d) {
+            after_init(J(base, "next"), d, mix);
+            M(d, Release);
+        }
+        Sleep(1000);
+        IAudioClient *e = mkclient(render_, 0);
+        if (e) {
+            after_init(J(base, "later"), e, mix);
+            M(e, Release);
+        }
+        CoTaskMemFree(mix);
+        Sleep(1000);
+    }
+    com_end();
+}
+
 // ------------------------------------------------------------ notify
 
 typedef struct {
@@ -2123,7 +2233,8 @@ void entry(void) {
         fam("initialize", family_initialize) && fam("render", family_render) && fam("clock", family_clock) &&
         fam("capture", family_capture) && fam("sessions", family_sessions) &&
         fam("sessions2", family_sessions2) && fam("notify", family_notify) &&
-        fam("activate-async", family_activate_async) && fam("loopback-state", family_loopback_state))
+        fam("activate-async", family_activate_async) && fam("loopback-state", family_loopback_state) &&
+        fam("refused-state", family_refused_state))
         out("observe done\n");
     ExitProcess(0);
 }

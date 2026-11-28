@@ -3894,32 +3894,40 @@ absent`, `winmm: the waveOut worker thread could not start`, `winmm: COM or
 mmdevapi is not available to waveOut`, `winmm: 64 waveOut streams are
 open`, `winmm: more render endpoints than waveOut keeps`.
 
-**PlaySound and sndPlaySound** (D518, D520; native runs r1 to r5, `ps-*`). A
-NULL name stops the process's asynchronous sound and waits until it
-stopped (TRUE); a synchronous sound on another thread plays on. The
+**PlaySound and sndPlaySound** (D518, D520, D523; native runs r1 to r6,
+`ps-*`). A NULL name stops the process's asynchronous sound and waits until
+it stopped (TRUE); a synchronous sound on another thread is not stopped and
+is waited for (D523). The
 source is, in order: `SND_ALIAS_ID` (the eight `sndAlias` IDs; another
 value `ERROR_RESOURCE_NAME_NOT_FOUND`), `SND_RESOURCE` (`FindResourceW(hmod,
-name, "WAVE")`, its error), `SND_MEMORY` (the RIFF image, RIFF size plus 8
-bytes), `SND_ALIAS`, `SND_FILENAME`, or neither or both of these (the
+name, "WAVE")`, its error), `SND_MEMORY` (the RIFF image: its chunks walked up to
+the RIFF size plus 8 bytes, its `data` chunk read to its own size, D523), `SND_ALIAS`, `SND_FILENAME`, or neither or both of these (the
 alias, then a file). An alias is the default value (REG_SZ or
 REG_EXPAND_SZ, expanded) of `HKCU\AppEvents\Schemes\Apps\<app>\<alias>\.Current`,
 `<app>` `.Default` or, with `SND_APPLICATION`, the executable's name
 without its extension; a file is found with `SearchPathW`, `.wav` added
 to a name without an extension. A name of 256 characters or more fails
-with the last error untouched. Not found is `ERROR_PATH_NOT_FOUND` when
-the last sound the process started came from memory and no
-`PlaySound(NULL)` came since, else `ERROR_FILE_NOT_FOUND` (D520); an
-asynchronous call answers TRUE with that error; without `SND_NODEFAULT`
+with the last error untouched. A synchronous call whose name is not found
+leaves `ERROR_PATH_NOT_FOUND` when the last sound the process started came
+from memory and neither `PlaySound(NULL)` nor a refused memory image came
+since, else `ERROR_FILE_NOT_FOUND` (D520, D523); an asynchronous one
+answers TRUE with `ERROR_FILE_NOT_FOUND`, while an unknown alias ID or
+resource answers FALSE either way (D523); without `SND_NODEFAULT`
 the alias `.Default` is tried, and minwine seeds no scheme. The parser
 takes the first `fmt ` chunk and the first `data` chunk after it, skips the
 others, refuses truncated chunks (in memory a `data` chunk past the RIFF
-size is clipped to it) and any format `waveOutOpen` on `WAVE_MAPPER`
-refuses (FALSE, last error untouched; compressed and beyond-the-service
-formats logged). One sound at a time per process: a sound found stops the
-playing one and waits, a sound not found leaves it; `SND_NOSTOP` answers
-FALSE while one plays. A synchronous sound plays on
-its caller, an asynchronous one (a copy of its data) on a thread winmm
-starts for it (the DLL pinned); each is one `WAVE_MAPPER` stream with
+size keeps its own size; its bytes are read on the caller's thread, so an
+unreadable page raises the access violation in the call, D523) and any
+format `waveOutOpen` on `WAVE_MAPPER` refuses (FALSE, last error
+untouched; compressed and beyond-the-service formats logged). One sound at
+a time per process: a sound found stops the playing asynchronous one and
+waits, or waits for a synchronous one on another thread without stopping
+it; a sound not found leaves the playing one; a refused memory image stops
+it as a NULL name does (D523); `SND_NOSTOP` answers FALSE while one plays.
+A synchronous sound plays on its caller, an asynchronous one (a copy of its
+data, made on the caller's thread) on a thread winmm starts for it (the
+DLL pinned); beside a synchronous sound on another thread the asynchronous
+call returns at once and its thread waits for that sound to end (D523); each is one `WAVE_MAPPER` stream with
 `CALLBACK_EVENT` and one header (`WHDR_BEGINLOOP | WHDR_ENDLOOP`, `dwLoops`
 0xFFFFFFFF for `SND_LOOP | SND_ASYNC`), reset when stopped. Without a wave
 device a synchronous call answers FALSE and an asynchronous one TRUE.

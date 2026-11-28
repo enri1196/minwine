@@ -21,14 +21,21 @@
 # run passed): GetDisplayName(NULL) and GetIconPath(NULL) are E_POINTER, an
 # event for every SetMasterVolume (an unchanged level too) and a context
 # pointer for a NULL one; one grouping parameter per session, and a session
-# stays inactive after its last stream. The case claims no native-windows
-# profile until a run of this version is filed.
+# stays inactive after its last stream.
+# r6 (run 46200099519, built from 6fd6c77) is this version's own native run:
+# `m9 wasapi session: pass`, exit 0, no differs line, `tone` skipped
+# natively, a NULL context passed as GUID_NULL (D522 item 1;
+# docs/m9-evidence/task32-wasapi-r6-windows/m9_wasapi_session/). The source
+# and k32.h are unchanged since 6fd6c77, so the run is the case's
+# windows-evidence; the replay skips the stderr-has and stderr-lacks lines,
+# which check minwine's log only (D521).
 exe = m9_wasapi_session.exe
 since = M9
 oracle = no
 timeout-seconds = 60
-profiles = audio-loopback
-release-profiles = audio-loopback
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task32-wasapi-r6-windows/m9_wasapi_session
 audio-record-ms = 5000
 audio-tone = left 660 0.5 500 0..2000
 audio-tone = right 990 0.25 500 500..3500

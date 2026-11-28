@@ -23,8 +23,15 @@
 # docs/m9-evidence/task32-wasapi-r5-windows/m9_wasapi/, exit 6): Reset is
 # S_OK on a fresh stream and again; natively the loopback flag is observed
 # last (r5's other four differs lines came from a client of the device a
-# loopback stream had touched). No native run of this version is filed, so
-# the case claims no native-windows profile.
+# loopback stream had touched).
+# Since D522 (Task 32 slice 11, native run r6 46200099519:
+# docs/m9-evidence/task32-wasapi-r6-windows/m9_wasapi/, exit 4): r6 refuted
+# that reading; the four lines came from the checked client itself, on which
+# six Initialize calls had been refused first. The refusals now run last on
+# a client of their own, whose later answers are checked under minwine and
+# observed natively. r6 ran the version before D522 and failed, so the case
+# claims no native-windows profile until a passing run of this version is
+# filed.
 exe = m9_wasapi.exe
 since = M9
 oracle = no

@@ -18,9 +18,17 @@
 # task33-winmm-r5-windows/m9_playsound/, exit 6): the values r5 observed
 # are checks where minwine agrees, the not-found code follows the last
 # sound (3 after one from memory), a sound not found and PlaySound(NULL)
-# leave a synchronous sound playing elsewhere. r5 ran the version before
-# D520 and failed, so the case claims no native-windows profile until a
-# passing run of this version is filed.
+# leave a synchronous sound playing elsewhere.
+# Since D523 (Task 33 slice 7, native run r6 46200099519:
+# docs/m9-evidence/task33-winmm-probe-r6-windows/ and
+# task33-winmm-r6-windows/m9_playsound/, exit 1): PlaySound(NULL) waits for
+# a synchronous sound on another thread; a new asynchronous sound returns at
+# once beside it (minwine queues it: a [minwine] line); a refused memory
+# image stops the playing sound; an asynchronous name not found is TRUE
+# with 2, an asynchronous unknown alias ID FALSE with 1814; a LIST before
+# fmt is skipped. r6 ran the version before D523 and failed, so the case
+# claims no native-windows profile until a passing run of this version is
+# filed.
 exe = m9_playsound.exe
 since = M9
 oracle = no

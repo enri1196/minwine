@@ -77,15 +77,15 @@ fn events() -> bool {
     })
 }
 
-/// `PlaySound(NULL)`: ask the playing sound to stop and wait until it ended
-/// (D518 item 5); a synchronous sound playing on another thread is left to
-/// play (D520).
+/// `PlaySound(NULL)` and a refused memory image (D523): ask the playing
+/// sound to stop and wait until it ended (D518 item 5); a synchronous sound
+/// playing on another thread is not asked, and is waited for (D520, D523).
 fn stop_and_wait() {
     loop {
         let mut seen = ENDED.load(Ordering::Acquire);
         let playing = with(|st| {
             let p = st.slot.stop();
-            if p && st.stop_event != 0 {
+            if st.slot.asked() && st.stop_event != 0 {
                 k::SetEvent(st.stop_event);
             }
             p
@@ -106,7 +106,8 @@ fn finish(generation: u32) {
 
 /// Claim the slot (D518 item 5) for a sound played on the caller's thread
 /// (`synchronous`) or not, from memory (`memory`) or not: `None` when
-/// `nostop` finds a sound playing.
+/// `nostop` finds a sound playing. A playing asynchronous sound is asked to
+/// stop; a synchronous one on another thread is waited for (D523).
 fn claim(nostop: bool, synchronous: bool, memory: bool) -> Option<u32> {
     loop {
         let mut seen = ENDED.load(Ordering::Acquire);
@@ -114,7 +115,9 @@ fn claim(nostop: bool, synchronous: bool, memory: bool) -> Option<u32> {
             let r = st.slot.admit(nostop, synchronous, memory);
             match r {
                 Admit::Wait => {
-                    k::SetEvent(st.stop_event);
+                    if st.slot.asked() {
+                        k::SetEvent(st.stop_event);
+                    }
                 }
                 Admit::Claimed(_) => {
                     k::ResetEvent(st.stop_event);
@@ -173,21 +176,57 @@ fn play(data: u64, len: u32, fmt: &Format, looped: bool) -> bool {
     true
 }
 
-/// An asynchronous sound: its copy, its format, its generation.
+/// Read one byte of every page of the `len` bytes at `data` on the caller's
+/// thread: a `data` chunk that names memory the process cannot read raises
+/// the access violation here, in the call, as on Windows (D523: native run
+/// r6 `family-exception-playsound 0xc0000005`), not in waveOut's worker.
+fn touch(data: u64, len: u32) {
+    let len = u64::from(len);
+    let mut off = 0u64;
+    while off < len {
+        let _ = ptr::read_u8(data + off);
+        off += 4096;
+    }
+    if len > 0 {
+        let _ = ptr::read_u8(data + len - 1);
+    }
+}
+
+/// An asynchronous sound: its copy, its format, its generation; or, queued
+/// behind a synchronous sound on another thread (D523), no generation yet
+/// and the stop count it was queued at.
 struct Job {
     block: u64,
     len: u32,
     format: Format,
     looped: bool,
-    generation: u32,
+    generation: Option<u32>,
+    memory: bool,
+    stops: u32,
 }
 
 extern "system" fn async_thread(job: u64) -> u32 {
     let j = ptr::obj::<Job>(job);
-    let (block, len, format, looped, generation) = (j.block, j.len, j.format, j.looped, j.generation);
+    let (block, len, format, looped, queued, memory, stops) =
+        (j.block, j.len, j.format, j.looped, j.generation, j.memory, j.stops);
     base::free(job);
-    play(block, len, &format, looped);
-    finish(generation);
+    // Queued: wait for the synchronous sound to end, unless a stop came
+    // since the call returned (D523).
+    let generation = match queued {
+        Some(g) => Some(g),
+        None => claim(false, false, memory).and_then(|g| {
+            if with(|st| st.slot.stops()) == stops {
+                Some(g)
+            } else {
+                finish(g);
+                None
+            }
+        }),
+    };
+    if let Some(g) = generation {
+        play(block, len, &format, looped);
+        finish(g);
+    }
     base::free(block);
     0
 }
@@ -457,15 +496,28 @@ pub fn play_sound(name: u64, module: u64, flags: u32, ansi: bool) -> u32 {
     // 0 3`, then `-nostop 0 0`); the claim below stops it.
     let found = match find(src, name, module, &plan, ansi) {
         Ok(f) => f,
-        Err(Miss::Bad) => return fail(None),
+        Err(Miss::Bad) => {
+            // A refused memory image stops the playing sound, as
+            // PlaySound(NULL) does (D523: native run r6
+            // `ps-r6-junk-while-async 0 0`, then `-nostop 1 0`).
+            if src == Source::Memory {
+                stop_and_wait();
+            }
+            return fail(None);
+        }
         Err(Miss::Code(code)) => {
-            // Not found: 2, or 3 after a sound from memory (D520).
-            let code = if code == s::ERROR_FILE_NOT_FOUND { with(|st| st.slot.not_found()) } else { code };
+            // A name not found: 2, or for a synchronous call 3 after a sound
+            // from memory (D520, D523).
+            let name_missing = code == s::ERROR_FILE_NOT_FOUND;
+            let code = if name_missing { with(|st| st.slot.not_found(plan.asynchronous)) } else { code };
             match (!plan.nodefault).then(default_sound).flatten() {
                 Some(f) => f,
-                // An asynchronous call answers TRUE with the error set
-                // (D520: r5 `ps-alias-missing-async-nodefault 1 2`).
-                None if plan.asynchronous => {
+                // An asynchronous call whose name is not found answers TRUE
+                // with the error set (D520: r5
+                // `ps-alias-missing-async-nodefault 1 2`); an unknown alias
+                // ID or resource answers FALSE (D523: r6
+                // `ps-r6-unknown-id-async 0 1814`).
+                None if plan.asynchronous && name_missing => {
                     ptr::set_last_error(code);
                     return 1;
                 }
@@ -481,33 +533,50 @@ pub fn play_sound(name: u64, module: u64, flags: u32, ansi: bool) -> u32 {
             &[b"restriction winmm-playsound-system absent: PlaySound played an SND_SYSTEM sound in the process's own session (no system-sounds session, D489, D518)"],
         );
     }
-    let Some(generation) = claim(plan.nostop, !plan.asynchronous, memory) else {
-        base::free(found.owned);
-        return fail(None);
-    };
     let data = found.image + u64::from(found.wave.data);
     let len = found.wave.len;
     let format = found.wave.format;
     if !plan.asynchronous {
+        // The data are read before the slot is claimed: a fault leaves the
+        // slot as it was (D523).
+        touch(data, len);
+        let Some(generation) = claim(plan.nostop, true, memory) else {
+            base::free(found.owned);
+            return fail(None);
+        };
         let played = play(data, len, &format, false);
         finish(generation);
         base::free(found.owned);
         ptr::set_last_error(entry_error);
         return u32::from(played);
     }
-    // Asynchronous: a copy of the data, played on a thread of its own.
+    // Asynchronous: a copy of the data (made on the caller's thread, before
+    // the claim, D523), played on a thread of its own.
     let block = base::alloc(u64::from(len).max(1));
     let job = base::alloc(core::mem::size_of::<Job>() as u64);
     if block == 0 || job == 0 {
         base::free(block);
         base::free(job);
         base::free(found.owned);
-        finish(generation);
         return fail(Some(ERROR_NOT_ENOUGH_MEMORY));
     }
     ptr::copy(block, data, u64::from(len));
     base::free(found.owned);
-    ptr::init(job, Job { block, len, format, looped: plan.looped, generation });
+    // Beside a synchronous sound on another thread the call returns at once
+    // and the sound's own thread waits for the slot (D523: native run r6
+    // `ps-sync-then-async 1 0 0.1`, `-thread 1 2059.6`).
+    let (queued, stops) = with(|st| (st.slot.synchronous_playing(), st.slot.stops()));
+    let generation = if queued {
+        None
+    } else {
+        let Some(g) = claim(plan.nostop, false, memory) else {
+            base::free(block);
+            base::free(job);
+            return fail(None);
+        };
+        Some(g)
+    };
+    ptr::init(job, Job { block, len, format, looped: plan.looped, generation, memory, stops });
     if !PINNED.swap(true, Ordering::AcqRel) {
         let mut module = 0u64;
         k::GetModuleHandleExW(PIN_FROM_ADDRESS, f!(async_thread), ptr::addr_of(&mut module));
@@ -517,7 +586,9 @@ pub fn play_sound(name: u64, module: u64, flags: u32, ansi: bool) -> u32 {
         base::once(8192, &[b"winmm: PlaySound could not start its thread; the sound was not played (D518)"]);
         base::free(block);
         base::free(job);
-        finish(generation);
+        if let Some(g) = generation {
+            finish(g);
+        }
         return fail(Some(ERROR_NOT_ENOUGH_MEMORY));
     }
     k::CloseHandle(thread);
