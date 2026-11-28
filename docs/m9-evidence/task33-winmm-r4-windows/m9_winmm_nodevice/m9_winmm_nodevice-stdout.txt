@@ -1,0 +1,7 @@
+observe native yes
+observe midi devices 1: device 0, mapper and NULL-handle checks skipped
+midi: ok
+observe wave devices 2: device 0, mapper and NULL-handle checks skipped
+wave: ok
+text: ok
+m9 winmm nodevice: pass

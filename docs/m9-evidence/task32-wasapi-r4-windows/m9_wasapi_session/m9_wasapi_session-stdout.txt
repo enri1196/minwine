@@ -1,0 +1,15 @@
+observe native yes
+differs objects GUID_NULL got 0x0 want 0x1
+differs objects GetMasterVolume(NULL) got 0x800706f4 want 0x80004003
+differs objects SetAllVolumes(NULL) got 0x800706f4 want 0x80004003
+differs objects SetDisplayName(NULL) got 0x800706f4 want 0x80004003
+differs objects GetState(NULL) got 0x800706f4 want 0x80004003
+differs objects an empty session is expired (D489 item 2) got 0x0 want 0x2
+differs objects GetSessionEnumerator is left out (D489 item 8) got 0x0 want 0x80004001
+differs objects NULL for it got 0x0 want 0x1
+differs events no event when nothing changed got 0x6 want 0x3
+differs events a NULL context stays NULL got 0x0 want 0x1
+tone: ok
+FAIL objects GUID_NULL got 0x0 want 0x1
+FAIL events no event when nothing changed got 0x6 want 0x3
+m9 wasapi session: fail

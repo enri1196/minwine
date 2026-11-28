@@ -1,0 +1,25 @@
+observe native yes
+differs format a bad mode got 0x88890008 want 0x80070057
+differs initialize exclusive mode (D483) got 0x88890008 want 0x8889000e
+differs initialize the loopback flag (D477) got 0x0 want 0x80070057
+differs initialize a failed Initialize leaves it uninitialised got 0x0 want 0x88890001
+differs initialize Initialize 200 ms got 0x88890002 want 0x0
+differs initialize at least the 200 ms asked got 0x0 want 0x1
+differs initialize GetStreamLatency got 0x88890004 want 0x0
+differs initialize a positive latency got 0x0 want 0x1
+differs initialize a fresh stream is already reset got 0x0 want 0x1
+differs buffer a capture client on a render endpoint got 0x0 want 0x88890003
+differs buffer NULL after a refusal got 0x0 want 0x1
+differs buffer ISimpleAudioVolume (D489) got 0x88890001 want 0x0
+differs buffer a session volume got 0x0 want 0x1
+differs buffer IAudioRenderClient got 0x88890003 want 0x0
+differs tone GetDevicePosition before Start got 0x0 want 0x8890003
+differs convert GetDevicePosition before Start got 0x0 want 0x8890003
+activate: ok
+FAIL format a bad mode got 0x88890008 want 0x80070057
+FAIL initialize exclusive mode (D483) got 0x88890008 want 0x8889000e
+FAIL buffer a capture client on a render endpoint got 0x0 want 0x88890003
+FAIL tone GetDevicePosition before Start got 0x0 want 0x8890003
+FAIL convert GetDevicePosition before Start got 0x0 want 0x8890003
+release: ok
+m9 wasapi: fail

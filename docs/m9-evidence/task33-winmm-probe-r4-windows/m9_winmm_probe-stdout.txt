@@ -1,0 +1,1249 @@
+observe loaded-before-combase no
+observe loaded-before-ole32 no
+observe loaded-before-mmdevapi no
+observe loaded-before-audioses no
+observe loaded-before-user32 no
+observe loaded-before-msacm32 no
+observe loaded-before-wdmaud no
+observe loaded-before-midimap no
+observe loaded-before-winmmbase no
+observe loaded-before-avrt no
+observe load-winmm 0
+observe loaded-at-load-combase no
+observe loaded-at-load-ole32 no
+observe loaded-at-load-mmdevapi no
+observe loaded-at-load-audioses no
+observe loaded-at-load-user32 no
+observe loaded-at-load-msacm32 no
+observe loaded-at-load-wdmaud no
+observe loaded-at-load-midimap no
+observe loaded-at-load-winmmbase no
+observe loaded-at-load-avrt no
+observe begin-dlls 
+observe exports-winmm 2 181 180 WINMM.dll
+observe export-winmm 2 -
+observe export-winmm 3 mciExecute
+observe export-winmm 4 CloseDriver
+observe export-winmm 5 DefDriverProc
+observe export-winmm 6 DriverCallback
+observe export-winmm 7 DrvGetModuleHandle
+observe export-winmm 8 GetDriverModuleHandle
+observe export-winmm 9 OpenDriver
+observe export-winmm 10 PlaySound
+observe export-winmm 11 PlaySoundA
+observe export-winmm 12 PlaySoundW
+observe export-winmm 13 SendDriverMessage
+observe export-winmm 14 WOWAppExit
+observe export-winmm 15 auxGetDevCapsA
+observe export-winmm 16 auxGetDevCapsW
+observe export-winmm 17 auxGetNumDevs
+observe export-winmm 18 auxGetVolume
+observe export-winmm 19 auxOutMessage
+observe export-winmm 20 auxSetVolume
+observe export-winmm 21 joyConfigChanged
+observe export-winmm 22 joyGetDevCapsA
+observe export-winmm 23 joyGetDevCapsW
+observe export-winmm 24 joyGetNumDevs
+observe export-winmm 25 joyGetPos
+observe export-winmm 26 joyGetPosEx
+observe export-winmm 27 joyGetThreshold
+observe export-winmm 28 joyReleaseCapture
+observe export-winmm 29 joySetCapture
+observe export-winmm 30 joySetThreshold
+observe export-winmm 31 mciDriverNotify
+observe export-winmm 32 mciDriverYield
+observe export-winmm 33 mciFreeCommandResource
+observe export-winmm 34 mciGetCreatorTask
+observe export-winmm 35 mciGetDeviceIDA
+observe export-winmm 36 mciGetDeviceIDFromElementIDA
+observe export-winmm 37 mciGetDeviceIDFromElementIDW
+observe export-winmm 38 mciGetDeviceIDW
+observe export-winmm 39 mciGetDriverData
+observe export-winmm 40 mciGetErrorStringA
+observe export-winmm 41 mciGetErrorStringW
+observe export-winmm 42 mciGetYieldProc
+observe export-winmm 43 mciLoadCommandResource
+observe export-winmm 44 mciSendCommandA
+observe export-winmm 45 mciSendCommandW
+observe export-winmm 46 mciSendStringA
+observe export-winmm 47 mciSendStringW
+observe export-winmm 48 mciSetDriverData
+observe export-winmm 49 mciSetYieldProc
+observe export-winmm 50 midiConnect
+observe export-winmm 51 midiDisconnect
+observe export-winmm 52 midiInAddBuffer
+observe export-winmm 53 midiInClose
+observe export-winmm 54 midiInGetDevCapsA
+observe export-winmm 55 midiInGetDevCapsW
+observe export-winmm 56 midiInGetErrorTextA
+observe export-winmm 57 midiInGetErrorTextW
+observe export-winmm 58 midiInGetID
+observe export-winmm 59 midiInGetNumDevs
+observe export-winmm 60 midiInMessage
+observe export-winmm 61 midiInOpen
+observe export-winmm 62 midiInPrepareHeader
+observe export-winmm 63 midiInReset
+observe export-winmm 64 midiInStart
+observe export-winmm 65 midiInStop
+observe export-winmm 66 midiInUnprepareHeader
+observe export-winmm 67 midiOutCacheDrumPatches
+observe export-winmm 68 midiOutCachePatches
+observe export-winmm 69 midiOutClose
+observe export-winmm 70 midiOutGetDevCapsA
+observe export-winmm 71 midiOutGetDevCapsW
+observe export-winmm 72 midiOutGetErrorTextA
+observe export-winmm 73 midiOutGetErrorTextW
+observe export-winmm 74 midiOutGetID
+observe export-winmm 75 midiOutGetNumDevs
+observe export-winmm 76 midiOutGetVolume
+observe export-winmm 77 midiOutLongMsg
+observe export-winmm 78 midiOutMessage
+observe export-winmm 79 midiOutOpen
+observe export-winmm 80 midiOutPrepareHeader
+observe export-winmm 81 midiOutReset
+observe export-winmm 82 midiOutSetVolume
+observe export-winmm 83 midiOutShortMsg
+observe export-winmm 84 midiOutUnprepareHeader
+observe export-winmm 85 midiStreamClose
+observe export-winmm 86 midiStreamOpen
+observe export-winmm 87 midiStreamOut
+observe export-winmm 88 midiStreamPause
+observe export-winmm 89 midiStreamPosition
+observe export-winmm 90 midiStreamProperty
+observe export-winmm 91 midiStreamRestart
+observe export-winmm 92 midiStreamStop
+observe export-winmm 93 mixerClose
+observe export-winmm 94 mixerGetControlDetailsA
+observe export-winmm 95 mixerGetControlDetailsW
+observe export-winmm 96 mixerGetDevCapsA
+observe export-winmm 97 mixerGetDevCapsW
+observe export-winmm 98 mixerGetID
+observe export-winmm 99 mixerGetLineControlsA
+observe export-winmm 100 mixerGetLineControlsW
+observe export-winmm 101 mixerGetLineInfoA
+observe export-winmm 102 mixerGetLineInfoW
+observe export-winmm 103 mixerGetNumDevs
+observe export-winmm 104 mixerMessage
+observe export-winmm 105 mixerOpen
+observe export-winmm 106 mixerSetControlDetails
+observe export-winmm 107 mmDrvInstall
+observe export-winmm 108 mmGetCurrentTask
+observe export-winmm 109 mmTaskBlock
+observe export-winmm 110 mmTaskCreate
+observe export-winmm 111 mmTaskSignal
+observe export-winmm 112 mmTaskYield
+observe export-winmm 113 mmioAdvance
+observe export-winmm 114 mmioAscend
+observe export-winmm 115 mmioClose
+observe export-winmm 116 mmioCreateChunk
+observe export-winmm 117 mmioDescend
+observe export-winmm 118 mmioFlush
+observe export-winmm 119 mmioGetInfo
+observe export-winmm 120 mmioInstallIOProcA
+observe export-winmm 121 mmioInstallIOProcW
+observe export-winmm 122 mmioOpenA
+observe export-winmm 123 mmioOpenW
+observe export-winmm 124 mmioRead
+observe export-winmm 125 mmioRenameA
+observe export-winmm 126 mmioRenameW
+observe export-winmm 127 mmioSeek
+observe export-winmm 128 mmioSendMessage
+observe export-winmm 129 mmioSetBuffer
+observe export-winmm 130 mmioSetInfo
+observe export-winmm 131 mmioStringToFOURCCA
+observe export-winmm 132 mmioStringToFOURCCW
+observe export-winmm 133 mmioWrite
+observe export-winmm 134 mmsystemGetVersion
+observe export-winmm 135 sndPlaySoundA
+observe export-winmm 136 sndPlaySoundW
+observe export-winmm 137 timeBeginPeriod
+observe export-winmm 138 timeEndPeriod
+observe export-winmm 139 timeGetDevCaps
+observe export-winmm 140 timeGetSystemTime
+observe export-winmm 141 timeGetTime
+observe export-winmm 142 timeKillEvent
+observe export-winmm 143 timeSetEvent
+observe export-winmm 144 waveInAddBuffer
+observe export-winmm 145 waveInClose
+observe export-winmm 146 waveInGetDevCapsA
+observe export-winmm 147 waveInGetDevCapsW
+observe export-winmm 148 waveInGetErrorTextA
+observe export-winmm 149 waveInGetErrorTextW
+observe export-winmm 150 waveInGetID
+observe export-winmm 151 waveInGetNumDevs
+observe export-winmm 152 waveInGetPosition
+observe export-winmm 153 waveInMessage
+observe export-winmm 154 waveInOpen
+observe export-winmm 155 waveInPrepareHeader
+observe export-winmm 156 waveInReset
+observe export-winmm 157 waveInStart
+observe export-winmm 158 waveInStop
+observe export-winmm 159 waveInUnprepareHeader
+observe export-winmm 160 waveOutBreakLoop
+observe export-winmm 161 waveOutClose
+observe export-winmm 162 waveOutGetDevCapsA
+observe export-winmm 163 waveOutGetDevCapsW
+observe export-winmm 164 waveOutGetErrorTextA
+observe export-winmm 165 waveOutGetErrorTextW
+observe export-winmm 166 waveOutGetID
+observe export-winmm 167 waveOutGetNumDevs
+observe export-winmm 168 waveOutGetPitch
+observe export-winmm 169 waveOutGetPlaybackRate
+observe export-winmm 170 waveOutGetPosition
+observe export-winmm 171 waveOutGetVolume
+observe export-winmm 172 waveOutMessage
+observe export-winmm 173 waveOutOpen
+observe export-winmm 174 waveOutPause
+observe export-winmm 175 waveOutPrepareHeader
+observe export-winmm 176 waveOutReset
+observe export-winmm 177 waveOutRestart
+observe export-winmm 178 waveOutSetPitch
+observe export-winmm 179 waveOutSetPlaybackRate
+observe export-winmm 180 waveOutSetVolume
+observe export-winmm 181 waveOutUnprepareHeader
+observe export-winmm 182 waveOutWrite
+observe has-export-waveOutBreakLoop yes
+observe has-export-waveOutClose yes
+observe has-export-waveOutGetDevCapsA yes
+observe has-export-waveOutGetDevCapsW yes
+observe has-export-waveOutGetErrorTextA yes
+observe has-export-waveOutGetErrorTextW yes
+observe has-export-waveOutGetID yes
+observe has-export-waveOutGetNumDevs yes
+observe has-export-waveOutGetPitch yes
+observe has-export-waveOutGetPlaybackRate yes
+observe has-export-waveOutGetPosition yes
+observe has-export-waveOutGetVolume yes
+observe has-export-waveOutMessage yes
+observe has-export-waveOutOpen yes
+observe has-export-waveOutPause yes
+observe has-export-waveOutPrepareHeader yes
+observe has-export-waveOutReset yes
+observe has-export-waveOutRestart yes
+observe has-export-waveOutSetPitch yes
+observe has-export-waveOutSetPlaybackRate yes
+observe has-export-waveOutSetVolume yes
+observe has-export-waveOutUnprepareHeader yes
+observe has-export-waveOutWrite yes
+observe has-export-timeBeginPeriod yes
+observe has-export-timeEndPeriod yes
+observe has-export-timeGetDevCaps yes
+observe has-export-timeGetSystemTime yes
+observe has-export-timeGetTime yes
+observe has-export-timeSetEvent yes
+observe has-export-timeKillEvent yes
+observe has-export-PlaySound yes
+observe has-export-PlaySoundA yes
+observe has-export-PlaySoundW yes
+observe has-export-sndPlaySoundA yes
+observe has-export-sndPlaySoundW yes
+observe has-export-mmsystemGetVersion yes
+observe has-export-midiOutClose yes
+observe has-export-midiOutGetDevCapsA yes
+observe has-export-midiOutGetDevCapsW yes
+observe has-export-midiOutGetErrorTextW yes
+observe has-export-midiOutGetNumDevs yes
+observe has-export-midiOutLongMsg yes
+observe has-export-midiOutOpen yes
+observe has-export-midiOutPrepareHeader yes
+observe has-export-midiOutReset yes
+observe has-export-midiOutSetVolume yes
+observe has-export-midiOutShortMsg yes
+observe has-export-midiOutUnprepareHeader yes
+observe has-export-midiStreamClose yes
+observe has-export-midiStreamOpen yes
+observe has-export-midiStreamOut yes
+observe has-export-midiStreamPause yes
+observe has-export-midiStreamProperty yes
+observe has-export-midiStreamRestart yes
+observe has-export-midiStreamStop yes
+observe mmsystem-version 0x30a
+observe begin-time-caps 
+observe timecaps-8 0 1 1000000
+observe timecaps-0 97 untouched
+observe timecaps-4 97 untouched
+observe timecaps-7 97 untouched
+observe timecaps-12 0 1 1000000
+observe timecaps-16 0 1 1000000
+observe timecaps-null 97
+observe systime-12-4 0 type=1 within-timeGetTime
+observe systime-12-1 0 type=1 within-timeGetTime
+observe systime-12-2 0 type=1 within-timeGetTime
+observe systime-12-8 0 type=1 within-timeGetTime
+observe systime-0-4 129 type=4 untouched
+observe systime-4-4 129 type=4 untouched
+observe systime-8-4 129 type=4 untouched
+observe systime-16-4 0 type=1 within-timeGetTime
+observe systime-null 129
+observe begin-time-period 
+observe period-resolution-initial 0x0 156250 5000 156250
+observe period-begin-0 97
+observe period-end-0 97
+observe period-begin-1 0
+observe period-resolution-after-begin-1 0x0 156250 5000 10000
+observe period-end-1 0
+observe period-resolution-after-end-1 0x0 156250 5000 156250
+observe period-end-1-unmatched 97
+observe period-end-7-never 97
+observe period-begin-5-a 0
+observe period-begin-5-b 0
+observe period-end-5-a 0
+observe period-end-5-b 0
+observe period-end-5-c 97
+observe period-begin-2 0
+observe period-begin-10 0
+observe period-resolution-held-2-10 0x0 156250 5000 20000
+observe period-end-2 0
+observe period-resolution-held-10 0x0 156250 5000 100000
+observe period-end-10 0
+observe period-resolution-held-none 0x0 156250 5000 156250
+observe period-begin-max 0
+observe period-end-max 0
+observe period-begin-max+1 0
+observe period-end-max+1 0
+observe period-begin-ffffffff 0
+observe period-end-ffffffff 0
+observe period-end-max+1-never 0
+observe period-end-ffffffff-never 0
+observe period-begin-16 0
+observe period-resolution-held-16 0x0 156250 5000 156250
+observe period-end-16 0
+observe period-resolution-final 0x0 156250 5000 156250
+observe begin-time-clock 
+observe clock-qpc-freq 10000000
+observe clock-rel-start tgt-tick=4 tgt-qpc=-30 tgt-interrupt=-8 tgt-unbiased=-8
+observe clock-steps-tgt-noperiod 173 1 3
+observe clock-steps-tick-noperiod 20 15 16
+observe clock-sleep1-noperiod 13.3
+observe clock-begin-1 0
+observe clock-steps-tgt-period1 301 1 1
+observe clock-steps-tick-period1 20 15 16
+observe clock-sleep1-period1 2.0
+observe clock-rel-period1 tgt-tick=4 tgt-qpc=-28 tgt-interrupt=-8 tgt-unbiased=-8
+observe clock-end-1 0
+observe clock-tgt-backwards 0
+observe begin-midi 
+observe midi-numdevs 1
+observe midi-caps-w-0 0 mid=1 pid=27 tech=7 voices=32 notes=32 chmask=0xffff support=0x1 namelen=28
+observe midi-caps-a-0 0
+observe midi-caps-w-size0-0 0
+observe midi-caps-w-size4-0 0
+observe midi-caps-w-null-0 11
+observe midi-caps-w-numdevs 2
+observe midi-caps-a-numdevs 2
+observe midi-caps-w-size0-numdevs 0
+observe midi-caps-w-size4-numdevs 2
+observe midi-caps-w-null-numdevs 11
+observe midi-caps-w-mapper 0 mid=1 pid=1 tech=5 voices=0 notes=0 chmask=0xffff support=0x9 namelen=21
+observe midi-caps-a-mapper 0
+observe midi-caps-w-size0-mapper 0
+observe midi-caps-w-size4-mapper 0
+observe midi-caps-w-null-mapper 11
+observe midi-caps-w-size0-null 0
+observe midi-open-0 0 set
+observe midi-open-close-0 0
+observe midi-stream-open-0 0 set id-same
+observe midi-stream-open-id-0 same
+observe midi-stream-open-close-0 0
+observe midi-open-numdevs 2 null
+observe midi-stream-open-numdevs 2 null id-changed
+observe midi-stream-open-id-numdevs other
+observe midi-open-mapper 0 set
+observe midi-open-close-mapper 0
+observe midi-stream-open-mapper 0 set id-same
+observe midi-stream-open-id-mapper same
+observe midi-stream-open-close-mapper 0
+observe midi-open-null-handle 11
+observe midi-open-bad-window 11
+observe midi-open-bad-window-handle untouched
+observe midi-open-bad-flag 2
+observe midi-stream-open-cmidi0 11
+observe midi-stream-open-cmidi2 11
+observe midi-stream-open-null-id 11
+observe midi-setvolume-id-0 6
+observe midi-setvolume-id-numdevs 2
+observe midi-handle-null-short 5
+observe midi-handle-null-long 64
+observe midi-handle-null-prepare 5
+observe midi-handle-null-unprepare 5
+observe midi-handle-null-reset 5
+observe midi-handle-null-setvolume 6
+observe midi-handle-null-getvolume 6
+observe midi-handle-null-getid 5
+observe midi-handle-null-close 5
+observe midi-handle-null-stream-out 5
+observe midi-handle-null-stream-pause 5
+observe midi-handle-null-stream-restart 5
+observe midi-handle-null-stream-stop 5
+observe midi-handle-null-stream-property 5
+observe midi-handle-null-stream-position 5
+observe midi-handle-null-stream-close 5
+observe midi-handle-bogus-short 5
+observe midi-handle-bogus-long 64
+observe midi-handle-bogus-prepare 5
+observe midi-handle-bogus-unprepare 5
+observe midi-handle-bogus-reset 5
+observe midi-handle-bogus-setvolume 2
+observe midi-handle-bogus-getvolume 2
+observe midi-handle-bogus-getid 5
+observe midi-handle-bogus-close 5
+observe midi-handle-bogus-stream-out 5
+observe midi-handle-bogus-stream-pause 5
+observe midi-handle-bogus-stream-restart 5
+observe midi-handle-bogus-stream-stop 5
+observe midi-handle-bogus-stream-property 5
+observe midi-handle-bogus-stream-position 5
+observe midi-handle-bogus-stream-close 5
+observe begin-wave-nodevice 
+observe wave-numdevs 2
+observe loaded-after-numdevs-combase yes
+observe loaded-after-numdevs-ole32 no
+observe loaded-after-numdevs-mmdevapi yes
+observe loaded-after-numdevs-audioses yes
+observe loaded-after-numdevs-user32 yes
+observe loaded-after-numdevs-msacm32 yes
+observe loaded-after-numdevs-wdmaud yes
+observe loaded-after-numdevs-midimap yes
+observe loaded-after-numdevs-winmmbase yes
+observe loaded-after-numdevs-avrt yes
+observe wave-open-mapper 0 set
+observe wave-open-query-mapper 0
+observe wave-caps-mapper 0
+observe wave-open-0 0 set
+observe wave-open-query-0 0
+observe wave-caps-0 0
+observe wave-open-numdevs 2 null
+observe wave-open-query-numdevs 2
+observe wave-caps-numdevs 2
+observe wave-open-numdevs+1 2 null
+observe wave-open-query-numdevs+1 2
+observe wave-caps-numdevs+1 2
+observe wave-open-fffffffe 2 null
+observe wave-open-query-fffffffe 2
+observe wave-caps-fffffffe 2
+observe wave-open-null-format 11
+observe wave-open-null-handle 11
+observe wave-open-flag-0x20 0
+observe wave-open-flag-query-0x20 0
+observe wave-open-flag-0x40 0
+observe wave-open-flag-query-0x40 0
+observe wave-open-flag-0x8000 0
+observe wave-open-flag-query-0x8000 0
+observe wave-open-flag-0x60000 0
+observe wave-open-flag-query-0x60000 0
+observe wave-open-flag-0x70000 0
+observe wave-open-flag-query-0x70000 0
+observe wave-open-flag-0x80000000 0
+observe wave-open-flag-query-0x80000000 0
+observe wave-getvolume-id-mapper 0 0xffffffff
+observe wave-getvolume-id-0 0 0xffffffff
+observe wave-getid-null-handle 5
+observe wave-handle-null-prepare 5
+observe wave-handle-null-write 34
+observe wave-handle-null-unprepare 0
+observe wave-handle-null-reset 5
+observe wave-handle-null-pause 5
+observe wave-handle-null-restart 5
+observe wave-handle-null-breakloop 5
+observe wave-handle-null-position 5
+observe wave-handle-null-getpitch 5
+observe wave-handle-null-setpitch 5
+observe wave-handle-null-getrate 5
+observe wave-handle-null-setrate 5
+observe wave-handle-null-getvolume 0
+observe wave-handle-null-setvolume 0
+observe wave-handle-null-getid 5
+observe wave-handle-null-message 8
+observe wave-handle-null-close 5
+observe wave-handle-bogus-prepare 5
+observe wave-handle-bogus-write 34
+observe wave-handle-bogus-unprepare 0
+observe wave-handle-bogus-reset 5
+observe wave-handle-bogus-pause 5
+observe wave-handle-bogus-restart 5
+observe wave-handle-bogus-breakloop 5
+observe wave-handle-bogus-position 5
+observe wave-handle-bogus-getpitch 5
+observe wave-handle-bogus-setpitch 5
+observe wave-handle-bogus-getrate 5
+observe wave-handle-bogus-setrate 5
+observe wave-handle-bogus-getvolume 2
+observe wave-handle-bogus-setvolume 2
+observe wave-handle-bogus-getid 5
+observe wave-handle-bogus-message 2
+observe wave-handle-bogus-close 5
+observe begin-wave-devices 
+observe caps-w-mapper 0 mid=1 pid=2 ver=0x500 formats=0xfffff ch=2 res1=0 support=0xe namelen=22
+observe caps-a-mapper 0 same-as-w
+observe caps-w-0 0 mid=1 pid=100 ver=0xa00 formats=0xfffff ch=2 res1=0 support=0x2e namelen=31
+observe caps-a-0 0 same-as-w
+observe caps-w-1 0 mid=1 pid=100 ver=0xa00 formats=0xfffff ch=2 res1=0 support=0x2e namelen=31
+observe caps-a-1 0 same-as-w
+observe caps-w-numdevs 2
+observe caps-a-numdevs 2
+observe caps-w-size-0 0
+observe caps-w-size-4 0
+observe caps-w-size-83 0
+observe caps-w-size-132 0
+observe caps-w-null 11
+observe com-render-endpoints 2
+observe com-default-index-console 0
+observe com-default-index-multimedia 0
+observe com-default-index-communications 0
+observe msg-function-instance-size-dev-0 0 112
+observe msg-function-instance-dev-0 0 len=55 prefix=(empty) render-class=no endpoint-index=0
+observe msg-device-interface-size-dev-0 0 210
+observe msg-device-interface-dev-0 0 len=104 prefix=\u005c\u005c?\u005croot render-class=no endpoint-index=-1
+observe msg-mappable-dev-0 0
+observe msg-function-instance-size-dev-1 0 112
+observe msg-function-instance-dev-1 0 len=55 prefix=(empty) render-class=no endpoint-index=1
+observe msg-device-interface-size-dev-1 0 210
+observe msg-device-interface-dev-1 0 len=104 prefix=\u005c\u005c?\u005croot render-class=no endpoint-index=-1
+observe msg-mappable-dev-1 0
+observe msg-function-instance-size-mapper 0 2
+observe msg-function-instance-mapper 0 len=0 prefix=(empty) render-class=no endpoint-index=-1
+observe msg-device-interface-size-mapper 0 2
+observe msg-device-interface-mapper 0 len=0 prefix=(empty) render-class=no endpoint-index=-1
+observe msg-preferred-get-mapper 0 dev=0 flags=0x0
+observe msg-preferred-get-dev0 11
+observe msg-consolevoicecom-get-mapper 0 dev=0 flags=0x0
+observe msg-consolevoicecom-get-dev0 11
+observe msg-mappable-mapper 0
+observe msg-unknown-mapper 8
+observe msg-unknown-dev0 8
+observe msg-reserved-99-dev0 8
+observe msg-user-dev0 8
+observe loaded-after-devices-combase yes
+observe loaded-after-devices-ole32 yes
+observe loaded-after-devices-mmdevapi yes
+observe loaded-after-devices-audioses yes
+observe loaded-after-devices-user32 yes
+observe loaded-after-devices-msacm32 yes
+observe loaded-after-devices-wdmaud yes
+observe loaded-after-devices-midimap yes
+observe loaded-after-devices-winmmbase yes
+observe loaded-after-devices-avrt yes
+observe begin-wave-formats 
+observe fmt-mapper-query-pcm16-2-44100 0
+observe fmt-mapper-query-pcm8-1-22050 0
+observe fmt-mapper-query-pcm8-2-44100 0
+observe fmt-mapper-query-pcm16-1-8000 0
+observe fmt-mapper-query-pcm16-2-11025 0
+observe fmt-mapper-query-pcm16-2-22050 0
+observe fmt-mapper-query-pcm16-2-48000 0
+observe fmt-mapper-query-pcm16-2-88200 0
+observe fmt-mapper-query-pcm16-2-96000 0
+observe fmt-mapper-query-pcm16-2-192000 0
+observe fmt-mapper-query-pcm16-2-384000 0
+observe fmt-mapper-query-pcm16-2-768000 0
+observe fmt-mapper-query-pcm16-2-1000 0
+observe fmt-mapper-query-pcm16-2-999 0
+observe fmt-mapper-query-pcm16-2-100 0
+observe fmt-mapper-query-pcm16-2-0 32
+observe fmt-mapper-query-pcm24-2-48000 0
+observe fmt-mapper-query-pcm32-2-48000 0
+observe fmt-mapper-query-pcm12-2-48000 32
+observe fmt-mapper-query-pcm0-2-48000 32
+observe fmt-mapper-query-pcm64-2-48000 0
+observe fmt-mapper-query-pcm16-3-48000 32
+observe fmt-mapper-query-pcm16-4-48000 32
+observe fmt-mapper-query-pcm16-6-48000 32
+observe fmt-mapper-query-pcm16-8-48000 32
+observe fmt-mapper-query-pcm16-9-48000 32
+observe fmt-mapper-query-pcm16-16-48000 32
+observe fmt-mapper-query-pcm16-0-48000 32
+observe fmt-mapper-query-pcm16-2-align3 32
+observe fmt-mapper-query-pcm16-2-align8 32
+observe fmt-mapper-query-pcm16-2-avg-plus1 0
+observe fmt-mapper-query-pcm16-2-cbsize32 0
+observe fmt-mapper-query-float32-2-48000 0
+observe fmt-mapper-query-float32-1-44100 0
+observe fmt-mapper-query-float64-2-48000 0
+observe fmt-mapper-query-float16-2-48000 0
+observe fmt-mapper-query-ext-pcm16-2 0
+observe fmt-mapper-query-ext-pcm24-2 0
+observe fmt-mapper-query-ext-pcm24in32-2 0
+observe fmt-mapper-query-ext-pcm32-2 0
+observe fmt-mapper-query-ext-float32-2 0
+observe fmt-mapper-query-ext-float32-2-192000 0
+observe fmt-mapper-query-ext-pcm16-6 0
+observe fmt-mapper-query-ext-pcm16-8 0
+observe fmt-mapper-query-ext-pcm16-2-mask0 0
+observe fmt-mapper-query-ext-pcm16-2-mask3bits 0
+observe fmt-mapper-query-ext-pcm16-2-valid32 0
+observe fmt-mapper-query-ext-pcm16-2-badsub 32
+observe fmt-mapper-query-ext-pcm16-2-cb0 32
+observe fmt-mapper-query-unknown-tag 32
+observe fmt-mapper-query-adpcm 0
+observe fmt-mapper-query-imaadpcm 0
+observe fmt-mapper-query-gsm610 0
+observe fmt-mapper-query-mp3 0
+observe fmt-mapper-query-direct-pcm16-2-44100 0
+observe fmt-mapper-query-direct-pcm8-1-22050 0
+observe fmt-mapper-query-direct-pcm8-2-44100 0
+observe fmt-mapper-query-direct-pcm16-1-8000 0
+observe fmt-mapper-query-direct-pcm16-2-11025 0
+observe fmt-mapper-query-direct-pcm16-2-22050 0
+observe fmt-mapper-query-direct-pcm16-2-48000 0
+observe fmt-mapper-query-direct-pcm16-2-88200 0
+observe fmt-mapper-query-direct-pcm16-2-96000 0
+observe fmt-mapper-query-direct-pcm16-2-192000 0
+observe fmt-mapper-query-direct-pcm16-2-384000 0
+observe fmt-mapper-query-direct-pcm16-2-768000 0
+observe fmt-mapper-query-direct-pcm16-2-1000 0
+observe fmt-mapper-query-direct-pcm16-2-999 0
+observe fmt-mapper-query-direct-pcm16-2-100 0
+observe fmt-mapper-query-direct-pcm16-2-0 32
+observe fmt-mapper-query-direct-pcm24-2-48000 0
+observe fmt-mapper-query-direct-pcm32-2-48000 0
+observe fmt-mapper-query-direct-pcm12-2-48000 32
+observe fmt-mapper-query-direct-pcm0-2-48000 32
+observe fmt-mapper-query-direct-pcm64-2-48000 0
+observe fmt-mapper-query-direct-pcm16-3-48000 32
+observe fmt-mapper-query-direct-pcm16-4-48000 32
+observe fmt-mapper-query-direct-pcm16-6-48000 32
+observe fmt-mapper-query-direct-pcm16-8-48000 32
+observe fmt-mapper-query-direct-pcm16-9-48000 32
+observe fmt-mapper-query-direct-pcm16-16-48000 32
+observe fmt-mapper-query-direct-pcm16-0-48000 32
+observe fmt-mapper-query-direct-pcm16-2-align3 32
+observe fmt-mapper-query-direct-pcm16-2-align8 32
+observe fmt-mapper-query-direct-pcm16-2-avg-plus1 0
+observe fmt-mapper-query-direct-pcm16-2-cbsize32 0
+observe fmt-mapper-query-direct-float32-2-48000 0
+observe fmt-mapper-query-direct-float32-1-44100 0
+observe fmt-mapper-query-direct-float64-2-48000 0
+observe fmt-mapper-query-direct-float16-2-48000 0
+observe fmt-mapper-query-direct-ext-pcm16-2 0
+observe fmt-mapper-query-direct-ext-pcm24-2 0
+observe fmt-mapper-query-direct-ext-pcm24in32-2 0
+observe fmt-mapper-query-direct-ext-pcm32-2 0
+observe fmt-mapper-query-direct-ext-float32-2 0
+observe fmt-mapper-query-direct-ext-float32-2-192000 0
+observe fmt-mapper-query-direct-ext-pcm16-6 0
+observe fmt-mapper-query-direct-ext-pcm16-8 0
+observe fmt-mapper-query-direct-ext-pcm16-2-mask0 0
+observe fmt-mapper-query-direct-ext-pcm16-2-mask3bits 0
+observe fmt-mapper-query-direct-ext-pcm16-2-valid32 0
+observe fmt-mapper-query-direct-ext-pcm16-2-badsub 32
+observe fmt-mapper-query-direct-ext-pcm16-2-cb0 11
+observe fmt-mapper-query-direct-unknown-tag 32
+observe fmt-mapper-query-direct-adpcm 32
+observe fmt-mapper-query-direct-imaadpcm 32
+observe fmt-mapper-query-direct-gsm610 32
+observe fmt-mapper-query-direct-mp3 32
+observe fmt-dev0-query-pcm16-2-44100 0
+observe fmt-dev0-query-pcm8-1-22050 0
+observe fmt-dev0-query-pcm8-2-44100 0
+observe fmt-dev0-query-pcm16-1-8000 0
+observe fmt-dev0-query-pcm16-2-11025 0
+observe fmt-dev0-query-pcm16-2-22050 0
+observe fmt-dev0-query-pcm16-2-48000 0
+observe fmt-dev0-query-pcm16-2-88200 0
+observe fmt-dev0-query-pcm16-2-96000 0
+observe fmt-dev0-query-pcm16-2-192000 0
+observe fmt-dev0-query-pcm16-2-384000 0
+observe fmt-dev0-query-pcm16-2-768000 0
+observe fmt-dev0-query-pcm16-2-1000 0
+observe fmt-dev0-query-pcm16-2-999 0
+observe fmt-dev0-query-pcm16-2-100 0
+observe fmt-dev0-query-pcm16-2-0 32
+observe fmt-dev0-query-pcm24-2-48000 0
+observe fmt-dev0-query-pcm32-2-48000 0
+observe fmt-dev0-query-pcm12-2-48000 32
+observe fmt-dev0-query-pcm0-2-48000 32
+observe fmt-dev0-query-pcm64-2-48000 0
+observe fmt-dev0-query-pcm16-3-48000 32
+observe fmt-dev0-query-pcm16-4-48000 32
+observe fmt-dev0-query-pcm16-6-48000 32
+observe fmt-dev0-query-pcm16-8-48000 32
+observe fmt-dev0-query-pcm16-9-48000 32
+observe fmt-dev0-query-pcm16-16-48000 32
+observe fmt-dev0-query-pcm16-0-48000 32
+observe fmt-dev0-query-pcm16-2-align3 32
+observe fmt-dev0-query-pcm16-2-align8 32
+observe fmt-dev0-query-pcm16-2-avg-plus1 0
+observe fmt-dev0-query-pcm16-2-cbsize32 0
+observe fmt-dev0-query-float32-2-48000 0
+observe fmt-dev0-query-float32-1-44100 0
+observe fmt-dev0-query-float64-2-48000 0
+observe fmt-dev0-query-float16-2-48000 0
+observe fmt-dev0-query-ext-pcm16-2 0
+observe fmt-dev0-query-ext-pcm24-2 0
+observe fmt-dev0-query-ext-pcm24in32-2 0
+observe fmt-dev0-query-ext-pcm32-2 0
+observe fmt-dev0-query-ext-float32-2 0
+observe fmt-dev0-query-ext-float32-2-192000 0
+observe fmt-dev0-query-ext-pcm16-6 0
+observe fmt-dev0-query-ext-pcm16-8 0
+observe fmt-dev0-query-ext-pcm16-2-mask0 0
+observe fmt-dev0-query-ext-pcm16-2-mask3bits 0
+observe fmt-dev0-query-ext-pcm16-2-valid32 0
+observe fmt-dev0-query-ext-pcm16-2-badsub 32
+observe fmt-dev0-query-ext-pcm16-2-cb0 11
+observe fmt-dev0-query-unknown-tag 32
+observe fmt-dev0-query-adpcm 32
+observe fmt-dev0-query-imaadpcm 32
+observe fmt-dev0-query-gsm610 32
+observe fmt-dev0-query-mp3 32
+observe fmt-dev0-query-mapped-pcm16-2-44100 0
+observe fmt-dev0-query-mapped-pcm8-1-22050 0
+observe fmt-dev0-query-mapped-pcm8-2-44100 0
+observe fmt-dev0-query-mapped-pcm16-1-8000 0
+observe fmt-dev0-query-mapped-pcm16-2-11025 0
+observe fmt-dev0-query-mapped-pcm16-2-22050 0
+observe fmt-dev0-query-mapped-pcm16-2-48000 0
+observe fmt-dev0-query-mapped-pcm16-2-88200 0
+observe fmt-dev0-query-mapped-pcm16-2-96000 0
+observe fmt-dev0-query-mapped-pcm16-2-192000 0
+observe fmt-dev0-query-mapped-pcm16-2-384000 0
+observe fmt-dev0-query-mapped-pcm16-2-768000 0
+observe fmt-dev0-query-mapped-pcm16-2-1000 0
+observe fmt-dev0-query-mapped-pcm16-2-999 0
+observe fmt-dev0-query-mapped-pcm16-2-100 0
+observe fmt-dev0-query-mapped-pcm16-2-0 32
+observe fmt-dev0-query-mapped-pcm24-2-48000 0
+observe fmt-dev0-query-mapped-pcm32-2-48000 0
+observe fmt-dev0-query-mapped-pcm12-2-48000 32
+observe fmt-dev0-query-mapped-pcm0-2-48000 32
+observe fmt-dev0-query-mapped-pcm64-2-48000 0
+observe fmt-dev0-query-mapped-pcm16-3-48000 32
+observe fmt-dev0-query-mapped-pcm16-4-48000 32
+observe fmt-dev0-query-mapped-pcm16-6-48000 32
+observe fmt-dev0-query-mapped-pcm16-8-48000 32
+observe fmt-dev0-query-mapped-pcm16-9-48000 32
+observe fmt-dev0-query-mapped-pcm16-16-48000 32
+observe fmt-dev0-query-mapped-pcm16-0-48000 32
+observe fmt-dev0-query-mapped-pcm16-2-align3 32
+observe fmt-dev0-query-mapped-pcm16-2-align8 32
+observe fmt-dev0-query-mapped-pcm16-2-avg-plus1 0
+observe fmt-dev0-query-mapped-pcm16-2-cbsize32 0
+observe fmt-dev0-query-mapped-float32-2-48000 0
+observe fmt-dev0-query-mapped-float32-1-44100 0
+observe fmt-dev0-query-mapped-float64-2-48000 0
+observe fmt-dev0-query-mapped-float16-2-48000 0
+observe fmt-dev0-query-mapped-ext-pcm16-2 0
+observe fmt-dev0-query-mapped-ext-pcm24-2 0
+observe fmt-dev0-query-mapped-ext-pcm24in32-2 0
+observe fmt-dev0-query-mapped-ext-pcm32-2 0
+observe fmt-dev0-query-mapped-ext-float32-2 0
+observe fmt-dev0-query-mapped-ext-float32-2-192000 0
+observe fmt-dev0-query-mapped-ext-pcm16-6 0
+observe fmt-dev0-query-mapped-ext-pcm16-8 0
+observe fmt-dev0-query-mapped-ext-pcm16-2-mask0 0
+observe fmt-dev0-query-mapped-ext-pcm16-2-mask3bits 0
+observe fmt-dev0-query-mapped-ext-pcm16-2-valid32 0
+observe fmt-dev0-query-mapped-ext-pcm16-2-badsub 32
+observe fmt-dev0-query-mapped-ext-pcm16-2-cb0 32
+observe fmt-dev0-query-mapped-unknown-tag 32
+observe fmt-dev0-query-mapped-adpcm 0
+observe fmt-dev0-query-mapped-imaadpcm 0
+observe fmt-dev0-query-mapped-gsm610 0
+observe fmt-dev0-query-mapped-mp3 0
+observe fmt-dev0-query-direct-pcm16-2-44100 0
+observe fmt-dev0-query-direct-pcm8-1-22050 0
+observe fmt-dev0-query-direct-pcm8-2-44100 0
+observe fmt-dev0-query-direct-pcm16-1-8000 0
+observe fmt-dev0-query-direct-pcm16-2-11025 0
+observe fmt-dev0-query-direct-pcm16-2-22050 0
+observe fmt-dev0-query-direct-pcm16-2-48000 0
+observe fmt-dev0-query-direct-pcm16-2-88200 0
+observe fmt-dev0-query-direct-pcm16-2-96000 0
+observe fmt-dev0-query-direct-pcm16-2-192000 0
+observe fmt-dev0-query-direct-pcm16-2-384000 0
+observe fmt-dev0-query-direct-pcm16-2-768000 0
+observe fmt-dev0-query-direct-pcm16-2-1000 0
+observe fmt-dev0-query-direct-pcm16-2-999 0
+observe fmt-dev0-query-direct-pcm16-2-100 0
+observe fmt-dev0-query-direct-pcm16-2-0 32
+observe fmt-dev0-query-direct-pcm24-2-48000 0
+observe fmt-dev0-query-direct-pcm32-2-48000 0
+observe fmt-dev0-query-direct-pcm12-2-48000 32
+observe fmt-dev0-query-direct-pcm0-2-48000 32
+observe fmt-dev0-query-direct-pcm64-2-48000 0
+observe fmt-dev0-query-direct-pcm16-3-48000 32
+observe fmt-dev0-query-direct-pcm16-4-48000 32
+observe fmt-dev0-query-direct-pcm16-6-48000 32
+observe fmt-dev0-query-direct-pcm16-8-48000 32
+observe fmt-dev0-query-direct-pcm16-9-48000 32
+observe fmt-dev0-query-direct-pcm16-16-48000 32
+observe fmt-dev0-query-direct-pcm16-0-48000 32
+observe fmt-dev0-query-direct-pcm16-2-align3 32
+observe fmt-dev0-query-direct-pcm16-2-align8 32
+observe fmt-dev0-query-direct-pcm16-2-avg-plus1 0
+observe fmt-dev0-query-direct-pcm16-2-cbsize32 0
+observe fmt-dev0-query-direct-float32-2-48000 0
+observe fmt-dev0-query-direct-float32-1-44100 0
+observe fmt-dev0-query-direct-float64-2-48000 0
+observe fmt-dev0-query-direct-float16-2-48000 0
+observe fmt-dev0-query-direct-ext-pcm16-2 0
+observe fmt-dev0-query-direct-ext-pcm24-2 0
+observe fmt-dev0-query-direct-ext-pcm24in32-2 0
+observe fmt-dev0-query-direct-ext-pcm32-2 0
+observe fmt-dev0-query-direct-ext-float32-2 0
+observe fmt-dev0-query-direct-ext-float32-2-192000 0
+observe fmt-dev0-query-direct-ext-pcm16-6 0
+observe fmt-dev0-query-direct-ext-pcm16-8 0
+observe fmt-dev0-query-direct-ext-pcm16-2-mask0 0
+observe fmt-dev0-query-direct-ext-pcm16-2-mask3bits 0
+observe fmt-dev0-query-direct-ext-pcm16-2-valid32 0
+observe fmt-dev0-query-direct-ext-pcm16-2-badsub 32
+observe fmt-dev0-query-direct-ext-pcm16-2-cb0 11
+observe fmt-dev0-query-direct-unknown-tag 32
+observe fmt-dev0-query-direct-adpcm 32
+observe fmt-dev0-query-direct-imaadpcm 32
+observe fmt-dev0-query-direct-gsm610 32
+observe fmt-dev0-query-direct-mp3 32
+observe fmt-mapper-query-comm-pcm16-2-44100 0
+observe fmt-dev0-query-comm-pcm16-2-44100 10
+observe fmt-open-mapper-pcm16-2-44100 0 set
+observe fmt-open-close-mapper-pcm16-2-44100 0
+observe fmt-open-dev0-pcm16-2-44100 0 set
+observe fmt-open-close-dev0-pcm16-2-44100 0
+observe fmt-open-mapper-float32-2-48000 0 set
+observe fmt-open-close-mapper-float32-2-48000 0
+observe fmt-open-dev0-float32-2-48000 0 set
+observe fmt-open-close-dev0-float32-2-48000 0
+observe fmt-open-mapper-pcm16-2-384000 0 set
+observe fmt-open-close-mapper-pcm16-2-384000 0
+observe fmt-open-dev0-pcm16-2-384000 0 set
+observe fmt-open-close-dev0-pcm16-2-384000 0
+observe fmt-open-mapper-pcm16-9-48000 32 null
+observe fmt-open-dev0-pcm16-9-48000 11 null
+observe fmt-open-mapper-ext-pcm24in32-2 0 set
+observe fmt-open-close-mapper-ext-pcm24in32-2 0
+observe fmt-open-dev0-ext-pcm24in32-2 0 set
+observe fmt-open-close-dev0-ext-pcm24in32-2 0
+observe fmt-open-mapper-adpcm 0 set
+observe fmt-open-close-mapper-adpcm 0
+observe fmt-open-dev0-adpcm 32 null
+observe fmt-open-dev0-mapped-adpcm 0 set
+observe fmt-open-close-dev0-mapped-adpcm 0
+observe fmt-open-mapper-direct-adpcm 32 null
+observe fmt-open-mapper-comm-pcm16 0 set
+observe fmt-open-close-mapper-comm-pcm16 0
+observe fmt-open-mapper-allowsync-pcm16 0 set
+observe fmt-open-close-mapper-allowsync-pcm16 0
+observe begin-wave-header 
+observe open-hdr 0
+observe hdr-write-unprepared 34
+observe hdr-flags-after-unprepared-write 0x0
+observe hdr-unprepare-never-prepared 0
+observe hdr-prepare-size-small 11
+observe hdr-prepare-size-0 11
+observe hdr-flags-after-bad-sizes 0x0
+observe hdr-prepare-size-big 0
+observe hdr-prepare-null 11
+observe hdr-prepare-preset-flags 11
+observe hdr-flags-after-prepare-preset 0x80000011
+observe hdr-unprepare-preset 11
+observe hdr-flags-after-unprepare-preset 0x80000011
+observe hdr-prepare-plain 0
+observe hdr-flags-after-prepare 0x2
+observe hdr-lpnext-after-prepare untouched
+observe hdr-reserved-after-prepare untouched
+observe hdr-prepare-twice 0
+observe hdr-flags-after-prepare-twice 0x2
+observe hdr-prepare-null-data 0
+observe hdr-prepare-zero-length 0
+observe hdr-write-zero-length 0
+observe hdr-done-zero-length yes
+observe hdr-flags-zero-length-done 0x3
+observe hdr-prepare-unaligned-length 0
+observe hdr-write-unaligned-length 0
+observe hdr-done-unaligned-length yes
+observe hdr-pos-delta-unaligned-length 8820
+observe hdr-write-size-small 11
+observe hdr-write-first 0
+observe hdr-flags-after-write 0x12
+observe hdr-lpnext-after-write untouched
+observe hdr-write-while-queued 33
+observe hdr-unprepare-while-queued 33
+observe hdr-close-while-queued 33
+observe hdr-done-first yes
+observe hdr-flags-after-done 0x3
+observe hdr-user-after-done same
+observe hdr-reserved-after-done changed
+observe hdr-write-done-again 0
+observe hdr-done-again yes
+observe hdr-unprepare-after-done 0
+observe hdr-flags-after-unprepare 0x1
+observe hdr-unprepare-not-prepared 0
+observe hdr-write-after-unprepare 34
+observe hdr-write-reset-queue-0 0
+observe hdr-write-reset-queue-1 0
+observe hdr-write-reset-queue-2 0
+observe hdr-reset-queued 0
+observe hdr-flags-after-reset-0 0x3
+observe hdr-flags-after-reset-1 0x3
+observe hdr-flags-after-reset-2 0x3
+observe hdr-pos-after-reset 0
+observe hdr-write-after-reset 0
+observe hdr-done-after-reset yes
+observe hdr-pos-after-reset-write 17640
+observe hdr-reset-idle 0
+observe hdr-close-idle 0
+observe hdr-prepare-closed-handle 5
+observe hdr-close-twice 5
+observe begin-wave-callbacks 
+observe cb-open-null 0 set
+observe cb-done-null h0 h1
+observe cb-reset-null 0
+observe cb-close-null 0
+observe cb-null-trace |open-returned |done |reset-returned |close-returned
+observe cb-open-function 0 set
+observe cb-done-function h0 h1
+observe cb-reset-function 0
+observe cb-close-function 0
+observe cb-function-trace open:inst:0:0:caller:in-open |open-returned done:inst:h0:0:other done:inst:h1:0:other |done done:inst:h2:0:other done:inst:h3:0:other |reset-returned close:inst:0:0:caller |close-returned
+observe cb-function-open-handle same
+observe cb-function-threads several
+observe cb-function-priority 0
+observe cb-function-h0-flags-in-done 0x3
+observe cb-open-event 0 set
+observe cb-event-after-open signaled
+observe cb-event-done-wakes 2
+observe cb-done-event h0 h1
+observe cb-reset-event 0
+observe cb-event-after-reset signaled
+observe cb-close-event 0
+observe cb-event-after-close signaled
+observe cb-event-trace |open-returned |done |reset-returned |close-returned
+observe cb-window-created yes
+observe cb-open-window 0 set
+observe cb-done-window h0 h1
+observe cb-reset-window 0
+observe cb-close-window 0
+observe cb-window-trace open:h:0:posted |open-returned done:h:h0:posted done:h:h1:posted |done |reset-returned done:h:h2:posted done:h:h3:posted |close-returned close:h:0:posted
+observe cb-open-thread 0 set
+observe cb-done-thread h0 h1
+observe cb-reset-thread 0
+observe cb-close-thread 0
+observe cb-thread-trace open:w?:0:nohwnd |open-returned done:h:h0:nohwnd done:h:h1:nohwnd |done done:h:h2:nohwnd done:h:h3:nohwnd |reset-returned |close-returned close:h:0:nohwnd
+observe cb-bad-function-null 0 set
+observe cb-bad-event-null 0 set
+observe cb-bad-event-thread-handle 0 set
+observe cb-bad-window-bogus 11 untouched
+observe cb-bad-window-null 0 set
+observe cb-bad-thread-bogus 0 set
+observe cb-bad-thread-0 0 set
+observe cb-bad-null-with-pointer 0 set
+observe cb-bad-function-with-allowsync 0 set
+observe begin-wave-control 
+observe open-control 0
+observe pause-first 0
+observe pause-second 0
+observe pause-flags-h0-while-paused 0x12
+observe pause-pos-while-paused 0
+observe restart-paused 0
+observe restart-done yes 103.6
+observe restart-pos-after-done 17640
+observe restart-not-paused 0
+observe pos-1 0 type=4 v=17640
+observe pos-2 0 type=2 v=4410
+observe pos-4 0 type=4 v=17640
+observe pos-8 0 type=4 v=17640
+observe pos-16 0 type=4 v=17640
+observe pos-32 0 type=4 v=17640
+observe pos-0 0 type=4 v=17640
+observe pos-64 0 type=4 v=17640
+observe pos-size0 1 type=4 v=-
+observe pos-size4 1 type=4 v=-
+observe pos-size16 0 type=4 v=17640
+observe pos-null 11
+observe pause-mid-play 0
+observe pos-granularity 23 minstep=1768 backwards=0
+observe pause-mid-position stable
+observe restart-mid-play 0
+observe pos-after-done-delta 88200
+observe reset-while-paused 0
+observe reset-flags-h0 0x3
+observe reset-pos-after 0
+observe reset-unpauses yes
+observe loop-prepare-begin-end 0
+observe loop-flags-after-prepare 0xe
+observe loop-begin-end-3 done 64.5 plays=3
+observe loop-two-headers-done-ms h0:90 h1:90
+observe loop-two-headers-plays 4
+observe loop-loops0 done plays=1
+observe loop-end-only-5 done plays=1
+observe loop-begin-only-5 missing plays=1
+observe breakloop-idle 0
+observe breakloop-looping 0
+observe breakloop-to-done done 62.8
+observe vol-com-simple 0x0
+observe vol-com-client-init 0x0
+observe vol-com-channel 0x0
+observe vol-initial wave=0,0xffffffff master=1000 channels=2 ch0=1000 ch1=1000
+observe vol-set-h-4000c000 0
+observe vol-after-set-h wave=0,0x4000c000 master=750 channels=2 ch0=1000 ch1=333
+observe open-control-second 0
+observe vol-second-handle wave=0,0x4000c000 master=750 channels=2 ch0=1000 ch1=333
+observe vol-set-id0-80008000 0
+observe vol-after-set-id0 wave=0,0x80008000 master=500 channels=2 ch0=1000 ch1=1000
+observe vol-set-mapper-20002000 0
+observe vol-after-set-mapper wave=0,0x20002000 master=125 channels=2 ch0=1000 ch1=1000
+observe vol-session-set-master-250 0x0
+observe vol-after-session-master wave=0,0x3fff3fff master=250 channels=2 ch0=1000 ch1=1000
+observe vol-session-set-ch0-500 0x0
+observe vol-after-session-channel wave=0,0x3fff1fff master=250 channels=2 ch0=500 ch1=1000
+observe vol-get-null 11
+observe vol-restored wave=0,0xffffffff master=1000 channels=2 ch0=1000 ch1=1000
+observe pitch-get 8 0xcccccccc
+observe pitch-set-10000 8
+observe pitch-set-8000 8
+observe rate-get 0 0x10000
+observe rate-set-10000 0
+observe rate-set-8000 0
+observe rate-set-20000 0
+observe getid-mapper-handle 0 -1
+observe getid-null 11
+observe open-control-dev0 0
+observe getid-dev0-handle 0 0
+observe msg-handle-dev0-function-instance-size 8 zero
+observe msg-handle-mapper-function-instance-size 8 zero
+observe msg-handle-mapper-preferred-get 8
+observe msg-handle-unknown 8
+observe caps-handle-mapper 0
+observe control-close 0
+observe begin-wave-errors 
+observe errtext-wave-w-0 0 The specified command was carried out.
+observe errtext-wave-a-0 0 same-as-w
+observe errtext-midi-w-0 0 The specified command was carried out.
+observe errtext-wave-w-1 0 Undefined external error.
+observe errtext-wave-a-1 0 same-as-w
+observe errtext-midi-w-1 0 Undefined external error.
+observe errtext-wave-w-2 0 A device ID has been used that is out of range for your system.
+observe errtext-wave-a-2 0 same-as-w
+observe errtext-midi-w-2 0 A device ID has been used that is out of range for your system.
+observe errtext-wave-w-3 0 The driver was not enabled.
+observe errtext-wave-a-3 0 same-as-w
+observe errtext-midi-w-3 0 The driver was not enabled.
+observe errtext-wave-w-4 0 The specified device is already in use.  Wait until it is free, and then try again.
+observe errtext-wave-a-4 0 same-as-w
+observe errtext-midi-w-4 0 The specified device is already in use.  Wait until it is free, and then try again.
+observe errtext-wave-w-5 0 The specified device handle is invalid.
+observe errtext-wave-a-5 0 same-as-w
+observe errtext-midi-w-5 0 The specified device handle is invalid.
+observe errtext-wave-w-6 0 There is no driver installed on your system.
+observe errtext-wave-a-6 0 same-as-w
+observe errtext-midi-w-6 0 There is no driver installed on your system.
+observe errtext-wave-w-7 0 There is not enough memory available for this task.  Quit one or more applications to increase available memory, and then try again.
+observe errtext-wave-a-7 0 same-as-w
+observe errtext-midi-w-7 0 There is not enough memory available for this task.  Quit one or more applications to increase available memory, and then try again.
+observe errtext-wave-w-8 0 This function is not supported.  Use the Capabilities function to determine which functions and messages the driver supports.
+observe errtext-wave-a-8 0 same-as-w
+observe errtext-midi-w-8 0 This function is not supported.  Use the Capabilities function to determine which functions and messages the driver supports.
+observe errtext-wave-w-9 0 An error number was specified that is not defined in the system.
+observe errtext-wave-a-9 0 same-as-w
+observe errtext-midi-w-9 0 An error number was specified that is not defined in the system.
+observe errtext-wave-w-10 0 An invalid flag was passed to a system function.
+observe errtext-wave-a-10 0 same-as-w
+observe errtext-midi-w-10 0 An invalid flag was passed to a system function.
+observe errtext-wave-w-11 0 An invalid parameter was passed to a system function.
+observe errtext-wave-a-11 0 same-as-w
+observe errtext-midi-w-11 0 An invalid parameter was passed to a system function.
+observe errtext-wave-w-12 0 Handle being used simultaneously on another thread (eg callback).
+observe errtext-wave-a-12 0 same-as-w
+observe errtext-midi-w-12 0 Handle being used simultaneously on another thread (eg callback).
+observe errtext-wave-w-13 0 Specified alias not found in WIN.INI.
+observe errtext-wave-a-13 0 same-as-w
+observe errtext-midi-w-13 0 Specified alias not found in WIN.INI.
+observe errtext-wave-w-14 0 The registry database is corrupt.
+observe errtext-wave-a-14 0 same-as-w
+observe errtext-midi-w-14 0 The registry database is corrupt.
+observe errtext-wave-w-15 0 The specified registry key was not found.
+observe errtext-wave-a-15 0 same-as-w
+observe errtext-midi-w-15 0 The specified registry key was not found.
+observe errtext-wave-w-16 0 The registry could not be opened or could not be read.
+observe errtext-wave-a-16 0 same-as-w
+observe errtext-midi-w-16 0 The registry could not be opened or could not be read.
+observe errtext-wave-w-17 0 The registry could not be written to.
+observe errtext-wave-a-17 0 same-as-w
+observe errtext-midi-w-17 0 The registry could not be written to.
+observe errtext-wave-w-18 0 The specified registry key could not be deleted.
+observe errtext-wave-a-18 0 same-as-w
+observe errtext-midi-w-18 0 The specified registry key could not be deleted.
+observe errtext-wave-w-19 0 The specified registry key value could not be found.
+observe errtext-wave-a-19 0 same-as-w
+observe errtext-midi-w-19 0 The specified registry key value could not be found.
+observe errtext-wave-w-20 0 The driver did not generate a valid OPEN callback.
+observe errtext-wave-a-20 0 same-as-w
+observe errtext-midi-w-20 0 The driver did not generate a valid OPEN callback.
+observe errtext-wave-w-21 9 
+observe errtext-wave-a-21 9 same-as-w
+observe errtext-midi-w-21 9 
+observe errtext-wave-w-32 0 The specified format is not supported or cannot be translated.  Use the Capabilities function to determine the supported formats.
+observe errtext-wave-a-32 0 same-as-w
+observe errtext-midi-w-32 9 
+observe errtext-wave-w-33 0 Cannot perform this operation while media data is still playing.  Reset the device, or wait until the data is finished playing.
+observe errtext-wave-a-33 0 same-as-w
+observe errtext-midi-w-33 9 
+observe errtext-wave-w-34 0 The wave header was not prepared.  Use the Prepare function to prepare the header, and then try again.
+observe errtext-wave-a-34 0 same-as-w
+observe errtext-midi-w-34 9 
+observe errtext-wave-w-35 0 Cannot open the device without using the WAVE_ALLOWSYNC flag.  Use the flag, and then try again.
+observe errtext-wave-a-35 0 same-as-w
+observe errtext-midi-w-35 9 
+observe errtext-wave-w-36 9 
+observe errtext-wave-a-36 9 same-as-w
+observe errtext-midi-w-36 9 
+observe errtext-wave-w-64 9 
+observe errtext-wave-a-64 9 same-as-w
+observe errtext-midi-w-64 0 The MIDI header was not prepared.  Use the Prepare function to prepare the header, and then try again.
+observe errtext-wave-w-65 9 
+observe errtext-wave-a-65 9 same-as-w
+observe errtext-midi-w-65 0 Cannot perform this operation while media data is still playing.  Reset the device, or wait until the data is finished playing.
+observe errtext-wave-w-66 9 
+observe errtext-wave-a-66 9 same-as-w
+observe errtext-midi-w-66 0 A MIDI map was not found.  There may be a problem with the driver, or the MIDIMAP.CFG file may be corrupt or missing.
+observe errtext-wave-w-67 9 
+observe errtext-wave-a-67 9 same-as-w
+observe errtext-midi-w-67 0 The port is transmitting data to the device.  Wait until the data has been transmitted, and then try again.
+observe errtext-wave-w-68 9 
+observe errtext-wave-a-68 9 same-as-w
+observe errtext-midi-w-68 0 The current MIDI Mapper setup refers to a MIDI device that is not installed on the system.  Use MIDI Mapper to edit the setup.
+observe errtext-wave-w-69 9 
+observe errtext-wave-a-69 9 same-as-w
+observe errtext-midi-w-69 0 The current MIDI setup is damaged.  Copy the original MIDIMAP.CFG file to the Windows SYSTEM directory, and then try again.
+observe errtext-wave-w-70 9 
+observe errtext-wave-a-70 9 same-as-w
+observe errtext-midi-w-70 0 A MIDI call was made which is invalid with the current open mode. Reopen the device with the correct mode.
+observe errtext-wave-w-71 9 
+observe errtext-wave-a-71 9 same-as-w
+observe errtext-midi-w-71 0 Driver condition - do not callback this input event
+observe errtext-wave-w-72 9 
+observe errtext-wave-a-72 9 same-as-w
+observe errtext-midi-w-72 9 
+observe errtext-wave-w-96 9 
+observe errtext-wave-a-96 9 same-as-w
+observe errtext-midi-w-96 9 
+observe errtext-wave-w-97 9 
+observe errtext-wave-a-97 9 same-as-w
+observe errtext-midi-w-97 9 
+observe errtext-wave-w-98 9 
+observe errtext-wave-a-98 9 same-as-w
+observe errtext-midi-w-98 9 
+observe errtext-wave-w-255 9 
+observe errtext-wave-a-255 9 same-as-w
+observe errtext-midi-w-255 9 
+observe errtext-wave-w-1000 9 
+observe errtext-wave-a-1000 9 same-as-w
+observe errtext-midi-w-1000 9 
+observe errtext-size-0 0 untouched
+observe errtext-size-1 0 
+observe errtext-size-5 0 A de
+observe errtext-null 11
+observe errtext-size0-null 0
+observe errtext-bad-fill 9 empty
+observe errtext-midi-null 11
+observe begin-playsound 
+observe ps-registry-schemes 0 0 type=1 bytes=18
+observe ps-registry-asterisk-current 0 0 type=1 bytes=80
+observe ps-registry-default-current 0 0 type=1 bytes=80
+observe ps-null 1 0 0.0
+observe ps-purge 1 0 0.0
+observe ps-mem-sync 1 0 166.6
+observe ps-mem-sync-a 1 0 167.7
+observe ps-mem-async 1 0 6.3
+observe ps-mem-async-loop 1 0 0.0
+observe ps-mem-nostop-while-looping 0 0 0.0
+observe ps-stop-loop 1 0 11.2
+observe ps-mem-junk 0 0 0.0
+observe ps-alias-missing-nodefault 0 2 6.6
+observe ps-alias-missing-default 1 0 1389.4
+observe ps-alias-asterisk 1 0 1372.7
+observe ps-alias-id-asterisk 1 0 1387.8
+observe ps-noflag-missing-nodefault 0 2 1.4
+observe ps-file-missing-nodefault 0 2 1.1
+observe ps-file-missing-default 1 0 1388.2
+observe ps-file-sync 1 0 165.0
+observe ps-file-async 1 0 0.2
+observe ps-file-noflag 1 0 166.0
+observe ps-resource-missing 0 1812 0.0
+observe ps-alias-and-file 0 2 1.2
+observe ps-snd-null 1 0 0.0
+observe ps-snd-missing-nodefault 0 2 0.9
+observe ps-snd-mem 1 0 166.0
+observe ps-snd-mem-a 1 0 169.1
+observe ps-snd-bad-flag 0 1814 0.0
+observe ps-final-stop 1 0 0.1
+observe begin-time-event 
+observe loaded-before-events-combase yes
+observe loaded-before-events-ole32 yes
+observe loaded-before-events-mmdevapi yes
+observe loaded-before-events-audioses yes
+observe loaded-before-events-user32 yes
+observe loaded-before-events-msacm32 yes
+observe loaded-before-events-wdmaud yes
+observe loaded-before-events-midimap yes
+observe loaded-before-events-winmmbase yes
+observe loaded-before-events-avrt yes
+observe event-bad-delay0-periodic null
+observe event-bad-delay0-oneshot null
+observe event-bad-delay-min id kill=97
+observe event-bad-delay-max id kill=0
+observe event-bad-delay-max+1 null
+observe event-bad-delay-ffffffff null
+observe event-bad-res0 id kill=0
+observe event-bad-res-big id kill=0
+observe event-bad-null-proc id kill=0
+observe event-bad-flag-0004 null
+observe event-bad-flag-0200 null
+observe event-bad-flag-8000 null
+observe event-bad-event-set-null id kill=0
+observe event-bad-set-and-pulse id kill=0
+observe event-bad-event-set-bogus id kill=0
+observe loaded-after-events-combase yes
+observe loaded-after-events-ole32 yes
+observe loaded-after-events-mmdevapi yes
+observe loaded-after-events-audioses yes
+observe loaded-after-events-user32 yes
+observe loaded-after-events-msacm32 yes
+observe loaded-after-events-wdmaud yes
+observe loaded-after-events-midimap yes
+observe loaded-after-events-winmmbase yes
+observe loaded-after-events-avrt yes
+observe event-oneshot id calls=1
+observe event-callback-id same
+observe event-callback-msg 0
+observe event-callback-user same
+observe event-callback-dw1 zero
+observe event-callback-dw2 zero
+observe event-callback-thread other
+observe event-callback-priority 15
+observe event-oneshot-delay 20.1
+observe event-oneshot-kill-after-fire 97
+observe event-periodic 51 kill=0 after-kill=0
+observe event-periodic-thread same
+observe event-periodic-thread-vs-oneshot same
+observe event-periodic-priority 15
+observe event-periodic-first-delay 9.0
+observe event-periodic-mean-period 10.0
+observe event-threads-during 1
+observe event-threads-after-kill 1
+observe event-res50-mean-period 10.0
+observe event-res50-calls-300ms 29
+observe event-two-thread same
+observe event-two-concurrent no
+observe event-two-thread-vs-oneshot same
+observe event-id-delta-two 17
+observe event-id-nonzero yes
+observe event-id-delta-after-kill 16
+observe event-kill-twice 97
+observe event-kill-zero 0
+observe event-kill-bogus 97
+observe event-overdue-intervals 46.0 0.0 0.0 0.0 4.0 10.0 10.0 10.0 10.0 
+observe event-overdue-calls-300ms 30
+observe event-set-manual id wait=0 after=0
+observe event-set-auto-periodic-wakes-200ms 21
+observe event-pulse id waiter=0 after=258
+observe event-set-and-pulse-fires id reset
+observe event-kill-sync 0 waited=yes took=63.6 later-calls=0
+observe event-kill-async 0 waited=no took=0.1 later-calls=0
+observe event-kill-self-async 0 calls=3
+observe event-kill-self-async-again 97
+observe event-kill-self-sync 0 calls=3
+observe event-kill-self-sync-again 97
+observe event-threads-end 1
+observe done
