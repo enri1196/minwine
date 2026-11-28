@@ -1,0 +1,28 @@
+[package]
+# The package is not `winmm`: that is crates/winmm's, and one lockfile
+# cannot hold two path packages of one name. The library, and so the DLL,
+# is `winmm` (D505 item 1).
+name = "winmm-dll"
+description = "Our winmm.dll (M9 Task 33, D499 to D505): the time functions (timeGetTime, timeGetSystemTime, timeGetDevCaps, the period requests, the multimedia timers on one timer thread) and mmsystemGetVersion."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "winmm"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+mm.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

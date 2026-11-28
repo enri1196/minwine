@@ -1,0 +1,15 @@
+; Exports of our winmm.dll (M9 Task 33, D499, D502, D505): the time
+; functions and mmsystemGetVersion, by name. Windows' ordinals wait for the
+; probe's run r1 (`exports-winmm`, D503). Every other winmm name is absent:
+; a static import of it binds to the loader's fail-closed thunk and
+; GetProcAddress returns NULL (D505 item 1). DllMain is not exported (D11).
+LIBRARY winmm.dll
+EXPORTS
+mmsystemGetVersion
+timeBeginPeriod
+timeEndPeriod
+timeGetDevCaps
+timeGetSystemTime
+timeGetTime
+timeKillEvent
+timeSetEvent

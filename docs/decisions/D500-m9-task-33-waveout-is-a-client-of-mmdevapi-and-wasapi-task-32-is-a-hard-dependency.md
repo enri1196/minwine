@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D504
 - **Superseded by:** —
 
 **Decision.** minwine's waveOut sits on mmdevapi and WASAPI shared mode

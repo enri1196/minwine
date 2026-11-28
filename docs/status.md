@@ -235,6 +235,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `linking.follow-default-target` no longer moves them; following
   clients move through SDL's own default migration. The m9_wasapi_fixed
   case checks it in the `audio-loopback` profile.
+- winmm's time functions (M9 Task 33 slice 2, D502, D504 to D506): a new
+  `winmm.dll` with timeGetTime (1 ms steps from process start, GetTickCount's
+  base), timeGetSystemTime, timeGetDevCaps, timeBeginPeriod/timeEndPeriod
+  (a count per value, holding one NtSetTimerResolution request at the
+  smallest, so `timeBeginPeriod(1)` gives D391's timer slack), timeSetEvent
+  and timeKillEvent (one TIME_CRITICAL timer thread on a high-resolution
+  waitable timer, periods on a grid without drift, EVENT_SET and
+  EVENT_PULSE, TIME_KILL_SYNCHRONOUS, kills from the callback) and
+  mmsystemGetVersion. Any other winmm import still binds to a fail-closed
+  thunk. Points the documentation leaves open are marked "to check"
+  against the native probe. The m9_winmm case checks it.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

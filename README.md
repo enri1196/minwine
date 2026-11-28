@@ -249,7 +249,11 @@ default changes, as on Windows, also under WirePlumber's follow-default
 policy (D497: the pinned SDL is built with one small patch). Exclusive mode, loopback capture (process loopback
 included), rate adjustment, the endpoint volume and session enumeration
 are not provided; waveOut and XAudio2 are still to come (Tasks 33 and
-34).
+34). A new `winmm.dll` (D502, D505) has the multimedia time functions:
+timeGetTime at 1 ms, the period requests (which hold a timer resolution
+request, so `timeBeginPeriod(1)` gives precise sleeps), and
+timeSetEvent/timeKillEvent on one timer thread whose periods do not
+drift; its other functions still fail closed.
 `cargo xtask m9-check --profile audio-loopback` checks it in a PipeWire
 instance of its own, with null sinks and a loopback microphone, never
 in your session's PipeWire.

@@ -1,0 +1,26 @@
+# M9 Task 33 slice 2 (D502, D505; the fixture's rules are D506): winmm's
+# time functions through a static import of winmm.dll
+# (tests/guest-progs/m9_winmm.c): mmsystemGetVersion, timeGetDevCaps,
+# timeGetSystemTime, timeGetTime against GetTickCount and QPC (one base,
+# 1 ms steps, DWORD differences), timeBeginPeriod/timeEndPeriod counts,
+# refusals and the timer resolution they hold, and timeSetEvent/
+# timeKillEvent: one-shot and periodic events on one TIME_CRITICAL timer
+# thread, a grid without drift, EVENT_SET and EVENT_PULSE, kills from the
+# callback, TIME_KILL_SYNCHRONOUS, the overdue rule, bad arguments and IDs.
+# Self-checking: Wine's winmm is not what D502 and D505 decided, and the
+# probe m9_winmm_probe has not run yet (D503), so the program checks only
+# what Microsoft documents and what D502 and D505 decided; their "to check"
+# points (the answers for an unmatched end, a short MMTIME or TIMECAPS, a
+# NULL function, SET with PULSE, the version, the callback's reserved
+# arguments and priority, the one-shot's life, the asynchronous kill, the
+# overdue rule) are minwine's choices, not Windows' observed behaviour. The
+# program has a native mode (D506 item 3) for the r1 run; no native run is
+# filed yet, so the case claims no native-windows profile.
+exe = m9_winmm.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = no-display
+release-profiles = no-display
+# No table, period or thread failure line (D505).
+stderr-lacks = minwine[guest]: winmm:

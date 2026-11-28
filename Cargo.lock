@@ -640,6 +640,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "winmm"
+version = "0.0.0"
+
+[[package]]
 name = "xmlparser"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

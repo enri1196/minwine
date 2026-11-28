@@ -1,0 +1,26 @@
+//! winmm's guest-pointer boundary: guest_common's helpers, a function's
+//! address, and the typed views of the DLL's own tables (D505 item 2).
+
+pub use guest_common::ptr::*;
+
+/// The guest address of a function of the DLL.
+pub fn fn_addr(f: *const ()) -> u64 {
+    f as u64
+}
+
+/// Write `v` into the DLL's own zeroed heap block at `addr` (a table, made
+/// once at attach).
+pub fn init<T>(addr: u64, v: T) {
+    // SAFETY: `addr` is a block of the process heap the DLL allocated with
+    // at least `size_of::<T>()` bytes, 16-aligned (enough for `T`'s plain
+    // integer fields), and nothing else refers to it yet.
+    unsafe { core::ptr::write(addr as *mut T, v) }
+}
+
+/// The value [`init`] wrote at `addr`. The caller holds the SRW lock that
+/// guards it, so this is the only reference while it lives.
+pub fn obj<'a, T>(addr: u64) -> &'a mut T {
+    // SAFETY: `addr` was written by `init::<T>` and is never freed; the
+    // DLL's lock around every use makes the reference exclusive.
+    unsafe { &mut *(addr as *mut T) }
+}

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D504, D506
 - **Superseded by:** —
 
 **Decision.** Task 33's undocumented details are taken from an
