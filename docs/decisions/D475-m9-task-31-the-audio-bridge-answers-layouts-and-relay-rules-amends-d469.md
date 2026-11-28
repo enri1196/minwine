@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M9
-- **Amended by:** D478
+- **Amended by:** D478, D482
 - **Superseded by:** —
 
 **Decision.** Task 31 slice 4 implemented window-bridge operation 114,

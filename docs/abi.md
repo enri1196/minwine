@@ -496,6 +496,7 @@ each DLL's `build.rs`.
 | xinput1_4.dll (M9 Task 29, D454) | `0x3FF8_1600_0000` |
 | dinput8.dll (M9 Task 30, D460) | `0x3FF8_1700_0000` |
 | dinput.dll (M9 Task 30, D460) | `0x3FF8_1800_0000` |
+| mmdevapi.dll (M9 Task 32, D479) | `0x3FF8_1900_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -3582,3 +3583,42 @@ of each stream they changed, then the NOTIFY event when a notification
 waits. CLOSE ends the watch; at the process's end `stop_platform` ends
 every watch and closes every stream before the platform stops. A process
 holds at most 64 streams, so at most 64 eventfds and watches.
+
+## M9 mmdevapi.dll (D477, D479 to D482)
+
+M9 Task 32 adds the guest DLL **`mmdevapi.dll`** (`0x3FF8_1900_0000`),
+the first of the audio DLLs over operation 114. No syscall number, NT call
+or window-bridge operation is added.
+
+**Exports and imports.** `DllCanUnloadNow` and `DllGetClassObject`, by name
+(Windows' ordinals wait for the native probe, D479). It imports ntdll
+(`RtlAllocateHeap`, `RtlFreeHeap`, the SRW lock functions), kernelbase
+(`GetProcessHeap`, `CreateThread`, `CreateEventW`, `WaitForSingleObject`,
+`GetModuleHandleExW`, `CloseHandle`) and combase (`CoTaskMemAlloc`,
+`CoTaskMemFree`, `CoCreateFreeThreadedMarshaler`, `CoInitializeEx`). It has
+no `DllMain` export (D11). `ActivateAudioInterfaceAsync` and the seven
+undocumented exports are absent for now (D477 item 4).
+
+**The class.** The registry's seed level 5 adds
+`HKLM\SOFTWARE\Classes\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}`
+(`CLSID_MMDeviceEnumerator`) with the subkey `InprocServer32`: default value
+`C:\Windows\System32\mmdevapi.dll`, `ThreadingModel` `Both` (D479).
+
+**Endpoint IDs** (D480). `{0.0.0.00000000}.{guid}` for a playback endpoint
+and `{0.0.1.00000000}.{guid}` for a capture endpoint, where `guid` is the
+endpoint's stable GUID from operation 114's ENDPOINTS (D467, D472) in lower
+case: 55 UTF-16 units. Operation 114's active endpoints are
+`DEVICE_STATE_ACTIVE`, its absent ones `DEVICE_STATE_NOTPRESENT`. The
+direction's one default answers all three roles.
+
+**Notifications** (D481). The first successful
+`RegisterEndpointNotificationCallback` pins the DLL and starts one worker
+thread for the process (MTA). It owns operation 114's `NOTIFY` event and is
+the only reader of `NOTIFICATIONS`; the guest audio DLLs of Tasks 33 and 34
+must not take `NOTIFY` while it does. It drops what was queued before it
+started, then calls the registered clients for each record under an SRW lock
+that `UnregisterEndpointNotificationCallback` takes exclusive.
+
+**Statuses** (D482). `wasapi::status::hresult` maps operation 114's
+statuses to HRESULTs; a status without a documented HRESULT answers
+`E_FAIL` and logs `mmdevapi: operation 114 answered 0x...` once.

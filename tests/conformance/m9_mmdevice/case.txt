@@ -1,0 +1,22 @@
+# M9 Task 32 slice 3 (D477, D479 to D482): mmdevapi's device half through
+# COM (tests/guest-progs/m9_mmdevice.c). Self-checking: Wine's mmdevapi is
+# not Windows', and the native probe m9_wasapi_probe has not run yet (D477
+# item 2), so the program checks only what Microsoft documents and what
+# D479 to D481 decided. Inside the profile's own PipeWire instance:
+# CoCreateInstance in an STA and the MTA, enumeration finding `minwine test
+# sink` and `minwine test mic` by FriendlyName, the defaults of the three
+# roles, the ID shape and its stability, GetDevice, GetState, IMMEndpoint,
+# the read-only property store with CoTaskMem ownership, Activate's
+# refusals, DllCanUnloadNow, and notification registration (delivery waits
+# for slice 5's hotplug key). Nothing is played or recorded.
+exe = m9_mmdevice.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+# The temporary IAudioClient refusal is logged (D480 item 6); the worker
+# starts without a failure line, and no operation 114 status lacks an
+# HRESULT (D481, D482).
+stderr-has = minwine[guest]: restriction wasapi-audio-client absent (slice): IMMDevice::Activate(IAudioClient) asked
+stderr-lacks = minwine[guest]: mmdevapi:

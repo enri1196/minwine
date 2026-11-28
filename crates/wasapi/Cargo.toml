@@ -1,0 +1,12 @@
+[package]
+name = "wasapi"
+description = "mmdevapi's and WASAPI's pure logic (M9 Task 32, D479 to D482): endpoint ID text, states and roles, the property keys, the notification bookkeeping and the HRESULTs of operation 114's statuses. no_std, no dependency; used by guest-dlls/mmdevapi and tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

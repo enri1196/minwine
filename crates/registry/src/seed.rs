@@ -7,14 +7,15 @@
 //! prefix user's identity. Later tasks raise [`LEVEL`] for what they need
 //! (COM, known folders, audio) and add their entries with that level:
 //! level 2 (Task 19) the hardware profile and the 32-bit view, level 3
-//! (Task 22) the known folders, level 4 (Task 30) DirectInput's classes.
+//! (Task 22) the known folders, level 4 (Task 30) DirectInput's classes,
+//! level 5 (Task 32) MMDeviceEnumerator's class.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 4;
+pub const LEVEL: u32 = 5;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -329,11 +330,35 @@ fn com_entries() -> Vec<Entry> {
     out
 }
 
+/// MMDeviceEnumerator's class key and its server key (D479): the class
+/// `CLSID_MMDeviceEnumerator` of `<mmdeviceapi.h>`, served by minwine's
+/// mmdevapi.dll.
+pub const MMDEVICE_CLASS: (&str, &str) = (
+    r"SOFTWARE\Classes\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}",
+    r"SOFTWARE\Classes\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}\InprocServer32",
+);
+
+/// Level 5 (M9 Task 32, D479): MMDeviceEnumerator's registration. The
+/// class key gets no default value and the server is a REG_SZ path with
+/// `ThreadingModel` `Both`; the name, the value type and the threading
+/// model are to check against native probe run r1 (`reg-enumerator-*`).
+fn audio_entries() -> Vec<Entry> {
+    let key = |path| Entry { level: 5, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let (class, server) = MMDEVICE_CLASS;
+    vec![
+        key(class),
+        Entry {
+            values: vec![("", REG_SZ, sz(r"C:\Windows\System32\mmdevapi.dll")), ("ThreadingModel", REG_SZ, sz("Both"))],
+            ..key(server)
+        },
+    ]
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
     let from = txn.tree().seed_level();
-    let all = entries(ctx).into_iter().chain(known_folder_entries(ctx)).chain(com_entries());
+    let all = entries(ctx).into_iter().chain(known_folder_entries(ctx)).chain(com_entries()).chain(audio_entries());
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();
         let mut id = ROOT;

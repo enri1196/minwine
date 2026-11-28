@@ -3463,3 +3463,11 @@ dinput.dll DirectInputCreateW                        tested   tests=conformance:
 dinput.dll DirectInputCreateEx                       tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # IDirectInput, 2 and 7, A or W, for any accepted version; another IID E_NOINTERFACE before the version check (D460)
 dinput.dll DllGetClassObject                         tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # CLSID_DirectInput and CLSID_DirectInputDevice factories, uninitialized objects, no aggregation (D460)
 dinput.dll DllCanUnloadNow                           tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # S_OK exactly when no object, factory or lock is alive (D460)
+
+# M9 Task 32 slice 3 (D477, D479 to D482): mmdevapi.dll's device half over
+# window-bridge operation 114: MMDeviceEnumerator, IMMDeviceCollection,
+# IMMDevice/IMMEndpoint, the read-only property store (PKEY_Device_FriendlyName)
+# and notification registration with its worker. Documented answers only;
+# the rest is marked "to check" against the native probe (D477 item 2).
+mmdevapi.dll DllGetClassObject                       partial  tests=conformance:m9_mmdevice,wasapi::tests,registry::tests   # CLSID_MMDeviceEnumerator's factory (registered by seed level 5), no aggregation; the device half of D480; IMMDevice::Activate answers E_NOINTERFACE for IAudioClient until slice 4 and the session managers until slice 5, logged (D479, D480)
+mmdevapi.dll DllCanUnloadNow                         tested   tests=conformance:m9_mmdevice   # S_OK exactly when no object, factory or lock is alive and the notification worker never started (it pins the DLL, D479, D481)

@@ -125,7 +125,10 @@ dinput-legacy	^dinput[.]dll$	^(DirectInputCreate[AW]|DirectInputCreateEx|DllCanU
 dinput-post	^dinput[.]dll$	.	POST	directinput-registration-post
 # ---- mmdevapi, XAudio2 through FAudio, winmm waveOut and timers (Tasks 32-34, 33) ----
 winmm-wave-timers	^winmm[.]dll$	^(timeBeginPeriod|timeEndPeriod|timeGetTime|timeGetDevCaps|timeGetSystemTime|timeSetEvent|timeKillEvent|waveOut[A-Za-z]*|PlaySound[AW]?|sndPlaySound[AW]|mmsystemGetVersion)$	T33	winmm-waveout-timers
-mmdevapi-device	^mmdevapi[.]dll$	^(ActivateAudioInterfaceAsync|MMDeviceGetDeviceEnumerator|MMDeviceCreateRegistryPropertyStore|GetClassFromEndpointId|GetEndpointIdFromDeviceInterfaceId|GetEndpointGuidFromEndpointId|GetSessionIdFromEndpointId|GetNeverSetAsDefaultProperty)$	T32	mmdevapi-wasapi-shared
+# D477 item 4: the seven undocumented mmdevapi exports stay absent (post-M9); placed before mmdevapi-device.
+mmdevapi-undocumented-post	^mmdevapi[.]dll$	^(MMDeviceGetDeviceEnumerator|MMDeviceCreateRegistryPropertyStore|GetClassFromEndpointId|GetEndpointIdFromDeviceInterfaceId|GetEndpointGuidFromEndpointId|GetSessionIdFromEndpointId|GetNeverSetAsDefaultProperty)$	POST	mmdevapi-undocumented-post
+# D477, D479: ActivateAudioInterfaceAsync and the class object (DllGetClassObject, DllCanUnloadNow; `ref` lines in api/scope.txt).
+mmdevapi-device	^mmdevapi[.]dll$	^(ActivateAudioInterfaceAsync|DllGetClassObject|DllCanUnloadNow)$	T32	mmdevapi-wasapi-shared
 xaudio2-faudio	^xaudio2_9[.]dll$	^(XAudio2Create|XAudio2CreateV2_9|XAudio2CreateWithVersionInfo|XAudio2CreateWithSharedContexts|CreateAudioReverb|CreateAudioReverbV2_8|CreateAudioVolumeMeter|CreateFX|X3DAudioInitialize|X3DAudioCalculate)$	T34	xaudio2-faudio-facade
 # ---- catch-all: every other tracked row is explicitly post-M9 (dispositions in the generator) ----
 post-tracked	.	.	POST	tier-default-post-m9

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-467 entries: 456 active, 11 superseded.
+471 entries: 460 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -488,9 +488,13 @@ is in `claude.md`, section "Decisions".
 | D472 | M9 Task 31: endpoint occurrences, defaults by name and the failed start (amends D467) | active | M9 | — | — | [D472-m9-task-31-endpoint-occurrences-defaults-by-name-and-the-failed-start-amends-d467.md](D472-m9-task-31-endpoint-occurrences-defaults-by-name-and-the-failed-start-amends-d467.md) |
 | D473 | M9 Task 31: the device format hint and flushing a drained stream (amends D468) | active | M9 | — | — | [D473-m9-task-31-the-device-format-hint-and-flushing-a-drained-stream-amends-d468.md](D473-m9-task-31-the-device-format-hint-and-flushing-a-drained-stream-amends-d468.md) |
 | D474 | M9 Task 31: stream model details: capacity, channel masks, counters and stream events (amends D468) | active | M9 | — | — | [D474-m9-task-31-stream-model-details-capacity-channel-masks-counters-and-stream-events-amends-d468.md](D474-m9-task-31-stream-model-details-capacity-channel-masks-counters-and-stream-events-amends-d468.md) |
-| D475 | M9 Task 31: the audio bridge's answers, layouts and relay rules (amends D469) | active | M9 | D478 | — | [D475-m9-task-31-the-audio-bridge-answers-layouts-and-relay-rules-amends-d469.md](D475-m9-task-31-the-audio-bridge-answers-layouts-and-relay-rules-amends-d469.md) |
+| D475 | M9 Task 31: the audio bridge's answers, layouts and relay rules (amends D469) | active | M9 | D478, D482 | — | [D475-m9-task-31-the-audio-bridge-answers-layouts-and-relay-rules-amends-d469.md](D475-m9-task-31-the-audio-bridge-answers-layouts-and-relay-rules-amends-d469.md) |
 | D476 | M9 Task 31: the loopback harness: case keys, analysis limits and the self-test (amends D470) | active | M9 | — | — | [D476-m9-task-31-the-loopback-harness-case-keys-analysis-limits-and-self-test-amends-d470.md](D476-m9-task-31-the-loopback-harness-case-keys-analysis-limits-and-self-test-amends-d470.md) |
 | D477 | M9 Task 32: scope, interfaces, the native probe, the physical session and the format policy | active | M9 | — | — | [D477-m9-task-32-scope-interfaces-the-native-probe-the-physical-session-and-format-policy.md](D477-m9-task-32-scope-interfaces-the-native-probe-the-physical-session-and-format-policy.md) |
 | D478 | M9 Task 32: operation 114 selector EVENT sets a stream's event after OPEN (amends D469, D475) | active | M9 | — | — | [D478-m9-task-32-operation-114-selector-event-sets-a-streams-event-after-open-amends-d469-d475.md](D478-m9-task-32-operation-114-selector-event-sets-a-streams-event-after-open-amends-d469-d475.md) |
+| D479 | M9 Task 32: mmdevapi.dll's layout, its class registration, its objects and the wasapi host crate | active | M9 | — | — | [D479-m9-task-32-mmdevapi-dll-layout-registration-objects-and-the-wasapi-host-crate.md](D479-m9-task-32-mmdevapi-dll-layout-registration-objects-and-the-wasapi-host-crate.md) |
+| D480 | M9 Task 32: endpoint IDs, states and roles, the device interfaces and the read-only property store | active | M9 | — | — | [D480-m9-task-32-endpoint-ids-states-roles-the-device-interfaces-and-the-read-only-property-store.md](D480-m9-task-32-endpoint-ids-states-roles-the-device-interfaces-and-the-read-only-property-store.md) |
+| D481 | M9 Task 32: notification clients, the worker thread and no callback after unregister | active | M9 | — | — | [D481-m9-task-32-notification-clients-the-worker-thread-and-no-callback-after-unregister.md](D481-m9-task-32-notification-clients-the-worker-thread-and-no-callback-after-unregister.md) |
+| D482 | M9 Task 32: the HRESULTs of operation 114's statuses (amends D475) | active | M9 | — | — | [D482-m9-task-32-the-hresults-of-operation-114s-statuses-amends-d475.md](D482-m9-task-32-the-hresults-of-operation-114s-statuses-amends-d475.md) |
 
 <!-- index:end -->

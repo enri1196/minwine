@@ -229,8 +229,12 @@ as joysticks (a keyboard's system-control keys, say); hide one with
 Audio (D466 to D476): an audio service over the pinned SDL on PipeWire
 lists playback and capture endpoints with stable GUIDs and runs streams
 with bounded buffers, underflow and overflow counts and a position that
-counts frames SDL took, never a guessed latency. No Windows audio API
-uses it yet: WASAPI, waveOut and XAudio2 are Tasks 32 to 34.
+counts frames SDL took, never a guessed latency. A new `mmdevapi.dll`
+(D477, D479 to D482) gives its endpoints to programs through COM:
+MMDeviceEnumerator, the endpoint collection, IMMDevice and IMMEndpoint, a
+read-only property store with the friendly name, and notification
+registration. IAudioClient (WASAPI), waveOut and XAudio2 are still to
+come (Tasks 32 to 34).
 `cargo xtask m9-check --profile audio-loopback` checks it in a PipeWire
 instance of its own, with null sinks and a loopback microphone, never
 in your session's PipeWire.

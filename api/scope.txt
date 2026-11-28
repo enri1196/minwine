@@ -2604,6 +2604,12 @@ ref msvcrt.dll tmpfile
 # Likewise isprint (D120, D178): busybox64u.exe imports it from msvcrt.dll,
 # one of D119's frozen names; mingw-w64's import library leaves it out.
 ref msvcrt.dll isprint
+# D477, D479 (M9 Task 32): mmdevapi.dll's class object.
+# CoCreateInstance(CLSID_MMDeviceEnumerator) loads mmdevapi.dll and calls
+# DllGetClassObject; DllCanUnloadNow is COM's unload check. Windows'
+# mmdevapi.dll exports both; mingw-w64's import library leaves them out.
+ref mmdevapi.dll DllGetClassObject
+ref mmdevapi.dll DllCanUnloadNow
 
 # D195: bcrypt.dll moves to M9 as a whole (python's BCryptGenRandom and the
 # rest of the DLL). Placed before the later-tier list so first match wins.

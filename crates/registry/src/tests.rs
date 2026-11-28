@@ -342,6 +342,49 @@ fn an_older_store_gains_the_directinput_classes_without_overwriting() {
     }
 }
 
+/// Level 5 (D479): a store at level 4 gains MMDeviceEnumerator's class
+/// registration when it is next opened; a ThreadingModel a program changed
+/// is kept.
+#[test]
+fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let path = |p: &str| -> Vec<Vec<u16>> { p.split('\\').map(u).collect() };
+    let find = |t: &Tree, p: &str| {
+        let comps = path(p);
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        t.lookup(ROOT, &refs)
+    };
+    let (class, server) = seed::MMDEVICE_CLASS;
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        txn.set_seed_level(4).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.seed_level(), seed::LEVEL);
+    assert_eq!(seed::LEVEL, 5);
+    let c = t.key(find(&t, class).unwrap()).unwrap();
+    assert!(c.values().is_empty(), "no class name until r1 shows it (D479)");
+    assert_eq!(c.subkey_count(), 1);
+    let s = t.key(find(&t, server).unwrap()).unwrap();
+    assert_eq!(s.name(), u("InprocServer32"));
+    assert_eq!(
+        s.value(&u("")).map(|v| (v.ty, v.data.clone())),
+        Some((REG_SZ, seed::sz(r"C:\Windows\System32\mmdevapi.dll")))
+    );
+    assert_eq!(s.value(&u("ThreadingModel")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("Both"))));
+    assert_eq!(s.values().len(), 2);
+    // Applied again from level 4 over a program's change: nothing overwritten.
+    let id = find(&t, server).unwrap();
+    {
+        let mut txn = crate::Txn::new(&mut t, 2, BOOT_A);
+        txn.set_value(id, &u("ThreadingModel"), REG_SZ, &seed::sz("Apartment")).unwrap();
+        txn.set_seed_level(4).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.key(id).unwrap().value(&u("ThreadingModel")).unwrap().data, seed::sz("Apartment"));
+}
+
 #[test]
 fn every_value_type_and_unicode_name_round_trips_through_reopen_and_checkpoint() {
     let p = scratch("roundtrip");

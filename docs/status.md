@@ -177,6 +177,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     WirePlumber with null sinks and a loopback microphone, records the
     sink's monitor and injects tones (D470, D476), and the
     m9_audio_service fixture, which drives operation 114 there (D471).
+- mmdevapi's device half (M9 Task 32 slice 3, D477, D479 to D482): a new
+  `mmdevapi.dll` registered as `CLSID_MMDeviceEnumerator`, with
+  IMMDeviceEnumerator (enumeration, the default of each role, GetDevice),
+  IMMDeviceCollection, IMMDevice and IMMEndpoint over operation 114's
+  endpoint table, a read-only IPropertyStore with PKEY_Device_FriendlyName,
+  CoTaskMem-owned IDs and values, and notification registration with its
+  worker thread. Only documented behaviour is claimed; the rest waits for
+  the native probe. IAudioClient answers E_NOINTERFACE until slice 4. The
+  m9_mmdevice case checks it in the `audio-loopback` profile.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and
