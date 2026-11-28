@@ -19,7 +19,7 @@ Working name: `minwine` (rename freely).
 
 **Kept from the earlier plan.** The loader and real PE DLLs (§2, §3.1), our own CRT (M8), SEH and C++ exceptions (M7), threads and the sync engine (M6), API accounting (§5.1), `unsafe` confined to named, documented places (§8), and the no-Wine-code rule.
 
-**Reused, not reimplemented.** Graphics and audio translation layers come from permissively licensed projects, loaded as the PE DLLs they already are where possible: DXVK (D3D8/9/10/11 and DXGI over Vulkan, zlib), vkd3d-proton (D3D12 over Vulkan, LGPL-2.1, used unmodified as separate DLLs), FAudio (XAudio2, zlib; from M9 a native library behind an original XAudio2 PE facade, D221) and SDL3 (windows, input, audio, zlib). Each one is pinned and gets its own D entry when it is brought in. None of them is Wine code; anything that is (Wine DLLs, `winevulkan`, `.spec` files) stays excluded.
+**Reused, not reimplemented.** Graphics and audio translation layers come from permissively licensed projects, loaded as the PE DLLs they already are where possible: DXVK (D3D8/9/10/11 and DXGI over Vulkan, zlib), vkd3d-proton (D3D12 over Vulkan, LGPL-2.1, used unmodified as separate DLLs), Mesa's Zink (OpenGL over Vulkan, MIT, a pinned PE build, D435), FAudio (XAudio2, zlib; from M9 a native library behind an original XAudio2 PE facade, D221) and SDL3 (windows, input, audio, zlib). Each one is pinned and gets its own D entry when it is brought in. None of them is Wine code; anything that is (Wine DLLs, `winevulkan`, `.spec` files) stays excluded.
 
 **Host requirements.** Linux x86-64, kernel 7.3 or newer (D216; the 5.11 minimum of D2 is history). A Vulkan 1.3 driver from M10. No Yama `ptrace_scope` requirement: nothing uses `process_vm_*` any more.
 
@@ -325,7 +325,7 @@ vanilla Wine, heap and SEH.
 ### M10: Graphics (8 to 12 weeks)
 - **Vulkan:** our `vulkan-1.dll` (PE) forwards to the host Vulkan loader through the runtime's host-call table, translating `VK_KHR_win32_surface` to the SDL3 window's Vulkan surface. Written from the Vulkan spec, not from `winevulkan`.
 - **DXVK** for D3D9, D3D10, D3D11 and DXGI, loaded unmodified as PE DLLs from a pinned release; **vkd3d-proton** for D3D12, the same way. D3D8 through DXVK's d3d8 when a target needs it.
-- **OpenGL** (`opengl32`, WGL) over the host GL/EGL, only if a target needs it.
+- **OpenGL** (`opengl32`, WGL) through Mesa's Zink on our `vulkan-1.dll`: a pinned mesa-dist-win PE build, loaded unmodified like DXVK; minwine sets `GALLIUM_DRIVER=zink`, and gdi32's pixel-format and `SwapBuffers` calls go to its `wgl*` (D435). Needed since D434 selected a GL target.
 - What these DLLs import from us (`dxgi` helpers they don't provide, `d3dcompiler_47` if a target ships HLSL source, `setupapi`/`cfgmgr32` adapter queries, `dwmapi`, `winmm` timers) is driven by `api-status --corpus` over the DLLs themselves.
 - **Exit:** the DXVK and vkd3d-proton test applications render the expected frames (image comparison with a tolerance); a D3D11 and a D3D12 target-set game reach in-game rendering; frame-time benchmarks against Proton (same DXVK/vkd3d-proton versions) are in the report.
 

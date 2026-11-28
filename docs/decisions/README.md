@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-423 entries: 412 active, 11 superseded.
+424 entries: 413 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -448,5 +448,6 @@ is in `claude.md`, section "Decisions".
 | D432 | Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths | active | M10 | D433 | — | [D432-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md](D432-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md) |
 | D433 | Native runs of m9_second_instance: how message-only windows are found | active | M10 | — | — | [D433-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md](D433-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md) |
 | D434 | Launcher titles in the M10 target set: Unvanquished and its dedicated server | active | M10 | — | — | [D434-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md](D434-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md) |
+| D435 | OpenGL through Mesa's Zink on our Vulkan: a pinned PE build | active | M10 | — | — | [D435-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md](D435-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md) |
 
 <!-- index:end -->
