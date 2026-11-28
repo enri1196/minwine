@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-419 entries: 408 active, 11 superseded.
+421 entries: 410 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -266,7 +266,7 @@ is in `claude.md`, section "Decisions".
 | D239 | Remove the `/dev/ntsync` device; the sync engine keeps ntsync's interface (M9) | active | M9 | — | — | [D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md](D239-remove-the-devntsync-device-the-sync-engine-keeps-ntsyncs-interface-m9.md) |
 | D240 | Hold WM_QUIT behind pending messages (M9 Task 04) | active | M9 | D330 | — | [D240-hold-wm-quit-behind-pending-messages-m9-task-04.md](D240-hold-wm-quit-behind-pending-messages-m9-task-04.md) |
 | D241 | M9 host profiles, result schema and native evidence replay (M9 Task 05) | active | M9 | D317 | — | [D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md](D241-m9-host-profiles-result-schema-and-native-evidence-replay-m9-task-05.md) |
-| D242 | M9 win32-tier target set: Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (M9 Task 05) | active | M9 | — | — | [D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md](D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md) |
+| D242 | M9 win32-tier target set: Notepad++, SumatraPDF, Chocolate Doom and OpenTTD (M9 Task 05) | active | M9 | D431 | — | [D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md](D242-m9-target-set-notepad-plus-plus-sumatrapdf-chocolate-doom-and-openttd-m9-task-05.md) |
 | D243 | M9 Task 06: the unified NT wait contract, readiness sources and the alert channel | active | M9 | D247 | — | [D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md](D243-m9-task-06-unified-nt-wait-contract-readiness-sources-and-alert-channel.md) |
 | D244 | M9 Task 06 closed with its native Windows run deferred; Task 07 unblocked (M9) | active | M9 | — | — | [D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md](D244-m9-task-06-closed-with-its-native-windows-run-deferred-m9-task-07-unblocked.md) |
 | D245 | M9 Task 07: user APC queues, alertable waits and delivery through the callback bridge | active | M9 | D246, D247, D249, D250, D349 | — | [D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md](D245-m9-task-07-user-apc-queues-alertable-waits-and-delivery-through-the-callback-bridge.md) |
@@ -440,9 +440,11 @@ is in `claude.md`, section "Decisions".
 | D424 | Family sections as arena objects, and the arena version in D421 and D423 | active | M9 | — | — | [D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md](D424-family-sections-as-arena-objects-and-the-arena-version-in-d421-and-d423.md) |
 | D425 | Win32 named-object names are case-sensitive | active | M9 | — | — | [D425-win32-named-object-names-are-case-sensitive.md](D425-win32-named-object-names-are-case-sensitive.md) |
 | D426 | The prefix object region: joining, ids and recovery | active | M10 | D427 | — | [D426-the-prefix-object-region-joining-ids-and-recovery.md](D426-the-prefix-object-region-joining-ids-and-recovery.md) |
-| D427 | Windows across processes: a prefix-wide window table, HWNDs and inboxes | active | M10 | D428, D429 | — | [D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md](D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md) |
+| D427 | Windows across processes: a prefix-wide window table, HWNDs and inboxes | active | M10 | D428, D429, D432 | — | [D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md](D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md) |
 | D428 | One inbox per process, and a host thread that delivers other processes' posts | active | M10 | D429 | — | [D428-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md](D428-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md) |
 | D429 | Sends across processes: a proxy queue, send and reply records, and a data pool | active | M10 | D430 | — | [D429-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md](D429-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md) |
 | D430 | Native run r3: timed-out sends are withdrawn, SMTO_ABORTIFHUNG waits out its timeout | active | M10 | — | — | [D430-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md](D430-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md) |
+| D431 | Second-instance steps in the Notepad++ and SumatraPDF scripts | active | M10 | — | — | [D431-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md](D431-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md) |
+| D432 | Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths | active | M10 | — | — | [D432-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md](D432-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md) |
 
 <!-- index:end -->
