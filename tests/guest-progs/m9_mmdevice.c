@@ -1,5 +1,5 @@
 // level: kernel32-only
-// cflags: -ffreestanding -fno-builtin -fms-extensions -Wno-c23-extensions -D_WIN32_WINNT=0x0A00
+// cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -Wno-c23-extensions -D_WIN32_WINNT=0x0A00
 //
 // M9 Task 32 slice 3 (D477, D479 to D482; slice 4's D483 for Activate):
 // mmdevapi's device half through COM, self-checking (oracle = no: Wine's
@@ -35,6 +35,17 @@
 // that need one are skipped ("observe no-default-render",
 // "observe no-default-capture") and the defaults want E_NOTFOUND with NULL
 // written (D507), instead of failing.
+//
+// D516 (native run r4 46186161982, the first with an endpoint: VB-CABLE's):
+// OpenPropertyStore gives the store for STGM_WRITE and STGM_READWRITE too;
+// SetValue answers E_ACCESSDENIED and Commit S_OK; Activate with a NULL IID
+// faults (checked under __try); IAudioMeterInformation and
+// IAudioEndpointVolume activate on Windows but stay left out of minwine
+// (D477 item 1), so natively they are observed ("observe activate-meter
+// <hr>") instead of checked; DllCanUnloadNow counts the program's
+// references to the enumerator (S_FALSE while it holds it), which the
+// unload family now checks under minwine at the same points it observes
+// natively.
 //
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=vbcable since D511, audio=scream before): without minwine's combase
@@ -86,7 +97,7 @@ static const PROPERTYKEY k_bogus = {{0x12345678, 0x1234, 0x5678, {1, 2, 3, 4, 5,
 #define M(p, f, ...) ((p)->lpVtbl->f((p), ##__VA_ARGS__))
 #define PAT ((void *)(ULONG_PTR)0xccccccccccccccccull)
 #define E_NOTFOUND_ ((HRESULT)0x80070490)
-#define STG_E_ACCESSDENIED_ ((HRESULT)0x80030005)
+#define E_ACCESSDENIED_ ((HRESULT)0x80070005)
 
 // ------------------------------------------------------------ ole32 at run time
 
@@ -572,6 +583,14 @@ static void family_properties(void) {
         is(f, "an invalid access mode", (unsigned)M(devs[k], OpenPropertyStore, 0xff, &bad), E_INVALIDARG);
         yes(f, "an invalid access mode writes NULL", bad == 0);
         is(f, "OpenPropertyStore NULL", (unsigned)M(devs[k], OpenPropertyStore, STGM_READ, 0), E_POINTER);
+        // D516: the write modes give the store too (r4 `props-*-open-write`).
+        for (DWORD mode = STGM_WRITE; mode <= STGM_READWRITE; mode++) {
+            IPropertyStore *w = PAT;
+            is(f, "OpenPropertyStore write or read/write (D516)", (unsigned)M(devs[k], OpenPropertyStore, mode, &w),
+               S_OK);
+            yes(f, "a store for a write mode", live(w));
+            rel(w);
+        }
         DWORD n = 0;
         is(f, "GetCount", (unsigned)M(s, GetCount, &n), S_OK);
         yes(f, "at least one property", n >= 1);
@@ -598,13 +617,47 @@ static void family_properties(void) {
         PROPVARIANT w;
         memset(&w, 0, sizeof w);
         w.vt = VT_UI4;
-        is(f, "SetValue on the read-only store", (unsigned)M(s, SetValue, &k_bogus, &w), STG_E_ACCESSDENIED_);
-        is(f, "Commit on the read-only store", (unsigned)M(s, Commit), STG_E_ACCESSDENIED_);
+        is(f, "SetValue on the read-only store (D516)", (unsigned)M(s, SetValue, &k_bogus, &w), E_ACCESSDENIED_);
+        is(f, "Commit on the read-only store (D516)", (unsigned)M(s, Commit), S_OK);
         IUnknown *u = PAT;
         is(f, "store QI IPropertyStore", (unsigned)M(s, QueryInterface, &g_iid_props, (void **)&u), S_OK);
         rel(u);
         M(s, Release);
     }
+}
+
+/// Activate with a NULL IID, under __try: the exception code, 0 when none
+/// (D516: Windows faults, r4 `family-exception-device 0xc0000005`).
+static DWORD null_iid_fault(IMMDevice *d) {
+    DWORD code = 0;
+    IUnknown *u = PAT;
+    __try {
+        M(d, Activate, 0, CLSCTX_ALL, 0, (void **)&u);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+    }
+    return code;
+}
+
+/// A left-out interface (D477 item 1): E_NOINTERFACE with NULL under
+/// minwine; natively observed, since Windows activates it (D516, r4
+/// `render-activate-meter 0x0 set`, `-epvol`).
+static void left_out(Family *f, const char *what, const char *point, const GUID *iid) {
+    IUnknown *u = PAT;
+    HRESULT h = M(sink_, Activate, iid, CLSCTX_ALL, 0, (void **)&u);
+    if (native_) {
+        char line[80];
+        unsigned k = append(line, 0, sizeof line, "observe activate-");
+        k = append(line, k, sizeof line, point);
+        k = append(line, k, sizeof line, " ");
+        k = append_hex(line, k, sizeof line, (unsigned)h);
+        append(line, k, sizeof line, "\n");
+        out(line);
+    } else {
+        is(f, what, (unsigned)h, E_NOINTERFACE);
+        yes(f, "a refused Activate writes NULL", u == 0);
+    }
+    rel(u);
 }
 
 static void family_activate(void) {
@@ -628,19 +681,14 @@ static void family_activate(void) {
        (unsigned)M(sink_, Activate, &g_iid_sessmgr2, CLSCTX_ALL, 0, (void **)&u), S_OK);
     yes(f, "a session manager 2", live(u));
     rel(u);
-    u = PAT;
-    is(f, "IAudioMeterInformation is left out (D477)",
-       (unsigned)M(sink_, Activate, &g_iid_meter, CLSCTX_ALL, 0, (void **)&u), E_NOINTERFACE);
-    yes(f, "a refused Activate writes NULL", u == 0);
-    u = PAT;
-    is(f, "IAudioEndpointVolume is left out (D477)",
-       (unsigned)M(sink_, Activate, &g_iid_epvol, CLSCTX_ALL, 0, (void **)&u), E_NOINTERFACE);
-    rel(u);
+    left_out(f, "IAudioMeterInformation is left out (D477)", "meter", &g_iid_meter);
+    left_out(f, "IAudioEndpointVolume is left out (D477)", "epvol", &g_iid_epvol);
     u = PAT;
     is(f, "an unknown interface", (unsigned)M(sink_, Activate, &g_iid_random, CLSCTX_ALL, 0, (void **)&u),
        E_NOINTERFACE);
     rel(u);
     is(f, "NULL out", (unsigned)M(sink_, Activate, &g_iid_client, CLSCTX_ALL, 0, 0), E_POINTER);
+    is(f, "a NULL IID faults (D516)", null_iid_fault(sink_), EXCEPTION_ACCESS_VIOLATION);
 }
 
 // ------------------------------------------------------------ notify
@@ -699,8 +747,9 @@ static void family_notify(void) {
        E_NOTFOUND_);
     is(f, "Register", (unsigned)M(enum_, RegisterEndpointNotificationCallback, na), S_OK);
     is(f, "no AddRef at Register", (unsigned)a.refs, 1);
-    // A live registration is not counted (D512; Windows' answer is to check).
-    check_unload("registered", "S_OK while a client is registered (D512)", S_OK, 0);
+    // The program holds the enumerator here: S_FALSE (D516; whether the
+    // registration itself counts is to check, D512 does not count it).
+    check_unload("registered", "S_FALSE while the enumerator is held (D516)", S_FALSE, 0);
     is(f, "Unregister", (unsigned)M(enum_, UnregisterEndpointNotificationCallback, na), S_OK);
     is(f, "no Release at Unregister", (unsigned)a.refs, 1);
     is(f, "Unregister again", (unsigned)M(enum_, UnregisterEndpointNotificationCallback, na), E_NOTFOUND_);
@@ -756,10 +805,10 @@ static DWORD WINAPI mta_families(void *arg) {
     yes(&create_, "an enumerator", enum_ != 0);
     if (!enum_)
         return 0;
-    // D507, D512: S_OK while the program holds only the enumerator (natively
-    // run r2 asked after two GetDefaultAudioEndpoint calls and got S_OK; run
-    // r3 asked right after this CoCreateInstance and got S_FALSE).
-    check_unload("only-enumerator", "S_OK while only the enumerator lives (D507)", S_OK, 1);
+    // D516: S_FALSE while the program holds the enumerator (natively run r3
+    // and run r4, twice, right after this CoCreateInstance; run r2's S_OK
+    // after two GetDefaultAudioEndpoint calls stays unexplained).
+    check_unload("only-enumerator", "S_FALSE while the program holds the enumerator (D516)", S_FALSE, 1);
     sink_ = by_name(enum_, eRender, "minwine test sink");
     mic_ = by_name(enum_, eCapture, "minwine test mic");
     if (native_) {

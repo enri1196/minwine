@@ -8,7 +8,7 @@
 //! Unregister, so no callback reaches a client after its Unregister
 //! returned (D489 item 6, as D481).
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use wasapi::session::{self as ws, Event, EventKind, Freed, Handle, MAX_REGISTRATIONS, Table};
 use wasapi::{guid, hr};
@@ -22,6 +22,8 @@ static TABLE: AtomicU64 = AtomicU64::new(0);
 /// SRW locks (SRWLOCK_INIT is 0).
 static TABLE_LOCK: AtomicU64 = AtomicU64::new(0);
 static REG_LOCK: AtomicU64 = AtomicU64::new(0);
+/// The process's default grouping parameter is in the table (D517).
+static GROUPING_SET: AtomicBool = AtomicBool::new(false);
 /// The registrations: session handle, client (0: free).
 static REGS: [AtomicU64; 2 * MAX_REGISTRATIONS] = [const { AtomicU64::new(0) }; 2 * MAX_REGISTRATIONS];
 
@@ -47,6 +49,16 @@ pub fn init() -> bool {
 pub fn with<T>(f: impl FnOnce(&mut Table) -> T) -> T {
     k::RtlAcquireSRWLockExclusive(addr(&TABLE_LOCK));
     let t = ptr::obj::<Table>(TABLE.load(Ordering::Acquire));
+    if !GROUPING_SET.load(Ordering::Relaxed) {
+        // One fresh GUID per process, made at the first use rather than at
+        // attach (D517: Windows' default grouping parameter is not
+        // GUID_NULL).
+        let mut g: guid::Guid = [0; 16];
+        if k::CoCreateGuid(ptr::addr_of(&mut g)) == hr::S_OK {
+            t.set_default_grouping(&g);
+        }
+        GROUPING_SET.store(true, Ordering::Relaxed);
+    }
     let r = f(t);
     let lost = t.take_lost();
     let (orphans, n) = t.take_orphans();

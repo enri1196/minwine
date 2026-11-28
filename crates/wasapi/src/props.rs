@@ -80,17 +80,25 @@ pub const STGM_READ: u32 = 0;
 pub const STGM_WRITE: u32 = 1;
 pub const STGM_READWRITE: u32 = 2;
 
-/// `IMMDevice::OpenPropertyStore(stgmAccess)`: read gives the store; write
-/// and read/write are refused as for a client that is not an administrator
-/// (`E_ACCESSDENIED`, to check: r2 `props-*-open-write`); anything else is
-/// "not a valid access mode", `E_INVALIDARG`.
+/// `IMMDevice::OpenPropertyStore(stgmAccess)` (D480 item 7, amended by
+/// D516): the three modes give the store (native run r4
+/// `props-*-open-read`, `-write`, `-readwrite` all `0x0 set`, on a runner
+/// whose user is an administrator); the store is read-only whatever the
+/// mode ([`SET_VALUE`]). Anything else is "not a valid access mode",
+/// `E_INVALIDARG` (r4 `props-*-open-bad 0x80070057 null`).
 pub fn open_mode(stgm: u32) -> Result<(), u32> {
     match stgm {
-        STGM_READ => Ok(()),
-        STGM_WRITE | STGM_READWRITE => Err(hr::E_ACCESSDENIED),
+        STGM_READ | STGM_WRITE | STGM_READWRITE => Ok(()),
         _ => Err(hr::E_INVALIDARG),
     }
 }
 
-/// `SetValue` and `Commit` on the read-only store.
-pub const READ_ONLY: u32 = hr::STG_E_ACCESSDENIED;
+/// `SetValue` on the store: `E_ACCESSDENIED` (r4
+/// `props-*-setvalue-read-store 0x80070005`, and `m9_mmdevice`'s
+/// `SetValue on the read-only store got 0x80070005`), not the storage
+/// family's `STG_E_ACCESSDENIED` the page names (D516).
+pub const SET_VALUE: u32 = hr::E_ACCESSDENIED;
+
+/// `Commit` on the store: `S_OK`, nothing to write (r4 `m9_mmdevice`'s
+/// `Commit on the read-only store got 0x0`, D516).
+pub const COMMIT: u32 = hr::S_OK;

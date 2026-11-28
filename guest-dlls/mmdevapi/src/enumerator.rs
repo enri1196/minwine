@@ -111,6 +111,13 @@ extern "system" fn add_ref(this: u64) -> u32 {
     ptr::fetch_add_u32(this + REFS, 1).wrapping_add(1)
 }
 
+/// Does the program hold the process's enumerator: a reference beyond the
+/// DLL's own (DllCanUnloadNow, D516)?
+pub fn held() -> bool {
+    let o = THE.load(Ordering::Acquire);
+    o != 0 && ptr::load_u32(o + REFS) > 1
+}
+
 /// The DLL keeps its own reference: the object is never freed (D507).
 extern "system" fn release(this: u64) -> u32 {
     ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1)

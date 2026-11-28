@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D493, D507, D512
+- **Amended by:** D493, D507, D512, D516
 - **Superseded by:** —
 
 **Decision.** Task 32's MMDevice and WASAPI objects live in one original

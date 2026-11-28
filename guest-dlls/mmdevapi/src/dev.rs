@@ -115,10 +115,13 @@ extern "system" fn activate(this: u64, iid: u64, _ctx: u32, _params: u64, out: u
     if out == 0 {
         return hr::E_POINTER;
     }
+    // A NULL IID faults in the caller, as on Windows (D516: native run r4's
+    // device family ended with `family-exception-device 0xc0000005` at
+    // `Activate(NULL, ...)`). Its last field first, so NULL faults at
+    // address 12, never at a debug build's NULL check; black_box keeps the
+    // read (as ActivateAudioInterfaceAsync's IID, D507).
+    core::hint::black_box(read_u32(iid + 12));
     write_u64(out, 0);
-    if iid == 0 {
-        return hr::E_POINTER;
-    }
     let what = device::activation(&read_guid(iid));
     let o = object(this);
     let h = device::activate(state_of(o), what);

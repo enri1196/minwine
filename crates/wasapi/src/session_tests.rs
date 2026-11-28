@@ -76,7 +76,7 @@ fn the_table_is_bounded() {
 fn state_follows_clients_and_running_streams() {
     let mut t = Table::new();
     let c = t.open(&key([0; 16]), 2, Ref::Control).unwrap();
-    assert_eq!(t.state(c), Ok(session::STATE_EXPIRED), "no stream yet (to check: r2 sess-control-state)");
+    assert_eq!(t.state(c), Ok(session::STATE_INACTIVE), "no stream yet (D517: r4 `sess-control-state 0`)");
     let h = t.join(&key([0; 16]), 2, 0xA).unwrap();
     assert_eq!(h, c);
     assert_eq!(t.state(h), Ok(session::STATE_INACTIVE));
@@ -97,7 +97,7 @@ fn state_follows_clients_and_running_streams() {
         .collect();
     assert_eq!(
         states,
-        [session::STATE_INACTIVE, session::STATE_ACTIVE, session::STATE_INACTIVE, session::STATE_EXPIRED],
+        [session::STATE_ACTIVE, session::STATE_INACTIVE, session::STATE_EXPIRED],
         "one event per change"
     );
     // A client that is released while running leaves as stopped.
@@ -298,7 +298,7 @@ fn a_removed_endpoint_disconnects_its_sessions_once() {
         assert_eq!(t.text(h, Text::IconPath), Err(hr::AUDCLNT_E_DEVICE_INVALIDATED));
         assert!(t.volume(h).is_some(), "the samples still read it");
     }
-    assert_eq!(t.state(c), Ok(session::STATE_EXPIRED), "another endpoint is untouched");
+    assert_eq!(t.state(c), Ok(session::STATE_INACTIVE), "another endpoint is untouched");
     // A new client on the returning endpoint opens a new session.
     let d = t.join(&key([0; 16]), 2, 0xB).unwrap();
     assert_ne!(d, a);
@@ -348,4 +348,23 @@ fn identifiers_have_minwines_shape() {
     let mut small = [0u16; 10];
     assert_eq!(session::identifier(&mut small, &k, &image, None), 10, "cut at the buffer");
     assert_eq!(&String::from_utf16(&small).unwrap(), &ep[..10]);
+}
+
+#[test]
+fn a_new_session_starts_with_the_default_grouping_and_inactive() {
+    // D517: r4's `m9_wasapi_session` read a grouping parameter other than
+    // GUID_NULL, and a session without a stream answered inactive.
+    let mut t = Table::new();
+    let a = t.open(&key([1; 16]), 2, Ref::Control).unwrap();
+    assert_eq!(t.grouping(a), Ok([0; 16]), "no default given yet");
+    t.set_default_grouping(&[7; 16]);
+    let b = t.open(&key([2; 16]), 2, Ref::Control).unwrap();
+    assert_eq!(t.grouping(b), Ok([7; 16]));
+    assert_eq!(t.grouping(a), Ok([0; 16]), "an existing session keeps its own");
+    assert_eq!(t.set_grouping(b, &[7; 16], None), Ok(false), "unchanged: no event");
+    assert_eq!(t.state(b), Ok(session::STATE_INACTIVE));
+    let h = t.join(&key([2; 16]), 2, 0xA).unwrap();
+    assert_eq!(t.state(h), Ok(session::STATE_INACTIVE));
+    let _ = t.leave(h, 0xA, false);
+    assert_eq!(t.state(h), Ok(session::STATE_EXPIRED), "once its last stream went");
 }

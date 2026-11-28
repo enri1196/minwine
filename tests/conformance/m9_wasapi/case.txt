@@ -12,6 +12,13 @@
 # 48000 Hz float client with its left stream volume at 0.5), then right
 # 1320 Hz at 0.25 (written by a 44100 Hz 16-bit client through
 # AUTOCONVERTPCM), each client's other channel silent.
+# Since D517 (Task 32 slice 9, native run r4 46186161982:
+# docs/m9-evidence/task32-wasapi-probe-r4-windows/ and
+# task32-wasapi-r4-windows/m9_wasapi/): Windows' answers for an unknown
+# share mode, exclusive mode, an unknown stream flag, SRC_DEFAULT_QUALITY
+# alone, a negative duration, a second SetEventHandle, GetBuffer(0), the one
+# render client, IAudioClockAdjustment, IAgileObject, the clock's
+# characteristics and GetDevicePosition before Start.
 exe = m9_wasapi.exe
 since = M9
 oracle = no

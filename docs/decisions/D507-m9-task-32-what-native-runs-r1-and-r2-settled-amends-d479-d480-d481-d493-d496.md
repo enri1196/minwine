@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D512
+- **Amended by:** D512, D516
 - **Superseded by:** —
 
 **Decision.** The "to check" points of D479 to D497 that the two native

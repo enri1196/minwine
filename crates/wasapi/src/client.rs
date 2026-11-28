@@ -56,14 +56,16 @@ fn clamp_u32(v: u128) -> u32 {
     u32::try_from(v).unwrap_or(u32::MAX)
 }
 
-/// The frames of a duration at `rate`, rounded up ("rounds up the
-/// requested buffer size to the next integral number of frames"); 0 for a
-/// duration of 0 or below.
+/// The frames of a duration at `rate`, rounded down; 0 for a duration of
+/// 0 or below. The Initialize page says the size is rounded up to whole
+/// frames, but native run r4 gave 96000 frames at 48000 Hz for 20000001
+/// (`init-mix-20000001 0x0 frames=96000`, D517): Windows does not round a
+/// part of a frame up.
 pub fn frames_for(hns: i64, rate: u32) -> u32 {
     if hns <= 0 {
         return 0;
     }
-    clamp_u32(div_ceil(hns as u128 * u128::from(rate), u128::from(HNS_PER_SEC)))
+    clamp_u32(hns as u128 * u128::from(rate) / u128::from(HNS_PER_SEC))
 }
 
 /// The duration of `frames` at `rate`, rounded up to 100 ns.
@@ -131,11 +133,28 @@ impl Engine {
     }
 }
 
-/// Initialize's checks before the format (D483 item 4, steps 1 to 5).
-/// `format_given` is a non-NULL `pFormat`. A refused LOOPBACK, RATEADJUST
-/// or unknown bit is `E_INVALIDARG` with `log_flag` set: the DLL logs the
-/// restriction once.
-pub fn initialize_checks(initialized: bool, format_given: bool, mode: u32, flags: u32) -> Result<(), Refusal> {
+/// The stream flags Windows knows: the accepted ones and the two minwine
+/// leaves out (D477 item 1).
+pub const KNOWN_FLAGS: u32 = ACCEPTED_FLAGS | STREAMFLAGS_LOOPBACK | STREAMFLAGS_RATEADJUST;
+
+/// Initialize's checks before the format (D483 item 4, steps 1 to 5,
+/// amended by D517). `format_given` is a non-NULL `pFormat`; `hns` the
+/// buffer duration. Exclusive mode is `AUDCLNT_E_UNSUPPORTED_FORMAT`, the
+/// answer IsFormatSupported gives every exclusive format here (native run
+/// r4's `m9_wasapi` got it for the mix format); a bit no flag names is
+/// `AUDCLNT_E_INVALID_STREAM_FLAG` (r4 `init-mix-badflag`); LOOPBACK and
+/// RATEADJUST, left out, are `E_INVALIDARG` with `log_flag` set (the DLL
+/// logs the restriction once; Windows accepts LOOPBACK on a render
+/// endpoint, r4 `init-mix-loopback 0x0`); `SRC_DEFAULT_QUALITY` without
+/// `AUTOCONVERTPCM` is `E_INVALIDARG` (r4 `init-src-only-*`, for every
+/// format); a negative duration `E_INVALIDARG` (r4 `init-mix-negative`).
+pub fn initialize_checks(
+    initialized: bool,
+    format_given: bool,
+    mode: u32,
+    flags: u32,
+    hns: i64,
+) -> Result<(), Refusal> {
     if initialized {
         return Err(Refusal::plain(hr::AUDCLNT_E_ALREADY_INITIALIZED));
     }
@@ -144,11 +163,20 @@ pub fn initialize_checks(initialized: bool, format_given: bool, mode: u32, flags
     }
     match mode {
         format::SHAREMODE_SHARED => {}
-        format::SHAREMODE_EXCLUSIVE => return Err(Refusal::plain(hr::AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED)),
+        format::SHAREMODE_EXCLUSIVE => return Err(Refusal::plain(hr::AUDCLNT_E_UNSUPPORTED_FORMAT)),
         _ => return Err(Refusal::plain(hr::E_INVALIDARG)),
+    }
+    if flags & !KNOWN_FLAGS != 0 {
+        return Err(Refusal::plain(hr::AUDCLNT_E_INVALID_STREAM_FLAG));
     }
     if flags & !ACCEPTED_FLAGS != 0 {
         return Err(Refusal { hr: hr::E_INVALIDARG, log_flag: true });
+    }
+    if flags & STREAMFLAGS_SRC_DEFAULT_QUALITY != 0 && flags & STREAMFLAGS_AUTOCONVERTPCM == 0 {
+        return Err(Refusal::plain(hr::E_INVALIDARG));
+    }
+    if hns < 0 {
+        return Err(Refusal::plain(hr::E_INVALIDARG));
     }
     Ok(())
 }
@@ -241,6 +269,10 @@ pub fn service(iid: &Guid, flow: Flow) -> Result<Service, u32> {
         guid::IID_ISIMPLEAUDIOVOLUME => Ok(Service::SimpleVolume),
         guid::IID_ICHANNELAUDIOVOLUME => Ok(Service::ChannelVolume),
         guid::IID_IAUDIOSESSIONCONTROL => Ok(Service::SessionControl),
+        // A client not initialized with RATEADJUST (minwine has none, D477
+        // item 1): native run r4 `render-getservice-clockadj 0x80070057
+        // null` (D517).
+        guid::IID_IAUDIOCLOCKADJUSTMENT => Err(hr::E_INVALIDARG),
         _ => Err(hr::E_NOINTERFACE),
     }
 }
@@ -490,7 +522,10 @@ impl Client {
         self.empty_get = false;
     }
 
-    /// `SetEventHandle(handle)` (D485 item 4): `Ok` means EVENT.
+    /// `SetEventHandle(handle)` (D485 item 4, amended by D517): `Ok` means
+    /// EVENT. A second call, once an event is set, is `E_UNEXPECTED`
+    /// (native run r4 `render-seteventhandle-again 0x8000ffff`, the same
+    /// handle again).
     pub fn set_event(&self, handle: u64) -> Result<(), u32> {
         self.need_init()?;
         if !self.event_mode {
@@ -498,6 +533,9 @@ impl Client {
         }
         if handle == 0 {
             return Err(hr::E_INVALIDARG);
+        }
+        if self.event_set {
+            return Err(hr::E_UNEXPECTED);
         }
         Ok(())
     }
@@ -597,10 +635,14 @@ impl Client {
         hr::S_OK
     }
 
-    /// `IAudioCaptureClient::ReleaseBuffer(frames)` (D488 item 5).
+    /// `IAudioCaptureClient::ReleaseBuffer(frames)` (D488 item 5, amended
+    /// by D517): 0 with nothing checked out is `S_OK` at any time (native
+    /// run r4 `capture-release-without-get 0x0` after a whole packet was
+    /// released, and `m9_wasapi_capture`'s second `ReleaseBuffer(0)`);
+    /// another count is `AUDCLNT_E_OUT_OF_ORDER`.
     pub fn capture_release(&mut self, frames: u32) -> Result<(), u32> {
         if self.checkout == 0 {
-            if frames == 0 && self.empty_get {
+            if frames == 0 {
                 self.empty_get = false;
                 return Ok(());
             }

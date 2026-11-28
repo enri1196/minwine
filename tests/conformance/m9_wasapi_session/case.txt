@@ -12,6 +12,11 @@
 # then right 990 Hz at 0.25 (written at 1.0, the session's right channel at
 # 0.25); a third tone written while the session is muted must not reach the
 # sink, which the left channel's silence outside its one tone checks.
+# Since D517 (Task 32 slice 9, native run r4 46186161982:
+# docs/m9-evidence/task32-wasapi-probe-r4-windows/ and
+# task32-wasapi-r4-windows/m9_wasapi_session/): RPC_X_NULL_REF_POINTER for
+# NULL value pointers, an inactive session without a stream, a grouping
+# parameter other than GUID_NULL.
 exe = m9_wasapi_session.exe
 since = M9
 oracle = no

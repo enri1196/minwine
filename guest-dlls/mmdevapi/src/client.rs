@@ -13,7 +13,10 @@
 //! at 104, the client properties at 120, the session's handle at 128 (0
 //! before Initialize), the engine period in the stream's frames at 136, the
 //! [`Client`] state at 144, and after it 1 for a following client (D494),
-//! whose GUID is all zero: it is bound to the default of its flow.
+//! whose GUID is all zero: it is bound to the default of its flow; then the
+//! live render or capture client service (0: none, D517) and the device
+//! position of the epochs before the last Reset, in frames of SDL's device
+//! rate (D517).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -21,7 +24,9 @@ use nt_types::window::audio as sel;
 use wasapi::client::{self, CaptureGet, CapturePacket, Client, Engine, Release, ResetAction, Service};
 use wasapi::device::{self, Flow};
 use wasapi::format::{self, Encoding, Malformed, Support, Wave};
-use wasapi::guid::{Guid, IID_IAUDIOCLIENT, IID_IAUDIOCLIENT2, IID_IAUDIOCLIENT3, IID_IMARSHAL, IID_IUNKNOWN};
+use wasapi::guid::{
+    Guid, IID_IAGILEOBJECT, IID_IAUDIOCLIENT, IID_IAUDIOCLIENT2, IID_IAUDIOCLIENT3, IID_IMARSHAL, IID_IUNKNOWN,
+};
 use wasapi::session::{self as ws, Handle, Key};
 use wasapi::stream::{self, Status};
 use wasapi::{hr, status, table};
@@ -52,7 +57,9 @@ const SESSIONH: u64 = 128;
 const PERIOD: u64 = 136;
 const STATE: u64 = 144;
 const FOLLOW: u64 = (STATE + client::STATE_SIZE as u64 + 7) & !7;
-const SIZE: u64 = FOLLOW + 8;
+const BUFFER_SERVICE: u64 = FOLLOW + 8;
+const DEVICE_BASE: u64 = BUFFER_SERVICE + 8;
+const SIZE: u64 = DEVICE_BASE + 8;
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
 
@@ -229,6 +236,15 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
     if g == IID_IMARSHAL {
         return base::ftm_marshal(read_u64(this + FTM), iid, out);
     }
+    // IAgileObject, another pointer than the client (D517: native run r4
+    // `client-qi-agile 0x0 set other`): the marshaler's IMarshal, whose
+    // IUnknown methods are the client's, is that pointer (IAgileObject has
+    // no method of its own).
+    if g == IID_IAGILEOBJECT {
+        let mut marshal_iid = [0u8; 16];
+        marshal_iid.copy_from_slice(&IID_IMARSHAL);
+        return base::ftm_marshal(read_u64(this + FTM), ptr::addr_of(&mut marshal_iid), out);
+    }
     if ![IID_IUNKNOWN, IID_IAUDIOCLIENT, IID_IAUDIOCLIENT2, IID_IAUDIOCLIENT3].contains(&g) {
         write_u64(out, 0);
         return hr::E_NOINTERFACE;
@@ -288,11 +304,11 @@ pub extern "system" fn release(this: u64) -> u32 {
 /// The format and flags checks, then OPEN (D483 item 4, D484 item 5).
 fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -> u32 {
     locked(o, |s| {
-        if let Err(r) = client::initialize_checks(s.initialized(), fmt != 0, mode, flags) {
+        if let Err(r) = client::initialize_checks(s.initialized(), fmt != 0, mode, flags, hns) {
             if r.log_flag {
                 base::once(
                     16,
-                    &[b"restriction wasapi-stream-flag absent: IAudioClient::Initialize refused a loopback, rate-adjust or unknown stream flag with E_INVALIDARG (D477, D483)"],
+                    &[b"restriction wasapi-stream-flag absent: IAudioClient::Initialize refused AUDCLNT_STREAMFLAGS_LOOPBACK or RATEADJUST with E_INVALIDARG (D477, D483, D517)"],
                 );
             }
             return r.hr;
@@ -450,12 +466,20 @@ extern "system" fn is_format_supported(this: u64, mode: u32, fmt: u64, closest: 
     let parsed = read_format(fmt);
     match format::shared_support(parsed, &mix) {
         Support::Unsupported => hr::AUDCLNT_E_UNSUPPORTED_FORMAT,
+        Support::Invalid => hr::E_INVALIDARG,
         Support::Closest(c) => {
             let h = give_format(&c, closest);
             if h == hr::S_OK { hr::S_FALSE } else { h }
         }
         Support::Exact => {
-            let Some(slots) = parsed.ok().and_then(|w| w.op114(sel::NO_MASK)) else {
+            let Ok(w) = parsed else { return hr::AUDCLNT_E_UNSUPPORTED_FORMAT };
+            // A representation operation 114 lacks (64-bit float) is still
+            // answered S_OK, as Windows does (D517); Initialize refuses it.
+            if !w.engine_accepts() {
+                return hr::S_OK;
+            }
+            // The mix format's speaker order: the mask is not compared (D517).
+            let Some(slots) = Wave { mask: None, ..w }.op114(sel::NO_MASK) else {
                 return hr::AUDCLNT_E_UNSUPPORTED_FORMAT;
             };
             let answer = base::call(&[
@@ -547,13 +571,28 @@ extern "system" fn reset(this: u64) -> u32 {
         Err(h) => h,
         Ok(ResetAction::AlreadyReset) => hr::S_FALSE,
         Ok(ResetAction::Reset) => {
+            // The device position goes on across a Reset (D517): keep the
+            // epoch's frames, read before the RESET zeroes them.
+            let kept = stream_status(this, s).map(|st| epoch_device_frames(this, &st));
             let h = stream_code(s, base::call(&[sel::RESET, read_u64(this + ID)]));
             if h == hr::S_OK {
+                if let Ok(n) = kept {
+                    write_u64(this + DEVICE_BASE, read_u64(this + DEVICE_BASE).saturating_add(n));
+                }
                 s.reset_done();
             }
             h
         }
     })
+}
+
+/// The frames of the current epoch at SDL's device rate (the stream's
+/// rate when SDL reports none): what was played (render) or recorded
+/// (capture), rounded down.
+fn epoch_device_frames(o: u64, st: &Status) -> u64 {
+    let frames = if flow_of(o) == Flow::Capture { st.captured } else { st.consumed };
+    let rate = wave_of(o).rate;
+    client::convert_down(frames, rate, st.device_rate.unwrap_or(rate))
 }
 
 /// `HRESULT SetEventHandle(HANDLE)` (D485 item 4): EVENT keeps the event
@@ -589,8 +628,41 @@ extern "system" fn get_service(this: u64, iid: u64, out: u64) -> u32 {
                 None => hr::AUDCLNT_E_NOT_INITIALIZED,
             }
         }
+        Ok(svc @ (Service::Render | Service::Capture)) => buffer_service(this, svc, out),
         Ok(svc) => service::create(svc, this, out),
     }
+}
+
+/// The render or capture client: the one alive, else a new one (D517:
+/// native run r4 `render-getservice-twice same` while the first was held;
+/// the capture client by the same rule, to check). Under the client's lock,
+/// which the service's last Release takes to clear the slot, so a service
+/// on its way out (count 0) is never handed out again.
+fn buffer_service(o: u64, svc: Service, out: u64) -> u32 {
+    k::RtlAcquireSRWLockExclusive(o + LOCK);
+    let live = read_u64(o + BUFFER_SERVICE);
+    let h = if live != 0 && service::try_add_ref(live) {
+        write_u64(out, live);
+        hr::S_OK
+    } else {
+        let h = service::create(svc, o, out);
+        if h == hr::S_OK {
+            write_u64(o + BUFFER_SERVICE, read_u64(out));
+        }
+        h
+    };
+    k::RtlReleaseSRWLockExclusive(o + LOCK);
+    h
+}
+
+/// The render or capture client `svc` of client `o` is going: forget it
+/// unless a newer one took its place.
+pub fn buffer_service_gone(o: u64, svc: u64) {
+    k::RtlAcquireSRWLockExclusive(o + LOCK);
+    if read_u64(o + BUFFER_SERVICE) == svc {
+        write_u64(o + BUFFER_SERVICE, 0);
+    }
+    k::RtlReleaseSRWLockExclusive(o + LOCK);
 }
 
 // ------------------------------------------------------------ IAudioClient2
@@ -717,7 +789,12 @@ pub fn get_buffer(o: u64, frames: u32, out: u64) -> u32 {
     }
     locked(o, |s| {
         let h = match s.get_buffer(frames) {
-            Ok(false) => return hr::S_OK,
+            // 0 frames: S_OK with NULL written (D517: native run r4
+            // `render-getbuffer-zero 0x0 null`), nothing checked out.
+            Ok(false) => {
+                write_u64(out, 0);
+                return hr::S_OK;
+            }
             Ok(true) => match stream_status(o, s) {
                 Ok(st) => match s.check_out(frames, read_u32(o + CAPACITY), st.padding) {
                     Ok(()) => {
@@ -789,7 +866,10 @@ pub fn clock_position(o: u64, out: u64, qpc: u64) -> u32 {
 }
 
 /// IAudioClock2::GetDevicePosition: the position in frames of SDL's
-/// device rate; `AUDCLNT_S_POSITION_STALLED` before the first Start.
+/// device rate since Initialize, Resets included, and `S_OK` before Start
+/// too (D517: native run r4 `clock2-device-position-hr 0x0` with 19046
+/// frames after a Stop and a Reset that took GetPosition back to 0;
+/// `m9_wasapi`'s `GetDevicePosition before Start got 0x0`).
 pub fn device_position(o: u64, out: u64, qpc: u64) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
@@ -797,11 +877,12 @@ pub fn device_position(o: u64, out: u64, qpc: u64) -> u32 {
     locked(o, |s| match position(o, s) {
         Ok((frames, st)) => {
             let rate = wave_of(o).rate;
-            write_u64(out, client::convert_down(frames, rate, st.device_rate.unwrap_or(rate)));
+            let now = client::convert_down(frames, rate, st.device_rate.unwrap_or(rate));
+            write_u64(out, read_u64(o + DEVICE_BASE).saturating_add(now));
             if qpc != 0 {
                 write_u64(qpc, st.query_time);
             }
-            if s.started { hr::S_OK } else { hr::AUDCLNT_S_POSITION_STALLED }
+            hr::S_OK
         }
         Err(h) => h,
     })
@@ -980,8 +1061,13 @@ pub fn capture_get_buffer(o: u64, data: u64, frames: u64, flags: u64, position: 
             },
         };
         write_u32(frames, p.frames);
-        write_u32(flags, p.flags);
-        if p.frames != 0 {
+        if p.frames == 0 {
+            // AUDCLNT_S_BUFFER_EMPTY: NULL data, the flags and positions
+            // untouched (D517: native run r4 `capture-getbuffer-empty
+            // 0x8890001 null`, `-frames-flags 0 77`).
+            write_u64(data, 0);
+        } else {
+            write_u32(flags, p.flags);
             write_u64(data, read_u64(o + BUFFER));
             if position != 0 {
                 write_u64(position, p.position);

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D517
 - **Superseded by:** —
 
 **Decision.** IAudioRenderClient hands out a buffer that belongs to the

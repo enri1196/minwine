@@ -109,20 +109,21 @@ pub fn lock_server(lock: bool) {
 }
 
 /// `HRESULT DllCanUnloadNow(void)`: S_OK exactly when no object, factory
-/// or lock is alive (D479). The process's enumerator is not counted (D507),
-/// nor, since D512, the notification worker, a registration or the pins:
-/// Windows' answer for one program state differs between runs (run r2's
-/// `m9_mmdevice` got S_FALSE after the worker had started and every client
-/// was unregistered, run r3's S_OK at the same point; with only the
-/// enumerator held, r2's S_OK after two GetDefaultAudioEndpoint calls and r3's S_FALSE
-/// right after `CoCreateInstance`), so it counts work of its own that
-/// ends; minwine answers the settled state. The pins (the enumerator, the worker, the completion
-/// threads) keep the code mapped whatever combase's
-/// `CoFreeUnusedLibraries` does with the answer. Whether devices,
-/// collections and clients count on Windows is to check (no endpoint in
-/// runs r1 to r3).
+/// or lock is alive (D479), the program's references to the process's
+/// enumerator included (D516, amending D507 and D512): with only the
+/// enumerator held, Windows answered S_FALSE right after
+/// `CoCreateInstance` in run r3 and twice in run r4 (`observe
+/// unload-only-enumerator 0x1`, again a second later), and S_OK once the
+/// program had released it (r2 to r4 `unload-nothing-alive`); run r2's
+/// S_OK with the enumerator held, after two GetDefaultAudioEndpoint calls
+/// on a runner without a device, stays unexplained. The DLL's own
+/// reference on the enumerator, the notification worker, a registration
+/// and the pins do not count (D512; a registration was only ever observed
+/// with the enumerator held). The pins (the enumerator, the worker, the
+/// completion threads) keep the code mapped whatever combase's
+/// `CoFreeUnusedLibraries` does with the answer.
 pub fn can_unload_now() -> u32 {
-    let idle = LIVE.load(Ordering::Acquire) == 0 && LOCKS.load(Ordering::Acquire) == 0;
+    let idle = LIVE.load(Ordering::Acquire) == 0 && LOCKS.load(Ordering::Acquire) == 0 && !crate::enumerator::held();
     if idle { hr::S_OK } else { hr::S_FALSE }
 }
 

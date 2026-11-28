@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D494
+- **Amended by:** D494, D517
 - **Superseded by:** —
 
 **Decision.** mmdevapi keeps one session table for the process. A session is

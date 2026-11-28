@@ -50,6 +50,19 @@
 // `reg-enumerator-inproc-raw`): r1 and r2 printed them lower case and as a
 // file name only.
 //
+// D516/D517 (after run r4, the first with endpoints: VB-CABLE's): the NULL
+// IID to IMMDevice::Activate faulted and ended the device family before the
+// capture endpoint's lines and `default-again`; it now runs under __try
+// (`render-activate-null-iid fault <code>`). New lines for what r4 left
+// open: every active endpoint's flow, mix format, periods, engine periods
+// and device format (the `endpoints` family: VB-CABLE's "16 Ch" endpoint
+// among them); Reset on a fresh stream (`render-reset-fresh`); GetService
+// twice for the clock and the capture client; the first capture packet with
+// DATA_DISCONTINUITY (`capture-discontinuity-first`); and the `sessions2`
+// family: the grouping parameter of two sessions, the state after a
+// session's last stream went, the NULL answers of the other session
+// methods, and the session events one registration gets per call.
+//
 // Runs (D477): r1 on a plain windows-2025 runner through
 // m9-inherit-windows (programs=m9_wasapi_probe); r2 through the same
 // workflow with audio=scream, after the job has installed the pinned
@@ -640,9 +653,18 @@ static void device_family(const char *b, IMMDevice *d, EDataFlow flow) {
     hro(J(b, "activate-local-server"), M(d, Activate, &g_iid_client, CLSCTX_LOCAL_SERVER, 0, (void **)&u), u);
     urel(u);
     hrl(J(b, "activate-null-out"), M(d, Activate, &g_iid_client, CLSCTX_ALL, 0, 0));
+    // r4 faulted here (D516): under __try now, so the family goes on.
+    DWORD code = 0;
     u = PAT;
-    hro(J(b, "activate-null-iid"), M(d, Activate, 0, CLSCTX_ALL, 0, (void **)&u), u);
-    urel(u);
+    __try {
+        M(d, Activate, 0, CLSCTX_ALL, 0, (void **)&u);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+    }
+    head(J(b, "activate-null-iid"), "");
+    out("fault ");
+    hex(code);
+    out("\n");
 }
 
 static void family_device(void) {
@@ -1000,6 +1022,7 @@ static void family_render(void) {
     UINT32 cap = 0, pad = 0;
     M(c, GetBufferSize, &cap);
     obs("render-capacity", "", cap);
+    hrl("render-reset-fresh", M(c, Reset));
     hrl("render-start-no-event", M(c, Start));
     M(c, Stop);
     HANDLE ev = CreateEventW(0, FALSE, FALSE, 0);
@@ -1134,6 +1157,10 @@ static void family_clock(void) {
         com_end();
         return;
     }
+    IAudioClock *k_again = 0;
+    M(c, GetService, &g_iid_clock, (void **)&k_again);
+    obs_s("clock-getservice-twice", "", k_again == k ? "same" : k_again ? "other" : "none");
+    urel(k_again);
     UINT64 freq = 0, pos = 7, q = 7;
     hrl("clock-freq-hr", M(k, GetFrequency, &freq));
     head("clock-freq", "");
@@ -1248,6 +1275,10 @@ static void family_capture(void) {
     UINT32 cap = 0;
     M(c, GetBufferSize, &cap);
     obs("capture-capacity", "", cap);
+    IAudioCaptureClient *cc_again = 0;
+    M(c, GetService, &g_iid_capture, (void **)&cc_again);
+    obs_s("capture-getservice-twice", "", cc_again == cc ? "same" : cc_again ? "other" : "none");
+    urel(cc_again);
     M(c, SetEventHandle, ev);
     UINT32 next = 77;
     hrl("capture-nextpacket-stopped-hr", M(cc, GetNextPacketSize, &next));
@@ -1258,7 +1289,7 @@ static void family_capture(void) {
     hro("capture-getbuffer-empty", M(cc, GetBuffer, &p, &n, &fl, 0, 0), p);
     obs2("capture-getbuffer-empty-frames-flags", "", n, fl);
     M(c, Start);
-    unsigned packets = 0, empty = 0, disc = 0, silent = 0;
+    unsigned packets = 0, empty = 0, disc = 0, silent = 0, first_disc = 0;
     UINT32 minp = 0xffffffff, maxp = 0;
     LONGLONG t0 = qpc();
     while (tenth_ms(qpc() - t0) < 5000) {
@@ -1275,8 +1306,11 @@ static void family_capture(void) {
                 minp = n;
             if (n > maxp)
                 maxp = n;
-            if (fl & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY)
+            if (fl & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) {
                 disc++;
+                if (!first_disc)
+                    first_disc = packets;
+            }
             if (fl & AUDCLNT_BUFFERFLAGS_SILENT)
                 silent++;
             if (packets == 3) {
@@ -1293,6 +1327,7 @@ static void family_capture(void) {
     obs("capture-packets", "", packets);
     obs2("capture-packet-min-max", "", minp, maxp);
     obs("capture-discontinuities", "", disc);
+    obs("capture-discontinuity-first", "", first_disc);
     obs("capture-silent", "", silent);
     hrl("capture-release-without-get", M(cc, ReleaseBuffer, 0));
     M(c, Stop);
@@ -1390,6 +1425,229 @@ static void family_sessions(void) {
         obs_hex("epvol-support", "", mask);
         M(ev, Release);
     }
+    com_end();
+}
+
+// ------------------------------------------------------------ every endpoint (D517)
+
+static const PROPERTYKEY k_devfmt = {{0xf19f064d, 0x082c, 0x4e27, {0xbc, 0x73, 0x68, 0x82, 0xa1, 0xbb, 0x8e, 0x4c}}, 0};
+
+/// Each active endpoint, in EnumAudioEndpoints(eAll) order: its flow, mix
+/// format, periods, IAudioClient3 engine periods and device format.
+static void family_endpoints(void) {
+    com_begin();
+    IMMDeviceCollection *all = 0;
+    if (!enum_ || M(enum_, EnumAudioEndpoints, eAll, DEVICE_STATE_ACTIVE, &all) != S_OK || !all) {
+        obs_s("endpoints", "", "none");
+        com_end();
+        return;
+    }
+    UINT n = 0;
+    M(all, GetCount, &n);
+    obs("endpoints-count", "", n);
+    for (UINT i = 0; i < n && i < 8; i++) {
+        IMMDevice *d = 0;
+        if (M(all, Item, i, &d) != S_OK || !d)
+            continue;
+        const char *b = J("endpoint", num(i));
+        IMMEndpoint *ep = 0;
+        EDataFlow f = (EDataFlow)77;
+        if (M(d, QueryInterface, &g_iid_endpoint, (void **)&ep) == S_OK) {
+            M(ep, GetDataFlow, &f);
+            M(ep, Release);
+        }
+        obs(b, "flow", f);
+        IAudioClient *c = mkclient(d, 0);
+        if (c) {
+            WAVEFORMATEX *mix = 0;
+            if (M(c, GetMixFormat, &mix) == S_OK && mix) {
+                fmt_line(J(b, "mix"), mix);
+                REFERENCE_TIME def = -1, mn = -1;
+                M(c, GetDevicePeriod, &def, &mn);
+                obs2(b, "period", def, mn);
+                IAudioClient3 *c3 = 0;
+                if (M(c, QueryInterface, &g_iid_client3, (void **)&c3) == S_OK) {
+                    UINT32 dp = 0, fu = 0, lo = 0, hi = 0;
+                    HRESULT h = M(c3, GetSharedModeEnginePeriod, mix, &dp, &fu, &lo, &hi);
+                    head(J(b, "engine-period"), "");
+                    hex((unsigned)h);
+                    out(" ");
+                    out(num(dp));
+                    out(" ");
+                    out(num(fu));
+                    out(" ");
+                    out(num(lo));
+                    out(" ");
+                    out(num(hi));
+                    out("\n");
+                    M(c3, Release);
+                }
+                CoTaskMemFree(mix);
+            }
+            M(c, Release);
+        }
+        IPropertyStore *ps = 0;
+        if (M(d, OpenPropertyStore, STGM_READ, &ps) == S_OK && ps) {
+            PROPVARIANT v;
+            fill(&v, sizeof v, 0);
+            if (M(ps, GetValue, &k_devfmt, &v) == S_OK && v.vt == VT_BLOB && v.blob.cbSize >= sizeof(WAVEFORMATEX))
+                fmt_line(J(b, "device-format"), (const WAVEFORMATEX *)v.blob.pBlobData);
+            PropVariantClear(&v);
+            M(ps, Release);
+        }
+        M(d, Release);
+    }
+    M(all, Release);
+    com_end();
+}
+
+// ------------------------------------------------------------ sessions, second part (D517)
+
+typedef struct {
+    IAudioSessionEventsVtbl *lpVtbl;
+    volatile LONG refs, simple, ctx_given, state, last_state;
+} Sev;
+
+static HRESULT STDMETHODCALLTYPE sv_qi(IAudioSessionEvents *t, REFIID iid, void **o) {
+    (void)iid;
+    *o = t;
+    InterlockedIncrement(&((Sev *)t)->refs);
+    return S_OK;
+}
+static ULONG STDMETHODCALLTYPE sv_add(IAudioSessionEvents *t) {
+    return (ULONG)InterlockedIncrement(&((Sev *)t)->refs);
+}
+static ULONG STDMETHODCALLTYPE sv_rel(IAudioSessionEvents *t) {
+    return (ULONG)InterlockedDecrement(&((Sev *)t)->refs);
+}
+static HRESULT STDMETHODCALLTYPE sv_name(IAudioSessionEvents *t, LPCWSTR n, LPCGUID c) {
+    (void)t, (void)n, (void)c;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE sv_simple(IAudioSessionEvents *t, float l, BOOL m, LPCGUID c) {
+    (void)l, (void)m;
+    Sev *e = (Sev *)t;
+    InterlockedExchange(&e->ctx_given, c != 0);
+    InterlockedIncrement(&e->simple);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE sv_chan(IAudioSessionEvents *t, DWORD n, float *l, DWORD ch, LPCGUID c) {
+    (void)t, (void)n, (void)l, (void)ch, (void)c;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE sv_group(IAudioSessionEvents *t, LPCGUID g, LPCGUID c) {
+    (void)t, (void)g, (void)c;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE sv_state(IAudioSessionEvents *t, AudioSessionState st) {
+    Sev *e = (Sev *)t;
+    InterlockedExchange(&e->last_state, st);
+    InterlockedIncrement(&e->state);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE sv_disc(IAudioSessionEvents *t, AudioSessionDisconnectReason r) {
+    (void)t, (void)r;
+    return S_OK;
+}
+static IAudioSessionEventsVtbl sev_vt_ = {sv_qi, sv_add, sv_rel, sv_name, sv_name, sv_simple, sv_chan, sv_group,
+                                          sv_state, sv_disc};
+
+G(g_session_a, 0x6d696e77, 0x696e, 0x5f61, 0x75, 0x64, 0x69, 0x6f, 0x5f, 0x73, 0x5f, 0x61);
+G(g_session_b, 0x6d696e77, 0x696e, 0x5f61, 0x75, 0x64, 0x69, 0x6f, 0x5f, 0x73, 0x5f, 0x62);
+G(g_ctx, 0x11111111, 0x2222, 0x3333, 0x44, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55);
+
+static void family_sessions2(void) {
+    com_begin();
+    IAudioSessionManager2 *sm = 0;
+    if (!render_ || M(render_, Activate, &g_iid_sessmgr2, CLSCTX_ALL, 0, (void **)&sm) != S_OK || !sm) {
+        obs_s("sessions2", "", "skipped no-default-render");
+        com_end();
+        return;
+    }
+    // The grouping parameter: GUID_NULL or not, and one per session or not.
+    IAudioSessionControl *a = 0, *b = 0;
+    M(sm, GetAudioSessionControl, &g_session_a, 0, &a);
+    M(sm, GetAudioSessionControl, &g_session_b, 0, &b);
+    if (a && b) {
+        GUID ga = g_null, gb = g_null;
+        hrl("sess2-grouping-hr", M(a, GetGroupingParam, &ga));
+        M(b, GetGroupingParam, &gb);
+        obs_s("sess2-grouping", "", geq(&ga, &g_null) ? "null" : "set");
+        obs_s("sess2-grouping-two-sessions", "", geq(&ga, &gb) ? "same" : "other");
+        // The NULL answers of the methods r4 did not ask.
+        hrl("sess2-null-getdisplayname", M(a, GetDisplayName, 0));
+        hrl("sess2-null-geticonpath", M(a, GetIconPath, 0));
+        hrl("sess2-null-seticonpath", M(a, SetIconPath, 0, 0));
+        hrl("sess2-null-getgrouping", M(a, GetGroupingParam, 0));
+        hrl("sess2-null-setgrouping", M(a, SetGroupingParam, 0, 0));
+        IAudioSessionControl2 *a2 = 0;
+        if (M(a, QueryInterface, &g_iid_session2, (void **)&a2) == S_OK) {
+            hrl("sess2-null-identifier", M(a2, GetSessionIdentifier, 0));
+            hrl("sess2-null-instance-identifier", M(a2, GetSessionInstanceIdentifier, 0));
+            hrl("sess2-null-processid", M(a2, GetProcessId, 0));
+            M(a2, Release);
+        }
+        ISimpleAudioVolume *sv = 0;
+        if (M(sm, GetSimpleAudioVolume, &g_session_a, FALSE, &sv) == S_OK) {
+            hrl("sess2-null-getmute", M(sv, GetMute, 0));
+            M(sv, Release);
+        }
+        // The state while the control lives and the session's one stream
+        // comes and goes.
+        AudioSessionState st = (AudioSessionState)77;
+        M(a, GetState, &st);
+        obs("sess2-state-no-stream", "", st);
+        IAudioClient *c = mkclient(render_, 0);
+        WAVEFORMATEX *mix = 0;
+        if (c && M(c, GetMixFormat, &mix) == S_OK &&
+            M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, &g_session_a) == S_OK) {
+            M(a, GetState, &st);
+            obs("sess2-state-one-stream", "", st);
+            IChannelAudioVolume *cv = 0;
+            if (M(c, GetService, &g_iid_chanvol, (void **)&cv) == S_OK) {
+                hrl("sess2-null-chan-count", M(cv, GetChannelCount, 0));
+                hrl("sess2-null-chan-get", M(cv, GetChannelVolume, 0, 0));
+                hrl("sess2-null-chan-getall", M(cv, GetAllVolumes, 2, 0));
+                M(cv, Release);
+            }
+            // Session events per call, with one registration.
+            static Sev e = {&sev_vt_, 1};
+            ISimpleAudioVolume *v = 0;
+            M(c, GetService, &g_iid_simplevol, (void **)&v);
+            hrl("sess2-register", M(a, RegisterAudioSessionNotification, (IAudioSessionEvents *)&e));
+            if (v) {
+                LONG s0 = e.simple;
+                M(v, SetMasterVolume, 0.5f, &g_ctx);
+                Sleep(500);
+                obs("sess2-events-changed", "", e.simple - s0);
+                s0 = e.simple;
+                M(v, SetMasterVolume, 0.5f, &g_ctx);
+                Sleep(500);
+                obs("sess2-events-same-level", "", e.simple - s0);
+                s0 = e.simple;
+                M(v, SetMasterVolume, 1.0f, 0);
+                Sleep(500);
+                obs("sess2-events-null-context", "", e.simple - s0);
+                obs("sess2-events-null-context-given", "", e.ctx_given);
+                M(v, Release);
+            }
+            LONG t0 = e.state;
+            M(c, Release);
+            c = 0;
+            Sleep(500);
+            M(a, GetState, &st);
+            obs("sess2-state-after-last-stream", "", st);
+            obs("sess2-state-events-at-release", "", e.state - t0);
+            obs("sess2-state-event-last", "", e.last_state);
+            hrl("sess2-unregister", M(a, UnregisterAudioSessionNotification, (IAudioSessionEvents *)&e));
+        }
+        if (mix)
+            CoTaskMemFree(mix);
+        urel(c);
+    }
+    urel(a);
+    urel(b);
+    M(sm, Release);
     com_end();
 }
 
@@ -1795,9 +2053,11 @@ void entry(void) {
     obs("load-mmdevapi", "", mmdev_ ? 0 : (long long)GetLastError());
     if (fam("dlls", family_dlls) && fam("undocumented", family_undocumented) && fam("registry", family_registry) &&
         fam("enumerator", family_enumerator) && fam("device", family_device) &&
-        fam("properties", family_properties) && fam("client", family_client) && fam("formats", family_formats) &&
+        fam("properties", family_properties) && fam("endpoints", family_endpoints) &&
+        fam("client", family_client) && fam("formats", family_formats) &&
         fam("initialize", family_initialize) && fam("render", family_render) && fam("clock", family_clock) &&
-        fam("capture", family_capture) && fam("sessions", family_sessions) && fam("notify", family_notify) &&
+        fam("capture", family_capture) && fam("sessions", family_sessions) &&
+        fam("sessions2", family_sessions2) && fam("notify", family_notify) &&
         fam("activate-async", family_activate_async))
         out("observe done\n");
     ExitProcess(0);

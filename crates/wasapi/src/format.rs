@@ -58,10 +58,24 @@ pub struct Wave {
     pub mask: Option<u32>,
 }
 
-/// The format is not a valid description (the pages' "invalid format
-/// description").
+/// Why a format is not taken as written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Malformed;
+pub enum Malformed {
+    /// `WAVE_FORMAT_EXTENSIBLE` with `cbSize` below 22: `E_INVALIDARG` from
+    /// IsFormatSupported (native run r4 `fs-ext-cb0 0x80070057 null`, D517)
+    /// and from Initialize.
+    Extensible,
+    /// No description (no channel, a rate of 0, a container that is not a
+    /// whole number of bytes, valid bits of 0 or past the container):
+    /// `AUDCLNT_E_UNSUPPORTED_FORMAT` from IsFormatSupported (r4 `fs-ch0`),
+    /// `E_INVALIDARG` from Initialize (D484 item 5).
+    Invalid,
+    /// A PCM or float format whose `nAvgBytesPerSec` is not its rate times
+    /// its channels times its sample size: similar, never exact (r4
+    /// `fs-bad-bps 0x1 set`, D517). `nBlockAlign` is not read at all (r4
+    /// `fs-bad-align 0x0 null`).
+    Inconsistent(Wave),
+}
 
 fn u16_at(b: &[u8], o: usize) -> u16 {
     u16::from_le_bytes([b[o], b[o + 1]])
@@ -97,30 +111,32 @@ fn lowest_speakers(mask: u32, channels: u16) -> u32 {
     out
 }
 
-/// Read the format in `b` (D484 item 2): its fixed part, and the
-/// extensible part when the tag and `cbSize` say so (see
-/// [`size_to_read`]).
+/// Read the format in `b` (D484 item 2, amended by D517): its fixed part,
+/// and the extensible part when the tag and `cbSize` say so (see
+/// [`size_to_read`]). A mask naming fewer speakers than channels is kept
+/// as 0, SDL's order (native run r4 accepted a stereo format with the mask
+/// FL alone, `fs-shared-f32-48k-2-maskfl 0x0 null`); `nBlockAlign` is not
+/// read.
 pub fn parse(b: &[u8]) -> Result<Wave, Malformed> {
     if b.len() < WAVEFORMATEX_SIZE {
-        return Err(Malformed);
+        return Err(Malformed::Invalid);
     }
     let tag = u16_at(b, 0);
     let channels = u16_at(b, 2);
     let rate = u32_at(b, 4);
     let avg = u32_at(b, 8);
-    let align = u16_at(b, 12);
     let bits = u16_at(b, 14);
     let cb = u16_at(b, 16);
+    if tag == WAVE_FORMAT_EXTENSIBLE && (cb < EXTENSIBLE_CB || b.len() < EXTENSIBLE_SIZE) {
+        return Err(Malformed::Extensible);
+    }
     if channels == 0 || rate == 0 {
-        return Err(Malformed);
+        return Err(Malformed::Invalid);
     }
     let (encoding, valid, mask) = match tag {
         WAVE_FORMAT_PCM => (Encoding::Pcm, bits, None),
         WAVE_FORMAT_IEEE_FLOAT => (Encoding::Float, bits, None),
         WAVE_FORMAT_EXTENSIBLE => {
-            if cb < EXTENSIBLE_CB || b.len() < EXTENSIBLE_SIZE {
-                return Err(Malformed);
-            }
             let valid = u16_at(b, 18);
             let mask = u32_at(b, 20);
             let mut sub: Guid = [0; 16];
@@ -133,25 +149,23 @@ pub fn parse(b: &[u8]) -> Result<Wave, Malformed> {
                 Encoding::Other
             };
             if valid == 0 || valid > bits {
-                return Err(Malformed);
+                return Err(Malformed::Invalid);
             }
-            if mask != 0 && mask.count_ones() < u32::from(channels) {
-                return Err(Malformed);
-            }
-            (encoding, valid, Some(lowest_speakers(mask, channels)))
+            let mask = if mask.count_ones() < u32::from(channels) { 0 } else { lowest_speakers(mask, channels) };
+            (encoding, valid, Some(mask))
         }
         _ => (Encoding::Other, bits, None),
     };
+    let w = Wave { encoding, channels, rate, bits, valid, mask };
     if encoding != Encoding::Other {
-        let bytes = u32::from(bits / 8);
-        let ok_bits = bits != 0 && bits.is_multiple_of(8);
-        let ok_align = u32::from(align) == u32::from(channels) * bytes;
-        let ok_avg = u64::from(avg) == u64::from(rate) * u64::from(align);
-        if !ok_bits || !ok_align || !ok_avg {
-            return Err(Malformed);
+        if bits == 0 || !bits.is_multiple_of(8) {
+            return Err(Malformed::Invalid);
+        }
+        if u64::from(avg) != u64::from(rate) * u64::from(w.block_align()) {
+            return Err(Malformed::Inconsistent(w));
         }
     }
-    Ok(Wave { encoding, channels, rate, bits, valid, mask })
+    Ok(w)
 }
 
 impl Wave {
@@ -240,56 +254,74 @@ pub fn mix(sdl_channels: u32) -> Wave {
 /// Shared mode's answer for a format, before the endpoint is asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Support {
-    /// Supported exactly (`S_OK`), once operation 114's FORMAT agrees.
+    /// Supported exactly (`S_OK`), once operation 114's FORMAT agrees for a
+    /// representation it has ([`Wave::engine_accepts`]).
     Exact,
-    /// `S_FALSE` with this closest match.
+    /// `S_FALSE` with this closest match, the mix format itself (D517).
     Closest(Wave),
     /// `AUDCLNT_E_UNSUPPORTED_FORMAT`.
     Unsupported,
+    /// `E_INVALIDARG` ([`Malformed::Extensible`]).
+    Invalid,
 }
 
-/// Does `w` have the mix format's rate, channels and speakers (D484
-/// item 3)?
+/// Does `w` have the mix format's rate and channels? The speaker mask is
+/// not compared (D517: native run r4 supported a stereo format with a mask
+/// of 0, of FL alone and of FL FR FC exactly, `fs-shared-f32-48k-2-mask0`,
+/// `-maskfl`, `-mask7`).
 fn matches_mix(w: &Wave, mix: &Wave) -> bool {
-    let speakers = match w.mask {
-        None => true,
-        Some(0) => false,
-        Some(m) => Some(m) == mix.mask,
-    };
-    w.rate == mix.rate && w.channels == mix.channels && speakers
+    w.rate == mix.rate && w.channels == mix.channels
 }
 
-/// Shared mode's answer for `w` against `mix` (D484 items 3 and 4).
+/// A representation shared mode answers exactly at the mix rate and
+/// channels: one operation 114 accepts, or 64-bit float, which Windows
+/// reports as supported and then refuses at Initialize (r4 `fs-shared-f64-48k-2
+/// 0x0 null`, `init-*-f64-48k-2 0x88890008`, D517).
+fn shared_representation(w: &Wave) -> bool {
+    w.engine_accepts() || (w.encoding == Encoding::Float && w.bits == 64 && w.valid == 64)
+}
+
+/// Shared mode's answer for `w` against `mix` (D484 items 3 and 4, amended
+/// by D517): the mix rate and channels in a shared representation are
+/// exact; any other PCM or float format is similar, with the mix format as
+/// its closest match (native run r4: every `fs-shared-closest-*` line is
+/// the mix format, whatever the representation asked).
 pub fn shared_support(w: Result<Wave, Malformed>, mix: &Wave) -> Support {
-    let Ok(w) = w else { return Support::Unsupported };
+    let w = match w {
+        Ok(w) => w,
+        Err(Malformed::Extensible) => return Support::Invalid,
+        Err(Malformed::Invalid) => return Support::Unsupported,
+        Err(Malformed::Inconsistent(w)) => {
+            return if w.encoding == Encoding::Other { Support::Unsupported } else { Support::Closest(*mix) };
+        }
+    };
     if w.encoding == Encoding::Other {
         return Support::Unsupported;
     }
-    if w.engine_accepts() && matches_mix(&w, mix) {
+    if matches_mix(&w, mix) && shared_representation(&w) {
         return Support::Exact;
     }
-    let (encoding, bits, valid) =
-        if w.engine_accepts() { (w.encoding, w.bits, w.valid) } else { (mix.encoding, 32, 32) };
-    Support::Closest(Wave { encoding, bits, valid, channels: mix.channels, rate: mix.rate, mask: mix.mask })
+    Support::Closest(*mix)
 }
 
 /// `AUDCLNT_SHAREMODE`.
 pub const SHAREMODE_SHARED: u32 = 0;
 pub const SHAREMODE_EXCLUSIVE: u32 = 1;
 
-/// IsFormatSupported's argument checks (D484 item 4), before the format
-/// is read: a NULL `pFormat` is `E_POINTER`; exclusive mode
-/// `AUDCLNT_E_UNSUPPORTED_FORMAT`; shared mode with a NULL
-/// `ppClosestMatch` `E_POINTER`; another mode `E_INVALIDARG`.
+/// IsFormatSupported's argument checks (D484 item 4, amended by D517),
+/// before the format is read: a NULL `pFormat` is `E_POINTER`; any mode
+/// but shared `AUDCLNT_E_UNSUPPORTED_FORMAT` (exclusive mode is not
+/// provided, D483; an unknown mode is that code on Windows too, native run
+/// r4 `fs-bad-mode 0x88890008` with a NULL `ppClosestMatch`); shared mode
+/// with a NULL `ppClosestMatch` `E_POINTER`.
 pub fn is_format_supported_args(mode: u32, format_given: bool, closest_given: bool) -> Result<(), u32> {
     if !format_given {
         return Err(hr::E_POINTER);
     }
     match mode {
-        SHAREMODE_EXCLUSIVE => Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT),
         SHAREMODE_SHARED if !closest_given => Err(hr::E_POINTER),
         SHAREMODE_SHARED => Ok(()),
-        _ => Err(hr::E_INVALIDARG),
+        _ => Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT),
     }
 }
 
@@ -302,19 +334,28 @@ pub fn is_format_supported(
     mix: &Wave,
 ) -> Result<Support, u32> {
     is_format_supported_args(mode, format.is_some(), closest_given)?;
-    Ok(shared_support(format.unwrap_or(Err(Malformed)), mix))
+    Ok(shared_support(format.unwrap_or(Err(Malformed::Invalid)), mix))
 }
 
-/// The format `Initialize` opens (D484 item 5), or its HRESULT.
-/// `autoconvert` is `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`.
+/// The format `Initialize` opens (D484 item 5, amended by D517), or its
+/// HRESULT. `autoconvert` is `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`. Without
+/// it, the mix rate and channels in a representation operation 114 takes;
+/// with it, any such representation (native run r4: every `init-plain-*` at
+/// 48000 Hz stereo but 64-bit float, every `init-autoconvert-*` but 64-bit
+/// float). A format at the mix rate and channels opens in the mix format's
+/// speaker order, whatever its mask (r4 `init-plain-f32-48k-2-mask*`).
 pub fn initialize_format(w: Result<Wave, Malformed>, mix: &Wave, autoconvert: bool) -> Result<Wave, u32> {
-    let w = w.map_err(|Malformed| hr::E_INVALIDARG)?;
-    if w.encoding == Encoding::Other {
+    let (w, consistent) = match w {
+        Ok(w) => (w, true),
+        Err(Malformed::Inconsistent(w)) => (w, false),
+        Err(Malformed::Extensible | Malformed::Invalid) => return Err(hr::E_INVALIDARG),
+    };
+    if w.encoding == Encoding::Other || !w.engine_accepts() {
         return Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT);
     }
-    if autoconvert || shared_support(Ok(w), mix) == Support::Exact {
-        Ok(w)
-    } else {
-        Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT)
+    let exact = consistent && matches_mix(&w, mix);
+    if exact {
+        return Ok(Wave { mask: None, ..w });
     }
+    if autoconvert { Ok(w) } else { Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT) }
 }

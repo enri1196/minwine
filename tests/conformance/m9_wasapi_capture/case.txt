@@ -10,6 +10,10 @@
 # and positions, event-driven capture, and the two injected tones found by
 # the program itself (left 1000 Hz at 0.5; right 1500 Hz at 0.5, read at
 # 0.25 through the stream's right-channel volume).
+# Since D517 (Task 32 slice 9, native run r4 46186161982:
+# docs/m9-evidence/task32-wasapi-probe-r4-windows/ and
+# task32-wasapi-r4-windows/m9_wasapi_capture/): an empty GetBuffer writes
+# NULL data and leaves the flags; ReleaseBuffer(0) with nothing out is S_OK.
 exe = m9_wasapi_capture.exe
 since = M9
 oracle = no

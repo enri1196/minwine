@@ -22,6 +22,11 @@
 // "m9 wasapi capture: pass|fail"; the exit code is the failures (at most
 // 255). Names, pointers, times and counts are compared, never printed.
 //
+// D517 (native run r4 46186161982): an empty GetBuffer
+// (AUDCLNT_S_BUFFER_EMPTY) writes 0 frames and NULL data and leaves the
+// flags untouched; ReleaseBuffer(0) with nothing checked out is S_OK at any
+// time.
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=vbcable since D511, audio=scream before): without minwine's combase
 // export `minwine_com_set_pump` the program prints "observe native yes", uses
@@ -360,10 +365,10 @@ static void family_sequence(void) {
     is(f, "the padding is the next packet (D488 item 3)", pad, next);
     is(f, "no packet before Start", next, 0);
     is(f, "an empty GetBuffer", (unsigned)M(cc_, GetBuffer, &p, &n, &fl, 0, 0), S_EMPTY_);
-    yes(f, "0 frames and no flags", n == 0 && fl == 0);
-    yes(f, "the pointer untouched", p == PAT);
+    yes(f, "0 frames and the flags untouched (D517)", n == 0 && fl == 77);
+    yes(f, "NULL data (D517)", p == 0);
     is(f, "ReleaseBuffer(0) after an empty packet", (unsigned)M(cc_, ReleaseBuffer, 0), S_OK);
-    is(f, "ReleaseBuffer(0) again", (unsigned)M(cc_, ReleaseBuffer, 0), E_OUT_OF_ORDER_);
+    is(f, "ReleaseBuffer(0) again (D517)", (unsigned)M(cc_, ReleaseBuffer, 0), S_OK);
     is(f, "ReleaseBuffer(1) with nothing out", (unsigned)M(cc_, ReleaseBuffer, 1), E_OUT_OF_ORDER_);
     is(f, "GetBuffer NULL data", (unsigned)M(cc_, GetBuffer, 0, &n, &fl, 0, 0), E_POINTER);
     is(f, "GetBuffer NULL frames", (unsigned)M(cc_, GetBuffer, &p, 0, &fl, 0, 0), E_POINTER);

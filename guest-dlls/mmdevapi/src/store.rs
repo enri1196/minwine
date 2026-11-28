@@ -145,14 +145,14 @@ extern "system" fn get_value(this: u64, key: u64, pv: u64) -> u32 {
     }
 }
 
-/// `HRESULT SetValue(REFPROPERTYKEY, REFPROPVARIANT)`: read-only.
+/// `HRESULT SetValue(REFPROPERTYKEY, REFPROPVARIANT)`: read-only (D516).
 extern "system" fn set_value(_this: u64, _key: u64, _pv: u64) -> u32 {
-    props::READ_ONLY
+    props::SET_VALUE
 }
 
-/// `HRESULT Commit(void)`: read-only.
+/// `HRESULT Commit(void)`: nothing to write (D516).
 extern "system" fn commit(_this: u64) -> u32 {
-    props::READ_ONLY
+    props::COMMIT
 }
 
 pub fn init() -> bool {

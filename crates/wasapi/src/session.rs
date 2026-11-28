@@ -230,6 +230,8 @@ struct Entry {
     refs: u32,
     controls: u32,
     clients: u32,
+    /// A client has joined since the entry was made (D517).
+    had_client: bool,
     running: u32,
     registrations: u32,
     volume: Volume,
@@ -250,6 +252,7 @@ impl Entry {
         refs: 0,
         controls: 0,
         clients: 0,
+        had_client: false,
         running: 0,
         registrations: 0,
         volume: Volume { master: 1.0, mute: false, channels: 0, levels: [1.0; MAX_CHANNELS] },
@@ -259,9 +262,17 @@ impl Entry {
         duck_opt_out: false,
     };
 
+    /// D489 item 2, amended by D517: a session that never had a stream is
+    /// inactive, not expired (native run r4's `m9_wasapi_session`: a
+    /// session opened by GetAudioSessionControl with a new GUID answered
+    /// `AudioSessionStateInactive`, and so did the probe's default session
+    /// opened by the session manager, `sess-control-state 0`); it is expired
+    /// once its last stream went.
     fn state(&self) -> u32 {
-        if self.clients == 0 {
+        if self.clients == 0 && self.had_client {
             STATE_EXPIRED
+        } else if self.clients == 0 {
+            STATE_INACTIVE
         } else if self.running > 0 {
             STATE_ACTIVE
         } else {
@@ -291,6 +302,8 @@ pub struct Table {
     orphan_count: usize,
     /// Events were dropped since the last [`Table::take_lost`].
     lost: bool,
+    /// The grouping parameter a new session starts with (D517).
+    default_grouping: Guid,
 }
 
 impl Default for Table {
@@ -318,7 +331,17 @@ impl Table {
             orphans: [0; MAX_EVENTS],
             orphan_count: 0,
             lost: false,
+            default_grouping: [0; 16],
         }
+    }
+
+    /// The grouping parameter every session made from now on starts with:
+    /// the DLL gives one GUID per process (D517: native run r4's
+    /// `m9_wasapi_session` read a grouping parameter other than GUID_NULL
+    /// from a session nobody had set one on; whether Windows gives one per
+    /// process or per session is to check).
+    pub fn set_default_grouping(&mut self, g: &Guid) {
+        self.default_grouping = *g;
     }
 
     fn entry(&self, h: Handle) -> Option<&Entry> {
@@ -347,7 +370,14 @@ impl Table {
         }
         let i = self.entries.iter().position(|e| !e.live).ok_or(hr::E_OUTOFMEMORY)?;
         let generation = (self.entries[i].generation.wrapping_add(1) & 0x00FF_FFFF_FFFF_FFFF).max(1);
-        self.entries[i] = Entry { live: true, generation, key: *key, volume: Volume::new(channels), ..Entry::FREE };
+        self.entries[i] = Entry {
+            live: true,
+            generation,
+            key: *key,
+            volume: Volume::new(channels),
+            grouping: self.default_grouping,
+            ..Entry::FREE
+        };
         Ok(Handle(i as u64 | generation << 8))
     }
 
@@ -488,6 +518,7 @@ impl Table {
         let before = self.entry(h).map_or(STATE_EXPIRED, Entry::state);
         if let Some(e) = self.entry_mut(h) {
             e.clients += 1;
+            e.had_client = true;
         }
         self.state_change(h, before);
         Ok(h)
@@ -642,7 +673,7 @@ impl Table {
         Ok(old)
     }
 
-    /// GetGroupingParam: GUID_NULL until set.
+    /// GetGroupingParam: the default grouping until set (D517).
     pub fn grouping(&mut self, h: Handle) -> Result<Guid, u32> {
         self.connected(h).map(|e| e.grouping)
     }

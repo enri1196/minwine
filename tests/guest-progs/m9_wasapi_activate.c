@@ -33,6 +33,10 @@
 // ERROR_FILE_NOT_FOUND, the refused interfaces' E_INVALIDARG, and the
 // device answered before the parameters).
 //
+// D516 (native run r4 46186161982, with VB-CABLE's endpoints): the
+// activation parameters are not judged on a device path; only a blob that
+// cannot be copied fails, at the call (D512).
+//
 // Native mode (D496 item 2, D507): without minwine's combase export
 // `minwine_com_set_pump` the program runs on Windows. It prints
 // "observe native yes", uses the default endpoints, prints every failed
@@ -685,7 +689,10 @@ static void family_params(void) {
     Family *f = &params_;
     // D507: the device is answered before the parameters (r1 and r2
     // `async-params-*`): with no render default every case is E_NOTFOUND.
-    HRESULT bad = dev(E_INVALIDARG);
+    // D516: with a device every parameter is accepted on a device path (r4
+    // `async-params-*` and this family's r4 lines: the process-loopback
+    // type, an unknown type, a blob of 8 bytes and VT_I4 all activate).
+    HRESULT taken = dev(S_OK);
     PROPVARIANT pv;
     memset(&pv, 0, sizeof pv);
     run(f, "VT_EMPTY", render_if, &g_iid_client, &pv, dev(S_OK), 0);
@@ -696,12 +703,12 @@ static void family_params(void) {
     run(f, "AUDIOCLIENT_ACTIVATION_TYPE_DEFAULT", render_if, &g_iid_client, &pv, dev(S_OK), 0);
     ap_.type = 1;
     ap_.pid = GetCurrentProcessId();
-    run(f, "AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK", render_if, &g_iid_client, &pv, bad, 0);
+    run(f, "AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK", render_if, &g_iid_client, &pv, taken, 0);
     ap_.type = 7;
-    run(f, "an unknown activation type", render_if, &g_iid_client, &pv, bad, 0);
+    run(f, "an unknown activation type", render_if, &g_iid_client, &pv, taken, 0);
     ap_.type = 0;
     pv.blob.cbSize = 8;
-    run(f, "a blob of 8 bytes", render_if, &g_iid_client, &pv, bad, 0);
+    run(f, "a blob of 8 bytes", render_if, &g_iid_client, &pv, taken, 0);
     // D512: the call itself refuses a blob it cannot copy (r3's one
     // `params the call S_OK got 0x80030057`).
     pv.blob.cbSize = 12;
@@ -728,7 +735,19 @@ static void family_params(void) {
     memset(&pv, 0, sizeof pv);
     pv.vt = VT_I4_;
     pv.lVal = 1;
-    run(f, "VT_I4", render_if, &g_iid_client, &pv, bad, 0);
+    run(f, "VT_I4", render_if, &g_iid_client, &pv, taken, 0);
+    // The process-loopback device with its parameters: Windows activates a
+    // client (r1 to r4 `async-process-loopback`); minwine leaves loopback
+    // capture out (D477 item 1) and logs the restriction the case wants.
+    memset(&pv, 0, sizeof pv);
+    pv.vt = VT_BLOB_;
+    pv.blob.cbSize = 12;
+    pv.blob.pBlobData = (BYTE *)&ap_;
+    ap_.type = 1;
+    ap_.pid = GetCurrentProcessId();
+    ap_.mode = 0;
+    run(f, "the process-loopback device with its parameters", loopback_path, &g_iid_client, &pv,
+        native_ ? S_OK : E_INVALIDARG, 0);
 }
 
 // ------------------------------------------------------------ capture

@@ -1,9 +1,10 @@
 //! The audio client's services (D485, D486, D488): IAudioRenderClient,
 //! IAudioCaptureClient, IAudioClock with IAudioClock2, and
-//! IAudioStreamVolume. Each is a new
-//! object holding one reference on its client, released with its own last
-//! reference (D486 item 2); the work is the client's (`client`), under the
-//! client's lock.
+//! IAudioStreamVolume. Each holds one reference on its client, released
+//! with its own last reference (D486 item 2); the work is the client's
+//! (`client`), under the client's lock. The render and capture clients are
+//! one object per client while alive (D517, `client::get_service`); the
+//! others are new objects.
 //!
 //! Layout (heap): the vtable at 0, a second vtable at 8 (the clock's
 //! IAudioClock2), the reference count at 16, what it is at 20, the client
@@ -65,6 +66,20 @@ pub fn create(what: Service, c: u64, out: u64) -> u32 {
     hr::S_OK
 }
 
+/// One more reference on `o`, unless its last one went (count 0): never
+/// revives a service on its way out.
+pub fn try_add_ref(o: u64) -> bool {
+    loop {
+        let n = ptr::load_u32(o + REFS);
+        if n == 0 {
+            return false;
+        }
+        if ptr::cas_u32(o + REFS, n, n + 1) {
+            return true;
+        }
+    }
+}
+
 /// The object an interface pointer belongs to (the clock's second
 /// interface is 8 bytes in).
 fn object(this: u64) -> u64 {
@@ -111,6 +126,9 @@ extern "system" fn release(this: u64) -> u32 {
     let n = ptr::fetch_add_u32(o + REFS, u32::MAX).wrapping_sub(1);
     if n == 0 {
         let c = read_u64(o + CLIENT);
+        if matches!(read_u32(o + KIND), RENDER | CAPTURE) {
+            client::buffer_service_gone(c, o);
+        }
         base::free(o);
         base::object_freed();
         client::release(c);
@@ -157,12 +175,14 @@ extern "system" fn get_position(this: u64, out: u64, qpc: u64) -> u32 {
     client::clock_position(client_of(this), out, qpc)
 }
 
-/// "reserved for future use": 0.
+/// "reserved for future use"; Windows writes 1,
+/// `AUDIOCLOCK_CHARACTERISTIC_FIXED_FREQ` (D517: native run r4
+/// `clock-characteristics 1`), and the frequency is fixed here too.
 extern "system" fn get_characteristics(_this: u64, out: u64) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
     }
-    write_u32(out, 0);
+    write_u32(out, 1);
     hr::S_OK
 }
 

@@ -59,6 +59,12 @@ fn formats_parse_plain_and_extensible() {
     // More speakers than channels: the lowest are kept (FL FR FC -> FL FR).
     assert_eq!(format::parse(&ext(2, 48_000, 32, 32, 7, true)).unwrap().mask, Some(3));
     assert_eq!(format::parse(&ext(2, 48_000, 32, 32, 0, true)).unwrap().mask, Some(0));
+    // Fewer: SDL's order (D517, r4 `maskfl`).
+    assert_eq!(format::parse(&ext(2, 48_000, 32, 32, 1, true)).unwrap().mask, Some(0));
+    // nBlockAlign is not read (D517, r4 `fs-bad-align`).
+    let mut align = plain(1, 2, 48_000, 16);
+    align[12] = 3;
+    assert_eq!(format::parse(&align).map(|w| w.block_align()), Ok(4));
     // Not PCM or float: read, but Other.
     assert_eq!(format::parse(&plain(2, 2, 48_000, 16)).unwrap().encoding, Encoding::Other);
     let mut other = ext(2, 48_000, 16, 16, 3, false);
@@ -75,28 +81,26 @@ fn formats_parse_plain_and_extensible() {
 
 #[test]
 fn malformed_formats_are_refused() {
-    let bad = |b: Vec<u8>| assert_eq!(format::parse(&b), Err(Malformed));
+    let bad = |b: Vec<u8>| assert_eq!(format::parse(&b), Err(Malformed::Invalid));
     bad(Vec::new());
     bad(plain(1, 2, 48_000, 16)[..17].to_vec());
     bad(plain(1, 0, 48_000, 16));
     bad(plain(1, 2, 0, 16));
-    let mut align = plain(1, 2, 48_000, 16);
-    align[12] = 3;
-    bad(align);
-    let mut avg = plain(1, 2, 48_000, 16);
-    avg[8..12].copy_from_slice(&1u32.to_le_bytes());
-    bad(avg);
     bad(plain(1, 2, 48_000, 12));
     bad(plain(3, 2, 48_000, 0));
-    // Extensible: cbSize below 22, the extension missing, valid bits 0 or
-    // above the container, fewer speakers than channels.
-    let mut cb0 = ext(2, 48_000, 32, 32, 3, true);
-    cb0[16] = 0;
-    bad(cb0);
-    bad(ext(2, 48_000, 32, 32, 3, true)[..39].to_vec());
+    // Extensible: valid bits 0 or above the container.
     bad(ext(2, 48_000, 32, 0, 3, true));
     bad(ext(2, 48_000, 16, 24, 3, false));
-    bad(ext(2, 48_000, 32, 32, 1, true));
+    // cbSize below 22, or the extension missing: E_INVALIDARG (D517, r4
+    // `fs-ext-cb0`).
+    let mut cb0 = ext(2, 48_000, 32, 32, 3, true);
+    cb0[16] = 0;
+    assert_eq!(format::parse(&cb0), Err(Malformed::Extensible));
+    assert_eq!(format::parse(&ext(2, 48_000, 32, 32, 3, true)[..39]), Err(Malformed::Extensible));
+    // nAvgBytesPerSec that is not the rate's: inconsistent (r4 `fs-bad-bps`).
+    let mut avg = plain(1, 2, 48_000, 16);
+    avg[8..12].copy_from_slice(&1u32.to_le_bytes());
+    assert!(matches!(format::parse(&avg), Err(Malformed::Inconsistent(w)) if w.rate == 48_000 && w.bits == 16));
 }
 
 #[test]
@@ -118,6 +122,7 @@ fn the_mix_format_is_float_at_48000_with_sdls_channels() {
 
 #[test]
 fn shared_mode_supports_the_mix_rate_and_channels_in_any_engine_representation() {
+    // D517, from native run r4's `fs-shared-*` lines.
     let ok = |b: Vec<u8>| assert_eq!(format::shared_support(format::parse(&b), &STEREO), Support::Exact);
     ok(ext(2, 48_000, 32, 32, 3, true));
     ok(plain(3, 2, 48_000, 32));
@@ -126,29 +131,37 @@ fn shared_mode_supports_the_mix_rate_and_channels_in_any_engine_representation()
     ok(plain(1, 2, 48_000, 8));
     ok(ext(2, 48_000, 24, 24, 3, false));
     ok(ext(2, 48_000, 32, 24, 3, false));
+    // Any mask: FL FR FC, none, FL alone.
     ok(ext(2, 48_000, 32, 32, 7, true));
-    // A different rate keeps its representation in the closest match.
-    match format::shared_support(format::parse(&plain(1, 2, 44_100, 16)), &STEREO) {
-        Support::Closest(c) => {
-            assert_eq!(c, Wave { encoding: Encoding::Pcm, bits: 16, valid: 16, ..STEREO });
-            assert_eq!(format::shared_support(Ok(c), &STEREO), Support::Exact, "the closest match is supported");
-        }
-        s => panic!("{s:?}"),
+    ok(ext(2, 48_000, 32, 32, 0, true));
+    ok(ext(2, 48_000, 32, 32, 1, true));
+    // 64-bit float is answered S_OK (Initialize refuses it).
+    ok(plain(3, 2, 48_000, 64));
+    // A bad nBlockAlign is not read.
+    let mut align = plain(1, 2, 48_000, 16);
+    align[12] = 3;
+    ok(align);
+    // Anything else similar: the mix format itself is the closest match.
+    let mut avg = plain(1, 2, 48_000, 16);
+    avg[8..12].copy_from_slice(&1u32.to_le_bytes());
+    for b in [
+        plain(1, 2, 44_100, 16),
+        plain(3, 2, 44_100, 32),
+        plain(1, 1, 48_000, 16),
+        ext(6, 48_000, 32, 32, 0x3F, true),
+        plain(1, 1, 22_050, 8),
+        ext(2, 96_000, 32, 32, 3, true),
+        avg,
+    ] {
+        assert_eq!(format::shared_support(format::parse(&b), &STEREO), Support::Closest(STEREO));
     }
-    // A representation operation 114 lacks becomes float.
-    for b in [plain(3, 2, 48_000, 64), plain(1, 1, 48_000, 16), ext(2, 48_000, 32, 32, 0, true)] {
-        let Support::Closest(c) = format::shared_support(format::parse(&b), &STEREO) else { panic!() };
-        assert_eq!((c.rate, c.channels, c.mask), (48_000, 2, Some(3)));
-        assert_eq!(format::shared_support(Ok(c), &STEREO), Support::Exact);
-    }
-    let Support::Closest(c) = format::shared_support(format::parse(&plain(3, 2, 48_000, 64)), &STEREO) else {
-        panic!()
-    };
-    assert_eq!((c.encoding, c.bits), (Encoding::Float, 32));
     // Nothing similar.
     for b in [plain(2, 2, 48_000, 16), plain(1, 0, 48_000, 16)] {
         assert_eq!(format::shared_support(format::parse(&b), &STEREO), Support::Unsupported);
     }
+    let mut cb0 = ext(2, 48_000, 32, 32, 3, true);
+    cb0[16] = 0;
+    assert_eq!(format::shared_support(format::parse(&cb0), &STEREO), Support::Invalid);
 }
 
 #[test]
@@ -157,21 +170,43 @@ fn is_format_supported_checks_pointers_and_modes() {
     assert_eq!(format::is_format_supported(0, None, true, &STEREO), Err(hr::E_POINTER));
     assert_eq!(format::is_format_supported(0, w(), false, &STEREO), Err(hr::E_POINTER));
     assert_eq!(format::is_format_supported(1, w(), false, &STEREO), Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
-    assert_eq!(format::is_format_supported(2, w(), true, &STEREO), Err(hr::E_INVALIDARG));
-    assert_eq!(format::is_format_supported(u32::MAX, w(), true, &STEREO), Err(hr::E_INVALIDARG));
+    // D517: an unknown mode is AUDCLNT_E_UNSUPPORTED_FORMAT, with or without
+    // a closest-match pointer (r4 `fs-bad-mode`, `m9_wasapi`'s `a bad mode`).
+    assert_eq!(format::is_format_supported(2, w(), true, &STEREO), Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
+    assert_eq!(format::is_format_supported(2, w(), false, &STEREO), Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
+    assert_eq!(format::is_format_supported(u32::MAX, w(), true, &STEREO), Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
     assert_eq!(format::is_format_supported(0, w(), true, &STEREO), Ok(Support::Exact));
 }
 
 #[test]
 fn initialize_accepts_the_supported_formats_or_any_with_autoconvert() {
     let mix = STEREO;
+    let unordered = Wave { mask: None, ..mix };
     let s16_44 = format::parse(&plain(1, 2, 44_100, 16));
     assert_eq!(format::initialize_format(s16_44, &mix, false), Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
     assert_eq!(format::initialize_format(s16_44, &mix, true), s16_44.map_err(|_| 0));
-    assert_eq!(format::initialize_format(Ok(mix), &mix, false), Ok(mix));
-    assert_eq!(format::initialize_format(Err(Malformed), &mix, true), Err(hr::E_INVALIDARG));
+    // The mix rate and channels open in the mix format's order, whatever
+    // the mask (D517).
+    assert_eq!(format::initialize_format(Ok(mix), &mix, false), Ok(unordered));
+    for m in [0, 1, 7] {
+        assert_eq!(
+            format::initialize_format(format::parse(&ext(2, 48_000, 32, 32, m, true)), &mix, false),
+            Ok(unordered)
+        );
+    }
+    assert_eq!(format::initialize_format(Err(Malformed::Invalid), &mix, true), Err(hr::E_INVALIDARG));
+    assert_eq!(format::initialize_format(Err(Malformed::Extensible), &mix, true), Err(hr::E_INVALIDARG));
     let adpcm = format::parse(&plain(2, 2, 48_000, 16));
     assert_eq!(format::initialize_format(adpcm, &mix, true), Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
+    // 64-bit float: refused with and without AUTOCONVERTPCM (r4 `init-*-f64`).
+    let f64_ = format::parse(&plain(3, 2, 48_000, 64));
+    assert_eq!(format::initialize_format(f64_, &mix, false), Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
+    assert_eq!(format::initialize_format(f64_, &mix, true), Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
+    // An inconsistent rate: only with AUTOCONVERTPCM.
+    let mut avg = plain(1, 2, 48_000, 16);
+    avg[8..12].copy_from_slice(&1u32.to_le_bytes());
+    assert_eq!(format::initialize_format(format::parse(&avg), &mix, false), Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
+    assert!(format::initialize_format(format::parse(&avg), &mix, true).is_ok());
     let w = format::parse(&plain(1, 2, 44_100, 16)).unwrap();
     assert_eq!(
         w.op114(1 << 32),
@@ -183,13 +218,15 @@ fn initialize_accepts_the_supported_formats_or_any_with_autoconvert() {
 }
 
 #[test]
-fn durations_and_frames_round_up() {
+fn durations_and_frames_round_down() {
     assert_eq!(client::frames_for(0, 48_000), 0);
     assert_eq!(client::frames_for(-1, 48_000), 0);
     assert_eq!(client::frames_for(i64::MIN, 48_000), 0);
     assert_eq!(client::frames_for(2_000_000, 48_000), 9600);
-    assert_eq!(client::frames_for(1, 48_000), 1, "a part of a frame is a frame");
-    assert_eq!(client::frames_for(2_000_001, 44_100), 8821);
+    // D517: r4 `init-mix-20000001 0x0 frames=96000`.
+    assert_eq!(client::frames_for(20_000_001, 48_000), 96_000);
+    assert_eq!(client::frames_for(1, 48_000), 0, "a part of a frame is not a frame");
+    assert_eq!(client::frames_for(2_000_001, 44_100), 8820);
     assert_eq!(client::frames_for(i64::MAX, 384_000), u32::MAX, "saturates");
     assert_eq!(client::hns_for(1024, 48_000), 213_334);
     assert_eq!(client::hns_for(1024, 44_100), 232_200);
@@ -232,27 +269,42 @@ fn device_formats_parse_from_endpoint_records() {
 
 #[test]
 fn initialize_checks_come_in_order() {
+    use client::STREAMFLAGS_SRC_DEFAULT_QUALITY as SRC;
     use client::{STREAMFLAGS_AUTOCONVERTPCM as AUTO, STREAMFLAGS_EVENTCALLBACK as EV};
     let refuse = |h| Err(client::Refusal { hr: h, log_flag: false });
-    assert_eq!(client::initialize_checks(true, false, 9, 0x1), refuse(hr::AUDCLNT_E_ALREADY_INITIALIZED));
-    assert_eq!(client::initialize_checks(false, false, 9, 0x1), refuse(hr::E_POINTER));
-    assert_eq!(client::initialize_checks(false, true, 9, 0), refuse(hr::E_INVALIDARG));
-    assert_eq!(client::initialize_checks(false, true, 1, 0), refuse(hr::AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED));
-    for f in [client::STREAMFLAGS_LOOPBACK, client::STREAMFLAGS_RATEADJUST, 0x1, 0x0100_0000] {
+    assert_eq!(client::initialize_checks(true, false, 9, 0x1, -1), refuse(hr::AUDCLNT_E_ALREADY_INITIALIZED));
+    assert_eq!(client::initialize_checks(false, false, 9, 0x1, -1), refuse(hr::E_POINTER));
+    assert_eq!(client::initialize_checks(false, true, 9, 0, 0), refuse(hr::E_INVALIDARG));
+    // D517: exclusive mode is AUDCLNT_E_UNSUPPORTED_FORMAT (r4 `m9_wasapi`).
+    assert_eq!(client::initialize_checks(false, true, 1, 0, 0), refuse(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
+    // An unknown bit: AUDCLNT_E_INVALID_STREAM_FLAG (r4 `init-mix-badflag`).
+    for f in [0x1, 0x0100_0000] {
+        assert_eq!(client::initialize_checks(false, true, 0, EV | f, 0), refuse(hr::AUDCLNT_E_INVALID_STREAM_FLAG));
+    }
+    // The left-out flags: E_INVALIDARG, logged.
+    for f in [client::STREAMFLAGS_LOOPBACK, client::STREAMFLAGS_RATEADJUST] {
         assert_eq!(
-            client::initialize_checks(false, true, 0, EV | f),
+            client::initialize_checks(false, true, 0, EV | f, 0),
             Err(client::Refusal { hr: hr::E_INVALIDARG, log_flag: true }),
             "{f:#x}"
         );
     }
-    assert_eq!(client::initialize_checks(false, true, 0, client::ACCEPTED_FLAGS), Ok(()));
-    assert_eq!(client::initialize_checks(false, true, 0, 0), Ok(()));
+    // SRC_DEFAULT_QUALITY alone (r4 `init-src-only-*`), a negative duration
+    // (r4 `init-mix-negative`).
+    assert_eq!(client::initialize_checks(false, true, 0, SRC, 0), refuse(hr::E_INVALIDARG));
+    assert_eq!(client::initialize_checks(false, true, 0, 0, -1), refuse(hr::E_INVALIDARG));
+    assert_eq!(client::initialize_checks(false, true, 0, SRC | AUTO, 0), Ok(()));
+    assert_eq!(client::initialize_checks(false, true, 0, client::ACCEPTED_FLAGS, 0), Ok(()));
+    assert_eq!(client::initialize_checks(false, true, 0, 0, 0), Ok(()));
     let e = Engine::of(None);
     let s16 = format::parse(&plain(1, 2, 44_100, 16));
     assert_eq!(client::initialize_open(s16, &STEREO, 0, 0, &e), Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
     let (w, cap) = client::initialize_open(s16, &STEREO, AUTO, 0, &e).unwrap();
     assert_eq!((w.rate, cap), (44_100, 1882));
-    assert_eq!(client::initialize_open(Ok(STEREO), &STEREO, 0, 2_000_000, &e), Ok((STEREO, 9600)));
+    assert_eq!(
+        client::initialize_open(Ok(STEREO), &STEREO, 0, 2_000_000, &e),
+        Ok((Wave { mask: None, ..STEREO }, 9600))
+    );
 }
 
 #[test]
@@ -375,7 +427,14 @@ fn an_invalidated_client_answers_device_invalidated_but_stops() {
     assert_eq!(c.stop(), Ok(true));
     c.stopped();
     assert_eq!(c.reset().err(), inv);
+    assert_eq!(c.set_event(0x44), Err(hr::E_UNEXPECTED), "D517: one event per client");
+    c.event_set = false;
     assert_eq!(c.set_event(0x44), Ok(()), "a client may still be woken");
+    // D517: once set, a second call is E_UNEXPECTED (r4
+    // `render-seteventhandle-again`).
+    c.event_set = true;
+    assert_eq!(c.set_event(0x44), Err(hr::E_UNEXPECTED));
+    assert_eq!(c.set_event(0), Err(hr::E_INVALIDARG), "NULL first");
 }
 
 #[test]
@@ -397,9 +456,11 @@ fn services_by_iid_and_flow() {
         // IAudioSessionControl2 is reached by QueryInterface, as IAudioClock2.
         assert_eq!(client::service(&guid::IID_IAUDIOSESSIONCONTROL2, flow), Err(hr::E_NOINTERFACE));
     }
-    for g in [guid::IID_IAUDIOCLOCK2, guid::IID_IAUDIOCLOCKADJUSTMENT, guid::IID_IUNKNOWN, guid::IID_IAUDIOCLIENT] {
+    for g in [guid::IID_IAUDIOCLOCK2, guid::IID_IUNKNOWN, guid::IID_IAUDIOCLIENT] {
         assert_eq!(client::service(&g, Flow::Render), Err(hr::E_NOINTERFACE));
     }
+    // D517: r4 `render-getservice-clockadj 0x80070057 null`.
+    assert_eq!(client::service(&guid::IID_IAUDIOCLOCKADJUSTMENT, Flow::Render), Err(hr::E_INVALIDARG));
 }
 
 #[test]
@@ -512,13 +573,14 @@ fn capture_packets_are_at_most_a_period_and_a_kept_packet_comes_back() {
     assert_eq!(c.next_packet(100, 480), 100, "a short packet is handed out");
     assert_eq!(c.next_packet(5000, 480), 480, "at most one period (D488 item 2)");
     assert_eq!(c.capture_get(), Ok(client::CaptureGet::Read));
-    // Nothing ready: BUFFER_EMPTY, and one ReleaseBuffer(0) is allowed.
+    // Nothing ready: BUFFER_EMPTY; ReleaseBuffer(0) with nothing checked
+    // out is S_OK at any time (D517: r4 `capture-release-without-get`).
     assert_eq!(
         c.capture_read(client::CapturePacket { frames: 0, flags: 0, position: 0, qpc: 0 }),
         hr::AUDCLNT_S_BUFFER_EMPTY
     );
     assert_eq!(c.capture_release(0), Ok(()));
-    assert_eq!(c.capture_release(0), Err(hr::AUDCLNT_E_OUT_OF_ORDER), "two releases in a row");
+    assert_eq!(c.capture_release(0), Ok(()), "two releases of 0 in a row");
     assert_eq!(c.capture_release(480), Err(hr::AUDCLNT_E_OUT_OF_ORDER), "nothing checked out");
     let p =
         client::CapturePacket { frames: 480, flags: client::BUFFERFLAGS_DATA_DISCONTINUITY, position: 960, qpc: 77 };

@@ -25,6 +25,21 @@
 // GetProcAddress. Every wait is on the client's event (D485): no timer
 // paces the refill.
 //
+// D517 (native run r4 46186161982, VB-CABLE's endpoints): an unknown
+// IsFormatSupported mode and exclusive-mode Initialize are
+// AUDCLNT_E_UNSUPPORTED_FORMAT; an unknown stream flag
+// AUDCLNT_E_INVALID_STREAM_FLAG, SRC_DEFAULT_QUALITY alone and a negative
+// duration E_INVALIDARG; GetBuffer(0) writes NULL; a second SetEventHandle
+// is E_UNEXPECTED; GetService gives the same render client while it lives
+// and E_INVALIDARG for IAudioClockAdjustment; the client answers
+// IAgileObject; GetCharacteristics is 1; GetDevicePosition is S_OK before
+// Start. Windows accepts the loopback flag on a render endpoint, which
+// minwine leaves out (D477 item 1): natively the program observes that
+// answer ("observe initialize-loopback <hr>") and goes on with a fresh
+// client, so the checks after it see an uninitialised one as under
+// minwine; natively the stream latency is observed, not checked (VB-CABLE
+// reports 0).
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=vbcable since D511, audio=scream before): without minwine's combase
 // export `minwine_com_set_pump` the program prints "observe native yes", uses
@@ -67,6 +82,8 @@ G(g_iid_clock, 0xCD63314F, 0x3FBA, 0x4A1B, 0x81, 0x2C, 0xEF, 0x96, 0x35, 0x87, 0
 G(g_iid_clock2, 0x6F49FF73, 0x6727, 0x49AC, 0xA0, 0x08, 0xD9, 0x8C, 0xF5, 0xE7, 0x00, 0x48);
 G(g_iid_streamvol, 0x93014887, 0x242D, 0x4068, 0x8A, 0x15, 0xCF, 0x5E, 0x93, 0xB9, 0x0F, 0xE3);
 G(g_iid_simplevol, 0x87CE5498, 0x68D6, 0x44E5, 0x92, 0x15, 0x6D, 0xA4, 0x7E, 0xF8, 0x83, 0xD8);
+G(g_iid_agile, 0x94EA2B94, 0xE9CC, 0x49E0, 0xC0, 0xFF, 0xEE, 0x64, 0xCA, 0x8F, 0x5B, 0x90);
+G(g_iid_clockadj, 0xF6E4C0A0, 0x46D9, 0x4FB8, 0xBE, 0x21, 0x57, 0xA3, 0xEF, 0x2B, 0x62, 0x6C);
 G(g_iid_random, 0x12345678, 0x1234, 0x5678, 0x9a, 0xbc, 0xde, 0xf0, 0x12, 0x34, 0x56, 0x78);
 G(g_sub_float, 0x00000003, 0x0000, 0x0010, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71);
 G(g_sub_pcm, 0x00000001, 0x0000, 0x0010, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71);
@@ -87,10 +104,10 @@ static const PROPERTYKEY k_friendly = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20,
 #define E_OUT_OF_ORDER_ ((HRESULT)0x88890007)
 #define E_UNSUPPORTED_ ((HRESULT)0x88890008)
 #define E_INVALID_SIZE_ ((HRESULT)0x88890009)
-#define E_EXCLUSIVE_ ((HRESULT)0x8889000E)
 #define E_EVENT_NOT_EXPECTED_ ((HRESULT)0x88890011)
 #define E_EVENT_NOT_SET_ ((HRESULT)0x88890014)
-#define S_STALLED_ ((HRESULT)0x08890003)
+#define E_INVALID_FLAG_ ((HRESULT)0x88890021)
+#define E_UNEXPECTED_ ((HRESULT)0x8000FFFF)
 
 // ------------------------------------------------------------ ole32 at run time
 
@@ -152,6 +169,17 @@ static unsigned append_hex(char *b, unsigned n, unsigned cap, unsigned long long
 static int native_skipped(const Family *f) {
     (void)f;
     return 0;
+}
+
+/// "observe <what> <hex>" (natively only).
+static void observe_hex(const char *what, unsigned long long v) {
+    char line[120];
+    unsigned k = append(line, 0, sizeof line, "observe ");
+    k = append(line, k, sizeof line, what);
+    k = append(line, k, sizeof line, " ");
+    k = append_hex(line, k, sizeof line, v);
+    append(line, k, sizeof line, "\n");
+    out(line);
 }
 
 static void fail(Family *f, const char *what, unsigned long long got, unsigned long long want) {
@@ -347,6 +375,10 @@ static void family_activate(void) {
     IUnknown *r = PAT;
     is(f, "QI an unknown IID", (unsigned)M(c, QueryInterface, &g_iid_random, (void **)&r), E_NOINTERFACE);
     yes(f, "a refused QI writes NULL", r == 0);
+    IUnknown *ag = PAT;
+    is(f, "QI IAgileObject (D517)", (unsigned)M(c, QueryInterface, &g_iid_agile, (void **)&ag), S_OK);
+    yes(f, "IAgileObject is another pointer (D517)", live(ag) && (void *)ag != (void *)c);
+    rel(ag);
     IUnknown *c2 = PAT;
     is(f, "Activate(IAudioClient3)", (unsigned)M(sink_, Activate, &g_iid_client3, CLSCTX_ALL, 0, (void **)&c2), S_OK);
     yes(f, "a new client each time", live(c2) && (void *)c2 != (void *)c);
@@ -389,7 +421,7 @@ static void family_format(void) {
         is(f, "shared with NULL closest", (unsigned)M(c, IsFormatSupported, AUDCLNT_SHAREMODE_SHARED, m1, 0),
            E_POINTER);
         cl = PAT;
-        is(f, "a bad mode", (unsigned)M(c, IsFormatSupported, (AUDCLNT_SHAREMODE)2, m1, &cl), E_INVALIDARG);
+        is(f, "a bad mode (D517)", (unsigned)M(c, IsFormatSupported, (AUDCLNT_SHAREMODE)2, m1, &cl), E_UNSUPPORTED_);
     }
     if (live(m1))
         co_free(m1);
@@ -450,13 +482,34 @@ static void family_initialize(IAudioClient **keep) {
     M(c, GetMixFormat, &mix);
     static WAVEFORMATEXTENSIBLE x;
     mkfmt(&x, 0, 0, 2, 44100, 16, 0);
-    is(f, "exclusive mode (D483)", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_EXCLUSIVE, 0, 0, 0, mix, 0),
-       E_EXCLUSIVE_);
+    is(f, "exclusive mode (D517)", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_EXCLUSIVE, 0, 0, 0, mix, 0),
+       E_UNSUPPORTED_);
+    is(f, "an unknown stream flag (D517)", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0x1, 0, 0, mix, 0),
+       E_INVALID_FLAG_);
+    is(f, "SRC_DEFAULT_QUALITY alone (D517)",
+       (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_SRC_DEFAULT, 0, 0, mix, 0), E_INVALIDARG);
+    is(f, "a negative duration (D517)", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, -1, 0, mix, 0),
+       E_INVALIDARG);
     is(f, "NULL format", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 0, 0, 0, 0), E_POINTER);
     is(f, "44100 Hz without AUTOCONVERTPCM",
        (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, &x.Format, 0), E_UNSUPPORTED_);
-    is(f, "the loopback flag (D477)", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_LOOPBACK, 0, 0, mix, 0),
-       E_INVALIDARG);
+    HRESULT lb = M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_LOOPBACK, 0, 0, mix, 0);
+    if (native_) {
+        // Windows takes it (D517); go on with a fresh client.
+        observe_hex("initialize-loopback", (unsigned)lb);
+        if (lb == S_OK) {
+            M(c, Release);
+            c = mkclient();
+            if (!c) {
+                fail(f, "a client after the loopback one", 0, 1);
+                co_free(mix);
+                CloseHandle(ev);
+                return;
+            }
+        }
+    } else {
+        is(f, "the loopback flag (D477)", (unsigned)lb, E_INVALIDARG);
+    }
     is(f, "a failed Initialize leaves it uninitialised", (unsigned)M(c, GetBufferSize, &n), E_NOT_INIT_);
     is(f, "Initialize 200 ms", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
     is(f, "Initialize again", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0),
@@ -466,7 +519,10 @@ static void family_initialize(IAudioClient **keep) {
     yes(f, "at least the 200 ms asked", n >= 9600);
     t = 0;
     is(f, "GetStreamLatency", (unsigned)M(c, GetStreamLatency, &t), S_OK);
-    yes(f, "a positive latency", t > 0);
+    if (native_)
+        observe_hex("stream-latency", (unsigned long long)t);
+    else
+        yes(f, "a positive latency", t > 0);
     is(f, "SetEventHandle without the flag", (unsigned)M(c, SetEventHandle, ev), E_EVENT_NOT_EXPECTED_);
     is(f, "a fresh stream is already reset", (unsigned)M(c, Reset), S_FALSE);
     *keep = c;
@@ -486,6 +542,10 @@ static void family_initialize(IAudioClient **keep) {
                                            2ull * (unsigned long long)d * 48000ull);
         is(f, "Start without an event", (unsigned)M(e, Start), E_EVENT_NOT_SET_);
         is(f, "SetEventHandle(NULL)", (unsigned)M(e, SetEventHandle, 0), E_INVALIDARG);
+        HANDLE ev2 = event_();
+        is(f, "SetEventHandle", (unsigned)M(e, SetEventHandle, ev2), S_OK);
+        is(f, "SetEventHandle again (D517)", (unsigned)M(e, SetEventHandle, ev2), E_UNEXPECTED_);
+        CloseHandle(ev2);
         M(e, Release);
     }
     co_free(mix);
@@ -508,17 +568,24 @@ static void family_buffer(IAudioClient *c) {
     u = PAT;
     is(f, "an unknown service", (unsigned)M(c, GetService, &g_iid_random, (void **)&u), E_NOINTERFACE);
     yes(f, "NULL for it", u == 0);
+    u = PAT;
+    is(f, "IAudioClockAdjustment (D517)", (unsigned)M(c, GetService, &g_iid_clockadj, (void **)&u), E_INVALIDARG);
+    yes(f, "NULL for it", u == 0);
     IAudioRenderClient *rc = 0;
     is(f, "IAudioRenderClient", (unsigned)M(c, GetService, &g_iid_render, (void **)&rc), S_OK);
     if (!rc)
         return;
+    IAudioRenderClient *rc2 = 0;
+    is(f, "IAudioRenderClient again", (unsigned)M(c, GetService, &g_iid_render, (void **)&rc2), S_OK);
+    yes(f, "the same render client while it lives (D517)", rc2 == rc);
+    rel(rc2);
     UINT32 cap = 0, pad = 77;
     M(c, GetBufferSize, &cap);
     BYTE *p = PAT;
     is(f, "more than the free space", (unsigned)M(rc, GetBuffer, cap + 1, &p), E_TOO_LARGE_);
     p = PAT;
     is(f, "GetBuffer(0)", (unsigned)M(rc, GetBuffer, 0, &p), S_OK);
-    yes(f, "GetBuffer(0) leaves the pointer", p == PAT);
+    yes(f, "GetBuffer(0) writes NULL (D517)", p == 0);
     is(f, "ReleaseBuffer(0) after GetBuffer(0)", (unsigned)M(rc, ReleaseBuffer, 0, 0), S_OK);
     is(f, "ReleaseBuffer without GetBuffer", (unsigned)M(rc, ReleaseBuffer, 16, 0), E_OUT_OF_ORDER_);
     p = PAT;
@@ -593,7 +660,10 @@ static void feed(Feed *d) {
     is(f, "GetFrequency", (unsigned)M(d->k, GetFrequency, &fq), S_OK);
     is64(f, "frequency in bytes per second (D486)", fq, d->freq);
     UINT64 dp = 7;
-    is(f, "GetDevicePosition before Start", (unsigned)M(d->k2, GetDevicePosition, &dp, 0), S_STALLED_);
+    is(f, "GetDevicePosition before Start (D517)", (unsigned)M(d->k2, GetDevicePosition, &dp, 0), S_OK);
+    DWORD ch = 7;
+    is(f, "GetCharacteristics", (unsigned)M(d->k, GetCharacteristics, &ch), S_OK);
+    is(f, "AUDIOCLOCK_CHARACTERISTIC_FIXED_FREQ (D517)", ch, 1);
     if (!put(d, d->cap < d->total ? d->cap : d->total))
         return;
     is(f, "Start", (unsigned)M(d->c, Start), S_OK);

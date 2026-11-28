@@ -217,12 +217,13 @@ fn the_store_holds_the_friendly_name_and_answers_empty_for_others() {
     assert_eq!(&props::PKEY_DEVICE_FRIENDLYNAME[..4], &[0x4E, 0x25, 0x5C, 0xA4]);
     assert_eq!(&props::PKEY_DEVICE_FRIENDLYNAME[16..], &[14, 0, 0, 0]);
     assert_eq!(props::open_mode(props::STGM_READ), Ok(()));
-    assert_eq!(props::open_mode(props::STGM_WRITE), Err(hr::E_ACCESSDENIED));
-    assert_eq!(props::open_mode(props::STGM_READWRITE), Err(hr::E_ACCESSDENIED));
+    assert_eq!(props::open_mode(props::STGM_WRITE), Ok(()));
+    assert_eq!(props::open_mode(props::STGM_READWRITE), Ok(()));
     for bad in [3, 0xFF, 0x10, u32::MAX] {
         assert_eq!(props::open_mode(bad), Err(hr::E_INVALIDARG), "{bad:#x}");
     }
-    assert_eq!(props::READ_ONLY, 0x8003_0005);
+    assert_eq!(props::SET_VALUE, 0x8007_0005);
+    assert_eq!(props::COMMIT, 0);
 }
 
 #[test]

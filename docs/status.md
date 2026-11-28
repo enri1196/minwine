@@ -251,7 +251,23 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   with STG_E_INVALIDPARAMETER; GetActivateResult faults on NULL pointers;
   the operation's IUnknown is its own pointer; the class's server is spelt
   `MMDevApi.dll`. The native runs now use VB-CABLE instead of Scream
-  (D511), installed through SetupAPI, not run yet.
+  (D511), installed through SetupAPI.
+- mmdevapi and WASAPI as native run r4 shows them with VB-CABLE's endpoints
+  (M9 Task 32 slice 9, D516, D517): the property store opens in every mode
+  and stays read-only (SetValue E_ACCESSDENIED, Commit S_OK); a NULL IID to
+  IMMDevice::Activate faults; ActivateAudioInterfaceAsync does not judge
+  parameters on a device path; DllCanUnloadNow counts the program's
+  references to the enumerator; IsFormatSupported's closest match is the
+  mix format and the mask is not compared; Initialize answers exclusive
+  mode with AUDCLNT_E_UNSUPPORTED_FORMAT, an unknown flag with
+  AUDCLNT_E_INVALID_STREAM_FLAG, SRC_DEFAULT_QUALITY alone and a negative
+  duration with E_INVALIDARG, and rounds durations down; a second
+  SetEventHandle is E_UNEXPECTED; GetBuffer(0) writes NULL; one render
+  client per client; IAgileObject on the client; the clock's
+  characteristics are 1 and its device position counts across Reset; an
+  empty capture GetBuffer writes NULL data; a session without a stream is
+  inactive, its grouping parameter is not GUID_NULL and NULL value pointers
+  answer RPC_X_NULL_REF_POINTER.
 - winmm's time functions (M9 Task 33 slice 2, D502, D504 to D506): a new
   `winmm.dll` with timeGetTime (1 ms steps from process start, GetTickCount's
   base), timeGetSystemTime, timeGetDevCaps, timeBeginPeriod/timeEndPeriod

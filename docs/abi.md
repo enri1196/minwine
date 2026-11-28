@@ -3599,7 +3599,7 @@ ordinals (native runs r1 and r2, D507). It imports ntdll
 `GetModuleHandleExW`, `CloseHandle`, `SetEvent`, `GetModuleFileNameW`,
 `GetCurrentProcessId`) and combase (`CoTaskMemAlloc`,
 `CoTaskMemFree`, `CoCreateFreeThreadedMarshaler`, `CoInitializeEx`,
-`CoUninitialize`). It has no `DllMain` export (D11). The seven
+`CoUninitialize`, `CoCreateGuid`). It has no `DllMain` export (D11). The seven
 undocumented exports are absent (D477 item 4).
 
 **The class.** The registry's seed level 5 adds
@@ -3610,11 +3610,12 @@ D512; a store seeded before D512 keeps `%SystemRoot%\System32\mmdevapi.dll`
 and one seeded before D507 its REG_SZ `C:\Windows\System32\mmdevapi.dll`),
 `ThreadingModel` `Both` (D479, D507). Seed level 6 gives the class key its
 default value `MMDeviceEnumerator class` (D507). `CoCreateInstance` gives
-the process's one enumerator, which the DLL never frees and which does not
-count for `DllCanUnloadNow`; the DLL is pinned when it is made (D507).
-`DllCanUnloadNow` answers `S_OK` exactly when no other object, class factory
-or `LockServer` lock is alive; the notification worker, registrations and
-the pins do not count (D512).
+the process's one enumerator, which the DLL never frees; the DLL is pinned
+when it is made (D507). `DllCanUnloadNow` answers `S_OK` exactly when no
+object, class factory or `LockServer` lock is alive and the program holds
+no reference to the enumerator (its count is at the DLL's own reference,
+D516); the notification worker, registrations and the pins do not count
+(D512).
 
 **Endpoint IDs** (D480). `{0.0.0.00000000}.{guid}` for a playback endpoint
 and `{0.0.1.00000000}.{guid}` for a capture endpoint, where `guid` is the
@@ -3639,7 +3640,10 @@ table, absent) and disconnects its sessions, a default change
 value changes. The DLL wakes the same worker with `SetEvent` for session
 events. The property store holds `PKEY_Device_FriendlyName` and
 `PKEY_AudioEngine_DeviceFormat` (`VT_BLOB`, the endpoint's mix format as a
-40-byte `WAVEFORMATEXTENSIBLE` in a CoTaskMem block).
+40-byte `WAVEFORMATEXTENSIBLE` in a CoTaskMem block). `OpenPropertyStore`
+gives it for `STGM_READ`, `STGM_WRITE` and `STGM_READWRITE`; it stays
+read-only (`SetValue` `E_ACCESSDENIED`, `Commit` `S_OK`, D516).
+`IMMDevice::Activate` with a NULL IID faults in the caller (D516).
 
 **Statuses** (D482, D486). `wasapi::status::hresult` maps operation 114's
 statuses to HRESULTs; a status without a documented HRESULT answers
@@ -3670,18 +3674,23 @@ endpoint's GUID (OPEN, no event), and the last reference closes it
 
 The mix format is a `WAVEFORMATEXTENSIBLE`, 32-bit float at 48000 Hz with
 SDL's channel count (1, 2, 4, 6 or 8, else 2) and its `KSAUDIO_SPEAKER_*`
-mask. GetMixFormat, IsFormatSupported's closest match and
+mask. IsFormatSupported's closest match is the mix format; a format at the
+mix rate and channels is supported whatever its mask, and opens in the mix
+format's speaker order (D517). GetMixFormat, IsFormatSupported's closest match and
 GetCurrentSharedModeEnginePeriod return fresh `CoTaskMemAlloc` blocks.
 GetDevicePeriod and GetStreamLatency are SDL's device buffer as a duration
 (no latency is measured). IAudioClock gives bytes and `nAvgBytesPerSec`,
 with STATUS's query time as the QPC position (100 ns, D475 item 9).
 GetService gives IAudioRenderClient (render) or IAudioCaptureClient
 (capture), IAudioClock (IAudioClock2 by QueryInterface) and
-IAudioStreamVolume, each holding a reference on its client, and
+IAudioStreamVolume, each holding a reference on its client (the render or
+capture client is one object per client while it lives, D517), and
 ISimpleAudioVolume, IChannelAudioVolume and IAudioSessionControl
 (IAudioSessionControl2 by QueryInterface), each holding a reference on the
-client's session. A refused loopback, rate-adjust or unknown stream flag
-logs `restriction wasapi-stream-flag absent: ...` once.
+client's session. A refused loopback or rate-adjust stream flag logs
+`restriction wasapi-stream-flag absent: ...` once; an unknown flag answers
+`AUDCLNT_E_INVALID_STREAM_FLAG` (D517). IAudioClock2's device position
+counts across Reset in frames of SDL's device rate (D517).
 
 **ActivateAudioInterfaceAsync** (D493, D494, D507, D512). A NULL path or
 handler answers `E_INVALIDARG`, a NULL operation pointer `E_POINTER`, with
@@ -3716,9 +3725,8 @@ this order (D507): other paths `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)`
 IAudioEndpointVolume, IAudioMeterInformation and IDeviceTopology
 `E_INVALIDARG`, any other interface but IAudioClient/2/3 `E_NOINTERFACE`;
 no default `E_NOTFOUND`, an absent
-endpoint `AUDCLNT_E_DEVICE_INVALIDATED`; then a PROPVARIANT other than
-`VT_EMPTY` or a 12-byte `VT_BLOB` of the default type `E_INVALIDARG` (the
-loopback type logged as above).
+endpoint `AUDCLNT_E_DEVICE_INVALIDATED`. On a device path the activation
+parameters are not judged (D516).
 
 **Capture** (D488). A capture client's packet is at most one engine period
 of the frames ready; GetCurrentPadding and GetNextPacketSize give the next

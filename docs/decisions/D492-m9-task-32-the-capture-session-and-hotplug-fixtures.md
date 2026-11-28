@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D517
 - **Superseded by:** —
 
 **Decision.** Slice 5 adds three self-checking guest programs, each with a

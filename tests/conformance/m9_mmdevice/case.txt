@@ -24,6 +24,12 @@
 # lives, a live registration and the started worker included; natively it
 # only observes that answer and skips what needs an endpoint the runner
 # lacks.
+# Since D516 (Task 32 slice 9, native run r4 46186161982, VB-CABLE's
+# endpoints: docs/m9-evidence/task32-wasapi-probe-r4-windows/ and
+# task32-wasapi-r4-windows/m9_mmdevice/): the store for every STGM mode,
+# SetValue E_ACCESSDENIED, Commit S_OK, a NULL IID's access violation in
+# Activate, and DllCanUnloadNow S_FALSE while the program holds the
+# enumerator; natively the left-out activations are observed.
 exe = m9_mmdevice.exe
 since = M9
 oracle = no

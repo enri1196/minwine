@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D483, D484, D489, D490, D507
+- **Amended by:** D483, D484, D489, D490, D507, D516
 - **Superseded by:** —
 
 **Decision.** mmdevapi's IMMDeviceEnumerator, IMMDeviceCollection,

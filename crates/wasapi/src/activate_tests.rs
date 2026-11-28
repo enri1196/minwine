@@ -128,26 +128,6 @@ fn a_handler_must_be_agile() {
 }
 
 #[test]
-fn the_parameters_are_none_empty_or_default_activation() {
-    let blob = |size, data, kind| Params::Variant { vt: activate::VT_BLOB, size, data, kind };
-    let inval = Err(Refusal { hr: hr::E_INVALIDARG, loopback: false });
-    assert_eq!(activate::params(Params::None), Ok(()));
-    assert_eq!(activate::params(Params::Variant { vt: activate::VT_EMPTY, size: 0, data: false, kind: 0 }), Ok(()));
-    assert_eq!(activate::params(blob(12, true, activate::ACTIVATION_TYPE_DEFAULT)), Ok(()));
-    assert_eq!(
-        activate::params(blob(12, true, activate::ACTIVATION_TYPE_PROCESS_LOOPBACK)),
-        Err(Refusal { hr: hr::E_INVALIDARG, loopback: true })
-    );
-    assert_eq!(activate::params(blob(12, true, 2)), inval, "an unknown type");
-    assert_eq!(activate::params(blob(12, true, u32::MAX)), inval);
-    assert_eq!(activate::params(blob(8, true, 0)), inval, "a short blob");
-    assert_eq!(activate::params(blob(16, true, 0)), inval, "a long blob");
-    assert_eq!(activate::params(blob(12, false, 0)), inval, "no data");
-    assert_eq!(activate::params(Params::Variant { vt: activate::VT_I4, size: 0, data: false, kind: 0 }), inval);
-    assert_eq!(activate::params(Params::Variant { vt: 0xFFFF, size: 12, data: true, kind: 0 }), inval);
-}
-
-#[test]
 fn the_plan_takes_the_path_then_the_interface_and_keeps_the_parameters_for_later() {
     let ok = Params::None;
     let bad = Params::Variant { vt: activate::VT_I4, size: 0, data: false, kind: 0 };
@@ -187,16 +167,19 @@ fn the_plan_takes_the_path_then_the_interface_and_keeps_the_parameters_for_later
     assert_eq!(activate::plan(Path::Unknown, bad, &G), no(hr::E_FILE_NOT_FOUND));
     assert_eq!(activate::plan(Path::Default(Flow::Render), bad, &G), no(hr::E_NOINTERFACE));
     assert_eq!(activate::plan(Path::Default(Flow::Render), bad, &guid::IID_IAUDIOENDPOINTVOLUME), no(hr::E_INVALIDARG));
-    let p = activate::plan(Path::Default(Flow::Render), bad, &guid::IID_IAUDIOCLIENT).unwrap();
     let fin = |h| Err::<(), Refusal>(Refusal { hr: h, loopback: false });
-    assert_eq!(p.params, fin(hr::E_INVALIDARG));
-    // Without a device the parameters never answer (r1 and r2 `async-params-*`).
-    assert_eq!(activate::finish(Err(hr::E_NOTFOUND), p.params), fin(hr::E_NOTFOUND));
-    assert_eq!(activate::finish(Ok(()), p.params), fin(hr::E_INVALIDARG));
-    assert_eq!(activate::finish(Ok(()), Ok(())), Ok(()));
-    let l = activate::plan(Path::Default(Flow::Render), loopback, &guid::IID_IAUDIOCLIENT).unwrap();
-    assert_eq!(activate::finish(Err(hr::E_NOTFOUND), l.params), fin(hr::E_NOTFOUND));
-    assert_eq!(activate::finish(Ok(()), l.params), Err(Refusal { hr: hr::E_INVALIDARG, loopback: true }));
+    // D516: on a device path every parameter is accepted (r4
+    // `async-params-*` and `m9_wasapi_activate`'s params family, with a
+    // device); without a device the device's answer comes (r1 to r3).
+    let blob = |size, data, kind| Params::Variant { vt: activate::VT_BLOB, size, data, kind };
+    for p in [bad, loopback, blob(12, true, 2), blob(8, true, 0), blob(12, true, activate::ACTIVATION_TYPE_DEFAULT)] {
+        for path in [Path::Default(Flow::Render), Path::Endpoint(Flow::Capture, G)] {
+            let plan = activate::plan(path, p, &guid::IID_IAUDIOCLIENT).unwrap();
+            assert_eq!(plan.params, Ok(()), "{p:?}");
+            assert_eq!(activate::finish(Ok(()), plan.params), Ok(()));
+            assert_eq!(activate::finish(Err(hr::E_NOTFOUND), plan.params), fin(hr::E_NOTFOUND));
+        }
+    }
     // The process-loopback device: E_INVALIDARG without its parameters, and
     // left out (logged) with them.
     assert_eq!(activate::plan(Path::ProcessLoopback, ok, &guid::IID_IAUDIOCLIENT), no(hr::E_INVALIDARG));

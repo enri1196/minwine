@@ -24,6 +24,12 @@ pub const STG_E_ACCESSDENIED: u32 = 0x8003_0005;
 pub const STG_E_INVALIDPARAMETER: u32 = 0x8003_0057;
 /// GetActivateResult before the operation completed (D493 item 4).
 pub const E_ILLEGAL_METHOD_CALL: u32 = 0x8000_000E;
+/// A second `IAudioClient::SetEventHandle` (native run r4
+/// `render-seteventhandle-again`, D517).
+pub const E_UNEXPECTED: u32 = 0x8000_FFFF;
+/// `HRESULT_FROM_WIN32(RPC_X_NULL_REF_POINTER)`: a session object's method
+/// given a NULL value pointer (native run r4's `m9_wasapi_session`, D517).
+pub const RPC_X_NULL_REF_POINTER: u32 = 0x8007_06F4;
 
 /// `AUDCLNT_ERR(n)`: severity error, `FACILITY_AUDCLNT` (0x889).
 const fn audclnt(n: u32) -> u32 {
@@ -44,6 +50,9 @@ pub const AUDCLNT_E_EVENTHANDLE_NOT_EXPECTED: u32 = audclnt(0x11);
 pub const AUDCLNT_E_EVENTHANDLE_NOT_SET: u32 = audclnt(0x14);
 pub const AUDCLNT_E_BUFFER_SIZE_ERROR: u32 = audclnt(0x16);
 pub const AUDCLNT_E_INVALID_DEVICE_PERIOD: u32 = audclnt(0x20);
+/// Initialize with a stream flag Windows does not know (native run r4
+/// `init-mix-badflag`, D517).
+pub const AUDCLNT_E_INVALID_STREAM_FLAG: u32 = audclnt(0x21);
 pub const AUDCLNT_E_ENDPOINT_OFFLOAD_NOT_CAPABLE: u32 = audclnt(0x22);
 
 /// `AUDCLNT_SUCCESS(n)`: severity success, `FACILITY_AUDCLNT`.
@@ -52,7 +61,8 @@ const fn audclnt_success(n: u32) -> u32 {
 }
 /// IAudioCaptureClient::GetBuffer with no packet ready (D488 item 4).
 pub const AUDCLNT_S_BUFFER_EMPTY: u32 = audclnt_success(0x1);
-/// IAudioClock2::GetDevicePosition before the stream's first Start.
+/// IAudioClock2::GetDevicePosition's stalled answer; native run r4 never
+/// gave it before Start (D517), so minwine never answers it.
 pub const AUDCLNT_S_POSITION_STALLED: u32 = audclnt_success(0x3);
 
 pub const fn failed(h: u32) -> bool {

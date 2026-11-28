@@ -153,11 +153,23 @@ extern "system" fn release(this: u64) -> u32 {
     n
 }
 
+/// A NULL value pointer given to a session object's method (D517, amending
+/// D489 items 3, 4 and 6): `HRESULT_FROM_WIN32(RPC_X_NULL_REF_POINTER)`,
+/// Windows' answer through its session objects' calls into the audio
+/// service. Native run r4's `m9_wasapi_session` got it from
+/// `GetMasterVolume(NULL)`, `SetAllVolumes(n, NULL)`,
+/// `SetDisplayName(NULL)` and `GetState(NULL)`; the other value pointers
+/// of IAudioSessionControl, ISimpleAudioVolume and IChannelAudioVolume
+/// answer the same by inference (to check). The notification methods keep
+/// `E_POINTER` (r4 `sess-control-register-null`, `-unregister-null`), and
+/// so do IAudioSessionControl2's and the session manager's (to check).
+const NULL_VALUE: u32 = hr::RPC_X_NULL_REF_POINTER;
+
 // ------------------------------------------------------------ IAudioSessionControl (D489 item 6)
 
 extern "system" fn get_state(this: u64, out: u64) -> u32 {
     if out == 0 {
-        return hr::E_POINTER;
+        return NULL_VALUE;
     }
     match session::with(|t| t.state(handle(this))) {
         Ok(s) => {
@@ -176,7 +188,7 @@ fn units(p: u64) -> impl Iterator<Item = u16> + Clone {
 
 fn get_text(this: u64, which: Text, out: u64) -> u32 {
     if out == 0 {
-        return hr::E_POINTER;
+        return NULL_VALUE;
     }
     // Copied under the table's lock: another Set may free the old string.
     let r = session::with(|t| t.text(handle(this), which).map(|p| base::cotask_string(units(p))));
@@ -210,7 +222,7 @@ fn same(a: u64, b: u64) -> bool {
 
 fn set_text(this: u64, which: Text, value: u64, ctx: u64) -> u32 {
     if value == 0 {
-        return hr::E_POINTER;
+        return NULL_VALUE;
     }
     let (new, copy) = (heap_string(value), heap_string(value));
     if new == 0 || copy == 0 {
@@ -263,7 +275,7 @@ extern "system" fn set_icon_path(this: u64, value: u64, ctx: u64) -> u32 {
 
 extern "system" fn get_grouping_param(this: u64, out: u64) -> u32 {
     if out == 0 {
-        return hr::E_POINTER;
+        return NULL_VALUE;
     }
     match session::with(|t| t.grouping(handle(this))) {
         Ok(g) => {
@@ -276,7 +288,7 @@ extern "system" fn get_grouping_param(this: u64, out: u64) -> u32 {
 
 extern "system" fn set_grouping_param(this: u64, param: u64, ctx: u64) -> u32 {
     if param == 0 {
-        return hr::E_POINTER;
+        return NULL_VALUE;
     }
     let (g, ctx) = (read_guid(param), context(ctx));
     match session::with(|t| t.set_grouping(handle(this), &g, ctx)) {
@@ -368,7 +380,7 @@ extern "system" fn set_master_volume(this: u64, level: f32, ctx: u64) -> u32 {
 
 extern "system" fn get_master_volume(this: u64, out: u64) -> u32 {
     if out == 0 {
-        return hr::E_POINTER;
+        return NULL_VALUE;
     }
     match session::with(|t| t.get_volume(handle(this))) {
         Ok(v) => {
@@ -394,7 +406,7 @@ extern "system" fn set_mute(this: u64, mute: u32, ctx: u64) -> u32 {
 
 extern "system" fn get_mute(this: u64, out: u64) -> u32 {
     if out == 0 {
-        return hr::E_POINTER;
+        return NULL_VALUE;
     }
     match session::with(|t| t.get_volume(handle(this))) {
         Ok(v) => {
@@ -409,7 +421,7 @@ extern "system" fn get_mute(this: u64, out: u64) -> u32 {
 
 extern "system" fn get_channel_count(this: u64, out: u64) -> u32 {
     if out == 0 {
-        return hr::E_POINTER;
+        return NULL_VALUE;
     }
     match session::with(|t| t.get_volume(handle(this))) {
         Ok(v) => {
@@ -433,7 +445,7 @@ extern "system" fn set_channel_volume(this: u64, i: u32, level: f32, ctx: u64) -
 
 extern "system" fn get_channel_volume(this: u64, i: u32, out: u64) -> u32 {
     if out == 0 {
-        return hr::E_POINTER;
+        return NULL_VALUE;
     }
     match session::with(|t| t.get_volume(handle(this))) {
         Ok(v) if i < u32::from(v.channels) => {
@@ -447,7 +459,7 @@ extern "system" fn get_channel_volume(this: u64, i: u32, out: u64) -> u32 {
 
 extern "system" fn set_all_volumes(this: u64, count: u32, levels: u64, ctx: u64) -> u32 {
     if levels == 0 {
-        return hr::E_POINTER;
+        return NULL_VALUE;
     }
     let mut v = [0f32; MAX_CHANNELS];
     let n = (count as usize).min(MAX_CHANNELS);
@@ -468,7 +480,7 @@ extern "system" fn set_all_volumes(this: u64, count: u32, levels: u64, ctx: u64)
 
 extern "system" fn get_all_volumes(this: u64, count: u32, out: u64) -> u32 {
     if out == 0 {
-        return hr::E_POINTER;
+        return NULL_VALUE;
     }
     match session::with(|t| t.get_volume(handle(this))) {
         Ok(v) if count == u32::from(v.channels) => {

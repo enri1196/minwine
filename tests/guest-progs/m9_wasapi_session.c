@@ -21,6 +21,14 @@
 // pass|fail"; the exit code is the failures (at most 255). Names, pointers,
 // times, ids and counts are compared, never printed.
 //
+// D517 (native run r4 46186161982): a NULL value pointer to the session
+// objects' methods is HRESULT_FROM_WIN32(RPC_X_NULL_REF_POINTER); a session
+// that never had a stream is inactive; the grouping parameter is not
+// GUID_NULL before it is set. The session enumerator, which Windows gives
+// and minwine leaves out (D477 item 1, D489 item 8), and the session
+// events' counts and NULL context, which r4 does not settle, are observed
+// natively ("observe ...") instead of checked.
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=vbcable since D511, audio=scream before): without minwine's combase
 // export `minwine_com_set_pump` the program prints "observe native yes", uses
@@ -72,6 +80,7 @@ static const PROPERTYKEY k_friendly = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20,
 #define PAT ((void *)(ULONG_PTR)0xccccccccccccccccull)
 #define SF_EVENT 0x00040000u
 #define E_NOTFOUND_ ((HRESULT)0x80070490)
+#define RPC_NULL_ ((HRESULT)0x800706F4)
 
 typedef HRESULT(WINAPI *co_init_fn)(void *, DWORD);
 typedef void(WINAPI *co_uninit_fn)(void);
@@ -127,6 +136,17 @@ static unsigned append_hex(char *b, unsigned n, unsigned cap, unsigned long long
 static int native_skipped(const Family *f) {
     (void)f;
     return 0;
+}
+
+/// "observe <what> <hex>" (natively only).
+static void observe_hex(const char *what, unsigned long long v) {
+    char line[120];
+    unsigned k = append(line, 0, sizeof line, "observe ");
+    k = append(line, k, sizeof line, what);
+    k = append(line, k, sizeof line, " ");
+    k = append_hex(line, k, sizeof line, v);
+    append(line, k, sizeof line, "\n");
+    out(line);
 }
 
 static void fail(Family *f, const char *what, unsigned long long got, unsigned long long want) {
@@ -411,17 +431,17 @@ static void family_objects(void) {
     memset(&g, 0xcc, sizeof g);
     static const GUID null_guid;
     is(f, "GetGroupingParam", (unsigned)M(sc, GetGroupingParam, &g), S_OK);
-    yes(f, "GUID_NULL", geq(&g, &null_guid, sizeof g));
+    yes(f, "not GUID_NULL before it is set (D517)", !geq(&g, &null_guid, sizeof g));
     // Refusals.
     is(f, "SetMasterVolume(1.5)", (unsigned)M(sv_, SetMasterVolume, 1.5f, 0), E_INVALIDARG);
     is(f, "SetMasterVolume(-0.5)", (unsigned)M(sv_, SetMasterVolume, -0.5f, 0), E_INVALIDARG);
-    is(f, "GetMasterVolume(NULL)", (unsigned)M(sv_, GetMasterVolume, 0), E_POINTER);
+    is(f, "GetMasterVolume(NULL) (D517)", (unsigned)M(sv_, GetMasterVolume, 0), RPC_NULL_);
     is(f, "SetChannelVolume past the count", (unsigned)M(cv_, SetChannelVolume, 2, 0.5f, 0), E_INVALIDARG);
     is(f, "SetChannelVolume(0, 1.5)", (unsigned)M(cv_, SetChannelVolume, 0, 1.5f, 0), E_INVALIDARG);
     is(f, "SetAllVolumes with a wrong count", (unsigned)M(cv_, SetAllVolumes, 3, levels, 0), E_INVALIDARG);
-    is(f, "SetAllVolumes(NULL)", (unsigned)M(cv_, SetAllVolumes, 2, 0, 0), E_POINTER);
-    is(f, "SetDisplayName(NULL)", (unsigned)M(sc, SetDisplayName, 0, 0), E_POINTER);
-    is(f, "GetState(NULL)", (unsigned)M(sc, GetState, 0), E_POINTER);
+    is(f, "SetAllVolumes(NULL) (D517)", (unsigned)M(cv_, SetAllVolumes, 2, 0, 0), RPC_NULL_);
+    is(f, "SetDisplayName(NULL) (D517)", (unsigned)M(sc, SetDisplayName, 0, 0), RPC_NULL_);
+    is(f, "GetState(NULL) (D517)", (unsigned)M(sc, GetState, 0), RPC_NULL_);
     is(f, "Register NULL", (unsigned)M(sc, RegisterAudioSessionNotification, 0), E_POINTER);
     is(f, "Unregister NULL", (unsigned)M(sc, UnregisterAudioSessionNotification, 0), E_POINTER);
     // IAudioSessionControl2 (D489 item 6).
@@ -471,7 +491,7 @@ static void family_objects(void) {
             co_free(x);
             AudioSessionState os = (AudioSessionState)77;
             M(o2, GetState, &os);
-            is(f, "an empty session is expired (D489 item 2)", os, AudioSessionStateExpired);
+            is(f, "a session without a stream is inactive (D517)", os, AudioSessionStateInactive);
             rel(o2);
         }
         rel(o);
@@ -487,8 +507,15 @@ static void family_objects(void) {
         }
         is(f, "GetAudioSessionControl NULL out", (unsigned)M(sm, GetAudioSessionControl, 0, 0, 0), E_POINTER);
         IAudioSessionEnumerator *e = PAT;
-        is(f, "GetSessionEnumerator is left out (D489 item 8)", (unsigned)M(sm, GetSessionEnumerator, &e), E_NOTIMPL);
-        yes(f, "NULL for it", e == 0);
+        HRESULT he = M(sm, GetSessionEnumerator, &e);
+        if (native_) {
+            // Windows gives one (r4); minwine leaves it out (D489 item 8).
+            observe_hex("session-enumerator", (unsigned)he);
+            rel(e);
+        } else {
+            is(f, "GetSessionEnumerator is left out (D489 item 8)", (unsigned)he, E_NOTIMPL);
+            yes(f, "NULL for it", e == 0);
+        }
         M(sm, Release);
     }
     rel(sc2);
@@ -634,10 +661,19 @@ static void family_events(void) {
     s0 = e.simple;
     is(f, "the same level again", (unsigned)M(sv, SetMasterVolume, 0.5f, &g_ctx_a), S_OK);
     Sleep(300);
-    is(f, "no event when nothing changed", (unsigned)e.simple, (unsigned)s0);
+    if (native_) {
+        // r4: three more after three (D517: not settled).
+        observe_hex("events-simple-before-same-level", (unsigned)s0);
+        observe_hex("events-simple-after-same-level", (unsigned)e.simple);
+    } else {
+        is(f, "no event when nothing changed", (unsigned)e.simple, (unsigned)s0);
+    }
     is(f, "SetMasterVolume(1.0, NULL)", (unsigned)M(sv, SetMasterVolume, 1.0f, 0), S_OK);
     yes(f, "OnSimpleVolumeChanged again", wait_for(&e, &e.simple, s0));
-    yes(f, "a NULL context stays NULL", !e.has_ctx);
+    if (native_)
+        observe_hex("events-null-context-given", (unsigned)e.has_ctx);
+    else
+        yes(f, "a NULL context stays NULL", !e.has_ctx);
     LONG c0 = e.channel;
     is(f, "SetChannelVolume(1, 0.5, ctx)", (unsigned)M(cv, SetChannelVolume, 1, 0.5f, &g_ctx_b), S_OK);
     yes(f, "OnChannelVolumeChanged within 2 s", wait_for(&e, &e.channel, c0));

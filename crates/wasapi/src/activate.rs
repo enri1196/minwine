@@ -153,19 +153,6 @@ const fn refused(hr: u32) -> Refusal {
 
 const LOOPBACK: Refusal = Refusal { hr: hr::E_INVALIDARG, loopback: true };
 
-/// D493 item 8: the parameters' answer.
-pub fn params(p: Params) -> Result<(), Refusal> {
-    match p {
-        Params::None | Params::Variant { vt: VT_EMPTY, .. } => Ok(()),
-        Params::Variant { vt: VT_BLOB, size: ACTIVATION_PARAMS_SIZE, data: true, kind } => match kind {
-            ACTIVATION_TYPE_DEFAULT => Ok(()),
-            ACTIVATION_TYPE_PROCESS_LOOPBACK => Err(LOOPBACK),
-            _ => Err(refused(hr::E_INVALIDARG)),
-        },
-        Params::Variant { .. } => Err(refused(hr::E_INVALIDARG)),
-    }
-}
-
 /// What the completion thread activates, once [`plan`] accepted the
 /// request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,7 +164,12 @@ pub enum Target {
 }
 
 /// An accepted request: the target, and the parameters' answer, which
-/// counts only once the device is there (D507).
+/// counts only once the device is there (D507). On a device path it is
+/// always `Ok` (D516: with a device, native run r4 activated a client for
+/// every parameter the probe and `m9_wasapi_activate` passed on the
+/// default render path: the default type, the process-loopback type, an
+/// unknown type, a blob of 8 bytes, `VT_EMPTY` and `VT_I4`; only a blob
+/// that cannot be copied fails, at the call, [`copy_params`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub target: Target,
@@ -221,7 +213,7 @@ pub fn plan(path: Path, p: Params, iid: &Guid) -> Result<Plan, Refusal> {
         Activation::SessionManager | Activation::LeftOut => return Err(refused(hr::E_INVALIDARG)),
         Activation::Unknown => return Err(refused(hr::E_NOINTERFACE)),
     }
-    Ok(Plan { target, params: params(p) })
+    Ok(Plan { target, params: Ok(()) })
 }
 
 /// The device's part (D493 items 6 and 9): `state` is the default's state
