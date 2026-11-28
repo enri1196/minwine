@@ -125,6 +125,8 @@ dinput-legacy	^dinput[.]dll$	^(DirectInputCreate[AW]|DirectInputCreateEx|DllCanU
 dinput-post	^dinput[.]dll$	.	POST	directinput-registration-post
 # ---- mmdevapi, XAudio2 through FAudio, winmm waveOut and timers (Tasks 32-34, 33) ----
 winmm-wave-timers	^winmm[.]dll$	^(timeBeginPeriod|timeEndPeriod|timeGetTime|timeGetDevCaps|timeGetSystemTime|timeSetEvent|timeKillEvent|waveOut[A-Za-z]*|PlaySound[AW]?|sndPlaySound[AW]|mmsystemGetVersion)$	T33	winmm-waveout-timers
+# D499 item 3: the midiOut/midiStream rows the selected targets import, answered as Windows without a MIDI device; the rest of winmm stays post-M9.
+winmm-midi-no-device	^winmm[.]dll$	^(midiOutClose|midiOutGetDevCapsA|midiOutGetDevCapsW|midiOutGetErrorTextW|midiOutGetNumDevs|midiOutLongMsg|midiOutOpen|midiOutPrepareHeader|midiOutReset|midiOutSetVolume|midiOutShortMsg|midiOutUnprepareHeader|midiStreamClose|midiStreamOpen|midiStreamOut|midiStreamPause|midiStreamProperty|midiStreamRestart|midiStreamStop)$	T33	winmm-midi-no-device
 # D477 item 4: the seven undocumented mmdevapi exports stay absent (post-M9); placed before mmdevapi-device.
 mmdevapi-undocumented-post	^mmdevapi[.]dll$	^(MMDeviceGetDeviceEnumerator|MMDeviceCreateRegistryPropertyStore|GetClassFromEndpointId|GetEndpointIdFromDeviceInterfaceId|GetEndpointGuidFromEndpointId|GetSessionIdFromEndpointId|GetNeverSetAsDefaultProperty)$	POST	mmdevapi-undocumented-post
 # D477, D479: ActivateAudioInterfaceAsync and the class object (DllGetClassObject, DllCanUnloadNow; `ref` lines in api/scope.txt).

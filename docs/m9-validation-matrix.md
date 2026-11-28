@@ -219,7 +219,7 @@ their own execution record.
 | 30 | 3 | 3 bounded | `DirectInput8Create` (dinput8) |
 | 31 | 0 | 1 private | SDL audio service bridge |
 | 32 | 8 | 8 bounded | `ActivateAudioInterfaceAsync` (mmdevapi) |
-| 33 | 36 | 36 bounded | `waveOutOpen` family, `timeBeginPeriod`, `timeSetEvent` |
+| 33 | 55 | 55 bounded | `waveOutOpen` family, `timeBeginPeriod`, `timeSetEvent`, midiOut/midiStream without a device (D499) |
 | 34 | 10 | 10 bounded | `XAudio2Create`, `CreateAudioReverb` (xaudio2_9) |
 | 35 | 13 | 13 M9 | `BCryptOpenAlgorithmProvider`, `BCryptGenRandom` |
 | 36 | 12 | 12 M9 | `BCryptCreateHash`, `BCryptDeriveKeyPBKDF2` |
@@ -264,7 +264,7 @@ stay `wontfix` unless a D entry reopens them in their own tasks.
 
 - msvcrt breadth beyond the M8 targets, and `ws2_32`, `version.dll` and the
   later-tier shell string helpers (`StrCpy*`, `StrCmp*`);
-- the VDM, WOW and 16-bit families, and winmm MCI, MIDI, mixer, AUX and joystick;
+- the VDM, WOW and 16-bit families, and winmm MCI, MIDI (except the 19 midiOut/midiStream rows of D499), mixer, AUX and joystick;
 - the NLS language-group enumeration (`EnumSystemLanguageGroups*`, a D181 extra);
 - `dinput8` registration exports (`DllRegisterServer`, `DllUnregisterServer`) and
   the `ucrtbase` names not listed in §4;
