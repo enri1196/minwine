@@ -1,0 +1,14 @@
+observe native yes
+observe no-default-render
+differs complete IUnknown is the operation got 0x0 want 0x1
+differs call the handler not kept got 0x2 want 0x1
+differs interfaces an unknown IID got 0x80004002 want 0x80070057
+differs params the call S_OK got 0x80030057 want 0x0
+FAIL complete IUnknown is the operation got 0x0 want 0x1
+FAIL call the handler not kept got 0x2 want 0x1
+paths: ok
+FAIL interfaces an unknown IID got 0x80004002 want 0x80070057
+FAIL params the call S_OK got 0x80030057 want 0x0
+capture: skipped native no-default-capture
+follow: skipped native (needs the audio-loopback harness)
+m9 wasapi activate: fail

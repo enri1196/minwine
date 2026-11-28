@@ -1,0 +1,268 @@
+observe load-mmdevapi 0
+observe begin-dlls 
+observe exports-mmdevapi 2 37 5 MMDevAPI.DLL
+observe export-mmdevapi 2 -
+observe export-mmdevapi 3 -
+observe export-mmdevapi 4 -
+observe export-mmdevapi 5 -
+observe export-mmdevapi 6 -
+observe export-mmdevapi 7 -
+observe export-mmdevapi 8 -
+observe export-mmdevapi 9 -
+observe export-mmdevapi 10 -
+observe export-mmdevapi 11 -
+observe export-mmdevapi 12 -
+observe export-mmdevapi 13 -
+observe export-mmdevapi 14 -
+observe export-mmdevapi 15 -
+observe export-mmdevapi 16 -
+observe export-mmdevapi 17 ActivateAudioInterfaceAsync
+observe export-mmdevapi 18 -
+observe export-mmdevapi 19 -
+observe export-mmdevapi 20 -
+observe export-mmdevapi 21 -
+observe export-mmdevapi 22 -
+observe export-mmdevapi 23 -
+observe export-mmdevapi 24 -
+observe export-mmdevapi 25 -
+observe export-mmdevapi 26 -
+observe export-mmdevapi 27 -
+observe export-mmdevapi 28 -
+observe export-mmdevapi 29 -
+observe export-mmdevapi 30 -
+observe export-mmdevapi 31 -
+observe export-mmdevapi 32 -
+observe export-mmdevapi 33 -
+observe export-mmdevapi 34 -
+observe export-mmdevapi 35 DllCanUnloadNow
+observe export-mmdevapi 36 DllGetClassObject
+observe export-mmdevapi 37 DllRegisterServer
+observe export-mmdevapi 38 DllUnregisterServer
+observe exports-audioses 1 12 5 AudioSes.DLL
+observe export-audioses 1 -
+observe export-audioses 2 -
+observe export-audioses 3 -
+observe export-audioses 4 -
+observe export-audioses 5 -
+observe export-audioses 6 -
+observe export-audioses 7 -
+observe export-audioses 8 DllCanUnloadNow
+observe export-audioses 9 DllGetActivationFactory
+observe export-audioses 10 DllGetClassObject
+observe export-audioses 11 DllRegisterServer
+observe export-audioses 12 DllUnregisterServer
+observe exports-avrt 1 20 20 AVRT.dll
+observe export-avrt 1 AvCreateTaskIndex
+observe export-avrt 2 AvQuerySystemResponsiveness
+observe export-avrt 3 AvQueryTaskIndexValue
+observe export-avrt 4 AvRevertMmThreadCharacteristics
+observe export-avrt 5 AvRtCreateThreadOrderingGroup
+observe export-avrt 6 AvRtCreateThreadOrderingGroupExA
+observe export-avrt 7 AvRtCreateThreadOrderingGroupExW
+observe export-avrt 8 AvRtDeleteThreadOrderingGroup
+observe export-avrt 9 AvRtJoinThreadOrderingGroup
+observe export-avrt 10 AvRtLeaveThreadOrderingGroup
+observe export-avrt 11 AvRtWaitOnThreadOrderingGroup
+observe export-avrt 12 AvSetMmMaxThreadCharacteristicsA
+observe export-avrt 13 AvSetMmMaxThreadCharacteristicsW
+observe export-avrt 14 AvSetMmThreadCharacteristicsA
+observe export-avrt 15 AvSetMmThreadCharacteristicsW
+observe export-avrt 16 AvSetMmThreadPriority
+observe export-avrt 17 AvSetMultimediaMode
+observe export-avrt 18 AvTaskIndexYield
+observe export-avrt 19 AvTaskIndexYieldCancel
+observe export-avrt 20 AvThreadOpenTaskIndex
+observe begin-undocumented 
+observe has-export-MMDeviceGetDeviceEnumerator no
+observe has-export-MMDeviceCreateRegistryPropertyStore no
+observe has-export-GetClassFromEndpointId no
+observe has-export-GetEndpointIdFromDeviceInterfaceId no
+observe has-export-GetEndpointGuidFromEndpointId no
+observe has-export-GetSessionIdFromEndpointId no
+observe has-export-GetNeverSetAsDefaultProperty no
+observe has-export-DllGetClassObject yes
+observe has-export-DllCanUnloadNow yes
+observe has-export-ActivateAudioInterfaceAsync yes
+observe begin-registry 
+observe reg-enumerator-open 0
+observe reg-enumerator-default 0 1 mmdeviceenumerator class
+observe reg-enumerator-default-exact 0 1 MMDeviceEnumerator class
+observe reg-enumerator-inproc-open 0
+observe reg-enumerator-inproc-default 0 2 mmdevapi.dll
+observe reg-enumerator-inproc-raw 0 2 %SystemRoot%\System32\MMDevApi.dll
+observe reg-enumerator-threading 0 1 both
+observe reg-mmdevices-render 0 subkeys=0 values=0
+observe reg-mmdevices-capture 0 subkeys=0 values=0
+observe begin-enumerator 
+observe cocreate-none 0x800401f0 null
+observe cocreate-sta-init 0x0
+observe cocreate-sta 0x0 set
+observe cocreate-sta-qi-unknown 0x0 set same
+observe cocreate-sta-qi-agile 0x80004002 null
+observe cocreate-sta-qi-marshal 0x0 set other
+observe cocreate-sta-qi-device 0x80004002 null
+observe cocreate-sta-qi-collection 0x80004002 null
+observe cocreate-sta-second same
+observe cocreate-sta-release 1
+observe cocreate-mta-init 0x0
+observe cocreate-mta 0x0 set
+observe cocreate-mta-qi-unknown 0x0 set same
+observe cocreate-mta-qi-agile 0x80004002 null
+observe cocreate-mta-qi-marshal 0x0 set other
+observe cocreate-mta-qi-device 0x80004002 null
+observe cocreate-mta-qi-collection 0x80004002 null
+observe cocreate-mta-second same
+observe cocreate-mta-release 1
+observe enum-render-active 0x0 set count 0x0 0 item-past 0x80070057 null
+observe enum-render-all 0x0 set count 0x0 0 item-past 0x80070057 null
+observe enum-render-zero 0x80070057 null
+observe enum-render-0x10 0x80070057 null
+observe enum-render-ffffffff 0x80070057 null
+observe enum-capture-active 0x0 set count 0x0 0 item-past 0x80070057 null
+observe enum-capture-all 0x0 set count 0x0 0 item-past 0x80070057 null
+observe enum-capture-zero 0x80070057 null
+observe enum-capture-0x10 0x80070057 null
+observe enum-capture-ffffffff 0x80070057 null
+observe enum-all-active 0x0 set count 0x0 0 item-past 0x80070057 null
+observe enum-all-all 0x0 set count 0x0 0 item-past 0x80070057 null
+observe enum-all-zero 0x80070057 null
+observe enum-all-0x10 0x80070057 null
+observe enum-all-ffffffff 0x80070057 null
+observe enum-bad3-active 0x80070057 null
+observe enum-bad3-all 0x80070057 null
+observe enum-bad3-zero 0x80070057 null
+observe enum-bad3-0x10 0x80070057 null
+observe enum-bad3-ffffffff 0x80070057 null
+observe enum-null-out 0x80004003
+observe default-render-console 0x80070490 null
+observe default-render-multimedia 0x80070490 null
+observe default-render-communications 0x80070490 null
+observe default-render-bad3 0x80070057 untouched
+observe default-capture-console 0x80070490 null
+observe default-capture-multimedia 0x80070490 null
+observe default-capture-communications 0x80070490 null
+observe default-capture-bad3 0x80070057 untouched
+observe default-all-console 0x80070057 null
+observe default-all-multimedia 0x80070057 null
+observe default-all-communications 0x80070057 null
+observe default-all-bad3 0x80070057 untouched
+observe default-bad3-console 0x80070057 null
+observe default-bad3-multimedia 0x80070057 null
+observe default-bad3-communications 0x80070057 null
+observe default-bad3-bad3 0x80070057 untouched
+observe default-null-out 0x80004003
+observe getdevice-bogus 0x80070057 null
+observe getdevice-null 0x80004003 null
+observe getdevice-shape-unknown 0x80070490 null
+observe begin-device 
+observe render skipped no-default-render
+observe capture skipped no-default-capture
+observe begin-properties 
+observe props-render skipped no-default-render
+observe begin-client 
+observe client skipped no-default-render
+observe begin-formats 
+observe formats skipped no-default-render
+observe begin-initialize 
+observe initialize skipped no-default-render
+observe begin-render 
+observe render skipped no-default-render
+observe begin-clock 
+observe clock skipped no-default-render
+observe begin-capture 
+observe capture skipped no-default-capture
+observe begin-sessions 
+observe sessions skipped no-default-render
+observe begin-notify 
+observe notify-register-null 0x80004003
+observe notify-unregister-null 0x80004003
+observe notify-unregister-unknown 0x80070490
+observe notify-register 0x0
+observe notify-refs-after-register 1
+observe notify-register-twice 0x0
+observe notify-refs-after-twice 1
+observe notify-unregister-other-enumerator 0x0
+observe notify-refs-after-other 1
+observe notify-unregister 0x0
+observe notify-refs-after-unregister 1
+observe notify-unregister-again 0x80070490
+observe notify-refs-after-again 1
+observe notify-register-b 0x0
+observe notify-refs-b 1
+observe notify-enum-release 3
+observe notify-refs-b-after-enum-release 1
+observe begin-activate-async 
+observe async-render-default-early-get 0x8000000e result-untouched null before-completion
+observe async-render-default-call 0x0 set
+observe async-render-default-completed yes other-thread get=0x0 result=0x80070490 no-interface apt=0x1
+observe async-render-default-op-qi-agile 0x80004002 null
+observe async-render-default-op-qi-marshal 0x0 set other
+observe async-render-default-completions 1
+observe async-render-default-handler-refs-after 1
+observe async-render-default-lower-call 0x0 set
+observe async-render-default-lower-completed yes other-thread get=0x0 result=0x80070490 no-interface apt=0x1
+observe async-render-default-lower-completions 1
+observe async-render-default-lower-handler-refs-after 1
+observe async-render-default-nobraces-call 0x0 set
+observe async-render-default-nobraces-completed yes other-thread get=0x0 result=0x80070002 no-interface apt=0x1
+observe async-render-default-nobraces-completions 1
+observe async-render-default-nobraces-handler-refs-after 1
+observe async-render-default-client3-call 0x0 set
+observe async-render-default-client3-completed yes other-thread get=0x0 result=0x80070490 no-interface apt=0x1
+observe async-render-default-client3-completions 1
+observe async-render-default-client3-handler-refs-after 1
+observe async-render-default-sessmgr-call 0x0 set
+observe async-render-default-sessmgr-completed yes other-thread get=0x0 result=0x80070057 no-interface apt=0x1
+observe async-render-default-sessmgr-completions 1
+observe async-render-default-sessmgr-handler-refs-after 1
+observe async-render-default-epvol-call 0x0 set
+observe async-render-default-epvol-completed yes other-thread get=0x0 result=0x80070057 no-interface apt=0x1
+observe async-render-default-epvol-completions 1
+observe async-render-default-epvol-handler-refs-after 1
+observe async-render-default-not-agile-call 0x8000000e null
+observe async-render-default-not-agile-completed no
+observe async-render-default-not-agile-completions 0
+observe async-render-default-not-agile-handler-refs-after 1
+observe async-capture-default-call 0x0 set
+observe async-capture-default-completed yes other-thread get=0x0 result=0x80070490 no-interface apt=0x1
+observe async-capture-default-completions 1
+observe async-capture-default-handler-refs-after 1
+observe async-bogus-call 0x0 set
+observe async-bogus-completed yes other-thread get=0x0 result=0x80070002 no-interface apt=0x1
+observe async-bogus-completions 1
+observe async-bogus-handler-refs-after 1
+observe async-process-loopback-noparams-call 0x0 set
+observe async-process-loopback-noparams-completed yes other-thread get=0x0 result=0x80070057 no-interface apt=0x1
+observe async-process-loopback-noparams-completions 1
+observe async-process-loopback-noparams-handler-refs-after 1
+observe async-process-loopback-call 0x0 set
+observe async-process-loopback-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-process-loopback-completions 1
+observe async-process-loopback-handler-refs-after 1
+observe async-params-loopback-call 0x0 set
+observe async-params-loopback-completed yes other-thread get=0x0 result=0x80070490 no-interface apt=0x1
+observe async-params-loopback-completions 1
+observe async-params-loopback-handler-refs-after 1
+observe async-params-default-call 0x0 set
+observe async-params-default-completed yes other-thread get=0x0 result=0x80070490 no-interface apt=0x1
+observe async-params-default-completions 1
+observe async-params-default-handler-refs-after 1
+observe async-params-badsize-call 0x0 set
+observe async-params-badsize-completed yes other-thread get=0x0 result=0x80070490 no-interface apt=0x1
+observe async-params-badsize-completions 1
+observe async-params-badsize-handler-refs-after 1
+observe async-params-empty-call 0x0 set
+observe async-params-empty-completed yes other-thread get=0x0 result=0x80070490 no-interface apt=0x1
+observe async-params-empty-completions 1
+observe async-params-empty-handler-refs-after 1
+observe async-capture-swd-path skipped no-default-capture
+observe async-null-handler 0x80070057 untouched
+observe async-null-path 0x80070057 untouched
+observe async-null-operation 0x80004003
+observe async-null-iid fault 0xc0000005
+observe async-null-completions 0
+observe async-null-handler-refs-after 2
+observe async-getresult-null-result fault 0xc0000005
+observe async-getresult-null-interface fault 0xc0000005
+observe async-getresult-null-interface-result untouched
+observe done

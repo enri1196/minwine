@@ -1,0 +1,175 @@
+----- sc-query-scream
+[SC] EnumQueryServicesStatus:OpenService FAILED 1060:
+
+The specified service does not exist as an installed service.
+
+exit 1060
+[SC] OpenService FAILED 1060:
+
+The specified service does not exist as an installed service.
+
+exit 1060
+----- driverquery-scream
+----- system-driver-scream
+----- pnp-device-scream
+device ROOT\MEDIA\0000 status OK class MEDIA present True problem CM_PROB_NONE problem-description 
+
+KeyName                                       Data
+-------                                       ----
+DEVPKEY_Device_ProblemCode                       0
+DEVPKEY_Device_ProblemStatus                      
+DEVPKEY_Device_DriverVersion                      
+DEVPKEY_Device_DriverDate                         
+DEVPKEY_Device_DriverProvider                     
+DEVPKEY_Device_DriverInfPath                      
+DEVPKEY_Device_Service                            
+DEVPKEY_Device_Stack          {\Driver\PnpManager}
+DEVPKEY_Device_DevNodeStatus              25174017
+
+----- pnputil-devices-media
+Microsoft PnP Utility
+
+No devices were found on the system.
+exit 0
+Microsoft PnP Utility
+
+Instance ID:                ROOT\MEDIA\0000
+Device Description:         Unknown
+Class Name:                 MEDIA
+Class GUID:                 {4d36e96c-e325-11ce-bfc1-08002be10318}
+Manufacturer Name:          Unknown
+Status:                     Stopped
+
+exit 0
+----- pnputil-drivers-scream
+----- audio-endpoints-all
+----- signature-catalog
+status UnknownError
+status-message A required certificate is not within its validity period when verifying against the current system clock or the timestamp in the signed file.
+signature-type Authenticode
+signer CN=Tom Kistner, O=Tom Kistner, STREET=Zelterweg 1, L=Nussloch, PostalCode=69226, C=DE
+issuer CN=Sectigo RSA Code Signing CA, O=Sectigo Limited, L=Salford, S=Greater Manchester, C=GB
+not-after 2023-07-06T23:59:59.0000000+00:00
+thumbprint B2353603B4837C7A86A01D12A2B34DA7B5F2D368
+----- signature-driver
+status UnknownError
+status-message A required certificate is not within its validity period when verifying against the current system clock or the timestamp in the signed file.
+signature-type Authenticode
+signer CN=Tom Kistner, O=Tom Kistner, STREET=Zelterweg 1, L=Nussloch, PostalCode=69226, C=DE
+issuer CN=Sectigo RSA Code Signing CA, O=Sectigo Limited, L=Salford, S=Greater Manchester, C=GB
+not-after 2023-07-06T23:59:59.0000000+00:00
+thumbprint B2353603B4837C7A86A01D12A2B34DA7B5F2D368
+----- events Microsoft-Windows-CodeIntegrity/Operational
+2026-11-28T18:45:23.0742527+00:00 id 3116 Information Signature information for Code Integrity policy ID {d2bda982-ccf6-4344-ac5b-0b44427b6816}.
+2026-11-28T18:45:23.0739533+00:00 id 3099 Information Refreshed and activated Code Integrity policy {d2bda982-ccf6-4344-ac5b-0b44427b6816} Microsoft Windows Driver Policy. id 10.0.29520.0. Status 0x0
+2026-11-28T18:45:23.0737987+00:00 id 3116 Information Signature information for Code Integrity policy ID {a072029f-588b-4b5e-b7f9-05aad67df687}.
+2026-11-28T18:45:23.0735144+00:00 id 3099 Information Refreshed and activated Code Integrity policy {a072029f-588b-4b5e-b7f9-05aad67df687} Microsoft Windows Virtualization Based Security Policy. id 10.0.29663.0. Status 0x0
+2026-11-28T18:45:23.0734660+00:00 id 3116 Information Signature information for Code Integrity policy ID {784c4414-79f4-4c32-a6a5-f0fb42a51d0d}.
+2026-11-28T18:45:23.0731449+00:00 id 3099 Information Refreshed and activated Code Integrity policy {784c4414-79f4-4c32-a6a5-f0fb42a51d0d} Microsoft Windows Cross Certificates for Code Integrity Exceptions Policy. id 10.29480.0.0. Status 0x0
+2026-11-28T18:45:23.0730225+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+----- events Microsoft-Windows-Kernel-PnP/Configuration
+----- events Microsoft-Windows-Kernel-PnP/Device Configuration
+error There is not an event log on the localhost computer that matches "Microsoft-Windows-Kernel-PnP/Device Configuration".
+----- events System
+2026-11-28T18:52:45.7718508+00:00 Service Control Manager id 7036 Information The Client License Service (ClipSVC) service entered the stopped state.
+2026-11-28T18:52:24.7551519+00:00 Service Control Manager id 7036 Information The Microsoft Account Sign-in Assistant service entered the stopped state.
+2026-11-28T18:51:10.8564513+00:00 Service Control Manager id 7036 Information The Device Install Service service entered the running state.
+2026-11-28T18:50:44.7427830+00:00 Service Control Manager id 7036 Information The Network Setup Service service entered the stopped state.
+2026-11-28T18:49:27.8922022+00:00 Service Control Manager id 7036 Information The Microsoft Passport service entered the stopped state.
+2026-11-28T18:48:40.5188820+00:00 Service Control Manager id 7036 Information The Device Install Service service entered the stopped state.
+2026-11-28T18:48:40.4868088+00:00 Service Control Manager id 7036 Information The Portable Device Enumerator Service service entered the stopped state.
+2026-11-28T18:48:12.3682269+00:00 Service Control Manager id 7036 Information The Software Protection service entered the stopped state.
+2026-11-28T18:47:52.8892204+00:00 Service Control Manager id 7036 Information The Background Intelligent Transfer Service service entered the stopped state.
+2026-11-28T18:47:52.8300812+00:00 Service Control Manager id 7040 Information The start type of the Background Intelligent Transfer Service service was changed from auto start to demand start.
+2026-11-28T18:47:46.7682163+00:00 Service Control Manager id 7036 Information The Clipboard User Service_bd0ad service entered the running state.
+2026-11-28T18:47:45.9277160+00:00 Service Control Manager id 7036 Information The Update Orchestrator Service service entered the running state.
+2026-11-28T18:47:44.5414864+00:00 Service Control Manager id 7036 Information The User Access Logging Service service entered the running state.
+2026-11-28T18:47:42.4964722+00:00 Service Control Manager id 7036 Information The Storage Service service entered the running state.
+2026-11-28T18:47:42.2499645+00:00 Service Control Manager id 7036 Information The Software Protection service entered the running state.
+2026-11-28T18:47:42.1451473+00:00 Service Control Manager id 7036 Information The Distributed Transaction Coordinator service entered the running state.
+2026-11-28T18:47:41.8820385+00:00 Service Control Manager id 7036 Information The Program Compatibility Assistant Service service entered the running state.
+2026-11-28T18:47:41.8543258+00:00 Service Control Manager id 7000 Error The Microsoft Edge Update Service (edgeupdate) service failed to start due to the following error:  | The system cannot find the file specified.
+2026-11-28T18:47:41.7612827+00:00 Service Control Manager id 7036 Information The Diagnostic System Host service entered the running state.
+2026-11-28T18:47:41.7413886+00:00 Service Control Manager id 7036 Information The Diagnostic Policy Service service entered the running state.
+2026-11-28T18:47:32.0915799+00:00 Service Control Manager id 7036 Information The Windows Insider Service service entered the stopped state.
+2026-11-28T18:47:31.7783716+00:00 Service Control Manager id 7036 Information The Print Device Configuration Service service entered the stopped state.
+2026-11-28T18:47:26.2863530+00:00 Service Control Manager id 7036 Information The Device Setup Manager service entered the stopped state.
+2026-11-28T18:47:12.4679424+00:00 Service Control Manager id 7036 Information The Windows Security Service service entered the running state.
+2026-11-28T18:47:12.4538123+00:00 Service Control Manager id 7036 Information The Software Protection service entered the stopped state.
+2026-11-28T18:46:41.0105353+00:00 Service Control Manager id 7036 Information The Microsoft Edge Elevation Service (MicrosoftEdgeElevationService) service entered the stopped state.
+2026-11-28T18:46:40.0455050+00:00 Microsoft-Windows-UserPnp id 20003 Information Driver Management has concluded the process to add Service WUDFWpdFs for Device Instance ID SWD\WPDBUSENUM\{DD72C864-EB5B-11F1-9A95-806E6F6E6963}#0000000001000000 with the following status: 0.
+2026-11-28T18:46:40.0432408+00:00 Service Control Manager id 7045 Information A service was installed in the system. |  | Service Name:  WPD File System driver | Service File Name:  \SystemRoot\system32\DRIVERS\WUDFRd.sys
+2026-11-28T18:46:40.0269753+00:00 Microsoft-Windows-DriverFrameworks-UserMode id 10100 Information The driver package installation has succeeded.
+2026-11-28T18:46:39.7935353+00:00 Microsoft-Windows-DriverFrameworks-UserMode id 10000 Information A driver package which uses user-mode driver framework version 2.35.0 is being installed on device SWD\WPDBUSENUM\{DD72C864-EB5B-11F1-9A95-806E6F6E6963}#0000000001000000.
+2026-11-28T18:46:40.3817399+00:00 Microsoft-Windows-WPDClassInstaller id 24576 Information Drivers were successfully installed for device WPD Device.
+2026-11-28T18:46:39.1779789+00:00 Service Control Manager id 7036 Information The Device Setup Manager service entered the running state.
+2026-11-28T18:46:38.3532115+00:00 Service Control Manager id 7036 Information The Microsoft Storage Spaces SMP service entered the running state.
+2026-11-28T18:46:33.7677083+00:00 Service Control Manager id 7036 Information The Connected Devices Platform Service service entered the running state.
+2026-11-28T18:46:29.6599513+00:00 Service Control Manager id 7036 Information The Windows Insider Service service entered the running state.
+2026-11-28T18:46:29.4517431+00:00 Service Control Manager id 7036 Information The Windows License Manager Service service entered the running state.
+2026-11-28T18:46:28.5597973+00:00 Service Control Manager id 7036 Information The Device Setup Manager service entered the stopped state.
+2026-11-28T18:46:26.4570965+00:00 Service Control Manager id 7036 Information The Microsoft Account Sign-in Assistant service entered the running state.
+2026-11-28T18:46:25.4890312+00:00 Service Control Manager id 7036 Information The Web Account Manager service entered the running state.
+2026-11-28T18:46:25.1799676+00:00 Service Control Manager id 7036 Information The Udk User Service_bd0ad service entered the running state.
+2026-11-28T18:46:23.3641044+00:00 Service Control Manager id 7036 Information The Application Information service entered the running state.
+2026-11-28T18:46:23.2439210+00:00 Service Control Manager id 7036 Information The Microsoft Edge Elevation Service (MicrosoftEdgeElevationService) service entered the running state.
+2026-11-28T18:46:15.6726276+00:00 Service Control Manager id 7036 Information The Windows Camera Frame Server Monitor service entered the stopped state.
+2026-11-28T18:46:13.1781924+00:00 Service Control Manager id 7036 Information The Client License Service (ClipSVC) service entered the running state.
+2026-11-28T18:46:12.2512859+00:00 Service Control Manager id 7036 Information The App Readiness service entered the running state.
+2026-11-28T18:46:10.7123310+00:00 Service Control Manager id 7036 Information The Windows Update service entered the running state.
+2026-11-28T18:46:10.0161143+00:00 Service Control Manager id 7036 Information The Virtual Disk service entered the stopped state.
+2026-11-28T18:46:09.9862533+00:00 Service Control Manager id 7036 Information The Microsoft Passport Container service entered the running state.
+2026-11-28T18:46:09.6892719+00:00 Service Control Manager id 7036 Information The Windows Push Notifications User Service_bd0ad service entered the running state.
+2026-11-28T18:46:08.2543680+00:00 Service Control Manager id 7036 Information The Virtual Disk service entered the running state.
+2026-11-28T18:46:07.8747598+00:00 Service Control Manager id 7036 Information The Credential Manager service entered the running state.
+2026-11-28T18:46:07.7775185+00:00 Service Control Manager id 7036 Information The Microsoft Passport service entered the running state.
+2026-11-28T18:45:52.8417134+00:00 Service Control Manager id 7036 Information The WMI Performance Adapter service entered the stopped state.
+2026-11-28T18:45:52.2706819+00:00 Service Control Manager id 7036 Information The WMI Performance Adapter service entered the running state.
+2026-11-28T18:45:51.5188307+00:00 Service Control Manager id 7036 Information The Background Intelligent Transfer Service service entered the running state.
+2026-11-28T18:45:49.9968530+00:00 Service Control Manager id 7036 Information The Software Protection service entered the running state.
+2026-11-28T18:45:48.4581090+00:00 Service Control Manager id 7036 Information The Performance Logs & Alerts service entered the running state.
+2026-11-28T18:45:45.6689275+00:00 Service Control Manager id 7036 Information The Windows Camera Frame Server Monitor service entered the running state.
+2026-11-28T18:45:45.4281535+00:00 Service Control Manager id 7036 Information The Radio Management Service service entered the running state.
+2026-11-28T18:45:42.7998526+00:00 mlx5 id 285 Information ConnectX-5 Ex: is currently running: |      Driver Version:       	23.4.26054.0 |      Firmware Version:     	16.30.5034 |      PSID number:          	MSF0000000041
+----- bcdedit-current
+
+Windows Boot Loader
+-------------------
+identifier              {current}
+device                  partition=C:
+path                    \Windows\system32\winload.efi
+description             Windows Server
+locale                  en-US
+inherit                 {bootloadersettings}
+recoverysequence        {6019ac8d-debe-11f1-aef6-3833c5d5ecc5}
+displaymessageoverride  Recovery
+recoveryenabled         No
+testsigning             Yes
+isolatedcontext         Yes
+allowedinmemorysettings 0x15000075
+osdevice                partition=C:
+systemroot              \Windows
+resumeobject            {6019ac89-debe-11f1-aef6-3833c5d5ecc5}
+nx                      OptOut
+bootstatuspolicy        IgnoreAllFailures
+hypervisorlaunchtype    Auto
+hypervisorschedulertype Root
+ems                     Yes
+exit 0
+----- secure-boot
+confirm-securebootuefi False
+----- device-guard
+
+SecurityServicesConfigured                   : {0}
+SecurityServicesRunning                      : {0}
+VirtualizationBasedSecurityStatus            : 2
+CodeIntegrityPolicyEnforcementStatus         : 2
+UsermodeCodeIntegrityPolicyEnforcementStatus : 0
+
+----- audio-services
+
+Name                  Status StartType
+----                  ------ ---------
+AudioEndpointBuilder Running Automatic
+Audiosrv             Running Automatic
+

@@ -1,0 +1,6 @@
+observe native yes
+client: skipped native no-default-capture
+sequence: skipped native no-default-capture
+capture: skipped native no-default-capture
+tone: skipped native no-default-capture
+m9 wasapi capture: pass
