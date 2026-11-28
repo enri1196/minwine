@@ -1,0 +1,20 @@
+warp moved
+clip set
+probe basics: ok
+probe track: ok
+probe rawinfo: ok
+probe si-check: ok
+probe clicks: ok
+probe wheel: ok
+probe capture: ok
+probe menubar: ok
+probe popupmenu: ok
+probe buttons: ok
+probe edits: ok
+probe lists: ok
+probe combo: ok
+FAIL probe observe sb-win-arrow-hold cap=0 foc=P S1=0 W=7 | want observe sb-win-arrow-hold cap=0 foc=P S1=0 W=6
+probe scrollbars: fail
+probe dragdrop: ok
+probe rawsi: ok
+m9 mouse raw: fail

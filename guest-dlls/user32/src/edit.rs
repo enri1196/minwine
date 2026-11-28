@@ -45,6 +45,7 @@ const WM_LBUTTONUP: u32 = 0x202;
 const WM_LBUTTONDBLCLK: u32 = 0x203;
 const WM_MOUSEWHEEL: u32 = 0x20A;
 const WM_CAPTURECHANGED: u32 = 0x215;
+const MK_SHIFT: u64 = 0x4;
 const WM_CUT: u32 = 0x300;
 const WM_COPY: u32 = 0x301;
 const WM_PASTE: u32 = 0x302;
@@ -1166,6 +1167,55 @@ fn hit_at(h: u64, lp: u64) -> Option<usize> {
     Some(with_layout(&Params::of(&c), dc.hdc, |lay| hit(&c, lay, t, x, y).0))
 }
 
+/// The selection from `anchor` to `caret`, as the mouse makes it (no
+/// EM_SETSEL: run r5 `t-ed-dbl-word` traces none).
+fn select_pair(h: u64, anchor: usize, caret: usize) {
+    let Some(mut c) = Ctl::get(h) else { return };
+    let before = c.st.sel();
+    c.st.anchor = anchor as u32;
+    c.st.caret = caret as u32;
+    c.st.goal_x = -1;
+    c.save();
+    moved(h, before);
+}
+
+/// The word a double click at `p` selects: an EM_SETWORDBREAKPROC
+/// procedure's (WB_LEFT 0, WB_RIGHT 1), else the default rule's.
+fn word_of(h: u64, p: usize) -> Option<(usize, usize)> {
+    let c = Ctl::get(h)?;
+    let text = Text::open(&c.st)?;
+    let t = text.units();
+    if c.st.word_break != 0 {
+        let call = |code: u64| {
+            crate::proc::call4(
+                crate::proc::Guard::None,
+                c.st.word_break,
+                t.as_ptr() as u64,
+                p as u64,
+                t.len() as u64,
+                code,
+            ) as u32 as usize
+        };
+        return Some((call(0).min(t.len()), call(1).min(t.len())));
+    }
+    Some(e::word_at(t, p))
+}
+
+/// A combo box's edit (its creator marks it, D449).
+pub(crate) fn mark_in_combo(h: u64) {
+    if let Some(mut c) = Ctl::get(h) {
+        c.st.set(e::IN_COMBO, true);
+        c.save();
+    }
+}
+
+/// SPI_GETWHEELSCROLLLINES (r1 `spi-wheelscrolllines 1 3 0`).
+pub(crate) fn wheel_scroll_lines() -> u32 {
+    let mut v = 3u32;
+    crate::geometry::SystemParametersInfoW(0x68, 0, ptr::addr_of(&mut v), 0);
+    v
+}
+
 fn select_to(h: u64, pos: usize, keep_anchor: bool) {
     let Some(mut c) = Ctl::get(h) else { return };
     let before = c.st.sel();
@@ -1750,24 +1800,43 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         WM_CHAR => on_char(h, wp),
         WM_KEYDOWN => on_keydown(h, wp, lp),
         WM_LBUTTONDOWN => {
-            if crate::focus::GetFocus() != h {
+            let had_focus = crate::focus::GetFocus() == h;
+            if !had_focus {
                 crate::focus::SetFocus(h);
+                // A combo box's edit focused by this press keeps the combo
+                // box's select-all: no capture, no selection (run r5
+                // `t-cb-dd-click-edit`: no `CE2.capchg`, D449).
+                if load(h).is_some_and(|s| s.has(e::IN_COMBO)) {
+                    return 0;
+                }
             }
             crate::focus::SetCapture(h);
             if let Some(mut c) = Ctl::get(h) {
                 c.st.set(e::SELECTING, true);
+                c.st.set(e::WORD_DRAG, false);
                 c.save();
             }
+            // Shift extends from the anchor (run r5 `ed-shift-click 3,13`).
             if let Some(p) = hit_at(h, lp) {
-                select_to(h, p, false);
+                select_to(h, p, wp & MK_SHIFT != 0);
             }
             0
         }
         WM_MOUSEMOVE => {
-            if load(h).is_some_and(|s| s.has(e::SELECTING))
+            if let Some(st) = load(h)
+                && st.has(e::SELECTING)
                 && let Some(p) = hit_at(h, lp)
             {
-                select_to(h, p, true);
+                if st.has(e::WORD_DRAG) {
+                    let word = (st.word.0 as usize, st.word.1 as usize);
+                    let pair =
+                        Ctl::get(h).and_then(|c| Text::open(&c.st).map(|text| e::word_drag(text.units(), word, p)));
+                    if let Some((a, c)) = pair {
+                        select_pair(h, a, c);
+                    }
+                } else {
+                    select_to(h, p, true);
+                }
             }
             0
         }
@@ -1776,6 +1845,7 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 && c.st.has(e::SELECTING)
             {
                 c.st.set(e::SELECTING, false);
+                c.st.set(e::WORD_DRAG, false);
                 c.save();
                 if m == WM_LBUTTONUP && crate::focus::GetCapture() == h {
                     crate::focus::ReleaseCapture();
@@ -1783,37 +1853,51 @@ pub extern "system" fn edit_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             }
             0
         }
+        // A double click selects the word and its spaces, takes the
+        // capture and drags by words until the button comes up (run r5
+        // `t-ed-dbl-word` 6,11 with `E1.capchg:0` at the release,
+        // `t-ed-dbl-drag` 6,17; no EM_SETSEL, D449).
         WM_LBUTTONDBLCLK => {
             if let Some(p) = hit_at(h, lp)
-                && let Some(c) = Ctl::get(h)
-                && let Some(text) = Text::open(&c.st)
+                && let Some((s, en)) = word_of(h, p)
             {
-                let t = text.units();
-                // An EM_SETWORDBREAKPROC procedure finds the word's ends
-                // (WB_LEFT 0, WB_RIGHT 1), else the default rule.
-                let (s, en) = if c.st.word_break != 0 {
-                    let call = |code: u64| {
-                        crate::proc::call4(
-                            crate::proc::Guard::None,
-                            c.st.word_break,
-                            t.as_ptr() as u64,
-                            p as u64,
-                            t.len() as u64,
-                            code,
-                        ) as u32 as usize
-                    };
-                    (call(0).min(t.len()), call(1).min(t.len()))
-                } else {
-                    e::word_at(t, p)
-                };
-                drop(text);
-                send(h, EM_SETSEL, s as u64, en as u64);
+                crate::focus::SetCapture(h);
+                if let Some(mut c) = Ctl::get(h) {
+                    c.st.set(e::SELECTING, true);
+                    c.st.set(e::WORD_DRAG, true);
+                    c.st.word = (s as u32, en as u32);
+                    c.save();
+                }
+                select_pair(h, s, en);
             }
             0
         }
+        // The wheel scrolls SPI_GETWHEELSCROLLLINES a notch, a fraction of
+        // a notch its share, telling EN_VSCROLL first, and stops when the
+        // last line shows (run r5 `ed-multi-wheel-40x3`: three turns of -40,
+        // two EN_VSCROLL, the first line 2 of six lines with four shown;
+        // the wheel stays with the edit, D449).
         WM_MOUSEWHEEL if style_of(h) & ES_MULTILINE != 0 => {
-            let delta = i64::from((wp >> 16) as u16 as i16);
-            scroll_by(h, -(delta / 120) * 3, 0);
+            let delta = i32::from((wp >> 16) as u16 as i16);
+            let Some(mut c) = Ctl::get(h) else { return 0 };
+            let per = match wheel_scroll_lines() {
+                u32::MAX => c.visible() as u32,
+                v => v,
+            };
+            let mut rest = c.st.wheel;
+            let n = i64::from(controls::scroll::wheel_lines(&mut rest, delta, per));
+            c.st.wheel = rest;
+            c.save();
+            if n != 0 {
+                let count = lines(&c, |lay, t| lay.count(t)).unwrap_or(1) as i64;
+                let first = i64::from(c.st.first);
+                let last_top = (count - c.visible() as i64).max(0);
+                let to = if n > 0 { (first + n).min(last_top.max(first)) } else { (first + n).max(0) };
+                if to != first {
+                    notify_parent(h, EN_VSCROLL);
+                    scroll_by(h, to - first, 0);
+                }
+            }
             0
         }
         WM_VSCROLL | WM_HSCROLL => {

@@ -413,6 +413,22 @@ pub fn word_at(t: &[u16], pos: usize) -> (usize, usize) {
     (s, e)
 }
 
+/// A drag after a double click selects whole words (run r5 `t-ed-dbl-drag`:
+/// the word "beta " at 6..11 dragged into "gamma" selects 6..17, D449):
+/// from the double click's word `word` to the end of the word at `pos`
+/// past it, or from its end to the start of the word at `pos` before it.
+/// The new anchor and caret.
+pub fn word_drag(t: &[u16], word: (usize, usize), pos: usize) -> (usize, usize) {
+    let (s, e) = word;
+    if pos < s {
+        (e, word_at(t, pos).0)
+    } else if pos >= e {
+        (s, word_at(t, pos).1.max(e))
+    } else {
+        (s, e)
+    }
+}
+
 /// `ES_NUMBER`'s characters (Windows documentation: digits only).
 pub fn is_number_char(c: u16) -> bool {
     (b'0' as u16..=b'9' as u16).contains(&c)
@@ -481,6 +497,11 @@ pub const FOCUSED: u32 = 1;
 pub const SELECTING: u32 = 2;
 pub const FMTLINES: u32 = 4;
 pub const CUSTOM_RECT: u32 = 8;
+/// The mouse selects by words: the drag after a double click (D449).
+pub const WORD_DRAG: u32 = 16;
+/// The control is a combo box's edit (D449: the press that focuses it
+/// keeps the combo box's selection).
+pub const IN_COMBO: u32 = 32;
 
 /// The control's state between messages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -515,6 +536,11 @@ pub struct State {
     pub ime_status: u32,
     /// Up and Down keep to this x.
     pub goal_x: i32,
+    /// The double click's word, which a word drag keeps (D449).
+    pub word: (u32, u32),
+    /// The wheel's turn not yet scrolled, in 120ths of a line
+    /// ([`crate::scroll::wheel_lines`]).
+    pub wheel: i32,
 }
 
 /// The words [`State`] is kept in.
@@ -582,9 +608,9 @@ impl State {
             hi(self.word_break),
             self.ime_status,
             self.goal_x as u32,
-            0,
-            0,
-            0,
+            self.word.0,
+            self.word.1,
+            self.wheel as u32,
         ];
         w[..v.len()].copy_from_slice(&v);
         w
@@ -617,6 +643,8 @@ impl State {
             word_break: q(30),
             ime_status: w[32],
             goal_x: w[33] as i32,
+            word: (w[34], w[35]),
+            wheel: w[36] as i32,
         }
     }
 }

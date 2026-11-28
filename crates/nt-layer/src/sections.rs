@@ -24,6 +24,16 @@
 //!   (a family `Section` object), and the file is unlinked when the last
 //!   reference goes. Opening another member's section opens that file in
 //!   phase 2, like a creation's host work.
+//! - Image sections (`SEC_IMAGE`, `SEC_IMAGE_NO_EXECUTE`, D445): phase 2
+//!   reads the file and hands it to the installed [`ImageParser`] (the
+//!   runtime's, over the loader's own PE code: this crate does not parse PE,
+//!   D90), then lays it out in a memfd of `SizeOfImage` bytes; views map
+//!   that memfd copy-on-write with each page's protection, so nothing ever
+//!   reaches the file. The memfd backing carries the
+//!   file's image record in the prefix share catalog: while the section or
+//!   any view lives, opens for write fail with `STATUS_SHARING_VIOLATION`
+//!   and deletes with `STATUS_CANNOT_DELETE`, in every process of the
+//!   prefix ([`crate::share`]).
 
 use std::collections::HashMap;
 use std::os::fd::{AsFd, OwnedFd};
@@ -59,6 +69,51 @@ pub struct SectionCore {
     pub file: bool,
     /// A named pagefile section's file in `run/sections/` (D477).
     pub shared: Mutex<Option<SectionFile>>,
+    /// What an image section's views need (D445); `None` for a data or
+    /// pagefile section.
+    pub image: Option<Arc<ImageSection>>,
+}
+
+/// An image section's layout and header facts (D445).
+#[derive(Debug)]
+pub struct ImageSection {
+    /// The `PAGE_*` protection of each page of a view, execute dropped for
+    /// `SEC_IMAGE_NO_EXECUTE`.
+    pub pages: Vec<u32>,
+    /// `OptionalHeader.ImageBase`.
+    pub preferred_base: u64,
+    /// `IMAGE_FILE_RELOCS_STRIPPED`: the image cannot be placed elsewhere.
+    pub relocs_stripped: bool,
+    /// `FileHeader.Machine`.
+    pub machine: u16,
+    /// `SEC_IMAGE_NO_EXECUTE`.
+    pub no_execute: bool,
+    /// `SECTION_IMAGE_INFORMATION`, as `NtQuerySection` gives it.
+    pub info: [u8; s::image_information::SIZE],
+}
+
+/// An image file as the memory manager keeps it (D445): its size, where
+/// its bytes go, and its view facts.
+#[derive(Debug)]
+pub struct ImageLayout {
+    /// `SizeOfImage` rounded up to a page.
+    pub size: u64,
+    /// (offset in the image, offset in the file, length) of each copy.
+    pub copies: Vec<(usize, usize, usize)>,
+    pub section: ImageSection,
+}
+
+/// What validates and lays out an image file: `(bytes, no_execute)` to the
+/// layout, or the status for a file that is not an image. The NT layer does
+/// not parse PE (D90): the runtime installs the loader's own PE code here
+/// (`runtime::image_section`).
+pub type ImageParser = fn(&[u8], bool) -> Result<ImageLayout, NtStatus>;
+
+static IMAGE_PARSER: std::sync::OnceLock<ImageParser> = std::sync::OnceLock::new();
+
+/// Install the image parser, once per process; later calls change nothing.
+pub fn install_image_parser(parser: ImageParser) {
+    let _ = IMAGE_PARSER.set(parser);
 }
 
 /// A named pagefile section's backing file in the prefix's `run/sections/`
@@ -74,7 +129,7 @@ pub struct SectionFile {
 
 impl SectionCore {
     pub fn new(backing: Arc<Backing>, size: u64, protection: u32, file: bool) -> SectionCore {
-        SectionCore { backing, size, protection, file, shared: Mutex::new(None) }
+        SectionCore { backing, size, protection, file, shared: Mutex::new(None), image: None }
     }
 
     fn shared(&self) -> std::sync::MutexGuard<'_, Option<SectionFile>> {
@@ -323,15 +378,26 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
     if a == 0 || a & !sec::KNOWN != 0 || a & (sec::COMMIT | sec::RESERVE) == sec::COMMIT | sec::RESERVE {
         return Err(NtStatus::INVALID_PARAMETER_6);
     }
-    if a & sec::LARGE_PAGES != 0 {
+    // "No other attributes are valid with SEC_IMAGE" (CreateFileMapping,
+    // D445); SEC_IMAGE_NO_EXECUTE is SEC_IMAGE | SEC_NOCACHE.
+    let image = a & sec::IMAGE != 0;
+    if image && a != sec::IMAGE && a != sec::IMAGE_NO_EXECUTE {
+        return Err(NtStatus::INVALID_PARAMETER_6);
+    }
+    if !image && a & sec::LARGE_PAGES != 0 {
         return Err(NtStatus::PRIVILEGE_NOT_HELD);
     }
-    if a & !sec::COMMIT != 0 {
-        // Image, reserved, large-page, uncached and write-combined
-        // sections are out of scope (D170): fail visibly.
+    if !image && a & !sec::COMMIT != 0 {
+        // Reserved, large-page, uncached and write-combined sections are
+        // out of scope (D170): fail visibly.
         return Err(NtStatus::NOT_SUPPORTED);
     }
     if !valid_protection(req.protection) {
+        return Err(NtStatus::INVALID_PAGE_PROTECTION);
+    }
+    // SEC_IMAGE_NO_EXECUTE "must be combined with PAGE_READONLY".
+    let no_execute = a == sec::IMAGE_NO_EXECUTE;
+    if no_execute && req.protection != PAGE_READONLY {
         return Err(NtStatus::INVALID_PAGE_PROTECTION);
     }
     let granted = s::MAPPING.map(req.access) & s::VALID_ACCESS;
@@ -359,6 +425,7 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
             registry: b.sections.clone(),
             dir: Some(dir),
             open: Some((fam, id, info)),
+            image: None,
             pending: Pending {
                 name,
                 granted,
@@ -387,6 +454,16 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
             Some(f)
         }
     };
+    if image && file.is_none() {
+        // An image section needs its file (choice, D445).
+        return Err(NtStatus::INVALID_FILE_FOR_SECTION);
+    }
+    // The image's record in the share catalog is made with the section
+    // (phase 2): the catalog and the file's identity.
+    let catalog = match (&file, image) {
+        (Some(f), true) => f.share.as_ref().map(|r| (r.catalog().clone(), r.id())),
+        _ => None,
+    };
     if file.is_none() {
         let size = req.max_size.filter(|&s| s != 0).ok_or(NtStatus::INVALID_PARAMETER_4)?;
         if size > s::MAX_PAGEFILE_SIZE || size.checked_next_multiple_of(nt_types::layout::PAGE_SIZE).is_none() {
@@ -399,6 +476,7 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
         file,
         max_size: req.max_size,
         protection: req.protection,
+        image: image.then_some(ImageRequest { no_execute, catalog }),
         registry: b.sections.clone(),
         dir,
         open: None,
@@ -430,6 +508,8 @@ pub struct SectionOp {
     file: Option<Arc<FileObject>>,
     max_size: Option<u64>,
     protection: u32,
+    /// `SEC_IMAGE` (D445).
+    image: Option<ImageRequest>,
     registry: Registry,
     /// `run/sections/`: where a named pagefile section's file is made or
     /// another member's is opened (D477).
@@ -437,6 +517,49 @@ pub struct SectionOp {
     /// Another member's section to open instead of making one (D477).
     open: Option<(Arc<Family>, ObjId, SectionInfo)>,
     pending: Pending,
+}
+
+/// What phase 2 of an image section needs (D445).
+#[derive(Debug)]
+struct ImageRequest {
+    no_execute: bool,
+    /// The prefix's share catalog and the file's (device, inode).
+    catalog: Option<(Arc<crate::share::Catalog>, (u64, u64))>,
+}
+
+/// Phase 2 of an image section: read, validate, lay out in a memfd, record
+/// in the catalog (D445).
+fn image_core(
+    f: &FileObject,
+    req: &ImageRequest,
+    protection: u32,
+    registry: &Registry,
+) -> Result<SectionCore, NtStatus> {
+    use std::os::unix::fs::FileExt;
+    let _io = f.io.lock().unwrap_or_else(|p| p.into_inner());
+    let m = f.file.metadata().map_err(|e| host_status(&e))?;
+    let len = usize::try_from(m.len()).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?;
+    let mut bytes = vec![0u8; len];
+    f.file.read_exact_at(&mut bytes, 0).map_err(|e| host_status(&e))?;
+    // Without a parser (a process that never installed one) image
+    // sections fail visibly.
+    let parse = IMAGE_PARSER.get().ok_or(NtStatus::NOT_SUPPORTED)?;
+    let ImageLayout { size, copies, section } = parse(&bytes, req.no_execute)?;
+    let backing = Backing::anonymous(size).map_err(|e| host_status(&e))?;
+    for (dst, src, n) in copies {
+        let data = bytes.get(src..src + n).ok_or(NtStatus::INVALID_IMAGE_FORMAT)?;
+        backing.write_at(dst as u64, data).map_err(|e| host_status(&e))?;
+    }
+    let backing = match &req.catalog {
+        Some((cat, id)) => backing.with_keepalive(Box::new(cat.image(*id)?)),
+        None => backing,
+    };
+    let backing = Arc::new(backing);
+    // Truncation is refused while it lives, as for a data section.
+    registry.insert((m.dev(), m.ino()), &backing);
+    let mut core = SectionCore::new(backing, size, protection, true);
+    core.image = Some(Arc::new(section));
+    Ok(core)
 }
 
 /// A section made by phase 2, for phase 3 to publish.
@@ -466,6 +589,10 @@ impl SectionOp {
             };
             let core = SectionCore::new(Arc::new(backing), info.size, info.protection, false);
             *core.shared() = Some(SectionFile { id: info.file_id, dir, family: Some((fam, id)) });
+            return Ok(Prepared { core: Arc::new(core), pending: self.pending });
+        }
+        if let (Some(req), Some(f)) = (&self.image, &self.file) {
+            let core = image_core(f, req, self.protection, &self.registry)?;
             return Ok(Prepared { core: Arc::new(core), pending: self.pending });
         }
         let core = match &self.file {
@@ -611,6 +738,7 @@ pub(crate) fn open(
         registry: b.sections.clone(),
         dir: Some(dir),
         open: Some((fam, id, info)),
+        image: None,
         pending: Pending {
             name: Some(name),
             granted,
@@ -631,6 +759,8 @@ pub struct ViewGrant {
     pub protection: u32,
     /// `MAP_SHARED`; false for a copy-on-write view.
     pub shared: bool,
+    /// An image section's view: mapped whole, page by page (D445).
+    pub image: Option<Arc<ImageSection>>,
 }
 
 /// `NtMapViewOfSection` steps 2 to 7 (D170): the section handle, the
@@ -662,8 +792,14 @@ pub(crate) fn view_grant(
     if !handle_allows(e.access.0, base_protect) {
         return Err(NtStatus::ACCESS_DENIED);
     }
-    if !view_allowed(sec.core.protection, base_protect) {
-        return Err(NtStatus::SECTION_PROTECTION);
+    match &sec.core.image {
+        // "For section objects created with the SEC_IMAGE attribute, the
+        // Win32Protect parameter has no effect"; "for SEC_IMAGE_NO_EXECUTE
+        // [it] must be set to PAGE_READONLY" (ZwMapViewOfSection, D445).
+        Some(i) if i.no_execute && base_protect != PAGE_READONLY => return Err(NtStatus::SECTION_PROTECTION),
+        Some(_) => {}
+        None if !view_allowed(sec.core.protection, base_protect) => return Err(NtStatus::SECTION_PROTECTION),
+        None => {}
     }
     if protect != base_protect {
         return Err(NtStatus::NOT_SUPPORTED);
@@ -672,6 +808,54 @@ pub(crate) fn view_grant(
         backing: sec.core.backing.clone(),
         size: sec.core.size,
         protection: protect,
-        shared: !write_copy(protect),
+        shared: sec.core.image.is_none() && !write_copy(protect),
+        image: sec.core.image.clone(),
+    })
+}
+
+/// `NtQuerySection` (D445): `SectionBasicInformation` for every section,
+/// `SectionImageInformation` and `SectionOriginalBaseInformation` for an
+/// image section. Returns the data to copy out.
+pub(crate) fn query(b: &NtLayer, section: Handle, class: u32, length: u64) -> Result<Vec<u8>, NtStatus> {
+    use s::{basic_information as bi, class as c};
+    if section.is_pseudo() {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    let e: &Entry = b.handles.get(section)?;
+    let Object::Section(sec) = &e.object else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+    if e.access.0 & s::QUERY == 0 {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    let core = &sec.core;
+    let need = match class {
+        c::BASIC => bi::SIZE,
+        c::IMAGE => s::image_information::SIZE,
+        c::ORIGINAL_BASE => 8,
+        // The relocation delta and the internal image information are not
+        // provided (D445): fail visibly.
+        c::RELOCATION | c::INTERNAL_IMAGE => return Err(NtStatus::NOT_IMPLEMENTED),
+        _ => return Err(NtStatus::INVALID_INFO_CLASS),
+    };
+    if class != c::BASIC && core.image.is_none() {
+        return Err(NtStatus::SECTION_NOT_IMAGE);
+    }
+    if length < need as u64 {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    Ok(match (class, &core.image) {
+        (c::IMAGE, Some(i)) => i.info.to_vec(),
+        (c::ORIGINAL_BASE, Some(i)) => i.preferred_base.to_le_bytes().to_vec(),
+        _ => {
+            let attributes = match &core.image {
+                Some(i) if i.no_execute => sec::FILE | sec::IMAGE_NO_EXECUTE,
+                Some(_) => sec::FILE | sec::IMAGE,
+                None if core.file => sec::FILE | sec::COMMIT,
+                None => sec::COMMIT,
+            };
+            let mut out = vec![0u8; bi::SIZE];
+            out[bi::ATTRIBUTES..bi::ATTRIBUTES + 4].copy_from_slice(&attributes.to_le_bytes());
+            out[bi::MAXIMUM_SIZE..bi::MAXIMUM_SIZE + 8].copy_from_slice(&core.size.to_le_bytes());
+            out
+        }
     })
 }

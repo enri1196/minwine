@@ -1,0 +1,20 @@
+abc-abc: equal
+abc-abd: less
+abd-abc: greater
+abc-ABC: less
+abc-ABC-ignorecase: equal
+a-ab: less
+counted-prefix: equal
+counted-vs-terminated: equal
+empty-empty: equal
+empty-a: less
+digits: less
+user-default: greater
+system-default: equal
+invariant-ignorecase: equal
+use-cp-acp: less
+e-acute-vs-e: greater
+e-acute-vs-f: less
+e-acute-ignorecase-upper: equal
+null-first: 0 error=87
+null-second: 0 error=87

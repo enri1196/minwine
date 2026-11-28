@@ -1,0 +1,18 @@
+App name: minwine
+App version: <unspecified>
+App ID: <unspecified>
+SDL revision: SDL-3.4.20-HEAD-HASH-NOTFOUND
+Using udev for HIDAPI joystick device discovery
+Added HIDAPI device 'Steam Controller' VID 0x28de, PID 0x1304, bluetooth 0, version 2, serial NONE, interface 2, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0xff00, usage 0x0001, path = /dev/hidraw10, driver = SDL_JOYSTICK_HIDAPI_STEAM (ENABLED)
+Added HIDAPI device 'Steam Controller' VID 0x28de, PID 0x1304, bluetooth 0, version 2, serial NONE, interface 3, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0xff00, usage 0x0001, path = /dev/hidraw11, driver = SDL_JOYSTICK_HIDAPI_STEAM (ENABLED)
+Added HIDAPI device 'Steam Controller' VID 0x28de, PID 0x1304, bluetooth 0, version 2, serial NONE, interface 4, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0xff00, usage 0x0001, path = /dev/hidraw12, driver = SDL_JOYSTICK_HIDAPI_STEAM (ENABLED)
+Added HIDAPI device 'Steam Controller' VID 0x28de, PID 0x1304, bluetooth 0, version 2, serial NONE, interface 5, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0xff00, usage 0x0001, path = /dev/hidraw13, driver = SDL_JOYSTICK_HIDAPI_STEAM (ENABLED)
+Added HIDAPI device 'Valve Software Steam Controller Puck' VID 0x28de, PID 0x1304, bluetooth 0, version 2, serial FXB996300240E, interface 6, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0xff00, usage 0x0002, path = /dev/hidraw14, driver = NONE (DISABLED)
+Added HIDAPI device 'DualSense Wireless Controller' VID 0x054c, PID 0x0ce6, bluetooth 0, version 256, serial d0-bc-c1-95-5d-d1, interface 3, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0x0001, usage 0x0005, path = /dev/hidraw9, driver = SDL_JOYSTICK_HIDAPI_PS5 (ENABLED)
+Using udev for joystick device discovery
+Removing HIDAPI device 'Steam Controller' VID 0x28de, PID 0x1304, bluetooth 0, version 2, serial NONE, interface 2, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0xff00, usage 0x0001, path = /dev/hidraw10, driver = SDL_JOYSTICK_HIDAPI_STEAM (ENABLED)
+Removing HIDAPI device 'Steam Controller' VID 0x28de, PID 0x1304, bluetooth 0, version 2, serial NONE, interface 3, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0xff00, usage 0x0001, path = /dev/hidraw11, driver = SDL_JOYSTICK_HIDAPI_STEAM (ENABLED)
+Removing HIDAPI device 'Steam Controller' VID 0x28de, PID 0x1304, bluetooth 0, version 2, serial NONE, interface 4, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0xff00, usage 0x0001, path = /dev/hidraw12, driver = SDL_JOYSTICK_HIDAPI_STEAM (ENABLED)
+Removing HIDAPI device 'Steam Controller' VID 0x28de, PID 0x1304, bluetooth 0, version 2, serial NONE, interface 5, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0xff00, usage 0x0001, path = /dev/hidraw13, driver = SDL_JOYSTICK_HIDAPI_STEAM (ENABLED)
+Removing HIDAPI device 'Valve Software Steam Controller Puck' VID 0x28de, PID 0x1304, bluetooth 0, version 2, serial FXB996300240E, interface 6, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0xff00, usage 0x0002, path = /dev/hidraw14, driver = NONE (DISABLED)
+Removing HIDAPI device 'DualSense Wireless Controller' VID 0x054c, PID 0x0ce6, bluetooth 0, version 256, serial d0-bc-c1-95-5d-d1, interface 3, interface_class 0, interface_subclass 0, interface_protocol 0, usage page 0x0001, usage 0x0005, path = /dev/hidraw9, driver = SDL_JOYSTICK_HIDAPI_PS5 (ENABLED)

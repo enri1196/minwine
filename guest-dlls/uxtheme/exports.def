@@ -1,0 +1,20 @@
+; Exports of our uxtheme.dll (D437): the functions Notepad++ 8.9.9 and
+; SumatraPDF 3.6.1 import, with visual styles off.
+LIBRARY uxtheme.dll
+EXPORTS
+BeginBufferedAnimation
+BufferedPaintRenderAnimation
+BufferedPaintStopAllAnimations
+CloseThemeData
+DrawThemeBackground
+DrawThemeParentBackground
+DrawThemeTextEx
+EnableThemeDialogTexture
+EndBufferedAnimation
+GetThemeBackgroundContentRect
+GetThemeColor
+GetThemeFont
+GetThemePartSize
+GetThemeTransitionDuration
+OpenThemeData
+SetWindowTheme

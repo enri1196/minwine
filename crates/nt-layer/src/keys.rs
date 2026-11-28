@@ -325,9 +325,12 @@ impl Keyboard {
         self.texts.get(&(tid, sc)).map(Vec::as_slice)
     }
 
-    /// One of the process's surfaces gained the keyboard focus.
-    pub fn focus_gained(&mut self) {
+    /// One of the process's surfaces gained the keyboard focus: the
+    /// modifiers held now are reported next (D406), and the ones released
+    /// while another program had the keyboard go up (D427).
+    pub fn focus_gained(&mut self, input: &mut Input) {
         self.entering = true;
+        input.release_modifiers();
     }
 
     /// The process lost the keyboard focus, or the last keyboard went
@@ -385,8 +388,11 @@ impl Keyboard {
         let entering = std::mem::replace(&mut self.entering, false);
         if entering && down && !repeat && modifier(vk) {
             // SDL's report of a modifier already down at the focus entry:
-            // the asynchronous state only, and the next one may be another.
-            apply(&mut input.async_keys.0, vk, make(1, byte, ext, false, false, false), true);
+            // the asynchronous state and every input state, no message
+            // (D406, D427); the next one may be another.
+            let lp = make(1, byte, ext, false, false, false);
+            apply(&mut input.async_keys.0, vk, lp, true);
+            input.modifier_held(vk, lp);
             self.entering = true;
             return Ok(Vec::new());
         }
@@ -423,8 +429,8 @@ impl Keyboard {
                     wparam: u64::from(vk),
                     lparam: u64::from(lparam),
                     time: now as u32,
-                    x: 0,
-                    y: 0,
+                    // The cursor's point is the runtime's to stamp (D429).
+                    ..Message::default()
                 },
             )
         };
@@ -458,6 +464,78 @@ impl Keyboard {
         };
         Ok(vec![msg(message, vk, make(1, byte, ext, context, previous && down, !down))])
     }
+
+    /// What WH_KEYBOARD_LL sees of a key event before [`Keyboard::key`]
+    /// takes it (D442; Learn, LowLevelKeyboardProc: the hook runs "before
+    /// the asynchronous state of the key is updated"): one event, or two
+    /// for AltGr's fake left Ctrl and right Alt. Nothing changes here. The
+    /// message follows [`Keyboard::key`]'s rules without the focus (the
+    /// hook comes before routing); the virtual key keeps left and right
+    /// apart (KBDLLHOOKSTRUCT's vkCode); the scan code is the set-1 byte
+    /// with LLKHF_EXTENDED for an E0 key, and AltGr's fake Ctrl is 0x21D.
+    pub fn low_level(&self, input: &Input, windows: &Windows, press: Press) -> Vec<LowKey> {
+        let Press { raw, mods, down, .. } = press;
+        let Some(sc) = from_evdev(raw) else { return Vec::new() };
+        let tid = match (input.foreground_focus(), input.foreground_window()) {
+            (0, 0) => None,
+            (0, h) | (h, _) => windows.get(h).ok().map(|w| w.owner.tid),
+        };
+        let hkl = tid.and_then(|t| self.threads.get(&t)).map_or(self.current, |t| t.hkl);
+        let keymap = self.keymap_for(hkl);
+        let vk = match self.held.iter().find(|(s, _)| *s == sc) {
+            // A held key goes up with its key; its left or right form
+            // from the layout.
+            Some(&(_, held)) => match keymap.vk_of_scan(sc, mods & MOD_NUM != 0, mods & MOD_SHIFT != 0) {
+                v if generic(v) == held => v,
+                _ => held,
+            },
+            None => keymap.vk_of_scan(sc, mods & MOD_NUM != 0, mods & MOD_SHIFT != 0),
+        };
+        if vk == 0 {
+            return Vec::new();
+        }
+        let (byte, ext) = lparam_scan(sc);
+        let up = if down { 0 } else { LLKHF_UP };
+        let alt = input.async_keys.down(VK_MENU);
+        let ctrl = input.async_keys.down(VK_CONTROL);
+        if sc == E0 | 0x38 && keymap.altgr() {
+            let (m1, m2) = if down { (WM_KEYDOWN, WM_KEYDOWN) } else { (WM_KEYUP, WM_KEYUP) };
+            let alt_flag = if down { LLKHF_ALTDOWN } else { 0 };
+            return vec![
+                LowKey { message: m1, vk: 0xA2, scan: 0x21D, flags: up },
+                LowKey { message: m2, vk: 0xA5, scan: u32::from(byte), flags: up | LLKHF_EXTENDED | alt_flag },
+            ];
+        }
+        let g = generic(vk);
+        let (sys, alt_down) = if g == VK_MENU {
+            if down { (!ctrl, true) } else { (self.alt_alone && !ctrl, false) }
+        } else {
+            ((alt && !ctrl) || g == VK_F10, alt)
+        };
+        let message = match (down, sys) {
+            (true, false) => WM_KEYDOWN,
+            (true, true) => WM_SYSKEYDOWN,
+            (false, false) => WM_KEYUP,
+            (false, true) => WM_SYSKEYUP,
+        };
+        let flags = up | if ext { LLKHF_EXTENDED } else { 0 } | if alt_down { LLKHF_ALTDOWN } else { 0 };
+        vec![LowKey { message, vk, scan: u32::from(byte), flags }]
+    }
+}
+
+/// KBDLLHOOKSTRUCT's flags.
+pub const LLKHF_EXTENDED: u32 = 0x01;
+pub const LLKHF_ALTDOWN: u32 = 0x20;
+pub const LLKHF_UP: u32 = 0x80;
+
+/// A key event as WH_KEYBOARD_LL sees it (D442): wParam, and
+/// KBDLLHOOKSTRUCT's vkCode, scanCode and flags.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LowKey {
+    pub message: u32,
+    pub vk: u8,
+    pub scan: u32,
+    pub flags: u32,
 }
 
 #[cfg(test)]

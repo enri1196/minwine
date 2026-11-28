@@ -702,6 +702,7 @@ IsValidLocale = kernelbase.IsValidLocale
 GetLocaleInfoA = kernelbase.GetLocaleInfoA
 GetLocaleInfoW = kernelbase.GetLocaleInfoW
 GetLocaleInfoEx = kernelbase.GetLocaleInfoEx
+CompareStringA = kernelbase.CompareStringA
 CompareStringW = kernelbase.CompareStringW
 GetDateFormatW = kernelbase.GetDateFormatW
 GetTimeFormatW = kernelbase.GetTimeFormatW
@@ -727,3 +728,6 @@ LCMapStringEx = kernelbase.LCMapStringEx
     EnumResourceLanguagesA = kernelbase.EnumResourceLanguagesA
     EnumResourceLanguagesExW = kernelbase.EnumResourceLanguagesExW
     EnumResourceLanguagesW = kernelbase.EnumResourceLanguagesW
+; D436: the execution state and the power status (kernel32's on Windows).
+    SetThreadExecutionState = kernelbase.SetThreadExecutionState
+    GetSystemPowerStatus = kernelbase.GetSystemPowerStatus

@@ -1,0 +1,15 @@
+# AddFontResourceExW, GetGlyphIndicesW, GetGlyphOutlineW and
+# GetOutlineTextMetricsW (D439; tests/guest-progs/gdi_glyph.c): the
+# case's own fonts (tools/gdi/make_test_fonts.py, every point on a whole
+# pixel at a 16-pixel em) added privately and counted, a missing file and
+# a file that is no font, a collection's two faces; glyph indices with and
+# without GGI_MARK_NONEXISTING_GLYPHS; GLYPHMETRICS, buffer sizes and the
+# GGO_NATIVE and GGO_BEZIER records under the identity, twice the size and
+# a quarter turn; GGO_UNHINTED and GGO_GLYPH_INDEX; the space's 1x1 black
+# box; OUTLINETEXTMETRICW's table fields and its four names; the error
+# paths (NULL MAT2, small buffers, unknown format bits, bad DC). Outputs
+# that do not depend on the rasterizer, against wine-11.22.
+exe = gdi_glyph.exe
+input = minwine-test.ttf minwine-test.ttf
+input = minwine-pair.ttc minwine-pair.ttc
+since = M9

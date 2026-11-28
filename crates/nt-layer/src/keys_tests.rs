@@ -150,7 +150,7 @@ fn no_focus_window_gets_sys_messages_to_the_active_window() {
 fn async_state_enter_modifiers_and_focus_loss() {
     let mut x = World::new("us", false);
     // The modifiers SDL reports at the focus entry: state only.
-    x.kb.focus_gained();
+    x.kb.focus_gained(&mut x.input);
     assert!(x.key(LSHIFT, true).is_empty());
     assert!(x.input.async_keys.down(0x10) && x.input.async_keys.down(0xA0));
     // The next key is delivered, under that Shift.
@@ -380,4 +380,79 @@ fn lock_toggles_follow_the_compositor_and_reach_every_thread() {
     assert_eq!(locks(&x, 8), (0, 1, 1));
     // Other bits stay as they were.
     assert_eq!(x.input.state(7).keys.0[0xF0], 1);
+}
+
+/// D427: at the focus entry the input states drop the modifiers released
+/// elsewhere and take the ones held now, with no message.
+#[test]
+fn modifiers_follow_the_focus_entry() {
+    let mut x = World::new("us", false);
+    // Alt went down here and its key-up went to another program.
+    x.input
+        .key_removed(7, &Message { message: WM_SYSKEYDOWN, wparam: 0x12, lparam: 0x2038_0001, ..Message::default() });
+    x.input.set_keys(8, KeyState::initial());
+    assert!(x.input.state(7).keys.down(0x12));
+    x.kb.focus_lost(&mut x.input);
+    // Back, with the left Ctrl held.
+    x.kb.focus_gained(&mut x.input);
+    assert!(!x.input.state(7).keys.down(0x12) && !x.input.state(7).keys.down(0xA4), "Alt went up");
+    assert!(x.key(LCTRL, true).is_empty(), "no message for a held modifier");
+    for tid in [7, 8] {
+        let k = x.input.state(tid).keys;
+        assert!(k.down(0x11) && k.down(0xA2), "Ctrl down in thread {tid}'s state");
+    }
+    // The next key goes with Ctrl held, and Ctrl's release is a message.
+    assert_eq!(x.key(Q, true), [(WM_KEYDOWN, 0x51, 0x0010_0001)]);
+    assert_eq!(x.key(LCTRL, false), [(WM_KEYUP, 0x11, 0xC01D_0001)]);
+}
+
+#[test]
+fn mouse_buttons_follow_removal_and_toggle_on_each_press() {
+    // M9 Task 28, D429: run r1 `click-keystate-before-get 0`,
+    // `-after-remove -127`, `-after-up 1`.
+    let mut input = crate::focus::Input::default();
+    let down = Message { message: 0x201, wparam: 1, ..Message::default() };
+    let up = Message { message: 0x202, ..Message::default() };
+    assert_eq!(input.state(1).keys.0[1], 0);
+    input.key_removed(1, &down);
+    assert_eq!(input.state(1).keys.0[1], 0x81);
+    input.key_removed(1, &up);
+    assert_eq!(input.state(1).keys.0[1], 0x01);
+    // A double click is a press too; an X button's number picks its key.
+    input.key_removed(1, &Message { message: 0x203, wparam: 1, ..Message::default() });
+    assert_eq!(input.state(1).keys.0[1], 0x80);
+    input.key_removed(1, &Message { message: 0x20B, wparam: 0x20040, ..Message::default() });
+    assert_eq!(input.state(1).keys.0[6], 0x81);
+    input.key_removed(1, &Message { message: 0xA4, wparam: 0x12, ..Message::default() });
+    assert_eq!(input.state(1).keys.0[2], 0x81);
+}
+
+/// WH_KEYBOARD_LL's view (D442): left and right keys apart, the set-1
+/// byte with LLKHF_EXTENDED, LLKHF_ALTDOWN and LLKHF_UP, AltGr's fake left
+/// Ctrl as scan code 0x21D, and nothing changed by looking.
+#[test]
+fn low_level_events_before_the_key_path() {
+    let mut x = World::new("us", false);
+    let ll = |x: &World, raw: u16, down: bool| {
+        x.kb.low_level(&x.input, &x.w, Press { raw, mods: 0, down, repeat: false })
+            .into_iter()
+            .map(|k| (k.message, k.vk, k.scan, k.flags))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ll(&x, A, true), [(WM_KEYDOWN, 0x41, 0x1E, 0)]);
+    assert_eq!(ll(&x, LSHIFT, true), [(WM_KEYDOWN, 0xA0, 0x2A, 0)]);
+    assert_eq!(ll(&x, LALT, true), [(WM_SYSKEYDOWN, 0xA4, 0x38, LLKHF_ALTDOWN)]);
+    // Looking changed nothing: the key path still sees the first press.
+    assert_eq!(x.key(LALT, true), [(WM_SYSKEYDOWN, 0x12, 0x2038_0001)]);
+    assert_eq!(ll(&x, F, true), [(WM_SYSKEYDOWN, 0x46, 0x21, LLKHF_ALTDOWN)]);
+    x.key(F, true);
+    x.key(F, false);
+    assert_eq!(ll(&x, LALT, false), [(WM_KEYUP, 0xA4, 0x38, LLKHF_UP)]);
+    x.key(LALT, false);
+    assert_eq!(ll(&x, 105, false), [(WM_KEYUP, 0x25, 0x4B, LLKHF_UP | LLKHF_EXTENDED)]);
+    let x = World::new("it", false);
+    assert_eq!(
+        ll(&x, RALT, true),
+        [(WM_KEYDOWN, 0xA2, 0x21D, 0), (WM_KEYDOWN, 0xA5, 0x38, LLKHF_EXTENDED | LLKHF_ALTDOWN)]
+    );
 }

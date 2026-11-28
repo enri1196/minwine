@@ -567,3 +567,133 @@ fn maps_sections_without_raw_data_regardless_of_their_pointer() {
     let m = map(&bytes, &img);
     assert!(m[0x2000..0x3800].iter().all(|&b| b == 0));
 }
+
+// ------------------------------------------------------------ image sections (D445)
+
+#[test]
+fn image_files_accept_the_machines_windows_knows() {
+    let x64 = parse_image_file(&Builder::default().build()).unwrap();
+    assert_eq!((x64.machine, x64.pe32plus), (MACHINE_AMD64, true));
+    let arm64 = parse_image_file(&Builder { machine: MACHINE_ARM64, ..Default::default() }.build()).unwrap();
+    assert_eq!(arm64.machine, MACHINE_ARM64);
+    for machine in [MACHINE_I386, MACHINE_ARMNT] {
+        let b = Builder { machine, magic: 0x10b, pe32: true, image_base: 0x1000_0000, ..Default::default() };
+        let img = parse_image_file(&b.build()).unwrap();
+        assert_eq!((img.machine, img.pe32plus, img.preferred_base), (machine, false, 0x1000_0000));
+        assert_eq!(img.stack_reserve, 0x10_0000);
+        // The loader still refuses them.
+        assert_eq!(parse(&b.build()).unwrap_err(), PeError::UnsupportedMachine(machine));
+    }
+    // The magic must match the machine's width.
+    let b = Builder { machine: MACHINE_I386, ..Default::default() };
+    assert_eq!(
+        parse_image_file(&b.build()).unwrap_err(),
+        ImageFileError::Bad(PeError::BadMagic { machine: MACHINE_I386, magic: 0x20b })
+    );
+    let b = Builder { machine: 0x0200, ..Default::default() }; // IA64
+    assert_eq!(parse_image_file(&b.build()).unwrap_err(), ImageFileError::Bad(PeError::UnsupportedMachine(0x200)));
+}
+
+#[test]
+fn image_files_without_a_pe_signature_are_not_pe() {
+    assert_eq!(parse_image_file(&[]).unwrap_err(), ImageFileError::Empty);
+    assert_eq!(parse_image_file(b"hello world").unwrap_err(), ImageFileError::NotPe);
+    let mut bytes = Builder::default().build();
+    bytes[0] = b'X';
+    assert_eq!(parse_image_file(&bytes).unwrap_err(), ImageFileError::NotPe);
+    let mut bytes = Builder::default().build();
+    put32(&mut bytes, 0x3C, 0x7FFF_FFF0);
+    assert_eq!(parse_image_file(&bytes).unwrap_err(), ImageFileError::NotPe);
+    let mut bytes = Builder::default().build();
+    bytes[0x40..0x42].copy_from_slice(b"NE");
+    assert_eq!(parse_image_file(&bytes).unwrap_err(), ImageFileError::NotPe);
+    // A signature with broken headers is a bad image, not a non-image.
+    let b = Builder { size_of_image: Some(0x3000), ..Default::default() };
+    assert!(matches!(parse_image_file(&b.build()), Err(ImageFileError::Bad(PeError::SectionOutOfImage { .. }))));
+}
+
+#[test]
+fn image_files_skip_the_loaders_entry_and_directory_checks() {
+    let mut b = Builder { entry: 0x2000, ..Default::default() };
+    b.dirs[0] = (0x3000, 0x2000); // past SizeOfImage
+    let img = parse_image_file(&b.build()).unwrap();
+    assert_eq!(img.entry_rva, 0x2000);
+    assert_eq!(img.dirs.export, None);
+    assert!(parse(&b.build()).is_err());
+}
+
+#[test]
+fn low_alignment_images_map_flat() {
+    let b = Builder {
+        section_alignment: 0x200,
+        file_alignment: 0x200,
+        size_of_headers: 0x200,
+        sections: vec![Sec { name: ".text", rva: 0x200, vsize: 0x200, data: vec![0xC3; 0x200], chars: SCN_CODE }],
+        ..Default::default()
+    };
+    let bytes = b.build();
+    assert_eq!(parse(&bytes).unwrap_err(), PeError::SectionAlignmentTooSmall(0x200));
+    let img = parse_image_file(&bytes).unwrap();
+    assert!(img.mapped_flat());
+    assert_eq!(layout(&img, bytes.len()), vec![(0, 0, bytes.len())]);
+    assert_eq!(page_protections(&img), vec![page::EXECUTE_WRITECOPY]);
+    let m = map(&bytes, &img);
+    assert_eq!(&m[..bytes.len()], &bytes[..]);
+    // FileAlignment must equal SectionAlignment there.
+    let b = Builder { file_alignment: 0x400, ..b };
+    assert_eq!(
+        parse_image_file(&b.build()).unwrap_err(),
+        ImageFileError::Bad(PeError::SectionAlignmentTooSmall(0x200))
+    );
+}
+
+#[test]
+fn layout_and_page_protections_follow_the_sections() {
+    let mut b = Builder::default();
+    b.sections.push(Sec { name: ".rdata", rva: 0x4000, vsize: 0x1001, data: vec![1; 0x10], chars: SCN_RDATA });
+    let bytes = b.build();
+    let img = parse_image_file(&bytes).unwrap();
+    let plan = layout(&img, bytes.len());
+    assert_eq!(plan[0], (0, 0, 0x400));
+    assert_eq!(plan[1].0, 0x1000);
+    assert_eq!(plan[1].2, 0x10);
+    assert_eq!(
+        page_protections(&img),
+        vec![page::READONLY, page::EXECUTE_READ, page::WRITECOPY, page::WRITECOPY, page::READONLY, page::READONLY,]
+    );
+    assert_eq!(file_offset(&img, 0x1004), Some(plan[1].1 + 4));
+    assert_eq!(file_offset(&img, 0x1800), None, "past the raw data");
+    assert_eq!(file_offset(&img, 0x10), Some(0x10));
+}
+
+#[test]
+fn image_files_record_the_header_fields() {
+    let b = Builder { characteristics: 0x0023, ..Default::default() };
+    let img = parse_image_file(&b.build()).unwrap();
+    assert_eq!(img.characteristics, 0x0023);
+    assert_eq!(img.os_version, (6, 0));
+    assert_eq!(img.subsystem_version, (6, 0));
+    assert!(img.relocs_stripped);
+    assert_eq!(clr_flags(&b.build(), &img), None);
+}
+
+#[test]
+fn section_images_carry_the_layout_pages_and_information() {
+    let mut b = Builder { characteristics: 0x0023, ..Default::default() };
+    b.sections[0].chars = SCN_CODE;
+    let bytes = b.build();
+    let s = section_image(&bytes, false).unwrap();
+    assert_eq!(s.size, 0x4000);
+    assert_eq!(s.pages, vec![page::READONLY, page::EXECUTE_READ, page::WRITECOPY, page::WRITECOPY]);
+    assert_eq!((s.preferred_base, s.relocs_stripped, s.machine), (0x1_4000_0000, true, MACHINE_AMD64));
+    let image = parse_image_file(&bytes).unwrap();
+    assert_eq!(s.layout, layout(&image, bytes.len()));
+    use nt_types::section::image_information as ii;
+    assert_eq!(&s.info[ii::TRANSFER_ADDRESS..ii::TRANSFER_ADDRESS + 8], &0x1_4000_1000u64.to_le_bytes());
+    assert_eq!(&s.info[ii::MACHINE..ii::MACHINE + 2], &MACHINE_AMD64.to_le_bytes());
+    assert_eq!(s.info[ii::IMAGE_CONTAINS_CODE], 1);
+    // SEC_IMAGE_NO_EXECUTE drops execute.
+    let ne = section_image(&bytes, true).unwrap();
+    assert_eq!(ne.pages, vec![page::READONLY, page::READONLY, page::WRITECOPY, page::WRITECOPY]);
+    assert_eq!(section_image(b"not an image", false).unwrap_err(), ImageFileError::NotPe);
+}

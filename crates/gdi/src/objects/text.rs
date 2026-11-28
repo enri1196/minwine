@@ -78,7 +78,7 @@ impl Gdi {
 
     /// Run `f` on `hdc`'s surface with its clip rectangles in surface
     /// coordinates and the offset from DC to surface coordinates.
-    fn on_surface(
+    pub(crate) fn on_surface(
         &mut self,
         hdc: Handle,
         mem: &dyn GuestMemory,
@@ -134,7 +134,7 @@ impl Gdi {
         clip: Option<Rect>,
     ) -> Result<(), Failed> {
         let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?;
-        let (text, bk) = (colorref_rgb(dc.text_color), colorref_rgb(dc.bk_color));
+        let (text, bk) = (self.rgb_in(dc, dc.text_color), self.rgb_in(dc, dc.bk_color));
         if let Some(r) = opaque {
             let r = match clip {
                 Some(c) => r.normalized().intersect(&c.normalized()),

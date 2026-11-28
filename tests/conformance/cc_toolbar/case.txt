@@ -1,0 +1,16 @@
+# comctl32's ToolbarWindow32: NM_TOOLTIPSCREATED, Learn's default button
+# size, buttons, separators, states, rectangles, TB_AUTOSIZE, hit testing,
+# clicks (NM_CLICK and WM_COMMAND), check buttons, TBN_DROPDOWN,
+# TB_SETPARENT, strings, button information, image lists, the hot item,
+# custom draw, moving and deleting, and the bar's colour (D440), self-
+# checking (tests/guest-progs/cc_controls.c in its toolbar mode). The
+# control is a child window of a visible window, which the oracle's Wine
+# (run without a display) cannot make, so the case has no goldens. No native
+# run yet: the expected values are Windows' documentation (Learn), never
+# undocumented metrics.
+exe = cc_controls.exe
+arg = toolbar
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

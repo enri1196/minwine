@@ -6,13 +6,23 @@ pub use sys::sdl::{ClipboardProvider, DisplayInfo, WindowEvent, set_clipboard_pr
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     /// A hidden window of `width` by `height` logical units; with
-    /// `high_density` its buffer is in output pixels (M9 Task 25, D340).
+    /// `high_density` its buffer is in output pixels (M9 Task 25, D340);
+    /// with `transparent` its buffer has an alpha channel (a layered
+    /// window, M9 Task 46, D443).
     Create {
         id: u64,
         title: String,
         width: i32,
         height: i32,
         high_density: bool,
+        transparent: bool,
+    },
+    /// The window's opacity at the compositor (SetLayeredWindowAttributes'
+    /// LWA_ALPHA, D443): SDL_SetWindowOpacity, through
+    /// wp_alpha_modifier_v1; an error when the compositor lacks it.
+    Opacity {
+        id: u64,
+        alpha: u8,
     },
     /// A hidden popup window (M9 Task 26, D370, D386): a popup menu, or a
     /// tooltip with `tooltip`, at (`x`, `y`) logical units from `parent`'s
@@ -135,14 +145,38 @@ pub enum Command {
     ClearComposition {
         id: u64,
     },
+    /// Warp the pointer within window `id` (M9 Task 28, D432): its logical
+    /// units, fixed point (`sys::sdl::FIXED_ONE`).
+    Warp {
+        id: u64,
+        x: i32,
+        y: i32,
+    },
+    /// Confine the pointer to (x, y, width, height) of window `id`'s
+    /// logical units, or end it (`None`, D432).
+    MouseRect {
+        id: u64,
+        rect: Option<(i32, i32, i32, i32)>,
+    },
+    /// SDL relative mouse mode for window `id` (D432).
+    RelativeMouse {
+        id: u64,
+        on: bool,
+    },
+    /// Let the screen saver run, or inhibit it while a guest thread keeps
+    /// the display on (SetThreadExecutionState, D436).
+    ScreenSaver {
+        allow: bool,
+    },
 }
 impl Command {
     pub(crate) fn run(self, owner: &mut sys::sdl::Owner) -> Result<Vec<u8>, String> {
         let create = matches!(self, Self::Create { .. } | Self::Popup { .. });
         match self {
-            Self::Create { id, title, width, height, high_density } => {
-                owner.create_window(id, &title, width, height, high_density)?
+            Self::Create { id, title, width, height, high_density, transparent } => {
+                owner.create_window(id, &title, width, height, high_density, transparent)?
             }
+            Self::Opacity { id, alpha } => owner.set_opacity(id, f32::from(alpha) / 255.0)?,
             Self::Popup { id, parent, x, y, width, height, tooltip, high_density } => {
                 owner.create_popup(id, parent, (x, y, width, height), tooltip, high_density)?
             }
@@ -172,6 +206,10 @@ impl Command {
             Self::TextInput { id, on } => owner.text_input(id, on)?,
             Self::TextArea { id, x, y, width, height, cursor } => owner.text_area(id, (x, y, width, height), cursor)?,
             Self::ClearComposition { id } => owner.clear_composition(id)?,
+            Self::Warp { id, x, y } => owner.warp_mouse(id, x, y)?,
+            Self::MouseRect { id, rect } => owner.mouse_rect(id, rect)?,
+            Self::RelativeMouse { id, on } => owner.relative_mouse(id, on)?,
+            Self::ScreenSaver { allow } => owner.set_screen_saver(allow)?,
             Self::Display => {
                 let (w, h, hz) = owner.display()?;
                 return Ok([w, h, hz].iter().flat_map(|v| v.to_le_bytes()).collect());
@@ -252,16 +290,77 @@ pub struct Frame {
     pub pixels: Vec<u8>,
     /// What changed since the last present: left, top, right, bottom.
     pub dirty: Option<[i32; 4]>,
+    /// When the frame became dirty: the owner presents a frame dirty this
+    /// long even when no finished redraw asked (M9 Task 27, D426).
+    pub dirty_since: Option<std::time::Instant>,
     /// Keep the aspect when the surface's size differs (a fullscreen
     /// window of an emulated display mode, M9 Task 25, D342).
     pub fit: bool,
+    /// What of the frame is transparent at the compositor (a layered or
+    /// shaped window with an alpha channel, M9 Task 46, D443).
+    pub shape: Option<Shape>,
+}
+
+/// A layered or shaped window's buffer transparency (D443).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shape {
+    /// Pixels of this colour (0x00RRGGBB) are transparent (LWA_COLORKEY).
+    pub key: Option<u32>,
+    /// Only the pixels in these rectangles of the frame show (the window
+    /// region: left, top, right, bottom).
+    pub region: Option<Vec<[i32; 4]>>,
+    /// A constant alpha the buffer carries, premultiplied (LWA_ALPHA when
+    /// the compositor cannot apply it); 255 for none.
+    pub alpha: u8,
+}
+
+impl Shape {
+    /// The frame as premultiplied ARGB: transparent pixels are 0, the rest
+    /// carry `alpha`.
+    pub fn argb(&self, f: &Frame) -> Vec<u8> {
+        let (w, h) = (f.width as usize, f.height as usize);
+        let mut out = f.pixels.clone();
+        let mut shown = vec![self.region.is_none(); w * h];
+        if let Some(rects) = &self.region {
+            for r in rects {
+                let (l, t) = (r[0].clamp(0, w as i32) as usize, r[1].clamp(0, h as i32) as usize);
+                let (rr, b) = (r[2].clamp(0, w as i32) as usize, r[3].clamp(0, h as i32) as usize);
+                for y in t..b {
+                    shown[y * w + l..y * w + rr.max(l)].fill(true);
+                }
+            }
+        }
+        let a = u32::from(self.alpha);
+        for (i, px) in out.chunks_exact_mut(4).enumerate() {
+            let rgb = u32::from_le_bytes([px[0], px[1], px[2], 0]);
+            if !shown[i] || self.key == Some(rgb) {
+                px.copy_from_slice(&[0, 0, 0, 0]);
+            } else if a == 255 {
+                px[3] = 255;
+            } else {
+                for c in &mut px[..3] {
+                    *c = ((u32::from(*c) * a + 127) / 255) as u8;
+                }
+                px[3] = a as u8;
+            }
+        }
+        out
+    }
 }
 
 pub type SharedFrame = Arc<Mutex<Frame>>;
 
 impl Frame {
     pub fn new(width: u32, height: u32) -> Frame {
-        Frame { width, height, pixels: vec![0; width as usize * height as usize * 4], dirty: None, fit: false }
+        Frame {
+            width,
+            height,
+            pixels: vec![0; width as usize * height as usize * 4],
+            dirty: None,
+            dirty_since: None,
+            fit: false,
+            shape: None,
+        }
     }
 
     /// A new size: the old pixels stay at the top left, the rest is black.
@@ -276,7 +375,8 @@ impl Frame {
             let dst = y * width as usize * 4;
             p[dst..dst + cw].copy_from_slice(&self.pixels[src..src + cw]);
         }
-        *self = Frame { width, height, pixels: p, dirty: None, fit: self.fit };
+        *self =
+            Frame { width, height, pixels: p, dirty: None, dirty_since: None, fit: self.fit, shape: self.shape.take() };
         self.mark_all();
     }
 
@@ -286,13 +386,27 @@ impl Frame {
             return;
         }
         self.dirty = Some(match self.dirty {
-            None => r,
+            None => {
+                self.dirty_since = Some(std::time::Instant::now());
+                r
+            }
             Some(d) => [d[0].min(r[0]), d[1].min(r[1]), d[2].max(r[2]), d[3].max(r[3])],
         });
     }
 
     pub fn mark_all(&mut self) {
         self.mark([0, 0, self.width as i32, self.height as i32]);
+    }
+
+    /// Presented: nothing is dirty.
+    pub fn clean(&mut self) {
+        self.dirty = None;
+        self.dirty_since = None;
+    }
+
+    /// Dirty for `age` or longer (D426's bound).
+    pub fn stale(&self, age: std::time::Duration) -> bool {
+        self.dirty.is_some() && self.dirty_since.is_some_and(|t| t.elapsed() >= age)
     }
 }
 
@@ -314,5 +428,33 @@ mod tests {
         f.dirty = None;
         f.mark([5, 5, 6, 6]);
         assert_eq!(f.dirty, None);
+    }
+
+    /// D443: a shape makes keyed and out-of-region pixels transparent and
+    /// premultiplies a constant alpha.
+    #[test]
+    fn shapes_make_premultiplied_argb() {
+        let mut f = Frame::new(2, 2);
+        // B, G, R, X: (0,0) red, (1,0) the key, (0,1) and (1,1) grey 200.
+        f.pixels.copy_from_slice(&[0, 0, 255, 0, 1, 2, 3, 0, 200, 200, 200, 0, 200, 200, 200, 0]);
+        let s = Shape { key: Some(0x03_0201), region: Some(vec![[0, 0, 2, 1], [0, 1, 1, 2]]), alpha: 255 };
+        assert_eq!(s.argb(&f), [0, 0, 255, 255, 0, 0, 0, 0, 200, 200, 200, 255, 0, 0, 0, 0]);
+        let s = Shape { key: None, region: None, alpha: 128 };
+        assert_eq!(&s.argb(&f)[..4], &[0, 0, 128, 128]);
+    }
+
+    /// D426: a frame knows since when it is dirty; a present cleans it.
+    #[test]
+    fn a_dirty_frame_knows_since_when() {
+        let mut f = Frame::new(4, 4);
+        assert!(!f.stale(std::time::Duration::ZERO));
+        f.mark([0, 0, 1, 1]);
+        let since = f.dirty_since.expect("dirty");
+        f.mark([1, 1, 2, 2]);
+        assert_eq!(f.dirty_since, Some(since), "the first mark's time");
+        assert!(f.stale(std::time::Duration::ZERO));
+        assert!(!f.stale(std::time::Duration::from_secs(3600)));
+        f.clean();
+        assert_eq!((f.dirty, f.dirty_since), (None, None));
     }
 }

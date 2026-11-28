@@ -145,15 +145,95 @@ clipboard exchanges text both ways with other Wayland clients
 (`wl-copy`, `wl-paste`), with delayed rendering bounded so the desktop
 never waits on a stuck program; minwine offers it once one of its windows
 has the keyboard, and it ends with the owning process. Cursors, icons and
-bitmaps are real objects; text is drawn with cosmic-text. `user32.dll`
+bitmaps are real objects (icon images as DIBs or PNG files, with
+per-pixel alpha, D441); text is drawn with cosmic-text, and
+EnumFontFamilies lists the installed font families. `user32.dll`
 adds menus and TrackPopupMenu, the dialog manager, MessageBox and the
-Button, Static, Edit, ListBox, ComboBox and ScrollBar controls; a new
-`comctl32.dll` answers as version 5.82 or 6 with image lists and property
-sheet pages; `ole32.dll` adds DoDragDrop within a thread. Keyboard and
-mouse input reach windows with Tasks 27 and 28. Where Wayland does not
+Button, Static, Edit, ListBox, ComboBox and ScrollBar controls, and
+window hooks (SetWindowsHookExW for this process's threads: message,
+CBT, filter, keyboard and mouse hooks, and low-level hooks that see the
+process's own input, D442), GetDCEx, InvalidateRgn, window regions and
+layered windows (constant alpha through the compositor's
+wp_alpha_modifier_v1, colour keys and region shapes for windows created
+layered) and ChangeWindowMessageFilterEx, which filters nothing without
+integrity levels (D443); a new
+`comctl32.dll` answers as version 5.82 or 6 with image lists, property
+sheet pages, window subclassing, LoadIconWithScaleDown and task dialogs
+(TaskDialogIndirect without progress bars, hyperlinks or page navigation),
+exported at Windows' ordinals where Notepad++ and SumatraPDF import them
+by ordinal, and the tab control, toolbar, tooltip, status bar and rebar
+window classes in the classic look (D440); `uxtheme.dll` behaves as Windows with visual styles off (no
+theme; DrawThemeParentBackground and buffered painting work, without
+animations) and `dwmapi.dll` as Windows 10 with composition on, its frame
+attributes accepted with no effect (D437); `gdi32.dll` adds the DC
+state, mapping modes, origins and world transforms, clipping, pens and
+shapes, hatch and pattern brushes, alpha blending, palettes and the
+display DC the targets import (D438), and private fonts
+(AddFontResourceExW) with glyph indices, outlines and outline metrics
+(D439); image sections (CreateFileMapping with SEC_IMAGE) map PE images
+as Windows' memory manager does, and a new `dbghelp.dll` answers
+ImageNtHeader (D445); `ole32.dll` adds DoDragDrop
+within a thread. Where Wayland does not
 allow what Windows does (absolute toplevel positions, a forced
 foreground), the runtime logs one `restriction` line per kind (the
 matrix: [D376](docs/decisions/D376-m9-task-26-the-wayland-restriction-matrix-for-focus-clipboard-cursor-popups-and-identity.md)).
+
+Keyboard input, Unicode text and the IME (D405 to D420, D426, D427): keys
+reach the focus window as Windows' WM_KEYDOWN, WM_SYSKEYDOWN and their
+releases, with scan codes, repeats and key state. US, US-International and
+Italian use Windows' own layout tables, chosen from the compositor's
+keymap, so TranslateMessage's characters, dead keys and AltGr match
+Windows; another layout types the characters the compositor gives.
+Accelerators, the menu bar's keyboard loop, mnemonics and the controls'
+keys work. A new `imm32.dll` carries input contexts: an input method such
+as fcitx5 composes through SDL's text input, and the program gets
+WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION and the result's characters,
+surrogate pairs included. Caps Lock and Num Lock follow the compositor.
+SendInput and keyboard hooks are post-M9.
+
+Mouse input, raw input and relative mode (D428 to D432, D446 to D451): the
+pointer reaches windows as Windows' mouse messages, with hit testing,
+activation clicks, double clicks, capture, the wheel and TrackMouseEvent's
+leave and hover. The menu bar, popup menus and their cascades, the
+built-in controls and DoDragDrop work with the mouse. Raw input serves the
+mouse and the keyboard: WM_INPUT, GetRawInputData and GetRawInputBuffer
+with Windows' record lifetimes. A program that registers a raw mouse
+without legacy messages, or hides the cursor and clips it to its window,
+gets SDL relative mode: unaccelerated deltas and a virtual cursor, let go
+when the window loses the focus. SetCursorPos warps only inside the
+surface the pointer is over, ClipCursor confines inside the foreground
+window, and raw input registered for the background arrives only while
+the program has the focus; each logs a `restriction` line. SendInput and
+mouse_event are post-M9.
+
+Gamepads and XInput (D452 to D458): a new `xinput1_4.dll` with Windows'
+exports and ordinals 100 and 108 serves every gamepad SDL has a mapping
+for (SDL's table plus a pinned SDL_GameControllerDB) in slots 0 to 3, the
+lowest free first: state with packet numbers, capabilities, battery,
+keystrokes with repeats, XInputEnable, and rumble on both motors until the
+program stops it. Pads work without a window and whatever the focus, as on
+Windows. Checked on a DualSense and a Steam Controller together, with
+hotplug (a DualSense on USB pulses about every 2 s while a rumble is held,
+as the pinned SDL drives it, D458). xinput1_3 and xinput9_1_0 wait for a program that imports them.
+
+DirectInput (D459 to D465): new `dinput8.dll` and the legacy `dinput.dll`
+serve the keyboard, the mouse, every SDL-mapped pad (listed as Windows
+lists an XInput pad, so SDL-based programs use XInput for it) and every
+other joystick SDL reports, with buffered and immediate data, focus and
+exclusive modes as native Windows runs show them. An exclusive mouse uses
+the compositor's pointer lock; a non-exclusive one reports the pointer's
+(accelerated) motion. No force feedback. SDL reports some non-controllers
+as joysticks (a keyboard's system-control keys, say); hide one with
+`SDL_JOYSTICK_BLACKLIST_DEVICES=0xVVVV/0xPPPP`.
+
+Audio (D466 to D476): an audio service over the pinned SDL on PipeWire
+lists playback and capture endpoints with stable GUIDs and runs streams
+with bounded buffers, underflow and overflow counts and a position that
+counts frames SDL took, never a guessed latency. No Windows audio API
+uses it yet: WASAPI, waveOut and XAudio2 are Tasks 32 to 34.
+`cargo xtask m9-check --profile audio-loopback` checks it in a PipeWire
+instance of its own, with null sinks and a loopback microphone, never
+in your session's PipeWire.
 
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their
@@ -166,8 +246,15 @@ functions, which reproduce a native Windows run case for case; a new
 (`SHGetFolderLocation`, `SHGetKnownFolderIDList`, with `ILFree`, `ILClone`,
 `SHGetPathFromIDList` and their relatives) and as a minimal `IShellItem`
 (`SHGetKnownFolderItem`) for file-system folders, This PC and the desktop
-(D348). File associations, shell execution, the rest of the shell namespace
-and the desktop shell are not provided.
+(D348). `CommandLineToArgvW`, the HDROP functions and DragAcceptFiles
+are there too (D435), though a drop from another application does not
+reach a program yet. File associations, shell execution, the rest of the
+shell namespace and the desktop shell are not provided.
+
+SetThreadExecutionState keeps the screen saver and display blanking off
+while a program asks for the display (as SDL games do), and the screen
+saver otherwise runs as on Windows; GetSystemPowerStatus reports the AC
+line and the batteries Linux lists (D436).
 
 Application manifests (an exe's `RT_MANIFEST` resource, else
 `<exe>.manifest`) are read before any guest code runs (D313, D314): their
@@ -179,6 +266,13 @@ their `Rtl*` forms, D315) follow Windows' cookies, deactivation rules and
 lookups, and resolve dependencies against a small assembly store in the
 prefix (`C:\Windows\WinSxS\Manifests`, Common-Controls 6.0 and 5.82) and
 private assemblies beside the exe (D316).
+
+Process-local events and semaphores have a guest-side fast path (D421):
+`SetEvent`, `ResetEvent`, `ReleaseSemaphore` and non-alertable waits that
+find nobody waiting change a state word shared with the sync engine with one
+`lock cmpxchg` instead of a gateway call; everything else, and every object
+another process can see, goes through the engine as before.
+`MINWINE_FAST_SYNC=0` turns it off.
 
 `cargo xtask bench` samples the common Windows workloads (startup, NT call,
 file I/O, heap, locks, events, QPC, SEH) under minwine, the installed Wine and

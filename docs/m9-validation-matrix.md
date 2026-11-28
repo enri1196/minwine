@@ -94,7 +94,7 @@ diff hash, kernel, session, compositor, GPUs, gamepads, audio), `commands.jsonl`
 | `nested-wayland` | cosmic-comp (D238) started in an owned runtime directory, only with `--start-compositor`; absent otherwise, and absent if it does not create its socket in 15 s |
 | `physical-desktop` | the starting session, only with `--allow-physical-desktop`; no input injected; `not-run` otherwise |
 | `controller` | gamepads read from `/proc/bus/input/devices`; absent when none |
-| `audio-loopback` | absent: no sink is added to the user's PipeWire session; an owned instance is Task 31's |
+| `audio-loopback` | an owned PipeWire and WirePlumber started by the profile (D470, D476): own runtime, config and state directories, two null sinks and a loopback microphone, no hardware monitor, no D-Bus, never the user's session; a fresh instance per step, each stopped by exact PID. Steps: the analyser self-test (`pw-cat` into `minwine test sink`, `pw-record` of its monitor; a swapped pair must fail), the real-SDL `sys` and `platform` `sdl_audio` tests, then guest cases with the recorder and injector their `case.txt` declares (`audio-record-ms`, `audio-tone`, `audio-inject`) and the capture analysed in `xtask/src/tone.rs`. Absent (`skip-feature-absent`) only when `pipewire`, `wireplumber` or a `pw-*`/`wpctl` tool is missing; an instance that does not come up within 15 s is an `error`. Captures, signals, `SHA256SUMS` and `delay.txt` in `target/m9/task-31/loopback/` |
 | `native-windows` | replay of a recorded native run (`windows-evidence`): hashes, OS build and outputs checked; never executed here |
 
 Results are `pass`, `fail`, `timeout`, `error`, `skip-feature-absent` or

@@ -200,3 +200,33 @@ pub fn pos_at(bar: &Bar, p: &Parts, start: i32) -> i32 {
     let span = i64::from(bar.max_pos()) - i64::from(bar.min);
     (i64::from(bar.min) + (off * span + i64::from(room) / 2) / i64::from(room)) as i32
 }
+
+/// A wheel turn of `delta` (WHEEL_DELTA 120 a notch) with `per_notch`
+/// lines a notch (SPI_GETWHEELSCROLLLINES): the whole lines to scroll,
+/// positive down, the rest kept in `rest` (120ths of a line). A third of a
+/// notch scrolls a line (run r5 `ed-multi-wheel-40x3`, `ls-wheel-40x3`:
+/// three turns of -40 scroll three lines, D449); a turn the other way
+/// drops the rest first; no lines a notch scrolls nothing.
+pub fn wheel_lines(rest: &mut i32, delta: i32, per_notch: u32) -> i32 {
+    if per_notch == 0 {
+        *rest = 0;
+        return 0;
+    }
+    if (*rest > 0 && delta < 0) || (*rest < 0 && delta > 0) {
+        *rest = 0;
+    }
+    let total = i64::from(*rest) + i64::from(delta) * i64::from(per_notch.min(0x7FFF));
+    let lines = total / 120;
+    *rest = (total - lines * 120) as i32;
+    -(lines as i32)
+}
+
+/// Does a dragged thumb keep tracking with the pointer `off` pixels beside
+/// a bar `thickness` thick (negative or positive, measured from the bar's
+/// sides)? Past four thicknesses the thumb goes back to where the drag
+/// began (run r5 `t-sb-ctl-thumb-away`: 150 pixels beside a 17-pixel bar
+/// snaps back; the distance itself is minwine's, D449).
+pub fn thumb_follows(off: i32, thickness: i32) -> bool {
+    let margin = 4 * thickness.max(1);
+    off > -margin && off < thickness.max(1) + margin
+}

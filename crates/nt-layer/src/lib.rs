@@ -43,6 +43,7 @@ use nt_types::{Handle, NtStatus};
 pub mod diag;
 pub mod dirnotify;
 pub mod family;
+pub mod fastsync;
 pub mod files;
 mod fsctl;
 pub mod handles;
@@ -409,6 +410,15 @@ impl NtLayer {
         let process_id = client_ids.allocate().expect("first id");
         let main_thread_id = client_ids.allocate().expect("second id");
         let engine = sync::Engine::new();
+        // The NT layer's own tests run every event and semaphore on the
+        // fast-sync arena (D421): the engine side of the protocol under all
+        // of them.
+        #[cfg(test)]
+        {
+            let arena = fastsync::Arena::new().expect("a fast-sync arena");
+            engine.set_fast_arena(arena.clone()).expect("a fresh engine");
+            handles.attach_fast(arena);
+        }
         let event = |signaled| sync::SyncBackend::create_event(&engine, true, signaled).expect("a fresh engine");
         let (process_event, always_signaled, lock_event) = (event(false), event(true), event(false));
         let threads = threads::Threads::new(
@@ -488,6 +498,13 @@ impl NtLayer {
     /// The sync engine (the gateway cancels waits through it, D72).
     pub fn engine(&self) -> &sync::Engine {
         &self.engine
+    }
+
+    /// The event behind handle `h`, which must grant EVENT_MODIFY_STATE:
+    /// DirectInput's SetEventNotification keeps the object, not the handle
+    /// (M9 Task 30, D463).
+    pub fn event_object(&self, h: Handle) -> Result<sync::SyncObject, NtStatus> {
+        waits::sync_of(self, h, nt_abi::SyncKind::Event, nt_types::sync::event::MODIFY_STATE).map(|s| s.obj.clone())
     }
 
     /// `NtQueueApcThread` (D245): queue `apc` on the thread behind
@@ -779,6 +796,15 @@ impl NtLayer {
     /// Install the executor of asynchronous requests (D257).
     pub fn set_executor(&mut self, executor: Arc<dyn pending::Executor>) {
         self.executor = Some(executor);
+    }
+
+    /// Give process-local events and semaphores created from now on a
+    /// guest-side fast path through `arena` (D421), and mirror the handle
+    /// table into it. Once only; a second arena is refused.
+    pub fn attach_fast_sync(&mut self, arena: Arc<fastsync::Arena>) -> Result<(), NtStatus> {
+        self.engine.set_fast_arena(arena.clone()).map_err(|_| NtStatus::INVALID_PARAMETER)?;
+        self.handles.attach_fast(arena);
+        Ok(())
     }
 
     /// A pipe end's completion in Windows' terms (D282): an executor's end
@@ -1383,6 +1409,16 @@ impl NtLayer {
                 return sections::open(self, handle_out, access, &object)
                     .unwrap_or_else(|s| Handled::Reply(NtReply::Status(s)));
             }
+            NtRequest::QuerySection { section, class, buffer, length, return_length } => {
+                sections::query(self, section, class, length).map(|data| {
+                    let mut outputs = vec![];
+                    if let Some(rl) = return_length {
+                        outputs.push(Output::u64(rl, data.len() as u64));
+                    }
+                    outputs.insert(0, Output::new(buffer.addr(), data));
+                    NtReply::Out { status: NtStatus::SUCCESS, outputs }
+                })
+            }
         };
         Handled::Reply(r.unwrap_or_else(NtReply::Status))
     }
@@ -1823,9 +1859,15 @@ mod tests;
 pub mod accels;
 pub mod clipboard;
 pub mod cursors;
+pub mod dinput;
 pub mod focus;
+pub mod gamepad;
+pub mod hooks;
 pub mod imm;
 pub mod keys;
 pub mod menus;
 pub mod messages;
+pub mod mouse;
+pub mod power;
+pub mod rawinput;
 pub mod windows;

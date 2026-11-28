@@ -11,12 +11,15 @@ mod coverage;
 mod ctype;
 mod decisions;
 mod defs;
+mod gamepad_db;
 mod guest;
 mod keyboard;
+mod loopback;
 mod m9;
 mod m9check;
 mod oracle;
 mod targets;
+mod tone;
 mod util;
 mod xfrm;
 
@@ -42,6 +45,8 @@ API coverage
   collation-table [--check]                   compile Windows BMP collation keys (D214)
   xfrm-table [probe-stdout.txt] [--check]      preserve observed wcsxfrm keys (data only)
   keyboard-tables [probe-stdout.txt] [--check] the Windows layouts of crates/keyboard from native run r2 (D407)
+  gamepad-db [--check] [--commit <sha> --sha256 <hash>]
+                                              the pinned SDL_GameControllerDB's Linux mappings into crates/sys/data (D455)
 
 Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
@@ -319,6 +324,7 @@ fn main() -> ExitCode {
             }
         }
         "fetch-tools" => no_more(&args).and_then(|()| m9::fetch_tools(&root)),
+        "gamepad-db" => gamepad_db::run(&root, &args),
         "m9-host-check" => m9::host_check(&root, &args),
         "m9-check" => m9check::run(&root, &args),
         "targets" => targets::run(&root, &args),

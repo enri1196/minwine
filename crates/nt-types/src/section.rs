@@ -83,8 +83,55 @@ pub mod sec {
     pub const WRITECOMBINE: u32 = 0x4000_0000;
     pub const LARGE_PAGES: u32 = 0x8000_0000;
     pub const IMAGE_NO_EXECUTE: u32 = 0x1100_0000;
+    /// `SEC_FILE`: reported by `NtQuerySection` for a section of a file
+    /// (D445); not an attribute a caller passes.
+    pub const FILE: u32 = 0x0080_0000;
     /// The attributes D170 knows; any other bit is `STATUS_INVALID_PARAMETER_6`.
     pub const KNOWN: u32 = IMAGE | RESERVE | COMMIT | NOCACHE | WRITECOMBINE | LARGE_PAGES | IMAGE_NO_EXECUTE;
+}
+
+/// `SECTION_INFORMATION_CLASS` (D445).
+pub mod class {
+    pub const BASIC: u32 = 0;
+    pub const IMAGE: u32 = 1;
+    pub const RELOCATION: u32 = 2;
+    pub const ORIGINAL_BASE: u32 = 3;
+    pub const INTERNAL_IMAGE: u32 = 4;
+}
+
+/// `SECTION_BASIC_INFORMATION` (x64): `BaseAddress`, `AllocationAttributes`,
+/// `MaximumSize`.
+pub mod basic_information {
+    pub const BASE_ADDRESS: usize = 0;
+    pub const ATTRIBUTES: usize = 8;
+    pub const MAXIMUM_SIZE: usize = 16;
+    pub const SIZE: usize = 24;
+}
+
+/// `SECTION_IMAGE_INFORMATION` (x64).
+pub mod image_information {
+    pub const TRANSFER_ADDRESS: usize = 0x00;
+    pub const ZERO_BITS: usize = 0x08;
+    pub const MAXIMUM_STACK_SIZE: usize = 0x10;
+    pub const COMMITTED_STACK_SIZE: usize = 0x18;
+    pub const SUBSYSTEM_TYPE: usize = 0x20;
+    /// `SubSystemMinorVersion`, then `SubSystemMajorVersion`.
+    pub const SUBSYSTEM_VERSION: usize = 0x24;
+    /// `MajorOperatingSystemVersion`, then `MinorOperatingSystemVersion`.
+    pub const OPERATING_SYSTEM_VERSION: usize = 0x28;
+    pub const IMAGE_CHARACTERISTICS: usize = 0x2C;
+    pub const DLL_CHARACTERISTICS: usize = 0x2E;
+    pub const MACHINE: usize = 0x30;
+    pub const IMAGE_CONTAINS_CODE: usize = 0x32;
+    pub const IMAGE_FLAGS: usize = 0x33;
+    pub const LOADER_FLAGS: usize = 0x34;
+    pub const IMAGE_FILE_SIZE: usize = 0x38;
+    pub const CHECKSUM: usize = 0x3C;
+    pub const SIZE: usize = 0x40;
+    /// `ImageFlags` bits.
+    pub const COM_PLUS_IL_ONLY: u8 = 0x02;
+    pub const IMAGE_MAPPED_FLAT: u8 = 0x08;
+    pub const COM_PLUS_PREFER_32BIT: u8 = 0x20;
 }
 
 /// `SECTION_INHERIT`.

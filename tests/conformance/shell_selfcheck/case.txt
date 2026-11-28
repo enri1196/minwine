@@ -1,0 +1,9 @@
+# M9 Task 46 (D435): what Learn documents for DragQueryFileW and Wine 11.22
+# does otherwise, self-checking (tests/guest-progs/shell_argv_drop.c, mode
+# selfcheck): into a short buffer it returns the characters copied (Wine
+# returns the name's whole length). No goldens. No native run yet: the
+# expected values are Windows' documentation.
+exe = shell_argv_drop.exe
+arg = selfcheck
+since = M9
+oracle = no

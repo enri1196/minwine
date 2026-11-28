@@ -1,0 +1,8 @@
+# EnumFontFamiliesW, EnumFontFamiliesExW and EnumFontFamiliesA
+# (tests/guest-progs/gdi_font_enum.c): the callback's value stopping the
+# enumeration and returned, lParam, a family that does not exist, one
+# family's styles with LOGFONT matching TEXTMETRIC, ExW's DEFAULT_CHARSET
+# and ANSI_CHARSET, and A matching W. Relations only: the installed fonts
+# differ from host to host.
+exe = gdi_font_enum.exe
+since = M9

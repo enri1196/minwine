@@ -1,0 +1,4 @@
+# An empty test script (D454, D463, docs/abi.md "Test script"): with a
+# script, minwine opens only the pads and joysticks the script attaches,
+# and this one attaches none, so DirectInput lists no game controller
+# whatever pads and joysticks the host has.

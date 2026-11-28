@@ -1,11 +1,14 @@
 //! Original shcore (M9 Task 25, D339, D340): the DPI functions of the
-//! shell's scaling API. DPI awareness and monitors are the host's, behind
+//! shell's scaling API; `CommandLineToArgvW` (D435), which shell32
+//! forwards here. DPI awareness and monitors are the host's, behind
 //! the private window bridge (`nt_types::window`); this DLL marshals the
 //! arguments and writes the outputs, so a bad output pointer faults in
 //! guest code as on Windows (run r2: GetScaleFactorForMonitor with a NULL
 //! output raises an access violation).
 #![no_std]
 #![allow(non_snake_case)]
+mod argv;
+mod imports;
 mod ptr;
 
 use nt_types::{RawCall, Sysno, window as op};

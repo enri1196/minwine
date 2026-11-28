@@ -13,6 +13,9 @@
 //!   directory scan and its delete-on-close state belong to the file
 //!   object, as on Windows.
 //! - The table is bounded (plan §8, invariant 5).
+//! - With a fast-sync arena attached (D421), every handle to a fast event
+//!   or semaphore also has an entry in the arena's guest-visible table,
+//!   written when the handle is inserted and cleared when it is removed.
 
 use std::fs::File;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -324,13 +327,51 @@ pub struct HandleTable {
     slots: Vec<Option<Entry>>,
     live: usize,
     limit: usize,
+    /// The fast-sync arena whose table mirrors this one (D421).
+    fast: Option<Arc<crate::fastsync::Arena>>,
+}
+
+/// The arena entry of a handle table entry: its object's slot, kind and
+/// the rights the handle grants, for a fast event or semaphore; 0 for
+/// everything else (D421).
+fn fast_entry(e: &Entry) -> u64 {
+    use nt_types::fastsync as fs;
+    let Object::Sync(s) = &e.object else { return 0 };
+    if !matches!(s.kind, nt_abi::SyncKind::Event | nt_abi::SyncKind::Semaphore) {
+        return 0;
+    }
+    let Some(slot) = crate::sync::Engine::fast_slot(&s.obj) else { return 0 };
+    fs::Entry {
+        kind: slot.kind,
+        // EVENT_MODIFY_STATE and SEMAPHORE_MODIFY_STATE are one bit.
+        modify: e.access.0 & nt_types::sync::event::MODIFY_STATE != 0,
+        synchronize: e.access.0 & a::SYNCHRONIZE != 0,
+        slot: slot.index,
+        tag: slot.tag,
+    }
+    .encode()
 }
 
 impl HandleTable {
     pub const DEFAULT_LIMIT: usize = 4096;
 
     pub fn new(limit: usize) -> Self {
-        Self { slots: Vec::new(), live: 0, limit }
+        Self { slots: Vec::new(), live: 0, limit, fast: None }
+    }
+
+    /// Mirror the table into `arena` (D421): every entry now, and every
+    /// change from now on.
+    pub fn attach_fast(&mut self, arena: Arc<crate::fastsync::Arena>) {
+        for (i, e) in self.slots.iter().enumerate() {
+            arena.publish(i, e.as_ref().map_or(0, fast_entry));
+        }
+        self.fast = Some(arena);
+    }
+
+    fn publish(&self, i: usize) {
+        if let Some(arena) = &self.fast {
+            arena.publish(i, self.slots[i].as_ref().map_or(0, fast_entry));
+        }
     }
 
     fn index(h: Handle) -> Result<usize, NtStatus> {
@@ -360,6 +401,7 @@ impl HandleTable {
         }
         self.slots[i] = Some(entry);
         self.live += 1;
+        self.publish(i);
         Ok(())
     }
 
@@ -386,6 +428,7 @@ impl HandleTable {
         };
         self.slots[i] = Some(entry);
         self.live += 1;
+        self.publish(i);
         Ok(Handle((i as u64 + 1) * 4))
     }
 
@@ -403,6 +446,7 @@ impl HandleTable {
         let i = Self::index(h)?;
         let e = self.slots.get_mut(i).and_then(Option::take).ok_or(NtStatus::INVALID_HANDLE)?;
         self.live -= 1;
+        self.publish(i);
         Ok(e)
     }
 

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-19
 - **Milestone:** M9
-- **Amended by:** D411
+- **Amended by:** D411, D430, D446
 - **Superseded by:** —
 
 **Context.** Slice 6b builds D370's TrackPopupMenu loop and the `#32768`

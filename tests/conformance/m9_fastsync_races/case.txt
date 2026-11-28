@@ -1,0 +1,11 @@
+# D421: the guest-side fast path for events and semaphores raced against
+# itself and against the gateway: lost wake-ups, tokens taken twice,
+# wait-all atomicity, access rights, statuses and queries, checked by the
+# program itself (tests/guest-progs/m9_fastsync_races.c). Self-checking
+# against the documented event, semaphore and wait contracts: no goldens.
+# The native Windows run is still to be captured; it is not claimed.
+exe = m9_fastsync_races.exe
+since = M9
+oracle = no
+timeout-seconds = 180
+profiles = no-display

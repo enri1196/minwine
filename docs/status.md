@@ -9,14 +9,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 in progress.** Tasks 01 to 26 are done (the first real window, waits,
+- **M9 in progress.** Tasks 01 to 31 are done (the first real window, waits,
   APCs, timers, asynchronous I/O and completion ports, processes, pipes,
   directory notifications, the registry, manifests, COM, known folders, sent
-  messages, painting, DPI, and focus, the clipboard, menus and dialogs), and
+  messages, painting, DPI, focus, the clipboard, menus and dialogs,
+  keyboard input, layouts and the IME, mouse input, raw input and
+  relative mode, gamepads and XInput, DirectInput, and the SDL audio
+  service), and
   the ledger rows those tasks owned but had left missing are implemented,
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
-  47). Tasks 27 to 50 (input, audio, bcrypt, the console, targets and
-  release work) are not started; graphics
+  47). Tasks 32 to 50 (the Windows audio APIs, bcrypt, the console, targets
+  and release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
 ## Implemented
@@ -29,8 +32,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `gdi32.dll` over the host's object table (`crates/gdi`), user32's
   BeginPaint/EndPaint, update regions, window DCs and FillRect, and real
   pixels on screen: each window's frame is presented by the original-main
-  SDL owner through SDL's window framebuffer. Text, fonts, pens and palettes
-  are not in the subset.
+  SDL owner through SDL's window framebuffer. Text and fonts came with
+  D385, pens, shapes, clipping, mapping and palettes with D438, private
+  fonts and glyph data with D439.
 - DPI, monitors, display modes and window geometry (M9 Task 25, D339 to
   D343): DPI awareness from manifests and setters, the metrics and frames
   Windows reports at every DPI (`crates/display`), monitors as a virtual
@@ -48,17 +52,131 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - the clipboard with delayed rendering, exchanged with other Wayland
     clients both ways;
   - cursors, icons, the caret and system bitmaps; text through
-    cosmic-text (`crates/text`);
+    cosmic-text (`crates/text`), and the installed font families through
+    EnumFontFamiliesW, ExW and A;
   - menus with TrackPopupMenu on SDL popups, the dialog manager,
     MessageBox and six controls (`crates/controls`);
-  - a new `comctl32.dll` (versions 5.82 and 6, image lists);
+  - a new `comctl32.dll` (versions 5.82 and 6, image lists; the
+    functions the targets import by ordinal: InitCommonControls, the
+    subclass helpers, LoadIconWithScaleDown and a task dialog, D434;
+    the tab control, toolbar, tooltip, status bar and rebar classes,
+    D440);
   - DoDragDrop within a thread;
   - the app id, icon and `minwine desktop-entry`;
   - Wayland's restrictions logged as `restriction` lines (D376).
 
   Native fixture run r2 and the physical desktop pass
-  (`docs/m9-evidence/task26-*`). Keyboard and mouse input are Tasks 27 and
-  28.
+  (`docs/m9-evidence/task26-*`).
+- Keyboard input, Unicode text and the IME (M9 Task 27, D405 to D420,
+  D426 and D427):
+  - physical keys from SDL become Windows' key messages, with set-1 scan
+    codes, virtual keys from the thread's layout, Windows' lParam bits,
+    repeats and per-input-state key state (D406);
+  - Windows' own tables for US, US-International and Italian (native probe
+    run r2, `crates/keyboard`), matched to the compositor's keymap; another
+    layout gets SDL's characters (D407, D413, D419);
+  - TranslateMessage, dead keys, ToUnicode and the layout functions;
+    character messages convert through code page 1252 (D408, D420);
+  - DefWindowProc's keys, the menu bar's keyboard loop, popup mnemonics,
+    and the keys of the Edit, ListBox, ComboBox and dialogs (D411, D412,
+    D415);
+  - accelerator tables and TranslateAccelerator (D409, D416);
+  - a new `imm32.dll` with input contexts; composition from the input
+    method through SDL's text input, with the candidate area at the caret
+    (D410, D417, D418);
+  - Caps Lock and Num Lock from the compositor, shared between threads as
+    on Windows (D419);
+  - frames presented once a redraw is finished, and text layouts kept
+    (D426).
+
+  The `m9_keyboard` fixture passes against native probe run r4 on Windows
+  and under minwine; typing, menus, controls, layouts, Caps Lock and Pinyin
+  through fcitx5 were checked on the physical desktop
+  (`docs/m9-evidence/task27-*`). SendInput and hooks are post-M9.
+- Mouse input, raw input and relative-pointer capture (M9 Task 28, D428
+  to D432, D446 to D451):
+  - SDL's pointer events become Windows' mouse messages in the physical
+    view, with D342's fullscreen fit, double clicks by Windows' time and
+    rectangle, the wheel with its fractions carried and the cursor's
+    point on input and posted messages (D429);
+  - routing by WM_NCHITTEST, HTTRANSPARENT, WM_PARENTNOTIFY and the
+    WM_MOUSEACTIVATE chain, activation clicks, capture, and
+    TrackMouseEvent's leave and hover (D430);
+  - menus by mouse: the bar's click, hover selection, cascades and the
+    dismissing click given back (D446);
+  - raw input for the seat's mouse and keyboard: registration, WM_INPUT,
+    GetRawInputData and GetRawInputBuffer with generation-checked handles
+    and Windows' lifetimes, RIDEV_NOLEGACY and RIDEV_DEVNOTIFY (D431);
+  - GetCursorPos, SetCursorPos inside the pointer's surface, ClipCursor
+    as confinement, and SDL relative mode with a virtual cursor for a raw
+    mouse without legacy messages or a hidden cursor clipped to the
+    client (D432);
+  - the controls and DoDragDrop by mouse as native run r5 shows (D449,
+    D451);
+  - `restriction` lines for a stale cursor position, a warp outside the
+    pointer's surface, a clip beyond the surface and background raw
+    input (D432).
+
+  The `m9_mouse_raw` fixture passes against native probe run r5 on
+  Windows and under minwine, as does the controls replay
+  `m9_mouse_controls` (`docs/m9-evidence/task28-*`), and
+  `m9_mouse_raw_nodisplay` passes without a display; clicks, capture
+  drags, the wheel, relative mode, confinement and a warp were checked on
+  the physical desktop. SendInput and mouse_event are post-M9.
+- Gamepads and XInput (M9 Task 29, D452 to D458):
+  - SDL's gamepad subsystem on the original main thread, started by a
+    process's first XInput call, with no window needed and pad input
+    whatever the focus; SDL's mapping table plus the pinned
+    SDL_GameControllerDB's Linux mappings (`cargo xtask gamepad-db`, D455);
+  - a new `xinput1_4.dll`: the seven documented functions at Windows'
+    ordinals and the nameless ordinals 100 (XInputGetStateEx) and 108
+    (XInputGetCapabilitiesEx), with native run r1's argument checks and
+    disconnected answers (D453, D456);
+  - slots 0 to 3 the lowest free first, state, packet numbers, VK_PAD_*
+    keystrokes with repeats, capabilities, battery, XInputEnable and rumble
+    on both motors until changed, stopped at disable, removal and exit;
+    held rumble left to SDL, so a DualSense on USB pulses about every
+    2 s (D454, D458);
+  - the m9_xinput fixture against run r1 (on Windows and under minwine),
+    43 scripted steps on SDL virtual pads, and a physical session with a
+    DualSense and a Steam Controller (D457).
+- DirectInput (M9 Task 30, D459 to D465):
+  - new `dinput8.dll` (DirectInput8Create) and the legacy `dinput.dll`
+    (DirectInputCreateA/W/Ex), from one guest crate, with their class
+    factories and the four classes in the prefix registry, so
+    `CoCreateInstance(CLSID_DirectInput8)` works (D460);
+  - the system keyboard and mouse as native runs r1 to r3 show them:
+    enumeration, the 127-key and mouse object lists, data formats with
+    their two offsets, cooperative levels and properties (D461);
+  - every SDL-mapped pad as Windows lists an XInput pad (`IG_` in its
+    path, so SDL does not open it twice) and every unmapped SDL joystick
+    as a HID joystick, with stable instance GUIDs and hotplug; no force
+    feedback (D462, D464);
+  - immediate state and buffered records from the same events as window
+    messages and raw input, one sequence counter, overflow, notification,
+    focus loss, the exclusive keyboard and the exclusive mouse in
+    relative mode; a non-exclusive mouse reports the compositor's
+    accelerated pointer deltas (window-bridge operation 113, D463);
+  - the m9_dinput fixture against run r3 (passing on Windows), 14
+    scripted steps on SDL virtual pads and joysticks, and a physical
+    session with the keyboard, the mouse, a DualSense and a Steam
+    Controller (D465).
+- The SDL audio service (M9 Task 31, D466 to D476), with no Windows
+  export yet (the audio DLLs are Tasks 32 to 34):
+  - playback and capture endpoints from the pinned SDL on PipeWire, with
+    GUIDs that stay the same across lists and restarts, hotplug, default
+    changes and device loss as notifications (D467, D472);
+  - streams with a fixed format, a bounded capacity, writes accepted or
+    refused whole, a position that counts frames SDL took (no latency
+    figure is claimed), and underflow, overflow and discontinuity
+    counters; Stop, Start and Reset with epochs (D468, D473, D474);
+  - window-bridge operation 114 (`AUDIO`), with each stream's progress
+    signalled to an event the guest supplies, so the audio DLLs' own
+    threads feed and drain the streams (D469, D475);
+  - the `audio-loopback` profile, which starts its own PipeWire and
+    WirePlumber with null sinks and a loopback microphone, records the
+    sink's monitor and injects tones (D470, D476), and the
+    m9_audio_service fixture, which drives operation 114 there (D471).
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and
@@ -85,6 +203,103 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (D360). Natively compared (D363): the fixture's output under minwine is
   the same as Windows', which made a cancelled call write its status block
   and the last close wait for a synchronous call in progress.
+- A guest-side fast path for process-local events and semaphores (D421):
+  set, reset, release and non-alertable waits that need nobody woken and
+  wait for nobody are one CAS on a state word shared with the sync engine;
+  the rest takes the gateway. Validated without `/dev/ntsync` by an
+  exhaustive interleaving checker, a differential test against the engine
+  without the fast path, stress tests and `m9_fastsync_races`.
+- The selected targets' left-out imports (M9 Task 46, D435, D436):
+  CommandLineToArgvW (shcore's, shell32 forwards), the HDROP functions and
+  DragAcceptFiles (the style only: drops from the host are not delivered
+  yet), PropVariantClear, CompareStringA, the CRT's `_strrev`, `_strlwr`,
+  `_strupr`, `_ismbblead`, `__p__acmdln`, `_wrename` and `_assert`, and
+  SetThreadExecutionState (per thread; ES_DISPLAY_REQUIRED keeps the
+  host's screen saver off) and GetSystemPowerStatus from
+  `/sys/class/power_supply`.
+- uxtheme and dwmapi, the functions Notepad++ and SumatraPDF import (M9
+  Task 46, D437): uxtheme as Windows with visual styles off (OpenThemeData
+  gives no theme, SetWindowTheme sends WM_THEMECHANGED,
+  DrawThemeParentBackground has the parent paint through WM_ERASEBKGND and
+  WM_PRINTCLIENT, the buffered animation draws its final state at once);
+  dwmapi with composition on (DwmSetWindowAttribute validates 10.0.19045's
+  attributes, which have no effect under the compositor's frames and log
+  D376 restriction lines; DwmGetColorizationColor's default accent).
+- gdi32's DC state, mapping, clipping, pens, shapes, palettes and the
+  display DC, the functions the targets import (M9 Task 46, D438): SaveDC
+  and RestoreDC, ROP2, stretch, fill and graphics modes, origins, map modes
+  and the world transform (every drawing call, FillRect and text included,
+  maps through them), clip regions met with the window's and BeginPaint's,
+  cosmetic and wide pens, Rectangle, RoundRect, Ellipse, Polygon and
+  Polyline, hatch and pattern brushes, GetPixel and SetPixel, SetDIBits,
+  DIB colour tables, GdiAlphaBlend, palettes on a true-colour display, and
+  CreateDCW of the display with an identity gamma ramp (SetDeviceGammaRamp
+  fails: restriction `display-gamma`) and the sRGB profile. LAYOUT_RTL is
+  not mirrored.
+- gdi32's private fonts and glyph data, the text functions OpenTTD imports
+  (M9 Task 46, D439): AddFontResourceExW adds a TrueType or OpenType file
+  or collection for the process (FR_NOT_ENUM keeps it out of
+  EnumFontFamilies; a face name finds an added face first);
+  GetGlyphIndicesW; GetGlyphOutlineW's metrics, 1 bpp and gray bitmaps,
+  GGO_NATIVE and GGO_BEZIER outlines under any MAT2; and
+  GetOutlineTextMetricsW with its names. No simulated bold, and fonts are
+  not scaled by the DC's mapping.
+- comctl32's window classes Notepad++'s main window creates (M9 Task 46,
+  D440): `SysTabControl32` (owner-drawn tabs, rows, scrolling, tooltips),
+  `ToolbarWindow32` (image lists, drop-down buttons, check groups, custom
+  draw, tooltips), `tooltips_class32` (shown as compositor tooltips,
+  tracking tips), `msctls_statusbar32` (parts, owner-drawn parts, simple
+  mode) and `ReBarWindow32` (bands, chevrons), in the classic look,
+  registered by family as application global classes; user32's
+  DefWindowProc handles WM_PRINT. No themed drawing, customization dialog
+  or band dragging, and list view, tree view and the other classes are
+  not built.
+- PNG images in icon and cursor resources (M9 Task 46, D441): decoded on
+  the host with `zune-png` after minwine's own checks (at most 256 pixels
+  a side, ancillary chunks dropped), for CreateIconFromResource(Ex),
+  LoadImage, LoadIcon, LoadCursor and LoadIconWithScaleDown; a PNG or
+  32-bpp image keeps per-pixel alpha, and DrawIconEx blends it.
+  LoadImage from a file is still not supported.
+- Window hooks (M9 Task 46, D442): SetWindowsHookExW, UnhookWindowsHookEx,
+  CallNextHookEx and NotifyWinEvent. Thread hooks of this process's threads
+  and global hooks reaching every thread of the process (not other
+  processes), chains newest first, CallNextHookEx from the calling thread's
+  hook call; WH_CALLWNDPROC(RET) around sent messages, WH_GETMESSAGE,
+  WH_KEYBOARD and WH_MOUSE at retrieval, WH_CBT's create, destroy,
+  activate, focus, min/max, system-command and skipped codes with vetoes,
+  WH_MSGFILTER and WH_SYSMSGFILTER in the dialog, menu and scroll loops,
+  WH_FOREGROUNDIDLE; WH_KEYBOARD_LL and WH_MOUSE_LL in the installing
+  thread, holding the process's own input until they answer (1000 ms).
+  Journaling hooks fail as on Windows 11; WH_SHELL and WH_DEBUG are never
+  called; no SetWinEventHook.
+- Layered windows, window regions, GetDCEx and InvalidateRgn (M9 Task 46,
+  D443): GetDCEx with every DCX_* flag (GetDC and GetWindowDC go through
+  it; CS_PARENTDC honoured; the DCX_INTERSECTRGN/EXCLUDERGN region deleted
+  at ReleaseDC), InvalidateRgn and ValidateRgn, SetWindowRgn with
+  GetWindowRgn and GetWindowRgnBox (drawing clipped, hit testing through
+  the region), SetLayeredWindowAttributes and GetLayeredWindowAttributes (a
+  layered window shows nothing until its attributes; the alpha reaches the
+  compositor through wp_alpha_modifier_v1; colour keys and region shapes
+  only for windows created with WS_EX_LAYERED; the mouse passes through
+  transparent parts within the process, not to other clients; a layered
+  child's colour key or partial alpha is drawn opaque),
+  ChangeWindowMessageFilterEx (answers per window, filters nothing: no
+  integrity levels). No UpdateLayeredWindow.
+- Image sections (M9 Task 46, D445): CreateFileMapping and NtCreateSection
+  with SEC_IMAGE and SEC_IMAGE_NO_EXECUTE for i386, ARMNT, x86-64 and ARM64
+  images, validated and laid out by the loader's own PE code; views mapped
+  whole and copy-on-write with each section's protection (MEM_IMAGE), at
+  the image base or elsewhere with STATUS_IMAGE_NOT_AT_BASE and no
+  relocation, another machine's image with
+  STATUS_IMAGE_MACHINE_TYPE_MISMATCH; NtQuerySection's basic, image and
+  original-base classes; while a section or view lives, opens for write
+  and deletes of the file are refused in every process of the prefix.
+  No ASLR (Windows relocates dynamic-base images); image section handles
+  are not inherited by children. dbghelp.dll exports ImageNtHeader,
+  ImageRvaToVa and ImageDirectoryEntryToData (forwarders to ntdll).
+  LoadLibraryExW searches the DLL's directory for its dependencies with
+  LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, and the search flags now apply to the
+  dependencies.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

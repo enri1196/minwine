@@ -1,0 +1,5 @@
+# M9 Task 46 (D435): CompareStringA through the locale's ANSI code page,
+# then CompareStringW's comparison and checks
+# (tests/guest-progs/k32_comparestringa.c).
+exe = k32_comparestringa.exe
+since = M9

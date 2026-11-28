@@ -1,0 +1,537 @@
+//! The device objects (D460, D461): IDirectInputDevice8 (W and A) and the
+//! legacy IDirectInputDevice, 2 and 7 (W and A), thin shells over a host
+//! device id. Every method that needs state goes to operation 113; the
+//! answers that need none (the force-feedback methods, Escape, the action
+//! mapping) are given here, as D461 and digest 5 say.
+//!
+//! Outputs follow D457's design: the operation writes into this DLL's own
+//! buffer, copied to the caller's only when the HRESULT says the method
+//! wrote. Inputs the operation reads where the caller's pointer points (a
+//! data format, a property header); when it could not read them
+//! (ERROR_NOACCESS) the same reads are made here, so the access violation
+//! is the caller's, in its thread.
+
+use nt_types::window::dinput as sel;
+
+use crate::base::{
+    self, DEVICENOTREG, E_INVALIDARG, E_NOTIMPL, E_OUTOFMEMORY, E_POINTER, ERROR_NOACCESS, NOTINITIALIZED, S_FALSE,
+    S_OK, UNSUPPORTED, call, code, high, read_guid,
+};
+use crate::f;
+use crate::obj::{self, Kind};
+use crate::ptr::{self, addr_of, read_u32, write_u32, write_u64};
+
+/// DIDEVICEINSTANCEW and DIDEVICEOBJECTINSTANCEW: the largest structures
+/// the operation writes for one entry.
+const INSTANCE_W: usize = 1100;
+const OBJECT_W: usize = 576;
+/// The most bytes GetProperty writes (DIPROPGUIDANDPATH).
+const PROPERTY_MAX: usize = 600;
+/// GetCapabilities' DIDEVCAPS.
+const CAPS: usize = 44;
+/// DIDEVICEOBJECTDATA on x64, and DIDEVICEOBJECTDATA_DX3.
+const RECORD: u32 = 24;
+const RECORD_DX3: u32 = 16;
+/// The most records one device keeps (`nt_layer::dinput::MAX_RECORDS`).
+const MAX_RECORDS: u32 = 0x1_0000;
+
+/// A buffer of the DLL's own for an answer: on the stack when small, else
+/// on the heap.
+struct Scratch {
+    heap: u64,
+    stack: [u8; 2048],
+}
+
+impl Scratch {
+    fn new(n: u64) -> Option<Scratch> {
+        let heap = if n > 2048 { base::alloc(n) } else { 0 };
+        if n > 2048 && heap == 0 {
+            return None;
+        }
+        Some(Scratch { heap, stack: [0; 2048] })
+    }
+
+    fn addr(&mut self) -> u64 {
+        if self.heap != 0 { self.heap } else { self.stack.as_mut_ptr() as u64 }
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        base::free(self.heap);
+    }
+}
+
+/// A device's object, whether this is its W pointer, and its host id (0
+/// while uninitialized).
+fn dev(this: u64) -> (u64, bool, u32) {
+    let (o, wide) = obj::split(this);
+    (o, wide, obj::state(o))
+}
+
+/// A new device for the GUID at `guid` (a copy is passed): its interface
+/// pointer (W or A), or the HRESULT (D460: CreateDevice).
+pub fn new_device(guid: u64, legacy: bool, version: u32, wide: bool) -> Result<u64, u32> {
+    let mut g = read_guid(guid);
+    let r = call(&[sel::CREATE, addr_of(&mut g), u64::from(legacy), 0]);
+    let hr = code(r);
+    if hr != S_OK {
+        return Err(hr);
+    }
+    let id = high(r.unwrap_or(0));
+    let o = obj::new(if legacy { Kind::Dev } else { Kind::Dev8 }, id, version);
+    if o == 0 {
+        let _ = call(&[sel::CLOSE, u64::from(id)]);
+        return Err(E_OUTOFMEMORY);
+    }
+    Ok(obj::pointer(o, wide))
+}
+
+/// A device a class factory makes: uninitialized, no host device yet.
+pub fn new_uninitialized(legacy: bool) -> u64 {
+    obj::new(if legacy { Kind::Dev } else { Kind::Dev8 }, 0, 0)
+}
+
+/// A query into the DLL's buffer of `size` bytes, copied to `out` when it
+/// answers S_OK.
+fn query(args: &[u64], size: u32, buf: &mut [u8], out: u64) -> u32 {
+    let mut a = [0u64; 8];
+    a[..args.len()].copy_from_slice(args);
+    a[args.len()] = buf.as_mut_ptr() as u64;
+    let hr = code(call(&a[..=args.len()]));
+    if hr == S_OK {
+        ptr::copy(out, buf.as_ptr() as u64, u64::from(size).min(buf.len() as u64));
+    }
+    hr
+}
+
+/// `HRESULT GetCapabilities(LPDIDEVCAPS)`: dwSize 24 or 44 (digest 5).
+extern "system" fn get_capabilities(this: u64, caps: u64) -> u32 {
+    let (_, _, id) = dev(this);
+    if caps == 0 {
+        return E_POINTER;
+    }
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    let size = read_u32(caps);
+    let mut b = [0u8; CAPS];
+    query(&[sel::CAPS, u64::from(id), u64::from(size)], size, &mut b, caps)
+}
+
+/// `HRESULT GetDeviceInfo(LPDIDEVICEINSTANCE)`: the current and DirectX 3
+/// sizes of the pointer's character set.
+extern "system" fn get_device_info(this: u64, info: u64) -> u32 {
+    let (_, wide, id) = dev(this);
+    if info == 0 {
+        return E_POINTER;
+    }
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    let size = read_u32(info);
+    let mut b = [0u8; INSTANCE_W];
+    query(&[sel::INFO, u64::from(id), u64::from(wide), u64::from(size)], size, &mut b, info)
+}
+
+/// `HRESULT GetObjectInfo(LPDIDEVICEOBJECTINSTANCE, DWORD dwObj, DWORD
+/// dwHow)`.
+extern "system" fn get_object_info(this: u64, info: u64, obj: u32, how: u32) -> u32 {
+    let (_, wide, id) = dev(this);
+    if info == 0 {
+        return E_POINTER;
+    }
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    let size = read_u32(info);
+    let mut b = [0u8; OBJECT_W];
+    let args = [sel::OBJECT_INFO, u64::from(id), u64::from(obj), u64::from(how), u64::from(wide), u64::from(size)];
+    query(&args, size, &mut b, info)
+}
+
+/// `HRESULT EnumObjects(LPDIENUMDEVICEOBJECTSCALLBACK, LPVOID, DWORD
+/// dwFlags)`: the list a page at a time into this DLL's buffer, then the
+/// program's callback for each entry, with no host lock held, until
+/// DIENUM_STOP (0).
+extern "system" fn enum_objects(this: u64, callback: u64, context: u64, flags: u32) -> u32 {
+    let (_, wide, id) = dev(this);
+    if callback == 0 {
+        return E_INVALIDARG;
+    }
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    let size = if wide { OBJECT_W } else { 316 };
+    let mut buf = [0u8; 16 * OBJECT_W];
+    let capacity = buf.len() / size;
+    let mut first = 0u32;
+    loop {
+        let at = buf.as_mut_ptr() as u64;
+        let r = call(&[
+            sel::OBJECTS,
+            u64::from(id),
+            u64::from(flags),
+            u64::from(wide),
+            at,
+            u64::from(first),
+            capacity as u64,
+        ]);
+        let hr = code(r);
+        if hr != S_OK {
+            return hr;
+        }
+        let total = high(r.unwrap_or(0));
+        let n = total.saturating_sub(first).min(capacity as u32);
+        for i in 0..n {
+            if ptr::call2(callback, at + u64::from(i) * size as u64, context) as u32 == 0 {
+                return S_OK;
+            }
+        }
+        first += n;
+        if n == 0 || first >= total {
+            return S_OK;
+        }
+    }
+}
+
+/// `HRESULT GetProperty(REFGUID rguidProp, LPDIPROPHEADER pdiph)`: the
+/// operation checks the header and writes it and the value into this DLL's
+/// buffer; the value is copied to the caller's (S_OK, or S_FALSE for
+/// USERNAME's empty string).
+extern "system" fn get_property(this: u64, property: u64, header: u64) -> u32 {
+    let (_, _, id) = dev(this);
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    let mut b = [0u8; PROPERTY_MAX];
+    let r = call(&[sel::GET_PROP, u64::from(id), property, header, b.as_mut_ptr() as u64]);
+    if r == Err(ERROR_NOACCESS) {
+        base::touch(header, 16);
+        return E_POINTER;
+    }
+    let hr = code(r);
+    if hr == S_OK || hr == S_FALSE {
+        let size = (read_u32(header) as usize).min(PROPERTY_MAX);
+        if size > 16 {
+            ptr::copy(header + 16, b.as_ptr() as u64 + 16, (size - 16) as u64);
+        }
+    }
+    hr
+}
+
+/// `HRESULT SetProperty(REFGUID rguidProp, LPCDIPROPHEADER pdiph)`.
+extern "system" fn set_property(this: u64, property: u64, header: u64) -> u32 {
+    let (_, _, id) = dev(this);
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    let r = call(&[sel::SET_PROP, u64::from(id), property, header]);
+    if r == Err(ERROR_NOACCESS) {
+        base::touch(header, 16);
+        base::touch(header, u64::from(read_u32(header)));
+        return E_POINTER;
+    }
+    code(r)
+}
+
+/// `HRESULT Acquire(void)`: an uninitialized device answers E_INVALIDARG
+/// (r2 `cfdev8-acquire-uninit`).
+extern "system" fn acquire(this: u64) -> u32 {
+    let (_, _, id) = dev(this);
+    if id == 0 {
+        return E_INVALIDARG;
+    }
+    code(call(&[sel::ACQUIRE, u64::from(id)]))
+}
+
+/// `HRESULT Unacquire(void)`.
+extern "system" fn unacquire(this: u64) -> u32 {
+    simple(this, sel::UNACQUIRE)
+}
+
+/// `HRESULT Poll(void)`.
+extern "system" fn poll(this: u64) -> u32 {
+    simple(this, sel::POLL)
+}
+
+fn simple(this: u64, selector: u64) -> u32 {
+    let (_, _, id) = dev(this);
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    code(call(&[selector, u64::from(id)]))
+}
+
+/// `HRESULT GetDeviceState(DWORD cbData, LPVOID lpvData)`: exactly the
+/// format's size, copied when the answer is S_OK.
+extern "system" fn get_device_state(this: u64, size: u32, data: u64) -> u32 {
+    let (_, _, id) = dev(this);
+    if data == 0 {
+        return E_POINTER;
+    }
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    // A size beyond minwine's largest format is never the format's: the
+    // operation refuses it without writing.
+    let n = u64::from(size).min(0x10_0000);
+    let Some(mut s) = Scratch::new(n) else { return E_OUTOFMEMORY };
+    let at = s.addr();
+    let hr = code(call(&[sel::STATE, u64::from(id), u64::from(size), at]));
+    if hr == S_OK {
+        ptr::copy(data, at, n);
+    }
+    hr
+}
+
+/// `HRESULT GetDeviceData(DWORD cbObjectData, LPDIDEVICEOBJECTDATA rgdod,
+/// LPDWORD pdwInOut, DWORD dwFlags)`: the records into this DLL's buffer,
+/// then the caller's buffer and count (digest 9, 13.3, 13.7).
+extern "system" fn get_device_data(this: u64, size: u32, records: u64, in_out: u64, flags: u32) -> u32 {
+    let (o, _, id) = dev(this);
+    if in_out == 0 {
+        return E_POINTER;
+    }
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    let count = read_u32(in_out);
+    let record = if obj::kind(o).legacy() { RECORD_DX3 } else { RECORD };
+    let wanted = if records == 0 { 0 } else { u64::from(count.min(MAX_RECORDS)) * u64::from(RECORD) };
+    let Some(mut s) = Scratch::new(wanted) else { return E_OUTOFMEMORY };
+    let at = if records == 0 { 0 } else { s.addr() };
+    let r = call(&[sel::DATA, u64::from(id), u64::from(size), at, u64::from(count), u64::from(flags)]);
+    let hr = code(r);
+    if hr == S_OK || hr == S_FALSE {
+        let n = high(r.unwrap_or(0));
+        // A legacy device answers a record size other than 16 with S_OK
+        // and writes nothing (r3 `ld3-cb24-*`).
+        if records != 0 && size == record {
+            ptr::copy(records, at, u64::from(n.min(count)) * u64::from(size));
+        }
+        write_u32(in_out, n);
+    }
+    hr
+}
+
+/// `HRESULT SetDataFormat(LPCDIDATAFORMAT lpdf)`.
+extern "system" fn set_data_format(this: u64, format: u64) -> u32 {
+    let (_, _, id) = dev(this);
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    let r = call(&[sel::SET_FORMAT, u64::from(id), format]);
+    if r == Err(ERROR_NOACCESS) {
+        // The operation's reads, in its order: the header, the object
+        // array, each object's GUID.
+        base::touch(format, 32);
+        let count = u64::from(read_u32(format + 16));
+        let array = ptr::read_u64(format + 24);
+        base::touch(array, 24 * count);
+        for i in 0..count {
+            let g = ptr::read_u64(array + 24 * i);
+            if g != 0 {
+                base::touch(g, 16);
+            }
+        }
+        return E_POINTER;
+    }
+    code(r)
+}
+
+/// `HRESULT SetEventNotification(HANDLE hEvent)`.
+extern "system" fn set_event_notification(this: u64, event: u64) -> u32 {
+    let (_, _, id) = dev(this);
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    code(call(&[sel::NOTIFY, u64::from(id), event]))
+}
+
+/// `HRESULT SetCooperativeLevel(HWND hwnd, DWORD dwFlags)`.
+extern "system" fn set_cooperative_level(this: u64, hwnd: u64, flags: u32) -> u32 {
+    let (_, _, id) = dev(this);
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    code(call(&[sel::SET_COOP, u64::from(id), hwnd, u64::from(flags)]))
+}
+
+/// `HRESULT RunControlPanel(HWND, DWORD)`: no control panel (D461).
+extern "system" fn run_control_panel(_this: u64, _hwnd: u64, _flags: u32) -> u32 {
+    UNSUPPORTED
+}
+
+/// `HRESULT Initialize(HINSTANCE hinst, DWORD dwVersion, REFGUID rguid)`:
+/// the creation rules, then the GUID; again on an initialized device it
+/// becomes the GUID's device (D460).
+extern "system" fn initialize(this: u64, hinst: u64, version: u32, guid: u64) -> u32 {
+    let (o, _, id) = dev(this);
+    let legacy = obj::kind(o).legacy();
+    if !base::is_module(hinst) {
+        return E_INVALIDARG;
+    }
+    let v = if legacy { base::version_legacy(version) } else { base::version8(version) };
+    if v != S_OK {
+        return v;
+    }
+    if guid == 0 {
+        return E_POINTER;
+    }
+    let mut g = read_guid(guid);
+    let r = call(&[sel::CREATE, addr_of(&mut g), u64::from(legacy), u64::from(id)]);
+    let hr = code(r);
+    if hr == S_OK {
+        obj::set_state(o, high(r.unwrap_or(0)));
+        obj::set_version(o, version);
+    }
+    hr
+}
+
+// ------------------------------------------------------------ the answers that need no state (D461)
+
+/// `HRESULT CreateEffect(REFGUID, LPCDIEFFECT, LPDIRECTINPUTEFFECT *,
+/// LPUNKNOWN)`: no effects (D459 item 4); the output is NULL.
+extern "system" fn create_effect(_this: u64, _guid: u64, _effect: u64, out: u64, _outer: u64) -> u32 {
+    if out == 0 {
+        return E_POINTER;
+    }
+    write_u64(out, 0);
+    E_NOTIMPL
+}
+
+/// `HRESULT EnumEffects(LPDIENUMEFFECTSCALLBACK, LPVOID, DWORD)`: S_OK
+/// with no callback.
+extern "system" fn enum_effects(_this: u64, callback: u64, _context: u64, _ty: u32) -> u32 {
+    if callback == 0 { E_INVALIDARG } else { S_OK }
+}
+
+/// `HRESULT GetEffectInfo(LPDIEFFECTINFO, REFGUID)`: DIERR_DEVICENOTREG.
+extern "system" fn get_effect_info(_this: u64, info: u64, guid: u64) -> u32 {
+    if info == 0 || guid == 0 { E_POINTER } else { DEVICENOTREG }
+}
+
+/// `HRESULT GetForceFeedbackState(LPDWORD)`: E_NOTIMPL, and the state
+/// written as 0 (digest 5).
+extern "system" fn get_force_feedback_state(_this: u64, out: u64) -> u32 {
+    if out == 0 {
+        return E_POINTER;
+    }
+    write_u32(out, 0);
+    E_NOTIMPL
+}
+
+/// `HRESULT SendForceFeedbackCommand(DWORD)`.
+extern "system" fn send_force_feedback_command(_this: u64, _flags: u32) -> u32 {
+    E_NOTIMPL
+}
+
+/// `HRESULT EnumCreatedEffectObjects(LPDIENUMCREATEDEFFECTOBJECTSCALLBACK,
+/// LPVOID, DWORD)`: none was created.
+extern "system" fn enum_created_effect_objects(_this: u64, callback: u64, _context: u64, flags: u32) -> u32 {
+    if callback == 0 || flags != 0 { E_INVALIDARG } else { S_OK }
+}
+
+/// `HRESULT Escape(LPDIEFFESCAPE)`.
+extern "system" fn escape(_this: u64, _escape: u64) -> u32 {
+    E_NOTIMPL
+}
+
+/// `HRESULT SendDeviceData(DWORD, LPCDIDEVICEOBJECTDATA, LPDWORD, DWORD)`:
+/// the operation's answer; E_NOTIMPL sets the count to 0 (digest 13.6).
+extern "system" fn send_device_data(this: u64, _size: u32, _records: u64, in_out: u64, _flags: u32) -> u32 {
+    let (_, _, id) = dev(this);
+    if in_out == 0 {
+        return E_POINTER;
+    }
+    if id == 0 {
+        return NOTINITIALIZED;
+    }
+    let hr = code(call(&[sel::SEND, u64::from(id)]));
+    if hr == E_NOTIMPL {
+        write_u32(in_out, 0);
+    }
+    hr
+}
+
+/// `HRESULT EnumEffectsInFile(LPCTSTR, ...)` and `WriteEffectToFile`: no
+/// effects (D459 item 4).
+extern "system" fn enum_effects_in_file(_this: u64, _name: u64, _callback: u64, _context: u64, _flags: u32) -> u32 {
+    UNSUPPORTED
+}
+
+extern "system" fn write_effect_to_file(_this: u64, _name: u64, _n: u32, _effects: u64, _flags: u32) -> u32 {
+    UNSUPPORTED
+}
+
+/// `HRESULT BuildActionMap(LPDIACTIONFORMAT, LPCTSTR, DWORD)` and
+/// SetActionMap: r2's E_INVALIDARG for a NULL format, else
+/// DIERR_UNSUPPORTED with the restriction line (D461).
+extern "system" fn build_action_map(_this: u64, format: u64, _user: u64, _flags: u32) -> u32 {
+    if format == 0 {
+        return E_INVALIDARG;
+    }
+    base::action_mapping_absent("BuildActionMap");
+    UNSUPPORTED
+}
+
+extern "system" fn set_action_map(_this: u64, format: u64, _user: u64, _flags: u32) -> u32 {
+    if format == 0 {
+        return E_INVALIDARG;
+    }
+    base::action_mapping_absent("SetActionMap");
+    UNSUPPORTED
+}
+
+/// `HRESULT GetImageInfo(LPDIDEVICEIMAGEINFOHEADER)`: r2's E_POINTER for
+/// NULL, else DIERR_UNSUPPORTED.
+extern "system" fn get_image_info(_this: u64, header: u64) -> u32 {
+    if header == 0 {
+        return E_POINTER;
+    }
+    base::action_mapping_absent("GetImageInfo");
+    UNSUPPORTED
+}
+
+/// IDirectInputDevice8's vtable; a legacy device's is its first 29 slots
+/// (IDirectInputDevice7's).
+pub fn methods() -> [u64; 32] {
+    [
+        f!(obj::query_interface),
+        f!(obj::add_ref_this),
+        f!(obj::release_this),
+        f!(get_capabilities),
+        f!(enum_objects),
+        f!(get_property),
+        f!(set_property),
+        f!(acquire),
+        f!(unacquire),
+        f!(get_device_state),
+        f!(get_device_data),
+        f!(set_data_format),
+        f!(set_event_notification),
+        f!(set_cooperative_level),
+        f!(get_object_info),
+        f!(get_device_info),
+        f!(run_control_panel),
+        f!(initialize),
+        // IDirectInputDevice2.
+        f!(create_effect),
+        f!(enum_effects),
+        f!(get_effect_info),
+        f!(get_force_feedback_state),
+        f!(send_force_feedback_command),
+        f!(enum_created_effect_objects),
+        f!(escape),
+        f!(poll),
+        f!(send_device_data),
+        // IDirectInputDevice7.
+        f!(enum_effects_in_file),
+        f!(write_effect_to_file),
+        // IDirectInputDevice8.
+        f!(build_action_map),
+        f!(set_action_map),
+        f!(get_image_info),
+    ]
+}

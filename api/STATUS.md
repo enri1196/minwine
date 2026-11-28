@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 463 | 100 | 250 | 2 | 856 | 0 | 27.7% |
-| api-ms-win-crt-* | 2383 | 186 | 126 | 452 | 1 | 1618 | 0 | 7.8% |
-| kernel32.dll | 1669 | 472 | 115 | 131 | 2 | 949 | 0 | 28.3% |
-| ntdll.dll | 2522 | 392 | 28 | 199 | 0 | 1903 | 0 | 15.5% |
-| ucrtbase.dll | 2387 | 186 | 126 | 452 | 1 | 1622 | 0 | 7.8% |
+| api-ms-win-core-* | 1671 | 463 | 101 | 253 | 2 | 852 | 0 | 27.7% |
+| api-ms-win-crt-* | 2383 | 192 | 126 | 453 | 1 | 1611 | 0 | 8.1% |
+| kernel32.dll | 1669 | 472 | 115 | 134 | 2 | 946 | 0 | 28.3% |
+| ntdll.dll | 2522 | 392 | 28 | 201 | 0 | 1901 | 0 | 15.5% |
+| ucrtbase.dll | 2387 | 192 | 126 | 453 | 1 | 1615 | 0 | 8.0% |
 | vcruntime140.dll | 71 | 12 | 1 | 4 | 0 | 54 | 0 | 16.9% |
-| **total** | 10703 | 1711 | 496 | 1488 | 6 | 7002 | 0 | 16.0% |
+| **total** | 10703 | 1723 | 497 | 1498 | 6 | 6979 | 0 | 16.1% |
 
 ### Core tier by target milestone
 
@@ -29,11 +29,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M6 | 396 | 376 | 0 | 20 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
-| M9 | 298 | 4 | 0 | 8 | 0 | 286 |
+| M9 | 304 | 4 | 0 | 14 | 0 | 286 |
 | M10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | M11 | 22 | 0 | 0 | 0 | 0 | 22 |
-| later | 6185 | 93 | 0 | 329 | 0 | 5763 |
-| wontfix | 949 | 4 | 8 | 6 | 0 | 931 |
+| later | 6183 | 105 | 1 | 333 | 0 | 5744 |
+| wontfix | 945 | 4 | 8 | 6 | 0 | 927 |
 
 ## Later tier
 
@@ -42,7 +42,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | advapi32.dll | 879 | 0 | 2 | 78 | 0 | 799 | 0 | 0.0% |
 | api-ms-win-appmodel-* | 62 | 0 | 0 | 0 | 0 | 62 | 0 | 0.0% |
 | api-ms-win-devices-* | 77 | 0 | 0 | 0 | 0 | 77 | 0 | 0.0% |
-| api-ms-win-downlevel-* | 595 | 38 | 2 | 90 | 0 | 465 | 0 | 6.4% |
+| api-ms-win-downlevel-* | 595 | 39 | 3 | 90 | 0 | 463 | 0 | 6.6% |
 | api-ms-win-eventing-* | 64 | 0 | 0 | 0 | 0 | 64 | 0 | 0.0% |
 | api-ms-win-eventlog-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | api-ms-win-gaming-* | 30 | 0 | 0 | 0 | 0 | 30 | 0 | 0.0% |
@@ -55,43 +55,47 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-ro-* | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0.0% |
 | api-ms-win-security-* | 223 | 0 | 2 | 1 | 0 | 220 | 0 | 0.0% |
 | api-ms-win-service-* | 45 | 0 | 0 | 0 | 0 | 45 | 0 | 0.0% |
-| api-ms-win-shcore-* | 71 | 0 | 0 | 5 | 0 | 66 | 0 | 0.0% |
+| api-ms-win-shcore-* | 71 | 1 | 0 | 5 | 0 | 65 | 0 | 1.4% |
 | api-ms-win-shell-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | bcrypt.dll | 64 | 0 | 0 | 0 | 0 | 64 | 0 | 0.0% |
-| comctl32.dll | 148 | 0 | 17 | 4 | 0 | 127 | 0 | 0.0% |
-| dinput8.dll | 6 | 0 | 0 | 0 | 0 | 6 | 0 | 0.0% |
-| gdi32.dll | 971 | 7 | 0 | 32 | 0 | 932 | 0 | 0.7% |
+| comctl32.dll | 148 | 6 | 16 | 8 | 0 | 118 | 0 | 4.1% |
+| dbghelp.dll | 231 | 3 | 0 | 0 | 0 | 228 | 0 | 1.3% |
+| dinput.dll | 7 | 5 | 0 | 0 | 0 | 2 | 0 | 71.4% |
+| dinput8.dll | 6 | 3 | 0 | 0 | 0 | 3 | 0 | 50.0% |
+| dwmapi.dll | 41 | 1 | 0 | 2 | 0 | 38 | 0 | 2.4% |
+| gdi32.dll | 971 | 7 | 0 | 89 | 0 | 875 | 0 | 0.7% |
 | imm32.dll | 137 | 19 | 8 | 12 | 0 | 98 | 0 | 13.9% |
 | mmdevapi.dll | 31 | 0 | 0 | 0 | 0 | 31 | 0 | 0.0% |
 | msvcrt.dll | 1255 | 114 | 7 | 44 | 0 | 1090 | 0 | 9.1% |
-| ole32.dll | 530 | 0 | 0 | 55 | 0 | 475 | 0 | 0.0% |
+| ole32.dll | 530 | 0 | 1 | 55 | 0 | 474 | 0 | 0.0% |
 | oleaut32.dll | 412 | 0 | 0 | 32 | 0 | 380 | 0 | 0.0% |
-| shcore.dll | 97 | 0 | 0 | 5 | 0 | 92 | 0 | 0.0% |
-| shell32.dll | 386 | 3 | 0 | 14 | 0 | 369 | 0 | 0.8% |
+| shcore.dll | 97 | 1 | 0 | 5 | 0 | 91 | 0 | 1.0% |
+| shell32.dll | 386 | 6 | 1 | 15 | 0 | 364 | 0 | 1.6% |
 | shlwapi.dll | 457 | 38 | 0 | 4 | 0 | 415 | 0 | 8.3% |
-| user32.dll | 981 | 94 | 85 | 218 | 0 | 584 | 0 | 9.6% |
+| user32.dll | 981 | 108 | 85 | 234 | 0 | 554 | 0 | 11.0% |
+| uxtheme.dll | 81 | 14 | 0 | 2 | 0 | 65 | 0 | 17.3% |
 | version.dll | 19 | 0 | 0 | 0 | 0 | 19 | 0 | 0.0% |
 | winmm.dll | 209 | 0 | 0 | 0 | 0 | 209 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
 | xaudio2_9.dll | 10 | 0 | 0 | 0 | 0 | 10 | 0 | 0.0% |
-| xinput1_4.dll | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0.0% |
-| **total** | 8039 | 313 | 123 | 602 | 0 | 7001 | 0 | 3.9% |
+| xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
+| **total** | 8399 | 372 | 125 | 684 | 0 | 7218 | 0 | 4.4% |
 
 ### Later tier by target milestone
 
 | target | planned | tested | implemented | partial | stub | missing |
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
-| M9 | 244 | 20 | 0 | 160 | 0 | 64 |
-| later | 7630 | 179 | 116 | 398 | 0 | 6937 |
+| M9 | 314 | 32 | 1 | 217 | 0 | 64 |
+| later | 7920 | 226 | 117 | 423 | 0 | 7154 |
 
 ## Out of scope
 
-845 DLLs / API set families with 80144 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
+841 DLLs / API set families with 79784 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 
-128 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
+129 of 473 NT syscalls of the target build (10.0.19045) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -240,6 +244,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 146 | NtQueueApcThreadEx | Local | 6 |
 | 147 | NtAlertResumeThread | Broker | 2 |
 | 148 | NtCancelSynchronousIoFile | Broker | 3 |
-| 149 | NtOpenProcessToken | Broker | 3 |
-| 150 | NtOpenProcessTokenEx | Broker | 4 |
-| 151 | NtQueryInformationToken | Broker | 5 |
+| 149 | NtQuerySection | Broker | 5 |
+| 150 | NtOpenProcessToken | Broker | 3 |
+| 151 | NtOpenProcessTokenEx | Broker | 4 |
+| 152 | NtQueryInformationToken | Broker | 5 |

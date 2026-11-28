@@ -48,6 +48,52 @@ name = "crt"
 version = "0.0.0"
 
 [[package]]
+name = "dbghelp"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
+name = "dinput"
+version = "0.0.0"
+dependencies = [
+ "dinput-core",
+ "guest-build",
+ "guest-common",
+]
+
+[[package]]
+name = "dinput-core"
+version = "0.0.0"
+dependencies = [
+ "com",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
+name = "dinput8"
+version = "0.0.0"
+dependencies = [
+ "dinput-core",
+ "guest-build",
+ "guest-common",
+]
+
+[[package]]
+name = "dwmapi"
+version = "0.0.0"
+dependencies = [
+ "controls",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "gdi32"
 version = "0.0.0"
 dependencies = [
@@ -179,6 +225,7 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+ "shell",
 ]
 
 [[package]]
@@ -228,6 +275,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "uxtheme"
+version = "0.0.0"
+dependencies = [
+ "controls",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "vcruntime140"
 version = "0.0.0"
 dependencies = [
@@ -242,6 +299,15 @@ name = "vcruntime140_1"
 version = "0.0.0"
 dependencies = [
  "crt",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
+name = "xinput1_4"
+version = "0.0.0"
+dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",

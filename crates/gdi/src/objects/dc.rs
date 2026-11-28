@@ -1,0 +1,504 @@
+//! A DC's state, mapping and clipping, regions, palettes, colour tables,
+//! single pixels, SetDIBits and the display DC (D438).
+
+use super::*;
+
+/// [`Gdi::dc_state`]'s values.
+pub mod state {
+    /// SetROP2: R2_BLACK (1) to R2_WHITE (16).
+    pub const ROP2: u32 = 0;
+    /// SetStretchBltMode: BLACKONWHITE (1) to HALFTONE (4).
+    pub const STRETCH_MODE: u32 = 1;
+    /// SetPolyFillMode: ALTERNATE (1) or WINDING (2).
+    pub const POLY_FILL: u32 = 2;
+    /// SetGraphicsMode: GM_COMPATIBLE (1) or GM_ADVANCED (2).
+    pub const GRAPHICS_MODE: u32 = 3;
+    /// SetLayout.
+    pub const LAYOUT: u32 = 4;
+    /// SetDCBrushColor.
+    pub const DC_BRUSH_COLOR: u32 = 5;
+    /// The DC pen colour (DC_PEN draws with it).
+    pub const DC_PEN_COLOR: u32 = 6;
+    /// SetMapMode.
+    pub const MAP_MODE: u32 = 7;
+}
+
+/// [`Gdi::dc_point`]'s points.
+pub mod point {
+    pub const VIEWPORT_ORG: u32 = 0;
+    pub const WINDOW_ORG: u32 = 1;
+    pub const OFFSET_WINDOW_ORG: u32 = 2;
+    pub const BRUSH_ORG: u32 = 3;
+    pub const MOVE_TO: u32 = 4;
+}
+
+/// CombineRgn's and ExtSelectClipRgn's modes.
+pub const RGN_AND: i32 = 1;
+pub const RGN_OR: i32 = 2;
+pub const RGN_XOR: i32 = 3;
+pub const RGN_DIFF: i32 = 4;
+pub const RGN_COPY: i32 = 5;
+
+/// LAYOUT_RTL.
+pub const LAYOUT_RTL: u32 = 1;
+
+fn combine(a: &Region, b: &Region, mode: i32) -> Option<Region> {
+    Some(match mode {
+        RGN_AND => a.intersect(b),
+        RGN_OR => a.union(b),
+        RGN_XOR => a.xor(b),
+        RGN_DIFF => a.subtract(b),
+        RGN_COPY => a.clone(),
+        _ => return None,
+    })
+}
+
+impl Gdi {
+    /// Get (`set` None) or set one value of the DC's state; the value is
+    /// the previous one. An unknown mode is ERROR_INVALID_PARAMETER; going
+    /// back to GM_COMPATIBLE with a world transform other than the identity
+    /// fails without an error code (Learn, SetGraphicsMode).
+    pub fn dc_state(&mut self, hdc: Handle, which: u32, set: Option<u32>, d: Display) -> Result<u32, Failed> {
+        let dc = self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?;
+        let range = |lo: u32, hi: u32| set.is_none_or(|v| (lo..=hi).contains(&v));
+        let slot: &mut i32 = match which {
+            state::ROP2 if range(1, 16) => &mut dc.rop2,
+            state::STRETCH_MODE if range(1, 4) => &mut dc.stretch_mode,
+            state::POLY_FILL if range(1, 2) => &mut dc.poly_fill,
+            state::GRAPHICS_MODE if !range(1, 2) => return Err(0),
+            state::GRAPHICS_MODE => {
+                if set == Some(1) && dc.map.world != xform::Matrix::IDENTITY {
+                    return Err(0);
+                }
+                &mut dc.graphics_mode
+            }
+            state::LAYOUT => {
+                let old = dc.layout;
+                if let Some(v) = set {
+                    dc.layout = v;
+                }
+                return Ok(old);
+            }
+            state::DC_BRUSH_COLOR | state::DC_PEN_COLOR => {
+                let c = if which == state::DC_BRUSH_COLOR { &mut dc.dc_brush_color } else { &mut dc.dc_pen_color };
+                let old = *c;
+                if let Some(v) = set {
+                    *c = v;
+                }
+                return Ok(old);
+            }
+            state::MAP_MODE => {
+                let old = dc.map.mode as u32;
+                if let Some(v) = set {
+                    let mm = |px: i32| (px * 254 + 480) / 960;
+                    let dev = xform::DeviceSize { px: (d.width, d.height), mm: (mm(d.width), mm(d.height)) };
+                    if !dc.map.set_mode(v as i32, dev) {
+                        return Err(0);
+                    }
+                }
+                return Ok(old);
+            }
+            _ => return Err(err::INVALID_PARAMETER),
+        };
+        let old = *slot as u32;
+        if let Some(v) = set {
+            *slot = v as i32;
+        }
+        Ok(old)
+    }
+
+    /// Set one of the DC's points (SetViewportOrgEx, SetWindowOrgEx,
+    /// OffsetWindowOrgEx, SetBrushOrgEx, MoveToEx); the previous one.
+    pub fn dc_point(&mut self, hdc: Handle, which: u32, x: i32, y: i32) -> Result<(i32, i32), Failed> {
+        let dc = self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?;
+        let slot = match which {
+            point::VIEWPORT_ORG => &mut dc.map.viewport_org,
+            point::WINDOW_ORG | point::OFFSET_WINDOW_ORG => &mut dc.map.window_org,
+            point::BRUSH_ORG => &mut dc.brush_org,
+            point::MOVE_TO => &mut dc.cur,
+            _ => return Err(err::INVALID_PARAMETER),
+        };
+        let old = *slot;
+        *slot =
+            if which == point::OFFSET_WINDOW_ORG { (old.0.saturating_add(x), old.1.saturating_add(y)) } else { (x, y) };
+        Ok(old)
+    }
+
+    /// SetWorldTransform: only in GM_ADVANCED, and only an invertible
+    /// transform (Learn); both refusals set no error code (D438).
+    pub fn set_world(&mut self, hdc: Handle, m: xform::Matrix) -> Result<(), Failed> {
+        let dc = self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?;
+        if dc.graphics_mode != xform::GM_ADVANCED || m.invert().is_none() {
+            return Err(0);
+        }
+        dc.map.world = m;
+        Ok(())
+    }
+
+    /// DPtoLP: each device point to logical; a mapping that cannot be
+    /// inverted fails.
+    pub fn dp_to_lp(&self, hdc: Handle, pts: &[(i32, i32)]) -> Result<Vec<(i32, i32)>, Failed> {
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        pts.iter().map(|&(x, y)| dc.map.to_logical(x, y).ok_or(0u32)).collect()
+    }
+
+    /// The logical point `(x, y)` of `hdc` on its device.
+    pub fn to_device(&self, hdc: Handle, x: i32, y: i32) -> Result<(i32, i32), Failed> {
+        Ok(self.dc(hdc).ok_or(err::INVALID_HANDLE)?.map.to_device(x, y))
+    }
+
+    /// A logical rectangle of `hdc` on its device, normalized (ExtTextOut's
+    /// rectangle, D438).
+    pub fn rect_to_device(&self, hdc: Handle, r: Rect) -> Result<Rect, Failed> {
+        Ok(Self::device_rect(self.dc(hdc).ok_or(err::INVALID_HANDLE)?, r))
+    }
+
+    // ------------------------------------------------------------ SaveDC, RestoreDC
+
+    /// SaveDC: the new number of saved states.
+    pub fn save_dc(&mut self, hdc: Handle) -> Result<u32, Failed> {
+        let dc = self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?;
+        let mut copy = dc.clone();
+        copy.saved = Vec::new();
+        dc.saved.push(copy);
+        Ok(dc.saved.len() as u32)
+    }
+
+    /// RestoreDC: `level` > 0 is the state SaveDC numbered so, < 0 counts
+    /// back from the last; that state comes back and it and the ones after
+    /// are dropped. Another level fails without an error code. The bitmap
+    /// of a memory DC is selected back when it still can be.
+    pub fn restore_dc(&mut self, hdc: Handle, level: i32) -> Result<Free, Failed> {
+        let dc = self.dc_mut(hdc).ok_or(err::INVALID_HANDLE)?;
+        let n = dc.saved.len() as i64;
+        let i = if level < 0 { n + i64::from(level) } else { i64::from(level) - 1 };
+        if level == 0 || i < 0 || i >= n {
+            return Err(0);
+        }
+        let mut s = dc.saved[i as usize].clone();
+        dc.saved.truncate(i as usize);
+        s.saved = std::mem::take(&mut dc.saved);
+        s.kind = dc.kind.clone();
+        s.tid = dc.tid;
+        let (want, have) = (s.bitmap, dc.bitmap);
+        s.bitmap = have;
+        *dc = s;
+        if want != have && self.bitmap(want).is_some() {
+            return Ok(self.select(hdc, want).map(|(_, f)| f).unwrap_or(None));
+        }
+        Ok(None)
+    }
+
+    // ------------------------------------------------------------ regions and clipping
+
+    /// CombineRgn: the region type of the result; ERROR (0), with no error
+    /// code, for a mode or a region that is not one (RGN_COPY reads no
+    /// second region; what Wine 11.22 answers, gdi_draw).
+    pub fn combine_rgn(&mut self, dst: Handle, a: Handle, b: Handle, mode: i32) -> Result<i32, Failed> {
+        if !(RGN_AND..=RGN_COPY).contains(&mode) {
+            return Err(0);
+        }
+        self.region(dst).ok_or(0u32)?;
+        let ra = self.region(a).ok_or(0u32)?.clone();
+        let rb = if mode == RGN_COPY { Region::new() } else { self.region(b).ok_or(0u32)?.clone() };
+        let r = combine(&ra, &rb, mode).expect("mode checked");
+        let kind = r.kind();
+        self.set_region(dst, r);
+        Ok(kind)
+    }
+
+    /// CreateRoundRectRgn: the rounded rectangle RoundRect fills, one pixel
+    /// short on the right and bottom (Wine 11.22's regions; D438).
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_round_rgn(&mut self, l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> Result<Handle, Failed> {
+        let rc = Rect::new(l, t, r, b).normalized();
+        let mut rows = crate::raster::Rows::new();
+        let limit = Rect::new(rc.left, rc.top, rc.right - 1, rc.bottom - 1);
+        crate::raster::rounded(
+            f64::from(rc.left),
+            f64::from(rc.top),
+            f64::from(rc.right - 2),
+            f64::from(rc.bottom - 2),
+            f64::from(w.unsigned_abs()) / 2.0,
+            f64::from(h.unsigned_abs()) / 2.0,
+            0.5,
+            limit,
+            &mut rows,
+        );
+        self.add(Object::Region(crate::raster::region(&rows)))
+    }
+
+    /// The whole device area a DC's clip combines with when it has no clip
+    /// region: a memory DC's bitmap, else unbounded (the window's visible
+    /// region bounds it when drawing).
+    fn whole(&self, dc: &Dc) -> Region {
+        Region::from_rect(self.dc_bounds(dc))
+    }
+
+    /// The type of `dc`'s clip as drawing sees it.
+    fn clip_kind(&self, dc: &Dc) -> i32 {
+        Self::clip_region(dc, self.dc_bounds(dc)).kind()
+    }
+
+    /// ExtSelectClipRgn (SelectClipRgn is RGN_COPY): the region is copied
+    /// (device units); NULL with RGN_COPY removes the clip. The value is
+    /// the new clip's type; ERROR (0) with no error code for another mode
+    /// with NULL, an unknown mode or a handle that is not a region (Wine
+    /// 11.22, gdi_draw).
+    pub fn select_clip(&mut self, hdc: Handle, hrgn: Handle, mode: i32) -> Result<i32, Failed> {
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        if !(RGN_AND..=RGN_COPY).contains(&mode) {
+            return Err(0);
+        }
+        if hrgn == 0 {
+            if mode != RGN_COPY {
+                return Err(0);
+            }
+            self.dc_mut(hdc).expect("dc").clip = None;
+            return Ok(self.clip_kind(self.dc(hdc).expect("dc")));
+        }
+        let r = self.region(hrgn).ok_or(0u32)?.clone();
+        let current = dc.clip.clone().unwrap_or_else(|| self.whole(&dc));
+        let new = if mode == RGN_COPY { r } else { combine(&current, &r, mode).expect("mode checked") };
+        self.dc_mut(hdc).expect("dc").clip = Some(new);
+        Ok(self.clip_kind(self.dc(hdc).expect("dc")))
+    }
+
+    /// IntersectClipRect and ExcludeClipRect (logical units): the new
+    /// clip's type.
+    pub fn clip_rect(&mut self, hdc: Handle, r: Rect, exclude: bool) -> Result<i32, Failed> {
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        let area = self.device_area(&dc, r.normalized());
+        let current = dc.clip.clone().unwrap_or_else(|| self.whole(&dc));
+        let new = if exclude { current.subtract(&area) } else { current.intersect(&area) };
+        self.dc_mut(hdc).expect("dc").clip = Some(new);
+        Ok(self.clip_kind(self.dc(hdc).expect("dc")))
+    }
+
+    /// The surface a DC draws on, in its coordinates: a memory DC's bitmap,
+    /// a window's frame from the DC's origin, the screen.
+    fn surface_bounds(&self, dc: &Dc, frames: &dyn Frames, screen: Rect) -> Rect {
+        match &dc.kind {
+            DcKind::Memory => self.dc_bounds(dc),
+            DcKind::Screen => screen,
+            DcKind::Window(w) => {
+                let target = if w.root != 0 { w.root } else { w.hwnd };
+                let mut b = None;
+                frames.frame(target, &mut |s: &mut Surface| {
+                    b = Some(s.layout.bounds().offset(-w.origin.0, -w.origin.1));
+                    Ok(Rect::default())
+                });
+                b.unwrap_or_else(|| self.dc_bounds(dc))
+            }
+        }
+    }
+
+    /// The area drawing on `hdc` reaches, in device units.
+    pub(crate) fn visible(&self, dc: &Dc, frames: &dyn Frames, screen: Rect) -> Region {
+        Self::clip_region(dc, self.surface_bounds(dc, frames, screen))
+    }
+
+    /// GetClipBox: the type of the drawable area and its bounds in logical
+    /// units.
+    pub fn clip_box(&self, hdc: Handle, frames: &dyn Frames, screen: Rect) -> Result<(i32, Rect), Failed> {
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        let v = self.visible(dc, frames, screen);
+        let b = v.bounds();
+        let lp = |x, y| dc.map.to_logical(x, y).unwrap_or((x, y));
+        let (a, c) = (lp(b.left, b.top), lp(b.right, b.bottom));
+        let r = if v.is_empty() { Rect::default() } else { Rect::new(a.0, a.1, c.0, c.1).normalized() };
+        Ok((v.kind(), r))
+    }
+
+    /// GetClipRgn: 1 with the clip region copied into `hrgn` (device
+    /// units), 0 without one; a region handle that is not one fails.
+    pub fn get_clip(&mut self, hdc: Handle, hrgn: Handle) -> Result<i32, Failed> {
+        let clip = self.dc(hdc).ok_or(0u32)?.clip.clone();
+        self.region(hrgn).ok_or(0u32)?;
+        match clip {
+            Some(c) => {
+                self.set_region(hrgn, c);
+                Ok(1)
+            }
+            None => Ok(0),
+        }
+    }
+
+    /// RectVisible: whether any of the logical rectangle can be drawn.
+    pub fn rect_visible(&self, hdc: Handle, r: Rect, frames: &dyn Frames, screen: Rect) -> Result<bool, Failed> {
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        let area = self.device_area(dc, r.normalized());
+        Ok(!self.visible(dc, frames, screen).intersect(&area).is_empty())
+    }
+
+    // ------------------------------------------------------------ palettes
+
+    /// CreatePalette: LOGPALETTE's entries, any number (palVersion is not
+    /// checked; Wine 11.22 the same).
+    pub fn create_palette(&mut self, entries: Vec<[u8; 4]>) -> Result<Handle, Failed> {
+        self.add(Object::Palette(entries))
+    }
+
+    /// SelectPalette: the previous palette; DIB_PAL_COLORS and
+    /// PALETTEINDEX colours of the DC go through the new one.
+    pub fn select_palette(&mut self, hdc: Handle, hpal: Handle) -> Result<Handle, Failed> {
+        self.dc(hdc).ok_or(0u32)?;
+        if !matches!(self.obj(hpal), Some(Object::Palette(_))) {
+            return Err(0);
+        }
+        Ok(std::mem::replace(&mut self.dc_mut(hdc).expect("dc").palette, hpal))
+    }
+
+    /// RealizePalette on a device without a system palette (RASTERCAPS
+    /// lacks RC_PALETTE): no system palette entry changes, so 0 (D438).
+    pub fn realize_palette(&self, hdc: Handle) -> Result<u32, Failed> {
+        self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        Ok(0)
+    }
+
+    // ------------------------------------------------------------ colour tables
+
+    /// GetDIBColorTable (`set` None) and SetDIBColorTable: entries `start
+    /// ..` of the colour table of the DIB section selected in `hdc` (1, 4
+    /// or 8 bpp), as RGBQUADs; the value is how many. Anything else is 0.
+    pub fn color_table(
+        &mut self,
+        hdc: Handle,
+        start: u32,
+        count: u32,
+        set: Option<&[u32]>,
+    ) -> Result<Vec<u32>, Failed> {
+        let dc = self.dc(hdc).ok_or(err::INVALID_HANDLE)?;
+        let hbm = dc.bitmap;
+        let Some(b) = self.bitmap_mut(hbm).filter(|b| b.section.is_some()) else { return Err(0) };
+        let Pixel::Indexed { table, .. } = &mut b.pixel else { return Err(0) };
+        let len = table.len() as u32;
+        if start >= len {
+            return Err(0);
+        }
+        let n = count.min(len - start) as usize;
+        let s = start as usize;
+        if let Some(v) = set {
+            let n = n.min(v.len());
+            for (d, q) in table[s..s + n].iter_mut().zip(v) {
+                *d = q & 0xFFFFFF;
+            }
+            return Ok(v[..n].to_vec());
+        }
+        Ok(table[s..s + n].to_vec())
+    }
+
+    // ------------------------------------------------------------ pixels
+
+    /// GetPixel (`set` None) and SetPixel: the pixel's colour as a COLORREF
+    /// (for SetPixel the colour it took). A pixel outside the drawable
+    /// area fails (CLR_INVALID and -1, Learn).
+    pub fn pixel(
+        &mut self,
+        hdc: Handle,
+        mem: &dyn GuestMemory,
+        frames: &dyn Frames,
+        x: i32,
+        y: i32,
+        set: Option<u32>,
+    ) -> Result<u32, Failed> {
+        let dc = self.live_dc(hdc).ok_or(err::INVALID_HANDLE)?.clone();
+        let (dx, dy) = dc.map.to_device(x, y);
+        let rgb = set.map(|c| self.rgb_in(&dc, c));
+        let mut out = None;
+        self.on_surface(hdc, mem, frames, &mut |s, clip, (ox, oy)| {
+            let (px, py) = (dx.saturating_add(ox), dy.saturating_add(oy));
+            if !clip.iter().any(|c| c.contains(px, py)) || !s.layout.bounds().contains(px, py) {
+                return Ok(Rect::default());
+            }
+            let bpp = s.pixel.bpp();
+            let raw = match rgb {
+                Some(c) => {
+                    let raw = s.pixel.encode(c);
+                    crate::format::write_row(s.bits, &s.layout, bpp, py as u32, px as u32, &[raw])?;
+                    raw
+                }
+                None => crate::format::read_row(s.bits, &s.layout, bpp, py as u32, px as u32, px as u32 + 1)?[0],
+            };
+            out = Some(colorref_rgb(s.pixel.decode(raw)));
+            Ok(if rgb.is_some() { Rect::new(px, py, px + 1, py + 1) } else { Rect::default() })
+        })?;
+        out.ok_or(0)
+    }
+
+    // ------------------------------------------------------------ SetDIBits
+
+    /// SetDIBits: scans `start..start + lines` of the DIB into bitmap
+    /// `hbm`, as SetDIBitsToDevice draws them at the bitmap's origin (rows
+    /// from the top, as GetDIBits reads them); the value is the scans set.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_bitmap_dibits(
+        &mut self,
+        mem: &dyn GuestMemory,
+        hdc: Handle,
+        hbm: Handle,
+        start: u32,
+        lines: u32,
+        bits: u64,
+        info: u64,
+        usage: u32,
+    ) -> Result<u32, Failed> {
+        self.bitmap(hbm).ok_or(0u32)?;
+        if bits == 0 {
+            return Err(0);
+        }
+        let palette = self.dc_palette(hdc).unwrap_or_else(|| DEFAULT_PALETTE.to_vec());
+        let info = Info::read(mem, info).map_err(|_| 0u32)?;
+        let (layout, pixel) = dib::transfer(&info, usage, &palette).ok_or(0u32)?;
+        let (w, h) = (layout.width as i32, layout.height as i32);
+        let Some((plan, part, n)) = dib_scans(layout, (0, 0, w, h), (0, 0), start, lines) else { return Ok(0) };
+        let g = GuestBits { mem, base: bits, len: part.size() };
+        let b = self.bitmap(hbm).expect("checked");
+        let dst = b.pixel.clone();
+        let Ok(gathered) = blit::gather(&plan, &Source { layout: part, pixel: &pixel, bits: &g }, &dst, plan.dest)
+        else {
+            // Unreadable bits change nothing and still count (as
+            // SetDIBitsToDevice, run r3 noaccess-setdibits).
+            return Ok(n);
+        };
+        let b = self.bitmap_mut(hbm).expect("checked");
+        let (bl, area) = (b.layout, plan.dest);
+        let clip = [bl.bounds()];
+        let _ = match &mut b.store {
+            Store::Owned(v) => blit::apply(
+                &mut Surface { layout: bl, pixel: &dst, bits: v },
+                area,
+                &clip,
+                0xCC,
+                &Brush::Null,
+                Some(&gathered),
+            ),
+            Store::Guest { base, len } => {
+                let mut gb = GuestBits { mem, base: *base, len: *len };
+                blit::apply(
+                    &mut Surface { layout: bl, pixel: &dst, bits: &mut gb },
+                    area,
+                    &clip,
+                    0xCC,
+                    &Brush::Null,
+                    Some(&gathered),
+                )
+            }
+        };
+        Ok(n)
+    }
+
+    // ------------------------------------------------------------ the display DC
+
+    /// CreateDCW for the display: a DC of the screen, as GetDC(NULL)'s but
+    /// deleted with DeleteDC (the runtime checks the names).
+    pub fn create_display_dc(&mut self, tid: u32) -> Result<Handle, Failed> {
+        let dc = self.new_dc(DcKind::Screen, tid);
+        self.add(Object::Dc(Box::new(dc)))
+    }
+
+    /// Whether `hdc` is a DC of the display (a screen or window DC).
+    pub fn is_display_dc(&self, hdc: Handle) -> bool {
+        self.dc(hdc).is_some_and(|d| d.kind != DcKind::Memory)
+    }
+}

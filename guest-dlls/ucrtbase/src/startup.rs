@@ -359,6 +359,20 @@ pub extern "C" fn __p___wargv() -> u64 {
     addr(&WARGV)
 }
 
+/// `_acmdln`: the narrow command line, kernelbase's `GetCommandLineA`
+/// buffer, set at the first `__p__acmdln` (UCRT sets it at startup; the
+/// value is the same, and a program's own store into it is kept).
+static ACMDLN: AtomicU64 = AtomicU64::new(0);
+
+/// `char **__p__acmdln(void)` (D435)
+#[unsafe(no_mangle)]
+pub extern "C" fn __p__acmdln() -> u64 {
+    if ACMDLN.load(Ordering::Acquire) == 0 {
+        let _ = ACMDLN.compare_exchange(0, GetCommandLineA(), Ordering::AcqRel, Ordering::Acquire);
+    }
+    addr(&ACMDLN)
+}
+
 // ----------------------------------------------------------- environment
 
 /// The OS environment block's strings, without the `=C:`-style entries,

@@ -300,6 +300,48 @@ fn seeds_add_what_is_missing_and_never_overwrite() {
     assert!(seed::sid_bytes("S-1-5").is_none() && seed::sid_bytes("X-1-5-18").is_none());
 }
 
+/// Level 4 (D460): a store at an older level gains DirectInput's class
+/// registrations when it is next opened, in r2's shape, and a value a
+/// program already set there is kept.
+#[test]
+fn an_older_store_gains_the_directinput_classes_without_overwriting() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let path = |p: &str| -> Vec<Vec<u16>> { p.split('\\').map(u).collect() };
+    let find = |t: &Tree, p: &str| {
+        let comps = path(p);
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        t.lookup(ROOT, &refs)
+    };
+    let (di8, di8_server, _, _) = seed::DIRECTINPUT_CLASSES[0];
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        txn.set_seed_level(3).unwrap();
+        let mut id = ROOT;
+        for c in path(di8) {
+            id = txn.create_key(id, &c, None, 0).unwrap().0;
+        }
+        txn.set_value(id, &u(""), REG_SZ, &seed::sz("a program's own")).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.seed_level(), seed::LEVEL);
+    let class = find(&t, di8).unwrap();
+    assert_eq!(t.key(class).unwrap().value(&u("")).unwrap().data, seed::sz("a program's own"));
+    let server = find(&t, di8_server).unwrap();
+    assert_eq!(t.key(class).unwrap().child(&u("InprocServer32")), Some(server), "opened case-insensitively");
+    for (class, server, name, dll) in seed::DIRECTINPUT_CLASSES.into_iter().skip(1) {
+        let c = t.key(find(&t, class).unwrap()).unwrap();
+        assert_eq!((c.value(&u("")).unwrap().ty, &c.value(&u("")).unwrap().data), (REG_SZ, &seed::sz(name)));
+        assert_eq!(c.values().len(), 1);
+        assert_eq!(c.subkey_count(), 1);
+        let s = t.key(find(&t, server).unwrap()).unwrap();
+        assert_eq!(s.name(), u("InProcServer32"), "spelled as Windows enumerates it");
+        assert_eq!(s.value(&u("")).unwrap().data, seed::sz(&format!(r"C:\Windows\System32\{dll}")));
+        assert_eq!(s.value(&u("ThreadingModel")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("Both"))));
+        assert_eq!(s.values().len(), 2);
+    }
+}
+
 #[test]
 fn every_value_type_and_unicode_name_round_trips_through_reopen_and_checkpoint() {
     let p = scratch("roundtrip");

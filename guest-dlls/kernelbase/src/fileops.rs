@@ -107,7 +107,9 @@ pub extern "system" fn SetFileAttributesA(name: u64, attributes: u32) -> u32 {
 }
 
 /// Open for delete and mark the file: POSIX semantics first, then the
-/// classic disposition, as Windows 10's `DeleteFileW` does.
+/// classic disposition, as Windows 10's `DeleteFileW` does. The POSIX
+/// delete asks for the image section check, so a mapped image still
+/// refuses it (`ERROR_ACCESS_DENIED`, D445).
 fn delete(name: u64, directory: bool) -> u32 {
     let kind = if directory { opt::FILE_DIRECTORY_FILE } else { opt::FILE_NON_DIRECTORY_FILE };
     let h = match base::open_dos(
@@ -118,7 +120,8 @@ fn delete(name: u64, directory: bool) -> u32 {
         Ok(h) => h,
         Err(s) => return bool_of(s),
     };
-    let mut flags = disposition_ex::DELETE | disposition_ex::POSIX_SEMANTICS;
+    let mut flags =
+        disposition_ex::DELETE | disposition_ex::POSIX_SEMANTICS | disposition_ex::FORCE_IMAGE_SECTION_CHECK;
     let mut s = file::set_info(h, ic::FILE_DISPOSITION_INFORMATION_EX, addr_of(&mut flags), 4);
     if s == NtStatus::NOT_IMPLEMENTED.to_raw() || s == NtStatus::INVALID_PARAMETER.to_raw() {
         let mut yes = 1u8;

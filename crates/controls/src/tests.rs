@@ -142,6 +142,18 @@ fn moves_and_words() {
 }
 
 #[test]
+fn a_word_drag_follows_r5() {
+    // r5 `t-ed-dbl-drag`: "beta " (6..11) double-clicked, then dragged into
+    // "gamma": 6..17; back before it: from its end to the word's start.
+    let t: Vec<u16> = "alpha beta gamma delta epsilon".encode_utf16().collect();
+    assert_eq!(word_at(&t, 8), (6, 11), "r5 ed-dbl-word 6,11");
+    assert_eq!(word_drag(&t, (6, 11), 13), (6, 17), "r5 ed-dbl-drag 6,17");
+    assert_eq!(word_drag(&t, (6, 11), 8), (6, 11), "inside the word");
+    assert_eq!(word_drag(&t, (6, 11), 2), (11, 0), "before it");
+    assert_eq!(word_drag(&t, (6, 11), 30), (6, 30), "past the end");
+}
+
+#[test]
 fn selection_follows_em_setsel() {
     let t = w("hello");
     let mut st = State::new();
@@ -293,6 +305,8 @@ fn state_words_round_trip() {
         word_break: 0x1_0000_2000,
         ime_status: 1,
         goal_x: 77,
+        word: (6, 11),
+        wheel: -80,
     };
     assert_eq!(State::from_words(&st.to_words()), st);
 }
@@ -353,6 +367,36 @@ mod scroll_bars {
         let p = parts(&b, 20, 17);
         assert_eq!((p.arrow, p.thumb.0 == p.thumb.1), (10, true));
         assert_eq!(hit(&p, 12), Some(1));
+    }
+
+    #[test]
+    fn wheel_fractions_scroll_lines_as_r5() {
+        // r5 ed-multi-wheel-40x3 and ls-wheel-40x3: three turns of -40 with
+        // three lines a notch scroll a line each.
+        let mut rest = 0;
+        assert_eq!(
+            [wheel_lines(&mut rest, -40, 3), wheel_lines(&mut rest, -40, 3), wheel_lines(&mut rest, -40, 3)],
+            [1, 1, 1]
+        );
+        assert_eq!(rest, 0);
+        assert_eq!(wheel_lines(&mut rest, 120, 3), -3, "a notch up");
+        assert_eq!(wheel_lines(&mut rest, -20, 3), 0, "half a line kept");
+        assert_eq!(rest, -60);
+        assert_eq!(wheel_lines(&mut rest, -20, 3), 1, "the rest adds up");
+        assert_eq!(wheel_lines(&mut rest, -20, 3), 0);
+        assert_eq!(wheel_lines(&mut rest, 30, 3), 0, "the other way drops the rest");
+        assert_eq!(rest, 90);
+        assert_eq!(wheel_lines(&mut rest, -120, 0), 0, "no lines a notch");
+        assert_eq!(rest, 0);
+    }
+
+    #[test]
+    fn a_thumb_far_beside_its_bar_goes_back() {
+        // r5 t-sb-ctl-thumb-away: 150 pixels beside a 17-pixel bar.
+        assert!(thumb_follows(0, 17) && thumb_follows(16, 17) && thumb_follows(40, 17));
+        assert!(thumb_follows(-40, 17) && thumb_follows(84, 17));
+        assert!(!thumb_follows(150 - 8, 17), "r5: back to 0");
+        assert!(!thumb_follows(-68, 17) && !thumb_follows(85, 17));
     }
 }
 
@@ -424,6 +468,17 @@ mod list_boxes {
         assert_eq!(key_target(1, 0x23, 5, 3), Some(4));
         assert_eq!(key_target(4, 0x28, 5, 3), Some(4));
         assert_eq!(key_target(0, 0x41, 5, 3), None);
+    }
+
+    #[test]
+    fn a_drag_held_outside_steps_as_r5() {
+        // r5 t-ls-drag-below-hold: 12 items, 6 shown; held below, one item
+        // past the view each step, up to a11 at the end.
+        assert_eq!(drag_step(0, 6, 12, true), Some(6));
+        assert_eq!(drag_step(6, 6, 12, true), Some(11));
+        assert_eq!(drag_step(3, 6, 12, false), Some(2));
+        assert_eq!(drag_step(0, 6, 12, false), Some(0));
+        assert_eq!(drag_step(0, 6, 0, true), None);
     }
 }
 
@@ -592,5 +647,520 @@ mod image_lists {
         assert!(!masked(0x00FF_0000, 0x00FF_0000));
         assert!(masked(0xFF00_00FF, 0x00FF_0000), "the alpha byte is ignored");
         assert_eq!((mono_stride(16), mono_stride(33), mono_stride(0)), (4, 8, 0));
+    }
+}
+
+mod icons {
+    use crate::icons::*;
+
+    fn im(w: u32, bits: u16, missing: bool) -> Image {
+        Image { w, h: w, bits, missing }
+    }
+
+    fn pick(set: &[Image], size: u32) -> Option<usize> {
+        scale_down_choice(set.len(), |i| set[i], size, size)
+    }
+
+    #[test]
+    fn the_smallest_larger_image_is_scaled_down() {
+        let set = [im(24, 32, false), im(48, 32, false), im(16, 32, false)];
+        // LoadImage's closest size would be 24 for 32; scaling down takes 48.
+        assert_eq!(pick(&set, 32), Some(1));
+        assert_eq!(pick(&set, 24), Some(0), "an exact size");
+        assert_eq!(pick(&set, 17), Some(0));
+        assert_eq!(pick(&set, 8), Some(2));
+        // Nothing larger: the largest.
+        assert_eq!(pick(&set, 64), Some(1));
+        // A size covers only when both sides do.
+        assert_eq!(scale_down_choice(set.len(), |i| set[i], 20, 40), Some(1));
+    }
+
+    #[test]
+    fn colour_depth_breaks_ties_and_missing_images_are_left_out() {
+        let set = [im(48, 4, false), im(48, 32, false), im(48, 8, false)];
+        assert_eq!(pick(&set, 32), Some(1));
+        // D441: a 256-pixel image (PNG in practice) covers 64; without it
+        // (missing), the largest left.
+        let set = [im(256, 32, false), im(48, 32, false), im(32, 32, false)];
+        assert_eq!(pick(&set, 64), Some(0));
+        let set = [im(256, 32, true), im(48, 32, false), im(32, 32, false)];
+        assert_eq!(pick(&set, 64), Some(1), "the 256 is missing: the largest left");
+        assert_eq!(pick(&[im(256, 32, true)], 16), None);
+        assert_eq!(pick(&[], 16), None);
+        assert_eq!((dir_size(0), dir_size(48)), (256, 48));
+    }
+}
+
+mod themes {
+    use crate::theme::*;
+
+    fn args(target: Option<Rect>, duration: u32) -> AnimationArgs {
+        AnimationArgs { target, format: 0, paint: None, animation: Some((ANIMATION_PARAMS_SIZE, duration)) }
+    }
+
+    const R: Rect = Rect { l: 0, t: 0, r: 30, b: 20 };
+
+    #[test]
+    fn the_animation_buffer_is_the_target_rectangle() {
+        let b = animation_buffer(&args(Some(R), 0)).unwrap();
+        assert_eq!((b.format, b.width, b.height, b.animated), (Format::Compatible, 30, 20, false));
+        let inner = Rect { l: 5, t: 6, r: 15, b: 16 };
+        let b = animation_buffer(&args(Some(inner), 200)).unwrap();
+        assert_eq!((b.width, b.height, b.target, b.animated), (10, 10, inner, true));
+        // Left of and above the DC's origin too (D438).
+        let before = Rect { l: -4, t: -2, r: 3, b: 9 };
+        assert_eq!(animation_buffer(&args(Some(before), 0)).map(|b| (b.width, b.height)), Ok((7, 11)));
+        for (raw, f) in [(1, Format::Dib), (2, Format::TopDownDib), (3, Format::TopDownMonoDib)] {
+            let a = AnimationArgs { format: raw, ..args(Some(R), 0) };
+            assert_eq!(animation_buffer(&a).unwrap().format, f);
+        }
+    }
+
+    #[test]
+    fn bad_animation_arguments_are_refused() {
+        assert_eq!(animation_buffer(&args(None, 0)), Err(Refusal::BadArgument));
+        let a = AnimationArgs { animation: None, ..args(Some(R), 0) };
+        assert_eq!(animation_buffer(&a), Err(Refusal::BadArgument));
+        let a = AnimationArgs { animation: Some((12, 0)), ..args(Some(R), 0) };
+        assert_eq!(animation_buffer(&a), Err(Refusal::BadArgument));
+        let a = AnimationArgs { format: 4, ..args(Some(R), 0) };
+        assert_eq!(animation_buffer(&a), Err(Refusal::BadArgument));
+        let a = AnimationArgs { paint: Some(16), ..args(Some(R), 0) };
+        assert_eq!(animation_buffer(&a), Err(Refusal::BadArgument));
+        let a = AnimationArgs { paint: Some(PAINT_PARAMS_SIZE), ..args(Some(R), 0) };
+        assert!(animation_buffer(&a).is_ok());
+        assert_eq!(animation_buffer(&args(Some(Rect { l: 3, t: 0, r: 3, b: 9 }), 0)), Err(Refusal::Empty));
+    }
+}
+
+mod dwm_attributes {
+    use crate::dwm::*;
+
+    #[test]
+    fn settable_attributes_take_four_bytes_and_their_range() {
+        assert_eq!(set_attribute(20, 4, || 1), Some(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(19, 4, || 1), Some(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(20, 4, || 0), Some(Effect::None), "the default asks for nothing");
+        assert_eq!(set_attribute(20, 2, || 1), None);
+        assert_eq!(set_attribute(20, 8, || 1), None);
+        assert_eq!(set_attribute(2, 4, || 2), Some(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(2, 4, || 3), None);
+        assert_eq!(set_attribute(8, 4, || 2), Some(Effect::None));
+        assert_eq!(set_attribute(8, 4, || 3), None);
+        assert_eq!(set_attribute(3, 4, || 7), Some(Effect::Restriction("dwm-transitions")));
+        assert_eq!(set_attribute(11, 4, || 1), Some(Effect::Restriction("dwm-taskbar-preview")));
+        assert_eq!(set_attribute(13, 4, || 1), Some(Effect::NotImplemented));
+        assert_eq!(set_attribute(13, 4, || 0), Some(Effect::None));
+        assert_eq!(name(20), Some("DWMWA_USE_IMMERSIVE_DARK_MODE"));
+    }
+
+    #[test]
+    fn get_only_windows_11_and_unknown_attributes_are_refused() {
+        for id in [0, 1, 5, 9, 14, 17, 18, 21, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, u32::MAX] {
+            assert_eq!(set_attribute(id, 4, || 0), None, "attribute {id}");
+            assert_eq!(name(id), None);
+        }
+    }
+
+    #[test]
+    fn frame_extension_and_colorization() {
+        assert!(!extends_frame([0; 4]));
+        assert!(extends_frame([0, 0, 25, 0]));
+        assert!(extends_frame([-1; 4]));
+        assert_eq!(COLORIZATION, (0xC400_78D7, false));
+    }
+}
+
+mod tab_layout {
+    use super::std;
+    use crate::tabs::*;
+    use crate::theme::Rect;
+    use std::vec::Vec;
+
+    fn metrics(style: u32, width: i32) -> Metrics {
+        Metrics { width, height: 200, style, tab_height: 20, fixed_width: 0, min_width: MIN_WIDTH, first: 0, arrow: 16 }
+    }
+
+    fn lay(m: &Metrics, widths: &[i32], sel: Option<usize>) -> (Placed, Vec<Rect>) {
+        let mut out = std::vec![Rect::default(); widths.len()];
+        let p = layout(m, widths.len(), sel, &|i| widths[i], &mut |i, r| out[i] = r);
+        (p, out)
+    }
+
+    #[test]
+    fn a_single_line_sits_side_by_side_after_the_edge() {
+        let (p, r) = lay(&metrics(0, 400), &[60, 80, 50], Some(0));
+        assert_eq!(p, Placed { rows: 1, scroll: false, first: 0 });
+        assert_eq!(r[0], Rect { l: EDGE, t: EDGE, r: EDGE + 60, b: EDGE + 20 });
+        assert_eq!(r[1].l, r[0].r);
+        assert_eq!(r[2].l, r[1].r);
+        // The minimum width (TCM_SETMINTABWIDTH) widens a narrow tab.
+        let (_, r) = lay(&metrics(0, 400), &[10], None);
+        assert_eq!(r[0].width(), MIN_WIDTH);
+    }
+
+    #[test]
+    fn a_long_single_line_scrolls_from_the_first_tab_shown() {
+        let mut m = metrics(0, 200);
+        let w = [80, 80, 80, 80];
+        let (p, r) = lay(&m, &w, None);
+        assert!(p.scroll);
+        assert_eq!(r[0].l, EDGE);
+        m.first = 2;
+        let (p, r) = lay(&m, &w, None);
+        assert_eq!(p.first, 2);
+        assert_eq!(r[2].l, EDGE);
+        assert!(r[0].r <= 0, "the hidden tabs sit before the control");
+        assert!(more_right(&metrics(0, 200), 4, 0, &|i| w[i]));
+        assert!(!more_right(&metrics(0, 200), 4, 3, &|i| w[i]));
+        let (left, right) = arrows(&m);
+        assert_eq!(right.r, 200);
+        assert_eq!(left.r, right.l);
+    }
+
+    #[test]
+    fn multiline_rows_stretch_and_the_selected_row_moves_next_to_the_panel() {
+        let m = metrics(TCS_MULTILINE, 204);
+        let w = [80, 80, 80, 80, 80];
+        // Two tabs a row: 3 rows.
+        let (p, r) = lay(&m, &w, Some(0));
+        assert_eq!(p.rows, 3);
+        // Stretched to fill the 200 pixels of room (TCS_RAGGEDRIGHT off).
+        assert_eq!(r[0].width() + r[1].width(), 200);
+        // Tab 0's row is the panel's neighbour: the lowest.
+        assert!(r[0].t > r[2].t && r[0].t > r[4].t);
+        let (_, r) = lay(&m, &w, Some(4));
+        assert!(r[4].t > r[0].t);
+        // Ragged right keeps the widths.
+        let (_, r) = lay(&metrics(TCS_MULTILINE | TCS_RAGGEDRIGHT, 204), &w, Some(0));
+        assert_eq!(r[0].width(), 80);
+        // Buttons do not rotate rows.
+        let (_, r) = lay(&metrics(TCS_MULTILINE | TCS_BUTTONS, 204), &w, Some(4));
+        assert!(r[4].t > r[0].t);
+        let (_, r) = lay(&metrics(TCS_MULTILINE | TCS_BUTTONS, 204), &w, Some(0));
+        assert_eq!(r[0].t, 0);
+    }
+
+    #[test]
+    fn bottom_and_vertical_tabs_turn_the_layout() {
+        let (_, r) = lay(&metrics(TCS_BOTTOM, 400), &[60], None);
+        assert_eq!(r[0].b, 200 - EDGE);
+        let (_, r) = lay(&metrics(TCS_VERTICAL, 400), &[60], None);
+        assert_eq!(r[0], Rect { l: EDGE, t: EDGE, r: EDGE + 20, b: EDGE + 60 });
+        let (_, r) = lay(&metrics(TCS_VERTICAL | TCS_BOTTOM, 400), &[60], None);
+        assert_eq!(r[0].r, 400 - EDGE);
+    }
+
+    #[test]
+    fn fixed_width_tabs_take_the_size_set() {
+        let mut m = metrics(TCS_FIXEDWIDTH, 400);
+        m.fixed_width = 70;
+        let (_, r) = lay(&m, &[10, 300], None);
+        assert_eq!((r[0].width(), r[1].width()), (70, 70));
+    }
+
+    #[test]
+    fn adjust_rect_round_trips_and_keeps_the_display_below_the_tabs() {
+        let m = metrics(0, 400);
+        let w = Rect { l: 0, t: 0, r: 400, b: 200 };
+        let d = adjust(&m, 1, w, false);
+        assert!(d.t >= EDGE + 20 && d.l > 0 && d.r < 400 && d.b < 200);
+        assert_eq!(adjust(&m, 1, d, true), w);
+        let two = adjust(&m, 2, w, false);
+        assert_eq!(two.t - d.t, 20);
+        let b = adjust(&metrics(TCS_BOTTOM, 400), 1, w, false);
+        assert!(b.b <= 200 - EDGE - 20 && b.t < d.t);
+        assert_eq!(panel(&m, 1).t, d.t - EDGE);
+    }
+
+    #[test]
+    fn hit_testing_tries_the_larger_selected_tab_first() {
+        let rects = [Rect { l: 2, t: 2, r: 62, b: 22 }, Rect { l: 62, t: 2, r: 122, b: 22 }];
+        assert_eq!(hit(2, None, 0, &|i| rects[i], 70, 10), Some(1));
+        // The selected tab 0 covers 2 pixels of tab 1.
+        assert_eq!(hit(2, Some(0), 0, &|i| rects[i], 63, 10), Some(0));
+        assert_eq!(hit(2, Some(0), 0, &|i| rects[i], 1, 1), Some(0));
+        assert_eq!(hit(2, None, 0, &|i| rects[i], 300, 10), None);
+        assert_eq!(hit_flags(rects[0], 16, 6, 10, 10), TCHT_ONITEMICON);
+        assert_eq!(hit_flags(rects[0], 16, 6, 40, 10), TCHT_ONITEMLABEL);
+        assert_eq!(hit_flags(rects[0], 0, 6, 10, 10), TCHT_ONITEMLABEL);
+        assert_eq!(hit_flags(rects[0], 16, 6, 100, 10), TCHT_NOWHERE);
+    }
+
+    #[test]
+    fn widths_and_heights_come_from_the_label() {
+        assert_eq!(natural_width(40, 0, 6), 52);
+        assert_eq!(natural_width(40, 16, 6), 52 + 16 + ICON_GAP);
+        assert_eq!(natural_width(0, 16, 6), 28);
+        assert_eq!(tab_height(13, 16, 3), 24);
+    }
+}
+
+mod toolbar_layout {
+    use super::std;
+    use crate::theme::Rect;
+    use crate::toolbar::*;
+    use std::vec::Vec;
+
+    fn metrics() -> Metrics {
+        Metrics {
+            width: 300,
+            style: CCS_NODIVIDER,
+            ex_style: 0,
+            button: button_size(BUTTON_SIZE, BITMAP_SIZE, PADDING, false, (0, 0)),
+            bitmap: BITMAP_SIZE,
+            padding: PADDING,
+            indent: 0,
+            spacing: (0, 0),
+            labels: false,
+        }
+    }
+
+    fn lay(m: &Metrics, b: &[Button]) -> ((u32, i32, i32), Vec<Rect>) {
+        let mut out = std::vec![Rect::default(); b.len()];
+        let r = layout(m, b.len(), &|i| b[i], &mut |i, r| out[i] = r);
+        (r, out)
+    }
+
+    fn button() -> Button {
+        Button { style: 0, state: TBSTATE_ENABLED, bitmap: 0, cx: 0, text: 0 }
+    }
+
+    #[test]
+    fn learn_defaults_give_24_by_22() {
+        assert_eq!(button_size(BUTTON_SIZE, BITMAP_SIZE, PADDING, false, (0, 0)), (24, 22));
+        // A size set smaller than the bitmap and padding is raised to it.
+        assert_eq!(button_size((16, 16), (16, 16), PADDING, false, (0, 0)), (23, 22));
+        // Labels under the image, or beside it with TBSTYLE_LIST.
+        assert_eq!(button_size(BUTTON_SIZE, BITMAP_SIZE, PADDING, false, (40, 13)), (47, 34));
+        assert_eq!(button_size(BUTTON_SIZE, BITMAP_SIZE, PADDING, true, (40, 13)), (16 + LIST_GAP + 40 + 7, 22));
+    }
+
+    #[test]
+    fn buttons_separators_and_hidden_buttons() {
+        let m = metrics();
+        let sep = Button { style: BTNS_SEP, ..button() };
+        let hidden = Button { state: TBSTATE_HIDDEN, ..button() };
+        let wide_sep = Button { style: BTNS_SEP, bitmap: 20, ..button() };
+        let ((rows, w, h), r) = lay(&m, &[button(), sep, hidden, wide_sep, button()]);
+        assert_eq!(rows, 1);
+        assert_eq!(r[0], Rect { l: 0, t: 0, r: 24, b: 22 });
+        assert_eq!(r[1].width(), SEPARATOR);
+        assert!(r[2].is_empty());
+        assert_eq!(r[3].width(), 20);
+        assert_eq!(r[4].l, 24 + SEPARATOR + 20);
+        assert_eq!((w, h), (r[4].r, 22));
+    }
+
+    #[test]
+    fn dropdowns_autosize_and_mixed_buttons() {
+        let mut m = metrics();
+        let dd = Button { style: BTNS_DROPDOWN, ..button() };
+        assert_eq!(width(&m, &dd), 24);
+        m.ex_style = TBSTYLE_EX_DRAWDDARROWS;
+        assert_eq!(width(&m, &dd), 24 + DROPDOWN);
+        assert!(split_arrow(&m, &dd));
+        assert_eq!(width(&m, &Button { style: BTNS_WHOLEDROPDOWN, ..button() }), 24 + DROPDOWN);
+        assert_eq!(width(&m, &Button { cx: 50, ..button() }), 50);
+        // Mixed buttons: a label shows only with BTNS_SHOWTEXT.
+        m.ex_style = TBSTYLE_EX_MIXEDBUTTONS;
+        m.style |= TBSTYLE_LIST;
+        let quiet = Button { text: 40, ..button() };
+        let loud = Button { style: BTNS_SHOWTEXT, text: 40, ..button() };
+        assert!(!shows_text(&m, &quiet));
+        assert!(shows_text(&m, &loud));
+        assert_eq!(width(&m, &quiet), 16 + 7);
+        assert_eq!(width(&m, &loud), 16 + 7 + LIST_GAP + 40);
+    }
+
+    #[test]
+    fn wrapping_and_the_divider() {
+        let mut m = metrics();
+        m.style |= TBSTYLE_WRAPABLE;
+        m.width = 60;
+        let ((rows, _, h), r) = lay(&m, &[button(), button(), button()]);
+        assert_eq!(rows, 2);
+        assert_eq!(r[2], Rect { l: 0, t: 22, r: 24, b: 44 });
+        assert_eq!(h, 44);
+        assert_eq!(height(&m, rows), 44);
+        // TBSTATE_WRAP breaks after its button.
+        let mut m = metrics();
+        let (_, r) = lay(&m, &[Button { state: TBSTATE_ENABLED | TBSTATE_WRAP, ..button() }, button()]);
+        assert_eq!(r[1].t, 22);
+        m.style = 0;
+        assert_eq!(top(&m), DIVIDER);
+        assert_eq!(height(&m, 1), DIVIDER + 22);
+    }
+
+    #[test]
+    fn content_places_the_image_and_label() {
+        let m = metrics();
+        let r = Rect { l: 0, t: 0, r: 24, b: 22 };
+        let (img, _) = content(&m, r, false, 0, false);
+        assert_eq!(img, Rect { l: 4, t: 3, r: 20, b: 18 });
+        let (moved, _) = content(&m, r, false, 0, true);
+        assert_eq!((moved.l, moved.t), (5, 4));
+        assert_eq!(arrow_part(Rect { l: 0, t: 0, r: 38, b: 22 }).l, 38 - DROPDOWN);
+    }
+}
+
+mod status_layout {
+    use super::std;
+    use crate::status::*;
+    use crate::theme::Rect;
+
+    #[test]
+    fn parts_run_from_edge_to_edge_with_the_gap() {
+        let e = [100, 200, -1];
+        let p = |i| part(400, 24, 3, &|k| e[k], i);
+        assert_eq!(p(0), Rect { l: BORDERS[0], t: BORDERS[1], r: 100, b: 24 });
+        assert_eq!(p(1).l, 100 + BORDERS[2]);
+        assert_eq!(p(2).r, 400);
+        // An edge past the window ends at the window.
+        assert_eq!(part(150, 24, 3, &|k| e[k], 1).r, 150);
+        // A simple bar is one part.
+        assert_eq!(part(400, 24, 0, &|_| 0, 0).r, 400);
+        assert_eq!(part_at(400, 24, 3, &|k| e[k], 150), Some(1));
+        assert_eq!(part_at(400, 24, 3, &|k| e[k], 399), Some(2));
+    }
+
+    #[test]
+    fn tabs_split_the_text_into_three_alignments() {
+        let s: std::vec::Vec<u16> = "L\tC\tR".encode_utf16().collect();
+        assert_eq!(runs(&s, true), [(0, 1), (2, 3), (4, 5)]);
+        assert_eq!(runs(&s, false), [(0, 5), (5, 5), (5, 5)]);
+        let one: std::vec::Vec<u16> = "A\tB".encode_utf16().collect();
+        assert_eq!(runs(&one, true), [(0, 1), (2, 3), (3, 3)]);
+    }
+
+    #[test]
+    fn height_and_the_grip() {
+        // SB_SETMINHEIGHT: the minimum plus twice the vertical border.
+        assert_eq!(height(13, 40), 40 + 2 * BORDERS[1]);
+        assert_eq!(height(13, 0), 13 + 4 + 2 * BORDERS[1]);
+        assert!(on_grip(400, 24, 395, 20));
+        assert!(!on_grip(400, 24, 300, 20));
+    }
+}
+
+mod rebar_layout {
+    use super::std;
+    use crate::rebar::*;
+    use crate::theme::Rect;
+    use std::vec::Vec;
+
+    fn band(cx: i32, cy: i32) -> Band {
+        Band { style: 0, cx, min_cx: 20, min_cy: cy, max_cy: 0, cy: 0, ideal: 0, header: 0, has_child: true }
+    }
+
+    fn lay(m: &Metrics, b: &[Band]) -> ((i32, u32), Vec<Placed>) {
+        let mut out = std::vec![Placed::default(); b.len()];
+        let r = layout(m, b.len(), &|i| b[i], &mut |i, p| out[i] = p);
+        (r, out)
+    }
+
+    #[test]
+    fn one_band_fills_its_row_without_a_gripper() {
+        let m = Metrics { width: 300, style: 0, shown: 1 };
+        let ((h, rows), p) = lay(&m, &[band(100, 30)]);
+        assert_eq!((h, rows), (30, 1));
+        assert_eq!(p[0].band, Rect { l: 0, t: 0, r: 300, b: 30 });
+        assert_eq!(p[0].child.l, 0);
+        // RBBS_GRIPPERALWAYS gives one anyway.
+        let ((_, _), p) = lay(&m, &[Band { style: RBBS_GRIPPERALWAYS, ..band(100, 30) }]);
+        assert_eq!(p[0].child.l, GRIPPER);
+    }
+
+    #[test]
+    fn bands_share_a_row_and_break_into_rows() {
+        let m = Metrics { width: 300, style: RBS_VARHEIGHT | RBS_BANDBORDERS, shown: 3 };
+        let b = [band(100, 30), band(100, 20), Band { style: RBBS_BREAK, ..band(100, 24) }];
+        let ((h, rows), p) = lay(&m, &b);
+        assert_eq!(rows, 2);
+        assert_eq!(p[0].band.r, 100);
+        assert_eq!(p[1].band.l, 100 + BORDER);
+        assert_eq!(p[1].band.r, 300, "the last band of a row takes the rest");
+        assert_eq!(p[2].band.t, 30 + BORDER);
+        assert_eq!(h, 30 + BORDER + 24);
+        // Without RBS_VARHEIGHT every row is as high as the highest band.
+        let m = Metrics { width: 300, style: 0, shown: 3 };
+        let ((h, _), _) = lay(&m, &b);
+        assert_eq!(h, 60);
+    }
+
+    #[test]
+    fn hidden_bands_and_chevrons() {
+        let m = Metrics { width: 300, style: 0, shown: 1 };
+        let b = [
+            Band { style: RBBS_HIDDEN, ..band(100, 30) },
+            Band { style: RBBS_USECHEVRON, ideal: 500, ..band(100, 20) },
+        ];
+        let ((h, rows), p) = lay(&m, &b);
+        assert_eq!((h, rows), (20, 1));
+        assert_eq!(p[1].band.l, 0);
+        let c = p[1].chevron.expect("a chevron");
+        assert_eq!(c.r, 300);
+        assert_eq!(p[1].child.r, c.l);
+    }
+
+    #[test]
+    fn a_row_too_long_shrinks_from_its_last_band() {
+        let m = Metrics { width: 200, style: 0, shown: 2 };
+        let ((_, _), p) = lay(&m, &[band(150, 20), band(150, 20)]);
+        // Band 1 gives first (down to its minimum), so band 0 keeps its 150.
+        assert_eq!(p[0].band.r, 150);
+        assert_eq!(p[1].band, Rect { l: 150, t: 0, r: 200, b: 20 });
+        // When the last band is at its minimum, the one before gives.
+        let ((_, _), p) = lay(&m, &[band(250, 20), band(150, 20)]);
+        assert_eq!(p[1].band.width(), 30);
+        assert_eq!(p[0].band.r, 170);
+    }
+
+    #[test]
+    fn heights_follow_the_child_sizes() {
+        assert_eq!(band_height(&band(0, 25)), 25);
+        assert_eq!(band_height(&Band { style: RBBS_CHILDEDGE, ..band(0, 25) }), 25 + 2 * CHILD_EDGE);
+        let v = Band { style: RBBS_VARIABLEHEIGHT, cy: 40, max_cy: 35, ..band(0, 25) };
+        assert_eq!(band_height(&v), 35);
+    }
+}
+
+mod tooltip_timing {
+    use crate::theme::Rect;
+    use crate::tooltip::*;
+
+    #[test]
+    fn learn_delays_from_the_double_click_time() {
+        let mut d = Delays::automatic(500);
+        assert_eq!(d, Delays { initial: 500, autopop: 5000, reshow: 100 });
+        d.set(TTDT_INITIAL, 300, 500);
+        assert_eq!(d.get(TTDT_INITIAL), 300);
+        d.set(TTDT_AUTOMATIC, 200, 500);
+        assert_eq!(d, Delays { initial: 200, autopop: 2000, reshow: 40 });
+        d.set(TTDT_AUTOMATIC, -1, 500);
+        assert_eq!(d, Delays::automatic(500));
+        d.set(TTDT_RESHOW, -1, 400);
+        assert_eq!(d.get(TTDT_RESHOW), 80);
+    }
+
+    #[test]
+    fn the_tip_goes_below_the_cursor_and_stays_on_the_screen() {
+        let screen = Rect { l: 0, t: 0, r: 800, b: 600 };
+        let r = place((100, 100), (50, 20), true, screen);
+        assert_eq!(r, Rect { l: 100, t: 100 + BELOW_CURSOR, r: 150, b: 140 });
+        let r = place((790, 595), (50, 20), true, screen);
+        assert_eq!((r.r, r.b), (800, 595));
+        let r = place((120, 130), (50, 20), false, screen);
+        assert_eq!((r.l, r.t), (120, 130));
+        let c = centred(Rect { l: 100, t: 0, r: 200, b: 30 }, (40, 20), screen);
+        assert_eq!((c.l, c.t), (130, 30));
+    }
+
+    #[test]
+    fn size_and_text_rect_agree() {
+        let m = Rect { l: 1, t: 2, r: 3, b: 4 };
+        let s = size((100, 13), m);
+        let t = text_rect(s, m);
+        assert_eq!((t.width(), t.height()), (100, 13));
     }
 }

@@ -42,6 +42,17 @@ const WM_LBUTTONUP: u32 = 0x202;
 const WM_LBUTTONDBLCLK: u32 = 0x203;
 const WM_MOUSEWHEEL: u32 = 0x20A;
 const WM_CAPTURECHANGED: u32 = 0x215;
+const WM_TIMER: u32 = 0x113;
+/// WM_LBTRACKPOINT: a press tells the owner the item and the point (run r5
+/// `P.lbtrack:2,2621500`; undocumented).
+const WM_LBTRACKPOINT: u32 = 0x131;
+const MK_SHIFT: u64 = 0x4;
+const MK_CONTROL: u64 = 0x8;
+/// The auto-scroll timer while a drag is held above or below the list.
+const DRAG_TIMER: u64 = 0xFFFF_5C02;
+/// One item a step (minwine's; r5 `t-ls-drag-below-hold` reached the end,
+/// six steps, within about 0.7 s, D449).
+const DRAG_SCROLL_MS: u32 = 100;
 const WM_CTLCOLORLISTBOX: u32 = 0x134;
 
 pub(crate) const LB_ADDSTRING: u32 = 0x180;
@@ -74,7 +85,7 @@ pub(crate) const LB_SETITEMDATA: u32 = 0x19A;
 const LB_SELITEMRANGE: u32 = 0x19B;
 const LB_SETANCHORINDEX: u32 = 0x19C;
 const LB_GETANCHORINDEX: u32 = 0x19D;
-const LB_SETCARETINDEX: u32 = 0x19E;
+pub(crate) const LB_SETCARETINDEX: u32 = 0x19E;
 const LB_GETCARETINDEX: u32 = 0x19F;
 pub(crate) const LB_SETITEMHEIGHT: u32 = 0x1A0;
 pub(crate) const LB_GETITEMHEIGHT: u32 = 0x1A1;
@@ -148,6 +159,15 @@ const SIZING: u32 = 8;
 /// items, the style bits with them.
 const HAS_V: u32 = 16;
 const HAS_H: u32 = 32;
+/// The list is letting its capture go itself (its combo box's list keeps
+/// its drop then, D449).
+const RELEASING: u32 = 64;
+/// A captured drag is held above or below the list (auto-scroll).
+const ABOVE: u32 = 128;
+const BELOW: u32 = 256;
+/// The press was on an item: LBN_SELCHANGE when the button comes up (run
+/// r5 `t-ls-click`, D449).
+const TRACKED: u32 = 512;
 
 /// The list box's state between messages.
 #[derive(Clone, Copy, Default)]
@@ -166,9 +186,11 @@ struct State {
     locale: u32,
     /// The combo box a ComboLBox belongs to.
     combo: u64,
+    /// The wheel's turn not yet scrolled (D449).
+    wheel: i32,
 }
 
-const WORDS: usize = 20;
+const WORDS: usize = 21;
 
 impl State {
     fn to_words(self) -> [u32; WORDS] {
@@ -195,6 +217,7 @@ impl State {
             self.locale,
             lo(self.combo),
             hi(self.combo),
+            self.wheel as u32,
         ]
     }
 
@@ -214,6 +237,7 @@ impl State {
             tab_n: w[16],
             locale: w[17],
             combo: q(18),
+            wheel: w[20] as i32,
         }
     }
 }
@@ -858,6 +882,122 @@ fn choose(h: u64, i: u32, toggle: bool) {
     }
 }
 
+/// The mouse's choice of item `i` (D449): a single-selection list selects
+/// it; LBS_MULTIPLESEL toggles it on a press; LBS_EXTENDEDSEL on a press
+/// selects it alone, with Ctrl (MK_CONTROL in `wp`) toggles it, with Shift
+/// selects from the anchor, and a drag (`drag`) selects from the anchor to
+/// it (run r5 `ls-ext-ctrl-click 1+3,3,3`, `ls-ext-shift-click 1+2+3+4,4,1`,
+/// `ls-ext-drag 0+1+2+3,3,0`). The caret follows; nothing is told: the
+/// release tells LBN_SELCHANGE.
+fn mouse_pick(h: u64, i: u32, wp: u64, drag: bool) {
+    let style = style_of(h);
+    if style & LBS_NOSEL != 0 {
+        return;
+    }
+    let Some(mut st) = load(h) else { return };
+    if style & LBS_EXTENDEDSEL != 0 {
+        let shift = wp & MK_SHIFT != 0 || drag;
+        let ctrl = wp & MK_CONTROL != 0;
+        if shift {
+            let anchor =
+                if st.sel.anchor >= 0 { (st.sel.anchor as u32).min(st.sel.count.saturating_sub(1)) } else { i };
+            let (lo, hi) = (anchor.min(i), anchor.max(i));
+            for j in 0..st.sel.count {
+                if j >= lo && j <= hi {
+                    set_selected(&st, j, true);
+                } else if !ctrl {
+                    set_selected(&st, j, false);
+                }
+            }
+            st.sel.anchor = anchor as i32;
+        } else if ctrl {
+            let on = !selected(&st, i);
+            set_selected(&st, i, on);
+            st.sel.anchor = i as i32;
+        } else {
+            for j in 0..st.sel.count {
+                set_selected(&st, j, j == i);
+            }
+            st.sel.anchor = i as i32;
+        }
+    } else if style & LBS_MULTIPLESEL != 0 {
+        if !drag {
+            let on = !selected(&st, i);
+            set_selected(&st, i, on);
+            st.sel.anchor = i as i32;
+        }
+    } else {
+        st.sel.single = i as i32;
+    }
+    st.sel.caret = i as i32;
+    show_item(h, &mut st, i);
+    save(h, &st);
+    sync_bars(h);
+    redraw(h);
+}
+
+/// The drag's end (the button up, or the capture lost): the auto-scroll
+/// stopped, the capture let go when `release`, then LBN_SELCHANGE when the
+/// press was on an item, changed or not (run r5 `t-ls-click`:
+/// `L1.lup L1.capchg:0 P.cmd:L1,1`; one at the end of `t-ls-drag`, D449).
+/// True when the list was tracking.
+fn end_track(h: u64, release: bool) -> bool {
+    let Some(mut st) = load(h) else { return false };
+    if st.flags & CAPTURED == 0 {
+        return false;
+    }
+    let tracked = st.flags & TRACKED != 0;
+    if st.flags & (ABOVE | BELOW) != 0 {
+        crate::KillTimer(h, DRAG_TIMER);
+    }
+    st.flags &= !(CAPTURED | TRACKED | ABOVE | BELOW);
+    save(h, &st);
+    if release && crate::focus::GetCapture() == h {
+        release_quietly(h);
+    }
+    if tracked && let Some(st) = load(h) {
+        notify_if(h, &st, LBN_SELCHANGE);
+    }
+    true
+}
+
+/// ReleaseCapture with [`RELEASING`] set while it runs.
+pub(crate) fn release_quietly(h: u64) {
+    if let Some(mut st) = load(h) {
+        st.flags |= RELEASING;
+        save(h, &st);
+    }
+    crate::focus::ReleaseCapture();
+    if let Some(mut st) = load(h) {
+        st.flags &= !RELEASING;
+        save(h, &st);
+    }
+}
+
+/// Is the list letting its capture go itself?
+pub(crate) fn releasing(h: u64) -> bool {
+    load(h).is_some_and(|s| s.flags & RELEASING != 0)
+}
+
+/// Is the list tracking a press (its button down on it)?
+pub(crate) fn tracking(h: u64) -> bool {
+    load(h).is_some_and(|s| s.flags & CAPTURED != 0)
+}
+
+/// One auto-scroll step of a drag held outside: the item past the view
+/// chosen and shown (D449).
+fn drag_step(h: u64) {
+    let Some(st) = load(h) else { return };
+    if st.flags & CAPTURED == 0 || st.flags & (ABOVE | BELOW) == 0 {
+        crate::KillTimer(h, DRAG_TIMER);
+        return;
+    }
+    let below = st.flags & BELOW != 0;
+    if let Some(i) = lb::drag_step(st.sel.top, visible(h, &st), st.sel.count, below) {
+        mouse_pick(h, i, 0, true);
+    }
+}
+
 fn scroll_to(h: u64, top: i64) {
     let Some(mut st) = load(h) else { return };
     let v = visible(h, &st);
@@ -1153,50 +1293,108 @@ pub extern "system" fn listbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         }
         WM_KEYDOWN => on_key(h, wp, lp),
         WM_CHAR => on_char(h, wp),
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+        // A press: the focus (LBN_SETFOCUS), WM_LBTRACKPOINT to the owner
+        // with the item and the point, the capture, the item chosen by the
+        // list's kind and the keys; LBN_SELCHANGE waits for the release
+        // (run r5 `t-ls-click`, `t-ls-ext-*`, D449).
+        WM_LBUTTONDOWN => {
             if crate::focus::GetFocus() != h && style_of(h) & LBS_COMBOBOX == 0 {
                 crate::focus::SetFocus(h);
             }
-            let Some(mut st) = load(h) else { return 0 };
+            let Some(st) = load(h) else { return 0 };
             let (x, y) = mouse_xy(lp);
             let (i, outside) = item_at(h, &st, style_of(h), x, y);
-            if m == WM_LBUTTONDBLCLK {
-                if !outside {
-                    notify_if(h, &st, LBN_DBLCLK);
-                }
-                return 0;
+            let o = owner(h, &st);
+            if o != 0 {
+                send(o, WM_LBTRACKPOINT, u64::from(i), lp);
             }
+            let Some(mut st) = load(h) else { return 0 };
             st.flags |= CAPTURED;
+            if !outside {
+                st.flags |= TRACKED;
+            }
             save(h, &st);
             crate::focus::SetCapture(h);
             if !outside {
-                choose(h, i, true);
+                mouse_pick(h, i, wp, false);
             }
             0
         }
-        WM_MOUSEMOVE => {
-            let Some(st) = load(h) else { return 0 };
-            if st.flags & CAPTURED != 0 && !multi(style_of(h)) {
-                let (x, y) = mouse_xy(lp);
-                let (i, _) = item_at(h, &st, style_of(h), x, y);
-                if st.sel.single != i as i32 {
-                    choose(h, i, false);
-                }
+        // A double click takes the capture and lets it go, then tells
+        // LBN_DBLCLK; the selection stays and the release tells nothing
+        // (run r5 `t-ls-dbl`: `L1.ldbl L1.capchg:0 P.cmd:L1,2`, D449).
+        WM_LBUTTONDBLCLK => {
+            if crate::focus::GetFocus() != h && style_of(h) & LBS_COMBOBOX == 0 {
+                crate::focus::SetFocus(h);
             }
+            let Some(st) = load(h) else { return 0 };
+            let (x, y) = mouse_xy(lp);
+            let (_, outside) = item_at(h, &st, style_of(h), x, y);
+            if style_of(h) & LBS_COMBOBOX == 0 {
+                crate::focus::SetCapture(h);
+                crate::focus::ReleaseCapture();
+            }
+            if !outside && let Some(st) = load(h) {
+                notify_if(h, &st, LBN_DBLCLK);
+            }
+            0
+        }
+        // A drag follows the pointer: a single-selection list selects the
+        // item under it, an extended one from the anchor to it; held above
+        // or below the list it scrolls an item at a time (run r5
+        // `t-ls-drag`, `t-ls-ext-drag`, `t-ls-drag-below-hold`, D449).
+        WM_MOUSEMOVE => {
+            let Some(mut st) = load(h) else { return 0 };
+            if st.flags & CAPTURED == 0 {
+                return 0;
+            }
+            let style = style_of(h);
+            let (x, y) = mouse_xy(lp);
+            let r = rect_of(h);
+            let side = if y < r.t {
+                ABOVE
+            } else if y >= r.b {
+                BELOW
+            } else {
+                0
+            };
+            if side != 0 && style & LBS_MULTICOLUMN == 0 {
+                let was = st.flags & (ABOVE | BELOW);
+                st.flags = (st.flags & !(ABOVE | BELOW)) | side | TRACKED;
+                save(h, &st);
+                if was == 0 {
+                    crate::SetTimer(h, DRAG_TIMER, DRAG_SCROLL_MS, 0);
+                    drag_step(h);
+                }
+                return 0;
+            }
+            if st.flags & (ABOVE | BELOW) != 0 {
+                st.flags &= !(ABOVE | BELOW);
+                save(h, &st);
+                crate::KillTimer(h, DRAG_TIMER);
+            }
+            if style & LBS_MULTIPLESEL != 0 || st.sel.count == 0 {
+                return 0;
+            }
+            let (i, _) = item_at(h, &st, style, x, y);
+            let now = if style & LBS_EXTENDEDSEL != 0 { st.sel.caret } else { st.sel.single };
+            if now != i as i32 {
+                if let Some(mut st) = load(h) {
+                    st.flags |= TRACKED;
+                    save(h, &st);
+                }
+                mouse_pick(h, i, 0, true);
+            }
+            0
+        }
+        WM_TIMER if wp == DRAG_TIMER => {
+            drag_step(h);
             0
         }
         WM_LBUTTONUP | WM_CAPTURECHANGED => {
-            if let Some(mut st) = load(h)
-                && st.flags & CAPTURED != 0
-            {
-                st.flags &= !CAPTURED;
-                save(h, &st);
-                if m == WM_LBUTTONUP && crate::focus::GetCapture() == h {
-                    crate::focus::ReleaseCapture();
-                }
-                if m == WM_LBUTTONUP && st.combo != 0 {
-                    crate::combo::list_chosen(st.combo);
-                }
+            let combo = load(h).map_or(0, |s| s.combo);
+            if end_track(h, m == WM_LBUTTONUP) && m == WM_LBUTTONUP && combo != 0 {
+                crate::combo::list_chosen(combo);
             }
             0
         }
@@ -1236,10 +1434,20 @@ pub extern "system" fn listbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             invalidate(h, true);
             0
         }
+        // The wheel scrolls SPI_GETWHEELSCROLLLINES items a notch, a
+        // fraction of a notch its share, telling nothing (run r5
+        // `ls-wheel-40x3`: three turns of -40, top 3, D449).
         WM_MOUSEWHEEL => {
-            let Some(st) = load(h) else { return 0 };
-            let delta = i64::from((wp >> 16) as u16 as i16);
-            scroll_to(h, i64::from(st.sel.top) - delta / 120 * 3);
+            let Some(mut st) = load(h) else { return 0 };
+            let per = match crate::edit::wheel_scroll_lines() {
+                u32::MAX => visible(h, &st),
+                v => v,
+            };
+            let n = controls::scroll::wheel_lines(&mut st.wheel, i32::from((wp >> 16) as u16 as i16), per);
+            save(h, &st);
+            if n != 0 {
+                scroll_to(h, i64::from(st.sel.top) + i64::from(n));
+            }
             0
         }
         LB_ADDSTRING => insert(h, None, lp),

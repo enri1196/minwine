@@ -23,6 +23,7 @@ const WM_GETDLGCODE: u32 = 0x87;
 const WM_KEYDOWN: u32 = 0x100;
 const WM_KEYUP: u32 = 0x101;
 const WM_COMMAND: u32 = 0x111;
+const WM_MOUSEMOVE: u32 = 0x200;
 const WM_LBUTTONDOWN: u32 = 0x201;
 const WM_LBUTTONUP: u32 = 0x202;
 const WM_LBUTTONDBLCLK: u32 = 0x203;
@@ -53,6 +54,12 @@ const BST_PUSHED: u64 = 4;
 const BST_FOCUS: u64 = 8;
 /// The button's own bit: the mouse (or BM_CLICK) is down on it.
 const DOWN: u64 = 0x100;
+/// The button's own bit: the mouse holds it (the press took the capture).
+const TRACK: u64 = 0x1000;
+/// BM_GETSTATE's bits while the mouse holds a button (run r5
+/// `snap:...,B1=0x6c` pushed, `0x68` off it; undocumented, D449).
+const TRACK_STATE: u64 = 0x60;
+const MK_LBUTTON: u64 = 0x1;
 const WS_GROUP: u32 = 0x0002_0000;
 const WS_DISABLED: u32 = 0x0800_0000;
 const GWL_STYLE: i32 = -16;
@@ -427,18 +434,31 @@ fn check_radio_group(h: u64) {
     }
 }
 
+/// Is client point `lp` (a mouse message's) inside button `h`?
+fn inside(h: u64, lp: u64) -> bool {
+    let r = rect_of(h);
+    let (x, y) = (i32::from(lp as u16 as i16), i32::from((lp >> 16) as u16 as i16));
+    x >= r.l && x < r.r && y >= r.t && y < r.b
+}
+
 /// The click's end (WM_LBUTTONUP, or the key-up of the space bar): the
-/// face back up, an automatic button's check, the capture released, then
-/// BN_CLICKED (run r3 ctl-check-click-trace).
-fn release(h: u64) {
+/// face back up if it was down, then, when the button comes up over the
+/// button (`click`), an automatic button's check; the capture released;
+/// then BN_CLICKED for a click only (run r3 ctl-check-click-trace; run r5
+/// `t-bt-press-out-release`: no BM_SETSTATE and no BN_CLICKED off the
+/// button, D449).
+fn release(h: u64, click: bool) {
     let st = state(h);
     if st & DOWN == 0 {
         return;
     }
-    set_state(h, st & !DOWN);
-    send(h, BM_SETSTATE, 0, 0);
+    set_state(h, st & !(DOWN | TRACK));
+    if st & BST_PUSHED != 0 {
+        send(h, BM_SETSTATE, 0, 0);
+    }
     let style = style_of(h);
     match kind(style) {
+        _ if !click => {}
         BS_AUTOCHECKBOX => {
             send(h, BM_SETCHECK, if state(h) & BST_CHECKED != 0 { 0 } else { BST_CHECKED }, 0);
         }
@@ -456,7 +476,9 @@ fn release(h: u64) {
     if crate::focus::GetCapture() == h {
         crate::focus::ReleaseCapture();
     }
-    notify_parent(h, 0);
+    if click {
+        notify_parent(h, 0);
+    }
 }
 
 /// The Button window procedure.
@@ -523,7 +545,7 @@ pub extern "system" fn button_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             let st = state(h);
             set_state(h, st & !BST_FOCUS);
             if st & DOWN != 0 {
-                set_state(h, state(h) & !DOWN);
+                set_state(h, state(h) & !(DOWN | TRACK));
                 send(h, BM_SETSTATE, 0, 0);
                 if crate::focus::GetCapture() == h {
                     crate::focus::ReleaseCapture();
@@ -541,22 +563,36 @@ pub extern "system" fn button_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 return 0;
             }
             // Down before the focus: a click's focus is not the
-            // keyboard's (no BN_CLICKED from WM_SETFOCUS).
-            set_state(h, state(h) | DOWN);
+            // keyboard's (no BN_CLICKED from WM_SETFOCUS). A double click
+            // is another press: BN_CLICKED again, no BN_DBLCLK without
+            // BS_NOTIFY (run r5 `t-bt-dbl`, `t-bt-dbl-check`,
+            // `t-bt-dbl-radio`).
+            set_state(h, state(h) | DOWN | TRACK);
             crate::focus::SetFocus(h);
             crate::focus::SetCapture(h);
             send(h, BM_SETSTATE, 1, 0);
             0
         }
+        // While the mouse holds the button, every move pushes it or lets
+        // it up by where the pointer is (run r5 `t-bt-press-out-back-release`:
+        // `bmstate:0` off it, `bmstate:1` back on it, sent at each move).
+        WM_MOUSEMOVE => {
+            if state(h) & TRACK != 0 && wp & MK_LBUTTON != 0 && crate::focus::GetCapture() == h {
+                send(h, BM_SETSTATE, u64::from(inside(h, lp)), 0);
+            }
+            0
+        }
         WM_LBUTTONUP => {
-            release(h);
+            release(h, inside(h, lp));
             0
         }
         WM_CAPTURECHANGED => {
             let st = state(h);
             if st & DOWN != 0 && lp != h {
-                set_state(h, st & !DOWN);
-                send(h, BM_SETSTATE, 0, 0);
+                set_state(h, st & !(DOWN | TRACK));
+                if st & BST_PUSHED != 0 {
+                    send(h, BM_SETSTATE, 0, 0);
+                }
             }
             0
         }
@@ -570,7 +606,7 @@ pub extern "system" fn button_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             0
         }
         WM_KEYUP if wp == 0x20 => {
-            release(h);
+            release(h, true);
             0
         }
         BM_GETCHECK => state(h) & (BST_CHECKED | BST_INDETERMINATE),
@@ -588,7 +624,11 @@ pub extern "system" fn button_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             }
             0
         }
-        BM_GETSTATE => state(h) & (BST_CHECKED | BST_INDETERMINATE | BST_PUSHED | BST_FOCUS),
+        BM_GETSTATE => {
+            let st = state(h);
+            let track = if st & TRACK != 0 { TRACK_STATE } else { 0 };
+            st & (BST_CHECKED | BST_INDETERMINATE | BST_PUSHED | BST_FOCUS) | track
+        }
         BM_SETSTATE => {
             let st = state(h);
             let want = if wp != 0 { st | BST_PUSHED } else { st & !BST_PUSHED };

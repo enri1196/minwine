@@ -4,12 +4,15 @@
 //! An object holds Windows' two planes in device-bitmap layout (rows
 //! word-aligned, top-down): a 1-bpp mask (AND above XOR for a monochrome
 //! image, so twice the height) and, for a colour image, a 32-bpp colour
-//! plane (0x00RRGGBB, black where the mask is set). The system images are
+//! plane (0x00RRGGBB, black where the mask is set; 0xAARRGGBB, straight
+//! alpha, for an image with per-pixel alpha, D441). The system images are
 //! drawn here from simple shapes with Windows' sizes, kinds and hot spots
 //! (run r3 of `m9_focus_probe`) and minwine's own pixels: nothing is taken
 //! from Windows, Wine or ReactOS (D1).
 
 use std::collections::HashMap;
+
+pub mod png;
 
 pub const INVALID_CURSOR: u32 = 1402;
 pub const INVALID_ICON: u32 = 1414;
@@ -32,6 +35,10 @@ pub struct Image {
     pub height: i32,
     pub mask: Vec<u8>,
     pub color: Option<Vec<u8>>,
+    /// The colour plane's top bytes are per-pixel alpha (a 32-bpp
+    /// resource image with alpha, or a PNG image, D441): drawn blended,
+    /// the mask aside.
+    pub alpha: bool,
 }
 
 /// Bytes per row of a 1-bpp and a 32-bpp device bitmap.
@@ -54,15 +61,18 @@ impl Image {
         self.color.as_ref().and_then(|c| c.get(i..i + 4)).map_or(0, |b| u32::from_le_bytes(b.try_into().expect("4")))
     }
 
-    /// The image as ARGB pixels (top-down, 0xAARRGGBB little-endian) for a
-    /// native cursor (D369): a monochrome image's AND/XOR pairs are
-    /// transparent (1, 0), black (0, 0), white (0, 1), and the inverting
-    /// (1, 1), which Wayland has no way to show, black.
+    /// The image as ARGB pixels (top-down, 0xAARRGGBB little-endian,
+    /// straight alpha) for a native cursor (D369): a monochrome image's
+    /// AND/XOR pairs are transparent (1, 0), black (0, 0), white (0, 1),
+    /// and the inverting (1, 1), which Wayland has no way to show, black.
+    /// An image with alpha keeps it (D441).
     pub fn argb(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(4 * (self.width * self.height) as usize);
         for y in 0..self.height {
             for x in 0..self.width {
-                let v = if self.color.is_some() {
+                let v = if self.alpha {
+                    self.color_at(x, y)
+                } else if self.color.is_some() {
                     if self.mask_bit(x, y) { 0 } else { 0xFF00_0000 | self.color_at(x, y) }
                 } else {
                     match (self.mask_bit(x, y), self.mask_bit(x, y + self.height)) {
@@ -99,7 +109,23 @@ impl Image {
             }
         }
         let hot = (self.hot.0 * w / self.width.max(1), self.hot.1 * h / self.height.max(1));
-        out.image(self.icon, hot)
+        Image { alpha: self.alpha, ..out.image(self.icon, hot) }
+    }
+
+    /// The colour plane premultiplied by its alpha (B, G, R, A bytes), as
+    /// GdiAlphaBlend's AC_SRC_ALPHA takes it; `None` without alpha.
+    pub fn premultiplied(&self) -> Option<Vec<u8>> {
+        if !self.alpha {
+            return None;
+        }
+        let c = self.color.as_ref()?;
+        let mut out = Vec::with_capacity(c.len());
+        for p in c.chunks_exact(4) {
+            let a = u32::from(p[3]);
+            let m = |v: u8| ((u32::from(v) * a + 127) / 255) as u8;
+            out.extend_from_slice(&[m(p[0]), m(p[1]), m(p[2]), p[3]]);
+        }
+        Some(out)
     }
 }
 
@@ -132,6 +158,9 @@ pub struct Cursors {
     /// What the native cursor shows now: the object and whether it is
     /// visible (None before the first change).
     pub native: Option<(u64, bool)>,
+    /// SetCursor was called: from then on a null current cursor is no
+    /// cursor (before it the pointer keeps the desktop's, D369).
+    pub chosen: bool,
 }
 
 const MARK: u64 = 0x4d55;
@@ -201,6 +230,7 @@ impl Cursors {
         if h != 0 {
             self.get(h)?;
         }
+        self.chosen = true;
         let old = std::mem::replace(&mut self.current, h);
         if old != h
             && let Some(i) = self.index(old)
@@ -216,6 +246,13 @@ impl Cursors {
     pub fn show(&mut self, show: bool) -> i32 {
         self.show_count += if show { 1 } else { -1 };
         self.show_count
+    }
+
+    /// The cursor is hidden over the process's surfaces: ShowCursor's count
+    /// below 0, or SetCursor(NULL) (D369); relative mode's second case
+    /// (D432).
+    pub fn hidden(&self) -> bool {
+        self.show_count < 0 || (self.chosen && self.current == 0)
     }
 
     /// The system cursor id of a shared system cursor object.
@@ -349,7 +386,7 @@ impl Canvas {
     }
 
     fn image(self, icon: bool, hot: (i32, i32)) -> Image {
-        Image { icon, hot, width: self.w, height: self.h, mask: self.mask, color: self.color }
+        Image { icon, hot, width: self.w, height: self.h, mask: self.mask, color: self.color, alpha: false }
     }
 }
 
@@ -524,7 +561,7 @@ pub fn from_planes(icon: bool, hot: (i32, i32), w: i32, h: i32, and: &[u8], xor:
     let mut mask = vec![0u8; 2 * n];
     mask[..n.min(and.len())].copy_from_slice(&and[..n.min(and.len())]);
     mask[n..n + n.min(xor.len())].copy_from_slice(&xor[..n.min(xor.len())]);
-    Image { icon, hot, width: w, height: h, mask, color: None }
+    Image { icon, hot, width: w, height: h, mask, color: None, alpha: false }
 }
 
 /// An icon or cursor image as resources hold it (RT_ICON, RT_CURSOR, the
@@ -532,9 +569,11 @@ pub fn from_planes(icon: bool, hot: (i32, i32), w: i32, h: i32, and: &[u8], xor:
 /// u16); then a BITMAPINFOHEADER whose height covers the image and its AND
 /// mask, the palette, the image's rows and the mask's rows, both bottom-up
 /// and DWORD-aligned. A 1-bpp image is monochrome (its rows are the XOR
-/// plane); a 32-bpp one whose mask is clear takes its mask from alpha.
-/// `None` for data too short or in another format (PNG images: not
-/// supported yet, the caller reports it).
+/// plane); a 32-bpp one whose mask is clear takes its mask from alpha
+/// (alpha 0 is masked), and one with any alpha keeps it (D441). The
+/// image may instead be a whole PNG file ([`png`]): an image with alpha,
+/// masked where alpha is 0. `None` for data too short, in another format
+/// or a PNG that does not decode.
 pub fn from_resource(data: &[u8], icon: bool) -> Option<Image> {
     let (hot, d) = if icon {
         ((0, 0), data)
@@ -543,6 +582,20 @@ pub fn from_resource(data: &[u8], icon: bool) -> Option<Image> {
         let hy = u16::from_le_bytes(data.get(2..4)?.try_into().ok()?);
         ((i32::from(hx), i32::from(hy)), data.get(4..)?)
     };
+    if png::is_png(d) {
+        let p = png::decode(d)?;
+        let (w, h) = (p.width as i32, p.height as i32);
+        let mut c = Canvas::new(w, h, true);
+        for y in 0..h {
+            for x in 0..w {
+                let i = 4 * (y * w + x) as usize;
+                let v = u32::from_le_bytes(p.bgra[i..i + 4].try_into().expect("4"));
+                c.set(x, y, v >> 24 != 0, v);
+            }
+        }
+        let hot = if icon { (w / 2, h / 2) } else { hot };
+        return Some(Image { alpha: true, ..c.image(icon, hot) });
+    }
     let u32_at = |i: usize| d.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().expect("4")));
     let u16_at = |i: usize| d.get(i..i + 2).map(|b| u16::from_le_bytes(b.try_into().expect("2")));
     let hsize = u32_at(0)? as usize;
@@ -605,16 +658,18 @@ pub fn from_resource(data: &[u8], icon: bool) -> Option<Image> {
         return Some(c.image(icon, hot));
     }
     let mask_clear = (0..h).all(|y| (0..w).all(|x| !and_bit(x, y)));
+    let has_alpha = bpp == 32 && (0..h).any(|y| (0..w).any(|x| pixel(x, y).1 != 0));
     let mut c = Canvas::new(w, h, true);
     for y in 0..h {
         for x in 0..w {
             let (rgb, alpha) = pixel(x, y);
             let transparent = if bpp == 32 && mask_clear { alpha == 0 } else { and_bit(x, y) };
-            c.set(x, y, !transparent, rgb);
+            let v = if has_alpha { rgb | u32::from(alpha) << 24 } else { rgb };
+            c.set(x, y, !transparent, v);
         }
     }
     let hot = if icon { (w / 2, h / 2) } else { hot };
-    Some(c.image(icon, hot))
+    Some(Image { alpha: has_alpha, ..c.image(icon, hot) })
 }
 
 /// A packed DIB (an RT_BITMAP resource: BITMAPCOREHEADER or
@@ -769,6 +824,29 @@ mod tests {
 
     /// D369, run r3 cur-*, icon-*: shared system objects, sizes and hot
     /// spots, lifetime, SetCursor and ShowCursor.
+    /// D369, D432: the cursor is hidden by a count below 0 or by
+    /// SetCursor(NULL), not by the null cursor before any SetCursor.
+    #[test]
+    fn a_count_below_zero_or_a_null_cursor_hides_it() {
+        let mut c = Cursors::default();
+        assert!(!c.hidden(), "no SetCursor yet: the desktop's cursor");
+        assert_eq!(c.show(false), -1);
+        assert!(c.hidden());
+        assert_eq!(c.show(true), 0);
+        assert!(!c.hidden());
+        let arrow = c.system(false, 32512).unwrap();
+        c.set(arrow).unwrap();
+        assert!(!c.hidden());
+        c.set(0).unwrap();
+        assert!(c.hidden());
+        // A bad handle changes nothing.
+        let mut d = Cursors::default();
+        assert_eq!(d.set(0x1234_5678), Err(INVALID_CURSOR));
+        assert!(!d.chosen && !d.hidden());
+        c.set(arrow).unwrap();
+        assert!(!c.hidden(), "shown again");
+    }
+
     #[test]
     fn cursors_and_icons_follow_run_r3() {
         let mut c = Cursors::default();

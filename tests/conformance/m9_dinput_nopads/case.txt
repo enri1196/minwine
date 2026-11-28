@@ -1,0 +1,23 @@
+# M9 Task 30 (D459 to D463): case m9_dinput's comparison under minwine
+# (tests/guest-progs/m9_dinput.c, default mode: m9_dinput_probe.exe against
+# native probe run r3, run 45870533287, under the fixture's rules
+# DIRECTORY, POST-M9, UNLOAD, ACTION-MAPPING, ABS-BASE, NO-INJECTION and
+# FOCUS-LOCK). The probe's coop and data-acquire families make windows, so
+# the case needs a Wayland session: without a display minwine makes no
+# window and every cooperative level on one fails. On a live desktop the
+# compositor may keep the focus from a later window of the probe
+# (FOCUS-LOCK); the owned nested compositor is the release profile. The
+# empty test script nopads.txt, named by MINWINE_TEST_GAMEPADS, makes
+# minwine open only scripted pads and joysticks, so a real controller on
+# the host cannot add a game controller to the probe's enumeration. On
+# Windows the comparison is case m9_dinput.
+exe = m9_dinput.exe
+files = m9_dinput_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 600
+input = nopads.txt nopads.txt
+host-env = MINWINE_TEST_GAMEPADS=nopads.txt
+stderr-lacks = minwine[guest]: gamepad-test FAIL
+profiles = nested-wayland physical-desktop
+release-profiles = nested-wayland

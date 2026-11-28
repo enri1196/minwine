@@ -193,6 +193,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 146 | NtQueueApcThreadEx | Local | 6 |
 | 147 | NtAlertResumeThread | Broker | 2 |
 | 148 | NtCancelSynchronousIoFile | Broker | 3 |
+| 149 | NtQuerySection | Broker | 5 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -249,6 +250,7 @@ gate entry.
 | guest range | `0x1_0000` to `0x4000_0000_0000` (exclusive) | every guest mapping lies here (D26) |
 | `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only to the guest; the time fields are live, rewritten every 15.625 ms (D31, D53). At `+0xF00`, past Windows' structure, minwine's performance counter mapping: `ULONG Sequence` (0 = none: use `NtQueryPerformanceCounter`), `ULONG` reserved, `ULONG64 Scale`, `LONG64 Offset`; the counter is `(lfence; rdtsc) * Scale >> 64` plus `Offset`, read again if `Sequence` changed (D109) |
 | gate page | `0x7FFD_0000` | read-only; first 8 bytes = address of `sys::gate::gate_entry` (D32, D39) |
+| fast-sync arena | `0x7FF0_0000` | `0xA_0000` bytes, read-write: the handle entries and state words of the fast path for events and semaphores (D421) and the threads' alert words (D423), below |
 
 Everything else is placed by the VA manager at run time, bottom-up from the
 start of the range: the stack, the environment, the process parameters, the
@@ -491,6 +493,12 @@ each DLL's `build.rs`.
 | shcore.dll (M9 Task 25) | `0x3FF8_1000_0000` |
 | comctl32.dll (M9 Task 26, D372) | `0x3FF8_1100_0000` |
 | imm32.dll (M9 Task 27, D410) | `0x3FF8_1200_0000` |
+| uxtheme.dll (M9 Task 46, D437) | `0x3FF8_1300_0000` |
+| dwmapi.dll (M9 Task 46, D437) | `0x3FF8_1400_0000` |
+| dbghelp.dll (M9 Task 46, D445) | `0x3FF8_1500_0000` |
+| xinput1_4.dll (M9 Task 29, D454) | `0x3FF8_1600_0000` |
+| dinput8.dll (M9 Task 30, D460) | `0x3FF8_1700_0000` |
+| dinput.dll (M9 Task 30, D460) | `0x3FF8_1800_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -1036,6 +1044,50 @@ userspace sync engine after releasing it (D69). The engine's contract is in
   resolved objects within the 64-object limit.
 - At `NtTerminateProcess(NULL)` every other thread's waits are dequeued at
   once (D72), so the exiting thread's later releases go to nobody that parks.
+
+## M9 guest-side fast path for events and semaphores (D421)
+
+No call number or argument layout changes; the `Nt*` exports stay plain gate
+calls. The runtime maps the **fast-sync arena** at `0x7FF0_0000`
+(`nt_types::fastsync`, `0xA_0000` bytes, read-write, a memfd the host also
+maps at its own address) before any image:
+
+| offset | what |
+|---|---|
+| `0x0` | 16384 handle entries, `u64` each, indexed by `handle / 4 - 1` (the low two bits ignored); 0 is no entry |
+| `0x2_0000` | 4096 slots of 64 bytes: `+0` the state word (`u64`), `+8` a semaphore's maximum (`u32`) |
+| `0x6_0000` | 4096 thread alert words (`u64`), 64 bytes apart, indexed by `(thread id / 4) % 4096` (D423) |
+
+- **Entry:** bits 0..1 the kind (1 manual event, 2 auto event, 3 semaphore);
+  bit 2 the handle grants `MODIFY_STATE`; bit 3 it grants `SYNCHRONIZE`; bits
+  4..19 the slot; bits 32..61 the slot's tag. The NT layer writes one for each
+  handle to a process-local event or semaphore and clears it at close.
+- **Word:** bit 63 `SLOW` (no longer fast, or the slot is free), bit 62
+  `WAITERS` (the engine has the word pinned), bits 32..61 the tag (the slot's
+  generation), bits 0..31 the state (an event's 0 or 1, a semaphore's count).
+- **Guest rule:** kernelbase's `SetEvent`, `ResetEvent`, `ReleaseSemaphore`
+  (with no previous-count pointer), `WaitForSingleObject(Ex)` and
+  `WaitForMultipleObjects(Ex)` (wait-any) that are not alertable change a word
+  only with a `lock cmpxchg` that requires `SLOW` and `WAITERS` clear and the
+  word's tag equal to the entry's; on any other word, a missing entry or
+  right, a wait that would block, or a wait-all, they make the `Nt*` call. A
+  wait that would block first re-reads its words for about 2 µs on a
+  multiprocessor (D422).
+- **Engine rule:** every engine operation on a fast object sets `WAITERS`
+  with an atomic OR before it reads the state, and writes the state back with
+  `WAITERS` clear when no waiter is queued on it any more. A promoted object
+  (inherited, duplicated into another process, named in a process family,
+  D272) has `SLOW` set for good.
+- **Alert word** (D423): bits 0..31 the thread id that owns it (0: none),
+  bit 32 `ALERTED` (an alert is pending), bit 33 `SLEEPING` (the thread sleeps
+  in the host on the word's high half). The runtime claims a thread's word
+  when it registers the thread, if no live thread holds the index. The
+  runtime's `NtAlertThreadByThreadId` sets `ALERTED` with a CAS while the
+  word is still the thread's, and wakes the futex only for a sleeping
+  thread. ntdll's address waits take a pending `ALERTED` before
+  `NtWaitForAlertByThreadId`; their wakers always make the call (D425).
+- `MINWINE_FAST_SYNC=0` (or `off`) leaves the arena without entries or
+  claimed alert words: every operation takes the gateway.
 
 ## M9 user APCs (D245)
 
@@ -1785,11 +1837,11 @@ it does not import gdi32.
 | op | operation | argument slots |
 |---:|---|---|
 | 34 | GetClientRect | HWND, RECT out |
-| 35 | GetDC, GetWindowDC | HWND (0: the screen), 1 for GetWindowDC |
+| 35 | GetDCEx, GetDC, GetWindowDC | HWND (0: the screen), DCX_* flags (GetWindowDC: DCX_WINDOW, 1), hrgnClip, 1 for GetDC and GetWindowDC (clipping from the styles, D443) |
 | 36 | ReleaseDC | HWND, HDC |
 | 37 | BeginPaint's host part | HWND, PAINTSTRUCT out (72 bytes), record (HWND slot: WM_NCPAINT due; MESSAGE: WM_ERASEBKGND due; EXTRA: fErase without a message) |
 | 38 | EndPaint | HWND, PAINTSTRUCT |
-| 39 | invalidate or validate | HWND (0: every window), RECT or 0, HRGN or 0, RDW_* flags |
+| 39 | invalidate or validate | HWND (0: every window), RECT or 0, HRGN or 0 (no region: ERROR_INVALID_HANDLE, D443), RDW_* flags |
 | 40 | GetUpdateRect | HWND, RECT out or 0 |
 | 41 | GetUpdateRgn | HWND, HRGN |
 | 42 | a pending WM_NCPAINT and erase | HWND, record (HWND slot: WM_NCPAINT; PROC: a DC on the update region for WM_ERASEBKGND, or 0) |
@@ -2182,6 +2234,21 @@ The selectors:
 - 30 a popup menu window's size (`[menu, owner]`: width << 32 | height).
 - 31 paint a popup menu window (`[hwnd, hdc, menu, selected]`).
 - 32 the items a key chooses (`[menu, char]`: count << 32 | first).
+- 33 POPUP_ITEM_AT (`[window, menu, x, y]`, D446): the item of popup
+  menu window `window` (showing `menu`) at screen point (x, y), by the
+  popup layout and frame the window is painted with; -1 for none (the
+  frame, outside).
+- 34 BAR_ITEM_AT (`[hwnd, x, y]`, D446): the item of window `hwnd`'s
+  menu bar at screen point (x, y), by the bar's spans (GetMenuBarInfo's
+  item rectangles); -1 for none, or for a window without a bar.
+- 35 ITEM_RECT (`[window, menu, item, RECT*]`, D446): item `item`'s
+  screen rectangle in popup menu window `window`; 0 for a missing item, a
+  bad buffer ERROR_NOACCESS (998).
+
+user32 exports GetMenuItemRect and MenuItemFromPoint over 33 to 35 and
+GetMenuBarInfo (D446): a popup menu counts only while a menu loop of the
+process shows it in a `#32768` window. For its menu loops' show delay,
+user32 now imports GetTickCount from kernelbase.
 
 Guest-visible details:
 
@@ -2233,6 +2300,13 @@ The selectors:
 - 3 GetTextExtentExPointW (`[hdc, string*, count, max_extent, fit*,
   dx*, size*]`; a `max_extent` of -1 asks for no fit).
 - 4 ExtTextOutW (`[hdc, x, y, options, rect*, string*, count, dx*]`).
+- 5 the fonts EnumFontFamilies reports (`[face*, out*, capacity, ex,
+  charset]`): EnumFontFamiliesW's (`ex` 0) or EnumFontFamiliesExW's for
+  lfCharSet `charset` (`ex` 1). `face` is a UTF-16 name of up to 32
+  units, NULL or empty for every family. Up to `capacity` records of 448
+  bytes are written (`gdi_text::ENUM_RECORD`: ENUMLOGFONTEXW, then
+  NEWTEXTMETRICEXW at `ENUM_METRICS`, 348); the value is how many fonts
+  there are.
 
 gdi32 exports:
 
@@ -2240,9 +2314,12 @@ gdi32 exports:
 - ExtTextOutW/A and TextOutW/A;
 - GetTextExtentPoint32W/A, GetTextExtentPointW and GetTextExtentExPointW/A;
 - GetTextMetricsW;
+- EnumFontFamiliesW, EnumFontFamiliesExW and EnumFontFamiliesA, calling
+  the procedure in-process over records fetched with selector 5;
 - Set/GetTextColor, Set/GetBkColor, Set/GetBkMode and Set/GetTextAlign.
 
-The A forms convert with ntdll's RtlMultiByteToUnicodeN; gdi32 now also
+The A forms convert with ntdll's RtlMultiByteToUnicodeN, and
+EnumFontFamiliesA's names back with RtlUnicodeToMultiByteN; gdi32 now also
 imports RtlAllocateHeap and RtlFreeHeap. The fonts are the system's,
 realized by `crates/text` (cosmic-text) in the host.
 
@@ -2304,7 +2381,7 @@ realized by `crates/text` (cosmic-text) in the host.
 - MessageBox builds a DLGTEMPLATE in heap memory and runs it as a modal
   dialog; no bridge operation is added.
 
-## M9 comctl32 (D372, D398)
+## M9 comctl32 (D372, D398, D434, D440)
 
 - `comctl32.dll` is a guest DLL at `0x3FF8_1100_0000`. It imports from
   ntdll, kernelbase, user32 and gdi32 and adds no bridge operation.
@@ -2320,9 +2397,46 @@ realized by `crates/text` (cosmic-text) in the host.
 - **Property sheet pages** are copies after an 8-byte header; the handle
   is the copy.
 - **Diagnostics** go through `MinwineLog`: one line per
-  InitCommonControlsEx call that asks for families with no classes yet,
-  and one line when comctl32 runs under an activated context of the
-  program's own.
+  InitCommonControls or InitCommonControlsEx call that asks for classes
+  minwine does not have (naming them, D440), and one line when comctl32
+  runs under an activated context of the program's own.
+- **Window classes** (D440). `SysTabControl32`, `ToolbarWindow32`,
+  `tooltips_class32`, `msctls_statusbar32` and `ReBarWindow32` are
+  registered by InitCommonControls and InitCommonControlsEx (by family) as
+  CS_GLOBALCLASS classes of comctl32's instance with 8 window extra bytes:
+  the address of the control's heap block of state. No bridge operation is
+  added; the controls draw through gdi32 and user32.
+- **Application global classes** (D440). The runtime's class lookup
+  (`nt_layer::windows::Windows::find`, behind CreateWindowEx,
+  GetClassInfo, FindWindow and UnregisterClass) finds a module's own class
+  first, then a CS_GLOBALCLASS class of the process for any instance, then
+  a system class.
+- **Tooltip windows** (D440). A top-level window of a class named
+  `tooltips_class32` with an owner is drawn in its own frame and shown as
+  an SDL tooltip popup (`video::Command::Popup` with `tooltip: true`) over
+  its owner's toplevel, made when it shows and destroyed when it hides, as
+  a combo box's list is (D396). Without an owner it is an ordinary
+  toplevel.
+- **WM_PRINT** (D440). user32's DefWindowProc answers WM_PRINT with
+  WM_ERASEBKGND (PRF_ERASEBKGND) and WM_PRINTCLIENT (PRF_CLIENT) to the
+  window, with the DC; nothing for a hidden window under
+  PRF_CHECKVISIBLE.
+- **Ordinals** (D434). InitCommonControls is exported at 17, TaskDialog at
+  344, TaskDialogIndirect at 345, LoadIconWithScaleDown at 381, and
+  SetWindowSubclass, GetWindowSubclass, RemoveWindowSubclass and
+  DefSubclassProc at 410 to 413, Windows' ordinals, with their names. The
+  other exports have names only; their ordinals are lld's (414 and up).
+  All are exported in versions 5.82 and 6.
+- **Subclassed windows** (D434) have the window property
+  `CC32SubclassInfo`, a heap block of comctl32's, and comctl32's master
+  procedure as their window procedure (set with SetWindowLongPtrW, so the
+  window is Unicode while subclassed). The original procedure comes back
+  when the last callback is removed, unless another procedure was set over
+  the master one.
+- **Task dialogs** (D434) are `#32770` dialogs with standard child
+  controls, not DirectUI. Their control ids (0x3000 up for buttons, 0x3800
+  up for radio buttons, 0x3E00 to 0x3E05 for the icon, texts and check box)
+  are comctl32's own; TDM_* messages take the caller's ids.
 
 ## M9 app identity (D375, D400)
 
@@ -2581,3 +2695,914 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   window while it has a context, with the area of its first candidate
   form, its composition form or its caret. It checks this before message
   retrieval and the focus, caret and IMM operations.
+
+## M9 mouse, cursor and raw input (D429 to D432)
+
+- **op::MOUSE** (107), `[selector, ...]`: the mouse, the cursor and raw
+  input; the private `input-device-bridge`. Selectors so far:
+  - **COMPLETE** (0) `[target, hit, flags]`: the calling thread's first
+    pointer record is complete; its message goes to `target` with
+    hit-test code `hit`. Flag 1 (`COMPLETE_DROP`) drops it instead
+    (eaten, nowhere, a disabled window). It answers 1 when there was a
+    record, else 0.
+  - **GET_DOUBLE_TIME** (1): GetDoubleClickTime.
+  - **SET_DOUBLE_TIME** (2) `[ms]`: SetDoubleClickTime (0 is 500, more
+    than 5000 is 5000).
+  - **TRACK** (3) `[hwnd, flags, hover]`: TrackMouseEvent's request for
+    the calling thread (TME_HOVER, TME_LEAVE, TME_NONCLIENT, TME_CANCEL;
+    user32 checks cbSize and unknown flags); a missing window is
+    ERROR_INVALID_WINDOW_HANDLE (1400). A hover sets the host timer
+    `HOVER_TIMER` (0xFFFF_0B0E) on the window, which retrieval consumes
+    like the caret's: the program never sees it.
+  - **TRACK_QUERY** (4) `[out*]`: TME_QUERY, three u64 (flags, window,
+    hover time); a bad buffer is ERROR_NOACCESS (998).
+  - **GET_POS** (5) `[POINT*, physical]`: GetCursorPos in the caller's
+    view, or GetPhysicalCursorPos; a bad buffer is 998.
+  - **SET_POS** (6) `[x, y, physical]`: SetCursorPos or
+    SetPhysicalCursorPos, clamped to the clip and the virtual screen; a
+    warp inside the surface the pointer is over, else
+    ERROR_ACCESS_DENIED (5). In relative mode it places the virtual
+    cursor with no warp and succeeds; a WM_MOUSEMOVE record follows
+    unless the raw mouse holds RIDEV_NOLEGACY.
+  - **CLIP** (7) `[RECT*]`: ClipCursor; 0 ends the clip; a rectangle
+    while no window of the process is foreground is ERROR_ACCESS_DENIED;
+    a bad buffer is 998.
+  - **GET_CLIP** (8) `[RECT*]`: GetClipCursor in the caller's view.
+  - **REPLAY** (9) `[button]` (D446): the press that ended a menu is not
+    eaten. A new pointer record of `button` (Windows' order: 0 left, 1
+    right, 2 middle, 3 and 4 the X buttons) going down at the current
+    cursor point is queued for the toplevel under the pointer, routed as
+    a record is routed now (the menu loop released its capture first),
+    ahead of the receiving thread's other input and merged with nothing.
+    It leaves the button state and the double-click state alone (its
+    completion is no double click); its time is the call's. It answers 1
+    when queued, 0 when the pointer is over no surface of the process.
+  - Raw input (D431). user32's functions pass their arguments through;
+    the host validates, writes the counts and sizes and copies the
+    structures (Windows' 64-bit layouts) into the guest buffers. An error
+    is the UINT functions' -1 (RegisterRawInputDevices' FALSE) with the
+    error as the last error; a count or size written with
+    ERROR_INSUFFICIENT_BUFFER (122) stays written.
+    - **RAW_REGISTER** (10) `[RAWINPUTDEVICE*, count, cbSize]`:
+      RegisterRawInputDevices, all or nothing; 1, or 87, 1004 or 998 (an
+      unreadable array).
+    - **RAW_REGISTERED** (11) `[RAWINPUTDEVICE*, count*, cbSize]`:
+      GetRegisteredRawInputDevices, sorted by usage page and usage, without
+      RIDEV_DEVNOTIFY; a null count is 998.
+    - **RAW_DEVICES** (12) `[RAWINPUTDEVICELIST*, count*, cbSize]`:
+      GetRawInputDeviceList: the seat's mouse (`0x2_0001`) and keyboard
+      (`0x2_0002`) while SDL reports them.
+    - **RAW_DEVICE_INFO** (13) `[device, command, data*, size*, ansi]`:
+      GetRawInputDeviceInfoW, or GetRawInputDeviceInfoA with `ansi` 1
+      (RIDI_DEVICENAME's size twice the characters, as Windows reports it).
+    - **RAW_DATA** (14) `[HRAWINPUT, command, data*, size*, cbSizeHeader]`:
+      GetRawInputData on the calling thread's readable record.
+    - **RAW_BUFFER** (15) `[RAWINPUT*, size*, cbSizeHeader]`:
+      GetRawInputBuffer: the thread's queued records, oldest first, each
+      block at the next 8-byte boundary; their WM_INPUT messages go.
+  - Another selector is ERROR_INVALID_PARAMETER (87).
+- **WM_INPUT** (0xFF, D431) is an input-list entry (QS_RAWINPUT, 0x400)
+  queued before the legacy message of the same SDL event, wParam
+  RIM_INPUT (0), lParam the HRAWINPUT: `(generation << 16) | (slot + 1)`,
+  below 2^31, never 0. A record reads from the removal of its WM_INPUT
+  until the thread's next removing retrieval; one only peeked does not
+  read. RIDEV_NOLEGACY leaves the legacy message out.
+  WM_INPUT_DEVICE_CHANGE (0xFE) is posted for RIDEV_DEVNOTIFY with
+  GIDC_ARRIVAL (1) or GIDC_REMOVAL (2) and the device handle.
+- **Pointer records** (D429, D430). SDL's pointer events become records in
+  the input list of the thread owning the window under the pointer, or the
+  capture window's thread. GET and PEEK hand the first one out as a
+  retrieval record of kind 10 (`record::POINTER`):
+  - HWND: the top-level window or popup SDL reported, or the capture
+    window;
+  - MESSAGE: the message to start from (WM_MOUSEMOVE, WM_xBUTTONDOWN or
+    UP, WM_MOUSEWHEEL or WM_MOUSEHWHEEL);
+  - WPARAM: its wParam before Shift and Ctrl (the buttons, an X button's
+    number or the wheel's delta in the high word);
+  - LPARAM: the screen point in the thread's view;
+  - FLAGS: 4 (`FLAG_CAPTURED`) when the capture window takes it;
+  - EXTRA: GetMessageExtraInfo's value.
+
+  user32 hit-tests with WM_NCHITTEST, sends WM_PARENTNOTIFY and the
+  WM_MOUSEACTIVATE chain for a press and activates the window it clicked,
+  sends WM_SETCURSOR, answers COMPLETE and retrieves again. A record is
+  handed out only to a retrieval whose filter could take a mouse message.
+- **op::FOCUS SET_FOREGROUND**'s fourth argument: bit 1 the native focus
+  (forced), bit 2 a click's activation (WM_ACTIVATE's WA_CLICKACTIVE,
+  D430).
+- **comctl32's `_TrackMouseEvent`** is a forwarder to user32's
+  TrackMouseEvent (D365, D430).
+- **op::MESSAGE_INFO** `[2]`: GetMessageExtraInfo, the last retrieved
+  message's extra information (D429).
+- **Video commands** (D432): `Warp { id, x, y }` (fixed-point logical
+  units), `MouseRect { id, rect }` (logical x, y, width, height, or
+  `None`) and `RelativeMouse { id, on }`. The platform's `WindowEvent` gains
+  `PointerMotion`, `PointerButton`, `PointerWheel`, `PointerFocus`,
+  `Pointers` and `PointerIgnored` (owned values; points fixed point with
+  256 per unit, the wheel in thousandths of a notch).
+- **Relative mode and the confinement** (D432). The runtime keeps what it
+  last sent and sends only changes. It checks before GET, PEEK, FOCUS and
+  CURSOR (operation 4) are handled, after FOCUS, CURSOR, DESTROY,
+  DESTROY_DONE and every MOUSE selector but COMPLETE, and at a thread's
+  end (its windows and raw registrations go). The foreground state's
+  active toplevel is in relative mode while the process holds the native
+  focus and either a raw mouse (page 1, usage 2) is registered with
+  RIDEV_NOLEGACY or RIDEV_CAPTUREMOUSE, or the cursor is hidden
+  (ShowCursor's count below 0, or SetCursor(NULL) after a SetCursor) and
+  the clip lies inside that window's client (physical view). The
+  commands go in this order: `RelativeMouse { old, false }` with a
+  `Warp` to the virtual cursor (when it is on that surface and the
+  process keeps the focus), the `MouseRect` changes, then
+  `RelativeMouse { new, true }`. While SDL reports relative motion its
+  deltas, scaled from logical units to the surface's physical pixels
+  and with their fractions carried, move the cursor (clamped to the
+  clip, then the virtual screen): GetCursorPos, WM_MOUSEMOVE, a press's
+  and a wheel turn's point and WH_MOUSE_LL's point follow it. No new
+  selector.
+
+## M9 targets' left-out imports (D435) and the power operation (D436)
+
+- **Exports and imports (D435).** shcore exports `CommandLineToArgvW` and
+  now imports kernelbase (`LocalAlloc`, `LocalFree`,
+  `GetModuleFileNameW`, `SetLastError`); shell32's `CommandLineToArgvW`
+  is a forwarder to it (`shcore.CommandLineToArgvW`). shell32 exports
+  `DragAcceptFiles`, `DragQueryFileW`, `DragQueryPoint` and `DragFinish`
+  and now imports user32 (`IsWindow`, `GetWindowLongPtrW`,
+  `SetWindowLongPtrW`). combase exports `PropVariantClear` (ole32
+  forwards) and loads oleaut32's `SafeArrayDestroy` at the first SAFEARRAY
+  it clears. kernelbase exports `CompareStringA`, ucrtbase `_strrev`,
+  `_strlwr`, `_strupr`, `_ismbblead`, `__p__acmdln`, `_wrename` and
+  `_assert`. No new call.
+- **op::POWER** (108, D436), `[selector, a]`: kernelbase's, handled before
+  the bridge gives the calling thread a message queue.
+  - **EXECUTION_STATE** (0) `[flags]`: SetThreadExecutionState for the
+    calling thread; the previous state (always with ES_CONTINUOUS), or
+    ERROR_INVALID_PARAMETER (87) for an unknown bit, ES_USER_PRESENT, or
+    ES_AWAYMODE_REQUIRED without ES_CONTINUOUS. The states are per thread
+    in the runtime and end at `LdrShutdownThread`.
+  - **STATUS** (1) `[out*]`: the 12-byte SYSTEM_POWER_STATUS into
+    kernelbase's buffer, which copies it to the caller's; a bad buffer is
+    ERROR_NOACCESS (998). The data are `/sys/class/power_supply`'s, read
+    only (`sys::power`, `nt_layer::power`).
+  - Another selector is ERROR_INVALID_PARAMETER (87).
+- **Video command** (D436): `ScreenSaver { allow }`, sent when whether
+  some thread holds ES_DISPLAY_REQUIRED with ES_CONTINUOUS changes;
+  `SDL_EnableScreenSaver` or `SDL_DisableScreenSaver` on the original
+  main thread, kept until video is initialized. SDL's video is now
+  initialized with `SDL_HINT_VIDEO_ALLOW_SCREENSAVER` set, so the screen
+  saver runs unless a program asks.
+
+## M9 uxtheme and dwmapi (D437)
+
+- `uxtheme.dll` is a guest DLL at `0x3FF8_1300_0000`. It imports from
+  user32 (IsWindow, GetParent, GetWindowLongW, GetClientRect,
+  MapWindowPoints, SendMessageW) and gdi32 (CreateCompatibleDC,
+  CreateCompatibleBitmap, CreateDIBSection, SelectObject, BitBlt,
+  DeleteDC, DeleteObject) and adds no bridge operation. It exports the 16
+  functions of `exports.def` by name only (lld's ordinals 1 to 16).
+- **No theme handles.** OpenThemeData always answers NULL, so every
+  HTHEME a program passes is E_HANDLE.
+- **Animation buffers** are slots of a 64-entry table in the DLL: a memory
+  DC with the buffer's bitmap selected, the target rectangle's size, its
+  viewport origin putting the rectangle's top-left at the buffer's (D438).
+  The slot keeps BP_PAINTPARAMS' excluded rectangle and blend function for
+  the final copy. A handle is `(serial << 8) | (slot + 1)`.
+- **DrawThemeParentBackground** (D438) hands the parent the child's own
+  DC: SaveDC, IntersectClipRect to the rectangle, OffsetWindowOrgEx by the
+  child's place in the parent, the two messages, RestoreDC. Since D438
+  uxtheme also imports SaveDC, RestoreDC, IntersectClipRect,
+  ExcludeClipRect, OffsetWindowOrgEx, SetViewportOrgEx and GdiAlphaBlend
+  from gdi32.
+- `dwmapi.dll` is a guest DLL at `0x3FF8_1400_0000`. It imports user32's
+  IsWindow only and adds no bridge operation. It keeps no per-window
+  state.
+- **Diagnostics** go through `MinwineLog`: uxtheme writes one line the
+  first time an animation is asked for, and the first time it refuses a
+  buffer for want of a free slot; dwmapi writes D376 `restriction` lines (`dwm-frame-rendering`,
+  `dwm-transitions`, `dwm-taskbar-preview`, `dwm-frame-extend`) once per
+  process and row, and one line per unimplemented attribute.
+
+## M9 gdi32 DC state, shapes, palettes and the display DC (D438)
+
+M9 Task 46 appends operation **109** (`nt_types::window::GDI_DC`,
+`[selector, ...]`, selectors in `nt_types::window::gdi_dc`). Coordinates
+are logical unless named device; RECT, POINT, XFORM, LOGPALETTE and
+RGBQUAD are Windows' layouts. The selectors STATE, GET_CLIP, PIXEL and
+REALIZE set `gdi_dc::OK` (bit 32) in a successful value, so a value of 0 is
+a failure; the others answer 0 for a failure as every bridge call does.
+
+- 0 STATE `[hdc, which, set, value]`: SetROP2 (0), SetStretchBltMode (1),
+  SetPolyFillMode (2), SetGraphicsMode (3), SetLayout (4), SetDCBrushColor
+  (5), the DC pen colour (6), SetMapMode (7); `set` 1 changes it; the
+  previous value. LAYOUT_RTL is kept but drawing is not mirrored
+  (restriction line `gdi-rtl-layout`).
+- 1 POINT `[hdc, which, x, y, out*]`: SetViewportOrgEx (0, device units),
+  SetWindowOrgEx (1), OffsetWindowOrgEx (2), SetBrushOrgEx (3, device
+  units), MoveToEx (4); the previous point into `out` unless NULL.
+- 2 DP_TO_LP `[hdc, points*, count]` (in place); 3 WORLD `[hdc, xform*]`.
+- 4 SAVE `[hdc]`; 5 RESTORE `[hdc, level, free*]` (DIB bits to free, as
+  GDI_SELECT's).
+- 6 COMBINE `[dst, src1, src2, mode]`; 7 ROUND_RGN `[l, t, r, b, w, h]`.
+- 8 SELECT_CLIP `[hdc, hrgn, mode]` (SelectClipRgn is RGN_COPY); 9
+  CLIP_RECT `[hdc, l, t, r, b, exclude]`; 10 CLIP_BOX `[hdc, rect*]`; 11
+  GET_CLIP `[hdc, hrgn]`; 12 RECT_VISIBLE `[hdc, l, t, r, b]`.
+- 13 PEN `[style, width, color]`; 14 EXT_PEN `[style, width, brush style,
+  brush color, brush hatch, count, styles*]` (gdi32 reads the LOGBRUSH);
+  15 HATCH `[style, color]`; 16 PATTERN `[hbitmap]`.
+- 17 LINE_TO `[hdc, x, y]`; 18 POLY `[hdc, points*, count, polygon]`; 19
+  SHAPE `[hdc, shape, l, t, r, b, w, h]`: Rectangle (0), RoundRect (1),
+  Ellipse (2).
+- 20 PIXEL `[hdc, x, y, set, color]`: GetPixel (0) or SetPixel (1); the
+  COLORREF.
+- 21 SET_DIBITS `[hdc, hbitmap, start, lines, bits*, info*, usage]`; 22
+  COLOR_TABLE `[hdc, start, count, quads*, set]` (at most 256 entries).
+- 23 ALPHA `[dst, x, y, w, h, src, sx, sy, sw, sh, blend]` (the
+  BLENDFUNCTION's four bytes).
+- 24 PALETTE `[logpalette*]`; 25 SELECT_PALETTE `[hdc, hpal]`; 26 REALIZE
+  `[hdc]`.
+- 27 DISPLAY_DC `[driver*, device*]` (UTF-16, at most 260 units): a DC of
+  the display for "DISPLAY" or a monitor's `\\.\DISPLAYn`; anything else is
+  ERROR_INVALID_PRINTER_NAME (1801).
+- 28 GAMMA `[hdc, ramp*, set]`: GetDeviceGammaRamp (0) writes the 1536-byte
+  identity ramp; SetDeviceGammaRamp (1) fails with restriction line
+  `display-gamma`.
+- 29 ICM `[hdc, size*, name*]`: GetICMProfileW.
+- Another selector is ERROR_INVALID_PARAMETER (87).
+
+gdi32 exports, besides the targets' 49 imports of these functions,
+SetPolyFillMode. Every drawing operation (PatBlt, FillRect, BitBlt,
+StretchBlt, SetDIBitsToDevice, StretchDIBits, ExtTextOut, the new shapes)
+maps its logical coordinates to the DC's device coordinates first; the
+`gdi` crate has the mapping (`xform`), the rasterizer (`raster`) and the
+operations (`objects::dc`, `objects::shapes`). A new object type, the
+extended pen, has type byte 0x50 in its handle (Windows' number).
+
+
+## M9 private fonts and glyph data (D439)
+
+M9 Task 46 appends four selectors to operation **101** (`GDI_TEXT`, D385):
+
+- 6 ADD_FONT `[data*, size, flags]`: the bytes of a font file (TrueType,
+  OpenType, or a collection) added to the process's font engine; `flags`
+  FR_NOT_ENUM (0x20) keeps its faces out of selector 5. The value is the
+  number of faces added (0: none could be read, or more than 256 MiB). The
+  same bytes added again answer their faces again.
+- 7 GLYPH_INDICES `[hdc, string*, count, out*, flags]`: GetGlyphIndicesW,
+  `count` WORDs written; `flags` bit 0 GGI_MARK_NONEXISTING_GLYPHS.
+- 8 GLYPH_OUTLINE `[hdc, char, format, metrics*, size, buffer*, m11, m12,
+  m21, m22]`: GetGlyphOutlineW, the MAT2's FIXED values as 16.16 integers;
+  GLYPHMETRICS (20 bytes) written unless `metrics` is NULL. The value is 1
+  for GGO_METRICS, the size needed for a NULL buffer or a zero size, else
+  the bytes written; GDI_ERROR (0xFFFFFFFF) with no error code for an
+  unknown format, a glyph index past the face, a face without outlines, a
+  small buffer, or a buffer for a glyph with no bits.
+- 9 OUTLINE_METRICS `[hdc, size, out*]`: GetOutlineTextMetricsW's 232-byte
+  OUTLINETEXTMETRICW followed by the family, style, face and full names
+  (NUL-terminated UTF-16, their offsets in the four name members); the
+  size needed when `out` is NULL, else the bytes copied (at most `size`);
+  0 for a face without outlines.
+
+gdi32 exports AddFontResourceExW, GetGlyphIndicesW, GetGlyphOutlineW and
+GetOutlineTextMetricsW. AddFontResourceExW reads the file itself through
+ntdll (RtlDosPathNameToNtPathName_U, NtOpenFile, NtQueryInformationFile,
+NtReadFile, NtClose, RtlFreeUnicodeString, which gdi32 now imports), so
+the NT file layer resolves the guest path; GetGlyphOutlineW reads the
+MAT2 in the caller (a NULL MAT2 is GDI_ERROR). The host's `crates/text`
+gains `glyph` (skrifa outlines, zeno bitmaps).
+
+## M9 window hooks (D442)
+
+M9 Task 46 appends operation **110** (`nt_types::window::HOOK`,
+`[selector, ...]`, selectors in `nt_types::window::hook`). A chain record
+is eight slots: the hook procedure, its HHOOK (`0x7A000000 | n`), the
+installing thread, its install sequence, 1 for a global hook, its type, 1
+when the host pushed a call frame for the calling thread (call the
+procedure here) or 0 for another thread's low-level hook (forward it), 0.
+
+- 0 INSTALL `[id, proc, hmod, thread]`: SetWindowsHookExW; the HHOOK, or 0
+  with ERROR_INVALID_HOOK_FILTER (1426), ERROR_INVALID_FILTER_PROC (1427),
+  ERROR_ACCESS_DENIED (5, journaling), ERROR_GLOBAL_ONLY_HOOK (1429),
+  ERROR_HOOK_NEEDS_HMOD (1428) or ERROR_INVALID_PARAMETER (87, no such
+  thread), checked in that order.
+- 1 REMOVE `[hhook]`: 1 with the hook's type in the high half, or 0 with
+  ERROR_INVALID_HOOK_HANDLE (1404).
+- 2 BEGIN `[id, record*]`: the first hook of type `id` for the calling
+  thread (its thread hooks, then the global ones, newest first); 1 with the
+  record, 0 for none. 5 BEGIN_AT `[id, sequence, global, record*]`: the
+  hook with that sequence or the first after it (a forwarded call).
+- 3 NEXT `[record*]`: CallNextHookEx, from the innermost call frame; 4 END
+  `[]` ends that frame.
+- 6 LL_EVENT `[event, out*]`: a held low-level event's KBDLLHOOKSTRUCT (24
+  bytes) or MSLLHOOKSTRUCT (32) into `out`; the value is the type in the
+  high half and the message in the low half, 0 when the event is gone.
+- 7 SKIP `[MSG*]`: remove that input message from the calling thread's
+  input list (a WH_KEYBOARD or WH_MOUSE hook blocked a message PeekMessage
+  left).
+- 8 FORWARD `[thread, block*, record*]`: a sync send of private message
+  `HOOK_FORWARD` (0x7FFF000C, window 0) whose wParam is the six-slot block
+  (type, sequence, global, code, wParam, lParam) in the sender's memory;
+  the record is a pending send for SEND_WAIT, deadline 1000 ms (an unknown
+  thread is ERROR_INVALID_THREAD_ID, 1444).
+
+The retrieval steps change as follows (operations 8 and 9):
+
+- A **hardware input message** (a key or mouse message from the input list)
+  comes with record flag `FLAG_INPUT` (8) and its extra information in the
+  record's extra slot. user32 calls WH_KEYBOARD or WH_MOUSE first.
+- **GetMessage's seventh slot**, when 1, asks for record kind `IDLE` (11)
+  before the thread would wait. user32 calls WH_FOREGROUNDIDLE and asks
+  again with 0.
+- **Sent work addressed to a thread** (record HWND 0) is a hook call: the
+  host's `HOOK_LL` (0x7FFF000B, wParam the held event) for a low-level hook
+  watching held input, or `HOOK_FORWARD`. user32 runs the chain from there
+  and answers with RECEIVED. While a low-level hook of a type is installed,
+  platform key or pointer events wait for its answer, and every event
+  behind them waits too. A hook that has not answered after 1000 ms is
+  removed.
+
+user32 exports SetWindowsHookExW, UnhookWindowsHookEx, CallNextHookEx and
+NotifyWinEvent; it calls the hook procedures under the kernel-callback
+guard (D329).
+
+## M9 layered windows, window regions and GetDCEx (D443)
+
+M9 Task 46 widens operation **35** (GET_DC) to `[hwnd, flags, hrgnClip,
+use_style]`: GetDCEx passes its DCX_* flags and region with `use_style`
+0; GetDC passes `[hwnd, 0, 0, 1]` and GetWindowDC `[hwnd, DCX_WINDOW, 0,
+1]`, whose clipping follows WS_CLIPCHILDREN, WS_CLIPSIBLINGS and the
+class's CS_PARENTDC. Under DCX_INTERSECTRGN or DCX_EXCLUDERGN the host
+owns hrgnClip (screen coordinates) once the call succeeds and deletes it
+at ReleaseDC. Operation 39 (invalidate) answers ERROR_INVALID_HANDLE for
+an HRGN that is no region. Operation 95 (RELATION) CHILD_FROM_POINT takes
+`nt_types::window::CWP_HITTEST` (bit 32) above the CWP_* flags: user32's
+mouse hit test, which window regions and layered transparency take part
+in.
+
+It appends operation **111** (`nt_types::window::SHAPE`, `[selector,
+hwnd, ...]`, selectors in `nt_types::window::shape`):
+
+- 0 LAYERED_SET `[hwnd, crKey, bAlpha, dwFlags]`: SetLayeredWindowAttributes;
+  1, or 0 with ERROR_INVALID_PARAMETER (87) for unknown flags or a window
+  without WS_EX_LAYERED.
+- 1 LAYERED_GET `[hwnd, out*]`: the key, alpha and flags as three u32; 0
+  with ERROR_INVALID_PARAMETER before SetLayeredWindowAttributes.
+- 2 RGN_SET `[hwnd, hrgn, redraw]`: SetWindowRgn's host part; the region
+  (window coordinates) becomes the host's, the handle deleted when another
+  replaces it or the window goes; with `redraw` a visible window and what
+  it uncovers of its parent are invalidated. An hrgn that is no region is
+  ERROR_INVALID_HANDLE (6). user32 then sends the position messages with
+  SetWindowPos(SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE |
+  SWP_FRAMECHANGED, and SWP_NOREDRAW without `redraw`).
+- 3 RGN_GET `[hwnd, hrgn]`: GetWindowRgn; the region type, ERROR (0)
+  without a window region. 4 RGN_BOX `[hwnd, RECT*]`: GetWindowRgnBox.
+- 5 HIT `[hwnd, x, y]`: 1 when the window takes the mouse at screen point
+  (x, y): inside its window region, not a layered window the mouse passes
+  through (WS_EX_TRANSPARENT, no attributes yet, alpha 0), not a
+  colour-keyed pixel.
+- 6 MSG_FILTER `[hwnd, message, action, CHANGEFILTERSTRUCT* or 0]`:
+  ChangeWindowMessageFilterEx; ExtStatus written at offset 4; a cbSize
+  other than 8 or an action above 2 is ERROR_INVALID_PARAMETER.
+
+The platform's `video::Command::Create` gains `transparent`
+(SDL_WINDOW_TRANSPARENT, for a window created with WS_EX_LAYERED) and a
+new `Opacity { id, alpha }` command (SDL_SetWindowOpacity, which needs
+the compositor's wp_alpha_modifier_v1). A frame's `shape` (colour key,
+window region in frame coordinates, a buffer alpha) makes the owner
+present it as premultiplied ARGB. A WS_EX_LAYERED window's native show
+waits for its first SetLayeredWindowAttributes.
+
+user32 exports GetDCEx, InvalidateRgn, ValidateRgn, SetWindowRgn,
+GetWindowRgn, GetWindowRgnBox, SetLayeredWindowAttributes,
+GetLayeredWindowAttributes and ChangeWindowMessageFilterEx.
+
+## M9 image sections (D445)
+
+M9 Task 46 appends syscall **149 `NtQuerySection(SectionHandle,
+SectionInformationClass, SectionInformation, SectionInformationLength,
+ReturnLength)`** (Broker, 5 arguments; `NtRequest::QuerySection`, the
+length a `SIZE_T`, `ReturnLength` an optional `PSIZE_T`, 8-aligned). A
+pseudo or non-section handle is `STATUS_OBJECT_TYPE_MISMATCH`, a handle
+without `SECTION_QUERY` `STATUS_ACCESS_DENIED`. Classes
+(`nt_types::section::class`): 0 `SECTION_BASIC_INFORMATION` (24 bytes:
+`BaseAddress` 0, `AllocationAttributes` — `SEC_FILE | SEC_IMAGE` or
+`SEC_FILE | SEC_IMAGE_NO_EXECUTE` for an image, `SEC_FILE | SEC_COMMIT`
+for a data file, `SEC_COMMIT` for a pagefile section — and
+`MaximumSize`); 1 `SECTION_IMAGE_INFORMATION` (64 bytes, layout in
+`nt_types::section::image_information`) and 3
+`SectionOriginalBaseInformation` (the image base, 8 bytes), both
+`STATUS_SECTION_NOT_IMAGE` (0xC0000049) for a section that is not an
+image; 2 and 4 `STATUS_NOT_IMPLEMENTED`; others
+`STATUS_INVALID_INFO_CLASS`. A buffer shorter than the class is
+`STATUS_INFO_LENGTH_MISMATCH`. ntdll exports it and `ZwQuerySection`.
+
+`NtCreateSection` accepts `SEC_IMAGE` and `SEC_IMAGE_NO_EXECUTE` alone
+(any other attribute with them is `STATUS_INVALID_PARAMETER_6`; no file is
+`STATUS_INVALID_FILE_FOR_SECTION`; `SEC_IMAGE_NO_EXECUTE` with a
+protection other than `PAGE_READONLY` is `STATUS_INVALID_PAGE_PROTECTION`).
+The file must be an image: empty `STATUS_MAPPED_FILE_SIZE_ZERO`, no `MZ`
+or no `PE\0\0` at `e_lfanew` `STATUS_INVALID_IMAGE_NOT_MZ` (D281's
+rule), headers the memory manager refuses `STATUS_INVALID_IMAGE_FORMAT`.
+`MaximumSize` is not used: the section is `SizeOfImage` rounded up to a
+page.
+
+`NtMapViewOfSection` of an image section maps the whole image from
+offset 0 (a nonzero offset is `STATUS_INVALID_PARAMETER`, `ViewSize` in is
+not used and out is the image's size); `Win32Protect` must be a valid
+protection the handle's access allows and otherwise has no effect
+(`PAGE_READONLY` only for `SEC_IMAGE_NO_EXECUTE`, else
+`STATUS_SECTION_PROTECTION`). Success statuses: `STATUS_SUCCESS` at the
+image base, `STATUS_IMAGE_NOT_AT_BASE` (0x40000003) elsewhere,
+`STATUS_IMAGE_MACHINE_TYPE_MISMATCH` (0x4000000E) for an image of a
+machine other than x86-64, which takes precedence. An image with
+`IMAGE_FILE_RELOCS_STRIPPED` whose base is taken is
+`STATUS_CONFLICTING_ADDRESSES`. kernelbase's `MapViewOfFileEx` counts any
+`NT_SUCCESS` status a success. The region is `MEM_IMAGE` and
+`NtUnmapViewOfSection` unmaps it; a module the loader mapped stays
+`STATUS_NOT_SUPPORTED`.
+
+The section's host object is a memfd holding the laid-out image
+(`sys::mm::Backing::write_at`), mapped `MAP_PRIVATE`; `Backing` gains a
+keep-alive payload (`with_keepalive`), which carries the image's share
+catalog record. The catalog's record flags gain `R_IMAGE` (bit 10) for
+an image section or view of the file in the member's process; the
+catalog layout and version are unchanged.
+
+`LdrLoadDll`'s search flags gain `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR`
+(0x100): with it a name without a path is `STATUS_INVALID_PARAMETER`.
+
+`dbghelp.dll` is a guest DLL at `0x3FF8_1500_0000` that imports nothing
+of its own; its three exports are forwarders to ntdll
+(`ImageNtHeader`, `ImageRvaToVa`, `ImageDirectoryEntryToData`).
+
+
+## M9 gamepads and XInput (D453 to D455)
+
+M9 Task 29 appends window-bridge operation **112 `GAMEPAD`**
+(`nt_types::window::GAMEPAD`, `LAST` is now 112), `[selector, ...]`.
+It is `xinput1_4.dll`'s, handled before the bridge gives the calling
+thread a message queue, like `POWER` (D436). No syscall number is added.
+The first call of the process starts the platform's gamepad part; without
+one (no platform service, no SDL joystick support) the runtime logs
+`restriction gamepads-unavailable` once and every slot reads
+disconnected.
+
+The value is the DWORD the XInput function returns, plus
+`gamepad::LAST_ERROR_ZERO` (bit 32) when the caller must set the last error
+to 0: a 1167 or 4306 answer that queried a slot (D453; never while
+XInputEnable(FALSE) holds, except for the audio query, which is not
+gated). Otherwise the last error is left alone. The bridge's Win32 error is
+0, except ERROR_NOACCESS (998), value 0, when a guest buffer the answer
+needed could not be read or written (the guest raises or reports it), and
+ERROR_INVALID_PARAMETER (87) for an unknown selector. `index` is a DWORD.
+
+| selector | arguments | answer |
+|---:|---|---|
+| 0 `STATE` | index, out* | XInputGetState: 16-byte XINPUT_STATE (packet number, XINPUT_GAMEPAD), no Guide bit |
+| 1 `STATE_EX` | index, out* | ordinal 100: the same 16 bytes with Guide (0x0400) |
+| 2 `SET_STATE` | index, vibration* | XInputSetState: the 4-byte XINPUT_VIBRATION, read only for a connected slot |
+| 3 `CAPS` | index, flags, out* | XInputGetCapabilities: 20-byte XINPUT_CAPABILITIES |
+| 4 `CAPS_EX` | index, flags, out* | ordinal 108 once its first argument was checked: 32-byte XINPUT_CAPABILITIES_EX (vendor, product, version, two zero fields) |
+| 5 `BATTERY` | index, device type, out* | XInputGetBatteryInformation: 2-byte XINPUT_BATTERY_INFORMATION; written (`0000`) for an empty slot too |
+| 6 `KEYSTROKE` | index, out* | XInputGetKeystroke: 8-byte XINPUT_KEYSTROKE; index 255 is any slot |
+| 7 `AUDIO` | index, render*, render count*, capture*, capture count* | XInputGetAudioDeviceIds (u32 counts in WCHARs): a connected pad has no headset (counts 0, an empty string in a buffer of a unit or more) |
+| 8 `ENABLE` | enable | XInputEnable; value 0 |
+
+The guest checks D453's arguments first, in Windows' order; the operation
+refuses them again itself with 160 and the last error kept: an index other
+than 0 to 3 (or 255 for `KEYSTROKE`), flags other than 0 or 1 (`CAPS`,
+`CAPS_EX`), a null output or vibration pointer, and for `AUDIO` a buffer
+without its count or no count at all. Ordinal 108's first argument (1, else
+ERROR_INVALID_DATA) is the guest's alone. A non-null pointer of an empty
+slot is never touched. The model is `nt_layer::gamepad`: slots (lowest free;
+a fifth pad waits; an SDL instance id is never a slot), D453's conversion,
+packet numbers (1 for a new connection, moved only by a data change, the
+Guide bit included; kept while disabled), VK_PAD_* keystrokes (dead zones
+7849 and 8689, trigger threshold 30, KEYDOWN, KEYUP, KEYDOWN|REPEAT after
+400 ms then every 100 ms at reads, 32 events a slot), and the vibration.
+
+**Platform commands** (`platform::gamepad::Command`, inside
+`service::Command::Gamepad`, run on the original main thread, no video
+needed):
+
+- `Start { script }`: `sys::sdl::Owner::start_gamepads` sets
+  `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS`, adds the 753 pinned
+  SDL_GameControllerDB Linux mappings (`crates/sys/data/gamecontrollerdb-linux.txt`,
+  D455) with `SDL_AddGamepadMapping` before `SDL_InitSubSystem(SDL_INIT_GAMEPAD)`,
+  and answers after a first pump. Mappings SDL refuses are reported as a
+  pad error record.
+- `Rumble { instance, low, high }`: `SDL_RumbleGamepad` for 0xFFFF ms (SDL's
+  longest, `SDL_MAX_RUMBLE_DURATION_MS`), 0 ms for zero. The runtime posts
+  it without waiting (`Client::post`) when a pad's vibration changes, at
+  XInputEnable, and again every 30 s while it runs; at the process's end
+  it sends zero to every running pad before the platform stops, and SDL's
+  owner stops every pad's motors before closing it.
+- `TestStep`: the test script's next step, then a pump.
+
+Once the part is on, the main loop pumps every 4 ms while a pad is open and
+every 8 ms otherwise, with or without video. Each pump turns SDL's
+`GAMEPAD_ADDED`, `REMOVED`, `REMAPPED`, `AXIS_MOTION`, `BUTTON_DOWN`/`UP`
+and `JOYSTICK_BATTERY_UPDATED` into owned records (`PadEvent`: `Added`
+with instance id, name, vendor, product, version, wireless, rumble
+capability, power and state; `Removed`; `State`, at most one per pad per
+pump, the 15 positional buttons as bits 0 to 14 in SDL's order and the six
+axes; `Power`; `Error`), which the runtime's pad waker applies to the model
+after every pump.
+
+M9 Task 30 (D463) adds joysticks. The part also opens every joystick SDL
+reports that is not a gamepad (`SDL_EVENT_JOYSTICK_ADDED` with
+`SDL_IsGamepad` false) and turns `JOYSTICK_ADDED`, `REMOVED`,
+`AXIS_MOTION`, `HAT_MOTION` and `BUTTON_DOWN`/`UP` of those into their own
+records: `JoystickAdded` (`JoystickInfo`: instance id, name, vendor,
+product, version, SDL's counts of axes, buttons and hats; and the state),
+`JoystickRemoved`, and `JoystickState`, at most one per joystick per pump
+(`JoystickState`: every axis, the first 128 buttons as the bits of a
+`u128`, every hat as SDL's `SDL_HAT_*` bits). A joystick that a new mapping
+makes a gamepad is removed as a joystick before it is added as a pad.
+XInput ignores the joystick records; the pad waker feeds them, and the pad
+records of the pads that have an XInput slot, to DirectInput's devices
+(below). A pad or joystick open keeps the 4 ms pump.
+
+**Test script** (tests only): `MINWINE_TEST_GAMEPADS` names a text file read
+when the gamepad part starts. One action per line, `#` comment lines and
+blank lines skipped:
+
+```text
+attach <label> <vendor hex> <product hex> wired|wireless rumble|norumble <name...>
+button <label> <button> down|up
+axis <label> <axis> <value>
+detach <label>
+rumble <label> <low> <high>
+joystick <label> <vendor hex> <product hex> <axes> <buttons> <hats> <name...>
+hat <label> <hat> <position>
+sync
+```
+
+`attach` makes an SDL virtual joystick of type gamepad (15 buttons, 6 axes,
+SDL's gamepad order) with a rumble callback that only records the last
+values, or none; the wireless flag is the script's (SDL's virtual driver
+has no connection state). Buttons are SDL's names (`south`, `east`,
+`west`, `north`, `back`, `guide`, `start`, `leftstick`, `rightstick`,
+`leftshoulder`, `rightshoulder`, `dpup`, `dpdown`, `dpleft`, `dpright`) or
+0 to 14; axes `leftx`, `lefty`, `rightx`, `righty`, `lefttrigger`,
+`righttrigger` or 0 to 5, with the raw value `SDL_SetJoystickVirtualAxis`
+takes (a trigger rests at -32768; SDL's stick Y is positive down).
+`rumble` checks the callback's last values. `joystick` (M9 Task 30, D463)
+makes an SDL virtual joystick that is not a gamepad (SDL's flight-stick
+type, which has no mapping) with the given counts (decimal, 0 to 65535);
+`button`, `axis`, `hat` and `detach` work on it, and `button` and `axis`
+also take any number 0 to 255 (SDL refuses one the device lacks, which is
+a failed line). `hat` sets a virtual hat to `centered`, `up`, `right`,
+`down`, `left`, `rightup`, `rightdown`, `leftup`, `leftdown` or SDL's
+`SDL_HAT_*` bits as a number 0 to 15. `sync` ends a step: the lines
+before the first `sync` are applied at start, and each `XInputEnable(TRUE)`
+applies the next step and a pump before it returns. A failed line is logged
+as `gamepad-test FAIL <line> (<reason>)`. While a script runs, the gamepad
+part opens only the pads and joysticks the script attached: a real pad on
+the host gets no slot and a real joystick is not opened
+(`Owner::gamepads_virtual_only`). DirectInput's calls do not advance the
+steps; only `XInputEnable(TRUE)` does.
+
+**`xinput1_4.dll`** (M9 Task 29, D452 to D456) is a guest DLL at
+`0x3FF8_1600_0000` that imports nothing; it reaches the runtime only
+through operation 112 (`MinwineWindow` through the gate). Its exports are
+`XInputGetState` 2, `XInputSetState` 3, `XInputGetCapabilities` 4,
+`XInputEnable` 5, `XInputGetBatteryInformation` 7, `XInputGetKeystroke` 8,
+`XInputGetAudioDeviceIds` 10, and, without a name as on Windows, 100
+(`XInputGetStateEx`) and 108 (`XInputGetCapabilitiesEx`); there is no
+`DllMain` export (D11). An `exports.def` line `Name @N NONAME` is an export
+by ordinal only: guest-build gives it `-export:Name,@N,NONAME`,
+`check-guest-binaries` checks that the binary has it at `N` with no name
+and no other nameless entry, and `api-status` takes its status line
+without a reference name. Each function checks D453's arguments first
+(the index, ordinal 108's first argument, the flags, a null pointer) and
+answers them without the operation. The operation writes STATE,
+STATE_EX, CAPS, CAPS_EX, BATTERY and KEYSTROKE answers into the DLL's
+own stack buffers, which the DLL copies to the caller's pointer when the
+answer writes it (a success; for BATTERY a 1167 too), so a bad pointer
+faults in the caller's thread and an empty slot's pointer is never
+touched. SET_STATE and AUDIO get the caller's pointers, read only for a
+connected slot; when the operation answers ERROR_NOACCESS, the DLL makes
+the same reads and writes itself, which raise the access violation. The
+DLL sets the last error to 0 when the answer carries `LAST_ERROR_ZERO`.
+
+## M9 DirectInput (D460 to D463)
+
+M9 Task 30 appends window-bridge operation **113 `DINPUT`**
+(`nt_types::window::DINPUT`, `LAST` is now 113), `[selector, ...]`. It
+is `dinput8.dll`'s and `dinput.dll`'s (D460), handled before the bridge
+gives the calling thread a message queue, like `GAMEPAD`. No syscall
+number is added. The devices live in `nt_layer::dinput`, beside raw input
+in the runtime's `Desktop` (D463).
+
+**The DLLs.** `dinput8.dll` (`0x3FF8_1700_0000`: `DirectInput8Create` 1,
+`DllCanUnloadNow` 2, `DllGetClassObject` 3) and `dinput.dll`
+(`0x3FF8_1800_0000`: `DirectInputCreateA` 1, `DirectInputCreateEx` 2,
+`DirectInputCreateW` 3, `DllCanUnloadNow` 4, `DllGetClassObject` 5) are
+guest DLLs built from one guest library crate, `guest-dlls/dinput-core`,
+of which each links its own copy. They import only ntdll
+(`RtlAllocateHeap`, `RtlFreeHeap`, `RtlPcToFileHeader`) and kernelbase
+(`GetProcessHeap`, `MultiByteToWideChar`). They have no `DllMain` export
+(D11), and neither the registration exports nor `GetdfDIJoystick` (D459).
+A module handle is valid when `RtlPcToFileHeader(hinst)` gives `hinst`
+back. The registry's seed level 4 adds the four DirectInput classes below
+`HKLM\SOFTWARE\Classes\CLSID` (D460).
+
+**Answers.** The value's low 32 bits are the HRESULT the method returns;
+`ENUM`, `OBJECTS` and `DATA` put a count in the high 32 bits, `CREATE`
+the device id. The bridge's Win32 error is 0, except
+ERROR_INVALID_HANDLE (6) for a device id that is not, or no longer, a
+device's (value 0), ERROR_INVALID_PARAMETER (87) for an unknown selector,
+and ERROR_NOACCESS (998) for guest memory the runtime could not read or
+write (value 0; nothing changed). A device id is a nonzero u32: the slot
+plus one in bits 0 to 15, the slot's generation (1 to 0x7FFF) in bits 16
+to 30; a released device's id is stale. At most 4096 devices are alive
+(CREATE answers E_OUTOFMEMORY beyond).
+
+**Pointers** (D457's design). Every structure is Windows' x64 layout.
+Inputs (GUIDs, DIDATAFORMAT with its object array and their GUIDs,
+DIPROPHEADER and the property's value) are read where the arguments
+point: the DLL passes the caller's pointer after touching it, or a copy
+in its own memory. Outputs are written into the DLL's own buffer, which
+the DLL copies to the caller's only when the HRESULT says the method
+wrote (S_OK, and S_FALSE where it carries data: DI_BUFFEROVERFLOW,
+USERNAME's empty string). So a bad caller pointer faults in the caller's
+thread and a refused call never touches the caller's memory. A NULL caller
+pointer is passed as 0 and answered as Windows answers it (E_POINTER or
+E_INVALIDARG, per method). `wide` is 1 for a W interface pointer, 0 for
+an A one (ANSI names are the ASCII names, other characters `?`).
+
+| selector | arguments | answer and output |
+|---:|---|---|
+| 0 `ENUM` | type, flags, legacy, wide, out*, first, capacity | EnumDevices' list: the devices from index `first`, at most `capacity`, each a full DIDEVICEINSTANCEW (1100 bytes) or A (580) with dwSize full; high half: how many are listed. `legacy` 1: DirectInput 7's types (DIDEVTYPE_*, with DIDEVTYPE_HID) for the filter and dwDevType. The mouse, the keyboard, then the connected game controllers |
+| 1 `STATUS` | guid* | GetDeviceStatus: S_OK, DI_NOTATTACHED (1) for an Em/Em2 alias or a game controller the process saw that is gone, DIERR_DEVICENOTREG, E_POINTER for 0 |
+| 2 `FIND` | class guid*, name* (UTF-16), out* | FindDevice: `out` receives the 16-byte instance GUID on S_OK; no path names the keyboard or the mouse (DIERR_DEVICENOTREG); with GUID_DEVCLASS_HIDCLASS or GUID_DEVINTERFACE_HID, a connected game controller's DIPROP_GUIDANDPATH path (any case) names it |
+| 3 `CREATE` | guid*, legacy, id | CreateDevice (`id` 0): a new device, its id in the high half. With an `id`: the device's Initialize: another GUID makes it that device with nothing set; the same GUID changes nothing |
+| 4 `CLOSE` | id | the device's last Release: unacquired and freed, its event released |
+| 5 `INFO` | id, wide, size, out* | GetDeviceInfo with the caller's dwSize (W 1100 or 1080, A 580 or 560): `size` bytes, dwSize as given |
+| 6 `CAPS` | id, size, out* | GetCapabilities with dwSize 24 or 44: `size` bytes |
+| 7 `OBJECTS` | id, filter, wide, out*, first, capacity | EnumObjects' list as `ENUM`'s: full DIDEVICEOBJECTINSTANCEW (576 bytes) or A (316), native offsets |
+| 8 `OBJECT_INFO` | id, obj, how, wide, size, out* | GetObjectInfo with the caller's dwSize (W 576 or 552, A 316 or 292): `size` bytes |
+| 9 `SET_FORMAT` | id, DIDATAFORMAT* | SetDataFormat |
+| 10 `SET_COOP` | id, hwnd, flags | SetCooperativeLevel; the runtime classifies the window (NULL; a live top-level window of the process or the desktop window; anything else) |
+| 11 `GET_PROP` | id, property, header*, out* | GetProperty: `property` is the REFGUID's value (a MAKEDIPROP number up to 0xFFFF, else a GUID's address, which no property matches). `out` receives the header's dwSize bytes: the header as given, then the value |
+| 12 `SET_PROP` | id, property, header* | SetProperty: the value follows the header |
+| 13 `ACQUIRE` | id | Acquire; DIERR_UNPLUGGED (0x80040209) for a game controller that is gone |
+| 14 `UNACQUIRE` | id | Unacquire |
+| 15 `POLL` | id | Poll |
+| 16 `STATE` | id, size, out* | GetDeviceState: exactly the format's size, `size` bytes |
+| 17 `DATA` | id, record size, out*, count, flags | GetDeviceData with the caller's `*pdwInOut` as `count`, `out` 0 for a NULL buffer: the records (24 bytes, or 16 for a legacy device), oldest first; high half: the count to store back. `out` must hold min(count, 65536) records (a device keeps at most 65536) |
+| 18 `NOTIFY` | id, event handle | SetEventNotification: the runtime resolves the handle (EVENT_MODIFY_STATE) to the event object, which the device keeps |
+| 19 `SEND` | id | SendDeviceData's answer: DIERR_NOTACQUIRED, DIERR_INPUTLOST, or E_NOTIMPL when acquired (the DLL then sets the count to 0) |
+
+**What the DLL keeps.** The COM objects, their reference counts and A/W
+pointers, class factories, version and hinst checks, and the uninitialized
+state of an object a factory made (D460) are the DLL's: an uninitialized
+device has no id. `ENUM` and `OBJECTS` fetch the list page by page into
+the DLL's buffer; the DLL then calls the program's callback for each entry
+in the guest, with no host lock held, and stops at DIENUM_STOP. The NULL
+callback checks, the action-mapping methods, the force-feedback methods
+and Escape (D461's answers that need no state) are the DLL's too.
+
+**The input path** (D463). The runtime feeds the devices at
+`runtime::rawinput::deliver`, before raw input, from the events that make
+the window messages: a key's DIK code is its set-1 scan code with 0x80 for
+an `E0` key (Pause 0xC5), a key without a scan code makes nothing, an
+auto-repeat makes nothing and takes no number; buttons; the wheel in
+WHEEL_DELTA units; motion as SDL relative mode's deltas for an exclusive
+mouse under the pointer lock, else as the difference between pointer
+positions in physical pixels (`restriction directinput-mouse-motion
+accelerated`, once). Time stamps are the message time. Every event takes
+the next number of the process's one sequence counter; X and Y of one
+event share it. A foreground device records while its window is the
+foreground window; a background keyboard or mouse while the process has
+the keyboard focus or the pointer (`restriction directinput-background
+absent`, once). A foreground device whose window stops being the
+foreground window or is destroyed is lost (DIERR_INPUTLOST until the next
+Acquire). While a foreground exclusive keyboard is acquired the process
+gets no legacy key messages; while a foreground exclusive mouse is
+acquired its window is in SDL relative mode, the cursor is at the centre
+of the window's rectangle, the process gets no legacy mouse messages, and
+the cursor goes back where it was when that ends. The process's end
+unacquires every device.
+
+**Game controllers** (D462, D463; every value unobserved on Windows). The
+platform's gamepad part starts, once and as at XInput's first call, at
+the first `DINPUT` call that may involve a game controller: `ENUM` for
+type 0 or DI8DEVCLASS_GAMECTRL (4) or the types 0x14 to 0x18 (legacy: 0 or
+DIDEVTYPE_JOYSTICK, with or without DIDEVTYPE_HID), `CREATE` and `STATUS`
+for a GUID that is not the keyboard's, the mouse's or an alias's, and
+`FIND`; the records of its first pump are in the devices before the call
+answers. After every pump the pad waker (on the original main thread)
+applies the pad records to XInput's model and then, with the pads' lock
+still held, takes the windows lock and feeds `nt_layer::dinput`; no code
+holds the windows lock across a round trip to the main thread. DirectInput
+lists, after the mouse and the keyboard, every pad that has an XInput slot
+(in slot order; a fifth pad waiting for a slot is not listed) and every
+joystick that is not a gamepad (in connection order):
+- dwDevType 0x10215 for a pad (0x10804 legacy), 0x10214 for a joystick
+  (0x10204 legacy); usage page and usage 1/5 and 1/4; guidFFDriver
+  GUID_NULL; the instance and product names SDL's name;
+- guidProduct `{vendor | product << 16, 0, 0, 00 00 'P' 'I' 'D' 'V' 'I'
+  'D'}`; guidInstance the same Data1, Data2 the lowest ordinal no connected
+  device with the same ids has, Data3 0, Data4 `00 00 'M' 'I' 'N' 'W' 'N'
+  'E'`; a device that goes and comes back gets its GUID back, and its old
+  device objects take it again;
+- DIPROP_GUIDANDPATH: GUID_DEVCLASS_HIDCLASS and
+  `\\?\hid#vid_<vvvv>&pid_<pppp>&ig_<nn>#minwine&<ordinal>&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}`
+  (`&ig_<nn>`, the XInput slot in hex, for a pad only; ids and ordinal in
+  lowercase hex); DIPROP_VIDPID `vendor | product << 16`;
+  DIPROP_PRODUCTNAME and DIPROP_INSTANCENAME SDL's name;
+  DIPROP_JOYSTICKID the index among the listed game controllers (the last
+  one for a device that went); DIPROP_TYPENAME DIERR_UNSUPPORTED;
+- objects at `c_dfDIJoystick2`'s native offsets: axes X, Y, Z, Rx, Ry, Rz,
+  Slider, Slider at 0 to 28 (DIDFT_ABSAXIS, DIDOI_ASPECTPOSITION, HID
+  usages 0x30 to 0x36), POVs at 32 to 44 (DIDFT_POV, `Hat Switch`, usage
+  0x39), buttons from 48 (DIDFT_PSHBUTTON, `Button <n>`, page 9 usage
+  n + 1), instances per kind from 0; DIPH_BYUSAGE takes
+  `DIMAKEUSAGEDWORD(page, usage)`. A pad has X and Y (left stick, Y down as
+  SDL reports it), Z (left trigger minus right trigger), Rx and Ry (right
+  stick), the D-pad as POV 0, and buttons A, B, X, Y, LB, RB, Back, Start,
+  LS, RS (no Guide). A joystick has SDL's first 8 axes, 4 hats and 128
+  buttons; one with more logs `restriction directinput-joystick-objects
+  truncated` once, at the next `DINPUT` call;
+- values: an axis maps SDL's -32768 to 32767 linearly onto its
+  DIPROP_RANGE (default 0 to 65535) after DIPROP_DEADZONE (inside it, the
+  centre) and DIPROP_SATURATION (beyond it, the end); RANGE, DEADZONE and
+  SATURATION are read per axis and set per axis or on the device (every
+  axis); a RANGE minimum not below its maximum is E_INVALIDARG;
+  LOGICALRANGE and PHYSICALRANGE read -32768 to 32767, GRANULARITY 1;
+  AXISMODE reads absolute and setting relative is DI_PROPNOEFFECT; a POV
+  reads hundredths of a degree clockwise from up, 0xFFFFFFFF centred; a
+  button 0x80 or 0;
+- GetCapabilities: DIDC_ATTACHED only (0 once the device is gone), the
+  counts above; SetCooperativeLevel takes BACKGROUND with EXCLUSIVE; Poll
+  answers DI_NOEFFECT while acquired; a background device records
+  whatever the focus, a foreground one while its window is the foreground
+  window;
+- each pump that changes a controller's state takes one number of the
+  process's sequence counter, shared by every record it makes on each
+  device (one per changed object, in object order), time-stamped with the
+  pump's tick count; the notification event is set once per device the
+  pump changed. XInputEnable does not gate it;
+- hotplug: a controller that goes makes its acquired devices lost
+  (DIERR_INPUTLOST), empties their buffers, leaves EnumDevices, answers
+  DI_NOTATTACHED to GetDeviceStatus, and makes Acquire DIERR_UNPLUGGED and
+  CreateDevice DIERR_DEVICENOTREG until it comes back.
+
+## M9 audio service (D467 to D469, D472 to D475)
+
+M9 Task 31 appends window-bridge operation **114 `AUDIO`**
+(`nt_types::window::AUDIO`, `LAST` is now 114), `[selector, ...]`, the
+ledger's private `audio-service-bridge`. It is the guest audio DLLs'
+(Tasks 32 to 34), handled before the bridge gives the calling thread a
+message queue, like `GAMEPAD` and `DINPUT`. No syscall number and no
+Windows export are added.
+
+**Answers** (D475). The value's low 32 bits are an NTSTATUS; some selectors
+put a count or a flag in the high 32 bits. The bridge's Win32 error is
+always 0: every refusal is an NTSTATUS, an unknown selector
+`STATUS_NOT_IMPLEMENTED`. Bad scalar arguments (a direction other than 0
+or 1, unknown WRITE flags, a value wider than its field) answer
+`STATUS_INVALID_PARAMETER` before anything is touched. Every guest range
+is read or written through the guarded copy, once; a failed copy answers
+`STATUS_ACCESS_VIOLATION`.
+
+| refusal | NTSTATUS |
+|---|---|
+| no such stream, a stale id | `STATUS_INVALID_HANDLE` (0xC0000008) |
+| 64 streams open, or the relay could not be armed | `STATUS_INSUFFICIENT_RESOURCES` (0xC000009A) |
+| a data call of the other direction | `STATUS_INVALID_DEVICE_REQUEST` (0xC0000010) |
+| the stream's fixed endpoint went | `STATUS_DEVICE_REMOVED` (0xC00002B6) |
+| RESET while running | `STATUS_INVALID_DEVICE_STATE` (0xC0000184) |
+| no such active endpoint, no default, or no audio part | `STATUS_NO_SUCH_DEVICE` (0xC000000E) |
+| a refused format | `STATUS_NOT_SUPPORTED` (0xC00000BB), the reason in the high half |
+| a capacity out of range | `STATUS_INVALID_BUFFER_SIZE` (0xC0000206) |
+| a write larger than the free space | `STATUS_BUFFER_TOO_SMALL` (0xC0000023), the padding in the high half |
+| a bad gain or factors | `STATUS_INVALID_PARAMETER` (0xC000000D) |
+| no memory for the staging buffer | `STATUS_NO_MEMORY` (0xC0000017) |
+| SDL refused (logged `audio: SDL: <error>`) | `STATUS_IO_DEVICE_ERROR` (0xC0000185) |
+| START: the audio part could not start | `STATUS_DEVICE_NOT_CONNECTED` (0xC000009D) |
+
+An event handle that is not an event with EVENT_MODIFY_STATE answers as
+`NtSetEvent` would (`STATUS_INVALID_HANDLE`, `STATUS_OBJECT_TYPE_MISMATCH`,
+`STATUS_ACCESS_DENIED`). The operation keeps the event *object*, so closing
+the handle does not stop the signals.
+
+**Start.** The first START, ENDPOINTS, NOTIFICATIONS, NOTIFY, FORMAT or
+OPEN of the process starts the platform's audio part (`Audio(Start)` with
+the guest executable's base name as the stream name, D467). Without a
+platform service or PipeWire, the runtime logs `restriction
+audio-unavailable: <error>` once; START then answers
+`STATUS_DEVICE_NOT_CONNECTED`, ENDPOINTS an empty table at generation 0,
+FORMAT and OPEN `STATUS_NO_SUCH_DEVICE`. The stream selectors never start
+it.
+
+**Arguments.** `direction` is 0 for playback (eRender) and 1 for capture
+(eCapture). `guid*` points at a 16-byte Windows `GUID` (an endpoint's, from
+ENDPOINTS), or is 0 for the default endpoint of the direction (a
+*following* stream, D468). A format is six slots, normalised by the DLL
+from WAVEFORMATEX or WAVEFORMATEXTENSIBLE: `tag` (1 `WAVE_FORMAT_PCM`, 3
+`WAVE_FORMAT_IEEE_FLOAT`; any other tag is refused as an encoding),
+`bits` (`wBitsPerSample`), `valid` (`wValidBitsPerSample`, or `bits`),
+`channels`, `rate` and `mask` (`dwChannelMask`, or `NO_MASK` = 1 << 32 for
+a plain WAVEFORMATEX). D468 and D474 give the accepted set. An `id` is a
+stream id from OPEN: the slot (0 to 63) in bits 0 to 7, the slot's
+generation from 1 above it; never 0.
+
+| selector | arguments | answer |
+|---:|---|---|
+| 0 `START` | — | success, or `STATUS_DEVICE_NOT_CONNECTED` |
+| 1 `ENDPOINTS` | out*, first, count | the header, then the records from index `first`, at most `count` and at most 64; high half: records written |
+| 2 `NOTIFICATIONS` | out*, count | at most `count` (at most 64) notification records, oldest first; high half: bits 32 to 62 the records written, bit 63 `LOST` |
+| 3 `NOTIFY` | event handle | the event set when a notification is queued; 0 clears |
+| 4 `FORMAT` | direction, guid*, tag, bits, valid, channels, rate, mask | success when the endpoint is active (or a default exists) and the format is accepted; else `STATUS_NO_SUCH_DEVICE` or `STATUS_NOT_SUPPORTED` with the reason. It never names a closest format |
+| 5 `OPEN` | direction, guid*, tag, bits, valid, channels, rate, mask, capacity, event handle, out* | opens a stream (paused) and arms its relay; `out` receives the open record. `capacity` 0 asks for the minimum |
+| 6 `CLOSE` | id | the relay ends, then the stream closes |
+| 7 `START_STREAM` | id | high half 1 when it was stopped (0: already running) |
+| 8 `STOP_STREAM` | id | high half 1 when it was running (0: already stopped); queued data kept |
+| 9 `RESET` | id | only when stopped: queue cleared, counts zeroed, a new epoch |
+| 10 `WRITE` | id, data*, frames, flags | queues `frames` of the stream's format from `data`, whole, or refuses them whole (`STATUS_BUFFER_TOO_SMALL`, an overflow counted). Flag `SILENT` (1): silence, `data` not read |
+| 11 `READ` | id, out*, max frames | at most `max frames` (and the capacity) to `out`; high half: bits 32 to 62 the frames, bit 63 `DISCONTINUITY` (data was discarded before them). `out` 0 is refused before anything is taken; a copy that fails loses those frames and the next read reports the discontinuity |
+| 12 `STATUS` | id, out* | the status record; allowed in every state |
+| 13 `GAIN` | id, gain, factors*, count | `gain`: an f32's bits (SDL's scalar stream gain); `count` f32 factors, one per channel (at most 8), applied by the copy, or 0 for none |
+
+FORMAT's and OPEN's reasons (`audio::REASON_*`): 1 the encoding, 2 the
+channels, 3 the rate, 4 a mask with fewer speakers than channels, 5 a
+speaker SDL's layout lacks, 6 two speakers in one place.
+
+**Records** (little-endian; offsets in bytes).
+
+ENDPOINTS' header (16 bytes): u64 generation at 0, u32 total endpoints at
+8, u32 records written at 12. An endpoint record (560 bytes):
+
+| offset | field |
+|---:|---|
+| 0 | GUID (16 bytes, Windows layout) |
+| 16 | u32 direction |
+| 20 | u32 state: 0 active, 1 absent (kept so a GUID keeps resolving) |
+| 24 | u32 1 for the direction's default |
+| 28 | u32 the name's full length in UTF-16 units |
+| 32 | SDL's device format, labelled SDL's choice (D467): u32 `SDL_AudioFormat`, u32 channels, u32 rate, u32 buffer frames |
+| 48 | the name: 256 UTF-16 units, NUL-terminated; longer names are cut at 255 units, never inside a surrogate pair |
+
+A notification record (48 bytes): u64 generation at 0 (the table's
+generation the change made), u32 direction at 8, u32 kind at 12 (1 added,
+2 removed, 3 default changed, 4 format changed), the GUID at 16 (all zero
+for "no default"), and for a format change SDL's device format at 32 (as
+in the endpoint record). The process keeps at most 64; on overflow the
+oldest go and `LOST` is reported once (re-list). A record leaves the
+queue only after it was copied.
+
+OPEN's record (24 bytes): u64 stream id at 0, u32 capacity at 8 (the
+frames granted: at least one SDL device buffer at the stream's rate,
+D474), u32 minimum at 12 and u32 maximum at 16, written only with
+`STATUS_INVALID_BUFFER_SIZE` (then the id is 0, the capacity is the one
+asked for, and the minimum is 0 when the request exceeded two seconds
+before a device was opened), u32 0 at 20. When the record cannot be
+written the stream is closed again before the answer.
+
+STATUS's record (136 bytes; frames are the stream's own):
+
+| offset | field |
+|---:|---|
+| 0 | u32 direction |
+| 4 | u32 state: 0 stopped, 1 running, 2 invalidated |
+| 8 | u64 epoch (0, then one more per RESET) |
+| 16 | u32 capacity |
+| 20 | u32 padding: playback, written and not yet taken by SDL; capture, ready to read |
+| 24 | u64 written (playback) |
+| 32 | u64 consumed (playback): the position, frames SDL took; not frames played |
+| 40 | u64 delivered (capture) |
+| 48 | u64 captured (capture), discarded frames included |
+| 56 | u32 SDL's device buffer frames (no latency) |
+| 60 | u32 flags: bit 0, the device format below is known |
+| 64 | SDL's device format: u32 `SDL_AudioFormat`, u32 channels, u32 rate, u32 buffer frames |
+| 80 | u64 the latest callback's time, performance-counter units (0 before the first) |
+| 88 | u64 this query's time, performance-counter units |
+| 96 | u64 underflows (exact) |
+| 104 | u64 silent frames (an upper bound) |
+| 112 | u64 overflows |
+| 120 | u64 discontinuities |
+| 128 | u64 reroutes |
+
+The times are `NtQueryPerformanceCounter`'s counter (10 MHz from process
+start, D53, D109): a `CLOCK_MONOTONIC` time `t` is the counter now minus
+`(monotonic now - t) / 100`, read together. Underflows, silent frames,
+overflows, discontinuities and reroutes count over the stream's life;
+the rest is zeroed by RESET (D474).
+
+**Notifications and the relay** (D469, D475). Each stream's SDL callback
+writes its eventfd. At OPEN the runtime arms a background watch of the io
+reactor (D298) on it; if it cannot, OPEN is undone and answers
+`STATUS_INSUFFICIENT_RESOURCES`. On each wake, on the reactor thread with
+no SDL lock, the wake handler drains the eventfd, trims capture past its
+capacity (a discontinuity), flushes a running playback stream that ran dry
+(D473), and the relay sets the stream's event when a callback ran since
+the last wake or the stream was found invalidated. After every pump that
+queued records, the audio waker (on the original main thread, no lock
+held) applies the stream records (device loss invalidates a fixed stream,
+a default or format change reroutes a following one) and sets the event
+of each stream they changed, then the NOTIFY event when a notification
+waits. CLOSE ends the watch; at the process's end `stop_platform` ends
+every watch and closes every stream before the platform stops. A process
+holds at most 64 streams, so at most 64 eventfds and watches.

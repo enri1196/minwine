@@ -62,7 +62,11 @@ pub const QUEUE: u32 = 33;
 
 /// `[hwnd, RECT*]`: GetClientRect.
 pub const CLIENT_RECT: u32 = 34;
-/// `[hwnd, whole]`: GetDC (0) or GetWindowDC (1); hwnd 0 is the screen.
+/// `[hwnd, DCX_* flags, hrgnClip, use_style]`: GetDCEx (M9 Task 46,
+/// D443); GetDC and GetWindowDC pass `use_style` 1 (the clipping follows the
+/// window's styles and CS_PARENTDC) with flags 0 or DCX_WINDOW (1). hwnd 0
+/// is the screen. The host owns hrgnClip under DCX_INTERSECTRGN or
+/// DCX_EXCLUDERGN and deletes it at ReleaseDC.
 pub const GET_DC: u32 = 35;
 /// `[hwnd, hdc]`: ReleaseDC.
 pub const RELEASE_DC: u32 = 36;
@@ -74,7 +78,8 @@ pub const BEGIN_PAINT: u32 = 37;
 /// `[hwnd, PAINTSTRUCT*]`: EndPaint.
 pub const END_PAINT: u32 = 38;
 /// `[hwnd, RECT* or 0, HRGN or 0, RDW_* flags]`: InvalidateRect,
-/// ValidateRect and RedrawWindow's region part.
+/// InvalidateRgn, ValidateRect, ValidateRgn and RedrawWindow's region part
+/// (an HRGN that is no region is ERROR_INVALID_HANDLE, D443).
 pub const INVALIDATE: u32 = 39;
 /// `[hwnd, RECT* or 0]`: GetUpdateRect (the erase is [`ERASE_NOW`]).
 pub const UPDATE_RECT: u32 = 40;
@@ -263,7 +268,475 @@ pub const ACCEL: u32 = 105;
 /// `[selector, a, b, c, d]`: input contexts ([`imm`] selectors, M9 Task
 /// 27, D410, D417).
 pub const IMM: u32 = 106;
-pub const LAST: u32 = IMM;
+/// `[selector, a, b, c, d]`: the mouse, the cursor and raw input ([`mouse`]
+/// selectors, M9 Task 28, D429 to D432; the private `input-device-bridge`).
+pub const MOUSE: u32 = 107;
+/// `[selector, a]`: the execution state and the power status ([`power`]
+/// selectors, D436). kernelbase's, not user32's: it gives the thread no
+/// message queue.
+pub const POWER: u32 = 108;
+/// `[selector, ...]`: a DC's state, mapping and clipping, regions, pens,
+/// brushes, lines and shapes, pixels, colour tables, alpha blending,
+/// palettes and the display DC ([`gdi_dc`] selectors, D438).
+pub const GDI_DC: u32 = 109;
+/// `[selector, ...]`: window hooks ([`hook`] selectors, M9 Task 46, D442).
+pub const HOOK: u32 = 110;
+/// `[selector, hwnd, ...]`: layered windows, window regions and message
+/// filters ([`shape`] selectors, M9 Task 46, D443).
+pub const SHAPE: u32 = 111;
+/// `[selector, ...]`: XInput's pads ([`gamepad`] selectors, M9 Task 29,
+/// D453, D454). xinput1_4's, not user32's: it gives the thread no message
+/// queue.
+pub const GAMEPAD: u32 = 112;
+/// `[selector, ...]`: DirectInput's devices ([`dinput`] selectors, M9
+/// Task 30, D460 to D463). dinput8's and dinput's, not user32's: it gives
+/// the thread no message queue.
+pub const DINPUT: u32 = 113;
+/// `[selector, ...]`: the SDL audio service ([`audio`] selectors, M9
+/// Task 31, D469, D475; the private `audio-service-bridge`). The audio
+/// DLLs', not user32's: it gives the thread no message queue.
+pub const AUDIO: u32 = 114;
+pub const LAST: u32 = AUDIO;
+
+/// A RELATION CHILD_FROM_POINT flag of user32's own, above the u32 CWP_*
+/// flags: the mouse hit test, which window regions and layered windows'
+/// transparency take part in (D443).
+pub const CWP_HITTEST: u64 = 1 << 32;
+
+/// [`SHAPE`] selectors (D443).
+pub mod shape {
+    /// `[hwnd, crKey, bAlpha, dwFlags]`: SetLayeredWindowAttributes.
+    pub const LAYERED_SET: u64 = 0;
+    /// `[hwnd, out*]`: GetLayeredWindowAttributes: the key, alpha and flags
+    /// as three u32 into `out`.
+    pub const LAYERED_GET: u64 = 1;
+    /// `[hwnd, hrgn, redraw]`: SetWindowRgn's host part: the region becomes
+    /// the system's, and with `redraw` a visible window and the part of its
+    /// parent it uncovers are invalidated (the WM_WINDOWPOSCHANGING and
+    /// WM_WINDOWPOSCHANGED are user32's).
+    pub const RGN_SET: u64 = 2;
+    /// `[hwnd, hrgn]`: GetWindowRgn: the region type, the window region
+    /// copied into `hrgn`.
+    pub const RGN_GET: u64 = 3;
+    /// `[hwnd, RECT*]`: GetWindowRgnBox: the region type and its bounds.
+    pub const RGN_BOX: u64 = 4;
+    /// `[hwnd, x, y]`: whether window `hwnd` takes the mouse at screen point
+    /// (x, y): its window region, a layered window's transparency.
+    pub const HIT: u64 = 5;
+    /// `[hwnd, message, action, CHANGEFILTERSTRUCT* or 0]`:
+    /// ChangeWindowMessageFilterEx.
+    pub const MSG_FILTER: u64 = 6;
+}
+
+/// [`HOOK`] selectors (D442). A chain record is eight slots: the hook
+/// procedure, its HHOOK, the installing thread, its install sequence, 1 for
+/// a global hook, its type, 1 when the host pushed a call frame for the
+/// calling thread (the procedure is to be called here), 0 when it is a
+/// low-level hook of another thread (forward it).
+pub mod hook {
+    /// `[id, proc, hmod, thread]`: SetWindowsHookExW; the HHOOK or 0 with
+    /// the error.
+    pub const INSTALL: u64 = 0;
+    /// `[hhook]`: UnhookWindowsHookEx; 1 with the hook's type in the high
+    /// half, or 0 with ERROR_INVALID_HOOK_HANDLE (1404).
+    pub const REMOVE: u64 = 1;
+    /// `[id, record*]`: the first hook of type `id` for the calling thread
+    /// (its thread hooks, then the global ones, newest first); 1 with the
+    /// record, 0 when there is none.
+    pub const BEGIN: u64 = 2;
+    /// `[record*]`: CallNextHookEx: the hook after the calling thread's
+    /// innermost call frame; 1 with the record, 0 when there is none (or no
+    /// frame).
+    pub const NEXT: u64 = 3;
+    /// `[]`: the innermost call frame of the calling thread ends.
+    pub const END: u64 = 4;
+    /// `[id, sequence, global, record*]`: the hook of type `id` with that
+    /// install sequence, or the first one after it (a forwarded low-level
+    /// call); as [`BEGIN`].
+    pub const BEGIN_AT: u64 = 5;
+    /// `[event, out*]`: the held low-level input event `event`'s structure
+    /// (KBDLLHOOKSTRUCT, 24 bytes, or MSLLHOOKSTRUCT, 32 bytes) into `out`;
+    /// the value is the hook type in the high half and the message in the
+    /// low half, 0 when the event is gone.
+    pub const LL_EVENT: u64 = 6;
+    /// `[MSG*]`: remove the first input message equal to the MSG from the
+    /// calling thread's input list (a WH_KEYBOARD or WH_MOUSE hook blocked
+    /// a message PeekMessage left in the queue).
+    pub const SKIP: u64 = 7;
+    /// `[thread, block*, record*]`: a low-level hook call forwarded to the
+    /// installing thread: a sync send of [`super::private::HOOK_FORWARD`]
+    /// whose wParam is the block (six slots: id, sequence, global, code,
+    /// wParam, lParam) in the sender's memory; the record is a send's
+    /// (PENDING, its id and deadline: LowLevelHooksTimeout) for SEND_WAIT.
+    pub const FORWARD: u64 = 8;
+}
+
+/// [`GDI_DC`] selectors (D438). Coordinates are logical unless named
+/// device; a RECT or POINT is read or written as Windows lays it out.
+/// [`STATE`], [`GET_CLIP`], [`PIXEL`] and [`REALIZE`] set [`OK`] in their
+/// value, so a value of 0 is a failure.
+pub mod gdi_dc {
+    /// Bit 32 of a successful value of the selectors whose answer may be 0.
+    pub const OK: u64 = 1 << 32;
+    /// `[hdc, which, set, value]`: SetROP2 (0), SetStretchBltMode (1),
+    /// SetPolyFillMode (2), SetGraphicsMode (3), SetLayout (4),
+    /// SetDCBrushColor (5), the DC pen colour (6), SetMapMode (7); `set` 1
+    /// changes it. The value is the previous one.
+    pub const STATE: u64 = 0;
+    /// `[hdc, which, x, y, out*]`: SetViewportOrgEx (0), SetWindowOrgEx (1),
+    /// OffsetWindowOrgEx (2), SetBrushOrgEx (3), MoveToEx (4); the previous
+    /// point into the POINT at `out` unless NULL.
+    pub const POINT: u64 = 1;
+    /// `[hdc, points*, count]`: DPtoLP, in place.
+    pub const DP_TO_LP: u64 = 2;
+    /// `[hdc, xform*]`: SetWorldTransform.
+    pub const WORLD: u64 = 3;
+    /// `[hdc]`: SaveDC.
+    pub const SAVE: u64 = 4;
+    /// `[hdc, level, free*]`: RestoreDC; DIB bits to free as GDI_SELECT's.
+    pub const RESTORE: u64 = 5;
+    /// `[dst, src1, src2, mode]`: CombineRgn.
+    pub const COMBINE: u64 = 6;
+    /// `[l, t, r, b, w, h]`: CreateRoundRectRgn.
+    pub const ROUND_RGN: u64 = 7;
+    /// `[hdc, hrgn, mode]`: ExtSelectClipRgn (SelectClipRgn is RGN_COPY).
+    pub const SELECT_CLIP: u64 = 8;
+    /// `[hdc, l, t, r, b, exclude]`: IntersectClipRect (0) or
+    /// ExcludeClipRect (1).
+    pub const CLIP_RECT: u64 = 9;
+    /// `[hdc, rect*]`: GetClipBox.
+    pub const CLIP_BOX: u64 = 10;
+    /// `[hdc, hrgn]`: GetClipRgn (1 or 0).
+    pub const GET_CLIP: u64 = 11;
+    /// `[hdc, l, t, r, b]`: RectVisible.
+    pub const RECT_VISIBLE: u64 = 12;
+    /// `[style, width, color]`: CreatePen.
+    pub const PEN: u64 = 13;
+    /// `[style, width, brush style, brush color, brush hatch, count,
+    /// styles*]`: ExtCreatePen.
+    pub const EXT_PEN: u64 = 14;
+    /// `[style, color]`: CreateHatchBrush.
+    pub const HATCH: u64 = 15;
+    /// `[hbitmap]`: CreatePatternBrush.
+    pub const PATTERN: u64 = 16;
+    /// `[hdc, x, y]`: LineTo.
+    pub const LINE_TO: u64 = 17;
+    /// `[hdc, points*, count, polygon]`: Polyline (0) or Polygon (1).
+    pub const POLY: u64 = 18;
+    /// `[hdc, shape, l, t, r, b, w, h]`: Rectangle (0), RoundRect (1) or
+    /// Ellipse (2).
+    pub const SHAPE: u64 = 19;
+    /// `[hdc, x, y, set, color]`: GetPixel (0) or SetPixel (1); the
+    /// COLORREF.
+    pub const PIXEL: u64 = 20;
+    /// `[hdc, hbitmap, start, lines, bits*, info*, usage]`: SetDIBits.
+    pub const SET_DIBITS: u64 = 21;
+    /// `[hdc, start, count, quads*, set]`: GetDIBColorTable (0) or
+    /// SetDIBColorTable (1); the entries.
+    pub const COLOR_TABLE: u64 = 22;
+    /// `[dst, x, y, w, h, src, sx, sy, sw, sh, blend]`: GdiAlphaBlend.
+    pub const ALPHA: u64 = 23;
+    /// `[logpalette*]`: CreatePalette.
+    pub const PALETTE: u64 = 24;
+    /// `[hdc, hpal]`: SelectPalette; the previous palette.
+    pub const SELECT_PALETTE: u64 = 25;
+    /// `[hdc]`: RealizePalette.
+    pub const REALIZE: u64 = 26;
+    /// `[driver*, device*]`: CreateDCW of the display.
+    pub const DISPLAY_DC: u64 = 27;
+    /// `[hdc, ramp*, set]`: GetDeviceGammaRamp (0) or SetDeviceGammaRamp
+    /// (1).
+    pub const GAMMA: u64 = 28;
+    /// `[hdc, size*, name*]`: GetICMProfileW.
+    pub const ICM: u64 = 29;
+}
+
+/// [`GAMEPAD`] selectors (M9 Task 29, D453, D454). `index` is the XInput
+/// user index (a DWORD), pointers are the caller's. The value is the
+/// DWORD the XInput function returns, with [`gamepad::LAST_ERROR_ZERO`]
+/// added when the caller must set the last error to 0 (D453: a 1167 or
+/// 4306 answer that queried a slot); the bridge's Win32 error stays 0
+/// (the last error left alone), except ERROR_NOACCESS (998) for a guest
+/// buffer the runtime could not read or write and ERROR_INVALID_PARAMETER
+/// (87) for an unknown selector.
+pub mod gamepad {
+    /// `[index, out*]`: XInputGetState's 16-byte XINPUT_STATE, without the
+    /// Guide button.
+    pub const STATE: u64 = 0;
+    /// `[index, out*]`: ordinal 100 (XInputGetStateEx): the same 16 bytes,
+    /// with the Guide button (0x0400).
+    pub const STATE_EX: u64 = 1;
+    /// `[index, vibration*]`: XInputSetState; the 4-byte XINPUT_VIBRATION
+    /// is read only for a connected slot.
+    pub const SET_STATE: u64 = 2;
+    /// `[index, flags, out*]`: XInputGetCapabilities' 20-byte
+    /// XINPUT_CAPABILITIES.
+    pub const CAPS: u64 = 3;
+    /// `[index, flags, out*]`: ordinal 108 (XInputGetCapabilitiesEx) after
+    /// its first argument was checked: the 32-byte XINPUT_CAPABILITIES_EX.
+    pub const CAPS_EX: u64 = 4;
+    /// `[index, device type, out*]`: XInputGetBatteryInformation's 2-byte
+    /// XINPUT_BATTERY_INFORMATION.
+    pub const BATTERY: u64 = 5;
+    /// `[index, out*]`: XInputGetKeystroke's 8-byte XINPUT_KEYSTROKE;
+    /// `index` may be XUSER_INDEX_ANY (255).
+    pub const KEYSTROKE: u64 = 6;
+    /// `[index, render*, render count*, capture*, capture count*]`:
+    /// XInputGetAudioDeviceIds (counts in WCHARs, u32).
+    pub const AUDIO: u64 = 7;
+    /// `[enable]`: XInputEnable; with a test script (D454), a nonzero
+    /// argument also applies its next step.
+    pub const ENABLE: u64 = 8;
+    /// Added to the value: the caller sets the last error to 0.
+    pub const LAST_ERROR_ZERO: u64 = 1 << 32;
+}
+
+/// [`DINPUT`] selectors (M9 Task 30, D460 to D463; `docs/abi.md` "M9
+/// DirectInput"). `id` is a device id from [`dinput::CREATE`]. The value's
+/// low 32 bits are the HRESULT the method returns; some selectors put a
+/// count or an id in the high 32 bits. Structures are Windows' x64
+/// layouts. Inputs are read where the arguments point (the caller's or a
+/// copy the DLL made); outputs are written to the DLL's own buffer, which
+/// the DLL copies to the caller only when the HRESULT says the method
+/// wrote (D457's design). The bridge's Win32 error is 0, except
+/// ERROR_INVALID_HANDLE (6) for an unknown or stale device id,
+/// ERROR_INVALID_PARAMETER (87) for an unknown selector and ERROR_NOACCESS
+/// (998) for guest memory the runtime could not read or write.
+pub mod dinput {
+    /// `[type, flags, legacy, wide, out*, first, capacity]`: EnumDevices'
+    /// list. Writes the devices from index `first`, at most `capacity`,
+    /// each a full DIDEVICEINSTANCEW (1100 bytes, `wide` 1) or
+    /// DIDEVICEINSTANCEA (580); the high half is the number of devices
+    /// listed in all. `legacy` 1: the filter and the types are DirectInput
+    /// 7's and earlier.
+    pub const ENUM: u64 = 0;
+    /// `[guid*]`: GetDeviceStatus.
+    pub const STATUS: u64 = 1;
+    /// `[class guid*, name*, out*]`: FindDevice; `name` is UTF-16, `out`
+    /// receives the instance GUID (16 bytes).
+    pub const FIND: u64 = 2;
+    /// `[guid*, legacy, id]`: CreateDevice (`id` 0), or a device's
+    /// Initialize (`id` the device to re-initialize). The high half is the
+    /// device id.
+    pub const CREATE: u64 = 3;
+    /// `[id]`: the device's last Release: it is unacquired and freed.
+    pub const CLOSE: u64 = 4;
+    /// `[id, wide, size, out*]`: GetDeviceInfo, `size` the caller's
+    /// dwSize; writes `size` bytes.
+    pub const INFO: u64 = 5;
+    /// `[id, size, out*]`: GetCapabilities; writes `size` bytes.
+    pub const CAPS: u64 = 6;
+    /// `[id, filter, wide, out*, first, capacity]`: EnumObjects' list, as
+    /// [`ENUM`]'s: full DIDEVICEOBJECTINSTANCEW (576 bytes) or ...A (316).
+    pub const OBJECTS: u64 = 7;
+    /// `[id, obj, how, wide, size, out*]`: GetObjectInfo, `size` the
+    /// caller's dwSize; writes `size` bytes.
+    pub const OBJECT_INFO: u64 = 8;
+    /// `[id, DIDATAFORMAT*]`: SetDataFormat (0 for NULL).
+    pub const SET_FORMAT: u64 = 9;
+    /// `[id, hwnd, flags]`: SetCooperativeLevel.
+    pub const SET_COOP: u64 = 10;
+    /// `[id, property, header*, out*]`: GetProperty; `property` is the
+    /// REFGUID's value (a MAKEDIPROP number, or a GUID's address). Writes
+    /// the header's dwSize bytes: the header, then the value.
+    pub const GET_PROP: u64 = 11;
+    /// `[id, property, header*]`: SetProperty; the value follows the header.
+    pub const SET_PROP: u64 = 12;
+    /// `[id]`: Acquire.
+    pub const ACQUIRE: u64 = 13;
+    /// `[id]`: Unacquire.
+    pub const UNACQUIRE: u64 = 14;
+    /// `[id]`: Poll.
+    pub const POLL: u64 = 15;
+    /// `[id, size, out*]`: GetDeviceState; writes `size` bytes.
+    pub const STATE: u64 = 16;
+    /// `[id, record size, out*, count, flags]`: GetDeviceData, `count` the
+    /// caller's `*pdwInOut`, `out` 0 for a NULL buffer. Writes the records;
+    /// the high half is the count to store back.
+    pub const DATA: u64 = 17;
+    /// `[id, event handle]`: SetEventNotification.
+    pub const NOTIFY: u64 = 18;
+    /// `[id]`: SendDeviceData's answer (its count is set to 0 when the
+    /// answer is E_NOTIMPL).
+    pub const SEND: u64 = 19;
+}
+
+/// [`AUDIO`] selectors (M9 Task 31, D469, D475; `docs/abi.md` "M9 audio
+/// service"). The value's low 32 bits are the NTSTATUS; some selectors put
+/// a count or a flag in the high 32 bits. The bridge's Win32 error is
+/// always 0. `id` is a stream id from [`audio::OPEN`]; `direction` is 0
+/// for playback (eRender) and 1 for capture (eCapture). Records are
+/// little-endian, at the offsets below; every guest range is reached
+/// through the guarded copy (`STATUS_ACCESS_VIOLATION` when it fails).
+pub mod audio {
+    /// `[]`: start the audio part (idempotent); `STATUS_DEVICE_NOT_CONNECTED`
+    /// when it could not start.
+    pub const START: u64 = 0;
+    /// `[out*, first, count]`: the endpoint table: an [`ENDPOINTS_HEADER`]
+    /// header, then the records from index `first`, at most `count` (and
+    /// at most [`MAX_RECORDS`]), [`ENDPOINT_SIZE`] bytes each. High half:
+    /// the records written.
+    pub const ENDPOINTS: u64 = 1;
+    /// `[out*, count]`: drain at most `count` (at most [`MAX_RECORDS`])
+    /// endpoint notifications, [`NOTIFICATION_SIZE`] bytes each. High half:
+    /// the records written, with [`LOST`] when some were dropped.
+    pub const NOTIFICATIONS: u64 = 2;
+    /// `[event handle]`: the event signalled when a notification is
+    /// queued; 0 clears it.
+    pub const NOTIFY: u64 = 3;
+    /// `[direction, guid*, tag, bits, valid bits, channels, rate, mask]`:
+    /// is the format accepted on the endpoint (`guid*` 0: the default)?
+    /// `STATUS_NOT_SUPPORTED` with a `REASON_*` in the high half if not.
+    pub const FORMAT: u64 = 4;
+    /// `[direction, guid*, tag, bits, valid bits, channels, rate, mask,
+    /// capacity, event handle, out*]`: open a stream; `out` receives the
+    /// [`OPEN_SIZE`]-byte record.
+    pub const OPEN: u64 = 5;
+    /// `[id]`.
+    pub const CLOSE: u64 = 6;
+    /// `[id]`: high half 1 when it was stopped.
+    pub const START_STREAM: u64 = 7;
+    /// `[id]`: high half 1 when it was running.
+    pub const STOP_STREAM: u64 = 8;
+    /// `[id]`: only when stopped.
+    pub const RESET: u64 = 9;
+    /// `[id, data*, frames, flags]`: queue `frames` whole or refuse them
+    /// (`STATUS_BUFFER_TOO_SMALL`, the padding in the high half).
+    pub const WRITE: u64 = 10;
+    /// `[id, out*, max frames]`: high half: the frames read, with
+    /// [`DISCONTINUITY`].
+    pub const READ: u64 = 11;
+    /// `[id, out*]`: the [`STATUS_SIZE`]-byte record.
+    pub const STATUS: u64 = 12;
+    /// `[id, gain, factors*, count]`: `gain` an f32's bits; `count` f32
+    /// factors, one per channel, or 0 for none.
+    pub const GAIN: u64 = 13;
+
+    /// FORMAT's and OPEN's `tag`: `WAVE_FORMAT_PCM`.
+    pub const TAG_PCM: u64 = 1;
+    /// FORMAT's and OPEN's `tag`: `WAVE_FORMAT_IEEE_FLOAT`.
+    pub const TAG_FLOAT: u64 = 3;
+    /// FORMAT's and OPEN's `mask` for a format without one (a plain
+    /// WAVEFORMATEX); otherwise the u32 `dwChannelMask`.
+    pub const NO_MASK: u64 = 1 << 32;
+    /// WRITE's flag: put silence, read nothing (`AUDCLNT_BUFFERFLAGS_SILENT`).
+    pub const SILENT: u64 = 1;
+    /// In READ's answer: data was discarded before these frames.
+    pub const DISCONTINUITY: u64 = 1 << 63;
+    /// In NOTIFICATIONS' answer: notifications were dropped; re-list.
+    pub const LOST: u64 = 1 << 63;
+    /// The count in READ's and NOTIFICATIONS' high half (bits 32 to 62).
+    pub const COUNT_MASK: u64 = 0x7FFF_FFFF << 32;
+
+    /// FORMAT's reasons: not one of the accepted encodings.
+    pub const REASON_ENCODING: u32 = 1;
+    pub const REASON_CHANNELS: u32 = 2;
+    pub const REASON_RATE: u32 = 3;
+    /// The mask names fewer speakers than there are channels.
+    pub const REASON_MASK_TOO_FEW: u32 = 4;
+    /// A speaker SDL's layout for the channel count lacks.
+    pub const REASON_SPEAKER: u32 = 5;
+    /// Two of the mask's speakers take one place in SDL's layout.
+    pub const REASON_SAME_PLACE: u32 = 6;
+
+    /// The most records ENDPOINTS and NOTIFICATIONS copy in one call.
+    pub const MAX_RECORDS: usize = 64;
+    /// The most factors GAIN takes (SDL's layouts end at 7.1).
+    pub const MAX_FACTORS: usize = 8;
+
+    /// ENDPOINTS' header: u64 generation, u32 total, u32 written.
+    pub const ENDPOINTS_HEADER: usize = 16;
+    /// An endpoint record: GUID (16), u32 direction, u32 state (0 active,
+    /// 1 absent), u32 default, u32 name length in UTF-16 units, SDL's
+    /// device format (u32 SDL_AudioFormat, channels, rate, buffer frames),
+    /// then the name: [`NAME_UNITS`] UTF-16 units, NUL-terminated.
+    pub const ENDPOINT_SIZE: usize = 560;
+    pub const ENDPOINT_NAME: usize = 48;
+    /// The name's units in a record, its NUL included.
+    pub const NAME_UNITS: usize = 256;
+    /// A notification record: u64 generation, u32 direction, u32 kind
+    /// (`KIND_*`), GUID (16; zero for no default), then for a format
+    /// change SDL's device format (u32 SDL_AudioFormat, channels, rate,
+    /// buffer frames).
+    pub const NOTIFICATION_SIZE: usize = 48;
+    pub const KIND_ADDED: u32 = 1;
+    pub const KIND_REMOVED: u32 = 2;
+    pub const KIND_DEFAULT_CHANGED: u32 = 3;
+    pub const KIND_FORMAT_CHANGED: u32 = 4;
+    /// OPEN's record: u64 stream id, u32 capacity granted (or asked, when
+    /// refused), u32 minimum, u32 maximum (written when the capacity is
+    /// refused), u32 0.
+    pub const OPEN_SIZE: usize = 24;
+    /// STATUS's record (see `docs/abi.md` for the offsets).
+    pub const STATUS_SIZE: usize = 136;
+}
+
+/// [`POWER`] selectors (D436).
+pub mod power {
+    /// `[flags]`: SetThreadExecutionState for the calling thread: the
+    /// previous state, or ERROR_INVALID_PARAMETER (87).
+    pub const EXECUTION_STATE: u64 = 0;
+    /// `[out*]`: GetSystemPowerStatus's 12-byte SYSTEM_POWER_STATUS into
+    /// kernelbase's buffer; a bad buffer is ERROR_NOACCESS (998).
+    pub const STATUS: u64 = 1;
+}
+
+/// [`MOUSE`] selectors (D429 to D432).
+pub mod mouse {
+    /// `[target, hit, flags]`: the calling thread's first pointer record
+    /// (a [`super::record::POINTER`] retrieval record) is complete: its
+    /// message goes to `target` with hit-test code `hit`; flags
+    /// [`COMPLETE_DROP`] drops it (eaten, nowhere, a disabled window).
+    pub const COMPLETE: u64 = 0;
+    pub const COMPLETE_DROP: u64 = 1;
+    /// GetDoubleClickTime.
+    pub const GET_DOUBLE_TIME: u64 = 1;
+    /// `[ms]`: SetDoubleClickTime.
+    pub const SET_DOUBLE_TIME: u64 = 2;
+    /// `[hwnd, flags, hover]`: TrackMouseEvent's request (TME_HOVER,
+    /// TME_LEAVE, TME_NONCLIENT, TME_CANCEL) for the calling thread (D430).
+    /// A missing window is ERROR_INVALID_WINDOW_HANDLE (1400).
+    pub const TRACK: u64 = 3;
+    /// `[out*]`: TME_QUERY: the calling thread's tracking as three u64
+    /// (flags, window, hover time).
+    pub const TRACK_QUERY: u64 = 4;
+    /// `[POINT*, physical]`: GetCursorPos (the caller's view) or
+    /// GetPhysicalCursorPos (`physical` 1); a bad buffer is 998 (D432).
+    pub const GET_POS: u64 = 5;
+    /// `[x, y, physical]`: SetCursorPos or SetPhysicalCursorPos: a warp
+    /// inside the surface the pointer is over, else ERROR_ACCESS_DENIED (5).
+    pub const SET_POS: u64 = 6;
+    /// `[RECT*]`: ClipCursor; 0 ends the clip (D432).
+    pub const CLIP: u64 = 7;
+    /// `[RECT*]`: GetClipCursor.
+    pub const GET_CLIP: u64 = 8;
+    /// `[button]`: the press that ended a menu is not eaten (D446): a new
+    /// pointer record of button `button` going down at the current cursor
+    /// point, routed as a record is routed now, ahead of the receiving
+    /// thread's other input; the button and double-click state stay as
+    /// they are. 1 when it was queued, 0 when the pointer is over no
+    /// surface of the process.
+    pub const REPLAY: u64 = 9;
+    /// `[RAWINPUTDEVICE*, count, cbSize]`: RegisterRawInputDevices (D431),
+    /// all or nothing; 1, or ERROR_INVALID_PARAMETER (87),
+    /// ERROR_INVALID_FLAGS (1004) or ERROR_NOACCESS (998).
+    pub const RAW_REGISTER: u64 = 10;
+    /// `[RAWINPUTDEVICE*, count*, cbSize]`: GetRegisteredRawInputDevices;
+    /// the count, the needed count written on 122 or with no buffer.
+    pub const RAW_REGISTERED: u64 = 11;
+    /// `[RAWINPUTDEVICELIST*, count*, cbSize]`: GetRawInputDeviceList.
+    pub const RAW_DEVICES: u64 = 12;
+    /// `[device, command, data*, size*, ansi]`: GetRawInputDeviceInfoW or
+    /// (`ansi` 1) GetRawInputDeviceInfoA.
+    pub const RAW_DEVICE_INFO: u64 = 13;
+    /// `[HRAWINPUT, command, data*, size*, cbSizeHeader]`: GetRawInputData.
+    pub const RAW_DATA: u64 = 14;
+    /// `[RAWINPUT*, size*, cbSizeHeader]`: GetRawInputBuffer.
+    pub const RAW_BUFFER: u64 = 15;
+    /// The hover timer's id on the tracked window (consumed by retrieval
+    /// like the caret's, D430).
+    pub const HOVER_TIMER: u64 = 0xFFFF_0B0E;
+}
 
 /// [`IMM`] selectors (D410, D417). A context that is not live is
 /// ERROR_INVALID_HANDLE (6) unless said otherwise.
@@ -518,6 +991,32 @@ pub mod gdi_text {
     pub const EXTENT: u64 = 3;
     /// `[hdc, x, y, options, rect*, string*, count, dx*]`: ExtTextOutW.
     pub const OUT: u64 = 4;
+    /// `[face*, out*, capacity, ex, charset]`: EnumFontFamiliesW's fonts
+    /// (`ex` 0; `face` NULL or empty: one per family), or with `ex` 1
+    /// EnumFontFamiliesExW's for the lfCharSet `charset` (DEFAULT_CHARSET:
+    /// each charset). Up to `capacity` records of [`ENUM_RECORD`] bytes
+    /// written; the number there are.
+    pub const ENUM: u64 = 5;
+    /// One [`ENUM`] record: ENUMLOGFONTEXW (348 bytes), then
+    /// NEWTEXTMETRICEXW (100). ENUMLOGFONTW and NEWTEXTMETRICW are their
+    /// first 284 and 76 bytes.
+    pub const ENUM_RECORD: u64 = 448;
+    /// Where NEWTEXTMETRICEXW starts in an [`ENUM`] record.
+    pub const ENUM_METRICS: u64 = 348;
+    /// `[data*, size, flags]`: AddFontResourceExW's font file, read by
+    /// gdi32 through ntdll (D439); `flags` FR_NOT_ENUM (0x20) keeps its
+    /// faces out of [`ENUM`]. The number of faces added.
+    pub const ADD_FONT: u64 = 6;
+    /// `[hdc, string*, count, out*, flags]`: GetGlyphIndicesW; the number
+    /// of indices written.
+    pub const GLYPH_INDICES: u64 = 7;
+    /// `[hdc, char, format, metrics*, size, buffer*, m11, m12, m21, m22]`:
+    /// GetGlyphOutlineW with the MAT2's four FIXED values as 16.16
+    /// integers; its value, GDI_ERROR (0xFFFFFFFF) with no error code.
+    pub const GLYPH_OUTLINE: u64 = 8;
+    /// `[hdc, size, out*]`: GetOutlineTextMetricsW; the size needed
+    /// (`out` NULL), the bytes copied, or 0.
+    pub const OUTLINE_METRICS: u64 = 9;
 }
 
 /// [`MENU`] selectors (D370). A menu item is named by `item` and `by`
@@ -602,6 +1101,17 @@ pub mod menu {
     /// `[menu, char]`: the items a key chooses: how many in the high 32
     /// bits, the first's position in the low (-1: none).
     pub const MNEMONIC: u64 = 32;
+    /// `[window, menu, x, y]`: the item of popup menu window `window`
+    /// (showing `menu`) at screen point (x, y), by the popup layout
+    /// (D386, D446); -1 for none.
+    pub const POPUP_ITEM_AT: u64 = 33;
+    /// `[hwnd, x, y]`: the item of window `hwnd`'s menu bar at screen
+    /// point (x, y), by the bar's spans (D370, D446); -1 for none.
+    pub const BAR_ITEM_AT: u64 = 34;
+    /// `[window, menu, item, RECT*]`: item `item`'s rectangle on screen in
+    /// popup menu window `window` (GetMenuItemRect, D446); 0 for a
+    /// missing item.
+    pub const ITEM_RECT: u64 = 35;
 }
 
 /// [`CLIPBOARD`] selectors (D368).
@@ -899,6 +1409,15 @@ pub mod private {
     /// window's thread; user32 takes them (IMM selector TAKE) and sends
     /// them.
     pub const IME: u32 = 0x7FFF_000A;
+    /// M9 Task 46 (D442): a low-level hook call for held input (a sync
+    /// send from the host to the installing thread, window 0): wParam the
+    /// held event
+    /// ([`super::hook::LL_EVENT`]); the hook's result is the reply.
+    pub const HOOK_LL: u32 = 0x7FFF_000B;
+    /// M9 Task 46 (D442): a low-level hook call forwarded by another
+    /// thread ([`super::hook::FORWARD`]): wParam the block in the sender's
+    /// memory.
+    pub const HOOK_FORWARD: u32 = 0x7FFF_000C;
     /// The first private message number.
     pub const FIRST: u32 = 0x7FFF_0000;
 }
@@ -940,6 +1459,22 @@ pub mod record {
     /// The caret's blink is due (M9 Task 26, D369): user32 blinks it and
     /// retrieves again.
     pub const CARET: u64 = 9;
+    /// A pointer record to complete (M9 Task 28, D430): HWND the top-level
+    /// window SDL gave it to (or the capture window), MESSAGE the message
+    /// to start from, WPARAM its wParam (buttons, an X button or the wheel's
+    /// delta), LPARAM the screen point in the thread's view, FLAGS
+    /// [`FLAG_CAPTURED`], EXTRA GetMessageExtraInfo's value. user32 hit
+    /// tests, activates, sends WM_SETCURSOR, answers with
+    /// [`super::mouse::COMPLETE`] and retrieves again.
+    pub const POINTER: u64 = 10;
+    pub const FLAG_CAPTURED: u64 = 4;
+    /// M9 Task 46 (D442): GetMessage asked to be told (its seventh slot)
+    /// and is about to wait: user32 calls WH_FOREGROUNDIDLE and retrieves
+    /// again without asking.
+    pub const IDLE: u64 = 11;
+    /// A [`MESSAGE_KIND`] record of hardware input (a key or mouse message
+    /// from the input list, D442): EXTRA is GetMessageExtraInfo's value.
+    pub const FLAG_INPUT: u64 = 8;
 
     pub const FLAG_UNICODE: u64 = 1;
     pub const FLAG_ANSI_SOURCE: u64 = 2;

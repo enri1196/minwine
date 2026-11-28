@@ -442,6 +442,7 @@ mod tests {
 
     #[test]
     fn ofd_locks_belong_to_their_description() {
+        let _forks = crate::test_forks::closing();
         let (fd, _a) = SharedMap::create("minwine-test", 4096).unwrap();
         let mine = reopen(fd.as_fd()).unwrap();
         let other = reopen(fd.as_fd()).unwrap();
@@ -457,6 +458,7 @@ mod tests {
 
     #[test]
     fn range_locks_conflict_by_kind_and_release_with_the_description() {
+        let _forks = crate::test_forks::closing();
         let (fd, _a) = SharedMap::create("minwine-test", 4096).unwrap();
         let (mine, how) = reopen_any(fd.as_fd()).unwrap();
         assert_eq!(how, Opened { read: true, write: true });

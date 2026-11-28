@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-21
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D442, D449
 - **Superseded by:** —
 
 **Context.** Slice 7c starts with D371's scroll bars: a window's own bars

@@ -254,3 +254,130 @@ pub extern "system" fn TextOutA(hdc: u64, x: i32, y: i32, text: u64, count: i32)
     }
     ExtTextOutA(hdc, x, y, 0, 0, text, count as u32, 0)
 }
+
+const TRUETYPE_FONTTYPE: u64 = 4;
+
+/// The fonts to enumerate (`ex`: ExW's lfCharSet), as host records of
+/// `t::ENUM_RECORD` bytes, and how many; `None` with the last error set.
+fn fonts(face: u64, ex: Option<u8>) -> Option<(Buf, u64)> {
+    let (is_ex, charset) = (u64::from(ex.is_some()), u64::from(ex.unwrap_or(0)));
+    let (n, e) = call_e(op::GDI_TEXT, &[t::ENUM, face, 0, 0, is_ex, charset]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return None;
+    }
+    if n == 0 {
+        return Some((Buf(0), 0));
+    }
+    let b = Buf(k::RtlAllocateHeap(heap(), 0, n * t::ENUM_RECORD));
+    if b.0 == 0 {
+        ptr::set_last_error(8);
+        return None;
+    }
+    let (got, e) = call_e(op::GDI_TEXT, &[t::ENUM, face, b.0, n, is_ex, charset]);
+    if e != 0 {
+        ptr::set_last_error(e);
+        return None;
+    }
+    // The records written: no more than the buffer holds.
+    Some((b, got.min(n)))
+}
+
+/// Each record to `each` until it returns 0: its value, or 1 when there
+/// was none.
+fn each_font(b: &Buf, n: u64, mut each: impl FnMut(u64) -> i32) -> i32 {
+    let mut ret = 1;
+    for i in 0..n {
+        ret = each(b.0 + i * t::ENUM_RECORD);
+        if ret == 0 {
+            break;
+        }
+    }
+    ret
+}
+
+/// `int EnumFontFamiliesW(HDC, LPCWSTR face, FONTENUMPROCW, LPARAM)`: each
+/// installed family (`face` NULL or empty), or each style of the family
+/// named, to the procedure as (ENUMLOGFONTW*, NEWTEXTMETRICW*,
+/// TRUETYPE_FONTTYPE, lParam) until it returns 0. The value is the last
+/// call's, or 1 when nothing was enumerated. The fonts are the installed
+/// ones; `hdc` names no device fonts, so it is not consulted.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumFontFamiliesW(_hdc: u64, face: u64, proc: u64, lparam: u64) -> i32 {
+    let Some((b, n)) = fonts(face, None) else {
+        return 0;
+    };
+    each_font(&b, n, |rec| ptr::call4(proc, rec, rec + t::ENUM_METRICS, TRUETYPE_FONTTYPE, lparam) as i32)
+}
+
+/// `int EnumFontFamiliesExW(HDC, LPLOGFONTW, FONTENUMPROCW, LPARAM, DWORD)`:
+/// as EnumFontFamiliesW for lfFaceName, in the charset lfCharSet names:
+/// DEFAULT_CHARSET gives each font once per charset its code page bits
+/// cover, another charset only the fonts covering it. The procedure gets
+/// ENUMLOGFONTEXW* and NEWTEXTMETRICEXW*. A NULL LOGFONT is read as an
+/// empty one with DEFAULT_CHARSET; the flags are reserved.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumFontFamiliesExW(_hdc: u64, lf: u64, proc: u64, lparam: u64, _flags: u32) -> i32 {
+    const DEFAULT_CHARSET: u8 = 1;
+    let (face, charset) = if lf == 0 { (0, DEFAULT_CHARSET) } else { (lf + 28, ptr::read_u8(lf + 23)) };
+    let Some((b, n)) = fonts(face, Some(charset)) else {
+        return 0;
+    };
+    each_font(&b, n, |rec| ptr::call4(proc, rec, rec + t::ENUM_METRICS, TRUETYPE_FONTTYPE, lparam) as i32)
+}
+
+/// Up to `units` UTF-16 units at `src` (to a NUL) in the ANSI code page at
+/// `dst`, NUL-terminated within `cap` bytes.
+fn narrow(dst: u64, cap: u32, src: u64, units: u64) {
+    let n = (0..units).take_while(|&i| ptr::read_u16(src + 2 * i) != 0).count() as u32;
+    let mut written = 0u32;
+    if k::RtlUnicodeToMultiByteN(dst, cap - 1, ptr::addr_of(&mut written), src, 2 * n) != 0 {
+        written = 0;
+    }
+    ptr::write_u8(dst + u64::from(written.min(cap - 1)), 0);
+}
+
+/// `int EnumFontFamiliesA(HDC, LPCSTR face, FONTENUMPROCA, LPARAM)`: as
+/// EnumFontFamiliesW, the face name read and the procedure's ENUMLOGFONTA
+/// and NEWTEXTMETRICA written in the ANSI code page. They are the first 156
+/// and 72 bytes of the ENUMLOGFONTEXA (188) and NEWTEXTMETRICEXA (96) it
+/// gets, as W's procedure gets the Ex structs. The TEXTMETRIC characters
+/// are bytes as in GetTextMetricsA.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumFontFamiliesA(_hdc: u64, face: u64, proc: u64, lparam: u64) -> i32 {
+    let wide = if face == 0 {
+        None
+    } else {
+        // The NUL converted too, so the host reads a terminated name.
+        let Some((w, _)) = widen(face, ptr::strlen(face) as i32 + 1) else {
+            ptr::set_last_error(8);
+            return 0;
+        };
+        Some(w)
+    };
+    let Some((b, n)) = fonts(wide.as_ref().map_or(0, |w| w.0), None) else {
+        return 0;
+    };
+    each_font(&b, n, |rec| {
+        // ENUMLOGFONTEXA: LOGFONTA (the 28 bytes before lfFaceName, then
+        // lfFaceName[32]), elfFullName[64], elfStyle[32], elfScript[32].
+        let mut elf = [0u8; 188];
+        let mut ntm = [0u8; 96];
+        let (a, m) = (ptr::addr_of(&mut elf), ptr::addr_of(&mut ntm));
+        ptr::copy(a, rec, 28);
+        narrow(a + 28, 32, rec + 28, 32);
+        narrow(a + 60, 64, rec + 92, 64);
+        narrow(a + 124, 32, rec + 220, 32);
+        narrow(a + 156, 32, rec + 284, 32);
+        // NEWTEXTMETRICEXA: the 11 LONGs, the 4 characters as bytes, the
+        // 5 BYTEs, padding, the ntm fields, then FONTSIGNATURE.
+        let w = rec + t::ENUM_METRICS;
+        ptr::copy(m, w, 44);
+        for i in 0..4 {
+            ptr::write_u8(m + 44 + i, ptr::read_u16(w + 44 + 2 * i).min(0xFF) as u8);
+        }
+        ptr::copy(m + 48, w + 52, 5);
+        ptr::copy(m + 56, w + 60, 40);
+        ptr::call4(proc, a, m, TRUETYPE_FONTTYPE, lparam) as i32
+    })
+}

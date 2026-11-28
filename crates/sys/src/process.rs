@@ -414,14 +414,17 @@ mod tests {
     fn the_start_time_of_this_process_is_before_now_and_after_boot() {
         let t = start_time_of(std::process::id() as i32).unwrap();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
-        let now = 116_444_736_000_000_000 + now.as_secs() * 10_000_000;
+        // In 100 ns units, as the start time is: a start earlier in the same
+        // second as `now` must not make `now - t` underflow.
+        let now = 116_444_736_000_000_000 + (now.as_nanos() / 100) as u64;
         assert!(t <= now + 10_000_000, "{t} <= {now}");
-        assert!(now - t < 10 * 86_400 * 10_000_000 * 365, "started within the last ten years");
+        assert!(now.saturating_sub(t) < 10 * 86_400 * 10_000_000 * 365, "started within the last ten years");
         assert!(start_time_of(-1).is_err());
     }
 
     #[test]
     fn a_spawned_child_gets_descriptors_3_and_4_and_nothing_else_and_is_reaped() {
+        let _forks = crate::test_forks::spawning();
         let (ours, theirs) = crate::fd::socketpair().unwrap();
         let (r4, w4) = std::io::pipe().unwrap();
         // A descriptor that is not close-on-exec must not reach the child.
@@ -447,6 +450,7 @@ mod tests {
 
     #[test]
     fn an_exec_failure_returns_its_errno_and_leaves_no_child() {
+        let _forks = crate::test_forks::spawning();
         let (_ours, theirs) = crate::fd::socketpair().unwrap();
         let (_r, w) = std::io::pipe().unwrap();
         let p = plan("/nonexistent/minwine-child", &["x"], theirs.as_fd(), w.as_fd());
@@ -458,6 +462,7 @@ mod tests {
 
     #[test]
     fn exit_codes_signals_kill_and_zombie_times() {
+        let _forks = crate::test_forks::spawning();
         let (_ours, theirs) = crate::fd::socketpair().unwrap();
         let (_r, w) = std::io::pipe().unwrap();
         let s = spawn(&plan("/bin/sh", &["sh", "-c", "exit 201"], theirs.as_fd(), w.as_fd())).unwrap();
@@ -493,6 +498,7 @@ mod tests {
 
     #[test]
     fn a_clone3_child_is_waited_for_through_its_pidfd() {
+        let _forks = crate::test_forks::spawning();
         clone3_pidfd_child().expect("clone3 with CLONE_PIDFD and waitid(P_PIDFD)");
     }
 }

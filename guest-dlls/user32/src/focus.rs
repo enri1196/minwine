@@ -95,15 +95,44 @@ pub extern "system" fn GetForegroundWindow() -> u64 {
     call(op::FOCUS, &[f::GET_FOREGROUND])
 }
 
-/// SetActiveWindow: the previous active window (D367).
+/// WH_CBT's HCBT_ACTIVATE before window `hwnd` of this process becomes
+/// the active window (M9 Task 46, D442): CBTACTIVATESTRUCT names the
+/// active window and whether a click activates. True for a veto. Called
+/// where the program or the user asks for an activation (SetActiveWindow,
+/// SetForegroundWindow, a click, the compositor's focus); the activations
+/// a plan makes inside other calls are not told.
+fn activation_vetoed(hwnd: u64, mouse: bool) -> bool {
+    if !crate::hooks::installed(crate::hooks::WH_CBT) || crate::state::IsWindow(hwnd) == 0 {
+        return false;
+    }
+    let active = GetActiveWindow();
+    if hwnd == active {
+        return false;
+    }
+    let mut s = [u64::from(mouse), active];
+    crate::hooks::cbt(crate::hooks::HCBT_ACTIVATE, hwnd, ptr::addr_of(&mut s))
+}
+
+/// SetActiveWindow: the previous active window (D367); 0 when a WH_CBT
+/// hook vetoes it (D442).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetActiveWindow(hwnd: u64) -> u64 {
+    if activation_vetoed(hwnd, false) {
+        return 0;
+    }
     change(f::SET_ACTIVE, hwnd)
 }
 
-/// SetFocus: the previous focus window (D367).
+/// SetFocus: the previous focus window (D367); 0 when a WH_CBT hook
+/// vetoes the change with HCBT_SETFOCUS (D442).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetFocus(hwnd: u64) -> u64 {
+    if crate::hooks::installed(crate::hooks::WH_CBT) && (hwnd == 0 || crate::state::IsWindow(hwnd) != 0) {
+        let old = GetFocus();
+        if hwnd != old && crate::hooks::cbt(crate::hooks::HCBT_SETFOCUS, hwnd, old) {
+            return 0;
+        }
+    }
     change(f::SET_FOCUS, hwnd)
 }
 
@@ -141,6 +170,9 @@ pub extern "system" fn SetForegroundWindow(hwnd: u64) -> u32 {
 }
 
 pub(crate) fn foreground(hwnd: u64, forced: bool) -> u32 {
+    if activation_vetoed(hwnd, false) {
+        return 0;
+    }
     let mut plan = 0u64;
     let (v, e) = call_e(op::FOCUS, &[f::SET_FOREGROUND, hwnd, ptr::addr_of(&mut plan), u64::from(forced)]);
     if e != 0 {
@@ -149,6 +181,19 @@ pub(crate) fn foreground(hwnd: u64, forced: bool) -> u32 {
     }
     run_plan(plan);
     v as u32
+}
+
+/// A click activates top-level window `hwnd` (M9 Task 28, D430): as the
+/// foreground, with WM_ACTIVATE's WA_CLICKACTIVE (r3 `B.act:2,A`).
+pub(crate) fn click_activate(hwnd: u64) {
+    if activation_vetoed(hwnd, true) {
+        return;
+    }
+    let mut plan = 0u64;
+    let (_, e) = call_e(op::FOCUS, &[f::SET_FOREGROUND, hwnd, ptr::addr_of(&mut plan), 2]);
+    if e == 0 {
+        run_plan(plan);
+    }
 }
 
 /// The user focused `hwnd` natively (D367): its last active popup when it
@@ -414,39 +459,27 @@ pub extern "system" fn ChildWindowFromPointEx(hwnd: u64, pt: u64, flags: u32) ->
     )
 }
 
+/// ChildWindowFromPointEx for the mouse hit test (D443): window regions
+/// and layered transparency let the point through.
+pub(crate) fn child_hit(hwnd: u64, pt: u64, flags: u32) -> u64 {
+    relation(
+        hwnd,
+        rel::CHILD_FROM_POINT,
+        pt as u32 as i32 as i64 as u64,
+        (pt >> 32) as u32 as i32 as i64 as u64,
+        u64::from(flags) | nt_types::window::CWP_HITTEST,
+    )
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn ChildWindowFromPoint(hwnd: u64, pt: u64) -> u64 {
     ChildWindowFromPointEx(hwnd, pt, 0)
 }
 
-/// ChangeWindowMessageFilterEx (D488): TRUE, and nothing changes. Every
+/// ChangeWindowMessageFilter (D488): TRUE, and nothing changes. Every
 /// process of a prefix runs at one integrity level, so no message between
-/// them is ever filtered. A `CHANGEFILTERSTRUCT` of the right size gets
-/// `ExtStatus` MSGFLTINFO_NONE; a handle that is no window is
-/// ERROR_INVALID_WINDOW_HANDLE.
-#[unsafe(no_mangle)]
-pub extern "system" fn ChangeWindowMessageFilterEx(hwnd: u64, _message: u32, action: u32, info: u64) -> u32 {
-    if crate::state::IsWindow(hwnd) == 0 {
-        ptr::set_last_error(1400);
-        return 0;
-    }
-    // MSGFLT_RESET, MSGFLT_ALLOW, MSGFLT_DISALLOW.
-    if action > 2 {
-        ptr::set_last_error(87);
-        return 0;
-    }
-    if info != 0 {
-        if ptr::read_u32(info) != 8 {
-            ptr::set_last_error(87);
-            return 0;
-        }
-        ptr::write_u32(info + 4, 0);
-    }
-    1
-}
-
-/// ChangeWindowMessageFilter (D488): TRUE, and nothing changes, as for
-/// ChangeWindowMessageFilterEx. MSGFLT_ADD is 1 and MSGFLT_REMOVE 2.
+/// them is ever filtered (as ChangeWindowMessageFilterEx's per-window list
+/// filters none, D443). MSGFLT_ADD is 1 and MSGFLT_REMOVE 2.
 #[unsafe(no_mangle)]
 pub extern "system" fn ChangeWindowMessageFilter(_message: u32, flag: u32) -> u32 {
     if flag != 1 && flag != 2 {

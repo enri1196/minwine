@@ -484,8 +484,36 @@ impl<H: Host> Runtime<H> {
                 let first = found.first().map_or(u32::MAX, |&i| i as u32);
                 Ok((u64::from(found.len() as u32) << 32) | u64::from(first))
             }
+            sel::POPUP_ITEM_AT => {
+                let rows = self.popup_rows(a[1], a[2])?;
+                Ok(item_at(&rows, a[3] as i32, a[4] as i32))
+            }
+            sel::BAR_ITEM_AT => {
+                let Some((menu, band, screen)) = self.bar_of(a[1])? else { return Ok(u64::MAX) };
+                let items = bar_rects(&self.spans(a[1], menu), band.offset(screen.left, screen.top));
+                Ok(item_at(&items, a[2] as i32, a[3] as i32))
+            }
+            sel::ITEM_RECT => {
+                let rows = self.popup_rows(a[1], a[2])?;
+                let Some(r) = rows.get(a[3] as usize) else { return Ok(0) };
+                self.mem.write(a[4], &r.to_bytes()).map_err(|_| BAD_POINTER)?;
+                Ok(1)
+            }
             _ => Err(INVALID_PARAMETER),
         }
+    }
+
+    /// Popup menu window `window`'s item rows on screen: D386's layout of
+    /// `menu` inside the window's frame, as [`Self::draw_popup`] draws them.
+    fn popup_rows(&self, window: u64, menu: u64) -> std::result::Result<Vec<Rect>, u32> {
+        // A handle that is no menu is ERROR_INVALID_MENU_HANDLE, as every
+        // other MENU selector answers it.
+        lock(&self.windows).menus.get(menu)?;
+        let dpi = self.dpi_of(window);
+        let (_, l) = self.popup_layout(menu, dpi)?;
+        let r = lock(&self.windows).windows.screen_rect(window).map_err(|_| INVALID_WINDOW)?;
+        let f = display::metrics::frame(POPUP_STYLE, POPUP_EX, false, dpi);
+        Ok(popup_rects(&l.rows, f, Rect::new(r.left, r.top, r.right, r.bottom)))
     }
 
     /// GetMenuBarInfo: OBJID_MENU's bar (item 0) or one of its items (a
@@ -519,5 +547,66 @@ impl<H: Host> Runtime<H> {
         b[24..32].copy_from_slice(&menu.to_le_bytes());
         self.mem.write(out, &b).map_err(|_| BAD_POINTER)?;
         Ok(1)
+    }
+}
+
+/// A popup's item rows (`rows` in its client) on screen, for window
+/// rectangle `window` with frame `f` (left, top, right, bottom).
+fn popup_rects(rows: &[(i32, i32)], f: [i32; 4], window: Rect) -> Vec<Rect> {
+    rows.iter()
+        .map(|&(t, b)| Rect::new(window.left + f[0], window.top + f[1] + t, window.right - f[2], window.top + f[1] + b))
+        .collect()
+}
+
+/// The menu bar's items on screen: `spans` from the left of `band` (the
+/// bar's band on screen), cut at its right (GetMenuBarInfo's items).
+fn bar_rects(spans: &[(i32, i32)], band: Rect) -> Vec<Rect> {
+    spans
+        .iter()
+        .map(|&(l, r)| Rect::new(band.left + l, band.top, (band.left + r).min(band.right), band.bottom))
+        .collect()
+}
+
+/// The item of `items` holding (x, y), or -1.
+fn item_at(items: &[Rect], x: i32, y: i32) -> u64 {
+    items.iter().position(|r| r.contains(x, y)).map_or(u64::MAX, |i| i as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn popup_hit_testing_follows_the_drawn_rows_inside_the_frame() {
+        // r4's P at 96 DPI: three rows of 22, a separator of 9, a row of 22,
+        // in a window at (100, 50) with a 3-pixel frame.
+        let rows = [(0, 22), (22, 44), (44, 66), (66, 75), (75, 97)];
+        let w = Rect::new(100, 50, 230, 153);
+        let r = popup_rects(&rows, [3, 3, 3, 3], w);
+        assert_eq!(r[0], Rect::new(103, 53, 227, 75));
+        assert_eq!(r[4], Rect::new(103, 128, 227, 150));
+        assert_eq!(item_at(&r, 103, 53), 0);
+        assert_eq!(item_at(&r, 150, 75), 1);
+        assert_eq!(item_at(&r, 150, 120), 3);
+        assert_eq!(item_at(&r, 150, 149), 4);
+        // The frame and outside: none.
+        assert_eq!(item_at(&r, 101, 60), u64::MAX);
+        assert_eq!(item_at(&r, 228, 60), u64::MAX);
+        assert_eq!(item_at(&r, 150, 151), u64::MAX);
+        assert_eq!(item_at(&r, 150, 20), u64::MAX);
+    }
+
+    #[test]
+    fn bar_hit_testing_follows_the_spans_and_stops_at_the_band() {
+        let band = Rect::new(68, 91, 476, 110);
+        let r = bar_rects(&[(0, 33), (33, 65), (65, 420), (420, 450)], band);
+        assert_eq!(r[1], Rect::new(101, 91, 133, 110));
+        assert_eq!(item_at(&r, 68, 91), 0);
+        assert_eq!(item_at(&r, 101, 100), 1);
+        assert_eq!(item_at(&r, 475, 100), 2);
+        // Past the band's right (the last item is cut away), above or below.
+        assert_eq!(item_at(&r, 476, 100), u64::MAX);
+        assert_eq!(item_at(&r, 80, 90), u64::MAX);
+        assert_eq!(item_at(&r, 80, 110), u64::MAX);
     }
 }

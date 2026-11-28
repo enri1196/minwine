@@ -100,4 +100,6 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn QueryPerformanceCounter(counter: u64) -> u32;
     fn QueryPerformanceFrequency(frequency: u64) -> u32;
     fn RaiseException(code: u32, flags: u32, count: u32, args: u64) -> ();
+    fn MoveFileExW(existing: u64, new: u64, flags: u32) -> u32;
+    fn GetACP() -> u32;
 }

@@ -158,7 +158,17 @@ pub(crate) fn register(instance: u64) {
 const DROPPED: u32 = 1;
 const FOCUSED: u32 = 2;
 const EXTENDED_UI: u32 = 4;
+/// The face's press holds the capture (the button drawn pushed) until it
+/// comes up or the drag enters the list (D449).
 const PRESSED: u32 = 8;
+/// The dropped list's button came up: its LBN_SELCHANGE leaves the edit
+/// to the close, after CBN_SELCHANGE (run r5
+/// `t-cb-dd-click-button-click-item`: `P.cmd:C2,1 CE2.emsetsel`, D449).
+const CHOOSING: u32 = 16;
+/// EM_SETSEL's end for all the text, as the combo box sends it (run r5
+/// `CE2.emsetsel:0,2147483647`).
+const ALL: u64 = 0x7FFF_FFFF;
+const MK_LBUTTON: u64 = 0x1;
 
 #[derive(Clone, Copy, Default)]
 struct State {
@@ -450,7 +460,7 @@ fn edit_from_item(st: &State, i: i32) {
         list_send(st, lbm::LB_GETTEXT, i as u64, b.0);
     }
     crate::edit::set_text_quiet(st.edit, b.0);
-    send(st.edit, crate::edit::EM_SETSEL, 0, u64::MAX);
+    send(st.edit, crate::edit::EM_SETSEL, 0, ALL);
 }
 
 /// After the list's selection changed: the face follows.
@@ -465,10 +475,37 @@ fn selection_shown(h: u64) {
 
 // ------------------------------------------------------------ the list
 
+/// A drop-down's list follows its edit's text: the item matching it
+/// selected, or none, its caret and the first item shown there (run r5
+/// `t-cb-dd-click-button-click-item`: `CL2.lbsetcur:-1 CL2.lbcaret:0
+/// CL2.lbtop:0` for an empty text, at the drop and again as the face's
+/// press ends, D449).
+fn list_from_edit(st: &State) {
+    if st.edit == 0 {
+        return;
+    }
+    let n = send(st.edit, WM_GETTEXTLENGTH, 0, 0);
+    let mut i = -1i64;
+    if n > 0
+        && n < 0x1_0000
+        && let Some(b) = crate::proc::Buf::new(2 * n + 2)
+    {
+        send(st.edit, WM_GETTEXT, n + 1, b.0);
+        let r = list_send(st, lbm::LB_FINDSTRINGEXACT, u64::MAX, b.0);
+        if r != CB_ERR {
+            i = r as i64;
+        }
+    }
+    list_send(st, lbm::LB_SETCURSEL, i as u64, 0);
+    list_send(st, lbm::LB_SETCARETINDEX, i.max(0) as u64, 0);
+    list_send(st, lbm::LB_SETTOPINDEX, i.max(0) as u64, 0);
+}
+
 /// Drop the list down (CBN_DROPDOWN, the face repainted, the list shown
-/// below the combo box holding the capture; the focus stays: run r3
-/// ctl-cb-showdropdown-trace, state-ctl-cb-dropped).
-fn drop_down(h: u64) {
+/// below the combo box; the focus stays: run r3 ctl-cb-showdropdown-trace,
+/// state-ctl-cb-dropped). The list holds the capture at once (`capture`:
+/// the keys, CB_SHOWDROPDOWN), or once the face's press ends (D449).
+fn drop_down(h: u64, capture: bool) {
     let Some(mut st) = load(h) else { return };
     if st.flags & DROPPED != 0 || kind(style_of(h)) == CBS_SIMPLE || st.list == 0 {
         return;
@@ -476,7 +513,6 @@ fn drop_down(h: u64) {
     notify(h, CBN_DROPDOWN);
     let Some(mut st2) = load(h) else { return };
     st2.flags |= DROPPED;
-    st2.sel_at_drop = cursel(&st2);
     st = st2;
     save(h, &st);
     repaint_now(h);
@@ -490,23 +526,35 @@ fn drop_down(h: u64) {
     let w = if st.drop_w > 0 { st.drop_w.max(wr[2] - wr[0]) } else { wr[2] - wr[0] };
     // SWP_SHOWWINDOW | SWP_NOACTIVATE.
     crate::geometry::set_window_pos(st.list, 0, wr[0], wr[3], w, want, 0x50, 0);
-    let sel = cursel(&st);
-    if sel >= 0 {
-        send(st.list, lbm::LB_SETTOPINDEX, sel as u64, 0);
+    // The first item shown is the selected one, or the first (run r5
+    // `CL1.lbtop:0` with nothing selected).
+    if st.edit != 0 {
+        list_from_edit(&st);
+    } else {
+        send(st.list, lbm::LB_SETTOPINDEX, cursel(&st).max(0) as u64, 0);
     }
-    crate::focus::SetCapture(st.list);
+    if let Some(mut st) = load(h) {
+        st.sel_at_drop = cursel(&st);
+        save(h, &st);
+    }
+    if capture {
+        crate::focus::SetCapture(st.list);
+    }
 }
 
 /// Close the dropped list: CBN_SELENDOK or CBN_SELENDCANCEL, the list
 /// drawn twice as it gives back the selection, hidden, the face resized
 /// (SetWindowPos 0x16), repainted, then CBN_CLOSEUP (run r3
-/// ctl-cb-hidedropdown-trace); an accepted change tells CBN_SELCHANGE.
-fn close_up(h: u64, ok: bool) {
+/// ctl-cb-hidedropdown-trace); an accepted change tells CBN_SELCHANGE,
+/// after CBN_CLOSEUP when the mouse chose (`mouse`: run r5
+/// `t-cb-dl-click-button-click-item`: `P.cmd:C1,9 P.cmd:C1,8 P.cmd:C1,1`,
+/// the edit's text after it, D449).
+fn close_up(h: u64, ok: bool, mouse: bool) {
     let Some(mut st) = load(h) else { return };
     if st.flags & DROPPED == 0 {
         return;
     }
-    st.flags &= !DROPPED;
+    st.flags &= !(DROPPED | PRESSED | CHOOSING);
     save(h, &st);
     notify(h, if ok { CBN_SELENDOK } else { CBN_SELENDCANCEL });
     let Some(st) = load(h) else { return };
@@ -526,19 +574,51 @@ fn close_up(h: u64, ok: bool) {
     crate::geometry::GetWindowRect(h, ptr::addr_of(&mut wr));
     // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE.
     crate::geometry::set_window_pos(h, 0, 0, 0, wr[2] - wr[0], wr[3] - wr[1], 0x16, 0);
-    if ok && sel != st.sel_at_drop {
+    let changed = ok && sel != st.sel_at_drop;
+    if mouse {
+        repaint_now(h);
+        notify(h, CBN_CLOSEUP);
+        if changed {
+            notify(h, CBN_SELCHANGE);
+            selection_shown(h);
+        }
+        return;
+    }
+    if changed {
         selection_shown(h);
     }
     repaint_now(h);
-    if ok && sel != st.sel_at_drop {
+    if changed {
         notify(h, CBN_SELCHANGE);
     }
     notify(h, CBN_CLOSEUP);
 }
 
-/// The dropped list's choice (its button came up over an item).
+/// The dropped list's choice (its button came up after a press on it).
 pub(crate) fn list_chosen(combo: u64) {
-    close_up(combo, true);
+    close_up(combo, true, true);
+}
+
+/// The face's press ends: the capture goes to the dropped list, which
+/// then follows the pointer (run r5 `C1.lup C1.capchg:0 CL1.move`; a
+/// drop-down's list follows its text again first, D449).
+fn face_released(h: u64) {
+    let Some(mut st) = load(h) else { return };
+    if st.flags & PRESSED == 0 {
+        return;
+    }
+    st.flags &= !PRESSED;
+    save(h, &st);
+    if st.flags & DROPPED != 0 {
+        list_from_edit(&st);
+    }
+    if crate::focus::GetCapture() == h {
+        crate::focus::ReleaseCapture();
+    }
+    if st.flags & DROPPED != 0 {
+        crate::focus::SetCapture(st.list);
+    }
+    invalidate(h, false);
 }
 
 // ------------------------------------------------------------ creation
@@ -610,6 +690,7 @@ fn create_children(h: u64) -> bool {
             instance,
             0,
         );
+        crate::edit::mark_in_combo(st.edit);
     }
     let mut ls = LIST_STYLE | st.scroll;
     if style & CBS_SORT != 0 {
@@ -722,16 +803,20 @@ fn child_command(h: u64, wp: u64, lp: u64) {
                 notify(h, CBN_EDITCHANGE);
             }
             0x400 => notify(h, CBN_EDITUPDATE),
+            // The edit's focus: all its text selected, then CBN_SETFOCUS
+            // (run r5 `C2.cmd:CE2,256 CE2.emsetsel:0,2147483647
+            // P.cmd:C2,3`).
             0x100 => {
                 if let Some(mut st) = load(h) {
                     st.flags |= FOCUSED;
                     save(h, &st);
                 }
+                send(st.edit, crate::edit::EM_SETSEL, 0, ALL);
                 notify(h, CBN_SETFOCUS);
             }
             0x200 => {
                 if st.flags & DROPPED != 0 {
-                    close_up(h, false);
+                    close_up(h, false, false);
                 } else {
                     notify(h, CBN_SELENDCANCEL);
                 }
@@ -754,7 +839,7 @@ fn child_command(h: u64, wp: u64, lp: u64) {
                         selection_shown(h);
                         notify(h, CBN_SELCHANGE);
                     }
-                } else if st.edit != 0 {
+                } else if st.edit != 0 && st.flags & CHOOSING == 0 {
                     edit_from_item(&st, cursel(&st));
                 }
             }
@@ -793,18 +878,18 @@ fn on_key(h: u64, wp: u64, lp: u64) -> u64 {
         // CBN_SELENDOK, CBN_CLOSEUP).
         0x73 => {
             if dropped {
-                close_up(h, true);
+                close_up(h, true, false);
             } else {
-                drop_down(h);
+                drop_down(h, true);
             }
             0
         }
         0x0D if dropped => {
-            close_up(h, true);
+            close_up(h, true, false);
             0
         }
         0x1B if dropped => {
-            close_up(h, false);
+            close_up(h, false, false);
             0
         }
         0x21..=0x28 => {
@@ -904,8 +989,8 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         WM_SETFOCUS => {
             let Some(mut st) = load(h) else { return 0 };
             if st.edit != 0 {
+                // The edit's EN_SETFOCUS selects all its text.
                 crate::focus::SetFocus(st.edit);
-                send(st.edit, crate::edit::EM_SETSEL, 0, u64::MAX);
             } else {
                 st.flags |= FOCUSED;
                 save(h, &st);
@@ -920,7 +1005,7 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             let Some(mut st) = load(h) else { return 0 };
             if st.edit == 0 {
                 if st.flags & DROPPED != 0 {
-                    close_up(h, false);
+                    close_up(h, false, false);
                 } else {
                     notify(h, CBN_SELENDCANCEL);
                 }
@@ -972,12 +1057,67 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             let (x, y) = mouse_xy(lp);
             let b = button_rect(h, &st);
             let on_button = x >= b.l && x < b.r && y >= b.t && y < b.b;
+            // A press on the face drops the list and holds the capture
+            // until it comes up; a press while dropped (its list had lost
+            // the capture) cancels, as a press off the list does (run r5
+            // `t-cb-dl-click-button-twice`, D449).
             if kind(style_of(h)) == CBS_DROPDOWNLIST || on_button {
                 if st.flags & DROPPED != 0 {
-                    close_up(h, true);
+                    close_up(h, false, false);
                 } else {
-                    drop_down(h);
+                    drop_down(h, false);
+                    if let Some(mut st) = load(h)
+                        && st.flags & DROPPED != 0
+                    {
+                        st.flags |= PRESSED;
+                        save(h, &st);
+                        invalidate(h, false);
+                        crate::focus::SetCapture(h);
+                    }
                 }
+            }
+            0
+        }
+        // The face's press dragged onto the dropped list hands it the
+        // press: the combo box lets the capture go and the list gets a
+        // WM_LBUTTONDOWN at that point (run r5 `t-cb-dl-press-drag-release`:
+        // `C1.capchg:0 CL1.ldown:0x1,122,4 C1.lbtrack:0,...`, D449).
+        WM_MOUSEMOVE => {
+            let Some(mut st) = load(h) else { return 0 };
+            if st.flags & (PRESSED | DROPPED) != (PRESSED | DROPPED) {
+                return 0;
+            }
+            let (x, y) = mouse_xy(lp);
+            let mut p = [x, y];
+            crate::geometry::ClientToScreen(h, ptr::addr_of(&mut p));
+            let mut lr = [0i32; 4];
+            crate::geometry::GetWindowRect(st.list, ptr::addr_of(&mut lr));
+            if p[0] < lr[0] || p[0] >= lr[2] || p[1] < lr[1] || p[1] >= lr[3] {
+                return 0;
+            }
+            st.flags &= !PRESSED;
+            save(h, &st);
+            invalidate(h, false);
+            if crate::focus::GetCapture() == h {
+                crate::focus::ReleaseCapture();
+            }
+            crate::geometry::ScreenToClient(st.list, ptr::addr_of(&mut p));
+            let at = u64::from(p[0] as u16) | (u64::from(p[1] as u16) << 16);
+            send(st.list, WM_LBUTTONDOWN, MK_LBUTTON, at);
+            0
+        }
+        WM_LBUTTONUP => {
+            face_released(h);
+            0
+        }
+        WM_CAPTURECHANGED => {
+            if let Some(mut st) = load(h)
+                && st.flags & PRESSED != 0
+                && lp != h
+            {
+                st.flags &= !PRESSED;
+                save(h, &st);
+                invalidate(h, false);
             }
             0
         }
@@ -1077,9 +1217,9 @@ pub extern "system" fn combo_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         }
         CB_SHOWDROPDOWN => {
             if wp != 0 {
-                drop_down(h);
+                drop_down(h, true);
             } else {
-                close_up(h, false);
+                close_up(h, false, false);
             }
             1
         }
@@ -1191,12 +1331,20 @@ pub extern "system" fn combolbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         c != 0 && load(c).is_some_and(|s| s.flags & DROPPED != 0)
     };
     match m {
+        // A press off the list (on the face too) cancels and is eaten; one
+        // on it lets the capture go and tracks it as a list box press (run
+        // r5 `t-cb-dl-click-outside`: `CL1.ldown P.cmd:C1,10 CL1.capchg:0
+        // P.cmd:C1,8`, no press for P; `t-cb-dl-click-button-click-item`:
+        // `CL1.ldown CL1.capchg:0 C1.lbtrack`, D449).
         WM_LBUTTONDOWN if dropped() => {
             let (x, y) = mouse_xy(lp);
             let r = rect_of(h);
             if x < r.l || y < r.t || x >= r.r || y >= r.b {
-                close_up(list_combo(h), false);
+                close_up(list_combo(h), false, false);
                 return 0;
+            }
+            if crate::focus::GetCapture() == h && !lbm::tracking(h) {
+                lbm::release_quietly(h);
             }
             lbm::listbox_proc(h, m, wp, lp)
         }
@@ -1211,16 +1359,29 @@ pub extern "system" fn combolbox_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             }
             0
         }
+        // The button up after a press on the list: the list lets the
+        // capture go and tells LBN_SELCHANGE, then the combo box closes
+        // with CBN_SELENDOK, CBN_CLOSEUP and CBN_SELCHANGE (r5
+        // `CL1.lup CL1.capchg:0 C1.cmd:CL1,1 P.cmd:C1,9 P.cmd:C1,8
+        // P.cmd:C1,1`, D449). Without a press, over an item, it chooses.
         WM_LBUTTONUP if dropped() => {
+            let c = list_combo(h);
+            if lbm::tracking(h) {
+                if let Some(mut st) = load(c) {
+                    st.flags |= CHOOSING;
+                    save(c, &st);
+                }
+                return lbm::listbox_proc(h, m, wp, lp);
+            }
             let (x, y) = mouse_xy(lp);
             let r = rect_of(h);
             if x >= r.l && y >= r.t && x < r.r && y < r.b {
-                list_chosen(list_combo(h));
+                list_chosen(c);
             }
             0
         }
-        WM_CAPTURECHANGED if dropped() && lp != h => {
-            close_up(list_combo(h), false);
+        WM_CAPTURECHANGED if dropped() && lp != h && !lbm::releasing(h) => {
+            close_up(list_combo(h), false, false);
             0
         }
         _ => lbm::listbox_proc(h, m, wp, lp),

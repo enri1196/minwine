@@ -1,0 +1,8 @@
+; Exports of our dbghelp.dll (D445): the image-header helpers that are
+; ntdll's Rtl functions (D444 tier 3), as forwarders. Notepad++ 8.9.9
+; imports ImageNtHeader; the other two are the same kind of helper.
+LIBRARY dbghelp.dll
+EXPORTS
+ImageDirectoryEntryToData = ntdll.RtlImageDirectoryEntryToData
+ImageNtHeader = ntdll.RtlImageNtHeader
+ImageRvaToVa = ntdll.RtlImageRvaToVa

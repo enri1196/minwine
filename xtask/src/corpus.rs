@@ -274,6 +274,8 @@ mod tests {
             stderr_has: Vec::new(),
             xfail: Vec::new(),
             second_launch: None,
+            stderr_lacks: Vec::new(),
+            audio: Default::default(),
         }
     }
 

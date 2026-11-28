@@ -1,0 +1,63 @@
+# M9 Task 31, the audio-loopback profile with the m9_audio_service case
+# (D470, D471, D476). Recorded 2026-11-27 on the developer's desktop,
+# inside the profile's own PipeWire instance (never the user's session).
+
+host = CachyOS, Linux 7.3.5-2-cachyos, x86_64
+pipewire = 1.6.11 (compiled and linked)
+wireplumber = 0.5.19 (compiled and linked)
+sdl = SDL 3.4.20 (pinned, D225)
+rustc = 1.97.0 (2d8144b78 2026-07-07)
+minwine = master at 68f9c90 with the Task 31 slice 6 working tree
+          (worktree_diff_sha256 1cb1608f28079e63e300fea1fe3a2c1268cd7491de186a3a76500ec1b06484b7
+          in m9-check-environment.json: D471, the fixture and its case; no
+          runtime, platform, sys or xtask change)
+fixture = target/guest-progs/m9_audio_service.exe, built by `cargo xtask guest-progs`,
+          sha256 e2dfa96d03ba49faa930cabf2db4d917c3487adc1ed1075d730b3c497480f8a6
+
+## Runs
+
+timeout 900 cargo xtask m9-check --profile audio-loopback   (twice, exit 0 both)
+
+r1 and r2: every outcome passes.
+  host:pipewire-instance    pass (leftover_processes 0)
+  host:analyser-smoke       pass
+  host:sys/sdl_audio        pass
+  host:platform/sdl_audio   pass
+  m9_audio_service          pass (exit 0; xtask's analysis of the sink's
+                            monitor: "left 880 Hz: ok", "right 1320 Hz: ok")
+
+results.json is byte-identical between the runs
+(sha256 34a13bff2ae2df146aa1c640529ffd7c48472b024920e298718f7d4f0a5628d2,
+filed as m9-check-results.json). environment.json differs only in
+generated_utc (r2 filed). The fixture's stdout is identical
+(m9_audio_service-stdout.txt): every family "ok", "m9 audio service: pass".
+m9-check-commands.jsonl is r2's command log.
+
+## Raw captures (D470: not committed)
+
+They stay in target/m9/task-31/loopback/ and are replaced by each run;
+loopback-SHA256SUMS-r1.txt and -r2.txt are their sums. The case's capture of
+the sink's monitor (cases/m9_audio_service/capture.f32, 4 s plus the 1 s
+margin) had the same hash in both runs. The guest's own capture from
+`minwine test mic` is checked by the fixture and not written to disk.
+
+Measured on the case's capture (evidence only; the same in both runs): the
+played tone's onset was 85 ms into the capture, inside the declared
+0..2000 ms window, and it lasted 28799 frames against 28800 written.
+
+delay-r1.txt and delay-r2.txt: the analyser self-test's player-spawn to
+onset delay, 90.8 / 88.6 ms into the sink's monitor and 102.7 / 102.7 ms
+into the mic. They include pw-cat's own start-up and are never an API
+answer (D468, D476 item 7).
+
+## Found while writing the fixture
+
+The first run without an allowance failed "clock callback time never
+decreases": one callback's time, converted again by a later STATUS
+(D475 item 9), came back lower. Two later runs measured the step back at 0
+and 1 count (100 ns). D471 allows the conversion's 1 ms, as for the other
+time relations; Task 32 decides whether IAudioClock clamps it.
+
+A negative run (the guest expecting left 700 Hz at 0.4 instead of the
+injected 660 Hz at 0.5) failed "capture left peak" and the frequency, so
+the guest's own capture check is not vacuous. That build was not kept.

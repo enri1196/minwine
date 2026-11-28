@@ -1,0 +1,25 @@
+argv learn-1: argc=4 [p] [abc] [d] [e] end-null=yes inside-block=yes freed=yes
+argv learn-2: argc=4 [p] [a\\b] [de fg] [h] end-null=yes inside-block=yes freed=yes
+argv learn-3: argc=4 [p] [a\"b] [c] [d] end-null=yes inside-block=yes freed=yes
+argv learn-4: argc=4 [p] [a\\b c] [d] [e] end-null=yes inside-block=yes freed=yes
+argv doubled-quote-in-quotes: argc=4 [p] [ab"] [c] [d] end-null=yes inside-block=yes freed=yes
+argv quoted-name: argc=3 [C:\a b\x.exe] [1] [2] end-null=yes inside-block=yes freed=yes
+argv plain-name: argc=2 [C:\a\x.exe] [1] end-null=yes inside-block=yes freed=yes
+argv name-without-escapes: argc=2 [a\"b] [c] end-null=yes inside-block=yes freed=yes
+argv name-ends-at-quote: argc=3 [a b] [c] [d] end-null=yes inside-block=yes freed=yes
+argv leading-blank: argc=2 [] [x] end-null=yes inside-block=yes freed=yes
+argv empty-quoted-name: argc=1 [] end-null=yes inside-block=yes freed=yes
+argv tabs-and-trailing-blanks: argc=2 [p] [q] end-null=yes inside-block=yes freed=yes
+argv a-quote-b: argc=2 [p] [a"b] end-null=yes inside-block=yes freed=yes
+argv four-quotes: argc=2 [p] ["] end-null=yes inside-block=yes freed=yes
+argv five-quotes: argc=2 [p] ["] end-null=yes inside-block=yes freed=yes
+argv six-quotes: argc=2 [p] [""] end-null=yes inside-block=yes freed=yes
+argv empty-quotes-inside: argc=2 [p] [ab] end-null=yes inside-block=yes freed=yes
+argv empty-arguments: argc=3 [p] [] [] end-null=yes inside-block=yes freed=yes
+argv unterminated-quote: argc=2 [p] [a b] end-null=yes inside-block=yes freed=yes
+argv trailing-backslashes: argc=2 [p] [a\\] end-null=yes inside-block=yes freed=yes
+argv escaped-quote-then-quote: argc=2 [p] [\"x] end-null=yes inside-block=yes freed=yes
+argv empty-line: argc=1 module-path=yes end-null=yes
+argv null-count: NULL error=87
+drop wide: count=2 | 0: need=8 got=8 [C:\a.txt] | 1: need=14 got=14 [C:\dir\b c.txt] | 2: need=0 got=0  | point=10,-20 client=1
+drop ansi-nonclient: count=2 | 0: need=9 got=9 [C:\x<00e9>.txt] | 1: need=4 got=4 [D:\y] | 2: need=0 got=0  | point=10,-20 client=0

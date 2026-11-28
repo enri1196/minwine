@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-21
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D429, D449
 - **Superseded by:** —
 
 **Context.** Slice 8 builds D373's DoDragDrop in ole32. Compared with

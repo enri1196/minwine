@@ -1,0 +1,18 @@
+# Window hooks (D442), self-checking (tests/guest-progs/hooks.c):
+# SetWindowsHookExW's errors, UnhookWindowsHookEx, CallNextHookEx outside
+# a hook, NotifyWinEvent; WH_GETMESSAGE's chain order, PM_NOREMOVE and
+# PM_REMOVE, a changed MSG, a chain stopped, a hook removed while it runs,
+# by another thread, and with the thread that installed it;
+# WH_CALLWNDPROC and WH_CALLWNDPROCRET around sends of this thread and
+# another; WH_CBT's create (CBT_CREATEWND, veto, changed size), destroy,
+# activate, focus, min/max and system-command codes, each vetoed;
+# WH_SYSMSGFILTER and WH_MSGFILTER in a dialog box's loop. The windows
+# need a display, which the oracle's Wine (run without one) lacks, so the
+# case has no goldens; keyboard, mouse and low-level hooks are installed
+# only (their input needs SendInput, post-M9, D405). Learn's rules, D442's
+# error codes where Learn names none. No native run yet.
+exe = hooks.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

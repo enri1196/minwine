@@ -1,0 +1,332 @@
+observe xinput1_4 1 0
+observe begin-dlls 
+observe load-xinput1_4 loaded 0
+observe exports-xinput1_4 1 109 8 XINPUT1_4.dll
+observe export-xinput1_4 1 DllMain
+observe export-xinput1_4 2 XInputGetState
+observe export-xinput1_4 3 XInputSetState
+observe export-xinput1_4 4 XInputGetCapabilities
+observe export-xinput1_4 5 XInputEnable
+observe export-xinput1_4 7 XInputGetBatteryInformation
+observe export-xinput1_4 8 XInputGetKeystroke
+observe export-xinput1_4 10 XInputGetAudioDeviceIds
+observe export-xinput1_4 100 -
+observe export-xinput1_4 101 -
+observe export-xinput1_4 102 -
+observe export-xinput1_4 103 -
+observe export-xinput1_4 104 -
+observe export-xinput1_4 108 -
+observe export-xinput1_4 109 -
+observe location-xinput1_4 system32
+observe load-xinput1_3 absent 126
+observe load-xinput1_2 absent 126
+observe load-xinput1_1 absent 126
+observe load-xinput9_1_0 loaded 0
+observe exports-xinput9_1_0 1 5 5 XINPUT9_1_0.dll
+observe export-xinput9_1_0 1 DllMain
+observe export-xinput9_1_0 2 XInputGetCapabilities
+observe export-xinput9_1_0 3 XInputGetDSoundAudioDeviceGuids
+observe export-xinput9_1_0 4 XInputGetState
+observe export-xinput9_1_0 5 XInputSetState
+observe location-xinput9_1_0 system32
+observe load-xinputuap loaded 0
+observe exports-xinputuap 1 8 8 XINPUTUAP.dll
+observe export-xinputuap 1 DllMain
+observe export-xinputuap 2 XInputEnable
+observe export-xinputuap 3 XInputGetAudioDeviceIds
+observe export-xinputuap 4 XInputGetBatteryInformation
+observe export-xinputuap 5 XInputGetCapabilities
+observe export-xinputuap 6 XInputGetKeystroke
+observe export-xinputuap 7 XInputGetState
+observe export-xinputuap 8 XInputSetState
+observe location-xinputuap system32
+observe byname-XInputGetState yes
+observe byname-XInputSetState yes
+observe byname-XInputGetCapabilities yes
+observe byname-XInputEnable yes
+observe byname-XInputGetBatteryInformation yes
+observe byname-XInputGetKeystroke yes
+observe byname-XInputGetAudioDeviceIds yes
+observe byname-XInputGetDSoundAudioDeviceGuids no
+observe byname-XInputGetStateEx no
+observe byname-XInputGetCapabilitiesEx no
+observe byname-XInputWaitForGuideButton no
+observe byname-XInputCancelGuideButtonWait no
+observe byname-XInputPowerOffController no
+observe byname-XInputGetBaseBusInformation no
+observe byname-DllMain yes
+observe byordinal-1 DllMain
+observe byordinal-2 XInputGetState
+observe byordinal-3 XInputSetState
+observe byordinal-4 XInputGetCapabilities
+observe byordinal-5 XInputEnable
+observe byordinal-7 XInputGetBatteryInformation
+observe byordinal-8 XInputGetKeystroke
+observe byordinal-10 XInputGetAudioDeviceIds
+observe byordinal-100 -
+observe byordinal-101 -
+observe byordinal-102 -
+observe byordinal-103 -
+observe byordinal-104 -
+observe byordinal-108 -
+observe byordinal-109 -
+observe byordinal-121 0 182
+observe begin-getstate 
+observe getstate-0 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstateex-0 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstate-1 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstateex-1 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstate-2 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstateex-2 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstate-3 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstateex-3 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstate-4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstateex-4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstate-5 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstateex-5 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstate-255 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstateex-255 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstate-256 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstateex-256 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstate-max 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstateex-max 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstate-again-0 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstate-lasterror-zero 1167 0
+observe begin-caps 
+observe caps-0-0x0 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-0-0x1 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-0-0x2 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-0-0x4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-0-0x80000000 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-0-0xffffffff 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-1-0x0 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-1-0x1 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-1-0x2 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-1-0x4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-1-0x80000000 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-1-0xffffffff 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-2-0x0 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-2-0x1 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-2-0x2 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-2-0x4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-2-0x80000000 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-2-0xffffffff 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-3-0x0 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-3-0x1 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-3-0x2 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-3-0x4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-3-0x80000000 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-3-0xffffffff 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-4-0x0 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-4-0x1 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-4-0x2 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-4-0x4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-4-0x80000000 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-4-0xffffffff 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-5-0x0 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-5-0x1 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-5-0x2 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-5-0x4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-5-0x80000000 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-5-0xffffffff 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-255-0x0 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-255-0x1 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-255-0x2 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-255-0x4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-255-0x80000000 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-255-0xffffffff 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-256-0x0 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-256-0x1 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-256-0x2 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-256-0x4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-256-0x80000000 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-256-0xffffffff 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-max-0x0 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-max-0x1 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-max-0x2 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-max-0x4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-max-0x80000000 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-max-0xffffffff 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-0-0 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-0-1 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-0-2 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-0-3 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-0-4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-0-5 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-0-255 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-0-256 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-0-max 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-1-0 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-1-1 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-1-2 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-1-3 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-1-4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-1-5 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-1-255 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-1-256 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-1-max 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-2-0 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-2-1 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-2-2 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-2-3 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-2-4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-2-5 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-2-255 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-2-256 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-2-max 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-max-0 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-max-1 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-max-2 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-max-3 13 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-max-4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-max-5 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-max-255 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-max-256 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-max-max 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-flag1-0 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe capsex-flag2-0 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe begin-setstate 
+observe setstate-zero-0 1167 0 
+observe setstate-full-0 1167 0 
+observe setstate-zero-1 1167 0 
+observe setstate-full-1 1167 0 
+observe setstate-zero-2 1167 0 
+observe setstate-full-2 1167 0 
+observe setstate-zero-3 1167 0 
+observe setstate-full-3 1167 0 
+observe setstate-zero-4 160 12345 
+observe setstate-full-4 160 12345 
+observe setstate-zero-5 160 12345 
+observe setstate-full-5 160 12345 
+observe setstate-zero-255 160 12345 
+observe setstate-full-255 160 12345 
+observe setstate-zero-256 160 12345 
+observe setstate-full-256 160 12345 
+observe setstate-zero-max 160 12345 
+observe setstate-full-max 160 12345 
+observe setstate-input-kept 1234 4321
+observe begin-battery 
+observe battery-0-0 1167 0 0000cccc
+observe battery-0-1 1167 0 0000cccc
+observe battery-0-2 1167 0 0000cccc
+observe battery-0-255 1167 0 0000cccc
+observe battery-1-0 1167 0 0000cccc
+observe battery-1-1 1167 0 0000cccc
+observe battery-1-2 1167 0 0000cccc
+observe battery-1-255 1167 0 0000cccc
+observe battery-2-0 1167 0 0000cccc
+observe battery-2-1 1167 0 0000cccc
+observe battery-2-2 1167 0 0000cccc
+observe battery-2-255 1167 0 0000cccc
+observe battery-3-0 1167 0 0000cccc
+observe battery-3-1 1167 0 0000cccc
+observe battery-3-2 1167 0 0000cccc
+observe battery-3-255 1167 0 0000cccc
+observe battery-4-0 160 12345 cccccccc
+observe battery-4-1 160 12345 cccccccc
+observe battery-4-2 160 12345 cccccccc
+observe battery-4-255 160 12345 cccccccc
+observe battery-5-0 160 12345 cccccccc
+observe battery-5-1 160 12345 cccccccc
+observe battery-5-2 160 12345 cccccccc
+observe battery-5-255 160 12345 cccccccc
+observe battery-255-0 160 12345 cccccccc
+observe battery-255-1 160 12345 cccccccc
+observe battery-255-2 160 12345 cccccccc
+observe battery-255-255 160 12345 cccccccc
+observe battery-256-0 160 12345 cccccccc
+observe battery-256-1 160 12345 cccccccc
+observe battery-256-2 160 12345 cccccccc
+observe battery-256-255 160 12345 cccccccc
+observe battery-max-0 160 12345 cccccccc
+observe battery-max-1 160 12345 cccccccc
+observe battery-max-2 160 12345 cccccccc
+observe battery-max-255 160 12345 cccccccc
+observe begin-keystroke 
+observe keystroke-0-0x0 1167 0 cccccccccccccccccccccccc
+observe keystroke-0-0x1 1167 0 cccccccccccccccccccccccc
+observe keystroke-0-0xffffffff 1167 0 cccccccccccccccccccccccc
+observe keystroke-1-0x0 1167 0 cccccccccccccccccccccccc
+observe keystroke-1-0x1 1167 0 cccccccccccccccccccccccc
+observe keystroke-1-0xffffffff 1167 0 cccccccccccccccccccccccc
+observe keystroke-2-0x0 1167 0 cccccccccccccccccccccccc
+observe keystroke-2-0x1 1167 0 cccccccccccccccccccccccc
+observe keystroke-2-0xffffffff 1167 0 cccccccccccccccccccccccc
+observe keystroke-3-0x0 1167 0 cccccccccccccccccccccccc
+observe keystroke-3-0x1 1167 0 cccccccccccccccccccccccc
+observe keystroke-3-0xffffffff 1167 0 cccccccccccccccccccccccc
+observe keystroke-4-0x0 160 12345 cccccccccccccccccccccccc
+observe keystroke-4-0x1 160 12345 cccccccccccccccccccccccc
+observe keystroke-4-0xffffffff 160 12345 cccccccccccccccccccccccc
+observe keystroke-5-0x0 160 12345 cccccccccccccccccccccccc
+observe keystroke-5-0x1 160 12345 cccccccccccccccccccccccc
+observe keystroke-5-0xffffffff 160 12345 cccccccccccccccccccccccc
+observe keystroke-255-0x0 4306 0 cccccccccccccccccccccccc
+observe keystroke-255-0x1 4306 0 cccccccccccccccccccccccc
+observe keystroke-255-0xffffffff 4306 0 cccccccccccccccccccccccc
+observe keystroke-256-0x0 160 12345 cccccccccccccccccccccccc
+observe keystroke-256-0x1 160 12345 cccccccccccccccccccccccc
+observe keystroke-256-0xffffffff 160 12345 cccccccccccccccccccccccc
+observe keystroke-max-0x0 160 12345 cccccccccccccccccccccccc
+observe keystroke-max-0x1 160 12345 cccccccccccccccccccccccc
+observe keystroke-max-0xffffffff 160 12345 cccccccccccccccccccccccc
+observe begin-audio 
+observe audio-full-0 1167 0 300 300 0xcccc 0xcccc
+observe audio-full-1 1167 0 300 300 0xcccc 0xcccc
+observe audio-full-2 1167 0 300 300 0xcccc 0xcccc
+observe audio-full-3 1167 0 300 300 0xcccc 0xcccc
+observe audio-full-4 160 12345 300 300 0xcccc 0xcccc
+observe audio-full-5 160 12345 300 300 0xcccc 0xcccc
+observe audio-full-255 160 12345 300 300 0xcccc 0xcccc
+observe audio-full-256 160 12345 300 300 0xcccc 0xcccc
+observe audio-full-max 160 12345 300 300 0xcccc 0xcccc
+observe audio-zero-counts 1167 0 0 0 0xcccc 0xcccc
+observe audio-one-counts 1167 0 1 1 0xcccc 0xcccc
+observe audio-null-buffers 1167 0 300 300 0xcccc 0xcccc
+observe audio-null-buffers-zero 1167 0 0 0 0xcccc 0xcccc
+observe audio-null-counts 160 12345 null null 0xcccc 0xcccc
+observe audio-null-all 160 12345 null null 0xcccc 0xcccc
+observe audio-render-only 1167 0 300 null 0xcccc 0xcccc
+observe audio-capture-only 1167 0 null 300 0xcccc 0xcccc
+observe audio-null-all-idx4 160 12345 null null 0xcccc 0xcccc
+observe begin-enable 
+observe enable-false-lasterror 12345
+observe getstate-disabled-0 1167 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstate-disabled-4 160 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe getstateex-disabled-0 1167 12345 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe caps-disabled-0 1167 12345 cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+observe setstate-disabled-0 1167 12345 
+observe setstate-disabled-4 160 12345 
+observe battery-disabled-0 1167 12345 0000cccc
+observe keystroke-disabled-0 1167 12345 cccccccccccccccccccccccc
+observe keystroke-disabled-any 4306 12345 cccccccccccccccccccccccc
+observe audio-disabled 1167 0 300 300 0xcccc 0xcccc
+observe getstate-enable2-0 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe enable-true-lasterror 12345
+observe getstate-enabled-0 1167 0 cccccccccccccccccccccccccccccccccccccccccccccccc
+observe begin-pointers 
+observe getstate-null-0 160 12345
+observe getstate-null-4 160 12345
+observe getstate-bad-0 1167 0
+observe getstateex-null-0 160 12345
+observe caps-null-0 160 12345
+observe caps-null-4 160 12345
+observe caps-null-0-flag2 160 12345
+observe caps-bad-0 1167 0
+observe capsex-null-0 160 12345
+observe setstate-null-0 160 12345
+observe setstate-null-4 160 12345
+observe setstate-bad-0 1167 0
+observe battery-null-0 160 12345
+observe battery-null-0-type2 160 12345
+observe battery-null-4 160 12345
+observe keystroke-null-0 160 12345
+observe keystroke-null-any 160 12345
+observe keystroke-null-4 160 12345
+observe audio-bad-render 160 12345
+observe begin-timing 
+observe timing-getstate-0 <=512
+observe timing-getstate-4 <=1
+observe timing-caps-0 <=256
+observe timing-keystroke-any <=1024
+observe done

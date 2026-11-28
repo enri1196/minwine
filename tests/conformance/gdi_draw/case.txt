@@ -1,0 +1,13 @@
+# gdi32's DC state, mapping, clipping, pens, shapes, brushes, pixels,
+# colour tables, alpha blending and palettes (D438;
+# tests/guest-progs/gdi_draw.c): what Windows documents and Wine 11.22's
+# DIB engine draws alike. State values and their errors, origins and the
+# world transform, CombineRgn and clipping (device-unit clip regions,
+# logical IntersectClipRect), cosmetic lines without their last pixel and
+# the four dash styles, Rectangle and Polygon with one-pixel, NULL and DC
+# pens and brushes, ROP2, pattern brushes and SetBrushOrgEx, GetPixel and
+# SetPixel, SetDIBits, colour tables, GdiAlphaBlend's exact cases,
+# CreatePalette, SelectPalette and PALETTEINDEX, CreatePen's and
+# ExtCreatePen's validation. Memory DCs over DIB sections only.
+exe = gdi_draw.exe
+since = M9

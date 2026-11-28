@@ -1995,7 +1995,7 @@ pub(crate) fn deletable(file: &std::fs::File, is_dir: bool, flags: u32) -> Resul
 pub(crate) fn dispose(f: &FileObject, flags: u32) -> Result<(), NtStatus> {
     let Some(rec) = f.share.as_ref() else { return Err(NtStatus::ACCESS_DENIED) };
     if flags & disposition_ex::DELETE == 0 {
-        return rec.dispose(false, false, None);
+        return rec.dispose(false, false, false, None);
     }
     let host = f.host.lock().unwrap_or_else(|p| p.into_inner());
     let Some(h) = host.as_ref() else {
@@ -2004,7 +2004,11 @@ pub(crate) fn dispose(f: &FileObject, flags: u32) -> Result<(), NtStatus> {
     };
     deletable(&f.file, f.is_dir, flags)?;
     let path = crate::share::host_path(h).ok_or(NtStatus::ACCESS_DENIED)?;
-    rec.dispose(true, flags & disposition_ex::POSIX_SEMANTICS != 0, Some(&path))
+    // A mapped image refuses a classic delete; a POSIX delete checks it
+    // only when asked (FILE_DISPOSITION_FORCE_IMAGE_SECTION_CHECK, D445).
+    let posix = flags & disposition_ex::POSIX_SEMANTICS != 0;
+    let image_check = !posix || flags & disposition_ex::FORCE_IMAGE_SECTION_CHECK != 0;
+    rec.dispose(true, posix, image_check, Some(&path))
 }
 
 /// `FileRenameInformation`: a name with no separator stays in the same

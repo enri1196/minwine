@@ -42,6 +42,33 @@ fn last_error() -> String {
     c_string(SDL_GetError())
 }
 
+/// SDL's handlers for SIGINT and SIGTERM stay out (D427): it would turn them
+/// into SDL_EVENT_QUIT, which nobody acts on, and the process would ignore
+/// them once video runs. Set before any subsystem starts.
+fn default_signals() -> Result<(), String> {
+    // SAFETY: static valid C strings, copied by SDL.
+    if unsafe { SDL_SetHint(sdl3_sys::hints::SDL_HINT_NO_SIGNAL_HANDLERS, c"1".as_ptr()) } {
+        Ok(())
+    } else {
+        Err(format!("SDL_SetHint failed: {}", last_error()))
+    }
+}
+
+/// SDL's pointer policy for minwine (M9 Task 28, D429): relative mode starts
+/// only when minwine asks (no warp emulation), and the click that focuses a
+/// window is delivered, as on Windows.
+fn mouse_hints() -> Result<(), String> {
+    use sdl3_sys::hints::{SDL_HINT_MOUSE_EMULATE_WARP_WITH_RELATIVE, SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH};
+    for (hint, value) in [(SDL_HINT_MOUSE_EMULATE_WARP_WITH_RELATIVE, c"0"), (SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, c"1")]
+    {
+        // SAFETY: static valid C strings, copied by SDL.
+        if !unsafe { SDL_SetHint(hint, value.as_ptr()) } {
+            return Err(format!("SDL_SetHint failed: {}", last_error()));
+        }
+    }
+    Ok(())
+}
+
 /// Initialise one subsystem with `driver` forced by its hint, read the driver
 /// name back, then quit the subsystem. The hint is set before init, so a
 /// missing driver is an error rather than a fallback to another one.
@@ -56,6 +83,7 @@ fn probe(
     if !unsafe { SDL_SetHint(hint, driver.as_ptr()) } {
         return Err(format!("SDL_SetHint failed: {}", last_error()));
     }
+    default_signals()?;
     // SAFETY: plain subsystem initialisation with a valid flag set; no
     // pointer arguments.
     if !unsafe { SDL_InitSubSystem(flags) } {
@@ -94,6 +122,10 @@ mod tests {
     }
 }
 
+pub mod audio;
+mod gamepad;
+pub use gamepad::{JoystickInfo, JoystickState, MAPPINGS, PadEvent, PadInfo, PadPower, PadState, RUMBLE_MS, TestStep};
+
 static OWNER_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Process-main-thread SDL ownership. Never Send/Sync: native objects and
@@ -112,6 +144,13 @@ pub struct Owner {
     /// The first keymap was reported (M9 Task 27, D413: SDL installs it
     /// during video initialization without an event).
     keymap_sent: bool,
+    /// The screen saver may run (D436): Windows' default, until a thread
+    /// keeps the display on with SetThreadExecutionState.
+    screen_saver: bool,
+    /// The gamepad part (M9 Task 29, D454), once started.
+    gamepad: Option<gamepad::Part>,
+    /// The audio part (M9 Task 31, D467), once started.
+    audio: Option<audio::Part>,
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
@@ -136,6 +175,9 @@ impl Owner {
             cursors: Default::default(),
             events: Vec::new(),
             keymap_sent: false,
+            screen_saver: true,
+            gamepad: None,
+            audio: None,
             _thread: std::marker::PhantomData,
         })
     }
@@ -155,11 +197,25 @@ impl Owner {
         if !unsafe { SDL_SetHint(sdl3_sys::hints::SDL_HINT_FRAMEBUFFER_ACCELERATION, c"opengles2".as_ptr()) } {
             return Err(last_error());
         }
+        default_signals()?;
+        mouse_hints()?;
+        // SDL inhibits the screen saver at video initialization unless told
+        // otherwise; Windows lets it run until a program asks (D436).
+        // SAFETY: static valid strings, copied by SDL.
+        if !unsafe { SDL_SetHint(sdl3_sys::hints::SDL_HINT_VIDEO_ALLOW_SCREENSAVER, c"1".as_ptr()) } {
+            return Err(last_error());
+        }
         // SAFETY: process-main thread, no pointer arguments; video is on demand.
         if !unsafe { SDL_InitSubSystem(SDL_INIT_VIDEO) } {
             return Err(last_error());
         }
         self.video = true;
+        if !self.screen_saver {
+            // A screen saver that stays on does not stop video: the result
+            // is not a reason to fail the window that needed it.
+            // SAFETY: video was initialized on this owner thread.
+            let _ = unsafe { sdl3_sys::video::SDL_DisableScreenSaver() };
+        }
         // SAFETY: video was initialized and this is its owner thread.
         let driver = c_string(unsafe { SDL_GetCurrentVideoDriver() });
         if driver != "wayland" {
@@ -173,6 +229,8 @@ impl Owner {
     /// owned IDs leave sys. `high_density` asks for a buffer in output
     /// pixels (DPI-aware Windows windows, M9 Task 25, D340); without it the
     /// buffer is in logical units and the compositor scales it.
+    /// `transparent` gives the buffer an alpha channel (a layered window,
+    /// M9 Task 46, D443: SDL_WINDOW_TRANSPARENT, fixed at creation).
     pub fn create_window(
         &mut self,
         id: u64,
@@ -180,6 +238,7 @@ impl Owner {
         width: i32,
         height: i32,
         high_density: bool,
+        transparent: bool,
     ) -> Result<(), String> {
         self.initialize_video()?;
         if self.windows.contains_key(&id) || width <= 0 || height <= 0 {
@@ -189,6 +248,9 @@ impl Owner {
         let mut flags = sdl3_sys::video::SDL_WINDOW_HIDDEN | sdl3_sys::video::SDL_WINDOW_RESIZABLE;
         if high_density {
             flags |= sdl3_sys::video::SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        }
+        if transparent {
+            flags |= sdl3_sys::video::SDL_WINDOW_TRANSPARENT;
         }
         // SAFETY: owner thread, valid title copied synchronously; no guest pointer.
         let p = unsafe { sdl3_sys::video::SDL_CreateWindow(title.as_ptr(), width, height, flags) };
@@ -251,14 +313,29 @@ impl Owner {
             if unsafe { sdl3_sys::video::SDL_HideWindow(p) } { Ok(()) } else { Err(last_error()) }
         }
     }
+    /// Window `id`'s opacity at the compositor, 0.0 to 1.0 (M9 Task 46,
+    /// D443). SDL's Wayland driver applies it with wp_alpha_modifier_v1
+    /// and fails when the compositor lacks that protocol.
+    pub fn set_opacity(&mut self, id: u64, opacity: f32) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current original-main owner.
+        if unsafe { sdl3_sys::video::SDL_SetWindowOpacity(p, opacity.clamp(0.0, 1.0)) } {
+            Ok(())
+        } else {
+            Err(last_error())
+        }
+    }
+
     /// Copy rectangle `r` (left, top, right, bottom) of a frame (`width` x
-    /// `height`, 32 bpp XRGB, top-down) to window `id`'s SDL surface and
+    /// `height`, 32 bpp XRGB, or premultiplied ARGB with `alpha` (a layered
+    /// or shaped window, D443), top-down) to window `id`'s SDL surface and
     /// update that part of the window. The surface is SDL's window
     /// framebuffer, an `opengles2` texture renderer under Wayland (D237);
     /// a surface of another size than the frame gets the frame scaled by
     /// nearest pixels: stretched to it, or with `fit` (a fullscreen window
     /// of an emulated mode, D342) at the largest size that keeps its aspect,
     /// centred on black. A hidden window presents nothing.
+    #[allow(clippy::too_many_arguments)]
     pub fn present(
         &mut self,
         id: u64,
@@ -267,6 +344,7 @@ impl Owner {
         pixels: &[u8],
         r: [i32; 4],
         fit: bool,
+        alpha: bool,
     ) -> Result<(), String> {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
         // SAFETY: live SDL window owned by this token, on its thread.
@@ -296,24 +374,37 @@ impl Owner {
         let r = if fit && (ox, oy) != (0, 0) {
             // The borders are black: present the whole frame each time.
             let all = sdl3_sys::rect::SDL_Rect { x: 0, y: 0, w: dw, h: dh };
-            // SAFETY: valid surface and rectangle; SDL fills it with 0.
-            unsafe { sdl3_sys::surface::SDL_FillSurfaceRect(dst, &all, 0) };
+            // SAFETY: valid surface; opaque black in its format (an alpha
+            // channel's too, D443).
+            let black = unsafe { sdl3_sys::surface::SDL_MapSurfaceRGB(dst, 0, 0, 0) };
+            // SAFETY: valid surface and rectangle.
+            unsafe { sdl3_sys::surface::SDL_FillSurfaceRect(dst, &all, black) };
             [0, 0, width as i32, height as i32]
         } else {
             r
         };
+        let format =
+            if alpha { sdl3_sys::pixels::SDL_PIXELFORMAT_ARGB8888 } else { sdl3_sys::pixels::SDL_PIXELFORMAT_XRGB8888 };
         // SAFETY: `pixels` holds `need` bytes and outlives the surface,
         // which is destroyed below; a blit source is only read.
         let src = unsafe {
             sdl3_sys::surface::SDL_CreateSurfaceFrom(
                 width as i32,
                 height as i32,
-                sdl3_sys::pixels::SDL_PIXELFORMAT_XRGB8888,
+                format,
                 pixels.as_ptr() as *mut std::ffi::c_void,
                 (width * 4) as i32,
             )
         };
         if src.is_null() {
+            return Err(last_error());
+        }
+        // The alpha is copied, not blended over what the surface held.
+        // SAFETY: the surface made above.
+        if alpha && !unsafe { sdl3_sys::surface::SDL_SetSurfaceBlendMode(src, sdl3_sys::blendmode::SDL_BLENDMODE_NONE) }
+        {
+            // SAFETY: the surface made above, no longer used.
+            unsafe { sdl3_sys::surface::SDL_DestroySurface(src) };
             return Err(last_error());
         }
         let (sx, sy) = (f64::from(ww) / f64::from(width.max(1)), f64::from(wh) / f64::from(height.max(1)));
@@ -491,6 +582,53 @@ impl Owner {
             unsafe { sdl3_sys::mouse::SDL_HideCursor() }
         };
         if ok { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Warp the pointer to (`x`, `y`) of window `id`, its logical units in
+    /// fixed point (M9 Task 28, D432: `wp_pointer_warp_v1` on the surface
+    /// the pointer is over; SDL reports the motion).
+    pub fn warp_mouse(&mut self, id: u64, x: i32, y: i32) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        let f = |v: i32| (f64::from(v) / f64::from(FIXED_ONE)) as f32;
+        // SAFETY: live SDL window, current original-main owner.
+        unsafe { sdl3_sys::mouse::SDL_WarpMouseInWindow(p, f(x), f(y)) };
+        Ok(())
+    }
+
+    /// Confine the pointer to `rect` (x, y, width, height in window `id`'s
+    /// logical units), or end the confinement (D432: pointer constraints,
+    /// made by SDL only while the window has the keyboard focus).
+    pub fn mouse_rect(&mut self, id: u64, rect: Option<(i32, i32, i32, i32)>) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        let r = rect.map(|(x, y, w, h)| sdl3_sys::rect::SDL_Rect { x, y, w, h });
+        let at = r.as_ref().map_or(std::ptr::null(), |r| r as *const _);
+        // SAFETY: live SDL window, current original-main owner; `r` outlives the call.
+        if unsafe { sdl3_sys::video::SDL_SetWindowMouseRect(p, at) } { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Let the screen saver run, or inhibit it (and the display's idle
+    /// blanking) while a guest thread keeps the display on (D436). Before
+    /// video is initialized the choice is kept and applied then.
+    pub fn set_screen_saver(&mut self, allow: bool) -> Result<(), String> {
+        self.screen_saver = allow;
+        if !self.video {
+            return Ok(());
+        }
+        let ok = if allow {
+            // SAFETY: video is initialized on this owner thread.
+            unsafe { sdl3_sys::video::SDL_EnableScreenSaver() }
+        } else {
+            // SAFETY: video is initialized on this owner thread.
+            unsafe { sdl3_sys::video::SDL_DisableScreenSaver() }
+        };
+        if ok { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// SDL relative mouse mode on or off for window `id` (D432).
+    pub fn relative_mouse(&mut self, id: u64, on: bool) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current original-main owner.
+        if unsafe { sdl3_sys::mouse::SDL_SetWindowRelativeMouseMode(p, on) } { Ok(()) } else { Err(last_error()) }
     }
 
     /// Free the SDL cursor of a destroyed cursor object.
@@ -776,9 +914,10 @@ impl Owner {
 
     pub fn pump(&mut self) {
         debug_assert_eq!(self.tid, crate::thread::gettid());
-        if self.video {
+        // Gamepads (D454) and audio (D467) are pumped with or without video.
+        if self.video || self.gamepad.is_some() || self.audio.is_some() {
             let mut displays = false;
-            if !self.keymap_sent {
+            if self.video && !self.keymap_sent {
                 self.keymap_sent = true;
                 self.events.push(WindowEvent::Keymap(keymap()));
             }
@@ -796,6 +935,9 @@ impl Owner {
                 // SAFETY: the event type is the common initial field of every union variant.
                 let kind = unsafe { event.r#type };
                 use sdl3_sys::events::*;
+                if self.gamepad_event(kind, &event) || self.audio_event(kind, &event) {
+                    continue;
+                }
                 let key_down = std::mem::replace(&mut after_key_down, false);
                 if kind == SDL_EVENT_KEY_DOWN.0 || kind == SDL_EVENT_KEY_UP.0 {
                     // SAFETY: the type above identifies an SDL_KeyboardEvent.
@@ -845,6 +987,10 @@ impl Owner {
                     let present =
                         kind == SDL_EVENT_KEYBOARD_ADDED.0 || unsafe { sdl3_sys::keyboard::SDL_HasKeyboard() };
                     self.events.push(WindowEvent::Keyboard(present));
+                    continue;
+                }
+                if let Some(e) = self.pointer_event(kind, &event) {
+                    self.events.push(e);
                     continue;
                 }
                 if (SDL_EVENT_DISPLAY_FIRST.0..=SDL_EVENT_DISPLAY_LAST.0).contains(&kind) {
@@ -924,11 +1070,87 @@ impl Owner {
                     }
                 }
             }
+            self.gamepads_polled();
+            self.audio_polled();
             // The display list as it is now, read here on the owner thread.
             if displays && let Ok(list) = self.displays() {
                 self.events.push(WindowEvent::Displays(list));
             }
         }
+    }
+
+    /// SDL's pointer events as owned values (M9 Task 28, D429); `None` for
+    /// any other event.
+    fn pointer_event(&self, kind: u32, event: &sdl3_sys::events::SDL_Event) -> Option<WindowEvent> {
+        use sdl3_sys::events::*;
+        if kind == SDL_EVENT_MOUSE_MOTION.0 {
+            // SAFETY: the type above identifies an SDL_MouseMotionEvent.
+            let m = unsafe { event.motion };
+            let id = self.window_of(m.windowID);
+            // Only in relative mode are the deltas the relative pointer's
+            // unaccelerated ones (D429).
+            let relative = self.windows.get(&id).is_some_and(|p| {
+                // SAFETY: a live SDL window of this owner, on its thread.
+                unsafe { sdl3_sys::mouse::SDL_GetWindowRelativeMouseMode(*p) }
+            });
+            return Some(WindowEvent::PointerMotion {
+                id,
+                x: fixed(m.x),
+                y: fixed(m.y),
+                dx: fixed(m.xrel),
+                dy: fixed(m.yrel),
+                relative,
+                source: source(m.which),
+            });
+        }
+        if kind == SDL_EVENT_MOUSE_BUTTON_DOWN.0 || kind == SDL_EVENT_MOUSE_BUTTON_UP.0 {
+            // SAFETY: the type above identifies an SDL_MouseButtonEvent.
+            let b = unsafe { event.button };
+            // SDL's 1 to 5 are left, middle, right, X1, X2; Windows' order
+            // is left, right, middle, X1, X2.
+            let button = match b.button {
+                1 => 0,
+                2 => 2,
+                3 => 1,
+                4 => 3,
+                5 => 4,
+                _ => return Some(WindowEvent::PointerIgnored),
+            };
+            return Some(WindowEvent::PointerButton {
+                id: self.window_of(b.windowID),
+                button,
+                down: b.down,
+                x: fixed(b.x),
+                y: fixed(b.y),
+                source: source(b.which),
+            });
+        }
+        if kind == SDL_EVENT_MOUSE_WHEEL.0 {
+            // SAFETY: the type above identifies an SDL_MouseWheelEvent.
+            let w = unsafe { event.wheel };
+            let milli = |v: f32| (f64::from(v) * 1000.0).round() as i32;
+            return Some(WindowEvent::PointerWheel {
+                id: self.window_of(w.windowID),
+                x: fixed(w.mouse_x),
+                y: fixed(w.mouse_y),
+                wheel_x: milli(w.x),
+                wheel_y: milli(w.y),
+            });
+        }
+        if kind == SDL_EVENT_WINDOW_MOUSE_ENTER.0 || kind == SDL_EVENT_WINDOW_MOUSE_LEAVE.0 {
+            // SAFETY: the type above identifies an SDL_WindowEvent.
+            let w = unsafe { event.window };
+            return Some(WindowEvent::PointerFocus {
+                id: self.window_of(w.windowID),
+                inside: kind == SDL_EVENT_WINDOW_MOUSE_ENTER.0,
+            });
+        }
+        if kind == SDL_EVENT_MOUSE_ADDED.0 || kind == SDL_EVENT_MOUSE_REMOVED.0 {
+            // SAFETY: video is initialized and this is its owner thread.
+            let present = kind == SDL_EVENT_MOUSE_ADDED.0 || unsafe { sdl3_sys::mouse::SDL_HasMouse() };
+            return Some(WindowEvent::Pointers(present));
+        }
+        None
     }
 
     /// The id of the window SDL calls `sdl_id`, 0 for none of this owner's.
@@ -963,6 +1185,10 @@ impl Owner {
 impl Drop for Owner {
     fn drop(&mut self) {
         self.shutdown();
+        self.stop_gamepads();
+        // The platform closed its streams first (D232 ObjectsDestroyed,
+        // D469); `stop_audio` stays safe if one is left.
+        self.stop_audio();
         OWNER_TAKEN.store(false, std::sync::atomic::Ordering::Release);
     }
 }
@@ -1116,6 +1342,70 @@ pub enum WindowEvent {
     /// SDL's lock bits when a surface gained the keyboard focus (D419):
     /// SDL_KMOD_NUM, SDL_KMOD_CAPS, SDL_KMOD_SCROLL.
     Locks(u16),
+    /// The pointer moved (M9 Task 28, D429): the window SDL gave it to (0
+    /// for none), the point in its logical units and SDL's deltas, fixed
+    /// point with [`FIXED_ONE`] per unit; `relative` when the window is in
+    /// SDL relative mode, whose deltas alone are unaccelerated.
+    PointerMotion {
+        id: u64,
+        x: i32,
+        y: i32,
+        dx: i32,
+        dy: i32,
+        relative: bool,
+        source: u8,
+    },
+    /// A button went down or up: Windows' order (0 left, 1 right, 2
+    /// middle, 3 X1, 4 X2) and the point.
+    PointerButton {
+        id: u64,
+        button: u8,
+        down: bool,
+        x: i32,
+        y: i32,
+        source: u8,
+    },
+    /// The wheel: the point, then the turns in thousandths of a notch,
+    /// right and away from the user positive, as SDL reports them.
+    PointerWheel {
+        id: u64,
+        x: i32,
+        y: i32,
+        wheel_x: i32,
+        wheel_y: i32,
+    },
+    /// The pointer entered (true) or left one of the process's surfaces.
+    PointerFocus {
+        id: u64,
+        inside: bool,
+    },
+    /// A mouse is present (false when the last one went).
+    Pointers(bool),
+    /// A pointer event minwine does not translate (a sixth button).
+    PointerIgnored,
+}
+
+/// One unit of the pointer's fixed-point values (D429).
+pub const FIXED_ONE: i32 = 256;
+
+/// SDL's `source` of a pointer event: 0 a mouse, 1 synthesized from touch,
+/// 2 from a pen (D429's extra information).
+pub const SOURCE_MOUSE: u8 = 0;
+pub const SOURCE_TOUCH: u8 = 1;
+pub const SOURCE_PEN: u8 = 2;
+
+fn fixed(v: f32) -> i32 {
+    (f64::from(v) * f64::from(FIXED_ONE)).round() as i32
+}
+
+fn source(which: sdl3_sys::mouse::SDL_MouseID) -> u8 {
+    if which == sdl3_sys::touch::SDL_TOUCH_MOUSEID {
+        SOURCE_TOUCH
+    } else if which == sdl3_sys::pen::SDL_PEN_MOUSEID {
+        SOURCE_PEN
+    } else {
+        SOURCE_MOUSE
+    }
 }
 
 /// SDL's modifier bits of the three locks (D419).

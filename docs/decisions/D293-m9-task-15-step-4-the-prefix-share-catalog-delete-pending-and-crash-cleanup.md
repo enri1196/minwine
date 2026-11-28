@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-14
 - **Milestone:** M9
-- **Amended by:** D294, D295
+- **Amended by:** D294, D295, D445
 - **Superseded by:** —
 
 **Decision.** Every process of a prefix records each open of a regular file or

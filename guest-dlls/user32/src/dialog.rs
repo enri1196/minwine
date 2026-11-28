@@ -1052,6 +1052,11 @@ pub(crate) fn modal(inst: u64, tpl: u64, owner: u64, proc: u64, param: u64, ansi
             quit = Some(ptr::read_u64(ptr::addr_of(&mut msg) + 16));
             break;
         }
+        // WH_SYSMSGFILTER and WH_MSGFILTER with MSGF_DIALOGBOX (a message
+        // box's loop too, Learn's MessageProc; M9 Task 46, D442).
+        if crate::hooks::msg_filter(ptr::addr_of(&mut msg), crate::hooks::MSGF_DIALOGBOX) {
+            continue;
+        }
         if IsDialogMessageW(h, ptr::addr_of(&mut msg)) == 0 {
             crate::TranslateMessage(ptr::addr_of(&mut msg));
             crate::DispatchMessageW(ptr::addr_of(&mut msg));

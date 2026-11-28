@@ -28,9 +28,12 @@
 //!   D282), on `rustix`.
 //! - [`socket`]: `AF_UNIX` sockets for named pipe instances and the `dup3`
 //!   that swaps a server end's connection (M9 Task 15 step 2, D284).
-//! - [`sdl`]: SDL3 version and driver probes on `sdl3-sys` (D228).
+//! - [`sdl`]: SDL3 version and driver probes on `sdl3-sys` (D228), the
+//!   main-thread owner and its gamepad and audio parts (D231, D454, D467).
 //! - [`tsc`]: the ordered `rdtsc` and the invariant-TSC checks behind
 //!   the user-mode performance counter (D109).
+//! - [`power`]: the power supplies' attributes under
+//!   `/sys/class/power_supply`, read only (D436).
 //!
 //! No replacement sandbox is planned (D89).
 
@@ -51,6 +54,7 @@ pub mod mm;
 pub mod notify;
 pub mod park;
 pub mod pipe;
+pub mod power;
 pub mod process;
 pub mod sdl;
 pub mod shm;
@@ -61,3 +65,6 @@ pub mod thread;
 pub mod timer;
 pub mod tsc;
 pub mod uring;
+
+#[cfg(test)]
+mod test_forks;

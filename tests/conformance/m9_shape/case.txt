@@ -1,0 +1,22 @@
+# GetDCEx, InvalidateRgn and ValidateRgn, SetWindowRgn, layered windows
+# and ChangeWindowMessageFilterEx (D443), self-checking
+# (tests/guest-progs/m9_shape.c): GetDCEx's DCX_CACHE, DCX_CLIPCHILDREN,
+# DCX_CLIPSIBLINGS, DCX_PARENTCLIP, DCX_WINDOW, DCX_INTERSECTRGN and
+# DCX_EXCLUDERGN (the region deleted at ReleaseDC), DCX_INTERSECTUPDATE
+# with and without DCX_VALIDATE, DCX_LOCKWINDOWUPDATE and
+# DCX_NORESETATTRS, CS_OWNDC and CS_PARENTDC, read back with GetPixel;
+# InvalidateRgn's union, clipping, NULL region and children, ValidateRgn;
+# SetWindowRgn's messages, ownership, GetWindowRgn and GetWindowRgnBox,
+# clipping of window and client DCs, WindowFromPoint through the region,
+# a child's region; SetLayeredWindowAttributes and
+# GetLayeredWindowAttributes with their errors, WS_EX_LAYERED cleared and
+# set again, layered child windows (alpha 0, 255, a colour key,
+# WS_EX_TRANSPARENT) and the mouse through them;
+# ChangeWindowMessageFilterEx's ExtStatus answers and errors. Every window
+# needs a display (so no Wine goldens: Wine 11.22 also stubs
+# ChangeWindowMessageFilterEx). No native run yet: the expected values are
+# Learn's and, where it names no error code, D443's.
+exe = m9_shape.exe
+since = M9
+oracle = no
+profiles = nested-wayland physical-desktop

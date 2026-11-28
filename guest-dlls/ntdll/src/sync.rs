@@ -1,6 +1,9 @@
 //! Address waits and the locks built on them (M6, D73). None of these
 //! reaches the broker: a thread that must wait parks itself with
 //! `NtWaitForAlertByThreadId`, a `Local` call on a futex in the runtime.
+//! An alert already pending for the waiter is taken from the thread's
+//! alert word in the fast-sync arena without the call (D423); wakers make
+//! the call, which wakes a sleeping thread (D425).
 //!
 //! - [`RtlWaitOnAddress`] and the `RtlWakeAddress*` functions keep a hash
 //!   table of waiter lists, as Windows does since Windows 8. A waiter's
@@ -149,7 +152,13 @@ pub extern "system" fn RtlWaitOnAddress(address: u64, compare: u64, size: u64, t
     store_u64(n + N_WOKEN, 0);
     link(b, n);
     b.unlock();
-    let s = stubs::NtWaitForAlertByThreadId(address, timeout);
+    // An alert already pending on the thread's word needs no gateway call
+    // (D423).
+    let s = if guest_common::fastsync::take_alert(thread_id() as u32) {
+        NtStatus::ALERTED.to_raw()
+    } else {
+        stubs::NtWaitForAlertByThreadId(address, timeout)
+    };
     if load_u64(n + N_WOKEN) != 0 {
         return NtStatus::SUCCESS.to_raw();
     }

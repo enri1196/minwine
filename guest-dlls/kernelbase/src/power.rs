@@ -1,0 +1,57 @@
+//! SetThreadExecutionState and GetSystemPowerStatus (D436), over the
+//! private window bridge's power operation (`nt_types::window::power`).
+//! On Windows both are kernel32's; here kernelbase implements them and
+//! kernel32 forwards.
+
+use guest_common::ptr;
+use nt_types::{NtStatus, RawCall, Sysno, window as op};
+
+/// One power operation: the value, or the Win32 error.
+fn call(selector: u64, arg: u64) -> Result<u64, u32> {
+    let slots = [selector, arg, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mut result = [0u64; 2];
+    let status = ptr::gate_call(&RawCall::new(
+        Sysno::MinwineWindow,
+        &[u64::from(op::POWER), slots.as_ptr() as u64, result.as_mut_ptr() as u64],
+    ));
+    if status != NtStatus::SUCCESS {
+        return Err(998);
+    }
+    match result[1] as u32 {
+        0 => Ok(result[0]),
+        e => Err(e),
+    }
+}
+
+/// `EXECUTION_STATE SetThreadExecutionState(EXECUTION_STATE esFlags)`: the
+/// calling thread's previous state; NULL with ERROR_INVALID_PARAMETER for
+/// flags Learn rules out (an unknown bit, ES_USER_PRESENT,
+/// ES_AWAYMODE_REQUIRED without ES_CONTINUOUS). While some thread keeps
+/// ES_DISPLAY_REQUIRED the host's screen saver is inhibited.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetThreadExecutionState(flags: u32) -> u32 {
+    match call(op::power::EXECUTION_STATE, u64::from(flags)) {
+        Ok(v) => v as u32,
+        Err(e) => {
+            ptr::set_last_error(e);
+            0
+        }
+    }
+}
+
+/// `BOOL GetSystemPowerStatus(LPSYSTEM_POWER_STATUS lpSystemPowerStatus)`:
+/// the AC line, the batteries and their times from the host's power
+/// supplies, 255 and 0xFFFFFFFF where unknown. The structure is written
+/// here, field by field, so a bad pointer faults in the caller's thread.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemPowerStatus(out: u64) -> u32 {
+    let mut b = [0u8; 12];
+    if let Err(e) = call(op::power::STATUS, ptr::addr_of(&mut b)) {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    for (i, v) in b.iter().enumerate() {
+        ptr::write_u8(out + i as u64, *v);
+    }
+    1
+}

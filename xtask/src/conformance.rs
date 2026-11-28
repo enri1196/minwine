@@ -330,6 +330,16 @@ pub(crate) fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
     if !missing.is_empty() {
         return Ok(missing);
     }
+    // Lines it must not have written (a test's own failures, D454).
+    let present: Vec<String> = out
+        .raw_stderr
+        .split(|&b| b == b'\n')
+        .filter(|l| case.stderr_lacks.iter().any(|bad| l.starts_with(bad.as_bytes())))
+        .map(|l| format!("stderr has the line {:?}", String::from_utf8_lossy(l)))
+        .collect();
+    if !present.is_empty() {
+        return Ok(present);
+    }
     // The second launch (D482) must end with 0, unless its checks are
     // judged by their lines (xfail, D478), where it exits with its count.
     if let Some(e) = &out.second_exit
@@ -594,6 +604,8 @@ mod tests {
             stderr_has: Vec::new(),
             xfail: Vec::new(),
             second_launch: None,
+            stderr_lacks: Vec::new(),
+            audio: Default::default(),
         }
     }
 
@@ -632,6 +644,13 @@ mod tests {
         r.raw_stderr = b"guest\n  minwine[guest]: io_uring is disabled\n".to_vec();
         assert_eq!(check(&c, &r).unwrap().len(), 1, "a line must start with it");
         r.raw_stderr = Vec::new();
+        assert_eq!(check(&c, &r).unwrap().len(), 1);
+        // stderr-lacks: any line starting with it fails the case.
+        let mut c = case("sl", PathBuf::new(), Source::GuestProgs, "s.exe", 9, false);
+        c.stderr_lacks = vec!["minwine[guest]: gamepad-test FAIL".into()];
+        r.raw_stderr = b"minwine[guest]: gamepad: ok\n".to_vec();
+        assert!(check(&c, &r).unwrap().is_empty());
+        r.raw_stderr = b"x\nminwine[guest]: gamepad-test FAIL rumble p1 1 2 (rumble 0 0)\n".to_vec();
         assert_eq!(check(&c, &r).unwrap().len(), 1);
     }
 

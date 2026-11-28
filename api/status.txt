@@ -131,7 +131,7 @@ ntdll.dll RtlGetSystemTimePrecise                      tested   tests=conformanc
 ntdll.dll RtlGetThreadErrorMode                        tested   tests=conformance:ntdll_m4
 ntdll.dll RtlGetVersion                                tested   tests=conformance:ntdll_m4
 ntdll.dll RtlHashUnicodeString                         tested   tests=conformance:ntdll_rtl,rtl::hash
-ntdll.dll RtlImageDirectoryEntryToData                 tested   tests=conformance:ntdll_m4,rtl::path
+ntdll.dll RtlImageDirectoryEntryToData                 tested   tests=conformance:ntdll_m4,rtl::path,conformance:image_sections   # PE32+ and PE32 headers (D445)
 ntdll.dll RtlImageNtHeader                             tested   tests=conformance:ntdll_m4
 ntdll.dll RtlImageNtHeaderEx                           tested   tests=conformance:ntdll_selfcheck
 ntdll.dll RtlImageRvaToSection                         tested   tests=conformance:ntdll_m4
@@ -498,8 +498,8 @@ kernelbase.dll IsValidCodePage                              tested   tests=confo
 kernelbase.dll IsWow64Process                               tested   tests=conformance:k32_more
 kernelbase.dll IsWow64Process2                              tested   tests=conformance:k32_more
 kernelbase.dll LoadLibraryA                                 tested   tests=conformance:k32_basics,conformance:k32_dllmain
-kernelbase.dll LoadLibraryExA                               partial  tests=conformance:k32_more   # data-file and image-resource loads NOT_SUPPORTED until resources (M6)
-kernelbase.dll LoadLibraryExW                               partial    # data-file and image-resource loads NOT_SUPPORTED until resources (M6)
+kernelbase.dll LoadLibraryExA                               partial  tests=conformance:k32_more,conformance:image_sections   # data-file and image-resource loads and DONT_RESOLVE_DLL_REFERENCES NOT_SUPPORTED; LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR searched for dependencies, which take the search flags (D445)
+kernelbase.dll LoadLibraryExW                               partial  tests=conformance:image_sections,runtime::modules   # data-file and image-resource loads and DONT_RESOLVE_DLL_REFERENCES NOT_SUPPORTED; LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR searched for dependencies (a full path required), which take the search flags (D445)
 kernelbase.dll LoadLibraryW                                 tested   tests=conformance:k32_more
 kernelbase.dll LoadPackagedLibrary                          tested   tests=conformance:k32_more
 kernelbase.dll LocalAlloc                                   tested   tests=conformance:k32_basics,conformance:k32_more
@@ -1317,14 +1317,14 @@ kernelbase.dll FindNextStreamW                          tested   tests=conforman
 # D170 amended by D173/D176. NT cases and k32_file_mapping_windows are
 # oracle=no self-checks (D49). Native/guest tests prove actual sharing.
 # Conversion/modifier/reporting differences remain explicit partial scope.
-ntdll.dll NtCreateSection                            partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,conformance:m9_launcher,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # SEC_COMMIT file and pagefile sections, named in BaseNamedObjects; SEC_IMAGE, SEC_RESERVE, SEC_NOCACHE, SEC_WRITECOMBINE NOT_SUPPORTED; SEC_LARGE_PAGES PRIVILEGE_NOT_HELD; no file-lock conflicts
-ntdll.dll ZwCreateSection                            partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtCreateSection)
+ntdll.dll NtCreateSection                            partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,conformance:m9_launcher,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests,conformance:image_sections,pe::tests,sys::mm   # SEC_COMMIT file and pagefile sections, named in BaseNamedObjects; SEC_IMAGE and SEC_IMAGE_NO_EXECUTE image sections of i386, ARMNT, x86-64 and ARM64 PE images, laid out by the loader's own code (D445); SEC_RESERVE, SEC_NOCACHE, SEC_WRITECOMBINE NOT_SUPPORTED; SEC_LARGE_PAGES PRIVILEGE_NOT_HELD; no file-lock conflicts; image sections are not inherited by child processes (D445)
+ntdll.dll ZwCreateSection                            partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests,conformance:image_sections   # (alias of NtCreateSection)
 ntdll.dll NtOpenSection                              partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,conformance:m9_launcher,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # by name in BaseNamedObjects; zero-effective/SYNCHRONIZE access denied (D173); no security descriptors
 ntdll.dll ZwOpenSection                              partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtOpenSection)
-ntdll.dll NtMapViewOfSection                         partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; 64 KiB aligned offset and base (STATUS_MAPPED_ALIGNMENT); MEM_LARGE_PAGES and placeholders INVALID_PARAMETER; modifier views NOT_SUPPORTED; written COW pages keep reporting PAGE_WRITECOPY
-ntdll.dll ZwMapViewOfSection                         partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtMapViewOfSection)
-ntdll.dll NtUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; image regions NOT_SUPPORTED (the loader's)
-ntdll.dll ZwUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtUnmapViewOfSection)
+ntdll.dll NtMapViewOfSection                         partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests,conformance:image_sections   # current process only; 64 KiB aligned offset and base (STATUS_MAPPED_ALIGNMENT); MEM_LARGE_PAGES and placeholders INVALID_PARAMETER; modifier views NOT_SUPPORTED; written COW pages keep reporting PAGE_WRITECOPY; image views whole, at the image base else elsewhere with STATUS_IMAGE_NOT_AT_BASE and no relocation, STATUS_IMAGE_MACHINE_TYPE_MISMATCH for another machine (D445)
+ntdll.dll ZwMapViewOfSection                         partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests,conformance:image_sections   # (alias of NtMapViewOfSection)
+ntdll.dll NtUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests,conformance:image_sections   # current process only; image section views unmapped; modules the loader mapped NOT_SUPPORTED (D445)
+ntdll.dll ZwUnmapViewOfSection                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests,conformance:image_sections   # (alias of NtUnmapViewOfSection)
 ntdll.dll NtFlushVirtualMemory                       partial  tests=conformance:k32_file_mapping_windows,conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # current process only; shared file views are written with sync_file_range; file COW succeeds without writeback; pagefile/image NOT_MAPPED_DATA; private/free/cross-view NOT_MAPPED_VIEW (D173)
 ntdll.dll ZwFlushVirtualMemory                       partial  tests=conformance:ntdll_section,conformance:ntdll_section_selfcheck,nt_layer::tests::sections,runtime::dispatch::tests::sections,nt_abi::tests   # (alias of NtFlushVirtualMemory)
 
@@ -2011,13 +2011,13 @@ msvcp140.dll ?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J
 msvcp140.dll ?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z tested   tests=conformance:msvcp140_abi
 
 # D170/D173/D176 Task 17: observed subset; known conversion/modifier/reporting limits.
-kernelbase.dll CreateFileMappingA partial tests=conformance:k32_file_mapping # D173 observed subset; conversion/modifier/reporting differences recorded
-kernelbase.dll CreateFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
+kernelbase.dll CreateFileMappingA partial tests=conformance:k32_file_mapping,conformance:image_sections # D173 observed subset; conversion/modifier/reporting differences recorded; SEC_IMAGE and SEC_IMAGE_NO_EXECUTE (D445)
+kernelbase.dll CreateFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows,conformance:image_sections # D173 observed subset; conversion/modifier/reporting differences recorded; SEC_IMAGE and SEC_IMAGE_NO_EXECUTE (D445)
 kernelbase.dll OpenFileMappingA partial tests=conformance:k32_file_mapping # D173 observed subset; conversion/modifier/reporting differences recorded
 kernelbase.dll OpenFileMappingW partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
-kernelbase.dll MapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
-kernelbase.dll MapViewOfFileEx partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
-kernelbase.dll UnmapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
+kernelbase.dll MapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows,conformance:image_sections # D173 observed subset; conversion/modifier/reporting differences recorded; image views, informational statuses are successes (D445)
+kernelbase.dll MapViewOfFileEx partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_windows,conformance:image_sections # D173 observed subset; conversion/modifier/reporting differences recorded; image views, informational statuses are successes (D445)
+kernelbase.dll UnmapViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_probe,conformance:k32_file_mapping_windows,conformance:image_sections # D173 observed subset; conversion/modifier/reporting differences recorded
 kernelbase.dll FlushViewOfFile partial tests=conformance:k32_file_mapping,conformance:k32_file_mapping_windows # D173 observed subset; conversion/modifier/reporting differences recorded
 
 # M8b Task 18 retained subsets (D177); partial is deliberate.
@@ -2298,8 +2298,8 @@ user32.dll GetClassLongPtrW partial tests=m9_window
 user32.dll GetClassLongW partial tests=m9_window
 user32.dll GetInputState partial tests=m9_msg
 user32.dll GetMessageA partial tests=m9_msg
-user32.dll GetMessageExtraInfo partial tests=m9_msg
-user32.dll GetMessagePos partial tests=m9_msg
+user32.dll GetMessageExtraInfo partial tests=m9_msg   # the last message's extra information: pen and touch signatures (D429)
+user32.dll GetMessagePos partial tests=m9_msg   # the cursor's point on input and posted messages (D429)
 user32.dll GetMessageTime partial tests=m9_msg
 user32.dll GetMessageW partial tests=m9_window
 user32.dll GetQueueStatus partial tests=m9_msg
@@ -2732,7 +2732,7 @@ ole32.dll OleUninitialize                              partial  tests=conformanc
 ole32.dll OleRun                                       partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D318, D321)
 ole32.dll ReleaseStgMedium                             partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # GDI media left to Task 24 (D321)
 ole32.dll RegisterDragDrop                             partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # the window's OleDropTargetInterface property, with OLE initialized in the process (D373, D378); drops reach the dragging thread's targets (D399)
-ole32.dll DoDragDrop                                 partial   # the loop on the calling thread: targets of that thread under the message's cursor point; nothing leaves the process (D373, D399)
+ole32.dll DoDragDrop                                 partial   # the loop on the calling thread, a turn every 50 ms once input starts it: targets of that thread under the pointer; nothing leaves the process (D373, D399, D449)
 ole32.dll RevokeDragDrop                               partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
 oleaut32.dll SysAllocString                            partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
 oleaut32.dll SysReAllocString                          partial  tests=conformance:m9_com,conformance:m9_com_nowindow   # (D321)
@@ -2782,10 +2782,10 @@ user32.dll BeginPaint                                 partial  tests=conformance
 user32.dll EndPaint                                   partial  tests=conformance:m9_gdi,gdi::evidence
 user32.dll FillRect                                   partial  tests=conformance:m9_gdi,gdi::evidence   # solid brushes and COLOR_* + 1 (D335)
 user32.dll GetClientRect                              partial  tests=conformance:m9_gdi,gdi::evidence   # the client is the whole window: no non-client frame (D336)
-user32.dll GetDC                                      partial  tests=conformance:m9_gdi,gdi::evidence   # no child windows or DCX flags; the screen DC cannot be drawn on (D335, D336)
+user32.dll GetDC                                      partial  tests=conformance:m9_gdi,conformance:m9_shape,gdi::evidence   # GetDCEx with the styles' clipping and CS_PARENTDC; the screen DC cannot be drawn on (D335, D336, D443)
 user32.dll GetUpdateRect                              partial  tests=conformance:m9_gdi,gdi::evidence
 user32.dll GetUpdateRgn                               partial  tests=conformance:m9_gdi,gdi::evidence
-user32.dll GetWindowDC                                partial  tests=conformance:m9_gdi,gdi::evidence   # the same area as the client (D336)
+user32.dll GetWindowDC                                partial  tests=conformance:m9_gdi,conformance:m9_shape,gdi::evidence   # a top-level window's native rectangle (its frame is the compositor's), a child's whole window (D336, D395, D443)
 user32.dll InvalidateRect                             partial  tests=conformance:m9_gdi,gdi::evidence
 user32.dll RedrawWindow                               partial  tests=conformance:m9_gdi,gdi::evidence   # no child windows: RDW_ALLCHILDREN and RDW_NOCHILDREN change nothing (D336)
 user32.dll ReleaseDC                                  partial  tests=conformance:m9_gdi,gdi::evidence
@@ -2797,19 +2797,19 @@ gdi32.dll CreateCompatibleBitmap                      partial  tests=conformance
 gdi32.dll CreateCompatibleDC                          partial  tests=conformance:m9_gdi,gdi::evidence
 gdi32.dll CreateDIBSection                            partial  tests=conformance:m9_gdi,gdi::evidence   # no hSection: file-mapped sections are ERROR_NOT_SUPPORTED (D335)
 gdi32.dll CreateRectRgn                               partial  tests=conformance:m9_gdi,gdi::evidence
-gdi32.dll CreateSolidBrush                            partial  tests=conformance:m9_gdi,gdi::evidence   # PALETTEINDEX/PALETTERGB use their low 24 bits (D335)
+gdi32.dll CreateSolidBrush                            partial  tests=conformance:m9_gdi,gdi::evidence   # PALETTEINDEX through the DC's palette when drawn (D438)
 gdi32.dll DeleteDC                                    partial  tests=conformance:m9_gdi,gdi::evidence
 gdi32.dll DeleteObject                                partial  tests=conformance:m9_gdi,gdi::evidence
 gdi32.dll GetDIBits                                   partial  tests=conformance:m9_gdi,gdi::evidence   # no 4 or 8 bpp output (D335)
 gdi32.dll GetDeviceCaps                               partial  tests=conformance:m9_gdi,gdi::evidence   # the primary display from SDL; 96 dpi until Task 25 (D335)
 gdi32.dll GetObjectA                                  partial  tests=conformance:m9_gdi,gdi::evidence
 gdi32.dll GetObjectW                                  partial  tests=conformance:m9_gdi,gdi::evidence
-gdi32.dll GetStockObject                              partial  tests=conformance:m9_gdi,gdi::evidence   # pens and fonts are objects GetObject describes; nothing draws text or lines (D335)
+gdi32.dll GetStockObject                              partial  tests=conformance:m9_gdi,gdi::evidence   # pens draw since D438, fonts since D385
 gdi32.dll PatBlt                                      partial  tests=conformance:m9_gdi,gdi::evidence
-gdi32.dll SelectObject                                partial  tests=conformance:m9_gdi,gdi::evidence   # bitmaps, brushes, regions (as clip), stock pens and fonts (D335)
+gdi32.dll SelectObject                                partial  tests=conformance:m9_gdi,gdi::evidence   # bitmaps, brushes, regions (as clip), pens and fonts; not palettes (SelectPalette) (D335, D438)
 gdi32.dll SetDIBitsToDevice                           partial  tests=conformance:m9_gdi,gdi::evidence
-gdi32.dll StretchBlt                                  partial  tests=conformance:m9_gdi,gdi::evidence   # BLACKONWHITE only: no SetStretchBltMode (D338)
-gdi32.dll StretchDIBits                               partial  tests=conformance:m9_gdi,gdi::evidence   # BLACKONWHITE only (D338)
+gdi32.dll StretchBlt                                  partial  tests=conformance:m9_gdi,gdi::evidence   # the DC's stretch mode and mapping (D338, D438)
+gdi32.dll StretchDIBits                               partial  tests=conformance:m9_gdi,gdi::evidence   # the DC's stretch mode and mapping (D338, D438)
 gdi32.dll CreateFontIndirectW                       partial  tests=gdi::objects,text::tests   # post-M9 row; lfWidth, escapement and orientation not modelled (D385)
 gdi32.dll CreateFontW                               partial  tests=gdi::objects,text::tests   # post-M9 row; as CreateFontIndirectW
 gdi32.dll ExtTextOutW                               partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385); no ETO_GLYPH_INDEX or TA_UPDATECP
@@ -2821,6 +2821,9 @@ gdi32.dll GetTextExtentPoint32A                     partial  tests=gdi::objects,
 gdi32.dll GetTextExtentPointW                       partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385)
 gdi32.dll GetTextExtentExPointW                     partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385)
 gdi32.dll GetTextExtentExPointA                     partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385), a single-byte code page
+gdi32.dll EnumFontFamiliesW                         partial  tests=conformance:gdi_font_enum,text::tests   # post-M9 row (D433); the installed families (no Windows face aliases), TrueType only; hdc not consulted
+gdi32.dll EnumFontFamiliesExW                       partial  tests=conformance:gdi_font_enum,text::tests   # post-M9 row (D433); as EnumFontFamiliesW, charsets from the OS/2 code page bits; NULL LOGFONT read as DEFAULT_CHARSET
+gdi32.dll EnumFontFamiliesA                         partial  tests=conformance:gdi_font_enum,text::tests   # post-M9 row (D433); as EnumFontFamiliesW, names in the ANSI code page
 gdi32.dll GetTextMetricsW                           partial  tests=gdi::objects,text::tests   # post-M9 row; the installed fonts' metrics and glyphs, not Windows' (D385)
 gdi32.dll SetTextColor                              tested   tests=gdi::objects   # post-M9 row
 gdi32.dll GetTextColor                              tested   tests=gdi::objects   # post-M9 row
@@ -2830,6 +2833,63 @@ gdi32.dll SetBkMode                                 tested   tests=gdi::objects 
 gdi32.dll GetBkMode                                 tested   tests=gdi::objects   # post-M9 row
 gdi32.dll SetTextAlign                              partial  tests=gdi::objects   # post-M9 row; TA_UPDATECP ignored (D385)
 gdi32.dll GetTextAlign                              tested   tests=gdi::objects   # post-M9 row
+# M9 Task 46 (D438): the DC state, mapping, clipping, pens, shapes, pixels,
+# blending, palettes and the display DC.
+gdi32.dll SaveDC                                  partial  tests=conformance:gdi_draw,gdi::objects   # every DC state, the window DC kind kept (D438)
+gdi32.dll RestoreDC                               partial  tests=conformance:gdi_draw,gdi::objects   # positive and negative levels; a memory DC's bitmap selected back when it can be (D438)
+gdi32.dll SetROP2                                 partial  tests=conformance:gdi_draw,gdi::objects   # all 16 modes on pens and filled shapes (D438)
+gdi32.dll GetROP2                                 partial  tests=conformance:gdi_draw,gdi::objects   # (D438)
+gdi32.dll SetStretchBltMode                       partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::objects   # HALFTONE is a box average, not Windows' halftone pattern (D438)
+gdi32.dll SetGraphicsMode                         partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::objects   # GM_ADVANCED: world transform and inclusive rectangles; text is not transformed (D438)
+gdi32.dll SetLayout                               partial  tests=conformance:gdi_draw_selfcheck,gdi::objects   # kept and returned; LAYOUT_RTL does not mirror drawing (restriction gdi-rtl-layout, D438)
+gdi32.dll SetDCBrushColor                         partial  tests=conformance:gdi_draw,gdi::objects   # (D438)
+gdi32.dll SetBrushOrgEx                           partial  tests=conformance:gdi_draw,gdi::objects   # hatch and pattern brushes; solid dithering on monochrome bitmaps stays at the surface origin (D438)
+gdi32.dll SetMapMode                              partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::xform   # fixed modes from HORZSIZE/VERTSIZE (96 dpi millimetres); no SetWindowExtEx or SetViewportExtEx (D438)
+gdi32.dll SetViewportOrgEx                        partial  tests=conformance:gdi_draw,gdi::objects,gdi::xform   # every drawing call maps through it (D438)
+gdi32.dll SetWindowOrgEx                          partial  tests=conformance:gdi_draw,gdi::objects,gdi::xform   # (D438)
+gdi32.dll OffsetWindowOrgEx                       partial  tests=conformance:gdi_draw,gdi::objects,gdi::xform   # (D438)
+gdi32.dll DPtoLP                                  partial  tests=conformance:gdi_draw,gdi::objects,gdi::xform   # rounded half away from zero (D438)
+gdi32.dll SetWorldTransform                       partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::objects,gdi::xform   # blits, text and ellipses under rotation use the transformed bounds; fonts are not scaled (D438)
+gdi32.dll CombineRgn                              partial  tests=conformance:gdi_draw,gdi::objects   # (D438)
+gdi32.dll CreateRectRgnIndirect                   partial  tests=conformance:gdi_draw   # (D438)
+gdi32.dll CreateRoundRectRgn                      partial  tests=conformance:gdi_draw_selfcheck,gdi::objects,gdi::raster   # a pixel short on the right and bottom, as Wine 11.22; Windows' exact corner pixels not observed (D438)
+gdi32.dll SelectClipRgn                           partial  tests=conformance:gdi_draw,gdi::objects   # device units, met with the window and paint regions (D438)
+gdi32.dll ExtSelectClipRgn                        partial  tests=conformance:gdi_draw,gdi::objects   # (D438)
+gdi32.dll ExcludeClipRect                         partial  tests=conformance:gdi_draw,gdi::objects   # (D438)
+gdi32.dll IntersectClipRect                       partial  tests=conformance:gdi_draw,conformance:gdi_display,gdi::objects   # (D438)
+gdi32.dll GetClipBox                              partial  tests=conformance:gdi_draw,conformance:gdi_display,gdi::objects   # (D438)
+gdi32.dll GetClipRgn                              partial  tests=conformance:gdi_draw,gdi::objects   # (D438)
+gdi32.dll RectVisible                             partial  tests=conformance:gdi_draw,gdi::objects   # TRUE or FALSE, never 2 (D438)
+gdi32.dll CreatePen                               partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::objects   # a style past PS_INSIDEFRAME is PS_SOLID; wide dashed pens draw solid (D438)
+gdi32.dll ExtCreatePen                            partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::objects   # cosmetic styles incl. PS_USERSTYLE and PS_ALTERNATE; geometric caps and joins; a geometric hatched or pattern brush draws solid in lbColor, wide styles solid (D438)
+gdi32.dll MoveToEx                                partial  tests=conformance:gdi_draw,gdi::objects   # (D438)
+gdi32.dll LineTo                                  partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::objects,gdi::raster   # cosmetic lines leave out the last pixel, ties to the smaller coordinate (as Wine 11.22); wide lines with caps (D438)
+gdi32.dll Polyline                                partial  tests=conformance:gdi_draw,gdi::objects,gdi::raster   # (D438)
+gdi32.dll Polygon                                 partial  tests=conformance:gdi_draw,gdi::objects,gdi::raster   # ALTERNATE and WINDING (D438)
+gdi32.dll SetPolyFillMode                         partial  tests=conformance:gdi_draw,gdi::objects   # not imported by the targets; Polygon's fill mode (D438)
+gdi32.dll Rectangle                               partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::objects   # (D438)
+gdi32.dll RoundRect                               partial  tests=conformance:gdi_draw_selfcheck,gdi::raster   # Windows' corner pixels not observed; styled outlines drawn solid (D438)
+gdi32.dll Ellipse                                 partial  tests=conformance:gdi_draw_selfcheck,gdi::raster   # Windows' pixels not observed: symmetric, within the box; styled outlines drawn solid (D438)
+gdi32.dll CreateHatchBrush                        partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::objects   # the six HS_ styles in Wine 11.22's phase (D438)
+gdi32.dll CreatePatternBrush                      partial  tests=conformance:gdi_draw,gdi::objects   # the bitmap copied; monochrome bitmaps take the text and background colours (D438)
+gdi32.dll GetPixel                                partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::objects   # (D438)
+gdi32.dll SetPixel                                partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::objects   # (D438)
+gdi32.dll SetDIBits                               partial  tests=conformance:gdi_draw   # rows from the top, as GetDIBits (D438)
+gdi32.dll GetDIBColorTable                        partial  tests=conformance:gdi_draw,gdi::objects   # (D438)
+gdi32.dll SetDIBColorTable                        partial  tests=conformance:gdi_draw   # (D438)
+gdi32.dll GdiAlphaBlend                           partial  tests=conformance:gdi_draw,conformance:gdi_draw_selfcheck,gdi::objects   # AC_SRC_OVER, constant and per-pixel alpha, stretching as COLORONCOLOR; Windows' rounding not observed (D438)
+gdi32.dll CreatePalette                           partial  tests=conformance:gdi_draw,gdi::objects   # (D438)
+gdi32.dll SelectPalette                           partial  tests=conformance:gdi_draw,gdi::objects   # bForceBackground ignored: no palette device (D438)
+gdi32.dll RealizePalette                          partial  tests=conformance:gdi_draw,gdi::objects   # 0: a device without a system palette (D438)
+gdi32.dll CreateDCW                               partial  tests=conformance:gdi_display   # the display only; any other driver or device is ERROR_INVALID_PRINTER_NAME (D438)
+gdi32.dll GetDeviceGammaRamp                      partial  tests=conformance:gdi_display   # the identity ramp (D438)
+gdi32.dll SetDeviceGammaRamp                      partial  tests=conformance:gdi_display   # always FALSE: a Wayland client cannot set gamma (restriction display-gamma, D438)
+gdi32.dll GetICMProfileW                          partial  tests=conformance:gdi_display   # the sRGB profile's path; the file is not in the prefix (D438)
+# M9 Task 46 (D439): private fonts and glyph data.
+gdi32.dll AddFontResourceExW                      partial  tests=conformance:gdi_glyph,conformance:gdi_glyph_selfcheck,text::glyph::tests   # TrueType/OpenType files and collections read through ntdll, kept for the process whatever fl says; FR_NOT_ENUM honoured; no .fon/.fnt/Type 1 or '|' lists (D439)
+gdi32.dll GetGlyphIndicesW                        partial  tests=conformance:gdi_glyph,text::glyph::tests   # the realized face's cmap; a missing unit is 0xFFFF with GGI_MARK_NONEXISTING_GLYPHS, else the default glyph (D439)
+gdi32.dll GetGlyphOutlineW                        partial  tests=conformance:gdi_glyph,conformance:gdi_glyph_selfcheck,text::glyph::tests   # every format and MAT2; the font's own hinting only, bitmaps filled by zeno, no simulated bold; DC mapping not applied (D439)
+gdi32.dll GetOutlineTextMetricsW                  partial  tests=conformance:gdi_glyph,conformance:gdi_glyph_selfcheck,text::glyph::tests   # OS/2, hhea, head and post scaled to the em; names family, style, face, full; device units whatever the mapping (D439)
 # M9 Task 25 (D339 to D343): DPI awareness, metrics, monitors, display modes,
 # window geometry; shcore is new.
 user32.dll AdjustWindowRect                         partial  tests=conformance:m9_dpi,display::evidence   # frames of D343 at the caller's DPI
@@ -2879,7 +2939,7 @@ user32.dll SetWindowPos                             partial  tests=conformance:m
 user32.dll ShowWindowAsync                          partial  tests=conformance:m9_dpi,display::evidence   # activation is Task 26 (D341)
 user32.dll SystemParametersInfoA                    partial  tests=conformance:m9_dpi,display::evidence   # work area, non-client metrics, icon title font, icon metrics only (D343)
 user32.dll SystemParametersInfoForDpi               partial  tests=conformance:m9_dpi,display::evidence   # non-client metrics, icon title font, icon metrics (D343)
-user32.dll SystemParametersInfoW                    partial  tests=conformance:m9_dpi,display::evidence   # work area, non-client metrics, icon title font, icon metrics only (D343)
+user32.dll SystemParametersInfoW                    partial  tests=conformance:m9_dpi,conformance:m9_mouse_raw,display::evidence,runtime::geometry   # work area, non-client metrics, icon title font, icon metrics (D343); the mouse queries, not their setters (D429, D430, D447)
 shcore.dll GetDpiForMonitor                         partial  tests=conformance:m9_dpi   # raw DPI is ERROR_NOT_SUPPORTED (D340)
 shcore.dll GetProcessDpiAwareness                   partial  tests=conformance:m9_dpi   # this process only (D339)
 shcore.dll GetScaleFactorForDevice                  partial  tests=conformance:m9_dpi   # the primary monitor's
@@ -2921,7 +2981,6 @@ user32.dll SetForegroundWindow                      partial  tests=nt_layer::foc
 user32.dll AttachThreadInput                        tested   tests=nt_layer::focus
 user32.dll AllowSetForegroundWindow                 partial  tests=nt_layer::focus   # post-M9 row; TRUE: no other process to allow; a process id naming none is ERROR_INVALID_PARAMETER (D367, D401)
 user32.dll ChangeWindowMessageFilter                partial  tests=conformance:m9_second_instance   # TRUE, nothing changes: one integrity level in a prefix (D488)
-user32.dll ChangeWindowMessageFilterEx              partial  tests=conformance:m9_second_instance   # TRUE, nothing changes, ExtStatus MSGFLTINFO_NONE; a non-window is ERROR_INVALID_WINDOW_HANDLE (D488)
 user32.dll LockSetForegroundWindow                  partial  tests=nt_layer::focus   # post-M9 row; TRUE, in-process meaning only (D367)
 user32.dll BringWindowToTop                         partial  tests=nt_layer::focus   # post-M9 row; SetWindowPos(HWND_TOP) with activation
 user32.dll GetWindow                                partial  tests=nt_layer::focus   # post-M9 row
@@ -2955,27 +3014,43 @@ user32.dll FindWindowW                              partial  tests=nt_layer::win
 user32.dll FindWindowA                              partial  tests=nt_layer::windows   # post-M9 row; this process's windows (D334)
 user32.dll FindWindowExW                            partial  tests=nt_layer::windows   # post-M9 row; no message-only windows
 user32.dll FindWindowExA                            partial  tests=nt_layer::windows   # post-M9 row; no message-only windows
-user32.dll LoadCursorW                              partial  tests=nt_layer::cursors   # system cursors and module RT_GROUP_CURSOR; PNG images not yet (D380)
-user32.dll LoadCursorA                              partial  tests=nt_layer::cursors   # as LoadCursorW
-user32.dll LoadIconW                                partial  tests=nt_layer::cursors   # system icons and module RT_GROUP_ICON; PNG images not yet (D380)
-user32.dll LoadIconA                                partial  tests=nt_layer::cursors   # as LoadIconW
+user32.dll LoadCursorW                              tested   tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # system cursors and module RT_GROUP_CURSOR, DIB or PNG images (D380, D441)
+user32.dll LoadCursorA                              partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # as LoadCursorW; the ANSI name untested
+user32.dll LoadIconW                                tested   tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # system icons and module RT_GROUP_ICON, DIB or PNG images (D380, D441)
+user32.dll LoadIconA                                partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # as LoadIconW; the ANSI name untested
 user32.dll DestroyCursor                            tested   tests=nt_layer::cursors
 user32.dll DestroyIcon                              tested   tests=nt_layer::cursors
 user32.dll SetCursor                                partial  tests=nt_layer::cursors   # SDL's cursor follows it over the process's surfaces (D381)
 user32.dll GetCursor                                tested   tests=nt_layer::cursors
-user32.dll ShowCursor                               partial  tests=nt_layer::cursors   # the count; below 0 SDL's cursor is hidden (D381)
-user32.dll LoadImageW                               partial  tests=nt_layer::cursors   # post-M9 row; icons, cursors and bitmaps, no files (D380, D381)
+user32.dll ShowCursor                               partial  tests=nt_layer::cursors   # the count; below 0 SDL's cursor is hidden (D381); with a clip inside the client, relative mode (D432)
+user32.dll GetDoubleClickTime                       tested   tests=nt_layer::mouse   # 500 at the start (D429)
+user32.dll SetDoubleClickTime                       tested   tests=nt_layer::mouse   # 0 is 500, over 5000 is 5000; the process's setting only (D429)
+user32.dll TrackMouseEvent                          partial  tests=nt_layer::mouse,conformance:m9_mouse_raw   # leave and hover from SDL's pointer (D430); the fixture checks r4's errors and queries, its leaves and hovers only where the probe can warp (D447)
+user32.dll GetCursorPos                             partial  tests=runtime::mouse   # the last point seen over the process's surfaces, or relative mode's virtual cursor (D432)
+user32.dll GetPhysicalCursorPos                     partial  tests=runtime::mouse   # as GetCursorPos in the physical view (D432)
+user32.dll SetCursorPos                             partial  tests=runtime::mouse   # a warp inside the surface the pointer is over, else ERROR_ACCESS_DENIED; in relative mode the virtual cursor, no warp (D428, D432)
+user32.dll SetPhysicalCursorPos                     partial  tests=runtime::mouse   # as SetCursorPos in the physical view (D432)
+user32.dll ClipCursor                               partial  tests=runtime::mouse   # confinement inside the foreground toplevel's surface only; with a hidden cursor and the clip inside the client, relative mode (D432)
+user32.dll GetClipCursor                            tested   tests=runtime::mouse   # the program's rectangle or the virtual screen (D432)
+user32.dll RegisterRawInputDevices                  partial  tests=nt_layer::rawinput,runtime::rawinput,runtime::dispatch::tests,conformance:m9_mouse_raw,conformance:m9_mouse_raw_nodisplay   # r1's validation, all or nothing; RIDEV_INPUTSINK and EXINPUTSINK register but deliver only while the process has the focus, HID usages register without devices (D431); a mouse with RIDEV_NOLEGACY or RIDEV_CAPTUREMOUSE puts the foreground toplevel in relative mode (D432)
+user32.dll GetRegisteredRawInputDevices             tested   tests=nt_layer::rawinput,runtime::dispatch::tests   # by usage page and usage, without RIDEV_DEVNOTIFY (D431)
+user32.dll GetRawInputDeviceList                    partial  tests=runtime::dispatch::tests,runtime::rawinput,conformance:m9_mouse_raw,conformance:m9_mouse_raw_nodisplay   # one mouse and one keyboard per seat, no HID devices (D431)
+user32.dll GetRawInputDeviceInfoW                   partial  tests=nt_layer::rawinput,runtime::dispatch::tests   # minwine's own interface names and r1's device data; no HID preparsed data (D431)
+user32.dll GetRawInputDeviceInfoA                   partial  tests=runtime::dispatch::tests   # as GetRawInputDeviceInfoW; the name's size twice the characters as r1 (D431)
+user32.dll GetRawInputData                          partial  tests=nt_layer::rawinput,runtime::rawinput,runtime::dispatch::tests   # records from SDL's events: relative only in SDL relative mode (D431, D432); seen with real input on the physical desktop (Task 28)
+user32.dll GetRawInputBuffer                        partial  tests=nt_layer::rawinput,runtime::dispatch::tests   # as GetRawInputData; 8-byte aligned blocks, their WM_INPUT removed (D431)
+user32.dll LoadImageW                               partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # post-M9 row; icons (DIB or PNG images), cursors and bitmaps, no files (D380, D381, D441)
 user32.dll LoadImageA                               partial  tests=nt_layer::cursors   # post-M9 row; as LoadImageW
 user32.dll CopyImage                                partial  tests=nt_layer::cursors   # post-M9 row; icons and cursors only
 user32.dll CreateCursor                             tested   tests=nt_layer::cursors   # post-M9 row
 user32.dll CreateIcon                               partial  tests=nt_layer::cursors   # post-M9 row; monochrome planes only (D380)
 user32.dll CreateIconIndirect                       partial  tests=nt_layer::cursors   # post-M9 row; 1-bit masks and 32-bit colour (D380)
-user32.dll CreateIconFromResource                   partial  tests=nt_layer::cursors   # post-M9 row; no PNG images yet
-user32.dll CreateIconFromResourceEx                 partial  tests=nt_layer::cursors   # post-M9 row; no PNG images yet
+user32.dll CreateIconFromResource                   partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # post-M9 row; as CreateIconFromResourceEx
+user32.dll CreateIconFromResourceEx                 partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # post-M9 row; DIB and PNG images (D441); LR_SHARED and LR_MONOCHROME ignored
 user32.dll LookupIconIdFromDirectory                implemented   # post-M9 row
-user32.dll LookupIconIdFromDirectoryEx              implemented   # post-M9 row
-user32.dll GetIconInfo                              tested   tests=nt_layer::cursors   # post-M9 row
-user32.dll DrawIconEx                               partial  tests=nt_layer::cursors   # post-M9 row; DI_MASK and DI_IMAGE, no animation steps or flicker-free brush
+user32.dll LookupIconIdFromDirectoryEx              tested   tests=conformance:png_icons,conformance:png_icons_oracle   # post-M9 row
+user32.dll GetIconInfo                              tested   tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # post-M9 row
+user32.dll DrawIconEx                               partial  tests=nt_layer::cursors,nt_layer::cursors::png::tests,conformance:png_icons,conformance:png_icons_oracle   # post-M9 row; DI_MASK and DI_IMAGE, an image with alpha blended (D441), no animation steps or flicker-free brush
 user32.dll DrawIcon                                 partial  tests=nt_layer::cursors   # post-M9 row; as DrawIconEx
 user32.dll MessageBeep                              partial  tests=nt_layer::cursors   # post-M9 row; no sound: TRUE with ERROR_NOT_SUPPORTED (D374)
 user32.dll GetCaretBlinkTime                        tested   tests=nt_layer::focus   # post-M9 row; 530 ms
@@ -3044,9 +3119,11 @@ user32.dll GetMenu                                  implemented   # post-M9 row
 user32.dll SetMenu                                  partial    # post-M9 row; the bar is drawn without item text (D384)
 user32.dll DrawMenuBar                              partial    # post-M9 row; the bar is drawn without item text (D384)
 user32.dll GetMenuBarInfo                           partial  tests=nt_layer::menus   # post-M9 row; item rectangles estimated until text metrics exist, no OBJID_SYSMENU (D384)
-user32.dll TrackPopupMenu                           partial  tests=nt_layer::menus   # no submenus, mouse (Task 28) or system-menu commands; an SDL popup (D386)
+user32.dll TrackPopupMenu                           partial  tests=nt_layer::menus   # keyboard, mouse and cascades (D446); no system-menu commands; an SDL popup (D386)
 user32.dll TrackPopupMenuEx                         partial  tests=nt_layer::menus   # as TrackPopupMenu; TPMPARAMS' exclusion rectangle not used (D386)
 user32.dll EndMenu                                  tested   tests=nt_layer::menus   # post-M9 row
+user32.dll GetMenuItemRect                          partial  tests=runtime::menu   # post-M9 row; a bar item, or a popup's item while a menu loop shows it (D446)
+user32.dll MenuItemFromPoint                        partial  tests=runtime::menu   # post-M9 row; a bar item, or a popup's item while a menu loop shows it (D446)
 user32.dll SetRect                                  implemented   # post-M9 row
 user32.dll SetRectEmpty                             implemented   # post-M9 row
 user32.dll CopyRect                                 implemented   # post-M9 row
@@ -3271,8 +3348,10 @@ user32.dll SetDlgItemInt                            implemented   # post-M9 row;
 user32.dll SetDlgItemTextA                          implemented   # post-M9 row; WM_SETTEXT to the item; last error 0 (D397)
 user32.dll SetDlgItemTextW                          implemented   # post-M9 row; WM_SETTEXT to the item; last error 0 (D397)
 comctl32.dll CreatePropertySheetPageW               implemented   # a copy with its own title strings; PSPCB_ADDREF; V1 to V4 sizes (D372, D398)
+comctl32.dll DefSubclassProc                        tested   tests=conformance:cc_ordinals   # #413; the next callback, else the original procedure (D434)
 comctl32.dll DestroyPropertySheetPage               implemented   # post-M9 row; PSPCB_RELEASE and the parent's count (D372, D398)
 comctl32.dll DllGetVersion                          implemented   # post-M9 row; 6.16 under a Common-Controls 6 manifest, else 5.82 (D372, D398)
+comctl32.dll GetWindowSubclass                      tested   tests=conformance:cc_ordinals   # #411; the reference data, 0 when not installed (D434)
 comctl32.dll ImageList_Add                          implemented   # as many images as the bitmap is wide; ends with ERROR_INVALID_HANDLE as r3 (D398)
 comctl32.dll ImageList_AddMasked                    implemented   # the mask from the key colour, those pixels black (D398)
 comctl32.dll ImageList_BeginDrag                    implemented   # a copy of the image as the process's drag image (D398)
@@ -3288,10 +3367,111 @@ comctl32.dll ImageList_GetIconSize                  implemented   # (D398)
 comctl32.dll ImageList_GetImageCount                implemented   # post-M9 row (D398)
 comctl32.dll ImageList_GetImageInfo                 implemented   # the list's own bitmaps and the image's rectangle (D398)
 comctl32.dll ImageList_Remove                       implemented   # -1 empties the list; later images move down (D398)
-comctl32.dll ImageList_ReplaceIcon                  implemented   # -1 appends; ends with ERROR_INVALID_HANDLE as r3 (D398)
+comctl32.dll ImageList_ReplaceIcon                  tested   tests=conformance:png_icons,conformance:png_icons_oracle   # -1 appends; ends with ERROR_INVALID_HANDLE as r3 (D398)
 comctl32.dll ImageList_SetIconSize                  implemented   # empties the list (D398)
-comctl32.dll InitCommonControlsEx                   partial   # no common-control window class yet: such families are FALSE with ERROR_NOT_SUPPORTED (D372, D398)
+comctl32.dll InitCommonControls                     partial  tests=conformance:cc_ordinals,conformance:cc_status   # #17; registers ICC_WIN95_CLASSES' tab, tooltip, toolbar and status bar classes; a diagnostic names the classes not built (D434, D440)
+comctl32.dll InitCommonControlsEx                   partial  tests=conformance:cc_tab,conformance:cc_toolbar,conformance:cc_tooltip,conformance:cc_status,conformance:cc_rebar   # registers SysTabControl32, tooltips_class32, ToolbarWindow32, msctls_statusbar32 and ReBarWindow32; a family with a class not built is FALSE with ERROR_NOT_SUPPORTED (D372, D398, D440)
+comctl32.dll LoadIconWithScaleDown                  tested   tests=conformance:cc_ordinals,conformance:cc_selfcheck,conformance:png_icons,controls::tests::icons   # #381; a larger image scaled down; PNG images chosen like DIBs (D434, D441)
+comctl32.dll RemoveWindowSubclass                   tested   tests=conformance:cc_ordinals   # #412; during a message a hole, the original procedure back when empty (D434)
+comctl32.dll SetWindowSubclass                      tested   tests=conformance:cc_ordinals,conformance:cc_selfcheck   # #410; keyed by (callback, id), newest first; this thread's windows only (D434)
+comctl32.dll TaskDialog                             partial  tests=conformance:cc_taskdialog   # #344; post-M9 row; TaskDialogIndirect's slice (D434)
+comctl32.dll TaskDialogIndirect                     partial  tests=conformance:cc_taskdialog   # #345; standard controls over the dialog manager; no progress bar, hyperlinks, expando, navigation, footer or shield icon (D434)
 user32.dll FlashWindowEx                            partial   # post-M9 row; the caption's WM_NCACTIVATE and the compositor's attention request; r3's return values (D401)
 user32.dll LockWindowUpdate                         implemented   # post-M9 row; one window; its DCs draw nothing until unlocked, then it is repainted if drawn (D401)
 user32.dll WindowFromDC                             implemented   # post-M9 row; a window DC's window, the screen DC's desktop (D401)
 user32.dll GetWindowInfo                            implemented   # post-M9 row; rectangles, styles, WS_ACTIVECAPTION, borders, the class atom (D401)
+# M9 Task 46 (D435, D436): reached blockers of the selected targets that
+# earlier tasks left out (D325, D365, the M8 CRT rows).
+shcore.dll CommandLineToArgvW                       tested   tests=conformance:shell_argv_drop,shell::argv::tests   # shell32 forwards here; the program name without escapes, Learn's backslash rules, "" inside quotes a quote that ends them; an empty line is the module path (D435)
+shell32.dll DragAcceptFiles                         partial  tests=conformance:shell_accept   # sets and clears WS_EX_ACCEPTFILES; no WM_DROPFILES is delivered yet: a drop from the host is not plumbed (D435)
+shell32.dll DragFinish                              implemented   # GlobalFree of the HDROP (D435)
+shell32.dll DragQueryFileW                          tested   tests=conformance:shell_argv_drop,conformance:shell_selfcheck,shell::drop::tests   # wide and ANSI DROPFILES lists; a short buffer returns the characters copied, as Learn says (Wine returns the whole length) (D435)
+shell32.dll DragQueryPoint                          tested   tests=conformance:shell_argv_drop   # the point; TRUE when fNC is 0 (D435)
+combase.dll PropVariantClear                        implemented   tests=conformance:com_propvariant,com::propvariant::tests   # ole32 forwards here; scalars, strings, BSTR, CLSID, BLOB, interfaces, vectors, SAFEARRAYs through oleaut32; an unknown type is STG_E_INVALIDPARAMETER and zeroed, as Wine; VT_CF, VT_VERSIONED_STREAM and VT_BYREF untested (D435)
+kernelbase.dll CompareStringA                       partial  tests=conformance:k32_comparestringa   # the locale's code page 1252, the process's with LOCALE_USE_CP_ACP; then CompareStringW and its limits (D214) (D435)
+ucrtbase.dll _strrev                                tested   tests=conformance:crt_m9_strings   # in place, no parameter check (D435)
+ucrtbase.dll _strlwr                                tested   tests=conformance:crt_m9_strings   # the locale's tolower; the "C" locale tested; NULL is EINVAL (D435)
+ucrtbase.dll _strupr                                tested   tests=conformance:crt_m9_strings   # the locale's toupper; the "C" locale tested; NULL is EINVAL (D435)
+ucrtbase.dll _ismbblead                             tested   tests=conformance:crt_m9_strings,crt::classification::tests   # 1 for a lead byte of the startup ANSI code page (D210's DBCS table); no _setmbcp (D435)
+ucrtbase.dll __p__acmdln                            tested   tests=conformance:crt_m9_strings   # GetCommandLineA's buffer (D435)
+ucrtbase.dll _wrename                               tested   tests=conformance:crt_m9_strings   # MoveFileExW with MOVEFILE_COPY_ALLOWED; errno from Windows' table (D435)
+ucrtbase.dll _assert                                partial  tests=conformance:crt_assert   # stderr message then abort, as _wassert; no message box for Windows-subsystem programs (D435)
+kernelbase.dll SetThreadExecutionState              partial  tests=conformance:k32_power,nt_layer::power::tests   # kernel32 forwards here; per-thread states and Learn's refused flags; ES_DISPLAY_REQUIRED inhibits the host's screen saver through SDL; ES_SYSTEM_REQUIRED, away mode and one-off resets have no host effect (D436)
+kernelbase.dll GetSystemPowerStatus                 partial  tests=conformance:k32_power,nt_layer::power::tests,sys::power::tests   # kernel32 forwards here; AC line, batteries and times from /sys/class/power_supply; SystemStatusFlag (battery saver) always 0 (D436)
+# M9 Task 46 (D437): uxtheme with visual styles off and dwmapi with
+# composition always on, the functions Notepad++ 8.9.9 and SumatraPDF 3.6.1
+# import (D224 left both DLLs untracked).
+uxtheme.dll OpenThemeData                           tested   tests=conformance:ux_theme,conformance:ux_selfcheck   # no visual styles: NULL with E_PROP_ID_UNSUPPORTED, E_POINTER for a NULL list (D437)
+uxtheme.dll CloseThemeData                          tested   tests=conformance:ux_theme,conformance:ux_selfcheck   # no theme is ever given: E_HANDLE (D437)
+uxtheme.dll DrawThemeBackground                     tested   tests=conformance:ux_theme,conformance:ux_selfcheck   # E_HANDLE for every theme handle (D437)
+uxtheme.dll DrawThemeTextEx                         tested   tests=conformance:ux_theme,conformance:ux_selfcheck   # E_HANDLE for every theme handle (D437)
+uxtheme.dll GetThemeBackgroundContentRect           tested   tests=conformance:ux_theme,conformance:ux_selfcheck   # E_HANDLE for every theme handle, the output left alone (D437)
+uxtheme.dll GetThemeColor                           tested   tests=conformance:ux_theme,conformance:ux_selfcheck   # E_HANDLE for every theme handle, the output left alone (D437)
+uxtheme.dll GetThemeFont                            tested   tests=conformance:ux_theme,conformance:ux_selfcheck   # E_HANDLE for every theme handle, the output left alone (D437)
+uxtheme.dll GetThemePartSize                        tested   tests=conformance:ux_theme,conformance:ux_selfcheck   # E_HANDLE for every theme handle, the output left alone (D437)
+uxtheme.dll GetThemeTransitionDuration              tested   tests=conformance:ux_theme,conformance:ux_selfcheck   # E_HANDLE for every theme handle, the output left alone (D437)
+uxtheme.dll SetWindowTheme                          tested   tests=conformance:ux_theme,conformance:ux_selfcheck   # WM_THEMECHANGED to the window only; E_HANDLE for no window; the names are not kept (nothing reads them without visual styles) (D437)
+uxtheme.dll EnableThemeDialogTexture                tested   tests=conformance:ux_theme   # no texture without visual styles: S_OK for any flags, nothing sent; no window is HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE) (D437)
+uxtheme.dll DrawThemeParentBackground               partial  tests=conformance:ux_theme,conformance:ux_selfcheck,controls::tests::themes   # WM_ERASEBKGND then WM_PRINTCLIENT(PRF_CLIENT) drawn at the child's place; the parent gets a buffer DC, not the child's (no DC origins yet); a part left of or above the parent's client origin is not drawn (D437)
+uxtheme.dll BeginBufferedAnimation                  partial  tests=conformance:ux_selfcheck,controls::tests::themes   # a buffer in the target's coordinates; no cross-fade: phdcFrom NULL and the final state drawn at once whatever the duration; NULL for a rectangle left of or above the DC origin, a blend function or an excluded rectangle (D437)
+uxtheme.dll EndBufferedAnimation                    tested   tests=conformance:ux_selfcheck   # copies the buffer's rectangle to the target when asked, then frees it; a handle that is not live is E_INVALIDARG (D437's choice, not observed on Windows, not in the case) (D437)
+uxtheme.dll BufferedPaintRenderAnimation            tested   tests=conformance:ux_selfcheck   # no animation ever plays: FALSE (D437)
+uxtheme.dll BufferedPaintStopAllAnimations          tested   tests=conformance:ux_selfcheck   # none plays: S_OK (D437)
+dwmapi.dll DwmSetWindowAttribute                    partial  tests=conformance:dwm_attrs,controls::tests::dwm_attributes   # 10.0.19045's settable attributes, sizes and ranges, else E_INVALIDARG; E_HANDLE for no window; none has a host effect (D376 restriction lines); DWMWA_CLOAK and DWMWA_PASSIVE_UPDATE_MODE set are E_NOTIMPL (D437)
+dwmapi.dll DwmExtendFrameIntoClientArea             partial  tests=conformance:dwm_attrs,controls::tests::dwm_attributes   # S_OK; the compositor's frame cannot extend into the client area (a D376 restriction line) (D437)
+dwmapi.dll DwmGetColorizationColor                  tested   tests=conformance:dwm_attrs,controls::tests::dwm_attributes   # Windows 10's default accent 0xC40078D7, not opaque; E_POINTER for a NULL output (D437)
+# M9 Task 46 (D442): window hooks, which no earlier task owned (POST rows
+# Notepad++ and SDL2 import).
+user32.dll SetWindowsHookExW                        partial  tests=nt_layer::hooks,runtime::windows,runtime::dispatch,conformance:hooks,conformance:hooks_oracle   # thread hooks of this process's threads and global hooks of this process; WH_JOURNAL* ERROR_ACCESS_DENIED; WH_SHELL and WH_DEBUG never called; HCBT_MOVESIZE and HCBT_QS not produced; low-level hooks see the process's own input (D442)
+user32.dll UnhookWindowsHookEx                      tested   tests=nt_layer::hooks,runtime::dispatch,conformance:hooks,conformance:hooks_oracle   # any thread of the process; a running procedure goes on; ERROR_INVALID_HOOK_HANDLE, NULL included (D442)
+user32.dll CallNextHookEx                           tested   tests=nt_layer::hooks,runtime::dispatch,conformance:hooks,conformance:hooks_oracle   # hhk ignored; from the thread's innermost hook call; 0 outside one; another thread's low-level hook through a forwarded send (D442)
+user32.dll NotifyWinEvent                           implemented   tests=conformance:hooks,conformance:hooks_oracle   # no SetWinEventHook: no listener, nothing done (D442)
+# M9 Task 46 (D443): layered windows, window regions, GetDCEx, InvalidateRgn
+# and message filters, which no earlier task owned (POST rows Notepad++,
+# SumatraPDF and SDL2 import; the Get and Validate forms fall out).
+user32.dll GetDCEx                                  partial  tests=conformance:m9_shape,gdi::objects   # every DCX_* flag; hrgnClip in screen coordinates, owned and deleted at ReleaseDC; CS_CLASSDC is one DC per window (D443)
+user32.dll InvalidateRgn                            tested   tests=conformance:m9_shape   # always nonzero; children as InvalidateRect (D443)
+user32.dll ValidateRgn                              tested   tests=conformance:m9_shape   # (D443)
+user32.dll SetWindowRgn                             partial  tests=conformance:m9_shape,nt_layer::windows   # clips drawing and hit testing; at the compositor only for windows created with WS_EX_LAYERED, input still reaches the surface, the compositor's frame is not clipped (D376 restriction lines, D443)
+user32.dll GetWindowRgn                             tested   tests=conformance:m9_shape   # (D443)
+user32.dll GetWindowRgnBox                          tested   tests=conformance:m9_shape   # (D443)
+user32.dll SetLayeredWindowAttributes               partial  tests=conformance:m9_shape,runtime::dispatch,nt_layer::windows   # top-level alpha through wp_alpha_modifier_v1, colour key for windows created with WS_EX_LAYERED; a layered child's colour key and partial alpha drawn opaque (D376 restriction lines, D443)
+user32.dll GetLayeredWindowAttributes               tested   tests=conformance:m9_shape   # ERROR_INVALID_PARAMETER before SetLayeredWindowAttributes (D443)
+user32.dll ChangeWindowMessageFilterEx              partial  tests=conformance:m9_shape   # per-window list and ExtStatus; no integrity levels, so nothing is filtered; MSGFLTINFO_ALLOWED_HIGHER never answered (D443)
+
+# M9 Task 46 (D445): NtQuerySection for image sections. dbghelp's
+# ImageNtHeader, ImageRvaToVa and ImageDirectoryEntryToData are forwarders
+# to ntdll's Rtl functions and take their status (conformance:image_sections).
+ntdll.dll NtQuerySection                             partial  tests=conformance:image_sections,nt_layer::tests::sections   # SectionBasicInformation, SectionImageInformation (from the headers; ImageDynamicallyRelocated, ComPlusNativeReady and BaseBelow4gb never set), SectionOriginalBaseInformation; SectionRelocationInformation and SectionInternalImageInformation NOT_IMPLEMENTED (D445)
+ntdll.dll ZwQuerySection                             partial  tests=conformance:image_sections,nt_layer::tests::sections   # (alias of NtQuerySection)
+
+# M9 Task 29 (D452 to D456): xinput1_4 over window-bridge operation 112 and
+# SDL's gamepads. The disconnected and argument answers are native run r1's
+# (conformance:m9_xinput); the connected answers follow Microsoft's
+# documentation and are checked on SDL virtual pads (conformance:
+# m9_xinput_scripted). Ordinals 100 (XInputGetStateEx) and 108
+# (XInputGetCapabilitiesEx) have no name, as on Windows, and the same tests.
+xinput1_4.dll XInputGetState                         tested   tests=conformance:m9_xinput,conformance:m9_xinput_nopads,conformance:m9_xinput_scripted,nt_layer::gamepad,runtime::dispatch   # slots 0 to 3 lowest free; D453's conversion (no Guide bit; ordinal 100 has it); packet numbers move only on a change; 1167 with the last error 0 for an empty slot (D453, D454)
+xinput1_4.dll XInputGetCapabilities                  tested   tests=conformance:m9_xinput,conformance:m9_xinput_nopads,conformance:m9_xinput_scripted,nt_layer::gamepad   # gamepad type and subtype; FFB and wireless flags from what SDL reports; flags 0 and 1 only (D453)
+xinput1_4.dll XInputGetBatteryInformation            tested   tests=conformance:m9_xinput,conformance:m9_xinput_nopads,conformance:m9_xinput_scripted,nt_layer::gamepad   # WIRED/FULL on a cable, UNKNOWN type with SDL's level on a battery, no headset; DISCONNECTED/EMPTY written for an empty slot (D453)
+xinput1_4.dll XInputGetKeystroke                     tested   tests=conformance:m9_xinput,conformance:m9_xinput_nopads,conformance:m9_xinput_scripted,nt_layer::gamepad   # VK_PAD_* from state changes, KEYUP before KEYDOWN, repeat after 400 ms then every 100 ms (minwine's timing), 32 a slot, 255 the oldest of any slot (D453, D456)
+xinput1_4.dll XInputGetAudioDeviceIds                tested   tests=conformance:m9_xinput,conformance:m9_xinput_nopads,conformance:m9_xinput_scripted,nt_layer::gamepad   # no pad headset: counts 0 and an empty string; r1's count rule (D456)
+xinput1_4.dll XInputSetState                         tested   tests=conformance:m9_xinput,conformance:m9_xinput_nopads,conformance:m9_xinput_scripted,nt_layer::gamepad   # both motors through SDL_RumbleGamepad until changed, checked on SDL virtual pads and on a DualSense and a Steam Controller (docs/m9-evidence/task29-physical-wayland); held rumble left to SDL: a DualSense on USB pulses about every 2 s (D454, D458)
+xinput1_4.dll XInputEnable                           tested   tests=conformance:m9_xinput,conformance:m9_xinput_nopads,conformance:m9_xinput_scripted,nt_layer::gamepad   # neutral data with the packet number kept, motors stopped and the vibration sent again at enable, checked on SDL virtual pads (D453)
+xinput1_4.dll XInputGetStateEx                       tested   tests=conformance:m9_xinput,conformance:m9_xinput_nopads,conformance:m9_xinput_scripted,nt_layer::gamepad   # ordinal 100, no name: XInputGetState with the Guide bit (0x0400); the packet number counts it (D453, D454)
+xinput1_4.dll XInputGetCapabilitiesEx                tested   tests=conformance:m9_xinput,conformance:m9_xinput_nopads,conformance:m9_xinput_scripted,nt_layer::gamepad   # ordinal 108, no name: the user index, then its first argument 1 (else ERROR_INVALID_DATA), then the flags; SDL's vendor, product and version, two zero fields (D453)
+
+# M9 Task 30 (D459 to D464): dinput8 and dinput over window-bridge operation
+# 113, sharing guest-dlls/dinput-core: the system keyboard and mouse as native
+# runs r1 to r3 of m9_dinput_probe show them, SDL-mapped pads as XInput pads
+# (IG_ paths) and unmapped SDL joysticks as HID joysticks, no force feedback;
+# fixture run r2 (run 45889493931) passes; the physical session of 2026-11-26
+# is docs/m9-evidence/task30-physical-wayland.
+dinput8.dll DirectInput8Create                       tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # D460's checks (pointer, IID, module handle, version 0x0800); an outer object answers S_OK with NULL; IDirectInput8 W/A over operation 113 (D460, D461, D463)
+dinput8.dll DllGetClassObject                        tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # CLSID_DirectInput8 and CLSID_DirectInputDevice8 factories, uninitialized objects, no aggregation; the classes registered by the registry seeds, so CoCreateInstance finds them (D460)
+dinput8.dll DllCanUnloadNow                          tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # S_OK exactly when no object, factory or lock is alive; dinput8 leaks nothing for an outer object, unlike Windows (D460)
+dinput.dll DirectInputCreateA                        tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # versions 0x0300 to 0x0700; the legacy IDirectInput/2/7 A pointer over operation 113, 16-byte records and legacy device types (D460, D461, D462)
+dinput.dll DirectInputCreateW                        tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # as DirectInputCreateA, the W pointer (D460)
+dinput.dll DirectInputCreateEx                       tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # IDirectInput, 2 and 7, A or W, for any accepted version; another IID E_NOINTERFACE before the version check (D460)
+dinput.dll DllGetClassObject                         tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # CLSID_DirectInput and CLSID_DirectInputDevice factories, uninitialized objects, no aggregation (D460)
+dinput.dll DllCanUnloadNow                           tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # S_OK exactly when no object, factory or lock is alive (D460)

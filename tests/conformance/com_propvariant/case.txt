@@ -1,0 +1,4 @@
+# M9 Task 46 (D435): PropVariantClear over the types SDL and the audio
+# stack meet, NULL and unknown types (tests/guest-progs/com_propvariant.c).
+exe = com_propvariant.exe
+since = M9

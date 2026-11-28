@@ -52,6 +52,8 @@ const WM_PAINT: u32 = 0x0F;
 const WM_ERASEBKGND: u32 = 0x14;
 const WM_TIMER: u32 = 0x113;
 const HWND_BROADCAST: u64 = 0xFFFF;
+/// comctl32's tooltip class: its windows are compositor tooltips (D440).
+const TOOLTIP_CLASS: &str = "tooltips_class32";
 /// `ERROR_MESSAGE_SYNC_ONLY`.
 const SYNC_ONLY: u32 = 1159;
 const INVALID_THREAD: u32 = 1444;
@@ -106,17 +108,49 @@ const INPUTLANGCHANGE_SYSCHARSET: u64 = 1;
 /// resizes the frame when user32 commits it. Errors are returned for the
 /// caller to log.
 fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, now: u64) -> Vec<String> {
+    let mut errors = deliver_events(ui, events, now, true);
+    errors.extend(release_held(ui, now));
+    errors
+}
+
+/// Deliver the held input whose low-level hook calls went through, in
+/// order, until a call is in flight (D442).
+pub(crate) fn release_held(ui: &mut Desktop, now: u64) -> Vec<String> {
+    let mut errors = Vec::new();
+    loop {
+        let (ready, lines) = crate::hooks::advance_held(ui, now);
+        errors.extend(lines);
+        if ready.is_empty() {
+            return errors;
+        }
+        errors.extend(deliver_events(ui, ready, now, false));
+    }
+}
+
+/// [`post_events`]'s body; with `hold`, an input event low-level hooks
+/// must see first, and every event behind one, is held (D442).
+fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bool) -> Vec<String> {
     let mut errors = Vec::new();
     // A focus that moves between two of the process's toplevels is a loss
     // then a gain: only a loss nothing regains leaves the process (D367).
     let mut lost = false;
     let mut composed = false;
     for e in events {
+        // Low-level hooks see input before the queues (D442).
+        if hold && let Some(low) = crate::hooks::hold_for(ui, &e, now) {
+            ui.hooks.hold(Box::new(e), low);
+            continue;
+        }
+        // The pointer (M9 Task 28, D429).
+        if crate::mouse::pointer_event(ui, &e, now, &mut errors) {
+            continue;
+        }
         match e {
             WindowEvent::Focus(hwnd, true) => {
                 lost = false;
                 ui.input.keyboard = true;
-                ui.keys.focus_gained();
+                let Desktop { keys, input, .. } = &mut *ui;
+                keys.focus_gained(input);
                 // Another toplevel chosen ends a menu tracked for a window
                 // outside it (D370: Windows' deactivation ends it).
                 let windows = &ui.windows;
@@ -137,15 +171,35 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
                 ui.input.keyboard = false;
                 let Desktop { keys, input, .. } = &mut *ui;
                 keys.focus_lost(input);
+                // No key is down for DirectInput either (D463).
+                ui.dinput.keyboard_reset();
             }
             // SDL's own key-ups when the focus leaves are not Windows' (D406).
             WindowEvent::Key { reset: true, .. } => {}
             WindowEvent::Key { raw, mods, down, repeat, .. } => {
-                let Desktop { keys, input, windows, queues, .. } = &mut *ui;
-                input.report_locks(mods & sys::sdl::LOCKS, false);
-                match keys.key(input, windows, nt_layer::keys::Press { raw, mods, down, repeat }, now) {
+                let keyed = {
+                    let Desktop { keys, input, windows, .. } = &mut *ui;
+                    input.report_locks(mods & sys::sdl::LOCKS, false);
+                    keys.key(input, windows, nt_layer::keys::Press { raw, mods, down, repeat }, now)
+                };
+                match keyed {
                     Ok(messages) => {
-                        for (tid, m) in messages {
+                        // Raw input first (D431); RIDEV_NOLEGACY leaves the
+                        // key messages out, the key state still follows.
+                        let legacy = !crate::rawinput::key(ui, raw, down, &messages, now, &mut errors);
+                        let Desktop { input, queues, mouse, display, .. } = &mut *ui;
+                        for (tid, mut m) in messages {
+                            if !legacy {
+                                input.key_removed(tid, &m);
+                                continue;
+                            }
+                            // The cursor's point (D429).
+                            (m.x, m.y) = display.topology.point(
+                                display::topology::View::Physical,
+                                display.thread_view(tid),
+                                mouse.x,
+                                mouse.y,
+                            );
                             if let Err(e) = queues.input(tid, m, now) {
                                 errors.push(format!("key input for thread {tid}: error {e}"));
                             }
@@ -196,8 +250,12 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
             WindowEvent::Keyboard(false) => {
                 let Desktop { keys, input, .. } = &mut *ui;
                 keys.focus_lost(input);
+                ui.dinput.keyboard_reset();
+                crate::rawinput::device_change(ui, nt_layer::rawinput::Kind::Keyboard, false, now);
             }
-            WindowEvent::Keyboard(true) => {}
+            WindowEvent::Keyboard(true) => {
+                crate::rawinput::device_change(ui, nt_layer::rawinput::Kind::Keyboard, true, now)
+            }
             // The locks at a focus gain: every thread's toggles (D419).
             WindowEvent::Locks(locks) => ui.input.report_locks(locks, true),
             // A key's text is TranslateMessage's (D407), kept for an unknown
@@ -258,8 +316,11 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
         }
     }
     if lost {
-        // The process lost the native focus: its menus end (D370).
+        // The process lost the native focus: its menus end (D370), and its
+        // cursor clip, as Windows ends it when the foreground leaves (D432,
+        // r1 `clip-after-minimize reset`).
         ui.menus.end_all();
+        ui.mouse.clip = None;
         let fg = ui.input.foreground_window();
         let Desktop { windows, input, .. } = &mut *ui;
         let plan = input.native_lost(windows);
@@ -268,6 +329,8 @@ fn post_events(ui: &mut Desktop, _frames: &FrameMap, events: Vec<WindowEvent>, n
             crate::geometry::queue_private(ui, fg, private::PLAN, plan, 0, now);
         }
     }
+    // Foreground DirectInput devices follow the foreground (D463).
+    crate::dinput::sync(ui);
     errors
 }
 
@@ -301,6 +364,14 @@ fn native_focus(ui: &mut Desktop, hwnd: u64, now: u64) -> Option<String> {
     // lost the focus): the activation stays as it is, and its thread gets
     // the foreground back (run r3 box-foreground-*: box).
     let tid = ui.windows.get(hwnd).map_or(0, |w| w.owner.tid);
+    // A press on it waits for completion: the click activates it, with
+    // WA_CLICKACTIVE after WM_MOUSEACTIVATE (M9 Task 28, D430; r3
+    // `t-click-activates-b`).
+    if ui.queues.queue(tid).and_then(|q| q.first_pointer()).is_some_and(|m| {
+        m.pointer.is_some_and(|p| p.root == hwnd && matches!(p.kind, nt_layer::mouse::Kind::Button(_, true)))
+    }) {
+        return None;
+    }
     let quiet = ui.input.quiet_focus(hwnd, now);
     if quiet && ui.input.state(tid).active != hwnd {
         return ui.input.note_restriction("focus-on-show").then(|| {
@@ -327,18 +398,32 @@ impl<H: Host> Runtime<H> {
         let now = self.now_ms();
         let mut ui = lock(&self.windows);
         ui.queues.end_thread(ctx.tid, now);
+        // Its hooks and the hooks that watch it go with it (D442).
+        ui.hooks.end_thread(ctx.tid);
         ui.input.end_thread(ctx.tid);
+        // Raw input registrations for its windows go (D431, r1
+        // `reg-list-other-thread-gone`).
+        ui.raw.end_thread(ctx.tid);
         ui.keys.end_thread(ctx.tid);
         ui.imm.end_thread(ctx.tid);
         ui.clipboard.end_thread(ctx.tid);
+        // SetThreadExecutionState's requirements end with the thread (D436).
+        ui.power.end_thread(ctx.tid);
+        drop(ui);
+        // Input held for its low-level hooks goes on (D442).
+        self.release_held();
+        self.sync_screen_saver();
+        // Its windows and raw registrations went: relative mode may end
+        // (D432).
+        self.sync_pointer();
         Ok(())
     }
     fn window_ctx(&self) -> CallCtx {
         CallCtx { pid: self.ctx.pid, tid: self.tid() }
     }
-    /// Milliseconds since process start: `GetTickCount`'s clock (D53).
-    fn now_ms(&self) -> u64 {
-        self.time().interrupt_time() / 10_000
+    /// Milliseconds since process start: `GetTickCount`'s clock (D53, D427).
+    pub(crate) fn now_ms(&self) -> u64 {
+        self.ticks().now(&self.time())
     }
     /// The engine queue sources and their waits belong to: the NT layer's,
     /// so a MsgWait waits on objects and the queue in one engine wait.
@@ -365,6 +450,12 @@ impl<H: Host> Runtime<H> {
         self.mem.write(at, &b).map_err(|_| Error::Win(998))
     }
     fn native_window(&self, command: Video) -> Result<()> {
+        // A layered window's show waits for its attributes (D443).
+        if let Video::Show { id, visible, activate } = &command
+            && self.hold_show(*id, *visible, *activate)
+        {
+            return Ok(());
+        }
         // A render wait of the main thread on this thread ends (D368).
         crate::clipboard::abandon_render_wait(self.tid());
         let creating = matches!(command, Video::Create { .. } | Video::Popup { .. });
@@ -515,20 +606,20 @@ impl<H: Host> Runtime<H> {
     /// waiting GetMessage wakes without polling.
     fn install_waker(&self, c: &platform::service::Client) {
         // Other clients read the clipboard through this provider (D368).
-        let clock = self.time();
+        let (clock, ticks) = (self.time(), self.ticks());
         platform::video::set_clipboard_provider(crate::clipboard::provider(self.windows.clone(), move || {
-            clock.interrupt_time() / 10_000
+            ticks.now(&clock)
         }));
         let windows = self.windows.clone();
         let frames = self.frames.clone();
         let client = c.clone();
-        let time = self.time();
+        let (time, ticks) = (self.time(), self.ticks());
         c.set_waker(Arc::new(move || {
             let events = client.drain_window_events();
             if events.is_empty() {
                 return;
             }
-            let now = time.interrupt_time() / 10_000;
+            let now = ticks.now(&time);
             for e in post_events(&mut lock(&windows), &frames, events, now) {
                 eprintln!("minwine: {e}");
             }
@@ -569,11 +660,18 @@ impl<H: Host> Runtime<H> {
             self.detach_frame(hwnd);
         }
         let mut ui = lock(&self.windows);
+        let mut regions = Vec::new();
         for h in tree.into_iter().rev() {
+            // Its window region's handle goes with it (D443).
+            if let Some((_, r)) = ui.windows.get(h).ok().and_then(|w| w.region.as_ref()) {
+                regions.push(*r);
+            }
             // A top-level window's menu bar and system menu go with it (D370).
             let bar = ui.windows.get(h).map_or(0, |w| if w.style & 0x4000_0000 == 0 { w.menu } else { 0 });
             ui.menus.window_gone(h, bar);
             ui.imm.window_gone(h);
+            // Its double click, wheel residuals and mouse tracking (D429, D430).
+            ui.mouse.forget(h);
             let _ = ui.windows.release(h);
             let Desktop { windows, input, .. } = &mut *ui;
             input.forget(windows, h);
@@ -592,6 +690,8 @@ impl<H: Host> Runtime<H> {
             let now = self.now_ms();
             crate::geometry::queue_private(&mut ui, next, private::FOREGROUND, 0, 0, now);
         }
+        drop(ui);
+        self.drop_region_handles(regions);
     }
 
     // ------------------------------------------------------------ lifetime
@@ -745,7 +845,7 @@ impl<H: Host> Runtime<H> {
                         Incoming::Reply { key, result, dead } => {
                             // A receiver that died answers 0 (D483).
                             let result = if dead { 0 } else { result };
-                            lock(&rt.windows).queues.complete(key, result, now);
+                            lock(&rt.windows).queues.complete_proxy(key, result, now);
                         }
                     }
                 }
@@ -888,8 +988,10 @@ impl<H: Host> Runtime<H> {
         }
         // A combo box's list (ComboLBox, its combo box the creation
         // parameter): drawing its own frame, an SDL popup of the combo box's
-        // toplevel made when it shows (D396).
-        if let Some(combo) = self.combo_of(hwnd, model::quad(&b, 0)) {
+        // toplevel made when it shows (D396). A tooltip window (comctl32's
+        // tooltips_class32 with an owner) is the same, an SDL tooltip of
+        // its owner's toplevel (D440).
+        if let Some(combo) = self.combo_of(hwnd, model::quad(&b, 0)).or_else(|| self.tooltip_of(hwnd, owner)) {
             {
                 let mut ui = lock(&self.windows);
                 let w = ui.windows.get_mut(hwnd)?;
@@ -913,7 +1015,12 @@ impl<H: Host> Runtime<H> {
                 let (x, y) = self.popup_offset(hwnd, parent);
                 Video::Popup { id: hwnd, parent, x, y, width: lw, height: lh, tooltip: false, high_density }
             }
-            None => Video::Create { id: hwnd, title, width: lw, height: lh, high_density },
+            None => {
+                // A window made layered gets an alpha channel (D443).
+                let transparent = ex_style & nt_layer::windows::WS_EX_LAYERED != 0;
+                lock(&self.windows).windows.get_mut(hwnd)?.native.transparent = transparent;
+                Video::Create { id: hwnd, title, width: lw, height: lh, high_density, transparent }
+            }
         };
         if let Err(e) = self.native_window(create) {
             self.rollback_window(hwnd);
@@ -957,6 +1064,22 @@ impl<H: Host> Runtime<H> {
             .then_some(param)
     }
 
+    /// The owner of new window `hwnd` when it is a tooltip: a window of a
+    /// class named `tooltips_class32` (comctl32's, D440) with a live owner.
+    fn tooltip_of(&self, hwnd: u64, owner: u64) -> Option<u64> {
+        let ui = lock(&self.windows);
+        let w = ui.windows.get(hwnd).ok()?;
+        let c = ui.windows.class(w.class).ok()?;
+        (owner != 0 && c.name.eq_ignore_ascii_case(TOOLTIP_CLASS) && ui.windows.get(owner).is_ok()).then_some(owner)
+    }
+
+    /// Whether `hwnd` is a tooltip window (its SDL popup is a tooltip).
+    fn is_tooltip(&self, hwnd: u64) -> bool {
+        let ui = lock(&self.windows);
+        let Ok(w) = ui.windows.get(hwnd) else { return false };
+        ui.windows.class(w.class).is_ok_and(|c| c.name.eq_ignore_ascii_case(TOOLTIP_CLASS))
+    }
+
     /// Show or hide a combo box's list natively (D396): its SDL popup is
     /// made over the combo box's toplevel at its rectangle when it shows
     /// and goes when it hides. False when `hwnd` is no such list.
@@ -987,22 +1110,14 @@ impl<H: Host> Runtime<H> {
             let _ = self.native_window(Video::Destroy { id: hwnd });
         }
         let (x, y) = self.popup_offset(hwnd, parent);
+        let tooltip = self.is_tooltip(hwnd);
         let (lw, lh, hd) = {
             let ui = lock(&self.windows);
             let Ok(w) = ui.windows.get(hwnd) else { return true };
             crate::geometry::logical_size(&ui.display, w)
         };
         let ok = self
-            .native_window(Video::Popup {
-                id: hwnd,
-                parent,
-                x,
-                y,
-                width: lw,
-                height: lh,
-                tooltip: false,
-                high_density: hd,
-            })
+            .native_window(Video::Popup { id: hwnd, parent, x, y, width: lw, height: lh, tooltip, high_density: hd })
             .is_ok();
         if ok {
             let _ = self.native_window(Video::Show { id: hwnd, visible: true, activate: false });
@@ -1178,6 +1293,11 @@ impl<H: Host> Runtime<H> {
         self.ensure_queue(ctx.tid);
         loop {
             self.native_events();
+            // A low-level hook call past its timeout lets its input go on
+            // (D442).
+            if lock(&self.windows).hooks.holding() {
+                self.release_held();
+            }
             let now = self.now_ms();
             let (next, wait) = {
                 let mut ui = lock(&self.windows);
@@ -1200,6 +1320,9 @@ impl<H: Host> Runtime<H> {
                     w.internal = false;
                 }
                 let proc = match &next {
+                    // A thread-addressed send (a hook call, D442) names no
+                    // procedure: user32 serves it itself.
+                    Next::Sent(_, e) if e.hwnd == 0 => Some((0, true)),
                     Next::Sent(_, e) => windows.get(e.hwnd).map(|w| (w.proc, w.unicode)).ok(),
                     _ => None,
                 };
@@ -1232,6 +1355,18 @@ impl<H: Host> Runtime<H> {
                 // The caret's blink timer is user32's own (D369): consumed
                 // here, also by a peek that does not remove, and handed out
                 // as a caret record the program never sees.
+                // TrackMouseEvent's hover timer is the host's (M9 Task 28,
+                // D430): consumed here like the caret's, never seen.
+                (Next::Message(m), _) if m.message == WM_TIMER && m.wparam == nt_types::window::mouse::HOVER_TIMER => {
+                    if flags & 1 == 0 {
+                        let mut ui = lock(&self.windows);
+                        let Desktop { windows, queues, .. } = &mut *ui;
+                        let only = Filter { hwnd: m.hwnd, min: WM_TIMER, max: WM_TIMER };
+                        let _ = queues.next(ctx.tid, only, true, types, now, windows, &|h| windows.get(h).is_ok());
+                    }
+                    self.hover_timer(ctx.tid, m.hwnd);
+                    continue;
+                }
                 (Next::Message(m), _) if m.message == WM_TIMER && m.wparam == nt_types::window::cursor::CARET_TIMER => {
                     if flags & 1 == 0 {
                         let mut ui = lock(&self.windows);
@@ -1242,7 +1377,7 @@ impl<H: Host> Runtime<H> {
                     self.write_record(a[5], [rec::CARET, m.hwnd, 0, 0, 0, 0, 0, 0])?;
                     return Ok(2);
                 }
-                (Next::Message(m) | Next::Input(m), _) => {
+                (Next::Message(m), _) => {
                     self.mem.write(a[0], &m.bytes()).map_err(|_| 998u32)?;
                     self.write_record(
                         a[5],
@@ -1250,9 +1385,37 @@ impl<H: Host> Runtime<H> {
                     )?;
                     return Ok(if get && m.message == nt_layer::messages::WM_QUIT { 0 } else { 1 });
                 }
+                // Hardware input: user32 calls WH_KEYBOARD or WH_MOUSE first
+                // (D442), with its extra information.
+                (Next::Input(m), _) => {
+                    self.mem.write(a[0], &m.bytes()).map_err(|_| 998u32)?;
+                    self.write_record(
+                        a[5],
+                        [rec::MESSAGE_KIND, m.hwnd, m.message.into(), m.wparam, m.lparam, 0, rec::FLAG_INPUT, m.extra],
+                    )?;
+                    return Ok(1);
+                }
+                // A pointer record: user32 completes it (D430) and
+                // retrieves again.
+                (Next::Pointer(m), _) => {
+                    let Some(p) = m.pointer else { continue };
+                    let (sx, sy) = crate::mouse::view_point(&lock(&self.windows), ctx.tid, p.x, p.y);
+                    let flags = if p.captured { rec::FLAG_CAPTURED } else { 0 };
+                    let base = u64::from(p.base());
+                    let lparam = crate::mouse::pack(sx, sy);
+                    self.write_record(a[5], [rec::POINTER, p.root, base, p.wparam(), lparam, 0, flags, m.extra])?;
+                    return Ok(2);
+                }
                 (Next::Empty, _) if !get => {
                     self.write_record(a[5], [rec::EMPTY, 0, 0, 0, 0, 0, 0, 0])?;
                     return Ok(0);
+                }
+                // GetMessage asked to be told before it waits: user32 calls
+                // WH_FOREGROUNDIDLE (D442).
+                (Next::Empty, _) if a[6] != 0 => {
+                    lock(&self.windows).queues.disarm(ctx.tid);
+                    self.write_record(a[5], [rec::IDLE, 0, 0, 0, 0, 0, 0, 0])?;
+                    return Ok(2);
                 }
                 (Next::Empty, _) => {}
             }
@@ -1422,6 +1585,11 @@ impl<H: Host> Runtime<H> {
                         })
                     };
                     match next {
+                        // A hook call (D442): user32 serves it itself.
+                        Next::Sent(sid, e) if e.hwnd == 0 => {
+                            let f = if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 } | rec::FLAG_UNICODE;
+                            Some((rec::SENT, [0, e.message.into(), e.wparam, e.lparam, 0, f, 0], sid))
+                        }
                         Next::Sent(sid, e) => match windows.get(e.hwnd) {
                             Ok(w) => {
                                 let f = proc_flags(w.unicode) | if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 };
@@ -1556,6 +1724,23 @@ impl<H: Host> Runtime<H> {
     // ------------------------------------------------------------ the bridge
 
     fn window_call(&self, operation: u32, a: [u64; 12]) -> Result<u64> {
+        // kernelbase's power operation does not make the thread a GUI
+        // thread (D436).
+        if let Some(r) = self.power_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
+        // Nor does xinput1_4's gamepad operation (D454).
+        if let Some(r) = self.gamepad_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
+        // Nor do dinput8's and dinput's (D463).
+        if let Some(r) = self.dinput_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
+        // Nor do the audio DLLs' (D469).
+        if let Some(r) = self.audio_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         let ctx = self.window_ctx();
         // A thread's first user32 call gives it its queue, as Windows makes a
         // thread a GUI thread at its first win32k call (run r2,
@@ -1565,6 +1750,14 @@ impl<H: Host> Runtime<H> {
         if matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR | op::IMM) {
             self.sync_text_input();
         }
+        // The pointer's confinement follows the clip and the focus (D432).
+        if matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR) {
+            self.sync_pointer();
+        }
+        // A thread that retrieves messages has finished its redraw (D426).
+        if matches!(operation, op::GET | op::PEEK) {
+            self.present_dirty();
+        }
         if let Some(r) = self.paint_call(operation, a) {
             return r.map_err(Error::Win);
         }
@@ -1572,9 +1765,23 @@ impl<H: Host> Runtime<H> {
             return r.map_err(Error::Win);
         }
         if let Some(r) = self.focus_call(operation, a) {
+            // Relative mode follows the activation, ShowCursor and SetCursor
+            // (D432).
+            if matches!(operation, op::FOCUS | op::CURSOR) {
+                self.sync_pointer();
+            }
             return r.map_err(Error::Win);
         }
         if let Some(r) = self.keyboard_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
+        if let Some(r) = self.mouse_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
+        if let Some(r) = self.hook_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
+        if let Some(r) = self.shape_call(operation, a) {
             return r.map_err(Error::Win);
         }
         match operation {
@@ -1607,10 +1814,16 @@ impl<H: Host> Runtime<H> {
             }
             op::CREATE => self.create_window(a),
             op::CREATE_DONE => self.create_done(a[0], a[1] != 0),
-            op::DESTROY => self.destroy_begin(a[0]),
+            op::DESTROY => {
+                let r = self.destroy_begin(a[0]);
+                // The window's destruction ends relative mode (D432).
+                self.sync_pointer();
+                r
+            }
             op::DESTROY_DONE => {
                 lock(&self.windows).windows.owned(a[0], ctx)?;
                 self.rollback_window(a[0]);
+                self.sync_pointer();
                 Ok(1)
             }
             op::SHOW => self.show_window(a[0], a[1]),
@@ -1620,7 +1833,13 @@ impl<H: Host> Runtime<H> {
                     return Err(Error::Win(SYNC_ONLY));
                 }
                 let now = self.now_ms();
-                let m = Message { hwnd, message, wparam: a[2], lparam: a[3], time: now as u32, ..Message::default() };
+                let mut m =
+                    Message { hwnd, message, wparam: a[2], lparam: a[3], time: now as u32, ..Message::default() };
+                // The cursor's point when it was posted (D429, r1 `posted-pt`).
+                (m.x, m.y) = {
+                    let ui = lock(&self.windows);
+                    crate::mouse::view_point(&ui, ctx.tid, ui.mouse.x, ui.mouse.y)
+                };
                 if hwnd == 0 {
                     self.ensure_queue(ctx.tid);
                     lock(&self.windows).queues.post(ctx.tid, m, now)?;
@@ -1658,7 +1877,11 @@ impl<H: Host> Runtime<H> {
                     return Err(Error::Win(SYNC_ONLY));
                 }
                 let now = self.now_ms();
-                let m = Message { message, wparam: a[2], lparam: a[3], time: now as u32, ..Message::default() };
+                let mut m = Message { message, wparam: a[2], lparam: a[3], time: now as u32, ..Message::default() };
+                (m.x, m.y) = {
+                    let ui = lock(&self.windows);
+                    crate::mouse::view_point(&ui, ctx.tid, ui.mouse.x, ui.mouse.y)
+                };
                 // A thread with no queue (run r1, send-post-thread-noqueue)
                 // and an unknown one: ERROR_INVALID_THREAD_ID.
                 lock(&self.windows).queues.post(tid, m, now).map_err(|e| if e == 1400 { INVALID_THREAD } else { e })?;
@@ -1723,6 +1946,8 @@ impl<H: Host> Runtime<H> {
             op::RECEIVED => {
                 let now = self.now_ms();
                 lock(&self.windows).queues.received(ctx.tid, a[0], a[1], now);
+                // A low-level hook call answered: its input goes on (D442).
+                self.release_held();
                 Ok(0)
             }
             op::REPLY => {
@@ -1773,6 +1998,8 @@ impl<H: Host> Runtime<H> {
                 Ok(match a[0] {
                     0 => u64::from(q.last.time),
                     1 => u64::from((q.last.x as u32 & 0xffff) | ((q.last.y as u32 & 0xffff) << 16)),
+                    // GetMessageExtraInfo (M9 Task 28, D429).
+                    2 => q.last.extra,
                     _ => 0,
                 })
             }
@@ -1844,7 +2071,14 @@ impl<H: Host> Runtime<H> {
                         w.unicode = unicode;
                         return Ok(ui.windows.proc_value(old, old_unicode, want_unicode, false));
                     }
-                    Ok(ui.windows.set_long(a[0], ctx, index, a[3], width)?)
+                    // WS_EX_LAYERED set or cleared (D443).
+                    let was_hidden = ui.windows.get(a[0]).is_ok_and(|w| w.layered_hidden());
+                    let old = ui.windows.set_long(a[0], ctx, index, a[3], width)?;
+                    if index == -20 {
+                        drop(ui);
+                        self.layered_style_changed(a[0], old as u32, was_hidden);
+                    }
+                    Ok(old)
                 } else if operation == op::LONG {
                     if index == -4 {
                         let w = ui.windows.get(a[0])?;
@@ -2078,19 +2312,32 @@ impl<H: Host> Runtime<H> {
         match (was_child, to_desktop) {
             (false, true) => return Ok(DESKTOP_HWND),
             (true, true) => {
-                let (rect, title, visible) = {
+                let (rect, title, visible, transparent) = {
                     let mut ui = lock(&self.windows);
                     let r = ui.windows.screen_rect(hwnd)?;
                     ui.windows.unlink_child(hwnd)?;
                     // A top-level window clips its siblings (run r3
                     // own-setparent-to-desktop-style 0x44000000).
-                    ui.windows.get_mut(hwnd)?.style |= nt_layer::windows::WS_CLIPSIBLINGS;
-                    let w = ui.windows.get(hwnd)?;
-                    (r, String::from_utf16_lossy(&w.text), w.visible)
+                    let w = ui.windows.get_mut(hwnd)?;
+                    w.style |= nt_layer::windows::WS_CLIPSIBLINGS;
+                    // A new SDL window: a layered one gets an alpha channel (D443).
+                    w.native = nt_layer::windows::NativeShape {
+                        transparent: w.ex_style & nt_layer::windows::WS_EX_LAYERED != 0,
+                        ..Default::default()
+                    };
+                    (r, String::from_utf16_lossy(&w.text), w.visible, w.native.transparent)
                 };
                 let (lw, lh, cw, ch, high_density) = self.begin_geometry(hwnd, rect);
                 self.attach_frame(hwnd, cw.min(16384), ch.min(16384));
-                self.native_window(Video::Create { id: hwnd, title, width: lw, height: lh, high_density })?;
+                self.native_window(Video::Create {
+                    id: hwnd,
+                    title,
+                    width: lw,
+                    height: lh,
+                    high_density,
+                    transparent,
+                })?;
+                self.sync_native_shape(hwnd);
                 if visible {
                     self.native_window(Video::Show { id: hwnd, visible: true, activate: false })?;
                 }
@@ -2130,6 +2377,8 @@ impl<H: Host> Runtime<H> {
             Err(Error::Win(e)) => (if r.operation == op::GET { u64::MAX } else { 0 }, e),
             Err(Error::Terminal(g)) => return g,
         };
+        // A foreground DirectInput device follows the foreground (D463).
+        self.dinput_after_window_call();
         let mut b = [0; 16];
         b[..8].copy_from_slice(&value.to_le_bytes());
         b[8..12].copy_from_slice(&error.to_le_bytes());
@@ -2487,6 +2736,205 @@ mod key_tests {
         // An evdev code without a scan code: logged once.
         assert_eq!(post_events(&mut ui, &frames, vec![key(240, true)], 11).len(), 1);
         assert!(post_events(&mut ui, &frames, vec![key(240, true)], 11).is_empty());
+    }
+
+    /// WH_KEYBOARD_LL (D442): a key waits for the installing thread's hook
+    /// call, events behind it keep their place, a nonzero answer drops the
+    /// key, and its asynchronous state stays untouched until it passes.
+    #[test]
+    fn low_level_keyboard_hooks_hold_keys_until_they_answer() {
+        use nt_layer::hooks::wh;
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        let hooker = 3;
+        ui.queues.create(ctx.tid, engine.ready_source());
+        ui.queues.create(hooker, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "k".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x10CF_0000, 0, 0, 40, 30).unwrap();
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.phase = Phase::Live;
+            w.visible = true;
+        }
+        let Desktop { windows, input, .. } = &mut ui;
+        let (_, p) = input.set_foreground(windows, hwnd, true).unwrap();
+        while input.next(p).is_some() {}
+        let (_, p) = input.set_focus(windows, ctx.tid, hwnd).unwrap();
+        while input.next(p).is_some() {}
+        let frames: FrameMap = Default::default();
+        let key = |raw: u16, down: bool| WindowEvent::Key {
+            id: hwnd,
+            raw,
+            scancode: 0,
+            key: 0,
+            mods: 0,
+            down,
+            repeat: false,
+            reset: false,
+        };
+        ui.hooks.install(wh::KEYBOARD_LL, 0x5000, 0, hooker, 0, false).unwrap();
+        // A, then a close request behind it.
+        let errors = post_events(&mut ui, &frames, vec![key(30, true), WindowEvent::Close(hwnd)], 20);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!ui.input.async_keys.down(0x41), "the hook runs before the asynchronous state");
+        assert_eq!(ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 20, &(), &|_| true), Next::Empty);
+        // The hook call waits on the installing thread: its KBDLLHOOKSTRUCT.
+        let Next::Sent(id, e) = ui.queues.next(hooker, Filter::default(), true, u32::MAX, 20, &(), &|_| true) else {
+            panic!("no hook call")
+        };
+        assert_eq!((e.hwnd, e.message), (0, private::HOOK_LL));
+        let l = ui.hooks.low_level_event(e.wparam).unwrap();
+        assert_eq!((l.id, l.message, l.len), (wh::KEYBOARD_LL, 0x100, 24));
+        assert_eq!(&l.data[..16], &[0x41, 0, 0, 0, 0x1E, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0]);
+        // It passes: the key and the WM_CLOSE behind it (a posted message
+        // is retrieved before input, run r1 of Task 27's `si-order`).
+        ui.queues.received(hooker, id, 0, 21);
+        assert!(release_held(&mut ui, 21).is_empty());
+        assert!(ui.input.async_keys.down(0x41));
+        let Next::Message(m) = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 21, &(), &|_| true) else {
+            panic!("WM_CLOSE")
+        };
+        assert_eq!(m.message, WM_CLOSE);
+        let Next::Input(m) = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 21, &(), &|_| true) else {
+            panic!("the key")
+        };
+        assert_eq!((m.message, m.wparam), (0x100, 0x41));
+        // Blocked: the key-up never reaches the queue.
+        post_events(&mut ui, &frames, vec![key(30, false)], 22);
+        let Next::Sent(id, _) = ui.queues.next(hooker, Filter::default(), true, u32::MAX, 22, &(), &|_| true) else {
+            panic!("no hook call")
+        };
+        ui.queues.received(hooker, id, 1, 22);
+        assert!(release_held(&mut ui, 22).is_empty());
+        assert_eq!(ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 22, &(), &|_| true), Next::Empty);
+        assert!(ui.input.async_keys.down(0x41), "a blocked key changes nothing");
+        // A hook that does not answer in time is removed; the input goes on.
+        post_events(&mut ui, &frames, vec![key(48, true)], 30);
+        let lines = release_held(&mut ui, 30 + nt_layer::hooks::LOW_LEVEL_TIMEOUT);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(!ui.hooks.any(wh::KEYBOARD_LL));
+        let Next::Input(m) = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 30, &(), &|_| true) else {
+            panic!("the key")
+        };
+        assert_eq!(m.wparam, 0x42);
+    }
+
+    /// Raw keyboard input (D431): WM_INPUT before each key message (r2
+    /// `t-raw-key-a`), the right Ctrl's E0 flag (r1 `t-raw-key-rctrl`),
+    /// Pause's E1, and RIDEV_NOLEGACY leaving the key messages out while
+    /// the key state follows (r2 `t-raw-key-nolegacy`).
+    #[test]
+    fn raw_keys_come_before_their_key_messages() {
+        use nt_layer::rawinput::{Data, KEYBOARD_DEVICE, RIDEV_NOLEGACY, WM_INPUT};
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "r".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x10CF_0000, 0, 0, 40, 30).unwrap();
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.phase = Phase::Live;
+            w.visible = true;
+        }
+        let Desktop { windows, input, .. } = &mut ui;
+        let (_, p) = input.set_foreground(windows, hwnd, true).unwrap();
+        while input.next(p).is_some() {}
+        let (_, p) = input.set_focus(windows, ctx.tid, hwnd).unwrap();
+        while input.next(p).is_some() {}
+        let frames: FrameMap = Default::default();
+        let key = |raw: u16, down: bool| WindowEvent::Key {
+            id: hwnd,
+            raw,
+            scancode: 0,
+            key: 0,
+            mods: 0,
+            down,
+            repeat: false,
+            reset: false,
+        };
+        let reg = |ui: &mut Desktop, flags: u32| {
+            let Desktop { raw, windows, .. } = ui;
+            raw.register(&[(1, 6, flags, 0)], &|h| windows.get(h).ok().map(|w| w.owner.tid)).unwrap();
+        };
+        let drain = |ui: &mut Desktop| {
+            let mut out = Vec::new();
+            while let Next::Input(m) = ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 20, &(), &|_| true) {
+                if m.message == WM_INPUT {
+                    let r = ui.queues.raw.read(ctx.tid, m.lparam).unwrap();
+                    assert_eq!((r.device, m.hwnd), (KEYBOARD_DEVICE, hwnd));
+                    let Data::Keyboard { make, flags, vk, message } = r.data else { panic!("a key record") };
+                    out.push((WM_INPUT, u64::from(make), u64::from(flags), u64::from(vk), message));
+                } else {
+                    out.push((m.message, m.wparam, 0, 0, 0));
+                }
+            }
+            out
+        };
+        reg(&mut ui, 0);
+        // A (evdev 30), the right Ctrl (97), Pause (119).
+        let events = [(30, true), (30, false), (97, true), (97, false), (119, true), (119, false)];
+        post_events(&mut ui, &frames, events.iter().map(|&(k, d)| key(k, d)).collect(), 20);
+        assert_eq!(
+            drain(&mut ui),
+            [
+                (WM_INPUT, 0x1E, 0, 0x41, 0x100),
+                (0x100, 0x41, 0, 0, 0),
+                (WM_INPUT, 0x1E, 1, 0x41, 0x101),
+                (0x101, 0x41, 0, 0, 0),
+                (WM_INPUT, 0x1D, 2, 0x11, 0x100),
+                (0x100, 0x11, 0, 0, 0),
+                (WM_INPUT, 0x1D, 3, 0x11, 0x101),
+                (0x101, 0x11, 0, 0, 0),
+                (WM_INPUT, 0x1D, 4, 0x13, 0x100),
+                (0x100, 0x13, 0, 0, 0),
+                (WM_INPUT, 0x1D, 5, 0x13, 0x101),
+                (0x101, 0x13, 0, 0, 0),
+            ]
+        );
+        // RIDEV_NOLEGACY: B (evdev 48) as raw input only; GetKeyState follows.
+        reg(&mut ui, RIDEV_NOLEGACY);
+        post_events(&mut ui, &frames, vec![key(48, true)], 20);
+        assert_eq!(drain(&mut ui), [(WM_INPUT, 0x30, 0, 0x42, 0x100)]);
+        assert_eq!(ui.input.state(ctx.tid).keys.0[0x42] & 0x80, 0x80);
+        post_events(&mut ui, &frames, vec![key(48, false)], 20);
+        assert_eq!(drain(&mut ui), [(WM_INPUT, 0x30, 1, 0x42, 0x101)]);
+        assert_eq!(ui.input.state(ctx.tid).keys.0[0x42] & 0x80, 0);
     }
 }
 

@@ -1,0 +1,7 @@
+; Exports of our dwmapi.dll (D437): the functions Notepad++ 8.9.9 and
+; SumatraPDF 3.6.1 import, with desktop composition always on.
+LIBRARY dwmapi.dll
+EXPORTS
+DwmExtendFrameIntoClientArea
+DwmGetColorizationColor
+DwmSetWindowAttribute

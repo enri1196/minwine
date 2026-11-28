@@ -1,0 +1,76 @@
+{
+  "schema": "minwine-m9-results/1",
+  "profile": "audio-loopback",
+  "capabilities": [
+    "owned-audio-sink",
+    "pipewire"
+  ],
+  "availability": "available",
+  "availability_detail": "an owned PipeWire instance started by the profile, outside the user's session (D470)",
+  "verdict": "pass",
+  "counts": {
+    "pass": 5,
+    "fail": 0,
+    "timeout": 0,
+    "error": 0,
+    "skip-feature-absent": 0,
+    "not-run": 0
+  },
+  "results": [
+    {
+      "case": "host:analyser-smoke",
+      "status": "pass",
+      "execution": "local",
+      "release_required": true,
+      "details": [],
+      "audio_checks": [
+        "sink: left 1000 Hz: ok",
+        "sink: right 1500 Hz: ok",
+        "swapped: fails as a swap on both channels: ok",
+        "mic: left 1000 Hz: ok",
+        "mic: right 1500 Hz: ok"
+      ]
+    },
+    {
+      "case": "host:pipewire-instance",
+      "status": "pass",
+      "execution": "local",
+      "release_required": true,
+      "details": [],
+      "leftover_processes": 0
+    },
+    {
+      "case": "host:platform/sdl_audio",
+      "status": "pass",
+      "execution": "local",
+      "release_required": true,
+      "details": [],
+      "exit": "0"
+    },
+    {
+      "case": "host:sys/sdl_audio",
+      "status": "pass",
+      "execution": "local",
+      "release_required": true,
+      "details": [],
+      "exit": "0"
+    },
+    {
+      "case": "m9_audio_service",
+      "status": "pass",
+      "execution": "local",
+      "release_required": true,
+      "details": [],
+      "exit": "0",
+      "exe_sha256": "e2dfa96d03ba49faa930cabf2db4d917c3487adc1ed1075d730b3c497480f8a6",
+      "stdout_sha256": "d6003c60e6c2199a8d58e8444d3390cdf7b5b67acb37e91b18af7ee3f4bdc312",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "leftover_processes": 0,
+      "capture": "target/m9/task-31/loopback/cases/m9_audio_service/capture.f32",
+      "audio_checks": [
+        "left 880 Hz: ok",
+        "right 1320 Hz: ok"
+      ]
+    }
+  ]
+}

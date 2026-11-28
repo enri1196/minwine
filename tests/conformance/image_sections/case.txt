@@ -1,0 +1,15 @@
+# Image sections (D445), self-checking (tests/guest-progs/image_sections.c):
+# CreateFileMapping(SEC_IMAGE) of a DLL llvm-mingw built (k32_dyndll.dll)
+# and of x64, x86 and stripped images the program writes; the view's layout
+# against the file's section table, VirtualQuery's MEM_IMAGE and
+# per-section protections, copy-on-write, placement and
+# STATUS_IMAGE_NOT_AT_BASE, an x86 image with
+# STATUS_IMAGE_MACHINE_TYPE_MISMATCH read through dbghelp's ImageNtHeader,
+# SEC_IMAGE_NO_EXECUTE, NtQuerySection, the creation errors, the write-open
+# and delete refusals while a section or view lives, and LoadLibraryExW's
+# LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR rules. Placement at the preferred base is
+# minwine's (Windows uses the ASLR base), so no goldens; no native run yet.
+exe = image_sections.exe
+files = k32_dyndll.dll
+since = M9
+oracle = no

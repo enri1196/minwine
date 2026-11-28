@@ -101,6 +101,10 @@ const AS_DATAFILE: u32 = 0x2;
 const AS_IMAGE_RESOURCE: u32 = 0x20;
 const AS_DATAFILE_EXCLUSIVE: u32 = 0x40;
 const SEARCH_FLAGS: u32 = 0x100 | 0x200 | 0x400 | 0x800 | 0x1000;
+/// `LOAD_WITH_ALTERED_SEARCH_PATH`.
+const ALTERED_SEARCH_PATH: u32 = 0x8;
+/// `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR`.
+const SEARCH_DLL_LOAD_DIR: u32 = 0x100;
 
 /// `SetDefaultDllDirectories`'s flags (0: the standard order).
 static DEFAULT_DIRS: AtomicU32 = AtomicU32::new(0);
@@ -186,6 +190,16 @@ pub extern "system" fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64 {
     // Data-file and resource loads need resources (M6): fail closed.
     if flags & (AS_DATAFILE | AS_IMAGE_RESOURCE | AS_DATAFILE_EXCLUSIVE) != 0 {
         base::set_error(err::NOT_SUPPORTED);
+        return 0;
+    }
+    // LOAD_WITH_ALTERED_SEARCH_PATH "cannot be combined with any
+    // LOAD_LIBRARY_SEARCH flag"; with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR "the
+    // lpFileName parameter must specify a fully qualified path" (D445): a
+    // UNC, drive-absolute or device path.
+    if flags & ALTERED_SEARCH_PATH != 0 && flags & SEARCH_FLAGS != 0
+        || flags & SEARCH_DLL_LOAD_DIR != 0 && !matches!(imports::RtlDetermineDosPathNameType_U(name), 1 | 2 | 6)
+    {
+        base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
     let n = ptr::wcslen(name);

@@ -1,4 +1,4 @@
-//! Functions imported from our ntdll.dll, kernelbase.dll and combase.dll, through the import libraries
+//! Functions imported from our ntdll.dll, kernelbase.dll, combase.dll and user32.dll, through the import libraries
 //! guest-build generates from their `exports.def`.
 //!
 //! Each import gets a safe wrapper of the same name: the arguments are
@@ -55,10 +55,23 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetLastError() -> u32;
     fn SetLastError(e: u32) -> ();
     fn WideCharToMultiByte(cp: u32, flags: u32, src: u64, len: i32, dst: u64, cap: i32, default: u64, used: u64) -> i32;
+    fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i32, dst: u64, cap: i32) -> i32;
+    fn GlobalLock(mem: u64) -> u64;
+    fn GlobalUnlock(mem: u64) -> u32;
+    fn GlobalSize(mem: u64) -> u64;
+    fn GlobalFree(mem: u64) -> u64;
+    fn LocalAlloc(flags: u32, size: u64) -> u64;
+    fn LocalFree(mem: u64) -> u64;
 }
 
 imports! { "minwine_combase", raw_combase;
     fn CoTaskMemAlloc(size: u64) -> u64;
     fn CoTaskMemFree(p: u64) -> ();
     fn CoGetApartmentType(ty: u64, qualifier: u64) -> u32;
+}
+
+imports! { "minwine_user32", raw_user32;
+    fn IsWindow(hwnd: u64) -> u32;
+    fn GetWindowLongPtrW(hwnd: u64, index: i32) -> u64;
+    fn SetWindowLongPtrW(hwnd: u64, index: i32, value: u64) -> u64;
 }

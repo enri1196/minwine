@@ -16,6 +16,7 @@ use gdi::objects::{Frames, err};
 use gdi::rect::Rect;
 use gdi::region::Region;
 use guest_mem::GuestMemoryExt;
+use nt_layer::windows::Clip;
 use nt_types::window as op;
 use platform::video::{Frame, SharedFrame};
 use std::collections::HashMap;
@@ -37,10 +38,29 @@ pub(crate) const RDW_NOFRAME: u32 = 0x800;
 pub(crate) const RDW_NOCHILDREN: u32 = 0x40;
 pub(crate) const RDW_ALLCHILDREN: u32 = 0x80;
 
+/// GetDCEx's flags (Learn, GetDCEx; DCX_EXCLUDEUPDATE, DCX_INTERSECTUPDATE
+/// and DCX_VALIDATE from the SDK's winuser.h, documented as reserved).
+const DCX_WINDOW: u32 = 0x1;
+const DCX_CACHE: u32 = 0x2;
+const DCX_NORESETATTRS: u32 = 0x4;
+const DCX_CLIPCHILDREN: u32 = 0x8;
+const DCX_CLIPSIBLINGS: u32 = 0x10;
+const DCX_PARENTCLIP: u32 = 0x20;
+const DCX_EXCLUDERGN: u32 = 0x40;
+const DCX_INTERSECTRGN: u32 = 0x80;
+const DCX_EXCLUDEUPDATE: u32 = 0x100;
+const DCX_INTERSECTUPDATE: u32 = 0x200;
+const DCX_LOCKWINDOWUPDATE: u32 = 0x400;
+const DCX_VALIDATE: u32 = 0x20_0000;
+/// The class styles a window's DCs follow.
+const CS_OWNDC: u32 = 0x20;
+const CS_CLASSDC: u32 = 0x40;
+const CS_PARENTDC: u32 = 0x80;
+const WS_CLIPCHILDREN: u32 = nt_layer::windows::WS_CLIPCHILDREN;
+
 /// The window frames GDI draws into (see [`Frames`]).
 pub(crate) struct RtFrames<'a> {
     pub frames: &'a Mutex<HashMap<u64, SharedFrame>>,
-    pub client: Option<&'a platform::service::Client>,
 }
 
 impl Frames for RtFrames<'_> {
@@ -52,14 +72,11 @@ impl Frames for RtFrames<'_> {
             let mut s = Surface { layout, pixel: &Pixel::Rgb32, bits: &mut g.pixels };
             f(&mut s)
         };
+        // Marked only: a finished redraw presents it (D426).
         if let Ok(c) = &r
             && !c.is_empty()
         {
             g.mark([c.left, c.top, c.right, c.bottom]);
-            drop(g);
-            if let Some(cl) = self.client {
-                cl.present(hwnd);
-            }
         }
         Some(r)
     }
@@ -75,7 +92,18 @@ impl<H: Host> Runtime<H> {
     }
 
     pub(crate) fn rt_frames(&self) -> RtFrames<'_> {
-        RtFrames { frames: &self.frames, client: self.platform.get() }
+        RtFrames { frames: &self.frames }
+    }
+
+    /// A thread finished a redraw (it retrieves messages, or ends a paint):
+    /// every dirty frame of the process is presented (D426).
+    pub(crate) fn present_dirty(&self) {
+        let Some(c) = self.platform.get() else { return };
+        let dirty: Vec<u64> =
+            lock(&self.frames).iter().filter(|(_, f)| lock(f).dirty.is_some()).map(|(h, _)| *h).collect();
+        for h in dirty {
+            c.present(h);
+        }
     }
 
     fn read_rect(&self, at: u64) -> std::result::Result<Rect, u32> {
@@ -101,29 +129,138 @@ impl<H: Host> Runtime<H> {
     /// sees its native rectangle (the menu bar and the client), the rest
     /// of its frame being the compositor's.
     fn dc_place(&self, hwnd: u64, whole: bool) -> Option<(u64, (i32, i32), Option<Region>)> {
+        let clip = {
+            let ui = lock(&self.windows);
+            let w = ui.windows.get(hwnd).ok()?;
+            let mut c = Clip::of_style(w.style, whole);
+            // A top-level window's window DC draws over its children (D366).
+            c.children &= !(whole && w.parent == 0);
+            c
+        };
+        self.dc_place_ex(hwnd, clip, false)
+    }
+
+    /// [`Self::dc_place`] under GetDCEx's clipping choices (M9 Task 46,
+    /// D443); `unlocked` is DCX_LOCKWINDOWUPDATE, which draws although
+    /// LockWindowUpdate holds the window.
+    fn dc_place_ex(&self, hwnd: u64, clip: Clip, unlocked: bool) -> Option<(u64, (i32, i32), Option<Region>)> {
         let mut ui = lock(&self.windows);
         // LockWindowUpdate (D401): the locked window's DCs and its
         // descendants' draw nothing, and the unlock repaints it.
         let locked = ui.windows.locked;
-        if locked != 0 && (locked == hwnd || ui.windows.is_child(locked, hwnd)) && ui.windows.get(locked).is_ok() {
+        if !unlocked
+            && locked != 0
+            && (locked == hwnd || ui.windows.is_child(locked, hwnd))
+            && ui.windows.get(locked).is_ok()
+        {
             ui.windows.lock_drawn = true;
-            let p = ui.windows.dc_place(hwnd).ok()?;
+            let p = ui.windows.place_ex(hwnd, clip).ok()?;
             return Some((p.root, p.origin, Some(Region::default())));
         }
-        let p = ui.windows.dc_place(hwnd).ok()?;
         let w = ui.windows.get(hwnd).ok()?;
-        if whole && w.parent == 0 {
-            let (_, r) = ui.windows.rect_in_root(hwnd).ok()?;
+        if clip.window && w.parent == 0 {
+            // A top-level window's window DC sees its native rectangle.
+            let p = ui.windows.place_ex(hwnd, clip).ok()?;
             let n = w.geo.native_rect();
             let native = Rect::new(n.left, n.top, n.right, n.bottom);
-            return Some((p.root, (r.left, r.top), Some(Region::from_rect(native))));
+            let vis = p.vis.map_or_else(|| Region::from_rect(native), |v| v.intersect_rect(native));
+            return Some((p.root, p.origin, Some(vis)));
         }
-        if whole && w.parent != 0 {
-            // The whole window rectangle, its frame included (D395).
-            let wp = ui.windows.window_dc_place(hwnd).ok()?;
-            return Some((wp.root, wp.origin, wp.vis));
+        if clip == Clip::of_style(w.style, false) {
+            let p = ui.windows.dc_place(hwnd).ok()?;
+            return Some((p.root, p.origin, p.vis));
         }
+        let p = ui.windows.place_ex(hwnd, clip).ok()?;
         Some((p.root, p.origin, p.vis))
+    }
+
+    /// GetDCEx (M9 Task 46, D443), and GetDC and GetWindowDC through it
+    /// (`use_style`: the clipping comes from the window's styles and its
+    /// class's CS_PARENTDC, Learn's "Window Classes" and GetDC).
+    fn get_dc_ex(&self, hwnd: u64, flags: u32, hrgn: u64, use_style: bool, tid: u32) -> R {
+        let window = flags & DCX_WINDOW != 0;
+        // The region is the system's once GetDCEx succeeds (Learn: "will
+        // automatically delete it when it is no longer needed").
+        let owned = if flags & (DCX_INTERSECTRGN | DCX_EXCLUDERGN) != 0 { hrgn } else { 0 };
+        if hwnd == 0 {
+            let h = lock(&self.gdi).window_dc(0, None, false, tid)?;
+            if owned != 0 && lock(&self.gdi).region(owned).is_some() {
+                let _ = lock(&self.gdi).delete_object(owned);
+            }
+            return Ok(h);
+        }
+        let (own, clip, client_off, origin_screen, update) = {
+            let ui = lock(&self.windows);
+            let w = ui.windows.get(hwnd)?;
+            let class_style = ui.windows.class(w.class)?.style;
+            let parent_clips = w.parent != 0 && ui.windows.get(w.parent).is_ok_and(|p| p.style & WS_CLIPCHILDREN != 0);
+            let clip = if use_style {
+                let mut c = Clip::of_style(w.style, window);
+                // A top-level window's window DC draws over its children (D366).
+                c.children &= !(window && w.parent == 0);
+                // CS_PARENTDC: a child's client DC is the parent's area,
+                // unless the parent clips its children (Learn, "Window
+                // Classes"; the WS_CLIPCHILDREN exception is memory).
+                c.parent = !window && class_style & CS_PARENTDC != 0 && w.parent != 0 && !parent_clips;
+                c
+            } else {
+                Clip {
+                    window,
+                    children: flags & DCX_CLIPCHILDREN != 0,
+                    siblings: flags & DCX_CLIPSIBLINGS != 0,
+                    parent: flags & DCX_PARENTCLIP != 0,
+                }
+            };
+            let own = class_style & (CS_OWNDC | CS_CLASSDC) != 0 && flags & DCX_CACHE == 0;
+            let sr = ui.windows.screen_rect(hwnd)?;
+            let c = w.geo.client;
+            let origin_screen = if window { (sr.left, sr.top) } else { (sr.left + c.left, sr.top + c.top) };
+            let client_off = if window { (c.left, c.top) } else { (0, 0) };
+            (own, clip, client_off, origin_screen, w.update.clone())
+        };
+        let place = self.dc_place_ex(hwnd, clip, flags & DCX_LOCKWINDOWUPDATE != 0);
+        let mut g = lock(&self.gdi);
+        // What the flags take from the visible region, in DC coordinates.
+        let all =
+            Rect::new(gdi::region::MIN_COORD, gdi::region::MIN_COORD, gdi::region::MAX_COORD, gdi::region::MAX_COORD);
+        let mut extra: Option<Region> = None;
+        let mut narrow = |r: Region, exclude: bool| {
+            let base = extra.take().unwrap_or_else(|| Region::from_rect(all));
+            extra = Some(if exclude { base.subtract(&r) } else { base.intersect(&r) });
+        };
+        if flags & (DCX_INTERSECTUPDATE | DCX_EXCLUDEUPDATE) != 0 {
+            // The update region is in client coordinates.
+            let u = update.offset(client_off.0, client_off.1);
+            narrow(u, flags & DCX_INTERSECTUPDATE == 0);
+        }
+        if flags & (DCX_INTERSECTRGN | DCX_EXCLUDERGN) != 0 {
+            // hrgnClip is in screen coordinates (Learn, WM_NCPAINT's
+            // example passes its screen region). A NULL or non-region
+            // handle intersects to nothing and excludes nothing (memory).
+            let r = g.region(hrgn).cloned().unwrap_or_default().offset(-origin_screen.0, -origin_screen.1);
+            narrow(r, flags & DCX_INTERSECTRGN == 0);
+        }
+        let h = match g.own_dc(hwnd).filter(|_| own) {
+            Some(h) => h,
+            None => g.window_dc(hwnd, None, own, tid)?,
+        };
+        if let Some((root, o, v)) = place {
+            let v = match (v, extra) {
+                (v, None) => v,
+                (None, Some(e)) => Some(e),
+                (Some(v), Some(e)) => Some(v.intersect(&e)),
+            };
+            g.set_place(h, root, o, v);
+        }
+        let owned = if g.region(owned).is_some() { owned } else { 0 };
+        g.set_dc_extras(h, flags & DCX_NORESETATTRS != 0, owned);
+        drop(g);
+        // DCX_VALIDATE with DCX_INTERSECTUPDATE validates the update region
+        // (memory: BeginPaint's own use).
+        if flags & DCX_VALIDATE != 0 && flags & DCX_INTERSECTUPDATE != 0 {
+            let _ = self.redraw_one(hwnd, None, RDW_VALIDATE | RDW_NOCHILDREN);
+        }
+        Ok(h)
     }
 
     pub(crate) fn attach_frame(&self, hwnd: u64, width: i32, height: i32) {
@@ -145,7 +282,7 @@ impl<H: Host> Runtime<H> {
 
     /// Apply RDW_* `flags` to one window, `area` in client coordinates.
     pub(crate) fn redraw_one(&self, hwnd: u64, area: Option<&Region>, flags: u32) -> std::result::Result<(), u32> {
-        let now = self.time().interrupt_time() / 10_000;
+        let now = self.now_ms();
         let mut ui = lock(&self.windows);
         let w = ui.windows.get_mut(hwnd)?;
         let tid = w.owner.tid;
@@ -203,26 +340,7 @@ impl<H: Host> Runtime<H> {
                 self.mem.write(a[1], &Rect::sized(w, h).to_bytes()).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             })(),
-            op::GET_DC => (|| {
-                if a[0] == 0 {
-                    return lock(&self.gdi).window_dc(0, None, false, tid);
-                }
-                let own = {
-                    let ui = lock(&self.windows);
-                    let w = ui.windows.get(a[0])?;
-                    ui.windows.class(w.class)?.style & 0x60 != 0
-                };
-                let place = self.dc_place(a[0], a[1] != 0);
-                let mut g = lock(&self.gdi);
-                let h = match g.own_dc(a[0]).filter(|_| own) {
-                    Some(h) => h,
-                    None => g.window_dc(a[0], None, own, tid)?,
-                };
-                if let Some((root, o, v)) = place {
-                    g.set_place(h, root, o, v);
-                }
-                Ok(h)
-            })(),
+            op::GET_DC => self.get_dc_ex(a[0], a[1] as u32, a[2], a[3] != 0, tid),
             op::RELEASE_DC => lock(&self.gdi).release_dc(a[1], tid).map(|()| 1),
             op::BEGIN_PAINT => (|| {
                 let (update, erase, frame, unerased, own) = {
@@ -260,6 +378,7 @@ impl<H: Host> Runtime<H> {
                 Ok(hdc)
             })(),
             op::END_PAINT => (|| {
+                self.present_dirty();
                 let hdc = self.mem.read_u64(a[1]).map_err(|_| BAD_POINTER)?;
                 let mut g = lock(&self.gdi);
                 if let Some(d) = g.dc(hdc)
@@ -276,7 +395,8 @@ impl<H: Host> Runtime<H> {
                     return Err(INVALID_FLAGS);
                 }
                 let area = if hrgn != 0 {
-                    lock(&self.gdi).region(hrgn).cloned()
+                    // A handle that is no region (M9 Task 46, D443; memory).
+                    Some(lock(&self.gdi).region(hrgn).cloned().ok_or(err::INVALID_HANDLE)?)
                 } else if rect != 0 {
                     Some(Region::from_rect(self.read_rect(rect)?.normalized()))
                 } else {
@@ -389,7 +509,7 @@ impl<H: Host> Runtime<H> {
                 };
                 let parsed = Info::read(mem, a[1]).and_then(|info| {
                     let pal = if a[0] != 0 { g.dc_palette(a[0]) } else { None };
-                    dib::section(&info, a[2] as u32, pal)
+                    dib::section(&info, a[2] as u32, pal.as_deref())
                 });
                 let section = match parsed {
                     Ok(s) => s,
@@ -468,6 +588,7 @@ impl<H: Host> Runtime<H> {
                     .map(u64::from)
             })(),
             op::GDI_TEXT => self.text_op(a),
+            op::GDI_DC => self.gdi_dc_op(a),
             op::GDI_GET_DIBITS => {
                 lock(&self.gdi).get_dibits(mem, a[0], a[1], a[2] as u32, a[3] as u32, a[4], a[5]).map(u64::from)
             }

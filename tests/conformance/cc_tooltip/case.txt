@@ -1,0 +1,15 @@
+# comctl32's tooltips_class32: its popup styles, tools (adding, text,
+# information, enumeration, hit testing, rectangles, deleting), Learn's
+# delays, the width, colours and margins, TTM_ADJUSTRECT, TTM_GETBUBBLESIZE,
+# a tracking tip (TTN_SHOW, its place, the current tool, TTN_POP) and the
+# tip's colour (D440), self-checking (tests/guest-progs/cc_controls.c in its
+# tooltip mode). The control is a child window of a visible window, which
+# the oracle's Wine (run without a display) cannot make, so the case has no
+# goldens. No native run yet: the expected values are Windows' documentation
+# (Learn), never undocumented metrics.
+exe = cc_controls.exe
+arg = tooltip
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

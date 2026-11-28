@@ -102,6 +102,8 @@ pub struct Runtime<H: Host> {
     exit_recorded: AtomicBool,
     pub(crate) modules: Mutex<Modules>,
     time: TimeBase,
+    /// GetTickCount's clock for messages and window timers (D427).
+    ticks: crate::clock::TickMs,
     caller: Mutex<Arc<dyn GuestCaller>>,
     /// The PEB, once built: passed as `lpReserved` for static loads.
     pub(crate) peb: Mutex<u64>,
@@ -152,6 +154,21 @@ pub struct Runtime<H: Host> {
     /// `xdg-toplevel-icon-v1` as the first icon set found it: 0 not known,
     /// 1 present, 2 absent.
     pub(crate) icon_protocol: std::sync::atomic::AtomicU8,
+    /// XInput's pads (M9 Task 29, D454), under their own lock: never taken
+    /// with `windows`, never held across a platform round trip.
+    pub(crate) gamepads: Arc<Mutex<crate::gamepad::GamepadState>>,
+    /// The platform's gamepad part was asked for at the first XInput call:
+    /// whether it runs.
+    pub(crate) gamepad_start: OnceLock<bool>,
+    /// A foreground DirectInput device is acquired: each window call is
+    /// followed by a focus check (M9 Task 30, D463).
+    pub(crate) dinput_watch: AtomicBool,
+    /// The audio service's process state (M9 Task 31, D469, D475): made
+    /// at the first AUDIO call.
+    pub(crate) audio: OnceLock<Arc<crate::audio::AudioState>>,
+    /// The platform's audio part was asked for at the first call that
+    /// needs it: whether it runs.
+    pub(crate) audio_start: OnceLock<bool>,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -216,6 +233,8 @@ pub(crate) fn deadline(t: i64, system_time: u64) -> Instant {
 
 impl<H: Host> Runtime<H> {
     pub fn new(vm: Arc<Mutex<Vm<H>>>, gw: Arc<dyn NtGateway>, mem: Arc<dyn GuestMemory>, ctx: CallCtx) -> Self {
+        // The NT layer's image sections parse with the loader's PE code (D445).
+        crate::image_section::install();
         Runtime {
             vm,
             gw,
@@ -225,6 +244,7 @@ impl<H: Host> Runtime<H> {
             exit_recorded: AtomicBool::new(false),
             modules: Mutex::new(Modules::new()),
             time: TimeBase::new(),
+            ticks: crate::clock::TickMs::default(),
             caller: Mutex::new(Arc::new(NoGuest)),
             peb: Mutex::new(0),
             me: OnceLock::new(),
@@ -250,6 +270,11 @@ impl<H: Host> Runtime<H> {
             app_sent: std::sync::atomic::AtomicBool::new(false),
             app_logged: std::sync::atomic::AtomicBool::new(false),
             icon_protocol: std::sync::atomic::AtomicU8::new(0),
+            gamepads: Arc::default(),
+            gamepad_start: OnceLock::new(),
+            dinput_watch: AtomicBool::new(false),
+            audio: OnceLock::new(),
+            audio_start: OnceLock::new(),
         }
     }
 
@@ -305,9 +330,24 @@ impl<H: Host> Runtime<H> {
         }
     }
 
+    /// Give the NT layer the fast-sync arena (D421). Without an in-process
+    /// gateway (unit tests) there is nothing to attach it to.
+    pub fn attach_fast_sync(&self, arena: Arc<nt_layer::fastsync::Arena>) -> Result<(), NtStatus> {
+        match &self.in_process {
+            Some(gateway) => gateway.with_nt_layer(|nt| nt.attach_fast_sync(arena)),
+            None => Ok(()),
+        }
+    }
+
     /// Keep the `KUSER_SHARED_DATA` clock running for the process.
     pub fn set_clock(&self, c: Clock) {
+        self.ticks.set(c.page());
         *lock(&self.clock) = Some(c);
+    }
+
+    /// The message clock: GetTickCount's milliseconds (D427).
+    pub(crate) fn ticks(&self) -> crate::clock::TickMs {
+        self.ticks.clone()
     }
 
     /// The calling thread's gateway and identity: its own, or the
@@ -363,6 +403,13 @@ impl<H: Host> Runtime<H> {
     }
 
     fn stop_platform(&self) {
+        // The pads' motors stop before the platform does (D454).
+        self.stop_gamepads();
+        // DirectInput's devices are unacquired (D463).
+        self.end_dinput();
+        // Every audio stream's relay ends and the stream closes before SDL's
+        // audio quits (D469).
+        self.stop_audio();
         if let Some(client) = self.platform.get() {
             client.stop();
         }
@@ -1003,10 +1050,22 @@ impl<H: Host> Runtime<H> {
             Some(Err(s)) => return status(s),
             Some(Ok(g)) => g,
         };
-        let plan = match local::plan_view(v.base, v.zero_bits, v.offset, v.size, grant.size) {
+        // An image view is always the whole image from offset 0; the size
+        // asked is not used (D445).
+        let image = grant.image.as_ref().map(|i| local::ImageViewPlan {
+            pages: i.pages.clone(),
+            preferred_base: i.preferred_base,
+            relocs_stripped: i.relocs_stripped,
+            machine: i.machine,
+        });
+        let size = if image.is_some() { 0 } else { v.size };
+        let plan = match local::plan_view(v.base, v.zero_bits, v.offset, size, grant.size) {
             Ok(p) => p,
             Err(s) => return status(s),
         };
+        if image.is_some() && plan.offset != 0 {
+            return status(NtStatus::INVALID_PARAMETER);
+        }
         if v.commit_size > plan.size {
             return status(NtStatus::INVALID_PARAMETER);
         }
@@ -1026,9 +1085,14 @@ impl<H: Host> Runtime<H> {
         }
         // Held across the VM lock, so no last reference drops under it.
         let keep = grant.backing.clone();
-        let mapped =
-            local::map_view(&mut self.lock_vm(), &plan, grant.protection, H::source(grant.backing), grant.shared);
-        let (base, id) = match mapped {
+        let mapped = match &image {
+            Some(i) => local::map_image_view(&mut self.lock_vm(), &plan, i, H::source(grant.backing)),
+            None => {
+                local::map_view(&mut self.lock_vm(), &plan, grant.protection, H::source(grant.backing), grant.shared)
+                    .map(|(b, id)| (b, id, NtStatus::SUCCESS))
+            }
+        };
+        let (base, id, success) = match mapped {
             Ok(m) => m,
             Err((s, removed)) => {
                 drop(removed);
@@ -1044,7 +1108,7 @@ impl<H: Host> Runtime<H> {
             return status(NtStatus::ACCESS_VIOLATION);
         }
         drop(keep);
-        status(NtStatus::SUCCESS)
+        status(success)
     }
 
     /// End the process with `code`, recorded by the broker as

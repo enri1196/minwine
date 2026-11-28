@@ -1,0 +1,23 @@
+# M9 Task 31 (D466 to D476; the fixture's rules are D471): the SDL audio
+# service through window-bridge operation 114, driven directly as the guest
+# audio DLLs of Tasks 32 to 34 will (tests/guest-progs/m9_audio_service.c).
+# Private bridge, self-checking: no Windows counterpart for operation 114.
+# Inside the profile's own PipeWire instance: discovery and stable endpoint
+# GUIDs, accepted and refused formats, capacity and bounds refusals, a
+# playback stream fed by a guest thread waiting on its event, the clock
+# relations, an underrun, Stop/Reset/Close, and a capture stream whose
+# frames the program checks against the injected tone itself. xtask records
+# the sink's monitor and checks the played tone (left 880 Hz at 0.5, right
+# 1320 Hz at 0.25, 600 ms) and injects left 660 Hz at 0.5, right 990 Hz at
+# 0.25, 500 ms, into `minwine mic feed`.
+exe = m9_audio_service.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 4000
+audio-tone = left 880 0.5 600 0..2000
+audio-tone = right 1320 0.25 600 0..2000
+audio-inject = left 660 0.5 500 2500
+audio-inject = right 990 0.25 500 2500

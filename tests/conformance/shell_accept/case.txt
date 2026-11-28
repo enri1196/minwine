@@ -1,0 +1,9 @@
+# M9 Task 46 (D435): DragAcceptFiles sets and clears WS_EX_ACCEPTFILES
+# (tests/guest-progs/shell_argv_drop.c, mode accept). Wine records the
+# goldens without a display, on a message-only window; minwine has no
+# message-only windows yet (D420), so the program falls back to a hidden
+# top-level one and the case needs a display.
+exe = shell_argv_drop.exe
+arg = accept
+since = M9
+profiles = nested-wayland physical-desktop

@@ -49,6 +49,7 @@ pub mod client;
 pub mod clock;
 pub mod dispatch;
 pub mod identity;
+pub mod image_section;
 pub mod io;
 pub mod launch;
 pub mod local;
@@ -270,6 +271,27 @@ fn live_kuser_shared_data(time: clock::TimeBase, processors: u32) -> Result<cloc
         .map_err(host_err("KUSER_SHARED_DATA"))?;
     page.map_into_guest(nt_types::layout::KUSER_SHARED_DATA).map_err(host_err("KUSER_SHARED_DATA"))?;
     clock::Clock::start(page, time).map_err(host_err("the clock thread"))
+}
+
+/// The environment switch that turns the guest-side fast path for events
+/// and semaphores off (D421): `MINWINE_FAST_SYNC=0` (or `off`). The arena is
+/// mapped either way; off, it has no entries, so every operation takes the
+/// gateway, as before D421.
+pub const FAST_SYNC_VAR: &str = "MINWINE_FAST_SYNC";
+
+/// Map the fast-sync arena over its reserved range and give it to the NT
+/// layer (D421), unless [`FAST_SYNC_VAR`] turns it off.
+fn live_fast_sync(rt: &Arc<Runtime<LinuxHost>>) -> Result<(), RunError> {
+    let arena = nt_layer::fastsync::Arena::new().map_err(host_err("the fast-sync arena"))?;
+    arena.map_into_guest().map_err(host_err("the fast-sync arena"))?;
+    if std::env::var(FAST_SYNC_VAR).is_ok_and(|v| matches!(v.as_str(), "0" | "off")) {
+        return Ok(());
+    }
+    rt.attach_fast_sync(arena.clone())
+        .map_err(|status| RunError::Status { what: "attaching the fast-sync arena".into(), status })?;
+    // Thread alerts through the arena's words (D423).
+    rt.threads.attach_alerts(arena);
+    Ok(())
 }
 
 /// The host's processor count, as the guest sees it (D37).
@@ -497,6 +519,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     let identity = startup.identity;
     rt.with_vm(|vm| process::map_fixed_pages(vm, sys::gate::gate_entry_address()))?;
     rt.set_clock(live_kuser_shared_data(rt.time(), identity.number_of_processors)?);
+    live_fast_sync(rt)?;
     let image_path = &startup.image_path;
     let exe = rt
         .read_file(&format!(r"\??\{image_path}"))
@@ -608,14 +631,23 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     }
 }
 
+mod audio;
 mod clipboard;
 mod cursor;
+mod dinput;
 mod focus;
+mod gamepad;
+mod gdi_dc;
 mod geometry;
+mod hooks;
 mod imm;
 mod keyboard;
 mod menu;
+mod mouse;
 mod paint;
+mod power;
+mod rawinput;
 mod scroll;
+mod shape;
 mod text;
 mod windows;

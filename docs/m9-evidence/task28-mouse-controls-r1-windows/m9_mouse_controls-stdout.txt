@@ -1,0 +1,9 @@
+controls buttons: ok
+controls edits: ok
+FAIL controls ls-drag-below-hold-cursel 7 | want 11
+FAIL controls ls-drag-below-hold-top (12 - shown) 2 | want 6
+controls lists: fail
+controls combo: ok
+controls scrollbars: ok
+controls dragdrop: ok
+m9 mouse raw controls: fail

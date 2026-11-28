@@ -28,3 +28,10 @@ missing_debug_implementations = "warn"
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
 multiple_unsafe_ops_per_block = "deny"
+
+# A real-SDL check of the audio part (M9 Task 31, D467 to D470) on the
+# process's main thread: it runs only with `--ignored`, and only inside an
+# owned PipeWire instance (`MINWINE_AUDIO_LOOPBACK`, D470).
+[[test]]
+name = "sdl_audio"
+harness = false

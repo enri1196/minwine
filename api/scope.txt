@@ -47,9 +47,18 @@ tier mmdevapi.dll                  later
 tier xaudio2_9.dll                 later
 tier xinput1_4.dll                 later
 tier dinput8.dll                   later
+# D459: the legacy dinput.dll (DirectInput 7 and before), added to Task 30 by the user.
+tier dinput.dll                    later
 tier imm32.dll                     later
 tier shcore.dll                    later
 tier comctl32.dll                  later
+# D437: uxtheme and dwmapi, which D224 left untracked; Notepad++ 8.9.9 and
+# SumatraPDF 3.6.1 import 16 and 3 of their functions (Task 46's ledger rows).
+tier uxtheme.dll                   later
+tier dwmapi.dll                    later
+# D445: dbghelp, above the core (D444 tier 3); Notepad++ 8.9.9 imports
+# ImageNtHeader (Task 46's ledger rows).
+tier dbghelp.dll                   later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
@@ -62,6 +71,14 @@ noref msvcp140.dll
 # Nor has combase (M9 Task 21, D318): Windows 10's COM runtime, which ole32
 # forwards to; the ole32 and API set lists cover its functions.
 noref combase.dll
+
+# ------------------------------------------------------- image sections
+# M9 Task 46 (D445): NtQuerySection, which image sections need, and the
+# image-header helpers of dbghelp (forwarders to ntdll's Rtl functions);
+# every other dbghelp export stays later.
+plan ntdll.dll NtQuerySection|ZwQuerySection M9
+plan dbghelp.dll ImageNtHeader|ImageRvaToVa|ImageDirectoryEntryToData M9
+plan dbghelp.dll * later
 
 # ------------------------------------------------------- API set contracts
 # D181: user-approved P1-P11 exact exceptions; phase-1 membership frozen.
@@ -2448,6 +2465,12 @@ plan kernel*.dll IsBadReadPtr|IsBadWritePtr|IsBadCodePtr|IsBadStringPtr*   M4
 # M6: threads and synchronisation
 # Thread-pool I/O needs completion ports (D75).
 plan kernel*.dll *ThreadpoolIo*                                             later
+# D436: SetThreadExecutionState and GetSystemPowerStatus, moved off wontfix
+# on the user's call (2026-11-25): Chocolate Doom's SDL2 imports both,
+# SumatraPDF the first. These rules must come before the wontfix lines
+# below (`SetThreadExecutionState`, `*Power*`); ntdll's power calls stay
+# wontfix.
+plan kernel*.dll SetThreadExecutionState|GetSystemPowerStatus                 M9
 # Moved by D75: contexts to M7, the thread locale and UI languages to M8;
 # fibers, debugging, profiling, CPU sets, group affinity, thread times and
 # information classes, process attribute lists, toolhelp and comm events to
@@ -2594,13 +2617,25 @@ plan user32.dll CallWindowProcA|CallWindowProcW|CreateWindowExA|DefWindowProcA|D
 # M9 Task 24 (D335 to D338): painting and the GDI clear/blit subset.
 plan user32.dll BeginPaint|EndPaint|FillRect|GetClientRect|GetDC|GetUpdateRect|GetUpdateRgn|GetWindowDC|InvalidateRect|RedrawWindow|ReleaseDC|UpdateWindow|ValidateRect M9
 plan gdi32.dll BitBlt|CreateBitmap|CreateCompatibleBitmap|CreateCompatibleDC|CreateDIBSection|CreateRectRgn|CreateSolidBrush|DeleteDC|DeleteObject|GetDIBits|GetDeviceCaps|GetObjectA|GetObjectW|GetStockObject|PatBlt|SelectObject|SetDIBitsToDevice|StretchBlt|StretchDIBits M9
+# M9 Task 46 (D438): the DC state, mapping, clipping, pens, shapes, pixels,
+# blending, palettes and display DC functions the selected targets import
+# (D335 left them out), and SetPolyFillMode for Polygon's WINDING mode.
+plan gdi32.dll CombineRgn|CreateDCW|CreateHatchBrush|CreatePalette|CreatePatternBrush|CreatePen|CreateRectRgnIndirect|CreateRoundRectRgn|DPtoLP|Ellipse|ExcludeClipRect|ExtCreatePen|ExtSelectClipRgn|GdiAlphaBlend|GetClipBox|GetClipRgn|GetDIBColorTable|GetDeviceGammaRamp|GetICMProfileW|GetPixel|GetROP2|IntersectClipRect|LineTo|MoveToEx|OffsetWindowOrgEx|Polygon|Polyline|RealizePalette|RectVisible|Rectangle|RestoreDC|RoundRect|SaveDC|SelectClipRgn|SelectPalette|SetBrushOrgEx|SetDCBrushColor|SetDIBColorTable|SetDIBits|SetDeviceGammaRamp|SetGraphicsMode|SetLayout|SetMapMode|SetPixel|SetPolyFillMode|SetROP2|SetStretchBltMode|SetViewportOrgEx|SetWindowOrgEx|SetWorldTransform M9
+# M9 Task 46 (D439): private fonts and glyph data, the text functions
+# OpenTTD imports that D385 left out.
+plan gdi32.dll AddFontResourceExW|GetGlyphIndicesW|GetGlyphOutlineW|GetOutlineTextMetricsW M9
 # M9 Task 25 (D339 to D343): DPI awareness, metrics, monitors, display modes, geometry.
 plan user32.dll AdjustWindowRect|AdjustWindowRectEx|AdjustWindowRectExForDpi|AreDpiAwarenessContextsEqual|BeginDeferWindowPos|ChangeDisplaySettingsExW|ChangeDisplaySettingsW|ClientToScreen|DeferWindowPos|EnableNonClientDpiScaling|EndDeferWindowPos|EnumDisplayDevicesW|EnumDisplayMonitors|EnumDisplaySettingsA|EnumDisplaySettingsExW|EnumDisplaySettingsW|GetAwarenessFromDpiAwarenessContext|GetDesktopWindow|GetDpiForSystem|GetDpiForWindow|GetDpiFromDpiAwarenessContext|GetMonitorInfoA|GetMonitorInfoW|GetSystemMetrics|GetSystemMetricsForDpi|GetThreadDpiAwarenessContext|GetWindowDpiAwarenessContext|GetWindowPlacement|GetWindowRect|IsIconic|IsProcessDPIAware|IsValidDpiAwarenessContext|IsZoomed|MapWindowPoints|MonitorFromPoint|MonitorFromRect|MonitorFromWindow|MoveWindow|ScreenToClient|SetProcessDPIAware|SetProcessDpiAwarenessContext|SetThreadDpiAwarenessContext|SetWindowPlacement|SetWindowPos|ShowWindowAsync|SystemParametersInfoA|SystemParametersInfoForDpi|SystemParametersInfoW M9
 plan shcore.dll GetDpiForMonitor|GetProcessDpiAwareness|GetScaleFactorForDevice|GetScaleFactorForMonitor|SetProcessDpiAwareness M9
 # M9 Task 26 (D366, D367, D369): activation, focus, capture, cursors and icons.
 plan user32.dll AppendMenuA|AppendMenuW|AttachThreadInput|CloseClipboard|CountClipboardFormats|CreatePopupMenu|DestroyCursor|DestroyIcon|DestroyMenu|EmptyClipboard|EnumClipboardFormats|GetActiveWindow|GetCapture|GetClipboardData|GetClipboardOwner|GetCursor|GetFocus|GetForegroundWindow|IsClipboardFormatAvailable|LoadCursorA|LoadCursorW|LoadIconA|LoadIconW|OpenClipboard|RegisterClipboardFormatA|RegisterClipboardFormatW|ReleaseCapture|SetActiveWindow|SetCapture|SetClipboardData|SetCursor|SetFocus|SetForegroundWindow|TrackPopupMenu|TrackPopupMenuEx M9
+# M9 Task 46 (D442): window hooks Notepad++ and SDL2 import.
+plan user32.dll CallNextHookEx|NotifyWinEvent|SetWindowsHookExW|UnhookWindowsHookEx M9
+# M9 Task 46 (D443): layered windows, window regions, GetDCEx, InvalidateRgn
+# and message filters Notepad++, SumatraPDF and SDL2 import.
+plan user32.dll ChangeWindowMessageFilterEx|GetDCEx|GetLayeredWindowAttributes|GetWindowRgn|GetWindowRgnBox|InvalidateRgn|SetLayeredWindowAttributes|SetWindowRgn|ValidateRgn M9
 
-plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll|winmm.dll|mmdevapi.dll|xaudio2_9.dll|xinput1_4.dll|dinput8.dll|imm32.dll|comctl32.dll *   later
+plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32.dll|oleaut32.dll|user32.dll|gdi32.dll|version.dll|winmm.dll|mmdevapi.dll|xaudio2_9.dll|xinput1_4.dll|dinput8.dll|dinput.dll|imm32.dll|comctl32.dll|uxtheme.dll|dwmapi.dll *   later
 
 # Hosts of core-tier API set contracts that are not core-tier DLLs
 # themselves (COM, structured storage, app-model and storage brokers): the

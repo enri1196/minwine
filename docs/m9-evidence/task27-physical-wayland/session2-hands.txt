@@ -1,0 +1,1059 @@
+activate A
+locks caps=0 num=0
+focus edit
+notify edit code=256
+hands: layout 0xfffffffff0010409, imm32 loaded, 900 s
+steps: (1) menu: F10 then arrows and Enter; Alt alone; Alt+F then O; Alt+E, Escape twice; Alt+H; Alt+Space; Shift+F10; Ctrl+O; F5. (2) edit: letters, Shift, Caps Lock, digits and punctuation, AltGr and dead keys if the layout has them, Backspace, Ctrl+Backspace, Shift+arrows, Ctrl+C and Ctrl+V. (3) Tab to the list: arrows, Shift+Down, Ctrl+Down, Ctrl+Space; Tab to the combo: Alt+Down, arrows, Enter, F4, Escape. (4) Alt+D: in D, Tab and Shift+Tab, Alt+G, Alt+B, type, Enter; again, then Escape. (5) Caps Lock in another application, come back, type. (6) Switch the keyboard layout and type. (7) With fcitx5 Pinyin: type nihao in the edit, pick a candidate; again and Escape.
+msg edit keydown 0x43 0x2e0001
+  delay 4294967286 ms
+msg edit char 0x63 0x2e0001 'c'
+  delay 4294967285 ms
+msg edit keydown 0x49 0x170001
+  delay 4294967293 ms
+msg edit char 0x69 0x170001 'i'
+  delay 4294967293 ms
+msg edit keyup 0x43 0xc02e0001
+  delay 4294967281 ms
+msg edit keyup 0x49 0xc0170001
+  delay 4294967287 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967285 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967285 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967287 ms
+msg edit keydown 0x4f 0x180001
+  delay 4294967287 ms
+msg edit char 0x6f 0x180001 'o'
+  delay 4294967286 ms
+msg edit keyup 0x4f 0xc0180001
+  delay 4294967289 ms
+msg edit keydown 0x11 0x1d0001
+  delay 4294967279 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967278 ms
+msg edit char 0x7f 0xe0001
+  delay 4294967278 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 713 ms
+msg edit keyup 0x11 0xc01d0001
+  delay 527 ms
+msg edit keydown 0x8 0xe0001
+  delay 99 ms
+msg edit char 0x8 0xe0001
+  delay 4294967284 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967285 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967275 ms
+msg edit char 0x8 0xe0001
+  delay 4294967275 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967275 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967279 ms
+msg edit char 0x8 0xe0001
+  delay 4294967279 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967281 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967266 ms
+msg edit char 0x8 0xe0001
+  delay 4294967266 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967277 ms
+msg edit keydown 0x8 0xe0001
+  delay 0 ms
+msg edit char 0x8 0xe0001
+  delay 0 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967292 ms
+msg edit keydown 0x43 0x2e0001
+  delay 4294967284 ms
+msg edit char 0x63 0x2e0001 'c'
+  delay 4294967283 ms
+msg edit keyup 0x43 0xc02e0001
+  delay 4294967287 ms
+msg edit keydown 0x49 0x170001
+  delay 4294967277 ms
+msg edit char 0x69 0x170001 'i'
+  delay 4294967277 ms
+msg edit keyup 0x49 0xc0170001
+  delay 4294967279 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967286 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967286 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967280 ms
+msg edit keydown 0x4f 0x180001
+  delay 4294967280 ms
+msg edit char 0x6f 0x180001 'o'
+  delay 4294967280 ms
+msg edit keyup 0x4f 0xc0180001
+  delay 4294967274 ms
+msg edit keydown 0x43 0x2e0001
+  delay 4294967274 ms
+msg edit char 0x63 0x2e0001 'c'
+  delay 4294967274 ms
+msg edit keydown 0x49 0x170001
+  delay 4294967285 ms
+msg edit char 0x69 0x170001 'i'
+  delay 4294967285 ms
+msg edit keyup 0x43 0xc02e0001
+  delay 4294967272 ms
+msg edit keyup 0x49 0xc0170001
+  delay 4294967271 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967284 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967284 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967277 ms
+msg edit keydown 0x4f 0x180001
+  delay 4294967277 ms
+msg edit char 0x6f 0x180001 'o'
+  delay 4294967277 ms
+msg edit keyup 0x4f 0xc0180001
+  delay 4294967277 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967273 ms
+msg edit char 0x8 0xe0001
+  delay 4294967273 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967274 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967272 ms
+msg edit char 0x8 0xe0001
+  delay 4294967272 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967281 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967274 ms
+msg edit char 0x8 0xe0001
+  delay 4294967273 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967268 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967273 ms
+msg edit char 0x8 0xe0001
+  delay 4294967273 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967276 ms
+msg edit keydown 0x25 0x14b0001
+  delay 4294967292 ms
+msg edit keyup 0x25 0xc14b0001
+  delay 4294967283 ms
+msg edit keydown 0x25 0x14b0001
+  delay 4294967282 ms
+msg edit keyup 0x25 0xc14b0001
+  delay 4294967284 ms
+msg edit keydown 0x27 0x14d0001
+  delay 4294967278 ms
+msg edit keyup 0x27 0xc14d0001
+  delay 4294967281 ms
+msg edit keydown 0x27 0x14d0001
+  delay 4294967285 ms
+msg edit keyup 0x27 0xc14d0001
+  delay 4294967287 ms
+msg edit keydown 0x25 0x14b0001
+  delay 4294967279 ms
+msg edit keyup 0x25 0xc14b0001
+  delay 4294967272 ms
+msg edit keydown 0x25 0x14b0001
+  delay 4294967285 ms
+msg edit keyup 0x25 0xc14b0001
+  delay 4294967280 ms
+msg edit keydown 0x27 0x14d0001
+  delay 4294967284 ms
+msg edit keyup 0x27 0xc14d0001
+  delay 4294967271 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967283 ms
+msg edit char 0x8 0xe0001
+  delay 4294967283 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967277 ms
+msg edit keydown 0x27 0x14d0001
+  delay 4294967295 ms
+msg edit keyup 0x27 0xc14d0001
+  delay 4294967282 ms
+msg edit keydown 0x11 0x1d0001
+  delay 4294967279 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967286 ms
+msg edit char 0x1 0x1e0001
+  delay 4294967285 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967284 ms
+msg edit keyup 0x11 0xc01d0001
+  delay 4294967286 ms
+msg edit keydown 0x10 0x2a0001
+  delay 4294967279 ms
+msg edit keydown 0x25 0x14b0001
+  delay 4294967267 ms
+msg edit keyup 0x25 0xc14b0001
+  delay 4294967269 ms
+msg edit keydown 0x25 0x14b0001
+  delay 4294967266 ms
+msg edit keyup 0x25 0xc14b0001
+  delay 4294967269 ms
+msg edit keydown 0x25 0x14b0001
+  delay 4294967272 ms
+msg edit keyup 0x25 0xc14b0001
+  delay 4294967288 ms
+msg edit keyup 0x10 0xc02a0001
+  delay 4294967287 ms
+msg edit keydown 0x11 0x1d0001
+  delay 4294967287 ms
+msg edit keydown 0x43 0x2e0001
+  delay 4294967290 ms
+msg edit char 0x3 0x2e0001
+  delay 4294967290 ms
+msg edit keyup 0x43 0xc02e0001
+  delay 4294967285 ms
+msg edit keydown 0x56 0x2f0001
+  delay 4294967284 ms
+msg edit char 0x16 0x2f0001
+  delay 4294967284 ms
+msg edit keyup 0x56 0xc02f0001
+  delay 4294967285 ms
+msg edit keydown 0x56 0x2f0001
+  delay 4294967277 ms
+msg edit char 0x16 0x2f0001
+  delay 4294967276 ms
+msg edit keyup 0x56 0xc02f0001
+  delay 4294967280 ms
+msg edit keydown 0x56 0x2f0001
+  delay 4294967284 ms
+msg edit char 0x16 0x2f0001
+  delay 4294967284 ms
+msg edit keyup 0x56 0xc02f0001
+  delay 4294967277 ms
+msg edit keydown 0x56 0x2f0001
+  delay 4294967272 ms
+msg edit char 0x16 0x2f0001
+  delay 4294967272 ms
+msg edit keyup 0x56 0xc02f0001
+  delay 4294967281 ms
+msg edit keyup 0x11 0xc01d0001
+  delay 4294967286 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967278 ms
+msg edit char 0x8 0xe0001
+  delay 4294967277 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967285 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967274 ms
+msg edit char 0x8 0xe0001
+  delay 4294967274 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967282 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967268 ms
+msg edit char 0x8 0xe0001
+  delay 4294967268 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967268 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967270 ms
+msg edit char 0x8 0xe0001
+  delay 4294967270 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967279 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967272 ms
+msg edit char 0x8 0xe0001
+  delay 4294967272 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967281 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967294 ms
+msg edit char 0x8 0xe0001
+  delay 4294967294 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967288 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967293 ms
+msg edit char 0x8 0xe0001
+  delay 4294967293 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967289 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967293 ms
+msg edit char 0x8 0xe0001
+  delay 4294967293 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967279 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967292 ms
+msg edit char 0x8 0xe0001
+  delay 4294967292 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967287 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967292 ms
+msg edit char 0x8 0xe0001
+  delay 4294967292 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967287 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967292 ms
+msg edit char 0x8 0xe0001
+  delay 4294967292 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967288 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967285 ms
+msg edit char 0x8 0xe0001
+  delay 4294967285 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967280 ms
+msg edit keydown 0x11 0x1d0001
+  delay 4294967280 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967278 ms
+msg edit char 0x1 0x1e0001
+  delay 4294967278 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967282 ms
+msg edit keyup 0x11 0xc01d0001
+  delay 4294967285 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967279 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967279 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967279 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967276 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967276 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967269 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967269 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967281 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967270 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967278 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967278 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967271 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967270 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967275 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967277 ms
+msg edit keydown 0x11 0x1d0001
+  delay 4294967269 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967272 ms
+msg edit char 0x1 0x1e0001
+  delay 4294967272 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967294 ms
+msg edit keyup 0x11 0xc01d0001
+  delay 4294967284 ms
+msg edit keydown 0x25 0x14b0001
+  delay 4294967285 ms
+msg edit keyup 0x25 0xc14b0001
+  delay 4294967287 ms
+msg edit keydown 0x25 0x14b0001
+  delay 4294967288 ms
+msg edit keyup 0x25 0xc14b0001
+  delay 4294967281 ms
+msg edit keydown 0x27 0x14d0001
+  delay 4294967276 ms
+msg edit keyup 0x27 0xc14d0001
+  delay 4294967279 ms
+msg edit keydown 0x27 0x14d0001
+  delay 4294967284 ms
+msg edit keyup 0x27 0xc14d0001
+  delay 4294967284 ms
+msg edit syskeydown 0x79 0x440001
+  delay 4294967279 ms
+msg edit syskeyup 0x79 0xc0440001
+  delay 4294967276 ms
+syscommand A 0xf100 0x0
+menuloop enter
+menuloop exit
+msg edit syskeydown 0x46 0x20210001
+  delay 4294967282 ms
+msg edit syschar 0x66 0x20210001 'f'
+  delay 4294967282 ms
+syscommand A 0xf100 0x66
+menuloop enter
+menuloop exit
+msg edit syskeydown 0x48 0x20230001
+  delay 4294967281 ms
+msg edit syschar 0x68 0x20230001 'h'
+  delay 4294967280 ms
+syscommand A 0xf100 0x68
+menuloop enter
+menuloop exit
+command A id=221 menu
+msg edit syskeyup 0x48 0xe0230001
+  delay 4294967278 ms
+msg edit keyup 0x12 0xc0380001
+  delay 4294967290 ms
+msg edit syskeydown 0x12 0x20380001
+  delay 4294967289 ms
+msg edit syskeydown 0x46 0x20210001
+  delay 4294967284 ms
+msg edit syschar 0x66 0x20210001 'f'
+  delay 4294967284 ms
+syscommand A 0xf100 0x66
+menuloop enter
+menuloop exit
+command A id=201 menu
+msg edit keyup 0x4f 0xc0180001
+  delay 4294967277 ms
+msg edit syskeydown 0x12 0x20380001
+  delay 4294967277 ms
+msg edit syskeydown 0x46 0x20210001
+  delay 4294967277 ms
+msg edit syschar 0x66 0x20210001 'f'
+  delay 4294967277 ms
+syscommand A 0xf100 0x66
+menuloop enter
+menuloop exit
+command A id=201 menu
+msg edit keyup 0x4f 0xc0180001
+  delay 4294967285 ms
+msg edit syskeydown 0x12 0x20380001
+  delay 4294967271 ms
+msg edit syskeydown 0x45 0x20120001
+  delay 4294967275 ms
+msg edit syschar 0x65 0x20120001 'e'
+  delay 4294967275 ms
+syscommand A 0xf100 0x65
+menuloop enter
+menuloop exit
+msg edit keyup 0x1b 0xc0010001
+  delay 4294967272 ms
+msg edit keydown 0x11 0x1d0001
+  delay 4294967278 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967289 ms
+msg edit char 0x1 0x1e0001
+  delay 4294967289 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967285 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967283 ms
+msg edit char 0x1 0x1e0001
+  delay 4294967282 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967289 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967277 ms
+msg edit char 0x1 0x1e0001
+  delay 4294967277 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967291 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967285 ms
+msg edit char 0x1 0x1e0001
+  delay 4294967284 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967284 ms
+msg edit keyup 0x11 0xc01d0001
+  delay 4294967275 ms
+msg edit keydown 0x11 0x1d0001
+  delay 4294967271 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967278 ms
+msg edit char 0x1 0x1e0001
+  delay 4294967278 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967279 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967275 ms
+msg edit char 0x1 0x1e0001
+  delay 4294967274 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967280 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967269 ms
+msg edit char 0x1 0x1e0001
+  delay 4294967269 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967280 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967272 ms
+msg edit char 0x1 0x1e0001
+  delay 4294967272 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967268 ms
+msg edit keyup 0x11 0xc01d0001
+  delay 4294967294 ms
+msg edit keydown 0x10 0x2a0001
+  delay 4294967295 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967292 ms
+msg edit char 0x41 0x1e0001 'A'
+  delay 4294967291 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967283 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967287 ms
+msg edit char 0x41 0x1e0001 'A'
+  delay 4294967287 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967281 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967285 ms
+msg edit char 0x41 0x1e0001 'A'
+  delay 4294967284 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967277 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967284 ms
+msg edit char 0x41 0x1e0001 'A'
+  delay 4294967284 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967276 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967279 ms
+msg edit char 0x41 0x1e0001 'A'
+  delay 4294967279 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967288 ms
+msg edit keyup 0x10 0xc02a0001
+  delay 4294967282 ms
+msg edit keydown 0x10 0x2a0001
+  delay 4294967283 ms
+msg edit keydown 0x30 0xb0001
+  delay 4294967281 ms
+msg edit char 0x29 0xb0001 ')'
+  delay 4294967281 ms
+msg edit keyup 0x30 0xc00b0001
+  delay 4294967271 ms
+msg edit keyup 0x10 0xc02a0001
+  delay 4294967272 ms
+msg edit keydown 0x10 0x2a0001
+  delay 4294967274 ms
+msg edit keydown 0x30 0xb0001
+  delay 4294967271 ms
+msg edit char 0x29 0xb0001 ')'
+  delay 4294967270 ms
+msg edit keyup 0x30 0xc00b0001
+  delay 4294967275 ms
+msg edit keyup 0x10 0xc02a0001
+  delay 4294967277 ms
+msg edit keydown 0x10 0x2a0001
+  delay 4294967273 ms
+msg edit keydown 0x30 0xb0001
+  delay 4294967288 ms
+msg edit char 0x29 0xb0001 ')'
+  delay 4294967288 ms
+msg edit keyup 0x30 0xc00b0001
+  delay 4294967287 ms
+msg edit keyup 0x10 0xc02a0001
+  delay 4294967284 ms
+msg edit keydown 0x10 0x2a0001
+  delay 4294967275 ms
+msg edit syskeydown 0x79 0x440001
+  delay 4294967271 ms
+msg edit keyup 0xd 0xc01c0001
+  delay 4294967278 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967279 ms
+msg edit char 0x8 0xe0001
+  delay 4294967279 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967287 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967284 ms
+msg edit char 0x8 0xe0001
+  delay 4294967284 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967281 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967287 ms
+msg edit char 0x8 0xe0001
+  delay 4294967287 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967279 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967283 ms
+msg edit char 0x8 0xe0001
+  delay 4294967283 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967275 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967289 ms
+msg edit char 0x8 0xe0001
+  delay 4294967289 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967281 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967286 ms
+msg edit char 0x8 0xe0001
+  delay 4294967286 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967279 ms
+msg edit keydown 0x11 0x1d0001
+  delay 4294967276 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967279 ms
+msg edit char 0x7f 0xe0001
+  delay 4294967279 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 448 ms
+msg edit keydown 0x8 0xe0001
+  delay 165 ms
+msg edit char 0x7f 0xe0001
+  delay 0 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 631 ms
+msg edit keydown 0x8 0xe0001
+  delay 166 ms
+msg edit char 0x7f 0xe0001
+  delay 4294967292 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 600 ms
+msg edit keydown 0x8 0xe0001
+  delay 261 ms
+msg edit char 0x7f 0xe0001
+  delay 4294967279 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 645 ms
+msg edit keyup 0x11 0xc01d0001
+  delay 439 ms
+msg edit keydown 0x8 0xe0001
+  delay 221 ms
+msg edit char 0x8 0xe0001
+  delay 4294967279 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 710 ms
+msg edit keydown 0x8 0xe0001
+  delay 613 ms
+msg edit char 0x8 0xe0001
+  delay 4294967286 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 1091 ms
+msg edit keydown 0x8 0xe0001
+  delay 1010 ms
+msg edit char 0x8 0xe0001
+  delay 4294967284 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 1461 ms
+msg edit keydown 0x8 0xe0001
+  delay 1396 ms
+msg edit char 0x8 0xe0001
+  delay 4294967272 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 1314 ms
+msg edit keydown 0x8 0xe0001
+  delay 1233 ms
+msg edit char 0x8 0xe0001
+  delay 4294967283 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 1128 ms
+msg edit keydown 0x8 0xe0001
+  delay 1059 ms
+msg edit char 0x8 0xe0001
+  delay 4294967279 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 954 ms
+msg edit keydown 0x8 0xe0001
+  delay 873 ms
+msg edit char 0x8 0xe0001
+  delay 4294967275 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 776 ms
+msg edit keydown 0x8 0xe0001
+  delay 696 ms
+msg edit char 0x8 0xe0001
+  delay 4294967272 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 599 ms
+msg edit keydown 0x8 0xe0001
+  delay 511 ms
+msg edit char 0x8 0xe0001
+  delay 4294967269 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 430 ms
+msg edit keydown 0x8 0xe0001
+  delay 147 ms
+msg edit char 0x8 0xe0001
+  delay 4294967282 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 66 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967278 ms
+msg edit char 0x8 0xe0001
+  delay 4294967277 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967280 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967266 ms
+msg edit char 0x8 0xe0001
+  delay 4294967266 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967269 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967288 ms
+msg edit char 0x8 0xe0001
+  delay 4294967288 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967282 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967285 ms
+msg edit char 0x8 0xe0001
+  delay 4294967285 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967281 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967282 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967281 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967276 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967276 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967287 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967277 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967277 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967276 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967279 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967279 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967289 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967287 ms
+msg edit keydown 0x11 0x1d0001
+  delay 4294967281 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967277 ms
+msg edit char 0x7f 0xe0001
+  delay 4294967277 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 416 ms
+msg edit keyup 0x11 0xc01d0001
+  delay 255 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967273 ms
+msg edit char 0x8 0xe0001
+  delay 4294967272 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967282 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967285 ms
+msg edit char 0x8 0xe0001
+  delay 4294967284 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967294 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967287 ms
+msg edit char 0x8 0xe0001
+  delay 4294967287 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967282 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967276 ms
+msg edit char 0x8 0xe0001
+  delay 4294967276 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967279 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967283 ms
+msg edit char 0x8 0xe0001
+  delay 4294967283 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967281 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967276 ms
+msg edit char 0x8 0xe0001
+  delay 4294967276 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967286 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967275 ms
+msg edit char 0x8 0xe0001
+  delay 4294967275 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967273 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967286 ms
+msg edit char 0x8 0xe0001
+  delay 4294967286 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967274 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967271 ms
+msg edit char 0x8 0xe0001
+  delay 4294967271 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967278 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967280 ms
+msg edit char 0x8 0xe0001
+  delay 4294967280 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967278 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967282 ms
+msg edit char 0x8 0xe0001
+  delay 4294967281 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967271 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967278 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967278 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967289 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967289 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967284 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967291 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967291 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967291 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967286 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967286 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967281 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967277 ms
+msg edit keydown 0x9 0xf0001
+  delay 4294967286 ms
+msg edit char 0x9 0xf0001
+  delay 4294967285 ms
+msg edit keyup 0x9 0xc00f0001
+  delay 4294967287 ms
+msg edit keydown 0x20 0x390001
+  delay 4294967280 ms
+msg edit char 0x20 0x390001 ' '
+  delay 4294967280 ms
+msg edit keyup 0x20 0xc0390001
+  delay 4294967280 ms
+msg edit keydown 0x9 0xf0001
+  delay 4294967276 ms
+msg edit char 0x9 0xf0001
+  delay 4294967276 ms
+msg edit keyup 0x9 0xc00f0001
+  delay 4294967280 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967295 ms
+msg edit char 0x8 0xe0001
+  delay 4294967294 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967287 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967278 ms
+msg edit char 0x8 0xe0001
+  delay 4294967278 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967288 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967288 ms
+msg edit char 0x8 0xe0001
+  delay 4294967288 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967275 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967287 ms
+msg edit char 0x8 0xe0001
+  delay 4294967287 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967274 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967279 ms
+msg edit char 0x8 0xe0001
+  delay 4294967279 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967275 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967276 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967276 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967271 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967271 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967281 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967271 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967271 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967271 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967272 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967272 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967275 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967282 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967280 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967280 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967275 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967274 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967277 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967275 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967267 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967267 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967268 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967268 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967278 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967276 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967268 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967268 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967290 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967290 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967284 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967290 ms
+msg edit keydown 0x53 0x1f0001
+  delay 4294967282 ms
+msg edit char 0x73 0x1f0001 's'
+  delay 4294967282 ms
+msg edit keydown 0x41 0x1e0001
+  delay 4294967291 ms
+msg edit char 0x61 0x1e0001 'a'
+  delay 4294967291 ms
+msg edit keyup 0x53 0xc01f0001
+  delay 4294967293 ms
+msg edit keyup 0x41 0xc01e0001
+  delay 4294967291 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967283 ms
+msg edit char 0x8 0xe0001
+  delay 4294967282 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967288 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967288 ms
+msg edit char 0x8 0xe0001
+  delay 4294967287 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967288 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967288 ms
+msg edit char 0x8 0xe0001
+  delay 4294967288 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967283 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967283 ms
+msg edit char 0x8 0xe0001
+  delay 4294967282 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967285 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967285 ms
+msg edit char 0x8 0xe0001
+  delay 4294967285 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967281 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967281 ms
+msg edit char 0x8 0xe0001
+  delay 4294967280 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967284 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967284 ms
+msg edit char 0x8 0xe0001
+  delay 4294967284 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967280 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967280 ms
+msg edit char 0x8 0xe0001
+  delay 4294967280 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967284 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967284 ms
+msg edit char 0x8 0xe0001
+  delay 4294967283 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967281 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967281 ms
+msg edit char 0x8 0xe0001
+  delay 4294967280 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967285 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967285 ms
+msg edit char 0x8 0xe0001
+  delay 4294967285 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967289 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967289 ms
+msg edit char 0x8 0xe0001
+  delay 4294967289 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967279 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967279 ms
+msg edit char 0x8 0xe0001
+  delay 4294967279 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967286 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967286 ms
+msg edit char 0x8 0xe0001
+  delay 4294967286 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967277 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967277 ms
+msg edit char 0x8 0xe0001
+  delay 4294967276 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967283 ms
+msg edit keydown 0x8 0xe0001
+  delay 4294967283 ms
+msg edit char 0x8 0xe0001
+  delay 4294967283 ms
+msg edit keydown 0x8 0x400e000f
+  delay 4294967275 ms
+msg edit char 0x8 0x400e000f
+  delay 4294967275 ms
+msg edit keyup 0x8 0xc00e0001
+  delay 4294967275 ms
+deactivate A
+notify edit code=512

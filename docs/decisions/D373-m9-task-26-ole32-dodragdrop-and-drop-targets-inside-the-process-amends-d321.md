@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-18
 - **Milestone:** M9
-- **Amended by:** D378, D399
+- **Amended by:** D378, D399, D449
 - **Superseded by:** —
 
 **Context.** The ledger gives Task 26 ole32's `DoDragDrop`; D321 provided

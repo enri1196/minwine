@@ -1,0 +1,16 @@
+; Exports of our xinput1_4.dll (M9 Task 29, D452, D453): the seven
+; documented functions at Windows' ordinals (run r1, `export-xinput1_4`),
+; and the two ordinal-only functions SDL looks up, 100 (XInputGetStateEx)
+; and 108 (XInputGetCapabilitiesEx), without a name as on Windows.
+; DllMain (ordinal 1 on Windows) is not exported (D11).
+LIBRARY xinput1_4.dll
+EXPORTS
+XInputGetState @2
+XInputSetState @3
+XInputGetCapabilities @4
+XInputEnable @5
+XInputGetBatteryInformation @7
+XInputGetKeystroke @8
+XInputGetAudioDeviceIds @10
+XInputGetStateEx @100 NONAME
+XInputGetCapabilitiesEx @108 NONAME

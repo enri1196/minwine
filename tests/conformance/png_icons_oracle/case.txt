@@ -1,0 +1,10 @@
+# PNG images in icon and cursor resources (D441): what Learn says and Wine
+# 11.22 does alike (tests/guest-progs/png_icons.c in its oracle mode):
+# LoadImageW, LoadIconW and LoadCursorW of PNG images, a PNG's own size
+# (its IHDR, not its directory entry), CreateIconFromResource(Ex),
+# LookupIconIdFromDirectoryEx, GetIconInfo's colour bitmap with its alpha,
+# DrawIconEx's blended pixels, an image list, and truncated and oversize
+# PNGs failing. Case png_icons checks the rest itself.
+exe = png_icons.exe
+arg = oracle
+since = M9

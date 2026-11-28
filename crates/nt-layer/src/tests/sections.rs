@@ -93,6 +93,33 @@ impl T {
     }
 }
 
+/// The image parser the runtime installs (`runtime::image_section`): the
+/// loader's PE code, through a dev-dependency (the NT layer itself does not
+/// parse PE, D90).
+fn parse_image(bytes: &[u8], no_execute: bool) -> Result<crate::sections::ImageLayout, NtStatus> {
+    let s = pe::section_image(bytes, no_execute).map_err(|e| match e {
+        pe::ImageFileError::Empty => NtStatus::MAPPED_FILE_SIZE_ZERO,
+        pe::ImageFileError::NotPe => NtStatus::INVALID_IMAGE_NOT_MZ,
+        pe::ImageFileError::Bad(_) => NtStatus::INVALID_IMAGE_FORMAT,
+    })?;
+    Ok(crate::sections::ImageLayout {
+        size: s.size,
+        copies: s.layout,
+        section: crate::sections::ImageSection {
+            pages: s.pages,
+            preferred_base: s.preferred_base,
+            relocs_stripped: s.relocs_stripped,
+            machine: s.machine,
+            no_execute,
+            info: s.info,
+        },
+    })
+}
+
+fn install_parser() {
+    crate::sections::install_image_parser(parse_image);
+}
+
 fn ok(r: (NtStatus, Handle)) -> Handle {
     assert_eq!(r.0, NtStatus::SUCCESS);
     r.1
@@ -140,6 +167,7 @@ fn file_and_pagefile_sections() {
 
 #[test]
 fn create_attribute_protection_and_size_statuses() {
+    install_parser();
     let mut t = T::new("sec-statuses");
     let f = t.mapped_file("a", b"0123456789", RW | acc::GENERIC_EXECUTE);
     let ro = t.mapped_file("ro", b"0123456789", acc::GENERIC_READ);
@@ -151,11 +179,15 @@ fn create_attribute_protection_and_size_statuses() {
     }
     assert_eq!(c(&mut t, sec::COMMIT | 1, PAGE_READONLY, None, f), NtStatus::SUCCESS);
     assert_eq!(c(&mut t, sec::COMMIT | sec::LARGE_PAGES, PAGE_READONLY, None, f), NtStatus::PRIVILEGE_NOT_HELD);
-    for moved in
-        [sec::IMAGE, sec::IMAGE_NO_EXECUTE, sec::RESERVE, sec::NOCACHE | sec::COMMIT, sec::WRITECOMBINE | sec::COMMIT]
-    {
+    for moved in [sec::RESERVE, sec::NOCACHE | sec::COMMIT, sec::WRITECOMBINE | sec::COMMIT] {
         assert_eq!(c(&mut t, moved, PAGE_READONLY, None, f), NtStatus::NOT_SUPPORTED, "{moved:#x}");
     }
+    // Image sections (D445): no other attribute with SEC_IMAGE; this file
+    // is not an image.
+    for bad in [sec::IMAGE | sec::COMMIT, sec::IMAGE | sec::RESERVE, sec::IMAGE_NO_EXECUTE | sec::COMMIT] {
+        assert_eq!(c(&mut t, bad, PAGE_READONLY, None, f), NtStatus::INVALID_PARAMETER_6, "{bad:#x}");
+    }
+    assert_eq!(c(&mut t, sec::IMAGE, PAGE_READONLY, None, f), NtStatus::INVALID_IMAGE_NOT_MZ);
     // Protection: exactly one of the seven.
     for bad in [
         0,
@@ -584,6 +616,249 @@ fn file_position_is_untouched() {
     t.core_of(h).backing.sync_range(0, 0x2000).unwrap();
     assert_eq!(t.query_file(f, ic::FILE_POSITION_INFORMATION, 8), NtStatus::SUCCESS);
     assert_eq!(t.m.read_u64(BUF).unwrap(), 42, "and by flush");
+}
+
+// ------------------------------------------------------------ image sections (D445)
+
+/// A minimal image: headers 0x200 bytes, `.text` (RX) at 0x1000 and
+/// `.data` (RW, 0x1800 bytes, 4 raw) at 0x2000; PE32 when `pe32`.
+fn tiny_image(machine: u16, pe32: bool, base: u64, characteristics: u16) -> Vec<u8> {
+    let mut f = vec![0u8; 0x600];
+    let p16 = |f: &mut Vec<u8>, o: usize, v: u16| f[o..o + 2].copy_from_slice(&v.to_le_bytes());
+    let p32 = |f: &mut Vec<u8>, o: usize, v: u32| f[o..o + 4].copy_from_slice(&v.to_le_bytes());
+    f[0..2].copy_from_slice(b"MZ");
+    p32(&mut f, 0x3C, 0x40);
+    f[0x40..0x44].copy_from_slice(b"PE\0\0");
+    let opt_size = if pe32 { 224 } else { 240 };
+    p16(&mut f, 0x44, machine);
+    p16(&mut f, 0x46, 2);
+    p16(&mut f, 0x54, opt_size as u16);
+    p16(&mut f, 0x56, characteristics);
+    let o = 0x58;
+    p16(&mut f, o, if pe32 { 0x10b } else { 0x20b });
+    p32(&mut f, o + 4, 0x200); // SizeOfCode
+    p32(&mut f, o + 16, 0x1000); // entry
+    if pe32 {
+        p32(&mut f, o + 28, base as u32);
+    } else {
+        f[o + 24..o + 32].copy_from_slice(&base.to_le_bytes());
+    }
+    p32(&mut f, o + 32, 0x1000);
+    p32(&mut f, o + 36, 0x200);
+    p16(&mut f, o + 40, 6); // OS version 6.1
+    p16(&mut f, o + 42, 1);
+    p16(&mut f, o + 48, 6); // subsystem version 6.2
+    p16(&mut f, o + 50, 2);
+    p32(&mut f, o + 56, 0x4000);
+    p32(&mut f, o + 60, 0x200);
+    p32(&mut f, o + 64, 0x1234); // CheckSum
+    p16(&mut f, o + 68, 2); // GUI
+    p16(&mut f, o + 70, 0x0160);
+    if pe32 {
+        p32(&mut f, o + 72, 0x10_0000);
+        p32(&mut f, o + 76, 0x2000);
+        p32(&mut f, o + 92, 16);
+    } else {
+        f[o + 72..o + 80].copy_from_slice(&0x10_0000u64.to_le_bytes());
+        f[o + 80..o + 88].copy_from_slice(&0x2000u64.to_le_bytes());
+        p32(&mut f, o + 108, 16);
+    }
+    let t = o + opt_size;
+    for (i, (name, rva, vsize, raw, chars)) in [
+        (b".text\0\0\0", 0x1000u32, 0x10u32, 0x200u32, 0x6000_0020u32),
+        (b".data\0\0\0", 0x2000, 0x1800, 0x400, 0xC000_0040),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let h = t + 40 * i;
+        f[h..h + 8].copy_from_slice(name);
+        p32(&mut f, h + 8, vsize);
+        p32(&mut f, h + 12, rva);
+        p32(&mut f, h + 16, 0x200);
+        p32(&mut f, h + 20, raw);
+        p32(&mut f, h + 36, chars);
+    }
+    f[0x200..0x210].fill(0xC3);
+    f[0x400..0x404].copy_from_slice(b"DATA");
+    f
+}
+
+const RO_FILE: u32 = acc::GENERIC_READ;
+
+#[test]
+fn image_sections_lay_out_the_image_with_its_protections() {
+    install_parser();
+    let mut t = T::new("sec-image");
+    let f = t.mapped_file("a.dll", &tiny_image(0x8664, false, 0x1_8000_0000, 0x2022), RO_FILE);
+    let h = ok(t.section_with(s::ALL_ACCESS, 0, Some(1), PAGE_READONLY, sec::IMAGE, f));
+    let core = t.core_of(h);
+    assert_eq!(core.size, 0x4000, "SizeOfImage; MaximumSize is ignored");
+    let image = core.image.as_ref().expect("an image section");
+    assert_eq!(image.pages, vec![PAGE_READONLY, PAGE_EXECUTE_READ, PAGE_WRITECOPY, PAGE_WRITECOPY]);
+    assert_eq!((image.preferred_base, image.machine, image.relocs_stripped), (0x1_8000_0000, 0x8664, false));
+    // The memfd holds the laid-out image, never the file.
+    let mut laid = vec![0u8; 0x4000];
+    {
+        use std::os::unix::fs::FileExt;
+        let fd = core.backing.descriptor().try_clone_to_owned().unwrap();
+        std::fs::File::from(fd).read_exact_at(&mut laid, 0).unwrap();
+    }
+    assert_eq!(&laid[..2], b"MZ");
+    assert_eq!(&laid[0x1000..0x1010], &[0xC3; 0x10]);
+    assert!(laid[0x1010..0x2000].iter().all(|&b| b == 0), "raw padding past VirtualSize is not copied");
+    assert_eq!(&laid[0x2000..0x2004], b"DATA");
+    assert!(laid[0x2004..].iter().all(|&b| b == 0));
+    // Views: whole and copy-on-write whatever the protection asked.
+    let g = t.grant(h, PAGE_READONLY).unwrap();
+    assert!(!g.shared && g.image.is_some());
+    assert_eq!(t.grant(h, PAGE_EXECUTE_WRITECOPY).map(|g| g.shared), Ok(false), "no effect on an image view");
+    // SEC_IMAGE_NO_EXECUTE: PAGE_READONLY only, execute dropped.
+    let ne = ok(t.section_with(s::ALL_ACCESS, 0, None, PAGE_READONLY, sec::IMAGE_NO_EXECUTE, f));
+    let image = t.core_of(ne).image.clone().unwrap();
+    assert_eq!(image.pages, vec![PAGE_READONLY, PAGE_READONLY, PAGE_WRITECOPY, PAGE_WRITECOPY]);
+    assert_eq!(t.grant(ne, PAGE_WRITECOPY).err(), Some(NtStatus::SECTION_PROTECTION));
+    assert!(t.grant(ne, PAGE_READONLY).is_ok());
+    assert_eq!(
+        t.section_with(s::ALL_ACCESS, 0, None, PAGE_EXECUTE_READ, sec::IMAGE_NO_EXECUTE, f).0,
+        NtStatus::INVALID_PAGE_PROTECTION
+    );
+    // The file access the protection needs, as for data sections.
+    assert_eq!(t.section_with(s::ALL_ACCESS, 0, None, PAGE_EXECUTE_READ, sec::IMAGE, f).0, NtStatus::ACCESS_DENIED);
+    // A handle's access still bounds the view.
+    let read_only = ok(t.section_with(s::QUERY | s::MAP_READ, 0, None, PAGE_READONLY, sec::IMAGE, f));
+    assert_eq!(t.grant(read_only, PAGE_READWRITE).err(), Some(NtStatus::ACCESS_DENIED));
+    assert_eq!(t.grant(read_only, PAGE_EXECUTE_READ).err(), Some(NtStatus::ACCESS_DENIED));
+}
+
+#[test]
+fn image_section_statuses_follow_the_memory_manager() {
+    install_parser();
+    let mut t = T::new("sec-image-statuses");
+    let c = |t: &mut T, file| t.section_with(s::ALL_ACCESS, 0, None, PAGE_READONLY, sec::IMAGE, file).0;
+    let empty = t.mapped_file("e", b"", RO_FILE);
+    assert_eq!(c(&mut t, empty), NtStatus::MAPPED_FILE_SIZE_ZERO);
+    let text = t.mapped_file("t", b"twelve bytes", RO_FILE);
+    assert_eq!(c(&mut t, text), NtStatus::INVALID_IMAGE_NOT_MZ);
+    let mut no_sig = tiny_image(0x8664, false, 0x1_8000_0000, 0x2022);
+    no_sig[0x40..0x44].copy_from_slice(b"NE\0\0");
+    let no_sig = t.mapped_file("n", &no_sig, RO_FILE);
+    assert_eq!(c(&mut t, no_sig), NtStatus::INVALID_IMAGE_NOT_MZ);
+    let mut bad = tiny_image(0x8664, false, 0x1_8000_0000, 0x2022);
+    bad[0x58 + 56..0x58 + 60].copy_from_slice(&0x3000u32.to_le_bytes()); // .data past SizeOfImage
+    let bad = t.mapped_file("b", &bad, RO_FILE);
+    assert_eq!(c(&mut t, bad), NtStatus::INVALID_IMAGE_FORMAT);
+    let ia64 = t.mapped_file("ia64", &tiny_image(0x200, false, 0x1_8000_0000, 0x2022), RO_FILE);
+    assert_eq!(c(&mut t, ia64), NtStatus::INVALID_IMAGE_FORMAT);
+    assert_eq!(c(&mut t, Handle::NULL), NtStatus::INVALID_FILE_FOR_SECTION, "an image needs its file");
+    // An x86 image is a valid image section.
+    let x86 = t.mapped_file("x86.dll", &tiny_image(0x14c, true, 0x1000_0000, 0x2102), RO_FILE);
+    assert_eq!(c(&mut t, x86), NtStatus::SUCCESS);
+}
+
+impl T {
+    fn query_section(&mut self, h: Handle, class: u32, len: u64) -> (NtStatus, Vec<u8>, u64) {
+        self.m.write_u64(OUT, 0).unwrap();
+        let st = self.call(RawCall::new(Sysno::NtQuerySection, &[h.0, class as u64, QBUF, len, OUT]));
+        let n = if st.is_success() { self.m.read_u64(OUT).unwrap() } else { 0 };
+        (st, self.m.read_vec(QBUF, n as usize).unwrap(), n)
+    }
+}
+
+#[test]
+fn nt_query_section_reports_basic_and_image_information() {
+    install_parser();
+    use s::{class as c, image_information as ii};
+    let mut t = T::new("sec-query");
+    let f = t.mapped_file("x86.dll", &tiny_image(0x14c, true, 0x1000_0000, 0x2102), RO_FILE);
+    let h = ok(t.section_with(s::ALL_ACCESS, 0, None, PAGE_READONLY, sec::IMAGE, f));
+    let (st, basic, n) = t.query_section(h, c::BASIC, 24);
+    assert_eq!((st, n), (NtStatus::SUCCESS, 24));
+    assert_eq!(u64::from_le_bytes(basic[0..8].try_into().unwrap()), 0);
+    assert_eq!(u32::from_le_bytes(basic[8..12].try_into().unwrap()), sec::FILE | sec::IMAGE);
+    assert_eq!(u64::from_le_bytes(basic[16..24].try_into().unwrap()), 0x4000);
+    let (st, info, n) = t.query_section(h, c::IMAGE, 0x40);
+    assert_eq!((st, n), (NtStatus::SUCCESS, 0x40));
+    let u16_at = |o: usize| u16::from_le_bytes(info[o..o + 2].try_into().unwrap());
+    let u32_at = |o: usize| u32::from_le_bytes(info[o..o + 4].try_into().unwrap());
+    let u64_at = |o: usize| u64::from_le_bytes(info[o..o + 8].try_into().unwrap());
+    assert_eq!(u64_at(ii::TRANSFER_ADDRESS), 0x1000_1000);
+    assert_eq!(u64_at(ii::MAXIMUM_STACK_SIZE), 0x10_0000);
+    assert_eq!(u64_at(ii::COMMITTED_STACK_SIZE), 0x2000);
+    assert_eq!(u32_at(ii::SUBSYSTEM_TYPE), 2);
+    assert_eq!((u16_at(ii::SUBSYSTEM_VERSION), u16_at(ii::SUBSYSTEM_VERSION + 2)), (2, 6), "minor, then major");
+    assert_eq!((u16_at(ii::OPERATING_SYSTEM_VERSION), u16_at(ii::OPERATING_SYSTEM_VERSION + 2)), (6, 1));
+    assert_eq!(u16_at(ii::IMAGE_CHARACTERISTICS), 0x2102);
+    assert_eq!(u16_at(ii::DLL_CHARACTERISTICS), 0x0160);
+    assert_eq!(u16_at(ii::MACHINE), 0x14c);
+    assert_eq!(info[ii::IMAGE_CONTAINS_CODE], 1);
+    assert_eq!(info[ii::IMAGE_FLAGS], 0);
+    assert_eq!(u32_at(ii::IMAGE_FILE_SIZE), 0x600);
+    assert_eq!(u32_at(ii::CHECKSUM), 0x1234);
+    let (st, base, _) = t.query_section(h, c::ORIGINAL_BASE, 8);
+    assert_eq!((st, u64::from_le_bytes(base[..8].try_into().unwrap())), (NtStatus::SUCCESS, 0x1000_0000));
+    // Lengths, classes, handles.
+    assert_eq!(t.query_section(h, c::BASIC, 23).0, NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.query_section(h, c::IMAGE, 0x3F).0, NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.query_section(h, c::RELOCATION, 64).0, NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.query_section(h, 99, 64).0, NtStatus::INVALID_INFO_CLASS);
+    let no_query = ok(t.section_with(s::MAP_READ, 0, None, PAGE_READONLY, sec::IMAGE, f));
+    assert_eq!(t.query_section(no_query, c::BASIC, 24).0, NtStatus::ACCESS_DENIED);
+    assert_eq!(t.query_section(f, c::BASIC, 24).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    // A data section: basic only.
+    let d = t.mapped_file("d", &[1u8; 100], RW);
+    let data = ok(t.section(0, None, PAGE_READONLY, d));
+    let (st, basic, _) = t.query_section(data, c::BASIC, 24);
+    assert_eq!(st, NtStatus::SUCCESS);
+    assert_eq!(u32::from_le_bytes(basic[8..12].try_into().unwrap()), sec::FILE | sec::COMMIT);
+    assert_eq!(u64::from_le_bytes(basic[16..24].try_into().unwrap()), 100);
+    assert_eq!(t.query_section(data, c::IMAGE, 64).0, NtStatus::SECTION_NOT_IMAGE);
+    let pf = ok(t.section(0, Some(10), PAGE_READWRITE, Handle::NULL));
+    let (_, basic, _) = t.query_section(pf, c::BASIC, 24);
+    assert_eq!(u32::from_le_bytes(basic[8..12].try_into().unwrap()), sec::COMMIT);
+}
+
+#[test]
+fn a_mapped_image_refuses_writes_deletes_and_truncation() {
+    install_parser();
+    let mut t = T::new("sec-image-share");
+    let image = tiny_image(0x8664, false, 0x1_8000_0000, 0x2022);
+    let f = t.mapped_file("a.dll", &image, acc::GENERIC_READ);
+    let w = t.open(r"\??\C:\work\a.dll", acc::GENERIC_READ | acc::GENERIC_WRITE);
+    let h = ok(t.section_with(s::ALL_ACCESS, 0, None, PAGE_READONLY, sec::IMAGE, f));
+    let open = |t: &mut T, access: u32, options: u32| {
+        t.create(0, r"\??\C:\work\a.dll", access | acc::SYNCHRONIZE, disp::FILE_OPEN, SYNC | options).0
+    };
+    assert_eq!(open(&mut t, acc::GENERIC_WRITE, 0), NtStatus::SHARING_VIOLATION, "MmFlushForWrite");
+    assert_eq!(open(&mut t, acc::FILE_WRITE_DATA, 0), NtStatus::SHARING_VIOLATION);
+    assert_eq!(open(&mut t, acc::DELETE, opt::FILE_DELETE_ON_CLOSE), NtStatus::CANNOT_DELETE, "MmFlushForDelete");
+    assert_eq!(open(&mut t, acc::GENERIC_READ, 0), NtStatus::SUCCESS, "reading is fine");
+    assert_eq!(open(&mut t, acc::FILE_APPEND_DATA, 0), NtStatus::SUCCESS, "only FILE_WRITE_DATA is checked");
+    // A delete disposition: classic, POSIX, POSIX with the image check.
+    let d = t.open(r"\??\C:\work\a.dll", acc::DELETE);
+    let dispose = |t: &mut T, flags: u32| {
+        t.m.write_u32(EOF, flags).unwrap();
+        t.call(RawCall::new(
+            Sysno::NtSetInformationFile,
+            &[d.0, IOSB, EOF, 4, ic::FILE_DISPOSITION_INFORMATION_EX as u64],
+        ))
+    };
+    use nt_types::file::disposition_ex as dx;
+    assert_eq!(dispose(&mut t, dx::DELETE), NtStatus::CANNOT_DELETE);
+    assert_eq!(
+        dispose(&mut t, dx::DELETE | dx::POSIX_SEMANTICS | dx::FORCE_IMAGE_SECTION_CHECK),
+        NtStatus::CANNOT_DELETE
+    );
+    // Truncation through a handle opened before the section.
+    assert_eq!(t.set_size(w, ic::FILE_END_OF_FILE_INFORMATION, 0x100), NtStatus::USER_MAPPED_FILE);
+    // A view keeps it mapped after the section handle closes.
+    let view = t.grant(h, PAGE_READONLY).unwrap();
+    assert_eq!(t.close(h), NtStatus::SUCCESS);
+    assert_eq!(open(&mut t, acc::GENERIC_WRITE, 0), NtStatus::SHARING_VIOLATION, "a view outlives the handle");
+    drop(view);
+    assert_eq!(open(&mut t, acc::GENERIC_WRITE, 0), NtStatus::SUCCESS, "nothing maps it any more");
+    assert_eq!(dispose(&mut t, dx::DELETE), NtStatus::SUCCESS);
+    assert_eq!(std::fs::read(t._dirs.path("work/a.dll")).unwrap(), image, "never written");
 }
 
 // ----- named sections across a family (D477) -----

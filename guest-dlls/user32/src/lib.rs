@@ -14,16 +14,20 @@ mod draw;
 mod edit;
 mod focus;
 mod geometry;
+mod hooks;
 mod imports;
 mod keyboard;
 mod listbox;
 mod menu;
+mod mouse;
 mod msgbox;
 mod proc;
 mod props;
 mod ptr;
+mod rawinput;
 mod rect;
 mod scroll;
+mod shape;
 mod state;
 mod text;
 
@@ -78,10 +82,16 @@ fn serve(r: &Record) {
             // done as the system does, in the window's context (its
             // coordinates are in the window's view).
             let message = r[2] as u32;
-            let res = if message >= nt_types::window::private::FIRST {
+            let res = if r[1] == 0 {
+                // A hook call addressed to this thread (M9 Task 46, D442).
+                hooks::serve(message, r[3])
+            } else if message >= nt_types::window::private::FIRST {
                 in_window_context(r[1], || geometry::serve_private(r[1], message, r[3], r[4]))
             } else {
-                call_window(Guard::Fatal, r[5], unicode_of(r), r[1], message, r[3], r[4], ansi_source(r))
+                // Sent by another thread: WH_CALLWNDPROC's wParam is 0.
+                hooks::around_sent(r[1], message, r[3], r[4], false, || {
+                    call_window(Guard::Fatal, r[5], unicode_of(r), r[1], message, r[3], r[4], ansi_source(r))
+                })
             };
             call(op::RECEIVED, &[r[7], res]);
         }
@@ -202,7 +212,7 @@ fn in_window_context(hwnd: u64, f: impl FnOnce() -> u64) -> u64 {
 /// creation and destruction.
 fn notify(hwnd: u64, msg: u32, wp: u64, lp: u64) -> Option<u64> {
     let (p, u) = proc_of(hwnd)?;
-    Some(call_window(Guard::Fatal, p, u, hwnd, msg, wp, lp, false))
+    Some(hooks::around_sent(hwnd, msg, wp, lp, true, || call_window(Guard::Fatal, p, u, hwnd, msg, wp, lp, false)))
 }
 
 /// The common creation path: CREATESTRUCTW `cs` on this stack (D235's
@@ -211,6 +221,23 @@ fn create(cs: u64) -> u64 {
     let hwnd = call(op::CREATE, &[cs]);
     if hwnd == 0 {
         return 0;
+    }
+    // WH_CBT's HCBT_CREATEWND before any message (M9 Task 46, D442): a
+    // veto destroys the window without WM_DESTROY; the hook may move or
+    // size it through the CREATESTRUCT, or place it with hwndInsertAfter.
+    if hooks::installed(hooks::WH_CBT) {
+        let geometry =
+            |cs: u64| [ptr::read_u32(cs + 32), ptr::read_u32(cs + 36), ptr::read_u32(cs + 40), ptr::read_u32(cs + 44)];
+        let before = geometry(cs);
+        let mut cbt = [cs, 0u64];
+        if hooks::cbt(hooks::HCBT_CREATEWND, hwnd, ptr::addr_of(&mut cbt)) {
+            call(op::CREATE_DONE, &[hwnd, 0]);
+            return 0;
+        }
+        let moved = geometry(cs) != before;
+        if moved || cbt[1] != 0 {
+            call(op::CREATE_GEOMETRY, &[hwnd, 3, cs, cbt[1], u64::from(moved)]);
+        }
     }
     // WM_GETMINMAXINFO before WM_NCCREATE, for overlapped and sizing
     // windows, whose size it bounds (M9 Task 25, run r2 create-trace-*).
@@ -455,6 +482,15 @@ fn ncdestroy_post(hwnd: u64) {
 /// it and its descendants in pre-order, WM_NCDESTROY in post-order.
 #[unsafe(no_mangle)]
 pub extern "system" fn DestroyWindow(hwnd: u64) -> u32 {
+    // WH_CBT's HCBT_DESTROYWND first, for a window of this thread; a veto
+    // keeps the window (M9 Task 46, D442).
+    if hooks::installed(hooks::WH_CBT)
+        && state::IsWindow(hwnd) != 0
+        && call_e(op::QUERY, &[hwnd, nt_types::window::query::THREAD]).0 as u32 == k::GetCurrentThreadId()
+        && hooks::cbt(hooks::HCBT_DESTROYWND, hwnd, 0)
+    {
+        return 0;
+    }
     if call(op::DESTROY, &[hwnd]) == 0 {
         return 0;
     }
@@ -538,6 +574,8 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         }
         // Keys and system commands (M9 Task 27, D415).
         0x100 | 0x101 | 0x104 | 0x105 | 0x106 => keyboard::default_key(hwnd, message, wparam, lparam).unwrap_or(0),
+        // WH_CBT's HCBT_SYSCOMMAND first: a veto skips the command (D442).
+        0x112 if hooks::installed(hooks::WH_CBT) && hooks::cbt(hooks::HCBT_SYSCOMMAND, wparam, lparam) => 0,
         0x112 => keyboard::default_syscommand(hwnd, wparam, lparam)
             .unwrap_or_else(|| call(op::DEFAULT, &[hwnd, u64::from(message), wparam, lparam])),
         // Cursors and window icons (M9 Task 26, D369).
@@ -557,16 +595,52 @@ fn default_proc(hwnd: u64, message: u32, wparam: u64, lparam: u64, ansi: bool) -
         }
         // The scroll bars are HTVSCROLL and HTHSCROLL, and a click there
         // tracks them (D395).
-        0x84 => scroll::hit_test(hwnd, lparam)
-            .unwrap_or_else(|| call(op::DEFAULT, &[hwnd, u64::from(message), wparam, lparam])),
+        0x84 => scroll::hit_test(hwnd, lparam).unwrap_or_else(|| mouse::default_hit_test(hwnd, lparam)),
+        // The mouse (M9 Task 28, D430).
+        0x21 | 0x7B | 0x200 | 0x205 | 0x20A | 0x20C | 0x20E | 0x319 => {
+            mouse::default_mouse(hwnd, message, wparam, lparam).unwrap_or(0)
+        }
+        // A press on a scroll bar is a system command first (M9 Task 28,
+        // D430; r1 `C.syscmd:0xf080`), which then tracks the bar.
         0xA1 if matches!(wparam, 6 | 7) => {
-            scroll::nc_button_down(hwnd, wparam, lparam);
+            SendMessageW(hwnd, 0x112, 0xF080 | wparam, lparam);
+            0
+        }
+        // A double click there is SC_VSCROLL with the hit code (0xF070 even
+        // for the vertical bar, as the press's 0xF080 is), which tracks the
+        // bar as a press does (M9 Task 28, D449; r5 `t-sb-win-arrow-dbl`:
+        // `W.ncldbl:0x7 W.syscmd:0xf070+7 W.vscroll:1`).
+        0xA3 if matches!(wparam, 6 | 7) => {
+            SendMessageW(hwnd, 0x112, 0xF070 | wparam, lparam);
+            0
+        }
+        // A press on the menu bar is SC_MOUSEMENU with HTMENU and the screen
+        // point (M9 Task 28, D446; r4 `M.syscmd:0xf090+5`), which runs the
+        // bar's loop.
+        0xA1 if wparam == 5 => {
+            SendMessageW(hwnd, 0x112, 0xF090 | wparam, lparam);
             0
         }
         // The keyboard cues' UI state (M9 Task 26, D397).
         0x127 => dialog::change_ui_state(hwnd, wparam),
         0x128 => dialog::update_ui_state(hwnd, wparam),
         0x129 => dialog::query_ui_state(hwnd),
+        // WM_PRINT (D440, Learn's DefWindowProc for WM_PRINT): nothing for
+        // a hidden window under PRF_CHECKVISIBLE; WM_ERASEBKGND under
+        // PRF_ERASEBKGND, then WM_PRINTCLIENT under PRF_CLIENT, with the
+        // DC. PRF_NONCLIENT, PRF_CHILDREN and PRF_OWNED are not drawn.
+        0x317 => {
+            if lparam & 0x1 != 0 && style_of(hwnd, -16) & 0x1000_0000 == 0 {
+                return 0;
+            }
+            if lparam & 0x8 != 0 {
+                SendMessageW(hwnd, 0x14, wparam, 0);
+            }
+            if lparam & 0x4 != 0 {
+                SendMessageW(hwnd, 0x318, wparam, lparam);
+            }
+            0
+        }
         // WM_CANCELMODE releases the window's capture (M9 Task 26, run r3
         // cap-disable-capture-trace).
         0x1F => {
@@ -595,6 +669,19 @@ pub extern "system" fn DefWindowProcA(hwnd: u64, message: u32, wparam: u64, lpar
 /// is 24 for a window that was visible, 0 otherwise.
 #[unsafe(no_mangle)]
 pub extern "system" fn ShowWindow(hwnd: u64, command: i32) -> u32 {
+    // WH_CBT's HCBT_MINMAX before a minimize, a maximize, or a restore of
+    // a minimized or maximized window (M9 Task 46, D442): a veto leaves the
+    // window as it is, and the value says whether it was visible.
+    if hooks::installed(hooks::WH_CBT) && state::IsWindow(hwnd) != 0 {
+        let changes = match command {
+            2 | 3 | 6 | 7 | 11 => true,
+            1 | 9 => geometry::IsIconic(hwnd) != 0 || geometry::IsZoomed(hwnd) != 0,
+            _ => false,
+        };
+        if changes && hooks::cbt(hooks::HCBT_MINMAX, hwnd, command as u32 as u64) {
+            return if state::IsWindowVisible(hwnd) != 0 { 24 } else { 0 };
+        }
+    }
     geometry::show_window(hwnd, command as u32, 0)
 }
 
@@ -749,19 +836,43 @@ pub extern "system" fn PostQuitMessage(code: i32) {
 /// message (or, for PeekMessage, nothing) is found.
 fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi: bool) -> u64 {
     let operation = if get { op::GET } else { op::PEEK };
+    let remove = get || flags & 1 != 0;
+    // GetMessage tells WH_FOREGROUNDIDLE before it waits (D442).
+    let idle_hook = || get && hooks::installed(hooks::WH_FOREGROUNDIDLE);
+    let mut idle = idle_hook();
     loop {
         let mut r: Record = [0; 8];
-        let (v, e) =
-            call_e(operation, &[msg, hwnd, u64::from(min), u64::from(max), u64::from(flags), ptr::addr_of(&mut r)]);
+        let (v, e) = call_e(
+            operation,
+            &[msg, hwnd, u64::from(min), u64::from(max), u64::from(flags), ptr::addr_of(&mut r), u64::from(idle)],
+        );
         if e != 0 {
             ptr::set_last_error(e);
             return v;
         }
         match r[0] {
-            rec::SENT | rec::CALLBACK => serve(&r),
+            rec::SENT | rec::CALLBACK => {
+                serve(&r);
+                idle = idle_hook();
+            }
+            rec::IDLE => {
+                idle = false;
+                foreground_idle();
+            }
             // The caret's blink: user32's own timer (M9 Task 26, D369).
             rec::CARET => cursor::caret_blink(),
+            // A pointer record: hit test, activation, WM_SETCURSOR (M9
+            // Task 28, D430), then retrieve again.
+            rec::POINTER => mouse::complete(&r),
             rec::MESSAGE_KIND => {
+                // WH_KEYBOARD or WH_MOUSE for hardware input, then
+                // WH_GETMESSAGE, which may change the MSG (D442).
+                if hooks::input_blocked(msg, &r, remove) {
+                    continue;
+                }
+                if hooks::installed(hooks::WH_GETMESSAGE) {
+                    hooks::call(hooks::WH_GETMESSAGE, hooks::HC_ACTION, u64::from(remove), msg);
+                }
                 if ansi {
                     let m = ptr::read_u32(msg + 8);
                     let wp = ptr::read_u64(msg + 16);
@@ -771,6 +882,15 @@ fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi
             }
             _ => return v,
         }
+    }
+}
+
+/// WH_FOREGROUNDIDLE when this thread is the foreground thread (Learn,
+/// ForegroundIdleProc: "the foreground thread is about to become idle").
+fn foreground_idle() {
+    let fg = focus::GetForegroundWindow();
+    if fg != 0 && call_e(op::QUERY, &[fg, nt_types::window::query::THREAD]).0 as u32 == k::GetCurrentThreadId() {
+        hooks::call(hooks::WH_FOREGROUNDIDLE, hooks::HC_ACTION, 0, 0);
     }
 }
 
@@ -867,7 +987,9 @@ fn send(
     }
     match r[0] {
         rec::LOCAL => {
-            let result = call_window(Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi);
+            let result = hooks::around_sent(hwnd, message, wp, lp, true, || {
+                call_window(Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi)
+            });
             // A callback send to this thread calls back at once (run r1,
             // send-callback-same-order).
             if kind == sf::CALLBACK && cb != 0 {
@@ -1130,15 +1252,28 @@ pub extern "system" fn GetClientRect(hwnd: u64, rect: u64) -> u32 {
     call(op::CLIENT_RECT, &[hwnd, rect]) as u32
 }
 
+/// GetDC: GetDCEx's client DC with the clipping the window's styles and
+/// its class's CS_PARENTDC give (M9 Task 46, D443).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDC(hwnd: u64) -> u64 {
-    call(op::GET_DC, &[hwnd, 0])
+    call(op::GET_DC, &[hwnd, 0, 0, 1])
 }
 
+/// GetWindowDC: GetDCEx's window DC (DCX_WINDOW) with the styles' clipping.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetWindowDC(hwnd: u64) -> u64 {
-    call(op::GET_DC, &[hwnd, 1])
+    call(op::GET_DC, &[hwnd, DCX_WINDOW, 0, 1])
 }
+
+/// GetDCEx (D443): the DCX_* flags choose the DC and its clipping; under
+/// DCX_INTERSECTRGN or DCX_EXCLUDERGN the system owns `hrgn` once the call
+/// succeeds and deletes it when the DC is released.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDCEx(hwnd: u64, hrgn: u64, flags: u32) -> u64 {
+    call(op::GET_DC, &[hwnd, u64::from(flags), hrgn, 0])
+}
+
+const DCX_WINDOW: u64 = 0x1;
 
 #[unsafe(no_mangle)]
 pub extern "system" fn ReleaseDC(hwnd: u64, hdc: u64) -> i32 {
@@ -1193,6 +1328,27 @@ pub extern "system" fn InvalidateRect(hwnd: u64, rect: u64, erase: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn ValidateRect(hwnd: u64, rect: u64) -> u32 {
     call(op::INVALIDATE, &[hwnd, rect, 0, u64::from(RDW_VALIDATE)]) as u32
+}
+
+/// InvalidateRgn (M9 Task 46, D443): `hrgn` in client coordinates joins
+/// the update region (NULL: the whole client), children as InvalidateRect
+/// takes them; the answer is always nonzero (Learn), an error is only the
+/// last error.
+#[unsafe(no_mangle)]
+pub extern "system" fn InvalidateRgn(hwnd: u64, hrgn: u64, erase: u32) -> u32 {
+    let flags = RDW_INVALIDATE | if erase != 0 { RDW_ERASE } else { 0 };
+    let (_, e) = call_e(op::INVALIDATE, &[hwnd, 0, hrgn, u64::from(flags)]);
+    if e != 0 {
+        ptr::set_last_error(e);
+    }
+    1
+}
+
+/// ValidateRgn (D443): `hrgn` in client coordinates leaves the update
+/// region (NULL: all of it).
+#[unsafe(no_mangle)]
+pub extern "system" fn ValidateRgn(hwnd: u64, hrgn: u64) -> u32 {
+    call(op::INVALIDATE, &[hwnd, 0, hrgn, u64::from(RDW_VALIDATE)]) as u32
 }
 
 /// UpdateWindow sends WM_PAINT now if the update region is not empty.

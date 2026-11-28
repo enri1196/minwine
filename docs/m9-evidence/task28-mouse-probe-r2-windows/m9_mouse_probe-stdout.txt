@@ -1,0 +1,425 @@
+observe user32 loaded
+observe comctl32 loaded
+observe begin-basics 
+observe system-dpi 96
+observe sm-cxdoubleclk 4
+observe sm-cydoubleclk 4
+observe sm-cmousebuttons 5
+observe sm-mousepresent 1
+observe sm-mousewheelpresent 1
+observe sm-mousehwheelpresent 0
+observe sm-swapbutton 0
+observe sm-cxdrag 4
+observe sm-cydrag 4
+observe sm-cxcursor 32
+observe sm-cycursor 32
+observe sm-remotesession 0
+observe sm-digitizer 0
+observe sm-maximumtouches 0
+observe sm-cmonitors 1
+observe spi-wheelscrolllines 1 3 0
+observe spi-wheelscrollchars 1 3 0
+observe spi-mousehovertime 1 400 0
+observe spi-mousehoverwidth 1 4 0
+observe spi-mousehoverheight 1 4 0
+observe spi-mousespeed 1 10 0
+observe spi-mousewheelrouting 1 2 0
+observe spi-mousetrails 1 0 0
+observe spi-mousesonar 1 0 0
+observe spi-mouse 1 0
+observe spi-mouse-values 6,10,1
+observe dblclk-time 500
+observe dblclk-set-600 1 0
+observe dblclk-after-600 600
+observe dblclk-set-0 1 0
+observe dblclk-after-0 500
+observe dblclk-set-6000 1 0
+observe dblclk-after-6000 5000
+observe dblclk-set-50 1 0
+observe dblclk-after-50 50
+observe dblclk-set-0xffffffff 1 0
+observe dblclk-after-0xffffffff 5000
+observe dblclk-restored 1
+observe showcursor-false-1 -1 0
+observe showcursor-false-2 -2 0
+observe showcursor-true-1 -1 0
+observe showcursor-true-2 0 0
+observe showcursor-true-3 1 0
+observe showcursor-false-3 0 0
+observe getcursor-start set
+observe setcursor-null-old same
+observe getcursor-after-null zero
+observe getcursorpos 1 0
+observe getcursorpos-null 0 998
+observe getphysicalcursorpos-null 0 998
+observe physical-vs-logical same
+observe setcursorpos-100 1 0
+observe cursor-after-100 100,100
+observe setcursorpos-outside 1 0
+observe cursor-after-outside 0,-1
+observe setphysicalcursorpos-120 1 0
+observe cursor-after-physical-120 120,120
+observe getclip 1 0
+observe getclip-start-is-virtual-screen yes
+observe getclip-null 0 998
+observe clip-a 1 0
+observe getclip-after-a 100,100,200,150
+observe cursor-clipped-low 100,100
+observe cursor-clipped-high 199,149
+observe clip-empty 1 0
+observe getclip-after-empty 150,120,150,120
+observe cursor-after-empty 149,119
+observe clip-inverted 0 5
+observe getclip-after-inverted 150,120,150,120
+observe clip-beyond 0 5
+observe getclip-after-beyond-is-virtual-screen no
+observe clip-a-again 0 5
+observe clip-null 1 0
+observe getclip-after-null-is-virtual-screen yes
+observe clip-after-activate-other kept
+observe clip-after-destroy-active kept
+observe clip-fg-foreground ours
+observe clip-fg-empty 1 0
+observe clip-fg-inverted 1 0
+observe getclip-after-fg-inverted 0,0,1024,768
+observe clip-fg-beyond 1 0
+observe getclip-after-fg-beyond-is-virtual-screen yes
+observe clip-fg-a 1 0
+observe clip-after-minimize reset
+observe clip-bad-pointer 0 998
+observe getcursorpos-bad-pointer 0 998
+observe begin-track 
+observe tme-size0 0 87
+observe tme-size-big 0 87
+observe tme-badwnd 0 1400
+observe tme-nullwnd 0 1400
+observe tme-unknown-flag 0 1004
+observe tme-noflags 1 0
+observe tme-query-none 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe tme-leave-outside 1 0
+observe t-tmeleave-outside A.leave
+observe tme-leave-a 1 0
+observe tme-query-leave 1 0 flags 0x2 hwnd A hover 0 size 24
+observe t-tmeleave-a-to-b A.leave
+observe tme-query-after-leave 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe tme-leave-a2 1 0
+observe t-tmeleave-a-to-child C.nchit:s30,30=1 C.setcur:C,1,0x200 A.setcur:C,1,0x200 C.move:0x0,30,30 A.leave
+observe tme-hover-default 1 0
+observe tme-query-hover 1 0 flags 0x1 hwnd A hover 400 size 24
+observe t-tmehover-default A.hover:0x0,250,150
+observe tme-hover-100-cancel 1 0
+observe tme-cancel-hover 1 0
+observe tme-query-after-cancel 1 0 flags 0x2 hwnd A hover 0 size 24
+observe t-tmeafter-cancel -
+observe tme-cancel-leave 1 0
+observe tme-hover-0 1 0
+observe t-tmehover-0 A.hover:0x0,250,150
+observe tme-nonclient-leave 1 0
+observe t-tmenonclient-leave A.ncleave
+observe tme-desktop 1 0
+observe cctme-size0 0 87
+observe cctme-size-big 0 87
+observe cctme-badwnd 0 1400
+observe cctme-nullwnd 0 1400
+observe cctme-unknown-flag 0 1004
+observe cctme-noflags 1 0
+observe cctme-query-none 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe cctme-leave-outside 1 0
+observe t-cctmeleave-outside A.leave
+observe cctme-leave-a 1 0
+observe cctme-query-leave 1 0 flags 0x2 hwnd A hover 0 size 24
+observe t-cctmeleave-a-to-b B.nchit:s100,100=1 B.setcur:B,1,0x200 B.move:0x0,100,100 A.leave
+observe cctme-query-after-leave 1 0 flags 0x0 hwnd 0 hover 0 size 24
+observe cctme-leave-a2 1 0
+observe t-cctmeleave-a-to-child C.nchit:s30,30=1 C.setcur:C,1,0x200 A.setcur:C,1,0x200 C.move:0x0,30,30 A.leave
+observe cctme-hover-default 1 0
+observe cctme-query-hover 1 0 flags 0x1 hwnd A hover 400 size 24
+observe t-cctmehover-default A.hover:0x0,250,150
+observe cctme-hover-100-cancel 1 0
+observe cctme-cancel-hover 1 0
+observe cctme-query-after-cancel 1 0 flags 0x2 hwnd A hover 0 size 24
+observe t-cctmeafter-cancel -
+observe cctme-cancel-leave 1 0
+observe cctme-hover-0 1 0
+observe t-cctmehover-0 A.hover:0x0,250,150
+observe cctme-nonclient-leave 1 0
+observe t-cctmenonclient-leave A.ncleave
+observe cctme-desktop 1 0
+observe begin-rawinfo 
+observe ridl-count-query 0 0
+observe ridl-bad-size -1 87
+observe ridl-null-count -1 998
+observe ridl-small -1 122
+observe ridl-small-count 2
+observe ridl-list 2 0
+observe ridl-list-count-unchanged 1
+observe ridl-total 2
+observe ridl-mice 1
+observe ridl-keyboards 1
+observe ridl-hid 0
+observe ridi-name-size-w-mouse 0 0
+observe ridi-name-chars-w-mouse 104
+observe ridi-name-chars-a-mouse 208
+observe ridi-name-w-result-mouse 104
+observe ridi-name-w-prefix-mouse \\?\
+observe ridi-name-w-len-mouse 103
+observe ridi-name-small-mouse -1 122
+observe ridi-name-small-size-mouse 104
+observe ridi-info-mouse 32 0
+observe ridi-info-size-mouse 32
+observe ridi-info-type-mouse 0
+observe ridi-mouse-id-mouse 256
+observe ridi-mouse-buttons-mouse 5
+observe ridi-mouse-rate-mouse 0
+observe ridi-mouse-hwheel-mouse 0
+observe ridi-info-cbsize0-mouse 32 0
+observe ridi-info-small-mouse -1 122
+observe ridi-info-small-size-mouse 32
+observe ridi-preparsed-size-mouse 0 0
+observe ridi-preparsed-bytes-mouse 0
+observe ridi-bad-command-mouse -1 87
+observe ridi-name-size-w-keyboard 0 0
+observe ridi-name-chars-w-keyboard 127
+observe ridi-name-chars-a-keyboard 254
+observe ridi-name-w-result-keyboard 127
+observe ridi-name-w-prefix-keyboard \\?\
+observe ridi-name-w-len-keyboard 126
+observe ridi-name-small-keyboard -1 122
+observe ridi-name-small-size-keyboard 127
+observe ridi-info-keyboard 32 0
+observe ridi-info-size-keyboard 32
+observe ridi-info-type-keyboard 1
+observe ridi-kbd-type-keyboard 81
+observe ridi-kbd-subtype-keyboard 0
+observe ridi-kbd-mode-keyboard 1
+observe ridi-kbd-fkeys-keyboard 12
+observe ridi-kbd-indicators-keyboard 3
+observe ridi-kbd-keys-keyboard 101
+observe ridi-info-cbsize0-keyboard 32 0
+observe ridi-info-small-keyboard -1 122
+observe ridi-info-small-size-keyboard 32
+observe ridi-preparsed-size-keyboard 0 0
+observe ridi-preparsed-bytes-keyboard 0
+observe ridi-bad-command-keyboard -1 87
+observe ridi-bad-handle -1 6
+observe ridi-null-handle -1 6
+observe reg-list-start 0 0
+observe reg-mouse 1 0
+observe reg-list-mouse 1 0 1/2/0x0/0
+observe reg-mouse-again-hwnd 1 0
+observe reg-list-mouse-hwnd 1 0 1/2/0x0/A
+observe reg-bad-size 0 87
+observe reg-bad-size-big 0 87
+observe reg-null 0 87
+observe reg-count0 0 87
+observe reg-remove-with-hwnd 0 87
+observe reg-inputsink-no-hwnd 0 87
+observe reg-inputsink-hwnd 1 0
+observe reg-list-inputsink 1 0 1/2/0x100/A
+observe reg-exinputsink-hwnd 1 0
+observe reg-inputsink-exinputsink 1 0
+observe reg-capturemouse-alone 0 1004
+observe reg-capturemouse-nolegacy-no-hwnd 0 1004
+observe reg-capturemouse-nolegacy 1 0
+observe reg-list-capturemouse 1 0 1/2/0x230/A
+observe reg-nolegacy 1 0
+observe reg-nohotkeys-mouse 0 1004
+observe reg-appkeys-mouse 0 1004
+observe reg-appkeys-keyboard-alone 0 1004
+observe reg-appkeys-keyboard-nolegacy 1 0
+observe reg-capturemouse-keyboard 1 0
+observe reg-keyboard 1 0
+observe reg-unknown-flag 0 1004
+observe reg-unknown-flag-high 0 1004
+observe reg-page0 0 87
+observe reg-usage0 0 87
+observe reg-pageonly-usage 0 87
+observe reg-pageonly 1 0
+observe reg-exclude 1 0
+observe reg-exclude-hwnd 0 87
+observe reg-gamepad-sink-devnotify 1 0
+observe reg-joystick-sink-devnotify 1 0
+observe reg-vendor-page 1 0
+observe reg-bad-hwnd 0 87
+observe reg-list-many 6 0 1/0/0x20/0 1/2/0x30/0 1/4/0x100/A 1/5/0x100/A 1/6/0x0/0 65280/1/0x0/0
+observe reg-other-thread-hwnd 1 0
+observe reg-list-other-thread 6 0 1/0/0x20/0 1/2/0x0/O 1/4/0x100/A 1/5/0x100/A 1/6/0x0/0 65280/1/0x0/0
+observe reg-list-other-thread-gone 5 0 1/0/0x20/0 1/4/0x100/A 1/5/0x100/A 1/6/0x0/0 65280/1/0x0/0
+observe reg-two-one-bad 0 87
+observe reg-list-two-one-bad 5 0 1/0/0x20/0 1/4/0x100/A 1/5/0x100/A 1/6/0x0/0 65280/1/0x0/0
+observe reg-remove-mouse 1 0
+observe reg-remove-mouse-again 1 0
+observe reg-remove-keyboard 1 0
+observe reg-remove-never 1 0
+observe reg-list-after-removes 4 0 1/0/0x20/0 1/4/0x100/A 1/5/0x100/A 65280/1/0x0/0
+observe regd-query 0 0
+observe regd-query-count 4
+observe reg-mouse-w 1 0
+observe reg-list-after-destroy-target 5 0 1/0/0x20/0 1/2/0x0/W 1/4/0x100/A 1/5/0x100/A 65280/1/0x0/0
+observe reg-list-end 0 0
+observe rid-null-handle -1 6
+observe rid-bad-handle -1 6
+observe rib-empty-query 0 0
+observe rib-empty-query-size 0
+observe rib-empty 0 0
+observe rib-bad-header -1 87
+observe rib-null-size -1 87
+observe begin-si-check 
+observe sic-foreground A
+observe sic-send-abs 1 0
+observe sic-landed 0,0
+observe t-sic-abs A.nchit:s260,160=1 A.nchit:s260,160=1 A.setcur:A,1,0x200 A.move:0x0,260,160
+observe sic-send-rel 1 0
+observe sic-rel-moved 3,0
+observe t-sic-rel A.nchit:s265,160=1 A.nchit:s263,160=1 A.setcur:A,1,0x200 A.move:0x0,263,160
+observe sic-ok 1
+observe buttons-at-end 0
+observe begin-clicks 
+observe t-move-a A.nchit:s250,150=1 A.setcur:A,1,0x200 A.move:0x0,250,150
+observe move-status 0x20002
+observe move-coalesced-pt 253,152
+observe move-coalesced-count 1
+observe click-status-down 0x40004
+observe click-async-before-get 1
+observe click-keystate-before-get 0
+observe click-peek-noremove 1
+observe click-keystate-after-noremove 0
+observe click-keystate-after-remove -127
+observe click-msg-pt 250,150
+observe click-msg-time-close 1
+observe t-click-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a1 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0
+observe click-keystate-after-up 1
+observe t-click-right A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x204 A.rdown:0x2,250,150,p250,150,tnow,k2,a0 A.nchit:s250,150=1 A.setcur:A,1,0x205 A.rup:0x0,250,150,p250,150,tnow,k0,a0 A.ctxmenu:A,s250,150
+observe t-click-middle A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x207 A.mdown:0x10,250,150,p250,150,tnow,k4,a0 A.nchit:s250,150=1 A.setcur:A,1,0x208 A.mup:0x0,250,150,p250,150,tnow,k0,a0
+observe t-click-x1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x20b A.xdown:0x10020,250,150,p250,150,tnow,k8,a0 A.nchit:s250,150=1 A.setcur:A,1,0x20c A.xup:0x10000,250,150,p250,150,tnow,k0,a0 A.appcmd:A,0x80010000
+observe t-click-x2 A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x20b A.xdown:0x20040,250,150,p250,150,tnow,k16,a0 A.nchit:s250,150=1 A.setcur:A,1,0x20c A.xup:0x20000,250,150,p250,150,tnow,k0,a0 A.appcmd:A,0x80020000
+observe t-click-left-held-right A.nchit:s250,150=1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x204 A.rdown:0x3,250,150,p250,150,tnow,k3,a0 A.nchit:s250,150=1 A.setcur:A,1,0x205 A.rup:0x1,250,150,p250,150,tnow,k1,a0 A.ctxmenu:A,s250,150 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0
+observe t-click-shift-ctrl A.nchit:s250,150=1 A.kdown:0x10 A.kdown:0x11 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0xd,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0xc,250,150,p250,150,tnow,k0,a0 A.kup:0x11 A.kup:0x10
+observe t-click-extrainfo A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0,e0x1234 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0,e0x1234
+observe t-dbl-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldbl:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0
+observe t-triple-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldbl:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0
+observe t-dbl-right-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x204 A.rdown:0x2,250,150,p250,150,tnow,k2,a0 A.nchit:s250,150=1 A.setcur:A,1,0x205 A.rup:0x0,250,150,p250,150,tnow,k0,a0 A.ctxmenu:A,s250,150 A.nchit:s250,150=1 A.setcur:A,1,0x204 A.rdbl:0x2,250,150,p250,150,tnow,k2,a0 A.nchit:s250,150=1 A.setcur:A,1,0x205 A.rup:0x0,250,150,p250,150,tnow,k0,a0 A.ctxmenu:A,s250,150
+observe t-dbl-x1-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x20b A.xdown:0x10020,250,150,p250,150,tnow,k8,a0 A.nchit:s250,150=1 A.setcur:A,1,0x20c A.xup:0x10000,250,150,p250,150,tnow,k0,a0 A.appcmd:A,0x80010000 A.nchit:s250,150=1 A.setcur:A,1,0x20b A.xdbl:0x10020,250,150,p250,150,tnow,k8,a0 A.nchit:s250,150=1 A.setcur:A,1,0x20c A.xup:0x10000,250,150,p250,150,tnow,k0,a0 A.appcmd:A,0x80010000
+observe t-dbl-late-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0
+observe t-dbl-moved-1-0 A.nchit:s250,150=1 A.nchit:s251,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s251,150=1 A.setcur:A,1,0x201 A.ldbl:0x1,251,150,p251,150,tnow,k1,a0 A.nchit:s251,150=1 A.setcur:A,1,0x202 A.lup:0x0,251,150,p251,150,tnow,k0,a0 A.nchit:s251,150=1 A.setcur:A,1,0x200 A.move:0x0,251,150
+observe t-dbl-moved-m1-0 A.nchit:s250,150=1 A.nchit:s249,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s249,150=1 A.setcur:A,1,0x201 A.ldbl:0x1,249,150,p249,150,tnow,k1,a0 A.nchit:s249,150=1 A.setcur:A,1,0x202 A.lup:0x0,249,150,p249,150,tnow,k0,a0 A.nchit:s249,150=1 A.setcur:A,1,0x200 A.move:0x0,249,150
+observe t-dbl-moved-2-0 A.nchit:s250,150=1 A.nchit:s252,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s252,150=1 A.setcur:A,1,0x201 A.ldown:0x1,252,150,p252,150,tnow,k1,a0 A.nchit:s252,150=1 A.setcur:A,1,0x202 A.lup:0x0,252,150,p252,150,tnow,k0,a0 A.nchit:s252,150=1 A.setcur:A,1,0x200 A.move:0x0,252,150
+observe t-dbl-moved-m2-0 A.nchit:s250,150=1 A.nchit:s248,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s248,150=1 A.setcur:A,1,0x201 A.ldbl:0x1,248,150,p248,150,tnow,k1,a0 A.nchit:s248,150=1 A.setcur:A,1,0x202 A.lup:0x0,248,150,p248,150,tnow,k0,a0 A.nchit:s248,150=1 A.setcur:A,1,0x200 A.move:0x0,248,150
+observe t-dbl-moved-0-1 A.nchit:s250,150=1 A.nchit:s250,151=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s250,151=1 A.setcur:A,1,0x201 A.ldbl:0x1,250,151,p250,151,tnow,k1,a0 A.nchit:s250,151=1 A.setcur:A,1,0x202 A.lup:0x0,250,151,p250,151,tnow,k0,a0 A.nchit:s250,151=1 A.setcur:A,1,0x200 A.move:0x0,250,151
+observe t-dbl-moved-0-2 A.nchit:s250,150=1 A.nchit:s250,152=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s250,152=1 A.setcur:A,1,0x201 A.ldown:0x1,250,152,p250,152,tnow,k1,a0 A.nchit:s250,152=1 A.setcur:A,1,0x202 A.lup:0x0,250,152,p250,152,tnow,k0,a0 A.nchit:s250,152=1 A.setcur:A,1,0x200 A.move:0x0,250,152
+observe t-dbl-moved-0-m2 A.nchit:s250,150=1 A.nchit:s250,148=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s250,148=1 A.setcur:A,1,0x201 A.ldbl:0x1,250,148,p250,148,tnow,k1,a0 A.nchit:s250,148=1 A.setcur:A,1,0x202 A.lup:0x0,250,148,p250,148,tnow,k0,a0 A.nchit:s250,148=1 A.setcur:A,1,0x200 A.move:0x0,250,148
+observe t-dbl-moved-1-1 A.nchit:s250,150=1 A.nchit:s251,151=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s251,151=1 A.setcur:A,1,0x201 A.ldbl:0x1,251,151,p251,151,tnow,k1,a0 A.nchit:s251,151=1 A.setcur:A,1,0x202 A.lup:0x0,251,151,p251,151,tnow,k0,a0 A.nchit:s251,151=1 A.setcur:A,1,0x200 A.move:0x0,251,151
+observe t-dbl-moved-2-2 A.nchit:s250,150=1 A.nchit:s252,152=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s252,152=1 A.setcur:A,1,0x201 A.ldown:0x1,252,152,p252,152,tnow,k1,a0 A.nchit:s252,152=1 A.setcur:A,1,0x202 A.lup:0x0,252,152,p252,152,tnow,k0,a0 A.nchit:s252,152=1 A.setcur:A,1,0x200 A.move:0x0,252,152
+observe t-dbl-inside-rect A.nchit:s250,150=1 A.nchit:s252,152=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s252,152=1 A.setcur:A,1,0x201 A.ldown:0x1,252,152,p252,152,tnow,k1,a0 A.nchit:s252,152=1 A.setcur:A,1,0x202 A.lup:0x0,252,152,p252,152,tnow,k0,a0 A.nchit:s252,152=1 A.setcur:A,1,0x200 A.move:0x0,252,152
+observe t-dbl-outside-rect-x A.nchit:s250,150=1 A.nchit:s253,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s253,150=1 A.setcur:A,1,0x201 A.ldown:0x1,253,150,p253,150,tnow,k1,a0 A.nchit:s253,150=1 A.setcur:A,1,0x202 A.lup:0x0,253,150,p253,150,tnow,k0,a0 A.nchit:s253,150=1 A.setcur:A,1,0x200 A.move:0x0,253,150
+observe t-dbl-outside-rect-y A.nchit:s250,150=1 A.nchit:s250,153=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s250,153=1 A.setcur:A,1,0x201 A.ldown:0x1,250,153,p250,153,tnow,k1,a0 A.nchit:s250,153=1 A.setcur:A,1,0x202 A.lup:0x0,250,153,p250,153,tnow,k0,a0 A.nchit:s250,153=1 A.setcur:A,1,0x200 A.move:0x0,250,153
+observe t-dbl-other-button-between A.nchit:s250,150=1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s250,150=1 A.setcur:A,1,0x204 A.rdown:0x2,250,150,p250,150,tnow,k2,a0 A.nchit:s250,150=1 A.setcur:A,1,0x205 A.rup:0x0,250,150,p250,150,tnow,k0,a0 A.ctxmenu:A,s250,150 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s250,150=1 A.setcur:A,1,0x200 A.move:0x0,250,150
+observe t-dbl-child C.nchit:s40,40=1 C.nchit:s40,40=1 C.nchit:s40,40=1 C.setcur:C,1,0x200 A.setcur:C,1,0x200 C.move:0x0,40,40 C.nchit:s40,40=1 A.pnot:0x201,51,51 C.mact:A,1,0x201 A.mact:A,1,0x201 C.setcur:C,1,0x201 A.setcur:C,1,0x201 C.ldown:0x1,40,40,p40,40,tnow,k1,a0 C.nchit:s40,40=1 C.setcur:C,1,0x202 A.setcur:C,1,0x202 C.lup:0x0,40,40,p40,40,tnow,k0,a0 C.nchit:s40,40=1 A.pnot:0x201,51,51 C.mact:A,1,0x201 A.mact:A,1,0x201 C.setcur:C,1,0x201 A.setcur:C,1,0x201 C.ldbl:0x1,40,40,p40,40,tnow,k1,a0 C.nchit:s40,40=1 C.setcur:C,1,0x202 A.setcur:C,1,0x202 C.lup:0x0,40,40,p40,40,tnow,k0,a0
+observe t-dbl-child-then-parent C.nchit:s40,40=1 A.nchit:s250,150=1 C.nchit:s40,40=1 A.pnot:0x201,51,51 C.mact:A,1,0x201 A.mact:A,1,0x201 C.setcur:C,1,0x201 A.setcur:C,1,0x201 C.ldown:0x1,40,40,p40,40,tnow,k1,a0 C.nchit:s40,40=1 C.setcur:C,1,0x202 A.setcur:C,1,0x202 C.lup:0x0,40,40,p40,40,tnow,k0,a0 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a0 A.nchit:s250,150=1 A.setcur:A,1,0x202 A.lup:0x0,250,150,p250,150,tnow,k0,a0 A.nchit:s250,150=1 A.setcur:A,1,0x200 A.move:0x0,250,150
+observe sendinput-refused-detail wfp-other top-other
+observe sendinput-refused outside
+observe t-click-activates-b -
+observe after-click-b-foreground A
+observe after-click-b-focus A
+observe sendinput-refused-detail wfp-other top-other
+observe sendinput-refused outside
+observe t-dbl-b-no-class-style -
+observe t-click-activates-a-via-child C.nchit:s40,40=1 C.nchit:s40,40=1 A.pnot:0x201,51,51 C.mact:A,1,0x201 A.mact:A,1,0x201 C.setcur:C,1,0x201 A.setcur:C,1,0x201 C.ldown:0x1,40,40,p40,40,tnow,k1,a0 C.nchit:s40,40=1 C.setcur:C,1,0x202 A.setcur:C,1,0x202 C.lup:0x0,40,40,p40,40,tnow,k0,a0
+observe after-click-c-focus A
+observe sendinput-refused-detail wfp-other top-other
+observe sendinput-refused outside
+observe t-click-b-noactivate -
+observe after-noactivate-foreground A
+observe sendinput-refused-detail wfp-other top-other
+observe sendinput-refused outside
+observe t-click-b-eat -
+observe after-eat-foreground A
+observe sendinput-refused-detail wfp-other top-other
+observe sendinput-refused outside
+observe t-click-disabled-b -
+observe t-click-static A.nchit:s200,20=1 A.nchit:s200,20=1 A.setcur:A,1,0x201 A.ldown:0x1,200,20,p200,20,tnow,k1,a0 A.nchit:s200,20=1 A.setcur:A,1,0x202 A.lup:0x0,200,20,p200,20,tnow,k0,a0
+observe t-click-child-border C.nchit:s-1,49=18 C.nchit:s-1,49=18 A.pnot:0x201,10,60 C.mact:A,18,0x201 A.mact:A,18,0x201 C.setcur:C,18,0x201 A.setcur:C,18,0x201 C.ncldown:0x12,s-1,49,p-1,49,tnow,k1,a0 C.nchit:s-1,49=18 C.setcur:C,18,0x202 A.setcur:C,18,0x202 C.nclup:0x12,s-1,49,p-1,49,tnow,k0,a0
+observe t-click-child-vscroll-down-arrow C.nchit:s130,89=7 C.nchit:s130,89=7 A.pnot:0x201,141,100 C.mact:A,7,0x201 A.mact:A,7,0x201 C.setcur:C,7,0x201 A.setcur:C,7,0x201 C.ncldown:0x7,s130,89,p130,89,tnow,k1,a0 C.syscmd:0xf080 C.nchit:s130,89=7 C.setcur:C,7,0x202 A.setcur:C,7,0x202 C.nclup:0x7,s130,89,p130,89,tnow,k0,a0
+observe posted-pt 250,150
+observe posted-getmessagepos 250,150
+observe buttons-at-end 0
+observe begin-wheel 
+observe t-wheel-up-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.wheel:0x780000,s250,150,p250,150,tnow,k0,a0
+observe t-wheel-down-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.wheel:0xff880000,s250,150,p250,150,tnow,k0,a0
+observe t-wheel-fractions-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.nchit:s250,150=1 A.wheel:0x3c0000,s250,150,p250,150,tnow,k0,a0
+observe t-wheel-240-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.wheel:0xf00000,s250,150,p250,150,tnow,k0,a0
+observe t-hwheel-right-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.hwheel:0x780000,s250,150,p250,150,tnow,k0,a0
+observe t-hwheel-left-a A.nchit:s250,150=1 A.nchit:s250,150=1 A.hwheel:0xff880000,s250,150,p250,150,tnow,k0,a0
+observe wheel-three-first-wp 0x1680000
+observe wheel-three-count 1
+observe t-wheel-over-child-focus-a C.nchit:s40,40=1 C.nchit:s40,40=1 C.wheel:0x780000,s40,40,p40,40,tnow,k0,a0 A.wheel:0x780000,s51,51,p51,51,tnow,k0,a0
+observe t-wheel-over-b-focus-a B.nchit:s150,120=1 B.nchit:s150,120=1 B.wheel:0x780000,s150,120,p150,120,tnow,k0,a0
+observe wheel-over-b-foreground A
+observe t-hwheel-over-b-focus-a B.nchit:s150,120=1 B.nchit:s150,120=1 B.hwheel:0x780000,s150,120,p150,120,tnow,k0,a0
+observe t-wheel-over-a-focus-child A.nchit:s250,150=1 A.nchit:s250,150=1 A.wheel:0x780000,s250,150,p250,150,tnow,k0,a0
+observe t-wheel-over-b-capture-a B.nchit:s150,120=1 B.nchit:s150,120=1 B.wheel:0x780000,s150,120,p150,120,tnow,k0,a0
+observe buttons-at-end 0
+observe begin-capture 
+observe t-drag-a-to-b-no-capture A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a1 B.nchit:s100,100=1 B.setcur:B,1,0x200 B.move:0x1,100,100 B.nchit:s100,100=1 B.setcur:B,1,0x202 B.lup:0x0,100,100,p100,100,tnow,k0,a0
+observe drag-no-capture-getcapture 0
+observe t-drag-a-to-b-capture A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a1 A.move:0x1,460,100 A.lup:0x0,460,100,p460,100,tnow,k0,a0
+observe drag-capture-getcapture A
+observe capture-negative-lparam 0xffffffffffecffe2
+observe capture-negative-wparam 0x1
+observe capture-negative-pt -30,-20
+observe t-capture-negative-release A.nchit:s250,150=1 A.nchit:s250,150=1 A.setcur:A,1,0x201 A.ldown:0x1,250,150,p250,150,tnow,k1,a1 A.lup:0x0,-30,-20,p-30,-20,tnow,k0,a0
+observe capture-negative-after-getcapture A
+observe t-click-b-capture-a B.nchit:s100,100=1 B.nchit:s100,100=1 B.mact:B,1,0x201 A.ncact:0 A.act:0,B B.ncact:1 B.act:2,A A.killfocus:B B.setfocus:A B.setcur:B,1,0x201 B.ldown:0x1,100,100,p100,100,tnow,k1,a0 B.nchit:s100,100=1 B.setcur:B,1,0x202 B.lup:0x0,100,100,p100,100,tnow,k0,a0 B.nchit:s100,100=1 B.setcur:B,1,0x200 B.move:0x0,100,100
+observe click-b-capture-a-foreground B
+observe click-b-capture-a-getcapture 0
+observe t-release-capture -
+observe t-capture-c-then-a C.capchg:A
+observe t-capture-destroyed B.nchit:s100,100=1 B.setcur:B,1,0x200 B.move:0x0,100,100
+observe capture-after-destroy 0
+observe buttons-at-end 0
+observe begin-rawsi 
+observe raw-status-after-move 0x4000400
+observe t-raw-move-rel A.nchit:s257,150=1 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x0,d0,r0x0,x7,y0,e0x55 A.nchit:s257,150=1 A.setcur:A,1,0x200 A.move:0x0,257,150
+observe t-raw-click A.nchit:s257,150=1 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x1,d0,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.setcur:A,1,0x201 A.ldown:0x1,257,150 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x2,d0,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.setcur:A,1,0x202 A.lup:0x0,257,150
+observe t-raw-buttons A.nchit:s257,150=1 A.nchit:s257,150=1 A.nchit:s257,150=1 A.nchit:s257,150=1 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x4,d0,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.setcur:A,1,0x204 A.rdown:0x2,257,150 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x8,d0,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.setcur:A,1,0x205 A.rup:0x0,257,150 A.ctxmenu:A,s257,150 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x10,d0,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.setcur:A,1,0x207 A.mdown:0x10,257,150 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x20,d0,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.setcur:A,1,0x208 A.mup:0x0,257,150 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x40,d0,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.setcur:A,1,0x20b A.xdown:0x10020,257,150 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x80,d0,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.setcur:A,1,0x20c A.xup:0x10000,257,150 A.appcmd:A,0x80010000 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x100,d0,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.setcur:A,1,0x20b A.xdown:0x20040,257,150 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x200,d0,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.setcur:A,1,0x20c A.xup:0x20000,257,150 A.appcmd:A,0x80020000
+observe t-raw-wheel A.nchit:s257,150=1 A.nchit:s257,150=1 A.nchit:s257,150=1 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x400,d120,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.wheel:0x3c0000,s257,150 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x400,d-60,r0x0,x0,y0,e0x0 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x800,d120,r0x0,x0,y0,e0x0 A.nchit:s257,150=1 A.hwheel:0x780000,s257,150
+observe t-raw-abs A.nchit:s240,140=1 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x3,b0x0,d0,r0x0,abs-in,e0x0 A.nchit:s240,139=1 A.setcur:A,1,0x200 A.move:0x0,240,139
+observe t-raw-target0-focus-child A.nchit:s243,139=1 C.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x0,d0,r0x0,x3,y0,e0x0 A.nchit:s242,139=1 A.setcur:A,1,0x200 A.move:0x0,242,139
+observe life-size-query -1 6
+observe life-size 0
+observe life-header -1 6
+observe life-small-buffer -1 6
+observe life-small-buffer-size 8
+observe life-bad-header-size -1 87
+observe life-bad-command -1 6
+observe life-noremove-read -1 6
+observe life-noremove-read-again -1 6
+observe life-remove-same-handle same
+observe life-after-remove 48 0
+observe life-after-defwindowproc 48
+observe life-after-dispatch 48 0
+observe life-nodef-after-dispatch 48 0
+observe life-nodef-after-next-message -1 6
+observe life-nodef-after-next-input -1 6
+observe rib-status-before 0x4000400
+observe rib-query 0 0
+observe rib-query-size 48
+observe rib-small -1 122
+observe rib-small-size 48
+observe rib-read 3 0
+observe rib-read-size 1024
+observe rib-entry-0 0 size 48 step 48 x 1 wp 0
+observe rib-entry-1 0 size 48 step 48 x 2 wp 0
+observe rib-entry-2 0 size 48 step 48 x 3 wp 0
+observe rib-status-after 0x400
+observe rib-left-wm-input 0
+observe t-raw-nolegacy-click-move A.nchit:s250,150=1 A.nchit:s254,150=1 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x1,d0,r0x0,x0,y0,e0x0 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x2,d0,r0x0,x0,y0,e0x0 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x0,d0,r0x0,x4,y0,e0x0
+observe t-raw-target-a-foreground-b B.nchit:s152,120=1 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x0,d0,r0x0,x2,y0,e0x0 B.nchit:s151,120=1 B.setcur:B,1,0x200 B.move:0x0,151,120
+observe t-raw-inputsink-a-foreground-b B.nchit:s153,120=1 A.input:0,n48,hs48,dev-zero,wp-same,m,f0x0,b0x0,d0,r0x0,x2,y0,e0x0 B.nchit:s152,120=1 B.setcur:B,1,0x200 B.move:0x0,152,120
+observe t-raw-key-a A.input:0,n40,hs40,dev-zero,wp-same,k,mk0x1e,f0x0,vk0x41,msg0x100,e0x0 A.kdown:0x41 A.input:0,n40,hs40,dev-zero,wp-same,k,mk0x1e,f0x1,vk0x41,msg0x101,e0x0 A.kup:0x41
+observe t-raw-key-rctrl A.input:0,n40,hs40,dev-zero,wp-same,k,mk0x1d,f0x2,vk0x11,msg0x100,e0x0 A.kdown:0x11 A.input:0,n40,hs40,dev-zero,wp-same,k,mk0x1d,f0x3,vk0x11,msg0x101,e0x0 A.kup:0x11
+observe t-raw-key-pause A.input:0,n40,hs40,dev-zero,wp-same,k,mk0x45,f0x0,vk0x13,msg0x100,e0x0 A.kdown:0x13 A.input:0,n40,hs40,dev-zero,wp-same,k,mk0x45,f0x1,vk0x13,msg0x101,e0x0 A.kup:0x13
+observe t-raw-key-nolegacy A.input:0,n40,hs40,dev-zero,wp-same,k,mk0x30,f0x0,vk0x42,msg0x100,e0x0 A.input:0,n40,hs40,dev-zero,wp-same,k,mk0x30,f0x1,vk0x42,msg0x101,e0x0
+observe t-raw-devnotify A.devchg:1
+observe buttons-at-end 0
+observe done

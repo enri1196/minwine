@@ -52,6 +52,10 @@ impl<H: Host> Runtime<H> {
                     ui = lock(&self.windows);
                 }
                 let Ok(vk) = u8::try_from(a[1]) else { return Ok(0) };
+                // The mouse buttons follow SDL at once (M9 Task 28, D429).
+                if let Some(down) = ui.mouse.async_key(vk) {
+                    return Ok(if down { 0x8000 } else { 0 });
+                }
                 Ok(if ui.input.async_keys.down(vk) { 0x8000 } else { 0 })
             }
             sel::GET_STATE => {
@@ -113,7 +117,7 @@ impl<H: Host> Runtime<H> {
                     let st = ui.input.state(tid);
                     let to = if st.focus != 0 { st.focus } else { st.active };
                     if to != 0 {
-                        let now = self.time().interrupt_time() / 10_000;
+                        let now = self.now_ms();
                         let m = Message {
                             hwnd: to,
                             message: WM_KEYUP,

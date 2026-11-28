@@ -1,0 +1,7 @@
+controls buttons: ok
+controls edits: ok
+controls lists: ok
+controls combo: ok
+controls scrollbars: ok
+controls dragdrop: ok
+m9 mouse raw controls: pass

@@ -1,0 +1,27 @@
+# cargo xtask conformance, debug build of the D421 tree, same VM, 2026-11-23.
+
+## Default run (cases up to M8), stopped by the session's one-hour limit
+## after math_bessel_order
+87 cases ok. Failed only: the corpus-* cases whose binaries are not in this
+checkout (tests/corpus/bin: No such file or directory), on any build.
+
+## The rest of the default set (not math) and the M9 cases that use sync
+cargo xtask conformance msvcp140_abi ... vcruntime140_mem m9_fastsync_races
+  m9_wait_races m9_apc m9_apc_caught m9_apc_ex m9_apc_unhandled
+  m9_apc_unhandled_remaining m9_iocp m9_iocp_pending m9_iocp_suspend m9_timer
+  m9_timerqueue m9_tpio m9_tpio_callbacks m9_tpio_teardown m9_createprocess
+  m9_childpipe m9_inherit_native m9_stdinherit m9_cancel_sync
+  m9_overlapped_native m9_uring m9_pipes m9_locks m9_msg m9_com_pump
+57 ok, 2 failed:
+- m9_msg: needs a Wayland display (XDG_RUNTIME_DIR is not set here).
+- m9_iocp_suspend: "Native Windows only" (its case.txt); fails the same way
+  on master and with MINWINE_FAST_SYNC=0.
+
+## Repeats
+cargo xtask conformance --repeat 50 m9_fastsync_races m9_wait_races
+m9_fastsync_races: ok (50 runs)
+m9_wait_races: ok (50 runs)
+
+## m9_fastsync_races under other builds (one run each)
+master 7a1d8e2 (its minwine and DLLs): every family ok, exit 0
+D421 tree, MINWINE_FAST_SYNC=0: every family ok, exit 0

@@ -1,0 +1,4 @@
+# M9 Task 46 (D435): CommandLineToArgvW and the HDROP functions over
+# DROPFILES blocks the program builds (tests/guest-progs/shell_argv_drop.c).
+exe = shell_argv_drop.exe
+since = M9

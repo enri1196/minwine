@@ -1,0 +1,24 @@
+# M9 Task 28 (D428 to D432, D446 to D449): mouse messages, raw input, the
+# cursor functions and TrackMouseEvent, self-checking
+# (tests/guest-progs/m9_mouse_raw.c). The fixture runs the native probe
+# (m9_mouse_probe.exe beside it) and compares each line with the line of the
+# same name and occurrence native probe run r5 printed (run 45802158677,
+# docs/m9-evidence/task28-mouse-probe-r5-windows; r4's families and the
+# controls and DoDragDrop by mouse), under D447's, D448's and D449's rules:
+# values leave out the runner's thread timers; the differences the
+# decisions keep (SKIP); the device names' sizes as relations (NAMES); the
+# session's display (SESSION); the warps and the windowless clip D432
+# refuses (WARP, CLIP); the system's mouse moves in the traces of injected
+# input (MOVES, D448); auto-repeat's and DoDragDrop's counts within half and
+# twice r5's, and a held arrow's position (COUNTS, D449, D450); the families
+# that need SendInput, post-M9 (ABSENT). No goldens. The windows-evidence is
+# native fixture run r4 (run 45818635579), which passed against probe run r5. Real pointer input is the physical
+# runs' (`m9_mouse_raw.exe hands <seconds>`, D428 item 8).
+exe = m9_mouse_raw.exe
+files = m9_mouse_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 600
+profiles = nested-wayland physical-desktop native-windows
+release-profiles = nested-wayland native-windows
+windows-evidence = docs/m9-evidence/task28-mouse-raw-r4-windows

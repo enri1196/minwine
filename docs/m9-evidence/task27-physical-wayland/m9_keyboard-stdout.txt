@@ -1,0 +1,14 @@
+keymap us-international
+probe layouts: ok
+probe tables: ok
+probe translate: ok
+probe defproc: ok
+probe keystate: ok
+probe accel: ok
+probe imm: ok
+probe sendinput: absent
+probe menubar: absent
+probe controls: absent
+probe codepages: ok
+probe toggles: absent
+m9 keyboard: pass

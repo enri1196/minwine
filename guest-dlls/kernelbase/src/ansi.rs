@@ -26,9 +26,15 @@ pub fn utf8() -> bool {
 
 /// Decode `n` ANSI bytes at `src`, one UTF-16 unit per call of `f`. In
 /// UTF-8 an invalid sequence is U+FFFD.
-pub fn decode(src: u64, n: usize, mut f: impl FnMut(u16)) {
+pub fn decode(src: u64, n: usize, f: impl FnMut(u16)) {
+    decode_as(utf8(), src, n, f)
+}
+
+/// [`decode`] in UTF-8 (`utf8`) or code page 1252, whatever the process's
+/// ANSI code page is.
+pub fn decode_as(utf8: bool, src: u64, n: usize, mut f: impl FnMut(u16)) {
     let bytes = ptr::bytes(src, n);
-    if !utf8() {
+    if !utf8 {
         bytes.iter().for_each(|&b| f(cp1252::to_unicode(b)));
         return;
     }

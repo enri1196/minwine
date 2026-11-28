@@ -76,6 +76,48 @@ impl Region {
         combine(self, o, |a, b| a && !b)
     }
 
+    /// CombineRgn's RGN_XOR.
+    pub fn xor(&self, o: &Region) -> Region {
+        combine(self, o, |a, b| a != b)
+    }
+
+    /// A region of pixel rows: row `y` covers the spans `[x0, x1)` given
+    /// for it, in any order and overlapping (D438's rasterizer).
+    pub fn from_rows(rows: &std::collections::BTreeMap<i32, Vec<(i32, i32)>>) -> Region {
+        let mut out: Vec<Rect> = Vec::new();
+        type Band = (usize, i32, Vec<(i32, i32)>);
+        let mut prev: Option<Band> = None;
+        for (&y, spans) in rows {
+            let mut s: Vec<(i32, i32)> = spans.iter().copied().filter(|&(a, b)| a < b).collect();
+            s.sort_unstable();
+            let mut band: Vec<(i32, i32)> = Vec::with_capacity(s.len());
+            for (a, b) in s {
+                match band.last_mut() {
+                    Some(last) if a <= last.1 => last.1 = last.1.max(b),
+                    _ => band.push((a, b)),
+                }
+            }
+            if band.is_empty() {
+                prev = None;
+                continue;
+            }
+            if let Some((start, bottom, ref pspans)) = prev
+                && bottom == y
+                && *pspans == band
+            {
+                for r in &mut out[start..] {
+                    r.bottom = y + 1;
+                }
+                prev = Some((start, y + 1, band));
+                continue;
+            }
+            let start = out.len();
+            out.extend(band.iter().map(|&(l, r)| Rect::new(l, y, r, y + 1)));
+            prev = Some((start, y + 1, band));
+        }
+        Region { rects: out }
+    }
+
     pub fn intersect_rect(&self, r: Rect) -> Region {
         self.intersect(&Region::from_rect(r))
     }

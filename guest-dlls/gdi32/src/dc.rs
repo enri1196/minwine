@@ -1,0 +1,349 @@
+//! A DC's state, mapping and clipping, regions, pens and brushes, lines
+//! and shapes, pixels, colour tables, alpha blending, palettes and the
+//! display DC (D438): the host does the work behind bridge operation
+//! GDI_DC. Structures a function only reads (RECT, LOGBRUSH) are read here,
+//! so a bad pointer faults in the caller as on Windows.
+
+use crate::{call, ptr, s};
+use nt_types::window::{self as op, gdi_dc as d};
+
+const CLR_INVALID: u32 = 0xFFFF_FFFF;
+const GDI_ERROR: u32 = 0xFFFF_FFFF;
+
+fn dc(selector: u64, args: &[u64]) -> u64 {
+    let mut a = [0u64; 12];
+    a[0] = selector;
+    a[1..=args.len()].copy_from_slice(args);
+    call(op::GDI_DC, &a[..=args.len()])
+}
+
+/// A selector whose value carries [`d::OK`]: `None` on failure.
+fn dc_ok(selector: u64, args: &[u64]) -> Option<u32> {
+    let v = dc(selector, args);
+    (v & d::OK != 0).then_some(v as u32)
+}
+
+fn state(hdc: u64, which: u64, set: Option<u32>) -> Option<u32> {
+    dc_ok(d::STATE, &[hdc, which, u64::from(set.is_some()), u64::from(set.unwrap_or(0))])
+}
+
+fn point(hdc: u64, which: u64, x: i32, y: i32, out: u64) -> u32 {
+    dc(d::POINT, &[hdc, which, s(x), s(y), out]) as u32
+}
+
+fn rect(at: u64) -> [i32; 4] {
+    [0, 4, 8, 12].map(|o| ptr::read_u32(at + o) as i32)
+}
+
+// ------------------------------------------------------------ state
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SaveDC(hdc: u64) -> i32 {
+    dc(d::SAVE, &[hdc]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RestoreDC(hdc: u64, level: i32) -> u32 {
+    let mut free = [0u64; 2];
+    let v = dc(d::RESTORE, &[hdc, s(level), ptr::addr_of(&mut free)]);
+    crate::free_bits(&free);
+    v as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetROP2(hdc: u64, mode: i32) -> i32 {
+    state(hdc, 0, Some(mode as u32)).unwrap_or(0) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetROP2(hdc: u64) -> i32 {
+    state(hdc, 0, None).unwrap_or(0) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetStretchBltMode(hdc: u64, mode: i32) -> i32 {
+    state(hdc, 1, Some(mode as u32)).unwrap_or(0) as i32
+}
+
+/// Not imported by the targets: added so Polygon's WINDING mode can be
+/// asked for (D438).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetPolyFillMode(hdc: u64, mode: i32) -> i32 {
+    state(hdc, 2, Some(mode as u32)).unwrap_or(0) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetGraphicsMode(hdc: u64, mode: i32) -> i32 {
+    state(hdc, 3, Some(mode as u32)).unwrap_or(0) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetLayout(hdc: u64, layout: u32) -> u32 {
+    state(hdc, 4, Some(layout)).unwrap_or(GDI_ERROR)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetDCBrushColor(hdc: u64, color: u32) -> u32 {
+    state(hdc, 5, Some(color)).unwrap_or(CLR_INVALID)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetMapMode(hdc: u64, mode: i32) -> i32 {
+    state(hdc, 7, Some(mode as u32)).unwrap_or(0) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetBrushOrgEx(hdc: u64, x: i32, y: i32, old: u64) -> u32 {
+    point(hdc, 3, x, y, old)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetViewportOrgEx(hdc: u64, x: i32, y: i32, old: u64) -> u32 {
+    point(hdc, 0, x, y, old)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowOrgEx(hdc: u64, x: i32, y: i32, old: u64) -> u32 {
+    point(hdc, 1, x, y, old)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn OffsetWindowOrgEx(hdc: u64, x: i32, y: i32, old: u64) -> u32 {
+    point(hdc, 2, x, y, old)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn MoveToEx(hdc: u64, x: i32, y: i32, old: u64) -> u32 {
+    point(hdc, 4, x, y, old)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn DPtoLP(hdc: u64, points: u64, count: i32) -> u32 {
+    if count < 0 {
+        return 0;
+    }
+    dc(d::DP_TO_LP, &[hdc, points, count as u64]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWorldTransform(hdc: u64, xform: u64) -> u32 {
+    if xform == 0 {
+        return 0;
+    }
+    dc(d::WORLD, &[hdc, xform]) as u32
+}
+
+// ------------------------------------------------------------ regions and clipping
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CombineRgn(dst: u64, a: u64, b: u64, mode: i32) -> i32 {
+    dc(d::COMBINE, &[dst, a, b, s(mode)]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateRectRgnIndirect(r: u64) -> u64 {
+    let [l, t, rr, b] = rect(r);
+    crate::CreateRectRgn(l, t, rr, b)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateRoundRectRgn(l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> u64 {
+    dc(d::ROUND_RGN, &[s(l), s(t), s(r), s(b), s(w), s(h)])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SelectClipRgn(hdc: u64, hrgn: u64) -> i32 {
+    ExtSelectClipRgn(hdc, hrgn, 5)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ExtSelectClipRgn(hdc: u64, hrgn: u64, mode: i32) -> i32 {
+    dc(d::SELECT_CLIP, &[hdc, hrgn, s(mode)]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn IntersectClipRect(hdc: u64, l: i32, t: i32, r: i32, b: i32) -> i32 {
+    dc(d::CLIP_RECT, &[hdc, s(l), s(t), s(r), s(b), 0]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ExcludeClipRect(hdc: u64, l: i32, t: i32, r: i32, b: i32) -> i32 {
+    dc(d::CLIP_RECT, &[hdc, s(l), s(t), s(r), s(b), 1]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClipBox(hdc: u64, out: u64) -> i32 {
+    dc(d::CLIP_BOX, &[hdc, out]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetClipRgn(hdc: u64, hrgn: u64) -> i32 {
+    dc_ok(d::GET_CLIP, &[hdc, hrgn]).map_or(-1, |v| v as i32)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RectVisible(hdc: u64, r: u64) -> u32 {
+    let [l, t, rr, b] = rect(r);
+    dc(d::RECT_VISIBLE, &[hdc, s(l), s(t), s(rr), s(b)]) as u32
+}
+
+// ------------------------------------------------------------ pens and brushes
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CreatePen(style: i32, width: i32, color: u32) -> u64 {
+    dc(d::PEN, &[u64::from(style as u32), s(width), u64::from(color)])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn ExtCreatePen(style: u32, width: u32, brush: u64, count: u32, styles: u64) -> u64 {
+    let (bs, bc, bh) = (ptr::read_u32(brush), ptr::read_u32(brush + 4), ptr::read_u64(brush + 8));
+    let args = [u64::from(style), u64::from(width), u64::from(bs), u64::from(bc), bh, u64::from(count), styles];
+    dc(d::EXT_PEN, &args)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateHatchBrush(style: i32, color: u32) -> u64 {
+    dc(d::HATCH, &[s(style), u64::from(color)])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CreatePatternBrush(bitmap: u64) -> u64 {
+    dc(d::PATTERN, &[bitmap])
+}
+
+// ------------------------------------------------------------ lines and shapes
+
+#[unsafe(no_mangle)]
+pub extern "system" fn LineTo(hdc: u64, x: i32, y: i32) -> u32 {
+    dc(d::LINE_TO, &[hdc, s(x), s(y)]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Polyline(hdc: u64, points: u64, count: i32) -> u32 {
+    if count < 2 {
+        return 0;
+    }
+    dc(d::POLY, &[hdc, points, count as u64, 0]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Polygon(hdc: u64, points: u64, count: i32) -> u32 {
+    if count < 2 {
+        return 0;
+    }
+    dc(d::POLY, &[hdc, points, count as u64, 1]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Rectangle(hdc: u64, l: i32, t: i32, r: i32, b: i32) -> u32 {
+    dc(d::SHAPE, &[hdc, 0, s(l), s(t), s(r), s(b), 0, 0]) as u32
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn RoundRect(hdc: u64, l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> u32 {
+    dc(d::SHAPE, &[hdc, 1, s(l), s(t), s(r), s(b), s(w), s(h)]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Ellipse(hdc: u64, l: i32, t: i32, r: i32, b: i32) -> u32 {
+    dc(d::SHAPE, &[hdc, 2, s(l), s(t), s(r), s(b), 0, 0]) as u32
+}
+
+// ------------------------------------------------------------ pixels and DIBs
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPixel(hdc: u64, x: i32, y: i32) -> u32 {
+    dc_ok(d::PIXEL, &[hdc, s(x), s(y), 0, 0]).unwrap_or(CLR_INVALID)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetPixel(hdc: u64, x: i32, y: i32, color: u32) -> u32 {
+    dc_ok(d::PIXEL, &[hdc, s(x), s(y), 1, u64::from(color)]).unwrap_or(u32::MAX)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetDIBits(
+    hdc: u64,
+    bitmap: u64,
+    start: u32,
+    lines: u32,
+    bits: u64,
+    info: u64,
+    usage: u32,
+) -> i32 {
+    crate::touch(info);
+    dc(d::SET_DIBITS, &[hdc, bitmap, u64::from(start), u64::from(lines), bits, info, u64::from(usage)]) as i32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDIBColorTable(hdc: u64, start: u32, count: u32, quads: u64) -> u32 {
+    dc(d::COLOR_TABLE, &[hdc, u64::from(start), u64::from(count), quads, 0]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetDIBColorTable(hdc: u64, start: u32, count: u32, quads: u64) -> u32 {
+    dc(d::COLOR_TABLE, &[hdc, u64::from(start), u64::from(count), quads, 1]) as u32
+}
+
+/// `BOOL GdiAlphaBlend(HDC, int, int, int, int, HDC, int, int, int, int,
+/// BLENDFUNCTION)`: the BLENDFUNCTION's four bytes come by value.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn GdiAlphaBlend(
+    dst: u64,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    src: u64,
+    sx: i32,
+    sy: i32,
+    sw: i32,
+    sh: i32,
+    blend: u32,
+) -> u32 {
+    dc(d::ALPHA, &[dst, s(x), s(y), s(w), s(h), src, s(sx), s(sy), s(sw), s(sh), u64::from(blend)]) as u32
+}
+
+// ------------------------------------------------------------ palettes
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CreatePalette(logpalette: u64) -> u64 {
+    if logpalette == 0 {
+        return 0;
+    }
+    dc(d::PALETTE, &[logpalette])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SelectPalette(hdc: u64, hpal: u64, _background: u32) -> u64 {
+    dc(d::SELECT_PALETTE, &[hdc, hpal])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn RealizePalette(hdc: u64) -> u32 {
+    dc_ok(d::REALIZE, &[hdc]).unwrap_or(GDI_ERROR)
+}
+
+// ------------------------------------------------------------ the display DC
+
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateDCW(driver: u64, device: u64, _output: u64, _mode: u64) -> u64 {
+    dc(d::DISPLAY_DC, &[driver, device])
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetDeviceGammaRamp(hdc: u64, ramp: u64) -> u32 {
+    dc(d::GAMMA, &[hdc, ramp, 0]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn SetDeviceGammaRamp(hdc: u64, ramp: u64) -> u32 {
+    dc(d::GAMMA, &[hdc, ramp, 1]) as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn GetICMProfileW(hdc: u64, size: u64, name: u64) -> u32 {
+    dc(d::ICM, &[hdc, size, name]) as u32
+}

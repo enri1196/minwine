@@ -1,0 +1,8 @@
+{"command": "pipewire + wireplumber (owned instance, smoke)", "exit": "ready", "duration_ms": 61, "log": "logs"}
+{"command": "analyser smoke (pw-cat, pw-record)", "exit": "pass", "duration_ms": 9172, "log": "target/m9/task-31/loopback"}
+{"command": "pipewire + wireplumber (owned instance, sys)", "exit": "ready", "duration_ms": 198, "log": "logs"}
+{"command": "cargo test -p sys --test sdl_audio -- --ignored (in the owned instance)", "exit": "0", "duration_ms": 1313, "log": "target/m9/task-05/check/audio-loopback/logs/host-sys-sdl_audio.log"}
+{"command": "pipewire + wireplumber (owned instance, platform)", "exit": "ready", "duration_ms": 62, "log": "logs"}
+{"command": "cargo test -p platform --test sdl_audio -- --ignored (in the owned instance)", "exit": "0", "duration_ms": 1413, "log": "target/m9/task-05/check/audio-loopback/logs/host-platform-sdl_audio.log"}
+{"command": "pipewire + wireplumber (owned instance, cases)", "exit": "ready", "duration_ms": 60, "log": "logs"}
+{"command": "minwine run m9_audio_service.exe", "exit": "0", "duration_ms": 3373, "log": "target/m9/task-05/check/audio-loopback/cases/m9_audio_service/stdout"}

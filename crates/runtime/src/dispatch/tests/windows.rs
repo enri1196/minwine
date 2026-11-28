@@ -140,6 +140,79 @@ fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
     client.stop();
     join.join().unwrap();
 }
+/// M9 Task 46 (D443): a window made with WS_EX_LAYERED gets an SDL window
+/// with an alpha channel and is not shown until its attributes come; the
+/// alpha reaches the compositor as the opacity, the colour key as the
+/// frame's shape; clearing WS_EX_LAYERED undoes both.
+#[test]
+fn layered_windows_wait_for_their_attributes_and_reach_the_compositor() {
+    let t = T::new("window-layered");
+    t.mock();
+    let base_out = t.page + 0x600;
+    assert_eq!(
+        t.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, t.unicode("fixdll.dll"), base_out])),
+        NtStatus::SUCCESS
+    );
+    let base = t.mem.read_u64(base_out).unwrap();
+    let _current = threads::enter(Current {
+        gw: t.rt.gw.clone(),
+        ctx: t.rt.ctx,
+        info: ThreadInfo::new(1, 0),
+        caller: Arc::new(NoProc),
+    });
+    let native = Native::default();
+    let trace = native.trace.clone();
+    let (mut owner, client) = Owner::new(native);
+    t.rt.platform.set(client.clone()).unwrap();
+    let join = std::thread::spawn(move || owner.run(|| {}));
+    let name = t.page + 0x900;
+    t.mem.write(name, &[b'l', 0, 0, 0]).unwrap();
+    let mut wc = [0; 80];
+    wc[..4].copy_from_slice(&80u32.to_le_bytes());
+    wc[8..16].copy_from_slice(&(base + 0x1000).to_le_bytes());
+    wc[24..32].copy_from_slice(&base.to_le_bytes());
+    wc[64..72].copy_from_slice(&name.to_le_bytes());
+    let class = t.page + 0x800;
+    t.mem.write(class, &wc).unwrap();
+    let (atom, _) = win(&t, op::REGISTER, &[class, 0]);
+    let mut cs = [0; 80];
+    cs[8..16].copy_from_slice(&base.to_le_bytes());
+    cs[64..72].copy_from_slice(&atom.to_le_bytes());
+    cs[32..36].copy_from_slice(&40u32.to_le_bytes());
+    cs[36..40].copy_from_slice(&60u32.to_le_bytes());
+    cs[48..52].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+    cs[72..76].copy_from_slice(&0x8_0000u32.to_le_bytes());
+    let create = t.page + 0x1000;
+    t.mem.write(create, &cs).unwrap();
+    let (hwnd, e) = win(&t, op::CREATE, &[create]);
+    assert_eq!(e, 0);
+    assert_eq!(win(&t, op::CREATE_DONE, &[hwnd, 1]), (hwnd, 0));
+    assert!(
+        trace.lock().unwrap().iter().any(|c| matches!(c, Video::Create { id, transparent: true, .. } if *id == hwnd))
+    );
+    let shows = |trace: &Arc<Mutex<Vec<Video>>>| {
+        trace.lock().unwrap().iter().filter(|c| matches!(c, Video::Show { visible: true, .. })).count()
+    };
+    win(&t, op::SHOW, &[hwnd, 5]);
+    assert_eq!(shows(&trace), 0, "held until the attributes");
+    use nt_types::window::shape as sel;
+    assert_eq!(win(&t, op::SHAPE, &[sel::LAYERED_SET, hwnd, 0x00FF_00FF, 128, 3]), (1, 0));
+    assert_eq!(shows(&trace), 1, "shown now");
+    assert!(trace.lock().unwrap().iter().any(|c| matches!(c, Video::Opacity { alpha: 128, .. })));
+    let shape = || lock(&t.rt.frames).get(&hwnd).map(|f| lock(f).shape.clone()).unwrap();
+    assert_eq!(shape().and_then(|s| s.key), Some(0x00FF_00FF));
+    // A window that is not layered refuses the attributes.
+    let ex = 0u64;
+    win(&t, op::LONG, &[hwnd, (-20i64) as u64, 1, ex, 4, 0]);
+    assert!(trace.lock().unwrap().iter().any(|c| matches!(c, Video::Opacity { alpha: 255, .. })));
+    assert_eq!(shape(), None);
+    assert_eq!(win(&t, op::SHAPE, &[sel::LAYERED_SET, hwnd, 0, 128, 2]), (0, 87));
+    assert_eq!(win(&t, op::DESTROY, &[hwnd]), (1, 0));
+    assert_eq!(win(&t, op::DESTROY_DONE, &[hwnd]), (1, 0));
+    client.stop();
+    join.join().unwrap();
+}
+
 #[test]
 fn output_faults_precede_side_effects_and_quit_is_not_a_dispatch() {
     let t = T::new("window-bad-pointers");
@@ -371,6 +444,27 @@ fn task_26_operations_check_their_arguments() {
     assert_eq!(win(&t, op::GDI_TEXT, &[gt::STATE, 0x1234, 0, 0, 0]), (0, 6));
     assert_eq!(win(&t, op::GDI_TEXT, &[gt::METRICS, 0x1234, buf, 0]), (0, 6));
     assert_eq!(win(&t, op::GDI_TEXT, &[gt::CREATE_FONT, bad]), (0, 998));
+    assert_eq!(win(&t, op::GDI_TEXT, &[gt::ENUM, bad, buf, 1, 0, 0]), (0, 998));
+    // EnumFontFamiliesW's records: counted with no room, then one written.
+    let (n, e) = win(&t, op::GDI_TEXT, &[gt::ENUM, 0, 0, 0, 0, 0]);
+    assert_eq!(e, 0);
+    assert!(n > 0, "the host has no fonts installed");
+    assert_eq!(win(&t, op::GDI_TEXT, &[gt::ENUM, 0, buf, 1, 0, 0]), (n, 0));
+    let first = t.mem.read_vec(buf, gt::ENUM_RECORD as usize).unwrap();
+    assert!(i32::from_le_bytes(first[..4].try_into().unwrap()) > 0, "lfHeight");
+    assert_ne!(&first[28..30], &[0, 0], "a face name");
+    assert_ne!(&first[284..286], &[0, 0], "elfScript");
+    let ntm = gt::ENUM_METRICS as usize;
+    assert_eq!(first[..4], first[ntm..ntm + 4], "lfHeight is tmHeight");
+    assert_eq!(win(&t, op::GDI_TEXT, &[gt::ENUM, 0, bad, 1, 0, 0]), (0, 998));
+    // ExW: DEFAULT_CHARSET (1) lists each charset, so at least as many.
+    let (every, e) = win(&t, op::GDI_TEXT, &[gt::ENUM, 0, 0, 0, 1, 1]);
+    assert_eq!(e, 0);
+    assert!(every >= n);
+    let (ansi, _) = win(&t, op::GDI_TEXT, &[gt::ENUM, 0, buf, 1, 1, 0]);
+    if ansi > 0 {
+        assert_eq!(t.mem.read_vec(buf + 23, 1).unwrap(), [0], "lfCharSet ANSI_CHARSET");
+    }
     assert_eq!(win(&t, op::GDI_TEXT, &[99]), (0, 87));
     // Scroll bars (D395) and the keyboard-cue state (D397).
     assert_eq!(win(&t, op::SCROLL, &[sc::INFO, no_window, 0, buf]), (0, 1400));
@@ -529,6 +623,20 @@ fn task_27_input_context_operations() {
     assert_eq!(win(&t, op::IMM, &[im::DESTROY, n]), (1, 0));
     assert_eq!(win(&t, op::IMM, &[im::DESTROY, n]), (0, 6), "r2 imm-destroy-again");
     assert_eq!(win(&t, op::IMM, &[im::DESTROY, c]), (0, 0), "r2 imm-destroy-default");
+    // Bad pointers, before any change (the close-out's argument checks).
+    let bad = 0x7000_0000u64;
+    for (sel, args) in [
+        (im::GET_COMP_FORM, vec![c, bad]),
+        (im::SET_COMP_FORM, vec![c, bad]),
+        (im::SET_CAND_FORM, vec![c, bad]),
+        (im::GET_FONT, vec![c, bad]),
+        (im::SET_FONT, vec![c, bad]),
+        (im::SET_STATUS, vec![c, bad]),
+    ] {
+        let mut v = vec![sel];
+        v.extend(args);
+        assert_eq!(win(&t, op::IMM, &v), (0, 998), "selector {sel}");
+    }
     assert_eq!(win(&t, op::IMM, &[99]), (0, 87));
 }
 
@@ -739,4 +847,288 @@ fn task_27_unknown_layout_characters() {
     assert_eq!(translate(0x100, 0xBA, 0x0027_0001), []);
     // Alt+F: US's WM_SYSCHAR.
     assert_eq!(translate(0x104, 0x46, 0x2021_0001), [(0x106, u64::from(b'f'), 0x2021_0001)]);
+}
+
+/// M9 Task 28 (D429, D430): operation 107 checks its arguments.
+#[test]
+fn task_28_mouse_operation_checks_its_arguments() {
+    use nt_types::window::mouse as ms;
+    let t = T::new("window-task28-mouse");
+    let out = t.page + 0x3000;
+    // An unknown selector; no pointer record to complete.
+    assert_eq!(win(&t, op::MOUSE, &[99]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::COMPLETE, 0, 1, 0]), (0, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::COMPLETE, 0, 0, ms::COMPLETE_DROP]), (0, 0));
+    // The double-click time (r1 `dblclk-*`).
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_DOUBLE_TIME]), (500, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::SET_DOUBLE_TIME, 6000]), (1, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_DOUBLE_TIME]), (5000, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::SET_DOUBLE_TIME, 0]), (1, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_DOUBLE_TIME]), (500, 0));
+    // TrackMouseEvent: a bad window; the query, also to a bad buffer.
+    assert_eq!(win(&t, op::MOUSE, &[ms::TRACK, 0x1234_5678, 2, 0]), (0, 1400));
+    // The desktop window is accepted, and nothing is tracked (r1 to r4
+    // `tme-desktop 1 0`, D447).
+    assert_eq!(win(&t, op::MOUSE, &[ms::TRACK, crate::geometry::DESKTOP_HWND, 2, 0]), (1, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::TRACK_QUERY, out]), (1, 0));
+    assert_eq!(t.mem.read_vec(out, 24).unwrap(), vec![0u8; 24]);
+    assert_eq!(win(&t, op::MOUSE, &[ms::TRACK_QUERY, 0x7000_0000]), (0, 998));
+    // The cursor (D432): a bad buffer; no pointer over the process, so no
+    // warp; a clip needs the foreground; NULL always ends it.
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_POS, 0, 0]), (0, 998));
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_POS, out, 1]), (1, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::SET_POS, 10, 10, 0]), (0, 5));
+    t.mem.write(out, &display::Rect::new(1, 1, 5, 5).to_bytes()).unwrap();
+    assert_eq!(win(&t, op::MOUSE, &[ms::CLIP, out]), (0, 5));
+    assert_eq!(win(&t, op::MOUSE, &[ms::CLIP, 0x7000_0000]), (0, 998));
+    assert_eq!(win(&t, op::MOUSE, &[ms::CLIP, 0]), (1, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, 0]), (0, 998));
+    assert_eq!(win(&t, op::MOUSE, &[ms::GET_CLIP, out]), (1, 0));
+}
+/// D446's operations: MOUSE REPLAY, and MENU's hit tests POPUP_ITEM_AT,
+/// BAR_ITEM_AT and ITEM_RECT, with bad windows, menus, items and buffers.
+#[test]
+fn task_28_menu_hit_tests_and_replay_check_their_arguments() {
+    use nt_types::window::{menu as mn, mouse as ms};
+    let t = T::new("window-task28-menus");
+    let (mii, text, out) = (t.page + 0x3000, t.page + 0x3100, t.page + 0x3200);
+    // REPLAY: the pointer over no surface of the process gives nothing back.
+    assert_eq!(win(&t, op::MOUSE, &[ms::REPLAY, 0]), (0, 0));
+    // A popup menu with one string item, and a window to lay it out in.
+    let (menu, _) = win(&t, op::MENU, &[mn::CREATE, 1]);
+    assert_ne!(menu, 0);
+    t.mem.write(text, &[b'a', 0, 0, 0]).unwrap();
+    let mut b = [0u8; 80];
+    b[..4].copy_from_slice(&80u32.to_le_bytes());
+    // MIIM_ID | MIIM_STRING, id 7, the text.
+    b[4..8].copy_from_slice(&0x42u32.to_le_bytes());
+    b[16..20].copy_from_slice(&7u32.to_le_bytes());
+    b[56..64].copy_from_slice(&text.to_le_bytes());
+    t.mem.write(mii, &b).unwrap();
+    assert_eq!(win(&t, op::MENU, &[mn::INSERT, menu, 0, 1, mii]), (1, 0));
+    let w = live_window(&t, "menus-w");
+    // A bad menu, a bad window.
+    assert_eq!(win(&t, op::MENU, &[mn::POPUP_ITEM_AT, w, 0x1234, 0, 0]).1, 1401);
+    assert_eq!(win(&t, op::MENU, &[mn::POPUP_ITEM_AT, 0x1234_5678, menu, 0, 0]).1, 1400);
+    assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, 0x1234, 0, out]).1, 1401);
+    assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, 0x1234_5678, menu, 0, out]).1, 1400);
+    // A point on no item; an item past the end; a bad buffer.
+    assert_eq!(win(&t, op::MENU, &[mn::POPUP_ITEM_AT, w, menu, -100i64 as u64, -100i64 as u64]), (u64::MAX, 0));
+    assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, menu, 5, out]), (0, 0));
+    assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, menu, 0, 0x7000_0000]), (0, 998));
+    // The item's rectangle, and the item at its centre.
+    assert_eq!(win(&t, op::MENU, &[mn::ITEM_RECT, w, menu, 0, out]), (1, 0));
+    let r = |i: u64| t.mem.read_u32(out + 4 * i).unwrap() as i32;
+    let (cx, cy) = ((r(0) + r(2)) / 2, (r(1) + r(3)) / 2);
+    assert!(r(2) > r(0) && r(3) > r(1));
+    assert_eq!(win(&t, op::MENU, &[mn::POPUP_ITEM_AT, w, menu, cx as i64 as u64, cy as i64 as u64]), (0, 0));
+    // BAR_ITEM_AT: a bad window; a window with no menu bar.
+    assert_eq!(win(&t, op::MENU, &[mn::BAR_ITEM_AT, 0x1234_5678, 0, 0]).1, 1400);
+    assert_eq!(win(&t, op::MENU, &[mn::BAR_ITEM_AT, w, 0, 0]), (u64::MAX, 0));
+}
+/// Operation 107's raw-input selectors (D431) against run r1's `ridl-*`,
+/// `ridi-*`, `reg-*`, `rid-*` and `rib-*` answers.
+#[test]
+fn task_28_raw_input_operations_follow_run_r1() {
+    use nt_layer::rawinput::{KEYBOARD_DEVICE, MOUSE_DEVICE, RIDI_DEVICEINFO, RIDI_DEVICENAME, RIDI_PREPARSEDDATA};
+    use nt_types::window::mouse as ms;
+    let t = T::new("window-task28-raw");
+    let (buf, cnt) = (t.page + 0x3000, t.page + 0x3800);
+    let a = live_window(&t, "raw-a");
+    let n = |t: &T| t.mem.read_u32(cnt).unwrap();
+    let set = |t: &T, v: u32| t.mem.write_u32(cnt, v).unwrap();
+    // GetRawInputDeviceList: the size query, a bad size, a null count, a
+    // short list, the list (the count left as it was).
+    set(&t, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, 0, cnt, 16]), (0, 0));
+    assert_eq!(n(&t), 2);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, 0, cnt, 15]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, buf, 0, 16]), (0, 998));
+    set(&t, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, buf, cnt, 16]), (0, 122));
+    assert_eq!(n(&t), 2);
+    set(&t, 32);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_DEVICES, buf, cnt, 16]), (2, 0));
+    assert_eq!(n(&t), 32);
+    assert_eq!(t.mem.read_u64(buf).unwrap(), MOUSE_DEVICE);
+    assert_eq!(t.mem.read_u32(buf + 8).unwrap(), 0);
+    assert_eq!(t.mem.read_u64(buf + 16).unwrap(), KEYBOARD_DEVICE);
+    assert_eq!(t.mem.read_u32(buf + 24).unwrap(), 1);
+    // GetRawInputDeviceInfo: the name in characters (twice that for A).
+    let info = |t: &T, dev: u64, cmd: u32, data: u64, ansi: u64| {
+        win(t, op::MOUSE, &[ms::RAW_DEVICE_INFO, dev, u64::from(cmd), data, cnt, ansi])
+    };
+    let chars = nt_layer::rawinput::Kind::Mouse.name().len() as u32 + 1;
+    set(&t, 0);
+    assert_eq!(info(&t, MOUSE_DEVICE, RIDI_DEVICENAME, 0, 0), (0, 0));
+    assert_eq!(n(&t), chars);
+    assert_eq!(info(&t, MOUSE_DEVICE, RIDI_DEVICENAME, 0, 1), (0, 0));
+    assert_eq!(n(&t), 2 * chars);
+    set(&t, 2);
+    assert_eq!(info(&t, MOUSE_DEVICE, RIDI_DEVICENAME, buf, 0), (0, 122));
+    assert_eq!(n(&t), chars);
+    set(&t, 512);
+    assert_eq!(info(&t, MOUSE_DEVICE, RIDI_DEVICENAME, buf, 0), (u64::from(chars), 0));
+    assert_eq!(t.mem.read_vec(buf, 8).unwrap(), [b'\\', 0, b'\\', 0, b'?', 0, b'\\', 0]);
+    set(&t, 32);
+    assert_eq!(info(&t, KEYBOARD_DEVICE, RIDI_DEVICEINFO, buf, 0), (32, 0));
+    assert_eq!(t.mem.read_u32(buf + 8).unwrap(), 81);
+    set(&t, 4);
+    assert_eq!(info(&t, KEYBOARD_DEVICE, RIDI_DEVICEINFO, buf, 0), (0, 122));
+    assert_eq!(n(&t), 32);
+    assert_eq!(info(&t, MOUSE_DEVICE, RIDI_PREPARSEDDATA, 0, 0), (0, 0));
+    assert_eq!(n(&t), 0);
+    assert_eq!(info(&t, MOUSE_DEVICE, 0x12345, 0, 0), (0, 87));
+    assert_eq!(info(&t, 0x1234, RIDI_DEVICENAME, 0, 0), (0, 6));
+    assert_eq!(info(&t, 0, RIDI_DEVICENAME, 0, 0), (0, 6));
+    // RegisterRawInputDevices and GetRegisteredRawInputDevices.
+    let entry = |t: &T, at: u64, page: u16, usage: u16, flags: u32, hwnd: u64| {
+        let mut b = [0u8; 16];
+        b[0..2].copy_from_slice(&page.to_le_bytes());
+        b[2..4].copy_from_slice(&usage.to_le_bytes());
+        b[4..8].copy_from_slice(&flags.to_le_bytes());
+        b[8..16].copy_from_slice(&hwnd.to_le_bytes());
+        t.mem.write(at, &b).unwrap();
+    };
+    entry(&t, buf, 1, 2, 0, a);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 15]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, 0, 1, 16]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 0, 16]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 16]), (1, 0));
+    entry(&t, buf + 16, 1, 6, 1, a);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 2, 16]), (0, 87), "reg-two-one-bad");
+    entry(&t, buf, 1, 2, 2, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTER, buf, 1, 16]), (0, 1004));
+    set(&t, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, 0, cnt, 16]), (0, 0));
+    assert_eq!(n(&t), 1);
+    set(&t, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, buf, cnt, 16]), (0, 122));
+    assert_eq!(n(&t), 1);
+    set(&t, 16);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, buf, cnt, 16]), (1, 0));
+    assert_eq!(t.mem.read_u32(buf).unwrap(), 0x0002_0001);
+    assert_eq!(t.mem.read_u64(buf + 8).unwrap(), a);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_REGISTERED, buf, cnt, 8]), (0, 87));
+    // GetRawInputData and GetRawInputBuffer without input.
+    let data = |t: &T, h: u64, header: u64| win(t, op::MOUSE, &[ms::RAW_DATA, h, 0x1000_0003, 0, cnt, header]);
+    assert_eq!(data(&t, 0, 24), (0, 6));
+    assert_eq!(data(&t, 0x1234, 24), (0, 6));
+    assert_eq!(data(&t, 0x1234, 16), (0, 87));
+    set(&t, 1024);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, 0, cnt, 24]), (0, 0));
+    assert_eq!(n(&t), 0);
+    set(&t, 1024);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (0, 0));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 16]), (0, 87));
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, 0, 24]), (0, 87));
+    // With records: three mouse moves and a key in the thread's queue.
+    use nt_layer::messages::{Filter, Message, Next};
+    use nt_layer::rawinput::{Data, Record};
+    let tid = t.rt.ctx.tid;
+    let engine = nt_layer::sync::Engine::new();
+    let queue = |x: i32| {
+        let data = Data::Mouse { flags: 0, buttons: 0, data: 0, x, y: 0 };
+        let r = Record { device: MOUSE_DEVICE, wparam: 0, data };
+        lock(&t.rt.windows).queues.raw_input(tid, Message { hwnd: a, ..Message::default() }, r, 0).unwrap()
+    };
+    lock(&t.rt.windows).queues.create(tid, engine.ready_source());
+    for x in 1..=3 {
+        queue(x);
+    }
+    {
+        let data = nt_layer::rawinput::key_data(0x1E, true, 0x41, 0x100);
+        let r = Record { device: KEYBOARD_DEVICE, wparam: 0, data };
+        lock(&t.rt.windows).queues.raw_input(tid, Message { hwnd: a, ..Message::default() }, r, 0).unwrap();
+    }
+    // rib-query, rib-small: the first record's size.
+    set(&t, 0);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, 0, cnt, 24]), (0, 0));
+    assert_eq!(n(&t), 48);
+    set(&t, 8);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (0, 122));
+    assert_eq!(n(&t), 48);
+    // Two fit in 100 bytes; the rest stays queued.
+    set(&t, 100);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (2, 0));
+    assert_eq!(n(&t), 100, "rib-read-size: the size stays");
+    assert_eq!((t.mem.read_u32(buf + 4).unwrap(), t.mem.read_u32(buf + 36).unwrap()), (48, 1));
+    assert_eq!((t.mem.read_u32(buf + 48 + 4).unwrap(), t.mem.read_u32(buf + 48 + 36).unwrap()), (48, 2));
+    // rib-entry-*: each block at the next 8-byte boundary, the key's 40.
+    set(&t, 1024);
+    assert_eq!(win(&t, op::MOUSE, &[ms::RAW_BUFFER, buf, cnt, 24]), (2, 0));
+    assert_eq!(t.mem.read_u32(buf + 36).unwrap(), 3);
+    assert_eq!((t.mem.read_u32(buf + 48).unwrap(), t.mem.read_u32(buf + 52).unwrap()), (1, 40));
+    assert_eq!(t.mem.read_u32(buf + 48 + 24).unwrap() & 0xFFFF, 0x1E);
+    // rib-left-wm-input 0: their WM_INPUT messages went.
+    let mut ui = lock(&t.rt.windows);
+    let any = Filter::default();
+    assert_eq!(ui.queues.next(tid, any, true, u32::MAX, 0, &(), &|_| true), Next::Empty);
+    drop(ui);
+    // GetRawInputData: unreadable until removed; then the record, the
+    // header alone, the size query and a short buffer (life-*).
+    let h = queue(7);
+    let read = |t: &T, cmd: u64, data: u64| win(t, op::MOUSE, &[ms::RAW_DATA, h, cmd, data, cnt, 24]);
+    set(&t, 1024);
+    assert_eq!(read(&t, 0x1000_0003, buf), (0, 6), "life-noremove-read");
+    let Next::Input(m) = lock(&t.rt.windows).queues.next(tid, any, true, u32::MAX, 0, &(), &|_| true) else {
+        panic!("WM_INPUT")
+    };
+    assert_eq!((m.message, m.lparam), (0xFF, h));
+    assert_eq!(read(&t, 0x1000_0003, buf), (48, 0));
+    assert_eq!(t.mem.read_u32(buf + 36).unwrap(), 7);
+    assert_eq!(read(&t, 0x1000_0005, buf), (24, 0));
+    assert_eq!(read(&t, 0x12345, buf), (0, 87));
+    set(&t, 0);
+    assert_eq!(read(&t, 0x1000_0003, 0), (0, 0));
+    assert_eq!(n(&t), 48);
+    set(&t, 8);
+    assert_eq!(read(&t, 0x1000_0003, buf), (0, 122));
+    assert_eq!(n(&t), 48);
+    lock(&t.rt.windows).queues.end_thread(tid, 0);
+    assert_eq!(read(&t, 0x1000_0003, buf), (0, 6));
+}
+/// Operation 110 (D442): SetWindowsHookExW's errors, the chain records,
+/// CallNextHookEx's frames, UnhookWindowsHookEx's value with the type, and
+/// a forwarded low-level call as a pending send.
+#[test]
+fn hook_operations_keep_chains_and_frames() {
+    use nt_types::window::hook as sel;
+    let t = T::new("window-hooks");
+    let rec = t.page + 0x3000;
+    let tid = t.rt.ctx.tid;
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 15, 0x1000, 0, 0]), (0, 1426));
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 5, 0, 0, u64::from(tid)]), (0, 1427));
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 0, 0x1000, 1, 0]), (0, 5));
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 13, 0x1000, 1, u64::from(tid)]), (0, 1429));
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 5, 0x1000, 0, 0]), (0, 1428));
+    assert_eq!(win(&t, op::HOOK, &[sel::INSTALL, 5, 0x1000, 0, 0x7fff_fff0]), (0, 87));
+    let (global, e) = win(&t, op::HOOK, &[sel::INSTALL, 3, 0x2000, 1, 0]);
+    assert_eq!(e, 0);
+    let (local, e) = win(&t, op::HOOK, &[sel::INSTALL, 3, 0x3000, 0, u64::from(tid)]);
+    assert_eq!(e, 0);
+    // The thread's hook first, with a frame; then the global one.
+    assert_eq!(win(&t, op::HOOK, &[sel::BEGIN, 3, rec]), (1, 0));
+    let r = record(&t, rec);
+    assert_eq!((r[0], r[1], r[4], r[5], r[6]), (0x3000, local, 0, 3, 1));
+    assert_eq!(win(&t, op::HOOK, &[sel::NEXT, rec]), (1, 0));
+    let r = record(&t, rec);
+    assert_eq!((r[0], r[1], r[4]), (0x2000, global, 1));
+    assert_eq!(win(&t, op::HOOK, &[sel::NEXT, rec]), (0, 0));
+    assert_eq!(win(&t, op::HOOK, &[sel::END]), (0, 0));
+    assert_eq!(win(&t, op::HOOK, &[sel::END]), (0, 0));
+    assert_eq!(win(&t, op::HOOK, &[sel::NEXT, rec]), (0, 0), "no frame: nothing");
+    assert_eq!(win(&t, op::HOOK, &[sel::BEGIN, 5, rec]), (0, 0));
+    assert_eq!(win(&t, op::HOOK, &[sel::REMOVE, local]), ((3 << 32) | 1, 0));
+    assert_eq!(win(&t, op::HOOK, &[sel::REMOVE, local]), (0, 1404));
+    let (msgfilter, _) = win(&t, op::HOOK, &[sel::INSTALL, u64::MAX, 0x4000, 0, u64::from(tid)]);
+    assert_eq!(win(&t, op::HOOK, &[sel::REMOVE, msgfilter]), ((0xFFFF_FFFF << 32) | 1, 0));
+    // A forwarded low-level call is a send to that thread, to wait for.
+    let block = t.page + 0x3100;
+    assert_eq!(win(&t, op::QUEUE, &[]).1, 0);
+    assert_eq!(win(&t, op::HOOK, &[sel::FORWARD, u64::from(tid), block, rec]), (1, 0));
+    let r = record(&t, rec);
+    assert_eq!((r[0], r[2]), (nt_types::window::record::PENDING, u64::from(nt_types::window::private::HOOK_FORWARD)));
+    assert_eq!(win(&t, op::HOOK, &[sel::FORWARD, 0x7fff_fff0, block, rec]), (0, 1444));
+    assert_eq!(win(&t, op::HOOK, &[99]), (0, 87));
 }

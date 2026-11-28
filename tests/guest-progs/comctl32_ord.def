@@ -1,0 +1,13 @@
+; comctl32's functions the selected targets import by ordinal (D434), as
+; an import library that imports them by ordinal the way Notepad++ and
+; SumatraPDF do (llvm-mingw's libcomctl32.a imports them by name).
+LIBRARY comctl32.dll
+EXPORTS
+InitCommonControls @17 NONAME
+TaskDialog @344 NONAME
+TaskDialogIndirect @345 NONAME
+LoadIconWithScaleDown @381 NONAME
+SetWindowSubclass @410 NONAME
+GetWindowSubclass @411 NONAME
+RemoveWindowSubclass @412 NONAME
+DefSubclassProc @413 NONAME

@@ -65,6 +65,11 @@ pub struct Message {
     pub time: u32,
     pub x: i32,
     pub y: i32,
+    /// GetMessageExtraInfo's value (M9 Task 28, D429).
+    pub extra: u64,
+    /// A pointer record not yet completed (D430): `x` and `y` then wait
+    /// for the hit test.
+    pub pointer: Option<crate::mouse::Pointer>,
 }
 impl Message {
     pub fn bytes(&self) -> [u8; 48] {
@@ -89,6 +94,7 @@ impl Message {
             time: word(&b, 32),
             x: word(&b, 36) as i32,
             y: word(&b, 40) as i32,
+            ..Self::default()
         })
     }
 }
@@ -232,7 +238,9 @@ pub enum Wake {
 pub struct Queue {
     source: ReadySource,
     posted: VecDeque<Message>,
-    /// Hardware input in arrival order (M9 Task 27, D406): key messages.
+    /// Hardware input in arrival order (M9 Task 27, D406): key messages,
+    /// and since M9 Task 28 pointer records and the mouse messages they
+    /// complete to (D429, D430).
     input: VecDeque<Message>,
     quit: Option<u32>,
     /// `QS_POSTMESSAGE` as Windows keeps it: set by a post or a quit,
@@ -262,7 +270,38 @@ pub enum Next {
     /// A message from the input list (D406): removing it updates the
     /// input state's key state.
     Input(Message),
+    /// A pointer record for the caller to complete (D430) with
+    /// [`Queues::complete`]; it stays at its place meanwhile.
+    Pointer(Message),
     Empty,
+}
+
+/// The QS_* bit an input-list entry sets: QS_KEY for keys, QS_MOUSEMOVE
+/// for moves, QS_MOUSEBUTTON for buttons and the wheel (r1 `move-status`,
+/// `click-status-down`), QS_RAWINPUT for WM_INPUT (D431, r1
+/// `raw-status-after-move`).
+fn input_bit(m: &Message) -> u32 {
+    if m.message == crate::rawinput::WM_INPUT && m.pointer.is_none() {
+        return qs::RAWINPUT;
+    }
+    if let Some(p) = &m.pointer {
+        return if p.kind == crate::mouse::Kind::Move { qs::MOUSEMOVE } else { qs::MOUSEBUTTON };
+    }
+    if is_key(m.message) {
+        qs::KEY
+    } else if crate::mouse::is_move(m.message) {
+        qs::MOUSEMOVE
+    } else if crate::mouse::is_mouse(m.message) {
+        qs::MOUSEBUTTON
+    } else {
+        0
+    }
+}
+
+/// Can filter `f` take a mouse message at all? (Windows completes pointer
+/// input only for a retrieval that could take it.)
+fn takes_mouse(f: &Filter) -> bool {
+    (f.min == 0 && f.max == 0) || (f.min <= 0x20E && f.max >= 0x200) || (f.min <= 0xAD && f.max >= 0xA0)
 }
 
 /// The paint state the queue cannot see: the calling thread's windows that
@@ -283,9 +322,16 @@ pub struct Queues {
     sends: HashMap<u64, Envelope>,
     next_send: u64,
     next_timer: u64,
+    /// Raw input's records, which WM_INPUT carries (M9 Task 28, D431).
+    pub raw: crate::rawinput::Records,
 }
 
 impl Queue {
+    /// The first pointer record not yet completed (D430).
+    pub fn first_pointer(&self) -> Option<Message> {
+        self.input.iter().find(|m| m.pointer.is_some()).cloned()
+    }
+
     fn new(source: ReadySource) -> Self {
         Queue {
             source,
@@ -331,8 +377,8 @@ impl Queue {
         if paint {
             b |= qs::PAINT;
         }
-        if self.input.iter().any(|m| is_key(m.message)) {
-            b |= qs::KEY;
+        for m in &self.input {
+            b |= input_bit(m);
         }
         b
     }
@@ -427,6 +473,180 @@ impl Queues {
         q.new_bits |= qs::KEY;
         self.kick(tid, now, false);
         Ok(())
+    }
+
+    /// A pointer record `m` for thread `tid` (D429). A move replaces the
+    /// newest move not yet completed when nothing came after it (r1
+    /// `move-coalesced-count 1`); a wheel turn adds to the newest turn of
+    /// the same window and axis likewise (r1 `t-wheel-fractions-a`,
+    /// `wheel-three-count 1`).
+    ///
+    /// WM_INPUT messages after that record do not stop the merge (D431): the
+    /// merged record then moves behind them, so a raw record still comes
+    /// before the legacy message of its event.
+    pub fn pointer(&mut self, tid: u32, m: Message, now: u64) -> Result<(), u32> {
+        use crate::mouse::Kind;
+        let q = self.q(tid).ok_or(1444u32)?;
+        let Some(p) = m.pointer else { return Err(87) };
+        let newest = q.input.iter().rposition(|x| x.message != crate::rawinput::WM_INPUT || x.pointer.is_some());
+        let merged = match newest.and_then(|i| q.input.get_mut(i)) {
+            Some(last) => match (&mut last.pointer, p.kind) {
+                (Some(lp), Kind::Move) if lp.kind == Kind::Move && lp.root == p.root && lp.captured == p.captured => {
+                    *last = m.clone();
+                    true
+                }
+                (Some(lp), Kind::Wheel(h, d)) if lp.root == p.root && lp.captured == p.captured => match lp.kind {
+                    Kind::Wheel(lh, ld) if lh == h => {
+                        lp.kind = Kind::Wheel(h, (ld + d).clamp(i32::from(i16::MIN), i32::from(i16::MAX)));
+                        lp.x = p.x;
+                        lp.y = p.y;
+                        last.time = m.time;
+                        true
+                    }
+                    _ => false,
+                },
+                _ => false,
+            },
+            None => false,
+        };
+        if merged {
+            if let Some(i) = newest
+                && i + 1 < q.input.len()
+                && let Some(x) = q.input.remove(i)
+            {
+                q.input.push_back(x);
+            }
+        } else {
+            if q.input.len() >= MAX_POSTED {
+                return Err(QUOTA);
+            }
+            q.input.push_back(m.clone());
+        }
+        q.new_bits |= input_bit(&m);
+        self.kick(tid, now, false);
+        Ok(())
+    }
+
+    /// A pointer record `m` for thread `tid` ahead of all its other input,
+    /// never merged into another: the press that ended a menu, given back
+    /// (D446).
+    pub fn pointer_front(&mut self, tid: u32, m: Message, now: u64) -> Result<(), u32> {
+        let q = self.q(tid).ok_or(1444u32)?;
+        if m.pointer.is_none() {
+            return Err(87);
+        }
+        if q.input.len() >= MAX_POSTED {
+            return Err(QUOTA);
+        }
+        q.new_bits |= input_bit(&m);
+        q.input.push_front(m);
+        self.kick(tid, now, false);
+        Ok(())
+    }
+
+    /// Thread `tid` completed its first pointer record (D430): `done` takes
+    /// its place, or it goes (`None`: dropped, eaten, nowhere). `to` is the
+    /// thread the finished message belongs to when it is another's (a
+    /// child of another thread): it is queued there. False when there was
+    /// no record.
+    pub fn complete(&mut self, tid: u32, done: Option<(u32, Message)>, now: u64) -> bool {
+        let Some(q) = self.q(tid) else { return false };
+        let Some(i) = q.input.iter().position(|m| m.pointer.is_some()) else { return false };
+        match done {
+            Some((to, m)) if to == tid => {
+                let bit = input_bit(&m);
+                q.input[i] = m;
+                q.new_bits |= bit;
+            }
+            Some((to, m)) => {
+                q.input.remove(i);
+                if let Some(o) = self.q(to) {
+                    o.new_bits |= input_bit(&m);
+                    o.input.push_back(m);
+                    self.kick(to, now, false);
+                }
+            }
+            None => {
+                q.input.remove(i);
+            }
+        }
+        true
+    }
+
+    /// A WM_INPUT carrying `record` for thread `tid` (D431): `m` gives its
+    /// window, wParam, time and point; its lParam becomes the record's
+    /// handle, which is answered. Raw input is never coalesced.
+    pub fn raw_input(
+        &mut self,
+        tid: u32,
+        mut m: Message,
+        record: crate::rawinput::Record,
+        now: u64,
+    ) -> Result<u64, u32> {
+        let q = self.threads.get_mut(&tid).ok_or(1444u32)?;
+        if q.input.len() >= MAX_POSTED {
+            return Err(QUOTA);
+        }
+        let h = self.raw.add(tid, record).ok_or(QUOTA)?;
+        m.message = crate::rawinput::WM_INPUT;
+        m.lparam = h;
+        m.pointer = None;
+        q.input.push_back(m);
+        q.new_bits |= qs::RAWINPUT;
+        self.kick(tid, now, false);
+        Ok(h)
+    }
+
+    /// The records of thread `tid` whose WM_INPUT is still queued, oldest
+    /// first, with their handles.
+    pub fn raw_queued(&self, tid: u32) -> Vec<(u64, crate::rawinput::Record)> {
+        let Some(q) = self.threads.get(&tid) else { return Vec::new() };
+        q.input
+            .iter()
+            .filter(|m| m.message == crate::rawinput::WM_INPUT && m.pointer.is_none())
+            .filter_map(|m| self.raw.queued(tid, m.lparam).map(|r| (m.lparam, r)))
+            .collect()
+    }
+
+    /// GetRawInputBuffer took the record of handle `h`: its WM_INPUT
+    /// goes from thread `tid`'s queue, and QS_RAWINPUT stays new until
+    /// the next retrieval (r1 `rib-status-after 0x400`).
+    pub fn raw_taken(&mut self, tid: u32, h: u64) {
+        let Some(q) = self.threads.get_mut(&tid) else { return };
+        if let Some(i) =
+            q.input.iter().position(|m| m.message == crate::rawinput::WM_INPUT && m.pointer.is_none() && m.lparam == h)
+        {
+            q.input.remove(i);
+        }
+        q.new_bits |= qs::RAWINPUT;
+        self.raw.end(h);
+    }
+
+    /// Remove the first message of thread `tid`'s input list equal to `m`
+    /// (window, message and parameters): a WH_KEYBOARD or WH_MOUSE hook
+    /// blocked it while PeekMessage left it in the queue (D442). False when
+    /// there is none.
+    pub fn remove_input(&mut self, tid: u32, m: &Message) -> bool {
+        let Some(q) = self.q(tid) else { return false };
+        let Some(i) = q.input.iter().position(|x| {
+            x.pointer.is_none()
+                && x.hwnd == m.hwnd
+                && x.message == m.message
+                && x.wparam == m.wparam
+                && x.lparam == m.lparam
+        }) else {
+            return false;
+        };
+        q.input.remove(i);
+        true
+    }
+
+    /// Thread `tid`'s pointer records and mouse messages go (its window
+    /// went, or the input is cancelled); `keep` says which to keep.
+    pub fn drop_pointer(&mut self, tid: u32, keep: impl Fn(&Message) -> bool) {
+        if let Some(q) = self.q(tid) {
+            q.input.retain(|m| !(m.pointer.is_some() || crate::mouse::is_mouse(m.message)) || keep(m));
+        }
     }
 
     /// The new bits of thread `tid`, left as they are (GetInputState, D406).
@@ -533,7 +753,9 @@ impl Queues {
             while let Some(id) = self.threads.get_mut(&tid).and_then(|q| q.incoming.pop_front()) {
                 let Some(e) = self.sends.get_mut(&id) else { continue };
                 e.state = State::Received;
-                if !live(e.hwnd) {
+                // A thread-addressed send (window 0, a hook call, D442) has
+                // no window to lose.
+                if e.hwnd != 0 && !live(e.hwnd) {
                     // Destroyed while the send waited: the sender gets TRUE
                     // and 0 (run r1, cross-destroyed).
                     self.finish(id, 0, now);
@@ -552,6 +774,9 @@ impl Queues {
                     q.post_bit = false;
                 }
                 q.last = m.clone();
+                if remove {
+                    self.raw.retrieved(tid, None);
+                }
                 return Next::Message(m);
             }
             if q.posted.is_empty()
@@ -559,20 +784,37 @@ impl Queues {
             {
                 if remove {
                     q.quit = None;
+                    self.raw.retrieved(tid, None);
                 }
                 let m = Message { message: WM_QUIT, wparam: u64::from(code), time: now as u32, ..Message::default() };
                 q.last = m.clone();
                 return Next::Message(m);
             }
         }
-        if types & qs::KEY != 0
-            && let Some(i) = q.input.iter().position(|m| is_key(m.message) && f.takes(m.hwnd, m.message))
-        {
+        // Input in arrival order (D406): a key or mouse message the filter
+        // takes, or a pointer record to complete first (D430) when the
+        // retrieval could take a mouse message.
+        let pick = q.input.iter().position(|m| {
+            if m.pointer.is_some() {
+                return types & (qs::MOUSEMOVE | qs::MOUSEBUTTON) != 0 && takes_mouse(&f);
+            }
+            types & input_bit(m) != 0 && f.takes(m.hwnd, m.message)
+        });
+        if let Some(i) = pick {
+            if q.input[i].pointer.is_some() {
+                return Next::Pointer(q.input[i].clone());
+            }
             let m = if remove { q.input.remove(i).expect("found") } else { q.input[i].clone() };
             if remove && q.posted.is_empty() {
                 q.post_bit = false;
             }
             q.last = m.clone();
+            // Any retrieval ends the readable raw record; a removed
+            // WM_INPUT's record reads from now on (D431, r1 `life-*`).
+            if remove {
+                let raw = (m.message == crate::rawinput::WM_INPUT).then_some(m.lparam);
+                self.raw.retrieved(tid, raw);
+            }
             return Next::Input(m);
         }
         if types & qs::PAINT != 0 && f.message(WM_PAINT) {
@@ -583,6 +825,9 @@ impl Queues {
                 }
                 let m = Message { hwnd, message: WM_PAINT, time: now as u32, ..Message::default() };
                 q.last = m.clone();
+                if remove {
+                    self.raw.retrieved(tid, None);
+                }
                 return Next::Message(m);
             }
         }
@@ -608,6 +853,9 @@ impl Queues {
                     q.post_bit = false;
                 }
                 q.last = m.clone();
+                if remove {
+                    self.raw.retrieved(tid, None);
+                }
                 return Next::Message(m);
             }
         }
@@ -651,7 +899,7 @@ impl Queues {
     /// The reply from another process to outgoing send `id` (D485): its
     /// sender wakes as for a local reply. Nothing for a send its sender
     /// gave up on.
-    pub fn complete(&mut self, id: u64, result: u64, now: u64) {
+    pub fn complete_proxy(&mut self, id: u64, result: u64, now: u64) {
         if self.sends.get(&id).is_some_and(|e| e.receiver == PROXY_TID) {
             self.finish(id, result, now);
         }
@@ -846,10 +1094,21 @@ impl Queues {
     /// Window `hwnd` went: its posted messages and timers go with it (run
     /// r1, modal-posted-to-destroyed, timer-destroyed-window).
     pub fn remove_window(&mut self, hwnd: u64) {
+        let mut raw = Vec::new();
         for q in self.threads.values_mut() {
             q.posted.retain(|m| m.hwnd != hwnd);
+            // A WM_INPUT going unretrieved ends its record (D431).
+            raw.extend(
+                q.input
+                    .iter()
+                    .filter(|m| m.hwnd == hwnd && m.message == crate::rawinput::WM_INPUT && m.pointer.is_none())
+                    .map(|m| m.lparam),
+            );
             q.input.retain(|m| m.hwnd != hwnd);
             q.timers.retain(|t| t.hwnd != hwnd);
+        }
+        for h in raw {
+            self.raw.end(h);
         }
     }
 
@@ -859,6 +1118,8 @@ impl Queues {
     pub fn end_thread(&mut self, tid: u32, now: u64) {
         let Some(q) = self.threads.remove(&tid) else { return };
         q.source.close();
+        // Its raw records end with its queue (D431).
+        self.raw.end_thread(tid);
         for id in q.incoming.into_iter().chain(q.receiving) {
             self.finish(id, 0, now);
         }

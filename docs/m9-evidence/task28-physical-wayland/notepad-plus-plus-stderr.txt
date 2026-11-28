@@ -1,0 +1,3 @@
+minwine[guest]: version.dll is not available; its functions fail closed
+minwine[guest]: crypt32.dll is not available; its functions fail closed
+minwine: notepad++.exe: wintrust.dll not found

@@ -395,6 +395,9 @@ impl NtLayer {
                 Object::IoCompletion(p) => {
                     Inherited::Port { id: self.engine.promote(&p.obj)?, name: name_units(&p.name) }
                 }
+                // An image section's layout does not cross (D445): fail
+                // visibly.
+                Object::Section(s) if s.core.image.is_some() => return Err(unsupported()),
                 Object::Section(s) => Inherited::Section {
                     fd: fds.index(Arc::as_ptr(&s.core) as usize, s.core.backing.descriptor())?,
                     size: s.core.size,

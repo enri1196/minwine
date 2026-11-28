@@ -1,0 +1,26 @@
+# M9 Task 29 (D452 to D457): xinput1_4 with no pad attached, self-checking
+# (tests/guest-progs/m9_xinput.c). The fixture runs the native probe
+# (m9_xinput_probe.exe beside it) and compares each line with the line of
+# the same name and occurrence native probe run r1 printed (run
+# 45830642271, docs/m9-evidence/task29-xinput-probe-r1-windows): the export
+# table, every argument check and every disconnected answer (D453, D456).
+# Lines minwine differs on by design follow the fixture's named rules,
+# each of which also accepts r1's own line: the export directory's base,
+# size and module name (DIRECTORY); no DllMain export (DLLMAIN, D11); no
+# ordinals 101 to 104 and 109 (UNEXPORTED, D453); no xinput9_1_0.dll or
+# xinputuap.dll (NOT-SHIPPED, D452 item 3); the host's call costs
+# (TIMING). No goldens. Gamepads need no display. Connected pads are
+# m9_xinput_scripted's; real pads the physical session's
+# (`m9_xinput.exe hands <seconds>`, D452 item 1).
+# Under minwine the same comparison is case m9_xinput_nopads, whose empty
+# test script keeps the host's real pads out (D457). The windows-evidence
+# is fixture run r1 (run 45844409874 from 34c1f25,
+# `m9 xinput: pass`); probe run r2 of the same run equals r1 but for timing.
+exe = m9_xinput.exe
+files = m9_xinput_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = native-windows
+release-profiles = native-windows
+windows-evidence = docs/m9-evidence/task29-xinput-r1-windows

@@ -1,30 +1,98 @@
 //! Original comctl32 (M9 Task 26, D372, D398): InitCommonControlsEx,
-//! DllGetVersion, the image lists and property sheet pages.
+//! DllGetVersion, the image lists and property sheet pages; and (D434) the
+//! functions the targets import by ordinal: InitCommonControls, the
+//! subclass helpers, LoadIconWithScaleDown, TaskDialogIndirect and
+//! TaskDialog.
 //!
 //! One DLL serves both versions: it behaves as version 6 (6.16) for a
 //! process whose manifest depends on Common-Controls 6.0, and as version 5
-//! (5.82) otherwise (D372). No common-control window class is implemented
-//! yet; InitCommonControlsEx says so.
+//! (5.82) otherwise (D372). The functions only version 6 has on Windows
+//! (TaskDialog, TaskDialogIndirect, LoadIconWithScaleDown) work in both
+//! (D434). D440 adds the window classes Notepad++'s main window needs:
+//! SysTabControl32, ToolbarWindow32, tooltips_class32,
+//! msctls_statusbar32 and ReBarWindow32, registered by the families
+//! InitCommonControls and InitCommonControlsEx ask for; the others still
+//! say they have no class.
 #![no_std]
 #![allow(non_snake_case)]
 
+mod ctl;
+mod icon;
 mod imagelist;
 mod imports;
+mod rebar;
+mod status;
+mod subclass;
+mod tab;
+mod taskdialog;
+mod toolbar;
+mod tooltip;
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use guest_common::ptr;
 use imports as im;
 use nt_types::{RawCall, Sysno};
 
+// The forwarders of exports.def: `_TrackMouseEvent` is user32's
+// TrackMouseEvent (M9 Task 28, D365, D430).
+#[cfg(windows)]
+core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+
 guest_common::dll_entry!(dll_main);
+
+/// Export `name` at its ordinal (D434, as oleaut32 does, D321): rustc would
+/// export a `#[no_mangle]` function itself at an ordinal of its own
+/// choosing, so each of these is an assembly label that jumps to the Rust
+/// function, and `exports.def`'s `name @N` line makes guest-build's
+/// `-export:name,@N` directive export that label.
+macro_rules! export {
+    ($($name:ident => $f:path),* $(,)?) => {
+        $(
+            #[cfg(windows)]
+            core::arch::global_asm!(
+                ".text",
+                concat!(".globl ", stringify!($name)),
+                concat!(".def ", stringify!($name), "; .scl 2; .type 32; .endef"),
+                concat!(stringify!($name), ":"),
+                "jmp {f}",
+                f = sym $f,
+            );
+        )*
+        // Elsewhere (a host type-check), keep the functions used.
+        #[cfg(not(windows))]
+        pub fn _exported() {
+            $(let _ = $f as *const ();)*
+        }
+    };
+}
+
+// Windows' ordinals (Notepad++ and SumatraPDF import these by ordinal).
+export! {
+    InitCommonControls => init_common_controls,
+    TaskDialog => taskdialog::TaskDialog,
+    TaskDialogIndirect => taskdialog::TaskDialogIndirect,
+    LoadIconWithScaleDown => icon::LoadIconWithScaleDown,
+    SetWindowSubclass => subclass::SetWindowSubclass,
+    GetWindowSubclass => subclass::GetWindowSubclass,
+    RemoveWindowSubclass => subclass::RemoveWindowSubclass,
+    DefSubclassProc => subclass::DefSubclassProc,
+}
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
 const E_INVALIDARG: u32 = 0x8007_0057;
 
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+/// The DLL's module handle: the instance its window classes have.
+static INSTANCE: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn instance() -> u64 {
+    INSTANCE.load(Ordering::Relaxed)
+}
+
+extern "system" fn dll_main(instance: u64, reason: u32, _reserved: u64) -> u32 {
     if reason == DLL_PROCESS_ATTACH {
+        INSTANCE.store(instance, Ordering::Relaxed);
         note_activated_context();
     }
     1
@@ -144,38 +212,95 @@ pub extern "system" fn DllGetVersion(info: u64) -> u32 {
 
 // ------------------------------------------------------------ classes
 
-/// The ICC_* families and their names for the diagnostic.
-const FAMILIES: [(u32, &[u8]); 15] = [
-    (0x1, b"ICC_LISTVIEW_CLASSES"),
-    (0x2, b"ICC_TREEVIEW_CLASSES"),
-    (0x4, b"ICC_BAR_CLASSES"),
-    (0x8, b"ICC_TAB_CLASSES"),
-    (0x10, b"ICC_UPDOWN_CLASS"),
-    (0x20, b"ICC_PROGRESS_CLASS"),
-    (0x40, b"ICC_HOTKEY_CLASS"),
-    (0x80, b"ICC_ANIMATE_CLASS"),
-    (0x100, b"ICC_DATE_CLASSES"),
-    (0x200, b"ICC_USEREX_CLASSES"),
-    (0x400, b"ICC_COOL_CLASSES"),
-    (0x800, b"ICC_INTERNET_CLASSES"),
-    (0x1000, b"ICC_PAGESCROLLER_CLASS"),
-    (0x2000, b"ICC_NATIVEFNTCTL_CLASS"),
-    (0x8000, b"ICC_LINK_CLASS"),
+/// The ICC_* families (ICC_LISTVIEW_CLASSES to ICC_LINK_CLASS) and the
+/// classes Learn lists for each (INITCOMMONCONTROLSEX), as bits of
+/// [`CLASSES`].
+const FAMILIES: [(u32, u32); 15] = [
+    (0x1, LISTVIEW | HEADER),
+    (0x2, TREEVIEW | TOOLTIPS),
+    (0x4, TOOLBAR | STATUS | TRACKBAR | TOOLTIPS),
+    (0x8, TAB | TOOLTIPS),
+    (0x10, UPDOWN),
+    (0x20, PROGRESS),
+    (0x40, HOTKEY),
+    (0x80, ANIMATE),
+    (0x100, DATE),
+    (0x200, COMBOEX),
+    (0x400, REBAR),
+    (0x800, IPADDRESS),
+    (0x1000, PAGER),
+    (0x2000, NATIVEFONT),
+    (0x8000, LINK),
 ];
+
+const TAB: u32 = 1 << 0;
+const TOOLTIPS: u32 = 1 << 1;
+const TOOLBAR: u32 = 1 << 2;
+const STATUS: u32 = 1 << 3;
+const REBAR: u32 = 1 << 4;
+const LISTVIEW: u32 = 1 << 5;
+const HEADER: u32 = 1 << 6;
+const TREEVIEW: u32 = 1 << 7;
+const TRACKBAR: u32 = 1 << 8;
+const UPDOWN: u32 = 1 << 9;
+const PROGRESS: u32 = 1 << 10;
+const HOTKEY: u32 = 1 << 11;
+const ANIMATE: u32 = 1 << 12;
+const DATE: u32 = 1 << 13;
+const COMBOEX: u32 = 1 << 14;
+const IPADDRESS: u32 = 1 << 15;
+const PAGER: u32 = 1 << 16;
+const NATIVEFONT: u32 = 1 << 17;
+const LINK: u32 = 1 << 18;
+
+/// The classes: their names and, for those minwine has (D440), how to
+/// register them.
+/// A class's registration.
+type Register = Option<fn() -> bool>;
+
+const CLASSES: [(u32, &[u8], Register); 19] = [
+    (TAB, b"SysTabControl32", Some(tab::register)),
+    (TOOLTIPS, b"tooltips_class32", Some(tooltip::register)),
+    (TOOLBAR, b"ToolbarWindow32", Some(toolbar::register)),
+    (STATUS, b"msctls_statusbar32", Some(status::register)),
+    (REBAR, b"ReBarWindow32", Some(rebar::register)),
+    (LISTVIEW, b"SysListView32", None),
+    (HEADER, b"SysHeader32", None),
+    (TREEVIEW, b"SysTreeView32", None),
+    (TRACKBAR, b"msctls_trackbar32", None),
+    (UPDOWN, b"msctls_updown32", None),
+    (PROGRESS, b"msctls_progress32", None),
+    (HOTKEY, b"msctls_hotkey32", None),
+    (ANIMATE, b"SysAnimate32", None),
+    (DATE, b"SysDateTimePick32 SysMonthCal32", None),
+    (COMBOEX, b"ComboBoxEx32", None),
+    (IPADDRESS, b"SysIPAddress32", None),
+    (PAGER, b"SysPager", None),
+    (NATIVEFONT, b"NativeFontCtl", None),
+    (LINK, b"SysLink", None),
+];
+
 /// ICC_STANDARD_CLASSES: user32's Button, Static, Edit, ListBox, ComboBox
 /// and ScrollBar, which exist already.
 const ICC_STANDARD_CLASSES: u32 = 0x4000;
+/// The families version 5.82 does not know: InitCommonControlsEx is FALSE
+/// there (run r3 `cc-init 0 12345` with ICC_STANDARD_CLASSES asked).
+const V6_FAMILIES: u32 = ICC_STANDARD_CLASSES | 0x8000;
 
-/// Families already named in a diagnostic.
+/// Classes already registered, and classes already named in a
+/// diagnostic.
+static REGISTERED: AtomicU32 = AtomicU32::new(0);
 static NOTED: AtomicU32 = AtomicU32::new(0);
 
-/// `BOOL InitCommonControlsEx(const INITCOMMONCONTROLSEX *)` (D372):
-/// dwSize must be 8 (run r3 `cc-init-bad-size 0 12345`); unknown bits are
-/// accepted (`cc-init-unknown-class 1`). minwine implements no
-/// common-control class yet: a family asked for is FALSE with
+/// `BOOL InitCommonControlsEx(const INITCOMMONCONTROLSEX *)` (D372,
+/// D440): dwSize must be 8 (run r3 `cc-init-bad-size 0 12345`); unknown
+/// bits are accepted (`cc-init-unknown-class 1`). Each family asked for
+/// registers its classes (Learn's lists) that minwine has; TRUE when all
+/// of them are there. A class minwine does not have makes it FALSE with
 /// ERROR_NOT_SUPPORTED and a diagnostic naming it. The standard classes
 /// are user32's; version 6 then leaves ERROR_CLASS_ALREADY_EXISTS, as r3
-/// shows (`cc-init 1 1410`).
+/// shows (`cc-init 1 1410`); version 5.82 does not know them (FALSE, the
+/// error untouched).
 #[unsafe(no_mangle)]
 pub extern "system" fn InitCommonControlsEx(p: u64) -> u32 {
     note_activated_context();
@@ -183,33 +308,74 @@ pub extern "system" fn InitCommonControlsEx(p: u64) -> u32 {
         return 0;
     }
     let icc = ptr::read_u32(p + 4);
-    let asked: u32 = FAMILIES.iter().filter(|(bit, _)| icc & bit != 0).map(|(bit, _)| bit).sum();
-    if asked != 0 {
-        // One line names the families not named before (D66 allows 64 a
-        // process).
-        let new = asked & !NOTED.fetch_or(asked, Ordering::Relaxed);
-        if new != 0 {
-            let mut line = [0u8; 256];
-            let mut n = 0;
-            for (bit, name) in FAMILIES {
-                if new & bit != 0 {
-                    for &b in name.iter().chain(b" ") {
-                        if n < line.len() {
-                            line[n] = b;
-                            n += 1;
-                        }
-                    }
-                }
-            }
-            log(&[b"comctl32: InitCommonControlsEx: no window classes yet for ", &line[..n], b"(D372)"]);
-        }
+    if !register_families(icc, b"InitCommonControlsEx") {
         ptr::set_last_error(ERROR_NOT_SUPPORTED);
         return 0;
     }
-    if icc & ICC_STANDARD_CLASSES != 0 && v6() {
+    if icc & V6_FAMILIES != 0 && !v6() {
+        return 0;
+    }
+    if icc & ICC_STANDARD_CLASSES != 0 {
         ptr::set_last_error(ERROR_CLASS_ALREADY_EXISTS);
     }
     1
+}
+
+/// Register the classes of the families in `icc`; false when one has no
+/// class in minwine (one line names the classes not named before, D66).
+fn register_families(icc: u32, caller: &[u8]) -> bool {
+    let wanted: u32 = FAMILIES.iter().filter(|(bit, _)| icc & bit != 0).fold(0, |a, (_, c)| a | c);
+    let mut missing = 0;
+    for (bit, _, reg) in CLASSES {
+        if wanted & bit == 0 {
+            continue;
+        }
+        match reg {
+            Some(f) => {
+                if REGISTERED.load(Ordering::Relaxed) & bit == 0 && f() {
+                    REGISTERED.fetch_or(bit, Ordering::Relaxed);
+                }
+                if REGISTERED.load(Ordering::Relaxed) & bit == 0 {
+                    missing |= bit;
+                }
+            }
+            None => missing |= bit,
+        }
+    }
+    if missing == 0 {
+        return true;
+    }
+    let new = missing & !NOTED.fetch_or(missing, Ordering::Relaxed);
+    if new != 0 {
+        let mut line = [0u8; 200];
+        let mut n = 0;
+        for (bit, name, _) in CLASSES {
+            if new & bit != 0 {
+                for &b in name.iter().chain(b" ") {
+                    if n < line.len() {
+                        line[n] = b;
+                        n += 1;
+                    }
+                }
+            }
+        }
+        log(&[b"comctl32: ", caller, b": no window class yet for ", &line[..n], b"(D372, D440)"]);
+    }
+    false
+}
+
+/// ICC_WIN95_CLASSES: the families InitCommonControls registers.
+const ICC_WIN95_CLASSES: u32 = 0xFF;
+
+/// `void InitCommonControls(void)`, ordinal 17 (D434, D440): registers
+/// the ICC_WIN95_CLASSES families' classes minwine has, with
+/// InitCommonControlsEx's diagnostic for the others; it has no result and
+/// leaves the last error alone.
+pub extern "system" fn init_common_controls() {
+    note_activated_context();
+    let e = ptr::last_error();
+    register_families(ICC_WIN95_CLASSES, b"InitCommonControls");
+    ptr::set_last_error(e);
 }
 
 // ------------------------------------------------------------ handles

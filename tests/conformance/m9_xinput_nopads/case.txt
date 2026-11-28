@@ -1,0 +1,18 @@
+# M9 Task 29 (D452 to D457): case m9_xinput's comparison under minwine
+# (tests/guest-progs/m9_xinput.c, default mode: m9_xinput_probe.exe
+# against native probe run r1, run 45830642271, under the fixture's rules
+# DIRECTORY, DLLMAIN, UNEXPORTED, NOT-SHIPPED and TIMING). The empty test
+# script nopads.txt, named by MINWINE_TEST_GAMEPADS, makes minwine open
+# only scripted pads, so a real pad on the host (as in the physical
+# session) cannot turn a disconnected slot into a connected one. On
+# Windows the comparison is case m9_xinput, with its windows-evidence.
+exe = m9_xinput.exe
+files = m9_xinput_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+input = nopads.txt nopads.txt
+host-env = MINWINE_TEST_GAMEPADS=nopads.txt
+stderr-lacks = minwine[guest]: gamepad-test FAIL
+profiles = no-display
+release-profiles = no-display

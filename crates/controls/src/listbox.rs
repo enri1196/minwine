@@ -96,6 +96,19 @@ pub fn top_for(top: u32, i: u32, visible: u32) -> u32 {
     }
 }
 
+/// The item a drag held above (`below` false) or below the list moves the
+/// selection to on each auto-scroll step: the one before the first shown,
+/// or the one after the last shown, within the items (run r5
+/// `t-ls-drag-below-hold`: held below, the list scrolls to its end, a11
+/// selected, D449).
+pub fn drag_step(top: u32, visible: u32, count: u32, below: bool) -> Option<u32> {
+    if count == 0 {
+        return None;
+    }
+    let last = count - 1;
+    Some(if below { (top + visible.max(1)).min(last) } else { top.saturating_sub(1) })
+}
+
 /// The highest first item: the last page full.
 pub fn max_top(count: u32, visible: u32) -> u32 {
     count.saturating_sub(visible.max(1))

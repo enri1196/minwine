@@ -1214,6 +1214,14 @@ pub extern "system" fn NtMapViewOfSection(
     call(Sysno::NtMapViewOfSection, &args)
 }
 
+/// `NTSTATUS NtQuerySection(HANDLE SectionHandle, SECTION_INFORMATION_CLASS
+/// SectionInformationClass, PVOID SectionInformation, SIZE_T
+/// SectionInformationLength, PSIZE_T ReturnLength)` (D445)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQuerySection(section: u64, class: u32, info: u64, length: u64, ret: u64) -> u32 {
+    call(Sysno::NtQuerySection, &[section, class as u64, info, length, ret])
+}
+
 /// `NTSTATUS NtUnmapViewOfSection(HANDLE ProcessHandle, PVOID BaseAddress)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtUnmapViewOfSection(process: u64, base: u64) -> u32 {

@@ -179,6 +179,42 @@ fn screen(ds: &DisplayState, view: View) -> Screen {
     }
 }
 
+/// The wheel metrics follow SDL's mouse (D429): SM_MOUSEWHEELPRESENT (75)
+/// and SM_MOUSEHORIZONTALWHEELPRESENT (91) are 1 while SDL has a mouse,
+/// since horizontal axis events can come from any wl_pointer, and 0
+/// without one (the runner's table has 0 for the horizontal wheel, r1
+/// `sm-mousehwheelpresent 0`). `None` for another metric.
+fn mouse_metric(index: i32, present: bool) -> Option<i32> {
+    matches!(index, 75 | 91).then_some(i32::from(present))
+}
+
+/// SystemParametersInfo's mouse queries (D429, D430): the values written
+/// to the caller's buffer, r1 to r4's `spi-*` (Windows' defaults). The
+/// hover time and rectangle are the ones TrackMouseEvent uses.
+fn mouse_spi(action: u64) -> Option<&'static [u32]> {
+    const HOVER_TIME: u32 = nt_layer::mouse::HOVER_TIME;
+    const HOVER_SIZE: u32 = nt_layer::mouse::HOVER_SIZE as u32;
+    Some(match action {
+        // SPI_GETMOUSE: the thresholds and the acceleration.
+        0x3 => &[6, 10, 1],
+        // SPI_GETMOUSETRAILS.
+        0x5E => &[0],
+        // SPI_GETMOUSEHOVERWIDTH, SPI_GETMOUSEHOVERHEIGHT.
+        0x62 | 0x64 => &[HOVER_SIZE],
+        // SPI_GETMOUSEHOVERTIME.
+        0x66 => &[HOVER_TIME],
+        // SPI_GETWHEELSCROLLLINES, SPI_GETWHEELSCROLLCHARS.
+        0x68 | 0x6C => &[3],
+        // SPI_GETMOUSESPEED.
+        0x70 => &[10],
+        // SPI_GETMOUSESONAR.
+        0x101C => &[0],
+        // SPI_GETMOUSEWHEELROUTING: the window under the pointer (D429).
+        0x201C => &[2],
+        _ => return None,
+    })
+}
+
 /// Windows that get WM_GETMINMAXINFO (run r2: overlapped windows and
 /// sizing borders, at creation and when sized).
 pub(crate) fn gets_minmax(style: u32) -> bool {
@@ -483,6 +519,12 @@ struct Native {
 impl<H: Host> Runtime<H> {
     /// One SDL command; false without a platform or on its failure.
     pub(crate) fn video(&self, command: Video) -> bool {
+        // A layered window's show waits for its attributes (D443).
+        if let Video::Show { id, visible, activate } = &command
+            && self.hold_show(*id, *visible, *activate)
+        {
+            return true;
+        }
         // A render wait of the main thread on this thread ends (D368).
         crate::clipboard::abandon_render_wait(self.tid());
         let Some(c) = self.platform.get() else { return false };
@@ -722,7 +764,7 @@ impl<H: Host> Runtime<H> {
         if e != 0 {
             return Err(e);
         }
-        Ok(u64::from(v as u32))
+        Ok(u64::from(mouse_metric(a[0] as i32, ui.mouse.present).unwrap_or(v) as u32))
     }
 
     /// `[record*, style, menu, ex, dpi, for_dpi]`: the frame's thickness on
@@ -738,7 +780,8 @@ impl<H: Host> Runtime<H> {
     }
 
     /// SystemParametersInfo(ForDpi)'s subset (D343): the work area, the
-    /// non-client metrics, the icon title font and the icon metrics.
+    /// non-client metrics, the icon title font and the icon metrics; the
+    /// mouse's settings (D429, D430, D447).
     fn spi_call(&self, a: [u64; 12]) -> R {
         const SPI_GETICONTITLELOGFONT: u64 = 0x1F;
         const SPI_GETNONCLIENTMETRICS: u64 = 0x29;
@@ -752,6 +795,13 @@ impl<H: Host> Runtime<H> {
         let d = if d == 0 { dpi::BASE } else { d };
         if pv == 0 {
             return Err(BAD_POINTER);
+        }
+        // The mouse's settings (D429, D430; r1 to r4 `spi-*`): Windows'
+        // defaults, the runner's table.
+        if let Some(v) = mouse_spi(action) {
+            let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+            self.write(pv, &b)?;
+            return Ok(1);
         }
         match action {
             SPI_GETWORKAREA => {
@@ -1155,7 +1205,7 @@ impl<H: Host> Runtime<H> {
         if flags & CDS_TEST != 0 {
             return r(0);
         }
-        let now = self.time().interrupt_time() / 10_000;
+        let now = self.now_ms();
         if ui.display.topology.emulate(m.handle, target) {
             let mode = ui.display.topology.get(m.handle).map(|x| x.mode()).unwrap_or(m.native());
             let lp = (mode.width as u32 & 0xFFFF) | ((mode.height as u32 & 0xFFFF) << 16);
@@ -1188,7 +1238,7 @@ impl<H: Host> Runtime<H> {
 
     /// The client rectangle's top-left in screen coordinates of the
     /// calling thread's view (the desktop and 0: the origin).
-    fn client_origin(&self, ui: &Desktop, tid: u32, hwnd: u64) -> std::result::Result<(i32, i32), u32> {
+    pub(crate) fn client_origin(&self, ui: &Desktop, tid: u32, hwnd: u64) -> std::result::Result<(i32, i32), u32> {
         if hwnd == 0 || hwnd == DESKTOP_HWND {
             return Ok((0, 0));
         }
@@ -1460,7 +1510,7 @@ impl<H: Host> Runtime<H> {
     fn pos_commit(&self, a: [u64; 12]) -> R {
         let (hwnd, after, _, _) = self.read_windowpos(a[0])?;
         let client = if a[1] != 0 { Some(self.read_rect_at(a[1])?) } else { None };
-        let now = self.time().interrupt_time() / 10_000;
+        let now = self.now_ms();
         let (bits, final_flags, final_rect, native) = {
             let mut ui = lock(&self.windows);
             let class_style = {
@@ -1981,7 +2031,7 @@ impl<H: Host> Runtime<H> {
             SW_FORCEMINIMIZE => {
                 // Minimized later, from the window's thread (run r2,
                 // sw-pumped-forceminimize).
-                let now = self.time().interrupt_time() / 10_000;
+                let now = self.now_ms();
                 queue_private(&mut ui, hwnd, private::SHOW, u64::from(SW_FORCED), 0, now);
                 none(&mut rec);
             }
@@ -2081,7 +2131,7 @@ impl<H: Host> Runtime<H> {
 
     fn show_async(&self, a: [u64; 12]) -> R {
         let (hwnd, cmd) = (a[0], a[1] as u32);
-        let now = self.time().interrupt_time() / 10_000;
+        let now = self.now_ms();
         let mut ui = lock(&self.windows);
         ui.windows.get(hwnd)?;
         if cmd > SW_FORCEMINIMIZE {
@@ -2219,6 +2269,29 @@ impl<H: Host> Runtime<H> {
                 }
                 Ok(1)
             }
+            // A WH_CBT hook changed the CREATESTRUCT at HCBT_CREATEWND (M9
+            // Task 46, D442): `[hwnd, 3, cs*, hwndInsertAfter, moved]`. The
+            // rectangle again from the CREATESTRUCT (with CW_USEDEFAULT as
+            // at creation), and a top-level window placed in the z-order.
+            3 => {
+                if a[4] != 0 {
+                    let b = self.mem.read_vec(at, 80).map_err(|_| BAD_POINTER)?;
+                    let word = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().expect("4 bytes"));
+                    let (cy, cx, y, x, style) =
+                        (word(32) as i32, word(36) as i32, word(40) as i32, word(44) as i32, word(48));
+                    let rect = self.initial_rect(style, x, y, cx, cy);
+                    let (lw, lh, cw, ch, _) = self.begin_geometry(hwnd, rect);
+                    crate::paint::resize_frame(&self.frames, hwnd, cw.min(16384), ch.min(16384));
+                    let top = lock(&self.windows).windows.get(hwnd).is_ok_and(|w| w.parent == 0);
+                    if top {
+                        self.video(Video::Resize { id: hwnd, width: lw, height: lh });
+                    }
+                }
+                if a[3] != 0 {
+                    lock(&self.windows).windows.place(hwnd, a[3]);
+                }
+                Ok(1)
+            }
             // After WM_CREATE: WM_SIZE and WM_MOVE now for a window that does
             // not wait for its first WM_WINDOWPOSCHANGED.
             _ => {
@@ -2272,5 +2345,38 @@ impl<H: Host> Runtime<H> {
         self.write_rect_at(a[1], r)?;
         self.write_slots(a[2], &[0, u64::from(new_dpi), u64::from(v2)])?;
         Ok(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mouse_metric, mouse_spi};
+
+    #[test]
+    fn the_wheel_metrics_follow_sdls_mouse() {
+        // D429: both wheels while SDL has a mouse (r1 had 0 for the
+        // horizontal one: the runner's mouse has none), neither without.
+        assert_eq!(mouse_metric(75, true), Some(1));
+        assert_eq!(mouse_metric(91, true), Some(1));
+        assert_eq!(mouse_metric(75, false), Some(0));
+        assert_eq!(mouse_metric(91, false), Some(0));
+        assert_eq!(mouse_metric(19, true), None);
+    }
+
+    #[test]
+    fn the_mouse_settings_follow_the_native_runs() {
+        // D429, D430, D447: r1 to r4's `spi-*` lines.
+        assert_eq!(mouse_spi(0x68), Some(&[3][..]));
+        assert_eq!(mouse_spi(0x6C), Some(&[3][..]));
+        assert_eq!(mouse_spi(0x66), Some(&[400][..]));
+        assert_eq!(mouse_spi(0x62), Some(&[4][..]));
+        assert_eq!(mouse_spi(0x64), Some(&[4][..]));
+        assert_eq!(mouse_spi(0x70), Some(&[10][..]));
+        assert_eq!(mouse_spi(0x201C), Some(&[2][..]));
+        assert_eq!(mouse_spi(0x5E), Some(&[0][..]));
+        assert_eq!(mouse_spi(0x101C), Some(&[0][..]));
+        assert_eq!(mouse_spi(0x3), Some(&[6, 10, 1][..]));
+        // A setter is not a query.
+        assert_eq!(mouse_spi(0x67), None);
     }
 }

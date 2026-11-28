@@ -1,0 +1,46 @@
+# M9 Task 28, physical Wayland desktop (D428 item 8). Recorded 2026-11-26 on
+# the developer's desktop with the user at the mouse.
+
+host = CachyOS, Linux 7.3.5-2-cachyos
+compositor = cosmic-comp 1:1.11.0-1.1 (COSMIC), two outputs
+sdl = SDL 3.4.20 (pinned, D225)
+minwine = master at 499d094: release build (target/release/minwine), the
+  release guest DLLs of target/guest/system32
+pointing device = a mouse with a wheel (no tilt), middle and two side
+  buttons; no touchpad attached
+
+## Hands on: `m9_mouse_raw.exe hands 900`
+
+A window H with a child K. Every mouse message, WM_INPUT record and cursor
+position is logged, nothing is checked. Keys switch modes: C (Doom-style
+capture: raw mouse, cursor hidden, clip to the client), N (raw mouse with
+RIDEV_NOLEGACY), W (SetCursorPos to the client's centre), L (clip to the
+client's middle half), R (release), Escape (release and quit).
+
+session1-hands.txt: moves, leave and hover in H and K; left and right
+  clicks and double clicks; whole wheel notches; mode C (relative records,
+  the legacy moves following the virtual cursor); mode L (918 moves, all
+  inside the client's middle half, x 156-467, y 110-330); Alt+Tab with no
+  mode on.
+session2-hands.txt: drags released outside the window under capture
+  (rup K -186,75; lup H 1186,184); middle and X buttons with double clicks;
+  mode N (relative records with the buttons, no legacy messages; relative
+  mode back after Alt+Tab, the registration kept); mode C pushed to the
+  client's corner (move H 623,422) and left with Alt+Tab; W (warp TRUE,
+  twice); `restriction cursor-position-stale` logged once (stderr).
+  The X button lines read "xup" for a press and "xdbl" for a release: the
+  hands mode's labels were off by one (WM_MOUSEWHEEL sits between the
+  middle and X buttons), fixed in 497a979; the messages were right.
+
+Not covered: a touchpad, the horizontal wheel, fractional scaling, a game
+(no IWAD on the machine), the built-in controls with real input in a real
+application.
+
+## Notepad++ 8.9.9
+
+notepad-plus-plus-stderr.txt: master's minwine stops at load
+("wintrust.dll not found"). A scratch build that synthesizes wintrust,
+sensapi and msimg32 and answers missing imports with 0 (not in the
+repository) crashed after bcrypt's calls; not kept. Its menus by mouse
+were checked on 2026-11-25 with the Task 46 session's experimental build
+(D446).

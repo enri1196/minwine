@@ -1,0 +1,31 @@
+# M9 Task 30 (D459 to D463): dinput8.dll and dinput.dll, self-checking
+# (tests/guest-progs/m9_dinput.c, default mode). The fixture runs the
+# native probe (m9_dinput_probe.exe beside it) and compares each line with
+# the line of the same family, name and occurrence native probe run r3
+# printed (run 45870533287, docs/m9-evidence/task30-dinput-probe-r3-windows;
+# runs r1 45863108281 and r2 45864977950 show which values vary): the
+# export tables and class registrations, creation, COM identity and class
+# factories (D460), enumeration, the keyboard and the mouse as devices,
+# formats, cooperative levels and properties (D461), and the injected
+# keyboard and mouse input: buffers, sequence numbers, overflow,
+# notification, focus and exclusive modes (D463). Lines minwine differs on
+# by design follow the fixture's named rules, each of which also accepts
+# r3's own line: the export directory (DIRECTORY, D460); the post-M9
+# exports and GetdfDIJoystick (POST-M9, D459, D460); dinput8's
+# DllCanUnloadNow without Windows' aggregation leak (UNLOAD, D460);
+# EnumDevicesBySemantics' DIERR_UNSUPPORTED (ACTION-MAPPING, D461); the
+# mouse's absolute base (ABS-BASE, D463); the families that need SendInput,
+# post-M9 (NO-INJECTION); a window the compositor did not focus
+# (FOCUS-LOCK, D367, D463). No goldens. Under minwine the same comparison
+# is case m9_dinput_nopads; game controllers are m9_dinput_scripted's
+# (scripted virtual pads and joysticks) and the physical session's
+# (`m9_dinput.exe hands <seconds>`, D459 item 7). The windows-evidence is
+# the fixture's own native run r2 (run 45889493931, `m9 dinput: pass`).
+exe = m9_dinput.exe
+files = m9_dinput_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 600
+profiles = native-windows
+release-profiles = native-windows
+windows-evidence = docs/m9-evidence/task30-dinput-r2-windows

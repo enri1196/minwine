@@ -48,6 +48,7 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetLastError() -> u32;
     fn SetLastError(e: u32) -> ();
     fn GetCurrentThreadId() -> u32;
+    fn GetTickCount() -> u32;
 }
 
 imports! { "minwine_combase", raw_combase;
@@ -68,7 +69,10 @@ imports! { "minwine_user32", raw_user32;
     fn DefWindowProcW(hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64;
     fn SetCapture(hwnd: u64) -> u64;
     fn ReleaseCapture() -> u32;
-    fn GetMessageW(msg: u64, hwnd: u64, min: u32, max: u32) -> i32;
+    fn PeekMessageW(msg: u64, hwnd: u64, min: u32, max: u32, remove: u32) -> u32;
+    fn MsgWaitForMultipleObjects(count: u32, handles: u64, all: u32, ms: u32, mask: u32) -> u32;
+    fn GetKeyState(vk: i32) -> i16;
+    fn GetCursorPos(pt: u64) -> u32;
     fn TranslateMessage(msg: u64) -> u32;
     fn DispatchMessageW(msg: u64) -> u64;
     fn PostQuitMessage(code: i32) -> ();

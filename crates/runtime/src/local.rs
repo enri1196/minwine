@@ -192,7 +192,8 @@ fn allocate<H: Host>(
     match vm.region_at(start) {
         Some((rb, rs, kind)) if end <= rb + rs => {
             let prot = protection(protect, kind)?;
-            if let Some((_, _, v)) = vm.view_at(start) {
+            // An image view's pages change protection as a module's do.
+            if let Some((_, _, v)) = vm.view_at(start).filter(|_| kind != MemType::Image) {
                 within_view(prot, v.max, v.shared)?;
             }
             vm.commit(start, end - start, prot).map_err(protect_status)?;
@@ -256,7 +257,8 @@ fn protect_range<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, new: u32) -> Res
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let prot = protection(new, kind)?;
-    if let Some((_, _, v)) = vm.view_at(start) {
+    // An image view's pages change protection as a module's do (D445).
+    if let Some((_, _, v)) = vm.view_at(start).filter(|_| kind != MemType::Image) {
         within_view(prot, v.max, v.shared)?;
     }
     let old = vm.protect(start, end - start, prot).map_err(protect_status)?;
@@ -348,13 +350,86 @@ pub fn map_view<H: Host>(
     Ok((base, id))
 }
 
-/// `NtUnmapViewOfSection`: any address inside a view unmaps all of it.
+/// What an image view needs from its section (D445).
+#[derive(Clone, Debug)]
+pub struct ImageViewPlan {
+    /// Each page's `PAGE_*` protection.
+    pub pages: Vec<u32>,
+    pub preferred_base: u64,
+    /// `IMAGE_FILE_RELOCS_STRIPPED`: no other base will do.
+    pub relocs_stripped: bool,
+    pub machine: u16,
+}
+
+/// `IMAGE_FILE_MACHINE_AMD64`: the process's own machine.
+const MACHINE_AMD64: u16 = 0x8664;
+
+/// Map a view of an image section (D445): at the requested base, else at
+/// the image's preferred base when it is free, else, unless its
+/// relocations are stripped, wherever there is room. The memory manager
+/// applies no relocations; a view elsewhere succeeds with
+/// `STATUS_IMAGE_NOT_AT_BASE` ("local fixes must be performed"), and an
+/// image of another machine with `STATUS_IMAGE_MACHINE_TYPE_MISMATCH`.
+/// Returns the base, the view's id and the success status.
+pub fn map_image_view<H: Host>(
+    vm: &mut Vm<H>,
+    plan: &ViewPlan,
+    image: &ImageViewPlan,
+    source: H::Source,
+) -> Result<(u64, u64, NtStatus), MapFailure<H::Source>> {
+    let pages = image
+        .pages
+        .iter()
+        .map(|&p| Protect::from_win32(p))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| (protect_status(e), None))?;
+    let preferred = image.preferred_base;
+    let in_limit = |b: u64| plan.limit.is_none_or(|l| b.checked_add(plan.size - 1).is_some_and(|e| e <= l));
+    let try_preferred = plan.base.is_none() && in_limit(preferred);
+    // A stripped image goes nowhere but its base (choice, D445).
+    if image.relocs_stripped && (plan.base.is_some_and(|b| b != preferred) || plan.base.is_none() && !try_preferred) {
+        return Err((NtStatus::CONFLICTING_ADDRESSES, None));
+    }
+    let placed =
+        vm.map_image_view(plan.base, try_preferred.then_some(preferred), !image.relocs_stripped, &pages, source);
+    let (base, id) = placed.map_err(|e| {
+        let status = match e {
+            VmError::Conflict { .. } => NtStatus::CONFLICTING_ADDRESSES,
+            VmError::AccessDenied { .. } => NtStatus::ACCESS_DENIED,
+            VmError::InvalidParameter | VmError::OutOfRange { .. } if plan.base.is_some() => {
+                NtStatus::INVALID_PARAMETER
+            }
+            // A stripped image whose base is unusable cannot go elsewhere.
+            VmError::InvalidParameter | VmError::OutOfRange { .. } => NtStatus::CONFLICTING_ADDRESSES,
+            _ => NtStatus::NO_MEMORY,
+        };
+        (status, None)
+    })?;
+    if !in_limit(base) {
+        let removed = vm.unmap_view(base, Some(id)).ok();
+        return Err((NtStatus::NO_MEMORY, removed));
+    }
+    let status = if image.machine != MACHINE_AMD64 {
+        NtStatus::IMAGE_MACHINE_TYPE_MISMATCH
+    } else if base != preferred {
+        NtStatus::IMAGE_NOT_AT_BASE
+    } else {
+        NtStatus::SUCCESS
+    };
+    Ok((base, id, status))
+}
+
+/// `NtUnmapViewOfSection`: any address inside a view unmaps all of it,
+/// image views (D445) included; a module the loader mapped is not a view.
 /// Returns the removed view, for the caller to drop after releasing the
 /// lock. A failed host unmap keeps the region (`STATUS_NO_MEMORY`).
 pub fn unmap_view<H: Host>(vm: &mut Vm<H>, process: Handle, base: u64) -> Result<View<H::Source>, NtStatus> {
     current(process)?;
     match vm.region_at(base) {
         Some((rb, _, MemType::Mapped)) => vm.unmap_view(rb, None).map_err(|_| NtStatus::NO_MEMORY),
+        Some((rb, _, MemType::Image)) if vm.view_at(rb).is_some() => {
+            vm.unmap_view(rb, None).map_err(|_| NtStatus::NO_MEMORY)
+        }
         Some((_, _, MemType::Image)) => Err(NtStatus::NOT_SUPPORTED),
         _ => Err(NtStatus::NOT_MAPPED_VIEW),
     }

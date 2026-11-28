@@ -1,0 +1,16 @@
+# comctl32's SysTabControl32: tabs with text and data, the selection and
+# TCN_SELCHANGING (vetoed too), TCN_SELCHANGE and TCN_KEYDOWN, rectangles,
+# TCM_ADJUSTRECT, hit testing, fixed widths, the minimum width,
+# highlighting, deleting, TCM_SETITEMEXTRA, owner-drawn tabs (WM_DRAWITEM
+# with ODT_TAB) and the display area's colour (D440), self-checking
+# (tests/guest-progs/cc_controls.c in its tab mode). The control is a child
+# window of a visible window, which the oracle's Wine (run without a
+# display) cannot make, so the case has no goldens. No native run yet: the
+# expected values are Windows' documentation (Learn), never undocumented
+# metrics.
+exe = cc_controls.exe
+arg = tab
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

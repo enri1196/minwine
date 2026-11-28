@@ -1,0 +1,13 @@
+# PNG images in icon and cursor resources (D441), self-checking
+# (tests/guest-progs/png_icons.c, its resources made by
+# tools/icons/make_png_icons.py): LoadIconWithScaleDown choosing among DIB
+# and PNG images, LoadImageW, LoadIconW, LoadCursorW,
+# CreateIconFromResource(Ex) at a PNG's own size (its IHDR, not its
+# directory entry), LookupIconIdFromDirectoryEx, GetIconInfo's bitmaps
+# (alpha kept, the mask where alpha is 0), DrawIconEx and image-list
+# pixels in a DIB section, and truncated and oversize PNGs failing.
+# Learn's rules, minwine's own where Learn is silent. No goldens; no
+# native run yet.
+exe = png_icons.exe
+since = M9
+oracle = no

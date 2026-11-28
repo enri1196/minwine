@@ -69,7 +69,10 @@ pub fn level_of(src: &str) -> Result<Level> {
 /// `target/guest-progs/`. Header lines: `// level:` (required),
 /// `// output: dll` (a DLL with entry `DllMain` and an import library
 /// `lib<name>.a`; DLLs are built first), `// link: <libs>` (libraries,
-/// e.g. a test DLL's, searched in `target/guest-progs/`) and `// cflags:`.
+/// e.g. a test DLL's, searched in `target/guest-progs/`), `// cflags:` and
+/// `// rc: <file>.rc` (a resource script in `tests/guest-progs/`, compiled
+/// with the toolchain's windres, `$WINDRES` overrides, without the
+/// preprocessor, and linked in: D441's PNG icon resources).
 /// Each `tests/guest-progs/<name>.def` becomes an import library
 /// `lib<name>.a` first, for exports mingw's own libraries lack (D82), with
 /// the toolchain's own dlltool (`$DLLTOOL` overrides).
@@ -155,6 +158,23 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         }
         if let Some(extra) = header_value(&text, "cflags") {
             cmd.args(extra.split_whitespace());
+        }
+        if let Some(rc) = header_value(&text, "rc") {
+            let windres = match std::env::var_os("WINDRES") {
+                Some(w) => PathBuf::from(w),
+                None => toolchain_bin(&cc)?.join("x86_64-w64-mingw32-windres"),
+            };
+            let dir = root.join("tests/guest-progs");
+            let obj = out.join(format!("{}.res.o", src.file_stem().unwrap().to_string_lossy()));
+            util::run(
+                Command::new(&windres)
+                    .args(["--no-preprocess", "-O", "coff", "-I"])
+                    .arg(&dir)
+                    .arg(dir.join(rc))
+                    .arg("-o")
+                    .arg(&obj),
+            )?;
+            cmd.arg(&obj);
         }
         util::run(&mut cmd)?;
         println!("built {}", exe.display());

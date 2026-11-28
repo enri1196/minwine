@@ -1,0 +1,256 @@
+//! Window hooks (M9 Task 46, D442): SetWindowsHookExW,
+//! UnhookWindowsHookEx, CallNextHookEx and NotifyWinEvent, and the chain
+//! runner the rest of user32 calls at Windows' documented points. The
+//! chains live behind the bridge (operation 110); every hook procedure is
+//! called here, in guest code, as Windows calls hooks: from the kernel, so
+//! an exception leaving one ends the process (D329's kernel-callback
+//! policy). A low-level hook runs in the thread that installed it: a
+//! chain step that reaches another thread's low-level hook forwards the
+//! call there and waits for it (at most LowLevelHooksTimeout).
+use crate::proc::{self, Guard};
+use crate::{Record, call_e, ptr};
+use core::sync::atomic::{AtomicU32, Ordering};
+use nt_types::window::{self as op, hook as hk, private, record as rec};
+
+pub const WH_MSGFILTER: i32 = -1;
+pub const WH_KEYBOARD: i32 = 2;
+pub const WH_GETMESSAGE: i32 = 3;
+pub const WH_CALLWNDPROC: i32 = 4;
+pub const WH_CBT: i32 = 5;
+pub const WH_SYSMSGFILTER: i32 = 6;
+pub const WH_MOUSE: i32 = 7;
+pub const WH_FOREGROUNDIDLE: i32 = 11;
+pub const WH_CALLWNDPROCRET: i32 = 12;
+
+pub const HC_ACTION: i32 = 0;
+pub const HC_NOREMOVE: i32 = 3;
+
+pub const HCBT_MINMAX: i32 = 1;
+pub const HCBT_CREATEWND: i32 = 3;
+pub const HCBT_DESTROYWND: i32 = 4;
+pub const HCBT_ACTIVATE: i32 = 5;
+pub const HCBT_CLICKSKIPPED: i32 = 6;
+pub const HCBT_KEYSKIPPED: i32 = 7;
+pub const HCBT_SYSCOMMAND: i32 = 8;
+pub const HCBT_SETFOCUS: i32 = 9;
+
+pub const MSGF_DIALOGBOX: i32 = 0;
+pub const MSGF_MENU: i32 = 2;
+pub const MSGF_SCROLLBAR: i32 = 5;
+
+/// How many hooks of each type (`WH_*` + 1) this process installed and has
+/// not removed: the fast path that keeps a message without hooks off the
+/// bridge. A hook the host removed by itself (its thread ended, a
+/// low-level timeout) leaves its count up: the chain is then asked and
+/// found empty, never skipped.
+static COUNTS: [AtomicU32; 16] = [const { AtomicU32::new(0) }; 16];
+
+fn slot(id: i32) -> Option<&'static AtomicU32> {
+    usize::try_from(id + 1).ok().and_then(|i| COUNTS.get(i))
+}
+
+/// Is a hook of type `id` possibly installed?
+pub(crate) fn installed(id: i32) -> bool {
+    slot(id).is_some_and(|c| c.load(Ordering::Acquire) != 0)
+}
+
+fn forget(id: i32) {
+    if let Some(c) = slot(id) {
+        let _ = c.fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| v.checked_sub(1));
+    }
+}
+
+/// Call hook procedure `r` (a chain record), or forward it to the thread
+/// that installed it.
+fn run(r: &Record, code: i32, wp: u64, lp: u64) -> u64 {
+    if r[6] == 0 {
+        return forward(r, code, wp, lp);
+    }
+    let v = proc::call4(Guard::Fatal, r[0], code as i64 as u64, wp, lp, 0);
+    call_e(op::HOOK, &[hk::END]);
+    v
+}
+
+/// A low-level hook of another thread: a sync send to it, served while
+/// this thread waits; a hook that does not answer within the timeout is
+/// removed and the call answers 0 (Learn, LowLevelKeyboardProc).
+fn forward(r: &Record, code: i32, wp: u64, lp: u64) -> u64 {
+    let mut block = [r[5], r[3], r[4], code as i64 as u64, wp, lp];
+    let mut s: Record = [0; 8];
+    let (ok, _) = call_e(op::HOOK, &[hk::FORWARD, r[2], ptr::addr_of(&mut block), ptr::addr_of(&mut s)]);
+    if ok == 0 {
+        return 0;
+    }
+    match crate::wait_reply(s[7], s[4], 0) {
+        Some(v) => v,
+        None => {
+            let gone = call_e(op::HOOK, &[hk::REMOVE, r[1]]).0;
+            if gone != 0 {
+                forget((gone >> 32) as u32 as i32);
+            }
+            0
+        }
+    }
+}
+
+/// Call the chain of type `id` for this thread with (`code`, `wp`, `lp`):
+/// the first procedure's result, 0 when there is none.
+pub(crate) fn call(id: i32, code: i32, wp: u64, lp: u64) -> u64 {
+    if !installed(id) {
+        return 0;
+    }
+    let mut r: Record = [0; 8];
+    if call_e(op::HOOK, &[hk::BEGIN, id as i64 as u64, ptr::addr_of(&mut r)]).0 == 0 {
+        return 0;
+    }
+    run(&r, code, wp, lp)
+}
+
+/// WH_SYSMSGFILTER, then WH_MSGFILTER, for a modal loop's message (Learn,
+/// CallMsgFilter: the second is not called when the first answers
+/// nonzero): true when a hook processed it.
+pub(crate) fn msg_filter(msg: u64, code: i32) -> bool {
+    call(WH_SYSMSGFILTER, code, 0, msg) != 0 || call(WH_MSGFILTER, code, 0, msg) != 0
+}
+
+/// A CBT notification: true when a hook vetoes the operation.
+pub(crate) fn cbt(code: i32, wp: u64, lp: u64) -> bool {
+    call(WH_CBT, code, wp, lp) != 0
+}
+
+/// Sent work for a hook (`private::HOOK_LL` from the host, or
+/// `private::HOOK_FORWARD` from another thread): the chain from that
+/// hook, its result the reply.
+pub(crate) fn serve(message: u32, wp: u64) -> u64 {
+    match message {
+        private::HOOK_LL => {
+            let mut data = [0u8; 32];
+            let v = call_e(op::HOOK, &[hk::LL_EVENT, wp, ptr::addr_of(&mut data)]).0;
+            if v == 0 {
+                return 0;
+            }
+            let (id, msg) = ((v >> 32) as u32 as i32, v as u32);
+            let mut r: Record = [0; 8];
+            if call_e(op::HOOK, &[hk::BEGIN, id as i64 as u64, ptr::addr_of(&mut r)]).0 == 0 {
+                return 0;
+            }
+            run(&r, HC_ACTION, u64::from(msg), ptr::addr_of(&mut data))
+        }
+        private::HOOK_FORWARD => {
+            let b = |i: u64| ptr::read_u64(wp + 8 * i);
+            let mut r: Record = [0; 8];
+            if call_e(op::HOOK, &[hk::BEGIN_AT, b(0), b(1), b(2), ptr::addr_of(&mut r)]).0 == 0 {
+                return 0;
+            }
+            run(&r, b(3) as i64 as i32, b(4), b(5))
+        }
+        _ => 0,
+    }
+}
+
+/// A procedure call for a sent message (a send of any kind, sent work from
+/// another thread, the messages the system sends): WH_CALLWNDPROC before
+/// it, with wParam nonzero when this thread sent it, and WH_CALLWNDPROCRET
+/// after it, with wParam nonzero (the process sent it). Neither may change
+/// the message (Learn, CallWndProc, CallWndRetProc).
+pub(crate) fn around_sent(hwnd: u64, msg: u32, wp: u64, lp: u64, same_thread: bool, f: impl FnOnce() -> u64) -> u64 {
+    if installed(WH_CALLWNDPROC) {
+        let mut cwp = [lp, wp, u64::from(msg), hwnd];
+        call(WH_CALLWNDPROC, HC_ACTION, u64::from(same_thread), ptr::addr_of(&mut cwp));
+    }
+    let result = f();
+    if installed(WH_CALLWNDPROCRET) {
+        let mut ret = [result, lp, wp, u64::from(msg), hwnd];
+        call(WH_CALLWNDPROCRET, HC_ACTION, 1, ptr::addr_of(&mut ret));
+    }
+    result
+}
+
+/// WH_KEYBOARD or WH_MOUSE for hardware input GetMessage or PeekMessage
+/// found (MSG at `msg`, record `r`): true when a hook blocked it, which
+/// is then gone from the queue (removed already, or skipped here) and told
+/// to WH_CBT as HCBT_KEYSKIPPED or HCBT_CLICKSKIPPED.
+pub(crate) fn input_blocked(msg: u64, r: &Record, remove: bool) -> bool {
+    if r[6] & rec::FLAG_INPUT == 0 {
+        return false;
+    }
+    let code = if remove { HC_ACTION } else { HC_NOREMOVE };
+    let (hwnd, m, wp, lp) =
+        (ptr::read_u64(msg), ptr::read_u32(msg + 8), ptr::read_u64(msg + 16), ptr::read_u64(msg + 24));
+    let blocked = if (0x100..=0x105).contains(&m) && m != 0x102 && m != 0x103 {
+        installed(WH_KEYBOARD) && {
+            let b = call(WH_KEYBOARD, code, wp & 0xFF, lp) != 0;
+            if b {
+                call(WH_CBT, HCBT_KEYSKIPPED, wp & 0xFF, lp);
+            }
+            b
+        }
+    } else if (0x200..=0x20E).contains(&m) || (0xA0..=0xAD).contains(&m) {
+        installed(WH_MOUSE) && {
+            // MOUSEHOOKSTRUCT: the screen point, the window, the hit test
+            // (a non-client message's wParam, else HTCLIENT), the extra
+            // information.
+            let hit = if m < 0x200 { wp & 0xFFFF } else { 1 };
+            let pt = u64::from(ptr::read_u32(msg + 36)) | (u64::from(ptr::read_u32(msg + 40)) << 32);
+            let mut mhs = [pt, hwnd, hit, r[7]];
+            let b = call(WH_MOUSE, code, u64::from(m), ptr::addr_of(&mut mhs)) != 0;
+            if b {
+                call(WH_CBT, HCBT_CLICKSKIPPED, u64::from(m), ptr::addr_of(&mut mhs));
+            }
+            b
+        }
+    } else {
+        false
+    };
+    if blocked && !remove {
+        call_e(op::HOOK, &[hk::SKIP, msg]);
+    }
+    blocked
+}
+
+/// SetWindowsHookExW (D442): thread hooks of this process's threads and
+/// global hooks, which reach every thread of this process (not other
+/// processes, not even minwine's own children).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetWindowsHookExW(id: i32, proc: u64, module: u64, thread: u32) -> u64 {
+    let (h, e) = call_e(op::HOOK, &[hk::INSTALL, id as i64 as u64, proc, module, u64::from(thread)]);
+    if h == 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    if let Some(c) = slot(id) {
+        c.fetch_add(1, Ordering::AcqRel);
+    }
+    h
+}
+
+/// UnhookWindowsHookEx: FALSE with ERROR_INVALID_HOOK_HANDLE for a handle
+/// that is no hook.
+#[unsafe(no_mangle)]
+pub extern "system" fn UnhookWindowsHookEx(hhook: u64) -> u32 {
+    // The value carries the hook's type, for the fast path's count.
+    let (ok, e) = call_e(op::HOOK, &[hk::REMOVE, hhook]);
+    if ok == 0 {
+        ptr::set_last_error(e);
+        return 0;
+    }
+    forget(((ok >> 32) as u32) as i32);
+    1
+}
+
+/// CallNextHookEx: `hhk` is ignored (Learn); the next hook after the one
+/// this thread is calling, or 0 when there is none (or no hook is being
+/// called).
+#[unsafe(no_mangle)]
+pub extern "system" fn CallNextHookEx(_hhk: u64, code: i32, wp: u64, lp: u64) -> u64 {
+    let mut r: Record = [0; 8];
+    if call_e(op::HOOK, &[hk::NEXT, ptr::addr_of(&mut r)]).0 == 0 {
+        return 0;
+    }
+    run(&r, code, wp, lp)
+}
+
+/// NotifyWinEvent: minwine has no SetWinEventHook, so no event has a
+/// listener, and Windows then does nothing (the function returns nothing).
+#[unsafe(no_mangle)]
+pub extern "system" fn NotifyWinEvent(_event: u32, _hwnd: u64, _object: i32, _child: i32) {}

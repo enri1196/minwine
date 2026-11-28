@@ -138,6 +138,10 @@ pub struct Model {
     apisets: BTreeMap<String, String>,
     status: BTreeMap<(String, String), StatusEntry>,
     guest: BTreeMap<String, GuestDll>,
+    /// (dll, name) of our ordinal-only exports (`Name @N NONAME`, D453):
+    /// nameless on Windows too, so no reference list holds them; they
+    /// still need a status line.
+    ordinal_only: BTreeSet<(String, String)>,
     /// Parse errors found while loading (reported by `--check`).
     load_errors: Vec<String>,
 }
@@ -253,6 +257,9 @@ impl Model {
                     m.load_errors.push(format!("{}: missing LIBRARY", p.display()));
                     continue;
                 };
+                for e in d.exports.iter().filter(|e| e.noname) {
+                    m.ordinal_only.insert((lib.clone(), e.name.clone()));
+                }
                 let exports = d.exports.into_iter().map(|e| (e.name, e.forward)).collect();
                 m.guest.insert(lib, GuestDll { def_path: p, exports });
             }
@@ -569,7 +576,8 @@ pub fn check(m: &Model, strict: bool) -> Vec<String> {
                     }
                 }
             }
-            if has_ref && !m.reference[dll].contains(name) {
+            let ordinal_only = m.ordinal_only.contains(&(dll.clone(), name.clone()));
+            if has_ref && !ordinal_only && !m.reference[dll].contains(name) {
                 errs.push(format!("{}: {dll} {name} is not in the reference list (typo?)", g.def_path.display()));
             }
         }
@@ -891,6 +899,17 @@ mod tests {
         assert!(check(&m, false).iter().any(|e| e.contains("NtBogus is not a direct export")));
 
         assert!(check(&m, true).iter().any(|e| e.contains("--strict")));
+
+        // An ordinal-only export (D453) needs a status line but no
+        // reference name.
+        m.guest.get_mut("ntdll.dll").unwrap().exports.insert("NtOrdinalOnly".into(), None);
+        m.status.insert(
+            ("ntdll.dll".into(), "NtOrdinalOnly".into()),
+            StatusEntry { status: Status::Partial, tests: vec![], line: 10 },
+        );
+        assert!(check(&m, false).iter().any(|e| e.contains("NtOrdinalOnly is not in the reference list")));
+        m.ordinal_only.insert(("ntdll.dll".into(), "NtOrdinalOnly".into()));
+        assert!(!check(&m, false).iter().any(|e| e.contains("NtOrdinalOnly")));
     }
 
     #[test]

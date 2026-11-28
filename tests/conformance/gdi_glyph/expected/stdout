@@ -1,0 +1,107 @@
+add missing: 0
+add not a font: 0
+add test: 1
+add pair: 2
+enumerated test: 1
+indices: ret=6 0002 0003 0004 0001 0000 0001
+indices marked: ret=6 0002 0003 0004 0001 ffff 0001
+indices none: ret=0 cccc
+indices bad dc: ret=-1
+A: ret=1 box=7x10 origin=(2,10) inc=(11,0)
+B: ret=1 box=8x10 origin=(1,10) inc=(10,0)
+C: ret=1 box=9x10 origin=(1,10) inc=(11,0)
+space: ret=1 box=1x1 origin=(0,0) inc=(4,0)
+nbsp: ret=1 box=1x1 origin=(0,0) inc=(4,0)
+glyph 5: ret=1 box=8x8 origin=(1,8) inc=(10,0)
+glyph 2: ret=1 box=7x10 origin=(2,10) inc=(11,0)
+glyph 99: GDI_ERROR error=3735928559
+A unhinted: ret=1 box=7x10 origin=(2,10) inc=(11,0)
+A twice: ret=1 box=14x20 origin=(4,20) inc=(22,0)
+A null matrix: GDI_ERROR error=3735928559
+A sizes: bitmap=40 gray2=80 gray4=80 gray8=80 native=44 bezier=44
+C sizes: bitmap=40 gray2=120 gray4=120 gray8=120 native=88 bezier=88
+space sizes: bitmap=0 gray2=0 gray4=0 gray8=0 native=0 bezier=0
+A twice sizes: bitmap=80 gray2=320 gray4=320 gray8=320 native=44 bezier=44
+A native: 44 bytes
+  contour cb=44 type=24 start=(2,0)
+    line (2,10) (9,10) (9,0)
+B native: 44 bytes
+  contour cb=44 type=24 start=(1,0)
+    qspline (1,10) (9,10) (9,0)
+C native: 88 bytes
+  contour cb=44 type=24 start=(1,0)
+    line (1,10) (10,10) (10,0)
+  contour cb=44 type=24 start=(8,2)
+    line (8,8) (3,8) (3,2)
+glyph 5 native: 36 bytes
+  contour cb=36 type=24 start=(1,0)
+    line (5,8) (9,0)
+B native unhinted: 44 bytes
+  contour cb=44 type=24 start=(1,0)
+    qspline (1,10) (9,10) (9,0)
+A bezier: 44 bytes
+  contour cb=44 type=24 start=(2,0)
+    line (2,10) (9,10) (9,0)
+B native twice: 44 bytes
+  contour cb=44 type=24 start=(2,0)
+    qspline (2,20) (18,20) (18,0)
+A native quarter: 44 bytes
+  contour cb=44 type=24 start=(0,2)
+    line (-10,2) (-10,9) (0,9)
+space native: 0 bytes
+native small buffer: -1
+bitmap small buffer: -1
+format 7: -1
+bad dc: -1
+metrics with bit 0x40: -1
+space bitmap with a buffer: -1
+metrics without GLYPHMETRICS: 1
+bitmap size without GLYPHMETRICS: 40
+otm test size query: 362 (struct 232)
+otm test: ret=362
+otm test: size=362 tm height=18 ascent=14 descent=4 internal=2 external=1 ave=8 weight=400 italic=0
+  panose 2 11 5 2 2 2 2 2 2 4 selection=0x40 type=0x8 slope=1/0 italic angle=0 em=1024
+  ascent=12 descent=-4 gap=2 cap=10 x=7 box=(1,10,10,0) mac=14/-4/1
+  sub=(10,9)@(0,2) super=(10,9)@(0,7) strike=1@5 under=1@-2
+  family at 232 "Minwine Test"
+  face at 274 "Minwine Test Full"
+  style at 258 "Regular"
+  full at 310 "Minwine Test Unique 1.000"
+otm struct only: ret=232 size=362
+  family at 232
+  face at 274
+  style at 258
+  full at 310
+otm 100 bytes: ret=100 size=362 byte100=0xcc
+otm need-2: ret=360 size=362
+  family at 232 "Minwine Test"
+  face at 274 "Minwine Test Full"
+  style at 258 "Regular"
+  full at 310 "
+otm bad dc: 0
+A at 32: ret=1 box=14x20 origin=(4,20) inc=(22,0)
+B native at 32: 44 bytes
+  contour cb=44 type=24 start=(2,0)
+    qspline (2,20) (18,20) (18,0)
+otm test at 32 size query: 362 (struct 232)
+otm test at 32: ret=362
+otm test at 32: size=362 tm height=36 ascent=28 descent=8 internal=4 external=2 ave=16 weight=400 italic=0
+  panose 2 11 5 2 2 2 2 2 2 4 selection=0x40 type=0x8 slope=1/0 italic angle=0 em=1024
+  ascent=24 descent=-8 gap=4 cap=20 x=14 box=(2,20,20,0) mac=28/-8/2
+  sub=(20,18)@(0,4) super=(20,18)@(0,14) strike=2@10 under=2@-4
+  family at 232 "Minwine Test"
+  face at 274 "Minwine Test Full"
+  style at 258 "Regular"
+  full at 310 "Minwine Test Unique 1.000"
+pair bold A: ret=1 box=9x10 origin=(2,10) inc=(13,0)
+otm pair bold size query: 354 (struct 232)
+otm pair bold: ret=354
+otm pair bold: size=354 tm height=18 ascent=14 descent=4 internal=2 external=1 ave=8 weight=700 italic=0
+  panose 2 11 8 2 2 2 2 2 2 4 selection=0x20 type=0x8 slope=1/0 italic angle=0 em=1024
+  ascent=12 descent=-4 gap=2 cap=10 x=7 box=(1,10,11,0) mac=14/-4/1
+  sub=(10,9)@(0,2) super=(10,9)@(0,7) strike=1@5 under=1@-2
+  family at 232 "Minwine Pair"
+  face at 268 "Minwine Pair Bold"
+  style at 258 "Bold"
+  full at 304 "Minwine Pair Bold Unique"
+pair regular A: ret=1 box=7x10 origin=(2,10) inc=(11,0)

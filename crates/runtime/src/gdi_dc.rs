@@ -1,0 +1,327 @@
+//! A DC's state, mapping and clipping, regions, pens and brushes, lines
+//! and shapes, pixels, colour tables, alpha blending, palettes and the
+//! display DC (D438) behind the private window bridge: the logic is the
+//! `gdi` crate's; this reads and writes the guest's structures.
+
+use crate::{Runtime, dispatch::lock, vm::Host};
+use gdi::objects::dc::state;
+use gdi::objects::shapes::Shape;
+use gdi::rect::Rect;
+use gdi::xform::Matrix;
+use guest_mem::GuestMemoryExt;
+use nt_types::window::gdi_dc as sel;
+
+type R = std::result::Result<u64, u32>;
+
+const BAD_POINTER: u32 = 998;
+const INVALID_PARAMETER: u32 = 87;
+const INSUFFICIENT_BUFFER: u32 = 122;
+const INVALID_PRINTER_NAME: u32 = 1801;
+/// The most points a Polyline, Polygon or DPtoLP takes at once.
+const MAX_POINTS: u64 = 1 << 20;
+/// Set in the value of the selectors whose answer may be 0.
+const OK: u64 = sel::OK;
+/// GetICMProfileW's answer: the profile Windows associates with a display
+/// that has none of its own (D438).
+const SRGB_PROFILE: &str = r"C:\Windows\system32\spool\drivers\color\sRGB Color Space Profile.icm";
+
+fn i(v: u64) -> i32 {
+    v as i32
+}
+
+impl<H: Host> Runtime<H> {
+    fn read_points(&self, at: u64, count: u64) -> std::result::Result<Vec<(i32, i32)>, u32> {
+        if count > MAX_POINTS {
+            return Err(INVALID_PARAMETER);
+        }
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let b = self.mem.read_vec(at, 8 * count as usize).map_err(|_| BAD_POINTER)?;
+        Ok(b.chunks_exact(8)
+            .map(|c| {
+                (i32::from_le_bytes(c[..4].try_into().expect("4")), i32::from_le_bytes(c[4..].try_into().expect("4")))
+            })
+            .collect())
+    }
+
+    fn write_dc_point(&self, at: u64, p: (i32, i32)) -> std::result::Result<(), u32> {
+        if at == 0 {
+            return Ok(());
+        }
+        let mut b = [0u8; 8];
+        b[..4].copy_from_slice(&p.0.to_le_bytes());
+        b[4..].copy_from_slice(&p.1.to_le_bytes());
+        self.mem.write(at, &b).map_err(|_| BAD_POINTER)
+    }
+
+    /// The primary monitor's rectangle in the caller's view: the screen
+    /// DC's surface.
+    fn screen_rect(&self) -> Rect {
+        let d = self.caps_display();
+        Rect::sized(d.width, d.height)
+    }
+
+    /// A NUL-terminated UTF-16 string (at most 260 units), or `None` for
+    /// NULL.
+    fn wide_arg(&self, at: u64) -> std::result::Result<Option<String>, u32> {
+        if at == 0 {
+            return Ok(None);
+        }
+        let mut units = Vec::new();
+        for k in 0..260u64 {
+            let b = self.mem.read_vec(at + 2 * k, 2).map_err(|_| BAD_POINTER)?;
+            match u16::from_le_bytes([b[0], b[1]]) {
+                0 => break,
+                c => units.push(c),
+            }
+        }
+        Ok(Some(String::from_utf16_lossy(&units)))
+    }
+
+    /// CreateDCW: the display only. The driver "DISPLAY" (any case), or no
+    /// driver and the device name of a monitor (`\\.\DISPLAYn`), makes a
+    /// DC of the display; anything else names a printer driver or device,
+    /// none of which exists: NULL with ERROR_INVALID_PRINTER_NAME (D438;
+    /// printing is not in M9).
+    fn display_dc(&self, driver: u64, device: u64) -> R {
+        let drv = self.wide_arg(driver)?;
+        let dev = self.wide_arg(device)?;
+        let is_display = |name: &str| {
+            let lower = name.to_ascii_lowercase();
+            let Some(n) = lower.strip_prefix(r"\\.\display").and_then(|n| n.parse::<u32>().ok()) else { return false };
+            self.display_ready();
+            lock(&self.windows).display.topology.by_device(n).is_some()
+        };
+        let ok = match (&drv, &dev) {
+            (Some(d), _) if d.eq_ignore_ascii_case("display") => true,
+            (Some(d), _) if is_display(d) => true,
+            (None, Some(d)) => is_display(d),
+            (None, None) => return Err(0),
+            _ => false,
+        };
+        if !ok {
+            return Err(INVALID_PRINTER_NAME);
+        }
+        let tid = self.tid();
+        lock(&self.gdi).create_display_dc(tid)
+    }
+
+    /// GetDeviceGammaRamp and SetDeviceGammaRamp of a display DC (a memory
+    /// DC is ERROR_INVALID_PARAMETER). The ramp read is the identity
+    /// (`i * 257`); a Wayland client cannot set the output's gamma, so a
+    /// set fails as Windows does when the driver refuses, with a
+    /// restriction line (D438).
+    fn gamma(&self, hdc: u64, ramp: u64, set: bool) -> R {
+        if !lock(&self.gdi).is_display_dc(hdc) {
+            return Err(INVALID_PARAMETER);
+        }
+        if ramp == 0 {
+            return Err(INVALID_PARAMETER);
+        }
+        if set {
+            self.mem.read_vec(ramp, 1536).map_err(|_| BAD_POINTER)?;
+            self.restriction(
+                "display-gamma",
+                "absent (protocol)",
+                "SetDeviceGammaRamp asked; a Wayland client cannot set an output's gamma ramp: FALSE",
+            );
+            return Err(0);
+        }
+        let b: Vec<u8> = (0..3).flat_map(|_| (0..256u32).flat_map(|v| ((v * 257) as u16).to_le_bytes())).collect();
+        self.mem.write(ramp, &b).map_err(|_| BAD_POINTER)?;
+        Ok(1)
+    }
+
+    /// GetICMProfileW (Learn): the profile's path into the buffer of
+    /// `*size` characters; a NULL buffer is TRUE with the size needed, too
+    /// small a buffer FALSE with ERROR_INSUFFICIENT_BUFFER and the size.
+    fn icm(&self, hdc: u64, size: u64, name: u64) -> R {
+        if !lock(&self.gdi).is_dc(hdc) {
+            return Err(0);
+        }
+        if size == 0 {
+            return Err(INVALID_PARAMETER);
+        }
+        let need = SRGB_PROFILE.encode_utf16().count() as u32 + 1;
+        let have = self.mem.read_u32(size).map_err(|_| BAD_POINTER)?;
+        self.mem.write(size, &need.to_le_bytes()).map_err(|_| BAD_POINTER)?;
+        if name == 0 {
+            return Ok(1);
+        }
+        if have < need {
+            return Err(INSUFFICIENT_BUFFER);
+        }
+        let b: Vec<u8> = SRGB_PROFILE.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        self.mem.write(name, &b).map_err(|_| BAD_POINTER)?;
+        Ok(1)
+    }
+
+    pub(crate) fn gdi_dc_op(&self, a: [u64; 12]) -> R {
+        let mem = &*self.mem;
+        let hdc = a[1];
+        match a[0] {
+            sel::STATE => {
+                let set = (a[3] != 0).then_some(a[4] as u32);
+                let d = self.caps_display();
+                let v = lock(&self.gdi).dc_state(hdc, a[2] as u32, set, d)?;
+                if a[2] as u32 == state::LAYOUT && set.is_some_and(|v| v & gdi::objects::dc::LAYOUT_RTL != 0) {
+                    self.restriction(
+                        "gdi-rtl-layout",
+                        "absent",
+                        "SetLayout(LAYOUT_RTL) asked; the layout is kept and reported but drawing is not mirrored",
+                    );
+                }
+                Ok(OK | u64::from(v))
+            }
+            sel::POINT => {
+                let old = lock(&self.gdi).dc_point(hdc, a[2] as u32, i(a[3]), i(a[4]))?;
+                self.write_dc_point(a[5], old)?;
+                Ok(1)
+            }
+            sel::DP_TO_LP => {
+                let pts = self.read_points(a[2], a[3])?;
+                let out = lock(&self.gdi).dp_to_lp(hdc, &pts)?;
+                let b: Vec<u8> =
+                    out.iter().flat_map(|&(x, y)| x.to_le_bytes().into_iter().chain(y.to_le_bytes())).collect();
+                if !b.is_empty() {
+                    self.mem.write(a[2], &b).map_err(|_| BAD_POINTER)?;
+                }
+                Ok(1)
+            }
+            sel::WORLD => {
+                let b = self.mem.read_vec(a[2], 24).map_err(|_| BAD_POINTER)?;
+                let f: [f32; 6] =
+                    std::array::from_fn(|k| f32::from_le_bytes(b[4 * k..4 * k + 4].try_into().expect("4")));
+                lock(&self.gdi).set_world(hdc, Matrix::from_floats(f)).map(|()| 1)
+            }
+            sel::SAVE => lock(&self.gdi).save_dc(hdc).map(u64::from),
+            sel::RESTORE => {
+                let free = lock(&self.gdi).restore_dc(hdc, i(a[2]))?;
+                self.write_free_bits(a[3], free)?;
+                Ok(1)
+            }
+            sel::COMBINE => lock(&self.gdi).combine_rgn(a[1], a[2], a[3], i(a[4])).map(|k| k as u64),
+            sel::ROUND_RGN => lock(&self.gdi).create_round_rgn(i(a[1]), i(a[2]), i(a[3]), i(a[4]), i(a[5]), i(a[6])),
+            sel::SELECT_CLIP => lock(&self.gdi).select_clip(hdc, a[2], i(a[3])).map(|k| k as u64),
+            sel::CLIP_RECT => {
+                let r = Rect::new(i(a[2]), i(a[3]), i(a[4]), i(a[5]));
+                lock(&self.gdi).clip_rect(hdc, r, a[6] != 0).map(|k| k as u64)
+            }
+            sel::CLIP_BOX => {
+                let screen = self.screen_rect();
+                let f = self.rt_frames();
+                let (kind, r) = lock(&self.gdi).clip_box(hdc, &f, screen)?;
+                self.mem.write(a[2], &r.to_bytes()).map_err(|_| BAD_POINTER)?;
+                Ok(kind as u64)
+            }
+            sel::GET_CLIP => lock(&self.gdi).get_clip(hdc, a[2]).map(|v| OK | v as u64),
+            sel::RECT_VISIBLE => {
+                let screen = self.screen_rect();
+                let f = self.rt_frames();
+                let r = Rect::new(i(a[2]), i(a[3]), i(a[4]), i(a[5]));
+                lock(&self.gdi).rect_visible(hdc, r, &f, screen).map(u64::from)
+            }
+            sel::PEN => lock(&self.gdi).create_pen(a[1] as u32, i(a[2]), a[3] as u32),
+            sel::EXT_PEN => {
+                let (count, styles) = (a[6], a[7]);
+                let user = if count != 0 || styles != 0 {
+                    if count > 16 || styles == 0 {
+                        return Err(INVALID_PARAMETER);
+                    }
+                    let b = self.mem.read_vec(styles, 4 * count as usize).map_err(|_| BAD_POINTER)?;
+                    Some(b.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().expect("4"))).collect::<Vec<_>>())
+                } else {
+                    None
+                };
+                lock(&self.gdi).ext_create_pen(
+                    a[1] as u32,
+                    a[2] as u32,
+                    (a[3] as u32, a[4] as u32, a[5]),
+                    user.as_deref(),
+                )
+            }
+            sel::HATCH => lock(&self.gdi).create_hatch_brush(i(a[1]), a[2] as u32),
+            sel::PATTERN => lock(&self.gdi).create_pattern_brush(mem, a[1]),
+            sel::LINE_TO => {
+                let f = self.rt_frames();
+                lock(&self.gdi).line_to(hdc, mem, &f, i(a[2]), i(a[3])).map(|()| 1)
+            }
+            sel::POLY => {
+                if !lock(&self.gdi).is_dc(hdc) {
+                    return Err(gdi::objects::err::INVALID_HANDLE);
+                }
+                let pts = self.read_points(a[2], a[3])?;
+                let f = self.rt_frames();
+                lock(&self.gdi).poly(hdc, mem, &f, &pts, a[4] != 0).map(|()| 1)
+            }
+            sel::SHAPE => {
+                let shape = match a[2] {
+                    0 => Shape::Rectangle,
+                    1 => Shape::RoundRect(i(a[7]), i(a[8])),
+                    _ => Shape::Ellipse,
+                };
+                let f = self.rt_frames();
+                let r = Rect::new(i(a[3]), i(a[4]), i(a[5]), i(a[6]));
+                lock(&self.gdi).shape(hdc, mem, &f, r, shape).map(|()| 1)
+            }
+            sel::PIXEL => {
+                let f = self.rt_frames();
+                let set = (a[4] != 0).then_some(a[5] as u32);
+                lock(&self.gdi).pixel(hdc, mem, &f, i(a[2]), i(a[3]), set).map(|v| OK | u64::from(v))
+            }
+            sel::SET_DIBITS => lock(&self.gdi)
+                .set_bitmap_dibits(mem, hdc, a[2], a[3] as u32, a[4] as u32, a[5], a[6], a[7] as u32)
+                .map(u64::from),
+            sel::COLOR_TABLE => {
+                let (start, count, quads, set) = (a[2] as u32, a[3] as u32, a[4], a[5] != 0);
+                if quads == 0 {
+                    return Err(0);
+                }
+                let n = count.min(256);
+                if set {
+                    let b = self.mem.read_vec(quads, 4 * n as usize).map_err(|_| BAD_POINTER)?;
+                    let v: Vec<u32> = b.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().expect("4"))).collect();
+                    return lock(&self.gdi).color_table(hdc, start, n, Some(&v)).map(|v| v.len() as u64);
+                }
+                let v = lock(&self.gdi).color_table(hdc, start, n, None)?;
+                let b: Vec<u8> = v.iter().flat_map(|c| c.to_le_bytes()).collect();
+                if !b.is_empty() {
+                    self.mem.write(quads, &b).map_err(|_| BAD_POINTER)?;
+                }
+                Ok(v.len() as u64)
+            }
+            sel::ALPHA => {
+                let f = self.rt_frames();
+                let (d, s) = ((i(a[2]), i(a[3]), i(a[4]), i(a[5])), (i(a[7]), i(a[8]), i(a[9]), i(a[10])));
+                lock(&self.gdi).alpha_blend(mem, &f, a[1], d, a[6], s, a[11] as u32).map(|()| 1)
+            }
+            sel::PALETTE => {
+                let head = self.mem.read_vec(a[1], 4).map_err(|_| BAD_POINTER)?;
+                let n = u16::from_le_bytes([head[2], head[3]]) as usize;
+                let b =
+                    if n == 0 { Vec::new() } else { self.mem.read_vec(a[1] + 4, 4 * n).map_err(|_| BAD_POINTER)? };
+                let entries = b.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+                lock(&self.gdi).create_palette(entries)
+            }
+            sel::SELECT_PALETTE => lock(&self.gdi).select_palette(hdc, a[2]),
+            sel::REALIZE => lock(&self.gdi).realize_palette(hdc).map(|v| OK | u64::from(v)),
+            sel::DISPLAY_DC => self.display_dc(a[1], a[2]),
+            sel::GAMMA => self.gamma(hdc, a[2], a[3] != 0),
+            sel::ICM => self.icm(hdc, a[2], a[3]),
+            _ => Err(INVALID_PARAMETER),
+        }
+    }
+
+    /// DIB bits to free, as GDI_SELECT writes them.
+    fn write_free_bits(&self, at: u64, free: gdi::objects::Free) -> std::result::Result<(), u32> {
+        if at == 0 {
+            return Ok(());
+        }
+        let (base, len) = free.unwrap_or((0, 0));
+        let mut b = [0u8; 16];
+        b[..8].copy_from_slice(&base.to_le_bytes());
+        b[8..].copy_from_slice(&len.to_le_bytes());
+        self.mem.write(at, &b).map_err(|_| BAD_POINTER)
+    }
+}

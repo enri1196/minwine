@@ -2,12 +2,15 @@
 //!
 //! A folder's path comes from `shell::known` (the table and the rules),
 //! asked through [`System`], which answers from the prefix registry, the
-//! process environment and the user's profile. Everything else of
-//! Windows' shell32 is a missing export.
+//! process environment and the user's profile. The `HDROP` functions and
+//! DragAcceptFiles are in [`drop`] (D435); CommandLineToArgvW is a
+//! forwarder to shcore. Everything else of Windows' shell32 is a missing
+//! export.
 
 #![no_std]
 #![allow(non_snake_case)]
 
+mod drop;
 mod idl;
 mod imports;
 
@@ -19,6 +22,10 @@ use shell::text::BACKSLASH;
 use imports as k;
 
 guest_common::dll_entry!();
+
+// CommandLineToArgvW, shcore's (D435).
+#[cfg(windows)]
+core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 const HKCU: u64 = 0xFFFF_FFFF_8000_0001;
 const HKLM: u64 = 0xFFFF_FFFF_8000_0002;

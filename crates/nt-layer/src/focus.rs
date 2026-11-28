@@ -29,6 +29,8 @@ pub const IMN_CLOSESTATUSWINDOW: u64 = 1;
 pub const IMN_OPENSTATUSWINDOW: u64 = 2;
 pub const WA_INACTIVE: u64 = 0;
 pub const WA_ACTIVE: u64 = 1;
+/// WM_ACTIVATE's WA_CLICKACTIVE (M9 Task 28, r3 `B.act:2,A`).
+pub const WA_CLICKACTIVE: u64 = 2;
 /// The minimized flag of WM_ACTIVATE's and WM_NCACTIVATE's wParam as run
 /// r3 shows it (act-minimize-active-trace: 0x200000).
 pub const MINIMIZED: u64 = 0x20_0000;
@@ -89,6 +91,10 @@ impl KeyState {
         }
     }
 }
+
+/// The modifier keys whose down bits follow the focus entry (D427): Shift,
+/// Ctrl, Alt, the Windows keys and the left and right keys.
+pub const MODIFIER_KEYS: [u8; 11] = [0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5];
 
 /// The lock keys and SDL's modifier bit of each (D419): VK_CAPITAL with
 /// SDL_KMOD_CAPS, VK_NUMLOCK with SDL_KMOD_NUM, VK_SCROLL with
@@ -181,6 +187,9 @@ pub struct Input {
     pub async_keys: KeyState,
     /// The compositor's locks as last reported, in SDL's bits (D419).
     pub locks: u16,
+    /// The activation being made is a click's (M9 Task 28, D430):
+    /// WM_ACTIVATE says WA_CLICKACTIVE.
+    pub click: bool,
 }
 
 impl Default for Input {
@@ -203,6 +212,7 @@ impl Default for Input {
             started: false,
             async_keys: KeyState::default(),
             locks: 0,
+            click: false,
         }
     }
 }
@@ -379,7 +389,8 @@ impl Input {
         let dialog = new != 0 && Self::is_dialog(w, new);
         if new != 0 {
             out.push(send(new, WM_NCACTIVATE, u64::from(fg), old));
-            out.push(send(new, WM_ACTIVATE, WA_ACTIVE | flag(new), old));
+            let wa = if self.click { WA_CLICKACTIVE } else { WA_ACTIVE };
+            out.push(send(new, WM_ACTIVATE, wa | flag(new), old));
             if flag(new) == 0 && !dialog {
                 focus = new;
             }
@@ -868,6 +879,21 @@ impl Input {
     /// input state's key state follows.
     pub fn key_removed(&mut self, tid: u32, m: &crate::messages::Message) {
         use crate::messages::{WM_KEYDOWN, WM_SYSKEYDOWN, is_key};
+        // A mouse button's message: its virtual key goes down, toggling,
+        // or up (M9 Task 28, D429; r1 `click-keystate-*`).
+        if let Some((b, down)) = crate::mouse::button_of(m.message, m.wparam) {
+            let sid = self.sid(tid);
+            let k = &mut self.st(sid).keys.0[usize::from(crate::mouse::BUTTONS[b].0)];
+            if down {
+                if *k & 0x80 == 0 {
+                    *k ^= 1;
+                }
+                *k |= 0x80;
+            } else {
+                *k &= !0x80;
+            }
+            return;
+        }
         if !is_key(m.message) {
             return;
         }
@@ -883,6 +909,24 @@ impl Input {
                 let b = &mut st.keys.0[usize::from(vk)];
                 *b = (*b & !1) | bit;
             }
+        }
+    }
+
+    /// The keyboard came back to the process (D427): every input state's
+    /// modifier keys go up, their key-ups having gone to another program.
+    pub fn release_modifiers(&mut self) {
+        for st in self.states.values_mut() {
+            for vk in MODIFIER_KEYS {
+                st.keys.0[usize::from(vk)] &= !0x80;
+            }
+        }
+    }
+
+    /// A modifier SDL reports held at the focus entry (D427): down in every
+    /// input state, with its left or right key (`lparam` as a key message's).
+    pub fn modifier_held(&mut self, vk: u8, lparam: u32) {
+        for st in self.states.values_mut() {
+            keyboard::keystate::apply(&mut st.keys.0, vk, lparam, true);
         }
     }
 

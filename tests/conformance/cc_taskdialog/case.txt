@@ -1,0 +1,16 @@
+# TaskDialogIndirect and TaskDialog (D434), self-checking
+# (tests/guest-progs/cc_ordinals_v6.c in its taskdialog mode, run by
+# cc_ordinals.exe under a Common-Controls 6 manifest): the notifications
+# and their order, common and custom buttons, S_FALSE keeping the dialog
+# open, radio buttons and the verification check box with their defaults,
+# cancellation, the timer, the results, the caption, and TaskDialog. The
+# dialog is a window, which the oracle's Wine (run without a display)
+# cannot make, so the case has no goldens. No native run yet: the expected
+# values are Windows' documentation.
+exe = cc_ordinals.exe
+files = cc_ordinals_v6.exe
+arg = taskdialog
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

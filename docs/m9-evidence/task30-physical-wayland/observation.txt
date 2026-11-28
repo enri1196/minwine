@@ -1,0 +1,37 @@
+M9 Task 30 physical session, 2026-11-26, the user at the devices, COSMIC on Wayland
+(WAYLAND_DISPLAY=wayland-1), release runtime and guest DLLs from f2a4cfa plus the fixture
+from 142c96c, `m9_dinput.exe hands <seconds>`, with
+SDL_JOYSTICK_BLACKLIST_DEVICES=0x3297/0x4974 (D464) in the environment.
+
+Devices: the system keyboard and mouse; a DualSense (054c:0ce6) on USB; a Steam Controller
+(28de:1304) through its dongle. The user's Ergodox EZ System Control interface (3297:4974),
+which SDL reports as a joystick, stayed out of the list: D464's hint works on the desktop.
+
+hands-1 (180 s, exit 0, hands-1-stdout.txt.gz):
+- the list: Mouse 0x112, Keyboard 0x413 (127 keys, the same DIK list as native run r3), the
+  Steam Controller and the DualSense as pads 0x10215 with `&ig_00` and `&ig_01` paths, 5
+  axes, 1 POV, 10 buttons, PIDVID product GUIDs and MINWNE instance GUIDs;
+- keyboard records (A, S, D, F, ... F2, Esc) and mouse records (X, Y, wheel, buttons);
+- F2: the mouse exclusive (relative mode); 17 mouse records while exclusive; the user saw
+  the cursor vanish and stay, and come back where it was at the second F2;
+- focus loss three times: `input lost` on the keyboard and mouse, Acquire 0x80070005
+  (DIERR_OTHERAPPHASPRIO) while another window had the focus, 0x0 once back;
+- both pads' sticks and triggers (Z) with records; no button or D-pad press (the user did
+  not press them in this run);
+- the DualSense unplugged and plugged back: `input lost`, `hotplug gone`, `hotplug back`,
+  then 144 records from it (none while it was gone).
+hands-2 (90 s, exit 0, hands-2-stdout.txt.gz): the DualSense's buttons 0 to 7 and every D-pad
+direction with its angle (0, 4500, 9000, 18000, 22500, 27000, 31500, centred); the Steam
+Controller's buttons 0 to 3; a focus loss and reacquire.
+
+Not covered physically: the stick clicks (buttons 8 and 9), the Steam Controller's
+shoulders, Back and Start, and its replug. The ten buttons share one mapping that case
+m9_dinput_scripted checks on SDL virtual pads; hotplug was shown on the DualSense. The
+Steam client was running (its Desktop Configuration), so the Steam Controller's trackpad and
+buttons also drove the desktop during the runs, as Steam does whatever else has the
+controller open; a check of that pad with Steam closed is left to Task 48's device matrix.
+No unmapped joystick was available (D459 item 3): joysticks are tested on SDL virtual
+joysticks only.
+
+The two stdout logs are gzip -9 -n compressed, unedited (hands-1 is 3.8 MB raw, mostly the Steam
+Controller trackpad records the Steam client drove).
