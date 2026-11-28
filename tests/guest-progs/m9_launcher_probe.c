@@ -21,7 +21,14 @@
 //   the launcher finds the child's window and sends back while the child is
 //   blocked in its own send;
 // - single (B5): a second copy finds the first through a named mutex and its
-//   window and hands over its command line with WM_COPYDATA.
+//   window and hands over its command line with WM_COPYDATA;
+// - hung (phase 4 step 5): the child sends with SendMessageTimeout to a
+//   launcher window whose thread stops reading messages for 7 s, with and
+//   without SMTO_ABORTIFHUNG, before and after the 5 s that make a thread
+//   hung; which timed-out sends the window procedure still gets later; the
+//   last error of a broadcast post from the launcher and from the child.
+//   Times print as "fast" (under 250 ms), "timeout" (within 400 ms of the
+//   timeout) or milliseconds.
 // The child's standard output is an inherited pipe, read by the launcher
 // after the child exits, so the lines stay in a fixed order.
 
@@ -50,17 +57,23 @@ static HMODULE user32_;
 #define MsgWaitForMultipleObjects(...) UF(MsgWaitForMultipleObjects)(__VA_ARGS__)
 #define RegisterWindowMessageW(...) UF(RegisterWindowMessageW)(__VA_ARGS__)
 #define InSendMessage(...) UF(InSendMessage)(__VA_ARGS__)
+#define IsHungAppWindow(...) UF(IsHungAppWindow)(__VA_ARGS__)
+#define SendNotifyMessageW(...) UF(SendNotifyMessageW)(__VA_ARGS__)
+#define GetMessageW(...) UF(GetMessageW)(__VA_ARGS__)
+#define PostThreadMessageW(...) UF(PostThreadMessageW)(__VA_ARGS__)
 
 #define EXIT_INHERIT 0x4c500001u
 #define EXIT_NAMES 0x4c500002u
 #define EXIT_WINDOW 0x4c500003u
 #define EXIT_SECOND 0x4c500004u
 #define EXIT_SECOND_FIRST 0x4c500005u
+#define EXIT_HUNG 0x4c500006u
 
 #define WM_PROBE_POST (WM_APP + 1)
 #define WM_PROBE_SENT (WM_APP + 2)
 #define WM_PROBE_HELLO (WM_APP + 3)
 #define WM_PROBE_BACK (WM_APP + 4)
+#define WM_PROBE_SLOW (WM_APP + 5)
 
 static DWORD self_pid, launcher_pid, child_pid;
 static int is_child;
@@ -550,6 +563,144 @@ static void child_window(void) {
     ExitProcess(EXIT_WINDOW);
 }
 
+// ------------------------------------------------------------ hung receiver
+
+#define HUNG_STALL_MS 7000
+
+static HWND hwnd_hung_;
+static HANDLE hung_ready_, hung_stall_;
+static unsigned hung_late_mask_; // bit n: WM_PROBE_SLOW with wParam n reached the procedure
+static int hung_late_count_;
+
+static LRESULT CALLBACK hung_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_PROBE_SLOW) {
+        if (wp < 32)
+            hung_late_mask_ |= 1u << wp;
+        hung_late_count_++;
+        return (LRESULT)(wp + 100);
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+/// The window's thread: it reads messages until the child sets the stall
+/// event, then reads none for HUNG_STALL_MS, then reads them until WM_QUIT.
+static DWORD WINAPI hung_thread(void *arg) {
+    (void)arg;
+    hwnd_hung_ = make_window(nm(L"", "hung-class"), nm(L"", "hung-title"), hung_proc);
+    SetEvent(hung_ready_);
+    MSG m;
+    for (;;) {
+        DWORD r = MsgWaitForMultipleObjects(1, &hung_stall_, FALSE, 30000, QS_ALLINPUT);
+        if (r == WAIT_OBJECT_0)
+            break;
+        if (r != WAIT_OBJECT_0 + 1)
+            return 1;
+        while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE))
+            DispatchMessageW(&m);
+    }
+    Sleep(HUNG_STALL_MS);
+    while (GetMessageW(&m, 0, 0, 0) > 0)
+        DispatchMessageW(&m);
+    return 0;
+}
+
+static void elapsed(const char *a, const char *b, DWORD ms, DWORD timeout) {
+    head(a, b);
+    if (ms < 250)
+        out("fast");
+    else if (timeout && ms + 400 > timeout && ms < timeout + 400)
+        out("timeout");
+    else
+        dec(ms);
+    out("\n");
+}
+
+static void family_hung(void) {
+    UINT b = RegisterWindowMessageW(nm(L"", "broadcast"));
+    RE("hung", "broadcast-post", PostMessageW(HWND_BROADCAST, b, 0, 0));
+    RK("hung", "broadcast-post-preset", PostMessageW(HWND_BROADCAST, b, 0, 0));
+    RK("hung", "broadcast-notify-preset", SendNotifyMessageW(HWND_BROADCAST, b, 0, 0));
+    SECURITY_ATTRIBUTES sa = {sizeof sa, 0, TRUE};
+    hung_ready_ = CreateEventW(0, TRUE, FALSE, 0);
+    hung_stall_ = CreateEventW(&sa, TRUE, FALSE, 0);
+    DWORD tid = 0;
+    HANDLE t = CreateThread(0, 0, hung_thread, 0, 0, &tid);
+    if (!t || WaitForSingleObject(hung_ready_, 10000) != WAIT_OBJECT_0 || !hwnd_hung_) {
+        obs("hung", "window", 0);
+        return;
+    }
+    obs("hung", "window", 1);
+    if (!start_child("hung", hung_stall_))
+        return;
+    end_child(1, EXIT_HUNG);
+    // The window's thread reads again by now: let it take what is left.
+    Sleep(500);
+    PostThreadMessageW(tid, WM_QUIT, 0, 0);
+    WaitForSingleObject(t, 10000);
+    obs("hung", "late-count", hung_late_count_);
+    obs_hex("hung", "late-mask", hung_late_mask_);
+    CloseHandle(t);
+    DestroyWindow(hwnd_hung_);
+}
+
+/// One SendMessageTimeout of WM_PROBE_SLOW with wParam `n`: the result, the
+/// last error, the value and the time it took.
+static void hung_send(const char *name, unsigned n, UINT flags, UINT timeout, HWND w) {
+    DWORD_PTR res = 0xdead;
+    SetLastError(0);
+    DWORD t0 = GetTickCount();
+    LRESULT ok = SendMessageTimeoutW(w, WM_PROBE_SLOW, n, 0, flags, timeout, &res);
+    DWORD dt = GetTickCount() - t0;
+    DWORD e = GetLastError();
+    head("hung-child", name);
+    dec((long long)ok);
+    out(" ");
+    dec(e);
+    out(" ");
+    out(res == 0xdead ? "untouched" : numx(res));
+    out("\n");
+    static char nb[64];
+    char *d = nb;
+    for (const char *q = name; *q; q++)
+        *d++ = *q;
+    for (const char *q = "-time"; *q; q++)
+        *d++ = *q;
+    *d = 0;
+    elapsed("hung-child", nb, dt, timeout);
+}
+
+static void child_hung(HANDLE stall) {
+    HWND w = FindWindowW(nm(L"", "hung-class"), 0);
+    obs("hung-child", "found", w != 0);
+    if (!w)
+        ExitProcess(EXIT_HUNG);
+    UINT b = RegisterWindowMessageW(nm(L"", "broadcast"));
+    RE("hung-child", "broadcast-post", PostMessageW(HWND_BROADCAST, b, 0, 0));
+    RK("hung-child", "broadcast-post-preset", PostMessageW(HWND_BROADCAST, b, 0, 0));
+    obs("hung-child", "is-hung-reading", IsHungAppWindow(w));
+    hung_send("reading-abortifhung", 1, SMTO_ABORTIFHUNG, 1000, w);
+    // The window's thread stops reading messages now.
+    SetEvent(stall);
+    DWORD t0 = GetTickCount();
+    hung_send("stalled-normal", 2, SMTO_NORMAL, 500, w);
+    hung_send("stalled-abortifhung", 3, SMTO_ABORTIFHUNG, 1000, w);
+    obs("hung-child", "is-hung-1500", IsHungAppWindow(w));
+    // Past the 5 s after which Windows counts a thread that reads no
+    // messages as hung.
+    while (GetTickCount() - t0 < 5600)
+        Sleep(50);
+    obs("hung-child", "is-hung-5600", IsHungAppWindow(w));
+    hung_send("hung-abortifhung", 4, SMTO_ABORTIFHUNG, 1000, w);
+    hung_send("hung-normal", 5, SMTO_NORMAL, 300, w);
+    hung_send("hung-notimeoutifnothung", 6, SMTO_NOTIMEOUTIFNOTHUNG, 300, w);
+    // After the stall: the thread reads again.
+    while (GetTickCount() - t0 < HUNG_STALL_MS + 800)
+        Sleep(50);
+    obs("hung-child", "is-hung-after", IsHungAppWindow(w));
+    hung_send("after-abortifhung", 7, SMTO_ABORTIFHUNG, 1000, w);
+    ExitProcess(EXIT_HUNG);
+}
+
 // ------------------------------------------------------------ B5 single instance
 
 static const char second_args[] = "open fileB.txt";
@@ -641,6 +792,10 @@ void entry(void) {
         child_args(at);
         child_window();
     }
+    if ((at = arg_at("hung"))) {
+        is_child = 1;
+        child_hung(child_args(at));
+    }
     if ((at = arg_at("second"))) {
         is_child = 1;
         child_args(at);
@@ -649,7 +804,7 @@ void entry(void) {
     launcher_pid = self_pid;
     obs_s("user32", "", user32_ ? "loaded" : "absent");
     if (fam("inherit", family_inherit) && fam("names", family_names) && fam("window", family_window) &&
-        fam("single", family_single))
+        fam("single", family_single) && fam("hung", family_hung))
         out("observe done\n");
     ExitProcess(0);
 }
