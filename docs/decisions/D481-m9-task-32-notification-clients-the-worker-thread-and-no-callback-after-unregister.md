@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D484, D490
+- **Amended by:** D484, D490, D507
 - **Superseded by:** —
 
 **Decision.** `IMMDeviceEnumerator::RegisterEndpointNotificationCallback`

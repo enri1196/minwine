@@ -40,6 +40,16 @@
 // IAgileObject, more device interface paths and the activation parameters
 // (AUDIOCLIENT_ACTIVATION_PARAMS, defined here: mingw-w64 lacks its header).
 //
+// D507 (after runs r1 and r2): a call that may fault runs under __try and
+// prints "fault <code>" instead of ending its family: the NULL IID (r1 and
+// r2 ended the activate-async family with an access violation there), now
+// last, after the NULL operation pointer, which they never reached; and
+// GetActivateResult with a NULL pointer (`async-getresult-null-*`). The
+// class name and the server path print once more in their own case and
+// unexpanded form (`reg-enumerator-default-exact`,
+// `reg-enumerator-inproc-raw`): r1 and r2 printed them lower case and as a
+// file name only.
+//
 // Runs (D477): r1 on a plain windows-2025 runner through
 // m9-inherit-windows (programs=m9_wasapi_probe); r2 through the same
 // workflow with audio=scream, after the job has installed the pinned
@@ -395,17 +405,47 @@ static void reg_count(const char *n, HKEY root, const WCHAR *path) {
         RegCloseKey(k);
 }
 
+/// A REG_SZ/REG_EXPAND_SZ value as stored: in its own case, and only when it
+/// is a class name or a path that starts with an environment variable (no
+/// host path is printed; anything else prints "literal").
+static void reg_exact(const char *n, HKEY k, const WCHAR *name, int path) {
+    static WCHAR v[512];
+    DWORD type = 0, size = sizeof v - 2;
+    LONG r = RegQueryValueExW(k, name, 0, &type, (BYTE *)v, &size);
+    head(n, "");
+    dec(r);
+    out(" ");
+    dec(type);
+    out(" ");
+    if (r) {
+        out("-\n");
+        return;
+    }
+    v[size / 2] = 0;
+    if (path && v[0] != '%') {
+        out("literal\n");
+        return;
+    }
+    for (const WCHAR *c = v; *c; c++) {
+        char t = *c < 128 ? (char)*c : '?';
+        out_n(&t, 1);
+    }
+    out("\n");
+}
+
 static void family_registry(void) {
     HKEY k = 0;
     LONG r = RegOpenKeyExW(HKEY_CLASSES_ROOT, L"CLSID\\{BCDE0395-E52F-467C-8E3D-C4579291692E}", 0, KEY_READ, &k);
     obs("reg-enumerator", "open", r);
     if (!r) {
         reg_sz("reg-enumerator-default", k, 0, 0);
+        reg_exact("reg-enumerator-default-exact", k, 0, 0);
         HKEY s = 0;
         r = RegOpenKeyExW(k, L"InprocServer32", 0, KEY_READ, &s);
         obs("reg-enumerator", "inproc-open", r);
         if (!r) {
             reg_sz("reg-enumerator-inproc-default", s, 0, 1);
+            reg_exact("reg-enumerator-inproc-raw", s, 0, 1);
             reg_sz("reg-enumerator-threading", s, L"ThreadingModel", 0);
             RegCloseKey(s);
         }
@@ -1553,6 +1593,57 @@ static WCHAR *wupper(WCHAR *s) {
     return s;
 }
 
+/// ActivateAudioInterfaceAsync under __try: "<hresult> <op>" or "fault
+/// <code>" (D507).
+static void guarded_call(activate_fn f, const char *n, const WCHAR *path, const GUID *iid,
+                         IActivateAudioInterfaceCompletionHandler *hd, IActivateAudioInterfaceAsyncOperation **op) {
+    HRESULT h = 0;
+    DWORD code = 0;
+    __try {
+        h = f(path, iid, 0, hd, op);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+    }
+    head(n, "");
+    if (code) {
+        out("fault ");
+        hex(code);
+        out("\n");
+    } else if (op) {
+        hex((unsigned)h);
+        out(" ");
+        out(outrel(*op));
+        out("\n");
+    } else {
+        hex((unsigned)h);
+        out("\n");
+    }
+}
+
+/// GetActivateResult under __try: "<hresult> <interface>" or "fault
+/// <code>" (D507).
+static void guarded_get(IActivateAudioInterfaceAsyncOperation *op, const char *n, HRESULT *r, IUnknown **u) {
+    HRESULT h = 0;
+    DWORD code = 0;
+    __try {
+        h = M(op, GetActivateResult, r, u);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+    }
+    head(n, "");
+    if (code) {
+        out("fault ");
+        hex(code);
+    } else {
+        hex((unsigned)h);
+        if (u) {
+            out(" ");
+            out(outrel(*u));
+        }
+    }
+    out("\n");
+}
+
 static void family_activate_async(void) {
     com_begin();
     activate_fn f = mmdev_ ? (activate_fn)(void *)GetProcAddress(mmdev_, "ActivateAudioInterfaceAsync") : 0;
@@ -1632,7 +1723,8 @@ static void family_activate_async(void) {
     } else {
         obs_s("async-capture-swd-path", "", "skipped no-default-capture");
     }
-    // D493 item 2: the call's own answers for NULL pointers.
+    // D493 item 2: the call's own answers for NULL pointers. Each call that
+    // may fault runs under __try (D507).
     Done *d = &d_;
     d->refs = 1;
     d->calls = 0;
@@ -1645,14 +1737,37 @@ static void family_activate_async(void) {
     hro("async-null-path", f(0, &g_iid_client, 0, hd, &op), op);
     if (live(op))
         M(op, Release);
+    guarded_call(f, "async-null-operation", render_if, &g_iid_client, hd, 0);
     op = PAT;
-    hro("async-null-iid", f(render_if, 0, 0, hd, &op), op);
+    guarded_call(f, "async-null-iid", render_if, 0, hd, &op);
     if (live(op))
         M(op, Release);
-    hrl("async-null-operation", f(render_if, &g_iid_client, 0, hd, 0));
     Sleep(300);
     obs("async-null", "completions", d->calls);
     obs("async-null", "handler-refs-after", d->refs);
+    // GetActivateResult with a NULL pointer on a completed operation.
+    HANDLE ev = d->done ? d->done : CreateEventW(0, TRUE, FALSE, 0);
+    fill(d, sizeof *d, 0);
+    d->lpVtbl = &done_vt_;
+    d->refs = 1;
+    d->agile = 1;
+    d->done = ev;
+    ResetEvent(ev);
+    op = PAT;
+    if (f(render_if, &g_iid_client, 0, hd, &op) == S_OK && live(op)) {
+        WaitForSingleObject(d->done, 3000);
+        HRESULT r = (HRESULT)0x12345678;
+        IUnknown *u = PAT;
+        guarded_get(op, "async-getresult-null-result", 0, &u);
+        if (live(u))
+            M(u, Release);
+        guarded_get(op, "async-getresult-null-interface", &r, 0);
+        head("async-getresult-null-interface", "result");
+        out(r == (HRESULT)0x12345678 ? "untouched\n" : "set\n");
+        M(op, Release);
+    } else {
+        obs_s("async-getresult-null", "", "skipped no-operation");
+    }
     com_end();
 }
 

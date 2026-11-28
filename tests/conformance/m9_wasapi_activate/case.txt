@@ -16,6 +16,14 @@
 # 1320 Hz at 0.25 after the return; the left 660 Hz tone played while the
 # hotplug sink was the default must not reach the test sink, which the left
 # channel's silence outside its one tone checks.
+# Since D507 (Task 32 slice 7) it also checks what native runs r1
+# (46173802511) and r2 (46174330441) of m9_wasapi_probe settled
+# (docs/m9-evidence/task32-wasapi-probe-r1-windows/,
+# task32-wasapi-probe-r2-windows/): E_INVALIDARG for a NULL path or
+# handler, the NULL IID's access violation, E_ILLEGAL_METHOD_CALL for a
+# handler that is not agile, an early GetActivateResult writing NULL,
+# ERROR_FILE_NOT_FOUND for paths that name no device, E_INVALIDARG for the
+# refused interfaces, and the device before the parameters.
 exe = m9_wasapi_activate.exe
 since = M9
 oracle = no

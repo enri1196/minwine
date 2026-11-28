@@ -9,13 +9,15 @@
 //! aggregated free-threaded marshaler's inner IUnknown at 24, the activated
 //! client at 32 (0 without one), the program's handler at 40 (one
 //! reference held), the flow at 48, what to activate at 52 (0 refused at
-//! the call, 1 following, 2 fixed), the endpoint's GUID at 56.
+//! the call, 1 following, 2 fixed), the endpoint's GUID at 56, the
+//! parameters' answer at 72 (an HRESULT, 0 when they were accepted) and
+//! whether that answer is the left-out process loopback at 76 (D507).
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use wasapi::activate::{self as wa, Params, Target};
+use wasapi::activate::{self as wa, Params, Refusal, Target};
 use wasapi::device::Flow;
-use wasapi::guid::{IID_IACTIVATEAUDIOINTERFACEASYNCOPERATION, IID_IMARSHAL, IID_IUNKNOWN};
+use wasapi::guid::{IID_IACTIVATEAUDIOINTERFACEASYNCOPERATION, IID_IAGILEOBJECT, IID_IMARSHAL, IID_IUNKNOWN};
 use wasapi::hr;
 
 use crate::base::{self, read_guid};
@@ -33,7 +35,9 @@ const HANDLER: u64 = 40;
 const FLOW: u64 = 48;
 const KIND: u64 = 52;
 const GUID: u64 = 56;
-const SIZE: u64 = 72;
+const PARAMS: u64 = 72;
+const PARAMS_LOOPBACK: u64 = 76;
+const SIZE: u64 = 80;
 
 const KIND_REFUSED: u32 = 0;
 const KIND_FOLLOWING: u32 = 1;
@@ -100,20 +104,41 @@ fn pin() {
     }
 }
 
+/// Does `handler` answer `iid`? The reference it gives is released.
+fn answers(handler: u64, iid: wasapi::guid::Guid) -> bool {
+    let mut g = iid;
+    let mut o = 0u64;
+    let h = ptr::call3(base::method(handler, 0), handler, ptr::addr_of(&mut g), ptr::addr_of(&mut o)) as u32;
+    if o != 0 {
+        base::release(o);
+    }
+    h == hr::S_OK && o != 0
+}
+
 /// `HRESULT ActivateAudioInterfaceAsync(LPCWSTR, REFIID, PROPVARIANT *,
 /// IActivateAudioInterfaceCompletionHandler *,
-/// IActivateAudioInterfaceAsyncOperation **)` (D493 items 2 to 9).
+/// IActivateAudioInterfaceAsyncOperation **)` (D493 items 2 to 9, as
+/// amended by D507).
 pub fn call(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
-    if out != 0 {
-        write_u64(out, 0);
+    // A NULL path, handler or operation pointer: `*out` untouched (D507).
+    if let Err(h) = wa::call_args(path != 0, handler != 0, out != 0) {
+        return h;
     }
-    if let Err(h) = wa::call_args(path != 0, iid != 0, handler != 0, out != 0) {
+    write_u64(out, 0);
+    // Read at once: a NULL IID faults in the caller, as on Windows (D507).
+    // Its last field first, so NULL faults at address 12 (an access
+    // violation) and never reaches a NULL check of a debug build;
+    // black_box keeps the read.
+    core::hint::black_box(read_u32(iid + 12));
+    let iid = read_guid(iid);
+    // A handler that is not agile: no operation, no completion (D507).
+    if let Err(h) = wa::agile(answers(handler, IID_IAGILEOBJECT), answers(handler, IID_IMARSHAL)) {
         return h;
     }
     // Copied now: the program may free them once the call returns.
     let mut units = [0u16; wa::MAX_PATH_UNITS + 1];
     let n = copy_path(path, &mut units);
-    let plan = wa::plan(wa::parse_path(&units[..n]), copy_params(params), &read_guid(iid));
+    let plan = wa::plan(wa::parse_path(&units[..n]), copy_params(params), &iid);
     let o = base::alloc(SIZE);
     if o == 0 {
         return hr::E_OUTOFMEMORY;
@@ -122,14 +147,22 @@ pub fn call(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
     // The program's reference and the completion thread's.
     write_u32(o + REFS, 2);
     match plan {
-        Ok(Target::Following(flow)) => {
-            write_u32(o + FLOW, flow.edataflow());
-            write_u32(o + KIND, KIND_FOLLOWING);
-        }
-        Ok(Target::Fixed(flow, g)) => {
-            write_u32(o + FLOW, flow.edataflow());
-            write_u32(o + KIND, KIND_FIXED);
-            ptr::bytes_mut(o + GUID, 16).copy_from_slice(&g);
+        Ok(p) => {
+            match p.target {
+                Target::Following(flow) => {
+                    write_u32(o + FLOW, flow.edataflow());
+                    write_u32(o + KIND, KIND_FOLLOWING);
+                }
+                Target::Fixed(flow, g) => {
+                    write_u32(o + FLOW, flow.edataflow());
+                    write_u32(o + KIND, KIND_FIXED);
+                    ptr::bytes_mut(o + GUID, 16).copy_from_slice(&g);
+                }
+            }
+            if let Err(r) = p.params {
+                write_u32(o + PARAMS, r.hr);
+                write_u32(o + PARAMS_LOOPBACK, u32::from(r.loopback));
+            }
         }
         Err(r) => {
             if r.loopback {
@@ -163,7 +196,7 @@ pub fn call(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
 }
 
 /// The activation itself, on the completion thread: the device, then the
-/// client (D493 item 9). The client into `*iface`.
+/// parameters, then the client (D507). The client into `*iface`.
 fn activate(o: u64, iface: &mut u64) -> u32 {
     let kind = read_u32(o + KIND);
     if kind == KIND_REFUSED {
@@ -178,8 +211,15 @@ fn activate(o: u64, iface: &mut u64) -> u32 {
         t.find(flow, &g).and_then(|i| t.get(i)).map(|e| e.state)
     };
     drop(t);
-    if let Err(h) = wa::device_result(state) {
-        return h;
+    let params = match read_u32(o + PARAMS) {
+        0 => Ok(()),
+        h => Err(Refusal { hr: h, loopback: read_u32(o + PARAMS_LOOPBACK) != 0 }),
+    };
+    if let Err(r) = wa::finish(wa::device_result(state), params) {
+        if r.loopback {
+            note_loopback();
+        }
+        return r.hr;
     }
     let mut c = 0u64;
     let h = if kind == KIND_FOLLOWING {
@@ -256,9 +296,14 @@ extern "system" fn release(this: u64) -> u32 {
 }
 
 /// `HRESULT GetActivateResult(HRESULT *activateResult, IUnknown
-/// **activatedInterface)` (D493 item 4).
+/// **activatedInterface)` (D493 item 4, amended by D507).
 extern "system" fn get_activate_result(this: u64, result: u64, out: u64) -> u32 {
     if let Err(h) = wa::get_result(ptr::load_u32(this + STATE), result != 0, out != 0) {
+        if h == hr::E_ILLEGAL_METHOD_CALL {
+            // Before the completion: the interface NULL, the result
+            // untouched (D507).
+            write_u64(out, 0);
+        }
         return h;
     }
     let h = read_u32(this + RESULT);

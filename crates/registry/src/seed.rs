@@ -15,7 +15,7 @@ use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 5;
+pub const LEVEL: u32 = 6;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -338,19 +338,33 @@ pub const MMDEVICE_CLASS: (&str, &str) = (
     r"SOFTWARE\Classes\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}\InprocServer32",
 );
 
-/// Level 5 (M9 Task 32, D479): MMDeviceEnumerator's registration. The
-/// class key gets no default value and the server is a REG_SZ path with
-/// `ThreadingModel` `Both`; the name, the value type and the threading
-/// model are to check against native probe run r1 (`reg-enumerator-*`).
+/// MMDeviceEnumerator's class name, the class key's default value
+/// (REG_SZ; native runs r1 and r2 `reg-enumerator-default 0 1
+/// mmdeviceenumerator class`, which prints the text in lower case: the
+/// case here is the class's own spelling, to check, D507).
+pub const MMDEVICE_CLASS_NAME: &str = "MMDeviceEnumerator class";
+/// The server, as REG_EXPAND_SZ (runs r1 and r2
+/// `reg-enumerator-inproc-default 0 2 mmdevapi.dll`, which print the type
+/// and the file name only: the directory part is to check, D507); combase
+/// expands it (D319).
+pub const MMDEVICE_SERVER: &str = r"%SystemRoot%\System32\mmdevapi.dll";
+
+/// Level 5 (M9 Task 32, D479, as D507 corrected the server's value type):
+/// MMDeviceEnumerator's registration, the server's REG_EXPAND_SZ path with
+/// `ThreadingModel` `Both` (r1 and r2 `reg-enumerator-threading 0 1
+/// both`). A store seeded at level 5 before D507 keeps its REG_SZ path:
+/// seeds never overwrite, and combase reads either type. Level 6 (D507):
+/// the class key's name.
 fn audio_entries() -> Vec<Entry> {
-    let key = |path| Entry { level: 5, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let key = |level, path| Entry { level, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
     let (class, server) = MMDEVICE_CLASS;
     vec![
-        key(class),
+        key(5, class),
         Entry {
-            values: vec![("", REG_SZ, sz(r"C:\Windows\System32\mmdevapi.dll")), ("ThreadingModel", REG_SZ, sz("Both"))],
-            ..key(server)
+            values: vec![("", REG_EXPAND_SZ, sz(MMDEVICE_SERVER)), ("ThreadingModel", REG_SZ, sz("Both"))],
+            ..key(5, server)
         },
+        Entry { values: vec![("", REG_SZ, sz(MMDEVICE_CLASS_NAME))], ..key(6, class) },
     ]
 }
 

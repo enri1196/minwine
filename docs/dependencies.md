@@ -93,11 +93,17 @@ never committed, and never used by a build, a test or minwine itself.
 
 | Input | Pinned version | Source and identity | Licence | Consumer | Status |
 |---|---|---|---|---|---|
-| Scream (virtual audio driver) | 4.0 (tag `4.0`, commit `aa11ca9127c52dbd84879547ce6609b4ba02522a`, released 2022-09-17) | `https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip`, 614,427 bytes; archive SHA-256 `fa33e25f9a46c61e4e0cd83362c51c3d2a45c6fe4091aad7507e240e40f1a520` (printed by the pin run 46173812177 on 2026-11-28 after the blob ids matched; the releases API gives no digest for this asset); the files the install uses are checked against their git blob ids at the tag: `Install/driver/x64/Scream.inf` `bb917a70696959a2fd7a3047525658c0526b860c` (LF form), `Install/driver/x64/Scream.sys` `3520d98e7c5478a2ac6fe8ac84aff0bc05f95639`, `Install/driver/x64/scream.cat` `4310f041f6128bcb90d547d0315f561c3f90a600`, `Install/helpers/devcon-x64.exe` `ae9a38963a779c1b0f79b3d51d309a6ed42a2e42` | MS-PL | `.github/workflows/m9-inherit-windows.yml` with `audio=scream`: M9 Task 32's native probe run 2 (D477 item 2) | fetched and verified only inside CI: size, the four blob ids and the SHA-256 checked by run 46173812177 (2026-11-28); never fetched on a development host |
+| Scream (virtual audio driver) | 4.0 (tag `4.0`, commit `aa11ca9127c52dbd84879547ce6609b4ba02522a`, released 2022-09-17) | `https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip`, 614,427 bytes; archive SHA-256 `fa33e25f9a46c61e4e0cd83362c51c3d2a45c6fe4091aad7507e240e40f1a520` (printed by the pin run 46173812177 on 2026-11-28 after the blob ids matched; the releases API gives no digest for this asset); the files the install uses are checked against their git blob ids at the tag: `Install/driver/x64/Scream.inf` `bb917a70696959a2fd7a3047525658c0526b860c` (LF form), `Install/driver/x64/Scream.sys` `3520d98e7c5478a2ac6fe8ac84aff0bc05f95639`, `Install/driver/x64/scream.cat` `4310f041f6128bcb90d547d0315f561c3f90a600`, `Install/helpers/devcon-x64.exe` `ae9a38963a779c1b0f79b3d51d309a6ed42a2e42` | MS-PL | `.github/workflows/m9-inherit-windows.yml` with `audio=scream`: M9 Task 32's native probe runs r2 and r3 (D477 item 2, D508) | fetched and verified only inside CI: size, the four blob ids and the SHA-256 checked by run 46173812177 (2026-11-28); never fetched on a development host |
 
 Scream's driver is cross-signed, so Windows may refuse to load it where
 Secure Boot applies (Scream's README). A refusal is recorded as the run's
-outcome (D477).
+outcome (D477). Run r2 (46174330441) installed the device (status OK) but
+Windows made no audio endpoint; since D508 the job also records, read-only,
+the driver's service and PnP state, the signatures' status messages, the
+CodeIntegrity, Kernel-PnP and System log entries, test signing, Secure Boot
+and memory integrity, then restarts the audio services and polls for an
+endpoint for up to 60 s. Nothing on the runner's security settings is
+changed.
 
 ## 2. Cryptography for Tasks 36–38 (selected, not yet locked)
 

@@ -9,6 +9,14 @@
 # the read-only property store with CoTaskMem ownership, Activate's
 # refusals, DllCanUnloadNow, and notification registration (delivery waits
 # for slice 5's hotplug key). Nothing is played or recorded.
+# Since D507 (Task 32 slice 7) it also checks what native runs r1
+# (46173802511) and r2 (46174330441) of m9_wasapi_probe settled without an
+# endpoint (docs/m9-evidence/task32-wasapi-probe-r1-windows/,
+# task32-wasapi-probe-r2-windows/, and r2's own native run of this program
+# in task32-wasapi-r2-windows/m9_mmdevice/): one enumerator per process, a
+# mask of 0, a bad role leaving the pointer untouched, GetDevice's
+# E_INVALIDARG for a malformed ID, and DllCanUnloadNow S_OK while only the
+# enumerator lives.
 exe = m9_mmdevice.exe
 since = M9
 oracle = no

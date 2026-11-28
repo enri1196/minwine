@@ -1,5 +1,5 @@
 // level: kernel32-only
-// cflags: -ffreestanding -fno-builtin -fms-extensions -Wno-c23-extensions -D_WIN32_WINNT=0x0A00
+// cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -Wno-c23-extensions -D_WIN32_WINNT=0x0A00
 //
 // M9 Task 32 slice 6 (D493, D494; the fixture's rules are D496):
 // ActivateAudioInterfaceAsync and the following clients it makes from the
@@ -26,11 +26,23 @@
 // the failures (at most 255). Names, pointers, times and counts are
 // compared, never printed. ole32 and mmdevapi are loaded at run time.
 //
-// Native mode (D496 item 2): without minwine's combase export
+// D507 (native runs r1 46173802511 and r2 46174330441 of m9_wasapi_probe):
+// the answers those runs settled are checked as Windows' (the NULL
+// arguments' E_INVALIDARG and the NULL IID's access violation, a handler
+// that is not agile, an early GetActivateResult, the refused paths'
+// ERROR_FILE_NOT_FOUND, the refused interfaces' E_INVALIDARG, and the
+// device answered before the parameters).
+//
+// Native mode (D496 item 2, D507): without minwine's combase export
 // `minwine_com_set_pump` the program runs on Windows. It prints
 // "observe native yes", uses the default endpoints, prints every failed
 // check as "differs <family> <what> got <x> want <y>", and skips the
-// follow family, which needs the harness.
+// follow family, which needs the harness. With no render default it wants
+// E_NOTFOUND wherever a device would be activated, skips what needs a
+// client or an endpoint ID, and never makes the calls no run has observed
+// on Windows (GetActivateResult with a NULL pointer, a NULL operation
+// pointer), which may fault there (run r2 ended with an access violation in
+// the complete family, D507).
 
 #include "k32.h"
 #include <mmdeviceapi.h>
@@ -79,6 +91,7 @@ static const PROPERTYKEY k_friendly = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20,
 #define SF_EVENT 0x00040000u
 #define E_ILLEGAL_CALL_ ((HRESULT)0x8000000E)
 #define E_NOTFOUND_ ((HRESULT)0x80070490)
+#define E_FILE_NOT_FOUND_ ((HRESULT)0x80070002)
 #define E_INVALIDATED_ ((HRESULT)0x88890004)
 #define APT_MTA 1
 #define VT_BLOB_ 65
@@ -221,6 +234,7 @@ static WCHAR *wput(WCHAR *d, const WCHAR *s) {
 typedef struct {
     IActivateAudioInterfaceCompletionHandlerVtbl *lpVtbl;
     volatile LONG refs, calls;
+    int not_agile;
     HANDLE done;
     DWORD thread;
     APTTYPE apt;
@@ -230,8 +244,10 @@ typedef struct {
 
 static HRESULT STDMETHODCALLTYPE d_qi(IActivateAudioInterfaceCompletionHandler *t, REFIID iid, void **o) {
     // Agile by declaration, as the handler's page asks (an object of the
-    // program's, never marshaled).
-    if (geq(iid, &g_iid_unknown) || geq(iid, &g_iid_handler) || geq(iid, &g_iid_agile)) {
+    // program's, never marshaled), unless the call family's check of a
+    // handler that is not agile asks otherwise (D507).
+    if (geq(iid, &g_iid_unknown) || geq(iid, &g_iid_handler) ||
+        (!((Done *)t)->not_agile && geq(iid, &g_iid_agile))) {
         *o = t;
         InterlockedIncrement(&((Done *)t)->refs);
         return S_OK;
@@ -271,6 +287,7 @@ static void done_reset(void) {
     done_.lpVtbl = &done_vt_;
     done_.refs = 1;
     done_.calls = 0;
+    done_.not_agile = 0;
     done_.thread = 0;
     done_.apt = (APTTYPE)-1;
     done_.get_hr = done_.result = (HRESULT)0x12345678;
@@ -312,6 +329,15 @@ static void run(Family *f, const char *what, const WCHAR *path, const GUID *iid,
 
 static IMMDeviceEnumerator *enum_;
 static IMMDevice *sink_;
+/// Natively: is there a capture default? (Always assumed under minwine.)
+static int has_capture_ = 1;
+
+/// The result `h` of a render activation, or E_NOTFOUND natively with no
+/// render default (D507: Windows answers the device before the
+/// parameters).
+static HRESULT dev(HRESULT h) {
+    return native_ && !sink_ ? E_NOTFOUND_ : h;
+}
 
 static const WCHAR *friendly(IMMDevice *d, PROPVARIANT *v) {
     memset(v, 0, sizeof *v);
@@ -369,11 +395,13 @@ static IAudioClient *following_;
 
 static void family_complete(void) {
     Family *f = &complete_;
+    HRESULT want = dev(S_OK);
     done_reset();
     IActivateAudioInterfaceAsyncOperation *op = PAT;
     HRESULT h = activate_async(render_if, &g_iid_client, 0, (IActivateAudioInterfaceCompletionHandler *)&done_, &op);
-    // Right after the call: either not complete yet, with nothing written,
-    // or already complete (D493 item 4).
+    // Right after the call: either not complete yet, with the interface
+    // NULL and the result untouched (D507: r1 and r2
+    // `async-render-default-early-get`), or already complete.
     HRESULT r = (HRESULT)0x12345678;
     IUnknown *u = PAT;
     HRESULT early = live(op) ? M(op, GetActivateResult, &r, &u) : E_FAIL;
@@ -382,7 +410,8 @@ static void family_complete(void) {
     if (!live(op))
         return;
     if (early == E_ILLEGAL_CALL_) {
-        yes(f, "an early GetActivateResult writes nothing", r == (HRESULT)0x12345678 && u == PAT);
+        yes(f, "an early GetActivateResult writes NULL and leaves the result (D507)",
+            r == (HRESULT)0x12345678 && u == 0);
     } else {
         is(f, "an early GetActivateResult is E_ILLEGAL_METHOD_CALL or S_OK", (unsigned)early, S_OK);
         if (early == S_OK)
@@ -392,19 +421,25 @@ static void family_complete(void) {
     yes(f, "the handler on another thread", done_.thread != 0 && done_.thread != GetCurrentThreadId());
     is(f, "the handler in the MTA", (unsigned)done_.apt, APT_MTA);
     is(f, "GetActivateResult in the handler", (unsigned)done_.get_hr, S_OK);
-    is(f, "the activation's result", (unsigned)done_.result, S_OK);
-    yes(f, "an interface in the handler", done_.iface != 0);
+    is(f, "the activation's result", (unsigned)done_.result, (unsigned)want);
+    yes(f, "an interface in the handler exactly on success", (done_.iface != 0) == SUCCEEDED(want));
     yes(f, "the operation holds the handler", done_.refs >= 2);
-    IUnknown *a = 0, *b = 0;
+    IUnknown *a = PAT, *b = PAT;
     r = E_FAIL;
     is(f, "GetActivateResult after", (unsigned)M(op, GetActivateResult, &r, &a), S_OK);
-    is(f, "the result after", (unsigned)r, S_OK);
+    is(f, "the result after", (unsigned)r, (unsigned)want);
     is(f, "GetActivateResult again", (unsigned)M(op, GetActivateResult, &r, &b), S_OK);
-    yes(f, "the same object each time", a && a == b && a == done_.iface);
+    if (SUCCEEDED(want))
+        yes(f, "the same object each time", live(a) && a == b && a == done_.iface);
+    else
+        yes(f, "no interface after a failed activation", a == 0 && b == 0);
     rel(a);
     rel(b);
-    is(f, "GetActivateResult(NULL, p)", (unsigned)M(op, GetActivateResult, 0, &a), E_POINTER);
-    is(f, "GetActivateResult(p, NULL)", (unsigned)M(op, GetActivateResult, &r, 0), E_POINTER);
+    if (!native_) {
+        // minwine's answer (D493 item 4, to check: no run observed it).
+        is(f, "GetActivateResult(NULL, p)", (unsigned)M(op, GetActivateResult, 0, &a), E_POINTER);
+        is(f, "GetActivateResult(p, NULL)", (unsigned)M(op, GetActivateResult, &r, 0), E_POINTER);
+    }
     IUnknown *q = 0;
     is(f, "QI IUnknown", (unsigned)M(op, QueryInterface, &g_iid_unknown, (void **)&q), S_OK);
     yes(f, "IUnknown is the operation", (void *)q == (void *)op);
@@ -416,11 +451,17 @@ static void family_complete(void) {
     is(f, "QI IMarshal (agile, D493 item 4)", (unsigned)M(op, QueryInterface, &g_iid_marshal, (void **)&q), S_OK);
     rel(q);
     q = PAT;
+    is(f, "QI IAgileObject (r1 and r2: E_NOINTERFACE)", (unsigned)M(op, QueryInterface, &g_iid_agile, (void **)&q),
+       E_NOINTERFACE);
+    yes(f, "NULL with E_NOINTERFACE for IAgileObject", q == 0);
+    q = PAT;
     is(f, "QI another IID", (unsigned)M(op, QueryInterface, &g_iid_random, (void **)&q), E_NOINTERFACE);
     yes(f, "NULL with E_NOINTERFACE", q == 0);
     Sleep(300);
     is(f, "exactly one completion", (unsigned)done_.calls, 1);
-    is(f, "the operation's last Release", M(op, Release), 0);
+    ULONG last = M(op, Release);
+    if (!native_)
+        is(f, "the operation's last Release", last, 0);
     yes(f, "the handler released with the operation", handler_released());
     // The client is the program's now: the handler's reference.
     IAudioClient *c = 0;
@@ -430,25 +471,49 @@ static void family_complete(void) {
         M(done_.iface, Release);
     }
     following_ = c;
-    yes(f, "a following client", c != 0);
+    if (SUCCEEDED(want))
+        yes(f, "a following client", c != 0);
 }
 
 // ------------------------------------------------------------ call
+
+/// Does ActivateAudioInterfaceAsync fault on a NULL IID? (D507: it does on
+/// Windows, r1 and r2 `family-exception-activate-async 0xc0000005` at
+/// `async-null-iid`, and minwine reads the IID the same way.)
+static DWORD null_iid_fault(IActivateAudioInterfaceCompletionHandler *hd, IActivateAudioInterfaceAsyncOperation **op) {
+    DWORD code = 0;
+    __try {
+        activate_async(render_if, 0, 0, hd, op);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+    }
+    return code;
+}
 
 static void family_call(void) {
     Family *f = &call_;
     done_reset();
     IActivateAudioInterfaceCompletionHandler *hd = (IActivateAudioInterfaceCompletionHandler *)&done_;
     IActivateAudioInterfaceAsyncOperation *op = PAT;
-    is(f, "a NULL path", (unsigned)activate_async(0, &g_iid_client, 0, hd, &op), E_POINTER);
-    yes(f, "no operation for a NULL path", op == 0);
+    // D507: r1 and r2 `async-null-path`, `async-null-handler`.
+    is(f, "a NULL path", (unsigned)activate_async(0, &g_iid_client, 0, hd, &op), E_INVALIDARG);
+    yes(f, "no operation written for a NULL path", op == PAT);
     op = PAT;
-    is(f, "a NULL IID", (unsigned)activate_async(render_if, 0, 0, hd, &op), E_POINTER);
-    yes(f, "no operation for a NULL IID", op == 0);
+    is(f, "a NULL handler", (unsigned)activate_async(render_if, &g_iid_client, 0, 0, &op), E_INVALIDARG);
+    yes(f, "no operation written for a NULL handler", op == PAT);
     op = PAT;
-    is(f, "a NULL handler", (unsigned)activate_async(render_if, &g_iid_client, 0, 0, &op), E_POINTER);
-    yes(f, "no operation for a NULL handler", op == 0);
-    is(f, "a NULL operation pointer", (unsigned)activate_async(render_if, &g_iid_client, 0, hd, 0), E_POINTER);
+    is(f, "a NULL IID faults", null_iid_fault(hd, &op), EXCEPTION_ACCESS_VIOLATION);
+    if (!native_) {
+        // minwine's answer (D507, to check: no run observed it).
+        is(f, "a NULL operation pointer", (unsigned)activate_async(render_if, &g_iid_client, 0, hd, 0), E_INVALIDARG);
+    }
+    // A handler that is not agile (D507: `async-render-default-not-agile`).
+    done_.not_agile = 1;
+    op = PAT;
+    is(f, "a handler that is not agile", (unsigned)activate_async(render_if, &g_iid_client, 0, hd, &op),
+       E_ILLEGAL_CALL_);
+    yes(f, "no operation for a handler that is not agile", op == 0);
+    done_.not_agile = 0;
     Sleep(300);
     is(f, "no completion after a refused call", (unsigned)done_.calls, 0);
     is(f, "the handler not kept", (unsigned)done_.refs, 1);
@@ -464,12 +529,14 @@ static WCHAR upper(WCHAR c) {
 
 static void family_paths(void) {
     Family *f = &paths_;
-    run(f, "the render GUID in lower case", render_if_lower, &g_iid_client, 0, S_OK, 0);
+    run(f, "the render GUID in lower case", render_if_lower, &g_iid_client, 0, dev(S_OK), 0);
     IUnknown *cap = 0;
-    run(f, "the capture GUID", capture_if, &g_iid_client, 0, S_OK, &cap);
+    run(f, "the capture GUID", capture_if, &g_iid_client, 0, has_capture_ ? S_OK : E_NOTFOUND_, &cap);
     rel(cap);
     LPWSTR id = 0;
-    if (sink_ && M(sink_, GetId, &id) == S_OK && id) {
+    if (native_ && !sink_) {
+        // No endpoint ID to build a path from.
+    } else if (sink_ && M(sink_, GetId, &id) == S_OK && id) {
         WCHAR *p = wput(swd_, L"\\\\?\\SWD#MMDEVAPI#");
         p = wput(p, id);
         wput(p, L"#{e6327cad-dcec-4949-ae8a-991e976a79d2}");
@@ -497,14 +564,15 @@ static void family_paths(void) {
             M(fixed, Release);
         }
         run(f, "the SWD path in upper case", swd_upper_, &g_iid_client, 0, S_OK, 0);
-        run(f, "the SWD path with the capture class", swd_wrong_, &g_iid_client, 0, E_NOTFOUND_, 0);
-        run(f, "a bare endpoint ID", bare_, &g_iid_client, 0, E_NOTFOUND_, 0);
+        run(f, "the SWD path with the capture class", swd_wrong_, &g_iid_client, 0, E_FILE_NOT_FOUND_, 0);
+        run(f, "a bare endpoint ID", bare_, &g_iid_client, 0, E_FILE_NOT_FOUND_, 0);
     } else {
         fail(f, "the sink's ID", 0, 1);
     }
-    run(f, "the render GUID without braces", render_if_nobraces, &g_iid_client, 0, E_NOTFOUND_, 0);
-    run(f, "a bogus path", L"bogus", &g_iid_client, 0, E_NOTFOUND_, 0);
-    run(f, "an empty path", L"", &g_iid_client, 0, E_NOTFOUND_, 0);
+    // D507: r1 and r2 `async-render-default-nobraces`, `async-bogus`.
+    run(f, "the render GUID without braces", render_if_nobraces, &g_iid_client, 0, E_FILE_NOT_FOUND_, 0);
+    run(f, "a bogus path", L"bogus", &g_iid_client, 0, E_FILE_NOT_FOUND_, 0);
+    run(f, "an empty path", L"", &g_iid_client, 0, E_FILE_NOT_FOUND_, 0);
     run(f, "the process-loopback device", loopback_path, &g_iid_client, 0, E_INVALIDARG, 0);
 }
 
@@ -515,7 +583,7 @@ static void family_interfaces(void) {
     const GUID *ids[2] = {&g_iid_client2, &g_iid_client3};
     for (int i = 0; i < 2; i++) {
         IUnknown *u = 0;
-        run(f, i ? "IAudioClient3" : "IAudioClient2", render_if, ids[i], 0, S_OK, &u);
+        run(f, i ? "IAudioClient3" : "IAudioClient2", render_if, ids[i], 0, dev(S_OK), &u);
         if (u) {
             IUnknown *a = 0, *b = 0;
             M(u, QueryInterface, &g_iid_unknown, (void **)&a);
@@ -526,9 +594,10 @@ static void family_interfaces(void) {
             M(u, Release);
         }
     }
-    run(f, "IAudioSessionManager", render_if, &g_iid_sessmgr, 0, E_NOINTERFACE, 0);
-    run(f, "IAudioEndpointVolume", render_if, &g_iid_epvol, 0, E_NOINTERFACE, 0);
-    run(f, "an unknown IID", render_if, &g_iid_random, 0, E_NOINTERFACE, 0);
+    // D507: r1 and r2 `async-render-default-sessmgr`, `-epvol` (before the device).
+    run(f, "IAudioSessionManager", render_if, &g_iid_sessmgr, 0, E_INVALIDARG, 0);
+    run(f, "IAudioEndpointVolume", render_if, &g_iid_epvol, 0, E_INVALIDARG, 0);
+    run(f, "an unknown IID", render_if, &g_iid_random, 0, E_INVALIDARG, 0);
 }
 
 // ------------------------------------------------------------ params
@@ -539,29 +608,32 @@ static struct {
 
 static void family_params(void) {
     Family *f = &params_;
+    // D507: the device is answered before the parameters (r1 and r2
+    // `async-params-*`): with no render default every case is E_NOTFOUND.
+    HRESULT bad = dev(E_INVALIDARG);
     PROPVARIANT pv;
     memset(&pv, 0, sizeof pv);
-    run(f, "VT_EMPTY", render_if, &g_iid_client, &pv, S_OK, 0);
+    run(f, "VT_EMPTY", render_if, &g_iid_client, &pv, dev(S_OK), 0);
     pv.vt = VT_BLOB_;
     pv.blob.cbSize = 12;
     pv.blob.pBlobData = (BYTE *)&ap_;
     ap_.type = 0;
-    run(f, "AUDIOCLIENT_ACTIVATION_TYPE_DEFAULT", render_if, &g_iid_client, &pv, S_OK, 0);
+    run(f, "AUDIOCLIENT_ACTIVATION_TYPE_DEFAULT", render_if, &g_iid_client, &pv, dev(S_OK), 0);
     ap_.type = 1;
     ap_.pid = GetCurrentProcessId();
-    run(f, "AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK", render_if, &g_iid_client, &pv, E_INVALIDARG, 0);
+    run(f, "AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK", render_if, &g_iid_client, &pv, bad, 0);
     ap_.type = 7;
-    run(f, "an unknown activation type", render_if, &g_iid_client, &pv, E_INVALIDARG, 0);
+    run(f, "an unknown activation type", render_if, &g_iid_client, &pv, bad, 0);
     ap_.type = 0;
     pv.blob.cbSize = 8;
-    run(f, "a blob of 8 bytes", render_if, &g_iid_client, &pv, E_INVALIDARG, 0);
+    run(f, "a blob of 8 bytes", render_if, &g_iid_client, &pv, bad, 0);
     pv.blob.cbSize = 12;
     pv.blob.pBlobData = 0;
-    run(f, "a blob without data", render_if, &g_iid_client, &pv, E_INVALIDARG, 0);
+    run(f, "a blob without data", render_if, &g_iid_client, &pv, bad, 0);
     memset(&pv, 0, sizeof pv);
     pv.vt = VT_I4_;
     pv.lVal = 1;
-    run(f, "VT_I4", render_if, &g_iid_client, &pv, E_INVALIDARG, 0);
+    run(f, "VT_I4", render_if, &g_iid_client, &pv, bad, 0);
 }
 
 // ------------------------------------------------------------ capture
@@ -799,7 +871,17 @@ static DWORD WINAPI run_families(void *arg) {
     }
     enum_ = e;
     sink_ = find_sink();
-    yes(&complete_, native_ ? "a render default" : "minwine test sink", sink_ != 0);
+    if (native_) {
+        IMMDevice *c = 0;
+        has_capture_ = M(enum_, GetDefaultAudioEndpoint, eCapture, eConsole, &c) == S_OK && c;
+        rel(c);
+    }
+    // Natively a runner may have no render default: what needs one is then
+    // skipped or wants E_NOTFOUND (D507), never a failure of its own.
+    if (native_ && !sink_)
+        out("observe no-default-render\n");
+    else
+        yes(&complete_, native_ ? "a render default" : "minwine test sink", sink_ != 0);
     if (!native_)
         yes(&complete_, "the sink is the render default", default_is("minwine test sink"));
     family_complete();

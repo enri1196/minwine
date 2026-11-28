@@ -12,6 +12,10 @@ pub const E_OUTOFMEMORY: u32 = 0x8007_000E;
 pub const E_INVALIDARG: u32 = 0x8007_0057;
 /// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)` (`<mmdeviceapi.h>`).
 pub const E_NOTFOUND: u32 = 0x8007_0490;
+/// `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)`: ActivateAudioInterfaceAsync's
+/// result for a path that names no device (native runs r1 and r2
+/// `async-bogus`, `async-render-default-nobraces`, D507).
+pub const E_FILE_NOT_FOUND: u32 = 0x8007_0002;
 pub const CLASS_E_NOAGGREGATION: u32 = 0x8004_0110;
 pub const CLASS_E_CLASSNOTAVAILABLE: u32 = 0x8004_0111;
 pub const STG_E_ACCESSDENIED: u32 = 0x8003_0005;

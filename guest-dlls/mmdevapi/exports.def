@@ -1,10 +1,12 @@
 ; Exports of our mmdevapi.dll (M9 Task 32, D479, D493): the class object of
-; CLSID_MMDeviceEnumerator and ActivateAudioInterfaceAsync. By name:
-; Windows' ordinals wait for native probe run r1 (`exports-mmdevapi`). The
-; seven undocumented exports stay absent (D477 item 4), so GetProcAddress
-; returns NULL for them. DllMain is not exported (D11).
+; CLSID_MMDeviceEnumerator and ActivateAudioInterfaceAsync, at Windows'
+; ordinals (native runs r1 and r2 `exports-mmdevapi`: base 2, 37 slots, five
+; names, D507). DllRegisterServer (37) and DllUnregisterServer (38) stay
+; absent, and so do the exports Windows has by ordinal only, including the
+; seven undocumented ones (D477 item 4): GetProcAddress returns NULL for
+; them. DllMain is not exported (D11).
 LIBRARY mmdevapi.dll
 EXPORTS
-ActivateAudioInterfaceAsync
-DllCanUnloadNow
-DllGetClassObject
+ActivateAudioInterfaceAsync @17
+DllCanUnloadNow @35
+DllGetClassObject @36

@@ -79,10 +79,27 @@ pub fn parse_path(units: &[u16]) -> Path {
     }
 }
 
-/// The call's own checks (D493 item 2): a NULL path, IID, handler or
-/// operation pointer is `E_POINTER`.
-pub fn call_args(path: bool, iid: bool, handler: bool, operation: bool) -> Result<(), u32> {
-    if path && iid && handler && operation { Ok(()) } else { Err(hr::E_POINTER) }
+/// The call's own checks (D493 item 2, amended by D507): a NULL path or
+/// handler is `E_INVALIDARG` with `*activationOperation` left untouched,
+/// as Windows answers them (native runs r1 and r2 `async-null-path`,
+/// `async-null-handler`). A NULL operation pointer is `E_INVALIDARG` too
+/// (to check: no run observed it). The IID is not checked: it is read, and
+/// a NULL one faults in the caller, as on Windows (r1 and r2 ended the
+/// family with an access violation at `async-null-iid`).
+pub fn call_args(path: bool, handler: bool, operation: bool) -> Result<(), u32> {
+    if path && handler && operation { Ok(()) } else { Err(hr::E_INVALIDARG) }
+}
+
+/// The handler's agility (D507, amends D493 item 3): Windows refuses a
+/// handler that answers neither IAgileObject nor IMarshal with
+/// `E_ILLEGAL_METHOD_CALL`, no operation and no completion (native runs r1
+/// and r2 `async-render-default-not-agile-call 0x8000000e null`, on
+/// Windows Server 2025, although the page names that answer only before
+/// Windows 10). A handler that answers IAgileObject is taken (the probe's
+/// own handlers); one that answers only IMarshal, the page's "aggregating
+/// a free-threaded marshaler", is taken too (to check: no run observed it).
+pub fn agile(answers_agile: bool, answers_marshal: bool) -> Result<(), u32> {
+    if answers_agile || answers_marshal { Ok(()) } else { Err(hr::E_ILLEGAL_METHOD_CALL) }
 }
 
 /// `VT_EMPTY`, `VT_I4` and `VT_BLOB` (`<wtypes.h>`).
@@ -141,20 +158,47 @@ pub enum Target {
     Fixed(Flow, Guid),
 }
 
-/// D493 item 9, before the device: the path, then the parameters, then
-/// the interface.
-pub fn plan(path: Path, p: Params, iid: &Guid) -> Result<Target, Refusal> {
+/// An accepted request: the target, and the parameters' answer, which
+/// counts only once the device is there (D507).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub target: Target,
+    pub params: Result<(), Refusal>,
+}
+
+/// The order of the results (D507, amends D493 item 9): the path, then the
+/// interface, then the device ([`finish`]), then the parameters. Windows
+/// answered, with no device (native runs r1 and r2): a path that names no
+/// device `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)` (`async-bogus`,
+/// `async-render-default-nobraces`); IAudioSessionManager and
+/// IAudioEndpointVolume `E_INVALIDARG` before the device
+/// (`async-render-default-sessmgr`, `-epvol`); the parameters, bad or
+/// loopback, `E_NOTFOUND`, so after the device (`async-params-*`). Every
+/// interface but the three clients is `E_INVALIDARG` (an unknown IID is to
+/// check). The process-loopback device without parameters is
+/// `E_INVALIDARG` (`async-process-loopback-noparams`); with them Windows
+/// activates a client, which D477 item 1 leaves out: `E_INVALIDARG` with
+/// the restriction line.
+pub fn plan(path: Path, p: Params, iid: &Guid) -> Result<Plan, Refusal> {
     let target = match path {
         Path::Default(f) => Target::Following(f),
         Path::Endpoint(f, g) => Target::Fixed(f, g),
-        Path::ProcessLoopback => return Err(LOOPBACK),
-        Path::Unknown => return Err(refused(hr::E_NOTFOUND)),
+        Path::ProcessLoopback => {
+            return Err(match p {
+                Params::Variant { vt: VT_BLOB, size: ACTIVATION_PARAMS_SIZE, data: true, kind }
+                    if kind == ACTIVATION_TYPE_PROCESS_LOOPBACK =>
+                {
+                    LOOPBACK
+                }
+                _ => refused(hr::E_INVALIDARG),
+            });
+        }
+        Path::Unknown => return Err(refused(hr::E_FILE_NOT_FOUND)),
     };
-    params(p)?;
     if device::activation(iid) != Activation::Client {
-        return Err(refused(hr::E_NOINTERFACE));
+        return Err(refused(hr::E_INVALIDARG));
     }
-    Ok(target)
+    Ok(Plan { target, params: params(p) })
 }
 
 /// The device's part (D493 items 6 and 9): `state` is the default's state
@@ -168,13 +212,24 @@ pub fn device_result(state: Option<u32>) -> Result<(), u32> {
     }
 }
 
+/// After [`plan`]: the device's answer, then the parameters' (D507).
+pub fn finish(device: Result<(), u32>, params: Result<(), Refusal>) -> Result<(), Refusal> {
+    device.map_err(refused)?;
+    params
+}
+
 /// The operation's states: pending until the completion thread stores the
 /// result, complete after (D493 item 4).
 pub const PENDING: u32 = 0;
 pub const COMPLETE: u32 = 1;
 
 /// `GetActivateResult`'s answer before it writes anything: NULL pointers
-/// are `E_POINTER`; a pending operation `E_ILLEGAL_METHOD_CALL`.
+/// are `E_POINTER` (to check: no probe line; on Windows the call faulted
+/// in run r2's `m9_wasapi_activate`, D507); a pending operation
+/// `E_ILLEGAL_METHOD_CALL`, after which the DLL writes NULL to
+/// `*activatedInterface` and leaves `*activateResult` untouched, as Windows
+/// does (native runs r1 and r2 `async-render-default-early-get 0x8000000e
+/// result-untouched null`, D507).
 pub fn get_result(state: u32, result: bool, interface: bool) -> Result<(), u32> {
     if !result || !interface {
         return Err(hr::E_POINTER);

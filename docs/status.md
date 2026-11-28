@@ -235,6 +235,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `linking.follow-default-target` no longer moves them; following
   clients move through SDL's own default migration. The m9_wasapi_fixed
   case checks it in the `audio-loopback` profile.
+- mmdevapi as native runs r1 and r2 show Windows without an endpoint (M9
+  Task 32 slice 7, D507): Windows' export ordinals, one enumerator per
+  process that DllCanUnloadNow does not count, the class name and a
+  REG_EXPAND_SZ server (seed level 6), Windows' argument answers of
+  EnumAudioEndpoints, GetDefaultAudioEndpoint and GetDevice, and
+  ActivateAudioInterfaceAsync's NULL and non-agile answers, its
+  ERROR_FILE_NOT_FOUND for unknown paths, E_INVALIDARG for refused
+  interfaces and the device checked before the parameters.
 - winmm's time functions (M9 Task 33 slice 2, D502, D504 to D506): a new
   `winmm.dll` with timeGetTime (1 ms steps from process start, GetTickCount's
   base), timeGetSystemTime, timeGetDevCaps, timeBeginPeriod/timeEndPeriod

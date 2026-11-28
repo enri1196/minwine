@@ -112,9 +112,8 @@ fn enumeration_arguments_and_filters() {
     let absent_capture = device::enum_args(device::E_CAPTURE, device::DEVICE_STATE_NOTPRESENT).unwrap();
     assert!(absent_capture.admits(Flow::Capture, device::DEVICE_STATE_NOTPRESENT));
     assert!(!absent_capture.admits(Flow::Capture, device::DEVICE_STATE_ACTIVE));
-    let zero = device::enum_args(device::E_ALL, 0).unwrap();
-    assert!(!zero.admits(Flow::Render, device::DEVICE_STATE_ACTIVE), "a mask of 0 admits nothing");
-    for (flow, mask) in [(3, 1), (u32::MAX, 1), (0, 0x10), (0, 0xFFFF_FFFF), (2, 0x8000_0001)] {
+    // D507: a mask of 0 is E_INVALIDARG for every flow (r1 and r2 `enum-*-zero`).
+    for (flow, mask) in [(3, 1), (u32::MAX, 1), (0, 0x10), (0, 0xFFFF_FFFF), (2, 0x8000_0001), (0, 0), (1, 0), (2, 0)] {
         assert_eq!(device::enum_args(flow, mask), Err(hr::E_INVALIDARG), "{flow} {mask:#x}");
     }
 }
@@ -129,7 +128,25 @@ fn default_arguments_take_two_flows_and_three_roles() {
     }
     for role in [3, 4, u32::MAX] {
         assert_eq!(device::default_args(0, role), Err(hr::E_INVALIDARG));
+        // D507: checked before the out-pointer is written.
+        assert_eq!(device::default_role(role), Err(hr::E_INVALIDARG));
     }
+    for role in 0..3 {
+        assert_eq!(device::default_role(role), Ok(()));
+    }
+}
+
+#[test]
+fn get_device_tells_a_malformed_id_from_an_unknown_one() {
+    // D507: r1 and r2 `getdevice-bogus 0x80070057`, `getdevice-shape-unknown`
+    // (well formed, then looked up: E_NOTFOUND is the DLL's).
+    let at = |s: &str| {
+        let v: Vec<u16> = s.encode_utf16().collect();
+        id::parse_for_get_device(|i| v.get(i).copied().unwrap_or(0))
+    };
+    assert_eq!(at("bogus"), Err(hr::E_INVALIDARG));
+    assert_eq!(at(""), Err(hr::E_INVALIDARG));
+    assert_eq!(at("{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}"), Ok((Flow::Render, [0; 16])));
 }
 
 #[test]

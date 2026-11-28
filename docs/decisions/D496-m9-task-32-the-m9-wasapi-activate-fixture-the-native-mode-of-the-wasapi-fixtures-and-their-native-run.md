@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D503
+- **Amended by:** D503, D507
 - **Superseded by:** —
 
 **Decision.** Slice 6 adds the self-checking guest program

@@ -76,11 +76,12 @@ impl Filter {
 }
 
 /// `EnumAudioEndpoints(dataFlow, dwStateMask, ...)`'s arguments: a flow
-/// other than eRender, eCapture and eAll, or a mask with bits outside
-/// `DEVICE_STATEMASK_ALL`, is `E_INVALIDARG` ("out of range"). A mask of 0
-/// admits nothing (to check: r1 and r2 `enum-*-zero`).
+/// other than eRender, eCapture and eAll, a mask with bits outside
+/// `DEVICE_STATEMASK_ALL`, or a mask of 0 is `E_INVALIDARG` ("out of
+/// range"; the mask of 0 is Windows' answer in native runs r1 and r2,
+/// `enum-*-zero`, D507).
 pub fn enum_args(flow: u32, mask: u32) -> Result<Filter, u32> {
-    if mask & !DEVICE_STATEMASK_ALL != 0 {
+    if mask == 0 || mask & !DEVICE_STATEMASK_ALL != 0 {
         return Err(hr::E_INVALIDARG);
     }
     let (render, capture) = match flow {
@@ -93,13 +94,20 @@ pub fn enum_args(flow: u32, mask: u32) -> Result<Filter, u32> {
 }
 
 /// `GetDefaultAudioEndpoint(dataFlow, role, ...)`'s arguments: eRender or
-/// eCapture (the page takes only those; eAll is to check, r1
-/// `default-all-*`) and one of the three roles; else `E_INVALIDARG`.
+/// eCapture (eAll too is refused, native runs r1 and r2 `default-all-*`)
+/// and one of the three roles; else `E_INVALIDARG`. The role is checked
+/// first: see [`default_role`].
 pub fn default_args(flow: u32, role: u32) -> Result<Flow, u32> {
-    if !ROLES.contains(&role) {
-        return Err(hr::E_INVALIDARG);
-    }
+    default_role(role)?;
     Flow::from_direction(flow).ok_or(hr::E_INVALIDARG)
+}
+
+/// The role's own check, made before `*ppEndpoint` is written: Windows
+/// leaves the out-pointer untouched for a role out of range, and writes
+/// NULL for every other failure (native runs r1 and r2
+/// `default-*-bad3 0x80070057 untouched`, D507).
+pub fn default_role(role: u32) -> Result<(), u32> {
+    if ROLES.contains(&role) { Ok(()) } else { Err(hr::E_INVALIDARG) }
 }
 
 /// `IMMDeviceCollection::Item(nDevice, ...)` on a collection of `count`:

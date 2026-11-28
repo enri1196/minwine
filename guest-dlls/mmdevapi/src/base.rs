@@ -85,7 +85,8 @@ pub fn ftm_marshal(inner: u64, iid: u64, out: u64) -> u32 {
 
 // ------------------------------------------------------------ unloading
 
-/// Objects and class factories alive (DllCanUnloadNow, D479).
+/// Objects and class factories alive (DllCanUnloadNow, D479), the
+/// process's enumerator excepted (D507).
 static LIVE: AtomicU32 = AtomicU32::new(0);
 /// LockServer's count.
 static LOCKS: AtomicU32 = AtomicU32::new(0);
@@ -114,7 +115,11 @@ pub fn lock_server(lock: bool) {
 }
 
 /// `HRESULT DllCanUnloadNow(void)`: S_OK exactly when no object, factory
-/// or lock is alive and the worker never started (D479).
+/// or lock is alive and the worker never started (D479). The process's
+/// enumerator is not counted: Windows answers S_OK while a program holds
+/// it (run r2's `m9_mmdevice`, D507); it pins the DLL instead. Whether
+/// devices, collections and clients count on Windows is to check (no
+/// endpoint in runs r1 and r2).
 pub fn can_unload_now() -> u32 {
     let idle =
         LIVE.load(Ordering::Acquire) == 0 && LOCKS.load(Ordering::Acquire) == 0 && PINNED.load(Ordering::Acquire) == 0;

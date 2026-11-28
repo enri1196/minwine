@@ -5,7 +5,7 @@ extern crate std;
 use std::string::String;
 use std::vec::Vec;
 
-use crate::activate::{self, Params, Path, Refusal, Target};
+use crate::activate::{self, Params, Path, Plan, Refusal, Target};
 use crate::device::{self, Flow};
 use crate::guid::{self, Guid};
 use crate::hr;
@@ -88,13 +88,23 @@ fn other_paths_name_no_device() {
 }
 
 #[test]
-fn the_call_refuses_null_pointers() {
-    assert_eq!(activate::call_args(true, true, true, true), Ok(()));
-    for i in 0..4 {
-        let mut a = [true; 4];
+fn the_call_refuses_null_pointers_as_windows() {
+    // D507: native runs r1 and r2 `async-null-path`, `async-null-handler`.
+    assert_eq!(activate::call_args(true, true, true), Ok(()));
+    for i in 0..3 {
+        let mut a = [true; 3];
         a[i] = false;
-        assert_eq!(activate::call_args(a[0], a[1], a[2], a[3]), Err(hr::E_POINTER), "{i}");
+        assert_eq!(activate::call_args(a[0], a[1], a[2]), Err(hr::E_INVALIDARG), "{i}");
     }
+}
+
+#[test]
+fn a_handler_must_be_agile() {
+    // D507: `async-render-default-not-agile-call 0x8000000e`.
+    assert_eq!(activate::agile(true, false), Ok(()));
+    assert_eq!(activate::agile(false, true), Ok(()));
+    assert_eq!(activate::agile(true, true), Ok(()));
+    assert_eq!(activate::agile(false, false), Err(hr::E_ILLEGAL_METHOD_CALL));
 }
 
 #[test]
@@ -118,14 +128,27 @@ fn the_parameters_are_none_empty_or_default_activation() {
 }
 
 #[test]
-fn the_plan_takes_the_path_then_the_parameters_then_the_interface() {
+fn the_plan_takes_the_path_then_the_interface_and_keeps_the_parameters_for_later() {
     let ok = Params::None;
     let bad = Params::Variant { vt: activate::VT_I4, size: 0, data: false, kind: 0 };
-    for iid in [guid::IID_IAUDIOCLIENT, guid::IID_IAUDIOCLIENT2, guid::IID_IAUDIOCLIENT3] {
-        assert_eq!(activate::plan(Path::Default(Flow::Render), ok, &iid), Ok(Target::Following(Flow::Render)));
-        assert_eq!(activate::plan(Path::Endpoint(Flow::Capture, G), ok, &iid), Ok(Target::Fixed(Flow::Capture, G)));
-    }
+    let loopback = Params::Variant {
+        vt: activate::VT_BLOB,
+        size: activate::ACTIVATION_PARAMS_SIZE,
+        data: true,
+        kind: activate::ACTIVATION_TYPE_PROCESS_LOOPBACK,
+    };
     let no = |h| Err(Refusal { hr: h, loopback: false });
+    for iid in [guid::IID_IAUDIOCLIENT, guid::IID_IAUDIOCLIENT2, guid::IID_IAUDIOCLIENT3] {
+        assert_eq!(
+            activate::plan(Path::Default(Flow::Render), ok, &iid),
+            Ok(Plan { target: Target::Following(Flow::Render), params: Ok(()) })
+        );
+        assert_eq!(
+            activate::plan(Path::Endpoint(Flow::Capture, G), ok, &iid),
+            Ok(Plan { target: Target::Fixed(Flow::Capture, G), params: Ok(()) })
+        );
+    }
+    // D507: every other interface is E_INVALIDARG (r1 and r2 `-sessmgr`, `-epvol`).
     for iid in [
         guid::IID_IAUDIOSESSIONMANAGER,
         guid::IID_IAUDIOSESSIONMANAGER2,
@@ -133,15 +156,29 @@ fn the_plan_takes_the_path_then_the_parameters_then_the_interface() {
         guid::IID_IUNKNOWN,
         G,
     ] {
-        assert_eq!(activate::plan(Path::Default(Flow::Render), ok, &iid), no(hr::E_NOINTERFACE));
+        assert_eq!(activate::plan(Path::Default(Flow::Render), ok, &iid), no(hr::E_INVALIDARG));
     }
-    // The order: a bad path before bad parameters before a bad interface.
-    assert_eq!(activate::plan(Path::Unknown, bad, &G), no(hr::E_NOTFOUND));
+    // The order: the path, then the interface; the parameters wait.
+    assert_eq!(activate::plan(Path::Unknown, bad, &G), no(hr::E_FILE_NOT_FOUND));
     assert_eq!(activate::plan(Path::Default(Flow::Render), bad, &G), no(hr::E_INVALIDARG));
+    let p = activate::plan(Path::Default(Flow::Render), bad, &guid::IID_IAUDIOCLIENT).unwrap();
+    let fin = |h| Err::<(), Refusal>(Refusal { hr: h, loopback: false });
+    assert_eq!(p.params, fin(hr::E_INVALIDARG));
+    // Without a device the parameters never answer (r1 and r2 `async-params-*`).
+    assert_eq!(activate::finish(Err(hr::E_NOTFOUND), p.params), fin(hr::E_NOTFOUND));
+    assert_eq!(activate::finish(Ok(()), p.params), fin(hr::E_INVALIDARG));
+    assert_eq!(activate::finish(Ok(()), Ok(())), Ok(()));
+    let l = activate::plan(Path::Default(Flow::Render), loopback, &guid::IID_IAUDIOCLIENT).unwrap();
+    assert_eq!(activate::finish(Err(hr::E_NOTFOUND), l.params), fin(hr::E_NOTFOUND));
+    assert_eq!(activate::finish(Ok(()), l.params), Err(Refusal { hr: hr::E_INVALIDARG, loopback: true }));
+    // The process-loopback device: E_INVALIDARG without its parameters, and
+    // left out (logged) with them.
+    assert_eq!(activate::plan(Path::ProcessLoopback, ok, &guid::IID_IAUDIOCLIENT), no(hr::E_INVALIDARG));
     assert_eq!(
-        activate::plan(Path::ProcessLoopback, ok, &guid::IID_IAUDIOCLIENT),
+        activate::plan(Path::ProcessLoopback, loopback, &guid::IID_IAUDIOCLIENT),
         Err(Refusal { hr: hr::E_INVALIDARG, loopback: true })
     );
+    assert_eq!(hr::E_FILE_NOT_FOUND, 0x8007_0002);
 }
 
 #[test]

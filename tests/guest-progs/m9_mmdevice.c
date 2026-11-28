@@ -20,6 +20,11 @@
 // Names, IDs and pointers are compared, never printed. ole32 is loaded at
 // run time and its functions found with GetProcAddress.
 //
+// D507 (native runs r1 46173802511 and r2 46174330441): the answers those
+// runs settled are checked as Windows' (one enumerator per process, a mask
+// of 0, a role out of range leaving the pointer untouched, GetDevice's
+// malformed IDs, DllCanUnloadNow while only the enumerator lives).
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=scream): without minwine's combase export `minwine_com_set_pump`
 // the program prints "observe native yes", uses the default endpoints
@@ -275,7 +280,7 @@ static WCHAR *id_of(IMMDevice *d) {
 typedef struct {
     DWORD coinit;
     HRESULT init, create;
-    int marshal, wrong_iid;
+    int marshal, wrong_iid, same;
 } CreateRun;
 
 static DWORD WINAPI create_thread(void *arg) {
@@ -287,6 +292,11 @@ static DWORD WINAPI create_thread(void *arg) {
         IUnknown *m = PAT;
         r->marshal = M(e, QueryInterface, &g_iid_marshal, (void **)&m) == S_OK && live(m);
         rel(m);
+        // One enumerator per process (D507: r1 and r2 `cocreate-*-second same`).
+        IMMDeviceEnumerator *e2 = PAT;
+        HRESULT h2 = co_create(&g_clsid_enum, 0, CLSCTX_INPROC_SERVER, &g_iid_enum, (void **)&e2);
+        r->same = h2 == S_OK && e2 == e;
+        rel(e2);
         M(e, Release);
     }
     IUnknown *w = PAT;
@@ -301,7 +311,7 @@ static void family_create(void) {
     Family *f = &create_;
     static const DWORD modes[] = {COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED};
     for (unsigned i = 0; i < 2; i++) {
-        CreateRun r = {modes[i], E_FAIL, E_FAIL, 0, 0};
+        CreateRun r = {modes[i], E_FAIL, E_FAIL, 0, 0, 0};
         HANDLE t = CreateThread(0, 0, create_thread, &r, 0, 0);
         yes(f, "thread", t != 0);
         if (!t)
@@ -312,6 +322,7 @@ static void family_create(void) {
         is(f, i ? "mta create" : "sta create", (unsigned)r.create, S_OK);
         yes(f, "IMarshal through the free-threaded marshaler (D479)", r.marshal);
         yes(f, "CoCreateInstance for IMMDevice is E_NOINTERFACE", r.wrong_iid);
+        yes(f, "the same enumerator twice (D507)", r.same);
     }
 }
 
@@ -354,6 +365,9 @@ static void family_enumerate(void) {
     is(f, "a mask bit above 0xF", (unsigned)M(enum_, EnumAudioEndpoints, eRender, 0x10, &c), E_INVALIDARG);
     yes(f, "a refused enumeration writes NULL", c == 0);
     c = PAT;
+    is(f, "a mask of 0 (D507)", (unsigned)M(enum_, EnumAudioEndpoints, eAll, 0, &c), E_INVALIDARG);
+    yes(f, "a mask of 0 writes NULL", c == 0);
+    c = PAT;
     is(f, "flow 3", (unsigned)M(enum_, EnumAudioEndpoints, (EDataFlow)3, DEVICE_STATE_ACTIVE, &c), E_INVALIDARG);
     rel(c);
     is(f, "NULL out", (unsigned)M(enum_, EnumAudioEndpoints, eRender, DEVICE_STATE_ACTIVE, 0), E_POINTER);
@@ -389,6 +403,7 @@ static void family_defaults(void) {
     yes(f, "a refusal writes NULL", d == 0);
     d = PAT;
     is(f, "role 3", (unsigned)M(enum_, GetDefaultAudioEndpoint, eRender, (ERole)3, &d), E_INVALIDARG);
+    yes(f, "role 3 leaves the pointer untouched (D507)", d == PAT);
     rel(d);
     is(f, "NULL out", (unsigned)M(enum_, GetDefaultAudioEndpoint, eRender, eConsole, 0), E_POINTER);
     co_free(want[0]);
@@ -460,11 +475,16 @@ static void family_getdevice(void) {
         co_free(id);
     }
     IMMDevice *d = PAT;
-    is(f, "a bad id", (unsigned)M(enum_, GetDevice, L"bogus", &d), E_NOTFOUND_);
+    // D507: a malformed ID is E_INVALIDARG (r1 and r2 `getdevice-bogus`).
+    is(f, "a bad id", (unsigned)M(enum_, GetDevice, L"bogus", &d), E_INVALIDARG);
     yes(f, "a bad id writes NULL", d == 0);
     d = PAT;
-    is(f, "an empty id", (unsigned)M(enum_, GetDevice, L"", &d), E_NOTFOUND_);
+    is(f, "an empty id", (unsigned)M(enum_, GetDevice, L"", &d), E_INVALIDARG);
     rel(d);
+    d = PAT;
+    is(f, "a well-formed id of no endpoint",
+       (unsigned)M(enum_, GetDevice, L"{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}", &d), E_NOTFOUND_);
+    yes(f, "an id of no endpoint writes NULL", d == 0);
     d = PAT;
     is(f, "a NULL id", (unsigned)M(enum_, GetDevice, 0, &d), E_POINTER);
     rel(d);
@@ -666,13 +686,12 @@ static unload_fn can_unload(void) {
     return m ? (unload_fn)(void *)GetProcAddress(m, "DllCanUnloadNow") : 0;
 }
 
-static void check_unload(int idle) {
+static void check_unload(const char *what, HRESULT want) {
     Family *f = &unload_;
     unload_fn fn = can_unload();
     yes(f, "mmdevapi.dll loaded with DllCanUnloadNow", fn != 0);
     if (fn)
-        is(f, idle ? "S_OK with nothing alive" : "S_FALSE while objects or the worker live", (unsigned)fn(),
-           idle ? S_OK : S_FALSE);
+        is(f, what, (unsigned)fn(), (unsigned)want);
 }
 
 static DWORD WINAPI mta_families(void *arg) {
@@ -683,9 +702,14 @@ static DWORD WINAPI mta_families(void *arg) {
     yes(&create_, "an enumerator", enum_ != 0);
     if (!enum_)
         return 0;
+    // D507: Windows answers S_OK while the program holds only the enumerator
+    // (run r2's m9_mmdevice).
+    check_unload("S_OK while only the enumerator lives (D507)", S_OK);
     sink_ = by_name(enum_, eRender, "minwine test sink");
     mic_ = by_name(enum_, eCapture, "minwine test mic");
-    check_unload(0);
+    // Devices alive: minwine's S_FALSE (D479; Windows' answer is to check).
+    if (sink_ || mic_)
+        check_unload("S_FALSE while devices live (D479)", S_FALSE);
     family_enumerate();
     family_defaults();
     family_ids();
@@ -699,13 +723,14 @@ static DWORD WINAPI mta_families(void *arg) {
     M(enum_, Release);
     sink_ = mic_ = 0;
     // Everything released and no worker yet: the DLL may unload.
-    check_unload(1);
+    check_unload("S_OK with nothing alive", S_OK);
     enum_ = mkenum();
     if (enum_) {
         family_notify();
         M(enum_, Release);
-        // The worker started at the first registration pins the DLL (D481).
-        check_unload(0);
+        // The worker started at the first registration pins the DLL (D481;
+        // Windows answered S_FALSE here too, run r2).
+        check_unload("S_FALSE once the worker started (D481)", S_FALSE);
     }
     co_uninit();
     return 0;

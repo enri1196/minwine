@@ -37,6 +37,18 @@ name: m9-inherit-windows
 # docs/dependencies.md §1e, then run again. The setup's log and the
 # endpoint check go to evidence/audio-setup/; the fixtures run even when
 # the check fails, so the run keeps what Windows answered.
+#
+# After the install (M9 Task 32, D508, after run r2 installed Scream but got
+# no endpoint), a read-only step records why a driver may not work in
+# evidence/audio-setup/diagnostics.txt: Scream's service and driver
+# (sc.exe, driverquery, pnputil, Get-PnpDevice with its problem code and
+# driver version), the catalog's and the driver's signatures with their
+# status messages, the CodeIntegrity, Kernel-PnP and System log entries of
+# the last hour about the driver, test signing (bcdedit), Secure Boot and
+# memory integrity (Device Guard). Then the endpoint check restarts
+# AudioEndpointBuilder and Audiosrv and polls for a working endpoint for up
+# to 60 s. Nothing changes the runner's security settings: test signing,
+# Secure Boot and memory integrity are recorded as they are, never changed.
 
 on:
   workflow_dispatch:
@@ -238,29 +250,114 @@ jobs:
             Say "scream-signer trusted $LASTEXITCODE"
           }
           $out = Join-Path $env:RUNNER_TEMP 'devcon.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'devcon-err.txt'
           $p = Start-Process -FilePath $env:SCREAM_DEVCON -ArgumentList @('install', $env:SCREAM_INF, '*Scream') `
-            -WorkingDirectory (Split-Path $env:SCREAM_INF) -NoNewWindow -PassThru -RedirectStandardOutput $out
-          if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw "devcon did not end within 120 s" }
-          Get-Content $out | ForEach-Object { Say "devcon $_" }
-          Say "devcon-exit $($p.ExitCode)"
-          Restart-Service -Name AudioEndpointBuilder -Force
-          Start-Service -Name Audiosrv
+            -WorkingDirectory (Split-Path $env:SCREAM_INF) -NoNewWindow -PassThru `
+            -RedirectStandardOutput $out -RedirectStandardError $err
+          # D508: a devcon that does not end is recorded, not thrown, so the
+          # diagnostics and the endpoint check below still run.
+          $ended = $p.WaitForExit(120000)
+          if (-not $ended) { Stop-Process -Id $p.Id -Force }
+          foreach ($f in $out, $err) {
+            if (Test-Path $f) { Get-Content $f | ForEach-Object { Say "devcon $_" } }
+          }
+          if ($ended) { Say "devcon-exit $($p.ExitCode)" } else { Say "devcon-exit timeout 120 s" }
+
+      - name: Record the driver's state (read-only)
+        if: ${{ env.AUDIO == 'scream' && !cancelled() }}
+        timeout-minutes: 5
+        shell: pwsh
+        # D508: every query is read-only and caught; this step never fails
+        # the job and changes nothing on the runner.
+        run: |
+          $log = 'evidence/audio-setup/diagnostics.txt'
+          New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
+          function Say($m) { $m | Tee-Object -FilePath $log -Append }
+          function Section($name, [scriptblock]$body) {
+            Say "----- $name"
+            try { & $body 2>&1 | Out-String -Stream -Width 300 | ForEach-Object { Say $_ } }
+            catch { Say "error $($_.Exception.Message)" }
+          }
+          $since = (Get-Date).AddHours(-1)
+          Section 'sc-query-scream' { sc.exe query Scream; "exit $LASTEXITCODE"; sc.exe qc Scream; "exit $LASTEXITCODE" }
+          Section 'driverquery-scream' { driverquery /v /fo csv | Select-String -Pattern 'scream' -SimpleMatch }
+          Section 'system-driver-scream' {
+            Get-CimInstance -ClassName Win32_SystemDriver | Where-Object { $_.Name -like '*scream*' -or $_.PathName -like '*scream*' } |
+              Format-List Name, State, Status, StartMode, ExitCode, PathName
+          }
+          Section 'pnp-device-scream' {
+            foreach ($d in @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains '*Scream' })) {
+              "device $($d.InstanceId) status $($d.Status) class $($d.Class) present $($d.Present) problem $($d.Problem) problem-description $($d.ProblemDescription)"
+              Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName DEVPKEY_Device_ProblemCode, DEVPKEY_Device_ProblemStatus,
+                DEVPKEY_Device_DriverVersion, DEVPKEY_Device_DriverDate, DEVPKEY_Device_DriverProvider, DEVPKEY_Device_DriverInfPath,
+                DEVPKEY_Device_Service, DEVPKEY_Device_Stack, DEVPKEY_Device_DevNodeStatus -ErrorAction SilentlyContinue |
+                Format-Table -AutoSize KeyName, Data
+            }
+          }
+          Section 'pnputil-devices-media' { pnputil /enum-devices /class MEDIA /drivers /problem; "exit $LASTEXITCODE"; pnputil /enum-devices /class MEDIA /drivers; "exit $LASTEXITCODE" }
+          Section 'pnputil-drivers-scream' { pnputil /enum-drivers | Out-String -Stream | Select-String -Pattern 'scream' -Context 3, 6 }
+          Section 'audio-endpoints-all' { Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table -AutoSize Status, Present, Problem, InstanceId }
+          Section 'signature-catalog' {
+            $sig = Get-AuthenticodeSignature $env:SCREAM_CAT
+            "status $($sig.Status)"; "status-message $($sig.StatusMessage)"; "signature-type $($sig.SignatureType)"
+            if ($sig.SignerCertificate) { $c = $sig.SignerCertificate; "signer $($c.Subject)"; "issuer $($c.Issuer)"; "not-after $($c.NotAfter.ToString('o'))"; "thumbprint $($c.Thumbprint)" }
+          }
+          Section 'signature-driver' {
+            $sys = Join-Path (Split-Path $env:SCREAM_INF) 'Scream.sys'
+            $sig = Get-AuthenticodeSignature $sys
+            "status $($sig.Status)"; "status-message $($sig.StatusMessage)"; "signature-type $($sig.SignatureType)"
+            if ($sig.SignerCertificate) { $c = $sig.SignerCertificate; "signer $($c.Subject)"; "issuer $($c.Issuer)"; "not-after $($c.NotAfter.ToString('o'))"; "thumbprint $($c.Thumbprint)" }
+          }
+          foreach ($ch in 'Microsoft-Windows-CodeIntegrity/Operational', 'Microsoft-Windows-Kernel-PnP/Configuration', 'Microsoft-Windows-Kernel-PnP/Device Configuration') {
+            Section "events $ch" {
+              Get-WinEvent -FilterHashtable @{ LogName = $ch; StartTime = $since } -ErrorAction Stop |
+                Where-Object { $ch -like '*CodeIntegrity*' -or $_.Message -match 'scream|MEDIA' } | Select-Object -First 60 |
+                ForEach-Object { "$($_.TimeCreated.ToString('o')) id $($_.Id) $($_.LevelDisplayName) $(($_.Message -split "`n")[0..3] -join ' | ')" }
+            }
+          }
+          Section 'events System' {
+            Get-WinEvent -FilterHashtable @{ LogName = 'System'; StartTime = $since } -ErrorAction Stop |
+              Where-Object { $_.Message -match 'scream|signature|driver' -or $_.ProviderName -match 'Kernel-PnP|CodeIntegrity|Service Control Manager' } |
+              Select-Object -First 60 |
+              ForEach-Object { "$($_.TimeCreated.ToString('o')) $($_.ProviderName) id $($_.Id) $($_.LevelDisplayName) $(($_.Message -split "`n")[0..3] -join ' | ')" }
+          }
+          Section 'bcdedit-current' { bcdedit /enum '{current}'; "exit $LASTEXITCODE" }
+          Section 'secure-boot' {
+            try { "confirm-securebootuefi $(Confirm-SecureBootUEFI)" } catch { "confirm-securebootuefi error $($_.Exception.Message)" }
+          }
+          Section 'device-guard' {
+            Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard |
+              Format-List SecurityServicesConfigured, SecurityServicesRunning, VirtualizationBasedSecurityStatus, CodeIntegrityPolicyEnforcementStatus, UsermodeCodeIntegrityPolicyEnforcementStatus
+          }
+          Section 'audio-services' { Get-Service -Name AudioEndpointBuilder, Audiosrv | Format-Table -AutoSize Name, Status, StartType }
 
       - name: Confirm an audio endpoint exists
         if: ${{ env.AUDIO == 'scream' && !cancelled() }}
-        timeout-minutes: 2
+        timeout-minutes: 4
         shell: pwsh
         run: |
           $log = 'evidence/audio-setup/setup.txt'
           New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
           function Say($m) { $m | Tee-Object -FilePath $log -Append }
-          Start-Sleep -Seconds 5
+          # D508: the endpoint builder and the audio service are restarted
+          # once the driver is in, then the check is polled for up to 60 s.
+          try {
+            Restart-Service -Name AudioEndpointBuilder -Force
+            Start-Service -Name Audiosrv
+            Say "services-restarted yes"
+          } catch { Say "services-restarted error $($_.Exception.Message)" }
+          $ok = @()
+          for ($i = 0; $i -le 12; $i++) {
+            if ($i) { Start-Sleep -Seconds 5 }
+            $eps = @(Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue)
+            $ok = @($eps | Where-Object { $_.Status -eq 'OK' })
+            Say "poll $(5 * $i) s audio-endpoints present $($eps.Count) ok $($ok.Count)"
+            if ($ok.Count -ge 1) { break }
+          }
           foreach ($svc in Get-Service -Name AudioEndpointBuilder, Audiosrv) { Say "service $($svc.Name) $($svc.Status)" }
           foreach ($d in @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains '*Scream' })) {
             Say "scream-device status $($d.Status) class $($d.Class) problem $($d.Problem)"
           }
-          $eps = @(Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue)
-          $ok = @($eps | Where-Object { $_.Status -eq 'OK' })
           Say "audio-endpoints present $($eps.Count) ok $($ok.Count)"
           if ($ok.Count -lt 1) { throw "no working audio endpoint" }
 

@@ -2,8 +2,8 @@
 //! opaque, its format undefined (IMMDevice::GetId), so the format is
 //! minwine's: `{0.0.0.00000000}.{guid}` for playback and
 //! `{0.0.1.00000000}.{guid}` for capture, the GUID in lower case. The shape
-//! and the case are to check against probe run r2 (`render-id`,
-//! `capture-id`).
+//! and the case are to check against a native run with an endpoint
+//! (`render-id`, `capture-id`; runs r1 and r2 had none, D507).
 
 use crate::device::Flow;
 use crate::guid::Guid;
@@ -124,4 +124,15 @@ pub fn parse(at: impl Fn(usize) -> u16) -> Option<(Flow, Guid)> {
         pos += 2;
     }
     (g(pos) == u16::from(b'}') && g(pos + 1) == 0).then_some((flow, guid))
+}
+
+/// `IMMDeviceEnumerator::GetDevice`'s reading of an ID (D507): a string
+/// that is not an endpoint ID's shape (`bogus`, an empty string) is
+/// `E_INVALIDARG`, as Windows answers it (native runs r1 and r2
+/// `getdevice-bogus`; run r2's `m9_mmdevice` for the empty string); a
+/// well-formed ID is then looked up, and one that names no endpoint is
+/// `E_NOTFOUND` (`getdevice-shape-unknown`). Which other texts Windows
+/// counts as malformed is to check; minwine's shape is [`parse`]'s.
+pub fn parse_for_get_device(at: impl Fn(usize) -> u16) -> Result<(Flow, Guid), u32> {
+    parse(at).ok_or(crate::hr::E_INVALIDARG)
 }
