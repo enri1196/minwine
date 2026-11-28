@@ -131,6 +131,8 @@ export! {
     waveOutSetVolume,
     waveOutGetID,
     waveOutMessage,
+    PlaySound,
+    PlaySoundA,
     PlaySoundW,
     sndPlaySoundA,
     sndPlaySoundW,
@@ -416,21 +418,14 @@ pub extern "system" fn waveOutMessage(h: u64, msg: u32, dw1: u64, dw2: u64) -> u
 
 // ------------------------------------------------------------ PlaySound (D518)
 
-// The bare `PlaySound` is `PlaySoundA`: two labels at one address, so
-// that GetProcAddress gives the same function (D518 item 1, to check);
-// guest-build's `-export:` directives export both at their ordinals.
-#[cfg(windows)]
-core::arch::global_asm!(
-    ".text",
-    ".globl PlaySound",
-    ".def PlaySound; .scl 2; .type 32; .endef",
-    ".globl PlaySoundA",
-    ".def PlaySoundA; .scl 2; .type 32; .endef",
-    "PlaySound:",
-    "PlaySoundA:",
-    "jmp {f}",
-    f = sym PlaySoundA,
-);
+/// `BOOL PlaySound(LPCSTR pszSound, HMODULE hmod, DWORD fdwSound)`: the
+/// bare name is an export of its own, not `PlaySoundA`'s address (D520:
+/// native run r5 `ps-export-bare-is-a no`), and plays as `PlaySoundA`, the
+/// documented ANSI form of the generic name (which form Windows' takes is to
+/// check).
+pub extern "system" fn PlaySound(name: u64, module: u64, flags: u32) -> u32 {
+    sound::play_sound(name, module, flags, true)
+}
 
 /// `BOOL PlaySoundA(LPCSTR pszSound, HMODULE hmod, DWORD fdwSound)`.
 pub extern "system" fn PlaySoundA(name: u64, module: u64, flags: u32) -> u32 {

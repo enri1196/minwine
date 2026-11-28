@@ -158,11 +158,13 @@ extern "system" fn release(this: u64) -> u32 {
 /// Windows' answer through its session objects' calls into the audio
 /// service. Native run r4's `m9_wasapi_session` got it from
 /// `GetMasterVolume(NULL)`, `SetAllVolumes(n, NULL)`,
-/// `SetDisplayName(NULL)` and `GetState(NULL)`; the other value pointers
-/// of IAudioSessionControl, ISimpleAudioVolume and IChannelAudioVolume
-/// answer the same by inference (to check). The notification methods keep
-/// `E_POINTER` (r4 `sess-control-register-null`, `-unregister-null`), and
-/// so do IAudioSessionControl2's and the session manager's (to check).
+/// `SetDisplayName(NULL)` and `GetState(NULL)`; run r5 (D519) confirmed it
+/// for `SetIconPath`, `Get/SetGroupingParam`, `GetMute` and
+/// IChannelAudioVolume's getters (`sess2-null-*`). The notification methods
+/// keep `E_POINTER` (r4 `sess-control-register-null`, `-unregister-null`),
+/// and so do IAudioSessionControl2's (r5), the session manager's (to check),
+/// and `GetDisplayName(NULL)` and `GetIconPath(NULL)` (r5
+/// `sess2-null-getdisplayname`, `-geticonpath 0x80004003`).
 const NULL_VALUE: u32 = hr::RPC_X_NULL_REF_POINTER;
 
 // ------------------------------------------------------------ IAudioSessionControl (D489 item 6)
@@ -188,7 +190,7 @@ fn units(p: u64) -> impl Iterator<Item = u16> + Clone {
 
 fn get_text(this: u64, which: Text, out: u64) -> u32 {
     if out == 0 {
-        return NULL_VALUE;
+        return hr::E_POINTER;
     }
     // Copied under the table's lock: another Set may free the old string.
     let r = session::with(|t| t.text(handle(this), which).map(|p| base::cotask_string(units(p))));

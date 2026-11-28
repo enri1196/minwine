@@ -13,8 +13,14 @@
 # records the test sink's monitor: left 550 Hz at 0.5 for 600 ms from
 # SND_MEMORY | SND_SYNC (44100 Hz 16-bit stereo), then right 1210 Hz at 0.25
 # for 600 ms from SND_FILENAME | SND_SYNC; every other sound is silence.
-# No native run of this program is filed yet, so the case claims no
-# native-windows profile.
+# Since D520 (Task 33 slice 6, native run r5 46196453484:
+# docs/m9-evidence/task33-winmm-probe-r5-windows/ and
+# task33-winmm-r5-windows/m9_playsound/, exit 6): the values r5 observed
+# are checks where minwine agrees, the not-found code follows the last
+# sound (3 after one from memory), a sound not found and PlaySound(NULL)
+# leave a synchronous sound playing elsewhere. r5 ran the version before
+# D520 and failed, so the case claims no native-windows profile until a
+# passing run of this version is filed.
 exe = m9_playsound.exe
 since = M9
 oracle = no

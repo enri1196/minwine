@@ -3684,13 +3684,16 @@ with STATUS's query time as the QPC position (100 ns, D475 item 9).
 GetService gives IAudioRenderClient (render) or IAudioCaptureClient
 (capture), IAudioClock (IAudioClock2 by QueryInterface) and
 IAudioStreamVolume, each holding a reference on its client (the render or
-capture client is one object per client while it lives, D517), and
+capture client and the clock are one object per client while they live,
+D517, D519), and
 ISimpleAudioVolume, IChannelAudioVolume and IAudioSessionControl
 (IAudioSessionControl2 by QueryInterface), each holding a reference on the
 client's session. A refused loopback or rate-adjust stream flag logs
 `restriction wasapi-stream-flag absent: ...` once; an unknown flag answers
 `AUDCLNT_E_INVALID_STREAM_FLAG` (D517). IAudioClock2's device position
-counts across Reset in frames of SDL's device rate (D517).
+counts across Reset in frames of SDL's device rate (D517). Reset answers
+`S_OK` also on a stream already reset, and the first capture packet after
+Initialize carries `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY` (D519).
 
 **ActivateAudioInterfaceAsync** (D493, D494, D507, D512). A NULL path or
 handler answers `E_INVALIDARG`, a NULL operation pointer `E_POINTER`, with
@@ -3743,7 +3746,11 @@ copy of each packet; no GAIN is sent for it.
 by the endpoint, the session GUID (NULL is GUID_NULL, the default session)
 and `AUDCLNT_STREAMFLAGS_CROSSPROCESS`; a cross-process session holds this
 process's streams only. Each initialised client joins one. The state is
-active, inactive or expired (no client). `IMMDevice::Activate` gives
+active (a running stream) or inactive, also once the last stream went
+(D519: GetState never answers expired); every session gets its own
+grouping parameter (`CoCreateGuid`), and every successful SetMasterVolume
+or SetMute queues an event, its context a pointer to GUID_NULL when the
+caller gave none (D519). `IMMDevice::Activate` gives
 IAudioSessionManager and IAudioSessionManager2 on one object (the
 free-threaded marshaler aggregated), whose GetAudioSessionControl and
 GetSimpleAudioVolume make the session when absent; GetSessionEnumerator,
@@ -3775,8 +3782,8 @@ window-bridge operation is added.
 
 **Exports and imports.** 55 functions, each at Windows' ordinal (native
 run r1 `exports-winmm`, D510 item 5; the table starts at 10): `PlaySound`,
-`PlaySoundA` and `PlaySoundW` (10 to 12; `PlaySound` and `PlaySoundA` share
-one address, D518 item 1), the 19 MIDI functions (69 to 92),
+`PlaySoundA` and `PlaySoundW` (10 to 12; `PlaySound` is an export of its
+own that plays as `PlaySoundA`, D520), the 19 MIDI functions (69 to 92),
 `mmsystemGetVersion` (134), `sndPlaySoundA` and `sndPlaySoundW` (135, 136),
 the seven time functions (137 to 143) and the 23 waveOut functions (160 to
 182). It imports ntdll
@@ -3887,23 +3894,30 @@ absent`, `winmm: the waveOut worker thread could not start`, `winmm: COM or
 mmdevapi is not available to waveOut`, `winmm: 64 waveOut streams are
 open`, `winmm: more render endpoints than waveOut keeps`.
 
-**PlaySound and sndPlaySound** (D518; native runs r1 to r4, `ps-*`). A
-NULL name stops the process's sound and waits until it stopped (TRUE). The
+**PlaySound and sndPlaySound** (D518, D520; native runs r1 to r5, `ps-*`). A
+NULL name stops the process's asynchronous sound and waits until it
+stopped (TRUE); a synchronous sound on another thread plays on. The
 source is, in order: `SND_ALIAS_ID` (the eight `sndAlias` IDs; another
 value `ERROR_RESOURCE_NAME_NOT_FOUND`), `SND_RESOURCE` (`FindResourceW(hmod,
 name, "WAVE")`, its error), `SND_MEMORY` (the RIFF image, RIFF size plus 8
-bytes), `SND_ALIAS` (also with `SND_FILENAME`), `SND_FILENAME`, or neither
-(the alias, then a file). An alias is the default value (REG_SZ or
+bytes), `SND_ALIAS`, `SND_FILENAME`, or neither or both of these (the
+alias, then a file). An alias is the default value (REG_SZ or
 REG_EXPAND_SZ, expanded) of `HKCU\AppEvents\Schemes\Apps\<app>\<alias>\.Current`,
 `<app>` `.Default` or, with `SND_APPLICATION`, the executable's name
-without its extension; a file is found with `SearchPathW`. Not found is
-`ERROR_FILE_NOT_FOUND`; without `SND_NODEFAULT` the alias `.Default` is
-tried, and minwine seeds no scheme. The parser takes the first `fmt ` and
-`data` chunks in any order, skips the others, refuses truncated chunks and
-any format `waveOutOpen` on `WAVE_MAPPER` refuses (FALSE, last error
-untouched; compressed and beyond-the-service formats logged). One sound at
-a time per process: a new sound stops the playing one and waits;
-`SND_NOSTOP` answers FALSE while one plays. A synchronous sound plays on
+without its extension; a file is found with `SearchPathW`, `.wav` added
+to a name without an extension. A name of 256 characters or more fails
+with the last error untouched. Not found is `ERROR_PATH_NOT_FOUND` when
+the last sound the process started came from memory and no
+`PlaySound(NULL)` came since, else `ERROR_FILE_NOT_FOUND` (D520); an
+asynchronous call answers TRUE with that error; without `SND_NODEFAULT`
+the alias `.Default` is tried, and minwine seeds no scheme. The parser
+takes the first `fmt ` chunk and the first `data` chunk after it, skips the
+others, refuses truncated chunks (in memory a `data` chunk past the RIFF
+size is clipped to it) and any format `waveOutOpen` on `WAVE_MAPPER`
+refuses (FALSE, last error untouched; compressed and beyond-the-service
+formats logged). One sound at a time per process: a sound found stops the
+playing one and waits, a sound not found leaves it; `SND_NOSTOP` answers
+FALSE while one plays. A synchronous sound plays on
 its caller, an asynchronous one (a copy of its data) on a thread winmm
 starts for it (the DLL pinned); each is one `WAVE_MAPPER` stream with
 `CALLBACK_EVENT` and one header (`WHDR_BEGINLOOP | WHDR_ENDLOOP`, `dwLoops`

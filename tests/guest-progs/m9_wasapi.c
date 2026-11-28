@@ -40,6 +40,17 @@
 // minwine; natively the stream latency is observed, not checked (VB-CABLE
 // reports 0).
 //
+// D519 (native run r5 46196453484): Reset is S_OK on a fresh stream and
+// again after a Reset. Natively the loopback flag is no longer tried in the
+// initialize family: r5's client, activated from the same IMMDevice right
+// after a loopback client was released, answered AUDCLNT_E_DEVICE_INVALIDATED
+// from GetStreamLatency and AUDCLNT_E_NOT_INITIALIZED from GetService for
+// ISimpleAudioVolume and IAudioClockAdjustment (as r4's loopback client
+// itself did), a state minwine never reaches (loopback is refused, D477
+// item 1). The loopback answer is observed last ("observe
+// initialize-loopback"), followed by what a fresh client of the same device
+// answers ("observe after-loopback-*").
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=vbcable since D511, audio=scream before): without minwine's combase
 // export `minwine_com_set_pump` the program prints "observe native yes", uses
@@ -493,23 +504,11 @@ static void family_initialize(IAudioClient **keep) {
     is(f, "NULL format", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 0, 0, 0, 0), E_POINTER);
     is(f, "44100 Hz without AUTOCONVERTPCM",
        (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, &x.Format, 0), E_UNSUPPORTED_);
-    HRESULT lb = M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_LOOPBACK, 0, 0, mix, 0);
-    if (native_) {
-        // Windows takes it (D517); go on with a fresh client.
-        observe_hex("initialize-loopback", (unsigned)lb);
-        if (lb == S_OK) {
-            M(c, Release);
-            c = mkclient();
-            if (!c) {
-                fail(f, "a client after the loopback one", 0, 1);
-                co_free(mix);
-                CloseHandle(ev);
-                return;
-            }
-        }
-    } else {
-        is(f, "the loopback flag (D477)", (unsigned)lb, E_INVALIDARG);
-    }
+    // Windows takes the loopback flag (D517); natively it is observed last,
+    // in observe_loopback (D519).
+    if (!native_)
+        is(f, "the loopback flag (D477)",
+           (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_LOOPBACK, 0, 0, mix, 0), E_INVALIDARG);
     is(f, "a failed Initialize leaves it uninitialised", (unsigned)M(c, GetBufferSize, &n), E_NOT_INIT_);
     is(f, "Initialize 200 ms", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
     is(f, "Initialize again", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0),
@@ -524,7 +523,7 @@ static void family_initialize(IAudioClient **keep) {
     else
         yes(f, "a positive latency", t > 0);
     is(f, "SetEventHandle without the flag", (unsigned)M(c, SetEventHandle, ev), E_EVENT_NOT_EXPECTED_);
-    is(f, "a fresh stream is already reset", (unsigned)M(c, Reset), S_FALSE);
+    is(f, "Reset on a fresh stream (D519)", (unsigned)M(c, Reset), S_OK);
     *keep = c;
 
     IAudioClient *e = mkclient();
@@ -603,7 +602,7 @@ static void family_buffer(IAudioClient *c) {
     pad = 77;
     M(c, GetCurrentPadding, &pad);
     is(f, "padding 0 after Reset", pad, 0);
-    is(f, "Reset again", (unsigned)M(c, Reset), S_FALSE);
+    is(f, "Reset again (D519)", (unsigned)M(c, Reset), S_OK);
     M(rc, Release);
 }
 
@@ -818,6 +817,38 @@ static void family_convert(IAudioClient **keep, IAudioRenderClient **keep_rc, IA
     CloseHandle(d.ev);
 }
 
+// ------------------------------------------------------------ the loopback flag, natively
+
+/// Natively, after every checked family (D519): the loopback flag's answer
+/// on a client of the sink, then what a fresh client of the same IMMDevice
+/// answers once that client was released.
+static void observe_loopback(void) {
+    IAudioClient *c = mkclient();
+    WAVEFORMATEX *mix = 0;
+    if (!c || M(c, GetMixFormat, &mix) != S_OK) {
+        rel(c);
+        return;
+    }
+    observe_hex("initialize-loopback",
+                (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_LOOPBACK, 0, 0, mix, 0));
+    M(c, Release);
+    IAudioClient *d = mkclient();
+    if (d) {
+        REFERENCE_TIME t = 0;
+        IUnknown *u = PAT;
+        observe_hex("after-loopback-initialize",
+                    (unsigned)M(d, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0));
+        observe_hex("after-loopback-latency", (unsigned)M(d, GetStreamLatency, &t));
+        observe_hex("after-loopback-simplevol", (unsigned)M(d, GetService, &g_iid_simplevol, (void **)&u));
+        rel(u);
+        u = PAT;
+        observe_hex("after-loopback-clockadj", (unsigned)M(d, GetService, &g_iid_clockadj, (void **)&u));
+        rel(u);
+        M(d, Release);
+    }
+    co_free(mix);
+}
+
 // ------------------------------------------------------------ release
 
 static unload_fn can_unload(void) {
@@ -905,6 +936,8 @@ static DWORD WINAPI run_families(void *arg) {
         family_tone();
         family_convert(&conv, &conv_rc, &conv_k);
         family_release(conv, conv_rc, conv_k);
+        if (native_)
+            observe_loopback();
         M(sink_, Release);
     }
     M(enum_, Release);

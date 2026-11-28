@@ -14,6 +14,8 @@
 # docs/m9-evidence/task32-wasapi-probe-r4-windows/ and
 # task32-wasapi-r4-windows/m9_wasapi_capture/): an empty GetBuffer writes
 # NULL data and leaves the flags; ReleaseBuffer(0) with nothing out is S_OK.
+# Since D519 (native run r5 46196453484): the first packet carries
+# DATA_DISCONTINUITY, which the program's position check allows.
 exe = m9_wasapi_capture.exe
 since = M9
 oracle = no

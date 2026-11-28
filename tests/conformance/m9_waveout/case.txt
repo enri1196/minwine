@@ -14,8 +14,13 @@
 # the WAVE_MAPPER stream's left 330 Hz must not reach the test sink (the
 # left channel's silence outside its one tone checks it), while a stream on
 # the test sink's device ID keeps playing (D497); the hotplug sink goes and
-# the test sink is the default again. No native run of this program is
-# filed yet, so the case claims no native-windows profile.
+# the test sink is the default again. Native run r5 (46196453484, D520)
+# ran this program on VB-CABLE's endpoints with no differs line (`m9
+# waveout: pass`, exit 0; `follow` skipped natively;
+# docs/m9-evidence/task33-winmm-r5-windows/m9_waveout/). The case cannot
+# claim the native-windows profile while it keeps its stderr-has and
+# stderr-lacks lines, which the case loader refuses beside native-windows
+# (xtask oracle); how to claim it is left to the main session.
 exe = m9_waveout.exe
 since = M9
 oracle = no

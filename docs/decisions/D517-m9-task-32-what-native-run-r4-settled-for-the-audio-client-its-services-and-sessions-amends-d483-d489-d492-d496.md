@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D519
 - **Superseded by:** —
 
 **Decision.** The client-half "to check" points of D483 to D489 that native

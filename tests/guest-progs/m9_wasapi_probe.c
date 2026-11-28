@@ -63,6 +63,16 @@
 // session's last stream went, the NULL answers of the other session
 // methods, and the session events one registration gets per call.
 //
+// D519 (after run r5): the `loopback-state` family, last, asks on a
+// timer-driven 200 ms client what m9_wasapi's native run r5 got after a
+// loopback stream (GetStreamLatency, ISimpleAudioVolume,
+// IAudioClockAdjustment, and Reset on a fresh stream and twice): on a clean
+// device object (`clean-*`), on the same IMMDevice right after a loopback
+// client was released (`loopback-then-*`), and on another IMMDevice object
+// of the same endpoint (`loopback-then-other-device-*`); and
+// `sess2-events-null-context-value-null` says whether a NULL context reaches
+// the session callback as GUID_NULL.
+//
 // Runs (D477): r1 on a plain windows-2025 runner through
 // m9-inherit-windows (programs=m9_wasapi_probe); r2 through the same
 // workflow with audio=scream, after the job has installed the pinned
@@ -1505,7 +1515,7 @@ static void family_endpoints(void) {
 
 typedef struct {
     IAudioSessionEventsVtbl *lpVtbl;
-    volatile LONG refs, simple, ctx_given, state, last_state;
+    volatile LONG refs, simple, ctx_given, state, last_state, ctx_null;
 } Sev;
 
 static HRESULT STDMETHODCALLTYPE sv_qi(IAudioSessionEvents *t, REFIID iid, void **o) {
@@ -1528,6 +1538,7 @@ static HRESULT STDMETHODCALLTYPE sv_simple(IAudioSessionEvents *t, float l, BOOL
     (void)l, (void)m;
     Sev *e = (Sev *)t;
     InterlockedExchange(&e->ctx_given, c != 0);
+    InterlockedExchange(&e->ctx_null, c != 0 && geq(c, &g_null));
     InterlockedIncrement(&e->simple);
     return S_OK;
 }
@@ -1629,6 +1640,7 @@ static void family_sessions2(void) {
                 Sleep(500);
                 obs("sess2-events-null-context", "", e.simple - s0);
                 obs("sess2-events-null-context-given", "", e.ctx_given);
+                obs("sess2-events-null-context-value-null", "", e.ctx_null);
                 M(v, Release);
             }
             LONG t0 = e.state;
@@ -1648,6 +1660,59 @@ static void family_sessions2(void) {
     urel(a);
     urel(b);
     M(sm, Release);
+    com_end();
+}
+
+// ------------------------------------------------------------ the state after a loopback stream (D519)
+
+/// A timer-driven 200 ms client of `d`: "<b>-<what> <hr>" for its
+/// Initialize, GetStreamLatency, GetService(ISimpleAudioVolume),
+/// GetService(IAudioClockAdjustment), and Reset on the fresh stream, twice.
+static void timer_client(const char *b, IMMDevice *d) {
+    IAudioClient *c = mkclient(d, 0);
+    if (!c) {
+        obs_s(b, "", "no-client");
+        return;
+    }
+    WAVEFORMATEX *mix = 0;
+    M(c, GetMixFormat, &mix);
+    hrl(J(b, "init"), M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0));
+    REFERENCE_TIME lat = -1;
+    hrl(J(b, "latency"), M(c, GetStreamLatency, &lat));
+    IUnknown *u = 0;
+    hrl(J(b, "simplevol"), M(c, GetService, &g_iid_simplevol, (void **)&u));
+    urel(u);
+    u = 0;
+    hrl(J(b, "clockadj"), M(c, GetService, &g_iid_clockadj, (void **)&u));
+    urel(u);
+    hrl(J(b, "reset-fresh"), M(c, Reset));
+    hrl(J(b, "reset-twice"), M(c, Reset));
+    if (mix)
+        CoTaskMemFree(mix);
+    M(c, Release);
+}
+
+static void family_loopback_state(void) {
+    com_begin();
+    if (!render_) {
+        obs_s("loopback-state", "", "skipped no-default-render");
+        com_end();
+        return;
+    }
+    timer_client("clean", render_);
+    IAudioClient *lb = mkclient(render_, 0);
+    WAVEFORMATEX *mix = 0;
+    if (lb && M(lb, GetMixFormat, &mix) == S_OK && mix) {
+        hrl("loopback-init", M(lb, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_LOOPBACK, 0, 0, mix, 0));
+        CoTaskMemFree(mix);
+    }
+    urel(lb);
+    timer_client("loopback-then", render_);
+    IMMDevice *other = dflt(enum_, eRender);
+    if (other) {
+        timer_client("loopback-then-other-device", other);
+        urel(other);
+    }
     com_end();
 }
 
@@ -2058,7 +2123,7 @@ void entry(void) {
         fam("initialize", family_initialize) && fam("render", family_render) && fam("clock", family_clock) &&
         fam("capture", family_capture) && fam("sessions", family_sessions) &&
         fam("sessions2", family_sessions2) && fam("notify", family_notify) &&
-        fam("activate-async", family_activate_async))
+        fam("activate-async", family_activate_async) && fam("loopback-state", family_loopback_state))
         out("observe done\n");
     ExitProcess(0);
 }

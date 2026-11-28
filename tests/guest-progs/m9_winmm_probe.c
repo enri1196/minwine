@@ -1,7 +1,8 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 33 (D503; not run yet): an observation-only probe of winmm on
+// M9 Task 33 (D503; runs r1 to r5 filed; D518 and D520 added PlaySound
+// lines for r5 and r6): an observation-only probe of winmm on
 // native Windows, for what Microsoft's documentation leaves open: winmm's
 // exports and ordinals, mmsystemGetVersion, the time functions (device
 // caps, period requests, the clocks' relation and step, multimedia timer
@@ -2410,6 +2411,89 @@ static void playsound_r5(void) {
     PS("final-stop-r5", PlaySoundW(0, 0, 0));
 }
 
+// The lines added for native run r6 (D520): the not-found code's rule (2,
+// or 3 after a sound from memory until PlaySound(NULL)), the bare export's
+// form, a new sound against a synchronous one on another thread, a LIST
+// before the fmt chunk and a data chunk far past the RIFF size. Silence
+// only.
+
+typedef BOOL(WINAPI *bare_fn)(const void *, HMODULE, DWORD);
+
+static void playsound_r6(void) {
+    head("ps", "export-bare-is-w");
+    out(resolve(wm_, "PlaySound") == resolve(wm_, "PlaySoundW") ? "yes\n" : "no\n");
+    HANDLE f = CreateFileW(L"m9winmm.wav", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+    DWORD wr = 0;
+    int file = f != INVALID_HANDLE_VALUE && WriteFile(f, wav_, sizeof wav_, &wr, 0) && wr == sizeof wav_;
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
+    bare_fn bare = (bare_fn)(void *)resolve(wm_, "PlaySound");
+    if (file && bare) {
+        PS("bare-ansi-name", bare("m9winmm.wav", 0, SND_FILENAME | SND_SYNC | SND_NODEFAULT));
+        PS("bare-wide-name", bare(L"m9winmm.wav", 0, SND_FILENAME | SND_SYNC | SND_NODEFAULT));
+    }
+    // The not-found code after each kind of sound.
+    PS("r6-null", PlaySoundW(0, 0, 0));
+    PS("r6-missing-first", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+    PS("r6-mem-sync", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT));
+    PS("r6-missing-after-mem", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+    PS("r6-missing-file-after-mem",
+       PlaySoundW(L"minwine-no-such-file.wav", 0, SND_FILENAME | SND_SYNC | SND_NODEFAULT));
+    PS("r6-missing-async-after-mem", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_ASYNC | SND_NODEFAULT));
+    PS("r6-null-after-mem", PlaySoundW(0, 0, 0));
+    PS("r6-missing-after-null", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+    PS("r6-mem-sync-again", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT));
+    static unsigned char junk[64];
+    fill(junk, sizeof junk, 'J');
+    PS("r6-junk-after-mem", PlaySoundW((LPCWSTR)junk, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT));
+    PS("r6-missing-after-junk", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+    if (file) {
+        PS("r6-file-sync", PlaySoundW(L"m9winmm.wav", 0, SND_FILENAME | SND_SYNC | SND_NODEFAULT));
+        PS("r6-missing-after-file", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+    }
+    PS("r6-mem-async", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT));
+    Sleep(400);
+    PS("r6-missing-after-async-ended", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+    PS("r6-unknown-id-after-mem", PlaySoundW((LPCWSTR)(ULONG_PTR)0x1234, 0, SND_ALIAS_ID | SND_SYNC | SND_NODEFAULT));
+    PS("r6-unknown-id-async", PlaySoundW((LPCWSTR)(ULONG_PTR)0x1234, 0, SND_ALIAS_ID | SND_ASYNC | SND_NODEFAULT));
+    // A refused image while a sound plays: does it stop it?
+    PS("r6-junk-while-async-long", PlaySoundW((LPCWSTR)long_, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT));
+    Sleep(100);
+    PS("r6-junk-while-async", PlaySoundW((LPCWSTR)junk, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT));
+    PS("r6-junk-while-async-nostop",
+       PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_ASYNC | SND_NOSTOP | SND_NODEFAULT));
+    PS("r6-junk-while-async-stop", PlaySoundW(0, 0, 0));
+    // A new asynchronous sound while a synchronous one plays on another
+    // thread: does it stop it, wait, or play beside it?
+    th_r_ = -1;
+    th_ms10_ = 0;
+    HANDLE t = CreateThread(0, 0, ps_sync_long, 0, 0, 0);
+    Sleep(300);
+    PS("sync-then-async", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT));
+    if (t) {
+        WaitForSingleObject(t, 10000);
+        CloseHandle(t);
+    }
+    head("ps", "sync-then-async-thread");
+    dec(th_r_);
+    out(" ");
+    put_ms10(th_ms10_);
+    out("\n");
+    // RIFF: a LIST before the fmt chunk; a data chunk 40,000 bytes past.
+    nc_ = 0;
+    chunk("LIST", "INFOISFT\x05\0\0\0abcd\0\0", 18);
+    fmt_chunk(WAVE_FORMAT_PCM, 2, 44100, 16, 16);
+    chunk("data", 0, 400);
+    PS("mem-list-first", ps_img());
+    nc_ = 0;
+    fmt_chunk(WAVE_FORMAT_PCM, 2, 44100, 16, 16);
+    chunk("data", 0, 400);
+    put32(chunks_ + 28, 40400);
+    PS("mem-data-far-past-riff", ps_img());
+    DeleteFileW(L"m9winmm.wav");
+    PS("final-stop-r6", PlaySoundW(0, 0, 0));
+}
+
 static void family_playsound(void) {
     advapi_ = LoadLibraryW(L"advapi32.dll");
     reg_len("schemes", L"AppEvents\\Schemes");
@@ -2458,6 +2542,7 @@ static void family_playsound(void) {
     PS("snd-bad-flag", sndPlaySoundW(L"MinwineNoSuchAlias", SND_NODEFAULT | SND_ALIAS_ID));
     PS("final-stop", PlaySoundW(0, 0, 0));
     playsound_r5();
+    playsound_r6();
 }
 
 // ------------------------------------------------------------ time-event

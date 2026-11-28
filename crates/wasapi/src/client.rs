@@ -336,6 +336,9 @@ pub struct Client {
     /// Capture: the last `GetBuffer` answered `AUDCLNT_S_BUFFER_EMPTY`, so
     /// one `ReleaseBuffer(0)` is allowed (D488 item 5).
     pub empty_get: bool,
+    /// Capture: a packet was handed out since `Initialize` (D519: the first
+    /// one carries `DATA_DISCONTINUITY`).
+    pub delivered: bool,
 }
 
 /// The bytes a [`Client`] takes in the guest object.
@@ -360,6 +363,7 @@ impl Default for Client {
             held_position: 0,
             held_qpc: 0,
             empty_get: false,
+            delivered: false,
         }
     }
 }
@@ -410,6 +414,7 @@ impl Client {
             held_position: get_u64(b, 64),
             held_qpc: get_u64(b, 72),
             empty_get: b[80] & 1 != 0,
+            delivered: b[80] & 2 != 0,
         }
     }
 
@@ -436,7 +441,7 @@ impl Client {
         b[60..64].copy_from_slice(&self.held_flags.to_le_bytes());
         b[64..72].copy_from_slice(&self.held_position.to_le_bytes());
         b[72..80].copy_from_slice(&self.held_qpc.to_le_bytes());
-        b[80] = u8::from(self.empty_get);
+        b[80] = u8::from(self.empty_get) | u8::from(self.delivered) << 1;
         b
     }
 
@@ -619,15 +624,20 @@ impl Client {
     }
 
     /// A READ gave `p.frames` (0: `AUDCLNT_S_BUFFER_EMPTY`, D488 item 4
-    /// step 5); otherwise the packet is checked out (step 6).
+    /// step 5); otherwise the packet is checked out (step 6). The first
+    /// packet since `Initialize` carries `DATA_DISCONTINUITY` (D519: native
+    /// run r5 `capture-discontinuity-first 1`); the caller reads the flags
+    /// back from [`Client::held_flags`].
     pub fn capture_read(&mut self, p: CapturePacket) -> u32 {
         if p.frames == 0 {
             self.empty_get = true;
             return hr::AUDCLNT_S_BUFFER_EMPTY;
         }
+        let first = if self.delivered { 0 } else { BUFFERFLAGS_DATA_DISCONTINUITY };
+        self.delivered = true;
         self.held = p.frames;
         self.checkout = p.frames;
-        self.held_flags = p.flags;
+        self.held_flags = p.flags | first;
         self.held_position = p.position;
         self.held_qpc = p.qpc;
         self.empty_get = false;

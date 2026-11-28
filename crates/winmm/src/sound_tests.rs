@@ -1,6 +1,6 @@
 //! `sound`: PlaySound's flags, sources, aliases, the RIFF/WAVE parser with
-//! hostile images, and the one-sound slot (D518; native lines from
-//! `m9_winmm_probe` r1 to r4).
+//! hostile images, and the one-sound slot (D518 and D520; native lines from
+//! `m9_winmm_probe` r1 to r5).
 
 extern crate std;
 
@@ -74,8 +74,8 @@ fn sources_in_order() {
     assert_eq!(source(false, SND_RESOURCE), Source::Resource);
     assert_eq!(source(false, SND_MEMORY), Source::Memory);
     assert_eq!(source(false, SND_RESOURCE & !SND_MEMORY), Source::Search, "half of SND_RESOURCE");
-    // r1 to r4 `ps-alias-and-file 0 2`: the alias only.
-    assert_eq!(source(false, SND_ALIAS | SND_FILENAME), Source::Alias);
+    // D520: r5 `ps-alias-and-file-existing 1 0`: the alias, then the file.
+    assert_eq!(source(false, SND_ALIAS | SND_FILENAME), Source::Search);
     assert_eq!(source(false, SND_FILENAME), Source::File);
     assert_eq!(source(false, SND_SYNC | SND_NODEFAULT), Source::Search);
     // sndPlaySound with SND_ALIAS_ID (r1 to r4 `ps-snd-bad-flag 0 1814`).
@@ -196,11 +196,21 @@ fn chunks_in_any_order_padding_and_list() {
     let data = chunk(b"data", &[0u8; 400]);
     let list = chunk(b"LIST", b"INFOISFT\x05\0\0\0abcd\0\0");
     let odd = chunk(b"junk", &[1, 2, 3]);
+    // A data chunk before the fmt chunk is not found (D520: r5
+    // `ps-mem-list-order 0 0`, this image).
     let b = riff(&[list.clone(), data.clone(), odd.clone(), fmt.clone()]);
+    assert_eq!(parse(&b), Err(Bad::NoData));
+    assert_eq!(parse_memory(&b), Err(Bad::NoData));
+    // LIST and other chunks before and between them are skipped (a LIST
+    // before fmt is to check, `ps-mem-list-first`).
+    let b = riff(&[list.clone(), fmt.clone(), odd.clone(), data.clone()]);
     let v = parse(&b).unwrap();
     assert_eq!(v.len, 400);
-    assert_eq!(v.data as usize, 12 + list.len() + 8);
+    assert_eq!(v.data as usize, 12 + list.len() + fmt.len() + odd.len() + 8);
     assert_eq!(v.format.channels, 2);
+    // The data after fmt counts, an earlier one does not.
+    let early = chunk(b"data", &[0u8; 6]);
+    assert_eq!(parse(&riff(&[early, fmt.clone(), data.clone()])).unwrap().len, 400);
     // The first fmt and data count.
     let fmt2 = chunk(b"fmt ", &fmt_body(WAVE_FORMAT_PCM, 1, 8000, 8));
     let data2 = chunk(b"data", &[0u8; 10]);
@@ -217,17 +227,29 @@ fn chunks_in_any_order_padding_and_list() {
 #[test]
 fn chunks_past_the_end() {
     let fmt = chunk(b"fmt ", &fmt_body(WAVE_FORMAT_PCM, 2, 44100, 16));
-    // A data chunk whose size runs past the RIFF size: truncated (to check,
-    // `ps-mem-data-past-riff`).
+    // A data chunk whose size runs past the RIFF size: in a file
+    // truncated (r5 `ps-file-cut 0 0`); in memory the bytes inside play
+    // (D520: r5 `ps-mem-data-past-riff 1 0`, this image).
     let mut b = riff(&[fmt.clone(), chunk(b"data", &[0u8; 400])]);
     let at = b.len() - 400 - 4;
     b[at..at + 4].copy_from_slice(&401u32.to_le_bytes());
     assert_eq!(parse(&b), Err(Bad::Truncated));
+    assert_eq!(parse_memory(&b).unwrap().len, 400);
     // The RIFF size shorter than the bytes: the bytes past it are not read.
     let mut b = riff(&[fmt.clone(), chunk(b"data", &[0u8; 400])]);
     let riff_size = (b.len() - 8 - 100) as u32;
     b[4..8].copy_from_slice(&riff_size.to_le_bytes());
     assert_eq!(parse(&b), Err(Bad::Truncated));
+    assert_eq!(parse_memory(&b).unwrap().len, 300, "clipped at the RIFF size");
+    // A data chunk claiming u32::MAX bytes in memory: clipped, never read past.
+    let mut b = riff(&[fmt.clone(), chunk(b"data", &[0u8; 8])]);
+    let at = b.len() - 8 - 4;
+    b[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(parse_memory(&b).unwrap().len, 8);
+    // A fmt chunk past the end stays refused in memory too.
+    let mut b = riff(core::slice::from_ref(&fmt));
+    b[16..20].copy_from_slice(&40u32.to_le_bytes());
+    assert_eq!(parse_memory(&b), Err(Bad::Truncated));
     // The RIFF size past the bytes: the bytes bound the walk.
     let mut b = riff(&[fmt.clone(), chunk(b"data", &[0u8; 400])]);
     b[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
@@ -348,19 +370,19 @@ fn the_slot_plays_one_sound_at_a_time() {
     let mut s = Slot::new();
     assert!(!s.playing());
     assert!(!s.stop(), "nothing to stop (r4 `ps-null 1 0`)");
-    let Admit::Claimed(a) = s.admit(false) else { panic!() };
+    let Admit::Claimed(a) = s.admit(false, false, false) else { panic!() };
     assert!(s.playing());
     // SND_NOSTOP while it plays: FALSE (r4 `ps-mem-nostop-while-looping 0
     // 0`).
-    assert_eq!(s.admit(true), Admit::Busy);
+    assert_eq!(s.admit(true, false, false), Admit::Busy);
     assert!(!s.stop_asked(a), "a NOSTOP call does not stop it");
     // Another sound asks it to stop and waits.
-    assert_eq!(s.admit(false), Admit::Wait);
+    assert_eq!(s.admit(false, false, false), Admit::Wait);
     assert!(s.stop_asked(a));
-    assert_eq!(s.admit(false), Admit::Wait);
+    assert_eq!(s.admit(false, true, false), Admit::Wait);
     s.finish(a);
     assert!(!s.playing());
-    let Admit::Claimed(b) = s.admit(true) else { panic!() };
+    let Admit::Claimed(b) = s.admit(true, false, false) else { panic!() };
     assert_ne!(a, b);
     assert!(!s.stop_asked(b), "a new claim starts unasked");
     // A stale finish changes nothing.
@@ -377,9 +399,56 @@ fn generations_wrap() {
     let mut s = Slot::new();
     let mut last = 0;
     for _ in 0..5 {
-        let Admit::Claimed(g) = s.admit(false) else { panic!() };
+        let Admit::Claimed(g) = s.admit(false, false, false) else { panic!() };
         assert_ne!(g, last);
         last = g;
         s.finish(g);
     }
+}
+
+#[test]
+fn a_stop_leaves_a_synchronous_sound() {
+    // D520: r5 `ps-sync-stopped stopped 1 2063.3`: a 2 s synchronous sound
+    // on another thread played to its end after PlaySound(NULL).
+    let mut s = Slot::new();
+    let Admit::Claimed(a) = s.admit(false, true, false) else { panic!() };
+    assert!(!s.stop(), "no wait for a synchronous sound");
+    assert!(!s.stop_asked(a));
+    assert!(s.playing());
+    // A new sound still asks it to stop (to check, `ps-sync-then-async`).
+    assert_eq!(s.admit(false, false, false), Admit::Wait);
+    assert!(s.stop_asked(a));
+    s.finish(a);
+    let Admit::Claimed(b) = s.admit(false, false, false) else { panic!() };
+    assert!(s.stop(), "an asynchronous one is asked");
+    assert!(s.stop_asked(b));
+}
+
+#[test]
+fn the_not_found_code_follows_the_last_sound() {
+    // D520: 3 after a sound from memory until PlaySound(NULL), else 2.
+    let mut s = Slot::new();
+    assert_eq!(s.not_found(), ERROR_FILE_NOT_FOUND, "no sound yet");
+    let Admit::Claimed(a) = s.admit(false, true, true) else { panic!() };
+    assert_eq!(s.not_found(), ERROR_PATH_NOT_FOUND, "while it plays");
+    s.finish(a);
+    assert_eq!(s.not_found(), ERROR_PATH_NOT_FOUND, "after it ended");
+    assert_eq!(s.admit(true, false, false), Admit::Claimed(a.wrapping_add(1)));
+    assert_eq!(s.not_found(), ERROR_FILE_NOT_FOUND, "a file or alias sound");
+    s.finish(a.wrapping_add(1));
+    let Admit::Claimed(c) = s.admit(false, false, true) else { panic!() };
+    assert_eq!(s.admit(true, false, false), Admit::Busy);
+    assert_eq!(s.not_found(), ERROR_PATH_NOT_FOUND, "a refused call changes nothing");
+    s.stop();
+    assert_eq!(s.not_found(), ERROR_FILE_NOT_FOUND, "PlaySound(NULL) forgets it");
+    s.finish(c);
+}
+
+#[test]
+fn alias_with_filename_is_a_search() {
+    // D520: r5 `ps-alias-and-file-existing 1 0`.
+    assert_eq!(source(false, SND_ALIAS | SND_FILENAME), Source::Search);
+    assert_eq!(source(false, SND_ALIAS), Source::Alias);
+    assert_eq!(source(false, SND_FILENAME), Source::File);
+    assert_eq!(source(false, SND_ALIAS | SND_FILENAME | SND_MEMORY), Source::Memory);
 }

@@ -36,6 +36,9 @@ const CP_ACP: u32 = 0;
 const PATH: usize = 261;
 /// `"WAVE"`, the resource type.
 const WAVE_TYPE: [u16; 5] = [b'W' as u16, b'A' as u16, b'V' as u16, b'E' as u16, 0];
+/// `".wav"`, added to a file name without an extension (D520: native run r5
+/// `ps-file-noext 1 0`).
+const WAV_EXT: [u16; 5] = [b'.' as u16, b'w' as u16, b'a' as u16, b'v' as u16, 0];
 
 struct State {
     slot: Slot,
@@ -74,7 +77,9 @@ fn events() -> bool {
     })
 }
 
-/// Ask the playing sound to stop and wait until it ended (D518 item 5).
+/// `PlaySound(NULL)`: ask the playing sound to stop and wait until it ended
+/// (D518 item 5); a synchronous sound playing on another thread is left to
+/// play (D520).
 fn stop_and_wait() {
     loop {
         let mut seen = ENDED.load(Ordering::Acquire);
@@ -99,13 +104,14 @@ fn finish(generation: u32) {
     k::RtlWakeAddressAll(base::addr(&ENDED));
 }
 
-/// Claim the slot (D518 item 5): `None` when `nostop` finds a sound
-/// playing.
-fn claim(nostop: bool) -> Option<u32> {
+/// Claim the slot (D518 item 5) for a sound played on the caller's thread
+/// (`synchronous`) or not, from memory (`memory`) or not: `None` when
+/// `nostop` finds a sound playing.
+fn claim(nostop: bool, synchronous: bool, memory: bool) -> Option<u32> {
     loop {
         let mut seen = ENDED.load(Ordering::Acquire);
         let r = with(|st| {
-            let r = st.slot.admit(nostop);
+            let r = st.slot.admit(nostop, synchronous, memory);
             match r {
                 Admit::Wait => {
                     k::SetEvent(st.stop_event);
@@ -231,9 +237,11 @@ fn note(bad: Bad) {
     }
 }
 
-/// Parse the image of `n` bytes at `image`.
-fn parsed(image: u64, n: u64, owned: u64) -> Result<Found, Miss> {
-    match s::parse(ptr::bytes(image, n as usize)) {
+/// Parse the image of `n` bytes at `image`: a file's (`memory` false) or
+/// one in memory, whose `data` chunk may run past its end (D520).
+fn parsed(image: u64, n: u64, owned: u64, memory: bool) -> Result<Found, Miss> {
+    let b = ptr::bytes(image, n as usize);
+    match if memory { s::parse_memory(b) } else { s::parse(b) } {
         Ok(wave) => Ok(Found { image, wave, owned }),
         Err(bad) => {
             note(bad);
@@ -246,16 +254,17 @@ fn parsed(image: u64, n: u64, owned: u64) -> Result<Found, Miss> {
 /// A `SND_MEMORY` image: its RIFF header says how long it is.
 fn from_memory(p: u64) -> Result<Found, Miss> {
     match s::image_len(ptr::bytes(p, 12)) {
-        Some(n) => parsed(p, n, 0),
+        Some(n) => parsed(p, n, 0, true),
         None => Err(Miss::Bad),
     }
 }
 
-/// The file `path` (NUL-terminated units), found with the standard search.
+/// The file `path` (NUL-terminated units), found with the standard search,
+/// `.wav` added to a name without an extension (D520).
 fn from_file(path: &[u16]) -> Result<Found, Miss> {
     let not_found = Err(Miss::Code(s::ERROR_FILE_NOT_FOUND));
     let mut full = [0u16; PATH];
-    let n = k::SearchPathW(0, path.as_ptr() as u64, 0, PATH as u32, full.as_mut_ptr() as u64, 0);
+    let n = k::SearchPathW(0, path.as_ptr() as u64, WAV_EXT.as_ptr() as u64, PATH as u32, full.as_mut_ptr() as u64, 0);
     if n == 0 || n as usize >= PATH {
         return not_found;
     }
@@ -291,7 +300,7 @@ fn from_file(path: &[u16]) -> Result<Found, Miss> {
         done += u64::from(got);
     }
     k::CloseHandle(h);
-    parsed(block, done, block)
+    parsed(block, done, block, false)
 }
 
 /// The file the alias names (D518 item 2): the expanded default value of
@@ -367,10 +376,12 @@ fn from_resource(module: u64, name: u64) -> Result<Found, Miss> {
     if p == 0 {
         return Err(Miss::Code(ptr::last_error()));
     }
-    parsed(p, u64::from(n), 0)
+    parsed(p, u64::from(n), 0, true)
 }
 
-/// Find the sound (D518 item 2).
+/// Find the sound (D518 item 2). A name too long, or one the A form cannot
+/// convert, is refused with the last error untouched (D520: native run r5
+/// `ps-long-name-nodefault 0 0`).
 fn find(src: Source, name: u64, module: u64, plan: &Plan, ansi: bool) -> Result<Found, Miss> {
     let mut units = [0u16; s::MAX_NAME];
     let not_found = Err(Miss::Code(s::ERROR_FILE_NOT_FOUND));
@@ -389,12 +400,12 @@ fn find(src: Source, name: u64, module: u64, plan: &Plan, ansi: bool) -> Result<
                 return from_resource(module, name);
             }
             if read_name(name, true, &mut units).is_none() {
-                return not_found;
+                return Err(Miss::Bad);
             }
             from_resource(module, units.as_ptr() as u64)
         }
         Source::Alias | Source::File | Source::Search => {
-            let Some(n) = read_name(name, ansi, &mut units) else { return not_found };
+            let Some(n) = read_name(name, ansi, &mut units) else { return Err(Miss::Bad) };
             if n == 0 {
                 return not_found;
             }
@@ -437,35 +448,40 @@ pub fn play_sound(name: u64, module: u64, flags: u32, ansi: bool) -> u32 {
         return fail(Some(ERROR_NOT_ENOUGH_MEMORY));
     }
     let plan = s::plan(flags);
-    // SND_NOSTOP yields at once (r4 `ps-mem-nostop-while-looping 0 0`);
-    // without it the playing sound stops first.
-    if plan.nostop {
-        if with(|st| st.slot.playing()) {
-            return fail(None);
-        }
-    } else {
-        stop_and_wait();
+    // SND_NOSTOP yields at once (r4 `ps-mem-nostop-while-looping 0 0`).
+    if plan.nostop && with(|st| st.slot.playing()) {
+        return fail(None);
     }
+    // The sound is found before the playing one stops: a sound not found
+    // leaves it playing (D520: native run r5 `ps-missing-stops-async-missing
+    // 0 3`, then `-nostop 0 0`); the claim below stops it.
     let found = match find(src, name, module, &plan, ansi) {
         Ok(f) => f,
         Err(Miss::Bad) => return fail(None),
         Err(Miss::Code(code)) => {
-            if plan.nodefault {
-                return fail(Some(code));
-            }
-            match default_sound() {
+            // Not found: 2, or 3 after a sound from memory (D520).
+            let code = if code == s::ERROR_FILE_NOT_FOUND { with(|st| st.slot.not_found()) } else { code };
+            match (!plan.nodefault).then(default_sound).flatten() {
                 Some(f) => f,
+                // An asynchronous call answers TRUE with the error set
+                // (D520: r5 `ps-alias-missing-async-nodefault 1 2`).
+                None if plan.asynchronous => {
+                    ptr::set_last_error(code);
+                    return 1;
+                }
                 None => return fail(Some(code)),
             }
         }
     };
+    // The default sound is an alias's, never one from memory.
+    let memory = src == Source::Memory;
     if plan.system {
         base::once(
             4096,
             &[b"restriction winmm-playsound-system absent: PlaySound played an SND_SYSTEM sound in the process's own session (no system-sounds session, D489, D518)"],
         );
     }
-    let Some(generation) = claim(plan.nostop) else {
+    let Some(generation) = claim(plan.nostop, !plan.asynchronous, memory) else {
         base::free(found.owned);
         return fail(None);
     };

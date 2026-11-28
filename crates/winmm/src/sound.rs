@@ -2,7 +2,8 @@
 //! from, the eight alias IDs, the registry key of an alias, the
 //! application's alias name, the RIFF/WAVE parser and the one-sound slot.
 //! Every rule is native runs r1 to r4's (`m9_winmm_probe`'s `ps-*` lines)
-//! unless D518 marks it "to check".
+//! unless D518 marks it "to check"; run r5 settled or changed those D520
+//! names.
 //!
 //! The guest DLL looks the sound up (registry, files, resources), plays it
 //! through its own waveOut functions and waits; this module decides.
@@ -29,8 +30,10 @@ pub const SND_ALIAS_ID: u32 = 0x11_0000;
 pub const SND_SYSTEM: u32 = 0x20_0000;
 
 /// `ERROR_FILE_NOT_FOUND`: an alias, a file or a search not found (r1 to
-/// r4 `ps-alias-missing-nodefault 0 2`).
+/// r4 `ps-alias-missing-nodefault 0 2`), unless [`Slot::not_found`] says 3.
 pub const ERROR_FILE_NOT_FOUND: u32 = 2;
+/// `ERROR_PATH_NOT_FOUND`: the same, after a sound from memory (D520).
+pub const ERROR_PATH_NOT_FOUND: u32 = 3;
 /// `ERROR_RESOURCE_NAME_NOT_FOUND`: an `SND_ALIAS_ID` value that is no ID
 /// (r1 to r4 `ps-snd-bad-flag 0 1814`).
 pub const ERROR_RESOURCE_NAME_NOT_FOUND: u32 = 1814;
@@ -51,11 +54,13 @@ pub enum Source {
     Resource,
     /// `SND_MEMORY`: a RIFF image.
     Memory,
-    /// `SND_ALIAS` (also with `SND_FILENAME`).
+    /// `SND_ALIAS` without `SND_FILENAME`.
     Alias,
     /// `SND_FILENAME`.
     File,
-    /// No source flag: the alias, then the name as a file.
+    /// No source flag, or `SND_ALIAS` with `SND_FILENAME` (D520: native run
+    /// r5 `ps-alias-and-file-existing 1 0`): the alias, then the name as a
+    /// file.
     Search,
 }
 
@@ -68,6 +73,8 @@ pub fn source(null: bool, flags: u32) -> Source {
         Source::Resource
     } else if flags & SND_MEMORY != 0 {
         Source::Memory
+    } else if flags & SND_ALIAS != 0 && flags & SND_FILENAME != 0 {
+        Source::Search
     } else if flags & SND_ALIAS != 0 {
         Source::Alias
     } else if flags & SND_FILENAME != 0 {
@@ -231,8 +238,25 @@ pub fn image_len(head: &[u8]) -> Option<u64> {
     Some(u64::from(le32(head, 4)) + 8)
 }
 
-/// Parse a RIFF/WAVE image of `b.len()` available bytes.
+/// Parse a RIFF/WAVE file of `b.len()` available bytes: a `fmt ` or `data`
+/// chunk that runs past the end is refused (D520: native run r5
+/// `ps-file-cut 0 0`).
 pub fn parse(b: &[u8]) -> Result<Wave, Bad> {
+    walk(b, false)
+}
+
+/// Parse a RIFF/WAVE image in memory (`SND_MEMORY`, a resource): a `data`
+/// chunk that runs past the image's end plays the bytes inside it (D520:
+/// native run r5 `ps-mem-data-past-riff 1 0`, one byte past; how far past
+/// is to check).
+pub fn parse_memory(b: &[u8]) -> Result<Wave, Bad> {
+    walk(b, true)
+}
+
+/// The walk: the first `fmt `, then the first `data` after it (D520: native
+/// run r5 `ps-mem-list-order 0 0`, a `data` before the `fmt ` is not
+/// found); every other chunk skipped.
+fn walk(b: &[u8], clip_data: bool) -> Result<Wave, Bad> {
     let Some(riff) = image_len(b) else { return Err(Bad::NotWave) };
     let limit = riff.min(b.len() as u64);
     let mut off = 12u64;
@@ -244,16 +268,19 @@ pub fn parse(b: &[u8]) -> Result<Wave, Bad> {
         let size = u64::from(le32(b, o + 4));
         let body = off + 8;
         let end = body + size;
-        let wanted = (tag == *b"fmt " && fmt.is_none()) || (tag == *b"data" && data.is_none());
+        let is_fmt = tag == *b"fmt " && fmt.is_none();
+        let is_data = tag == *b"data" && fmt.is_some() && data.is_none();
         if end > limit {
-            if wanted {
+            if is_data && clip_data {
+                data = Some((body, limit - body));
+            } else if is_fmt || is_data {
                 return Err(Bad::Truncated);
             }
             break;
         }
-        if tag == *b"fmt " && fmt.is_none() {
+        if is_fmt {
             fmt = Some((body, size));
-        } else if tag == *b"data" && data.is_none() {
+        } else if is_data {
             data = Some((body, size));
         }
         off = end + (size & 1);
@@ -280,12 +307,16 @@ pub fn parse(b: &[u8]) -> Result<Wave, Bad> {
 
 // ------------------------------------------------------------ the slot
 
-/// The process's one playing sound (D518 item 5).
+/// The process's one playing sound (D518 item 5, amended by D520).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Slot {
     generation: u32,
     playing: bool,
     stopping: bool,
+    /// The playing sound plays on its caller's thread (`SND_SYNC`).
+    synchronous: bool,
+    /// The last sound started came from memory, and no stop came since.
+    after_memory: bool,
 }
 
 /// What a sound that wants the slot does.
@@ -302,7 +333,7 @@ pub enum Admit {
 
 impl Slot {
     pub const fn new() -> Slot {
-        Slot { generation: 0, playing: false, stopping: false }
+        Slot { generation: 0, playing: false, stopping: false, synchronous: false, after_memory: false }
     }
 
     pub fn playing(&self) -> bool {
@@ -314,8 +345,11 @@ impl Slot {
         self.playing && self.generation == generation && self.stopping
     }
 
-    /// Ask for the slot.
-    pub fn admit(&mut self, nostop: bool) -> Admit {
+    /// Ask for the slot for a sound that plays on its caller's thread
+    /// (`synchronous`) or not, from memory (`memory`) or not. A playing sound,
+    /// synchronous on another thread or not, is asked to stop (D520: whether
+    /// Windows stops a synchronous one here is to check).
+    pub fn admit(&mut self, nostop: bool, synchronous: bool, memory: bool) -> Admit {
         if self.playing {
             if nostop {
                 return Admit::Busy;
@@ -326,15 +360,30 @@ impl Slot {
         self.generation = self.generation.wrapping_add(1);
         self.playing = true;
         self.stopping = false;
+        self.synchronous = synchronous;
+        self.after_memory = memory;
         Admit::Claimed(self.generation)
     }
 
-    /// Ask the playing sound to stop; whether one plays (then wait).
+    /// `PlaySound(NULL)`: ask an asynchronous sound to stop; whether one
+    /// plays (then wait). A synchronous sound on another thread plays to its
+    /// end (D520: native run r5 `ps-sync-stopped stopped 1 2063.3`). The
+    /// last sound no longer counts as one from memory.
     pub fn stop(&mut self) -> bool {
-        if self.playing {
+        self.after_memory = false;
+        if self.playing && !self.synchronous {
             self.stopping = true;
+            return true;
         }
-        self.playing
+        false
+    }
+
+    /// The last error of a name not found (D520): `ERROR_PATH_NOT_FOUND`
+    /// when the last sound started came from memory and no `PlaySound(NULL)`
+    /// came since, else `ERROR_FILE_NOT_FOUND` (an inference from every r5
+    /// line; the probe's `ps-r6-missing-after-*` lines test it).
+    pub fn not_found(&self) -> u32 {
+        if self.after_memory { ERROR_PATH_NOT_FOUND } else { ERROR_FILE_NOT_FOUND }
     }
 
     /// The sound of `generation` ended; a stale generation changes nothing.

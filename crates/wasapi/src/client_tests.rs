@@ -608,6 +608,36 @@ fn capture_packets_are_at_most_a_period_and_a_kept_packet_comes_back() {
 }
 
 #[test]
+fn the_first_capture_packet_since_initialize_is_a_discontinuity() {
+    // D519: native run r5 `capture-discontinuity-first 1`.
+    use client::BUFFERFLAGS_DATA_DISCONTINUITY as DISC;
+    let mut c = ready(0);
+    let empty = client::CapturePacket { frames: 0, flags: 0, position: 0, qpc: 0 };
+    assert_eq!(c.capture_read(empty), hr::AUDCLNT_S_BUFFER_EMPTY);
+    assert!(!c.delivered, "an empty answer hands nothing out");
+    let p = client::CapturePacket { frames: 480, flags: 0, position: 0, qpc: 5 };
+    assert_eq!(c.capture_read(p), hr::S_OK);
+    assert_eq!(c.held_flags, DISC, "the first packet");
+    assert_eq!(Client::decode(&c.encode()), c, "the state survives its bytes");
+    c.capture_release(0).unwrap();
+    assert_eq!(c.capture_kept().flags, DISC, "kept with its flag");
+    c.capture_release(480).unwrap();
+    assert_eq!(c.capture_read(client::CapturePacket { position: 480, ..p }), hr::S_OK);
+    assert_eq!(c.held_flags, 0, "the second one has none");
+    c.capture_release(480).unwrap();
+    assert_eq!(c.capture_read(client::CapturePacket { flags: DISC, ..p }), hr::S_OK);
+    assert_eq!(c.held_flags, DISC, "lost data is still flagged");
+    c.capture_release(480).unwrap();
+    // Reset keeps the record (a discontinuity after a Reset is to check).
+    assert_eq!(c.reset(), Ok(ResetAction::Reset));
+    c.reset_done();
+    assert!(c.delivered);
+    // A new Initialize starts again.
+    c.initialized_with(0, 2);
+    assert!(!c.delivered);
+}
+
+#[test]
 fn an_invalidated_capture_client_releases_then_answers_invalidated() {
     let mut c = ready(0);
     c.capture_read(client::CapturePacket { frames: 10, flags: 0, position: 0, qpc: 0 });

@@ -17,6 +17,12 @@
 # task32-wasapi-r4-windows/m9_wasapi_session/): RPC_X_NULL_REF_POINTER for
 # NULL value pointers, an inactive session without a stream, a grouping
 # parameter other than GUID_NULL.
+# Since D519 (Task 32 slice 10, native run r5 46196453484, this program's
+# run passed): GetDisplayName(NULL) and GetIconPath(NULL) are E_POINTER, an
+# event for every SetMasterVolume (an unchanged level too) and a context
+# pointer for a NULL one; one grouping parameter per session, and a session
+# stays inactive after its last stream. The case claims no native-windows
+# profile until a run of this version is filed.
 exe = m9_wasapi_session.exe
 since = M9
 oracle = no

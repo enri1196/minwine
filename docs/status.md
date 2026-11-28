@@ -267,7 +267,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   characteristics are 1 and its device position counts across Reset; an
   empty capture GetBuffer writes NULL data; a session without a stream is
   inactive, its grouping parameter is not GUID_NULL and NULL value pointers
-  answer RPC_X_NULL_REF_POINTER.
+  answer RPC_X_NULL_REF_POINTER. After native run r5 (slice 10, D519):
+  Reset is S_OK on a stream already reset, the clock is one object while it
+  lives, the first capture packet carries DATA_DISCONTINUITY, each session
+  has its own grouping parameter and stays inactive after its last stream,
+  and every session volume call raises an event.
 - winmm's time functions (M9 Task 33 slice 2, D502, D504 to D506): a new
   `winmm.dll` with timeGetTime (1 ms steps from process start, GetTickCount's
   base), timeGetSystemTime, timeGetDevCaps, timeBeginPeriod/timeEndPeriod
@@ -304,9 +308,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   aliases (no scheme is seeded, so no default sound), played through
   winmm's own waveOut on WAVE_MAPPER, one sound at a time per process:
   SND_SYNC on the caller, SND_ASYNC on a thread of its own, SND_LOOP,
-  SND_NOSTOP, SND_NODEFAULT and stops, each as native runs r1 to r4
-  showed; malformed and compressed data refused. The m9_playsound case
-  checks them with two tones in the audio-loopback profile.
+  SND_NOSTOP, SND_NODEFAULT and stops, each as native runs r1 to r5
+  showed (slice 6, D520: the not-found code, stops that leave a
+  synchronous sound or a sound not found, `.wav` added, the RIFF walk);
+  malformed and compressed data refused. The m9_playsound case checks them
+  with two tones in the audio-loopback profile; m9_waveout passed natively
+  in run r5.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

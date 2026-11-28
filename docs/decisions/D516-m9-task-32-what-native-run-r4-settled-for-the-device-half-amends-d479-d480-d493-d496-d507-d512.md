@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D519
 - **Superseded by:** —
 
 **Decision.** The device-half "to check" points of D479, D480, D493, D507

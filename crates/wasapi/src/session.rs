@@ -230,8 +230,6 @@ struct Entry {
     refs: u32,
     controls: u32,
     clients: u32,
-    /// A client has joined since the entry was made (D517).
-    had_client: bool,
     running: u32,
     registrations: u32,
     volume: Volume,
@@ -252,7 +250,6 @@ impl Entry {
         refs: 0,
         controls: 0,
         clients: 0,
-        had_client: false,
         running: 0,
         registrations: 0,
         volume: Volume { master: 1.0, mute: false, channels: 0, levels: [1.0; MAX_CHANNELS] },
@@ -266,18 +263,12 @@ impl Entry {
     /// inactive, not expired (native run r4's `m9_wasapi_session`: a
     /// session opened by GetAudioSessionControl with a new GUID answered
     /// `AudioSessionStateInactive`, and so did the probe's default session
-    /// opened by the session manager, `sess-control-state 0`); it is expired
-    /// once its last stream went.
+    /// opened by the session manager, `sess-control-state 0`). Amended by
+    /// D519: it stays inactive once its last stream went (native run r5
+    /// `sess2-state-after-last-stream 0`, no state event), so GetState never
+    /// answers expired.
     fn state(&self) -> u32 {
-        if self.clients == 0 && self.had_client {
-            STATE_EXPIRED
-        } else if self.clients == 0 {
-            STATE_INACTIVE
-        } else if self.running > 0 {
-            STATE_ACTIVE
-        } else {
-            STATE_INACTIVE
-        }
+        if self.clients > 0 && self.running > 0 { STATE_ACTIVE } else { STATE_INACTIVE }
     }
 
     fn unreferenced(&self) -> bool {
@@ -304,6 +295,9 @@ pub struct Table {
     lost: bool,
     /// The grouping parameter a new session starts with (D517).
     default_grouping: Guid,
+    /// A session was made since the last [`Table::take_made`] (D519: the
+    /// DLL gives the next one a new grouping parameter).
+    made: bool,
 }
 
 impl Default for Table {
@@ -332,16 +326,22 @@ impl Table {
             orphan_count: 0,
             lost: false,
             default_grouping: [0; 16],
+            made: false,
         }
     }
 
-    /// The grouping parameter every session made from now on starts with:
-    /// the DLL gives one GUID per process (D517: native run r4's
-    /// `m9_wasapi_session` read a grouping parameter other than GUID_NULL
-    /// from a session nobody had set one on; whether Windows gives one per
-    /// process or per session is to check).
+    /// The grouping parameter the next session made starts with (D517:
+    /// native run r4's `m9_wasapi_session` read a grouping parameter other
+    /// than GUID_NULL from a session nobody had set one on). The DLL sets a
+    /// new GUID after each session made (D519: native run r5
+    /// `sess2-grouping-two-sessions other`, one per session).
     pub fn set_default_grouping(&mut self, g: &Guid) {
         self.default_grouping = *g;
+    }
+
+    /// Whether a session was made since the last call.
+    pub fn take_made(&mut self) -> bool {
+        core::mem::take(&mut self.made)
     }
 
     fn entry(&self, h: Handle) -> Option<&Entry> {
@@ -378,6 +378,7 @@ impl Table {
             grouping: self.default_grouping,
             ..Entry::FREE
         };
+        self.made = true;
         Ok(Handle(i as u64 | generation << 8))
     }
 
@@ -518,7 +519,6 @@ impl Table {
         let before = self.entry(h).map_or(STATE_EXPIRED, Entry::state);
         if let Some(e) = self.entry_mut(h) {
             e.clients += 1;
-            e.had_client = true;
         }
         self.state_change(h, before);
         Ok(h)
@@ -583,32 +583,31 @@ impl Table {
         self.connected(h).map(|e| e.volume)
     }
 
-    /// `SetMasterVolume(level, ctx)`: `Ok(true)` when it changed (an event
-    /// was queued, D489 item 3).
+    /// `SetMasterVolume(level, ctx)`: `Ok(true)` when the level changed.
+    /// Every success queues an event, also an unchanged level (D519: native
+    /// run r5 `sess2-events-same-level 2`; Windows called twice per call,
+    /// minwine once, a recorded difference).
     pub fn set_master(&mut self, h: Handle, level: f32, ctx: Option<Guid>) -> Result<bool, u32> {
         let e = self.connected(h)?;
         if !good_level(level) {
             return Err(hr::E_INVALIDARG);
         }
-        if e.volume.master == level {
-            return Ok(false);
-        }
+        let changed = e.volume.master != level;
         e.volume.master = level;
         let mute = e.volume.mute;
         self.queue(h, EventKind::SimpleVolume { level, mute }, ctx);
-        Ok(true)
+        Ok(changed)
     }
 
-    /// `SetMute(mute, ctx)`: `Ok(true)` when it changed.
+    /// `SetMute(mute, ctx)`: `Ok(true)` when it changed; an event either way
+    /// (D519, as [`Table::set_master`], by inference).
     pub fn set_mute(&mut self, h: Handle, mute: bool, ctx: Option<Guid>) -> Result<bool, u32> {
         let e = self.connected(h)?;
-        if e.volume.mute == mute {
-            return Ok(false);
-        }
+        let changed = e.volume.mute != mute;
         e.volume.mute = mute;
         let level = e.volume.master;
         self.queue(h, EventKind::SimpleVolume { level, mute }, ctx);
-        Ok(true)
+        Ok(changed)
     }
 
     fn channel_event(&mut self, h: Handle, changed: u32, ctx: Option<Guid>) {

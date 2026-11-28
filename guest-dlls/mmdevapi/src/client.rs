@@ -59,7 +59,9 @@ const STATE: u64 = 144;
 const FOLLOW: u64 = (STATE + client::STATE_SIZE as u64 + 7) & !7;
 const BUFFER_SERVICE: u64 = FOLLOW + 8;
 const DEVICE_BASE: u64 = BUFFER_SERVICE + 8;
-const SIZE: u64 = DEVICE_BASE + 8;
+/// The live IAudioClock (D519), as [`BUFFER_SERVICE`] for the buffer.
+const CLOCK_SERVICE: u64 = DEVICE_BASE + 8;
+const SIZE: u64 = CLOCK_SERVICE + 8;
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
 
@@ -569,7 +571,10 @@ extern "system" fn stop(this: u64) -> u32 {
 extern "system" fn reset(this: u64) -> u32 {
     locked(this, |s| match s.reset() {
         Err(h) => h,
-        Ok(ResetAction::AlreadyReset) => hr::S_FALSE,
+        // S_OK, not the page's S_FALSE (D519: native run r5
+        // `render-reset-fresh 0x0`, `m9_wasapi`'s `Reset again got 0x0`);
+        // nothing to reset in the stream.
+        Ok(ResetAction::AlreadyReset) => hr::S_OK,
         Ok(ResetAction::Reset) => {
             // The device position goes on across a Reset (D517): keep the
             // epoch's frames, read before the RESET zeroes them.
@@ -628,26 +633,33 @@ extern "system" fn get_service(this: u64, iid: u64, out: u64) -> u32 {
                 None => hr::AUDCLNT_E_NOT_INITIALIZED,
             }
         }
-        Ok(svc @ (Service::Render | Service::Capture)) => buffer_service(this, svc, out),
+        Ok(svc @ (Service::Render | Service::Capture | Service::Clock)) => kept_service(this, svc, out),
         Ok(svc) => service::create(svc, this, out),
     }
 }
 
-/// The render or capture client: the one alive, else a new one (D517:
-/// native run r4 `render-getservice-twice same` while the first was held;
-/// the capture client by the same rule, to check). Under the client's lock,
-/// which the service's last Release takes to clear the slot, so a service
-/// on its way out (count 0) is never handed out again.
-fn buffer_service(o: u64, svc: Service, out: u64) -> u32 {
+/// The slot of a service kept while it lives: the buffer's or the clock's.
+fn slot_of(svc: Service) -> u64 {
+    if svc == Service::Clock { CLOCK_SERVICE } else { BUFFER_SERVICE }
+}
+
+/// The render or capture client, or the clock: the one alive, else a new
+/// one (D517: native run r4 `render-getservice-twice same` while the first
+/// was held; D519: run r5 `capture-getservice-twice same`,
+/// `clock-getservice-twice same`). Under the client's lock, which the
+/// service's last Release takes to clear the slot, so a service on its way
+/// out (count 0) is never handed out again.
+fn kept_service(o: u64, svc: Service, out: u64) -> u32 {
+    let slot = o + slot_of(svc);
     k::RtlAcquireSRWLockExclusive(o + LOCK);
-    let live = read_u64(o + BUFFER_SERVICE);
+    let live = read_u64(slot);
     let h = if live != 0 && service::try_add_ref(live) {
         write_u64(out, live);
         hr::S_OK
     } else {
         let h = service::create(svc, o, out);
         if h == hr::S_OK {
-            write_u64(o + BUFFER_SERVICE, read_u64(out));
+            write_u64(slot, read_u64(out));
         }
         h
     };
@@ -655,12 +667,14 @@ fn buffer_service(o: u64, svc: Service, out: u64) -> u32 {
     h
 }
 
-/// The render or capture client `svc` of client `o` is going: forget it
-/// unless a newer one took its place.
-pub fn buffer_service_gone(o: u64, svc: u64) {
+/// The kept service `svc` of client `o` is going: forget it unless a newer
+/// one took its place.
+pub fn kept_service_gone(o: u64, svc: u64) {
     k::RtlAcquireSRWLockExclusive(o + LOCK);
-    if read_u64(o + BUFFER_SERVICE) == svc {
-        write_u64(o + BUFFER_SERVICE, 0);
+    for slot in [BUFFER_SERVICE, CLOCK_SERVICE] {
+        if read_u64(o + slot) == svc {
+            write_u64(o + slot, 0);
+        }
     }
     k::RtlReleaseSRWLockExclusive(o + LOCK);
 }
@@ -1056,7 +1070,12 @@ pub fn capture_get_buffer(o: u64, data: u64, frames: u64, flags: u64, position: 
             Ok(CaptureGet::Read) => match read_packet(o, s) {
                 // An empty packet is AUDCLNT_S_BUFFER_EMPTY; another is
                 // checked out.
-                Ok(p) => (p, s.capture_read(p)),
+                // The flags as kept: the first packet's discontinuity
+                // (D519).
+                Ok(p) => {
+                    let h = s.capture_read(p);
+                    (CapturePacket { flags: s.held_flags, ..p }, h)
+                }
                 Err(h) => return h,
             },
         };

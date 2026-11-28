@@ -28,6 +28,20 @@
 // failed check, then "m9 playsound: pass|fail"; the exit code is the
 // failures (at most 255). Times are compared, never printed.
 //
+// D520 (native run r5 46196453484, the first native run of this program,
+// exit 6): the values r5 observed where minwine now agrees are checks;
+// a name not found leaves ERROR_PATH_NOT_FOUND (3) when the last sound the
+// process started came from memory and no PlaySound(NULL) came since,
+// ERROR_FILE_NOT_FOUND (2) otherwise; a sound not found leaves the playing
+// one alone; PlaySound(NULL) leaves a synchronous sound on another thread
+// to play to its end; `.wav` is added to a file name without an
+// extension; SND_ALIAS with SND_FILENAME finds the file; a name of 300
+// characters fails with the last error untouched; the bare PlaySound export
+// is not PlaySoundA's address; in memory a data chunk before the fmt chunk
+// is not found and one running past the RIFF size plays what is inside.
+// The [minwine] lines left are the recorded differences: no default sound
+// or scheme, and 999 Hz, which the audio service cannot carry.
+//
 // Native mode (D496 item 2, as m9_waveout's, D515 item 4): without
 // minwine's combase export `minwine_com_set_pump` the program prints
 // "observe native yes", prints every failed check as "differs <family>
@@ -284,10 +298,11 @@ static void family_stop(void) {
     WANT("purge", PlaySoundW(0, 0, SND_PURGE), 1, 0);
     WANT("snd-null", sndPlaySoundW(0, 0), 1, 0);
     WANT("null-a", PlaySoundA(0, 0, 0), 1, 0);
-    // [minwine] A success leaves the last error as it was.
+    // A success leaves the last error as it was (r5 `null-keeps-last-error
+    // 1234`).
     SetLastError(1234);
     PlaySoundW(0, 0, 0);
-    mw("null-keeps-last-error", GetLastError(), 1234);
+    EQ("null-keeps-last-error", GetLastError(), 1234);
     end();
 }
 
@@ -351,8 +366,9 @@ static void family_loop(void) {
     YES("stop-loop returned soon", ms_ < 600);
     WANT("nostop-after-stop", PlaySoundW((LPCWSTR)short_, 0, SND_MEMORY | SND_SYNC | SND_NOSTOP | SND_NODEFAULT), 1,
          0);
-    // [minwine] SND_LOOP without SND_ASYNC plays once, synchronously (D518
-    // item 4, to check); a helper thread, stopped after 1.5 s if needed.
+    // SND_LOOP without SND_ASYNC plays once, synchronously (r5
+    // `ps-loop-sync by-itself 1`, this program's `loop-sync-*` 1); a helper
+    // thread, stopped after 1.5 s if needed.
     HANDLE t = CreateThread(0, 0, loop_sync_thread, 0, 0, 0);
     int by_itself = WaitForSingleObject(t, 1500) == WAIT_OBJECT_0;
     if (!by_itself) {
@@ -360,9 +376,9 @@ static void family_loop(void) {
         WaitForSingleObject(t, 5000);
     }
     CloseHandle(t);
-    mw("loop-sync-returned-by-itself", by_itself, 1);
-    mw("loop-sync-result", th_r_, 1);
-    mw("loop-sync-one-pass", th_ms_ >= 150 && th_ms_ < 1000, 1);
+    EQ("loop-sync-returned-by-itself", by_itself, 1);
+    EQ("loop-sync-result", th_r_, 1);
+    EQ("loop-sync-one-pass", th_ms_ >= 150 && th_ms_ < 1000, 1);
     end();
 }
 
@@ -387,13 +403,16 @@ static void family_file(void) {
     // [minwine] Without a sound scheme there is no default sound (r4
     // `ps-file-missing-default 1 0` played Windows' default).
     MW("missing-default", PlaySoundW(L"minwine-no-such-file.wav", 0, SND_FILENAME | SND_SYNC), 0, 2);
-    // [minwine] No extension is added (D518 item 2, to check).
-    MW("no-extension-added", PlaySoundW(path_x_, 0, SND_FILENAME | SND_SYNC | SND_NODEFAULT), 0, 2);
-    // [minwine] SND_ALIAS with SND_FILENAME is the alias only (to check).
-    MW("alias-and-existing-file", PlaySoundW(path_s_, 0, SND_ALIAS | SND_FILENAME | SND_SYNC | SND_NODEFAULT), 0, 2);
-    // [minwine] A file cut inside its data chunk is refused (to check).
+    // `.wav` is added to a name without an extension (D520: r5
+    // `ps-file-noext 1 0`).
+    WANT("no-extension-added", PlaySoundW(path_x_, 0, SND_FILENAME | SND_SYNC | SND_NODEFAULT), 1, 0);
+    YES("no-extension-added played", ms_ >= 150);
+    // SND_ALIAS with SND_FILENAME finds the file (D520: r5
+    // `ps-alias-and-file-existing 1 0`).
+    WANT("alias-and-existing-file", PlaySoundW(path_s_, 0, SND_ALIAS | SND_FILENAME | SND_SYNC | SND_NODEFAULT), 1, 0);
+    // A file cut inside its data chunk is refused (r5 `ps-file-cut 0 0`).
     YES("cut file written", write_file(path_t_, short_, 44 + 100));
-    MW("cut", PlaySoundW(path_t_, 0, SND_FILENAME | SND_SYNC | SND_NODEFAULT), 0, 0);
+    WANT("cut", PlaySoundW(path_t_, 0, SND_FILENAME | SND_SYNC | SND_NODEFAULT), 0, 0);
     DeleteFileW(path_t_);
     end();
 }
@@ -407,8 +426,8 @@ static void family_resource(void) {
     WANT("sync", PlaySoundW(L"TONE", self, SND_RESOURCE | SND_SYNC | SND_NODEFAULT), 1, 0);
     YES("sync played", ms_ >= 250);
     WANT("a", PlaySoundA("TONE", self, SND_RESOURCE | SND_SYNC | SND_NODEFAULT), 1, 0);
-    // [minwine] A NULL module is the executable.
-    MW("null-module", PlaySoundW(L"TONE", 0, SND_RESOURCE | SND_SYNC | SND_NODEFAULT), 1, 0);
+    // A NULL module is the executable (r5 `null-module 1`).
+    WANT("null-module", PlaySoundW(L"TONE", 0, SND_RESOURCE | SND_SYNC | SND_NODEFAULT), 1, 0);
     // FindResource's error (r1 to r4 `ps-resource-missing 0 1812`, a
     // program without resources; this one has some).
     CALL(PlaySoundW(L"NOSUCH", self, SND_RESOURCE | SND_SYNC | SND_NODEFAULT));
@@ -473,49 +492,51 @@ static void family_riff(void) {
         junk[i] = 'J';
     // r1 to r4 `ps-mem-junk 0 0`.
     WANT("junk", PlaySoundW((LPCWSTR)junk, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT), 0, 0);
-    // [minwine] The rest (D518 item 6): each to check natively.
-    MW("junk-async", PlaySoundW((LPCWSTR)junk, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT), 0, 0);
+    // The rest (D518 item 6) as r5 answered them (D520).
+    WANT("junk-async", PlaySoundW((LPCWSTR)junk, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT), 0, 0);
     nc_ = 0;
     fmt_chunk(WAVE_FORMAT_PCM, 2, R44, 16, 0);
     chunk("data", 0, 400);
-    MW("plain", mem(), 1, 0);
+    WANT("plain", mem(), 1, 0);
     tag4(img_ + 8, "AVI ");
-    MW("avi", PlaySoundW((LPCWSTR)img_, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT), 0, 0);
-    // Chunks in any order, a LIST and an odd chunk with its pad byte.
+    WANT("avi", PlaySoundW((LPCWSTR)img_, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT), 0, 0);
+    // A data chunk before the fmt chunk is not found (r5
+    // `ps-mem-list-order 0 0`, this image).
     nc_ = 0;
     chunk("LIST", "INFOISFT\x05\0\0\0abcd\0\0", 18);
     chunk("data", 0, 400);
     chunk("junk", "abc", 3);
     fmt_chunk(WAVE_FORMAT_PCM, 2, R44, 16, 0);
-    MW("list-and-order", mem(), 1, 0);
+    WANT("list-and-order", mem(), 0, 0);
     nc_ = 0;
     chunk("data", 0, 400);
-    MW("no-fmt", mem(), 0, 0);
+    WANT("no-fmt", mem(), 0, 0);
     nc_ = 0;
     fmt_chunk(WAVE_FORMAT_PCM, 2, R44, 16, 0);
-    MW("no-data", mem(), 0, 0);
+    WANT("no-data", mem(), 0, 0);
     nc_ = 0;
     fmt_chunk(WAVE_FORMAT_PCM, 2, R44, 16, -2);
     chunk("data", 0, 400);
-    MW("short-fmt", mem(), 0, 0);
+    WANT("short-fmt", mem(), 0, 0);
     nc_ = 0;
     fmt_chunk(WAVE_FORMAT_PCM, 1, 8000, 12, 0);
     chunk("data", 0, 400);
-    MW("bits-12", mem(), 0, 0);
-    // The data chunk's size runs past the RIFF size.
+    WANT("bits-12", mem(), 0, 0);
+    // The data chunk's size runs past the RIFF size: in memory the bytes
+    // inside play (r5 `ps-mem-data-past-riff 1 0`).
     nc_ = 0;
     fmt_chunk(WAVE_FORMAT_PCM, 2, R44, 16, 0);
     chunk("data", 0, 400);
     put32(chunks_ + 24 + 4, 401);
-    MW("data-past-riff", mem(), 0, 0);
+    WANT("data-past-riff", mem(), 1, 0);
     nc_ = 0;
     fmt_chunk(WAVE_FORMAT_PCM, 2, R44, 16, 0);
     chunk("data", 0, 0);
-    MW("empty-data", mem(), 1, 0);
+    WANT("empty-data", mem(), 1, 0);
     nc_ = 0;
     fmt_chunk(WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 32, 0);
     chunk("data", 0, 800);
-    MW("float", mem(), 1, 0);
+    WANT("float", mem(), 1, 0);
     nc_ = 0;
     {
         unsigned char f[40];
@@ -536,9 +557,10 @@ static void family_riff(void) {
         chunk("fmt ", f, 40);
         chunk("data", 0, 400);
     }
-    MW("extensible", mem(), 1, 0);
-    // Compressed: Windows plays it through ACM; minwine refuses it with a
-    // logged restriction (D501, D518).
+    WANT("extensible", mem(), 1, 0);
+    // Compressed: Windows refused this image too (r5 `ps-mem-adpcm 0 0`);
+    // minwine refuses every compressed tag with a logged restriction (D501,
+    // D518).
     nc_ = 0;
     {
         unsigned char f[20];
@@ -555,8 +577,9 @@ static void family_riff(void) {
         chunk("fmt ", f, 20);
         chunk("data", 0, 256);
     }
-    MW("adpcm", mem(), 0, 0);
-    // A rate the audio service cannot carry (D468): logged.
+    WANT("adpcm", mem(), 0, 0);
+    // [minwine] A rate the audio service cannot carry (D468): logged;
+    // Windows plays it (r5 `ps-mem-rate-999 1 0`).
     nc_ = 0;
     fmt_chunk(WAVE_FORMAT_PCM, 1, 999, 16, 0);
     chunk("data", 0, 200);
@@ -586,30 +609,31 @@ static int set_alias(const WCHAR *key, DWORD type, const WCHAR *value) {
 
 static void family_alias(void) {
     begin("alias");
-    // r1 to r4 `ps-alias-missing-nodefault 0 2`, `ps-noflag-missing-nodefault
-    // 0 2`, `ps-alias-and-file 0 2`, `ps-snd-missing-nodefault 0 2`,
-    // `ps-snd-bad-flag 0 1814`.
-    WANT("missing-nodefault", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 0, 2);
-    WANT("noflag-missing-nodefault", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_SYNC | SND_NODEFAULT), 0, 2);
+    // Not found after the riff family's sounds from memory: 3 (D520: this
+    // program's r5 lines; r1 to r5's `ps-*-missing-nodefault 0 2` came
+    // after other sounds). `ps-snd-bad-flag 0 1814`.
+    WANT("missing-nodefault", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 0, 3);
+    WANT("noflag-missing-nodefault", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_SYNC | SND_NODEFAULT), 0, 3);
     WANT("alias-and-file", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_FILENAME | SND_SYNC | SND_NODEFAULT),
-         0, 2);
-    WANT("snd-missing-nodefault", sndPlaySoundW(L"MinwineNoSuchAlias", SND_NODEFAULT), 0, 2);
+         0, 3);
+    WANT("snd-missing-nodefault", sndPlaySoundW(L"MinwineNoSuchAlias", SND_NODEFAULT), 0, 3);
     WANT("snd-bad-flag", sndPlaySoundW(L"MinwineNoSuchAlias", SND_NODEFAULT | SND_ALIAS_ID), 0, 1814);
     // [minwine] minwine seeds no sound scheme (D518 item 3): Windows plays
     // its sounds here (r4 `ps-alias-missing-default 1 0`, `ps-alias-asterisk
     // 1 0`, `ps-alias-id-asterisk 1 0`).
-    MW("missing-default", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC), 0, 2);
-    MW("asterisk", PlaySoundW(L"SystemAsterisk", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 0, 2);
+    // Not found, so 3 still under minwine (D520).
+    MW("missing-default", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC), 0, 3);
+    MW("asterisk", PlaySoundW(L"SystemAsterisk", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 0, 3);
     MW("asterisk-id",
-       PlaySoundW((LPCWSTR)(ULONG_PTR)SND_ALIAS_SYSTEMASTERISK, 0, SND_ALIAS_ID | SND_SYNC | SND_NODEFAULT), 0, 2);
-    MW("unknown-id", PlaySoundW((LPCWSTR)(ULONG_PTR)0x1234, 0, SND_ALIAS_ID | SND_SYNC | SND_NODEFAULT), 0, 1814);
+       PlaySoundW((LPCWSTR)(ULONG_PTR)SND_ALIAS_SYSTEMASTERISK, 0, SND_ALIAS_ID | SND_SYNC | SND_NODEFAULT), 0, 3);
+    WANT("unknown-id", PlaySoundW((LPCWSTR)(ULONG_PTR)0x1234, 0, SND_ALIAS_ID | SND_SYNC | SND_NODEFAULT), 0, 1814);
     // Aliases the program writes (D518 item 2), each naming the silent file.
     YES("file written", write_file(path_s_, short_, sizeof short_));
     YES("alias written", set_alias(K_DEF, REG_SZ, path_s_));
-    MW("own-alias", PlaySoundW(L"MinwineFixtureAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 1, 0);
-    mw("own-alias-played", ms_ >= 150, 1);
-    MW("own-alias-noflag", PlaySoundW(L"MinwineFixtureAlias", 0, SND_SYNC | SND_NODEFAULT), 1, 0);
-    MW("own-alias-a", PlaySoundA("MinwineFixtureAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 1, 0);
+    WANT("own-alias", PlaySoundW(L"MinwineFixtureAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 1, 0);
+    YES("own-alias-played", ms_ >= 150);
+    WANT("own-alias-noflag", PlaySoundW(L"MinwineFixtureAlias", 0, SND_SYNC | SND_NODEFAULT), 1, 0);
+    WANT("own-alias-a", PlaySoundA("MinwineFixtureAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 1, 0);
     // REG_EXPAND_SZ with a variable of the program's.
     WCHAR dir[MAX_PATH];
     int n = 0;
@@ -620,15 +644,16 @@ static void family_alias(void) {
     dir[n] = 0;
     SetEnvironmentVariableW(L"MINWINE_PS_DIR", dir);
     YES("expand alias written", set_alias(K_EXP, REG_EXPAND_SZ, L"%MINWINE_PS_DIR%\\m9_playsound_s.wav"));
-    MW("expand-alias", PlaySoundW(L"MinwineFixtureExpand", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 1, 0);
-    // SND_APPLICATION: the executable's name without its extension (to check).
+    WANT("expand-alias", PlaySoundW(L"MinwineFixtureExpand", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 1, 0);
+    // SND_APPLICATION: the executable's name without its extension (r5
+    // `ps-app-alias 1 0`); after an alias's sound, not found is 2 (D520).
     WCHAR app[300];
     wcat(app, K_APP, L"\\MinwineFixtureAppAlias");
     YES("application alias written", set_alias(app, REG_SZ, path_s_));
-    MW("application-alias",
-       PlaySoundW(L"MinwineFixtureAppAlias", 0, SND_ALIAS | SND_APPLICATION | SND_SYNC | SND_NODEFAULT), 1, 0);
-    MW("application-alias-without-flag", PlaySoundW(L"MinwineFixtureAppAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT),
-       0, 2);
+    WANT("application-alias",
+         PlaySoundW(L"MinwineFixtureAppAlias", 0, SND_ALIAS | SND_APPLICATION | SND_SYNC | SND_NODEFAULT), 1, 0);
+    WANT("application-alias-without-flag",
+         PlaySoundW(L"MinwineFixtureAppAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 0, 2);
     RegDeleteTreeW(HKEY_CURRENT_USER, K_DEF);
     RegDeleteTreeW(HKEY_CURRENT_USER, K_EXP);
     RegDeleteTreeW(HKEY_CURRENT_USER, K_APP);
@@ -663,20 +688,26 @@ static void family_flags(void) {
     begin("flags");
     // SND_NOWAIT: "The function ignores this flag."
     WANT("nowait", PlaySoundW((LPCWSTR)probe_, 0, SND_MEMORY | SND_SYNC | SND_NOWAIT | SND_NODEFAULT), 1, 0);
-    // [minwine] D518 item 4.
-    MW("sentry", PlaySoundW((LPCWSTR)probe_, 0, SND_MEMORY | SND_SYNC | SND_SENTRY | SND_NODEFAULT), 1, 0);
-    MW("system", PlaySoundW((LPCWSTR)probe_, 0, SND_MEMORY | SND_SYNC | SND_SYSTEM | SND_NODEFAULT), 1, 0);
-    MW("ring", PlaySoundW((LPCWSTR)probe_, 0, SND_MEMORY | SND_SYNC | SND_RING | SND_NODEFAULT), 1, 0);
-    MW("purge-name", PlaySoundW((LPCWSTR)probe_, 0, SND_MEMORY | SND_SYNC | SND_PURGE | SND_NODEFAULT), 1, 0);
-    mw("purge-name-played", ms_ >= 80, 1);
-    MW("purge-missing-nodefault", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_PURGE | SND_NODEFAULT), 0, 2);
+    // D518 item 4, as r5 answered (`ps-sentry`, `-system`, `-ring`,
+    // `-purge-mem 1 0`).
+    WANT("sentry", PlaySoundW((LPCWSTR)probe_, 0, SND_MEMORY | SND_SYNC | SND_SENTRY | SND_NODEFAULT), 1, 0);
+    WANT("system", PlaySoundW((LPCWSTR)probe_, 0, SND_MEMORY | SND_SYNC | SND_SYSTEM | SND_NODEFAULT), 1, 0);
+    WANT("ring", PlaySoundW((LPCWSTR)probe_, 0, SND_MEMORY | SND_SYNC | SND_RING | SND_NODEFAULT), 1, 0);
+    WANT("purge-name", PlaySoundW((LPCWSTR)probe_, 0, SND_MEMORY | SND_SYNC | SND_PURGE | SND_NODEFAULT), 1, 0);
+    YES("purge-name-played", ms_ >= 80);
+    // After a sound from memory: 3 (D520, r5).
+    WANT("purge-missing-nodefault", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_PURGE | SND_NODEFAULT), 0, 3);
+    // The bare export is not PlaySoundA's address (D520: r5
+    // `ps-export-bare-is-a no`).
     HMODULE w = GetModuleHandleW(L"winmm.dll");
-    mw("bare-export-is-a", GetProcAddress(w, "PlaySound") == GetProcAddress(w, "PlaySoundA"), 1);
-    // A long name: 300 characters (the documented maximum is 256).
+    EQ("bare-export-is-a", GetProcAddress(w, "PlaySound") == GetProcAddress(w, "PlaySoundA"), 0);
+    YES("bare-export", GetProcAddress(w, "PlaySound") != 0);
+    // A long name: 300 characters (the documented maximum is 256): FALSE
+    // with the last error untouched (D520: r5 `ps-long-name-nodefault 0 0`).
     static WCHAR longname[301];
     for (int i = 0; i < 300; i++)
         longname[i] = L'a';
-    MW("long-name-nodefault", PlaySoundW(longname, 0, SND_SYNC | SND_NODEFAULT), 0, 2);
+    WANT("long-name-nodefault", PlaySoundW(longname, 0, SND_SYNC | SND_NODEFAULT), 0, 0);
     end();
 }
 
@@ -692,22 +723,26 @@ static DWORD WINAPI sync_long_thread(LPVOID p) {
 
 static void family_threads(void) {
     begin("threads");
-    // A synchronous sound on another thread stops at PlaySound(NULL).
+    // A synchronous sound on another thread plays to its end after
+    // PlaySound(NULL), which returns at once (D520: r5 `ps-sync-stopped
+    // stopped 1 2063.3`; this program's r5 `it stopped early got 0`).
     th_r_ = -1;
     HANDLE t = CreateThread(0, 0, sync_long_thread, 0, 0, 0);
     Sleep(400);
     WANT("stop-other-thread", PlaySoundW(0, 0, 0), 1, 0);
+    YES("stop-other-thread returned at once", ms_ < 600);
     YES("the other thread returned", WaitForSingleObject(t, 3000) == WAIT_OBJECT_0);
     CloseHandle(t);
-    YES("it stopped early", th_ms_ < 1700);
-    mw("sync-stopped-result", th_r_, 1);
-    // [minwine] A call whose sound is not found still stops the playing one
-    // first (D518 item 4, to check).
+    YES("it played to its end", th_ms_ >= 1700);
+    EQ("sync-stopped-result", th_r_, 1);
+    // A call whose sound is not found leaves the playing one alone (D520:
+    // r5 `ps-missing-stops-async-nostop 0 0`, this program's r5
+    // `nostop-after-missing 0 0`); 3 after a sound from memory.
     WANT("long", PlaySoundW((LPCWSTR)long_, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT), 1, 0);
     Sleep(100);
-    WANT("missing", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 0, 2);
-    MW("nostop-after-missing",
-       PlaySoundW((LPCWSTR)short_, 0, SND_MEMORY | SND_ASYNC | SND_NOSTOP | SND_NODEFAULT), 1, 0);
+    WANT("missing", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT), 0, 3);
+    WANT("nostop-after-missing",
+         PlaySoundW((LPCWSTR)short_, 0, SND_MEMORY | SND_ASYNC | SND_NOSTOP | SND_NODEFAULT), 0, 0);
     PlaySoundW(0, 0, 0);
     end();
 }

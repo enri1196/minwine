@@ -126,8 +126,8 @@ extern "system" fn release(this: u64) -> u32 {
     let n = ptr::fetch_add_u32(o + REFS, u32::MAX).wrapping_sub(1);
     if n == 0 {
         let c = read_u64(o + CLIENT);
-        if matches!(read_u32(o + KIND), RENDER | CAPTURE) {
-            client::buffer_service_gone(c, o);
+        if matches!(read_u32(o + KIND), RENDER | CAPTURE | CLOCK) {
+            client::kept_service_gone(c, o);
         }
         base::free(o);
         base::object_freed();

@@ -29,6 +29,12 @@
 // events' counts and NULL context, which r4 does not settle, are observed
 // natively ("observe ...") instead of checked.
 //
+// D519 (native run r5 46196453484): GetDisplayName(NULL) and
+// GetIconPath(NULL) are E_POINTER; every SetMasterVolume gets an event, an
+// unchanged level too (Windows calls twice per call, minwine once: the counts
+// are still observed natively); a NULL event context reaches the callback as
+// a pointer (minwine's points to GUID_NULL; Windows' value is observed).
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=vbcable since D511, audio=scream before): without minwine's combase
 // export `minwine_com_set_pump` the program prints "observe native yes", uses
@@ -442,6 +448,8 @@ static void family_objects(void) {
     is(f, "SetAllVolumes(NULL) (D517)", (unsigned)M(cv_, SetAllVolumes, 2, 0, 0), RPC_NULL_);
     is(f, "SetDisplayName(NULL) (D517)", (unsigned)M(sc, SetDisplayName, 0, 0), RPC_NULL_);
     is(f, "GetState(NULL) (D517)", (unsigned)M(sc, GetState, 0), RPC_NULL_);
+    is(f, "GetDisplayName(NULL) (D519)", (unsigned)M(sc, GetDisplayName, 0), E_POINTER);
+    is(f, "GetIconPath(NULL) (D519)", (unsigned)M(sc, GetIconPath, 0), E_POINTER);
     is(f, "Register NULL", (unsigned)M(sc, RegisterAudioSessionNotification, 0), E_POINTER);
     is(f, "Unregister NULL", (unsigned)M(sc, UnregisterAudioSessionNotification, 0), E_POINTER);
     // IAudioSessionControl2 (D489 item 6).
@@ -660,20 +668,28 @@ static void family_events(void) {
     yes(f, "its context's value", e.has_ctx && geq(&e.ctx, &g_ctx_a, sizeof e.ctx));
     s0 = e.simple;
     is(f, "the same level again", (unsigned)M(sv, SetMasterVolume, 0.5f, &g_ctx_a), S_OK);
+    // D519: an event for an unchanged level too (r5 `sess2-events-same-level
+    // 2`).
+    yes(f, "an event for the same level (D519)", wait_for(&e, &e.simple, s0));
     Sleep(300);
     if (native_) {
-        // r4: three more after three (D517: not settled).
+        // r4: three more after three; r5: two more after two (D519: minwine
+        // calls once).
         observe_hex("events-simple-before-same-level", (unsigned)s0);
         observe_hex("events-simple-after-same-level", (unsigned)e.simple);
     } else {
-        is(f, "no event when nothing changed", (unsigned)e.simple, (unsigned)s0);
+        is(f, "one event per call (D519)", (unsigned)e.simple, (unsigned)s0 + 1);
     }
+    s0 = e.simple;
     is(f, "SetMasterVolume(1.0, NULL)", (unsigned)M(sv, SetMasterVolume, 1.0f, 0), S_OK);
     yes(f, "OnSimpleVolumeChanged again", wait_for(&e, &e.simple, s0));
+    Sleep(300);
+    yes(f, "a context pointer for a NULL one (D519)", e.has_ctx);
+    static const GUID zero_ctx;
     if (native_)
-        observe_hex("events-null-context-given", (unsigned)e.has_ctx);
+        observe_hex("events-null-context-value-null", (unsigned)geq(&e.ctx, &zero_ctx, sizeof e.ctx));
     else
-        yes(f, "a NULL context stays NULL", !e.has_ctx);
+        yes(f, "GUID_NULL for a NULL context (D519)", geq(&e.ctx, &zero_ctx, sizeof e.ctx));
     LONG c0 = e.channel;
     is(f, "SetChannelVolume(1, 0.5, ctx)", (unsigned)M(cv, SetChannelVolume, 1, 0.5f, &g_ctx_b), S_OK);
     yes(f, "OnChannelVolumeChanged within 2 s", wait_for(&e, &e.channel, c0));

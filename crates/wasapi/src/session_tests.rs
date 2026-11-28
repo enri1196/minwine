@@ -90,21 +90,25 @@ fn state_follows_clients_and_running_streams() {
     assert_eq!(t.state(h), Ok(session::STATE_INACTIVE));
     let _ = t.leave(h, 0xB, false);
     let _ = t.leave(h, 0xA, false);
-    assert_eq!(t.state(h), Ok(session::STATE_EXPIRED), "the last stream released");
+    // D519: inactive, not expired, and no event (native run r5
+    // `sess2-state-after-last-stream 0`, `-events-at-release 0`).
+    assert_eq!(t.state(h), Ok(session::STATE_INACTIVE), "the last stream released");
     let states: Vec<u32> = drain(&mut t)
         .into_iter()
         .filter_map(|(k, _, _)| if let EventKind::State(s) = k { Some(s) } else { None })
         .collect();
-    assert_eq!(
-        states,
-        [session::STATE_ACTIVE, session::STATE_INACTIVE, session::STATE_EXPIRED],
-        "one event per change"
-    );
-    // A client that is released while running leaves as stopped.
+    assert_eq!(states, [session::STATE_ACTIVE, session::STATE_INACTIVE], "one event per change");
+    // A client that is released while running leaves as stopped: inactive,
+    // with its event.
     t.join(&key([0; 16]), 2, 0xC).unwrap();
     t.set_running(h, true);
     let _ = t.leave(h, 0xC, true);
-    assert_eq!(t.state(h), Ok(session::STATE_EXPIRED));
+    assert_eq!(t.state(h), Ok(session::STATE_INACTIVE));
+    let states: Vec<u32> = drain(&mut t)
+        .into_iter()
+        .filter_map(|(k, _, _)| if let EventKind::State(s) = k { Some(s) } else { None })
+        .collect();
+    assert_eq!(states, [session::STATE_ACTIVE, session::STATE_INACTIVE]);
 }
 
 #[test]
@@ -122,7 +126,7 @@ fn members_are_the_sessions_clients() {
 }
 
 #[test]
-fn simple_volume_checks_levels_and_signals_only_changes() {
+fn simple_volume_checks_levels_and_signals_every_call() {
     let mut t = Table::new();
     let h = t.open(&key([0; 16]), 2, Ref::Control).unwrap();
     assert_eq!(t.get_volume(h), Ok(Volume::new(2)), "1.0, unmuted, channels 1.0");
@@ -130,7 +134,7 @@ fn simple_volume_checks_levels_and_signals_only_changes() {
         assert_eq!(t.set_master(h, bad, None), Err(hr::E_INVALIDARG), "{bad}");
     }
     assert_eq!(t.set_master(h, 0.5, Some(CTX)), Ok(true));
-    assert_eq!(t.set_master(h, 0.5, Some(CTX)), Ok(false), "no change, no event");
+    assert_eq!(t.set_master(h, 0.5, Some(CTX)), Ok(false), "no change, an event all the same (D519)");
     assert_eq!(t.set_mute(h, true, None), Ok(true));
     assert_eq!(t.set_mute(h, true, None), Ok(false));
     assert_eq!(t.set_master(h, 0.0, None), Ok(true));
@@ -140,6 +144,8 @@ fn simple_volume_checks_levels_and_signals_only_changes() {
         ev,
         [
             (EventKind::SimpleVolume { level: 0.5, mute: false }, Some(CTX), true),
+            (EventKind::SimpleVolume { level: 0.5, mute: false }, Some(CTX), true),
+            (EventKind::SimpleVolume { level: 0.5, mute: true }, None, true),
             (EventKind::SimpleVolume { level: 0.5, mute: true }, None, true),
             (EventKind::SimpleVolume { level: 0.0, mute: true }, None, true),
             (EventKind::SimpleVolume { level: 1.0, mute: true }, None, true),
@@ -353,12 +359,20 @@ fn identifiers_have_minwines_shape() {
 #[test]
 fn a_new_session_starts_with_the_default_grouping_and_inactive() {
     // D517: r4's `m9_wasapi_session` read a grouping parameter other than
-    // GUID_NULL, and a session without a stream answered inactive.
+    // GUID_NULL, and a session without a stream answered inactive. D519:
+    // each session made is reported, so the DLL gives the next one a new
+    // grouping parameter (r5 `sess2-grouping-two-sessions other`).
     let mut t = Table::new();
+    assert!(!t.take_made());
     let a = t.open(&key([1; 16]), 2, Ref::Control).unwrap();
+    assert!(t.take_made(), "a session was made");
+    assert!(!t.take_made(), "reported once");
     assert_eq!(t.grouping(a), Ok([0; 16]), "no default given yet");
     t.set_default_grouping(&[7; 16]);
     let b = t.open(&key([2; 16]), 2, Ref::Control).unwrap();
+    assert!(t.take_made());
+    t.open(&key([2; 16]), 2, Ref::Control).unwrap();
+    assert!(!t.take_made(), "an existing session is no new one");
     assert_eq!(t.grouping(b), Ok([7; 16]));
     assert_eq!(t.grouping(a), Ok([0; 16]), "an existing session keeps its own");
     assert_eq!(t.set_grouping(b, &[7; 16], None), Ok(false), "unchanged: no event");
@@ -366,5 +380,5 @@ fn a_new_session_starts_with_the_default_grouping_and_inactive() {
     let h = t.join(&key([2; 16]), 2, 0xA).unwrap();
     assert_eq!(t.state(h), Ok(session::STATE_INACTIVE));
     let _ = t.leave(h, 0xA, false);
-    assert_eq!(t.state(h), Ok(session::STATE_EXPIRED), "once its last stream went");
+    assert_eq!(t.state(h), Ok(session::STATE_INACTIVE), "also once its last stream went (D519)");
 }

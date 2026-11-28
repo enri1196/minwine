@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D488, D489, D490, D494, D517
+- **Amended by:** D488, D489, D490, D494, D517, D519
 - **Superseded by:** —
 
 **Decision.** `IAudioClient::GetService` gives IAudioRenderClient (D485),

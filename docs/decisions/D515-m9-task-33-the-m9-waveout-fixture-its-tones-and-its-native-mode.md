@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D520
 - **Superseded by:** —
 
 **Decision.** waveOut with devices (D513, D514) is checked by a

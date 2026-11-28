@@ -19,6 +19,12 @@
 # alone, a negative duration, a second SetEventHandle, GetBuffer(0), the one
 # render client, IAudioClockAdjustment, IAgileObject, the clock's
 # characteristics and GetDevicePosition before Start.
+# Since D519 (Task 32 slice 10, native run r5 46196453484:
+# docs/m9-evidence/task32-wasapi-r5-windows/m9_wasapi/, exit 6): Reset is
+# S_OK on a fresh stream and again; natively the loopback flag is observed
+# last (r5's other four differs lines came from a client of the device a
+# loopback stream had touched). No native run of this version is filed, so
+# the case claims no native-windows profile.
 exe = m9_wasapi.exe
 since = M9
 oracle = no

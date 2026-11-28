@@ -22,7 +22,7 @@ static TABLE: AtomicU64 = AtomicU64::new(0);
 /// SRW locks (SRWLOCK_INIT is 0).
 static TABLE_LOCK: AtomicU64 = AtomicU64::new(0);
 static REG_LOCK: AtomicU64 = AtomicU64::new(0);
-/// The process's default grouping parameter is in the table (D517).
+/// The next session's grouping parameter is in the table (D517, D519).
 static GROUPING_SET: AtomicBool = AtomicBool::new(false);
 /// The registrations: session handle, client (0: free).
 static REGS: [AtomicU64; 2 * MAX_REGISTRATIONS] = [const { AtomicU64::new(0) }; 2 * MAX_REGISTRATIONS];
@@ -50,16 +50,18 @@ pub fn with<T>(f: impl FnOnce(&mut Table) -> T) -> T {
     k::RtlAcquireSRWLockExclusive(addr(&TABLE_LOCK));
     let t = ptr::obj::<Table>(TABLE.load(Ordering::Acquire));
     if !GROUPING_SET.load(Ordering::Relaxed) {
-        // One fresh GUID per process, made at the first use rather than at
+        // The first session's GUID, made at the first use rather than at
         // attach (D517: Windows' default grouping parameter is not
         // GUID_NULL).
-        let mut g: guid::Guid = [0; 16];
-        if k::CoCreateGuid(ptr::addr_of(&mut g)) == hr::S_OK {
-            t.set_default_grouping(&g);
-        }
+        next_grouping(t);
         GROUPING_SET.store(true, Ordering::Relaxed);
     }
     let r = f(t);
+    if t.take_made() {
+        // One grouping parameter per session (D519: native run r5
+        // `sess2-grouping-two-sessions other`): a new one for the next.
+        next_grouping(t);
+    }
     let lost = t.take_lost();
     let (orphans, n) = t.take_orphans();
     let mut dropped = [0u64; ws::MAX_EVENTS];
@@ -84,6 +86,15 @@ pub fn with<T>(f: impl FnOnce(&mut Table) -> T) -> T {
         notify::wake();
     }
     r
+}
+
+/// A fresh GUID for the next session's grouping parameter (kept as it was
+/// when `CoCreateGuid` fails).
+fn next_grouping(t: &mut Table) {
+    let mut g: guid::Guid = [0; 16];
+    if k::CoCreateGuid(ptr::addr_of(&mut g)) == hr::S_OK {
+        t.set_default_grouping(&g);
+    }
 }
 
 /// Free what a freed session left.
@@ -167,8 +178,11 @@ pub fn deliver_all() {
 
 /// Call each client registered on `e`'s session, under the shared lock.
 fn deliver(e: &Event) {
+    // A NULL context reaches the callback as a pointer to GUID_NULL (D519:
+    // native run r5 `sess2-events-null-context-given 1`; the value Windows
+    // passes is to check).
     let mut ctx: guid::Guid = e.context.unwrap_or([0; 16]);
-    let ctx_ptr = if e.context.is_some() { ptr::addr_of(&mut ctx) } else { 0 };
+    let ctx_ptr = ptr::addr_of(&mut ctx);
     let mut levels = [0f32; 8];
     let mut param: guid::Guid = [0; 16];
     let slot = e.kind.slot();
