@@ -24,31 +24,40 @@ name: m9-inherit-windows
 # "----- begin evidence.tgz base64" and "----- end evidence.tgz base64"
 # lines, for a session that can read job logs but not download artifacts.
 #
-# Input `audio` (M9 Task 32, D477): `none` (the default) leaves the runner as
-# it is; a hosted runner has no audio device. `scream` first installs the
-# Scream 4.0 virtual audio driver (MS-PL) in the run job, and only there:
-# the release archive is fetched from SCREAM_URL, checked against
-# SCREAM_ZIP_SIZE and SCREAM_ZIP_SHA256, unpacked, and each file the
-# install uses is checked against its git blob id at the upstream tag 4.0
-# (SCREAM_BLOBS, read from the tag's tree through the GitHub API). Any
-# mismatch stops the job before anything is installed. While
-# SCREAM_ZIP_SHA256 is UNPINNED, the job checks the blob ids, prints the
-# archive's SHA-256 and stops: pin that value here and in
-# docs/dependencies.md §1e, then run again. The setup's log and the
-# endpoint check go to evidence/audio-setup/; the fixtures run even when
-# the check fails, so the run keeps what Windows answered.
+# Input `audio` (M9 Task 32, D477, D511): `none` (the default) leaves the
+# runner as it is; a hosted runner has no audio device. `vbcable` first
+# installs VB-Audio's VB-CABLE Driver Pack 46 (donationware, free for
+# personal use; minwine is a personal project, D511) in the run job, and
+# only there: the pack is fetched from VBCABLE_URL and checked against
+# VBCABLE_ZIP_SIZE and VBCABLE_ZIP_SHA256, every file of it is listed with
+# its SHA-256, and the files the install uses (VBCABLE_INF, the catalog and
+# the driver binaries it names) are checked against VBCABLE_FILES. Any
+# mismatch stops the job before anything is installed. While the archive's
+# size or SHA-256 is UNPINNED, the job prints them, the files and the
+# catalog's signer and EKUs, and stops: pin them here and in
+# docs/dependencies.md §1e, then run again. The install uses Windows' own
+# SetupAPI and newdev (a root-enumerated MEDIA device with the hardware ID
+# VBCABLE_HWID, then UpdateDriverForPlugAndPlayDevicesW), like `devcon
+# install`, with no third-party tool; no certificate is trusted and no
+# security setting is changed. Scream (D477, D508) is retired: its catalog's
+# signer certificate expired in 2023 (run r3, D511). The setup's log and the
+# endpoint check go to evidence/audio-setup/; the fixtures run even when the
+# check fails, so the run keeps what Windows answered.
 #
-# After the install (M9 Task 32, D508, after run r2 installed Scream but got
-# no endpoint), a read-only step records why a driver may not work in
-# evidence/audio-setup/diagnostics.txt: Scream's service and driver
-# (sc.exe, driverquery, pnputil, Get-PnpDevice with its problem code and
-# driver version), the catalog's and the driver's signatures with their
-# status messages, the CodeIntegrity, Kernel-PnP and System log entries of
-# the last hour about the driver, test signing (bcdedit), Secure Boot and
-# memory integrity (Device Guard). Then the endpoint check restarts
+# After the install (D508, kept by D511) a read-only step records why a
+# driver may not work in evidence/audio-setup/diagnostics.txt: the device's
+# PnP state with its problem code and driver version, its service (sc.exe),
+# pnputil, every audio endpoint, the catalog's and the driver's signatures
+# with their status messages, signers and EKUs, the CodeIntegrity WHQL events
+# 3084/3085 since boot and the last hour of CodeIntegrity, Kernel-PnP and
+# System log entries, test signing (bcdedit), Secure Boot and memory
+# integrity (Device Guard). Then the endpoint check restarts
 # AudioEndpointBuilder and Audiosrv and polls for a working endpoint for up
-# to 60 s. Nothing changes the runner's security settings: test signing,
-# Secure Boot and memory integrity are recorded as they are, never changed.
+# to 60 s, and the runner user's microphone consent for desktop programs is
+# set to Allow (a per-user privacy setting on an ephemeral runner, for the
+# capture fixtures). Nothing changes the runner's security settings: test
+# signing, Secure Boot and memory integrity are recorded as they are, never
+# changed.
 
 on:
   workflow_dispatch:
@@ -62,12 +71,12 @@ on:
         required: false
         default: ""
       audio:
-        description: "Audio device for the run job: none, or scream (the pinned Scream 4.0 virtual driver, D477)"
+        description: "Audio device for the run job: none, or vbcable (the pinned VB-CABLE Driver Pack 46, D511)"
         required: false
         type: choice
         options:
           - none
-          - scream
+          - vbcable
         default: none
 
 permissions:
@@ -79,20 +88,17 @@ env:
   PROGRAMS: ${{ inputs.programs }}
   DLLS: ${{ inputs.dlls }}
   AUDIO: ${{ inputs.audio }}
-  # Scream 4.0 (D477, docs/dependencies.md §1e): the release asset, its size
-  # as the releases API reports it, and its SHA-256 (UNPINNED until a run
-  # has checked the blob ids and printed it; see the header).
-  SCREAM_URL: "https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip"
-  SCREAM_ZIP_SIZE: "614427"
-  SCREAM_ZIP_SHA256: "fa33e25f9a46c61e4e0cd83362c51c3d2a45c6fe4091aad7507e240e40f1a520"
-  # Git blob ids (SHA-1 of "blob <size>\0" + content) of the files the
-  # install uses, at tag 4.0 (commit aa11ca9127c52dbd84879547ce6609b4ba02522a),
-  # path below Install/ = blob id. The .inf's id is of its LF form.
-  SCREAM_BLOBS: >-
-    driver/x64/Scream.inf=bb917a70696959a2fd7a3047525658c0526b860c
-    driver/x64/Scream.sys=3520d98e7c5478a2ac6fe8ac84aff0bc05f95639
-    driver/x64/scream.cat=4310f041f6128bcb90d547d0315f561c3f90a600
-    helpers/devcon-x64.exe=ae9a38963a779c1b0f79b3d51d309a6ed42a2e42
+  # VB-CABLE Driver Pack 46 (D511, docs/dependencies.md §1e): the pack,
+  # its size and SHA-256 (UNPINNED until a run has printed them; see the
+  # header), the .inf the install uses and the device's hardware ID, and the
+  # SHA-256 of each file the install uses, `name=sha256`, as the pin run
+  # prints them in its `vbcable-uses` lines (none until then).
+  VBCABLE_URL: "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip"
+  VBCABLE_ZIP_SIZE: "UNPINNED"
+  VBCABLE_ZIP_SHA256: "UNPINNED"
+  VBCABLE_INF: "vbMmeCable64_win10.inf"
+  VBCABLE_HWID: "VBAudioVACWDM"
+  VBCABLE_FILES: ""
 
 jobs:
   build:
@@ -169,69 +175,96 @@ jobs:
             if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
           }
 
-      - name: Fetch and verify the pinned Scream release
-        if: ${{ env.AUDIO == 'scream' }}
+      - name: Fetch and verify the pinned VB-CABLE driver pack
+        if: ${{ env.AUDIO == 'vbcable' }}
         timeout-minutes: 5
         shell: pwsh
         run: |
           $log = 'evidence/audio-setup/setup.txt'
           New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
           function Say($m) { $m | Tee-Object -FilePath $log -Append }
-          $dir = Join-Path $env:RUNNER_TEMP 'scream'
+          function Sha($path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLower() }
+          $dir = Join-Path $env:RUNNER_TEMP 'vbcable'
           New-Item -ItemType Directory -Force $dir | Out-Null
-          $zip = Join-Path $dir 'Scream4.0.zip'
-          Invoke-WebRequest -Uri $env:SCREAM_URL -OutFile $zip -UseBasicParsing
-          $size = (Get-Item $zip).Length
-          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
-          Say "scream-url $env:SCREAM_URL"
-          Say "scream-zip size $size sha256 $hash"
-          if ($size -ne [int64]$env:SCREAM_ZIP_SIZE) { throw "size differs from the release's $env:SCREAM_ZIP_SIZE" }
-          $pinned = $env:SCREAM_ZIP_SHA256 -ne 'UNPINNED'
-          if ($pinned -and $hash -ne $env:SCREAM_ZIP_SHA256.ToLower()) { throw "sha256 differs from the pin" }
+          $zip = Join-Path $dir 'VBCABLE_Driver_Pack46.zip'
+          Invoke-WebRequest -Uri $env:VBCABLE_URL -OutFile $zip -UseBasicParsing
+          $size = (Get-Item -LiteralPath $zip).Length
+          $hash = Sha $zip
+          Say "vbcable-url $env:VBCABLE_URL"
+          Say "vbcable-zip size $size sha256 $hash"
+          $pinned = $env:VBCABLE_ZIP_SIZE -ne 'UNPINNED' -and $env:VBCABLE_ZIP_SHA256 -ne 'UNPINNED'
+          if ($pinned -and $size -ne [int64]$env:VBCABLE_ZIP_SIZE) {
+            throw "VB-CABLE archive size $size differs from the pin $env:VBCABLE_ZIP_SIZE"
+          }
+          if ($pinned -and $hash -ne $env:VBCABLE_ZIP_SHA256.ToLower()) {
+            throw "VB-CABLE archive sha256 $hash differs from the pin $env:VBCABLE_ZIP_SHA256"
+          }
           $x = Join-Path $dir 'x'
           Expand-Archive -LiteralPath $zip -DestinationPath $x -Force
-          # Git stores the tag's text files with LF line ends (its
-          # .gitattributes has `* text=auto`); the .inf is compared the
-          # same way, CR LF read as LF. Binary files are compared as they are.
-          function BlobId($path, [bool]$text) {
-            $b = [IO.File]::ReadAllBytes($path)
-            if ($text) {
-              $l = New-Object System.Collections.Generic.List[byte]
-              for ($i = 0; $i -lt $b.Length; $i++) {
-                if ($b[$i] -eq 13 -and $i + 1 -lt $b.Length -and $b[$i + 1] -eq 10) { continue }
-                $l.Add($b[$i])
-              }
-              $b = $l.ToArray()
-            }
-            $h = [Text.Encoding]::ASCII.GetBytes("blob $($b.Length)`0")
-            $sha = [Security.Cryptography.SHA1]::Create()
-            [void]$sha.TransformBlock($h, 0, $h.Length, $null, 0)
-            [void]$sha.TransformFinalBlock($b, 0, $b.Length)
-            ($sha.Hash | ForEach-Object { $_.ToString('x2') }) -join ''
+          # Every file of the archive, for the pin run's record.
+          foreach ($f in @(Get-ChildItem -Recurse -File -LiteralPath $x | Sort-Object FullName)) {
+            $rel = $f.FullName.Substring($x.Length + 1) -replace '\\', '/'
+            Say "vbcable-file $rel size $($f.Length) sha256 $(Sha $f.FullName)"
           }
-          $files = Get-ChildItem -Recurse -File $x
-          foreach ($pair in ($env:SCREAM_BLOBS -split '\s+' | Where-Object { $_ })) {
-            $rel, $want = $pair -split '=', 2
-            $suffix = '\' + ($rel -replace '/', '\').ToLower()
-            $found = @($files | Where-Object { $_.FullName.ToLower().EndsWith($suffix) })
-            if ($found.Count -ne 1) { throw "$rel found $($found.Count) times in the archive" }
-            $id = BlobId $found[0].FullName ($rel -like '*.inf')
-            Say "scream-file $rel blob $id"
-            if ($id -ne $want) { throw "$rel differs from tag 4.0 ($want)" }
-            switch -Wildcard ($rel) {
-              '*.inf' { "SCREAM_INF=$($found[0].FullName)" >> $env:GITHUB_ENV }
-              '*.cat' { "SCREAM_CAT=$($found[0].FullName)" >> $env:GITHUB_ENV }
-              '*devcon*' { "SCREAM_DEVCON=$($found[0].FullName)" >> $env:GITHUB_ENV }
+          $infs = @(Get-ChildItem -Recurse -File -LiteralPath $x | Where-Object { $_.Name -eq $env:VBCABLE_INF })
+          if ($infs.Count -ne 1) { throw "$env:VBCABLE_INF found $($infs.Count) times in the archive, want 1" }
+          $inf = $infs[0].FullName
+          $infDir = Split-Path $inf
+          # The files the install uses: the .inf, the catalog it names and
+          # every driver binary it names, from the .inf's own directory.
+          $text = Get-Content -LiteralPath $inf -Raw
+          $used = [System.Collections.Generic.List[string]]::new()
+          $used.Add($env:VBCABLE_INF)
+          foreach ($m in [regex]::Matches($text, '(?im)^\s*CatalogFile(?:\.[A-Za-z0-9_]+)?\s*=\s*([^\s;]+)')) { $used.Add($m.Groups[1].Value) }
+          foreach ($m in [regex]::Matches($text, '(?i)\b[\w.-]+\.sys\b')) { $used.Add($m.Value) }
+          $used = @($used | Sort-Object -Unique)
+          $pins = @{}
+          foreach ($pair in ($env:VBCABLE_FILES -split '\s+' | Where-Object { $_ })) {
+            $n, $h = $pair -split '=', 2
+            $pins[$n.ToLower()] = $h.ToLower()
+          }
+          foreach ($n in $used) {
+            $p = Join-Path $infDir $n
+            if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { Say "vbcable-uses $n absent"; continue }
+            $h = Sha $p
+            Say "vbcable-uses $n sha256 $h"
+            if ($n -like '*.cat') { "VBCABLE_CAT=$p" >> $env:GITHUB_ENV }
+            if ($n -like '*.sys') { "VBCABLE_SYS=$p" >> $env:GITHUB_ENV }
+            if ($pinned) {
+              if (-not $pins.ContainsKey($n.ToLower())) { throw "$n is used by $env:VBCABLE_INF but has no pin in VBCABLE_FILES" }
+              if ($pins[$n.ToLower()] -ne $h) { throw "$n sha256 $h differs from its pin $($pins[$n.ToLower()])" }
+            }
+          }
+          "VBCABLE_INF_PATH=$inf" >> $env:GITHUB_ENV
+          # The catalog's signer and its EKUs (D511: 1.3.6.1.4.1.311.10.3.5
+          # is WHQL, 1.3.6.1.4.1.311.10.3.5.1 attestation), read-only.
+          $cat = @(Get-ChildItem -LiteralPath $infDir -File -Filter '*.cat')
+          foreach ($c in $cat) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $c.FullName
+            Say "vbcable-cat $($c.Name) signature $($sig.Status) $($sig.StatusMessage)"
+            if ($sig.SignerCertificate) {
+              Say "vbcable-cat-signer $($sig.SignerCertificate.Subject)"
+              Say "vbcable-cat-issuer $($sig.SignerCertificate.Issuer)"
+              foreach ($e in $sig.SignerCertificate.EnhancedKeyUsageList) { Say "vbcable-cat-eku $($e.ObjectId) $($e.FriendlyName)" }
             }
           }
           if (-not $pinned) {
-            throw "SCREAM_ZIP_SHA256 is UNPINNED: the archive's files match tag 4.0; pin sha256 $hash, then run again"
+            throw "VBCABLE_ZIP_SIZE or VBCABLE_ZIP_SHA256 is UNPINNED: pin size $size sha256 $hash and the vbcable-uses lines above in VBCABLE_FILES, then run again"
           }
+          # Only a verified pack goes further (the later audio steps test it).
+          "VBCABLE_READY=1" >> $env:GITHUB_ENV
 
-      - name: Install Scream and start the audio service
-        if: ${{ env.AUDIO == 'scream' }}
+      - name: Install VB-CABLE through SetupAPI and start the audio services
+        if: ${{ env.VBCABLE_READY == '1' }}
         timeout-minutes: 5
         shell: pwsh
+        # D511: Windows' own SetupAPI and newdev (no devcon, no third-party
+        # tool), as `devcon install <inf> <hwid>` does it: a root-enumerated
+        # MEDIA device with the hardware ID, registered, then the driver
+        # installed with INSTALLFLAG_FORCE | INSTALLFLAG_NONINTERACTIVE (an
+        # attempt to show UI fails instead of waiting). No certificate is
+        # trusted, no security setting changed. The install runs in its own
+        # pwsh, stopped and logged after 120 s.
         run: |
           $log = 'evidence/audio-setup/setup.txt'
           function Say($m) { $m | Tee-Object -FilePath $log -Append }
@@ -239,36 +272,97 @@ jobs:
             Set-Service -Name $svc -StartupType Automatic
             Start-Service -Name $svc
           }
-          $sig = Get-AuthenticodeSignature $env:SCREAM_CAT
-          Say "scream-cat signature $($sig.Status)"
-          if ($sig.SignerCertificate) {
-            # Trusting the catalog's signer keeps devcon from waiting on the
-            # "install this device software?" prompt, which nobody answers.
-            $cer = Join-Path $env:RUNNER_TEMP 'scream-signer.cer'
-            Export-Certificate -Cert $sig.SignerCertificate -FilePath $cer | Out-Null
-            certutil -addstore TrustedPublisher $cer | Out-Null
-            Say "scream-signer trusted $LASTEXITCODE"
+          $script = Join-Path $env:RUNNER_TEMP 'inf-device.ps1'
+          @'
+          param([Parameter(Mandatory)][string]$Inf, [Parameter(Mandatory)][string]$HardwareId)
+          $ErrorActionPreference = 'Stop'
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class InfDevice {
+              [StructLayout(LayoutKind.Sequential)]
+              struct SP_DEVINFO_DATA { public uint cbSize; public Guid ClassGuid; public uint DevInst; public IntPtr Reserved; }
+              [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode, ExactSpelling = true)]
+              static extern bool SetupDiGetINFClassW(string infName, out Guid classGuid, StringBuilder className, uint classNameSize, out uint requiredSize);
+              [DllImport("setupapi.dll", SetLastError = true, ExactSpelling = true)]
+              static extern IntPtr SetupDiCreateDeviceInfoList(ref Guid classGuid, IntPtr hwndParent);
+              [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode, ExactSpelling = true)]
+              static extern bool SetupDiCreateDeviceInfoW(IntPtr set, string deviceName, ref Guid classGuid, string description, IntPtr hwndParent, uint creationFlags, ref SP_DEVINFO_DATA data);
+              [DllImport("setupapi.dll", SetLastError = true, ExactSpelling = true)]
+              static extern bool SetupDiSetDeviceRegistryPropertyW(IntPtr set, ref SP_DEVINFO_DATA data, uint property, byte[] buffer, uint size);
+              [DllImport("setupapi.dll", SetLastError = true, ExactSpelling = true)]
+              static extern bool SetupDiCallClassInstaller(uint installFunction, IntPtr set, ref SP_DEVINFO_DATA data);
+              [DllImport("setupapi.dll", SetLastError = true, ExactSpelling = true)]
+              static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
+              [DllImport("newdev.dll", SetLastError = true, CharSet = CharSet.Unicode, ExactSpelling = true)]
+              static extern bool UpdateDriverForPlugAndPlayDevicesW(IntPtr hwndParent, string hardwareId, string fullInfPath, uint installFlags, out bool rebootRequired);
+              const uint DICD_GENERATE_ID = 0x1, SPDRP_HARDWAREID = 0x1, DIF_REGISTERDEVICE = 0x19;
+              const uint INSTALLFLAG_FORCE = 0x1, INSTALLFLAG_NONINTERACTIVE = 0x4;
+              static Exception Failed(string step) {
+                  int e = Marshal.GetLastWin32Error();
+                  return new Exception(step + " failed with Win32 error " + e + " (0x" + e.ToString("x8") + ")");
+              }
+              public static string Install(string inf, string hardwareId) {
+                  var log = new StringBuilder();
+                  Guid cls;
+                  uint need;
+                  var name = new StringBuilder(64);
+                  if (!SetupDiGetINFClassW(inf, out cls, name, (uint)name.Capacity, out need)) throw Failed("SetupDiGetINFClassW");
+                  log.AppendLine("install-inf-class " + name + " " + cls);
+                  IntPtr set = SetupDiCreateDeviceInfoList(ref cls, IntPtr.Zero);
+                  if (set == new IntPtr(-1)) throw Failed("SetupDiCreateDeviceInfoList");
+                  try {
+                      var data = new SP_DEVINFO_DATA();
+                      data.cbSize = (uint)Marshal.SizeOf(typeof(SP_DEVINFO_DATA));
+                      if (!SetupDiCreateDeviceInfoW(set, name.ToString(), ref cls, null, IntPtr.Zero, DICD_GENERATE_ID, ref data)) throw Failed("SetupDiCreateDeviceInfoW");
+                      byte[] ids = Encoding.Unicode.GetBytes(hardwareId + "\0\0");
+                      if (!SetupDiSetDeviceRegistryPropertyW(set, ref data, SPDRP_HARDWAREID, ids, (uint)ids.Length)) throw Failed("SetupDiSetDeviceRegistryPropertyW(SPDRP_HARDWAREID)");
+                      if (!SetupDiCallClassInstaller(DIF_REGISTERDEVICE, set, ref data)) throw Failed("SetupDiCallClassInstaller(DIF_REGISTERDEVICE)");
+                      log.AppendLine("install-device-registered yes");
+                  } finally {
+                      SetupDiDestroyDeviceInfoList(set);
+                  }
+                  bool reboot;
+                  if (!UpdateDriverForPlugAndPlayDevicesW(IntPtr.Zero, hardwareId, inf, INSTALLFLAG_FORCE | INSTALLFLAG_NONINTERACTIVE, out reboot)) throw Failed("UpdateDriverForPlugAndPlayDevicesW");
+                  log.Append("install-driver yes reboot-required " + (reboot ? "yes" : "no"));
+                  return log.ToString();
+              }
           }
-          $out = Join-Path $env:RUNNER_TEMP 'devcon.txt'
-          $err = Join-Path $env:RUNNER_TEMP 'devcon-err.txt'
-          $p = Start-Process -FilePath $env:SCREAM_DEVCON -ArgumentList @('install', $env:SCREAM_INF, '*Scream') `
-            -WorkingDirectory (Split-Path $env:SCREAM_INF) -NoNewWindow -PassThru `
-            -RedirectStandardOutput $out -RedirectStandardError $err
-          # D508: a devcon that does not end is recorded, not thrown, so the
-          # diagnostics and the endpoint check below still run.
+          "@
+          try {
+              [InfDevice]::Install($Inf, $HardwareId)
+          } catch {
+              $e = $_.Exception
+              while ($e.InnerException) { $e = $e.InnerException }
+              "install-error $($e.Message)"
+              exit 1
+          }
+          '@ | Set-Content -LiteralPath $script -Encoding utf8
+          $out = Join-Path $env:RUNNER_TEMP 'install.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'install-err.txt'
+          $pwsh = (Get-Process -Id $PID).Path
+          # Start-Process joins its arguments with spaces: the paths are quoted.
+          function Q($s) { '"' + $s + '"' }
+          $p = Start-Process -FilePath $pwsh -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err `
+            -ArgumentList @('-NoProfile', '-NonInteractive', '-File', (Q $script), '-Inf', (Q $env:VBCABLE_INF_PATH), '-HardwareId', $env:VBCABLE_HWID)
+          # Reading the handle now keeps ExitCode available after the wait.
+          $null = $p.Handle
+          # D508, kept: an install that does not end is recorded, not thrown,
+          # so the diagnostics and the endpoint check below still run.
           $ended = $p.WaitForExit(120000)
           if (-not $ended) { Stop-Process -Id $p.Id -Force }
           foreach ($f in $out, $err) {
-            if (Test-Path $f) { Get-Content $f | ForEach-Object { Say "devcon $_" } }
+            if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f | ForEach-Object { Say "install $_" } }
           }
-          if ($ended) { Say "devcon-exit $($p.ExitCode)" } else { Say "devcon-exit timeout 120 s" }
+          if ($ended) { Say "install-exit $($p.ExitCode)" } else { Say "install-exit timeout 120 s" }
 
       - name: Record the driver's state (read-only)
-        if: ${{ env.AUDIO == 'scream' && !cancelled() }}
+        if: ${{ env.VBCABLE_READY == '1' && !cancelled() }}
         timeout-minutes: 5
         shell: pwsh
-        # D508: every query is read-only and caught; this step never fails
-        # the job and changes nothing on the runner.
+        # D508, kept by D511: every query is read-only and caught; this step
+        # never fails the job and changes nothing on the runner.
         run: |
           $log = 'evidence/audio-setup/diagnostics.txt'
           New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
@@ -278,15 +372,19 @@ jobs:
             try { & $body 2>&1 | Out-String -Stream -Width 300 | ForEach-Object { Say $_ } }
             catch { Say "error $($_.Exception.Message)" }
           }
-          $since = (Get-Date).AddHours(-1)
-          Section 'sc-query-scream' { sc.exe query Scream; "exit $LASTEXITCODE"; sc.exe qc Scream; "exit $LASTEXITCODE" }
-          Section 'driverquery-scream' { driverquery /v /fo csv | Select-String -Pattern 'scream' -SimpleMatch }
-          Section 'system-driver-scream' {
-            Get-CimInstance -ClassName Win32_SystemDriver | Where-Object { $_.Name -like '*scream*' -or $_.PathName -like '*scream*' } |
-              Format-List Name, State, Status, StartMode, ExitCode, PathName
+          function Signature($path) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $path
+            "file $(Split-Path -Leaf $path)"; "status $($sig.Status)"; "status-message $($sig.StatusMessage)"; "signature-type $($sig.SignatureType)"
+            if ($sig.SignerCertificate) {
+              $c = $sig.SignerCertificate
+              "signer $($c.Subject)"; "issuer $($c.Issuer)"; "not-after $($c.NotAfter.ToString('o'))"; "thumbprint $($c.Thumbprint)"
+              foreach ($e in $c.EnhancedKeyUsageList) { "eku $($e.ObjectId) $($e.FriendlyName)" }
+            }
           }
-          Section 'pnp-device-scream' {
-            foreach ($d in @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains '*Scream' })) {
+          $since = (Get-Date).AddHours(-1)
+          $devices = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains $env:VBCABLE_HWID })
+          Section 'pnp-device-vbcable' {
+            foreach ($d in $devices) {
               "device $($d.InstanceId) status $($d.Status) class $($d.Class) present $($d.Present) problem $($d.Problem) problem-description $($d.ProblemDescription)"
               Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName DEVPKEY_Device_ProblemCode, DEVPKEY_Device_ProblemStatus,
                 DEVPKEY_Device_DriverVersion, DEVPKEY_Device_DriverDate, DEVPKEY_Device_DriverProvider, DEVPKEY_Device_DriverInfPath,
@@ -294,30 +392,32 @@ jobs:
                 Format-Table -AutoSize KeyName, Data
             }
           }
-          Section 'pnputil-devices-media' { pnputil /enum-devices /class MEDIA /drivers /problem; "exit $LASTEXITCODE"; pnputil /enum-devices /class MEDIA /drivers; "exit $LASTEXITCODE" }
-          Section 'pnputil-drivers-scream' { pnputil /enum-drivers | Out-String -Stream | Select-String -Pattern 'scream' -Context 3, 6 }
-          Section 'audio-endpoints-all' { Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table -AutoSize Status, Present, Problem, InstanceId }
-          Section 'signature-catalog' {
-            $sig = Get-AuthenticodeSignature $env:SCREAM_CAT
-            "status $($sig.Status)"; "status-message $($sig.StatusMessage)"; "signature-type $($sig.SignatureType)"
-            if ($sig.SignerCertificate) { $c = $sig.SignerCertificate; "signer $($c.Subject)"; "issuer $($c.Issuer)"; "not-after $($c.NotAfter.ToString('o'))"; "thumbprint $($c.Thumbprint)" }
+          Section 'sc-query-vbcable' {
+            foreach ($d in $devices) {
+              $svc = (Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName DEVPKEY_Device_Service -ErrorAction SilentlyContinue).Data
+              if ($svc) { sc.exe query $svc; "exit $LASTEXITCODE"; sc.exe qc $svc; "exit $LASTEXITCODE" } else { "no service for $($d.InstanceId)" }
+            }
           }
-          Section 'signature-driver' {
-            $sys = Join-Path (Split-Path $env:SCREAM_INF) 'Scream.sys'
-            $sig = Get-AuthenticodeSignature $sys
-            "status $($sig.Status)"; "status-message $($sig.StatusMessage)"; "signature-type $($sig.SignatureType)"
-            if ($sig.SignerCertificate) { $c = $sig.SignerCertificate; "signer $($c.Subject)"; "issuer $($c.Issuer)"; "not-after $($c.NotAfter.ToString('o'))"; "thumbprint $($c.Thumbprint)" }
+          Section 'pnputil-devices-media' { pnputil /enum-devices /class MEDIA /drivers /problem; "exit $LASTEXITCODE"; pnputil /enum-devices /class MEDIA /drivers; "exit $LASTEXITCODE" }
+          Section 'pnputil-drivers-vbcable' { pnputil /enum-drivers | Out-String -Stream | Select-String -Pattern 'vb-audio|vbaudio|vbmmecable' -Context 3, 6 }
+          Section 'audio-endpoints-all' { Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table -AutoSize Status, Present, Problem, FriendlyName, InstanceId }
+          Section 'signature-catalog' { if ($env:VBCABLE_CAT) { Signature $env:VBCABLE_CAT } else { 'no catalog recorded' } }
+          Section 'signature-driver' { if ($env:VBCABLE_SYS) { Signature $env:VBCABLE_SYS } else { 'no driver binary recorded' } }
+          Section 'codeintegrity-whql-3084-3085' {
+            Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegrity/Operational'; Id = 3084, 3085 } -ErrorAction Stop |
+              Select-Object -First 20 |
+              ForEach-Object { "$($_.TimeCreated.ToString('o')) id $($_.Id) $($_.LevelDisplayName) $(($_.Message -split "`n")[0..3] -join ' | ')" }
           }
           foreach ($ch in 'Microsoft-Windows-CodeIntegrity/Operational', 'Microsoft-Windows-Kernel-PnP/Configuration', 'Microsoft-Windows-Kernel-PnP/Device Configuration') {
             Section "events $ch" {
               Get-WinEvent -FilterHashtable @{ LogName = $ch; StartTime = $since } -ErrorAction Stop |
-                Where-Object { $ch -like '*CodeIntegrity*' -or $_.Message -match 'scream|MEDIA' } | Select-Object -First 60 |
+                Where-Object { $ch -like '*CodeIntegrity*' -or $_.Message -match 'vb-audio|vbaudio|VBAudioVACWDM|MEDIA' } | Select-Object -First 60 |
                 ForEach-Object { "$($_.TimeCreated.ToString('o')) id $($_.Id) $($_.LevelDisplayName) $(($_.Message -split "`n")[0..3] -join ' | ')" }
             }
           }
           Section 'events System' {
             Get-WinEvent -FilterHashtable @{ LogName = 'System'; StartTime = $since } -ErrorAction Stop |
-              Where-Object { $_.Message -match 'scream|signature|driver' -or $_.ProviderName -match 'Kernel-PnP|CodeIntegrity|Service Control Manager' } |
+              Where-Object { $_.Message -match 'vb-audio|vbaudio|signature|driver' -or $_.ProviderName -match 'Kernel-PnP|CodeIntegrity|Service Control Manager' } |
               Select-Object -First 60 |
               ForEach-Object { "$($_.TimeCreated.ToString('o')) $($_.ProviderName) id $($_.Id) $($_.LevelDisplayName) $(($_.Message -split "`n")[0..3] -join ' | ')" }
           }
@@ -332,15 +432,16 @@ jobs:
           Section 'audio-services' { Get-Service -Name AudioEndpointBuilder, Audiosrv | Format-Table -AutoSize Name, Status, StartType }
 
       - name: Confirm an audio endpoint exists
-        if: ${{ env.AUDIO == 'scream' && !cancelled() }}
+        if: ${{ env.VBCABLE_READY == '1' && !cancelled() }}
         timeout-minutes: 4
         shell: pwsh
         run: |
           $log = 'evidence/audio-setup/setup.txt'
           New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
           function Say($m) { $m | Tee-Object -FilePath $log -Append }
-          # D508: the endpoint builder and the audio service are restarted
-          # once the driver is in, then the check is polled for up to 60 s.
+          # D508, kept by D511: the endpoint builder and the audio service
+          # are restarted once the driver is in, then the check is polled
+          # for up to 60 s.
           try {
             Restart-Service -Name AudioEndpointBuilder -Force
             Start-Service -Name Audiosrv
@@ -355,11 +456,32 @@ jobs:
             if ($ok.Count -ge 1) { break }
           }
           foreach ($svc in Get-Service -Name AudioEndpointBuilder, Audiosrv) { Say "service $($svc.Name) $($svc.Status)" }
-          foreach ($d in @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains '*Scream' })) {
-            Say "scream-device status $($d.Status) class $($d.Class) problem $($d.Problem)"
+          foreach ($d in @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains $env:VBCABLE_HWID })) {
+            Say "vbcable-device status $($d.Status) class $($d.Class) problem $($d.Problem)"
           }
+          foreach ($e in $eps) { Say "audio-endpoint status $($e.Status) name $($e.FriendlyName)" }
           Say "audio-endpoints present $($eps.Count) ok $($ok.Count)"
-          if ($ok.Count -lt 1) { throw "no working audio endpoint" }
+          if ($ok.Count -lt 1) { throw "no working audio endpoint after 60 s (see evidence/audio-setup/diagnostics.txt)" }
+
+      - name: Let desktop programs use the microphone (per-user privacy consent)
+        if: ${{ env.VBCABLE_READY == '1' && !cancelled() }}
+        timeout-minutes: 1
+        shell: pwsh
+        # D511: Windows' privacy setting "Let desktop apps access your
+        # microphone" for the runner's own user, on an ephemeral runner, so
+        # that capture fixtures are not refused by consent; not a security
+        # control. The values before and after are logged.
+        run: |
+          $log = 'evidence/audio-setup/setup.txt'
+          function Say($m) { $m | Tee-Object -FilePath $log -Append }
+          $base = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
+          foreach ($key in $base, "$base\NonPackaged") {
+            $before = (Get-ItemProperty -LiteralPath $key -Name Value -ErrorAction SilentlyContinue).Value
+            if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
+            Set-ItemProperty -LiteralPath $key -Name Value -Value 'Allow' -Type String
+            $after = (Get-ItemProperty -LiteralPath $key -Name Value).Value
+            Say "microphone-consent $(Split-Path -Leaf $key) before $(if ($before) { $before } else { 'unset' }) after $after"
+          }
 
       - name: Run the fixtures and record the outputs
         if: ${{ !cancelled() }}

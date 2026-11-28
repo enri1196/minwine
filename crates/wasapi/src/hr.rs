@@ -19,6 +19,9 @@ pub const E_FILE_NOT_FOUND: u32 = 0x8007_0002;
 pub const CLASS_E_NOAGGREGATION: u32 = 0x8004_0110;
 pub const CLASS_E_CLASSNOTAVAILABLE: u32 = 0x8004_0111;
 pub const STG_E_ACCESSDENIED: u32 = 0x8003_0005;
+/// ActivateAudioInterfaceAsync's answer when its PROPVARIANT cannot be
+/// copied (native run r3, D512).
+pub const STG_E_INVALIDPARAMETER: u32 = 0x8003_0057;
 /// GetActivateResult before the operation completed (D493 item 4).
 pub const E_ILLEGAL_METHOD_CALL: u32 = 0x8000_000E;
 

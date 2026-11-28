@@ -243,6 +243,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   ActivateAudioInterfaceAsync's NULL and non-agile answers, its
   ERROR_FILE_NOT_FOUND for unknown paths, E_INVALIDARG for refused
   interfaces and the device checked before the parameters.
+- mmdevapi as native run r3 shows it (M9 Task 32 slice 8, D512):
+  DllCanUnloadNow counts only the objects a program holds besides the
+  enumerator (Windows' own answer varies between runs), and
+  ActivateAudioInterfaceAsync answers a NULL operation pointer with
+  E_POINTER, an unknown IID with E_NOINTERFACE and a blob it cannot copy
+  with STG_E_INVALIDPARAMETER; GetActivateResult faults on NULL pointers;
+  the operation's IUnknown is its own pointer; the class's server is spelt
+  `MMDevApi.dll`. The native runs now use VB-CABLE instead of Scream
+  (D511), installed through SetupAPI, not run yet.
 - winmm's time functions (M9 Task 33 slice 2, D502, D504 to D506): a new
   `winmm.dll` with timeGetTime (1 ms steps from process start, GetTickCount's
   base), timeGetSystemTime, timeGetDevCaps, timeBeginPeriod/timeEndPeriod

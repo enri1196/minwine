@@ -372,8 +372,8 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
     assert_eq!(s.name(), u("InprocServer32"));
     assert_eq!(
         s.value(&u("")).map(|v| (v.ty, v.data.clone())),
-        Some((seed::REG_EXPAND_SZ, seed::sz(r"%SystemRoot%\System32\mmdevapi.dll"))),
-        "REG_EXPAND_SZ, as r1 and r2 show it (D507)"
+        Some((seed::REG_EXPAND_SZ, seed::sz(r"%SystemRoot%\System32\MMDevApi.dll"))),
+        "REG_EXPAND_SZ (r1 and r2, D507), spelt as r3 shows it (D512)"
     );
     assert_eq!(s.value(&u("ThreadingModel")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("Both"))));
     assert_eq!(s.values().len(), 2);

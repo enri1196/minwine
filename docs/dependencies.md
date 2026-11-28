@@ -86,24 +86,32 @@ Its closure adds 4 crates.io packages to `Cargo.lock`, and nothing else:
 The `unsafe` counts are the lines of each crate's `src/` that contain the
 word, at these versions.
 
-## 1e. CI-only test inputs (D477)
+## 1e. CI-only test inputs (D477, D511)
 
 Downloaded only inside a GitHub Actions job, never on a development host,
 never committed, and never used by a build, a test or minwine itself.
 
 | Input | Pinned version | Source and identity | Licence | Consumer | Status |
 |---|---|---|---|---|---|
-| Scream (virtual audio driver) | 4.0 (tag `4.0`, commit `aa11ca9127c52dbd84879547ce6609b4ba02522a`, released 2022-09-17) | `https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip`, 614,427 bytes; archive SHA-256 `fa33e25f9a46c61e4e0cd83362c51c3d2a45c6fe4091aad7507e240e40f1a520` (printed by the pin run 46173812177 on 2026-11-28 after the blob ids matched; the releases API gives no digest for this asset); the files the install uses are checked against their git blob ids at the tag: `Install/driver/x64/Scream.inf` `bb917a70696959a2fd7a3047525658c0526b860c` (LF form), `Install/driver/x64/Scream.sys` `3520d98e7c5478a2ac6fe8ac84aff0bc05f95639`, `Install/driver/x64/scream.cat` `4310f041f6128bcb90d547d0315f561c3f90a600`, `Install/helpers/devcon-x64.exe` `ae9a38963a779c1b0f79b3d51d309a6ed42a2e42` | MS-PL | `.github/workflows/m9-inherit-windows.yml` with `audio=scream`: M9 Task 32's native probe runs r2 and r3 (D477 item 2, D508) | fetched and verified only inside CI: size, the four blob ids and the SHA-256 checked by run 46173812177 (2026-11-28); never fetched on a development host |
+| VB-CABLE (VB-Audio Virtual Cable, virtual audio driver) | Driver Pack 46 (listed by the vendor as 1.29 MB, NOV 2026) | `https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip` (the vendor's page `https://vb-audio.com/Cable/`); archive size and SHA-256 **UNPINNED** (no vendor checksum exists: a pin run prints them, then they are pinned here and in the workflow's `VBCABLE_ZIP_SIZE`/`VBCABLE_ZIP_SHA256`); the files the install uses, `vbMmeCable64_win10.inf` and the catalog and driver binaries it names, pinned by SHA-256 in `VBCABLE_FILES` from the same run (**UNPINNED**) | donationware: free for end users and personal use, a licence needed for professional or business use; minwine is a personal project (the user's decision of 2026-11-28, D511), so the free use applies | `.github/workflows/m9-inherit-windows.yml` with `audio=vbcable`: M9 Task 32's and 33's native runs from r4 on (D511) | fetched and checked only inside CI, never on a development host, never committed; installed with Windows' SetupAPI and newdev only (no devcon), no certificate trusted |
+| Scream (virtual audio driver) | 4.0 (tag `4.0`, commit `aa11ca9127c52dbd84879547ce6609b4ba02522a`, released 2022-09-17) | `https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip`, 614,427 bytes; archive SHA-256 `fa33e25f9a46c61e4e0cd83362c51c3d2a45c6fe4091aad7507e240e40f1a520` (printed by the pin run 46173812177 on 2026-11-28 after the blob ids matched; the releases API gives no digest for this asset); the files the install uses are checked against their git blob ids at the tag: `Install/driver/x64/Scream.inf` `bb917a70696959a2fd7a3047525658c0526b860c` (LF form), `Install/driver/x64/Scream.sys` `3520d98e7c5478a2ac6fe8ac84aff0bc05f95639`, `Install/driver/x64/scream.cat` `4310f041f6128bcb90d547d0315f561c3f90a600`, `Install/helpers/devcon-x64.exe` `ae9a38963a779c1b0f79b3d51d309a6ed42a2e42` | MS-PL | none since D511 (was `.github/workflows/m9-inherit-windows.yml` with `audio=scream`: M9 Task 32's native runs r2 and r3, D477 item 2, D508) | **retired** (D511, 2026-11-28): run r3 (46177838678) showed its catalog's and driver's signer certificate (Sectigo, expired 2023-07-06) "not within its validity period", the install hung and no endpoint appeared; the workflow no longer fetches it |
 
-Scream's driver is cross-signed, so Windows may refuse to load it where
-Secure Boot applies (Scream's README). A refusal is recorded as the run's
-outcome (D477). Run r2 (46174330441) installed the device (status OK) but
-Windows made no audio endpoint; since D508 the job also records, read-only,
-the driver's service and PnP state, the signatures' status messages, the
-CodeIntegrity, Kernel-PnP and System log entries, test signing, Secure Boot
-and memory integrity, then restarts the audio services and polls for an
-endpoint for up to 60 s. Nothing on the runner's security settings is
-changed.
+VB-CABLE's x64 Windows 10 driver package is installed the way `devcon
+install vbMmeCable64_win10.inf VBAudioVACWDM` does it, through SetupAPI and
+newdev called from the job's PowerShell (D511). Its catalog's signer and
+EKUs are recorded (`1.3.6.1.4.1.311.10.3.5` is WHQL,
+`1.3.6.1.4.1.311.10.3.5.1` attestation signing): run r3 shows
+CodeIntegrity event 3085 ("will disable WHQL driver enforcement for this
+boot session") on `windows-2025`, so an attestation-signed driver loads
+today, and an image that enforces WHQL could refuse it; that refusal would
+be recorded as the run's outcome. Since D508 the job also records,
+read-only, the device's service and PnP state, the signatures' status
+messages, the CodeIntegrity (3084/3085 since boot), Kernel-PnP and System
+log entries, test signing, Secure Boot and memory integrity, then restarts
+the audio services and polls for an endpoint for up to 60 s. Nothing on the
+runner's security settings is changed; the runner user's microphone
+consent for desktop programs is set to Allow, a per-user privacy setting
+on an ephemeral runner (D511).
 
 ## 2. Cryptography for Tasks 36–38 (selected, not yet locked)
 

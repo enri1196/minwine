@@ -82,12 +82,30 @@ pub fn parse_path(units: &[u16]) -> Path {
 /// The call's own checks (D493 item 2, amended by D507): a NULL path or
 /// handler is `E_INVALIDARG` with `*activationOperation` left untouched,
 /// as Windows answers them (native runs r1 and r2 `async-null-path`,
-/// `async-null-handler`). A NULL operation pointer is `E_INVALIDARG` too
-/// (to check: no run observed it). The IID is not checked: it is read, and
-/// a NULL one faults in the caller, as on Windows (r1 and r2 ended the
-/// family with an access violation at `async-null-iid`).
+/// `async-null-handler`). A NULL operation pointer is `E_POINTER` (D512:
+/// run r3 `async-null-operation 0x80004003`, with no reference kept on the
+/// handler). The IID is not checked: it is read, and a NULL one faults in
+/// the caller, as on Windows (r1 and r2 ended the family with an access
+/// violation at `async-null-iid`; r3 `async-null-iid fault 0xc0000005`).
 pub fn call_args(path: bool, handler: bool, operation: bool) -> Result<(), u32> {
-    if path && handler && operation { Ok(()) } else { Err(hr::E_INVALIDARG) }
+    if !path || !handler {
+        return Err(hr::E_INVALIDARG);
+    }
+    if operation { Ok(()) } else { Err(hr::E_POINTER) }
+}
+
+/// The copy of the activation parameters during the call (D512): a
+/// `VT_BLOB` with a size and no data cannot be copied, and the call itself
+/// answers `STG_E_INVALIDPARAMETER` (`0x80030057`), with no operation and
+/// no completion. Native run r3's `m9_wasapi_activate` got that answer in
+/// its params family, from the one case whose blob has no data (the other
+/// six cases, the probe's four `async-params-*` among them, were accepted
+/// at the call); r4's case-named lines confirm which case it was.
+pub fn copy_params(p: Params) -> Result<(), u32> {
+    match p {
+        Params::Variant { vt: VT_BLOB, size, data: false, .. } if size != 0 => Err(hr::STG_E_INVALIDPARAMETER),
+        _ => Ok(()),
+    }
 }
 
 /// The handler's agility (D507, amends D493 item 3): Windows refuses a
@@ -173,9 +191,12 @@ pub struct Plan {
 /// `async-render-default-nobraces`); IAudioSessionManager and
 /// IAudioEndpointVolume `E_INVALIDARG` before the device
 /// (`async-render-default-sessmgr`, `-epvol`); the parameters, bad or
-/// loopback, `E_NOTFOUND`, so after the device (`async-params-*`). Every
-/// interface but the three clients is `E_INVALIDARG` (an unknown IID is to
-/// check). The process-loopback device without parameters is
+/// loopback, `E_NOTFOUND`, so after the device (`async-params-*`). The
+/// other audio interfaces IMMDevice::Activate knows (the session managers
+/// and the left-out ones) are `E_INVALIDARG`; any other IID is
+/// `E_NOINTERFACE`, also before the device (D512: run r3's
+/// `m9_wasapi_activate`, `interfaces an unknown IID got 0x80004002` with no
+/// render endpoint). The process-loopback device without parameters is
 /// `E_INVALIDARG` (`async-process-loopback-noparams`); with them Windows
 /// activates a client, which D477 item 1 leaves out: `E_INVALIDARG` with
 /// the restriction line.
@@ -195,8 +216,10 @@ pub fn plan(path: Path, p: Params, iid: &Guid) -> Result<Plan, Refusal> {
         }
         Path::Unknown => return Err(refused(hr::E_FILE_NOT_FOUND)),
     };
-    if device::activation(iid) != Activation::Client {
-        return Err(refused(hr::E_INVALIDARG));
+    match device::activation(iid) {
+        Activation::Client => {}
+        Activation::SessionManager | Activation::LeftOut => return Err(refused(hr::E_INVALIDARG)),
+        Activation::Unknown => return Err(refused(hr::E_NOINTERFACE)),
     }
     Ok(Plan { target, params: params(p) })
 }
@@ -223,16 +246,16 @@ pub fn finish(device: Result<(), u32>, params: Result<(), Refusal>) -> Result<()
 pub const PENDING: u32 = 0;
 pub const COMPLETE: u32 = 1;
 
-/// `GetActivateResult`'s answer before it writes anything: NULL pointers
-/// are `E_POINTER` (to check: no probe line; on Windows the call faulted
-/// in run r2's `m9_wasapi_activate`, D507); a pending operation
-/// `E_ILLEGAL_METHOD_CALL`, after which the DLL writes NULL to
-/// `*activatedInterface` and leaves `*activateResult` untouched, as Windows
-/// does (native runs r1 and r2 `async-render-default-early-get 0x8000000e
-/// result-untouched null`, D507).
-pub fn get_result(state: u32, result: bool, interface: bool) -> Result<(), u32> {
-    if !result || !interface {
-        return Err(hr::E_POINTER);
-    }
+/// `GetActivateResult`'s answer: a pending operation is
+/// `E_ILLEGAL_METHOD_CALL`. The DLL writes `*activatedInterface` first
+/// (NULL while pending), then, once complete, `*activateResult`; a pending
+/// operation leaves the result untouched (native runs r1 and r2
+/// `async-render-default-early-get 0x8000000e result-untouched null`,
+/// D507). The pointers are not checked: a NULL one faults in the caller,
+/// as on Windows, the interface's before the result is written (D512: run
+/// r3 `async-getresult-null-result fault 0xc0000005`,
+/// `async-getresult-null-interface fault 0xc0000005` with the result
+/// `untouched`).
+pub fn get_result(state: u32) -> Result<(), u32> {
     if state == COMPLETE { Ok(()) } else { Err(hr::E_ILLEGAL_METHOD_CALL) }
 }

@@ -24,6 +24,13 @@
 # handler that is not agile, an early GetActivateResult writing NULL,
 # ERROR_FILE_NOT_FOUND for paths that name no device, E_INVALIDARG for the
 # refused interfaces, and the device before the parameters.
+# Since D512 (Task 32 slice 8, native run r3 46177838678:
+# docs/m9-evidence/task32-wasapi-probe-r3-windows/ and
+# task32-wasapi-r3-windows/m9_wasapi_activate/): E_POINTER for a NULL
+# operation pointer, the handler's reference kept by the NULL IID's fault,
+# GetActivateResult's faults on NULL pointers, E_NOINTERFACE for an unknown
+# IID, STG_E_INVALIDPARAMETER for a blob without data, and the operation's
+# IUnknown as another pointer than the operation.
 exe = m9_wasapi_activate.exe
 since = M9
 oracle = no

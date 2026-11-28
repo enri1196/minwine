@@ -43,6 +43,16 @@
 // on Windows (GetActivateResult with a NULL pointer, a NULL operation
 // pointer), which may fault there (run r2 ended with an access violation in
 // the complete family, D507).
+//
+// D512 (native run r3 46177838678 of this program and of m9_wasapi_probe):
+// the operation's IUnknown is another pointer than the operation; a NULL
+// operation pointer is E_POINTER; the NULL IID faults with the handler's
+// reference held; GetActivateResult faults on a NULL pointer, the result
+// untouched when the interface's is NULL; an unknown IID is E_NOINTERFACE
+// before the device; a blob with a size and no data fails the call with
+// STG_E_INVALIDPARAMETER. Each activation's call line names its case
+// ("<case>: the call S_OK"). Natively, what r3 did not settle is printed as
+// "observe" lines, never as a failure.
 
 #include "k32.h"
 #include <mmdeviceapi.h>
@@ -96,6 +106,7 @@ static const PROPERTYKEY k_friendly = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20,
 #define APT_MTA 1
 #define VT_BLOB_ 65
 #define VT_I4_ 3
+#define STG_E_INVALIDPARAMETER_ ((HRESULT)0x80030057)
 
 // The device interface paths (D493 item 6).
 static const WCHAR render_if[] = L"{E6327CAD-DCEC-4949-AE8A-991E976A79D2}";
@@ -309,7 +320,11 @@ static void run(Family *f, const char *what, const WCHAR *path, const GUID *iid,
     done_reset();
     IActivateAudioInterfaceAsyncOperation *op = PAT;
     HRESULT h = activate_async(path, iid, params, (IActivateAudioInterfaceCompletionHandler *)&done_, &op);
-    is(f, "the call S_OK", (unsigned)h, S_OK);
+    // Named by its case (D512: r3's one `params the call S_OK` line did not
+    // say which case it was).
+    char call[120];
+    append(call, append(call, 0, sizeof call, what), sizeof call, ": the call S_OK");
+    is(f, call, (unsigned)h, S_OK);
     if (h != S_OK || !live(op))
         return;
     yes(f, "one completion within 3 s", WaitForSingleObject(done_.done, 3000) == WAIT_OBJECT_0);
@@ -391,6 +406,19 @@ static IMMDevice *find_sink(void) {
 
 // ------------------------------------------------------------ complete
 
+/// The exception code of GetActivateResult(`r`, `i`), 0 when it returns
+/// (D512: Windows faults on a NULL pointer, run r3).
+static DWORD get_fault(IActivateAudioInterfaceAsyncOperation *op, HRESULT *r, IUnknown **i) {
+    DWORD code = 0;
+    __try {
+        M(op, GetActivateResult, r, i);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+    }
+    return code;
+}
+
+
 static IAudioClient *following_;
 
 static void family_complete(void) {
@@ -435,14 +463,33 @@ static void family_complete(void) {
         yes(f, "no interface after a failed activation", a == 0 && b == 0);
     rel(a);
     rel(b);
-    if (!native_) {
-        // minwine's answer (D493 item 4, to check: no run observed it).
-        is(f, "GetActivateResult(NULL, p)", (unsigned)M(op, GetActivateResult, 0, &a), E_POINTER);
-        is(f, "GetActivateResult(p, NULL)", (unsigned)M(op, GetActivateResult, &r, 0), E_POINTER);
+    // D512: NULL pointers fault (run r3 `async-getresult-null-result`,
+    // `-null-interface`), the result untouched when the interface's is NULL.
+    a = PAT;
+    is(f, "GetActivateResult(NULL, p) faults (D512)", get_fault(op, 0, &a), EXCEPTION_ACCESS_VIOLATION);
+    if (native_) {
+        out(a == PAT ? "observe complete-getresult-null-result-interface untouched\n"
+                     : "observe complete-getresult-null-result-interface set\n");
+    } else {
+        // minwine writes the interface first (D512).
+        yes(f, "the interface written before the NULL result", a != PAT);
     }
+    if (live(a))
+        rel(a);
+    r = (HRESULT)0x12345678;
+    is(f, "GetActivateResult(p, NULL) faults (D512)", get_fault(op, &r, 0), EXCEPTION_ACCESS_VIOLATION);
+    yes(f, "the result untouched after the NULL interface's fault (D512)", r == (HRESULT)0x12345678);
     IUnknown *q = 0;
     is(f, "QI IUnknown", (unsigned)M(op, QueryInterface, &g_iid_unknown, (void **)&q), S_OK);
-    yes(f, "IUnknown is the operation", (void *)q == (void *)op);
+    // D512: Windows' IUnknown is another pointer than the operation (r3).
+    yes(f, "IUnknown is another pointer than the operation (D512)", live(q) && (void *)q != (void *)op);
+    IUnknown *m = 0, *q2 = 0;
+    if (M(op, QueryInterface, &g_iid_marshal, (void **)&m) == S_OK && m) {
+        is(f, "QI IUnknown through IMarshal", (unsigned)M(m, QueryInterface, &g_iid_unknown, (void **)&q2), S_OK);
+        yes(f, "one IUnknown through either interface", q2 == q);
+        rel(q2);
+        rel(m);
+    }
     rel(q);
     q = 0;
     is(f, "QI the operation's IID", (unsigned)M(op, QueryInterface, &g_iid_operation, (void **)&q), S_OK);
@@ -477,6 +524,28 @@ static void family_complete(void) {
 
 // ------------------------------------------------------------ call
 
+/// The handler's references after the call at `point`: under minwine the
+/// check against `want` (D512); natively an observation, since r3 settled
+/// only that one of the NULL path and the NULL IID keeps one ("observe
+/// call-handler-refs-<point> <n>"). The count is put back to the program's
+/// one either way (the handler is static and never freed).
+static void refs_after(Family *f, const char *point, LONG want) {
+    char line[100];
+    unsigned k = append(line, 0, sizeof line, "the handler's references after ");
+    append(line, k, sizeof line, point);
+    if (native_) {
+        k = append(line, 0, sizeof line, "observe call-handler-refs-");
+        k = append(line, k, sizeof line, point);
+        k = append(line, k, sizeof line, " ");
+        k = append_hex(line, k, sizeof line, (unsigned)done_.refs);
+        append(line, k, sizeof line, "\n");
+        out(line);
+    } else {
+        is(f, line, (unsigned)done_.refs, (unsigned)want);
+    }
+    done_.refs = 1;
+}
+
 /// Does ActivateAudioInterfaceAsync fault on a NULL IID? (D507: it does on
 /// Windows, r1 and r2 `family-exception-activate-async 0xc0000005` at
 /// `async-null-iid`, and minwine reads the IID the same way.)
@@ -498,15 +567,20 @@ static void family_call(void) {
     // D507: r1 and r2 `async-null-path`, `async-null-handler`.
     is(f, "a NULL path", (unsigned)activate_async(0, &g_iid_client, 0, hd, &op), E_INVALIDARG);
     yes(f, "no operation written for a NULL path", op == PAT);
+    refs_after(f, "null-path", 1);
     op = PAT;
     is(f, "a NULL handler", (unsigned)activate_async(render_if, &g_iid_client, 0, 0, &op), E_INVALIDARG);
     yes(f, "no operation written for a NULL handler", op == PAT);
+    // D512: r3 `async-null-operation 0x80004003`, no reference kept.
+    is(f, "a NULL operation pointer (D512)", (unsigned)activate_async(render_if, &g_iid_client, 0, hd, 0), E_POINTER);
+    refs_after(f, "null-operation", 1);
     op = PAT;
     is(f, "a NULL IID faults", null_iid_fault(hd, &op), EXCEPTION_ACCESS_VIOLATION);
-    if (!native_) {
-        // minwine's answer (D507, to check: no run observed it).
-        is(f, "a NULL operation pointer", (unsigned)activate_async(render_if, &g_iid_client, 0, hd, 0), E_INVALIDARG);
-    }
+    // D512: the fault leaves the handler's reference (r3
+    // `async-null-handler-refs-after 2` after the NULL path, operation and
+    // IID; r3's own call family got 2 after the NULL path, handler and IID
+    // and a refused handler, which keeps none).
+    refs_after(f, "null-iid", 2);
     // A handler that is not agile (D507: `async-render-default-not-agile`).
     done_.not_agile = 1;
     op = PAT;
@@ -597,7 +671,8 @@ static void family_interfaces(void) {
     // D507: r1 and r2 `async-render-default-sessmgr`, `-epvol` (before the device).
     run(f, "IAudioSessionManager", render_if, &g_iid_sessmgr, 0, E_INVALIDARG, 0);
     run(f, "IAudioEndpointVolume", render_if, &g_iid_epvol, 0, E_INVALIDARG, 0);
-    run(f, "an unknown IID", render_if, &g_iid_random, 0, E_INVALIDARG, 0);
+    // D512: r3's `m9_wasapi_activate`, before the device.
+    run(f, "an unknown IID", render_if, &g_iid_random, 0, E_NOINTERFACE, 0);
 }
 
 // ------------------------------------------------------------ params
@@ -627,9 +702,29 @@ static void family_params(void) {
     ap_.type = 0;
     pv.blob.cbSize = 8;
     run(f, "a blob of 8 bytes", render_if, &g_iid_client, &pv, bad, 0);
+    // D512: the call itself refuses a blob it cannot copy (r3's one
+    // `params the call S_OK got 0x80030057`).
     pv.blob.cbSize = 12;
     pv.blob.pBlobData = 0;
-    run(f, "a blob without data", render_if, &g_iid_client, &pv, bad, 0);
+    done_reset();
+    IActivateAudioInterfaceAsyncOperation *op = PAT;
+    HRESULT h = activate_async(render_if, &g_iid_client, &pv, (IActivateAudioInterfaceCompletionHandler *)&done_, &op);
+    is(f, "a blob without data: the call STG_E_INVALIDPARAMETER (D512)", (unsigned)h, STG_E_INVALIDPARAMETER_);
+    if (h == S_OK && live(op)) {
+        WaitForSingleObject(done_.done, 3000);
+        M(op, Release);
+    }
+    Sleep(300);
+    is(f, "a blob without data: no completion", (unsigned)done_.calls, 0);
+    if (native_) {
+        char line[80];
+        unsigned k = append(line, 0, sizeof line, "observe params-blob-without-data-handler-refs ");
+        k = append_hex(line, k, sizeof line, (unsigned)done_.refs);
+        append(line, k, sizeof line, "\n");
+        out(line);
+    } else {
+        is(f, "a blob without data: the handler not kept", (unsigned)done_.refs, 1);
+    }
     memset(&pv, 0, sizeof pv);
     pv.vt = VT_I4_;
     pv.lVal = 1;

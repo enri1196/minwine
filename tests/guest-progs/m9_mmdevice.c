@@ -25,12 +25,23 @@
 // of 0, a role out of range leaving the pointer untouched, GetDevice's
 // malformed IDs, DllCanUnloadNow while only the enumerator lives).
 //
+// D512 (native run r3 46177838678 of this program, against r2's): Windows'
+// DllCanUnloadNow answered differently for the same program state in r2
+// and r3, so natively the unload family only observes it ("observe
+// unload-<point> <hr>", again after a second at two points) and never
+// fails; under minwine it checks D512's settled rule (S_OK unless an object
+// other than the enumerator is alive: neither the worker nor a
+// registration counts). Natively, with no endpoint of a flow, the checks
+// that need one are skipped ("observe no-default-render",
+// "observe no-default-capture") and the defaults want E_NOTFOUND with NULL
+// written (D507), instead of failing.
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
-// audio=scream): without minwine's combase export `minwine_com_set_pump`
-// the program prints "observe native yes", uses the default endpoints
-// instead of the profile's named ones, prints every failed check as
-// "differs <family> <what> got <x> want <y>", and skips what needs the
-// audio-loopback harness. Under minwine nothing changes.
+// audio=vbcable since D511, audio=scream before): without minwine's combase
+// export `minwine_com_set_pump` the program prints "observe native yes", uses
+// the default endpoints instead of the profile's named ones, prints every
+// failed check as "differs <family> <what> got <x> want <y>", and skips what
+// needs the audio-loopback harness. Under minwine nothing changes.
 
 #include "k32.h"
 #include <mmdeviceapi.h>
@@ -331,11 +342,16 @@ static void family_create(void) {
 static IMMDeviceEnumerator *enum_;
 static IMMDevice *sink_, *mic_;
 
+/// Natively: is there a render, a capture default? (Always under minwine.)
+static int has_render_ = 1, has_capture_ = 1;
+
 static void family_enumerate(void) {
     Family *f = &enumerate_;
-    yes(f, "sink found by FriendlyName", sink_ != 0);
-    // Scream gives no capture endpoint natively (D496 item 2).
-    if (!native_)
+    // Natively the defaults stand for the named endpoints (D496 item 2);
+    // with none of a flow, its checks are skipped (D512).
+    if (has_render_)
+        yes(f, "sink found by FriendlyName", sink_ != 0);
+    if (has_capture_)
         yes(f, "mic found by FriendlyName", mic_ != 0);
     UINT counts[3] = {0, 0, 0};
     for (int fl = 0; fl < 3; fl++) {
@@ -358,8 +374,10 @@ static void family_enumerate(void) {
         rel(u);
         M(c, Release);
     }
-    yes(f, "a playback endpoint", counts[0] >= 1);
-    yes(f, "a capture endpoint", counts[1] >= 1);
+    if (has_render_)
+        yes(f, "a playback endpoint", counts[0] >= 1);
+    if (has_capture_)
+        yes(f, "a capture endpoint", counts[1] >= 1);
     is(f, "eAll is both", counts[2], counts[0] + counts[1]);
     IMMDeviceCollection *c = PAT;
     is(f, "a mask bit above 0xF", (unsigned)M(enum_, EnumAudioEndpoints, eRender, 0x10, &c), E_INVALIDARG);
@@ -390,6 +408,14 @@ static void family_defaults(void) {
         for (int role = 0; role < 3; role++) {
             IMMDevice *d = PAT;
             HRESULT h = M(enum_, GetDefaultAudioEndpoint, (EDataFlow)fl, (ERole)role, &d);
+            if (!(fl ? has_capture_ : has_render_)) {
+                // No endpoint of the flow natively: E_NOTFOUND, NULL
+                // written (D507: r1 and r2 `default-*`; D512).
+                is(f, fl ? "no capture default" : "no playback default", (unsigned)h, E_NOTFOUND_);
+                yes(f, "no default writes NULL", d == 0);
+                rel(d);
+                continue;
+            }
             is(f, fl ? "capture default" : "playback default", (unsigned)h, S_OK);
             if (h == S_OK && live(d)) {
                 WCHAR *id = id_of(d);
@@ -661,6 +687,8 @@ static HRESULT STDMETHODCALLTYPE n_prop(IMMNotificationClient *t, LPCWSTR id, co
 }
 static IMMNotificationClientVtbl note_vt_ = {n_qi, n_add, n_rel, n_state, n_added, n_removed, n_default, n_prop};
 
+static void check_unload(const char *point, const char *what, HRESULT want, int again);
+
 static void family_notify(void) {
     Family *f = &notify_;
     static Note a = {&note_vt_, 1}, b = {&note_vt_, 1};
@@ -671,6 +699,8 @@ static void family_notify(void) {
        E_NOTFOUND_);
     is(f, "Register", (unsigned)M(enum_, RegisterEndpointNotificationCallback, na), S_OK);
     is(f, "no AddRef at Register", (unsigned)a.refs, 1);
+    // A live registration is not counted (D512; Windows' answer is to check).
+    check_unload("registered", "S_OK while a client is registered (D512)", S_OK, 0);
     is(f, "Unregister", (unsigned)M(enum_, UnregisterEndpointNotificationCallback, na), S_OK);
     is(f, "no Release at Unregister", (unsigned)a.refs, 1);
     is(f, "Unregister again", (unsigned)M(enum_, UnregisterEndpointNotificationCallback, na), E_NOTFOUND_);
@@ -686,12 +716,36 @@ static unload_fn can_unload(void) {
     return m ? (unload_fn)(void *)GetProcAddress(m, "DllCanUnloadNow") : 0;
 }
 
-static void check_unload(const char *what, HRESULT want) {
+/// DllCanUnloadNow at `point`: natively an observation only, since Windows'
+/// answer for one state differs between runs (D512), again after a second
+/// when `again`; under minwine the check `what` against `want`.
+static void check_unload(const char *point, const char *what, HRESULT want, int again) {
     Family *f = &unload_;
     unload_fn fn = can_unload();
     yes(f, "mmdevapi.dll loaded with DllCanUnloadNow", fn != 0);
-    if (fn)
-        is(f, what, (unsigned)fn(), (unsigned)want);
+    if (!fn)
+        return;
+    HRESULT h = fn();
+    if (!native_) {
+        is(f, what, (unsigned)h, (unsigned)want);
+        return;
+    }
+    char line[120];
+    unsigned k = append(line, 0, sizeof line, "observe unload-");
+    k = append(line, k, sizeof line, point);
+    k = append(line, k, sizeof line, " ");
+    k = append_hex(line, k, sizeof line, (unsigned)h);
+    append(line, k, sizeof line, "\n");
+    out(line);
+    if (again) {
+        Sleep(1000);
+        k = append(line, 0, sizeof line, "observe unload-");
+        k = append(line, k, sizeof line, point);
+        k = append(line, k, sizeof line, "-after-1s ");
+        k = append_hex(line, k, sizeof line, (unsigned)fn());
+        append(line, k, sizeof line, "\n");
+        out(line);
+    }
 }
 
 static DWORD WINAPI mta_families(void *arg) {
@@ -702,14 +756,23 @@ static DWORD WINAPI mta_families(void *arg) {
     yes(&create_, "an enumerator", enum_ != 0);
     if (!enum_)
         return 0;
-    // D507: Windows answers S_OK while the program holds only the enumerator
-    // (run r2's m9_mmdevice).
-    check_unload("S_OK while only the enumerator lives (D507)", S_OK);
+    // D507, D512: S_OK while the program holds only the enumerator (natively
+    // run r2 asked after two GetDefaultAudioEndpoint calls and got S_OK; run
+    // r3 asked right after this CoCreateInstance and got S_FALSE).
+    check_unload("only-enumerator", "S_OK while only the enumerator lives (D507)", S_OK, 1);
     sink_ = by_name(enum_, eRender, "minwine test sink");
     mic_ = by_name(enum_, eCapture, "minwine test mic");
+    if (native_) {
+        has_render_ = sink_ != 0;
+        has_capture_ = mic_ != 0;
+        if (!has_render_)
+            out("observe no-default-render\n");
+        if (!has_capture_)
+            out("observe no-default-capture\n");
+    }
     // Devices alive: minwine's S_FALSE (D479; Windows' answer is to check).
     if (sink_ || mic_)
-        check_unload("S_FALSE while devices live (D479)", S_FALSE);
+        check_unload("devices", "S_FALSE while devices live (D479)", S_FALSE, 0);
     family_enumerate();
     family_defaults();
     family_ids();
@@ -722,15 +785,16 @@ static DWORD WINAPI mta_families(void *arg) {
     rel(mic_);
     M(enum_, Release);
     sink_ = mic_ = 0;
-    // Everything released and no worker yet: the DLL may unload.
-    check_unload("S_OK with nothing alive", S_OK);
+    // Everything released and no worker yet: the DLL may unload (S_OK in
+    // r2 and r3).
+    check_unload("nothing-alive", "S_OK with nothing alive", S_OK, 0);
     enum_ = mkenum();
     if (enum_) {
         family_notify();
         M(enum_, Release);
-        // The worker started at the first registration pins the DLL (D481;
-        // Windows answered S_FALSE here too, run r2).
-        check_unload("S_FALSE once the worker started (D481)", S_FALSE);
+        // The worker started at the first registration, every client
+        // unregistered: S_FALSE in r2, S_OK in r3; minwine's S_OK (D512).
+        check_unload("after-notify", "S_OK once the worker started and nothing is registered (D512)", S_OK, 1);
     }
     co_uninit();
     return 0;

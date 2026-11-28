@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M9
-- **Amended by:** D503, D508
+- **Amended by:** D503, D508, D511
 - **Superseded by:** —
 
 **Decision.** Task 32 implements mmdevapi and WASAPI's shared mode in a

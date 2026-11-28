@@ -26,11 +26,11 @@
 // paces the refill.
 //
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
-// audio=scream): without minwine's combase export `minwine_com_set_pump`
-// the program prints "observe native yes", uses the default endpoints
-// instead of the profile's named ones, prints every failed check as
-// "differs <family> <what> got <x> want <y>", and skips what needs the
-// audio-loopback harness. Under minwine nothing changes.
+// audio=vbcable since D511, audio=scream before): without minwine's combase
+// export `minwine_com_set_pump` the program prints "observe native yes", uses
+// the default endpoints instead of the profile's named ones, prints every
+// failed check as "differs <family> <what> got <x> want <y>", and skips what
+// needs the audio-loopback harness. Under minwine nothing changes.
 
 #include "k32.h"
 #include <mmdeviceapi.h>

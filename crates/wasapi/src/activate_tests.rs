@@ -91,10 +91,30 @@ fn other_paths_name_no_device() {
 fn the_call_refuses_null_pointers_as_windows() {
     // D507: native runs r1 and r2 `async-null-path`, `async-null-handler`.
     assert_eq!(activate::call_args(true, true, true), Ok(()));
-    for i in 0..3 {
+    for i in 0..2 {
         let mut a = [true; 3];
         a[i] = false;
         assert_eq!(activate::call_args(a[0], a[1], a[2]), Err(hr::E_INVALIDARG), "{i}");
+        // The path and the handler come before the operation pointer.
+        assert_eq!(activate::call_args(a[0], a[1], false), Err(hr::E_INVALIDARG), "{i}");
+    }
+    // D512: run r3 `async-null-operation 0x80004003`.
+    assert_eq!(activate::call_args(true, true, false), Err(hr::E_POINTER));
+}
+
+#[test]
+fn a_blob_with_a_size_and_no_data_is_refused_at_the_call() {
+    // D512: run r3's `m9_wasapi_activate`, `params the call S_OK got 0x80030057`.
+    let blob = |size, data| Params::Variant { vt: activate::VT_BLOB, size, data, kind: 0 };
+    assert_eq!(activate::copy_params(blob(12, false)), Err(hr::STG_E_INVALIDPARAMETER));
+    assert_eq!(activate::copy_params(blob(1, false)), Err(hr::STG_E_INVALIDPARAMETER));
+    assert_eq!(hr::STG_E_INVALIDPARAMETER, 0x8003_0057);
+    // An empty blob, a blob with data, other types and no parameters copy.
+    assert_eq!(activate::copy_params(blob(0, false)), Ok(()));
+    assert_eq!(activate::copy_params(blob(8, true)), Ok(()));
+    assert_eq!(activate::copy_params(Params::None), Ok(()));
+    for vt in [activate::VT_EMPTY, activate::VT_I4] {
+        assert_eq!(activate::copy_params(Params::Variant { vt, size: 12, data: false, kind: 0 }), Ok(()), "{vt}");
     }
 }
 
@@ -148,19 +168,25 @@ fn the_plan_takes_the_path_then_the_interface_and_keeps_the_parameters_for_later
             Ok(Plan { target: Target::Fixed(Flow::Capture, G), params: Ok(()) })
         );
     }
-    // D507: every other interface is E_INVALIDARG (r1 and r2 `-sessmgr`, `-epvol`).
+    // D507: the other audio interfaces are E_INVALIDARG (r1 and r2
+    // `-sessmgr`, `-epvol`).
     for iid in [
         guid::IID_IAUDIOSESSIONMANAGER,
         guid::IID_IAUDIOSESSIONMANAGER2,
         guid::IID_IAUDIOENDPOINTVOLUME,
-        guid::IID_IUNKNOWN,
-        G,
+        guid::IID_IAUDIOMETERINFORMATION,
+        guid::IID_IDEVICETOPOLOGY,
     ] {
         assert_eq!(activate::plan(Path::Default(Flow::Render), ok, &iid), no(hr::E_INVALIDARG));
     }
+    // D512: any other IID is E_NOINTERFACE (r3's `m9_wasapi_activate`).
+    for iid in [guid::IID_IUNKNOWN, G] {
+        assert_eq!(activate::plan(Path::Default(Flow::Render), ok, &iid), no(hr::E_NOINTERFACE));
+    }
     // The order: the path, then the interface; the parameters wait.
     assert_eq!(activate::plan(Path::Unknown, bad, &G), no(hr::E_FILE_NOT_FOUND));
-    assert_eq!(activate::plan(Path::Default(Flow::Render), bad, &G), no(hr::E_INVALIDARG));
+    assert_eq!(activate::plan(Path::Default(Flow::Render), bad, &G), no(hr::E_NOINTERFACE));
+    assert_eq!(activate::plan(Path::Default(Flow::Render), bad, &guid::IID_IAUDIOENDPOINTVOLUME), no(hr::E_INVALIDARG));
     let p = activate::plan(Path::Default(Flow::Render), bad, &guid::IID_IAUDIOCLIENT).unwrap();
     let fin = |h| Err::<(), Refusal>(Refusal { hr: h, loopback: false });
     assert_eq!(p.params, fin(hr::E_INVALIDARG));
@@ -191,12 +217,10 @@ fn the_device_part_needs_an_active_endpoint() {
 #[test]
 fn get_activate_result_waits_for_the_completion() {
     use activate::{COMPLETE, PENDING};
-    assert_eq!(activate::get_result(PENDING, true, true), Err(hr::E_ILLEGAL_METHOD_CALL));
-    assert_eq!(activate::get_result(COMPLETE, true, true), Ok(()));
-    for state in [PENDING, COMPLETE] {
-        assert_eq!(activate::get_result(state, false, true), Err(hr::E_POINTER));
-        assert_eq!(activate::get_result(state, true, false), Err(hr::E_POINTER));
-    }
+    // D512: NULL pointers are not answered (they fault in the DLL, run r3
+    // `async-getresult-null-*`); only the state is.
+    assert_eq!(activate::get_result(PENDING), Err(hr::E_ILLEGAL_METHOD_CALL));
+    assert_eq!(activate::get_result(COMPLETE), Ok(()));
     assert_eq!(hr::E_ILLEGAL_METHOD_CALL, 0x8000_000E);
 }
 

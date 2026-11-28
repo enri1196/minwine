@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D507
+- **Amended by:** D507, D512
 - **Superseded by:** —
 
 **Decision.** mmdevapi exports `ActivateAudioInterfaceAsync` by name. A

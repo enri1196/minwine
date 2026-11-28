@@ -90,8 +90,6 @@ pub fn ftm_marshal(inner: u64, iid: u64, out: u64) -> u32 {
 static LIVE: AtomicU32 = AtomicU32::new(0);
 /// LockServer's count.
 static LOCKS: AtomicU32 = AtomicU32::new(0);
-/// The notification worker started: the DLL is pinned (D481).
-static PINNED: AtomicU32 = AtomicU32::new(0);
 
 pub fn object_made() {
     LIVE.fetch_add(1, Ordering::AcqRel);
@@ -99,10 +97,6 @@ pub fn object_made() {
 
 pub fn object_freed() {
     LIVE.fetch_sub(1, Ordering::AcqRel);
-}
-
-pub fn pinned() {
-    PINNED.store(1, Ordering::Release);
 }
 
 /// LockServer(TRUE) or (FALSE); an unlock without a lock changes nothing.
@@ -115,14 +109,20 @@ pub fn lock_server(lock: bool) {
 }
 
 /// `HRESULT DllCanUnloadNow(void)`: S_OK exactly when no object, factory
-/// or lock is alive and the worker never started (D479). The process's
-/// enumerator is not counted: Windows answers S_OK while a program holds
-/// it (run r2's `m9_mmdevice`, D507); it pins the DLL instead. Whether
-/// devices, collections and clients count on Windows is to check (no
-/// endpoint in runs r1 and r2).
+/// or lock is alive (D479). The process's enumerator is not counted (D507),
+/// nor, since D512, the notification worker, a registration or the pins:
+/// Windows' answer for one program state differs between runs (run r2's
+/// `m9_mmdevice` got S_FALSE after the worker had started and every client
+/// was unregistered, run r3's S_OK at the same point; with only the
+/// enumerator held, r2's S_OK after two GetDefaultAudioEndpoint calls and r3's S_FALSE
+/// right after `CoCreateInstance`), so it counts work of its own that
+/// ends; minwine answers the settled state. The pins (the enumerator, the worker, the completion
+/// threads) keep the code mapped whatever combase's
+/// `CoFreeUnusedLibraries` does with the answer. Whether devices,
+/// collections and clients count on Windows is to check (no endpoint in
+/// runs r1 to r3).
 pub fn can_unload_now() -> u32 {
-    let idle =
-        LIVE.load(Ordering::Acquire) == 0 && LOCKS.load(Ordering::Acquire) == 0 && PINNED.load(Ordering::Acquire) == 0;
+    let idle = LIVE.load(Ordering::Acquire) == 0 && LOCKS.load(Ordering::Acquire) == 0;
     if idle { hr::S_OK } else { hr::S_FALSE }
 }
 

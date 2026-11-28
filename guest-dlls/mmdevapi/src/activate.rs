@@ -10,8 +10,11 @@
 //! client at 32 (0 without one), the program's handler at 40 (one
 //! reference held), the flow at 48, what to activate at 52 (0 refused at
 //! the call, 1 following, 2 fixed), the endpoint's GUID at 56, the
-//! parameters' answer at 72 (an HRESULT, 0 when they were accepted) and
-//! whether that answer is the left-out process loopback at 76 (D507).
+//! parameters' answer at 72 (an HRESULT, 0 when they were accepted),
+//! whether that answer is the left-out process loopback at 76 (D507), and
+//! the vtable of the object's IUnknown at 80: QueryInterface for IUnknown
+//! answers that pointer, not the operation's (D512: Windows' IUnknown is
+//! another pointer than the operation, run r3's `m9_wasapi_activate`).
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
@@ -37,7 +40,8 @@ const KIND: u64 = 52;
 const GUID: u64 = 56;
 const PARAMS: u64 = 72;
 const PARAMS_LOOPBACK: u64 = 76;
-const SIZE: u64 = 80;
+const IDENT: u64 = 80;
+const SIZE: u64 = 88;
 
 const KIND_REFUSED: u32 = 0;
 const KIND_FOLLOWING: u32 = 1;
@@ -47,6 +51,7 @@ const KIND_FIXED: u32 = 2;
 const ACTIVATE_COMPLETED: usize = 3;
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
+static VT_IDENT: AtomicU64 = AtomicU64::new(0);
 /// 1 once the DLL is pinned for the completion threads (D493 item 5).
 static PINNED: AtomicU32 = AtomicU32::new(0);
 
@@ -98,10 +103,9 @@ fn pin() {
     if PINNED.swap(1, Ordering::AcqRel) != 0 {
         return;
     }
+    // Not counted by DllCanUnloadNow (D512).
     let mut module = 0u64;
-    if k::GetModuleHandleExW(PIN_FROM_ADDRESS, f!(worker), ptr::addr_of(&mut module)) != 0 {
-        base::pinned();
-    }
+    k::GetModuleHandleExW(PIN_FROM_ADDRESS, f!(worker), ptr::addr_of(&mut module));
 }
 
 /// Does `handler` answer `iid`? The reference it gives is released.
@@ -118,32 +122,46 @@ fn answers(handler: u64, iid: wasapi::guid::Guid) -> bool {
 /// `HRESULT ActivateAudioInterfaceAsync(LPCWSTR, REFIID, PROPVARIANT *,
 /// IActivateAudioInterfaceCompletionHandler *,
 /// IActivateAudioInterfaceAsyncOperation **)` (D493 items 2 to 9, as
-/// amended by D507).
+/// amended by D507 and D512).
 pub fn call(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
-    // A NULL path, handler or operation pointer: `*out` untouched (D507).
+    // A NULL path or handler (E_INVALIDARG) or operation pointer
+    // (E_POINTER): `*out` untouched (D507, D512).
     if let Err(h) = wa::call_args(path != 0, handler != 0, out != 0) {
         return h;
     }
     write_u64(out, 0);
+    // A handler that is not agile: no operation, no completion (D507).
+    if let Err(h) = wa::agile(answers(handler, IID_IAGILEOBJECT), answers(handler, IID_IMARSHAL)) {
+        return h;
+    }
+    // The operation's reference on the handler, taken before the IID is
+    // read: a NULL IID faults with it held, as on Windows (D512: run r3
+    // `async-null-handler-refs-after 2`). Held until the operation is freed
+    // (D493 item 4).
+    base::add_ref(handler);
     // Read at once: a NULL IID faults in the caller, as on Windows (D507).
     // Its last field first, so NULL faults at address 12 (an access
     // violation) and never reaches a NULL check of a debug build;
     // black_box keeps the read.
     core::hint::black_box(read_u32(iid + 12));
     let iid = read_guid(iid);
-    // A handler that is not agile: no operation, no completion (D507).
-    if let Err(h) = wa::agile(answers(handler, IID_IAGILEOBJECT), answers(handler, IID_IMARSHAL)) {
+    // Copied now: the program may free them once the call returns. A blob
+    // that cannot be copied fails the call (D512).
+    let params = copy_params(params);
+    if let Err(h) = wa::copy_params(params) {
+        base::release(handler);
         return h;
     }
-    // Copied now: the program may free them once the call returns.
     let mut units = [0u16; wa::MAX_PATH_UNITS + 1];
     let n = copy_path(path, &mut units);
-    let plan = wa::plan(wa::parse_path(&units[..n]), copy_params(params), &iid);
+    let plan = wa::plan(wa::parse_path(&units[..n]), params, &iid);
     let o = base::alloc(SIZE);
     if o == 0 {
+        base::release(handler);
         return hr::E_OUTOFMEMORY;
     }
     write_u64(o, VTABLE.load(Ordering::Acquire));
+    write_u64(o + IDENT, VT_IDENT.load(Ordering::Acquire));
     // The program's reference and the completion thread's.
     write_u32(o + REFS, 2);
     match plan {
@@ -175,11 +193,10 @@ pub fn call(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
     let inner = base::ftm(o);
     if inner == 0 {
         base::free(o);
+        base::release(handler);
         return hr::E_OUTOFMEMORY;
     }
     write_u64(o + FTM, inner);
-    // Held until the operation is freed (D493 item 4).
-    base::add_ref(handler);
     write_u64(o + HANDLER, handler);
     base::object_made();
     pin();
@@ -266,13 +283,31 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
     if g == IID_IMARSHAL {
         return base::ftm_marshal(read_u64(this + FTM), iid, out);
     }
-    if g != IID_IUNKNOWN && g != IID_IACTIVATEAUDIOINTERFACEASYNCOPERATION {
+    let p = if g == IID_IUNKNOWN {
+        this + IDENT
+    } else if g == IID_IACTIVATEAUDIOINTERFACEASYNCOPERATION {
+        this
+    } else {
         write_u64(out, 0);
         return hr::E_NOINTERFACE;
-    }
+    };
     add_ref(this);
-    write_u64(out, this);
+    write_u64(out, p);
     hr::S_OK
+}
+
+// The object's IUnknown (D512): the same object 80 bytes in.
+
+extern "system" fn ident_query_interface(this: u64, iid: u64, out: u64) -> u32 {
+    query_interface(this - IDENT, iid, out)
+}
+
+extern "system" fn ident_add_ref(this: u64) -> u32 {
+    add_ref(this - IDENT)
+}
+
+extern "system" fn ident_release(this: u64) -> u32 {
+    release(this - IDENT)
 }
 
 extern "system" fn add_ref(this: u64) -> u32 {
@@ -295,31 +330,45 @@ extern "system" fn release(this: u64) -> u32 {
     n
 }
 
+/// A u64 or u32 stored at a guest pointer, its last byte first: a NULL
+/// pointer faults at a non-zero address (an access violation in the
+/// caller, as on Windows, D512), never at a debug build's NULL check.
+fn store_u64(p: u64, v: u64) {
+    ptr::write_u8(p + 7, (v >> 56) as u8);
+    write_u64(p, v);
+}
+
+fn store_u32(p: u64, v: u32) {
+    ptr::write_u8(p + 3, (v >> 24) as u8);
+    write_u32(p, v);
+}
+
 /// `HRESULT GetActivateResult(HRESULT *activateResult, IUnknown
-/// **activatedInterface)` (D493 item 4, amended by D507).
+/// **activatedInterface)` (D493 item 4, amended by D507 and D512): the
+/// interface is written first, then the result; NULL pointers fault.
 extern "system" fn get_activate_result(this: u64, result: u64, out: u64) -> u32 {
-    if let Err(h) = wa::get_result(ptr::load_u32(this + STATE), result != 0, out != 0) {
-        if h == hr::E_ILLEGAL_METHOD_CALL {
-            // Before the completion: the interface NULL, the result
-            // untouched (D507).
-            write_u64(out, 0);
-        }
+    if let Err(h) = wa::get_result(ptr::load_u32(this + STATE)) {
+        // Before the completion: the interface NULL, the result untouched
+        // (D507).
+        store_u64(out, 0);
         return h;
     }
     let h = read_u32(this + RESULT);
     let c = read_u64(this + IFACE);
-    write_u32(result, h);
     if c != 0 && !hr::failed(h) {
+        store_u64(out, c);
         base::add_ref(c);
-        write_u64(out, c);
     } else {
-        write_u64(out, 0);
+        store_u64(out, 0);
     }
+    store_u32(result, h);
     hr::S_OK
 }
 
 pub fn init() -> bool {
     let v = base::vtable(&[f!(query_interface), f!(add_ref), f!(release), f!(get_activate_result)]);
     VTABLE.store(v, Ordering::Release);
-    v != 0
+    let i = base::vtable(&[f!(ident_query_interface), f!(ident_add_ref), f!(ident_release)]);
+    VT_IDENT.store(i, Ordering::Release);
+    v != 0 && i != 0
 }

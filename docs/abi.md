@@ -3605,12 +3605,16 @@ undocumented exports are absent (D477 item 4).
 **The class.** The registry's seed level 5 adds
 `HKLM\SOFTWARE\Classes\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}`
 (`CLSID_MMDeviceEnumerator`) with the subkey `InprocServer32`: default value
-`%SystemRoot%\System32\mmdevapi.dll` (REG_EXPAND_SZ; a store seeded
-before D507 keeps its REG_SZ `C:\Windows\System32\mmdevapi.dll`),
+`%SystemRoot%\System32\MMDevApi.dll` (REG_EXPAND_SZ, Windows' spelling,
+D512; a store seeded before D512 keeps `%SystemRoot%\System32\mmdevapi.dll`
+and one seeded before D507 its REG_SZ `C:\Windows\System32\mmdevapi.dll`),
 `ThreadingModel` `Both` (D479, D507). Seed level 6 gives the class key its
 default value `MMDeviceEnumerator class` (D507). `CoCreateInstance` gives
 the process's one enumerator, which the DLL never frees and which does not
 count for `DllCanUnloadNow`; the DLL is pinned when it is made (D507).
+`DllCanUnloadNow` answers `S_OK` exactly when no other object, class factory
+or `LockServer` lock is alive; the notification worker, registrations and
+the pins do not count (D512).
 
 **Endpoint IDs** (D480). `{0.0.0.00000000}.{guid}` for a playback endpoint
 and `{0.0.1.00000000}.{guid}` for a capture endpoint, where `guid` is the
@@ -3621,7 +3625,7 @@ direction's one default answers all three roles.
 
 **Notifications** (D481, D490). The first successful
 `RegisterEndpointNotificationCallback` or `RegisterAudioSessionNotification`
-pins the DLL and starts one worker thread for the process (MTA). It owns
+pins the DLL (not counted by `DllCanUnloadNow`, D512) and starts one worker thread for the process (MTA). It owns
 operation 114's `NOTIFY` event and is the only reader of `NOTIFICATIONS`;
 the guest audio DLLs of Tasks 33 and 34 must not take `NOTIFY` while it
 does. It drops what was queued before it started, then calls the
@@ -3679,19 +3683,23 @@ ISimpleAudioVolume, IChannelAudioVolume and IAudioSessionControl
 client's session. A refused loopback, rate-adjust or unknown stream flag
 logs `restriction wasapi-stream-flag absent: ...` once.
 
-**ActivateAudioInterfaceAsync** (D493, D494, D507). A NULL path, handler or
-operation pointer answers `E_INVALIDARG` with nothing written; a NULL IID
-faults in the caller, as on Windows; a handler that answers neither
-IAgileObject nor IMarshal answers `E_ILLEGAL_METHOD_CALL` with
-`*activationOperation` NULL and no completion; otherwise the call copies the path
-(at most 256 units) and the PROPVARIANT, AddRefs the handler and returns an
-`IActivateAudioInterfaceAsyncOperation` (the free-threaded marshaler
-aggregated) at once. One thread per call (`CreateThread`, the first call
+**ActivateAudioInterfaceAsync** (D493, D494, D507, D512). A NULL path or
+handler answers `E_INVALIDARG`, a NULL operation pointer `E_POINTER`, with
+nothing written; a handler that answers neither IAgileObject nor IMarshal
+answers `E_ILLEGAL_METHOD_CALL` with `*activationOperation` NULL and no
+completion; then the call AddRefs the handler and reads the IID (a NULL IID
+faults in the caller with that reference held, as on Windows); a `VT_BLOB`
+with a size and no data answers `STG_E_INVALIDPARAMETER` (`0x80030057`);
+otherwise the call copies the path (at most 256 units) and the PROPVARIANT
+and returns an `IActivateAudioInterfaceAsyncOperation` (the free-threaded
+marshaler aggregated; its IUnknown is another pointer than the operation,
+as on Windows) at once. One thread per call (`CreateThread`, the first call
 pins the DLL) enters the MTA, activates, stores the result, then calls
 `ActivateCompleted` once; `GetActivateResult` answers
 `E_ILLEGAL_METHOD_CALL` (`0x8000000E`) before that (writing NULL to the
 interface and leaving the result untouched), then `S_OK` with the
-result and a new reference on the client (NULL on failure). The operation
+result and a new reference on the client (NULL on failure); it writes the
+interface, then the result, and a NULL pointer faults in the caller. The operation
 holds the handler and the client until it is freed. Paths:
 `{E6327CAD-DCEC-4949-AE8A-991E976A79D2}` and
 `{2EEF81BE-33FA-4800-9670-1CD474972C3F}` (either case) give a *following*
@@ -3704,8 +3712,10 @@ changes (as one from IMMDevice::Activate does; D497). The results come in
 this order (D507): other paths `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)`
 (`0x80070002`), `VAD\Process_Loopback` `E_INVALIDARG` (with
 `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK` parameters logged once as
-`restriction wasapi-process-loopback absent: ...`); an interface other
-than IAudioClient/2/3 `E_INVALIDARG`; no default `E_NOTFOUND`, an absent
+`restriction wasapi-process-loopback absent: ...`); the session managers,
+IAudioEndpointVolume, IAudioMeterInformation and IDeviceTopology
+`E_INVALIDARG`, any other interface but IAudioClient/2/3 `E_NOINTERFACE`;
+no default `E_NOTFOUND`, an absent
 endpoint `AUDCLNT_E_DEVICE_INVALIDATED`; then a PROPVARIANT other than
 `VT_EMPTY` or a 12-byte `VT_BLOB` of the default type `E_INVALIDARG` (the
 loopback type logged as above).

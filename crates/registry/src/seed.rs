@@ -340,14 +340,16 @@ pub const MMDEVICE_CLASS: (&str, &str) = (
 
 /// MMDeviceEnumerator's class name, the class key's default value
 /// (REG_SZ; native runs r1 and r2 `reg-enumerator-default 0 1
-/// mmdeviceenumerator class`, which prints the text in lower case: the
-/// case here is the class's own spelling, to check, D507).
+/// mmdeviceenumerator class`, D507; run r3 `reg-enumerator-default-exact 0
+/// 1 MMDeviceEnumerator class` gives this case, D512).
 pub const MMDEVICE_CLASS_NAME: &str = "MMDeviceEnumerator class";
-/// The server, as REG_EXPAND_SZ (runs r1 and r2
-/// `reg-enumerator-inproc-default 0 2 mmdevapi.dll`, which print the type
-/// and the file name only: the directory part is to check, D507); combase
-/// expands it (D319).
-pub const MMDEVICE_SERVER: &str = r"%SystemRoot%\System32\mmdevapi.dll";
+/// The server, as REG_EXPAND_SZ, as Windows spells it (run r3
+/// `reg-enumerator-inproc-raw 0 2 %SystemRoot%\System32\MMDevApi.dll`,
+/// D512; runs r1 and r2 printed the type and the file name only, D507);
+/// combase expands it (D319). A store seeded before D512 keeps
+/// `mmdevapi.dll`: seeds never overwrite, and the file name's case does not
+/// change what loads.
+pub const MMDEVICE_SERVER: &str = r"%SystemRoot%\System32\MMDevApi.dll";
 
 /// Level 5 (M9 Task 32, D479, as D507 corrected the server's value type):
 /// MMDeviceEnumerator's registration, the server's REG_EXPAND_SZ path with

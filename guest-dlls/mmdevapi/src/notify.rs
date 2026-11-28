@@ -88,10 +88,10 @@ pub fn start_worker() {
     if WORKER.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_err() {
         return;
     }
+    // Pinned: the worker runs the DLL's code for the rest of the process
+    // (D481); the pin is not counted by DllCanUnloadNow (D512).
     let mut module = 0u64;
-    if k::GetModuleHandleExW(PIN_FROM_ADDRESS, crate::f!(worker), ptr::addr_of(&mut module)) != 0 {
-        base::pinned();
-    }
+    k::GetModuleHandleExW(PIN_FROM_ADDRESS, crate::f!(worker), ptr::addr_of(&mut module));
     let t = k::CreateThread(0, 0, crate::f!(worker), 0, 0, 0);
     if t == 0 {
         base::once(8, &[b"mmdevapi: the notification worker could not start; no device notifications (D481)"]);
