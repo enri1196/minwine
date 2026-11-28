@@ -108,6 +108,8 @@ pub struct Note {
     pub kind: u32,
     /// All zero for "no default".
     pub guid: Guid,
+    /// A format change's SDL channel count (offset 36), else 0.
+    pub channels: u32,
 }
 
 impl Note {
@@ -127,5 +129,6 @@ pub fn note(b: &[u8]) -> Option<Note> {
         flow: Flow::from_direction(u32_at(b, 8))?,
         kind: u32_at(b, 12),
         guid: guid_at(b, 16),
+        channels: if u32_at(b, 12) == KIND_FORMAT_CHANGED { u32_at(b, 36) } else { 0 },
     })
 }

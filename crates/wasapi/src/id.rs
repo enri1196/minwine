@@ -13,7 +13,7 @@ const CAPTURE: &[u8; 17] = b"{0.0.1.00000000}.";
 /// The prefix's length in units.
 const PREFIX: usize = 17;
 /// `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`.
-const GUID_TEXT: usize = 38;
+pub const GUID_TEXT: usize = 38;
 /// An ID's length in UTF-16 units, without its NUL.
 pub const UNITS: usize = PREFIX + GUID_TEXT;
 
@@ -34,9 +34,17 @@ pub fn format(flow: Flow, guid: &Guid) -> [u16; UNITS + 1] {
     for (o, &c) in d.iter_mut().zip(prefix(flow).iter()) {
         *o = u16::from(c);
     }
-    let mut n = PREFIX;
-    d[n] = u16::from(b'{');
-    n += 1;
+    d[PREFIX..PREFIX + GUID_TEXT].copy_from_slice(&guid_text(guid));
+    d
+}
+
+/// `guid` as `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`, lower case, without
+/// a NUL (the endpoint IDs' GUID, and the session identifiers', D489 item
+/// 6).
+pub fn guid_text(guid: &Guid) -> [u16; GUID_TEXT] {
+    let mut d = [0u16; GUID_TEXT];
+    d[0] = u16::from(b'{');
+    let mut n = 1;
     for (i, &b) in ORDER.iter().enumerate() {
         if matches!(i, 4 | 6 | 8 | 10) {
             d[n] = u16::from(b'-');

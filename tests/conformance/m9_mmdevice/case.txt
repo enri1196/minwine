@@ -15,8 +15,8 @@ oracle = no
 timeout-seconds = 60
 profiles = audio-loopback
 release-profiles = audio-loopback
-# The temporary session manager refusal is logged (D480 item 6; IAudioClient
-# is activated since slice 4, D483); the worker starts without a failure
-# line, and no operation 114 status lacks an HRESULT (D481, D482).
-stderr-has = minwine[guest]: restriction wasapi-audio-client absent (slice): IMMDevice::Activate(IAudioSessionManager) asked
+# The worker starts without a failure line, and no operation 114 status
+# lacks an HRESULT (D481, D482); slice 5 ended D480 item 6's temporary
+# session manager refusal and its line (D489 item 8, D492 item 4).
 stderr-lacks = minwine[guest]: mmdevapi:
+stderr-lacks = minwine[guest]: restriction wasapi-audio-client

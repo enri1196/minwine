@@ -53,6 +53,8 @@ G(g_iid_notify, 0x7991EEC9, 0x7E89, 0x4D85, 0x83, 0x90, 0x6C, 0x70, 0x3C, 0xEC, 
 G(g_iid_props, 0x886d8eeb, 0x8cf2, 0x4446, 0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99);
 G(g_iid_client, 0x1CB9AD4C, 0xDBFA, 0x4c32, 0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2);
 G(g_iid_sessmgr, 0xBFA971F1, 0x4D5E, 0x40BB, 0x93, 0x5E, 0x96, 0x70, 0x39, 0xBF, 0xBE, 0xE4);
+G(g_iid_sessmgr2, 0x77AA99A0, 0x1BD6, 0x484F, 0x8B, 0xC7, 0x2C, 0x65, 0x4C, 0x9A, 0x9B, 0x6F);
+G(g_iid_meter, 0xC02216F6, 0x8C67, 0x4B5B, 0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64);
 G(g_iid_epvol, 0x5CDF2C82, 0x841E, 0x4546, 0x97, 0x22, 0x0C, 0xF7, 0x40, 0x78, 0x22, 0x9A);
 G(g_iid_random, 0x12345678, 0x1234, 0x5678, 0x9a, 0xbc, 0xde, 0xf0, 0x12, 0x34, 0x56, 0x78);
 static const PROPERTYKEY k_friendly = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
@@ -530,9 +532,20 @@ static void family_activate(void) {
     yes(f, "a client", live(u));
     rel(u);
     u = PAT;
-    // Temporary (D480 item 6): the session managers come with slice 5.
-    is(f, "IAudioSessionManager until slice 5",
-       (unsigned)M(sink_, Activate, &g_iid_sessmgr, CLSCTX_ALL, 0, (void **)&u), E_NOINTERFACE);
+    // The session managers since slice 5 (D489 item 8); m9_wasapi_session
+    // checks them.
+    is(f, "IAudioSessionManager (D489)", (unsigned)M(sink_, Activate, &g_iid_sessmgr, CLSCTX_ALL, 0, (void **)&u),
+       S_OK);
+    yes(f, "a session manager", live(u));
+    rel(u);
+    u = PAT;
+    is(f, "IAudioSessionManager2 (D489)",
+       (unsigned)M(sink_, Activate, &g_iid_sessmgr2, CLSCTX_ALL, 0, (void **)&u), S_OK);
+    yes(f, "a session manager 2", live(u));
+    rel(u);
+    u = PAT;
+    is(f, "IAudioMeterInformation is left out (D477)",
+       (unsigned)M(sink_, Activate, &g_iid_meter, CLSCTX_ALL, 0, (void **)&u), E_NOINTERFACE);
     yes(f, "a refused Activate writes NULL", u == 0);
     u = PAT;
     is(f, "IAudioEndpointVolume is left out (D477)",

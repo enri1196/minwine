@@ -1,5 +1,5 @@
-//! The endpoint's read-only IPropertyStore (D480 item 7). It reads the
-//! endpoint at each call.
+//! The endpoint's read-only IPropertyStore (D480 item 7, D490 item 3). It
+//! reads the endpoint at each call.
 //!
 //! Layout (heap): the vtable at 0, the reference count at 8, the flow at 12,
 //! the endpoint's GUID at 16.
@@ -8,8 +8,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use wasapi::device::Flow;
 use wasapi::guid::{Guid, IID_IPROPERTYSTORE, IID_IUNKNOWN};
-use wasapi::hr;
 use wasapi::props::{self, Key, Prop};
+use wasapi::{format, hr, table};
 
 use crate::base::{self, read_guid};
 use crate::f;
@@ -23,6 +23,8 @@ const SIZE: u64 = 32;
 /// A PROPVARIANT's size, and its value's offset.
 const PROPVARIANT: u64 = 24;
 const VALUE: u64 = 8;
+/// A `BLOB`'s data pointer in a PROPVARIANT (`cbSize` is at [`VALUE`]).
+const BLOB_DATA: u64 = 16;
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
 
@@ -121,6 +123,23 @@ extern "system" fn get_value(this: u64, key: u64, pv: u64) -> u32 {
             }
             write_u16(pv, props::VT_LPWSTR);
             write_u64(pv + VALUE, s);
+            hr::S_OK
+        }
+        // The mix format as a VT_BLOB (D490 item 3); PropVariantClear frees
+        // the CoTaskMem block.
+        Prop::DeviceFormat => {
+            let flow = Flow::from_direction(read_u32(this + FLOW)).unwrap_or(Flow::Render);
+            let Some(t) = Table::read() else { return hr::E_OUTOFMEMORY };
+            let Some(i) = t.find(flow, &read_guid(this + GUID)) else { return hr::S_OK };
+            let dev = table::device_format(ptr::bytes(t.rec(i), table::NAME));
+            let blob = format::mix(dev.map_or(0, |d| d.channels)).extensible();
+            let p = base::cotask_bytes(&blob);
+            if p == 0 {
+                return hr::E_OUTOFMEMORY;
+            }
+            write_u16(pv, props::VT_BLOB);
+            write_u32(pv + VALUE, blob.len() as u32);
+            write_u64(pv + BLOB_DATA, p);
             hr::S_OK
         }
     }

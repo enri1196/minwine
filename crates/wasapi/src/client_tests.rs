@@ -383,18 +383,19 @@ fn services_by_iid_and_flow() {
     assert_eq!(client::service(&guid::IID_IAUDIORENDERCLIENT, Flow::Render), Ok(Service::Render));
     assert_eq!(client::service(&guid::IID_IAUDIORENDERCLIENT, Flow::Capture), Err(hr::AUDCLNT_E_WRONG_ENDPOINT_TYPE));
     assert_eq!(client::service(&guid::IID_IAUDIOCAPTURECLIENT, Flow::Render), Err(hr::AUDCLNT_E_WRONG_ENDPOINT_TYPE));
-    assert_eq!(
-        client::service(&guid::IID_IAUDIOCAPTURECLIENT, Flow::Capture),
-        Ok(Service::Later("IAudioCaptureClient"))
-    );
+    assert_eq!(client::service(&guid::IID_IAUDIOCAPTURECLIENT, Flow::Capture), Ok(Service::Capture), "D488 item 1");
     assert_eq!(client::service(&guid::IID_IAUDIOCLOCK, Flow::Capture), Ok(Service::Clock));
     assert_eq!(client::service(&guid::IID_IAUDIOSTREAMVOLUME, Flow::Render), Ok(Service::StreamVolume));
-    for (g, n) in [
-        (guid::IID_ISIMPLEAUDIOVOLUME, "ISimpleAudioVolume"),
-        (guid::IID_ICHANNELAUDIOVOLUME, "IChannelAudioVolume"),
-        (guid::IID_IAUDIOSESSIONCONTROL, "IAudioSessionControl"),
-    ] {
-        assert_eq!(client::service(&g, Flow::Render), Ok(Service::Later(n)));
+    for flow in [Flow::Render, Flow::Capture] {
+        for (g, want) in [
+            (guid::IID_ISIMPLEAUDIOVOLUME, Service::SimpleVolume),
+            (guid::IID_ICHANNELAUDIOVOLUME, Service::ChannelVolume),
+            (guid::IID_IAUDIOSESSIONCONTROL, Service::SessionControl),
+        ] {
+            assert_eq!(client::service(&g, flow), Ok(want), "D489 item 9");
+        }
+        // IAudioSessionControl2 is reached by QueryInterface, as IAudioClock2.
+        assert_eq!(client::service(&guid::IID_IAUDIOSESSIONCONTROL2, flow), Err(hr::E_NOINTERFACE));
     }
     for g in [guid::IID_IAUDIOCLOCK2, guid::IID_IAUDIOCLOCKADJUSTMENT, guid::IID_IUNKNOWN, guid::IID_IAUDIOCLIENT] {
         assert_eq!(client::service(&g, Flow::Render), Err(hr::E_NOINTERFACE));
@@ -502,4 +503,115 @@ fn call_sites_map_their_statuses() {
     assert_eq!(status::format_hresult(STATUS_NOT_SUPPORTED), Some(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
     assert_eq!(status::hresult(STATUS_NO_SUCH_DEVICE), Some(hr::E_NOTFOUND), "D482's own table is unchanged");
     assert_eq!(status::hresult(STATUS_INVALID_BUFFER_SIZE), None);
+}
+
+#[test]
+fn capture_packets_are_at_most_a_period_and_a_kept_packet_comes_back() {
+    let mut c = ready(0);
+    assert_eq!(c.next_packet(0, 480), 0);
+    assert_eq!(c.next_packet(100, 480), 100, "a short packet is handed out");
+    assert_eq!(c.next_packet(5000, 480), 480, "at most one period (D488 item 2)");
+    assert_eq!(c.capture_get(), Ok(client::CaptureGet::Read));
+    // Nothing ready: BUFFER_EMPTY, and one ReleaseBuffer(0) is allowed.
+    assert_eq!(
+        c.capture_read(client::CapturePacket { frames: 0, flags: 0, position: 0, qpc: 0 }),
+        hr::AUDCLNT_S_BUFFER_EMPTY
+    );
+    assert_eq!(c.capture_release(0), Ok(()));
+    assert_eq!(c.capture_release(0), Err(hr::AUDCLNT_E_OUT_OF_ORDER), "two releases in a row");
+    assert_eq!(c.capture_release(480), Err(hr::AUDCLNT_E_OUT_OF_ORDER), "nothing checked out");
+    let p =
+        client::CapturePacket { frames: 480, flags: client::BUFFERFLAGS_DATA_DISCONTINUITY, position: 960, qpc: 77 };
+    assert_eq!(c.capture_read(p), hr::S_OK);
+    assert!(c.dirty, "a read makes Reset do something");
+    assert_eq!(c.capture_get(), Err(hr::AUDCLNT_E_OUT_OF_ORDER), "GetBuffer twice");
+    assert_eq!(c.capture_release(479), Err(hr::AUDCLNT_E_INVALID_SIZE), "neither the packet nor 0");
+    assert_eq!(c.capture_release(481), Err(hr::AUDCLNT_E_INVALID_SIZE));
+    assert_eq!(c.capture_get(), Err(hr::AUDCLNT_E_OUT_OF_ORDER), "still checked out after a refusal");
+    assert_eq!(c.reset(), Err(hr::AUDCLNT_E_BUFFER_OPERATION_PENDING));
+    assert_eq!(c.capture_release(0), Ok(()), "kept");
+    assert_eq!(c.next_packet(5000, 100), 480, "the kept packet is the next one");
+    assert_eq!(c.capture_get(), Ok(client::CaptureGet::Kept));
+    assert_eq!(c.capture_kept(), p, "the same frames, flags and positions");
+    assert_eq!(c.capture_release(480), Ok(()));
+    assert_eq!(c.capture_get(), Ok(client::CaptureGet::Read));
+    // The state survives its bytes.
+    c.capture_read(p);
+    c.capture_release(0).unwrap();
+    assert_eq!(Client::decode(&c.encode()), c);
+    // Reset drops a kept packet.
+    assert_eq!(c.reset(), Ok(ResetAction::Reset));
+    c.reset_done();
+    assert_eq!((c.held, c.capture_get()), (0, Ok(client::CaptureGet::Read)));
+}
+
+#[test]
+fn an_invalidated_capture_client_releases_then_answers_invalidated() {
+    let mut c = ready(0);
+    c.capture_read(client::CapturePacket { frames: 10, flags: 0, position: 0, qpc: 0 });
+    c.invalidated = true;
+    assert_eq!(c.capture_release(7), Err(hr::AUDCLNT_E_INVALID_SIZE), "the order checks first");
+    assert_eq!(c.capture_release(10), Err(hr::AUDCLNT_E_DEVICE_INVALIDATED));
+    assert_eq!(c.checkout, 0, "released anyway");
+    assert_eq!(c.capture_get(), Err(hr::AUDCLNT_E_DEVICE_INVALIDATED));
+}
+
+#[test]
+fn capture_positions_count_discarded_frames_and_flag_doubt() {
+    use client::{BUFFERFLAGS_DATA_DISCONTINUITY as DISC, BUFFERFLAGS_TIMESTAMP_ERROR as TS};
+    assert_eq!(client::capture_position(1000, 480, false, None), (1000, 0));
+    // A discontinuity confirmed by the second STATUS: captured 2000, 520
+    // left after the 480 read: 1000 again.
+    assert_eq!(client::capture_position(1000, 480, true, Some((2000, 520))), (1000, DISC));
+    // A trim between the STATUS and the READ: the second disagrees.
+    assert_eq!(client::capture_position(1000, 480, true, Some((2000, 400))), (1120, DISC | TS));
+    assert_eq!(client::capture_position(1000, 480, true, None), (1000, DISC));
+    assert_eq!(client::capture_position(0, 480, true, Some((10, 20))), (0, DISC), "never below 0");
+}
+
+#[test]
+fn scaling_works_in_each_representation() {
+    use format::Encoding::{Float, Pcm};
+    let w = |encoding, bits, valid| Wave { encoding, channels: 2, rate: 48000, bits, valid, mask: None };
+    // Float: the left halved, the right untouched.
+    let mut b: Vec<u8> = [1.0f32, -0.5, 0.25, 1.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    client::scale(&mut b, &w(Float, 32, 32), &[0.5, 1.0]);
+    let v: Vec<f32> = b.chunks(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    assert_eq!(v, [0.5, -0.5, 0.125, 1.0]);
+    // 16-bit, rounded to nearest, half away from zero.
+    let mut b: Vec<u8> = [1001i16, -1001, 3, -3].iter().flat_map(|v| v.to_le_bytes()).collect();
+    client::scale(&mut b, &w(Pcm, 16, 16), &[0.5, 0.5]);
+    let v: Vec<i16> = b.chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+    assert_eq!(v, [501, -501, 2, -2]);
+    // 8-bit unsigned around 128.
+    let mut b = [255u8, 0, 128, 129];
+    client::scale(&mut b, &w(Pcm, 8, 8), &[0.5, 0.0]);
+    assert_eq!(b, [192, 128, 128, 128]);
+    // Packed 24-bit, sign kept.
+    let mut b = [0x00, 0x00, 0x80, 0xFE, 0xFF, 0x7F];
+    client::scale(&mut b, &w(Pcm, 24, 24), &[0.5, 0.5]);
+    assert_eq!(b, [0x00, 0x00, 0xC0, 0xFF, 0xFF, 0x3F]);
+    // 32-bit integer.
+    let mut b: Vec<u8> = [i32::MIN, i32::MAX].iter().flat_map(|v| v.to_le_bytes()).collect();
+    client::scale(&mut b, &w(Pcm, 32, 24), &[0.5, 0.5]);
+    let v: Vec<i32> = b.chunks(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    assert_eq!(v, [i32::MIN / 2, i32::MAX / 2 + 1]);
+    // All 1.0, too few factors, a partial frame, no channels: untouched.
+    let mut b = [1u8, 2, 3, 4, 5];
+    client::scale(&mut b, &w(Pcm, 16, 16), &[1.0, 1.0]);
+    client::scale(&mut b, &w(Pcm, 16, 16), &[]);
+    client::scale(&mut b, &Wave { channels: 0, ..w(Pcm, 16, 16) }, &[0.5]);
+    assert_eq!(b, [1, 2, 3, 4, 5]);
+    let mut b = [0x10u8, 0, 0x10, 0, 9];
+    client::scale(&mut b, &w(Pcm, 16, 16), &[0.5]);
+    assert_eq!(b, [0x08, 0, 0x10, 0, 9], "a missing factor is 1.0; the partial frame is left");
+}
+
+#[test]
+fn stream_status_carries_the_capture_counts() {
+    let mut b = [0u8; stream::STATUS_SIZE];
+    b[40..48].copy_from_slice(&5u64.to_le_bytes());
+    b[48..56].copy_from_slice(&9u64.to_le_bytes());
+    let st = stream::status(&b).unwrap();
+    assert_eq!((st.delivered, st.captured), (5, 9));
 }

@@ -1,7 +1,8 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -Wno-c23-extensions -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 32 slice 4 (D483 to D487; the fixture's rules are D487): WASAPI's
+// M9 Task 32 slice 4 (D483 to D487; the fixture's rules are D487, updated by
+// D492 item 4): WASAPI's
 // shared-mode render half through COM only, self-checking (oracle = no:
 // Wine's mmdevapi is not Windows', and the native probe m9_wasapi_probe
 // has not run yet, D477 item 2). It checks what Microsoft's pages state and
@@ -467,8 +468,11 @@ static void family_buffer(IAudioClient *c) {
        E_WRONG_TYPE_);
     yes(f, "NULL after a refusal", u == 0);
     u = PAT;
-    is(f, "ISimpleAudioVolume until slice 5 (D486)", (unsigned)M(c, GetService, &g_iid_simplevol, (void **)&u),
-       E_NOINTERFACE);
+    // A session's volume since slice 5 (D489 item 9); m9_wasapi_session
+    // checks it.
+    is(f, "ISimpleAudioVolume (D489)", (unsigned)M(c, GetService, &g_iid_simplevol, (void **)&u), S_OK);
+    yes(f, "a session volume", live(u));
+    rel(u);
     u = PAT;
     is(f, "an unknown service", (unsigned)M(c, GetService, &g_iid_random, (void **)&u), E_NOINTERFACE);
     yes(f, "NULL for it", u == 0);

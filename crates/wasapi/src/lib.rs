@@ -1,4 +1,4 @@
-//! mmdevapi's and WASAPI's pure logic (M9 Task 32, D479 to D487).
+//! mmdevapi's and WASAPI's pure logic (M9 Task 32, D479 to D490).
 //!
 //! `no_std`, no allocator, no dependency, no `unsafe`: `guest-dlls/mmdevapi`
 //! copies values out of guest memory and out of window-bridge operation
@@ -19,7 +19,11 @@
 //!   formats shared mode supports (D484);
 //! - [`client`]: the audio client's checks, periods, states, render
 //!   buffer, services, clock and stream volume (D483, D485, D486);
-//! - [`stream`]: operation 114's OPEN and STATUS records.
+//! - [`stream`]: operation 114's OPEN and STATUS records;
+//! - [`session`]: the session table, the session volumes and how they
+//!   combine with a stream's, the session events and registrations, and
+//!   the session identifiers (D489);
+//! - capture packets and sample scaling are [`client`]'s (D488).
 //!
 //! What Microsoft's documentation leaves open is marked "to check" in the
 //! decisions and here, with the native probe line that settles it.
@@ -34,11 +38,14 @@ pub mod hr;
 pub mod id;
 pub mod notify;
 pub mod props;
+pub mod session;
 pub mod status;
 pub mod stream;
 pub mod table;
 
 #[cfg(test)]
 mod client_tests;
+#[cfg(test)]
+mod session_tests;
 #[cfg(test)]
 mod tests;

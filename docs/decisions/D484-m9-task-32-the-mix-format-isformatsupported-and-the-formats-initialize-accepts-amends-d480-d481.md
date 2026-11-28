@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D490
 - **Superseded by:** —
 
 **Decision.** Every endpoint's mix format is 32-bit IEEE float at

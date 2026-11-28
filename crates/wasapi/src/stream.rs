@@ -46,6 +46,11 @@ pub struct Status {
     pub written: u64,
     /// Playback: frames SDL took, the position (D468).
     pub consumed: u64,
+    /// Capture: frames handed to the guest since the last Reset.
+    pub delivered: u64,
+    /// Capture: frames SDL put into the stream since the last Reset,
+    /// discarded ones included: the capture position (D488).
+    pub captured: u64,
     /// SDL's device rate, when the record says the device format is known.
     pub device_rate: Option<u32>,
     /// The query's time, performance-counter units (100 ns, D475 item 9).
@@ -72,6 +77,8 @@ pub fn status(b: &[u8]) -> Option<Status> {
         padding: u32_at(b, 20),
         written: u64_at(b, 24),
         consumed: u64_at(b, 32),
+        delivered: u64_at(b, 40),
+        captured: u64_at(b, 48),
         device_rate: (known && rate != 0).then_some(rate),
         query_time: u64_at(b, 88),
     })

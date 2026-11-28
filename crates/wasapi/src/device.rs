@@ -109,15 +109,15 @@ pub fn item(n: u32, count: u32) -> Result<usize, u32> {
 }
 
 /// What `IMMDevice::Activate` does with an interface (D480 item 6, D483
-/// item 1).
+/// item 1, D489 item 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activation {
     /// IAudioClient, IAudioClient2 or IAudioClient3: a new audio client
     /// (D483), one object for the three.
     Client,
-    /// In D477's set, built by a later slice of Task 32: `E_NOINTERFACE`
-    /// for now, logged once as a restriction naming the slice.
-    Later { name: &'static str, slice: u32 },
+    /// IAudioSessionManager or IAudioSessionManager2: a new session manager
+    /// (D489 item 8), one object for the two.
+    SessionManager,
     /// Left out by D477 item 1: `E_NOINTERFACE`.
     LeftOut,
     /// Any other interface: `E_NOINTERFACE` ("The object does not support
@@ -128,16 +128,13 @@ pub enum Activation {
 /// The interfaces `Activate` is asked for, and what it does with each.
 pub fn activation(iid: &Guid) -> Activation {
     const CLIENT: [Guid; 3] = [guid::IID_IAUDIOCLIENT, guid::IID_IAUDIOCLIENT2, guid::IID_IAUDIOCLIENT3];
-    const LATER: [(Guid, &str, u32); 2] = [
-        (guid::IID_IAUDIOSESSIONMANAGER, "IAudioSessionManager", 5),
-        (guid::IID_IAUDIOSESSIONMANAGER2, "IAudioSessionManager2", 5),
-    ];
+    const MANAGER: [Guid; 2] = [guid::IID_IAUDIOSESSIONMANAGER, guid::IID_IAUDIOSESSIONMANAGER2];
     const LEFT_OUT: [Guid; 3] =
         [guid::IID_IAUDIOENDPOINTVOLUME, guid::IID_IAUDIOMETERINFORMATION, guid::IID_IDEVICETOPOLOGY];
     if CLIENT.contains(iid) {
         Activation::Client
-    } else if let Some(&(_, name, slice)) = LATER.iter().find(|(g, _, _)| g == iid) {
-        Activation::Later { name, slice }
+    } else if MANAGER.contains(iid) {
+        Activation::SessionManager
     } else if LEFT_OUT.contains(iid) {
         Activation::LeftOut
     } else {
@@ -147,14 +144,15 @@ pub fn activation(iid: &Guid) -> Activation {
 
 /// `Activate`'s answer for an interface on an endpoint in `state`, before
 /// any object exists: an endpoint that is not active is
-/// `AUDCLNT_E_DEVICE_INVALIDATED`; a client is `S_OK` (the DLL then makes
-/// it); every interface the DLL does not provide is `E_NOINTERFACE`.
+/// `AUDCLNT_E_DEVICE_INVALIDATED`; a client or a session manager is `S_OK`
+/// (the DLL then makes it); every interface the DLL does not provide is
+/// `E_NOINTERFACE`.
 pub fn activate(state: u32, what: Activation) -> u32 {
     if state != DEVICE_STATE_ACTIVE {
         return hr::AUDCLNT_E_DEVICE_INVALIDATED;
     }
     match what {
-        Activation::Client => hr::S_OK,
-        Activation::Later { .. } | Activation::LeftOut | Activation::Unknown => hr::E_NOINTERFACE,
+        Activation::Client | Activation::SessionManager => hr::S_OK,
+        Activation::LeftOut | Activation::Unknown => hr::E_NOINTERFACE,
     }
 }

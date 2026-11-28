@@ -1,6 +1,6 @@
 [package]
 name = "mmdevapi"
-description = "Our mmdevapi.dll (M9 Task 32, D477 to D482): MMDeviceEnumerator, its devices, the read-only property store and the notification clients over window-bridge operation 114."
+description = "Our mmdevapi.dll (M9 Task 32, D477 to D492): MMDeviceEnumerator, its devices, the read-only property store, the notification clients and WASAPI's shared mode (render, capture, sessions) over window-bridge operation 114."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

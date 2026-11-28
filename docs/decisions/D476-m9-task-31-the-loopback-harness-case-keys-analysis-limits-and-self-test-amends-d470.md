@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D491
 - **Superseded by:** —
 
 **Decision.** Task 31 slice 5 built D470's owned PipeWire instance, the

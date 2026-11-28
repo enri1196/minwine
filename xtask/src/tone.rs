@@ -81,7 +81,15 @@ impl Tone {
     }
 }
 
-/// What a case declares about audio (D476 item 3).
+/// One `audio-hotplug` action (D491): add or remove `minwine hotplug sink`
+/// at a time on the case clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hotplug {
+    pub add: bool,
+    pub at_ms: u32,
+}
+
+/// What a case declares about audio (D476 item 3, D491).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AudioCase {
     /// How long the recorder runs from the case clock, before the margin.
@@ -90,11 +98,13 @@ pub struct AudioCase {
     pub expect: Vec<Tone>,
     /// The tones played into the microphone feed, at most one per channel.
     pub inject: Vec<Tone>,
+    /// The hotplug actions, in time order (D491).
+    pub hotplug: Vec<Hotplug>,
 }
 
 impl AudioCase {
     pub fn is_empty(&self) -> bool {
-        self.record_ms.is_none() && self.expect.is_empty() && self.inject.is_empty()
+        self.record_ms.is_none() && self.expect.is_empty() && self.inject.is_empty() && self.hotplug.is_empty()
     }
 }
 

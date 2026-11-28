@@ -148,11 +148,13 @@ fn activation_makes_clients_and_answers_no_interface_and_invalidated_endpoints()
     }
     assert_eq!(device::activate(device::DEVICE_STATE_ACTIVE, Activation::Client), hr::S_OK);
     assert_eq!(device::activate(device::DEVICE_STATE_NOTPRESENT, Activation::Client), hr::AUDCLNT_E_DEVICE_INVALIDATED);
-    let later = device::activation(&guid::IID_IAUDIOSESSIONMANAGER);
-    assert_eq!(later, Activation::Later { name: "IAudioSessionManager", slice: 5 });
+    for g in [guid::IID_IAUDIOSESSIONMANAGER, guid::IID_IAUDIOSESSIONMANAGER2] {
+        assert_eq!(device::activation(&g), Activation::SessionManager, "D489 item 8");
+    }
+    assert_eq!(device::activate(device::DEVICE_STATE_ACTIVE, Activation::SessionManager), hr::S_OK);
     assert_eq!(
-        device::activation(&guid::IID_IAUDIOSESSIONMANAGER2),
-        Activation::Later { name: "IAudioSessionManager2", slice: 5 }
+        device::activate(device::DEVICE_STATE_NOTPRESENT, Activation::SessionManager),
+        hr::AUDCLNT_E_DEVICE_INVALIDATED
     );
     for g in [guid::IID_IAUDIOENDPOINTVOLUME, guid::IID_IAUDIOMETERINFORMATION, guid::IID_IDEVICETOPOLOGY] {
         assert_eq!(device::activation(&g), Activation::LeftOut);
@@ -160,7 +162,7 @@ fn activation_makes_clients_and_answers_no_interface_and_invalidated_endpoints()
     for g in [guid::IID_IUNKNOWN, guid::IID_IMMDEVICE, guid::IID_IAUDIORENDERCLIENT, G] {
         assert_eq!(device::activation(&g), Activation::Unknown);
     }
-    for a in [later, Activation::LeftOut, Activation::Unknown] {
+    for a in [Activation::LeftOut, Activation::Unknown] {
         assert_eq!(device::activate(device::DEVICE_STATE_ACTIVE, a), hr::E_NOINTERFACE);
         assert_eq!(device::activate(device::DEVICE_STATE_NOTPRESENT, a), hr::AUDCLNT_E_DEVICE_INVALIDATED);
     }
@@ -179,9 +181,14 @@ fn guids_have_windows_layout() {
 
 #[test]
 fn the_store_holds_the_friendly_name_and_answers_empty_for_others() {
-    assert_eq!(props::count(), 1);
+    assert_eq!(props::count(), 2);
     assert_eq!(props::key_at(0), Ok(props::PKEY_DEVICE_FRIENDLYNAME));
-    assert_eq!(props::key_at(1), Err(hr::E_INVALIDARG));
+    assert_eq!(props::key_at(1), Ok(props::PKEY_AUDIOENGINE_DEVICEFORMAT), "D490 item 3");
+    assert_eq!(props::key_at(2), Err(hr::E_INVALIDARG));
+    assert_eq!(props::lookup(&props::PKEY_AUDIOENGINE_DEVICEFORMAT), Some(props::Prop::DeviceFormat));
+    // {f19f064d-082c-4e27-bc73-6882a1bb8e4c}, 0
+    assert_eq!(&props::PKEY_AUDIOENGINE_DEVICEFORMAT[..4], &[0x4D, 0x06, 0x9F, 0xF1]);
+    assert_eq!(&props::PKEY_AUDIOENGINE_DEVICEFORMAT[16..], &[0, 0, 0, 0]);
     assert_eq!(props::key_at(u32::MAX), Err(hr::E_INVALIDARG));
     assert_eq!(props::lookup(&props::PKEY_DEVICE_FRIENDLYNAME), Some(props::Prop::FriendlyName));
     assert_eq!(props::lookup(&props::PKEY_DEVICE_DEVICEDESC), None, "left out (D480 item 7)");
@@ -281,9 +288,29 @@ fn records_parse_at_the_abi_offsets() {
     assert!(!note.no_endpoint());
     n[16..32].copy_from_slice(&[0; 16]);
     assert!(table::note(&n).unwrap().no_endpoint());
+    assert_eq!(note.channels, 0, "only a format record carries channels");
+    n[12..16].copy_from_slice(&table::KIND_FORMAT_CHANGED.to_le_bytes());
+    n[36..40].copy_from_slice(&6u32.to_le_bytes());
+    assert_eq!(table::note(&n).unwrap().channels, 6, "SDL's channels at 36");
     n[8] = 9;
     assert_eq!(table::note(&n), None, "a bad direction");
     assert_eq!(table::note(&n[..47]), None, "short");
+}
+
+#[test]
+fn the_format_cache_reports_only_changes_of_the_property() {
+    let mut f = notify::Formats::default();
+    const H: Guid = [7; 16];
+    f.know(Flow::Render, &G, 2);
+    assert!(!f.update(Flow::Render, &G, 2), "same channels");
+    assert!(!f.update(Flow::Render, &G, 3), "3 is no mix layout: still 2 (D484 item 1)");
+    assert!(f.update(Flow::Render, &G, 6), "stereo to 5.1");
+    assert!(f.update(Flow::Capture, &G, 6), "another flow is another endpoint");
+    assert!(f.update(Flow::Render, &H, 2), "an endpoint never seen counts as changed");
+    for i in 0..notify::MAX_FORMATS as u8 {
+        f.know(Flow::Capture, &[i; 16], 1);
+    }
+    assert!(f.update(Flow::Render, &G, 6), "forgotten when the cache is full: a change");
 }
 
 #[test]
@@ -308,25 +335,33 @@ fn registration_never_counts_references_and_finds_by_pointer() {
 }
 
 fn note(kind: u32, flow: Flow, guid: Guid) -> table::Note {
-    table::Note { generation: 1, flow, kind, guid }
+    table::Note { generation: 1, flow, kind, guid, channels: 0 }
 }
 
 #[test]
 fn each_record_gives_d481s_callbacks() {
-    let added: Vec<Callback> = notify::callbacks(&note(table::KIND_ADDED, Flow::Render, G)).iter().collect();
+    let added: Vec<Callback> = notify::callbacks(&note(table::KIND_ADDED, Flow::Render, G), false).iter().collect();
     assert_eq!(added, [Callback::Added, Callback::StateChanged(device::DEVICE_STATE_ACTIVE)]);
-    let removed: Vec<Callback> = notify::callbacks(&note(table::KIND_REMOVED, Flow::Capture, G)).iter().collect();
+    let removed: Vec<Callback> =
+        notify::callbacks(&note(table::KIND_REMOVED, Flow::Capture, G), false).iter().collect();
     assert_eq!(removed, [Callback::StateChanged(device::DEVICE_STATE_NOTPRESENT)]);
     let default: Vec<Callback> =
-        notify::callbacks(&note(table::KIND_DEFAULT_CHANGED, Flow::Capture, [0; 16])).iter().collect();
+        notify::callbacks(&note(table::KIND_DEFAULT_CHANGED, Flow::Capture, [0; 16]), false).iter().collect();
     assert_eq!(
         default,
         [0, 1, 2].map(|role| Callback::DefaultChanged { flow: device::E_CAPTURE, role }),
         "once per role, console first"
     );
     for kind in [table::KIND_FORMAT_CHANGED, 0, 5, u32::MAX] {
-        assert_eq!(notify::callbacks(&note(kind, Flow::Render, G)).iter().count(), 0, "kind {kind}");
+        assert_eq!(notify::callbacks(&note(kind, Flow::Render, G), false).iter().count(), 0, "kind {kind}");
     }
+    for kind in [0, 5, u32::MAX] {
+        assert_eq!(notify::callbacks(&note(kind, Flow::Render, G), true).iter().count(), 0, "kind {kind}");
+    }
+    let format: Vec<Callback> =
+        notify::callbacks(&note(table::KIND_FORMAT_CHANGED, Flow::Render, G), true).iter().collect();
+    assert_eq!(format, [Callback::PropertyChanged], "D490 item 2");
+    assert_eq!(Callback::PropertyChanged.slot(), 7);
     assert_eq!(Callback::StateChanged(1).slot(), 3);
     assert_eq!(Callback::Added.slot(), 4);
     assert_eq!(Callback::DefaultChanged { flow: 0, role: 0 }.slot(), 6);

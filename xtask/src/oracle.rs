@@ -50,6 +50,11 @@
 //!                                                              (optional, one per channel: a tone played into
 //!                                                               `minwine mic feed`: channel, Hz, peak, duration
 //!                                                               ms, offset ms on the case clock)
+//!                                        audio-hotplug = add 1500
+//!                                                              (optional, repeatable, at most 8: add or remove
+//!                                                               `minwine hotplug sink` inside the owned instance
+//!                                                               at ms on the case clock; in time order,
+//!                                                               alternating, starting with add; D491)
 //! tests/conformance/<case>/expected/     stdout, stderr, exit, wine-version, work/** (written by this command)
 //! ```
 //!
@@ -75,7 +80,7 @@ use std::time::Duration;
 use crate::conformance::{self, CASE_TIMEOUT, Ended};
 use crate::corpus::{self, Source};
 use crate::m9check::Profile;
-use crate::tone::{AudioCase, Channel, Tone};
+use crate::tone::{AudioCase, Channel, Hotplug, Tone};
 use crate::util::{self, Result, data_lines};
 
 /// Longest Wine's setup may take, and the longest its server may take to
@@ -264,7 +269,42 @@ pub fn parse_tone(value: &str, inject: bool) -> Result<Tone> {
     Ok(Tone { channel, hz, peak, duration_ms, start_min_ms, start_max_ms })
 }
 
-/// The rules across the audio keys of one case (D476 item 3).
+/// The most `audio-hotplug` lines of a case (D491).
+const MAX_HOTPLUG: usize = 8;
+
+/// An `audio-hotplug` value: `<add|remove> <ms>` (D491).
+pub fn parse_hotplug(value: &str) -> Result<Hotplug> {
+    let f: Vec<&str> = value.split_whitespace().collect();
+    let [action, ms] = f.as_slice() else { return Err("audio-hotplug takes <add|remove> <ms>".into()) };
+    let add = match *action {
+        "add" => true,
+        "remove" => false,
+        other => return Err(format!("audio-hotplug: the action is add or remove, not {other:?}")),
+    };
+    let at_ms: u32 = ms.parse().map_err(|_| format!("audio-hotplug: {ms:?} is not whole ms"))?;
+    if at_ms > MAX_RECORD_MS {
+        return Err(format!("audio-hotplug: {at_ms} ms is past {MAX_RECORD_MS} ms"));
+    }
+    Ok(Hotplug { add, at_ms })
+}
+
+/// The rules across a case's `audio-hotplug` lines (D491 item 1).
+fn check_hotplug(h: &[Hotplug]) -> Result<()> {
+    if h.len() > MAX_HOTPLUG {
+        return Err(format!("at most {MAX_HOTPLUG} audio-hotplug lines"));
+    }
+    for (i, x) in h.iter().enumerate() {
+        if x.add != (i % 2 == 0) {
+            return Err("audio-hotplug lines alternate, starting with add".into());
+        }
+        if i > 0 && x.at_ms <= h[i - 1].at_ms {
+            return Err(format!("audio-hotplug at {} ms is not after the line before it", x.at_ms));
+        }
+    }
+    Ok(())
+}
+
+/// The rules across the audio keys of one case (D476 item 3, D491).
 fn check_audio(a: &AudioCase, profiles: &[Profile]) -> Result<()> {
     if a.is_empty() {
         return Ok(());
@@ -272,6 +312,7 @@ fn check_audio(a: &AudioCase, profiles: &[Profile]) -> Result<()> {
     if !profiles.contains(&Profile::AudioLoopback) {
         return Err("audio keys need the audio-loopback profile".into());
     }
+    check_hotplug(&a.hotplug)?;
     for (key, tones) in [("audio-tone", &a.expect), ("audio-inject", &a.inject)] {
         if tones.len() == 2 && tones[0].channel == tones[1].channel {
             return Err(format!("{key} names the {} channel twice", tones[0].channel.name()));
@@ -404,6 +445,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                 }
                 "audio-tone" => audio.expect.push(parse_tone(v, false).map_err(at)?),
                 "audio-inject" => audio.inject.push(parse_tone(v, true).map_err(at)?),
+                "audio-hotplug" => audio.hotplug.push(parse_hotplug(v).map_err(at)?),
                 other => return Err(at(format!("unknown key {other:?}"))),
             }
         }
@@ -894,6 +936,29 @@ mod tests {
         assert!(bad("au-rec0", "audio-record-ms = 0\n"));
         assert!(bad("au-rec-big", "audio-record-ms = 60001\n"));
         assert!(!bad("au-inject-only", "audio-inject = left 1000 0.5 500 0\n"), "an injection needs no recording");
+        // audio-hotplug (D491).
+        let hp = load("au-hp", &format!("{base}audio-hotplug = add 1500\naudio-hotplug = remove 4500\n")).unwrap();
+        assert_eq!(
+            hp[0].audio.hotplug,
+            [Hotplug { add: true, at_ms: 1500 }, Hotplug { add: false, at_ms: 4500 }],
+            "in order"
+        );
+        assert!(!bad("au-hp-end-added", "audio-hotplug = add 0\n"), "the node may stay to the end");
+        assert!(bad("au-hp-remove-first", "audio-hotplug = remove 100\n"), "starts with add");
+        assert!(bad("au-hp-twice", "audio-hotplug = add 100\naudio-hotplug = add 200\n"), "alternates");
+        assert!(bad("au-hp-order", "audio-hotplug = add 200\naudio-hotplug = remove 200\n"), "strictly later");
+        assert!(bad("au-hp-back", "audio-hotplug = add 200\naudio-hotplug = remove 100\n"), "in time order");
+        assert!(bad("au-hp-verb", "audio-hotplug = plug 100\n"));
+        assert!(bad("au-hp-ms", "audio-hotplug = add 1.5\n"));
+        assert!(bad("au-hp-late", "audio-hotplug = add 60001\n"));
+        assert!(bad("au-hp-arity", "audio-hotplug = add\n"));
+        let nine: String =
+            (0..9).map(|i| format!("audio-hotplug = {} {}\n", ["add", "remove"][i % 2], 100 * i)).collect();
+        assert!(bad("au-hp-nine", &nine), "at most 8");
+        assert!(
+            load("au-hp-profile", "exe = a.exe\nsince = M9\naudio-hotplug = add 100\n").is_err(),
+            "needs audio-loopback"
+        );
     }
 
     #[test]

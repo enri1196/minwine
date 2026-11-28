@@ -21,7 +21,7 @@ release-profiles = audio-loopback
 audio-record-ms = 6000
 audio-tone = left 880 0.5 600 0..2500
 audio-tone = right 1320 0.25 600 600..4500
-# The temporary slice 5 service refusal is logged (D486 item 1), and no
-# operation 114 status lacks an HRESULT (D482).
-stderr-has = minwine[guest]: restriction wasapi-audio-service absent (slice): IAudioClient::GetService(ISimpleAudioVolume) asked
+# No operation 114 status lacks an HRESULT (D482); slice 5 ended D486 item
+# 1's temporary service refusal and its line (D489 item 9, D492 item 4).
 stderr-lacks = minwine[guest]: mmdevapi:
+stderr-lacks = minwine[guest]: restriction wasapi-audio-service

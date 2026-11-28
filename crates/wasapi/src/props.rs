@@ -1,5 +1,6 @@
-//! The endpoint property store's keys and answers (D480 item 7). The store
-//! is read-only and holds the properties whose values SDL supplies.
+//! The endpoint property store's keys and answers (D480 item 7, D490
+//! item 3). The store is read-only and holds the properties whose values
+//! minwine can give.
 
 use crate::guid;
 use crate::hr;
@@ -33,15 +34,24 @@ pub const PKEY_DEVICE_FRIENDLYNAME: Key = key(DEVICE, 14);
 /// value).
 pub const PKEY_DEVICE_DEVICEDESC: Key = key(DEVICE, 2);
 
+/// `PKEY_AudioEngine_DeviceFormat` (`<mmdeviceapi.h>`): `VT_BLOB`, a
+/// `WAVEFORMATEX` (D490 item 3: the endpoint's mix format).
+pub const PKEY_AUDIOENGINE_DEVICEFORMAT: Key =
+    key(guid::of(0xF19F_064D, 0x082C, 0x4E27, [0xBC, 0x73, 0x68, 0x82, 0xA1, 0xBB, 0x8E, 0x4C]), 0);
+
 /// A property the store holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prop {
     /// SDL's device name, `VT_LPWSTR`.
     FriendlyName,
+    /// The mix format as a 40-byte `WAVEFORMATEXTENSIBLE`, `VT_BLOB` (D490
+    /// item 3).
+    DeviceFormat,
 }
 
 /// The store's properties, in `GetAt` order.
-const KEYS: [(Key, Prop); 1] = [(PKEY_DEVICE_FRIENDLYNAME, Prop::FriendlyName)];
+const KEYS: [(Key, Prop); 2] =
+    [(PKEY_DEVICE_FRIENDLYNAME, Prop::FriendlyName), (PKEY_AUDIOENGINE_DEVICEFORMAT, Prop::DeviceFormat)];
 
 /// `GetCount`.
 pub fn count() -> u32 {
@@ -63,6 +73,7 @@ pub fn lookup(k: &Key) -> Option<Prop> {
 /// `VARTYPE`s the store gives.
 pub const VT_EMPTY: u16 = 0;
 pub const VT_LPWSTR: u16 = 31;
+pub const VT_BLOB: u16 = 65;
 
 /// `STGM_*` access modes.
 pub const STGM_READ: u32 = 0;

@@ -33,8 +33,10 @@ pub const ACCEPTED_FLAGS: u32 = STREAMFLAGS_CROSSPROCESS
     | SESSIONFLAGS_DISPLAY_HIDE
     | SESSIONFLAGS_DISPLAY_HIDEWHENEXPIRED;
 
-/// `AUDCLNT_BUFFERFLAGS_SILENT`.
+/// `_AUDCLNT_BUFFERFLAGS`.
+pub const BUFFERFLAGS_DATA_DISCONTINUITY: u32 = 0x1;
 pub const BUFFERFLAGS_SILENT: u32 = 0x2;
+pub const BUFFERFLAGS_TIMESTAMP_ERROR: u32 = 0x4;
 
 /// 100-ns units per second (`REFERENCE_TIME`).
 pub const HNS_PER_SEC: u64 = 10_000_000;
@@ -213,27 +215,32 @@ pub fn client_properties(initialized: bool, size: u32, offload: u32, options: u3
     Ok(())
 }
 
-/// What `GetService` gives (D486 item 1).
+/// What `GetService` gives (D486 item 1, D488 item 1, D489 item 9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Service {
     Render,
+    Capture,
     Clock,
     StreamVolume,
-    /// In D477's set, built by slice 5: `E_NOINTERFACE`, logged once.
-    Later(&'static str),
+    /// The client's session's ISimpleAudioVolume.
+    SimpleVolume,
+    /// The client's session's IChannelAudioVolume.
+    ChannelVolume,
+    /// The client's session's IAudioSessionControl (and 2).
+    SessionControl,
 }
 
 /// `GetService(riid)` on a client of `flow`, once initialised and live.
 pub fn service(iid: &Guid, flow: Flow) -> Result<Service, u32> {
     match *iid {
         guid::IID_IAUDIORENDERCLIENT if flow == Flow::Render => Ok(Service::Render),
-        guid::IID_IAUDIOCAPTURECLIENT if flow == Flow::Capture => Ok(Service::Later("IAudioCaptureClient")),
+        guid::IID_IAUDIOCAPTURECLIENT if flow == Flow::Capture => Ok(Service::Capture),
         guid::IID_IAUDIORENDERCLIENT | guid::IID_IAUDIOCAPTURECLIENT => Err(hr::AUDCLNT_E_WRONG_ENDPOINT_TYPE),
         guid::IID_IAUDIOCLOCK => Ok(Service::Clock),
         guid::IID_IAUDIOSTREAMVOLUME => Ok(Service::StreamVolume),
-        guid::IID_ISIMPLEAUDIOVOLUME => Ok(Service::Later("ISimpleAudioVolume")),
-        guid::IID_ICHANNELAUDIOVOLUME => Ok(Service::Later("IChannelAudioVolume")),
-        guid::IID_IAUDIOSESSIONCONTROL => Ok(Service::Later("IAudioSessionControl")),
+        guid::IID_ISIMPLEAUDIOVOLUME => Ok(Service::SimpleVolume),
+        guid::IID_ICHANNELAUDIOVOLUME => Ok(Service::ChannelVolume),
+        guid::IID_IAUDIOSESSIONCONTROL => Ok(Service::SessionControl),
         _ => Err(hr::E_NOINTERFACE),
     }
 }
@@ -287,10 +294,20 @@ pub struct Client {
     pub last_epoch: u64,
     /// The stream volume's levels, one per channel (D486 item 4).
     pub volumes: [f32; MAX_CHANNELS],
+    /// Capture (D488): the frames of the packet in the client's buffer,
+    /// checked out or kept by `ReleaseBuffer(0)` (0: none), and its flags,
+    /// device position and query time.
+    pub held: u32,
+    pub held_flags: u32,
+    pub held_position: u64,
+    pub held_qpc: u64,
+    /// Capture: the last `GetBuffer` answered `AUDCLNT_S_BUFFER_EMPTY`, so
+    /// one `ReleaseBuffer(0)` is allowed (D488 item 5).
+    pub empty_get: bool,
 }
 
 /// The bytes a [`Client`] takes in the guest object.
-pub const STATE_SIZE: usize = 56;
+pub const STATE_SIZE: usize = 88;
 
 impl Default for Client {
     fn default() -> Self {
@@ -306,6 +323,11 @@ impl Default for Client {
             last_position: 0,
             last_epoch: 0,
             volumes: [1.0; MAX_CHANNELS],
+            held: 0,
+            held_flags: 0,
+            held_position: 0,
+            held_qpc: 0,
+            empty_get: false,
         }
     }
 }
@@ -351,6 +373,11 @@ impl Client {
             last_position: get_u64(b, 8),
             last_epoch: get_u64(b, 16),
             volumes,
+            held: get_u32(b, 56),
+            held_flags: get_u32(b, 60),
+            held_position: get_u64(b, 64),
+            held_qpc: get_u64(b, 72),
+            empty_get: b[80] & 1 != 0,
         }
     }
 
@@ -373,6 +400,11 @@ impl Client {
         for (i, v) in self.volumes.iter().enumerate() {
             b[24 + 4 * i..28 + 4 * i].copy_from_slice(&v.to_bits().to_le_bytes());
         }
+        b[56..60].copy_from_slice(&self.held.to_le_bytes());
+        b[60..64].copy_from_slice(&self.held_flags.to_le_bytes());
+        b[64..72].copy_from_slice(&self.held_position.to_le_bytes());
+        b[72..80].copy_from_slice(&self.held_qpc.to_le_bytes());
+        b[80] = u8::from(self.empty_get);
         b
     }
 
@@ -454,6 +486,8 @@ impl Client {
         self.dirty = false;
         self.started = false;
         self.last_position = 0;
+        self.held = 0;
+        self.empty_get = false;
     }
 
     /// `SetEventHandle(handle)` (D485 item 4): `Ok` means EVENT.
@@ -521,6 +555,67 @@ impl Client {
         Ok(Release::Write { frames, silent: flags & BUFFERFLAGS_SILENT != 0 })
     }
 
+    /// The next capture packet's frames (D488 items 2 and 3): a kept packet,
+    /// else the smaller of the frames `ready` and one engine `period`.
+    pub fn next_packet(&self, ready: u32, period: u32) -> u32 {
+        if self.held != 0 { self.held } else { ready.min(period.max(1)) }
+    }
+
+    /// `IAudioCaptureClient::GetBuffer`'s checks after the pointers (D488
+    /// item 4, steps 2 to 4).
+    pub fn capture_get(&self) -> Result<CaptureGet, u32> {
+        if self.checkout != 0 {
+            return Err(hr::AUDCLNT_E_OUT_OF_ORDER);
+        }
+        if self.invalidated {
+            return Err(hr::AUDCLNT_E_DEVICE_INVALIDATED);
+        }
+        Ok(if self.held != 0 { CaptureGet::Kept } else { CaptureGet::Read })
+    }
+
+    /// A kept packet is checked out again.
+    pub fn capture_kept(&mut self) -> CapturePacket {
+        self.checkout = self.held;
+        self.empty_get = false;
+        CapturePacket { frames: self.held, flags: self.held_flags, position: self.held_position, qpc: self.held_qpc }
+    }
+
+    /// A READ gave `p.frames` (0: `AUDCLNT_S_BUFFER_EMPTY`, D488 item 4
+    /// step 5); otherwise the packet is checked out (step 6).
+    pub fn capture_read(&mut self, p: CapturePacket) -> u32 {
+        if p.frames == 0 {
+            self.empty_get = true;
+            return hr::AUDCLNT_S_BUFFER_EMPTY;
+        }
+        self.held = p.frames;
+        self.checkout = p.frames;
+        self.held_flags = p.flags;
+        self.held_position = p.position;
+        self.held_qpc = p.qpc;
+        self.empty_get = false;
+        self.dirty = true;
+        hr::S_OK
+    }
+
+    /// `IAudioCaptureClient::ReleaseBuffer(frames)` (D488 item 5).
+    pub fn capture_release(&mut self, frames: u32) -> Result<(), u32> {
+        if self.checkout == 0 {
+            if frames == 0 && self.empty_get {
+                self.empty_get = false;
+                return Ok(());
+            }
+            return Err(hr::AUDCLNT_E_OUT_OF_ORDER);
+        }
+        if frames == self.checkout {
+            self.held = 0;
+        } else if frames != 0 {
+            return Err(hr::AUDCLNT_E_INVALID_SIZE);
+        }
+        self.checkout = 0;
+        self.empty_get = false;
+        if self.invalidated { Err(hr::AUDCLNT_E_DEVICE_INVALIDATED) } else { Ok(()) }
+    }
+
     /// The clock's position in frames (D486 item 3): `consumed` of `epoch`,
     /// never below the last one reported in that epoch.
     pub fn position(&mut self, epoch: u64, consumed: u64) -> u64 {
@@ -574,6 +669,96 @@ impl Client {
     pub fn factors(&self) -> Option<&[f32]> {
         let v = &self.volumes[..usize::from(self.channels).min(MAX_CHANNELS)];
         if v.iter().all(|&l| l == 1.0) { None } else { Some(v) }
+    }
+}
+
+/// What `IAudioCaptureClient::GetBuffer` does once its checks passed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureGet {
+    /// Hand out the packet kept by `ReleaseBuffer(0)` again.
+    Kept,
+    /// STATUS, then READ the next packet.
+    Read,
+}
+
+/// A capture packet as `GetBuffer` hands it out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CapturePacket {
+    pub frames: u32,
+    pub flags: u32,
+    pub position: u64,
+    pub qpc: u64,
+}
+
+/// A capture packet's device position and flags (D488 item 4): `first` is
+/// STATUS's `captured` less its padding before the READ; READ gave `frames`
+/// and `discontinuity`; `after` is the second STATUS's `(captured,
+/// padding)`, read only after a discontinuity. A position the second STATUS
+/// disagrees with is replaced and flagged `TIMESTAMP_ERROR`.
+pub fn capture_position(first: u64, frames: u32, discontinuity: bool, after: Option<(u64, u32)>) -> (u64, u32) {
+    if !discontinuity {
+        return (first, 0);
+    }
+    let mut flags = BUFFERFLAGS_DATA_DISCONTINUITY;
+    let mut position = first;
+    if let Some((captured, padding)) = after {
+        let second = captured.saturating_sub(u64::from(padding)).saturating_sub(u64::from(frames));
+        if second != first {
+            position = second;
+            flags |= BUFFERFLAGS_TIMESTAMP_ERROR;
+        }
+    }
+    (position, flags)
+}
+
+/// Scale `frames` of `w` in `buf` by one factor per channel (D488 item 9),
+/// in the format's own representation, rounded to nearest. Factors of 1.0
+/// leave a channel untouched; `factors` shorter than the channels leaves
+/// the others.
+pub fn scale(buf: &mut [u8], w: &Wave, factors: &[f32]) {
+    let ch = usize::from(w.channels);
+    let bytes = usize::from(w.bits / 8);
+    if ch == 0 || bytes == 0 || factors.iter().take(ch).all(|&f| f == 1.0) {
+        return;
+    }
+    let frame = ch * bytes;
+    for f in buf.chunks_exact_mut(frame) {
+        for (c, s) in f.chunks_exact_mut(bytes).enumerate() {
+            let k = factors.get(c).copied().unwrap_or(1.0);
+            if k != 1.0 {
+                scale_sample(s, w.encoding == format::Encoding::Float, f64::from(k));
+            }
+        }
+    }
+}
+
+/// Round half away from zero (`no_std` has no `f64::round`); the values
+/// here fit in an `i64`.
+fn round(v: f64) -> f64 {
+    if v < 0.0 { -(((-v) + 0.5) as i64 as f64) } else { (v + 0.5) as i64 as f64 }
+}
+
+fn scale_sample(s: &mut [u8], float: bool, k: f64) {
+    match (s.len(), float) {
+        (4, true) => {
+            let v = f32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+            s.copy_from_slice(&((f64::from(v) * k) as f32).to_le_bytes());
+        }
+        (1, false) => s[0] = (round((f64::from(s[0]) - 128.0) * k) + 128.0) as u8,
+        (2, false) => {
+            let v = i16::from_le_bytes([s[0], s[1]]);
+            s.copy_from_slice(&(round(f64::from(v) * k) as i16).to_le_bytes());
+        }
+        (3, false) => {
+            let v = i32::from_le_bytes([0, s[0], s[1], s[2]]) >> 8;
+            let r = (round(f64::from(v) * k) as i32).to_le_bytes();
+            s.copy_from_slice(&r[..3]);
+        }
+        (4, false) => {
+            let v = i32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+            s.copy_from_slice(&(round(f64::from(v) * k) as i32).to_le_bytes());
+        }
+        _ => {}
     }
 }
 

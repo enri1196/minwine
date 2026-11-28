@@ -53,6 +53,11 @@ pub fn release(o: u64) {
     ptr::call1(method(o, 2), o);
 }
 
+/// `IUnknown::AddRef` on `o`.
+pub fn add_ref(o: u64) {
+    ptr::call1(method(o, 1), o);
+}
+
 /// The GUID at `addr` (a bad pointer faults in the caller).
 pub fn read_guid(addr: u64) -> Guid {
     let mut g = [0u8; 16];
@@ -209,9 +214,10 @@ pub fn log(parts: &[&[u8]]) {
     let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
 }
 
-/// Lines already written: 1 the absent session managers, 2 a pending
-/// status, 4 lost notifications, 8 the worker's failure, 16 a left-out
-/// stream flag (D483), 32 a service slice 5 builds (D486).
+/// Lines already written: 2 a pending status, 4 lost notifications, 8 the
+/// worker's failure, 16 a left-out stream flag (D483), 64 unmapped session
+/// channel levels, 128 the session enumeration, 256 lost session events
+/// (D489). (1 and 32 were slice 3's and 4's temporary refusals.)
 static NOTED: AtomicU32 = AtomicU32::new(0);
 
 /// Log `parts` once per process under `bit`.

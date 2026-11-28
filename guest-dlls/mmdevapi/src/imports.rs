@@ -51,6 +51,9 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn WaitForSingleObject(handle: u64, ms: u32) -> u32;
     fn GetModuleHandleExW(flags: u32, name: u64, out: u64) -> u32;
     fn CloseHandle(handle: u64) -> u32;
+    fn SetEvent(handle: u64) -> u32;
+    fn GetModuleFileNameW(module: u64, buffer: u64, size: u32) -> u32;
+    fn GetCurrentProcessId() -> u32;
 }
 
 imports! { "minwine_combase", raw_combase;

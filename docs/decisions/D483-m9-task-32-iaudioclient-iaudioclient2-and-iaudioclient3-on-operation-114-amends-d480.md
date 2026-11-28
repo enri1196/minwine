@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D488, D489
 - **Superseded by:** —
 
 **Decision.** `IMMDevice::Activate` gives one audio client object for

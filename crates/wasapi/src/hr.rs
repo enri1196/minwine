@@ -41,6 +41,8 @@ pub const AUDCLNT_E_ENDPOINT_OFFLOAD_NOT_CAPABLE: u32 = audclnt(0x22);
 const fn audclnt_success(n: u32) -> u32 {
     0x0889_0000 | n
 }
+/// IAudioCaptureClient::GetBuffer with no packet ready (D488 item 4).
+pub const AUDCLNT_S_BUFFER_EMPTY: u32 = audclnt_success(0x1);
 /// IAudioClock2::GetDevicePosition before the stream's first Start.
 pub const AUDCLNT_S_POSITION_STALLED: u32 = audclnt_success(0x3);
 

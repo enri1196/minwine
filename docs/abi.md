@@ -3584,7 +3584,7 @@ waits. CLOSE ends the watch; at the process's end `stop_platform` ends
 every watch and closes every stream before the platform stops. A process
 holds at most 64 streams, so at most 64 eventfds and watches.
 
-## M9 mmdevapi.dll (D477, D479 to D487)
+## M9 mmdevapi.dll (D477, D479 to D492)
 
 M9 Task 32 adds the guest DLL **`mmdevapi.dll`** (`0x3FF8_1900_0000`),
 the first of the audio DLLs over operation 114. No syscall number, NT call
@@ -3594,7 +3594,8 @@ or window-bridge operation is added.
 (Windows' ordinals wait for the native probe, D479). It imports ntdll
 (`RtlAllocateHeap`, `RtlFreeHeap`, the SRW lock functions), kernelbase
 (`GetProcessHeap`, `CreateThread`, `CreateEventW`, `WaitForSingleObject`,
-`GetModuleHandleExW`, `CloseHandle`) and combase (`CoTaskMemAlloc`,
+`GetModuleHandleExW`, `CloseHandle`, `SetEvent`, `GetModuleFileNameW`,
+`GetCurrentProcessId`) and combase (`CoTaskMemAlloc`,
 `CoTaskMemFree`, `CoCreateFreeThreadedMarshaler`, `CoInitializeEx`). It has
 no `DllMain` export (D11). `ActivateAudioInterfaceAsync` and the seven
 undocumented exports are absent for now (D477 item 4).
@@ -3611,13 +3612,23 @@ case: 55 UTF-16 units. Operation 114's active endpoints are
 `DEVICE_STATE_ACTIVE`, its absent ones `DEVICE_STATE_NOTPRESENT`. The
 direction's one default answers all three roles.
 
-**Notifications** (D481). The first successful
-`RegisterEndpointNotificationCallback` pins the DLL and starts one worker
-thread for the process (MTA). It owns operation 114's `NOTIFY` event and is
-the only reader of `NOTIFICATIONS`; the guest audio DLLs of Tasks 33 and 34
-must not take `NOTIFY` while it does. It drops what was queued before it
-started, then calls the registered clients for each record under an SRW lock
-that `UnregisterEndpointNotificationCallback` takes exclusive.
+**Notifications** (D481, D490). The first successful
+`RegisterEndpointNotificationCallback` or `RegisterAudioSessionNotification`
+pins the DLL and starts one worker thread for the process (MTA). It owns
+operation 114's `NOTIFY` event and is the only reader of `NOTIFICATIONS`;
+the guest audio DLLs of Tasks 33 and 34 must not take `NOTIFY` while it
+does. It drops what was queued before it started, then calls the
+registered clients for each record under an SRW lock that
+`UnregisterEndpointNotificationCallback` takes exclusive: an added endpoint
+gives `OnDeviceAdded` then `OnDeviceStateChanged(ACTIVE)`, a removed one
+`OnDeviceStateChanged(NOTPRESENT)` (never `OnDeviceRemoved`: it stays in the
+table, absent) and disconnects its sessions, a default change
+`OnDefaultDeviceChanged` once per role, and a format record
+`OnPropertyValueChanged(PKEY_AudioEngine_DeviceFormat)` when that property's
+value changes. The DLL wakes the same worker with `SetEvent` for session
+events. The property store holds `PKEY_Device_FriendlyName` and
+`PKEY_AudioEngine_DeviceFormat` (`VT_BLOB`, the endpoint's mix format as a
+40-byte `WAVEFORMATEXTENSIBLE` in a CoTaskMem block).
 
 **Statuses** (D482, D486). `wasapi::status::hresult` maps operation 114's
 statuses to HRESULTs; a status without a documented HRESULT answers
@@ -3643,7 +3654,8 @@ endpoint's GUID (OPEN, no event), and the last reference closes it
 | Start, Stop, Reset | START_STREAM, STOP_STREAM, RESET |
 | SetEventHandle | EVENT |
 | IAudioRenderClient::ReleaseBuffer | WRITE of the released frames from the client's own buffer (flag `SILENT` for `AUDCLNT_BUFFERFLAGS_SILENT`) |
-| IAudioStreamVolume's setters | GAIN with gain 1.0 and one factor per channel (none when all are 1.0) |
+| IAudioStreamVolume's and the session volumes' setters (render) | GAIN: the session's master volume (0 when muted) as SDL's gain, and the stream's times the session's channel levels as one factor per channel (none when all are 1.0) |
+| IAudioCaptureClient::GetBuffer | STATUS (padding, `captured`), then READ of the next packet (at most one engine period) into the client's own buffer; a second STATUS after a discontinuity |
 
 The mix format is a `WAVEFORMATEXTENSIBLE`, 32-bit float at 48000 Hz with
 SDL's channel count (1, 2, 4, 6 or 8, else 2) and its `KSAUDIO_SPEAKER_*`
@@ -3652,10 +3664,44 @@ GetCurrentSharedModeEnginePeriod return fresh `CoTaskMemAlloc` blocks.
 GetDevicePeriod and GetStreamLatency are SDL's device buffer as a duration
 (no latency is measured). IAudioClock gives bytes and `nAvgBytesPerSec`,
 with STATUS's query time as the QPC position (100 ns, D475 item 9).
-GetService gives IAudioRenderClient, IAudioClock (IAudioClock2 by
-QueryInterface) and IAudioStreamVolume, each holding a reference on its
-client; IAudioCaptureClient on a capture client, ISimpleAudioVolume,
-IChannelAudioVolume and IAudioSessionControl answer `E_NOINTERFACE` until
-slice 5 and log `restriction wasapi-audio-service absent (slice): ...` once.
-A refused loopback, rate-adjust or unknown stream flag logs `restriction
-wasapi-stream-flag absent: ...` once.
+GetService gives IAudioRenderClient (render) or IAudioCaptureClient
+(capture), IAudioClock (IAudioClock2 by QueryInterface) and
+IAudioStreamVolume, each holding a reference on its client, and
+ISimpleAudioVolume, IChannelAudioVolume and IAudioSessionControl
+(IAudioSessionControl2 by QueryInterface), each holding a reference on the
+client's session. A refused loopback, rate-adjust or unknown stream flag
+logs `restriction wasapi-stream-flag absent: ...` once.
+
+**Capture** (D488). A capture client's packet is at most one engine period
+of the frames ready; GetCurrentPadding and GetNextPacketSize give the next
+packet's size, `AUDCLNT_S_BUFFER_EMPTY` answers an empty GetBuffer, and
+`ReleaseBuffer(0)` keeps the packet for the next GetBuffer. READ's
+`DISCONTINUITY` bit is `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY`; the device
+position is STATUS's `captured` less its padding, flagged
+`AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR` when a second STATUS disagrees; the QPC
+position is STATUS's query time. The capture clock counts `captured`. A
+capture stream's stream and session volumes are applied by the DLL to its
+copy of each packet; no GAIN is sent for it.
+
+**Sessions** (D489). One table for the process, at most 32 sessions, keyed
+by the endpoint, the session GUID (NULL is GUID_NULL, the default session)
+and `AUDCLNT_STREAMFLAGS_CROSSPROCESS`; a cross-process session holds this
+process's streams only. Each initialised client joins one. The state is
+active, inactive or expired (no client). `IMMDevice::Activate` gives
+IAudioSessionManager and IAudioSessionManager2 on one object (the
+free-threaded marshaler aggregated), whose GetAudioSessionControl and
+GetSimpleAudioVolume make the session when absent; GetSessionEnumerator,
+Register/UnregisterSessionNotification and Register/UnregisterDuckNotification
+answer `E_NOTIMPL` and log `restriction wasapi-session-enumeration absent:
+...` once. RegisterAudioSessionNotification calls the client's AddRef and
+Unregister its Release; at most 64 registrations. Session events
+(`OnSimpleVolumeChanged`, `OnChannelVolumeChanged`, `OnStateChanged`,
+`OnDisplayNameChanged`, `OnIconPathChanged`, `OnGroupingParamChanged`,
+`OnSessionDisconnected(DisconnectReasonDeviceRemoval)`) are queued (at most
+64; a loss logs `mmdevapi: session events lost` once) and delivered by the
+notification worker under a second SRW lock with D481's no-callback-after-
+Unregister rule, while an IAudioSessionControl of the session or a session
+manager of its endpoint is alive. A session whose endpoint was removed
+answers `AUDCLNT_E_DEVICE_INVALIDATED`. Session channel levels that cannot
+be mapped onto a stream of another channel count log `restriction
+wasapi-session-channel-volume absent: ...` once.

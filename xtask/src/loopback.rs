@@ -12,6 +12,8 @@
 //! - The recorder is `pw-record --raw` on the sink's monitor; the injector
 //!   is `pw-cat -p --raw` into the microphone feed. Both use 32-bit float
 //!   stereo at 48000 Hz ([`tone::RATE`]).
+//! - A case's `audio-hotplug` actions add and remove `minwine hotplug sink`
+//!   with `pw-cli`, inside the instance, at their times (D491).
 
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
@@ -21,7 +23,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::conformance::{self, Ended};
-use crate::tone::{self, AudioCase, Channel, Tone};
+use crate::tone::{self, AudioCase, Channel, Hotplug, Tone};
 use crate::util::{self, Result};
 
 /// What the profile runs; all must be on `PATH` (D476 item 2).
@@ -45,6 +47,10 @@ pub const SINK: &str = "minwine-test-sink";
 pub const MIC_FEED: &str = "minwine-mic-feed";
 /// The loopback microphone.
 pub const MIC: &str = "minwine-test-mic";
+/// The sink `audio-hotplug` adds and removes (D491).
+pub const HOTPLUG_SINK: &str = "minwine-hotplug-sink";
+/// How long one `pw-cli` of a hotplug action may take.
+const HOTPLUG_LIMIT: Duration = Duration::from_secs(5);
 /// The variables removed from everything run in the instance (D470).
 pub const CLEARED: [&str; 6] =
     ["DBUS_SESSION_BUS_ADDRESS", "PULSE_SERVER", "PIPEWIRE_REMOTE", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"];
@@ -435,6 +441,43 @@ pub fn finish_player(mut p: Owned, limit: Duration) -> Vec<String> {
     problems
 }
 
+/// `pw-cli`'s arguments for a hotplug action (D491 item 2): a lingering null
+/// sink, or its removal.
+pub fn hotplug_args(add: bool) -> Vec<String> {
+    if add {
+        vec![
+            "create-node".into(),
+            "adapter".into(),
+            format!(
+                "{{ factory.name=support.null-audio-sink node.name={HOTPLUG_SINK} \
+                 node.description=\"minwine hotplug sink\" media.class=Audio/Sink audio.position=[FL FR] \
+                 audio.rate=48000 object.linger=true }}"
+            ),
+        ]
+    } else {
+        vec!["destroy".into(), HOTPLUG_SINK.into()]
+    }
+}
+
+/// Run the hotplug actions at their times from `clock`: each `pw-cli` in a
+/// process group of its own, bounded, its group's leftovers killed by exact
+/// PID. The problems seen.
+fn run_hotplug(cmds: Vec<(Hotplug, Command)>, clock: Instant, dir: &Path) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (i, (h, mut cmd)) in cmds.into_iter().enumerate() {
+        std::thread::sleep(
+            (clock + Duration::from_millis(u64::from(h.at_ms))).saturating_duration_since(Instant::now()),
+        );
+        let what = format!("audio-hotplug {} at {} ms", if h.add { "add" } else { "remove" }, h.at_ms);
+        match bounded_output(&mut cmd, &dir.join(format!("hotplug-{i}.out")), HOTPLUG_LIMIT) {
+            Ok((Ended::Exit(0), _)) => {}
+            Ok((ended, _)) => problems.push(format!("{what}: pw-cli {ended}")),
+            Err(e) => problems.push(format!("{what}: {e}")),
+        }
+    }
+    problems
+}
+
 /// Write `samples` as a raw file.
 fn write_raw(path: &Path, samples: &[f32]) -> Result<()> {
     if let Some(p) = path.parent() {
@@ -447,6 +490,7 @@ fn write_raw(path: &Path, samples: &[f32]) -> Result<()> {
 pub struct CaseAudio {
     recorder: Option<Recorder>,
     injector: Option<JoinHandle<Vec<String>>>,
+    hotplug: Option<JoinHandle<Vec<String>>>,
     record_until: Option<Instant>,
 }
 
@@ -463,7 +507,7 @@ impl CaseAudio {
     pub fn begin(inst: &Instance, audio: &AudioCase, dir: &Path) -> Result<CaseAudio> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let clock = Instant::now();
-        let mut out = CaseAudio { recorder: None, injector: None, record_until: None };
+        let mut out = CaseAudio { recorder: None, injector: None, hotplug: None, record_until: None };
         if let Some(ms) = audio.record_ms {
             out.recorder = Some(Recorder::start(inst, SINK, true, &dir.join("capture.f32"))?);
             out.record_until = Some(clock + Duration::from_millis(u64::from(ms + RECORD_MARGIN_MS)));
@@ -487,15 +531,32 @@ impl CaseAudio {
                 }
             }));
         }
+        if !audio.hotplug.is_empty() {
+            let cmds: Vec<(Hotplug, Command)> = audio
+                .hotplug
+                .iter()
+                .map(|h| {
+                    let mut c = inst.command("pw-cli");
+                    c.args(hotplug_args(h.add));
+                    (*h, c)
+                })
+                .collect();
+            let dir = dir.to_path_buf();
+            out.hotplug = Some(std::thread::spawn(move || run_hotplug(cmds, clock, &dir)));
+        }
         Ok(out)
     }
 
-    /// After the case: wait for the injection, let the recording run its
-    /// declared time plus the margin, and stop the recorder.
+    /// After the case: wait for the injection and the hotplug actions, let
+    /// the recording run its declared time plus the margin, and stop the
+    /// recorder.
     pub fn end(mut self) -> CaseAudioEnd {
         let mut problems = Vec::new();
         if let Some(h) = self.injector.take() {
             problems.extend(h.join().unwrap_or_else(|_| vec!["the injector thread panicked".into()]));
+        }
+        if let Some(h) = self.hotplug.take() {
+            problems.extend(h.join().unwrap_or_else(|_| vec!["the hotplug thread panicked".into()]));
         }
         let mut capture = None;
         if let (Some(r), Some(until)) = (self.recorder.take(), self.record_until) {
@@ -640,6 +701,25 @@ mod tests {
         ] {
             assert!(WIREPLUMBER_CONF.contains(&format!("    {f} = disabled\n")), "{f}");
         }
+    }
+
+    #[test]
+    fn hotplug_actions_make_a_lingering_null_sink_and_destroy_it() {
+        let add = hotplug_args(true);
+        assert_eq!(&add[..2], ["create-node", "adapter"]);
+        for part in [
+            "factory.name=support.null-audio-sink",
+            "node.name=minwine-hotplug-sink",
+            "node.description=\"minwine hotplug sink\"",
+            "media.class=Audio/Sink",
+            "audio.position=[FL FR]",
+            "audio.rate=48000",
+            "object.linger=true",
+        ] {
+            assert!(add[2].contains(part), "{part} in {}", add[2]);
+        }
+        assert!(add[2].starts_with("{ ") && add[2].ends_with(" }"));
+        assert_eq!(hotplug_args(false), ["destroy", "minwine-hotplug-sink"]);
     }
 
     #[test]

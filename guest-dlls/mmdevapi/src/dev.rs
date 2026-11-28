@@ -14,7 +14,7 @@ use wasapi::{hr, id};
 use crate::base::{self, read_guid};
 use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 use crate::table::Table;
-use crate::{client, f, store};
+use crate::{client, f, sessobj, store};
 
 const ENDPOINT: u64 = 8;
 const REFS: u64 = 16;
@@ -109,8 +109,8 @@ extern "system" fn release(this: u64) -> u32 {
 
 /// `HRESULT Activate(REFIID, DWORD dwClsCtx, PROPVARIANT
 /// *pActivationParams, void **ppInterface)`: IAudioClient, IAudioClient2
-/// and IAudioClient3 make a client (D483 item 1); the session managers
-/// wait for slice 5, logged once (D480).
+/// and IAudioClient3 make a client (D483 item 1), IAudioSessionManager and
+/// IAudioSessionManager2 a session manager (D489 item 8).
 extern "system" fn activate(this: u64, iid: u64, _ctx: u32, _params: u64, out: u64) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
@@ -121,25 +121,15 @@ extern "system" fn activate(this: u64, iid: u64, _ctx: u32, _params: u64, out: u
     }
     let what = device::activation(&read_guid(iid));
     let o = object(this);
-    let state = state_of(o);
-    if let (Activation::Later { name, slice }, device::DEVICE_STATE_ACTIVE) = (what, state) {
-        let s = [b'0' + (slice % 10) as u8];
-        base::once(
-            1,
-            &[
-                b"restriction wasapi-audio-client absent (slice): IMMDevice::Activate(",
-                name.as_bytes(),
-                b") asked; answers E_NOINTERFACE until Task 32 slice ",
-                &s,
-                b" (D480)",
-            ],
-        );
+    let h = device::activate(state_of(o), what);
+    if h != hr::S_OK {
+        return h;
     }
-    let h = device::activate(state, what);
-    if h == hr::S_OK && what == Activation::Client {
-        return client::create(flow_of(o), &read_guid(o + GUID), out);
+    match what {
+        Activation::Client => client::create(flow_of(o), &read_guid(o + GUID), out),
+        Activation::SessionManager => sessobj::manager(flow_of(o), &read_guid(o + GUID), out),
+        Activation::LeftOut | Activation::Unknown => hr::E_NOINTERFACE,
     }
-    h
 }
 
 /// `HRESULT OpenPropertyStore(DWORD stgmAccess, IPropertyStore **)`.

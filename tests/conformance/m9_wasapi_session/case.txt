@@ -1,0 +1,27 @@
+# M9 Task 32 slice 5 (D489, D490; the fixture's rules are D492 item 2):
+# WASAPI's audio sessions through COM only (tests/guest-progs/m9_wasapi_session.c).
+# Self-checking: Wine's mmdevapi is not Windows', and the native probe
+# m9_wasapi_probe has not run yet (D477 item 2), so the program checks only
+# what Microsoft documents and what D489 decided; its "to check" points (an
+# empty session's state, the identifiers' format, the thread events arrive
+# on) are minwine's choices, not Windows' observed behaviour. Inside the
+# profile's own PipeWire instance: ISimpleAudioVolume, IChannelAudioVolume,
+# IAudioSessionControl/2 and the session manager, the session events with
+# their contexts, and no callback after Unregister. xtask records the
+# sink's monitor: left 660 Hz at 0.5 (written at 1.0, master volume 0.5),
+# then right 990 Hz at 0.25 (written at 1.0, the session's right channel at
+# 0.25); a third tone written while the session is muted must not reach the
+# sink, which the left channel's silence outside its one tone checks.
+exe = m9_wasapi_session.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 5000
+audio-tone = left 660 0.5 500 0..2000
+audio-tone = right 990 0.25 500 500..3500
+# The left-out session enumeration is logged (D489 item 8); no operation 114
+# status lacks an HRESULT (D482) and no session event is lost.
+stderr-has = minwine[guest]: restriction wasapi-session-enumeration absent: IAudioSessionManager2::GetSessionEnumerator
+stderr-lacks = minwine[guest]: mmdevapi:

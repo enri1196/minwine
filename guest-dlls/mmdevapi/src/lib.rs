@@ -1,6 +1,6 @@
-//! Our mmdevapi.dll (M9 Task 32, D477 to D482): MMDeviceEnumerator and its
-//! device half over window-bridge operation 114 (`docs/abi.md`, "M9 audio
-//! service").
+//! Our mmdevapi.dll (M9 Task 32, D477 to D492): MMDeviceEnumerator, its
+//! devices and WASAPI's shared mode over window-bridge operation 114
+//! (`docs/abi.md`, "M9 audio service").
 //!
 //! - [`factory`]: the class factory and DllGetClassObject (D479);
 //! - [`enumerator`], [`collection`], [`dev`], [`store`]: IMMDeviceEnumerator,
@@ -9,15 +9,17 @@
 //! - [`notify`]: the notification clients and their worker (D481);
 //! - [`client`], [`service`]: IAudioClient, IAudioClient2 and
 //!   IAudioClient3 on operation 114's streams, and their services:
-//!   IAudioRenderClient, IAudioClock/IAudioClock2 and IAudioStreamVolume
-//!   (D483 to D486);
+//!   IAudioRenderClient, IAudioCaptureClient, IAudioClock/IAudioClock2 and
+//!   IAudioStreamVolume (D483 to D486, D488);
+//! - [`session`], [`sessobj`]: the session table, the session events and
+//!   their delivery, and the session objects: IAudioSessionControl/2,
+//!   ISimpleAudioVolume, IChannelAudioVolume and the session managers
+//!   (D489, D490);
 //! - [`table`]: one consistent read of the endpoint table;
 //! - [`base`]: the heap, vtables, counts, operation 114 and the HRESULT
 //!   map (D482).
 //!
-//! The logic that can be tested on the host is in `crates/wasapi`. Capture,
-//! the sessions and the session volumes are slice 5's: until then they
-//! answer E_NOINTERFACE, logged (D480, D486).
+//! The logic that can be tested on the host is in `crates/wasapi`.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -32,6 +34,8 @@ mod imports;
 pub mod notify;
 pub mod ptr;
 pub mod service;
+pub mod session;
+pub mod sessobj;
 pub mod store;
 pub mod table;
 
@@ -48,7 +52,9 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
         && dev::init()
         && store::init()
         && client::init()
-        && service::init();
+        && service::init()
+        && session::init()
+        && sessobj::init();
     u32::from(ok)
 }
 

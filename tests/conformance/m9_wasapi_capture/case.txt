@@ -1,0 +1,24 @@
+# M9 Task 32 slice 5 (D488; the fixture's rules are D492 item 1): WASAPI's
+# shared-mode capture through COM only (tests/guest-progs/m9_wasapi_capture.c).
+# Self-checking: Wine's mmdevapi is not Windows', and the native probe
+# m9_wasapi_probe has not run yet (D477 item 2), so the program checks only
+# what Microsoft documents and what D488 decided; its "to check" points
+# (packet sizes, the flags of an empty packet, the capture position and
+# time, the capture volume) are minwine's choices, not Windows' observed
+# behaviour. Inside the profile's own PipeWire instance: IAudioClient and
+# IAudioCaptureClient on `minwine test mic`, the packet sequencing, flags
+# and positions, event-driven capture, and the two injected tones found by
+# the program itself (left 1000 Hz at 0.5; right 1500 Hz at 0.5, read at
+# 0.25 through the stream's right-channel volume).
+exe = m9_wasapi_capture.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-inject = left 1000 0.5 800 1500
+audio-inject = right 1500 0.5 800 3500
+# No operation 114 status lacks an HRESULT (D482) and no restriction is
+# reached.
+stderr-lacks = minwine[guest]: mmdevapi:
+stderr-lacks = minwine[guest]: restriction wasapi

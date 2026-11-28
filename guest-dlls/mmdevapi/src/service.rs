@@ -1,5 +1,6 @@
-//! The audio client's services (D485, D486): IAudioRenderClient,
-//! IAudioClock with IAudioClock2, and IAudioStreamVolume. Each is a new
+//! The audio client's services (D485, D486, D488): IAudioRenderClient,
+//! IAudioCaptureClient, IAudioClock with IAudioClock2, and
+//! IAudioStreamVolume. Each is a new
 //! object holding one reference on its client, released with its own last
 //! reference (D486 item 2); the work is the client's (`client`), under the
 //! client's lock.
@@ -11,7 +12,10 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use wasapi::client::Service;
-use wasapi::guid::{IID_IAUDIOCLOCK, IID_IAUDIOCLOCK2, IID_IAUDIORENDERCLIENT, IID_IAUDIOSTREAMVOLUME, IID_IUNKNOWN};
+use wasapi::guid::{
+    IID_IAUDIOCAPTURECLIENT, IID_IAUDIOCLOCK, IID_IAUDIOCLOCK2, IID_IAUDIORENDERCLIENT, IID_IAUDIOSTREAMVOLUME,
+    IID_IUNKNOWN,
+};
 use wasapi::hr;
 
 use crate::base::{self, read_guid};
@@ -27,11 +31,13 @@ const SIZE: u64 = 32;
 const RENDER: u32 = 1;
 const CLOCK: u32 = 2;
 const VOLUME: u32 = 3;
+const CAPTURE: u32 = 4;
 
 static VT_RENDER: AtomicU64 = AtomicU64::new(0);
 static VT_CLOCK: AtomicU64 = AtomicU64::new(0);
 static VT_CLOCK2: AtomicU64 = AtomicU64::new(0);
 static VT_VOLUME: AtomicU64 = AtomicU64::new(0);
+static VT_CAPTURE: AtomicU64 = AtomicU64::new(0);
 
 /// A new service object of client `c` into `out`, holding a reference on
 /// it.
@@ -40,7 +46,9 @@ pub fn create(what: Service, c: u64, out: u64) -> u32 {
         Service::Render => (RENDER, &VT_RENDER),
         Service::Clock => (CLOCK, &VT_CLOCK),
         Service::StreamVolume => (VOLUME, &VT_VOLUME),
-        Service::Later(_) => return hr::E_NOINTERFACE,
+        Service::Capture => (CAPTURE, &VT_CAPTURE),
+        // The session's objects are `sessobj`'s.
+        Service::SimpleVolume | Service::ChannelVolume | Service::SessionControl => return hr::E_NOINTERFACE,
     };
     let o = base::alloc(SIZE);
     if o == 0 {
@@ -83,6 +91,7 @@ extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
         (CLOCK, x) if x == IID_IAUDIOCLOCK => o,
         (CLOCK, x) if x == IID_IAUDIOCLOCK2 => o + SECOND,
         (VOLUME, x) if x == IID_IAUDIOSTREAMVOLUME => o,
+        (CAPTURE, x) if x == IID_IAUDIOCAPTURECLIENT => o,
         _ => {
             write_u64(out, 0);
             return hr::E_NOINTERFACE;
@@ -119,6 +128,23 @@ extern "system" fn get_buffer(this: u64, frames: u32, out: u64) -> u32 {
 /// `HRESULT ReleaseBuffer(UINT32, DWORD)`.
 extern "system" fn release_buffer(this: u64, frames: u32, flags: u32) -> u32 {
     client::release_buffer(client_of(this), frames, flags)
+}
+
+// ------------------------------------------------------------ IAudioCaptureClient (D488)
+
+/// `HRESULT GetBuffer(BYTE **, UINT32 *, DWORD *, UINT64 *, UINT64 *)`.
+extern "system" fn capture_get_buffer(this: u64, data: u64, frames: u64, flags: u64, position: u64, qpc: u64) -> u32 {
+    client::capture_get_buffer(client_of(this), data, frames, flags, position, qpc)
+}
+
+/// `HRESULT ReleaseBuffer(UINT32)`.
+extern "system" fn capture_release_buffer(this: u64, frames: u32) -> u32 {
+    client::capture_release_buffer(client_of(this), frames)
+}
+
+/// `HRESULT GetNextPacketSize(UINT32 *)`.
+extern "system" fn get_next_packet_size(this: u64, out: u64) -> u32 {
+    client::next_packet_size(client_of(this), out)
 }
 
 // ------------------------------------------------------------ IAudioClock, IAudioClock2 (D486 item 3)
@@ -187,6 +213,8 @@ pub fn init() -> bool {
     VT_RENDER.store(r, Ordering::Release);
     VT_CLOCK.store(c, Ordering::Release);
     VT_CLOCK2.store(c2, Ordering::Release);
+    let k = table(&[f!(capture_get_buffer), f!(capture_release_buffer), f!(get_next_packet_size)]);
     VT_VOLUME.store(v, Ordering::Release);
-    r != 0 && c != 0 && c2 != 0 && v != 0
+    VT_CAPTURE.store(k, Ordering::Release);
+    r != 0 && c != 0 && c2 != 0 && v != 0 && k != 0
 }

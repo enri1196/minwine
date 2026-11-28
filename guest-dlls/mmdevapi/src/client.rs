@@ -1,23 +1,27 @@
 //! The audio client: IAudioClient, IAudioClient2 and IAudioClient3 on one
-//! object over one operation 114 stream (D483, D484, D485, D486). The
-//! decisions are `wasapi::client`'s and `wasapi::format`'s; this module
-//! reads the guest's arguments, makes the operation 114 calls and keeps
-//! the state.
+//! object over one operation 114 stream (D483, D484, D485, D486), render or
+//! capture (D488), in one session (D489). The decisions are
+//! `wasapi::client`'s, `wasapi::format`'s and `wasapi::session`'s; this
+//! module reads the guest's arguments, makes the operation 114 calls and
+//! keeps the state.
 //!
 //! Layout (heap): the vtable at 0, the reference count at 8, the flow at
 //! 12, the endpoint's GUID at 16, the aggregated free-threaded marshaler's
 //! inner IUnknown at 32, the SRW lock at 40, the stream id at 48 (0 before
 //! Initialize), the capacity at 56, the buffer at 64, the stream's format
 //! at 72 (see [`store_wave`]), the stream latency at 96, the session GUID
-//! at 104, the client properties at 120, the [`Client`] state at 136.
+//! at 104, the client properties at 120, the session's handle at 128 (0
+//! before Initialize), the engine period in the stream's frames at 136, the
+//! [`Client`] state at 144.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use nt_types::window::audio as sel;
-use wasapi::client::{self, Client, Engine, Release, ResetAction, Service};
+use wasapi::client::{self, CaptureGet, CapturePacket, Client, Engine, Release, ResetAction, Service};
 use wasapi::device::{self, Flow};
 use wasapi::format::{self, Encoding, Malformed, Support, Wave};
-use wasapi::guid::{IID_IAUDIOCLIENT, IID_IAUDIOCLIENT2, IID_IAUDIOCLIENT3, IID_IMARSHAL, IID_IUNKNOWN};
+use wasapi::guid::{Guid, IID_IAUDIOCLIENT, IID_IAUDIOCLIENT2, IID_IAUDIOCLIENT3, IID_IMARSHAL, IID_IUNKNOWN};
+use wasapi::session::{self as ws, Handle, Key};
 use wasapi::stream::{self, Status};
 use wasapi::{hr, status, table};
 
@@ -25,7 +29,7 @@ use crate::base::{self, read_guid};
 use crate::imports as k;
 use crate::ptr::{self, read_u16, read_u32, read_u64, write_u8, write_u16, write_u32, write_u64};
 use crate::table::Table;
-use crate::{f, service};
+use crate::{f, service, session, sessobj};
 
 const _: () = assert!(stream::OPEN_SIZE == sel::OPEN_SIZE);
 const _: () = assert!(stream::STATUS_SIZE == sel::STATUS_SIZE);
@@ -43,7 +47,9 @@ const WAVE: u64 = 72;
 const LATENCY: u64 = 96;
 const SESSION: u64 = 104;
 const PROPERTIES: u64 = 120;
-const STATE: u64 = 136;
+const SESSIONH: u64 = 128;
+const PERIOD: u64 = 136;
+const STATE: u64 = 144;
 const SIZE: u64 = STATE + client::STATE_SIZE as u64;
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
@@ -120,8 +126,13 @@ pub fn read_format(p: u64) -> Result<Wave, Malformed> {
 /// The endpoint now: its mix format and engine (D483 item 5, D484
 /// item 1), or `AUDCLNT_E_DEVICE_INVALIDATED` when it is gone or absent.
 fn endpoint(o: u64) -> Result<(Wave, Engine), u32> {
+    endpoint_of(flow_of(o), &read_guid(o + GUID))
+}
+
+/// [`endpoint`] for endpoint `guid` of `flow` (the session managers' too).
+pub fn endpoint_of(flow: Flow, guid: &Guid) -> Result<(Wave, Engine), u32> {
     let t = Table::read().ok_or(hr::E_OUTOFMEMORY)?;
-    let i = t.find(flow_of(o), &read_guid(o + GUID)).ok_or(hr::AUDCLNT_E_DEVICE_INVALIDATED)?;
+    let i = t.find(flow, guid).ok_or(hr::AUDCLNT_E_DEVICE_INVALIDATED)?;
     let e = t.get(i).ok_or(hr::AUDCLNT_E_DEVICE_INVALIDATED)?;
     if e.state != device::DEVICE_STATE_ACTIVE {
         return Err(hr::AUDCLNT_E_DEVICE_INVALIDATED);
@@ -190,15 +201,38 @@ pub extern "system" fn add_ref(this: u64) -> u32 {
     ptr::fetch_add_u32(this + REFS, 1).wrapping_add(1)
 }
 
+/// A reference for the session's GAIN push (D489 item 5), unless the client
+/// is already on its way out (count 0): never revives a dying object.
+pub fn try_add_ref(o: u64) -> bool {
+    loop {
+        let n = ptr::load_u32(o + REFS);
+        if n == 0 {
+            return false;
+        }
+        if ptr::cas_u32(o + REFS, n, n + 1) {
+            return true;
+        }
+    }
+}
+
+/// The client's session, once initialised.
+fn session_of(o: u64) -> Option<Handle> {
+    Handle::from_raw(read_u64(o + SESSIONH))
+}
+
 /// The last reference closes the stream (CLOSE) and frees the buffer;
 /// services hold references, so this runs after the last of them (D486
-/// item 2).
+/// item 2). The client leaves its session (D489 item 2).
 pub extern "system" fn release(this: u64) -> u32 {
     let n = ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1);
     if n == 0 {
         let id = read_u64(this + ID);
         if id != 0 {
             let _ = base::call(&[sel::CLOSE, id]);
+        }
+        if let Some(h) = session_of(this) {
+            let running = Client::decode(ptr::bytes(this + STATE, client::STATE_SIZE)).phase == client::Phase::Running;
+            session::free_texts(session::with(|t| t.leave(h, this, running)));
         }
         base::free(read_u64(this + BUFFER));
         base::release(read_u64(this + FTM));
@@ -234,6 +268,16 @@ fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -
         if session != 0 {
             ptr::copy(o + SESSION, session, 16);
         }
+        let mut sguid: Guid = [0; 16];
+        if session != 0 {
+            sguid.copy_from_slice(ptr::bytes(session, 16));
+        }
+        let key = Key {
+            flow: flow_of(o),
+            endpoint: read_guid(o + GUID),
+            session: sguid,
+            cross: flags & client::STREAMFLAGS_CROSSPROCESS != 0,
+        };
         let mut rec = [0u8; stream::OPEN_SIZE];
         let answer = base::call(&[
             sel::OPEN,
@@ -259,12 +303,26 @@ fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -
             let _ = base::call(&[sel::CLOSE, opened.id]);
             return hr::E_OUTOFMEMORY;
         }
+        // The stream joins its session (D489 item 1).
+        let h = match session::with(|t| t.join(&key, mix.channels, o)) {
+            Ok(h) => h,
+            Err(e) => {
+                let _ = base::call(&[sel::CLOSE, opened.id]);
+                base::free(buffer);
+                return e;
+            }
+        };
+        write_u64(o + SESSIONH, h.to_raw());
+        write_u32(o + PERIOD, engine.period_frames(w.rate));
         write_u64(o + ID, opened.id);
         write_u32(o + CAPACITY, opened.capacity);
         write_u64(o + BUFFER, buffer);
         write_u64(o + LATENCY, engine.period_hns() as u64);
         store_wave(o, &w);
         s.initialized_with(flags, w.channels);
+        // A session whose volume was changed already applies to the new
+        // stream (D489 item 5).
+        let _ = apply_volumes(o, s);
         hr::S_OK
     })
 }
@@ -319,6 +377,11 @@ extern "system" fn get_current_padding(this: u64, out: u64) -> u32 {
             return h;
         }
         match stream_status(this, s) {
+            // A capture client's padding is its next packet (D488 item 3).
+            Ok(st) if flow_of(this) == Flow::Capture => {
+                write_u32(out, s.next_packet(st.padding, read_u32(this + PERIOD)));
+                hr::S_OK
+            }
             Ok(st) => {
                 write_u32(out, st.padding);
                 hr::S_OK
@@ -407,6 +470,9 @@ extern "system" fn start(this: u64) -> u32 {
         let h = stream_code(s, base::call(&[sel::START_STREAM, read_u64(this + ID)]));
         if h == hr::S_OK {
             s.started();
+            if let Some(sh) = session_of(this) {
+                session::with(|t| t.set_running(sh, true));
+            }
         }
         h
     })
@@ -422,6 +488,9 @@ extern "system" fn stop(this: u64) -> u32 {
             let h = stream_code(s, base::call(&[sel::STOP_STREAM, read_u64(this + ID)]));
             if h == hr::S_OK || s.invalidated {
                 s.stopped();
+                if let Some(sh) = session_of(this) {
+                    session::with(|t| t.set_running(sh, false));
+                }
                 hr::S_OK
             } else {
                 h
@@ -471,16 +540,11 @@ extern "system" fn get_service(this: u64, iid: u64, out: u64) -> u32 {
     let what = locked(this, |s| s.service(&read_guid(iid), flow_of(this)));
     match what {
         Err(h) => h,
-        Ok(Service::Later(name)) => {
-            base::once(
-                32,
-                &[
-                    b"restriction wasapi-audio-service absent (slice): IAudioClient::GetService(",
-                    name.as_bytes(),
-                    b") asked; answers E_NOINTERFACE until Task 32 slice 5 (D486)",
-                ],
-            );
-            hr::E_NOINTERFACE
+        Ok(svc @ (Service::SimpleVolume | Service::ChannelVolume | Service::SessionControl)) => {
+            match session_of(this) {
+                Some(h) => sessobj::from_client(svc, h, out),
+                None => hr::AUDCLNT_E_NOT_INITIALIZED,
+            }
         }
         Ok(svc) => service::create(svc, this, out),
     }
@@ -659,7 +723,9 @@ pub fn clock_frequency(o: u64, out: u64) -> u32 {
 fn position(o: u64, s: &mut Client) -> Result<(u64, Status), u32> {
     s.query()?;
     let st = stream_status(o, s)?;
-    Ok((s.position(st.epoch, st.consumed), st))
+    // Capture counts what SDL recorded (D488 item 8).
+    let frames = if flow_of(o) == Flow::Capture { st.captured } else { st.consumed };
+    Ok((s.position(st.epoch, frames), st))
 }
 
 /// IAudioClock::GetPosition: bytes, and STATUS's query time (100 ns).
@@ -712,24 +778,48 @@ pub fn channel_count(o: u64, out: u64) -> u32 {
     })
 }
 
-/// GAIN with the levels as per-channel factors (D486 item 4).
+/// The session's volume of the client (1.0 everywhere without one).
+fn session_volume(o: u64, channels: u16) -> ws::Volume {
+    session_of(o).and_then(|h| session::with(|t| t.volume(h))).unwrap_or(ws::Volume::new(channels))
+}
+
+fn note_unmapped(unmapped: bool) {
+    if unmapped {
+        base::once(
+            64,
+            &[b"restriction wasapi-session-channel-volume absent: a session's unequal channel levels do not apply to a stream of another channel count (D489)"],
+        );
+    }
+}
+
+/// GAIN with the stream's and the session's levels (D486 item 4, D489
+/// item 5): the per-channel factors and SDL's scalar gain. A capture stream
+/// gets none: its volumes are applied to the packets (D488 item 9).
 fn apply_volumes(o: u64, s: &mut Client) -> u32 {
-    let mut factors = [0f32; client::MAX_CHANNELS];
-    let count = match s.factors() {
-        Some(v) => {
-            factors[..v.len()].copy_from_slice(v);
-            v.len()
-        }
-        None => 0,
-    };
+    if flow_of(o) == Flow::Capture {
+        return hr::S_OK;
+    }
+    let n = usize::from(s.channels).min(client::MAX_CHANNELS);
+    let g = ws::render_gain(&s.volumes[..n], &session_volume(o, s.channels));
+    note_unmapped(g.unmapped);
+    let mut factors = g.factors;
     let answer = base::call(&[
         sel::GAIN,
         read_u64(o + ID),
-        u64::from(1.0f32.to_bits()),
+        u64::from(g.scalar.to_bits()),
         ptr::addr_of(&mut factors),
-        count as u64,
+        g.count as u64,
     ]);
     stream_code(s, answer)
+}
+
+/// A session level changed: the client's GAIN again (D489 item 5).
+pub fn session_changed(o: u64) {
+    locked(o, |s| {
+        if s.initialized() && !s.invalidated {
+            let _ = apply_volumes(o, s);
+        }
+    });
 }
 
 /// IAudioStreamVolume::SetChannelVolume.
@@ -802,6 +892,101 @@ pub fn all_volumes(o: u64, count: u32, out: u64) -> u32 {
             }
             hr::S_OK
         }
+        Err(h) => h,
+    })
+}
+
+// ------------------------------------------------------------ IAudioCaptureClient (D488)
+
+/// The next capture packet's size (`GetNextPacketSize`).
+pub fn next_packet_size(o: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    locked(o, |s| {
+        if let Err(h) = s.query() {
+            return h;
+        }
+        let ready = if s.held != 0 {
+            0
+        } else {
+            match stream_status(o, s) {
+                Ok(st) => st.padding,
+                Err(h) => return h,
+            }
+        };
+        write_u32(out, s.next_packet(ready, read_u32(o + PERIOD)));
+        hr::S_OK
+    })
+}
+
+/// `IAudioCaptureClient::GetBuffer` (D488 item 4).
+pub fn capture_get_buffer(o: u64, data: u64, frames: u64, flags: u64, position: u64, qpc: u64) -> u32 {
+    if data == 0 || frames == 0 || flags == 0 {
+        return hr::E_POINTER;
+    }
+    locked(o, |s| {
+        let (p, h) = match s.capture_get() {
+            Err(h) => return h,
+            Ok(CaptureGet::Kept) => (s.capture_kept(), hr::S_OK),
+            Ok(CaptureGet::Read) => match read_packet(o, s) {
+                // An empty packet is AUDCLNT_S_BUFFER_EMPTY; another is
+                // checked out.
+                Ok(p) => (p, s.capture_read(p)),
+                Err(h) => return h,
+            },
+        };
+        write_u32(frames, p.frames);
+        write_u32(flags, p.flags);
+        if p.frames != 0 {
+            write_u64(data, read_u64(o + BUFFER));
+            if position != 0 {
+                write_u64(position, p.position);
+            }
+            if qpc != 0 {
+                write_u64(qpc, p.qpc);
+            }
+        }
+        h
+    })
+}
+
+/// STATUS, READ of the next packet into the client's buffer, its position
+/// and flags, and the volumes applied to the copy (D488 items 4 and 9).
+fn read_packet(o: u64, s: &mut Client) -> Result<CapturePacket, u32> {
+    let st = stream_status(o, s)?;
+    let n = s.next_packet(st.padding, read_u32(o + PERIOD));
+    let empty = CapturePacket { frames: 0, flags: 0, position: 0, qpc: 0 };
+    if n == 0 {
+        return Ok(empty);
+    }
+    let answer = base::call(&[sel::READ, read_u64(o + ID), read_u64(o + BUFFER), u64::from(n)]);
+    let h = stream_code(s, answer);
+    if h != hr::S_OK {
+        return Err(h);
+    }
+    let v = answer.unwrap_or(0);
+    let got = ((v & sel::COUNT_MASK) >> 32) as u32;
+    if got == 0 {
+        return Ok(empty);
+    }
+    let discontinuity = v & sel::DISCONTINUITY != 0;
+    let first = st.captured.saturating_sub(u64::from(st.padding));
+    let after = if discontinuity { stream_status(o, s).ok().map(|t| (t.captured, t.padding)) } else { None };
+    let (position, flags) = client::capture_position(first, got, discontinuity, after);
+    let w = wave_of(o);
+    let n = usize::from(s.channels).min(client::MAX_CHANNELS);
+    let (factors, unmapped) = ws::capture_factors(&s.volumes[..n], &session_volume(o, s.channels));
+    note_unmapped(unmapped);
+    let len = got as usize * w.block_align() as usize;
+    client::scale(ptr::bytes_mut(read_u64(o + BUFFER), len), &w, &factors[..n]);
+    Ok(CapturePacket { frames: got, flags, position, qpc: st.query_time })
+}
+
+/// `IAudioCaptureClient::ReleaseBuffer` (D488 item 5).
+pub fn capture_release_buffer(o: u64, frames: u32) -> u32 {
+    locked(o, |s| match s.capture_release(frames) {
+        Ok(()) => hr::S_OK,
         Err(h) => h,
     })
 }

@@ -233,13 +233,17 @@ counts frames SDL took, never a guessed latency. A new `mmdevapi.dll`
 (D477, D479 to D482) gives its endpoints to programs through COM:
 MMDeviceEnumerator, the endpoint collection, IMMDevice and IMMEndpoint, a
 read-only property store with the friendly name, and notification
-registration. WASAPI's shared-mode render half (D483 to D487) plays
+registration. WASAPI's shared mode (D483 to D492) plays and records
 through it: IAudioClient, IAudioClient2 and IAudioClient3 with a 48 kHz
 float mix format, AUTOCONVERTPCM for other PCM formats, IAudioRenderClient
-with event-driven refill, IAudioClock/IAudioClock2 and IAudioStreamVolume.
-Exclusive mode, loopback capture and rate adjustment are not provided;
-capture, sessions and session volumes, waveOut and XAudio2 are still to
-come (Tasks 32 to 34).
+with event-driven refill, IAudioCaptureClient with event-driven capture,
+IAudioClock/IAudioClock2, IAudioStreamVolume, and audio sessions with
+their controls, session volumes and events. Device arrival, loss and
+default changes reach IMMNotificationClient, and a removed device's
+streams answer AUDCLNT_E_DEVICE_INVALIDATED. Exclusive mode, loopback
+capture, rate adjustment, the endpoint volume and session enumeration are
+not provided; ActivateAudioInterfaceAsync, waveOut and XAudio2 are still
+to come (Tasks 32 to 34).
 `cargo xtask m9-check --profile audio-loopback` checks it in a PipeWire
 instance of its own, with null sinks and a loopback microphone, never
 in your session's PipeWire.

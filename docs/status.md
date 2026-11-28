@@ -197,9 +197,25 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   IAudioClock2 (bytes, STATUS's query time) and IAudioStreamVolume
   (per-channel factors). Services keep their client alive. Points the
   documentation leaves open are marked "to check" against the native probe.
-  Capture, sessions, ISimpleAudioVolume and IChannelAudioVolume answer
-  E_NOINTERFACE until slice 5, logged. The m9_wasapi case checks it in the
-  `audio-loopback` profile, with two tones captured independently.
+  The m9_wasapi case checks it in the `audio-loopback` profile, with two
+  tones captured independently.
+- WASAPI's capture, sessions and device notifications (M9 Task 32 slice 5,
+  D488 to D492): IAudioCaptureClient with packets of at most one engine
+  period, GetCurrentPadding and GetNextPacketSize naming the next packet,
+  discontinuity and timestamp-error flags, device positions that count
+  discarded frames, and event-driven capture; audio sessions keyed by
+  endpoint and session GUID, with IAudioSessionControl/2,
+  ISimpleAudioVolume, IChannelAudioVolume and IAudioSessionManager/2, the
+  session volumes applied to the samples (GAIN for render, the DLL's own
+  copy for capture) and session events on the notification worker, with
+  no callback after Unregister; IMMNotificationClient delivery of device
+  arrival, loss, default and format changes, `OnSessionDisconnected` and
+  AUDCLNT_E_DEVICE_INVALIDATED for a removed device; and
+  PKEY_AudioEngine_DeviceFormat. The session enumerator and duck
+  notifications answer E_NOTIMPL, logged. The m9_wasapi_capture,
+  m9_wasapi_session and m9_wasapi_hotplug cases check them in the
+  `audio-loopback` profile, whose new `audio-hotplug` case key adds and
+  removes a sink inside its own PipeWire instance (D491).
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and
