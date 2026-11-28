@@ -89,7 +89,16 @@ pub struct Hotplug {
     pub at_ms: u32,
 }
 
-/// What a case declares about audio (D476 item 3, D491).
+/// One `audio-default` action (D495): make `minwine test sink` (`hotplug`
+/// false) or `minwine hotplug sink` the default sink at a time on the case
+/// clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DefaultSink {
+    pub hotplug: bool,
+    pub at_ms: u32,
+}
+
+/// What a case declares about audio (D476 item 3, D491, D495).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AudioCase {
     /// How long the recorder runs from the case clock, before the margin.
@@ -100,11 +109,17 @@ pub struct AudioCase {
     pub inject: Vec<Tone>,
     /// The hotplug actions, in time order (D491).
     pub hotplug: Vec<Hotplug>,
+    /// The default-sink actions, in time order (D495).
+    pub default: Vec<DefaultSink>,
 }
 
 impl AudioCase {
     pub fn is_empty(&self) -> bool {
-        self.record_ms.is_none() && self.expect.is_empty() && self.inject.is_empty() && self.hotplug.is_empty()
+        self.record_ms.is_none()
+            && self.expect.is_empty()
+            && self.inject.is_empty()
+            && self.hotplug.is_empty()
+            && self.default.is_empty()
     }
 }
 

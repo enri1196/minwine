@@ -1,0 +1,280 @@
+//! ActivateAudioInterfaceAsync (D493): the call's checks, the operation
+//! object (IActivateAudioInterfaceAsyncOperation) and its completion
+//! thread. The decisions are `wasapi::activate`'s; this module copies the
+//! guest's path and parameters during the call, makes the operation and
+//! the thread, and activates on that thread.
+//!
+//! Layout of the operation (heap): the vtable at 0, the reference count at
+//! 8, the state at 12 (`PENDING`, then `COMPLETE`), the result at 16, the
+//! aggregated free-threaded marshaler's inner IUnknown at 24, the activated
+//! client at 32 (0 without one), the program's handler at 40 (one
+//! reference held), the flow at 48, what to activate at 52 (0 refused at
+//! the call, 1 following, 2 fixed), the endpoint's GUID at 56.
+
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+
+use wasapi::activate::{self as wa, Params, Target};
+use wasapi::device::Flow;
+use wasapi::guid::{IID_IACTIVATEAUDIOINTERFACEASYNCOPERATION, IID_IMARSHAL, IID_IUNKNOWN};
+use wasapi::hr;
+
+use crate::base::{self, read_guid};
+use crate::imports as k;
+use crate::ptr::{self, read_u16, read_u32, read_u64, write_u32, write_u64};
+use crate::table::Table;
+use crate::{client, f};
+
+const REFS: u64 = 8;
+const STATE: u64 = 12;
+const RESULT: u64 = 16;
+const FTM: u64 = 24;
+const IFACE: u64 = 32;
+const HANDLER: u64 = 40;
+const FLOW: u64 = 48;
+const KIND: u64 = 52;
+const GUID: u64 = 56;
+const SIZE: u64 = 72;
+
+const KIND_REFUSED: u32 = 0;
+const KIND_FOLLOWING: u32 = 1;
+const KIND_FIXED: u32 = 2;
+
+/// `IActivateAudioInterfaceCompletionHandler::ActivateCompleted`'s slot.
+const ACTIVATE_COMPLETED: usize = 3;
+
+static VTABLE: AtomicU64 = AtomicU64::new(0);
+/// 1 once the DLL is pinned for the completion threads (D493 item 5).
+static PINNED: AtomicU32 = AtomicU32::new(0);
+
+/// `GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS`.
+const PIN_FROM_ADDRESS: u32 = 0x1 | 0x4;
+const COINIT_MULTITHREADED: u32 = 0;
+
+/// The path's units, copied up to its NUL; one unit more than
+/// `MAX_PATH_UNITS` when it is longer (refused whole, D493 item 6).
+fn copy_path(p: u64, buf: &mut [u16; wa::MAX_PATH_UNITS + 1]) -> usize {
+    let mut n = 0;
+    while n < buf.len() {
+        let c = read_u16(p + 2 * n as u64);
+        if c == 0 {
+            break;
+        }
+        buf[n] = c;
+        n += 1;
+    }
+    n
+}
+
+/// The PROPVARIANT at `p` as D493 item 8 reads it: `vt` at 0,
+/// `blob.cbSize` at 8, `blob.pBlobData` at 16, and a 12-byte blob's
+/// activation type.
+fn copy_params(p: u64) -> Params {
+    if p == 0 {
+        return Params::None;
+    }
+    let vt = read_u16(p);
+    if vt != wa::VT_BLOB {
+        return Params::Variant { vt, size: 0, data: false, kind: 0 };
+    }
+    let size = read_u32(p + 8);
+    let data = read_u64(p + 16);
+    let kind = if size == wa::ACTIVATION_PARAMS_SIZE && data != 0 { read_u32(data) } else { 0 };
+    Params::Variant { vt, size, data: data != 0, kind }
+}
+
+fn note_loopback() {
+    base::once(
+        512,
+        &[b"restriction wasapi-process-loopback absent: ActivateAudioInterfaceAsync refused process-loopback capture with E_INVALIDARG (D477, D493)"],
+    );
+}
+
+/// The DLL is pinned before the first completion thread starts.
+fn pin() {
+    if PINNED.swap(1, Ordering::AcqRel) != 0 {
+        return;
+    }
+    let mut module = 0u64;
+    if k::GetModuleHandleExW(PIN_FROM_ADDRESS, f!(worker), ptr::addr_of(&mut module)) != 0 {
+        base::pinned();
+    }
+}
+
+/// `HRESULT ActivateAudioInterfaceAsync(LPCWSTR, REFIID, PROPVARIANT *,
+/// IActivateAudioInterfaceCompletionHandler *,
+/// IActivateAudioInterfaceAsyncOperation **)` (D493 items 2 to 9).
+pub fn call(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
+    if out != 0 {
+        write_u64(out, 0);
+    }
+    if let Err(h) = wa::call_args(path != 0, iid != 0, handler != 0, out != 0) {
+        return h;
+    }
+    // Copied now: the program may free them once the call returns.
+    let mut units = [0u16; wa::MAX_PATH_UNITS + 1];
+    let n = copy_path(path, &mut units);
+    let plan = wa::plan(wa::parse_path(&units[..n]), copy_params(params), &read_guid(iid));
+    let o = base::alloc(SIZE);
+    if o == 0 {
+        return hr::E_OUTOFMEMORY;
+    }
+    write_u64(o, VTABLE.load(Ordering::Acquire));
+    // The program's reference and the completion thread's.
+    write_u32(o + REFS, 2);
+    match plan {
+        Ok(Target::Following(flow)) => {
+            write_u32(o + FLOW, flow.edataflow());
+            write_u32(o + KIND, KIND_FOLLOWING);
+        }
+        Ok(Target::Fixed(flow, g)) => {
+            write_u32(o + FLOW, flow.edataflow());
+            write_u32(o + KIND, KIND_FIXED);
+            ptr::bytes_mut(o + GUID, 16).copy_from_slice(&g);
+        }
+        Err(r) => {
+            if r.loopback {
+                note_loopback();
+            }
+            write_u32(o + KIND, KIND_REFUSED);
+            write_u32(o + RESULT, r.hr);
+        }
+    }
+    let inner = base::ftm(o);
+    if inner == 0 {
+        base::free(o);
+        return hr::E_OUTOFMEMORY;
+    }
+    write_u64(o + FTM, inner);
+    // Held until the operation is freed (D493 item 4).
+    base::add_ref(handler);
+    write_u64(o + HANDLER, handler);
+    base::object_made();
+    pin();
+    let t = k::CreateThread(0, 0, f!(worker), o, 0, 0);
+    if t == 0 {
+        // No completion will come: both references go now.
+        release(o);
+        release(o);
+        return hr::E_OUTOFMEMORY;
+    }
+    k::CloseHandle(t);
+    write_u64(out, o);
+    hr::S_OK
+}
+
+/// The activation itself, on the completion thread: the device, then the
+/// client (D493 item 9). The client into `*iface`.
+fn activate(o: u64, iface: &mut u64) -> u32 {
+    let kind = read_u32(o + KIND);
+    if kind == KIND_REFUSED {
+        return read_u32(o + RESULT);
+    }
+    let flow = Flow::from_direction(read_u32(o + FLOW)).unwrap_or(Flow::Render);
+    let Some(t) = Table::read() else { return hr::E_OUTOFMEMORY };
+    let state = if kind == KIND_FOLLOWING {
+        t.default(flow).map(|e| e.state)
+    } else {
+        let g = read_guid(o + GUID);
+        t.find(flow, &g).and_then(|i| t.get(i)).map(|e| e.state)
+    };
+    drop(t);
+    if let Err(h) = wa::device_result(state) {
+        return h;
+    }
+    let mut c = 0u64;
+    let h = if kind == KIND_FOLLOWING {
+        client::create_following(flow, ptr::addr_of(&mut c))
+    } else {
+        client::create(flow, &read_guid(o + GUID), ptr::addr_of(&mut c))
+    };
+    if h == hr::S_OK {
+        *iface = c;
+    }
+    h
+}
+
+/// The completion thread (D493 item 5): the MTA, the activation, the
+/// result stored, then the handler called once.
+extern "system" fn worker(o: u64) -> u32 {
+    let init = k::CoInitializeEx(0, COINIT_MULTITHREADED);
+    let mut iface = 0u64;
+    let h = activate(o, &mut iface);
+    write_u32(o + RESULT, h);
+    write_u64(o + IFACE, iface);
+    // Complete from here: GetActivateResult answers (SeqCst store).
+    ptr::store_u32(o + STATE, wa::COMPLETE);
+    let handler = read_u64(o + HANDLER);
+    ptr::call2(base::method(handler, ACTIVATE_COMPLETED), handler, o);
+    release(o);
+    if !hr::failed(init) {
+        k::CoUninitialize();
+    }
+    0
+}
+
+// ------------------------------------------------------------ IActivateAudioInterfaceAsyncOperation
+
+extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    if iid == 0 {
+        write_u64(out, 0);
+        return hr::E_POINTER;
+    }
+    let g = read_guid(iid);
+    if g == IID_IMARSHAL {
+        return base::ftm_marshal(read_u64(this + FTM), iid, out);
+    }
+    if g != IID_IUNKNOWN && g != IID_IACTIVATEAUDIOINTERFACEASYNCOPERATION {
+        write_u64(out, 0);
+        return hr::E_NOINTERFACE;
+    }
+    add_ref(this);
+    write_u64(out, this);
+    hr::S_OK
+}
+
+extern "system" fn add_ref(this: u64) -> u32 {
+    ptr::fetch_add_u32(this + REFS, 1).wrapping_add(1)
+}
+
+/// The last reference releases the client, the handler and the marshaler.
+extern "system" fn release(this: u64) -> u32 {
+    let n = ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1);
+    if n == 0 {
+        let c = read_u64(this + IFACE);
+        if c != 0 {
+            base::release(c);
+        }
+        base::release(read_u64(this + HANDLER));
+        base::release(read_u64(this + FTM));
+        base::free(this);
+        base::object_freed();
+    }
+    n
+}
+
+/// `HRESULT GetActivateResult(HRESULT *activateResult, IUnknown
+/// **activatedInterface)` (D493 item 4).
+extern "system" fn get_activate_result(this: u64, result: u64, out: u64) -> u32 {
+    if let Err(h) = wa::get_result(ptr::load_u32(this + STATE), result != 0, out != 0) {
+        return h;
+    }
+    let h = read_u32(this + RESULT);
+    let c = read_u64(this + IFACE);
+    write_u32(result, h);
+    if c != 0 && !hr::failed(h) {
+        base::add_ref(c);
+        write_u64(out, c);
+    } else {
+        write_u64(out, 0);
+    }
+    hr::S_OK
+}
+
+pub fn init() -> bool {
+    let v = base::vtable(&[f!(query_interface), f!(add_ref), f!(release), f!(get_activate_result)]);
+    VTABLE.store(v, Ordering::Release);
+    v != 0
+}

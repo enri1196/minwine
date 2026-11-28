@@ -12,7 +12,8 @@
 //! at 72 (see [`store_wave`]), the stream latency at 96, the session GUID
 //! at 104, the client properties at 120, the session's handle at 128 (0
 //! before Initialize), the engine period in the stream's frames at 136, the
-//! [`Client`] state at 144.
+//! [`Client`] state at 144, and after it 1 for a following client (D494),
+//! whose GUID is all zero: it is bound to the default of its flow.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -50,12 +51,23 @@ const PROPERTIES: u64 = 120;
 const SESSIONH: u64 = 128;
 const PERIOD: u64 = 136;
 const STATE: u64 = 144;
-const SIZE: u64 = STATE + client::STATE_SIZE as u64;
+const FOLLOW: u64 = (STATE + client::STATE_SIZE as u64 + 7) & !7;
+const SIZE: u64 = FOLLOW + 8;
 
 static VTABLE: AtomicU64 = AtomicU64::new(0);
 
 /// A new client for endpoint `guid` of `flow`, into `out` (D483 item 1).
 pub fn create(flow: Flow, guid: &wasapi::guid::Guid, out: u64) -> u32 {
+    make(flow, Some(guid), out)
+}
+
+/// A new following client on the default of `flow`, into `out` (D494).
+pub fn create_following(flow: Flow, out: u64) -> u32 {
+    make(flow, None, out)
+}
+
+/// A new client bound to endpoint `guid`, or following (`None`).
+fn make(flow: Flow, guid: Option<&Guid>, out: u64) -> u32 {
     let o = base::alloc(SIZE);
     if o == 0 {
         return hr::E_OUTOFMEMORY;
@@ -63,8 +75,13 @@ pub fn create(flow: Flow, guid: &wasapi::guid::Guid, out: u64) -> u32 {
     write_u64(o, VTABLE.load(Ordering::Acquire));
     write_u32(o + REFS, 1);
     write_u32(o + FLOW, flow.edataflow());
-    for (j, &b) in guid.iter().enumerate() {
-        write_u8(o + GUID + j as u64, b);
+    match guid {
+        Some(g) => {
+            for (j, &b) in g.iter().enumerate() {
+                write_u8(o + GUID + j as u64, b);
+            }
+        }
+        None => write_u32(o + FOLLOW, 1),
     }
     let inner = base::ftm(o);
     if inner == 0 {
@@ -78,6 +95,17 @@ pub fn create(flow: Flow, guid: &wasapi::guid::Guid, out: u64) -> u32 {
 }
 
 // ------------------------------------------------------------ helpers
+
+/// A following client: bound to the default of its flow (D494).
+fn following(o: u64) -> bool {
+    read_u32(o + FOLLOW) != 0
+}
+
+/// The endpoint operation 114's OPEN and FORMAT name: the client's GUID, or
+/// 0 for the default of the flow (a following stream, D468).
+fn endpoint_arg(o: u64) -> u64 {
+    if following(o) { 0 } else { o + GUID }
+}
 
 fn flow_of(o: u64) -> Flow {
     Flow::from_direction(read_u32(o + FLOW)).unwrap_or(Flow::Render)
@@ -125,8 +153,21 @@ pub fn read_format(p: u64) -> Result<Wave, Malformed> {
 
 /// The endpoint now: its mix format and engine (D483 item 5, D484
 /// item 1), or `AUDCLNT_E_DEVICE_INVALIDATED` when it is gone or absent.
+/// A following client's is the default of its flow now (D494 item 1).
 fn endpoint(o: u64) -> Result<(Wave, Engine), u32> {
-    endpoint_of(flow_of(o), &read_guid(o + GUID))
+    current(o).map(|(_, mix, engine)| (mix, engine))
+}
+
+/// [`endpoint`] with the endpoint's GUID (a following client's default).
+fn current(o: u64) -> Result<(Guid, Wave, Engine), u32> {
+    if !following(o) {
+        let guid = read_guid(o + GUID);
+        return endpoint_of(flow_of(o), &guid).map(|(mix, engine)| (guid, mix, engine));
+    }
+    let flow = flow_of(o);
+    let t = Table::read().ok_or(hr::E_OUTOFMEMORY)?;
+    let e = t.default(flow).ok_or(hr::AUDCLNT_E_DEVICE_INVALIDATED)?;
+    endpoint_of(flow, &e.guid).map(|(mix, engine)| (e.guid, mix, engine))
 }
 
 /// [`endpoint`] for endpoint `guid` of `flow` (the session managers' too).
@@ -256,7 +297,7 @@ fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -
             }
             return r.hr;
         }
-        let (mix, engine) = match endpoint(o) {
+        let (endpoint_guid, mix, engine) = match current(o) {
             Ok(m) => m,
             Err(h) => return h,
         };
@@ -272,9 +313,11 @@ fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -
         if session != 0 {
             sguid.copy_from_slice(ptr::bytes(session, 16));
         }
+        // A following client's session is on the default at Initialize
+        // (D494 item 3).
         let key = Key {
             flow: flow_of(o),
-            endpoint: read_guid(o + GUID),
+            endpoint: endpoint_guid,
             session: sguid,
             cross: flags & client::STREAMFLAGS_CROSSPROCESS != 0,
         };
@@ -282,7 +325,7 @@ fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -
         let answer = base::call(&[
             sel::OPEN,
             u64::from(flow_of(o).edataflow()),
-            o + GUID,
+            endpoint_arg(o),
             slots[0],
             slots[1],
             slots[2],
@@ -418,7 +461,7 @@ extern "system" fn is_format_supported(this: u64, mode: u32, fmt: u64, closest: 
             let answer = base::call(&[
                 sel::FORMAT,
                 u64::from(flow_of(this).edataflow()),
-                this + GUID,
+                endpoint_arg(this),
                 slots[0],
                 slots[1],
                 slots[2],

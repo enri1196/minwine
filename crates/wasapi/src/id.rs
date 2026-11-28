@@ -67,6 +67,31 @@ fn hex(c: u16) -> Option<u8> {
     }
 }
 
+/// Parse `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}` (38 units, the hex
+/// digits in either case) at the start of `at`; what follows is not read.
+/// Units are read in order, so the parse never reads past a shorter
+/// string's NUL (ActivateAudioInterfaceAsync's paths, D493 item 6).
+pub fn parse_guid(at: impl Fn(usize) -> u16) -> Option<Guid> {
+    if at(0) != u16::from(b'{') {
+        return None;
+    }
+    let mut guid = [0u8; 16];
+    let mut pos = 1;
+    for (i, &b) in ORDER.iter().enumerate() {
+        if matches!(i, 4 | 6 | 8 | 10) {
+            if at(pos) != u16::from(b'-') {
+                return None;
+            }
+            pos += 1;
+        }
+        let hi = hex(at(pos))?;
+        let lo = hex(at(pos + 1))?;
+        guid[b] = hi << 4 | lo;
+        pos += 2;
+    }
+    (at(pos) == u16::from(b'}')).then_some(guid)
+}
+
 /// Parse an ID: `at(i)` is its i-th unit. Units are read in order and the
 /// parse stops at the first one that does not fit, so it never reads past
 /// a shorter string's NUL. `None` for anything but exactly [`format`]'s

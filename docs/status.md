@@ -216,6 +216,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   m9_wasapi_session and m9_wasapi_hotplug cases check them in the
   `audio-loopback` profile, whose new `audio-hotplug` case key adds and
   removes a sink inside its own PipeWire instance (D491).
+- ActivateAudioInterfaceAsync (M9 Task 32 slice 6, D493 to D496): the
+  export, its IActivateAudioInterfaceAsyncOperation and one completion per
+  call on an MTA thread of its own; `DEVINTERFACE_AUDIO_RENDER` and
+  `_CAPTURE` give following clients that move with the default device
+  (automatic stream routing), an endpoint's `\\?\SWD#MMDEVAPI#...` path a
+  fixed one; IAudioClient/2/3 only; process loopback and other paths,
+  interfaces and parameters refused. The m9_wasapi_activate case checks it
+  in the `audio-loopback` profile, whose new `audio-default` key moves the
+  default sink inside its own PipeWire instance (D495); the WASAPI
+  fixtures gained a native mode for the m9-inherit-windows workflow
+  (D496), not run yet.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

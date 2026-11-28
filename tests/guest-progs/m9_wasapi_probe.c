@@ -34,6 +34,12 @@
 // no-default-render" (or capture) when there is none, which is what a
 // runner without an audio device shows. The probe plays silence only.
 //
+// Task 32 slice 6 (D493 item 10) added observation lines to the
+// activate-async family: the NULL arguments, an early GetActivateResult,
+// the completion's apartment and count, the operation's IMarshal and
+// IAgileObject, more device interface paths and the activation parameters
+// (AUDIOCLIENT_ACTIVATION_PARAMS, defined here: mingw-w64 lacks its header).
+//
 // Runs (D477): r1 on a plain windows-2025 runner through
 // m9-inherit-windows (programs=m9_wasapi_probe); r2 through the same
 // workflow with audio=scream, after the job has installed the pinned
@@ -1429,7 +1435,7 @@ static void family_notify(void) {
 
 typedef struct {
     IActivateAudioInterfaceCompletionHandlerVtbl *lpVtbl;
-    volatile LONG refs;
+    volatile LONG refs, calls;
     int agile;
     HANDLE done;
     DWORD thread;
@@ -1456,7 +1462,12 @@ static ULONG STDMETHODCALLTYPE d_rel(IActivateAudioInterfaceCompletionHandler *t
 static HRESULT STDMETHODCALLTYPE d_done(IActivateAudioInterfaceCompletionHandler *t,
                                         IActivateAudioInterfaceAsyncOperation *op) {
     Done *d = (Done *)t;
+    InterlockedIncrement(&d->calls);
     d->thread = GetCurrentThreadId();
+    // D493 item 5: the completion's apartment (the page: the MTA).
+    APTTYPE apt = (APTTYPE)-1;
+    APTTYPEQUALIFIER q;
+    d->apartment = OF(CoGetApartmentType)(&apt, &q) == S_OK ? (int)apt : -2;
     IUnknown *u = 0;
     d->get_hr = M(op, GetActivateResult, &d->result, &u);
     d->has_unknown = u != 0;
@@ -1470,32 +1481,76 @@ static IActivateAudioInterfaceCompletionHandlerVtbl done_vt_ = {d_qi, d_add, d_r
 typedef HRESULT(WINAPI *activate_fn)(LPCWSTR, REFIID, PROPVARIANT *, IActivateAudioInterfaceCompletionHandler *,
                                      IActivateAudioInterfaceAsyncOperation **);
 
-static void async_case(activate_fn f, const char *n, const WCHAR *path, const GUID *iid, int agile) {
-    static Done d;
-    fill(&d, sizeof d, 0);
-    d.lpVtbl = &done_vt_;
-    d.refs = 1;
-    d.agile = agile;
-    d.done = CreateEventW(0, TRUE, FALSE, 0);
+/// AUDIOCLIENT_ACTIVATION_PARAMS (`<audioclientactivationparams.h>`, which
+/// mingw-w64 lacks): the activation type, then the process-loopback union.
+typedef struct {
+    DWORD type, pid, mode;
+} ActParams;
+
+static Done d_;
+
+/// One activation: the call, an early GetActivateResult (when `early`),
+/// the completion, its thread, apartment and count, and the result.
+static void async_case_p(activate_fn f, const char *n, const WCHAR *path, const GUID *iid, int agile, PROPVARIANT *pv,
+                         int early) {
+    Done *d = &d_;
+    HANDLE ev = d->done ? d->done : CreateEventW(0, TRUE, FALSE, 0);
+    fill(d, sizeof *d, 0);
+    d->lpVtbl = &done_vt_;
+    d->refs = 1;
+    d->agile = agile;
+    d->done = ev;
+    ResetEvent(ev);
     IActivateAudioInterfaceAsyncOperation *op = PAT;
-    HRESULT h = f(path, iid, 0, (IActivateAudioInterfaceCompletionHandler *)&d, &op);
+    HRESULT h = f(path, iid, pv, (IActivateAudioInterfaceCompletionHandler *)d, &op);
+    if (early && live(op)) {
+        // D493 item 4: right after the call (it may already be complete).
+        HRESULT r = (HRESULT)0x12345678;
+        IUnknown *u = PAT;
+        HRESULT g = M(op, GetActivateResult, &r, &u);
+        head(n, "early-get");
+        hex((unsigned)g);
+        out(r == (HRESULT)0x12345678 ? " result-untouched " : " result-set ");
+        out(outrel(u));
+        out(d->calls ? " after-completion\n" : " before-completion\n");
+        if (live(u))
+            M(u, Release);
+    }
     hro(J(n, "call"), h, op);
-    DWORD w = WaitForSingleObject(d.done, 3000);
+    DWORD w = WaitForSingleObject(d->done, 3000);
     head(n, "completed");
     out(w == WAIT_OBJECT_0 ? "yes" : "no");
     if (w == WAIT_OBJECT_0) {
-        out(d.thread == GetCurrentThreadId() ? " same-thread" : " other-thread");
+        out(d->thread == GetCurrentThreadId() ? " same-thread" : " other-thread");
         out(" get=");
-        hex((unsigned)d.get_hr);
+        hex((unsigned)d->get_hr);
         out(" result=");
-        hex((unsigned)d.result);
-        out(d.has_unknown ? " interface" : " no-interface");
+        hex((unsigned)d->result);
+        out(d->has_unknown ? " interface" : " no-interface");
+        out(" apt=");
+        hex((unsigned)d->apartment);
     }
     out("\n");
+    if (early && live(op)) {
+        qi(J(n, "op-qi-agile"), op, &g_iid_agile);
+        qi(J(n, "op-qi-marshal"), op, &g_iid_marshal);
+    }
     if (live(op))
         M(op, Release);
-    obs(n, "handler-refs-after", d.refs);
-    CloseHandle(d.done);
+    Sleep(w == WAIT_OBJECT_0 ? 300 : 0);
+    obs(n, "completions", d->calls);
+    obs(n, "handler-refs-after", d->refs);
+}
+
+static void async_case(activate_fn f, const char *n, const WCHAR *path, const GUID *iid, int agile) {
+    async_case_p(f, n, path, iid, agile, 0, 0);
+}
+
+static WCHAR *wupper(WCHAR *s) {
+    for (WCHAR *p = s; *p; p++)
+        if (*p >= 'a' && *p <= 'z')
+            *p = (WCHAR)(*p - 32);
+    return s;
 }
 
 static void family_activate_async(void) {
@@ -1508,15 +1563,41 @@ static void family_activate_async(void) {
     }
     static const WCHAR render_if[] = L"{E6327CAD-DCEC-4949-AE8A-991E976A79D2}";
     static const WCHAR render_if_lower[] = L"{e6327cad-dcec-4949-ae8a-991e976a79d2}";
+    static const WCHAR render_if_nobraces[] = L"E6327CAD-DCEC-4949-AE8A-991E976A79D2";
     static const WCHAR capture_if[] = L"{2EEF81BE-33FA-4800-9670-1CD474972C3F}";
-    async_case(f, "async-render-default", render_if, &g_iid_client, 1);
+    static const WCHAR render_class[] = L"#{e6327cad-dcec-4949-ae8a-991e976a79d2}";
+    static const WCHAR capture_class[] = L"#{2eef81be-33fa-4800-9670-1cd474972c3f}";
+    async_case_p(f, "async-render-default", render_if, &g_iid_client, 1, 0, 1);
     async_case(f, "async-render-default-lower", render_if_lower, &g_iid_client, 1);
+    async_case(f, "async-render-default-nobraces", render_if_nobraces, &g_iid_client, 1);
     async_case(f, "async-render-default-client3", render_if, &g_iid_client3, 1);
     async_case(f, "async-render-default-sessmgr", render_if, &g_iid_sessmgr, 1);
     async_case(f, "async-render-default-epvol", render_if, &g_iid_epvol, 1);
     async_case(f, "async-render-default-not-agile", render_if, &g_iid_client, 0);
     async_case(f, "async-capture-default", capture_if, &g_iid_client, 1);
     async_case(f, "async-bogus", L"bogus", &g_iid_client, 1);
+    // D493 item 6: the process-loopback virtual device, with and without
+    // its parameters (this process, include its tree); the client is
+    // released unstarted.
+    static ActParams ap;
+    PROPVARIANT pv;
+    fill(&pv, sizeof pv, 0);
+    async_case(f, "async-process-loopback-noparams", L"VAD\\Process_Loopback", &g_iid_client, 1);
+    ap.type = 1;
+    ap.pid = GetCurrentProcessId();
+    ap.mode = 0;
+    pv.vt = VT_BLOB;
+    pv.blob.cbSize = sizeof ap;
+    pv.blob.pBlobData = (BYTE *)&ap;
+    async_case_p(f, "async-process-loopback", L"VAD\\Process_Loopback", &g_iid_client, 1, &pv, 0);
+    // D493 item 8: the activation parameters on the render default.
+    async_case_p(f, "async-params-loopback", render_if, &g_iid_client, 1, &pv, 0);
+    ap.type = 0;
+    async_case_p(f, "async-params-default", render_if, &g_iid_client, 1, &pv, 0);
+    pv.blob.cbSize = 8;
+    async_case_p(f, "async-params-badsize", render_if, &g_iid_client, 1, &pv, 0);
+    fill(&pv, sizeof pv, 0);
+    async_case_p(f, "async-params-empty", render_if, &g_iid_client, 1, &pv, 0);
     // The device interface path built from the default endpoint's ID, the
     // form MediaDevice::GetDefaultAudioRenderId gives
     // ("\\?\SWD#MMDEVAPI#<endpoint id>#{e6327cad-...}").
@@ -1526,17 +1607,52 @@ static void family_activate_async(void) {
             static WCHAR path[400];
             WCHAR *p = wput(path, L"\\\\?\\SWD#MMDEVAPI#");
             p = wput(p, id);
-            p = wput(p, L"#{e6327cad-dcec-4949-ae8a-991e976a79d2}");
+            p = wput(p, render_class);
             async_case(f, "async-render-swd-path", path, &g_iid_client, 1);
+            async_case(f, "async-render-swd-upper", wupper(path), &g_iid_client, 1);
+            p = wput(path, L"\\\\?\\SWD#MMDEVAPI#");
+            p = wput(p, id);
+            p = wput(p, capture_class);
+            async_case(f, "async-render-swd-wrong-class", path, &g_iid_client, 1);
             p = wput(path, id);
             async_case(f, "async-render-endpoint-id", path, &g_iid_client, 1);
             CoTaskMemFree(id);
         }
     }
+    if (capture_) {
+        WCHAR *id = 0;
+        if (M(capture_, GetId, &id) == S_OK && id) {
+            static WCHAR path[400];
+            WCHAR *p = wput(path, L"\\\\?\\SWD#MMDEVAPI#");
+            p = wput(p, id);
+            p = wput(p, capture_class);
+            async_case(f, "async-capture-swd-path", path, &g_iid_client, 1);
+            CoTaskMemFree(id);
+        }
+    } else {
+        obs_s("async-capture-swd-path", "", "skipped no-default-capture");
+    }
+    // D493 item 2: the call's own answers for NULL pointers.
+    Done *d = &d_;
+    d->refs = 1;
+    d->calls = 0;
+    IActivateAudioInterfaceCompletionHandler *hd = (IActivateAudioInterfaceCompletionHandler *)d;
     IActivateAudioInterfaceAsyncOperation *op = PAT;
     hro("async-null-handler", f(render_if, &g_iid_client, 0, 0, &op), op);
     if (live(op))
         M(op, Release);
+    op = PAT;
+    hro("async-null-path", f(0, &g_iid_client, 0, hd, &op), op);
+    if (live(op))
+        M(op, Release);
+    op = PAT;
+    hro("async-null-iid", f(render_if, 0, 0, hd, &op), op);
+    if (live(op))
+        M(op, Release);
+    hrl("async-null-operation", f(render_if, &g_iid_client, 0, hd, 0));
+    Sleep(300);
+    obs("async-null", "completions", d->calls);
+    obs("async-null", "handler-refs-after", d->refs);
     com_end();
 }
 

@@ -10336,7 +10336,7 @@ minwine-private	sent-message-bridge	private	n/a	missing	T23	M9-private-new	priva
 minwine-private	timer-scheduler-bridge	private	n/a	missing	T08	M9-private-new	private-bridge	static
 minwine-private	window-queue-bridge	private	n/a	missing	T04	M9-private-new	private-bridge	static
 mmdevapi.dll	AETraceOutputDebugString	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-mmdevapi.dll	ActivateAudioInterfaceAsync	later	later	missing	T32	M9-bounded	mmdevapi-wasapi-shared	mmdevapi-device
+mmdevapi.dll	ActivateAudioInterfaceAsync	later	later	partial	T32	M9-bounded	mmdevapi-wasapi-shared	mmdevapi-device
 mmdevapi.dll	CleanupDeviceAPI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 mmdevapi.dll	DllCanUnloadNow	later	later	tested	T32	M9-bounded	mmdevapi-wasapi-shared	mmdevapi-device
 mmdevapi.dll	DllGetClassObject	later	later	partial	T32	M9-bounded	mmdevapi-wasapi-shared	mmdevapi-device

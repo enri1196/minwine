@@ -217,7 +217,8 @@ pub fn log(parts: &[&[u8]]) {
 /// Lines already written: 2 a pending status, 4 lost notifications, 8 the
 /// worker's failure, 16 a left-out stream flag (D483), 64 unmapped session
 /// channel levels, 128 the session enumeration, 256 lost session events
-/// (D489). (1 and 32 were slice 3's and 4's temporary refusals.)
+/// (D489), 512 a process-loopback activation (D493). (1 and 32 were slice
+/// 3's and 4's temporary refusals.)
 static NOTED: AtomicU32 = AtomicU32::new(0);
 
 /// Log `parts` once per process under `bit`.

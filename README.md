@@ -240,10 +240,14 @@ with event-driven refill, IAudioCaptureClient with event-driven capture,
 IAudioClock/IAudioClock2, IAudioStreamVolume, and audio sessions with
 their controls, session volumes and events. Device arrival, loss and
 default changes reach IMMNotificationClient, and a removed device's
-streams answer AUDCLNT_E_DEVICE_INVALIDATED. Exclusive mode, loopback
-capture, rate adjustment, the endpoint volume and session enumeration are
-not provided; ActivateAudioInterfaceAsync, waveOut and XAudio2 are still
-to come (Tasks 32 to 34).
+streams answer AUDCLNT_E_DEVICE_INVALIDATED. ActivateAudioInterfaceAsync
+(D493, D494) completes on an MTA thread of its own and activates the audio
+clients; through the default device interfaces it gives Windows 10's
+automatic stream routing: the stream follows the default device when it
+changes or goes. Exclusive mode, loopback capture (process loopback
+included), rate adjustment, the endpoint volume and session enumeration
+are not provided; waveOut and XAudio2 are still to come (Tasks 33 and
+34).
 `cargo xtask m9-check --profile audio-loopback` checks it in a PipeWire
 instance of its own, with null sinks and a loopback microphone, never
 in your session's PipeWire.

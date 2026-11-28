@@ -19,6 +19,13 @@
 // "m9 mmdevice: pass|fail"; the exit code is the failures (at most 255).
 // Names, IDs and pointers are compared, never printed. ole32 is loaded at
 // run time and its functions found with GetProcAddress.
+//
+// Native mode (D496 item 2, for the m9-inherit-windows workflow with
+// audio=scream): without minwine's combase export `minwine_com_set_pump`
+// the program prints "observe native yes", uses the default endpoints
+// instead of the profile's named ones, prints every failed check as
+// "differs <family> <what> got <x> want <y>", and skips what needs the
+// audio-loopback harness. Under minwine nothing changes.
 
 #include "k32.h"
 #include <mmdeviceapi.h>
@@ -93,6 +100,12 @@ static Family create_ = {"create"}, enumerate_ = {"enumerate"}, defaults_ = {"de
 static Family *const families[] = {&create_, &enumerate_, &defaults_, &ids_,      &getdevice_, &state_,
                                    &endpoint_, &properties_, &activate_, &unload_, &notify_};
 
+/// Running on Windows, not minwine: combase lacks minwine's private
+/// `minwine_com_set_pump` (D496 item 2).
+static int native_;
+/// Natively, no endpoint of the flow the families need: they are skipped.
+static const char *native_skip_;
+
 static unsigned append(char *b, unsigned n, unsigned cap, const char *s) {
     while (*s && n + 1 < cap)
         b[n++] = *s++;
@@ -118,8 +131,27 @@ static unsigned append_hex(char *b, unsigned n, unsigned cap, unsigned long long
 
 /// Record a failure; the first one's detail is printed. Values appear only
 /// in FAIL lines, never in a passing run.
+static int native_skipped(const Family *f) {
+    (void)f;
+    return 0;
+}
+
 static void fail(Family *f, const char *what, unsigned long long got, unsigned long long want) {
     InterlockedIncrement(&f->failures);
+    if (native_) {
+        // Natively every failure is evidence: one line each (D496 item 2).
+        char line[200];
+        unsigned k = append(line, 0, sizeof line, "differs ");
+        k = append(line, k, sizeof line, f->name);
+        k = append(line, k, sizeof line, " ");
+        k = append(line, k, sizeof line, what);
+        k = append(line, k, sizeof line, " got ");
+        k = append_hex(line, k, sizeof line, got);
+        k = append(line, k, sizeof line, " want ");
+        k = append_hex(line, k, sizeof line, want);
+        append(line, k, sizeof line, "\n");
+        out(line);
+    }
     if (InterlockedExchange(&f->noted, 1))
         return;
     unsigned n = append(f->detail, 0, sizeof f->detail, what);
@@ -204,7 +236,12 @@ static const WCHAR *friendly(IMMDevice *d, PROPVARIANT *v) {
 }
 
 /// The active endpoint of `flow` named `name` (a new reference), or NULL.
+/// Natively the default of `flow` stands for it (D496 item 2).
 static IMMDevice *by_name(IMMDeviceEnumerator *e, EDataFlow flow, const char *name) {
+    if (native_) {
+        IMMDevice *d = 0;
+        return M(e, GetDefaultAudioEndpoint, flow, eConsole, &d) == S_OK ? d : 0;
+    }
     IMMDeviceCollection *c = 0;
     if (M(e, EnumAudioEndpoints, flow, DEVICE_STATE_ACTIVE, &c) != S_OK || !c)
         return 0;
@@ -286,7 +323,9 @@ static IMMDevice *sink_, *mic_;
 static void family_enumerate(void) {
     Family *f = &enumerate_;
     yes(f, "sink found by FriendlyName", sink_ != 0);
-    yes(f, "mic found by FriendlyName", mic_ != 0);
+    // Scream gives no capture endpoint natively (D496 item 2).
+    if (!native_)
+        yes(f, "mic found by FriendlyName", mic_ != 0);
     UINT counts[3] = {0, 0, 0};
     for (int fl = 0; fl < 3; fl++) {
         IMMDeviceCollection *c = PAT;
@@ -504,7 +543,7 @@ static void family_properties(void) {
         memset(&v, 0xcc, sizeof v);
         is(f, "GetValue FriendlyName", (unsigned)M(s, GetValue, &k_friendly, &v), S_OK);
         is(f, "VT_LPWSTR", v.vt, VT_LPWSTR);
-        yes(f, "the name", v.vt == VT_LPWSTR && weq_ascii(v.pwszVal, names[k]));
+        yes(f, "the name", v.vt == VT_LPWSTR && (native_ || weq_ascii(v.pwszVal, names[k])));
         is(f, "PropVariantClear frees it", (unsigned)pv_clear(&v), S_OK);
         is(f, "cleared to VT_EMPTY", v.vt, VT_EMPTY);
         memset(&v, 0xcc, sizeof v);
@@ -673,6 +712,10 @@ static DWORD WINAPI mta_families(void *arg) {
 }
 
 void entry(void) {
+    HMODULE combase = LoadLibraryA("combase.dll");
+    native_ = !(combase && GetProcAddress(combase, "minwine_com_set_pump"));
+    if (native_)
+        out("observe native yes\n");
     HMODULE ole = LoadLibraryA("ole32.dll");
     co_init = (co_init_fn)(void *)GetProcAddress(ole, "CoInitializeEx");
     co_uninit = (co_uninit_fn)(void *)GetProcAddress(ole, "CoUninitialize");
@@ -701,6 +744,9 @@ void entry(void) {
             out(" ");
             out(f->detail);
             out("\n");
+        } else if (native_skip_ || native_skipped(f)) {
+            out(f->name);
+            out(native_skip_ ? native_skip_ : ": skipped native (needs the audio-loopback harness)\n");
         } else {
             out(f->name);
             out(": ok\n");

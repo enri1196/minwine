@@ -1,4 +1,4 @@
-//! Our mmdevapi.dll (M9 Task 32, D477 to D492): MMDeviceEnumerator, its
+//! Our mmdevapi.dll (M9 Task 32, D477 to D494): MMDeviceEnumerator, its
 //! devices and WASAPI's shared mode over window-bridge operation 114
 //! (`docs/abi.md`, "M9 audio service").
 //!
@@ -15,6 +15,9 @@
 //!   their delivery, and the session objects: IAudioSessionControl/2,
 //!   ISimpleAudioVolume, IChannelAudioVolume and the session managers
 //!   (D489, D490);
+//! - [`activate`]: ActivateAudioInterfaceAsync, its operation and its
+//!   completion threads, and the following clients it makes from the
+//!   default device interfaces (D493, D494);
 //! - [`table`]: one consistent read of the endpoint table;
 //! - [`base`]: the heap, vtables, counts, operation 114 and the HRESULT
 //!   map (D482).
@@ -24,6 +27,7 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+pub mod activate;
 pub mod base;
 pub mod client;
 pub mod collection;
@@ -54,7 +58,8 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
         && client::init()
         && service::init()
         && session::init()
-        && sessobj::init();
+        && sessobj::init()
+        && activate::init();
     u32::from(ok)
 }
 
@@ -65,6 +70,15 @@ guest_common::dll_entry!(dll_main);
 #[unsafe(no_mangle)]
 pub extern "system" fn DllGetClassObject(clsid: u64, iid: u64, out: u64) -> u32 {
     factory::get_class_object(clsid, iid, out)
+}
+
+/// `HRESULT ActivateAudioInterfaceAsync(LPCWSTR deviceInterfacePath,
+/// REFIID riid, PROPVARIANT *activationParams,
+/// IActivateAudioInterfaceCompletionHandler *completionHandler,
+/// IActivateAudioInterfaceAsyncOperation **activationOperation)` (D493).
+#[unsafe(no_mangle)]
+pub extern "system" fn ActivateAudioInterfaceAsync(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
+    activate::call(path, iid, params, handler, out)
 }
 
 /// `HRESULT DllCanUnloadNow(void)`.

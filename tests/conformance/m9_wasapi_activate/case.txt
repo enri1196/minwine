@@ -1,0 +1,35 @@
+# M9 Task 32 slice 6 (D493, D494, D495; the fixture's rules are D496 item 1):
+# ActivateAudioInterfaceAsync and its following clients through COM and
+# GetProcAddress only (tests/guest-progs/m9_wasapi_activate.c).
+# Self-checking: Wine's mmdevapi is not Windows', and the native probe
+# m9_wasapi_probe has not run yet (D477 item 2), so the program checks only
+# what Microsoft documents and what D493 and D494 decided; their "to check"
+# points (the synchronous E_POINTER, the refused paths' and parameters'
+# results, the session of a following client) are minwine's choices, not
+# Windows' observed behaviour. Inside the profile's own PipeWire instance:
+# the operation and its one MTA completion, the default device interfaces,
+# an SWD path, the refused paths, interfaces and parameters, a capture
+# client from the capture default, and a following render client while the
+# harness moves the default to `minwine hotplug sink`, removes that sink
+# and makes `minwine test sink` the default again (D491, D495). xtask
+# records the test sink's monitor: left 880 Hz at 0.5 before the move, right
+# 1320 Hz at 0.25 after the return; the left 660 Hz tone played while the
+# hotplug sink was the default must not reach the test sink, which the left
+# channel's silence outside its one tone checks.
+exe = m9_wasapi_activate.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 12000
+audio-tone = left 880 0.5 500 0..2500
+audio-tone = right 1320 0.25 500 6500..11000
+audio-hotplug = add 3000
+audio-default = hotplug 3500
+audio-hotplug = remove 6000
+audio-default = test 6500
+# The refused process loopback is logged (D493 item 6); no operation 114
+# status lacks an HRESULT (D482).
+stderr-has = minwine[guest]: restriction wasapi-process-loopback absent: ActivateAudioInterfaceAsync
+stderr-lacks = minwine[guest]: mmdevapi:

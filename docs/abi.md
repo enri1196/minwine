@@ -3584,21 +3584,22 @@ waits. CLOSE ends the watch; at the process's end `stop_platform` ends
 every watch and closes every stream before the platform stops. A process
 holds at most 64 streams, so at most 64 eventfds and watches.
 
-## M9 mmdevapi.dll (D477, D479 to D492)
+## M9 mmdevapi.dll (D477, D479 to D496)
 
 M9 Task 32 adds the guest DLL **`mmdevapi.dll`** (`0x3FF8_1900_0000`),
 the first of the audio DLLs over operation 114. No syscall number, NT call
 or window-bridge operation is added.
 
-**Exports and imports.** `DllCanUnloadNow` and `DllGetClassObject`, by name
-(Windows' ordinals wait for the native probe, D479). It imports ntdll
+**Exports and imports.** `ActivateAudioInterfaceAsync` (D493),
+`DllCanUnloadNow` and `DllGetClassObject`, by name (Windows' ordinals wait
+for the native probe, D479). It imports ntdll
 (`RtlAllocateHeap`, `RtlFreeHeap`, the SRW lock functions), kernelbase
 (`GetProcessHeap`, `CreateThread`, `CreateEventW`, `WaitForSingleObject`,
 `GetModuleHandleExW`, `CloseHandle`, `SetEvent`, `GetModuleFileNameW`,
 `GetCurrentProcessId`) and combase (`CoTaskMemAlloc`,
-`CoTaskMemFree`, `CoCreateFreeThreadedMarshaler`, `CoInitializeEx`). It has
-no `DllMain` export (D11). `ActivateAudioInterfaceAsync` and the seven
-undocumented exports are absent for now (D477 item 4).
+`CoTaskMemFree`, `CoCreateFreeThreadedMarshaler`, `CoInitializeEx`,
+`CoUninitialize`). It has no `DllMain` export (D11). The seven
+undocumented exports are absent (D477 item 4).
 
 **The class.** The registry's seed level 5 adds
 `HKLM\SOFTWARE\Classes\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}`
@@ -3671,6 +3672,29 @@ ISimpleAudioVolume, IChannelAudioVolume and IAudioSessionControl
 (IAudioSessionControl2 by QueryInterface), each holding a reference on the
 client's session. A refused loopback, rate-adjust or unknown stream flag
 logs `restriction wasapi-stream-flag absent: ...` once.
+
+**ActivateAudioInterfaceAsync** (D493, D494). A NULL path, IID, handler or
+operation pointer answers `E_POINTER`; otherwise the call copies the path
+(at most 256 units) and the PROPVARIANT, AddRefs the handler and returns an
+`IActivateAudioInterfaceAsyncOperation` (the free-threaded marshaler
+aggregated) at once. One thread per call (`CreateThread`, the first call
+pins the DLL) enters the MTA, activates, stores the result, then calls
+`ActivateCompleted` once; `GetActivateResult` answers
+`E_ILLEGAL_METHOD_CALL` (`0x8000000E`) before that, then `S_OK` with the
+result and a new reference on the client (NULL on failure). The operation
+holds the handler and the client until it is freed. Paths:
+`{E6327CAD-DCEC-4949-AE8A-991E976A79D2}` and
+`{2EEF81BE-33FA-4800-9670-1CD474972C3F}` (either case) give a *following*
+client: its OPEN and FORMAT name no GUID, so operation 114 reroutes its
+stream when the default changes or goes, and it is never invalidated; its
+endpoint queries answer for the default at each call, and its session is
+on the default at Initialize. `\\?\SWD#MMDEVAPI#<endpoint id>#<class of its
+flow>` gives a fixed client. IAudioClient/2/3 only (else `E_NOINTERFACE`);
+other paths `E_NOTFOUND`; `VAD\Process_Loopback` and
+`AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK` `E_INVALIDARG`, logged once
+as `restriction wasapi-process-loopback absent: ...`; a PROPVARIANT other
+than `VT_EMPTY` or a 12-byte `VT_BLOB` of the default type `E_INVALIDARG`;
+no default `E_NOTFOUND`, an absent endpoint `AUDCLNT_E_DEVICE_INVALIDATED`.
 
 **Capture** (D488). A capture client's packet is at most one engine period
 of the frames ready; GetCurrentPadding and GetNextPacketSize give the next

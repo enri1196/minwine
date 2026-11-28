@@ -20,6 +20,13 @@
 // <family> <detail>" (the first failure's detail), then "m9 wasapi session:
 // pass|fail"; the exit code is the failures (at most 255). Names, pointers,
 // times, ids and counts are compared, never printed.
+//
+// Native mode (D496 item 2, for the m9-inherit-windows workflow with
+// audio=scream): without minwine's combase export `minwine_com_set_pump`
+// the program prints "observe native yes", uses the default endpoints
+// instead of the profile's named ones, prints every failed check as
+// "differs <family> <what> got <x> want <y>", and skips what needs the
+// audio-loopback harness. Under minwine nothing changes.
 
 #include "k32.h"
 #include <mmdeviceapi.h>
@@ -88,6 +95,12 @@ typedef struct {
 static Family tone_ = {"tone"}, objects_ = {"objects"}, events_ = {"events"};
 static Family *const families[] = {&tone_, &objects_, &events_};
 
+/// Running on Windows, not minwine: combase lacks minwine's private
+/// `minwine_com_set_pump` (D496 item 2).
+static int native_;
+/// Natively, no endpoint of the flow the families need: they are skipped.
+static const char *native_skip_;
+
 static unsigned append(char *b, unsigned n, unsigned cap, const char *s) {
     while (*s && n + 1 < cap)
         b[n++] = *s++;
@@ -111,8 +124,27 @@ static unsigned append_hex(char *b, unsigned n, unsigned cap, unsigned long long
     return n;
 }
 
+static int native_skipped(const Family *f) {
+    (void)f;
+    return 0;
+}
+
 static void fail(Family *f, const char *what, unsigned long long got, unsigned long long want) {
     InterlockedIncrement(&f->failures);
+    if (native_) {
+        // Natively every failure is evidence: one line each (D496 item 2).
+        char line[200];
+        unsigned k = append(line, 0, sizeof line, "differs ");
+        k = append(line, k, sizeof line, f->name);
+        k = append(line, k, sizeof line, " ");
+        k = append(line, k, sizeof line, what);
+        k = append(line, k, sizeof line, " got ");
+        k = append_hex(line, k, sizeof line, got);
+        k = append(line, k, sizeof line, " want ");
+        k = append_hex(line, k, sizeof line, want);
+        append(line, k, sizeof line, "\n");
+        out(line);
+    }
     if (InterlockedExchange(&f->noted, 1))
         return;
     unsigned n = append(f->detail, 0, sizeof f->detail, what);
@@ -682,7 +714,12 @@ static DWORD WINAPI run_families(void *arg) {
         }
         M(col, Release);
     }
-    yes(&tone_, "minwine test sink", sink_ != 0);
+    if (native_ && !sink_ && M(enum_, GetDefaultAudioEndpoint, eRender, eConsole, &sink_) != S_OK)
+        sink_ = 0;
+    if (native_ && !sink_)
+        native_skip_ = ": skipped native no-default-render\n";
+    else
+        yes(&tone_, native_ ? "a render default" : "minwine test sink", sink_ != 0);
     if (sink_) {
         family_tone();
         family_objects();
@@ -697,6 +734,10 @@ static DWORD WINAPI run_families(void *arg) {
 }
 
 void entry(void) {
+    HMODULE combase = LoadLibraryA("combase.dll");
+    native_ = !(combase && GetProcAddress(combase, "minwine_com_set_pump"));
+    if (native_)
+        out("observe native yes\n");
     HMODULE ole = LoadLibraryA("ole32.dll");
     co_init = (co_init_fn)(void *)GetProcAddress(ole, "CoInitializeEx");
     co_uninit = (co_uninit_fn)(void *)GetProcAddress(ole, "CoUninitialize");
@@ -725,6 +766,9 @@ void entry(void) {
             out(" ");
             out(f->detail);
             out("\n");
+        } else if (native_skip_ || native_skipped(f)) {
+            out(f->name);
+            out(native_skip_ ? native_skip_ : ": skipped native (needs the audio-loopback harness)\n");
         } else {
             out(f->name);
             out(": ok\n");

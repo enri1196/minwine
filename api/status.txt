@@ -3464,14 +3464,16 @@ dinput.dll DirectInputCreateEx                       tested   tests=conformance:
 dinput.dll DllGetClassObject                         tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # CLSID_DirectInput and CLSID_DirectInputDevice factories, uninitialized objects, no aggregation (D460)
 dinput.dll DllCanUnloadNow                           tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # S_OK exactly when no object, factory or lock is alive (D460)
 
-# M9 Task 32 slices 3 to 5 (D477, D479 to D492): mmdevapi.dll over
+# M9 Task 32 slices 3 to 6 (D477, D479 to D496): mmdevapi.dll over
 # window-bridge operation 114: MMDeviceEnumerator, IMMDeviceCollection,
 # IMMDevice/IMMEndpoint, the read-only property store (PKEY_Device_FriendlyName,
 # PKEY_AudioEngine_DeviceFormat), notification delivery with its worker, and
 # WASAPI's shared mode (IAudioClient/2/3, IAudioRenderClient,
 # IAudioCaptureClient, IAudioClock/2, IAudioStreamVolume, the sessions with
 # IAudioSessionControl/2, ISimpleAudioVolume, IChannelAudioVolume and
-# IAudioSessionManager/2). Documented answers only; the rest is marked "to
-# check" against the native probe (D477 item 2).
+# IAudioSessionManager/2), and ActivateAudioInterfaceAsync with its following
+# clients. Documented answers only; the rest is marked "to check" against
+# the native probe (D477 item 2).
+mmdevapi.dll ActivateAudioInterfaceAsync             partial  tests=conformance:m9_wasapi_activate,wasapi::activate_tests   # D493: one MTA completion thread per call, GetActivateResult E_ILLEGAL_METHOD_CALL until it completes; the default render/capture device interfaces give following clients (automatic stream routing, D494), an endpoint's SWD path a fixed one; IAudioClient/2/3 only; process loopback refused (E_INVALIDARG, logged); partial while the points D493 and D494 mark "to check" wait for the native probe (D477 item 2)
 mmdevapi.dll DllGetClassObject                       partial  tests=conformance:m9_mmdevice,conformance:m9_wasapi,conformance:m9_wasapi_capture,conformance:m9_wasapi_session,conformance:m9_wasapi_hotplug,wasapi::tests,wasapi::client_tests,wasapi::session_tests,registry::tests   # CLSID_MMDeviceEnumerator's factory (registered by seed level 5), no aggregation; D477's shared-mode set: devices (D480), render (D483 to D486), capture (D488), sessions and session volumes (D489), notification delivery and endpoint loss (D490); the session enumerator and duck notifications answer E_NOTIMPL, logged (D489); partial while the points D480 to D490 mark "to check" wait for the native probe (D477 item 2)
-mmdevapi.dll DllCanUnloadNow                         tested   tests=conformance:m9_mmdevice,conformance:m9_wasapi   # S_OK exactly when no object (clients, their services, session objects and managers included), factory or lock is alive and the notification worker never started (it pins the DLL, D479, D481, D490)
+mmdevapi.dll DllCanUnloadNow                         tested   tests=conformance:m9_mmdevice,conformance:m9_wasapi   # S_OK exactly when no object (clients, their services, session objects and managers included), factory or lock is alive, the notification worker never started and ActivateAudioInterfaceAsync was never called (each pins the DLL, D479, D481, D490, D493)

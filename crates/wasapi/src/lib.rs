@@ -23,13 +23,16 @@
 //! - [`session`]: the session table, the session volumes and how they
 //!   combine with a stream's, the session events and registrations, and
 //!   the session identifiers (D489);
-//! - capture packets and sample scaling are [`client`]'s (D488).
+//! - capture packets and sample scaling are [`client`]'s (D488);
+//! - [`activate`]: ActivateAudioInterfaceAsync's paths, parameters,
+//!   results and operation (D493, D494).
 //!
 //! What Microsoft's documentation leaves open is marked "to check" in the
 //! decisions and here, with the native probe line that settles it.
 
 #![no_std]
 
+pub mod activate;
 pub mod client;
 pub mod device;
 pub mod format;
@@ -43,6 +46,8 @@ pub mod status;
 pub mod stream;
 pub mod table;
 
+#[cfg(test)]
+mod activate_tests;
 #[cfg(test)]
 mod client_tests;
 #[cfg(test)]
