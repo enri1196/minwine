@@ -1,0 +1,326 @@
+//! winmm's COM client of our mmdevapi.dll (D500, D513 items 1, 2 and 5).
+//! Everything here runs on the worker thread ([`crate::worker`]), which is
+//! in the MTA: the device enumerator, the endpoint list, the clients'
+//! activation (fixed through `IMMDevice::Activate`, following through
+//! `ActivateAudioInterfaceAsync`), and the vtable calls.
+//!
+//! combase and mmdevapi are loaded by the worker's first call (D500 item
+//! 7); nothing is imported statically.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use wasapi::guid::{self as g, Guid};
+use wasapi::hr;
+use wasapi::props::PKEY_DEVICE_FRIENDLYNAME;
+
+use crate::imports as k;
+use crate::ptr::{self, call1, call2, call3, call4, call5, read_u16, read_u64, write_u64};
+use crate::{base, f};
+
+/// The longest endpoint ID kept (minwine's are 55 units, D480).
+pub const ID_UNITS: usize = 64;
+/// The friendly name kept: `szPname` takes 31 characters.
+pub const NAME_UNITS: usize = 32;
+
+const COINIT_MULTITHREADED: u64 = 0;
+const CLSCTX_ALL: u64 = 0x17;
+const E_RENDER: u64 = 0;
+const E_CONSOLE: u64 = 0;
+const DEVICE_STATE_ACTIVE: u64 = 1;
+const VT_LPWSTR: u16 = 31;
+
+static CO_TASK_MEM_FREE: AtomicU64 = AtomicU64::new(0);
+static PROP_VARIANT_CLEAR: AtomicU64 = AtomicU64::new(0);
+static ACTIVATE_ASYNC: AtomicU64 = AtomicU64::new(0);
+static ENUMERATOR: AtomicU64 = AtomicU64::new(0);
+/// The completion handler (a static object) and the event it sets.
+static HANDLER: AtomicU64 = AtomicU64::new(0);
+static ACTIVATED: AtomicU64 = AtomicU64::new(0);
+
+/// `name` as a NUL-terminated UTF-16 string.
+fn wide<const N: usize>(name: &str) -> [u16; N] {
+    let mut w = [0u16; N];
+    for (d, s) in w.iter_mut().zip(name.bytes()) {
+        *d = u16::from(s);
+    }
+    w
+}
+
+/// Export `name` of `dll`, loading it (0 when either is missing).
+pub fn proc(dll: &str, name: &core::ffi::CStr) -> u64 {
+    let w: [u16; 24] = wide(dll);
+    let module = k::LoadLibraryW(w.as_ptr() as u64);
+    if module == 0 { 0 } else { k::GetProcAddress(module, name.as_ptr() as u64) }
+}
+
+/// Method `slot` of the COM object `o`.
+pub fn method(o: u64, slot: usize) -> u64 {
+    read_u64(read_u64(o) + 8 * slot as u64)
+}
+
+/// `IUnknown::Release` on `o` (0: nothing).
+pub fn release(o: u64) {
+    if o != 0 {
+        call1(method(o, 2), o);
+    }
+}
+
+fn guid_at(g: &Guid) -> u64 {
+    g.as_ptr() as u64
+}
+
+/// The worker's COM: the MTA, the enumerator, the completion handler. An
+/// HRESULT when any part failed (the device calls then see no device).
+pub fn init() -> Result<(), u32> {
+    let co_init = proc("combase.dll", c"CoInitializeEx");
+    let co_create = proc("combase.dll", c"CoCreateInstance");
+    CO_TASK_MEM_FREE.store(proc("combase.dll", c"CoTaskMemFree"), Ordering::Release);
+    PROP_VARIANT_CLEAR.store(proc("combase.dll", c"PropVariantClear"), Ordering::Release);
+    ACTIVATE_ASYNC.store(proc("mmdevapi.dll", c"ActivateAudioInterfaceAsync"), Ordering::Release);
+    if co_init == 0 || co_create == 0 {
+        return Err(hr::E_FAIL);
+    }
+    call2(co_init, 0, COINIT_MULTITHREADED);
+    let mut e = 0u64;
+    let h = call5(
+        co_create,
+        guid_at(&g::CLSID_MMDEVICEENUMERATOR),
+        0,
+        CLSCTX_ALL,
+        guid_at(&g::IID_IMMDEVICEENUMERATOR),
+        ptr::addr_of(&mut e),
+    ) as u32;
+    if h != hr::S_OK || e == 0 {
+        return Err(if h == hr::S_OK { hr::E_FAIL } else { h });
+    }
+    ENUMERATOR.store(e, Ordering::Release);
+    make_handler();
+    Ok(())
+}
+
+fn task_free(p: u64) {
+    let f = CO_TASK_MEM_FREE.load(Ordering::Acquire);
+    if p != 0 && f != 0 {
+        call1(f, p);
+    }
+}
+
+/// An endpoint as winmm keeps it: its ID and its friendly name, each
+/// NUL-terminated and cut to fit.
+#[derive(Clone, Copy)]
+pub struct Endpoint {
+    pub id: [u16; ID_UNITS],
+    pub name: [u16; NAME_UNITS],
+}
+
+impl Endpoint {
+    pub const fn empty() -> Endpoint {
+        Endpoint { id: [0; ID_UNITS], name: [0; NAME_UNITS] }
+    }
+
+    /// The ID's units without the NUL.
+    pub fn id(&self) -> &[u16] {
+        let n = self.id.iter().position(|&c| c == 0).unwrap_or(ID_UNITS);
+        &self.id[..n]
+    }
+
+    pub fn name(&self) -> &[u16] {
+        let n = self.name.iter().position(|&c| c == 0).unwrap_or(NAME_UNITS);
+        &self.name[..n]
+    }
+}
+
+/// Copy the NUL-terminated string at `p` into `d`, cut to `d.len() - 1`.
+fn copy_str(p: u64, d: &mut [u16]) {
+    let mut i = 0;
+    while i + 1 < d.len() {
+        let c = read_u16(p + 2 * i as u64);
+        if c == 0 {
+            break;
+        }
+        d[i] = c;
+        i += 1;
+    }
+    d[i] = 0;
+}
+
+/// IMMDevice::GetId into `d`.
+fn device_id(dev: u64, d: &mut [u16]) -> bool {
+    let mut s = 0u64;
+    let h = call2(method(dev, 5), dev, ptr::addr_of(&mut s)) as u32;
+    if h != hr::S_OK || s == 0 {
+        return false;
+    }
+    copy_str(s, d);
+    task_free(s);
+    true
+}
+
+/// The friendly name of `dev` into `d` (empty when it has none).
+fn friendly_name(dev: u64, d: &mut [u16]) {
+    d[0] = 0;
+    let mut store = 0u64;
+    if call3(method(dev, 4), dev, 0, ptr::addr_of(&mut store)) as u32 != hr::S_OK || store == 0 {
+        return;
+    }
+    let mut pv = [0u64; 3];
+    let key = PKEY_DEVICE_FRIENDLYNAME;
+    if call3(method(store, 5), store, key.as_ptr() as u64, pv.as_mut_ptr() as u64) as u32 == hr::S_OK {
+        let pvp = pv.as_mut_ptr() as u64;
+        if read_u16(pvp) == VT_LPWSTR && pv[1] != 0 {
+            copy_str(pv[1], d);
+        }
+        let clear = PROP_VARIANT_CLEAR.load(Ordering::Acquire);
+        if clear != 0 {
+            call1(clear, pvp);
+        }
+    }
+    release(store);
+}
+
+/// The active render endpoints in the enumeration's order into `out`
+/// (D513 item 1); the count (at most `out.len()`).
+pub fn endpoints(out: &mut [Endpoint]) -> usize {
+    let e = ENUMERATOR.load(Ordering::Acquire);
+    if e == 0 {
+        return 0;
+    }
+    let mut coll = 0u64;
+    if call4(method(e, 3), e, E_RENDER, DEVICE_STATE_ACTIVE, ptr::addr_of(&mut coll)) as u32 != hr::S_OK || coll == 0 {
+        return 0;
+    }
+    let mut count = 0u32;
+    call2(method(coll, 3), coll, ptr::addr_of(&mut count));
+    let mut n = 0;
+    for i in 0..count {
+        if n == out.len() {
+            base::once(512, &[b"winmm: more render endpoints than waveOut keeps; the others are left out (D513)"]);
+            break;
+        }
+        let mut dev = 0u64;
+        if call3(method(coll, 4), coll, u64::from(i), ptr::addr_of(&mut dev)) as u32 != hr::S_OK || dev == 0 {
+            continue;
+        }
+        let mut ep = Endpoint::empty();
+        if device_id(dev, &mut ep.id) {
+            friendly_name(dev, &mut ep.name);
+            out[n] = ep;
+            n += 1;
+        }
+        release(dev);
+    }
+    release(coll);
+    n
+}
+
+/// The default render endpoint's ID into `d` (eConsole: minwine has one
+/// default for every role, D480); false with none.
+pub fn default_id(d: &mut [u16; ID_UNITS]) -> bool {
+    let e = ENUMERATOR.load(Ordering::Acquire);
+    if e == 0 {
+        return false;
+    }
+    let mut dev = 0u64;
+    if call4(method(e, 4), e, E_RENDER, E_CONSOLE, ptr::addr_of(&mut dev)) as u32 != hr::S_OK || dev == 0 {
+        return false;
+    }
+    let ok = device_id(dev, d);
+    release(dev);
+    ok
+}
+
+/// A fixed client on endpoint `id` (NUL-terminated): IMMDeviceEnumerator::
+/// GetDevice, then IMMDevice::Activate (D483 item 1, D497).
+pub fn activate_fixed(id: &[u16; ID_UNITS]) -> Result<u64, u32> {
+    let e = ENUMERATOR.load(Ordering::Acquire);
+    if e == 0 {
+        return Err(hr::E_FAIL);
+    }
+    let mut dev = 0u64;
+    let h = call3(method(e, 5), e, id.as_ptr() as u64, ptr::addr_of(&mut dev)) as u32;
+    if h != hr::S_OK || dev == 0 {
+        return Err(h);
+    }
+    let mut c = 0u64;
+    let h = call5(method(dev, 3), dev, guid_at(&g::IID_IAUDIOCLIENT), CLSCTX_ALL, 0, ptr::addr_of(&mut c)) as u32;
+    release(dev);
+    if h == hr::S_OK && c != 0 { Ok(c) } else { Err(h) }
+}
+
+/// A following client on the render default: ActivateAudioInterfaceAsync
+/// with `DEVINTERFACE_AUDIO_RENDER`'s GUID text (D494, D500 item 2), its
+/// completion awaited here.
+pub fn activate_following() -> Result<u64, u32> {
+    let f = ACTIVATE_ASYNC.load(Ordering::Acquire);
+    let handler = HANDLER.load(Ordering::Acquire);
+    let ev = ACTIVATED.load(Ordering::Acquire);
+    if f == 0 || handler == 0 || ev == 0 {
+        return Err(hr::E_FAIL);
+    }
+    let mut path = [0u16; wasapi::id::GUID_TEXT + 1];
+    path[..wasapi::id::GUID_TEXT].copy_from_slice(&wasapi::id::guid_text(&g::DEVINTERFACE_AUDIO_RENDER));
+    let mut op = 0u64;
+    let h = call5(f, path.as_ptr() as u64, guid_at(&g::IID_IAUDIOCLIENT), 0, handler, ptr::addr_of(&mut op)) as u32;
+    if h != hr::S_OK || op == 0 {
+        return Err(h);
+    }
+    k::WaitForSingleObject(ev, u32::MAX);
+    let mut result = 0u32;
+    let mut c = 0u64;
+    call3(method(op, 3), op, ptr::addr_of(&mut result), ptr::addr_of(&mut c));
+    release(op);
+    if result == hr::S_OK && c != 0 {
+        Ok(c)
+    } else {
+        release(c);
+        Err(if result == hr::S_OK { hr::E_FAIL } else { result })
+    }
+}
+
+// ------------------------------------------------------------ the completion handler
+
+/// `IActivateAudioInterfaceCompletionHandler`, agile (D493 item 5): one
+/// static object; the worker makes one activation at a time.
+fn make_handler() {
+    let ev = k::CreateEventW(0, 0, 0, 0);
+    let vt = base::alloc(4 * 8);
+    let o = base::alloc(8);
+    if ev == 0 || vt == 0 || o == 0 {
+        return;
+    }
+    for (i, f) in [f!(qi), f!(add_ref), f!(release_m), f!(activate_completed)].into_iter().enumerate() {
+        write_u64(vt + 8 * i as u64, f);
+    }
+    write_u64(o, vt);
+    ACTIVATED.store(ev, Ordering::Release);
+    HANDLER.store(o, Ordering::Release);
+}
+
+extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    let mut want: Guid = [0; 16];
+    want.copy_from_slice(ptr::bytes(iid, 16));
+    let known = [g::IID_IUNKNOWN, g::IID_IACTIVATEAUDIOINTERFACECOMPLETIONHANDLER, g::IID_IAGILEOBJECT];
+    if known.contains(&want) {
+        write_u64(out, this);
+        hr::S_OK
+    } else {
+        write_u64(out, 0);
+        hr::E_NOINTERFACE
+    }
+}
+
+extern "system" fn add_ref(_this: u64) -> u32 {
+    1
+}
+
+extern "system" fn release_m(_this: u64) -> u32 {
+    1
+}
+
+extern "system" fn activate_completed(_this: u64, _op: u64) -> u32 {
+    k::SetEvent(ACTIVATED.load(Ordering::Acquire));
+    hr::S_OK
+}

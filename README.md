@@ -248,16 +248,18 @@ changes or goes. A client activated on an endpoint stays there when the
 default changes, as on Windows, also under WirePlumber's follow-default
 policy (D497: the pinned SDL is built with one small patch). Exclusive mode, loopback capture (process loopback
 included), rate adjustment, the endpoint volume and session enumeration
-are not provided; waveOut and XAudio2 are still to come (Tasks 33 and
-34). A new `winmm.dll` (D502, D505, D509) has the multimedia time
+are not provided; XAudio2 is still to come (Task 34). A new `winmm.dll` (D502, D505, D509) has the multimedia time
 functions, answering as native Windows runs show: timeGetTime at 1 ms, the
 period requests (which hold a timer resolution request, so
 `timeBeginPeriod(1)` gives precise sleeps), and timeSetEvent/timeKillEvent
 on one timer thread whose periods do not drift and which catches up missed
-periods as Windows does. Its midiOut, midiStream and waveOut functions
-answer as Windows does without a device (D510): no MIDI device, and no
-wave device yet, so games that try music or wave sound go on without it;
-its other functions still fail closed.
+periods as Windows does. Its waveOut functions play through the same
+mmdevapi (D513, D514): the render endpoints are its devices, WAVE_MAPPER
+follows the default device, and the formats, header rules, the five
+callback modes, loops, pause, reset, position and volume answer as a
+native run with an audio device showed. Its midiOut and midiStream
+functions answer as Windows does without a MIDI device (D510), so games
+that try music go on without it; its other functions still fail closed.
 `cargo xtask m9-check --profile audio-loopback` checks it in a PipeWire
 instance of its own, with null sinks and a loopback microphone, never
 in your session's PipeWire.

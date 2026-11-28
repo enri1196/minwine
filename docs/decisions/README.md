@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-501 entries: 490 active, 11 superseded.
+504 entries: 493 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -513,8 +513,8 @@ is in `claude.md`, section "Decisions".
 | D497 | M9 Task 32: fixed streams stay on their PipeWire node, a patch to the pinned SDL (amends D225, D495) | active | M9 | — | — | [D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md](D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md) |
 | D498 | Guest import libraries give no thunk for the symbols every guest DLL defines itself | active | M9 | — | — | [D498-guest-import-libraries-give-no-thunk-for-the-symbols-every-guest-dll-defines-itself.md](D498-guest-import-libraries-give-no-thunk-for-the-symbols-every-guest-dll-defines-itself.md) |
 | D499 | M9 Task 33: scope, the waveOut and time subset, MIDI without a device, and PlaySound | active | M9 | D510 | — | [D499-m9-task-33-scope-the-waveout-and-time-subset-midi-without-a-device-and-playsound.md](D499-m9-task-33-scope-the-waveout-and-time-subset-midi-without-a-device-and-playsound.md) |
-| D500 | M9 Task 33: waveOut is a client of mmdevapi and WASAPI; Task 32 is a hard dependency | active | M9 | D504 | — | [D500-m9-task-33-waveout-is-a-client-of-mmdevapi-and-wasapi-task-32-is-a-hard-dependency.md](D500-m9-task-33-waveout-is-a-client-of-mmdevapi-and-wasapi-task-32-is-a-hard-dependency.md) |
-| D501 | M9 Task 33: the formats waveOutOpen accepts | active | M9 | — | — | [D501-m9-task-33-the-formats-waveoutopen-accepts.md](D501-m9-task-33-the-formats-waveoutopen-accepts.md) |
+| D500 | M9 Task 33: waveOut is a client of mmdevapi and WASAPI; Task 32 is a hard dependency | active | M9 | D504, D513, D514 | — | [D500-m9-task-33-waveout-is-a-client-of-mmdevapi-and-wasapi-task-32-is-a-hard-dependency.md](D500-m9-task-33-waveout-is-a-client-of-mmdevapi-and-wasapi-task-32-is-a-hard-dependency.md) |
+| D501 | M9 Task 33: the formats waveOutOpen accepts | active | M9 | D513 | — | [D501-m9-task-33-the-formats-waveoutopen-accepts.md](D501-m9-task-33-the-formats-waveoutopen-accepts.md) |
 | D502 | M9 Task 33: winmm timers, the period requests and timeGetTime (amends D254) | active | M9 | D505, D509 | — | [D502-m9-task-33-winmm-timers-the-period-requests-and-timegettime-amends-d254.md](D502-m9-task-33-winmm-timers-the-period-requests-and-timegettime-amends-d254.md) |
 | D503 | M9 Task 33: the winmm probe shares Task 32's native runs and physical session (amends D477, D496) | active | M9 | D504, D506, D510 | — | [D503-m9-task-33-the-winmm-probe-shares-task-32s-native-runs-and-physical-session-amends-d477-d496.md](D503-m9-task-33-the-winmm-probe-shares-task-32s-native-runs-and-physical-session-amends-d477-d496.md) |
 | D504 | M9 Task 33: the waveOut and PlaySound slices start before Task 32 is done (amends D500, D503) | active | M9 | — | — | [D504-m9-task-33-the-waveout-and-playsound-slices-start-before-task-32-is-done-amends-d500-d503.md](D504-m9-task-33-the-waveout-and-playsound-slices-start-before-task-32-is-done-amends-d500-d503.md) |
@@ -523,8 +523,11 @@ is in `claude.md`, section "Decisions".
 | D507 | M9 Task 32: what native runs r1 and r2 settled (amends D479, D480, D481, D493, D496) | active | M9 | D512 | — | [D507-m9-task-32-what-native-runs-r1-and-r2-settled-amends-d479-d480-d481-d493-d496.md](D507-m9-task-32-what-native-runs-r1-and-r2-settled-amends-d479-d480-d481-d493-d496.md) |
 | D508 | M9 Task 32: a diagnostic retry of Scream in run r3 (amends D477) | active | M9 | D511 | — | [D508-m9-task-32-a-diagnostic-retry-of-scream-in-run-r3-amends-d477.md](D508-m9-task-32-a-diagnostic-retry-of-scream-in-run-r3-amends-d477.md) |
 | D509 | M9 Task 33: what native runs r1 to r3 settled for the time functions (amends D502, D505, D506) | active | M9 | — | — | [D509-m9-task-33-what-native-runs-r1-to-r3-settled-for-the-time-functions-amends-d502-d505-d506.md](D509-m9-task-33-what-native-runs-r1-to-r3-settled-for-the-time-functions-amends-d502-d505-d506.md) |
-| D510 | M9 Task 33: MIDI and waveOut answers without a device, from native runs r1 to r3 (amends D499, D503, D505) | active | M9 | — | — | [D510-m9-task-33-midi-and-waveout-answers-without-a-device-from-native-runs-r1-to-r3-amends-d499-d503-d505.md](D510-m9-task-33-midi-and-waveout-answers-without-a-device-from-native-runs-r1-to-r3-amends-d499-d503-d505.md) |
+| D510 | M9 Task 33: MIDI and waveOut answers without a device, from native runs r1 to r3 (amends D499, D503, D505) | active | M9 | D513 | — | [D510-m9-task-33-midi-and-waveout-answers-without-a-device-from-native-runs-r1-to-r3-amends-d499-d503-d505.md](D510-m9-task-33-midi-and-waveout-answers-without-a-device-from-native-runs-r1-to-r3-amends-d499-d503-d505.md) |
 | D511 | M9 Task 32: VB-CABLE replaces Scream as the CI-only virtual audio device (amends D477, D508) | active | M9 | — | — | [D511-m9-task-32-vb-cable-replaces-scream-as-the-ci-only-virtual-audio-device-amends-d477-d508.md](D511-m9-task-32-vb-cable-replaces-scream-as-the-ci-only-virtual-audio-device-amends-d477-d508.md) |
 | D512 | M9 Task 32: what native run r3 settled for mmdevapi (amends D479, D481, D493, D496, D507) | active | M9 | — | — | [D512-m9-task-32-what-native-run-r3-settled-for-mmdevapi-amends-d479-d481-d493-d496-d507.md](D512-m9-task-32-what-native-run-r3-settled-for-mmdevapi-amends-d479-d481-d493-d496-d507.md) |
+| D513 | M9 Task 33: the waveOut device half, from native run r4 (amends D500, D501, D510) | active | M9 | — | — | [D513-m9-task-33-the-waveout-device-half-from-native-run-r4-amends-d500-d501-d510.md](D513-m9-task-33-the-waveout-device-half-from-native-run-r4-amends-d500-d501-d510.md) |
+| D514 | M9 Task 33: the waveOut stream half, headers, callbacks and position, from native run r4 (amends D500) | active | M9 | — | — | [D514-m9-task-33-the-waveout-stream-half-headers-callbacks-and-position-from-native-run-r4-amends-d500.md](D514-m9-task-33-the-waveout-stream-half-headers-callbacks-and-position-from-native-run-r4-amends-d500.md) |
+| D515 | M9 Task 33: the m9_waveout fixture, its tones and its native mode | active | M9 | — | — | [D515-m9-task-33-the-m9-waveout-fixture-its-tones-and-its-native-mode.md](D515-m9-task-33-the-m9-waveout-fixture-its-tones-and-its-native-mode.md) |
 
 <!-- index:end -->

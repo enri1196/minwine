@@ -272,6 +272,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   MMSYSERR_BADDEVICEID opens, MMSYSERR_INVALHANDLE handle calls, header
   checks first, Windows' error texts), every export at Windows' ordinal. The
   m9_winmm_nodevice case checks them.
+- waveOut with devices (M9 Task 33 slice 4, D513 to D515): the active
+  render endpoints of mmdevapi as wave devices, WAVE_MAPPER (and
+  WAVE_MAPPED) as a following client, device IDs as fixed clients, one MTA
+  worker thread making every COM call; capabilities, the format matrix
+  (compressed and beyond-the-audio-service formats refused with a logged
+  restriction), the open flags and callback targets, the WAVEHDR rules,
+  WOM_DONE only once played, loops and waveOutBreakLoop, pause, restart,
+  reset, TIME_SAMPLES/TIME_BYTES positions, the session volume, pitch,
+  rate, waveOutGetID and waveOutMessage, each as native run r4 showed. The
+  m9_waveout case checks them with two tones and a default-device change
+  in the audio-loopback profile.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

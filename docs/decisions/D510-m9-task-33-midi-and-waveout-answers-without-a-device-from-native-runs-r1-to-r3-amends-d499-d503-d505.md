@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D513
 - **Superseded by:** —
 
 **Decision.** minwine's `winmm.dll` now exports D499's 19 midiOut and

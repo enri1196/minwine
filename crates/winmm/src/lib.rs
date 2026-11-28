@@ -16,7 +16,10 @@
 //!   their waits, IDs (D502 item 1, D505 items 3 and 4, D509);
 //! - [`mme`]: the midiOut, midiStream and waveOut answers that need no
 //!   device: device IDs, headers, the opens' checks (D510);
-//! - [`text`]: the error texts and their answers (D510 item 4).
+//! - [`text`]: the error texts and their answers (D510 item 4);
+//! - [`wave`]: waveOut with devices: the open's checks and formats,
+//!   callbacks, the header state machine, the stream's queue, loops and
+//!   position, the volume words, capabilities and messages (D513, D514).
 //!
 //! What Microsoft's documentation leaves open was marked "to check" in D502
 //! and D505; native runs r1 to r3 settled most of it (D509, D510), and what
@@ -30,6 +33,7 @@ pub mod period;
 pub mod text;
 pub mod time;
 pub mod timer;
+pub mod wave;
 
 #[cfg(test)]
 mod mme_tests;
@@ -37,3 +41,5 @@ mod mme_tests;
 mod tests;
 #[cfg(test)]
 mod timer_tests;
+#[cfg(test)]
+mod wave_tests;

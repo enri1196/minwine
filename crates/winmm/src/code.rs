@@ -9,14 +9,26 @@ pub const MMSYSERR_ERROR: u32 = 1;
 pub const MMSYSERR_BADDEVICEID: u32 = 2;
 /// `MMSYSERR_INVALHANDLE`: not a handle of the call's kind (D510 item 1).
 pub const MMSYSERR_INVALHANDLE: u32 = 5;
-/// `MMSYSERR_NODRIVER`.
+/// `MMSYSERR_NODRIVER`: a stream whose fixed device went (D513 item 9).
 pub const MMSYSERR_NODRIVER: u32 = 6;
+/// `MMSYSERR_NOMEM`.
+pub const MMSYSERR_NOMEM: u32 = 7;
+/// `MMSYSERR_NOTSUPPORTED`: pitch, and `waveOutMessage`'s other messages
+/// (D513 items 6 and 8).
+pub const MMSYSERR_NOTSUPPORTED: u32 = 8;
 /// `MMSYSERR_BADERRNUM`: a code with no text (D510 item 1).
 pub const MMSYSERR_BADERRNUM: u32 = 9;
+/// `MMSYSERR_INVALFLAG`: the communications flag with a numbered device
+/// (D513 item 5).
+pub const MMSYSERR_INVALFLAG: u32 = 10;
 /// `MMSYSERR_INVALPARAM`: a NULL pointer, a bad header or argument.
 pub const MMSYSERR_INVALPARAM: u32 = 11;
 /// `WAVERR_BASE`.
 pub const WAVERR_BASE: u32 = 32;
+/// `WAVERR_BADFORMAT`: a format the open refuses (D513 item 4).
+pub const WAVERR_BADFORMAT: u32 = WAVERR_BASE;
+/// `WAVERR_STILLPLAYING`: a queued header, or a close with one (D514).
+pub const WAVERR_STILLPLAYING: u32 = WAVERR_BASE + 1;
 /// `WAVERR_UNPREPARED`: a wave header that is not prepared.
 pub const WAVERR_UNPREPARED: u32 = WAVERR_BASE + 2;
 /// `MIDIERR_BASE`.

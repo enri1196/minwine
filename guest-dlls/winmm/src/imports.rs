@@ -37,6 +37,7 @@ macro_rules! imports {
 
 imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
+    fn RtlFreeHeap(heap: u64, flags: u32, block: u64) -> u32;
     fn RtlAcquireSRWLockExclusive(lock: u64) -> ();
     fn RtlReleaseSRWLockExclusive(lock: u64) -> ();
     fn RtlWaitOnAddress(address: u64, compare: u64, size: u64, timeout: u64) -> u32;
@@ -62,4 +63,5 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetEvent(handle: u64) -> u32;
     fn PulseEvent(handle: u64) -> u32;
     fn CloseHandle(handle: u64) -> u32;
+    fn Sleep(ms: u32) -> ();
 }

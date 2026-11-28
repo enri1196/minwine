@@ -3754,28 +3754,33 @@ answers `AUDCLNT_E_DEVICE_INVALIDATED`. Session channel levels that cannot
 be mapped onto a stream of another channel count log `restriction
 wasapi-session-channel-volume absent: ...` once.
 
-## M9 winmm.dll (D499 to D510)
+## M9 winmm.dll (D499 to D515)
 
 M9 Task 33 adds the guest DLL **`winmm.dll`** (`0x3FF8_1A00_0000`). Slice 2
 gives it the time functions and `mmsystemGetVersion`; slice 3 settles them
 against native runs r1 to r3 (D509) and adds D499's 19 midiOut and
 midiStream functions and the 23 waveOut functions, answering as Windows
-does without a device (D510); waveOut's device and stream path and
-PlaySound follow (D499, D500, D504). No syscall number, NT call or
-window-bridge operation is added.
+does without a device (D510); slice 4 gives waveOut its devices and
+streams over our `mmdevapi.dll` (D513, D514); PlaySound follows (D499,
+D504). No syscall number, NT call or window-bridge operation is added.
 
 **Exports and imports.** 50 functions, each at Windows' ordinal (native
 run r1 `exports-winmm`, D510 item 5; the table starts at 69): the 19 MIDI
 functions (69 to 92), `mmsystemGetVersion` (134), the seven time functions
 (137 to 143) and the 23 waveOut functions (160 to 182). It imports ntdll
-(`RtlAllocateHeap`, the SRW lock functions, `RtlWaitOnAddress`,
+(`RtlAllocateHeap`, `RtlFreeHeap`, the SRW lock functions, `RtlWaitOnAddress`,
 `RtlWakeAddressAll`, `RtlGetInterruptTimePrecise`, `NtSetTimerResolution`)
 and kernelbase (`GetProcessHeap`, `CreateThread`, `ResumeThread`,
 `SetThreadPriority`, `GetCurrentThreadId`, `GetModuleHandleExW`,
 `LoadLibraryW`, `GetProcAddress`, `CreateEventW`, `CreateWaitableTimerExW`,
 `SetWaitableTimer`, `WaitForSingleObject`, `WaitForMultipleObjects`,
-`SetEvent`, `PulseEvent`, `CloseHandle`); user32 is loaded on first need,
-for `IsWindow`, when a MIDI open names a window callback. It has no
+`SetEvent`, `PulseEvent`, `CloseHandle`, `Sleep`); user32 is loaded on
+first need, for `IsWindow` when an open names a window callback and for
+`PostMessageW`/`PostThreadMessageW` when a waveOut stream has a window or
+thread callback; combase (`CoInitializeEx`, `CoCreateInstance`,
+`CoTaskMemFree`, `PropVariantClear`) and mmdevapi
+(`ActivateAudioInterfaceAsync`) are loaded by waveOut's worker thread at
+the first call that needs a device (D500 item 7, D513 item 2). It has no
 `DllMain` export (D11).
 `winmm.dll` stays in `docs/known-dlls.txt`: the loader synthesizes the
 fail-closed stand-in only when no `winmm.dll` is found; with this one in
@@ -3817,8 +3822,9 @@ NULL function (never called) and SET with PULSE (it sets) are accepted. Log line
 timeSetEvent refused`, `winmm: 64 period values are held; timeBeginPeriod
 refused`, `winmm: the timer thread could not start; timeSetEvent refused`.
 
-**MIDI and waveOut without a device** (D510). `midiOutGetNumDevs` and, until
-the device slice, `waveOutGetNumDevs` answer 0. Capabilities answer 0 for a
+**MIDI, and waveOut without a device** (D510). `midiOutGetNumDevs` answers
+0, and so does `waveOutGetNumDevs` when mmdevapi has no active render
+endpoint. Capabilities answer 0 for a
 size of 0, `MMSYSERR_INVALPARAM` for NULL, then `MMSYSERR_BADDEVICEID` for
 every ID, the mappers included. Opens refuse NULL pointers (and, for MIDI,
 `cMidi` other than 1 and a window callback that is not a window) with
@@ -3832,3 +3838,35 @@ one answers 0, and the calls that also take a device ID
 give Windows' texts (from run r1) for `MMSYSERR` 0 to 20 and `WAVERR` 32 to
 35 or `MIDIERR` 64 to 71, cut to the buffer and NUL-terminated, and
 `MMSYSERR_BADERRNUM` otherwise.
+
+**waveOut with devices** (D513, D514; native run r4). Device `i` is the
+`i`-th active render endpoint of `IMMDeviceEnumerator::EnumAudioEndpoints`,
+read again at every call that names a device ID. One worker thread per
+process (MTA, `THREAD_PRIORITY_HIGHEST`, the DLL pinned) makes every COM
+call; program threads hand it commands and wait, and a call from a
+callback it runs is served inline. `WAVE_MAPPER`, `WAVE_MAPPED` and
+`WAVE_MAPPED_DEFAULT_COMMUNICATION_DEVICE` streams are following clients
+(`ActivateAudioInterfaceAsync` on `DEVINTERFACE_AUDIO_RENDER`), a device ID
+a fixed client (`IMMDevice::Activate`): shared mode, event-driven,
+`AUTOCONVERTPCM | SRC_DEFAULT_QUALITY`, a 100 ms buffer, every client's
+event the worker's one wake event. A stream's handle is the address of its
+heap block. Queued `WAVEHDR`s are linked through their `reserved` field
+(`lpNext` and `dwUser` are never written); their bytes are fed as the
+client has room, a partial frame at the end of the queue dropped, and each
+header is returned (`WHDR_DONE`, then its callback) once the frames
+written less the client's padding pass its last frame, never from a timer;
+the worker also wakes every 50 ms while a stream is open. Loops follow
+`WHDR_BEGINLOOP`/`WHDR_ENDLOOP`/`dwLoops`. `WOM_OPEN` and `WOM_CLOSE` run
+on the caller's thread inside `waveOutOpen` and `waveOutClose`, `WOM_DONE`
+on the worker (`CALLBACK_FUNCTION`: `proc(hwo, msg, dwInstance, header or 0,
+0)`; `CALLBACK_WINDOW`/`_THREAD`: `PostMessageW`/`PostThreadMessageW` with
+the same values `0x3BB`, `0x3BC`, `0x3BD`, `wParam` the handle, `lParam` the
+header; `CALLBACK_EVENT`: `SetEvent`). `waveOutClose` lets the last 60 ms of
+consumed audio play before it stops the client. Volume is the stream's
+session: the larger word over 0xFFFF the master volume
+(ISimpleAudioVolume), the ratios the channel volumes
+(IChannelAudioVolume). Log lines, once each: `restriction winmm-acm absent`,
+`restriction winmm-format absent`, `restriction winmm-playback-rate
+absent`, `winmm: the waveOut worker thread could not start`, `winmm: COM or
+mmdevapi is not available to waveOut`, `winmm: 64 waveOut streams are
+open`, `winmm: more render endpoints than waveOut keeps`.

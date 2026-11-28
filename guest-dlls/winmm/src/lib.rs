@@ -1,8 +1,8 @@
 //! Our winmm.dll (M9 Task 33, D499 to D510): the time functions,
 //! `mmsystemGetVersion`, D499's 19 midiOut and midiStream functions and
-//! the 23 waveOut functions, the last two families answering as Windows
-//! does without a device (D510). waveOut's device and stream path and
-//! PlaySound come in later slices (D499, D500, D504).
+//! the 23 waveOut functions: MIDI answering as Windows does without a
+//! device (D510), waveOut over our mmdevapi.dll (D500, D513, D514).
+//! PlaySound comes in a later slice (D499, D504).
 //!
 //! - [`time`]: `timeGetTime`, `timeGetSystemTime`, `timeGetDevCaps`, the
 //!   period requests and `mmsystemGetVersion` (D502 items 2 to 4, D505
@@ -10,7 +10,10 @@
 //! - [`timer`]: `timeSetEvent`, `timeKillEvent` and the timer thread (D502
 //!   item 1, D505 items 3 and 4, D509);
 //! - [`midi`]: midiOut and midiStream with no MIDI device (D510 item 2);
-//! - [`wave`]: waveOut with no wave device yet (D510 item 3);
+//! - [`wave`]: waveOut: the devices, the streams, the headers' queue and
+//!   the callbacks (D513, D514);
+//! - [`worker`]: the worker thread that makes every COM call (D513 item 2);
+//! - [`com`]: the COM client of mmdevapi (D500, D513);
 //! - [`mme`]: what those two share: texts, headers, the window test;
 //! - [`base`]: the heap, the locks, the clock and the log.
 //!
@@ -27,6 +30,7 @@
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 pub mod base;
+pub mod com;
 mod imports;
 pub mod midi;
 pub mod mme;
@@ -34,6 +38,7 @@ pub mod ptr;
 pub mod time;
 pub mod timer;
 pub mod wave;
+pub mod worker;
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 
@@ -42,7 +47,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
     if reason != DLL_PROCESS_ATTACH {
         return 1;
     }
-    u32::from(time::init() && timer::init())
+    u32::from(time::init() && timer::init() && wave::init())
 }
 
 guest_common::dll_entry!(dll_main);
@@ -278,7 +283,7 @@ pub extern "system" fn midiStreamProperty(_h: u64, _data: u64, _property: u32) -
     midi::no_handle()
 }
 
-// ------------------------------------------------------------ waveOut (D510 item 3)
+// ------------------------------------------------------------ waveOut (D510 item 3, D513, D514)
 
 /// `UINT waveOutGetNumDevs(void)`.
 pub extern "system" fn waveOutGetNumDevs() -> u32 {
@@ -288,13 +293,13 @@ pub extern "system" fn waveOutGetNumDevs() -> u32 {
 /// `MMRESULT waveOutGetDevCapsW(UINT_PTR uDeviceID, LPWAVEOUTCAPSW pwoc,
 /// UINT cbwoc)`.
 pub extern "system" fn waveOutGetDevCapsW(id: u64, caps: u64, size: u32) -> u32 {
-    wave::dev_caps(id, caps, size)
+    wave::dev_caps(id, caps, size, true)
 }
 
 /// `MMRESULT waveOutGetDevCapsA(UINT_PTR uDeviceID, LPWAVEOUTCAPSA pwoc,
 /// UINT cbwoc)`.
 pub extern "system" fn waveOutGetDevCapsA(id: u64, caps: u64, size: u32) -> u32 {
-    wave::dev_caps(id, caps, size)
+    wave::dev_caps(id, caps, size, false)
 }
 
 /// `MMRESULT waveOutGetErrorTextW(MMRESULT mmrError, LPWSTR pszText, UINT
@@ -311,18 +316,18 @@ pub extern "system" fn waveOutGetErrorTextA(code: u32, text: u64, size: u32) -> 
 
 /// `MMRESULT waveOutOpen(LPHWAVEOUT phwo, UINT uDeviceID, LPCWAVEFORMATEX
 /// pwfx, DWORD_PTR dwCallback, DWORD_PTR dwInstance, DWORD fdwOpen)`.
-pub extern "system" fn waveOutOpen(out: u64, id: u32, format: u64, _callback: u64, _instance: u64, flags: u32) -> u32 {
-    wave::open(out, id, format, flags)
+pub extern "system" fn waveOutOpen(out: u64, id: u32, format: u64, callback: u64, instance: u64, flags: u32) -> u32 {
+    wave::open(out, id, format, callback, instance, flags)
 }
 
 /// `MMRESULT waveOutClose(HWAVEOUT hwo)`.
 pub extern "system" fn waveOutClose(h: u64) -> u32 {
-    wave::no_stream(h)
+    wave::close(h)
 }
 
 /// `MMRESULT waveOutPrepareHeader(HWAVEOUT hwo, LPWAVEHDR pwh, UINT cbwh)`.
-pub extern "system" fn waveOutPrepareHeader(h: u64, _hdr: u64, _size: u32) -> u32 {
-    wave::no_stream(h)
+pub extern "system" fn waveOutPrepareHeader(h: u64, hdr: u64, size: u32) -> u32 {
+    wave::prepare(h, hdr, size)
 }
 
 /// `MMRESULT waveOutUnprepareHeader(HWAVEOUT hwo, LPWAVEHDR pwh, UINT
@@ -338,67 +343,68 @@ pub extern "system" fn waveOutWrite(h: u64, hdr: u64, size: u32) -> u32 {
 
 /// `MMRESULT waveOutPause(HWAVEOUT hwo)`.
 pub extern "system" fn waveOutPause(h: u64) -> u32 {
-    wave::no_stream(h)
+    wave::pause(h)
 }
 
 /// `MMRESULT waveOutRestart(HWAVEOUT hwo)`.
 pub extern "system" fn waveOutRestart(h: u64) -> u32 {
-    wave::no_stream(h)
+    wave::restart(h)
 }
 
 /// `MMRESULT waveOutReset(HWAVEOUT hwo)`.
 pub extern "system" fn waveOutReset(h: u64) -> u32 {
-    wave::no_stream(h)
+    wave::reset(h)
 }
 
 /// `MMRESULT waveOutBreakLoop(HWAVEOUT hwo)`.
 pub extern "system" fn waveOutBreakLoop(h: u64) -> u32 {
-    wave::no_stream(h)
+    wave::break_loop(h)
 }
 
 /// `MMRESULT waveOutGetPosition(HWAVEOUT hwo, LPMMTIME pmmt, UINT cbmmt)`.
-pub extern "system" fn waveOutGetPosition(h: u64, _mmt: u64, _size: u32) -> u32 {
-    wave::no_stream(h)
+pub extern "system" fn waveOutGetPosition(h: u64, mmt: u64, size: u32) -> u32 {
+    wave::position(h, mmt, size)
 }
 
 /// `MMRESULT waveOutGetPitch(HWAVEOUT hwo, LPDWORD pdwPitch)`.
 pub extern "system" fn waveOutGetPitch(h: u64, _pitch: u64) -> u32 {
-    wave::no_stream(h)
+    wave::pitch(h)
 }
 
 /// `MMRESULT waveOutSetPitch(HWAVEOUT hwo, DWORD dwPitch)`.
 pub extern "system" fn waveOutSetPitch(h: u64, _pitch: u32) -> u32 {
-    wave::no_stream(h)
+    wave::pitch(h)
 }
 
 /// `MMRESULT waveOutGetPlaybackRate(HWAVEOUT hwo, LPDWORD pdwRate)`.
-pub extern "system" fn waveOutGetPlaybackRate(h: u64, _rate: u64) -> u32 {
-    wave::no_stream(h)
+pub extern "system" fn waveOutGetPlaybackRate(h: u64, rate: u64) -> u32 {
+    wave::get_rate(h, rate)
 }
 
 /// `MMRESULT waveOutSetPlaybackRate(HWAVEOUT hwo, DWORD dwRate)`.
-pub extern "system" fn waveOutSetPlaybackRate(h: u64, _rate: u32) -> u32 {
-    wave::no_stream(h)
+pub extern "system" fn waveOutSetPlaybackRate(h: u64, rate: u32) -> u32 {
+    wave::set_rate(h, rate)
 }
 
-/// `MMRESULT waveOutGetVolume(HWAVEOUT hwo, LPDWORD pdwVolume)`: the value
-/// is left as it was (r1 `wave-getvolume-id-0 2 0xcccccccc`).
-pub extern "system" fn waveOutGetVolume(h: u64, _volume: u64) -> u32 {
-    wave::handle_or_device(h)
+/// `MMRESULT waveOutGetVolume(HWAVEOUT hwo, LPDWORD pdwVolume)`: on a
+/// failure the value is left as it was (r1 `wave-getvolume-id-0 2
+/// 0xcccccccc`).
+pub extern "system" fn waveOutGetVolume(h: u64, volume: u64) -> u32 {
+    wave::volume(h, false, volume)
 }
 
 /// `MMRESULT waveOutSetVolume(HWAVEOUT hwo, DWORD dwVolume)`.
-pub extern "system" fn waveOutSetVolume(h: u64, _volume: u32) -> u32 {
-    wave::handle_or_device(h)
+pub extern "system" fn waveOutSetVolume(h: u64, volume: u32) -> u32 {
+    wave::volume(h, true, u64::from(volume))
 }
 
 /// `MMRESULT waveOutGetID(HWAVEOUT hwo, LPUINT puDeviceID)`.
-pub extern "system" fn waveOutGetID(h: u64, _id: u64) -> u32 {
-    wave::no_stream(h)
+pub extern "system" fn waveOutGetID(h: u64, id: u64) -> u32 {
+    wave::get_id(h, id)
 }
 
 /// `MMRESULT waveOutMessage(HWAVEOUT hwo, UINT uMsg, DWORD_PTR dw1,
 /// DWORD_PTR dw2)`.
-pub extern "system" fn waveOutMessage(h: u64, _msg: u32, _dw1: u64, _dw2: u64) -> u32 {
-    wave::handle_or_device(h)
+pub extern "system" fn waveOutMessage(h: u64, msg: u32, dw1: u64, dw2: u64) -> u32 {
+    wave::message(h, msg, dw1, dw2)
 }

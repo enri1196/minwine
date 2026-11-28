@@ -1,0 +1,37 @@
+# M9 Task 33 slice 4 (D513, D514; the fixture's rules are D515): waveOut
+# with devices over our mmdevapi.dll (tests/guest-progs/m9_waveout.c).
+# Self-checking: Wine's winmm is not Windows'. Every expected value is
+# Windows' answer from native run r4 of m9_winmm_probe (run 46186161982,
+# docs/m9-evidence/task33-winmm-probe-r4-windows/), except the [minwine]
+# lines (D513's recorded differences), which the program observes natively.
+# Inside the profile's own PipeWire instance: the devices and their
+# capabilities, the format matrix, the header lifecycle and its errors, the
+# five callback modes, pause, restart, reset, position, loops and volume.
+# xtask records the test sink's monitor: left 440 Hz at 0.5 from a 44100 Hz
+# 16-bit stream on WAVE_MAPPER, then right 770 Hz at 0.25 (written at 0.5,
+# waveOutSetVolume 0x80008000) from a 48000 Hz stream on the test sink's
+# device ID. The harness then moves the default to `minwine hotplug sink`:
+# the WAVE_MAPPER stream's left 330 Hz must not reach the test sink (the
+# left channel's silence outside its one tone checks it), while a stream on
+# the test sink's device ID keeps playing (D497); the hotplug sink goes and
+# the test sink is the default again. No native run of this program is
+# filed yet, so the case claims no native-windows profile.
+exe = m9_waveout.exe
+since = M9
+oracle = no
+timeout-seconds = 90
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 11000
+audio-tone = left 440 0.5 600 0..4000
+audio-tone = right 770 0.25 600 500..5000
+audio-hotplug = add 5000
+audio-default = hotplug 5500
+audio-hotplug = remove 8500
+audio-default = test 9000
+# The two restrictions the format family meets (D513 item 4); no other
+# winmm line.
+stderr-has = minwine[guest]: restriction winmm-acm absent: waveOutOpen
+stderr-has = minwine[guest]: restriction winmm-format absent: waveOutOpen
+stderr-lacks = minwine[guest]: winmm:
+stderr-lacks = minwine[guest]: mmdevapi:

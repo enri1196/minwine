@@ -315,7 +315,7 @@ must add, by profile.
 | 30 | `m9_dinput8`: device enumeration and state | controller |
 | 31 | `m9_audio_service`: format, timing, underrun | audio-loopback |
 | 32 | `m9_wasapi`: shared-mode tone | audio-loopback |
-| 33 | `m9_winmm`: timer callbacks, periods and the clock (D506, D509); `m9_winmm_nodevice`: the MIDI and waveOut answers without a device and the error texts (D510); the waveOut tone fixture of the waveOut slices | no-display; audio-loopback |
+| 33 | `m9_winmm`: timer callbacks, periods and the clock (D506, D509); `m9_winmm_nodevice`: the MIDI and waveOut answers without a device and the error texts (D510); `m9_waveout`: waveOut with devices, two tones and a default change (D513 to D515) | no-display; audio-loopback |
 | 34 | `m9_xaudio2`: XAudio2 tone through FAudio | audio-loopback |
 | 35 | `m9_bcrypt_object`: providers, properties, `BCryptGenRandom` | unit-mock |
 | 36 | `m9_bcrypt_hash`: hashes, HMAC, KDFs (vectors from standards) | unit-mock |

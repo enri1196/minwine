@@ -12,6 +12,13 @@ pub fn alloc(n: u64) -> u64 {
     k::RtlAllocateHeap(k::GetProcessHeap(), 0x8, n)
 }
 
+/// Free a block [`alloc`] made (0: nothing).
+pub fn free(p: u64) {
+    if p != 0 {
+        k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
+    }
+}
+
 /// Make a `T` in a heap block and publish its address in `at`; false
 /// without memory.
 pub fn make<T>(at: &AtomicU64, v: T) -> bool {
@@ -56,7 +63,9 @@ pub fn log(parts: &[&[u8]]) {
 }
 
 /// Lines already written: 1 a full timer table, 2 too many period values,
-/// 4 the timer thread's failure.
+/// 4 the timer thread's failure; waveOut's (D513): 8 the worker's failure,
+/// 16 no COM, 32 ACM, 64 a format beyond the audio service, 128 too many
+/// streams, 256 the playback rate, 512 too many endpoints.
 static NOTED: AtomicU32 = AtomicU32::new(0);
 
 /// Log `parts` once per process under `bit`.
