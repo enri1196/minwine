@@ -1,0 +1,7 @@
+observe native yes
+differs complete a render default got 0x0 want 0x1
+differs complete an early GetActivateResult writes nothing got 0x0 want 0x1
+differs complete the activation's result got 0x80070490 want 0x0
+differs complete an interface in the handler got 0x0 want 0x1
+differs complete the result after got 0x80070490 want 0x0
+differs complete the same object each time got 0x0 want 0x1
