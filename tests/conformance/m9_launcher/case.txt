@@ -6,9 +6,9 @@
 # mutex/event/semaphore, B2-case case-sensitive names (probe run r2
 # 45894988321), B3 named section, B4-find/-copydata/-post/-nested
 # windows across processes, B5 single-instance hand-over, B6 named pipe, B7
-# OpenProcess on the launcher. Under minwine the checks D421 has not built
-# yet are expected to fail (D422); each one must be removed from xfail when
-# it starts to pass. The window checks need a Wayland display
+# OpenProcess on the launcher. Under minwine every check passes since phase
+# 4 (D427-D429); a check that a later change cannot yet meet would be listed
+# in xfail (D422). The window checks need a Wayland display
 # (nested-wayland); without one they fail for that reason and are still
 # listed. Native Windows: every check must pass (exit 0); run r1 45896115707
 # (windows-2025, built from b7e18df): all eleven checks pass, exit 0.
@@ -19,4 +19,3 @@ timeout-seconds = 300
 profiles = nested-wayland native-windows
 release-profiles = native-windows
 windows-evidence = docs/m9-evidence/launcher-r1-windows
-xfail = B4-copydata B4-nested B5

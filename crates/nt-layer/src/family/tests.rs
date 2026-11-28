@@ -368,3 +368,40 @@ fn posts_reach_the_owners_inbox_in_order() {
     f.sweep();
     assert_eq!(f.post_to_window(slot, generation, 0x8101, 0, 0), Err(1400), "its windows went too");
 }
+
+/// Sends between members (D429): the receiver takes the send with its data,
+/// answers it, and the sender's inbox gets the reply; a send whose receiver
+/// dies first is answered as dead; a notify send wants no answer.
+#[test]
+fn sends_are_answered_through_the_senders_inbox() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    f.ensure_inbox().unwrap();
+    other.ensure_inbox().unwrap();
+    let (slot, generation) = other.alloc_window(44).unwrap();
+    let data: Vec<u8> = (0..5000u32).map(|n| (n % 251) as u8).collect();
+    f.send_to_window(slot, generation, 0x4A, 7, 0x1234, 99, 12, false, Some(&data)).unwrap();
+    f.send_to_window(slot, generation, 0x8001, 1, 2, 0, 12, true, None).unwrap();
+    let got = other.take_inbox();
+    assert_eq!(got.len(), 2);
+    let Incoming::Send { message, data: d, reply: Some((r, seq)) } = &got[0] else { panic!("{got:?}") };
+    assert_eq!((message.message, message.wparam, message.lparam, message.tid), (0x4A, 7, 0x1234, 44));
+    assert_eq!(d.as_deref(), Some(&data[..]), "the data, through the pool");
+    assert!(matches!(&got[1], Incoming::Send { reply: None, .. }), "a notify send wants no answer");
+    other.reply(*r, *seq, 0x4C50);
+    other.reply(*r, *seq, 1);
+    assert_eq!(f.take_inbox(), vec![Incoming::Reply { key: 99, result: 0x4C50, dead: false }], "answered once");
+    // A receiver that dies with a send taken and not answered.
+    f.send_to_window(slot, generation, 0x4A, 0, 0, 100, 12, false, Some(b"x")).unwrap();
+    assert_eq!(other.take_inbox().len(), 1);
+    drop(other);
+    f.sweep();
+    assert_eq!(f.take_inbox(), vec![Incoming::Reply { key: 100, result: 0, dead: true }]);
+    // Data larger than a slot is refused.
+    assert_eq!(
+        f.send_to_window(slot, generation, 0x4A, 0, 0, 1, 12, false, Some(&vec![0; DATA_SLOT_SIZE + 1])),
+        Err(87)
+    );
+}

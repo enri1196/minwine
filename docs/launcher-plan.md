@@ -82,7 +82,7 @@ others happen between a parent and its child.
 | 2 | **Fixture and D422 done:** `m9_launcher` passes all eleven checks natively (run 45896115707, `docs/m9-evidence/launcher-r1-windows/`) and is `ok` under minwine with eight xfail. **Still open:** second-root support in the conformance runner, needed only from phase 3b. `m9_launcher` self-checking fixture; second-root support in the conformance runner | fixture, case, xtask change, D entry | phase 1 |
 | 3a | **Done.** `OpenProcess` for every family member (D423, B7) and named sections across a family (D424, B3); both checks pass under minwine and are off `xfail`. Open: the file cleanup and the creation race D424 lists. | D entry, nt-layer | phase 2 |
 | 3b | **Done (D426).** Every root joins `<prefix>/run/objects`; names, sections, ids and `OpenProcess` reach across launches. Hardening: a 5 s lock wait reports its holder; region indices are checked and chain walks are bounded; a test kills members at random. The conformance runner's `second-launch` key, and `m9_cross_launch` (`ok` under minwine, with X-find and X-copydata as xfail until phase 4). | D entry, arena or prefix map, nt-layer | the user's decision (§7) |
-| 4 | A window namespace shared by processes, for lookup (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and `WM_COPYDATA` / posted messages with marshaling. It amends D334. | D entry, user32 | phase 3b's shared region |
+| 4 | **Steps 1–4 done (D427, D428, D429).** HWNDs and the window table are prefix-wide; lookups, posts, sends, nested sends and `WM_COPYDATA` reach other processes. `m9_launcher` and `m9_cross_launch` pass every check under minwine with no xfail. **Open:** step 5, a native run for rules not observed yet (`SMTO_ABORTIFHUNG`, the broadcast post's last error 5). A window namespace shared by processes, for lookup (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and `WM_COPYDATA` / posted messages with marshaling. It amends D334. | D entry, user32 | phase 3b's shared region |
 | 4b | Real-program second-instance scripts for Notepad++ and SumatraPDF | targets D entry, scripts | phase 4 |
 | 5 | Launcher titles in the M10 target set | M10 selection D entry | M10 |
 
@@ -290,7 +290,7 @@ chose this on 2026-11-26.
 **Rules out:** skip lines in fixtures standing in for unsupported behaviour,
 and an expected failure that is not tied to a named check id.
 
-## 9. Phase 4 design: windows across processes (Draft C, proposed, not recorded)
+## 9. Phase 4 design: windows across processes (Draft C, recorded as D427; inboxes D428, sends D429)
 
 The draft is for the user's review. When accepted it becomes a D entry
 amending D234 (HWND identities), D334 (message scope) and D426 (the

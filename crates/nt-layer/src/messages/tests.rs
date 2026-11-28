@@ -195,6 +195,38 @@ fn notify_and_callback_sends() {
 }
 
 #[test]
+fn a_proxy_send_answers_first_and_reports_its_end_after() {
+    // A stands for the proxy queue (D429): its thread id is PROXY_TID.
+    assert_eq!(A, PROXY_TID);
+    let e = Engine::new();
+    let mut q = queues(&e);
+    let completion = |proc, result| Next::Callback(Completion { proc, hwnd: 7, message: 0x4a, data: 9, result });
+    // Returned normally: the result, then the end.
+    let id = q.send(A, B, Envelope::new(7, 0x4a, 0, 0, false, SendKind::Proxy { data: 9 }), 0).unwrap();
+    assert!(matches!(take(&mut q, B, any(), true, 0), Next::Sent(..)));
+    assert_eq!(q.in_send(B), ismex::SEND);
+    q.received(B, id, 1, 0);
+    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_REPLIED, 1));
+    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_DONE, 0));
+    assert!(q.sends.is_empty());
+    // ReplyMessage: the result at once, the end only when the procedure
+    // returns (a WM_COPYDATA's copy lives until then).
+    let id = q.send(A, B, Envelope::new(7, 0x4a, 0, 0, false, SendKind::Proxy { data: 9 }), 0).unwrap();
+    assert!(matches!(take(&mut q, B, any(), true, 0), Next::Sent(..)));
+    assert!(q.reply(B, 5, 0));
+    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_REPLIED, 5));
+    assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
+    q.received(B, id, 6, 0);
+    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_DONE, 0));
+    // A destroyed window: 0, then the end.
+    q.send(A, B, Envelope::new(7, 0x4a, 0, 0, false, SendKind::Proxy { data: 9 }), 0).unwrap();
+    assert_eq!(q.next(B, any(), true, u32::MAX, 0, &(), &|h| h != 7), Next::Empty);
+    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_REPLIED, 0));
+    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_DONE, 0));
+    assert!(q.sends.is_empty());
+}
+
+#[test]
 fn sent_work_comes_before_posted_messages() {
     let e = Engine::new();
     let mut q = queues(&e);

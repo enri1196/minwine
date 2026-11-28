@@ -218,17 +218,63 @@ const IB_GEN: usize = 8;
 // Messages posted to another member's windows (D428).
 pub const POST_CAP: usize = 8192;
 const POSTS: usize = INBOXES + MEMBER_CAP * INBOX_SIZE;
-const POST_SIZE: usize = 48;
+const POST_SIZE: usize = 80;
 const PR_STATE: usize = 0;
+/// The member whose inbox the record is in.
 const PR_MEMBER: usize = 4;
 const PR_TID: usize = 8;
 const PR_HWND: usize = 12;
 const PR_MSG: usize = 16;
+const PR_KIND: usize = 20;
 const PR_SEQ: usize = 24;
 const PR_WPARAM: usize = 32;
 const PR_LPARAM: usize = 40;
+/// A send's reply key, the sender's own id for it (D429).
+const PR_KEY: usize = 48;
+/// The sending member and thread (D429).
+const PR_FROM: usize = 56;
+const PR_FROM_TID: usize = 60;
+/// A data slot + 1 and the data's length (WM_COPYDATA, D429).
+const PR_DATA: usize = 64;
+const PR_DATA_LEN: usize = 68;
+/// A reply's result (D429).
+const PR_RESULT: usize = 72;
+/// Record kinds (D428, D429).
+const K_POST: u32 = 0;
+const K_SEND: u32 = 1;
+const K_NOTIFY: u32 = 2;
+const K_REPLY: u32 = 3;
+/// A reply whose receiver died before answering (D429).
+const K_REPLY_DEAD: u32 = 4;
+/// A send record its receiver took and has not answered yet.
+const TAKEN: u32 = 3;
+// The data pool (D429): WM_COPYDATA data between members, one slot each.
+pub const DATA_SLOTS: usize = 64;
+pub const DATA_SLOT_SIZE: usize = 64 * 1024;
+const DATA_MAP: usize = POSTS + POST_CAP * POST_SIZE;
+const DATA: usize = (DATA_MAP + 4 * DATA_SLOTS).next_multiple_of(4096);
 
-pub const SIZE: usize = (POSTS + POST_CAP * POST_SIZE).next_multiple_of(4096);
+pub const SIZE: usize = (DATA + DATA_SLOTS * DATA_SLOT_SIZE).next_multiple_of(4096);
+
+/// What a member's inbox holds (D428, D429).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Incoming {
+    Post(Posted),
+    /// A send from another member; `reply` names the record to answer
+    /// ([`Family::reply`]), `None` for a notify send.
+    Send {
+        message: Posted,
+        data: Option<Vec<u8>>,
+        reply: Option<(u32, u64)>,
+    },
+    /// The answer to this member's send `key`; `dead` when its receiver
+    /// died first.
+    Reply {
+        key: u64,
+        result: u64,
+        dead: bool,
+    },
+}
 
 /// A message another member posted to one of this member's windows (D428).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1047,8 +1093,49 @@ impl Family {
         wparam: u64,
         lparam: u64,
     ) -> Result<(), u32> {
+        self.to_window(slot, generation, K_POST, message, wparam, lparam, 0, 0, None)
+    }
+
+    /// Send a message to another member's window (D429): `key` is the
+    /// sender's own id for the reply, which comes back to its inbox as
+    /// [`Incoming::Reply`]; `notify` sends want no reply. `data` (at most
+    /// [`DATA_SLOT_SIZE`]) is copied through the data pool for WM_COPYDATA;
+    /// a full pool is `ERROR_NOT_ENOUGH_QUOTA`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_to_window(
+        &self,
+        slot: u32,
+        generation: u32,
+        message: u32,
+        wparam: u64,
+        lparam: u64,
+        key: u64,
+        from_tid: u32,
+        notify: bool,
+        data: Option<&[u8]>,
+    ) -> Result<(), u32> {
+        let kind = if notify { K_NOTIFY } else { K_SEND };
+        self.to_window(slot, generation, kind, message, wparam, lparam, key, from_tid, data)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn to_window(
+        &self,
+        slot: u32,
+        generation: u32,
+        kind: u32,
+        message: u32,
+        wparam: u64,
+        lparam: u64,
+        key: u64,
+        from_tid: u32,
+        data: Option<&[u8]>,
+    ) -> Result<(), u32> {
         if slot as usize >= WINDOW_CAP {
             return Err(1400);
+        }
+        if data.is_some_and(|d| d.len() > DATA_SLOT_SIZE) {
+            return Err(87);
         }
         let g = self.lock();
         let w = WINDOWS + slot as usize * WINDOW_SIZE;
@@ -1066,7 +1153,26 @@ impl Family {
         let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
         let r = (0..POST_CAP).find(|&r| self.get(POSTS + r * POST_SIZE + PR_STATE) == FREE).ok_or(1816u32)?;
         let o = POSTS + r * POST_SIZE;
+        let (dslot, dlen) = match data {
+            Some(d) => {
+                let ds = (0..DATA_SLOTS).find(|&i| self.get(DATA_MAP + 4 * i) == FREE).ok_or(1816u32)?;
+                self.put(DATA_MAP + 4 * ds, LIVE);
+                for (k, chunk) in d.chunks(4).enumerate() {
+                    let mut b = [0u8; 4];
+                    b[..chunk.len()].copy_from_slice(chunk);
+                    self.put(DATA + ds * DATA_SLOT_SIZE + 4 * k, u32::from_le_bytes(b));
+                }
+                (ds as u32 + 1, d.len() as u32)
+            }
+            None => (0, 0),
+        };
         let seq = self.w64(H_POST_SEQ).fetch_add(1, Ordering::Relaxed);
+        self.put(o + PR_KIND, kind);
+        self.w64(o + PR_KEY).store(key, Ordering::Relaxed);
+        self.put(o + PR_FROM, self.member);
+        self.put(o + PR_FROM_TID, from_tid);
+        self.put(o + PR_DATA, dslot);
+        self.put(o + PR_DATA_LEN, dlen);
         self.put(o + PR_MEMBER, member);
         self.put(o + PR_TID, self.get(w + WN_TID));
         self.put(o + PR_HWND, (u64::from(generation & WINDOW_GEN_MAX) << 16 | (slot as u64 + 1)) as u32);
@@ -1079,27 +1185,48 @@ impl Family {
         Ok(())
     }
 
-    /// The messages posted to this member's windows, in posting order, taken
-    /// from the ring; the inbox event is reset in the same step, so no post
-    /// is missed (D428).
-    pub fn take_posts(&self) -> Vec<Posted> {
+    /// Everything in this member's inbox, in sequence order, taken from
+    /// the ring; the inbox event is reset in the same step, so nothing is
+    /// missed (D428, D429). A send that wants a reply stays in the ring,
+    /// taken, until [`reply`](Self::reply), so that its sender learns of a
+    /// receiver that dies first.
+    pub fn take_inbox(&self) -> Vec<Incoming> {
         let g = self.lock();
-        let mut out: Vec<(u64, Posted)> = Vec::new();
+        let mut out: Vec<(u64, Incoming)> = Vec::new();
         for r in 0..POST_CAP {
             let o = POSTS + r * POST_SIZE;
-            if self.get(o + PR_STATE) == LIVE && self.get(o + PR_MEMBER) == self.member {
-                out.push((
-                    self.w64(o + PR_SEQ).load(Ordering::Relaxed),
-                    Posted {
-                        tid: self.get(o + PR_TID),
-                        hwnd: u64::from(self.get(o + PR_HWND)),
-                        message: self.get(o + PR_MSG),
-                        wparam: self.w64(o + PR_WPARAM).load(Ordering::Relaxed),
-                        lparam: self.w64(o + PR_LPARAM).load(Ordering::Relaxed),
-                    },
-                ));
-                self.put(o + PR_STATE, FREE);
+            if self.get(o + PR_STATE) != LIVE || self.get(o + PR_MEMBER) != self.member {
+                continue;
             }
+            let seq = self.w64(o + PR_SEQ).load(Ordering::Relaxed);
+            let message = Posted {
+                tid: self.get(o + PR_TID),
+                hwnd: u64::from(self.get(o + PR_HWND)),
+                message: self.get(o + PR_MSG),
+                wparam: self.w64(o + PR_WPARAM).load(Ordering::Relaxed),
+                lparam: self.w64(o + PR_LPARAM).load(Ordering::Relaxed),
+            };
+            let item = match self.get(o + PR_KIND) {
+                kind @ (K_SEND | K_NOTIFY) => {
+                    let data = self.take_data(o);
+                    let sync = kind == K_SEND;
+                    self.put(o + PR_STATE, if sync { TAKEN } else { FREE });
+                    Incoming::Send { message, data, reply: sync.then_some((r as u32, seq)) }
+                }
+                kind @ (K_REPLY | K_REPLY_DEAD) => {
+                    self.put(o + PR_STATE, FREE);
+                    Incoming::Reply {
+                        key: self.w64(o + PR_KEY).load(Ordering::Relaxed),
+                        result: self.w64(o + PR_RESULT).load(Ordering::Relaxed),
+                        dead: kind == K_REPLY_DEAD,
+                    }
+                }
+                _ => {
+                    self.put(o + PR_STATE, FREE);
+                    Incoming::Post(message)
+                }
+            };
+            out.push((seq, item));
         }
         let ib = INBOXES + self.member as usize * INBOX_SIZE;
         if self.get(ib + IB_STATE) == LIVE {
@@ -1107,7 +1234,69 @@ impl Family {
             let _ = self.set_state_quiet(&g, event, ObjState::Event { manual: true, signaled: false });
         }
         out.sort_by_key(|(seq, _)| *seq);
-        out.into_iter().map(|(_, p)| p).collect()
+        out.into_iter().map(|(_, i)| i).collect()
+    }
+
+    /// The posted messages of [`take_inbox`](Self::take_inbox) only (tests).
+    pub fn take_posts(&self) -> Vec<Posted> {
+        self.take_inbox().into_iter().filter_map(|i| if let Incoming::Post(p) = i { Some(p) } else { None }).collect()
+    }
+
+    fn take_data(&self, o: usize) -> Option<Vec<u8>> {
+        let ds = self.get(o + PR_DATA);
+        if ds == 0 || ds as usize > DATA_SLOTS {
+            return None;
+        }
+        let base = DATA + (ds as usize - 1) * DATA_SLOT_SIZE;
+        let len = (self.get(o + PR_DATA_LEN) as usize).min(DATA_SLOT_SIZE);
+        let mut data = Vec::with_capacity(len);
+        for k in 0..len.div_ceil(4) {
+            data.extend_from_slice(&self.get(base + 4 * k).to_le_bytes());
+        }
+        data.truncate(len);
+        self.free_data(o);
+        Some(data)
+    }
+
+    /// Answer the send in record `r` (sequence `seq`) with `result` (D429):
+    /// the record becomes a reply in its sender's inbox. Nothing if the
+    /// record was answered or swept meanwhile.
+    pub fn reply(&self, r: u32, seq: u64, result: u64) {
+        if r as usize >= POST_CAP {
+            return;
+        }
+        let g = self.lock();
+        let o = POSTS + r as usize * POST_SIZE;
+        if self.get(o + PR_STATE) != TAKEN || self.w64(o + PR_SEQ).load(Ordering::Relaxed) != seq {
+            return;
+        }
+        self.reply_at(&g, o, result, K_REPLY);
+    }
+
+    /// Turn the send record at `o` into a reply of `kind` for its sender,
+    /// or free it if the sender has no inbox any more.
+    fn reply_at(&self, g: &Guard<'_>, o: usize, result: u64, kind: u32) {
+        self.free_data(o);
+        let from = self.get(o + PR_FROM);
+        let ib = INBOXES + from as usize * INBOX_SIZE;
+        if from as usize >= MEMBER_CAP || self.get(ib + IB_STATE) != LIVE {
+            self.put(o + PR_STATE, FREE);
+            return;
+        }
+        self.put(o + PR_KIND, kind);
+        self.put(o + PR_MEMBER, from);
+        self.w64(o + PR_RESULT).store(result, Ordering::Relaxed);
+        self.w32(o + PR_STATE).store(LIVE, Ordering::Release);
+        let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
+        let _ = self.set_state(g, event, ObjState::Event { manual: true, signaled: true });
+    }
+
+    fn free_data(&self, o: usize) {
+        let ds = self.get(o + PR_DATA);
+        if ds != 0 && ds as usize <= DATA_SLOTS {
+            self.put(DATA_MAP + 4 * (ds as usize - 1), FREE);
+        }
+        self.put(o + PR_DATA, 0);
     }
 
     /// Windows in the table (for tests).
@@ -1225,12 +1414,20 @@ impl Family {
                 }
             }
         }
-        // Its inbox and the messages posted to it go (D428).
+        // Its inbox and the records for it go (D428); a send to it that
+        // waits for an answer is answered as dead, so its sender wakes
+        // (D429).
         self.put(INBOXES + i as usize * INBOX_SIZE + IB_STATE, FREE);
         for r in 0..POST_CAP {
             let o = POSTS + r * POST_SIZE;
-            if self.get(o + PR_STATE) == LIVE && self.get(o + PR_MEMBER) == i {
-                self.put(o + PR_STATE, FREE);
+            let state = self.get(o + PR_STATE);
+            if (state == LIVE || state == TAKEN) && self.get(o + PR_MEMBER) == i {
+                if self.get(o + PR_KIND) == K_SEND {
+                    self.reply_at(g, o, 0, K_REPLY_DEAD);
+                } else {
+                    self.free_data(o);
+                    self.put(o + PR_STATE, FREE);
+                }
             }
         }
         // Its windows go (D427).

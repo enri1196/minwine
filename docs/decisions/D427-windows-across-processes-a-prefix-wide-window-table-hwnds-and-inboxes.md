@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M10
-- **Amended by:** D428
+- **Amended by:** D428, D429
 - **Superseded by:** —
 
 **Decision.** Windows and messages reach across the processes of a prefix

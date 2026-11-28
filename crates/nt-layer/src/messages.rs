@@ -122,7 +122,22 @@ pub enum SendKind {
     Notify,
     /// `SendMessageCallback`: the sender's thread gets the result later.
     Callback { proc: u64, data: u64 },
+    /// A send from another process (D429), queued by this process's inbox
+    /// thread from its proxy queue: the receiver sees a plain send
+    /// (`ISMEX_SEND`). The proxy queue gets two completions with `data`: the
+    /// result ([`PROXY_REPLIED`], early after a `ReplyMessage`), for the
+    /// inbox thread to reply with, then [`PROXY_DONE`] once the window
+    /// procedure has returned, when what the call borrowed can be freed.
+    Proxy { data: u64 },
 }
+
+/// The thread id of a process's proxy queue (D429): the inbox thread's,
+/// never a Windows thread id (those are multiples of 4).
+pub const PROXY_TID: u32 = 1;
+/// A proxy send's completion `proc`: its result (D429).
+pub const PROXY_REPLIED: u64 = 0;
+/// A proxy send's completion `proc`: its window procedure returned (D429).
+pub const PROXY_DONE: u64 = 1;
 
 /// A sent message between threads (an envelope): what the receiver's
 /// window procedure gets, and where its result goes.
@@ -619,6 +634,29 @@ impl Queues {
         Ok(id)
     }
 
+    /// A send by thread `from` to another process's window (D429): an
+    /// envelope that waits for the reply the inbox thread brings
+    /// ([`complete`](Self::complete)) and is never handed to a thread of
+    /// this process. Its id, for the sender's wait.
+    pub fn outgoing(&mut self, from: u32, mut e: Envelope) -> u64 {
+        self.next_send += 1;
+        let id = self.next_send;
+        e.sender = from;
+        e.receiver = PROXY_TID;
+        e.state = State::Queued;
+        self.sends.insert(id, e);
+        id
+    }
+
+    /// The reply from another process to outgoing send `id` (D429): its
+    /// sender wakes as for a local reply. Nothing for a send its sender
+    /// gave up on.
+    pub fn complete(&mut self, id: u64, result: u64, now: u64) {
+        if self.sends.get(&id).is_some_and(|e| e.receiver == PROXY_TID) {
+            self.finish(id, result, now);
+        }
+    }
+
     /// The reply to send `id`, taken; `None` while it is pending.
     pub fn take_reply(&mut self, id: u64) -> Option<u64> {
         let Some(e) = self.sends.get_mut(&id) else { return Some(0) };
@@ -667,7 +705,12 @@ impl Queues {
         let (kind, sender, hwnd, message, gone) = (e.kind, e.sender, e.hwnd, e.message, e.sender_done);
         match kind {
             SendKind::Sync if !gone => self.kick(sender, now, false),
-            SendKind::Callback { proc, data } => {
+            SendKind::Callback { .. } | SendKind::Proxy { .. } => {
+                let (proc, data) = match kind {
+                    SendKind::Callback { proc, data } => (proc, data),
+                    SendKind::Proxy { data } => (PROXY_REPLIED, data),
+                    _ => unreachable!("matched"),
+                };
                 if let Some(q) = self.threads.get_mut(&sender) {
                     q.callbacks.push_back(Completion { proc, hwnd, message, data, result });
                     q.new_bits |= qs::SENDMESSAGE;
@@ -684,8 +727,16 @@ impl Queues {
         self.deliver(id, result, now);
         let Some(e) = self.sends.get_mut(&id) else { return };
         e.state = State::Done;
-        if e.kind != SendKind::Sync || e.sender_done {
+        let (kind, sender, hwnd, message) = (e.kind, e.sender, e.hwnd, e.message);
+        if kind != SendKind::Sync || e.sender_done {
             self.sends.remove(&id);
+        }
+        if let SendKind::Proxy { data } = kind
+            && let Some(q) = self.threads.get_mut(&sender)
+        {
+            q.callbacks.push_back(Completion { proc: PROXY_DONE, hwnd, message, data, result: 0 });
+            q.new_bits |= qs::SENDMESSAGE;
+            self.kick(sender, now, false);
         }
     }
 
@@ -719,7 +770,7 @@ impl Queues {
         let Some(&id) = self.threads.get(&tid).and_then(|q| q.receiving.last()) else { return 0 };
         let Some(e) = self.sends.get(&id) else { return 0 };
         let base = match e.kind {
-            SendKind::Sync => ismex::SEND,
+            SendKind::Sync | SendKind::Proxy { .. } => ismex::SEND,
             SendKind::Notify => ismex::NOTIFY,
             SendKind::Callback { .. } => ismex::CALLBACK,
         };

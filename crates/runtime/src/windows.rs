@@ -594,10 +594,17 @@ impl<H: Host> Runtime<H> {
 
     // ------------------------------------------------------------ lifetime
 
-    /// Start this process's inbox thread (D428), once, if it is in a region:
-    /// it waits on the inbox event and moves the messages other processes
-    /// posted to its windows into their threads' queues, which wakes their
-    /// waits as a local post does (D331).
+    /// Start this process's inbox thread (D428, D429), once, if it is in a
+    /// region. It waits on the inbox event and on its proxy queue, then:
+    /// - moves messages other processes posted into their threads' queues;
+    /// - queues their sends as local sends from the proxy queue (a
+    ///   WM_COPYDATA's data copied into this process's memory first);
+    /// - answers each such send when its window procedure's result comes
+    ///   back to the proxy queue;
+    /// - completes this process's own sends to other processes with their
+    ///   replies.
+    ///
+    /// Every step is a local queue operation, so the waits of D331 see it.
     fn start_inbox(&self) {
         if self.inbox.get().is_some() {
             return;
@@ -610,42 +617,184 @@ impl<H: Host> Runtime<H> {
         if self.inbox.set(()).is_err() {
             return;
         }
+        self.ensure_queue(nt_layer::messages::PROXY_TID);
+        let Some(proxy) = lock(&self.windows).queues.source(nt_layer::messages::PROXY_TID).cloned() else { return };
         let started = std::thread::Builder::new().name("minwine-inbox".into()).spawn(move || {
+            use nt_layer::family::Incoming;
+            // A WM_COPYDATA's copy is written to guest memory from this
+            // thread: the guarded copies need its alternate stack and the
+            // fault handlers, as the reactor's do (D255).
+            let Ok(_alt) = sys::signals::install_fault_handlers() else { return };
+            use nt_layer::messages::PROXY_TID;
+            // Sends being answered: key -> (record, sequence, copied data).
+            let mut answering: std::collections::HashMap<u64, (u32, u64, Option<u64>)> = Default::default();
+            let mut next_key = 1u64;
             loop {
-                let objs = [&event];
-                let spec = WaitSpec {
-                    objs: &objs,
-                    all: false,
-                    owner: 0,
-                    timeout: Timeout::Infinite,
-                    alertable: false,
-                    signal: None,
+                let ready = {
+                    let Some(rt) = me.upgrade() else { return };
+                    let now = rt.now_ms();
+                    lock(&rt.windows).queues.arm(
+                        PROXY_TID,
+                        Wake::Input { mask: qs::SENDMESSAGE, available: true },
+                        now,
+                        false,
+                    )
                 };
-                if engine.wait_with(spec).is_err() {
-                    return;
+                if !ready {
+                    let proxy_obj = proxy.object();
+                    let objs = [&event, proxy_obj];
+                    let spec = WaitSpec {
+                        objs: &objs,
+                        all: false,
+                        owner: PROXY_TID,
+                        timeout: Timeout::Infinite,
+                        alertable: false,
+                        signal: None,
+                    };
+                    if engine.wait_with(spec).is_err() {
+                        return;
+                    }
                 }
                 let Some(rt) = me.upgrade() else { return };
-                let posts = region.take_posts();
+                lock(&rt.windows).queues.disarm(PROXY_TID);
                 let now = rt.now_ms();
-                let mut ui = lock(&rt.windows);
-                for p in posts {
-                    if ui.windows.get(p.hwnd).is_err() {
-                        continue;
+                for item in region.take_inbox() {
+                    match item {
+                        Incoming::Post(p) => {
+                            let mut ui = lock(&rt.windows);
+                            if ui.windows.get(p.hwnd).is_ok() {
+                                let m = Message {
+                                    hwnd: p.hwnd,
+                                    message: p.message,
+                                    wparam: p.wparam,
+                                    lparam: p.lparam,
+                                    time: now as u32,
+                                    ..Message::default()
+                                };
+                                let _ = ui.queues.post(p.tid, m, now);
+                            }
+                        }
+                        Incoming::Send { message: p, data, reply } => {
+                            // WM_COPYDATA: its COPYDATASTRUCT and data in this
+                            // process's memory, for the call (D429).
+                            let mut copied = None;
+                            let mut lparam = p.lparam;
+                            if let Some(d) = data {
+                                match rt.copy_in(p.lparam, &d) {
+                                    Some(base) => {
+                                        copied = Some(base);
+                                        lparam = base;
+                                    }
+                                    None => {
+                                        if let Some((r, seq)) = reply {
+                                            region.reply(r, seq, 0);
+                                        }
+                                        continue;
+                                    }
+                                }
+                            }
+                            let kind = match reply {
+                                Some((r, seq)) => {
+                                    let key = next_key;
+                                    next_key += 1;
+                                    answering.insert(key, (r, seq, copied));
+                                    SendKind::Proxy { data: key }
+                                }
+                                None => SendKind::Notify,
+                            };
+                            let queued = {
+                                let mut ui = lock(&rt.windows);
+                                if ui.windows.get(p.hwnd).is_err() {
+                                    Err(1400)
+                                } else {
+                                    let e = Envelope::new(p.hwnd, p.message, p.wparam, lparam, false, kind);
+                                    ui.queues.send(PROXY_TID, p.tid, e, now)
+                                }
+                            };
+                            if queued.is_err()
+                                && let SendKind::Proxy { data: key } = kind
+                                && let Some((r, seq, mem)) = answering.remove(&key)
+                            {
+                                region.reply(r, seq, 0);
+                                rt.free_copy(mem);
+                            }
+                        }
+                        Incoming::Reply { key, result, dead } => {
+                            // A receiver that died answers 0 (D427).
+                            let result = if dead { 0 } else { result };
+                            lock(&rt.windows).queues.complete(key, result, now);
+                        }
                     }
-                    let m = Message {
-                        hwnd: p.hwnd,
-                        message: p.message,
-                        wparam: p.wparam,
-                        lparam: p.lparam,
-                        time: now as u32,
-                        ..Message::default()
+                }
+                // Results of the sends this thread queued: their answers.
+                loop {
+                    let next = {
+                        let mut ui = lock(&rt.windows);
+                        let now = rt.now_ms();
+                        ui.queues.next(PROXY_TID, Filter::default(), true, qs::SENDMESSAGE, now, &(), &|_| true)
                     };
-                    let _ = ui.queues.post(p.tid, m, now);
+                    match next {
+                        // The answer goes back at once (early after a
+                        // ReplyMessage); the copy only once the procedure
+                        // has returned.
+                        Next::Callback(c) if c.proc == nt_layer::messages::PROXY_REPLIED => {
+                            if let Some((r, seq, _)) = answering.get_mut(&c.data)
+                                && *r != u32::MAX
+                            {
+                                region.reply(*r, *seq, c.result);
+                                *r = u32::MAX;
+                            }
+                        }
+                        Next::Callback(c) => {
+                            if let Some((r, seq, mem)) = answering.remove(&c.data) {
+                                if r != u32::MAX {
+                                    region.reply(r, seq, 0);
+                                }
+                                rt.free_copy(mem);
+                            }
+                        }
+                        Next::Empty => break,
+                        _ => {}
+                    }
                 }
             }
         });
         if started.is_err() {
-            self.log("posted messages from other processes: no host thread for the inbox; they are not delivered");
+            self.log("messages from other processes: no host thread for the inbox; they are not delivered");
+        }
+    }
+
+    /// A WM_COPYDATA from another process in this process's memory (D429):
+    /// a COPYDATASTRUCT (`dwData`, `cbData`, `lpData`) followed by the data.
+    fn copy_in(&self, dw_data: u64, data: &[u8]) -> Option<u64> {
+        let size = 24 + data.len() as u64;
+        let base = match lock(&self.vm).reserve_committed(
+            None,
+            size,
+            crate::vm::MemType::Private,
+            crate::vm::Protect::ReadWrite,
+        ) {
+            Ok(b) => b,
+            Err(e) => {
+                self.log(&format!("WM_COPYDATA from another process: no memory for its {} bytes: {e:?}", data.len()));
+                return None;
+            }
+        };
+        let mut cds = [0u8; 24];
+        cds[..8].copy_from_slice(&dw_data.to_le_bytes());
+        cds[8..12].copy_from_slice(&(data.len() as u32).to_le_bytes());
+        cds[16..24].copy_from_slice(&(base + 24).to_le_bytes());
+        if let Err(e) = self.mem.write(base, &cds).and_then(|()| self.mem.write(base + 24, data)) {
+            self.log(&format!("WM_COPYDATA from another process: its copy could not be written: {e:?}"));
+            let _ = lock(&self.vm).release(base);
+            return None;
+        }
+        Some(base)
+    }
+
+    fn free_copy(&self, base: Option<u64>) {
+        if let Some(b) = base {
+            let _ = lock(&self.vm).release(b);
         }
     }
 
@@ -1108,6 +1257,14 @@ impl<H: Host> Runtime<H> {
             self.write_record(out, [rec::DONE, 0, 0, 0, 0, 0, 0, 0])?;
             return Ok(1);
         }
+        // Another process's window (D427, D429).
+        let region = {
+            let ui = lock(&self.windows);
+            if ui.windows.foreign(hwnd).is_some() { ui.windows.region.clone() } else { None }
+        };
+        if let Some(region) = region {
+            return self.send_foreign(&region, a, kind, smto, ansi);
+        }
         let (owner, proc, unicode) = {
             let ui = lock(&self.windows);
             let w = ui.windows.get(hwnd)?;
@@ -1125,6 +1282,71 @@ impl<H: Host> Runtime<H> {
         let id =
             lock(&self.windows).queues.send(ctx.tid, owner.tid, Envelope::new(hwnd, message, wp, lp, ansi, sk), now)?;
         if !matches!(sk, SendKind::Sync) {
+            self.write_record(out, [rec::QUEUED, 0, 0, 0, 0, 0, 0, id])?;
+            return Ok(1);
+        }
+        let deadline = if kind == sf::TIMEOUT && smto & SMTO_NOTIMEOUTIFNOTHUNG == 0 {
+            now.saturating_add(a[5])
+        } else {
+            u64::MAX
+        };
+        let block = kind == sf::TIMEOUT && smto & SMTO_BLOCK != 0;
+        self.write_record(out, [rec::PENDING, hwnd, message.into(), 0, deadline, 0, u64::from(block), id])?;
+        Ok(1)
+    }
+
+    /// A send to another process's window (D429): a record for its inbox;
+    /// a SendMessage, SendMessageTimeout or SendMessageCallback also gets an
+    /// outgoing envelope here that the reply completes, so the sender waits
+    /// (and serves its own sent work) as for a send to another thread.
+    /// WM_COPYDATA carries its data; any other message with pointers is
+    /// ERROR_MESSAGE_SYNC_ONLY (D427).
+    fn send_foreign(
+        &self,
+        region: &std::sync::Arc<nt_layer::family::Family>,
+        a: [u64; 12],
+        kind: u64,
+        smto: u64,
+        ansi: bool,
+    ) -> Result<u64> {
+        const WM_COPYDATA: u32 = 0x4A;
+        let (hwnd, message, wp, lp, out) = (a[0], a[1] as u32, a[2], a[3], a[8]);
+        let ctx = self.window_ctx();
+        let now = self.now_ms();
+        let (i, g) = model::hwnd_parts(hwnd).ok_or(Error::Win(1400))?;
+        if sync_only(message) && message != WM_COPYDATA {
+            self.log(&format!("message {message:#x} to another process's window: not marshaled (D427)"));
+            return Err(Error::Win(SYNC_ONLY));
+        }
+        // WM_COPYDATA: dwData goes as the record's lParam, the bytes through
+        // the region's data pool.
+        let data = if message == WM_COPYDATA && lp != 0 {
+            let b = model::bytes(&*self.mem, lp, 24)?;
+            let (dw, cb, at) = (model::quad(&b, 0), model::word(&b, 8) as usize, model::quad(&b, 16));
+            if cb > nt_layer::family::DATA_SLOT_SIZE {
+                return Err(Error::Win(87));
+            }
+            let bytes = if cb > 0 { model::bytes(&*self.mem, at, cb)? } else { Vec::new() };
+            Some((dw, bytes))
+        } else {
+            None
+        };
+        let lparam = data.as_ref().map_or(lp, |(dw, _)| *dw);
+        let bytes = data.as_ref().map(|(_, b)| &b[..]);
+        // The reply comes to this process's inbox.
+        self.start_inbox();
+        if kind == sf::NOTIFY {
+            region.send_to_window(i as u32, g, message, wp, lparam, 0, ctx.tid, true, bytes)?;
+            self.write_record(out, [rec::QUEUED, 0, 0, 0, 0, 0, 0, 0])?;
+            return Ok(1);
+        }
+        let sk = if kind == sf::CALLBACK { SendKind::Callback { proc: a[6], data: a[7] } } else { SendKind::Sync };
+        let id = lock(&self.windows).queues.outgoing(ctx.tid, Envelope::new(hwnd, message, wp, lp, ansi, sk));
+        if let Err(e) = region.send_to_window(i as u32, g, message, wp, lparam, id, ctx.tid, false, bytes) {
+            lock(&self.windows).queues.abandon(id);
+            return Err(Error::Win(e));
+        }
+        if kind == sf::CALLBACK {
             self.write_record(out, [rec::QUEUED, 0, 0, 0, 0, 0, 0, id])?;
             return Ok(1);
         }

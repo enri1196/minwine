@@ -90,7 +90,7 @@ pub enum InitError {
 
 /// The guest process's runtime state: what the dispatcher needs.
 pub struct Runtime<H: Host> {
-    vm: Arc<Mutex<Vm<H>>>,
+    pub(crate) vm: Arc<Mutex<Vm<H>>>,
     gw: Arc<dyn NtGateway>,
     /// Typed host setup; absent only for isolated dispatcher tests.
     pub(crate) in_process: Option<Arc<InProcessGateway>>,

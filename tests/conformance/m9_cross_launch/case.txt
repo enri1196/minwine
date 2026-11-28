@@ -3,8 +3,8 @@
 # m9_cross_launch.c). The runner starts it as "first" and, at the same time,
 # as a separate `minwine run` with "second" (second-launch, D426). The second
 # finds the first's mutex, section (with its process id), process and events
-# by name; window lookup and WM_COPYDATA across processes (X-find,
-# X-copydata) wait for phase 4 and are expected to fail (D422). Natively (no
+# by name, then its window by class, and sends it WM_COPYDATA (X-find,
+# X-copydata: phase 4, D427-D429). Natively (no
 # arguments) the program starts the second role itself; no native run is
 # filed yet.
 exe = m9_cross_launch.exe
@@ -14,4 +14,3 @@ oracle = no
 timeout-seconds = 300
 profiles = nested-wayland native-windows
 second-launch = second
-xfail = X-copydata
