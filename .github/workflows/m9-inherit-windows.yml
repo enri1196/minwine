@@ -35,6 +35,11 @@ on:
         description: "Space-separated DLL programs (`// output: dll`, without .dll) placed next to the exes"
         required: false
         default: ""
+      mesa:
+        description: "Put the pinned Mesa build (D435: opengl32.dll, libgallium_wgl.dll and the lavapipe Vulkan driver) and a Vulkan loader next to the exes"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -44,6 +49,9 @@ env:
   LLVM_MINGW_VERSION: "20261006"
   PROGRAMS: ${{ inputs.programs }}
   DLLS: ${{ inputs.dlls }}
+  # The Mesa build D435 pins.
+  MESA_URL: https://github.com/pal1000/mesa-dist-win/releases/download/26.1.1/mesa3d-26.1.1-release-msvc.7z
+  MESA_SHA256: d5e90e9ae4d620313b61fbbf8e9a55761454e38b6501c39be6d93449c88780e1
 
 jobs:
   build:
@@ -119,6 +127,47 @@ jobs:
             "$name expected $expected actual $actual"
             if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
           }
+
+      - name: Put the pinned Mesa build and a Vulkan loader beside the exes (D435)
+        if: ${{ inputs.mesa }}
+        shell: pwsh
+        # Mesa's opengl32.dll and libgallium_wgl.dll, and its lavapipe Vulkan
+        # driver for a runner without a GPU, from the archive D435 pins (its
+        # hash is checked). Zink needs a Vulkan loader: the system's
+        # vulkan-1.dll if there is one, else LunarG's runtime components;
+        # which one, with its hash, goes to runtime-vulkan-loader.txt, which
+        # run.ps1 copies into each evidence folder.
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'mesa.7z'
+          Invoke-WebRequest -Uri $env:MESA_URL -OutFile $archive
+          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
+          "mesa archive $env:MESA_URL sha256 $hash"
+          if ($hash -ne $env:MESA_SHA256) { throw "the Mesa archive's hash differs from D435's" }
+          $x = Join-Path $env:RUNNER_TEMP 'mesa'
+          & 7z x -y "-o$x" $archive 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/vulkan_lvp.dll' 'x64/lvp_icd.x86_64.json' | Out-Null
+          Copy-Item (Join-Path $x 'x64/*') binary/
+          $note = @("mesa = $env:MESA_URL", "mesa-sha256 = $hash")
+          $system = Join-Path $env:SystemRoot 'System32\vulkan-1.dll'
+          if (Test-Path $system) {
+            $note += "vulkan-loader = $system (the system's)"
+            $note += "vulkan-loader-sha256 = $((Get-FileHash -Algorithm SHA256 $system).Hash.ToLower())"
+          } else {
+            $zip = Join-Path $env:RUNNER_TEMP 'vulkan-rt.zip'
+            $url = 'https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip'
+            Invoke-WebRequest -Uri $url -OutFile $zip
+            $rt = Join-Path $env:RUNNER_TEMP 'vulkan-rt'
+            Expand-Archive -Path $zip -DestinationPath $rt -Force
+            $dll = Get-ChildItem -Path $rt -Recurse -Filter 'vulkan-1.dll' | Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+            if (-not $dll) { throw 'no x64 vulkan-1.dll in the Vulkan runtime components' }
+            Copy-Item $dll.FullName binary/
+            $note += "vulkan-loader = $url, $($dll.FullName.Substring($rt.Length + 1)) (LunarG's runtime components)"
+            $note += "vulkan-loader-archive-sha256 = $((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower())"
+            $note += "vulkan-loader-version = $((Get-Item $dll.FullName).VersionInfo.FileVersion)"
+          }
+          $note | Out-File -Encoding ascii binary/runtime-vulkan-loader.txt
+          Get-Content binary/runtime-vulkan-loader.txt
+          Get-ChildItem binary | Format-Table Name, Length
 
       - name: Run the fixtures and record the outputs
         if: ${{ !cancelled() }}
