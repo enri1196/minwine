@@ -186,6 +186,10 @@ pub struct Window {
     /// The keyboard-cue UI state (UISF_HIDEFOCUS, UISF_HIDEACCEL,
     /// UISF_ACTIVE; D397).
     pub ui_state: u32,
+    /// A message-only window (D432): made with `HWND_MESSAGE` as parent. Its
+    /// parent is 0 but it is not top-level: never shown, no native window,
+    /// not in the z-order.
+    pub message_only: bool,
 }
 
 /// A window's show state.
@@ -454,6 +458,8 @@ pub struct Windows {
     /// WS_EX_TOPMOST windows above the others, owned windows above their
     /// owners.
     top: Vec<u64>,
+    /// The process's message-only windows, oldest first (D432).
+    message: Vec<u64>,
     /// The process's string atoms (D366: property names), `0xC000 + index`.
     atoms: Vec<Vec<u16>>,
     /// The desktop window's properties (any thread may set them, run r3
@@ -633,6 +639,7 @@ impl Windows {
             flashing: false,
             scroll: None,
             ui_state: 0,
+            message_only: false,
         };
         let slot = self.class_slot(atom).ok_or(1411u32)?;
         // The HWND's slot and generation: from the prefix region's window
@@ -687,8 +694,31 @@ impl Windows {
         let Some(region) = &self.region else { return };
         let (Some((i, generation)), Ok(w)) = (hwnd_parts(hwnd), self.get(hwnd)) else { return };
         let class: Vec<u16> = self.class(w.class).map(|c| c.name.encode_utf16().collect()).unwrap_or_default();
-        let visible = w.visible && w.phase == Phase::Live;
-        region.publish_window(i as u32, generation, w.parent, visible, &class, &w.text);
+        let visible = w.visible && w.phase == Phase::Live && !w.message_only;
+        region.publish_window_as(i as u32, generation, w.parent, visible, w.message_only, &class, &w.text);
+    }
+
+    /// Make new window `hwnd` message-only (D432): out of the z-order, into
+    /// the message-only list, and published as one.
+    pub fn make_message_only(&mut self, hwnd: u64) -> Result<()> {
+        let w = self.get_mut(hwnd)?;
+        w.message_only = true;
+        w.visible = false;
+        w.style &= !0x1000_0000;
+        self.top.retain(|h| *h != hwnd);
+        self.message.push(hwnd);
+        self.publish(hwnd);
+        Ok(())
+    }
+
+    /// The process's live message-only windows (D432).
+    pub fn message_only(&self) -> Vec<u64> {
+        self.message.iter().copied().filter(|h| self.alive(*h)).collect()
+    }
+
+    /// Other processes' message-only windows (D432).
+    pub fn foreign_message_only(&self) -> Vec<crate::family::ForeignWindow> {
+        self.region.as_ref().map(|r| r.foreign_message_only()).unwrap_or_default()
     }
 
     /// Another process's window `hwnd`, from the prefix region (D427):
@@ -739,6 +769,7 @@ impl Windows {
     pub fn release(&mut self, hwnd: u64) -> Result<()> {
         let i = self.index(hwnd)?;
         self.top.retain(|h| *h != hwnd);
+        self.message.retain(|h| *h != hwnd);
         let parent = self.windows[i].value.as_ref().map_or(0, |w| w.parent);
         if parent != 0
             && let Ok(p) = self.get_mut(parent)

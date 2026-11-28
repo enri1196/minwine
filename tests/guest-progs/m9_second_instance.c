@@ -150,6 +150,7 @@ static int n_process = 1, n_token = 1, n_image = 1, n_confirm = 1;
 static int mo_find = -1, mo_findex = -1, mo_desktop = -1, mo_message = -1, mo_enum = -1;
 static unsigned n_seen;   // bit per payload received intact and confirmed
 static int n_calls;       // WM_COPYDATA messages received
+static int n_confirmed;   // confirmations answered with the magic value
 static int s_copydata;
 
 /// Notepad++'s isSenderTrusted, in the same order.
@@ -233,6 +234,7 @@ static LRESULT CALLBACK npp_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             n_confirm = 0;
             return TRUE;
         }
+        n_confirmed++;
         const void *want = c->dwData == 0 ? (const void *)npp_params
                            : c->dwData == 1 ? (const void *)npp_cmdline
                                             : (const void *)npp_files;
@@ -326,7 +328,8 @@ static void first(int spawn) {
     verdict("N-process", got && n_process, "the sender window's process was not opened by its id");
     verdict("N-token", got && n_process && n_token, "the sender's integrity level was not read");
     verdict("N-image", got && n_process && n_token && n_image, "the sender's image path is not the first's");
-    verdict("N-confirm", got && n_confirm, "a WM_COPYDATA was not confirmed through the sender window");
+    verdict("N-confirm", got && n_confirm && n_confirmed == n_calls,
+            "a WM_COPYDATA was not confirmed through the sender window");
     verdict("N-data", n_seen == 7, "the three payloads did not all arrive intact");
     verdict("N-msgonly-find", mo_find == 1, "FindWindow did not find the message-only window");
     verdict("N-msgonly-findex", mo_findex == 1, "FindWindowEx(0, ...) did not find the message-only window");

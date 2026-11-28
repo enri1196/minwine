@@ -195,6 +195,9 @@ const WN_TEXT: usize = 28;
 /// `WN_STYLE` bits.
 const WS_PUB_VISIBLE: u32 = 1;
 const WS_PUB_TOP: u32 = 2;
+/// A message-only window (D432): published with its text, like a top-level
+/// window, but not one.
+const WS_PUB_MESSAGE: u32 = 4;
 
 // The text table (D427): the class name and title of top-level windows, as
 // other processes see them.
@@ -303,7 +306,11 @@ pub struct ForeignWindow {
     pub parent: u64,
     pub visible: bool,
     pub top_level: bool,
-    /// For a top-level window: at most [`TEXT_UNITS`] units each.
+    /// A message-only window (D432): its parent is 0 and it is not
+    /// top-level.
+    pub message_only: bool,
+    /// For a top-level or message-only window: at most [`TEXT_UNITS`] units
+    /// each.
     pub class: Vec<u16>,
     pub title: Vec<u16>,
 }
@@ -953,6 +960,23 @@ impl Family {
     /// name and title (cut at [`TEXT_UNITS`]). Without a free text entry a
     /// top-level window is published without text.
     pub fn publish_window(&self, slot: u32, generation: u32, parent: u64, visible: bool, class: &[u16], title: &[u16]) {
+        self.publish_window_as(slot, generation, parent, visible, false, class, title)
+    }
+
+    /// [`Family::publish_window`] for a window that may be message-only
+    /// (D432): one is published with its class name and title, as a
+    /// top-level window is, and marked so that it is not listed as one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn publish_window_as(
+        &self,
+        slot: u32,
+        generation: u32,
+        parent: u64,
+        visible: bool,
+        message_only: bool,
+        class: &[u16],
+        title: &[u16],
+    ) {
         if slot as usize >= WINDOW_CAP {
             return;
         }
@@ -964,10 +988,13 @@ impl Family {
         {
             return;
         }
-        let top = parent == 0;
+        let top = parent == 0 && !message_only;
+        let style = if visible { WS_PUB_VISIBLE } else { 0 }
+            | if top { WS_PUB_TOP } else { 0 }
+            | if message_only { WS_PUB_MESSAGE } else { 0 };
         self.put(o + WN_PARENT, parent as u32);
-        self.put(o + WN_STYLE, if visible { WS_PUB_VISIBLE } else { 0 } | if top { WS_PUB_TOP } else { 0 });
-        if !top {
+        self.put(o + WN_STYLE, style);
+        if parent != 0 {
             self.free_text(o);
             return;
         }
@@ -1024,6 +1051,7 @@ impl Family {
             parent: u64::from(self.get(o + WN_PARENT)),
             visible: style & WS_PUB_VISIBLE != 0,
             top_level: style & WS_PUB_TOP != 0,
+            message_only: style & WS_PUB_MESSAGE != 0,
             class,
             title,
         })
@@ -1052,6 +1080,18 @@ impl Family {
             .filter(|&w| self.get(WINDOWS + w * WINDOW_SIZE + WN_MEMBER) != self.member)
             .filter_map(|w| self.foreign_at(w))
             .filter(|f| f.top_level)
+            .collect()
+    }
+
+    /// Every other member's message-only window, in table order (D432):
+    /// what `FindWindow` and `FindWindowEx(HWND_MESSAGE, …)` add to this
+    /// process's.
+    pub fn foreign_message_only(&self) -> Vec<ForeignWindow> {
+        let _g = self.lock();
+        (0..WINDOW_CAP)
+            .filter(|&w| self.get(WINDOWS + w * WINDOW_SIZE + WN_MEMBER) != self.member)
+            .filter_map(|w| self.foreign_at(w))
+            .filter(|f| f.message_only)
             .collect()
     }
 

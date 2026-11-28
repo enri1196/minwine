@@ -18,6 +18,8 @@ CallWindowProcW
 ChangeClipboardChain
 ChangeDisplaySettingsExW
 ChangeDisplaySettingsW
+ChangeWindowMessageFilter
+ChangeWindowMessageFilterEx
 CharLowerBuffW
 CharLowerW
 CharToOemA

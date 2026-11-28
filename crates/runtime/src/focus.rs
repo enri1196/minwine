@@ -358,6 +358,10 @@ impl<H: Host> Runtime<H> {
                     GA_PARENT => {
                         if w.parent != 0 {
                             w.parent
+                        } else if w.message_only {
+                            // Windows gives its hidden message root; minwine
+                            // has none (D432).
+                            0
                         } else {
                             DESKTOP_HWND
                         }
@@ -514,9 +518,26 @@ impl<H: Host> Runtime<H> {
                 } else {
                     None
                 };
+                // Parent 0 searches the top-level windows and then the
+                // message-only ones (run r1 N-msgonly-hidden: Windows'
+                // FindWindow finds another process's); the desktop window
+                // only the top-level ones, HWND_MESSAGE only the
+                // message-only ones (D432).
+                let message = crate::windows::is_hwnd_message(parent);
                 let top = parent == 0 || parent == DESKTOP_HWND;
-                let list = if top { ui.windows.top_level() } else { ui.windows.get(parent)?.children.clone() };
-                let foreign = if top { ui.windows.foreign_top_level() } else { Vec::new() };
+                let (list, foreign) = if message {
+                    (ui.windows.message_only(), ui.windows.foreign_message_only())
+                } else if top {
+                    let mut list = ui.windows.top_level();
+                    let mut foreign = ui.windows.foreign_top_level();
+                    if parent == 0 {
+                        list.extend(ui.windows.message_only());
+                        foreign.extend(ui.windows.foreign_message_only());
+                    }
+                    (list, foreign)
+                } else {
+                    (ui.windows.get(parent)?.children.clone(), Vec::new())
+                };
                 if after != 0 && ui.windows.get(after).is_err() && !foreign.iter().any(|f| f.hwnd == after) {
                     return Err(1400);
                 }

@@ -69,13 +69,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | shcore.dll | 97 | 0 | 0 | 5 | 0 | 92 | 0 | 0.0% |
 | shell32.dll | 386 | 3 | 0 | 14 | 0 | 369 | 0 | 0.8% |
 | shlwapi.dll | 457 | 38 | 0 | 4 | 0 | 415 | 0 | 8.3% |
-| user32.dll | 981 | 94 | 85 | 216 | 0 | 586 | 0 | 9.6% |
+| user32.dll | 981 | 94 | 85 | 218 | 0 | 584 | 0 | 9.6% |
 | version.dll | 19 | 0 | 0 | 0 | 0 | 19 | 0 | 0.0% |
 | winmm.dll | 209 | 0 | 0 | 0 | 0 | 209 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
 | xaudio2_9.dll | 10 | 0 | 0 | 0 | 0 | 10 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0.0% |
-| **total** | 8039 | 313 | 117 | 595 | 0 | 7014 | 0 | 3.9% |
+| **total** | 8039 | 313 | 117 | 597 | 0 | 7012 | 0 | 3.9% |
 
 ### Later tier by target milestone
 
@@ -83,7 +83,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 244 | 20 | 0 | 160 | 0 | 64 |
-| later | 7630 | 179 | 110 | 391 | 0 | 6950 |
+| later | 7630 | 179 | 110 | 393 | 0 | 6948 |
 
 ## Out of scope
 

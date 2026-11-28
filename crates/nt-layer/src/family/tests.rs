@@ -435,3 +435,25 @@ fn sends_are_answered_through_the_senders_inbox() {
         Err(87)
     );
 }
+
+/// A message-only window is published with its class and title, but as no
+/// top-level window (D432): another member finds it among the message-only
+/// windows only.
+#[test]
+fn message_only_windows_are_published_apart_from_top_level_ones() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let (slot, g) = other.alloc_window(44).unwrap();
+    other.publish_window_as(slot, g, 0, false, true, &units("NppIpcSenderWnd"), &units(""));
+    let w = f.foreign_window(slot, g).expect("another member's window");
+    assert_eq!((w.parent, w.top_level, w.message_only), (0, false, true));
+    assert_eq!(w.class, units("NppIpcSenderWnd"));
+    assert!(f.foreign_top_level().is_empty());
+    let m = f.foreign_message_only();
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0].hwnd, w.hwnd);
+    assert!(other.foreign_message_only().is_empty(), "its own are not foreign");
+}

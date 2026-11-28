@@ -558,7 +558,9 @@ impl<H: Host> Runtime<H> {
             let top = ui.windows.get(hwnd).is_ok_and(|w| w.parent == 0);
             (top, ui.windows.subtree(hwnd))
         };
-        if top {
+        // A message-only window has no native window or frame (D432).
+        let message_only = lock(&self.windows).windows.get(hwnd).is_ok_and(|w| w.message_only);
+        if top && !message_only {
             // A combo box's list has an SDL popup only while shown (D396).
             let native = lock(&self.windows).windows.get(hwnd).is_ok_and(|w| w.geo.popup_of == 0 || w.geo.popup_live);
             if native {
@@ -839,6 +841,9 @@ impl<H: Host> Runtime<H> {
         // window named as parent or owner must exist. Child windows come
         // with Task 26's child-window model: refused until then.
         let parent = model::quad(&b, 24);
+        if is_hwnd_message(parent) {
+            return self.create_message_only(atom, style, ex_style, ctx);
+        }
         let owner = if parent == crate::geometry::DESKTOP_HWND { 0 } else { parent };
         let child = style & 0x4000_0000 != 0 && parent != crate::geometry::DESKTOP_HWND;
         if style & 0x4000_0000 != 0 && parent == 0 {
@@ -916,6 +921,16 @@ impl<H: Host> Runtime<H> {
         }
         Ok(hwnd)
     }
+    /// A message-only window (D432): a window of the region's table with no
+    /// native window, frame or place in the z-order, never shown.
+    fn create_message_only(&self, atom: u16, style: u32, ex_style: u32, ctx: CallCtx) -> Result<u64> {
+        self.ensure_queue(ctx.tid);
+        let mut ui = lock(&self.windows);
+        let hwnd = ui.windows.reserve(atom, ctx, style & !(0x1000_0000 | 0x4000_0000), ex_style, 0, 0, 0)?;
+        ui.windows.make_message_only(hwnd)?;
+        Ok(hwnd)
+    }
+
     /// The SDL parent of new window `hwnd` when it is a menu window
     /// (system class `#32768`) of a menu its thread tracks: the owner's
     /// toplevel (D370, D386).
@@ -1079,6 +1094,10 @@ impl<H: Host> Runtime<H> {
     fn show_window(&self, hwnd: u64, show: u64) -> Result<u64> {
         if !matches!(show, 0 | 1 | 4 | 5 | 8 | 9 | 10) {
             return Err(Error::Win(50));
+        }
+        // A message-only window is never shown (D432).
+        if lock(&self.windows).windows.owned(hwnd, self.window_ctx())?.message_only {
+            return Ok(0);
         }
         let old = {
             let mut ui = lock(&self.windows);
@@ -2469,4 +2488,10 @@ mod key_tests {
         assert_eq!(post_events(&mut ui, &frames, vec![key(240, true)], 11).len(), 1);
         assert!(post_events(&mut ui, &frames, vec![key(240, true)], 11).is_empty());
     }
+}
+
+/// `HWND_MESSAGE`, `(HWND)-3`, as a parent (D432): sign-extended or as its
+/// low 32 bits.
+pub(crate) fn is_hwnd_message(hwnd: u64) -> bool {
+    hwnd == (-3i64) as u64 || hwnd == 0xFFFF_FFFD
 }

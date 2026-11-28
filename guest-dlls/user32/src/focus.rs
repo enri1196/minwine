@@ -418,3 +418,40 @@ pub extern "system" fn ChildWindowFromPointEx(hwnd: u64, pt: u64, flags: u32) ->
 pub extern "system" fn ChildWindowFromPoint(hwnd: u64, pt: u64) -> u64 {
     ChildWindowFromPointEx(hwnd, pt, 0)
 }
+
+/// ChangeWindowMessageFilterEx (D432): TRUE, and nothing changes. Every
+/// process of a prefix runs at one integrity level, so no message between
+/// them is ever filtered. A `CHANGEFILTERSTRUCT` of the right size gets
+/// `ExtStatus` MSGFLTINFO_NONE; a handle that is no window is
+/// ERROR_INVALID_WINDOW_HANDLE.
+#[unsafe(no_mangle)]
+pub extern "system" fn ChangeWindowMessageFilterEx(hwnd: u64, _message: u32, action: u32, info: u64) -> u32 {
+    if crate::state::IsWindow(hwnd) == 0 {
+        ptr::set_last_error(1400);
+        return 0;
+    }
+    // MSGFLT_RESET, MSGFLT_ALLOW, MSGFLT_DISALLOW.
+    if action > 2 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    if info != 0 {
+        if ptr::read_u32(info) != 8 {
+            ptr::set_last_error(87);
+            return 0;
+        }
+        ptr::write_u32(info + 4, 0);
+    }
+    1
+}
+
+/// ChangeWindowMessageFilter (D432): TRUE, and nothing changes, as for
+/// ChangeWindowMessageFilterEx. MSGFLT_ADD is 1 and MSGFLT_REMOVE 2.
+#[unsafe(no_mangle)]
+pub extern "system" fn ChangeWindowMessageFilter(_message: u32, flag: u32) -> u32 {
+    if flag != 1 && flag != 2 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    1
+}
