@@ -1,0 +1,9 @@
+observe native yes
+observe session-enumerator 0x0
+observe events-simple-before-same-level 0x2
+observe events-simple-after-same-level 0x4
+observe events-null-context-value-null 0x1
+tone: ok
+objects: ok
+events: ok
+m9 wasapi session: pass

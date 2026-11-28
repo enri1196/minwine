@@ -1,0 +1,19 @@
+observe native yes
+differs initialize GetStreamLatency got 0x88890004 want 0x0
+observe stream-latency 0x0
+differs buffer ISimpleAudioVolume (D489) got 0x88890001 want 0x0
+differs buffer a session volume got 0x0 want 0x1
+differs buffer IAudioClockAdjustment (D517) got 0x88890001 want 0x80070057
+observe initialize-loopback 0x0
+observe after-loopback-initialize 0x0
+observe after-loopback-latency 0x0
+observe after-loopback-simplevol 0x0
+observe after-loopback-clockadj 0x80070057
+activate: ok
+format: ok
+FAIL initialize GetStreamLatency got 0x88890004 want 0x0
+FAIL buffer ISimpleAudioVolume (D489) got 0x88890001 want 0x0
+tone: ok
+convert: ok
+release: ok
+m9 wasapi: fail

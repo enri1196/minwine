@@ -1,0 +1,1174 @@
+observe load-mmdevapi 0
+observe begin-dlls 
+observe exports-mmdevapi 2 37 5 MMDevAPI.DLL
+observe export-mmdevapi 2 -
+observe export-mmdevapi 3 -
+observe export-mmdevapi 4 -
+observe export-mmdevapi 5 -
+observe export-mmdevapi 6 -
+observe export-mmdevapi 7 -
+observe export-mmdevapi 8 -
+observe export-mmdevapi 9 -
+observe export-mmdevapi 10 -
+observe export-mmdevapi 11 -
+observe export-mmdevapi 12 -
+observe export-mmdevapi 13 -
+observe export-mmdevapi 14 -
+observe export-mmdevapi 15 -
+observe export-mmdevapi 16 -
+observe export-mmdevapi 17 ActivateAudioInterfaceAsync
+observe export-mmdevapi 18 -
+observe export-mmdevapi 19 -
+observe export-mmdevapi 20 -
+observe export-mmdevapi 21 -
+observe export-mmdevapi 22 -
+observe export-mmdevapi 23 -
+observe export-mmdevapi 24 -
+observe export-mmdevapi 25 -
+observe export-mmdevapi 26 -
+observe export-mmdevapi 27 -
+observe export-mmdevapi 28 -
+observe export-mmdevapi 29 -
+observe export-mmdevapi 30 -
+observe export-mmdevapi 31 -
+observe export-mmdevapi 32 -
+observe export-mmdevapi 33 -
+observe export-mmdevapi 34 -
+observe export-mmdevapi 35 DllCanUnloadNow
+observe export-mmdevapi 36 DllGetClassObject
+observe export-mmdevapi 37 DllRegisterServer
+observe export-mmdevapi 38 DllUnregisterServer
+observe exports-audioses 1 12 5 AudioSes.DLL
+observe export-audioses 1 -
+observe export-audioses 2 -
+observe export-audioses 3 -
+observe export-audioses 4 -
+observe export-audioses 5 -
+observe export-audioses 6 -
+observe export-audioses 7 -
+observe export-audioses 8 DllCanUnloadNow
+observe export-audioses 9 DllGetActivationFactory
+observe export-audioses 10 DllGetClassObject
+observe export-audioses 11 DllRegisterServer
+observe export-audioses 12 DllUnregisterServer
+observe exports-avrt 1 20 20 AVRT.dll
+observe export-avrt 1 AvCreateTaskIndex
+observe export-avrt 2 AvQuerySystemResponsiveness
+observe export-avrt 3 AvQueryTaskIndexValue
+observe export-avrt 4 AvRevertMmThreadCharacteristics
+observe export-avrt 5 AvRtCreateThreadOrderingGroup
+observe export-avrt 6 AvRtCreateThreadOrderingGroupExA
+observe export-avrt 7 AvRtCreateThreadOrderingGroupExW
+observe export-avrt 8 AvRtDeleteThreadOrderingGroup
+observe export-avrt 9 AvRtJoinThreadOrderingGroup
+observe export-avrt 10 AvRtLeaveThreadOrderingGroup
+observe export-avrt 11 AvRtWaitOnThreadOrderingGroup
+observe export-avrt 12 AvSetMmMaxThreadCharacteristicsA
+observe export-avrt 13 AvSetMmMaxThreadCharacteristicsW
+observe export-avrt 14 AvSetMmThreadCharacteristicsA
+observe export-avrt 15 AvSetMmThreadCharacteristicsW
+observe export-avrt 16 AvSetMmThreadPriority
+observe export-avrt 17 AvSetMultimediaMode
+observe export-avrt 18 AvTaskIndexYield
+observe export-avrt 19 AvTaskIndexYieldCancel
+observe export-avrt 20 AvThreadOpenTaskIndex
+observe begin-undocumented 
+observe has-export-MMDeviceGetDeviceEnumerator no
+observe has-export-MMDeviceCreateRegistryPropertyStore no
+observe has-export-GetClassFromEndpointId no
+observe has-export-GetEndpointIdFromDeviceInterfaceId no
+observe has-export-GetEndpointGuidFromEndpointId no
+observe has-export-GetSessionIdFromEndpointId no
+observe has-export-GetNeverSetAsDefaultProperty no
+observe has-export-DllGetClassObject yes
+observe has-export-DllCanUnloadNow yes
+observe has-export-ActivateAudioInterfaceAsync yes
+observe begin-registry 
+observe reg-enumerator-open 0
+observe reg-enumerator-default 0 1 mmdeviceenumerator class
+observe reg-enumerator-default-exact 0 1 MMDeviceEnumerator class
+observe reg-enumerator-inproc-open 0
+observe reg-enumerator-inproc-default 0 2 mmdevapi.dll
+observe reg-enumerator-inproc-raw 0 2 %SystemRoot%\System32\MMDevApi.dll
+observe reg-enumerator-threading 0 1 both
+observe reg-mmdevices-render 0 subkeys=2 values=0
+observe reg-mmdevices-capture 0 subkeys=1 values=0
+observe begin-enumerator 
+observe cocreate-none 0x800401f0 null
+observe cocreate-sta-init 0x0
+observe cocreate-sta 0x0 set
+observe cocreate-sta-qi-unknown 0x0 set same
+observe cocreate-sta-qi-agile 0x80004002 null
+observe cocreate-sta-qi-marshal 0x0 set other
+observe cocreate-sta-qi-device 0x80004002 null
+observe cocreate-sta-qi-collection 0x80004002 null
+observe cocreate-sta-second same
+observe cocreate-sta-release 1
+observe cocreate-mta-init 0x0
+observe cocreate-mta 0x0 set
+observe cocreate-mta-qi-unknown 0x0 set same
+observe cocreate-mta-qi-agile 0x80004002 null
+observe cocreate-mta-qi-marshal 0x0 set other
+observe cocreate-mta-qi-device 0x80004002 null
+observe cocreate-mta-qi-collection 0x80004002 null
+observe cocreate-mta-second same
+observe cocreate-mta-release 1
+observe enum-render-active 0x0 set count 0x0 2 item-past 0x80070057 null
+observe enum-render-all 0x0 set count 0x0 2 item-past 0x80070057 null
+observe enum-render-zero 0x80070057 null
+observe enum-render-0x10 0x80070057 null
+observe enum-render-ffffffff 0x80070057 null
+observe enum-capture-active 0x0 set count 0x0 1 item-past 0x80070057 null
+observe enum-capture-all 0x0 set count 0x0 1 item-past 0x80070057 null
+observe enum-capture-zero 0x80070057 null
+observe enum-capture-0x10 0x80070057 null
+observe enum-capture-ffffffff 0x80070057 null
+observe enum-all-active 0x0 set count 0x0 3 item-past 0x80070057 null
+observe enum-all-all 0x0 set count 0x0 3 item-past 0x80070057 null
+observe enum-all-zero 0x80070057 null
+observe enum-all-0x10 0x80070057 null
+observe enum-all-ffffffff 0x80070057 null
+observe enum-bad3-active 0x80070057 null
+observe enum-bad3-all 0x80070057 null
+observe enum-bad3-zero 0x80070057 null
+observe enum-bad3-0x10 0x80070057 null
+observe enum-bad3-ffffffff 0x80070057 null
+observe enum-null-out 0x80004003
+observe default-render-console 0x0 set
+observe default-render-multimedia 0x0 set
+observe default-render-communications 0x0 set
+observe default-render-bad3 0x80070057 untouched
+observe default-capture-console 0x0 set
+observe default-capture-multimedia 0x0 set
+observe default-capture-communications 0x0 set
+observe default-capture-bad3 0x80070057 untouched
+observe default-all-console 0x80070057 null
+observe default-all-multimedia 0x80070057 null
+observe default-all-communications 0x80070057 null
+observe default-all-bad3 0x80070057 untouched
+observe default-bad3-console 0x80070057 null
+observe default-bad3-multimedia 0x80070057 null
+observe default-bad3-communications 0x80070057 null
+observe default-bad3-bad3 0x80070057 untouched
+observe default-null-out 0x80004003
+observe getdevice-bogus 0x80070057 null
+observe getdevice-null 0x80004003 null
+observe getdevice-shape-unknown 0x80070490 null
+observe begin-device 
+observe render-getid 0x0 set
+observe render-id {0.0.0.00000000}. len=55 lower
+observe render-getdevice-own-id 0x0 other
+observe render-getdevice-own-id-equal yes
+observe render-getid-null 0x80004003
+observe render-state-hr 0x0
+observe render-state 0x1
+observe render-qi-endpoint 0x0 set other
+observe render-qi-agile 0x80004002 null
+observe render-qi-marshal 0x80004002 null
+observe render-qi-props 0x80004002 null
+observe render-dataflow-hr 0x0
+observe render-dataflow 0
+observe render-dataflow-matches yes
+observe render-activate-client 0x0 set
+observe render-activate-client2 0x0 set
+observe render-activate-client3 0x0 set
+observe render-activate-sessmgr 0x0 set
+observe render-activate-sessmgr2 0x0 set
+observe render-activate-epvol 0x0 set
+observe render-activate-meter 0x0 set
+observe render-activate-topology 0x0 set
+observe render-activate-render 0x80004002 null
+observe render-activate-random 0x80004002 null
+observe render-activate-unknown 0x80004002 null
+observe render-activate-local-server 0x0 set
+observe render-activate-null-out 0x80004003
+observe render-activate-null-iid fault 0xc0000005
+observe capture-getid 0x0 set
+observe capture-id {0.0.1.00000000}. len=55 lower
+observe capture-getdevice-own-id 0x0 other
+observe capture-getdevice-own-id-equal yes
+observe capture-getid-null 0x80004003
+observe capture-state-hr 0x0
+observe capture-state 0x1
+observe capture-qi-endpoint 0x0 set other
+observe capture-qi-agile 0x80004002 null
+observe capture-qi-marshal 0x80004002 null
+observe capture-qi-props 0x80004002 null
+observe capture-dataflow-hr 0x0
+observe capture-dataflow 1
+observe capture-dataflow-matches yes
+observe capture-activate-client 0x0 set
+observe capture-activate-client2 0x0 set
+observe capture-activate-client3 0x0 set
+observe capture-activate-sessmgr 0x0 set
+observe capture-activate-sessmgr2 0x0 set
+observe capture-activate-epvol 0x0 set
+observe capture-activate-meter 0x0 set
+observe capture-activate-topology 0x0 set
+observe capture-activate-render 0x80004002 null
+observe capture-activate-random 0x80004002 null
+observe capture-activate-unknown 0x80004002 null
+observe capture-activate-local-server 0x0 set
+observe capture-activate-null-out 0x80004003
+observe capture-activate-null-iid fault 0xc0000005
+observe default-again other
+observe begin-properties 
+observe props-render-open-read 0x0 set
+observe props-render-open-write 0x0 set
+observe props-render-open-readwrite 0x0 set
+observe props-render-open-bad 0x80070057 null
+observe props-render-count-hr 0x0
+observe props-render-count 63
+observe props-render-key 53faf8b304008e43900351a46e139bfc 15
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=16
+observe props-render-key 4e255ca41cdffd4e802067d146a850e0 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=8
+observe props-render-key 53faf8b304008e43900351a46e139bfc 6
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=22
+observe props-render-key 53faf8b304008e43900351a46e139bfc 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=19
+observe props-render-key 2663da83a69788409453a1923f573b29 3
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=68
+observe props-render-key dd65b8a83d2e9440ad97e593a70c75d6 8
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=13
+observe props-render-key dd65b8a83d2e9440ad97e593a70c75d6 5
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=9
+observe props-render-key dd65b8a83d2e9440ad97e593a70c75d6 6
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=19
+observe props-render-key 5a339c0304b2d548a7588aacd27fa183 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=11 -1
+observe props-render-key 2663da83a69788409453a1923f573b29 100
+observe props-render-value-hr 0x0
+observe props-render-value vt=64
+observe props-render-key 7e940b54408bbc45a8a26a0b894cbda2 16
+observe props-render-value-hr 0x0
+observe props-render-value vt=11 0
+observe props-render-key 06d27e8c8a3f2748b3abae9e1faefc6c 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=72 clsid
+observe props-render-key b9b43796ee11354cb43c7b2452c993cc 1
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=38
+observe props-render-key 4e255ca41cdffd4e802067d146a850e0 24
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=4
+observe props-render-key 03d8a51d92d4dd4e8c23e0c0ffee7f0e 0
+observe props-render-value-hr 0x0
+observe props-render-value vt=19 1
+observe props-render-key 03d8a51d92d4dd4e8c23e0c0ffee7f0e 8
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=38
+observe props-render-key fcbf9a25a750ce47af0868c9a7d73366 12
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=33
+observe props-render-key f3a8619f87b6e4449033f3919327806c 1
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=52
+observe props-render-value-format tag=0x4bd ch=65263 rate=65536 bits=26100 align=33822 bps=655360 cb=0
+observe props-render-key 71810b84adb00f418581cccc0382cfef 0
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=252
+observe props-render-value-format tag=0x1 ch=0 rate=248 bits=50 align=123 bps=65536 cb=125
+observe props-render-key 03d8a51d92d4dd4e8c23e0c0ffee7f0e 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=38
+observe props-render-key 260e87e4c53cd24cba46ca0a9a70ed04 3
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=40
+observe props-render-value-format tag=0xfffe ch=2 rate=48000 bits=24 align=6 bps=288000 cb=22 valid=24 mask=0x3 sub=pcm
+observe props-render-key 53faf8b304008e43900351a46e139bfc 24
+observe props-render-value-hr 0x0
+observe props-render-value vt=11 0
+observe props-render-key 53faf8b304008e43900351a46e139bfc 27
+observe props-render-value-hr 0x0
+observe props-render-value vt=11 0
+observe props-render-key dba7829abb3eb44183ba18b7311718fc 1
+observe props-render-value-hr 0x0
+observe props-render-value vt=19 65536
+observe props-render-key c86431232c1b7d4cbc68b671687a2567 1
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=108
+observe props-render-key ed2fad9d6622184ba75947e7816c60bf 0
+observe props-render-value-hr 0x0
+observe props-render-value vt=4127
+observe props-render-key ed2fad9d193cde4cb3c91bd56be25698 0
+observe props-render-value-hr 0x0
+observe props-render-value vt=4127
+observe props-render-key ed2fad9d81128d408bcf7fa1db7dc788 1
+observe props-render-value-hr 0x0
+observe props-render-value vt=19 1
+observe props-render-key 53faf8b304008e43900351a46e139bfc 20
+observe props-render-value-hr 0x0
+observe props-render-value vt=19 65537
+observe props-render-key 53faf8b304008e43900351a46e139bfc 43
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=524
+observe props-render-value-format tag=0x1 ch=2 rate=3276923 bits=92 align=92 bps=3014781 cb=63
+observe props-render-key 73b343898c389543b557bc6dbaffafdb 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=11 -1
+observe props-render-key 64e81dfb6de0f44782a68a0aef44493c 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=11 0
+observe props-render-key b725915a67f32449ace20803a4a3a471 0
+observe props-render-value-hr 0x0
+observe props-render-value vt=19 1610652936
+observe props-render-key b725915a67f32449ace20803a4a3a471 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=19 1610644936
+observe props-render-key b725915a67f32449ace20803a4a3a471 3
+observe props-render-value-hr 0x0
+observe props-render-value vt=19 1610613600
+observe props-render-key b725915a67f32449ace20803a4a3a471 4
+observe props-render-value-hr 0x0
+observe props-render-value vt=19 1610648936
+observe props-render-key b725915a67f32449ace20803a4a3a471 5
+observe props-render-value-hr 0x0
+observe props-render-value vt=19 2684394760
+observe props-render-key 53faf8b304008e43900351a46e139bfc 0
+observe props-render-value-hr 0x0
+observe props-render-value vt=19 1
+observe props-render-key 48f94e19db7c3e409f4719418f7b24fd 1
+observe props-render-value-hr 0x0
+observe props-render-value vt=21
+observe props-render-key 48f94e19db7c3e409f4719418f7b24fd 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=64
+observe props-render-key 8fc5941e403edb4db10ca86d8b870a31 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=2
+observe props-render-key 4d069ff12c08274ebc736882a1bb8e4c 0
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=40
+observe props-render-value-format tag=0xfffe ch=2 rate=48000 bits=24 align=6 bps=288000 cb=22 valid=24 mask=0x3 sub=pcm
+observe props-render-key fcb0db2411933d4b9cf018ff155639d4 0
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=55
+observe props-render-key fcb0db2411933d4b9cf018ff155639d4 1
+observe props-render-value-hr 0x0
+observe props-render-value vt=11 0
+observe props-render-key f4ffa3a23f357c409d861f9dc7d5a606 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=52908
+observe props-render-value-format tag=0xa ch=0 rate=5 bits=20433 align=46227 bps=2660297248 cb=43169
+observe props-render-key 7a35e4745979a447a8b2feb2ffd48427 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=1046
+observe props-render-value-format tag=0xa ch=11 rate=11025 bits=0 align=22050 bps=16000 cb=24000
+observe props-render-key 2a0676c876a2d64eb15b3962e69007f8 3
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=28
+observe props-render-value-format tag=0xb26c ch=213 rate=1250118927 bits=4347 align=50477 bps=4056050107 cb=0
+observe props-render-key 6f0137676053ee48af05e616c8ff27a7 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=2
+observe props-render-key 277b8afd180b2540ab1cbdd6b32e1604 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=1
+observe props-render-key 32ba8d90ffed284c8e45c918561f6748 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=76
+observe props-render-value-format tag=0x2 ch=23040 rate=0 bits=0 align=0 bps=0 cb=0
+observe props-render-key a7c93b914b62304a96ac5064a9fc6589 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=2
+observe props-render-key a42954a463aa8044b7f83f2552daee93 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=834
+observe props-render-value-format tag=0x57 ch=105 rate=6553710 bits=32 align=115 bps=7798895 cb=83
+observe props-render-key a42954a463aa8044b7f83f2552daee93 3
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=834
+observe props-render-value-format tag=0x44 ch=111 rate=6422636 bits=116 align=65 bps=2097273 cb=109
+observe props-render-key a42954a463aa8044b7f83f2552daee93 4
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=834
+observe props-render-value-format tag=0x44 ch=111 rate=6422636 bits=116 align=65 bps=2097273 cb=109
+observe props-render-key a42954a463aa8044b7f83f2552daee93 5
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=834
+observe props-render-value-format tag=0x44 ch=84 rate=2097235 bits=100 align=97 bps=6619208 cb=112
+observe props-render-key a42954a463aa8044b7f83f2552daee93 6
+observe props-render-value-hr 0x0
+observe props-render-value vt=65 size=834
+observe props-render-value-format tag=0x44 ch=84 rate=2097235 bits=116 align=114 bps=6881366 cb=117
+observe props-render-key 8094119cc2dd5449a1505bd240d454ad 9
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=111
+observe props-render-key 8094119cc2dd5449a1505bd240d454ad 10
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=68
+observe props-render-key 8094119cc2dd5449a1505bd240d454ad 1
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=111
+observe props-render-key 8094119cc2dd5449a1505bd240d454ad 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=68
+observe props-render-key 4e255ca41cdffd4e802067d146a850e0 14
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=33
+observe props-render-key 6e516e0214b84b4183cd856d6fef4822 2
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=22
+observe props-render-key 03d8a51d92d4dd4e8c23e0c0ffee7f0e 4
+observe props-render-value-hr 0x0
+observe props-render-value vt=31 len=38
+observe props-render-unknown-key-hr 0x0
+observe props-render-unknown-key-vt 0
+observe props-render-getat-past 0x80070057
+observe props-render-setvalue-read-store 0x80070005
+observe props-capture-open-read 0x0 set
+observe props-capture-open-write 0x0 set
+observe props-capture-open-readwrite 0x0 set
+observe props-capture-open-bad 0x80070057 null
+observe props-capture-count-hr 0x0
+observe props-capture-count 51
+observe props-capture-key 53faf8b304008e43900351a46e139bfc 15
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=65 size=16
+observe props-capture-key 4e255ca41cdffd4e802067d146a850e0 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=12
+observe props-capture-key 53faf8b304008e43900351a46e139bfc 6
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=22
+observe props-capture-key 53faf8b304008e43900351a46e139bfc 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=19
+observe props-capture-key 2663da83a69788409453a1923f573b29 3
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=68
+observe props-capture-key dd65b8a83d2e9440ad97e593a70c75d6 8
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=13
+observe props-capture-key dd65b8a83d2e9440ad97e593a70c75d6 5
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=9
+observe props-capture-key dd65b8a83d2e9440ad97e593a70c75d6 6
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=19
+observe props-capture-key 5a339c0304b2d548a7588aacd27fa183 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=11 -1
+observe props-capture-key 2663da83a69788409453a1923f573b29 100
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=64
+observe props-capture-key 7e940b54408bbc45a8a26a0b894cbda2 16
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=11 0
+observe props-capture-key 06d27e8c8a3f2748b3abae9e1faefc6c 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=72 clsid
+observe props-capture-key b9b43796ee11354cb43c7b2452c993cc 1
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=38
+observe props-capture-key 4e255ca41cdffd4e802067d146a850e0 24
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=4
+observe props-capture-key 03d8a51d92d4dd4e8c23e0c0ffee7f0e 0
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=19 2
+observe props-capture-key 03d8a51d92d4dd4e8c23e0c0ffee7f0e 8
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=38
+observe props-capture-key fcbf9a25a750ce47af0868c9a7d73366 12
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=33
+observe props-capture-key f3a8619f87b6e4449033f3919327806c 1
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=65 size=52
+observe props-capture-value-format tag=0x4bd ch=65263 rate=65536 bits=26100 align=33822 bps=655360 cb=0
+observe props-capture-key 71810b84adb00f418581cccc0382cfef 0
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=65 size=252
+observe props-capture-value-format tag=0x1 ch=0 rate=248 bits=50 align=123 bps=65536 cb=125
+observe props-capture-key 03d8a51d92d4dd4e8c23e0c0ffee7f0e 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=38
+observe props-capture-key 260e87e4c53cd24cba46ca0a9a70ed04 3
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=65 size=40
+observe props-capture-value-format tag=0xfffe ch=2 rate=48000 bits=24 align=6 bps=288000 cb=22 valid=24 mask=0x3 sub=pcm
+observe props-capture-key 53faf8b304008e43900351a46e139bfc 24
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=11 0
+observe props-capture-key 53faf8b304008e43900351a46e139bfc 27
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=11 0
+observe props-capture-key dba7829abb3eb44183ba18b7311718fc 1
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=19 65537
+observe props-capture-key c86431232c1b7d4cbc68b671687a2567 1
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=107
+observe props-capture-key ed2fad9d6622184ba75947e7816c60bf 0
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=4127
+observe props-capture-key ed2fad9d193cde4cb3c91bd56be25698 0
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=4127
+observe props-capture-key ed2fad9d81128d408bcf7fa1db7dc788 1
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=19 1
+observe props-capture-key 73b343898c389543b557bc6dbaffafdb 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=11 -1
+observe props-capture-key 64e81dfb6de0f44782a68a0aef44493c 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=11 0
+observe props-capture-key b725915a67f32449ace20803a4a3a471 0
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=19 1610648936
+observe props-capture-key b725915a67f32449ace20803a4a3a471 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=19 1610644936
+observe props-capture-key b725915a67f32449ace20803a4a3a471 3
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=19 1610613536
+observe props-capture-key b725915a67f32449ace20803a4a3a471 4
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=19 1610644936
+observe props-capture-key b725915a67f32449ace20803a4a3a471 5
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=19 2684390760
+observe props-capture-key 53faf8b304008e43900351a46e139bfc 0
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=19 1
+observe props-capture-key 48f94e19db7c3e409f4719418f7b24fd 1
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=21
+observe props-capture-key 48f94e19db7c3e409f4719418f7b24fd 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=64
+observe props-capture-key 4d069ff12c08274ebc736882a1bb8e4c 0
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=65 size=40
+observe props-capture-value-format tag=0xfffe ch=2 rate=48000 bits=24 align=6 bps=288000 cb=22 valid=24 mask=0x3 sub=pcm
+observe props-capture-key 8094119cc2dd5449a1505bd240d454ad 9
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=111
+observe props-capture-key 8094119cc2dd5449a1505bd240d454ad 10
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=68
+observe props-capture-key f4ffa3a23f357c409d861f9dc7d5a606 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=65 size=52908
+observe props-capture-value-format tag=0xa ch=0 rate=5 bits=20433 align=46227 bps=2660297248 cb=43169
+observe props-capture-key 7a35e4745979a447a8b2feb2ffd48427 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=65 size=1046
+observe props-capture-value-format tag=0xa ch=11 rate=11025 bits=0 align=22050 bps=16000 cb=24000
+observe props-capture-key 0772773f557e2a4a8a2639e31d49bdc1 0
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=65 size=68
+observe props-capture-value-format tag=0x5 ch=0 rate=4294967295 bits=0 align=0 bps=0 cb=0
+observe props-capture-key 0772773f557e2a4a8a2639e31d49bdc1 1
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=65 size=68
+observe props-capture-value-format tag=0x5 ch=0 rate=4294967295 bits=65535 align=65535 bps=4294967295 cb=65535
+observe props-capture-key 2a0676c876a2d64eb15b3962e69007f8 3
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=65 size=28
+observe props-capture-value-format tag=0xb26c ch=213 rate=1250118927 bits=4347 align=50477 bps=4056050107 cb=0
+observe props-capture-key 8094119cc2dd5449a1505bd240d454ad 1
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=111
+observe props-capture-key 8094119cc2dd5449a1505bd240d454ad 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=68
+observe props-capture-key 4e255ca41cdffd4e802067d146a850e0 14
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=37
+observe props-capture-key 6e516e0214b84b4183cd856d6fef4822 2
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=22
+observe props-capture-key 03d8a51d92d4dd4e8c23e0c0ffee7f0e 4
+observe props-capture-value-hr 0x0
+observe props-capture-value vt=31 len=38
+observe props-capture-unknown-key-hr 0x0
+observe props-capture-unknown-key-vt 0
+observe props-capture-getat-past 0x80070057
+observe props-capture-setvalue-read-store 0x80070005
+observe begin-endpoints 
+observe endpoints-count 3
+observe endpoint-0-flow 0
+observe endpoint-0-mix tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe endpoint-0-period 100000 20000
+observe endpoint-0-engine-period 0x0 480 1 128 480
+observe endpoint-0-device-format tag=0xfffe ch=2 rate=48000 bits=24 align=6 bps=288000 cb=22 valid=24 mask=0x3 sub=pcm
+observe endpoint-1-flow 0
+observe endpoint-1-mix tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe endpoint-1-period 100000 20000
+observe endpoint-1-engine-period 0x0 480 1 128 480
+observe endpoint-1-device-format tag=0xfffe ch=2 rate=48000 bits=24 align=6 bps=288000 cb=22 valid=24 mask=0x3 sub=pcm
+observe endpoint-2-flow 1
+observe endpoint-2-mix tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe endpoint-2-period 100000 30000
+observe endpoint-2-engine-period 0x0 480 480 480 480
+observe endpoint-2-device-format tag=0xfffe ch=2 rate=48000 bits=24 align=6 bps=288000 cb=22 valid=24 mask=0x3 sub=pcm
+observe begin-client 
+observe mix-hr 0x0 set
+observe mix tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe mix-null 0x80004003
+observe period-hr 0x0
+observe period 100000 20000
+observe period-null-default 0x0
+observe period-null-both 0x80004003
+observe uninit-buffersize 0x88890001
+observe uninit-buffersize-frames 12345
+observe uninit-padding 0x88890001
+observe uninit-latency 0x88890001
+observe uninit-start 0x88890001
+observe uninit-stop 0x88890001
+observe uninit-reset 0x88890001
+observe uninit-seteventhandle 0x88890001
+observe uninit-getservice 0x88890001 null
+observe client-qi-client2 0x0 set same
+observe client-qi-client3 0x0 set same
+observe client-qi-agile 0x0 set other
+observe client-qi-marshal 0x0 set other
+observe client-qi-clock 0x80004002 null
+observe client3-engine-period-hr 0x0
+observe client3-engine-period 480 1 128 480
+observe client3-offload-hr 0x0
+observe client3-offload 0
+observe client-release 0
+observe begin-formats 
+observe fs-shared-f32-48k-2-ext 0x0 null
+observe fs-exclusive-f32-48k-2-ext 0x88890008
+observe fs-shared-f32-48k-2 0x0 null
+observe fs-exclusive-f32-48k-2 0x88890008
+observe fs-shared-s16-48k-2 0x0 null
+observe fs-exclusive-s16-48k-2 0x88890008
+observe fs-shared-s16-48k-2-ext 0x0 null
+observe fs-exclusive-s16-48k-2-ext 0x0
+observe fs-shared-s16-44k-2 0x1 set
+observe fs-shared-closest-s16-44k-2 tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe fs-exclusive-s16-44k-2 0x88890008
+observe fs-shared-f32-44k-2 0x1 set
+observe fs-shared-closest-f32-44k-2 tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe fs-exclusive-f32-44k-2 0x88890008
+observe fs-shared-s16-48k-1 0x1 set
+observe fs-shared-closest-s16-48k-1 tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe fs-exclusive-s16-48k-1 0x88890008
+observe fs-shared-f32-48k-1-ext 0x1 set
+observe fs-shared-closest-f32-48k-1-ext tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe fs-exclusive-f32-48k-1-ext 0x88890008
+observe fs-shared-f32-48k-6-ext 0x1 set
+observe fs-shared-closest-f32-48k-6-ext tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe fs-exclusive-f32-48k-6-ext 0x88890008
+observe fs-shared-f32-48k-8-ext 0x1 set
+observe fs-shared-closest-f32-48k-8-ext tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe fs-exclusive-f32-48k-8-ext 0x88890008
+observe fs-shared-u8-22k-1 0x1 set
+observe fs-shared-closest-u8-22k-1 tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe fs-exclusive-u8-22k-1 0x88890008
+observe fs-shared-s24-48k-2-ext 0x0 null
+observe fs-exclusive-s24-48k-2-ext 0x0
+observe fs-shared-s24in32-48k-2-ext 0x0 null
+observe fs-exclusive-s24in32-48k-2-ext 0x88890008
+observe fs-shared-s32-48k-2-ext 0x0 null
+observe fs-exclusive-s32-48k-2-ext 0x88890008
+observe fs-shared-f32-96k-2-ext 0x1 set
+observe fs-shared-closest-f32-96k-2-ext tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe fs-exclusive-f32-96k-2-ext 0x88890008
+observe fs-shared-f32-8k-2-ext 0x1 set
+observe fs-shared-closest-f32-8k-2-ext tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe fs-exclusive-f32-8k-2-ext 0x88890008
+observe fs-shared-f32-48k-2-mask0 0x0 null
+observe fs-exclusive-f32-48k-2-mask0 0x88890008
+observe fs-shared-f32-48k-2-maskfl 0x0 null
+observe fs-exclusive-f32-48k-2-maskfl 0x88890008
+observe fs-shared-f32-48k-2-mask7 0x0 null
+observe fs-exclusive-f32-48k-2-mask7 0x88890008
+observe fs-shared-f64-48k-2 0x0 null
+observe fs-exclusive-f64-48k-2 0x88890008
+observe fs-bad-align 0x0 null
+observe fs-bad-bps 0x1 set
+observe fs-ext-cb0 0x80070057 null
+observe fs-ch0 0x88890008 null
+observe fs-adpcm 0x88890008 null
+observe fs-shared-null-closest 0x80004003
+observe fs-null-format 0x80004003 null
+observe fs-bad-mode 0x88890008
+observe begin-initialize 
+observe init-mix-0 0x0 frames=1056 latency=0
+observe init-mix-0-again 0x88890002
+observe init-mix-event-0 0x0 frames=1056 latency=0
+observe init-mix-event-0-again 0x88890002
+observe init-mix-10000 0x0 frames=1056 latency=0
+observe init-mix-10000-again 0x88890002
+observe init-mix-event-10000 0x0 frames=1056 latency=0
+observe init-mix-event-10000-again 0x88890002
+observe init-mix-30000 0x0 frames=1056 latency=0
+observe init-mix-30000-again 0x88890002
+observe init-mix-event-30000 0x0 frames=1056 latency=0
+observe init-mix-event-30000-again 0x88890002
+observe init-mix-100000 0x0 frames=1056 latency=0
+observe init-mix-100000-again 0x88890002
+observe init-mix-event-100000 0x0 frames=1056 latency=0
+observe init-mix-event-100000-again 0x88890002
+observe init-mix-200000 0x0 frames=1056 latency=0
+observe init-mix-200000-again 0x88890002
+observe init-mix-event-200000 0x0 frames=1056 latency=0
+observe init-mix-event-200000-again 0x88890002
+observe init-mix-300000 0x0 frames=1440 latency=0
+observe init-mix-300000-again 0x88890002
+observe init-mix-event-300000 0x0 frames=1440 latency=0
+observe init-mix-event-300000-again 0x88890002
+observe init-mix-1000000 0x0 frames=4800 latency=0
+observe init-mix-1000000-again 0x88890002
+observe init-mix-event-1000000 0x0 frames=4800 latency=0
+observe init-mix-event-1000000-again 0x88890002
+observe init-mix-5000000 0x0 frames=24000 latency=0
+observe init-mix-5000000-again 0x88890002
+observe init-mix-event-5000000 0x0 frames=24000 latency=0
+observe init-mix-event-5000000-again 0x88890002
+observe init-mix-10000000 0x0 frames=48000 latency=0
+observe init-mix-10000000-again 0x88890002
+observe init-mix-event-10000000 0x0 frames=48000 latency=0
+observe init-mix-event-10000000-again 0x88890002
+observe init-mix-20000000 0x0 frames=96000 latency=0
+observe init-mix-20000000-again 0x88890002
+observe init-mix-event-20000000 0x0 frames=96000 latency=0
+observe init-mix-event-20000000-again 0x88890002
+observe init-mix-20000001 0x0 frames=96000 latency=0
+observe init-mix-20000001-again 0x88890002
+observe init-mix-event-20000001 0x0 frames=96000 latency=0
+observe init-mix-event-20000001-again 0x88890002
+observe init-mix-30000000 0x0 frames=144000 latency=0
+observe init-mix-30000000-again 0x88890002
+observe init-mix-event-30000000 0x0 frames=144000 latency=0
+observe init-mix-event-30000000-again 0x88890002
+observe init-mix-100000000 0x0 frames=480000 latency=0
+observe init-mix-100000000-again 0x88890002
+observe init-mix-event-100000000 0x0 frames=480000 latency=0
+observe init-mix-event-100000000-again 0x88890002
+observe init-mix-periodicity 0x0 frames=1056 latency=0
+observe init-mix-periodicity-again 0x88890002
+observe init-mix-event-periodicity-equal 0x0 frames=1056 latency=0
+observe init-mix-event-periodicity-equal-again 0x88890002
+observe init-mix-negative 0x80070057 frames=0 latency=-1
+observe init-mix-loopback 0x0 frames=1056 latency=0
+observe init-mix-loopback-again 0x88890002
+observe init-mix-nopersist 0x0 frames=1056 latency=0
+observe init-mix-nopersist-again 0x88890002
+observe init-mix-badflag 0x88890021 frames=0 latency=-1
+observe init-plain-f32-48k-2-ext 0x0 frames=1056 latency=0
+observe init-plain-f32-48k-2-ext-again 0x88890002
+observe init-autoconvert-f32-48k-2-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-f32-48k-2-ext-again 0x88890002
+observe init-autoconvert-src-f32-48k-2-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-src-f32-48k-2-ext-again 0x88890002
+observe init-src-only-f32-48k-2-ext 0x80070057 frames=0 latency=-1
+observe init-plain-f32-48k-2 0x0 frames=1056 latency=0
+observe init-plain-f32-48k-2-again 0x88890002
+observe init-autoconvert-f32-48k-2 0x0 frames=1056 latency=0
+observe init-autoconvert-f32-48k-2-again 0x88890002
+observe init-autoconvert-src-f32-48k-2 0x0 frames=1056 latency=0
+observe init-autoconvert-src-f32-48k-2-again 0x88890002
+observe init-src-only-f32-48k-2 0x80070057 frames=0 latency=-1
+observe init-plain-s16-48k-2 0x0 frames=1056 latency=0
+observe init-plain-s16-48k-2-again 0x88890002
+observe init-autoconvert-s16-48k-2 0x0 frames=1056 latency=0
+observe init-autoconvert-s16-48k-2-again 0x88890002
+observe init-autoconvert-src-s16-48k-2 0x0 frames=1056 latency=0
+observe init-autoconvert-src-s16-48k-2-again 0x88890002
+observe init-src-only-s16-48k-2 0x80070057 frames=0 latency=-1
+observe init-plain-s16-48k-2-ext 0x0 frames=1056 latency=0
+observe init-plain-s16-48k-2-ext-again 0x88890002
+observe init-autoconvert-s16-48k-2-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-s16-48k-2-ext-again 0x88890002
+observe init-autoconvert-src-s16-48k-2-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-src-s16-48k-2-ext-again 0x88890002
+observe init-src-only-s16-48k-2-ext 0x80070057 frames=0 latency=-1
+observe init-plain-s16-44k-2 0x88890008 frames=0 latency=-1
+observe init-autoconvert-s16-44k-2 0x0 frames=984 latency=0
+observe init-autoconvert-s16-44k-2-again 0x88890002
+observe init-autoconvert-src-s16-44k-2 0x0 frames=1036 latency=0
+observe init-autoconvert-src-s16-44k-2-again 0x88890002
+observe init-src-only-s16-44k-2 0x80070057 frames=0 latency=-1
+observe init-plain-f32-44k-2 0x88890008 frames=0 latency=-1
+observe init-autoconvert-f32-44k-2 0x0 frames=984 latency=0
+observe init-autoconvert-f32-44k-2-again 0x88890002
+observe init-autoconvert-src-f32-44k-2 0x0 frames=1036 latency=0
+observe init-autoconvert-src-f32-44k-2-again 0x88890002
+observe init-src-only-f32-44k-2 0x80070057 frames=0 latency=-1
+observe init-plain-s16-48k-1 0x88890008 frames=0 latency=-1
+observe init-autoconvert-s16-48k-1 0x0 frames=1056 latency=0
+observe init-autoconvert-s16-48k-1-again 0x88890002
+observe init-autoconvert-src-s16-48k-1 0x0 frames=1056 latency=0
+observe init-autoconvert-src-s16-48k-1-again 0x88890002
+observe init-src-only-s16-48k-1 0x80070057 frames=0 latency=-1
+observe init-plain-f32-48k-1-ext 0x88890008 frames=0 latency=-1
+observe init-autoconvert-f32-48k-1-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-f32-48k-1-ext-again 0x88890002
+observe init-autoconvert-src-f32-48k-1-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-src-f32-48k-1-ext-again 0x88890002
+observe init-src-only-f32-48k-1-ext 0x80070057 frames=0 latency=-1
+observe init-plain-f32-48k-6-ext 0x88890008 frames=0 latency=-1
+observe init-autoconvert-f32-48k-6-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-f32-48k-6-ext-again 0x88890002
+observe init-autoconvert-src-f32-48k-6-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-src-f32-48k-6-ext-again 0x88890002
+observe init-src-only-f32-48k-6-ext 0x80070057 frames=0 latency=-1
+observe init-plain-f32-48k-8-ext 0x88890008 frames=0 latency=-1
+observe init-autoconvert-f32-48k-8-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-f32-48k-8-ext-again 0x88890002
+observe init-autoconvert-src-f32-48k-8-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-src-f32-48k-8-ext-again 0x88890002
+observe init-src-only-f32-48k-8-ext 0x80070057 frames=0 latency=-1
+observe init-plain-u8-22k-1 0x88890008 frames=0 latency=-1
+observe init-autoconvert-u8-22k-1 0x0 frames=500 latency=0
+observe init-autoconvert-u8-22k-1-again 0x88890002
+observe init-autoconvert-src-u8-22k-1 0x0 frames=552 latency=0
+observe init-autoconvert-src-u8-22k-1-again 0x88890002
+observe init-src-only-u8-22k-1 0x80070057 frames=0 latency=-1
+observe init-plain-s24-48k-2-ext 0x0 frames=1056 latency=0
+observe init-plain-s24-48k-2-ext-again 0x88890002
+observe init-autoconvert-s24-48k-2-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-s24-48k-2-ext-again 0x88890002
+observe init-autoconvert-src-s24-48k-2-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-src-s24-48k-2-ext-again 0x88890002
+observe init-src-only-s24-48k-2-ext 0x80070057 frames=0 latency=-1
+observe init-plain-s24in32-48k-2-ext 0x0 frames=1056 latency=0
+observe init-plain-s24in32-48k-2-ext-again 0x88890002
+observe init-autoconvert-s24in32-48k-2-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-s24in32-48k-2-ext-again 0x88890002
+observe init-autoconvert-src-s24in32-48k-2-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-src-s24in32-48k-2-ext-again 0x88890002
+observe init-src-only-s24in32-48k-2-ext 0x80070057 frames=0 latency=-1
+observe init-plain-s32-48k-2-ext 0x0 frames=1056 latency=0
+observe init-plain-s32-48k-2-ext-again 0x88890002
+observe init-autoconvert-s32-48k-2-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-s32-48k-2-ext-again 0x88890002
+observe init-autoconvert-src-s32-48k-2-ext 0x0 frames=1056 latency=0
+observe init-autoconvert-src-s32-48k-2-ext-again 0x88890002
+observe init-src-only-s32-48k-2-ext 0x80070057 frames=0 latency=-1
+observe init-plain-f32-96k-2-ext 0x88890008 frames=0 latency=-1
+observe init-autoconvert-f32-96k-2-ext 0x0 frames=2136 latency=0
+observe init-autoconvert-f32-96k-2-ext-again 0x88890002
+observe init-autoconvert-src-f32-96k-2-ext 0x0 frames=2238 latency=0
+observe init-autoconvert-src-f32-96k-2-ext-again 0x88890002
+observe init-src-only-f32-96k-2-ext 0x80070057 frames=0 latency=-1
+observe init-plain-f32-8k-2-ext 0x88890008 frames=0 latency=-1
+observe init-autoconvert-f32-8k-2-ext 0x0 frames=190 latency=0
+observe init-autoconvert-f32-8k-2-ext-again 0x88890002
+observe init-autoconvert-src-f32-8k-2-ext 0x0 frames=242 latency=0
+observe init-autoconvert-src-f32-8k-2-ext-again 0x88890002
+observe init-src-only-f32-8k-2-ext 0x80070057 frames=0 latency=-1
+observe init-plain-f32-48k-2-mask0 0x0 frames=1056 latency=0
+observe init-plain-f32-48k-2-mask0-again 0x88890002
+observe init-autoconvert-f32-48k-2-mask0 0x0 frames=1056 latency=0
+observe init-autoconvert-f32-48k-2-mask0-again 0x88890002
+observe init-autoconvert-src-f32-48k-2-mask0 0x0 frames=1056 latency=0
+observe init-autoconvert-src-f32-48k-2-mask0-again 0x88890002
+observe init-src-only-f32-48k-2-mask0 0x80070057 frames=0 latency=-1
+observe init-plain-f32-48k-2-maskfl 0x0 frames=1056 latency=0
+observe init-plain-f32-48k-2-maskfl-again 0x88890002
+observe init-autoconvert-f32-48k-2-maskfl 0x0 frames=1056 latency=0
+observe init-autoconvert-f32-48k-2-maskfl-again 0x88890002
+observe init-autoconvert-src-f32-48k-2-maskfl 0x0 frames=1056 latency=0
+observe init-autoconvert-src-f32-48k-2-maskfl-again 0x88890002
+observe init-src-only-f32-48k-2-maskfl 0x80070057 frames=0 latency=-1
+observe init-plain-f32-48k-2-mask7 0x0 frames=1056 latency=0
+observe init-plain-f32-48k-2-mask7-again 0x88890002
+observe init-autoconvert-f32-48k-2-mask7 0x0 frames=1056 latency=0
+observe init-autoconvert-f32-48k-2-mask7-again 0x88890002
+observe init-autoconvert-src-f32-48k-2-mask7 0x0 frames=1056 latency=0
+observe init-autoconvert-src-f32-48k-2-mask7-again 0x88890002
+observe init-src-only-f32-48k-2-mask7 0x80070057 frames=0 latency=-1
+observe init-plain-f64-48k-2 0x88890008 frames=0 latency=-1
+observe init-autoconvert-f64-48k-2 0x88890008 frames=0 latency=-1
+observe init-autoconvert-src-f64-48k-2 0x88890008 frames=0 latency=-1
+observe init-src-only-f64-48k-2 0x80070057 frames=0 latency=-1
+observe begin-render 
+observe render-init 0x0
+observe render-capacity 1056
+observe render-reset-fresh 0x0
+observe render-start-no-event 0x88890014
+observe render-seteventhandle-null 0x80070057
+observe render-seteventhandle 0x0
+observe render-seteventhandle-again 0x8000ffff
+observe render-getservice-render 0x0 set
+observe render-getservice-capture 0x88890003 null
+observe render-getservice-clock 0x0 set
+observe render-getservice-clock2 0x80004002 null
+observe render-getservice-clockadj 0x80070057 null
+observe render-getservice-simplevol 0x0 set
+observe render-getservice-streamvol 0x0 set
+observe render-getservice-chanvol 0x0 set
+observe render-getservice-session 0x0 set
+observe render-getservice-session2 0x80004002 null
+observe render-getservice-random 0x80004002 null
+observe render-getservice-null-out 0x80004003
+observe render-getservice-twice same
+observe render-getbuffer-too-large 0x88890006 null
+observe render-getbuffer-zero 0x0 null
+observe render-release-zero-after-zero 0x0
+observe render-release-without-get 0x88890007
+observe render-getbuffer-16 0x0 set
+observe render-getbuffer-twice 0x88890007 null
+observe render-release-more 0x88890009
+observe render-release-badflags 0x80070057
+observe render-release-silent-8 0x0
+observe render-padding-after-8 8
+observe render-getbuffer-null 0x80004003
+observe render-fill-silent 0x0
+observe render-padding-full 1056
+observe render-reset-stopped 0x0
+observe render-padding-after-reset 0
+observe render-start 0x0
+observe render-start-again 0x88890005
+observe render-reset-running 0x88890005
+observe render-events 102
+observe render-event-timeouts 0
+observe render-events-full 0
+observe render-event-mean-0.1ms 98
+observe render-event-maxgap-0.1ms 114
+observe render-stop 0x0
+observe render-stop-again 0x1
+observe render-padding-stopped 1056
+observe render-reset 0x0
+observe render-padding-reset 0
+observe render-client-release 0
+observe begin-clock 
+observe clock-getservice-twice same
+observe clock-freq-hr 0x0
+observe clock-freq 384000 bytes-per-second
+observe clock-characteristics-hr 0x0
+observe clock-characteristics 1
+observe clock-position-initial-hr 0x0
+observe clock-position-initial 0
+observe clock-position-initial-qpc set
+observe clock-position-null-qpc 0x0
+observe clock-position-null 0x80004003
+observe clock-qpc-relation within-call
+observe clock-qpc-before-call-0.1ms 0
+observe clock-position-unit bytes-below-taken
+observe clock-position-decreases 0
+observe clock-qpc-decreases 0
+observe clock-frozen-when-stopped yes
+observe clock-after-reset 0
+observe clock2-device-position-hr 0x0
+observe clock2-device-position 19062
+observe begin-capture 
+observe capture-mix-hr 0x0
+observe capture-mix tag=0xfffe ch=2 rate=48000 bits=32 align=8 bps=384000 cb=22 valid=32 mask=0x3 sub=float
+observe capture-period 100000 30000
+observe capture-init 0x0
+observe capture-getservice-render 0x88890003 null
+observe capture-capacity 1056
+observe capture-getservice-twice same
+observe capture-nextpacket-stopped-hr 0x0
+observe capture-nextpacket-stopped 0
+observe capture-getbuffer-empty 0x8890001 null
+observe capture-getbuffer-empty-frames-flags 0 77
+observe capture-release-partial 0x88890009
+observe capture-getbuffer-twice 0x88890007 null
+observe capture-wakes 52
+observe capture-packets 50
+observe capture-packet-min-max 480 480
+observe capture-discontinuities 1
+observe capture-discontinuity-first 1
+observe capture-silent 0
+observe capture-release-without-get 0x0
+observe begin-sessions 
+observe sess-manager2 0x0
+observe sess-simplevol-default 0x0 set
+observe sess-simplevol-get-hr 0x0
+observe sess-simplevol-get-x1000 1000
+observe sess-simplevol-set-1.5 0x80070057
+observe sess-simplevol-set-neg 0x80070057
+observe sess-simplevol-mute-hr 0x0
+observe sess-simplevol-mute 0
+observe sess-control-default 0x0 set
+observe sess-control-state-hr 0x0
+observe sess-control-state 0
+observe sess-control-qi2 0x0 set same
+observe sess-control-register-null 0x80004003
+observe sess-control-unregister-null 0x80004003
+observe streamvol-count-hr 0x0
+observe streamvol-count 2
+observe streamvol-set-out-of-range 0x80070057
+observe streamvol-set-1.1 0x80070057
+observe streamvol-set-0.5 0x0
+observe streamvol-get-x1000 500
+observe streamvol-setall-wrong-count 0x80070057
+observe client-session-state-stopped 0
+observe client-session-state-started 1
+observe epvol-activate 0x0
+observe epvol-count-hr 0x0
+observe epvol-count 16
+observe epvol-range-hr 0x0
+observe epvol-support-hr 0x0
+observe epvol-support 0x7
+observe begin-sessions2 
+observe sess2-grouping-hr 0x0
+observe sess2-grouping set
+observe sess2-grouping-two-sessions other
+observe sess2-null-getdisplayname 0x80004003
+observe sess2-null-geticonpath 0x80004003
+observe sess2-null-seticonpath 0x800706f4
+observe sess2-null-getgrouping 0x800706f4
+observe sess2-null-setgrouping 0x800706f4
+observe sess2-null-identifier 0x80004003
+observe sess2-null-instance-identifier 0x80004003
+observe sess2-null-processid 0x80004003
+observe sess2-null-getmute 0x800706f4
+observe sess2-state-no-stream 0
+observe sess2-state-one-stream 0
+observe sess2-null-chan-count 0x800706f4
+observe sess2-null-chan-get 0x800706f4
+observe sess2-null-chan-getall 0x800706f4
+observe sess2-register 0x0
+observe sess2-events-changed 2
+observe sess2-events-same-level 2
+observe sess2-events-null-context 2
+observe sess2-events-null-context-given 1
+observe sess2-events-null-context-value-null 1
+observe sess2-state-after-last-stream 0
+observe sess2-state-events-at-release 0
+observe sess2-state-event-last 0
+observe sess2-unregister 0x0
+observe begin-notify 
+observe notify-register-null 0x80004003
+observe notify-unregister-null 0x80004003
+observe notify-unregister-unknown 0x80070490
+observe notify-register 0x0
+observe notify-refs-after-register 1
+observe notify-register-twice 0x0
+observe notify-refs-after-twice 1
+observe notify-unregister-other-enumerator 0x0
+observe notify-refs-after-other 1
+observe notify-unregister 0x0
+observe notify-refs-after-unregister 1
+observe notify-unregister-again 0x80070490
+observe notify-refs-after-again 1
+observe notify-register-b 0x0
+observe notify-refs-b 1
+observe notify-enum-release 3
+observe notify-refs-b-after-enum-release 1
+observe begin-activate-async 
+observe async-render-default-early-get 0x8000000e result-untouched null after-completion
+observe async-render-default-call 0x0 set
+observe async-render-default-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-render-default-op-qi-agile 0x80004002 null
+observe async-render-default-op-qi-marshal 0x0 set other
+observe async-render-default-completions 1
+observe async-render-default-handler-refs-after 1
+observe async-render-default-lower-call 0x0 set
+observe async-render-default-lower-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-render-default-lower-completions 1
+observe async-render-default-lower-handler-refs-after 1
+observe async-render-default-nobraces-call 0x0 set
+observe async-render-default-nobraces-completed yes other-thread get=0x0 result=0x80070002 no-interface apt=0x1
+observe async-render-default-nobraces-completions 1
+observe async-render-default-nobraces-handler-refs-after 1
+observe async-render-default-client3-call 0x0 set
+observe async-render-default-client3-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-render-default-client3-completions 1
+observe async-render-default-client3-handler-refs-after 1
+observe async-render-default-sessmgr-call 0x0 set
+observe async-render-default-sessmgr-completed yes other-thread get=0x0 result=0x80070057 no-interface apt=0x1
+observe async-render-default-sessmgr-completions 1
+observe async-render-default-sessmgr-handler-refs-after 1
+observe async-render-default-epvol-call 0x0 set
+observe async-render-default-epvol-completed yes other-thread get=0x0 result=0x80070057 no-interface apt=0x1
+observe async-render-default-epvol-completions 1
+observe async-render-default-epvol-handler-refs-after 1
+observe async-render-default-not-agile-call 0x8000000e null
+observe async-render-default-not-agile-completed no
+observe async-render-default-not-agile-completions 0
+observe async-render-default-not-agile-handler-refs-after 1
+observe async-capture-default-call 0x0 set
+observe async-capture-default-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-capture-default-completions 1
+observe async-capture-default-handler-refs-after 1
+observe async-bogus-call 0x0 set
+observe async-bogus-completed yes other-thread get=0x0 result=0x80070002 no-interface apt=0x1
+observe async-bogus-completions 1
+observe async-bogus-handler-refs-after 1
+observe async-process-loopback-noparams-call 0x0 set
+observe async-process-loopback-noparams-completed yes other-thread get=0x0 result=0x80070057 no-interface apt=0x1
+observe async-process-loopback-noparams-completions 1
+observe async-process-loopback-noparams-handler-refs-after 1
+observe async-process-loopback-call 0x0 set
+observe async-process-loopback-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-process-loopback-completions 1
+observe async-process-loopback-handler-refs-after 1
+observe async-params-loopback-call 0x0 set
+observe async-params-loopback-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-params-loopback-completions 1
+observe async-params-loopback-handler-refs-after 1
+observe async-params-default-call 0x0 set
+observe async-params-default-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-params-default-completions 1
+observe async-params-default-handler-refs-after 1
+observe async-params-badsize-call 0x0 set
+observe async-params-badsize-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-params-badsize-completions 1
+observe async-params-badsize-handler-refs-after 1
+observe async-params-empty-call 0x0 set
+observe async-params-empty-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-params-empty-completions 1
+observe async-params-empty-handler-refs-after 1
+observe async-render-swd-path-call 0x0 set
+observe async-render-swd-path-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-render-swd-path-completions 1
+observe async-render-swd-path-handler-refs-after 1
+observe async-render-swd-upper-call 0x0 set
+observe async-render-swd-upper-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-render-swd-upper-completions 1
+observe async-render-swd-upper-handler-refs-after 1
+observe async-render-swd-wrong-class-call 0x0 set
+observe async-render-swd-wrong-class-completed yes other-thread get=0x0 result=0x80070002 no-interface apt=0x1
+observe async-render-swd-wrong-class-completions 1
+observe async-render-swd-wrong-class-handler-refs-after 1
+observe async-render-endpoint-id-call 0x0 set
+observe async-render-endpoint-id-completed yes other-thread get=0x0 result=0x80070002 no-interface apt=0x1
+observe async-render-endpoint-id-completions 1
+observe async-render-endpoint-id-handler-refs-after 1
+observe async-capture-swd-path-call 0x0 set
+observe async-capture-swd-path-completed yes other-thread get=0x0 result=0x0 interface apt=0x1
+observe async-capture-swd-path-completions 1
+observe async-capture-swd-path-handler-refs-after 1
+observe async-null-handler 0x80070057 untouched
+observe async-null-path 0x80070057 untouched
+observe async-null-operation 0x80004003
+observe async-null-iid fault 0xc0000005
+observe async-null-completions 0
+observe async-null-handler-refs-after 2
+observe async-getresult-null-result fault 0xc0000005
+observe async-getresult-null-interface fault 0xc0000005
+observe async-getresult-null-interface-result untouched
+observe begin-loopback-state 
+observe clean-init 0x0
+observe clean-latency 0x0
+observe clean-simplevol 0x0
+observe clean-clockadj 0x80070057
+observe clean-reset-fresh 0x0
+observe clean-reset-twice 0x0
+observe loopback-init 0x0
+observe loopback-then-init 0x0
+observe loopback-then-latency 0x0
+observe loopback-then-simplevol 0x0
+observe loopback-then-clockadj 0x80070057
+observe loopback-then-reset-fresh 0x0
+observe loopback-then-reset-twice 0x0
+observe loopback-then-other-device-init 0x0
+observe loopback-then-other-device-latency 0x0
+observe loopback-then-other-device-simplevol 0x0
+observe loopback-then-other-device-clockadj 0x80070057
+observe loopback-then-other-device-reset-fresh 0x0
+observe loopback-then-other-device-reset-twice 0x0
+observe done
