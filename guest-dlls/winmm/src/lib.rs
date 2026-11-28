@@ -1,8 +1,8 @@
-//! Our winmm.dll (M9 Task 33, D499 to D510): the time functions,
-//! `mmsystemGetVersion`, D499's 19 midiOut and midiStream functions and
-//! the 23 waveOut functions: MIDI answering as Windows does without a
-//! device (D510), waveOut over our mmdevapi.dll (D500, D513, D514).
-//! PlaySound comes in a later slice (D499, D504).
+//! Our winmm.dll (M9 Task 33, D499 to D518): the time functions,
+//! `mmsystemGetVersion`, D499's 19 midiOut and midiStream functions, the
+//! 23 waveOut functions and the five PlaySound functions: MIDI answering as
+//! Windows does without a device (D510), waveOut over our mmdevapi.dll
+//! (D500, D513, D514), PlaySound and sndPlaySound over that waveOut (D518).
 //!
 //! - [`time`]: `timeGetTime`, `timeGetSystemTime`, `timeGetDevCaps`, the
 //!   period requests and `mmsystemGetVersion` (D502 items 2 to 4, D505
@@ -12,6 +12,7 @@
 //! - [`midi`]: midiOut and midiStream with no MIDI device (D510 item 2);
 //! - [`wave`]: waveOut: the devices, the streams, the headers' queue and
 //!   the callbacks (D513, D514);
+//! - [`sound`]: PlaySound and sndPlaySound, one sound at a time (D518);
 //! - [`worker`]: the worker thread that makes every COM call (D513 item 2);
 //! - [`com`]: the COM client of mmdevapi (D500, D513);
 //! - [`mme`]: what those two share: texts, headers, the window test;
@@ -35,6 +36,7 @@ mod imports;
 pub mod midi;
 pub mod mme;
 pub mod ptr;
+pub mod sound;
 pub mod time;
 pub mod timer;
 pub mod wave;
@@ -47,7 +49,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
     if reason != DLL_PROCESS_ATTACH {
         return 1;
     }
-    u32::from(time::init() && timer::init() && wave::init())
+    u32::from(time::init() && timer::init() && wave::init() && sound::init())
 }
 
 guest_common::dll_entry!(dll_main);
@@ -129,6 +131,9 @@ export! {
     waveOutSetVolume,
     waveOutGetID,
     waveOutMessage,
+    PlaySoundW,
+    sndPlaySoundA,
+    sndPlaySoundW,
 }
 
 /// `DWORD timeGetTime(void)`.
@@ -407,4 +412,43 @@ pub extern "system" fn waveOutGetID(h: u64, id: u64) -> u32 {
 /// DWORD_PTR dw2)`.
 pub extern "system" fn waveOutMessage(h: u64, msg: u32, dw1: u64, dw2: u64) -> u32 {
     wave::message(h, msg, dw1, dw2)
+}
+
+// ------------------------------------------------------------ PlaySound (D518)
+
+// The bare `PlaySound` is `PlaySoundA`: two labels at one address, so
+// that GetProcAddress gives the same function (D518 item 1, to check);
+// guest-build's `-export:` directives export both at their ordinals.
+#[cfg(windows)]
+core::arch::global_asm!(
+    ".text",
+    ".globl PlaySound",
+    ".def PlaySound; .scl 2; .type 32; .endef",
+    ".globl PlaySoundA",
+    ".def PlaySoundA; .scl 2; .type 32; .endef",
+    "PlaySound:",
+    "PlaySoundA:",
+    "jmp {f}",
+    f = sym PlaySoundA,
+);
+
+/// `BOOL PlaySoundA(LPCSTR pszSound, HMODULE hmod, DWORD fdwSound)`.
+pub extern "system" fn PlaySoundA(name: u64, module: u64, flags: u32) -> u32 {
+    sound::play_sound(name, module, flags, true)
+}
+
+/// `BOOL PlaySoundW(LPCWSTR pszSound, HMODULE hmod, DWORD fdwSound)`.
+pub extern "system" fn PlaySoundW(name: u64, module: u64, flags: u32) -> u32 {
+    sound::play_sound(name, module, flags, false)
+}
+
+/// `BOOL sndPlaySoundA(LPCSTR lpszSound, UINT fuSound)`: PlaySound with
+/// `hmod` NULL and the flags as they are (D518 item 7).
+pub extern "system" fn sndPlaySoundA(name: u64, flags: u32) -> u32 {
+    sound::play_sound(name, 0, flags, true)
+}
+
+/// `BOOL sndPlaySoundW(LPCWSTR lpszSound, UINT fuSound)`.
+pub extern "system" fn sndPlaySoundW(name: u64, flags: u32) -> u32 {
+    sound::play_sound(name, 0, flags, false)
 }

@@ -65,7 +65,9 @@ pub fn log(parts: &[&[u8]]) {
 /// Lines already written: 1 a full timer table, 2 too many period values,
 /// 4 the timer thread's failure; waveOut's (D513): 8 the worker's failure,
 /// 16 no COM, 32 ACM, 64 a format beyond the audio service, 128 too many
-/// streams, 256 the playback rate, 512 too many endpoints.
+/// streams, 256 the playback rate, 512 too many endpoints; PlaySound's
+/// (D518): 1024 ACM, 2048 a format beyond the audio service, 4096
+/// `SND_SYSTEM`, 8192 its thread's failure.
 static NOTED: AtomicU32 = AtomicU32::new(0);
 
 /// Log `parts` once per process under `bit`.

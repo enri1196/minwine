@@ -257,7 +257,10 @@ periods as Windows does. Its waveOut functions play through the same
 mmdevapi (D513, D514): the render endpoints are its devices, WAVE_MAPPER
 follows the default device, and the formats, header rules, the five
 callback modes, loops, pause, reset, position and volume answer as a
-native run with an audio device showed. Its midiOut and midiStream
+native run with an audio device showed. PlaySound and sndPlaySound play
+PCM WAVE data from memory, files, resources and registry aliases through
+that waveOut, one sound at a time (D518); minwine has no sound scheme, so
+system sounds stay silent. Its midiOut and midiStream
 functions answer as Windows does without a MIDI device (D510), so games
 that try music go on without it; its other functions still fail closed.
 `cargo xtask m9-check --profile audio-loopback` checks it in a PipeWire

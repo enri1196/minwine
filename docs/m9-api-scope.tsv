@@ -19672,9 +19672,9 @@ winmm.dll	MigrateAllDrivers	later	later	missing	POST	post-M9	tier-default-post-m
 winmm.dll	MigrateSoundEvents	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 winmm.dll	NotifyCallbackData	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 winmm.dll	OpenDriver	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-winmm.dll	PlaySound	later	later	missing	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
-winmm.dll	PlaySoundA	later	later	missing	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
-winmm.dll	PlaySoundW	later	later	missing	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
+winmm.dll	PlaySound	later	later	partial	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
+winmm.dll	PlaySoundA	later	later	partial	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
+winmm.dll	PlaySoundW	later	later	partial	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
 winmm.dll	SendDriverMessage	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 winmm.dll	WOW32DriverCallback	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 winmm.dll	WOW32ResolveMultiMediaHandle	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -19819,8 +19819,8 @@ winmm.dll	mmioWrite	later	later	missing	POST	post-M9	tier-default-post-m9	post-t
 winmm.dll	mmsystemGetVersion	later	later	tested	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
 winmm.dll	mod32Message	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 winmm.dll	mxd32Message	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-winmm.dll	sndPlaySoundA	later	later	missing	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
-winmm.dll	sndPlaySoundW	later	later	missing	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
+winmm.dll	sndPlaySoundA	later	later	partial	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
+winmm.dll	sndPlaySoundW	later	later	partial	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
 winmm.dll	tid32Message	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 winmm.dll	timeBeginPeriod	later	later	partial	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers
 winmm.dll	timeEndPeriod	later	later	partial	T33	M9-bounded	winmm-waveout-timers	winmm-wave-timers

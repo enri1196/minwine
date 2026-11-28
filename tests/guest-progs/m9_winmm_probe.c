@@ -30,6 +30,9 @@
 // which is what a runner without an audio device shows. The probe plays
 // silence only, except PlaySound of a system alias and of a missing alias
 // without SND_NODEFAULT, which play the system's sounds (D503 item 1).
+// The playsound family's lines after `ps-final-stop` are new for run r5
+// (D518): they play silence, and write and delete HKCU\AppEvents\Schemes
+// keys of their own (D518 amends D503 item 1).
 // time-event is last: a kill from inside a callback might not return.
 //
 // Runs (D503): with m9_wasapi_probe in m9-inherit-windows, r1 with
@@ -127,6 +130,9 @@ typedef UINT(WINAPI *version_fn)(void);
 #define RegOpenKeyExW(...) AF(RegOpenKeyExW)(__VA_ARGS__)
 #define RegQueryValueExW(...) AF(RegQueryValueExW)(__VA_ARGS__)
 #define RegCloseKey(...) AF(RegCloseKey)(__VA_ARGS__)
+#define RegCreateKeyExW(...) AF(RegCreateKeyExW)(__VA_ARGS__)
+#define RegSetValueExW(...) AF(RegSetValueExW)(__VA_ARGS__)
+#define RegDeleteTreeW(...) AF(RegDeleteTreeW)(__VA_ARGS__)
 
 #define N(a) (sizeof(a) / sizeof((a)[0]))
 #define M(p, f, ...) ((p)->lpVtbl->f((p), ##__VA_ARGS__))
@@ -2171,6 +2177,239 @@ static void reg_len(const char *b, const WCHAR *path) {
         out("\n");                                                                                                     \
     } while (0)
 
+// The lines added for native run r5 (D518): each settles one of D518's
+// "to check" points. They play silence only, and write and delete
+// temporary HKCU\AppEvents\Schemes keys of their own (D518 amends D503
+// item 1).
+
+static unsigned char long_[44 + 88200]; // 2 s of 22050 Hz mono 16-bit silence
+static unsigned char img_[1024];
+static unsigned char chunks_[1024];
+static unsigned nc_;
+static long long th_r_, th_ms10_;
+
+static void chunk(const char *t, const void *body, unsigned n) {
+    for (int i = 0; i < 4; i++)
+        chunks_[nc_ + i] = (unsigned char)t[i];
+    put32(chunks_ + nc_ + 4, n);
+    for (unsigned i = 0; i < n; i++)
+        chunks_[nc_ + 8 + i] = body ? ((const unsigned char *)body)[i] : 0;
+    nc_ += 8 + n + (n & 1);
+}
+
+static void fmt_chunk(unsigned tag, unsigned ch, unsigned rate, unsigned bits, unsigned size) {
+    unsigned char f[40];
+    fill(f, sizeof f, 0);
+    unsigned align = ch * (bits / 8);
+    put16(f, tag);
+    put16(f + 2, ch);
+    put32(f + 4, rate);
+    put32(f + 8, rate * align);
+    put16(f + 12, align);
+    put16(f + 14, bits);
+    chunk("fmt ", f, size);
+}
+
+/// PlaySound of the image made of chunks_, from memory, synchronously.
+static BOOL ps_img(void) {
+    img_[0] = 'R', img_[1] = 'I', img_[2] = 'F', img_[3] = 'F';
+    put32(img_ + 4, 4 + nc_);
+    img_[8] = 'W', img_[9] = 'A', img_[10] = 'V', img_[11] = 'E';
+    for (unsigned i = 0; i < nc_; i++)
+        img_[12 + i] = chunks_[i];
+    return PlaySoundW((LPCWSTR)img_, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT);
+}
+
+static DWORD WINAPI ps_loop_sync(LPVOID p) {
+    (void)p;
+    long long t0 = now_us();
+    th_r_ = PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_LOOP | SND_NODEFAULT);
+    th_ms10_ = now_us() - t0;
+    return 0;
+}
+
+static DWORD WINAPI ps_sync_long(LPVOID p) {
+    (void)p;
+    long long t0 = now_us();
+    th_r_ = PlaySoundW((LPCWSTR)long_, 0, SND_MEMORY | SND_SYNC | SND_NODEFAULT);
+    th_ms10_ = now_us() - t0;
+    return 0;
+}
+
+/// Run `f` on a helper thread; stop the sound if it has not returned in
+/// 1.5 s. Prints whether it returned by itself, its result and duration.
+static void ps_thread(const char *b, LPTHREAD_START_ROUTINE f, int stop_after_ms) {
+    th_r_ = -1;
+    th_ms10_ = 0;
+    HANDLE t = CreateThread(0, 0, f, 0, 0, 0);
+    int by_itself = 1;
+    if (stop_after_ms) {
+        Sleep(stop_after_ms);
+        PlaySoundW(0, 0, 0);
+        by_itself = 0;
+    } else if (WaitForSingleObject(t, 1500) != WAIT_OBJECT_0) {
+        by_itself = 0;
+        PlaySoundW(0, 0, 0);
+    }
+    WaitForSingleObject(t, 10000);
+    CloseHandle(t);
+    head("ps", b);
+    out(by_itself ? "by-itself " : "stopped ");
+    dec(th_r_);
+    out(" ");
+    put_ms10(th_ms10_);
+    out("\n");
+}
+
+static int set_alias(const WCHAR *key, DWORD type, const WCHAR *value) {
+    HKEY k = 0;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, key, 0, 0, 0, KEY_ALL_ACCESS, 0, &k, 0))
+        return 0;
+    DWORD n = 0;
+    while (value[n])
+        n++;
+    LONG r = RegSetValueExW(k, 0, 0, type, (const BYTE *)value, 2 * (n + 1));
+    RegCloseKey(k);
+    return r == 0;
+}
+
+static void playsound_r5(void) {
+    head("ps", "export-bare-is-a");
+    out(resolve(wm_, "PlaySound") == resolve(wm_, "PlaySoundA") ? "yes\n" : "no\n");
+    PS("purge-name-nodefault", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_PURGE | SND_NODEFAULT));
+    PS("alias-missing-async-nodefault", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_ASYNC | SND_NODEFAULT));
+    Sleep(100);
+    PS("file-missing-async-nodefault",
+       PlaySoundW(L"minwine-no-such-file.wav", 0, SND_FILENAME | SND_ASYNC | SND_NODEFAULT));
+    Sleep(100);
+    static unsigned char junk[64];
+    fill(junk, sizeof junk, 'J');
+    PS("mem-junk-async", PlaySoundW((LPCWSTR)junk, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT));
+    Sleep(100);
+    PS("unknown-id-nodefault", PlaySoundW((LPCWSTR)(ULONG_PTR)0x1234, 0, SND_ALIAS_ID | SND_SYNC | SND_NODEFAULT));
+    static WCHAR longname[301];
+    for (int i = 0; i < 300; i++)
+        longname[i] = L'a';
+    PS("long-name-nodefault", PlaySoundW(longname, 0, SND_SYNC | SND_NODEFAULT));
+    // Flags with the probe's 100 ms of silence.
+    PS("nowait", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_SYNC | SND_NOWAIT | SND_NODEFAULT));
+    PS("sentry", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_SYNC | SND_SENTRY | SND_NODEFAULT));
+    PS("system", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_SYNC | SND_SYSTEM | SND_NODEFAULT));
+    PS("ring", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_SYNC | SND_RING | SND_NODEFAULT));
+    PS("purge-mem", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_SYNC | SND_PURGE | SND_NODEFAULT));
+    // The RIFF parser's cases (D518 item 6), all silence.
+    nc_ = 0;
+    fmt_chunk(WAVE_FORMAT_PCM, 2, 44100, 16, 16);
+    chunk("data", 0, 400);
+    put32(chunks_ + 28, 401);
+    PS("mem-data-past-riff", ps_img());
+    nc_ = 0;
+    chunk("LIST", "INFOISFT\x05\0\0\0abcd\0\0", 18);
+    chunk("data", 0, 400);
+    chunk("junk", "abc", 3);
+    fmt_chunk(WAVE_FORMAT_PCM, 2, 44100, 16, 16);
+    PS("mem-list-order", ps_img());
+    nc_ = 0;
+    chunk("data", 0, 400);
+    PS("mem-no-fmt", ps_img());
+    nc_ = 0;
+    fmt_chunk(WAVE_FORMAT_PCM, 2, 44100, 16, 16);
+    PS("mem-no-data", ps_img());
+    nc_ = 0;
+    fmt_chunk(WAVE_FORMAT_PCM, 2, 44100, 16, 14);
+    chunk("data", 0, 400);
+    PS("mem-short-fmt", ps_img());
+    nc_ = 0;
+    fmt_chunk(WAVE_FORMAT_PCM, 1, 8000, 12, 16);
+    chunk("data", 0, 400);
+    PS("mem-bits-12", ps_img());
+    nc_ = 0;
+    fmt_chunk(WAVE_FORMAT_PCM, 2, 44100, 16, 16);
+    chunk("data", 0, 0);
+    PS("mem-empty-data", ps_img());
+    nc_ = 0;
+    fmt_chunk(WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 32, 16);
+    chunk("data", 0, 800);
+    PS("mem-float", ps_img());
+    nc_ = 0;
+    fmt_chunk(WAVE_FORMAT_PCM, 1, 999, 16, 16);
+    chunk("data", 0, 200);
+    PS("mem-rate-999", ps_img());
+    nc_ = 0;
+    {
+        unsigned char f[20];
+        fill(f, sizeof f, 0);
+        put16(f, WAVE_FORMAT_ADPCM);
+        put16(f + 2, 1);
+        put32(f + 4, 22050);
+        put32(f + 8, 11155);
+        put16(f + 12, 256);
+        put16(f + 14, 4);
+        put16(f + 16, 2);
+        put16(f + 18, 500);
+        chunk("fmt ", f, 20);
+        chunk("data", 0, 256);
+    }
+    PS("mem-adpcm", ps_img());
+    // One sound at a time.
+    long_[0] = 'R', long_[1] = 'I', long_[2] = 'F', long_[3] = 'F';
+    for (int i = 4; i < 44; i++)
+        long_[i] = wav_[i];
+    put32(long_ + 4, 36 + 88200);
+    put32(long_ + 40, 88200);
+    PS("missing-stops-async-long", PlaySoundW((LPCWSTR)long_, 0, SND_MEMORY | SND_ASYNC | SND_NODEFAULT));
+    Sleep(100);
+    PS("missing-stops-async-missing", PlaySoundW(L"MinwineNoSuchAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+    PS("missing-stops-async-nostop", PlaySoundW((LPCWSTR)wav_, 0, SND_MEMORY | SND_ASYNC | SND_NOSTOP | SND_NODEFAULT));
+    PS("missing-stops-async-stop", PlaySoundW(0, 0, 0));
+    ps_thread("loop-sync", ps_loop_sync, 0);
+    ps_thread("sync-stopped", ps_sync_long, 300);
+    // Files: no extension added, SND_ALIAS with an existing file, a file
+    // cut inside its data.
+    HANDLE f = CreateFileW(L"m9winmm.wav", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+    if (f != INVALID_HANDLE_VALUE) {
+        DWORD wr = 0;
+        WriteFile(f, wav_, sizeof wav_, &wr, 0);
+        CloseHandle(f);
+        PS("file-noext", PlaySoundW(L"m9winmm", 0, SND_FILENAME | SND_SYNC | SND_NODEFAULT));
+        PS("alias-and-file-existing", PlaySoundW(L"m9winmm.wav", 0, SND_ALIAS | SND_FILENAME | SND_SYNC | SND_NODEFAULT));
+        // Registry aliases of the probe's own, naming that file.
+        WCHAR full[MAX_PATH];
+        DWORD n = GetFullPathNameW(L"m9winmm.wav", MAX_PATH, full, 0);
+        if (advapi_ && n > 0 && n < MAX_PATH) {
+            const WCHAR *k1 = L"AppEvents\\Schemes\\Apps\\.Default\\MinwineProbeAlias\\.Current";
+            const WCHAR *k2 = L"AppEvents\\Schemes\\Apps\\m9_winmm_probe\\MinwineProbeAppAlias\\.Current";
+            const WCHAR *k3 = L"AppEvents\\Schemes\\Apps\\.Default\\MinwineProbeExpand\\.Current";
+            head("ps", "own-alias-written");
+            out(set_alias(k1, REG_SZ, full) ? "yes\n" : "no\n");
+            PS("own-alias", PlaySoundW(L"MinwineProbeAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+            PS("own-alias-noflag", PlaySoundW(L"MinwineProbeAlias", 0, SND_SYNC | SND_NODEFAULT));
+            head("ps", "app-alias-written");
+            out(set_alias(k2, REG_SZ, full) ? "yes\n" : "no\n");
+            PS("app-alias", PlaySoundW(L"MinwineProbeAppAlias", 0, SND_ALIAS | SND_APPLICATION | SND_SYNC | SND_NODEFAULT));
+            PS("app-alias-without-flag", PlaySoundW(L"MinwineProbeAppAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+            WCHAR dir[MAX_PATH];
+            GetCurrentDirectoryW(MAX_PATH, dir);
+            SetEnvironmentVariableW(L"MINWINE_PS_DIR", dir);
+            head("ps", "expand-alias-written");
+            out(set_alias(k3, REG_EXPAND_SZ, L"%MINWINE_PS_DIR%\\m9winmm.wav") ? "yes\n" : "no\n");
+            PS("expand-alias", PlaySoundW(L"MinwineProbeExpand", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+            RegDeleteTreeW(HKEY_CURRENT_USER, L"AppEvents\\Schemes\\Apps\\.Default\\MinwineProbeAlias");
+            RegDeleteTreeW(HKEY_CURRENT_USER, L"AppEvents\\Schemes\\Apps\\.Default\\MinwineProbeExpand");
+            RegDeleteTreeW(HKEY_CURRENT_USER, L"AppEvents\\Schemes\\Apps\\m9_winmm_probe");
+            PS("own-alias-deleted", PlaySoundW(L"MinwineProbeAlias", 0, SND_ALIAS | SND_SYNC | SND_NODEFAULT));
+        }
+        f = CreateFileW(L"m9winmm.wav", GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+        if (f != INVALID_HANDLE_VALUE) {
+            WriteFile(f, wav_, 44 + 100, &wr, 0);
+            CloseHandle(f);
+            PS("file-cut", PlaySoundW(L"m9winmm.wav", 0, SND_FILENAME | SND_SYNC | SND_NODEFAULT));
+        }
+        DeleteFileW(L"m9winmm.wav");
+    }
+    PS("final-stop-r5", PlaySoundW(0, 0, 0));
+}
+
 static void family_playsound(void) {
     advapi_ = LoadLibraryW(L"advapi32.dll");
     reg_len("schemes", L"AppEvents\\Schemes");
@@ -2218,6 +2457,7 @@ static void family_playsound(void) {
     PS("snd-mem-a", sndPlaySoundA((LPCSTR)wav_, SND_MEMORY | SND_NODEFAULT));
     PS("snd-bad-flag", sndPlaySoundW(L"MinwineNoSuchAlias", SND_NODEFAULT | SND_ALIAS_ID));
     PS("final-stop", PlaySoundW(0, 0, 0));
+    playsound_r5();
 }
 
 // ------------------------------------------------------------ time-event

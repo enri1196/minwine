@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-506 entries: 495 active, 11 superseded.
+507 entries: 496 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -512,11 +512,11 @@ is in `claude.md`, section "Decisions".
 | D496 | M9 Task 32: the m9_wasapi_activate fixture, the native mode of the WASAPI fixtures and their native run | active | M9 | D503, D507, D512, D516, D517 | — | [D496-m9-task-32-the-m9-wasapi-activate-fixture-the-native-mode-of-the-wasapi-fixtures-and-their-native-run.md](D496-m9-task-32-the-m9-wasapi-activate-fixture-the-native-mode-of-the-wasapi-fixtures-and-their-native-run.md) |
 | D497 | M9 Task 32: fixed streams stay on their PipeWire node, a patch to the pinned SDL (amends D225, D495) | active | M9 | — | — | [D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md](D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md) |
 | D498 | Guest import libraries give no thunk for the symbols every guest DLL defines itself | active | M9 | — | — | [D498-guest-import-libraries-give-no-thunk-for-the-symbols-every-guest-dll-defines-itself.md](D498-guest-import-libraries-give-no-thunk-for-the-symbols-every-guest-dll-defines-itself.md) |
-| D499 | M9 Task 33: scope, the waveOut and time subset, MIDI without a device, and PlaySound | active | M9 | D510 | — | [D499-m9-task-33-scope-the-waveout-and-time-subset-midi-without-a-device-and-playsound.md](D499-m9-task-33-scope-the-waveout-and-time-subset-midi-without-a-device-and-playsound.md) |
+| D499 | M9 Task 33: scope, the waveOut and time subset, MIDI without a device, and PlaySound | active | M9 | D510, D518 | — | [D499-m9-task-33-scope-the-waveout-and-time-subset-midi-without-a-device-and-playsound.md](D499-m9-task-33-scope-the-waveout-and-time-subset-midi-without-a-device-and-playsound.md) |
 | D500 | M9 Task 33: waveOut is a client of mmdevapi and WASAPI; Task 32 is a hard dependency | active | M9 | D504, D513, D514 | — | [D500-m9-task-33-waveout-is-a-client-of-mmdevapi-and-wasapi-task-32-is-a-hard-dependency.md](D500-m9-task-33-waveout-is-a-client-of-mmdevapi-and-wasapi-task-32-is-a-hard-dependency.md) |
 | D501 | M9 Task 33: the formats waveOutOpen accepts | active | M9 | D513 | — | [D501-m9-task-33-the-formats-waveoutopen-accepts.md](D501-m9-task-33-the-formats-waveoutopen-accepts.md) |
 | D502 | M9 Task 33: winmm timers, the period requests and timeGetTime (amends D254) | active | M9 | D505, D509 | — | [D502-m9-task-33-winmm-timers-the-period-requests-and-timegettime-amends-d254.md](D502-m9-task-33-winmm-timers-the-period-requests-and-timegettime-amends-d254.md) |
-| D503 | M9 Task 33: the winmm probe shares Task 32's native runs and physical session (amends D477, D496) | active | M9 | D504, D506, D510 | — | [D503-m9-task-33-the-winmm-probe-shares-task-32s-native-runs-and-physical-session-amends-d477-d496.md](D503-m9-task-33-the-winmm-probe-shares-task-32s-native-runs-and-physical-session-amends-d477-d496.md) |
+| D503 | M9 Task 33: the winmm probe shares Task 32's native runs and physical session (amends D477, D496) | active | M9 | D504, D506, D510, D518 | — | [D503-m9-task-33-the-winmm-probe-shares-task-32s-native-runs-and-physical-session-amends-d477-d496.md](D503-m9-task-33-the-winmm-probe-shares-task-32s-native-runs-and-physical-session-amends-d477-d496.md) |
 | D504 | M9 Task 33: the waveOut and PlaySound slices start before Task 32 is done (amends D500, D503) | active | M9 | — | — | [D504-m9-task-33-the-waveout-and-playsound-slices-start-before-task-32-is-done-amends-d500-d503.md](D504-m9-task-33-the-waveout-and-playsound-slices-start-before-task-32-is-done-amends-d500-d503.md) |
 | D505 | M9 Task 33: winmm.dll, its layout, the timer thread and the time functions' answers (amends D502) | active | M9 | D509, D510 | — | [D505-m9-task-33-winmm-dll-its-layout-the-timer-thread-and-the-time-functions-answers-amends-d502.md](D505-m9-task-33-winmm-dll-its-layout-the-timer-thread-and-the-time-functions-answers-amends-d502.md) |
 | D506 | M9 Task 33: the m9_winmm timer fixture and its native mode (amends D503) | active | M9 | D509 | — | [D506-m9-task-33-the-m9-winmm-timer-fixture-and-its-native-mode-amends-d503.md](D506-m9-task-33-the-m9-winmm-timer-fixture-and-its-native-mode-amends-d503.md) |
@@ -531,5 +531,6 @@ is in `claude.md`, section "Decisions".
 | D515 | M9 Task 33: the m9_waveout fixture, its tones and its native mode | active | M9 | — | — | [D515-m9-task-33-the-m9-waveout-fixture-its-tones-and-its-native-mode.md](D515-m9-task-33-the-m9-waveout-fixture-its-tones-and-its-native-mode.md) |
 | D516 | M9 Task 32: what native run r4 settled for the device half (amends D479, D480, D493, D496, D507, D512) | active | M9 | — | — | [D516-m9-task-32-what-native-run-r4-settled-for-the-device-half-amends-d479-d480-d493-d496-d507-d512.md](D516-m9-task-32-what-native-run-r4-settled-for-the-device-half-amends-d479-d480-d493-d496-d507-d512.md) |
 | D517 | M9 Task 32: what native run r4 settled for the audio client, its services and sessions (amends D483 to D489, D492, D496) | active | M9 | — | — | [D517-m9-task-32-what-native-run-r4-settled-for-the-audio-client-its-services-and-sessions-amends-d483-d489-d492-d496.md](D517-m9-task-32-what-native-run-r4-settled-for-the-audio-client-its-services-and-sessions-amends-d483-d489-d492-d496.md) |
+| D518 | M9 Task 33: PlaySound and sndPlaySound over waveOut (amends D499, D503) | active | M9 | — | — | [D518-m9-task-33-playsound-and-sndplaysound-over-waveout-amends-d499-d503.md](D518-m9-task-33-playsound-and-sndplaysound-over-waveout-amends-d499-d503.md) |
 
 <!-- index:end -->

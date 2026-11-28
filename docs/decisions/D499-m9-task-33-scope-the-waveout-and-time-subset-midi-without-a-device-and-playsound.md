@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D510
+- **Amended by:** D510, D518
 - **Superseded by:** —
 
 **Decision.** Task 33 provides every `waveOut*` export, all five callback

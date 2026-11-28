@@ -1,12 +1,16 @@
-; Exports of our winmm.dll (M9 Task 33, D499, D502, D505, D509, D510): the
-; time functions, mmsystemGetVersion, D499's 19 midiOut and midiStream
-; functions and the 23 waveOut functions, at Windows' ordinals (native run
-; r1 `exports-winmm`: base 2, 181 slots, 180 names in alphabetical order;
-; D510 item 5), so minwine's table starts at 69. Every other winmm name is
+; Exports of our winmm.dll (M9 Task 33, D499, D502, D505, D509, D510,
+; D518): the time functions, mmsystemGetVersion, D499's 19 midiOut and
+; midiStream functions, the 23 waveOut functions and the five PlaySound
+; functions, at Windows' ordinals (native run r1 `exports-winmm`: base 2,
+; 181 slots, 180 names in alphabetical order; D510 item 5), so minwine's
+; table starts at 10. Every other winmm name is
 ; absent: a static import of it binds to the loader's fail-closed thunk and
 ; GetProcAddress returns NULL (D505 item 1). DllMain is not exported (D11).
 LIBRARY winmm.dll
 EXPORTS
+PlaySound @10
+PlaySoundA @11
+PlaySoundW @12
 midiOutClose @69
 midiOutGetDevCapsA @70
 midiOutGetDevCapsW @71
@@ -27,6 +31,8 @@ midiStreamProperty @90
 midiStreamRestart @91
 midiStreamStop @92
 mmsystemGetVersion @134
+sndPlaySoundA @135
+sndPlaySoundW @136
 timeBeginPeriod @137
 timeEndPeriod @138
 timeGetDevCaps @139

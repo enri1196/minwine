@@ -3762,27 +3762,35 @@ answers `AUDCLNT_E_DEVICE_INVALIDATED`. Session channel levels that cannot
 be mapped onto a stream of another channel count log `restriction
 wasapi-session-channel-volume absent: ...` once.
 
-## M9 winmm.dll (D499 to D515)
+## M9 winmm.dll (D499 to D518)
 
 M9 Task 33 adds the guest DLL **`winmm.dll`** (`0x3FF8_1A00_0000`). Slice 2
 gives it the time functions and `mmsystemGetVersion`; slice 3 settles them
 against native runs r1 to r3 (D509) and adds D499's 19 midiOut and
 midiStream functions and the 23 waveOut functions, answering as Windows
 does without a device (D510); slice 4 gives waveOut its devices and
-streams over our `mmdevapi.dll` (D513, D514); PlaySound follows (D499,
-D504). No syscall number, NT call or window-bridge operation is added.
+streams over our `mmdevapi.dll` (D513, D514); slice 5 adds PlaySound and
+sndPlaySound over that waveOut (D518). No syscall number, NT call or
+window-bridge operation is added.
 
-**Exports and imports.** 50 functions, each at Windows' ordinal (native
-run r1 `exports-winmm`, D510 item 5; the table starts at 69): the 19 MIDI
-functions (69 to 92), `mmsystemGetVersion` (134), the seven time functions
-(137 to 143) and the 23 waveOut functions (160 to 182). It imports ntdll
+**Exports and imports.** 55 functions, each at Windows' ordinal (native
+run r1 `exports-winmm`, D510 item 5; the table starts at 10): `PlaySound`,
+`PlaySoundA` and `PlaySoundW` (10 to 12; `PlaySound` and `PlaySoundA` share
+one address, D518 item 1), the 19 MIDI functions (69 to 92),
+`mmsystemGetVersion` (134), `sndPlaySoundA` and `sndPlaySoundW` (135, 136),
+the seven time functions (137 to 143) and the 23 waveOut functions (160 to
+182). It imports ntdll
 (`RtlAllocateHeap`, `RtlFreeHeap`, the SRW lock functions, `RtlWaitOnAddress`,
 `RtlWakeAddressAll`, `RtlGetInterruptTimePrecise`, `NtSetTimerResolution`)
 and kernelbase (`GetProcessHeap`, `CreateThread`, `ResumeThread`,
 `SetThreadPriority`, `GetCurrentThreadId`, `GetModuleHandleExW`,
 `LoadLibraryW`, `GetProcAddress`, `CreateEventW`, `CreateWaitableTimerExW`,
 `SetWaitableTimer`, `WaitForSingleObject`, `WaitForMultipleObjects`,
-`SetEvent`, `PulseEvent`, `CloseHandle`, `Sleep`); user32 is loaded on
+`SetEvent`, `PulseEvent`, `CloseHandle`, `Sleep`, and for PlaySound
+`ResetEvent`, `MultiByteToWideChar`, `SearchPathW`, `CreateFileW`,
+`GetFileSizeEx`, `ReadFile`, `GetModuleFileNameW`, `FindResourceW`,
+`LoadResource`, `LockResource`, `SizeofResource`, `RegOpenKeyExW`,
+`RegQueryValueExW`, `RegCloseKey`, `ExpandEnvironmentStringsW`); user32 is loaded on
 first need, for `IsWindow` when an open names a window callback and for
 `PostMessageW`/`PostThreadMessageW` when a waveOut stream has a window or
 thread callback; combase (`CoInitializeEx`, `CoCreateInstance`,
@@ -3878,3 +3886,31 @@ session: the larger word over 0xFFFF the master volume
 absent`, `winmm: the waveOut worker thread could not start`, `winmm: COM or
 mmdevapi is not available to waveOut`, `winmm: 64 waveOut streams are
 open`, `winmm: more render endpoints than waveOut keeps`.
+
+**PlaySound and sndPlaySound** (D518; native runs r1 to r4, `ps-*`). A
+NULL name stops the process's sound and waits until it stopped (TRUE). The
+source is, in order: `SND_ALIAS_ID` (the eight `sndAlias` IDs; another
+value `ERROR_RESOURCE_NAME_NOT_FOUND`), `SND_RESOURCE` (`FindResourceW(hmod,
+name, "WAVE")`, its error), `SND_MEMORY` (the RIFF image, RIFF size plus 8
+bytes), `SND_ALIAS` (also with `SND_FILENAME`), `SND_FILENAME`, or neither
+(the alias, then a file). An alias is the default value (REG_SZ or
+REG_EXPAND_SZ, expanded) of `HKCU\AppEvents\Schemes\Apps\<app>\<alias>\.Current`,
+`<app>` `.Default` or, with `SND_APPLICATION`, the executable's name
+without its extension; a file is found with `SearchPathW`. Not found is
+`ERROR_FILE_NOT_FOUND`; without `SND_NODEFAULT` the alias `.Default` is
+tried, and minwine seeds no scheme. The parser takes the first `fmt ` and
+`data` chunks in any order, skips the others, refuses truncated chunks and
+any format `waveOutOpen` on `WAVE_MAPPER` refuses (FALSE, last error
+untouched; compressed and beyond-the-service formats logged). One sound at
+a time per process: a new sound stops the playing one and waits;
+`SND_NOSTOP` answers FALSE while one plays. A synchronous sound plays on
+its caller, an asynchronous one (a copy of its data) on a thread winmm
+starts for it (the DLL pinned); each is one `WAVE_MAPPER` stream with
+`CALLBACK_EVENT` and one header (`WHDR_BEGINLOOP | WHDR_ENDLOOP`, `dwLoops`
+0xFFFFFFFF for `SND_LOOP | SND_ASYNC`), reset when stopped. Without a wave
+device a synchronous call answers FALSE and an asynchronous one TRUE.
+`SND_PURGE`, `SND_NOWAIT`, `SND_SENTRY` and `SND_RING` are ignored. Log
+lines, once each: `restriction winmm-acm absent: PlaySound ...`,
+`restriction winmm-format absent: PlaySound ...`, `restriction
+winmm-playsound-system absent` (`SND_SYSTEM` plays in the process's own
+session), `winmm: PlaySound could not start its thread`.

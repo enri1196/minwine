@@ -1,0 +1,33 @@
+# M9 Task 33 slice 5 (D518): PlaySound and sndPlaySound over waveOut
+# (tests/guest-progs/m9_playsound.c, its WAVE resource m9_playsound.rc).
+# Self-checking: Wine's winmm is not Windows'. Every expected value is
+# Windows' answer from native runs r1 to r4 of m9_winmm_probe (r4, run
+# 46186161982, the one with a wave device;
+# docs/m9-evidence/task33-winmm-probe-r<N>-windows/, the ps-* lines) or the
+# documented rule, except the [minwine] lines (D518's choices and recorded
+# differences: no sound scheme, so no default sound; compressed data
+# refused), which the program observes natively.
+# Inside the profile's own PipeWire instance: memory, file, resource and
+# registry-alias sources, SND_SYNC, SND_ASYNC, SND_LOOP, SND_NOSTOP, stops,
+# one sound at a time, the RIFF parser's refusals and sndPlaySound. xtask
+# records the test sink's monitor: left 550 Hz at 0.5 for 600 ms from
+# SND_MEMORY | SND_SYNC (44100 Hz 16-bit stereo), then right 1210 Hz at 0.25
+# for 600 ms from SND_FILENAME | SND_SYNC; every other sound is silence.
+# No native run of this program is filed yet, so the case claims no
+# native-windows profile.
+exe = m9_playsound.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 5000
+audio-tone = left 550 0.5 600 0..3000
+audio-tone = right 1210 0.25 600 600..4000
+# The restrictions the riff and flags families meet (D518 items 4 and 6);
+# no other winmm line.
+stderr-has = minwine[guest]: restriction winmm-acm absent: PlaySound
+stderr-has = minwine[guest]: restriction winmm-format absent: PlaySound
+stderr-has = minwine[guest]: restriction winmm-playsound-system absent: PlaySound
+stderr-lacks = minwine[guest]: winmm:
+stderr-lacks = minwine[guest]: mmdevapi:

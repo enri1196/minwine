@@ -299,6 +299,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   rate, waveOutGetID and waveOutMessage, each as native run r4 showed. The
   m9_waveout case checks them with two tones and a default-device change
   in the audio-loopback profile.
+- PlaySound and sndPlaySound (M9 Task 33 slice 5, D518): PCM and float
+  WAVE data from memory, files, WAVE resources and HKCU\AppEvents\Schemes
+  aliases (no scheme is seeded, so no default sound), played through
+  winmm's own waveOut on WAVE_MAPPER, one sound at a time per process:
+  SND_SYNC on the caller, SND_ASYNC on a thread of its own, SND_LOOP,
+  SND_NOSTOP, SND_NODEFAULT and stops, each as native runs r1 to r4
+  showed; malformed and compressed data refused. The m9_playsound case
+  checks them with two tones in the audio-loopback profile.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and
