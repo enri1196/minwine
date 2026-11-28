@@ -1,0 +1,6 @@
+observe native yes
+client: ok
+sequence: ok
+capture: ok
+tone: skipped native (needs the audio-loopback harness)
+m9 wasapi capture: pass

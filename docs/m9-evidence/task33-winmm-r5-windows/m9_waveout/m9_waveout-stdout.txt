@@ -1,0 +1,16 @@
+observe native yes
+devices: ok
+observe formats pcm16-2-768000 0
+observe formats float64-2-48000 0
+observe formats pcm16-2-768000 0
+observe formats float64-2-48000 0
+observe formats adpcm-mapper 0
+formats: ok
+tone: ok
+follow: skipped native (needs the audio-loopback harness)
+header: ok
+callbacks: ok
+control: ok
+loops: ok
+volume: ok
+m9 waveout: pass
