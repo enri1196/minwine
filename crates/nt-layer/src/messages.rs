@@ -693,6 +693,27 @@ impl Queues {
         None
     }
 
+    /// Withdraw send `id` if its receiver has not started it (D429: another
+    /// process's sender gave up): true if it was withdrawn, and then nothing
+    /// is delivered for it.
+    pub fn withdraw_queued(&mut self, id: u64) -> bool {
+        let Some(e) = self.sends.get(&id) else { return false };
+        if e.state != State::Queued {
+            return false;
+        }
+        let to = e.receiver;
+        self.sends.remove(&id);
+        if let Some(q) = self.threads.get_mut(&to) {
+            q.incoming.retain(|&x| x != id);
+        }
+        true
+    }
+
+    /// Is `id` an outgoing send to another process (D429)?
+    pub fn is_outgoing(&self, id: u64) -> bool {
+        self.sends.get(&id).is_some_and(|e| e.receiver == PROXY_TID)
+    }
+
     /// Hand the result of `id` to whoever wants it, once: a waiting sender
     /// wakes, a callback's result goes to its sender's queue, a notify's
     /// goes nowhere.

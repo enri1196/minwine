@@ -1,0 +1,116 @@
+observe user32 loaded
+observe begin-inherit 
+observe child-created 1 0
+observe inherited-event-set 0
+observe inherit-set-event 1 0
+observe child-exit 0x4c500001 expected
+observe begin-names 
+observe names-mutex-create 1 0
+observe names-event-create 1 0
+observe names-semaphore-create 1 0
+observe names-section-create 1 0
+observe names-section-view 1
+observe child-created 1 0
+observe names-child-mutex-open-local 1 0
+observe names-child-mutex-wait0 258
+observe names-child-mutex-open-bare 1 0
+observe names-child-mutex-open-global 0 2
+observe names-child-mutex-open-upper-case 0 3
+observe names-child-mutex-open-upper-prefix 0 3
+observe names-child-mutex-open-lower-prefix 0 3
+observe names-child-mutex-open-upper-name 0 2
+observe names-child-mutex-open-upper-bare 0 2
+observe names-child-event-open-upper-bare 0 2
+observe names-child-section-open-upper-bare 0 2
+observe names-child-mutex-create-existing 1 183
+observe names-child-mutex-open-absent 0 2
+observe names-child-event-open-local 1 0
+observe names-child-event-set 1 0
+observe names-child-event-open-as-semaphore 0 6
+observe names-child-semaphore-open 1 0
+observe names-child-semaphore-release 1 0
+observe names-child-semaphore-previous 2
+observe names-child-section-open 1 0
+observe names-child-section-view 1
+observe names-child-section-launcher-token seen
+observe names-child-section-create-existing 1 183
+observe names-child-process-open-launcher 1 0
+observe names-child-process-launcher-wait0 258
+observe names-child-process-launcher-id parent
+observe child-exit 0x4c500002 expected
+observe names-event-after-child 0
+observe names-semaphore-release-after-child 1 0
+observe names-semaphore-previous-after-child 3
+observe names-section-game-write seen
+observe begin-window 
+observe window-registered-message-nonzero 1
+observe window-created 1
+observe child-created 1 0
+observe window-find-game-class same
+observe window-game-window-process child
+observe window-game-window-thread-nonzero 1
+observe window-send-back-result 99 0
+observe window-copydata 0x1234 13 match sender-window-child in-send=1
+observe window-sent-args 40 2
+observe window-child-find-by-class 1
+observe window-child-find-by-title same
+observe window-child-find-ex same
+observe window-child-is-window 1
+observe window-child-launcher-window-process parent
+observe window-child-launcher-title match
+observe window-child-launcher-class match
+observe window-child-enum-launcher-windows 1
+observe window-child-created 1
+observe window-child-back 5 6 in-send=1
+observe window-child-hello-result 77 0
+observe window-child-copydata-result 19536 0
+observe window-child-sent-timeout 1 0
+observe window-child-sent-result 42
+observe window-child-post 1 0
+observe window-child-broadcast-post 1 5
+observe child-exit 0x4c500003 expected
+observe window-post-seen 1
+observe window-post-args 7009
+observe window-broadcast-seen 1
+observe begin-single 
+observe single-first-mutex 1 0
+observe single-created 1
+observe child-created 1 0
+observe single-handover 0x5eed match
+observe single-child-mutex 1 183
+observe single-child-instance second
+observe single-child-find-first 1
+observe single-child-handover-result 1 0
+observe child-exit 0x4c500004 expected
+observe single-handovers 1
+observe begin-hung 
+observe hung-broadcast-post 1 5
+observe hung-broadcast-post-preset 1 5
+observe hung-broadcast-notify-preset 1 5
+observe hung-window 1
+observe child-created 1 0
+observe hung-child-found 1
+observe hung-child-broadcast-post 1 5
+observe hung-child-broadcast-post-preset 1 5
+observe hung-child-is-hung-reading 0
+observe hung-child-reading-abortifhung 1 0 0x65
+observe hung-child-reading-abortifhung-time fast
+observe hung-child-stalled-normal 0 1460 0x0
+observe hung-child-stalled-normal-time timeout
+observe hung-child-stalled-abortifhung 0 1460 0x0
+observe hung-child-stalled-abortifhung-time timeout
+observe hung-child-is-hung-1500 0
+observe hung-child-is-hung-5600 1
+observe hung-child-hung-abortifhung 0 1460 0x0
+observe hung-child-hung-abortifhung-time timeout
+observe hung-child-hung-normal 0 1460 0x0
+observe hung-child-hung-normal-time timeout
+observe hung-child-hung-notimeoutifnothung 1 0 0x6a
+observe hung-child-hung-notimeoutifnothung-time fast
+observe hung-child-is-hung-after 0
+observe hung-child-after-abortifhung 1 0 0x6b
+observe hung-child-after-abortifhung-time fast
+observe child-exit 0x4c500006 expected
+observe hung-late-count 3
+observe hung-late-mask 0xc2
+observe done

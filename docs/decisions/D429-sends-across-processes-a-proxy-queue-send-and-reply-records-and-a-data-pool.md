@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D430
 - **Superseded by:** —
 
 **Decision.** `SendMessage`, `SendMessageTimeout`, `SendNotifyMessage`

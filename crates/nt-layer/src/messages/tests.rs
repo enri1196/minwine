@@ -218,6 +218,18 @@ fn a_proxy_send_answers_first_and_reports_its_end_after() {
     assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
     q.received(B, id, 6, 0);
     assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_DONE, 0));
+    // Withdrawn before it is received (its sender timed out): nothing
+    // runs and nothing comes back; once received it cannot be withdrawn.
+    let id = q.send(A, B, Envelope::new(7, 0x4a, 0, 0, false, SendKind::Proxy { data: 9 }), 0).unwrap();
+    assert!(q.withdraw_queued(id));
+    assert_eq!(take(&mut q, B, any(), true, 0), Next::Empty);
+    assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
+    let id = q.send(A, B, Envelope::new(7, 0x4a, 0, 0, false, SendKind::Proxy { data: 9 }), 0).unwrap();
+    assert!(matches!(take(&mut q, B, any(), true, 0), Next::Sent(..)));
+    assert!(!q.withdraw_queued(id));
+    q.received(B, id, 3, 0);
+    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_REPLIED, 3));
+    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_DONE, 0));
     // A destroyed window: 0, then the end.
     q.send(A, B, Envelope::new(7, 0x4a, 0, 0, false, SendKind::Proxy { data: 9 }), 0).unwrap();
     assert_eq!(q.next(B, any(), true, u32::MAX, 0, &(), &|h| h != 7), Next::Empty);

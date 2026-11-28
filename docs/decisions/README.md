@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-418 entries: 407 active, 11 superseded.
+419 entries: 408 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -442,6 +442,7 @@ is in `claude.md`, section "Decisions".
 | D426 | The prefix object region: joining, ids and recovery | active | M10 | D427 | — | [D426-the-prefix-object-region-joining-ids-and-recovery.md](D426-the-prefix-object-region-joining-ids-and-recovery.md) |
 | D427 | Windows across processes: a prefix-wide window table, HWNDs and inboxes | active | M10 | D428, D429 | — | [D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md](D427-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md) |
 | D428 | One inbox per process, and a host thread that delivers other processes' posts | active | M10 | D429 | — | [D428-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md](D428-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md) |
-| D429 | Sends across processes: a proxy queue, send and reply records, and a data pool | active | M10 | — | — | [D429-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md](D429-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md) |
+| D429 | Sends across processes: a proxy queue, send and reply records, and a data pool | active | M10 | D430 | — | [D429-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md](D429-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md) |
+| D430 | Native run r3: timed-out sends are withdrawn, SMTO_ABORTIFHUNG waits out its timeout | active | M10 | — | — | [D430-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md](D430-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md) |
 
 <!-- index:end -->

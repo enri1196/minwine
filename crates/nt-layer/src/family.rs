@@ -248,6 +248,9 @@ const K_REPLY: u32 = 3;
 const K_REPLY_DEAD: u32 = 4;
 /// A send record its receiver took and has not answered yet.
 const TAKEN: u32 = 3;
+/// A taken send record whose sender stopped waiting (a timeout): the
+/// receiver withdraws it if its procedure has not started (D429).
+const WITHDRAWN: u32 = 4;
 // The data pool (D429): WM_COPYDATA data between members, one slot each.
 pub const DATA_SLOTS: usize = 64;
 pub const DATA_SLOT_SIZE: usize = 64 * 1024;
@@ -267,6 +270,10 @@ pub enum Incoming {
         data: Option<Vec<u8>>,
         reply: Option<(u32, u64)>,
     },
+    /// The sender of the taken send in record `.0` (sequence `.1`) stopped
+    /// waiting: withdraw it if its procedure has not started, else answer
+    /// as usual (D429).
+    Withdrawn(u32, u64),
     /// The answer to this member's send `key`; `dead` when its receiver
     /// died first.
     Reply {
@@ -1195,10 +1202,19 @@ impl Family {
         let mut out: Vec<(u64, Incoming)> = Vec::new();
         for r in 0..POST_CAP {
             let o = POSTS + r * POST_SIZE;
-            if self.get(o + PR_STATE) != LIVE || self.get(o + PR_MEMBER) != self.member {
+            let state = self.get(o + PR_STATE);
+            if self.get(o + PR_MEMBER) != self.member {
                 continue;
             }
             let seq = self.w64(o + PR_SEQ).load(Ordering::Relaxed);
+            if state == WITHDRAWN {
+                self.put(o + PR_STATE, TAKEN);
+                out.push((seq, Incoming::Withdrawn(r as u32, seq)));
+                continue;
+            }
+            if state != LIVE {
+                continue;
+            }
             let message = Posted {
                 tid: self.get(o + PR_TID),
                 hwnd: u64::from(self.get(o + PR_HWND)),
@@ -1267,10 +1283,43 @@ impl Family {
         }
         let g = self.lock();
         let o = POSTS + r as usize * POST_SIZE;
-        if self.get(o + PR_STATE) != TAKEN || self.w64(o + PR_SEQ).load(Ordering::Relaxed) != seq {
+        if !matches!(self.get(o + PR_STATE), TAKEN | WITHDRAWN) || self.w64(o + PR_SEQ).load(Ordering::Relaxed) != seq {
             return;
         }
         self.reply_at(&g, o, result, K_REPLY);
+    }
+
+    /// This member's send `key` timed out (D429; native run r3: a send its
+    /// sender gave up on never reaches the procedure if it has not started).
+    /// A record not taken yet is freed; a taken one is marked for its
+    /// receiver, whose inbox event is set. Any reply that still comes finds
+    /// no outgoing envelope and is dropped.
+    pub fn withdraw(&self, key: u64) {
+        let g = self.lock();
+        for r in 0..POST_CAP {
+            let o = POSTS + r * POST_SIZE;
+            let state = self.get(o + PR_STATE);
+            if !matches!(state, LIVE | TAKEN)
+                || self.get(o + PR_KIND) != K_SEND
+                || self.get(o + PR_FROM) != self.member
+                || self.w64(o + PR_KEY).load(Ordering::Relaxed) != key
+            {
+                continue;
+            }
+            if state == LIVE {
+                self.free_data(o);
+                self.put(o + PR_STATE, FREE);
+                return;
+            }
+            self.put(o + PR_STATE, WITHDRAWN);
+            let member = self.get(o + PR_MEMBER);
+            let ib = INBOXES + member as usize * INBOX_SIZE;
+            if (member as usize) < MEMBER_CAP && self.get(ib + IB_STATE) == LIVE {
+                let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
+                let _ = self.set_state(&g, event, ObjState::Event { manual: true, signaled: true });
+            }
+            return;
+        }
     }
 
     /// Turn the send record at `o` into a reply of `kind` for its sender,
@@ -1421,7 +1470,7 @@ impl Family {
         for r in 0..POST_CAP {
             let o = POSTS + r * POST_SIZE;
             let state = self.get(o + PR_STATE);
-            if (state == LIVE || state == TAKEN) && self.get(o + PR_MEMBER) == i {
+            if matches!(state, LIVE | TAKEN | WITHDRAWN) && self.get(o + PR_MEMBER) == i {
                 if self.get(o + PR_KIND) == K_SEND {
                     self.reply_at(g, o, 0, K_REPLY_DEAD);
                 } else {

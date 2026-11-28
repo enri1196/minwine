@@ -373,6 +373,36 @@ fn posts_reach_the_owners_inbox_in_order() {
 /// answers it, and the sender's inbox gets the reply; a send whose receiver
 /// dies first is answered as dead; a notify send wants no answer.
 #[test]
+fn a_send_its_sender_gave_up_on_is_withdrawn() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    f.ensure_inbox().unwrap();
+    other.ensure_inbox().unwrap();
+    let (slot, generation) = other.alloc_window(44).unwrap();
+    // Not taken yet: the record and its data go, the receiver sees nothing.
+    f.send_to_window(slot, generation, 0x4A, 0, 0, 5, 12, false, Some(b"gone")).unwrap();
+    f.withdraw(5);
+    assert_eq!(other.take_inbox(), vec![]);
+    // Taken: the receiver is told once, and its answer still frees the
+    // record (the sender drops the reply).
+    f.send_to_window(slot, generation, 0x8001, 0, 0, 6, 12, false, None).unwrap();
+    let got = other.take_inbox();
+    let Incoming::Send { reply: Some((r, seq)), .. } = got[0] else { panic!("{got:?}") };
+    f.withdraw(6);
+    assert_eq!(other.take_inbox(), vec![Incoming::Withdrawn(r, seq)]);
+    assert_eq!(other.take_inbox(), vec![]);
+    other.reply(r, seq, 0);
+    assert_eq!(f.take_inbox(), vec![Incoming::Reply { key: 6, result: 0, dead: false }]);
+    // The pool and the ring are whole again.
+    for k in 0..DATA_SLOTS as u64 {
+        f.send_to_window(slot, generation, 0x4A, 0, 0, 100 + k, 12, false, Some(b"x")).unwrap();
+    }
+    assert_eq!(other.take_inbox().len(), DATA_SLOTS);
+}
+
+#[test]
 fn sends_are_answered_through_the_senders_inbox() {
     let f = Family::create(8, 16).unwrap();
     let i = f.reserve_member(40).unwrap();

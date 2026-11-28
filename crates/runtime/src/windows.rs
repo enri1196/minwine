@@ -626,8 +626,9 @@ impl<H: Host> Runtime<H> {
             // fault handlers, as the reactor's do (D255).
             let Ok(_alt) = sys::signals::install_fault_handlers() else { return };
             use nt_layer::messages::PROXY_TID;
-            // Sends being answered: key -> (record, sequence, copied data).
-            let mut answering: std::collections::HashMap<u64, (u32, u64, Option<u64>)> = Default::default();
+            // Sends being answered: key -> (record, sequence, copied data,
+            // the local send's id).
+            let mut answering: std::collections::HashMap<u64, (u32, u64, Option<u64>, u64)> = Default::default();
             let mut next_key = 1u64;
             loop {
                 let ready = {
@@ -697,7 +698,7 @@ impl<H: Host> Runtime<H> {
                                 Some((r, seq)) => {
                                     let key = next_key;
                                     next_key += 1;
-                                    answering.insert(key, (r, seq, copied));
+                                    answering.insert(key, (r, seq, copied, 0));
                                     SendKind::Proxy { data: key }
                                 }
                                 None => SendKind::Notify,
@@ -711,9 +712,29 @@ impl<H: Host> Runtime<H> {
                                     ui.queues.send(PROXY_TID, p.tid, e, now)
                                 }
                             };
-                            if queued.is_err()
-                                && let SendKind::Proxy { data: key } = kind
-                                && let Some((r, seq, mem)) = answering.remove(&key)
+                            if let SendKind::Proxy { data: key } = kind {
+                                match queued {
+                                    Ok(local) => {
+                                        if let Some(a) = answering.get_mut(&key) {
+                                            a.3 = local;
+                                        }
+                                    }
+                                    Err(_) => {
+                                        if let Some((r, seq, mem, _)) = answering.remove(&key) {
+                                            region.reply(r, seq, 0);
+                                            rt.free_copy(mem);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Incoming::Withdrawn(r, seq) => {
+                            // Its sender timed out: if the procedure has not
+                            // started, it never runs (D429, native run r3).
+                            let found = answering.iter().find(|(_, a)| a.0 == r && a.1 == seq).map(|(k, a)| (*k, a.3));
+                            if let Some((key, local)) = found
+                                && lock(&rt.windows).queues.withdraw_queued(local)
+                                && let Some((r, seq, mem, _)) = answering.remove(&key)
                             {
                                 region.reply(r, seq, 0);
                                 rt.free_copy(mem);
@@ -738,7 +759,7 @@ impl<H: Host> Runtime<H> {
                         // ReplyMessage); the copy only once the procedure
                         // has returned.
                         Next::Callback(c) if c.proc == nt_layer::messages::PROXY_REPLIED => {
-                            if let Some((r, seq, _)) = answering.get_mut(&c.data)
+                            if let Some((r, seq, _, _)) = answering.get_mut(&c.data)
                                 && *r != u32::MAX
                             {
                                 region.reply(*r, *seq, c.result);
@@ -746,7 +767,7 @@ impl<H: Host> Runtime<H> {
                             }
                         }
                         Next::Callback(c) => {
-                            if let Some((r, seq, mem)) = answering.remove(&c.data) {
+                            if let Some((r, seq, mem, _)) = answering.remove(&c.data) {
                                 if r != u32::MAX {
                                     region.reply(r, seq, 0);
                                 }
@@ -1395,13 +1416,21 @@ impl<H: Host> Runtime<H> {
                         Next::Callback(c) => {
                             Some((rec::CALLBACK, [c.hwnd, c.message.into(), 0, c.result, c.proc, 0, 0], c.data))
                         }
-                        _ if now >= deadline => match queues.abandon(id) {
-                            Some(r) => Some((rec::DONE, [0; 7], r)),
-                            None => {
-                                self.write_record(out, [rec::DONE, 0, 0, 0, 0, 0, 0, 0])?;
-                                return Err(Error::Win(TIMEOUT));
+                        _ if now >= deadline => {
+                            let outgoing = queues.is_outgoing(id);
+                            match queues.abandon(id) {
+                                Some(r) => Some((rec::DONE, [0; 7], r)),
+                                None => {
+                                    // Another process's window: its record
+                                    // is withdrawn too (D429).
+                                    if outgoing && let Some(region) = &windows.region {
+                                        region.withdraw(id);
+                                    }
+                                    self.write_record(out, [rec::DONE, 0, 0, 0, 0, 0, 0, 0])?;
+                                    return Err(Error::Win(TIMEOUT));
+                                }
                             }
-                        },
+                        }
                         _ => {
                             queues.arm(ctx.tid, Wake::Reply { id, block }, now, false);
                             None
