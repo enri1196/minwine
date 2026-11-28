@@ -163,8 +163,19 @@ jobs:
             Copy-Item $dll.FullName binary/
             $note += "vulkan-loader = $url, $($dll.FullName.Substring($rt.Length + 1)) (LunarG's runtime components)"
             $note += "vulkan-loader-archive-sha256 = $((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower())"
-            $note += "vulkan-loader-version = $((Get-Item $dll.FullName).VersionInfo.FileVersion)"
           }
+          # The loader ignores VK_DRIVER_FILES and VK_ICD_FILENAMES in an
+          # elevated process (the runner's), so lavapipe is registered the
+          # way a driver installer does it (run 46140949096: without this,
+          # vkCreateInstance gave VK_ERROR_INCOMPATIBLE_DRIVER).
+          $icd = (Resolve-Path binary/lvp_icd.x86_64.json).Path
+          $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+          New-ItemProperty -Path $key -Name $icd -Value 0 -PropertyType DWord -Force | Out-Null
+          $note += "vulkan-driver-registered = $icd (HKLM\SOFTWARE\Khronos\Vulkan\Drivers)"
+          $note += "vulkan-drivers-key = $((Get-Item $key).Property -join ' ; ')"
+          $loader = if (Test-Path $system) { $system } else { (Resolve-Path binary/vulkan-1.dll).Path }
+          $note += "vulkan-loader-version = $((Get-Item $loader).VersionInfo.FileVersion)"
           $note | Out-File -Encoding ascii binary/runtime-vulkan-loader.txt
           Get-Content binary/runtime-vulkan-loader.txt
           Get-ChildItem binary | Format-Table Name, Length

@@ -1,0 +1,11 @@
+observe vulkan-driver lavapipe (lvp_icd.x86_64.json beside the exe)
+check G-load pass
+observe opengl32 D:\a\minwine\minwine\binary\opengl32.dll
+check G-pixelformat fail ChoosePixelFormat found none
+check G-context fail no pixel format
+check G-zink fail no pixel format
+check G-version fail no pixel format
+check G-core33 fail no pixel format
+check G-clear fail no pixel format
+check G-swap fail no pixel format
+m10 gl zink: fail

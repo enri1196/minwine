@@ -4,7 +4,12 @@
 # it, points the Vulkan loader at that (a host without a GPU). Native Windows
 # only, through m9-inherit-windows.yml with `mesa` set. minwine has no
 # vulkan-1.dll and no Mesa beside the exe yet (plan M10); like the native
-# probes, the case has no minwine profile.
+# probes, the case has no minwine profile. Native run r1 46140949096
+# (built from 911ae98), docs/m9-evidence/gl-zink-r1-windows: opengl32.dll
+# loaded, but vkCreateInstance gave VK_ERROR_INCOMPATIBLE_DRIVER, so Zink had
+# no device and ChoosePixelFormat found none: the Vulkan loader ignores
+# VK_DRIVER_FILES in an elevated process, and the runner's is elevated. The
+# workflow now registers lavapipe in HKLM\SOFTWARE\Khronos\Vulkan\Drivers.
 exe = m10_gl_zink.exe
 since = M10
 oracle = no
