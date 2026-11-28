@@ -84,7 +84,7 @@ others happen between a parent and its child.
 | 3b | **Done (D426).** Every root joins `<prefix>/run/objects`; names, sections, ids and `OpenProcess` reach across launches. Hardening: a 5 s lock wait reports its holder; region indices are checked and chain walks are bounded; a test kills members at random. The conformance runner's `second-launch` key, and `m9_cross_launch` (`ok` under minwine, with X-find and X-copydata as xfail until phase 4). | D entry, arena or prefix map, nt-layer | the user's decision (§7) |
 | 4 | **Done (D427–D430).** HWNDs and the window table are prefix-wide; lookups, posts, sends, nested sends and `WM_COPYDATA` reach other processes. `m9_launcher` and `m9_cross_launch` pass every check under minwine with no xfail. Step 5 done: native run r3 46121042150 (D430) showed timed-out sends are withdrawn (now done across processes too) and `SMTO_ABORTIFHUNG` waits out its timeout as minwine's does. Recorded differences: a broadcast's last error 5 (UIPI from the runner's session) and the missing `IsHungAppWindow`. A window namespace shared by processes, for lookup (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and `WM_COPYDATA` / posted messages with marshaling. It amends D334. | D entry, user32 | phase 3b's shared region |
 | 4b | **Started** (§6.3; D431, D432). Neither program runs under minwine yet. Their hand-overs are reproduced in `m9_second_instance`: SumatraPDF's passes; Notepad++'s stops at its message-only window (nine xfail). The scripts are D431 (amends D242); what Notepad++'s hand-over needs is D432, being built. Native run r1 filed: all but one check passed; FindWindow finds message-only windows, against D432 item 1. D432 is built: under minwine both hand-overs pass, with only `N-msgonly-parent` xfail. Native run r2 passed all 23 checks; D433 amends D432 with how message-only windows are found. Open: the programs themselves, which wait for Task 45. Real-program second-instance scripts for Notepad++ and SumatraPDF | targets D entry, scripts | phase 4 |
-| 5 | Launcher titles in the M10 target set | M10 selection D entry | M10 |
+| 5 | **Started** (§6.4). Three candidates in the manifest (`unvanquished`, `unvanquished-server`, `openmw`); Draft F (§8) for the user to select. Launcher titles in the M10 target set | M10 selection D entry | M10 |
 
 ## 6. Findings
 
@@ -245,6 +245,33 @@ What this changes:
 - Notepad++ needs D432 (Draft E, §8) before its hand-over can pass, and
   Task 45 plus the M9 ledger work before the program itself runs.
 
+### 6.4 Phase 5: launcher titles for the M10 target set (2026-11-28)
+
+Plan §5.2 asks for 64-bit, freely obtainable titles, and §4 above for one
+game started by its launcher as a child (B1 to B4, B6) and one that needs a
+single-instance hand-over or a running store client (B5). The candidates
+were downloaded and their binaries inspected (architecture, imports,
+hashes); none was run. The behaviours come from their sources.
+
+| Candidate | Processes | Behaviours | Tier | Blocker or open point |
+|---|---|---|---|---|
+| **Unvanquished 0.56.2** (`daemon.exe`) | the engine starts `nacl_loader.exe` for each game VM (sgame, cgame) and `crash_server.exe` | B1: a child made `CREATE_SUSPENDED` in a job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, with an inherited IMC socket and stderr handle. B3: shared memory passed between them as handles. B5 and B6: a second copy finds the first through `\\.\pipe\Unvanquished-<md5 of homepath>` (`FILE_FLAG_FIRST_PIPE_INSTANCE`), writes its command line to it and exits | gl | the NaCl x86-64 sandbox's needs from the host are unknown; script details to confirm natively |
+| **Unvanquished dedicated server** (`daemonded.exe`) | the same VM children, no graphics | B1, B3, B5, B6 as above | console | can run before the gl tier exists |
+| **OpenMW 0.51.0** with the Example Suite | `openmw-launcher.exe` starts `openmw.exe` and `openmw-wizard.exe` | B1 partly: the game is started detached and the launcher closes; only the wizard is waited for and its exit code read | gl | Windows build is only an NSIS installer (to unpack with 7-Zip, not run); the Example Suite (CC0) has no release |
+
+Not usable:
+- **Unvanquished's updater** (`UnvanquishedUpdater.exe`, which starts
+  `daemon.exe` with `QProcess::startDetached`) is i386.
+- **Veloren's Airshipper** (`airshipper-win.exe` is i386) also downloads the
+  game from the network at each start.
+- **Beyond All Reason's launcher** ships only as an installer (an Electron
+  NSIS build) and fetches the game over the network.
+- **GZDoom** has no launcher of its own, and Doomseeker's download site is
+  not reachable from this environment.
+
+No free 64-bit store client was found that a free game requires. Unvanquished
+covers B5 by itself, so the "store client" role of §4 is not filled.
+
 ## 7. Open questions for the user
 
 1. *(Answered 2026-11-26, D421: phase 3a as an M9 follow-up, 3b and 4 as the first M10 work.)* **Milestone.** Should phases 3 and 4 be done as M9 follow-ups (the area of
@@ -389,6 +416,24 @@ The pieces, each smallest first:
 4. **`QueryFullProcessImageNameW`** for the process itself and family
    members. Each member's image path, as the guest sees it, goes into the
    region's member table.
+
+### Draft F. Launcher titles in the M10 target set (proposed)
+
+**Decision (proposed).** Select `unvanquished` (tier gl) and
+`unvanquished-server` (tier console) from the manifest as the launcher
+titles of the M10 target set, with the scripts and end states their entries
+propose. `openmw` stays a candidate until the user agrees to unpack an
+installer without running it.
+
+- **The gl tier.** Selecting `unvanquished` adds a target that needs
+  OpenGL (`opengl32`, WGL), which plan M10 provides "only if a target needs
+  it". `unvanquished-server` needs no graphics and can be scripted first.
+- **Before the first run.** The commands, the bot setup and a fixed scene
+  or demo for frame times are to be confirmed by a native scripted run; the
+  hashes are pinned in the manifest.
+- **Not covered.** A store client that a game needs running (§4's second
+  role) has no free 64-bit candidate; Unvanquished's own single-instance
+  pipe stands in for B5.
 
 ## 9. Phase 4 design: windows across processes (Draft C, recorded as D427; inboxes D428, sends D429)
 

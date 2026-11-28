@@ -151,3 +151,60 @@ end-state = the HTML report matches its expected content; exit status 0
 milestone = M9
 proton = not found (not a Steam title)
 notes = MFC application; gdiplus (untracked in M9)
+
+# Launcher plan phase 5 (docs/launcher-plan.md §6.4): candidates for the
+# M10 target set that start, or hand over to, other processes. Hashes are of
+# the files as downloaded on 2026-11-28 from the `source` named, into a
+# scratch directory; no downloaded program was run. Inner hashes are of
+# files extracted from that download.
+
+[unvanquished]
+name = Unvanquished (Daemon engine, Windows x64)
+version = 0.56.2
+tier = gl
+status = candidate
+availability = free
+licence = engine BSD-3-Clause (Daemon), game code GPL-3.0, media CC BY-SA 2.5
+source = https://github.com/Unvanquished/Unvanquished/releases/download/v0.56.2/unvanquished_0.56.2.zip (the universal zip: pkg/ plus one engine archive per OS)
+artifact = unvanquished_0.56.2.zip
+sha256 = 81a82712e774a9c11bbe4ad9e34fc6eca0ec92e69a72cb2a9f320fadf5db66ff
+imports = OpenAL32 SDL3 glew32 zlib1 advapi32 bcrypt comdlg32 gdi32 iphlpapi kernel32 msvcrt opengl32 libwinpthread-1 shell32 user32 winmm ws2_32 libgcc_s_seh-1 libgomp-1 libssp-0 libstdc++-6
+script = extract windows-amd64.zip next to pkg/; start daemon.exe -homepath <fixture home> -pakpath <pkg> +devmap plat23 with bots; once in game, start daemon.exe a second time with the same homepath and a harmless command (+echo handover); let a fixed time pass; quit from the console
+end-state = the map loads with the sgame VM in a nacl_loader.exe child (its log in the homepath); the second daemon.exe finds the first through its pipe, hands over its command and exits; the first exits with status 0
+milestone = M10
+proton = not found (not a Steam title)
+notes = covers B1 (nacl_loader.exe started suspended in a kill-on-close job object, with an inherited IMC socket and stderr handle), B3 (shared memory passed between the processes as handles), B5 and B6 (single instance through \\.\pipe\Unvanquished-<md5 of homepath>, made with FILE_FLAG_FIRST_PIPE_INSTANCE; a second instance writes its command line to it) and a crash_server.exe child on a second pipe; windows-amd64.zip sha256 94f413228a58e2fde72f90df9237c34f4532e2d8a69ca8510847b640d3232cee, daemon.exe eec6c5c6b797521458de105171b5845fabf2f0e2f94b4a35762d75e135515b9d, nacl_loader.exe 973f833e31fa21d90cb4b10a6904c2e611ad7d75f67bbc1d6f2832d6e4b99dce, crash_server.exe 123b8ad63937d1b3e37379e335892dbbd102855392ad33596c7f20faaa872b69; all x86-64; the Qt updater (UnvanquishedUpdater.exe, UnvUpdaterWin.zip sha256 fc7c53a35f0345b98e58d485bdf3abd3aad8381bf36eb0c4cf73c686c7759c77) is i386 and so not usable; open: the scripted commands and bot setup are to be confirmed natively, a fixed scene or demo for frame times is to be chosen, and whether nacl_loader.exe's x86-64 sandbox needs anything unusual of the host (its memory reservations, exception handling) is not yet known
+
+[unvanquished-server]
+name = Unvanquished dedicated server (daemonded.exe)
+version = 0.56.2
+tier = console
+status = candidate
+availability = free
+licence = engine BSD-3-Clause (Daemon), game code GPL-3.0, media CC BY-SA 2.5
+source = https://github.com/Unvanquished/Unvanquished/releases/download/v0.56.2/unvanquished_0.56.2.zip (the same download as [unvanquished])
+artifact = unvanquished_0.56.2.zip
+sha256 = 81a82712e774a9c11bbe4ad9e34fc6eca0ec92e69a72cb2a9f320fadf5db66ff
+imports = SDL3 zlib1 advapi32 comdlg32 gdi32 kernel32 msvcrt libwinpthread-1 shell32 user32 winmm ws2_32 libgcc_s_seh-1 libssp-0 libstdc++-6
+script = extract windows-amd64.zip next to pkg/; start daemonded.exe -homepath <fixture home> -pakpath <pkg> +map plat23 with networking off and bots; let a fixed number of server frames pass; quit from the console
+end-state = the map loads with the sgame VM in a nacl_loader.exe child, the bots play, and the server exits with status 0
+milestone = M10
+proton = not found (not a Steam title)
+notes = the same child-process and single-instance behaviours as [unvanquished] without OpenGL, so it can run before the gl tier exists; daemonded.exe sha256 5e3c1e85f35dfefb61dc0372b88ec3e0075e29ff43becfa8676c93a7187d501d, x86-64; the cvars that keep it off the network and fill it with bots, and the frame count, are to be confirmed natively
+
+[openmw]
+name = OpenMW with the OpenMW Example Suite
+version = 0.51.0
+tier = gl
+status = candidate
+availability = free
+licence = GPL-3.0 (OpenMW); Example Suite assets CC0 1.0, its MyGUI configuration GPL-3.0
+source = https://github.com/OpenMW/openmw/releases/download/openmw-0.51.0/OpenMW-0.51.0-Windows-x64.exe (an NSIS installer; the only Windows download) and https://gitlab.com/OpenMW/example-suite at commit a41b44d9403ff3f8a1505c1b4bc152c4dd623b64 (no release)
+artifact = OpenMW-0.51.0-Windows-x64.exe
+sha256 = 56f6ccda630860a3197fb10c802e047740ea92230474dc442a39674e227f9ce7
+imports = OpenAL32 avcodec-62 avformat-62 avutil-60 swscale-9 swresample-6 osg osgViewer osgShadow osgParticle osgAnimation osgGA osgText osgDB osgUtil OpenThreads opengl32 MyGUIEngine lua51 lz4 icuuc78 icuin78 zlib1 SDL2 boost_program_options shell32 kernel32 user32 ole32 msvcp140 vcruntime140 vcruntime140_1 api-ms-win-crt-{heap,runtime,environment,stdio,filesystem,string,math,utility,time,convert,locale}
+script = unpack the installer with 7-Zip (it is not run); write openmw.cfg for the Example Suite; start openmw-launcher.exe and press Launch OpenMW; in the game, load a fixed save; let a fixed time pass; quit from the menu
+end-state = openmw.exe starts as a separate process and the launcher closes; the save loads and openmw.exe exits with status 0
+milestone = M10
+proton = not found (not a Steam title)
+notes = covers B1 only partly: the launcher starts openmw.exe detached (QProcess::startDetached) and closes, and waits only for openmw-wizard.exe, whose exit code it reads; openmw.exe sha256 7e8e409aa9b625e69daedf284000cdabc68e714e15aabf2b135020edf5a6ea46, openmw-launcher.exe 81135a73d94a4951b8ad72ef3125252a5e3f5292c8ae062948c3eafd27cb3877, openmw-wizard.exe 213406de6e68f8b5c7a6e993ca5dfd5c2413e5454caf11d6bed4b3933db856f7, all x86-64 (the installer stub is i386); open: unpacking an installer instead of running it needs the user's agreement, since installers are "later" in plan §5, and the Example Suite has no release, so its files would be pinned by commit
