@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-486 entries: 475 active, 11 superseded.
+487 entries: 476 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -511,5 +511,6 @@ is in `claude.md`, section "Decisions".
 | D495 | M9 Task 32: the audio-default case key (amends D476, D491) | active | M9 | D497 | — | [D495-m9-task-32-the-audio-default-case-key-amends-d476-d491.md](D495-m9-task-32-the-audio-default-case-key-amends-d476-d491.md) |
 | D496 | M9 Task 32: the m9_wasapi_activate fixture, the native mode of the WASAPI fixtures and their native run | active | M9 | — | — | [D496-m9-task-32-the-m9-wasapi-activate-fixture-the-native-mode-of-the-wasapi-fixtures-and-their-native-run.md](D496-m9-task-32-the-m9-wasapi-activate-fixture-the-native-mode-of-the-wasapi-fixtures-and-their-native-run.md) |
 | D497 | M9 Task 32: fixed streams stay on their PipeWire node, a patch to the pinned SDL (amends D225, D495) | active | M9 | — | — | [D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md](D497-m9-task-32-fixed-streams-stay-on-their-pipewire-node-a-patch-to-the-pinned-sdl-amends-d225-d495.md) |
+| D498 | Guest import libraries give no thunk for the symbols every guest DLL defines itself | active | M9 | — | — | [D498-guest-import-libraries-give-no-thunk-for-the-symbols-every-guest-dll-defines-itself.md](D498-guest-import-libraries-give-no-thunk-for-the-symbols-every-guest-dll-defines-itself.md) |
 
 <!-- index:end -->
