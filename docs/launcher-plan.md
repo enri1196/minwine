@@ -83,7 +83,7 @@ others happen between a parent and its child.
 | 3a | **Done.** `OpenProcess` for every family member (D423, B7) and named sections across a family (D424, B3); both checks pass under minwine and are off `xfail`. Open: the file cleanup and the creation race D424 lists. | D entry, nt-layer | phase 2 |
 | 3b | **Done (D426).** Every root joins `<prefix>/run/objects`; names, sections, ids and `OpenProcess` reach across launches. Hardening: a 5 s lock wait reports its holder; region indices are checked and chain walks are bounded; a test kills members at random. The conformance runner's `second-launch` key, and `m9_cross_launch` (`ok` under minwine, with X-find and X-copydata as xfail until phase 4). | D entry, arena or prefix map, nt-layer | the user's decision (§7) |
 | 4 | **Done (D427–D430).** HWNDs and the window table are prefix-wide; lookups, posts, sends, nested sends and `WM_COPYDATA` reach other processes. `m9_launcher` and `m9_cross_launch` pass every check under minwine with no xfail. Step 5 done: native run r3 46121042150 (D430) showed timed-out sends are withdrawn (now done across processes too) and `SMTO_ABORTIFHUNG` waits out its timeout as minwine's does. Recorded differences: a broadcast's last error 5 (UIPI from the runner's session) and the missing `IsHungAppWindow`. A window namespace shared by processes, for lookup (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and `WM_COPYDATA` / posted messages with marshaling. It amends D334. | D entry, user32 | phase 3b's shared region |
-| 4b | Real-program second-instance scripts for Notepad++ and SumatraPDF | targets D entry, scripts | phase 4 |
+| 4b | **Started** (§6.3). Neither program runs under minwine yet. Their hand-overs are reproduced in `m9_second_instance`: SumatraPDF's passes; Notepad++'s stops at its message-only window (nine xfail). Open: the native run of the fixture, Draft D (the scripts, amends D242), Draft E (what Notepad++'s hand-over needs). Real-program second-instance scripts for Notepad++ and SumatraPDF | targets D entry, scripts | phase 4 |
 | 5 | Launcher titles in the M10 target set | M10 selection D entry | M10 |
 
 ## 6. Findings
@@ -180,6 +180,51 @@ Notes:
   child's `window-child-back` before its `window-child-hello-result`. Phase 4
   must deliver a send to a thread that is itself waiting in a cross-process
   send, as Windows does within a process (Task 23).
+
+### 6.3 Phase 4b: the targets' hand-overs (2026-11-28)
+
+**The programs do not run under minwine yet.** No D242 target has been run
+by a script: Task 45, the target runner, is still TODO.
+- **Notepad++ 8.9.9** (pinned zip, hash checked) stops at load:
+  `wintrust.dll` is neither shipped nor in `docs/known-dlls.txt`, and nor
+  are `dwmapi`, `msimg32` and `sensapi`. With those four added locally (an
+  experiment, not committed), it stops at its first unimplemented call,
+  `gdi32!CreatePen`. Running it is M9 ledger work, not launcher work.
+- **SumatraPDF 3.6.1** could not be fetched: `www.sumatrapdfreader.org`
+  is not reachable from this environment (403).
+
+**What their sources do** (read at the pinned tags):
+
+| | Notepad++ 8.9.9 | SumatraPDF 3.6.1, plain second launch |
+|---|---|---|
+| Finding the first | named mutex `nppInstance` (183), then `FindWindow` by class, retried 5 × 100 ms | named section `SumatraPDF-<hash of exe path and appdata>` holding the first's process id; `FindWindowEx(HWND_DESKTOP, …, frame class)` until a window of that process |
+| Before handing over | a private restore message; `IsZoomed` / `IsIconic`, `ShowWindow` if needed; `SetForegroundWindow` | `AllowSetForegroundWindow(pid)`; `OpenProcess(PROCESS_QUERY_INFORMATION)`, which shows an error box when it fails |
+| The hand-over | a **message-only window** (`HWND_MESSAGE`), `ChangeWindowMessageFilterEx`, then three `WM_COPYDATA` with that window as wParam | one `WM_COPYDATA`, `dwData` "DdeW", wParam 0, a UTF-16 `[Open("…",0,1,0)]` |
+| The first's checks | for each payload: `IsWindow`, `GetWindowThreadProcessId` (not itself), `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`, `OpenProcessToken` + `GetTokenInformation(TokenIntegrityLevel)` ≥ medium, `QueryFullProcessImageNameW` on both equal; then a confirmation `SendMessageTimeoutW` back to the sender window (`SMTO_ABORTIFHUNG \| SMTO_BLOCK`, 1 s) that must return a magic value | the command string must end in a NUL; answered TRUE |
+| Fallback | none | DDE (`DDEExecute`) if the `WM_COPYDATA` returns 0; `-reuse-instance` forces DDE |
+
+So `-reuse-instance`, which §3 named, is the wrong script for SumatraPDF:
+it always uses DDEML. A plain second launch hands over through
+`WM_COPYDATA`, because `ReuseInstance` and `UseTabs` are on by default.
+
+**The fixture.** `m9_second_instance` makes each program's calls in the
+same order. Under minwine:
+- **SumatraPDF's hand-over passes** (S-section, S-find, S-talk, S-copydata,
+  S-copydata-answer).
+- **Notepad++'s passes up to its sender window.** It finds the first,
+  restores it and reads its state (N-mutex, N-find, N-restore, N-state),
+  but minwine has no message-only windows, so the nine checks after that
+  fail and are listed as xfail.
+- Behind the message-only window, minwine also lacks
+  `ChangeWindowMessageFilterEx`, `OpenProcessToken`, `GetTokenInformation`,
+  `GetSidSubAuthority`, `GetSidSubAuthorityCount` and
+  `QueryFullProcessImageNameW`.
+- No native run of the fixture is filed yet.
+
+What this changes:
+- The second-instance scripts need an amendment to D242 (Draft D, §8).
+- Notepad++ needs Draft E (§8) before its hand-over can pass, and Task 45
+  plus the M9 ledger work before the program itself runs.
 
 ## 7. Open questions for the user
 
@@ -289,6 +334,42 @@ chose this on 2026-11-26.
 
 **Rules out:** skip lines in fixtures standing in for unsupported behaviour,
 and an expected failure that is not tied to a named check id.
+
+### Draft D. Second-instance steps in the scripts of Notepad++ and SumatraPDF (amends D242)
+
+**Decision.** Two D242 scripts get a second-instance step after their
+current ones. The program is started again, with no options, in the same
+prefix, while the first copy runs:
+
+| Target | Added step | Added end state |
+|---|---|---|
+| Notepad++ 8.9.9 | after the first copy has opened fixture A, start `notepad++.exe` with fixture B | the second process exits 0 within 5 s; the first copy has both files open (its `session.xml` lists A and B after it closes) |
+| SumatraPDF 3.6.1 | after the first copy shows fixture PDF A, start `SumatraPDF-3.6.1-64.exe` with fixture PDF B, without `-reuse-instance` | the second process exits 0 within 5 s; the first copy opened B (its `SumatraPDF-settings.txt` lists both in `FileStates` after it closes) |
+
+- Both end states are files the programs write themselves (Task 45 item 3).
+  That they list both files is from the programs' defaults ("remember
+  current session", `RememberOpenedFiles`), still to be confirmed by the
+  first scripted run on Windows.
+- Neither step changes a pinned hash.
+- `-reuse-instance` is not used, because it forces DDE (§6.3).
+
+### Draft E. What Notepad++'s hand-over needs (proposed)
+
+The pieces, each smallest first:
+1. **Message-only windows.** `CreateWindowEx` with `HWND_MESSAGE`. Its
+   window is in the region's table like any other, so another process can
+   send to it. It is never shown, and `FindWindow`, `FindWindowEx` with a
+   parent of 0 and `EnumWindows` skip it.
+2. **`ChangeWindowMessageFilterEx`.** It returns TRUE and changes nothing,
+   since minwine has no integrity levels between windows (D430).
+3. **Process tokens, read-only.** `OpenProcessToken` on the process itself
+   or a family member (D423 access rules). `GetTokenInformation` for
+   `TokenIntegrityLevel` gives the medium label (S-1-16-8192), and
+   `GetSidSubAuthority` / `GetSidSubAuthorityCount` read it. Other classes
+   are not part of this entry.
+4. **`QueryFullProcessImageNameW`** for the process itself and family
+   members. Each member's image path, as the guest sees it, goes into the
+   region's member table.
 
 ## 9. Phase 4 design: windows across processes (Draft C, recorded as D427; inboxes D428, sends D429)
 
