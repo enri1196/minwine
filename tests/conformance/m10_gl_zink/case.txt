@@ -10,6 +10,9 @@
 # no device and ChoosePixelFormat found none: the Vulkan loader ignores
 # VK_DRIVER_FILES in an elevated process, and the runner's is elevated. The
 # workflow now registers lavapipe in HKLM\SOFTWARE\Khronos\Vulkan\Drivers.
+# Run r2 46141502658 (built from 2d467bf), docs/m9-evidence/gl-zink-r2-windows:
+# Zink made its instance but "failed to choose pdev": it takes a CPU device
+# only with LIBGL_ALWAYS_SOFTWARE=1, which the program now sets with lavapipe.
 exe = m10_gl_zink.exe
 since = M10
 oracle = no

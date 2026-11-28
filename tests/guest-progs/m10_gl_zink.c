@@ -8,7 +8,8 @@
 // is set, as D435 has minwine do. If lvp_icd.x86_64.json (Mesa's lavapipe
 // Vulkan driver, from the same archive) is next to the exe, the Vulkan
 // loader is pointed at it alone (VK_DRIVER_FILES), for a host without a GPU
-// such as the Windows runner. Everything is loaded at run time, so the
+// such as the Windows runner, and LIBGL_ALWAYS_SOFTWARE=1 lets Zink take
+// that CPU device. Everything is loaded at run time, so the
 // program starts whether or not the DLLs are there.
 //
 //   check G-load        opengl32.dll loads, from the exe's directory
@@ -147,6 +148,9 @@ static void set_environment(void) {
     if (GetFileAttributesW(icd) != INVALID_FILE_ATTRIBUTES) {
         SetEnvironmentVariableW(L"VK_DRIVER_FILES", icd);
         SetEnvironmentVariableW(L"VK_ICD_FILENAMES", icd);
+        // Zink takes a CPU device only when asked (run r2: "ZINK: failed to
+        // choose pdev" with lavapipe alone).
+        SetEnvironmentVariableW(L"LIBGL_ALWAYS_SOFTWARE", L"1");
         out("observe vulkan-driver lavapipe (lvp_icd.x86_64.json beside the exe)\n");
     } else {
         out("observe vulkan-driver the host's\n");
