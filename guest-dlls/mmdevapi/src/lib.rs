@@ -7,18 +7,23 @@
 //!   IMMDeviceCollection, IMMDevice/IMMEndpoint and the read-only
 //!   IPropertyStore (D480);
 //! - [`notify`]: the notification clients and their worker (D481);
+//! - [`client`], [`service`]: IAudioClient, IAudioClient2 and
+//!   IAudioClient3 on operation 114's streams, and their services:
+//!   IAudioRenderClient, IAudioClock/IAudioClock2 and IAudioStreamVolume
+//!   (D483 to D486);
 //! - [`table`]: one consistent read of the endpoint table;
 //! - [`base`]: the heap, vtables, counts, operation 114 and the HRESULT
 //!   map (D482).
 //!
-//! The logic that can be tested on the host is in `crates/wasapi`. The
-//! client half (IAudioClient and its services) is slice 4's: until then
-//! `IMMDevice::Activate` answers E_NOINTERFACE for it, logged (D480).
+//! The logic that can be tested on the host is in `crates/wasapi`. Capture,
+//! the sessions and the session volumes are slice 5's: until then they
+//! answer E_NOINTERFACE, logged (D480, D486).
 
 #![no_std]
 #![allow(non_snake_case)]
 
 pub mod base;
+pub mod client;
 pub mod collection;
 pub mod dev;
 pub mod enumerator;
@@ -26,6 +31,7 @@ pub mod factory;
 mod imports;
 pub mod notify;
 pub mod ptr;
+pub mod service;
 pub mod store;
 pub mod table;
 
@@ -36,7 +42,13 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
     if reason != DLL_PROCESS_ATTACH {
         return 1;
     }
-    let ok = factory::init() && enumerator::init() && collection::init() && dev::init() && store::init();
+    let ok = factory::init()
+        && enumerator::init()
+        && collection::init()
+        && dev::init()
+        && store::init()
+        && client::init()
+        && service::init();
     u32::from(ok)
 }
 

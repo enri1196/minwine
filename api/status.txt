@@ -3464,10 +3464,12 @@ dinput.dll DirectInputCreateEx                       tested   tests=conformance:
 dinput.dll DllGetClassObject                         tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # CLSID_DirectInput and CLSID_DirectInputDevice factories, uninitialized objects, no aggregation (D460)
 dinput.dll DllCanUnloadNow                           tested   tests=conformance:m9_dinput,conformance:m9_dinput_nopads,conformance:m9_dinput_scripted,nt_layer::dinput,runtime::dinput   # S_OK exactly when no object, factory or lock is alive (D460)
 
-# M9 Task 32 slice 3 (D477, D479 to D482): mmdevapi.dll's device half over
+# M9 Task 32 slices 3 and 4 (D477, D479 to D487): mmdevapi.dll over
 # window-bridge operation 114: MMDeviceEnumerator, IMMDeviceCollection,
-# IMMDevice/IMMEndpoint, the read-only property store (PKEY_Device_FriendlyName)
-# and notification registration with its worker. Documented answers only;
-# the rest is marked "to check" against the native probe (D477 item 2).
-mmdevapi.dll DllGetClassObject                       partial  tests=conformance:m9_mmdevice,wasapi::tests,registry::tests   # CLSID_MMDeviceEnumerator's factory (registered by seed level 5), no aggregation; the device half of D480; IMMDevice::Activate answers E_NOINTERFACE for IAudioClient until slice 4 and the session managers until slice 5, logged (D479, D480)
-mmdevapi.dll DllCanUnloadNow                         tested   tests=conformance:m9_mmdevice   # S_OK exactly when no object, factory or lock is alive and the notification worker never started (it pins the DLL, D479, D481)
+# IMMDevice/IMMEndpoint, the read-only property store (PKEY_Device_FriendlyName),
+# notification registration with its worker, and WASAPI's shared-mode render
+# half (IAudioClient/2/3, IAudioRenderClient, IAudioClock/2,
+# IAudioStreamVolume). Documented answers only; the rest is marked "to check"
+# against the native probe (D477 item 2).
+mmdevapi.dll DllGetClassObject                       partial  tests=conformance:m9_mmdevice,conformance:m9_wasapi,wasapi::tests,wasapi::client_tests,registry::tests   # CLSID_MMDeviceEnumerator's factory (registered by seed level 5), no aggregation; the device half of D480 and the render half of D483 to D486; capture, the session managers, ISimpleAudioVolume and IChannelAudioVolume answer E_NOINTERFACE until slice 5, logged (D480, D486)
+mmdevapi.dll DllCanUnloadNow                         tested   tests=conformance:m9_mmdevice,conformance:m9_wasapi   # S_OK exactly when no object (clients and their services included), factory or lock is alive and the notification worker never started (it pins the DLL, D479, D481)

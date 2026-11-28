@@ -138,8 +138,20 @@ pub fn call(args: &[u64]) -> Option<u64> {
 /// The HRESULT of an operation 114 answer (D482): a pending status is
 /// `E_FAIL`, logged once.
 pub fn code(answer: Option<u64>) -> u32 {
-    let st = answer.map_or(u32::MAX, |v| v as u32);
-    status::hresult(st).unwrap_or_else(|| {
+    code_with(answer, status::hresult)
+}
+
+/// The status in an operation 114 answer (`u32::MAX` when the gate
+/// refused the call).
+pub fn status_of(answer: Option<u64>) -> u32 {
+    answer.map_or(u32::MAX, |v| v as u32)
+}
+
+/// [`code`] with a call site's own map (D486 item 5): a status the map
+/// leaves pending is `E_FAIL`, logged once.
+pub fn code_with(answer: Option<u64>, map: fn(u32) -> Option<u32>) -> u32 {
+    let st = status_of(answer);
+    map(st).unwrap_or_else(|| {
         if NOTED.fetch_or(2, Ordering::Relaxed) & 2 == 0 {
             log(&[b"mmdevapi: operation 114 answered 0x", &hex32(st), b", which has no HRESULT yet (D482)"]);
         }
@@ -173,6 +185,15 @@ pub fn cotask_string(units: impl Iterator<Item = u16> + Clone) -> u64 {
     p
 }
 
+/// A `CoTaskMemAlloc` copy of `bytes`, or 0 without memory.
+pub fn cotask_bytes(bytes: &[u8]) -> u64 {
+    let p = k::CoTaskMemAlloc(bytes.len() as u64);
+    if p != 0 {
+        ptr::bytes_mut(p, bytes.len()).copy_from_slice(bytes);
+    }
+    p
+}
+
 // ------------------------------------------------------------ the log
 
 /// One `MinwineLog` line (D66).
@@ -188,8 +209,9 @@ pub fn log(parts: &[&[u8]]) {
     let _ = ptr::gate_call(&RawCall::new(Sysno::MinwineLog, &[buf.as_ptr() as u64, n as u64]));
 }
 
-/// Lines already written: 1 the absent client interfaces, 2 a pending
-/// status, 4 lost notifications, 8 the worker's failure.
+/// Lines already written: 1 the absent session managers, 2 a pending
+/// status, 4 lost notifications, 8 the worker's failure, 16 a left-out
+/// stream flag (D483), 32 a service slice 5 builds (D486).
 static NOTED: AtomicU32 = AtomicU32::new(0);
 
 /// Log `parts` once per process under `bit`.

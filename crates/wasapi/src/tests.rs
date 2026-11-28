@@ -142,10 +142,14 @@ fn collection_items_are_numbered_from_zero() {
 }
 
 #[test]
-fn activation_answers_no_interface_and_invalidated_endpoints() {
-    let later = device::activation(&guid::IID_IAUDIOCLIENT);
-    assert_eq!(later, Activation::Later { name: "IAudioClient", slice: 4 });
-    assert_eq!(device::activation(&guid::IID_IAUDIOCLIENT3), Activation::Later { name: "IAudioClient3", slice: 4 });
+fn activation_makes_clients_and_answers_no_interface_and_invalidated_endpoints() {
+    for g in [guid::IID_IAUDIOCLIENT, guid::IID_IAUDIOCLIENT2, guid::IID_IAUDIOCLIENT3] {
+        assert_eq!(device::activation(&g), Activation::Client);
+    }
+    assert_eq!(device::activate(device::DEVICE_STATE_ACTIVE, Activation::Client), hr::S_OK);
+    assert_eq!(device::activate(device::DEVICE_STATE_NOTPRESENT, Activation::Client), hr::AUDCLNT_E_DEVICE_INVALIDATED);
+    let later = device::activation(&guid::IID_IAUDIOSESSIONMANAGER);
+    assert_eq!(later, Activation::Later { name: "IAudioSessionManager", slice: 5 });
     assert_eq!(
         device::activation(&guid::IID_IAUDIOSESSIONMANAGER2),
         Activation::Later { name: "IAudioSessionManager2", slice: 5 }
@@ -153,7 +157,7 @@ fn activation_answers_no_interface_and_invalidated_endpoints() {
     for g in [guid::IID_IAUDIOENDPOINTVOLUME, guid::IID_IAUDIOMETERINFORMATION, guid::IID_IDEVICETOPOLOGY] {
         assert_eq!(device::activation(&g), Activation::LeftOut);
     }
-    for g in [guid::IID_IUNKNOWN, guid::IID_IMMDEVICE, G] {
+    for g in [guid::IID_IUNKNOWN, guid::IID_IMMDEVICE, guid::IID_IAUDIORENDERCLIENT, G] {
         assert_eq!(device::activation(&g), Activation::Unknown);
     }
     for a in [later, Activation::LeftOut, Activation::Unknown] {

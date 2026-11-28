@@ -1,0 +1,27 @@
+# M9 Task 32 slice 4 (D483 to D487; the fixture's rules are D487): WASAPI's
+# shared-mode render half through COM only (tests/guest-progs/m9_wasapi.c).
+# Self-checking: Wine's mmdevapi is not Windows', and the native probe
+# m9_wasapi_probe has not run yet (D477 item 2), so the program checks only
+# what Microsoft documents and what D483 to D486 decided; their "to check"
+# points are minwine's choices, not Windows' observed behaviour. Inside the
+# profile's own PipeWire instance: IAudioClient/2/3 on `minwine test sink`,
+# the mix format and IsFormatSupported, Initialize's checks, the render
+# buffer's sequencing, event-driven refill, the clock, the stream volume,
+# Stop/Reset/Start and the services' lifetimes. xtask records the sink's
+# monitor and checks two tones: left 880 Hz at 0.5 (written at 1.0 by a
+# 48000 Hz float client with its left stream volume at 0.5), then right
+# 1320 Hz at 0.25 (written by a 44100 Hz 16-bit client through
+# AUTOCONVERTPCM), each client's other channel silent.
+exe = m9_wasapi.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 6000
+audio-tone = left 880 0.5 600 0..2500
+audio-tone = right 1320 0.25 600 600..4500
+# The temporary slice 5 service refusal is logged (D486 item 1), and no
+# operation 114 status lacks an HRESULT (D482).
+stderr-has = minwine[guest]: restriction wasapi-audio-service absent (slice): IAudioClient::GetService(ISimpleAudioVolume) asked
+stderr-lacks = minwine[guest]: mmdevapi:

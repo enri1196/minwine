@@ -184,8 +184,22 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   endpoint table, a read-only IPropertyStore with PKEY_Device_FriendlyName,
   CoTaskMem-owned IDs and values, and notification registration with its
   worker thread. Only documented behaviour is claimed; the rest waits for
-  the native probe. IAudioClient answers E_NOINTERFACE until slice 4. The
-  m9_mmdevice case checks it in the `audio-loopback` profile.
+  the native probe. The m9_mmdevice case checks it in the `audio-loopback`
+  profile.
+- WASAPI's shared-mode render half (M9 Task 32 slice 4, D483 to D487):
+  `IMMDevice::Activate` gives IAudioClient, IAudioClient2 and IAudioClient3
+  on one object over an operation 114 stream: the state machine,
+  Initialize's checks (exclusive mode refused, loopback and rate adjustment
+  left out), the 48 kHz float mix format, IsFormatSupported with a built
+  closest match, AUTOCONVERTPCM, periods and buffer sizes from SDL's device
+  buffer, IAudioRenderClient's checkout sequencing and silent and partial
+  releases, event-driven mode set by the stream's relay, IAudioClock and
+  IAudioClock2 (bytes, STATUS's query time) and IAudioStreamVolume
+  (per-channel factors). Services keep their client alive. Points the
+  documentation leaves open are marked "to check" against the native probe.
+  Capture, sessions, ISimpleAudioVolume and IChannelAudioVolume answer
+  E_NOINTERFACE until slice 5, logged. The m9_wasapi case checks it in the
+  `audio-loopback` profile, with two tones captured independently.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

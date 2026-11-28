@@ -14,7 +14,7 @@ use wasapi::{hr, id};
 use crate::base::{self, read_guid};
 use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 use crate::table::Table;
-use crate::{f, store};
+use crate::{client, f, store};
 
 const ENDPOINT: u64 = 8;
 const REFS: u64 = 16;
@@ -108,7 +108,9 @@ extern "system" fn release(this: u64) -> u32 {
 }
 
 /// `HRESULT Activate(REFIID, DWORD dwClsCtx, PROPVARIANT
-/// *pActivationParams, void **ppInterface)`.
+/// *pActivationParams, void **ppInterface)`: IAudioClient, IAudioClient2
+/// and IAudioClient3 make a client (D483 item 1); the session managers
+/// wait for slice 5, logged once (D480).
 extern "system" fn activate(this: u64, iid: u64, _ctx: u32, _params: u64, out: u64) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
@@ -118,7 +120,8 @@ extern "system" fn activate(this: u64, iid: u64, _ctx: u32, _params: u64, out: u
         return hr::E_POINTER;
     }
     let what = device::activation(&read_guid(iid));
-    let state = state_of(object(this));
+    let o = object(this);
+    let state = state_of(o);
     if let (Activation::Later { name, slice }, device::DEVICE_STATE_ACTIVE) = (what, state) {
         let s = [b'0' + (slice % 10) as u8];
         base::once(
@@ -132,7 +135,11 @@ extern "system" fn activate(this: u64, iid: u64, _ctx: u32, _params: u64, out: u
             ],
         );
     }
-    device::activate(state, what)
+    let h = device::activate(state, what);
+    if h == hr::S_OK && what == Activation::Client {
+        return client::create(flow_of(o), &read_guid(o + GUID), out);
+    }
+    h
 }
 
 /// `HRESULT OpenPropertyStore(DWORD stgmAccess, IPropertyStore **)`.

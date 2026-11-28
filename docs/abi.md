@@ -3584,7 +3584,7 @@ waits. CLOSE ends the watch; at the process's end `stop_platform` ends
 every watch and closes every stream before the platform stops. A process
 holds at most 64 streams, so at most 64 eventfds and watches.
 
-## M9 mmdevapi.dll (D477, D479 to D482)
+## M9 mmdevapi.dll (D477, D479 to D487)
 
 M9 Task 32 adds the guest DLL **`mmdevapi.dll`** (`0x3FF8_1900_0000`),
 the first of the audio DLLs over operation 114. No syscall number, NT call
@@ -3619,6 +3619,43 @@ must not take `NOTIFY` while it does. It drops what was queued before it
 started, then calls the registered clients for each record under an SRW lock
 that `UnregisterEndpointNotificationCallback` takes exclusive.
 
-**Statuses** (D482). `wasapi::status::hresult` maps operation 114's
+**Statuses** (D482, D486). `wasapi::status::hresult` maps operation 114's
 statuses to HRESULTs; a status without a documented HRESULT answers
-`E_FAIL` and logs `mmdevapi: operation 114 answered 0x...` once.
+`E_FAIL` and logs `mmdevapi: operation 114 answered 0x...` once. Three call
+sites map their own: Initialize's OPEN (`STATUS_NO_SUCH_DEVICE` is
+`AUDCLNT_E_DEVICE_INVALIDATED`, `STATUS_INVALID_BUFFER_SIZE`
+`AUDCLNT_E_BUFFER_SIZE_ERROR`), SetEventHandle's EVENT (a refused handle is
+`E_INVALIDARG`) and IsFormatSupported's FORMAT (`STATUS_NO_SUCH_DEVICE` is
+`AUDCLNT_E_DEVICE_INVALIDATED`).
+
+**The audio client** (D483 to D486). `IMMDevice::Activate` with
+IID_IAudioClient, IID_IAudioClient2 or IID_IAudioClient3 gives one object
+(IAudioClient3's vtable, the free-threaded marshaler aggregated) bound to
+the endpoint: `Initialize` opens a *fixed* operation 114 stream on the
+endpoint's GUID (OPEN, no event), and the last reference closes it
+(CLOSE). Its calls map onto operation 114 as follows:
+
+| method | operation 114 |
+|---|---|
+| GetMixFormat, IsFormatSupported, GetDevicePeriod, IAudioClient3's queries | ENDPOINTS (the endpoint's state and SDL's device format), and FORMAT for a format IsFormatSupported supports exactly |
+| Initialize, InitializeSharedAudioStream | OPEN with the stream's format (the six slots read from WAVEFORMATEX or WAVEFORMATEXTENSIBLE) and a capacity of at least two SDL device buffers |
+| GetCurrentPadding, IAudioRenderClient::GetBuffer, the clock | STATUS (padding, `consumed`, the epoch, the query time) |
+| Start, Stop, Reset | START_STREAM, STOP_STREAM, RESET |
+| SetEventHandle | EVENT |
+| IAudioRenderClient::ReleaseBuffer | WRITE of the released frames from the client's own buffer (flag `SILENT` for `AUDCLNT_BUFFERFLAGS_SILENT`) |
+| IAudioStreamVolume's setters | GAIN with gain 1.0 and one factor per channel (none when all are 1.0) |
+
+The mix format is a `WAVEFORMATEXTENSIBLE`, 32-bit float at 48000 Hz with
+SDL's channel count (1, 2, 4, 6 or 8, else 2) and its `KSAUDIO_SPEAKER_*`
+mask. GetMixFormat, IsFormatSupported's closest match and
+GetCurrentSharedModeEnginePeriod return fresh `CoTaskMemAlloc` blocks.
+GetDevicePeriod and GetStreamLatency are SDL's device buffer as a duration
+(no latency is measured). IAudioClock gives bytes and `nAvgBytesPerSec`,
+with STATUS's query time as the QPC position (100 ns, D475 item 9).
+GetService gives IAudioRenderClient, IAudioClock (IAudioClock2 by
+QueryInterface) and IAudioStreamVolume, each holding a reference on its
+client; IAudioCaptureClient on a capture client, ISimpleAudioVolume,
+IChannelAudioVolume and IAudioSessionControl answer `E_NOINTERFACE` until
+slice 5 and log `restriction wasapi-audio-service absent (slice): ...` once.
+A refused loopback, rate-adjust or unknown stream flag logs `restriction
+wasapi-stream-flag absent: ...` once.

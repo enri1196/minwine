@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-471 entries: 460 active, 11 superseded.
+476 entries: 465 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -493,8 +493,13 @@ is in `claude.md`, section "Decisions".
 | D477 | M9 Task 32: scope, interfaces, the native probe, the physical session and the format policy | active | M9 | — | — | [D477-m9-task-32-scope-interfaces-the-native-probe-the-physical-session-and-format-policy.md](D477-m9-task-32-scope-interfaces-the-native-probe-the-physical-session-and-format-policy.md) |
 | D478 | M9 Task 32: operation 114 selector EVENT sets a stream's event after OPEN (amends D469, D475) | active | M9 | — | — | [D478-m9-task-32-operation-114-selector-event-sets-a-streams-event-after-open-amends-d469-d475.md](D478-m9-task-32-operation-114-selector-event-sets-a-streams-event-after-open-amends-d469-d475.md) |
 | D479 | M9 Task 32: mmdevapi.dll's layout, its class registration, its objects and the wasapi host crate | active | M9 | — | — | [D479-m9-task-32-mmdevapi-dll-layout-registration-objects-and-the-wasapi-host-crate.md](D479-m9-task-32-mmdevapi-dll-layout-registration-objects-and-the-wasapi-host-crate.md) |
-| D480 | M9 Task 32: endpoint IDs, states and roles, the device interfaces and the read-only property store | active | M9 | — | — | [D480-m9-task-32-endpoint-ids-states-roles-the-device-interfaces-and-the-read-only-property-store.md](D480-m9-task-32-endpoint-ids-states-roles-the-device-interfaces-and-the-read-only-property-store.md) |
-| D481 | M9 Task 32: notification clients, the worker thread and no callback after unregister | active | M9 | — | — | [D481-m9-task-32-notification-clients-the-worker-thread-and-no-callback-after-unregister.md](D481-m9-task-32-notification-clients-the-worker-thread-and-no-callback-after-unregister.md) |
-| D482 | M9 Task 32: the HRESULTs of operation 114's statuses (amends D475) | active | M9 | — | — | [D482-m9-task-32-the-hresults-of-operation-114s-statuses-amends-d475.md](D482-m9-task-32-the-hresults-of-operation-114s-statuses-amends-d475.md) |
+| D480 | M9 Task 32: endpoint IDs, states and roles, the device interfaces and the read-only property store | active | M9 | D483, D484 | — | [D480-m9-task-32-endpoint-ids-states-roles-the-device-interfaces-and-the-read-only-property-store.md](D480-m9-task-32-endpoint-ids-states-roles-the-device-interfaces-and-the-read-only-property-store.md) |
+| D481 | M9 Task 32: notification clients, the worker thread and no callback after unregister | active | M9 | D484 | — | [D481-m9-task-32-notification-clients-the-worker-thread-and-no-callback-after-unregister.md](D481-m9-task-32-notification-clients-the-worker-thread-and-no-callback-after-unregister.md) |
+| D482 | M9 Task 32: the HRESULTs of operation 114's statuses (amends D475) | active | M9 | D486 | — | [D482-m9-task-32-the-hresults-of-operation-114s-statuses-amends-d475.md](D482-m9-task-32-the-hresults-of-operation-114s-statuses-amends-d475.md) |
+| D483 | M9 Task 32: IAudioClient, IAudioClient2 and IAudioClient3 on operation 114 (amends D480) | active | M9 | — | — | [D483-m9-task-32-iaudioclient-iaudioclient2-and-iaudioclient3-on-operation-114-amends-d480.md](D483-m9-task-32-iaudioclient-iaudioclient2-and-iaudioclient3-on-operation-114-amends-d480.md) |
+| D484 | M9 Task 32: the mix format, IsFormatSupported and the formats Initialize accepts (amends D480, D481) | active | M9 | — | — | [D484-m9-task-32-the-mix-format-isformatsupported-and-the-formats-initialize-accepts-amends-d480-d481.md](D484-m9-task-32-the-mix-format-isformatsupported-and-the-formats-initialize-accepts-amends-d480-d481.md) |
+| D485 | M9 Task 32: IAudioRenderClient, buffer sequencing and event-driven mode | active | M9 | — | — | [D485-m9-task-32-iaudiorenderclient-buffer-sequencing-and-event-driven-mode.md](D485-m9-task-32-iaudiorenderclient-buffer-sequencing-and-event-driven-mode.md) |
+| D486 | M9 Task 32: the clock, the stream volume, the services' lifetimes and endpoint invalidation (amends D482) | active | M9 | — | — | [D486-m9-task-32-the-clock-the-stream-volume-the-services-lifetimes-and-endpoint-invalidation-amends-d482.md](D486-m9-task-32-the-clock-the-stream-volume-the-services-lifetimes-and-endpoint-invalidation-amends-d482.md) |
+| D487 | M9 Task 32: the m9_wasapi fixture and its two tones | active | M9 | — | — | [D487-m9-task-32-the-m9-wasapi-fixture-and-its-two-tones.md](D487-m9-task-32-the-m9-wasapi-fixture-and-its-two-tones.md) |
 
 <!-- index:end -->

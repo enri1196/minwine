@@ -1,4 +1,4 @@
-//! mmdevapi's and WASAPI's pure logic (M9 Task 32, D479 to D482).
+//! mmdevapi's and WASAPI's pure logic (M9 Task 32, D479 to D487).
 //!
 //! `no_std`, no allocator, no dependency, no `unsafe`: `guest-dlls/mmdevapi`
 //! copies values out of guest memory and out of window-bridge operation
@@ -14,21 +14,31 @@
 //! - [`table`]: operation 114's ENDPOINTS and NOTIFICATIONS records;
 //! - [`notify`]: the notification clients and the callbacks a record gives
 //!   (D481);
-//! - [`status`]: the HRESULT of each operation 114 status (D482).
+//! - [`status`]: the HRESULT of each operation 114 status (D482);
+//! - [`format`]: WAVEFORMATEX(TENSIBLE) in and out, the mix format and the
+//!   formats shared mode supports (D484);
+//! - [`client`]: the audio client's checks, periods, states, render
+//!   buffer, services, clock and stream volume (D483, D485, D486);
+//! - [`stream`]: operation 114's OPEN and STATUS records.
 //!
 //! What Microsoft's documentation leaves open is marked "to check" in the
 //! decisions and here, with the native probe line that settles it.
 
 #![no_std]
 
+pub mod client;
 pub mod device;
+pub mod format;
 pub mod guid;
 pub mod hr;
 pub mod id;
 pub mod notify;
 pub mod props;
 pub mod status;
+pub mod stream;
 pub mod table;
 
+#[cfg(test)]
+mod client_tests;
 #[cfg(test)]
 mod tests;
