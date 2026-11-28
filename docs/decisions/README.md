@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-422 entries: 411 active, 11 superseded.
+423 entries: 412 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -447,5 +447,6 @@ is in `claude.md`, section "Decisions".
 | D431 | Second-instance steps in the Notepad++ and SumatraPDF scripts | active | M10 | — | — | [D431-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md](D431-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md) |
 | D432 | Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths | active | M10 | D433 | — | [D432-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md](D432-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md) |
 | D433 | Native runs of m9_second_instance: how message-only windows are found | active | M10 | — | — | [D433-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md](D433-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md) |
+| D434 | Launcher titles in the M10 target set: Unvanquished and its dedicated server | active | M10 | — | — | [D434-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md](D434-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md) |
 
 <!-- index:end -->

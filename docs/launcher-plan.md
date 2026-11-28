@@ -84,7 +84,7 @@ others happen between a parent and its child.
 | 3b | **Done (D426).** Every root joins `<prefix>/run/objects`; names, sections, ids and `OpenProcess` reach across launches. Hardening: a 5 s lock wait reports its holder; region indices are checked and chain walks are bounded; a test kills members at random. The conformance runner's `second-launch` key, and `m9_cross_launch` (`ok` under minwine, with X-find and X-copydata as xfail until phase 4). | D entry, arena or prefix map, nt-layer | the user's decision (§7) |
 | 4 | **Done (D427–D430).** HWNDs and the window table are prefix-wide; lookups, posts, sends, nested sends and `WM_COPYDATA` reach other processes. `m9_launcher` and `m9_cross_launch` pass every check under minwine with no xfail. Step 5 done: native run r3 46121042150 (D430) showed timed-out sends are withdrawn (now done across processes too) and `SMTO_ABORTIFHUNG` waits out its timeout as minwine's does. Recorded differences: a broadcast's last error 5 (UIPI from the runner's session) and the missing `IsHungAppWindow`. A window namespace shared by processes, for lookup (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and `WM_COPYDATA` / posted messages with marshaling. It amends D334. | D entry, user32 | phase 3b's shared region |
 | 4b | **Started** (§6.3; D431, D432). Neither program runs under minwine yet. Their hand-overs are reproduced in `m9_second_instance`: SumatraPDF's passes; Notepad++'s stops at its message-only window (nine xfail). The scripts are D431 (amends D242); what Notepad++'s hand-over needs is D432, being built. Native run r1 filed: all but one check passed; FindWindow finds message-only windows, against D432 item 1. D432 is built: under minwine both hand-overs pass, with only `N-msgonly-parent` xfail. Native run r2 passed all 23 checks; D433 amends D432 with how message-only windows are found. Open: the programs themselves, which wait for Task 45. Real-program second-instance scripts for Notepad++ and SumatraPDF | targets D entry, scripts | phase 4 |
-| 5 | **Started** (§6.4). Three candidates in the manifest (`unvanquished`, `unvanquished-server`, `openmw`); Draft F (§8) for the user to select. Launcher titles in the M10 target set | M10 selection D entry | M10 |
+| 5 | **Done (D434).** The user selected `unvanquished` (gl) and `unvanquished-server` (console) as the M10 launcher titles; `openmw` stays a candidate (§6.4). Running them is Task 45's work. Launcher titles in the M10 target set | M10 selection D entry | M10 |
 
 ## 6. Findings
 
@@ -417,7 +417,7 @@ The pieces, each smallest first:
    members. Each member's image path, as the guest sees it, goes into the
    region's member table.
 
-### Draft F. Launcher titles in the M10 target set (proposed)
+### Draft F. Launcher titles in the M10 target set (recorded as D434)
 
 **Decision (proposed).** Select `unvanquished` (tier gl) and
 `unvanquished-server` (tier console) from the manifest as the launcher
