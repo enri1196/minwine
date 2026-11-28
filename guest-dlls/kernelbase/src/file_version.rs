@@ -2,6 +2,9 @@
 use crate::base::{self, Block, Wide, err};
 use crate::{file, process};
 use guest_common::ptr::{self, addr_of, read_u16, read_u32, write_u16, write_u32};
+// Shared source with the host `pe` crate: kernelbase uses `version` and
+// `resource`; the host also uses `first_resource` (runtime's identity).
+#[allow(dead_code)]
 #[path = "../../../crates/pe/src/resource_file.rs"]
 pub(crate) mod resource_file;
 

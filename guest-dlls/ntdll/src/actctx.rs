@@ -405,11 +405,7 @@ pub extern "system" fn RtlQueryInformationActivationContext(
             a.need = 16;
             if a.fits() {
                 // The process default answers NULL (run r1).
-                let handle = if o == process_obj() && (flags & QUERY_USE_ACTIVE != 0 || h == 0) {
-                    0
-                } else {
-                    o
-                };
+                let handle = if o == process_obj() && (flags & QUERY_USE_ACTIVE != 0 || h == 0) { 0 } else { o };
                 if flags & QUERY_NO_ADDREF == 0 {
                     add_ref(handle);
                 }
