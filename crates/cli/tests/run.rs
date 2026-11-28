@@ -13,7 +13,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use common::{KillOnDrop, fixture, min_with_code, minwine, scratch_exe, wait_started};
+use common::{KillOnDrop, fixture, min_with_code, minwine, minwine_in, scratch_exe, wait_started};
 
 fn run_path(path: &Path, args: &[&str]) -> Output {
     minwine().arg(path).args(args).output().unwrap()
@@ -67,8 +67,11 @@ fn client_ids_are_synthetic() {
         0x65, 0x48, 0x03, 0x04, 0x25, 0x48, 0, 0, 0, // add rax, gs:[0x48]      ; ClientId.UniqueThread
         0xC3,                                        // ret
     ];
-    // Process 8 plus main thread 12, whatever the host pid is.
-    let o = run_bytes("cid.exe", &min_with_code(&code), &[]);
+    // Process 8 plus main thread 12, whatever the host pid is: the first
+    // root of a fresh prefix region (D426), so not the shared test prefix,
+    // where other tests' runs have taken ids already.
+    let exe = scratch_exe("cid.exe", &min_with_code(&code));
+    let o = minwine_in(&common::own_prefix("cid")).arg(&exe).output().unwrap();
     assert_eq!(o.status.code(), Some(20), "{}", stderr(&o));
 }
 
