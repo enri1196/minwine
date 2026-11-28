@@ -4,7 +4,11 @@
 # (tests/guest-progs/m9_second_instance.c). The runner starts it as "first"
 # and, at the same time, as a separate `minwine run` with "second"
 # (second-launch, D426). Natively (no arguments) the program starts the
-# second role itself; no native run is filed yet.
+# second role itself. Native run r1 46134229772 (windows-2025, build
+# 10.0.26100.33828, built from 5487955), docs/m9-evidence/second-instance-r1-windows:
+# every check passed but N-msgonly-hidden, since FindWindow finds another
+# process's message-only window; that check is replaced by the N-msgonly-*
+# lookups, not yet run natively.
 exe = m9_second_instance.exe
 args = first
 since = M9
@@ -15,4 +19,4 @@ second-launch = second
 # minwine has no message-only windows yet, so Notepad++'s hand-over stops
 # at its sender window (§6.3); everything after it is expected to fail
 # (D422). SumatraPDF's hand-over passes.
-xfail = N-msgonly N-msgonly-hidden N-filter N-process N-token N-image N-confirm N-confirm-sender N-data
+xfail = N-msgonly N-msgonly-find N-msgonly-findex N-msgonly-desktop N-msgonly-message N-msgonly-enum N-msgonly-parent N-filter N-process N-token N-image N-confirm N-confirm-sender N-data

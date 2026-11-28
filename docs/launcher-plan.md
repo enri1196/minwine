@@ -83,7 +83,7 @@ others happen between a parent and its child.
 | 3a | **Done.** `OpenProcess` for every family member (D423, B7) and named sections across a family (D424, B3); both checks pass under minwine and are off `xfail`. Open: the file cleanup and the creation race D424 lists. | D entry, nt-layer | phase 2 |
 | 3b | **Done (D426).** Every root joins `<prefix>/run/objects`; names, sections, ids and `OpenProcess` reach across launches. Hardening: a 5 s lock wait reports its holder; region indices are checked and chain walks are bounded; a test kills members at random. The conformance runner's `second-launch` key, and `m9_cross_launch` (`ok` under minwine, with X-find and X-copydata as xfail until phase 4). | D entry, arena or prefix map, nt-layer | the user's decision (§7) |
 | 4 | **Done (D427–D430).** HWNDs and the window table are prefix-wide; lookups, posts, sends, nested sends and `WM_COPYDATA` reach other processes. `m9_launcher` and `m9_cross_launch` pass every check under minwine with no xfail. Step 5 done: native run r3 46121042150 (D430) showed timed-out sends are withdrawn (now done across processes too) and `SMTO_ABORTIFHUNG` waits out its timeout as minwine's does. Recorded differences: a broadcast's last error 5 (UIPI from the runner's session) and the missing `IsHungAppWindow`. A window namespace shared by processes, for lookup (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and `WM_COPYDATA` / posted messages with marshaling. It amends D334. | D entry, user32 | phase 3b's shared region |
-| 4b | **Started** (§6.3; D431, D432). Neither program runs under minwine yet. Their hand-overs are reproduced in `m9_second_instance`: SumatraPDF's passes; Notepad++'s stops at its message-only window (nine xfail). The scripts are D431 (amends D242); what Notepad++'s hand-over needs is D432, being built. Open: the native run of the fixture. Real-program second-instance scripts for Notepad++ and SumatraPDF | targets D entry, scripts | phase 4 |
+| 4b | **Started** (§6.3; D431, D432). Neither program runs under minwine yet. Their hand-overs are reproduced in `m9_second_instance`: SumatraPDF's passes; Notepad++'s stops at its message-only window (nine xfail). The scripts are D431 (amends D242); what Notepad++'s hand-over needs is D432, being built. Native run r1 filed: all but one check passed; FindWindow finds message-only windows, against D432 item 1. Open: run r2 for the message-only lookups, then an entry amending D432. Real-program second-instance scripts for Notepad++ and SumatraPDF | targets D entry, scripts | phase 4 |
 | 5 | Launcher titles in the M10 target set | M10 selection D entry | M10 |
 
 ## 6. Findings
@@ -219,7 +219,13 @@ same order. Under minwine:
   `ChangeWindowMessageFilterEx`, `OpenProcessToken`, `GetTokenInformation`,
   `GetSidSubAuthority`, `GetSidSubAuthorityCount` and
   `QueryFullProcessImageNameW`.
-- No native run of the fixture is filed yet.
+- **Native run r1** (46134229772, built from 5487955,
+  `docs/m9-evidence/second-instance-r1-windows`): every check passed but
+  one. `N-msgonly-hidden` failed: on Windows, `FindWindow` from the first
+  finds the second's message-only window. So D432 item 1 is wrong there.
+  The fixture now checks each lookup instead (`N-msgonly-find`, `-findex`,
+  `-desktop`, `-message`, `-enum`, `-parent`), as Windows is expected to
+  answer them. A run r2 confirms them before an entry amends D432.
 
 What this changes:
 - The second-instance scripts amend D242 (Draft D, §8; recorded as D431).

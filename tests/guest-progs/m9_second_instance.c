@@ -32,7 +32,16 @@
 //   check N-restore    a plain send to it returns the first's answer
 //   check N-state      IsWindow 1, IsZoomed 0, IsIconic 0 on it
 //   check N-msgonly    the second makes a message-only window
-//   check N-msgonly-hidden  FindWindow in the first does not find it
+//   check N-msgonly-find     FindWindow in the first finds it (run r1:
+//                            Windows does, from another process)
+//   check N-msgonly-findex   ... and so does FindWindowEx with parent 0
+//   check N-msgonly-desktop  FindWindowEx with the desktop window as parent
+//                            does not
+//   check N-msgonly-message  FindWindowEx with HWND_MESSAGE as parent does
+//   check N-msgonly-enum     EnumWindows does not list it
+//   check N-msgonly-parent   in the second: GetParent gives 0, and
+//                            GetAncestor(GA_PARENT) a window that is not the
+//                            desktop window
 //   check N-filter     ChangeWindowMessageFilterEx on it returns TRUE
 //   check N-process    the first opens the sender window's process by id
 //   check N-token      ... and reads its integrity level (medium or more)
@@ -67,6 +76,10 @@ static HMODULE user32_, advapi32_, kernel32_;
 #define AllowSetForegroundWindow(...) UF(AllowSetForegroundWindow)(__VA_ARGS__)
 #define ChangeWindowMessageFilterEx(...) UF(ChangeWindowMessageFilterEx)(__VA_ARGS__)
 #define GetWindowThreadProcessId(...) UF(GetWindowThreadProcessId)(__VA_ARGS__)
+#define GetDesktopWindow(...) UF(GetDesktopWindow)(__VA_ARGS__)
+#define GetParent(...) UF(GetParent)(__VA_ARGS__)
+#define GetAncestor(...) UF(GetAncestor)(__VA_ARGS__)
+#define EnumWindows(...) UF(EnumWindows)(__VA_ARGS__)
 #define SendMessageW(...) UF(SendMessageW)(__VA_ARGS__)
 #define SendMessageTimeoutW(...) UF(SendMessageTimeoutW)(__VA_ARGS__)
 #define PeekMessageW(...) UF(PeekMessageW)(__VA_ARGS__)
@@ -131,7 +144,10 @@ static int wieq(const WCHAR *a, const WCHAR *b) {
 
 // ------------------------------------------------------------ the first
 
-static int n_process = 1, n_token = 1, n_image = 1, n_confirm = 1, n_msgonly_hidden = 1;
+static int n_process = 1, n_token = 1, n_image = 1, n_confirm = 1;
+// The message-only window's lookups from the first, made at the first
+// WM_COPYDATA (-1: not yet made).
+static int mo_find = -1, mo_findex = -1, mo_desktop = -1, mo_message = -1, mo_enum = -1;
 static unsigned n_seen;   // bit per payload received intact and confirmed
 static int n_calls;       // WM_COPYDATA messages received
 static int s_copydata;
@@ -174,15 +190,35 @@ static int sender_trusted(HWND claimed) {
     return same;
 }
 
+static HWND enum_target;
+static int enum_seen;
+
+static BOOL CALLBACK enum_proc(HWND h, LPARAM lp) {
+    (void)lp;
+    if (h == enum_target)
+        enum_seen = 1;
+    return TRUE;
+}
+
+/// How another process sees a message-only window: by FindWindow and
+/// FindWindowEx with each parent, and by EnumWindows.
+static void msgonly_lookups(HWND claimed) {
+    mo_find = FindWindowW(IPC_CLASS, 0) == claimed;
+    mo_findex = FindWindowExW(0, 0, IPC_CLASS, 0) == claimed;
+    mo_desktop = FindWindowExW(GetDesktopWindow(), 0, IPC_CLASS, 0) == 0;
+    mo_message = FindWindowExW(HWND_MESSAGE, 0, IPC_CLASS, 0) == claimed;
+    enum_target = claimed;
+    enum_seen = 0;
+    mo_enum = EnumWindows(enum_proc, 0) && !enum_seen;
+}
+
 static LRESULT CALLBACK npp_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == NPPM_RESTORE)
         return 0; // "not in the system tray"
     if (msg == WM_COPYDATA) {
         HWND claimed = (HWND)wp;
-        n_calls++;
-        // A message-only window is not a window FindWindow finds.
-        if (FindWindowW(IPC_CLASS, 0))
-            n_msgonly_hidden = 0;
+        if (n_calls++ == 0 && claimed)
+            msgonly_lookups(claimed);
         if (!sender_trusted(claimed))
             return TRUE;
         COPYDATASTRUCT *c = (COPYDATASTRUCT *)lp;
@@ -292,7 +328,11 @@ static void first(int spawn) {
     verdict("N-image", got && n_process && n_token && n_image, "the sender's image path is not the first's");
     verdict("N-confirm", got && n_confirm, "a WM_COPYDATA was not confirmed through the sender window");
     verdict("N-data", n_seen == 7, "the three payloads did not all arrive intact");
-    verdict("N-msgonly-hidden", got && n_msgonly_hidden, "FindWindow found the message-only window");
+    verdict("N-msgonly-find", mo_find == 1, "FindWindow did not find the message-only window");
+    verdict("N-msgonly-findex", mo_findex == 1, "FindWindowEx(0, ...) did not find the message-only window");
+    verdict("N-msgonly-desktop", mo_desktop == 1, "FindWindowEx(desktop, ...) found the message-only window");
+    verdict("N-msgonly-message", mo_message == 1, "FindWindowEx(HWND_MESSAGE, ...) did not find it");
+    verdict("N-msgonly-enum", mo_enum == 1, "EnumWindows listed the message-only window");
     verdict("S-copydata", s_copydata, "the open command did not arrive intact");
     if (child) {
         DWORD code = 0;
@@ -336,8 +376,8 @@ static void second_npp(void) {
     }
     verdict("N-find", w != 0, "the first's frame is not found by class");
     if (!w) {
-        const char *rest[] = {"N-restore", "N-state", "N-msgonly", "N-filter", "N-confirm-sender"};
-        for (unsigned i = 0; i < 5; i++)
+        const char *rest[] = {"N-restore", "N-state", "N-msgonly", "N-msgonly-parent", "N-filter", "N-confirm-sender"};
+        for (unsigned i = 0; i < 6; i++)
             verdict(rest[i], 0, "the first's frame is not found");
         return;
     }
@@ -356,6 +396,9 @@ static void second_npp(void) {
                                                          GetModuleHandleW(0), 0)
                                        : 0;
     verdict("N-msgonly", ipc != 0, "no message-only window");
+    HWND up = ipc ? GetAncestor(ipc, GA_PARENT) : 0;
+    verdict("N-msgonly-parent", ipc && !GetParent(ipc) && up && up != GetDesktopWindow(),
+            "GetParent or GetAncestor(GA_PARENT) of the message-only window differ");
     verdict("N-filter", ipc && ChangeWindowMessageFilterEx(ipc, WM_COPYDATA, MSGFLT_ALLOW, 0) != 0,
             "ChangeWindowMessageFilterEx failed (or no window)");
     if (!ipc) {
