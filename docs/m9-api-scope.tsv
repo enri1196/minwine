@@ -10335,6 +10335,7 @@ minwine-private	platform-request-family	private	n/a	missing	T03	M9-private-new	p
 minwine-private	sent-message-bridge	private	n/a	missing	T23	M9-private-new	private-bridge	static
 minwine-private	timer-scheduler-bridge	private	n/a	missing	T08	M9-private-new	private-bridge	static
 minwine-private	window-queue-bridge	private	n/a	missing	T04	M9-private-new	private-bridge	static
+minwine-private	xaudio2-service-bridge	private	n/a	missing	T34	M9-private-new	private-bridge	static
 mmdevapi.dll	AETraceOutputDebugString	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 mmdevapi.dll	ActivateAudioInterfaceAsync	later	later	partial	T32	M9-bounded	mmdevapi-wasapi-shared	mmdevapi-device
 mmdevapi.dll	CleanupDeviceAPI	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -20076,8 +20077,8 @@ xaudio2_9.dll	CreateFX	later	later	missing	T34	M9-bounded	xaudio2-faudio-facade	
 xaudio2_9.dll	X3DAudioCalculate	later	later	missing	T34	M9-bounded	xaudio2-faudio-facade	xaudio2-faudio
 xaudio2_9.dll	X3DAudioInitialize	later	later	missing	T34	M9-bounded	xaudio2-faudio-facade	xaudio2-faudio
 xaudio2_9.dll	XAudio2Create	later	later	missing	T34	M9-bounded	xaudio2-faudio-facade	xaudio2-faudio
-xaudio2_9.dll	XAudio2CreateV2_9	later	later	missing	T34	M9-bounded	xaudio2-faudio-facade	xaudio2-faudio
-xaudio2_9.dll	XAudio2CreateWithSharedContexts	later	later	missing	T34	M9-bounded	xaudio2-faudio-facade	xaudio2-faudio
+xaudio2_9.dll	XAudio2CreateV2_9	later	later	missing	POST	post-M9	xaudio2-undocumented-post	xaudio2-undocumented-post
+xaudio2_9.dll	XAudio2CreateWithSharedContexts	later	later	missing	POST	post-M9	xaudio2-undocumented-post	xaudio2-undocumented-post
 xaudio2_9.dll	XAudio2CreateWithVersionInfo	later	later	missing	T34	M9-bounded	xaudio2-faudio-facade	xaudio2-faudio
 xinput1_4.dll	XInputEnable	later	later	tested	T29	M9-bounded	xinput-1-4	xinput
 xinput1_4.dll	XInputGetAudioDeviceIds	later	later	tested	T29	M9-bounded	xinput-1-4	xinput

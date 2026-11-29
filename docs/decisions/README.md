@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-537 entries: 526 active, 11 superseded.
+541 entries: 530 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -245,15 +245,15 @@ is in `claude.md`, section "Decisions".
 | D218 | io_uring and Linux descriptors are required M9 building blocks | active | — | — | — | [D218-io_uring-and-linux-descriptors-are-required-m9-building-blocks.md](D218-io_uring-and-linux-descriptors-are-required-m9-building-blocks.md) |
 | D219 | The userspace synchronization engine stays the production backend | active | — | D239 | — | [D219-the-userspace-synchronization-engine-stays-the-production-backend.md](D219-the-userspace-synchronization-engine-stays-the-production-backend.md) |
 | D220 | Main-thread architecture for SDL and guest threads | active | — | — | — | [D220-main-thread-architecture-for-sdl-and-guest-threads.md](D220-main-thread-architecture-for-sdl-and-guest-threads.md) |
-| D221 | FAudio is a native library behind an original XAudio2 PE facade | active | — | — | — | [D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md](D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md) |
+| D221 | FAudio is a native library behind an original XAudio2 PE facade | active | — | D550 | — | [D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md](D221-faudio-is-a-native-library-behind-an-original-xaudio2-pe-facade.md) |
 | D222 | Kernel candidate policy | active | — | — | — | [D222-kernel-candidate-policy.md](D222-kernel-candidate-policy.md) |
 | D223 | Namespace boundary: parent and descendant processes | active | — | D273, D284 | — | [D223-namespace-boundary-parent-and-descendant-processes.md](D223-namespace-boundary-parent-and-descendant-processes.md) |
 | D224 | M9 ownership ledger, bounded scope and tier additions | active | — | D437, D445 | — | [D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md](D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md) |
-| D225 | Pinned native dependencies and the SDL build path (M9 Task 02) | active | M9 | D497 | — | [D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md](D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md) |
+| D225 | Pinned native dependencies and the SDL build path (M9 Task 02) | active | M9 | D497, D550 | — | [D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md](D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md) |
 | D226 | Host capability probes and the doctor report (M9 Task 02) | active | M9 | — | — | [D226-host-capability-probes-and-the-doctor-report-m9-task-02.md](D226-host-capability-probes-and-the-doctor-report-m9-task-02.md) |
 | D227 | Library bindings: use the maintained crates where they exist (M9 Task 02) | active | M9 | — | — | [D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md](D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md) |
 | D228 | SDL3 is always built and linked, not a cargo feature (M9 Task 02) | active | M9 | — | — | [D228-sdl3-is-always-built-and-linked-not-a-cargo-feature-m9-task-02.md](D228-sdl3-is-always-built-and-linked-not-a-cargo-feature-m9-task-02.md) |
-| D229 | Task 02 probe coverage and the R11 disposition (M9 Task 02) | active | M9 | — | — | [D229-task-02-probe-coverage-and-the-r11-disposition-m9-task-02.md](D229-task-02-probe-coverage-and-the-r11-disposition-m9-task-02.md) |
+| D229 | Task 02 probe coverage and the R11 disposition (M9 Task 02) | active | M9 | D550 | — | [D229-task-02-probe-coverage-and-the-r11-disposition-m9-task-02.md](D229-task-02-probe-coverage-and-the-r11-disposition-m9-task-02.md) |
 | D230 | Explicit Win64 callback frames and untagged RAX (M9 Task 03) | active | M9 | — | — | [D230-explicit-win64-callback-frames-and-untagged-rax-m9-task-03.md](D230-explicit-win64-callback-frames-and-untagged-rax-m9-task-03.md) |
 | D231 | Original-main platform owner and bounded private commands (M9 Task 03) | active | M9 | — | — | [D231-original-main-platform-owner-and-bounded-private-commands-m9-task-03.md](D231-original-main-platform-owner-and-bounded-private-commands-m9-task-03.md) |
 | D232 | Callback registration, lock order and shutdown (M9 Task 03) | active | M9 | D310 | — | [D232-callback-registration-lock-order-and-shutdown-m9-task-03.md](D232-callback-registration-lock-order-and-shutdown-m9-task-03.md) |
@@ -482,7 +482,7 @@ is in `claude.md`, section "Decisions".
 | D466 | M9 Task 31: scope, capture, endpoint identity, the owned PipeWire instance and physical evidence | active | M9 | — | — | [D466-m9-task-31-scope-capture-endpoint-identity-the-owned-pipewire-instance-and-physical-evidence.md](D466-m9-task-31-scope-capture-endpoint-identity-the-owned-pipewire-instance-and-physical-evidence.md) |
 | D467 | M9 Task 31: the SDL audio service, thread ownership, endpoints and device events | active | M9 | D472 | — | [D467-m9-task-31-the-sdl-audio-service-thread-ownership-endpoints-and-device-events.md](D467-m9-task-31-the-sdl-audio-service-thread-ownership-endpoints-and-device-events.md) |
 | D468 | M9 Task 31: audio streams, formats, bounded buffers, the sample clock and counters | active | M9 | D473, D474, D531 | — | [D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md](D468-m9-task-31-audio-streams-formats-bounded-buffers-the-sample-clock-and-counters.md) |
-| D469 | M9 Task 31: window-bridge operation 114, the audio bridge, notifications and guest callback threads | active | M9 | D475, D478 | — | [D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md](D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md) |
+| D469 | M9 Task 31: window-bridge operation 114, the audio bridge, notifications and guest callback threads | active | M9 | D475, D478, D550 | — | [D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md](D469-m9-task-31-window-bridge-operation-114-the-audio-bridge-notifications-and-guest-callback-threads.md) |
 | D470 | M9 Task 31: the owned PipeWire instance and the audio-loopback profile (amends D241) | active | M9 | D476 | — | [D470-m9-task-31-the-owned-pipewire-instance-and-the-audio-loopback-profile-amends-d241.md](D470-m9-task-31-the-owned-pipewire-instance-and-the-audio-loopback-profile-amends-d241.md) |
 | D471 | M9 Task 31: the m9_audio_service fixture and its rules | active | M9 | — | — | [D471-m9-task-31-the-m9-audio-service-fixture-and-its-rules.md](D471-m9-task-31-the-m9-audio-service-fixture-and-its-rules.md) |
 | D472 | M9 Task 31: endpoint occurrences, defaults by name and the failed start (amends D467) | active | M9 | — | — | [D472-m9-task-31-endpoint-occurrences-defaults-by-name-and-the-failed-start-amends-d467.md](D472-m9-task-31-endpoint-occurrences-defaults-by-name-and-the-failed-start-amends-d467.md) |
@@ -562,5 +562,9 @@ is in `claude.md`, section "Decisions".
 | D546 | OpenGL through Mesa's Zink on our Vulkan: a pinned PE build | active | M10 | — | — | [D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md](D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md) |
 | D547 | Window-message benchmark workloads may import user32 | active | M10 | — | — | [D547-window-message-benchmark-workloads-may-import-user32.md](D547-window-message-benchmark-workloads-may-import-user32.md) |
 | D548 | Cross-process sends: an indexed ring, and replies from the window thread | active | M10 | — | — | [D548-cross-process-sends-an-indexed-ring-and-replies-from-the-window-thread.md](D548-cross-process-sends-an-indexed-ring-and-replies-from-the-window-thread.md) |
+| D549 | M9 Task 34: scope: XAudio2 2.9 only, its exports, interfaces, formats, effects, devices and limits | active | M9 | — | — | [D549-m9-task-34-scope-xaudio2-2-9-only-exports-interfaces-formats-effects-devices-and-limits.md](D549-m9-task-34-scope-xaudio2-2-9-only-exports-interfaces-formats-effects-devices-and-limits.md) |
+| D550 | M9 Task 34: FAudio's core with minwine's own platform layer, output through WASAPI, the engine thread and operation 115 (amends D221, D225, D229, D469) | active | M9 | — | — | [D550-m9-task-34-faudio-s-core-with-minwine-s-own-platform-layer-output-through-wasapi-the-engine-thread-and-operation-115-amends-d221-d225-d229-d469.md](D550-m9-task-34-faudio-s-core-with-minwine-s-own-platform-layer-output-through-wasapi-the-engine-thread-and-operation-115-amends-d221-d225-d229-d469.md) |
+| D551 | M9 Task 34: source buffers are read in place, as Windows does | active | M9 | — | — | [D551-m9-task-34-source-buffers-are-read-in-place-as-windows-does.md](D551-m9-task-34-source-buffers-are-read-in-place-as-windows-does.md) |
+| D552 | M9 Task 34: validation and evidence | active | M9 | — | — | [D552-m9-task-34-validation-and-evidence.md](D552-m9-task-34-validation-and-evidence.md) |
 
 <!-- index:end -->

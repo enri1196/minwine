@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-08
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D550
 - **Superseded by:** —
 
 Recorded 2026-11-08, with the user's direction to finish Task 02.

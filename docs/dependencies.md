@@ -239,6 +239,20 @@ links against `libFAudio.a` and the pinned `libSDL3.a` and returns `hr=0` headle
 (`target/m9/faudio_smoke.c`). Log: `target/m9/task-02-faudio-build.log`. The
 build is not in CI yet: no host crate links FAudio until Task 34.
 
+Decided for Task 34 (D550, 2026-11-29; the build change itself is a later
+slice of Task 34, so the build above is still what runs): minwine does not
+link FAudio's own platform layer. FAudio's CMake keeps compiling the
+unmodified 26.11 sources with the options above; xtask then makes
+`libFAudio-core.a` from the objects of 14 core sources (FAudio, its
+internal, SIMD and operation-set files, FAudioFX, FAPOBase, FAPOFX and
+F3DAudio), leaving out `FAudio_platform_sdl2.c`, `FAudio_platform_sdl3.c`,
+`FAudio_platform_win32.c`, `FAudio_platform_win32_wmadec.c`, XACT (`FACT*.c`)
+and `XNA_Song.c`. The platform functions the core calls are minwine's own
+code in `crates/sys`; the core still uses the pinned SDL3's headers,
+allocator and recursive mutexes, so `libSDL3.a` follows
+`libFAudio-core.a` in the link. FAudio opens no audio device: XAudio2's
+output goes through minwine's WASAPI.
+
 Still open for Task 02: a clean rebuild of SDL and FAudio from the pinned
 archives, which has not been run.
 

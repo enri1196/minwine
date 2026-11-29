@@ -131,6 +131,9 @@ winmm-midi-no-device	^winmm[.]dll$	^(midiOutClose|midiOutGetDevCapsA|midiOutGetD
 mmdevapi-undocumented-post	^mmdevapi[.]dll$	^(MMDeviceGetDeviceEnumerator|MMDeviceCreateRegistryPropertyStore|GetClassFromEndpointId|GetEndpointIdFromDeviceInterfaceId|GetEndpointGuidFromEndpointId|GetSessionIdFromEndpointId|GetNeverSetAsDefaultProperty)$	POST	mmdevapi-undocumented-post
 # D477, D479: ActivateAudioInterfaceAsync and the class object (DllGetClassObject, DllCanUnloadNow; `ref` lines in api/scope.txt).
 mmdevapi-device	^mmdevapi[.]dll$	^(ActivateAudioInterfaceAsync|DllGetClassObject|DllCanUnloadNow)$	T32	mmdevapi-wasapi-shared
-xaudio2-faudio	^xaudio2_9[.]dll$	^(XAudio2Create|XAudio2CreateV2_9|XAudio2CreateWithVersionInfo|XAudio2CreateWithSharedContexts|CreateAudioReverb|CreateAudioReverbV2_8|CreateAudioVolumeMeter|CreateFX|X3DAudioInitialize|X3DAudioCalculate)$	T34	xaudio2-faudio-facade
+# D549 item 2: the two undocumented xaudio2_9 exports stay absent (post-M9), as D477 item 4 did for mmdevapi; placed before xaudio2-faudio.
+xaudio2-undocumented-post	^xaudio2_9[.]dll$	^(XAudio2CreateV2_9|XAudio2CreateWithSharedContexts)$	POST	xaudio2-undocumented-post
+# D549: XAudio2 2.9's two documented creation functions, its effect factories and X3DAudio, over FAudio.
+xaudio2-faudio	^xaudio2_9[.]dll$	^(XAudio2Create|XAudio2CreateWithVersionInfo|CreateAudioReverb|CreateAudioReverbV2_8|CreateAudioVolumeMeter|CreateFX|X3DAudioInitialize|X3DAudioCalculate)$	T34	xaudio2-faudio-facade
 # ---- catch-all: every other tracked row is explicitly post-M9 (dispositions in the generator) ----
 post-tracked	.	.	POST	tier-default-post-m9

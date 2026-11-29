@@ -164,7 +164,7 @@ END {
 
   # 5. private bridges: new M9 internal obligations with no Windows export. Owner is the task that
   # defines the bridge; the ABI or format is recorded in that task's execution record.
-  nb = split("platform-request-family|T03|guest-callback-frame|T03|window-queue-bridge|T04|sent-message-bridge|T23|io-request-family|T09|io-reactor-bridge|T10|timer-scheduler-bridge|T08|child-bootstrap-protocol|T13|iocp-packet-bridge|T12|com-marshal-bridge|T21|audio-service-bridge|T31|input-device-bridge|T28", b, "|")
+  nb = split("platform-request-family|T03|guest-callback-frame|T03|window-queue-bridge|T04|sent-message-bridge|T23|io-request-family|T09|io-reactor-bridge|T10|timer-scheduler-bridge|T08|child-bootstrap-protocol|T13|iocp-packet-bridge|T12|com-marshal-bridge|T21|audio-service-bridge|T31|xaudio2-service-bridge|T34|input-device-bridge|T28", b, "|")
   for (k = 1; k <= nb; k += 2) {
     print "minwine-private", b[k], "private", "n/a", "missing", b[k + 1], "M9-private-new", "private-bridge", "static"
     owners[b[k + 1]]++
