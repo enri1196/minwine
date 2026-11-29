@@ -312,7 +312,7 @@ fn get_text(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
         return 0;
     }
     // Another process's window: its stored title, with no message, as on
-    // Windows (D483).
+    // Windows (D538).
     if foreign(hwnd) {
         return foreign_text(hwnd, buf, count, ansi);
     }
@@ -320,13 +320,13 @@ fn get_text(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
     (if ansi { SendMessageA(hwnd, WM_GETTEXT, wp, buf) } else { SendMessageW(hwnd, WM_GETTEXT, wp, buf) }) as i32
 }
 
-/// Is `hwnd` a window of another process (D483)?
+/// Is `hwnd` a window of another process (D538)?
 fn foreign(hwnd: u64) -> bool {
     hwnd != crate::geometry::GetDesktopWindow()
         && call(op::QUERY, &[hwnd, q::PROCESS]) as u32 != crate::imports::GetCurrentProcessId()
 }
 
-/// Another process's window title from the window table (D483), into
+/// Another process's window title from the window table (D538), into
 /// `buf` (`count` units or bytes, with a NUL).
 fn foreign_text(hwnd: u64, buf: u64, count: i32, ansi: bool) -> i32 {
     if !ansi {

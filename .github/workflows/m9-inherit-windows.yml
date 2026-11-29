@@ -36,7 +36,7 @@ on:
         required: false
         default: ""
       mesa:
-        description: "Put the pinned Mesa build (D491: opengl32.dll, libgallium_wgl.dll and the lavapipe Vulkan driver) and a Vulkan loader next to the exes"
+        description: "Put the pinned Mesa build (D546: opengl32.dll, libgallium_wgl.dll and the lavapipe Vulkan driver) and a Vulkan loader next to the exes"
         type: boolean
         required: false
         default: false
@@ -49,7 +49,7 @@ env:
   LLVM_MINGW_VERSION: "20261006"
   PROGRAMS: ${{ inputs.programs }}
   DLLS: ${{ inputs.dlls }}
-  # The Mesa build D491 pins.
+  # The Mesa build D546 pins.
   MESA_URL: https://github.com/pal1000/mesa-dist-win/releases/download/26.1.1/mesa3d-26.1.1-release-msvc.7z
   MESA_SHA256: d5e90e9ae4d620313b61fbbf8e9a55761454e38b6501c39be6d93449c88780e1
 
@@ -128,11 +128,11 @@ jobs:
             if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
           }
 
-      - name: Put the pinned Mesa build and a Vulkan loader beside the exes (D491)
+      - name: Put the pinned Mesa build and a Vulkan loader beside the exes (D546)
         if: ${{ inputs.mesa }}
         shell: pwsh
         # Mesa's opengl32.dll and libgallium_wgl.dll, and its lavapipe Vulkan
-        # driver for a runner without a GPU, from the archive D491 pins (its
+        # driver for a runner without a GPU, from the archive D546 pins (its
         # hash is checked). Zink needs a Vulkan loader: the system's
         # vulkan-1.dll if there is one, else LunarG's runtime components;
         # which one, with its hash, goes to runtime-vulkan-loader.txt, which
@@ -143,7 +143,7 @@ jobs:
           Invoke-WebRequest -Uri $env:MESA_URL -OutFile $archive
           $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLower()
           "mesa archive $env:MESA_URL sha256 $hash"
-          if ($hash -ne $env:MESA_SHA256) { throw "the Mesa archive's hash differs from D491's" }
+          if ($hash -ne $env:MESA_SHA256) { throw "the Mesa archive's hash differs from D546's" }
           $x = Join-Path $env:RUNNER_TEMP 'mesa'
           & 7z x -y "-o$x" $archive 'x64/opengl32.dll' 'x64/libgallium_wgl.dll' 'x64/vulkan_lvp.dll' 'x64/lvp_icd.x86_64.json' | Out-Null
           Copy-Item (Join-Path $x 'x64/*') binary/

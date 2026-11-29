@@ -79,12 +79,12 @@ others happen between a parent and its child.
 | 0 | **Done.** This plan and the first version of the probe | `docs/launcher-plan.md`, `tests/guest-progs/m9_launcher_probe.c`, `tests/conformance/m9_launcher_probe/case.txt` | — |
 | 1 | **Done** (runs r1 45891538951 and r2 45894988321, §6.2). Native run of the probe; file the evidence | `docs/m9-evidence/launcher-probe-r1-windows/` | the user's yes for each workflow run (claude.md) |
 | 1b | **Done** (§6.1). Run the probe under minwine and list the differences | a table in this plan, §6 | — |
-| 2 | **Fixture and D478 done:** `m9_launcher` passes all eleven checks natively (run 45896115707, `docs/m9-evidence/launcher-r1-windows/`) and is `ok` under minwine with eight xfail. **Still open:** second-root support in the conformance runner, needed only from phase 3b. `m9_launcher` self-checking fixture; second-root support in the conformance runner | fixture, case, xtask change, D entry | phase 1 |
-| 3a | **Done.** `OpenProcess` for every family member (D479, B7) and named sections across a family (D480, B3); both checks pass under minwine and are off `xfail`. Open: the file cleanup and the creation race D480 lists. | D entry, nt-layer | phase 2 |
-| 3b | **Done (D482).** Every root joins `<prefix>/run/objects`; names, sections, ids and `OpenProcess` reach across launches. Hardening: a 5 s lock wait reports its holder; region indices are checked and chain walks are bounded; a test kills members at random. The conformance runner's `second-launch` key, and `m9_cross_launch` (`ok` under minwine, with X-find and X-copydata as xfail until phase 4). | D entry, arena or prefix map, nt-layer | the user's decision (§7) |
-| 4 | **Done (D483–D486).** HWNDs and the window table are prefix-wide; lookups, posts, sends, nested sends and `WM_COPYDATA` reach other processes. `m9_launcher` and `m9_cross_launch` pass every check under minwine with no xfail. Step 5 done: native run r3 46121042150 (D486) showed timed-out sends are withdrawn (now done across processes too) and `SMTO_ABORTIFHUNG` waits out its timeout as minwine's does. Recorded differences: a broadcast's last error 5 (UIPI from the runner's session) and the missing `IsHungAppWindow`. A window namespace shared by processes, for lookup (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and `WM_COPYDATA` / posted messages with marshaling. It amends D334. | D entry, user32 | phase 3b's shared region |
-| 4b | **Started** (§6.3; D487, D488). Neither program runs under minwine yet. Their hand-overs are reproduced in `m9_second_instance`: SumatraPDF's passes; Notepad++'s stops at its message-only window (nine xfail). The scripts are D487 (amends D242); what Notepad++'s hand-over needs is D488, being built. Native run r1 filed: all but one check passed; FindWindow finds message-only windows, against D488 item 1. D488 is built: under minwine both hand-overs pass, with only `N-msgonly-parent` xfail. Native run r2 passed all 23 checks; D489 amends D488 with how message-only windows are found. Open: the programs themselves, which wait for Task 45. Real-program second-instance scripts for Notepad++ and SumatraPDF | targets D entry, scripts | phase 4 |
-| 5 | **Done (D490).** The user selected `unvanquished` (gl) and `unvanquished-server` (console) as the M10 launcher titles; `openmw` stays a candidate (§6.4). Running them is Task 45's work. Launcher titles in the M10 target set | M10 selection D entry | M10 |
+| 2 | **Fixture and D533 done:** `m9_launcher` passes all eleven checks natively (run 45896115707, `docs/m9-evidence/launcher-r1-windows/`) and is `ok` under minwine with eight xfail. **Still open:** second-root support in the conformance runner, needed only from phase 3b. `m9_launcher` self-checking fixture; second-root support in the conformance runner | fixture, case, xtask change, D entry | phase 1 |
+| 3a | **Done.** `OpenProcess` for every family member (D534, B7) and named sections across a family (D535, B3); both checks pass under minwine and are off `xfail`. Open: the file cleanup and the creation race D535 lists. | D entry, nt-layer | phase 2 |
+| 3b | **Done (D537).** Every root joins `<prefix>/run/objects`; names, sections, ids and `OpenProcess` reach across launches. Hardening: a 5 s lock wait reports its holder; region indices are checked and chain walks are bounded; a test kills members at random. The conformance runner's `second-launch` key, and `m9_cross_launch` (`ok` under minwine, with X-find and X-copydata as xfail until phase 4). | D entry, arena or prefix map, nt-layer | the user's decision (§7) |
+| 4 | **Done (D538–D541).** HWNDs and the window table are prefix-wide; lookups, posts, sends, nested sends and `WM_COPYDATA` reach other processes. `m9_launcher` and `m9_cross_launch` pass every check under minwine with no xfail. Step 5 done: native run r3 46121042150 (D541) showed timed-out sends are withdrawn (now done across processes too) and `SMTO_ABORTIFHUNG` waits out its timeout as minwine's does. Recorded differences: a broadcast's last error 5 (UIPI from the runner's session) and the missing `IsHungAppWindow`. A window namespace shared by processes, for lookup (`FindWindow`, `EnumWindows`, `GetWindowThreadProcessId`) and `WM_COPYDATA` / posted messages with marshaling. It amends D334. | D entry, user32 | phase 3b's shared region |
+| 4b | **Started** (§6.3; D542, D543). Neither program runs under minwine yet. Their hand-overs are reproduced in `m9_second_instance`: SumatraPDF's passes; Notepad++'s stops at its message-only window (nine xfail). The scripts are D542 (amends D242); what Notepad++'s hand-over needs is D543, being built. Native run r1 filed: all but one check passed; FindWindow finds message-only windows, against D543 item 1. D543 is built: under minwine both hand-overs pass, with only `N-msgonly-parent` xfail. Native run r2 passed all 23 checks; D544 amends D543 with how message-only windows are found. Open: the programs themselves, which wait for Task 45. Real-program second-instance scripts for Notepad++ and SumatraPDF | targets D entry, scripts | phase 4 |
+| 5 | **Done (D545).** The user selected `unvanquished` (gl) and `unvanquished-server` (console) as the M10 launcher titles; `openmw` stays a candidate (§6.4). Running them is Task 45's work. Launcher titles in the M10 target set | M10 selection D entry | M10 |
 
 ## 6. Findings
 
@@ -144,8 +144,8 @@ Compared line by line with the minwine run r1 (§6.1):
 | B2 `Global\` prefix on a `Local\` name | 2 (not found) | 2 | same |
 | B2 wrong type under a name | 6 (`ERROR_INVALID_HANDLE`) | 6 | same |
 | **B2 different case** | **3 for another case of the prefix, 2 for another case of the name** (run r2) | found | **differs** |
-| B3 named section | the child opens it, reads the launcher's token and writes its own; 183 on create-existing | 2; a second section is created | **missing** (D477) |
-| B7 `OpenProcess` on the launcher | opens; zero wait 258; `GetProcessId` is the parent's | 50 | **missing** (D477) |
+| B3 named section | the child opens it, reads the launcher's token and writes its own; 183 on create-existing | 2; a second section is created | **missing** (D532) |
+| B7 `OpenProcess` on the launcher | opens; zero wait 258; `GetProcessId` is the parent's | 50 | **missing** (D532) |
 | B4 window lookup | `FindWindow` by class and by title, `FindWindowEx` and `EnumWindows` all find the launcher's window; owner process is the parent; title and class read back | nothing found | **missing** |
 | B4 `WM_COPYDATA` | delivered with data intact (`cbData` 13, including the NUL); `wParam` is the child's window; `InSendMessage` 1 in the receiver; result 0x4c50 returned to the sender | 1400 | **missing** |
 | B4 sent message, `SendMessageTimeout` | delivered; results 77 and 42 returned | 1400 | **missing** |
@@ -166,7 +166,7 @@ Notes:
     section alike.
 
   minwine found every mutex and event variant (r2 lines under minwine: all
-  `1 0`). **Fixed by D481** (kernelbase no longer folds the case): the
+  `1 0`). **Fixed by D536** (kernelbase no longer folds the case): the
   `m9_launcher` fixture's `B2-case` check passes and is off its `xfail`
   list. The cause was kernelbase: it passed `OBJ_CASE_INSENSITIVE` and
   matched the `Global\` and `Local\` prefixes in any case, as D75 had
@@ -222,11 +222,11 @@ same order. Under minwine:
 - **Native run r1** (46134229772, built from 5487955,
   `docs/m9-evidence/second-instance-r1-windows`): every check passed but
   one. `N-msgonly-hidden` failed: on Windows, `FindWindow` from the first
-  finds the second's message-only window. So D488 item 1 is wrong there.
+  finds the second's message-only window. So D543 item 1 is wrong there.
   The fixture now checks each lookup instead (`N-msgonly-find`, `-findex`,
   `-desktop`, `-message`, `-enum`, `-parent`), as Windows is expected to
-  answer them. A run r2 confirms them before an entry amends D488.
-- **D488 built** (2026-11-28): message-only windows, the no-op message
+  answer them. A run r2 confirms them before an entry amends D543.
+- **D543 built** (2026-11-28): message-only windows, the no-op message
   filter, read-only tokens (syscalls 149 to 151) and
   `QueryFullProcessImageNameW` with the members' image paths (region
   layout 4). Under minwine both hand-overs now pass; only
@@ -237,12 +237,12 @@ same order. Under minwine:
   confirms them.
 - **Native run r2** (46138080600, built from d316a0e,
   `docs/m9-evidence/second-instance-r2-windows`): all 23 checks passed,
-  so every lookup is as minwine already does it. D489 records them,
-  amending D488; the message root stays a difference.
+  so every lookup is as minwine already does it. D544 records them,
+  amending D543; the message root stays a difference.
 
 What this changes:
-- The second-instance scripts amend D242 (Draft D, §8; recorded as D487).
-- Notepad++ needs D488 (Draft E, §8) before its hand-over can pass, and
+- The second-instance scripts amend D242 (Draft D, §8; recorded as D542).
+- Notepad++ needs D543 (Draft E, §8) before its hand-over can pass, and
   Task 45 plus the M9 ledger work before the program itself runs.
 
 ### 6.4 Phase 5: launcher titles for the M10 target set (2026-11-28)
@@ -274,23 +274,23 @@ covers B5 by itself, so the "store client" role of §4 is not filled.
 
 ## 7. Open questions for the user
 
-1. *(Answered 2026-11-26, D477: phase 3a as an M9 follow-up, 3b and 4 as the first M10 work.)* **Milestone.** Should phases 3 and 4 be done as M9 follow-ups (the area of
+1. *(Answered 2026-11-26, D532: phase 3a as an M9 follow-up, 3b and 4 as the first M10 work.)* **Milestone.** Should phases 3 and 4 be done as M9 follow-ups (the area of
    Tasks 13 and 23) or in M11, as plan §5 has it now?
-2. *(Answered 2026-11-26, D477: the whole prefix.)* **Scope of sharing.** Should the shared namespace (3b, 4) cover the whole
+2. *(Answered 2026-11-26, D532: the whole prefix.)* **Scope of sharing.** Should the shared namespace (3b, 4) cover the whole
    prefix, as named pipes do (D284), or should it stay with families and treat
    independent roots as Windows sessions? The prefix is the Windows behaviour
    for one user. The cost is that one shared region serves every program in the
    prefix.
-3. *(Answered 2026-11-26, D478: `xfail` in `case.txt`.)* **Expected failures.** Should a self-checking case be able to declare
+3. *(Answered 2026-11-26, D533: `xfail` in `case.txt`.)* **Expected failures.** Should a self-checking case be able to declare
    expected failures, or should the fixture skip the behaviours that are not
    supported and print `skip <reason>`?
 
 ## 8. Draft decision entries
 
-Both drafts were recorded on 2026-11-26. Draft A is D477
-(`docs/decisions/D477-one-shared-object-region-for-each-prefix-instead-of-one-for-each-family.md`)
-and Draft B is D478
-(`docs/decisions/D478-expected-failures-in-self-checking-conformance-cases.md`).
+Both drafts were recorded on 2026-11-26. Draft A is D532
+(`docs/decisions/D532-one-shared-object-region-for-each-prefix-instead-of-one-for-each-family.md`)
+and Draft B is D533
+(`docs/decisions/D533-expected-failures-in-self-checking-conformance-cases.md`).
 The recorded entries are the reference; the drafts below are kept as history.
 
 ### Draft A. One shared object region for each prefix, instead of one for each family (amends D272, D273)
@@ -381,7 +381,7 @@ chose this on 2026-11-26.
 **Rules out:** skip lines in fixtures standing in for unsupported behaviour,
 and an expected failure that is not tied to a named check id.
 
-### Draft D. Second-instance steps in the scripts of Notepad++ and SumatraPDF (recorded as D487, amends D242)
+### Draft D. Second-instance steps in the scripts of Notepad++ and SumatraPDF (recorded as D542, amends D242)
 
 **Decision.** Two D242 scripts get a second-instance step after their
 current ones. The program is started again, with no options, in the same
@@ -399,7 +399,7 @@ prefix, while the first copy runs:
 - Neither step changes a pinned hash.
 - `-reuse-instance` is not used, because it forces DDE (§6.3).
 
-### Draft E. What Notepad++'s hand-over needs (recorded as D488)
+### Draft E. What Notepad++'s hand-over needs (recorded as D543)
 
 The pieces, each smallest first:
 1. **Message-only windows.** `CreateWindowEx` with `HWND_MESSAGE`. Its
@@ -407,9 +407,9 @@ The pieces, each smallest first:
    send to it. It is never shown, and `FindWindow`, `FindWindowEx` with a
    parent of 0 and `EnumWindows` skip it.
 2. **`ChangeWindowMessageFilterEx`.** It returns TRUE and changes nothing,
-   since minwine has no integrity levels between windows (D486).
+   since minwine has no integrity levels between windows (D541).
 3. **Process tokens, read-only.** `OpenProcessToken` on the process itself
-   or a family member (D479 access rules). `GetTokenInformation` for
+   or a family member (D534 access rules). `GetTokenInformation` for
    `TokenIntegrityLevel` gives the medium label (S-1-16-8192), and
    `GetSidSubAuthority` / `GetSidSubAuthorityCount` read it. Other classes
    are not part of this entry.
@@ -417,7 +417,7 @@ The pieces, each smallest first:
    members. Each member's image path, as the guest sees it, goes into the
    region's member table.
 
-### Draft F. Launcher titles in the M10 target set (recorded as D490)
+### Draft F. Launcher titles in the M10 target set (recorded as D545)
 
 **Decision (proposed).** Select `unvanquished` (tier gl) and
 `unvanquished-server` (tier console) from the manifest as the launcher
@@ -435,10 +435,10 @@ installer without running it.
   role) has no free 64-bit candidate; Unvanquished's own single-instance
   pipe stands in for B5.
 
-## 9. Phase 4 design: windows across processes (Draft C, recorded as D483; inboxes D484, sends D485)
+## 9. Phase 4 design: windows across processes (Draft C, recorded as D538; inboxes D539, sends D540)
 
 The draft is for the user's review. When accepted it becomes a D entry
-amending D234 (HWND identities), D334 (message scope) and D482 (the
+amending D234 (HWND identities), D334 (message scope) and D537 (the
 region's layout).
 
 ### What it must make pass
@@ -490,7 +490,7 @@ HWND (probes print relations), and the decode is in one place,
 - **Death.** A dead member's entries are freed by the sweep, as its objects
   are (D272).
 - **Layout version 3.** The bump makes a region of version 2, still in use
-  by an older minwine, refuse the newer one, as D482 says.
+  by an older minwine, refuse the newer one, as D537 says.
 
 ### 3. What another process's HWND can do (v1)
 

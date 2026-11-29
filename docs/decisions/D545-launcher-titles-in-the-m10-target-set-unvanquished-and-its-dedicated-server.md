@@ -1,4 +1,4 @@
-# D490. Launcher titles in the M10 target set: Unvanquished and its dedicated server
+# D545. Launcher titles in the M10 target set: Unvanquished and its dedicated server
 
 - **Status:** active
 - **Recorded:** 2026-11-28

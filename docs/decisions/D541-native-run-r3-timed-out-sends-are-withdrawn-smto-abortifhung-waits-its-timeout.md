@@ -1,4 +1,4 @@
-# D486. Native run r3: timed-out sends are withdrawn, SMTO_ABORTIFHUNG waits out its timeout
+# D541. Native run r3: timed-out sends are withdrawn, SMTO_ABORTIFHUNG waits out its timeout
 
 - **Status:** active
 - **Recorded:** 2026-11-28
@@ -20,13 +20,13 @@ reads no messages for 7 s. Taking what it shows:
     event is set. The inbox thread withdraws the local send it made unless
     that send's procedure has started, and frees the record.
   - A reply that still comes back finds no outgoing envelope and is
-    dropped (D485).
+    dropped (D540).
 - **`SMTO_ABORTIFHUNG` waits out its timeout.** This holds even when the
   receiver's thread is hung by `IsHungAppWindow` (1 after 5.6 s without
   reading): the send returned 0 with `ERROR_TIMEOUT` after its full
   1,000 ms (`hung-child-hung-abortifhung`). minwine's model already does
   this: the flag only adds a timeout, and no hung test cuts it short. The
-  limit D485 listed for it is closed.
+  limit D540 listed for it is closed.
 - **A broadcast post's last error 5 is not imitated.** `PostMessage` and
   `SendNotifyMessage` to `HWND_BROADCAST` return TRUE and set the last
   error to 5 (`ERROR_ACCESS_DENIED`). This happens from the launcher and
@@ -43,4 +43,4 @@ reads no messages for 7 s. Taking what it shows:
 `SMTO_NOTIMEOUTIFNOTHUNG` with a hung receiver was not decided by this
 run: the stall ended before its 300 ms timeout would have.
 
-It amends **D485**'s limits.
+It amends **D540**'s limits.

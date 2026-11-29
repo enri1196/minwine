@@ -282,7 +282,7 @@ syscalls! {
     148 NtCancelSynchronousIoFile   Broker  3;
     // The section queries (D445).
     149 NtQuerySection              Broker  5;
-    // D488: read-only process tokens (150 to 152 at the merge with D445).
+    // D543: read-only process tokens (150 to 152 at the merge with D445).
     150 NtOpenProcessToken          Broker  3;
     151 NtOpenProcessTokenEx        Broker  4;
     152 NtQueryInformationToken     Broker  5;
@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(Sysno::NtCancelSynchronousIoFile.desc().argc, 3);
         assert_eq!(Sysno::from_raw(149), Some(Sysno::NtQuerySection));
         assert_eq!(Sysno::NtQuerySection.desc().argc, 5);
-        // D488: appended after 149.
+        // D543: appended after 149.
         assert_eq!(Sysno::from_raw(150), Some(Sysno::NtOpenProcessToken));
         assert_eq!(Sysno::from_raw(151), Some(Sysno::NtOpenProcessTokenEx));
         assert_eq!(Sysno::from_raw(152), Some(Sysno::NtQueryInformationToken));

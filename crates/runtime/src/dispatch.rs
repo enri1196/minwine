@@ -134,7 +134,7 @@ pub struct Runtime<H: Host> {
     /// in-process NT layer (dispatcher tests); otherwise the NT layer's.
     pub(crate) ui_engine: OnceLock<nt_layer::sync::Engine>,
     /// The thread that moves messages other processes posted into this
-    /// process's queues (D484), started with its first window.
+    /// process's queues (D539), started with its first window.
     pub(crate) inbox: OnceLock<()>,
     /// The waitable-timer scheduler, started at the first `NtSetTimer`
     /// (D253).
@@ -310,7 +310,7 @@ impl<H: Host> Runtime<H> {
             });
             rt.io = Some(reactor);
         }
-        // Windows get their HWNDs from the prefix region's table (D483).
+        // Windows get their HWNDs from the prefix region's table (D538).
         if let Some(region) = gateway.with_nt_layer(|nt| nt.region()) {
             rt.windows.lock().unwrap_or_else(|p| p.into_inner()).windows.region = Some(region);
         }
@@ -503,7 +503,7 @@ impl<H: Host> Runtime<H> {
         Err(NtStatus::NOT_SUPPORTED)
     }
 
-    /// The main image's path as the guest sees it (D488), for
+    /// The main image's path as the guest sees it (D543), for
     /// `QueryFullProcessImageNameW` here and in other processes.
     pub fn image_started(&self, path: &str) {
         if let Some(gateway) = &self.in_process {
@@ -743,7 +743,7 @@ impl<H: Host> Runtime<H> {
                     self.log(&why);
                 }
                 // A family member opened by id: its pidfd is watched like a
-                // child's, so waits on it end when it does (D479).
+                // child's, so waits on it end when it does (D534).
                 if nr == Sysno::NtOpenProcess
                     && c == Completion::Return(NtStatus::SUCCESS)
                     && let Some(g) = self.in_process.clone()

@@ -10,7 +10,7 @@
 # docs/m9-evidence/launcher-probe-r1-windows; run r2 45894988321 (built from
 # 87d3d55, adds the case lines), docs/m9-evidence/launcher-probe-r2-windows;
 # run r3 46121042150 (built from b92f0bc, adds the hung-receiver and
-# broadcast lines, D486), docs/m9-evidence/launcher-probe-r3-windows;
+# broadcast lines, D541), docs/m9-evidence/launcher-probe-r3-windows;
 # compared with minwine in
 # docs/launcher-plan.md §6.2. Like the other probe cases it names no
 # windows-evidence (raw values).

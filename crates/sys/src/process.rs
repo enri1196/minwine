@@ -373,7 +373,7 @@ pub fn times_of(pid: i32) -> io::Result<(u64, u64)> {
 
 /// When process `pid` started, as an NT system time (100 ns units since
 /// 1601): the boot time from `/proc/stat` plus field 22 of
-/// `/proc/<pid>/stat` (D479).
+/// `/proc/<pid>/stat` (D534).
 pub fn start_time_of(pid: i32) -> io::Result<u64> {
     let bad = || io::Error::other("bad stat");
     let stat = std::fs::read(format!("/proc/{pid}/stat"))?;

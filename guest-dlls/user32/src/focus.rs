@@ -476,7 +476,7 @@ pub extern "system" fn ChildWindowFromPoint(hwnd: u64, pt: u64) -> u64 {
     ChildWindowFromPointEx(hwnd, pt, 0)
 }
 
-/// ChangeWindowMessageFilter (D488): TRUE, and nothing changes. Every
+/// ChangeWindowMessageFilter (D543): TRUE, and nothing changes. Every
 /// process of a prefix runs at one integrity level, so no message between
 /// them is ever filtered (as ChangeWindowMessageFilterEx's per-window list
 /// filters none, D443). MSGFLT_ADD is 1 and MSGFLT_REMOVE 2.

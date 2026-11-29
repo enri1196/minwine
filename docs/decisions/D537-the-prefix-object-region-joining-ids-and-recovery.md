@@ -1,14 +1,14 @@
-# D482. The prefix object region: joining, ids and recovery
+# D537. The prefix object region: joining, ids and recovery
 
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M10
-- **Amended by:** D483
+- **Amended by:** D538
 - **Superseded by:** —
 
-**Decision.** D477's prefix region is built as follows:
+**Decision.** D532's prefix region is built as follows:
 - **The file.** It is `<prefix>/run/objects`, mode 0600, with the family
-  arena's layout (version 2, D276, D277, D480) in a file instead of a memfd.
+  arena's layout (version 2, D276, D277, D535) in a file instead of a memfd.
 - **Joining.** Every root process joins it at startup (`minwine run`, through
   `runtime::nt_layer`), before any id is handed out. A child keeps receiving
   the region's descriptor from its parent and attaches as before (D271).
@@ -22,7 +22,7 @@ its guarantees and limits (`docs/launcher-plan.md`).
 This amends:
 - D40: 8 and 12 now only in a fresh prefix;
 - D272: the arena's location and who may map it;
-- D273: independent roots now share names, as D477 decided.
+- D273: independent roots now share names, as D532 decided.
 
 ## Initialisation
 
@@ -38,7 +38,7 @@ one, is treated as follows:
   cleared and initialised again.
 - Otherwise the process refuses to start. It names the file, and the error is
   `STATUS_DEVICE_NOT_READY`, as for the catalog. A region is never repaired
-  while it is in use (D477).
+  while it is in use (D532).
 
 ## Joining
 
@@ -55,7 +55,7 @@ A process whose region cannot be joined does not start.
 
 The process that initialises the region, freshly or again, removes every
 file in `<prefix>/run/sections/`. No process was alive, so none of them is
-referenced. This closes the first leak D480 lists. While any member lives, a
+referenced. This closes the first leak D535 lists. While any member lives, a
 leaked file can still stay until the next initialisation.
 
 ## Families after this entry

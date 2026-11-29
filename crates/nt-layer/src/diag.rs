@@ -80,7 +80,7 @@ impl Diagnostics {
     }
 
     /// A line writer for host code that has no NT layer at hand (the
-    /// prefix region's lock diagnostic, D482): each call writes one
+    /// prefix region's lock diagnostic, D537): each call writes one
     /// sanitized line. Not counted against the guest's message limit.
     pub fn line_writer(&self) -> impl Fn(&str) + Send + Sync + 'static {
         let out = self.out.clone();

@@ -1,4 +1,4 @@
-# D481. Win32 named-object names are case-sensitive
+# D536. Win32 named-object names are case-sensitive
 
 - **Status:** active
 - **Recorded:** 2026-11-27

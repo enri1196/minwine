@@ -111,7 +111,7 @@ pub fn test_prefix() -> PathBuf {
 }
 
 /// A prefix only the calling test uses, removed first. Its first run makes
-/// its object region afresh (D482), so ids start at 8 whatever other tests
+/// its object region afresh (D537), so ids start at 8 whatever other tests
 /// run meanwhile: the region keeps counting across every root that joins
 /// it, live or gone, and [`test_prefix`] is shared by the whole binary.
 pub fn own_prefix(name: &str) -> PathBuf {

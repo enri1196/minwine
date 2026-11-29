@@ -1,4 +1,4 @@
-# m10_gl_zink native run r3 (D491's first check)
+# m10_gl_zink native run r3 (D546's first check)
 
 Run 46142153462 of `.github/workflows/m9-inherit-windows.yml` (attempt 1,
 windows-2025, built from 8c2a70b), with `mesa` set. Every check passed,

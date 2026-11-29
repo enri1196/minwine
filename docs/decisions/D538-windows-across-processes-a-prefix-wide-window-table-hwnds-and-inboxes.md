@@ -1,13 +1,13 @@
-# D483. Windows across processes: a prefix-wide window table, HWNDs and inboxes
+# D538. Windows across processes: a prefix-wide window table, HWNDs and inboxes
 
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M10
-- **Amended by:** D484, D485, D488
+- **Amended by:** D539, D540, D543
 - **Superseded by:** —
 
 **Decision.** Windows and messages reach across the processes of a prefix
-through the prefix region (D482). The design is Draft C of
+through the prefix region (D537). The design is Draft C of
 `docs/launcher-plan.md` §9, which the user approved as written on
 2026-11-27, including its four points:
 1. 32-bit HWNDs, unique in the prefix and allocated from the region;
@@ -18,7 +18,7 @@ through the prefix region (D482). The design is Draft C of
 It amends:
 - D234, for HWND identities;
 - D334, for message scope;
-- D482, for the region's layout, now version 3.
+- D537, for the region's layout, now version 3.
 
 ## HWNDs
 

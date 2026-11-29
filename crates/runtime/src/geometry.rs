@@ -1785,7 +1785,7 @@ impl<H: Host> Runtime<H> {
             }
             (bits, f, nr, native)
         };
-        // Visibility may have changed: other processes see it (D483).
+        // Visibility may have changed: other processes see it (D538).
         lock(&self.windows).windows.publish(hwnd);
         self.write_windowpos(a[0], hwnd, after, final_rect, final_flags)?;
         self.apply_native(native);

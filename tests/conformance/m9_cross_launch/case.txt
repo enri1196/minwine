@@ -1,10 +1,10 @@
-# Launcher plan phase 3b (docs/launcher-plan.md; D477, D482): two
+# Launcher plan phase 3b (docs/launcher-plan.md; D532, D537): two
 # independently started programs in one prefix (tests/guest-progs/
 # m9_cross_launch.c). The runner starts it as "first" and, at the same time,
-# as a separate `minwine run` with "second" (second-launch, D482). The second
+# as a separate `minwine run` with "second" (second-launch, D537). The second
 # finds the first's mutex, section (with its process id), process and events
 # by name, then its window by class, and sends it WM_COPYDATA (X-find,
-# X-copydata: phase 4, D483-D485). Natively (no
+# X-copydata: phase 4, D538-D540). Natively (no
 # arguments) the program starts the second role itself; no native run is
 # filed yet.
 exe = m9_cross_launch.exe

@@ -1,9 +1,9 @@
-# D477. One shared object region for each prefix, instead of one for each family
+# D532. One shared object region for each prefix, instead of one for each family
 
 - **Status:** active
 - **Recorded:** 2026-11-26
 - **Milestone:** M9
-- **Amended by:** D480
+- **Amended by:** D535
 - **Superseded by:** —
 
 **Decision.** Every process running in a prefix shares one object region. It

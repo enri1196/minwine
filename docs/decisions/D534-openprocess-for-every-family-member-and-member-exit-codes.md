@@ -1,9 +1,9 @@
-# D479. OpenProcess for every family member, and member exit codes
+# D534. OpenProcess for every family member, and member exit codes
 
 - **Status:** active
 - **Recorded:** 2026-11-26
 - **Milestone:** M9
-- **Amended by:** D480
+- **Amended by:** D535
 - **Superseded by:** —
 
 **Decision.** `NtOpenProcess` opens any live member of this process's family
@@ -21,7 +21,7 @@ The member's exit code reaches other members through its arena slot:
   fail with `STATUS_NOT_SUPPORTED` rather than inventing a value.
 
 The user approved this design on 2026-11-26. It is the `OpenProcess` part of
-D477's order of work, and it amends D278.
+D532's order of work, and it amends D278.
 
 ## Context
 

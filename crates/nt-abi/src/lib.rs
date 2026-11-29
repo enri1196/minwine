@@ -164,7 +164,7 @@ pub enum NtRequest {
     },
     /// `NtOpenProcessToken(ProcessHandle, DesiredAccess, TokenHandle)` and
     /// `NtOpenProcessTokenEx(ProcessHandle, DesiredAccess, HandleAttributes,
-    /// TokenHandle)` (D488).
+    /// TokenHandle)` (D543).
     OpenProcessToken {
         process: Handle,
         access: u32,
@@ -172,7 +172,7 @@ pub enum NtRequest {
         handle_out: GuestPtr<Handle>,
     },
     /// `NtQueryInformationToken(TokenHandle, TokenInformationClass,
-    /// TokenInformation, TokenInformationLength, ReturnLength)` (D488).
+    /// TokenInformation, TokenInformationLength, ReturnLength)` (D543).
     QueryInformationToken {
         token: Handle,
         class: u32,

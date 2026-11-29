@@ -213,7 +213,7 @@ fn a_thousand_and_twenty_four_members_fit_and_the_sweep_reaps_the_dead_ones() {
 }
 
 /// Indices read from a damaged region end a walk or are ignored: no hang,
-/// no out-of-range offset (D482).
+/// no out-of-range offset (D537).
 #[test]
 fn a_damaged_packet_chain_or_index_ends_the_walk() {
     let f = Family::create(8, 16).unwrap();
@@ -245,7 +245,7 @@ fn a_damaged_packet_chain_or_index_ends_the_walk() {
     assert_eq!(f.objects_in_use(), 0);
 }
 
-/// The window table (D483): distinct slots, a new generation on reuse, a
+/// The window table (D538): distinct slots, a new generation on reuse, a
 /// retired slot at the cap, and a dead member's windows freed by the sweep.
 #[test]
 fn window_slots_come_from_the_table_and_go_with_their_member() {
@@ -278,7 +278,7 @@ fn window_slots_come_from_the_table_and_go_with_their_member() {
 }
 
 /// What a member publishes about its windows, as another member reads it
-/// (D483): parent, visibility, a top-level window's class and title (cut
+/// (D538): parent, visibility, a top-level window's class and title (cut
 /// at TEXT_UNITS), nothing about a child's text, nothing for its own.
 #[test]
 fn published_windows_are_read_by_other_members() {
@@ -321,7 +321,7 @@ fn published_windows_are_read_by_other_members() {
 }
 
 /// Slot 15 with generation 1 is the desktop window's HWND, 0x0001_0010: the
-/// table never hands it out (D483).
+/// table never hands it out (D538).
 #[test]
 fn the_desktop_windows_slot_is_never_allocated() {
     let f = Family::create(8, 16).unwrap();
@@ -329,7 +329,7 @@ fn the_desktop_windows_slot_is_never_allocated() {
     assert!(!slots.contains(&(DESKTOP_SLOT as u32)), "{slots:?}");
 }
 
-/// Messages posted to another member's window (D484): its inbox gets them
+/// Messages posted to another member's window (D539): its inbox gets them
 /// in posting order, the event is set until they are taken, and a dead
 /// member's records go with it.
 #[test]
@@ -369,7 +369,7 @@ fn posts_reach_the_owners_inbox_in_order() {
     assert_eq!(f.post_to_window(slot, generation, 0x8101, 0, 0), Err(1400), "its windows went too");
 }
 
-/// Sends between members (D485): the receiver takes the send with its data,
+/// Sends between members (D540): the receiver takes the send with its data,
 /// answers it, and the sender's inbox gets the reply; a send whose receiver
 /// dies first is answered as dead; a notify send wants no answer.
 #[test]
@@ -437,7 +437,7 @@ fn sends_are_answered_through_the_senders_inbox() {
 }
 
 /// A message-only window is published with its class and title, but as no
-/// top-level window (D488): another member finds it among the message-only
+/// top-level window (D543): another member finds it among the message-only
 /// windows only.
 #[test]
 fn message_only_windows_are_published_apart_from_top_level_ones() {
@@ -458,7 +458,7 @@ fn message_only_windows_are_published_apart_from_top_level_ones() {
     assert!(other.foreign_message_only().is_empty(), "its own are not foreign");
 }
 
-/// Each member records its image path for the others (D488); a path over
+/// Each member records its image path for the others (D543); a path over
 /// IMAGE_UNITS is marked too long, and a reused slot starts without one.
 #[test]
 fn members_image_paths_are_read_by_process_id() {

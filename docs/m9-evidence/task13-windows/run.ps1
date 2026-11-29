@@ -73,7 +73,7 @@ foreach ($name in $Programs) {
     $imports = Join-Path $bin "imports-$name.txt"
     if (Test-Path $imports) { Copy-Item $imports $dir }
     # Notes the workflow wrote about runtime files it put beside the exes
-    # (the Mesa build and Vulkan loader of D491).
+    # (the Mesa build and Vulkan loader of D546).
     Get-ChildItem -Path $bin -Filter 'runtime-*.txt' -File | ForEach-Object { Copy-Item $_.FullName $dir }
 
     $exe = Join-Path $bin "$name.exe"

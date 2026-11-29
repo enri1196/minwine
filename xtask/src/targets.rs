@@ -236,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn the_repository_manifest_selects_exactly_the_d242_and_d490_targets() {
+    fn the_repository_manifest_selects_exactly_the_d242_and_d545_targets() {
         let root = util::root();
         let targets = parse(&util::read(&root.join(MANIFEST)).unwrap(), &|n| decision_recorded(&root, n)).unwrap();
         assert!(targets.len() >= 2);
@@ -246,10 +246,10 @@ mod tests {
         assert_eq!(
             selected,
             ["chocolate-doom", "notepad-plus-plus", "openttd", "sumatrapdf", "unvanquished", "unvanquished-server"],
-            "D242 selects four, D490 the two launcher titles"
+            "D242 selects four, D545 the two launcher titles"
         );
         for t in targets.iter().filter(|t| t.get("status") == "selected") {
-            let by = if t.id.starts_with("unvanquished") { "D490" } else { "D242" };
+            let by = if t.id.starts_with("unvanquished") { "D545" } else { "D242" };
             assert_eq!(t.get("decision"), by, "{} is selected by {by}", t.id);
         }
         assert!(targets.iter().filter(|t| t.get("status") != "selected").all(|t| t.get("status") == "candidate"));

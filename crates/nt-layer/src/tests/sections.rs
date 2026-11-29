@@ -861,7 +861,7 @@ fn a_mapped_image_refuses_writes_deletes_and_truncation() {
     assert_eq!(std::fs::read(t._dirs.path("work/a.dll")).unwrap(), image, "never written");
 }
 
-// ----- named sections across a family (D477) -----
+// ----- named sections across a family (D532) -----
 
 impl T {
     /// The files in the test's `run/sections/` directory.

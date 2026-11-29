@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-08
 - **Milestone:** —
-- **Amended by:** D483
+- **Amended by:** D538
 - **Superseded by:** —
 
 Recorded 2026-11-08 before implementation. A process-owned nt-layer Windows

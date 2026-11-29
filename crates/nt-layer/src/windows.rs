@@ -188,7 +188,7 @@ pub struct Window {
     /// The keyboard-cue UI state (UISF_HIDEFOCUS, UISF_HIDEACCEL,
     /// UISF_ACTIVE; D397).
     pub ui_state: u32,
-    /// A message-only window (D488): made with `HWND_MESSAGE` as parent. Its
+    /// A message-only window (D543): made with `HWND_MESSAGE` as parent. Its
     /// parent is 0 but it is not top-level: never shown, no native window,
     /// not in the z-order.
     pub message_only: bool,
@@ -536,7 +536,7 @@ pub struct Windows {
     /// WS_EX_TOPMOST windows above the others, owned windows above their
     /// owners.
     top: Vec<u64>,
-    /// The process's message-only windows, oldest first (D488).
+    /// The process's message-only windows, oldest first (D543).
     message: Vec<u64>,
     /// The process's string atoms (D366: property names), `0xC000 + index`.
     atoms: Vec<Vec<u16>>,
@@ -547,19 +547,19 @@ pub struct Windows {
     /// or its descendants was handed out while it was locked.
     pub locked: u64,
     pub lock_drawn: bool,
-    /// The prefix region (D482, D483): every HWND is allocated in its
+    /// The prefix region (D537, D538): every HWND is allocated in its
     /// window table, so HWNDs are unique in the prefix. `None` without one.
     pub region: Option<std::sync::Arc<crate::family::Family>>,
 }
 
-/// The HWND of window slot `i` with `generation` (D483): the slot plus 1 in
+/// The HWND of window slot `i` with `generation` (D538): the slot plus 1 in
 /// bits 0 to 15, the generation in bits 16 to 30.
 pub fn hwnd_of(i: usize, generation: u32) -> u64 {
     (u64::from(generation & crate::family::WINDOW_GEN_MAX) << 16) | (i as u64 + 1)
 }
 
 /// The slot and generation of an HWND argument: only its low 32 bits count,
-/// as on Windows (D483). `None` for 0 in the slot bits.
+/// as on Windows (D538). `None` for 0 in the slot bits.
 pub fn hwnd_parts(hwnd: u64) -> Option<(usize, u32)> {
     let h = hwnd as u32;
     let slot = h & 0xFFFF;
@@ -724,7 +724,7 @@ impl Windows {
         };
         let slot = self.class_slot(atom).ok_or(1411u32)?;
         // The HWND's slot and generation: from the prefix region's window
-        // table in a region (D483), else from this process's own slots.
+        // table in a region (D538), else from this process's own slots.
         let (i, generation) = match &self.region {
             Some(f) => {
                 let (i, g) = f.alloc_window(ctx.tid).map_err(|_| 8u32)?;
@@ -741,7 +741,7 @@ impl Windows {
                             && s.generation < crate::family::WINDOW_GEN_MAX
                     })
                     .unwrap_or(self.windows.len());
-                // The desktop window's slot is never a window's (D483).
+                // The desktop window's slot is never a window's (D538).
                 if i == crate::family::DESKTOP_SLOT {
                     i += 1;
                 }
@@ -769,7 +769,7 @@ impl Windows {
 
     /// Write `hwnd`'s parent, visibility and (top-level) class name and
     /// title to the prefix region's window table, for other processes
-    /// (D483). Called whenever one of them changes; nothing without a
+    /// (D538). Called whenever one of them changes; nothing without a
     /// region.
     pub fn publish(&self, hwnd: u64) {
         let Some(region) = &self.region else { return };
@@ -779,7 +779,7 @@ impl Windows {
         region.publish_window_as(i as u32, generation, w.parent, visible, w.message_only, &class, &w.text);
     }
 
-    /// Make new window `hwnd` message-only (D488): out of the z-order, into
+    /// Make new window `hwnd` message-only (D543): out of the z-order, into
     /// the message-only list, and published as one.
     pub fn make_message_only(&mut self, hwnd: u64) -> Result<()> {
         let w = self.get_mut(hwnd)?;
@@ -792,17 +792,17 @@ impl Windows {
         Ok(())
     }
 
-    /// The process's live message-only windows (D488).
+    /// The process's live message-only windows (D543).
     pub fn message_only(&self) -> Vec<u64> {
         self.message.iter().copied().filter(|h| self.alive(*h)).collect()
     }
 
-    /// Other processes' message-only windows (D488).
+    /// Other processes' message-only windows (D543).
     pub fn foreign_message_only(&self) -> Vec<crate::family::ForeignWindow> {
         self.region.as_ref().map(|r| r.foreign_message_only()).unwrap_or_default()
     }
 
-    /// Another process's window `hwnd`, from the prefix region (D483):
+    /// Another process's window `hwnd`, from the prefix region (D538):
     /// `None` for this process's windows and for no window.
     pub fn foreign(&self, hwnd: u64) -> Option<crate::family::ForeignWindow> {
         let region = self.region.as_ref()?;
@@ -813,7 +813,7 @@ impl Windows {
         region.foreign_window(i as u32, generation)
     }
 
-    /// Other processes' top-level windows (D483), for FindWindow and
+    /// Other processes' top-level windows (D538), for FindWindow and
     /// EnumWindows.
     pub fn foreign_top_level(&self) -> Vec<crate::family::ForeignWindow> {
         self.region.as_ref().map(|r| r.foreign_top_level()).unwrap_or_default()
@@ -1883,7 +1883,7 @@ mod tests {
         assert_eq!(hwnd_of(0x2A, 0x7FFF), 0x7FFF_002B);
         assert_eq!(hwnd_parts(0x0001_0001), Some((0, 1)));
         // Upper bits are ignored: a sign-extended or garbage-topped copy is
-        // the same window (D483).
+        // the same window (D538).
         assert_eq!(hwnd_parts(0xFFFF_FFFF_0003_0005), Some((4, 3)));
         assert_eq!(hwnd_parts(0x4d57_0000_0003_0005), Some((4, 3)));
         assert_eq!(hwnd_parts(0x0003_0000), None, "slot bits 0: no window");
@@ -1913,7 +1913,7 @@ mod tests {
         let c = s.register(class()).unwrap();
         for _ in 0..20 {
             let h = s.reserve(c, CTX, 0, 0, 0, 10, 10).unwrap();
-            assert_ne!(h, 0x0001_0010, "the desktop window's value (D483)");
+            assert_ne!(h, 0x0001_0010, "the desktop window's value (D538)");
         }
     }
 

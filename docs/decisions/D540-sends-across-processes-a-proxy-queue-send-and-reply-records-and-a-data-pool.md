@@ -1,18 +1,18 @@
-# D485. Sends across processes: a proxy queue, send and reply records, and a data pool
+# D540. Sends across processes: a proxy queue, send and reply records, and a data pool
 
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M10
-- **Amended by:** D486
+- **Amended by:** D541
 - **Superseded by:** —
 
 **Decision.** `SendMessage`, `SendMessageTimeout`, `SendNotifyMessage`
 and `SendMessageCallback` to another process's window go through the
-region's ring and the receiver's inbox thread (D484). Neither process
+region's ring and the receiver's inbox thread (D539). Neither process
 calls into the other.
 
 **The sender.**
-- A send to a foreign window (D483) writes a *send* record into the ring
+- A send to a foreign window (D538) writes a *send* record into the ring
   and sets the receiver's inbox event. The record holds:
   - the HWND and the thread that owns it;
   - the message and its 64-bit wParam and lParam;
@@ -49,14 +49,14 @@ calls into the other.
   the receiver replies.
 - If the receiver dies first, the sweep (D272) turns each taken or pending
   send to it into a *dead* reply for the sender. The sender's call then
-  returns 0, as D483 says for a receiver that ends.
+  returns 0, as D538 says for a receiver that ends.
 - If the sender is gone when the reply comes, the reply is freed with its
   inbox.
 - A reply that arrives after `SendMessageTimeout` has given up finds no
   outgoing envelope, and is dropped.
 
 **WM_COPYDATA.**
-- It is the one message whose lParam points at data that crosses (D483's
+- It is the one message whose lParam points at data that crosses (D538's
   `ERROR_MESSAGE_SYNC_ONLY` holds for every other pointer message).
 - The sender copies `cbData` bytes into a slot of the region's data pool:
   64 slots of 64 KiB each. It sends `dwData` in the record's lParam and the
@@ -72,8 +72,8 @@ calls into the other.
   guarded copies first, as the I/O reactor's does (D255).
 
 It amends:
-- **D483:** the step 4 rules for sends are these;
-- **D484:** its "Sends" paragraph.
+- **D538:** the step 4 rules for sends are these;
+- **D539:** its "Sends" paragraph.
 
 ## Why
 
@@ -83,7 +83,7 @@ meanwhile. The local send machinery (D235, D329) already does both for
 threads of one process. The proxy queue makes another process's send look
 like a local one to the receiver. The outgoing envelope makes the reply
 look like a local result to the sender. So no wait path changes, and the
-rule of D483 that only an owner writes its queues still holds.
+rule of D538 that only an owner writes its queues still holds.
 
 ## Limits
 

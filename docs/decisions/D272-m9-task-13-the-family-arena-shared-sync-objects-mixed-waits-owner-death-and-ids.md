@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-12
 - **Milestone:** M9
-- **Amended by:** D276, D477, D482
+- **Amended by:** D276, D532, D537
 - **Superseded by:** —
 
 **Decision.** A process and its descendants (a *family*, D223) share one

@@ -42,13 +42,13 @@
 //!                                                              (optional, `oracle = no` only: the arguments of
 //!                                                               a second, independent `minwine run` of the
 //!                                                               program in the same prefix, started with the
-//!                                                               first; its output follows the first's, D482)
+//!                                                               first; its output follows the first's, D537)
 //!                                        xfail = B3 B4         (optional, repeatable, `oracle = no` only, not
 //!                                                               with `expect-exit`: check ids expected to fail
 //!                                                               under minwine; the verdict then comes from the
 //!                                                               program's `check <id> pass|fail` lines, an
 //!                                                               unexpected pass fails; native runs ignore it,
-//!                                                               D478)
+//!                                                               D533)
 //!                                        audio-record-ms = 3000
 //!                                                              (optional, `audio-loopback` only: how long the
 //!                                                               recorder captures `minwine test sink`'s monitor,
@@ -144,11 +144,11 @@ pub struct Case {
     /// Starts of lines minwine's raw stderr must hold (`stderr-has`, D262).
     pub stderr_has: Vec<String>,
     /// Check ids a self-checking case is expected to fail under minwine
-    /// (`xfail`, D478). Non-empty: the verdict comes from the `check` lines.
+    /// (`xfail`, D533). Non-empty: the verdict comes from the `check` lines.
     pub xfail: Vec<String>,
     /// The arguments of a second, independent `minwine run` of the same
     /// program in the same prefix, started with the first (`second-launch`,
-    /// D482). `oracle = no` only.
+    /// D537). `oracle = no` only.
     pub second_launch: Option<Vec<String>>,
     /// Starts of lines minwine's raw stderr must not hold (`stderr-lacks`:
     /// a test's own failure lines, D454's `gamepad-test FAIL`).
@@ -165,7 +165,7 @@ impl Case {
     }
 }
 
-/// A check id of a `check <id> pass|fail` line (D478): letters, digits,
+/// A check id of a `check <id> pass|fail` line (D533): letters, digits,
 /// `-` and `_`.
 pub fn is_check_id(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -472,19 +472,19 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         }
         if !xfail.is_empty() {
             if use_oracle {
-                return Err(format!("{name}/case.txt: xfail needs oracle = no (D478)"));
+                return Err(format!("{name}/case.txt: xfail needs oracle = no (D533)"));
             }
             if expect_exit.is_some() {
-                return Err(format!("{name}/case.txt: xfail and expect-exit cannot both be given (D478)"));
+                return Err(format!("{name}/case.txt: xfail and expect-exit cannot both be given (D533)"));
             }
             if host.profiles.iter().all(|p| *p == Profile::NativeWindows) {
                 return Err(format!(
-                    "{name}/case.txt: xfail applies to minwine's profiles, and this case has only native-windows (D478)"
+                    "{name}/case.txt: xfail applies to minwine's profiles, and this case has only native-windows (D533)"
                 ));
             }
         }
         if second_launch.is_some() && use_oracle {
-            return Err(format!("{name}/case.txt: second-launch needs oracle = no (D482)"));
+            return Err(format!("{name}/case.txt: second-launch needs oracle = no (D537)"));
         }
         if audio.expect.len() > 2 || audio.inject.len() > 2 {
             return Err(format!("{name}/case.txt: at most one audio-tone and one audio-inject per channel"));

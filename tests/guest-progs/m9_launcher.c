@@ -23,7 +23,7 @@
 //   check B7 ...                  OpenProcess on the launcher by id
 //
 // It exits with its failure count. Under minwine the case lists the checks
-// D477 has not built yet as xfail (D478).
+// D532 has not built yet as xfail (D533).
 
 #include "m9probe.h"
 

@@ -257,7 +257,7 @@ impl NtLayer {
         Ok(fam)
     }
 
-    /// Join the prefix's object region (D482) as a root process: from now on
+    /// Join the prefix's object region (D537) as a root process: from now on
     /// its names, sections and ids are the prefix's. The process and
     /// main-thread ids become the region's. Called by the runtime before
     /// any id is handed out; a process that has a family already (a child)
@@ -285,18 +285,18 @@ impl NtLayer {
     }
 
     /// The prefix region or family arena this process belongs to, if any
-    /// (D482); never made here.
+    /// (D537); never made here.
     pub fn region(&self) -> Option<Arc<Family>> {
         self.engine.family().cloned()
     }
 
-    /// Give `fam` this process's `run/sections/` directory (D477), if the
+    /// Give `fam` this process's `run/sections/` directory (D532), if the
     /// prefix has one.
     fn give_sections_dir(&self, fam: &Family) {
         if let Some(d) = self.vfs.sections_dir().and_then(|d| d.try_clone_to_owned().ok()) {
             fam.set_sections_dir(d);
         }
-        // And where a long lock wait is reported (D482).
+        // And where a long lock wait is reported (D537).
         fam.set_reporter(crate::family::Reporter(Box::new(self.diagnostics.line_writer())));
     }
 

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M3
-- **Amended by:** D482
+- **Amended by:** D537
 - **Superseded by:** —
 
 As decided for M3, client ids move to the broker (completing D37). `Broker::new` allocates them from one namespace, multiples of 4 starting at 8, never host pids or tids: the process is 8 and the main thread 12, the TEB values of M2. `NtQueryInformationProcess(ProcessBasicInformation)` reports the same `UniqueProcessId` (checked by `ntdll_io`: "pid matches teb").

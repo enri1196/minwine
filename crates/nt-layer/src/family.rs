@@ -32,19 +32,19 @@ use sys::shm::SharedMap;
 
 use crate::sync::{MutexState, SyncError};
 
-/// `MWFAMLY4`: the arena with the window table (D483) and the members'
-/// image paths (D488).
+/// `MWFAMLY4`: the arena with the window table (D538) and the members'
+/// image paths (D543).
 const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY4");
-/// The arena layout version (D272; 2 since D276/D277, 3 since D483, 4 since
-/// D488).
+/// The arena layout version (D272; 2 since D276/D277, 3 since D538, 4 since
+/// D543).
 pub const VERSION: u32 = 4;
-/// Windows in the prefix at once (D483): the window table's entries.
+/// Windows in the prefix at once (D538): the window table's entries.
 pub const WINDOW_CAP: usize = 16384;
 /// The window slot never allocated: slot 15 with generation 1 is
-/// `0x0001_0010`, the desktop window's HWND (Windows' value, D483).
+/// `0x0001_0010`, the desktop window's HWND (Windows' value, D538).
 pub const DESKTOP_SLOT: usize = 15;
 /// The highest window generation: HWNDs never have bit 31 set, so a
-/// sign-extended copy is the same window (D483).
+/// sign-extended copy is the same window (D538).
 pub const WINDOW_GEN_MAX: u32 = 0x7FFF;
 
 /// Live members at once (D276).
@@ -70,14 +70,14 @@ const H_MEMBERS: usize = 12;
 const H_OBJECTS: usize = 16;
 const H_WAITERS: usize = 20;
 const H_NAMES: usize = 24;
-/// The window table's capacity (D483).
+/// The window table's capacity (D538).
 const H_WINDOWS: usize = 28;
-/// The window text table's capacity (D483), after the timer generation.
+/// The window text table's capacity (D538), after the timer generation.
 const H_TEXTS: usize = 136;
-/// The posted-record ring's capacity (D484) and its next sequence number.
+/// The posted-record ring's capacity (D539) and its next sequence number.
 const H_POSTS: usize = 140;
 const H_POST_SEQ: usize = 144;
-/// The image path array's units per member (D488).
+/// The image path array's units per member (D543).
 const H_IMAGES: usize = 152;
 const H_NEXT_ID: usize = 32;
 const H_LAST_SWEEP: usize = 40;
@@ -89,11 +89,11 @@ const H_FREE_PACKET: usize = 112;
 const H_SEQ: usize = 116;
 /// The next family timer generation, above every local one (D277).
 const H_TIMER_GEN: usize = 120;
-/// The host pid and thread id of the lock's holder, 0 when free (D482): for
+/// The host pid and thread id of the lock's holder, 0 when free (D537): for
 /// the diagnostic of a waiter that waits too long.
 const H_HOLDER_PID: usize = 128;
 const H_HOLDER_TID: usize = 132;
-/// How long a lock waits before it reports its holder (D482).
+/// How long a lock waits before it reports its holder (D537).
 const LOCK_REPORT_AFTER: Duration = Duration::from_secs(5);
 const FIRST_TIMER_GEN: u64 = 1 << 40;
 
@@ -105,9 +105,9 @@ const M_GEN: usize = 4;
 const M_PID: usize = 8;
 const M_HOST_PID: usize = 12;
 const M_PARENT: usize = 16;
-/// The member's exit code, written by the member itself as it ends (D479).
+/// The member's exit code, written by the member itself as it ends (D534).
 const M_EXIT_CODE: usize = 20;
-/// 1 once `M_EXIT_CODE` holds the code (D479); 0 in a slot version-1 code wrote.
+/// 1 once `M_EXIT_CODE` holds the code (D534); 0 in a slot version-1 code wrote.
 const M_EXIT_SET: usize = 24;
 
 // Objects.
@@ -184,7 +184,7 @@ const N_LEN: usize = 16;
 const N_UNITS: usize = 32;
 
 /// The arena's size in bytes.
-// The window table (D483): one entry per window of the prefix.
+// The window table (D538): one entry per window of the prefix.
 const WINDOWS: usize = NAMES + NAME_CAP * NAME_SIZE;
 const WINDOW_SIZE: usize = 32;
 const WN_STATE: usize = 0;
@@ -199,11 +199,11 @@ const WN_TEXT: usize = 28;
 /// `WN_STYLE` bits.
 const WS_PUB_VISIBLE: u32 = 1;
 const WS_PUB_TOP: u32 = 2;
-/// A message-only window (D488): published with its text, like a top-level
+/// A message-only window (D543): published with its text, like a top-level
 /// window, but not one.
 const WS_PUB_MESSAGE: u32 = 4;
 
-// The text table (D483): the class name and title of top-level windows, as
+// The text table (D538): the class name and title of top-level windows, as
 // other processes see them.
 pub const TEXT_CAP: usize = 4096;
 /// The most UTF-16 units of a class name or title other processes see.
@@ -216,13 +216,13 @@ const TX_TITLE_LEN: usize = 8;
 const TX_CLASS: usize = 32;
 const TX_TITLE: usize = 32 + 2 * TEXT_UNITS;
 
-// The inboxes (D484): one per member, its family event.
+// The inboxes (D539): one per member, its family event.
 const INBOXES: usize = TEXTS + TEXT_CAP * TEXT_SIZE;
 const INBOX_SIZE: usize = 16;
 const IB_STATE: usize = 0;
 const IB_SLOT: usize = 4;
 const IB_GEN: usize = 8;
-// Messages posted to another member's windows (D484).
+// Messages posted to another member's windows (D539).
 pub const POST_CAP: usize = 8192;
 const POSTS: usize = INBOXES + MEMBER_CAP * INBOX_SIZE;
 const POST_SIZE: usize = 80;
@@ -236,35 +236,35 @@ const PR_KIND: usize = 20;
 const PR_SEQ: usize = 24;
 const PR_WPARAM: usize = 32;
 const PR_LPARAM: usize = 40;
-/// A send's reply key, the sender's own id for it (D485).
+/// A send's reply key, the sender's own id for it (D540).
 const PR_KEY: usize = 48;
-/// The sending member and thread (D485).
+/// The sending member and thread (D540).
 const PR_FROM: usize = 56;
 const PR_FROM_TID: usize = 60;
-/// A data slot + 1 and the data's length (WM_COPYDATA, D485).
+/// A data slot + 1 and the data's length (WM_COPYDATA, D540).
 const PR_DATA: usize = 64;
 const PR_DATA_LEN: usize = 68;
-/// A reply's result (D485).
+/// A reply's result (D540).
 const PR_RESULT: usize = 72;
-/// Record kinds (D484, D485).
+/// Record kinds (D539, D540).
 const K_POST: u32 = 0;
 const K_SEND: u32 = 1;
 const K_NOTIFY: u32 = 2;
 const K_REPLY: u32 = 3;
-/// A reply whose receiver died before answering (D485).
+/// A reply whose receiver died before answering (D540).
 const K_REPLY_DEAD: u32 = 4;
 /// A send record its receiver took and has not answered yet.
 const TAKEN: u32 = 3;
 /// A taken send record whose sender stopped waiting (a timeout): the
-/// receiver withdraws it if its procedure has not started (D485).
+/// receiver withdraws it if its procedure has not started (D540).
 const WITHDRAWN: u32 = 4;
-// The data pool (D485): WM_COPYDATA data between members, one slot each.
+// The data pool (D540): WM_COPYDATA data between members, one slot each.
 pub const DATA_SLOTS: usize = 64;
 pub const DATA_SLOT_SIZE: usize = 64 * 1024;
 const DATA_MAP: usize = POSTS + POST_CAP * POST_SIZE;
 const DATA: usize = (DATA_MAP + 4 * DATA_SLOTS).next_multiple_of(4096);
 
-// The members' image paths (D488): one entry per member slot, written by
+// The members' image paths (D543): one entry per member slot, written by
 // the member itself as it starts, for QueryFullProcessImageNameW from
 // other processes.
 /// Most UTF-16 units of a stored path, its NUL not counted.
@@ -278,7 +278,7 @@ const IM_UNITS: usize = 8;
 
 pub const SIZE: usize = (IMAGES + MEMBER_CAP * IMAGE_SIZE).next_multiple_of(4096);
 
-/// What a member's inbox holds (D484, D485).
+/// What a member's inbox holds (D539, D540).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Incoming {
     Post(Posted),
@@ -291,7 +291,7 @@ pub enum Incoming {
     },
     /// The sender of the taken send in record `.0` (sequence `.1`) stopped
     /// waiting: withdraw it if its procedure has not started, else answer
-    /// as usual (D485).
+    /// as usual (D540).
     Withdrawn(u32, u64),
     /// The answer to this member's send `key`; `dead` when its receiver
     /// died first.
@@ -302,7 +302,7 @@ pub enum Incoming {
     },
 }
 
-/// A message another member posted to one of this member's windows (D484).
+/// A message another member posted to one of this member's windows (D539).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Posted {
     pub tid: u32,
@@ -312,7 +312,7 @@ pub struct Posted {
     pub lparam: u64,
 }
 
-/// Another member's window as the window table describes it (D483).
+/// Another member's window as the window table describes it (D538).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForeignWindow {
     pub hwnd: u64,
@@ -322,7 +322,7 @@ pub struct ForeignWindow {
     pub parent: u64,
     pub visible: bool,
     pub top_level: bool,
-    /// A message-only window (D488): its parent is 0 and it is not
+    /// A message-only window (D543): its parent is 0 and it is not
     /// top-level.
     pub message_only: bool,
     /// For a top-level or message-only window: at most [`TEXT_UNITS`] units
@@ -333,10 +333,10 @@ pub struct ForeignWindow {
 
 /// Liveness bytes, far past the end of the file (OFD locks need no data).
 const LIVENESS: u64 = 1 << 40;
-/// The prefix region's init byte (D482): held while a process initialises or
+/// The prefix region's init byte (D537): held while a process initialises or
 /// checks it.
 const INIT_BYTE: u64 = LIVENESS - 1;
-/// The first process id of a fresh region (D40, D482).
+/// The first process id of a fresh region (D40, D537).
 const FIRST_ID: u64 = 8;
 
 const FREE: u32 = 0;
@@ -364,7 +364,7 @@ pub enum ObjKind {
     /// A completion port (D277).
     Port = 4,
     /// A named pagefile section, backed by a file of the prefix's
-    /// `run/sections/` (D477): not a sync object.
+    /// `run/sections/` (D532): not a sync object.
     Section = 5,
 }
 
@@ -439,14 +439,14 @@ pub struct Family {
     member: u32,
     /// Children's reservation bytes this member's description holds.
     reserved: Mutex<HashSet<u32>>,
-    /// The prefix's `run/sections/` directory (D477): a section's file is
+    /// The prefix's `run/sections/` directory (D532): a section's file is
     /// unlinked there when its last reference goes.
     sections_dir: std::sync::OnceLock<OwnedFd>,
-    /// Where a lock that waits too long is reported (D482).
+    /// Where a lock that waits too long is reported (D537).
     reporter: std::sync::OnceLock<Reporter>,
 }
 
-/// A diagnostic sink for the region (D482).
+/// A diagnostic sink for the region (D537).
 pub struct Reporter(pub Box<dyn Fn(&str) + Send + Sync>);
 
 impl std::fmt::Debug for Reporter {
@@ -455,7 +455,7 @@ impl std::fmt::Debug for Reporter {
     }
 }
 
-/// A family section (D477): its backing file's id (the file name in
+/// A family section (D532): its backing file's id (the file name in
 /// `run/sections/`, [`section_file_name`]), its exact size and `PAGE_*`
 /// protection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -465,7 +465,7 @@ pub struct SectionInfo {
     pub protection: u32,
 }
 
-/// The file name of section file `id` in `run/sections/` (D477).
+/// The file name of section file `id` in `run/sections/` (D532).
 pub fn section_file_name(id: u64) -> String {
     format!("{id:016x}")
 }
@@ -550,7 +550,7 @@ fn name_hash(units: &[u16]) -> u32 {
     h
 }
 
-/// A member of the family, as `NtOpenProcess` found it (D479).
+/// A member of the family, as `NtOpenProcess` found it (D534).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MemberRef {
     pub index: u32,
@@ -585,7 +585,7 @@ impl Family {
         Ok(f)
     }
 
-    /// Join the prefix object region (D482): the file `objects` in `run`
+    /// Join the prefix object region (D537): the file `objects` in `run`
     /// (the prefix's `run/`), made or initialised again if nobody uses it.
     /// This process becomes a root member with no parent; the result holds
     /// its process and main-thread ids from the region's allocator.
@@ -614,7 +614,7 @@ impl Family {
             Some(map) => (map, false),
             None => {
                 // Empty, damaged or another layout: initialised again only if
-                // no member is alive (D477, D482).
+                // no member is alive (D532, D537).
                 if len != 0 && anyone_alive(&file)? {
                     return Err(NtStatus::DEVICE_NOT_READY);
                 }
@@ -779,7 +779,7 @@ impl Family {
         let died = loop {
             match self.map.mutex_lock_for(H_LOCK, LOCK_REPORT_AFTER).expect("the family lock is initialised") {
                 Some(died) => break died,
-                // Held too long: say by whom, once, and keep waiting (D482).
+                // Held too long: say by whom, once, and keep waiting (D537).
                 None if !reported => {
                     reported = true;
                     let pid = self.map.u32_at(H_HOLDER_PID).load(Ordering::Acquire);
@@ -877,7 +877,7 @@ impl Family {
         self.put(o + IM_LONG, 0);
     }
 
-    /// Record this member's image path (D488), as the guest sees it, for
+    /// Record this member's image path (D543), as the guest sees it, for
     /// other members' `QueryFullProcessImageNameW`. A path longer than
     /// [`IMAGE_UNITS`] is not stored, only marked as too long.
     pub fn set_image_path(&self, units: &[u16]) {
@@ -900,7 +900,7 @@ impl Family {
     }
 
     /// The image path the member with Windows process id `pid` recorded
-    /// (D488): `Ok(None)` when it recorded none yet, `Err(NAME_TOO_LONG)`
+    /// (D543): `Ok(None)` when it recorded none yet, `Err(NAME_TOO_LONG)`
     /// for one too long to store, and `Err(INVALID_PARAMETER)` for no such
     /// member.
     pub fn image_path_of_pid(&self, pid: u32) -> Result<Option<Vec<u16>>, NtStatus> {
@@ -934,7 +934,7 @@ impl Family {
     }
 
     /// A live member other than this one, by Windows process id, for
-    /// `NtOpenProcess` (D479): its index, slot generation, host pid and
+    /// `NtOpenProcess` (D534): its index, slot generation, host pid and
     /// parent's Windows process id (0 for the root).
     pub fn live_member_of_pid(&self, pid: u32) -> Option<MemberRef> {
         let _g = self.lock();
@@ -954,14 +954,14 @@ impl Family {
     }
 
     /// Is the member `r` names still in its slot and alive (holding its
-    /// liveness lock)? Checked after the opener made its pidfd (D479).
+    /// liveness lock)? Checked after the opener made its pidfd (D534).
     pub fn member_still_live(&self, r: &MemberRef) -> bool {
         let _g = self.lock();
         let m = self.member_off(r.index);
         self.get(m + M_STATE) == LIVE && self.get(m + M_GEN) == r.generation && self.alive(r.index)
     }
 
-    /// This member is ending with `code` (D479): other members holding a
+    /// This member is ending with `code` (D534): other members holding a
     /// handle to it read the code once its pidfd fires.
     pub fn record_exit_code(&self, code: u32) {
         let _g = self.lock();
@@ -971,14 +971,14 @@ impl Family {
     }
 
     /// The exit code the member `r` names wrote, if its slot still has the
-    /// same generation and it wrote one (D479).
+    /// same generation and it wrote one (D534).
     pub fn member_exit_code(&self, r: &MemberRef) -> Option<u32> {
         let _g = self.lock();
         let m = self.member_off(r.index);
         (self.get(m + M_GEN) == r.generation && self.get(m + M_EXIT_SET) == 1).then(|| self.get(m + M_EXIT_CODE))
     }
 
-    // ----- windows (D483) -----
+    // ----- windows (D538) -----
 
     /// A window table entry for a new window of thread `tid` of this
     /// member: its slot and generation, from which the HWND is made. A slot
@@ -1036,7 +1036,7 @@ impl Family {
     }
 
     /// Publish this member's window `slot`/`generation` for other processes
-    /// (D483): its parent, visibility and, for a top-level window, its class
+    /// (D538): its parent, visibility and, for a top-level window, its class
     /// name and title (cut at [`TEXT_UNITS`]). Without a free text entry a
     /// top-level window is published without text.
     pub fn publish_window(&self, slot: u32, generation: u32, parent: u64, visible: bool, class: &[u16], title: &[u16]) {
@@ -1044,7 +1044,7 @@ impl Family {
     }
 
     /// [`Family::publish_window`] for a window that may be message-only
-    /// (D488): one is published with its class name and title, as a
+    /// (D543): one is published with its class name and title, as a
     /// top-level window is, and marked so that it is not listed as one.
     #[allow(clippy::too_many_arguments)]
     pub fn publish_window_as(
@@ -1138,7 +1138,7 @@ impl Family {
     }
 
     /// Another member's live window `slot`/`generation`, if there is one
-    /// (D483). This member's own windows are `None`: its local state
+    /// (D538). This member's own windows are `None`: its local state
     /// answers for them.
     pub fn foreign_window(&self, slot: u32, generation: u32) -> Option<ForeignWindow> {
         if slot as usize >= WINDOW_CAP {
@@ -1153,7 +1153,7 @@ impl Family {
     }
 
     /// Every other member's published top-level window, in table order
-    /// (D483): what `FindWindow` and `EnumWindows` add to this process's.
+    /// (D538): what `FindWindow` and `EnumWindows` add to this process's.
     pub fn foreign_top_level(&self) -> Vec<ForeignWindow> {
         let _g = self.lock();
         (0..WINDOW_CAP)
@@ -1163,7 +1163,7 @@ impl Family {
             .collect()
     }
 
-    /// Every other member's message-only window, in table order (D488):
+    /// Every other member's message-only window, in table order (D543):
     /// what `FindWindow` and `FindWindowEx(HWND_MESSAGE, …)` add to this
     /// process's.
     pub fn foreign_message_only(&self) -> Vec<ForeignWindow> {
@@ -1176,7 +1176,7 @@ impl Family {
     }
 
     /// The live window at `slot` with `generation`: its owner's Windows
-    /// process id and thread id (D483).
+    /// process id and thread id (D538).
     pub fn window_owner(&self, slot: u32, generation: u32) -> Option<(u32, u32)> {
         if slot as usize >= WINDOW_CAP {
             return None;
@@ -1187,7 +1187,7 @@ impl Family {
             .then(|| (self.get(o + WN_PID), self.get(o + WN_TID)))
     }
 
-    // ----- posted messages (D484) -----
+    // ----- posted messages (D539) -----
 
     /// This member's inbox event, made at the first call: set while
     /// messages posted to its windows wait, reset when they are taken.
@@ -1208,7 +1208,7 @@ impl Family {
     }
 
     /// Post a message to another member's window `slot`/`generation`
-    /// (D484): a record for its owner's inbox, whose event is set.
+    /// (D539): a record for its owner's inbox, whose event is set.
     /// `ERROR_INVALID_WINDOW_HANDLE` for no such window or an owner with no
     /// inbox, `ERROR_NOT_ENOUGH_QUOTA` with a full ring (as a full queue on
     /// Windows).
@@ -1223,7 +1223,7 @@ impl Family {
         self.to_window(slot, generation, K_POST, message, wparam, lparam, 0, 0, None)
     }
 
-    /// Send a message to another member's window (D485): `key` is the
+    /// Send a message to another member's window (D540): `key` is the
     /// sender's own id for the reply, which comes back to its inbox as
     /// [`Incoming::Reply`]; `notify` sends want no reply. `data` (at most
     /// [`DATA_SLOT_SIZE`]) is copied through the data pool for WM_COPYDATA;
@@ -1314,7 +1314,7 @@ impl Family {
 
     /// Everything in this member's inbox, in sequence order, taken from
     /// the ring; the inbox event is reset in the same step, so nothing is
-    /// missed (D484, D485). A send that wants a reply stays in the ring,
+    /// missed (D539, D540). A send that wants a reply stays in the ring,
     /// taken, until [`reply`](Self::reply), so that its sender learns of a
     /// receiver that dies first.
     pub fn take_inbox(&self) -> Vec<Incoming> {
@@ -1394,7 +1394,7 @@ impl Family {
         Some(data)
     }
 
-    /// Answer the send in record `r` (sequence `seq`) with `result` (D485):
+    /// Answer the send in record `r` (sequence `seq`) with `result` (D540):
     /// the record becomes a reply in its sender's inbox. Nothing if the
     /// record was answered or swept meanwhile.
     pub fn reply(&self, r: u32, seq: u64, result: u64) {
@@ -1409,7 +1409,7 @@ impl Family {
         self.reply_at(&g, o, result, K_REPLY);
     }
 
-    /// This member's send `key` timed out (D485; native run r3: a send its
+    /// This member's send `key` timed out (D540; native run r3: a send its
     /// sender gave up on never reaches the procedure if it has not started).
     /// A record not taken yet is freed; a taken one is marked for its
     /// receiver, whose inbox event is set. Any reply that still comes finds
@@ -1583,9 +1583,9 @@ impl Family {
                 }
             }
         }
-        // Its inbox and the records for it go (D484); a send to it that
+        // Its inbox and the records for it go (D539); a send to it that
         // waits for an answer is answered as dead, so its sender wakes
-        // (D485).
+        // (D540).
         self.put(INBOXES + i as usize * INBOX_SIZE + IB_STATE, FREE);
         for r in 0..POST_CAP {
             let o = POSTS + r * POST_SIZE;
@@ -1599,7 +1599,7 @@ impl Family {
                 }
             }
         }
-        // Its windows go (D483).
+        // Its windows go (D538).
         for w in 0..WINDOW_CAP {
             let o = WINDOWS + w * WINDOW_SIZE;
             if self.get(o + WN_STATE) == LIVE && self.get(o + WN_MEMBER) == i {
@@ -1802,7 +1802,7 @@ impl Family {
                 }
             }
             if self.get(o + O_KIND) == ObjKind::Section as u32 {
-                // The last reference: its file goes (D477). A member without
+                // The last reference: its file goes (D532). A member without
                 // the directory leaves it; a running view keeps its pages.
                 let file = section_file_name(self.w64(o + O_X0).load(Ordering::Relaxed));
                 if let Some(dir) = self.sections_dir() {
@@ -1820,7 +1820,7 @@ impl Family {
         }
     }
 
-    /// Where this member reports a lock that waits too long (D482). Set once.
+    /// Where this member reports a lock that waits too long (D537). Set once.
     pub fn set_reporter(&self, r: Reporter) {
         let _ = self.reporter.set(r);
     }
@@ -1831,7 +1831,7 @@ impl Family {
         }
     }
 
-    /// The prefix's `run/sections/` directory, for this member (D477). Set
+    /// The prefix's `run/sections/` directory, for this member (D532). Set
     /// once; a member without one cannot create or open family sections.
     pub fn set_sections_dir(&self, dir: OwnedFd) {
         let _ = self.sections_dir.set(dir);
@@ -1842,7 +1842,7 @@ impl Family {
         self.sections_dir.get().map(|d| d.as_fd())
     }
 
-    /// A new family section, referenced by this member (D477).
+    /// A new family section, referenced by this member (D532).
     pub fn create_section(&self, g: &Guard<'_>, info: SectionInfo) -> Result<ObjId, NtStatus> {
         // An event in the slot first, so that every field is reset as for
         // any object; then the kind and the section's fields.
@@ -1855,7 +1855,7 @@ impl Family {
         Ok(id)
     }
 
-    /// The section `id`, if it is one and still live (D477).
+    /// The section `id`, if it is one and still live (D532).
     pub fn section(&self, _g: &Guard<'_>, id: ObjId) -> Option<SectionInfo> {
         let o = self.valid(id)?;
         (self.get(o + O_KIND) == ObjKind::Section as u32).then(|| SectionInfo {
@@ -1999,7 +1999,7 @@ impl Family {
 
     /// Is `i` a packet index (1-based)? Every index read from the region is
     /// checked before use, and every chain walk is bounded by the pool's
-    /// size, so a damaged region ends a walk instead of looping (D482).
+    /// size, so a damaged region ends a walk instead of looping (D537).
     fn packet_ok(i: u32) -> bool {
         (1..=PACKET_CAP as u32).contains(&i)
     }
