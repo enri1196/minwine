@@ -1,0 +1,677 @@
+observe load-xaudio2_9 0
+observe begin-exports 
+observe has-export-XAudio2Create yes
+observe has-export-XAudio2CreateWithVersionInfo yes
+observe has-export-XAudio2CreateV2_9 yes
+observe has-export-XAudio2CreateWithSharedContexts yes
+observe has-export-CreateAudioReverb yes
+observe has-export-CreateAudioReverbV2_8 yes
+observe has-export-CreateAudioVolumeMeter yes
+observe has-export-CreateFX yes
+observe has-export-X3DAudioInitialize yes
+observe has-export-X3DAudioCalculate yes
+observe has-export-DllGetClassObject no
+observe has-export-DllCanUnloadNow no
+observe exports-xaudio2_9 1 10 10 XAudio2_9.dll
+observe export-xaudio2_9 1 XAudio2Create
+observe export-xaudio2_9 2 CreateAudioReverb
+observe export-xaudio2_9 3 CreateAudioVolumeMeter
+observe export-xaudio2_9 4 CreateFX
+observe export-xaudio2_9 5 X3DAudioCalculate
+observe export-xaudio2_9 6 X3DAudioInitialize
+observe export-xaudio2_9 7 CreateAudioReverbV2_8
+observe export-xaudio2_9 8 XAudio2CreateV2_9
+observe export-xaudio2_9 9 XAudio2CreateWithVersionInfo
+observe export-xaudio2_9 10 XAudio2CreateWithSharedContexts
+observe loads-xaudio2_8 yes
+observe loads-xaudio2_7 no
+observe loads-x3daudio1_7 no
+observe loads-xapofx1_5 no
+observe begin-create 
+observe create-nocom 0x0 set
+observe create-flags-0 0x0 set
+observe create-flags-debug 0x0 set
+observe create-flags-1024 0x0 set
+observe create-flags-novirtual 0x88960001 untouched
+observe create-flags-2 0x88960001 untouched
+observe create-flags-high 0x88960001 untouched
+observe create-proc-0 0x0 set
+observe create-proc-1 0x0 set
+observe create-proc-any 0x0 set
+observe create-proc-32 0x0 set
+observe create-null-out 0x88960001
+observe createv-0x0 0x0 set
+observe createv-0x6020000 0x0 set
+observe createv-0xa000000 0x0 set
+observe createv-0xa000006 0x0 set
+observe createv-0xa00000c 0x0 set
+observe createv-0xffffffff 0x0 set
+observe qi-xaudio2-29 0x0 set same
+observe qi-xaudio2-28 0x80004002 null
+observe qi-xaudio2-27 0x80004002 null
+observe qi-unknown 0x0 set other
+observe qi-extension 0x0 set other
+observe qi-marshal 0x80004002 null
+observe qi-agile 0x80004002 null
+observe qi-random 0x80004002 null
+observe qi-null-out 0x88960001
+observe ext-quantum-no-master ok
+observe ext-quantum-no-master-values 1 100
+observe ext-processor ok
+observe ext-processor-value 0xffffffff
+observe refs-addref 2
+observe refs-addref2 3
+observe refs-release 2
+observe refs-release2 1
+observe register 0x0
+observe register-again 0x0
+observe register-null 0x88960001
+observe passes-no-master 0
+observe stop-engine-no-master 0x0
+observe start-engine-no-master 0x0
+observe unregister-null ok
+observe unregister-unknown ok
+observe debug-config ok
+observe debug-config-null ok
+observe commit-no-master 0x0
+observe refs-final 0
+observe begin-mastering 
+observe master-default 0x0 set
+observe master-default-details flags=0x20000 active=0x20000 ch=2 rate=48000
+observe master-default-mask 0x0 0x3
+observe master-second 0x88960001 untouched
+observe ext-quantum 1 100
+observe master-details-null ok
+observe master-mask-null fault 0xc0000005
+observe master-novirtual 0x0 set
+observe master-novirtual-details flags=0x0 active=0x0 ch=2 rate=48000
+observe master-novirtual-mask 0x0 0x3
+observe master-flags-1 0x88960001 untouched
+observe master-flags-high 0x88960001 untouched
+observe master-empty-id 0x80070057 untouched
+observe master-bogus-id 0x80070490 untouched
+observe master-text-id 0x80070057 untouched
+observe master-digit-id 0x80070057 untouched
+observe master-ch-1 0x0 set
+observe master-ch-1-details flags=0x20000 active=0x20000 ch=1 rate=48000
+observe master-ch-1-mask 0x0 0x4
+observe master-ch-6 0x0 set
+observe master-ch-6-details flags=0x20000 active=0x20000 ch=6 rate=48000
+observe master-ch-6-mask 0x0 0x60f
+observe master-ch-64 0x0 set
+observe master-ch-64-details flags=0x20000 active=0x20000 ch=64 rate=48000
+observe master-ch-64-mask 0x0 0x0
+observe master-ch-65 0x88960001 untouched
+observe master-rate-999 0x88960001 untouched
+observe master-rate-1000 0x0 set
+observe master-rate-1000-details flags=0x20000 active=0x20000 ch=2 rate=1000
+observe master-rate-1000-mask 0x0 0x3
+observe master-rate-44100 0x0 set
+observe master-rate-44100-details flags=0x20000 active=0x20000 ch=2 rate=44100
+observe master-rate-44100-mask 0x0 0x3
+observe master-rate-44101 0x0 set
+observe master-rate-44101-details flags=0x20000 active=0x20000 ch=2 rate=44100
+observe master-rate-44101-mask 0x0 0x3
+observe master-rate-22050 0x0 set
+observe master-rate-22050-details flags=0x20000 active=0x20000 ch=2 rate=22100
+observe master-rate-22050-mask 0x0 0x3
+observe master-rate-200000 0x0 set
+observe master-rate-200000-details flags=0x20000 active=0x20000 ch=2 rate=200000
+observe master-rate-200000-mask 0x0 0x3
+observe master-rate-200100 0x88960001 untouched
+observe master-cat-other 0x0 set
+observe master-cat-other-details flags=0x20000 active=0x20000 ch=2 rate=48000
+observe master-cat-other-mask 0x0 0x3
+observe master-cat-bad 0x80070057 untouched
+observe master-null-out 0x88960001
+observe master-endpoints-count 2
+observe master-endpoint-0-is-default yes
+observe master-endpoint-0 0x0 set
+observe master-endpoint-0-details flags=0x0 active=0x0 ch=2 rate=48000
+observe master-endpoint-0-mask 0x0 0x3
+observe master-endpoint-0-upper 0x0 set
+observe master-endpoint-0-upper-details flags=0x0 active=0x0 ch=2 rate=48000
+observe master-endpoint-0-upper-mask 0x0 0x3
+observe master-endpoint-0-novirtual 0x0 set
+observe master-endpoint-0-novirtual-details flags=0x0 active=0x0 ch=2 rate=48000
+observe master-endpoint-0-novirtual-mask 0x0 0x3
+observe master-endpoint-1-is-default no
+observe master-endpoint-1 0x0 set
+observe master-endpoint-1-details flags=0x0 active=0x0 ch=2 rate=48000
+observe master-endpoint-1-mask 0x0 0x3
+observe master-endpoint-1-upper 0x0 set
+observe master-endpoint-1-upper-details flags=0x0 active=0x0 ch=2 rate=48000
+observe master-endpoint-1-upper-mask 0x0 0x3
+observe master-endpoint-1-novirtual 0x0 set
+observe master-endpoint-1-novirtual-details flags=0x0 active=0x0 ch=2 rate=48000
+observe master-endpoint-1-novirtual-mask 0x0 0x3
+observe master-capture-id 0x80070057 untouched
+observe begin-session 
+observe session-before-is-default-session-1 yes
+observe session-before mine=1 active=0
+observe session-engine-is-default-session-1 yes
+observe session-engine mine=1 active=0
+observe session-master-is-default-session-1 yes
+observe session-master mine=1 active=1
+observe session-playing-is-default-session-1 yes
+observe session-playing mine=1 active=1
+observe session-volume-before 1.000000
+observe session-volume-set 0x0
+observe session-volume-after 0.500000
+observe session-master-volume 1.000000
+observe session-engine-stopped-is-default-session-1 yes
+observe session-engine-stopped mine=1 active=0
+observe session-master-destroyed-is-default-session-1 yes
+observe session-master-destroyed mine=1 active=0
+observe session-novirtual-is-default-session-1 yes
+observe session-novirtual mine=1 active=1
+observe session-released-is-default-session-1 yes
+observe session-released mine=1 active=0
+observe begin-formats 
+observe src-pcm8 0x0 set
+observe src-pcm8-details flags=0x0 active=0x0 ch=1 rate=44100
+observe src-pcm8-ratio 1.000000
+observe src-pcm16 0x0 set
+observe src-pcm16-details flags=0x0 active=0x0 ch=2 rate=48000
+observe src-pcm16-ratio 1.000000
+observe src-pcm24 0x0 set
+observe src-pcm24-details flags=0x0 active=0x0 ch=2 rate=48000
+observe src-pcm24-ratio 1.000000
+observe src-pcm32 0x0 set
+observe src-pcm32-details flags=0x0 active=0x0 ch=2 rate=48000
+observe src-pcm32-ratio 1.000000
+observe src-pcm12 0x88960001 untouched
+observe src-float32 0x0 set
+observe src-float32-details flags=0x0 active=0x0 ch=2 rate=48000
+observe src-float32-ratio 1.000000
+observe src-float64 0x88960001 untouched
+observe src-float16 0x88960001 untouched
+observe src-pcm16-ch0 0x88960001 untouched
+observe src-pcm16-ch64 0x0 set
+observe src-pcm16-ch64-details flags=0x0 active=0x0 ch=64 rate=48000
+observe src-pcm16-ch64-ratio 1.000000
+observe src-pcm16-ch65 0x88960001 untouched
+observe src-pcm16-rate999 0x88960001 untouched
+observe src-pcm16-rate1000 0x0 set
+observe src-pcm16-rate1000-details flags=0x0 active=0x0 ch=1 rate=1000
+observe src-pcm16-rate1000-ratio 1.000000
+observe src-pcm16-rate200000 0x0 set
+observe src-pcm16-rate200000-details flags=0x0 active=0x0 ch=1 rate=200000
+observe src-pcm16-rate200000-ratio 1.000000
+observe src-pcm16-rate200001 0x88960001 untouched
+observe src-tag-ffff 0x88960001 untouched
+observe src-tag-0 0x88960001 untouched
+observe src-pcm16-badalign 0x88960001 untouched
+observe src-pcm16-badavg 0x88960001 untouched
+observe src-ext-pcm16 0x0 set
+observe src-ext-pcm16-details flags=0x0 active=0x0 ch=2 rate=48000
+observe src-ext-pcm16-ratio 1.000000
+observe src-ext-float 0x0 set
+observe src-ext-float-details flags=0x0 active=0x0 ch=2 rate=48000
+observe src-ext-float-ratio 1.000000
+observe src-ext-pcm24in32 0x0 set
+observe src-ext-pcm24in32-details flags=0x0 active=0x0 ch=2 rate=48000
+observe src-ext-pcm24in32-ratio 1.000000
+observe src-ext-pcm24 0x0 set
+observe src-ext-pcm24-details flags=0x0 active=0x0 ch=2 rate=48000
+observe src-ext-pcm24-ratio 1.000000
+observe src-ext-mask-short 0x88960001 untouched
+observe src-ext-mask-0 0x0 set
+observe src-ext-mask-0-details flags=0x0 active=0x0 ch=2 rate=48000
+observe src-ext-mask-0-ratio 1.000000
+observe src-ext-51 0x0 set
+observe src-ext-51-details flags=0x0 active=0x0 ch=6 rate=48000
+observe src-ext-51-ratio 1.000000
+observe src-ext-adpcm-sub 0x88960001 untouched
+observe src-ext-unknown-sub 0x88960001 untouched
+observe src-ext-cbsize-10 0x88960001 untouched
+observe src-ext-wma2-sub 0x0 set
+observe src-ext-wma2-sub-details flags=0x0 active=0x0 ch=2 rate=44100
+observe src-ext-wma2-sub-ratio 1.000000
+observe src-adpcm-mono 0x88960001 untouched
+observe src-adpcm-stereo 0x88960001 untouched
+observe src-adpcm-badspb 0x88960001 untouched
+observe src-adpcm-3ch 0x88960001 untouched
+observe src-adpcm-3coef 0x88960001 untouched
+observe src-xwma2 0x0 set
+observe src-xwma2-details flags=0x0 active=0x0 ch=2 rate=44100
+observe src-xwma2-ratio 1.000000
+observe src-xwma3 0x0 set
+observe src-xwma3-details flags=0x0 active=0x0 ch=2 rate=44100
+observe src-xwma3-ratio 1.000000
+observe src-xma2 0x88960001 untouched
+observe src-null 0x88960001 untouched
+observe src-maxratio-0 0x88960001 untouched
+observe src-maxratio-min 0x0 set
+observe src-maxratio-min-details flags=0x0 active=0x0 ch=1 rate=48000
+observe src-maxratio-min-ratio 0.000977
+observe src-maxratio-below-min 0x88960001 untouched
+observe src-maxratio-1 0x0 set
+observe src-maxratio-1-details flags=0x0 active=0x0 ch=1 rate=48000
+observe src-maxratio-1-ratio 1.000000
+observe src-maxratio-max 0x0 set
+observe src-maxratio-max-details flags=0x0 active=0x0 ch=1 rate=48000
+observe src-maxratio-max-ratio 1.000000
+observe src-maxratio-above-max 0x88960001 untouched
+observe src-maxratio-neg 0x88960001 untouched
+observe src-flag-nopitch 0x0 set
+observe src-flag-nopitch-details flags=0x2 active=0x2 ch=1 rate=48000
+observe src-flag-nopitch-ratio -1.000000
+observe src-flag-nosrc 0x0 set
+observe src-flag-nosrc-details flags=0x6 active=0x6 ch=1 rate=48000
+observe src-flag-nosrc-ratio -1.000000
+observe src-flag-usefilter 0x0 set
+observe src-flag-usefilter-details flags=0x8 active=0x8 ch=1 rate=48000
+observe src-flag-usefilter-ratio 1.000000
+observe src-flag-music 0x88960001 untouched
+observe src-flag-nosamplesplayed 0x88960001 untouched
+observe src-flag-playtails 0x88960001 untouched
+observe src-flag-high 0x88960001 untouched
+observe src-flag-nosrc-44100 0x88960001 untouched
+observe submix-create 0x0
+observe src-send-submix 0x0 set
+observe src-send-submix-details flags=0x0 active=0x0 ch=1 rate=48000
+observe src-send-submix-ratio 1.000000
+observe src-send-submix-usefilter 0x0 set
+observe src-send-submix-usefilter-details flags=0x0 active=0x0 ch=1 rate=48000
+observe src-send-submix-usefilter-ratio 1.000000
+observe src-send-badflag 0x88960001 untouched
+observe src-send-two 0x0 set
+observe src-send-two-details flags=0x0 active=0x0 ch=1 rate=48000
+observe src-send-two-ratio 1.000000
+observe src-send-twice 0x88960001 untouched
+observe src-send-master 0x0 set
+observe src-send-master-details flags=0x0 active=0x0 ch=1 rate=48000
+observe src-send-master-ratio 1.000000
+observe src-send-none 0x0 set
+observe src-send-none-details flags=0x0 active=0x0 ch=1 rate=48000
+observe src-send-none-ratio 1.000000
+observe src-send-null-list 0x88960001 untouched
+observe src-send-source 0x88960001 untouched
+observe src-send-other-engine-setup yes
+observe src-send-other-engine fault 0xc0000005
+observe submix-ch0 0x88960001 untouched
+observe submix-ch64 0x0 set
+observe submix-ch64-details flags=0x0 active=0x0 ch=64 rate=48000
+observe submix-ch65 0x88960001 untouched
+observe submix-rate999 0x88960001 untouched
+observe submix-rate44100 0x0 set
+observe submix-rate44100-details flags=0x0 active=0x0 ch=2 rate=44100
+observe submix-rate44101 0x0 set
+observe submix-rate44101-details flags=0x0 active=0x0 ch=2 rate=44100
+observe submix-rate200001 0x88960001 untouched
+observe submix-usefilter 0x0 set
+observe submix-usefilter-details flags=0x8 active=0x8 ch=2 rate=48000
+observe submix-nopitch 0x88960001 untouched
+observe submix-stage-1 0x0 set
+observe submix-stage-1-details flags=0x0 active=0x0 ch=2 rate=48000
+observe submix-stage-max 0x0 set
+observe submix-stage-max-details flags=0x0 active=0x0 ch=2 rate=48000
+observe begin-buffers 
+observe buf-state-fresh ctx=0 queued=0 played=0
+observe buf-queue-limit-ok 64
+observe buf-queue-limit-next 0x88960001
+observe buf-state-full ctx=1 queued=64 played=0
+observe buf-state-full-nosamples ctx=1 queued=64 played=untouched
+observe buf-flush-stopped 0x0
+observe buf-state-after-flush ctx=1 queued=64 played=0
+observe buf-state-after-flush-50ms ctx=0 queued=0 played=0
+observe buf-bytes-0 0x88960001
+observe buf-null-data-0 0x88960001
+observe buf-null-data 0x88960001
+observe buf-bytes-odd 0x88960001
+observe buf-bytes-over-max 0x88960001
+observe buf-flags-1 0x88960001
+observe buf-flags-eos 0x0
+observe buf-null 0x88960001
+observe buf-wma-on-pcm 0x88960001
+observe buf-play-0-0 0x0
+observe buf-play-10-0 0x0
+observe buf-play-0-480 0x0
+observe buf-play-0-481 0x88960001
+observe buf-play-470-10 0x0
+observe buf-play-470-20 0x88960001
+observe buf-play-480-0 0x88960001
+observe buf-play-480-1 0x88960001
+observe buf-loop-lb-no-count 0x88960001
+observe buf-loop-ll-no-count 0x88960001
+observe buf-loop-whole-1 0x0
+observe buf-loop-10-100-1 0x0
+observe buf-loop-past-end 0x88960001
+observe buf-loop-254 0x0
+observe buf-loop-255 0x0
+observe buf-loop-256 0x88960001
+observe buf-loop-before-play 0x0
+observe buf-loop-end-past-play 0x88960001
+observe buf-loop-end-at-play 0x88960001
+observe buf-flush 0x0
+observe buf-discontinuity 0x0
+observe buf-exitloop 0x0
+observe buf-exitloop-opset 0x0
+observe buf-commit 0x0
+observe buf-state-before-play ctx=0 queued=0 played=0
+observe buf-start 0x0
+observe buf-state-playing ctx=300 queued=2 played=4800
+observe buf-state-playing-nosamples ctx=300 queued=2 played=untouched
+observe buf-flush-playing 0x0
+observe buf-state-after-flush-playing ctx=300 queued=2 played=5280
+observe buf-state-after-flush-playing-50ms ctx=300 queued=1 played=7680
+observe buf-stop 0x0
+observe buf-stop-tails 0x0
+observe buf-stop-badflag 0x88960001
+observe buf-start-badflag 0x88960001
+observe buf-adpcm-voice 0x88960001
+observe begin-callbacks 
+observe cb-passes-before-master 0
+observe cb-first-pass-after-master-0.1ms 18
+observe cb-engine-first ps@t1 pe@t1 ps@t1 pe@t1
+observe cb-submit-1 0x0
+observe cb-submit-2 0x0
+observe cb-calls-before-start 0
+observe cb-start 0x0
+observe cb-stream-end-wait 0
+observe cb-stream-end-0.1ms 2433
+observe cb-sequence ps@t1 vps:0@t1#1 bs:1@t1#1 vpe@t1#1 pe@t1 ps@t1 vps:0@t1#2 vpe@t1#2 pe@t1 ps@t1 vps:0@t1#3 vpe@t1#3 pe@t1 ps@t1 vps:0@t1#4 vpe@t1#4 pe@t1 ps@t1 vps:0@t1#5 pe@t1 ps@t1 pe@t1 be:1@t1#10 bs:2@t1#11 le:2@t1#15 le:2@t2#20 be:2@t1#25 se@t1#25
+observe cb-counts vps=35 vpe=35 bs=2 be=2 le=2 se=1 ve=0 ps=35 pe=35
+observe cb-last-bytes-required 960
+observe cb-threads 3
+observe cb-state-after-end ctx=0 queued=0 played=0
+observe cb-after-stop-engine 0 0
+observe cb-start-engine 0x0
+observe cb-after-start-engine-passes 12
+observe cb-flush-stopped 0x0
+observe cb-flush-stopped-ends-at-return 0
+observe cb-flush-stopped-ends-100ms 2
+observe cb-flush-stopped-trace be:3@t3#49 be:4@t3#49
+observe cb-flush-engine-stopped 0x0
+observe cb-flush-engine-stopped-ends-100ms 1
+observe cb-flush-engine-restarted-ends 1
+observe cb-flush-engine-stopped-trace be:5@t0#58
+observe cb-destroy-0.1ms 0
+observe cb-calls-after-destroy 0
+observe cb-passes-after-unregister 0
+observe cb-register-in-callback 0x88960001
+observe begin-opsets 
+observe op-setvolume-5 0x0
+observe op-volume-before-commit 0.500000
+observe op-commit-5 0x0
+observe op-volume-at-commit 0.500000
+observe op-volume-50ms 0.500000
+observe op-setvolume-6 0x0
+observe op-commit-other 0x0
+observe op-volume-other-commit 0.250000
+observe op-commit-all 0x0
+observe op-volume-commit-all 0.250000
+observe op-setvolume-8 0x0
+observe op-volume-after-stop-engine 0.125000
+observe op-commit-8-stopped 0x0
+observe op-volume-commit-stopped 0.125000
+observe op-volume-commit-stopped-50ms 0.125000
+observe op-setvolume-now-stopped 0x0
+observe op-volume-now-stopped 0.750000
+observe op-start-9 0x0
+observe op-state-start-uncommitted ctx=1 queued=1 played=0
+observe op-state-start-committed ctx=1 queued=1 played=2400
+observe op-setvolume-invalid-set 0x88960001
+observe op-commit-invalid-set 0x88960001
+observe op-ratio-10 0x0
+observe op-ratio-before-commit 1.000000
+observe op-ratio-after-commit 1.500000
+observe op-setvolume-11 0x0
+observe op-commit-11-after-destroy 0x0
+observe begin-params 
+observe par-volume-0 0x0
+observe par-volume-0-get 0.000000
+observe par-volume-1 0x0
+observe par-volume-1-get 1.000000
+observe par-volume-neg1 0x0
+observe par-volume-neg1-get -1.000000
+observe par-volume-max 0x0
+observe par-volume-max-get 16777216.000000
+observe par-volume-neg-max 0x0
+observe par-volume-neg-max-get -16777216.000000
+observe par-volume-above-max 0x88960001
+observe par-volume-above-max-get -16777216.000000
+observe par-ratio-1 0x0
+observe par-ratio-1-get 1.000000
+observe par-ratio-2 0x0
+observe par-ratio-2-get 1.000000
+observe par-ratio-3 0x0
+observe par-ratio-3-get 1.000000
+observe par-ratio-min 0x0
+observe par-ratio-min-get 1.000000
+observe par-ratio-tiny 0x0
+observe par-ratio-tiny-get 0.000977
+observe par-ratio-0 0x0
+observe par-ratio-0-get 0.000977
+observe par-ratio-neg 0x0
+observe par-ratio-neg-get 0.000977
+observe par-srcrate-0 0x88960001
+observe par-srcrate-44100 0x0
+observe par-srcrate-44100-details flags=0x0 active=0x0 ch=1 rate=44100
+observe par-srcrate-300000 0x88960001
+observe par-chvol-1 0x0
+observe par-chvol-2 0x88960001
+observe par-chvol-0 0x88960001
+observe par-chvol-null 0x88960001
+observe par-chvol-get 0.500000
+observe par-matrix-null-dest 0x0
+observe par-matrix-master 0x0
+observe par-matrix-wrong-src 0x88960001
+observe par-matrix-wrong-dst 0x88960001
+observe par-matrix-get ok
+observe par-matrix-get-0 0.500000
+observe par-matrix-not-a-send 0x88960001
+observe par-filter-nouse 0x88960001
+observe par-filter-get-nouse ok
+observe par-filter-get-nouse-values 3435973836 -107374176.000000 -107374176.000000
+observe par-filter-lp 0x0
+observe par-filter-freq-max 0x0
+observe par-filter-freq-over 0x88960001
+observe par-filter-freq-neg 0x88960001
+observe par-filter-q-0 0x88960001
+observe par-filter-q-max 0x0
+observe par-filter-q-over 0x88960001
+observe par-filter-type-6 0x88960001
+observe par-filter-type-5 0x0
+observe par-filter-get 4 1.000000 1.000000
+observe par-outfilter-nouse 0x88960001
+observe par-outputs-submix 0x0
+observe par-outputs-null 0x0
+observe par-outputs-none 0x0
+observe par-outputs-self 0x88960001
+observe par-outputs-submix-to-submix-same-stage 0x88960001
+observe par-outputs-cycle 0x88960001
+observe par-outputs-to-source 0x88960001
+observe par-master-volume 0x0
+observe par-master-volume-get 0.500000
+observe par-master-outputs 0x88960001
+observe begin-lifetime 
+observe life-counts-start active-src=0 total-src=1 active-submix=1
+observe life-destroy-send-target ok
+observe life-counts-after-destroy-target active-src=0 total-src=1 active-submix=1
+observe life-target-setvolume 0x0
+observe life-destroy-master-with-voices ok
+observe life-create-after-master-destroy 0x0 set
+observe life-counts-end active-src=0 total-src=0 active-submix=0
+observe life-addref 2
+observe life-release-1 1
+observe life-voice-before-release yes
+observe life-release-last 0
+observe life-release-last-0.1ms 38
+observe life-churn-fails 0
+observe life-churn-total-0.1ms 28
+observe life-churn-worst-0.1ms 1
+observe begin-effects 
+observe fx-reverb 0x0 set
+observe fx-reverb-qi-xapo 0x0 set same
+observe fx-reverb-qi-xapo-params 0x0 set other
+observe fx-reverb-qi-xapo27 0x80004002 null
+observe fx-reverb-qi-unknown 0x0 set same
+observe fx-reverb-qi-random 0x80004002 null
+observe fx-reverb-reg 0x0 name=Reverb copyright-len=35 ver=1.0 flags=0x1e in=1-1 out=1-1
+observe fx-reverb-reg-input-float 0x80004001 untouched
+observe fx-reverb-reg-input-pcm16 0x80004001 untouched
+observe fx-reverb-reg-calc-input-480 480
+observe fx-reverb-reg-calc-output-480 480
+observe fx-reverb28 0x0 set
+observe fx-reverb28-qi-xapo 0x0 set same
+observe fx-reverb28-qi-xapo-params 0x0 set other
+observe fx-reverb28-qi-xapo27 0x80004002 null
+observe fx-reverb28-qi-unknown 0x0 set same
+observe fx-reverb28-qi-random 0x80004002 null
+observe fx-reverb28-reg 0x0 name=Reverb copyright-len=35 ver=1.0 flags=0x1e in=1-1 out=1-1
+observe fx-reverb28-reg-input-float 0x80004001 untouched
+observe fx-reverb28-reg-input-pcm16 0x80004001 untouched
+observe fx-reverb28-reg-calc-input-480 480
+observe fx-reverb28-reg-calc-output-480 480
+observe fx-meter 0x0 set
+observe fx-meter-qi-xapo 0x0 set same
+observe fx-meter-qi-xapo-params 0x0 set other
+observe fx-meter-qi-xapo27 0x80004002 null
+observe fx-meter-qi-unknown 0x0 set same
+observe fx-meter-qi-random 0x80004002 null
+observe fx-meter-reg 0x0 name=VolumeMeter copyright-len=35 ver=1.0 flags=0x3f in=1-1 out=1-1
+observe fx-meter-reg-input-float 0x0 untouched
+observe fx-meter-reg-input-pcm16 0x88970001 set
+observe fx-meter-reg-calc-input-480 480
+observe fx-meter-reg-calc-output-480 480
+observe fx-reverb-null-out 0x80004003
+observe fx-create-eq 0x0 set
+observe fx-create-eq-qi-xapo 0x0 set same
+observe fx-create-eq-qi-xapo-params 0x0 set other
+observe fx-create-eq-qi-xapo27 0x80004002 null
+observe fx-create-eq-qi-unknown 0x0 set same
+observe fx-create-eq-qi-random 0x80004002 null
+observe fx-create-eq-reg 0x0 name=EQ copyright-len=35 ver=1.0 flags=0x3f in=1-1 out=1-1
+observe fx-create-eq-reg-input-float 0x0 untouched
+observe fx-create-eq-reg-input-pcm16 0x88970001 set
+observe fx-create-eq-reg-calc-input-480 480
+observe fx-create-eq-reg-calc-output-480 480
+observe fx-create-limiter 0x0 set
+observe fx-create-limiter-qi-xapo 0x0 set same
+observe fx-create-limiter-qi-xapo-params 0x0 set other
+observe fx-create-limiter-qi-xapo27 0x80004002 null
+observe fx-create-limiter-qi-unknown 0x0 set same
+observe fx-create-limiter-qi-random 0x80004002 null
+observe fx-create-limiter-reg 0x0 name=Mastering\u0020Limiter copyright-len=35 ver=1.0 flags=0x3f in=1-1 out=1-1
+observe fx-create-limiter-reg-input-float 0x0 untouched
+observe fx-create-limiter-reg-input-pcm16 0x88970001 set
+observe fx-create-limiter-reg-calc-input-480 480
+observe fx-create-limiter-reg-calc-output-480 480
+observe fx-create-reverb 0x0 set
+observe fx-create-reverb-qi-xapo 0x0 set same
+observe fx-create-reverb-qi-xapo-params 0x0 set other
+observe fx-create-reverb-qi-xapo27 0x80004002 null
+observe fx-create-reverb-qi-unknown 0x0 set same
+observe fx-create-reverb-qi-random 0x80004002 null
+observe fx-create-reverb-reg 0x0 name=Reverb copyright-len=35 ver=1.0 flags=0x3f in=1-1 out=1-1
+observe fx-create-reverb-reg-input-float 0x0 untouched
+observe fx-create-reverb-reg-input-pcm16 0x88970001 set
+observe fx-create-reverb-reg-calc-input-480 480
+observe fx-create-reverb-reg-calc-output-480 480
+observe fx-create-echo 0x0 set
+observe fx-create-echo-qi-xapo 0x0 set same
+observe fx-create-echo-qi-xapo-params 0x0 set other
+observe fx-create-echo-qi-xapo27 0x80004002 null
+observe fx-create-echo-qi-unknown 0x0 set same
+observe fx-create-echo-qi-random 0x80004002 null
+observe fx-create-echo-reg 0x0 name=Echo copyright-len=35 ver=1.0 flags=0x3f in=1-1 out=1-1
+observe fx-create-echo-reg-input-float 0x0 untouched
+observe fx-create-echo-reg-input-pcm16 0x88970001 set
+observe fx-create-echo-reg-calc-input-480 480
+observe fx-create-echo-reg-calc-output-480 480
+observe fx-create-eq27 0x8007000e untouched
+observe fx-create-random 0x8007000e untouched
+observe fx-create-echo-short-init 0x0 set
+observe fx-create-null-out fault 0xc0000005
+observe fx-reverb-chain 0x0
+observe fx-reverb-param-sizes 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128
+observe fx-reverb-enabled 1
+observe fx-reverb-disable 0x0
+observe fx-reverb-enable-1 0x88960001
+observe fx-reverb-chain-null 0x0
+observe fx-reverb28-chain 0x0
+observe fx-reverb28-param-sizes 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128
+observe fx-reverb28-enabled 1
+observe fx-reverb28-disable 0x0
+observe fx-reverb28-enable-1 0x88960001
+observe fx-reverb28-chain-null 0x0
+observe fx-create-eq-chain 0x0
+observe fx-create-eq-param-sizes 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128
+observe fx-create-eq-enabled 1
+observe fx-create-eq-disable 0x0
+observe fx-create-eq-enable-1 0x88960001
+observe fx-create-eq-chain-null 0x0
+observe fx-create-limiter-chain 0x0
+observe fx-create-limiter-param-sizes 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128
+observe fx-create-limiter-enabled 1
+observe fx-create-limiter-disable 0x0
+observe fx-create-limiter-enable-1 0x88960001
+observe fx-create-limiter-chain-null 0x0
+observe fx-create-reverb-chain 0x0
+observe fx-create-reverb-param-sizes 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128
+observe fx-create-reverb-enabled 1
+observe fx-create-reverb-disable 0x0
+observe fx-create-reverb-enable-1 0x88960001
+observe fx-create-reverb-chain-null 0x0
+observe fx-create-echo-chain 0x0
+observe fx-create-echo-param-sizes 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128
+observe fx-create-echo-enabled 1
+observe fx-create-echo-disable 0x0
+observe fx-create-echo-enable-1 0x88960001
+observe fx-create-echo-chain-null 0x0
+observe fx-meter-source 0x0
+observe fx-meter-param-sizes observe family-exception-effects 0xc0000005
+observe begin-perf 
+observe perf-cycles nonzero nonzero nonzero nonzero
+observe perf-memory nonzero
+observe perf-latency-samples 2076
+observe perf-glitches 0
+observe perf-active-src 1
+observe perf-total-src 1
+observe perf-active-submix 0
+observe perf-resamplers 1
+observe perf-matrix-mix 1
+observe perf-xma-voices 0
+observe perf-xma-streams 0
+observe perf-null ok
+observe begin-x3daudio 
+observe x3d-init-stereo 0x0 0300000002000000ffffffff00c0ab43ffbfab43 tail=untouched
+observe x3d-init-mono 0x0 0400000001000000ffffffff00c0ab43ffbfab43 tail=untouched
+observe x3d-init-51 0x0 3f000000060000000300000000c0ab43ffbfab43 tail=untouched
+observe x3d-init-71 0x0 3f060000080000000300000000c0ab43ffbfab43 tail=untouched
+observe x3d-init-mask-0 0x0 0000000001000000ffffffff00c0ab43ffbfab43 tail=untouched
+observe x3d-init-speed-0 0x0 0300000002000000ffffffff00000000ffffffff tail=untouched
+observe x3d-init-speed-neg 0x0 0300000002000000ffffffff000080bfffff7fbf tail=untouched
+observe x3d-init-speed-min 0x0 0300000002000000ffffffff00008000ffff7f00 tail=untouched
+observe x3d-init-null fault 0xc0000005
+observe x3d-calc-1 ok
+observe x3d-calc-1-out m=0.207107,0.500000 doppler=1.021018 lpfd=0.750000 lpfr=0.750000 rev=0.000000 angle=2.356194 dist=1.414214 ev=7.071068 lv=0.000000 delay=0.707107,0.000000
+observe x3d-calc-2 ok
+observe x3d-calc-2-out m=0.019968,0.000000,0.000000,0.000000,0.000000,0.000000,0.138675,0.138675,0.257383,0.238027,0.000000,0.039323 doppler=0.000000 lpfd=0.750000 lpfr=0.000000 rev=0.000000 angle=0.588003 dist=3.605551 ev=0.000000 lv=0.000000
+observe x3d-calc-cone ok
+observe x3d-calc-cone-out m=0.125000,0.125000 doppler=0.000000 lpfd=0.500000 lpfr=0.000000 rev=0.000000 angle=0.000000 dist=2.000000 ev=0.000000 lv=0.000000
+observe x3d-calc-null-matrix fault 0xc0000005
+observe begin-custom-xapo 
+observe xapo-source 0x0 set
+observe xapo-refs-after-create 3
+observe xapo-create-trace reg@t0 reg@t0 lock@t0
+observe xapo-play-trace process@t1 process@t1
+observe xapo-process-calls 1
+observe xapo-set-params 0x0
+observe xapo-get-params 0x0
+observe xapo-params-trace pget@t0 pset@t1
+observe xapo-destroy-trace unlock@t0
+observe xapo-counts reg=2 inq=0 outq=0 init=0 lock=1 unlock=1 reset=0 calcin=0 calcout=0 qi-params=1 qi-other=0
+observe xapo-threads 2
+observe xapo-refs-end 1
+observe begin-lifetime-callback 
+observe lifetime-cb-destroy-returned 1
+observe lifetime-cb-destroy-0.1ms 0
+observe lifetime-cb-calls-after-destroy 31
+observe lifetime-cb-counts active-src=1 total-src=1 active-submix=0
+observe lifetime-cb-release-returned 0
+observe lifetime-cb-release-result 0
+observe lifetime-cb-passes-after-release 0
+observe done
