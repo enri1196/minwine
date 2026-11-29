@@ -186,11 +186,19 @@ pub struct HostMeta {
     pub release: Vec<Profile>,
     /// A recorded native Windows run, relative to the repository root.
     pub windows_evidence: Option<String>,
+    /// Where a `physical-audio` run files this case's evidence, relative to
+    /// the repository root (D529 item 3).
+    pub physical_evidence: Option<String>,
 }
 
 impl Default for HostMeta {
     fn default() -> Self {
-        Self { profiles: vec![Profile::NoDisplay], release: Vec::new(), windows_evidence: None }
+        Self {
+            profiles: vec![Profile::NoDisplay],
+            release: Vec::new(),
+            windows_evidence: None,
+            physical_evidence: None,
+        }
     }
 }
 
@@ -468,6 +476,11 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                     corpus::safe_relative(rel).map_err(at)?;
                     host.windows_evidence = Some(rel.to_string());
                 }
+                "physical-evidence" => {
+                    let rel = v.trim();
+                    corpus::safe_relative(rel).map_err(at)?;
+                    host.physical_evidence = Some(rel.to_string());
+                }
                 "expect-exit" => expect_exit = Some(parse_exit_code(v).map_err(at)?),
                 "host-env" => {
                     let (name, value) =
@@ -510,6 +523,11 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         }
         if host.windows_evidence.is_some() && !host.profiles.contains(&Profile::NativeWindows) {
             return Err(format!("{name}/case.txt: windows-evidence needs the native-windows profile"));
+        }
+        if host.physical_evidence.is_some() != host.profiles.contains(&Profile::PhysicalAudio) {
+            return Err(format!(
+                "{name}/case.txt: physical-evidence and the physical-audio profile go together (D529)"
+            ));
         }
         if expect_exit.is_some() && use_oracle {
             return Err(format!("{name}/case.txt: expect-exit needs oracle = no (a golden case has its exit golden)"));
@@ -922,6 +940,26 @@ mod tests {
         assert_eq!(signed_exit(0x8000_0000), -2_147_483_648);
         assert_eq!(signed_exit(u32::MAX), -1);
         assert_eq!(parse_exit_code("0xE0424200").map(signed_exit), Ok(-532_528_640));
+    }
+
+    #[test]
+    fn physical_evidence_goes_with_the_physical_audio_profile() {
+        let base = "exe = a.exe\nsince = M9\noracle = no\naudio-record-ms = 3000\n\
+                    audio-tone = left 1000 0.5 500 100..800\n";
+        let c = load(
+            "ph-ok",
+            &format!(
+                "{base}profiles = audio-loopback physical-audio\nphysical-evidence = docs/m9-evidence/task32-physical\n"
+            ),
+        )
+        .unwrap();
+        assert_eq!(c[0].host.physical_evidence.as_deref(), Some("docs/m9-evidence/task32-physical"));
+        assert!(load("ph-missing", &format!("{base}profiles = audio-loopback physical-audio\n")).is_err());
+        assert!(load("ph-stray", &format!("{base}profiles = audio-loopback\nphysical-evidence = docs/x\n")).is_err());
+        assert!(
+            load("ph-escape", &format!("{base}profiles = audio-loopback physical-audio\nphysical-evidence = ../x\n"))
+                .is_err()
+        );
     }
 
     #[test]

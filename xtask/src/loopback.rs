@@ -182,7 +182,7 @@ impl Owned {
 
 /// Run `cmd` (already set up for the instance) to completion within
 /// `limit`, with its output in `out`.
-fn bounded_output(cmd: &mut Command, out: &Path, limit: Duration) -> Result<(Ended, String)> {
+pub(crate) fn bounded_output(cmd: &mut Command, out: &Path, limit: Duration) -> Result<(Ended, String)> {
     let file = std::fs::File::create(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let mut child = cmd
         .stdin(Stdio::null())
@@ -334,6 +334,11 @@ impl Instance {
         .collect()
     }
 
+    /// WirePlumber's state directory inside the instance (D529 item 7).
+    pub fn wireplumber_state(&self) -> PathBuf {
+        self.state.join("wireplumber")
+    }
+
     /// `program` with the instance's environment.
     pub fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut cmd = Command::new(program);
@@ -388,13 +393,23 @@ impl Recorder {
     /// Record `target` to `path`: the monitor of a sink (`monitor` true,
     /// `stream.capture.sink`) or a source.
     pub fn start(inst: &Instance, target: &str, monitor: bool, path: &Path) -> Result<Recorder> {
-        let mut cmd = inst.command("pw-record");
-        cmd.args(["--raw", "--format", "f32", "--rate", &tone::RATE.to_string(), "--channels", "2"]);
-        cmd.args(["--target", target]);
         // `node.dont-reconnect` keeps it on its target: WirePlumber's
         // `linking.follow-default-target` would otherwise move a stream on
         // the default sink to the next default (D495 item 3).
-        cmd.args(["-P", if monitor { RECORD_MONITOR_PROPS } else { RECORD_PROPS }]);
+        Self::start_command(
+            inst.command("pw-record"),
+            target,
+            if monitor { RECORD_MONITOR_PROPS } else { RECORD_PROPS },
+            path,
+        )
+    }
+
+    /// Record `target` to `path` with `cmd` (a `pw-record` set up for its
+    /// PipeWire session) and the stream properties `props` (D529: the
+    /// physical session's own).
+    pub fn start_command(mut cmd: Command, target: &str, props: &str, path: &Path) -> Result<Recorder> {
+        cmd.args(["--raw", "--format", "f32", "--rate", &tone::RATE.to_string(), "--channels", "2"]);
+        cmd.args(["--target", target, "-P", props]);
         cmd.arg(path);
         let owned = spawn(&mut cmd, "pw-record", &path.with_extension("record.log"))?;
         Ok(Recorder { owned, path: path.into() })
@@ -426,9 +441,18 @@ impl Recorder {
 
 /// Start `pw-cat` playing the raw file `file` into `target`.
 pub fn play(inst: &Instance, target: &str, file: &Path) -> Result<Owned> {
-    let mut cmd = inst.command("pw-cat");
+    play_command(inst.command("pw-cat"), target, None, file)
+}
+
+/// Start `cmd` (a `pw-cat` set up for its PipeWire session) playing the raw
+/// file `file` into `target`, with the stream properties `props` if given.
+pub fn play_command(mut cmd: Command, target: &str, props: Option<&str>, file: &Path) -> Result<Owned> {
     cmd.args(["-p", "--raw", "--format", "f32", "--rate", &tone::RATE.to_string(), "--channels", "2"]);
-    cmd.args(["--target", target]).arg(file);
+    cmd.args(["--target", target]);
+    if let Some(p) = props {
+        cmd.args(["-P", p]);
+    }
+    cmd.arg(file);
     spawn(&mut cmd, "pw-cat", &file.with_extension("play.log"))
 }
 
@@ -520,7 +544,7 @@ fn run_actions(cmds: Vec<(u32, String, Command)>, clock: Instant, dir: &Path) ->
 }
 
 /// Write `samples` as a raw file.
-fn write_raw(path: &Path, samples: &[f32]) -> Result<()> {
+pub(crate) fn write_raw(path: &Path, samples: &[f32]) -> Result<()> {
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
     }

@@ -8,6 +8,12 @@
 //! peak (within 0.25 dB), that it is not the other channel's tone, the
 //! silence around it and that it has no gaps. It returns relations only
 //! (`left 1000 Hz: ok`), as D241 asks.
+//!
+//! The physical variant (`physical-audio`, D529) judges a recording of an
+//! analog path: a noise floor from the lead-in, crosstalk and purity
+//! bounds, and levels relative to a reference's per-channel gain in place
+//! of the absolute peak, with a levels verdict (clipped, distorted, too
+//! loud, too weak).
 
 use std::f64::consts::PI;
 
@@ -350,6 +356,290 @@ pub fn analyse(samples: &[f32], expect: &[Tone]) -> Analysis {
     a
 }
 
+// ------------------------------------------------------------ physical (D529)
+
+/// Recorded before anything plays: the noise floor (D529 item 4).
+pub const LEAD_MS: u32 = 1000;
+/// Added to the end of each start window: a real device's latency.
+pub const LATENCY_SLACK_MS: u32 = 500;
+/// Taken from the start of each start window: the error of the capture's
+/// time origin.
+pub const ORIGIN_SLACK_MS: u32 = 50;
+/// A tone's level against its declared peak times its channel's gain, in dB.
+pub const LEVEL_LIMIT_DB: f64 = 1.0;
+/// The other channel at a tone's frequency, against the tone, in dB.
+pub const CROSSTALK_LIMIT_DB: f64 = -40.0;
+/// The weakest tone's RMS over the noise floor, in dB.
+pub const SNR_MIN_DB: f64 = 40.0;
+/// A sample at or above this is clipped.
+pub const CLIP: f32 = 0.99;
+/// The reference's amplitude above this (-1 dBFS) leaves no headroom.
+pub const LOUD_MAX: f64 = 0.89;
+/// The share of a tone's energy at its frequency (THD+N at most -20 dB).
+pub const PURITY_MIN: f64 = 0.99;
+/// The RMS window of the noise floor and the silence check.
+const WINDOW_MS: u32 = 10;
+/// The start of the lead-in left out of the noise floor (the recorder's
+/// own start).
+const NOISE_SKIP_MS: u32 = 100;
+/// Kept clear of the silence check at each edge of a tone.
+const PHYSICAL_GUARD_MS: u32 = 20;
+/// The lowest noise floor assumed (-106 dBFS), so a digital path is judged.
+const NOISE_MIN: f64 = 5e-6;
+
+fn rms(x: &[f32]) -> f64 {
+    if x.is_empty() {
+        return 0.0;
+    }
+    (x.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>() / x.len() as f64).sqrt()
+}
+
+fn db(ratio: f64) -> f64 {
+    20.0 * ratio.log10()
+}
+
+/// The amplitude of `x` at `hz` (Goertzel), as a sine's peak.
+fn amplitude_at(x: &[f32], hz: f64) -> f64 {
+    if x.is_empty() { 0.0 } else { 2.0 * goertzel(x, hz).max(0.0).sqrt() / x.len() as f64 }
+}
+
+/// The share of `x`'s energy at `hz`: 1 for a pure sine.
+fn purity(x: &[f32], hz: f64) -> f64 {
+    let energy = x.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>();
+    if energy == 0.0 { 0.0 } else { goertzel(x, hz) / (x.len() as f64 * energy / 2.0) }
+}
+
+/// A case's expected tone on the recording's clock: its window moved by
+/// the lead-in, opened [`ORIGIN_SLACK_MS`] earlier and closed
+/// [`LATENCY_SLACK_MS`] later (D529 item 4).
+pub fn on_recording_clock(t: &Tone, lead_ms: u32) -> Tone {
+    Tone {
+        start_min_ms: (t.start_min_ms + lead_ms).saturating_sub(ORIGIN_SLACK_MS),
+        start_max_ms: t.start_max_ms + lead_ms + LATENCY_SLACK_MS,
+        ..t.clone()
+    }
+}
+
+/// What the physical analysis is judged against.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Calibration {
+    /// Each channel's gain (amplitude over declared peak) from the
+    /// reference; `None` while analysing the reference itself.
+    pub gains: Option<[f64; 2]>,
+    /// The weakest declared peak the run will play: the levels verdict
+    /// asks that it be [`SNR_MIN_DB`] above the noise floor.
+    pub weakest: f64,
+}
+
+/// The verdict on a physical recording.
+#[derive(Debug, PartialEq)]
+pub struct Physical {
+    /// Relations that held (`left 880 Hz: ok`) or broke, `levels:` lines
+    /// included. Deterministic when everything holds.
+    pub lines: Vec<String>,
+    pub ok: bool,
+    /// No `levels:` line: neither clipped, distorted, too loud nor too weak.
+    pub levels_ok: bool,
+    /// The measured relations, evidence only (D468).
+    pub evidence: Vec<String>,
+    /// Each channel's measured amplitude over its declared peak.
+    pub gains: [Option<f64>; 2],
+}
+
+/// Analyse a recording of an analog path (D529 item 5). `expect` is on
+/// the recording's clock ([`on_recording_clock`]); its first `lead_ms`
+/// are the lead-in, silent but for the path's noise.
+pub fn analyse_physical(samples: &[f32], expect: &[Tone], lead_ms: u32, cal: &Calibration) -> Physical {
+    use std::f64::consts::SQRT_2;
+    let mut p = Physical { lines: Vec::new(), ok: true, levels_ok: true, evidence: Vec::new(), gains: [None, None] };
+    let w = ms_frames(WINDOW_MS);
+    let chans = [channel(samples, Channel::Left), channel(samples, Channel::Right)];
+    let (from, to) = (ms_frames(NOISE_SKIP_MS), ms_frames(lead_ms));
+    let lead_rms: Vec<f64> =
+        chans.iter().flat_map(|x| x.get(from..to.min(x.len())).unwrap_or(&[]).chunks_exact(w).map(rms)).collect();
+    let Some(floor) = lead_rms.into_iter().reduce(f64::max) else {
+        p.ok = false;
+        p.lines.push("no lead-in to measure the noise floor on".into());
+        return p;
+    };
+    let floor = floor.max(NOISE_MIN);
+    let threshold = 2.0 * floor;
+    p.evidence.push(format!("noise floor: {:.1} dB below full scale (10 ms RMS, largest of the lead-in)", -db(floor)));
+    let mut spans = Vec::new();
+    fn levels(p: &mut Physical, what: String) {
+        p.levels_ok = false;
+        p.ok = false;
+        p.lines.push(format!("levels: {what}"));
+    }
+    for t in expect {
+        let (x, y) = (&chans[t.channel.index()], &chans[1 - t.channel.index()]);
+        let label = t.label();
+        if let Some(o) = expect.iter().find(|o| o.channel != t.channel)
+            && goertzel(x, f64::from(o.hz)) > goertzel(x, f64::from(t.hz))
+        {
+            p.ok = false;
+            p.lines.push(format!(
+                "{label}: holds the {} Hz tone declared for {} (channels swapped)",
+                o.hz,
+                o.channel.name()
+            ));
+            continue;
+        }
+        let measured = x.chunks(w).map(rms).fold(0.0, f64::max) * SQRT_2;
+        let found = if measured / SQRT_2 >= 4.0 * floor { segment(x, t.hz, measured) } else { None };
+        let Some((start, end)) = found else {
+            p.ok = false;
+            p.lines.push(format!("{label}: no tone found above the noise floor"));
+            continue;
+        };
+        spans.push((start, end));
+        let mut bad = Vec::new();
+        let onset = ms(start);
+        if onset < f64::from(t.start_min_ms) || onset > f64::from(t.start_max_ms) {
+            bad.push(format!("starts at {onset:.1} ms, outside {}..{} ms", t.start_min_ms, t.start_max_ms));
+        }
+        let len = end + 1 - start;
+        let want = ms_frames(t.duration_ms);
+        if len.abs_diff(want) > DURATION_TOLERANCE {
+            bad.push(format!(
+                "lasts {len} frames, {want} declared (limit {DURATION_TOLERANCE} frames, one SDL device buffer)"
+            ));
+        }
+        let inset = ms_frames(PEAK_INSET_MS as u32);
+        let interior = if len > 2 * inset + 1 { &x[start + inset..=end - inset] } else { &x[start..=end] };
+        let span = interior.len().min(ms_frames(FREQUENCY_SPAN_MS as u32));
+        let f = frequency(&interior[..span]);
+        match f {
+            Some(f) => {
+                let off = (f - f64::from(t.hz)) / f64::from(t.hz);
+                if off.abs() > FREQUENCY_LIMIT {
+                    bad.push(format!("frequency off by {:+.2} % (limit {} %)", off * 100.0, FREQUENCY_LIMIT * 100.0));
+                }
+            }
+            None => bad.push("no frequency found".into()),
+        }
+        let longest_ok = ((f64::from(RATE) / f64::from(t.hz)) / 8.0).floor().max(3.0) as usize;
+        let level = (0.1 * measured) as f32;
+        let (mut run, mut gaps, mut longest) = (0usize, 0usize, 0usize);
+        for &v in &x[start..=end] {
+            if v.abs() < level {
+                run += 1;
+                if run == longest_ok + 1 {
+                    gaps += 1;
+                }
+                longest = longest.max(run);
+            } else {
+                run = 0;
+            }
+        }
+        if gaps > 0 {
+            bad.push(format!("{gaps} gap(s) inside the tone, the longest {longest} frames"));
+        }
+        let amp = rms(interior) * SQRT_2;
+        let crosstalk = db(amplitude_at(&y[start..=end.min(y.len().saturating_sub(1))], f64::from(t.hz)) / amp);
+        if crosstalk > CROSSTALK_LIMIT_DB {
+            bad.push(format!(
+                "the other channel holds it at {crosstalk:+.1} dB (crosstalk limit {CROSSTALK_LIMIT_DB} dB)"
+            ));
+        }
+        let pure = purity(interior, f.unwrap_or(f64::from(t.hz)));
+        let snr = db(amp / SQRT_2 / floor);
+        let gain = amp / t.peak;
+        p.gains[t.channel.index()] = Some(gain);
+        let mut ev = format!("{label}: SNR {snr:.1} dB; crosstalk {crosstalk:.1} dB; purity {pure:.5}; ");
+        match cal.gains {
+            Some(g) => {
+                let off = db(gain / g[t.channel.index()]);
+                if off.abs() > LEVEL_LIMIT_DB {
+                    bad.push(format!(
+                        "level off by {off:+.2} dB from its declared peak through the reference's gain (limit \
+                         {LEVEL_LIMIT_DB} dB)"
+                    ));
+                }
+                ev.push_str(&format!("level {off:+.2} dB from the declared peak through the reference's gain; "));
+                if snr < SNR_MIN_DB {
+                    levels(
+                        &mut p,
+                        format!(
+                            "{label} only {snr:.1} dB above the noise floor (at least {SNR_MIN_DB} dB); raise the \
+                             headphone volume or the line-in level"
+                        ),
+                    );
+                }
+            }
+            None => {
+                ev.push_str(&format!("gain {:+.2} dB; ", db(gain)));
+                if amp > LOUD_MAX {
+                    levels(
+                        &mut p,
+                        format!(
+                            "{label} at {:+.2} dBFS leaves less than 1 dB of headroom; lower the headphone volume \
+                             or the line-in level",
+                            db(amp)
+                        ),
+                    );
+                }
+                let weakest = snr + db(cal.weakest / t.peak);
+                if weakest < SNR_MIN_DB {
+                    levels(
+                        &mut p,
+                        format!(
+                            "a tone at {} on the {} channel would be only {weakest:.1} dB above the noise floor (at \
+                             least {SNR_MIN_DB} dB); raise the headphone volume or the line-in level",
+                            cal.weakest,
+                            t.channel.name()
+                        ),
+                    );
+                }
+            }
+        }
+        ev.push_str(&format!("onset {onset:.1} ms on the recording's clock"));
+        p.evidence.push(ev);
+        if x.iter().any(|v| v.abs() >= CLIP) {
+            levels(
+                &mut p,
+                format!("{label} clipped (a sample at full scale); lower the headphone volume or the line-in level"),
+            );
+        } else if pure < PURITY_MIN {
+            levels(
+                &mut p,
+                format!(
+                    "{label} distorted ({:.1} % of its energy at its frequency, at least {} %); lower the headphone \
+                     volume or the line-in level",
+                    pure * 100.0,
+                    PURITY_MIN * 100.0
+                ),
+            );
+        }
+        if bad.is_empty() {
+            p.lines.push(format!("{label}: ok"));
+        } else {
+            p.ok = false;
+            p.lines.extend(bad.into_iter().map(|b| format!("{label}: {b}")));
+        }
+    }
+    // Silence: every 10 ms window outside the tones (and their guards),
+    // after the recorder's start, stays within 6 dB of the noise floor.
+    let guard = ms_frames(PHYSICAL_GUARD_MS);
+    for (c, x) in [Channel::Left, Channel::Right].into_iter().zip(&chans) {
+        let loud = (from..x.len().saturating_sub(w - 1))
+            .step_by(w)
+            .filter(|&i| !spans.iter().any(|&(s, e)| i + w > s.saturating_sub(guard) && i <= e + guard))
+            .filter(|&i| rms(&x[i..i + w]) > threshold)
+            .count();
+        if loud == 0 {
+            p.lines.push(format!("{}: silent outside the tones: ok", c.name()));
+        } else {
+            p.ok = false;
+            p.lines.push(format!(
+                "{}: {loud} windows of {WINDOW_MS} ms outside the tones rise more than 6 dB above the noise floor",
+                c.name()
+            ));
+        }
+    }
+    p
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,5 +786,181 @@ mod tests {
         let a = analyse(&vec![0f32; ms_frames(1000) * 2], &pair());
         assert!(failing(&a, "left 1000 Hz", "no tone found"), "{:?}", a.lines);
         assert!(analyse(&[], &[]).ok, "nothing expected, nothing checked");
+    }
+
+    // ---------------------------------------------------------- physical (D529)
+
+    /// A deterministic noise source: uniform in ±`a`.
+    struct Noise(u64);
+
+    impl Noise {
+        fn next(&mut self, a: f32) -> f32 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((self.0 >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0) * a
+        }
+    }
+
+    /// What an analog path makes of `tones` played `delay` ms after a
+    /// `LEAD_MS` lead-in: each channel scaled by its gain, the other
+    /// channel's signal leaked in at `crosstalk`, noise of `noise` added,
+    /// clipped at full scale.
+    fn path(tones: &[Tone], delay: u32, gains: [f32; 2], crosstalk: f32, noise: f32, tail: u32) -> Vec<f32> {
+        let clean = capture(LEAD_MS + delay, tones, tail);
+        let mut n = Noise(7);
+        let mut out = Vec::with_capacity(clean.len());
+        for f in clean.chunks_exact(2) {
+            for c in 0..2 {
+                let v = f[c] * gains[c] + f[1 - c] * gains[1 - c] * crosstalk + n.next(noise);
+                out.push(v.clamp(-1.0, 1.0));
+            }
+        }
+        out
+    }
+
+    fn reference_tones() -> Vec<Tone> {
+        vec![tone(Channel::Left, 1000, 0.5, 1000, 0), tone(Channel::Right, 1500, 0.5, 1000, 0)]
+    }
+
+    /// The fixtures' pair: left 880 Hz at 0.5, then right 1320 Hz at 0.25.
+    fn fixture_tones(right_peak: f64) -> Vec<Tone> {
+        vec![tone(Channel::Left, 880, 0.5, 600, 0), tone(Channel::Right, 1320, right_peak, 600, 900)]
+    }
+
+    fn fixture_expect() -> Vec<Tone> {
+        [expect(Channel::Left, 880, 0.5, 600, 0, 500), expect(Channel::Right, 1320, 0.25, 600, 600, 1500)]
+            .iter()
+            .map(|t| on_recording_clock(t, LEAD_MS))
+            .collect()
+    }
+
+    fn reference_expect() -> Vec<Tone> {
+        reference_tones()
+            .iter()
+            .map(|t| on_recording_clock(&expect(t.channel, t.hz, 0.5, 1000, 0, 0), LEAD_MS))
+            .collect()
+    }
+
+    fn calibrated(gains: [f64; 2]) -> Calibration {
+        Calibration { gains: Some(gains), weakest: 0.25 }
+    }
+
+    fn uncalibrated() -> Calibration {
+        Calibration { gains: None, weakest: 0.25 }
+    }
+
+    #[test]
+    fn recording_clock_windows_move_by_the_lead_in_and_widen() {
+        let t = on_recording_clock(&expect(Channel::Left, 880, 0.5, 600, 0, 2500), 1000);
+        assert_eq!((t.start_min_ms, t.start_max_ms), (950, 4000));
+    }
+
+    #[test]
+    fn the_reference_gives_each_channels_gain_through_a_noisy_delayed_path() {
+        let s = path(&reference_tones(), 80, [0.3, 0.27], 0.001, 0.00003, 400);
+        let p = analyse_physical(&s, &reference_expect(), LEAD_MS, &uncalibrated());
+        assert!(p.ok && p.levels_ok, "{:?}", p.lines);
+        assert_eq!(
+            p.lines,
+            [
+                "left 1000 Hz: ok",
+                "right 1500 Hz: ok",
+                "left: silent outside the tones: ok",
+                "right: silent outside the tones: ok"
+            ]
+        );
+        let (l, r) = (p.gains[0].unwrap(), p.gains[1].unwrap());
+        assert!((l - 0.3).abs() < 0.003 && (r - 0.27).abs() < 0.003, "{l} {r}");
+        assert!(p.evidence.iter().all(|e| !e.contains(": ok")), "evidence holds measurements only");
+    }
+
+    #[test]
+    fn fixture_levels_are_judged_against_the_reference_gain() {
+        let gains = [0.3, 0.27];
+        let s = path(&fixture_tones(0.25), 120, [0.3, 0.27], 0.001, 0.00003, 400);
+        let p = analyse_physical(&s, &fixture_expect(), LEAD_MS, &calibrated(gains));
+        assert!(p.ok, "{:?}", p.lines);
+        // 0.2 instead of 0.25 is -1.94 dB: outside the limit.
+        let s = path(&fixture_tones(0.2), 120, [0.3, 0.27], 0.001, 0.00003, 400);
+        let p = analyse_physical(&s, &fixture_expect(), LEAD_MS, &calibrated(gains));
+        assert!(!p.ok && p.levels_ok, "{:?}", p.lines);
+        assert!(p.lines.iter().any(|l| l.starts_with("right 1320 Hz: level off by -1.9")), "{:?}", p.lines);
+        // 0.24 is -0.35 dB: within it.
+        let s = path(&fixture_tones(0.24), 120, [0.3, 0.27], 0.001, 0.00003, 400);
+        assert!(analyse_physical(&s, &fixture_expect(), LEAD_MS, &calibrated(gains)).ok);
+    }
+
+    #[test]
+    fn crosstalk_is_bounded() {
+        let s = path(&fixture_tones(0.25), 120, [0.3, 0.3], 0.05, 0.00003, 400);
+        let p = analyse_physical(&s, &fixture_expect(), LEAD_MS, &calibrated([0.3, 0.3]));
+        assert!(!p.ok, "{:?}", p.lines);
+        assert!(p.lines.iter().any(|l| l.contains("crosstalk limit")), "{:?}", p.lines);
+    }
+
+    #[test]
+    fn clipping_and_a_hot_reference_are_levels_verdicts() {
+        let s = path(&reference_tones(), 80, [2.2, 2.2], 0.0, 0.00003, 400);
+        let p = analyse_physical(&s, &reference_expect(), LEAD_MS, &uncalibrated());
+        assert!(!p.levels_ok, "{:?}", p.lines);
+        assert!(p.lines.iter().any(|l| l.starts_with("levels: left 1000 Hz clipped")), "{:?}", p.lines);
+        let s = path(&reference_tones(), 80, [1.85, 1.85], 0.0, 0.00003, 400);
+        let p = analyse_physical(&s, &reference_expect(), LEAD_MS, &uncalibrated());
+        assert!(p.lines.iter().any(|l| l.contains("less than 1 dB of headroom")), "{:?}", p.lines);
+    }
+
+    #[test]
+    fn a_weak_path_is_a_levels_verdict() {
+        // A tone at 0.25 would be about 25 dB above this noise.
+        let s = path(&reference_tones(), 80, [0.003, 0.003], 0.0, 0.0001, 400);
+        let p = analyse_physical(&s, &reference_expect(), LEAD_MS, &uncalibrated());
+        assert!(!p.levels_ok, "{:?}", p.lines);
+        assert!(p.lines.iter().any(|l| l.contains("would be only") && l.contains("raise")), "{:?}", p.lines);
+    }
+
+    #[test]
+    fn a_gap_and_a_stray_sound_fail_on_a_physical_path() {
+        let mut s = path(&fixture_tones(0.25), 120, [0.3, 0.3], 0.0, 0.00003, 400);
+        let at = ms_frames(LEAD_MS + 120 + 300) * 2;
+        s[at..at + 400].iter_mut().step_by(2).for_each(|v| *v = 0.0);
+        let p = analyse_physical(&s, &fixture_expect(), LEAD_MS, &calibrated([0.3, 0.3]));
+        assert!(p.lines.iter().any(|l| l.starts_with("left 880 Hz:") && l.contains("gap")), "{:?}", p.lines);
+        let mut s = path(&fixture_tones(0.25), 120, [0.3, 0.3], 0.0, 0.00003, 400);
+        let late = s.len() - ms_frames(100) * 2;
+        s[late] = 0.05; // a click after the tones
+        let p = analyse_physical(&s, &fixture_expect(), LEAD_MS, &calibrated([0.3, 0.3]));
+        assert!(!p.ok && p.lines.iter().any(|l| l.starts_with("left: 1 windows")), "{:?}", p.lines);
+    }
+
+    #[test]
+    fn swapped_late_and_missing_tones_fail() {
+        let swapped = [tone(Channel::Left, 1320, 0.25, 600, 900), tone(Channel::Right, 880, 0.5, 600, 0)];
+        let p = analyse_physical(
+            &path(&swapped, 120, [0.3, 0.3], 0.0, 0.00003, 400),
+            &fixture_expect(),
+            LEAD_MS,
+            &calibrated([0.3, 0.3]),
+        );
+        assert!(p.lines.iter().any(|l| l.contains("channels swapped")), "{:?}", p.lines);
+        // 1100 ms late is past the window and its latency slack.
+        let p = analyse_physical(
+            &path(&fixture_tones(0.25), 1100, [0.3, 0.3], 0.0, 0.00003, 400),
+            &fixture_expect(),
+            LEAD_MS,
+            &calibrated([0.3, 0.3]),
+        );
+        assert!(p.lines.iter().any(|l| l.starts_with("left 880 Hz: starts at")), "{:?}", p.lines);
+        let quiet = vec![0f32; ms_frames(4000) * 2];
+        let p = analyse_physical(&quiet, &fixture_expect(), LEAD_MS, &calibrated([0.3, 0.3]));
+        assert!(p.lines.iter().any(|l| l.ends_with("no tone found above the noise floor")), "{:?}", p.lines);
+        let p = analyse_physical(&[], &fixture_expect(), LEAD_MS, &calibrated([0.3, 0.3]));
+        assert!(!p.ok && p.lines == ["no lead-in to measure the noise floor on"]);
+    }
+
+    #[test]
+    fn a_digital_path_passes_the_physical_analysis() {
+        // The rehearsal records a null sink's monitor: no noise at all.
+        let s = path(&fixture_tones(0.25), 60, [1.0, 1.0], 0.0, 0.0, 400);
+        let p = analyse_physical(&s, &fixture_expect(), LEAD_MS, &calibrated([1.0, 1.0]));
+        assert!(p.ok, "{:?}", p.lines);
     }
 }
