@@ -110,7 +110,19 @@ static void begin(const char *fam) {
     fam_failures = 0;
 }
 
+/// Native runs r6 to r8 ended the process (0xC0000005) inside the fx
+/// family after its echo part; while set (fx, natively), every check
+/// prints its name first, so a run shows the last call made (D564).
+static int trace_;
+
 static void chk(const char *what, long long got, long long want, int ok) {
+    if (trace_) {
+        out("observe ");
+        out(fam_);
+        out(" step ");
+        out(what);
+        out("\n");
+    }
     if (ok)
         return;
     failures++;
@@ -137,6 +149,7 @@ static void eq(const char *what, long long got, long long want) {
 #define YES(what, cond) eq(what, (cond) ? 1 : 0, 1)
 
 static void end(void) {
+    trace_ = 0;
     if (!fam_failures) {
         out(fam_);
         out(": ok\n");
@@ -1903,6 +1916,7 @@ static void fx_meter(IXAudio2 *x, fx_fn meter, fx_fn reverb) {
 /// (left 880 Hz at 0.5 from T_FX, the case's).
 static void family_fx(void) {
     begin("fx");
+    trace_ = native_;
     fx_fn reverb = (fx_fn)(void *)GetProcAddress(xa_, "CreateAudioReverb");
     fx_fn reverb28 = (fx_fn)(void *)GetProcAddress(xa_, "CreateAudioReverbV2_8");
     fx_fn meter = (fx_fn)(void *)GetProcAddress(xa_, "CreateAudioVolumeMeter");
