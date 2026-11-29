@@ -266,7 +266,11 @@ callback modes, loops, pause, reset, position and volume answer as a
 native run with an audio device showed. PlaySound and sndPlaySound play
 PCM WAVE data from memory, files, resources and registry aliases through
 that waveOut, one sound at a time (D518); minwine has no sound scheme, so
-system sounds stay silent. Its midiOut and midiStream
+system sounds stay silent. The answers the documentation leaves open, such
+as how PlaySound stops, queues and reports a missing sound, were taken
+from native Windows runs (D520, D523, D525), and the m9_winmm,
+m9_winmm_nodevice, m9_waveout and m9_playsound cases pass on Windows as
+well. Its midiOut and midiStream
 functions answer as Windows does without a MIDI device (D510), so games
 that try music go on without it; its other functions still fail closed.
 `cargo xtask m9-check --profile audio-loopback` checks it in a PipeWire

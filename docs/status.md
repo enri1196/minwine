@@ -9,18 +9,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 in progress.** Tasks 01 to 32 are done (the first real window, waits,
+- **M9 in progress.** Tasks 01 to 33 are done (the first real window, waits,
   APCs, timers, asynchronous I/O and completion ports, processes, pipes,
   directory notifications, the registry, manifests, COM, known folders, sent
   messages, painting, DPI, focus, the clipboard, menus and dialogs,
   keyboard input, layouts and the IME, mouse input, raw input and
   relative mode, gamepads and XInput, DirectInput, the SDL audio
-  service, and mmdevapi with WASAPI's shared mode), and
+  service, mmdevapi with WASAPI's shared mode, and waveOut, PlaySound and
+  the winmm timers), and
   the ledger rows those tasks owned but had left missing are implemented,
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
-  47). Task 33 (waveOut and the winmm timers) is in progress; Tasks 34 to
-  50 (XAudio2, bcrypt, the console, targets and release work) are not
-  started; graphics
+  47). Tasks 34 to 50 (XAudio2, bcrypt, the console, targets and release
+  work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
 ## Implemented
@@ -334,6 +334,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   malformed and compressed data refused. The m9_playsound case checks them
   with two tones in the audio-loopback profile; m9_waveout passed natively
   in run r5.
+- waveOut, PlaySound and winmm's timers complete (M9 Task 33 slices 6 to
+  10 and the close-out, D520, D521, D523, D525, D529, D530):
+  - native runs r5 to r7 settled how PlaySound stops, queues beside a
+    synchronous sound on another thread and reports a missing sound.
+    m9_winmm and m9_winmm_nodevice (r4), m9_waveout (r5) and m9_playsound
+    (r7) claim their passing Windows runs.
+  - waveOut was checked again after Task 32's drain (D531):
+    m9_waveout_physical's tones are whole before and after it in the
+    `audio-loopback` profile.
+  - The physical-audio session is Task 48's (D530). The points the native
+    runs left open are listed in Task 33's record, for Task 48's native
+    matrix.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and
