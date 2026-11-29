@@ -215,7 +215,10 @@ suspended and accepts a TEB once per thread.
 **File sections (D170, implemented in M8b Task 16).** `NtCreateSection` and
 `NtOpenSection` are broker calls; `NtCreateSection`'s host work (`fstat`,
 extension, the descriptor duplicate or memfd) runs without the NT-layer
-lock and its handle is published under it again. The three view calls are
+lock and its handle is published under it again. A named pagefile section
+is backed by a file of `<prefix>/run/sections/` instead of a memfd (D532),
+so that another family member can open it; `NtOpenSection` of another
+member's section opens that file in the same lock-free phase. The three view calls are
 `Local`: the NT-layer and VM locks are never held together, and flush data
 work runs outside every lock.
 
@@ -1415,8 +1418,11 @@ guests.
   quota, maximum instances `u32` (instances nonzero, D283); the asynchronous end's
   event (slot, generation, present flag) as for kind 1. A `\Device\NamedPipe\`
   handle does not transfer.
-- **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).** A
-  memfd (`MWFAMLY2`, layout version 2) mapped by every member: a robust
+- **The family arena (D272, D276, D277; `crates/nt-layer/src/family.rs`).**
+  Since D537 it is the prefix object region, `<prefix>/run/objects`
+  (`MWFAMLY2`, layout version 2), joined by every root process at startup
+  and passed to children as before. A private memfd arena remains only
+  for an NT layer that never joined a region. It holds a robust
   process-shared mutex, the id allocator (process and thread ids are never
   reused within a family), 1,024 members, 4,096 objects of 512 bytes (event,
   mutex, semaphore, timer and port state; reference, waiter and port-handle
@@ -1428,12 +1434,26 @@ guests.
   most recent remover first and counts the active threads of every member.
   Liveness is an OFD write lock per member on a byte past the end of the file.
   An exported object's engine object becomes a proxy; waits that involve one
-  take the arena lock, then the engine lock. A process without children has
-  no arena and its waits are unchanged.
+  take the arena lock, then the engine lock. An object never shared stays
+  local and its waits are unchanged.
+- **The prefix region's lifecycle (D537).** The first root of a fresh prefix
+  makes and initialises the file under an OFD lock on an init byte (magic
+  last, as the share catalog, D294); it gets process id 8 and thread id 12,
+  later roots the next free ids. A damaged file or another layout is made
+  again only when no member's liveness byte is held; otherwise the process
+  does not start (`STATUS_DEVICE_NOT_READY`). The initialiser empties
+  `run/sections/`. The lock's holder (host pid and thread id) is kept in
+  header words 128 and 132; a waiter that waits 5 s writes one diagnostic
+  naming it and keeps waiting. Indices read from the region (packet links,
+  ports, parents, names) are checked before use, and packet chains are
+  walked at most the pool's size.
 - **Namespace reach (D223, D273).** Named events, mutexes and semaphores of a
-  family member are in the family catalog; named sections, ports and timers
-  stay in the creating process. Independent root launches do not share
-  names.
+  family member are in the family catalog, and so are named pagefile
+  sections (D532): a family `Section` object holds the file id, size and
+  protection of its `run/sections/` file, which goes with the last
+  reference. Ports and timers stay in the creating process. Since D537
+  every process of the prefix is a member, so independent root launches
+  share these names too.
 
 ## M9 anonymous pipes (D282)
 
@@ -1624,8 +1644,13 @@ guests.
 - **`NtOpenProcess(ProcessHandle, DesiredAccess, ObjectAttributes, ClientId)`,
   102, `Broker`, argc 4; `NtGetNextProcess(ProcessHandle, DesiredAccess,
   HandleAttributes, Flags, NewProcessHandle)`, 103, `Broker`, argc 5.** As
-  Windows; the processes a process reaches are itself and the children it
-  created (D278).
+  Windows. `NtOpenProcess` reaches the process itself, the children it
+  created (D278) and any other live member of its family by id (D534).
+  `NtGetNextProcess` walks only the process and its children. A member that
+  is not a child can be waited on and queried, but not terminated
+  (`STATUS_NOT_SUPPORTED`). Its exit code is the one it wrote in its arena
+  slot as it ended; if it wrote none, `ProcessBasicInformation` fails with
+  `STATUS_NOT_SUPPORTED`.
 - **The child entry.** `minwine-child`, a second binary of `crates/cli` beside
   `minwine`, private: it takes no arguments; descriptor 3 is the bootstrap
   socket (D271) and descriptor 4 the write end of a nonblocking status pipe on

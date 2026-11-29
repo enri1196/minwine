@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-10
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D542
 - **Superseded by:** —
 
 The user selected four of the Task 05 candidates on 2026-11-10: Notepad++ (8.9.9), SumatraPDF (3.6.1), Chocolate Doom with the Freedoom IWAD ("doom", 3.1.1 / Freedoom 0.13.0) and OpenTTD (15.3). They are the first win32-tier entries of `tests/targets/manifest.txt` with `status = selected`, each naming this entry as its `decision`. The scripts and end states are the proposals recorded in the manifest in the Task 05 candidate table, accepted as written. Each is listed below with the open confirmations that must be closed before its first run.

@@ -72,6 +72,9 @@ foreach ($name in $Programs) {
     Copy-Item (Join-Path $bin 'source-revision.txt') $dir
     $imports = Join-Path $bin "imports-$name.txt"
     if (Test-Path $imports) { Copy-Item $imports $dir }
+    # Notes the workflow wrote about runtime files it put beside the exes
+    # (the Mesa build and Vulkan loader of D546).
+    Get-ChildItem -Path $bin -Filter 'runtime-*.txt' -File | ForEach-Object { Copy-Item $_.FullName $dir }
 
     $exe = Join-Path $bin "$name.exe"
     $exeHash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower()

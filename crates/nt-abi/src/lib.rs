@@ -162,6 +162,24 @@ pub enum NtRequest {
         length: u32,
         return_length: Option<GuestPtr<u32>>,
     },
+    /// `NtOpenProcessToken(ProcessHandle, DesiredAccess, TokenHandle)` and
+    /// `NtOpenProcessTokenEx(ProcessHandle, DesiredAccess, HandleAttributes,
+    /// TokenHandle)` (D543).
+    OpenProcessToken {
+        process: Handle,
+        access: u32,
+        attributes: u32,
+        handle_out: GuestPtr<Handle>,
+    },
+    /// `NtQueryInformationToken(TokenHandle, TokenInformationClass,
+    /// TokenInformation, TokenInformationLength, ReturnLength)` (D543).
+    QueryInformationToken {
+        token: Handle,
+        class: u32,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        return_length: Option<GuestPtr<u32>>,
+    },
     QuerySystemInformation {
         class: u32,
         buffer: GuestPtr<u8>,
@@ -807,6 +825,25 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         Sysno::NtSetInformationFile => decode_set_information_file(a, mem, limits),
         Sysno::NtQueryInformationProcess => Ok(NtRequest::QueryInformationProcess {
             process: Handle(a[0]),
+            class: a[1] as u32,
+            buffer: GuestPtr::new(a[2]),
+            length: a[3] as u32,
+            return_length: opt_out_ptr(a[4], 4)?,
+        }),
+        Sysno::NtOpenProcessToken => Ok(NtRequest::OpenProcessToken {
+            process: Handle(a[0]),
+            access: a[1] as u32,
+            attributes: 0,
+            handle_out: out_ptr(a[2], 8)?,
+        }),
+        Sysno::NtOpenProcessTokenEx => Ok(NtRequest::OpenProcessToken {
+            process: Handle(a[0]),
+            access: a[1] as u32,
+            attributes: a[2] as u32,
+            handle_out: out_ptr(a[3], 8)?,
+        }),
+        Sysno::NtQueryInformationToken => Ok(NtRequest::QueryInformationToken {
+            token: Handle(a[0]),
             class: a[1] as u32,
             buffer: GuestPtr::new(a[2]),
             length: a[3] as u32,

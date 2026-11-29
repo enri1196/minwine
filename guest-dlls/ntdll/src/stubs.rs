@@ -463,6 +463,29 @@ pub extern "system" fn NtCancelSynchronousIoFile(thread: u64, request: u64, io_s
     call(Sysno::NtCancelSynchronousIoFile, &[thread, request, io_status])
 }
 
+/// `NTSTATUS NtOpenProcessToken(HANDLE ProcessHandle, ACCESS_MASK
+/// DesiredAccess, PHANDLE TokenHandle)` (D543): a read-only token.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenProcessToken(process: u64, access: u32, token: u64) -> u32 {
+    call(Sysno::NtOpenProcessToken, &[process, access as u64, token])
+}
+
+/// `NTSTATUS NtOpenProcessTokenEx(HANDLE ProcessHandle, ACCESS_MASK
+/// DesiredAccess, ULONG HandleAttributes, PHANDLE TokenHandle)` (D543).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenProcessTokenEx(process: u64, access: u32, attributes: u32, token: u64) -> u32 {
+    call(Sysno::NtOpenProcessTokenEx, &[process, access as u64, attributes as u64, token])
+}
+
+/// `NTSTATUS NtQueryInformationToken(HANDLE TokenHandle,
+/// TOKEN_INFORMATION_CLASS TokenInformationClass, PVOID TokenInformation,
+/// ULONG TokenInformationLength, PULONG ReturnLength)` (D543):
+/// `TokenIntegrityLevel` only.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryInformationToken(token: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {
+    call(Sysno::NtQueryInformationToken, &[token, class as u64, info, length as u64, ret])
+}
+
 /// `NTSTATUS NtCreateNamedPipeFile(PHANDLE FileHandle, ULONG DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, ULONG ShareAccess,
 /// ULONG CreateDisposition, ULONG CreateOptions, ULONG NamedPipeType, ULONG ReadMode,

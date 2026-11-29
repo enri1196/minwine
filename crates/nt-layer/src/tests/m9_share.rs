@@ -18,6 +18,8 @@ fn process(base: &std::path::Path, dirs: Dirs) -> T {
     std::fs::create_dir_all(base.join(".pipes")).unwrap();
     let vfs = Vfs::new(&Roots { drive_c: &drive_c, system32: Some(&base.join("system32")), work: None }).unwrap();
     assert!(vfs.set_pipe_root(&base.join(".pipes")));
+    std::fs::create_dir_all(base.join(".sections")).unwrap();
+    assert!(vfs.set_sections_dir(&base.join(".sections")));
     let (out, err) = (Capture::default(), Capture::default());
     let streams = Streams::new(Box::new(std::io::empty()), Box::new(out.clone()), Box::new(err.clone()));
     let b = NtLayer::new(streams, vfs, SYSTEM);

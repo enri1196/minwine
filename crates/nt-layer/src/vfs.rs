@@ -268,6 +268,10 @@ pub struct Vfs {
     names: Mutex<HashMap<(u64, u64), NameCache>>,
     /// `<prefix>/named-pipes/`, made on first use (D284).
     pipes: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
+    /// `<prefix>/run/sections/`, made on first use (D532).
+    sections: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
+    /// `<prefix>/run/`, made on first use (D537).
+    run: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
 }
 
 #[derive(Debug)]
@@ -316,6 +320,8 @@ impl Vfs {
             work: roots.work.map(dir).transpose()?,
             names: Mutex::new(HashMap::new()),
             pipes: std::sync::OnceLock::new(),
+            sections: std::sync::OnceLock::new(),
+            run: std::sync::OnceLock::new(),
         })
     }
 
@@ -330,6 +336,19 @@ impl Vfs {
             return false;
         };
         self.pipes.set(Some(fd)).is_ok()
+    }
+
+    /// Use `dir` as the named sections' directory instead of
+    /// `<prefix>/run/sections/` (tests, which keep their files in their own
+    /// temporary directory). `false` once the directory is chosen.
+    pub fn set_sections_dir(&self, dir: &Path) -> bool {
+        use sys::fs::flags::{O_DIRECTORY, O_PATH};
+        let Ok(fd) =
+            sys::fs::open_at(self.drive_c.as_fd(), dir.as_os_str().as_encoded_bytes(), O_PATH | O_DIRECTORY, 0)
+        else {
+            return false;
+        };
+        self.sections.set(Some(fd)).is_ok()
     }
 
     /// The prefix's byte-range lock hint file, `<prefix>/byte-range-locks`
@@ -376,6 +395,56 @@ impl Vfs {
             })
             .as_ref()
             .map(|f| f.as_fd())
+    }
+
+    /// The named sections' directory, `<prefix>/run/sections/` (D532), made
+    /// on first use; `None` if it cannot be.
+    pub fn sections_dir(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        use sys::fs::flags::{O_DIRECTORY, O_PATH};
+        let made = |dir: std::os::fd::BorrowedFd<'_>, name: &[u8]| match sys::fs::mkdir_in(dir, name, 0o700) {
+            Ok(()) => Some(()),
+            Err(e) if e.raw_os_error() == Some(sys::fs::EEXIST) => Some(()),
+            Err(_) => None,
+        };
+        self.sections
+            .get_or_init(|| {
+                let run = self.run_dir()?;
+                made(run, b"sections")?;
+                sys::fs::open_at(run, b"sections", O_PATH | O_DIRECTORY, 0).ok()
+            })
+            .as_ref()
+            .map(|f| f.as_fd())
+    }
+
+    /// The prefix's runtime directory, `<prefix>/run/` (D537): the object
+    /// region and `sections/` live there. Made on first use; `None` if it
+    /// cannot be.
+    pub fn run_dir(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        use sys::fs::flags::{O_DIRECTORY, O_PATH};
+        self.run
+            .get_or_init(|| {
+                let parent = sys::fs::open_at(self.drive_c.as_fd(), b"..", O_PATH | O_DIRECTORY, 0).ok()?;
+                match sys::fs::mkdir_in(parent.as_fd(), b"run", 0o700) {
+                    Ok(()) => {}
+                    Err(e) if e.raw_os_error() == Some(sys::fs::EEXIST) => {}
+                    Err(_) => return None,
+                }
+                sys::fs::open_at(parent.as_fd(), b"run", O_PATH | O_DIRECTORY, 0).ok()
+            })
+            .as_ref()
+            .map(|f| f.as_fd())
+    }
+
+    /// Use `dir` as the runtime directory instead of `<prefix>/run/`
+    /// (tests). `false` once the directory is chosen.
+    pub fn set_run_dir(&self, dir: &Path) -> bool {
+        use sys::fs::flags::{O_DIRECTORY, O_PATH};
+        let Ok(fd) =
+            sys::fs::open_at(self.drive_c.as_fd(), dir.as_os_str().as_encoded_bytes(), O_PATH | O_DIRECTORY, 0)
+        else {
+            return false;
+        };
+        self.run.set(Some(fd)).is_ok()
     }
 
     /// The host name of `want` in `dir`: the exact name if it exists,

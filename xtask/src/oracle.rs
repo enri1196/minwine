@@ -38,6 +38,17 @@
 //!                                        stderr-has = TEXT     (optional, repeatable: a line of minwine's raw
 //!                                                               stderr must start with TEXT; not with
 //!                                                               `native-windows`, D262)
+//!                                        second-launch = second
+//!                                                              (optional, `oracle = no` only: the arguments of
+//!                                                               a second, independent `minwine run` of the
+//!                                                               program in the same prefix, started with the
+//!                                                               first; its output follows the first's, D537)
+//!                                        xfail = B3 B4         (optional, repeatable, `oracle = no` only, not
+//!                                                               with `expect-exit`: check ids expected to fail
+//!                                                               under minwine; the verdict then comes from the
+//!                                                               program's `check <id> pass|fail` lines, an
+//!                                                               unexpected pass fails; native runs ignore it,
+//!                                                               D533)
 //!                                        audio-record-ms = 3000
 //!                                                              (optional, `audio-loopback` only: how long the
 //!                                                               recorder captures `minwine test sink`'s monitor,
@@ -145,6 +156,13 @@ pub struct Case {
     /// Starts of lines minwine's raw stderr must hold (`stderr-has`, D262);
     /// a native-windows replay does not apply them (D521).
     pub stderr_has: Vec<String>,
+    /// Check ids a self-checking case is expected to fail under minwine
+    /// (`xfail`, D533). Non-empty: the verdict comes from the `check` lines.
+    pub xfail: Vec<String>,
+    /// The arguments of a second, independent `minwine run` of the same
+    /// program in the same prefix, started with the first (`second-launch`,
+    /// D537). `oracle = no` only.
+    pub second_launch: Option<Vec<String>>,
     /// Starts of lines minwine's raw stderr must not hold (`stderr-lacks`:
     /// a test's own failure lines, D454's `gamepad-test FAIL`); not applied
     /// by a native-windows replay either (D521).
@@ -159,6 +177,12 @@ impl Case {
     pub fn expected_exit(&self) -> u32 {
         self.expect_exit.unwrap_or(0)
     }
+}
+
+/// A check id of a `check <id> pass|fail` line (D533): letters, digits,
+/// `-` and `_`.
+pub fn is_check_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// An `expect-exit` value: a 32-bit code in decimal or `0x` hex.
@@ -429,6 +453,8 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         let mut expect_exit = None;
         let (mut host_env, mut stderr_has, mut stderr_lacks) = (Vec::new(), Vec::new(), Vec::new());
         let mut audio = AudioCase::default();
+        let mut xfail: Vec<String> = Vec::new();
+        let mut second_launch: Option<Vec<String>> = None;
         for (n, l) in data_lines(&text) {
             let at = |msg: String| format!("{name}/case.txt:{n}: {msg}");
             let (k, v) = l.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
@@ -497,6 +523,27 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                     }
                     stderr_has.push(text.to_string());
                 }
+                "second-launch" => {
+                    if second_launch.is_some() {
+                        return Err(at("second-launch is given twice".into()));
+                    }
+                    second_launch = Some(v.split_whitespace().map(String::from).collect());
+                }
+                "xfail" => {
+                    let ids: Vec<&str> = v.split_whitespace().collect();
+                    if ids.is_empty() {
+                        return Err(at("xfail takes one or more check ids".into()));
+                    }
+                    for id in ids {
+                        if !is_check_id(id) {
+                            return Err(at(format!("xfail: bad check id {id:?} (letters, digits, - and _)")));
+                        }
+                        if xfail.iter().any(|x| x == id) {
+                            return Err(at(format!("xfail: {id} is listed twice")));
+                        }
+                        xfail.push(id.to_string());
+                    }
+                }
                 "stderr-lacks" => {
                     let text = v.trim();
                     if text.is_empty() {
@@ -540,6 +587,22 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                 "{name}/case.txt: host-env changes minwine's run and has no meaning under native-windows (D521)"
             ));
         }
+        if !xfail.is_empty() {
+            if use_oracle {
+                return Err(format!("{name}/case.txt: xfail needs oracle = no (D533)"));
+            }
+            if expect_exit.is_some() {
+                return Err(format!("{name}/case.txt: xfail and expect-exit cannot both be given (D533)"));
+            }
+            if host.profiles.iter().all(|p| *p == Profile::NativeWindows) {
+                return Err(format!(
+                    "{name}/case.txt: xfail applies to minwine's profiles, and this case has only native-windows (D533)"
+                ));
+            }
+        }
+        if second_launch.is_some() && use_oracle {
+            return Err(format!("{name}/case.txt: second-launch needs oracle = no (D537)"));
+        }
         if audio.expect.len() > 2 || audio.inject.len() > 2 {
             return Err(format!("{name}/case.txt: at most one audio-tone and one audio-inject per channel"));
         }
@@ -567,6 +630,8 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             expect_exit,
             host_env,
             stderr_has,
+            xfail,
+            second_launch,
             stderr_lacks,
             audio,
         });
@@ -929,6 +994,37 @@ mod tests {
         }
         let golden = "exe = a.exe\nsince = M9\nexpect-exit = 3\n";
         assert!(load("ee-golden", golden).is_err(), "a golden case has its exit golden");
+    }
+
+    #[test]
+    fn second_launch_is_parsed_and_checked() {
+        let base = "exe = a.exe\nsince = M9\noracle = no\n";
+        assert_eq!(load("sl-none", base).unwrap()[0].second_launch, None);
+        let c = load("sl-ok", &format!("{base}second-launch = second x\n")).unwrap();
+        assert_eq!(c[0].second_launch, Some(vec!["second".to_string(), "x".to_string()]));
+        let c = load("sl-empty", &format!("{base}second-launch =\n")).unwrap();
+        assert_eq!(c[0].second_launch, Some(Vec::new()), "no arguments");
+        assert!(load("sl-twice", &format!("{base}second-launch = a\nsecond-launch = b\n")).is_err());
+        assert!(load("sl-golden", "exe = a.exe\nsince = M9\nsecond-launch = a\n").is_err());
+    }
+
+    #[test]
+    fn xfail_is_parsed_and_checked() {
+        let base = "exe = a.exe\nsince = M9\noracle = no\n";
+        assert!(load("xf-none", base).unwrap()[0].xfail.is_empty());
+        let c = load("xf-ok", &format!("{base}xfail = B3 B4\nxfail = name_with-dash\n")).unwrap();
+        assert_eq!(c[0].xfail, vec!["B3", "B4", "name_with-dash"]);
+        assert!(load("xf-empty", &format!("{base}xfail =\n")).is_err(), "no ids");
+        assert!(load("xf-bad", &format!("{base}xfail = B3 b.4\n")).is_err(), "bad id");
+        assert!(load("xf-twice", &format!("{base}xfail = B3\nxfail = B3\n")).is_err(), "listed twice");
+        assert!(load("xf-golden", "exe = a.exe\nsince = M9\nxfail = B3\n").is_err(), "needs oracle = no");
+        assert!(load("xf-exit", &format!("{base}expect-exit = 3\nxfail = B3\n")).is_err(), "with expect-exit");
+        assert!(
+            load("xf-native", &format!("{base}profiles = native-windows\nxfail = B3\n")).is_err(),
+            "native-windows only"
+        );
+        let both = load("xf-both", &format!("{base}profiles = nested-wayland native-windows\nxfail = B3\n")).unwrap();
+        assert_eq!(both[0].xfail, vec!["B3"]);
     }
 
     #[test]

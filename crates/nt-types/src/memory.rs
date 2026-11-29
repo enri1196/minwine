@@ -36,6 +36,8 @@ pub const PROCESS_BASIC_INFORMATION: u32 = 0;
 /// `ProcessTimes`: a `KERNEL_USER_TIMES` (D278).
 pub const PROCESS_TIMES: u32 = 4;
 pub const PROCESS_COOKIE: u32 = 36;
+/// `ProcessImageFileNameWin32` (D543): the image path as a UNICODE_STRING.
+pub const PROCESS_IMAGE_FILE_NAME_WIN32: u32 = 43;
 
 /// `SYSTEM_INFORMATION_CLASS`.
 pub const SYSTEM_BASIC_INFORMATION: u32 = 0;

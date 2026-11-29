@@ -211,3 +211,271 @@ fn a_thousand_and_twenty_four_members_fit_and_the_sweep_reaps_the_dead_ones() {
     assert!(took < std::time::Duration::from_secs(2), "a full sweep of 1,023 dead members took {took:?}");
     assert_eq!(f.member_info(0).map(|m| m.1), Some(true), "the sweeper itself is alive");
 }
+
+/// Indices read from a damaged region end a walk or are ignored: no hang,
+/// no out-of-range offset (D537).
+#[test]
+fn a_damaged_packet_chain_or_index_ends_the_walk() {
+    let f = Family::create(8, 16).unwrap();
+    let g = f.lock();
+    let port = f.create_object(&g, ObjState::Port { concurrency: 4, closed: false }).unwrap();
+    let packet = crate::sync::Packet { key: 1, context: 2, status: 0, information: 3 };
+    f.post(&g, port, packet).unwrap();
+    f.post(&g, port, packet).unwrap();
+    drop(g);
+    // A cycle in the free list: counting stops at the pool's size.
+    let head = f.get(H_FREE_PACKET);
+    f.put(Family::packet_off(head) + P_NEXT, head);
+    assert!(f.free_packets() <= PACKET_CAP);
+    // A free-list head out of range: a post is refused, not a panic.
+    f.put(H_FREE_PACKET, u32::MAX);
+    let g = f.lock();
+    assert_eq!(f.post(&g, port, packet), Err(SyncError::Overflow));
+    // A queue that loops on itself: a removal takes what it can and stops.
+    let o = f.obj_off(port.slot);
+    let first = f.get(o + O_X0);
+    f.put(Family::packet_off(first) + P_NEXT, u32::MAX);
+    let taken = f.take_packets(&g, port, 8).unwrap();
+    assert_eq!(taken.len(), 1, "the damaged link ends the walk");
+    // Freeing the port walks its queue with a bound, too.
+    f.put(o + O_X0, first);
+    f.put(Family::packet_off(first) + P_NEXT, first);
+    f.release_with(&g, port);
+    drop(g);
+    assert_eq!(f.objects_in_use(), 0);
+}
+
+/// The window table (D538): distinct slots, a new generation on reuse, a
+/// retired slot at the cap, and a dead member's windows freed by the sweep.
+#[test]
+fn window_slots_come_from_the_table_and_go_with_their_member() {
+    let f = Family::create(8, 16).unwrap();
+    let (a, ga) = f.alloc_window(12).unwrap();
+    let (b, _) = f.alloc_window(12).unwrap();
+    assert_ne!(a, b);
+    assert_eq!(f.window_owner(a, ga), Some((8, 12)));
+    f.free_window(a, ga);
+    assert_eq!(f.window_owner(a, ga), None, "gone");
+    let (a2, ga2) = f.alloc_window(12).unwrap();
+    assert_eq!((a2, ga2), (a, ga + 1), "the slot again, with the next generation");
+    // A slot at the highest generation is retired.
+    let o = WINDOWS + a2 as usize * WINDOW_SIZE;
+    f.free_window(a2, ga2);
+    f.put(o + WN_GEN, WINDOW_GEN_MAX);
+    let (c, _) = f.alloc_window(12).unwrap();
+    assert_ne!(c, a2, "a retired slot is not reused");
+    // A member that dies: its windows are freed by the sweep.
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    let (d, gd) = other.alloc_window(44).unwrap();
+    assert_eq!(f.window_owner(d, gd), Some((40, 44)));
+    let before = f.windows_in_use();
+    drop(other);
+    f.sweep();
+    assert_eq!(f.window_owner(d, gd), None);
+    assert_eq!(f.windows_in_use(), before - 1);
+}
+
+/// What a member publishes about its windows, as another member reads it
+/// (D538): parent, visibility, a top-level window's class and title (cut
+/// at TEXT_UNITS), nothing about a child's text, nothing for its own.
+#[test]
+fn published_windows_are_read_by_other_members() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let (top, gt) = other.alloc_window(44).unwrap();
+    let long: Vec<u16> = (0..300).map(|n| b'a' as u16 + (n % 26) as u16).collect();
+    other.publish_window(top, gt, 0, true, &units("GameClass"), &long);
+    let (child, gc) = other.alloc_window(44).unwrap();
+    let hwnd_top = (u64::from(gt) << 16) | (top as u64 + 1);
+    other.publish_window(child, gc, hwnd_top, true, &units("Button"), &units("OK"));
+
+    let t = f.foreign_window(top, gt).expect("another member's window");
+    assert_eq!((t.pid, t.tid, t.parent, t.visible, t.top_level), (40, 44, 0, true, true));
+    assert_eq!(t.class, units("GameClass"));
+    assert_eq!(t.title.len(), TEXT_UNITS, "cut for other processes");
+    assert_eq!(t.title[..], long[..TEXT_UNITS]);
+    assert_eq!(t.hwnd, hwnd_top);
+    let c = f.foreign_window(child, gc).unwrap();
+    assert_eq!((c.parent, c.top_level), (hwnd_top, false));
+    assert!(c.class.is_empty() && c.title.is_empty(), "a child's text is not published");
+    let tops = f.foreign_top_level();
+    assert_eq!(tops.len(), 1);
+    assert_eq!(tops[0].hwnd, hwnd_top);
+    // Its own windows are not foreign to a member.
+    assert_eq!(other.foreign_window(top, gt), None);
+    assert!(other.foreign_top_level().is_empty());
+    // Hidden, then retitled: the reader sees the latest.
+    other.publish_window(top, gt, 0, false, &units("GameClass"), &units("Game"));
+    let t = f.foreign_window(top, gt).unwrap();
+    assert_eq!((t.visible, t.title.clone()), (false, units("Game")));
+    // A stale generation, or a freed window, is no window.
+    assert_eq!(f.foreign_window(top, gt + 1), None);
+    other.free_window(top, gt);
+    assert_eq!(f.foreign_window(top, gt), None);
+    assert!(f.foreign_top_level().is_empty());
+}
+
+/// Slot 15 with generation 1 is the desktop window's HWND, 0x0001_0010: the
+/// table never hands it out (D538).
+#[test]
+fn the_desktop_windows_slot_is_never_allocated() {
+    let f = Family::create(8, 16).unwrap();
+    let slots: Vec<u32> = (0..20).map(|_| f.alloc_window(12).unwrap().0).collect();
+    assert!(!slots.contains(&(DESKTOP_SLOT as u32)), "{slots:?}");
+}
+
+/// Messages posted to another member's window (D539): its inbox gets them
+/// in posting order, the event is set until they are taken, and a dead
+/// member's records go with it.
+#[test]
+fn posts_reach_the_owners_inbox_in_order() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    let (slot, generation) = other.alloc_window(44).unwrap();
+    assert_eq!(f.post_to_window(slot, generation, 0x8001, 1, 2), Err(1400), "no inbox yet");
+    let event = other.ensure_inbox().unwrap();
+    assert_eq!(other.ensure_inbox().unwrap(), event, "one per member");
+    let signaled = |fam: &Family| {
+        let g = fam.lock();
+        matches!(fam.state(&g, event), Ok(ObjState::Event { signaled: true, .. }))
+    };
+    assert!(!signaled(&other));
+    for n in 0..3 {
+        f.post_to_window(slot, generation, 0x8001 + n, u64::from(n), 0xFFFF_FFFF_0000_0000 | u64::from(n)).unwrap();
+    }
+    assert!(signaled(&other), "set while posts wait");
+    let got = other.take_posts();
+    assert_eq!(got.len(), 3);
+    for (n, p) in got.iter().enumerate() {
+        assert_eq!((p.message, p.wparam, p.tid), (0x8001 + n as u32, n as u64, 44));
+        assert_eq!(p.lparam >> 32, 0xFFFF_FFFF, "full 64-bit parameters");
+        assert_eq!(p.hwnd, (u64::from(generation) << 16) | (slot as u64 + 1));
+    }
+    assert!(!signaled(&other), "reset when taken");
+    assert!(other.take_posts().is_empty());
+    assert!(f.take_posts().is_empty(), "nothing for the poster");
+    assert_eq!(f.post_to_window(slot, generation + 1, 1, 0, 0), Err(1400), "a stale window");
+    // A dead member's waiting records are dropped with it.
+    f.post_to_window(slot, generation, 0x8100, 0, 0).unwrap();
+    drop(other);
+    f.sweep();
+    assert_eq!(f.post_to_window(slot, generation, 0x8101, 0, 0), Err(1400), "its windows went too");
+}
+
+/// Sends between members (D540): the receiver takes the send with its data,
+/// answers it, and the sender's inbox gets the reply; a send whose receiver
+/// dies first is answered as dead; a notify send wants no answer.
+#[test]
+fn a_send_its_sender_gave_up_on_is_withdrawn() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    f.ensure_inbox().unwrap();
+    other.ensure_inbox().unwrap();
+    let (slot, generation) = other.alloc_window(44).unwrap();
+    // Not taken yet: the record and its data go, the receiver sees nothing.
+    f.send_to_window(slot, generation, 0x4A, 0, 0, 5, 12, false, Some(b"gone")).unwrap();
+    f.withdraw(5);
+    assert_eq!(other.take_inbox(), vec![]);
+    // Taken: the receiver is told once, and its answer still frees the
+    // record (the sender drops the reply).
+    f.send_to_window(slot, generation, 0x8001, 0, 0, 6, 12, false, None).unwrap();
+    let got = other.take_inbox();
+    let Incoming::Send { reply: Some((r, seq)), .. } = got[0] else { panic!("{got:?}") };
+    f.withdraw(6);
+    assert_eq!(other.take_inbox(), vec![Incoming::Withdrawn(r, seq)]);
+    assert_eq!(other.take_inbox(), vec![]);
+    other.reply(r, seq, 0);
+    assert_eq!(f.take_inbox(), vec![Incoming::Reply { key: 6, result: 0, dead: false }]);
+    // The pool and the ring are whole again.
+    for k in 0..DATA_SLOTS as u64 {
+        f.send_to_window(slot, generation, 0x4A, 0, 0, 100 + k, 12, false, Some(b"x")).unwrap();
+    }
+    assert_eq!(other.take_inbox().len(), DATA_SLOTS);
+}
+
+#[test]
+fn sends_are_answered_through_the_senders_inbox() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    f.ensure_inbox().unwrap();
+    other.ensure_inbox().unwrap();
+    let (slot, generation) = other.alloc_window(44).unwrap();
+    let data: Vec<u8> = (0..5000u32).map(|n| (n % 251) as u8).collect();
+    f.send_to_window(slot, generation, 0x4A, 7, 0x1234, 99, 12, false, Some(&data)).unwrap();
+    f.send_to_window(slot, generation, 0x8001, 1, 2, 0, 12, true, None).unwrap();
+    let got = other.take_inbox();
+    assert_eq!(got.len(), 2);
+    let Incoming::Send { message, data: d, reply: Some((r, seq)) } = &got[0] else { panic!("{got:?}") };
+    assert_eq!((message.message, message.wparam, message.lparam, message.tid), (0x4A, 7, 0x1234, 44));
+    assert_eq!(d.as_deref(), Some(&data[..]), "the data, through the pool");
+    assert!(matches!(&got[1], Incoming::Send { reply: None, .. }), "a notify send wants no answer");
+    other.reply(*r, *seq, 0x4C50);
+    other.reply(*r, *seq, 1);
+    assert_eq!(f.take_inbox(), vec![Incoming::Reply { key: 99, result: 0x4C50, dead: false }], "answered once");
+    // A receiver that dies with a send taken and not answered.
+    f.send_to_window(slot, generation, 0x4A, 0, 0, 100, 12, false, Some(b"x")).unwrap();
+    assert_eq!(other.take_inbox().len(), 1);
+    drop(other);
+    f.sweep();
+    assert_eq!(f.take_inbox(), vec![Incoming::Reply { key: 100, result: 0, dead: true }]);
+    // Data larger than a slot is refused.
+    assert_eq!(
+        f.send_to_window(slot, generation, 0x4A, 0, 0, 1, 12, false, Some(&vec![0; DATA_SLOT_SIZE + 1])),
+        Err(87)
+    );
+}
+
+/// A message-only window is published with its class and title, but as no
+/// top-level window (D543): another member finds it among the message-only
+/// windows only.
+#[test]
+fn message_only_windows_are_published_apart_from_top_level_ones() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let (slot, g) = other.alloc_window(44).unwrap();
+    other.publish_window_as(slot, g, 0, false, true, &units("NppIpcSenderWnd"), &units(""));
+    let w = f.foreign_window(slot, g).expect("another member's window");
+    assert_eq!((w.parent, w.top_level, w.message_only), (0, false, true));
+    assert_eq!(w.class, units("NppIpcSenderWnd"));
+    assert!(f.foreign_top_level().is_empty());
+    let m = f.foreign_message_only();
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0].hwnd, w.hwnd);
+    assert!(other.foreign_message_only().is_empty(), "its own are not foreign");
+}
+
+/// Each member records its image path for the others (D543); a path over
+/// IMAGE_UNITS is marked too long, and a reused slot starts without one.
+#[test]
+fn members_image_paths_are_read_by_process_id() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    assert_eq!(f.image_path_of_pid(40), Ok(None), "none recorded yet");
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    other.set_image_path(&units(r"C:\Program Files\Notepad++\notepad++.exe"));
+    assert_eq!(f.image_path_of_pid(40), Ok(Some(units(r"C:\Program Files\Notepad++\notepad++.exe"))));
+    // An odd length keeps its last unit.
+    other.set_image_path(&units(r"C:\a.exe"));
+    assert_eq!(f.image_path_of_pid(40), Ok(Some(units(r"C:\a.exe"))));
+    other.set_image_path(&vec![b'a' as u16; IMAGE_UNITS + 1]);
+    assert_eq!(f.image_path_of_pid(40), Err(NtStatus::NAME_TOO_LONG));
+    other.set_image_path(&vec![b'a' as u16; IMAGE_UNITS]);
+    assert_eq!(f.image_path_of_pid(40).unwrap().map(|p| p.len()), Some(IMAGE_UNITS));
+    assert_eq!(f.image_path_of_pid(41), Err(NtStatus::INVALID_PARAMETER), "no such member");
+}

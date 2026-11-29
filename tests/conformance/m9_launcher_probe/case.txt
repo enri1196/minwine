@@ -1,0 +1,22 @@
+# Launcher plan phase 1 (docs/launcher-plan.md): an observation-only probe of
+# what a game launcher and its game do with each other
+# (tests/guest-progs/m9_launcher_probe.c): an inherited event and exit code,
+# named mutex/event/semaphore/section opened by name in a child (bare, Local\,
+# Global\ and different case), OpenProcess on the launcher by id, finding the
+# launcher's window from the child and WM_COPYDATA, sent, posted and broadcast
+# messages both ways, and a single-instance hand-over through a named mutex and
+# WM_COPYDATA. No verdict and no golden. Native Windows only. Native run r1
+# 45891538951 (windows-2025, build 10.0.26100.33828, built from 1b85de0),
+# docs/m9-evidence/launcher-probe-r1-windows; run r2 45894988321 (built from
+# 87d3d55, adds the case lines), docs/m9-evidence/launcher-probe-r2-windows;
+# run r3 46121042150 (built from b92f0bc, adds the hung-receiver and
+# broadcast lines, D541), docs/m9-evidence/launcher-probe-r3-windows;
+# compared with minwine in
+# docs/launcher-plan.md §6.2. Like the other probe cases it names no
+# windows-evidence (raw values).
+exe = m9_launcher_probe.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = native-windows
+release-profiles = native-windows

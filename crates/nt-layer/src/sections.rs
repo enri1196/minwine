@@ -18,6 +18,12 @@
 //! - The mapped-file [`Registry`] marks inodes with a live backing, from a
 //!   section or a view; truncating such a file fails with
 //!   `STATUS_USER_MAPPED_FILE` ([`crate::files`]).
+//! - A named pagefile section is backed by a file of the prefix's
+//!   `run/sections/` (D532), not a memfd, so that another member of the
+//!   family can open it by name: its name and file enter the family catalog
+//!   (a family `Section` object), and the file is unlinked when the last
+//!   reference goes. Opening another member's section opens that file in
+//!   phase 2, like a creation's host work.
 //! - Image sections (`SEC_IMAGE`, `SEC_IMAGE_NO_EXECUTE`, D445): phase 2
 //!   reads the file and hands it to the installed [`ImageParser`] (the
 //!   runtime's, over the loader's own PE code: this crate does not parse PE,
@@ -30,7 +36,9 @@
 //!   prefix ([`crate::share`]).
 
 use std::collections::HashMap;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use guest_mem::GuestPtr;
@@ -44,6 +52,7 @@ use nt_types::section::{self as s, sec};
 use nt_types::{Handle, NtStatus};
 use sys::mm::Backing;
 
+use crate::family::{Family, ObjId, SectionInfo, section_file_name};
 use crate::handles::{Entry, FileObject};
 use crate::waits::{Named, new_entry, object_name};
 use crate::{CallCtx, Handled, NtLayer, Object};
@@ -58,6 +67,8 @@ pub struct SectionCore {
     pub protection: u32,
     /// A file section, not a pagefile one.
     pub file: bool,
+    /// A named pagefile section's file in `run/sections/` (D532).
+    pub shared: Mutex<Option<SectionFile>>,
     /// What an image section's views need (D445); `None` for a data or
     /// pagefile section.
     pub image: Option<Arc<ImageSection>>,
@@ -104,6 +115,70 @@ static IMAGE_PARSER: std::sync::OnceLock<ImageParser> = std::sync::OnceLock::new
 pub fn install_image_parser(parser: ImageParser) {
     let _ = IMAGE_PARSER.set(parser);
 }
+
+/// A named pagefile section's backing file in the prefix's `run/sections/`
+/// (D532).
+#[derive(Debug)]
+pub struct SectionFile {
+    pub id: u64,
+    dir: OwnedFd,
+    /// Once in the family catalog: the arena and the object. The family
+    /// then owns the file: it goes with the object's last reference.
+    family: Option<(Arc<Family>, ObjId)>,
+}
+
+impl SectionCore {
+    pub fn new(backing: Arc<Backing>, size: u64, protection: u32, file: bool) -> SectionCore {
+        SectionCore { backing, size, protection, file, shared: Mutex::new(None), image: None }
+    }
+
+    fn shared(&self) -> std::sync::MutexGuard<'_, Option<SectionFile>> {
+        self.shared.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Enter this named pagefile section in `fam`'s catalog as `name`
+    /// (D532): its creation in a family member, or its promotion when the
+    /// family is made. False if it has no file or is already entered.
+    pub(crate) fn enter_family(&self, fam: &Arc<Family>, name: &[u16]) -> Result<bool, NtStatus> {
+        let mut sh = self.shared();
+        let Some(f) = sh.as_mut().filter(|f| f.family.is_none()) else { return Ok(false) };
+        let g = fam.lock();
+        if fam.lookup_name(&g, name, false).is_some() {
+            return Err(NtStatus::OBJECT_NAME_COLLISION);
+        }
+        let info = SectionInfo { file_id: f.id, size: self.size, protection: self.protection };
+        let id = fam.create_section(&g, info)?;
+        if let Err(s) = fam.insert_name(&g, name, id) {
+            fam.release_with(&g, id);
+            return Err(s);
+        }
+        f.family = Some((fam.clone(), id));
+        Ok(true)
+    }
+
+    /// The family object of this section, if it is in the catalog.
+    fn family_id(&self) -> Option<ObjId> {
+        self.shared().as_ref().and_then(|f| f.family.as_ref().map(|(_, id)| *id))
+    }
+}
+
+impl Drop for SectionCore {
+    fn drop(&mut self) {
+        let Some(f) = self.shared.get_mut().unwrap_or_else(|p| p.into_inner()).take() else { return };
+        match f.family {
+            // The family unlinks the file with the last reference.
+            Some((fam, id)) => fam.release(id),
+            // Never shared: this process's file alone.
+            None => {
+                let _ = sys::fs::unlink_in(f.dir.as_fd(), section_file_name(f.id).as_bytes(), false);
+            }
+        }
+    }
+}
+
+/// The next section file number of this process (D532): a file id is the
+/// host pid in the high half and this number in the low one.
+static NEXT_FILE: AtomicU32 = AtomicU32::new(1);
 
 /// A section as handles see it.
 #[derive(Debug)]
@@ -247,6 +322,38 @@ fn existing_name(
     })
 }
 
+/// A section of the family catalog named `name` (D532): the arena, the
+/// object (with a reference for this member) and its description. `Err`
+/// for a name of another type.
+fn family_section(
+    b: &NtLayer,
+    name: &str,
+    case_insensitive: bool,
+) -> Result<Option<(Arc<Family>, ObjId, SectionInfo)>, NtStatus> {
+    let Some(fam) = b.engine.family().cloned() else { return Ok(None) };
+    let units: Vec<u16> = name.encode_utf16().collect();
+    let g = fam.lock();
+    if fam.lookup_name(&g, &units, case_insensitive).is_none() {
+        return Ok(None);
+    }
+    let Some(id) = fam.find_name(&g, &units, case_insensitive) else { return Ok(None) };
+    match fam.section(&g, id) {
+        Some(info) => {
+            drop(g);
+            Ok(Some((fam, id, info)))
+        }
+        None => {
+            fam.release_with(&g, id);
+            Err(NtStatus::OBJECT_TYPE_MISMATCH)
+        }
+    }
+}
+
+/// A duplicate of the prefix's `run/sections/` directory (D532).
+fn sections_dir(b: &NtLayer) -> Option<OwnedFd> {
+    b.vfs.sections_dir().and_then(|d| d.try_clone_to_owned().ok())
+}
+
 /// The arguments of `NtCreateSection`.
 #[derive(Debug)]
 pub struct CreateSection<'a> {
@@ -299,6 +406,35 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
     {
         return r.map(Handled::Reply);
     }
+    // Another member's section of that name (D532).
+    if let Some(n) = &name
+        && let Some((fam, id, info)) = family_section(b, n, obj_attributes & OBJ_CASE_INSENSITIVE != 0)?
+    {
+        if obj_attributes & nt_types::sync::OBJ_OPENIF == 0 {
+            fam.release(id);
+            return Err(NtStatus::OBJECT_NAME_COLLISION);
+        }
+        let Some(dir) = sections_dir(b) else {
+            fam.release(id);
+            return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
+        };
+        return Ok(Handled::Block(crate::Blocking::Section(SectionOp {
+            file: None,
+            max_size: None,
+            protection: info.protection,
+            registry: b.sections.clone(),
+            dir: Some(dir),
+            open: Some((fam, id, info)),
+            image: None,
+            pending: Pending {
+                name,
+                granted,
+                attributes: obj_attributes,
+                handle_out: req.handle_out,
+                status: NtStatus::OBJECT_NAME_EXISTS,
+            },
+        })));
+    }
     let file = match req.file {
         Handle::NULL => None,
         h if h.is_pseudo() => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
@@ -334,13 +470,23 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
             return Err(NtStatus::SECTION_TOO_BIG);
         }
     }
+    // A named pagefile section gets a file other members can open (D532).
+    let dir = if file.is_none() && name.is_some() { sections_dir(b) } else { None };
     Ok(Handled::Block(crate::Blocking::Section(SectionOp {
         file,
         max_size: req.max_size,
         protection: req.protection,
         image: image.then_some(ImageRequest { no_execute, catalog }),
         registry: b.sections.clone(),
-        pending: Pending { name, granted, attributes: obj_attributes, handle_out: req.handle_out },
+        dir,
+        open: None,
+        pending: Pending {
+            name,
+            granted,
+            attributes: obj_attributes,
+            handle_out: req.handle_out,
+            status: NtStatus::SUCCESS,
+        },
     })))
 }
 
@@ -351,6 +497,9 @@ struct Pending {
     granted: u32,
     attributes: u32,
     handle_out: GuestPtr<Handle>,
+    /// The status of the reply: `STATUS_OBJECT_NAME_EXISTS` for a create
+    /// that opened another member's section.
+    status: NtStatus,
 }
 
 /// `NtCreateSection`, phase 2: the host work, without the NT-layer lock.
@@ -362,6 +511,11 @@ pub struct SectionOp {
     /// `SEC_IMAGE` (D445).
     image: Option<ImageRequest>,
     registry: Registry,
+    /// `run/sections/`: where a named pagefile section's file is made or
+    /// another member's is opened (D532).
+    dir: Option<OwnedFd>,
+    /// Another member's section to open instead of making one (D532).
+    open: Option<(Arc<Family>, ObjId, SectionInfo)>,
     pending: Pending,
 }
 
@@ -403,7 +557,9 @@ fn image_core(
     let backing = Arc::new(backing);
     // Truncation is refused while it lives, as for a data section.
     registry.insert((m.dev(), m.ino()), &backing);
-    Ok(SectionCore { backing, size, protection, file: true, image: Some(Arc::new(section)) })
+    let mut core = SectionCore::new(backing, size, protection, true);
+    core.image = Some(Arc::new(section));
+    Ok(core)
 }
 
 /// A section made by phase 2, for phase 3 to publish.
@@ -415,15 +571,55 @@ pub struct Prepared {
 
 impl SectionOp {
     pub fn run(self) -> Result<Prepared, NtStatus> {
+        use sys::fs::flags::{O_CLOEXEC, O_CREAT, O_EXCL, O_RDWR};
+        if let Some((fam, id, info)) = self.open {
+            // Another member's section: its file, with this member's
+            // reference, which the core now holds (D532).
+            let dir = self.dir.expect("checked in phase 1");
+            let name = section_file_name(info.file_id);
+            let opened = sys::fs::open_at(dir.as_fd(), name.as_bytes(), O_RDWR | O_CLOEXEC, 0)
+                .map(std::fs::File::from)
+                .and_then(|f| Backing::of_file(&f));
+            let backing = match opened {
+                Ok(b) => b,
+                Err(_) => {
+                    fam.release(id);
+                    return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
+                }
+            };
+            let core = SectionCore::new(Arc::new(backing), info.size, info.protection, false);
+            *core.shared() = Some(SectionFile { id: info.file_id, dir, family: Some((fam, id)) });
+            return Ok(Prepared { core: Arc::new(core), pending: self.pending });
+        }
         if let (Some(req), Some(f)) = (&self.image, &self.file) {
             let core = image_core(f, req, self.protection, &self.registry)?;
             return Ok(Prepared { core: Arc::new(core), pending: self.pending });
         }
         let core = match &self.file {
+            None if self.dir.is_some() => {
+                let size = self.max_size.expect("checked in phase 1");
+                let dir = self.dir.expect("matched");
+                let id = (sys::shm::host_pid() as u64) << 32 | NEXT_FILE.fetch_add(1, Ordering::Relaxed) as u64;
+                let name = section_file_name(id);
+                let file = sys::fs::open_at(dir.as_fd(), name.as_bytes(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+                    .map(std::fs::File::from)
+                    .map_err(|e| host_status(&e))?;
+                let made = file.set_len(size).and_then(|()| Backing::of_file(&file));
+                let backing = match made {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = sys::fs::unlink_in(dir.as_fd(), name.as_bytes(), false);
+                        return Err(host_status(&e));
+                    }
+                };
+                let core = SectionCore::new(Arc::new(backing), size, self.protection, false);
+                *core.shared() = Some(SectionFile { id, dir, family: None });
+                core
+            }
             None => {
                 let size = self.max_size.expect("checked in phase 1");
                 let backing = Backing::anonymous(size).map_err(|e| host_status(&e))?;
-                SectionCore { backing: Arc::new(backing), size, protection: self.protection, file: false, image: None }
+                SectionCore::new(Arc::new(backing), size, self.protection, false)
             }
             Some(f) => {
                 // The file's I/O mutex makes the extension atomic with
@@ -448,7 +644,7 @@ impl SectionOp {
                 }
                 let backing = Arc::new(Backing::of_file(&f.file).map_err(|e| host_status(&e))?);
                 self.registry.insert((dev, ino), &backing);
-                SectionCore { backing, size, protection: self.protection, file: true, image: None }
+                SectionCore::new(backing, size, self.protection, true)
             }
         };
         Ok(Prepared { core: Arc::new(core), pending: self.pending })
@@ -462,8 +658,24 @@ pub(crate) fn finish(b: &mut NtLayer, prepared: Prepared) -> NtReply {
     if let Some(n) = &p.name
         && let Some(r) = existing_name(b, n, p.attributes, p.granted, p.handle_out)
     {
-        // A racing creator won: ours is dropped.
+        // A racing creator won: ours is dropped. An opened family section
+        // leaves its reference to the local one, which is the same object
+        // or holds its own (D532).
+        if core.family_id().is_some_and(|id| local_family_id(b, n) == Some(id)) {
+            core.shared().take();
+        }
         return r.unwrap_or_else(NtReply::Status);
+    }
+    // A new named section in a family member enters the catalog (D532).
+    if let Some(n) = &p.name
+        && p.status == NtStatus::SUCCESS
+        && let Some(fam) = b.engine.family().cloned()
+    {
+        let units: Vec<u16> = n.encode_utf16().collect();
+        if let Err(s) = core.enter_family(&fam, &units) {
+            // Another member made the name since phase 1: ours is dropped.
+            return NtReply::Status(s);
+        }
     }
     let object = Arc::new(SectionObject { core, name: p.name.clone() });
     let handle = match b.handles.insert_entry(new_entry(Object::Section(object.clone()), p.granted, p.attributes)) {
@@ -476,25 +688,65 @@ pub(crate) fn finish(b: &mut NtLayer, prepared: Prepared) -> NtReply {
         let _ = b.handles.remove(handle);
         return NtReply::Status(s);
     }
-    NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out: p.handle_out, extra: Vec::new() }
+    NtReply::Handle { status: p.status, handle, handle_out: p.handle_out, extra: Vec::new() }
+}
+
+/// The family object of the local section named `name`, if it has one.
+fn local_family_id(b: &NtLayer, name: &str) -> Option<ObjId> {
+    match b.names.find(name, false)? {
+        Named::Section(s) => s.core.family_id(),
+        _ => None,
+    }
 }
 
 /// `NtOpenSection`.
+/// `NtOpenSection`: a section of this process's namespace, or another
+/// family member's, whose file is opened in phase 2 (D532).
 pub(crate) fn open(
     b: &mut NtLayer,
     handle_out: GuestPtr<Handle>,
     access: u32,
     object: &ObjectAttributes,
-) -> Result<NtReply, NtStatus> {
+) -> Result<Handled, NtStatus> {
     let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
-    let found =
-        b.names.find(&name, object.attributes & OBJ_CASE_INSENSITIVE != 0).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
-    let Named::Section(sec) = found else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+    let ci = object.attributes & OBJ_CASE_INSENSITIVE != 0;
     let granted = s::MAPPING.map(access) & s::VALID_ACCESS;
+    match b.names.find(&name, ci) {
+        Some(Named::Section(sec)) => {
+            if granted == 0 || granted & acc::SYNCHRONIZE != 0 {
+                return Err(NtStatus::ACCESS_DENIED);
+            }
+            return open_existing(b, sec, granted, object.attributes, NtStatus::SUCCESS, handle_out)
+                .map(Handled::Reply);
+        }
+        Some(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        None => {}
+    }
+    let (fam, id, info) = family_section(b, &name, ci)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
     if granted == 0 || granted & acc::SYNCHRONIZE != 0 {
+        fam.release(id);
         return Err(NtStatus::ACCESS_DENIED);
     }
-    open_existing(b, sec, granted, object.attributes, NtStatus::SUCCESS, handle_out)
+    let Some(dir) = sections_dir(b) else {
+        fam.release(id);
+        return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
+    };
+    Ok(Handled::Block(crate::Blocking::Section(SectionOp {
+        file: None,
+        max_size: None,
+        protection: info.protection,
+        registry: b.sections.clone(),
+        dir: Some(dir),
+        open: Some((fam, id, info)),
+        image: None,
+        pending: Pending {
+            name: Some(name),
+            granted,
+            attributes: object.attributes,
+            handle_out,
+            status: NtStatus::SUCCESS,
+        },
+    })))
 }
 
 /// What a view of a section may be: the runtime maps it (D170).

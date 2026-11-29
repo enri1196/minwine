@@ -146,7 +146,8 @@ fn family_find(b: &mut NtLayer, name: &str, ci: bool) -> Result<Option<Named>, N
 }
 
 /// Enter this process's live named events, mutexes and semaphores in its
-/// new family's catalog (D273), promoting each.
+/// new family's catalog (D273), promoting each, and its named pagefile
+/// sections (D532).
 pub(crate) fn promote_names(b: &mut NtLayer, fam: &crate::family::Family) -> Result<(), NtStatus> {
     let named: Vec<(String, Arc<SyncHandle>)> = b
         .names
@@ -162,6 +163,22 @@ pub(crate) fn promote_names(b: &mut NtLayer, fam: &crate::family::Family) -> Res
         let units: Vec<u16> = name.encode_utf16().collect();
         let g = fam.lock();
         fam.insert_name(&g, &units, fid)?;
+    }
+    // Named pagefile sections with a file in `run/sections/` too (D532);
+    // one backed by a memfd (no prefix directory) stays in this process.
+    let sections: Vec<(String, Arc<crate::sections::SectionObject>)> = b
+        .names
+        .map
+        .iter()
+        .filter_map(|(k, w)| match w.upgrade() {
+            Some(Named::Section(s)) => Some((k.clone(), s)),
+            _ => None,
+        })
+        .collect();
+    let fam = b.engine.family().cloned().ok_or(NtStatus::INTERNAL_ERROR)?;
+    for (name, s) in sections {
+        let units: Vec<u16> = name.encode_utf16().collect();
+        s.core.enter_family(&fam, &units)?;
     }
     Ok(())
 }
@@ -520,7 +537,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
     }
     // D173: check SYNCHRONIZE first; a section still is not waitable, nor
     // a key (which never holds SYNCHRONIZE, D305).
-    if matches!(e.object, Object::Section(_) | Object::Key(_)) {
+    if matches!(e.object, Object::Section(_) | Object::Key(_) | Object::Token) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     Ok(match &e.object {
@@ -534,7 +551,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => b.always_signaled.clone(),
         // Signalled while a packet is queued; a wait takes none (D267).
         Object::IoCompletion(p) => p.obj.clone(),
-        Object::Section(_) | Object::Key(_) => unreachable!("refused above"),
+        Object::Section(_) | Object::Key(_) | Object::Token => unreachable!("refused above"),
     })
 }
 
@@ -668,7 +685,7 @@ fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
         Object::File(f) => f.signal.as_ref().unwrap_or(&b.always_signaled),
         Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => &b.always_signaled,
         Object::IoCompletion(p) => &p.obj,
-        Object::Section(_) | Object::Key(_) => return None,
+        Object::Section(_) | Object::Key(_) | Object::Token => return None,
     })
 }
 

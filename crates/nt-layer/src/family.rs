@@ -32,10 +32,20 @@ use sys::shm::SharedMap;
 
 use crate::sync::{MutexState, SyncError};
 
-/// `MWFAMLY1`.
-const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY2");
-/// The arena layout version (D272; 2 since D276/D277).
-pub const VERSION: u32 = 2;
+/// `MWFAMLY4`: the arena with the window table (D538) and the members'
+/// image paths (D543).
+const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY4");
+/// The arena layout version (D272; 2 since D276/D277, 3 since D538, 4 since
+/// D543).
+pub const VERSION: u32 = 4;
+/// Windows in the prefix at once (D538): the window table's entries.
+pub const WINDOW_CAP: usize = 16384;
+/// The window slot never allocated: slot 15 with generation 1 is
+/// `0x0001_0010`, the desktop window's HWND (Windows' value, D538).
+pub const DESKTOP_SLOT: usize = 15;
+/// The highest window generation: HWNDs never have bit 31 set, so a
+/// sign-extended copy is the same window (D538).
+pub const WINDOW_GEN_MAX: u32 = 0x7FFF;
 
 /// Live members at once (D276).
 pub const MEMBER_CAP: usize = 1024;
@@ -60,6 +70,15 @@ const H_MEMBERS: usize = 12;
 const H_OBJECTS: usize = 16;
 const H_WAITERS: usize = 20;
 const H_NAMES: usize = 24;
+/// The window table's capacity (D538).
+const H_WINDOWS: usize = 28;
+/// The window text table's capacity (D538), after the timer generation.
+const H_TEXTS: usize = 136;
+/// The posted-record ring's capacity (D539) and its next sequence number.
+const H_POSTS: usize = 140;
+const H_POST_SEQ: usize = 144;
+/// The image path array's units per member (D543).
+const H_IMAGES: usize = 152;
 const H_NEXT_ID: usize = 32;
 const H_LAST_SWEEP: usize = 40;
 const H_SWEEPS: usize = 48;
@@ -70,6 +89,12 @@ const H_FREE_PACKET: usize = 112;
 const H_SEQ: usize = 116;
 /// The next family timer generation, above every local one (D277).
 const H_TIMER_GEN: usize = 120;
+/// The host pid and thread id of the lock's holder, 0 when free (D537): for
+/// the diagnostic of a waiter that waits too long.
+const H_HOLDER_PID: usize = 128;
+const H_HOLDER_TID: usize = 132;
+/// How long a lock waits before it reports its holder (D537).
+const LOCK_REPORT_AFTER: Duration = Duration::from_secs(5);
 const FIRST_TIMER_GEN: u64 = 1 << 40;
 
 // Members.
@@ -80,6 +105,10 @@ const M_GEN: usize = 4;
 const M_PID: usize = 8;
 const M_HOST_PID: usize = 12;
 const M_PARENT: usize = 16;
+/// The member's exit code, written by the member itself as it ends (D534).
+const M_EXIT_CODE: usize = 20;
+/// 1 once `M_EXIT_CODE` holds the code (D534); 0 in a slot version-1 code wrote.
+const M_EXIT_SET: usize = 24;
 
 // Objects.
 const OBJECTS: usize = MEMBERS + MEMBER_CAP * MEMBER_SIZE;
@@ -155,10 +184,160 @@ const N_LEN: usize = 16;
 const N_UNITS: usize = 32;
 
 /// The arena's size in bytes.
-pub const SIZE: usize = (NAMES + NAME_CAP * NAME_SIZE).next_multiple_of(4096);
+// The window table (D538): one entry per window of the prefix.
+const WINDOWS: usize = NAMES + NAME_CAP * NAME_SIZE;
+const WINDOW_SIZE: usize = 32;
+const WN_STATE: usize = 0;
+const WN_GEN: usize = 4;
+const WN_MEMBER: usize = 8;
+const WN_PID: usize = 12;
+const WN_TID: usize = 16;
+const WN_PARENT: usize = 20;
+const WN_STYLE: usize = 24;
+/// The entry's text slot + 1, for a top-level window (0: none).
+const WN_TEXT: usize = 28;
+/// `WN_STYLE` bits.
+const WS_PUB_VISIBLE: u32 = 1;
+const WS_PUB_TOP: u32 = 2;
+/// A message-only window (D543): published with its text, like a top-level
+/// window, but not one.
+const WS_PUB_MESSAGE: u32 = 4;
+
+// The text table (D538): the class name and title of top-level windows, as
+// other processes see them.
+pub const TEXT_CAP: usize = 4096;
+/// The most UTF-16 units of a class name or title other processes see.
+pub const TEXT_UNITS: usize = 256;
+const TEXTS: usize = WINDOWS + WINDOW_CAP * WINDOW_SIZE;
+const TEXT_SIZE: usize = 32 + 4 * TEXT_UNITS;
+const TX_STATE: usize = 0;
+const TX_CLASS_LEN: usize = 4;
+const TX_TITLE_LEN: usize = 8;
+const TX_CLASS: usize = 32;
+const TX_TITLE: usize = 32 + 2 * TEXT_UNITS;
+
+// The inboxes (D539): one per member, its family event.
+const INBOXES: usize = TEXTS + TEXT_CAP * TEXT_SIZE;
+const INBOX_SIZE: usize = 16;
+const IB_STATE: usize = 0;
+const IB_SLOT: usize = 4;
+const IB_GEN: usize = 8;
+// Messages posted to another member's windows (D539).
+pub const POST_CAP: usize = 8192;
+const POSTS: usize = INBOXES + MEMBER_CAP * INBOX_SIZE;
+const POST_SIZE: usize = 80;
+const PR_STATE: usize = 0;
+/// The member whose inbox the record is in.
+const PR_MEMBER: usize = 4;
+const PR_TID: usize = 8;
+const PR_HWND: usize = 12;
+const PR_MSG: usize = 16;
+const PR_KIND: usize = 20;
+const PR_SEQ: usize = 24;
+const PR_WPARAM: usize = 32;
+const PR_LPARAM: usize = 40;
+/// A send's reply key, the sender's own id for it (D540).
+const PR_KEY: usize = 48;
+/// The sending member and thread (D540).
+const PR_FROM: usize = 56;
+const PR_FROM_TID: usize = 60;
+/// A data slot + 1 and the data's length (WM_COPYDATA, D540).
+const PR_DATA: usize = 64;
+const PR_DATA_LEN: usize = 68;
+/// A reply's result (D540).
+const PR_RESULT: usize = 72;
+/// Record kinds (D539, D540).
+const K_POST: u32 = 0;
+const K_SEND: u32 = 1;
+const K_NOTIFY: u32 = 2;
+const K_REPLY: u32 = 3;
+/// A reply whose receiver died before answering (D540).
+const K_REPLY_DEAD: u32 = 4;
+/// A send record its receiver took and has not answered yet.
+const TAKEN: u32 = 3;
+/// A taken send record whose sender stopped waiting (a timeout): the
+/// receiver withdraws it if its procedure has not started (D540).
+const WITHDRAWN: u32 = 4;
+// The data pool (D540): WM_COPYDATA data between members, one slot each.
+pub const DATA_SLOTS: usize = 64;
+pub const DATA_SLOT_SIZE: usize = 64 * 1024;
+const DATA_MAP: usize = POSTS + POST_CAP * POST_SIZE;
+const DATA: usize = (DATA_MAP + 4 * DATA_SLOTS).next_multiple_of(4096);
+
+// The members' image paths (D543): one entry per member slot, written by
+// the member itself as it starts, for QueryFullProcessImageNameW from
+// other processes.
+/// Most UTF-16 units of a stored path, its NUL not counted.
+pub const IMAGE_UNITS: usize = 1023;
+const IMAGES: usize = (DATA + DATA_SLOTS * DATA_SLOT_SIZE).next_multiple_of(4096);
+const IMAGE_SIZE: usize = 8 + 2 * (IMAGE_UNITS + 1);
+const IM_LEN: usize = 0;
+/// 1 when the member's path was longer than [`IMAGE_UNITS`] (not stored).
+const IM_LONG: usize = 4;
+const IM_UNITS: usize = 8;
+
+pub const SIZE: usize = (IMAGES + MEMBER_CAP * IMAGE_SIZE).next_multiple_of(4096);
+
+/// What a member's inbox holds (D539, D540).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Incoming {
+    Post(Posted),
+    /// A send from another member; `reply` names the record to answer
+    /// ([`Family::reply`]), `None` for a notify send.
+    Send {
+        message: Posted,
+        data: Option<Vec<u8>>,
+        reply: Option<(u32, u64)>,
+    },
+    /// The sender of the taken send in record `.0` (sequence `.1`) stopped
+    /// waiting: withdraw it if its procedure has not started, else answer
+    /// as usual (D540).
+    Withdrawn(u32, u64),
+    /// The answer to this member's send `key`; `dead` when its receiver
+    /// died first.
+    Reply {
+        key: u64,
+        result: u64,
+        dead: bool,
+    },
+}
+
+/// A message another member posted to one of this member's windows (D539).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Posted {
+    pub tid: u32,
+    pub hwnd: u64,
+    pub message: u32,
+    pub wparam: u64,
+    pub lparam: u64,
+}
+
+/// Another member's window as the window table describes it (D538).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForeignWindow {
+    pub hwnd: u64,
+    pub pid: u32,
+    pub tid: u32,
+    /// The parent HWND, 0 for a top-level window.
+    pub parent: u64,
+    pub visible: bool,
+    pub top_level: bool,
+    /// A message-only window (D543): its parent is 0 and it is not
+    /// top-level.
+    pub message_only: bool,
+    /// For a top-level or message-only window: at most [`TEXT_UNITS`] units
+    /// each.
+    pub class: Vec<u16>,
+    pub title: Vec<u16>,
+}
 
 /// Liveness bytes, far past the end of the file (OFD locks need no data).
 const LIVENESS: u64 = 1 << 40;
+/// The prefix region's init byte (D537): held while a process initialises or
+/// checks it.
+const INIT_BYTE: u64 = LIVENESS - 1;
+/// The first process id of a fresh region (D40, D537).
+const FIRST_ID: u64 = 8;
 
 const FREE: u32 = 0;
 const RESERVED: u32 = 1;
@@ -184,6 +363,9 @@ pub enum ObjKind {
     Event = 3,
     /// A completion port (D277).
     Port = 4,
+    /// A named pagefile section, backed by a file of the prefix's
+    /// `run/sections/` (D532): not a sync object.
+    Section = 5,
 }
 
 impl ObjKind {
@@ -193,6 +375,7 @@ impl ObjKind {
             2 => Some(ObjKind::Mutex),
             3 => Some(ObjKind::Event),
             4 => Some(ObjKind::Port),
+            5 => Some(ObjKind::Section),
             _ => None,
         }
     }
@@ -256,6 +439,35 @@ pub struct Family {
     member: u32,
     /// Children's reservation bytes this member's description holds.
     reserved: Mutex<HashSet<u32>>,
+    /// The prefix's `run/sections/` directory (D532): a section's file is
+    /// unlinked there when its last reference goes.
+    sections_dir: std::sync::OnceLock<OwnedFd>,
+    /// Where a lock that waits too long is reported (D537).
+    reporter: std::sync::OnceLock<Reporter>,
+}
+
+/// A diagnostic sink for the region (D537).
+pub struct Reporter(pub Box<dyn Fn(&str) + Send + Sync>);
+
+impl std::fmt::Debug for Reporter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Reporter")
+    }
+}
+
+/// A family section (D532): its backing file's id (the file name in
+/// `run/sections/`, [`section_file_name`]), its exact size and `PAGE_*`
+/// protection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SectionInfo {
+    pub file_id: u64,
+    pub size: u64,
+    pub protection: u32,
+}
+
+/// The file name of section file `id` in `run/sections/` (D532).
+pub fn section_file_name(id: u64) -> String {
+    format!("{id:016x}")
 }
 
 /// The arena lock, held.
@@ -266,8 +478,58 @@ pub struct Guard<'a> {
 
 impl Drop for Guard<'_> {
     fn drop(&mut self) {
+        self.f.map.u32_at(H_HOLDER_TID).store(0, Ordering::Relaxed);
+        self.f.map.u32_at(H_HOLDER_PID).store(0, Ordering::Release);
         self.f.map.mutex_unlock(H_LOCK);
     }
+}
+
+/// Every header and pool field of a new arena but the magic, which the
+/// caller writes last.
+fn init_layout(map: &SharedMap, next_id: u64) -> io::Result<()> {
+    map.u32_at(H_VERSION).store(VERSION, Ordering::Relaxed);
+    map.u32_at(H_MEMBERS).store(MEMBER_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_OBJECTS).store(OBJECT_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_WAITERS).store(WAITER_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_NAMES).store(NAME_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_WINDOWS).store(WINDOW_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_TEXTS).store(TEXT_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_POSTS).store(POST_CAP as u32, Ordering::Relaxed);
+    map.u32_at(H_IMAGES).store(IMAGE_UNITS as u32, Ordering::Relaxed);
+    map.u64_at(H_NEXT_ID).store(next_id, Ordering::Relaxed);
+    map.mutex_init(H_LOCK)?;
+    map.u64_at(H_TIMER_GEN).store(FIRST_TIMER_GEN, Ordering::Relaxed);
+    // The packet pool's free list: 1 -> 2 -> ... -> PACKET_CAP -> none.
+    for i in 0..PACKET_CAP {
+        let next = if i + 1 < PACKET_CAP { i as u32 + 2 } else { 0 };
+        map.u32_at(PACKETS + i * PACKET_SIZE + P_NEXT).store(next, Ordering::Relaxed);
+    }
+    map.u32_at(H_FREE_PACKET).store(1, Ordering::Relaxed);
+    Ok(())
+}
+
+/// Is `map` an arena of this layout (magic, version and capacities)?
+fn header_ok(map: &SharedMap) -> bool {
+    let header = [
+        (H_VERSION, VERSION),
+        (H_MEMBERS, MEMBER_CAP as u32),
+        (H_OBJECTS, OBJECT_CAP as u32),
+        (H_WAITERS, WAITER_CAP as u32),
+        (H_NAMES, NAME_CAP as u32),
+        (H_WINDOWS, WINDOW_CAP as u32),
+        (H_TEXTS, TEXT_CAP as u32),
+        (H_POSTS, POST_CAP as u32),
+        (H_IMAGES, IMAGE_UNITS as u32),
+    ];
+    map.u64_at(H_MAGIC).load(Ordering::Acquire) == MAGIC
+        && header.iter().all(|&(off, v)| map.u32_at(off).load(Ordering::Relaxed) == v)
+}
+
+/// Does any process hold a member's liveness byte of the region `file`
+/// (D272)? An error answers yes: a region is never cleared on doubt.
+fn anyone_alive(file: &std::fs::File) -> Result<bool, NtStatus> {
+    let mine = sys::shm::reopen(file.as_fd()).map_err(|_| NtStatus::DEVICE_NOT_READY)?;
+    Ok((0..2 * MEMBER_CAP as u64).any(|b| sys::shm::ofd_locked_elsewhere(mine.as_fd(), LIVENESS + b).unwrap_or(true)))
 }
 
 fn io_status(e: io::Error) -> NtStatus {
@@ -288,28 +550,32 @@ fn name_hash(units: &[u16]) -> u32 {
     h
 }
 
+/// A member of the family, as `NtOpenProcess` found it (D534).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemberRef {
+    pub index: u32,
+    pub generation: u32,
+    pub host_pid: i32,
+    pub parent_pid: u32,
+}
+
 impl Family {
     /// A new arena with this process as member 0. `pid` is its Windows
     /// process id; `next_id` the next id its own allocator would give.
     pub fn create(pid: u32, next_id: u64) -> Result<Family, NtStatus> {
         let (fd, map) = SharedMap::create("minwine-family", SIZE).map_err(io_status)?;
-        map.u64_at(H_MAGIC).store(MAGIC, Ordering::Relaxed);
-        map.u32_at(H_VERSION).store(VERSION, Ordering::Relaxed);
-        map.u32_at(H_MEMBERS).store(MEMBER_CAP as u32, Ordering::Relaxed);
-        map.u32_at(H_OBJECTS).store(OBJECT_CAP as u32, Ordering::Relaxed);
-        map.u32_at(H_WAITERS).store(WAITER_CAP as u32, Ordering::Relaxed);
-        map.u32_at(H_NAMES).store(NAME_CAP as u32, Ordering::Relaxed);
-        map.u64_at(H_NEXT_ID).store(next_id, Ordering::Relaxed);
-        map.mutex_init(H_LOCK).map_err(io_status)?;
-        map.u64_at(H_TIMER_GEN).store(FIRST_TIMER_GEN, Ordering::Relaxed);
-        // The packet pool's free list: 1 -> 2 -> ... -> PACKET_CAP -> none.
-        for i in 0..PACKET_CAP {
-            let next = if i + 1 < PACKET_CAP { i as u32 + 2 } else { 0 };
-            map.u32_at(PACKETS + i * PACKET_SIZE + P_NEXT).store(next, Ordering::Relaxed);
-        }
-        map.u32_at(H_FREE_PACKET).store(1, Ordering::Relaxed);
+        init_layout(&map, next_id).map_err(io_status)?;
+        map.u64_at(H_MAGIC).store(MAGIC, Ordering::Release);
         let live = sys::shm::reopen(fd.as_fd()).map_err(io_status)?;
-        let f = Family { fd, map, live, member: 0, reserved: Mutex::new(HashSet::new()) };
+        let f = Family {
+            fd,
+            map,
+            live,
+            member: 0,
+            reserved: Mutex::new(HashSet::new()),
+            sections_dir: Default::default(),
+            reporter: Default::default(),
+        };
         f.take_liveness(0)?;
         let m = f.member_off(0);
         f.map.u32_at(m + M_PID).store(pid, Ordering::Relaxed);
@@ -317,6 +583,95 @@ impl Family {
         f.map.u32_at(m + M_PARENT).store(NO_MEMBER, Ordering::Relaxed);
         f.map.u32_at(m + M_STATE).store(LIVE, Ordering::Release);
         Ok(f)
+    }
+
+    /// Join the prefix object region (D537): the file `objects` in `run`
+    /// (the prefix's `run/`), made or initialised again if nobody uses it.
+    /// This process becomes a root member with no parent; the result holds
+    /// its process and main-thread ids from the region's allocator.
+    /// `sections` is `run/sections/`: emptied when this process initialises
+    /// the region, since then no file there is referenced.
+    /// `STATUS_DEVICE_NOT_READY` for a region of another layout in use, or a
+    /// file that cannot be made.
+    pub fn join_prefix(run: BorrowedFd<'_>, sections: Option<OwnedFd>) -> Result<(Family, u32, u32), NtStatus> {
+        use sys::fs::flags::{O_CLOEXEC, O_CREAT, O_RDWR};
+        let not_ready = |_| NtStatus::DEVICE_NOT_READY;
+        let fd = sys::fs::open_at(run, b"objects", O_RDWR | O_CREAT | O_CLOEXEC, 0o600).map_err(not_ready)?;
+        let file = std::fs::File::from(fd);
+        // One process initialises or checks at a time (the catalog's way,
+        // D294): an OFD lock on the init byte of a private description.
+        let guard = sys::shm::reopen(file.as_fd()).map_err(not_ready)?;
+        let start = std::time::Instant::now();
+        while !sys::shm::ofd_lock(guard.as_fd(), INIT_BYTE, true).map_err(not_ready)? {
+            if start.elapsed() > Duration::from_secs(10) {
+                return Err(NtStatus::DEVICE_NOT_READY);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let len = file.metadata().map_err(not_ready)?.len();
+        let current = (len == SIZE as u64).then(|| SharedMap::map(file.as_fd(), SIZE).ok()).flatten().filter(header_ok);
+        let (map, fresh) = match current {
+            Some(map) => (map, false),
+            None => {
+                // Empty, damaged or another layout: initialised again only if
+                // no member is alive (D532, D537).
+                if len != 0 && anyone_alive(&file)? {
+                    return Err(NtStatus::DEVICE_NOT_READY);
+                }
+                file.set_len(0).and_then(|()| file.set_len(SIZE as u64)).map_err(not_ready)?;
+                let map = SharedMap::map(file.as_fd(), SIZE).map_err(not_ready)?;
+                init_layout(&map, FIRST_ID).map_err(not_ready)?;
+                // The magic last: a reader that sees it sees a whole region.
+                map.u64_at(H_MAGIC).store(MAGIC, Ordering::Release);
+                (map, true)
+            }
+        };
+        let live = sys::shm::reopen(file.as_fd()).map_err(not_ready)?;
+        let mut f = Family {
+            fd: file.into(),
+            map,
+            live,
+            member: NO_MEMBER,
+            reserved: Mutex::new(HashSet::new()),
+            sections_dir: Default::default(),
+            reporter: Default::default(),
+        };
+        if let Some(dir) = sections {
+            if fresh {
+                for name in sys::fs::list_dir(dir.as_fd()).unwrap_or_default() {
+                    let _ = sys::fs::unlink_in(dir.as_fd(), &name, false);
+                }
+            }
+            f.set_sections_dir(dir);
+        }
+        let (i, pid, tid) = {
+            let g = f.lock();
+            f.reap_dead(&g);
+            let i = (0..MEMBER_CAP as u32)
+                .find(|&i| f.get(f.member_off(i) + M_STATE) == FREE)
+                .ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
+            if !sys::shm::ofd_lock(f.live.as_fd(), LIVENESS + 2 * i as u64 + 1, true).map_err(io_status)? {
+                return Err(NtStatus::INSUFFICIENT_RESOURCES);
+            }
+            let next = f.w64(H_NEXT_ID).load(Ordering::Relaxed);
+            if next + 4 > LAST_ID {
+                return Err(NtStatus::INSUFFICIENT_RESOURCES);
+            }
+            f.w64(H_NEXT_ID).store(next + 8, Ordering::Relaxed);
+            let m = f.member_off(i);
+            f.put(m + M_PID, next as u32);
+            f.put(m + M_HOST_PID, sys::shm::host_pid());
+            f.put(m + M_PARENT, NO_MEMBER);
+            f.put(m + M_EXIT_CODE, 0);
+            f.put(m + M_EXIT_SET, 0);
+            f.clear_image(i);
+            f.w32(m + M_STATE).store(LIVE, Ordering::Release);
+            drop(g);
+            (i, next as u32, next as u32 + 4)
+        };
+        f.member = i;
+        let _ = sys::shm::ofd_lock(guard.as_fd(), INIT_BYTE, false);
+        Ok((f, pid, tid))
     }
 
     /// Map an arena a parent sent, as the member it reserved (`member`).
@@ -334,6 +689,10 @@ impl Family {
             (H_OBJECTS, OBJECT_CAP as u32),
             (H_WAITERS, WAITER_CAP as u32),
             (H_NAMES, NAME_CAP as u32),
+            (H_WINDOWS, WINDOW_CAP as u32),
+            (H_TEXTS, TEXT_CAP as u32),
+            (H_POSTS, POST_CAP as u32),
+            (H_IMAGES, IMAGE_UNITS as u32),
         ];
         if map.u64_at(H_MAGIC).load(Ordering::Acquire) != MAGIC
             || header.iter().any(|&(off, v)| map.u32_at(off).load(Ordering::Relaxed) != v)
@@ -341,7 +700,15 @@ impl Family {
             return Err(bad);
         }
         let live = sys::shm::reopen(fd.as_fd()).map_err(io_status)?;
-        let f = Family { fd, map, live, member, reserved: Mutex::new(HashSet::new()) };
+        let f = Family {
+            fd,
+            map,
+            live,
+            member,
+            reserved: Mutex::new(HashSet::new()),
+            sections_dir: Default::default(),
+            reporter: Default::default(),
+        };
         f.take_liveness(member)?;
         let g = f.lock();
         let m = f.member_off(member);
@@ -408,7 +775,26 @@ impl Family {
     /// Take the arena lock. If its last owner died holding it, the lock is
     /// made consistent and every dead member is reaped before this returns.
     pub fn lock(&self) -> Guard<'_> {
-        let died = self.map.mutex_lock(H_LOCK).expect("the family lock is initialised");
+        let mut reported = false;
+        let died = loop {
+            match self.map.mutex_lock_for(H_LOCK, LOCK_REPORT_AFTER).expect("the family lock is initialised") {
+                Some(died) => break died,
+                // Held too long: say by whom, once, and keep waiting (D537).
+                None if !reported => {
+                    reported = true;
+                    let pid = self.map.u32_at(H_HOLDER_PID).load(Ordering::Acquire);
+                    let tid = self.map.u32_at(H_HOLDER_TID).load(Ordering::Relaxed);
+                    self.report(&format!(
+                        "the prefix object region's lock has been held for {} s by host process {pid} thread {tid}; \
+                         waiting (a stopped or debugged minwine process holds it)",
+                        LOCK_REPORT_AFTER.as_secs()
+                    ));
+                }
+                None => {}
+            }
+        };
+        self.map.u32_at(H_HOLDER_TID).store(sys::thread::gettid(), Ordering::Relaxed);
+        self.map.u32_at(H_HOLDER_PID).store(sys::shm::host_pid(), Ordering::Release);
         let g = Guard { f: self };
         if died {
             self.map.mutex_consistent(H_LOCK).expect("the family lock is held");
@@ -438,6 +824,9 @@ impl Family {
         self.put(m + M_PID, pid);
         self.put(m + M_HOST_PID, 0);
         self.put(m + M_PARENT, self.member);
+        self.put(m + M_EXIT_CODE, 0);
+        self.put(m + M_EXIT_SET, 0);
+        self.clear_image(i);
         self.w32(m + M_STATE).store(RESERVED, Ordering::Release);
         drop(g);
         Ok(i)
@@ -478,11 +867,611 @@ impl Family {
         }
     }
 
+    fn image_off(&self, i: u32) -> usize {
+        IMAGES + i as usize * IMAGE_SIZE
+    }
+
+    fn clear_image(&self, i: u32) {
+        let o = self.image_off(i);
+        self.put(o + IM_LEN, 0);
+        self.put(o + IM_LONG, 0);
+    }
+
+    /// Record this member's image path (D543), as the guest sees it, for
+    /// other members' `QueryFullProcessImageNameW`. A path longer than
+    /// [`IMAGE_UNITS`] is not stored, only marked as too long.
+    pub fn set_image_path(&self, units: &[u16]) {
+        if self.member as usize >= MEMBER_CAP {
+            return;
+        }
+        let _g = self.lock();
+        let o = self.image_off(self.member);
+        if units.len() > IMAGE_UNITS {
+            self.put(o + IM_LEN, 0);
+            self.put(o + IM_LONG, 1);
+            return;
+        }
+        for (k, pair) in units.chunks(2).enumerate() {
+            let w = u32::from(pair[0]) | u32::from(*pair.get(1).unwrap_or(&0)) << 16;
+            self.put(o + IM_UNITS + 4 * k, w);
+        }
+        self.put(o + IM_LONG, 0);
+        self.put(o + IM_LEN, units.len() as u32);
+    }
+
+    /// The image path the member with Windows process id `pid` recorded
+    /// (D543): `Ok(None)` when it recorded none yet, `Err(NAME_TOO_LONG)`
+    /// for one too long to store, and `Err(INVALID_PARAMETER)` for no such
+    /// member.
+    pub fn image_path_of_pid(&self, pid: u32) -> Result<Option<Vec<u16>>, NtStatus> {
+        let _g = self.lock();
+        let i = (0..MEMBER_CAP as u32)
+            .find(|&i| self.get(self.member_off(i) + M_STATE) != FREE && self.get(self.member_off(i) + M_PID) == pid)
+            .ok_or(NtStatus::INVALID_PARAMETER)?;
+        let o = self.image_off(i);
+        if self.get(o + IM_LONG) != 0 {
+            return Err(NtStatus::NAME_TOO_LONG);
+        }
+        let n = (self.get(o + IM_LEN) as usize).min(IMAGE_UNITS);
+        if n == 0 {
+            return Ok(None);
+        }
+        Ok(Some(
+            (0..n)
+                .map(|k| {
+                    let w = self.get(o + IM_UNITS + 4 * (k / 2));
+                    if k % 2 == 0 { w as u16 } else { (w >> 16) as u16 }
+                })
+                .collect(),
+        ))
+    }
+
     /// The member with Windows process id `pid`, if one is in the table.
     pub fn member_of_pid(&self, pid: u32) -> Option<u32> {
         let _g = self.lock();
         (0..MEMBER_CAP as u32)
             .find(|&i| self.get(self.member_off(i) + M_STATE) != FREE && self.get(self.member_off(i) + M_PID) == pid)
+    }
+
+    /// A live member other than this one, by Windows process id, for
+    /// `NtOpenProcess` (D534): its index, slot generation, host pid and
+    /// parent's Windows process id (0 for the root).
+    pub fn live_member_of_pid(&self, pid: u32) -> Option<MemberRef> {
+        let _g = self.lock();
+        let i = (0..MEMBER_CAP as u32).find(|&i| {
+            let m = self.member_off(i);
+            i != self.member && self.get(m + M_STATE) == LIVE && self.get(m + M_PID) == pid
+        })?;
+        let m = self.member_off(i);
+        let parent = self.get(m + M_PARENT);
+        let parent_pid = if (parent as usize) < MEMBER_CAP { self.get(self.member_off(parent) + M_PID) } else { 0 };
+        Some(MemberRef {
+            index: i,
+            generation: self.get(m + M_GEN),
+            host_pid: self.get(m + M_HOST_PID) as i32,
+            parent_pid,
+        })
+    }
+
+    /// Is the member `r` names still in its slot and alive (holding its
+    /// liveness lock)? Checked after the opener made its pidfd (D534).
+    pub fn member_still_live(&self, r: &MemberRef) -> bool {
+        let _g = self.lock();
+        let m = self.member_off(r.index);
+        self.get(m + M_STATE) == LIVE && self.get(m + M_GEN) == r.generation && self.alive(r.index)
+    }
+
+    /// This member is ending with `code` (D534): other members holding a
+    /// handle to it read the code once its pidfd fires.
+    pub fn record_exit_code(&self, code: u32) {
+        let _g = self.lock();
+        let m = self.member_off(self.member);
+        self.put(m + M_EXIT_CODE, code);
+        self.w32(m + M_EXIT_SET).store(1, Ordering::Release);
+    }
+
+    /// The exit code the member `r` names wrote, if its slot still has the
+    /// same generation and it wrote one (D534).
+    pub fn member_exit_code(&self, r: &MemberRef) -> Option<u32> {
+        let _g = self.lock();
+        let m = self.member_off(r.index);
+        (self.get(m + M_GEN) == r.generation && self.get(m + M_EXIT_SET) == 1).then(|| self.get(m + M_EXIT_CODE))
+    }
+
+    // ----- windows (D538) -----
+
+    /// A window table entry for a new window of thread `tid` of this
+    /// member: its slot and generation, from which the HWND is made. A slot
+    /// whose generation reached [`WINDOW_GEN_MAX`] is retired.
+    /// `STATUS_INSUFFICIENT_RESOURCES` with a full table.
+    pub fn alloc_window(&self, tid: u32) -> Result<(u32, u32), NtStatus> {
+        let _g = self.lock();
+        let slot = (0..WINDOW_CAP)
+            .find(|&w| {
+                let o = WINDOWS + w * WINDOW_SIZE;
+                w != DESKTOP_SLOT && self.get(o + WN_STATE) == FREE && self.get(o + WN_GEN) < WINDOW_GEN_MAX
+            })
+            .ok_or(NtStatus::INSUFFICIENT_RESOURCES)?;
+        let o = WINDOWS + slot * WINDOW_SIZE;
+        let generation = self.get(o + WN_GEN).max(1);
+        let pid = self.get(self.member_off(self.member) + M_PID);
+        self.put(o + WN_GEN, generation);
+        self.put(o + WN_MEMBER, self.member);
+        self.put(o + WN_PID, pid);
+        self.put(o + WN_TID, tid);
+        self.put(o + WN_PARENT, 0);
+        self.put(o + WN_STYLE, 0);
+        self.put(o + WN_TEXT, 0);
+        self.w32(o + WN_STATE).store(LIVE, Ordering::Release);
+        Ok((slot as u32, generation))
+    }
+
+    /// This member's window at `slot` with `generation` is destroyed.
+    pub fn free_window(&self, slot: u32, generation: u32) {
+        if slot as usize >= WINDOW_CAP {
+            return;
+        }
+        let _g = self.lock();
+        let o = WINDOWS + slot as usize * WINDOW_SIZE;
+        if self.get(o + WN_STATE) == LIVE
+            && self.get(o + WN_GEN) == generation
+            && self.get(o + WN_MEMBER) == self.member
+        {
+            self.free_window_at(o);
+        }
+    }
+
+    fn free_window_at(&self, o: usize) {
+        self.free_text(o);
+        self.put(o + WN_GEN, self.get(o + WN_GEN).saturating_add(1).min(WINDOW_GEN_MAX));
+        self.w32(o + WN_STATE).store(FREE, Ordering::Release);
+    }
+
+    fn free_text(&self, o: usize) {
+        let t = self.get(o + WN_TEXT);
+        if t != 0 && t as usize <= TEXT_CAP {
+            self.put(TEXTS + (t as usize - 1) * TEXT_SIZE + TX_STATE, FREE);
+        }
+        self.put(o + WN_TEXT, 0);
+    }
+
+    /// Publish this member's window `slot`/`generation` for other processes
+    /// (D538): its parent, visibility and, for a top-level window, its class
+    /// name and title (cut at [`TEXT_UNITS`]). Without a free text entry a
+    /// top-level window is published without text.
+    pub fn publish_window(&self, slot: u32, generation: u32, parent: u64, visible: bool, class: &[u16], title: &[u16]) {
+        self.publish_window_as(slot, generation, parent, visible, false, class, title)
+    }
+
+    /// [`Family::publish_window`] for a window that may be message-only
+    /// (D543): one is published with its class name and title, as a
+    /// top-level window is, and marked so that it is not listed as one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn publish_window_as(
+        &self,
+        slot: u32,
+        generation: u32,
+        parent: u64,
+        visible: bool,
+        message_only: bool,
+        class: &[u16],
+        title: &[u16],
+    ) {
+        if slot as usize >= WINDOW_CAP {
+            return;
+        }
+        let _g = self.lock();
+        let o = WINDOWS + slot as usize * WINDOW_SIZE;
+        if self.get(o + WN_STATE) != LIVE
+            || self.get(o + WN_GEN) != generation
+            || self.get(o + WN_MEMBER) != self.member
+        {
+            return;
+        }
+        let top = parent == 0 && !message_only;
+        let style = if visible { WS_PUB_VISIBLE } else { 0 }
+            | if top { WS_PUB_TOP } else { 0 }
+            | if message_only { WS_PUB_MESSAGE } else { 0 };
+        self.put(o + WN_PARENT, parent as u32);
+        self.put(o + WN_STYLE, style);
+        if parent != 0 {
+            self.free_text(o);
+            return;
+        }
+        let mut t = self.get(o + WN_TEXT);
+        if t == 0 || t as usize > TEXT_CAP {
+            let Some(free) = (0..TEXT_CAP).find(|&i| self.get(TEXTS + i * TEXT_SIZE + TX_STATE) == FREE) else {
+                self.put(o + WN_TEXT, 0);
+                return;
+            };
+            self.put(TEXTS + free * TEXT_SIZE + TX_STATE, LIVE);
+            t = free as u32 + 1;
+            self.put(o + WN_TEXT, t);
+        }
+        let x = TEXTS + (t as usize - 1) * TEXT_SIZE;
+        let write = |at: usize, len_at: usize, units: &[u16]| {
+            let n = units.len().min(TEXT_UNITS);
+            for (k, pair) in units[..n].chunks(2).enumerate() {
+                let w = u32::from(pair[0]) | u32::from(*pair.get(1).unwrap_or(&0)) << 16;
+                self.put(x + at + 4 * k, w);
+            }
+            self.put(x + len_at, n as u32);
+        };
+        write(TX_CLASS, TX_CLASS_LEN, class);
+        write(TX_TITLE, TX_TITLE_LEN, title);
+    }
+
+    fn read_units(&self, x: usize, at: usize, len_at: usize) -> Vec<u16> {
+        let n = (self.get(x + len_at) as usize).min(TEXT_UNITS);
+        (0..n)
+            .map(|i| {
+                let w = self.get(x + at + 4 * (i / 2));
+                if i % 2 == 0 { w as u16 } else { (w >> 16) as u16 }
+            })
+            .collect()
+    }
+
+    fn foreign_at(&self, slot: usize) -> Option<ForeignWindow> {
+        let o = WINDOWS + slot * WINDOW_SIZE;
+        if self.get(o + WN_STATE) != LIVE {
+            return None;
+        }
+        let style = self.get(o + WN_STYLE);
+        let t = self.get(o + WN_TEXT);
+        let (class, title) = if t != 0 && t as usize <= TEXT_CAP {
+            let x = TEXTS + (t as usize - 1) * TEXT_SIZE;
+            (self.read_units(x, TX_CLASS, TX_CLASS_LEN), self.read_units(x, TX_TITLE, TX_TITLE_LEN))
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        Some(ForeignWindow {
+            hwnd: (u64::from(self.get(o + WN_GEN) & WINDOW_GEN_MAX) << 16) | (slot as u64 + 1),
+            pid: self.get(o + WN_PID),
+            tid: self.get(o + WN_TID),
+            parent: u64::from(self.get(o + WN_PARENT)),
+            visible: style & WS_PUB_VISIBLE != 0,
+            top_level: style & WS_PUB_TOP != 0,
+            message_only: style & WS_PUB_MESSAGE != 0,
+            class,
+            title,
+        })
+    }
+
+    /// Another member's live window `slot`/`generation`, if there is one
+    /// (D538). This member's own windows are `None`: its local state
+    /// answers for them.
+    pub fn foreign_window(&self, slot: u32, generation: u32) -> Option<ForeignWindow> {
+        if slot as usize >= WINDOW_CAP {
+            return None;
+        }
+        let _g = self.lock();
+        let o = WINDOWS + slot as usize * WINDOW_SIZE;
+        if self.get(o + WN_GEN) != generation || self.get(o + WN_MEMBER) == self.member {
+            return None;
+        }
+        self.foreign_at(slot as usize)
+    }
+
+    /// Every other member's published top-level window, in table order
+    /// (D538): what `FindWindow` and `EnumWindows` add to this process's.
+    pub fn foreign_top_level(&self) -> Vec<ForeignWindow> {
+        let _g = self.lock();
+        (0..WINDOW_CAP)
+            .filter(|&w| self.get(WINDOWS + w * WINDOW_SIZE + WN_MEMBER) != self.member)
+            .filter_map(|w| self.foreign_at(w))
+            .filter(|f| f.top_level)
+            .collect()
+    }
+
+    /// Every other member's message-only window, in table order (D543):
+    /// what `FindWindow` and `FindWindowEx(HWND_MESSAGE, …)` add to this
+    /// process's.
+    pub fn foreign_message_only(&self) -> Vec<ForeignWindow> {
+        let _g = self.lock();
+        (0..WINDOW_CAP)
+            .filter(|&w| self.get(WINDOWS + w * WINDOW_SIZE + WN_MEMBER) != self.member)
+            .filter_map(|w| self.foreign_at(w))
+            .filter(|f| f.message_only)
+            .collect()
+    }
+
+    /// The live window at `slot` with `generation`: its owner's Windows
+    /// process id and thread id (D538).
+    pub fn window_owner(&self, slot: u32, generation: u32) -> Option<(u32, u32)> {
+        if slot as usize >= WINDOW_CAP {
+            return None;
+        }
+        let _g = self.lock();
+        let o = WINDOWS + slot as usize * WINDOW_SIZE;
+        (self.get(o + WN_STATE) == LIVE && self.get(o + WN_GEN) == generation)
+            .then(|| (self.get(o + WN_PID), self.get(o + WN_TID)))
+    }
+
+    // ----- posted messages (D539) -----
+
+    /// This member's inbox event, made at the first call: set while
+    /// messages posted to its windows wait, reset when they are taken.
+    pub fn ensure_inbox(&self) -> Result<ObjId, NtStatus> {
+        let g = self.lock();
+        let o = INBOXES + self.member as usize * INBOX_SIZE;
+        if self.get(o + IB_STATE) == LIVE {
+            let id = ObjId { slot: self.get(o + IB_SLOT), generation: self.get(o + IB_GEN) };
+            if self.valid(id).is_some() {
+                return Ok(id);
+            }
+        }
+        let id = self.create_object(&g, ObjState::Event { manual: true, signaled: false })?;
+        self.put(o + IB_SLOT, id.slot);
+        self.put(o + IB_GEN, id.generation);
+        self.w32(o + IB_STATE).store(LIVE, Ordering::Release);
+        Ok(id)
+    }
+
+    /// Post a message to another member's window `slot`/`generation`
+    /// (D539): a record for its owner's inbox, whose event is set.
+    /// `ERROR_INVALID_WINDOW_HANDLE` for no such window or an owner with no
+    /// inbox, `ERROR_NOT_ENOUGH_QUOTA` with a full ring (as a full queue on
+    /// Windows).
+    pub fn post_to_window(
+        &self,
+        slot: u32,
+        generation: u32,
+        message: u32,
+        wparam: u64,
+        lparam: u64,
+    ) -> Result<(), u32> {
+        self.to_window(slot, generation, K_POST, message, wparam, lparam, 0, 0, None)
+    }
+
+    /// Send a message to another member's window (D540): `key` is the
+    /// sender's own id for the reply, which comes back to its inbox as
+    /// [`Incoming::Reply`]; `notify` sends want no reply. `data` (at most
+    /// [`DATA_SLOT_SIZE`]) is copied through the data pool for WM_COPYDATA;
+    /// a full pool is `ERROR_NOT_ENOUGH_QUOTA`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_to_window(
+        &self,
+        slot: u32,
+        generation: u32,
+        message: u32,
+        wparam: u64,
+        lparam: u64,
+        key: u64,
+        from_tid: u32,
+        notify: bool,
+        data: Option<&[u8]>,
+    ) -> Result<(), u32> {
+        let kind = if notify { K_NOTIFY } else { K_SEND };
+        self.to_window(slot, generation, kind, message, wparam, lparam, key, from_tid, data)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn to_window(
+        &self,
+        slot: u32,
+        generation: u32,
+        kind: u32,
+        message: u32,
+        wparam: u64,
+        lparam: u64,
+        key: u64,
+        from_tid: u32,
+        data: Option<&[u8]>,
+    ) -> Result<(), u32> {
+        if slot as usize >= WINDOW_CAP {
+            return Err(1400);
+        }
+        if data.is_some_and(|d| d.len() > DATA_SLOT_SIZE) {
+            return Err(87);
+        }
+        let g = self.lock();
+        let w = WINDOWS + slot as usize * WINDOW_SIZE;
+        if self.get(w + WN_STATE) != LIVE || self.get(w + WN_GEN) != generation {
+            return Err(1400);
+        }
+        let member = self.get(w + WN_MEMBER);
+        if member as usize >= MEMBER_CAP {
+            return Err(1400);
+        }
+        let ib = INBOXES + member as usize * INBOX_SIZE;
+        if self.get(ib + IB_STATE) != LIVE {
+            return Err(1400);
+        }
+        let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
+        let r = (0..POST_CAP).find(|&r| self.get(POSTS + r * POST_SIZE + PR_STATE) == FREE).ok_or(1816u32)?;
+        let o = POSTS + r * POST_SIZE;
+        let (dslot, dlen) = match data {
+            Some(d) => {
+                let ds = (0..DATA_SLOTS).find(|&i| self.get(DATA_MAP + 4 * i) == FREE).ok_or(1816u32)?;
+                self.put(DATA_MAP + 4 * ds, LIVE);
+                for (k, chunk) in d.chunks(4).enumerate() {
+                    let mut b = [0u8; 4];
+                    b[..chunk.len()].copy_from_slice(chunk);
+                    self.put(DATA + ds * DATA_SLOT_SIZE + 4 * k, u32::from_le_bytes(b));
+                }
+                (ds as u32 + 1, d.len() as u32)
+            }
+            None => (0, 0),
+        };
+        let seq = self.w64(H_POST_SEQ).fetch_add(1, Ordering::Relaxed);
+        self.put(o + PR_KIND, kind);
+        self.w64(o + PR_KEY).store(key, Ordering::Relaxed);
+        self.put(o + PR_FROM, self.member);
+        self.put(o + PR_FROM_TID, from_tid);
+        self.put(o + PR_DATA, dslot);
+        self.put(o + PR_DATA_LEN, dlen);
+        self.put(o + PR_MEMBER, member);
+        self.put(o + PR_TID, self.get(w + WN_TID));
+        self.put(o + PR_HWND, (u64::from(generation & WINDOW_GEN_MAX) << 16 | (slot as u64 + 1)) as u32);
+        self.put(o + PR_MSG, message);
+        self.w64(o + PR_SEQ).store(seq, Ordering::Relaxed);
+        self.w64(o + PR_WPARAM).store(wparam, Ordering::Relaxed);
+        self.w64(o + PR_LPARAM).store(lparam, Ordering::Relaxed);
+        self.w32(o + PR_STATE).store(LIVE, Ordering::Release);
+        let _ = self.set_state(&g, event, ObjState::Event { manual: true, signaled: true });
+        Ok(())
+    }
+
+    /// Everything in this member's inbox, in sequence order, taken from
+    /// the ring; the inbox event is reset in the same step, so nothing is
+    /// missed (D539, D540). A send that wants a reply stays in the ring,
+    /// taken, until [`reply`](Self::reply), so that its sender learns of a
+    /// receiver that dies first.
+    pub fn take_inbox(&self) -> Vec<Incoming> {
+        let g = self.lock();
+        let mut out: Vec<(u64, Incoming)> = Vec::new();
+        for r in 0..POST_CAP {
+            let o = POSTS + r * POST_SIZE;
+            let state = self.get(o + PR_STATE);
+            if self.get(o + PR_MEMBER) != self.member {
+                continue;
+            }
+            let seq = self.w64(o + PR_SEQ).load(Ordering::Relaxed);
+            if state == WITHDRAWN {
+                self.put(o + PR_STATE, TAKEN);
+                out.push((seq, Incoming::Withdrawn(r as u32, seq)));
+                continue;
+            }
+            if state != LIVE {
+                continue;
+            }
+            let message = Posted {
+                tid: self.get(o + PR_TID),
+                hwnd: u64::from(self.get(o + PR_HWND)),
+                message: self.get(o + PR_MSG),
+                wparam: self.w64(o + PR_WPARAM).load(Ordering::Relaxed),
+                lparam: self.w64(o + PR_LPARAM).load(Ordering::Relaxed),
+            };
+            let item = match self.get(o + PR_KIND) {
+                kind @ (K_SEND | K_NOTIFY) => {
+                    let data = self.take_data(o);
+                    let sync = kind == K_SEND;
+                    self.put(o + PR_STATE, if sync { TAKEN } else { FREE });
+                    Incoming::Send { message, data, reply: sync.then_some((r as u32, seq)) }
+                }
+                kind @ (K_REPLY | K_REPLY_DEAD) => {
+                    self.put(o + PR_STATE, FREE);
+                    Incoming::Reply {
+                        key: self.w64(o + PR_KEY).load(Ordering::Relaxed),
+                        result: self.w64(o + PR_RESULT).load(Ordering::Relaxed),
+                        dead: kind == K_REPLY_DEAD,
+                    }
+                }
+                _ => {
+                    self.put(o + PR_STATE, FREE);
+                    Incoming::Post(message)
+                }
+            };
+            out.push((seq, item));
+        }
+        let ib = INBOXES + self.member as usize * INBOX_SIZE;
+        if self.get(ib + IB_STATE) == LIVE {
+            let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
+            let _ = self.set_state_quiet(&g, event, ObjState::Event { manual: true, signaled: false });
+        }
+        out.sort_by_key(|(seq, _)| *seq);
+        out.into_iter().map(|(_, i)| i).collect()
+    }
+
+    /// The posted messages of [`take_inbox`](Self::take_inbox) only (tests).
+    pub fn take_posts(&self) -> Vec<Posted> {
+        self.take_inbox().into_iter().filter_map(|i| if let Incoming::Post(p) = i { Some(p) } else { None }).collect()
+    }
+
+    fn take_data(&self, o: usize) -> Option<Vec<u8>> {
+        let ds = self.get(o + PR_DATA);
+        if ds == 0 || ds as usize > DATA_SLOTS {
+            return None;
+        }
+        let base = DATA + (ds as usize - 1) * DATA_SLOT_SIZE;
+        let len = (self.get(o + PR_DATA_LEN) as usize).min(DATA_SLOT_SIZE);
+        let mut data = Vec::with_capacity(len);
+        for k in 0..len.div_ceil(4) {
+            data.extend_from_slice(&self.get(base + 4 * k).to_le_bytes());
+        }
+        data.truncate(len);
+        self.free_data(o);
+        Some(data)
+    }
+
+    /// Answer the send in record `r` (sequence `seq`) with `result` (D540):
+    /// the record becomes a reply in its sender's inbox. Nothing if the
+    /// record was answered or swept meanwhile.
+    pub fn reply(&self, r: u32, seq: u64, result: u64) {
+        if r as usize >= POST_CAP {
+            return;
+        }
+        let g = self.lock();
+        let o = POSTS + r as usize * POST_SIZE;
+        if !matches!(self.get(o + PR_STATE), TAKEN | WITHDRAWN) || self.w64(o + PR_SEQ).load(Ordering::Relaxed) != seq {
+            return;
+        }
+        self.reply_at(&g, o, result, K_REPLY);
+    }
+
+    /// This member's send `key` timed out (D540; native run r3: a send its
+    /// sender gave up on never reaches the procedure if it has not started).
+    /// A record not taken yet is freed; a taken one is marked for its
+    /// receiver, whose inbox event is set. Any reply that still comes finds
+    /// no outgoing envelope and is dropped.
+    pub fn withdraw(&self, key: u64) {
+        let g = self.lock();
+        for r in 0..POST_CAP {
+            let o = POSTS + r * POST_SIZE;
+            let state = self.get(o + PR_STATE);
+            if !matches!(state, LIVE | TAKEN)
+                || self.get(o + PR_KIND) != K_SEND
+                || self.get(o + PR_FROM) != self.member
+                || self.w64(o + PR_KEY).load(Ordering::Relaxed) != key
+            {
+                continue;
+            }
+            if state == LIVE {
+                self.free_data(o);
+                self.put(o + PR_STATE, FREE);
+                return;
+            }
+            self.put(o + PR_STATE, WITHDRAWN);
+            let member = self.get(o + PR_MEMBER);
+            let ib = INBOXES + member as usize * INBOX_SIZE;
+            if (member as usize) < MEMBER_CAP && self.get(ib + IB_STATE) == LIVE {
+                let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
+                let _ = self.set_state(&g, event, ObjState::Event { manual: true, signaled: true });
+            }
+            return;
+        }
+    }
+
+    /// Turn the send record at `o` into a reply of `kind` for its sender,
+    /// or free it if the sender has no inbox any more.
+    fn reply_at(&self, g: &Guard<'_>, o: usize, result: u64, kind: u32) {
+        self.free_data(o);
+        let from = self.get(o + PR_FROM);
+        let ib = INBOXES + from as usize * INBOX_SIZE;
+        if from as usize >= MEMBER_CAP || self.get(ib + IB_STATE) != LIVE {
+            self.put(o + PR_STATE, FREE);
+            return;
+        }
+        self.put(o + PR_KIND, kind);
+        self.put(o + PR_MEMBER, from);
+        self.w64(o + PR_RESULT).store(result, Ordering::Relaxed);
+        self.w32(o + PR_STATE).store(LIVE, Ordering::Release);
+        let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
+        let _ = self.set_state(g, event, ObjState::Event { manual: true, signaled: true });
+    }
+
+    fn free_data(&self, o: usize) {
+        let ds = self.get(o + PR_DATA);
+        if ds != 0 && ds as usize <= DATA_SLOTS {
+            self.put(DATA_MAP + 4 * (ds as usize - 1), FREE);
+        }
+        self.put(o + PR_DATA, 0);
+    }
+
+    /// Windows in the table (for tests).
+    pub fn windows_in_use(&self) -> usize {
+        let _g = self.lock();
+        (0..WINDOW_CAP).filter(|&w| self.get(WINDOWS + w * WINDOW_SIZE + WN_STATE) == LIVE).count()
     }
 
     /// A new process or thread id (D272): never reused within the family.
@@ -583,12 +1572,38 @@ impl Family {
             let a = ASSOCS + e * ASSOC_SIZE;
             if self.get(a + A_STATE) != FREE && self.get(a + A_MEMBER) == i {
                 let n = self.w32(a + A_COUNT).swap(0, Ordering::SeqCst);
-                let port = self.obj_off(self.get(a + A_PORT));
-                let _ = self
-                    .w32(port + O_B)
-                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
+                let slot = self.get(a + A_PORT);
                 self.put(a + A_STATE, FREE);
-                self.release_removers(self.get(a + A_PORT));
+                if (slot as usize) < OBJECT_CAP {
+                    let port = self.obj_off(slot);
+                    let _ = self
+                        .w32(port + O_B)
+                        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
+                    self.release_removers(slot);
+                }
+            }
+        }
+        // Its inbox and the records for it go (D539); a send to it that
+        // waits for an answer is answered as dead, so its sender wakes
+        // (D540).
+        self.put(INBOXES + i as usize * INBOX_SIZE + IB_STATE, FREE);
+        for r in 0..POST_CAP {
+            let o = POSTS + r * POST_SIZE;
+            let state = self.get(o + PR_STATE);
+            if matches!(state, LIVE | TAKEN | WITHDRAWN) && self.get(o + PR_MEMBER) == i {
+                if self.get(o + PR_KIND) == K_SEND {
+                    self.reply_at(g, o, 0, K_REPLY_DEAD);
+                } else {
+                    self.free_data(o);
+                    self.put(o + PR_STATE, FREE);
+                }
+            }
+        }
+        // Its windows go (D538).
+        for w in 0..WINDOW_CAP {
+            let o = WINDOWS + w * WINDOW_SIZE;
+            if self.get(o + WN_STATE) == LIVE && self.get(o + WN_MEMBER) == i {
+                self.free_window_at(o);
             }
         }
         let m = self.member_off(i);
@@ -675,6 +1690,8 @@ impl Family {
             ObjKind::Mutex => ObjState::Mutex { owner: a, count: b, dead: c != 0 },
             ObjKind::Event => ObjState::Event { manual: a != 0, signaled: b != 0 },
             ObjKind::Port => ObjState::Port { concurrency: a, closed: c != 0 },
+            // Sections have no sync state ([`section`](Self::section)).
+            ObjKind::Section => return Err(SyncError::Invalid),
         })
     }
 
@@ -784,15 +1801,68 @@ impl Family {
                     }
                 }
             }
+            if self.get(o + O_KIND) == ObjKind::Section as u32 {
+                // The last reference: its file goes (D532). A member without
+                // the directory leaves it; a running view keeps its pages.
+                let file = section_file_name(self.w64(o + O_X0).load(Ordering::Relaxed));
+                if let Some(dir) = self.sections_dir() {
+                    let _ = sys::fs::unlink_in(dir, file.as_bytes(), false);
+                }
+            }
             self.put(o + O_FLAGS, 0);
             let name = self.get(o + O_NAME);
-            if name != 0 {
+            if name != 0 && (name as usize) <= NAME_CAP {
                 self.put(self.name_off(name - 1) + N_STATE, FREE);
             }
             self.put(o + O_KIND, 0);
             self.put(o + O_GEN, self.get(o + O_GEN).wrapping_add(1));
             self.put(o + O_NAME, 0);
         }
+    }
+
+    /// Where this member reports a lock that waits too long (D537). Set once.
+    pub fn set_reporter(&self, r: Reporter) {
+        let _ = self.reporter.set(r);
+    }
+
+    fn report(&self, message: &str) {
+        if let Some(r) = self.reporter.get() {
+            (r.0)(message)
+        }
+    }
+
+    /// The prefix's `run/sections/` directory, for this member (D532). Set
+    /// once; a member without one cannot create or open family sections.
+    pub fn set_sections_dir(&self, dir: OwnedFd) {
+        let _ = self.sections_dir.set(dir);
+    }
+
+    /// The `run/sections/` directory, if set.
+    pub fn sections_dir(&self) -> Option<BorrowedFd<'_>> {
+        self.sections_dir.get().map(|d| d.as_fd())
+    }
+
+    /// A new family section, referenced by this member (D532).
+    pub fn create_section(&self, g: &Guard<'_>, info: SectionInfo) -> Result<ObjId, NtStatus> {
+        // An event in the slot first, so that every field is reset as for
+        // any object; then the kind and the section's fields.
+        let id = self.create_object(g, ObjState::Event { manual: true, signaled: false })?;
+        let o = self.obj_off(id.slot);
+        self.put(o + O_A, info.protection);
+        self.w64(o + O_X0).store(info.file_id, Ordering::Relaxed);
+        self.w64(o + O_X1).store(info.size, Ordering::Relaxed);
+        self.put(o + O_KIND, ObjKind::Section as u32);
+        Ok(id)
+    }
+
+    /// The section `id`, if it is one and still live (D532).
+    pub fn section(&self, _g: &Guard<'_>, id: ObjId) -> Option<SectionInfo> {
+        let o = self.valid(id)?;
+        (self.get(o + O_KIND) == ObjKind::Section as u32).then(|| SectionInfo {
+            file_id: self.w64(o + O_X0).load(Ordering::Relaxed),
+            size: self.w64(o + O_X1).load(Ordering::Relaxed),
+            protection: self.get(o + O_A),
+        })
     }
 
     /// Objects in use (for tests).
@@ -927,6 +1997,13 @@ impl Family {
         PACKETS + (i as usize - 1) * PACKET_SIZE
     }
 
+    /// Is `i` a packet index (1-based)? Every index read from the region is
+    /// checked before use, and every chain walk is bounded by the pool's
+    /// size, so a damaged region ends a walk instead of looping (D537).
+    fn packet_ok(i: u32) -> bool {
+        (1..=PACKET_CAP as u32).contains(&i)
+    }
+
     /// Queue `packet` on port `id`: refused when closed (`Abandoned`) or the
     /// pool is empty (`Overflow`). Pokes the most recent remover if the port
     /// allows another active thread, and the port's plain waiters.
@@ -939,7 +2016,7 @@ impl Family {
             return Err(SyncError::Abandoned);
         }
         let i = self.get(H_FREE_PACKET);
-        if i == 0 {
+        if !Self::packet_ok(i) {
             return Err(SyncError::Overflow);
         }
         let p = Self::packet_off(i);
@@ -950,7 +2027,7 @@ impl Family {
         self.put(p + P_STATUS, packet.status);
         self.put(p + P_NEXT, 0);
         let tail = self.get(o + O_X0 + 4);
-        if tail == 0 {
+        if !Self::packet_ok(tail) {
             self.put(o + O_X0, i);
         } else {
             self.put(Self::packet_off(tail) + P_NEXT, i);
@@ -987,6 +2064,9 @@ impl Family {
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
             let i = self.get(o + O_X0);
+            if !Self::packet_ok(i) {
+                break;
+            }
             let p = Self::packet_off(i);
             out.push(crate::sync::Packet {
                 key: self.w64(p + P_KEY).load(Ordering::Relaxed),
@@ -1002,14 +2082,17 @@ impl Family {
             self.put(p + P_NEXT, self.get(H_FREE_PACKET));
             self.put(H_FREE_PACKET, i);
         }
-        self.put(o + O_X1, (count - n) as u32);
+        self.put(o + O_X1, (count - out.len()) as u32);
         Some(out)
     }
 
     fn discard_packets(&self, _g: &Guard<'_>, slot: u32) {
         let o = self.obj_off(slot);
         let mut i = self.get(o + O_X0);
-        while i != 0 {
+        for _ in 0..PACKET_CAP {
+            if !Self::packet_ok(i) {
+                break;
+            }
             let p = Self::packet_off(i);
             let next = self.get(p + P_NEXT);
             self.put(p + P_NEXT, self.get(H_FREE_PACKET));
@@ -1026,7 +2109,7 @@ impl Family {
         let _g = self.lock();
         let mut n = 0;
         let mut i = self.get(H_FREE_PACKET);
-        while i != 0 {
+        while Self::packet_ok(i) && n < PACKET_CAP {
             n += 1;
             i = self.get(Self::packet_off(i) + P_NEXT);
         }
@@ -1060,11 +2143,17 @@ impl Family {
     /// under an engine lock, without the arena lock (D277). A decrement that
     /// lets a packet go pokes the most recent remover.
     pub fn active_add(&self, e: u32, delta: i32) {
+        if e as usize >= ASSOC_CAP {
+            return;
+        }
         let a = ASSOCS + e as usize * ASSOC_SIZE;
         if self.get(a + A_STATE) == FREE {
             return;
         }
         let slot = self.get(a + A_PORT);
+        if slot as usize >= OBJECT_CAP {
+            return;
+        }
         let port = self.obj_off(slot);
         let sat = |v: u32| {
             Some(if delta >= 0 { v.saturating_add(delta as u32) } else { v.saturating_sub(delta.unsigned_abs()) })

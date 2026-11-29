@@ -63,6 +63,7 @@ pub mod share;
 pub mod sync;
 pub mod threads;
 pub mod timers;
+pub mod tokens;
 pub mod vfs;
 pub mod waits;
 
@@ -324,6 +325,9 @@ pub struct NtLayer {
     started: bool,
     /// `ProcessCookie`, for `RtlEncodePointer`.
     cookie: u32,
+    /// The main image's path as the guest sees it (D543), for
+    /// `ProcessImageFileNameWin32`.
+    image_path: Vec<u16>,
     diagnostics: Diagnostics,
     /// The file-id table, shared with directory watches (D300).
     ids: files::SharedIds,
@@ -362,6 +366,10 @@ pub struct NtLayer {
     serving: Arc<Serving>,
     /// The children this process created, in creation order (D278).
     children: Vec<std::sync::Weak<process::ChildProcess>>,
+    /// Family members opened by id that are not children (D534).
+    members: Vec<std::sync::Weak<process::ChildProcess>>,
+    /// Member objects the runtime has not started watching yet (D534).
+    member_watches: Vec<std::sync::Arc<process::ChildProcess>>,
     /// The process's creation time, an NT system time (`ProcessTimes`).
     create_time: u64,
     /// Its membership of the prefix's share catalog (D293, D295), from its
@@ -430,6 +438,7 @@ impl NtLayer {
             peb: 0,
             started: false,
             cookie: 0,
+            image_path: Vec::new(),
             diagnostics: Diagnostics::stderr(),
             ids: files::SharedIds::default(),
             io_locks: files::IoLocks::default(),
@@ -451,6 +460,8 @@ impl NtLayer {
             exiting: None,
             serving: Arc::default(),
             children: Vec::new(),
+            members: Vec::new(),
+            member_watches: Vec::new(),
             create_time: 0,
             share: None,
             registry,
@@ -661,6 +672,16 @@ impl NtLayer {
     /// calls.
     pub fn set_cookie(&mut self, cookie: u32) {
         self.cookie = cookie;
+    }
+
+    /// Process setup: the main image's path as the guest sees it (D543),
+    /// also written to the family's member table for other processes. Not
+    /// reachable from guest calls.
+    pub fn set_image_path(&mut self, path: &str) {
+        self.image_path = path.encode_utf16().collect();
+        if let Some(f) = self.engine.family() {
+            f.set_image_path(&self.image_path);
+        }
     }
 
     /// Where `MinwineLog` messages go (the host's stderr by default).
@@ -1278,10 +1299,21 @@ impl NtLayer {
             NtRequest::FsControlFile { file, notify, io_status, code, input, output, output_length } => {
                 pipes::fs_control(self, file, notify, io_status, code, &input, output, output_length)
             }
+            NtRequest::QueryInformationProcess { process, class, buffer, length, return_length }
+                if class == nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 =>
+            {
+                process::image_name(self, process, length, buffer.addr(), return_length)
+            }
             NtRequest::QueryInformationProcess { process, class, buffer, length, return_length } => {
                 process::query(self, process, class, length, buffer.addr())
                     .unwrap_or_else(|| info::query_process(self, process, class, length, buffer.addr()))
                     .map(|data| query_reply(buffer.addr(), data, return_length))
+            }
+            NtRequest::OpenProcessToken { process, access, attributes, handle_out } => {
+                tokens::open(self, process, access, attributes, handle_out)
+            }
+            NtRequest::QueryInformationToken { token, class, buffer, length, return_length } => {
+                tokens::query(self, token, class, buffer.addr(), length, return_length)
             }
             NtRequest::QuerySystemInformation { class, buffer, length, return_length } => {
                 info::query_system(self, class, length, buffer.addr())
@@ -1373,7 +1405,10 @@ impl NtLayer {
                 };
                 return sections::create(self, ctx, req).unwrap_or_else(|s| Handled::Reply(NtReply::Status(s)));
             }
-            NtRequest::OpenSection { handle_out, access, object } => sections::open(self, handle_out, access, &object),
+            NtRequest::OpenSection { handle_out, access, object } => {
+                return sections::open(self, handle_out, access, &object)
+                    .unwrap_or_else(|s| Handled::Reply(NtReply::Status(s)));
+            }
             NtRequest::QuerySection { section, class, buffer, length, return_length } => {
                 sections::query(self, section, class, length).map(|data| {
                     let mut outputs = vec![];
@@ -1393,6 +1428,10 @@ impl NtLayer {
             || !process.is_pseudo() && matches!(self.handles.get(process).map(|e| &e.object), Ok(Object::Process));
         if own {
             let exit_status = sys::terminal::select(sys::terminal::Kind::Guest, exit_status);
+            // Other family members read the code from its slot (D534).
+            if let Some(f) = self.engine.family() {
+                f.record_exit_code(exit_status);
+            }
             self.record_exit(exit_status);
             // The shutdown commits: no pending request writes to the guest
             // or notifies from now on (D255).

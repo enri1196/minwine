@@ -1,0 +1,18 @@
+observe vulkan-driver lavapipe (lvp_icd.x86_64.json beside the exe)
+check G-load pass
+observe opengl32 D:\a\minwine\minwine\binary\opengl32.dll
+check G-pixelformat pass
+check G-context pass
+observe libgallium_wgl D:\a\minwine\minwine\binary\libgallium_wgl.dll
+observe vulkan-1 C:\Windows\SYSTEM32\vulkan-1.dll
+observe gl-vendor Mesa
+observe gl-renderer zink Vulkan 1.4(llvmpipe (LLVM 22.1.6, 256 bits) (MESA_LLVMPIPE))
+observe gl-version 4.6 (Compatibility Profile) Mesa 26.1.1 (git-07517c1b8e)
+check G-zink pass
+check G-version pass
+check G-core33 pass
+observe gl-core-version 4.6 (Core Profile) Mesa 26.1.1 (git-07517c1b8e)
+observe gl-clear-pixel 64 128 191 255
+check G-clear pass
+check G-swap pass
+m10 gl zink: pass

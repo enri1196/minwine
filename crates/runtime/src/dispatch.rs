@@ -90,7 +90,7 @@ pub enum InitError {
 
 /// The guest process's runtime state: what the dispatcher needs.
 pub struct Runtime<H: Host> {
-    vm: Arc<Mutex<Vm<H>>>,
+    pub(crate) vm: Arc<Mutex<Vm<H>>>,
     gw: Arc<dyn NtGateway>,
     /// Typed host setup; absent only for isolated dispatcher tests.
     pub(crate) in_process: Option<Arc<InProcessGateway>>,
@@ -133,6 +133,9 @@ pub struct Runtime<H: Host> {
     /// The engine of message-queue sources for a runtime without the
     /// in-process NT layer (dispatcher tests); otherwise the NT layer's.
     pub(crate) ui_engine: OnceLock<nt_layer::sync::Engine>,
+    /// The thread that moves messages other processes posted into this
+    /// process's queues (D539), started with its first window.
+    pub(crate) inbox: OnceLock<()>,
     /// The waitable-timer scheduler, started at the first `NtSetTimer`
     /// (D253).
     pub(crate) timers: OnceLock<crate::timers::Scheduler>,
@@ -258,6 +261,7 @@ impl<H: Host> Runtime<H> {
             fonts: Arc::new(Mutex::new(text::Engine::default())),
             frames: Arc::default(),
             ui_engine: OnceLock::new(),
+            inbox: OnceLock::new(),
             timers: OnceLock::new(),
             io: None,
             launch: OnceLock::new(),
@@ -305,6 +309,10 @@ impl<H: Host> Runtime<H> {
                 }
             });
             rt.io = Some(reactor);
+        }
+        // Windows get their HWNDs from the prefix region's table (D538).
+        if let Some(region) = gateway.with_nt_layer(|nt| nt.region()) {
+            rt.windows.lock().unwrap_or_else(|p| p.into_inner()).windows.region = Some(region);
         }
         rt.in_process = Some(gateway);
         let rt = Arc::new(rt);
@@ -493,6 +501,14 @@ impl<H: Host> Runtime<H> {
             return gateway.with_nt_layer(|nt| nt.register_process(peb_addr));
         }
         Err(NtStatus::NOT_SUPPORTED)
+    }
+
+    /// The main image's path as the guest sees it (D543), for
+    /// `QueryFullProcessImageNameW` here and in other processes.
+    pub fn image_started(&self, path: &str) {
+        if let Some(gateway) = &self.in_process {
+            gateway.with_nt_layer(|nt| nt.set_image_path(path));
+        }
     }
 
     /// Typed thread start. The suspended start gate never holds the NT lock.
@@ -725,6 +741,16 @@ impl<H: Host> Runtime<H> {
                 {
                     // Once, on the thread whose request it refused (D257).
                     self.log(&why);
+                }
+                // A family member opened by id: its pidfd is watched like a
+                // child's, so waits on it end when it does (D534).
+                if nr == Sysno::NtOpenProcess
+                    && c == Completion::Return(NtStatus::SUCCESS)
+                    && let Some(g) = self.in_process.clone()
+                {
+                    for m in g.with_nt_layer(|nt| nt.take_member_watches()) {
+                        self.watch_child(m);
+                    }
                 }
                 if nr == Sysno::NtTerminateProcess && call.args[0] == 0 && c == Completion::Return(NtStatus::SUCCESS) {
                     // The broker ended the other threads: park them (D72).

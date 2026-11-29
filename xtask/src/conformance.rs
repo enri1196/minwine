@@ -139,6 +139,9 @@ pub(crate) struct Run {
     pub(crate) left: Vec<u32>,
     /// The staged program that ran.
     pub(crate) exe: PathBuf,
+    /// How the second launch ended (`second-launch`, D537), if the case has
+    /// one.
+    pub(crate) second_exit: Option<String>,
 }
 
 /// How [`execute`] runs a case: where its files go and what host
@@ -235,47 +238,75 @@ pub(crate) fn execute(root: &Path, minwine: &Path, case: &Case, exec: &Exec) -> 
     // sees the same kind of handle (GetFileType) in both.
     let (out_path, err_path) = (outs.join("stdout"), outs.join("stderr"));
     let create = |p: &Path| std::fs::File::create(p).map_err(|e| format!("{}: {e}", p.display()));
-    let mut command = Command::new(minwine);
-    command.arg("run").arg("--prefix").arg(&prefix).arg("--system32").arg(root.join("target/guest/system32"));
     let mut env = oracle::fixture_environment();
     if case.name == "prefix_namespace" {
         env.extend(oracle::namespace_fixture(&prefix)?);
     }
-    for (k, v) in env {
-        command.arg("--env").arg(format!("{k}={v}"));
-    }
-    for k in &exec.env_remove {
-        command.env_remove(k);
-    }
-    command.envs(exec.env_set.iter().map(|(k, v)| (k, v)));
-    // The case's own host variables (D262) come last.
-    command.envs(case.host_env.iter().map(|(k, v)| (k, v)));
-    let mut child = command
-        .arg("--work-dir")
-        .arg(&work)
-        .arg(&exe)
-        .args(&case.args)
-        .current_dir(&work)
-        .stdin(stdin)
-        .stdout(create(&out_path)?)
-        .stderr(create(&err_path)?)
-        // A group of its own, so a process minwine leaves behind is found
-        // even outside the work directory.
-        .process_group(0)
-        .spawn()
-        .map_err(|e| format!("{}: {e}", minwine.display()))?;
+    // One `minwine run` of the case's program with `args` in the case's
+    // prefix and work directory, in a process group of its own, so a
+    // process minwine leaves behind is found even outside the work
+    // directory.
+    let launch = |args: &[String], stdin: Stdio, out: &Path, err: &Path| -> Result<Child> {
+        let mut command = Command::new(minwine);
+        command.arg("run").arg("--prefix").arg(&prefix).arg("--system32").arg(root.join("target/guest/system32"));
+        for (k, v) in &env {
+            command.arg("--env").arg(format!("{k}={v}"));
+        }
+        for k in &exec.env_remove {
+            command.env_remove(k);
+        }
+        command.envs(exec.env_set.iter().map(|(k, v)| (k, v)));
+        // The case's own host variables (D262) come last.
+        command.envs(case.host_env.iter().map(|(k, v)| (k, v)));
+        command
+            .arg("--work-dir")
+            .arg(&work)
+            .arg(&exe)
+            .args(args)
+            .current_dir(&work)
+            .stdin(stdin)
+            .stdout(create(out)?)
+            .stderr(create(err)?)
+            .process_group(0)
+            .spawn()
+            .map_err(|e| format!("{}: {e}", minwine.display()))
+    };
+    let mut child = launch(&case.args, stdin, &out_path, &err_path)?;
+    // An independent second launch in the same prefix (D537): started with
+    // the first, its own process group, its output after the first's.
+    let (out2, err2) = (outs.join("stdout-second"), outs.join("stderr-second"));
+    let mut second = match &case.second_launch {
+        Some(args) => Some(launch(args, Stdio::null(), &out2, &err2)?),
+        None => None,
+    };
     let pgid = child.id();
     let ended = run_bounded(&mut child, case.timeout)?;
+    let second_ended = match second.as_mut() {
+        Some(c) => Some(run_bounded(c, case.timeout)?),
+        None => None,
+    };
     let work_dir = work.canonicalize().map_err(|e| format!("{}: {e}", work.display()))?;
-    let left = leftovers(&work_dir, Some(pgid));
+    let mut left = leftovers(&work_dir, Some(pgid));
+    if let Some(c) = &second {
+        left.extend(leftovers(&work_dir, Some(c.id())));
+        left.sort_unstable();
+        left.dedup();
+    }
     // Exactly the processes found, so the next run starts clean.
     kill_exact(&left);
     let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
-    let raw_stderr = read(&err_path)?;
+    let mut raw_stderr = read(&err_path)?;
+    let mut stdout = read(&out_path)?;
+    if second.is_some() {
+        stdout.extend(read(&out2)?);
+        raw_stderr.extend(read(&err2)?);
+    }
     Ok(Run {
         exit: ended.to_string(),
-        timed_out: matches!(ended, Ended::TimedOut(_)),
-        stdout: read(&out_path)?,
+        timed_out: matches!(ended, Ended::TimedOut(_))
+            || second_ended.as_ref().is_some_and(|e| matches!(e, Ended::TimedOut(_))),
+        second_exit: second_ended.map(|e| e.to_string()),
+        stdout,
         stderr: guest_stderr(&raw_stderr),
         raw_stderr,
         work: tree(&work)?,
@@ -308,6 +339,21 @@ pub(crate) fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
         .collect();
     if !present.is_empty() {
         return Ok(present);
+    }
+    // The second launch (D537) must end with 0, unless its checks are
+    // judged by their lines (xfail, D533), where it exits with its count.
+    if let Some(e) = &out.second_exit
+        && e != "0"
+        && case.xfail.is_empty()
+    {
+        return Ok(vec![format!("second launch: exit {e}, stdout: {}", show(&out.stdout))]);
+    }
+    if !case.oracle && !case.xfail.is_empty() {
+        // D533: the verdict comes from the `check` lines, not the exit code.
+        if out.timed_out {
+            return Ok(vec![format!("timed out (exit {}), stdout: {}", out.exit, show(&out.stdout))]);
+        }
+        return Ok(judge_checks(&case.xfail, &out.stdout));
     }
     if !case.oracle {
         // Self-checking (D49): it reports its own failures and exits 0 when
@@ -350,6 +396,47 @@ pub(crate) fn check(case: &Case, out: &Run) -> Result<Vec<String>> {
         diffs.push(format!("work/: expected {:?}, got {:?} (or contents differ)", names(&want), names(&out.work)));
     }
     Ok(diffs)
+}
+
+/// The verdict of a case with `xfail` (D533) from its `check <id> pass` and
+/// `check <id> fail <detail>` lines: a listed check must fail, an unlisted
+/// one must not, and every listed check must be reported. Returns the
+/// differences.
+pub(crate) fn judge_checks(xfail: &[String], stdout: &[u8]) -> Vec<String> {
+    // id -> (passed at least once, failed at least once, first failure detail)
+    let mut seen: BTreeMap<String, (bool, bool, String)> = BTreeMap::new();
+    let mut diffs = Vec::new();
+    for line in String::from_utf8_lossy(stdout).lines() {
+        let Some(rest) = line.trim_end().strip_prefix("check ") else { continue };
+        let mut words = rest.splitn(3, ' ');
+        let (id, result, detail) = (words.next().unwrap_or(""), words.next().unwrap_or(""), words.next().unwrap_or(""));
+        if !oracle::is_check_id(id) || !matches!(result, "pass" | "fail") {
+            diffs.push(format!("malformed check line {line:?}"));
+            continue;
+        }
+        let e = seen.entry(id.to_string()).or_insert((false, false, String::new()));
+        if result == "pass" {
+            e.0 = true;
+        } else {
+            if !e.1 {
+                e.2 = detail.to_string();
+            }
+            e.1 = true;
+        }
+    }
+    for id in xfail {
+        match seen.get(id) {
+            None => diffs.push(format!("xfail id never reported: {id}")),
+            Some((_, false, _)) => diffs.push(format!("unexpected pass: {id} (remove it from xfail)")),
+            Some(_) => {}
+        }
+    }
+    for (id, (_, failed, detail)) in &seen {
+        if *failed && !xfail.contains(id) {
+            diffs.push(format!("check {id} failed: {detail}"));
+        }
+    }
+    diffs
 }
 
 /// The golden files a case is compared with that are not recorded yet.
@@ -457,7 +544,11 @@ pub fn run(root: &Path, repeat: u32, only: &[String], corpus_run: bool) -> Resul
         }
         match run_case(root, &minwine, case, repeat) {
             Ok(diffs) if diffs.is_empty() => {
-                if repeat > 1 {
+                if !case.xfail.is_empty() {
+                    // Each listed check failed as expected (D533).
+                    let runs = if repeat > 1 { format!(", {repeat} runs") } else { String::new() };
+                    println!("{}: ok ({} xfail: {}{runs})", case.name, case.xfail.len(), case.xfail.join(" "));
+                } else if repeat > 1 {
                     println!("{}: ok ({repeat} runs)", case.name);
                 } else {
                     println!("{}: ok", case.name);
@@ -511,6 +602,8 @@ mod tests {
             expect_exit: None,
             host_env: Vec::new(),
             stderr_has: Vec::new(),
+            xfail: Vec::new(),
+            second_launch: None,
             stderr_lacks: Vec::new(),
             audio: Default::default(),
         }
@@ -526,6 +619,7 @@ mod tests {
             work: work.iter().map(|(k, v)| (PathBuf::from(k), v.as_bytes().to_vec())).collect(),
             left: Vec::new(),
             exe: PathBuf::new(),
+            second_exit: None,
         }
     }
 
@@ -711,5 +805,32 @@ mod tests {
         );
         assert_eq!(labels(plan(&all, &manifest, &[], true)), vec!["corpus_a: excluded, needs M9", "run corpus_b",]);
         assert_eq!(labels(plan(&all, &manifest, &["guest_m8".into()], false)), vec!["run guest_m8"]);
+    }
+
+    #[test]
+    fn xfail_checks_decide_the_verdict() {
+        let xf = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let out = b"observe x\ncheck B1 pass\ncheck B3 fail section not found\r\ncheck B4 fail no window\n";
+        assert!(judge_checks(&xf(&["B3", "B4"]), out).is_empty());
+        let d = judge_checks(&xf(&["B3"]), out);
+        assert_eq!(d, vec!["check B4 failed: no window".to_string()]);
+        let d = judge_checks(&xf(&["B1", "B3", "B4"]), out);
+        assert_eq!(d, vec!["unexpected pass: B1 (remove it from xfail)".to_string()]);
+        let d = judge_checks(&xf(&["B3", "B4", "B9"]), out);
+        assert_eq!(d, vec!["xfail id never reported: B9".to_string()]);
+        // A check that passed once and failed once counts as failed.
+        assert!(judge_checks(&xf(&["B2"]), b"check B2 pass\ncheck B2 fail late\n").is_empty());
+        let d = judge_checks(&xf(&["B3"]), b"check B3 fail x\ncheck B4 maybe\n");
+        assert_eq!(d, vec!["malformed check line \"check B4 maybe\"".to_string()]);
+    }
+
+    #[test]
+    fn xfail_ignores_the_exit_code_but_not_a_timeout() {
+        let mut c = case("xf", PathBuf::new(), Source::GuestProgs, "xf.exe", 9, false);
+        c.xfail = vec!["B3".into()];
+        let r = run_of("2", b"check B1 pass\ncheck B3 fail gone\n", &[]);
+        assert!(check(&c, &r).unwrap().is_empty(), "exit 2 is the failure count");
+        let timed = Run { timed_out: true, ..run_of("timeout", b"check B3 fail gone\n", &[]) };
+        assert_eq!(check(&c, &timed).unwrap().len(), 1);
     }
 }

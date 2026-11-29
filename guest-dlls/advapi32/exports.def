@@ -1,9 +1,14 @@
-; Exports of our advapi32.dll (M9 Task 19, D307): the registry functions
-; only. Those of api-ms-win-core-registry-l1 (and RegOverridePredefKey,
-; whose predefined-key table is kernelbase's) forward to kernelbase, as
-; Windows' advapi32 does through the API sets; the l2 ones are here.
+; Exports of our advapi32.dll (M9 Task 19, D307): the registry functions,
+; and the read-only token functions of D543 (forwarders to kernelbase).
+; Those of api-ms-win-core-registry-l1 (and RegOverridePredefKey, whose
+; predefined-key table is kernelbase's) forward to kernelbase, as Windows'
+; advapi32 does through the API sets; the l2 ones are here.
 LIBRARY advapi32.dll
 EXPORTS
+GetSidSubAuthority = kernelbase.GetSidSubAuthority
+GetSidSubAuthorityCount = kernelbase.GetSidSubAuthorityCount
+GetTokenInformation = kernelbase.GetTokenInformation
+OpenProcessToken = kernelbase.OpenProcessToken
 RegCloseKey = kernelbase.RegCloseKey
 RegConnectRegistryA
 RegConnectRegistryExA

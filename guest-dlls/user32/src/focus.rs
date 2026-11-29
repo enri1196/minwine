@@ -475,3 +475,16 @@ pub(crate) fn child_hit(hwnd: u64, pt: u64, flags: u32) -> u64 {
 pub extern "system" fn ChildWindowFromPoint(hwnd: u64, pt: u64) -> u64 {
     ChildWindowFromPointEx(hwnd, pt, 0)
 }
+
+/// ChangeWindowMessageFilter (D543): TRUE, and nothing changes. Every
+/// process of a prefix runs at one integrity level, so no message between
+/// them is ever filtered (as ChangeWindowMessageFilterEx's per-window list
+/// filters none, D443). MSGFLT_ADD is 1 and MSGFLT_REMOVE 2.
+#[unsafe(no_mangle)]
+pub extern "system" fn ChangeWindowMessageFilter(_message: u32, flag: u32) -> u32 {
+    if flag != 1 && flag != 2 {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    1
+}

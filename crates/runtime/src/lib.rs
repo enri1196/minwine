@@ -313,6 +313,10 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
     let mut nt_layer = NtLayer::new(Streams::host(), vfs, system);
     nt_layer.set_cookie(random_u32());
+    // The prefix's object region (D537): before any id is handed out.
+    nt_layer
+        .join_prefix()
+        .map_err(|status| RunError::Status { what: "joining the prefix object region (run/objects)".into(), status })?;
     Ok(nt_layer)
 }
 
@@ -553,6 +557,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     rt.with_vm(|vm| process::place_activation_contexts(vm, p.peb, context.as_deref(), &system))?;
     rt.process_started(p.peb)
         .map_err(|status| RunError::Status { what: "registering the process PEB".into(), status })?;
+    rt.image_started(image_path);
     rt.set_peb(p.peb)?;
     rt.set_main_teb(p.teb)?;
     let thread_start = rt.set_thread_start(image.stack_reserve);

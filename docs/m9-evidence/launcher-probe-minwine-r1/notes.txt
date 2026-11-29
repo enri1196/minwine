@@ -1,0 +1,12 @@
+m9_launcher_probe under minwine, run r1 (2026-11-26). Not native evidence:
+it shows where minwine differs today; the native run decides the rules.
+
+source revision: 03e61e4b3296a390842bc9838c4eab9f54e9ec8c
+m9_launcher_probe.exe sha256: 9968212af4432877631652d4031682798040633cca0d3ee54d07fb7c13229cae (built by cargo xtask guest-progs, llvm-mingw 20261006)
+runtime: target/debug/minwine (cargo build -p cli), SDL3 3.4.20 (pinned archive, hash verified)
+host: Linux 6.18.44-fc-v880, Ubuntu 24.04 container, 4 CPUs
+display: weston 13 headless backend (weston --backend=headless), WAYLAND_DISPLAY=wayland-1;
+  without it the window and single families cannot create a window (SDL: wayland not available)
+command: minwine run m9_launcher_probe.exe (no arguments), fresh working directory
+exit status: 0
+stderr: SDL/weston diagnostics only (video driver wayland, no decoration plugins)

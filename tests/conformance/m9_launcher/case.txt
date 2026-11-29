@@ -1,0 +1,21 @@
+# Launcher plan phase 2 (docs/launcher-plan.md; D532, D533): a self-checking
+# fixture of a launcher and its game (tests/guest-progs/m9_launcher.c), built
+# from the native observations of m9_launcher_probe run r1 45891538951
+# (docs/m9-evidence/launcher-probe-r1-windows, plan §6.2). One "check <id>"
+# line per behaviour: B1 inherited event and exit code, B2 named
+# mutex/event/semaphore, B2-case case-sensitive names (probe run r2
+# 45894988321), B3 named section, B4-find/-copydata/-post/-nested
+# windows across processes, B5 single-instance hand-over, B6 named pipe, B7
+# OpenProcess on the launcher. Under minwine every check passes since phase
+# 4 (D538-D540); a check that a later change cannot yet meet would be listed
+# in xfail (D533). The window checks need a Wayland display
+# (nested-wayland); without one they fail for that reason and are still
+# listed. Native Windows: every check must pass (exit 0); run r1 45896115707
+# (windows-2025, built from b7e18df): all eleven checks pass, exit 0.
+exe = m9_launcher.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = nested-wayland native-windows
+release-profiles = native-windows
+windows-evidence = docs/m9-evidence/launcher-r1-windows

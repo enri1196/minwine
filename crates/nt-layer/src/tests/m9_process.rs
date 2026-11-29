@@ -247,7 +247,7 @@ fn a_started_initial_thread_of_another_process_is_not_suspended() {
 }
 
 #[test]
-fn nt_open_process_finds_itself_and_its_children_only() {
+fn nt_open_process_finds_itself_and_its_children() {
     let mut t = T::new("p-open");
     let (c, _, _) = t.insert(kid("sleep 30", 128, false));
     let own = t.b.process_id();
@@ -264,11 +264,11 @@ fn nt_open_process_finds_itself_and_its_children_only() {
     assert_eq!(st, NtStatus::INVALID_PARAMETER, "id 0");
     let (st, _) = t.open_process(0x7777_7770, pr::QUERY_LIMITED_INFORMATION);
     assert_eq!(st, NtStatus::INVALID_PARAMETER, "no such process");
-    // A member of the family that is not this process's child.
+    // A member of the family that is reserved and not up yet (D534).
     let fam = t.b.family().unwrap();
     let other = fam.reserve_member(0x1000).unwrap();
     let (st, _) = t.open_process(0x1000, pr::QUERY_LIMITED_INFORMATION);
-    assert_eq!(st, NtStatus::NOT_SUPPORTED);
+    assert_eq!(st, NtStatus::INVALID_PARAMETER);
     fam.abort_member(other);
     // Rights outside the process type.
     let (st, _) = t.open_process(own, 0x0100_0000);
@@ -366,4 +366,74 @@ fn an_inheritable_child_handle_refuses_the_export() {
     assert_eq!(t.b.export_inheritable(None, 0x2000, &[]).err(), Some(NtStatus::NOT_SUPPORTED));
     c.terminate(1).unwrap();
     reap(&c);
+}
+
+/// Another live member of the family, simulated in this process: a second
+/// arena mapping that holds its own liveness lock (D272), as another
+/// process's would.
+fn live_member(t: &mut T, pid: u32) -> crate::family::Family {
+    let fam = t.b.family().unwrap();
+    let i = fam.reserve_member(pid).unwrap();
+    let other = crate::family::Family::attach(fam.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    fam.release_reservation(i);
+    other
+}
+
+#[test]
+fn nt_open_process_opens_another_family_member_and_reads_the_code_it_wrote() {
+    let mut t = T::new("p-member");
+    let other = live_member(&mut t, 0x1000);
+    let (st, h) = t.open_process(0x1000, pr::QUERY_LIMITED_INFORMATION | SYNCHRONIZE | pr::TERMINATE);
+    assert_eq!(st, NtStatus::SUCCESS);
+    assert_eq!(t.process_id_of(h), 0x1000);
+    let (_, b) = t.basic(h);
+    let parent = u64::from_le_bytes(b[pbi::INHERITED_FROM_UNIQUE_PROCESS_ID..][..8].try_into().unwrap());
+    assert_eq!(parent, t.b.process_id(), "member 0 is its parent");
+    assert_eq!(t.exit_status(h), NtStatus::PENDING.to_raw(), "STILL_ACTIVE while it runs");
+    assert_eq!(t.wait0(h), NtStatus::TIMEOUT);
+    // Not this process's child: it cannot be terminated from here.
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateProcess, &[h.0, 9])), NtStatus::NOT_SUPPORTED);
+    // The runtime is handed the object to watch, once.
+    let watched = t.b.take_member_watches();
+    assert_eq!(watched.len(), 1);
+    assert!(t.b.take_member_watches().is_empty());
+    // A second open reaches the same object, and needs no second watch.
+    let (st, h2) = t.open_process(0x1000, SYNCHRONIZE);
+    assert_eq!(st, NtStatus::SUCCESS);
+    assert!(t.b.take_member_watches().is_empty());
+    // It ends with a code it wrote; the pidfd firing is simulated by the reap.
+    other.record_exit_code(0x1234_5678);
+    assert!(watched[0].reap(5_000));
+    assert_eq!(t.wait0(h), NtStatus::SUCCESS);
+    assert_eq!(t.wait0(h2), NtStatus::SUCCESS);
+    assert_eq!(t.exit_status(h), 0x1234_5678);
+}
+
+#[test]
+fn a_member_that_ends_without_writing_its_code_has_none() {
+    let mut t = T::new("p-member-nocode");
+    let other = live_member(&mut t, 0x1004);
+    let (st, h) = t.open_process(0x1004, pr::QUERY_LIMITED_INFORMATION | SYNCHRONIZE);
+    assert_eq!(st, NtStatus::SUCCESS);
+    let watched = t.b.take_member_watches();
+    drop(other);
+    assert!(watched[0].reap(5_000));
+    assert_eq!(t.wait0(h), NtStatus::SUCCESS, "its end is still seen");
+    assert_eq!(t.basic(h).0, NtStatus::NOT_SUPPORTED, "no code is invented (D534)");
+}
+
+#[test]
+fn a_member_slot_that_was_reused_gives_no_code() {
+    let mut t = T::new("p-member-reused");
+    let other = live_member(&mut t, 0x1008);
+    let (st, h) = t.open_process(0x1008, pr::QUERY_LIMITED_INFORMATION | SYNCHRONIZE);
+    assert_eq!(st, NtStatus::SUCCESS);
+    let watched = t.b.take_member_watches();
+    other.record_exit_code(7);
+    // The member goes and its slot is reaped (its generation moves on)
+    // before the holder reads the code.
+    drop(other);
+    t.b.family().unwrap().sweep();
+    assert!(watched[0].reap(5_000));
+    assert_eq!(t.basic(h).0, NtStatus::NOT_SUPPORTED);
 }

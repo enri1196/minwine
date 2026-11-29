@@ -2,7 +2,7 @@
 //! minimal System32 and bounded process supervision.
 #![allow(dead_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -49,11 +49,16 @@ pub fn system32() -> PathBuf {
     dir
 }
 
-/// `minwine run --system32 <minimal>`; the caller
-/// adds the exe and its arguments.
+/// `minwine run --system32 <minimal>` in the shared [`test_prefix`]; the
+/// caller adds the exe and its arguments.
 pub fn minwine() -> Command {
+    minwine_in(&test_prefix())
+}
+
+/// [`minwine`] in `prefix`.
+pub fn minwine_in(prefix: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_minwine"));
-    c.args(["run", "--prefix"]).arg(test_prefix()).arg("--system32").arg(system32());
+    c.args(["run", "--prefix"]).arg(prefix).arg("--system32").arg(system32());
     c
 }
 
@@ -103,4 +108,14 @@ impl Drop for KillOnDrop {
 /// Persistent but runner-owned, never the user's default prefix.
 pub fn test_prefix() -> PathBuf {
     PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-prefix-{}", std::process::id()))
+}
+
+/// A prefix only the calling test uses, removed first. Its first run makes
+/// its object region afresh (D537), so ids start at 8 whatever other tests
+/// run meanwhile: the region keeps counting across every root that joins
+/// it, live or gone, and [`test_prefix`] is shared by the whole binary.
+pub fn own_prefix(name: &str) -> PathBuf {
+    let p = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cli-prefix-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    p
 }

@@ -81,6 +81,8 @@ NtOpenMutant
 NtOpenSection
 NtOpenSemaphore
 NtOpenProcess
+NtOpenProcessToken
+NtOpenProcessTokenEx
 NtOpenThread
 NtOpenTimer
 NtProtectVirtualMemory
@@ -92,6 +94,7 @@ NtQueryEvent
 NtQueryFullAttributesFile
 NtQueryInformationFile
 NtQueryInformationProcess
+NtQueryInformationToken
 NtQueryInformationThread
 NtQueryIoCompletion
 NtQueryKey
@@ -526,6 +529,8 @@ ZwOpenMutant = NtOpenMutant
 ZwOpenSection = NtOpenSection
 ZwOpenSemaphore = NtOpenSemaphore
 ZwOpenProcess = NtOpenProcess
+ZwOpenProcessToken = NtOpenProcessToken
+ZwOpenProcessTokenEx = NtOpenProcessTokenEx
 ZwOpenThread = NtOpenThread
 ZwOpenTimer = NtOpenTimer
 ZwProtectVirtualMemory = NtProtectVirtualMemory
@@ -537,6 +542,7 @@ ZwQueryEvent = NtQueryEvent
 ZwQueryFullAttributesFile = NtQueryFullAttributesFile
 ZwQueryInformationFile = NtQueryInformationFile
 ZwQueryInformationProcess = NtQueryInformationProcess
+ZwQueryInformationToken = NtQueryInformationToken
 ZwQueryInformationThread = NtQueryInformationThread
 ZwQueryIoCompletion = NtQueryIoCompletion
 ZwQueryKey = NtQueryKey

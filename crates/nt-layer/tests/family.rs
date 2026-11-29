@@ -330,3 +330,185 @@ fn role_generation_3() {
     );
     std::fs::write(dir().join("g3-ok"), report).unwrap();
 }
+
+/// The prefix object region (D537): made by the first root, joined by the
+/// next, refused while in use with a damaged header, made again once nobody
+/// uses it; its initialiser empties `run/sections/`.
+#[test]
+fn the_prefix_region_is_made_joined_and_recovered_only_when_unused() {
+    use std::os::unix::fs::FileExt;
+    let dir = std::env::temp_dir().join(format!("minwine-region-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let sections = dir.join("sections");
+    std::fs::create_dir_all(&sections).unwrap();
+    let run = || OwnedFd::from(std::fs::File::open(&dir).unwrap());
+    let secs = || Some(OwnedFd::from(std::fs::File::open(&sections).unwrap()));
+    std::fs::write(sections.join("stale"), b"x").unwrap();
+
+    let (a, pid_a, tid_a) = Family::join_prefix(run().as_fd(), secs()).unwrap();
+    assert_eq!((pid_a, tid_a), (8, 12), "a fresh region starts at D40's ids");
+    assert!(!sections.join("stale").exists(), "the initialiser empties run/sections");
+    std::fs::write(sections.join("in-use"), b"x").unwrap();
+    let (b, pid_b, tid_b) = Family::join_prefix(run().as_fd(), secs()).unwrap();
+    assert_eq!((pid_b, tid_b), (16, 20), "the next root gets the next ids");
+    assert_ne!(a.member(), b.member());
+    assert!(sections.join("in-use").exists(), "joining an existing region removes nothing");
+
+    // A damaged header while members live: refused, never repaired.
+    let objects = std::fs::OpenOptions::new().read(true).write(true).open(dir.join("objects")).unwrap();
+    let mut version = [0u8; 4];
+    objects.read_exact_at(&mut version, 8).unwrap();
+    objects.write_all_at(&[0xFF; 4], 8).unwrap();
+    assert_eq!(Family::join_prefix(run().as_fd(), secs()).err(), Some(nt_types::NtStatus::DEVICE_NOT_READY));
+
+    // Nobody alive: made again, ids from the start, run/sections emptied.
+    // Dropping a member inside a running process can leave its liveness
+    // description open for a moment in a child another test of this binary
+    // is forking (until that child's exec closes it); a real member's
+    // descriptions all close with its process. So the join may need a
+    // second look.
+    drop((a, b));
+    let start = Instant::now();
+    let (c, pid_c, _) = loop {
+        match Family::join_prefix(run().as_fd(), secs()) {
+            Ok(r) => break r,
+            Err(_) if start.elapsed() < Duration::from_secs(5) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => panic!("join after every member left: {e:?}"),
+        }
+    };
+    assert_eq!(pid_c, 8);
+    assert!(!sections.join("in-use").exists());
+    // Another layout of the right size, in use: refused too.
+    objects.write_all_at(&[0xFF; 4], 8).unwrap();
+    assert_eq!(Family::join_prefix(run().as_fd(), secs()).err(), Some(nt_types::NtStatus::DEVICE_NOT_READY));
+    objects.write_all_at(&version, 8).unwrap();
+    let (d, pid_d, _) = Family::join_prefix(run().as_fd(), secs()).unwrap();
+    assert_eq!(pid_d, 16, "the header is whole again: joined");
+    drop((c, d));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A lock held too long is reported once, naming its holder, and the waiter
+/// still gets it when it is released (D537).
+#[test]
+fn a_long_lock_wait_is_reported_with_its_holder() {
+    use std::sync::Mutex;
+    let dir = std::env::temp_dir().join(format!("minwine-region-lock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = || OwnedFd::from(std::fs::File::open(&dir).unwrap());
+    let (a, _, _) = Family::join_prefix(run().as_fd(), None).unwrap();
+    let (b, _, _) = Family::join_prefix(run().as_fd(), None).unwrap();
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = seen.clone();
+    b.set_reporter(nt_layer::family::Reporter(Box::new(move |m| sink.lock().unwrap().push(m.to_string()))));
+    let held = a.lock();
+    std::thread::scope(|s| {
+        let waiter = s.spawn(|| {
+            let _g = b.lock();
+        });
+        let start = Instant::now();
+        while seen.lock().unwrap().is_empty() && start.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        drop(held);
+        waiter.join().unwrap();
+    });
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(seen[0].contains(&format!("host process {}", std::process::id())), "{}", seen[0]);
+    drop((a, b));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The role of `members_killed_at_random_leave_a_consistent_region`: an
+/// independent root of the region in `DIR` that takes the lock again and
+/// again, sometimes holding it for a while, creating objects and dropping
+/// most of them, until it is killed.
+#[test]
+fn region_churn_member() {
+    if role().as_deref() != Some("region-churn") {
+        return;
+    }
+    let dir = PathBuf::from(std::env::var(DIR).unwrap());
+    let run = OwnedFd::from(std::fs::File::open(&dir).unwrap());
+    let (f, _, _) = Family::join_prefix(run.as_fd(), None).unwrap();
+    let state = nt_layer::family::ObjState::Event { manual: true, signaled: false };
+    for n in 0u64.. {
+        let g = f.lock();
+        let id = f.create_object(&g, state).unwrap();
+        if n % 3 == 0 {
+            // Killed here, the lock is held: the next taker recovers it.
+            std::thread::sleep(Duration::from_micros(500));
+        }
+        if n % 7 != 0 {
+            f.release_with(&g, id);
+        }
+        drop(g);
+        std::thread::sleep(Duration::from_micros(200));
+    }
+}
+
+/// Members killed at random, often while holding the region's lock: the
+/// next lock recovers it, the sweep drops every reference and slot of the
+/// dead, and the region is as before (D272, D537).
+#[test]
+fn members_killed_at_random_leave_a_consistent_region() {
+    if role().is_some() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("minwine-region-kill-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = OwnedFd::from(std::fs::File::open(&dir).unwrap());
+    let (me, _, _) = Family::join_prefix(run.as_fd(), None).unwrap();
+    let baseline = me.objects_in_use();
+    let live = |f: &Family| {
+        (0..nt_layer::family::MEMBER_CAP as u32).filter(|&i| matches!(f.member_info(i), Some((_, true)))).count()
+    };
+    // A small deterministic generator for the kill times.
+    let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for _round in 0..12 {
+        let mut kids: Vec<Child> = (0..4)
+            .map(|_| {
+                Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "region_churn_member", "--nocapture", "--test-threads=1"])
+                    .env(ROLE, "region-churn")
+                    .env(DIR, &dir)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        // Let them all join and churn, then kill each at its own random
+        // moment.
+        let start = Instant::now();
+        while live(&me) < 5 {
+            assert!(start.elapsed() < Duration::from_secs(20), "the members did not join");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        for k in &mut kids {
+            std::thread::sleep(Duration::from_micros(next() % 3000));
+            let _ = k.kill();
+            let _ = k.wait();
+        }
+        me.sweep();
+        assert_eq!(live(&me), 1, "only this member is left");
+        assert_eq!(me.objects_in_use(), baseline, "every reference of the dead was dropped");
+    }
+    // The region still works: a new member joins and gets a slot.
+    let (other, _, _) = Family::join_prefix(run.as_fd(), None).unwrap();
+    assert_eq!(live(&me), 2);
+    drop(other);
+    drop(me);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -9,7 +9,7 @@ use guest_common::ptr::{self, addr_of};
 use nt_types::NtStatus;
 use nt_types::sync::{event, mutant, semaphore, timer};
 
-use crate::base::{self, FALSE, OBJ_CASE_INSENSITIVE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, Wide, err};
+use crate::base::{self, FALSE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, Wide, err};
 use crate::imports;
 
 /// `INFINITE`.
@@ -70,14 +70,10 @@ struct ObjectName {
     us: UnicodeString,
 }
 
-/// Does the UTF-16 string at `s` start with the ASCII `prefix`
-/// (case-insensitively)?
+/// Does the UTF-16 string at `s` start with the ASCII `prefix`, in exactly
+/// that case? `LOCAL\x` is not `Local\x` on Windows (D536).
 fn has_prefix(s: u64, n: usize, prefix: &str) -> bool {
-    prefix.len() <= n
-        && prefix.bytes().enumerate().all(|(i, b)| {
-            let c = ptr::read_u16(s + 2 * i as u64);
-            c < 0x80 && (c as u8).eq_ignore_ascii_case(&b)
-        })
+    prefix.len() <= n && prefix.bytes().enumerate().all(|(i, b)| ptr::read_u16(s + 2 * i as u64) == b as u16)
 }
 
 impl ObjectName {
@@ -131,7 +127,8 @@ pub(crate) fn create_named(name: u64, attributes: u32, create: impl FnOnce(u64, 
     let mut h = 0u64;
     let s = match n.as_mut() {
         Some(n) => {
-            let mut oa = ObjectAttributes::new(&mut n.us, attributes | OBJ_OPENIF | OBJ_CASE_INSENSITIVE);
+            // Case-sensitive, as on Windows (D536).
+            let mut oa = ObjectAttributes::new(&mut n.us, attributes | OBJ_OPENIF);
             create(addr_of(&mut h), addr_of(&mut oa))
         }
         None if attributes != 0 => {
@@ -171,7 +168,8 @@ pub(crate) fn open_named(name: u64, inherit_handle: u32, open: impl FnOnce(u64, 
             return 0;
         }
     };
-    let attributes = OBJ_CASE_INSENSITIVE | if inherit_handle != 0 { OBJ_INHERIT } else { 0 };
+    // Case-sensitive, as on Windows (D536).
+    let attributes = if inherit_handle != 0 { OBJ_INHERIT } else { 0 };
     let mut oa = ObjectAttributes::new(&mut n.us, attributes);
     let mut h = 0u64;
     let s = open(addr_of(&mut h), addr_of(&mut oa));

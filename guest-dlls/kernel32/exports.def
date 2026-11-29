@@ -453,6 +453,7 @@ PostQueuedCompletionStatus = kernelbase.PostQueuedCompletionStatus
 PulseEvent = kernelbase.PulseEvent
 QueryActCtxSettingsW = kernelbase.QueryActCtxSettingsW
 QueryActCtxW = kernelbase.QueryActCtxW
+QueryFullProcessImageNameW = kernelbase.QueryFullProcessImageNameW
 QueryDepthSList = ntdll.RtlQueryDepthSList
 QueryPerformanceCounter = kernelbase.QueryPerformanceCounter
 QueryPerformanceFrequency = kernelbase.QueryPerformanceFrequency

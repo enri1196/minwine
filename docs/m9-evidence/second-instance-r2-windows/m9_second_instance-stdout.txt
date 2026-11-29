@@ -1,0 +1,25 @@
+check N-mutex pass
+check N-find pass
+check N-restore pass
+check N-state pass
+check N-msgonly pass
+check N-msgonly-parent pass
+check N-filter pass
+check N-confirm-sender pass
+check S-section pass
+check S-find pass
+check S-talk pass
+check S-copydata-answer pass
+m9 second instance: pass
+check N-process pass
+check N-token pass
+check N-image pass
+check N-confirm pass
+check N-data pass
+check N-msgonly-find pass
+check N-msgonly-findex pass
+check N-msgonly-desktop pass
+check N-msgonly-message pass
+check N-msgonly-enum pass
+check S-copydata pass
+m9 second instance: pass
