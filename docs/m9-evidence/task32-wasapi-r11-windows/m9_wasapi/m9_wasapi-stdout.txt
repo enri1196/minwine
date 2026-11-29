@@ -1,0 +1,12 @@
+observe native yes
+observe stream-latency zero
+observe unload-end s-false
+observe unload-end-after-1s s-ok
+activate: ok
+format: ok
+initialize: ok
+buffer: ok
+tone: ok
+convert: ok
+release: ok
+m9 wasapi: pass

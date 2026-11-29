@@ -70,12 +70,20 @@
 # unload-end s-ok|s-false", again a second later) and checked only under
 # minwine. The source changed, so the case still claims no native-windows
 # profile (D521) until r11 of this version passes.
+# Native run r11 (run 46245854644, windows-2025 with VB-CABLE, built from
+# b0d984d): `m9 wasapi: pass`, exit 0, no differs line, no raw HRESULT
+# (docs/m9-evidence/task32-wasapi-r11-windows/m9_wasapi/). It observed
+# DllCanUnloadNow S_FALSE at the end and S_OK a second later, which fits
+# D528's transient reading. The source and k32.h are unchanged since
+# b0d984d, so the run is the case's windows-evidence; the replay skips the
+# stderr-has and stderr-lacks lines, which check minwine's log only (D521).
 exe = m9_wasapi.exe
 since = M9
 oracle = no
 timeout-seconds = 60
-profiles = audio-loopback
-release-profiles = audio-loopback
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task32-wasapi-r11-windows/m9_wasapi
 audio-record-ms = 6000
 audio-tone = left 880 0.5 600 0..2500
 audio-tone = right 1320 0.25 600 600..4500
