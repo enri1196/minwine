@@ -194,48 +194,80 @@ fn notify_and_callback_sends() {
     assert!(q.sends.is_empty());
 }
 
+/// The ring replies a [`ProxyReply`] receives: (record, sequence, result).
+#[derive(Debug, Default)]
+struct Replies(std::sync::Mutex<Vec<(u32, u64, u64)>>);
+impl ProxyReply for Replies {
+    fn reply(&self, record: u32, seq: u64, result: u64) {
+        self.0.lock().unwrap().push((record, seq, result));
+    }
+}
+impl Replies {
+    fn take(&self) -> Vec<(u32, u64, u64)> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
 #[test]
-fn a_proxy_send_answers_first_and_reports_its_end_after() {
+fn a_proxy_send_is_answered_by_its_receiver_and_frees_its_copy_after() {
     // A stands for the proxy queue (D540): its thread id is PROXY_TID.
     assert_eq!(A, PROXY_TID);
     let e = Engine::new();
     let mut q = queues(&e);
-    let completion = |proc, result| Next::Callback(Completion { proc, hwnd: 7, message: 0x4a, data: 9, result });
-    // Returned normally: the result, then the end.
-    let id = q.send(A, B, Envelope::new(7, 0x4a, 0, 0, false, SendKind::Proxy { data: 9 }), 0).unwrap();
+    let replies = std::sync::Arc::new(Replies::default());
+    q.set_replier(replies.clone());
+    let env = || Envelope::new(7, 0x4a, 0, 0, false, SendKind::Notify);
+    let done = |copy| Next::Callback(Completion { proc: PROXY_DONE, hwnd: 7, message: 0x4a, data: copy, result: 0 });
+    // Returned normally: the answer goes to the ring from the receiver
+    // (D548); the copy comes back to the proxy queue to be freed.
+    let id = q.send_proxy(B, env(), 3, 30, Some(0x1000), 0).unwrap();
     assert!(matches!(take(&mut q, B, any(), true, 0), Next::Sent(..)));
     assert_eq!(q.in_send(B), ismex::SEND);
     q.received(B, id, 1, 0);
-    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_REPLIED, 1));
-    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_DONE, 0));
-    assert!(q.sends.is_empty());
-    // ReplyMessage: the result at once, the end only when the procedure
-    // returns (a WM_COPYDATA's copy lives until then).
-    let id = q.send(A, B, Envelope::new(7, 0x4a, 0, 0, false, SendKind::Proxy { data: 9 }), 0).unwrap();
+    assert_eq!(replies.take(), [(3, 30, 1)]);
+    assert_eq!(take(&mut q, A, any(), true, 0), done(0x1000));
+    assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
+    assert!(q.sends.is_empty() && q.proxies.is_empty());
+    // No copy: nothing comes back to the proxy queue.
+    let id = q.send_proxy(B, env(), 4, 40, None, 0).unwrap();
+    assert!(matches!(take(&mut q, B, any(), true, 0), Next::Sent(..)));
+    q.received(B, id, 2, 0);
+    assert_eq!(replies.take(), [(4, 40, 2)]);
+    assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
+    // ReplyMessage: the answer at once, the copy only when the procedure
+    // returns.
+    let id = q.send_proxy(B, env(), 5, 50, Some(0x2000), 0).unwrap();
     assert!(matches!(take(&mut q, B, any(), true, 0), Next::Sent(..)));
     assert!(q.reply(B, 5, 0));
-    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_REPLIED, 5));
+    assert_eq!(replies.take(), [(5, 50, 5)]);
     assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
     q.received(B, id, 6, 0);
-    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_DONE, 0));
-    // Withdrawn before it is received (its sender timed out): nothing
-    // runs and nothing comes back; once received it cannot be withdrawn.
-    let id = q.send(A, B, Envelope::new(7, 0x4a, 0, 0, false, SendKind::Proxy { data: 9 }), 0).unwrap();
-    assert!(q.withdraw_queued(id));
+    assert_eq!(replies.take(), []);
+    assert_eq!(take(&mut q, A, any(), true, 0), done(0x2000));
+    // Withdrawn before it is received (its sender timed out): nothing runs,
+    // the record is answered 0 and the copy is the caller's to free; once
+    // received it cannot be withdrawn.
+    q.send_proxy(B, env(), 6, 60, Some(0x3000), 0).unwrap();
+    assert_eq!(q.withdraw_proxy(6, 60), Some(Some(0x3000)));
+    assert_eq!(replies.take(), [(6, 60, 0)]);
     assert_eq!(take(&mut q, B, any(), true, 0), Next::Empty);
     assert_eq!(take(&mut q, A, any(), true, 0), Next::Empty);
-    let id = q.send(A, B, Envelope::new(7, 0x4a, 0, 0, false, SendKind::Proxy { data: 9 }), 0).unwrap();
+    let id = q.send_proxy(B, env(), 7, 70, None, 0).unwrap();
     assert!(matches!(take(&mut q, B, any(), true, 0), Next::Sent(..)));
-    assert!(!q.withdraw_queued(id));
+    assert_eq!(q.withdraw_proxy(7, 70), None);
+    assert_eq!(q.withdraw_proxy(7, 71), None, "another sequence number");
     q.received(B, id, 3, 0);
-    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_REPLIED, 3));
-    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_DONE, 0));
-    // A destroyed window: 0, then the end.
-    q.send(A, B, Envelope::new(7, 0x4a, 0, 0, false, SendKind::Proxy { data: 9 }), 0).unwrap();
+    assert_eq!(replies.take(), [(7, 70, 3)]);
+    // A destroyed window: 0, then the copy.
+    q.send_proxy(B, env(), 8, 80, Some(0x4000), 0).unwrap();
     assert_eq!(q.next(B, any(), true, u32::MAX, 0, &(), &|h| h != 7), Next::Empty);
-    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_REPLIED, 0));
-    assert_eq!(take(&mut q, A, any(), true, 0), completion(PROXY_DONE, 0));
-    assert!(q.sends.is_empty());
+    assert_eq!(replies.take(), [(8, 80, 0)]);
+    assert_eq!(take(&mut q, A, any(), true, 0), done(0x4000));
+    // An ended receiver thread: 0.
+    q.send_proxy(B, env(), 9, 90, None, 0).unwrap();
+    q.end_thread(B, 0);
+    assert_eq!(replies.take(), [(9, 90, 0)]);
+    assert!(q.sends.is_empty() && q.proxies.is_empty());
 }
 
 #[test]

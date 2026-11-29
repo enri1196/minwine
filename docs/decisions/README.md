@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-536 entries: 525 active, 11 superseded.
+537 entries: 526 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -552,14 +552,15 @@ is in `claude.md`, section "Decisions".
 | D536 | Win32 named-object names are case-sensitive | active | M9 | — | — | [D536-win32-named-object-names-are-case-sensitive.md](D536-win32-named-object-names-are-case-sensitive.md) |
 | D537 | The prefix object region: joining, ids and recovery | active | M10 | D538 | — | [D537-the-prefix-object-region-joining-ids-and-recovery.md](D537-the-prefix-object-region-joining-ids-and-recovery.md) |
 | D538 | Windows across processes: a prefix-wide window table, HWNDs and inboxes | active | M10 | D539, D540, D543 | — | [D538-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md](D538-windows-across-processes-a-prefix-wide-window-table-hwnds-and-inboxes.md) |
-| D539 | One inbox per process, and a host thread that delivers other processes' posts | active | M10 | D540 | — | [D539-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md](D539-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md) |
-| D540 | Sends across processes: a proxy queue, send and reply records, and a data pool | active | M10 | D541 | — | [D540-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md](D540-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md) |
-| D541 | Native run r3: timed-out sends are withdrawn, SMTO_ABORTIFHUNG waits out its timeout | active | M10 | — | — | [D541-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md](D541-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md) |
+| D539 | One inbox per process, and a host thread that delivers other processes' posts | active | M10 | D540, D548 | — | [D539-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md](D539-one-inbox-per-process-and-a-host-thread-that-delivers-other-processes-posts.md) |
+| D540 | Sends across processes: a proxy queue, send and reply records, and a data pool | active | M10 | D541, D548 | — | [D540-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md](D540-sends-across-processes-a-proxy-queue-send-and-reply-records-and-a-data-pool.md) |
+| D541 | Native run r3: timed-out sends are withdrawn, SMTO_ABORTIFHUNG waits out its timeout | active | M10 | D548 | — | [D541-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md](D541-native-run-r3-timed-out-sends-are-withdrawn-smto-abortifhung-waits-its-timeout.md) |
 | D542 | Second-instance steps in the Notepad++ and SumatraPDF scripts | active | M10 | — | — | [D542-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md](D542-second-instance-steps-in-the-notepad-plus-plus-and-sumatrapdf-scripts.md) |
 | D543 | Notepad++'s hand-over: message-only windows, a no-op message filter, read-only tokens and image paths | active | M10 | D544 | — | [D543-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md](D543-notepad-plus-plus-hand-over-message-only-windows-a-no-op-message-filter-read-only-tokens-and-image-paths.md) |
 | D544 | Native runs of m9_second_instance: how message-only windows are found | active | M10 | — | — | [D544-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md](D544-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md) |
 | D545 | Launcher titles in the M10 target set: Unvanquished and its dedicated server | active | M10 | — | — | [D545-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md](D545-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md) |
 | D546 | OpenGL through Mesa's Zink on our Vulkan: a pinned PE build | active | M10 | — | — | [D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md](D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md) |
 | D547 | Window-message benchmark workloads may import user32 | active | M10 | — | — | [D547-window-message-benchmark-workloads-may-import-user32.md](D547-window-message-benchmark-workloads-may-import-user32.md) |
+| D548 | Cross-process sends: an indexed ring, and replies from the window thread | active | M10 | — | — | [D548-cross-process-sends-an-indexed-ring-and-replies-from-the-window-thread.md](D548-cross-process-sends-an-indexed-ring-and-replies-from-the-window-thread.md) |
 
 <!-- index:end -->

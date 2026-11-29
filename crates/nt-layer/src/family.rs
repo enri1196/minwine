@@ -32,12 +32,12 @@ use sys::shm::SharedMap;
 
 use crate::sync::{MutexState, SyncError};
 
-/// `MWFAMLY4`: the arena with the window table (D538) and the members'
-/// image paths (D543).
-const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY4");
+/// `MWFAMLY5`: the arena with the window table (D538), the members' image
+/// paths (D543) and inbox lists (D548).
+const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY5");
 /// The arena layout version (D272; 2 since D276/D277, 3 since D538, 4 since
-/// D543).
-pub const VERSION: u32 = 4;
+/// D543, 5 since D548).
+pub const VERSION: u32 = 5;
 /// Windows in the prefix at once (D538): the window table's entries.
 pub const WINDOW_CAP: usize = 16384;
 /// The window slot never allocated: slot 15 with generation 1 is
@@ -79,6 +79,8 @@ const H_POSTS: usize = 140;
 const H_POST_SEQ: usize = 144;
 /// The image path array's units per member (D543).
 const H_IMAGES: usize = 152;
+/// Free posted records (D548): the first one's index + 1 (0: none).
+const H_FREE_POST: usize = 156;
 const H_NEXT_ID: usize = 32;
 const H_LAST_SWEEP: usize = 40;
 const H_SWEEPS: usize = 48;
@@ -218,14 +220,18 @@ const TX_TITLE: usize = 32 + 2 * TEXT_UNITS;
 
 // The inboxes (D539): one per member, its family event.
 const INBOXES: usize = TEXTS + TEXT_CAP * TEXT_SIZE;
-const INBOX_SIZE: usize = 16;
+const INBOX_SIZE: usize = 24;
 const IB_STATE: usize = 0;
 const IB_SLOT: usize = 4;
 const IB_GEN: usize = 8;
+/// The member's waiting records, a FIFO list (D548): the first and last
+/// record's index + 1 (0: none).
+const IB_HEAD: usize = 12;
+const IB_TAIL: usize = 16;
 // Messages posted to another member's windows (D539).
 pub const POST_CAP: usize = 8192;
 const POSTS: usize = INBOXES + MEMBER_CAP * INBOX_SIZE;
-const POST_SIZE: usize = 80;
+const POST_SIZE: usize = 88;
 const PR_STATE: usize = 0;
 /// The member whose inbox the record is in.
 const PR_MEMBER: usize = 4;
@@ -246,6 +252,8 @@ const PR_DATA: usize = 64;
 const PR_DATA_LEN: usize = 68;
 /// A reply's result (D540).
 const PR_RESULT: usize = 72;
+/// The next record's index + 1 in its inbox list or the free list (D548).
+const PR_NEXT: usize = 80;
 /// Record kinds (D539, D540).
 const K_POST: u32 = 0;
 const K_SEND: u32 = 1;
@@ -505,6 +513,12 @@ fn init_layout(map: &SharedMap, next_id: u64) -> io::Result<()> {
         map.u32_at(PACKETS + i * PACKET_SIZE + P_NEXT).store(next, Ordering::Relaxed);
     }
     map.u32_at(H_FREE_PACKET).store(1, Ordering::Relaxed);
+    // The posted records' free list (D548), as the packets'.
+    for i in 0..POST_CAP {
+        let next = if i + 1 < POST_CAP { i as u32 + 2 } else { 0 };
+        map.u32_at(POSTS + i * POST_SIZE + PR_NEXT).store(next, Ordering::Relaxed);
+    }
+    map.u32_at(H_FREE_POST).store(1, Ordering::Relaxed);
     Ok(())
 }
 
@@ -1152,6 +1166,17 @@ impl Family {
         self.foreign_at(slot as usize)
     }
 
+    /// Is `slot`/`generation` another member's live window (D538)? The
+    /// table's owner field only, without the texts (D548).
+    pub fn is_foreign_window(&self, slot: u32, generation: u32) -> bool {
+        if slot as usize >= WINDOW_CAP {
+            return false;
+        }
+        let _g = self.lock();
+        let o = WINDOWS + slot as usize * WINDOW_SIZE;
+        self.get(o + WN_STATE) == LIVE && self.get(o + WN_GEN) == generation && self.get(o + WN_MEMBER) != self.member
+    }
+
     /// Every other member's published top-level window, in table order
     /// (D538): what `FindWindow` and `EnumWindows` add to this process's.
     pub fn foreign_top_level(&self) -> Vec<ForeignWindow> {
@@ -1220,14 +1245,15 @@ impl Family {
         wparam: u64,
         lparam: u64,
     ) -> Result<(), u32> {
-        self.to_window(slot, generation, K_POST, message, wparam, lparam, 0, 0, None)
+        self.to_window(slot, generation, K_POST, message, wparam, lparam, 0, 0, None).map(|_| ())
     }
 
     /// Send a message to another member's window (D540): `key` is the
     /// sender's own id for the reply, which comes back to its inbox as
     /// [`Incoming::Reply`]; `notify` sends want no reply. `data` (at most
     /// [`DATA_SLOT_SIZE`]) is copied through the data pool for WM_COPYDATA;
-    /// a full pool is `ERROR_NOT_ENOUGH_QUOTA`.
+    /// a full pool is `ERROR_NOT_ENOUGH_QUOTA`. The record and its sequence
+    /// number, which a withdrawal names (D548).
     #[allow(clippy::too_many_arguments)]
     pub fn send_to_window(
         &self,
@@ -1240,7 +1266,7 @@ impl Family {
         from_tid: u32,
         notify: bool,
         data: Option<&[u8]>,
-    ) -> Result<(), u32> {
+    ) -> Result<(u32, u64), u32> {
         let kind = if notify { K_NOTIFY } else { K_SEND };
         self.to_window(slot, generation, kind, message, wparam, lparam, key, from_tid, data)
     }
@@ -1257,7 +1283,7 @@ impl Family {
         key: u64,
         from_tid: u32,
         data: Option<&[u8]>,
-    ) -> Result<(), u32> {
+    ) -> Result<(u32, u64), u32> {
         if slot as usize >= WINDOW_CAP {
             return Err(1400);
         }
@@ -1278,11 +1304,14 @@ impl Family {
             return Err(1400);
         }
         let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
-        let r = (0..POST_CAP).find(|&r| self.get(POSTS + r * POST_SIZE + PR_STATE) == FREE).ok_or(1816u32)?;
+        let ds = match data {
+            Some(_) => Some((0..DATA_SLOTS).find(|&i| self.get(DATA_MAP + 4 * i) == FREE).ok_or(1816u32)?),
+            None => None,
+        };
+        let r = self.alloc_record().ok_or(1816u32)?;
         let o = POSTS + r * POST_SIZE;
-        let (dslot, dlen) = match data {
-            Some(d) => {
-                let ds = (0..DATA_SLOTS).find(|&i| self.get(DATA_MAP + 4 * i) == FREE).ok_or(1816u32)?;
+        let (dslot, dlen) = match (data, ds) {
+            (Some(d), Some(ds)) => {
                 self.put(DATA_MAP + 4 * ds, LIVE);
                 for (k, chunk) in d.chunks(4).enumerate() {
                     let mut b = [0u8; 4];
@@ -1291,7 +1320,7 @@ impl Family {
                 }
                 (ds as u32 + 1, d.len() as u32)
             }
-            None => (0, 0),
+            _ => (0, 0),
         };
         let seq = self.w64(H_POST_SEQ).fetch_add(1, Ordering::Relaxed);
         self.put(o + PR_KIND, kind);
@@ -1308,28 +1337,91 @@ impl Family {
         self.w64(o + PR_WPARAM).store(wparam, Ordering::Relaxed);
         self.w64(o + PR_LPARAM).store(lparam, Ordering::Relaxed);
         self.w32(o + PR_STATE).store(LIVE, Ordering::Release);
+        self.push_inbox(member, r);
         let _ = self.set_state(&g, event, ObjState::Event { manual: true, signaled: true });
-        Ok(())
+        Ok((r as u32, seq))
     }
 
-    /// Everything in this member's inbox, in sequence order, taken from
+    /// A free record, taken from the free list (D548).
+    fn alloc_record(&self) -> Option<usize> {
+        let first = self.get(H_FREE_POST);
+        if first == 0 || first as usize > POST_CAP {
+            return None;
+        }
+        let r = first as usize - 1;
+        self.put(H_FREE_POST, self.get(POSTS + r * POST_SIZE + PR_NEXT));
+        self.put(POSTS + r * POST_SIZE + PR_NEXT, 0);
+        Some(r)
+    }
+
+    /// Record `r` is free again: onto the free list (D548). It is on no
+    /// inbox list.
+    fn free_record(&self, r: usize) {
+        let o = POSTS + r * POST_SIZE;
+        self.put(o + PR_STATE, FREE);
+        self.put(o + PR_NEXT, self.get(H_FREE_POST));
+        self.put(H_FREE_POST, r as u32 + 1);
+    }
+
+    /// Append record `r` to `member`'s inbox list (D548); its
+    /// [`PR_MEMBER`] is `member`.
+    fn push_inbox(&self, member: u32, r: usize) {
+        let ib = INBOXES + member as usize * INBOX_SIZE;
+        self.put(POSTS + r * POST_SIZE + PR_NEXT, 0);
+        match self.get(ib + IB_TAIL) {
+            0 => self.put(ib + IB_HEAD, r as u32 + 1),
+            t => self.put(POSTS + (t as usize - 1) * POST_SIZE + PR_NEXT, r as u32 + 1),
+        }
+        self.put(ib + IB_TAIL, r as u32 + 1);
+    }
+
+    /// Take record `r` out of `member`'s inbox list (D548): true if it was
+    /// there.
+    fn unlink_inbox(&self, member: u32, r: usize) -> bool {
+        let ib = INBOXES + member as usize * INBOX_SIZE;
+        let want = r as u32 + 1;
+        let mut prev = 0u32;
+        let mut cur = self.get(ib + IB_HEAD);
+        while cur != 0 && cur as usize <= POST_CAP {
+            let next = self.get(POSTS + (cur as usize - 1) * POST_SIZE + PR_NEXT);
+            if cur == want {
+                match prev {
+                    0 => self.put(ib + IB_HEAD, next),
+                    p => self.put(POSTS + (p as usize - 1) * POST_SIZE + PR_NEXT, next),
+                }
+                if self.get(ib + IB_TAIL) == want {
+                    self.put(ib + IB_TAIL, prev);
+                }
+                return true;
+            }
+            prev = cur;
+            cur = next;
+        }
+        false
+    }
+
+    /// Everything in this member's inbox, in the order it came, taken from
     /// the ring; the inbox event is reset in the same step, so nothing is
-    /// missed (D539, D540). A send that wants a reply stays in the ring,
-    /// taken, until [`reply`](Self::reply), so that its sender learns of a
-    /// receiver that dies first.
+    /// missed (D539, D540, D548). A send that wants a reply stays in the
+    /// ring, taken, until [`reply`](Self::reply), so that its sender learns
+    /// of a receiver that dies first.
     pub fn take_inbox(&self) -> Vec<Incoming> {
         let g = self.lock();
-        let mut out: Vec<(u64, Incoming)> = Vec::new();
-        for r in 0..POST_CAP {
+        let mut out: Vec<Incoming> = Vec::new();
+        let ib = INBOXES + self.member as usize * INBOX_SIZE;
+        let mut next = self.get(ib + IB_HEAD);
+        self.put(ib + IB_HEAD, 0);
+        self.put(ib + IB_TAIL, 0);
+        while next != 0 && next as usize <= POST_CAP {
+            let r = next as usize - 1;
             let o = POSTS + r * POST_SIZE;
+            next = self.get(o + PR_NEXT);
+            self.put(o + PR_NEXT, 0);
             let state = self.get(o + PR_STATE);
-            if self.get(o + PR_MEMBER) != self.member {
-                continue;
-            }
             let seq = self.w64(o + PR_SEQ).load(Ordering::Relaxed);
             if state == WITHDRAWN {
                 self.put(o + PR_STATE, TAKEN);
-                out.push((seq, Incoming::Withdrawn(r as u32, seq)));
+                out.push(Incoming::Withdrawn(r as u32, seq));
                 continue;
             }
             if state != LIVE {
@@ -1345,32 +1437,34 @@ impl Family {
             let item = match self.get(o + PR_KIND) {
                 kind @ (K_SEND | K_NOTIFY) => {
                     let data = self.take_data(o);
-                    let sync = kind == K_SEND;
-                    self.put(o + PR_STATE, if sync { TAKEN } else { FREE });
-                    Incoming::Send { message, data, reply: sync.then_some((r as u32, seq)) }
+                    if kind == K_SEND {
+                        self.put(o + PR_STATE, TAKEN);
+                    } else {
+                        self.free_record(r);
+                    }
+                    Incoming::Send { message, data, reply: (kind == K_SEND).then_some((r as u32, seq)) }
                 }
                 kind @ (K_REPLY | K_REPLY_DEAD) => {
-                    self.put(o + PR_STATE, FREE);
-                    Incoming::Reply {
+                    let item = Incoming::Reply {
                         key: self.w64(o + PR_KEY).load(Ordering::Relaxed),
                         result: self.w64(o + PR_RESULT).load(Ordering::Relaxed),
                         dead: kind == K_REPLY_DEAD,
-                    }
+                    };
+                    self.free_record(r);
+                    item
                 }
                 _ => {
-                    self.put(o + PR_STATE, FREE);
+                    self.free_record(r);
                     Incoming::Post(message)
                 }
             };
-            out.push((seq, item));
+            out.push(item);
         }
-        let ib = INBOXES + self.member as usize * INBOX_SIZE;
         if self.get(ib + IB_STATE) == LIVE {
             let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
             let _ = self.set_state_quiet(&g, event, ObjState::Event { manual: true, signaled: false });
         }
-        out.sort_by_key(|(seq, _)| *seq);
-        out.into_iter().map(|(_, i)| i).collect()
+        out
     }
 
     /// The posted messages of [`take_inbox`](Self::take_inbox) only (tests).
@@ -1403,59 +1497,77 @@ impl Family {
         }
         let g = self.lock();
         let o = POSTS + r as usize * POST_SIZE;
-        if !matches!(self.get(o + PR_STATE), TAKEN | WITHDRAWN) || self.w64(o + PR_SEQ).load(Ordering::Relaxed) != seq {
+        let state = self.get(o + PR_STATE);
+        if !matches!(state, TAKEN | WITHDRAWN) || self.w64(o + PR_SEQ).load(Ordering::Relaxed) != seq {
             return;
+        }
+        // A withdrawal mark not taken yet is still on this member's list.
+        if state == WITHDRAWN {
+            self.unlink_inbox(self.get(o + PR_MEMBER), r as usize);
         }
         self.reply_at(&g, o, result, K_REPLY);
     }
 
-    /// This member's send `key` timed out (D540; native run r3: a send its
-    /// sender gave up on never reaches the procedure if it has not started).
-    /// A record not taken yet is freed; a taken one is marked for its
-    /// receiver, whose inbox event is set. Any reply that still comes finds
-    /// no outgoing envelope and is dropped.
-    pub fn withdraw(&self, key: u64) {
-        let g = self.lock();
-        for r in 0..POST_CAP {
-            let o = POSTS + r * POST_SIZE;
-            let state = self.get(o + PR_STATE);
-            if !matches!(state, LIVE | TAKEN)
-                || self.get(o + PR_KIND) != K_SEND
-                || self.get(o + PR_FROM) != self.member
-                || self.w64(o + PR_KEY).load(Ordering::Relaxed) != key
-            {
-                continue;
-            }
-            if state == LIVE {
-                self.free_data(o);
-                self.put(o + PR_STATE, FREE);
-                return;
-            }
-            self.put(o + PR_STATE, WITHDRAWN);
-            let member = self.get(o + PR_MEMBER);
-            let ib = INBOXES + member as usize * INBOX_SIZE;
-            if (member as usize) < MEMBER_CAP && self.get(ib + IB_STATE) == LIVE {
-                let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
-                let _ = self.set_state(&g, event, ObjState::Event { manual: true, signaled: true });
-            }
+    /// This member's send `key` in record `r` (sequence `seq`, as
+    /// [`send_to_window`](Self::send_to_window) returned them) timed out
+    /// (D540, D548; native run r3: a send its sender gave up on never
+    /// reaches the procedure if it has not started). A record not taken yet
+    /// is freed; a taken one is marked for its receiver, whose inbox event
+    /// is set. Any reply that still comes finds no outgoing envelope and is
+    /// dropped. Nothing if the record is no longer that send.
+    pub fn withdraw(&self, r: u32, seq: u64, key: u64) {
+        if r as usize >= POST_CAP {
             return;
         }
+        let r = r as usize;
+        let g = self.lock();
+        let o = POSTS + r * POST_SIZE;
+        let state = self.get(o + PR_STATE);
+        if !matches!(state, LIVE | TAKEN)
+            || self.get(o + PR_KIND) != K_SEND
+            || self.get(o + PR_FROM) != self.member
+            || self.w64(o + PR_SEQ).load(Ordering::Relaxed) != seq
+            || self.w64(o + PR_KEY).load(Ordering::Relaxed) != key
+        {
+            return;
+        }
+        let member = self.get(o + PR_MEMBER);
+        if (member as usize) >= MEMBER_CAP {
+            return;
+        }
+        if state == LIVE {
+            self.unlink_inbox(member, r);
+            self.free_data(o);
+            self.free_record(r);
+            return;
+        }
+        let ib = INBOXES + member as usize * INBOX_SIZE;
+        if self.get(ib + IB_STATE) != LIVE {
+            return;
+        }
+        self.put(o + PR_STATE, WITHDRAWN);
+        self.push_inbox(member, r);
+        let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
+        let _ = self.set_state(&g, event, ObjState::Event { manual: true, signaled: true });
     }
 
-    /// Turn the send record at `o` into a reply of `kind` for its sender,
-    /// or free it if the sender has no inbox any more.
+    /// Turn the send record at `o`, on no inbox list, into a reply of
+    /// `kind` for its sender, or free it if the sender has no inbox any
+    /// more.
     fn reply_at(&self, g: &Guard<'_>, o: usize, result: u64, kind: u32) {
         self.free_data(o);
+        let r = (o - POSTS) / POST_SIZE;
         let from = self.get(o + PR_FROM);
         let ib = INBOXES + from as usize * INBOX_SIZE;
         if from as usize >= MEMBER_CAP || self.get(ib + IB_STATE) != LIVE {
-            self.put(o + PR_STATE, FREE);
+            self.free_record(r);
             return;
         }
         self.put(o + PR_KIND, kind);
         self.put(o + PR_MEMBER, from);
         self.w64(o + PR_RESULT).store(result, Ordering::Relaxed);
         self.w32(o + PR_STATE).store(LIVE, Ordering::Release);
+        self.push_inbox(from, r);
         let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
         let _ = self.set_state(g, event, ObjState::Event { manual: true, signaled: true });
     }
@@ -1586,7 +1698,12 @@ impl Family {
         // Its inbox and the records for it go (D539); a send to it that
         // waits for an answer is answered as dead, so its sender wakes
         // (D540).
-        self.put(INBOXES + i as usize * INBOX_SIZE + IB_STATE, FREE);
+        // Its list goes with it: every record on it is the member's, and is
+        // answered or freed below (D548).
+        let ib = INBOXES + i as usize * INBOX_SIZE;
+        self.put(ib + IB_STATE, FREE);
+        self.put(ib + IB_HEAD, 0);
+        self.put(ib + IB_TAIL, 0);
         for r in 0..POST_CAP {
             let o = POSTS + r * POST_SIZE;
             let state = self.get(o + PR_STATE);
@@ -1595,7 +1712,7 @@ impl Family {
                     self.reply_at(g, o, 0, K_REPLY_DEAD);
                 } else {
                     self.free_data(o);
-                    self.put(o + PR_STATE, FREE);
+                    self.free_record(r);
                 }
             }
         }

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D548
 - **Superseded by:** —
 
 **Decision.** Native run r3 (46121042150) of `m9_launcher_probe` added a

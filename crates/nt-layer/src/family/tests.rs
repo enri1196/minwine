@@ -382,24 +382,75 @@ fn a_send_its_sender_gave_up_on_is_withdrawn() {
     other.ensure_inbox().unwrap();
     let (slot, generation) = other.alloc_window(44).unwrap();
     // Not taken yet: the record and its data go, the receiver sees nothing.
-    f.send_to_window(slot, generation, 0x4A, 0, 0, 5, 12, false, Some(b"gone")).unwrap();
-    f.withdraw(5);
-    assert_eq!(other.take_inbox(), vec![]);
+    // It leaves the receiver's list from between two posts (D548).
+    f.post_to_window(slot, generation, 0x8000, 0, 0).unwrap();
+    let (r5, s5) = f.send_to_window(slot, generation, 0x4A, 0, 0, 5, 12, false, Some(b"gone")).unwrap();
+    f.post_to_window(slot, generation, 0x8002, 0, 0).unwrap();
+    f.withdraw(r5, s5, 4);
+    f.withdraw(r5, s5 + 1, 5);
+    assert_eq!(other.take_inbox().len(), 3, "another key or sequence number is not it");
+    let (r5, s5) = f.send_to_window(slot, generation, 0x4A, 0, 0, 5, 12, false, Some(b"gone")).unwrap();
+    f.post_to_window(slot, generation, 0x8002, 0, 0).unwrap();
+    f.withdraw(r5, s5, 5);
+    assert_eq!(other.take_posts().iter().map(|p| p.message).collect::<Vec<_>>(), [0x8002]);
     // Taken: the receiver is told once, and its answer still frees the
     // record (the sender drops the reply).
-    f.send_to_window(slot, generation, 0x8001, 0, 0, 6, 12, false, None).unwrap();
+    let (r6, s6) = f.send_to_window(slot, generation, 0x8001, 0, 0, 6, 12, false, None).unwrap();
     let got = other.take_inbox();
     let Incoming::Send { reply: Some((r, seq)), .. } = got[0] else { panic!("{got:?}") };
-    f.withdraw(6);
+    assert_eq!((r, seq), (r6, s6));
+    f.withdraw(r6, s6, 6);
     assert_eq!(other.take_inbox(), vec![Incoming::Withdrawn(r, seq)]);
     assert_eq!(other.take_inbox(), vec![]);
     other.reply(r, seq, 0);
     assert_eq!(f.take_inbox(), vec![Incoming::Reply { key: 6, result: 0, dead: false }]);
+    // Answered while its withdrawal mark still waits: the mark goes from
+    // the receiver's list with it.
+    let (r7, s7) = f.send_to_window(slot, generation, 0x8001, 0, 0, 7, 12, false, None).unwrap();
+    assert_eq!(other.take_inbox().len(), 1);
+    f.withdraw(r7, s7, 7);
+    other.reply(r7, s7, 1);
+    assert_eq!(other.take_inbox(), vec![]);
+    assert_eq!(f.take_inbox(), vec![Incoming::Reply { key: 7, result: 1, dead: false }]);
     // The pool and the ring are whole again.
     for k in 0..DATA_SLOTS as u64 {
         f.send_to_window(slot, generation, 0x4A, 0, 0, 100 + k, 12, false, Some(b"x")).unwrap();
     }
     assert_eq!(other.take_inbox().len(), DATA_SLOTS);
+}
+
+/// The ring's records are lists (D548): an inbox gets its records in the
+/// order they came, a reply included, and every record comes back to the
+/// free list, so the whole ring is used again and again.
+#[test]
+fn inbox_lists_keep_arrival_order_and_records_are_reused() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
+    f.release_reservation(i);
+    f.ensure_inbox().unwrap();
+    other.ensure_inbox().unwrap();
+    let (slot, generation) = other.alloc_window(44).unwrap();
+    let (mine, my_gen) = f.alloc_window(48).unwrap();
+    // The receiver posts, then answers: the post comes first.
+    f.send_to_window(slot, generation, 0x8001, 0, 0, 9, 12, false, None).unwrap();
+    let got = other.take_inbox();
+    let Incoming::Send { reply: Some((r, seq)), .. } = got[0] else { panic!("{got:?}") };
+    other.post_to_window(mine, my_gen, 0x8005, 0, 0).unwrap();
+    other.reply(r, seq, 3);
+    let got = f.take_inbox();
+    assert!(matches!(got[0], Incoming::Post(p) if p.message == 0x8005), "{got:?}");
+    assert_eq!(got[1], Incoming::Reply { key: 9, result: 3, dead: false });
+    // A full ring is ERROR_NOT_ENOUGH_QUOTA; taking it empties it.
+    for round in 0..3u32 {
+        for n in 0..POST_CAP as u32 {
+            f.post_to_window(slot, generation, n, u64::from(round), 0).unwrap();
+        }
+        assert_eq!(f.post_to_window(slot, generation, 0, 0, 0), Err(1816));
+        let got = other.take_posts();
+        assert_eq!(got.len(), POST_CAP);
+        assert!(got.iter().enumerate().all(|(n, p)| p.message == n as u32), "in posting order");
+    }
 }
 
 #[test]

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M10
-- **Amended by:** D540
+- **Amended by:** D540, D548
 - **Superseded by:** —
 
 **Decision.** A message posted to another process's window does not wait

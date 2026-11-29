@@ -129,20 +129,45 @@ pub enum SendKind {
     /// `SendMessageCallback`: the sender's thread gets the result later.
     Callback { proc: u64, data: u64 },
     /// A send from another process (D540), queued by this process's inbox
-    /// thread from its proxy queue: the receiver sees a plain send
-    /// (`ISMEX_SEND`). The proxy queue gets two completions with `data`: the
-    /// result ([`PROXY_REPLIED`], early after a `ReplyMessage`), for the
-    /// inbox thread to reply with, then [`PROXY_DONE`] once the window
-    /// procedure has returned, when what the call borrowed can be freed.
+    /// thread from its proxy queue ([`Queues::send_proxy`]): the receiver
+    /// sees a plain send (`ISMEX_SEND`). `data` names its entry in the
+    /// queues' table of proxy sends. Its result goes to the ring by the
+    /// [`ProxyReply`] as it is produced (early after a `ReplyMessage`), from
+    /// the thread that produces it (D548). Once the window procedure has
+    /// returned, a send that borrowed a WM_COPYDATA copy gives the proxy
+    /// queue a [`PROXY_DONE`] completion whose `data` is the copy, for the
+    /// inbox thread to free.
     Proxy { data: u64 },
+}
+
+/// Where a proxy send's result goes (D548): the prefix region's
+/// [`reply`](crate::family::Family::reply) to ring record `record` with
+/// sequence number `seq`.
+pub trait ProxyReply: Send + Sync + std::fmt::Debug {
+    fn reply(&self, record: u32, seq: u64, result: u64);
+}
+
+impl ProxyReply for crate::family::Family {
+    fn reply(&self, record: u32, seq: u64, result: u64) {
+        crate::family::Family::reply(self, record, seq, result);
+    }
+}
+
+/// A send from another process being answered (D548): its ring record,
+/// the WM_COPYDATA copy it borrowed, and the local send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ProxyAnswer {
+    record: u32,
+    seq: u64,
+    copy: Option<u64>,
+    local: u64,
 }
 
 /// The thread id of a process's proxy queue (D540): the inbox thread's,
 /// never a Windows thread id (those are multiples of 4).
 pub const PROXY_TID: u32 = 1;
-/// A proxy send's completion `proc`: its result (D540).
-pub const PROXY_REPLIED: u64 = 0;
-/// A proxy send's completion `proc`: its window procedure returned (D540).
+/// A proxy send's completion `proc`: its window procedure returned and its
+/// WM_COPYDATA copy, the completion's `data`, can be freed (D540, D548).
 pub const PROXY_DONE: u64 = 1;
 
 /// A sent message between threads (an envelope): what the receiver's
@@ -166,6 +191,9 @@ pub struct Envelope {
     reply: Option<u64>,
     /// The sender took the reply or stopped waiting (a timeout).
     sender_done: bool,
+    /// An outgoing send's ring record and sequence number (D548), which a
+    /// withdrawal names.
+    remote: Option<(u32, u64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,6 +220,7 @@ impl Envelope {
             state: State::Queued,
             reply: None,
             sender_done: false,
+            remote: None,
         }
     }
 }
@@ -324,6 +353,11 @@ pub struct Queues {
     next_timer: u64,
     /// Raw input's records, which WM_INPUT carries (M9 Task 28, D431).
     pub raw: crate::rawinput::Records,
+    /// Sends from other processes being answered, by their `data` (D548).
+    proxies: HashMap<u64, ProxyAnswer>,
+    next_proxy: u64,
+    /// Where their results go: the prefix region, once the inbox starts.
+    replier: Option<std::sync::Arc<dyn ProxyReply>>,
 }
 
 impl Queue {
@@ -896,6 +930,64 @@ impl Queues {
         id
     }
 
+    /// Outgoing send `id` went out in ring record `record` with sequence
+    /// number `seq` (D548).
+    pub fn set_remote(&mut self, id: u64, record: u32, seq: u64) {
+        if let Some(e) = self.sends.get_mut(&id) {
+            e.remote = Some((record, seq));
+        }
+    }
+
+    /// Outgoing send `id`'s ring record and sequence number (D548).
+    pub fn remote(&self, id: u64) -> Option<(u32, u64)> {
+        self.sends.get(&id).and_then(|e| e.remote)
+    }
+
+    /// Where the results of sends from other processes go (D548).
+    pub fn set_replier(&mut self, replier: std::sync::Arc<dyn ProxyReply>) {
+        self.replier = Some(replier);
+    }
+
+    /// A send from another process to thread `to` (D540, D548), from the
+    /// proxy queue: ring record `record` with sequence number `seq` is
+    /// answered with its result; `copy` is the WM_COPYDATA copy it borrows.
+    /// The local send's id; on an error nothing is kept, and the caller
+    /// answers the record and frees the copy.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_proxy(
+        &mut self,
+        to: u32,
+        mut e: Envelope,
+        record: u32,
+        seq: u64,
+        copy: Option<u64>,
+        now: u64,
+    ) -> Result<u64, u32> {
+        self.next_proxy += 1;
+        let key = self.next_proxy;
+        e.kind = SendKind::Proxy { data: key };
+        let local = self.send(PROXY_TID, to, e, now)?;
+        self.proxies.insert(key, ProxyAnswer { record, seq, copy, local });
+        Ok(local)
+    }
+
+    /// The sender of the send in ring record `record` (sequence `seq`)
+    /// stopped waiting (D541, D548): if its procedure has not started it
+    /// never runs, the record is answered 0 and `Some` carries the copy to
+    /// free. `None` if it runs or ran: it is answered as usual.
+    pub fn withdraw_proxy(&mut self, record: u32, seq: u64) -> Option<Option<u64>> {
+        let (&key, a) = self.proxies.iter().find(|(_, a)| a.record == record && a.seq == seq)?;
+        let a = *a;
+        if !self.withdraw_queued(a.local) {
+            return None;
+        }
+        self.proxies.remove(&key);
+        if let Some(r) = &self.replier {
+            r.reply(a.record, a.seq, 0);
+        }
+        Some(a.copy)
+    }
+
     /// The reply from another process to outgoing send `id` (D540): its
     /// sender wakes as for a local reply. Nothing for a send its sender
     /// gave up on.
@@ -974,12 +1066,14 @@ impl Queues {
         let (kind, sender, hwnd, message, gone) = (e.kind, e.sender, e.hwnd, e.message, e.sender_done);
         match kind {
             SendKind::Sync if !gone => self.kick(sender, now, false),
-            SendKind::Callback { .. } | SendKind::Proxy { .. } => {
-                let (proc, data) = match kind {
-                    SendKind::Callback { proc, data } => (proc, data),
-                    SendKind::Proxy { data } => (PROXY_REPLIED, data),
-                    _ => unreachable!("matched"),
-                };
+            // Another process's send: its answer goes to the ring from this
+            // thread, with no hop through the inbox thread (D548).
+            SendKind::Proxy { data } => {
+                if let (Some(a), Some(r)) = (self.proxies.get(&data), &self.replier) {
+                    r.reply(a.record, a.seq, result);
+                }
+            }
+            SendKind::Callback { proc, data } => {
                 if let Some(q) = self.threads.get_mut(&sender) {
                     q.callbacks.push_back(Completion { proc, hwnd, message, data, result });
                     q.new_bits |= qs::SENDMESSAGE;
@@ -1000,10 +1094,14 @@ impl Queues {
         if kind != SendKind::Sync || e.sender_done {
             self.sends.remove(&id);
         }
+        // A borrowed WM_COPYDATA copy goes once the procedure has returned:
+        // the inbox thread frees it (D540, D548).
         if let SendKind::Proxy { data } = kind
+            && let Some(a) = self.proxies.remove(&data)
+            && let Some(copy) = a.copy
             && let Some(q) = self.threads.get_mut(&sender)
         {
-            q.callbacks.push_back(Completion { proc: PROXY_DONE, hwnd, message, data, result: 0 });
+            q.callbacks.push_back(Completion { proc: PROXY_DONE, hwnd, message, data: copy, result: 0 });
             q.new_bits |= qs::SENDMESSAGE;
             self.kick(sender, now, false);
         }

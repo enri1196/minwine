@@ -802,6 +802,16 @@ impl Windows {
         self.region.as_ref().map(|r| r.foreign_message_only()).unwrap_or_default()
     }
 
+    /// Is `hwnd` another process's window (D538)? As [`foreign`](Self::foreign)
+    /// without reading its texts (D548).
+    pub fn is_foreign(&self, hwnd: u64) -> bool {
+        let Some(region) = self.region.as_ref() else { return false };
+        if self.index(hwnd).is_ok() {
+            return false;
+        }
+        hwnd_parts(hwnd).is_some_and(|(i, generation)| region.is_foreign_window(i as u32, generation))
+    }
+
     /// Another process's window `hwnd`, from the prefix region (D538):
     /// `None` for this process's windows and for no window.
     pub fn foreign(&self, hwnd: u64) -> Option<crate::family::ForeignWindow> {

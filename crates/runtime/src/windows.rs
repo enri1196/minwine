@@ -46,6 +46,11 @@ impl From<u32> for Error {
 }
 type Result<T> = std::result::Result<T, Error>;
 
+/// A WM_COPYDATA copy from another process (D540, D548): its
+/// COPYDATASTRUCT and room for the largest data.
+const COPY_SIZE: u64 = 24 + nt_layer::family::DATA_SLOT_SIZE as u64;
+/// Freed copies the inbox thread keeps for reuse (D548).
+const SPARE_COPIES: usize = 4;
 const WM_CLOSE: u32 = 0x10;
 const WM_NCCREATE: u32 = 0x81;
 const WM_PAINT: u32 = 0x0F;
@@ -707,13 +712,15 @@ impl<H: Host> Runtime<H> {
 
     // ------------------------------------------------------------ lifetime
 
-    /// Start this process's inbox thread (D539, D540), once, if it is in a
-    /// region. It waits on the inbox event and on its proxy queue, then:
+    /// Start this process's inbox thread (D539, D540, D548), once, if it is
+    /// in a region. It waits on the inbox event and on its proxy queue,
+    /// then:
     /// - moves messages other processes posted into their threads' queues;
     /// - queues their sends as local sends from the proxy queue (a
-    ///   WM_COPYDATA's data copied into this process's memory first);
-    /// - answers each such send when its window procedure's result comes
-    ///   back to the proxy queue;
+    ///   WM_COPYDATA's data copied into this process's memory first), whose
+    ///   receiving threads answer them in the ring themselves (D548);
+    /// - withdraws the sends whose senders gave up (D541);
+    /// - frees each WM_COPYDATA copy once its procedure has returned;
     /// - completes this process's own sends to other processes with their
     ///   replies.
     ///
@@ -731,7 +738,12 @@ impl<H: Host> Runtime<H> {
             return;
         }
         self.ensure_queue(nt_layer::messages::PROXY_TID);
-        let Some(proxy) = lock(&self.windows).queues.source(nt_layer::messages::PROXY_TID).cloned() else { return };
+        let proxy = {
+            let mut ui = lock(&self.windows);
+            ui.queues.set_replier(region.clone());
+            ui.queues.source(nt_layer::messages::PROXY_TID).cloned()
+        };
+        let Some(proxy) = proxy else { return };
         let started = std::thread::Builder::new().name("minwine-inbox".into()).spawn(move || {
             use nt_layer::family::Incoming;
             // A WM_COPYDATA's copy is written to guest memory from this
@@ -739,10 +751,8 @@ impl<H: Host> Runtime<H> {
             // fault handlers, as the reactor's do (D255).
             let Ok(_alt) = sys::signals::install_fault_handlers() else { return };
             use nt_layer::messages::PROXY_TID;
-            // Sends being answered: key -> (record, sequence, copied data,
-            // the local send's id).
-            let mut answering: std::collections::HashMap<u64, (u32, u64, Option<u64>, u64)> = Default::default();
-            let mut next_key = 1u64;
+            // Freed WM_COPYDATA copies, reused (D548).
+            let mut spare: Vec<u64> = Vec::new();
             loop {
                 let ready = {
                     let Some(rt) = me.upgrade() else { return };
@@ -771,6 +781,21 @@ impl<H: Host> Runtime<H> {
                 }
                 let Some(rt) = me.upgrade() else { return };
                 lock(&rt.windows).queues.disarm(PROXY_TID);
+                // The copies of the sends whose procedures returned (D548).
+                loop {
+                    let next = {
+                        let mut ui = lock(&rt.windows);
+                        let now = rt.now_ms();
+                        ui.queues.next(PROXY_TID, Filter::default(), true, qs::SENDMESSAGE, now, &(), &|_| true)
+                    };
+                    match next {
+                        Next::Callback(c) if c.proc == nt_layer::messages::PROXY_DONE => {
+                            rt.free_copy(&mut spare, Some(c.data))
+                        }
+                        Next::Empty => break,
+                        _ => {}
+                    }
+                }
                 let now = rt.now_ms();
                 for item in region.take_inbox() {
                     match item {
@@ -794,7 +819,7 @@ impl<H: Host> Runtime<H> {
                             let mut copied = None;
                             let mut lparam = p.lparam;
                             if let Some(d) = data {
-                                match rt.copy_in(p.lparam, &d) {
+                                match rt.copy_in(&mut spare, p.lparam, &d) {
                                     Some(base) => {
                                         copied = Some(base);
                                         lparam = base;
@@ -807,50 +832,32 @@ impl<H: Host> Runtime<H> {
                                     }
                                 }
                             }
-                            let kind = match reply {
-                                Some((r, seq)) => {
-                                    let key = next_key;
-                                    next_key += 1;
-                                    answering.insert(key, (r, seq, copied, 0));
-                                    SendKind::Proxy { data: key }
-                                }
-                                None => SendKind::Notify,
-                            };
+                            let e = Envelope::new(p.hwnd, p.message, p.wparam, lparam, false, SendKind::Notify);
                             let queued = {
                                 let mut ui = lock(&rt.windows);
                                 if ui.windows.get(p.hwnd).is_err() {
                                     Err(1400)
                                 } else {
-                                    let e = Envelope::new(p.hwnd, p.message, p.wparam, lparam, false, kind);
-                                    ui.queues.send(PROXY_TID, p.tid, e, now)
+                                    match reply {
+                                        Some((r, seq)) => ui.queues.send_proxy(p.tid, e, r, seq, copied, now),
+                                        None => ui.queues.send(PROXY_TID, p.tid, e, now),
+                                    }
                                 }
                             };
-                            if let SendKind::Proxy { data: key } = kind {
-                                match queued {
-                                    Ok(local) => {
-                                        if let Some(a) = answering.get_mut(&key) {
-                                            a.3 = local;
-                                        }
-                                    }
-                                    Err(_) => {
-                                        if let Some((r, seq, mem, _)) = answering.remove(&key) {
-                                            region.reply(r, seq, 0);
-                                            rt.free_copy(mem);
-                                        }
-                                    }
+                            if queued.is_err() {
+                                if let Some((r, seq)) = reply {
+                                    region.reply(r, seq, 0);
                                 }
+                                rt.free_copy(&mut spare, copied);
                             }
                         }
                         Incoming::Withdrawn(r, seq) => {
                             // Its sender timed out: if the procedure has not
-                            // started, it never runs (D540, native run r3).
-                            let found = answering.iter().find(|(_, a)| a.0 == r && a.1 == seq).map(|(k, a)| (*k, a.3));
-                            if let Some((key, local)) = found
-                                && lock(&rt.windows).queues.withdraw_queued(local)
-                                && let Some((r, seq, mem, _)) = answering.remove(&key)
-                            {
-                                region.reply(r, seq, 0);
-                                rt.free_copy(mem);
+                            // started, it never runs (D541); the record is
+                            // answered 0 and the copy goes.
+                            let withdrawn = lock(&rt.windows).queues.withdraw_proxy(r, seq);
+                            if let Some(copy) = withdrawn {
+                                rt.free_copy(&mut spare, copy);
                             }
                         }
                         Incoming::Reply { key, result, dead } => {
@@ -858,37 +865,6 @@ impl<H: Host> Runtime<H> {
                             let result = if dead { 0 } else { result };
                             lock(&rt.windows).queues.complete_proxy(key, result, now);
                         }
-                    }
-                }
-                // Results of the sends this thread queued: their answers.
-                loop {
-                    let next = {
-                        let mut ui = lock(&rt.windows);
-                        let now = rt.now_ms();
-                        ui.queues.next(PROXY_TID, Filter::default(), true, qs::SENDMESSAGE, now, &(), &|_| true)
-                    };
-                    match next {
-                        // The answer goes back at once (early after a
-                        // ReplyMessage); the copy only once the procedure
-                        // has returned.
-                        Next::Callback(c) if c.proc == nt_layer::messages::PROXY_REPLIED => {
-                            if let Some((r, seq, _, _)) = answering.get_mut(&c.data)
-                                && *r != u32::MAX
-                            {
-                                region.reply(*r, *seq, c.result);
-                                *r = u32::MAX;
-                            }
-                        }
-                        Next::Callback(c) => {
-                            if let Some((r, seq, mem, _)) = answering.remove(&c.data) {
-                                if r != u32::MAX {
-                                    region.reply(r, seq, 0);
-                                }
-                                rt.free_copy(mem);
-                            }
-                        }
-                        Next::Empty => break,
-                        _ => {}
                     }
                 }
             }
@@ -899,20 +875,27 @@ impl<H: Host> Runtime<H> {
     }
 
     /// A WM_COPYDATA from another process in this process's memory (D540):
-    /// a COPYDATASTRUCT (`dwData`, `cbData`, `lpData`) followed by the data.
-    fn copy_in(&self, dw_data: u64, data: &[u8]) -> Option<u64> {
-        let size = 24 + data.len() as u64;
-        let base = match lock(&self.vm).reserve_committed(
-            None,
-            size,
-            crate::vm::MemType::Private,
-            crate::vm::Protect::ReadWrite,
-        ) {
-            Ok(b) => b,
-            Err(e) => {
-                self.log(&format!("WM_COPYDATA from another process: no memory for its {} bytes: {e:?}", data.len()));
-                return None;
-            }
+    /// a COPYDATASTRUCT (`dwData`, `cbData`, `lpData`) followed by the data,
+    /// in a spare copy if there is one (D548). Every copy has room for the
+    /// largest data, so any spare fits.
+    fn copy_in(&self, spare: &mut Vec<u64>, dw_data: u64, data: &[u8]) -> Option<u64> {
+        let base = match spare.pop() {
+            Some(b) => b,
+            None => match lock(&self.vm).reserve_committed(
+                None,
+                COPY_SIZE,
+                crate::vm::MemType::Private,
+                crate::vm::Protect::ReadWrite,
+            ) {
+                Ok(b) => b,
+                Err(e) => {
+                    self.log(&format!(
+                        "WM_COPYDATA from another process: no memory for its {} bytes: {e:?}",
+                        data.len()
+                    ));
+                    return None;
+                }
+            },
         };
         let mut cds = [0u8; 24];
         cds[..8].copy_from_slice(&dw_data.to_le_bytes());
@@ -926,8 +909,13 @@ impl<H: Host> Runtime<H> {
         Some(base)
     }
 
-    fn free_copy(&self, base: Option<u64>) {
-        if let Some(b) = base {
+    /// A copy the procedure is done with: kept for the next WM_COPYDATA,
+    /// up to [`SPARE_COPIES`], else released (D548).
+    fn free_copy(&self, spare: &mut Vec<u64>, base: Option<u64>) {
+        let Some(b) = base else { return };
+        if spare.len() < SPARE_COPIES {
+            spare.push(b);
+        } else {
             let _ = lock(&self.vm).release(b);
         }
     }
@@ -1474,7 +1462,7 @@ impl<H: Host> Runtime<H> {
         // Another process's window (D538, D540).
         let region = {
             let ui = lock(&self.windows);
-            if ui.windows.foreign(hwnd).is_some() { ui.windows.region.clone() } else { None }
+            if ui.windows.is_foreign(hwnd) { ui.windows.region.clone() } else { None }
         };
         if let Some(region) = region {
             return self.send_foreign(&region, a, kind, smto, ansi);
@@ -1556,9 +1544,13 @@ impl<H: Host> Runtime<H> {
         }
         let sk = if kind == sf::CALLBACK { SendKind::Callback { proc: a[6], data: a[7] } } else { SendKind::Sync };
         let id = lock(&self.windows).queues.outgoing(ctx.tid, Envelope::new(hwnd, message, wp, lp, ansi, sk));
-        if let Err(e) = region.send_to_window(i as u32, g, message, wp, lparam, id, ctx.tid, false, bytes) {
-            lock(&self.windows).queues.abandon(id);
-            return Err(Error::Win(e));
+        match region.send_to_window(i as u32, g, message, wp, lparam, id, ctx.tid, false, bytes) {
+            // A withdrawal names the record (D548).
+            Ok((r, seq)) => lock(&self.windows).queues.set_remote(id, r, seq),
+            Err(e) => {
+                lock(&self.windows).queues.abandon(id);
+                return Err(Error::Win(e));
+            }
         }
         if kind == sf::CALLBACK {
             self.write_record(out, [rec::QUEUED, 0, 0, 0, 0, 0, 0, id])?;
@@ -1615,14 +1607,14 @@ impl<H: Host> Runtime<H> {
                             Some((rec::CALLBACK, [c.hwnd, c.message.into(), 0, c.result, c.proc, 0, 0], c.data))
                         }
                         _ if now >= deadline => {
-                            let outgoing = queues.is_outgoing(id);
+                            let remote = queues.is_outgoing(id).then(|| queues.remote(id)).flatten();
                             match queues.abandon(id) {
                                 Some(r) => Some((rec::DONE, [0; 7], r)),
                                 None => {
                                     // Another process's window: its record
-                                    // is withdrawn too (D540).
-                                    if outgoing && let Some(region) = &windows.region {
-                                        region.withdraw(id);
+                                    // is withdrawn too (D540, D548).
+                                    if let (Some((r, seq)), Some(region)) = (remote, &windows.region) {
+                                        region.withdraw(r, seq, id);
                                     }
                                     self.write_record(out, [rec::DONE, 0, 0, 0, 0, 0, 0, 0])?;
                                     return Err(Error::Win(TIMEOUT));
@@ -1872,7 +1864,7 @@ impl<H: Host> Runtime<H> {
                     return Ok(1);
                 }
                 // Another process's window: a record for its inbox (D539).
-                if ui.windows.foreign(hwnd).is_some()
+                if ui.windows.is_foreign(hwnd)
                     && let (Some(region), Some((i, g))) = (ui.windows.region.clone(), model::hwnd_parts(hwnd))
                 {
                     region.post_to_window(i as u32, g, message, a[2], a[3])?;
