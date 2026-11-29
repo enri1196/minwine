@@ -1,0 +1,21 @@
+observe native yes
+observe exports createv2_9-absent 0
+exports: ok
+create: ok
+differs mastering default got 2147746288 want 0
+differs mastering cat-bad got 2147746288 want 2147942487
+differs mastering text-id got 2147746288 want 2147942487
+differs mastering empty-id got 2147746288 want 2147942487
+differs mastering bogus-id got 2147746288 want 2147943568
+differs mastering ch1-44101 got 2147746288 want 0
+differs mastering ch6-22050 got 2147746288 want 0
+differs mastering novirtual got 2147746288 want 0
+differs buffers setup got 0 want 1
+differs tone setup got 0 want 1
+differs sequence setup got 0 want 1
+differs control setup got 0 want 1
+differs lifetime setup got 0 want 1
+differs lifetime setup-2 got 0 want 1
+observe exit-thread skipped
+m9 xaudio2: fail
+FAIL exit-in-callback the process outlived ExitProcess in OnProcessingPassEnd
