@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D565
 - **Superseded by:** —
 
 **Decision.** The main session applies native run r6 (GitHub run

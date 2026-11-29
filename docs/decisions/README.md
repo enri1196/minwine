@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-553 entries: 542 active, 11 superseded.
+554 entries: 543 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -574,9 +574,10 @@ is in `claude.md`, section "Decisions".
 | D558 | M9 Task 34: submix voices, the voice graph, levels, rates, filters, operation sets and performance data (amends D549, D550, D554) | active | M9 | D561 | — | [D558-m9-task-34-submix-voices-the-voice-graph-levels-rates-filters-operation-sets-and-performance-data-amends-d549-d550-d554.md](D558-m9-task-34-submix-voices-the-voice-graph-levels-rates-filters-operation-sets-and-performance-data-amends-d549-d550-d554.md) |
 | D559 | M9 Task 34: several expected tones per channel in the loopback check (amends D476) | active | M9 | — | — | [D559-m9-task-34-several-expected-tones-per-channel-in-the-loopback-check-amends-d476.md](D559-m9-task-34-several-expected-tones-per-channel-in-the-loopback-check-amends-d476.md) |
 | D560 | M9 Task 34: effects, effect chains, the volume meter and X3DAudio; native run r3's fixture differences (amends D549, D550, D554, D555) | active | M9 | D561, D563 | — | [D560-m9-task-34-effects-effect-chains-the-volume-meter-and-x3daudio-native-run-r3-s-fixture-differences-amends-d549-d550-d554-d555.md](D560-m9-task-34-effects-effect-chains-the-volume-meter-and-x3daudio-native-run-r3-s-fixture-differences-amends-d549-d550-d554-d555.md) |
-| D561 | M9 Task 34: native runs r3's and r4's answers (amends D550, D556, D557, D558, D560) | active | M9 | D563 | — | [D561-m9-task-34-native-runs-r3-and-r4-answers-amends-d550-d556-d557-d558-d560.md](D561-m9-task-34-native-runs-r3-and-r4-answers-amends-d550-d556-d557-d558-d560.md) |
+| D561 | M9 Task 34: native runs r3's and r4's answers (amends D550, D556, D557, D558, D560) | active | M9 | D563, D565 | — | [D561-m9-task-34-native-runs-r3-and-r4-answers-amends-d550-d556-d557-d558-d560.md](D561-m9-task-34-native-runs-r3-and-r4-answers-amends-d550-d556-d557-d558-d560.md) |
 | D562 | M9 Task 34: device loss, default changes, stress, a freed buffer and upstream's Windows build (amends D550, D551, D552) | active | M9 | D563 | — | [D562-m9-task-34-device-loss-default-changes-stress-a-freed-buffer-and-upstream-s-windows-build-amends-d550-d551-d552.md](D562-m9-task-34-device-loss-default-changes-stress-a-freed-buffer-and-upstream-s-windows-build-amends-d550-d551-d552.md) |
 | D563 | M9 Task 34: native run r5's answers (amends D560, D561, D562) | active | M9 | D564 | — | [D563-m9-task-34-native-run-r5-s-answers-amends-d560-d561-d562.md](D563-m9-task-34-native-run-r5-s-answers-amends-d560-d561-d562.md) |
-| D564 | M9 Task 34: native run r6's answers (amends D563) | active | M9 | — | — | [D564-m9-task-34-native-run-r6-s-answers-amends-d563.md](D564-m9-task-34-native-run-r6-s-answers-amends-d563.md) |
+| D564 | M9 Task 34: native run r6's answers (amends D563) | active | M9 | D565 | — | [D564-m9-task-34-native-run-r6-s-answers-amends-d563.md](D564-m9-task-34-native-run-r6-s-answers-amends-d563.md) |
+| D565 | M9 Task 34: native runs r7 to r9: an out-of-range reverb parameter is fatal on Windows (amends D561, D564) | active | M9 | — | — | [D565-m9-task-34-native-runs-r7-to-r9-an-out-of-range-reverb-parameter-is-fatal-on-windows-amends-d561-d564.md](D565-m9-task-34-native-runs-r7-to-r9-an-out-of-range-reverb-parameter-is-fatal-on-windows-amends-d561-d564.md) |
 
 <!-- index:end -->

@@ -2035,13 +2035,19 @@ static void family_fx(void) {
             IXAudio2Voice *v = (IXAudio2Voice *)sub;
             HR("reverb-get", M(v, GetEffectParameters, 0, &rp, sizeof rp), S_OK);
             close_to("reverb-default-wet", rp.WetDryMix, 100.0, 1e-3);
-            rp.ReflectionsDelay = 301;
-            HR("reverb-set-range", M(v, SetEffectParameters, 0, &rp, sizeof rp, 0), S_OK);  // r4
-            Sleep(50);
-            Reverb29 rb;
-            memset(&rb, 0xcc, sizeof rb);
-            M(v, GetEffectParameters, 0, &rb, sizeof rb);
-            mw("reverb-range-readback", rb.ReflectionsDelay, 300);  // clamped (D561), to check
+            // An out-of-range ReflectionsDelay: Windows answers S_OK (r4),
+            // then its reverb faults on the audio thread (native run r9 ended
+            // with 0xC0000005 before the readback below), so minwine only,
+            // where the field is clamped (D561, D565).
+            if (!native_) {
+                rp.ReflectionsDelay = 301;
+                HR("reverb-set-range", M(v, SetEffectParameters, 0, &rp, sizeof rp, 0), S_OK);
+                Sleep(50);
+                Reverb29 rb;
+                memset(&rb, 0xcc, sizeof rb);
+                M(v, GetEffectParameters, 0, &rb, sizeof rb);
+                EQ("reverb-range-readback", rb.ReflectionsDelay, 300);
+            }
             rp.ReflectionsDelay = 5;
             rp.DisableLateField = 0;
             HR("reverb-set", M(v, SetEffectParameters, 0, &rp, sizeof rp, 0), S_OK);
