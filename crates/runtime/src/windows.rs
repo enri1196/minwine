@@ -450,6 +450,9 @@ impl<H: Host> Runtime<H> {
         self.mem.write(at, &b).map_err(|_| Error::Win(998))
     }
     fn native_window(&self, command: Video) -> Result<()> {
+        if self.message_only_target(&command) {
+            return Ok(());
+        }
         // A layered window's show waits for its attributes (D443).
         if let Video::Show { id, visible, activate } = &command
             && self.hold_show(*id, *visible, *activate)
@@ -488,6 +491,12 @@ impl<H: Host> Runtime<H> {
                 Err(Error::Win(50))
             }
         }
+    }
+    /// Is `command` for a message-only window? Such a window has no native
+    /// window (D543), so no command for it goes to the platform: not its
+    /// title, show, size or anything else.
+    pub(crate) fn message_only_target(&self, command: &Video) -> bool {
+        command.window().is_some_and(|id| lock(&self.windows).windows.get(id).is_ok_and(|w| w.message_only))
     }
     /// The app identity to the platform, once, before the first toplevel:
     /// SDL reads the app id when it makes a toplevel (D375).
@@ -535,7 +544,9 @@ impl<H: Host> Runtime<H> {
             let mut ui = lock(&self.windows);
             let nt_layer::windows::Desktop { windows, cursors, .. } = &mut *ui;
             let Ok(w) = windows.get(hwnd) else { return };
-            if w.parent != 0 || w.geo.popup_of != 0 || w.geo.own_frame || w.native_icon.0 == u64::MAX {
+            // A message-only window has no native window to carry an icon (D543).
+            if w.parent != 0 || w.message_only || w.geo.popup_of != 0 || w.geo.own_frame || w.native_icon.0 == u64::MAX
+            {
                 return;
             }
             let (ci, cs) = windows.class(w.class).map_or((0, 0), |c| (c.icon, c.small_icon));
@@ -2256,13 +2267,13 @@ impl<H: Host> Runtime<H> {
                     let mut ui = lock(&self.windows);
                     let w = ui.windows.get_mut(hwnd)?;
                     w.text = text;
-                    let top = w.parent == 0;
+                    let top = w.parent == 0 && !w.message_only;
                     ui.windows.publish(hwnd);
                     top
                 };
                 // The title is the window's name, not a result: a failure
                 // to pass it on is logged, the text is kept. A child has no
-                // SDL window (D366).
+                // SDL window (D366), nor has a message-only window (D543).
                 if top && let Err(e) = self.native_window(Video::Title { id: hwnd, title }) {
                     self.log(&format!("SDL window title of {hwnd:#x}: {e:?}"));
                 }

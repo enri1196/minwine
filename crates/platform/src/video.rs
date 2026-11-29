@@ -170,6 +170,41 @@ pub enum Command {
     },
 }
 impl Command {
+    /// The window the command acts on (a popup's own window, not its
+    /// parent); `None` for a command of the whole session.
+    pub fn window(&self) -> Option<u64> {
+        match self {
+            Self::Create { id, .. }
+            | Self::Opacity { id, .. }
+            | Self::Popup { id, .. }
+            | Self::Resize { id, .. }
+            | Self::Fullscreen { id, .. }
+            | Self::State { id, .. }
+            | Self::Place { id }
+            | Self::Show { id, .. }
+            | Self::Raise { id }
+            | Self::Attention { id }
+            | Self::Destroy { id }
+            | Self::Title { id, .. }
+            | Self::Icon { id, .. }
+            | Self::TextInput { id, .. }
+            | Self::TextArea { id, .. }
+            | Self::ClearComposition { id }
+            | Self::Warp { id, .. }
+            | Self::MouseRect { id, .. }
+            | Self::RelativeMouse { id, .. } => Some(*id),
+            Self::Displays
+            | Self::Cursor { .. }
+            | Self::ShowCursor { .. }
+            | Self::FreeCursor { .. }
+            | Self::ClipboardOffer { .. }
+            | Self::ClipboardGet { .. }
+            | Self::Display
+            | Self::Identity { .. }
+            | Self::ScreenSaver { .. } => None,
+        }
+    }
+
     pub(crate) fn run(self, owner: &mut sys::sdl::Owner) -> Result<Vec<u8>, String> {
         let create = matches!(self, Self::Create { .. } | Self::Popup { .. });
         match self {

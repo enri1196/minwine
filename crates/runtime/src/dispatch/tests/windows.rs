@@ -140,6 +140,70 @@ fn creation_steps_roll_back_and_no_window_callback_runs_on_the_host() {
     client.stop();
     join.join().unwrap();
 }
+/// D543: a message-only window has no native window, so nothing about it
+/// reaches the platform: not its creation, title, show, size, icon or
+/// destruction.
+#[test]
+fn message_only_windows_send_nothing_to_the_platform() {
+    let t = T::new("window-message-only");
+    t.mock();
+    let base_out = t.page + 0x600;
+    assert_eq!(
+        t.status(RawCall::new(Sysno::LdrLoadDll, &[0, 0, t.unicode("fixdll.dll"), base_out])),
+        NtStatus::SUCCESS
+    );
+    let base = t.mem.read_u64(base_out).unwrap();
+    let _current = threads::enter(Current {
+        gw: t.rt.gw.clone(),
+        ctx: t.rt.ctx,
+        info: ThreadInfo::new(1, 0),
+        caller: Arc::new(NoProc),
+    });
+    let native = Native::default();
+    let trace = native.trace.clone();
+    let (mut owner, client) = Owner::new(native);
+    t.rt.platform.set(client.clone()).unwrap();
+    let join = std::thread::spawn(move || owner.run(|| {}));
+    let name = t.page + 0x900;
+    t.mem.write(name, &[b'm', 0, 0, 0]).unwrap();
+    let mut wc = [0; 80];
+    wc[..4].copy_from_slice(&80u32.to_le_bytes());
+    wc[8..16].copy_from_slice(&(base + 0x1000).to_le_bytes());
+    wc[24..32].copy_from_slice(&base.to_le_bytes());
+    wc[64..72].copy_from_slice(&name.to_le_bytes());
+    let class = t.page + 0x800;
+    t.mem.write(class, &wc).unwrap();
+    let (atom, _) = win(&t, op::REGISTER, &[class, 0]);
+    let title = t.page + 0x980;
+    t.mem.write(title, &[b't', 0, b'1', 0, 0, 0]).unwrap();
+    let mut cs = [0; 80];
+    cs[8..16].copy_from_slice(&base.to_le_bytes());
+    // hwndParent HWND_MESSAGE, a title.
+    cs[24..32].copy_from_slice(&(-3i64 as u64).to_le_bytes());
+    cs[56..64].copy_from_slice(&title.to_le_bytes());
+    cs[64..72].copy_from_slice(&atom.to_le_bytes());
+    let create = t.page + 0x1000;
+    t.mem.write(create, &cs).unwrap();
+    let (hwnd, e) = win(&t, op::CREATE, &[create]);
+    assert_eq!(e, 0);
+    assert_eq!(win(&t, op::CREATE_DONE, &[hwnd, 1]), (hwnd, 0));
+    assert!(lock(&t.rt.windows).windows.get(hwnd).unwrap().message_only);
+    // SetWindowText keeps the text; ShowWindow does nothing.
+    let text = t.page + 0xA00;
+    t.mem.write(text, &[b'x', 0, 0, 0]).unwrap();
+    assert_eq!(win(&t, op::TEXT, &[hwnd, nt_types::window::text::SET, text]), (1, 0));
+    assert_eq!(lock(&t.rt.windows).windows.get(hwnd).unwrap().text, [u16::from(b'x')]);
+    assert_eq!(win(&t, op::SHOW, &[hwnd, 5]), (0, 0));
+    // Any window command for it is dropped before the platform.
+    assert!(t.rt.video(Video::Resize { id: hwnd, width: 10, height: 10 }));
+    assert!(t.rt.video(Video::Raise { id: hwnd }));
+    assert_eq!(win(&t, op::DESTROY, &[hwnd]), (1, 0));
+    assert_eq!(win(&t, op::DESTROY_DONE, &[hwnd]), (1, 0));
+    let sent: Vec<Video> = trace.lock().unwrap().iter().filter(|c| c.window().is_some()).cloned().collect();
+    assert_eq!(sent, [], "no window command for a message-only window");
+    client.stop();
+    join.join().unwrap();
+}
 /// M9 Task 46 (D443): a window made with WS_EX_LAYERED gets an SDL window
 /// with an alpha channel and is not shown until its attributes come; the
 /// alpha reaches the compositor as the opacity, the colour key as the

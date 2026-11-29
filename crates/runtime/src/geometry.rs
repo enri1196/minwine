@@ -519,6 +519,10 @@ struct Native {
 impl<H: Host> Runtime<H> {
     /// One SDL command; false without a platform or on its failure.
     pub(crate) fn video(&self, command: Video) -> bool {
+        // A message-only window has no native window (D543): nothing to do.
+        if self.message_only_target(&command) {
+            return true;
+        }
         // A layered window's show waits for its attributes (D443).
         if let Video::Show { id, visible, activate } = &command
             && self.hold_show(*id, *visible, *activate)
