@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** D530
+- **Amended by:** D530, D531
 - **Superseded by:** —
 
 **Decision.** The supervised physical session of D477 item 3 and D503

@@ -17,6 +17,9 @@
 //   left silent, 600 ms, 48000 Hz 16-bit stereo.
 // xtask records the tones: the sink's monitor in audio-loopback (D476),
 // the analog input through the cable in physical-audio (D529 item 5).
+// Each stream closes right after its last WHDR_DONE, with no wait: what
+// the engine has read still plays (D531), so the recorded tones must be
+// whole.
 //
 // Families: tone-a, tone-b. Each prints "<family>: ok" or "FAIL <family>
 // <what>" for its first failed check (names only, no values), then

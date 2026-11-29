@@ -9,17 +9,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 in progress.** Tasks 01 to 31 are done (the first real window, waits,
+- **M9 in progress.** Tasks 01 to 32 are done (the first real window, waits,
   APCs, timers, asynchronous I/O and completion ports, processes, pipes,
   directory notifications, the registry, manifests, COM, known folders, sent
   messages, painting, DPI, focus, the clipboard, menus and dialogs,
   keyboard input, layouts and the IME, mouse input, raw input and
-  relative mode, gamepads and XInput, DirectInput, and the SDL audio
-  service), and
+  relative mode, gamepads and XInput, DirectInput, the SDL audio
+  service, and mmdevapi with WASAPI's shared mode), and
   the ledger rows those tasks owned but had left missing are implemented,
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
-  47). Tasks 32 to 50 (the Windows audio APIs, bcrypt, the console, targets
-  and release work) are not started; graphics
+  47). Task 33 (waveOut and the winmm timers) is in progress; Tasks 34 to
+  50 (XAudio2, bcrypt, the console, targets and release work) are not
+  started; graphics
   (M10) and game compatibility (M11) are not started.
 
 ## Implemented
@@ -272,6 +273,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   lives, the first capture packet carries DATA_DISCONTINUITY, each session
   has its own grouping parameter and stays inactive after its last stream,
   and every session volume call raises an event.
+- mmdevapi and WASAPI's shared mode complete (M9 Task 32 slices 11 to 18,
+  D522, D524, D526 to D528, D531):
+  - native runs r6 to r11 settled a second Initialize, which leaves the
+    client half answering as Windows does, and DllCanUnloadNow's
+    transient S_FALSE, which is observed only natively. m9_mmdevice,
+    m9_wasapi, m9_wasapi_activate, m9_wasapi_capture and m9_wasapi_session
+    claim their passing Windows runs.
+  - A released render stream keeps SDL's device buffer for twice its
+    length, at most 100 ms, before it is destroyed, so what the engine
+    has read still plays (D531). Before this, releasing the last stream
+    on an endpoint at padding 0 cut up to 24 ms.
+  - m9_wasapi_physical checks this in the `audio-loopback` profile.
+  - The physical-audio session is Task 48's (D530). The points the native
+    runs left open are listed in Task 32's record, for Task 48's native
+    matrix.
 - winmm's time functions (M9 Task 33 slice 2, D502, D504 to D506): a new
   `winmm.dll` with timeGetTime (1 ms steps from process start, GetTickCount's
   base), timeGetSystemTime, timeGetDevCaps, timeBeginPeriod/timeEndPeriod

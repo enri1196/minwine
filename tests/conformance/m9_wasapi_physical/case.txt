@@ -7,7 +7,9 @@
 # monitor (D476). Under physical-audio (D477 item 3, D529), only with
 # --allow-physical-audio and the user present, xtask records the analog
 # input through the cable and judges the tones against the reference's
-# gains; the run is filed under physical-evidence as r<N>.
+# gains; the run is filed under physical-evidence as r<N>. Each client
+# stops and releases at padding 0, so the tones' full length checks D531
+# (what SDL has taken plays after Release).
 exe = m9_wasapi_physical.exe
 since = M9
 oracle = no
