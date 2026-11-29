@@ -1783,8 +1783,10 @@ static void fx_chain(IXAudio2 *x, IUnknown *u, UINT32 size) {
     HR("disable", M(v, DisableEffect, 0, 0), S_OK);
     en = 7;
     M(v, GetEffectState, 0, &en);
-    // r4: still enabled right after (the state in effect, D561).
-    EQ("disabled-at-once", en, 1);
+    // r4: still enabled right after (the state in effect, D561); native
+    // run r10 read 0, when a pass came between the two calls, so the
+    // native answer depends on timing and is observed only (D566).
+    mw("disabled-at-once", en, 1);
     Sleep(50);
     en = 7;
     M(v, GetEffectState, 0, &en);
@@ -1870,8 +1872,11 @@ static void fx_meter(IXAudio2 *x, fx_fn meter, fx_fn reverb) {
         Levels lv2 = {pk2, rm2, 2};
         HR("meter-levels-2ch", M((IXAudio2Voice *)s, GetEffectParameters, 0, &lv2, sizeof lv2), S_OK);
         close_to("meter-levels-2ch-peak", pk2[0], 0.5, 0.02);
-        EQ("meter-levels-2ch-second-x1000000", (long long)(pk2[1] * 1e6f), 0);
-        EQ("meter-levels-2ch-second-rms-x1000000", (long long)(rm2[1] * 1e6f), 0);
+        // Native run r10 read a value that is not a finite level here (its
+        // conversion gave LLONG_MIN), unlike the probe's 0 in r5, so the
+        // second level is minwine's answer, observed natively (D566).
+        mw("meter-levels-2ch-second-x1000000", (long long)(pk2[1] * 1e6f), 0);
+        mw("meter-levels-2ch-second-rms-x1000000", (long long)(rm2[1] * 1e6f), 0);
         // SetEffectParameters on the meter: Windows answers S_OK and then
         // ends the process (r5 `followup-meter-set`, STATUS_BREAKPOINT;
         // r3 to r5's probe an access violation with ChannelCount 2), so

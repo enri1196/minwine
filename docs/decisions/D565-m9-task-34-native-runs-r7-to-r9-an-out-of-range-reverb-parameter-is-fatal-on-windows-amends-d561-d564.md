@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D566
 - **Superseded by:** —
 
 **Decision.** The main session applies native runs r7, r8 and r9 of

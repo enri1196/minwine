@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** D564
+- **Amended by:** D564, D566
 - **Superseded by:** —
 
 **Decision.** Slice 7 applies native run r5: the probe's `followup`
