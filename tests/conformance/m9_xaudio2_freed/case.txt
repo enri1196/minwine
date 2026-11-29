@@ -7,12 +7,20 @@
 # Windows' processing thread does; never a hang or another status. The
 # program's own unhandled-exception filter is not run (a recorded
 # difference, D561). Silence only, inside the profile's own PipeWire
-# instance.
+# instance. Native runs r5, r6 and r11 ended with 0xC0000005 after
+# "freeing the queued buffer", the status this case expects (D563 item 4,
+# D564, D567). r11 (run 46306659097, built from 4a7f0d8;
+# docs/m9-evidence/task34-xaudio2-r11-windows/m9_xaudio2_freed/, exit
+# recorded as -1073741819) is this version's own run: the source and k32.h
+# are unchanged since 4a7f0d8, so it is the case's windows-evidence. The
+# replay compares the recorded exit with expect-exit and skips the
+# stderr-has line, which checks minwine's log only (D521).
 exe = m9_xaudio2_freed.exe
 since = M9
 oracle = no
 timeout-seconds = 30
-profiles = audio-loopback
-release-profiles = audio-loopback
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task34-xaudio2-r11-windows/m9_xaudio2_freed
 expect-exit = 0xC0000005
 stderr-has = minwine: unhandled SIGSEGV

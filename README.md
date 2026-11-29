@@ -254,7 +254,24 @@ changes or goes. A client activated on an endpoint stays there when the
 default changes, as on Windows, also under WirePlumber's follow-default
 policy (D497: the pinned SDL is built with one small patch). Exclusive mode, loopback capture (process loopback
 included), rate adjustment, the endpoint volume and session enumeration
-are not provided; XAudio2 is still to come (Task 34). A new `winmm.dll` (D502, D505, D509) has the multimedia time
+are not provided. A new `xaudio2_9.dll` (D549 to D567) gives programs
+XAudio2 2.9 over FAudio 26.11's unmodified core, pinned and built with
+minwine's own platform layer: each engine's processing thread is an
+event-driven WASAPI client of the same mmdevapi, so XAudio2 plays in the
+process's audio session, and a default mastering voice follows the default
+device. Source voices
+(PCM, float and MS-ADPCM, buffers read in place as on Windows), submix
+voices and sends, volumes, matrices, filters, frequency ratios, operation
+sets, the engine and voice callbacks on the engine's thread, the 2.9 and
+2.8 reverbs, the volume meter, FXEQ, FXMasteringLimiter, FXReverb and
+FXEcho, and X3DAudio through F3DAudio are there; xWMA and a program's own
+XAPO effects are not. The answers the documentation leaves open were taken
+from native Windows runs r1 to r12 (D554 to D567), and the m9_xaudio2,
+m9_xaudio2_stress and m9_xaudio2_freed cases pass on Windows as well;
+m9_xaudio2_hotplug checks device loss and default changes. Where FAudio
+differs from Windows (a buffer ends one pass later, FAudio's XAPOFX effects
+pass audio through, F3DAudio's panning law) or a call Windows answers and
+then crashes on is kept, the difference is recorded in `api/status.txt`. A new `winmm.dll` (D502, D505, D509) has the multimedia time
 functions, answering as native Windows runs show: timeGetTime at 1 ms, the
 period requests (which hold a timer resolution request, so
 `timeBeginPeriod(1)` gives precise sleeps), and timeSetEvent/timeKillEvent
@@ -273,7 +290,7 @@ m9_winmm_nodevice, m9_waveout and m9_playsound cases pass on Windows as
 well. Its midiOut and midiStream
 functions answer as Windows does without a MIDI device (D510), so games
 that try music go on without it; its other functions still fail closed.
-`cargo xtask m9-check --profile audio-loopback` checks it in a PipeWire
+`cargo xtask m9-check --profile audio-loopback` checks all of this in a PipeWire
 instance of its own, with null sinks and a loopback microphone, never
 in your session's PipeWire.
 

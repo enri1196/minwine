@@ -9,18 +9,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - **M0 to M8: done.** The runtime runs in one process with guarded direct
   guest memory, typed startup and full-status reporting, with no ring
   transport.
-- **M9 in progress.** Tasks 01 to 33 are done (the first real window, waits,
+- **M9 in progress.** Tasks 01 to 34 are done (the first real window, waits,
   APCs, timers, asynchronous I/O and completion ports, processes, pipes,
   directory notifications, the registry, manifests, COM, known folders, sent
   messages, painting, DPI, focus, the clipboard, menus and dialogs,
   keyboard input, layouts and the IME, mouse input, raw input and
   relative mode, gamepads and XInput, DirectInput, the SDL audio
-  service, mmdevapi with WASAPI's shared mode, and waveOut, PlaySound and
-  the winmm timers), and
+  service, mmdevapi with WASAPI's shared mode, waveOut, PlaySound and
+  the winmm timers, and XAudio2 over FAudio), and
   the ledger rows those tasks owned but had left missing are implemented,
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
-  47). Tasks 34 to 50 (XAudio2, bcrypt, the console, targets and release
-  work) are not started; graphics
+  47). Tasks 35 to 50 (bcrypt, the console, targets and release work) are
+  not started; graphics
   (M10) and game compatibility (M11) are not started.
 
 ## Implemented
@@ -346,6 +346,29 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - The physical-audio session is Task 48's (D530). The points the native
     runs left open are listed in Task 33's record, for Task 48's native
     matrix.
+- XAudio2 over FAudio (M9 Task 34, D549 to D567):
+  - a new `xaudio2_9.dll` (XAudio2 2.9 only, its eight documented exports
+    at Windows' ordinals) over FAudio 26.11's unmodified, pinned core with
+    minwine's own platform layer, reached through window-bridge operation
+    115; `cargo xtask faudio-check` checks its provenance and that no Wine
+    or other XAudio2 DLL ships.
+  - Each engine's processing thread is an event-driven WASAPI client of
+    mmdevapi, and the callbacks run on it through a registered guest
+    callback context; source voices (PCM, float, MS-ADPCM; buffers read
+    in place), submix voices, the voice graph, volumes, matrices, filters,
+    ratios, operation sets, performance data, the effects (2.9 and 2.8
+    reverbs, the volume meter, the four XAPOFX effects), effect chains and
+    X3DAudio through F3DAudio. xWMA and a program's own XAPO are refused
+    with a logged restriction.
+  - Device loss reaches OnCriticalError; a default-following engine moves
+    with the default device; a freed queued buffer ends the process with
+    STATUS_ACCESS_VIOLATION, as on Windows.
+  - Native runs r1 to r12 settled the open answers. m9_xaudio2 (r12),
+    m9_xaudio2_stress and m9_xaudio2_freed (r11) claim their passing
+    Windows runs; m9_xaudio2_hotplug checks device loss and default
+    changes in the `audio-loopback` profile.
+  - Physical playback and the native points left open are Task 48's; the
+    recorded differences are in Task 34's record and `api/status.txt`.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

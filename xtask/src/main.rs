@@ -93,9 +93,11 @@ Checks
                                               PipeWire session only with its flag, and plays
                                               loud only after a quiet probe passed (D529, D530)
   targets [--check] [--tier T] [--status S]   validate and list tests/targets/manifest.txt (plan §5.2)
-  ci [--without-math-reference]               fmt, clippy, tests, check-lints, check-guest-unsafe,
+  ci [--release] [--without-math-reference]   fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, faudio-check, apiset-table --check, api-status --strict;
-                                              the flag skips the math-reference clippy lint and tests
+                                              --release builds clippy and every test in the release profile
+                                              (the math-reference tests run once, in release);
+                                              --without-math-reference skips the math-reference clippy lint and tests
 ";
 
 fn report(errs: Vec<String>, what: &str) -> Result<()> {
@@ -169,12 +171,18 @@ fn api_status(mut args: Vec<String>) -> Result<()> {
     Ok(())
 }
 
-fn ci(without_math_reference: bool) -> Result<()> {
+fn ci(release: bool, without_math_reference: bool) -> Result<()> {
     let root = util::root();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    // `--release`: clippy and the tests build in the release profile; the
+    // flag goes right after the subcommand of every cargo call but fmt's.
     let c = |args: &[&str]| {
         let mut cmd = Command::new(&cargo);
-        cmd.current_dir(&root).args(args);
+        cmd.current_dir(&root).arg(args[0]);
+        if release && args[0] != "fmt" && !args.contains(&"--release") {
+            cmd.arg("--release");
+        }
+        cmd.args(&args[1..]);
         util::run(&mut cmd)
     };
     c(&["fmt", "--all", "--", "--check"])?;
@@ -185,17 +193,21 @@ fn ci(without_math_reference: bool) -> Result<()> {
     } else {
         c(&["clippy", "--workspace", "--all-targets", "--features", "crt/math-reference", "--", "-D", "warnings"])?;
         c(&["test", "--workspace"])?;
-        c(&[
-            "test",
-            "-p",
-            "crt",
-            "--features",
-            "math-reference",
-            "--test",
-            "math_reference",
-            "--",
-            "--test-threads=1",
-        ])?;
+        // In release the debug-profile run below would build release too and
+        // repeat the release run after it, so it runs only without the flag.
+        if !release {
+            c(&[
+                "test",
+                "-p",
+                "crt",
+                "--features",
+                "math-reference",
+                "--test",
+                "math_reference",
+                "--",
+                "--test-threads=1",
+            ])?;
+        }
         c(&[
             "test",
             "-p",
@@ -354,8 +366,9 @@ fn main() -> ExitCode {
             no_more(&args).and_then(|()| checks::guest_binaries(&root)).and_then(|e| report(e, "check-guest-binaries"))
         }
         "ci" => {
+            let release = take_flag(&mut args, "--release");
             let without_math_reference = take_flag(&mut args, "--without-math-reference");
-            no_more(&args).and_then(|()| ci(without_math_reference))
+            no_more(&args).and_then(|()| ci(release, without_math_reference))
         }
         other => Err(format!("unknown command {other:?}; see `cargo xtask help`")),
     };

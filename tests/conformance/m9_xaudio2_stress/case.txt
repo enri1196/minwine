@@ -6,13 +6,21 @@
 # deferral, D550 item 7, D555), 20 engines released while voices play, 40
 # engines made and released; no callback after DestroyVoice or Release
 # returned, each family within its time bound. Silence only, inside the
-# profile's own PipeWire instance. No native-windows claim (the
-# from-callback families are minwine's).
+# profile's own PipeWire instance. Natively the from-callback families
+# (cb-destroy, release-cb) are skipped, as invalid or never returning on
+# Windows (D562 item 3, D563 item 4); every other family runs on both
+# sides. Native runs r5, r6 and r11 passed (exit 0, `m9 xaudio2 stress:
+# pass`; D563, D564, D567). r11 (run 46306659097, built from 4a7f0d8;
+# docs/m9-evidence/task34-xaudio2-r11-windows/m9_xaudio2_stress/) is this
+# version's own run: the source and k32.h are unchanged since 4a7f0d8, so
+# it is the case's windows-evidence; the replay skips the stderr-lacks
+# lines, which check minwine's log only (D521).
 exe = m9_xaudio2_stress.exe
 since = M9
 oracle = no
 timeout-seconds = 120
-profiles = audio-loopback
-release-profiles = audio-loopback
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task34-xaudio2-r11-windows/m9_xaudio2_stress
 stderr-lacks = minwine[guest]: xaudio2:
 stderr-lacks = minwine[guest]: mmdevapi:
