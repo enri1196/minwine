@@ -11,6 +11,7 @@ mod coverage;
 mod ctype;
 mod decisions;
 mod defs;
+mod faudio;
 mod gamepad_db;
 mod guest;
 mod keyboard;
@@ -76,6 +77,9 @@ Checks
   fetch-tools                                 download and verify the pinned CMake and FAudio archives (docs/dependencies.md)
   sdl-build                                   build and install the pinned SDL3 into target/deps/sdl3-3.4.20
   faudio-build                                build and install the pinned FAudio 26.11 into target/deps/faudio-26.11 (after sdl-build)
+                                              and make libFAudio-core.a from its 14 core objects (D550)
+  faudio-check                                provenance of libFAudio-core.a and the guest XAudio2 DLLs (D552)
+  faudio-tests                                FAudio's own tests/xaudio2.c, unmodified, on SDL's dummy driver (D552, D553)
   m9-host-check [--probe-display] [--probe-audio]
                                               minwine doctor as JSON in target/m9/task-02/host-check.json
   m9-check --profile <name> [--start-compositor] [--allow-physical-desktop]
@@ -90,7 +94,7 @@ Checks
                                               loud only after a quiet probe passed (D529, D530)
   targets [--check] [--tier T] [--status S]   validate and list tests/targets/manifest.txt (plan §5.2)
   ci [--without-math-reference]               fmt, clippy, tests, check-lints, check-guest-unsafe,
-                                              check-nt-layer-deps, apiset-table --check, api-status --strict;
+                                              check-nt-layer-deps, faudio-check, apiset-table --check, api-status --strict;
                                               the flag skips the math-reference clippy lint and tests
 ";
 
@@ -210,6 +214,7 @@ fn ci(without_math_reference: bool) -> Result<()> {
     report(checks::guest_unsafe(&root), "check-guest-unsafe")?;
     report(checks::nt_layer_deps(&root), "check-nt-layer-deps")?;
     report(checks::platform_deps(&root), "check-platform-deps")?;
+    report(faudio::check(&root)?, "faudio-check")?;
     bench::check(&root)?;
     targets::run(&root, &["--check".to_string()])?;
     apisets::check(&root)?;
@@ -335,6 +340,8 @@ fn main() -> ExitCode {
         "targets" => targets::run(&root, &args),
         "sdl-build" => no_more(&args).and_then(|()| m9::sdl_build(&root)),
         "faudio-build" => no_more(&args).and_then(|()| m9::faudio_build(&root)),
+        "faudio-check" => no_more(&args).and_then(|()| faudio::check(&root)).and_then(|e| report(e, "faudio-check")),
+        "faudio-tests" => no_more(&args).and_then(|()| faudio::run_tests(&root)),
         "check-platform-deps" => {
             no_more(&args).and_then(|()| report(checks::platform_deps(&root), "check-platform-deps"))
         }

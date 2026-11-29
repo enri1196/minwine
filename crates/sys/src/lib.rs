@@ -30,6 +30,8 @@
 //!   that swaps a server end's connection (M9 Task 15 step 2, D284).
 //! - [`sdl`]: SDL3 version and driver probes on `sdl3-sys` (D228), the
 //!   main-thread owner and its gamepad and audio parts (D231, D454, D467).
+//! - [`faudio`]: FAudio 26.11's core linked static, its bindings, minwine's
+//!   own FAudio platform layer and the engine wrappers (M9 Task 34, D550).
 //! - [`tsc`]: the ordered `rdtsc` and the invariant-TSC checks behind
 //!   the user-mode performance counter (D109).
 //! - [`power`]: the power supplies' attributes under
@@ -41,6 +43,7 @@
 compile_error!("minwine runs on Linux x86-64 only (plan §1, host requirements)");
 
 pub mod entry;
+pub mod faudio;
 pub mod fd;
 pub mod fp;
 pub mod fs;

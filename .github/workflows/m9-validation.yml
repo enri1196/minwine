@@ -30,6 +30,9 @@ jobs:
             libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libgles-dev libdecor-0-dev libpipewire-0.3-dev
       - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask sdl-build
+      # `sys` links FAudio's core archive (M9 Task 34, D550), built against the SDL3 above.
+      - name: Build the pinned FAudio 26.11 and its core archive (docs/dependencies.md §5)
+        run: timeout 1200s cargo xtask faudio-build
       - name: Install host mathematical reference libraries (D142)
         run: sudo apt-get update && sudo apt-get install -y libmpfr-dev libmpc-dev
       - name: Install llvm-mingw

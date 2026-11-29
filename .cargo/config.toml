@@ -6,3 +6,8 @@ xtask = "run --quiet --package xtask --"
 # default search path, so the system SDL3 package (3.4.18 here) is never used.
 [env]
 PKG_CONFIG_LIBDIR = { value = "target/deps/sdl3-3.4.20/lib/pkgconfig", relative = true, force = true }
+
+# FAudio's core archive for `sys` (M9 Task 34, D550): the pinned build installed
+# by `cargo xtask faudio-build` (docs/dependencies.md §5), read by
+# `crates/sys/build.rs`. Forced, so no FAudio outside the pinned prefix is linked.
+MINWINE_FAUDIO_LIBDIR = { value = "target/deps/faudio-26.11/lib", relative = true, force = true }

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D553
 - **Superseded by:** —
 
 **Decision.** XAudio2 sits on WASAPI, as Windows' XAudio2 does. FAudio's

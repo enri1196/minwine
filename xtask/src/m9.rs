@@ -217,8 +217,69 @@ pub const FAUDIO_CMAKE_OPTIONS: [&str; 6] = [
     "-DCMAKE_BUILD_TYPE=Release",
 ];
 
+/// FAudio's CMake build directory (`faudio-build`), whose objects the core
+/// archive is made from.
+pub const FAUDIO_BUILD: &str = "target/deps/faudio-build";
+
+/// Where FAudio's CMake writes the static library's objects, under [`FAUDIO_BUILD`].
+pub const FAUDIO_OBJECT_DIR: &str = "CMakeFiles/FAudio-static.dir/src";
+
+/// The archive minwine links (D550 item 3), under `FAUDIO_PREFIX/lib`.
+pub const FAUDIO_CORE_LIB: &str = "libFAudio-core.a";
+
+/// The 14 core sources of FAudio 26.11 whose objects make [`FAUDIO_CORE_LIB`]
+/// (D550 item 3), in the archive's member order. Left out: the four platform
+/// files, `FACT.c`, `FACT3D.c`, `FACT_internal.c` and `XNA_Song.c`.
+pub const FAUDIO_CORE_SOURCES: [&str; 14] = [
+    "F3DAudio.c",
+    "FAPOBase.c",
+    "FAPOFX.c",
+    "FAPOFX_echo.c",
+    "FAPOFX_eq.c",
+    "FAPOFX_masteringlimiter.c",
+    "FAPOFX_reverb.c",
+    "FAudio.c",
+    "FAudioFX_collector.c",
+    "FAudioFX_reverb.c",
+    "FAudioFX_volumemeter.c",
+    "FAudio_internal.c",
+    "FAudio_internal_simd.c",
+    "FAudio_operationset.c",
+];
+
+/// The value of `key` in a CMake cache (`KEY:TYPE=value`).
+pub fn cmake_cache_value(build: &Path, key: &str) -> Result<String> {
+    let cache = build.join("CMakeCache.txt");
+    util::read(&cache)?
+        .lines()
+        .find_map(|l| l.strip_prefix(key).and_then(|r| r.strip_prefix(':')).and_then(|r| r.split_once('=')))
+        .map(|(_, v)| v.to_string())
+        .ok_or_else(|| format!("{}: no {key}", cache.display()))
+}
+
+/// Make [`FAUDIO_CORE_LIB`] from the CMake build's objects of
+/// [`FAUDIO_CORE_SOURCES`] (D550 item 3), with the archiver FAudio's own
+/// build used (`CMAKE_AR` of its cache) in deterministic mode (`D`: zero
+/// timestamps, owners and modes), so the same objects give the same bytes.
+fn faudio_core_archive(build: &Path, lib: &Path) -> Result<PathBuf> {
+    let ar = cmake_cache_value(build, "CMAKE_AR")?;
+    let out = lib.join(FAUDIO_CORE_LIB);
+    if out.exists() {
+        std::fs::remove_file(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    }
+    let objects: Vec<PathBuf> =
+        FAUDIO_CORE_SOURCES.iter().map(|s| build.join(FAUDIO_OBJECT_DIR).join(format!("{s}.o"))).collect();
+    if let Some(missing) = objects.iter().find(|o| !o.is_file()) {
+        return Err(format!("{} is missing: FAudio's CMake build did not make it", missing.display()));
+    }
+    util::run(Command::new(&ar).arg("rcsD").arg(&out).args(&objects))?;
+    println!("{} made from {} objects with {ar} rcsD", out.display(), objects.len());
+    Ok(out)
+}
+
 /// `cargo xtask faudio-build`: build and install the pinned FAudio 26.11 against
-/// the pinned SDL3 prefix. It needs `sdl-build` first, so the SDL3 config that
+/// the pinned SDL3 prefix, then make [`FAUDIO_CORE_LIB`] from its 14 core
+/// objects (D550 item 3). It needs `sdl-build` first, so the SDL3 config that
 /// FAudio's `find_package(SDL3)` reads is the pinned one.
 pub fn faudio_build(root: &Path) -> Result<()> {
     let sdl_config = root.join(SDL_PREFIX).join("lib/cmake/SDL3/SDL3Config.cmake");
@@ -228,7 +289,7 @@ pub fn faudio_build(root: &Path) -> Result<()> {
     let cmakelists = fetch(root, &CMAKE).and_then(|_| fetch(root, &FAUDIO))?;
     let source = cmakelists.parent().ok_or("FAudio CMakeLists.txt has no parent directory")?.to_path_buf();
     let cmake = root.join(CMAKE.unpack_dir).join("cmake-4.4.5-linux-x86_64/bin/cmake");
-    let build = root.join("target/deps/faudio-build");
+    let build = root.join(FAUDIO_BUILD);
     let prefix = root.join(FAUDIO_PREFIX);
     let prefix_arg = format!("-DCMAKE_INSTALL_PREFIX={}", prefix.display());
     let sdl_arg = format!("-DCMAKE_PREFIX_PATH={}", root.join(SDL_PREFIX).display());
@@ -255,6 +316,7 @@ pub fn faudio_build(root: &Path) -> Result<()> {
     if !installed {
         return Err(format!("no libFAudio.a under {}", lib.display()));
     }
+    faudio_core_archive(&build, &lib)?;
     println!("FAudio 26.11 installed to {}", prefix.display());
     Ok(())
 }
@@ -263,7 +325,7 @@ pub fn faudio_build(root: &Path) -> Result<()> {
 pub const HOST_CHECK_JSON: &str = "target/m9/task-02/host-check.json";
 
 /// The SHA-256 of a file, computed by the system `sha256sum`.
-fn sha256_of(path: &Path) -> Result<String> {
+pub fn sha256_of(path: &Path) -> Result<String> {
     let out = util::output(Command::new("sha256sum").arg(path))?;
     out.split_whitespace()
         .next()

@@ -27,10 +27,13 @@ jobs:
             libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libgles-dev libdecor-0-dev libpipewire-0.3-dev
       - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask sdl-build
+      # `sys` links FAudio's core archive (M9 Task 34, D550), built against the SDL3 above.
+      - name: Build the pinned FAudio 26.11 and its core archive (docs/dependencies.md §5)
+        run: timeout 1200s cargo xtask faudio-build
       - name: Install host mathematical reference libraries (D142)
         run: sudo apt-get update && sudo apt-get install -y libmpfr-dev libmpc-dev
       # fmt, clippy -D warnings, tests, check-lints, check-guest-unsafe,
-      # check-nt-layer-deps, apiset-table --check (the loader's table is fresh),
+      # check-nt-layer-deps, faudio-check (D552), apiset-table --check (the loader's table is fresh),
       # api-status --strict (includes "api/STATUS.md is up to date").
       - run: timeout 1800s cargo xtask ci
       - name: Retain math reference identities and full-bit witnesses
@@ -55,6 +58,9 @@ jobs:
             libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libgles-dev libdecor-0-dev libpipewire-0.3-dev
       - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask sdl-build
+      # `sys` links FAudio's core archive (M9 Task 34, D550), built against the SDL3 above.
+      - name: Build the pinned FAudio 26.11 and its core archive (docs/dependencies.md §5)
+        run: timeout 1200s cargo xtask faudio-build
       - name: Install llvm-mingw
         env:
           GH_TOKEN: ${{ github.token }}

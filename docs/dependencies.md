@@ -16,7 +16,7 @@ yanked) release at that time, selected by version number, not by upload order.
 |---|---|---|---|---|---|
 | SDL3 | 3.4.20 (`release-3.4.20`) | GitHub archive; commit `f00dc919ca35b9756316e86c4777392de442f9b2`; archive SHA-256 `5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb` | Zlib | built by `cargo xtask sdl-build` with minwine's verified patch (§5, D497); bindings `sdl3-sys` 0.7.3 (§1a); always linked (D228) | fetched, verified, patched and built: `sdl3.pc` 3.4.20, Wayland and PipeWire on, X11 off, static (§5) |
 | SDL3 source, crates.io | `sdl3-src` 3.4.20 | crate SHA-256 `dc5181b85760f18170dbc15b27b00d5aaaa003058bb14333ec7dd280665ef3a4`; same tree as the SDL archive (checked file for file, only `examples/` and `test/` omitted) | Zlib | equivalent source; not a Cargo dependency yet | verified equal to the upstream tag |
-| FAudio | 26.11 | GitHub archive; commit `0c423758079863fc3044ba26dd00fc89c41f469e`; archive SHA-256 `8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03` | Zlib | XAudio2 facade (Task 34, D221) | fetched, verified and built by `cargo xtask faudio-build` (static, against the pinned SDL3; §5) |
+| FAudio | 26.11 | GitHub archive; commit `0c423758079863fc3044ba26dd00fc89c41f469e`; archive SHA-256 `8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03`; `LICENSE` (1,054 bytes) SHA-256 `18325126e220d6898c4a8d1e3896a7b8c0e10e15b9d08bc6630f403bf4981215` | Zlib | `sys::faudio`, the XAudio2 facade's native side (Task 34, D221, D550) | fetched, verified and built by `cargo xtask faudio-build` (static, against the pinned SDL3); `libFAudio-core.a` (14 core objects, D550) linked static by `crates/sys`; checked by `cargo xtask faudio-check`; licence vendored byte-identical as `crates/sys/data/FAudio-LICENSE.txt` (§5) |
 | CMake | 4.4.5 | `cmake-4.4.5-linux-x86_64.tar.gz`, SHA-256 `ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0` (equal to the upstream `cmake-4.4.5-SHA-256.txt`) | BSD-3-Clause | builds SDL and FAudio | fetched, verified, runs (`cmake version 4.4.5`) |
 | SDL_GameControllerDB | commit `01af257a606ebec9b932f274129c383873bbda67` (2026-11-26) | `https://github.com/mdqinc/SDL_GameControllerDB`; `gamecontrollerdb.txt` (616,066 bytes) SHA-256 `70215ee73f266b91e863fe42bd798bd5a1cee471932748c6660d9c9b97b96c7c`; `LICENSE` (884 bytes) SHA-256 `97f35b302b361680ec1e891e95d2d52097bb95abff361434916d99dc1305f127` | Zlib | `sys`'s gamepad part, through `SDL_AddGamepadMapping` (D454, D455) | fetched and verified by `cargo xtask gamepad-db`; its 753 `platform:Linux` lines vendored as the generated `crates/sys/data/gamecontrollerdb-linux.txt`, the licence beside it (`--check` regenerates and compares) |
 | Linux kernel (reference) | 7.3.3 (stable, 2026-11-06) | kernel.org `releases.json` | GPL-2.0 | host baseline (D216, D222) | pinned as reference; host runs 7.3.1-1-cachyos |
@@ -37,7 +37,7 @@ Where a maintained crate exists, the code uses it rather than hand-written FFI.
 | io_uring | `io-uring` | 0.7.15 | MIT OR Apache-2.0 | ring setup and opcode probe |
 | pidfd, timerfd, eventfd, inotify, memfd, socketpair | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | linux_raw backend |
 | clone3, futex_waitv | `libc` | 0.2.191 | MIT OR Apache-2.0 | raw syscalls with no `rustix` wrapper |
-| FAudio | none on crates.io | — | — | Task 34 declares or generates its API |
+| FAudio | none on crates.io | — | — | hand-declared in `sys::faudio::ffi` from the pinned headers, layouts checked against the host C compiler (`crates/sys/tests/faudio_layout.rs`; Task 34, D550 item 5) |
 
 ## 1b. Manifest parsing (D313)
 
@@ -236,22 +236,68 @@ package numbering for the 26.11 tag.
 Evidence (2026-11-08): the configure log says `using TARGET SDL3::SDL3`;
 `libFAudio.a` is installed; a C program using `FAudioCreate` and `FAudio_Release`
 links against `libFAudio.a` and the pinned `libSDL3.a` and returns `hr=0` headless
-(`target/m9/faudio_smoke.c`). Log: `target/m9/task-02-faudio-build.log`. The
-build is not in CI yet: no host crate links FAudio until Task 34.
+(`target/m9/faudio_smoke.c`). Log: `target/m9/task-02-faudio-build.log`.
 
-Decided for Task 34 (D550, 2026-11-29; the build change itself is a later
-slice of Task 34, so the build above is still what runs): minwine does not
-link FAudio's own platform layer. FAudio's CMake keeps compiling the
-unmodified 26.11 sources with the options above; xtask then makes
-`libFAudio-core.a` from the objects of 14 core sources (FAudio, its
-internal, SIMD and operation-set files, FAudioFX, FAPOBase, FAPOFX and
-F3DAudio), leaving out `FAudio_platform_sdl2.c`, `FAudio_platform_sdl3.c`,
-`FAudio_platform_win32.c`, `FAudio_platform_win32_wmadec.c`, XACT (`FACT*.c`)
-and `XNA_Song.c`. The platform functions the core calls are minwine's own
-code in `crates/sys`; the core still uses the pinned SDL3's headers,
-allocator and recursive mutexes, so `libSDL3.a` follows
-`libFAudio-core.a` in the link. FAudio opens no audio device: XAudio2's
+Task 34 (D550, D553; built in slice 2, 2026-11-29): minwine does not link
+FAudio's own platform layer. FAudio's CMake keeps compiling the unmodified
+26.11 sources with the options above (every object gets upstream's
+`-DFAUDIO_DISABLE_DEBUGCONFIGURATION -DFAUDIO_SDL3_PLATFORM`); after the
+install, `faudio-build` makes `target/deps/faudio-26.11/lib/libFAudio-core.a`
+from the CMake objects of exactly 14 sources: `F3DAudio.c`, `FAPOBase.c`,
+`FAPOFX.c`, `FAPOFX_echo.c`, `FAPOFX_eq.c`, `FAPOFX_masteringlimiter.c`,
+`FAPOFX_reverb.c`, `FAudio.c`, `FAudioFX_collector.c`, `FAudioFX_reverb.c`,
+`FAudioFX_volumemeter.c`, `FAudio_internal.c`, `FAudio_internal_simd.c` and
+`FAudio_operationset.c`, in that order, with the archiver of FAudio's own
+build (`CMAKE_AR` of its cache, GNU ar 2.47 here) as `ar rcsD`
+(deterministic: zero timestamps, owners and modes; the same objects give the
+same bytes, SHA-256 `af68b2a950e888ea849a545ab7e0de2497ccffbcd798551306a2e2faae4ecf44`
+on the development host). Left out: `FAudio_platform_sdl2.c`,
+`FAudio_platform_sdl3.c`, `FAudio_platform_win32.c`,
+`FAudio_platform_win32_wmadec.c`, XACT (`FACT*.c`) and `XNA_Song.c`. The core
+contains no third-party decoder: stb_vorbis and qoa (`src/stb_vorbis.h`,
+`src/qoa_decoder.h`) are included only by `FACT_internal.c` and `XNA_Song.c`.
+
+`crates/sys/build.rs` links it (`static=FAudio-core`) from
+`MINWINE_FAUDIO_LIBDIR`, which `.cargo/config.toml` forces to the pinned prefix
+as it forces SDL's `PKG_CONFIG_LIBDIR`, so no other FAudio is linked; the build
+script reruns when the archive changes. `sdl3-sys` links the pinned static SDL3
+after it, the order the core needs. The archive's undefined symbols are ten
+platform functions (minwine's own, `crates/sys/src/faudio/platform.rs`, D550
+item 4 and D553), fifteen `SDL_*` functions of the pinned `libSDL3.a`
+(allocator, log and math), and libc's `memcpy`, `memmove`, `memset` and
+`__stack_chk_fail`. FAudio opens no audio device and makes no thread: XAudio2's
 output goes through minwine's WASAPI.
+
+`cargo xtask faudio-check` (D552 item 5; part of `cargo xtask ci`) checks that
+the archive's members are exactly those 14 objects, each byte-identical to
+FAudio's CMake object and to the member of FAudio's own `libFAudio.a`; that each
+was compiled from the pinned tree with upstream's definitions, and that every
+FAudio file the compiler read (`ninja -t deps`: 22 files) equals its copy in
+the pinned archive (whose SHA-256 it checks); that no member or defined symbol
+is an XAudio2 or wrapper name; that every undefined symbol is SDL3's, libc's or
+the platform layer's, and that the platform layer defines exactly the ones the
+archive references; that `crates/sys/data/FAudio-LICENSE.txt` equals the
+archive's `LICENSE`; and that `target/guest/system32` ships no XAudio2-family
+DLL (`xaudio2_*`, `x3daudio*`, `xapofx*`, `xactengine*`, `faudio*`) except
+`xaudio2_9.dll` built from `guest-dlls/xaudio2_9` (absent until the facade
+exists). It needs `ar`, `nm`, `ninja` and `tar`.
+
+`cargo xtask faudio-tests` (D552 item 3 (a), D553) builds FAudio's own
+`tests/xaudio2.c`, unmodified, from the same pinned sources in
+`target/deps/faudio-tests-build` (`faudio-build`'s options with
+`BUILD_TESTS=ON`, `FAUDIO_INSTALL=OFF` and `-Wl,--allow-multiple-definition`,
+D553), so with FAudio's own SDL3 platform, and runs it with
+`SDL_AUDIO_DRIVER=dummy` under `timeout 300s`; output in
+`target/m9/task-34/logs/faudio-tests.log`. Development host, 2026-11-29:
+"Finished with 1159 successful tests and 0 failed tests.", exit 0. It is
+evidence about the native library, not about minwine, and is not part of `ci`.
+
+CI builds FAudio with `cargo xtask faudio-build` after `sdl-build` in every job
+that builds the host workspace (`ci.yml`'s `host` and `guest` jobs,
+`m9-validation.yml`), since `sys` links it.
+
+Evidence (slice 2): `target/m9/task-34/logs/s2-faudio-build.log`,
+`s2-faudio-check.log`, `s2-faudio-tests.log` and `faudio-tests.log`.
 
 Still open for Task 02: a clean rebuild of SDL and FAudio from the pinned
 archives, which has not been run.

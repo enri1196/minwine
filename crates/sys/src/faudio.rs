@@ -1,0 +1,575 @@
+//! FAudio 26.11's core, linked static as `libFAudio-core.a` (M9 Task 34,
+//! D221, D550): the bindings ([`ffi`]), minwine's own platform layer
+//! ([`platform`]) and safe owned wrappers.
+//!
+//! FAudio opens no device and runs no thread here (D550). Whoever owns a
+//! [`MasteringVoice`] runs the engine: each [`MasteringVoice::pass`] is one
+//! `FAudio_INTERNAL_UpdateEngine` of one quantum into a caller's buffer, and
+//! FAudio's voice and engine callbacks are made inside it, on the calling
+//! thread, through this module's C trampolines to a [`VoiceSink`] or
+//! [`EngineSink`] with the owner's opaque value.
+//!
+//! Lifetimes: voices keep their engine alive (FAudio_Release runs when the
+//! [`Engine`] and every voice made from it are dropped). A voice must not
+//! be dropped from inside one of its engine's callbacks: FAudio's
+//! `destroy_voice` waits for the pass that is calling back (D550 item 7
+//! defers such calls to the end of the pass).
+
+pub mod ffi;
+pub mod platform;
+
+use std::collections::VecDeque;
+use std::ffi::c_void;
+use std::fmt;
+use std::ptr::NonNull;
+use std::sync::{Arc, Mutex, PoisonError};
+
+pub use platform::MixFormat;
+
+/// A failed FAudio call: its HRESULT-style code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Error(pub u32);
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "FAudio error {:#010x}", self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+fn check(code: u32) -> Result<(), Error> {
+    if code == ffi::FAUDIO_OK { Ok(()) } else { Err(Error(code)) }
+}
+
+/// What a voice's callbacks report (FAudioVoiceCallback). Buffer contexts
+/// are the submitter's opaque values, never dereferenced here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoiceEvent {
+    PassStart { bytes_required: u32 },
+    PassEnd,
+    StreamEnd,
+    BufferStart { context: u64 },
+    BufferEnd { context: u64 },
+    LoopEnd { context: u64 },
+    Error { context: u64, error: u32 },
+}
+
+/// What an engine's callbacks report (FAudioEngineCallback).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EngineEvent {
+    PassStart,
+    PassEnd,
+    CriticalError { error: u32 },
+}
+
+/// Receives a voice's events, with the opaque value given at creation. It
+/// runs inside the engine pass, on the pass's thread.
+pub type VoiceSink = fn(user: u64, event: VoiceEvent);
+
+/// Receives an engine's events, as [`VoiceSink`].
+pub type EngineSink = fn(user: u64, event: EngineEvent);
+
+/// The engine pointer, shared by the engine and its voices.
+struct Raw(NonNull<ffi::FAudio>);
+
+// SAFETY: FAudio's API may be called from any thread: every entry point
+// takes the engine's own (recursive) mutexes around the state it touches,
+// as XAudio2's does. The pointer itself is only passed to FAudio.
+unsafe impl Send for Raw {}
+// SAFETY: as above.
+unsafe impl Sync for Raw {}
+
+/// FAudio's engine callback table first, so FAudio's callback pointer is
+/// this slot's address.
+#[repr(C)]
+struct EngineSlot {
+    table: ffi::FAudioEngineCallback,
+    sink: EngineSink,
+    user: u64,
+}
+
+struct EngineInner {
+    raw: Raw,
+    events: Mutex<Option<Box<EngineSlot>>>,
+}
+
+impl Drop for EngineInner {
+    fn drop(&mut self) {
+        let slot = self.events.get_mut().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(mut slot) = slot {
+            // SAFETY: the engine is live (this is its last owner) and the
+            // slot was registered on it.
+            unsafe { ffi::FAudio_UnregisterForCallbacks(self.raw.0.as_ptr(), &raw mut slot.table) };
+        }
+        // SAFETY: this is the last owner of the reference FAudioCreate gave;
+        // every voice made from the engine held an owner, so none is left.
+        unsafe { ffi::FAudio_Release(self.raw.0.as_ptr()) };
+    }
+}
+
+impl fmt::Debug for EngineInner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Engine").field("raw", &self.raw.0).finish_non_exhaustive()
+    }
+}
+
+/// An FAudio engine (IXAudio2's native side). Clones share it.
+#[derive(Clone, Debug)]
+pub struct Engine(Arc<EngineInner>);
+
+unsafe extern "C" fn engine_pass_start(cb: *mut ffi::FAudioEngineCallback) {
+    // SAFETY: FAudio passes back the table registered from an EngineSlot,
+    // which lives until it is unregistered; the table is its first field.
+    let slot = unsafe { &*cb.cast::<EngineSlot>() };
+    (slot.sink)(slot.user, EngineEvent::PassStart);
+}
+
+unsafe extern "C" fn engine_pass_end(cb: *mut ffi::FAudioEngineCallback) {
+    // SAFETY: as in engine_pass_start.
+    let slot = unsafe { &*cb.cast::<EngineSlot>() };
+    (slot.sink)(slot.user, EngineEvent::PassEnd);
+}
+
+unsafe extern "C" fn engine_critical_error(cb: *mut ffi::FAudioEngineCallback, error: u32) {
+    // SAFETY: as in engine_pass_start.
+    let slot = unsafe { &*cb.cast::<EngineSlot>() };
+    (slot.sink)(slot.user, EngineEvent::CriticalError { error });
+}
+
+impl Engine {
+    /// `FAudioCreate(flags, processor)`.
+    pub fn new(flags: u32, processor: u32) -> Result<Engine, Error> {
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: `raw` is a valid out pointer; FAudioCreate has no other input.
+        check(unsafe { ffi::FAudioCreate(&raw mut raw, flags, processor) })?;
+        let raw = NonNull::new(raw).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
+        Ok(Engine(Arc::new(EngineInner { raw: Raw(raw), events: Mutex::new(None) })))
+    }
+
+    fn ptr(&self) -> *mut ffi::FAudio {
+        self.0.raw.0.as_ptr()
+    }
+
+    /// Send this engine's callbacks to `sink` with `user`, replacing an
+    /// earlier sink, or stop them (`None`). FAudio walks its callback list
+    /// under its `callbackLock`, which this takes too, so a pass in
+    /// progress on another thread finishes its walk first. Not to be called
+    /// from an engine callback (XAudio2 refuses RegisterForCallbacks there,
+    /// D550 item 7).
+    pub fn set_events(&self, events: Option<(EngineSink, u64)>) -> Result<(), Error> {
+        let mut current = self.0.events.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(mut old) = current.take() {
+            // SAFETY: the slot was registered on this live engine.
+            unsafe { ffi::FAudio_UnregisterForCallbacks(self.ptr(), &raw mut old.table) };
+        }
+        if let Some((sink, user)) = events {
+            let mut slot = Box::new(EngineSlot {
+                table: ffi::FAudioEngineCallback {
+                    OnCriticalError: Some(engine_critical_error),
+                    OnProcessingPassEnd: Some(engine_pass_end),
+                    OnProcessingPassStart: Some(engine_pass_start),
+                },
+                sink,
+                user,
+            });
+            // SAFETY: the slot is boxed (its address is stable) and stays in
+            // this engine until it is unregistered above or in Drop.
+            check(unsafe { ffi::FAudio_RegisterForCallbacks(self.ptr(), &raw mut slot.table) })?;
+            *current = Some(slot);
+        }
+        Ok(())
+    }
+
+    /// `FAudio_StartEngine`.
+    pub fn start(&self) -> Result<(), Error> {
+        // SAFETY: a live engine.
+        check(unsafe { ffi::FAudio_StartEngine(self.ptr()) })
+    }
+
+    /// `FAudio_StopEngine`: later passes write nothing.
+    pub fn stop(&self) {
+        // SAFETY: a live engine.
+        unsafe { ffi::FAudio_StopEngine(self.ptr()) }
+    }
+
+    /// `FAudio_CommitOperationSet`.
+    pub fn commit(&self, operation_set: u32) -> Result<(), Error> {
+        // SAFETY: a live engine.
+        check(unsafe { ffi::FAudio_CommitOperationSet(self.ptr(), operation_set) })
+    }
+
+    /// `FAudio_GetPerformanceData`.
+    pub fn performance(&self) -> ffi::FAudioPerformanceData {
+        let mut data = ffi::FAudioPerformanceData::default();
+        // SAFETY: a live engine and a valid out structure.
+        unsafe { ffi::FAudio_GetPerformanceData(self.ptr(), &raw mut data) };
+        data
+    }
+
+    /// The mastering voice (`FAudio_CreateMasteringVoice` with device index
+    /// 0, no effect chain). Channels and rate are explicit (D550 item 2:
+    /// the platform layer is never asked for a device's format), so 0 is
+    /// `FAUDIO_E_INVALID_ARG` here.
+    pub fn create_mastering_voice(&self, channels: u32, rate: u32, flags: u32) -> Result<MasteringVoice, Error> {
+        if channels == 0 || rate == 0 {
+            return Err(Error(ffi::FAUDIO_E_INVALID_ARG));
+        }
+        let mut voice = std::ptr::null_mut();
+        // SAFETY: a live engine and a valid out pointer; no effect chain.
+        check(unsafe {
+            ffi::FAudio_CreateMasteringVoice(self.ptr(), &raw mut voice, channels, rate, flags, 0, std::ptr::null())
+        })?;
+        let raw = NonNull::new(voice).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
+        let format = platform::mix_format(self.ptr()).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
+        Ok(MasteringVoice { engine: self.clone(), raw, format })
+    }
+
+    /// A source voice of `format` sending to the mastering voice
+    /// (`FAudio_CreateSourceVoice`, no send list, no effect chain). The
+    /// voice's callbacks always go to this module's trampolines, which
+    /// release submitted buffers; `events` also receives them.
+    ///
+    /// The format must be one FAudio decodes (PCM, float, MS-ADPCM): FAudio
+    /// asserts rather than fails on others, so the caller checks first
+    /// (D549 item 4).
+    pub fn create_source_voice(
+        &self,
+        format: &SourceFormat,
+        flags: u32,
+        max_frequency_ratio: f32,
+        events: Option<(VoiceSink, u64)>,
+    ) -> Result<SourceVoice, Error> {
+        let mut slot = Box::new(VoiceSlot { table: VOICE_TABLE, sink: events, held: Mutex::new(VecDeque::new()) });
+        let mut voice = std::ptr::null_mut();
+        // SAFETY: a live engine; `format` holds a whole WAVEFORMATEX with its
+        // cbSize extension (checked by SourceFormat), which FAudio copies;
+        // the callback slot is boxed and outlives the voice (SourceVoice's
+        // Drop destroys the voice before the slot).
+        check(unsafe {
+            ffi::FAudio_CreateSourceVoice(
+                self.ptr(),
+                &raw mut voice,
+                format.0.as_ptr().cast(),
+                flags,
+                max_frequency_ratio,
+                &raw mut slot.table,
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        })?;
+        let raw = NonNull::new(voice).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
+        Ok(SourceVoice { engine: self.clone(), raw, slot, submit: Mutex::new(()) })
+    }
+}
+
+/// The mastering voice, and the engine pass its owner runs.
+#[derive(Debug)]
+pub struct MasteringVoice {
+    engine: Engine,
+    raw: NonNull<ffi::FAudioVoice>,
+    format: MixFormat,
+}
+
+// SAFETY: as for `Raw`: FAudio's voice calls take the engine's locks. The
+// pass takes `&mut self`, so one thread at a time runs it.
+unsafe impl Send for MasteringVoice {}
+// SAFETY: as above; the `&self` methods are FAudio calls that lock.
+unsafe impl Sync for MasteringVoice {}
+
+impl MasteringVoice {
+    /// The mix format FAudio got from the platform layer.
+    pub fn format(&self) -> MixFormat {
+        self.format
+    }
+
+    /// Samples (frames × channels) in one pass's output.
+    pub fn pass_len(&self) -> usize {
+        self.format.quantum as usize * self.format.channels as usize
+    }
+
+    /// One engine pass (`FAudio_INTERNAL_UpdateEngine`) into `out`, which
+    /// must hold exactly [`Self::pass_len`] interleaved float samples. `out`
+    /// is zeroed first, so an engine that is stopped gives silence. The
+    /// engine's and voices' callbacks run inside this call, on this thread.
+    pub fn pass(&mut self, out: &mut [f32]) -> Result<(), Error> {
+        if out.len() != self.pass_len() {
+            return Err(Error(ffi::FAUDIO_E_INVALID_ARG));
+        }
+        out.fill(0.0);
+        // SAFETY: the engine is live and has this mastering voice (which
+        // `GenerateOutput` dereferences); `out` holds `updateSize` frames of
+        // the mix format's channels, all FAudio writes.
+        unsafe { ffi::FAudio_INTERNAL_UpdateEngine(self.engine.ptr(), out.as_mut_ptr()) };
+        Ok(())
+    }
+
+    /// `FAudioMasteringVoice_GetChannelMask`.
+    pub fn channel_mask(&self) -> Result<u32, Error> {
+        let mut mask = 0;
+        // SAFETY: a live mastering voice and a valid out pointer.
+        check(unsafe { ffi::FAudioMasteringVoice_GetChannelMask(self.raw.as_ptr(), &raw mut mask) })?;
+        Ok(mask)
+    }
+}
+
+impl Drop for MasteringVoice {
+    fn drop(&mut self) {
+        // SAFETY: a live voice of a live engine. The safe variant refuses
+        // while another voice still sends to it; FAudio_Release then
+        // destroys it with the engine.
+        let code = unsafe { ffi::FAudioVoice_DestroyVoiceSafeEXT(self.raw.as_ptr()) };
+        if code != ffi::FAUDIO_OK {
+            eprintln!("minwine: faudio: the mastering voice still has inputs ({code:#x}); FAudio_Release destroys it");
+        }
+    }
+}
+
+/// A source format: a WAVEFORMATEX and its `cbSize` extension bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceFormat(Vec<u8>);
+
+impl SourceFormat {
+    /// The format of `bytes` (WAVEFORMATEX, then `cbSize` bytes), or `None`
+    /// when they are shorter than that. Extra bytes are dropped.
+    pub fn from_bytes(bytes: &[u8]) -> Option<SourceFormat> {
+        let cb = u16::from_le_bytes([*bytes.get(16)?, *bytes.get(17)?]);
+        let len = 18 + usize::from(cb);
+        bytes.get(..len).map(|b| SourceFormat(b.to_vec()))
+    }
+
+    /// Integer PCM (`WAVE_FORMAT_PCM`, `cbSize` 0).
+    pub fn pcm(channels: u16, rate: u32, bits: u16) -> SourceFormat {
+        let block = channels * (bits / 8);
+        let mut b = Vec::with_capacity(18);
+        b.extend_from_slice(&ffi::FAUDIO_FORMAT_PCM.to_le_bytes());
+        b.extend_from_slice(&channels.to_le_bytes());
+        b.extend_from_slice(&rate.to_le_bytes());
+        b.extend_from_slice(&(rate * u32::from(block)).to_le_bytes());
+        b.extend_from_slice(&block.to_le_bytes());
+        b.extend_from_slice(&bits.to_le_bytes());
+        b.extend_from_slice(&0u16.to_le_bytes());
+        SourceFormat(b)
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// The part of an XAUDIO2_BUFFER besides its data and flags.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BufferRegion {
+    pub play_begin: u32,
+    pub play_length: u32,
+    pub loop_begin: u32,
+    pub loop_length: u32,
+    pub loop_count: u32,
+    /// The submitter's opaque `pContext`, reported back in buffer events.
+    pub context: u64,
+}
+
+/// `FAudioSourceVoice_GetState`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VoiceState {
+    pub current_context: u64,
+    pub buffers_queued: u32,
+    pub samples_played: u64,
+}
+
+/// FAudio's voice callback table first, so FAudio's callback pointer is
+/// this slot's address.
+#[repr(C)]
+struct VoiceSlot {
+    table: ffi::FAudioVoiceCallback,
+    sink: Option<(VoiceSink, u64)>,
+    /// Submitted buffers, oldest first: FAudio reads them in place until
+    /// their OnBufferEnd (D551), which releases the oldest. FAudio ends
+    /// buffers in submission order, flushed ones included.
+    held: Mutex<VecDeque<Arc<[u8]>>>,
+}
+
+impl VoiceSlot {
+    fn send(&self, event: VoiceEvent) {
+        if let Some((sink, user)) = self.sink {
+            sink(user, event);
+        }
+    }
+}
+
+const VOICE_TABLE: ffi::FAudioVoiceCallback = ffi::FAudioVoiceCallback {
+    OnBufferEnd: Some(voice_buffer_end),
+    OnBufferStart: Some(voice_buffer_start),
+    OnLoopEnd: Some(voice_loop_end),
+    OnStreamEnd: Some(voice_stream_end),
+    OnVoiceError: Some(voice_error),
+    OnVoiceProcessingPassEnd: Some(voice_pass_end),
+    OnVoiceProcessingPassStart: Some(voice_pass_start),
+};
+
+/// The slot behind FAudio's callback pointer.
+///
+/// # Safety
+///
+/// `cb` is the table of a live `VoiceSlot` (FAudio passes back the pointer
+/// the voice was created with, and the slot outlives the voice).
+unsafe fn voice_slot<'a>(cb: *mut ffi::FAudioVoiceCallback) -> &'a VoiceSlot {
+    // SAFETY: the caller's contract; the table is the slot's first field.
+    unsafe { &*cb.cast::<VoiceSlot>() }
+}
+
+unsafe extern "C" fn voice_buffer_end(cb: *mut ffi::FAudioVoiceCallback, context: *mut c_void) {
+    // SAFETY: FAudio calls back with the voice's own table.
+    let slot = unsafe { voice_slot(cb) };
+    let done = slot.held.lock().unwrap_or_else(PoisonError::into_inner).pop_front();
+    slot.send(VoiceEvent::BufferEnd { context: context as u64 });
+    drop(done);
+}
+
+unsafe extern "C" fn voice_buffer_start(cb: *mut ffi::FAudioVoiceCallback, context: *mut c_void) {
+    // SAFETY: as in voice_buffer_end.
+    unsafe { voice_slot(cb) }.send(VoiceEvent::BufferStart { context: context as u64 });
+}
+
+unsafe extern "C" fn voice_loop_end(cb: *mut ffi::FAudioVoiceCallback, context: *mut c_void) {
+    // SAFETY: as in voice_buffer_end.
+    unsafe { voice_slot(cb) }.send(VoiceEvent::LoopEnd { context: context as u64 });
+}
+
+unsafe extern "C" fn voice_stream_end(cb: *mut ffi::FAudioVoiceCallback) {
+    // SAFETY: as in voice_buffer_end.
+    unsafe { voice_slot(cb) }.send(VoiceEvent::StreamEnd);
+}
+
+unsafe extern "C" fn voice_error(cb: *mut ffi::FAudioVoiceCallback, context: *mut c_void, error: u32) {
+    // SAFETY: as in voice_buffer_end.
+    unsafe { voice_slot(cb) }.send(VoiceEvent::Error { context: context as u64, error });
+}
+
+unsafe extern "C" fn voice_pass_end(cb: *mut ffi::FAudioVoiceCallback) {
+    // SAFETY: as in voice_buffer_end.
+    unsafe { voice_slot(cb) }.send(VoiceEvent::PassEnd);
+}
+
+unsafe extern "C" fn voice_pass_start(cb: *mut ffi::FAudioVoiceCallback, bytes_required: u32) {
+    // SAFETY: as in voice_buffer_end.
+    unsafe { voice_slot(cb) }.send(VoiceEvent::PassStart { bytes_required });
+}
+
+/// A source voice.
+pub struct SourceVoice {
+    engine: Engine,
+    raw: NonNull<ffi::FAudioVoice>,
+    slot: Box<VoiceSlot>,
+    /// Orders submissions, so `slot.held` matches FAudio's queue.
+    submit: Mutex<()>,
+}
+
+impl fmt::Debug for SourceVoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SourceVoice").field("engine", &self.engine).field("raw", &self.raw).finish_non_exhaustive()
+    }
+}
+
+// SAFETY: as for `Raw`: FAudio's voice calls take the engine's locks; the
+// slot's own state is behind a mutex.
+unsafe impl Send for SourceVoice {}
+// SAFETY: as above.
+unsafe impl Sync for SourceVoice {}
+
+impl SourceVoice {
+    /// `FAudioSourceVoice_Start`.
+    pub fn start(&self, flags: u32, operation_set: u32) -> Result<(), Error> {
+        // SAFETY: a live source voice.
+        check(unsafe { ffi::FAudioSourceVoice_Start(self.raw.as_ptr(), flags, operation_set) })
+    }
+
+    /// `FAudioSourceVoice_Stop`.
+    pub fn stop(&self, flags: u32, operation_set: u32) -> Result<(), Error> {
+        // SAFETY: a live source voice.
+        check(unsafe { ffi::FAudioSourceVoice_Stop(self.raw.as_ptr(), flags, operation_set) })
+    }
+
+    /// `FAudioSourceVoice_SubmitSourceBuffer` of `data` (no WMA packet
+    /// table). The voice keeps `data` until FAudio's OnBufferEnd for it, or
+    /// until the voice is dropped.
+    pub fn submit(&self, data: Arc<[u8]>, flags: u32, region: BufferRegion) -> Result<(), Error> {
+        let bytes = u32::try_from(data.len()).map_err(|_| Error(ffi::FAUDIO_E_INVALID_ARG))?;
+        let buffer = ffi::FAudioBuffer {
+            Flags: flags,
+            AudioBytes: bytes,
+            pAudioData: data.as_ptr(),
+            PlayBegin: region.play_begin,
+            PlayLength: region.play_length,
+            LoopBegin: region.loop_begin,
+            LoopLength: region.loop_length,
+            LoopCount: region.loop_count,
+            pContext: region.context as *mut c_void,
+        };
+        let _order = self.submit.lock().unwrap_or_else(PoisonError::into_inner);
+        self.slot.held.lock().unwrap_or_else(PoisonError::into_inner).push_back(data);
+        // SAFETY: a live source voice; FAudio copies the buffer description
+        // and reads `pAudioData` in place, which `held` keeps alive until
+        // its OnBufferEnd or the voice's destruction.
+        let code = unsafe {
+            ffi::FAudioSourceVoice_SubmitSourceBuffer(self.raw.as_ptr(), &raw const buffer, std::ptr::null())
+        };
+        if code != ffi::FAUDIO_OK {
+            self.slot.held.lock().unwrap_or_else(PoisonError::into_inner).pop_back();
+        }
+        check(code)
+    }
+
+    /// `FAudioSourceVoice_FlushSourceBuffers`: the flushed buffers end in
+    /// the next pass (their OnBufferEnd is deferred there by FAudio).
+    pub fn flush(&self) -> Result<(), Error> {
+        // SAFETY: a live source voice.
+        check(unsafe { ffi::FAudioSourceVoice_FlushSourceBuffers(self.raw.as_ptr()) })
+    }
+
+    /// `FAudioSourceVoice_ExitLoop`.
+    pub fn exit_loop(&self, operation_set: u32) -> Result<(), Error> {
+        // SAFETY: a live source voice.
+        check(unsafe { ffi::FAudioSourceVoice_ExitLoop(self.raw.as_ptr(), operation_set) })
+    }
+
+    /// `FAudioVoice_SetVolume`.
+    pub fn set_volume(&self, volume: f32, operation_set: u32) -> Result<(), Error> {
+        // SAFETY: a live voice.
+        check(unsafe { ffi::FAudioVoice_SetVolume(self.raw.as_ptr(), volume, operation_set) })
+    }
+
+    /// `FAudioSourceVoice_SetFrequencyRatio`.
+    pub fn set_frequency_ratio(&self, ratio: f32, operation_set: u32) -> Result<(), Error> {
+        // SAFETY: a live source voice.
+        check(unsafe { ffi::FAudioSourceVoice_SetFrequencyRatio(self.raw.as_ptr(), ratio, operation_set) })
+    }
+
+    /// `FAudioSourceVoice_GetState` (`flags`: 0 or
+    /// `FAUDIO_VOICE_NOSAMPLESPLAYED`).
+    pub fn state(&self, flags: u32) -> VoiceState {
+        let mut s =
+            ffi::FAudioVoiceState { pCurrentBufferContext: std::ptr::null_mut(), BuffersQueued: 0, SamplesPlayed: 0 };
+        // SAFETY: a live source voice and a valid out structure.
+        unsafe { ffi::FAudioSourceVoice_GetState(self.raw.as_ptr(), &raw mut s, flags) };
+        VoiceState {
+            current_context: s.pCurrentBufferContext as u64,
+            buffers_queued: s.BuffersQueued,
+            samples_played: s.SamplesPlayed,
+        }
+    }
+
+    /// Buffers this voice still keeps for FAudio.
+    pub fn held_buffers(&self) -> usize {
+        self.slot.held.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+}
+
+impl Drop for SourceVoice {
+    fn drop(&mut self) {
+        // SAFETY: a live source voice; no voice sends to a source voice, so
+        // FAudio destroys it (waiting for a pass that is mixing it). After
+        // this FAudio no longer reads the slot or the held buffers.
+        unsafe { ffi::FAudioVoice_DestroyVoice(self.raw.as_ptr()) };
+    }
+}

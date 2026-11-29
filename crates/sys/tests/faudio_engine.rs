@@ -1,0 +1,351 @@
+//! FAudio's core through minwine's platform layer, headless (M9 Task 34,
+//! D550, D552): an engine, a 48 kHz stereo mastering voice and a 16-bit
+//! mono 440 Hz source, run pass by pass into memory with
+//! `FAudio_INTERNAL_UpdateEngine`. No audio device and no SDL audio part are
+//! involved: the platform layer opens nothing.
+
+use std::collections::HashMap;
+use std::f64::consts::PI;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use sys::faudio::{
+    BufferRegion, Engine, EngineEvent, MasteringVoice, SourceFormat, SourceVoice, VoiceEvent, ffi, platform,
+};
+
+const RATE: u32 = 48_000;
+const QUANTUM: usize = 480;
+const TONE: f64 = 440.0;
+/// The tone's amplitude in the 16-bit source: half of full scale.
+const AMPLITUDE: i16 = 16_384;
+
+/// Events recorded per test (the sinks are plain functions, keyed by the
+/// opaque user value).
+static EVENTS: Mutex<Option<HashMap<u64, Vec<String>>>> = Mutex::new(None);
+static NEXT_USER: AtomicU64 = AtomicU64::new(1);
+
+fn record(user: u64, what: String) {
+    EVENTS.lock().unwrap().get_or_insert_with(HashMap::new).entry(user).or_default().push(what);
+}
+
+fn voice_sink(user: u64, e: VoiceEvent) {
+    // The pass events are too many to keep; buffer, stream and error events
+    // are what the test checks.
+    if !matches!(e, VoiceEvent::PassStart { .. } | VoiceEvent::PassEnd) {
+        record(user, format!("{e:?}"));
+    }
+}
+
+fn engine_sink(user: u64, e: EngineEvent) {
+    record(user, format!("{e:?}"));
+}
+
+fn take_events(user: u64) -> Vec<String> {
+    EVENTS.lock().unwrap().get_or_insert_with(HashMap::new).remove(&user).unwrap_or_default()
+}
+
+/// `frames` of the tone as 16-bit little-endian mono PCM.
+fn tone_pcm(frames: usize) -> Arc<[u8]> {
+    let mut out = Vec::with_capacity(frames * 2);
+    for n in 0..frames {
+        let v = (f64::from(AMPLITUDE) * (2.0 * PI * TONE * n as f64 / f64::from(RATE)).sin()).round() as i16;
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.into()
+}
+
+/// The Goertzel power of `freq` in `x` (sampled at RATE), normalized so a
+/// sine of amplitude A gives about A.
+fn goertzel(x: &[f32], freq: f64) -> f64 {
+    let w = 2.0 * PI * freq / f64::from(RATE);
+    let coeff = 2.0 * w.cos();
+    let (mut s1, mut s2) = (0.0f64, 0.0f64);
+    for &v in x {
+        let s = f64::from(v) + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s;
+    }
+    let power = s1 * s1 + s2 * s2 - coeff * s1 * s2;
+    2.0 * power.max(0.0).sqrt() / x.len() as f64
+}
+
+/// One channel of interleaved stereo.
+fn channel(out: &[f32], ch: usize) -> Vec<f32> {
+    out.iter().skip(ch).step_by(2).copied().collect()
+}
+
+/// Dropped in field order: the source, then the mastering voice it sends
+/// to, then the engine.
+struct Rig {
+    source: SourceVoice,
+    master: MasteringVoice,
+    engine: Engine,
+    /// The voice's events' key; the engine's are under `user + ENGINE`.
+    user: u64,
+}
+
+/// Offset of an engine's event key from its voice's.
+const ENGINE: u64 = 1 << 40;
+
+fn rig(engine_flags: u32) -> Rig {
+    let user = NEXT_USER.fetch_add(1, Ordering::Relaxed);
+    let engine = Engine::new(engine_flags, ffi::FAUDIO_DEFAULT_PROCESSOR).expect("FAudioCreate");
+    engine.set_events(Some((engine_sink, user + ENGINE))).expect("RegisterForCallbacks");
+    let master = engine.create_mastering_voice(2, RATE, 0).expect("CreateMasteringVoice");
+    let source = engine
+        .create_source_voice(
+            &SourceFormat::pcm(1, RATE, 16),
+            0,
+            ffi::FAUDIO_DEFAULT_FREQ_RATIO,
+            Some((voice_sink, user)),
+        )
+        .expect("CreateSourceVoice");
+    Rig { source, master, engine, user }
+}
+
+/// `n` passes, concatenated, and the pass index (0-based) in which each
+/// recorded voice event arrived.
+fn run(r: &mut Rig, n: usize) -> (Vec<f32>, Vec<(usize, String)>) {
+    let mut all = Vec::new();
+    let mut events = Vec::new();
+    let mut buf = vec![0.0f32; r.master.pass_len()];
+    for i in 0..n {
+        r.master.pass(&mut buf).expect("pass");
+        all.extend_from_slice(&buf);
+        events.extend(take_events(r.user).into_iter().map(|e| (i, e)));
+    }
+    (all, events)
+}
+
+#[test]
+fn the_platform_layer_records_the_mix_format() {
+    let r = rig(0);
+    let f = r.master.format();
+    assert_eq!((f.channels, f.rate, f.quantum), (2, RATE, QUANTUM as u32));
+    assert_eq!(r.master.pass_len(), QUANTUM * 2);
+    assert_eq!(r.master.channel_mask().unwrap(), ffi::SPEAKER_STEREO);
+    drop(r);
+
+    let e = Engine::new(ffi::FAUDIO_1024_QUANTUM, ffi::FAUDIO_DEFAULT_PROCESSOR).unwrap();
+    let m = e.create_mastering_voice(2, RATE, 0).unwrap();
+    assert_eq!(m.format().quantum, 1024);
+    let m44 = {
+        drop(m);
+        e.create_mastering_voice(1, 44_100, 0).unwrap()
+    };
+    assert_eq!(
+        m44.format(),
+        platform::MixFormat { channels: 1, rate: 44_100, quantum: 940, flags: ffi::FAUDIO_1024_QUANTUM }
+    );
+    // Default channels and rate would ask the platform for a device format,
+    // which this platform layer never answers (D550 item 2).
+    assert!(e.create_mastering_voice(0, RATE, 0).is_err());
+}
+
+#[test]
+fn a_mono_tone_plays_on_both_channels_and_its_buffer_ends_on_time() {
+    let mut r = rig(0);
+    // 4800 frames: exactly ten passes of 480.
+    let frames = QUANTUM * 10;
+    r.source
+        .submit(tone_pcm(frames), ffi::FAUDIO_END_OF_STREAM, BufferRegion { context: 0x5eed, ..Default::default() })
+        .unwrap();
+    assert_eq!(r.source.held_buffers(), 1);
+    r.source.start(0, ffi::FAUDIO_COMMIT_NOW).unwrap();
+    r.engine.start().unwrap();
+    let (out, events) = run(&mut r, 13);
+
+    // The tone, analysed away from its edges: 3600 frames from pass 1, a
+    // whole number of cycles of 440 Hz (33) and of the 400 and 480 Hz
+    // neighbours (30 and 36), so the three bins do not leak into each other.
+    let body = &out[QUANTUM * 2..QUANTUM * 2 + 3600 * 2];
+    let expected = f64::from(AMPLITUDE) / 32768.0;
+    for ch in 0..2 {
+        let x = channel(body, ch);
+        let at = goertzel(&x, TONE);
+        let below = goertzel(&x, 400.0);
+        let above = goertzel(&x, 480.0);
+        assert!((at - expected).abs() < 0.02, "channel {ch}: 440 Hz at {at:.4}, expected {expected:.4}");
+        assert!(
+            below < at / 20.0 && above < at / 20.0,
+            "channel {ch}: 440 Hz {at:.4}, 400 Hz {below:.4}, 480 Hz {above:.4}"
+        );
+        let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!((f64::from(peak) - expected).abs() < 0.01, "channel {ch}: peak {peak}");
+    }
+    // FAudio's default mono to stereo matrix is 1.0 to each channel.
+    assert_eq!(channel(&out, 0), channel(&out, 1));
+
+    // The buffer starts in the first pass. Its last frame plays in the
+    // tenth pass (index 9); FAudio ends a buffer when a pass asks for a
+    // frame past it (`FAudio_INTERNAL_DecodeBuffers` calls `end_buffer`
+    // only then), so a buffer of exactly ten quanta ends in the eleventh
+    // (index 10), followed by the stream's end. Windows' timing is the
+    // probe's `callbacks` family (D552).
+    let at = |name: &str| events.iter().find(|(_, e)| e.starts_with(name)).map(|(i, _)| *i);
+    assert_eq!(at("BufferStart"), Some(0), "{events:?}");
+    assert_eq!(at("BufferEnd"), Some(10), "{events:?}");
+    assert_eq!(at("StreamEnd"), Some(10), "{events:?}");
+    assert!(events.iter().any(|(_, e)| e == "BufferEnd { context: 24301 }"), "{events:?}");
+    let order: Vec<&str> = events.iter().map(|(_, e)| e.split(' ').next().unwrap()).collect();
+    assert_eq!(order, ["BufferStart", "BufferEnd", "StreamEnd"]);
+    assert_eq!(r.source.held_buffers(), 0, "the buffer is released at its end");
+    // SamplesPlayed counts "since the last audio stream ended (as marked
+    // with XAUDIO2_END_OF_STREAM)" (XAUDIO2_VOICE_STATE): back to 0 after
+    // the stream's end. The frame count of a buffer without it is checked in
+    // a_buffer_that_ends_inside_a_pass_ends_in_that_pass.
+    let s = r.source.state(0);
+    assert_eq!((s.buffers_queued, s.samples_played), (0, 0));
+
+    // The tenth pass still plays; after the buffer, silence.
+    assert!(goertzel(&channel(&out[QUANTUM * 2 * 9..QUANTUM * 2 * 10], 0), TONE) > 0.3);
+    assert!(out[QUANTUM * 2 * 10..].iter().all(|&v| v == 0.0), "silence after the buffer");
+
+    // The engine callbacks bracket every pass.
+    let engine_events = take_events(r.user + ENGINE);
+    assert_eq!(engine_events.len(), 26, "{engine_events:?}");
+    assert!(engine_events.chunks(2).all(|p| p == ["PassStart", "PassEnd"]), "{engine_events:?}");
+}
+
+#[test]
+fn a_buffer_that_ends_inside_a_pass_ends_in_that_pass() {
+    let mut r = rig(0);
+    let frames = QUANTUM * 10 + QUANTUM / 2;
+    r.source.submit(tone_pcm(frames), 0, BufferRegion { context: 7, ..Default::default() }).unwrap();
+    r.source.start(0, ffi::FAUDIO_COMMIT_NOW).unwrap();
+    let (out, events) = run(&mut r, 12);
+    let ends: Vec<usize> = events.iter().filter(|(_, e)| e.starts_with("BufferEnd")).map(|(i, _)| *i).collect();
+    assert_eq!(ends, [10], "{events:?}");
+    assert_eq!(r.source.state(0).samples_played, frames as u64);
+    // Pass 10: the last half quantum of tone, then silence.
+    let last = &out[QUANTUM * 2 * 10..QUANTUM * 2 * 11];
+    assert!(last[..QUANTUM].iter().any(|&v| v.abs() > 0.1));
+    assert!(last[QUANTUM..].iter().all(|&v| v == 0.0));
+}
+
+#[test]
+fn engine_callbacks_bracket_each_pass() {
+    let user = NEXT_USER.fetch_add(1, Ordering::Relaxed);
+    let engine = Engine::new(0, ffi::FAUDIO_DEFAULT_PROCESSOR).unwrap();
+    engine.set_events(Some((engine_sink, user))).unwrap();
+    let mut master = engine.create_mastering_voice(2, RATE, 0).unwrap();
+    let mut buf = vec![1.0f32; master.pass_len()];
+    // A new engine runs (FAudio_Initialize starts it, as XAudio2Create's
+    // engine is started); stopped, a pass writes nothing and calls nothing.
+    engine.stop();
+    master.pass(&mut buf).unwrap();
+    assert!(buf.iter().all(|&v| v == 0.0));
+    let ev = take_events(user);
+    assert!(ev.is_empty(), "{ev:?}");
+    engine.start().unwrap();
+    for _ in 0..3 {
+        master.pass(&mut buf).unwrap();
+    }
+    assert_eq!(take_events(user), ["PassStart", "PassEnd", "PassStart", "PassEnd", "PassStart", "PassEnd"]);
+    engine.set_events(None).unwrap();
+    master.pass(&mut buf).unwrap();
+    assert!(take_events(user).is_empty());
+    assert!(master.pass(&mut buf[1..]).is_err(), "a pass needs exactly one quantum");
+}
+
+#[test]
+fn a_stopped_voice_and_a_stopped_engine_are_silent() {
+    // The voice is never started: silence, and its buffer stays queued.
+    let mut r = rig(0);
+    r.source.submit(tone_pcm(QUANTUM * 4), 0, BufferRegion::default()).unwrap();
+    r.engine.start().unwrap();
+    let (out, events) = run(&mut r, 4);
+    assert!(out.iter().all(|&v| v == 0.0));
+    assert!(events.is_empty(), "{events:?}");
+    let s = r.source.state(0);
+    assert_eq!((s.buffers_queued, s.samples_played), (1, 0));
+
+    // Started, then stopped after two passes: the rest is silent and the
+    // buffer has not ended.
+    r.source.start(0, ffi::FAUDIO_COMMIT_NOW).unwrap();
+    let (out, _) = run(&mut r, 2);
+    assert!(goertzel(&channel(&out, 0), TONE) > 0.4);
+    r.source.stop(0, ffi::FAUDIO_COMMIT_NOW).unwrap();
+    let (out, events) = run(&mut r, 3);
+    assert!(out.iter().all(|&v| v == 0.0), "a stopped voice is silent");
+    assert!(!events.iter().any(|(_, e)| e.starts_with("BufferEnd")), "{events:?}");
+    assert_eq!(r.source.state(0).samples_played, (QUANTUM * 2) as u64);
+
+    // The engine stopped while the voice plays: silence.
+    r.source.start(0, ffi::FAUDIO_COMMIT_NOW).unwrap();
+    r.engine.stop();
+    let (out, _) = run(&mut r, 2);
+    assert!(out.iter().all(|&v| v == 0.0), "a stopped engine is silent");
+
+    // Flushed: the buffer ends in the next pass (FAudio defers it there).
+    r.engine.start().unwrap();
+    r.source.stop(0, ffi::FAUDIO_COMMIT_NOW).unwrap();
+    r.source.flush().unwrap();
+    assert_eq!(r.source.held_buffers(), 1);
+    let (_, events) = run(&mut r, 1);
+    assert!(events.iter().any(|(i, e)| *i == 0 && e.starts_with("BufferEnd")), "{events:?}");
+    assert_eq!(r.source.held_buffers(), 0);
+}
+
+#[test]
+fn platform_mutexes_are_recursive_and_exclude_other_threads() {
+    let m = platform::FAudio_PlatformCreateMutex();
+    assert!(!m.is_null());
+    let addr = m as usize;
+    // SAFETY: `m` is a live mutex from the platform layer; this thread locks
+    // it twice (recursion) and unlocks it once.
+    unsafe { platform::FAudio_PlatformLockMutex(m) };
+    // SAFETY: as above, the second, recursive lock.
+    unsafe { platform::FAudio_PlatformLockMutex(m) };
+    // SAFETY: as above, this thread holds it.
+    unsafe { platform::FAudio_PlatformUnlockMutex(m) };
+
+    let held = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = mpsc::channel();
+    let h = held.clone();
+    let t = std::thread::spawn(move || {
+        let m = addr as *mut std::ffi::c_void;
+        // SAFETY: the mutex outlives this thread (joined below).
+        unsafe { platform::FAudio_PlatformLockMutex(m) };
+        h.store(true, Ordering::SeqCst);
+        tx.send(()).unwrap();
+        // SAFETY: this thread holds it.
+        unsafe { platform::FAudio_PlatformUnlockMutex(m) };
+    });
+    // Still held once by this thread: the other thread waits.
+    assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "the mutex was taken while held");
+    assert!(!held.load(Ordering::SeqCst));
+    // SAFETY: this thread holds it once more.
+    unsafe { platform::FAudio_PlatformUnlockMutex(m) };
+    rx.recv_timeout(Duration::from_secs(10)).expect("the other thread takes the released mutex");
+    t.join().unwrap();
+    // SAFETY: unlocked and no longer used.
+    unsafe { platform::FAudio_PlatformDestroyMutex(m) };
+}
+
+#[test]
+fn the_device_queries_are_refused() {
+    assert_eq!(platform::FAudio_PlatformGetDeviceCount(), 0);
+    assert_eq!(platform::FAudio_PlatformGetDeviceDetails(0, std::ptr::null_mut()), ffi::FAUDIO_E_INVALID_CALL);
+}
+
+#[test]
+fn engines_on_several_threads_run_independently() {
+    let threads: Vec<_> = (0..4)
+        .map(|_| {
+            std::thread::spawn(|| {
+                let mut r = rig(0);
+                r.source.submit(tone_pcm(QUANTUM * 3), ffi::FAUDIO_END_OF_STREAM, BufferRegion::default()).unwrap();
+                r.source.start(0, ffi::FAUDIO_COMMIT_NOW).unwrap();
+                r.engine.start().unwrap();
+                let (out, events) = run(&mut r, 4);
+                assert!(goertzel(&channel(&out[..QUANTUM * 2 * 3], 1), TONE) > 0.4);
+                assert!(events.iter().any(|(i, e)| *i == 3 && e.starts_with("BufferEnd")), "{events:?}");
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+}
