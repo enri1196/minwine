@@ -1,0 +1,24 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 46306659097 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m9_xaudio2_freed
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m9_xaudio2_freed
+host = GitHub-hosted runner win25-vs2026 20261123.321.1 (workflow m9-inherit-windows, run 46306659097 attempt 1)
+recorded = 2026-11-29
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33828
+os-build = 26100
+os-ubr = 33828
+build-capture = winver.txt
+source = tests/guest-progs/m9_xaudio2_freed.c
+source-revision = 4a7f0d8f153dd3fb89734280464001f258243bfa
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from 4a7f0d8f153dd3fb89734280464001f258243bfa with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_xaudio2_freed.exe
+exe-sha256 = a41a3ce2421c905d01456bd514117bf22e2166576879c184844830dbe3bb1fdb
+not-retained = m9_xaudio2_freed.exe
+runner = run.ps1
+stdout = m9_xaudio2_freed-stdout.txt
+stderr = m9_xaudio2_freed-stderr.txt
+exit = m9_xaudio2_freed-exit.txt

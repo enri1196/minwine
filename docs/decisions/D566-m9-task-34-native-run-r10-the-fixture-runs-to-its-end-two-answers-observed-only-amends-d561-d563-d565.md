@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D567
 - **Superseded by:** —
 
 **Decision.** The main session applies native run r10 of `m9_xaudio2`

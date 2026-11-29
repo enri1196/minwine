@@ -2010,10 +2010,17 @@ static void family_fx(void) {
                 Echo e;
                 unsigned char extra;
             } e13 = {{0.75f, 0.25f, 200.0f}, 0};
-            HR("echo-set-size-13", M(v, SetEffectParameters, 0, &e13, 13, 0), S_OK);
-            Sleep(60);
-            M(v, GetEffectParameters, 0, &e, sizeof e);
-            mw("echo-after-size-13-x1000", (long long)(e.Delay * 1000), 200000);
+            // Natively a block longer than the effect's parameters ends the
+            // process later, on the audio thread (runs r6 to r11 faulted at
+            // varying points after this call, once in the middle of a
+            // line), so minwine only, where its first 12 bytes are used
+            // (D563, D567).
+            if (!native_) {
+                HR("echo-set-size-13", M(v, SetEffectParameters, 0, &e13, 13, 0), S_OK);
+                Sleep(60);
+                M(v, GetEffectParameters, 0, &e, sizeof e);
+                EQ("echo-after-size-13-x1000", (long long)(e.Delay * 1000), 200000);
+            }
             // Native runs r6 and r7 ended the process (0xC0000005) after the
             // line above: these markers locate the call (D564).
             if (native_)
