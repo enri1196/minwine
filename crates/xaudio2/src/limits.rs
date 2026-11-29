@@ -16,3 +16,6 @@ pub const XAUDIO2_LOOP_INFINITE: u32 = 255;
 /// processing quantum in seconds (D554 item 3, `ext-quantum 1 100`).
 pub const XAUDIO2_QUANTUM_NUMERATOR: u32 = 1;
 pub const XAUDIO2_QUANTUM_DENOMINATOR: u32 = 100;
+/// `XAUDIO2_MAX_FILTER_FREQUENCY`, `XAUDIO2_MAX_FILTER_ONEOVERQ`.
+pub const XAUDIO2_MAX_FILTER_FREQUENCY: f32 = 1.0;
+pub const XAUDIO2_MAX_FILTER_ONEOVERQ: f32 = 1.5;

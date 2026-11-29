@@ -54,9 +54,11 @@
 //!                                                               recorder captures `minwine test sink`'s monitor,
 //!                                                               from the case clock; a margin is added; D476)
 //!                                        audio-tone = left 1000 0.5 500 100..800
-//!                                                              (optional, one per channel: the tone expected
-//!                                                               there: channel, Hz, linear peak, duration ms,
-//!                                                               start window ms on the case clock)
+//!                                                              (optional, repeatable: a tone expected there:
+//!                                                               channel, Hz, linear peak, duration ms, start
+//!                                                               window ms on the case clock; one channel's
+//!                                                               tones apart in time, tones at the same time
+//!                                                               on the two channels more than 2 % apart)
 //!                                        audio-inject = right 440 0.5 300 200
 //!                                                              (optional, one per channel: a tone played into
 //!                                                               `minwine mic feed`: channel, Hz, peak, duration
@@ -98,7 +100,7 @@ use std::time::Duration;
 use crate::conformance::{self, CASE_TIMEOUT, Ended};
 use crate::corpus::{self, Source};
 use crate::m9check::Profile;
-use crate::tone::{AudioCase, Channel, DefaultSink, Hotplug, Tone};
+use crate::tone::{self, AudioCase, Channel, DefaultSink, Hotplug, Tone};
 use crate::util::{self, Result, data_lines};
 
 /// Longest Wine's setup may take, and the longest its server may take to
@@ -400,15 +402,31 @@ fn check_audio(a: &AudioCase, profiles: &[Profile]) -> Result<()> {
     }
     check_hotplug(&a.hotplug)?;
     check_default(&a.default, &a.hotplug)?;
-    for (key, tones) in [("audio-tone", &a.expect), ("audio-inject", &a.inject)] {
-        if tones.len() == 2 && tones[0].channel == tones[1].channel {
-            return Err(format!("{key} names the {} channel twice", tones[0].channel.name()));
-        }
+    if a.inject.len() == 2 && a.inject[0].channel == a.inject[1].channel {
+        return Err(format!("audio-inject names the {} channel twice", a.inject[0].channel.name()));
     }
-    if let [x, y] = a.expect.as_slice() {
-        let (lo, hi) = (x.hz.min(y.hz), x.hz.max(y.hz));
-        if f64::from(hi) <= f64::from(lo) * 1.02 {
-            return Err(format!("the expected tones ({lo} Hz, {hi} Hz) must differ by more than 2 %, so a swap shows"));
+    for (i, x) in a.expect.iter().enumerate() {
+        for y in &a.expect[i + 1..] {
+            if !tone::overlap(x, y) {
+                continue;
+            }
+            if x.channel == y.channel {
+                return Err(format!(
+                    "audio-tone: the {} channel's tones at {}..{} ms and {}..{} ms overlap (a channel's tones \
+                     must be apart: each one's latest end before the next one's earliest start)",
+                    x.channel.name(),
+                    x.start_min_ms,
+                    x.start_max_ms,
+                    y.start_min_ms,
+                    y.start_max_ms
+                ));
+            }
+            let (lo, hi) = (x.hz.min(y.hz), x.hz.max(y.hz));
+            if f64::from(hi) <= f64::from(lo) * 1.02 {
+                return Err(format!(
+                    "the expected tones ({lo} Hz, {hi} Hz) must differ by more than 2 %, so a swap shows"
+                ));
+            }
         }
     }
     if !a.expect.is_empty() {
@@ -603,8 +621,8 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         if second_launch.is_some() && use_oracle {
             return Err(format!("{name}/case.txt: second-launch needs oracle = no (D537)"));
         }
-        if audio.expect.len() > 2 || audio.inject.len() > 2 {
-            return Err(format!("{name}/case.txt: at most one audio-tone and one audio-inject per channel"));
+        if audio.inject.len() > 2 {
+            return Err(format!("{name}/case.txt: at most one audio-inject per channel"));
         }
         check_audio(&audio, &host.profiles).map_err(|e| format!("{name}/case.txt: {e}"))?;
         if legacy_args.is_some() && !arg_lines.is_empty() {
@@ -1130,6 +1148,13 @@ mod tests {
                 &format!("{rec}audio-tone = left 1000 0.5 500 0..10\naudio-tone = right 1015 0.5 500 0..10\n")
             ),
             "a swap would not show"
+        );
+        assert!(
+            !bad(
+                "au-apart",
+                &format!("{rec}audio-tone = left 1000 0.5 500 0..10\naudio-tone = left 1000 0.5 500 600..700\n")
+            ),
+            "one channel's tones apart in time"
         );
         assert!(bad("au-inj2", "audio-inject = left 1000 0.5 500 0\naudio-inject = left 900 0.5 500 0\n"));
         assert!(bad(

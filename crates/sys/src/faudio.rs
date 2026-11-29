@@ -10,10 +10,17 @@
 //! [`EngineSink`] with the owner's opaque value.
 //!
 //! Lifetimes: voices keep their engine alive (FAudio_Release runs when the
-//! [`Engine`] and every voice made from it are dropped). A voice must not
-//! be dropped from inside one of its engine's callbacks: FAudio's
-//! `destroy_voice` waits for the pass that is calling back (D550 item 7
-//! defers such calls to the end of the pass).
+//! [`Engine`] and every voice made from it are dropped). A voice keeps
+//! every [`Target`] it sends to alive (D558 item 2), so FAudio never mixes
+//! into a destroyed voice. A voice must not be dropped from inside one of
+//! its engine's callbacks: FAudio's `destroy_voice` waits for the pass that
+//! is calling back (D550 item 7 defers such calls to the end of the pass).
+//!
+//! The calls every voice has (volumes, matrices, filters, details) are the
+//! sealed [`Voice`] trait's. They check what FAudio would assert on or read
+//! out of bounds (a filter type above 3, a matrix of the wrong size, a
+//! destination that is not a send); the XAudio2 rules themselves are the
+//! caller's (`crates/xaudio2`, D558).
 
 pub mod ffi;
 pub mod platform;
@@ -221,8 +228,9 @@ impl Engine {
             ffi::FAudio_CreateMasteringVoice(self.ptr(), &raw mut voice, channels, rate, flags, 0, std::ptr::null())
         })?;
         let raw = NonNull::new(voice).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
+        let inner = Arc::new(MasterInner { engine: self.clone(), raw });
         let format = platform::mix_format(self.ptr()).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
-        Ok(MasteringVoice { engine: self.clone(), raw, format })
+        Ok(MasteringVoice { inner, format })
     }
 
     /// A source voice of `format` sending to the mastering voice
@@ -255,16 +263,13 @@ impl Engine {
     ) -> Result<SourceVoice, Error> {
         let mut slot = Box::new(VoiceSlot { table: VOICE_TABLE, sink: events, held: Mutex::new(VecDeque::new()) });
         let mut voice = std::ptr::null_mut();
-        let empty = ffi::FAudioVoiceSends { SendCount: 0, pSends: std::ptr::null_mut() };
-        let send_list = match sends {
-            Sends::Default => std::ptr::null(),
-            Sends::None => &raw const empty,
-        };
+        let list = SendList::new(self, &sends)?;
         // SAFETY: a live engine; `format` holds a whole WAVEFORMATEX with its
         // cbSize extension (checked by SourceFormat), which FAudio copies;
         // the callback slot is boxed and outlives the voice (SourceVoice's
         // Drop destroys the voice before the slot); the send list is NULL or
-        // an empty list that lives across the call.
+        // a list of live voices of this engine that lives across the call
+        // (FAudio copies it), whose targets the voice then keeps.
         check(unsafe {
             ffi::FAudio_CreateSourceVoice(
                 self.ptr(),
@@ -273,42 +278,385 @@ impl Engine {
                 flags,
                 max_frequency_ratio,
                 &raw mut slot.table,
-                send_list,
+                list.ptr(),
                 std::ptr::null(),
             )
         })?;
         let raw = NonNull::new(voice).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
-        Ok(SourceVoice { engine: self.clone(), raw, slot, submit: Mutex::new(()) })
+        Ok(SourceVoice { engine: self.clone(), raw, slot, submit: Mutex::new(()), sends: Mutex::new(sends.targets()) })
+    }
+
+    /// A submix voice (`FAudio_CreateSubmixVoice`, no effect chain): 1 to
+    /// 64 channels, 1000 to 200000 Hz (FAudio sizes its buffers from them).
+    pub fn create_submix_voice(
+        &self,
+        channels: u32,
+        rate: u32,
+        flags: u32,
+        stage: u32,
+        sends: Sends,
+    ) -> Result<SubmixVoice, Error> {
+        if !(1..=ffi::FAUDIO_MAX_AUDIO_CHANNELS).contains(&channels)
+            || !(ffi::FAUDIO_MIN_SAMPLE_RATE..=ffi::FAUDIO_MAX_SAMPLE_RATE).contains(&rate)
+        {
+            return Err(Error(ffi::FAUDIO_E_INVALID_ARG));
+        }
+        let mut voice = std::ptr::null_mut();
+        let list = SendList::new(self, &sends)?;
+        // SAFETY: a live engine and a valid out pointer; the send list as
+        // in create_source_voice_with; no effect chain.
+        check(unsafe {
+            ffi::FAudio_CreateSubmixVoice(
+                self.ptr(),
+                &raw mut voice,
+                channels,
+                rate,
+                flags,
+                stage,
+                list.ptr(),
+                std::ptr::null(),
+            )
+        })?;
+        let raw = NonNull::new(voice).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
+        Ok(SubmixVoice { engine: self.clone(), raw, sends: Mutex::new(sends.targets()) })
     }
 }
 
-/// A source voice's sends at creation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The FAudio send list of a [`Sends`], alive while FAudio reads it.
+struct SendList {
+    descriptors: Vec<ffi::FAudioSendDescriptor>,
+    list: ffi::FAudioVoiceSends,
+    default: bool,
+}
+
+impl SendList {
+    /// Every target must be a voice of `engine`.
+    fn new(engine: &Engine, sends: &Sends) -> Result<SendList, Error> {
+        let (default, items): (bool, &[SendTo]) = match sends {
+            Sends::Default => (true, &[]),
+            Sends::None => (false, &[]),
+            Sends::List(l) => (false, l),
+        };
+        if items.iter().any(|s| s.target.engine().ptr() != engine.ptr()) {
+            return Err(Error(ffi::FAUDIO_E_INVALID_ARG));
+        }
+        let mut descriptors: Vec<ffi::FAudioSendDescriptor> = items
+            .iter()
+            .map(|s| ffi::FAudioSendDescriptor { Flags: s.flags, pOutputVoice: s.target.raw().as_ptr() })
+            .collect();
+        let count = u32::try_from(descriptors.len()).map_err(|_| Error(ffi::FAUDIO_E_INVALID_ARG))?;
+        let list = ffi::FAudioVoiceSends { SendCount: count, pSends: descriptors.as_mut_ptr() };
+        Ok(SendList { descriptors, list, default })
+    }
+
+    fn ptr(&self) -> *const ffi::FAudioVoiceSends {
+        debug_assert_eq!(self.list.SendCount as usize, self.descriptors.len());
+        if self.default { std::ptr::null() } else { &raw const self.list }
+    }
+}
+
+/// A send target: the mastering voice or a submix voice. A voice that
+/// sends to a target holds one, which keeps the target's FAudio voice.
+#[derive(Clone, Debug)]
+pub enum Target {
+    Master(MasterControl),
+    Submix(Arc<SubmixVoice>),
+}
+
+impl Target {
+    fn raw(&self) -> NonNull<ffi::FAudioVoice> {
+        match self {
+            Target::Master(m) => m.0.raw,
+            Target::Submix(s) => s.raw,
+        }
+    }
+
+    fn engine(&self) -> &Engine {
+        match self {
+            Target::Master(m) => &m.0.engine,
+            Target::Submix(s) => &s.engine,
+        }
+    }
+
+    /// Is this `other`'s voice?
+    pub fn same(&self, other: &Target) -> bool {
+        self.raw() == other.raw()
+    }
+}
+
+/// One send: its target and `FAUDIO_SEND_*` flags.
+#[derive(Clone, Debug)]
+pub struct SendTo {
+    pub target: Target,
+    pub flags: u32,
+}
+
+/// What a voice's input level, filter and matrix calls use (sealed: only
+/// this module's voices).
+mod sealed {
+    pub trait Raw {
+        fn raw_voice(&self) -> std::ptr::NonNull<super::ffi::FAudioVoice>;
+        /// The voice's sends, `None` for the mastering voice.
+        fn send_targets(&self) -> Option<Vec<super::Target>>;
+    }
+}
+
+/// `FAudioFilterParameters` with a type FAudio's filter has (0 to 3).
+fn faudio_filter(p: ffi::FAudioFilterParameters) -> Result<ffi::FAudioFilterParameters, Error> {
+    if (0..=3).contains(&{ p.Type }) { Ok(p) } else { Err(Error(ffi::FAUDIO_E_INVALID_ARG)) }
+}
+
+/// The calls of every voice kind (FAudioVoice_*).
+pub trait Voice: sealed::Raw {
+    /// `FAudioVoice_GetVoiceDetails`.
+    fn details(&self) -> ffi::FAudioVoiceDetails {
+        let mut d = ffi::FAudioVoiceDetails { CreationFlags: 0, ActiveFlags: 0, InputChannels: 0, InputSampleRate: 0 };
+        // SAFETY: a live voice (the sealed implementors keep it while
+        // borrowed) and a valid out structure.
+        unsafe { ffi::FAudioVoice_GetVoiceDetails(self.raw_voice().as_ptr(), &raw mut d) };
+        d
+    }
+
+    /// `FAudioVoice_SetVolume`.
+    fn set_volume(&self, volume: f32, operation_set: u32) -> Result<(), Error> {
+        // SAFETY: a live voice.
+        check(unsafe { ffi::FAudioVoice_SetVolume(self.raw_voice().as_ptr(), volume, operation_set) })
+    }
+
+    /// `FAudioVoice_GetVolume`: the volume in effect.
+    fn volume(&self) -> f32 {
+        let mut v = 0.0f32;
+        // SAFETY: a live voice and a valid out pointer.
+        unsafe { ffi::FAudioVoice_GetVolume(self.raw_voice().as_ptr(), &raw mut v) };
+        v
+    }
+
+    /// `FAudioVoice_SetChannelVolumes` with one level per input channel.
+    fn set_channel_volumes(&self, volumes: &[f32], operation_set: u32) -> Result<(), Error> {
+        if volumes.len() != self.details().InputChannels as usize || self.send_targets().is_none() {
+            return Err(Error(ffi::FAUDIO_E_INVALID_CALL));
+        }
+        // SAFETY: a live source or submix voice; `volumes` holds the voice's
+        // channel count of levels, which FAudio copies.
+        check(unsafe {
+            ffi::FAudioVoice_SetChannelVolumes(
+                self.raw_voice().as_ptr(),
+                volumes.len() as u32,
+                volumes.as_ptr(),
+                operation_set,
+            )
+        })
+    }
+
+    /// `FAudioVoice_GetChannelVolumes`: one level per input channel, in
+    /// effect.
+    fn channel_volumes(&self) -> Vec<f32> {
+        let n = self.details().InputChannels;
+        let mut v = vec![0.0f32; n as usize];
+        // SAFETY: a live voice and room for its channel count of levels.
+        unsafe { ffi::FAudioVoice_GetChannelVolumes(self.raw_voice().as_ptr(), n, v.as_mut_ptr()) };
+        v
+    }
+
+    /// The index of `dest` among this voice's sends.
+    #[doc(hidden)]
+    fn send_index(&self, dest: &Target) -> Result<(), Error> {
+        match self.send_targets() {
+            Some(t) if t.iter().any(|x| x.same(dest)) => Ok(()),
+            _ => Err(Error(ffi::FAUDIO_E_INVALID_CALL)),
+        }
+    }
+
+    /// `FAudioVoice_SetOutputMatrix` to `dest`, one of this voice's sends:
+    /// `levels` holds input channels × the destination's channels.
+    fn set_output_matrix(&self, dest: &Target, levels: &[f32], operation_set: u32) -> Result<(), Error> {
+        self.send_index(dest)?;
+        let (src, dst) = (self.details().InputChannels, dest_channels(dest));
+        if levels.len() != (src * dst) as usize {
+            return Err(Error(ffi::FAUDIO_E_INVALID_CALL));
+        }
+        // SAFETY: a live voice and a live send target of it (held by the
+        // voice); the matrix's size is the channel counts', which FAudio
+        // copies (or checks again when a deferred set is applied).
+        check(unsafe {
+            ffi::FAudioVoice_SetOutputMatrix(
+                self.raw_voice().as_ptr(),
+                dest.raw().as_ptr(),
+                src,
+                dst,
+                levels.as_ptr(),
+                operation_set,
+            )
+        })
+    }
+
+    /// `FAudioVoice_GetOutputMatrix` to `dest`, one of this voice's sends:
+    /// the matrix in effect.
+    fn output_matrix(&self, dest: &Target) -> Result<Vec<f32>, Error> {
+        self.send_index(dest)?;
+        let (src, dst) = (self.details().InputChannels, dest_channels(dest));
+        let mut m = vec![0.0f32; (src * dst) as usize];
+        // SAFETY: as in set_output_matrix; FAudio asserts the counts, which
+        // are the voices' own.
+        unsafe {
+            ffi::FAudioVoice_GetOutputMatrix(self.raw_voice().as_ptr(), dest.raw().as_ptr(), src, dst, m.as_mut_ptr())
+        };
+        Ok(m)
+    }
+
+    /// `FAudioVoice_SetFilterParameters` (types 0 to 3 only: FAudio's).
+    fn set_filter(&self, p: ffi::FAudioFilterParameters, operation_set: u32) -> Result<(), Error> {
+        let p = faudio_filter(p)?;
+        // SAFETY: a live voice; FAudio copies the parameters.
+        check(unsafe { ffi::FAudioVoice_SetFilterParameters(self.raw_voice().as_ptr(), &raw const p, operation_set) })
+    }
+
+    /// `FAudioVoice_GetFilterParameters`: the parameters in effect.
+    fn filter(&self) -> ffi::FAudioFilterParameters {
+        let mut p = ffi::FAudioFilterParameters { Type: 0, Frequency: 1.0, OneOverQ: 1.0 };
+        // SAFETY: a live voice and a valid out structure.
+        unsafe { ffi::FAudioVoice_GetFilterParameters(self.raw_voice().as_ptr(), &raw mut p) };
+        p
+    }
+
+    /// `FAudioVoice_SetOutputFilterParameters` on the send to `dest`.
+    fn set_output_filter(
+        &self,
+        dest: &Target,
+        p: ffi::FAudioFilterParameters,
+        operation_set: u32,
+    ) -> Result<(), Error> {
+        self.send_index(dest)?;
+        let p = faudio_filter(p)?;
+        // SAFETY: a live voice and a live send target of it; FAudio copies
+        // the parameters.
+        check(unsafe {
+            ffi::FAudioVoice_SetOutputFilterParameters(
+                self.raw_voice().as_ptr(),
+                dest.raw().as_ptr(),
+                &raw const p,
+                operation_set,
+            )
+        })
+    }
+
+    /// `FAudioVoice_GetOutputFilterParameters` of the send to `dest`.
+    fn output_filter(&self, dest: &Target) -> Result<ffi::FAudioFilterParameters, Error> {
+        self.send_index(dest)?;
+        let mut p = ffi::FAudioFilterParameters { Type: 0, Frequency: 1.0, OneOverQ: 1.0 };
+        // SAFETY: as in set_output_filter, with a valid out structure.
+        unsafe {
+            ffi::FAudioVoice_GetOutputFilterParameters(self.raw_voice().as_ptr(), dest.raw().as_ptr(), &raw mut p)
+        };
+        Ok(p)
+    }
+}
+
+fn dest_channels(t: &Target) -> u32 {
+    match t {
+        Target::Master(m) => m.details().InputChannels,
+        Target::Submix(s) => s.details().InputChannels,
+    }
+}
+
+/// `FAudioVoice_SetOutputVoices` on `raw`, whose held targets are `held`;
+/// the old targets are released after FAudio no longer sends to them.
+fn set_output_voices(
+    engine: &Engine,
+    raw: NonNull<ffi::FAudioVoice>,
+    held: &Mutex<Vec<Target>>,
+    sends: Sends,
+) -> Result<(), Error> {
+    let list = SendList::new(engine, &sends)?;
+    let mut h = held.lock().unwrap_or_else(PoisonError::into_inner);
+    // SAFETY: a live source or submix voice; the list's targets are live
+    // voices of its engine, which FAudio copies and the voice then holds.
+    check(unsafe { ffi::FAudioVoice_SetOutputVoices(raw.as_ptr(), list.ptr()) })?;
+    let old = std::mem::replace(&mut *h, sends.targets());
+    drop(h);
+    drop(old);
+    Ok(())
+}
+
+/// A voice's sends.
+#[derive(Clone, Debug)]
 pub enum Sends {
     /// FAudio's default: the mastering voice (a NULL send list).
     Default,
     /// An empty send list: the voice is processed but sends nowhere.
     None,
+    /// These targets, which the voice keeps alive.
+    List(Vec<SendTo>),
 }
+
+impl Sends {
+    fn targets(&self) -> Vec<Target> {
+        match self {
+            Sends::List(l) => l.iter().map(|s| s.target.clone()).collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// The mastering voice's FAudio voice, shared by its pass owner
+/// ([`MasteringVoice`]), its [`MasterControl`]s and the voices that send to
+/// it; destroyed when the last goes.
+#[derive(Debug)]
+pub struct MasterInner {
+    engine: Engine,
+    raw: NonNull<ffi::FAudioVoice>,
+}
+
+// SAFETY: as for `Raw`: FAudio's voice calls take the engine's locks.
+unsafe impl Send for MasterInner {}
+// SAFETY: as above.
+unsafe impl Sync for MasterInner {}
+
+impl Drop for MasterInner {
+    fn drop(&mut self) {
+        // SAFETY: a live voice of a live engine; no voice sends to it (each
+        // would hold this). The safe variant refuses while another voice
+        // still sends to it (FAudio's default sends hold nothing);
+        // FAudio_Release then destroys it with the engine.
+        let code = unsafe { ffi::FAudioVoice_DestroyVoiceSafeEXT(self.raw.as_ptr()) };
+        if code != ffi::FAUDIO_OK {
+            eprintln!("minwine: faudio: the mastering voice still has inputs ({code:#x}); FAudio_Release destroys it");
+        }
+    }
+}
+
+/// The mastering voice's calls (volume, details) from any thread, and a
+/// send [`Target`]. Clones share the voice.
+#[derive(Clone, Debug)]
+pub struct MasterControl(Arc<MasterInner>);
+
+impl sealed::Raw for MasterControl {
+    fn raw_voice(&self) -> NonNull<ffi::FAudioVoice> {
+        self.0.raw
+    }
+    fn send_targets(&self) -> Option<Vec<Target>> {
+        None
+    }
+}
+
+impl Voice for MasterControl {}
 
 /// The mastering voice, and the engine pass its owner runs.
 #[derive(Debug)]
 pub struct MasteringVoice {
-    engine: Engine,
-    raw: NonNull<ffi::FAudioVoice>,
+    inner: Arc<MasterInner>,
     format: MixFormat,
 }
-
-// SAFETY: as for `Raw`: FAudio's voice calls take the engine's locks. The
-// pass takes `&mut self`, so one thread at a time runs it.
-unsafe impl Send for MasteringVoice {}
-// SAFETY: as above; the `&self` methods are FAudio calls that lock.
-unsafe impl Sync for MasteringVoice {}
 
 impl MasteringVoice {
     /// The mix format FAudio got from the platform layer.
     pub fn format(&self) -> MixFormat {
         self.format
+    }
+
+    /// The voice's calls and send target, for other threads.
+    pub fn control(&self) -> MasterControl {
+        MasterControl(self.inner.clone())
     }
 
     /// Samples (frames × channels) in one pass's output.
@@ -328,7 +676,7 @@ impl MasteringVoice {
         // SAFETY: the engine is live and has this mastering voice (which
         // `GenerateOutput` dereferences); `out` holds `updateSize` frames of
         // the mix format's channels, all FAudio writes.
-        unsafe { ffi::FAudio_INTERNAL_UpdateEngine(self.engine.ptr(), out.as_mut_ptr()) };
+        unsafe { ffi::FAudio_INTERNAL_UpdateEngine(self.inner.engine.ptr(), out.as_mut_ptr()) };
         Ok(())
     }
 
@@ -336,20 +684,54 @@ impl MasteringVoice {
     pub fn channel_mask(&self) -> Result<u32, Error> {
         let mut mask = 0;
         // SAFETY: a live mastering voice and a valid out pointer.
-        check(unsafe { ffi::FAudioMasteringVoice_GetChannelMask(self.raw.as_ptr(), &raw mut mask) })?;
+        check(unsafe { ffi::FAudioMasteringVoice_GetChannelMask(self.inner.raw.as_ptr(), &raw mut mask) })?;
         Ok(mask)
     }
 }
 
-impl Drop for MasteringVoice {
+/// A submix voice.
+pub struct SubmixVoice {
+    engine: Engine,
+    raw: NonNull<ffi::FAudioVoice>,
+    /// The targets it sends to (kept alive while it does).
+    sends: Mutex<Vec<Target>>,
+}
+
+impl fmt::Debug for SubmixVoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SubmixVoice").field("raw", &self.raw).finish_non_exhaustive()
+    }
+}
+
+// SAFETY: as for `Raw`: FAudio's voice calls take the engine's locks; the
+// send list is behind a mutex.
+unsafe impl Send for SubmixVoice {}
+// SAFETY: as above.
+unsafe impl Sync for SubmixVoice {}
+
+impl sealed::Raw for SubmixVoice {
+    fn raw_voice(&self) -> NonNull<ffi::FAudioVoice> {
+        self.raw
+    }
+    fn send_targets(&self) -> Option<Vec<Target>> {
+        Some(self.sends.lock().unwrap_or_else(PoisonError::into_inner).clone())
+    }
+}
+
+impl Voice for SubmixVoice {}
+
+impl SubmixVoice {
+    /// `FAudioVoice_SetOutputVoices`.
+    pub fn set_output_voices(&self, sends: Sends) -> Result<(), Error> {
+        set_output_voices(&self.engine, self.raw, &self.sends, sends)
+    }
+}
+
+impl Drop for SubmixVoice {
     fn drop(&mut self) {
-        // SAFETY: a live voice of a live engine. The safe variant refuses
-        // while another voice still sends to it; FAudio_Release then
-        // destroys it with the engine.
-        let code = unsafe { ffi::FAudioVoice_DestroyVoiceSafeEXT(self.raw.as_ptr()) };
-        if code != ffi::FAUDIO_OK {
-            eprintln!("minwine: faudio: the mastering voice still has inputs ({code:#x}); FAudio_Release destroys it");
-        }
+        // SAFETY: a live submix voice; no voice sends to it (each would hold
+        // an Arc of it). Its own targets are released after it.
+        unsafe { ffi::FAudioVoice_DestroyVoice(self.raw.as_ptr()) };
     }
 }
 
@@ -493,7 +875,20 @@ pub struct SourceVoice {
     slot: Box<VoiceSlot>,
     /// Orders submissions, so `slot.held` matches FAudio's queue.
     submit: Mutex<()>,
+    /// The targets it sends to (kept alive while it does).
+    sends: Mutex<Vec<Target>>,
 }
+
+impl sealed::Raw for SourceVoice {
+    fn raw_voice(&self) -> NonNull<ffi::FAudioVoice> {
+        self.raw
+    }
+    fn send_targets(&self) -> Option<Vec<Target>> {
+        Some(self.sends.lock().unwrap_or_else(PoisonError::into_inner).clone())
+    }
+}
+
+impl Voice for SourceVoice {}
 
 impl fmt::Debug for SourceVoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -616,10 +1011,19 @@ impl SourceVoice {
         check(unsafe { ffi::FAudioSourceVoice_ExitLoop(self.raw.as_ptr(), operation_set) })
     }
 
-    /// `FAudioVoice_SetVolume`.
-    pub fn set_volume(&self, volume: f32, operation_set: u32) -> Result<(), Error> {
-        // SAFETY: a live voice.
-        check(unsafe { ffi::FAudioVoice_SetVolume(self.raw.as_ptr(), volume, operation_set) })
+    /// `FAudioVoice_SetOutputVoices`.
+    pub fn set_output_voices(&self, sends: Sends) -> Result<(), Error> {
+        set_output_voices(&self.engine, self.raw, &self.sends, sends)
+    }
+
+    /// `FAudioSourceVoice_SetSourceSampleRate` (1000 to 200000 Hz: FAudio
+    /// asserts the range).
+    pub fn set_source_sample_rate(&self, rate: u32) -> Result<(), Error> {
+        if !(ffi::FAUDIO_MIN_SAMPLE_RATE..=ffi::FAUDIO_MAX_SAMPLE_RATE).contains(&rate) {
+            return Err(Error(ffi::FAUDIO_E_INVALID_ARG));
+        }
+        // SAFETY: a live source voice.
+        check(unsafe { ffi::FAudioSourceVoice_SetSourceSampleRate(self.raw.as_ptr(), rate) })
     }
 
     /// `FAudioSourceVoice_SetFrequencyRatio`.

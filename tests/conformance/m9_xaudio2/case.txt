@@ -1,25 +1,43 @@
-# M9 Task 34 slice 3 (D550, D551, D552, D554): XAudio2 2.9 through our
-# xaudio2_9.dll over FAudio's core (tests/guest-progs/m9_xaudio2.c).
-# Self-checking: Wine's XAudio2 is not Windows'. Every expected value is
-# Windows' answer from native run r1 of m9_xaudio2_probe (run 46284068247,
-# docs/m9-evidence/task34-xaudio2-probe-r1-windows/, D554), except the
-# [minwine] lines (D554's recorded differences), which the program observes
-# natively. Inside the profile's own PipeWire instance: creation, QI and
-# counts, mastering voices, buffers and GetState, the callback order and
-# threads, StopEngine, flush timing, DestroyVoice, and calls made from
-# callbacks. xtask records the test sink's monitor and checks two tones for
-# 1.5 s, left 440 Hz and right 660 Hz at 0.5, from one 16-bit stereo 48000
-# Hz source voice through the default mastering voice. No native run of this program yet (D552
-# item 6), so the case claims no native-windows profile.
+# M9 Task 34 slices 3 and 4 (D550, D551, D552, D554, D556 to D558):
+# XAudio2 2.9 through our xaudio2_9.dll over FAudio's core
+# (tests/guest-progs/m9_xaudio2.c). Self-checking: Wine's XAudio2 is not
+# Windows'. Every expected value is Windows' answer from native run r1 of
+# m9_xaudio2_probe (run 46284068247, D554), native run r2 of this program
+# (run 46290147775, D557) or Microsoft's documentation as D556 and D558
+# cite it, except the [minwine] lines, which the program observes
+# natively. Inside the profile's own PipeWire instance: CreateMasteringVoice
+# without COM, creation, QI and counts, mastering voices, buffers and
+# GetState, the callback order and threads, submix routes, matrices,
+# volumes, frequency ratios, operation sets, MS-ADPCM, the parameter
+# limits, performance data, StopEngine, flush timing, DestroyVoice, and
+# calls made from callbacks. xtask records the test sink's monitor and
+# checks the tones the program plays at fixed times after its start
+# (their windows on the case clock):
+# - tone: left 440 Hz and right 660 Hz at 0.5 for 1.5 s, one 16-bit stereo
+#   source through the default mastering voice (about 0.4 s);
+# - route: right 550 Hz at 0.5 for 1 s, a full-scale mono source through a
+#   stereo submix at volume 0.5, its matrix to the right only (3.3 s);
+# - ratio: left 660 Hz at 0.5 for 1 s, a 440 Hz buffer at ratio 1.5 (4.6 s);
+# - opset: left 770 Hz and right 990 Hz at 0.5 for 1 s, a full-scale stereo
+#   source whose Start and channel volumes of 0.5 wait for CommitChanges
+#   (6.8 s);
+# - adpcm: right 330 Hz at 0.5 for 1 s, MS-ADPCM (9.4 s).
+# Run r2 of this program (exit 255, before D557) is not this program's
+# verdict, so the case claims no native-windows profile yet.
 exe = m9_xaudio2.exe
 since = M9
 oracle = no
 timeout-seconds = 90
 profiles = audio-loopback
 release-profiles = audio-loopback
-audio-record-ms = 9000
-audio-tone = left 440 0.5 1500 0..6000
-audio-tone = right 660 0.5 1500 0..6000
+audio-record-ms = 11500
+audio-tone = left 440 0.5 1500 0..1200
+audio-tone = right 660 0.5 1500 0..1200
+audio-tone = right 550 0.5 1000 2800..4000
+audio-tone = left 660 0.5 1000 4100..5300
+audio-tone = left 770 0.5 1000 6400..7500
+audio-tone = right 990 0.5 1000 6400..7500
+audio-tone = right 330 0.5 1000 8900..10100
 # Slice 3's later-slice slots write no restriction line in this program,
 # and no operation 115 failure is logged.
 stderr-lacks = minwine[guest]: xaudio2:

@@ -1,28 +1,44 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 34 slice 3 (D550, D551, D552, D554): XAudio2 2.9 through our
-// xaudio2_9.dll over FAudio's core, self-checking (oracle = no: Wine's
-// XAudio2 is not Windows'). Every expected value is Windows' answer from
-// native run r1 of m9_xaudio2_probe (run 46284068247,
-// docs/m9-evidence/task34-xaudio2-probe-r1-windows/, D554), except the
-// lines marked [minwine], which check minwine's recorded differences
-// (D554) and are only observed natively.
+// M9 Task 34 slices 3 and 4 (D550, D551, D552, D554, D556 to D558):
+// XAudio2 2.9 through our xaudio2_9.dll over FAudio's core, self-checking
+// (oracle = no: Wine's XAudio2 is not Windows'). Every expected value is
+// Windows' answer from native run r1 of m9_xaudio2_probe (run 46284068247,
+// docs/m9-evidence/task34-xaudio2-probe-r1-windows/, D554), native run r2
+// of this program (run 46290147775, D557) or Microsoft's documentation as
+// D556 and D558 cite it, except the lines marked [minwine], which check
+// minwine's recorded differences or answers still to check, and are only
+// observed natively.
 //
 // Case m9_xaudio2 runs it under the audio-loopback profile (D470, D476),
 // inside the profile's own PipeWire instance, whose render default is
-// `minwine test sink`. xtask records the sink's monitor and checks two
-// tones for 1.5 s, left 440 Hz and right 660 Hz, both at 0.5, from one
-// 16-bit stereo 48000 Hz source voice played through the default mastering
-// voice (the stereo-to-stereo default matrix keeps each channel on its
-// own; the mono-to-stereo default is to check, D554 item 5). Every other
-// family plays silence.
+// `minwine test sink`. xtask records the sink's monitor and checks six
+// tones, each at 0.5 (the program starts each at a fixed time after its
+// own start, so their windows are apart):
+// - tone: left 440 Hz and right 660 Hz for 1.5 s, one 16-bit stereo 48000
+//   Hz source voice through the default mastering voice (the
+//   stereo-to-stereo default matrix keeps each channel on its own);
+// - route (at 3.3 s): right 550 Hz for 1 s, a full-scale mono source sent
+//   to a stereo submix whose output matrix puts it on the right only and
+//   whose volume is 0.5;
+// - ratio (at 4.6 s): left 660 Hz for 1 s, a 440 Hz buffer at a frequency
+//   ratio of 1.5, put on the left by its matrix;
+// - opset (at 6.8 s): left 770 Hz and right 990 Hz for 1 s, a full-scale
+//   stereo source whose Start and channel volumes of 0.5 wait in operation
+//   set 5 until CommitChanges(5);
+// - adpcm (at 9.4 s): right 330 Hz for 1 s, MS-ADPCM blocks of 512 samples
+//   encoded here, put on the right by its matrix.
+// Every other family plays silence.
 //
-// Families: create, mastering, tone (with the callback order and threads
+// Families: nocom (D557: CreateMasteringVoice without COM, before the
+// program initializes it), create, mastering, tone (with the callback order and threads
 // of r1's `cb-sequence`, `cb-counts`, `cb-threads`), sequence (r1's buffer
 // shape), buffers, control (StopEngine, Stop/Start, flush timing, GetState,
 // DestroyVoice), lifetime (calls from callbacks), exit-thread (ExitThread
-// in a callback, minwine only); the process then ends from inside an
+// in a callback, minwine only), the tone families route, ratio, opset and
+// adpcm, and params (r1's `params`, `submix`, `lifetime` and `perf`
+// answers); the process then ends from inside an
 // engine callback with ExitProcess(failures). Each prints
 // "<family>: ok" or one "FAIL <family> <what> <got>" line per failed check
 // ("differs <family> <what> got <x> want <y>" natively), then "m9 xaudio2:
@@ -54,12 +70,21 @@ void *memcpy(void *dst, const void *src, size_t n) {
 #define M(p, f, ...) ((p)->lpVtbl->f((p), ##__VA_ARGS__))
 #define PAT ((void *)(ULONG_PTR)0xccccccccccccccccull)
 #define INVALID_CALL ((HRESULT)0x88960001)
+#define NOT_INITIALIZED ((HRESULT)0x800401F0)
 #ifndef XAUDIO2_NO_VIRTUAL_AUDIO_CLIENT
 #define XAUDIO2_NO_VIRTUAL_AUDIO_CLIENT 0x10000
 #endif
 
 typedef HRESULT(WINAPI *create_fn)(IXAudio2 **, UINT32, XAUDIO2_PROCESSOR);
 static create_fn create_;
+typedef HRESULT(WINAPI *coinit_fn)(void *, DWORD);
+static ULONGLONG t0_;
+
+/// Wait until `ms` after the program's start (the tones' schedule).
+static void at_ms(ULONGLONG ms) {
+    while (GetTickCount64() - t0_ < ms)
+        Sleep(1);
+}
 
 static const GUID iid_xa29 = {0x2b02e3cf, 0x2e0b, 0x4ec3, {0xbe, 0x45, 0x1b, 0x2a, 0x3f, 0xe7, 0x21, 0x0d}};
 static const GUID iid_xa28 = {0x60d8dac8, 0x5aa1, 0x4e8e, {0xb5, 0x97, 0x2f, 0x5e, 0x28, 0x83, 0xd4, 0x84}};
@@ -129,6 +154,13 @@ static void mw(const char *what, long long got, long long want) {
 #define TONE_FRAMES (RATE * 3 / 2)
 static short tone_[2 * TONE_FRAMES];  // left 440 Hz, right 660 Hz, at 0.5, 1.5 s, 16-bit stereo
 static short silence_[RATE];      // 1 s of silence
+static short route_[RATE];        // 550 Hz, full scale, 1 s, mono
+static short ratio_[RATE * 3 / 2];    // 440 Hz at 0.5, 1.5 s, mono
+static short opset_[2 * RATE];    // left 770 Hz, right 990 Hz, full scale, 1 s
+#define ADPCM_SPB 512
+#define ADPCM_BLOCK 262             // (512 + 12) * 1 / 2
+#define ADPCM_BLOCKS 94
+static unsigned char adpcm_[ADPCM_BLOCK * ADPCM_BLOCKS];  // 330 Hz at 0.5, mono
 
 static double sine(double x) {
     // Taylor series after reduction to [-pi, pi]; enough for 16 bits.
@@ -152,6 +184,88 @@ static void make_tone(void) {
             tone_[2 * i + c] = (short)(v < 0 ? v - 0.5 : v + 0.5);
         }
     }
+}
+
+static short sample(double hz, double amp, int i) {
+    double v = amp * 32767 * sine(2 * 3.14159265358979323846 * hz * i / RATE);
+    return (short)(v < 0 ? v - 0.5 : v + 0.5);
+}
+
+// MS-ADPCM (D556): the standard coefficient and adaptation tables.
+static const int adapt_[16] = {230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230};
+static const short coef_[14] = {256, 0, 512, -256, 0, 0, 192, 64, 240, 0, 460, -208, 392, -232};
+
+/// One mono block of `x` (ADPCM_SPB samples) with predictor 1 (linear
+/// extrapolation), each nibble the nearest step, decoded as a decoder does.
+static void adpcm_block(const short *x, unsigned char *out) {
+    int s2 = x[0], s1 = x[1];
+    int d0 = x[2] - (2 * s1 - s2);
+    int delta = (d0 < 0 ? -d0 : d0) / 4;
+    if (delta < 16)
+        delta = 16;
+    out[0] = 1;
+    out[1] = (unsigned char)delta, out[2] = (unsigned char)(delta >> 8);
+    out[3] = (unsigned char)s1, out[4] = (unsigned char)(s1 >> 8);
+    out[5] = (unsigned char)s2, out[6] = (unsigned char)(s2 >> 8);
+    for (int i = 2; i < ADPCM_SPB; i++) {
+        int pred = (s1 * coef_[2] + s2 * coef_[3]) / 256;
+        int e = x[i] - pred;
+        int n = (e >= 0 ? e + delta / 2 : e - delta / 2) / delta;
+        n = n > 7 ? 7 : n < -8 ? -8 : n;
+        int v = pred + n * delta;
+        v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+        int nib = n & 15;
+        delta = adapt_[nib] * delta / 256;
+        if (delta < 16)
+            delta = 16;
+        s2 = s1;
+        s1 = v;
+        int k = 7 + (i - 2) / 2;
+        if ((i - 2) % 2 == 0)
+            out[k] = (unsigned char)(nib << 4);
+        else
+            out[k] |= (unsigned char)nib;
+    }
+}
+
+static void make_signals(void) {
+    for (int i = 0; i < RATE; i++) {
+        route_[i] = sample(550, 1.0, i);
+        opset_[2 * i] = sample(770, 1.0, i);
+        opset_[2 * i + 1] = sample(990, 1.0, i);
+    }
+    for (int i = 0; i < RATE * 3 / 2; i++)
+        ratio_[i] = sample(440, 0.5, i);
+    static short a[ADPCM_SPB];
+    for (int b = 0; b < ADPCM_BLOCKS; b++) {
+        for (int i = 0; i < ADPCM_SPB; i++)
+            a[i] = sample(330, 0.5, b * ADPCM_SPB + i);
+        adpcm_block(a, adpcm_ + b * ADPCM_BLOCK);
+    }
+}
+
+/// MS-ADPCM's format: `spb` samples per block, the formula's block align
+/// unless `block` is given, the seven pairs.
+typedef struct {
+    WAVEFORMATEX wfx;
+    WORD samples_per_block;
+    WORD num_coef;
+    short coef[14];
+} Adpcm;
+
+static void adpcm(Adpcm *a, WORD ch, WORD spb, WORD block) {
+    memset(a, 0, sizeof *a);
+    a->wfx.wFormatTag = WAVE_FORMAT_ADPCM;
+    a->wfx.nChannels = ch;
+    a->wfx.nSamplesPerSec = RATE;
+    a->wfx.nBlockAlign = block ? block : (WORD)((spb + 12) * ch / 2);
+    a->wfx.nAvgBytesPerSec = RATE * a->wfx.nBlockAlign / spb;
+    a->wfx.wBitsPerSample = 4;
+    a->wfx.cbSize = 32;
+    a->samples_per_block = spb;
+    a->num_coef = 7;
+    for (int i = 0; i < 14; i++)
+        a->coef[i] = coef_[i];
 }
 
 static WAVEFORMATEX pcm16(DWORD rate, WORD channels) {
@@ -932,6 +1046,447 @@ static void exit_in_callback(void) {
     ExitProcess(255);
 }
 
+
+// ------------------------------------------------------------ slice 4
+
+/// The tones' start times after the program's start (ms).
+#define T_ROUTE 3300
+#define T_RATIO 4600
+#define T_OPSET 6800
+#define T_ADPCM 9400
+
+/// D557: CreateMasteringVoice on a thread without COM answers
+/// CO_E_NOTINITIALIZED after the flags, channels and rate and before the
+/// category (native run r2); then this thread joins the MTA.
+static void family_nocom(coinit_fn coinit) {
+    begin("nocom");
+    IXAudio2 *x = engine();
+    if (!x) {
+        EQ("engine", 0, 1);
+    } else {
+        IXAudio2MasteringVoice *m = PAT;
+        HR("flags-1", M(x, CreateMasteringVoice, &m, 0, 0, 1, 0, 0, AudioCategory_GameEffects), INVALID_CALL);
+        HR("rate-999", M(x, CreateMasteringVoice, &m, 2, 999, 0, 0, 0, AudioCategory_GameEffects), INVALID_CALL);
+        HR("default", M(x, CreateMasteringVoice, &m, 0, 0, 0, 0, 0, AudioCategory_GameEffects), NOT_INITIALIZED);
+        HR("cat-bad", M(x, CreateMasteringVoice, &m, 0, 0, 0, 0, 0, (AUDIO_STREAM_CATEGORY)0xff), NOT_INITIALIZED);
+        HR("text-id", M(x, CreateMasteringVoice, &m, 0, 0, 0, L"xyz", 0, AudioCategory_GameEffects), NOT_INITIALIZED);
+        YES("untouched", m == PAT);
+        EQ("release", M(x, Release), 0);
+    }
+    HR("coinit", coinit ? coinit(0, COINIT_MULTITHREADED) : E_FAIL, S_OK);
+    end();
+}
+
+static void perf(IXAudio2 *x, XAUDIO2_PERFORMANCE_DATA *p) {
+    memset(p, 0xcc, sizeof *p);
+    M(x, GetPerformanceData, p);
+}
+
+/// A full-scale mono source through a stereo submix: the source's output
+/// matrix puts it on the right only, the submix's volume halves it (r1
+/// `par-matrix-*`, `par-volume-*`, `life-*`).
+static void family_route(void) {
+    begin("route");
+    IXAudio2 *x = engine();
+    IXAudio2MasteringVoice *m = x ? master(x) : 0;
+    IXAudio2SubmixVoice *sub = 0;
+    if (m)
+        HR("submix", M(x, CreateSubmixVoice, &sub, 2, RATE, 0, 0, 0, 0), S_OK);
+    VCB v;
+    vcb_init(&v);
+    v.ended = CreateEventW(0, TRUE, FALSE, 0);
+    IXAudio2SourceVoice *s = 0;
+    if (sub) {
+        XAUDIO2_SEND_DESCRIPTOR d = {0, (IXAudio2Voice *)sub};
+        XAUDIO2_VOICE_SENDS ss = {1, &d};
+        WAVEFORMATEX f = pcm16(RATE, 1);
+        HR("source", M(x, CreateSourceVoice, &s, &f, 0, 2.0f, &v.iface, &ss, 0), S_OK);
+    }
+    if (!s) {
+        EQ("setup", 0, 1);
+    } else {
+        IXAudio2Voice *sv = (IXAudio2Voice *)s, *xv = (IXAudio2Voice *)sub;
+        XAUDIO2_VOICE_DETAILS d;
+        M(xv, GetVoiceDetails, &d);
+        EQ("submix-channels", d.InputChannels, 2);
+        EQ("submix-rate", d.InputSampleRate, RATE);
+        float mx[2] = {0.0f, 1.0f}, big[4] = {1, 1, 1, 1};
+        HR("matrix-null-dest", M(sv, SetOutputMatrix, 0, 1, 2, mx, 0), S_OK);
+        HR("matrix", M(sv, SetOutputMatrix, xv, 1, 2, mx, 0), S_OK);
+        HR("matrix-wrong-src", M(sv, SetOutputMatrix, xv, 2, 2, big, 0), INVALID_CALL);
+        HR("matrix-wrong-dst", M(sv, SetOutputMatrix, xv, 1, 3, big, 0), INVALID_CALL);
+        HR("matrix-not-a-send", M(sv, SetOutputMatrix, (IXAudio2Voice *)m, 1, 2, big, 0), INVALID_CALL);
+        float g[2] = {-1, -1};
+        M(sv, GetOutputMatrix, xv, 1, 2, g);
+        YES("matrix-get", g[0] == 0.0f && g[1] == 1.0f);
+        HR("submix-volume", M(xv, SetVolume, 0.5f, 0), S_OK);
+        float vol = -1;
+        M(xv, GetVolume, &vol);
+        YES("submix-volume-get", vol == 0.5f);
+        XAUDIO2_BUFFER b;
+        mkbuf(&b, route_, sizeof route_, 1);
+        b.Flags = XAUDIO2_END_OF_STREAM;
+        HR("submit", M(s, SubmitSourceBuffer, &b, 0), S_OK);
+        at_ms(T_ROUTE);
+        HR("start", M(s, Start, 0, XAUDIO2_COMMIT_NOW), S_OK);
+        EQ("stream-end", WaitForSingleObject(v.ended, 5000), WAIT_OBJECT_0);
+        Sleep(100);  // the endpoint plays out what the engine already mixed
+        Sleep(30);
+        XAUDIO2_PERFORMANCE_DATA p;
+        perf(x, &p);
+        EQ("perf-submix", p.ActiveSubmixVoiceCount, 1);
+        EQ("perf-total-src", p.TotalSourceVoiceCount, 1);
+        // A send target's DestroyVoice leaves it (r1 `life-destroy-send-target`).
+        M(sub, DestroyVoice);
+        perf(x, &p);
+        EQ("destroy-target-stays", p.ActiveSubmixVoiceCount, 1);
+        HR("target-setvolume", M(xv, SetVolume, 1.0f, 0), S_OK);
+        M(s, DestroyVoice);
+        M(sub, DestroyVoice);
+        perf(x, &p);
+        EQ("perf-end-submix", p.ActiveSubmixVoiceCount, 0);
+        EQ("perf-end-src", p.TotalSourceVoiceCount, 0);
+    }
+    if (m)
+        M(m, DestroyVoice);
+    if (x)
+        EQ("release", M(x, Release), 0);
+    CloseHandle(v.ended);
+    end();
+}
+
+/// A 440 Hz buffer at a frequency ratio of 1.5 is 660 Hz; GetFrequencyRatio
+/// gives the ratio in effect (D558 item 5), its matrix puts it on the left.
+static void family_ratio(void) {
+    begin("ratio");
+    IXAudio2 *x = engine();
+    IXAudio2MasteringVoice *m = x ? master(x) : 0;
+    VCB v;
+    vcb_init(&v);
+    v.ended = CreateEventW(0, TRUE, FALSE, 0);
+    IXAudio2SourceVoice *s = m ? src16(x, &v.iface, 1) : 0;
+    if (!s) {
+        EQ("setup", 0, 1);
+    } else {
+        float mx[2] = {1.0f, 0.0f};
+        HR("matrix", M((IXAudio2Voice *)s, SetOutputMatrix, 0, 1, 2, mx, 0), S_OK);
+        HR("ratio", M(s, SetFrequencyRatio, 1.5f, XAUDIO2_COMMIT_NOW), S_OK);
+        Sleep(50);
+        float r = -1;
+        M(s, GetFrequencyRatio, &r);
+        YES("ratio-in-effect", r == 1.5f);
+        XAUDIO2_BUFFER b;
+        mkbuf(&b, ratio_, sizeof ratio_, 1);
+        b.Flags = XAUDIO2_END_OF_STREAM;
+        HR("submit", M(s, SubmitSourceBuffer, &b, 0), S_OK);
+        at_ms(T_RATIO);
+        HR("start", M(s, Start, 0, XAUDIO2_COMMIT_NOW), S_OK);
+        EQ("stream-end", WaitForSingleObject(v.ended, 5000), WAIT_OBJECT_0);
+        Sleep(100);  // the endpoint plays out what the engine already mixed
+        M(s, DestroyVoice);
+    }
+    if (m)
+        M(m, DestroyVoice);
+    if (x)
+        EQ("release", M(x, Release), 0);
+    CloseHandle(v.ended);
+    end();
+}
+
+/// Start and channel volumes in operation set 5 wait for CommitChanges(5);
+/// a volume in set 6, never committed, is not applied (r1 `op-*`).
+static void family_opset(void) {
+    begin("opset");
+    IXAudio2 *x = engine();
+    IXAudio2MasteringVoice *m = x ? master(x) : 0;
+    VCB v;
+    vcb_init(&v);
+    v.ended = CreateEventW(0, TRUE, FALSE, 0);
+    IXAudio2SourceVoice *s = m ? src16(x, &v.iface, 2) : 0;
+    if (!s) {
+        EQ("setup", 0, 1);
+    } else {
+        IXAudio2Voice *sv = (IXAudio2Voice *)s;
+        XAUDIO2_BUFFER b;
+        mkbuf(&b, opset_, sizeof opset_, 1);
+        b.Flags = XAUDIO2_END_OF_STREAM;
+        HR("submit", M(s, SubmitSourceBuffer, &b, 0), S_OK);
+        float cv[2] = {0.5f, 0.5f}, g[2] = {-1, -1};
+        HR("chvol-set-5", M(sv, SetChannelVolumes, 2, cv, 5), S_OK);
+        M(sv, GetChannelVolumes, 2, g);
+        YES("chvol-most-recent", g[0] == 0.5f && g[1] == 0.5f);
+        HR("volume-set-6", M(sv, SetVolume, 0.25f, 6), S_OK);
+        float vol = -1;
+        M(sv, GetVolume, &vol);
+        YES("volume-most-recent", vol == 0.25f);
+        HR("start-set-5", M(s, Start, 0, 5), S_OK);
+        HR("volume-invalid-set", M(sv, SetVolume, 0.5f, XAUDIO2_INVALID_OPSET), INVALID_CALL);
+        HR("commit-invalid-set", M(x, CommitChanges, XAUDIO2_INVALID_OPSET), INVALID_CALL);
+        at_ms(T_OPSET - 100);
+        XAUDIO2_VOICE_STATE st;
+        M(s, GetState, &st, 0);
+        EQ("not-started-before-commit", st.SamplesPlayed, 0);
+        at_ms(T_OPSET);
+        HR("commit-5", M(x, CommitChanges, 5), S_OK);
+        EQ("stream-end", WaitForSingleObject(v.ended, 5000), WAIT_OBJECT_0);
+        Sleep(100);  // the endpoint plays out what the engine already mixed
+        HR("volume-set-11", M(sv, SetVolume, 0.5f, 11), S_OK);
+        M(s, DestroyVoice);
+        HR("commit-after-destroy", M(x, CommitChanges, 11), S_OK);
+    }
+    if (m)
+        M(m, DestroyVoice);
+    if (x)
+        EQ("release", M(x, Release), 0);
+    CloseHandle(v.ended);
+    end();
+}
+
+/// MS-ADPCM by Microsoft's rule (D556): the format and buffer checks, then
+/// the encoded tone, put on the right by its matrix.
+static void family_adpcm(void) {
+    begin("adpcm");
+    IXAudio2 *x = engine();
+    IXAudio2MasteringVoice *m = x ? master(x) : 0;
+    VCB v;
+    vcb_init(&v);
+    v.ended = CreateEventW(0, TRUE, FALSE, 0);
+    Adpcm a;
+    IXAudio2SourceVoice *s = 0, *q = PAT;
+    if (m) {
+        adpcm(&a, 1, 1012, 512);
+        HR("spb-1012", M(x, CreateSourceVoice, &q, &a.wfx, 0, 2.0f, 0, 0, 0), INVALID_CALL);
+        adpcm(&a, 1, ADPCM_SPB, ADPCM_BLOCK + 1);
+        HR("align-off", M(x, CreateSourceVoice, &q, &a.wfx, 0, 2.0f, 0, 0, 0), INVALID_CALL);
+        adpcm(&a, 1, ADPCM_SPB, 0);
+        a.num_coef = 6;
+        HR("coef-6", M(x, CreateSourceVoice, &q, &a.wfx, 0, 2.0f, 0, 0, 0), INVALID_CALL);
+        YES("refused-untouched", q == PAT);
+        adpcm(&a, 2, 32, 0);
+        q = 0;
+        HR("stereo-32", M(x, CreateSourceVoice, &q, &a.wfx, 0, 2.0f, 0, 0, 0), S_OK);
+        if (q)
+            M(q, DestroyVoice);
+        adpcm(&a, 1, ADPCM_SPB, 0);
+        q = 0;
+        HR("checks-voice", M(x, CreateSourceVoice, &q, &a.wfx, 0, 2.0f, 0, 0, 0), S_OK);
+        if (q) {
+            XAUDIO2_BUFFER b;
+            mkbuf(&b, adpcm_, 2 * ADPCM_BLOCK, 1);
+            HR("two-blocks", M(q, SubmitSourceBuffer, &b, 0), S_OK);
+            mkbuf(&b, adpcm_, ADPCM_BLOCK + 10, 2);
+            HR("partial-block", M(q, SubmitSourceBuffer, &b, 0), INVALID_CALL);
+            mkbuf(&b, adpcm_, 2 * ADPCM_BLOCK, 3);
+            b.PlayLength = ADPCM_SPB;
+            HR("play-one-block", M(q, SubmitSourceBuffer, &b, 0), S_OK);
+            b.PlayLength = 500;
+            HR("play-unaligned", M(q, SubmitSourceBuffer, &b, 0), INVALID_CALL);
+            M(q, DestroyVoice);
+        }
+        adpcm(&a, 1, ADPCM_SPB, 0);
+        HR("voice", M(x, CreateSourceVoice, &s, &a.wfx, 0, 2.0f, &v.iface, 0, 0), S_OK);
+    }
+    if (!s) {
+        EQ("setup", 0, 1);
+    } else {
+        XAUDIO2_VOICE_DETAILS d;
+        M((IXAudio2Voice *)s, GetVoiceDetails, &d);
+        EQ("details-channels", d.InputChannels, 1);
+        EQ("details-rate", d.InputSampleRate, RATE);
+        float mx[2] = {0.0f, 1.0f};
+        HR("matrix", M((IXAudio2Voice *)s, SetOutputMatrix, 0, 1, 2, mx, 0), S_OK);
+        XAUDIO2_BUFFER b;
+        mkbuf(&b, adpcm_, sizeof adpcm_, 1);
+        b.Flags = XAUDIO2_END_OF_STREAM;
+        HR("submit", M(s, SubmitSourceBuffer, &b, 0), S_OK);
+        at_ms(T_ADPCM);
+        HR("start", M(s, Start, 0, XAUDIO2_COMMIT_NOW), S_OK);
+        EQ("stream-end", WaitForSingleObject(v.ended, 5000), WAIT_OBJECT_0);
+        Sleep(100);  // the endpoint plays out what the engine already mixed
+        EQ("buffer-end", v.buf_end, 1);
+        M(s, DestroyVoice);
+    }
+    if (m)
+        M(m, DestroyVoice);
+    if (x)
+        EQ("release", M(x, Release), 0);
+    CloseHandle(v.ended);
+    end();
+}
+
+/// r1's `params`, `submix`, `formats` sends and `perf` answers (silent).
+static void family_params(void) {
+    begin("params");
+    IXAudio2 *x = engine();
+    IXAudio2MasteringVoice *m = x ? master(x) : 0;
+    IXAudio2SourceVoice *s = m ? src16(x, 0, 1) : 0;
+    if (!s) {
+        EQ("setup", 0, 1);
+        if (m)
+            M(m, DestroyVoice);
+        if (x)
+            M(x, Release);
+        end();
+        return;
+    }
+    IXAudio2Voice *sv = (IXAudio2Voice *)s, *mv = (IXAudio2Voice *)m;
+    // Submix voices (r1 `submix-*`).
+    IXAudio2SubmixVoice *t = PAT;
+    HR("submix-ch0", M(x, CreateSubmixVoice, &t, 0, RATE, 0, 0, 0, 0), INVALID_CALL);
+    HR("submix-ch65", M(x, CreateSubmixVoice, &t, 65, RATE, 0, 0, 0, 0), INVALID_CALL);
+    HR("submix-rate999", M(x, CreateSubmixVoice, &t, 2, 999, 0, 0, 0, 0), INVALID_CALL);
+    HR("submix-rate200001", M(x, CreateSubmixVoice, &t, 2, 200001, 0, 0, 0, 0), INVALID_CALL);
+    HR("submix-nopitch", M(x, CreateSubmixVoice, &t, 2, RATE, XAUDIO2_VOICE_NOPITCH, 0, 0, 0), INVALID_CALL);
+    YES("submix-refused-untouched", t == PAT);
+    IXAudio2SubmixVoice *sub = 0, *sub2 = 0;
+    HR("submix-44101", M(x, CreateSubmixVoice, &sub, 2, 44101, XAUDIO2_VOICE_USEFILTER, 1, 0, 0), S_OK);
+    if (sub) {
+        XAUDIO2_VOICE_DETAILS d;
+        M((IXAudio2Voice *)sub, GetVoiceDetails, &d);
+        EQ("submix-44101-rate", d.InputSampleRate, 44100);
+        EQ("submix-usefilter-flags", d.CreationFlags, XAUDIO2_VOICE_USEFILTER);
+        M(sub, DestroyVoice);
+    }
+    HR("submix", M(x, CreateSubmixVoice, &sub, 2, RATE, 0, 0, 0, 0), S_OK);
+    HR("submix-2", M(x, CreateSubmixVoice, &sub2, 2, RATE, 0, 0, 0, 0), S_OK);
+    // Sends at creation (r1 `src-send-*`).
+    WAVEFORMATEX f = pcm16(RATE, 1);
+    XAUDIO2_SEND_DESCRIPTOR sd[2] = {{0, (IXAudio2Voice *)sub}, {0, (IXAudio2Voice *)sub}};
+    XAUDIO2_VOICE_SENDS ss = {2, sd};
+    IXAudio2SourceVoice *q = PAT;
+    HR("send-twice", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, &ss, 0), INVALID_CALL);
+    sd[1].pOutputVoice = (IXAudio2Voice *)s;
+    HR("send-source", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, &ss, 0), INVALID_CALL);
+    sd[1].pOutputVoice = mv;
+    sd[1].Flags = 1;
+    HR("send-badflag", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, &ss, 0), INVALID_CALL);
+    XAUDIO2_VOICE_SENDS nl = {1, 0};
+    HR("send-null-list", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, &nl, 0), INVALID_CALL);
+    YES("send-refused-untouched", q == PAT);
+    sd[1].Flags = XAUDIO2_SEND_USEFILTER;
+    q = 0;
+    HR("send-two", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, &ss, 0), S_OK);
+    if (q)
+        M(q, DestroyVoice);
+    // Volumes (r1 `par-volume-*`).
+    HR("volume-max", M(sv, SetVolume, 16777216.0f, 0), S_OK);
+    HR("volume-above-max", M(sv, SetVolume, 16777218.0f * 2.0f, 0), INVALID_CALL);
+    float vol = -1;
+    M(sv, GetVolume, &vol);
+    YES("volume-above-max-kept", vol == 16777216.0f);
+    M(sv, SetVolume, 1.0f, 0);
+    HR("master-volume", M(mv, SetVolume, 0.5f, 0), S_OK);
+    M(mv, GetVolume, &vol);
+    YES("master-volume-get", vol == 0.5f);
+    M(mv, SetVolume, 1.0f, 0);
+    // Ratios (r1 `par-ratio-*`: clamped, S_OK).
+    HR("ratio-0", M(s, SetFrequencyRatio, 0.0f, 0), S_OK);
+    Sleep(50);
+    float r = -1;
+    M(s, GetFrequencyRatio, &r);
+    YES("ratio-0-get", r == 1.0f / 1024.0f);
+    HR("ratio-3", M(s, SetFrequencyRatio, 3.0f, 0), S_OK);
+    Sleep(50);
+    M(s, GetFrequencyRatio, &r);
+    mw("ratio-3-clamped-x1000", (long long)(r * 1000), 2000);
+    // SetSourceSampleRate (r1 `par-srcrate-*`).
+    HR("srcrate-0", M(s, SetSourceSampleRate, 0), INVALID_CALL);
+    HR("srcrate-300000", M(s, SetSourceSampleRate, 300000), INVALID_CALL);
+    HR("srcrate-44100", M(s, SetSourceSampleRate, 44100), S_OK);
+    XAUDIO2_VOICE_DETAILS d;
+    M(sv, GetVoiceDetails, &d);
+    EQ("srcrate-44100-details", d.InputSampleRate, 44100);
+    // Channel volumes (r1 `par-chvol-*`).
+    float cv[4] = {0.5f, 0.5f, 0.5f, 0.5f}, g[4] = {-1, -1, -1, -1};
+    HR("chvol-1", M(sv, SetChannelVolumes, 1, cv, 0), S_OK);
+    HR("chvol-2", M(sv, SetChannelVolumes, 2, cv, 0), INVALID_CALL);
+    HR("chvol-0", M(sv, SetChannelVolumes, 0, cv, 0), INVALID_CALL);
+    HR("chvol-null", M(sv, SetChannelVolumes, 1, 0, 0), INVALID_CALL);
+    M(sv, GetChannelVolumes, 1, g);
+    YES("chvol-get", g[0] == 0.5f);
+    // Filters (r1 `par-filter-*`).
+    XAUDIO2_FILTER_PARAMETERS fp = {LowPassFilter, 0.5f, 1.0f}, gf;
+    HR("filter-nouse", M(sv, SetFilterParameters, &fp, 0), INVALID_CALL);
+    memset(&gf, 0xcc, sizeof gf);
+    M(sv, GetFilterParameters, &gf);
+    EQ("filter-get-nouse-untouched", *(UINT32 *)&gf.Type, 0xccccccccu);
+    HR("outfilter-nouse", M(sv, SetOutputFilterParameters, mv, &fp, 0), INVALID_CALL);
+    IXAudio2SourceVoice *sf = 0;
+    HR("usefilter", M(x, CreateSourceVoice, &sf, &f, XAUDIO2_VOICE_USEFILTER, 2.0f, 0, 0, 0), S_OK);
+    if (sf) {
+        IXAudio2Voice *fv = (IXAudio2Voice *)sf;
+        static const struct {
+            const char *n;
+            int type;
+            float fr, q;
+            HRESULT want;
+        } fs[] = {{"filter-lp", LowPassFilter, 0.5f, 1.0f, S_OK},
+                  {"filter-freq-max", LowPassFilter, 1.0f, 1.0f, S_OK},
+                  {"filter-freq-over", LowPassFilter, 1.5f, 1.0f, INVALID_CALL},
+                  {"filter-freq-neg", LowPassFilter, -0.1f, 1.0f, INVALID_CALL},
+                  {"filter-q-0", LowPassFilter, 0.5f, 0.0f, INVALID_CALL},
+                  {"filter-q-max", LowPassFilter, 0.5f, 1.5f, S_OK},
+                  {"filter-q-over", LowPassFilter, 0.5f, 2.0f, INVALID_CALL},
+                  {"filter-type-6", 6, 0.5f, 1.0f, INVALID_CALL},
+                  {"filter-type-5", 5, 0.5f, 1.0f, S_OK}};
+        for (unsigned i = 0; i < sizeof fs / sizeof fs[0]; i++) {
+            XAUDIO2_FILTER_PARAMETERS p = {(XAUDIO2_FILTER_TYPE)fs[i].type, fs[i].fr, fs[i].q};
+            HR(fs[i].n, M(fv, SetFilterParameters, &p, 0), fs[i].want);
+        }
+        Sleep(50);
+        M(fv, GetFilterParameters, &gf);
+        // r1 printed 4 1.0 1.0 here, unexplained (D558 item 6, to check).
+        mw("filter-get-type", gf.Type, 5);
+        M(sf, DestroyVoice);
+    }
+    // SetOutputVoices (r1 `par-outputs-*`).
+    XAUDIO2_SEND_DESCRIPTOR od = {0, (IXAudio2Voice *)sub};
+    XAUDIO2_VOICE_SENDS os = {1, &od};
+    HR("outputs-submix", M(sv, SetOutputVoices, &os), S_OK);
+    HR("outputs-null", M(sv, SetOutputVoices, 0), S_OK);
+    XAUDIO2_VOICE_SENDS none = {0, 0};
+    HR("outputs-none", M(sv, SetOutputVoices, &none), S_OK);
+    od.pOutputVoice = sv;
+    HR("outputs-self", M(sv, SetOutputVoices, &os), INVALID_CALL);
+    od.pOutputVoice = (IXAudio2Voice *)sub2;
+    HR("outputs-same-stage", M((IXAudio2Voice *)sub, SetOutputVoices, &os), INVALID_CALL);
+    od.pOutputVoice = sv;
+    HR("outputs-to-source", M((IXAudio2Voice *)sub, SetOutputVoices, &os), INVALID_CALL);
+    HR("master-outputs", M(mv, SetOutputVoices, 0), INVALID_CALL);
+    // Performance data (r1 `perf-*`): one started 44100 Hz source.
+    M(sv, SetOutputVoices, 0);
+    M(sub2, DestroyVoice);
+    M(sub, DestroyVoice);
+    XAUDIO2_BUFFER b;
+    mkbuf(&b, silence_, sizeof silence_, 1);
+    M(s, SubmitSourceBuffer, &b, 0);
+    M(s, Start, 0, 0);
+    Sleep(150);
+    XAUDIO2_PERFORMANCE_DATA p;
+    perf(x, &p);
+    YES("perf-cycles", p.AudioCyclesSinceLastQuery && p.TotalCyclesSinceLastQuery && p.MinimumCyclesPerQuantum &&
+                           p.MaximumCyclesPerQuantum);
+    YES("perf-memory", p.MemoryUsageInBytes != 0);
+    EQ("perf-glitches", p.GlitchesSinceEngineStarted, 0);
+    EQ("perf-active-src", p.ActiveSourceVoiceCount, 1);
+    EQ("perf-total-src", p.TotalSourceVoiceCount, 1);
+    EQ("perf-active-submix", p.ActiveSubmixVoiceCount, 0);
+    EQ("perf-resamplers", p.ActiveResamplerCount, 1);
+    EQ("perf-matrix-mix", p.ActiveMatrixMixCount, 1);
+    EQ("perf-xma", p.ActiveXmaSourceVoices + p.ActiveXmaStreams, 0);
+    // The endpoint buffer (four quanta asked for), where Windows gave 2076.
+    mw("perf-latency-4-quanta", p.CurrentLatencyInSamples >= 1920, 1);
+    M(x, GetPerformanceData, 0);
+    XAUDIO2_DEBUG_CONFIGURATION dc;
+    memset(&dc, 0, sizeof dc);
+    M(x, SetDebugConfiguration, &dc, 0);
+    M(x, SetDebugConfiguration, 0, 0);
+    M(s, DestroyVoice);
+    M(m, DestroyVoice);
+    EQ("release", M(x, Release), 0);
+    end();
+}
+
 // ------------------------------------------------------------ main
 
 void entry(void) {
@@ -940,7 +1495,11 @@ void entry(void) {
     if (native_)
         out("observe native yes\n");
     main_tid_ = GetCurrentThreadId();
+    t0_ = GetTickCount64();
     make_tone();
+    make_signals();
+    HMODULE ole32 = LoadLibraryW(L"ole32.dll");
+    coinit_fn coinit = ole32 ? (coinit_fn)(void *)GetProcAddress(ole32, "CoInitializeEx") : 0;
     HMODULE xa = LoadLibraryW(L"xaudio2_9.dll");
     create_ = xa ? (create_fn)(void *)GetProcAddress(xa, "XAudio2Create") : 0;
     if (!create_) {
@@ -952,10 +1511,16 @@ void entry(void) {
     mw("createv2_9-absent", GetProcAddress(xa, "XAudio2CreateV2_9") == 0, 1);
     YES("versioninfo", GetProcAddress(xa, "XAudio2CreateWithVersionInfo") != 0);
     end();
+    family_nocom(coinit);
     family_create();
     family_mastering();
     family_buffers();
     family_tone();
+    family_route();
+    family_ratio();
+    family_opset();
+    family_adpcm();
+    family_params();
     family_sequence();
     family_control();
     family_lifetime();

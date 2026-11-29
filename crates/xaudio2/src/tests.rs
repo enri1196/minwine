@@ -119,7 +119,7 @@ fn buf(bytes: u32, pb: u32, pl: u32, lb: u32, ll: u32, lc: u32) -> Buffer {
 
 #[test]
 fn r1_buffer_regions() {
-    let ok = |b: Buffer| buffer::check(&b, 2, 0, false).is_ok();
+    let ok = |b: Buffer| buffer::check(&b, 2, 1, 0, false).is_ok();
     // r1 `buf-*` on a 960-byte buffer of 480 frames (D554 item 8).
     let cases = [
         ((0, 0, 0, 0, 0), true),
@@ -151,9 +151,9 @@ fn r1_buffer_regions() {
     assert!(!ok(Buffer { audio_data: 0, ..buf(960, 0, 0, 0, 0, 0) }), "null data");
     assert!(!ok(Buffer { flags: 1, ..buf(960, 0, 0, 0, 0, 0) }), "flag 1");
     assert!(ok(Buffer { flags: XAUDIO2_END_OF_STREAM, ..buf(960, 0, 0, 0, 0, 0) }));
-    assert_eq!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 0, true), Err(XAUDIO2_E_INVALID_CALL), "wma");
-    assert!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 63, false).is_ok());
-    assert_eq!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 64, false), Err(XAUDIO2_E_INVALID_CALL), "65th");
+    assert_eq!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 1, 0, true), Err(XAUDIO2_E_INVALID_CALL), "wma");
+    assert!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 1, 63, false).is_ok());
+    assert_eq!(buffer::check(&buf(960, 0, 0, 0, 0, 0), 2, 1, 64, false), Err(XAUDIO2_E_INVALID_CALL), "65th");
 }
 
 #[test]
@@ -239,4 +239,154 @@ fn guids() {
     assert_eq!(&guid::IID_IXAUDIO2[..4], &[0xCF, 0xE3, 0x02, 0x2B]);
     assert_eq!(guid::subtype(1)[0], 1);
     assert!(failed(XAUDIO2_E_INVALID_CALL) && !failed(S_OK));
+}
+
+/// MS-ADPCM's format with the seven standard pairs (D556).
+fn adpcm(ch: u16, rate: u32, block: u16, spb: u16) -> [u8; 50] {
+    let mut b = [0u8; 50];
+    b[0..2].copy_from_slice(&2u16.to_le_bytes());
+    b[2..4].copy_from_slice(&ch.to_le_bytes());
+    b[4..8].copy_from_slice(&rate.to_le_bytes());
+    b[8..12].copy_from_slice(&(rate * u32::from(block) / u32::from(spb)).to_le_bytes());
+    b[12..14].copy_from_slice(&block.to_le_bytes());
+    b[14..16].copy_from_slice(&4u16.to_le_bytes());
+    b[16..18].copy_from_slice(&32u16.to_le_bytes());
+    b[18..20].copy_from_slice(&spb.to_le_bytes());
+    b[20..22].copy_from_slice(&7u16.to_le_bytes());
+    for (i, (c1, c2)) in format::ADPCM_COEFFICIENTS.iter().enumerate() {
+        b[22 + 4 * i..][..2].copy_from_slice(&c1.to_le_bytes());
+        b[24 + 4 * i..][..2].copy_from_slice(&c2.to_le_bytes());
+    }
+    b
+}
+
+#[test]
+fn adpcm_by_microsofts_rule() {
+    for spb in [32u16, 64, 100, 128, 256, 500, 512] {
+        let mono = (spb + 12) / 2;
+        let s = format::source(&adpcm(1, 22050, mono, spb)).unwrap();
+        assert_eq!(
+            (s.encoding, s.block_align, s.samples_per_block, s.bytes().len()),
+            (Encoding::Adpcm, u32::from(mono), u32::from(spb), 50)
+        );
+        assert!(ok(&adpcm(2, 44100, spb + 12, spb)), "stereo {spb}");
+    }
+    let mut head = [0u8; 18];
+    head.copy_from_slice(&adpcm(1, 22050, 262, 512)[..18]);
+    assert_eq!(format::size_to_read(&head), 50);
+    // r1's refusals (spb 1012 and 1000, 3 channels, 3 coefficients) and the rest.
+    assert!(!ok(&adpcm(1, 22050, 512, 1012)));
+    assert!(!ok(&adpcm(2, 44100, 1024, 1012)));
+    assert!(!ok(&adpcm(1, 22050, 512, 1000)));
+    assert!(!ok(&adpcm(3, 22050, 786, 512)));
+    assert!(!ok(&adpcm(1, 22050, 22, 30)), "below 32");
+    assert!(!ok(&adpcm(1, 22050, 263, 512)), "align off by one");
+    let mut a = adpcm(1, 22050, 262, 512);
+    a[20] = 3;
+    assert!(!ok(&a), "3 coefficients");
+    let mut a = adpcm(1, 22050, 262, 512);
+    a[23] = 0;
+    assert!(!ok(&a), "a coefficient changed");
+    let mut a = adpcm(1, 22050, 262, 512);
+    a[16] = 30;
+    assert!(!ok(&a), "cbSize 30");
+    let mut a = adpcm(1, 22050, 262, 512);
+    a[14] = 16;
+    assert!(!ok(&a), "16 bits");
+    let mut a = adpcm(1, 22050, 262, 512);
+    a[8..12].copy_from_slice(&1u32.to_le_bytes());
+    assert!(ok(&a), "nAvgBytesPerSec is not checked");
+    assert!(!ok(&adpcm(1, 999, 262, 512)));
+    assert!(!ok(&adpcm(1, 22050, 262, 512)[..40]), "short");
+}
+
+#[test]
+fn adpcm_buffers_are_whole_blocks() {
+    let ok = |b: Buffer| buffer::check(&b, 262, 512, 0, false).is_ok();
+    assert!(ok(buf(524, 0, 0, 0, 0, 0)), "two blocks");
+    assert!(!ok(buf(500, 0, 0, 0, 0, 0)), "a partial block");
+    assert!(ok(buf(524, 0, 512, 0, 0, 0)), "one block played");
+    assert!(!ok(buf(524, 0, 500, 0, 0, 0)), "PlayLength not whole blocks");
+    assert!(ok(buf(524, 10, 512, 0, 0, 0)), "PlayBegin is not required whole");
+    assert!(ok(buf(524, 0, 0, 0, 512, 1)));
+    assert!(!ok(buf(524, 0, 0, 0, 100, 1)), "LoopLength not whole blocks");
+    assert!(!ok(buf(524, 1024, 0, 0, 0, 0)), "past the end");
+}
+
+#[test]
+fn submix_and_levels() {
+    assert_eq!(voice::submix_args(2, 44101, 0), Ok((2, 44100)));
+    assert_eq!(voice::submix_args(64, 48000, XAUDIO2_VOICE_USEFILTER), Ok((64, 48000)));
+    for (c, r, f) in [(0, 48000, 0), (65, 48000, 0), (2, 999, 0), (2, 200_001, 0), (2, 48000, XAUDIO2_VOICE_NOPITCH)] {
+        assert_eq!(voice::submix_args(c, r, f), Err(XAUDIO2_E_INVALID_CALL), "{c} {r} {f:#x}");
+    }
+    assert_eq!(voice::master_shape(2, 44101, 0), Ok((2, 44100)));
+    assert_eq!(voice::category(0xFF), Err(E_INVALIDARG));
+    for v in [0.0, -1.0, 16_777_216.0, -16_777_216.0] {
+        assert!(voice::level(v).is_ok(), "{v}");
+    }
+    for v in [33_554_436.0, f32::NAN, f32::INFINITY] {
+        assert!(voice::level(v).is_err(), "{v}");
+    }
+    assert!(voice::levels(&[1.0, 2.0]).is_ok() && voice::levels(&[1.0, f32::NAN]).is_err());
+    assert_eq!(voice::frequency_ratio(3.0, 2.0), Ok(2.0));
+    assert_eq!(voice::frequency_ratio(0.0, 2.0), Ok(1.0 / 1024.0));
+    assert_eq!(voice::frequency_ratio(-1.0, 2.0), Ok(1.0 / 1024.0));
+    assert_eq!(voice::frequency_ratio(1.0 / 4096.0, 2.0), Ok(1.0 / 1024.0));
+    assert!(voice::frequency_ratio(f32::NAN, 2.0).is_err());
+    assert!(
+        voice::source_rate(44100).is_ok() && voice::source_rate(0).is_err() && voice::source_rate(300_000).is_err()
+    );
+}
+
+#[test]
+fn r1_filter_limits() {
+    use voice::Filter;
+    let f = |kind, frequency, one_over_q| Filter { kind, frequency, one_over_q }.check().is_ok();
+    // r1 `par-filter-*`.
+    assert!(f(0, 0.5, 1.0) && f(0, 1.0, 1.0) && f(0, 0.5, 1.5) && f(5, 0.5, 1.0) && f(0, 0.0, 1.0));
+    assert!(!f(0, 1.5, 1.0) && !f(0, -0.1, 1.0) && !f(0, 0.5, 0.0) && !f(0, 0.5, 2.0) && !f(6, 0.5, 1.0));
+    assert!(!f(0, f32::NAN, 1.0) && !f(0, 0.5, f32::NAN));
+    let one = Filter { kind: 4, frequency: 0.3, one_over_q: 0.7 };
+    assert_eq!(one.for_faudio(), Filter { kind: 0, frequency: 0.3, one_over_q: 1.0 });
+    assert_eq!(Filter { kind: 5, ..one }.for_faudio().kind, 2);
+    assert_eq!(Filter::reported(one.for_faudio(), Some(one)), one, "the one-pole type comes back");
+    assert_eq!(Filter::reported(voice::DEFAULT_FILTER, Some(one)), voice::DEFAULT_FILTER, "not yet in effect");
+    let b = layout::filter_bytes(one);
+    assert_eq!(layout::filter_read(&b), one);
+}
+
+#[test]
+fn r1_send_graph() {
+    use voice::{Kind, Node, Sender};
+    let master = Node { id: 1, kind: Kind::Master, rate: 48000 };
+    let sub = |id, stage, rate| Node { id, kind: Kind::Submix { stage }, rate };
+    let src = Sender { node: Node { id: 9, kind: Kind::Source, rate: 48000 }, nosrc: false };
+    assert!(voice::sends(src, &[]).is_ok(), "none");
+    assert!(voice::sends(src, &[(0, master)]).is_ok());
+    assert!(voice::sends(src, &[(0, sub(2, 0, 48000)), (XAUDIO2_SEND_USEFILTER, master)]).is_ok(), "two");
+    assert!(voice::sends(src, &[(1, master)]).is_err(), "bad flag");
+    assert!(voice::sends(src, &[(0, master), (0, master)]).is_err(), "twice");
+    assert!(voice::sends(src, &[(0, Node { id: 3, kind: Kind::Source, rate: 48000 })]).is_err(), "a source");
+    assert!(voice::sends(src, &[(0, src.node)]).is_err(), "itself");
+    assert!(voice::sends(src, &[(0, sub(2, 0, 44100)), (0, master)]).is_err(), "two rates");
+    assert!(voice::sends(src, &[(0, sub(2, 0, 44100))]).is_ok(), "one other rate");
+    let nosrc = Sender { nosrc: true, ..src };
+    assert!(voice::sends(nosrc, &[(0, sub(2, 0, 44100))]).is_err(), "NOSRC at another rate");
+    assert!(voice::sends(nosrc, &[(0, master)]).is_ok());
+    let s1 = Sender { node: sub(4, 1, 48000), nosrc: false };
+    assert!(voice::sends(s1, &[(0, sub(5, 2, 48000))]).is_ok(), "a higher stage");
+    assert!(voice::sends(s1, &[(0, sub(5, 1, 48000))]).is_err(), "the same stage (r1)");
+    assert!(voice::sends(s1, &[(0, sub(5, 0, 48000))]).is_err(), "a lower stage (a cycle, r1)");
+    assert!(voice::sends(s1, &[(0, master)]).is_ok());
+}
+
+#[test]
+fn performance_data_layout() {
+    let p = layout::Perf { audio_cycles: 1, total_cycles: 2, latency: 1920, matrix_mixes: 1, ..Default::default() };
+    let b = p.write();
+    assert_eq!(b.len(), 64);
+    assert_eq!(&b[8..16], &2u64.to_le_bytes());
+    assert_eq!(&b[28..32], &1920u32.to_le_bytes());
+    assert_eq!(&b[52..56], &1u32.to_le_bytes());
 }

@@ -11,6 +11,10 @@ pub const E_INVALIDARG: u32 = 0x8007_0057;
 /// item 5, `master-bogus-id`).
 pub const E_NOT_FOUND: u32 = 0x8007_0490;
 
+/// `CO_E_NOTINITIALIZED`: CreateMasteringVoice on a thread without COM
+/// (native run r2, D557).
+pub const CO_E_NOTINITIALIZED: u32 = 0x8004_01F0;
+
 /// `XAUDIO2_E_INVALID_CALL`: almost every refusal (D554).
 pub const XAUDIO2_E_INVALID_CALL: u32 = 0x8896_0001;
 pub const XAUDIO2_E_XMA_DECODER_ERROR: u32 = 0x8896_0002;

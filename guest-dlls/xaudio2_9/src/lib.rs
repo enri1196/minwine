@@ -1,14 +1,16 @@
-//! Our xaudio2_9.dll (M9 Task 34, D549 to D554): XAudio2 2.9 over FAudio's
+//! Our xaudio2_9.dll (M9 Task 34, D549 to D558): XAudio2 2.9 over FAudio's
 //! core, through window-bridge operation 115 (`docs/abi.md`, "M9
 //! XAudio2").
 //!
 //! - [`engine`]: IXAudio2 with its IUnknown and IXAudio2Extension
 //!   pointers, the engine's processing thread (a WASAPI client of our
 //!   mmdevapi.dll, D550 item 2) and the engine callbacks' list;
-//! - [`voice`]: IXAudio2SourceVoice and IXAudio2MasteringVoice;
+//! - [`voice`]: IXAudio2SourceVoice, IXAudio2SubmixVoice and
+//!   IXAudio2MasteringVoice;
 //! - [`thunk`]: the callback thunk the engine thread's callback context
 //!   runs inside each pass (D550 item 6);
-//! - [`com`]: the engine thread's COM client of mmdevapi;
+//! - [`com`]: the engine thread's COM client of mmdevapi, and the caller's
+//!   apartment for CreateMasteringVoice (D557);
 //! - [`base`]: the heap, vtables, operation 115 and the log.
 //!
 //! The logic that can be tested on the host is in `crates/xaudio2`.

@@ -597,11 +597,13 @@ pub mod xaudio2 {
     /// gets the voice id and the quantum in frames (two u32).
     pub const MASTER_CREATE: u64 = 6;
     /// `[engine, format*, format bytes, flags, max ratio (f32 bits),
-    /// callback object, sends]`: high half the voice id. `sends`:
-    /// [`SENDS_DEFAULT`] or [`SENDS_NONE`].
+    /// callback object, sends*, send count]`: high half the voice id. The
+    /// sends are `send count` pairs of u64 `[voice id, send flags]`; a count
+    /// of [`SENDS_DEFAULT`] is a NULL list (the mastering voice).
     pub const SOURCE_CREATE: u64 = 7;
     /// `[voice]`: from inside a callback on the engine's thread, deferred
-    /// to the end of the pass (D550 item 7).
+    /// to the end of the pass (D550 item 7). `XAUDIO2_E_INVALID_CALL` when
+    /// the voice stays (another voice sends to it, D558 item 3).
     pub const VOICE_DESTROY: u64 = 8;
     /// `[voice, out*]`: the 16-byte XAUDIO2_VOICE_DETAILS.
     pub const VOICE_DETAILS: u64 = 9;
@@ -631,11 +633,43 @@ pub mod xaudio2 {
     pub const COMMIT: u64 = 20;
     /// `[engine, on]`: whether the facade has engine callbacks to call.
     pub const ENGINE_EVENTS: u64 = 21;
+    /// `[engine, channels, rate, flags, stage, sends*, send count]`: high
+    /// half the voice id (D558 item 1); the sends as SOURCE_CREATE's.
+    pub const SUBMIX_CREATE: u64 = 22;
+    /// `[voice, sends*, send count]`: SetOutputVoices (D558 item 2).
+    pub const OUTPUT_VOICES: u64 = 23;
+    /// `[voice, count, levels*, operation set]`: SetChannelVolumes.
+    pub const CHANNEL_VOLUMES: u64 = 24;
+    /// `[voice, count, out*]`: GetChannelVolumes (nothing written for a
+    /// wrong count).
+    pub const CHANNEL_VOLUMES_GET: u64 = 25;
+    /// `[voice, destination voice id (0: NULL), source channels,
+    /// destination channels, levels*, operation set]`: SetOutputMatrix.
+    pub const OUTPUT_MATRIX: u64 = 26;
+    /// `[voice, destination voice id (0: NULL), source channels,
+    /// destination channels, out*]`: GetOutputMatrix.
+    pub const OUTPUT_MATRIX_GET: u64 = 27;
+    /// `[voice, parameters*, operation set]`: SetFilterParameters (the
+    /// 12-byte XAUDIO2_FILTER_PARAMETERS).
+    pub const FILTER: u64 = 28;
+    /// `[voice, out*]`: GetFilterParameters.
+    pub const FILTER_GET: u64 = 29;
+    /// `[voice, destination voice id (0: NULL), parameters*, operation
+    /// set]`: SetOutputFilterParameters.
+    pub const OUTPUT_FILTER: u64 = 30;
+    /// `[voice, destination voice id (0: NULL), out*]`:
+    /// GetOutputFilterParameters.
+    pub const OUTPUT_FILTER_GET: u64 = 31;
+    /// `[voice, rate]`: SetSourceSampleRate.
+    pub const SOURCE_RATE: u64 = 32;
+    /// `[engine, out*]`: the 64-byte XAUDIO2_PERFORMANCE_DATA as the
+    /// runtime knows it (D558 item 8; the facade writes the latency and
+    /// the glitches).
+    pub const PERF: u64 = 33;
 
-    /// SOURCE_CREATE's sends: FAudio's default (the mastering voice).
-    pub const SENDS_DEFAULT: u64 = 0;
-    /// SOURCE_CREATE's sends: none.
-    pub const SENDS_NONE: u64 = 1;
+    /// The send count that stands for a NULL send list (the mastering
+    /// voice).
+    pub const SENDS_DEFAULT: u64 = u64::MAX;
 
     /// The thunk's first argument for an engine callback: this plus the
     /// IXAudio2EngineCallback slot. A voice callback's is its

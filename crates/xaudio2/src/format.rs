@@ -1,7 +1,8 @@
 //! The source formats CreateSourceVoice accepts (D549 item 4 as amended by
-//! D554 item 7): integer PCM of 8, 16, 24 and 32 bits and 32-bit float,
-//! plain or `WAVE_FORMAT_EXTENSIBLE`, 1 to 64 channels, 1000 to 200000 Hz,
-//! with a block alignment and byte rate that agree. Every other format is
+//! D554 item 7 and D556): integer PCM of 8, 16, 24 and 32 bits and 32-bit
+//! float, plain or `WAVE_FORMAT_EXTENSIBLE`, 1 to 64 channels, 1000 to
+//! 200000 Hz, with a block alignment and byte rate that agree; and
+//! MS-ADPCM by Microsoft's documented rule (D556). Every other format is
 //! `XAUDIO2_E_INVALID_CALL`; xWMA, which Windows accepts, also writes
 //! `restriction xaudio2-xwma` (a recorded difference).
 
@@ -20,6 +21,17 @@ pub const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 pub const WAVEFORMATEX_SIZE: usize = 18;
 pub const EXTENSIBLE_SIZE: usize = 40;
 pub const EXTENSIBLE_CB: u16 = 22;
+/// `ADPCMWAVEFORMAT` with its seven coefficient pairs, and its `cbSize`.
+pub const ADPCM_SIZE: usize = 50;
+pub const ADPCM_CB: u16 = 32;
+/// MS-ADPCM's block sizes in samples (D556: "between 32 and 512").
+pub const ADPCM_MIN_SAMPLES_PER_BLOCK: u32 = 32;
+pub const ADPCM_MAX_SAMPLES_PER_BLOCK: u32 = 512;
+/// MS-ADPCM's seven coefficient pairs, in order (D556).
+pub const ADPCM_COEFFICIENTS: [(i16, i16); 7] =
+    [(256, 0), (512, -256), (0, 0), (192, 64), (240, 0), (460, -208), (392, -232)];
+/// The largest format this module reads.
+pub const MAX_SIZE: usize = ADPCM_SIZE;
 
 /// The restriction xWMA writes (D549 item 4, D554 item 7).
 pub const RESTRICTION_XWMA: &str = "xaudio2-xwma";
@@ -29,19 +41,23 @@ pub const RESTRICTION_XWMA: &str = "xaudio2-xwma";
 pub enum Encoding {
     Pcm,
     Float,
+    Adpcm,
 }
 
 /// An accepted source format, and the bytes FAudio is given: 18 for a
 /// plain format (its `cbSize` made 0, which FAudio ignores for these tags
-/// anyway), 40 for an extensible one.
+/// anyway), 40 for an extensible one, 50 for MS-ADPCM.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Source {
     pub encoding: Encoding,
     pub channels: u32,
     pub rate: u32,
     pub bits: u32,
+    /// Bytes per block: one frame for PCM and float, one ADPCM block.
     pub block_align: u32,
-    bytes: [u8; EXTENSIBLE_SIZE],
+    /// Frames per block: 1 for PCM and float.
+    pub samples_per_block: u32,
+    bytes: [u8; MAX_SIZE],
     len: usize,
 }
 
@@ -70,13 +86,56 @@ fn u32_at(b: &[u8], o: usize) -> u32 {
 }
 
 /// The bytes to copy for the format whose fixed part is `head`: 40 for an
-/// extensible tag with `cbSize` at least 22, else 18.
+/// extensible tag with `cbSize` at least 22, 50 for MS-ADPCM with `cbSize`
+/// 32, else 18.
 pub fn size_to_read(head: &[u8; WAVEFORMATEX_SIZE]) -> usize {
-    if u16_at(head, 0) == WAVE_FORMAT_EXTENSIBLE && u16_at(head, 16) >= EXTENSIBLE_CB {
-        EXTENSIBLE_SIZE
-    } else {
-        WAVEFORMATEX_SIZE
+    match (u16_at(head, 0), u16_at(head, 16)) {
+        (WAVE_FORMAT_EXTENSIBLE, cb) if cb >= EXTENSIBLE_CB => EXTENSIBLE_SIZE,
+        (WAVE_FORMAT_ADPCM, ADPCM_CB) => ADPCM_SIZE,
+        _ => WAVEFORMATEX_SIZE,
     }
+}
+
+/// MS-ADPCM by Microsoft's rule (D556): mono or stereo, 4 bits, `cbSize`
+/// 32, 32 to 512 samples per block, `nBlockAlign * 2 == (samples + 12) *
+/// channels`, the seven standard coefficients. `nAvgBytesPerSec` is not
+/// checked.
+fn adpcm(b: &[u8]) -> Result<Source, Refused> {
+    if b.len() < ADPCM_SIZE || u16_at(b, 16) != ADPCM_CB {
+        return Err(REFUSED);
+    }
+    let channels = u32::from(u16_at(b, 2));
+    let rate = u32_at(b, 4);
+    let align = u32::from(u16_at(b, 12));
+    let bits = u16_at(b, 14);
+    let spb = u32::from(u16_at(b, 18));
+    if !(1..=2).contains(&channels)
+        || !(XAUDIO2_MIN_SAMPLE_RATE..=XAUDIO2_MAX_SAMPLE_RATE).contains(&rate)
+        || bits != 4
+        || !(ADPCM_MIN_SAMPLES_PER_BLOCK..=ADPCM_MAX_SAMPLES_PER_BLOCK).contains(&spb)
+        || align * 2 != (spb + 12) * channels
+        || u16_at(b, 20) != 7
+    {
+        return Err(REFUSED);
+    }
+    for (i, &(c1, c2)) in ADPCM_COEFFICIENTS.iter().enumerate() {
+        let o = 22 + 4 * i;
+        if u16_at(b, o) as i16 != c1 || u16_at(b, o + 2) as i16 != c2 {
+            return Err(REFUSED);
+        }
+    }
+    let mut bytes = [0u8; MAX_SIZE];
+    bytes[..ADPCM_SIZE].copy_from_slice(&b[..ADPCM_SIZE]);
+    Ok(Source {
+        encoding: Encoding::Adpcm,
+        channels,
+        rate,
+        bits: 4,
+        block_align: align,
+        samples_per_block: spb,
+        bytes,
+        len: ADPCM_SIZE,
+    })
 }
 
 fn pcm_bits(bits: u16) -> bool {
@@ -99,6 +158,7 @@ pub fn source(b: &[u8]) -> Result<Source, Refused> {
         WAVE_FORMAT_PCM if pcm_bits(bits) => Encoding::Pcm,
         WAVE_FORMAT_IEEE_FLOAT if bits == 32 => Encoding::Float,
         WAVE_FORMAT_WMAUDIO2 | WAVE_FORMAT_WMAUDIO3 => return Err(XWMA),
+        WAVE_FORMAT_ADPCM => return adpcm(b),
         WAVE_FORMAT_EXTENSIBLE => {
             if cb < EXTENSIBLE_CB || b.len() < EXTENSIBLE_SIZE {
                 return Err(REFUSED);
@@ -134,14 +194,14 @@ pub fn source(b: &[u8]) -> Result<Source, Refused> {
     if align != block || u64::from(avg) != u64::from(rate) * u64::from(block) {
         return Err(REFUSED);
     }
-    let mut bytes = [0u8; EXTENSIBLE_SIZE];
+    let mut bytes = [0u8; MAX_SIZE];
     let len = if tag == WAVE_FORMAT_EXTENSIBLE {
-        bytes.copy_from_slice(&b[..EXTENSIBLE_SIZE]);
+        bytes[..EXTENSIBLE_SIZE].copy_from_slice(&b[..EXTENSIBLE_SIZE]);
         bytes[16..18].copy_from_slice(&EXTENSIBLE_CB.to_le_bytes());
         EXTENSIBLE_SIZE
     } else {
         bytes[..16].copy_from_slice(&b[..16]);
         WAVEFORMATEX_SIZE
     };
-    Ok(Source { encoding, channels, rate, bits: u32::from(bits), block_align: block, bytes, len })
+    Ok(Source { encoding, channels, rate, bits: u32::from(bits), block_align: block, samples_per_block: 1, bytes, len })
 }

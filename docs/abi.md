@@ -3963,7 +3963,7 @@ lines, once each: `restriction winmm-acm absent: PlaySound ...`,
 winmm-playsound-system absent` (`SND_SYSTEM` plays in the process's own
 session), `winmm: PlaySound could not start its thread`.
 
-## M9 XAudio2 (D549 to D554)
+## M9 XAudio2 (D549 to D558)
 
 M9 Task 34 appends window-bridge operation **115 `XAUDIO2`**
 (`nt_types::window::XAUDIO2`, `LAST` is now 115), `[selector, ...]`, the
@@ -3987,22 +3987,30 @@ a callback during `PASS` ends the gate call with that exit (D550 item 6).
 |---|---|---|
 | 0 `ENGINE_CREATE` | flags, processor, engine object | `FAudioCreate` after D554 item 2's flag check; high half the engine id |
 | 1 `ENGINE_RELEASE` | engine | its voices (sources, then the mastering voice), then `FAudio_Release`; refused during its pass |
-| 2 `ENGINE_START`, 3 `ENGINE_STOP` | engine | `FAudio_StartEngine`, `FAudio_StopEngine` |
+| 2 `ENGINE_START`, 3 `ENGINE_STOP` | engine | `FAudio_StartEngine`; STOP leaves FAudio running (its StopEngine would apply pending operation sets, D558 item 7): the DLL's thread runs no pass while stopped |
 | 4 `THREAD_REGISTER` | engine, thunk, module | on the engine's thread: its D232 callback context for the DLL's thunk |
 | 5 `PASS` | engine, out\*, quanta (at most 64) | on that thread: `quanta` passes of FAudio's engine into `out` (32-bit float, the mastering voice's channels) |
 | 6 `MASTER_CREATE` | engine, channels, rate, details flags, out\* | the mastering voice; `out` gets its id and the quantum in frames (two u32); refused from a callback or with one already |
-| 7 `SOURCE_CREATE` | engine, format\*, bytes (at most 40), flags, max ratio, callback object, sends (0 default, 1 none) | D554 item 7's checks, then `FAudio_CreateSourceVoice`; high half the voice id; refused from a callback |
-| 8 `VOICE_DESTROY` | voice | a source voice from a callback on its engine's thread is destroyed after the pass, with no callback before (D550 item 7); a mastering voice with voices still sending to it stays (`XAUDIO2_E_INVALID_CALL`) |
+| 7 `SOURCE_CREATE` | engine, format\*, bytes (at most 50), flags, max ratio, callback object, sends\*, send count | D554 item 7's and D556's checks, the send list's (D558 item 2), then `FAudio_CreateSourceVoice`; high half the voice id; refused from a callback. Sends are `count` pairs of u64 `[voice id, send flags]`; the count `SENDS_DEFAULT` (`u64::MAX`) is a NULL list (the mastering voice) |
+| 8 `VOICE_DESTROY` | voice | a source or submix voice from a callback on its engine's thread is destroyed after the pass, with no callback before (D550 item 7); a voice another voice sends to, and a mastering voice with other voices, stay (`XAUDIO2_E_INVALID_CALL`, D558 item 3) |
 | 9 `VOICE_DETAILS` | voice, out\* | the 16-byte `XAUDIO2_VOICE_DETAILS` |
 | 10 `SOURCE_START`, 11 `SOURCE_STOP` | voice, flags, operation set | with D554 item 8's flag checks |
 | 12 `SUBMIT` | voice, buffer\*, wma\* | the 44-byte `XAUDIO2_BUFFER`, D554 item 8's checks, the data range probed readable page by page (`E_INVALIDARG` and `restriction xaudio2-unreadable-buffer` when not, D551), then read in place |
 | 13 `FLUSH`, 19 `DISCONTINUITY` | voice | |
 | 14 `STATE` | voice, out\*, flags | the 20-byte `XAUDIO2_VOICE_STATE`; with `XAUDIO2_VOICE_NOSAMPLESPLAYED` its first 12 bytes |
-| 15 `VOLUME` | voice, volume, operation set | within ±2^24 |
-| 16 `FREQ_RATIO`, 17 `FREQ_RATIO_GET` | voice, ratio, operation set / voice | |
+| 15 `VOLUME` | voice, volume, operation set | any voice; within ±2^24 |
+| 16 `FREQ_RATIO`, 17 `FREQ_RATIO_GET` | voice, ratio, operation set / voice | clamped to [1/1024, MaxFrequencyRatio]; GET gives the ratio in effect after the last pass (D558 item 5) |
 | 18 `EXIT_LOOP` | voice, operation set | |
 | 20 `COMMIT` | engine, operation set | `XAUDIO2_INVALID_OPSET` refused |
 | 21 `ENGINE_EVENTS` | engine, on | whether the DLL has engine callbacks to call |
+| 22 `SUBMIX_CREATE` | engine, channels, rate, flags, stage, sends\*, send count | D558 item 1's checks and the send list's; high half the voice id; refused from a callback or without a mastering voice |
+| 23 `OUTPUT_VOICES` | voice, sends\*, send count | SetOutputVoices (D558 item 2); the voice's matrices and output filters go back to the defaults |
+| 24 `CHANNEL_VOLUMES`, 25 `CHANNEL_VOLUMES_GET` | voice, count, levels\* or out\*, operation set | the voice's channel count of f32 levels within ±2^24; GET gives the levels most recently set |
+| 26 `OUTPUT_MATRIX`, 27 `OUTPUT_MATRIX_GET` | voice, destination id (0: the only send), source channels, destination channels, levels\* or out\*, operation set | the counts must be the voices'; GET gives the levels most recently set, else the matrix in effect |
+| 28 `FILTER`, 29 `FILTER_GET` | voice, parameters\* or out\*, operation set | the 12-byte `XAUDIO2_FILTER_PARAMETERS`; `XAUDIO2_VOICE_USEFILTER` voices only; one-pole types given to FAudio as its two-pole ones (D558 item 6); GET gives the parameters in effect |
+| 30 `OUTPUT_FILTER`, 31 `OUTPUT_FILTER_GET` | voice, destination id, parameters\* or out\*, operation set | as 28 and 29 on a send with `XAUDIO2_SEND_USEFILTER` |
+| 32 `SOURCE_RATE` | voice, rate | SetSourceSampleRate (D558 item 5): 1000 to 200000, no buffer queued |
+| 33 `PERF` | engine, out\* | the 64-byte `XAUDIO2_PERFORMANCE_DATA` as the runtime knows it (D558 item 8); the DLL writes the latency and the glitches |
 
 **Callbacks** (D550 item 6). Inside `PASS`, each FAudio callback becomes a
 nested guest call on the engine's thread: `thunk(kind, object, a, b)`. A
@@ -4017,13 +4025,19 @@ made at XAudio2Create: its own MTA, a WASAPI event-driven shared client of
 our mmdevapi.dll for the mastering voice (following for NULL, fixed for
 `XAUDIO2_NO_VIRTUAL_AUDIO_CLIENT` and endpoint IDs), 32-bit float at the
 voice's channels and rate, a buffer of four quanta, one `PASS` per quantum
-per buffer event; StopEngine stops the client (D554 item 6). Exports at
+per buffer event; StopEngine stops the client (D554 item 6).
+CreateMasteringVoice answers `CO_E_NOTINITIALIZED` when combase's
+CoGetApartmentType shows its caller has not initialized COM (only the
+implicit MTA counts as not, D557). Exports at
 Windows' ordinals: XAudio2Create 1, CreateAudioReverb 2,
 CreateAudioVolumeMeter 3, CreateFX 4, X3DAudioCalculate 5,
 X3DAudioInitialize 6, CreateAudioReverbV2_8 7,
-XAudio2CreateWithVersionInfo 9. The later slices' exports and slots answer
+XAudio2CreateWithVersionInfo 9. IXAudio2SubmixVoice's vtable is
+IXAudio2Voice's 19 slots. The later slices' exports and slots answer
 `E_NOTIMPL` (void ones write nothing) with one line each, `restriction
 xaudio2-<row> absent: <what> (a later slice of M9 Task 34)`. Other lines:
 `xaudio2: the engine thread could not start`, `xaudio2: COM or mmdevapi is
 not available to the engine thread`, `xaudio2: the engine thread's callback
-context was refused`, `xaudio2: the engine thread did not end within 10 s`.
+context was refused`, `xaudio2: the engine thread did not end within 10 s`,
+`xaudio2: combase's CoGetApartmentType is missing; the caller's COM state
+is not checked`.

@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use sys::faudio::{
-    BufferRegion, Engine, EngineEvent, MasteringVoice, SourceFormat, SourceVoice, VoiceEvent, ffi, platform,
+    BufferRegion, Engine, EngineEvent, MasteringVoice, SendTo, Sends, SourceFormat, SourceVoice, Target, Voice,
+    VoiceEvent, ffi, platform,
 };
 
 const RATE: u32 = 48_000;
@@ -381,4 +382,52 @@ fn guest_buffers_need_the_guest_range_and_sends_can_be_none() {
     assert!(out.iter().all(|&v| v == 0.0), "a voice with no sends is not mixed");
     assert!(quiet.state(0).samples_played > 0, "but it is processed");
     drop(quiet);
+}
+
+/// A mono source through a stereo submix (D558): the source's matrix puts
+/// it on the right only, the submix's volume halves it; operation sets wait
+/// for their commit; the submix outlives the caller's handle while the
+/// source sends to it; FAudio is never given a filter type above 3.
+#[test]
+fn a_submix_route_with_a_matrix_volume_and_operation_sets() {
+    let mut r = rig(0);
+    let sub = Arc::new(r.engine.create_submix_voice(2, RATE, 0, 0, Sends::Default).expect("CreateSubmixVoice"));
+    let to_sub = Target::Submix(sub.clone());
+    let source = r
+        .engine
+        .create_source_voice_with(
+            &SourceFormat::pcm(1, RATE, 16),
+            ffi::FAUDIO_VOICE_USEFILTER,
+            ffi::FAUDIO_DEFAULT_FREQ_RATIO,
+            None,
+            Sends::List(vec![SendTo { target: to_sub.clone(), flags: 0 }]),
+        )
+        .expect("a source sending to the submix");
+    assert_eq!(source.output_matrix(&to_sub).unwrap(), vec![1.0, 1.0], "FAudio's default mono to stereo");
+    source.set_output_matrix(&to_sub, &[0.0, 1.0], 0).unwrap();
+    assert_eq!(source.output_matrix(&to_sub).unwrap(), vec![0.0, 1.0]);
+    assert!(source.set_output_matrix(&to_sub, &[1.0], 0).is_err(), "wrong size");
+    let master = Target::Master(r.master.control());
+    assert!(source.set_output_matrix(&master, &[1.0, 1.0], 0).is_err(), "not a send");
+    sub.set_volume(0.5, 7).unwrap();
+    assert_eq!(sub.volume(), 1.0, "deferred until its commit");
+    r.engine.commit(7).unwrap();
+    let bad = ffi::FAudioFilterParameters { Type: 4, Frequency: 0.5, OneOverQ: 1.0 };
+    assert!(source.set_filter(bad, 0).is_err(), "a one-pole type never reaches FAudio");
+    drop(to_sub);
+    let weak = Arc::downgrade(&sub);
+    drop(sub);
+    assert!(weak.upgrade().is_some(), "the source keeps its target");
+    source.submit(tone_pcm(4800), 0, BufferRegion::default()).unwrap();
+    source.start(0, 0).unwrap();
+    // The rig's own source is not started: only the routed tone plays.
+    let (out, _) = run(&mut r, 6);
+    let (left, right) = (channel(&out, 0), channel(&out, 1));
+    let tail = &right[QUANTUM..];
+    assert!(left.iter().all(|&v| v == 0.0), "the matrix keeps the left channel silent");
+    let a = goertzel(tail, TONE);
+    assert!((a - 0.25).abs() < 0.01, "half of the half-scale tone on the right: {a}");
+    source.set_output_voices(Sends::None).unwrap();
+    assert!(weak.upgrade().is_none(), "the submix goes with its last sender");
+    drop(source);
 }

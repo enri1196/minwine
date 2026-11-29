@@ -21,6 +21,7 @@ static CO_INIT: AtomicU64 = AtomicU64::new(0);
 static CO_UNINIT: AtomicU64 = AtomicU64::new(0);
 static CO_CREATE: AtomicU64 = AtomicU64::new(0);
 static CO_TASK_MEM_FREE: AtomicU64 = AtomicU64::new(0);
+static CO_GET_APARTMENT_TYPE: AtomicU64 = AtomicU64::new(0);
 static ACTIVATE_ASYNC: AtomicU64 = AtomicU64::new(0);
 /// The completion handler's vtable (built once).
 static HANDLER_VT: AtomicU64 = AtomicU64::new(0);
@@ -73,6 +74,30 @@ pub fn init() -> Result<u64, u32> {
         return Err(if h == hr::S_OK { hr::E_FAIL } else { h });
     }
     Ok(e)
+}
+
+/// `APTTYPE_MTA` and `APTTYPEQUALIFIER_IMPLICIT_MTA`.
+const APTTYPE_MTA: u32 = 1;
+const APTTYPEQUALIFIER_IMPLICIT_MTA: u32 = 1;
+
+/// Has the calling thread initialized COM (D557)? combase's
+/// CoGetApartmentType on this thread: an STA or an MTA it joined. Only
+/// the implicit MTA is "no": minwine's own threads (the engine threads,
+/// mmdevapi's worker) make the implicit MTA exist in every process that
+/// uses audio, so it does not show that the program made an MTA.
+pub fn caller_in_apartment() -> bool {
+    let mut f = CO_GET_APARTMENT_TYPE.load(Ordering::Acquire);
+    if f == 0 {
+        f = proc("combase.dll", c"CoGetApartmentType");
+        if f == 0 {
+            base::log(&[b"xaudio2: combase's CoGetApartmentType is missing; the caller's COM state is not checked"]);
+            return true;
+        }
+        CO_GET_APARTMENT_TYPE.store(f, Ordering::Release);
+    }
+    let (mut kind, mut qualifier) = (0u32, 0u32);
+    let h = call2(f, ptr::addr_of(&mut kind), ptr::addr_of(&mut qualifier)) as u32;
+    h == hr::S_OK && !(kind == APTTYPE_MTA && qualifier == APTTYPEQUALIFIER_IMPLICIT_MTA)
 }
 
 /// Release the enumerator and leave the MTA.

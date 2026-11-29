@@ -3,7 +3,8 @@
 //! generates, and the analysis of a recorded capture. Everything here is
 //! pure: 32-bit float stereo at [`RATE`], interleaved left, right.
 //!
-//! Per channel, the analysis checks the tone's start window, duration
+//! Per channel (per tone, when a channel has several apart in time, D559),
+//! the analysis checks the tone's start window, duration
 //! (within [`DURATION_TOLERANCE`]), frequency (Goertzel, within 0.5 %),
 //! peak (within 0.25 dB), that it is not the other channel's tone, the
 //! silence around it and that it has no gaps. It returns relations only
@@ -109,7 +110,8 @@ pub struct DefaultSink {
 pub struct AudioCase {
     /// How long the recorder runs from the case clock, before the margin.
     pub record_ms: Option<u32>,
-    /// The tones expected in the sink's monitor, at most one per channel.
+    /// The tones expected in the sink's monitor; several on one channel when
+    /// their windows are apart.
     pub expect: Vec<Tone>,
     /// The tones played into the microphone feed, at most one per channel.
     pub inject: Vec<Tone>,
@@ -239,10 +241,11 @@ fn ms(frames: usize) -> f64 {
     frames as f64 * 1000.0 / f64::from(RATE)
 }
 
-/// Check one channel against its expected tone; `other` is the other
-/// channel's expected tone, if any. Returns the relation lines and whether
-/// all held.
-fn check_tone(x: &[f32], t: &Tone, other: Option<&Tone>) -> (Vec<String>, bool) {
+/// Check one channel's region `x` (starting `base` frames into the
+/// channel) against its expected tone; `other` is the other channel's
+/// expected tone at the same time, if any. Returns the relation lines and
+/// whether all held.
+fn check_tone(x: &[f32], base: usize, t: &Tone, other: Option<&Tone>) -> (Vec<String>, bool) {
     let label = t.label();
     let fail = |what: String| (vec![format!("{label}: {what}")], false);
     if let Some(o) = other {
@@ -253,7 +256,7 @@ fn check_tone(x: &[f32], t: &Tone, other: Option<&Tone>) -> (Vec<String>, bool) 
     }
     let Some((start, end)) = segment(x, t.hz, t.peak) else { return fail("no tone found".into()) };
     let mut bad = Vec::new();
-    let onset = ms(start);
+    let onset = ms(base + start);
     if onset < f64::from(t.start_min_ms) || onset > f64::from(t.start_max_ms) {
         bad.push(format!("starts at {onset:.1} ms, outside {}..{} ms", t.start_min_ms, t.start_max_ms));
     }
@@ -323,8 +326,16 @@ pub struct Analysis {
     pub onsets: Vec<(Channel, usize)>,
 }
 
+/// Do the windows of `a` and `b` (start window and duration) overlap?
+pub fn overlap(a: &Tone, b: &Tone) -> bool {
+    a.start_min_ms < b.start_max_ms + b.duration_ms && b.start_min_ms < a.start_max_ms + a.duration_ms
+}
+
 /// Analyse an interleaved capture against the expected tones. A channel
-/// without a tone must be silent when any tone is expected.
+/// without a tone must be silent when any tone is expected. A channel with
+/// several tones (their windows apart, as the case parser requires) is
+/// cut between each tone's latest end and the next one's earliest start,
+/// and each part is checked as a channel of its own.
 pub fn analyse(samples: &[f32], expect: &[Tone]) -> Analysis {
     let mut a = Analysis { lines: Vec::new(), ok: true, onsets: Vec::new() };
     if expect.is_empty() {
@@ -332,24 +343,27 @@ pub fn analyse(samples: &[f32], expect: &[Tone]) -> Analysis {
     }
     for c in [Channel::Left, Channel::Right] {
         let x = channel(samples, c);
-        match expect.iter().find(|t| t.channel == c) {
-            Some(t) => {
-                let other = expect.iter().find(|o| o.channel != c);
-                let (lines, ok) = check_tone(&x, t, other);
-                a.lines.extend(lines);
-                a.ok &= ok;
-                if let Some((start, _)) = segment(&x, t.hz, t.peak) {
-                    a.onsets.push((c, start));
-                }
+        let mut own: Vec<&Tone> = expect.iter().filter(|t| t.channel == c).collect();
+        own.sort_by_key(|t| t.start_min_ms);
+        let cut = |p: &Tone, n: &Tone| ms_frames((p.start_max_ms + p.duration_ms + n.start_min_ms) / 2).min(x.len());
+        for (i, t) in own.iter().enumerate() {
+            let lo = if i == 0 { 0 } else { cut(own[i - 1], t) };
+            let hi = own.get(i + 1).map_or(x.len(), |n| cut(t, n)).max(lo);
+            let other = expect.iter().find(|o| o.channel != c && overlap(o, t));
+            let (lines, ok) = check_tone(&x[lo..hi], lo, t, other);
+            a.lines.extend(lines);
+            a.ok &= ok;
+            if let Some((start, _)) = segment(&x[lo..hi], t.hz, t.peak) {
+                a.onsets.push((c, lo + start));
             }
-            None => {
-                let loud = x.iter().filter(|v| v.abs() >= SILENCE).count();
-                if loud == 0 {
-                    a.lines.push(format!("{}: silent: ok", c.name()));
-                } else {
-                    a.lines.push(format!("{}: {loud} samples reach -60 dBFS on a channel declared silent", c.name()));
-                    a.ok = false;
-                }
+        }
+        if own.is_empty() {
+            let loud = x.iter().filter(|v| v.abs() >= SILENCE).count();
+            if loud == 0 {
+                a.lines.push(format!("{}: silent: ok", c.name()));
+            } else {
+                a.lines.push(format!("{}: {loud} samples reach -60 dBFS on a channel declared silent", c.name()));
+                a.ok = false;
             }
         }
     }
@@ -886,6 +900,31 @@ mod tests {
         assert!(!a.ok && a.lines[1].starts_with("right: "), "{:?}", a.lines);
         let a = analyse(&capture(300, &[tone(Channel::Left, 1000, 0.5, 500, 0)], 400), &only_left);
         assert_eq!(a.lines, ["left 1000 Hz: ok", "right: silent: ok"]);
+    }
+
+    #[test]
+    fn tones_in_turn_on_one_channel() {
+        // Two tones on the left at different times, one on the right.
+        let played = [
+            tone(Channel::Left, 440, 0.5, 400, 100),
+            tone(Channel::Right, 660, 0.5, 400, 100),
+            tone(Channel::Left, 550, 0.5, 300, 1200),
+        ];
+        let s = capture(0, &played, 300);
+        let want = [
+            expect(Channel::Left, 440, 0.5, 400, 0, 300),
+            expect(Channel::Right, 660, 0.5, 400, 0, 300),
+            expect(Channel::Left, 550, 0.5, 300, 1000, 1400),
+        ];
+        let a = analyse(&s, &want);
+        assert!(a.ok, "{:?}", a.lines);
+        assert_eq!(a.lines.len(), 3);
+        let late = [
+            expect(Channel::Left, 440, 0.5, 400, 0, 300),
+            expect(Channel::Right, 660, 0.5, 400, 0, 300),
+            expect(Channel::Left, 550, 0.5, 300, 1250, 1400),
+        ];
+        assert!(failing(&analyse(&s, &late), "left 550 Hz", "starts at"));
     }
 
     #[test]

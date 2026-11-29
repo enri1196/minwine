@@ -26,9 +26,12 @@
 // - Timing prints rounded to 0.1 ms and is evidence only.
 //
 // Families, each in its own thread (m9probe.h's runner, at most 60 s,
-// exceptions caught): exports, create, mastering, session, formats,
-// buffers, callbacks, opsets, params, lifetime, effects, perf, x3daudio,
-// custom-xapo, lifetime-callback. The families that need a mastering
+// exceptions caught): exports, com (D557: before any family initializes
+// COM), create, mastering, session, formats, buffers, callbacks, opsets,
+// params, lifetime, effects, perf, adpcm2 (D556), matrix, filter, graph,
+// perf2 (D558), x3daudio, custom-xapo, lifetime-callback. The slice-4
+// families (com, adpcm2 to perf2) were added after run r1; the others'
+// keys are unchanged, so r1 and later runs compare. The families that need a mastering
 // voice print "skipped no-master <hr>" without one, which is what a runner
 // without an audio device shows. custom-xapo and lifetime-callback are
 // last: a program's XAPO and calls made from inside callbacks are the
@@ -2560,6 +2563,575 @@ static void family_custom_xapo(void) {
     CoUninitialize();
 }
 
+
+// ------------------------------------------------------------ slice 4 (D556, D557, D558)
+
+/// "observe <n> v0 v1 ..." for `count` floats.
+static void floats(const char *n, const float *v, unsigned count) {
+    head(n, "");
+    for (unsigned i = 0; i < count; i++) {
+        if (i)
+            out(" ");
+        put_f(v[i]);
+    }
+    out("\n");
+}
+
+static void filt(const char *n, const XAUDIO2_FILTER_PARAMETERS *f) {
+    head(n, "");
+    if (*(const UINT32 *)&f->Type == 0xccccccccu) {
+        out("untouched\n");
+        return;
+    }
+    dec(f->Type);
+    out(" ");
+    put_f(f->Frequency);
+    out(" ");
+    put_f(f->OneOverQ);
+    out("\n");
+}
+
+static void perf_line(const char *n, IXAudio2 *x) {
+    XAUDIO2_PERFORMANCE_DATA p;
+    zero(&p, sizeof p);
+    M(x, GetPerformanceData, &p);
+    head(n, "");
+    out("active-src=");
+    dec(p.ActiveSourceVoiceCount);
+    out(" total-src=");
+    dec(p.TotalSourceVoiceCount);
+    out(" active-submix=");
+    dec(p.ActiveSubmixVoiceCount);
+    out(" resamplers=");
+    dec(p.ActiveResamplerCount);
+    out(" matrix-mix=");
+    dec(p.ActiveMatrixMixCount);
+    out("\n");
+}
+
+// --- com (D557): before any family initializes COM, so no MTA exists yet.
+
+static HANDLE com_go_, com_done_;
+static IXAudio2 *com_x_;
+static IXAudio2MasteringVoice *com_m_;
+static HRESULT com_hr_;
+
+/// An STA thread: the mastering voice of `com_x_`, then it waits (no COM
+/// call is made into it).
+static DWORD WINAPI com_sta(void *p) {
+    (void)p;
+    CoInitializeEx(0, COINIT_APARTMENTTHREADED);
+    com_m_ = 0;
+    com_hr_ = M(com_x_, CreateMasteringVoice, &com_m_, 0, 0, 0, 0, 0, AudioCategory_GameEffects);
+    SetEvent(com_go_);
+    WaitForSingleObject(com_done_, 20000);
+    if (com_m_)
+        M(com_m_, DestroyVoice);
+    CoUninitialize();
+    return 0;
+}
+
+/// An MTA thread that holds the MTA until told.
+static DWORD WINAPI com_mta_holder(void *p) {
+    (void)p;
+    com_hr_ = CoInitializeEx(0, COINIT_MULTITHREADED);
+    SetEvent(com_go_);
+    WaitForSingleObject(com_done_, 20000);
+    CoUninitialize();
+    return 0;
+}
+
+static void family_com(void) {
+    com_go_ = CreateEventW(0, FALSE, FALSE, 0);
+    com_done_ = CreateEventW(0, TRUE, FALSE, 0);
+    // This thread has no COM and nothing in the process holds the MTA.
+    IXAudio2 *x = 0;
+    hrl("com-create", create_ ? create_(&x, 0, PROC_DEFAULT) : E_FAIL);
+    if (!x) {
+        CloseHandle(com_go_);
+        CloseHandle(com_done_);
+        return;
+    }
+    IXAudio2MasteringVoice *m = PAT;
+    hro("com-master-flags-1", M(x, CreateMasteringVoice, &m, 0, 0, 1, 0, 0, AudioCategory_GameEffects), m);
+    hro("com-master-cat-bad", M(x, CreateMasteringVoice, &m, 0, 0, 0, 0, 0, (AUDIO_STREAM_CATEGORY)0xff), m);
+    hro("com-master", M(x, CreateMasteringVoice, &m, 0, 0, 0, 0, 0, AudioCategory_GameEffects), m);
+    if (live(m))
+        M(m, DestroyVoice);
+    // A mastering voice made on an STA thread; this thread still has no COM
+    // and no MTA exists.
+    com_x_ = x;
+    HANDLE t = CreateThread(0, 0, com_sta, 0, 0, 0);
+    WaitForSingleObject(com_go_, 10000);
+    hrl("com-master-sta", com_hr_);
+    if (com_m_) {
+        m = PAT;
+        hro("com-master-second-nocom", M(x, CreateMasteringVoice, &m, 0, 0, 0, 0, 0, AudioCategory_GameEffects), m);
+        WAVEFORMATEX f;
+        pcm(&f, WAVE_FORMAT_PCM, 1, 48000, 16);
+        IXAudio2SourceVoice *s = PAT;
+        hro("com-source-nocom", M(x, CreateSourceVoice, &s, &f, 0, 2.0f, 0, 0, 0), s);
+        IXAudio2SubmixVoice *sub = PAT;
+        hro("com-submix-nocom", M(x, CreateSubmixVoice, &sub, 2, 48000, 0, 0, 0, 0), sub);
+        if (live(s)) {
+            hrl("com-setvolume-nocom", M((IXAudio2Voice *)s, SetVolume, 0.5f, 0));
+            XAUDIO2_BUFFER b;
+            mkbuf(&b, silence_, 960, 1);
+            hrl("com-submit-nocom", M(s, SubmitSourceBuffer, &b, 0));
+            hrl("com-start-nocom", M(s, Start, 0, 0));
+            Sleep(50);
+            state("com-state-nocom", s, 0);
+            M(s, DestroyVoice);
+        }
+        if (live(sub))
+            M(sub, DestroyVoice);
+        hrl("com-startengine-nocom", M(x, StartEngine));
+    }
+    SetEvent(com_done_);
+    if (t) {
+        WaitForSingleObject(t, 10000);
+        CloseHandle(t);
+    }
+    M(x, Release);
+    // The implicit MTA: another thread holds the MTA, this one has no COM.
+    ResetEvent(com_done_);
+    t = CreateThread(0, 0, com_mta_holder, 0, 0, 0);
+    WaitForSingleObject(com_go_, 10000);
+    IXAudio2 *y = engine();
+    if (y) {
+        m = PAT;
+        hro("com-master-implicit-mta", M(y, CreateMasteringVoice, &m, 0, 0, 0, 0, 0, AudioCategory_GameEffects), m);
+        if (live(m))
+            M(m, DestroyVoice);
+        M(y, Release);
+    }
+    SetEvent(com_done_);
+    if (t) {
+        WaitForSingleObject(t, 10000);
+        CloseHandle(t);
+    }
+    CloseHandle(com_go_);
+    CloseHandle(com_done_);
+}
+
+// --- adpcm2 (D556)
+
+static void family_adpcm2(void) {
+    com_mta();
+    if (!setup("adpcm2")) {
+        CoUninitialize();
+        return;
+    }
+    IXAudio2 *x = x_;
+    static const unsigned spbs[] = {32, 64, 100, 128, 256, 500, 512};
+    Adpcm a;
+    for (unsigned c = 1; c <= 2; c++) {
+        for (unsigned i = 0; i < N(spbs); i++) {
+            unsigned spb = spbs[i];
+            adpcm(&a, c, 22050, (spb + 12) * c / 2, spb);
+            const char *n = J(c == 1 ? "adpcm2-mono" : "adpcm2-stereo", num(spb));
+            src_case(x, n, &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+        }
+    }
+    adpcm(&a, 1, 22050, 512, 1012);
+    src_case(x, "adpcm2-mono-1012", &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    adpcm(&a, 1, 22050, 263, 512);
+    src_case(x, "adpcm2-align-off", &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    adpcm(&a, 1, 22050, 262, 512);
+    a.num_coef = 6;
+    src_case(x, "adpcm2-coef-6", &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    adpcm(&a, 1, 22050, 262, 512);
+    a.num_coef = 8;
+    src_case(x, "adpcm2-coef-8", &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    adpcm(&a, 1, 22050, 262, 512);
+    a.coef[0] = 255;
+    src_case(x, "adpcm2-coef-changed", &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    adpcm(&a, 1, 22050, 262, 512);
+    a.wfx.cbSize = 30;
+    src_case(x, "adpcm2-cbsize-30", &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    a.wfx.cbSize = 34;
+    src_case(x, "adpcm2-cbsize-34", &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    adpcm(&a, 1, 22050, 262, 512);
+    a.wfx.wBitsPerSample = 0;
+    src_case(x, "adpcm2-bits-0", &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    a.wfx.wBitsPerSample = 16;
+    src_case(x, "adpcm2-bits-16", &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    adpcm(&a, 1, 22050, 262, 512);
+    a.wfx.nAvgBytesPerSec = 1;
+    src_case(x, "adpcm2-avg-wrong", &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    adpcm(&a, 3, 22050, 786, 512);
+    src_case(x, "adpcm2-3ch-512", &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    // Buffers on a mono 512-sample voice (blocks of 262 bytes).
+    VCB v;
+    vcb_init(&v, 0);
+    v.ended = CreateEventW(0, TRUE, FALSE, 0);
+    adpcm(&a, 1, 22050, 262, 512);
+    IXAudio2SourceVoice *s = 0;
+    hrl("adpcm2-voice", M(x, CreateSourceVoice, &s, &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, &v.iface, 0, 0));
+    if (s) {
+        static const struct {
+            const char *n;
+            UINT32 bytes, pb, pl, lb, ll, lc;
+        } bs[] = {
+            {"adpcm2-buf-2-blocks", 524, 0, 0, 0, 0, 0},
+            {"adpcm2-buf-partial", 300, 0, 0, 0, 0, 0},
+            {"adpcm2-buf-play-512", 524, 0, 512, 0, 0, 0},
+            {"adpcm2-buf-play-500", 524, 0, 500, 0, 0, 0},
+            {"adpcm2-buf-begin-10", 524, 10, 0, 0, 0, 0},
+            {"adpcm2-buf-loop-512", 524, 0, 0, 0, 512, 1},
+            {"adpcm2-buf-loop-100", 524, 0, 0, 0, 100, 1},
+            {"adpcm2-buf-loopbegin-10", 524, 0, 0, 10, 0, 1},
+        };
+        XAUDIO2_BUFFER b;
+        for (unsigned i = 0; i < N(bs); i++) {
+            mkbuf(&b, adpcm_, bs[i].bytes, 500 + i);
+            b.PlayBegin = bs[i].pb;
+            b.PlayLength = bs[i].pl;
+            b.LoopBegin = bs[i].lb;
+            b.LoopLength = bs[i].ll;
+            b.LoopCount = bs[i].lc;
+            hrl(bs[i].n, M(s, SubmitSourceBuffer, &b, 0));
+        }
+        M(s, FlushSourceBuffers);
+        Sleep(50);
+        // A silent buffer of eight blocks played to its end.
+        mkbuf(&b, adpcm_, 8 * 262, 600);
+        b.Flags = XAUDIO2_END_OF_STREAM;
+        hrl("adpcm2-play-submit", M(s, SubmitSourceBuffer, &b, 0));
+        LONG be = v.buf_end;
+        M(s, Start, 0, 0);
+        obs("adpcm2-play-stream-end", "", WaitForSingleObject(v.ended, 3000) == WAIT_OBJECT_0);
+        obs("adpcm2-play-buffer-ends", "", v.buf_end - be);
+        state("adpcm2-play-state", s, 0);
+        M(s, DestroyVoice);
+    }
+    CloseHandle(v.ended);
+    teardown();
+    CoUninitialize();
+}
+
+// --- matrix (D558 item 4)
+
+static void matrix_default(IXAudio2 *x, const char *n, unsigned src_ch, IXAudio2Voice *dest, unsigned dst_ch) {
+    WAVEFORMATEX f;
+    pcm(&f, WAVE_FORMAT_PCM, src_ch, 48000, 16);
+    XAUDIO2_SEND_DESCRIPTOR d = {0, dest};
+    XAUDIO2_VOICE_SENDS ss = {1, &d};
+    IXAudio2SourceVoice *s = 0;
+    HRESULT h = M(x, CreateSourceVoice, &s, &f, 0, 2.0f, 0, &ss, 0);
+    if (h != S_OK) {
+        hrl(n, h);
+        return;
+    }
+    float m[64];
+    fill(m, sizeof m, 0xcc);
+    M((IXAudio2Voice *)s, GetOutputMatrix, dest, src_ch, dst_ch, m);
+    floats(n, m, src_ch * dst_ch);
+    M(s, DestroyVoice);
+}
+
+static void family_matrix(void) {
+    com_mta();
+    if (!setup("matrix")) {
+        CoUninitialize();
+        return;
+    }
+    IXAudio2 *x = x_;
+    XAUDIO2_VOICE_DETAILS md;
+    M((IXAudio2Voice *)m_, GetVoiceDetails, &md);
+    obs("matrix-master-channels", "", md.InputChannels);
+    IXAudio2SubmixVoice *s6 = 0, *s1 = 0;
+    M(x, CreateSubmixVoice, &s6, 6, 48000, 0, 0, 0, 0);
+    M(x, CreateSubmixVoice, &s1, 1, 48000, 0, 0, 0, 0);
+    matrix_default(x, "matrix-default-1-2", 1, (IXAudio2Voice *)m_, md.InputChannels);
+    matrix_default(x, "matrix-default-2-2", 2, (IXAudio2Voice *)m_, md.InputChannels);
+    matrix_default(x, "matrix-default-6-2", 6, (IXAudio2Voice *)m_, md.InputChannels);
+    if (s6) {
+        matrix_default(x, "matrix-default-1-6", 1, (IXAudio2Voice *)s6, 6);
+        matrix_default(x, "matrix-default-2-6", 2, (IXAudio2Voice *)s6, 6);
+    }
+    if (s1)
+        matrix_default(x, "matrix-default-2-1", 2, (IXAudio2Voice *)s1, 1);
+    // Level limits.
+    IXAudio2SourceVoice *s = src16(x, 48000, 0, 0);
+    if (s) {
+        IXAudio2Voice *v = (IXAudio2Voice *)s;
+        float big[2] = {33554432.0f, 33554432.0f}, nan[2], ok[2] = {16777216.0f, -16777216.0f};
+        union {
+            unsigned u;
+            float f;
+        } q = {0x7fc00000u};
+        nan[0] = nan[1] = q.f;
+        hrl("matrix-chvol-max", M(v, SetChannelVolumes, 1, ok, 0));
+        hrl("matrix-chvol-above-max", M(v, SetChannelVolumes, 1, big, 0));
+        hrl("matrix-chvol-nan", M(v, SetChannelVolumes, 1, nan, 0));
+        hrl("matrix-level-max", M(v, SetOutputMatrix, 0, 1, md.InputChannels, ok, 0));
+        hrl("matrix-level-above-max", M(v, SetOutputMatrix, 0, 1, md.InputChannels, big, 0));
+        hrl("matrix-level-nan", M(v, SetOutputMatrix, 0, 1, md.InputChannels, nan, 0));
+        float g[2];
+        fill(g, sizeof g, 0xcc);
+        M(v, GetOutputMatrix, (IXAudio2Voice *)m_, 1, md.InputChannels, g);
+        floats("matrix-level-get", g, 2);
+        hrl("matrix-volume-nan", M(v, SetVolume, q.f, 0));
+        hrl("matrix-ratio-nan", M(s, SetFrequencyRatio, q.f, 0));
+        M(s, DestroyVoice);
+    }
+    float cv[8] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f}, g[8];
+    TRY_HR("matrix-master-chvol", M((IXAudio2Voice *)m_, SetChannelVolumes, md.InputChannels, cv, 0));
+    fill(g, sizeof g, 0xcc);
+    TRY_VOID("matrix-master-chvol-get", M((IXAudio2Voice *)m_, GetChannelVolumes, md.InputChannels, g));
+    floats("matrix-master-chvol-values", g, md.InputChannels < 8 ? md.InputChannels : 8);
+    TRY_HR("matrix-master-matrix", M((IXAudio2Voice *)m_, SetOutputMatrix, 0, md.InputChannels, md.InputChannels, cv, 0));
+    if (s6)
+        M(s6, DestroyVoice);
+    if (s1)
+        M(s1, DestroyVoice);
+    teardown();
+    CoUninitialize();
+}
+
+// --- filter (D558 item 6)
+
+static void filter_get(const char *n, IXAudio2Voice *v) {
+    XAUDIO2_FILTER_PARAMETERS g;
+    fill(&g, sizeof g, 0xcc);
+    M(v, GetFilterParameters, &g);
+    filt(n, &g);
+}
+
+static void family_filter(void) {
+    com_mta();
+    if (!setup("filter")) {
+        CoUninitialize();
+        return;
+    }
+    IXAudio2 *x = x_;
+    WAVEFORMATEX f;
+    pcm(&f, WAVE_FORMAT_PCM, 1, 48000, 16);
+    IXAudio2SourceVoice *s = 0;
+    M(x, CreateSourceVoice, &s, &f, XAUDIO2_VOICE_USEFILTER, 2.0f, 0, 0, 0);
+    if (s) {
+        IXAudio2Voice *v = (IXAudio2Voice *)s;
+        filter_get("filter-fresh", v);
+        static const struct {
+            const char *n;
+            int type;
+            float fr, q;
+        } fs[] = {{"lp", 0, 0.5f, 1.0f},   {"freq-max", 0, 1.0f, 1.0f}, {"q-max", 0, 0.5f, 1.5f},
+                  {"onepole-lp", 4, 0.3f, 0.7f}, {"onepole-hp", 5, 0.3f, 0.7f}, {"bp", 1, 0.25f, 0.5f},
+                  {"type-5", 5, 0.5f, 1.0f}};
+        for (unsigned i = 0; i < N(fs); i++) {
+            XAUDIO2_FILTER_PARAMETERS p = {(XAUDIO2_FILTER_TYPE)fs[i].type, fs[i].fr, fs[i].q};
+            hrl(J("filter-set", fs[i].n), M(v, SetFilterParameters, &p, 0));
+            filter_get(J("filter-get-now", fs[i].n), v);
+            Sleep(50);
+            filter_get(J("filter-get-50ms", fs[i].n), v);
+        }
+        // r1's params sequence, then one read after a pass.
+        static const struct {
+            int type;
+            float fr, q;
+        } r1[] = {{0, 0.5f, 1.0f}, {0, 1.0f, 1.0f}, {0, 1.5f, 1.0f}, {0, -0.1f, 1.0f}, {0, 0.5f, 0.0f},
+                  {0, 0.5f, 1.5f}, {0, 0.5f, 2.0f}, {6, 0.5f, 1.0f}, {5, 0.5f, 1.0f}};
+        for (unsigned i = 0; i < N(r1); i++) {
+            XAUDIO2_FILTER_PARAMETERS p = {(XAUDIO2_FILTER_TYPE)r1[i].type, r1[i].fr, r1[i].q};
+            M(v, SetFilterParameters, &p, 0);
+        }
+        filter_get("filter-r1-sequence-now", v);
+        Sleep(50);
+        filter_get("filter-r1-sequence-50ms", v);
+        XAUDIO2_FILTER_PARAMETERS d = {LowPassFilter, 0.25f, 1.0f};
+        hrl("filter-set-deferred", M(v, SetFilterParameters, &d, 12));
+        Sleep(50);
+        filter_get("filter-get-deferred-before-commit", v);
+        M(x, CommitChanges, 12);
+        Sleep(50);
+        filter_get("filter-get-deferred-after-commit", v);
+        M(s, DestroyVoice);
+    }
+    // Output filters: a send with and one without XAUDIO2_SEND_USEFILTER.
+    IXAudio2SubmixVoice *sub = 0;
+    M(x, CreateSubmixVoice, &sub, 2, 48000, 0, 0, 0, 0);
+    if (sub) {
+        XAUDIO2_SEND_DESCRIPTOR sd[2] = {{XAUDIO2_SEND_USEFILTER, (IXAudio2Voice *)m_}, {0, (IXAudio2Voice *)sub}};
+        XAUDIO2_VOICE_SENDS ss = {2, sd};
+        IXAudio2SourceVoice *o = 0;
+        hrl("filter-out-voice", M(x, CreateSourceVoice, &o, &f, 0, 2.0f, 0, &ss, 0));
+        if (o) {
+            IXAudio2Voice *v = (IXAudio2Voice *)o;
+            XAUDIO2_FILTER_PARAMETERS g, p = {HighPassFilter, 0.3f, 0.8f}, p4 = {(XAUDIO2_FILTER_TYPE)4, 0.3f, 1.0f};
+            fill(&g, sizeof g, 0xcc);
+            M(v, GetOutputFilterParameters, (IXAudio2Voice *)m_, &g);
+            filt("filter-out-fresh", &g);
+            hrl("filter-out-set", M(v, SetOutputFilterParameters, (IXAudio2Voice *)m_, &p, 0));
+            Sleep(50);
+            fill(&g, sizeof g, 0xcc);
+            M(v, GetOutputFilterParameters, (IXAudio2Voice *)m_, &g);
+            filt("filter-out-get", &g);
+            hrl("filter-out-set-onepole", M(v, SetOutputFilterParameters, (IXAudio2Voice *)m_, &p4, 0));
+            hrl("filter-out-set-nouse", M(v, SetOutputFilterParameters, (IXAudio2Voice *)sub, &p, 0));
+            fill(&g, sizeof g, 0xcc);
+            M(v, GetOutputFilterParameters, (IXAudio2Voice *)sub, &g);
+            filt("filter-out-get-nouse", &g);
+            hrl("filter-out-set-null-dest", M(v, SetOutputFilterParameters, 0, &p, 0));
+            M(o, DestroyVoice);
+        }
+        M(sub, DestroyVoice);
+    }
+    teardown();
+    CoUninitialize();
+}
+
+// --- graph (D558 items 2, 3, 5 and 7)
+
+static void family_graph(void) {
+    com_mta();
+    if (!setup("graph")) {
+        CoUninitialize();
+        return;
+    }
+    IXAudio2 *x = x_;
+    WAVEFORMATEX f;
+    pcm(&f, WAVE_FORMAT_PCM, 1, 48000, 16);
+    IXAudio2SubmixVoice *s44 = 0, *st2 = 0, *st1 = 0;
+    M(x, CreateSubmixVoice, &s44, 2, 44100, 0, 0, 0, 0);
+    M(x, CreateSubmixVoice, &st2, 2, 48000, 0, 2, 0, 0);
+    M(x, CreateSubmixVoice, &st1, 2, 48000, 0, 1, 0, 0);
+    if (s44) {
+        XAUDIO2_SEND_DESCRIPTOR sd[2] = {{0, (IXAudio2Voice *)s44}, {0, (IXAudio2Voice *)m_}};
+        XAUDIO2_VOICE_SENDS ss = {2, sd};
+        IXAudio2SourceVoice *q = PAT;
+        hro("graph-send-two-rates", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, &ss, 0), q);
+        if (live(q))
+            M(q, DestroyVoice);
+        XAUDIO2_VOICE_SENDS one = {1, sd};
+        q = PAT;
+        hro("graph-nosrc-to-44100", M(x, CreateSourceVoice, &q, &f, XAUDIO2_VOICE_NOSRC, 2.0f, 0, &one, 0), q);
+        if (live(q))
+            M(q, DestroyVoice);
+        q = PAT;
+        hro("graph-to-44100", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, &one, 0), q);
+        if (live(q)) {
+            details("graph-to-44100-details", (IXAudio2Voice *)q);
+            M(q, DestroyVoice);
+        }
+    }
+    if (st2 && st1) {
+        XAUDIO2_SEND_DESCRIPTOR d = {0, (IXAudio2Voice *)st1};
+        XAUDIO2_VOICE_SENDS ss = {1, &d};
+        hrl("graph-stage-2-to-1", M((IXAudio2Voice *)st2, SetOutputVoices, &ss));
+        d.pOutputVoice = (IXAudio2Voice *)st2;
+        hrl("graph-stage-1-to-2", M((IXAudio2Voice *)st1, SetOutputVoices, &ss));
+        TRY_VOID("graph-destroy-submix-target", M(st2, DestroyVoice));
+        perf_line("graph-counts-after-destroy-target", x);
+        M((IXAudio2Voice *)st1, SetOutputVoices, 0);
+    }
+    // SetSourceSampleRate with a buffer queued, and on a NOSRC voice.
+    IXAudio2SourceVoice *s = src16(x, 48000, 0, 0);
+    if (s) {
+        XAUDIO2_BUFFER b;
+        mkbuf(&b, silence_, 960, 1);
+        M(s, SubmitSourceBuffer, &b, 0);
+        hrl("graph-srcrate-queued", M(s, SetSourceSampleRate, 44100));
+        M(s, FlushSourceBuffers);
+        Sleep(50);
+        hrl("graph-srcrate-after-flush", M(s, SetSourceSampleRate, 44100));
+        M(s, DestroyVoice);
+    }
+    IXAudio2SourceVoice *n = 0;
+    M(x, CreateSourceVoice, &n, &f, XAUDIO2_VOICE_NOSRC, 2.0f, 0, 0, 0);
+    if (n) {
+        hrl("graph-srcrate-nosrc-44100", M(n, SetSourceSampleRate, 44100));
+        M(n, DestroyVoice);
+    }
+    // StopEngine with a pending operation set.
+    s = src16(x, 48000, 0, 0);
+    if (s) {
+        float r = -1;
+        hrl("graph-ratio-set-7", M(s, SetFrequencyRatio, 1.5f, 7));
+        Sleep(50);
+        M(s, GetFrequencyRatio, &r);
+        obs_f("graph-ratio-before-stop", "", r);
+        M(x, StopEngine);
+        Sleep(20);
+        hrl("graph-start-engine", M(x, StartEngine));
+        Sleep(50);
+        M(s, GetFrequencyRatio, &r);
+        obs_f("graph-ratio-after-stop-start", "", r);
+        M(x, CommitChanges, 7);
+        Sleep(50);
+        M(s, GetFrequencyRatio, &r);
+        obs_f("graph-ratio-after-commit", "", r);
+        // GetFrequencyRatio right after a COMMIT_NOW set, then after a pass.
+        M(s, SetFrequencyRatio, 1.25f, 0);
+        M(s, GetFrequencyRatio, &r);
+        obs_f("graph-ratio-now", "", r);
+        Sleep(50);
+        M(s, GetFrequencyRatio, &r);
+        obs_f("graph-ratio-now-50ms", "", r);
+        M(s, DestroyVoice);
+    }
+    if (st1)
+        M(st1, DestroyVoice);
+    if (st2)
+        M(st2, DestroyVoice);
+    if (s44)
+        M(s44, DestroyVoice);
+    teardown();
+    CoUninitialize();
+}
+
+// --- perf2 (D558 item 8)
+
+static void family_perf2(void) {
+    com_mta();
+    if (!setup("perf2")) {
+        CoUninitialize();
+        return;
+    }
+    IXAudio2 *x = x_;
+    XAUDIO2_BUFFER b;
+    mkbuf(&b, silence_, sizeof silence_, 1);
+    b.LoopCount = XAUDIO2_LOOP_INFINITE;
+    perf_line("perf2-empty", x);
+    IXAudio2SourceVoice *s = src16(x, 48000, 0, 0);
+    if (s) {
+        M(s, SubmitSourceBuffer, &b, 0);
+        perf_line("perf2-48000-stopped", x);
+        M(s, Start, 0, 0);
+        Sleep(60);
+        perf_line("perf2-48000-ratio-1", x);
+        M(s, SetFrequencyRatio, 1.5f, 0);
+        Sleep(60);
+        perf_line("perf2-48000-ratio-1.5", x);
+        M(s, Stop, 0, 0);
+        Sleep(60);
+        perf_line("perf2-48000-stopped-again", x);
+        M(s, DestroyVoice);
+    }
+    IXAudio2SubmixVoice *sub = 0;
+    M(x, CreateSubmixVoice, &sub, 2, 48000, 0, 0, 0, 0);
+    if (sub) {
+        perf_line("perf2-submix-alone", x);
+        XAUDIO2_SEND_DESCRIPTOR d[2] = {{0, (IXAudio2Voice *)sub}, {0, (IXAudio2Voice *)m_}};
+        XAUDIO2_VOICE_SENDS ss = {2, d};
+        WAVEFORMATEX f;
+        pcm(&f, WAVE_FORMAT_PCM, 1, 48000, 16);
+        IXAudio2SourceVoice *t = 0;
+        M(x, CreateSourceVoice, &t, &f, 0, 2.0f, 0, &ss, 0);
+        if (t) {
+            M(t, SubmitSourceBuffer, &b, 0);
+            M(t, Start, 0, 0);
+            Sleep(60);
+            perf_line("perf2-two-sends-and-submix", x);
+            M(t, DestroyVoice);
+        }
+        M(sub, DestroyVoice);
+    }
+    teardown();
+    CoUninitialize();
+}
+
 // ------------------------------------------------------------ calls from inside callbacks (last)
 
 static HANDLE lc_done_;
@@ -2644,10 +3216,13 @@ void entry(void) {
         create_ = (create_fn)(void *)GetProcAddress(xa_, "XAudio2Create");
         createv_ = (createv_fn)(void *)GetProcAddress(xa_, "XAudio2CreateWithVersionInfo");
     }
-    if (fam("exports", family_exports) && fam("create", family_create) && fam("mastering", family_mastering) &&
+    if (fam("exports", family_exports) && fam("com", family_com) && fam("create", family_create) &&
+        fam("mastering", family_mastering) &&
         fam("session", family_session) && fam("formats", family_formats) && fam("buffers", family_buffers) &&
         fam("callbacks", family_callbacks) && fam("opsets", family_opsets) && fam("params", family_params) &&
         fam("lifetime", family_lifetime) && fam("effects", family_effects) && fam("perf", family_perf) &&
+        fam("adpcm2", family_adpcm2) && fam("matrix", family_matrix) && fam("filter", family_filter) &&
+        fam("graph", family_graph) && fam("perf2", family_perf2) &&
         fam("x3daudio", family_x3daudio) && fam("custom-xapo", family_custom_xapo) &&
         fam("lifetime-callback", family_lifetime_callback))
         out("observe done\n");

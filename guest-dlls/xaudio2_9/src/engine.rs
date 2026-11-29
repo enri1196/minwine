@@ -15,6 +15,10 @@
 //! starts or stops the engine, or ends the thread. A buffer event runs
 //! `PASS` for as many whole quanta as the buffer has room for.
 //!
+//! **COM** (D557): CreateMasteringVoice answers `CO_E_NOTINITIALIZED` when
+//! its calling thread has not initialized COM (native run r2), after the
+//! flags, channels and rate and before the category.
+//!
 //! **Calls from a callback** (D550 item 7, D554 item 9) are recognized by
 //! the calling thread being the engine's while a pass is in progress:
 //! RegisterForCallbacks and CreateMasteringVoice answer
@@ -68,6 +72,10 @@ const MASTER_PENDING: u64 = 216;
 const CB_LOCK: u64 = 224;
 const CB_COUNT: u64 = 232;
 const ENUMERATOR: u64 = 240;
+/// The passes that found the endpoint buffer empty while running, and
+/// whether the buffer was filled since the client started (D558 item 8).
+const GLITCHES: u64 = 248;
+const PRIMED: u64 = 252;
 const CBS: u64 = 256;
 /// The most engine callbacks registered at once.
 const MAX_CALLBACKS: u64 = 32;
@@ -320,6 +328,10 @@ fn fill(e: u64) {
     if call2(method(client, AC_GET_CURRENT_PADDING), client, ptr::addr_of(&mut padding)) as u32 != S_OK {
         return;
     }
+    if padding == 0 && load_u32(e + PRIMED) != 0 {
+        fetch_add_u32(e + GLITCHES, 1);
+    }
+    store_u32(e + PRIMED, 1);
     // One quantum per buffer and per PASS: a callback that stops or
     // releases the engine ends the passes at once (r1
     // `lifetime-cb-passes-after-release 0`).
@@ -355,6 +367,7 @@ fn after_pass(e: u64) {
         call1(method(client, AC_START), client);
     } else if !want && started {
         store_u32(e + STARTED, 0);
+        store_u32(e + PRIMED, 0);
         if client != 0 {
             call1(method(client, AC_STOP), client);
         }
@@ -712,19 +725,22 @@ extern "system" fn create_source_voice(
     voice::create_source(this - VT_XA, out, format, flags, max_ratio, callback, sends, chain)
 }
 
-/// CreateSubmixVoice: a later slice.
+/// `HRESULT CreateSubmixVoice(IXAudio2SubmixVoice **, UINT32
+/// InputChannels, UINT32 InputSampleRate, UINT32 Flags, UINT32
+/// ProcessingStage, const XAUDIO2_VOICE_SENDS *, const
+/// XAUDIO2_EFFECT_CHAIN *)` (D558 item 1).
+#[allow(clippy::too_many_arguments)]
 extern "system" fn create_submix_voice(
-    _this: u64,
-    _out: u64,
-    _channels: u32,
-    _rate: u32,
-    _flags: u32,
-    _stage: u32,
-    _sends: u64,
-    _chain: u64,
+    this: u64,
+    out: u64,
+    channels: u32,
+    rate: u32,
+    flags: u32,
+    stage: u32,
+    sends: u64,
+    chain: u64,
 ) -> u32 {
-    base::absent(0, b"submix", b"IXAudio2::CreateSubmixVoice");
-    E_NOTIMPL
+    voice::create_submix(this - VT_XA, out, channels, rate, flags, stage, sends, chain)
 }
 
 /// `HRESULT CreateMasteringVoice(IXAudio2MasteringVoice **, UINT32
@@ -745,10 +761,18 @@ extern "system" fn create_mastering_voice(
     if out == 0 || in_callback(e) {
         return XAUDIO2_E_INVALID_CALL;
     }
-    let (channels, rate) = match xaudio2::voice::master_args(channels, rate, flags, category) {
+    // r2's order (D557): the flags, channels and rate, the caller's COM
+    // state, then the category.
+    let (channels, rate) = match xaudio2::voice::master_shape(channels, rate, flags) {
         Ok(v) => v,
         Err(h) => return h,
     };
+    if !com::caller_in_apartment() {
+        return CO_E_NOTINITIALIZED;
+    }
+    if let Err(h) = xaudio2::voice::category(category) {
+        return h;
+    }
     if load_u64(e + MASTER) != 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
@@ -779,14 +803,20 @@ extern "system" fn commit_changes(this: u64, set: u32) -> u32 {
     xh(sel::COMMIT, &[id(this - VT_XA), u64::from(set)])
 }
 
-/// `void GetPerformanceData(XAUDIO2_PERFORMANCE_DATA *)`: zeros until its
-/// slice (64 bytes).
-extern "system" fn get_performance_data(_this: u64, out: u64) {
-    base::absent(2, b"performance", b"IXAudio2::GetPerformanceData (zeros)");
-    if out != 0 {
-        ptr::fill(out, 64, 0);
+/// `void GetPerformanceData(XAUDIO2_PERFORMANCE_DATA *)` (D558 item 8):
+/// the runtime's fields, then the latency (the endpoint buffer, in frames)
+/// and the glitches this thread counted. NULL: nothing (r1 `perf-null`).
+extern "system" fn get_performance_data(this: u64, out: u64) {
+    let e = this - VT_XA;
+    if out == 0 || xh(sel::PERF, &[id(e), out]) != S_OK {
+        return;
     }
+    let latency = if load_u64(e + MASTER) != 0 { load_u64(e + CAPACITY) as u32 } else { 0 };
+    write_u32(out + xaudio2::layout::perf::LATENCY as u64, latency);
+    write_u32(out + xaudio2::layout::perf::GLITCHES as u64, load_u32(e + GLITCHES));
 }
 
-/// `void SetDebugConfiguration(...)`: nothing to change (D549 item 3).
+/// `void SetDebugConfiguration(...)`: accepted and ignored, NULL included
+/// (r1 `debug-config`; FAudio's Release build compiles its own out, D558
+/// item 9).
 extern "system" fn set_debug_configuration(_this: u64, _config: u64, _reserved: u64) {}

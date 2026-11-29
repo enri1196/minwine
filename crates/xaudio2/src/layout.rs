@@ -80,6 +80,28 @@ pub mod state {
 /// `XAUDIO2_FILTER_PARAMETERS`.
 pub mod filter {
     pub const SIZE: usize = 12;
+    pub const TYPE: usize = 0;
+    pub const FREQUENCY: usize = 4;
+    pub const ONE_OVER_Q: usize = 8;
+}
+
+/// `XAUDIO2_PERFORMANCE_DATA` (the same layout as FAudio's).
+pub mod perf {
+    pub const SIZE: usize = 64;
+    pub const AUDIO_CYCLES: usize = 0;
+    pub const TOTAL_CYCLES: usize = 8;
+    pub const MIN_CYCLES: usize = 16;
+    pub const MAX_CYCLES: usize = 20;
+    pub const MEMORY: usize = 24;
+    pub const LATENCY: usize = 28;
+    pub const GLITCHES: usize = 32;
+    pub const ACTIVE_SOURCES: usize = 36;
+    pub const TOTAL_SOURCES: usize = 40;
+    pub const ACTIVE_SUBMIXES: usize = 44;
+    pub const RESAMPLERS: usize = 48;
+    pub const MATRIX_MIXES: usize = 52;
+    pub const XMA_VOICES: usize = 56;
+    pub const XMA_STREAMS: usize = 60;
 }
 
 /// An `XAUDIO2_BUFFER` as copied in. `audio_data` and `context` are the
@@ -152,6 +174,64 @@ pub struct List {
 impl List {
     pub fn read(b: &[u8; 12]) -> List {
         List { count: u32_at(b, 0), items: u64_at(b, 4) }
+    }
+}
+
+/// `XAUDIO2_FILTER_PARAMETERS` as copied in.
+pub fn filter_read(b: &[u8; filter::SIZE]) -> crate::voice::Filter {
+    crate::voice::Filter {
+        kind: u32_at(b, filter::TYPE),
+        frequency: f32::from_bits(u32_at(b, filter::FREQUENCY)),
+        one_over_q: f32::from_bits(u32_at(b, filter::ONE_OVER_Q)),
+    }
+}
+
+/// `XAUDIO2_FILTER_PARAMETERS` as written out.
+pub fn filter_bytes(f: crate::voice::Filter) -> [u8; filter::SIZE] {
+    let mut b = [0u8; filter::SIZE];
+    b[filter::TYPE..][..4].copy_from_slice(&f.kind.to_le_bytes());
+    b[filter::FREQUENCY..][..4].copy_from_slice(&f.frequency.to_bits().to_le_bytes());
+    b[filter::ONE_OVER_Q..][..4].copy_from_slice(&f.one_over_q.to_bits().to_le_bytes());
+    b
+}
+
+/// `XAUDIO2_PERFORMANCE_DATA`'s fields (D558 item 8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Perf {
+    pub audio_cycles: u64,
+    pub total_cycles: u64,
+    pub min_cycles: u32,
+    pub max_cycles: u32,
+    pub memory: u32,
+    pub latency: u32,
+    pub glitches: u32,
+    pub active_sources: u32,
+    pub total_sources: u32,
+    pub active_submixes: u32,
+    pub resamplers: u32,
+    pub matrix_mixes: u32,
+}
+
+impl Perf {
+    pub fn write(&self) -> [u8; perf::SIZE] {
+        let mut b = [0u8; perf::SIZE];
+        b[perf::AUDIO_CYCLES..][..8].copy_from_slice(&self.audio_cycles.to_le_bytes());
+        b[perf::TOTAL_CYCLES..][..8].copy_from_slice(&self.total_cycles.to_le_bytes());
+        for (o, v) in [
+            (perf::MIN_CYCLES, self.min_cycles),
+            (perf::MAX_CYCLES, self.max_cycles),
+            (perf::MEMORY, self.memory),
+            (perf::LATENCY, self.latency),
+            (perf::GLITCHES, self.glitches),
+            (perf::ACTIVE_SOURCES, self.active_sources),
+            (perf::TOTAL_SOURCES, self.total_sources),
+            (perf::ACTIVE_SUBMIXES, self.active_submixes),
+            (perf::RESAMPLERS, self.resamplers),
+            (perf::MATRIX_MIXES, self.matrix_mixes),
+        ] {
+            b[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        b
     }
 }
 

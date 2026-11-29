@@ -1,18 +1,25 @@
-//! IXAudio2SourceVoice and IXAudio2MasteringVoice: full vtables in
-//! `xaudio2.h`'s order (`xaudio2::slots`). Voices are not COM objects. A
-//! voice object is a heap block: its vtable, its engine, its operation 115
-//! id, its kind, channels, rate, the last volume set (GetVolume answers it,
-//! D554 item 10) and its creation flags.
+//! IXAudio2SourceVoice, IXAudio2SubmixVoice and IXAudio2MasteringVoice:
+//! full vtables in `xaudio2.h`'s order (`xaudio2::slots`). Voices are not
+//! COM objects. A voice object is a heap block: its vtable, its engine, its
+//! operation 115 id, its kind, channels, rate, the last volume set
+//! (GetVolume answers it, D554 item 10, D558 item 4) and its creation
+//! flags.
 //!
-//! Slots of a later slice of Task 34 answer `E_NOTIMPL` with one
-//! `restriction xaudio2-<row> absent` line each, or write nothing (void
-//! getters), except where r1 showed Windows' refusal for this slice's
-//! voices, which they give.
+//! The facade turns the program's voice pointers (send lists, the
+//! destinations of SetOutputMatrix and the output filters) into operation
+//! 115 ids: a pointer that is not one of this DLL's voices of the same
+//! engine is `XAUDIO2_E_INVALID_CALL` (Windows faults on another engine's,
+//! D554 item 7). The rules themselves (D558) are the runtime's, through
+//! `crates/xaudio2`.
+//!
+//! Effects (SetEffectChain with effects, EnableEffect, DisableEffect,
+//! GetEffectState, Set/GetEffectParameters) are slice 5's: `E_NOTIMPL` with
+//! one `restriction xaudio2-effects absent` line, or nothing written.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use nt_types::window::xaudio2 as sel;
-use xaudio2::flags::{XAUDIO2_VOICE_NOPITCH, XAUDIO2_VOICE_USEFILTER};
+use xaudio2::flags::XAUDIO2_VOICE_NOPITCH;
 use xaudio2::hr::*;
 use xaudio2::layout;
 
@@ -33,9 +40,11 @@ const SIZE: u64 = 64;
 
 const SOURCE: u64 = 1;
 const MASTER: u64 = 2;
+const SUBMIX: u64 = 3;
 
 static VT_SOURCE: AtomicU64 = AtomicU64::new(0);
 static VT_MASTER: AtomicU64 = AtomicU64::new(0);
+static VT_SUBMIX: AtomicU64 = AtomicU64::new(0);
 
 /// IXAudio2Voice's 19 slots.
 fn common() -> [u64; 19] {
@@ -80,10 +89,12 @@ pub fn init() -> bool {
     let mut master = [0u64; 20];
     master[..19].copy_from_slice(&common());
     master[19] = f!(get_channel_mask);
-    let (s, m) = (base::vtable(&source), base::vtable(&master));
+    // IXAudio2SubmixVoice adds nothing to IXAudio2Voice.
+    let (s, m, x) = (base::vtable(&source), base::vtable(&master), base::vtable(&common()));
     VT_SOURCE.store(s, Ordering::Release);
     VT_MASTER.store(m, Ordering::Release);
-    s != 0 && m != 0
+    VT_SUBMIX.store(x, Ordering::Release);
+    s != 0 && m != 0 && x != 0
 }
 
 pub fn id(v: u64) -> u64 {
@@ -120,52 +131,103 @@ fn kind_of(p: u64) -> u64 {
         SOURCE
     } else if vt == VT_MASTER.load(Ordering::Acquire) {
         MASTER
+    } else if vt == VT_SUBMIX.load(Ordering::Acquire) {
+        SUBMIX
     } else {
         0
     }
 }
 
-/// The sends of a new source voice (D554 item 7): NULL is the default;
-/// an empty list none; one send to this engine's mastering voice the
-/// default. A send to a submix voice is a later slice's.
-fn sends_mode(e: u64, sends: u64) -> Result<u64, u32> {
-    if sends == 0 {
-        return Ok(sel::SENDS_DEFAULT);
+/// The operation 115 id of the program's voice pointer `p`, a voice of
+/// engine `e`: 0 for NULL, `XAUDIO2_E_INVALID_CALL` for anything else.
+fn voice_id(e: u64, p: u64) -> Result<u64, u32> {
+    if p == 0 {
+        return Ok(0);
     }
-    let count = read_u32(sends);
-    let list = read_u64(sends + 4);
+    if kind_of(p) == 0 || load_u64(p + ENGINE) != e {
+        // Not a voice, or another engine's voice (Windows faults on the
+        // last, D554 item 7).
+        return Err(XAUDIO2_E_INVALID_CALL);
+    }
+    Ok(id(p))
+}
+
+/// A send list as operation 115 takes it: pairs of u64 `[voice id, send
+/// flags]` on the heap (freed on drop), or the count `SENDS_DEFAULT` for
+/// a NULL list (D558 item 2).
+struct SendIds {
+    at: u64,
+    count: u64,
+}
+
+impl Drop for SendIds {
+    fn drop(&mut self) {
+        base::free(self.at);
+    }
+}
+
+/// The program's `XAUDIO2_VOICE_SENDS *` of a voice of engine `e`.
+fn send_ids(e: u64, sends: u64) -> Result<SendIds, u32> {
+    if sends == 0 {
+        return Ok(SendIds { at: 0, count: sel::SENDS_DEFAULT });
+    }
+    let count = u64::from(read_u32(sends + layout::sends::COUNT as u64));
+    let list = read_u64(sends + layout::sends::SENDS as u64);
     if count == 0 {
-        return Ok(sel::SENDS_NONE);
+        return Ok(SendIds { at: 0, count: 0 });
     }
     if list == 0 {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
-    let mut seen = [0u64; 8];
-    for i in 0..u64::from(count) {
+    let out = SendIds { at: base::alloc(16 * count), count };
+    if out.at == 0 {
+        return Err(E_OUTOFMEMORY);
+    }
+    for i in 0..count {
         let d = list + i * layout::send::SIZE as u64;
         let target = read_u64(d + layout::send::OUTPUT_VOICE as u64);
-        xaudio2::voice::send_flags(read_u32(d))?;
-        if kind_of(target) == 0 || kind_of(target) == SOURCE || read_u64(target + ENGINE) != e {
-            // Not a voice, a source voice, or another engine's voice
-            // (Windows faults on the last, D554 item 7).
+        if target == 0 {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
-        if seen.contains(&target) {
-            return Err(XAUDIO2_E_INVALID_CALL);
-        }
-        if (i as usize) < seen.len() {
-            seen[i as usize] = target;
-        }
+        store_u64(out.at + 16 * i, voice_id(e, target)?);
+        store_u64(out.at + 16 * i + 8, u64::from(read_u32(d + layout::send::FLAGS as u64)));
     }
-    if count == 1 && read_u64(list + layout::send::OUTPUT_VOICE as u64) == load_u64(e + engine::MASTER) {
-        Ok(sel::SENDS_DEFAULT)
-    } else {
-        base::absent(3, b"submix", b"a send list other than the mastering voice");
-        Err(E_NOTIMPL)
-    }
+    Ok(out)
 }
 
-/// IXAudio2::CreateSourceVoice (D554 item 7).
+/// An effect chain with effects: slice 5's.
+fn chain_refused(chain: u64, what: &[u8]) -> bool {
+    if chain != 0 && read_u32(chain) != 0 {
+        base::absent(1, b"effects", what);
+        return true;
+    }
+    false
+}
+
+/// The voice object of the new voice `vid`, from its details; `out` gets
+/// it.
+fn finish(e: u64, out: u64, vt: u64, kind: u64, vid: u32) -> u32 {
+    let mut d = [0u8; layout::details::SIZE];
+    xh(sel::VOICE_DETAILS, &[u64::from(vid), d.as_mut_ptr() as u64]);
+    let word = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
+    let v = make(
+        e,
+        vt,
+        kind,
+        vid,
+        word(layout::details::INPUT_CHANNELS),
+        word(layout::details::INPUT_SAMPLE_RATE),
+        word(layout::details::CREATION_FLAGS),
+    );
+    if v == 0 {
+        xh(sel::VOICE_DESTROY, &[u64::from(vid)]);
+        return E_OUTOFMEMORY;
+    }
+    write_u64(out, v);
+    S_OK
+}
+
+/// IXAudio2::CreateSourceVoice (D554 item 7, D556, D558 item 2).
 #[allow(clippy::too_many_arguments)]
 pub fn create_source(
     e: u64,
@@ -180,18 +242,17 @@ pub fn create_source(
     if out == 0 || format == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
-    if chain != 0 && read_u32(chain) != 0 {
-        base::absent(1, b"effects", b"an effect chain on a source voice");
+    if chain_refused(chain, b"an effect chain on a source voice") {
         return E_NOTIMPL;
     }
-    let mode = match sends_mode(e, sends) {
-        Ok(m) => m,
+    let ids = match send_ids(e, sends) {
+        Ok(s) => s,
         Err(h) => return h,
     };
     let mut head = [0u8; xaudio2::format::WAVEFORMATEX_SIZE];
     head.copy_from_slice(ptr::bytes(format, xaudio2::format::WAVEFORMATEX_SIZE));
     let n = xaudio2::format::size_to_read(&head);
-    let mut fmt = [0u8; xaudio2::format::EXTENSIBLE_SIZE];
+    let mut fmt = [0u8; xaudio2::format::MAX_SIZE];
     fmt[..n].copy_from_slice(ptr::bytes(format, n));
     let (h, vid) = x(
         sel::SOURCE_CREATE,
@@ -202,34 +263,54 @@ pub fn create_source(
             u64::from(flags),
             u64::from(max_ratio.to_bits()),
             callback,
-            mode,
+            ids.at,
+            ids.count,
         ],
     );
     if h != S_OK {
         return h;
     }
-    let mut d = [0u8; layout::details::SIZE];
-    xh(sel::VOICE_DETAILS, &[u64::from(vid), d.as_mut_ptr() as u64]);
-    let word = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
-    let v = make(
-        e,
-        VT_SOURCE.load(Ordering::Acquire),
-        SOURCE,
-        vid,
-        word(layout::details::INPUT_CHANNELS),
-        word(layout::details::INPUT_SAMPLE_RATE),
-        word(layout::details::CREATION_FLAGS),
-    );
-    if v == 0 {
-        xh(sel::VOICE_DESTROY, &[u64::from(vid)]);
-        return E_OUTOFMEMORY;
+    finish(e, out, VT_SOURCE.load(Ordering::Acquire), SOURCE, vid)
+}
+
+/// IXAudio2::CreateSubmixVoice (D558 item 1).
+#[allow(clippy::too_many_arguments)]
+pub fn create_submix(
+    e: u64,
+    out: u64,
+    channels: u32,
+    rate: u32,
+    flags: u32,
+    stage: u32,
+    sends: u64,
+    chain: u64,
+) -> u32 {
+    if out == 0 || engine::in_callback(e) {
+        return XAUDIO2_E_INVALID_CALL;
     }
-    write_u64(out, v);
-    S_OK
+    if chain_refused(chain, b"an effect chain on a submix voice") {
+        return E_NOTIMPL;
+    }
+    let ids = match send_ids(e, sends) {
+        Ok(s) => s,
+        Err(h) => return h,
+    };
+    let (h, vid) = x(
+        sel::SUBMIX_CREATE,
+        &[engine::id(e), u64::from(channels), u64::from(rate), u64::from(flags), u64::from(stage), ids.at, ids.count],
+    );
+    if h != S_OK {
+        return h;
+    }
+    finish(e, out, VT_SUBMIX.load(Ordering::Acquire), SUBMIX, vid)
 }
 
 fn flags(v: u64) -> u32 {
     load_u64(v + FLAGS) as u32
+}
+
+fn engine_of(v: u64) -> u64 {
+    load_u64(v + ENGINE)
 }
 
 // ------------------------------------------------------------ IXAudio2Voice
@@ -240,20 +321,19 @@ extern "system" fn get_voice_details(this: u64, out: u64) {
     }
 }
 
-extern "system" fn set_output_voices(this: u64, _sends: u64) -> u32 {
+/// D558 item 2: the mastering voice's is refused (r1 `par-master-outputs`).
+extern "system" fn set_output_voices(this: u64, sends: u64) -> u32 {
     if load_u64(this + KIND) == MASTER {
         return XAUDIO2_E_INVALID_CALL;
     }
-    base::absent(4, b"voice-slots", b"IXAudio2Voice::SetOutputVoices");
-    E_NOTIMPL
+    match send_ids(engine_of(this), sends) {
+        Ok(ids) => xh(sel::OUTPUT_VOICES, &[id(this), ids.at, ids.count]),
+        Err(h) => h,
+    }
 }
 
 extern "system" fn set_effect_chain(_this: u64, chain: u64) -> u32 {
-    if chain == 0 || read_u32(chain) == 0 {
-        return S_OK;
-    }
-    base::absent(1, b"effects", b"IXAudio2Voice::SetEffectChain");
-    E_NOTIMPL
+    if chain_refused(chain, b"IXAudio2Voice::SetEffectChain") { E_NOTIMPL } else { S_OK }
 }
 
 extern "system" fn enable_effect(_this: u64, _index: u32, _set: u32) -> u32 {
@@ -280,32 +360,42 @@ extern "system" fn get_effect_parameters(_this: u64, _index: u32, _p: u64, _size
     E_NOTIMPL
 }
 
-/// Without `XAUDIO2_VOICE_USEFILTER`: `XAUDIO2_E_INVALID_CALL` (r1
-/// `par-filter-nouse`).
-extern "system" fn set_filter_parameters(this: u64, _p: u64, _set: u32) -> u32 {
-    if flags(this) & XAUDIO2_VOICE_USEFILTER == 0 {
+/// D558 item 6 (r1 `par-filter-*`).
+extern "system" fn set_filter_parameters(this: u64, p: u64, set: u32) -> u32 {
+    if p == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
-    base::absent(10, b"voice-slots", b"IXAudio2Voice::SetFilterParameters");
-    E_NOTIMPL
+    xh(sel::FILTER, &[id(this), p, u64::from(set)])
 }
 
-/// Without `XAUDIO2_VOICE_USEFILTER` nothing is written (r1
-/// `par-filter-get-nouse-values`).
-extern "system" fn get_filter_parameters(this: u64, _out: u64) {
-    if flags(this) & XAUDIO2_VOICE_USEFILTER != 0 {
-        base::absent(11, b"voice-slots", b"IXAudio2Voice::GetFilterParameters (nothing written)");
+/// The parameters in effect; without `XAUDIO2_VOICE_USEFILTER` nothing is
+/// written (r1 `par-filter-get-nouse-values`).
+extern "system" fn get_filter_parameters(this: u64, out: u64) {
+    if out != 0 {
+        xh(sel::FILTER_GET, &[id(this), out]);
     }
 }
 
-/// No send of this slice has `XAUDIO2_SEND_USEFILTER`: refused (r1
-/// `par-outfilter-nouse`).
-extern "system" fn set_output_filter_parameters(_this: u64, _dest: u64, _p: u64, _set: u32) -> u32 {
-    XAUDIO2_E_INVALID_CALL
+/// D558 item 6 (r1 `par-outfilter-nouse`).
+extern "system" fn set_output_filter_parameters(this: u64, dest: u64, p: u64, set: u32) -> u32 {
+    if p == 0 {
+        return XAUDIO2_E_INVALID_CALL;
+    }
+    match voice_id(engine_of(this), dest) {
+        Ok(d) => xh(sel::OUTPUT_FILTER, &[id(this), d, p, u64::from(set)]),
+        Err(h) => h,
+    }
 }
 
-extern "system" fn get_output_filter_parameters(_this: u64, _dest: u64, _out: u64) {}
+extern "system" fn get_output_filter_parameters(this: u64, dest: u64, out: u64) {
+    if out != 0
+        && let Ok(d) = voice_id(engine_of(this), dest)
+    {
+        xh(sel::OUTPUT_FILTER_GET, &[id(this), d, out]);
+    }
+}
 
+/// Every voice kind, the mastering voice's included (D558 item 4).
 extern "system" fn set_volume(this: u64, volume: f32, set: u32) -> u32 {
     let h = xh(sel::VOLUME, &[id(this), u64::from(volume.to_bits()), u64::from(set)]);
     if h == S_OK {
@@ -319,42 +409,54 @@ extern "system" fn get_volume(this: u64, out: u64) {
     write_u32(out, load_u64(this + VOLUME) as u32);
 }
 
-extern "system" fn set_channel_volumes(this: u64, channels: u32, volumes: u64, _set: u32) -> u32 {
-    if u64::from(channels) != load_u64(this + CHANNELS) || volumes == 0 {
+/// D558 item 4 (r1 `par-chvol-*`).
+extern "system" fn set_channel_volumes(this: u64, channels: u32, volumes: u64, set: u32) -> u32 {
+    if volumes == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
-    base::absent(12, b"voice-slots", b"IXAudio2Voice::SetChannelVolumes");
-    E_NOTIMPL
+    xh(sel::CHANNEL_VOLUMES, &[id(this), u64::from(channels), volumes, u64::from(set)])
 }
 
-/// The channel volumes a voice starts with: 1.0 each (nothing else can
-/// change them in this slice).
+/// The levels most recently set (D558 item 4); a wrong count writes
+/// nothing.
 extern "system" fn get_channel_volumes(this: u64, channels: u32, out: u64) {
-    if u64::from(channels) == load_u64(this + CHANNELS) && out != 0 {
-        for i in 0..u64::from(channels) {
-            write_u32(out + 4 * i, 1.0f32.to_bits());
-        }
+    if out != 0 {
+        xh(sel::CHANNEL_VOLUMES_GET, &[id(this), u64::from(channels), out]);
     }
 }
 
-extern "system" fn set_output_matrix(_this: u64, _dest: u64, _src: u32, _dst: u32, _m: u64, _set: u32) -> u32 {
-    base::absent(13, b"voice-slots", b"IXAudio2Voice::SetOutputMatrix");
-    E_NOTIMPL
+/// D558 item 4 (r1 `par-matrix-*`).
+extern "system" fn set_output_matrix(this: u64, dest: u64, src: u32, dst: u32, m: u64, set: u32) -> u32 {
+    if m == 0 || load_u64(this + KIND) == MASTER {
+        return XAUDIO2_E_INVALID_CALL;
+    }
+    match voice_id(engine_of(this), dest) {
+        Ok(d) => xh(sel::OUTPUT_MATRIX, &[id(this), d, u64::from(src), u64::from(dst), m, u64::from(set)]),
+        Err(h) => h,
+    }
 }
 
-extern "system" fn get_output_matrix(_this: u64, _dest: u64, _src: u32, _dst: u32, _out: u64) {
-    base::absent(14, b"voice-slots", b"IXAudio2Voice::GetOutputMatrix (nothing written)");
+/// The levels most recently set, else the matrix in effect (D558 item 4);
+/// nothing written for wrong counts or a destination that is not a send.
+extern "system" fn get_output_matrix(this: u64, dest: u64, src: u32, dst: u32, out: u64) {
+    if out != 0
+        && load_u64(this + KIND) != MASTER
+        && let Ok(d) = voice_id(engine_of(this), dest)
+    {
+        xh(sel::OUTPUT_MATRIX_GET, &[id(this), d, u64::from(src), u64::from(dst), out]);
+    }
 }
 
 extern "system" fn destroy_voice(this: u64) {
-    let e = load_u64(this + ENGINE);
+    let e = engine_of(this);
     if load_u64(this + KIND) == MASTER {
         engine::destroy_master(e);
         return;
     }
     // From a callback the runtime defers FAudio's destruction to the end
-    // of the pass and calls the voice's callback no more (D550 item 7);
-    // nothing refers to this object after it.
+    // of the pass and calls the voice's callback no more (D550 item 7); a
+    // voice that is a send target stays (D558 item 3), and so does its
+    // object. Nothing refers to a destroyed voice's object after it.
     if xh(sel::VOICE_DESTROY, &[id(this)]) == S_OK {
         base::free(this);
     }
@@ -397,7 +499,8 @@ extern "system" fn set_frequency_ratio(this: u64, ratio: f32, set: u32) -> u32 {
     xh(sel::FREQ_RATIO, &[id(this), u64::from(ratio.to_bits()), u64::from(set)])
 }
 
-/// With `XAUDIO2_VOICE_NOPITCH` nothing is written (r1
+/// The ratio in effect after the last pass (D558 item 5); with
+/// `XAUDIO2_VOICE_NOPITCH` nothing is written (r1
 /// `src-flag-nopitch-ratio -1.000000`).
 extern "system" fn get_frequency_ratio(this: u64, out: u64) {
     if flags(this) & XAUDIO2_VOICE_NOPITCH != 0 {
@@ -409,9 +512,13 @@ extern "system" fn get_frequency_ratio(this: u64, out: u64) {
     }
 }
 
-extern "system" fn set_source_sample_rate(_this: u64, _rate: u32) -> u32 {
-    base::absent(15, b"voice-slots", b"IXAudio2SourceVoice::SetSourceSampleRate");
-    E_NOTIMPL
+/// D558 item 5 (r1 `par-srcrate-*`).
+extern "system" fn set_source_sample_rate(this: u64, rate: u32) -> u32 {
+    let h = xh(sel::SOURCE_RATE, &[id(this), u64::from(rate)]);
+    if h == S_OK {
+        store_u64(this + RATE, u64::from(rate));
+    }
+    h
 }
 
 // ------------------------------------------------------------ IXAudio2MasteringVoice
