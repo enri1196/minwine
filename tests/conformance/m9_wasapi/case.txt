@@ -50,6 +50,17 @@
 # are checks in both modes. r8 passed natively but ran the version before
 # D526, whose source changed, so the case still claims no native-windows
 # profile (D521) until a passing run of this version is filed.
+# Since D527 (Task 32 slice 14, native run r9 46243657325:
+# docs/m9-evidence/task32-wasapi-r9-windows/m9_wasapi/, exit 0, built from
+# 80e65e8): r9 passed with no differs line, but its native-mode "observe"
+# lines printed raw HRESULTs (0x plus eight hex digits), which the
+# native-windows replay refuses as absolute values, so the case cannot
+# claim it. The program now prints relations and names only: the
+# `again-then`, `refused-then` and `refused-next` answers are checks alone,
+# the loopback flag's answers (r4 to r9, r6 to r9 for the client after it)
+# are native checks, and the stream latency prints as zero or positive. The
+# source changed, so the case still claims no native-windows profile
+# (D521) until r10 of this version passes.
 exe = m9_wasapi.exe
 since = M9
 oracle = no

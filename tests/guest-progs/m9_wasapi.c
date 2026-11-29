@@ -84,6 +84,18 @@
 // Windows' answers, and `refused-next-*` checks the next, clean client;
 // natively the "observe" lines are still printed.
 //
+// D527 (native run r9 46243657325, built from 80e65e8): r9 passed (exit 0,
+// no differs line), but its "observe" lines printed raw HRESULTs (0x plus
+// eight hex digits), which the native-windows replay refuses as absolute
+// values, so the case could not claim it. The native output now prints
+// relations and names only: the `again-then-*`, `refused-then-*` and
+// `refused-next-*` answers are checks alone (a pass records they matched);
+// the loopback flag's answers, observed in r4 to r9, are native checks
+// (Initialize with SF_LOOPBACK S_OK, r4 to r9; a fresh client after it
+// Initialize S_OK, then `after-loopback-*` S_OK, S_OK, E_INVALIDARG as a
+// clean client, r6 to r9); the stream latency, still observed, prints as
+// "observe stream-latency zero|positive" (VB-CABLE's was zero in r8 and r9).
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=vbcable since D511, audio=scream before): without minwine's combase
 // export `minwine_com_set_pump` the program prints "observe native yes", uses
@@ -216,13 +228,14 @@ static int native_skipped(const Family *f) {
     return 0;
 }
 
-/// "observe <what> <hex>" (natively only).
-static void observe_hex(const char *what, unsigned long long v) {
+/// "observe <what> <relation>" (natively only): a relation or a name, never
+/// a raw value (D527).
+static void observe(const char *what, const char *relation) {
     char line[120];
     unsigned k = append(line, 0, sizeof line, "observe ");
     k = append(line, k, sizeof line, what);
     k = append(line, k, sizeof line, " ");
-    k = append_hex(line, k, sizeof line, v);
+    k = append(line, k, sizeof line, relation);
     append(line, k, sizeof line, "\n");
     out(line);
 }
@@ -535,7 +548,7 @@ static void family_initialize(IAudioClient **keep) {
     is(f, "Initialize again", (unsigned)M(p, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0),
        E_ALREADY_INIT_);
     // Windows' answers after a second Initialize (D526), checked in both
-    // modes and observed natively ("observe again-then-*").
+    // modes (D527: no longer printed natively).
     after_refusals(f, "again-then", p, 1);
     M(p, Release);
 
@@ -556,7 +569,7 @@ static void family_initialize(IAudioClient **keep) {
     t = 0;
     is(f, "GetStreamLatency", (unsigned)M(c, GetStreamLatency, &t), S_OK);
     if (native_)
-        observe_hex("stream-latency", (unsigned long long)t);
+        observe("stream-latency", t > 0 ? "positive" : t == 0 ? "zero" : "negative");
     else
         yes(f, "a positive latency", t > 0);
     is(f, "SetEventHandle without the flag", (unsigned)M(c, SetEventHandle, ev), E_EVENT_NOT_EXPECTED_);
@@ -857,9 +870,9 @@ static void family_convert(IAudioClient **keep, IAudioRenderClient **keep_rc, IA
 // ------------------------------------------------------------ refused Initialize calls
 
 /// GetStreamLatency, GetService(ISimpleAudioVolume) and
-/// GetService(IAudioClockAdjustment) of an initialised client, printed
-/// natively as "observe <b>-latency|-simplevol|-clockadj <hr>" (D522,
-/// D524) and checked in both modes (D526, native run r8): after a second
+/// GetService(IAudioClockAdjustment) of an initialised client, checked in
+/// both modes as "<b>-latency|-simplevol|-clockadj" (D526, native run r8;
+/// printed natively until D527, r9): after a second
 /// Initialize (`again`) AUDCLNT_E_DEVICE_INVALIDATED,
 /// AUDCLNT_E_NOT_INITIALIZED, AUDCLNT_E_NOT_INITIALIZED; otherwise S_OK,
 /// S_OK, E_INVALIDARG, with a positive latency under minwine (VB-CABLE
@@ -878,11 +891,6 @@ static void after_refusals(Family *f, const char *b, IAudioClient *c, int again)
     static const char *const sfx[3] = {"-latency", "-simplevol", "-clockadj"};
     for (unsigned i = 0; i < 3; i++)
         append(n[i], append(n[i], 0, sizeof n[i], b), sizeof n[i], sfx[i]);
-    if (native_) {
-        observe_hex(n[0], (unsigned)lat);
-        observe_hex(n[1], (unsigned)sv);
-        observe_hex(n[2], (unsigned)ca);
-    }
     if (again) {
         is(f, n[0], (unsigned)lat, E_INVALIDATED_);
         is(f, n[1], (unsigned)sv, E_NOT_INIT_);
@@ -927,8 +935,8 @@ static void family_refused(void) {
     is(f, "NULL format", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 0, 0, 0, 0), E_POINTER);
     is(f, "44100 Hz without AUTOCONVERTPCM",
        (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, &x.Format, 0), E_UNSUPPORTED_);
-    // Windows takes the loopback flag (D517); natively it is observed last,
-    // in observe_loopback (D519).
+    // Windows takes the loopback flag (D517); natively it is tried last, in
+    // native_loopback (D519, a check since D527).
     if (!native_)
         is(f, "the loopback flag (D477)",
            (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_LOOPBACK, 0, 0, mix, 0), E_INVALIDARG);
@@ -953,32 +961,33 @@ static void family_refused(void) {
 
 // ------------------------------------------------------------ the loopback flag, natively
 
-/// Natively, after every checked family (D519): the loopback flag's answer
-/// on a client of the sink, then what a fresh client of the same IMMDevice
-/// answers once that client was released.
-static void observe_loopback(void) {
+/// Natively, after every checked family (D519), part of the initialize
+/// family: the loopback flag on a client of the sink, which Windows takes
+/// (`initialize-loopback`, S_OK in r4 to r9; minwine refuses it, D477 item
+/// 1), then a fresh client of the same IMMDevice once that one was
+/// released, which answers as a clean client (`after-loopback-initialize`
+/// S_OK, `-latency` S_OK, `-simplevol` S_OK, `-clockadj` E_INVALIDARG in r6
+/// to r9; D522 item 1). Observed until D527, checked since.
+static void native_loopback(void) {
+    Family *f = &initialize_;
     IAudioClient *c = mkclient();
     WAVEFORMATEX *mix = 0;
-    if (!c || M(c, GetMixFormat, &mix) != S_OK) {
+    if (!c || M(c, GetMixFormat, &mix) != S_OK || !mix) {
+        fail(f, "a client for the loopback flag", 0, 1);
         rel(c);
         return;
     }
-    observe_hex("initialize-loopback",
-                (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_LOOPBACK, 0, 0, mix, 0));
+    is(f, "initialize-loopback (D517, r4 to r9)",
+       (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, SF_LOOPBACK, 0, 0, mix, 0), S_OK);
     M(c, Release);
     IAudioClient *d = mkclient();
     if (d) {
-        REFERENCE_TIME t = 0;
-        IUnknown *u = PAT;
-        observe_hex("after-loopback-initialize",
-                    (unsigned)M(d, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0));
-        observe_hex("after-loopback-latency", (unsigned)M(d, GetStreamLatency, &t));
-        observe_hex("after-loopback-simplevol", (unsigned)M(d, GetService, &g_iid_simplevol, (void **)&u));
-        rel(u);
-        u = PAT;
-        observe_hex("after-loopback-clockadj", (unsigned)M(d, GetService, &g_iid_clockadj, (void **)&u));
-        rel(u);
+        is(f, "after-loopback-initialize (D522, r6 to r9)",
+           (unsigned)M(d, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
+        after_refusals(f, "after-loopback", d, 0);
         M(d, Release);
+    } else {
+        fail(f, "a client after the loopback one", 0, 1);
     }
     co_free(mix);
 }
@@ -1072,7 +1081,7 @@ static DWORD WINAPI run_families(void *arg) {
         family_release(conv, conv_rc, conv_k);
         family_refused();
         if (native_)
-            observe_loopback();
+            native_loopback();
         M(sink_, Release);
     }
     M(enum_, Release);

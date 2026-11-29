@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D527
 - **Superseded by:** —
 
 **Decision.** On Windows, a second `IAudioClient::Initialize` on a client

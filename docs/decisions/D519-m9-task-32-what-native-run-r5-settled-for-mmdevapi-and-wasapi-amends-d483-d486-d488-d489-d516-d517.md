@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D522
+- **Amended by:** D522, D527
 - **Superseded by:** —
 
 **Decision.** The "to check" points of D516 and D517 that native run r5
