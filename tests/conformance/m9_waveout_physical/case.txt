@@ -8,7 +8,8 @@
 # physical-audio (D477 item 3, D529), only with --allow-physical-audio and
 # the user present, xtask records the analog input through the cable and
 # judges the tones against the reference's gains; the run is filed under
-# physical-evidence as r<N>.
+# physical-evidence as r<N>. Each stream closes right after its last
+# WHDR_DONE, so the tones' full length checks D531.
 exe = m9_waveout_physical.exe
 since = M9
 oracle = no

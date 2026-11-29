@@ -30,10 +30,23 @@ struct Dev {
     format: DeviceFormat,
     key: u32,
     now: u64,
+    /// The first drop of a handle meets the first barrier, then waits for
+    /// the second (a drop in progress, D531).
+    block_drop: Option<(Arc<std::sync::Barrier>, Arc<std::sync::Barrier>)>,
 }
 
 #[derive(Clone, Debug)]
 struct Mock(Arc<Mutex<Dev>>);
+
+impl Drop for Mock {
+    fn drop(&mut self) {
+        let block = self.dev().block_drop.take();
+        if let Some((entered, release)) = block {
+            entered.wait();
+            release.wait();
+        }
+    }
+}
 
 impl Mock {
     fn dev(&self) -> MutexGuard<'_, Dev> {
@@ -187,7 +200,7 @@ fn device(freq: u32, sample_frames: u32) -> DeviceFormat {
 impl Fixture {
     fn new() -> Self {
         Self {
-            table: StreamTable::new(),
+            table: StreamTable::without_drain_thread(),
             opened: Vec::new(),
             next_key: 100,
             device: device(48000, 480),
@@ -223,6 +236,7 @@ impl Fixture {
                     format,
                     key,
                     now: 0,
+                    block_drop: None,
                 })));
                 made = Some(m.clone());
                 Ok(m)
@@ -843,4 +857,189 @@ fn an_invalidated_stream_s_wake_signals_once() {
     let w = fx.table.on_wake(id).unwrap();
     assert!(w.signal && !w.flushed, "found invalidated");
     assert_eq!(fx.table.on_wake(id).unwrap(), WakeOutcome::default());
+}
+
+// ------------------------------------------------------------ closing drains (D531)
+
+/// Each test holds its mock and the fixture another: 2 references once the
+/// table has dropped its own.
+///
+/// A running playback stream whose device took `taken` of 1000 written
+/// frames (the mock's device buffer: 480 frames at 48000 Hz, a 20 ms drain).
+fn ran(fx: &mut Fixture, taken: usize) -> (StreamId, Mock) {
+    let (id, m) = fx.playback(f32_stereo(), 4800);
+    fx.table.write(id, 1000, bytes(1)).unwrap();
+    fx.table.start(id).unwrap();
+    m.take(taken);
+    (id, m)
+}
+
+#[test]
+fn a_closed_playback_stream_keeps_what_sdl_took_until_its_deadline() {
+    let mut fx = Fixture::new();
+    let (id, m) = ran(&mut fx, 480);
+    assert_eq!(m.queued_frames(), 520);
+    fx.table.close(id).unwrap();
+    // The id is stale at once; the slot is free.
+    assert_eq!(fx.table.status(id).unwrap_err(), StreamError::BadId);
+    assert_eq!(fx.table.close(id), Err(StreamError::BadId));
+    assert!(fx.table.is_empty());
+    // What the engine had not read is gone; the device keeps running, so
+    // what it took still plays.
+    assert_eq!(m.queued_frames(), 0, "SDL's queue cleared");
+    assert!(m.dev().running, "the logical device is left as it was");
+    assert_eq!(
+        (fx.table.draining(), Arc::strong_count(&m.0)),
+        (1, 3),
+        "the SDL stream is kept (and the fixture's and this test's clones)"
+    );
+    // At its deadline (at most MAX_DRAIN away) it goes.
+    assert_eq!(fx.table.reap_drained(Instant::now() + MAX_DRAIN), 1);
+    assert_eq!((fx.table.draining(), Arc::strong_count(&m.0)), (0, 2), "the SDL stream went");
+}
+
+#[test]
+fn a_stream_stopped_just_before_its_release_drains_too() {
+    let mut fx = Fixture::new();
+    let (id, m) = ran(&mut fx, 480);
+    fx.table.stop(id).unwrap();
+    fx.table.close(id).unwrap();
+    assert!(!m.dev().running, "it stays paused");
+    assert_eq!(fx.table.draining(), 1);
+    fx.table.reap_drained(Instant::now() + MAX_DRAIN);
+    assert_eq!(Arc::strong_count(&m.0), 2);
+}
+
+#[test]
+fn capture_idle_and_invalidated_streams_close_at_once() {
+    let mut fx = Fixture::new();
+    // Capture: nothing to drain.
+    let (c, cm) = fx.capture(s16_stereo(), 1000);
+    fx.table.start(c).unwrap();
+    cm.deliver(480, 1);
+    fx.table.close(c).unwrap();
+    // Never started: no callback ran.
+    let (n, nm) = fx.playback(f32_stereo(), 4800);
+    fx.table.write(n, 100, bytes(1)).unwrap();
+    fx.table.close(n).unwrap();
+    assert_eq!(nm.queued_frames(), 100, "dropped as it was, not cleared");
+    // Stopped longer ago than its drain time (20 ms).
+    let (s, sm) = ran(&mut fx, 480);
+    fx.table.stop(s).unwrap();
+    sm.dev().now += 20_000_000;
+    fx.table.close(s).unwrap();
+    // Invalidated: its device is gone.
+    let (l, lm) = ran(&mut fx, 480);
+    let key = lm.key();
+    fx.table
+        .apply_stream_events(false, &[StreamEvent::DeviceLost { key, direction: Direction::Playback }], |_, _| true);
+    fx.table.close(l).unwrap();
+    assert_eq!(fx.table.draining(), 0);
+    for m in [&cm, &nm, &sm, &lm] {
+        assert_eq!(Arc::strong_count(&m.0), 2, "dropped at once");
+    }
+}
+
+#[test]
+fn at_most_sixty_four_streams_drain() {
+    let mut fx = Fixture::new();
+    for _ in 0..MAX_STREAMS {
+        let (id, _) = ran(&mut fx, 480);
+        fx.table.close(id).unwrap();
+    }
+    assert_eq!(fx.table.draining(), MAX_STREAMS);
+    let (id, m) = ran(&mut fx, 480);
+    fx.table.close(id).unwrap();
+    assert_eq!(fx.table.draining(), MAX_STREAMS);
+    assert_eq!(Arc::strong_count(&m.0), 2, "the 65th is dropped at once");
+    fx.table.reap_drained(Instant::now() + MAX_DRAIN);
+    assert_eq!(fx.table.draining(), 0);
+}
+
+#[test]
+fn close_all_waits_for_the_drains_then_drops_everything() {
+    let mut fx = Fixture::new();
+    let (closed, cm) = ran(&mut fx, 480);
+    fx.table.close(closed).unwrap();
+    let (_, om) = ran(&mut fx, 480);
+    let (_, idle) = fx.playback(f32_stereo(), 4800);
+    let start = Instant::now();
+    fx.table.close_all();
+    let waited = start.elapsed();
+    assert!(fx.table.is_empty());
+    assert_eq!(fx.table.draining(), 0);
+    assert_eq!(om.queued_frames(), 0, "the open stream's unread frames cleared");
+    for m in [&cm, &om, &idle] {
+        assert_eq!(Arc::strong_count(&m.0), 2, "every SDL stream dropped");
+    }
+    assert!(waited >= Duration::from_millis(20) - Duration::from_millis(1), "its drain time: {waited:?}");
+}
+
+#[test]
+fn the_drain_time_is_twice_the_device_buffer_at_most_max_drain() {
+    let mut fx = Fixture::new();
+    // 48000 frames at 48000 Hz: two seconds twice, capped at 100 ms.
+    fx.device = device(48000, 48000);
+    let (_, m) = ran(&mut fx, 480);
+    let start = Instant::now();
+    fx.table.close_all();
+    let waited = start.elapsed();
+    assert_eq!(Arc::strong_count(&m.0), 2);
+    assert!(waited >= MAX_DRAIN - Duration::from_millis(1), "{waited:?}");
+    assert!(waited < Duration::from_secs(2), "capped: {waited:?}");
+}
+
+#[test]
+fn close_all_waits_for_a_drop_in_progress() {
+    use std::sync::Barrier;
+    use std::sync::atomic::AtomicBool;
+    let mut fx = Fixture::new();
+    let (id, m) = ran(&mut fx, 480);
+    fx.table.close(id).unwrap();
+    let (entered, release) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+    m.dev().block_drop = Some((entered.clone(), release.clone()));
+    let returned = AtomicBool::new(false);
+    std::thread::scope(|sc| {
+        // The reaper takes the stream out of the list and blocks in its drop.
+        let reaper = sc.spawn(|| fx.table.reap_drained(Instant::now() + MAX_DRAIN));
+        entered.wait();
+        assert_eq!(fx.table.draining(), 0, "taken out of the list");
+        let closer = sc.spawn(|| {
+            fx.table.close_all();
+            returned.store(true, Ordering::SeqCst);
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        let early = returned.load(Ordering::SeqCst);
+        // Released before asserting, so a failure cannot hang the scope.
+        release.wait();
+        assert_eq!(reaper.join().unwrap(), 1);
+        closer.join().unwrap();
+        assert!(!early, "close_all returned while a drop was in progress");
+    });
+    assert!(returned.load(Ordering::SeqCst));
+}
+
+#[test]
+fn the_drain_thread_wakes_for_an_earlier_deadline() {
+    let mut fx = Fixture::new();
+    fx.table = StreamTable::new();
+    // A: 100 ms (capped); B, closed after it: 2 ms.
+    fx.device = device(48000, 48000);
+    let (a, am) = ran(&mut fx, 480);
+    fx.device = device(48000, 48);
+    let (b, bm) = ran(&mut fx, 48);
+    fx.table.close(a).unwrap();
+    // The thread is asleep until A's deadline when B arrives.
+    std::thread::sleep(Duration::from_millis(10));
+    fx.table.close(b).unwrap();
+    let start = Instant::now();
+    while Arc::strong_count(&bm.0) > 2 && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(Arc::strong_count(&bm.0), 2, "B went");
+    assert_eq!(Arc::strong_count(&am.0), 3, "B went before A's deadline, not with it");
+    while Arc::strong_count(&am.0) > 2 && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!((Arc::strong_count(&am.0), fx.table.draining()), (2, 0), "A went at its deadline");
 }

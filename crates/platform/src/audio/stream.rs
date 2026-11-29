@@ -38,10 +38,22 @@
 //! stopped), `delivered` and `captured` for capture. Padding is SDL's queued
 //! bytes divided by SDL's frame size (D473: 24-bit packed samples are
 //! widened before SDL sees them). Nothing here measures a latency.
+//!
+//! **Closing drains (D531).** A playback stream whose callback ran within
+//! its drain time (twice SDL's device buffer, at most [`MAX_DRAIN`]) leaves
+//! its slot at once, has SDL's queue cleared (the frames the engine has not
+//! read go, as at Windows' `Release`) and keeps its SDL stream and logical
+//! device until the deadline, so what SDL already took still plays: SDL's
+//! PipeWire backend destroys its stream undrained when the last logical
+//! device closes. A host thread, running only while a stream drains and
+//! woken when one is added, destroys each at its deadline with no list lock
+//! held across SDL; `close_all` waits at most [`MAX_DRAIN`] in all, then for
+//! any drop in progress.
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use sys::sdl::audio::{AudioStream, StreamCounters, StreamSpec, Target};
 
@@ -53,6 +65,11 @@ pub const MAX_STREAMS: usize = 64;
 
 /// The longest capacity, in seconds at the stream's rate (D468).
 pub const MAX_SECONDS: u32 = 2;
+
+/// The longest a closed playback stream drains, and the longest
+/// [`StreamTable::close_all`] waits (D531): SDL's own bound for its threaded
+/// backends.
+pub const MAX_DRAIN: Duration = Duration::from_millis(100);
 
 /// The calls the model makes on one SDL stream: `sys`'s [`AudioStream`] in
 /// production, a mock with explicit device steps in tests (D468).
@@ -418,11 +435,75 @@ struct Slots<B> {
     generations: Vec<u64>,
 }
 
+/// Closed playback streams waiting for their drain deadline (D531): at
+/// most [`MAX_STREAMS`].
+#[derive(Debug)]
+struct Drains<B> {
+    list: Mutex<DrainList<B>>,
+    /// Wakes the drain thread when a stream is added (it may be due
+    /// earlier than the thread's next deadline).
+    added: Condvar,
+    /// Held across the drop of entries taken out of the list, so
+    /// [`StreamTable::close_all`] can wait for a drop in progress before
+    /// SDL's audio quits. Lock order: `reaping` before `list`, never the
+    /// reverse.
+    reaping: Mutex<()>,
+}
+
+#[derive(Debug)]
+struct DrainList<B> {
+    entries: Vec<(Instant, Arc<Mutex<Stream<B>>>)>,
+    /// The drain thread runs (it ends when the list empties).
+    thread: bool,
+}
+
+impl<B: StreamBackend> Drains<B> {
+    /// Take the entries due at `now` out of the list, for the caller to
+    /// drop outside the lock.
+    fn due(&self, now: Instant) -> Vec<Arc<Mutex<Stream<B>>>> {
+        let mut l = lock(&self.list);
+        let (due, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut l.entries).into_iter().partition(|(t, _)| *t <= now);
+        l.entries = keep;
+        due.into_iter().map(|(_, s)| s).collect()
+    }
+
+    /// Drop the entries due at `now`, holding `reaping` across the drop:
+    /// how many went.
+    fn reap(&self, now: Instant) -> usize {
+        let _reaping = lock(&self.reaping);
+        let due = self.due(now);
+        let n = due.len();
+        drop(due);
+        n
+    }
+
+    /// The drain thread: destroy each stream at its deadline, waking early
+    /// when a stream is added; end when none is left.
+    fn run(&self) {
+        loop {
+            self.reap(Instant::now());
+            let l = lock(&self.list);
+            let Some(next) = l.entries.iter().map(|(t, _)| *t).min() else {
+                let mut l = l;
+                l.thread = false;
+                return;
+            };
+            let wait = next.saturating_duration_since(Instant::now());
+            if !wait.is_zero() {
+                drop(self.added.wait_timeout(l, wait).unwrap_or_else(PoisonError::into_inner));
+            }
+        }
+    }
+}
+
 /// A process's streams (D468): at most [`MAX_STREAMS`], each one SDL
 /// logical device with one bound SDL stream.
 #[derive(Debug)]
 pub struct StreamTable<B = AudioStream> {
     slots: Mutex<Slots<B>>,
+    drains: Arc<Drains<B>>,
+    /// Start the drain thread (the mock tests reap by hand instead).
+    drain_thread: bool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -451,7 +532,20 @@ impl<B: StreamBackend> StreamTable<B> {
                 entries: (0..MAX_STREAMS).map(|_| None).collect(),
                 generations: vec![0; MAX_STREAMS],
             }),
+            drains: Arc::new(Drains {
+                list: Mutex::new(DrainList { entries: Vec::new(), thread: false }),
+                added: Condvar::new(),
+                reaping: Mutex::new(()),
+            }),
+            drain_thread: true,
         }
+    }
+
+    /// A table whose drained streams go only through [`Self::reap_drained`]
+    /// and [`Self::close_all`] (deterministic tests).
+    #[cfg(test)]
+    fn without_drain_thread() -> Self {
+        Self { drain_thread: false, ..Self::new() }
     }
 
     /// The streams open now.
@@ -556,8 +650,10 @@ impl<B: StreamBackend> StreamTable<B> {
     }
 
     /// Close: free the slot, then (outside the slot lock) drop the SDL
-    /// stream, which detaches its callback first (`sys`). A wake handler
-    /// still holding the stream drops it when it finishes.
+    /// stream, which detaches its callback first (`sys`), or, for a
+    /// playback stream that ran within its drain time, clear its queue and
+    /// keep it until its deadline (D531). A wake handler still holding the
+    /// stream drops it when it finishes.
     pub fn close(&self, id: StreamId) -> Result<(), StreamError> {
         let entry = {
             let mut slots = lock(&self.slots);
@@ -567,14 +663,77 @@ impl<B: StreamBackend> StreamTable<B> {
             }
             e.take()
         };
-        drop(entry);
+        if let Some(e) = entry {
+            self.retire(e.stream);
+        }
         Ok(())
     }
 
-    /// Close every stream (`stop_platform`, before SDL's audio quits).
+    /// A closed stream: drained (D531) or dropped now, outside every lock.
+    fn retire(&self, stream: Arc<Mutex<Stream<B>>>) {
+        let Some(wait) = lock(&stream).drain_time() else {
+            drop(stream);
+            return;
+        };
+        let rejected = {
+            let mut l = lock(&self.drains.list);
+            if l.entries.len() >= MAX_STREAMS {
+                Some(stream)
+            } else {
+                l.entries.push((Instant::now() + wait, stream));
+                self.drains.added.notify_one();
+                if self.drain_thread && !l.thread {
+                    let d = Arc::clone(&self.drains);
+                    l.thread =
+                        std::thread::Builder::new().name("minwine-audio-drain".into()).spawn(move || d.run()).is_ok();
+                    // No thread: nothing would destroy it; it goes now.
+                    if !l.thread { l.entries.pop().map(|(_, s)| s) } else { None }
+                } else {
+                    None
+                }
+            }
+        };
+        drop(rejected);
+    }
+
+    /// Destroy the drained streams due at `now` (D531): how many went.
+    pub fn reap_drained(&self, now: Instant) -> usize {
+        self.drains.reap(now)
+    }
+
+    /// The closed streams still draining (D531).
+    pub fn draining(&self) -> usize {
+        lock(&self.drains.list).entries.len()
+    }
+
+    /// Close every stream (`stop_platform`, before SDL's audio quits): the
+    /// playback streams that ran and the streams still draining get the
+    /// rest of their drain time, at most [`MAX_DRAIN`] in all (D531); then
+    /// everything is dropped, and a drop in progress on the drain thread is
+    /// waited for.
     pub fn close_all(&self) {
         let entries: Vec<_> = lock(&self.slots).entries.iter_mut().filter_map(Option::take).collect();
+        let now = Instant::now();
+        let mut until = now;
+        for e in &entries {
+            if let Some(d) = lock(&e.stream).drain_time() {
+                until = until.max(now + d);
+            }
+        }
+        let draining = std::mem::take(&mut lock(&self.drains.list).entries);
+        if let Some(t) = draining.iter().map(|(t, _)| *t).max() {
+            until = until.max(t);
+        }
+        let wait = until.saturating_duration_since(now).min(MAX_DRAIN);
+        if !wait.is_zero() {
+            std::thread::sleep(wait);
+        }
         drop(entries);
+        drop(draining);
+        // A drop the drain thread (or `reap_drained`) started on entries it
+        // had already taken out of the list ends before this returns, so
+        // SDL's audio never quits under it. `list` is not held here.
+        drop(lock(&self.drains.reaping));
     }
 
     /// Start (`SDL_ResumeAudioStreamDevice`): true when it was stopped.
@@ -747,6 +906,27 @@ impl<B: StreamBackend> Stream<B> {
         self.state = StreamState::Running;
         self.frozen = None;
         Ok(true)
+    }
+
+    /// D531: a closing playback stream's drain time, its queue cleared
+    /// first; `None` to destroy it at once (capture, invalidated, no
+    /// callback within the drain time, or SDL refused).
+    fn drain_time(&mut self) -> Option<Duration> {
+        if self.direction != Direction::Playback || self.live().is_err() {
+            return None;
+        }
+        let dev = self.backend.device_format().ok()?;
+        if dev.freq == 0 {
+            return None;
+        }
+        let max = u64::try_from(MAX_DRAIN.as_nanos()).unwrap_or(u64::MAX);
+        let ns = (2 * u64::from(dev.sample_frames) * 1_000_000_000 / u64::from(dev.freq)).min(max);
+        let last = self.backend.counters().last_callback_ns;
+        if ns == 0 || last == 0 || self.backend.now_ns().saturating_sub(last) >= ns {
+            return None;
+        }
+        self.backend.clear().ok()?;
+        Some(Duration::from_nanos(ns))
     }
 
     fn stop(&mut self) -> Result<bool, StreamError> {

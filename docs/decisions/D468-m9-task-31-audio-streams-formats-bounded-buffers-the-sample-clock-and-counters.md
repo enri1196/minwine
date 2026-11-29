@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-27
 - **Milestone:** M9
-- **Amended by:** D473, D474
+- **Amended by:** D473, D474, D531
 - **Superseded by:** —
 
 **Decision.** A guest audio stream is one SDL logical device with one

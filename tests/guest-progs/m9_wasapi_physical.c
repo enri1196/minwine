@@ -19,6 +19,10 @@
 //   16-bit stereo client through AUTOCONVERTPCM | SRC_DEFAULT_QUALITY.
 // xtask records the tones: the sink's monitor in audio-loopback (D476),
 // the analog input through the cable in physical-audio (D529 item 5).
+// Each client stops and releases as soon as its padding reaches 0: what
+// the engine has read still plays on Windows, so the recorded tones must
+// be whole (D531: before it, the immediate Release left tone B 1154
+// frames short).
 //
 // Families: tone-a, tone-b. Each prints "<family>: ok" or "FAIL <family>
 // <what>" for its first failed check (names only, no values), then
@@ -151,7 +155,7 @@ static IMMDevice *dev_;
 
 /// Play `frames` of `src` (`align` bytes each) on a fresh shared-mode,
 /// event-driven client in `fmt`, refilling on each event, then wait for
-/// the padding to drain and stop.
+/// the padding to drain, then stop and release at once (D531).
 static void play(Family *f, const WAVEFORMATEX *fmt, DWORD flags, const BYTE *src, UINT32 frames, UINT32 align) {
     IAudioClient *c = 0;
     IAudioRenderClient *rc = 0;
@@ -206,9 +210,8 @@ static void play(Family *f, const WAVEFORMATEX *fmt, DWORD flags, const BYTE *sr
             break;
     }
     yes(f, "the padding drained", pad == 0);
-    // What the engine has read still plays before Stop (the device's own
-    // latency); 100 ms covers it.
-    Sleep(100);
+    // No wait: what the engine has read plays after Stop and Release
+    // (D531), and the recording checks it.
     ok(f, "Stop", M(c, Stop));
     M(rc, Release);
     M(c, Release);

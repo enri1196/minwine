@@ -240,7 +240,13 @@ with event-driven refill, IAudioCaptureClient with event-driven capture,
 IAudioClock/IAudioClock2, IAudioStreamVolume, and audio sessions with
 their controls, session volumes and events. Device arrival, loss and
 default changes reach IMMNotificationClient, and a removed device's
-streams answer AUDCLNT_E_DEVICE_INVALIDATED. ActivateAudioInterfaceAsync
+streams answer AUDCLNT_E_DEVICE_INVALIDATED. What the engine has read
+still plays after Stop and Release, as on Windows: a released stream
+keeps SDL's device buffer for up to 100 ms (D531), so a short sound is not
+cut. The answers Microsoft's documentation leaves open were taken from
+native Windows runs on a VB-CABLE endpoint (D507 to D528), and the
+m9_mmdevice, m9_wasapi, m9_wasapi_activate, m9_wasapi_capture and
+m9_wasapi_session cases pass on Windows as well. ActivateAudioInterfaceAsync
 (D493, D494) completes on an MTA thread of its own and activates the audio
 clients; through the default device interfaces it gives Windows 10's
 automatic stream routing: the stream follows the default device when it
