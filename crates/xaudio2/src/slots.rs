@@ -64,6 +64,26 @@ pub const IXAUDIO2_SOURCE_VOICE: [&str; 10] = [
 /// IXAudio2MasteringVoice's own slot, after IXAudio2Voice's.
 pub const IXAUDIO2_MASTERING_VOICE: [&str; 1] = ["GetChannelMask"];
 
+/// IXAPO (`xapo.h`; D560 items 2 and 3).
+pub const IXAPO: [&str; 13] = [
+    "QueryInterface",
+    "AddRef",
+    "Release",
+    "GetRegistrationProperties",
+    "IsInputFormatSupported",
+    "IsOutputFormatSupported",
+    "Initialize",
+    "Reset",
+    "LockForProcess",
+    "UnlockForProcess",
+    "Process",
+    "CalcInputFrames",
+    "CalcOutputFrames",
+];
+
+/// IXAPOParameters (`xapo.h`).
+pub const IXAPO_PARAMETERS: [&str; 5] = ["QueryInterface", "AddRef", "Release", "SetParameters", "GetParameters"];
+
 /// IXAudio2VoiceCallback (the program's object).
 pub const IXAUDIO2_VOICE_CALLBACK: [&str; 7] = [
     "OnVoiceProcessingPassStart",

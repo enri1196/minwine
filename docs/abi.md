@@ -3963,7 +3963,7 @@ lines, once each: `restriction winmm-acm absent: PlaySound ...`,
 winmm-playsound-system absent` (`SND_SYSTEM` plays in the process's own
 session), `winmm: PlaySound could not start its thread`.
 
-## M9 XAudio2 (D549 to D558)
+## M9 XAudio2 (D549 to D560)
 
 M9 Task 34 appends window-bridge operation **115 `XAUDIO2`**
 (`nt_types::window::XAUDIO2`, `LAST` is now 115), `[selector, ...]`, the
@@ -3991,7 +3991,7 @@ a callback during `PASS` ends the gate call with that exit (D550 item 6).
 | 4 `THREAD_REGISTER` | engine, thunk, module | on the engine's thread: its D232 callback context for the DLL's thunk |
 | 5 `PASS` | engine, out\*, quanta (at most 64) | on that thread: `quanta` passes of FAudio's engine into `out` (32-bit float, the mastering voice's channels) |
 | 6 `MASTER_CREATE` | engine, channels, rate, details flags, out\* | the mastering voice; `out` gets its id and the quantum in frames (two u32); refused from a callback or with one already |
-| 7 `SOURCE_CREATE` | engine, format\*, bytes (at most 50), flags, max ratio, callback object, sends\*, send count | D554 item 7's and D556's checks, the send list's (D558 item 2), then `FAudio_CreateSourceVoice`; high half the voice id; refused from a callback. Sends are `count` pairs of u64 `[voice id, send flags]`; the count `SENDS_DEFAULT` (`u64::MAX`) is a NULL list (the mastering voice) |
+| 7 `SOURCE_CREATE` | engine, format\*, bytes (at most 50), flags, max ratio, callback object, sends\*, send count, chain\*, chain count | D554 item 7's and D556's checks, the send list's (D558 item 2), then `FAudio_CreateSourceVoice`; high half the voice id; refused from a callback. Sends are `count` pairs of u64 `[voice id, send flags]`; the count `SENDS_DEFAULT` (`u64::MAX`) is a NULL list (the mastering voice); the chain as `CHAIN`'s |
 | 8 `VOICE_DESTROY` | voice | a source or submix voice from a callback on its engine's thread is destroyed after the pass, with no callback before (D550 item 7); a voice another voice sends to, and a mastering voice with other voices, stay (`XAUDIO2_E_INVALID_CALL`, D558 item 3) |
 | 9 `VOICE_DETAILS` | voice, out\* | the 16-byte `XAUDIO2_VOICE_DETAILS` |
 | 10 `SOURCE_START`, 11 `SOURCE_STOP` | voice, flags, operation set | with D554 item 8's flag checks |
@@ -4003,7 +4003,7 @@ a callback during `PASS` ends the gate call with that exit (D550 item 6).
 | 18 `EXIT_LOOP` | voice, operation set | |
 | 20 `COMMIT` | engine, operation set | `XAUDIO2_INVALID_OPSET` refused |
 | 21 `ENGINE_EVENTS` | engine, on | whether the DLL has engine callbacks to call |
-| 22 `SUBMIX_CREATE` | engine, channels, rate, flags, stage, sends\*, send count | D558 item 1's checks and the send list's; high half the voice id; refused from a callback or without a mastering voice |
+| 22 `SUBMIX_CREATE` | engine, channels, rate, flags, stage, sends\*, send count, chain\*, chain count | D558 item 1's checks and the send list's; high half the voice id; refused from a callback or without a mastering voice |
 | 23 `OUTPUT_VOICES` | voice, sends\*, send count | SetOutputVoices (D558 item 2); the voice's matrices and output filters go back to the defaults |
 | 24 `CHANNEL_VOLUMES`, 25 `CHANNEL_VOLUMES_GET` | voice, count, levels\* or out\*, operation set | the voice's channel count of f32 levels within ±2^24; GET gives the levels most recently set |
 | 26 `OUTPUT_MATRIX`, 27 `OUTPUT_MATRIX_GET` | voice, destination id (0: the only send), source channels, destination channels, levels\* or out\*, operation set | the counts must be the voices'; GET gives the levels most recently set, else the matrix in effect |
@@ -4011,6 +4011,17 @@ a callback during `PASS` ends the gate call with that exit (D550 item 6).
 | 30 `OUTPUT_FILTER`, 31 `OUTPUT_FILTER_GET` | voice, destination id, parameters\* or out\*, operation set | as 28 and 29 on a send with `XAUDIO2_SEND_USEFILTER` |
 | 32 `SOURCE_RATE` | voice, rate | SetSourceSampleRate (D558 item 5): 1000 to 200000, no buffer queued |
 | 33 `PERF` | engine, out\* | the 64-byte `XAUDIO2_PERFORMANCE_DATA` as the runtime knows it (D558 item 8); the DLL writes the latency and the glitches |
+| 34 `EFFECT_CREATE` | kind, init\*, init bytes | one of the DLL's effects (`xaudio2::effect::Kind::code`: 2.9 reverb, 2.8 reverb, volume meter, FXEQ, FXMasteringLimiter, FXReverb, FXEcho) over FAudio's; CreateFX's initial parameters used when their size is the effect's (D560 item 1); high half the effect id |
+| 35 `EFFECT_RELEASE` | effect | the program's last reference; the effect lives while a chain holds it; high half the chains that still do (0 or 1) |
+| 36 `EFFECT_USES` | effect | high half the chains that hold it (AddRef and Release add two per chain, D560 item 2) |
+| 37 `EFFECT_PARAMS_GET`, 38 `EFFECT_PARAMS_SET` | effect, params\* or out\*, bytes | IXAPOParameters on the effect: as 43 and 42 |
+| 39 `CHAIN` | voice, chain\*, count | SetEffectChain: `count` (at most 64) triples of u64 `[effect id, initial state, output channels]`, 0 for none; D560 item 4's checks (each effect in one chain at a time, the channel rules, the output count unchanged; a mastering voice's must keep its channels) before FAudio |
+| 40 `EFFECT_ENABLE` | voice, index, enable, operation set | EnableEffect (1) or DisableEffect (0); an index past the chain `XAUDIO2_E_INVALID_CALL` |
+| 41 `EFFECT_STATE` | voice, index | high half GetEffectState's BOOL; `XAUDIO2_E_INVALID_CALL` past the chain (the DLL writes nothing) |
+| 42 `EFFECT_SET` | voice, index, params\*, bytes, operation set | SetEffectParameters: the effect's exact size (Microsoft's layouts: 2.9 reverb 57, 2.8 reverb 52, FXEQ 48, limiter 8, FXReverb 8, FXEcho 12), the reverbs' documented ranges, nothing on the meter (D560 item 5) |
+| 43 `EFFECT_GET` | voice, index, out\*, bytes | GetEffectParameters: from 1 byte, the smaller of `bytes` and the effect's size written; the meter takes the 20-byte `XAUDIO2FX_VOLUMEMETER_LEVELS`, its ChannelCount the meter's, and gets the last pass's peak and RMS levels in the program's arrays (D560 item 5) |
+| 44 `X3D_INIT` | mask, speed (f32 bits), out\* | X3DAudioInitialize's 20-byte handle (F3DAudio's layout, Windows'; mask 0 as one channel, D560 item 6) into `out` |
+| 45 `X3D_CALC` | handle\*, listener\*, emitter\*, flags, dsp\* | X3DAudioCalculate on guarded host copies with D560 item 6's bounds: the matrix, delays and the eight outputs written back (S_OK), or nothing (S_FALSE) |
 
 **Callbacks** (D550 item 6). Inside `PASS`, each FAudio callback becomes a
 nested guest call on the engine's thread: `thunk(kind, object, a, b)`. A
@@ -4033,9 +4044,17 @@ Windows' ordinals: XAudio2Create 1, CreateAudioReverb 2,
 CreateAudioVolumeMeter 3, CreateFX 4, X3DAudioCalculate 5,
 X3DAudioInitialize 6, CreateAudioReverbV2_8 7,
 XAudio2CreateWithVersionInfo 9. IXAudio2SubmixVoice's vtable is
-IXAudio2Voice's 19 slots. The later slices' exports and slots answer
-`E_NOTIMPL` (void ones write nothing) with one line each, `restriction
-xaudio2-<row> absent: <what> (a later slice of M9 Task 34)`. Other lines:
+IXAudio2Voice's 19 slots. The effect objects (D560) are heap blocks with
+an IXAPO vtable (IUnknown and IXAPO, 13 slots) and an IXAPOParameters one
+(5 slots) and the runtime's effect id; GetRegistrationProperties and the
+format answers are the DLL's own (r1's values, CoTaskMemAlloc blocks);
+X3DAudioInitialize and X3DAudioCalculate read and write the handle in the
+program's memory themselves. Restriction lines: `restriction
+xaudio2-custom-xapo absent: a program's own XAPO in an effect chain ...`
+(E_NOTIMPL, D549 item 5), `restriction xaudio2-xapo-direct absent:
+IXAPO::<method> called by the program on this DLL's effect ...`,
+`restriction xaudio2-effects absent: a mastering voice's effect chain that
+changes its channel count`. Other lines:
 `xaudio2: the engine thread could not start`, `xaudio2: COM or mmdevapi is
 not available to the engine thread`, `xaudio2: the engine thread's callback
 context was refused`, `xaudio2: the engine thread did not end within 10 s`,

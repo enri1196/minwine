@@ -1,16 +1,19 @@
-# M9 Task 34 slices 3 and 4 (D550, D551, D552, D554, D556 to D558):
+# M9 Task 34 slices 3 to 5 (D550, D551, D552, D554, D556 to D558, D560):
 # XAudio2 2.9 through our xaudio2_9.dll over FAudio's core
 # (tests/guest-progs/m9_xaudio2.c). Self-checking: Wine's XAudio2 is not
 # Windows'. Every expected value is Windows' answer from native run r1 of
 # m9_xaudio2_probe (run 46284068247, D554), native run r2 of this program
 # (run 46290147775, D557) or Microsoft's documentation as D556 and D558
-# cite it, except the [minwine] lines, which the program observes
+# and D560 cite it, except the [minwine] lines, which the program observes
 # natively. Inside the profile's own PipeWire instance: CreateMasteringVoice
 # without COM, creation, QI and counts, mastering voices, buffers and
 # GetState, the callback order and threads, submix routes, matrices,
 # volumes, frequency ratios, operation sets, MS-ADPCM, the parameter
 # limits, performance data, StopEngine, flush timing, DestroyVoice, and
-# calls made from callbacks. xtask records the test sink's monitor and
+# calls made from callbacks, effects and their chains, the volume meter's
+# levels, a program's own XAPO (refused, D549 item 5), and X3DAudio's
+# reference calculations (r1's handles; F3DAudio's own matrix, delay and
+# cone values under minwine, D560 item 6). xtask records the test sink's monitor and
 # checks the tones the program plays at fixed times after its start
 # (their windows on the case clock):
 # - tone: left 440 Hz and right 660 Hz at 0.5 for 1.5 s, one 16-bit stereo
@@ -21,7 +24,9 @@
 # - opset: left 770 Hz and right 990 Hz at 0.5 for 1 s, a full-scale stereo
 #   source whose Start and channel volumes of 0.5 wait for CommitChanges
 #   (6.8 s);
-# - adpcm: right 330 Hz at 0.5 for 1 s, MS-ADPCM (9.4 s).
+# - adpcm: right 330 Hz at 0.5 for 1 s, MS-ADPCM (9.4 s);
+# - fx: left 880 Hz at 0.5 for 1 s, a mono source through a dry 2.9 reverb
+#   (WetDryMix 0) and a volume meter (11.8 s).
 # Run r2 of this program (exit 255, before D557) is not this program's
 # verdict, so the case claims no native-windows profile yet.
 exe = m9_xaudio2.exe
@@ -30,7 +35,7 @@ oracle = no
 timeout-seconds = 90
 profiles = audio-loopback
 release-profiles = audio-loopback
-audio-record-ms = 11500
+audio-record-ms = 14000
 audio-tone = left 440 0.5 1500 0..1200
 audio-tone = right 660 0.5 1500 0..1200
 audio-tone = right 550 0.5 1000 2800..4000
@@ -38,8 +43,12 @@ audio-tone = left 660 0.5 1000 4100..5300
 audio-tone = left 770 0.5 1000 6400..7500
 audio-tone = right 990 0.5 1000 6400..7500
 audio-tone = right 330 0.5 1000 8900..10100
-# Slice 3's later-slice slots write no restriction line in this program,
-# and no operation 115 failure is logged.
+audio-tone = left 880 0.5 1000 11300..12500
+# No operation 115 failure is logged;
+# the one restriction line is the program's own XAPO's (D549 item 5, D560).
 stderr-lacks = minwine[guest]: xaudio2:
-stderr-lacks = minwine[guest]: restriction xaudio2-
+stderr-lacks = minwine[guest]: restriction xaudio2-xapo-direct
+stderr-lacks = minwine[guest]: restriction xaudio2-effects
+stderr-lacks = minwine[guest]: restriction xaudio2-unreadable-buffer
+stderr-has = minwine[guest]: restriction xaudio2-custom-xapo absent: a program's own XAPO in an effect chain
 stderr-lacks = minwine[guest]: mmdevapi:

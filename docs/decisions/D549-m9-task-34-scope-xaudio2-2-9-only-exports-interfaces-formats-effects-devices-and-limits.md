@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** D554, D556, D558
+- **Amended by:** D554, D556, D558, D560
 - **Superseded by:** —
 
 **Decision.** Task 34 provides one guest DLL, `xaudio2_9.dll`, with

@@ -597,9 +597,10 @@ pub mod xaudio2 {
     /// gets the voice id and the quantum in frames (two u32).
     pub const MASTER_CREATE: u64 = 6;
     /// `[engine, format*, format bytes, flags, max ratio (f32 bits),
-    /// callback object, sends*, send count]`: high half the voice id. The
-    /// sends are `send count` pairs of u64 `[voice id, send flags]`; a count
-    /// of [`SENDS_DEFAULT`] is a NULL list (the mastering voice).
+    /// callback object, sends*, send count, chain*, chain count]`: high
+    /// half the voice id. The sends are `send count` pairs of u64 `[voice
+    /// id, send flags]`; a count of [`SENDS_DEFAULT`] is a NULL list (the
+    /// mastering voice). The chain is [`CHAIN`]'s.
     pub const SOURCE_CREATE: u64 = 7;
     /// `[voice]`: from inside a callback on the engine's thread, deferred
     /// to the end of the pass (D550 item 7). `XAUDIO2_E_INVALID_CALL` when
@@ -633,8 +634,9 @@ pub mod xaudio2 {
     pub const COMMIT: u64 = 20;
     /// `[engine, on]`: whether the facade has engine callbacks to call.
     pub const ENGINE_EVENTS: u64 = 21;
-    /// `[engine, channels, rate, flags, stage, sends*, send count]`: high
-    /// half the voice id (D558 item 1); the sends as SOURCE_CREATE's.
+    /// `[engine, channels, rate, flags, stage, sends*, send count, chain*,
+    /// chain count]`: high half the voice id (D558 item 1); the sends as
+    /// SOURCE_CREATE's, the chain as [`CHAIN`]'s.
     pub const SUBMIX_CREATE: u64 = 22;
     /// `[voice, sends*, send count]`: SetOutputVoices (D558 item 2).
     pub const OUTPUT_VOICES: u64 = 23;
@@ -666,6 +668,40 @@ pub mod xaudio2 {
     /// runtime knows it (D558 item 8; the facade writes the latency and
     /// the glitches).
     pub const PERF: u64 = 33;
+    /// `[kind, init*, init bytes]`: one of the DLL's effects
+    /// (`xaudio2::effect::Kind::code`, D560 item 1); high half the effect
+    /// id. CreateFX's initial parameters are used when their size is the
+    /// effect's parameter size.
+    pub const EFFECT_CREATE: u64 = 34;
+    /// `[effect]`: the program's last reference went; the effect lives on
+    /// while a chain holds it.
+    pub const EFFECT_RELEASE: u64 = 35;
+    /// `[effect]`: high half the number of chains that hold it (0 or 1).
+    pub const EFFECT_USES: u64 = 36;
+    /// `[effect, out*, bytes]`: IXAPOParameters::GetParameters.
+    pub const EFFECT_PARAMS_GET: u64 = 37;
+    /// `[effect, params*, bytes]`: IXAPOParameters::SetParameters.
+    pub const EFFECT_PARAMS_SET: u64 = 38;
+    /// `[voice, chain*, count]`: SetEffectChain; the chain is `count`
+    /// triples of u64 `[effect id, initial state, output channels]` (count
+    /// 0: no chain).
+    pub const CHAIN: u64 = 39;
+    /// `[voice, index, enable, operation set]`: EnableEffect (1) or
+    /// DisableEffect (0).
+    pub const EFFECT_ENABLE: u64 = 40;
+    /// `[voice, index]`: high half GetEffectState's BOOL.
+    pub const EFFECT_STATE: u64 = 41;
+    /// `[voice, index, params*, bytes, operation set]`:
+    /// SetEffectParameters.
+    pub const EFFECT_SET: u64 = 42;
+    /// `[voice, index, out*, bytes]`: GetEffectParameters.
+    pub const EFFECT_GET: u64 = 43;
+    /// `[mask, speed (f32 bits), out*]`: X3DAudioInitialize's 20-byte
+    /// handle into `out`.
+    pub const X3D_INIT: u64 = 44;
+    /// `[handle*, listener*, emitter*, flags, dsp*]`: X3DAudioCalculate;
+    /// S_FALSE when the structures are out of bounds (nothing written).
+    pub const X3D_CALC: u64 = 45;
 
     /// The send count that stands for a NULL send list (the mastering
     /// voice).

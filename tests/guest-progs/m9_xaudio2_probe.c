@@ -1929,8 +1929,17 @@ static void family_lifetime(void) {
 // ------------------------------------------------------------ effects
 
 /// The sizes 0..128 that GetEffectParameters accepts for effect 0 of `v`.
+/// The buffer starts with a packed XAUDIO2FX_VOLUMEMETER_LEVELS whose
+/// arrays are real (r1 and r3 ended in an access violation here on the
+/// volume meter, which writes through them; D560 item 5).
 static void param_sizes(const char *n, IXAudio2Voice *v) {
     static unsigned char buf[256];
+    static float lv_peak[64], lv_rms[64];
+    float *pp = lv_peak, *pr = lv_rms;
+    UINT32 one = 1;
+    memcpy(buf, &pp, 8);
+    memcpy(buf + 8, &pr, 8);
+    memcpy(buf + 16, &one, 4);
     head(n, "");
     int any = 0;
     for (UINT32 i = 0; i <= 128; i++) {
@@ -1981,6 +1990,8 @@ static void reg_props(const char *n, IUnknown *u) {
         dec(p->MinOutputBufferCount);
         out("-");
         dec(p->MaxOutputBufferCount);
+        out(" clsid=");
+        put_hexbytes((const unsigned char *)&p->clsid, 16);
         CoTaskMemFree(p);
     }
     out("\n");

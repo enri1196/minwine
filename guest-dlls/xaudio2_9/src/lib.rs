@@ -1,4 +1,4 @@
-//! Our xaudio2_9.dll (M9 Task 34, D549 to D558): XAudio2 2.9 over FAudio's
+//! Our xaudio2_9.dll (M9 Task 34, D549 to D560): XAudio2 2.9 over FAudio's
 //! core, through window-bridge operation 115 (`docs/abi.md`, "M9
 //! XAudio2").
 //!
@@ -7,6 +7,8 @@
 //!   mmdevapi.dll, D550 item 2) and the engine callbacks' list;
 //! - [`voice`]: IXAudio2SourceVoice, IXAudio2SubmixVoice and
 //!   IXAudio2MasteringVoice;
+//! - [`effect`]: the effect objects of CreateAudioReverb,
+//!   CreateAudioReverbV2_8, CreateAudioVolumeMeter and CreateFX (D560);
 //! - [`thunk`]: the callback thunk the engine thread's callback context
 //!   runs inside each pass (D550 item 6);
 //! - [`com`]: the engine thread's COM client of mmdevapi, and the caller's
@@ -23,13 +25,16 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 
 pub mod base;
 pub mod com;
+pub mod effect;
 pub mod engine;
 mod imports;
 pub mod ptr;
 pub mod thunk;
 pub mod voice;
 
-use xaudio2::hr::E_NOTIMPL;
+use nt_types::window::xaudio2 as sel;
+use xaudio2::effect::Kind;
+use xaudio2::hr::S_OK;
 
 const DLL_PROCESS_ATTACH: u32 = 1;
 
@@ -38,7 +43,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
     if reason != DLL_PROCESS_ATTACH {
         return 1;
     }
-    u32::from(engine::init() && voice::init())
+    u32::from(engine::init() && voice::init() && effect::init())
 }
 
 guest_common::dll_entry!(dll_main);
@@ -82,39 +87,51 @@ pub extern "system" fn XAudio2CreateWithVersionInfo(out: u64, flags: u32, proces
     engine::create(out, flags, processor)
 }
 
-/// `HRESULT CreateAudioReverb(IUnknown **)`: a later slice.
-pub extern "system" fn CreateAudioReverb(_out: u64) -> u32 {
-    base::absent(16, b"effects", b"CreateAudioReverb");
-    E_NOTIMPL
+/// `HRESULT CreateAudioReverb(IUnknown **)`: XAudio2 2.9's reverb (D560
+/// item 1).
+pub extern "system" fn CreateAudioReverb(out: u64) -> u32 {
+    effect::create_plain(Kind::Reverb, out)
 }
 
-/// `HRESULT CreateAudioReverbV2_8(IUnknown **)`: a later slice.
-pub extern "system" fn CreateAudioReverbV2_8(_out: u64) -> u32 {
-    base::absent(17, b"effects", b"CreateAudioReverbV2_8");
-    E_NOTIMPL
+/// `HRESULT CreateAudioReverbV2_8(IUnknown **)`: the reverb with XAudio2
+/// 2.8's parameters (Windows exports it, r1).
+pub extern "system" fn CreateAudioReverbV2_8(out: u64) -> u32 {
+    effect::create_plain(Kind::Reverb28, out)
 }
 
-/// `HRESULT CreateAudioVolumeMeter(IUnknown **)`: a later slice.
-pub extern "system" fn CreateAudioVolumeMeter(_out: u64) -> u32 {
-    base::absent(18, b"effects", b"CreateAudioVolumeMeter");
-    E_NOTIMPL
+/// `HRESULT CreateAudioVolumeMeter(IUnknown **)`.
+pub extern "system" fn CreateAudioVolumeMeter(out: u64) -> u32 {
+    effect::create_plain(Kind::VolumeMeter, out)
 }
 
-/// `HRESULT CreateFX(REFCLSID, IUnknown **, const void *, UINT32)`: a later
-/// slice.
-pub extern "system" fn CreateFX(_clsid: u64, _out: u64, _init: u64, _size: u32) -> u32 {
-    base::absent(19, b"effects", b"CreateFX");
-    E_NOTIMPL
+/// `HRESULT CreateFX(REFCLSID, IUnknown **, const void *pInitData, UINT32
+/// InitDataByteSize)`.
+pub extern "system" fn CreateFX(clsid: u64, out: u64, init: u64, size: u32) -> u32 {
+    effect::create_fx(clsid, out, init, size)
 }
 
-/// `HRESULT X3DAudioInitialize(UINT32, FLOAT32, X3DAUDIO_HANDLE)`: a later
-/// slice.
-pub extern "system" fn X3DAudioInitialize(_mask: u32, _speed: f32, _instance: u64) -> u32 {
-    base::absent(20, b"x3daudio", b"X3DAudioInitialize");
-    E_NOTIMPL
+/// `HRESULT X3DAudioInitialize(UINT32 SpeakerChannelMask, FLOAT32
+/// SpeedOfSound, X3DAUDIO_HANDLE Instance)` (D560 item 6): F3DAudio's
+/// handle, written here so a NULL handle faults as on Windows.
+pub extern "system" fn X3DAudioInitialize(mask: u32, speed: f32, instance: u64) -> u32 {
+    let mut h = [0u8; xaudio2::x3d::HANDLE_SIZE];
+    let r = base::xh(sel::X3D_INIT, &[u64::from(mask), u64::from(speed.to_bits()), h.as_mut_ptr() as u64]);
+    if r != S_OK {
+        return r;
+    }
+    ptr::bytes_mut(instance, h.len()).copy_from_slice(&h);
+    S_OK
 }
 
-/// `void X3DAudioCalculate(...)`: a later slice; nothing is written.
-pub extern "system" fn X3DAudioCalculate(_instance: u64, _listener: u64, _emitter: u64, _flags: u32, _dsp: u64) {
-    base::absent(21, b"x3daudio", b"X3DAudioCalculate (nothing written)");
+/// `void X3DAudioCalculate(const X3DAUDIO_HANDLE, const X3DAUDIO_LISTENER
+/// *, const X3DAUDIO_EMITTER *, UINT32 Flags, X3DAUDIO_DSP_SETTINGS *)`
+/// (D560 item 6): the handle, and the matrix when asked for, are read here
+/// first, so NULL faults as on Windows.
+pub extern "system" fn X3DAudioCalculate(instance: u64, listener: u64, emitter: u64, flags: u32, dsp: u64) {
+    let mut h = [0u8; xaudio2::x3d::HANDLE_SIZE];
+    h.copy_from_slice(ptr::bytes(instance, xaudio2::x3d::HANDLE_SIZE));
+    if flags & xaudio2::x3d::X3DAUDIO_CALCULATE_MATRIX != 0 {
+        ptr::read_u32(ptr::read_u64(dsp + xaudio2::x3d::dsp::MATRIX as u64));
+    }
+    base::xh(sel::X3D_CALC, &[h.as_ptr() as u64, listener, emitter, u64::from(flags), dsp]);
 }

@@ -776,10 +776,12 @@ extern "system" fn create_mastering_voice(
     if load_u64(e + MASTER) != 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
-    if chain != 0 && read_u32(chain) != 0 {
-        base::absent(1, b"effects", b"an effect chain on a mastering voice");
-        return E_NOTIMPL;
-    }
+    // D560 item 4: the chain's effects are checked first, set once the
+    // voice exists.
+    let fx = match voice::chain_ids(chain) {
+        Ok(c) => c,
+        Err(h) => return h,
+    };
     if device != 0 {
         match wasapi::id::parse(|i| ptr::read_u16(device + 2 * i as u64)) {
             Some((wasapi::device::Flow::Render, _)) => {}
@@ -788,7 +790,17 @@ extern "system" fn create_mastering_voice(
     }
     let req =
         MasterRequest { device, flags: u64::from(flags), channels: u64::from(channels), rate: u64::from(rate), out };
-    run(e, f!(cmd_master_create), core::ptr::from_ref(&req) as u64) as u32
+    let h = run(e, f!(cmd_master_create), core::ptr::from_ref(&req) as u64) as u32;
+    if h != S_OK || fx.count == 0 {
+        return h;
+    }
+    let m = load_u64(e + MASTER);
+    let hc = xh(sel::CHAIN, &[voice::id(m), fx.at, fx.count]);
+    if hc != S_OK {
+        run(e, f!(cmd_master_destroy), 0);
+        write_u64(out, 0);
+    }
+    hc
 }
 
 extern "system" fn start_engine(this: u64) -> u32 {

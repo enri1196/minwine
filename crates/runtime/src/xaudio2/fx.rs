@@ -1,0 +1,480 @@
+//! Operation 115's effects and X3DAudio (D560): the effect table, effect
+//! chains, the effect calls on voices and on the effects themselves, and
+//! X3DAudio's computation on host copies of the program's structures.
+//!
+//! An effect's entry owns one FAudio reference ([`Fapo`]); FAudio adds its
+//! own while a chain holds the effect. The entry goes when the program's
+//! last reference has gone and no chain holds it. One effect is in at most
+//! one chain (D560 item 4). Every parameter block FAudio is given has the
+//! effect's exact size; the volume meter's levels and X3DAudio's outputs
+//! reach the program through the guarded copy only.
+
+use sys::faudio::ffi;
+use sys::faudio::{ChainEntry, Fapo, FxClass, X3dInput};
+use xaudio2::effect::{self, Kind, MeterLevels};
+use xaudio2::hr::{E_INVALIDARG, E_OUTOFMEMORY, S_OK, XAUDIO2_E_INVALID_CALL};
+use xaudio2::x3d;
+
+use super::{Answer, Env, Obj, XAudio2State, answer, done, fail, id};
+use crate::dispatch::lock;
+
+/// The most effects one chain has (a guard on the copy: XAudio2 sets none).
+pub(super) const MAX_CHAIN: usize = 64;
+/// `S_FALSE`: X3DAudioCalculate wrote nothing (D560 item 6).
+const S_FALSE: u32 = 1;
+
+/// One of the DLL's effects.
+pub(super) struct EffectEntry {
+    fapo: Fapo,
+    kind: Kind,
+    /// The voice whose chain holds it, 0 when none.
+    voice: u32,
+    /// The program's last reference has gone.
+    released: bool,
+    /// 2.9's DisableLateField as set (FAudio's reverb has none).
+    late_field: u32,
+}
+
+/// One effect of a voice's chain.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ChainSlot {
+    pub(super) effect: u32,
+    pub(super) kind: Kind,
+    /// Its input channels (the meter's level count).
+    pub(super) input: u32,
+}
+
+/// A chain as checked: the slots, the entries for FAudio and the output
+/// channels.
+pub(super) struct Chain {
+    pub(super) slots: Vec<ChainSlot>,
+    pub(super) entries: Vec<ChainEntry>,
+    pub(super) output: u32,
+}
+
+fn le_u64(b: &[u8], o: usize) -> u64 {
+    let mut v = [0u8; 8];
+    v.copy_from_slice(&b[o..o + 8]);
+    u64::from_le_bytes(v)
+}
+
+fn le_u32(b: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+
+fn floats(b: &[u8]) -> Vec<f32> {
+    b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+}
+
+fn float_bytes(v: &[f32]) -> Vec<u8> {
+    v.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// The program's bytes at `at`, `n` of them (`None` when unreadable).
+fn read(env: &Env, at: u64, n: usize) -> Option<Vec<u8>> {
+    let mut b = vec![0u8; n];
+    (at != 0 && env.mem.read(at, &mut b).is_ok()).then_some(b)
+}
+
+impl XAudio2State {
+    /// `[kind, init*, init bytes]` (D560 item 1).
+    pub(super) fn effect_create(&self, a: &[u64; 12], env: &Env) -> Answer {
+        let Some(kind) = Kind::from_code(a[1]) else { return fail(XAUDIO2_E_INVALID_CALL) };
+        let init = (usize::try_from(a[3]).ok() == Some(kind.param_size()))
+            .then(|| read(env, a[2], kind.param_size()))
+            .flatten();
+        let made = match kind {
+            Kind::Reverb => Fapo::reverb9(),
+            Kind::Reverb28 => Fapo::reverb(),
+            Kind::VolumeMeter => Fapo::volume_meter(),
+            Kind::Eq => Fapo::fx(FxClass::Eq, init.as_deref()),
+            Kind::MasteringLimiter => Fapo::fx(FxClass::MasteringLimiter, init.as_deref()),
+            Kind::FxReverb => Fapo::fx(FxClass::Reverb, init.as_deref()),
+            Kind::Echo => Fapo::fx(FxClass::Echo, init.as_deref()),
+        };
+        let Ok(fapo) = made else { return fail(E_OUTOFMEMORY) };
+        let mut effects = lock(&self.effects);
+        let Some(eid) = effects.next_id() else { return fail(E_OUTOFMEMORY) };
+        effects.insert_at(eid, EffectEntry { fapo, kind, voice: 0, released: false, late_field: 0 });
+        Ok(answer(S_OK, eid))
+    }
+
+    /// `[effect]`: the program's last reference; high half the chains that
+    /// still hold it.
+    pub(super) fn effect_release(&self, a: &[u64; 12]) -> Answer {
+        let mut effects = lock(&self.effects);
+        let Some(e) = effects.get_mut(id(a[1])) else { return fail(XAUDIO2_E_INVALID_CALL) };
+        e.released = true;
+        let uses = u32::from(e.voice != 0);
+        if uses == 0 {
+            effects.remove(id(a[1]));
+        }
+        Ok(answer(S_OK, uses))
+    }
+
+    /// `[effect]`: high half the chains that hold it.
+    pub(super) fn effect_uses(&self, a: &[u64; 12]) -> Answer {
+        match lock(&self.effects).get(id(a[1])) {
+            Some(e) => Ok(answer(S_OK, u32::from(e.voice != 0))),
+            None => fail(XAUDIO2_E_INVALID_CALL),
+        }
+    }
+
+    /// The effect's FAudio reference, kind, the meter's channels (its
+    /// input in the chain that holds it, 0 when none) and 2.9's
+    /// DisableLateField.
+    fn effect_of(&self, eid: u32) -> Option<(Fapo, Kind, u32, u32)> {
+        let (fapo, kind, voice, late) = {
+            let effects = lock(&self.effects);
+            let e = effects.get(eid)?;
+            (e.fapo.clone(), e.kind, e.voice, e.late_field)
+        };
+        let channels = lock(&self.voices)
+            .get(voice)
+            .and_then(|v| v.chain.iter().find(|s| s.effect == eid).map(|s| s.input))
+            .unwrap_or(0);
+        Some((fapo, kind, channels, late))
+    }
+
+    /// GetEffectParameters' and IXAPOParameters::GetParameters' answer for
+    /// effect `eid` into the program's `out` of `bytes` (D560 item 5).
+    fn parameters_out(&self, eid: u32, out: u64, bytes: u64, env: &Env) -> Result<(), u32> {
+        let (fapo, kind, channels, late) = self.effect_of(eid).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        let bytes = usize::try_from(bytes).map_err(|_| XAUDIO2_E_INVALID_CALL)?;
+        if bytes == 0 {
+            return Err(XAUDIO2_E_INVALID_CALL);
+        }
+        if kind == Kind::VolumeMeter {
+            if bytes < effect::meter::SIZE {
+                return Err(XAUDIO2_E_INVALID_CALL);
+            }
+            let raw = read(env, out, effect::meter::SIZE).ok_or(E_INVALIDARG)?;
+            let mut levels = [0u8; effect::meter::SIZE];
+            levels.copy_from_slice(&raw);
+            let l = MeterLevels::read(&levels);
+            if channels == 0 || l.channels != channels {
+                return Err(XAUDIO2_E_INVALID_CALL);
+            }
+            let (peak, rms) = fapo.meter_levels(channels).ok_or(XAUDIO2_E_INVALID_CALL)?;
+            for (at, v) in [(l.peak, peak), (l.rms, rms)] {
+                if at != 0 && env.mem.write(at, &float_bytes(&v)).is_err() {
+                    return Err(E_INVALIDARG);
+                }
+            }
+            return Ok(());
+        }
+        let mut p = fapo.parameters();
+        if kind == Kind::Reverb {
+            p.extend_from_slice(&late.to_le_bytes());
+        }
+        let n = bytes.min(p.len());
+        env.mem.write(out, &p[..n]).map_err(|_| E_INVALIDARG)
+    }
+
+    /// The program's parameter block for `kind`, checked (D560 item 5), as
+    /// FAudio's effect takes it, and 2.9's DisableLateField.
+    fn parameters_in(kind: Kind, at: u64, bytes: u64, env: &Env) -> Result<(Vec<u8>, u32), u32> {
+        if usize::try_from(bytes).ok() != Some(kind.param_size()) {
+            return Err(XAUDIO2_E_INVALID_CALL);
+        }
+        let b = read(env, at, kind.param_size()).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        effect::set_params(kind, &b)?;
+        let late = if kind == Kind::Reverb { le_u32(&b, effect::DISABLE_LATE_FIELD) } else { 0 };
+        let mut b = b;
+        b.truncate(kind.faudio_param_size());
+        Ok((b, late))
+    }
+
+    /// `[effect, out*, bytes]`.
+    pub(super) fn effect_params_get(&self, a: &[u64; 12], env: &Env) -> Answer {
+        done(self.parameters_out(id(a[1]), a[2], a[3], env))
+    }
+
+    /// `[effect, params*, bytes]`.
+    pub(super) fn effect_params_set(&self, a: &[u64; 12], env: &Env) -> Answer {
+        let Some((fapo, kind, _, _)) = self.effect_of(id(a[1])) else { return fail(XAUDIO2_E_INVALID_CALL) };
+        let r = Self::parameters_in(kind, a[2], a[3], env).and_then(|(b, late)| {
+            fapo.set_parameters(&b).map_err(|_| XAUDIO2_E_INVALID_CALL)?;
+            if let Some(e) = lock(&self.effects).get_mut(id(a[1])) {
+                e.late_field = late;
+            }
+            Ok(())
+        });
+        done(r)
+    }
+
+    /// The chain at `at` (`count` triples of u64 `[effect, initial state,
+    /// output channels]`) for a voice of `channels` input channels at
+    /// `rate` (D560 item 4).
+    pub(super) fn read_chain(&self, env: &Env, at: u64, count: u64, channels: u32, rate: u32) -> Result<Chain, u32> {
+        let n = usize::try_from(count).ok().filter(|&n| n <= MAX_CHAIN).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        if n == 0 {
+            return Ok(Chain { slots: Vec::new(), entries: Vec::new(), output: channels });
+        }
+        let raw = read(env, at, 24 * n).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        let effects = lock(&self.effects);
+        let mut slots = Vec::with_capacity(n);
+        let mut entries = Vec::with_capacity(n);
+        let mut input = channels;
+        for i in 0..n {
+            let (eid, on, out) = (id(le_u64(&raw, 24 * i)), le_u64(&raw, 24 * i + 8), le_u64(&raw, 24 * i + 16));
+            let e = effects.get(eid).filter(|e| !e.released).ok_or(XAUDIO2_E_INVALID_CALL)?;
+            // One chain at a time, a voice's own current one included
+            // (FAudio would lock the effect twice and unlock it after).
+            if e.voice != 0 || slots.iter().any(|s: &ChainSlot| s.effect == eid) {
+                return Err(XAUDIO2_E_INVALID_CALL);
+            }
+            let out = u32::try_from(out).map_err(|_| XAUDIO2_E_INVALID_CALL)?;
+            let next = effect::effect_channels(e.kind, input, out, rate)?;
+            slots.push(ChainSlot { effect: eid, kind: e.kind, input });
+            entries.push(ChainEntry { effect: e.fapo.clone(), enabled: on as u32 != 0, output_channels: out });
+            input = next;
+        }
+        Ok(Chain { slots, entries, output: input })
+    }
+
+    /// Link `chain`'s effects to voice `vid` and unlink its `old` ones,
+    /// dropping those the program has released.
+    pub(super) fn link_chain(&self, vid: u32, old: &[ChainSlot], new: &[ChainSlot]) {
+        let mut effects = lock(&self.effects);
+        for s in old {
+            let gone = match effects.get_mut(s.effect) {
+                Some(e) if e.voice == vid => {
+                    e.voice = 0;
+                    e.released
+                }
+                _ => false,
+            };
+            if gone {
+                effects.remove(s.effect);
+            }
+        }
+        for s in new {
+            if let Some(e) = effects.get_mut(s.effect) {
+                e.voice = vid;
+            }
+        }
+    }
+
+    /// `[voice, chain*, count]`: SetEffectChain (D560 item 4).
+    pub(super) fn chain(&self, a: &[u64; 12], env: &Env) -> Answer {
+        let vid = id(a[1]);
+        let Some((obj, channels, rate, out_channels, old)) =
+            lock(&self.voices).get(vid).map(|v| (v.obj.clone(), v.channels, v.rate, v.out_channels, v.chain.clone()))
+        else {
+            return fail(XAUDIO2_E_INVALID_CALL);
+        };
+        // An effect of the voice's current chain is refused too (D560 item
+        // 4).
+        let chain = match self.read_chain(env, a[2], a[3], channels, rate) {
+            Ok(c) => c,
+            Err(h) => return fail(h),
+        };
+        if chain.output != out_channels {
+            if matches!(obj, Obj::Master(_)) {
+                self.note(
+                    "xaudio2-effects",
+                    "restriction xaudio2-effects absent: a mastering voice's effect chain that changes its channel \
+                     count (D560 item 4)",
+                    env,
+                );
+            }
+            return fail(XAUDIO2_E_INVALID_CALL);
+        }
+        if let Err(e) = obj.voice().set_effect_chain(&chain.entries) {
+            return fail(e.0);
+        }
+        self.link_chain(vid, &old, &chain.slots);
+        if let Some(v) = lock(&self.voices).get_mut(vid) {
+            v.chain = chain.slots;
+        }
+        fail(S_OK)
+    }
+
+    /// Voice `vid` is gone: its chain's effects are free.
+    pub(super) fn unchain(&self, vid: u32, chain: &[ChainSlot]) {
+        self.link_chain(vid, chain, &[]);
+    }
+
+    /// Voice `v`'s object and chain slot `index`.
+    fn slot(&self, v: u64, index: u64) -> Option<(Obj, ChainSlot)> {
+        let voices = lock(&self.voices);
+        let e = voices.get(id(v))?;
+        let s = *e.chain.get(usize::try_from(index).ok()?)?;
+        Some((e.obj.clone(), s))
+    }
+
+    /// `[voice, index, enable, operation set]`.
+    pub(super) fn effect_enable(&self, a: &[u64; 12]) -> Answer {
+        let Some((obj, _)) = self.slot(a[1], a[2]) else { return fail(XAUDIO2_E_INVALID_CALL) };
+        done(
+            xaudio2::voice::operation_set(a[4] as u32)
+                .and_then(|()| obj.voice().enable_effect(a[2] as u32, a[3] != 0, a[4] as u32).map_err(|e| e.0)),
+        )
+    }
+
+    /// `[voice, index]`: high half the BOOL.
+    pub(super) fn effect_state(&self, a: &[u64; 12]) -> Answer {
+        let Some((obj, _)) = self.slot(a[1], a[2]) else { return fail(XAUDIO2_E_INVALID_CALL) };
+        match obj.voice().effect_state(a[2] as u32) {
+            Some(on) => Ok(answer(S_OK, u32::from(on))),
+            None => fail(XAUDIO2_E_INVALID_CALL),
+        }
+    }
+
+    /// `[voice, index, params*, bytes, operation set]`.
+    pub(super) fn effect_set(&self, a: &[u64; 12], env: &Env) -> Answer {
+        let Some((obj, s)) = self.slot(a[1], a[2]) else { return fail(XAUDIO2_E_INVALID_CALL) };
+        let r = xaudio2::voice::operation_set(a[5] as u32)
+            .and_then(|()| Self::parameters_in(s.kind, a[3], a[4], env))
+            .and_then(|(b, late)| {
+                obj.voice().set_effect_parameters(a[2] as u32, &b, a[5] as u32).map_err(|e| e.0)?;
+                if let Some(e) = lock(&self.effects).get_mut(s.effect) {
+                    e.late_field = late;
+                }
+                Ok(())
+            });
+        done(r)
+    }
+
+    /// `[voice, index, out*, bytes]`.
+    pub(super) fn effect_get(&self, a: &[u64; 12], env: &Env) -> Answer {
+        let Some((_, s)) = self.slot(a[1], a[2]) else { return fail(XAUDIO2_E_INVALID_CALL) };
+        done(self.parameters_out(s.effect, a[3], a[4], env))
+    }
+
+    /// `[mask, speed bits, out*]` (D560 item 6).
+    pub(super) fn x3d_init(&self, a: &[u64; 12], env: &Env) -> Answer {
+        let mask = a[1] as u32;
+        let mut h = sys::faudio::x3d_initialize(mask, f32::from_bits(a[2] as u32));
+        h[4..8].copy_from_slice(&x3d::channel_count(mask).to_le_bytes());
+        fail(if env.mem.write(a[3], &h).is_ok() { S_OK } else { E_INVALIDARG })
+    }
+
+    /// `[handle*, listener*, emitter*, flags, dsp*]` (D560 item 6): S_OK
+    /// with the outputs written, S_FALSE with nothing written.
+    pub(super) fn x3d_calc(&self, a: &[u64; 12], env: &Env) -> Answer {
+        match Self::x3d_input(a, env) {
+            Some((mut input, matrix_at, delays_at)) => {
+                let Some(out) = sys::faudio::x3d_calculate(&mut input) else { return fail(S_FALSE) };
+                let flags = input.flags;
+                let mut ok = true;
+                if flags & x3d::X3DAUDIO_CALCULATE_MATRIX != 0 {
+                    ok &= env.mem.write(matrix_at, &float_bytes(&out.matrix)).is_ok();
+                }
+                if let Some(d) = &out.delays
+                    && delays_at != 0
+                {
+                    ok &= env.mem.write(delays_at, &float_bytes(d)).is_ok();
+                }
+                ok &= env.mem.write(a[5] + x3d::dsp::OUTPUTS as u64, &float_bytes(&out.values)).is_ok();
+                fail(if ok { S_OK } else { E_INVALIDARG })
+            }
+            None => fail(S_FALSE),
+        }
+    }
+
+    /// The host copies X3DAudioCalculate needs, with the bounds of D560
+    /// item 6, and the program's matrix and delay arrays.
+    fn x3d_input(a: &[u64; 12], env: &Env) -> Option<(X3dInput, u64, u64)> {
+        let handle = read(env, a[1], x3d::HANDLE_SIZE)?;
+        let (mask, count) = (le_u32(&handle, 0), le_u32(&handle, 4));
+        if !x3d::handle_ok(mask, count) {
+            return None;
+        }
+        let listener = read(env, a[2], x3d::listener::SIZE)?;
+        let emitter = read(env, a[3], x3d::emitter::SIZE)?;
+        let dsp = read(env, a[5], x3d::dsp::SIZE)?;
+        let flags = a[4] as u32;
+        let cone = |at: u64| -> Option<Option<ffi::F3DAUDIO_CONE>> {
+            if at == 0 {
+                return Some(None);
+            }
+            let f = floats(&read(env, at, x3d::CONE_SIZE)?);
+            Some(Some(ffi::F3DAUDIO_CONE {
+                InnerAngle: f[0],
+                OuterAngle: f[1],
+                InnerVolume: f[2],
+                OuterVolume: f[3],
+                InnerLPF: f[4],
+                OuterLPF: f[5],
+                InnerReverb: f[6],
+                OuterReverb: f[7],
+            }))
+        };
+        let listener_cone = cone(le_u64(&listener, x3d::listener::CONE))?;
+        let emitter_cone = cone(le_u64(&emitter, x3d::emitter::CONE))?;
+        let channels = le_u32(&emitter, x3d::emitter::CHANNEL_COUNT);
+        if !(1..=x3d::MAX_CHANNELS).contains(&channels) {
+            return None;
+        }
+        let az_at = le_u64(&emitter, x3d::emitter::AZIMUTHS);
+        let azimuths = if az_at == 0 {
+            if channels > 1 {
+                return None;
+            }
+            None
+        } else {
+            Some(floats(&read(env, az_at, 4 * channels as usize)?))
+        };
+        let mut curves: [Option<Vec<ffi::F3DAUDIO_DISTANCE_CURVE_POINT>>; 5] = Default::default();
+        for (slot, &o) in curves.iter_mut().zip(x3d::emitter::CURVES.iter()) {
+            let at = le_u64(&emitter, o);
+            if at == 0 {
+                continue;
+            }
+            let c = read(env, at, x3d::curve::SIZE)?;
+            let n = le_u32(&c, x3d::curve::COUNT);
+            let points = le_u64(&c, x3d::curve::POINTS);
+            if !(2..=x3d::MAX_CURVE_POINTS).contains(&n) {
+                return None;
+            }
+            let p = floats(&read(env, points, x3d::curve::POINT_SIZE * n as usize)?);
+            *slot = Some(
+                p.chunks_exact(2)
+                    .map(|q| ffi::F3DAUDIO_DISTANCE_CURVE_POINT { Distance: q[0], DSPSetting: q[1] })
+                    .collect(),
+            );
+        }
+        let (src, dst) = (le_u32(&dsp, x3d::dsp::SRC_CHANNELS), le_u32(&dsp, x3d::dsp::DST_CHANNELS));
+        if dst != count || src != channels {
+            return None;
+        }
+        let matrix_at = le_u64(&dsp, x3d::dsp::MATRIX);
+        let n = (src * dst) as usize;
+        let matrix = if flags & x3d::X3DAUDIO_CALCULATE_MATRIX != 0 {
+            floats(&read(env, matrix_at, 4 * n)?)
+        } else {
+            vec![0.0; n]
+        };
+        let delays_at = le_u64(&dsp, x3d::dsp::DELAYS);
+        let delays = (flags & x3d::X3DAUDIO_CALCULATE_DELAY != 0).then(|| {
+            if delays_at == 0 { None } else { read(env, delays_at, 4 * dst as usize).map(|b| floats(&b)) }
+                .unwrap_or_else(|| vec![0.0; dst as usize])
+        });
+        let v = floats(&dsp[x3d::dsp::OUTPUTS..x3d::dsp::OUTPUTS + 32]);
+        let mut values = [0f32; 8];
+        values.copy_from_slice(&v);
+        let mut handle20 = [0u8; x3d::HANDLE_SIZE];
+        handle20.copy_from_slice(&handle);
+        Some((
+            X3dInput {
+                handle: handle20,
+                listener,
+                listener_cone,
+                emitter,
+                emitter_cone,
+                azimuths,
+                curves,
+                flags,
+                src_channels: src,
+                dst_channels: dst,
+                matrix,
+                delays,
+                values,
+            },
+            matrix_at,
+            delays_at,
+        ))
+    }
+}

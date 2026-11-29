@@ -68,6 +68,10 @@ use xaudio2::voice::{Filter, Kind as GraphKind, Node, Sender};
 use crate::callbacks::CallbackContext;
 use crate::{Runtime, dispatch::lock, threads, vm::Host};
 
+mod fx;
+
+use fx::{ChainSlot, EffectEntry};
+
 /// A selector's answer: the value (an HRESULT and its high half), or how
 /// the gate call ends (a guest exit inside a callback).
 type Answer = Result<u64, GateResult>;
@@ -265,6 +269,10 @@ struct VoiceEntry {
     /// The filters most recently set (their one-pole types, D558 item 6).
     filter: Option<Filter>,
     output_filters: Vec<(u32, Filter)>,
+    /// The effect chain (D560 item 4) and the channels it outputs, which
+    /// SetChannelVolumes and SetOutputMatrix count.
+    chain: Vec<ChainSlot>,
+    out_channels: u32,
 }
 
 impl VoiceEntry {
@@ -286,6 +294,8 @@ impl VoiceEntry {
             matrices: Vec::new(),
             filter: None,
             output_filters: Vec::new(),
+            chain: Vec::new(),
+            out_channels: channels,
         }
     }
 
@@ -303,6 +313,8 @@ impl VoiceEntry {
 pub(crate) struct XAudio2State {
     engines: Mutex<Table<Arc<EngineShared>>>,
     voices: Mutex<Table<VoiceEntry>>,
+    /// The DLL's effects (D560), a leaf after `voices`.
+    effects: Mutex<Table<EffectEntry>>,
     noted: Mutex<HashSet<&'static str>>,
 }
 
@@ -496,6 +508,18 @@ impl XAudio2State {
             sel::OUTPUT_FILTER_GET => self.output_filter_get(a, env),
             sel::SOURCE_RATE => self.source_rate(a),
             sel::PERF => self.perf(a, env),
+            sel::EFFECT_CREATE => self.effect_create(a, env),
+            sel::EFFECT_RELEASE => self.effect_release(a),
+            sel::EFFECT_USES => self.effect_uses(a),
+            sel::EFFECT_PARAMS_GET => self.effect_params_get(a, env),
+            sel::EFFECT_PARAMS_SET => self.effect_params_set(a, env),
+            sel::CHAIN => self.chain(a, env),
+            sel::EFFECT_ENABLE => self.effect_enable(a),
+            sel::EFFECT_STATE => self.effect_state(a),
+            sel::EFFECT_SET => self.effect_set(a, env),
+            sel::EFFECT_GET => self.effect_get(a, env),
+            sel::X3D_INIT => self.x3d_init(a, env),
+            sel::X3D_CALC => self.x3d_calc(a, env),
             _ => fail(E_NOTIMPL),
         }
     }
@@ -579,13 +603,16 @@ impl XAudio2State {
     /// The engine's voices (their objects keep each other's targets until
     /// the last goes), its callback context and its FAudio reference.
     fn drop_engine(&self, eid: u32, e: &EngineShared) {
-        let voices: Vec<VoiceEntry> = {
+        let voices: Vec<(u32, VoiceEntry)> = {
             let mut voices = lock(&self.voices);
             let ids: Vec<u32> =
                 voices.ids().into_iter().filter(|v| voices.get(*v).is_some_and(|x| x.engine == eid)).collect();
-            ids.into_iter().filter_map(|v| voices.remove(v)).collect()
+            ids.into_iter().filter_map(|v| voices.remove(v).map(|x| (v, x))).collect()
         };
         lock(&e.routes).clear();
+        for (v, entry) in &voices {
+            self.unchain(*v, &entry.chain);
+        }
         drop(voices);
         lock(&e.deferred).clear();
         lock(&e.pass).take();
@@ -609,7 +636,8 @@ impl XAudio2State {
 
     /// Is `env`'s thread inside engine `e`'s pass (a callback)?
     fn in_pass(e: &EngineShared, env: &Env) -> bool {
-        e.pass_tid.load(Ordering::Acquire) == env.tid
+        let t = e.pass_tid.load(Ordering::Acquire);
+        t != 0 && t == env.tid
     }
 
     /// `[engine, channels, rate, details flags, out*]`: `out` gets the
@@ -746,16 +774,21 @@ impl XAudio2State {
                 Err(h) => return fail(h),
             };
         let Some(fmt) = SourceFormat::from_bytes(format.bytes()) else { return fail(XAUDIO2_E_INVALID_CALL) };
+        let chain = match self.read_chain(env, a[9], a[10], format.channels, format.rate) {
+            Ok(c) => c,
+            Err(h) => return fail(h),
+        };
         let mut voices = lock(&self.voices);
         let Some(vid) = voices.next_id() else { return fail(E_OUTOFMEMORY) };
         let callback = a[6];
         let sink = (callback != 0).then_some((voice_sink as sys::faudio::VoiceSink, u64::from(vid)));
         // No callback can come before the voice is started, so the table
         // lock held across creation delays nothing.
-        let voice = match e.engine.create_source_voice_with(&fmt, a[4] as u32, f32_arg(a[5]), sink, list) {
-            Ok(v) => v,
-            Err(err) => return fail(err.0),
-        };
+        let voice =
+            match e.engine.create_source_voice_chained(&fmt, a[4] as u32, f32_arg(a[5]), sink, list, &chain.entries) {
+                Ok(v) => v,
+                Err(err) => return fail(err.0),
+            };
         if ratio < 1.0 && flags & XAUDIO2_VOICE_NOPITCH == 0 {
             let _ = voice.set_frequency_ratio(ratio, 0);
         }
@@ -765,8 +798,11 @@ impl XAudio2State {
         entry.max_ratio = f32_arg(a[5]);
         entry.ratio = ratio.to_bits();
         entry.sends = sends;
+        entry.out_channels = chain.output;
+        entry.chain = chain.slots.clone();
         voices.insert_at(vid, entry);
         drop(voices);
+        self.link_chain(vid, &[], &chain.slots);
         if callback != 0 {
             lock(&e.routes).insert(vid, callback);
         }
@@ -791,16 +827,24 @@ impl XAudio2State {
                 Ok(s) => s,
                 Err(h) => return fail(h),
             };
+        let chain = match self.read_chain(env, a[8], a[9], channels, rate) {
+            Ok(c) => c,
+            Err(h) => return fail(h),
+        };
         let mut voices = lock(&self.voices);
         let Some(vid) = voices.next_id() else { return fail(E_OUTOFMEMORY) };
-        let voice = match e.engine.create_submix_voice(channels, rate, flags, stage, list) {
+        let voice = match e.engine.create_submix_voice_chained(channels, rate, flags, stage, list, &chain.entries) {
             Ok(v) => v,
             Err(err) => return fail(err.0),
         };
         let mut entry = VoiceEntry::new(id(a[1]), Obj::Submix(Arc::new(voice)), flags, channels, rate);
         entry.stage = stage;
         entry.sends = sends;
+        entry.out_channels = chain.output;
+        entry.chain = chain.slots.clone();
         voices.insert_at(vid, entry);
+        drop(voices);
+        self.link_chain(vid, &[], &chain.slots);
         Ok(answer(S_OK, vid))
     }
 
@@ -869,6 +913,9 @@ impl XAudio2State {
                 return fail(XAUDIO2_E_INVALID_CALL);
             }
             let entry = lock(&self.voices).remove(vid);
+            if let Some(x) = &entry {
+                self.unchain(vid, &x.chain);
+            }
             e.master.store(0, Ordering::Release);
             e.quantum.store(0, Ordering::Release);
             lock(&e.pass).take();
@@ -878,6 +925,7 @@ impl XAudio2State {
         let entry = lock(&self.voices).remove(vid);
         lock(&e.routes).remove(&vid);
         if let Some(entry) = entry {
+            self.unchain(vid, &entry.chain);
             if Self::in_pass(&e, env) {
                 // D550 item 7: after the pass, with no callback before.
                 lock(&e.deferred).push(entry.obj);
@@ -974,7 +1022,7 @@ impl XAudio2State {
 
     /// `[voice, count, levels*, operation set]` (D558 item 4).
     fn channel_volumes(&self, a: &[u64; 12], env: &Env) -> Answer {
-        let Some((obj, channels)) = lock(&self.voices).get(id(a[1])).map(|v| (v.obj.clone(), v.channels)) else {
+        let Some((obj, channels)) = lock(&self.voices).get(id(a[1])).map(|v| (v.obj.clone(), v.out_channels)) else {
             return fail(XAUDIO2_E_INVALID_CALL);
         };
         let r = (|| {
@@ -1001,7 +1049,7 @@ impl XAudio2State {
     /// `[voice, count, out*]`: the levels most recently set.
     fn channel_volumes_get(&self, a: &[u64; 12], env: &Env) -> Answer {
         let Some((obj, channels, set)) =
-            lock(&self.voices).get(id(a[1])).map(|v| (v.obj.clone(), v.channels, v.channel_volumes.clone()))
+            lock(&self.voices).get(id(a[1])).map(|v| (v.obj.clone(), v.out_channels, v.channel_volumes.clone()))
         else {
             return fail(XAUDIO2_E_INVALID_CALL);
         };
@@ -1028,7 +1076,7 @@ impl XAudio2State {
         };
         let te = voices.get(t).ok_or(XAUDIO2_E_INVALID_CALL)?;
         let target = te.obj.target().ok_or(XAUDIO2_E_INVALID_CALL)?;
-        Ok((VoiceSend { id: t, flags, target, channels: te.channels }, e.obj.clone(), e.channels))
+        Ok((VoiceSend { id: t, flags, target, channels: te.channels }, e.obj.clone(), e.out_channels))
     }
 
     /// `[voice, destination, source channels, destination channels,

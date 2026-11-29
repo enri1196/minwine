@@ -23,6 +23,7 @@
 //! caller's (`crates/xaudio2`, D558).
 
 pub mod ffi;
+pub mod fx;
 pub mod platform;
 
 use std::collections::VecDeque;
@@ -31,6 +32,7 @@ use std::fmt;
 use std::ptr::NonNull;
 use std::sync::{Arc, Mutex, PoisonError};
 
+pub use fx::{ChainEntry, Fapo, FapoKind, FxClass, X3dInput, X3dOutput, x3d_calculate, x3d_initialize};
 pub use platform::MixFormat;
 
 /// A failed FAudio call: its HRESULT-style code.
@@ -228,7 +230,7 @@ impl Engine {
             ffi::FAudio_CreateMasteringVoice(self.ptr(), &raw mut voice, channels, rate, flags, 0, std::ptr::null())
         })?;
         let raw = NonNull::new(voice).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
-        let inner = Arc::new(MasterInner { engine: self.clone(), raw });
+        let inner = Arc::new(MasterInner { engine: self.clone(), raw, chain: Mutex::new(Vec::new()) });
         let format = platform::mix_format(self.ptr()).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
         Ok(MasteringVoice { inner, format })
     }
@@ -251,8 +253,7 @@ impl Engine {
         self.create_source_voice_with(format, flags, max_frequency_ratio, events, Sends::Default)
     }
 
-    /// [`Self::create_source_voice`] with an explicit send list: the
-    /// mastering voice (`FAudio`'s default, a NULL list) or none.
+    /// [`Self::create_source_voice_with`] without an effect chain.
     pub fn create_source_voice_with(
         &self,
         format: &SourceFormat,
@@ -261,15 +262,34 @@ impl Engine {
         events: Option<(VoiceSink, u64)>,
         sends: Sends,
     ) -> Result<SourceVoice, Error> {
+        self.create_source_voice_chained(format, flags, max_frequency_ratio, events, sends, &[])
+    }
+
+    /// [`Self::create_source_voice`] with an explicit send list (the
+    /// mastering voice, `FAudio`'s default, a NULL list, or a list) and an
+    /// effect chain (empty: none) whose channel rules the caller checked
+    /// (FAudio ignores its own SetEffectChain failure at creation, D560
+    /// item 4).
+    pub fn create_source_voice_chained(
+        &self,
+        format: &SourceFormat,
+        flags: u32,
+        max_frequency_ratio: f32,
+        events: Option<(VoiceSink, u64)>,
+        sends: Sends,
+        chain: &[ChainEntry],
+    ) -> Result<SourceVoice, Error> {
         let mut slot = Box::new(VoiceSlot { table: VOICE_TABLE, sink: events, held: Mutex::new(VecDeque::new()) });
         let mut voice = std::ptr::null_mut();
         let list = SendList::new(self, &sends)?;
+        let effects = fx::ChainList::new(chain);
         // SAFETY: a live engine; `format` holds a whole WAVEFORMATEX with its
         // cbSize extension (checked by SourceFormat), which FAudio copies;
         // the callback slot is boxed and outlives the voice (SourceVoice's
         // Drop destroys the voice before the slot); the send list is NULL or
         // a list of live voices of this engine that lives across the call
-        // (FAudio copies it), whose targets the voice then keeps.
+        // (FAudio copies it), whose targets the voice then keeps; the chain
+        // is NULL or live effects FAudio AddRefs.
         check(unsafe {
             ffi::FAudio_CreateSourceVoice(
                 self.ptr(),
@@ -279,11 +299,18 @@ impl Engine {
                 max_frequency_ratio,
                 &raw mut slot.table,
                 list.ptr(),
-                std::ptr::null(),
+                effects.ptr(),
             )
         })?;
         let raw = NonNull::new(voice).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
-        Ok(SourceVoice { engine: self.clone(), raw, slot, submit: Mutex::new(()), sends: Mutex::new(sends.targets()) })
+        Ok(SourceVoice {
+            engine: self.clone(),
+            raw,
+            slot,
+            submit: Mutex::new(()),
+            sends: Mutex::new(sends.targets()),
+            chain: Mutex::new(chain.iter().map(|e| e.effect.clone()).collect()),
+        })
     }
 
     /// A submix voice (`FAudio_CreateSubmixVoice`, no effect chain): 1 to
@@ -296,6 +323,20 @@ impl Engine {
         stage: u32,
         sends: Sends,
     ) -> Result<SubmixVoice, Error> {
+        self.create_submix_voice_chained(channels, rate, flags, stage, sends, &[])
+    }
+
+    /// [`Self::create_submix_voice`] with an effect chain (empty: none)
+    /// whose channel rules the caller checked.
+    pub fn create_submix_voice_chained(
+        &self,
+        channels: u32,
+        rate: u32,
+        flags: u32,
+        stage: u32,
+        sends: Sends,
+        chain: &[ChainEntry],
+    ) -> Result<SubmixVoice, Error> {
         if !(1..=ffi::FAUDIO_MAX_AUDIO_CHANNELS).contains(&channels)
             || !(ffi::FAUDIO_MIN_SAMPLE_RATE..=ffi::FAUDIO_MAX_SAMPLE_RATE).contains(&rate)
         {
@@ -303,8 +344,9 @@ impl Engine {
         }
         let mut voice = std::ptr::null_mut();
         let list = SendList::new(self, &sends)?;
-        // SAFETY: a live engine and a valid out pointer; the send list as
-        // in create_source_voice_with; no effect chain.
+        let effects = fx::ChainList::new(chain);
+        // SAFETY: a live engine and a valid out pointer; the send list and
+        // the chain as in create_source_voice_chained.
         check(unsafe {
             ffi::FAudio_CreateSubmixVoice(
                 self.ptr(),
@@ -314,11 +356,16 @@ impl Engine {
                 flags,
                 stage,
                 list.ptr(),
-                std::ptr::null(),
+                effects.ptr(),
             )
         })?;
         let raw = NonNull::new(voice).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
-        Ok(SubmixVoice { engine: self.clone(), raw, sends: Mutex::new(sends.targets()) })
+        Ok(SubmixVoice {
+            engine: self.clone(),
+            raw,
+            sends: Mutex::new(sends.targets()),
+            chain: Mutex::new(chain.iter().map(|e| e.effect.clone()).collect()),
+        })
     }
 }
 
@@ -398,6 +445,8 @@ mod sealed {
         fn raw_voice(&self) -> std::ptr::NonNull<super::ffi::FAudioVoice>;
         /// The voice's sends, `None` for the mastering voice.
         fn send_targets(&self) -> Option<Vec<super::Target>>;
+        /// The voice's effect chain, as FAudio has it.
+        fn chain(&self) -> &std::sync::Mutex<Vec<super::Fapo>>;
     }
 }
 
@@ -550,6 +599,76 @@ pub trait Voice: sealed::Raw {
         };
         Ok(p)
     }
+
+    /// `FAudioVoice_SetEffectChain` (empty: none). The caller has checked
+    /// the chain's channel rules and that the output channel count stays
+    /// (FAudio's own checks are asserts).
+    fn set_effect_chain(&self, chain: &[ChainEntry]) -> Result<(), Error> {
+        let list = fx::ChainList::new(chain);
+        let mut held = self.chain().lock().unwrap_or_else(PoisonError::into_inner);
+        // SAFETY: a live voice; the chain is NULL or live effects FAudio
+        // AddRefs (and locks for the voice's format).
+        check(unsafe { ffi::FAudioVoice_SetEffectChain(self.raw_voice().as_ptr(), list.ptr()) })?;
+        let old = std::mem::replace(&mut *held, chain.iter().map(|e| e.effect.clone()).collect());
+        drop(held);
+        drop(old);
+        Ok(())
+    }
+
+    /// The chain's effects.
+    fn effects(&self) -> Vec<Fapo> {
+        self.chain().lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// `FAudioVoice_EnableEffect` or `FAudioVoice_DisableEffect`; an index
+    /// past the chain is `FAUDIO_E_INVALID_CALL`.
+    fn enable_effect(&self, index: u32, enabled: bool, operation_set: u32) -> Result<(), Error> {
+        let held = self.chain().lock().unwrap_or_else(PoisonError::into_inner);
+        if index as usize >= held.len() {
+            return Err(Error(ffi::FAUDIO_E_INVALID_CALL));
+        }
+        let raw = self.raw_voice().as_ptr();
+        check(if enabled {
+            // SAFETY: a live voice and an index inside its chain.
+            unsafe { ffi::FAudioVoice_EnableEffect(raw, index, operation_set) }
+        } else {
+            // SAFETY: as above.
+            unsafe { ffi::FAudioVoice_DisableEffect(raw, index, operation_set) }
+        })
+    }
+
+    /// `FAudioVoice_GetEffectState`; `None` past the chain.
+    fn effect_state(&self, index: u32) -> Option<bool> {
+        let held = self.chain().lock().unwrap_or_else(PoisonError::into_inner);
+        if index as usize >= held.len() {
+            return None;
+        }
+        let mut on = 0i32;
+        // SAFETY: a live voice, an index inside its chain, an out pointer.
+        unsafe { ffi::FAudioVoice_GetEffectState(self.raw_voice().as_ptr(), index, &raw mut on) };
+        Some(on != 0)
+    }
+
+    /// `FAudioVoice_SetEffectParameters` of exactly the effect's parameter
+    /// size (FAudio later copies the given size into the effect's block).
+    fn set_effect_parameters(&self, index: u32, params: &[u8], operation_set: u32) -> Result<(), Error> {
+        let held = self.chain().lock().unwrap_or_else(PoisonError::into_inner);
+        match held.get(index as usize) {
+            Some(f) if f.kind().param_size() == params.len() && f.kind() != FapoKind::VolumeMeter => {}
+            _ => return Err(Error(ffi::FAUDIO_E_INVALID_CALL)),
+        }
+        // SAFETY: a live voice, an index inside its chain and a block of the
+        // effect's parameter size, which FAudio copies.
+        check(unsafe {
+            ffi::FAudioVoice_SetEffectParameters(
+                self.raw_voice().as_ptr(),
+                index,
+                params.as_ptr().cast(),
+                params.len() as u32,
+                operation_set,
+            )
+        })
+    }
 }
 
 fn dest_channels(t: &Target) -> u32 {
@@ -605,6 +724,7 @@ impl Sends {
 pub struct MasterInner {
     engine: Engine,
     raw: NonNull<ffi::FAudioVoice>,
+    chain: Mutex<Vec<Fapo>>,
 }
 
 // SAFETY: as for `Raw`: FAudio's voice calls take the engine's locks.
@@ -636,6 +756,9 @@ impl sealed::Raw for MasterControl {
     }
     fn send_targets(&self) -> Option<Vec<Target>> {
         None
+    }
+    fn chain(&self) -> &Mutex<Vec<Fapo>> {
+        &self.0.chain
     }
 }
 
@@ -695,6 +818,8 @@ pub struct SubmixVoice {
     raw: NonNull<ffi::FAudioVoice>,
     /// The targets it sends to (kept alive while it does).
     sends: Mutex<Vec<Target>>,
+    /// Its effect chain.
+    chain: Mutex<Vec<Fapo>>,
 }
 
 impl fmt::Debug for SubmixVoice {
@@ -715,6 +840,9 @@ impl sealed::Raw for SubmixVoice {
     }
     fn send_targets(&self) -> Option<Vec<Target>> {
         Some(self.sends.lock().unwrap_or_else(PoisonError::into_inner).clone())
+    }
+    fn chain(&self) -> &Mutex<Vec<Fapo>> {
+        &self.chain
     }
 }
 
@@ -877,6 +1005,8 @@ pub struct SourceVoice {
     submit: Mutex<()>,
     /// The targets it sends to (kept alive while it does).
     sends: Mutex<Vec<Target>>,
+    /// Its effect chain.
+    chain: Mutex<Vec<Fapo>>,
 }
 
 impl sealed::Raw for SourceVoice {
@@ -885,6 +1015,9 @@ impl sealed::Raw for SourceVoice {
     }
     fn send_targets(&self) -> Option<Vec<Target>> {
         Some(self.sends.lock().unwrap_or_else(PoisonError::into_inner).clone())
+    }
+    fn chain(&self) -> &Mutex<Vec<Fapo>> {
+        &self.chain
     }
 }
 

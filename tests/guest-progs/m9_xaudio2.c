@@ -52,6 +52,8 @@
 
 #include "k32.h"
 #include <xaudio2.h>
+#include <xapo.h>
+#include <x3daudio.h>
 
 void *memset(void *dst, int v, size_t n) {
     volatile unsigned char *d = dst;
@@ -157,6 +159,7 @@ static short silence_[RATE];      // 1 s of silence
 static short route_[RATE];        // 550 Hz, full scale, 1 s, mono
 static short ratio_[RATE * 3 / 2];    // 440 Hz at 0.5, 1.5 s, mono
 static short opset_[2 * RATE];    // left 770 Hz, right 990 Hz, full scale, 1 s
+static short fx_[RATE];           // 880 Hz at 0.5, 1 s, mono
 #define ADPCM_SPB 512
 #define ADPCM_BLOCK 262             // (512 + 12) * 1 / 2
 #define ADPCM_BLOCKS 94
@@ -231,6 +234,7 @@ static void adpcm_block(const short *x, unsigned char *out) {
 static void make_signals(void) {
     for (int i = 0; i < RATE; i++) {
         route_[i] = sample(550, 1.0, i);
+        fx_[i] = sample(880, 0.5, i);
         opset_[2 * i] = sample(770, 1.0, i);
         opset_[2 * i + 1] = sample(990, 1.0, i);
     }
@@ -465,8 +469,11 @@ static long wait_for(volatile LONG *v, LONG want, int ms) {
 }
 
 /// The recorded events' sequence checks shared by tone and sequence: every
-/// complete pass is P E, or P v ... w E once the voice runs; a pass's
-/// callbacks share its thread, which is never the program's. Returns the
+/// complete pass is P E, or P v ... w E once the voice runs; no callback is
+/// made on the program's thread. [minwine] a pass's callbacks share one
+/// thread: Windows' sometimes change thread within a pass (native run r3
+/// of this program, `differs tone pass-one-thread got 192 want 0`; probe
+/// r3 `cb-threads 4`), so natively that count is only observed. Returns the
 /// number of complete passes seen.
 static int check_passes(const char *what) {
     LONG n = nev_ < MAX_EV ? nev_ : MAX_EV;
@@ -498,7 +505,7 @@ static int check_passes(const char *what) {
     }
     (void)what;
     EQ("pass-order", bad_order, 0);
-    EQ("pass-one-thread", bad_thread, 0);
+    mw("pass-one-thread", bad_thread, 0);
     EQ("callbacks-on-caller", on_main, 0);
     return passes;
 }
@@ -943,8 +950,12 @@ static void family_control(void) {
     end();
 }
 
-/// DestroyVoice from OnBufferEnd, the engine's last Release from
-/// OnProcessingPassEnd (r1 `lifetime-callback`).
+/// DestroyVoice from OnBufferEnd, and [minwine] the engine's last Release
+/// from OnProcessingPassEnd: minwine ends the engine after the pass (D550
+/// item 7, D555); on Windows that Release never returns (probe r3
+/// `lifetime-cb-release-returned 0`, this program's r3 `differs lifetime
+/// release-returned got 0 want 1`; D560 records it), so natively that part
+/// is not run, like family_exit_thread.
 static void family_lifetime(void) {
     begin("lifetime");
     IXAudio2 *x = engine();
@@ -972,6 +983,11 @@ static void family_lifetime(void) {
         M(m, DestroyVoice);
     if (x)
         M(x, Release);
+    if (native_) {
+        out("observe lifetime release-in-callback skipped\n");
+        end();
+        return;
+    }
     IXAudio2 *y = engine();
     IXAudio2MasteringVoice *my = y ? master(y) : 0;
     if (!my) {
@@ -1054,6 +1070,7 @@ static void exit_in_callback(void) {
 #define T_RATIO 4600
 #define T_OPSET 6800
 #define T_ADPCM 9400
+#define T_FX 11800
 
 /// D557: CreateMasteringVoice on a thread without COM answers
 /// CO_E_NOTINITIALIZED after the flags, channels and rate and before the
@@ -1487,6 +1504,561 @@ static void family_params(void) {
     end();
 }
 
+// ------------------------------------------------------------ slice 5: effects and X3DAudio
+
+typedef HRESULT(WINAPI *fx_fn)(IUnknown **);
+typedef HRESULT(WINAPI *createfx_fn)(REFCLSID, IUnknown **, const void *, UINT32);
+typedef HRESULT(WINAPI *x3dinit_fn)(UINT32, float, BYTE *);
+typedef void(WINAPI *x3dcalc_fn)(const BYTE *, const X3DAUDIO_LISTENER *, const X3DAUDIO_EMITTER *, UINT32,
+                                 X3DAUDIO_DSP_SETTINGS *);
+typedef void(WINAPI *taskfree_fn)(void *);
+static HMODULE xa_;
+static taskfree_fn taskfree_;
+
+static const GUID iid_xapo = {0xa410b984, 0x9839, 0x4819, {0xa0, 0xbe, 0x28, 0x56, 0xae, 0x6b, 0x3a, 0xdb}};
+static const GUID iid_xapoparams = {0x26d95c66, 0x80f2, 0x499a, {0xad, 0x54, 0x5a, 0xe7, 0xf0, 0x1c, 0x6d, 0x98}};
+static const GUID iid_xapo27 = {0xa90bc001, 0xe897, 0xe897, {0x55, 0xe4, 0x9e, 0x47, 0x00, 0x00, 0x00, 0x00}};
+static const GUID iid_random = {0x12345678, 0x1234, 0x5678, {0x9a, 0xbc, 0xde, 0xf0, 0x12, 0x34, 0x56, 0x78}};
+static const GUID clsid_fxeq = {0xf5e01117, 0xd6c4, 0x485a, {0xa3, 0xf5, 0x69, 0x51, 0x96, 0xf3, 0xdb, 0xfa}};
+static const GUID clsid_fxlimiter = {0xc4137916, 0x2be1, 0x46fd, {0x85, 0x99, 0x44, 0x15, 0x36, 0xf4, 0x98, 0x56}};
+static const GUID clsid_fxreverb = {0x7d9aca56, 0xcb68, 0x4807, {0xb6, 0x32, 0xb1, 0x37, 0x35, 0x2e, 0x85, 0x96}};
+static const GUID clsid_fxecho = {0x5039d740, 0xf736, 0x449a, {0x84, 0xd3, 0xa5, 0x62, 0x02, 0x55, 0x7b, 0x87}};
+static const GUID clsid_fxeq27 = {0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x00}};
+
+#define XAPO_E_FORMAT_UNSUPPORTED ((HRESULT)0x88970001)
+
+// Microsoft's packed layouts (xaudio2fx.h, D560 item 1), declared here.
+#pragma pack(push, 1)
+typedef struct {
+    float *peak, *rms;
+    UINT32 channels;
+} Levels;
+typedef struct {
+    float WetDryMix;
+    UINT32 ReflectionsDelay;
+    BYTE ReverbDelay, RearDelay, SideDelay, PositionLeft, PositionRight, PositionMatrixLeft, PositionMatrixRight,
+        EarlyDiffusion, LateDiffusion, LowEQGain, LowEQCutoff, HighEQGain, HighEQCutoff;
+    float RoomFilterFreq, RoomFilterMain, RoomFilterHF, ReflectionsGain, ReverbGain, DecayTime, Density, RoomSize;
+    BOOL DisableLateField;
+} Reverb29;
+typedef struct {
+    float WetDryMix, Feedback, Delay;
+} Echo;
+#pragma pack(pop)
+
+/// |got - want| < tol, printed as millionths.
+static void close_to(const char *what, double got, double want, double tol) {
+    double d = got - want;
+    chk(what, (long long)(got * 1e6), (long long)(want * 1e6), d < tol && d > -tol);
+}
+
+/// An observed level, in millionths (evidence for the record).
+static void obs_level(const char *what, float v) {
+    out("observe ");
+    out(fam_);
+    out(" ");
+    out(what);
+    out(" ");
+    dec((long long)(v * 1e6f));
+    out(" millionths\n");
+}
+
+/// Windows' value natively (r1), minwine's recorded value otherwise (D560).
+static void close2(const char *what, double got, double windows, double minwine) {
+    close_to(what, got, native_ ? windows : minwine, 1e-4);
+}
+
+static int wide_is(const WCHAR *w, const char *a) {
+    while (*a)
+        if (*w++ != (WCHAR)*a++)
+            return 0;
+    return *w == 0;
+}
+
+/// IUnknown, IXAPO and IXAPOParameters (r1 `fx-*-qi-*`) and the
+/// registration properties (r1 `fx-*-reg`).
+static void fx_object(const char *n, IUnknown *u, const char *name, UINT32 flags) {
+    IUnknown *p = PAT;
+    HR(n, M(u, QueryInterface, &iid_xapo, (void **)&p), S_OK);
+    YES("qi-xapo-same", p == u);
+    if (p == u)
+        M(p, Release);
+    p = PAT;
+    HR("qi-params", M(u, QueryInterface, &iid_xapoparams, (void **)&p), S_OK);
+    YES("qi-params-other", p != u && p != PAT && p != 0);
+    if (p != u && p != PAT && p)
+        M(p, Release);
+    p = PAT;
+    HR("qi-xapo27", M(u, QueryInterface, &iid_xapo27, (void **)&p), E_NOINTERFACE);
+    YES("qi-xapo27-null", p == 0);
+    p = PAT;
+    HR("qi-random", M(u, QueryInterface, &iid_random, (void **)&p), E_NOINTERFACE);
+    YES("qi-random-null", p == 0);
+    EQ("addref", M(u, AddRef), 2);
+    EQ("release", M(u, Release), 1);
+    IXAPO *x = (IXAPO *)u;
+    XAPO_REGISTRATION_PROPERTIES *r = PAT;
+    HR("reg", M(x, GetRegistrationProperties, &r), S_OK);
+    if (r != PAT && r) {
+        YES("reg-name", wide_is(r->FriendlyName, name));
+        EQ("reg-version", r->MajorVersion * 10 + r->MinorVersion, 10);
+        EQ("reg-flags", r->Flags, flags);
+        EQ("reg-in", r->MinInputBufferCount * 10 + r->MaxInputBufferCount, 11);
+        EQ("reg-out", r->MinOutputBufferCount * 10 + r->MaxOutputBufferCount, 11);
+        int k = 0;
+        while (k < 256 && r->CopyrightInfo[k])
+            k++;
+        mw("reg-copyright-len", k, 32);  // Windows: 35 (r1), D560 item 3
+        if (taskfree_)
+            taskfree_(r);
+    }
+    EQ("calc-input-480", M(x, CalcInputFrames, 480), 480);
+    EQ("calc-output-480", M(x, CalcOutputFrames, 480), 480);
+}
+
+/// A submix of 2 channels at 48000 Hz with `u` as its one effect: the
+/// chain, its state, the parameter sizes and the counts (r1 `fx-*-chain`).
+static void fx_chain(IXAudio2 *x, IUnknown *u, UINT32 size) {
+    IXAudio2SubmixVoice *sub = 0;
+    M(x, CreateSubmixVoice, &sub, 2, 48000, 0, 0, 0, 0);
+    if (!sub) {
+        EQ("chain-submix", 0, 1);
+        return;
+    }
+    IXAudio2Voice *v = (IXAudio2Voice *)sub;
+    XAUDIO2_EFFECT_DESCRIPTOR d = {u, TRUE, 2};
+    XAUDIO2_EFFECT_CHAIN c = {1, &d};
+    HR("chain", M(v, SetEffectChain, &c), S_OK);
+    // XAudio2 holds two references while the effect is in a chain (r1
+    // `xapo-refs-after-create 3`).
+    EQ("chain-addref", M(u, AddRef), 4);
+    EQ("chain-release", M(u, Release), 3);
+    BOOL en = 7;
+    M(v, GetEffectState, 0, &en);
+    EQ("enabled", en, 1);
+    static unsigned char buf[256];
+    HR("param-size-1", M(v, GetEffectParameters, 0, buf, 1), S_OK);
+    HR("param-size-own", M(v, GetEffectParameters, 0, buf, size), S_OK);
+    HR("param-size-128", M(v, GetEffectParameters, 0, buf, 128), S_OK);
+    mw("param-size-0", M(v, GetEffectParameters, 0, buf, 0), INVALID_CALL);
+    HR("disable", M(v, DisableEffect, 0, 0), S_OK);
+    en = 7;
+    M(v, GetEffectState, 0, &en);
+    mw("disabled", en, 0);
+    HR("enable-1", M(v, EnableEffect, 1, 0), INVALID_CALL);
+    en = 7;
+    M(v, GetEffectState, 1, &en);
+    mw("state-1-untouched", en, 7);
+    HR("chain-null", M(v, SetEffectChain, 0), S_OK);
+    EQ("unchained-addref", M(u, AddRef), 2);
+    EQ("unchained-release", M(u, Release), 1);
+    M(v, DestroyVoice);
+}
+
+/// A program's own XAPO: never called under minwine (refused, D549 item
+/// 5, D560 item 4).
+static volatile LONG custom_calls_;
+static HRESULT STDMETHODCALLTYPE cx_qi(IXAPO *t, REFIID r, void **o) {
+    InterlockedIncrement(&custom_calls_);
+    (void)r;
+    *o = t;
+    return S_OK;
+}
+static ULONG STDMETHODCALLTYPE cx_ref(IXAPO *t) {
+    (void)t;
+    InterlockedIncrement(&custom_calls_);
+    return 1;
+}
+static HRESULT STDMETHODCALLTYPE cx_reg(IXAPO *t, XAPO_REGISTRATION_PROPERTIES **p) {
+    (void)t;
+    (void)p;
+    InterlockedIncrement(&custom_calls_);
+    return E_NOTIMPL;
+}
+static void *custom_vt_[13];
+static struct {
+    void **vt;
+} custom_ = {custom_vt_};
+
+/// The volume meter's levels on a tone at 0.5 (silent: the voice's volume
+/// applies after its chain): peak 0.5, RMS 0.5/sqrt(2).
+static void fx_meter(IXAudio2 *x, fx_fn meter, fx_fn reverb) {
+    IUnknown *um = 0, *ur = 0;
+    if (meter(&um) != S_OK || reverb(&ur) != S_OK) {
+        EQ("meter-setup", 0, 1);
+        return;
+    }
+    WAVEFORMATEX f = pcm16(RATE, 1);
+    XAUDIO2_EFFECT_DESCRIPTOR d = {um, TRUE, 1};
+    XAUDIO2_EFFECT_CHAIN c = {1, &d};
+    IXAudio2SourceVoice *s = 0;
+    HR("meter-source", M(x, CreateSourceVoice, &s, &f, 0, 2.0f, 0, 0, &c), S_OK);
+    if (s) {
+        // An effect object in one chain at a time; output channels the
+        // meter's own (both to check, D560 item 4).
+        IXAudio2SourceVoice *q = PAT;
+        mw("meter-shared", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, 0, &c), INVALID_CALL);
+        if (q != PAT && q)
+            M(q, DestroyVoice);
+        M((IXAudio2Voice *)s, SetVolume, 0.0f, 0);
+        XAUDIO2_BUFFER b;
+        mkbuf(&b, ratio_, sizeof ratio_, 1);
+        M(s, SubmitSourceBuffer, &b, 0);
+        M(s, Start, 0, 0);
+        Sleep(250);
+        float peak = -1, rms = -1;
+        Levels lv = {&peak, &rms, 1};
+        HR("meter-levels", M((IXAudio2Voice *)s, GetEffectParameters, 0, &lv, sizeof lv), S_OK);
+        close_to("meter-peak", peak, 0.5, 0.02);
+        obs_level("meter-peak", peak);
+        obs_level("meter-rms", rms);
+        close_to("meter-rms", rms, 0.35355, 0.02);
+        lv.channels = 2;
+        mw("meter-levels-2ch", M((IXAudio2Voice *)s, GetEffectParameters, 0, &lv, sizeof lv), INVALID_CALL);
+        mw("meter-set", M((IXAudio2Voice *)s, SetEffectParameters, 0, &lv, sizeof lv, 0), INVALID_CALL);
+        M(s, DestroyVoice);
+    }
+    // A full reverb then the meter: the reverb does not silence the tone.
+    XAUDIO2_EFFECT_DESCRIPTOR d2[2] = {{ur, TRUE, 1}, {um, TRUE, 1}};
+    XAUDIO2_EFFECT_CHAIN c2 = {2, d2};
+    s = 0;
+    HR("reverb-meter-source", M(x, CreateSourceVoice, &s, &f, 0, 2.0f, 0, 0, &c2), S_OK);
+    if (s) {
+        M((IXAudio2Voice *)s, SetVolume, 0.0f, 0);
+        XAUDIO2_BUFFER b;
+        mkbuf(&b, ratio_, sizeof ratio_, 1);
+        M(s, SubmitSourceBuffer, &b, 0);
+        M(s, Start, 0, 0);
+        Sleep(300);
+        float peak = -1, rms = -1;
+        Levels lv = {&peak, &rms, 1};
+        HR("reverb-meter-levels", M((IXAudio2Voice *)s, GetEffectParameters, 1, &lv, sizeof lv), S_OK);
+        YES("reverb-not-silent", rms > 0.01f && peak > 0.02f);
+        obs_level("reverb-meter-peak", peak);
+        obs_level("reverb-meter-rms", rms);
+        M(s, DestroyVoice);
+    }
+    // The meter on a mono source asked for 3 output channels.
+    d.OutputChannels = 3;
+    IXAudio2SourceVoice *q = PAT;
+    mw("meter-outch-3", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, 0, &c), INVALID_CALL);
+    if (q != PAT && q)
+        M(q, DestroyVoice);
+    EQ("meter-release", M(um, Release), 0);
+    EQ("reverb-release", M(ur, Release), 0);
+}
+
+/// Effects (D560): creation, IXAPO, chains on submix, source and mastering
+/// voices, parameters through operation sets, the volume meter's levels,
+/// a program's own XAPO, then a dry reverb and a meter on an audible tone
+/// (left 880 Hz at 0.5 from T_FX, the case's).
+static void family_fx(void) {
+    begin("fx");
+    fx_fn reverb = (fx_fn)(void *)GetProcAddress(xa_, "CreateAudioReverb");
+    fx_fn reverb28 = (fx_fn)(void *)GetProcAddress(xa_, "CreateAudioReverbV2_8");
+    fx_fn meter = (fx_fn)(void *)GetProcAddress(xa_, "CreateAudioVolumeMeter");
+    createfx_fn cfx = (createfx_fn)(void *)GetProcAddress(xa_, "CreateFX");
+    if (!reverb || !reverb28 || !meter || !cfx) {
+        EQ("exports", 0, 1);
+        end();
+        return;
+    }
+    IUnknown *u[7];
+    HR("reverb", reverb(&u[0]), S_OK);
+    HR("reverb28", reverb28(&u[1]), S_OK);
+    HR("meter", meter(&u[2]), S_OK);
+    HR("fx-eq", cfx(&clsid_fxeq, &u[3], 0, 0), S_OK);
+    HR("fx-limiter", cfx(&clsid_fxlimiter, &u[4], 0, 0), S_OK);
+    HR("fx-reverb", cfx(&clsid_fxreverb, &u[5], 0, 0), S_OK);
+    Echo init = {0.25f, 0.5f, 100.0f};
+    HR("fx-echo", cfx(&clsid_fxecho, &u[6], &init, sizeof init), S_OK);
+    HR("reverb-null-out", reverb(0), E_POINTER);
+    IUnknown *q = PAT;
+    HR("fx-eq27", cfx(&clsid_fxeq27, &q, 0, 0), E_OUTOFMEMORY);
+    HR("fx-random", cfx(&iid_random, &q, 0, 0), E_OUTOFMEMORY);
+    YES("refused-untouched", q == PAT);
+    HR("fx-echo-short-init", cfx(&clsid_fxecho, &q, &init, 3), S_OK);
+    if (q != PAT && q)
+        M(q, Release);
+    static const char *names[7] = {"Reverb", "Reverb", "VolumeMeter", "EQ", "Mastering Limiter", "Reverb", "Echo"};
+    static const UINT32 flags[7] = {0x1e, 0x1e, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f};
+    static const char *what[7] = {"obj-reverb", "obj-reverb28", "obj-meter", "obj-eq", "obj-limiter", "obj-fxreverb",
+                                  "obj-echo"};
+    for (int i = 0; i < 7; i++)
+        fx_object(what[i], u[i], names[i], flags[i]);
+    // Formats (r1 `fx-*-reg-input-*`).
+    WAVEFORMATEX in, outf, *sup = PAT;
+    in = outf = (WAVEFORMATEX){WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 384000, 8, 32, 0};
+    HR("reverb-input-float", M((IXAPO *)u[0], IsInputFormatSupported, &outf, &in, &sup), E_NOTIMPL);
+    YES("reverb-input-untouched", sup == PAT);
+    HR("meter-input-float", M((IXAPO *)u[2], IsInputFormatSupported, &outf, &in, &sup), S_OK);
+    YES("meter-input-untouched", sup == PAT);
+    in = pcm16(48000, 2);
+    HR("meter-input-pcm16", M((IXAPO *)u[2], IsInputFormatSupported, &outf, &in, &sup), XAPO_E_FORMAT_UNSUPPORTED);
+    YES("meter-input-set", sup != PAT && sup != 0);
+    if (sup != PAT && sup && taskfree_)
+        taskfree_(sup);
+    IXAudio2 *x = engine();
+    IXAudio2MasteringVoice *m = x ? master(x) : 0;
+    if (!m) {
+        EQ("setup", 0, 1);
+    } else {
+        static const UINT32 sizes[7] = {57, 52, 20, 48, 8, 8, 12};
+        for (int i = 0; i < 7; i++)
+            if (i != 2)
+                fx_chain(x, u[i], sizes[i]);
+        // CreateFX's initial parameters, then a set waiting in operation
+        // set 7 until CommitChanges (D560 item 5).
+        IXAudio2SubmixVoice *sub = 0;
+        XAUDIO2_EFFECT_DESCRIPTOR d = {u[6], TRUE, 2};
+        XAUDIO2_EFFECT_CHAIN c = {1, &d};
+        HR("echo-submix", M(x, CreateSubmixVoice, &sub, 2, 48000, 0, 0, 0, &c), S_OK);
+        if (sub) {
+            IXAudio2Voice *v = (IXAudio2Voice *)sub;
+            Echo e = {0, 0, 0};
+            Sleep(50);
+            HR("echo-get", M(v, GetEffectParameters, 0, &e, sizeof e), S_OK);
+            close_to("echo-init-delay", e.Delay, 100.0, 1e-3);
+            Echo e2 = {0.75f, 0.25f, 300.0f};
+            HR("echo-set-7", M(v, SetEffectParameters, 0, &e2, sizeof e2, 7), S_OK);
+            Sleep(50);
+            M(v, GetEffectParameters, 0, &e, sizeof e);
+            mw("echo-before-commit", (long long)e.Delay, 100);
+            HR("commit-7", M(x, CommitChanges, 7), S_OK);
+            Sleep(80);
+            M(v, GetEffectParameters, 0, &e, sizeof e);
+            close_to("echo-after-commit", e.Delay, 300.0, 1e-3);
+            mw("echo-set-size-11", M(v, SetEffectParameters, 0, &e2, 11, 0), INVALID_CALL);
+            HR("echo-set-index-1", M(v, SetEffectParameters, 1, &e2, sizeof e2, 0), INVALID_CALL);
+            HR("chain-null", M(v, SetEffectChain, 0), S_OK);
+            M(v, DestroyVoice);
+        }
+        // The 2.9 reverb's parameters: its defaults, a range refused.
+        Reverb29 rp;
+        memset(&rp, 0xcc, sizeof rp);
+        d.pEffect = u[0];
+        sub = 0;
+        M(x, CreateSubmixVoice, &sub, 2, 48000, 0, 0, 0, &c);
+        if (sub) {
+            IXAudio2Voice *v = (IXAudio2Voice *)sub;
+            HR("reverb-get", M(v, GetEffectParameters, 0, &rp, sizeof rp), S_OK);
+            close_to("reverb-default-wet", rp.WetDryMix, 100.0, 1e-3);
+            rp.ReflectionsDelay = 301;
+            mw("reverb-set-range", M(v, SetEffectParameters, 0, &rp, sizeof rp, 0), INVALID_CALL);
+            rp.ReflectionsDelay = 5;
+            rp.DisableLateField = 0;
+            HR("reverb-set", M(v, SetEffectParameters, 0, &rp, sizeof rp, 0), S_OK);
+            M(v, DestroyVoice);
+        }
+        // The mastering voice's chain: a meter on its channels.
+        XAUDIO2_VOICE_DETAILS md;
+        M((IXAudio2Voice *)m, GetVoiceDetails, &md);
+        d.pEffect = u[2];
+        d.OutputChannels = md.InputChannels;
+        HR("master-chain", M((IXAudio2Voice *)m, SetEffectChain, &c), S_OK);
+        HR("master-chain-null", M((IXAudio2Voice *)m, SetEffectChain, 0), S_OK);
+        // Chains Windows refuses or minwine refuses (D560 item 4).
+        WAVEFORMATEX f = pcm16(RATE, 1);
+        IXAudio2SourceVoice *sv = PAT;
+        XAUDIO2_EFFECT_DESCRIPTOR dn = {0, TRUE, 1};
+        XAUDIO2_EFFECT_CHAIN cn = {1, &dn};
+        mw("chain-null-effect", M(x, CreateSourceVoice, &sv, &f, 0, 2.0f, 0, 0, &cn), INVALID_CALL);
+        if (!native_) {
+            for (int i = 0; i < 13; i++)
+                custom_vt_[i] = (void *)cx_reg;
+            custom_vt_[0] = (void *)cx_qi;
+            custom_vt_[1] = custom_vt_[2] = (void *)cx_ref;
+            dn.pEffect = (IUnknown *)&custom_;
+            sv = PAT;
+            // Windows takes it (r1 `custom-xapo`): a recorded difference.
+            mw("custom-xapo", M(x, CreateSourceVoice, &sv, &f, 0, 2.0f, 0, 0, &cn), E_NOTIMPL);
+            mw("custom-xapo-untouched", sv == PAT, 1);
+            mw("custom-xapo-calls", custom_calls_, 0);
+        } else {
+            out("observe fx custom-xapo skipped (r1: Windows takes it)\n");
+        }
+        fx_meter(x, meter, reverb);
+        // The audible tone: a dry 2.9 reverb (WetDryMix 0) and a meter on
+        // a mono 880 Hz source, put on the left by its matrix.
+        IUnknown *ur = 0, *um = 0;
+        reverb(&ur);
+        meter(&um);
+        XAUDIO2_EFFECT_DESCRIPTOR dt[2] = {{ur, TRUE, 1}, {um, TRUE, 1}};
+        XAUDIO2_EFFECT_CHAIN ct = {2, dt};
+        VCB vb;
+        vcb_init(&vb);
+        vb.ended = CreateEventW(0, TRUE, FALSE, 0);
+        IXAudio2SourceVoice *s = 0;
+        HR("tone-voice", M(x, CreateSourceVoice, &s, &f, 0, 2.0f, &vb.iface, 0, &ct), S_OK);
+        if (ur)
+            M(ur, Release);
+        if (um)
+            M(um, Release);
+        if (s) {
+            IXAudio2Voice *v = (IXAudio2Voice *)s;
+            Reverb29 dry;
+            HR("tone-reverb-get", M(v, GetEffectParameters, 0, &dry, sizeof dry), S_OK);
+            dry.WetDryMix = 0;
+            dry.DisableLateField = 0;
+            HR("tone-reverb-dry", M(v, SetEffectParameters, 0, &dry, sizeof dry, XAUDIO2_COMMIT_NOW), S_OK);
+            float mx[2] = {1.0f, 0.0f};
+            HR("tone-matrix", M(v, SetOutputMatrix, 0, 1, 2, mx, 0), S_OK);
+            XAUDIO2_BUFFER b;
+            mkbuf(&b, fx_, sizeof fx_, 1);
+            b.Flags = XAUDIO2_END_OF_STREAM;
+            HR("tone-submit", M(s, SubmitSourceBuffer, &b, 0), S_OK);
+            at_ms(T_FX);
+            HR("tone-start", M(s, Start, 0, XAUDIO2_COMMIT_NOW), S_OK);
+            Sleep(400);
+            float peak = -1, rms = -1;
+            Levels lv = {&peak, &rms, 1};
+            HR("tone-levels", M(v, GetEffectParameters, 1, &lv, sizeof lv), S_OK);
+            close_to("tone-peak", peak, 0.5, 0.02);
+            obs_level("tone-peak", peak);
+            obs_level("tone-rms", rms);
+            close_to("tone-rms", rms, 0.35355, 0.02);
+            EQ("tone-stream-end", WaitForSingleObject(vb.ended, 5000), WAIT_OBJECT_0);
+            Sleep(100);
+            M(s, DestroyVoice);
+        }
+        CloseHandle(vb.ended);
+        M(m, DestroyVoice);
+    }
+    if (x)
+        EQ("release", M(x, Release), 0);
+    for (int i = 0; i < 7; i++)
+        EQ(what[i], M(u[i], Release), 0);
+    end();
+}
+
+static void dsp_check(const char *n, const X3DAUDIO_DSP_SETTINGS *d, const float *v) {
+    // v: lpfd, lpfr, rev, doppler, angle, dist, ev, lv (r1's order of the
+    // probe's line is m, doppler, lpfd, lpfr, rev, angle, dist, ev, lv).
+    static const char *names[8] = {"lpfd", "lpfr", "rev", "doppler", "angle", "dist", "ev", "lv"};
+    const float got[8] = {d->LPFDirectCoefficient,  d->LPFReverbCoefficient,     d->ReverbLevel,
+                          d->DopplerFactor,         d->EmitterToListenerAngle,   d->EmitterToListenerDistance,
+                          d->EmitterVelocityComponent, d->ListenerVelocityComponent};
+    (void)n;
+    for (int i = 0; i < 8; i++)
+        close_to(names[i], got[i], v[i], 1e-4);
+}
+
+/// X3DAudio (D560 item 6): r1's handles and reference calculations.
+static void family_x3d(void) {
+    begin("x3d");
+    x3dinit_fn init = (x3dinit_fn)(void *)GetProcAddress(xa_, "X3DAudioInitialize");
+    x3dcalc_fn calc = (x3dcalc_fn)(void *)GetProcAddress(xa_, "X3DAudioCalculate");
+    if (!init || !calc) {
+        EQ("exports", 0, 1);
+        end();
+        return;
+    }
+    static const struct {
+        const char *n;
+        UINT32 mask;
+        float speed;
+        unsigned char bytes[20];
+    } cases[] = {
+        {"init-stereo", 0x3, 343.5f, {3, 0, 0, 0, 2, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0xc0, 0xab, 0x43, 0xff, 0xbf, 0xab, 0x43}},
+        {"init-mono", 0x4, 343.5f, {4, 0, 0, 0, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0xc0, 0xab, 0x43, 0xff, 0xbf, 0xab, 0x43}},
+        {"init-51", 0x3f, 343.5f, {0x3f, 0, 0, 0, 6, 0, 0, 0, 3, 0, 0, 0, 0, 0xc0, 0xab, 0x43, 0xff, 0xbf, 0xab, 0x43}},
+        {"init-71", 0x63f, 343.5f, {0x3f, 6, 0, 0, 8, 0, 0, 0, 3, 0, 0, 0, 0, 0xc0, 0xab, 0x43, 0xff, 0xbf, 0xab, 0x43}},
+        {"init-mask-0", 0, 343.5f, {0, 0, 0, 0, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0xc0, 0xab, 0x43, 0xff, 0xbf, 0xab, 0x43}},
+        {"init-speed-0", 0x3, 0.0f, {3, 0, 0, 0, 2, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff}},
+        {"init-speed-neg", 0x3, -1.0f, {3, 0, 0, 0, 2, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0x80, 0xbf, 0xff, 0xff, 0x7f, 0xbf}},
+    };
+    static BYTE h[X3DAUDIO_HANDLE_BYTESIZE + 12];
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        memset(h, 0xcc, sizeof h);
+        HR(cases[i].n, init(cases[i].mask, cases[i].speed, h), S_OK);
+        int same = 1;
+        for (int k = 0; k < 20; k++)
+            same &= h[k] == cases[i].bytes[k];
+        YES(cases[i].n, same);
+        YES("tail-untouched", h[X3DAUDIO_HANDLE_BYTESIZE] == 0xcc);
+    }
+    // r1's configuration 1: stereo, a mono emitter one metre right and one
+    // ahead, approaching at 10 m/s; the listener at the origin.
+    init(SPEAKER_STEREO, 343.5f, h);
+    X3DAUDIO_LISTENER l;
+    memset(&l, 0, sizeof l);
+    l.OrientFront.z = 1;
+    l.OrientTop.y = 1;
+    X3DAUDIO_EMITTER e;
+    memset(&e, 0, sizeof e);
+    e.OrientFront.z = 1;
+    e.OrientTop.y = 1;
+    e.Position.x = 1;
+    e.Position.z = 1;
+    e.Velocity.z = -10;
+    e.ChannelCount = 1;
+    e.CurveDistanceScaler = 1;
+    e.DopplerScaler = 1;
+    static float mtx[16], delay[2];
+    X3DAUDIO_DSP_SETTINGS d;
+    memset(&d, 0, sizeof d);
+    d.pMatrixCoefficients = mtx;
+    d.pDelayTimes = delay;
+    d.SrcChannelCount = 1;
+    d.DstChannelCount = 2;
+    UINT32 all = X3DAUDIO_CALCULATE_MATRIX | X3DAUDIO_CALCULATE_DELAY | X3DAUDIO_CALCULATE_LPF_DIRECT |
+                 X3DAUDIO_CALCULATE_LPF_REVERB | X3DAUDIO_CALCULATE_REVERB | X3DAUDIO_CALCULATE_DOPPLER |
+                 X3DAUDIO_CALCULATE_EMITTER_ANGLE;
+    calc(h, &l, &e, all, &d);
+    static const float v1[8] = {0.75f, 0.75f, 0.0f, 1.021018f, 2.356194f, 1.414214f, 7.071068f, 0.0f};
+    dsp_check("calc-1", &d, v1);
+    // The matrix and the delays: Windows' (r1), F3DAudio's (D560 item 6).
+    close2("calc-1-m0", mtx[0], 0.207107, 0.176777);
+    close2("calc-1-m1", mtx[1], 0.5, 0.530330);
+    close2("calc-1-delay0", delay[0], 0.707107, 0.0);
+    close_to("calc-1-delay1", delay[1], 0.0, 1e-4);
+    // Configuration 2: 5.1, a stereo emitter behind and left, ZEROCENTER
+    // and REDIRECT_TO_LFE.
+    init(SPEAKER_5POINT1, 343.5f, h);
+    static float az[2] = {-0.5f, 0.5f};
+    e.Position.x = -2;
+    e.Position.z = -3;
+    e.Velocity.z = 0;
+    e.ChannelCount = 2;
+    e.ChannelRadius = 1;
+    e.pChannelAzimuths = az;
+    e.InnerRadius = 0.5f;
+    e.InnerRadiusAngle = 0.25f;
+    memset(&d, 0, sizeof d);
+    d.pMatrixCoefficients = mtx;
+    d.SrcChannelCount = 2;
+    d.DstChannelCount = 6;
+    calc(h, &l, &e,
+         X3DAUDIO_CALCULATE_MATRIX | X3DAUDIO_CALCULATE_LPF_DIRECT | X3DAUDIO_CALCULATE_REVERB |
+             X3DAUDIO_CALCULATE_ZEROCENTER | X3DAUDIO_CALCULATE_REDIRECT_TO_LFE | X3DAUDIO_CALCULATE_EMITTER_ANGLE,
+         &d);
+    static const float v2[8] = {0.75f, 0.0f, 0.0f, 0.0f, 0.588003f, 3.605551f, 0.0f, 0.0f};
+    dsp_check("calc-2", &d, v2);
+    static const float w2[12] = {0.019968f, 0, 0, 0, 0, 0, 0.138675f, 0.138675f, 0.257383f, 0.238027f, 0, 0.039323f};
+    static const float m2[12] = {0.013671f, 0, 0, 0, 0, 0, 0.138675f, 0.138675f, 0.263680f, 0.248441f, 0, 0.028909f};
+    for (int i = 0; i < 12; i++)
+        close2("calc-2-m", mtx[i], w2[i], m2[i]);
+    // A listener cone (front 90 degrees) and the emitter behind.
+    X3DAUDIO_CONE cone = {1.5707964f, 3.1415927f, 1.0f, 0.5f, 0.0f, 0.25f, 1.0f, 0.5f};
+    l.pCone = &cone;
+    e.ChannelCount = 1;
+    e.pChannelAzimuths = 0;
+    e.Position.x = 0;
+    e.Position.z = -2;
+    init(SPEAKER_STEREO, 343.5f, h);
+    memset(&d, 0, sizeof d);
+    d.pMatrixCoefficients = mtx;
+    d.SrcChannelCount = 1;
+    d.DstChannelCount = 2;
+    calc(h, &l, &e, X3DAUDIO_CALCULATE_MATRIX | X3DAUDIO_CALCULATE_LPF_DIRECT | X3DAUDIO_CALCULATE_REVERB, &d);
+    close2("cone-m0", mtx[0], 0.125, 0.25);
+    close2("cone-m1", mtx[1], 0.125, 0.25);
+    close2("cone-lpfd", d.LPFDirectCoefficient, 0.5, 0.75);
+    close_to("cone-dist", d.EmitterToListenerDistance, 2.0, 1e-4);
+    close_to("cone-rev", d.ReverbLevel, 0.0, 1e-4);
+    end();
+}
+
 // ------------------------------------------------------------ main
 
 void entry(void) {
@@ -1501,6 +2073,8 @@ void entry(void) {
     HMODULE ole32 = LoadLibraryW(L"ole32.dll");
     coinit_fn coinit = ole32 ? (coinit_fn)(void *)GetProcAddress(ole32, "CoInitializeEx") : 0;
     HMODULE xa = LoadLibraryW(L"xaudio2_9.dll");
+    xa_ = xa;
+    taskfree_ = ole32 ? (taskfree_fn)(void *)GetProcAddress(ole32, "CoTaskMemFree") : 0;
     create_ = xa ? (create_fn)(void *)GetProcAddress(xa, "XAudio2Create") : 0;
     if (!create_) {
         out("FAIL load xaudio2_9\nm9 xaudio2: fail\n");
@@ -1520,7 +2094,9 @@ void entry(void) {
     family_ratio();
     family_opset();
     family_adpcm();
+    family_fx();
     family_params();
+    family_x3d();
     family_sequence();
     family_control();
     family_lifetime();

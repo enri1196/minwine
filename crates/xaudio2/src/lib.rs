@@ -21,6 +21,11 @@
 //!   rate's rounding and the channel masks (D554 items 2, 5 and 7, D557);
 //!   the voice graph's send rules, the level, ratio, rate and filter limits
 //!   (D558);
+//! - [`effect`]: the DLL's effects, their parameter layouts and limits,
+//!   their registration properties and format answers, and the effect
+//!   chain's channel rules (D560);
+//! - [`x3d`]: X3DAudio's structures and the bounds checked before F3DAudio
+//!   computes (D560 item 6);
 //! - [`slots`]: the vtable slot tables of every interface, in Microsoft's
 //!   `xaudio2.h` order (D549 item 1), that the guest vtables are checked
 //!   against.
@@ -32,6 +37,7 @@
 #![no_std]
 
 pub mod buffer;
+pub mod effect;
 pub mod flags;
 pub mod format;
 pub mod guid;
@@ -40,6 +46,7 @@ pub mod layout;
 pub mod limits;
 pub mod slots;
 pub mod voice;
+pub mod x3d;
 
 #[cfg(test)]
 mod tests;

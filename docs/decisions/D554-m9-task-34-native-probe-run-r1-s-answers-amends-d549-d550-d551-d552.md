@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** D556, D557, D558
+- **Amended by:** D556, D557, D558, D560
 - **Superseded by:** —
 
 **Decision.** Native run r1 of `m9_xaudio2_probe` (workflow run

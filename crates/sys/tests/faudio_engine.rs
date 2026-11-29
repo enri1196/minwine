@@ -431,3 +431,131 @@ fn a_submix_route_with_a_matrix_volume_and_operation_sets() {
     assert!(weak.upgrade().is_none(), "the submix goes with its last sender");
     drop(source);
 }
+
+/// D560: a mono tone through a source voice whose chain is a dry reverb
+/// (WetDryMix 0) and a volume meter: the meter reads the tone's peak and
+/// RMS, the output keeps the tone, and the voice's volume (applied after
+/// the chain) does not change what the meter reads.
+#[test]
+fn a_reverb_and_a_volume_meter_in_a_source_chain() {
+    use sys::faudio::{ChainEntry, Fapo, FapoKind};
+    let user = NEXT_USER.fetch_add(1, Ordering::Relaxed);
+    let engine = Engine::new(0, ffi::FAUDIO_DEFAULT_PROCESSOR).unwrap();
+    let mut master = engine.create_mastering_voice(2, RATE, 0).unwrap();
+    let reverb = Fapo::reverb9().unwrap();
+    let meter = Fapo::volume_meter().unwrap();
+    assert_eq!(meter.kind(), FapoKind::VolumeMeter);
+    assert_eq!(reverb.kind().param_size(), 53, "FAudio's 2.9 block lacks DisableLateField");
+    let chain = [
+        ChainEntry { effect: reverb.clone(), enabled: true, output_channels: 1 },
+        ChainEntry { effect: meter.clone(), enabled: true, output_channels: 1 },
+    ];
+    let source = engine
+        .create_source_voice_chained(
+            &SourceFormat::pcm(1, RATE, 16),
+            0,
+            ffi::FAUDIO_DEFAULT_FREQ_RATIO,
+            Some((voice_sink, user)),
+            Sends::Default,
+            &chain,
+        )
+        .unwrap();
+    assert_eq!(source.effects().len(), 2);
+    assert_eq!(source.effect_state(1), Some(true));
+    assert_eq!(source.effect_state(2), None, "past the chain");
+    assert!(source.enable_effect(2, true, 0).is_err());
+    let mut p = reverb.parameters();
+    p[0..4].copy_from_slice(&0f32.to_le_bytes()); // WetDryMix: fully dry
+    source.set_effect_parameters(0, &p, ffi::FAUDIO_COMMIT_NOW).unwrap();
+    assert!(source.set_effect_parameters(0, &p[..52], 0).is_err(), "a wrong size");
+    assert!(source.set_effect_parameters(1, &[0; 20], 0).is_err(), "the meter");
+    source.submit(tone_pcm(QUANTUM * 20), ffi::FAUDIO_END_OF_STREAM, BufferRegion::default()).unwrap();
+    source.start(0, ffi::FAUDIO_COMMIT_NOW).unwrap();
+    engine.start().unwrap();
+    let mut buf = vec![0.0f32; master.pass_len()];
+    let mut out = Vec::new();
+    for _ in 0..10 {
+        master.pass(&mut buf).unwrap();
+        out.extend_from_slice(&buf);
+    }
+    let expected = f64::from(AMPLITUDE) / 32768.0;
+    let (peak, rms) = meter.meter_levels(1).unwrap();
+    assert!((f64::from(peak[0]) - expected).abs() < 0.01, "peak {peak:?}");
+    assert!((f64::from(rms[0]) - expected / 2f64.sqrt()).abs() < 0.01, "rms {rms:?}");
+    let body = channel(&out[QUANTUM * 2 * 2..QUANTUM * 2 * 9], 0);
+    let at = goertzel(&body, TONE);
+    assert!((at - expected).abs() < 0.03, "the dry reverb keeps the tone: {at:.4}");
+    // Volume 0 silences the output, not what the meter reads.
+    source.set_volume(0.0, ffi::FAUDIO_COMMIT_NOW).unwrap();
+    master.pass(&mut buf).unwrap();
+    master.pass(&mut buf).unwrap();
+    assert!(buf.iter().all(|&v| v == 0.0), "silent");
+    let (peak, _) = meter.meter_levels(1).unwrap();
+    assert!((f64::from(peak[0]) - expected).abs() < 0.01, "peak at volume 0: {peak:?}");
+    // Disabled, the meter no longer updates... and the chain goes.
+    source.enable_effect(1, false, ffi::FAUDIO_COMMIT_NOW).unwrap();
+    assert_eq!(source.effect_state(1), Some(false));
+    source.set_effect_chain(&[]).unwrap();
+    assert!(source.effects().is_empty());
+    assert!(meter.meter_levels(65).is_none());
+    assert!(reverb.meter_levels(1).is_none());
+    drop(source);
+    drop(master);
+}
+
+/// D560 item 6: F3DAudio's handle is r1's bytes, and r1's first reference
+/// calculation (stereo, mono emitter at (1, 0, 1) approaching at 10 m/s):
+/// every scalar output is Windows', the matrix and delays are F3DAudio's
+/// (recorded differences: another panning law, DELAY unimplemented).
+#[test]
+fn f3daudio_matches_r1() {
+    use sys::faudio::{X3dInput, x3d_calculate, x3d_initialize};
+    let h = x3d_initialize(0x3, 343.5);
+    let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(hex, "0300000002000000ffffffff00c0ab43ffbfab43", "r1 x3d-init-stereo");
+    let h51 = x3d_initialize(0x3F, 343.5);
+    assert_eq!(&h51[4..12], &[6, 0, 0, 0, 3, 0, 0, 0], "r1 x3d-init-51");
+    let f = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    // Listener: front +z, top +y, at the origin; no cone.
+    let mut listener = f(&[0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    listener.extend_from_slice(&0u64.to_le_bytes());
+    let mut emitter = 0u64.to_le_bytes().to_vec();
+    emitter.extend(f(&[0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, -10.0, 0.0, 0.0]));
+    emitter.extend_from_slice(&1u32.to_le_bytes());
+    emitter.extend(f(&[0.0]));
+    emitter.extend_from_slice(&[0u8; 48]);
+    emitter.extend(f(&[1.0, 1.0]));
+    assert_eq!(emitter.len(), 128);
+    let mut input = X3dInput {
+        handle: h,
+        listener,
+        emitter,
+        flags: 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x40,
+        src_channels: 1,
+        dst_channels: 2,
+        matrix: vec![0.0; 2],
+        delays: Some(vec![0.0; 2]),
+        ..X3dInput::default()
+    };
+    let out = x3d_calculate(&mut input).unwrap();
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
+    // r1 x3d-calc-1-out: m=0.207107,0.500000 doppler=1.021018 lpfd=0.75
+    // lpfr=0.75 rev=0 angle=2.356194 dist=1.414214 ev=7.071068 lv=0
+    // delay=0.707107,0. F3DAudio's matrix: 0.176777, 0.530330 (the same
+    // sum); its delays: 0.
+    assert!(near(out.matrix[0], 0.176777) && near(out.matrix[1], 0.530330), "{out:?}");
+    // r1's printed values (2.356194 is 3π/4, 1.414214 √2, 7.071068 5√2).
+    let want = [
+        0.75,
+        0.75,
+        0.0,
+        1.021018,
+        3.0 * std::f32::consts::FRAC_PI_4,
+        std::f32::consts::SQRT_2,
+        5.0 * std::f32::consts::SQRT_2,
+        0.0,
+    ];
+    assert!(out.values.iter().zip(want).all(|(&a, b)| near(a, b)), "{out:?}");
+    let d = out.delays.unwrap();
+    assert_eq!(d, [0.0, 0.0], "F3DAudio leaves DELAY unimplemented");
+}

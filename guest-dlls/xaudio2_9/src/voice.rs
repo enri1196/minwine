@@ -12,9 +12,12 @@
 //! D554 item 7). The rules themselves (D558) are the runtime's, through
 //! `crates/xaudio2`.
 //!
-//! Effects (SetEffectChain with effects, EnableEffect, DisableEffect,
-//! GetEffectState, Set/GetEffectParameters) are slice 5's: `E_NOTIMPL` with
-//! one `restriction xaudio2-effects absent` line, or nothing written.
+//! Effect chains (D560 item 4) reach the runtime as effect ids: only this
+//! DLL's effect objects ([`crate::effect`]); a program's own XAPO is
+//! refused with `E_NOTIMPL` and one `restriction xaudio2-custom-xapo
+//! absent` line (D549 item 5). EnableEffect, DisableEffect,
+//! GetEffectState and Set/GetEffectParameters are the runtime's (D560 item
+//! 5).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -24,9 +27,9 @@ use xaudio2::hr::*;
 use xaudio2::layout;
 
 use crate::base::{self, x, xh};
-use crate::engine;
 use crate::f;
 use crate::ptr::{self, load_u64, read_u32, read_u64, store_u64, write_u32, write_u64};
+use crate::{effect, engine};
 
 const VT: u64 = 0;
 const ENGINE: u64 = 8;
@@ -195,13 +198,58 @@ fn send_ids(e: u64, sends: u64) -> Result<SendIds, u32> {
     Ok(out)
 }
 
-/// An effect chain with effects: slice 5's.
-fn chain_refused(chain: u64, what: &[u8]) -> bool {
-    if chain != 0 && read_u32(chain) != 0 {
-        base::absent(1, b"effects", what);
-        return true;
+/// An effect chain as operation 115 takes it: triples of u64 `[effect id,
+/// initial state, output channels]` on the heap (freed on drop); a NULL
+/// chain or a count of 0 is none.
+pub struct ChainIds {
+    pub at: u64,
+    pub count: u64,
+}
+
+impl Drop for ChainIds {
+    fn drop(&mut self) {
+        base::free(self.at);
     }
-    false
+}
+
+/// The most effects one chain may have (the runtime's bound).
+const MAX_CHAIN: u64 = 64;
+/// [`base::restriction`]'s bit for the custom XAPO line.
+const BIT_CUSTOM_XAPO: u32 = 41;
+
+/// The program's `XAUDIO2_EFFECT_CHAIN *` (D560 item 4).
+pub fn chain_ids(chain: u64) -> Result<ChainIds, u32> {
+    let count = if chain == 0 { 0 } else { u64::from(read_u32(chain + layout::chain::COUNT as u64)) };
+    if count == 0 {
+        return Ok(ChainIds { at: 0, count: 0 });
+    }
+    let list = read_u64(chain + layout::chain::DESCRIPTORS as u64);
+    if list == 0 || count > MAX_CHAIN {
+        return Err(XAUDIO2_E_INVALID_CALL);
+    }
+    let out = ChainIds { at: base::alloc(24 * count), count };
+    if out.at == 0 {
+        return Err(E_OUTOFMEMORY);
+    }
+    for i in 0..count {
+        let d = list + i * layout::effect::SIZE as u64;
+        let p = read_u64(d + layout::effect::EFFECT as u64);
+        if p == 0 {
+            return Err(XAUDIO2_E_INVALID_CALL);
+        }
+        let Some(eid) = effect::id_of(p) else {
+            base::restriction(
+                BIT_CUSTOM_XAPO,
+                &[b"restriction xaudio2-custom-xapo absent: a program's own XAPO in an effect chain (E_NOTIMPL, \
+                    D549 item 5, D560 item 4; owner M11)"],
+            );
+            return Err(E_NOTIMPL);
+        };
+        store_u64(out.at + 24 * i, eid);
+        store_u64(out.at + 24 * i + 8, u64::from(read_u32(d + layout::effect::INITIAL_STATE as u64)));
+        store_u64(out.at + 24 * i + 16, u64::from(read_u32(d + layout::effect::OUTPUT_CHANNELS as u64)));
+    }
+    Ok(out)
 }
 
 /// The voice object of the new voice `vid`, from its details; `out` gets
@@ -242,9 +290,10 @@ pub fn create_source(
     if out == 0 || format == 0 {
         return XAUDIO2_E_INVALID_CALL;
     }
-    if chain_refused(chain, b"an effect chain on a source voice") {
-        return E_NOTIMPL;
-    }
+    let fx = match chain_ids(chain) {
+        Ok(c) => c,
+        Err(h) => return h,
+    };
     let ids = match send_ids(e, sends) {
         Ok(s) => s,
         Err(h) => return h,
@@ -265,6 +314,8 @@ pub fn create_source(
             callback,
             ids.at,
             ids.count,
+            fx.at,
+            fx.count,
         ],
     );
     if h != S_OK {
@@ -288,16 +339,27 @@ pub fn create_submix(
     if out == 0 || engine::in_callback(e) {
         return XAUDIO2_E_INVALID_CALL;
     }
-    if chain_refused(chain, b"an effect chain on a submix voice") {
-        return E_NOTIMPL;
-    }
+    let fx = match chain_ids(chain) {
+        Ok(c) => c,
+        Err(h) => return h,
+    };
     let ids = match send_ids(e, sends) {
         Ok(s) => s,
         Err(h) => return h,
     };
     let (h, vid) = x(
         sel::SUBMIX_CREATE,
-        &[engine::id(e), u64::from(channels), u64::from(rate), u64::from(flags), u64::from(stage), ids.at, ids.count],
+        &[
+            engine::id(e),
+            u64::from(channels),
+            u64::from(rate),
+            u64::from(flags),
+            u64::from(stage),
+            ids.at,
+            ids.count,
+            fx.at,
+            fx.count,
+        ],
     );
     if h != S_OK {
         return h;
@@ -332,32 +394,43 @@ extern "system" fn set_output_voices(this: u64, sends: u64) -> u32 {
     }
 }
 
-extern "system" fn set_effect_chain(_this: u64, chain: u64) -> u32 {
-    if chain_refused(chain, b"IXAudio2Voice::SetEffectChain") { E_NOTIMPL } else { S_OK }
+/// D560 item 4.
+extern "system" fn set_effect_chain(this: u64, chain: u64) -> u32 {
+    match chain_ids(chain) {
+        Ok(fx) => xh(sel::CHAIN, &[id(this), fx.at, fx.count]),
+        Err(h) => h,
+    }
 }
 
-extern "system" fn enable_effect(_this: u64, _index: u32, _set: u32) -> u32 {
-    base::absent(5, b"effects", b"IXAudio2Voice::EnableEffect");
-    E_NOTIMPL
+/// D560 item 5 (r1 `enable-1`).
+extern "system" fn enable_effect(this: u64, index: u32, set: u32) -> u32 {
+    xh(sel::EFFECT_ENABLE, &[id(this), u64::from(index), 1, u64::from(set)])
 }
 
-extern "system" fn disable_effect(_this: u64, _index: u32, _set: u32) -> u32 {
-    base::absent(6, b"effects", b"IXAudio2Voice::DisableEffect");
-    E_NOTIMPL
+extern "system" fn disable_effect(this: u64, index: u32, set: u32) -> u32 {
+    xh(sel::EFFECT_ENABLE, &[id(this), u64::from(index), 0, u64::from(set)])
 }
 
-extern "system" fn get_effect_state(_this: u64, _index: u32, _enabled: u64) {
-    base::absent(7, b"effects", b"IXAudio2Voice::GetEffectState (nothing written)");
+/// Nothing written for an index past the chain.
+extern "system" fn get_effect_state(this: u64, index: u32, enabled: u64) {
+    let (h, on) = x(sel::EFFECT_STATE, &[id(this), u64::from(index)]);
+    if h == S_OK {
+        write_u32(enabled, on);
+    }
 }
 
-extern "system" fn set_effect_parameters(_this: u64, _index: u32, _p: u64, _size: u32, _set: u32) -> u32 {
-    base::absent(8, b"effects", b"IXAudio2Voice::SetEffectParameters");
-    E_NOTIMPL
+extern "system" fn set_effect_parameters(this: u64, index: u32, p: u64, size: u32, set: u32) -> u32 {
+    if p == 0 {
+        return XAUDIO2_E_INVALID_CALL;
+    }
+    xh(sel::EFFECT_SET, &[id(this), u64::from(index), p, u64::from(size), u64::from(set)])
 }
 
-extern "system" fn get_effect_parameters(_this: u64, _index: u32, _p: u64, _size: u32) -> u32 {
-    base::absent(9, b"effects", b"IXAudio2Voice::GetEffectParameters");
-    E_NOTIMPL
+extern "system" fn get_effect_parameters(this: u64, index: u32, p: u64, size: u32) -> u32 {
+    if p == 0 {
+        return XAUDIO2_E_INVALID_CALL;
+    }
+    xh(sel::EFFECT_GET, &[id(this), u64::from(index), p, u64::from(size)])
 }
 
 /// D558 item 6 (r1 `par-filter-*`).

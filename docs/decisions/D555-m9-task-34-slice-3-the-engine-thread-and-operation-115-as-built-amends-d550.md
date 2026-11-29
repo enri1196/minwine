@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D560
 - **Superseded by:** —
 
 **Decision.** Six points of D550 change with slice 3's first end-to-end

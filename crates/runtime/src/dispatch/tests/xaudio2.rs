@@ -68,3 +68,134 @@ fn task_34_xaudio2_operation_checks_ids_and_threads() {
     assert_ne!(again, engine, "with a new generation");
     assert_eq!(x(&t, &[sel::ENGINE_RELEASE, u64::from(again)]).0, S_OK);
 }
+
+/// D560: effects through the gate on a voice of an engine without a pass:
+/// creation, chains and their refusals, parameters with their sizes, the
+/// effect's life after the program's release, and X3DAudio.
+#[test]
+fn task_34_xaudio2_effects_and_x3daudio() {
+    use ::xaudio2::effect::Kind;
+    let t = T::new("window-task34-xaudio2-fx");
+    assert_eq!(x(&t, &[sel::EFFECT_CREATE, 99, 0, 0]).0, XAUDIO2_E_INVALID_CALL, "no such kind");
+    let (h, meter) = x(&t, &[sel::EFFECT_CREATE, Kind::VolumeMeter.code(), 0, 0]);
+    assert_eq!(h, S_OK);
+    let (_, reverb) = x(&t, &[sel::EFFECT_CREATE, Kind::Reverb.code(), 0, 0]);
+    let (_, echo) = x(&t, &[sel::EFFECT_CREATE, Kind::Echo.code(), 0, 0]);
+    let (m, r, ec) = (u64::from(meter), u64::from(reverb), u64::from(echo));
+    // The 2.9 reverb's parameters: 57 bytes, FAudio's 53 and the late field.
+    let p = t.page + 0x900;
+    assert_eq!(x(&t, &[sel::EFFECT_PARAMS_GET, r, p, 128]).0, S_OK);
+    let mut params = [0u8; 57];
+    t.mem.read(p, &mut params).unwrap();
+    assert_eq!(f32::from_le_bytes(params[0..4].try_into().unwrap()), 100.0, "the default WetDryMix");
+    params[53] = 1;
+    t.mem.write(p, &params).unwrap();
+    assert_eq!(x(&t, &[sel::EFFECT_PARAMS_SET, r, p, 56]).0, XAUDIO2_E_INVALID_CALL, "a wrong size");
+    assert_eq!(x(&t, &[sel::EFFECT_PARAMS_SET, r, p, 57]).0, S_OK);
+    t.mem.write(p, &[0u8; 57]).unwrap();
+    assert_eq!(x(&t, &[sel::EFFECT_PARAMS_GET, r, p, 57]).0, S_OK);
+    assert_eq!(t.mem.read_u32(p + 53).unwrap(), 1, "DisableLateField as set");
+    assert_eq!(x(&t, &[sel::EFFECT_PARAMS_GET, r, p, 0]).0, XAUDIO2_E_INVALID_CALL);
+    // An engine and a mastering voice (no pass needed to make them).
+    let (_, engine) = x(&t, &[sel::ENGINE_CREATE, 0, 0xFFFF_FFFF, 0x1000]);
+    let e = u64::from(engine);
+    let (h, master) = x(&t, &[sel::MASTER_CREATE, e, 2, 48000, 0, t.page + 0xA00]);
+    assert_eq!(h, S_OK);
+    // A submix with [echo 2, meter 2].
+    let chain = t.page + 0xB00;
+    let triples = |list: &[(u64, u64, u64)]| {
+        let mut b = Vec::new();
+        for &(id, on, out) in list {
+            for v in [id, on, out] {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        t.mem.write(chain, &b).unwrap();
+    };
+    triples(&[(ec, 1, 2), (m, 1, 3)]);
+    let sub = [sel::SUBMIX_CREATE, e, 2, 48000, 0, 0, 0, sel::SENDS_DEFAULT, chain, 2];
+    assert_eq!(x(&t, &sub).0, XAUDIO2_E_INVALID_CALL, "the meter keeps the channel count");
+    triples(&[(ec, 1, 2), (m, 1, 2)]);
+    let (h, submix) = x(&t, &sub);
+    assert_eq!(h, S_OK);
+    let s = u64::from(submix);
+    assert_eq!(x(&t, &[sel::EFFECT_USES, m]), (S_OK, 1));
+    assert_eq!(x(&t, &sub).0, XAUDIO2_E_INVALID_CALL, "an effect in one chain at a time");
+    assert_eq!(x(&t, &[sel::EFFECT_STATE, s, 1]), (S_OK, 1));
+    assert_eq!(x(&t, &[sel::EFFECT_STATE, s, 2]).0, XAUDIO2_E_INVALID_CALL);
+    assert_eq!(x(&t, &[sel::EFFECT_ENABLE, s, 2, 1, 0]).0, XAUDIO2_E_INVALID_CALL, "r1 enable-1");
+    assert_eq!(x(&t, &[sel::EFFECT_ENABLE, s, 1, 0, 0]).0, S_OK);
+    assert_eq!(x(&t, &[sel::EFFECT_STATE, s, 1]), (S_OK, 0));
+    // The meter's levels: the channel count must be the meter's.
+    let levels = t.page + 0xC00;
+    let mut l = Vec::new();
+    l.extend_from_slice(&(t.page + 0xC40).to_le_bytes());
+    l.extend_from_slice(&(t.page + 0xC80).to_le_bytes());
+    l.extend_from_slice(&1u32.to_le_bytes());
+    t.mem.write(levels, &l).unwrap();
+    assert_eq!(x(&t, &[sel::EFFECT_GET, s, 1, levels, 20]).0, XAUDIO2_E_INVALID_CALL, "one channel of two");
+    t.mem.write(levels + 16, &2u32.to_le_bytes()).unwrap();
+    assert_eq!(x(&t, &[sel::EFFECT_GET, s, 1, levels, 19]).0, XAUDIO2_E_INVALID_CALL, "short");
+    assert_eq!(x(&t, &[sel::EFFECT_GET, s, 1, levels, 20]).0, S_OK);
+    assert_eq!(x(&t, &[sel::EFFECT_SET, s, 1, levels, 20, 0]).0, XAUDIO2_E_INVALID_CALL, "nothing to set");
+    let echo_params = t.page + 0xD00;
+    assert_eq!(x(&t, &[sel::EFFECT_GET, s, 0, echo_params, 12]).0, S_OK);
+    assert_eq!(x(&t, &[sel::EFFECT_SET, s, 0, echo_params, 12, 0]).0, S_OK);
+    assert_eq!(x(&t, &[sel::EFFECT_SET, s, 0, echo_params, 12, u64::from(u32::MAX)]).0, XAUDIO2_E_INVALID_CALL);
+    // The program releases the meter: it lives on in the chain.
+    assert_eq!(x(&t, &[sel::EFFECT_RELEASE, m]), (S_OK, 1));
+    assert_eq!(x(&t, &[sel::EFFECT_GET, s, 1, levels, 20]).0, S_OK);
+    // SetEffectChain may not change the output channels; NULL frees both.
+    triples(&[(r, 1, 6)]);
+    assert_eq!(x(&t, &[sel::CHAIN, s, chain, 1]).0, XAUDIO2_E_INVALID_CALL);
+    assert_eq!(x(&t, &[sel::CHAIN, s, 0, 0]).0, S_OK);
+    assert_eq!(x(&t, &[sel::EFFECT_USES, m]).0, XAUDIO2_E_INVALID_CALL, "released and unchained: gone");
+    assert_eq!(x(&t, &[sel::EFFECT_USES, ec]), (S_OK, 0));
+    // The mastering voice keeps its channel count.
+    triples(&[(r, 1, 2)]);
+    assert_eq!(x(&t, &[sel::CHAIN, u64::from(master), chain, 1]).0, S_OK);
+    assert_eq!(x(&t, &[sel::EFFECT_USES, r]), (S_OK, 1));
+    assert_eq!(x(&t, &[sel::VOICE_DESTROY, s]).0, S_OK);
+    assert_eq!(x(&t, &[sel::ENGINE_RELEASE, e]).0, S_OK);
+    assert_eq!(x(&t, &[sel::EFFECT_USES, r]), (S_OK, 0), "the engine took its voices");
+    for v in [r, ec] {
+        assert_eq!(x(&t, &[sel::EFFECT_RELEASE, v]), (S_OK, 0));
+    }
+    // X3DAudio: r1's handle, and mask 0 as one channel.
+    let handle = t.page + 0xE00;
+    assert_eq!(x(&t, &[sel::X3D_INIT, 3, u64::from(343.5f32.to_bits()), handle]).0, S_OK);
+    let mut hb = [0u8; 20];
+    t.mem.read(handle, &mut hb).unwrap();
+    assert_eq!(&hb[..12], &[3, 0, 0, 0, 2, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]);
+    assert_eq!(x(&t, &[sel::X3D_INIT, 0, u64::from(343.5f32.to_bits()), handle + 0x40]).0, S_OK);
+    assert_eq!(t.mem.read_u32(handle + 0x44).unwrap(), 1, "r1 x3d-init-mask-0");
+    // A calculation whose DSP counts do not match: nothing written.
+    let (listener, emitter, dsp) = (t.page + 0xE80, t.page + 0xF00, t.page + 0x1000);
+    let mut lb = vec![0u8; 56];
+    lb[8..12].copy_from_slice(&1f32.to_le_bytes());
+    lb[16..20].copy_from_slice(&1f32.to_le_bytes());
+    t.mem.write(listener, &lb).unwrap();
+    let mut eb = vec![0u8; 128];
+    eb[16..20].copy_from_slice(&1f32.to_le_bytes());
+    eb[24..28].copy_from_slice(&1f32.to_le_bytes());
+    eb[32..36].copy_from_slice(&1f32.to_le_bytes());
+    eb[40..44].copy_from_slice(&1f32.to_le_bytes());
+    eb[64..68].copy_from_slice(&1u32.to_le_bytes());
+    eb[120..124].copy_from_slice(&1f32.to_le_bytes());
+    eb[124..128].copy_from_slice(&1f32.to_le_bytes());
+    t.mem.write(emitter, &eb).unwrap();
+    let mut db = vec![0u8; 56];
+    db[0..8].copy_from_slice(&(t.page + 0x1100).to_le_bytes());
+    db[16..20].copy_from_slice(&1u32.to_le_bytes());
+    db[20..24].copy_from_slice(&6u32.to_le_bytes());
+    t.mem.write(dsp, &db).unwrap();
+    assert_eq!(x(&t, &[sel::X3D_CALC, handle, listener, emitter, 1, dsp]).0, 1, "S_FALSE");
+    db[20..24].copy_from_slice(&2u32.to_le_bytes());
+    t.mem.write(dsp, &db).unwrap();
+    assert_eq!(x(&t, &[sel::X3D_CALC, handle, listener, emitter, 0x1 | 0x40, dsp]).0, S_OK);
+    let mut out = [0u8; 8];
+    t.mem.read(t.page + 0x1100, &mut out).unwrap();
+    let (l0, r0) =
+        (f32::from_le_bytes(out[0..4].try_into().unwrap()), f32::from_le_bytes(out[4..8].try_into().unwrap()));
+    assert!(l0 > 0.0 && r0 > l0, "an emitter on the right: {l0} {r0}");
+}

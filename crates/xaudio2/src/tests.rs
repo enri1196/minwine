@@ -390,3 +390,97 @@ fn performance_data_layout() {
     assert_eq!(&b[28..32], &1920u32.to_le_bytes());
     assert_eq!(&b[52..56], &1u32.to_le_bytes());
 }
+
+#[test]
+fn r1_effect_objects() {
+    use crate::effect::{self, FormatAnswer, Kind, registration as r};
+    for k in effect::KINDS {
+        assert_eq!(Kind::from_code(k.code()), Some(k));
+        let b = effect::registration_bytes(k);
+        let name: [u8; 2] = [b[r::FRIENDLY_NAME], b[r::FRIENDLY_NAME + 1]];
+        assert_eq!(name[0], k.name().as_bytes()[0]);
+        assert_eq!(&b[r::MAJOR_VERSION..r::MAJOR_VERSION + 4], &1u32.to_le_bytes(), "1.0 (r1)");
+        assert_eq!(&b[r::MAX_OUTPUT..r::MAX_OUTPUT + 4], &1u32.to_le_bytes());
+        assert_eq!(&b[r::CLSID..r::CLSID + 16], &k.clsid());
+    }
+    assert_eq!(Kind::Reverb.flags(), 0x1E, "r1 fx-reverb-reg");
+    assert_eq!(Kind::VolumeMeter.flags(), 0x3F, "r1 fx-meter-reg");
+    assert_eq!(Kind::MasteringLimiter.name(), "Mastering Limiter");
+    assert_eq!(effect::fx_kind(&effect::CLSID_FXECHO), Some(Kind::Echo));
+    assert_eq!(effect::fx_kind(&guid::IID_IUNKNOWN), None, "r1 fx-create-random");
+    let fl = pcm(format::WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 32);
+    let i16 = pcm(format::WAVE_FORMAT_PCM, 2, 48000, 16);
+    assert_eq!(effect::format_answer(Kind::Reverb, &fl), FormatAnswer::NotImplemented, "r1 reg-input-float");
+    assert_eq!(effect::format_answer(Kind::Eq, &fl), FormatAnswer::Supported);
+    match effect::format_answer(Kind::VolumeMeter, &i16) {
+        FormatAnswer::Unsupported(f) => {
+            assert_eq!(&f[0..2], &format::WAVE_FORMAT_IEEE_FLOAT.to_le_bytes());
+            assert_eq!(&f[14..16], &32u16.to_le_bytes());
+        }
+        a => panic!("{a:?}"),
+    }
+    let xf = ext(format::WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 32, 32, 3);
+    assert_eq!(effect::format_answer(Kind::Echo, &xf), FormatAnswer::Supported);
+}
+
+#[test]
+fn effect_chain_channels() {
+    use crate::effect::{Kind, chain_channels};
+    assert_eq!(chain_channels(&[(Kind::VolumeMeter, 1)], 1, 48000), Ok(1));
+    assert_eq!(chain_channels(&[(Kind::VolumeMeter, 3)], 1, 48000), Err(XAUDIO2_E_INVALID_CALL));
+    assert_eq!(chain_channels(&[(Kind::Reverb, 6), (Kind::VolumeMeter, 6)], 2, 48000), Ok(6));
+    assert_eq!(chain_channels(&[(Kind::Reverb, 2)], 1, 48000), Err(XAUDIO2_E_INVALID_CALL), "mono to stereo");
+    assert_eq!(chain_channels(&[(Kind::Reverb28, 1)], 1, 96000), Err(XAUDIO2_E_INVALID_CALL), "the rate");
+    assert_eq!(chain_channels(&[], 2, 48000), Ok(2));
+}
+
+#[test]
+fn reverb_parameter_ranges() {
+    use crate::effect::{Kind, reverb_params, set_params};
+    // XAUDIO2FX_REVERB_DEFAULT_* in the 2.9 layout.
+    let mut p = [0u8; 57];
+    p[0..4].copy_from_slice(&100f32.to_le_bytes());
+    p[4..8].copy_from_slice(&5u32.to_le_bytes());
+    p[8..21].copy_from_slice(&[5, 5, 5, 6, 6, 27, 27, 8, 8, 8, 4, 8, 4]);
+    for (i, v) in [5000f32, 0.0, 0.0, -10.0, -10.0, 1.0, 100.0, 100.0].iter().enumerate() {
+        p[21 + 4 * i..25 + 4 * i].copy_from_slice(&v.to_le_bytes());
+    }
+    assert_eq!(reverb_params(&p, false), Ok(()));
+    assert_eq!(set_params(Kind::Reverb, &p[..56]), Err(XAUDIO2_E_INVALID_CALL), "size");
+    let mut q = p;
+    q[4..8].copy_from_slice(&301u32.to_le_bytes());
+    assert!(reverb_params(&q, false).is_err(), "ReflectionsDelay");
+    let mut q = p;
+    q[8] = 86;
+    assert!(reverb_params(&q, false).is_err(), "ReverbDelay");
+    let mut q = p;
+    q[41..45].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(reverb_params(&q, false).is_err(), "DecayTime");
+    // 2.8: no SideDelay, no DisableLateField.
+    let mut r = [0u8; 52];
+    r[..10].copy_from_slice(&p[..10]);
+    r[10..52].copy_from_slice(&p[11..53]);
+    assert_eq!(reverb_params(&r, true), Ok(()));
+    assert_eq!(set_params(Kind::VolumeMeter, &[0; 20]), Err(XAUDIO2_E_INVALID_CALL));
+    assert_eq!(set_params(Kind::Echo, &[0; 12]), Ok(()));
+    assert_eq!(set_params(Kind::Echo, &[0; 13]), Err(XAUDIO2_E_INVALID_CALL));
+}
+
+#[test]
+fn x3daudio_handles() {
+    use crate::x3d;
+    assert_eq!(x3d::channel_count(0x3), 2);
+    assert_eq!(x3d::channel_count(0), 1, "r1 x3d-init-mask-0");
+    assert_eq!(x3d::channel_count(0x63F), 8);
+    assert!(x3d::handle_ok(0x3F, 6));
+    assert!(!x3d::handle_ok(0, 1));
+    assert!(!x3d::handle_ok(0x3, 6));
+    assert_eq!(x3d::emitter::CURVES[4] + 8 + 8, x3d::emitter::SIZE);
+}
+
+#[test]
+fn xapo_slots() {
+    assert_eq!(slots::index(&slots::IXAPO, "Process"), 10);
+    assert_eq!(slots::index(&slots::IXAPO, "CalcOutputFrames"), 12);
+    assert_eq!(slots::index(&slots::IXAPO_PARAMETERS, "GetParameters"), 4);
+}

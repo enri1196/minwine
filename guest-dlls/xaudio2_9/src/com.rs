@@ -21,6 +21,7 @@ static CO_INIT: AtomicU64 = AtomicU64::new(0);
 static CO_UNINIT: AtomicU64 = AtomicU64::new(0);
 static CO_CREATE: AtomicU64 = AtomicU64::new(0);
 static CO_TASK_MEM_FREE: AtomicU64 = AtomicU64::new(0);
+static CO_TASK_MEM_ALLOC: AtomicU64 = AtomicU64::new(0);
 static CO_GET_APARTMENT_TYPE: AtomicU64 = AtomicU64::new(0);
 static ACTIVATE_ASYNC: AtomicU64 = AtomicU64::new(0);
 /// The completion handler's vtable (built once).
@@ -107,6 +108,20 @@ pub fn uninit(enumerator: u64) {
     if f != 0 {
         ptr::call0(f);
     }
+}
+
+/// `n` bytes of CoTaskMem memory (XAPO's `XAPOAlloc`), 0 on failure; the
+/// program frees it (D560 item 3).
+pub fn task_alloc(n: u64) -> u64 {
+    let mut f = CO_TASK_MEM_ALLOC.load(Ordering::Acquire);
+    if f == 0 {
+        f = proc("combase.dll", c"CoTaskMemAlloc");
+        if f == 0 {
+            return 0;
+        }
+        CO_TASK_MEM_ALLOC.store(f, Ordering::Release);
+    }
+    call1(f, n)
 }
 
 /// Free CoTaskMem memory.

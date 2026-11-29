@@ -103,3 +103,13 @@ pub fn absent(bit: u32, row: &[u8], what: &[u8]) {
         log(&[b"restriction xaudio2-", row, b" absent: ", what, b" (a later slice of M9 Task 34)"]);
     }
 }
+
+/// One line of `parts` once per `bit` (a bit of [`NOTED`] that [`absent`]
+/// does not use): a `restriction xaudio2-<row> absent: ...` line of a
+/// recorded difference that stays (D549 item 5, D560).
+pub fn restriction(bit: u32, parts: &[&[u8]]) {
+    let b = 1u64 << (bit & 63);
+    if NOTED.fetch_or(b, Ordering::Relaxed) & b == 0 {
+        log(parts);
+    }
+}
