@@ -1,0 +1,24 @@
+observe native yes
+observe exports createv2_9-absent 0
+exports: ok
+nocom: ok
+create: ok
+mastering: ok
+buffers: ok
+differs tone pass-one-thread got 192 want 0
+route: ok
+ratio: ok
+opset: ok
+adpcm: ok
+observe params ratio-3-clamped-x1000 2000
+observe params filter-get-type 4
+observe params perf-latency-4-quanta 1
+params: ok
+differs sequence pass-one-thread got 54 want 0
+observe sequence be1-pass 9
+observe sequence bs2-pass 10
+control: ok
+observe lifetime calls-after-destroy 23
+differs lifetime release-returned got 0 want 1
+observe exit-thread skipped
+m9 xaudio2: fail
