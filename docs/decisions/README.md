@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-512 entries: 501 active, 11 superseded.
+514 entries: 503 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -535,7 +535,9 @@ is in `claude.md`, section "Decisions".
 | D519 | M9 Task 32: what native run r5 settled for mmdevapi and WASAPI (amends D483, D486, D488, D489, D516, D517) | active | M9 | D522 | — | [D519-m9-task-32-what-native-run-r5-settled-for-mmdevapi-and-wasapi-amends-d483-d486-d488-d489-d516-d517.md](D519-m9-task-32-what-native-run-r5-settled-for-mmdevapi-and-wasapi-amends-d483-d486-d488-d489-d516-d517.md) |
 | D520 | M9 Task 33: what native run r5 settled for waveOut and PlaySound (amends D515, D518) | active | M9 | D521, D523 | — | [D520-m9-task-33-what-native-run-r5-settled-for-waveout-and-playsound-amends-d515-d518.md](D520-m9-task-33-what-native-run-r5-settled-for-waveout-and-playsound-amends-d515-d518.md) |
 | D521 | M9 Tasks 32 and 33: a native-windows replay skips stderr-has and stderr-lacks; host-env stays refused (amends D262, D520) | active | M9 | — | — | [D521-m9-tasks-32-and-33-a-native-windows-replay-skips-stderr-has-and-stderr-lacks-host-env-stays-refused-amends-d262-d520.md](D521-m9-tasks-32-and-33-a-native-windows-replay-skips-stderr-has-and-stderr-lacks-host-env-stays-refused-amends-d262-d520.md) |
-| D522 | M9 Task 32: what native run r6 settled, and the cause of m9_wasapi's four differs (amends D519) | active | M9 | — | — | [D522-m9-task-32-what-native-run-r6-settled-and-the-cause-of-m9-wasapi-s-four-differs-amends-d519.md](D522-m9-task-32-what-native-run-r6-settled-and-the-cause-of-m9-wasapi-s-four-differs-amends-d519.md) |
-| D523 | M9 Task 33: what native run r6 settled for PlaySound (amends D518, D520) | active | M9 | — | — | [D523-m9-task-33-what-native-run-r6-settled-for-playsound-amends-d518-d520.md](D523-m9-task-33-what-native-run-r6-settled-for-playsound-amends-d518-d520.md) |
+| D522 | M9 Task 32: what native run r6 settled, and the cause of m9_wasapi's four differs (amends D519) | active | M9 | D524 | — | [D522-m9-task-32-what-native-run-r6-settled-and-the-cause-of-m9-wasapi-s-four-differs-amends-d519.md](D522-m9-task-32-what-native-run-r6-settled-and-the-cause-of-m9-wasapi-s-four-differs-amends-d519.md) |
+| D523 | M9 Task 33: what native run r6 settled for PlaySound (amends D518, D520) | active | M9 | D525 | — | [D523-m9-task-33-what-native-run-r6-settled-for-playsound-amends-d518-d520.md](D523-m9-task-33-what-native-run-r6-settled-for-playsound-amends-d518-d520.md) |
+| D524 | M9 Task 32: what native run r7 settled for m9_wasapi's four differs, unexplained (amends D522) | active | M9 | — | — | [D524-m9-task-32-what-native-run-r7-settled-for-m9-wasapi-s-four-differs-unexplained-amends-d522.md](D524-m9-task-32-what-native-run-r7-settled-for-m9-wasapi-s-four-differs-unexplained-amends-d522.md) |
+| D525 | M9 Task 33: what native run r7 settled for PlaySound (amends D523) | active | M9 | — | — | [D525-m9-task-33-what-native-run-r7-settled-for-playsound-amends-d523.md](D525-m9-task-33-what-native-run-r7-settled-for-playsound-amends-d523.md) |
 
 <!-- index:end -->

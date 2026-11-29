@@ -84,6 +84,15 @@
 // (`-later-*`); the exclusive-mode attempt last; then the six refusals on one
 // client, as m9_wasapi made them (`refused-all-*`).
 //
+// D524 (after run r7): every `refused-state` client was clean, and
+// m9_wasapi's initialize client, which no refusal touched in r7, gave the
+// four lines again. What it shares with r4 to r6's client, and no clean
+// client had: calls refused with AUDCLNT_E_NOT_INITIALIZED before its
+// Initialize, and a second Initialize after it. The `fixture-replay`
+// family, last, replays that client's calls step by step and without each
+// of the two (`replay-*`), so a run can tell which one, if either, leaves
+// the state.
+//
 // Runs (D477): r1 on a plain windows-2025 runner through
 // m9-inherit-windows (programs=m9_wasapi_probe); r2 through the same
 // workflow with audio=scream, after the job has installed the pinned
@@ -1826,6 +1835,148 @@ static void family_refused_state(void) {
     com_end();
 }
 
+// ------------------------------------------------------------ m9_wasapi's initialize client, replayed (D524)
+
+/// What a replay does besides GetMixFormat, Initialize 200 ms and the
+/// answers after it.
+#define RP_UNINIT 0x01u    /* the eight calls m9_wasapi made before Initialize, each refused */
+#define RP_PERIOD 0x02u    /* GetDevicePeriod three times before Initialize, as m9_wasapi */
+#define RP_BUFSIZE 0x04u   /* GetBufferSize alone before Initialize */
+#define RP_AGAIN 0x08u     /* Initialize again, as the first, after it succeeded */
+#define RP_AGAIN_NULL 0x10u /* a second Initialize with a NULL format instead */
+#define RP_EARLY 0x20u     /* the latency and the two services between the two Initialize calls */
+#define RP_TAIL 0x40u      /* m9_wasapi's own order after Initialize (below) */
+#define RP_EXACT (RP_UNINIT | RP_PERIOD | RP_AGAIN | RP_TAIL)
+
+/// GetStreamLatency, GetService(ISimpleAudioVolume) and
+/// GetService(IAudioClockAdjustment): "<b>-latency|-simplevol|-clockadj <hr>".
+static void replay_answers(const char *b, IAudioClient *c) {
+    REFERENCE_TIME lat = -1;
+    hrl(J(b, "latency"), M(c, GetStreamLatency, &lat));
+    IUnknown *u = 0;
+    hrl(J(b, "simplevol"), M(c, GetService, &g_iid_simplevol, (void **)&u));
+    urel(u);
+    u = 0;
+    hrl(J(b, "clockadj"), M(c, GetService, &g_iid_clockadj, (void **)&u));
+    urel(u);
+}
+
+/// One replay on a fresh client of the default render endpoint: every
+/// call's HRESULT as "<b>-<step> <hr>". With RP_TAIL the calls after
+/// Initialize follow m9_wasapi's initialize and buffer families as built
+/// at f91dfce (GetBufferSize, GetStreamLatency, SetEventHandle without the
+/// flag, Reset, then GetService for a NULL out pointer, the capture client,
+/// ISimpleAudioVolume, an unknown IID, IAudioClockAdjustment and the render
+/// client); without it, the latency and the two services come straight
+/// after the last Initialize, as m9_wasapi's `refused-then` asked them.
+static void replay(const char *b, unsigned what) {
+    IAudioClient *c = mkclient(render_, 0);
+    if (!c) {
+        obs_s(b, "", "no-client");
+        return;
+    }
+    HANDLE ev = CreateEventW(0, FALSE, FALSE, 0);
+    UINT32 n = 0;
+    REFERENCE_TIME t = 0, d = 0, mn = 0;
+    IUnknown *u = 0;
+    if (what & RP_UNINIT) {
+        hrl(J(b, "uninit-buffersize"), M(c, GetBufferSize, &n));
+        hrl(J(b, "uninit-padding"), M(c, GetCurrentPadding, &n));
+        hrl(J(b, "uninit-latency"), M(c, GetStreamLatency, &t));
+        hrl(J(b, "uninit-start"), M(c, Start));
+        hrl(J(b, "uninit-stop"), M(c, Stop));
+        hrl(J(b, "uninit-reset"), M(c, Reset));
+        hrl(J(b, "uninit-seteventhandle"), M(c, SetEventHandle, ev));
+        hrl(J(b, "uninit-getservice"), M(c, GetService, &g_iid_render, (void **)&u));
+        urel(u);
+        u = 0;
+    }
+    if (what & RP_BUFSIZE)
+        hrl(J(b, "uninit-buffersize"), M(c, GetBufferSize, &n));
+    if (what & RP_PERIOD) {
+        hrl(J(b, "period"), M(c, GetDevicePeriod, &d, &mn));
+        hrl(J(b, "period-null"), M(c, GetDevicePeriod, 0, 0));
+        hrl(J(b, "period-default"), M(c, GetDevicePeriod, &t, 0));
+    }
+    WAVEFORMATEX *mix = 0;
+    M(c, GetMixFormat, &mix);
+    hrl(J(b, "init"), M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0));
+    if (what & RP_EARLY)
+        replay_answers(J(b, "early"), c);
+    if (what & RP_AGAIN)
+        hrl(J(b, "again"), M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0));
+    if (what & RP_AGAIN_NULL)
+        hrl(J(b, "again-null"), M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, 0, 0));
+    if (what & RP_TAIL) {
+        hrl(J(b, "buffersize"), M(c, GetBufferSize, &n));
+        REFERENCE_TIME lat = -1;
+        hrl(J(b, "latency"), M(c, GetStreamLatency, &lat));
+        hrl(J(b, "seteventhandle"), M(c, SetEventHandle, ev));
+        hrl(J(b, "reset"), M(c, Reset));
+        hrl(J(b, "getservice-null"), M(c, GetService, &g_iid_render, 0));
+        hrl(J(b, "capture"), M(c, GetService, &g_iid_capture, (void **)&u));
+        urel(u);
+        u = 0;
+        hrl(J(b, "simplevol"), M(c, GetService, &g_iid_simplevol, (void **)&u));
+        urel(u);
+        u = 0;
+        hrl(J(b, "random"), M(c, GetService, &g_iid_random, (void **)&u));
+        urel(u);
+        u = 0;
+        hrl(J(b, "clockadj"), M(c, GetService, &g_iid_clockadj, (void **)&u));
+        urel(u);
+        u = 0;
+        hrl(J(b, "render"), M(c, GetService, &g_iid_render, (void **)&u));
+        urel(u);
+    } else {
+        replay_answers(b, c);
+    }
+    if (mix)
+        CoTaskMemFree(mix);
+    CloseHandle(ev);
+    M(c, Release);
+}
+
+/// D524: m9_wasapi's initialize client, which answered GetStreamLatency
+/// AUDCLNT_E_DEVICE_INVALIDATED and GetService(ISimpleAudioVolume,
+/// IAudioClockAdjustment) AUDCLNT_E_NOT_INITIALIZED in r4 to r7 although
+/// Initialize had succeeded, replayed step by step: its exact sequence
+/// (`replay-exact`), the same without the second Initialize
+/// (`replay-no-again`), without the calls refused before Initialize
+/// (`replay-no-uninit`), without either (`replay-neither`), each candidate
+/// alone (`replay-again-only`, `replay-buffersize-only`), the answers before
+/// and after the second Initialize on one client (`replay-steps-early-*`,
+/// `replay-steps-*`), a second Initialize with a NULL format
+/// (`replay-again-null`), and the exact sequence once more last
+/// (`replay-exact-last`). Half a second between replays.
+static void family_fixture_replay(void) {
+    com_begin();
+    if (!render_) {
+        obs_s("fixture-replay", "", "skipped no-default-render");
+        com_end();
+        return;
+    }
+    static const struct {
+        const char *n;
+        unsigned what;
+    } r[] = {
+        {"replay-exact", RP_EXACT},
+        {"replay-no-again", RP_EXACT & ~RP_AGAIN},
+        {"replay-no-uninit", RP_EXACT & ~RP_UNINIT},
+        {"replay-neither", RP_EXACT & ~(RP_AGAIN | RP_UNINIT)},
+        {"replay-again-only", RP_AGAIN},
+        {"replay-buffersize-only", RP_BUFSIZE},
+        {"replay-steps", RP_EARLY | RP_AGAIN},
+        {"replay-again-null", RP_AGAIN_NULL},
+        {"replay-exact-last", RP_EXACT},
+    };
+    for (unsigned i = 0; i < N(r); i++) {
+        replay(r[i].n, r[i].what);
+        Sleep(500);
+    }
+    com_end();
+}
+
 // ------------------------------------------------------------ notify
 
 typedef struct {
@@ -2234,7 +2385,7 @@ void entry(void) {
         fam("capture", family_capture) && fam("sessions", family_sessions) &&
         fam("sessions2", family_sessions2) && fam("notify", family_notify) &&
         fam("activate-async", family_activate_async) && fam("loopback-state", family_loopback_state) &&
-        fam("refused-state", family_refused_state))
+        fam("refused-state", family_refused_state) && fam("fixture-replay", family_fixture_replay))
         out("observe done\n");
     ExitProcess(0);
 }

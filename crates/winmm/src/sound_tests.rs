@@ -451,6 +451,10 @@ fn the_not_found_code_follows_the_last_sound() {
     let Admit::Claimed(a) = s.admit(false, true, true) else { panic!() };
     assert_eq!(s.not_found(false), ERROR_PATH_NOT_FOUND, "while it plays");
     assert_eq!(s.not_found(true), ERROR_FILE_NOT_FOUND, "asynchronously");
+    // D525: an asynchronous name not found leaves the memory sound (r7
+    // `ps-r7-missing-async 1 2`, then `ps-r7-missing-after-async-missing 0
+    // 3`).
+    assert_eq!(s.not_found(false), ERROR_PATH_NOT_FOUND, "after an asynchronous name not found");
     s.finish(a);
     assert_eq!(s.not_found(false), ERROR_PATH_NOT_FOUND, "after it ended");
     assert_eq!(s.admit(true, false, false), Admit::Claimed(a.wrapping_add(1)));

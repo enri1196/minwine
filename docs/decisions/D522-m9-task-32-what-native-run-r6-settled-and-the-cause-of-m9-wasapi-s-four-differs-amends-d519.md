@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D524
 - **Superseded by:** —
 
 **Decision.** D519 item 3 attributed `m9_wasapi`'s four remaining

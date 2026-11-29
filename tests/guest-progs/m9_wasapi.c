@@ -62,6 +62,17 @@
 // checked under minwine and observed natively ("observe refused-then-*",
 // "observe refused-next-*").
 //
+// D524 (native run r7 46203353579): r7 refuted D522's reading. The checked
+// client, which no refusal touched, gave the same four lines; the probe's
+// `refused-state` clients were all clean. The two clients that gave them
+// (r7's checked client, `refused-then` in r6 and r7) had both of two things
+// no clean client had: calls refused with AUDCLNT_E_NOT_INITIALIZED before
+// their Initialize, and a second Initialize after it. Which one does it is
+// unexplained (the probe's `fixture-replay` family asks). The initialize
+// family now makes those calls on a client of its own, whose answers after
+// them are checked under minwine and observed natively ("observe
+// again-then-*"), and checks a client that only had Initialize 200 ms.
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=vbcable since D511, audio=scream before): without minwine's combase
 // export `minwine_com_set_pump` the program prints "observe native yes", uses
@@ -475,10 +486,12 @@ static void family_format(void) {
 
 // ------------------------------------------------------------ initialize and buffer
 
+static void after_refusals(Family *f, const char *b, IAudioClient *c);
+
 static void family_initialize(IAudioClient **keep) {
     Family *f = &initialize_;
-    IAudioClient *c = mkclient();
-    if (!c) {
+    IAudioClient *p = mkclient();
+    if (!p) {
         fail(f, "client", 0, 1);
         return;
     }
@@ -486,27 +499,44 @@ static void family_initialize(IAudioClient **keep) {
     REFERENCE_TIME t = 0, d = 0, mn = 0;
     HANDLE ev = event_();
     IUnknown *u = PAT;
-    is(f, "GetBufferSize before Initialize", (unsigned)M(c, GetBufferSize, &n), E_NOT_INIT_);
-    is(f, "GetCurrentPadding before Initialize", (unsigned)M(c, GetCurrentPadding, &n), E_NOT_INIT_);
-    is(f, "GetStreamLatency before Initialize", (unsigned)M(c, GetStreamLatency, &t), E_NOT_INIT_);
-    is(f, "Start before Initialize", (unsigned)M(c, Start), E_NOT_INIT_);
-    is(f, "Stop before Initialize", (unsigned)M(c, Stop), E_NOT_INIT_);
-    is(f, "Reset before Initialize", (unsigned)M(c, Reset), E_NOT_INIT_);
-    is(f, "SetEventHandle before Initialize", (unsigned)M(c, SetEventHandle, ev), E_NOT_INIT_);
-    is(f, "GetService before Initialize", (unsigned)M(c, GetService, &g_iid_render, (void **)&u), E_NOT_INIT_);
+    // The calls refused before Initialize and the second Initialize run on a
+    // client of their own, which the later checks never use (D524: in r4 to
+    // r7 natively the one client that had both gave the four lines).
+    is(f, "GetBufferSize before Initialize", (unsigned)M(p, GetBufferSize, &n), E_NOT_INIT_);
+    is(f, "GetCurrentPadding before Initialize", (unsigned)M(p, GetCurrentPadding, &n), E_NOT_INIT_);
+    is(f, "GetStreamLatency before Initialize", (unsigned)M(p, GetStreamLatency, &t), E_NOT_INIT_);
+    is(f, "Start before Initialize", (unsigned)M(p, Start), E_NOT_INIT_);
+    is(f, "Stop before Initialize", (unsigned)M(p, Stop), E_NOT_INIT_);
+    is(f, "Reset before Initialize", (unsigned)M(p, Reset), E_NOT_INIT_);
+    is(f, "SetEventHandle before Initialize", (unsigned)M(p, SetEventHandle, ev), E_NOT_INIT_);
+    is(f, "GetService before Initialize", (unsigned)M(p, GetService, &g_iid_render, (void **)&u), E_NOT_INIT_);
     yes(f, "a refused GetService writes NULL", u == 0);
-    is(f, "GetDevicePeriod before Initialize", (unsigned)M(c, GetDevicePeriod, &d, &mn), S_OK);
+    is(f, "GetDevicePeriod before Initialize", (unsigned)M(p, GetDevicePeriod, &d, &mn), S_OK);
     yes(f, "a default period", d > 0);
     yes(f, "minimum at most the default", mn > 0 && mn <= d);
-    is(f, "GetDevicePeriod(NULL, NULL)", (unsigned)M(c, GetDevicePeriod, 0, 0), E_POINTER);
-    is(f, "GetDevicePeriod(default only)", (unsigned)M(c, GetDevicePeriod, &t, 0), S_OK);
+    is(f, "GetDevicePeriod(NULL, NULL)", (unsigned)M(p, GetDevicePeriod, 0, 0), E_POINTER);
+    is(f, "GetDevicePeriod(default only)", (unsigned)M(p, GetDevicePeriod, &t, 0), S_OK);
     WAVEFORMATEX *mix = 0;
-    M(c, GetMixFormat, &mix);
-    // The refused Initialize calls run last, on a client of their own
-    // (family_refused, D522).
-    is(f, "Initialize 200 ms", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
-    is(f, "Initialize again", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0),
+    M(p, GetMixFormat, &mix);
+    is(f, "Initialize 200 ms after the calls before it",
+       (unsigned)M(p, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
+    is(f, "Initialize again", (unsigned)M(p, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0),
        E_ALREADY_INIT_);
+    // Checked under minwine, observed natively ("observe again-then-*").
+    after_refusals(f, "again-then", p);
+    M(p, Release);
+
+    // The checked client: activated, then Initialize 200 ms and nothing
+    // refused before the checks. The refused Initialize calls run last, on
+    // a client of their own (family_refused, D522).
+    IAudioClient *c = mkclient();
+    if (!c) {
+        fail(f, "the checked client", 0, 1);
+        co_free(mix);
+        CloseHandle(ev);
+        return;
+    }
+    is(f, "Initialize 200 ms", (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
     n = 0;
     is(f, "GetBufferSize", (unsigned)M(c, GetBufferSize, &n), S_OK);
     yes(f, "at least the 200 ms asked", n >= 9600);
@@ -817,7 +847,8 @@ static void family_convert(IAudioClient **keep, IAudioRenderClient **keep_rc, IA
 /// GetService(IAudioClockAdjustment) of an initialised client: checked under
 /// minwine (a refused Initialize leaves nothing behind, D483, D522), printed
 /// natively as "observe <b>-latency|-simplevol|-clockadj <hr>" (D522: the
-/// state Windows leaves is to check).
+/// state Windows leaves is to check; D524: also after calls refused before
+/// Initialize and a second Initialize, "observe again-then-*").
 static void after_refusals(Family *f, const char *b, IAudioClient *c) {
     REFERENCE_TIME t = 0;
     IUnknown *u = PAT;

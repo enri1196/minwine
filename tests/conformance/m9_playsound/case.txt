@@ -26,15 +26,22 @@
 # once beside it (minwine queues it: a [minwine] line); a refused memory
 # image stops the playing sound; an asynchronous name not found is TRUE
 # with 2, an asynchronous unknown alias ID FALSE with 1814; a LIST before
-# fmt is skipped. r6 ran the version before D523 and failed, so the case
-# claims no native-windows profile until a passing run of this version is
-# filed.
+# fmt is skipped. r6 ran the version before D523 and failed.
+# r7 (run 46203353579, built from f91dfce) is this version's own native run:
+# `m9 playsound: pass`, exit 0, no differs line, the [minwine] line
+# `async-beside-sync-queued` observed as 0 with the error 0, the value the
+# program checks under minwine (D525;
+# docs/m9-evidence/task33-winmm-r7-windows/m9_playsound/). The source,
+# m9_playsound.rc and k32.h are unchanged since f91dfce, so the run is the
+# case's windows-evidence; the replay skips the stderr-has and stderr-lacks
+# lines, which check minwine's log only (D521).
 exe = m9_playsound.exe
 since = M9
 oracle = no
 timeout-seconds = 120
-profiles = audio-loopback
-release-profiles = audio-loopback
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task33-winmm-r7-windows/m9_playsound
 audio-record-ms = 5000
 audio-tone = left 550 0.5 600 0..3000
 audio-tone = right 1210 0.25 600 600..4000

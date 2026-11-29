@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D525
 - **Superseded by:** —
 
 **Decision.** The "to check" points of D520 that native run r6 answers are

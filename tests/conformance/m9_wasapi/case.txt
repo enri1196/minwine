@@ -29,9 +29,17 @@
 # that reading; the four lines came from the checked client itself, on which
 # six Initialize calls had been refused first. The refusals now run last on
 # a client of their own, whose later answers are checked under minwine and
-# observed natively. r6 ran the version before D522 and failed, so the case
-# claims no native-windows profile until a passing run of this version is
-# filed.
+# observed natively. r6 ran the version before D522 and failed.
+# Since D524 (Task 32 slice 12, native run r7 46203353579:
+# docs/m9-evidence/task32-wasapi-r7-windows/m9_wasapi/, exit 4, built from
+# f91dfce): r7 refuted D522's reading too; the checked client, which no
+# refusal touched, gave the same four lines. Both clients that gave them had
+# calls refused before Initialize and a second Initialize after it; which
+# one leaves the state is unexplained. Those calls now run on a client of
+# their own (observed natively as "observe again-then-*"), and the checked
+# client has only Initialize 200 ms. r7 ran the version before D524 and
+# failed, so the case claims no native-windows profile until a passing run
+# of this version is filed.
 exe = m9_wasapi.exe
 since = M9
 oracle = no
