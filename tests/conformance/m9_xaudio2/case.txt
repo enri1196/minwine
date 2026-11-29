@@ -29,15 +29,21 @@
 # - adpcm: right 330 Hz at 0.5 for 1 s, MS-ADPCM (9.4 s);
 # - fx: left 880 Hz at 0.5 for 1 s, a mono source through a dry 2.9 reverb
 #   (WetDryMix 0) and a volume meter (11.8 s).
-# Runs r2 (exit 255, before D557), r4 and r5 (0xC0000005: an echo Delay
-# beyond its MaxDelay, D563) of earlier versions are not this program's
-# verdict, so the case claims no native-windows profile yet.
+# Runs r2 to r11 of earlier versions failed natively (r2 exit 255 before
+# D557; r4 to r9 and r11 0xC0000005 from calls Windows accepts and then
+# faults on, D563 to D567; r10 exit 4, D566). Native run r12 (46307165039,
+# built from 0d439fd; docs/m9-evidence/task34-xaudio2-r12-windows/m9_xaudio2/)
+# ran this program on VB-CABLE's endpoints with no differs line (`m9
+# xaudio2: pass`, exit 0), which is the case's windows-evidence (D521: the
+# replay skips stderr-has and stderr-lacks; the source is unchanged since
+# 0d439fd).
 exe = m9_xaudio2.exe
 since = M9
 oracle = no
 timeout-seconds = 90
-profiles = audio-loopback
-release-profiles = audio-loopback
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task34-xaudio2-r12-windows/m9_xaudio2
 audio-record-ms = 14000
 audio-tone = left 440 0.5 1500 0..1200
 audio-tone = right 660 0.5 1500 0..1200
