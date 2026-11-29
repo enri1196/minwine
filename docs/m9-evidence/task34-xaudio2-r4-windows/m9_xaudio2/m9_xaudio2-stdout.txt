@@ -1,0 +1,45 @@
+observe native yes
+observe exports createv2_9-absent 0
+exports: ok
+nocom: ok
+create: ok
+mastering: ok
+buffers: ok
+observe tone pass-one-thread 213
+tone: ok
+route: ok
+ratio: ok
+opset: ok
+adpcm: ok
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx param-size-0 -2003435519
+observe fx disabled 1
+observe fx state-1-untouched 7
+observe fx param-size-0 -2003435519
+observe fx disabled 1
+observe fx state-1-untouched 7
+observe fx param-size-0 -2003435519
+observe fx disabled 1
+observe fx state-1-untouched 7
+observe fx param-size-0 -2003435519
+observe fx disabled 1
+observe fx state-1-untouched 7
+observe fx param-size-0 -2003435519
+observe fx disabled 1
+observe fx state-1-untouched 7
+observe fx param-size-0 -2003435519
+observe fx disabled 1
+observe fx state-1-untouched 7
+differs fx echo-init-delay got 250000 want 100000000
+observe fx echo-before-commit 0
+observe fx echo-set-size-11 0
+observe fx reverb-set-range 0
+observe fx chain-null-effect -2003435519
+observe fx custom-xapo skipped (r1: Windows takes it)
+observe fx meter-shared 0
