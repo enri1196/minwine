@@ -1,0 +1,27 @@
+# M9 Task 34 slice 3 (D550, D551, D552, D554): XAudio2 2.9 through our
+# xaudio2_9.dll over FAudio's core (tests/guest-progs/m9_xaudio2.c).
+# Self-checking: Wine's XAudio2 is not Windows'. Every expected value is
+# Windows' answer from native run r1 of m9_xaudio2_probe (run 46284068247,
+# docs/m9-evidence/task34-xaudio2-probe-r1-windows/, D554), except the
+# [minwine] lines (D554's recorded differences), which the program observes
+# natively. Inside the profile's own PipeWire instance: creation, QI and
+# counts, mastering voices, buffers and GetState, the callback order and
+# threads, StopEngine, flush timing, DestroyVoice, and calls made from
+# callbacks. xtask records the test sink's monitor and checks two tones for
+# 1.5 s, left 440 Hz and right 660 Hz at 0.5, from one 16-bit stereo 48000
+# Hz source voice through the default mastering voice. No native run of this program yet (D552
+# item 6), so the case claims no native-windows profile.
+exe = m9_xaudio2.exe
+since = M9
+oracle = no
+timeout-seconds = 90
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 9000
+audio-tone = left 440 0.5 1500 0..6000
+audio-tone = right 660 0.5 1500 0..6000
+# Slice 3's later-slice slots write no restriction line in this program,
+# and no operation 115 failure is logged.
+stderr-lacks = minwine[guest]: xaudio2:
+stderr-lacks = minwine[guest]: restriction xaudio2-
+stderr-lacks = minwine[guest]: mmdevapi:

@@ -651,3 +651,4 @@ mod scroll;
 mod shape;
 mod text;
 mod windows;
+mod xaudio2;

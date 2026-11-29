@@ -1,0 +1,25 @@
+[package]
+name = "xaudio2_9"
+description = "Our xaudio2_9.dll (M9 Task 34, D549 to D554): XAudio2 2.9's IXAudio2 and its voices over FAudio's core through window-bridge operation 115, each engine's processing thread a WASAPI client of our mmdevapi.dll, and the program's callbacks made from that thread."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+wasapi.workspace = true
+xaudio2.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

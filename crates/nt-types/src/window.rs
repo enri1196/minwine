@@ -296,7 +296,11 @@ pub const DINPUT: u32 = 113;
 /// Task 31, D469, D475; the private `audio-service-bridge`). The audio
 /// DLLs', not user32's: it gives the thread no message queue.
 pub const AUDIO: u32 = 114;
-pub const LAST: u32 = AUDIO;
+/// `[selector, ...]`: XAudio2's engines and voices over FAudio
+/// ([`xaudio2`] selectors, M9 Task 34, D550, D554; the private
+/// `xaudio2-service-bridge`). `xaudio2_9.dll`'s; no message queue.
+pub const XAUDIO2: u32 = 115;
+pub const LAST: u32 = XAUDIO2;
 
 /// A RELATION CHILD_FROM_POINT flag of user32's own, above the u32 CWP_*
 /// flags: the mouse hit test, which window regions and layered windows'
@@ -559,6 +563,84 @@ pub mod dinput {
     /// `[id]`: SendDeviceData's answer (its count is set to 0 when the
     /// answer is E_NOTIMPL).
     pub const SEND: u64 = 19;
+}
+
+pub mod xaudio2 {
+    //! [`XAUDIO2`](super::XAUDIO2) selectors (M9 Task 34, D550, D554;
+    //! `docs/abi.md`, "M9 XAudio2"). Every
+    //! answer is an HRESULT in the low 32 bits and a value in the high 32
+    //! (an id, a count or an f32's bits). Engine and voice ids are the
+    //! runtime's slot and generation (never a host pointer); program
+    //! pointers (callback objects, buffer contexts, the facade's engine
+    //! object) are carried as opaque values and never dereferenced by the
+    //! host.
+
+    /// `[flags, processor, engine object]`: FAudioCreate; high half the
+    /// engine id. The engine object is what the engine callbacks' thunk
+    /// gets back.
+    pub const ENGINE_CREATE: u64 = 0;
+    /// `[engine]`: FAudio_Release, from a thread that runs no pass.
+    pub const ENGINE_RELEASE: u64 = 1;
+    /// `[engine]`.
+    pub const ENGINE_START: u64 = 2;
+    /// `[engine]`.
+    pub const ENGINE_STOP: u64 = 3;
+    /// `[engine, thunk, module]`: on the engine's thread, register its
+    /// callback context (D232) for the facade's thunk.
+    pub const THREAD_REGISTER: u64 = 4;
+    /// `[engine, out*, quanta]`: on the engine's thread, run `quanta`
+    /// engine passes into `out` (32-bit float, the mastering voice's
+    /// channels interleaved, one quantum after the other).
+    pub const PASS: u64 = 5;
+    /// `[engine, channels, rate, details flags, out*]`: the mastering voice
+    /// at the client's channels and rate; high half its voice id; `out`
+    /// gets the voice id and the quantum in frames (two u32).
+    pub const MASTER_CREATE: u64 = 6;
+    /// `[engine, format*, format bytes, flags, max ratio (f32 bits),
+    /// callback object, sends]`: high half the voice id. `sends`:
+    /// [`SENDS_DEFAULT`] or [`SENDS_NONE`].
+    pub const SOURCE_CREATE: u64 = 7;
+    /// `[voice]`: from inside a callback on the engine's thread, deferred
+    /// to the end of the pass (D550 item 7).
+    pub const VOICE_DESTROY: u64 = 8;
+    /// `[voice, out*]`: the 16-byte XAUDIO2_VOICE_DETAILS.
+    pub const VOICE_DETAILS: u64 = 9;
+    /// `[voice, flags, operation set]`.
+    pub const SOURCE_START: u64 = 10;
+    /// `[voice, flags, operation set]`.
+    pub const SOURCE_STOP: u64 = 11;
+    /// `[voice, buffer*, wma*]`: the 44-byte XAUDIO2_BUFFER, its data read
+    /// in place (D551).
+    pub const SUBMIT: u64 = 12;
+    /// `[voice]`.
+    pub const FLUSH: u64 = 13;
+    /// `[voice, out*, flags]`: the 20-byte XAUDIO2_VOICE_STATE; with
+    /// `XAUDIO2_VOICE_NOSAMPLESPLAYED` SamplesPlayed is not written.
+    pub const STATE: u64 = 14;
+    /// `[voice, volume (f32 bits), operation set]`.
+    pub const VOLUME: u64 = 15;
+    /// `[voice, ratio (f32 bits), operation set]`.
+    pub const FREQ_RATIO: u64 = 16;
+    /// `[voice]`: high half the applied ratio's f32 bits.
+    pub const FREQ_RATIO_GET: u64 = 17;
+    /// `[voice, operation set]`.
+    pub const EXIT_LOOP: u64 = 18;
+    /// `[voice]`.
+    pub const DISCONTINUITY: u64 = 19;
+    /// `[engine, operation set]`.
+    pub const COMMIT: u64 = 20;
+    /// `[engine, on]`: whether the facade has engine callbacks to call.
+    pub const ENGINE_EVENTS: u64 = 21;
+
+    /// SOURCE_CREATE's sends: FAudio's default (the mastering voice).
+    pub const SENDS_DEFAULT: u64 = 0;
+    /// SOURCE_CREATE's sends: none.
+    pub const SENDS_NONE: u64 = 1;
+
+    /// The thunk's first argument for an engine callback: this plus the
+    /// IXAudio2EngineCallback slot. A voice callback's is its
+    /// IXAudio2VoiceCallback slot.
+    pub const ENGINE_KIND: u64 = 0x100;
 }
 
 /// [`AUDIO`] selectors (M9 Task 31, D469, D475; `docs/abi.md` "M9 audio

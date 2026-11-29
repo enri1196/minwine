@@ -522,3 +522,4 @@ mod audio;
 mod dinput;
 mod gamepad;
 mod windows;
+mod xaudio2;

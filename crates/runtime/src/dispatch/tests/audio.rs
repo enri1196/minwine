@@ -25,8 +25,8 @@ fn st(s: NtStatus) -> (u64, u32) {
 #[test]
 fn task_31_audio_operation_decodes_and_answers_without_a_platform() {
     let t = T::new("window-task31-audio");
-    assert_eq!(op::LAST, op::AUDIO, "114 is the last operation");
-    assert_eq!(bridge(&t, op::AUDIO + 1, &[]), Err(NtStatus::NOT_IMPLEMENTED));
+    assert_eq!(op::LAST, op::XAUDIO2, "115 is the last operation (M9 Task 34)");
+    assert_eq!(bridge(&t, op::XAUDIO2 + 1, &[]), Err(NtStatus::NOT_IMPLEMENTED));
     // A stream selector before any start: no stream, and no start.
     assert_eq!(bridge(&t, op::AUDIO, &[au::CLOSE, 1 << 8]), Ok(st(NtStatus::INVALID_HANDLE)));
     assert_eq!(t.rt.audio_start.get(), None, "stream selectors do not start the part");

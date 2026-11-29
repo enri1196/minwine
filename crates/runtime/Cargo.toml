@@ -22,6 +22,7 @@ pe.workspace = true
 manifest.workspace = true
 sys.workspace = true
 platform.workspace = true
+xaudio2.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,198 @@
+//! The engine thread's COM client of our mmdevapi.dll (D550 item 2, D500's
+//! layering): its MTA, the device enumerator and the three ways a
+//! mastering voice gets its IAudioClient. Everything here runs on an
+//! engine's own thread; combase and mmdevapi are loaded at its first call.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use wasapi::guid::{self as g, Guid};
+use wasapi::hr;
+
+use crate::base::{self, method, release};
+use crate::imports as k;
+use crate::ptr::{self, call1, call2, call3, call4, call5, write_u64};
+
+const COINIT_MULTITHREADED: u64 = 0;
+const CLSCTX_ALL: u64 = 0x17;
+const E_RENDER: u64 = 0;
+const E_CONSOLE: u64 = 0;
+
+static CO_INIT: AtomicU64 = AtomicU64::new(0);
+static CO_UNINIT: AtomicU64 = AtomicU64::new(0);
+static CO_CREATE: AtomicU64 = AtomicU64::new(0);
+static CO_TASK_MEM_FREE: AtomicU64 = AtomicU64::new(0);
+static ACTIVATE_ASYNC: AtomicU64 = AtomicU64::new(0);
+/// The completion handler's vtable (built once).
+static HANDLER_VT: AtomicU64 = AtomicU64::new(0);
+
+fn wide<const N: usize>(name: &str) -> [u16; N] {
+    let mut w = [0u16; N];
+    for (d, s) in w.iter_mut().zip(name.bytes()) {
+        *d = u16::from(s);
+    }
+    w
+}
+
+/// Export `name` of `dll`, loading it (0 when either is missing).
+fn proc(dll: &str, name: &core::ffi::CStr) -> u64 {
+    let w: [u16; 24] = wide(dll);
+    let module = k::LoadLibraryW(w.as_ptr() as u64);
+    if module == 0 { 0 } else { k::GetProcAddress(module, name.as_ptr() as u64) }
+}
+
+fn guid_at(g: &Guid) -> u64 {
+    g.as_ptr() as u64
+}
+
+/// This thread's MTA and a device enumerator.
+pub fn init() -> Result<u64, u32> {
+    if CO_INIT.load(Ordering::Acquire) == 0 {
+        CO_UNINIT.store(proc("combase.dll", c"CoUninitialize"), Ordering::Release);
+        CO_CREATE.store(proc("combase.dll", c"CoCreateInstance"), Ordering::Release);
+        CO_TASK_MEM_FREE.store(proc("combase.dll", c"CoTaskMemFree"), Ordering::Release);
+        ACTIVATE_ASYNC.store(proc("mmdevapi.dll", c"ActivateAudioInterfaceAsync"), Ordering::Release);
+        let vt = base::vtable(&[crate::f!(h_qi), crate::f!(h_add_ref), crate::f!(h_release), crate::f!(h_completed)]);
+        HANDLER_VT.store(vt, Ordering::Release);
+        CO_INIT.store(proc("combase.dll", c"CoInitializeEx"), Ordering::Release);
+    }
+    let (co_init, co_create) = (CO_INIT.load(Ordering::Acquire), CO_CREATE.load(Ordering::Acquire));
+    if co_init == 0 || co_create == 0 {
+        return Err(hr::E_FAIL);
+    }
+    call2(co_init, 0, COINIT_MULTITHREADED);
+    let mut e = 0u64;
+    let h = call5(
+        co_create,
+        guid_at(&g::CLSID_MMDEVICEENUMERATOR),
+        0,
+        CLSCTX_ALL,
+        guid_at(&g::IID_IMMDEVICEENUMERATOR),
+        ptr::addr_of(&mut e),
+    ) as u32;
+    if h != hr::S_OK || e == 0 {
+        return Err(if h == hr::S_OK { hr::E_FAIL } else { h });
+    }
+    Ok(e)
+}
+
+/// Release the enumerator and leave the MTA.
+pub fn uninit(enumerator: u64) {
+    release(enumerator);
+    let f = CO_UNINIT.load(Ordering::Acquire);
+    if f != 0 {
+        ptr::call0(f);
+    }
+}
+
+/// Free CoTaskMem memory.
+pub fn task_free(p: u64) {
+    let f = CO_TASK_MEM_FREE.load(Ordering::Acquire);
+    if p != 0 && f != 0 {
+        call1(f, p);
+    }
+}
+
+fn activate(dev: u64) -> Result<u64, u32> {
+    let mut c = 0u64;
+    let h = call5(method(dev, 3), dev, guid_at(&g::IID_IAUDIOCLIENT), CLSCTX_ALL, 0, ptr::addr_of(&mut c)) as u32;
+    release(dev);
+    if h == hr::S_OK && c != 0 { Ok(c) } else { Err(if h == hr::S_OK { hr::E_FAIL } else { h }) }
+}
+
+/// A fixed client on the render endpoint `id` (a NUL-terminated ID the
+/// caller checked is a render endpoint's shape): GetDevice, then Activate.
+pub fn activate_fixed(enumerator: u64, id: u64) -> Result<u64, u32> {
+    let mut dev = 0u64;
+    let h = call3(method(enumerator, 5), enumerator, id, ptr::addr_of(&mut dev)) as u32;
+    if h != hr::S_OK || dev == 0 {
+        return Err(if h == hr::S_OK { hr::E_FAIL } else { h });
+    }
+    activate(dev)
+}
+
+/// A fixed client on the default render endpoint (eConsole).
+pub fn activate_default(enumerator: u64) -> Result<u64, u32> {
+    let mut dev = 0u64;
+    let h = call4(method(enumerator, 4), enumerator, E_RENDER, E_CONSOLE, ptr::addr_of(&mut dev)) as u32;
+    if h != hr::S_OK || dev == 0 {
+        return Err(if h == hr::S_OK { hr::E_FAIL } else { h });
+    }
+    activate(dev)
+}
+
+/// A client that follows the render default: ActivateAudioInterfaceAsync
+/// on `DEVINTERFACE_AUDIO_RENDER` (D494, D550 item 2), awaited here with a
+/// completion handler of this call's own.
+pub fn activate_following() -> Result<u64, u32> {
+    let f = ACTIVATE_ASYNC.load(Ordering::Acquire);
+    let vt = HANDLER_VT.load(Ordering::Acquire);
+    if f == 0 || vt == 0 {
+        return Err(hr::E_FAIL);
+    }
+    let ev = k::CreateEventW(0, 1, 0, 0);
+    let handler = base::alloc(16);
+    if ev == 0 || handler == 0 {
+        base::free(handler);
+        if ev != 0 {
+            k::CloseHandle(ev);
+        }
+        return Err(hr::E_OUTOFMEMORY);
+    }
+    write_u64(handler, vt);
+    write_u64(handler + 8, ev);
+    let mut path = [0u16; wasapi::id::GUID_TEXT + 1];
+    path[..wasapi::id::GUID_TEXT].copy_from_slice(&wasapi::id::guid_text(&g::DEVINTERFACE_AUDIO_RENDER));
+    let mut op = 0u64;
+    let h = call5(f, path.as_ptr() as u64, guid_at(&g::IID_IAUDIOCLIENT), 0, handler, ptr::addr_of(&mut op)) as u32;
+    let result = if h != hr::S_OK || op == 0 {
+        Err(if h == hr::S_OK { hr::E_FAIL } else { h })
+    } else {
+        k::WaitForSingleObject(ev, u32::MAX);
+        let mut result = 0u32;
+        let mut c = 0u64;
+        call3(method(op, 3), op, ptr::addr_of(&mut result), ptr::addr_of(&mut c));
+        release(op);
+        if result == hr::S_OK && c != 0 {
+            Ok(c)
+        } else {
+            release(c);
+            Err(if result == hr::S_OK { hr::E_FAIL } else { result })
+        }
+    };
+    // The handler stays: mmdevapi's completion thread may still be
+    // returning from it (16 bytes per following client made). Its event
+    // was set before that thread returned, so it can close.
+    k::CloseHandle(ev);
+    result
+}
+
+// ------------------------------------------------------------ the completion handler
+
+extern "system" fn h_qi(this: u64, iid: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    let mut want: Guid = [0; 16];
+    want.copy_from_slice(ptr::bytes(iid, 16));
+    let known = [g::IID_IUNKNOWN, g::IID_IACTIVATEAUDIOINTERFACECOMPLETIONHANDLER, g::IID_IAGILEOBJECT];
+    if known.contains(&want) {
+        write_u64(out, this);
+        hr::S_OK
+    } else {
+        write_u64(out, 0);
+        hr::E_NOINTERFACE
+    }
+}
+
+extern "system" fn h_add_ref(_this: u64) -> u32 {
+    1
+}
+
+extern "system" fn h_release(_this: u64) -> u32 {
+    1
+}
+
+extern "system" fn h_completed(this: u64, _op: u64) -> u32 {
+    k::SetEvent(ptr::read_u64(this + 8));
+    hr::S_OK
+}

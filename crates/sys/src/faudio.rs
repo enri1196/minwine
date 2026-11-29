@@ -240,12 +240,31 @@ impl Engine {
         max_frequency_ratio: f32,
         events: Option<(VoiceSink, u64)>,
     ) -> Result<SourceVoice, Error> {
+        self.create_source_voice_with(format, flags, max_frequency_ratio, events, Sends::Default)
+    }
+
+    /// [`Self::create_source_voice`] with an explicit send list: the
+    /// mastering voice (`FAudio`'s default, a NULL list) or none.
+    pub fn create_source_voice_with(
+        &self,
+        format: &SourceFormat,
+        flags: u32,
+        max_frequency_ratio: f32,
+        events: Option<(VoiceSink, u64)>,
+        sends: Sends,
+    ) -> Result<SourceVoice, Error> {
         let mut slot = Box::new(VoiceSlot { table: VOICE_TABLE, sink: events, held: Mutex::new(VecDeque::new()) });
         let mut voice = std::ptr::null_mut();
+        let empty = ffi::FAudioVoiceSends { SendCount: 0, pSends: std::ptr::null_mut() };
+        let send_list = match sends {
+            Sends::Default => std::ptr::null(),
+            Sends::None => &raw const empty,
+        };
         // SAFETY: a live engine; `format` holds a whole WAVEFORMATEX with its
         // cbSize extension (checked by SourceFormat), which FAudio copies;
         // the callback slot is boxed and outlives the voice (SourceVoice's
-        // Drop destroys the voice before the slot).
+        // Drop destroys the voice before the slot); the send list is NULL or
+        // an empty list that lives across the call.
         check(unsafe {
             ffi::FAudio_CreateSourceVoice(
                 self.ptr(),
@@ -254,13 +273,22 @@ impl Engine {
                 flags,
                 max_frequency_ratio,
                 &raw mut slot.table,
-                std::ptr::null(),
+                send_list,
                 std::ptr::null(),
             )
         })?;
         let raw = NonNull::new(voice).ok_or(Error(ffi::FAUDIO_E_FAIL))?;
         Ok(SourceVoice { engine: self.clone(), raw, slot, submit: Mutex::new(()) })
     }
+}
+
+/// A source voice's sends at creation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sends {
+    /// FAudio's default: the mastering voice (a NULL send list).
+    Default,
+    /// An empty send list: the voice is processed but sends nowhere.
+    None,
 }
 
 /// The mastering voice, and the engine pass its owner runs.
@@ -386,7 +414,9 @@ struct VoiceSlot {
     /// Submitted buffers, oldest first: FAudio reads them in place until
     /// their OnBufferEnd (D551), which releases the oldest. FAudio ends
     /// buffers in submission order, flushed ones included.
-    held: Mutex<VecDeque<Arc<[u8]>>>,
+    /// Guest buffers ([`SourceVoice::submit_guest`]) hold `None`: the
+    /// program owns their data.
+    held: Mutex<VecDeque<Option<Arc<[u8]>>>>,
 }
 
 impl VoiceSlot {
@@ -507,7 +537,7 @@ impl SourceVoice {
             pContext: region.context as *mut c_void,
         };
         let _order = self.submit.lock().unwrap_or_else(PoisonError::into_inner);
-        self.slot.held.lock().unwrap_or_else(PoisonError::into_inner).push_back(data);
+        self.slot.held.lock().unwrap_or_else(PoisonError::into_inner).push_back(Some(data));
         // SAFETY: a live source voice; FAudio copies the buffer description
         // and reads `pAudioData` in place, which `held` keeps alive until
         // its OnBufferEnd or the voice's destruction.
@@ -518,6 +548,59 @@ impl SourceVoice {
             self.slot.held.lock().unwrap_or_else(PoisonError::into_inner).pop_back();
         }
         check(code)
+    }
+
+    /// `FAudioSourceVoice_SubmitSourceBuffer` of the program's own data,
+    /// read in place (D551): `[address, address + bytes)` in the claimed
+    /// guest range, which holds no Rust object. The caller has checked the
+    /// range readable at submit with the guarded probe of D92; the program
+    /// owns the data until the buffer's OnBufferEnd, as on Windows. A range
+    /// outside the guest range, or empty, is `FAUDIO_E_INVALID_ARG`.
+    pub fn submit_guest(&self, address: u64, bytes: u32, flags: u32, region: BufferRegion) -> Result<(), Error> {
+        let (start, end) = crate::mm::guest_range().ok_or(Error(ffi::FAUDIO_E_INVALID_ARG))?;
+        let last = address.checked_add(u64::from(bytes)).ok_or(Error(ffi::FAUDIO_E_INVALID_ARG))?;
+        if bytes == 0 || address < start || last > end {
+            return Err(Error(ffi::FAUDIO_E_INVALID_ARG));
+        }
+        let buffer = ffi::FAudioBuffer {
+            Flags: flags,
+            AudioBytes: bytes,
+            pAudioData: address as *const u8,
+            PlayBegin: region.play_begin,
+            PlayLength: region.play_length,
+            LoopBegin: region.loop_begin,
+            LoopLength: region.loop_length,
+            LoopCount: region.loop_count,
+            pContext: region.context as *mut c_void,
+        };
+        let _order = self.submit.lock().unwrap_or_else(PoisonError::into_inner);
+        self.slot.held.lock().unwrap_or_else(PoisonError::into_inner).push_back(None);
+        // SAFETY: a live source voice; FAudio copies the description and
+        // reads `pAudioData` in place, inside the engine pass, from guest
+        // memory (checked above to lie in the claimed guest interval, where
+        // no Rust object lives). The program keeps it valid until
+        // OnBufferEnd (D551); a fault there is a guest fault in host code.
+        let code = unsafe {
+            ffi::FAudioSourceVoice_SubmitSourceBuffer(self.raw.as_ptr(), &raw const buffer, std::ptr::null())
+        };
+        if code != ffi::FAUDIO_OK {
+            self.slot.held.lock().unwrap_or_else(PoisonError::into_inner).pop_back();
+        }
+        check(code)
+    }
+
+    /// `FAudioSourceVoice_Discontinuity`.
+    pub fn discontinuity(&self) -> Result<(), Error> {
+        // SAFETY: a live source voice.
+        check(unsafe { ffi::FAudioSourceVoice_Discontinuity(self.raw.as_ptr()) })
+    }
+
+    /// `FAudioSourceVoice_GetFrequencyRatio`.
+    pub fn frequency_ratio(&self) -> f32 {
+        let mut r = 0.0f32;
+        // SAFETY: a live source voice and a valid out pointer.
+        unsafe { ffi::FAudioSourceVoice_GetFrequencyRatio(self.raw.as_ptr(), &raw mut r) };
+        r
     }
 
     /// `FAudioSourceVoice_FlushSourceBuffers`: the flushed buffers end in

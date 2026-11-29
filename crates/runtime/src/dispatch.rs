@@ -169,6 +169,9 @@ pub struct Runtime<H: Host> {
     /// The platform's audio part was asked for at the first call that
     /// needs it: whether it runs.
     pub(crate) audio_start: OnceLock<bool>,
+    /// XAudio2's engines and voices (M9 Task 34, D550): made at the first
+    /// XAUDIO2 call.
+    pub(crate) xaudio2: OnceLock<Arc<crate::xaudio2::XAudio2State>>,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -275,6 +278,7 @@ impl<H: Host> Runtime<H> {
             dinput_watch: AtomicBool::new(false),
             audio: OnceLock::new(),
             audio_start: OnceLock::new(),
+            xaudio2: OnceLock::new(),
         }
     }
 
@@ -410,6 +414,8 @@ impl<H: Host> Runtime<H> {
         // Every audio stream's relay ends and the stream closes before SDL's
         // audio quits (D469).
         self.stop_audio();
+        // XAudio2's engines go before the platform stops (D550 item 9).
+        self.stop_xaudio2();
         if let Some(client) = self.platform.get() {
             client.stop();
         }

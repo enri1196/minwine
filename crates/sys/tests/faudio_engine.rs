@@ -349,3 +349,36 @@ fn engines_on_several_threads_run_independently() {
         t.join().unwrap();
     }
 }
+
+/// Slice 3 (D551): a guest buffer is read in place only inside the claimed
+/// guest range; with none claimed (a host test), every range is refused and
+/// nothing is queued. A voice without sends (`Sends::None`) is made and
+/// plays nothing into the mix.
+#[test]
+fn guest_buffers_need_the_guest_range_and_sends_can_be_none() {
+    let mut r = rig(0);
+    let data = tone_pcm(480);
+    let region = BufferRegion { context: 9, ..BufferRegion::default() };
+    assert_eq!(
+        r.source.submit_guest(data.as_ptr() as u64, data.len() as u32, 0, region),
+        Err(sys::faudio::Error(ffi::FAUDIO_E_INVALID_ARG))
+    );
+    assert_eq!(r.source.state(0).buffers_queued, 0);
+    assert_eq!(r.source.held_buffers(), 0);
+    let quiet = r
+        .engine
+        .create_source_voice_with(
+            &SourceFormat::pcm(1, RATE, 16),
+            0,
+            ffi::FAUDIO_DEFAULT_FREQ_RATIO,
+            None,
+            sys::faudio::Sends::None,
+        )
+        .expect("a voice with no sends");
+    quiet.submit(tone_pcm(4800), 0, BufferRegion::default()).unwrap();
+    quiet.start(0, 0).unwrap();
+    let (out, _) = run(&mut r, 5);
+    assert!(out.iter().all(|&v| v == 0.0), "a voice with no sends is not mixed");
+    assert!(quiet.state(0).samples_played > 0, "but it is processed");
+    drop(quiet);
+}

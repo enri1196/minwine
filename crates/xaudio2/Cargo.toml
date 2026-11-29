@@ -1,0 +1,12 @@
+[package]
+name = "xaudio2"
+description = "XAudio2 2.9's pure logic (M9 Task 34, D549 to D554): the structures' layouts and parsers, the source formats, buffers and voices XAudio2 accepts with Windows' answers (native probe run r1), the constants, HRESULTs, interface identifiers and vtable slot tables. no_std, no dependency; used by crates/runtime and guest-dlls/xaudio2_9 and tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

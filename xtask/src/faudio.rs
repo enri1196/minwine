@@ -277,7 +277,21 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
                 continue;
             }
             if lower == "xaudio2_9.dll" && ours_xaudio {
-                shipped.push(n);
+                // Ours: byte for byte a build of guest-dlls/xaudio2_9 (the
+                // debug or release output `cargo xtask guest-dlls` copied).
+                let bytes = std::fs::read(sys32.join(&n)).map_err(|e| format!("{n}: {e}"))?;
+                let built = ["debug", "release"].iter().any(|p| {
+                    std::fs::read(root.join("guest-dlls/target/x86_64-pc-windows-gnu").join(p).join("xaudio2_9.dll"))
+                        .is_ok_and(|b| b == bytes)
+                });
+                if built {
+                    shipped.push(n);
+                } else {
+                    errs.push(format!(
+                        "{}: xaudio2_9.dll is not the build output of guest-dlls/xaudio2_9 (rebuild with `cargo xtask guest-dlls`)",
+                        sys32.display()
+                    ));
+                }
             } else if lower == "xaudio2_9.dll" {
                 errs.push(format!("{}: xaudio2_9.dll is not built from guest-dlls/xaudio2_9", sys32.display()));
             } else {

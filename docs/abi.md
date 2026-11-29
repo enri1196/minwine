@@ -501,6 +501,7 @@ each DLL's `build.rs`.
 | dinput.dll (M9 Task 30, D460) | `0x3FF8_1800_0000` |
 | mmdevapi.dll (M9 Task 32, D479) | `0x3FF8_1900_0000` |
 | winmm.dll (M9 Task 33, D505) | `0x3FF8_1A00_0000` |
+| xaudio2_9.dll (M9 Task 34, D549, D550) | `0x3FF8_1B00_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -3961,3 +3962,68 @@ lines, once each: `restriction winmm-acm absent: PlaySound ...`,
 `restriction winmm-format absent: PlaySound ...`, `restriction
 winmm-playsound-system absent` (`SND_SYSTEM` plays in the process's own
 session), `winmm: PlaySound could not start its thread`.
+
+## M9 XAudio2 (D549 to D554)
+
+M9 Task 34 appends window-bridge operation **115 `XAUDIO2`**
+(`nt_types::window::XAUDIO2`, `LAST` is now 115), `[selector, ...]`, the
+ledger's private `xaudio2-service-bridge`, and the guest DLL
+**`xaudio2_9.dll`** (`0x3FF8_1B00_0000`, imports ntdll and kernelbase;
+combase and mmdevapi are loaded by its engine threads). Like 112 to 114 the
+operation gives the calling thread no message queue. No syscall number is
+added.
+
+**Answers.** The value's low 32 bits are an HRESULT, the high 32 an id, a
+count or an f32's bits; the bridge's Win32 error is always 0. An unknown
+selector is `E_NOTIMPL`; an unknown or stale id `XAUDIO2_E_INVALID_CALL`.
+Engine and voice ids are the runtime's slot (low 16 bits, from 1) and
+generation (high 16, never 0), per process; the guest never sees a host
+pointer. Program pointers (callback objects, `pContext`, the DLL's engine
+object) are opaque values the host never dereferences. Guest structures
+are read once through the guarded copy. A guest exit or thread exit inside
+a callback during `PASS` ends the gate call with that exit (D550 item 6).
+
+| selector | arguments | does |
+|---|---|---|
+| 0 `ENGINE_CREATE` | flags, processor, engine object | `FAudioCreate` after D554 item 2's flag check; high half the engine id |
+| 1 `ENGINE_RELEASE` | engine | its voices (sources, then the mastering voice), then `FAudio_Release`; refused during its pass |
+| 2 `ENGINE_START`, 3 `ENGINE_STOP` | engine | `FAudio_StartEngine`, `FAudio_StopEngine` |
+| 4 `THREAD_REGISTER` | engine, thunk, module | on the engine's thread: its D232 callback context for the DLL's thunk |
+| 5 `PASS` | engine, out\*, quanta (at most 64) | on that thread: `quanta` passes of FAudio's engine into `out` (32-bit float, the mastering voice's channels) |
+| 6 `MASTER_CREATE` | engine, channels, rate, details flags, out\* | the mastering voice; `out` gets its id and the quantum in frames (two u32); refused from a callback or with one already |
+| 7 `SOURCE_CREATE` | engine, format\*, bytes (at most 40), flags, max ratio, callback object, sends (0 default, 1 none) | D554 item 7's checks, then `FAudio_CreateSourceVoice`; high half the voice id; refused from a callback |
+| 8 `VOICE_DESTROY` | voice | a source voice from a callback on its engine's thread is destroyed after the pass, with no callback before (D550 item 7); a mastering voice with voices still sending to it stays (`XAUDIO2_E_INVALID_CALL`) |
+| 9 `VOICE_DETAILS` | voice, out\* | the 16-byte `XAUDIO2_VOICE_DETAILS` |
+| 10 `SOURCE_START`, 11 `SOURCE_STOP` | voice, flags, operation set | with D554 item 8's flag checks |
+| 12 `SUBMIT` | voice, buffer\*, wma\* | the 44-byte `XAUDIO2_BUFFER`, D554 item 8's checks, the data range probed readable page by page (`E_INVALIDARG` and `restriction xaudio2-unreadable-buffer` when not, D551), then read in place |
+| 13 `FLUSH`, 19 `DISCONTINUITY` | voice | |
+| 14 `STATE` | voice, out\*, flags | the 20-byte `XAUDIO2_VOICE_STATE`; with `XAUDIO2_VOICE_NOSAMPLESPLAYED` its first 12 bytes |
+| 15 `VOLUME` | voice, volume, operation set | within ±2^24 |
+| 16 `FREQ_RATIO`, 17 `FREQ_RATIO_GET` | voice, ratio, operation set / voice | |
+| 18 `EXIT_LOOP` | voice, operation set | |
+| 20 `COMMIT` | engine, operation set | `XAUDIO2_INVALID_OPSET` refused |
+| 21 `ENGINE_EVENTS` | engine, on | whether the DLL has engine callbacks to call |
+
+**Callbacks** (D550 item 6). Inside `PASS`, each FAudio callback becomes a
+nested guest call on the engine's thread: `thunk(kind, object, a, b)`. A
+voice callback's `kind` is its IXAudio2VoiceCallback slot (0 to 6),
+`object` the program's callback, `a` BytesRequired or the buffer's
+context, `b` OnVoiceError's HRESULT; an engine callback's `kind` is 0x100
+plus its IXAudio2EngineCallback slot, `object` the DLL's engine object,
+whose list the thunk walks.
+
+**The DLL** (D550 item 2, D554). Each engine has one processing thread,
+made at XAudio2Create: its own MTA, a WASAPI event-driven shared client of
+our mmdevapi.dll for the mastering voice (following for NULL, fixed for
+`XAUDIO2_NO_VIRTUAL_AUDIO_CLIENT` and endpoint IDs), 32-bit float at the
+voice's channels and rate, a buffer of four quanta, one `PASS` per quantum
+per buffer event; StopEngine stops the client (D554 item 6). Exports at
+Windows' ordinals: XAudio2Create 1, CreateAudioReverb 2,
+CreateAudioVolumeMeter 3, CreateFX 4, X3DAudioCalculate 5,
+X3DAudioInitialize 6, CreateAudioReverbV2_8 7,
+XAudio2CreateWithVersionInfo 9. The later slices' exports and slots answer
+`E_NOTIMPL` (void ones write nothing) with one line each, `restriction
+xaudio2-<row> absent: <what> (a later slice of M9 Task 34)`. Other lines:
+`xaudio2: the engine thread could not start`, `xaudio2: COM or mmdevapi is
+not available to the engine thread`, `xaudio2: the engine thread's callback
+context was refused`, `xaudio2: the engine thread did not end within 10 s`.

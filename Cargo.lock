@@ -412,6 +412,7 @@ dependencies = [
  "platform",
  "sys",
  "text",
+ "xaudio2",
 ]
 
 [[package]]
@@ -641,6 +642,10 @@ dependencies = [
 
 [[package]]
 name = "winmm"
+version = "0.0.0"
+
+[[package]]
+name = "xaudio2"
 version = "0.0.0"
 
 [[package]]

@@ -58,6 +58,7 @@ nt-layer = { path = "crates/nt-layer" }
 gateway = { path = "crates/gateway" }
 loader = { path = "crates/loader" }
 runtime = { path = "crates/runtime" }
+xaudio2 = { path = "crates/xaudio2" }
 sys = { path = "crates/sys" }
 registry = { path = "crates/registry" }
 platform = { path = "crates/platform" }

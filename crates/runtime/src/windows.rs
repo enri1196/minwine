@@ -1744,6 +1744,11 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = self.audio_call(operation, a) {
             return r.map_err(Error::Win);
         }
+        // Nor does xaudio2_9's (D550); a guest exit inside one of its
+        // callbacks ends the gate call.
+        if let Some(r) = self.xaudio2_call(operation, a) {
+            return r.map_err(Error::Terminal);
+        }
         let ctx = self.window_ctx();
         // A thread's first user32 call gives it its queue, as Windows makes a
         // thread a GUI thread at its first win32k call (run r2,

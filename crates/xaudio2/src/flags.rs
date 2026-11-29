@@ -1,0 +1,31 @@
+//! `xaudio2.h`'s flags (XAudio2 2.9).
+
+pub const XAUDIO2_DEBUG_ENGINE: u32 = 0x0001;
+pub const XAUDIO2_VOICE_NOPITCH: u32 = 0x0002;
+pub const XAUDIO2_VOICE_NOSRC: u32 = 0x0004;
+pub const XAUDIO2_VOICE_USEFILTER: u32 = 0x0008;
+pub const XAUDIO2_VOICE_MUSIC: u32 = 0x0010;
+pub const XAUDIO2_PLAY_TAILS: u32 = 0x0020;
+pub const XAUDIO2_END_OF_STREAM: u32 = 0x0040;
+pub const XAUDIO2_SEND_USEFILTER: u32 = 0x0080;
+pub const XAUDIO2_VOICE_NOSAMPLESPLAYED: u32 = 0x0100;
+pub const XAUDIO2_STOP_ENGINE_WHEN_IDLE: u32 = 0x2000;
+pub const XAUDIO2_1024_QUANTUM: u32 = 0x8000;
+pub const XAUDIO2_NO_VIRTUAL_AUDIO_CLIENT: u32 = 0x1_0000;
+/// The flag GetVoiceDetails reports for a mastering voice on the WASAPI
+/// virtualized client (NULL device without
+/// `XAUDIO2_NO_VIRTUAL_AUDIO_CLIENT`): undocumented, observed (D554 item 5,
+/// `master-default-details flags=0x20000`).
+pub const VIRTUAL_CLIENT_DETAIL: u32 = 0x2_0000;
+
+/// `XAUDIO2_COMMIT_NOW`, `XAUDIO2_COMMIT_ALL`, `XAUDIO2_INVALID_OPSET`.
+pub const XAUDIO2_COMMIT_NOW: u32 = 0;
+pub const XAUDIO2_COMMIT_ALL: u32 = 0;
+pub const XAUDIO2_INVALID_OPSET: u32 = u32::MAX;
+
+/// `XAUDIO2_DEFAULT_PROCESSOR` (2.9's `XAUDIO2_ANY_PROCESSOR`).
+pub const XAUDIO2_DEFAULT_PROCESSOR: u32 = 0xFFFF_FFFF;
+
+/// `XAUDIO2_DEFAULT_CHANNELS`, `XAUDIO2_DEFAULT_SAMPLERATE`.
+pub const XAUDIO2_DEFAULT_CHANNELS: u32 = 0;
+pub const XAUDIO2_DEFAULT_SAMPLERATE: u32 = 0;
