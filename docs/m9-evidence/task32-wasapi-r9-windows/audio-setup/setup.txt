@@ -1,0 +1,86 @@
+vbcable-url https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip
+vbcable-zip size 1324680 sha256 bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90
+vbcable-file pin_in.ico size 7358 sha256 934865449455103c1c5997d8220acd160c3891f8a870f8e745b743d12681ac42
+vbcable-file pin_out.ico size 7358 sha256 e8728a811e1f1af7d2ba31f77e47d449d5bba091e3e89a0df325ac7a3e67652c
+vbcable-file readme.txt size 3846 sha256 f865f3e78e37006d48e56c93f51eff4ca79acda9969854400d79bfa3db38a8d5
+vbcable-file vbaudio_cable_2003.cat size 8868 sha256 23a10e3bcd6ffe0de6d3d67830be4c447724b3299e13e954dd6bd2257cf55da1
+vbcable-file vbaudio_cable_2003.sys size 34024 sha256 9650e20c38429d4680a7e603ecbe6601914ec4c94f8473112f21515bf53b84cf
+vbcable-file vbaudio_cable_vista.cat size 8872 sha256 810b30193a400b1559302c23f81ef8aaadf038b3caf3aff9bf200b59688a2def
+vbcable-file vbaudio_cable_vista.sys size 34024 sha256 8b02c26313b75ceb8fb9bd16b6b167cf70d7f3bc977dfc1986c0859f8c72b49f
+vbcable-file vbaudio_cable_win7.cat size 8868 sha256 1c38afacf115818c925bc26faf216e3563e85bbc4d6d793e5f76f2aa670d08e7
+vbcable-file vbaudio_cable_win7.sys size 34024 sha256 d047e3ee66e3ee023e598232ea22aa28dbb39adeabe818adfb2a72ab738df0b9
+vbcable-file vbaudio_cable_xp.cat size 8860 sha256 51434ebbda13caf3c7617ef3035126baacca3e523feaf6828b398d52503d70d2
+vbcable-file vbaudio_cable_xp.sys size 34024 sha256 9f9bc80a96cc94c761887749e51d9b4fb7ee6741ce624b8b2f9f85cd2e3fb02e
+vbcable-file vbaudio_cable64_2003.cat size 8876 sha256 70f88e34c857c999367eb5b0303e23f5676b15a79ed4054f374749232baa0e3a
+vbcable-file vbaudio_cable64_2003.sys size 41192 sha256 5a726f3f1616f587c9f118bf337fd359df3f7cb9fc967a14229d59a31f2a9720
+vbcable-file vbaudio_cable64_vista.cat size 8880 sha256 cc17731e91f2f071e4a108bba34a2b8dcb69ea5975f4b9c39fcbc670e5cf15fb
+vbcable-file vbaudio_cable64_vista.sys size 41192 sha256 703572fa9e8aa1616e6b2abd36b91a4718de77eadc02ae05ed2c8f304d058afc
+vbcable-file vbaudio_cable64_win10.cat size 12993 sha256 5d24c17858b49ad83bb856c66c24c5c2aecdb89cbaae2f8179c15d351124fa9f
+vbcable-file vbaudio_cable64_win10.sys size 144632 sha256 7ebcbbe7004d185f7b29613cd27fdc2dd71c1712224b767a74d2f66bdc33a7ef
+vbcable-file vbaudio_cable64_win7.cat size 8876 sha256 800b541f06bba3925ba058e7cc7ca837cfd4d845e073309eb2a9d36a2626403a
+vbcable-file vbaudio_cable64_win7.sys size 41192 sha256 c7f3be383c81ab9aa642479f95872e40e19a4cfd72d4c8d7de80abc11b713e21
+vbcable-file vbaudio_cable64arm_win10.sys size 152824 sha256 85c217af826c2e1d478b52afc7c2248889c8478030d44e8134bd4c23b8915216
+vbcable-file VBCABLE_ControlPanel.exe size 930848 sha256 057d0965a633924acbb6bf6f74f3920e7abc65920f56976bb1d8d1e9fb8c43a1
+vbcable-file VBCABLE_Setup_x64.exe size 937728 sha256 734c35dfa6d98f48782a451633ceb471166ec70d60482fd89a1123d0ee3c4f41
+vbcable-file VBCABLE_Setup.exe size 914176 sha256 01ffc86b623ff3c75a883aa900c0215a89482988e1c8e55988fc0a9fb513dbed
+vbcable-file vbMmeCable_2003.inf size 4586 sha256 64b67f80535d92a1a8625b4c9b9f7302ed959cb375947ca993b8cbaf205d3569
+vbcable-file vbMmeCable_vista.inf size 4142 sha256 50761a7e817b3a5e96a4eb8e3d31fbc249b0601343dcb732dd3cbe0b0a70f232
+vbcable-file vbMmeCable_win7.inf size 4138 sha256 5664f33116c1021f4280cfde1c571554fbb70b5480bd58a4fd53b281cd4f515c
+vbcable-file vbMmeCable_xp.inf size 4576 sha256 58d9737fa732c11c8cc52839a3f61ecf2cb2a98a7dfffe423e3e591de7f56d46
+vbcable-file vbMmeCable64_2003.inf size 4596 sha256 73aa40eef245da221c6fc6ea3299983421c9a9051df8da7414652304f01bb835
+vbcable-file vbMmeCable64_vista.inf size 4150 sha256 340feb0ce66ffb7922595a763bf23d2fec07bed9e50b6cb6327e559174c515d4
+vbcable-file vbMmeCable64_win10.inf size 11361 sha256 cecf9181b6c85842d707330efc594824a749a1d9e01db46eba0e60e72f0a66ee
+vbcable-file vbMmeCable64_win7.inf size 4146 sha256 da35387ccfe813f5c553bb7e0caf4e67adbb4429e742c2bd3c2014f80e6ec516
+vbcable-uses vbaudio_cable64_win10.cat sha256 5d24c17858b49ad83bb856c66c24c5c2aecdb89cbaae2f8179c15d351124fa9f
+vbcable-uses vbaudio_cable64_win10.sys sha256 7ebcbbe7004d185f7b29613cd27fdc2dd71c1712224b767a74d2f66bdc33a7ef
+vbcable-uses vbaudio_cable64arm_win10.sys sha256 85c217af826c2e1d478b52afc7c2248889c8478030d44e8134bd4c23b8915216
+vbcable-uses vbMmeCable64_win10.inf sha256 cecf9181b6c85842d707330efc594824a749a1d9e01db46eba0e60e72f0a66ee
+vbcable-cat vbaudio_cable_2003.cat signature Valid Signature verified.
+vbcable-cat-signer CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+vbcable-cat-issuer CN=VeriSign Class 3 Code Signing 2010 CA, OU=Terms of use at https://www.verisign.com/rpa (c)10, OU=VeriSign Trust Network, O="VeriSign, Inc.", C=US
+vbcable-cat-eku 1.3.6.1.5.5.7.3.3 Code Signing
+vbcable-cat vbaudio_cable_vista.cat signature Valid Signature verified.
+vbcable-cat-signer CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+vbcable-cat-issuer CN=VeriSign Class 3 Code Signing 2010 CA, OU=Terms of use at https://www.verisign.com/rpa (c)10, OU=VeriSign Trust Network, O="VeriSign, Inc.", C=US
+vbcable-cat-eku 1.3.6.1.5.5.7.3.3 Code Signing
+vbcable-cat vbaudio_cable_win7.cat signature Valid Signature verified.
+vbcable-cat-signer CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+vbcable-cat-issuer CN=VeriSign Class 3 Code Signing 2010 CA, OU=Terms of use at https://www.verisign.com/rpa (c)10, OU=VeriSign Trust Network, O="VeriSign, Inc.", C=US
+vbcable-cat-eku 1.3.6.1.5.5.7.3.3 Code Signing
+vbcable-cat vbaudio_cable_xp.cat signature Valid Signature verified.
+vbcable-cat-signer CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+vbcable-cat-issuer CN=VeriSign Class 3 Code Signing 2010 CA, OU=Terms of use at https://www.verisign.com/rpa (c)10, OU=VeriSign Trust Network, O="VeriSign, Inc.", C=US
+vbcable-cat-eku 1.3.6.1.5.5.7.3.3 Code Signing
+vbcable-cat vbaudio_cable64_2003.cat signature Valid Signature verified.
+vbcable-cat-signer CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+vbcable-cat-issuer CN=VeriSign Class 3 Code Signing 2010 CA, OU=Terms of use at https://www.verisign.com/rpa (c)10, OU=VeriSign Trust Network, O="VeriSign, Inc.", C=US
+vbcable-cat-eku 1.3.6.1.5.5.7.3.3 Code Signing
+vbcable-cat vbaudio_cable64_vista.cat signature Valid Signature verified.
+vbcable-cat-signer CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+vbcable-cat-issuer CN=VeriSign Class 3 Code Signing 2010 CA, OU=Terms of use at https://www.verisign.com/rpa (c)10, OU=VeriSign Trust Network, O="VeriSign, Inc.", C=US
+vbcable-cat-eku 1.3.6.1.5.5.7.3.3 Code Signing
+vbcable-cat vbaudio_cable64_win10.cat signature Valid Signature verified.
+vbcable-cat-signer CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
+vbcable-cat-issuer CN=Microsoft Windows Third Party Component CA 2014, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
+vbcable-cat-eku 1.3.6.1.4.1.311.10.3.5 Windows Hardware Driver Verification
+vbcable-cat-eku 1.3.6.1.4.1.311.10.3.5.1 Windows Hardware Driver Attested Verification
+vbcable-cat-eku 1.3.6.1.5.5.7.3.3 Code Signing
+vbcable-cat vbaudio_cable64_win7.cat signature Valid Signature verified.
+vbcable-cat-signer CN=Vincent Burel, OU=Individual Developer, OU=Digital ID Class 3 - Microsoft Software Validation v2, O=No Organization Affiliation, L=Eymet, S=Dordogne, C=FR
+vbcable-cat-issuer CN=VeriSign Class 3 Code Signing 2010 CA, OU=Terms of use at https://www.verisign.com/rpa (c)10, OU=VeriSign Trust Network, O="VeriSign, Inc.", C=US
+vbcable-cat-eku 1.3.6.1.5.5.7.3.3 Code Signing
+install install-inf-class MEDIA 4d36e96c-e325-11ce-bfc1-08002be10318
+install install-device-registered yes
+install install-driver yes reboot-required no
+install-exit 0
+services-restarted yes
+poll 0 s audio-endpoints present 3 ok 3
+service AudioEndpointBuilder Running
+service Audiosrv Running
+vbcable-device status OK class MEDIA problem CM_PROB_NONE
+audio-endpoint status OK name CABLE Output (VB-Audio Virtual Cable)
+audio-endpoint status OK name Speakers (VB-Audio Virtual Cable)
+audio-endpoint status OK name CABLE In 16 Ch (VB-Audio Virtual Cable)
+audio-endpoints present 3 ok 3
+microphone-consent microphone before unset after Allow
+microphone-consent NonPackaged before unset after Allow
