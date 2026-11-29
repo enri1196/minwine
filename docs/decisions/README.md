@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-535 entries: 524 active, 11 superseded.
+536 entries: 525 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -560,5 +560,6 @@ is in `claude.md`, section "Decisions".
 | D544 | Native runs of m9_second_instance: how message-only windows are found | active | M10 | — | — | [D544-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md](D544-native-runs-of-m9-second-instance-how-message-only-windows-are-found.md) |
 | D545 | Launcher titles in the M10 target set: Unvanquished and its dedicated server | active | M10 | — | — | [D545-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md](D545-launcher-titles-in-the-m10-target-set-unvanquished-and-its-dedicated-server.md) |
 | D546 | OpenGL through Mesa's Zink on our Vulkan: a pinned PE build | active | M10 | — | — | [D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md](D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md) |
+| D547 | Window-message benchmark workloads may import user32 | active | M10 | — | — | [D547-window-message-benchmark-workloads-may-import-user32.md](D547-window-message-benchmark-workloads-may-import-user32.md) |
 
 <!-- index:end -->

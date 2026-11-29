@@ -180,16 +180,22 @@ fn build_cli(root: &Path) -> Result<PathBuf> {
 }
 
 /// Which DLLs beyond ntdll, kernel32 and kernelbase a workload may import:
-/// the CRT for `printf`, advapi32 for the `registry-*` workloads.
+/// the CRT for `printf`, advapi32 for the `registry-*` workloads, user32
+/// for the window-message workloads (D547).
 #[derive(Clone, Copy)]
 struct Extra {
     crt: bool,
     advapi: bool,
+    user: bool,
 }
+
+/// The workloads that time window messages (D547).
+const WINDOW_MESSAGE_WORKLOADS: [&str; 4] =
+    ["post-message", "send-message-thread", "send-message-process", "copydata-process"];
 
 impl Extra {
     fn of(id: &str) -> Extra {
-        Extra { crt: id == "printf", advapi: id.starts_with("registry-") }
+        Extra { crt: id == "printf", advapi: id.starts_with("registry-"), user: WINDOW_MESSAGE_WORKLOADS.contains(&id) }
     }
 }
 
@@ -197,7 +203,8 @@ fn common_import(dll: &str, name: &str, extra: Extra) -> bool {
     let dll = dll.to_ascii_lowercase();
     (["ntdll.dll", "kernel32.dll", "kernelbase.dll"].contains(&dll.as_str())
         || (extra.crt && (dll == "ucrtbase.dll" || (dll.starts_with("api-ms-win-crt-") && dll.ends_with(".dll"))))
-        || (extra.advapi && dll == "advapi32.dll"))
+        || (extra.advapi && dll == "advapi32.dll")
+        || (extra.user && dll == "user32.dll"))
         && !name.is_empty()
         && !name.to_ascii_lowercase().starts_with("minwine")
 }
@@ -1340,7 +1347,7 @@ mod tests {
     #[test]
     fn validates_checked_in_manifest_and_unready_work() {
         let workloads = load(&util::root()).unwrap();
-        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 26);
+        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 33);
         assert!(workloads.iter().any(|w| w.id == "heap-contention"
             && w.state == State::Ready
             && w.exe == "bench_heap_contention.exe"
@@ -1701,9 +1708,9 @@ mod tests {
 
     #[test]
     fn refuses_private_imports_and_noncommon_dlls() {
-        let none = Extra { crt: false, advapi: false };
-        let crt_only = Extra { crt: true, advapi: false };
-        for crt in [none, crt_only, Extra::of("registry-query")] {
+        let none = Extra { crt: false, advapi: false, user: false };
+        let crt_only = Extra { crt: true, advapi: false, user: false };
+        for crt in [none, crt_only, Extra::of("registry-query"), Extra::of("send-message-process")] {
             assert!(common_import("NTDLL.DLL", "NtQueryInformationProcess", crt));
             assert!(!common_import("ntdll.dll", "MinwineLog", crt));
             assert!(!common_import("kernel32.dll", "minwinePrivate", crt));
@@ -1720,6 +1727,13 @@ mod tests {
         assert!(common_import("ADVAPI32.dll", "RegOpenKeyExW", Extra::of("registry-hkcr")));
         assert!(!common_import("advapi32.dll", "RegOpenKeyExW", Extra::of("printf")));
         assert!(!common_import("advapi32.dll", "MinwineQueryKeySecurity", Extra::of("registry-query")));
+        for id in WINDOW_MESSAGE_WORKLOADS {
+            assert!(common_import("USER32.dll", "SendMessageW", Extra::of(id)));
+            assert!(!common_import("user32.dll", "MinwineWindowPrivate", Extra::of(id)));
+            assert!(!common_import("advapi32.dll", "RegOpenKeyExW", Extra::of(id)));
+        }
+        assert!(!common_import("user32.dll", "SendMessageW", Extra::of("create-process")));
+        assert!(!common_import("user32.dll", "SendMessageW", Extra::of("registry-query")));
     }
 
     #[test]

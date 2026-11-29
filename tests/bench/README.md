@@ -61,8 +61,8 @@ equal the operation count. Ticks and frequency come from the engine's
 `MWBENCH 1 <id> entry` at its entry point. Unsupported imports, a guest
 failure or any other output fail the run instead of producing a timing.
 Imports must be standard Windows exports, never `Minwine*`: ntdll, kernel32
-and kernelbase, plus the CRT for `printf` and advapi32 for the `registry-*`
-workloads.
+and kernelbase, plus the CRT for `printf`, advapi32 for the `registry-*`
+workloads and user32 for the four window-message workloads (D547).
 
 | workload | what one operation is |
 |---|---|
@@ -92,6 +92,27 @@ workloads.
 | `directory-list` | one `FindFirstFileW`/`FindNextFileW`/`FindClose` pass over 2,000 files, the count checked |
 | `load-library-loaded` | `LoadLibraryW` of a DLL already held, `GetProcAddress` of one of eight exports, `FreeLibrary` |
 | `heap-contention` | one `HeapAlloc`/`HeapFree` pair of `heap-alloc-free`'s pattern, run by four threads at once on the process heap; ns per operation of the whole batch; `HeapValidate` of the process heap after the threads exit (D393) |
+| `post-message` | one `PostMessageW` to the program's own message-only window and the `GetMessageW`/`DispatchMessageW` that delivers it, posted 64 at a time then drained; the window procedure checks the sequence number |
+| `send-message-thread` | one `SendMessageW` round trip to a message-only window another thread owns, waiting in `GetMessageW`; sequence and answer checked |
+| `send-message-process` | one `SendMessageW` round trip from a child process to the parent's message-only window (D538 to D541, D543, D544); sequence and answer checked |
+| `copydata-process` | one `WM_COPYDATA` of 64 bytes from a child process to the parent's message-only window; every byte and the answer checked |
+| `create-process` | `CreateProcessW` of the program's own exe, which exits at once with code 42, `WaitForSingleObject`, `GetExitCodeProcess` (checked), `CloseHandle` of both handles |
+| `named-object-open` | `OpenEventW` or `OpenMutexW` (alternately), by name, of an object a child process created, and `CloseHandle` |
+| `named-object-open-local` | `named-object-open`'s batch on objects the program created itself |
+
+The window-message workloads use message-only windows (a parent of
+`HWND_MESSAGE`), so they need no display: Wine and Proton run without
+`DISPLAY` and `WAYLAND_DISPLAY`. The cross-process workloads start their
+own exe as the child with a role argument. In `send-message-process` and
+`copydata-process` the child finds the parent's window with
+`FindWindowExW(HWND_MESSAGE, ...)` by a class named after the parent's
+process id, makes one untimed send, times its own batch and sends the
+result to the parent, which prints the line; process start is outside the
+timing. `create-process` times the whole child lifetime. In
+`named-object-open` a child creates the objects, signals a named event and
+waits until the batch is over. Every child is waited for, its exit code
+checked and its handles closed, and the named objects must be gone once
+their creator has exited.
 
 `printf` measures **fprintf-to-file throughput** (D180). It makes 100,000
 calls with `%08u %s %.6f\n`, `(unsigned)i`, `"minwine"`, `1.25`, for
