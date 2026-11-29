@@ -1,0 +1,8 @@
+# The reference (D529 item 5)
+# Relations
+left 1000 Hz: no tone found above the noise floor
+right 1500 Hz: no tone found above the noise floor
+left: silent outside the tones: ok
+right: silent outside the tones: ok
+# Measured relations, evidence only (D468)
+noise floor: 42.8 dB below full scale (10 ms RMS, largest of the lead-in)

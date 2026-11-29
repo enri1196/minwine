@@ -386,6 +386,10 @@ const NOISE_SKIP_MS: u32 = 100;
 const PHYSICAL_GUARD_MS: u32 = 20;
 /// The lowest noise floor assumed (-106 dBFS), so a digital path is judged.
 const NOISE_MIN: f64 = 5e-6;
+/// A sound found above the noise floor is a tone when at least this share
+/// of its energy lies at one frequency (D530 item 4); the swap verdict
+/// asks the same of the other tone's frequency.
+const TONE_SHARE_MIN: f64 = 0.5;
 
 fn rms(x: &[f32]) -> f64 {
     if x.is_empty() {
@@ -474,8 +478,34 @@ pub fn analyse_physical(samples: &[f32], expect: &[Tone], lead_ms: u32, cal: &Ca
     for t in expect {
         let (x, y) = (&chans[t.channel.index()], &chans[1 - t.channel.index()]);
         let label = t.label();
+        // Presence first (D530 item 4): a channel without a tone gets no
+        // other verdict, a swap least of all.
+        let measured = x.chunks(w).map(rms).fold(0.0, f64::max) * SQRT_2;
+        let found = if measured / SQRT_2 >= 4.0 * floor { segment(x, t.hz, measured) } else { None };
+        let Some((start, end)) = found else {
+            p.ok = false;
+            p.lines.push(format!("{label}: no tone found above the noise floor"));
+            continue;
+        };
+        let len = end + 1 - start;
+        let inset = ms_frames(PEAK_INSET_MS as u32);
+        let interior = if len > 2 * inset + 1 { &x[start + inset..=end - inset] } else { &x[start..=end] };
+        let span = interior.len().min(ms_frames(FREQUENCY_SPAN_MS as u32));
+        let f = frequency(&interior[..span]);
+        let pure = purity(interior, f.unwrap_or(f64::from(t.hz)));
+        if pure < TONE_SHARE_MIN {
+            p.ok = false;
+            p.lines.push(format!("{label}: no tone found above the noise floor (a sound, not a tone)"));
+            p.evidence.push(format!(
+                "{label}: a sound {:.1} dB above the noise floor with {:.1} % of its energy at one frequency",
+                db(measured / SQRT_2 / floor),
+                pure * 100.0
+            ));
+            continue;
+        }
         if let Some(o) = expect.iter().find(|o| o.channel != t.channel)
-            && goertzel(x, f64::from(o.hz)) > goertzel(x, f64::from(t.hz))
+            && purity(interior, f64::from(o.hz)) >= TONE_SHARE_MIN
+            && goertzel(interior, f64::from(o.hz)) > goertzel(interior, f64::from(t.hz))
         {
             p.ok = false;
             p.lines.push(format!(
@@ -485,30 +515,18 @@ pub fn analyse_physical(samples: &[f32], expect: &[Tone], lead_ms: u32, cal: &Ca
             ));
             continue;
         }
-        let measured = x.chunks(w).map(rms).fold(0.0, f64::max) * SQRT_2;
-        let found = if measured / SQRT_2 >= 4.0 * floor { segment(x, t.hz, measured) } else { None };
-        let Some((start, end)) = found else {
-            p.ok = false;
-            p.lines.push(format!("{label}: no tone found above the noise floor"));
-            continue;
-        };
         spans.push((start, end));
         let mut bad = Vec::new();
         let onset = ms(start);
         if onset < f64::from(t.start_min_ms) || onset > f64::from(t.start_max_ms) {
             bad.push(format!("starts at {onset:.1} ms, outside {}..{} ms", t.start_min_ms, t.start_max_ms));
         }
-        let len = end + 1 - start;
         let want = ms_frames(t.duration_ms);
         if len.abs_diff(want) > DURATION_TOLERANCE {
             bad.push(format!(
                 "lasts {len} frames, {want} declared (limit {DURATION_TOLERANCE} frames, one SDL device buffer)"
             ));
         }
-        let inset = ms_frames(PEAK_INSET_MS as u32);
-        let interior = if len > 2 * inset + 1 { &x[start + inset..=end - inset] } else { &x[start..=end] };
-        let span = interior.len().min(ms_frames(FREQUENCY_SPAN_MS as u32));
-        let f = frequency(&interior[..span]);
         match f {
             Some(f) => {
                 let off = (f - f64::from(t.hz)) / f64::from(t.hz);
@@ -542,7 +560,6 @@ pub fn analyse_physical(samples: &[f32], expect: &[Tone], lead_ms: u32, cal: &Ca
                 "the other channel holds it at {crosstalk:+.1} dB (crosstalk limit {CROSSTALK_LIMIT_DB} dB)"
             ));
         }
-        let pure = purity(interior, f.unwrap_or(f64::from(t.hz)));
         let snr = db(amp / SQRT_2 / floor);
         let gain = amp / t.peak;
         p.gains[t.channel.index()] = Some(gain);
@@ -634,6 +651,96 @@ pub fn analyse_physical(samples: &[f32], expect: &[Tone], lead_ms: u32, cal: &Ca
             p.lines.push(format!(
                 "{}: {loud} windows of {WINDOW_MS} ms outside the tones rise more than 6 dB above the noise floor",
                 c.name()
+            ));
+        }
+    }
+    p
+}
+
+// ------------------------------------------------------------ the quiet probe (D530)
+
+/// The probe's frequency: 25 Hz from every harmonic of 50 and 60 Hz.
+pub const PROBE_HZ: u32 = 1225;
+/// The probe's peak (-40 dBFS), on both channels.
+pub const PROBE_PEAK: f64 = 0.01;
+/// The probe's length.
+pub const PROBE_MS: u32 = 400;
+/// The least amplitude at which the probe reached the input (-80 dBFS): a
+/// path gain of -40 dB from [`PROBE_PEAK`]. A cable from a headphone output
+/// at 30 to 50 % into a microphone input is about -5 to +8 dB; the room path
+/// from worn headphones to a microphone was under -89 dB in r1 and r2.
+pub const PROBE_MIN: f64 = 1e-4;
+/// How far the probe must stand above the noise at its frequency, in dB.
+pub const PROBE_MARGIN_DB: f64 = 20.0;
+/// The Goertzel window the probe is looked for in.
+const PROBE_WINDOW_MS: u32 = 200;
+
+/// The probe as played: both channels, from the start.
+pub fn probe_tones() -> Vec<Tone> {
+    [Channel::Left, Channel::Right]
+        .into_iter()
+        .map(|channel| Tone {
+            channel,
+            hz: PROBE_HZ,
+            peak: PROBE_PEAK,
+            duration_ms: PROBE_MS,
+            start_min_ms: 0,
+            start_max_ms: 0,
+        })
+        .collect()
+}
+
+/// The verdict on the probe's recording.
+#[derive(Debug, PartialEq)]
+pub struct Probe {
+    /// One relation per channel: reached the input, or did not.
+    pub lines: Vec<String>,
+    /// Both channels reached the input.
+    pub ok: bool,
+    /// The measured levels, evidence only (D468).
+    pub evidence: Vec<String>,
+}
+
+/// Whether the quiet probe reached the input (D530 item 3). `samples` were
+/// recorded with a `lead_ms` lead-in before the probe played. On each
+/// channel, the amplitude at [`PROBE_HZ`] over [`PROBE_WINDOW_MS`] windows
+/// in [`WINDOW_MS`] steps: the largest over the lead-in is the noise at
+/// the probe's frequency, the largest after it the probe's level, which
+/// must reach [`PROBE_MIN`] and stand [`PROBE_MARGIN_DB`] above that noise.
+pub fn detect_probe(samples: &[f32], lead_ms: u32) -> Probe {
+    let mut p = Probe { lines: Vec::new(), ok: true, evidence: Vec::new() };
+    let (win, step) = (ms_frames(PROBE_WINDOW_MS), ms_frames(WINDOW_MS));
+    let hz = f64::from(PROBE_HZ);
+    let largest = |x: &[f32], from: usize, to: usize| -> Option<f64> {
+        (from..to.min(x.len()).saturating_sub(win - 1))
+            .step_by(step)
+            .map(|i| amplitude_at(&x[i..i + win], hz))
+            .reduce(f64::max)
+    };
+    for c in [Channel::Left, Channel::Right] {
+        let x = channel(samples, c);
+        let label = format!("{} {PROBE_HZ} Hz probe", c.name());
+        let noise = largest(&x, ms_frames(NOISE_SKIP_MS), ms_frames(lead_ms));
+        let level = largest(&x, ms_frames(lead_ms.saturating_sub(ORIGIN_SLACK_MS)), x.len());
+        let (Some(noise), Some(level)) = (noise, level) else {
+            p.ok = false;
+            p.lines.push(format!("{label}: the recording is too short to look for it"));
+            continue;
+        };
+        p.evidence.push(format!(
+            "{label}: at {:.1} dBFS (a path gain of {:+.1} dB); the noise at its frequency at {:.1} dBFS",
+            db(level.max(NOISE_MIN)),
+            db(level.max(NOISE_MIN) / PROBE_PEAK),
+            db(noise.max(NOISE_MIN))
+        ));
+        if level >= PROBE_MIN && db(level / noise.max(NOISE_MIN)) >= PROBE_MARGIN_DB {
+            p.lines.push(format!("{label}: reached the input"));
+        } else {
+            p.ok = false;
+            p.lines.push(format!(
+                "{label}: did not reach the input (at least {:.0} dBFS and {PROBE_MARGIN_DB} dB above the noise at its \
+                 frequency)",
+                db(PROBE_MIN)
             ));
         }
     }
@@ -962,5 +1069,115 @@ mod tests {
         let s = path(&fixture_tones(0.25), 60, [1.0, 1.0], 0.0, 0.0, 400);
         let p = analyse_physical(&s, &fixture_expect(), LEAD_MS, &calibrated([1.0, 1.0]));
         assert!(p.ok, "{:?}", p.lines);
+    }
+
+    /// A microphone's recording with nothing played: uniform noise of
+    /// `noise`, 50 Hz hum of `hum` and, as hum harmonics do, a little
+    /// energy at 1000 and 1500 Hz, more of 1500 Hz on the left and of
+    /// 1000 Hz on the right (r1's reference, D530 items 4 and 5).
+    fn microphone(ms: u32, noise: f32, hum: f64) -> Vec<f32> {
+        let mut n = Noise(11);
+        let sine = |hz: f64, a: f64, i: usize| a * (2.0 * PI * hz * i as f64 / f64::from(RATE)).sin();
+        let mut out = Vec::with_capacity(ms_frames(ms) * 2);
+        for i in 0..ms_frames(ms) {
+            let common = sine(50.0, hum, i) + sine(100.0, hum / 10.0, i) + sine(150.0, hum / 10.0, i);
+            let left = common + sine(1500.0, 1e-4, i) + sine(1000.0, 2e-5, i);
+            let right = common + sine(1000.0, 1e-4, i) + sine(1500.0, 2e-5, i);
+            out.push(left as f32 + n.next(noise));
+            out.push(right as f32 + n.next(noise));
+        }
+        out
+    }
+
+    #[test]
+    fn noise_without_a_tone_is_never_a_swap() {
+        // As r1's: about -49 dBFS of noise and hum, peaks about 0.006.
+        let s = microphone(LEAD_MS + 2700, 0.005, 0.0012);
+        let peak = s.iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!((0.005..0.007).contains(&peak), "{peak}");
+        let p = analyse_physical(&s, &reference_expect(), LEAD_MS, &uncalibrated());
+        let floor = p.evidence[0].clone();
+        assert!(floor.starts_with("noise floor: 49.") || floor.starts_with("noise floor: 50."), "{floor}");
+        assert!(!p.ok, "{:?}", p.lines);
+        assert_eq!(
+            p.lines[..2],
+            ["left 1000 Hz: no tone found above the noise floor", "right 1500 Hz: no tone found above the noise floor"]
+        );
+        assert!(p.lines.iter().all(|l| !l.contains("swapped")), "{:?}", p.lines);
+        // The comparison D529 made first, over the whole channel, picks the
+        // other tone's frequency on both channels of this recording.
+        let (l, r) = (channel(&s, Channel::Left), channel(&s, Channel::Right));
+        assert!(goertzel(&l, 1500.0) > goertzel(&l, 1000.0) && goertzel(&r, 1000.0) > goertzel(&r, 1500.0));
+    }
+
+    #[test]
+    fn a_burst_of_noise_is_a_sound_not_a_tone() {
+        let mut s = microphone(LEAD_MS + 2700, 0.005, 0.0012);
+        let mut n = Noise(3);
+        let at = ms_frames(LEAD_MS + 100) * 2;
+        s[at..at + ms_frames(300) * 2].iter_mut().for_each(|v| *v += n.next(0.2));
+        let p = analyse_physical(&s, &reference_expect(), LEAD_MS, &uncalibrated());
+        for label in ["left 1000 Hz", "right 1500 Hz"] {
+            let want = format!("{label}: no tone found above the noise floor (a sound, not a tone)");
+            assert!(p.lines.contains(&want), "{:?}", p.lines);
+        }
+        assert!(p.lines.iter().all(|l| !l.contains("swapped")), "{:?}", p.lines);
+    }
+
+    // ---------------------------------------------------------- the quiet probe (D530)
+
+    /// The probe played `delay` ms after the lead-in through a path of
+    /// `gain`, with `noise` added.
+    fn probed(gain: f32, noise: f32) -> Vec<f32> {
+        path(&probe_tones(), 70, [gain, gain], 0.0, noise, 1500)
+    }
+
+    #[test]
+    fn the_probe_is_quiet_on_both_channels() {
+        let t = probe_tones();
+        assert_eq!(t.len(), 2);
+        assert!(t.iter().all(|t| t.peak == 0.01 && t.hz == PROBE_HZ && t.duration_ms == PROBE_MS));
+        assert!(PROBE_HZ % 50 == 25 && (PROBE_HZ % 60).min(60 - PROBE_HZ % 60) >= 25, "away from mains harmonics");
+    }
+
+    #[test]
+    fn a_cable_passes_the_probe() {
+        // A headphone output at 30 % into a microphone input: about -5 dB.
+        let p = detect_probe(&probed(0.56, 0.0003), LEAD_MS);
+        assert!(p.ok, "{:?} {:?}", p.lines, p.evidence);
+        assert_eq!(p.lines, ["left 1225 Hz probe: reached the input", "right 1225 Hz probe: reached the input"]);
+        // Into a line input at 30 %: about -31 dB.
+        assert!(detect_probe(&probed(0.028, 0.00003), LEAD_MS).ok);
+        // The rehearsal's null sink: the probe exactly, no noise.
+        let p = detect_probe(&probed(1.0, 0.0), LEAD_MS);
+        assert!(p.ok && p.evidence[0].starts_with("left 1225 Hz probe: at -40.0 dBFS (a path gain of +0.0 dB)"));
+    }
+
+    #[test]
+    fn noise_alone_stops_before_the_reference() {
+        let p = detect_probe(&microphone(LEAD_MS + 2700, 0.005, 0.0012), LEAD_MS);
+        assert!(!p.ok, "{:?} {:?}", p.lines, p.evidence);
+        assert!(p.lines.iter().all(|l| l.contains("did not reach the input")), "{:?}", p.lines);
+        assert!(!detect_probe(&vec![0f32; ms_frames(3000) * 2], LEAD_MS).ok, "silence");
+    }
+
+    #[test]
+    fn a_faint_acoustic_leak_stops_before_the_reference() {
+        // The room path from worn headphones: -60 dB leaves the probe at
+        // -100 dBFS, clear of the noise but under the cable's limit.
+        let p = detect_probe(&probed(0.001, 0.0), LEAD_MS);
+        assert!(!p.ok, "{:?} {:?}", p.lines, p.evidence);
+        // Above the limit but not clear of a noisy input's noise: stopped too.
+        let mut s = microphone(LEAD_MS + 2700, 0.005, 0.0012);
+        let tone = probed(0.012, 0.0);
+        s.iter_mut().zip(&tone).for_each(|(v, t)| *v += t);
+        let p = detect_probe(&s, LEAD_MS);
+        assert!(!p.ok, "{:?} {:?}", p.lines, p.evidence);
+        // One channel only (a mono plug): stopped, and the silent one named.
+        let mut s = probed(0.56, 0.0003);
+        s.iter_mut().skip(1).step_by(2).for_each(|v| *v = 0.0);
+        let p = detect_probe(&s, LEAD_MS);
+        assert!(!p.ok && p.lines[0].ends_with("reached the input") && p.lines[1].contains("did not reach"));
+        assert!(!detect_probe(&[], LEAD_MS).ok);
     }
 }

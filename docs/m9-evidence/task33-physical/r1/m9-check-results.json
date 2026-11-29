@@ -1,0 +1,64 @@
+{
+  "schema": "minwine-m9-results/1",
+  "profile": "physical-audio",
+  "capabilities": [
+    "user-pipewire-session",
+    "loopback-cable",
+    "user-consent"
+  ],
+  "availability": "available",
+  "availability_detail": "the user's PipeWire session, as a client: sink alsa_output.pci-0000_0e_00.6.analog-stereo, source alsa_input.pci-0000_0e_00.6.analog-stereo (D529)",
+  "verdict": "fail",
+  "counts": {
+    "pass": 2,
+    "fail": 1,
+    "timeout": 0,
+    "error": 0,
+    "skip-feature-absent": 0,
+    "not-run": 2
+  },
+  "results": [
+    {
+      "case": "host:preflight",
+      "status": "pass",
+      "execution": "local",
+      "release_required": true,
+      "details": []
+    },
+    {
+      "case": "host:reference",
+      "status": "fail",
+      "execution": "local",
+      "release_required": true,
+      "details": [
+        "left 1000 Hz: holds the 1500 Hz tone declared for right (channels swapped)",
+        "right 1500 Hz: holds the 1000 Hz tone declared for left (channels swapped)"
+      ]
+    },
+    {
+      "case": "host:wireplumber-state",
+      "status": "pass",
+      "execution": "local",
+      "release_required": true,
+      "details": []
+    },
+    {
+      "case": "m9_wasapi_physical",
+      "status": "not-run",
+      "execution": "none",
+      "release_required": false,
+      "details": [
+        "the reference did not pass; see reference-analysis.txt"
+      ]
+    },
+    {
+      "case": "m9_waveout_physical",
+      "status": "not-run",
+      "execution": "none",
+      "release_required": false,
+      "details": [
+        "the reference did not pass; see reference-analysis.txt"
+      ]
+    }
+  ]
+}

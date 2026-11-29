@@ -1,6 +1,6 @@
-//! The supervised physical audio session of M9 Tasks 32 and 33 (D477 item
-//! 3, D503 item 3, D529): the pieces `m9-check --profile physical-audio`
-//! runs around its cases.
+//! The supervised physical audio session of D477 item 3, D503 item 3 and
+//! D529, which Task 48 owns since D530: the pieces `m9-check --profile
+//! physical-audio` runs around its cases.
 //!
 //! - The preflight reads the user's session with `pactl` only (`LC_ALL=C`,
 //!   each call bounded) and refuses to run unless the sink is the default,
@@ -14,6 +14,9 @@
 //! - A step records the source (or, in the rehearsal, the owned sink's
 //!   monitor) with `pw-record`, lets [`tone::LEAD_MS`] of lead-in pass,
 //!   plays, and stops the recorder by its exact PID ([`take`]).
+//! - The quiet probe ([`probe_signal`], D530 item 3) plays first: jack
+//!   detection cannot tell a cable from headphones, so nothing loud plays
+//!   until it reached the input.
 //! - The reference ([`reference_signal`]) is `pw-cat`'s, before any
 //!   fixture: each channel's gain and the levels verdict.
 //! - A run that played something is filed under each case's
@@ -31,8 +34,9 @@ use crate::util::{self, Result};
 /// The sink's active port the preflight requires by default: the user's
 /// cable leaves the front headphone jack (D529 item 1).
 pub const SINK_PORT: &str = "analog-output-headphones";
-/// The source's active port the preflight requires by default.
-pub const SOURCE_PORT: &str = "analog-input-linein";
+/// The source's active port the preflight requires by default: the cable
+/// goes into the rear microphone jack (the user's answer, D530 item 2).
+pub const SOURCE_PORT: &str = "analog-input-rear-mic";
 /// The tools the physical session runs (the rehearsal needs the
 /// `audio-loopback` ones too).
 pub const TOOLS: [&str; 3] = ["pactl", "pw-record", "pw-cat"];
@@ -377,13 +381,46 @@ pub fn reference_expect() -> Vec<Tone> {
 
 /// Play the reference into the session's sink and wait for it.
 pub fn play_reference(sess: &Session, file: &Path) -> Vec<String> {
-    if let Err(e) = loopback::write_raw(file, &reference_signal()) {
+    play(sess, file, &reference_signal(), "reference")
+}
+
+/// The quiet probe's samples (D530 item 3), with D476's silent tail.
+pub fn probe_signal() -> Vec<f32> {
+    tone::generate(&tone::probe_tones(), loopback::TAIL_MS)
+}
+
+/// Play the quiet probe into the session's sink and wait for it.
+pub fn play_probe(sess: &Session, file: &Path) -> Vec<String> {
+    play(sess, file, &probe_signal(), "probe")
+}
+
+/// What the run says when the probe did not reach the input (D530 item 3).
+pub const PROBE_STOP: &str = "the quiet probe did not reach the input: is the cable connected from the output jack to \
+                              the input jack? (headphones or a microphone plugged in instead hear only this quiet tone)";
+
+fn play(sess: &Session, file: &Path, signal: &[f32], what: &str) -> Vec<String> {
+    if let Err(e) = loopback::write_raw(file, signal) {
         return vec![e];
     }
     match loopback::play_command(sess.command("pw-cat"), sess.sink(), Some(STREAM_PROPS), file) {
         Ok(p) => loopback::finish_player(p, Duration::from_secs(10)),
-        Err(e) => vec![format!("the reference player did not start: {e}")],
+        Err(e) => vec![format!("the {what} player did not start: {e}")],
     }
+}
+
+/// The probe's verdict as a text file.
+pub fn probe_text(a: &tone::Probe) -> String {
+    let mut t = "# The quiet probe (D530 item 3)\n# Relations\n".to_string();
+    for l in &a.lines {
+        t.push_str(l);
+        t.push('\n');
+    }
+    t.push_str("# Measured levels, evidence only (D468)\n");
+    for l in &a.evidence {
+        t.push_str(l);
+        t.push('\n');
+    }
+    t
 }
 
 /// An analysis as a text file: its relations, then its measurements.
@@ -423,6 +460,7 @@ pub fn file_evidence(root: &Path, out: &Path, plan: &BTreeMap<String, Vec<String
     let mut written = Vec::new();
     let shared = [
         ("physical/preflight.txt", "preflight.txt"),
+        ("physical/probe-analysis.txt", "probe-analysis.txt"),
         ("physical/reference-analysis.txt", "reference-analysis.txt"),
         ("physical/wireplumber-state.txt", "wireplumber-state.txt"),
         ("physical/captures-SHA256SUMS.txt", "captures-SHA256SUMS.txt"),
@@ -475,7 +513,7 @@ mod tests {
                            0.00\n\tBase Volume: 6554 /  10% / -60.00 dB\n\tPorts:\n\t\tanalog-input-rear-mic: Rear \
                            Microphone (type: Mic, priority: 8200, availability group: Legacy 2, available)\n\t\t\
                            analog-input-linein: Line In (type: Line, priority: 8100, availability group: Legacy 3, \
-                           available)\n\tActive Port: analog-input-linein\n\tFormats:\n\t\tpcm\n";
+                           available)\n\tActive Port: analog-input-rear-mic\n\tFormats:\n\t\tpcm\n";
 
     fn wanted() -> Wanted {
         Wanted {
@@ -503,7 +541,7 @@ mod tests {
         assert_eq!(s.active_port.as_deref(), Some("analog-output-headphones"));
         assert!(s.active_line().unwrap().ends_with("available)"));
         let src = parse_nodes(SOURCES, "Source");
-        assert_eq!(src[0].active_port.as_deref(), Some("analog-input-linein"));
+        assert_eq!(src[0].active_port.as_deref(), Some("analog-input-rear-mic"));
         assert_eq!(
             parse_sink_inputs(
                 "Sink Input #7\n\tDriver: PipeWire\n\tSink: 54\n\tCorked: yes\nSink Input #8\n\tSink: 54\n\tCorked: no\n"
@@ -533,7 +571,7 @@ mod tests {
         w.sink_port = "analog-output-lineout".into();
         let r = refusals(&w, "alsa_output.analog-stereo", &sinks, &sources, &[]);
         assert!(r.iter().any(|l| l.contains("active port is analog-output-headphones, not analog-output-lineout")));
-        let unplugged = parse_nodes(&SOURCES.replace("Legacy 3, available", "Legacy 3, not available"), "Source");
+        let unplugged = parse_nodes(&SOURCES.replace("Legacy 2, available", "Legacy 2, not available"), "Source");
         let r = refusals(&wanted(), "alsa_output.analog-stereo", &sinks, &unplugged, &[]);
         assert!(r.iter().any(|l| l.contains("nothing plugged in")), "{r:?}");
         let muted = parse_nodes(&SOURCES.replace("Mute: no", "Mute: yes"), "Source");
@@ -586,6 +624,17 @@ mod tests {
         let e = reference_expect();
         assert_eq!((e[0].start_min_ms, e[0].start_max_ms), (950, 1500));
         assert!(e.iter().all(|t| t.peak == 0.5));
+    }
+
+    #[test]
+    fn the_probe_is_quiet_and_shorter_than_the_reference() {
+        let s = probe_signal();
+        assert_eq!(s.len(), (tone::RATE as usize * (tone::PROBE_MS + loopback::TAIL_MS) as usize / 1000) * 2);
+        let peak = s.iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!(peak <= 0.01 && peak > 0.0099, "{peak}");
+        assert!(s.chunks_exact(2).take(100).all(|f| f[0] == f[1]), "both channels");
+        assert_eq!(SOURCE_PORT, "analog-input-rear-mic");
+        assert!(PROBE_STOP.contains("is the cable connected"));
     }
 
     #[test]

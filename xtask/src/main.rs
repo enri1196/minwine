@@ -86,7 +86,8 @@ Checks
                                               physical-audio, native-windows); results.json and
                                               environment.json in target/m9/task-05/check/<profile>/;
                                               absent is never a pass; physical-audio joins the user's
-                                              PipeWire session only with its flag (D529)
+                                              PipeWire session only with its flag, and plays
+                                              loud only after a quiet probe passed (D529, D530)
   targets [--check] [--tier T] [--status S]   validate and list tests/targets/manifest.txt (plan §5.2)
   ci [--without-math-reference]               fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, apiset-table --check, api-status --strict;

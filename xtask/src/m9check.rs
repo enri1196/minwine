@@ -1374,16 +1374,17 @@ fn audio_case(
     o
 }
 
-/// The outcomes `physical-audio` reports around its cases (D529).
-pub const PHYSICAL_OUTCOMES: [&str; 3] = ["host:preflight", "host:reference", "host:wireplumber-state"];
+/// The outcomes `physical-audio` reports around its cases (D529, D530).
+pub const PHYSICAL_OUTCOMES: [&str; 4] = ["host:preflight", "host:probe", "host:reference", "host:wireplumber-state"];
 
 /// Each evidence folder's cases, once a `physical-audio` run played
 /// something (D529 item 8).
 type EvidencePlan = Option<BTreeMap<String, Vec<String>>>;
 
-/// Run `physical-audio` (D529): the read-only preflight, the reference
-/// through the cable, each case recorded and analysed against the
-/// reference's gains, and WirePlumber's state compared before and after.
+/// Run `physical-audio` (D529, D530): the read-only preflight, the quiet
+/// probe, the reference through the cable (only once the probe reached
+/// the input), each case recorded and analysed against the reference's
+/// gains, and WirePlumber's state compared before and after.
 /// In the user's session, or with `--rehearse` inside an owned instance.
 fn physical_audio(
     root: &Path,
@@ -1509,16 +1510,61 @@ fn physical_audio(
     }
     outcomes.push(pre);
 
+    // The quiet probe (D530 item 3): jack detection cannot tell a cable
+    // from headphones, so nothing loud plays until the probe reached the
+    // input on both channels.
+    let mut captures = Vec::new();
+    let started = Instant::now();
+    let mut probe = host("host:probe", Status::Error);
+    match physical::take(&sess, &dir.join("probe.f32"), tone::PROBE_MS + loopback::TAIL_MS, || {
+        physical::play_probe(&sess, &dir.join("probe-signal.f32"))
+    }) {
+        Ok(t) => {
+            probe.details.extend(t.played);
+            probe.details.extend(t.problems);
+            captures.push(t.path.clone());
+            match t.samples {
+                Ok(samples) => {
+                    let a = tone::detect_probe(&samples, tone::LEAD_MS);
+                    util::write(&dir.join("probe-analysis.txt"), &physical::probe_text(&a))?;
+                    if a.ok && probe.details.is_empty() {
+                        probe.status = Status::Pass;
+                        probe.fields.push(("audio_checks".into(), Json::strs(&a.lines)));
+                    } else {
+                        probe.status = Status::Fail;
+                        if !a.ok {
+                            probe.details.push(physical::PROBE_STOP.into());
+                        }
+                        probe.details.extend(a.lines.into_iter().filter(|l| !l.ends_with("reached the input")));
+                    }
+                }
+                Err(e) => probe.details.push(format!("no capture: {e}")),
+            }
+        }
+        Err(e) => probe.details.push(e),
+    }
+    log.record("quiet probe (pw-cat, pw-record)".into(), probe.status.name(), started, &rel(root, &dir))?;
+    let probed = probe.status == Status::Pass;
+    outcomes.push(probe);
+
     // The reference (D529 item 4): the gains and the levels verdict.
     let weakest = cases.iter().flat_map(|c| c.audio.expect.iter().map(|t| t.peak)).fold(1.0, f64::min);
     let started = Instant::now();
     let mut reference = host("host:reference", Status::Error);
     let mut gains = None;
-    let mut captures = Vec::new();
-    match physical::take(&sess, &dir.join("reference.f32"), physical::REFERENCE_MS + loopback::TAIL_MS, || {
-        physical::play_reference(&sess, &dir.join("reference-signal.f32"))
-    }) {
-        Ok(t) => {
+    let taken = if probed {
+        Some(physical::take(&sess, &dir.join("reference.f32"), physical::REFERENCE_MS + loopback::TAIL_MS, || {
+            physical::play_reference(&sess, &dir.join("reference-signal.f32"))
+        }))
+    } else {
+        reference.status = Status::NotRun;
+        reference.execution = Execution::None;
+        reference.details.push("the quiet probe did not pass; nothing loud was played (D530 item 3)".into());
+        None
+    };
+    match taken {
+        None => {}
+        Some(Ok(t)) => {
             reference.details.extend(t.played);
             reference.details.extend(t.problems);
             captures.push(t.path.clone());
@@ -1539,9 +1585,11 @@ fn physical_audio(
                 Err(e) => reference.details.push(format!("no capture: {e}")),
             }
         }
-        Err(e) => reference.details.push(e),
+        Some(Err(e)) => reference.details.push(e),
     }
-    log.record("reference (pw-cat, pw-record)".into(), reference.status.name(), started, &rel(root, &dir))?;
+    if probed {
+        log.record("reference (pw-cat, pw-record)".into(), reference.status.name(), started, &rel(root, &dir))?;
+    }
     outcomes.push(reference);
 
     // The cases, each against the reference's gains.
@@ -1554,7 +1602,11 @@ fn physical_audio(
     for c in cases {
         let Some(g) = gains else {
             let mut o = Outcome::new(&c.name, Status::NotRun, Execution::None, release(c));
-            o.details.push("the reference did not pass; see reference-analysis.txt".into());
+            o.details.push(if probed {
+                "the reference did not pass; see reference-analysis.txt".into()
+            } else {
+                "the quiet probe did not pass; nothing loud was played (D530 item 3)".into()
+            });
             outcomes.push(o);
             continue;
         };
