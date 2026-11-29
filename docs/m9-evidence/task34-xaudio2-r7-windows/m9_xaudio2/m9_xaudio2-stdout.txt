@@ -1,0 +1,27 @@
+observe native yes
+observe exports createv2_9-absent 0
+exports: ok
+nocom: ok
+create: ok
+mastering: ok
+buffers: ok
+observe tone pass-one-thread 177
+tone: ok
+route: ok
+ratio: ok
+opset: ok
+adpcm: ok
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx reg-copyright-len 35
+observe fx disabled-after-pass 0
+observe fx disabled-after-pass 0
+observe fx disabled-after-pass 0
+observe fx disabled-after-pass 0
+observe fx disabled-after-pass 0
+observe fx disabled-after-pass 0
+observe fx echo-after-size-13-x1000 200000
