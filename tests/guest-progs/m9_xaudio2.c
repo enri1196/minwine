@@ -1995,7 +1995,11 @@ static void family_fx(void) {
             Sleep(60);
             M(v, GetEffectParameters, 0, &e, sizeof e);
             mw("echo-after-size-13-x1000", (long long)(e.Delay * 1000), 200000);
-            HR("echo-set-index-1", M(v, SetEffectParameters, 1, &e2, sizeof e2, 0), INVALID_CALL);
+            // An index past the chain: native run r6 ended the process here
+            // (0xC0000005, the last line before it `echo-after-size-13`),
+            // so minwine only, where it is refused (D564).
+            if (!native_)
+                mw("echo-set-index-1", M(v, SetEffectParameters, 1, &e2, sizeof e2, 0), INVALID_CALL);
             HR("chain-null", M(v, SetEffectChain, 0), S_OK);
             M(v, DestroyVoice);
         }

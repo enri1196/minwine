@@ -1,0 +1,7 @@
+observe native yes
+churn: ok
+observe cb-destroy skipped (invalid on Windows)
+release-playing: ok
+observe release-cb skipped (Windows' Release there never returns, r3)
+engines: ok
+m9 xaudio2 stress: pass
