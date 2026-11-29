@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** D553, D554
+- **Amended by:** D553, D554, D562
 - **Superseded by:** —
 
 **Decision.** Task 34's evidence is a self-checking tone fixture in the

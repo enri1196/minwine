@@ -11,7 +11,8 @@ use crate::limits::{XAUDIO2_LOOP_INFINITE, XAUDIO2_MAX_BUFFER_BYTES, XAUDIO2_MAX
 /// Check `b` for a voice of `block_align` bytes per block of
 /// `samples_per_block` frames (1 for PCM and float) that has `queued`
 /// buffers; `wma` when an `XAUDIO2_BUFFER_WMA` came with it. On an ADPCM
-/// voice `PlayLength` and `LoopLength` are whole blocks (documented, D556).
+/// voice `PlayLength` and `LoopLength` are whole blocks (documented, D556),
+/// and so are `PlayBegin` and `LoopBegin` (native run r3, D561).
 pub fn check(b: &Buffer, block_align: u32, samples_per_block: u32, queued: u32, wma: bool) -> Result<(), u32> {
     let refuse = Err(XAUDIO2_E_INVALID_CALL);
     if wma
@@ -25,6 +26,8 @@ pub fn check(b: &Buffer, block_align: u32, samples_per_block: u32, queued: u32, 
         || samples_per_block == 0
         || !b.play_length.is_multiple_of(samples_per_block)
         || !b.loop_length.is_multiple_of(samples_per_block)
+        || !b.play_begin.is_multiple_of(samples_per_block)
+        || !b.loop_begin.is_multiple_of(samples_per_block)
     {
         return refuse;
     }

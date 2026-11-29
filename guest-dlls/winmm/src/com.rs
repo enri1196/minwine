@@ -80,6 +80,11 @@ pub fn init() -> Result<(), u32> {
     if co_init == 0 || co_create == 0 {
         return Err(hr::E_FAIL);
     }
+    // minwine's own thread: its MTA is not the program's (D561).
+    let internal = proc("combase.dll", c"minwine_com_internal_thread");
+    if internal != 0 {
+        ptr::call0(internal);
+    }
     call2(co_init, 0, COINIT_MULTITHREADED);
     let mut e = 0u64;
     let h = call5(

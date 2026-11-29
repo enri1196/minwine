@@ -262,7 +262,7 @@ fn adpcm(ch: u16, rate: u32, block: u16, spb: u16) -> [u8; 50] {
 
 #[test]
 fn adpcm_by_microsofts_rule() {
-    for spb in [32u16, 64, 100, 128, 256, 500, 512] {
+    for spb in [32u16, 64, 128, 256, 512] {
         let mono = (spb + 12) / 2;
         let s = format::source(&adpcm(1, 22050, mono, spb)).unwrap();
         assert_eq!(
@@ -280,6 +280,8 @@ fn adpcm_by_microsofts_rule() {
     assert!(!ok(&adpcm(1, 22050, 512, 1000)));
     assert!(!ok(&adpcm(3, 22050, 786, 512)));
     assert!(!ok(&adpcm(1, 22050, 22, 30)), "below 32");
+    // r3 `adpcm2-*-100`, `-500`: not a power of two (D561).
+    assert!(!ok(&adpcm(1, 22050, 56, 100)) && !ok(&adpcm(2, 22050, 512, 500)));
     assert!(!ok(&adpcm(1, 22050, 263, 512)), "align off by one");
     let mut a = adpcm(1, 22050, 262, 512);
     a[20] = 3;
@@ -307,7 +309,10 @@ fn adpcm_buffers_are_whole_blocks() {
     assert!(!ok(buf(500, 0, 0, 0, 0, 0)), "a partial block");
     assert!(ok(buf(524, 0, 512, 0, 0, 0)), "one block played");
     assert!(!ok(buf(524, 0, 500, 0, 0, 0)), "PlayLength not whole blocks");
-    assert!(ok(buf(524, 10, 512, 0, 0, 0)), "PlayBegin is not required whole");
+    // r3 `adpcm2-buf-begin-10`, `-loopbegin-10` (D561).
+    assert!(!ok(buf(524, 10, 0, 0, 0, 0)), "PlayBegin not whole blocks");
+    assert!(!ok(buf(524, 0, 0, 10, 0, 1)), "LoopBegin not whole blocks");
+    assert!(ok(buf(524, 512, 512, 0, 0, 0)), "the second block played");
     assert!(ok(buf(524, 0, 0, 0, 512, 1)));
     assert!(!ok(buf(524, 0, 0, 0, 100, 1)), "LoopLength not whole blocks");
     assert!(!ok(buf(524, 1024, 0, 0, 0, 0)), "past the end");
@@ -328,12 +333,20 @@ fn submix_and_levels() {
     for v in [33_554_436.0, f32::NAN, f32::INFINITY] {
         assert!(voice::level(v).is_err(), "{v}");
     }
-    assert!(voice::levels(&[1.0, 2.0]).is_ok() && voice::levels(&[1.0, f32::NAN]).is_err());
-    assert_eq!(voice::frequency_ratio(3.0, 2.0), Ok(2.0));
-    assert_eq!(voice::frequency_ratio(0.0, 2.0), Ok(1.0 / 1024.0));
-    assert_eq!(voice::frequency_ratio(-1.0, 2.0), Ok(1.0 / 1024.0));
-    assert_eq!(voice::frequency_ratio(1.0 / 4096.0, 2.0), Ok(1.0 / 1024.0));
-    assert!(voice::frequency_ratio(f32::NAN, 2.0).is_err());
+    // r3 `matrix-*` (D561): any level is taken; FAudio gets a finite one.
+    assert_eq!(voice::mix_level(f32::NAN), 0.0);
+    assert_eq!(voice::mix_level(33_554_432.0), 16_777_216.0);
+    assert_eq!(voice::mix_level(f32::NEG_INFINITY), -16_777_216.0);
+    assert_eq!(voice::mix_level(0.5), 0.5);
+    assert_eq!(voice::frequency_ratio(3.0, 2.0), Some(2.0));
+    assert_eq!(voice::frequency_ratio(0.0, 2.0), Some(1.0 / 1024.0));
+    assert_eq!(voice::frequency_ratio(-1.0, 2.0), Some(1.0 / 1024.0));
+    assert_eq!(voice::frequency_ratio(1.0 / 4096.0, 2.0), Some(1.0 / 1024.0));
+    assert_eq!(voice::frequency_ratio(f32::NAN, 2.0), None, "r3 matrix-ratio-nan");
+    // r3 `matrix-default-6-2`: Windows' 5.1 to stereo; the rest FAudio's.
+    let m = voice::default_matrix(6, 2).unwrap();
+    assert_eq!((m.len(), m[2], m[4], m[3], m[11]), (12, 0.707_946, 0.707_946, 0.0, 0.707_946));
+    assert!(voice::default_matrix(2, 2).is_none() && voice::default_matrix(1, 6).is_none());
     assert!(
         voice::source_rate(44100).is_ok() && voice::source_rate(0).is_err() && voice::source_rate(300_000).is_err()
     );
@@ -436,7 +449,7 @@ fn effect_chain_channels() {
 
 #[test]
 fn reverb_parameter_ranges() {
-    use crate::effect::{Kind, reverb_params, set_params};
+    use crate::effect::{Kind, clamp_reverb, echo_initial, set_params};
     // XAUDIO2FX_REVERB_DEFAULT_* in the 2.9 layout.
     let mut p = [0u8; 57];
     p[0..4].copy_from_slice(&100f32.to_le_bytes());
@@ -445,25 +458,38 @@ fn reverb_parameter_ranges() {
     for (i, v) in [5000f32, 0.0, 0.0, -10.0, -10.0, 1.0, 100.0, 100.0].iter().enumerate() {
         p[21 + 4 * i..25 + 4 * i].copy_from_slice(&v.to_le_bytes());
     }
-    assert_eq!(reverb_params(&p, false), Ok(()));
-    assert_eq!(set_params(Kind::Reverb, &p[..56]), Err(XAUDIO2_E_INVALID_CALL), "size");
+    let mut q = p;
+    assert_eq!(clamp_reverb(&mut q, false), Ok(()));
+    assert_eq!(q, p, "the defaults are in range");
+    let mut short = p;
+    assert_eq!(set_params(Kind::Reverb, &mut short[..56]), Err(XAUDIO2_E_INVALID_CALL), "size");
+    // r4 `reverb-set-range` (D561): out of range is taken, clamped.
     let mut q = p;
     q[4..8].copy_from_slice(&301u32.to_le_bytes());
-    assert!(reverb_params(&q, false).is_err(), "ReflectionsDelay");
-    let mut q = p;
     q[8] = 86;
-    assert!(reverb_params(&q, false).is_err(), "ReverbDelay");
-    let mut q = p;
     q[41..45].copy_from_slice(&f32::NAN.to_le_bytes());
-    assert!(reverb_params(&q, false).is_err(), "DecayTime");
+    q[21..25].copy_from_slice(&30_000f32.to_le_bytes());
+    assert_eq!(clamp_reverb(&mut q, false), Ok(()));
+    assert_eq!(u32::from_le_bytes([q[4], q[5], q[6], q[7]]), 300, "ReflectionsDelay");
+    assert_eq!(q[8], 85, "ReverbDelay");
+    assert_eq!(f32::from_le_bytes([q[41], q[42], q[43], q[44]]), 0.1, "DecayTime NaN");
+    assert_eq!(f32::from_le_bytes([q[21], q[22], q[23], q[24]]), 20_000.0, "RoomFilterFreq");
     // 2.8: no SideDelay, no DisableLateField.
     let mut r = [0u8; 52];
     r[..10].copy_from_slice(&p[..10]);
     r[10..52].copy_from_slice(&p[11..53]);
-    assert_eq!(reverb_params(&r, true), Ok(()));
-    assert_eq!(set_params(Kind::VolumeMeter, &[0; 20]), Err(XAUDIO2_E_INVALID_CALL));
-    assert_eq!(set_params(Kind::Echo, &[0; 12]), Ok(()));
-    assert_eq!(set_params(Kind::Echo, &[0; 13]), Err(XAUDIO2_E_INVALID_CALL));
+    assert_eq!(clamp_reverb(&mut r, true), Ok(()));
+    assert_eq!(set_params(Kind::VolumeMeter, &mut [0; 20]), Err(XAUDIO2_E_INVALID_CALL));
+    assert_eq!(set_params(Kind::Echo, &mut [0; 12]), Ok(()));
+    assert_eq!(set_params(Kind::Echo, &mut [0; 13]), Err(XAUDIO2_E_INVALID_CALL));
+    // FXECHO_INITDATA (r4 `echo-init-delay` 0.25).
+    let f = |b: &[u8; 12], o: usize| f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    let mut init = [0u8; 12];
+    init[0..4].copy_from_slice(&0.25f32.to_le_bytes());
+    let e = echo_initial(Some(&init));
+    assert_eq!((f(&e, 0), f(&e, 4), f(&e, 8)), (0.5, 0.5, 0.25));
+    assert_eq!(f(&echo_initial(None), 8), 500.0);
+    assert_eq!(f(&echo_initial(Some(&init[..3])), 8), 500.0, "short");
 }
 
 #[test]

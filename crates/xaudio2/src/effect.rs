@@ -285,13 +285,16 @@ impl MeterLevels {
 /// The documented ranges of `XAUDIO2FX_REVERB_PARAMETERS` (Microsoft's
 /// page and `xaudio2fx.h`'s `XAUDIO2FX_REVERB_MIN_*`/`MAX_*`), for the 2.9
 /// layout (`v28` false: with SideDelay and DisableLateField) or 2.8's.
-pub fn reverb_params(b: &[u8], v28: bool) -> Result<(), u32> {
+/// Windows takes a value out of range (native run r4's fixture
+/// `reverb-set-range`: ReflectionsDelay 301 answered S_OK, D561), so each
+/// field is clamped into its range (NaN to its minimum) before FAudio,
+/// which sizes its delay lines by the maxima, sees it; only the size is
+/// refused.
+pub fn clamp_reverb(b: &mut [u8], v28: bool) -> Result<(), u32> {
     let want = if v28 { Kind::Reverb28 } else { Kind::Reverb }.param_size();
     if b.len() != want {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
-    let f = |o: usize| f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-    let u = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
     // The byte fields from ReverbDelay on, with their maxima (minimum 0).
     let bytes: &[u8] = if v28 {
         &[85, 5, 30, 30, 30, 30, 15, 15, 12, 9, 8, 14]
@@ -299,32 +302,70 @@ pub fn reverb_params(b: &[u8], v28: bool) -> Result<(), u32> {
         // 2.9's RearDelay goes to XAUDIO2FX_REVERB_MAX_7POINT1_REAR_DELAY.
         &[85, 20, 5, 30, 30, 30, 30, 15, 15, 12, 9, 8, 14]
     };
+    let clamp_f = |b: &mut [u8], o: usize, lo: f32, hi: f32| {
+        let v = f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+        let v = if v.is_nan() { lo } else { v.clamp(lo, hi) };
+        b[o..o + 4].copy_from_slice(&v.to_le_bytes());
+    };
+    clamp_f(b, 0, 0.0, 100.0);
+    let reflections = u32::from_le_bytes([b[4], b[5], b[6], b[7]]).min(300);
+    b[4..8].copy_from_slice(&reflections.to_le_bytes());
+    for (i, &max) in bytes.iter().enumerate() {
+        b[8 + i] = b[8 + i].min(max);
+    }
     let floats = 8 + bytes.len();
-    let in_range = |v: f32, lo: f32, hi: f32| v >= lo && v <= hi;
-    let ok = in_range(f(0), 0.0, 100.0)
-        && u(4) <= 300
-        && bytes.iter().enumerate().all(|(i, &max)| b[8 + i] <= max)
-        && in_range(f(floats), 20.0, 20_000.0)
-        && in_range(f(floats + 4), -100.0, 0.0)
-        && in_range(f(floats + 8), -100.0, 0.0)
-        && in_range(f(floats + 12), -100.0, 20.0)
-        && in_range(f(floats + 16), -100.0, 20.0)
-        && f(floats + 20) >= 0.1
-        && in_range(f(floats + 24), 0.0, 100.0)
-        && in_range(f(floats + 28), 1.0, 100.0);
-    if ok { Ok(()) } else { Err(XAUDIO2_E_INVALID_CALL) }
+    for (k, (lo, hi)) in [
+        (20.0, 20_000.0),
+        (-100.0, 0.0),
+        (-100.0, 0.0),
+        (-100.0, 20.0),
+        (-100.0, 20.0),
+        (0.1, f32::MAX),
+        (0.0, 100.0),
+        (1.0, 100.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        clamp_f(b, floats + 4 * k, lo, hi);
+    }
+    Ok(())
 }
 
-/// SetEffectParameters' check for `kind` (D560 item 5): the exact size,
-/// the reverbs' ranges, nothing settable on the meter.
-pub fn set_params(kind: Kind, b: &[u8]) -> Result<(), u32> {
+/// SetEffectParameters' block for `kind` (D560 item 5, D561): the exact
+/// size (the caller merges a shorter block over the current parameters),
+/// the reverbs' fields clamped into range, nothing settable on the meter.
+pub fn set_params(kind: Kind, b: &mut [u8]) -> Result<(), u32> {
     match kind {
         Kind::VolumeMeter => Err(XAUDIO2_E_INVALID_CALL),
-        Kind::Reverb => reverb_params(b, false),
-        Kind::Reverb28 => reverb_params(b, true),
+        Kind::Reverb => clamp_reverb(b, false),
+        Kind::Reverb28 => clamp_reverb(b, true),
         k if b.len() == k.param_size() => Ok(()),
         _ => Err(XAUDIO2_E_INVALID_CALL),
     }
+}
+
+/// FXEcho's initial parameters from CreateFX's initialization data: it is
+/// `FXECHO_INITDATA` (`MaxDelay`, a float), not the parameters, in
+/// Microsoft's `xapofx.h`. Native run r4's fixture created FXEcho with a
+/// 12-byte block whose first float was 0.25 and read Delay 0.25 back
+/// (`echo-init-delay`, D561): the initial Delay is the default 500 ms
+/// limited to MaxDelay, WetDryMix and Feedback the defaults (0.5 each;
+/// both to check, as is a MaxDelay above 500). A block shorter than 4 bytes
+/// is ignored (r1 `fx-create-echo-short-init` accepted 3 bytes).
+pub fn echo_initial(init: Option<&[u8]>) -> [u8; 12] {
+    let mut delay = 500.0f32;
+    if let Some(b) = init.filter(|b| b.len() >= 4) {
+        let max = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        if !max.is_nan() {
+            delay = delay.min(max);
+        }
+    }
+    let mut p = [0u8; 12];
+    p[0..4].copy_from_slice(&0.5f32.to_le_bytes());
+    p[4..8].copy_from_slice(&0.5f32.to_le_bytes());
+    p[8..12].copy_from_slice(&delay.to_le_bytes());
+    p
 }
 
 /// `XAUDIO2FX_REVERB_PARAMETERS`' DisableLateField (2.9), at its end.

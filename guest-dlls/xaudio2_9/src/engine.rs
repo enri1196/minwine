@@ -15,9 +15,18 @@
 //! starts or stops the engine, or ends the thread. A buffer event runs
 //! `PASS` for as many whole quanta as the buffer has room for.
 //!
-//! **COM** (D557): CreateMasteringVoice answers `CO_E_NOTINITIALIZED` when
-//! its calling thread has not initialized COM (native run r2), after the
-//! flags, channels and rate and before the category.
+//! **COM** (D557, D561): CreateMasteringVoice answers `CO_E_NOTINITIALIZED`
+//! when its calling thread is in no apartment (native run r2), or only in
+//! the implicit MTA while no program thread holds the MTA (r3), after the
+//! flags, channels, rate and a second voice and before the category.
+//!
+//! **Device loss** (D550 item 2, D561): when the client answers
+//! `AUDCLNT_E_DEVICE_INVALIDATED` (its fixed endpoint went), the thread
+//! calls each registered engine callback's OnCriticalError
+//! (`XAUDIO2_E_DEVICE_INVALIDATED`) once, as from a callback, and runs no
+//! pass while the mastering voice lasts; StartEngine then answers
+//! `XAUDIO2_E_DEVICE_INVALIDATED` (to check). DestroyVoice and Release
+//! work as before.
 //!
 //! **Calls from a callback** (D550 item 7, D554 item 9) are recognized by
 //! the calling thread being the engine's while a pass is in progress:
@@ -40,7 +49,7 @@ use crate::ptr::{
 };
 use crate::{com, f, voice};
 
-pub const SIZE: u64 = 512;
+pub const SIZE: u64 = 528;
 const VT_XA: u64 = 0;
 const VT_UNK: u64 = 8;
 const VT_EXT: u64 = 16;
@@ -79,6 +88,9 @@ const PRIMED: u64 = 252;
 const CBS: u64 = 256;
 /// The most engine callbacks registered at once.
 const MAX_CALLBACKS: u64 = 32;
+/// The mastering voice's endpoint went (D561): OnCriticalError was made
+/// and no pass runs until the voice is destroyed.
+const LOST: u64 = 512;
 
 const QUIT_ASKED: u32 = 1;
 const QUIT_IN_CALLBACK: u32 = 2;
@@ -246,7 +258,9 @@ extern "system" fn engine_thread(e: u64) -> u32 {
     ready(e, 1);
     loop {
         let handles = [load_u64(e + CMD_EVENT), load_u64(e + BUF_EVENT)];
-        let n = if load_u64(e + CLIENT) != 0 { 2 } else { 1 };
+        // A lost client's event is not waited on (it may never or always
+        // be set).
+        let n = if load_u64(e + CLIENT) != 0 && load_u32(e + LOST) == 0 { 2 } else { 1 };
         k::WaitForMultipleObjects(n, handles.as_ptr() as u64, 0, u32::MAX);
         let seq = load_u32(e + CMD_SEQ);
         if seq != load_u32(e + CMD_DONE) {
@@ -255,7 +269,7 @@ extern "system" fn engine_thread(e: u64) -> u32 {
             store_u32(e + CMD_DONE, seq);
             k::RtlWakeAddressAll(e + CMD_DONE);
         }
-        if load_u32(e + QUIT) == 0 && load_u32(e + STARTED) != 0 {
+        if load_u32(e + QUIT) == 0 && load_u32(e + STARTED) != 0 && load_u32(e + LOST) == 0 {
             fill(e);
         }
         after_pass(e);
@@ -325,7 +339,9 @@ fn fill(e: u64) {
         return;
     }
     let mut padding = 0u32;
-    if call2(method(client, AC_GET_CURRENT_PADDING), client, ptr::addr_of(&mut padding)) as u32 != S_OK {
+    let h = call2(method(client, AC_GET_CURRENT_PADDING), client, ptr::addr_of(&mut padding)) as u32;
+    if h != S_OK {
+        lost_if_invalidated(e, h);
         return;
     }
     if padding == 0 && load_u32(e + PRIMED) != 0 {
@@ -340,7 +356,9 @@ fn fill(e: u64) {
             return;
         }
         let mut data = 0u64;
-        if call3(method(render, RC_GET_BUFFER), render, quantum, ptr::addr_of(&mut data)) as u32 != S_OK || data == 0 {
+        let h = call3(method(render, RC_GET_BUFFER), render, quantum, ptr::addr_of(&mut data)) as u32;
+        if h != S_OK || data == 0 {
+            lost_if_invalidated(e, h);
             return;
         }
         store_u32(e + IN_PASS, 1);
@@ -351,6 +369,20 @@ fn fill(e: u64) {
     }
 }
 
+/// The client answered `h`: on `AUDCLNT_E_DEVICE_INVALIDATED`, the
+/// mastering voice's endpoint is gone (D561): OnCriticalError once on each
+/// registered engine callback, made as from inside a pass (so a Release or
+/// DestroyVoice there is deferred, D550 item 7), then no more passes.
+fn lost_if_invalidated(e: u64, h: u32) {
+    if h != wasapi::hr::AUDCLNT_E_DEVICE_INVALIDATED || load_u32(e + LOST) != 0 {
+        return;
+    }
+    store_u32(e + LOST, 1);
+    store_u32(e + IN_PASS, 1);
+    engine_callbacks(e, xaudio2::slots::callback::CRITICAL_ERROR, u64::from(XAUDIO2_E_DEVICE_INVALIDATED));
+    store_u32(e + IN_PASS, 0);
+}
+
 /// After a pass or a command: what a callback deferred, and the client
 /// started exactly while the engine runs (D554 item 6).
 fn after_pass(e: u64) {
@@ -359,7 +391,7 @@ fn after_pass(e: u64) {
         cmd_master_destroy(e, 0);
     }
     let client = load_u64(e + CLIENT);
-    let want = client != 0 && load_u32(e + RUNNING) != 0 && load_u32(e + QUIT) == 0;
+    let want = client != 0 && load_u32(e + RUNNING) != 0 && load_u32(e + QUIT) == 0 && load_u32(e + LOST) == 0;
     let started = load_u32(e + STARTED) != 0;
     if want && !started {
         store_u32(e + STARTED, 1);
@@ -503,6 +535,7 @@ extern "system" fn cmd_master_destroy(e: u64, _arg: u64) -> u64 {
     }
     release_client(e);
     store_u64(e + MASTER, 0);
+    store_u32(e + LOST, 0);
     base::free(m);
     0
 }
@@ -517,6 +550,10 @@ pub fn destroy_master(e: u64) {
 }
 
 extern "system" fn cmd_start(e: u64, _arg: u64) -> u64 {
+    if load_u32(e + LOST) != 0 {
+        // D561: the lost endpoint's engine does not start (to check).
+        return u64::from(XAUDIO2_E_DEVICE_INVALIDATED);
+    }
     let h = xh(sel::ENGINE_START, &[id(e)]);
     if h == S_OK {
         store_u32(e + RUNNING, 1);
@@ -762,19 +799,20 @@ extern "system" fn create_mastering_voice(
         return XAUDIO2_E_INVALID_CALL;
     }
     // r2's order (D557): the flags, channels and rate, the caller's COM
-    // state, then the category.
+    // state, then the category; a second mastering voice before the COM
+    // state (r3 `com-master-second-nocom`, D561).
     let (channels, rate) = match xaudio2::voice::master_shape(channels, rate, flags) {
         Ok(v) => v,
         Err(h) => return h,
     };
+    if load_u64(e + MASTER) != 0 {
+        return XAUDIO2_E_INVALID_CALL;
+    }
     if !com::caller_in_apartment() {
         return CO_E_NOTINITIALIZED;
     }
     if let Err(h) = xaudio2::voice::category(category) {
         return h;
-    }
-    if load_u64(e + MASTER) != 0 {
-        return XAUDIO2_E_INVALID_CALL;
     }
     // D560 item 4: the chain's effects are checked first, set once the
     // voice exists.

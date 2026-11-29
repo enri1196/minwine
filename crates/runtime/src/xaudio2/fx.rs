@@ -77,12 +77,15 @@ fn read(env: &Env, at: u64, n: usize) -> Option<Vec<u8>> {
 }
 
 impl XAudio2State {
-    /// `[kind, init*, init bytes]` (D560 item 1).
+    /// `[kind, init*, init bytes]` (D560 item 1; FXEcho's FXECHO_INITDATA,
+    /// D561).
     pub(super) fn effect_create(&self, a: &[u64; 12], env: &Env) -> Answer {
         let Some(kind) = Kind::from_code(a[1]) else { return fail(XAUDIO2_E_INVALID_CALL) };
         let init = (usize::try_from(a[3]).ok() == Some(kind.param_size()))
             .then(|| read(env, a[2], kind.param_size()))
             .flatten();
+        let echo_init = (kind == Kind::Echo && a[3] >= 4).then(|| read(env, a[2], 4)).flatten();
+        let echo = effect::echo_initial(echo_init.as_deref());
         let made = match kind {
             Kind::Reverb => Fapo::reverb9(),
             Kind::Reverb28 => Fapo::reverb(),
@@ -90,7 +93,7 @@ impl XAudio2State {
             Kind::Eq => Fapo::fx(FxClass::Eq, init.as_deref()),
             Kind::MasteringLimiter => Fapo::fx(FxClass::MasteringLimiter, init.as_deref()),
             Kind::FxReverb => Fapo::fx(FxClass::Reverb, init.as_deref()),
-            Kind::Echo => Fapo::fx(FxClass::Echo, init.as_deref()),
+            Kind::Echo => Fapo::fx(FxClass::Echo, Some(&echo)),
         };
         let Ok(fapo) = made else { return fail(E_OUTOFMEMORY) };
         let mut effects = lock(&self.effects);
@@ -145,44 +148,68 @@ impl XAudio2State {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
         if kind == Kind::VolumeMeter {
+            // Fewer bytes than XAUDIO2FX_VOLUMEMETER_LEVELS: S_OK and
+            // nothing written (Windows answers S_OK from 1 byte, r4's probe
+            // `fx-meter-param-sizes`; what it writes then is not observed,
+            // D561).
             if bytes < effect::meter::SIZE {
-                return Err(XAUDIO2_E_INVALID_CALL);
+                return Ok(());
             }
             let raw = read(env, out, effect::meter::SIZE).ok_or(E_INVALIDARG)?;
             let mut levels = [0u8; effect::meter::SIZE];
             levels.copy_from_slice(&raw);
             let l = MeterLevels::read(&levels);
-            if channels == 0 || l.channels != channels {
+            // A ChannelCount other than the meter's is answered S_OK as on
+            // Windows (r4 probe `fx-meter-levels-wrong-ch 0x0`, D561); at
+            // most the smaller count is written, so no program array is
+            // overrun (what Windows writes beyond is not observed).
+            if channels == 0 || l.channels == 0 {
                 return Err(XAUDIO2_E_INVALID_CALL);
             }
             let (peak, rms) = fapo.meter_levels(channels).ok_or(XAUDIO2_E_INVALID_CALL)?;
+            let n = l.channels.min(channels) as usize;
             for (at, v) in [(l.peak, peak), (l.rms, rms)] {
-                if at != 0 && env.mem.write(at, &float_bytes(&v)).is_err() {
+                if at != 0 && env.mem.write(at, &float_bytes(&v[..n.min(v.len())])).is_err() {
                     return Err(E_INVALIDARG);
                 }
             }
             return Ok(());
         }
-        let mut p = fapo.parameters();
-        if kind == Kind::Reverb {
-            p.extend_from_slice(&late.to_le_bytes());
-        }
+        let p = Self::current_parameters(&fapo, kind, late);
         let n = bytes.min(p.len());
         env.mem.write(out, &p[..n]).map_err(|_| E_INVALIDARG)
     }
 
-    /// The program's parameter block for `kind`, checked (D560 item 5), as
-    /// FAudio's effect takes it, and 2.9's DisableLateField.
-    fn parameters_in(kind: Kind, at: u64, bytes: u64, env: &Env) -> Result<(Vec<u8>, u32), u32> {
-        if usize::try_from(bytes).ok() != Some(kind.param_size()) {
-            return Err(XAUDIO2_E_INVALID_CALL);
-        }
-        let b = read(env, at, kind.param_size()).ok_or(XAUDIO2_E_INVALID_CALL)?;
-        effect::set_params(kind, &b)?;
+    /// The program's parameter block for `kind` (D560 item 5, D561), as
+    /// FAudio's effect takes it, and 2.9's DisableLateField. A block shorter
+    /// than the effect's is laid over `current` (Windows takes 11 bytes of
+    /// FXEcho's 12, r4's fixture `echo-set-size-11`); a longer one or none
+    /// is refused (to check); the reverbs' fields are clamped into range.
+    fn parameters_in(kind: Kind, at: u64, bytes: u64, current: &[u8], env: &Env) -> Result<(Vec<u8>, u32), u32> {
+        let size = kind.param_size();
+        let n = usize::try_from(bytes).ok().filter(|&n| n != 0 && n <= size).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        let given = read(env, at, n).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        let mut b = vec![0u8; size];
+        let keep = current.len().min(size);
+        b[..keep].copy_from_slice(&current[..keep]);
+        b[..n].copy_from_slice(&given);
+        effect::set_params(kind, &mut b)?;
         let late = if kind == Kind::Reverb { le_u32(&b, effect::DISABLE_LATE_FIELD) } else { 0 };
-        let mut b = b;
         b.truncate(kind.faudio_param_size());
         Ok((b, late))
+    }
+
+    /// Effect `eid`'s current parameters as the program sees them (2.9's
+    /// reverb with its DisableLateField).
+    fn current_parameters(fapo: &Fapo, kind: Kind, late: u32) -> Vec<u8> {
+        if kind == Kind::VolumeMeter {
+            return Vec::new();
+        }
+        let mut p = fapo.parameters();
+        if kind == Kind::Reverb {
+            p.extend_from_slice(&late.to_le_bytes());
+        }
+        p
     }
 
     /// `[effect, out*, bytes]`.
@@ -192,8 +219,9 @@ impl XAudio2State {
 
     /// `[effect, params*, bytes]`.
     pub(super) fn effect_params_set(&self, a: &[u64; 12], env: &Env) -> Answer {
-        let Some((fapo, kind, _, _)) = self.effect_of(id(a[1])) else { return fail(XAUDIO2_E_INVALID_CALL) };
-        let r = Self::parameters_in(kind, a[2], a[3], env).and_then(|(b, late)| {
+        let Some((fapo, kind, _, late)) = self.effect_of(id(a[1])) else { return fail(XAUDIO2_E_INVALID_CALL) };
+        let current = Self::current_parameters(&fapo, kind, late);
+        let r = Self::parameters_in(kind, a[2], a[3], &current, env).and_then(|(b, late)| {
             fapo.set_parameters(&b).map_err(|_| XAUDIO2_E_INVALID_CALL)?;
             if let Some(e) = lock(&self.effects).get_mut(id(a[1])) {
                 e.late_field = late;
@@ -286,6 +314,7 @@ impl XAudio2State {
         }
         self.link_chain(vid, &old, &chain.slots);
         if let Some(v) = lock(&self.voices).get_mut(vid) {
+            v.effects_on = chain.entries.iter().map(|c| c.enabled).collect();
             v.chain = chain.slots;
         }
         fail(S_OK)
@@ -313,10 +342,14 @@ impl XAudio2State {
         )
     }
 
-    /// `[voice, index]`: high half the BOOL.
+    /// `[voice, index]`: high half the BOOL, the state in effect at the
+    /// last pass that processed the voice (r4's fixture `disabled 1` right
+    /// after DisableEffect, D561).
     pub(super) fn effect_state(&self, a: &[u64; 12]) -> Answer {
-        let Some((obj, _)) = self.slot(a[1], a[2]) else { return fail(XAUDIO2_E_INVALID_CALL) };
-        match obj.voice().effect_state(a[2] as u32) {
+        let on = lock(&self.voices)
+            .get(id(a[1]))
+            .and_then(|v| usize::try_from(a[2]).ok().and_then(|i| v.effects_on.get(i).copied()));
+        match on {
             Some(on) => Ok(answer(S_OK, u32::from(on))),
             None => fail(XAUDIO2_E_INVALID_CALL),
         }
@@ -325,8 +358,10 @@ impl XAudio2State {
     /// `[voice, index, params*, bytes, operation set]`.
     pub(super) fn effect_set(&self, a: &[u64; 12], env: &Env) -> Answer {
         let Some((obj, s)) = self.slot(a[1], a[2]) else { return fail(XAUDIO2_E_INVALID_CALL) };
+        let current =
+            self.effect_of(s.effect).map(|(f, k, _, l)| Self::current_parameters(&f, k, l)).unwrap_or_default();
         let r = xaudio2::voice::operation_set(a[5] as u32)
-            .and_then(|()| Self::parameters_in(s.kind, a[3], a[4], env))
+            .and_then(|()| Self::parameters_in(s.kind, a[3], a[4], &current, env))
             .and_then(|(b, late)| {
                 obj.voice().set_effect_parameters(a[2] as u32, &b, a[5] as u32).map_err(|e| e.0)?;
                 if let Some(e) = lock(&self.effects).get_mut(s.effect) {

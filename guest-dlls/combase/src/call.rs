@@ -70,6 +70,7 @@ pub fn run(r: u64) {
 }
 
 extern "system" fn mta_worker(r: u64) -> u32 {
+    apt::minwine_com_internal_thread();
     apt::CoInitializeEx(0, 0);
     base::set_ts_u32(ts::WORKER, 1);
     run(r);

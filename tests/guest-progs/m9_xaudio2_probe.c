@@ -3143,6 +3143,180 @@ static void family_perf2(void) {
     CoUninitialize();
 }
 
+// --- followup (D561): what native runs r3 and r4 left open.
+
+static void followup_meter(IXAudio2 *x, fx_fn meter) {
+    IUnknown *u = 0;
+    if (!meter || meter(&u) != S_OK || !u)
+        return;
+    XAUDIO2_EFFECT_DESCRIPTOR d = {u, TRUE, 1};
+    XAUDIO2_EFFECT_CHAIN c = {1, &d};
+    WAVEFORMATEX f;
+    pcm(&f, WAVE_FORMAT_PCM, 1, 48000, 16);
+    IXAudio2SourceVoice *s = 0;
+    if (M(x, CreateSourceVoice, &s, &f, 0, 2.0f, 0, 0, &c) == S_OK && s) {
+        XAUDIO2_BUFFER b;
+        mkbuf(&b, tone_, sizeof tone_, 1);
+        M(s, SubmitSourceBuffer, &b, 0);
+        M(s, Start, 0, 0);
+        Sleep(120);
+        // Two levels asked of a mono meter, into arrays of four with
+        // sentinels: how many Windows writes.
+        float pk[4] = {-7, -7, -7, -7}, rm[4] = {-7, -7, -7, -7};
+        struct {
+            float *peak, *rms;
+            UINT32 ch;
+        } lv = {pk, rm, 2};
+        TRY_HR("followup-meter-2ch", M((IXAudio2Voice *)s, GetEffectParameters, 0, &lv, sizeof lv));
+        floats("followup-meter-2ch-peaks", pk, 4);
+        floats("followup-meter-2ch-rms", rm, 4);
+        lv.ch = 1;
+        TRY_HR("followup-meter-set", M((IXAudio2Voice *)s, SetEffectParameters, 0, &lv, sizeof lv, 0));
+        Sleep(50);
+        M(s, DestroyVoice);
+    }
+    M(u, Release);
+}
+
+static void family_followup(void) {
+    com_mta();
+    if (!setup("followup")) {
+        CoUninitialize();
+        return;
+    }
+    IXAudio2 *x = x_;
+    // MS-ADPCM block sizes that are multiples of 32 but not powers of two.
+    static const unsigned spbs[] = {96, 160, 192, 480};
+    Adpcm a;
+    for (unsigned i = 0; i < N(spbs); i++) {
+        adpcm(&a, 1, 22050, (spbs[i] + 12) / 2, spbs[i]);
+        src_case(x, J("followup-adpcm-mono", num(spbs[i])), &a.wfx, 0, XAUDIO2_DEFAULT_FREQ_RATIO, 0);
+    }
+    // More default matrices into the stereo mastering voice and a mono
+    // submix.
+    XAUDIO2_VOICE_DETAILS md;
+    M((IXAudio2Voice *)m_, GetVoiceDetails, &md);
+    static const unsigned srcs[] = {3, 4, 5, 7, 8};
+    for (unsigned i = 0; i < N(srcs); i++)
+        matrix_default(x, J("followup-matrix-default-2", num(srcs[i])), srcs[i], (IXAudio2Voice *)m_, md.InputChannels);
+    IXAudio2SubmixVoice *s1 = 0, *s6 = 0;
+    M(x, CreateSubmixVoice, &s1, 1, 48000, 0, 0, 0, 0);
+    M(x, CreateSubmixVoice, &s6, 6, 48000, 0, 0, 0, 0);
+    if (s1)
+        matrix_default(x, "followup-matrix-default-6-1", 6, (IXAudio2Voice *)s1, 1);
+    if (s6) {
+        matrix_default(x, "followup-matrix-default-6-6", 6, (IXAudio2Voice *)s6, 6);
+        matrix_default(x, "followup-matrix-default-4-6", 4, (IXAudio2Voice *)s6, 6);
+    }
+    // A started voice's filter, and a submix's.
+    WAVEFORMATEX f;
+    pcm(&f, WAVE_FORMAT_PCM, 1, 48000, 16);
+    IXAudio2SourceVoice *s = 0;
+    M(x, CreateSourceVoice, &s, &f, XAUDIO2_VOICE_USEFILTER, 2.0f, 0, 0, 0);
+    if (s) {
+        XAUDIO2_BUFFER b;
+        mkbuf(&b, silence_, sizeof silence_, 1);
+        b.LoopCount = XAUDIO2_LOOP_INFINITE;
+        M(s, SubmitSourceBuffer, &b, 0);
+        M(s, Start, 0, 0);
+        XAUDIO2_FILTER_PARAMETERS p = {LowPassFilter, 0.5f, 1.0f}, g;
+        hrl("followup-filter-started-set", M((IXAudio2Voice *)s, SetFilterParameters, &p, 0));
+        fill(&g, sizeof g, 0xcc);
+        M((IXAudio2Voice *)s, GetFilterParameters, &g);
+        filt("followup-filter-started-now", &g);
+        Sleep(60);
+        fill(&g, sizeof g, 0xcc);
+        M((IXAudio2Voice *)s, GetFilterParameters, &g);
+        filt("followup-filter-started-60ms", &g);
+        M(s, DestroyVoice);
+    }
+    IXAudio2SubmixVoice *sf = 0;
+    M(x, CreateSubmixVoice, &sf, 2, 48000, XAUDIO2_VOICE_USEFILTER, 0, 0, 0);
+    if (sf) {
+        XAUDIO2_FILTER_PARAMETERS p = {HighPassFilter, 0.25f, 0.5f}, g;
+        fill(&g, sizeof g, 0xcc);
+        M((IXAudio2Voice *)sf, GetFilterParameters, &g);
+        filt("followup-filter-submix-fresh", &g);
+        M((IXAudio2Voice *)sf, SetFilterParameters, &p, 0);
+        Sleep(60);
+        fill(&g, sizeof g, 0xcc);
+        M((IXAudio2Voice *)sf, GetFilterParameters, &g);
+        filt("followup-filter-submix-60ms", &g);
+        M(sf, DestroyVoice);
+    }
+    // Effects: FXEcho's initial data, a short and an out-of-range set, the
+    // state after DisableEffect on a submix and on a never-started source.
+    createfx_fn cfx = (createfx_fn)(void *)GetProcAddress(xa_, "CreateFX");
+    fx_fn reverb = (fx_fn)(void *)GetProcAddress(xa_, "CreateAudioReverb");
+    fx_fn meter = (fx_fn)(void *)GetProcAddress(xa_, "CreateAudioVolumeMeter");
+    static const float maxdelays[] = {0.25f, 100.0f, 1000.0f};
+    for (unsigned i = 0; cfx && i < N(maxdelays); i++) {
+        IUnknown *u = 0;
+        if (cfx(&g_clsid_fxecho, &u, &maxdelays[i], 4) != S_OK || !u)
+            continue;
+        XAUDIO2_EFFECT_DESCRIPTOR d = {u, TRUE, 2};
+        XAUDIO2_EFFECT_CHAIN c = {1, &d};
+        IXAudio2SubmixVoice *sub = 0;
+        if (M(x, CreateSubmixVoice, &sub, 2, 48000, 0, 0, 0, &c) == S_OK && sub) {
+            float e[3] = {-1, -1, -1};
+            Sleep(30);
+            M((IXAudio2Voice *)sub, GetEffectParameters, 0, e, sizeof e);
+            floats(J("followup-echo-init-maxdelay", num((unsigned)maxdelays[i])), e, 3);
+            if (i == 1) {
+                float e2[3] = {0.75f, 0.25f, 300.0f};
+                hrl("followup-echo-set-11", M((IXAudio2Voice *)sub, SetEffectParameters, 0, e2, 11, 0));
+                Sleep(30);
+                M((IXAudio2Voice *)sub, GetEffectParameters, 0, e, sizeof e);
+                floats("followup-echo-after-11", e, 3);
+                hrl("followup-echo-set-13", M((IXAudio2Voice *)sub, SetEffectParameters, 0, e2, 13, 0));
+                hrl("followup-disable", M((IXAudio2Voice *)sub, DisableEffect, 0, 0));
+                BOOL en = 7;
+                M((IXAudio2Voice *)sub, GetEffectState, 0, &en);
+                obs("followup-disabled-now", "", en);
+                Sleep(60);
+                en = 7;
+                M((IXAudio2Voice *)sub, GetEffectState, 0, &en);
+                obs("followup-disabled-60ms", "", en);
+            }
+            M(sub, DestroyVoice);
+        }
+        M(u, Release);
+    }
+    IUnknown *ur = 0;
+    if (reverb && reverb(&ur) == S_OK && ur) {
+        XAUDIO2_EFFECT_DESCRIPTOR d = {ur, TRUE, 1};
+        XAUDIO2_EFFECT_CHAIN c = {1, &d};
+        IXAudio2SourceVoice *q = 0;
+        if (M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, 0, &c) == S_OK && q) {
+            unsigned char rp[57];
+            fill(rp, sizeof rp, 0);
+            M((IXAudio2Voice *)q, GetEffectParameters, 0, rp, sizeof rp);
+            rp[4] = 0x2d;  // ReflectionsDelay 301
+            rp[5] = 1;
+            rp[6] = rp[7] = 0;
+            hrl("followup-reverb-set-301", M((IXAudio2Voice *)q, SetEffectParameters, 0, rp, sizeof rp, 0));
+            Sleep(60);
+            fill(rp, sizeof rp, 0);
+            M((IXAudio2Voice *)q, GetEffectParameters, 0, rp, sizeof rp);
+            obs("followup-reverb-get-reflections-delay", "", rp[4] | rp[5] << 8);
+            hrl("followup-src-disable", M((IXAudio2Voice *)q, DisableEffect, 0, 0));
+            Sleep(60);
+            BOOL en = 7;
+            M((IXAudio2Voice *)q, GetEffectState, 0, &en);
+            obs("followup-src-unstarted-disabled-60ms", "", en);
+            M(q, DestroyVoice);
+        }
+        M(ur, Release);
+    }
+    followup_meter(x, meter);
+    if (s1)
+        M(s1, DestroyVoice);
+    if (s6)
+        M(s6, DestroyVoice);
+    teardown();
+    CoUninitialize();
+}
+
 // ------------------------------------------------------------ calls from inside callbacks (last)
 
 static HANDLE lc_done_;
@@ -3235,6 +3409,7 @@ void entry(void) {
         fam("adpcm2", family_adpcm2) && fam("matrix", family_matrix) && fam("filter", family_filter) &&
         fam("graph", family_graph) && fam("perf2", family_perf2) &&
         fam("x3daudio", family_x3daudio) && fam("custom-xapo", family_custom_xapo) &&
+        fam("followup", family_followup) &&
         fam("lifetime-callback", family_lifetime_callback))
         out("observe done\n");
     ExitProcess(0);

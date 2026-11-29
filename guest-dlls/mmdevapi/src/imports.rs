@@ -62,5 +62,6 @@ imports! { "minwine_combase", raw_combase;
     fn CoCreateFreeThreadedMarshaler(outer: u64, out: u64) -> u32;
     fn CoInitializeEx(reserved: u64, coinit: u32) -> u32;
     fn CoUninitialize() -> ();
+    fn minwine_com_internal_thread() -> ();
     fn CoCreateGuid(guid: u64) -> u32;
 }

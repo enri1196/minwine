@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D561
 - **Superseded by:** —
 
 **Decision.** IXAudio2::CreateMasteringVoice answers `CO_E_NOTINITIALIZED`

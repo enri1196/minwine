@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D561
 - **Superseded by:** —
 
 **Decision.** Slice 4 replaces slice 3's interim answers for the voice API

@@ -222,7 +222,7 @@ their own execution record.
 | 31 | 0 | 1 private | SDL audio service bridge |
 | 32 | 8 | 8 bounded | `ActivateAudioInterfaceAsync` (mmdevapi) |
 | 33 | 55 | 55 bounded | `waveOutOpen` family, `timeBeginPeriod`, `timeSetEvent`, midiOut/midiStream without a device (D499) |
-| 34 | 8 | 8 bounded, 1 private | `XAudio2Create`, `CreateAudioReverb` (xaudio2_9; the two undocumented creation exports are post-M9, D549), `xaudio2-service-bridge` |
+| 34 | 10 | 10 bounded, 1 private | `XAudio2Create`, `CreateAudioReverb` (xaudio2_9; the two undocumented creation exports are post-M9, D549), combase's private `minwine_com_internal_thread` and `minwine_com_program_mta` (D561), `xaudio2-service-bridge` |
 | 35 | 13 | 13 M9 | `BCryptOpenAlgorithmProvider`, `BCryptGenRandom` |
 | 36 | 12 | 12 M9 | `BCryptCreateHash`, `BCryptDeriveKeyPBKDF2` |
 | 37 | 6 | 6 M9 | `BCryptGenerateSymmetricKey`, `BCryptEncrypt` |
@@ -318,7 +318,7 @@ must add, by profile.
 | 31 | `m9_audio_service`: format, timing, underrun | audio-loopback |
 | 32 | `m9_wasapi`: shared-mode tone; `m9_wasapi_physical`: the physical session's WASAPI tones (D529) | audio-loopback; physical-audio |
 | 33 | `m9_winmm`: timer callbacks, periods and the clock (D506, D509); `m9_winmm_nodevice`: the MIDI and waveOut answers without a device and the error texts (D510); `m9_waveout`: waveOut with devices, two tones and a default change (D513 to D515); `m9_playsound`: PlaySound and sndPlaySound from memory, files, a WAVE resource and registry aliases, two tones (D518); `m9_waveout_physical`: the physical session's waveOut tones through WAVE_MAPPER (D529) | no-display; audio-loopback; physical-audio |
-| 34 | `m9_xaudio2`: XAudio2 tones through FAudio over WASAPI, callback order and thread (D552, D554); slice 3: left 440 Hz and right 660 Hz from one stereo source voice, r1's callback sequence, creation, mastering, buffer, flush and lifetime answers, exits from callbacks (D555); later `native-windows` (D521) | audio-loopback |
+| 34 | `m9_xaudio2`: XAudio2 tones through FAudio over WASAPI, callback order and thread (D552, D554); slice 3: left 440 Hz and right 660 Hz from one stereo source voice, r1's callback sequence, creation, mastering, buffer, flush and lifetime answers, exits from callbacks (D555); later `native-windows` (D521) ; slice 6: r3's and r4's answers in `nocom`, `matrix` and `fx` (D561); `m9_xaudio2_hotplug`: OnCriticalError on device loss and a default-following engine across default changes (D562); `m9_xaudio2_stress`: voice churn, DestroyVoice and Release from callbacks and while playing, engine cycles, time-bounded (D562); `m9_xaudio2_freed`: a freed queued buffer ends the process with STATUS_ACCESS_VIOLATION (D562) | audio-loopback |
 | 35 | `m9_bcrypt_object`: providers, properties, `BCryptGenRandom` | unit-mock |
 | 36 | `m9_bcrypt_hash`: hashes, HMAC, KDFs (vectors from standards) | unit-mock |
 | 37 | `m9_bcrypt_sym`: symmetric key and modes (standard vectors) | unit-mock |

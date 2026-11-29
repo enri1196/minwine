@@ -23,6 +23,7 @@ static CO_CREATE: AtomicU64 = AtomicU64::new(0);
 static CO_TASK_MEM_FREE: AtomicU64 = AtomicU64::new(0);
 static CO_TASK_MEM_ALLOC: AtomicU64 = AtomicU64::new(0);
 static CO_GET_APARTMENT_TYPE: AtomicU64 = AtomicU64::new(0);
+static PROGRAM_MTA: AtomicU64 = AtomicU64::new(0);
 static ACTIVATE_ASYNC: AtomicU64 = AtomicU64::new(0);
 /// The completion handler's vtable (built once).
 static HANDLER_VT: AtomicU64 = AtomicU64::new(0);
@@ -61,6 +62,11 @@ pub fn init() -> Result<u64, u32> {
     if co_init == 0 || co_create == 0 {
         return Err(hr::E_FAIL);
     }
+    // minwine's own thread: its MTA is not the program's (D561).
+    let internal = proc("combase.dll", c"minwine_com_internal_thread");
+    if internal != 0 {
+        ptr::call0(internal);
+    }
     call2(co_init, 0, COINIT_MULTITHREADED);
     let mut e = 0u64;
     let h = call5(
@@ -81,11 +87,13 @@ pub fn init() -> Result<u64, u32> {
 const APTTYPE_MTA: u32 = 1;
 const APTTYPEQUALIFIER_IMPLICIT_MTA: u32 = 1;
 
-/// Has the calling thread initialized COM (D557)? combase's
-/// CoGetApartmentType on this thread: an STA or an MTA it joined. Only
-/// the implicit MTA is "no": minwine's own threads (the engine threads,
-/// mmdevapi's worker) make the implicit MTA exist in every process that
-/// uses audio, so it does not show that the program made an MTA.
+/// Is the calling thread in an apartment for CreateMasteringVoice (D557,
+/// D561)? combase's CoGetApartmentType on this thread: an STA or an MTA it
+/// joined; the implicit MTA only while a program thread holds the MTA
+/// (native run r3 `com-master-implicit-mta 0x0`), which combase's private
+/// `minwine_com_program_mta` tells apart from minwine's own threads (the
+/// engine threads, mmdevapi's and winmm's workers), whose MTA exists in
+/// every process that uses audio.
 pub fn caller_in_apartment() -> bool {
     let mut f = CO_GET_APARTMENT_TYPE.load(Ordering::Acquire);
     if f == 0 {
@@ -98,7 +106,22 @@ pub fn caller_in_apartment() -> bool {
     }
     let (mut kind, mut qualifier) = (0u32, 0u32);
     let h = call2(f, ptr::addr_of(&mut kind), ptr::addr_of(&mut qualifier)) as u32;
-    h == hr::S_OK && !(kind == APTTYPE_MTA && qualifier == APTTYPEQUALIFIER_IMPLICIT_MTA)
+    if h != hr::S_OK {
+        return false;
+    }
+    if !(kind == APTTYPE_MTA && qualifier == APTTYPEQUALIFIER_IMPLICIT_MTA) {
+        return true;
+    }
+    let mut q = PROGRAM_MTA.load(Ordering::Acquire);
+    if q == 0 {
+        q = proc("combase.dll", c"minwine_com_program_mta");
+        if q == 0 {
+            // Without the query, D557's reading: the implicit MTA is "no".
+            return false;
+        }
+        PROGRAM_MTA.store(q, Ordering::Release);
+    }
+    ptr::call0(q) as u32 != 0
 }
 
 /// Release the enumerator and leave the MTA.

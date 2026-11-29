@@ -269,6 +269,13 @@ struct VoiceEntry {
     /// The filters most recently set (their one-pole types, D558 item 6).
     filter: Option<Filter>,
     output_filters: Vec<(u32, Filter)>,
+    /// The filters in effect: what GetFilterParameters and
+    /// GetOutputFilterParameters answer, taken after each pass that
+    /// processed the voice (D561).
+    filter_effect: Filter,
+    output_filters_effect: Vec<(u32, Filter)>,
+    /// Each chain effect's state in effect, taken likewise (D561).
+    effects_on: Vec<bool>,
     /// The effect chain (D560 item 4) and the channels it outputs, which
     /// SetChannelVolumes and SetOutputMatrix count.
     chain: Vec<ChainSlot>,
@@ -294,8 +301,21 @@ impl VoiceEntry {
             matrices: Vec::new(),
             filter: None,
             output_filters: Vec::new(),
+            filter_effect: xaudio2::voice::IN_EFFECT_DEFAULT,
+            output_filters_effect: Vec::new(),
+            effects_on: Vec::new(),
             chain: Vec::new(),
             out_channels: channels,
+        }
+    }
+
+    /// Did a pass process this voice (a submix always; a source voice once
+    /// started)? Its filters and effect states in effect change only then
+    /// (D561: Windows' reads of a never-started voice never change).
+    fn processed(&self) -> bool {
+        match self.obj {
+            Obj::Source(_) => self.started,
+            Obj::Submix(_) | Obj::Master(_) => true,
         }
     }
 
@@ -475,8 +495,11 @@ impl XAudio2State {
                     return Err(XAUDIO2_E_INVALID_CALL);
                 }
                 xaudio2::voice::operation_set(a[3] as u32)?;
-                let r = xaudio2::voice::frequency_ratio(f32_arg(a[2]), v.max_ratio)?;
-                s.set_frequency_ratio(r, a[3] as u32).map_err(|e| e.0)
+                // NaN: S_OK and nothing changes (r3 `matrix-ratio-nan`, D561).
+                match xaudio2::voice::frequency_ratio(f32_arg(a[2]), v.max_ratio) {
+                    Some(r) => s.set_frequency_ratio(r, a[3] as u32).map_err(|e| e.0),
+                    None => Ok(()),
+                }
             }),
             sel::FREQ_RATIO_GET => match lock(&self.voices).get(id(a[1])) {
                 Some(v) if matches!(v.obj, Obj::Source(_)) => Ok(answer(S_OK, v.ratio)),
@@ -800,9 +823,12 @@ impl XAudio2State {
         entry.sends = sends;
         entry.out_channels = chain.output;
         entry.chain = chain.slots.clone();
+        entry.effects_on = chain.entries.iter().map(|c| c.enabled).collect();
+        let (obj, out_channels, send_ids) = (entry.obj.clone(), entry.out_channels, entry.sends.clone());
         voices.insert_at(vid, entry);
         drop(voices);
         self.link_chain(vid, &[], &chain.slots);
+        self.default_matrices(&obj, out_channels, &send_ids);
         if callback != 0 {
             lock(&e.routes).insert(vid, callback);
         }
@@ -842,9 +868,12 @@ impl XAudio2State {
         entry.sends = sends;
         entry.out_channels = chain.output;
         entry.chain = chain.slots.clone();
+        entry.effects_on = chain.entries.iter().map(|c| c.enabled).collect();
+        let (obj, out_channels, send_ids) = (entry.obj.clone(), entry.out_channels, entry.sends.clone());
         voices.insert_at(vid, entry);
         drop(voices);
         self.link_chain(vid, &[], &chain.slots);
+        self.default_matrices(&obj, out_channels, &send_ids);
         Ok(answer(S_OK, vid))
     }
 
@@ -875,13 +904,38 @@ impl XAudio2State {
         if let Err(err) = r {
             return fail(err.0);
         }
-        if let Some(v) = lock(&self.voices).get_mut(id(a[1])) {
-            // Documented: the new sends start with default matrices.
-            v.sends = sends;
-            v.matrices.clear();
-            v.output_filters.clear();
-        }
+        let out_channels = match lock(&self.voices).get_mut(id(a[1])) {
+            Some(v) => {
+                // Documented: the new sends start with default matrices.
+                v.sends = sends.clone();
+                v.matrices.clear();
+                v.output_filters.clear();
+                v.output_filters_effect.clear();
+                v.out_channels
+            }
+            None => return fail(S_OK),
+        };
+        self.default_matrices(&obj, out_channels, &sends);
         fail(S_OK)
+    }
+
+    /// Windows' default matrix where it is not FAudio's (D561): set on each
+    /// new send of `obj` (`out_channels` channels) before any pass.
+    fn default_matrices(&self, obj: &Obj, out_channels: u32, sends: &[(u32, u32)]) {
+        let targets: Vec<(Target, &'static [f32])> = {
+            let voices = lock(&self.voices);
+            sends
+                .iter()
+                .filter_map(|&(t, _)| {
+                    let te = voices.get(t)?;
+                    let m = xaudio2::voice::default_matrix(out_channels, te.channels)?;
+                    Some((te.obj.target()?, m))
+                })
+                .collect()
+        };
+        for (target, m) in targets {
+            let _ = obj.voice().set_output_matrix(&target, m, 0);
+        }
     }
 
     /// `[voice]` (D558 item 3).
@@ -1030,9 +1084,10 @@ impl XAudio2State {
                 return Err(XAUDIO2_E_INVALID_CALL);
             }
             let levels = read_levels(env, a[3], channels as usize)?;
-            xaudio2::voice::levels(&levels)?;
             xaudio2::voice::operation_set(a[4] as u32)?;
-            obj.voice().set_channel_volumes(&levels, a[4] as u32).map_err(|e| e.0)?;
+            // Any level is taken and reported as set (D561).
+            let mix: Vec<f32> = levels.iter().map(|&l| xaudio2::voice::mix_level(l)).collect();
+            obj.voice().set_channel_volumes(&mix, a[4] as u32).map_err(|e| e.0)?;
             Ok(levels)
         })();
         match r {
@@ -1058,7 +1113,9 @@ impl XAudio2State {
         }
         let levels = match (set, &obj) {
             (Some(l), _) => l,
-            (None, Obj::Master(_)) => vec![1.0; channels as usize],
+            // The mastering voice's: nothing written (r3
+            // `matrix-master-chvol-values`, D561).
+            (None, Obj::Master(_)) => return fail(XAUDIO2_E_INVALID_CALL),
             (None, o) => o.voice().channel_volumes(),
         };
         fail(if env.mem.write(a[3], &level_bytes(&levels)).is_ok() { S_OK } else { E_INVALIDARG })
@@ -1088,9 +1145,9 @@ impl XAudio2State {
                 return Err(XAUDIO2_E_INVALID_CALL);
             }
             let levels = read_levels(env, a[5], (channels * send.channels) as usize)?;
-            xaudio2::voice::levels(&levels)?;
             xaudio2::voice::operation_set(a[6] as u32)?;
-            obj.voice().set_output_matrix(&send.target, &levels, a[6] as u32).map_err(|e| e.0)?;
+            let mix: Vec<f32> = levels.iter().map(|&l| xaudio2::voice::mix_level(l)).collect();
+            obj.voice().set_output_matrix(&send.target, &mix, a[6] as u32).map_err(|e| e.0)?;
             Ok((send.id, levels))
         })();
         match r {
@@ -1159,17 +1216,17 @@ impl XAudio2State {
         }
     }
 
-    /// `[voice, out*]`: the parameters in effect; nothing written without
+    /// `[voice, out*]`: the parameters in effect (taken after the passes
+    /// that processed the voice, D561); nothing written without
     /// `XAUDIO2_VOICE_USEFILTER` (r1 `par-filter-get-nouse`).
     fn filter_get(&self, a: &[u64; 12], env: &Env) -> Answer {
-        let Some((obj, flags, set)) = lock(&self.voices).get(id(a[1])).map(|v| (v.obj.clone(), v.flags, v.filter))
+        let Some((obj, flags, f)) = lock(&self.voices).get(id(a[1])).map(|v| (v.obj.clone(), v.flags, v.filter_effect))
         else {
             return fail(XAUDIO2_E_INVALID_CALL);
         };
         if matches!(obj, Obj::Master(_)) || flags & XAUDIO2_VOICE_USEFILTER == 0 {
             return fail(XAUDIO2_E_INVALID_CALL);
         }
-        let f = Filter::reported(from_ffi(obj.voice().filter()), set);
         fail(if env.mem.write(a[2], &layout::filter_bytes(f)).is_ok() { S_OK } else { E_INVALIDARG })
     }
 
@@ -1197,19 +1254,19 @@ impl XAudio2State {
         }
     }
 
-    /// `[voice, destination, out*]`: the parameters in effect, nothing
-    /// written for a send without `XAUDIO2_SEND_USEFILTER`.
+    /// `[voice, destination, out*]`: the parameters in effect (D561),
+    /// nothing written for a send without `XAUDIO2_SEND_USEFILTER`.
     fn output_filter_get(&self, a: &[u64; 12], env: &Env) -> Answer {
         let r = (|| {
-            let (send, obj, _) = self.send_of(a[1], a[2])?;
+            let (send, _, _) = self.send_of(a[1], a[2])?;
             if send.flags & XAUDIO2_SEND_USEFILTER == 0 {
                 return Err(XAUDIO2_E_INVALID_CALL);
             }
-            let set = lock(&self.voices)
+            let f = lock(&self.voices)
                 .get(id(a[1]))
-                .and_then(|v| v.output_filters.iter().find(|m| m.0 == send.id).map(|m| m.1));
-            let applied = from_ffi(obj.voice().output_filter(&send.target).map_err(|e| e.0)?);
-            env.mem.write(a[3], &layout::filter_bytes(Filter::reported(applied, set))).map_err(|_| E_INVALIDARG)
+                .and_then(|v| v.output_filters_effect.iter().find(|m| m.0 == send.id).map(|m| m.1))
+                .unwrap_or(xaudio2::voice::IN_EFFECT_DEFAULT);
+            env.mem.write(a[3], &layout::filter_bytes(f)).map_err(|_| E_INVALIDARG)
         })();
         done(r)
     }
@@ -1268,9 +1325,15 @@ impl XAudio2State {
                 if !active {
                     continue;
                 }
+                // r3 `perf2-*` (D561): each started source voice resamples,
+                // whatever its rate and ratio (a NOSRC one does not: minwine's
+                // reading); a submix only into another rate.
                 let out_rate = v.sends.first().and_then(|s| voices.get(s.0)).map_or(v.rate, |t| t.rate);
-                let ratio = matches!(v.obj, Obj::Source(_)) && f32::from_bits(v.ratio) != 1.0;
-                if !v.sends.is_empty() && (out_rate != v.rate || ratio) {
+                let resamples = match v.obj {
+                    Obj::Source(_) => v.flags & XAUDIO2_VOICE_NOSRC == 0,
+                    _ => out_rate != v.rate,
+                };
+                if !v.sends.is_empty() && resamples {
                     resamplers += 1;
                 }
                 matrix_mixes += v.sends.len() as u32;
@@ -1341,7 +1404,7 @@ impl XAudio2State {
         // Voices destroyed from a callback go now, outside FAudio's pass.
         let deferred = std::mem::take(&mut *lock(&e.deferred));
         drop(deferred);
-        self.ratios_in_effect(id(a[1]));
+        self.in_effect(id(a[1]));
         for f in ctx.failures.borrow().iter() {
             (env.log)(f);
         }
@@ -1353,16 +1416,43 @@ impl XAudio2State {
     }
 
     /// After a pass: each source voice's ratio in effect, which
-    /// GetFrequencyRatio answers until the next pass (D558 item 5).
-    fn ratios_in_effect(&self, eid: u32) {
+    /// GetFrequencyRatio answers until the next pass (D558 item 5), and, for
+    /// each voice the pass processed, its filters and effect states in
+    /// effect (D561).
+    fn in_effect(&self, eid: u32) {
         let mut voices = lock(&self.voices);
         for i in voices.ids() {
-            if let Some(v) = voices.get_mut(i)
-                && v.engine == eid
-                && v.flags & XAUDIO2_VOICE_NOPITCH == 0
-                && let Obj::Source(s) = &v.obj
+            let Some(v) = voices.get(i).filter(|v| v.engine == eid) else { continue };
+            let processed = v.processed();
+            let obj = v.obj.clone();
+            let outputs: Vec<(u32, Filter, Option<Target>)> = if processed {
+                v.output_filters.iter().map(|&(d, f)| (d, f, voices.get(d).and_then(|t| t.obj.target()))).collect()
+            } else {
+                Vec::new()
+            };
+            let Some(v) = voices.get_mut(i) else { continue };
+            if v.flags & XAUDIO2_VOICE_NOPITCH == 0
+                && let Obj::Source(s) = &obj
             {
                 v.ratio = s.frequency_ratio().to_bits();
+            }
+            if !processed {
+                continue;
+            }
+            if let Some(set) = v.filter {
+                v.filter_effect = Filter::reported(from_ffi(obj.voice().filter()), Some(set));
+            }
+            for (d, set, target) in outputs {
+                let Some(t) = target else { continue };
+                let Ok(applied) = obj.voice().output_filter(&t) else { continue };
+                let f = Filter::reported(from_ffi(applied), Some(set));
+                v.output_filters_effect.retain(|m| m.0 != d);
+                v.output_filters_effect.push((d, f));
+            }
+            for (k, on) in v.effects_on.iter_mut().enumerate() {
+                if let Some(s) = obj.voice().effect_state(k as u32) {
+                    *on = s;
+                }
             }
         }
     }

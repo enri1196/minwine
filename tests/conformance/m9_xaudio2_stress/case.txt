@@ -1,0 +1,18 @@
+# M9 Task 34 slice 6 (D552 item 4, D561): XAudio2 under load
+# (tests/guest-progs/m9_xaudio2_stress.c). Self-checking: 300 source voices
+# made and destroyed while four play (half with buffers queued, send
+# targets destroyed while sent to), 40 voices destroyed from their own
+# OnBufferEnd and 10 engines released from OnProcessingPassEnd (minwine's
+# deferral, D550 item 7, D555), 20 engines released while voices play, 40
+# engines made and released; no callback after DestroyVoice or Release
+# returned, each family within its time bound. Silence only, inside the
+# profile's own PipeWire instance. No native-windows claim (the
+# from-callback families are minwine's).
+exe = m9_xaudio2_stress.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = audio-loopback
+release-profiles = audio-loopback
+stderr-lacks = minwine[guest]: xaudio2:
+stderr-lacks = minwine[guest]: mmdevapi:

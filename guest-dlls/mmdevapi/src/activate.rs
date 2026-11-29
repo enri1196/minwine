@@ -253,6 +253,8 @@ fn activate(o: u64, iface: &mut u64) -> u32 {
 /// The completion thread (D493 item 5): the MTA, the activation, the
 /// result stored, then the handler called once.
 extern "system" fn worker(o: u64) -> u32 {
+    // minwine's own thread: its MTA is not the program's (D561).
+    k::minwine_com_internal_thread();
     let init = k::CoInitializeEx(0, COINIT_MULTITHREADED);
     let mut iface = 0u64;
     let h = activate(o, &mut iface);

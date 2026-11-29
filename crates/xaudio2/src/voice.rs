@@ -125,24 +125,45 @@ pub fn operation_set(set: u32) -> Result<(), u32> {
     if set == XAUDIO2_INVALID_OPSET { Err(XAUDIO2_E_INVALID_CALL) } else { Ok(()) }
 }
 
-/// A volume, channel volume or matrix level: within ±2^24 (r1
-/// `par-volume-*`; D558 item 4), NaN refused.
+/// SetVolume's volume: within ±2^24 (r1 `par-volume-*`; D558 item 4), NaN
+/// refused (r3 `matrix-volume-nan`).
 pub fn level(v: f32) -> Result<(), u32> {
     if v.is_nan() || v.abs() > XAUDIO2_MAX_VOLUME_LEVEL { Err(XAUDIO2_E_INVALID_CALL) } else { Ok(()) }
 }
 
-/// Every level of `v`.
-pub fn levels(v: &[f32]) -> Result<(), u32> {
-    v.iter().try_for_each(|&l| level(l))
+/// What FAudio is given for a channel volume or matrix level: SetChannelVolumes
+/// and SetOutputMatrix accept any level, NaN and levels beyond ±2^24
+/// included, and report it back as set (native run r3 `matrix-chvol-*`,
+/// `matrix-level-*`, `matrix-level-get nan nan`; D561). FAudio's mixer gets
+/// 0 for NaN and the level clamped to ±2^24, so no NaN or infinity reaches
+/// the endpoint (Windows' sound for them is not observed).
+pub fn mix_level(v: f32) -> f32 {
+    if v.is_nan() { 0.0 } else { v.clamp(-XAUDIO2_MAX_VOLUME_LEVEL, XAUDIO2_MAX_VOLUME_LEVEL) }
 }
 
 /// SetFrequencyRatio's ratio, clamped to [1/1024, `max`] (r1 `par-ratio-*`,
-/// D558 item 5); NaN refused.
-pub fn frequency_ratio(ratio: f32, max: f32) -> Result<f32, u32> {
+/// D558 item 5). NaN is accepted and changes nothing (r3
+/// `matrix-ratio-nan 0x0`, D561): `None`.
+pub fn frequency_ratio(ratio: f32, max: f32) -> Option<f32> {
     if ratio.is_nan() {
-        return Err(XAUDIO2_E_INVALID_CALL);
+        return None;
     }
-    Ok(ratio.max(XAUDIO2_MIN_FREQ_RATIO).min(max.max(XAUDIO2_MIN_FREQ_RATIO)))
+    Some(ratio.max(XAUDIO2_MIN_FREQ_RATIO).min(max.max(XAUDIO2_MIN_FREQ_RATIO)))
+}
+
+/// Windows' default output matrix of `src` channels into `dst` where it is
+/// not FAudio's (`matrix_defaults.inl`, made on an older XAudio2): native
+/// run r3 `matrix-default-6-2` (D561), the centre and the surrounds at
+/// -3 dB, LFE dropped. r3's 1→2, 2→2, 1→6, 2→6 and 2→1 equal FAudio's;
+/// the other pairs are FAudio's (to check). Row-major by destination, as
+/// SetOutputMatrix takes it.
+pub fn default_matrix(src: u32, dst: u32) -> Option<&'static [f32]> {
+    const M3DB: f32 = 0.707_946;
+    const SIX_TO_TWO: [f32; 12] = [1.0, 0.0, M3DB, 0.0, M3DB, 0.0, 0.0, 1.0, M3DB, 0.0, 0.0, M3DB];
+    match (src, dst) {
+        (6, 2) => Some(&SIX_TO_TWO),
+        _ => None,
+    }
 }
 
 /// SetSourceSampleRate's rate (r1 `par-srcrate-*`).
@@ -171,6 +192,13 @@ pub struct Filter {
 
 /// `XAUDIO2_DEFAULT_FILTER_*`: a low-pass at the highest frequency, 1/Q 1.
 pub const DEFAULT_FILTER: Filter = Filter { kind: LOW_PASS, frequency: 1.0, one_over_q: 1.0 };
+
+/// What GetFilterParameters and GetOutputFilterParameters answer before a
+/// pass has processed the voice with parameters the program set: the
+/// one-pole low-pass at 1.0, 1/Q 1 (native runs r1 `par-filter-get` and r3
+/// `filter-*`: every read of a voice that was never started, fresh or
+/// after any set, D561).
+pub const IN_EFFECT_DEFAULT: Filter = Filter { kind: LOW_PASS_ONE_POLE, frequency: 1.0, one_over_q: 1.0 };
 
 impl Filter {
     /// Within the limits (D558 item 6; r1 `par-filter-*`): types 0 to 5,

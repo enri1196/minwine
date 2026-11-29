@@ -31,14 +31,17 @@
 //   encoded here, put on the right by its matrix.
 // Every other family plays silence.
 //
-// Families: nocom (D557: CreateMasteringVoice without COM, before the
-// program initializes it), create, mastering, tone (with the callback order and threads
+// Families: nocom (D557, D561: CreateMasteringVoice without COM, before
+// the program initializes it; r3's `com` answers: a second voice refused
+// first, the other methods without COM, the implicit MTA a program thread
+// holds), create, mastering, tone (with the callback order and threads
 // of r1's `cb-sequence`, `cb-counts`, `cb-threads`), sequence (r1's buffer
 // shape), buffers, control (StopEngine, Stop/Start, flush timing, GetState,
 // DestroyVoice), lifetime (calls from callbacks), exit-thread (ExitThread
 // in a callback, minwine only), the tone families route, ratio, opset and
-// adpcm, and params (r1's `params`, `submix`, `lifetime` and `perf`
-// answers); the process then ends from inside an
+// adpcm, params (r1's `params`, `submix`, `lifetime` and `perf`
+// answers), matrix (r3's `matrix`, `graph` and `perf2` answers, D561), fx
+// (D560, with r4's answers, D561) and x3d; the process then ends from inside an
 // engine callback with ExitProcess(failures). Each prints
 // "<family>: ok" or one "FAIL <family> <what> <got>" line per failed check
 // ("differs <family> <what> got <x> want <y>" natively), then "m9 xaudio2:
@@ -1075,7 +1078,53 @@ static void exit_in_callback(void) {
 /// D557: CreateMasteringVoice on a thread without COM answers
 /// CO_E_NOTINITIALIZED after the flags, channels and rate and before the
 /// category (native run r2); then this thread joins the MTA.
-static void family_nocom(coinit_fn coinit) {
+typedef void(WINAPI *couninit_fn)(void);
+static coinit_fn coinit_;
+static couninit_fn couninit_;
+static HANDLE nc_go_, nc_done_;
+static IXAudio2 *nc_x_;
+static IXAudio2MasteringVoice *nc_m_;
+static HRESULT nc_hr_;
+
+/// A program thread that holds the MTA (`model` COINIT_MULTITHREADED) or
+/// makes `nc_x_`'s mastering voice in an STA, until told.
+static DWORD WINAPI nc_helper(void *p) {
+    DWORD model = (DWORD)(ULONG_PTR)p;
+    nc_hr_ = coinit_(0, model);
+    if (model == COINIT_APARTMENTTHREADED && nc_x_) {
+        nc_m_ = 0;
+        nc_hr_ = M(nc_x_, CreateMasteringVoice, &nc_m_, 0, 0, 0, 0, 0, AudioCategory_GameEffects);
+    }
+    SetEvent(nc_go_);
+    WaitForSingleObject(nc_done_, 20000);
+    if (nc_m_)
+        M(nc_m_, DestroyVoice);
+    nc_m_ = 0;
+    couninit_();
+    return 0;
+}
+
+static HANDLE nc_start(DWORD model) {
+    ResetEvent(nc_done_);
+    HANDLE t = CreateThread(0, 0, nc_helper, (void *)(ULONG_PTR)model, 0, 0);
+    if (t)
+        WaitForSingleObject(nc_go_, 10000);
+    return t;
+}
+
+static void nc_stop(HANDLE t) {
+    SetEvent(nc_done_);
+    if (t) {
+        WaitForSingleObject(t, 10000);
+        CloseHandle(t);
+    }
+}
+
+/// CreateMasteringVoice without COM (r2, D557), then r3's `com` family
+/// (D561): a second mastering voice is refused before the COM state; the
+/// other methods need no COM; the implicit MTA a program thread holds is
+/// accepted. All on this (the main) thread before it initializes COM.
+static void family_nocom(coinit_fn coinit, couninit_fn couninit) {
     begin("nocom");
     IXAudio2 *x = engine();
     if (!x) {
@@ -1090,6 +1139,75 @@ static void family_nocom(coinit_fn coinit) {
         YES("untouched", m == PAT);
         EQ("release", M(x, Release), 0);
     }
+    coinit_ = coinit;
+    couninit_ = couninit;
+    nc_go_ = CreateEventW(0, FALSE, FALSE, 0);
+    nc_done_ = CreateEventW(0, TRUE, FALSE, 0);
+    if (!coinit || !couninit || !nc_go_ || !nc_done_) {
+        EQ("com-setup", 0, 1);
+    } else {
+        // A mastering voice an STA thread made; this thread, without COM,
+        // calls the rest (r3 `com-*-nocom`).
+        nc_x_ = engine();
+        HANDLE t = nc_x_ ? nc_start(COINIT_APARTMENTTHREADED) : 0;
+        HR("sta-master", nc_hr_, S_OK);
+        if (nc_m_) {
+            IXAudio2MasteringVoice *m = PAT;
+            HR("second-master", M(nc_x_, CreateMasteringVoice, &m, 0, 0, 0, 0, 0, AudioCategory_GameEffects),
+               INVALID_CALL);
+            YES("second-untouched", m == PAT);
+            IXAudio2SourceVoice *s = 0;
+            WAVEFORMATEX f = pcm16(RATE, 1);
+            HR("source", M(nc_x_, CreateSourceVoice, &s, &f, 0, 2.0f, 0, 0, 0), S_OK);
+            IXAudio2SubmixVoice *sub = 0;
+            HR("submix", M(nc_x_, CreateSubmixVoice, &sub, 2, RATE, 0, 0, 0, 0), S_OK);
+            if (s) {
+                HR("setvolume", M((IXAudio2Voice *)s, SetVolume, 0.5f, 0), S_OK);
+                XAUDIO2_BUFFER b;
+                mkbuf(&b, silence_, 960 * 2, 1);
+                HR("submit", M(s, SubmitSourceBuffer, &b, 0), S_OK);
+                HR("start", M(s, Start, 0, 0), S_OK);
+                M(s, DestroyVoice);
+            }
+            if (sub)
+                M(sub, DestroyVoice);
+            HR("startengine", M(nc_x_, StartEngine), S_OK);
+            // [minwine] Only minwine's own threads (this engine's) hold the
+            // MTA: no program MTA, so a fresh engine's mastering voice is
+            // still refused here (D561; Windows' own threads not observed).
+            IXAudio2 *y = engine();
+            if (y) {
+                m = PAT;
+                mw("internal-mta-only", M(y, CreateMasteringVoice, &m, 0, 0, 0, 0, 0, AudioCategory_GameEffects),
+                   NOT_INITIALIZED);
+                if (m != PAT && m)
+                    M(m, DestroyVoice);
+                M(y, Release);
+            }
+        }
+        nc_stop(t);
+        if (nc_x_)
+            M(nc_x_, Release);
+        nc_x_ = 0;
+        // The implicit MTA a program thread holds (r3
+        // `com-master-implicit-mta 0x0 set`).
+        t = nc_start(COINIT_MULTITHREADED);
+        HR("mta-holder", nc_hr_, S_OK);
+        IXAudio2 *y = engine();
+        if (y) {
+            IXAudio2MasteringVoice *m = PAT;
+            HR("implicit-mta", M(y, CreateMasteringVoice, &m, 0, 0, 0, 0, 0, AudioCategory_GameEffects), S_OK);
+            YES("implicit-mta-set", m != PAT && m != 0);
+            if (m != PAT && m)
+                M(m, DestroyVoice);
+            M(y, Release);
+        }
+        nc_stop(t);
+    }
+    if (nc_go_)
+        CloseHandle(nc_go_);
+    if (nc_done_)
+        CloseHandle(nc_done_);
     HR("coinit", coinit ? coinit(0, COINIT_MULTITHREADED) : E_FAIL, S_OK);
     end();
 }
@@ -1452,8 +1570,10 @@ static void family_params(void) {
         }
         Sleep(50);
         M(fv, GetFilterParameters, &gf);
-        // r1 printed 4 1.0 1.0 here, unexplained (D558 item 6, to check).
-        mw("filter-get-type", gf.Type, 5);
+        // A voice never started keeps the one-pole default in effect (r1
+        // and r3 `filter-*`: 4 1.0 1.0, D561).
+        EQ("filter-get-type", gf.Type, 4);
+        YES("filter-get-default", gf.Frequency == 1.0f && gf.OneOverQ == 1.0f);
         M(sf, DestroyVoice);
     }
     // SetOutputVoices (r1 `par-outputs-*`).
@@ -1640,15 +1760,20 @@ static void fx_chain(IXAudio2 *x, IUnknown *u, UINT32 size) {
     HR("param-size-1", M(v, GetEffectParameters, 0, buf, 1), S_OK);
     HR("param-size-own", M(v, GetEffectParameters, 0, buf, size), S_OK);
     HR("param-size-128", M(v, GetEffectParameters, 0, buf, 128), S_OK);
-    mw("param-size-0", M(v, GetEffectParameters, 0, buf, 0), INVALID_CALL);
+    HR("param-size-0", M(v, GetEffectParameters, 0, buf, 0), INVALID_CALL);  // r4
     HR("disable", M(v, DisableEffect, 0, 0), S_OK);
     en = 7;
     M(v, GetEffectState, 0, &en);
-    mw("disabled", en, 0);
+    // r4: still enabled right after (the state in effect, D561).
+    EQ("disabled-at-once", en, 1);
+    Sleep(50);
+    en = 7;
+    M(v, GetEffectState, 0, &en);
+    mw("disabled-after-pass", en, 0);  // to check (D561)
     HR("enable-1", M(v, EnableEffect, 1, 0), INVALID_CALL);
     en = 7;
     M(v, GetEffectState, 1, &en);
-    mw("state-1-untouched", en, 7);
+    EQ("state-1-untouched", en, 7);  // r4
     HR("chain-null", M(v, SetEffectChain, 0), S_OK);
     EQ("unchained-addref", M(u, AddRef), 2);
     EQ("unchained-release", M(u, Release), 1);
@@ -1694,12 +1819,18 @@ static void fx_meter(IXAudio2 *x, fx_fn meter, fx_fn reverb) {
     IXAudio2SourceVoice *s = 0;
     HR("meter-source", M(x, CreateSourceVoice, &s, &f, 0, 2.0f, 0, 0, &c), S_OK);
     if (s) {
-        // An effect object in one chain at a time; output channels the
-        // meter's own (both to check, D560 item 4).
-        IXAudio2SourceVoice *q = PAT;
-        mw("meter-shared", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, 0, &c), INVALID_CALL);
-        if (q != PAT && q)
-            M(q, DestroyVoice);
+        // An effect object in one chain at a time (D560 item 4): Windows
+        // takes a second chain (r4 `meter-shared 0`) and the process then
+        // faulted (r4 exit 0xC0000005), so it is asked under minwine only
+        // (D561).
+        if (!native_) {
+            IXAudio2SourceVoice *q = PAT;
+            mw("meter-shared", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, 0, &c), INVALID_CALL);
+            if (q != PAT && q)
+                M(q, DestroyVoice);
+        } else {
+            out("observe fx meter-shared skipped (r4: Windows takes it, then the process faults)\n");
+        }
         M((IXAudio2Voice *)s, SetVolume, 0.0f, 0);
         XAUDIO2_BUFFER b;
         mkbuf(&b, ratio_, sizeof ratio_, 1);
@@ -1713,9 +1844,17 @@ static void fx_meter(IXAudio2 *x, fx_fn meter, fx_fn reverb) {
         obs_level("meter-peak", peak);
         obs_level("meter-rms", rms);
         close_to("meter-rms", rms, 0.35355, 0.02);
-        lv.channels = 2;
-        mw("meter-levels-2ch", M((IXAudio2Voice *)s, GetEffectParameters, 0, &lv, sizeof lv), INVALID_CALL);
-        mw("meter-set", M((IXAudio2Voice *)s, SetEffectParameters, 0, &lv, sizeof lv, 0), INVALID_CALL);
+        // Two channels asked of a mono meter: S_OK (r4 probe
+        // `fx-meter-levels-wrong-ch`); arrays of two, so Windows may write
+        // both (minwine writes one, D561).
+        float pk2[2] = {-1, -1}, rm2[2] = {-1, -1};
+        Levels lv2 = {pk2, rm2, 2};
+        HR("meter-levels-2ch", M((IXAudio2Voice *)s, GetEffectParameters, 0, &lv2, sizeof lv2), S_OK);
+        close_to("meter-levels-2ch-peak", pk2[0], 0.5, 0.02);
+        // SetEffectParameters on the meter: Windows' answer is not observed
+        // (r1, r3 and r4's probe faulted around it), so minwine only.
+        if (!native_)
+            mw("meter-set", M((IXAudio2Voice *)s, SetEffectParameters, 0, &lv, sizeof lv, 0), INVALID_CALL);
         M(s, DestroyVoice);
     }
     // A full reverb then the meter: the reverb does not silence the tone.
@@ -1818,17 +1957,21 @@ static void family_fx(void) {
             Echo e = {0, 0, 0};
             Sleep(50);
             HR("echo-get", M(v, GetEffectParameters, 0, &e, sizeof e), S_OK);
-            close_to("echo-init-delay", e.Delay, 100.0, 1e-3);
+            // CreateFX's data for FXEcho is FXECHO_INITDATA, MaxDelay: r4
+            // read Delay 0.25 back (D561); WetDryMix and Feedback to check.
+            close_to("echo-init-delay", e.Delay, 0.25, 1e-3);
+            mw("echo-init-wetdry-x1000", (long long)(e.WetDryMix * 1000), 500);
+            mw("echo-init-feedback-x1000", (long long)(e.Feedback * 1000), 500);
             Echo e2 = {0.75f, 0.25f, 300.0f};
             HR("echo-set-7", M(v, SetEffectParameters, 0, &e2, sizeof e2, 7), S_OK);
             Sleep(50);
             M(v, GetEffectParameters, 0, &e, sizeof e);
-            mw("echo-before-commit", (long long)e.Delay, 100);
+            EQ("echo-before-commit-x1000", (long long)(e.Delay * 1000), 250);  // r4
             HR("commit-7", M(x, CommitChanges, 7), S_OK);
             Sleep(80);
             M(v, GetEffectParameters, 0, &e, sizeof e);
             close_to("echo-after-commit", e.Delay, 300.0, 1e-3);
-            mw("echo-set-size-11", M(v, SetEffectParameters, 0, &e2, 11, 0), INVALID_CALL);
+            HR("echo-set-size-11", M(v, SetEffectParameters, 0, &e2, 11, 0), S_OK);  // r4
             HR("echo-set-index-1", M(v, SetEffectParameters, 1, &e2, sizeof e2, 0), INVALID_CALL);
             HR("chain-null", M(v, SetEffectChain, 0), S_OK);
             M(v, DestroyVoice);
@@ -1844,7 +1987,12 @@ static void family_fx(void) {
             HR("reverb-get", M(v, GetEffectParameters, 0, &rp, sizeof rp), S_OK);
             close_to("reverb-default-wet", rp.WetDryMix, 100.0, 1e-3);
             rp.ReflectionsDelay = 301;
-            mw("reverb-set-range", M(v, SetEffectParameters, 0, &rp, sizeof rp, 0), INVALID_CALL);
+            HR("reverb-set-range", M(v, SetEffectParameters, 0, &rp, sizeof rp, 0), S_OK);  // r4
+            Sleep(50);
+            Reverb29 rb;
+            memset(&rb, 0xcc, sizeof rb);
+            M(v, GetEffectParameters, 0, &rb, sizeof rb);
+            mw("reverb-range-readback", rb.ReflectionsDelay, 300);  // clamped (D561), to check
             rp.ReflectionsDelay = 5;
             rp.DisableLateField = 0;
             HR("reverb-set", M(v, SetEffectParameters, 0, &rp, sizeof rp, 0), S_OK);
@@ -1862,7 +2010,7 @@ static void family_fx(void) {
         IXAudio2SourceVoice *sv = PAT;
         XAUDIO2_EFFECT_DESCRIPTOR dn = {0, TRUE, 1};
         XAUDIO2_EFFECT_CHAIN cn = {1, &dn};
-        mw("chain-null-effect", M(x, CreateSourceVoice, &sv, &f, 0, 2.0f, 0, 0, &cn), INVALID_CALL);
+        HR("chain-null-effect", M(x, CreateSourceVoice, &sv, &f, 0, 2.0f, 0, 0, &cn), INVALID_CALL);  // r4
         if (!native_) {
             for (int i = 0; i < 13; i++)
                 custom_vt_[i] = (void *)cx_reg;
@@ -1928,6 +2076,112 @@ static void family_fx(void) {
         EQ("release", M(x, Release), 0);
     for (int i = 0; i < 7; i++)
         EQ(what[i], M(u[i], Release), 0);
+    end();
+}
+
+/// r3's `matrix`, `graph` and `perf2` answers (D561): Windows' default
+/// 5.1-to-stereo matrix, levels beyond ±2^24 and NaN taken and read back,
+/// SetFrequencyRatio(NaN) taken, the mastering voice's GetChannelVolumes
+/// writing nothing, and the resampler counts.
+static void family_matrix(void) {
+    begin("matrix");
+    IXAudio2 *x = engine();
+    IXAudio2MasteringVoice *m = x ? master(x) : 0;
+    IXAudio2SubmixVoice *s2 = 0;
+    if (m)
+        M(x, CreateSubmixVoice, &s2, 2, RATE, 0, 0, 0, 0);
+    if (!s2) {
+        EQ("setup", 0, 1);
+    } else {
+        XAUDIO2_SEND_DESCRIPTOR d = {0, (IXAudio2Voice *)s2};
+        XAUDIO2_VOICE_SENDS ss = {1, &d};
+        WAVEFORMATEX f = pcm16(RATE, 6);
+        IXAudio2SourceVoice *q = 0;
+        HR("six", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, &ss, 0), S_OK);
+        if (q) {
+            static const float want[12] = {1, 0, 0.707946f, 0, 0.707946f, 0, 0, 1, 0.707946f, 0, 0, 0.707946f};
+            float g[12];
+            memset(g, 0xcc, sizeof g);
+            M((IXAudio2Voice *)q, GetOutputMatrix, (IXAudio2Voice *)s2, 6, 2, g);
+            int same = 1;
+            for (int i = 0; i < 12; i++)
+                same &= g[i] > want[i] - 1e-5f && g[i] < want[i] + 1e-5f;
+            YES("default-6-2", same);
+            M(q, DestroyVoice);
+        }
+        f = pcm16(RATE, 1);
+        q = 0;
+        M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, &ss, 0);
+        if (q) {
+            IXAudio2Voice *v = (IXAudio2Voice *)q;
+            union {
+                unsigned u;
+                float f;
+            } nan = {0x7fc00000u};
+            float big[2] = {33554432.0f, 33554432.0f}, nn[2] = {nan.f, nan.f}, g[2];
+            HR("chvol-above-max", M(v, SetChannelVolumes, 1, big, 0), S_OK);
+            HR("chvol-nan", M(v, SetChannelVolumes, 1, nn, 0), S_OK);
+            HR("level-above-max", M(v, SetOutputMatrix, 0, 1, 2, big, 0), S_OK);
+            HR("level-nan", M(v, SetOutputMatrix, 0, 1, 2, nn, 0), S_OK);
+            memset(g, 0, sizeof g);
+            M(v, GetOutputMatrix, (IXAudio2Voice *)s2, 1, 2, g);
+            YES("level-get-nan", g[0] != g[0] && g[1] != g[1]);
+            HR("volume-nan", M(v, SetVolume, nan.f, 0), INVALID_CALL);
+            HR("ratio-nan", M(q, SetFrequencyRatio, nan.f, 0), S_OK);
+            M(q, DestroyVoice);
+        }
+        XAUDIO2_VOICE_DETAILS md;
+        M((IXAudio2Voice *)m, GetVoiceDetails, &md);
+        float cv[8];
+        memset(cv, 0xcc, sizeof cv);
+        M((IXAudio2Voice *)m, GetChannelVolumes, md.InputChannels, cv);
+        unsigned w;
+        memcpy(&w, &cv[0], 4);
+        EQ("master-chvol-untouched", w, 0xccccccccu);
+        // r3 `perf2-48000-ratio-1 resamplers=1`: a started 48000 Hz source
+        // at ratio 1 counts one resampler; a stopped one none.
+        IXAudio2SourceVoice *r = 0;
+        M(x, CreateSourceVoice, &r, &f, 0, 2.0f, 0, 0, 0);
+        if (r) {
+            XAUDIO2_BUFFER b;
+            mkbuf(&b, silence_, sizeof silence_, 1);
+            b.LoopCount = XAUDIO2_LOOP_INFINITE;
+            M(r, SubmitSourceBuffer, &b, 0);
+            XAUDIO2_PERFORMANCE_DATA p;
+            perf(x, &p);
+            EQ("resamplers-stopped", p.ActiveResamplerCount, 0);
+            M(r, Start, 0, 0);
+            Sleep(60);
+            perf(x, &p);
+            EQ("resamplers-48000", p.ActiveResamplerCount, 1);
+            EQ("matrix-mix-48000", p.ActiveMatrixMixCount, 2);
+            M(r, DestroyVoice);
+        }
+        // A started voice's filter in effect after a pass: minwine's
+        // reading of r3 (to check, D561).
+        IXAudio2SourceVoice *fv = 0;
+        M(x, CreateSourceVoice, &fv, &f, XAUDIO2_VOICE_USEFILTER, 2.0f, 0, 0, 0);
+        if (fv) {
+            XAUDIO2_BUFFER b;
+            mkbuf(&b, silence_, sizeof silence_, 1);
+            b.LoopCount = XAUDIO2_LOOP_INFINITE;
+            M(fv, SubmitSourceBuffer, &b, 0);
+            M(fv, Start, 0, 0);
+            XAUDIO2_FILTER_PARAMETERS fp = {LowPassFilter, 0.5f, 1.0f}, g;
+            M((IXAudio2Voice *)fv, SetFilterParameters, &fp, 0);
+            Sleep(60);
+            memset(&g, 0, sizeof g);
+            M((IXAudio2Voice *)fv, GetFilterParameters, &g);
+            mw("filter-started-type", g.Type, 0);
+            mw("filter-started-freq-x1000", (long long)(g.Frequency * 1000), 500);
+            M(fv, DestroyVoice);
+        }
+        M(s2, DestroyVoice);
+    }
+    if (m)
+        M(m, DestroyVoice);
+    if (x)
+        EQ("release", M(x, Release), 0);
     end();
 }
 
@@ -2072,6 +2326,7 @@ void entry(void) {
     make_signals();
     HMODULE ole32 = LoadLibraryW(L"ole32.dll");
     coinit_fn coinit = ole32 ? (coinit_fn)(void *)GetProcAddress(ole32, "CoInitializeEx") : 0;
+    couninit_fn couninit = ole32 ? (couninit_fn)(void *)GetProcAddress(ole32, "CoUninitialize") : 0;
     HMODULE xa = LoadLibraryW(L"xaudio2_9.dll");
     xa_ = xa;
     taskfree_ = ole32 ? (taskfree_fn)(void *)GetProcAddress(ole32, "CoTaskMemFree") : 0;
@@ -2085,7 +2340,7 @@ void entry(void) {
     mw("createv2_9-absent", GetProcAddress(xa, "XAudio2CreateV2_9") == 0, 1);
     YES("versioninfo", GetProcAddress(xa, "XAudio2CreateWithVersionInfo") != 0);
     end();
-    family_nocom(coinit);
+    family_nocom(coinit, couninit);
     family_create();
     family_mastering();
     family_buffers();
@@ -2096,6 +2351,7 @@ void entry(void) {
     family_adpcm();
     family_fx();
     family_params();
+    family_matrix();
     family_x3d();
     family_sequence();
     family_control();

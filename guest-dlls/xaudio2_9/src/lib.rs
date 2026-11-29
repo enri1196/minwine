@@ -131,7 +131,9 @@ pub extern "system" fn X3DAudioCalculate(instance: u64, listener: u64, emitter: 
     let mut h = [0u8; xaudio2::x3d::HANDLE_SIZE];
     h.copy_from_slice(ptr::bytes(instance, xaudio2::x3d::HANDLE_SIZE));
     if flags & xaudio2::x3d::X3DAUDIO_CALCULATE_MATRIX != 0 {
-        ptr::read_u32(ptr::read_u64(dsp + xaudio2::x3d::dsp::MATRIX as u64));
+        // Kept (a release build would drop an unused read): a NULL matrix
+        // faults here, as on Windows (r1, r4 `x3d-calc-null-matrix`).
+        core::hint::black_box(ptr::read_u32(ptr::read_u64(dsp + xaudio2::x3d::dsp::MATRIX as u64)));
     }
     base::xh(sel::X3D_CALC, &[h.as_ptr() as u64, listener, emitter, u64::from(flags), dsp]);
 }

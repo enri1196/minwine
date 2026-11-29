@@ -1,7 +1,9 @@
 ; Exports of our combase.dll (M9 Task 21, D318 to D321): the COM runtime.
 ; ole32 forwards the api-ms-win-core-com functions here, as Windows 10's
 ; does (native run r2). minwine_com_set_pump is minwine's private pump
-; hook for Task 23 (D320).
+; hook for Task 23 (D320); minwine_com_internal_thread and
+; minwine_com_program_mta are minwine's private marking of its own DLL
+; worker threads and the query XAudio2 makes of it (D561).
 LIBRARY combase.dll
 EXPORTS
 CLSIDFromProgID
@@ -52,4 +54,6 @@ SetErrorInfo
 StringFromCLSID
 StringFromGUID2
 StringFromIID
+minwine_com_internal_thread
+minwine_com_program_mta
 minwine_com_set_pump

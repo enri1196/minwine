@@ -6287,6 +6287,8 @@ combase.dll	SetErrorInfo	later	later	partial	T21	M9-bounded	com-apartments-facto
 combase.dll	StringFromCLSID	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 combase.dll	StringFromGUID2	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 combase.dll	StringFromIID	later	later	partial	T21	M9-bounded	com-apartments-factories	com
+combase.dll	minwine_com_internal_thread	later	later	partial	T34	M9-bounded	com-apartments-factories	com-xaudio2-private
+combase.dll	minwine_com_program_mta	later	later	partial	T34	M9-bounded	com-apartments-factories	com-xaudio2-private
 combase.dll	minwine_com_set_pump	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 comctl32.dll	AddMRUStringW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 comctl32.dll	AttachScrollBars	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

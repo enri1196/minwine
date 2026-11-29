@@ -104,6 +104,8 @@ pub fn start_worker() {
 /// queued before dropped, the device formats known, then every record and
 /// every session event delivered.
 extern "system" fn worker(_param: u64) -> u32 {
+    // minwine's own thread: its MTA is not the program's (D561).
+    k::minwine_com_internal_thread();
     k::CoInitializeEx(0, COINIT_MULTITHREADED);
     let ev = k::CreateEventW(0, 0, 0, 0);
     let buf = base::alloc((table::MAX_RECORDS * table::NOTIFICATION) as u64);

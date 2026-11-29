@@ -1,10 +1,12 @@
-# M9 Task 34 slices 3 to 5 (D550, D551, D552, D554, D556 to D558, D560):
+# M9 Task 34 slices 3 to 6 (D550, D551, D552, D554, D556 to D558, D560,
+# D561):
 # XAudio2 2.9 through our xaudio2_9.dll over FAudio's core
 # (tests/guest-progs/m9_xaudio2.c). Self-checking: Wine's XAudio2 is not
 # Windows'. Every expected value is Windows' answer from native run r1 of
 # m9_xaudio2_probe (run 46284068247, D554), native run r2 of this program
-# (run 46290147775, D557) or Microsoft's documentation as D556 and D558
-# and D560 cite it, except the [minwine] lines, which the program observes
+# (run 46290147775, D557), native runs r3 and r4 (runs 46294034575 and
+# 46297620628, D561) or Microsoft's documentation as D556, D558 and D560
+# cite it, except the [minwine] lines, which the program observes
 # natively. Inside the profile's own PipeWire instance: CreateMasteringVoice
 # without COM, creation, QI and counts, mastering voices, buffers and
 # GetState, the callback order and threads, submix routes, matrices,

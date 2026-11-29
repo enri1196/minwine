@@ -1,0 +1,18 @@
+# M9 Task 34 slice 6 (D551 item 3, D561): a program frees (VirtualFree,
+# MEM_RELEASE) a buffer still queued on a playing source voice
+# (tests/guest-progs/m9_xaudio2_freed.c). XAudio2 reads buffers in place
+# (D551), so the engine pass reads freed memory: FAudio faults in host
+# code inside the engine thread's gate call and minwine ends the process
+# with STATUS_ACCESS_VIOLATION, as an unhandled access violation on
+# Windows' processing thread does; never a hang or another status. The
+# program's own unhandled-exception filter is not run (a recorded
+# difference, D561). Silence only, inside the profile's own PipeWire
+# instance.
+exe = m9_xaudio2_freed.exe
+since = M9
+oracle = no
+timeout-seconds = 30
+profiles = audio-loopback
+release-profiles = audio-loopback
+expect-exit = 0xC0000005
+stderr-has = minwine: unhandled SIGSEGV

@@ -1,0 +1,31 @@
+# M9 Task 34 slice 6 (D550 item 2, D561): XAudio2 when its device goes and
+# when the default moves (tests/guest-progs/m9_xaudio2_hotplug.c).
+# Self-checking; the device-loss answers after OnCriticalError and the
+# following engine's silence on a default change are minwine's decisions
+# (D561), not Windows' observed behaviour (no hotplug on the native
+# runner, D477 item 2). Inside the profile's own PipeWire instance:
+# `minwine hotplug sink` is added at 1000 ms, removed at 2500 ms (two
+# engines with fixed clients on it get OnCriticalError(
+# XAUDIO2_E_DEVICE_INVALIDATED) once per callback, one released from
+# inside it), added again at 4500 ms, made the default at 5200 ms and the
+# test sink again at 7200 ms, then removed. A default-following engine
+# plays left 440 Hz (3.2 s, test sink), left 550 Hz (5.8 s, hotplug sink:
+# the test sink stays silent around the two tones it should have) and
+# left 660 Hz (8.0 s, test sink again).
+exe = m9_xaudio2_hotplug.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 10500
+audio-tone = left 440 0.5 1000 3000..4400
+audio-tone = left 660 0.5 1000 7800..9200
+audio-hotplug = add 1000
+audio-hotplug = remove 2500
+audio-hotplug = add 4500
+audio-default = hotplug 5200
+audio-default = test 7200
+audio-hotplug = remove 9800
+stderr-lacks = minwine[guest]: xaudio2:
+stderr-lacks = minwine[guest]: mmdevapi:

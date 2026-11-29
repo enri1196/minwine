@@ -38,6 +38,9 @@ pub static QTAIL: [AtomicU64; MAX] = [const { AtomicU64::new(0) }; MAX];
 pub static CONTEXT: [AtomicU64; MAX] = [const { AtomicU64::new(0) }; MAX];
 /// The main STA's index + 1.
 pub static MAIN: AtomicU32 = AtomicU32::new(0);
+/// The MTA's members that are minwine's own DLL worker threads (D561),
+/// counted under the lock with `USERS[MTA]`.
+static INTERNAL_MTA: AtomicU32 = AtomicU32::new(0);
 
 static CONTEXT_VT: AtomicU64 = AtomicU64::new(0);
 static PROCESS_ID: AtomicU32 = AtomicU32::new(0);
@@ -197,6 +200,9 @@ pub extern "system" fn CoInitializeEx(reserved: u64, flags: u32) -> u32 {
     } else {
         let _g = lock();
         join_mta_locked();
+        if base::ts_u32(ts::INTERNAL) != 0 {
+            INTERNAL_MTA.fetch_add(1, Ordering::AcqRel);
+        }
         MTA
     };
     write_u64(st + ts::APT, a as u64 + 1);
@@ -212,6 +218,9 @@ fn leave() {
     if a == MTA {
         let last = {
             let _g = lock();
+            if base::ts_u32(ts::INTERNAL) != 0 {
+                INTERNAL_MTA.fetch_sub(1, Ordering::AcqRel);
+            }
             leave_mta_locked()
         };
         if last {
@@ -294,6 +303,36 @@ pub extern "system" fn CoDecrementMTAUsage(cookie: u64) -> u32 {
         ended(MTA);
     }
     hr::S_OK
+}
+
+// ------------------------------------------------------------ minwine's own threads (D561)
+
+/// `void minwine_com_internal_thread(void)`: minwine's private call (D561)
+/// by which its own DLLs' worker threads (XAudio2's engine threads,
+/// mmdevapi's and winmm's workers, combase's MTA workers) say that their
+/// MTA membership is not the program's. Windows has no such call; nothing
+/// a program sees through Windows' functions changes.
+#[unsafe(no_mangle)]
+pub extern "system" fn minwine_com_internal_thread() {
+    if base::ts_u32(ts::INTERNAL) != 0 {
+        return;
+    }
+    let _g = lock();
+    base::set_ts_u32(ts::INTERNAL, 1);
+    if own() == Some(MTA) {
+        INTERNAL_MTA.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+/// `BOOL minwine_com_program_mta(void)`: minwine's private query (D561):
+/// does a thread that is not one of minwine's own hold the MTA (with
+/// CoInitializeEx or CoIncrementMTAUsage)? XAudio2's CreateMasteringVoice
+/// accepts a caller in the implicit MTA only then (native run r3
+/// `com-master-implicit-mta`).
+#[unsafe(no_mangle)]
+pub extern "system" fn minwine_com_program_mta() -> u32 {
+    let _g = lock();
+    u32::from(USERS[MTA].load(Ordering::Acquire) > INTERNAL_MTA.load(Ordering::Acquire))
 }
 
 // ------------------------------------------------------------ queries

@@ -127,6 +127,9 @@ pub mod ts {
     pub const CALLER: u64 = 32;
     /// 1 on combase's MTA worker threads.
     pub const WORKER: u64 = 36;
+    /// 1 on minwine's own DLL worker threads (`minwine_com_internal_thread`,
+    /// D561): their MTA membership is not the program's.
+    pub const INTERNAL: u64 = 40;
     pub const SIZE: u64 = 48;
 }
 

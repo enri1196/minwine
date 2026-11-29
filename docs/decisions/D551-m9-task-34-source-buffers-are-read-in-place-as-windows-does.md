@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** D554
+- **Amended by:** D554, D562
 - **Superseded by:** —
 
 **Decision.** FAudio reads a source buffer's audio data where the program

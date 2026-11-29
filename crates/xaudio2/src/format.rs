@@ -24,7 +24,9 @@ pub const EXTENSIBLE_CB: u16 = 22;
 /// `ADPCMWAVEFORMAT` with its seven coefficient pairs, and its `cbSize`.
 pub const ADPCM_SIZE: usize = 50;
 pub const ADPCM_CB: u16 = 32;
-/// MS-ADPCM's block sizes in samples (D556: "between 32 and 512").
+/// MS-ADPCM's block sizes in samples: the powers of two from 32 to 512
+/// (D556's documented range as native run r3 narrows it, D561: 100 and
+/// 500 refused).
 pub const ADPCM_MIN_SAMPLES_PER_BLOCK: u32 = 32;
 pub const ADPCM_MAX_SAMPLES_PER_BLOCK: u32 = 512;
 /// MS-ADPCM's seven coefficient pairs, in order (D556).
@@ -97,7 +99,7 @@ pub fn size_to_read(head: &[u8; WAVEFORMATEX_SIZE]) -> usize {
 }
 
 /// MS-ADPCM by Microsoft's rule (D556): mono or stereo, 4 bits, `cbSize`
-/// 32, 32 to 512 samples per block, `nBlockAlign * 2 == (samples + 12) *
+/// 32, 32 to 512 samples per block and a power of two (D561), `nBlockAlign * 2 == (samples + 12) *
 /// channels`, the seven standard coefficients. `nAvgBytesPerSec` is not
 /// checked.
 fn adpcm(b: &[u8]) -> Result<Source, Refused> {
@@ -113,6 +115,7 @@ fn adpcm(b: &[u8]) -> Result<Source, Refused> {
         || !(XAUDIO2_MIN_SAMPLE_RATE..=XAUDIO2_MAX_SAMPLE_RATE).contains(&rate)
         || bits != 4
         || !(ADPCM_MIN_SAMPLES_PER_BLOCK..=ADPCM_MAX_SAMPLES_PER_BLOCK).contains(&spb)
+        || !spb.is_power_of_two()
         || align * 2 != (spb + 12) * channels
         || u16_at(b, 20) != 7
     {
