@@ -40,6 +40,16 @@
 # client has only Initialize 200 ms. r7 ran the version before D524 and
 # failed, so the case claims no native-windows profile until a passing run
 # of this version is filed.
+# Since D526 (Task 32 slice 13, native run r8 46205436371:
+# docs/m9-evidence/task32-wasapi-probe-r8-windows/ and
+# task32-wasapi-r8-windows/m9_wasapi/, exit 0, built from 51778aa): the
+# probe's replays show the second Initialize alone leaves the state
+# (GetStreamLatency AUDCLNT_E_DEVICE_INVALIDATED, ISimpleAudioVolume and
+# IAudioClockAdjustment AUDCLNT_E_NOT_INITIALIZED), and minwine now
+# reproduces it; the `again-then`, `refused-then` and `refused-next` answers
+# are checks in both modes. r8 passed natively but ran the version before
+# D526, whose source changed, so the case still claims no native-windows
+# profile (D521) until a passing run of this version is filed.
 exe = m9_wasapi.exe
 since = M9
 oracle = no

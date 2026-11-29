@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D526
 - **Superseded by:** —
 
 **Decision.** Native run r7 refutes D522 item 3's reading: the refused

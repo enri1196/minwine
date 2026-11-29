@@ -464,6 +464,58 @@ fn services_by_iid_and_flow() {
 }
 
 #[test]
+fn a_second_initialize_leaves_the_state_native_run_r8_showed() {
+    // D526: r8 `replay-again-only`, `replay-again-null`, `replay-exact`.
+    let mut c = Client::default();
+    // Calls refused before Initialize leave nothing (`replay-no-again`,
+    // `replay-buffersize-only`); neither does a refused first Initialize.
+    assert_eq!(c.query(), Err(hr::AUDCLNT_E_NOT_INITIALIZED));
+    assert_eq!(c.latency(), Err(hr::AUDCLNT_E_NOT_INITIALIZED));
+    assert_eq!(c.check_initialize(false, 0, 0, 0).map_err(|r| r.hr), Err(hr::E_POINTER));
+    assert!(!c.again);
+    assert_eq!(c.check_initialize(true, 0, 0, 2_000_000), Ok(()));
+    assert!(!c.again);
+    c.initialized_with(0, 2);
+    // Between the two Initialize calls the client is clean
+    // (`replay-steps-early-*`).
+    assert_eq!(c.latency(), Ok(()));
+    assert_eq!(c.service(&guid::IID_ISIMPLEAUDIOVOLUME, Flow::Render), Ok(Service::SimpleVolume));
+    assert_eq!(c.service(&guid::IID_IAUDIOCLOCKADJUSTMENT, Flow::Render), Err(hr::E_INVALIDARG));
+    // The second, with the same arguments or a NULL format.
+    for format_given in [true, false] {
+        let mut d = c;
+        assert_eq!(
+            d.check_initialize(format_given, 0, 0, 2_000_000).map_err(|r| r.hr),
+            Err(hr::AUDCLNT_E_ALREADY_INITIALIZED)
+        );
+        assert!(d.again, "{format_given}");
+        assert_eq!(Client::decode(&d.encode()), d, "the bit is kept");
+        // Changed: the latency and two services.
+        assert_eq!(d.latency(), Err(hr::AUDCLNT_E_DEVICE_INVALIDATED));
+        assert_eq!(d.service(&guid::IID_ISIMPLEAUDIOVOLUME, Flow::Render), Err(hr::AUDCLNT_E_NOT_INITIALIZED));
+        assert_eq!(d.service(&guid::IID_IAUDIOCLOCKADJUSTMENT, Flow::Render), Err(hr::AUDCLNT_E_NOT_INITIALIZED));
+        // Unchanged: the stream lives (GetBufferSize, GetCurrentPadding),
+        // SetEventHandle, Reset, the other services.
+        assert!(!d.invalidated);
+        assert_eq!(d.query(), Ok(()));
+        assert_eq!(d.set_event(0x44), Err(hr::AUDCLNT_E_EVENTHANDLE_NOT_EXPECTED));
+        assert_eq!(d.reset(), Ok(ResetAction::AlreadyReset));
+        assert_eq!(d.service(&guid::IID_IAUDIOCAPTURECLIENT, Flow::Render), Err(hr::AUDCLNT_E_WRONG_ENDPOINT_TYPE));
+        assert_eq!(d.service(&guid::IID_IUNKNOWN, Flow::Render), Err(hr::E_NOINTERFACE));
+        assert_eq!(d.service(&guid::IID_IAUDIORENDERCLIENT, Flow::Render), Ok(Service::Render));
+        // Kept by a Reset (`replay-exact`: Reset, then the services) and
+        // by a third Initialize.
+        d.reset_done();
+        assert_eq!(d.service(&guid::IID_ISIMPLEAUDIOVOLUME, Flow::Render), Err(hr::AUDCLNT_E_NOT_INITIALIZED));
+        assert_eq!(d.check_initialize(true, 0, 0, 0).map_err(|r| r.hr), Err(hr::AUDCLNT_E_ALREADY_INITIALIZED));
+        assert_eq!(d.latency(), Err(hr::AUDCLNT_E_DEVICE_INVALIDATED));
+        // An invalidated stream answers as before.
+        d.invalidated = true;
+        assert_eq!(d.service(&guid::IID_ISIMPLEAUDIOVOLUME, Flow::Render), Err(hr::AUDCLNT_E_DEVICE_INVALIDATED));
+    }
+}
+
+#[test]
 fn the_clock_is_monotonic_within_an_epoch_and_counts_bytes() {
     let mut c = ready(0);
     assert_eq!(c.position(0, 100), 100);
@@ -511,6 +563,7 @@ fn the_state_round_trips_through_its_bytes() {
     c.last_position = 0x0102_0304_0506_0708;
     c.last_epoch = 9;
     c.volumes[1] = 0.25;
+    c.again = true;
     assert_eq!(Client::decode(&c.encode()), c);
     let mut s = ready(0);
     s.stopped();

@@ -73,6 +73,17 @@
 // them are checked under minwine and observed natively ("observe
 // again-then-*"), and checks a client that only had Initialize 200 ms.
 //
+// D526 (native run r8 46205436371, this program's run passed): the probe's
+// `fixture-replay` lines settle it. The second Initialize, answered
+// AUDCLNT_E_ALREADY_INITIALIZED (with a NULL format too), alone leaves the
+// client answering GetStreamLatency AUDCLNT_E_DEVICE_INVALIDATED and
+// GetService(ISimpleAudioVolume, IAudioClockAdjustment)
+// AUDCLNT_E_NOT_INITIALIZED; the calls refused before Initialize have no
+// part in it. minwine reproduces those three answers, so the
+// `again-then-*` and `refused-then-*` lines are checks in both modes with
+// Windows' answers, and `refused-next-*` checks the next, clean client;
+// natively the "observe" lines are still printed.
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=vbcable since D511, audio=scream before): without minwine's combase
 // export `minwine_com_set_pump` the program prints "observe native yes", uses
@@ -131,6 +142,7 @@ static const PROPERTYKEY k_friendly = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20,
 #define BF_SILENT 2u
 #define E_ALREADY_INIT_ ((HRESULT)0x88890002)
 #define E_NOT_INIT_ ((HRESULT)0x88890001)
+#define E_INVALIDATED_ ((HRESULT)0x88890004)
 #define E_WRONG_TYPE_ ((HRESULT)0x88890003)
 #define E_NOT_STOPPED_ ((HRESULT)0x88890005)
 #define E_TOO_LARGE_ ((HRESULT)0x88890006)
@@ -486,7 +498,7 @@ static void family_format(void) {
 
 // ------------------------------------------------------------ initialize and buffer
 
-static void after_refusals(Family *f, const char *b, IAudioClient *c);
+static void after_refusals(Family *f, const char *b, IAudioClient *c, int again);
 
 static void family_initialize(IAudioClient **keep) {
     Family *f = &initialize_;
@@ -522,8 +534,9 @@ static void family_initialize(IAudioClient **keep) {
        (unsigned)M(p, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
     is(f, "Initialize again", (unsigned)M(p, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0),
        E_ALREADY_INIT_);
-    // Checked under minwine, observed natively ("observe again-then-*").
-    after_refusals(f, "again-then", p);
+    // Windows' answers after a second Initialize (D526), checked in both
+    // modes and observed natively ("observe again-then-*").
+    after_refusals(f, "again-then", p, 1);
     M(p, Release);
 
     // The checked client: activated, then Initialize 200 ms and nothing
@@ -844,12 +857,15 @@ static void family_convert(IAudioClient **keep, IAudioRenderClient **keep_rc, IA
 // ------------------------------------------------------------ refused Initialize calls
 
 /// GetStreamLatency, GetService(ISimpleAudioVolume) and
-/// GetService(IAudioClockAdjustment) of an initialised client: checked under
-/// minwine (a refused Initialize leaves nothing behind, D483, D522), printed
-/// natively as "observe <b>-latency|-simplevol|-clockadj <hr>" (D522: the
-/// state Windows leaves is to check; D524: also after calls refused before
-/// Initialize and a second Initialize, "observe again-then-*").
-static void after_refusals(Family *f, const char *b, IAudioClient *c) {
+/// GetService(IAudioClockAdjustment) of an initialised client, printed
+/// natively as "observe <b>-latency|-simplevol|-clockadj <hr>" (D522,
+/// D524) and checked in both modes (D526, native run r8): after a second
+/// Initialize (`again`) AUDCLNT_E_DEVICE_INVALIDATED,
+/// AUDCLNT_E_NOT_INITIALIZED, AUDCLNT_E_NOT_INITIALIZED; otherwise S_OK,
+/// S_OK, E_INVALIDARG, with a positive latency under minwine (VB-CABLE
+/// reports 0 natively). A refused Initialize leaves nothing behind (D483,
+/// D524).
+static void after_refusals(Family *f, const char *b, IAudioClient *c, int again) {
     REFERENCE_TIME t = 0;
     IUnknown *u = PAT;
     HRESULT lat = M(c, GetStreamLatency, &t);
@@ -866,9 +882,15 @@ static void after_refusals(Family *f, const char *b, IAudioClient *c) {
         observe_hex(n[0], (unsigned)lat);
         observe_hex(n[1], (unsigned)sv);
         observe_hex(n[2], (unsigned)ca);
+    }
+    if (again) {
+        is(f, n[0], (unsigned)lat, E_INVALIDATED_);
+        is(f, n[1], (unsigned)sv, E_NOT_INIT_);
+        is(f, n[2], (unsigned)ca, E_NOT_INIT_);
     } else {
         is(f, n[0], (unsigned)lat, S_OK);
-        yes(f, "a positive latency after refusals", t > 0);
+        if (!native_)
+            yes(f, "a positive latency after refusals", t > 0);
         is(f, n[1], (unsigned)sv, S_OK);
         is(f, n[2], (unsigned)ca, E_INVALIDARG);
     }
@@ -915,13 +937,13 @@ static void family_refused(void) {
        (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
     is(f, "Initialize again after refusals",
        (unsigned)M(c, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), E_ALREADY_INIT_);
-    after_refusals(f, "refused-then", c);
+    after_refusals(f, "refused-then", c, 1);
     M(c, Release);
     IAudioClient *d = mkclient();
     if (d) {
         is(f, "Initialize 200 ms after the refused client",
            (unsigned)M(d, Initialize, AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, mix, 0), S_OK);
-        after_refusals(f, "refused-next", d);
+        after_refusals(f, "refused-next", d, 0);
         M(d, Release);
     } else {
         fail(f, "a client after the refused one", 0, 1);

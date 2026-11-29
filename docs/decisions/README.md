@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-514 entries: 503 active, 11 superseded.
+515 entries: 504 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -496,7 +496,7 @@ is in `claude.md`, section "Decisions".
 | D480 | M9 Task 32: endpoint IDs, states and roles, the device interfaces and the read-only property store | active | M9 | D483, D484, D489, D490, D507, D516 | — | [D480-m9-task-32-endpoint-ids-states-roles-the-device-interfaces-and-the-read-only-property-store.md](D480-m9-task-32-endpoint-ids-states-roles-the-device-interfaces-and-the-read-only-property-store.md) |
 | D481 | M9 Task 32: notification clients, the worker thread and no callback after unregister | active | M9 | D484, D490, D507, D512 | — | [D481-m9-task-32-notification-clients-the-worker-thread-and-no-callback-after-unregister.md](D481-m9-task-32-notification-clients-the-worker-thread-and-no-callback-after-unregister.md) |
 | D482 | M9 Task 32: the HRESULTs of operation 114's statuses (amends D475) | active | M9 | D486 | — | [D482-m9-task-32-the-hresults-of-operation-114s-statuses-amends-d475.md](D482-m9-task-32-the-hresults-of-operation-114s-statuses-amends-d475.md) |
-| D483 | M9 Task 32: IAudioClient, IAudioClient2 and IAudioClient3 on operation 114 (amends D480) | active | M9 | D488, D489, D493, D494, D517, D519 | — | [D483-m9-task-32-iaudioclient-iaudioclient2-and-iaudioclient3-on-operation-114-amends-d480.md](D483-m9-task-32-iaudioclient-iaudioclient2-and-iaudioclient3-on-operation-114-amends-d480.md) |
+| D483 | M9 Task 32: IAudioClient, IAudioClient2 and IAudioClient3 on operation 114 (amends D480) | active | M9 | D488, D489, D493, D494, D517, D519, D526 | — | [D483-m9-task-32-iaudioclient-iaudioclient2-and-iaudioclient3-on-operation-114-amends-d480.md](D483-m9-task-32-iaudioclient-iaudioclient2-and-iaudioclient3-on-operation-114-amends-d480.md) |
 | D484 | M9 Task 32: the mix format, IsFormatSupported and the formats Initialize accepts (amends D480, D481) | active | M9 | D490, D517 | — | [D484-m9-task-32-the-mix-format-isformatsupported-and-the-formats-initialize-accepts-amends-d480-d481.md](D484-m9-task-32-the-mix-format-isformatsupported-and-the-formats-initialize-accepts-amends-d480-d481.md) |
 | D485 | M9 Task 32: IAudioRenderClient, buffer sequencing and event-driven mode | active | M9 | D517 | — | [D485-m9-task-32-iaudiorenderclient-buffer-sequencing-and-event-driven-mode.md](D485-m9-task-32-iaudiorenderclient-buffer-sequencing-and-event-driven-mode.md) |
 | D486 | M9 Task 32: the clock, the stream volume, the services' lifetimes and endpoint invalidation (amends D482) | active | M9 | D488, D489, D490, D494, D517, D519 | — | [D486-m9-task-32-the-clock-the-stream-volume-the-services-lifetimes-and-endpoint-invalidation-amends-d482.md](D486-m9-task-32-the-clock-the-stream-volume-the-services-lifetimes-and-endpoint-invalidation-amends-d482.md) |
@@ -537,7 +537,8 @@ is in `claude.md`, section "Decisions".
 | D521 | M9 Tasks 32 and 33: a native-windows replay skips stderr-has and stderr-lacks; host-env stays refused (amends D262, D520) | active | M9 | — | — | [D521-m9-tasks-32-and-33-a-native-windows-replay-skips-stderr-has-and-stderr-lacks-host-env-stays-refused-amends-d262-d520.md](D521-m9-tasks-32-and-33-a-native-windows-replay-skips-stderr-has-and-stderr-lacks-host-env-stays-refused-amends-d262-d520.md) |
 | D522 | M9 Task 32: what native run r6 settled, and the cause of m9_wasapi's four differs (amends D519) | active | M9 | D524 | — | [D522-m9-task-32-what-native-run-r6-settled-and-the-cause-of-m9-wasapi-s-four-differs-amends-d519.md](D522-m9-task-32-what-native-run-r6-settled-and-the-cause-of-m9-wasapi-s-four-differs-amends-d519.md) |
 | D523 | M9 Task 33: what native run r6 settled for PlaySound (amends D518, D520) | active | M9 | D525 | — | [D523-m9-task-33-what-native-run-r6-settled-for-playsound-amends-d518-d520.md](D523-m9-task-33-what-native-run-r6-settled-for-playsound-amends-d518-d520.md) |
-| D524 | M9 Task 32: what native run r7 settled for m9_wasapi's four differs, unexplained (amends D522) | active | M9 | — | — | [D524-m9-task-32-what-native-run-r7-settled-for-m9-wasapi-s-four-differs-unexplained-amends-d522.md](D524-m9-task-32-what-native-run-r7-settled-for-m9-wasapi-s-four-differs-unexplained-amends-d522.md) |
+| D524 | M9 Task 32: what native run r7 settled for m9_wasapi's four differs, unexplained (amends D522) | active | M9 | D526 | — | [D524-m9-task-32-what-native-run-r7-settled-for-m9-wasapi-s-four-differs-unexplained-amends-d522.md](D524-m9-task-32-what-native-run-r7-settled-for-m9-wasapi-s-four-differs-unexplained-amends-d522.md) |
 | D525 | M9 Task 33: what native run r7 settled for PlaySound (amends D523) | active | M9 | — | — | [D525-m9-task-33-what-native-run-r7-settled-for-playsound-amends-d523.md](D525-m9-task-33-what-native-run-r7-settled-for-playsound-amends-d523.md) |
+| D526 | M9 Task 32: a second Initialize leaves the client half answering, as native run r8 showed (amends D483, D524) | active | M9 | — | — | [D526-m9-task-32-a-second-initialize-leaves-the-client-half-answering-as-native-run-r8-showed-amends-d483-d524.md](D526-m9-task-32-a-second-initialize-leaves-the-client-half-answering-as-native-run-r8-showed-amends-d483-d524.md) |
 
 <!-- index:end -->

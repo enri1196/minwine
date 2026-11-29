@@ -303,10 +303,11 @@ pub extern "system" fn release(this: u64) -> u32 {
 
 // ------------------------------------------------------------ IAudioClient
 
-/// The format and flags checks, then OPEN (D483 item 4, D484 item 5).
+/// The format and flags checks, then OPEN (D483 item 4, D484 item 5). A
+/// second Initialize marks the client (D526).
 fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -> u32 {
     locked(o, |s| {
-        if let Err(r) = client::initialize_checks(s.initialized(), fmt != 0, mode, flags, hns) {
+        if let Err(r) = s.check_initialize(fmt != 0, mode, flags, hns) {
             if r.log_flag {
                 base::once(
                     16,
@@ -416,11 +417,13 @@ extern "system" fn get_buffer_size(this: u64, out: u64) -> u32 {
     })
 }
 
+/// `HRESULT GetStreamLatency(REFERENCE_TIME *)`: one engine period;
+/// `AUDCLNT_E_DEVICE_INVALIDATED` after a second Initialize (D526).
 extern "system" fn get_stream_latency(this: u64, out: u64) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
     }
-    locked(this, |s| match s.query() {
+    locked(this, |s| match s.latency() {
         Ok(()) => {
             write_u64(out, read_u64(this + LATENCY));
             hr::S_OK

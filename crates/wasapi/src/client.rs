@@ -339,6 +339,10 @@ pub struct Client {
     /// Capture: a packet was handed out since `Initialize` (D519: the first
     /// one carries `DATA_DISCONTINUITY`).
     pub delivered: bool,
+    /// An `Initialize` was refused `AUDCLNT_E_ALREADY_INITIALIZED` (D526:
+    /// native run r8 `replay-again-only`, `replay-again-null`): from then on
+    /// GetStreamLatency and two services answer as Windows' do.
+    pub again: bool,
 }
 
 /// The bytes a [`Client`] takes in the guest object.
@@ -364,6 +368,7 @@ impl Default for Client {
             held_qpc: 0,
             empty_get: false,
             delivered: false,
+            again: false,
         }
     }
 }
@@ -415,6 +420,7 @@ impl Client {
             held_qpc: get_u64(b, 72),
             empty_get: b[80] & 1 != 0,
             delivered: b[80] & 2 != 0,
+            again: b[80] & 4 != 0,
         }
     }
 
@@ -441,7 +447,7 @@ impl Client {
         b[60..64].copy_from_slice(&self.held_flags.to_le_bytes());
         b[64..72].copy_from_slice(&self.held_position.to_le_bytes());
         b[72..80].copy_from_slice(&self.held_qpc.to_le_bytes());
-        b[80] = u8::from(self.empty_get) | u8::from(self.delivered) << 1;
+        b[80] = u8::from(self.empty_get) | u8::from(self.delivered) << 1 | u8::from(self.again) << 2;
         b
     }
 
@@ -458,6 +464,20 @@ impl Client {
         if self.invalidated { Err(hr::AUDCLNT_E_DEVICE_INVALIDATED) } else { Ok(()) }
     }
 
+    /// `IAudioClient::Initialize`'s checks before the format
+    /// ([`initialize_checks`]) on this client. A call refused
+    /// `AUDCLNT_E_ALREADY_INITIALIZED`, whatever its arguments, leaves the
+    /// client with [`Client::again`] set (D526: native run r8
+    /// `replay-again-only-again 0x88890002`, `replay-again-null-again-null
+    /// 0x88890002`, each followed by the state).
+    pub fn check_initialize(&mut self, format_given: bool, mode: u32, flags: u32, hns: i64) -> Result<(), Refusal> {
+        let r = initialize_checks(self.initialized(), format_given, mode, flags, hns);
+        if matches!(r, Err(Refusal { hr: hr::AUDCLNT_E_ALREADY_INITIALIZED, .. })) {
+            self.again = true;
+        }
+        r
+    }
+
     /// `Initialize` succeeded: stopped, with `channels` at volume 1.0.
     pub fn initialized_with(&mut self, flags: u32, channels: u16) {
         *self = Client {
@@ -472,6 +492,15 @@ impl Client {
     /// GetBufferSize, GetStreamLatency, GetCurrentPadding, the clock.
     pub fn query(&self) -> Result<(), u32> {
         self.need_live()
+    }
+
+    /// `GetStreamLatency`, after the pointer check: [`Client::query`], then
+    /// `AUDCLNT_E_DEVICE_INVALIDATED` after a second Initialize, although
+    /// the stream lives (D526: native run r8 `replay-exact-latency
+    /// 0x88890004` with `-buffersize 0x0`, `-reset 0x0`, `-render 0x0`).
+    pub fn latency(&self) -> Result<(), u32> {
+        self.query()?;
+        if self.again { Err(hr::AUDCLNT_E_DEVICE_INVALIDATED) } else { Ok(()) }
     }
 
     /// `Start` (D483 item 3): `Ok` means START_STREAM, then [`Self::started`].
@@ -545,9 +574,16 @@ impl Client {
         Ok(())
     }
 
-    /// `GetService(riid)` (D486 item 1), after the pointer check.
+    /// `GetService(riid)` (D486 item 1), after the pointer check. After a
+    /// second Initialize, ISimpleAudioVolume and IAudioClockAdjustment are
+    /// `AUDCLNT_E_NOT_INITIALIZED`; every other IID answers as before (D526:
+    /// native run r8 `replay-exact-simplevol`, `-clockadj 0x88890001`, with
+    /// `-capture 0x88890003`, `-random 0x80004002`, `-render 0x0`).
     pub fn service(&self, iid: &Guid, flow: Flow) -> Result<Service, u32> {
         self.need_live()?;
+        if self.again && matches!(*iid, guid::IID_ISIMPLEAUDIOVOLUME | guid::IID_IAUDIOCLOCKADJUSTMENT) {
+            return Err(hr::AUDCLNT_E_NOT_INITIALIZED);
+        }
         service(iid, flow)
     }
 
