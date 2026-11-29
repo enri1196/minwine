@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D563
 - **Superseded by:** —
 
 **Decision.** Slice 6 settles D550 item 2's device loss, D552 item 4's

@@ -347,6 +347,16 @@ fn submix_and_levels() {
     let m = voice::default_matrix(6, 2).unwrap();
     assert_eq!((m.len(), m[2], m[4], m[3], m[11]), (12, 0.707_946, 0.707_946, 0.0, 0.707_946));
     assert!(voice::default_matrix(2, 2).is_none() && voice::default_matrix(1, 6).is_none());
+    // r5 (D563): 7.1 to stereo by the same law, quadraphonic into 5.1; 3, 4,
+    // 5 and 7 into stereo FAudio's.
+    let m = voice::default_matrix(8, 2).unwrap();
+    assert_eq!((m.len(), m[0], m[3], m[6], m[9], m[13], m[15]), (16, 1.0, 0.0, 0.707_946, 1.0, 0.707_946, 0.707_946));
+    let m = voice::default_matrix(4, 6).unwrap();
+    assert_eq!(
+        (m.len(), m[0], m[5], m[8], m[18], m[19], m[22], m[23]),
+        (24, 0.808, 0.808, 0.0, 0.776, 0.224, 0.224, 0.776)
+    );
+    assert!((3..=7).filter(|&c| c != 6).all(|c| voice::default_matrix(c, 2).is_none()));
     assert!(
         voice::source_rate(44100).is_ok() && voice::source_rate(0).is_err() && voice::source_rate(300_000).is_err()
     );
@@ -481,7 +491,7 @@ fn reverb_parameter_ranges() {
     assert_eq!(clamp_reverb(&mut r, true), Ok(()));
     assert_eq!(set_params(Kind::VolumeMeter, &mut [0; 20]), Err(XAUDIO2_E_INVALID_CALL));
     assert_eq!(set_params(Kind::Echo, &mut [0; 12]), Ok(()));
-    assert_eq!(set_params(Kind::Echo, &mut [0; 13]), Err(XAUDIO2_E_INVALID_CALL));
+    assert_eq!(set_params(Kind::Echo, &mut [0; 13]), Err(XAUDIO2_E_INVALID_CALL), "the caller trims it");
     // FXECHO_INITDATA (r4 `echo-init-delay` 0.25).
     let f = |b: &[u8; 12], o: usize| f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
     let mut init = [0u8; 12];

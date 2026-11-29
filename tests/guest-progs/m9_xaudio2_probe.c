@@ -29,7 +29,8 @@
 // exceptions caught): exports, com (D557: before any family initializes
 // COM), create, mastering, session, formats, buffers, callbacks, opsets,
 // params, lifetime, effects, perf, adpcm2 (D556), matrix, filter, graph,
-// perf2 (D558), x3daudio, custom-xapo, lifetime-callback. The slice-4
+// perf2 (D558), x3daudio, custom-xapo, followup (D561, D563),
+// lifetime-callback. The slice-4
 // families (com, adpcm2 to perf2) were added after run r1; the others'
 // keys are unchanged, so r1 and later runs compare. The families that need a mastering
 // voice print "skipped no-master <hr>" without one, which is what a runner
@@ -3170,9 +3171,8 @@ static void followup_meter(IXAudio2 *x, fx_fn meter) {
         TRY_HR("followup-meter-2ch", M((IXAudio2Voice *)s, GetEffectParameters, 0, &lv, sizeof lv));
         floats("followup-meter-2ch-peaks", pk, 4);
         floats("followup-meter-2ch-rms", rm, 4);
-        lv.ch = 1;
-        TRY_HR("followup-meter-set", M((IXAudio2Voice *)s, SetEffectParameters, 0, &lv, sizeof lv, 0));
-        Sleep(50);
+        // `followup-meter-set` is no longer asked: r5 answered S_OK and the
+        // process then ended with STATUS_BREAKPOINT (D563).
         M(s, DestroyVoice);
     }
     M(u, Release);
@@ -3268,7 +3268,10 @@ static void family_followup(void) {
                 Sleep(30);
                 M((IXAudio2Voice *)sub, GetEffectParameters, 0, e, sizeof e);
                 floats("followup-echo-after-11", e, 3);
-                hrl("followup-echo-set-13", M((IXAudio2Voice *)sub, SetEffectParameters, 0, e2, 13, 0));
+                // Within MaxDelay (100): r5 sent Delay 300, which Windows'
+                // echo overruns when it processes it (D563).
+                float e3[4] = {0.75f, 0.25f, 50.0f, 0};
+                hrl("followup-echo-set-13", M((IXAudio2Voice *)sub, SetEffectParameters, 0, e3, 13, 0));
                 hrl("followup-disable", M((IXAudio2Voice *)sub, DisableEffect, 0, 0));
                 BOOL en = 7;
                 M((IXAudio2Voice *)sub, GetEffectState, 0, &en);

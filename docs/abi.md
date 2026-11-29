@@ -4027,9 +4027,9 @@ a callback during `PASS` ends the gate call with that exit (D550 item 6).
 | 37 `EFFECT_PARAMS_GET`, 38 `EFFECT_PARAMS_SET` | effect, params\* or out\*, bytes | IXAPOParameters on the effect: as 43 and 42 |
 | 39 `CHAIN` | voice, chain\*, count | SetEffectChain: `count` (at most 64) triples of u64 `[effect id, initial state, output channels]`, 0 for none; D560 item 4's checks (each effect in one chain at a time, the channel rules, the output count unchanged; a mastering voice's must keep its channels) before FAudio |
 | 40 `EFFECT_ENABLE` | voice, index, enable, operation set | EnableEffect (1) or DisableEffect (0); an index past the chain `XAUDIO2_E_INVALID_CALL` |
-| 41 `EFFECT_STATE` | voice, index | high half GetEffectState's BOOL, the state in effect after the last pass that processed the voice (D561); `XAUDIO2_E_INVALID_CALL` past the chain (the DLL writes nothing) |
-| 42 `EFFECT_SET` | voice, index, params\*, bytes, operation set | SetEffectParameters: at most the effect's size (Microsoft's layouts: 2.9 reverb 57, 2.8 reverb 52, FXEQ 48, limiter 8, FXReverb 8, FXEcho 12), a shorter block laid over the current parameters, the reverbs' fields clamped into their documented ranges (D561), nothing on the meter (D560 item 5) |
-| 43 `EFFECT_GET` | voice, index, out\*, bytes | GetEffectParameters: from 1 byte, the smaller of `bytes` and the effect's size written; the meter takes the 20-byte `XAUDIO2FX_VOLUMEMETER_LEVELS` (ChannelCount above 0) and gets the last pass's peak and RMS levels in the program's arrays, at most the smaller of its ChannelCount and the meter's (D560 item 5, D561) |
+| 41 `EFFECT_STATE` | voice, index | high half GetEffectState's BOOL, the state in effect after the engine's last pass, a never-started source's too (D561, D563); `XAUDIO2_E_INVALID_CALL` past the chain (the DLL writes nothing) |
+| 42 `EFFECT_SET` | voice, index, params\*, bytes, operation set | SetEffectParameters: from 1 byte, the effect's size used (Microsoft's layouts: 2.9 reverb 57, 2.8 reverb 52, FXEQ 48, limiter 8, FXReverb 8, FXEcho 12; a longer block's first bytes, D563), a shorter block laid over the current parameters, FXEcho's Delay not held to MaxDelay (D563), the reverbs' fields clamped into their documented ranges (D561), nothing on the meter (D560 item 5) |
+| 43 `EFFECT_GET` | voice, index, out\*, bytes | GetEffectParameters: from 1 byte, the smaller of `bytes` and the effect's size written; the meter takes the 20-byte `XAUDIO2FX_VOLUMEMETER_LEVELS` (ChannelCount above 0) and gets the last pass's peak and RMS levels in the program's arrays, ChannelCount of each (at most 64), those past the meter's channels 0 (D560 item 5, D561, D563) |
 | 44 `X3D_INIT` | mask, speed (f32 bits), out\* | X3DAudioInitialize's 20-byte handle (F3DAudio's layout, Windows'; mask 0 as one channel, D560 item 6) into `out` |
 | 45 `X3D_CALC` | handle\*, listener\*, emitter\*, flags, dsp\* | X3DAudioCalculate on guarded host copies with D560 item 6's bounds: the matrix, delays and the eight outputs written back (S_OK), or nothing (S_FALSE) |
 
@@ -4050,7 +4050,8 @@ per buffer event; StopEngine stops the client (D554 item 6).
 CreateMasteringVoice answers `CO_E_NOTINITIALIZED` when combase's
 CoGetApartmentType shows its caller in no apartment, or in the implicit
 MTA while combase's private `minwine_com_program_mta` says no program
-thread holds the MTA (D557, D561); a second mastering voice is refused
+thread holds the MTA and no engine of the process has a mastering voice
+(D557, D561, D563); a second mastering voice is refused
 before that check. The engine thread marks itself with combase's
 `minwine_com_internal_thread` before its CoInitializeEx. When the client
 answers `AUDCLNT_E_DEVICE_INVALIDATED`, the thread calls each engine

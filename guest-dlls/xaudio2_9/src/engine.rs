@@ -17,8 +17,9 @@
 //!
 //! **COM** (D557, D561): CreateMasteringVoice answers `CO_E_NOTINITIALIZED`
 //! when its calling thread is in no apartment (native run r2), or only in
-//! the implicit MTA while no program thread holds the MTA (r3), after the
-//! flags, channels, rate and a second voice and before the category.
+//! the implicit MTA while no program thread holds the MTA (r3) and no
+//! engine has a mastering voice (r5, D563), after the flags, channels, rate
+//! and a second voice and before the category.
 //!
 //! **Device loss** (D550 item 2, D561): when the client answers
 //! `AUDCLNT_E_DEVICE_INVALIDATED` (its fixed endpoint went), the thread
@@ -114,11 +115,34 @@ const THREAD_PRIORITY_HIGHEST: i32 = 2;
 /// How long a Release waits for the engine thread to end (ms).
 const QUIT_WAIT_MS: u32 = 10_000;
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 static VT_XAUDIO2: AtomicU64 = AtomicU64::new(0);
 static VT_UNKNOWN: AtomicU64 = AtomicU64::new(0);
 static VT_EXTENSION: AtomicU64 = AtomicU64::new(0);
+
+/// The process's engines with a mastering voice (D563).
+static MASTERS: AtomicU32 = AtomicU32::new(0);
+
+/// Does any engine of the process have a mastering voice? Windows' own
+/// threads then hold the MTA, so a caller in the implicit MTA is accepted
+/// (r5 `nocom internal-mta-only 0`, D563).
+pub fn any_master() -> bool {
+    MASTERS.load(Ordering::Acquire) != 0
+}
+
+/// Engine `e`'s mastering voice object (0: none), counted in [`MASTERS`].
+/// Only one thread at a time sets an engine's (its own thread, or the
+/// releasing thread once that one ended).
+fn set_master(e: u64, obj: u64) {
+    let old = load_u64(e + MASTER);
+    store_u64(e + MASTER, obj);
+    if old == 0 && obj != 0 {
+        MASTERS.fetch_add(1, Ordering::AcqRel);
+    } else if old != 0 && obj == 0 {
+        MASTERS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 /// The vtables, in `xaudio2.h`'s order (`xaudio2::slots`).
 pub fn init() -> bool {
@@ -281,7 +305,7 @@ extern "system" fn engine_thread(e: u64) -> u32 {
     // voice's object, then FAudio, outside any pass (D550 item 9).
     release_client(e);
     base::free(load_u64(e + MASTER));
-    store_u64(e + MASTER, 0);
+    set_master(e, 0);
     xh(sel::ENGINE_RELEASE, &[id(e)]);
     com::uninit(enumerator);
     if load_u32(e + QUIT) == QUIT_IN_CALLBACK {
@@ -499,7 +523,7 @@ extern "system" fn cmd_master_create(e: u64, req: u64) -> u64 {
     store_u64(e + RENDER, render);
     store_u64(e + CAPACITY, u64::from(capacity));
     store_u64(e + QUANTUM, quantum);
-    store_u64(e + MASTER, obj);
+    set_master(e, obj);
     write_u64(out, obj);
     after_pass(e);
     u64::from(S_OK)
@@ -534,7 +558,7 @@ extern "system" fn cmd_master_destroy(e: u64, _arg: u64) -> u64 {
         return 0;
     }
     release_client(e);
-    store_u64(e + MASTER, 0);
+    set_master(e, 0);
     store_u32(e + LOST, 0);
     base::free(m);
     0
@@ -617,6 +641,7 @@ fn engine_release(e: u64) -> u32 {
         // engine, so this thread does.
         release_client(e);
         base::free(load_u64(e + MASTER));
+        set_master(e, 0);
         xh(sel::ENGINE_RELEASE, &[id(e)]);
     } else {
         run(e, f!(cmd_quit), 0);

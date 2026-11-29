@@ -22,6 +22,9 @@ use crate::dispatch::lock;
 pub(super) const MAX_CHAIN: usize = 64;
 /// `S_FALSE`: X3DAudioCalculate wrote nothing (D560 item 6).
 const S_FALSE: u32 = 1;
+/// The most volume meter levels GetEffectParameters writes:
+/// `XAUDIO2_MAX_AUDIO_CHANNELS` (D563).
+const MAX_METER_LEVELS: u32 = 64;
 
 /// One of the DLL's effects.
 pub(super) struct EffectEntry {
@@ -160,16 +163,18 @@ impl XAudio2State {
             levels.copy_from_slice(&raw);
             let l = MeterLevels::read(&levels);
             // A ChannelCount other than the meter's is answered S_OK as on
-            // Windows (r4 probe `fx-meter-levels-wrong-ch 0x0`, D561); at
-            // most the smaller count is written, so no program array is
-            // overrun (what Windows writes beyond is not observed).
+            // Windows (r4 probe `fx-meter-levels-wrong-ch 0x0`, D561), and
+            // that many levels are written, those past the meter's channels
+            // 0 (r5 `followup-meter-2ch`, D563); at most
+            // XAUDIO2_MAX_AUDIO_CHANNELS (minwine's bound, to check).
             if channels == 0 || l.channels == 0 {
                 return Err(XAUDIO2_E_INVALID_CALL);
             }
             let (peak, rms) = fapo.meter_levels(channels).ok_or(XAUDIO2_E_INVALID_CALL)?;
-            let n = l.channels.min(channels) as usize;
-            for (at, v) in [(l.peak, peak), (l.rms, rms)] {
-                if at != 0 && env.mem.write(at, &float_bytes(&v[..n.min(v.len())])).is_err() {
+            let n = l.channels.min(MAX_METER_LEVELS) as usize;
+            for (at, mut v) in [(l.peak, peak), (l.rms, rms)] {
+                v.resize(n, 0.0);
+                if at != 0 && env.mem.write(at, &float_bytes(&v)).is_err() {
                     return Err(E_INVALIDARG);
                 }
             }
@@ -180,14 +185,18 @@ impl XAudio2State {
         env.mem.write(out, &p[..n]).map_err(|_| E_INVALIDARG)
     }
 
-    /// The program's parameter block for `kind` (D560 item 5, D561), as
-    /// FAudio's effect takes it, and 2.9's DisableLateField. A block shorter
-    /// than the effect's is laid over `current` (Windows takes 11 bytes of
-    /// FXEcho's 12, r4's fixture `echo-set-size-11`); a longer one or none
-    /// is refused (to check); the reverbs' fields are clamped into range.
+    /// The program's parameter block for `kind` (D560 item 5, D561, D563),
+    /// as FAudio's effect takes it, and 2.9's DisableLateField. A block
+    /// shorter than the effect's is laid over `current` (Windows takes 11
+    /// bytes of FXEcho's 12, r4's fixture `echo-set-size-11`); of a longer
+    /// one the effect's own size is used (r5 `followup-echo-set-13 0x0`;
+    /// the effects other than FXEcho to check); none is refused; the
+    /// reverbs' fields are clamped into range. FXEcho's Delay is not held
+    /// to its MaxDelay: Windows takes it and faults later (r4, r5), FAudio's
+    /// echo has no delay line to overrun (D563).
     fn parameters_in(kind: Kind, at: u64, bytes: u64, current: &[u8], env: &Env) -> Result<(Vec<u8>, u32), u32> {
         let size = kind.param_size();
-        let n = usize::try_from(bytes).ok().filter(|&n| n != 0 && n <= size).ok_or(XAUDIO2_E_INVALID_CALL)?;
+        let n = usize::try_from(bytes).ok().filter(|&n| n != 0).ok_or(XAUDIO2_E_INVALID_CALL)?.min(size);
         let given = read(env, at, n).ok_or(XAUDIO2_E_INVALID_CALL)?;
         let mut b = vec![0u8; size];
         let keep = current.len().min(size);

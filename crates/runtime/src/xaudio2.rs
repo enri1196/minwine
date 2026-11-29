@@ -274,7 +274,8 @@ struct VoiceEntry {
     /// processed the voice (D561).
     filter_effect: Filter,
     output_filters_effect: Vec<(u32, Filter)>,
-    /// Each chain effect's state in effect, taken likewise (D561).
+    /// Each chain effect's state in effect, taken after every pass (D561,
+    /// D563).
     effects_on: Vec<bool>,
     /// The effect chain (D560 item 4) and the channels it outputs, which
     /// SetChannelVolumes and SetOutputMatrix count.
@@ -310,8 +311,9 @@ impl VoiceEntry {
     }
 
     /// Did a pass process this voice (a submix always; a source voice once
-    /// started)? Its filters and effect states in effect change only then
-    /// (D561: Windows' reads of a never-started voice never change).
+    /// started)? Its filters in effect change only then (D561: Windows'
+    /// filter reads of a never-started voice never change; its effect
+    /// states do, D563).
     fn processed(&self) -> bool {
         match self.obj {
             Obj::Source(_) => self.started,
@@ -1416,9 +1418,9 @@ impl XAudio2State {
     }
 
     /// After a pass: each source voice's ratio in effect, which
-    /// GetFrequencyRatio answers until the next pass (D558 item 5), and, for
-    /// each voice the pass processed, its filters and effect states in
-    /// effect (D561).
+    /// GetFrequencyRatio answers until the next pass (D558 item 5), each
+    /// voice's effect states in effect (D561, D563) and, for each voice the
+    /// pass processed, its filters in effect (D561).
     fn in_effect(&self, eid: u32) {
         let mut voices = lock(&self.voices);
         for i in voices.ids() {
@@ -1436,6 +1438,14 @@ impl XAudio2State {
             {
                 v.ratio = s.frequency_ratio().to_bits();
             }
+            // Effect states change at the pass for every voice, a
+            // never-started source too (r5 `followup-src-unstarted-disabled-
+            // 60ms 0`, D563); its filters and parameters do not.
+            for (k, on) in v.effects_on.iter_mut().enumerate() {
+                if let Some(s) = obj.voice().effect_state(k as u32) {
+                    *on = s;
+                }
+            }
             if !processed {
                 continue;
             }
@@ -1448,11 +1458,6 @@ impl XAudio2State {
                 let f = Filter::reported(from_ffi(applied), Some(set));
                 v.output_filters_effect.retain(|m| m.0 != d);
                 v.output_filters_effect.push((d, f));
-            }
-            for (k, on) in v.effects_on.iter_mut().enumerate() {
-                if let Some(s) = obj.voice().effect_state(k as u32) {
-                    *on = s;
-                }
             }
         }
     }

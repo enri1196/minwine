@@ -90,7 +90,6 @@ fn task_34_xaudio2_effects_and_x3daudio() {
     assert_eq!(f32::from_le_bytes(params[0..4].try_into().unwrap()), 100.0, "the default WetDryMix");
     params[53] = 1;
     t.mem.write(p, &params).unwrap();
-    assert_eq!(x(&t, &[sel::EFFECT_PARAMS_SET, r, p, 58]).0, XAUDIO2_E_INVALID_CALL, "longer than the effect's");
     assert_eq!(x(&t, &[sel::EFFECT_PARAMS_SET, r, p, 0]).0, XAUDIO2_E_INVALID_CALL, "none");
     // D561: a shorter block is laid over the current parameters (r4).
     assert_eq!(x(&t, &[sel::EFFECT_PARAMS_SET, r, p, 56]).0, S_OK);
@@ -104,6 +103,10 @@ fn task_34_xaudio2_effects_and_x3daudio() {
     assert_eq!(x(&t, &[sel::EFFECT_PARAMS_SET, r, p, 57]).0, S_OK);
     assert_eq!(x(&t, &[sel::EFFECT_PARAMS_GET, r, p, 57]).0, S_OK);
     assert_eq!(t.mem.read_u32(p + 4).unwrap(), 300, "ReflectionsDelay clamped");
+    // D563: a longer block is taken, its first 57 bytes (r5
+    // `followup-echo-set-13`); last, since without a pass FAudio's
+    // GetParameters answers one of its three blocks by the count of sets.
+    assert_eq!(x(&t, &[sel::EFFECT_PARAMS_SET, r, p, 58]).0, S_OK, "longer than the effect's");
     // An engine and a mastering voice (no pass needed to make them).
     let (_, engine) = x(&t, &[sel::ENGINE_CREATE, 0, 0xFFFF_FFFF, 0x1000]);
     let e = u64::from(engine);
@@ -142,12 +145,19 @@ fn task_34_xaudio2_effects_and_x3daudio() {
     l.extend_from_slice(&(t.page + 0xC80).to_le_bytes());
     l.extend_from_slice(&1u32.to_le_bytes());
     t.mem.write(levels, &l).unwrap();
-    // D561: another channel count is answered (r4), at most the smaller
-    // count written.
+    // D561: another channel count is answered (r4); fewer than the meter's
+    // are written as asked.
     t.mem.write(t.page + 0xC40, &[0xFF; 8]).unwrap();
     assert_eq!(x(&t, &[sel::EFFECT_GET, s, 1, levels, 20]).0, S_OK, "one channel of two");
     assert_eq!(t.mem.read_u32(t.page + 0xC40).unwrap(), 0, "one level written");
     assert_eq!(t.mem.read_u32(t.page + 0xC44).unwrap(), u32::MAX, "and only one");
+    // D563: more than the meter's two: that many, the third 0 (r5
+    // `followup-meter-2ch`).
+    t.mem.write(levels + 16, &3u32.to_le_bytes()).unwrap();
+    t.mem.write(t.page + 0xC40, &[0xFF; 16]).unwrap();
+    assert_eq!(x(&t, &[sel::EFFECT_GET, s, 1, levels, 20]).0, S_OK, "three channels of two");
+    assert_eq!(t.mem.read_u32(t.page + 0xC48).unwrap(), 0, "the third level 0");
+    assert_eq!(t.mem.read_u32(t.page + 0xC4C).unwrap(), u32::MAX, "and no fourth");
     t.mem.write(levels + 16, &0u32.to_le_bytes()).unwrap();
     assert_eq!(x(&t, &[sel::EFFECT_GET, s, 1, levels, 20]).0, XAUDIO2_E_INVALID_CALL, "none");
     t.mem.write(levels + 16, &2u32.to_le_bytes()).unwrap();

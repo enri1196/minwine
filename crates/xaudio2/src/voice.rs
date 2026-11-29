@@ -153,15 +153,30 @@ pub fn frequency_ratio(ratio: f32, max: f32) -> Option<f32> {
 
 /// Windows' default output matrix of `src` channels into `dst` where it is
 /// not FAudio's (`matrix_defaults.inl`, made on an older XAudio2): native
-/// run r3 `matrix-default-6-2` (D561), the centre and the surrounds at
-/// -3 dB, LFE dropped. r3's 1→2, 2→2, 1→6, 2→6 and 2→1 equal FAudio's;
-/// the other pairs are FAudio's (to check). Row-major by destination, as
-/// SetOutputMatrix takes it.
+/// run r3 `matrix-default-6-2` (D561) and r5 `followup-matrix-default-2-8`
+/// (D563), the centre and the surrounds at -3 dB to their side, LFE
+/// dropped; r5 `followup-matrix-default-4-6` (D563), quadraphonic into 5.1.
+/// r3's 1→2, 2→2, 1→6, 2→6 and 2→1 and r5's 3, 4, 5 and 7→2, 6→1 and 6→6
+/// equal FAudio's; the other pairs are FAudio's (to check). Row-major by
+/// destination, as SetOutputMatrix takes it.
 pub fn default_matrix(src: u32, dst: u32) -> Option<&'static [f32]> {
     const M3DB: f32 = 0.707_946;
     const SIX_TO_TWO: [f32; 12] = [1.0, 0.0, M3DB, 0.0, M3DB, 0.0, 0.0, 1.0, M3DB, 0.0, 0.0, M3DB];
+    const EIGHT_TO_TWO: [f32; 16] =
+        [1.0, 0.0, M3DB, 0.0, M3DB, 0.0, M3DB, 0.0, 0.0, 1.0, M3DB, 0.0, 0.0, M3DB, 0.0, M3DB];
+    #[rustfmt::skip]
+    const FOUR_TO_SIX: [f32; 24] = [
+        0.808, 0.0, 0.0, 0.0,
+        0.0, 0.808, 0.0, 0.0,
+        0.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 0.776, 0.224,
+        0.0, 0.0, 0.224, 0.776,
+    ];
     match (src, dst) {
         (6, 2) => Some(&SIX_TO_TWO),
+        (8, 2) => Some(&EIGHT_TO_TWO),
+        (4, 6) => Some(&FOUR_TO_SIX),
         _ => None,
     }
 }

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D563
 - **Superseded by:** —
 
 **Decision.** Slice 6 applies the answers of the probe's families `com`,

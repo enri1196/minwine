@@ -1,12 +1,12 @@
-# M9 Task 34 slices 3 to 6 (D550, D551, D552, D554, D556 to D558, D560,
-# D561):
+# M9 Task 34 slices 3 to 7 (D550, D551, D552, D554, D556 to D558, D560,
+# D561, D563):
 # XAudio2 2.9 through our xaudio2_9.dll over FAudio's core
 # (tests/guest-progs/m9_xaudio2.c). Self-checking: Wine's XAudio2 is not
 # Windows'. Every expected value is Windows' answer from native run r1 of
 # m9_xaudio2_probe (run 46284068247, D554), native run r2 of this program
-# (run 46290147775, D557), native runs r3 and r4 (runs 46294034575 and
-# 46297620628, D561) or Microsoft's documentation as D556, D558 and D560
-# cite it, except the [minwine] lines, which the program observes
+# (run 46290147775, D557), native runs r3, r4 and r5 (runs 46294034575,
+# 46297620628 and 46301735915, D561, D563) or Microsoft's documentation as
+# D556, D558, D560 and D563 cite it, except the [minwine] lines, which the program observes
 # natively. Inside the profile's own PipeWire instance: CreateMasteringVoice
 # without COM, creation, QI and counts, mastering voices, buffers and
 # GetState, the callback order and threads, submix routes, matrices,
@@ -29,7 +29,8 @@
 # - adpcm: right 330 Hz at 0.5 for 1 s, MS-ADPCM (9.4 s);
 # - fx: left 880 Hz at 0.5 for 1 s, a mono source through a dry 2.9 reverb
 #   (WetDryMix 0) and a volume meter (11.8 s).
-# Run r2 of this program (exit 255, before D557) is not this program's
+# Runs r2 (exit 255, before D557), r4 and r5 (0xC0000005: an echo Delay
+# beyond its MaxDelay, D563) of earlier versions are not this program's
 # verdict, so the case claims no native-windows profile yet.
 exe = m9_xaudio2.exe
 since = M9

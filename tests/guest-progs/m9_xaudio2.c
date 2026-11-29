@@ -34,15 +34,20 @@
 // Families: nocom (D557, D561: CreateMasteringVoice without COM, before
 // the program initializes it; r3's `com` answers: a second voice refused
 // first, the other methods without COM, the implicit MTA a program thread
-// holds), create, mastering, tone (with the callback order and threads
-// of r1's `cb-sequence`, `cb-counts`, `cb-threads`), sequence (r1's buffer
-// shape), buffers, control (StopEngine, Stop/Start, flush timing, GetState,
+// holds; r5's: the one an engine's mastering voice brings, D563), create,
+// mastering, tone (with the callback order and threads of r1's
+// `cb-sequence`, `cb-counts`, `cb-threads`), sequence (r1's buffer shape),
+// buffers, control (StopEngine, Stop/Start, flush timing, GetState,
 // DestroyVoice), lifetime (calls from callbacks), exit-thread (ExitThread
 // in a callback, minwine only), the tone families route, ratio, opset and
 // adpcm, params (r1's `params`, `submix`, `lifetime` and `perf`
-// answers), matrix (r3's `matrix`, `graph` and `perf2` answers, D561), fx
-// (D560, with r4's answers, D561) and x3d; the process then ends from inside an
-// engine callback with ExitProcess(failures). Each prints
+// answers), matrix (r3's `matrix`, `graph` and `perf2` answers, D561;
+// r5's default matrices and started filter, D563), fx (D560, with r4's
+// and r5's answers, D561, D563; every call whose Windows outcome is the
+// process's end, as an echo Delay beyond its MaxDelay or the meter's
+// SetEffectParameters, stays out of the native run) and x3d; the process
+// then ends from inside an engine callback with ExitProcess(failures).
+// Each prints
 // "<family>: ok" or one "FAIL <family> <what> <got>" line per failed check
 // ("differs <family> <what> got <x> want <y>" natively), then "m9 xaudio2:
 // pass|fail"; the exit code is the failures (at most 255). Pointers,
@@ -1172,14 +1177,15 @@ static void family_nocom(coinit_fn coinit, couninit_fn couninit) {
             if (sub)
                 M(sub, DestroyVoice);
             HR("startengine", M(nc_x_, StartEngine), S_OK);
-            // [minwine] Only minwine's own threads (this engine's) hold the
-            // MTA: no program MTA, so a fresh engine's mastering voice is
-            // still refused here (D561; Windows' own threads not observed).
+            // No program thread holds the MTA, but an engine has a
+            // mastering voice: Windows' own threads then hold it, and a
+            // fresh engine's mastering voice is made from this thread
+            // without COM (r5 `internal-mta-only 0`, D563).
             IXAudio2 *y = engine();
             if (y) {
                 m = PAT;
-                mw("internal-mta-only", M(y, CreateMasteringVoice, &m, 0, 0, 0, 0, 0, AudioCategory_GameEffects),
-                   NOT_INITIALIZED);
+                HR("internal-mta-only", M(y, CreateMasteringVoice, &m, 0, 0, 0, 0, 0, AudioCategory_GameEffects),
+                   S_OK);
                 if (m != PAT && m)
                     M(m, DestroyVoice);
                 M(y, Release);
@@ -1820,16 +1826,16 @@ static void fx_meter(IXAudio2 *x, fx_fn meter, fx_fn reverb) {
     HR("meter-source", M(x, CreateSourceVoice, &s, &f, 0, 2.0f, 0, 0, &c), S_OK);
     if (s) {
         // An effect object in one chain at a time (D560 item 4): Windows
-        // takes a second chain (r4 `meter-shared 0`) and the process then
-        // faulted (r4 exit 0xC0000005), so it is asked under minwine only
-        // (D561).
+        // takes a second chain (r4 `meter-shared 0`); what follows there is
+        // not known (r4's later fault was likelier the echo's, D563), so it
+        // is asked under minwine only.
         if (!native_) {
             IXAudio2SourceVoice *q = PAT;
             mw("meter-shared", M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, 0, &c), INVALID_CALL);
             if (q != PAT && q)
                 M(q, DestroyVoice);
         } else {
-            out("observe fx meter-shared skipped (r4: Windows takes it, then the process faults)\n");
+            out("observe fx meter-shared skipped (r4: Windows takes it; what follows is not known)\n");
         }
         M((IXAudio2Voice *)s, SetVolume, 0.0f, 0);
         XAUDIO2_BUFFER b;
@@ -1845,14 +1851,18 @@ static void fx_meter(IXAudio2 *x, fx_fn meter, fx_fn reverb) {
         obs_level("meter-rms", rms);
         close_to("meter-rms", rms, 0.35355, 0.02);
         // Two channels asked of a mono meter: S_OK (r4 probe
-        // `fx-meter-levels-wrong-ch`); arrays of two, so Windows may write
-        // both (minwine writes one, D561).
+        // `fx-meter-levels-wrong-ch`), both written, the second 0 (r5
+        // `followup-meter-2ch`, D563).
         float pk2[2] = {-1, -1}, rm2[2] = {-1, -1};
         Levels lv2 = {pk2, rm2, 2};
         HR("meter-levels-2ch", M((IXAudio2Voice *)s, GetEffectParameters, 0, &lv2, sizeof lv2), S_OK);
         close_to("meter-levels-2ch-peak", pk2[0], 0.5, 0.02);
-        // SetEffectParameters on the meter: Windows' answer is not observed
-        // (r1, r3 and r4's probe faulted around it), so minwine only.
+        EQ("meter-levels-2ch-second-x1000000", (long long)(pk2[1] * 1e6f), 0);
+        EQ("meter-levels-2ch-second-rms-x1000000", (long long)(rm2[1] * 1e6f), 0);
+        // SetEffectParameters on the meter: Windows answers S_OK and then
+        // ends the process (r5 `followup-meter-set`, STATUS_BREAKPOINT;
+        // r3 to r5's probe an access violation with ChannelCount 2), so
+        // minwine only, where it is refused (D560, D563).
         if (!native_)
             mw("meter-set", M((IXAudio2Voice *)s, SetEffectParameters, 0, &lv, sizeof lv, 0), INVALID_CALL);
         M(s, DestroyVoice);
@@ -1909,14 +1919,17 @@ static void family_fx(void) {
     HR("fx-eq", cfx(&clsid_fxeq, &u[3], 0, 0), S_OK);
     HR("fx-limiter", cfx(&clsid_fxlimiter, &u[4], 0, 0), S_OK);
     HR("fx-reverb", cfx(&clsid_fxreverb, &u[5], 0, 0), S_OK);
-    Echo init = {0.25f, 0.5f, 100.0f};
-    HR("fx-echo", cfx(&clsid_fxecho, &u[6], &init, sizeof init), S_OK);
+    // FXECHO_INITDATA: MaxDelay 400 ms. Every Delay set below stays within
+    // it: Windows takes a larger one and its echo then faults (r4, r5,
+    // D563).
+    float maxdelay = 400.0f;
+    HR("fx-echo", cfx(&clsid_fxecho, &u[6], &maxdelay, sizeof maxdelay), S_OK);
     HR("reverb-null-out", reverb(0), E_POINTER);
     IUnknown *q = PAT;
     HR("fx-eq27", cfx(&clsid_fxeq27, &q, 0, 0), E_OUTOFMEMORY);
     HR("fx-random", cfx(&iid_random, &q, 0, 0), E_OUTOFMEMORY);
     YES("refused-untouched", q == PAT);
-    HR("fx-echo-short-init", cfx(&clsid_fxecho, &q, &init, 3), S_OK);
+    HR("fx-echo-short-init", cfx(&clsid_fxecho, &q, &maxdelay, 3), S_OK);
     if (q != PAT && q)
         M(q, Release);
     static const char *names[7] = {"Reverb", "Reverb", "VolumeMeter", "EQ", "Mastering Limiter", "Reverb", "Echo"};
@@ -1957,21 +1970,31 @@ static void family_fx(void) {
             Echo e = {0, 0, 0};
             Sleep(50);
             HR("echo-get", M(v, GetEffectParameters, 0, &e, sizeof e), S_OK);
-            // CreateFX's data for FXEcho is FXECHO_INITDATA, MaxDelay: r4
-            // read Delay 0.25 back (D561); WetDryMix and Feedback to check.
-            close_to("echo-init-delay", e.Delay, 0.25, 1e-3);
-            mw("echo-init-wetdry-x1000", (long long)(e.WetDryMix * 1000), 500);
-            mw("echo-init-feedback-x1000", (long long)(e.Feedback * 1000), 500);
+            // CreateFX's data for FXEcho is FXECHO_INITDATA, MaxDelay: the
+            // initial Delay is min(500, MaxDelay), WetDryMix and Feedback
+            // 0.5 (r4, r5, D561, D563).
+            close_to("echo-init-delay", e.Delay, 400.0, 1e-3);
+            EQ("echo-init-wetdry-x1000", (long long)(e.WetDryMix * 1000), 500);
+            EQ("echo-init-feedback-x1000", (long long)(e.Feedback * 1000), 500);
             Echo e2 = {0.75f, 0.25f, 300.0f};
             HR("echo-set-7", M(v, SetEffectParameters, 0, &e2, sizeof e2, 7), S_OK);
             Sleep(50);
             M(v, GetEffectParameters, 0, &e, sizeof e);
-            EQ("echo-before-commit-x1000", (long long)(e.Delay * 1000), 250);  // r4
+            EQ("echo-before-commit-x1000", (long long)(e.Delay * 1000), 400000);  // r4
             HR("commit-7", M(x, CommitChanges, 7), S_OK);
             Sleep(80);
             M(v, GetEffectParameters, 0, &e, sizeof e);
             close_to("echo-after-commit", e.Delay, 300.0, 1e-3);
             HR("echo-set-size-11", M(v, SetEffectParameters, 0, &e2, 11, 0), S_OK);  // r4
+            // A longer block: its first 12 bytes (r5 `followup-echo-set-13`).
+            struct {
+                Echo e;
+                unsigned char extra;
+            } e13 = {{0.75f, 0.25f, 200.0f}, 0};
+            HR("echo-set-size-13", M(v, SetEffectParameters, 0, &e13, 13, 0), S_OK);
+            Sleep(60);
+            M(v, GetEffectParameters, 0, &e, sizeof e);
+            mw("echo-after-size-13-x1000", (long long)(e.Delay * 1000), 200000);
             HR("echo-set-index-1", M(v, SetEffectParameters, 1, &e2, sizeof e2, 0), INVALID_CALL);
             HR("chain-null", M(v, SetEffectChain, 0), S_OK);
             M(v, DestroyVoice);
@@ -1997,6 +2020,27 @@ static void family_fx(void) {
             rp.DisableLateField = 0;
             HR("reverb-set", M(v, SetEffectParameters, 0, &rp, sizeof rp, 0), S_OK);
             M(v, DestroyVoice);
+        }
+        // DisableEffect on a never-started source is in effect after a
+        // pass, unlike its filters and parameters (r5
+        // `followup-src-unstarted-disabled-60ms 0`, D563).
+        IUnknown *ru = 0;
+        reverb(&ru);
+        if (ru) {
+            WAVEFORMATEX mf = pcm16(RATE, 1);
+            XAUDIO2_EFFECT_DESCRIPTOR rd = {ru, TRUE, 1};
+            XAUDIO2_EFFECT_CHAIN rc = {1, &rd};
+            IXAudio2SourceVoice *us = 0;
+            HR("unstarted-source", M(x, CreateSourceVoice, &us, &mf, 0, 2.0f, 0, 0, &rc), S_OK);
+            if (us) {
+                HR("unstarted-disable", M((IXAudio2Voice *)us, DisableEffect, 0, 0), S_OK);
+                Sleep(60);
+                BOOL en = 7;
+                M((IXAudio2Voice *)us, GetEffectState, 0, &en);
+                EQ("unstarted-disabled-after-pass", en, 0);
+                M(us, DestroyVoice);
+            }
+            M(ru, Release);
         }
         // The mastering voice's chain: a meter on its channels.
         XAUDIO2_VOICE_DETAILS md;
@@ -2079,8 +2123,32 @@ static void family_fx(void) {
     end();
 }
 
+/// Windows' default matrix of a `src`-channel source into `to`
+/// (`dst` channels), `want` row-major by destination.
+static void default_check(IXAudio2 *x, IXAudio2Voice *to, const char *what, UINT32 src, UINT32 dst,
+                          const float *want) {
+    XAUDIO2_SEND_DESCRIPTOR d = {0, to};
+    XAUDIO2_VOICE_SENDS ss = {1, &d};
+    WAVEFORMATEX f = pcm16(RATE, (WORD)src);
+    IXAudio2SourceVoice *q = 0;
+    M(x, CreateSourceVoice, &q, &f, 0, 2.0f, 0, &ss, 0);
+    if (!q) {
+        EQ(what, 0, 1);
+        return;
+    }
+    float g[48];
+    memset(g, 0xcc, sizeof g);
+    M((IXAudio2Voice *)q, GetOutputMatrix, to, src, dst, g);
+    int same = 1;
+    for (UINT32 i = 0; i < src * dst; i++)
+        same &= g[i] > want[i] - 1e-5f && g[i] < want[i] + 1e-5f;
+    YES(what, same);
+    M(q, DestroyVoice);
+}
+
 /// r3's `matrix`, `graph` and `perf2` answers (D561): Windows' default
-/// 5.1-to-stereo matrix, levels beyond ±2^24 and NaN taken and read back,
+/// 5.1-to-stereo matrix (and r5's 7.1 to stereo and quadraphonic to 5.1,
+/// D563), levels beyond ±2^24 and NaN taken and read back,
 /// SetFrequencyRatio(NaN) taken, the mastering voice's GetChannelVolumes
 /// writing nothing, and the resampler counts.
 static void family_matrix(void) {
@@ -2108,6 +2176,20 @@ static void family_matrix(void) {
                 same &= g[i] > want[i] - 1e-5f && g[i] < want[i] + 1e-5f;
             YES("default-6-2", same);
             M(q, DestroyVoice);
+        }
+        // r5 `followup-matrix-default-2-8` and `-4-6` (D563).
+        static const float want82[16] = {1, 0, 0.707946f, 0, 0.707946f, 0, 0.707946f, 0,
+                                          0, 1, 0.707946f, 0, 0, 0.707946f, 0, 0.707946f};
+        default_check(x, (IXAudio2Voice *)s2, "default-8-2", 8, 2, want82);
+        IXAudio2SubmixVoice *s6 = 0;
+        M(x, CreateSubmixVoice, &s6, 6, RATE, 0, 0, 0, 0);
+        if (s6) {
+            static const float want46[24] = {0.808f, 0, 0, 0, 0, 0.808f, 0, 0, 0, 0, 0,      0,
+                                             0,      0, 0, 0, 0, 0,      0.776f, 0.224f, 0, 0, 0.224f, 0.776f};
+            default_check(x, (IXAudio2Voice *)s6, "default-4-6", 4, 6, want46);
+            M(s6, DestroyVoice);
+        } else {
+            EQ("submix-6", 0, 1);
         }
         f = pcm16(RATE, 1);
         q = 0;
@@ -2157,8 +2239,7 @@ static void family_matrix(void) {
             EQ("matrix-mix-48000", p.ActiveMatrixMixCount, 2);
             M(r, DestroyVoice);
         }
-        // A started voice's filter in effect after a pass: minwine's
-        // reading of r3 (to check, D561).
+        // A started voice's filter in effect after a pass (D561, r5).
         IXAudio2SourceVoice *fv = 0;
         M(x, CreateSourceVoice, &fv, &f, XAUDIO2_VOICE_USEFILTER, 2.0f, 0, 0, 0);
         if (fv) {
@@ -2172,8 +2253,9 @@ static void family_matrix(void) {
             Sleep(60);
             memset(&g, 0, sizeof g);
             M((IXAudio2Voice *)fv, GetFilterParameters, &g);
-            mw("filter-started-type", g.Type, 0);
-            mw("filter-started-freq-x1000", (long long)(g.Frequency * 1000), 500);
+            // r5 `followup-filter-started-60ms 0 0.5 1.0` (D563).
+            EQ("filter-started-type", g.Type, 0);
+            EQ("filter-started-freq-x1000", (long long)(g.Frequency * 1000), 500);
             M(fv, DestroyVoice);
         }
         M(s2, DestroyVoice);
