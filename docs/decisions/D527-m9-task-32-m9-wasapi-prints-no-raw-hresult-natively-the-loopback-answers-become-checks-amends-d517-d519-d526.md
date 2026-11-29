@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D528
 - **Superseded by:** —
 
 **Decision.** In native mode `m9_wasapi` prints relations and names only,

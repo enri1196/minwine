@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** D516
+- **Amended by:** D516, D528
 - **Superseded by:** —
 
 **Decision.** Native run r3 settles six more points of mmdevapi, and

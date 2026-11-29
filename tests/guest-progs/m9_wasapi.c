@@ -96,6 +96,17 @@
 // clean client, r6 to r9); the stream latency, still observed, prints as
 // "observe stream-latency zero|positive" (VB-CABLE's was zero in r8 and r9).
 //
+// D528 (native run r10 46244797197, built from 9b6d785, exit 1): r10's one
+// differs line was mmdevapi's DllCanUnloadNow at the end, S_FALSE where r4
+// to r9 answered S_OK. Natively this program makes the same COM calls in
+// the same order as r9's version (slice 14 changed only what it prints) and
+// releases everything it made; the answer reads (an inference, cause not
+// pinned) as the transient D512 found in m9_mmdevice, and D512 ruled out
+// checking Windows' answer at a fixed point. Natively the answer is now
+// observed, "observe unload-end s-ok|s-false", and again a second later
+// ("unload-end-after-1s"); under minwine the S_OK check stays (D512's
+// deterministic rule).
+//
 // Native mode (D496 item 2, for the m9-inherit-windows workflow with
 // audio=vbcable since D511, audio=scream before): without minwine's combase
 // export `minwine_com_set_pump` the program prints "observe native yes", uses
@@ -1019,6 +1030,14 @@ static void family_release(IAudioClient *c, IAudioRenderClient *rc, IAudioClock 
     is(f, "the clock's last Release", M(k, Release), 0);
 }
 
+/// Natively, "observe <what> s-ok|s-false" for a DllCanUnloadNow answer
+/// (D528); any other answer fails the release family, since the page allows
+/// only those two.
+static void observe_unload(const char *what, HRESULT h) {
+    yes(&release_, "DllCanUnloadNow answers S_OK or S_FALSE", h == S_OK || h == S_FALSE);
+    observe(what, h == S_OK ? "s-ok" : h == S_FALSE ? "s-false" : "other");
+}
+
 static DWORD WINAPI run_families(void *arg) {
     (void)arg;
     HRESULT h = co_init(0, COINIT_MULTITHREADED);
@@ -1087,8 +1106,19 @@ static DWORD WINAPI run_families(void *arg) {
     M(enum_, Release);
     unload_fn fn = can_unload();
     yes(&release_, "mmdevapi.dll with DllCanUnloadNow", fn != 0);
-    if (fn)
-        is(&release_, "S_OK once everything is released (no worker, D481)", (unsigned)fn(), S_OK);
+    if (fn) {
+        HRESULT h = fn();
+        if (!native_) {
+            is(&release_, "S_OK once everything is released (no worker, D481)", (unsigned)h, S_OK);
+        } else {
+            // Natively observed, never checked (D512, D528: r4 to r9 S_OK,
+            // r10 S_FALSE after the same calls), and asked again a second
+            // later, as m9_mmdevice does.
+            observe_unload("unload-end", h);
+            Sleep(1000);
+            observe_unload("unload-end-after-1s", fn());
+        }
+    }
     co_uninit();
     return 0;
 }

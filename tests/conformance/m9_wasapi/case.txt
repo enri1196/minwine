@@ -61,6 +61,15 @@
 # are native checks, and the stream latency prints as zero or positive. The
 # source changed, so the case still claims no native-windows profile
 # (D521) until r10 of this version passes.
+# Since D528 (Task 32 slice 15, native run r10 46244797197:
+# docs/m9-evidence/task32-wasapi-r10-windows/m9_wasapi/, exit 1, built from
+# 9b6d785): r10's one differs line was DllCanUnloadNow S_FALSE at the end,
+# after the same COM calls that gave S_OK in r4 to r9 (slice 14 changed
+# only what the program prints, and it releases everything it made). That
+# is D512's transient, so natively the answer is now observed ("observe
+# unload-end s-ok|s-false", again a second later) and checked only under
+# minwine. The source changed, so the case still claims no native-windows
+# profile (D521) until r11 of this version passes.
 exe = m9_wasapi.exe
 since = M9
 oracle = no
