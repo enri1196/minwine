@@ -1,0 +1,11 @@
+observe native yes
+observe stream-latency zero
+differs release S_OK once everything is released (no worker, D481) got 0x1 want 0x0
+activate: ok
+format: ok
+initialize: ok
+buffer: ok
+tone: ok
+convert: ok
+FAIL release S_OK once everything is released (no worker, D481) got 0x1 want 0x0
+m9 wasapi: fail

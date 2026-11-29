@@ -1,0 +1,22 @@
+observe native yes
+observe complete-getresult-null-result-interface set
+observe call-handler-refs-null-path 0x1
+observe call-handler-refs-null-operation 0x1
+observe call-handler-refs-null-iid 0x2
+differs params AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK got 0x0 want 0x80070057
+differs params an interface exactly when the activation succeeded got 0x0 want 0x1
+differs params an unknown activation type got 0x0 want 0x80070057
+differs params an interface exactly when the activation succeeded got 0x0 want 0x1
+differs params a blob of 8 bytes got 0x0 want 0x80070057
+differs params an interface exactly when the activation succeeded got 0x0 want 0x1
+observe params-blob-without-data-handler-refs 0x1
+differs params VT_I4 got 0x0 want 0x80070057
+differs params an interface exactly when the activation succeeded got 0x0 want 0x1
+complete: ok
+call: ok
+paths: ok
+interfaces: ok
+FAIL params AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK got 0x0 want 0x80070057
+capture: ok
+follow: skipped native (needs the audio-loopback harness)
+m9 wasapi activate: fail

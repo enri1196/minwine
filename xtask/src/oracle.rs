@@ -61,6 +61,18 @@
 //!                                                              (optional, one per channel: a tone played into
 //!                                                               `minwine mic feed`: channel, Hz, peak, duration
 //!                                                               ms, offset ms on the case clock)
+//!                                        audio-hotplug = add 1500
+//!                                                              (optional, repeatable, at most 8: add or remove
+//!                                                               `minwine hotplug sink` inside the owned instance
+//!                                                               at ms on the case clock; in time order,
+//!                                                               alternating, starting with add; D491)
+//!                                        audio-default = hotplug 2000
+//!                                                              (optional, repeatable, at most 8: make `minwine
+//!                                                               test sink` or `minwine hotplug sink` the
+//!                                                               instance's default sink at ms on the case clock;
+//!                                                               in time order, never at an audio-hotplug time,
+//!                                                               hotplug only while it exists, the last one
+//!                                                               test; D495)
 //! tests/conformance/<case>/expected/     stdout, stderr, exit, wine-version, work/** (written by this command)
 //! ```
 //!
@@ -86,7 +98,7 @@ use std::time::Duration;
 use crate::conformance::{self, CASE_TIMEOUT, Ended};
 use crate::corpus::{self, Source};
 use crate::m9check::Profile;
-use crate::tone::{AudioCase, Channel, Tone};
+use crate::tone::{AudioCase, Channel, DefaultSink, Hotplug, Tone};
 use crate::util::{self, Result, data_lines};
 
 /// Longest Wine's setup may take, and the longest its server may take to
@@ -141,7 +153,8 @@ pub struct Case {
     pub expect_exit: Option<u32>,
     /// Variables set in minwine's host environment (`host-env`, D262).
     pub host_env: Vec<(String, String)>,
-    /// Starts of lines minwine's raw stderr must hold (`stderr-has`, D262).
+    /// Starts of lines minwine's raw stderr must hold (`stderr-has`, D262);
+    /// a native-windows replay does not apply them (D521).
     pub stderr_has: Vec<String>,
     /// Check ids a self-checking case is expected to fail under minwine
     /// (`xfail`, D533). Non-empty: the verdict comes from the `check` lines.
@@ -151,7 +164,8 @@ pub struct Case {
     /// D537). `oracle = no` only.
     pub second_launch: Option<Vec<String>>,
     /// Starts of lines minwine's raw stderr must not hold (`stderr-lacks`:
-    /// a test's own failure lines, D454's `gamepad-test FAIL`).
+    /// a test's own failure lines, D454's `gamepad-test FAIL`); not applied
+    /// by a native-windows replay either (D521).
     pub stderr_lacks: Vec<String>,
     /// The recording, expected tones and injected tones of an
     /// `audio-loopback` case (D476).
@@ -196,11 +210,19 @@ pub struct HostMeta {
     pub release: Vec<Profile>,
     /// A recorded native Windows run, relative to the repository root.
     pub windows_evidence: Option<String>,
+    /// Where a `physical-audio` run files this case's evidence, relative to
+    /// the repository root (D529 item 3).
+    pub physical_evidence: Option<String>,
 }
 
 impl Default for HostMeta {
     fn default() -> Self {
-        Self { profiles: vec![Profile::NoDisplay], release: Vec::new(), windows_evidence: None }
+        Self {
+            profiles: vec![Profile::NoDisplay],
+            release: Vec::new(),
+            windows_evidence: None,
+            physical_evidence: None,
+        }
     }
 }
 
@@ -288,7 +310,87 @@ pub fn parse_tone(value: &str, inject: bool) -> Result<Tone> {
     Ok(Tone { channel, hz, peak, duration_ms, start_min_ms, start_max_ms })
 }
 
-/// The rules across the audio keys of one case (D476 item 3).
+/// The most `audio-hotplug` lines of a case (D491).
+const MAX_HOTPLUG: usize = 8;
+
+/// An `audio-hotplug` value: `<add|remove> <ms>` (D491).
+pub fn parse_hotplug(value: &str) -> Result<Hotplug> {
+    let f: Vec<&str> = value.split_whitespace().collect();
+    let [action, ms] = f.as_slice() else { return Err("audio-hotplug takes <add|remove> <ms>".into()) };
+    let add = match *action {
+        "add" => true,
+        "remove" => false,
+        other => return Err(format!("audio-hotplug: the action is add or remove, not {other:?}")),
+    };
+    let at_ms: u32 = ms.parse().map_err(|_| format!("audio-hotplug: {ms:?} is not whole ms"))?;
+    if at_ms > MAX_RECORD_MS {
+        return Err(format!("audio-hotplug: {at_ms} ms is past {MAX_RECORD_MS} ms"));
+    }
+    Ok(Hotplug { add, at_ms })
+}
+
+/// The rules across a case's `audio-hotplug` lines (D491 item 1).
+fn check_hotplug(h: &[Hotplug]) -> Result<()> {
+    if h.len() > MAX_HOTPLUG {
+        return Err(format!("at most {MAX_HOTPLUG} audio-hotplug lines"));
+    }
+    for (i, x) in h.iter().enumerate() {
+        if x.add != (i % 2 == 0) {
+            return Err("audio-hotplug lines alternate, starting with add".into());
+        }
+        if i > 0 && x.at_ms <= h[i - 1].at_ms {
+            return Err(format!("audio-hotplug at {} ms is not after the line before it", x.at_ms));
+        }
+    }
+    Ok(())
+}
+
+/// The most `audio-default` lines of a case (D495).
+const MAX_DEFAULT: usize = 8;
+
+/// An `audio-default` value: `<test|hotplug> <ms>` (D495).
+pub fn parse_default(value: &str) -> Result<DefaultSink> {
+    let f: Vec<&str> = value.split_whitespace().collect();
+    let [sink, ms] = f.as_slice() else { return Err("audio-default takes <test|hotplug> <ms>".into()) };
+    let hotplug = match *sink {
+        "test" => false,
+        "hotplug" => true,
+        other => return Err(format!("audio-default: the sink is test or hotplug, not {other:?}")),
+    };
+    let at_ms: u32 = ms.parse().map_err(|_| format!("audio-default: {ms:?} is not whole ms"))?;
+    if at_ms > MAX_RECORD_MS {
+        return Err(format!("audio-default: {at_ms} ms is past {MAX_RECORD_MS} ms"));
+    }
+    Ok(DefaultSink { hotplug, at_ms })
+}
+
+/// The rules across a case's `audio-default` lines and its `audio-hotplug`
+/// lines (D495 item 1).
+fn check_default(d: &[DefaultSink], h: &[Hotplug]) -> Result<()> {
+    if d.len() > MAX_DEFAULT {
+        return Err(format!("at most {MAX_DEFAULT} audio-default lines"));
+    }
+    for (i, x) in d.iter().enumerate() {
+        if i > 0 && x.at_ms <= d[i - 1].at_ms {
+            return Err(format!("audio-default at {} ms is not after the line before it", x.at_ms));
+        }
+        if h.iter().any(|p| p.at_ms == x.at_ms) {
+            return Err(format!("audio-default at {} ms has the time of an audio-hotplug line", x.at_ms));
+        }
+        // The hotplug sink exists after its last add before this time, and
+        // until the remove after it.
+        let present = h.iter().rev().find(|p| p.at_ms < x.at_ms).is_some_and(|p| p.add);
+        if x.hotplug && !present {
+            return Err(format!("audio-default = hotplug at {} ms: the hotplug sink does not exist then", x.at_ms));
+        }
+    }
+    if d.last().is_some_and(|x| x.hotplug) {
+        return Err("the last audio-default line must name test (the instance is shared by the cases)".into());
+    }
+    Ok(())
+}
+
+/// The rules across the audio keys of one case (D476 item 3, D491, D495).
 fn check_audio(a: &AudioCase, profiles: &[Profile]) -> Result<()> {
     if a.is_empty() {
         return Ok(());
@@ -296,6 +398,8 @@ fn check_audio(a: &AudioCase, profiles: &[Profile]) -> Result<()> {
     if !profiles.contains(&Profile::AudioLoopback) {
         return Err("audio keys need the audio-loopback profile".into());
     }
+    check_hotplug(&a.hotplug)?;
+    check_default(&a.default, &a.hotplug)?;
     for (key, tones) in [("audio-tone", &a.expect), ("audio-inject", &a.inject)] {
         if tones.len() == 2 && tones[0].channel == tones[1].channel {
             return Err(format!("{key} names the {} channel twice", tones[0].channel.name()));
@@ -398,6 +502,11 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                     corpus::safe_relative(rel).map_err(at)?;
                     host.windows_evidence = Some(rel.to_string());
                 }
+                "physical-evidence" => {
+                    let rel = v.trim();
+                    corpus::safe_relative(rel).map_err(at)?;
+                    host.physical_evidence = Some(rel.to_string());
+                }
                 "expect-exit" => expect_exit = Some(parse_exit_code(v).map_err(at)?),
                 "host-env" => {
                     let (name, value) =
@@ -451,6 +560,8 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                 }
                 "audio-tone" => audio.expect.push(parse_tone(v, false).map_err(at)?),
                 "audio-inject" => audio.inject.push(parse_tone(v, true).map_err(at)?),
+                "audio-hotplug" => audio.hotplug.push(parse_hotplug(v).map_err(at)?),
+                "audio-default" => audio.default.push(parse_default(v).map_err(at)?),
                 other => return Err(at(format!("unknown key {other:?}"))),
             }
         }
@@ -460,14 +571,20 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         if host.windows_evidence.is_some() && !host.profiles.contains(&Profile::NativeWindows) {
             return Err(format!("{name}/case.txt: windows-evidence needs the native-windows profile"));
         }
+        if host.physical_evidence.is_some() != host.profiles.contains(&Profile::PhysicalAudio) {
+            return Err(format!(
+                "{name}/case.txt: physical-evidence and the physical-audio profile go together (D529)"
+            ));
+        }
         if expect_exit.is_some() && use_oracle {
             return Err(format!("{name}/case.txt: expect-exit needs oracle = no (a golden case has its exit golden)"));
         }
-        if (!host_env.is_empty() || !stderr_has.is_empty() || !stderr_lacks.is_empty())
-            && host.profiles.contains(&Profile::NativeWindows)
-        {
+        // host-env changes the run minwine makes, so a native run is not a
+        // run of the same case; stderr-has and stderr-lacks only check
+        // minwine's own log, which a native replay skips (D262, D521).
+        if !host_env.is_empty() && host.profiles.contains(&Profile::NativeWindows) {
             return Err(format!(
-                "{name}/case.txt: host-env, stderr-has and stderr-lacks have no meaning under native-windows"
+                "{name}/case.txt: host-env changes minwine's run and has no meaning under native-windows (D521)"
             ));
         }
         if !xfail.is_empty() {
@@ -804,8 +921,22 @@ mod tests {
         assert!(load("he-empty", &format!("{base}stderr-has =\n")).is_err(), "empty text");
         assert!(
             load("he-native", &format!("{base}profiles = no-display native-windows\nhost-env = A=1\n")).is_err(),
-            "no meaning on Windows"
+            "host-env changes minwine's run: no native claim (D521)"
         );
+        // stderr-has and stderr-lacks describe minwine's log only: the case
+        // keeps them and may claim native evidence (D521).
+        let native = load(
+            "he-native-stderr",
+            &format!(
+                "{base}profiles = no-display native-windows\nrelease-profiles = no-display native-windows\n\
+                 windows-evidence = docs/m9-evidence/x\nstderr-has = minwine[guest]: restriction x\n\
+                 stderr-lacks = minwine[guest]: winmm:\n"
+            ),
+        )
+        .unwrap();
+        assert_eq!(native[0].stderr_has, vec!["minwine[guest]: restriction x".to_string()]);
+        assert_eq!(native[0].stderr_lacks, vec!["minwine[guest]: winmm:".to_string()]);
+        assert_eq!(native[0].host.windows_evidence.as_deref(), Some("docs/m9-evidence/x"));
     }
 
     #[test]
@@ -908,6 +1039,26 @@ mod tests {
     }
 
     #[test]
+    fn physical_evidence_goes_with_the_physical_audio_profile() {
+        let base = "exe = a.exe\nsince = M9\noracle = no\naudio-record-ms = 3000\n\
+                    audio-tone = left 1000 0.5 500 100..800\n";
+        let c = load(
+            "ph-ok",
+            &format!(
+                "{base}profiles = audio-loopback physical-audio\nphysical-evidence = docs/m9-evidence/task32-physical\n"
+            ),
+        )
+        .unwrap();
+        assert_eq!(c[0].host.physical_evidence.as_deref(), Some("docs/m9-evidence/task32-physical"));
+        assert!(load("ph-missing", &format!("{base}profiles = audio-loopback physical-audio\n")).is_err());
+        assert!(load("ph-stray", &format!("{base}profiles = audio-loopback\nphysical-evidence = docs/x\n")).is_err());
+        assert!(
+            load("ph-escape", &format!("{base}profiles = audio-loopback physical-audio\nphysical-evidence = ../x\n"))
+                .is_err()
+        );
+    }
+
+    #[test]
     fn audio_keys_are_parsed_and_checked() {
         let base = "exe = a.exe\nsince = M9\noracle = no\nprofiles = audio-loopback\n";
         let c = load(
@@ -990,6 +1141,73 @@ mod tests {
         assert!(bad("au-rec0", "audio-record-ms = 0\n"));
         assert!(bad("au-rec-big", "audio-record-ms = 60001\n"));
         assert!(!bad("au-inject-only", "audio-inject = left 1000 0.5 500 0\n"), "an injection needs no recording");
+        // audio-hotplug (D491).
+        let hp = load("au-hp", &format!("{base}audio-hotplug = add 1500\naudio-hotplug = remove 4500\n")).unwrap();
+        assert_eq!(
+            hp[0].audio.hotplug,
+            [Hotplug { add: true, at_ms: 1500 }, Hotplug { add: false, at_ms: 4500 }],
+            "in order"
+        );
+        assert!(!bad("au-hp-end-added", "audio-hotplug = add 0\n"), "the node may stay to the end");
+        assert!(bad("au-hp-remove-first", "audio-hotplug = remove 100\n"), "starts with add");
+        assert!(bad("au-hp-twice", "audio-hotplug = add 100\naudio-hotplug = add 200\n"), "alternates");
+        assert!(bad("au-hp-order", "audio-hotplug = add 200\naudio-hotplug = remove 200\n"), "strictly later");
+        assert!(bad("au-hp-back", "audio-hotplug = add 200\naudio-hotplug = remove 100\n"), "in time order");
+        assert!(bad("au-hp-verb", "audio-hotplug = plug 100\n"));
+        assert!(bad("au-hp-ms", "audio-hotplug = add 1.5\n"));
+        assert!(bad("au-hp-late", "audio-hotplug = add 60001\n"));
+        assert!(bad("au-hp-arity", "audio-hotplug = add\n"));
+        let nine: String =
+            (0..9).map(|i| format!("audio-hotplug = {} {}\n", ["add", "remove"][i % 2], 100 * i)).collect();
+        assert!(bad("au-hp-nine", &nine), "at most 8");
+        assert!(
+            load("au-hp-profile", "exe = a.exe\nsince = M9\naudio-hotplug = add 100\n").is_err(),
+            "needs audio-loopback"
+        );
+        // audio-default (D495).
+        let moves = "audio-hotplug = add 1000\naudio-default = hotplug 1500\naudio-hotplug = remove 3000\n\
+                     audio-default = test 3500\n";
+        let d = load("au-def", &format!("{base}{moves}")).unwrap();
+        assert_eq!(
+            d[0].audio.default,
+            [DefaultSink { hotplug: true, at_ms: 1500 }, DefaultSink { hotplug: false, at_ms: 3500 }]
+        );
+        assert!(!bad("au-def-test", "audio-default = test 100\n"), "test alone");
+        assert!(
+            !bad(
+                "au-def-before-remove",
+                "audio-hotplug = add 100\naudio-default = hotplug 200\naudio-default = test 300\n"
+            ),
+            "the sink may stay"
+        );
+        assert!(bad("au-def-absent", "audio-default = hotplug 100\naudio-default = test 200\n"), "no sink yet");
+        assert!(
+            bad(
+                "au-def-removed",
+                "audio-hotplug = add 100\naudio-hotplug = remove 200\naudio-default = hotplug 300\naudio-default = test 400\n"
+            ),
+            "the sink went"
+        );
+        assert!(
+            bad("au-def-last", "audio-hotplug = add 100\naudio-default = hotplug 200\n"),
+            "the last line names test"
+        );
+        assert!(
+            bad("au-def-same-time", "audio-hotplug = add 100\naudio-default = test 100\n"),
+            "never at an audio-hotplug time"
+        );
+        assert!(bad("au-def-order", "audio-default = test 200\naudio-default = test 200\n"), "strictly later");
+        assert!(bad("au-def-back", "audio-default = test 200\naudio-default = test 100\n"), "in time order");
+        assert!(bad("au-def-sink", "audio-default = mic 100\n"));
+        assert!(bad("au-def-ms", "audio-default = test 1.5\n"));
+        assert!(bad("au-def-late", "audio-default = test 60001\n"));
+        assert!(bad("au-def-arity", "audio-default = test\n"));
+        let nine: String = (0..9).map(|i| format!("audio-default = test {}\n", 100 * i + 1)).collect();
+        assert!(bad("au-def-nine", &nine), "at most 8");
+        assert!(
+            load("au-def-profile", "exe = a.exe\nsince = M9\naudio-default = test 100\n").is_err(),
+            "needs audio-loopback"
+        );
     }
 
     #[test]

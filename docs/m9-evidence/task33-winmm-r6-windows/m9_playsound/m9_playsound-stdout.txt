@@ -1,0 +1,23 @@
+observe native yes
+tone: ok
+stop: ok
+async: ok
+loop: ok
+observe file missing-default 1
+observe file missing-default-error 0
+file: ok
+resource: ok
+observe riff rate-999 1
+observe riff rate-999-error 0
+riff: ok
+observe alias missing-default 1
+observe alias missing-default-error 0
+observe alias asterisk 1
+observe alias asterisk-error 0
+observe alias asterisk-id 1
+observe alias asterisk-id-error 0
+alias: ok
+snd: ok
+flags: ok
+differs threads stop-other-thread returned at once got 0 want 1
+m9 playsound: fail

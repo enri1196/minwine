@@ -1,0 +1,5 @@
+observe native yes
+tone: skipped native no-default-render
+objects: skipped native no-default-render
+events: skipped native no-default-render
+m9 wasapi session: pass

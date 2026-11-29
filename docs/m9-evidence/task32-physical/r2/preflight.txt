@@ -1,0 +1,11 @@
+# physical-audio preflight (D529 item 4): the user's PipeWire session, read with pactl only
+wanted: sink port analog-output-headphones, source port analog-input-rear-mic
+default sink: alsa_output.pci-0000_0e_00.6.analog-stereo
+sink alsa_output.pci-0000_0e_00.6.analog-stereo: state SUSPENDED
+sink alsa_output.pci-0000_0e_00.6.analog-stereo: active port analog-output-headphones (Headphones (type: Headphones, priority: 9900, availability group: Legacy 5, available))
+sink alsa_output.pci-0000_0e_00.6.analog-stereo: volume front-left: 32113 /  49% / -18.59 dB,   front-right: 32113 /  49% / -18.59 dB; balance 0.00 (base volume 65536 / 100% / 0.00 dB), mute no (evidence only; never changed)
+source alsa_input.pci-0000_0e_00.6.analog-stereo: state SUSPENDED
+source alsa_input.pci-0000_0e_00.6.analog-stereo: active port analog-input-rear-mic (Rear Microphone (type: Mic, priority: 8200, availability group: Legacy 2, available))
+source alsa_input.pci-0000_0e_00.6.analog-stereo: volume front-left: 17990 /  27% / -33.69 dB,   front-right: 17990 /  27% / -33.69 dB; balance 0.00 (base volume 6554 /  10% / -60.00 dB), mute no (evidence only; never changed)
+other streams playing to the sink: 0
+preflight: ok

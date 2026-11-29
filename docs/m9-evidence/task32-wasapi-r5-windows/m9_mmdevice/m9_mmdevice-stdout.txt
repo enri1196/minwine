@@ -1,0 +1,22 @@
+observe native yes
+observe unload-only-enumerator 0x1
+observe unload-only-enumerator-after-1s 0x1
+observe unload-devices 0x1
+observe activate-meter 0x0
+observe activate-epvol 0x0
+observe unload-nothing-alive 0x1
+observe unload-registered 0x1
+observe unload-after-notify 0x1
+observe unload-after-notify-after-1s 0x1
+create: ok
+enumerate: ok
+defaults: ok
+ids: ok
+getdevice: ok
+state: ok
+endpoint: ok
+properties: ok
+activate: ok
+unload: ok
+notify: ok
+m9 mmdevice: pass

@@ -1,0 +1,62 @@
+# M9 Task 32 slice 6 (D493, D494, D495; the fixture's rules are D496 item 1):
+# ActivateAudioInterfaceAsync and its following clients through COM and
+# GetProcAddress only (tests/guest-progs/m9_wasapi_activate.c).
+# Self-checking: Wine's mmdevapi is not Windows', and the native probe
+# m9_wasapi_probe has not run yet (D477 item 2), so the program checks only
+# what Microsoft documents and what D493 and D494 decided; their "to check"
+# points (the synchronous E_POINTER, the refused paths' and parameters'
+# results, the session of a following client) are minwine's choices, not
+# Windows' observed behaviour. Inside the profile's own PipeWire instance:
+# the operation and its one MTA completion, the default device interfaces,
+# an SWD path, the refused paths, interfaces and parameters, a capture
+# client from the capture default, and a following render client while the
+# harness moves the default to `minwine hotplug sink`, removes that sink
+# and makes `minwine test sink` the default again (D491, D495). xtask
+# records the test sink's monitor: left 880 Hz at 0.5 before the move, right
+# 1320 Hz at 0.25 after the return; the left 660 Hz tone played while the
+# hotplug sink was the default must not reach the test sink, which the left
+# channel's silence outside its one tone checks.
+# Since D507 (Task 32 slice 7) it also checks what native runs r1
+# (46173802511) and r2 (46174330441) of m9_wasapi_probe settled
+# (docs/m9-evidence/task32-wasapi-probe-r1-windows/,
+# task32-wasapi-probe-r2-windows/): E_INVALIDARG for a NULL path or
+# handler, the NULL IID's access violation, E_ILLEGAL_METHOD_CALL for a
+# handler that is not agile, an early GetActivateResult writing NULL,
+# ERROR_FILE_NOT_FOUND for paths that name no device, E_INVALIDARG for the
+# refused interfaces, and the device before the parameters.
+# Since D512 (Task 32 slice 8, native run r3 46177838678:
+# docs/m9-evidence/task32-wasapi-probe-r3-windows/ and
+# task32-wasapi-r3-windows/m9_wasapi_activate/): E_POINTER for a NULL
+# operation pointer, the handler's reference kept by the NULL IID's fault,
+# GetActivateResult's faults on NULL pointers, E_NOINTERFACE for an unknown
+# IID, STG_E_INVALIDPARAMETER for a blob without data, and the operation's
+# IUnknown as another pointer than the operation.
+# Since D516 (Task 32 slice 9, native run r4 46186161982:
+# docs/m9-evidence/task32-wasapi-probe-r4-windows/ and
+# task32-wasapi-r4-windows/m9_wasapi_activate/): no parameter is judged on
+# a device path; VAD\Process_Loopback with its parameters is the refused
+# (and logged) loopback.
+# Native run r5 (46196453484, built from a3e2e6d, D519): `m9 wasapi
+# activate: pass`, exit 0, no differs line, `follow` skipped natively
+# (docs/m9-evidence/task32-wasapi-r5-windows/m9_wasapi_activate/). The
+# source is unchanged since, so the run is the case's windows-evidence; the
+# replay skips the stderr-has and stderr-lacks lines, which check minwine's
+# log only (D521).
+exe = m9_wasapi_activate.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task32-wasapi-r5-windows/m9_wasapi_activate
+audio-record-ms = 12000
+audio-tone = left 880 0.5 500 0..2500
+audio-tone = right 1320 0.25 500 6500..11000
+audio-hotplug = add 3000
+audio-default = hotplug 3500
+audio-hotplug = remove 6000
+audio-default = test 6500
+# The refused process loopback is logged (D493 item 6); no operation 114
+# status lacks an HRESULT (D482).
+stderr-has = minwine[guest]: restriction wasapi-process-loopback absent: ActivateAudioInterfaceAsync
+stderr-lacks = minwine[guest]: mmdevapi:

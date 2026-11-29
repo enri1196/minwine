@@ -1,0 +1,2 @@
+{"command": "preflight (pactl, read only; WirePlumber state hashed)", "exit": "pass", "duration_ms": 2056, "log": "target/m9/task-05/check/physical-audio/physical"}
+{"command": "reference (pw-cat, pw-record)", "exit": "fail", "duration_ms": 3739, "log": "target/m9/task-05/check/physical-audio/physical"}

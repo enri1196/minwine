@@ -14,7 +14,7 @@ yanked) release at that time, selected by version number, not by upload order.
 
 | Input | Pinned version | Source and identity | Licence | Consumer | Status |
 |---|---|---|---|---|---|
-| SDL3 | 3.4.20 (`release-3.4.20`) | GitHub archive; commit `f00dc919ca35b9756316e86c4777392de442f9b2`; archive SHA-256 `5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb` | Zlib | built by `cargo xtask sdl-build`; bindings `sdl3-sys` 0.7.3 (§1a); always linked (D228) | fetched, verified and built: `sdl3.pc` 3.4.20, Wayland and PipeWire on, X11 off, static (§5) |
+| SDL3 | 3.4.20 (`release-3.4.20`) | GitHub archive; commit `f00dc919ca35b9756316e86c4777392de442f9b2`; archive SHA-256 `5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb` | Zlib | built by `cargo xtask sdl-build` with minwine's verified patch (§5, D497); bindings `sdl3-sys` 0.7.3 (§1a); always linked (D228) | fetched, verified, patched and built: `sdl3.pc` 3.4.20, Wayland and PipeWire on, X11 off, static (§5) |
 | SDL3 source, crates.io | `sdl3-src` 3.4.20 | crate SHA-256 `dc5181b85760f18170dbc15b27b00d5aaaa003058bb14333ec7dd280665ef3a4`; same tree as the SDL archive (checked file for file, only `examples/` and `test/` omitted) | Zlib | equivalent source; not a Cargo dependency yet | verified equal to the upstream tag |
 | FAudio | 26.11 | GitHub archive; commit `0c423758079863fc3044ba26dd00fc89c41f469e`; archive SHA-256 `8fcd197678ad1ab5c95f0901c3770d8d76c1d8b1da819f6873db599807ad7d03` | Zlib | XAudio2 facade (Task 34, D221) | fetched, verified and built by `cargo xtask faudio-build` (static, against the pinned SDL3; §5) |
 | CMake | 4.4.5 | `cmake-4.4.5-linux-x86_64.tar.gz`, SHA-256 `ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0` (equal to the upstream `cmake-4.4.5-SHA-256.txt`) | BSD-3-Clause | builds SDL and FAudio | fetched, verified, runs (`cmake version 4.4.5`) |
@@ -86,6 +86,33 @@ Its closure adds 4 crates.io packages to `Cargo.lock`, and nothing else:
 The `unsafe` counts are the lines of each crate's `src/` that contain the
 word, at these versions.
 
+## 1e. CI-only test inputs (D477, D511)
+
+Downloaded only inside a GitHub Actions job, never on a development host,
+never committed, and never used by a build, a test or minwine itself.
+
+| Input | Pinned version | Source and identity | Licence | Consumer | Status |
+|---|---|---|---|---|---|
+| VB-CABLE (VB-Audio Virtual Cable, virtual audio driver) | Driver Pack 46 (listed by the vendor as 1.29 MB, NOV 2026) | `https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip` (the vendor's page `https://vb-audio.com/Cable/`); 1,324,680 bytes, archive SHA-256 `bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90` (no vendor checksum exists; printed by the pin run 46185779708 on 2026-11-28 and pinned here and in the workflow's `VBCABLE_ZIP_SIZE`/`VBCABLE_ZIP_SHA256`); the files the install uses, pinned by SHA-256 in `VBCABLE_FILES` from the same run: `vbMmeCable64_win10.inf` `cecf9181b6c85842d707330efc594824a749a1d9e01db46eba0e60e72f0a66ee`, `vbaudio_cable64_win10.cat` `5d24c17858b49ad83bb856c66c24c5c2aecdb89cbaae2f8179c15d351124fa9f` (signed by Microsoft Windows Hardware Compatibility Publisher, EKU 1.3.6.1.4.1.311.10.3.5, WHQL), `vbaudio_cable64_win10.sys` `7ebcbbe7004d185f7b29613cd27fdc2dd71c1712224b767a74d2f66bdc33a7ef`, `vbaudio_cable64arm_win10.sys` `85c217af826c2e1d478b52afc7c2248889c8478030d44e8134bd4c23b8915216` | donationware: free for end users and personal use, a licence needed for professional or business use; minwine is a personal project (the user's decision of 2026-11-28, D511), so the free use applies | `.github/workflows/m9-inherit-windows.yml` with `audio=vbcable`: M9 Task 32's and 33's native runs from r4 on (D511) | fetched and checked only inside CI, never on a development host, never committed; installed with Windows' SetupAPI and newdev only (no devcon), no certificate trusted |
+| Scream (virtual audio driver) | 4.0 (tag `4.0`, commit `aa11ca9127c52dbd84879547ce6609b4ba02522a`, released 2022-09-17) | `https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip`, 614,427 bytes; archive SHA-256 `fa33e25f9a46c61e4e0cd83362c51c3d2a45c6fe4091aad7507e240e40f1a520` (printed by the pin run 46173812177 on 2026-11-28 after the blob ids matched; the releases API gives no digest for this asset); the files the install uses are checked against their git blob ids at the tag: `Install/driver/x64/Scream.inf` `bb917a70696959a2fd7a3047525658c0526b860c` (LF form), `Install/driver/x64/Scream.sys` `3520d98e7c5478a2ac6fe8ac84aff0bc05f95639`, `Install/driver/x64/scream.cat` `4310f041f6128bcb90d547d0315f561c3f90a600`, `Install/helpers/devcon-x64.exe` `ae9a38963a779c1b0f79b3d51d309a6ed42a2e42` | MS-PL | none since D511 (was `.github/workflows/m9-inherit-windows.yml` with `audio=scream`: M9 Task 32's native runs r2 and r3, D477 item 2, D508) | **retired** (D511, 2026-11-28): run r3 (46177838678) showed its catalog's and driver's signer certificate (Sectigo, expired 2023-07-06) "not within its validity period", the install hung and no endpoint appeared; the workflow no longer fetches it |
+
+VB-CABLE's x64 Windows 10 driver package is installed the way `devcon
+install vbMmeCable64_win10.inf VBAudioVACWDM` does it, through SetupAPI and
+newdev called from the job's PowerShell (D511). Its catalog's signer and
+EKUs are recorded (`1.3.6.1.4.1.311.10.3.5` is WHQL,
+`1.3.6.1.4.1.311.10.3.5.1` attestation signing): run r3 shows
+CodeIntegrity event 3085 ("will disable WHQL driver enforcement for this
+boot session") on `windows-2025`, so an attestation-signed driver loads
+today, and an image that enforces WHQL could refuse it; that refusal would
+be recorded as the run's outcome. Since D508 the job also records,
+read-only, the device's service and PnP state, the signatures' status
+messages, the CodeIntegrity (3084/3085 since boot), Kernel-PnP and System
+log entries, test signing, Secure Boot and memory integrity, then restarts
+the audio services and polls for an endpoint for up to 60 s. Nothing on the
+runner's security settings is changed; the runner user's microphone
+consent for desktop programs is set to Allow, a per-user privacy setting
+on an ephemeral runner (D511).
+
 ## 2. Cryptography for Tasks 36–38 (selected, not yet locked)
 
 The plan requires mature, permissively licensed primitives and no hand-written
@@ -151,10 +178,30 @@ test vectors that check them.
 ## 5. The SDL build
 
 `cargo xtask sdl-build` does the whole step: it fetches and verifies CMake and
-SDL (as `fetch-tools` does), configures with the pinned CMake, builds with Ninja,
-installs into `target/deps/sdl3-3.4.20`, and checks that the installed
-`sdl3.pc` names 3.4.20. SDL is always linked (D228), so this step must run
-before any build of the workspace, on the development host and in CI.
+SDL (as `fetch-tools` does), applies minwine's patches (below), configures with
+the pinned CMake, builds with Ninja, installs into `target/deps/sdl3-3.4.20`,
+and checks that the installed `sdl3.pc` names 3.4.20. SDL is always linked
+(D228), so this step must run before any build of the workspace, on the
+development host and in CI.
+
+**minwine's patch (D497).** SDL is built from the verified archive with one
+patch, a committed file checked against its own SHA-256 before use:
+
+| Patch | SHA-256 | What it changes |
+|---|---|---|
+| `xtask/patches/sdl-3.4.20-pipewire-dont-reconnect.patch` | `1aa61209be761c64eee00e8aadff7ece846f4071d51163e6dcd55d65eece759b` | `src/audio/pipewire/SDL_pipewire.c`, `PIPEWIRE_OpenDevice`: a stream opened on a specific node (`target.object` set) also gets `node.dont-reconnect = true`, so WirePlumber's `linking.follow-default-target` does not move it to the next default; SDL moves the devices opened as a default itself |
+
+The archive pin is unchanged. `sdl-build` unpacks the archive afresh into
+`target/deps/sdl3-patched/` and applies the patches with
+`patch -p1 --batch --fuzz=0` (GNU patch; a patch that does not apply exactly
+stops the build), then writes a stamp of the archive and patch hashes; a tree
+whose stamp matches is reused. A new tree also removes `target/deps/sdl3-build`
+and runs `cargo clean -p sdl3-sys` (debug and release): `sdl3-sys`'s build script
+does not watch `libSDL3.a`, so cargo would otherwise keep linking the old
+library. The tree `fetch-tools` unpacks, `target/deps/SDL-release-3.4.20/`, stays
+as upstream ships it. The changed code is marked as altered (Zlib's third
+condition). `cargo test -p xtask` checks each patch against its pin
+(`the_sdl_patches_match_their_pins`).
 
 Evidence on the development host (2026-11-07): `target/deps/sdl3-build/CMakeCache.txt`
 has `SDL_STATIC=ON`, `SDL_SHARED=OFF`, `SDL_WAYLAND=ON`, `SDL_PIPEWIRE=ON`,
@@ -168,7 +215,9 @@ CI builds it in the `host` and `guest` jobs of `.github/workflows/ci.yml`, after
 installing `ninja-build build-essential pkg-config libwayland-dev wayland-protocols
 libxkbcommon-dev libegl-dev libgles-dev libdecor-0-dev libpipewire-0.3-dev`. That package set
 was checked in a clean `ubuntu:24.04` container: the build completes and every
-pkg-config module the configure reads is found.
+pkg-config module the configure reads is found. GNU `patch`, which applies
+minwine's patch (D497), comes with `build-essential` (through `dpkg-dev`); not
+re-checked in a container since the patch was added.
 
 `.cargo/config.toml` points `PKG_CONFIG_LIBDIR` at the pinned prefix, so the
 system SDL3 is never used. If the prefix is missing, the build fails at link

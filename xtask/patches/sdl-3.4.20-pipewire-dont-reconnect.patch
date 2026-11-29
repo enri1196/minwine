@@ -1,0 +1,26 @@
+minwine's patch to SDL 3.4.20 (release-3.4.20, archive SHA-256
+5cb56d4223a41283f3c2baf6f1263fba171692409ae405a50417a7c8e7e28deb),
+applied by `cargo xtask sdl-build` after the archive and this file are
+verified (docs/dependencies.md §5, decision D497). Zlib licence: this
+is an altered source version, marked as such in the changed code.
+
+A stream opened on a specific PipeWire node gets node.dont-reconnect,
+so WirePlumber's linking.follow-default-target no longer moves it to
+the next default. SDL moves the logical devices opened as a default
+itself (SDL_DefaultAudioDeviceChanged).
+
+--- a/src/audio/pipewire/SDL_pipewire.c
++++ b/src/audio/pipewire/SDL_pipewire.c
+@@ -1207,6 +1207,12 @@
+         const struct io_node *node = io_list_get_by_id(node_id);
+         if (node) {
+             PIPEWIRE_pw_properties_set(props, PW_KEY_TARGET_OBJECT, node->path);
++            // minwine: altered from upstream SDL 3.4.20 (minwine decision D497).
++            // Keep a stream opened on a specific node there: SDL itself moves the
++            // logical devices opened as a default (SDL_DefaultAudioDeviceChanged),
++            // and WirePlumber's linking.follow-default-target must not also move
++            // this one to the next default.
++            PIPEWIRE_pw_properties_set(props, PW_KEY_NODE_DONT_RECONNECT, "true");
+         }
+         PIPEWIRE_pw_thread_loop_unlock(hotplug_loop);
+     }

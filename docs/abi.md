@@ -499,6 +499,8 @@ each DLL's `build.rs`.
 | xinput1_4.dll (M9 Task 29, D454) | `0x3FF8_1600_0000` |
 | dinput8.dll (M9 Task 30, D460) | `0x3FF8_1700_0000` |
 | dinput.dll (M9 Task 30, D460) | `0x3FF8_1800_0000` |
+| mmdevapi.dll (M9 Task 32, D479) | `0x3FF8_1900_0000` |
+| winmm.dll (M9 Task 33, D505) | `0x3FF8_1A00_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -3449,7 +3451,7 @@ joystick that is not a gamepad (in connection order):
   DI_NOTATTACHED to GetDeviceStatus, and makes Acquire DIERR_UNPLUGGED and
   CreateDevice DIERR_DEVICENOTREG until it comes back.
 
-## M9 audio service (D467 to D469, D472 to D475)
+## M9 audio service (D467 to D469, D472 to D475, D478)
 
 M9 Task 31 appends window-bridge operation **114 `AUDIO`**
 (`nt_types::window::AUDIO`, `LAST` is now 114), `[selector, ...]`, the
@@ -3525,6 +3527,7 @@ generation from 1 above it; never 0.
 | 11 `READ` | id, out*, max frames | at most `max frames` (and the capacity) to `out`; high half: bits 32 to 62 the frames, bit 63 `DISCONTINUITY` (data was discarded before them). `out` 0 is refused before anything is taken; a copy that fails loses those frames and the next read reports the discontinuity |
 | 12 `STATUS` | id, out* | the status record; allowed in every state |
 | 13 `GAIN` | id, gain, factors*, count | `gain`: an f32's bits (SDL's scalar stream gain); `count` f32 factors, one per channel (at most 8), applied by the copy, or 0 for none |
+| 14 `EVENT` | id, event handle | the event the stream's relay and the audio waker set from now on, replacing OPEN's or an earlier EVENT's; 0 clears it (D478, for `IAudioClient::SetEventHandle` after `Initialize`). A stale id answers `STATUS_INVALID_HANDLE` before the handle is looked at; a refused handle changes nothing. Allowed in every state, invalidated included; it takes only the runtime's stream-metadata lock (no stream lock, no SDL call). A wake already being handled may set the previous event once |
 
 FORMAT's and OPEN's reasons (`audio::REASON_*`): 1 the encoding, 2 the
 channels, 3 the rate, 4 a mask with fewer speakers than channels, 5 a
@@ -3606,3 +3609,355 @@ of each stream they changed, then the NOTIFY event when a notification
 waits. CLOSE ends the watch; at the process's end `stop_platform` ends
 every watch and closes every stream before the platform stops. A process
 holds at most 64 streams, so at most 64 eventfds and watches.
+
+## M9 mmdevapi.dll (D477, D479 to D496)
+
+M9 Task 32 adds the guest DLL **`mmdevapi.dll`** (`0x3FF8_1900_0000`),
+the first of the audio DLLs over operation 114. No syscall number, NT call
+or window-bridge operation is added.
+
+**Exports and imports.** `ActivateAudioInterfaceAsync` (D493) at ordinal
+17, `DllCanUnloadNow` at 35 and `DllGetClassObject` at 36, Windows'
+ordinals (native runs r1 and r2, D507). It imports ntdll
+(`RtlAllocateHeap`, `RtlFreeHeap`, the SRW lock functions), kernelbase
+(`GetProcessHeap`, `CreateThread`, `CreateEventW`, `WaitForSingleObject`,
+`GetModuleHandleExW`, `CloseHandle`, `SetEvent`, `GetModuleFileNameW`,
+`GetCurrentProcessId`) and combase (`CoTaskMemAlloc`,
+`CoTaskMemFree`, `CoCreateFreeThreadedMarshaler`, `CoInitializeEx`,
+`CoUninitialize`, `CoCreateGuid`). It has no `DllMain` export (D11). The seven
+undocumented exports are absent (D477 item 4).
+
+**The class.** The registry's seed level 5 adds
+`HKLM\SOFTWARE\Classes\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}`
+(`CLSID_MMDeviceEnumerator`) with the subkey `InprocServer32`: default value
+`%SystemRoot%\System32\MMDevApi.dll` (REG_EXPAND_SZ, Windows' spelling,
+D512; a store seeded before D512 keeps `%SystemRoot%\System32\mmdevapi.dll`
+and one seeded before D507 its REG_SZ `C:\Windows\System32\mmdevapi.dll`),
+`ThreadingModel` `Both` (D479, D507). Seed level 6 gives the class key its
+default value `MMDeviceEnumerator class` (D507). `CoCreateInstance` gives
+the process's one enumerator, which the DLL never frees; the DLL is pinned
+when it is made (D507). `DllCanUnloadNow` answers `S_OK` exactly when no
+object, class factory or `LockServer` lock is alive and the program holds
+no reference to the enumerator (its count is at the DLL's own reference,
+D516); the notification worker, registrations and the pins do not count
+(D512).
+
+**Endpoint IDs** (D480). `{0.0.0.00000000}.{guid}` for a playback endpoint
+and `{0.0.1.00000000}.{guid}` for a capture endpoint, where `guid` is the
+endpoint's stable GUID from operation 114's ENDPOINTS (D467, D472) in lower
+case: 55 UTF-16 units. Operation 114's active endpoints are
+`DEVICE_STATE_ACTIVE`, its absent ones `DEVICE_STATE_NOTPRESENT`. The
+direction's one default answers all three roles.
+
+**Notifications** (D481, D490). The first successful
+`RegisterEndpointNotificationCallback` or `RegisterAudioSessionNotification`
+pins the DLL (not counted by `DllCanUnloadNow`, D512) and starts one worker thread for the process (MTA). It owns
+operation 114's `NOTIFY` event and is the only reader of `NOTIFICATIONS`;
+the guest audio DLLs of Tasks 33 and 34 must not take `NOTIFY` while it
+does. It drops what was queued before it started, then calls the
+registered clients for each record under an SRW lock that
+`UnregisterEndpointNotificationCallback` takes exclusive: an added endpoint
+gives `OnDeviceAdded` then `OnDeviceStateChanged(ACTIVE)`, a removed one
+`OnDeviceStateChanged(NOTPRESENT)` (never `OnDeviceRemoved`: it stays in the
+table, absent) and disconnects its sessions, a default change
+`OnDefaultDeviceChanged` once per role, and a format record
+`OnPropertyValueChanged(PKEY_AudioEngine_DeviceFormat)` when that property's
+value changes. The DLL wakes the same worker with `SetEvent` for session
+events. The property store holds `PKEY_Device_FriendlyName` and
+`PKEY_AudioEngine_DeviceFormat` (`VT_BLOB`, the endpoint's mix format as a
+40-byte `WAVEFORMATEXTENSIBLE` in a CoTaskMem block). `OpenPropertyStore`
+gives it for `STGM_READ`, `STGM_WRITE` and `STGM_READWRITE`; it stays
+read-only (`SetValue` `E_ACCESSDENIED`, `Commit` `S_OK`, D516).
+`IMMDevice::Activate` with a NULL IID faults in the caller (D516).
+
+**Statuses** (D482, D486). `wasapi::status::hresult` maps operation 114's
+statuses to HRESULTs; a status without a documented HRESULT answers
+`E_FAIL` and logs `mmdevapi: operation 114 answered 0x...` once. Three call
+sites map their own: Initialize's OPEN (`STATUS_NO_SUCH_DEVICE` is
+`AUDCLNT_E_DEVICE_INVALIDATED`, `STATUS_INVALID_BUFFER_SIZE`
+`AUDCLNT_E_BUFFER_SIZE_ERROR`), SetEventHandle's EVENT (a refused handle is
+`E_INVALIDARG`) and IsFormatSupported's FORMAT (`STATUS_NO_SUCH_DEVICE` is
+`AUDCLNT_E_DEVICE_INVALIDATED`).
+
+**The audio client** (D483 to D486). `IMMDevice::Activate` with
+IID_IAudioClient, IID_IAudioClient2 or IID_IAudioClient3 gives one object
+(IAudioClient3's vtable, the free-threaded marshaler aggregated) bound to
+the endpoint: `Initialize` opens a *fixed* operation 114 stream on the
+endpoint's GUID (OPEN, no event), and the last reference closes it
+(CLOSE). Its calls map onto operation 114 as follows:
+
+| method | operation 114 |
+|---|---|
+| GetMixFormat, IsFormatSupported, GetDevicePeriod, IAudioClient3's queries | ENDPOINTS (the endpoint's state and SDL's device format), and FORMAT for a format IsFormatSupported supports exactly |
+| Initialize, InitializeSharedAudioStream | OPEN with the stream's format (the six slots read from WAVEFORMATEX or WAVEFORMATEXTENSIBLE) and a capacity of at least two SDL device buffers |
+| GetCurrentPadding, IAudioRenderClient::GetBuffer, the clock | STATUS (padding, `consumed`, the epoch, the query time) |
+| Start, Stop, Reset | START_STREAM, STOP_STREAM, RESET |
+| SetEventHandle | EVENT |
+| IAudioRenderClient::ReleaseBuffer | WRITE of the released frames from the client's own buffer (flag `SILENT` for `AUDCLNT_BUFFERFLAGS_SILENT`) |
+| IAudioStreamVolume's and the session volumes' setters (render) | GAIN: the session's master volume (0 when muted) as SDL's gain, and the stream's times the session's channel levels as one factor per channel (none when all are 1.0) |
+| IAudioCaptureClient::GetBuffer | STATUS (padding, `captured`), then READ of the next packet (at most one engine period) into the client's own buffer; a second STATUS after a discontinuity |
+
+The mix format is a `WAVEFORMATEXTENSIBLE`, 32-bit float at 48000 Hz with
+SDL's channel count (1, 2, 4, 6 or 8, else 2) and its `KSAUDIO_SPEAKER_*`
+mask. IsFormatSupported's closest match is the mix format; a format at the
+mix rate and channels is supported whatever its mask, and opens in the mix
+format's speaker order (D517). GetMixFormat, IsFormatSupported's closest match and
+GetCurrentSharedModeEnginePeriod return fresh `CoTaskMemAlloc` blocks.
+GetDevicePeriod and GetStreamLatency are SDL's device buffer as a duration
+(no latency is measured). IAudioClock gives bytes and `nAvgBytesPerSec`,
+with STATUS's query time as the QPC position (100 ns, D475 item 9).
+GetService gives IAudioRenderClient (render) or IAudioCaptureClient
+(capture), IAudioClock (IAudioClock2 by QueryInterface) and
+IAudioStreamVolume, each holding a reference on its client (the render or
+capture client and the clock are one object per client while they live,
+D517, D519), and
+ISimpleAudioVolume, IChannelAudioVolume and IAudioSessionControl
+(IAudioSessionControl2 by QueryInterface), each holding a reference on the
+client's session. A refused loopback or rate-adjust stream flag logs
+`restriction wasapi-stream-flag absent: ...` once; an unknown flag answers
+`AUDCLNT_E_INVALID_STREAM_FLAG` (D517). IAudioClock2's device position
+counts across Reset in frames of SDL's device rate (D517). Reset answers
+`S_OK` also on a stream already reset, and the first capture packet after
+Initialize carries `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY` (D519).
+
+**ActivateAudioInterfaceAsync** (D493, D494, D507, D512). A NULL path or
+handler answers `E_INVALIDARG`, a NULL operation pointer `E_POINTER`, with
+nothing written; a handler that answers neither IAgileObject nor IMarshal
+answers `E_ILLEGAL_METHOD_CALL` with `*activationOperation` NULL and no
+completion; then the call AddRefs the handler and reads the IID (a NULL IID
+faults in the caller with that reference held, as on Windows); a `VT_BLOB`
+with a size and no data answers `STG_E_INVALIDPARAMETER` (`0x80030057`);
+otherwise the call copies the path (at most 256 units) and the PROPVARIANT
+and returns an `IActivateAudioInterfaceAsyncOperation` (the free-threaded
+marshaler aggregated; its IUnknown is another pointer than the operation,
+as on Windows) at once. One thread per call (`CreateThread`, the first call
+pins the DLL) enters the MTA, activates, stores the result, then calls
+`ActivateCompleted` once; `GetActivateResult` answers
+`E_ILLEGAL_METHOD_CALL` (`0x8000000E`) before that (writing NULL to the
+interface and leaving the result untouched), then `S_OK` with the
+result and a new reference on the client (NULL on failure); it writes the
+interface, then the result, and a NULL pointer faults in the caller. The operation
+holds the handler and the client until it is freed. Paths:
+`{E6327CAD-DCEC-4949-AE8A-991E976A79D2}` and
+`{2EEF81BE-33FA-4800-9670-1CD474972C3F}` (either case) give a *following*
+client: its OPEN and FORMAT name no GUID, so operation 114 reroutes its
+stream when the default changes or goes, and it is never invalidated; its
+endpoint queries answer for the default at each call, and its session is
+on the default at Initialize. `\\?\SWD#MMDEVAPI#<endpoint id>#<class of its
+flow>` gives a fixed client, which stays on its endpoint when the default
+changes (as one from IMMDevice::Activate does; D497). The results come in
+this order (D507): other paths `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)`
+(`0x80070002`), `VAD\Process_Loopback` `E_INVALIDARG` (with
+`AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK` parameters logged once as
+`restriction wasapi-process-loopback absent: ...`); the session managers,
+IAudioEndpointVolume, IAudioMeterInformation and IDeviceTopology
+`E_INVALIDARG`, any other interface but IAudioClient/2/3 `E_NOINTERFACE`;
+no default `E_NOTFOUND`, an absent
+endpoint `AUDCLNT_E_DEVICE_INVALIDATED`. On a device path the activation
+parameters are not judged (D516).
+
+**Capture** (D488). A capture client's packet is at most one engine period
+of the frames ready; GetCurrentPadding and GetNextPacketSize give the next
+packet's size, `AUDCLNT_S_BUFFER_EMPTY` answers an empty GetBuffer, and
+`ReleaseBuffer(0)` keeps the packet for the next GetBuffer. READ's
+`DISCONTINUITY` bit is `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY`; the device
+position is STATUS's `captured` less its padding, flagged
+`AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR` when a second STATUS disagrees; the QPC
+position is STATUS's query time. The capture clock counts `captured`. A
+capture stream's stream and session volumes are applied by the DLL to its
+copy of each packet; no GAIN is sent for it.
+
+**Sessions** (D489). One table for the process, at most 32 sessions, keyed
+by the endpoint, the session GUID (NULL is GUID_NULL, the default session)
+and `AUDCLNT_STREAMFLAGS_CROSSPROCESS`; a cross-process session holds this
+process's streams only. Each initialised client joins one. The state is
+active (a running stream) or inactive, also once the last stream went
+(D519: GetState never answers expired); every session gets its own
+grouping parameter (`CoCreateGuid`), and every successful SetMasterVolume
+or SetMute queues an event, its context a pointer to GUID_NULL when the
+caller gave none (D519). `IMMDevice::Activate` gives
+IAudioSessionManager and IAudioSessionManager2 on one object (the
+free-threaded marshaler aggregated), whose GetAudioSessionControl and
+GetSimpleAudioVolume make the session when absent; GetSessionEnumerator,
+Register/UnregisterSessionNotification and Register/UnregisterDuckNotification
+answer `E_NOTIMPL` and log `restriction wasapi-session-enumeration absent:
+...` once. RegisterAudioSessionNotification calls the client's AddRef and
+Unregister its Release; at most 64 registrations. Session events
+(`OnSimpleVolumeChanged`, `OnChannelVolumeChanged`, `OnStateChanged`,
+`OnDisplayNameChanged`, `OnIconPathChanged`, `OnGroupingParamChanged`,
+`OnSessionDisconnected(DisconnectReasonDeviceRemoval)`) are queued (at most
+64; a loss logs `mmdevapi: session events lost` once) and delivered by the
+notification worker under a second SRW lock with D481's no-callback-after-
+Unregister rule, while an IAudioSessionControl of the session or a session
+manager of its endpoint is alive. A session whose endpoint was removed
+answers `AUDCLNT_E_DEVICE_INVALIDATED`. Session channel levels that cannot
+be mapped onto a stream of another channel count log `restriction
+wasapi-session-channel-volume absent: ...` once.
+
+## M9 winmm.dll (D499 to D518)
+
+M9 Task 33 adds the guest DLL **`winmm.dll`** (`0x3FF8_1A00_0000`). Slice 2
+gives it the time functions and `mmsystemGetVersion`; slice 3 settles them
+against native runs r1 to r3 (D509) and adds D499's 19 midiOut and
+midiStream functions and the 23 waveOut functions, answering as Windows
+does without a device (D510); slice 4 gives waveOut its devices and
+streams over our `mmdevapi.dll` (D513, D514); slice 5 adds PlaySound and
+sndPlaySound over that waveOut (D518). No syscall number, NT call or
+window-bridge operation is added.
+
+**Exports and imports.** 55 functions, each at Windows' ordinal (native
+run r1 `exports-winmm`, D510 item 5; the table starts at 10): `PlaySound`,
+`PlaySoundA` and `PlaySoundW` (10 to 12; `PlaySound` is an export of its
+own that plays as `PlaySoundA`, D520), the 19 MIDI functions (69 to 92),
+`mmsystemGetVersion` (134), `sndPlaySoundA` and `sndPlaySoundW` (135, 136),
+the seven time functions (137 to 143) and the 23 waveOut functions (160 to
+182). It imports ntdll
+(`RtlAllocateHeap`, `RtlFreeHeap`, the SRW lock functions, `RtlWaitOnAddress`,
+`RtlWakeAddressAll`, `RtlGetInterruptTimePrecise`, `NtSetTimerResolution`)
+and kernelbase (`GetProcessHeap`, `CreateThread`, `ResumeThread`,
+`SetThreadPriority`, `GetCurrentThreadId`, `GetModuleHandleExW`,
+`LoadLibraryW`, `GetProcAddress`, `CreateEventW`, `CreateWaitableTimerExW`,
+`SetWaitableTimer`, `WaitForSingleObject`, `WaitForMultipleObjects`,
+`SetEvent`, `PulseEvent`, `CloseHandle`, `Sleep`, and for PlaySound
+`ResetEvent`, `MultiByteToWideChar`, `SearchPathW`, `CreateFileW`,
+`GetFileSizeEx`, `ReadFile`, `GetModuleFileNameW`, `FindResourceW`,
+`LoadResource`, `LockResource`, `SizeofResource`, `RegOpenKeyExW`,
+`RegQueryValueExW`, `RegCloseKey`, `ExpandEnvironmentStringsW`); user32 is loaded on
+first need, for `IsWindow` when an open names a window callback and for
+`PostMessageW`/`PostThreadMessageW` when a waveOut stream has a window or
+thread callback; combase (`CoInitializeEx`, `CoCreateInstance`,
+`CoTaskMemFree`, `PropVariantClear`) and mmdevapi
+(`ActivateAudioInterfaceAsync`) are loaded by waveOut's worker thread at
+the first call that needs a device (D500 item 7, D513 item 2). It has no
+`DllMain` export (D11).
+`winmm.dll` stays in `docs/known-dlls.txt`: the loader synthesizes the
+fail-closed stand-in only when no `winmm.dll` is found; with this one in
+System32 a static import of another winmm name binds to the loader's
+logging thunk and `GetProcAddress` of it returns NULL, as before
+(D505 item 1).
+
+**Clock.** `timeGetTime` is `RtlGetInterruptTimePrecise / 10,000`,
+truncated to a DWORD: milliseconds from process start, the base of
+`GetTickCount` (D53), at 1 ms with or without a period (D502 item 3).
+`timeGetSystemTime` writes `TIME_MS` and the same value into a 12-byte
+`MMTIME` (`TIMERR_STRUCT` below 12 bytes and for NULL, D509 item 2).
+`timeGetDevCaps` answers `{1, 1000000}` (`TIMERR_NOCANDO` for NULL or fewer
+than 8 bytes). `mmsystemGetVersion` answers `0x030A` (D505 item 6).
+
+**Periods** (D502 item 2, D505 item 5, D509 item 3). A count per value
+from 1 up (past 1,000,000 too, as Windows), at most 64 distinct values at
+once; 0, an end without a begin and a 65th value answer `TIMERR_NOCANDO`. While any count
+is held, winmm holds one `NtSetTimerResolution` request at the smallest held
+value × 10,000 (saturated to 32 bits) and releases it with the last count,
+so `timeBeginPeriod(1)` gives the guest's threads D391's 1 ns timer slack.
+
+**Multimedia timers** (D502 item 1, D505 items 3 and 4, D509). The first
+`timeSetEvent` makes an auto-reset command event and a high-resolution
+synchronization timer (an `IRTimer`, D345), pins winmm and starts one timer
+thread at `THREAD_PRIORITY_TIME_CRITICAL`, never waited for. The thread
+runs every event, one at a time, without the table's lock:
+`lpTimeProc(uTimerID, 0, dwUser, 0, 0)`, `SetEvent` or `PulseEvent`.
+Deadlines are 64-bit interrupt time; a periodic event's next deadline is its
+deadline plus the period, so a deadline missed while a callback ran runs at
+once, one run per missed deadline, as Windows catches up. A one-shot event
+exists until its callback returns. At most 256 events; IDs are `serial ×
+16 + (slot mod 16)` (Windows' deltas), never 0, never one still held.
+`timeKillEvent` removes the event; with `TIME_KILL_SYNCHRONOUS`, from
+another thread, during its callback, it waits for that callback to return;
+an ID that is not an event answers `TIMERR_NOCANDO`, 0 `TIMERR_NOERROR`. A
+delay outside 1 to 1,000,000 ms or an unknown `fuEvent` bit answers NULL; a
+NULL function (never called) and SET with PULSE (it sets) are accepted. Log lines, once each: `winmm: 256 timer events are set;
+timeSetEvent refused`, `winmm: 64 period values are held; timeBeginPeriod
+refused`, `winmm: the timer thread could not start; timeSetEvent refused`.
+
+**MIDI, and waveOut without a device** (D510). `midiOutGetNumDevs` answers
+0, and so does `waveOutGetNumDevs` when mmdevapi has no active render
+endpoint. Capabilities answer 0 for a
+size of 0, `MMSYSERR_INVALPARAM` for NULL, then `MMSYSERR_BADDEVICEID` for
+every ID, the mappers included. Opens refuse NULL pointers (and, for MIDI,
+`cMidi` other than 1 and a window callback that is not a window) with
+`MMSYSERR_INVALPARAM`, then answer `MMSYSERR_BADDEVICEID` with the out
+handle NULL. Every handle call answers `MMSYSERR_INVALHANDLE`, except that
+`midiOutLongMsg` and `waveOutWrite` answer an unprepared header first
+(`MIDIERR_UNPREPARED`, `WAVERR_UNPREPARED`), `waveOutUnprepareHeader` of
+one answers 0, and the calls that also take a device ID
+(`midiOutSetVolume`, `waveOutGetVolume`, `waveOutSetVolume`,
+`waveOutMessage`) answer `MMSYSERR_BADDEVICEID`. The error-text functions
+give Windows' texts (from run r1) for `MMSYSERR` 0 to 20 and `WAVERR` 32 to
+35 or `MIDIERR` 64 to 71, cut to the buffer and NUL-terminated, and
+`MMSYSERR_BADERRNUM` otherwise.
+
+**waveOut with devices** (D513, D514; native run r4). Device `i` is the
+`i`-th active render endpoint of `IMMDeviceEnumerator::EnumAudioEndpoints`,
+read again at every call that names a device ID. One worker thread per
+process (MTA, `THREAD_PRIORITY_HIGHEST`, the DLL pinned) makes every COM
+call; program threads hand it commands and wait, and a call from a
+callback it runs is served inline. `WAVE_MAPPER`, `WAVE_MAPPED` and
+`WAVE_MAPPED_DEFAULT_COMMUNICATION_DEVICE` streams are following clients
+(`ActivateAudioInterfaceAsync` on `DEVINTERFACE_AUDIO_RENDER`), a device ID
+a fixed client (`IMMDevice::Activate`): shared mode, event-driven,
+`AUTOCONVERTPCM | SRC_DEFAULT_QUALITY`, a 100 ms buffer, every client's
+event the worker's one wake event. A stream's handle is the address of its
+heap block. Queued `WAVEHDR`s are linked through their `reserved` field
+(`lpNext` and `dwUser` are never written); their bytes are fed as the
+client has room, a partial frame at the end of the queue dropped, and each
+header is returned (`WHDR_DONE`, then its callback) once the frames
+written less the client's padding pass its last frame, never from a timer;
+the worker also wakes every 50 ms while a stream is open. Loops follow
+`WHDR_BEGINLOOP`/`WHDR_ENDLOOP`/`dwLoops`. `WOM_OPEN` and `WOM_CLOSE` run
+on the caller's thread inside `waveOutOpen` and `waveOutClose`, `WOM_DONE`
+on the worker (`CALLBACK_FUNCTION`: `proc(hwo, msg, dwInstance, header or 0,
+0)`; `CALLBACK_WINDOW`/`_THREAD`: `PostMessageW`/`PostThreadMessageW` with
+the same values `0x3BB`, `0x3BC`, `0x3BD`, `wParam` the handle, `lParam` the
+header; `CALLBACK_EVENT`: `SetEvent`). `waveOutClose` lets the last 60 ms of
+consumed audio play before it stops the client. Volume is the stream's
+session: the larger word over 0xFFFF the master volume
+(ISimpleAudioVolume), the ratios the channel volumes
+(IChannelAudioVolume). Log lines, once each: `restriction winmm-acm absent`,
+`restriction winmm-format absent`, `restriction winmm-playback-rate
+absent`, `winmm: the waveOut worker thread could not start`, `winmm: COM or
+mmdevapi is not available to waveOut`, `winmm: 64 waveOut streams are
+open`, `winmm: more render endpoints than waveOut keeps`.
+
+**PlaySound and sndPlaySound** (D518, D520, D523; native runs r1 to r6,
+`ps-*`). A NULL name stops the process's asynchronous sound and waits until
+it stopped (TRUE); a synchronous sound on another thread is not stopped and
+is waited for (D523). The
+source is, in order: `SND_ALIAS_ID` (the eight `sndAlias` IDs; another
+value `ERROR_RESOURCE_NAME_NOT_FOUND`), `SND_RESOURCE` (`FindResourceW(hmod,
+name, "WAVE")`, its error), `SND_MEMORY` (the RIFF image: its chunks walked up to
+the RIFF size plus 8 bytes, its `data` chunk read to its own size, D523), `SND_ALIAS`, `SND_FILENAME`, or neither or both of these (the
+alias, then a file). An alias is the default value (REG_SZ or
+REG_EXPAND_SZ, expanded) of `HKCU\AppEvents\Schemes\Apps\<app>\<alias>\.Current`,
+`<app>` `.Default` or, with `SND_APPLICATION`, the executable's name
+without its extension; a file is found with `SearchPathW`, `.wav` added
+to a name without an extension. A name of 256 characters or more fails
+with the last error untouched. A synchronous call whose name is not found
+leaves `ERROR_PATH_NOT_FOUND` when the last sound the process started came
+from memory and neither `PlaySound(NULL)` nor a refused memory image came
+since, else `ERROR_FILE_NOT_FOUND` (D520, D523); an asynchronous one
+answers TRUE with `ERROR_FILE_NOT_FOUND`, while an unknown alias ID or
+resource answers FALSE either way (D523); without `SND_NODEFAULT`
+the alias `.Default` is tried, and minwine seeds no scheme. The parser
+takes the first `fmt ` chunk and the first `data` chunk after it, skips the
+others, refuses truncated chunks (in memory a `data` chunk past the RIFF
+size keeps its own size; its bytes are read on the caller's thread, so an
+unreadable page raises the access violation in the call, D523) and any
+format `waveOutOpen` on `WAVE_MAPPER` refuses (FALSE, last error
+untouched; compressed and beyond-the-service formats logged). One sound at
+a time per process: a sound found stops the playing asynchronous one and
+waits, or waits for a synchronous one on another thread without stopping
+it; a sound not found leaves the playing one; a refused memory image stops
+it as a NULL name does (D523); `SND_NOSTOP` answers FALSE while one plays.
+A synchronous sound plays on its caller, an asynchronous one (a copy of its
+data, made on the caller's thread) on a thread winmm starts for it (the
+DLL pinned); beside a synchronous sound on another thread the asynchronous
+call returns at once and its thread waits for that sound to end (D523); each is one `WAVE_MAPPER` stream with
+`CALLBACK_EVENT` and one header (`WHDR_BEGINLOOP | WHDR_ENDLOOP`, `dwLoops`
+0xFFFFFFFF for `SND_LOOP | SND_ASYNC`), reset when stopped. Without a wave
+device a synchronous call answers FALSE and an asynchronous one TRUE.
+`SND_PURGE`, `SND_NOWAIT`, `SND_SENTRY` and `SND_RING` are ignored. Log
+lines, once each: `restriction winmm-acm absent: PlaySound ...`,
+`restriction winmm-format absent: PlaySound ...`, `restriction
+winmm-playsound-system absent` (`SND_SYSTEM` plays in the process's own
+session), `winmm: PlaySound could not start its thread`.

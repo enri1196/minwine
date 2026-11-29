@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-11
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D502
 - **Superseded by:** —
 
 **Scope.** Task 08's second slice: instruction 4 (one scheduler for window

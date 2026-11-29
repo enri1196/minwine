@@ -1,0 +1,9 @@
+observe native yes
+activate: skipped native no-default-render
+format: skipped native no-default-render
+initialize: skipped native no-default-render
+buffer: skipped native no-default-render
+tone: skipped native no-default-render
+convert: skipped native no-default-render
+release: skipped native no-default-render
+m9 wasapi: pass

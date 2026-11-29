@@ -177,6 +177,147 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     WirePlumber with null sinks and a loopback microphone, records the
     sink's monitor and injects tones (D470, D476), and the
     m9_audio_service fixture, which drives operation 114 there (D471).
+- mmdevapi's device half (M9 Task 32 slice 3, D477, D479 to D482): a new
+  `mmdevapi.dll` registered as `CLSID_MMDeviceEnumerator`, with
+  IMMDeviceEnumerator (enumeration, the default of each role, GetDevice),
+  IMMDeviceCollection, IMMDevice and IMMEndpoint over operation 114's
+  endpoint table, a read-only IPropertyStore with PKEY_Device_FriendlyName,
+  CoTaskMem-owned IDs and values, and notification registration with its
+  worker thread. Only documented behaviour is claimed; the rest waits for
+  the native probe. The m9_mmdevice case checks it in the `audio-loopback`
+  profile.
+- WASAPI's shared-mode render half (M9 Task 32 slice 4, D483 to D487):
+  `IMMDevice::Activate` gives IAudioClient, IAudioClient2 and IAudioClient3
+  on one object over an operation 114 stream: the state machine,
+  Initialize's checks (exclusive mode refused, loopback and rate adjustment
+  left out), the 48 kHz float mix format, IsFormatSupported with a built
+  closest match, AUTOCONVERTPCM, periods and buffer sizes from SDL's device
+  buffer, IAudioRenderClient's checkout sequencing and silent and partial
+  releases, event-driven mode set by the stream's relay, IAudioClock and
+  IAudioClock2 (bytes, STATUS's query time) and IAudioStreamVolume
+  (per-channel factors). Services keep their client alive. Points the
+  documentation leaves open are marked "to check" against the native probe.
+  The m9_wasapi case checks it in the `audio-loopback` profile, with two
+  tones captured independently.
+- WASAPI's capture, sessions and device notifications (M9 Task 32 slice 5,
+  D488 to D492): IAudioCaptureClient with packets of at most one engine
+  period, GetCurrentPadding and GetNextPacketSize naming the next packet,
+  discontinuity and timestamp-error flags, device positions that count
+  discarded frames, and event-driven capture; audio sessions keyed by
+  endpoint and session GUID, with IAudioSessionControl/2,
+  ISimpleAudioVolume, IChannelAudioVolume and IAudioSessionManager/2, the
+  session volumes applied to the samples (GAIN for render, the DLL's own
+  copy for capture) and session events on the notification worker, with
+  no callback after Unregister; IMMNotificationClient delivery of device
+  arrival, loss, default and format changes, `OnSessionDisconnected` and
+  AUDCLNT_E_DEVICE_INVALIDATED for a removed device; and
+  PKEY_AudioEngine_DeviceFormat. The session enumerator and duck
+  notifications answer E_NOTIMPL, logged. The m9_wasapi_capture,
+  m9_wasapi_session and m9_wasapi_hotplug cases check them in the
+  `audio-loopback` profile, whose new `audio-hotplug` case key adds and
+  removes a sink inside its own PipeWire instance (D491).
+- ActivateAudioInterfaceAsync (M9 Task 32 slice 6, D493 to D496): the
+  export, its IActivateAudioInterfaceAsyncOperation and one completion per
+  call on an MTA thread of its own; `DEVINTERFACE_AUDIO_RENDER` and
+  `_CAPTURE` give following clients that move with the default device
+  (automatic stream routing), an endpoint's `\\?\SWD#MMDEVAPI#...` path a
+  fixed one; IAudioClient/2/3 only; process loopback and other paths,
+  interfaces and parameters refused. The m9_wasapi_activate case checks it
+  in the `audio-loopback` profile, whose new `audio-default` key moves the
+  default sink inside its own PipeWire instance (D495); the WASAPI
+  fixtures gained a native mode for the m9-inherit-windows workflow
+  (D496), not run yet.
+- Fixed audio clients stay on their endpoint (M9 Task 32, D497): a client
+  from IMMDevice::Activate or an endpoint's SWD path keeps playing there
+  when the default device changes. The pinned SDL is built with one
+  verified patch (`xtask/patches/`) that sets `node.dont-reconnect` on
+  its PipeWire streams to a specific node, so WirePlumber's
+  `linking.follow-default-target` no longer moves them; following
+  clients move through SDL's own default migration. The m9_wasapi_fixed
+  case checks it in the `audio-loopback` profile.
+- mmdevapi as native runs r1 and r2 show Windows without an endpoint (M9
+  Task 32 slice 7, D507): Windows' export ordinals, one enumerator per
+  process that DllCanUnloadNow does not count, the class name and a
+  REG_EXPAND_SZ server (seed level 6), Windows' argument answers of
+  EnumAudioEndpoints, GetDefaultAudioEndpoint and GetDevice, and
+  ActivateAudioInterfaceAsync's NULL and non-agile answers, its
+  ERROR_FILE_NOT_FOUND for unknown paths, E_INVALIDARG for refused
+  interfaces and the device checked before the parameters.
+- mmdevapi as native run r3 shows it (M9 Task 32 slice 8, D512):
+  DllCanUnloadNow counts only the objects a program holds besides the
+  enumerator (Windows' own answer varies between runs), and
+  ActivateAudioInterfaceAsync answers a NULL operation pointer with
+  E_POINTER, an unknown IID with E_NOINTERFACE and a blob it cannot copy
+  with STG_E_INVALIDPARAMETER; GetActivateResult faults on NULL pointers;
+  the operation's IUnknown is its own pointer; the class's server is spelt
+  `MMDevApi.dll`. The native runs now use VB-CABLE instead of Scream
+  (D511), installed through SetupAPI.
+- mmdevapi and WASAPI as native run r4 shows them with VB-CABLE's endpoints
+  (M9 Task 32 slice 9, D516, D517): the property store opens in every mode
+  and stays read-only (SetValue E_ACCESSDENIED, Commit S_OK); a NULL IID to
+  IMMDevice::Activate faults; ActivateAudioInterfaceAsync does not judge
+  parameters on a device path; DllCanUnloadNow counts the program's
+  references to the enumerator; IsFormatSupported's closest match is the
+  mix format and the mask is not compared; Initialize answers exclusive
+  mode with AUDCLNT_E_UNSUPPORTED_FORMAT, an unknown flag with
+  AUDCLNT_E_INVALID_STREAM_FLAG, SRC_DEFAULT_QUALITY alone and a negative
+  duration with E_INVALIDARG, and rounds durations down; a second
+  SetEventHandle is E_UNEXPECTED; GetBuffer(0) writes NULL; one render
+  client per client; IAgileObject on the client; the clock's
+  characteristics are 1 and its device position counts across Reset; an
+  empty capture GetBuffer writes NULL data; a session without a stream is
+  inactive, its grouping parameter is not GUID_NULL and NULL value pointers
+  answer RPC_X_NULL_REF_POINTER. After native run r5 (slice 10, D519):
+  Reset is S_OK on a stream already reset, the clock is one object while it
+  lives, the first capture packet carries DATA_DISCONTINUITY, each session
+  has its own grouping parameter and stays inactive after its last stream,
+  and every session volume call raises an event.
+- winmm's time functions (M9 Task 33 slice 2, D502, D504 to D506): a new
+  `winmm.dll` with timeGetTime (1 ms steps from process start, GetTickCount's
+  base), timeGetSystemTime, timeGetDevCaps, timeBeginPeriod/timeEndPeriod
+  (a count per value, holding one NtSetTimerResolution request at the
+  smallest, so `timeBeginPeriod(1)` gives D391's timer slack), timeSetEvent
+  and timeKillEvent (one TIME_CRITICAL timer thread on a high-resolution
+  waitable timer, periods on a grid without drift, EVENT_SET and
+  EVENT_PULSE, TIME_KILL_SYNCHRONOUS, kills from the callback) and
+  mmsystemGetVersion. Any other winmm import still binds to a fail-closed
+  thunk. The m9_winmm case checks it.
+- winmm against native Windows, and MIDI and waveOut without a device (M9
+  Task 33 slice 3, D509, D510): native runs r1 to r3 settled the time
+  functions (timeGetSystemTime's TIMERR_STRUCT for NULL, period values past
+  the maximum accepted, timeKillEvent's TIMERR_NOCANDO, a NULL function and
+  SET with PULSE accepted, missed periods caught up, Windows' ID shape); the
+  19 midiOut/midiStream functions the targets import and the 23 waveOut
+  functions answer as Windows does with no device (counts of 0,
+  MMSYSERR_BADDEVICEID opens, MMSYSERR_INVALHANDLE handle calls, header
+  checks first, Windows' error texts), every export at Windows' ordinal. The
+  m9_winmm_nodevice case checks them.
+- waveOut with devices (M9 Task 33 slice 4, D513 to D515): the active
+  render endpoints of mmdevapi as wave devices, WAVE_MAPPER (and
+  WAVE_MAPPED) as a following client, device IDs as fixed clients, one MTA
+  worker thread making every COM call; capabilities, the format matrix
+  (compressed and beyond-the-audio-service formats refused with a logged
+  restriction), the open flags and callback targets, the WAVEHDR rules,
+  WOM_DONE only once played, loops and waveOutBreakLoop, pause, restart,
+  reset, TIME_SAMPLES/TIME_BYTES positions, the session volume, pitch,
+  rate, waveOutGetID and waveOutMessage, each as native run r4 showed. The
+  m9_waveout case checks them with two tones and a default-device change
+  in the audio-loopback profile.
+- PlaySound and sndPlaySound (M9 Task 33 slice 5, D518): PCM and float
+  WAVE data from memory, files, WAVE resources and HKCU\AppEvents\Schemes
+  aliases (no scheme is seeded, so no default sound), played through
+  winmm's own waveOut on WAVE_MAPPER, one sound at a time per process:
+  SND_SYNC on the caller, SND_ASYNC on a thread of its own, SND_LOOP,
+  SND_NOSTOP, SND_NODEFAULT and stops, each as native runs r1 to r5
+  showed (slice 6, D520: the not-found code, stops that leave a
+  synchronous sound or a sound not found, `.wav` added, the RIFF walk;
+  slice 7, D523, native run r6: stops wait for a synchronous sound on
+  another thread, a refused memory image stops the playing sound, the
+  asynchronous not-found answers, a memory `data` chunk read to its own
+  size);
+  malformed and compressed data refused. The m9_playsound case checks them
+  with two tones in the audio-loopback profile; m9_waveout passed natively
+  in run r5.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

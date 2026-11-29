@@ -1,0 +1,93 @@
+# M9 Task 32 slice 4 (D483 to D487; the fixture's rules are D487): WASAPI's
+# shared-mode render half through COM only (tests/guest-progs/m9_wasapi.c).
+# Self-checking: Wine's mmdevapi is not Windows', and the native probe
+# m9_wasapi_probe has not run yet (D477 item 2), so the program checks only
+# what Microsoft documents and what D483 to D486 decided; their "to check"
+# points are minwine's choices, not Windows' observed behaviour. Inside the
+# profile's own PipeWire instance: IAudioClient/2/3 on `minwine test sink`,
+# the mix format and IsFormatSupported, Initialize's checks, the render
+# buffer's sequencing, event-driven refill, the clock, the stream volume,
+# Stop/Reset/Start and the services' lifetimes. xtask records the sink's
+# monitor and checks two tones: left 880 Hz at 0.5 (written at 1.0 by a
+# 48000 Hz float client with its left stream volume at 0.5), then right
+# 1320 Hz at 0.25 (written by a 44100 Hz 16-bit client through
+# AUTOCONVERTPCM), each client's other channel silent.
+# Since D517 (Task 32 slice 9, native run r4 46186161982:
+# docs/m9-evidence/task32-wasapi-probe-r4-windows/ and
+# task32-wasapi-r4-windows/m9_wasapi/): Windows' answers for an unknown
+# share mode, exclusive mode, an unknown stream flag, SRC_DEFAULT_QUALITY
+# alone, a negative duration, a second SetEventHandle, GetBuffer(0), the one
+# render client, IAudioClockAdjustment, IAgileObject, the clock's
+# characteristics and GetDevicePosition before Start.
+# Since D519 (Task 32 slice 10, native run r5 46196453484:
+# docs/m9-evidence/task32-wasapi-r5-windows/m9_wasapi/, exit 6): Reset is
+# S_OK on a fresh stream and again; natively the loopback flag is observed
+# last (r5's other four differs lines came from a client of the device a
+# loopback stream had touched).
+# Since D522 (Task 32 slice 11, native run r6 46200099519:
+# docs/m9-evidence/task32-wasapi-r6-windows/m9_wasapi/, exit 4): r6 refuted
+# that reading; the four lines came from the checked client itself, on which
+# six Initialize calls had been refused first. The refusals now run last on
+# a client of their own, whose later answers are checked under minwine and
+# observed natively. r6 ran the version before D522 and failed.
+# Since D524 (Task 32 slice 12, native run r7 46203353579:
+# docs/m9-evidence/task32-wasapi-r7-windows/m9_wasapi/, exit 4, built from
+# f91dfce): r7 refuted D522's reading too; the checked client, which no
+# refusal touched, gave the same four lines. Both clients that gave them had
+# calls refused before Initialize and a second Initialize after it; which
+# one leaves the state is unexplained. Those calls now run on a client of
+# their own (observed natively as "observe again-then-*"), and the checked
+# client has only Initialize 200 ms. r7 ran the version before D524 and
+# failed, so the case claims no native-windows profile until a passing run
+# of this version is filed.
+# Since D526 (Task 32 slice 13, native run r8 46205436371:
+# docs/m9-evidence/task32-wasapi-probe-r8-windows/ and
+# task32-wasapi-r8-windows/m9_wasapi/, exit 0, built from 51778aa): the
+# probe's replays show the second Initialize alone leaves the state
+# (GetStreamLatency AUDCLNT_E_DEVICE_INVALIDATED, ISimpleAudioVolume and
+# IAudioClockAdjustment AUDCLNT_E_NOT_INITIALIZED), and minwine now
+# reproduces it; the `again-then`, `refused-then` and `refused-next` answers
+# are checks in both modes. r8 passed natively but ran the version before
+# D526, whose source changed, so the case still claims no native-windows
+# profile (D521) until a passing run of this version is filed.
+# Since D527 (Task 32 slice 14, native run r9 46243657325:
+# docs/m9-evidence/task32-wasapi-r9-windows/m9_wasapi/, exit 0, built from
+# 80e65e8): r9 passed with no differs line, but its native-mode "observe"
+# lines printed raw HRESULTs (0x plus eight hex digits), which the
+# native-windows replay refuses as absolute values, so the case cannot
+# claim it. The program now prints relations and names only: the
+# `again-then`, `refused-then` and `refused-next` answers are checks alone,
+# the loopback flag's answers (r4 to r9, r6 to r9 for the client after it)
+# are native checks, and the stream latency prints as zero or positive. The
+# source changed, so the case still claims no native-windows profile
+# (D521) until r10 of this version passes.
+# Since D528 (Task 32 slice 15, native run r10 46244797197:
+# docs/m9-evidence/task32-wasapi-r10-windows/m9_wasapi/, exit 1, built from
+# 9b6d785): r10's one differs line was DllCanUnloadNow S_FALSE at the end,
+# after the same COM calls that gave S_OK in r4 to r9 (slice 14 changed
+# only what the program prints, and it releases everything it made). That
+# is D512's transient, so natively the answer is now observed ("observe
+# unload-end s-ok|s-false", again a second later) and checked only under
+# minwine. The source changed, so the case still claims no native-windows
+# profile (D521) until r11 of this version passes.
+# Native run r11 (run 46245854644, windows-2025 with VB-CABLE, built from
+# b0d984d): `m9 wasapi: pass`, exit 0, no differs line, no raw HRESULT
+# (docs/m9-evidence/task32-wasapi-r11-windows/m9_wasapi/). It observed
+# DllCanUnloadNow S_FALSE at the end and S_OK a second later, which fits
+# D528's transient reading. The source and k32.h are unchanged since
+# b0d984d, so the run is the case's windows-evidence; the replay skips the
+# stderr-has and stderr-lacks lines, which check minwine's log only (D521).
+exe = m9_wasapi.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task32-wasapi-r11-windows/m9_wasapi
+audio-record-ms = 6000
+audio-tone = left 880 0.5 600 0..2500
+audio-tone = right 1320 0.25 600 600..4500
+# No operation 114 status lacks an HRESULT (D482); slice 5 ended D486 item
+# 1's temporary service refusal and its line (D489 item 9, D492 item 4).
+stderr-lacks = minwine[guest]: mmdevapi:
+stderr-lacks = minwine[guest]: restriction wasapi-audio-service

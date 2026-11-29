@@ -611,6 +611,11 @@ pub mod audio {
     /// `[id, gain, factors*, count]`: `gain` an f32's bits; `count` f32
     /// factors, one per channel, or 0 for none.
     pub const GAIN: u64 = 13;
+    /// `[id, event handle]`: the event stream `id`'s relay signals from now
+    /// on, replacing OPEN's or an earlier EVENT's; 0 clears it (D478). A
+    /// stale id is refused before the handle is looked at; allowed in every
+    /// stream state.
+    pub const EVENT: u64 = 14;
 
     /// FORMAT's and OPEN's `tag`: `WAVE_FORMAT_PCM`.
     pub const TAG_PCM: u64 = 1;

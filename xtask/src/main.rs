@@ -18,6 +18,7 @@ mod loopback;
 mod m9;
 mod m9check;
 mod oracle;
+mod physical;
 mod targets;
 mod tone;
 mod util;
@@ -78,11 +79,15 @@ Checks
   m9-host-check [--probe-display] [--probe-audio]
                                               minwine doctor as JSON in target/m9/task-02/host-check.json
   m9-check --profile <name> [--start-compositor] [--allow-physical-desktop]
-           [--evidence <dir>] [case...]
+           [--allow-physical-audio --sink <node> --source <node> [--sink-port P] [--source-port P]]
+           [--rehearse] [--evidence <dir>] [case...]
                                               run the M9 cases of one host profile (unit-mock, no-display,
                                               nested-wayland, physical-desktop, controller, audio-loopback,
-                                              native-windows); results.json and environment.json in
-                                              target/m9/task-05/check/<profile>/; absent is never a pass
+                                              physical-audio, native-windows); results.json and
+                                              environment.json in target/m9/task-05/check/<profile>/;
+                                              absent is never a pass; physical-audio joins the user's
+                                              PipeWire session only with its flag, and plays
+                                              loud only after a quiet probe passed (D529, D530)
   targets [--check] [--tier T] [--status S]   validate and list tests/targets/manifest.txt (plan §5.2)
   ci [--without-math-reference]               fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, apiset-table --check, api-status --strict;

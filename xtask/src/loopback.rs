@@ -12,6 +12,9 @@
 //! - The recorder is `pw-record --raw` on the sink's monitor; the injector
 //!   is `pw-cat -p --raw` into the microphone feed. Both use 32-bit float
 //!   stereo at 48000 Hz ([`tone::RATE`]).
+//! - A case's `audio-hotplug` actions add and remove `minwine hotplug sink`
+//!   with `pw-cli`, and its `audio-default` actions make a sink the default
+//!   with `pw-metadata`, inside the instance, at their times (D491, D495).
 
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
@@ -24,8 +27,8 @@ use crate::conformance::{self, Ended};
 use crate::tone::{self, AudioCase, Channel, Tone};
 use crate::util::{self, Result};
 
-/// What the profile runs; all must be on `PATH` (D476 item 2).
-pub const TOOLS: [&str; 6] = ["pipewire", "wireplumber", "pw-cli", "pw-record", "pw-cat", "wpctl"];
+/// What the profile runs; all must be on `PATH` (D476 item 2, D495).
+pub const TOOLS: [&str; 7] = ["pipewire", "wireplumber", "pw-cli", "pw-record", "pw-cat", "wpctl", "pw-metadata"];
 /// A Unix socket path, with its final NUL, must fit in this many bytes.
 pub const SOCKET_LIMIT: usize = 108;
 /// How long the instance may take to list its nodes.
@@ -45,6 +48,11 @@ pub const SINK: &str = "minwine-test-sink";
 pub const MIC_FEED: &str = "minwine-mic-feed";
 /// The loopback microphone.
 pub const MIC: &str = "minwine-test-mic";
+/// The sink `audio-hotplug` adds and removes (D491).
+pub const HOTPLUG_SINK: &str = "minwine-hotplug-sink";
+/// How long one `pw-cli` of a hotplug action, or one `pw-metadata` of a
+/// default action, may take.
+const HOTPLUG_LIMIT: Duration = Duration::from_secs(5);
 /// The variables removed from everything run in the instance (D470).
 pub const CLEARED: [&str; 6] =
     ["DBUS_SESSION_BUS_ADDRESS", "PULSE_SERVER", "PIPEWIRE_REMOTE", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"];
@@ -174,7 +182,7 @@ impl Owned {
 
 /// Run `cmd` (already set up for the instance) to completion within
 /// `limit`, with its output in `out`.
-fn bounded_output(cmd: &mut Command, out: &Path, limit: Duration) -> Result<(Ended, String)> {
+pub(crate) fn bounded_output(cmd: &mut Command, out: &Path, limit: Duration) -> Result<(Ended, String)> {
     let file = std::fs::File::create(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let mut child = cmd
         .stdin(Stdio::null())
@@ -326,6 +334,11 @@ impl Instance {
         .collect()
     }
 
+    /// WirePlumber's state directory inside the instance (D529 item 7).
+    pub fn wireplumber_state(&self) -> PathBuf {
+        self.state.join("wireplumber")
+    }
+
     /// `program` with the instance's environment.
     pub fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut cmd = Command::new(program);
@@ -366,6 +379,10 @@ impl Drop for Instance {
     }
 }
 
+/// `pw-record`'s node properties for a sink's monitor and for a source.
+const RECORD_MONITOR_PROPS: &str = "{ stream.capture.sink = true node.dont-reconnect = true }";
+const RECORD_PROPS: &str = "{ node.dont-reconnect = true }";
+
 /// A running `pw-record`.
 pub struct Recorder {
     owned: Owned,
@@ -376,12 +393,23 @@ impl Recorder {
     /// Record `target` to `path`: the monitor of a sink (`monitor` true,
     /// `stream.capture.sink`) or a source.
     pub fn start(inst: &Instance, target: &str, monitor: bool, path: &Path) -> Result<Recorder> {
-        let mut cmd = inst.command("pw-record");
+        // `node.dont-reconnect` keeps it on its target: WirePlumber's
+        // `linking.follow-default-target` would otherwise move a stream on
+        // the default sink to the next default (D495 item 3).
+        Self::start_command(
+            inst.command("pw-record"),
+            target,
+            if monitor { RECORD_MONITOR_PROPS } else { RECORD_PROPS },
+            path,
+        )
+    }
+
+    /// Record `target` to `path` with `cmd` (a `pw-record` set up for its
+    /// PipeWire session) and the stream properties `props` (D529: the
+    /// physical session's own).
+    pub fn start_command(mut cmd: Command, target: &str, props: &str, path: &Path) -> Result<Recorder> {
         cmd.args(["--raw", "--format", "f32", "--rate", &tone::RATE.to_string(), "--channels", "2"]);
-        cmd.args(["--target", target]);
-        if monitor {
-            cmd.args(["-P", "{ stream.capture.sink = true }"]);
-        }
+        cmd.args(["--target", target, "-P", props]);
         cmd.arg(path);
         let owned = spawn(&mut cmd, "pw-record", &path.with_extension("record.log"))?;
         Ok(Recorder { owned, path: path.into() })
@@ -413,9 +441,18 @@ impl Recorder {
 
 /// Start `pw-cat` playing the raw file `file` into `target`.
 pub fn play(inst: &Instance, target: &str, file: &Path) -> Result<Owned> {
-    let mut cmd = inst.command("pw-cat");
+    play_command(inst.command("pw-cat"), target, None, file)
+}
+
+/// Start `cmd` (a `pw-cat` set up for its PipeWire session) playing the raw
+/// file `file` into `target`, with the stream properties `props` if given.
+pub fn play_command(mut cmd: Command, target: &str, props: Option<&str>, file: &Path) -> Result<Owned> {
     cmd.args(["-p", "--raw", "--format", "f32", "--rate", &tone::RATE.to_string(), "--channels", "2"]);
-    cmd.args(["--target", target]).arg(file);
+    cmd.args(["--target", target]);
+    if let Some(p) = props {
+        cmd.args(["-P", p]);
+    }
+    cmd.arg(file);
     spawn(&mut cmd, "pw-cat", &file.with_extension("play.log"))
 }
 
@@ -435,8 +472,79 @@ pub fn finish_player(mut p: Owned, limit: Duration) -> Vec<String> {
     problems
 }
 
+/// `pw-cli`'s arguments for a hotplug action (D491 item 2): a lingering null
+/// sink, or its removal.
+pub fn hotplug_args(add: bool) -> Vec<String> {
+    if add {
+        vec![
+            "create-node".into(),
+            "adapter".into(),
+            format!(
+                "{{ factory.name=support.null-audio-sink node.name={HOTPLUG_SINK} \
+                 node.description=\"minwine hotplug sink\" media.class=Audio/Sink audio.position=[FL FR] \
+                 audio.rate=48000 object.linger=true }}"
+            ),
+        ]
+    } else {
+        vec!["destroy".into(), HOTPLUG_SINK.into()]
+    }
+}
+
+/// `pw-metadata`'s arguments for a default action (D495 item 2): the
+/// configured default sink, as `wpctl set-default` writes it, by node name.
+pub fn default_args(hotplug: bool) -> Vec<String> {
+    let node = if hotplug { HOTPLUG_SINK } else { SINK };
+    vec![
+        "-n".into(),
+        "default".into(),
+        "0".into(),
+        "default.configured.audio.sink".into(),
+        format!("{{ \"name\": \"{node}\" }}"),
+        "Spa:String:JSON".into(),
+    ]
+}
+
+/// The hotplug and default actions of a case, merged in time order: the
+/// time, what to name in a problem, and the command (D491, D495).
+fn actions(inst: &Instance, audio: &AudioCase) -> Vec<(u32, String, Command)> {
+    let mut out: Vec<(u32, String, Command)> = Vec::new();
+    for h in &audio.hotplug {
+        let mut c = inst.command("pw-cli");
+        c.args(hotplug_args(h.add));
+        out.push((h.at_ms, format!("audio-hotplug {} at {} ms", if h.add { "add" } else { "remove" }, h.at_ms), c));
+    }
+    for d in &audio.default {
+        let mut c = inst.command("pw-metadata");
+        c.args(default_args(d.hotplug));
+        out.push((
+            d.at_ms,
+            format!("audio-default {} at {} ms", if d.hotplug { "hotplug" } else { "test" }, d.at_ms),
+            c,
+        ));
+    }
+    out.sort_by_key(|a| a.0);
+    out
+}
+
+/// Run the actions at their times from `clock`: each command in a process
+/// group of its own, bounded, its group's leftovers killed by exact PID.
+/// The problems seen.
+fn run_actions(cmds: Vec<(u32, String, Command)>, clock: Instant, dir: &Path) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (i, (at_ms, what, mut cmd)) in cmds.into_iter().enumerate() {
+        std::thread::sleep((clock + Duration::from_millis(u64::from(at_ms))).saturating_duration_since(Instant::now()));
+        let tool = cmd.get_program().to_string_lossy().into_owned();
+        match bounded_output(&mut cmd, &dir.join(format!("action-{i}.out")), HOTPLUG_LIMIT) {
+            Ok((Ended::Exit(0), _)) => {}
+            Ok((ended, _)) => problems.push(format!("{what}: {tool} {ended}")),
+            Err(e) => problems.push(format!("{what}: {e}")),
+        }
+    }
+    problems
+}
+
 /// Write `samples` as a raw file.
-fn write_raw(path: &Path, samples: &[f32]) -> Result<()> {
+pub(crate) fn write_raw(path: &Path, samples: &[f32]) -> Result<()> {
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
     }
@@ -447,6 +555,7 @@ fn write_raw(path: &Path, samples: &[f32]) -> Result<()> {
 pub struct CaseAudio {
     recorder: Option<Recorder>,
     injector: Option<JoinHandle<Vec<String>>>,
+    hotplug: Option<JoinHandle<Vec<String>>>,
     record_until: Option<Instant>,
 }
 
@@ -463,7 +572,7 @@ impl CaseAudio {
     pub fn begin(inst: &Instance, audio: &AudioCase, dir: &Path) -> Result<CaseAudio> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let clock = Instant::now();
-        let mut out = CaseAudio { recorder: None, injector: None, record_until: None };
+        let mut out = CaseAudio { recorder: None, injector: None, hotplug: None, record_until: None };
         if let Some(ms) = audio.record_ms {
             out.recorder = Some(Recorder::start(inst, SINK, true, &dir.join("capture.f32"))?);
             out.record_until = Some(clock + Duration::from_millis(u64::from(ms + RECORD_MARGIN_MS)));
@@ -487,15 +596,24 @@ impl CaseAudio {
                 }
             }));
         }
+        if !audio.hotplug.is_empty() || !audio.default.is_empty() {
+            let cmds = actions(inst, audio);
+            let dir = dir.to_path_buf();
+            out.hotplug = Some(std::thread::spawn(move || run_actions(cmds, clock, &dir)));
+        }
         Ok(out)
     }
 
-    /// After the case: wait for the injection, let the recording run its
-    /// declared time plus the margin, and stop the recorder.
+    /// After the case: wait for the injection and the hotplug actions, let
+    /// the recording run its declared time plus the margin, and stop the
+    /// recorder.
     pub fn end(mut self) -> CaseAudioEnd {
         let mut problems = Vec::new();
         if let Some(h) = self.injector.take() {
             problems.extend(h.join().unwrap_or_else(|_| vec!["the injector thread panicked".into()]));
+        }
+        if let Some(h) = self.hotplug.take() {
+            problems.extend(h.join().unwrap_or_else(|_| vec!["the hotplug and default thread panicked".into()]));
         }
         let mut capture = None;
         if let (Some(r), Some(until)) = (self.recorder.take(), self.record_until) {
@@ -640,6 +758,47 @@ mod tests {
         ] {
             assert!(WIREPLUMBER_CONF.contains(&format!("    {f} = disabled\n")), "{f}");
         }
+    }
+
+    #[test]
+    fn hotplug_actions_make_a_lingering_null_sink_and_destroy_it() {
+        let add = hotplug_args(true);
+        assert_eq!(&add[..2], ["create-node", "adapter"]);
+        for part in [
+            "factory.name=support.null-audio-sink",
+            "node.name=minwine-hotplug-sink",
+            "node.description=\"minwine hotplug sink\"",
+            "media.class=Audio/Sink",
+            "audio.position=[FL FR]",
+            "audio.rate=48000",
+            "object.linger=true",
+        ] {
+            assert!(add[2].contains(part), "{part} in {}", add[2]);
+        }
+        assert!(add[2].starts_with("{ ") && add[2].ends_with(" }"));
+        assert_eq!(hotplug_args(false), ["destroy", "minwine-hotplug-sink"]);
+    }
+
+    #[test]
+    fn default_actions_set_the_configured_default_by_node_name() {
+        let hot = default_args(true);
+        assert_eq!(
+            hot,
+            [
+                "-n",
+                "default",
+                "0",
+                "default.configured.audio.sink",
+                "{ \"name\": \"minwine-hotplug-sink\" }",
+                "Spa:String:JSON"
+            ]
+        );
+        assert_eq!(default_args(false)[4], "{ \"name\": \"minwine-test-sink\" }");
+        assert!(TOOLS.contains(&"pw-metadata"), "the profile needs the tool (D495)");
+        // The recorder never follows a default change (D495 item 3).
+        assert!(RECORD_MONITOR_PROPS.contains("stream.capture.sink = true"));
+        assert!(RECORD_MONITOR_PROPS.contains("node.dont-reconnect = true"));
+        assert!(RECORD_PROPS.contains("node.dont-reconnect = true"));
     }
 
     #[test]

@@ -1,0 +1,15 @@
+observe native yes
+version: ok
+caps: ok
+systime: ok
+clock: ok
+period: ok
+bad: ok
+oneshot: ok
+periodic: ok
+two: ok
+event: ok
+kill-self: ok
+kill-sync: ok
+overdue: ok
+m9 winmm: pass

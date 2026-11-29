@@ -91,15 +91,80 @@ pub const SDL_CMAKE_OPTIONS: [&str; 25] = [
     "-DSDL_RPATH=OFF",
 ];
 
-/// `cargo xtask sdl-build`: fetch the pinned SDL3 source, configure, build and
-/// install it into [`SDL_PREFIX`] with the pinned CMake, then check that the
-/// installed `SDL3.pc` names the pinned version. Downloads only what
-/// `fetch-tools` also downloads.
+/// minwine's patches to the pinned SDL source (D497), applied in this order by
+/// `sdl-build`: the path under the repository and the file's SHA-256.
+pub const SDL_PATCHES: [(&str, &str); 1] = [(
+    "xtask/patches/sdl-3.4.20-pipewire-dont-reconnect.patch",
+    "1aa61209be761c64eee00e8aadff7ece846f4071d51163e6dcd55d65eece759b",
+)];
+
+/// Where `sdl-build` unpacks the verified SDL archive afresh and applies
+/// [`SDL_PATCHES`]; the tree `fetch` unpacks stays as upstream ships it.
+const SDL_PATCHED_DIR: &str = "target/deps/sdl3-patched";
+
+/// The stamp naming the archive and the patches a patched tree was made from.
+const SDL_PATCHED_STAMP: &str = ".minwine-patched";
+
+/// Check each patch against its pin.
+fn verify_sdl_patches(root: &Path) -> Result<()> {
+    for (rel, pin) in SDL_PATCHES {
+        let got = sha256_of(&root.join(rel))?;
+        if got != pin {
+            return Err(format!("{rel}: sha256 {got} does not match the pin {pin}"));
+        }
+    }
+    Ok(())
+}
+
+/// The SDL source `sdl-build` configures (D497): the verified archive unpacked
+/// into [`SDL_PATCHED_DIR`] with the verified patches applied, reused while its
+/// stamp matches the pins. `true` when the tree was made now.
+fn patched_sdl_source(root: &Path) -> Result<(PathBuf, bool)> {
+    fetch(root, &SDL)?;
+    verify_sdl_patches(root)?;
+    let dir = root.join(SDL_PATCHED_DIR);
+    let source = dir.join("SDL-release-3.4.20");
+    let stamp_path = dir.join(SDL_PATCHED_STAMP);
+    let stamp =
+        std::iter::once(SDL.sha256).chain(SDL_PATCHES.iter().map(|p| p.1)).collect::<Vec<_>>().join("\n") + "\n";
+    if source.join("CMakeLists.txt").is_file() && std::fs::read_to_string(&stamp_path).is_ok_and(|s| s == stamp) {
+        return Ok((source, false));
+    }
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let archive = root.join("target/downloads").join(SDL.file);
+    util::run(Command::new("tar").arg("-xzf").arg(&archive).arg("-C").arg(&dir))?;
+    for (rel, _) in SDL_PATCHES {
+        // No fuzz and no prompt: a patch that does not apply exactly stops the build.
+        util::run(
+            Command::new("patch")
+                .args(["-p1", "--batch", "--fuzz=0", "--no-backup-if-mismatch", "-d"])
+                .arg(&source)
+                .arg("-i")
+                .arg(root.join(rel)),
+        )?;
+    }
+    util::write(&stamp_path, &stamp)?;
+    println!("SDL 3.4.20: unpacked to {} with {} patch(es) applied", source.display(), SDL_PATCHES.len());
+    Ok((source, true))
+}
+
+/// `cargo xtask sdl-build`: fetch the pinned SDL3 source, apply minwine's
+/// verified patches (D497), configure, build and install it into
+/// [`SDL_PREFIX`] with the pinned CMake, then check that the installed
+/// `SDL3.pc` names the pinned version. Downloads only what `fetch-tools` also
+/// downloads. When the patched tree is new, the old CMake build directory is
+/// removed and `sdl3-sys` is cleaned, so every binary relinks the new library.
 pub fn sdl_build(root: &Path) -> Result<()> {
-    let cmakelists = fetch(root, &CMAKE).and_then(|_| fetch(root, &SDL))?;
-    let source = cmakelists.parent().ok_or("SDL CMakeLists.txt has no parent directory")?.to_path_buf();
+    fetch(root, &CMAKE)?;
+    let (source, fresh) = patched_sdl_source(root)?;
     let cmake = root.join(CMAKE.unpack_dir).join("cmake-4.4.5-linux-x86_64/bin/cmake");
     let build = root.join("target/deps/sdl3-build");
+    if fresh && build.exists() {
+        std::fs::remove_dir_all(&build).map_err(|e| format!("{}: {e}", build.display()))?;
+    }
     let prefix = root.join(SDL_PREFIX);
     let prefix_arg = format!("-DCMAKE_INSTALL_PREFIX={}", prefix.display());
     // `.cargo/config.toml` sets PKG_CONFIG_LIBDIR for every process cargo starts,
@@ -125,6 +190,14 @@ pub fn sdl_build(root: &Path) -> Result<()> {
     let version = text.lines().find_map(|l| l.strip_prefix("Version:")).map(str::trim).unwrap_or("");
     if version != "3.4.20" {
         return Err(format!("{} names version {version:?}, not the pinned 3.4.20", pc.display()));
+    }
+    if fresh {
+        // `sdl3-sys`'s build script does not watch the static library, so
+        // cargo would keep linking the old one.
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        for profile in [&[][..], &["--release"][..]] {
+            util::run(Command::new(&cargo).current_dir(root).args(["clean", "-p", "sdl3-sys"]).args(profile))?;
+        }
     }
     println!("SDL 3.4.20 installed to {}", prefix.display());
     Ok(())
@@ -268,5 +341,19 @@ pub fn host_check(root: &Path, args: &[String]) -> Result<()> {
         Ok(())
     } else {
         Err("linux-core profile is not supported on this host (see the report above)".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sdl_patches_match_their_pins() {
+        verify_sdl_patches(&util::root()).unwrap();
+        for (rel, _) in SDL_PATCHES {
+            let text = util::read(&util::root().join(rel)).unwrap();
+            assert!(text.contains("\n--- a/") && text.contains("\n+++ b/"), "{rel}: a -p1 unified diff");
+        }
     }
 }

@@ -1,0 +1,26 @@
+# M9 Task 32 (D497; the keys are D491's and D495's): a fixed render client
+# (IMMDevice::Activate on `minwine test sink`, D483) stays on its endpoint
+# while the default device moves (tests/guest-progs/m9_wasapi_fixed.c).
+# Self-checking: Microsoft's "Automatic Stream Routing" page has only the
+# clients from the default device interface paths follow the default
+# (D494); the native probe has not run (D477 item 2). Inside the profile's
+# own PipeWire instance the program plays one 5 s tone (left 880 Hz at
+# 0.5) on the test sink, the default. The harness adds `minwine hotplug
+# sink` at 2 s, after the stream is linked, so WirePlumber rescans while
+# the stream sits on the default; it makes the hotplug sink the default at
+# 3 s, mid-tone, and puts the test sink back and removes the hotplug sink
+# after the tone. xtask records the test sink's monitor: the whole tone,
+# with no gap and nothing on the right channel, so the stream never moved.
+exe = m9_wasapi_fixed.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-record-ms = 8500
+audio-tone = left 880 0.5 5000 0..1500
+audio-hotplug = add 2000
+audio-default = hotplug 3000
+audio-default = test 7000
+audio-hotplug = remove 7500
+stderr-lacks = minwine[guest]: mmdevapi:

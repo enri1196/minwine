@@ -367,7 +367,7 @@ pub(crate) fn default_setcursor(hwnd: u64, lparam: u64) -> u64 {
             }
             0
         }
-        10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 => {
+        10..=17 => {
             let id = match hit {
                 10 | 11 => 32644,
                 12 | 15 => 32645,

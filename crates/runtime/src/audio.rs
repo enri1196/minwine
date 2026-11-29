@@ -109,6 +109,7 @@ pub(crate) struct Env<'a> {
 
 /// A stream's runtime side.
 struct Meta {
+    /// Given at OPEN, replaced or cleared by EVENT (D478).
     signal: Option<Signal>,
     /// The relay's watch key.
     watch: Option<u64>,
@@ -376,6 +377,7 @@ impl<B: Streams> AudioState<B> {
             sel::READ => self.read(a, env),
             sel::STATUS => self.stream_status(a, env),
             sel::GAIN => self.gain(a, env),
+            sel::EVENT => self.set_event(a, env),
             _ => Err(fail(NtStatus::NOT_IMPLEMENTED)),
         };
         r.unwrap_or_else(|v| v)
@@ -487,6 +489,31 @@ impl<B: Streams> AudioState<B> {
             h => Some((env.event)(h).map_err(fail)?),
         };
         lock(&self.inner).notify = signal;
+        Ok(0)
+    }
+
+    /// `[id, event handle]` (D478): the event stream `id`'s relay and the
+    /// audio waker signal from now on; 0 clears it. A stale id answers
+    /// before the handle is looked at, a refused handle changes nothing, and
+    /// every stream state is allowed. Only `inner` is taken (never the
+    /// stream's lock or SDL); a wake already past its read of `inner` may
+    /// still signal the previous event once.
+    fn set_event(&self, a: &[u64; 12], env: &Env) -> Answer {
+        let raw = stream_id(a[1])?.to_raw();
+        let stale = || fail(NtStatus::INVALID_HANDLE);
+        if !lock(&self.inner).streams.contains_key(&raw) {
+            return Err(stale());
+        }
+        let signal = match a[2] {
+            0 => None,
+            h => Some((env.event)(h).map_err(fail)?),
+        };
+        // A CLOSE in between: the id is stale now.
+        let _previous = {
+            let mut inner = lock(&self.inner);
+            let meta = inner.streams.get_mut(&raw).ok_or_else(stale)?;
+            std::mem::replace(&mut meta.signal, signal)
+        };
         Ok(0)
     }
 

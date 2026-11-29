@@ -20,6 +20,13 @@ const OUT: u64 = BASE + 0x1000;
 const DATA: u64 = BASE + 0x8000;
 const GUID_AT: u64 = BASE + 0x100;
 const EVENT: u64 = 0x44;
+/// A second event, with its own count.
+const EVENT2: u64 = 0x4C;
+/// A mutant's handle: `NtSetEvent` answers OBJECT_TYPE_MISMATCH.
+const MUTANT: u64 = 0x50;
+/// An event opened with SYNCHRONIZE only: `NtSetEvent` answers
+/// ACCESS_DENIED.
+const WAIT_ONLY: u64 = 0x54;
 
 // ------------------------------------------------------------ the mock
 
@@ -256,7 +263,14 @@ impl Fake {
 
 struct H {
     mem: VecMemory,
+    /// [`EVENT`]'s signals.
     hits: Arc<AtomicUsize>,
+    /// [`EVENT2`]'s signals.
+    hits2: Arc<AtomicUsize>,
+    /// The handles the guest closed: they no longer resolve.
+    closed: Mutex<Vec<u64>>,
+    /// How many times a handle was looked up.
+    lookups: AtomicUsize,
     logs: Mutex<Vec<String>>,
 }
 
@@ -264,18 +278,37 @@ impl H {
     fn new() -> H {
         let mem = VecMemory::new();
         mem.map(BASE, 0x20_000);
-        H { mem, hits: Arc::default(), logs: Mutex::default() }
+        H {
+            mem,
+            hits: Arc::default(),
+            hits2: Arc::default(),
+            closed: Mutex::default(),
+            lookups: AtomicUsize::new(0),
+            logs: Mutex::default(),
+        }
     }
 
     fn call<B: Streams>(&self, s: &Arc<AudioState<B>>, client: Option<&Client>, args: &[u64]) -> u64 {
         let mut a = [0u64; 12];
         a[..args.len()].copy_from_slice(args);
-        let hits = self.hits.clone();
-        let event = move |h: u64| -> Result<Signal, NtStatus> {
-            if h != EVENT {
+        // The runtime's `audio_event` double: the statuses `NtSetEvent`
+        // gives (`nt_layer::NtLayer::event_object`), and the event object
+        // kept, so a closed handle's signal still counts.
+        let event = |h: u64| -> Result<Signal, NtStatus> {
+            self.lookups.fetch_add(1, Ordering::Relaxed);
+            if nt_types::Handle(h).is_pseudo() {
+                return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+            }
+            if lock(&self.closed).contains(&h) {
                 return Err(NtStatus::INVALID_HANDLE);
             }
-            let hits = hits.clone();
+            let hits = match h {
+                EVENT => self.hits.clone(),
+                EVENT2 => self.hits2.clone(),
+                MUTANT => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+                WAIT_ONLY => return Err(NtStatus::ACCESS_DENIED),
+                _ => return Err(NtStatus::INVALID_HANDLE),
+            };
             Ok(Arc::new(move || {
                 hits.fetch_add(1, Ordering::Relaxed);
             }))
@@ -288,6 +321,19 @@ impl H {
 
     fn hits(&self) -> usize {
         self.hits.load(Ordering::Relaxed)
+    }
+
+    fn hits2(&self) -> usize {
+        self.hits2.load(Ordering::Relaxed)
+    }
+
+    /// The guest closes handle `h` (NtClose).
+    fn close_handle(&self, h: u64) {
+        lock(&self.closed).push(h);
+    }
+
+    fn lookups(&self) -> usize {
+        self.lookups.load(Ordering::Relaxed)
     }
 }
 
@@ -555,6 +601,83 @@ fn opens_are_bounded_and_undone_on_failure() {
     assert_eq!(lock(&fake.unwatched).len(), 65);
 }
 
+/// EVENT (D478): set after OPEN, replaced, refused without a change,
+/// cleared; the kept object outlives its handle; a stale id answers before
+/// the handle is looked at.
+#[test]
+fn the_event_selector_sets_replaces_and_clears_a_streams_event() {
+    let h = H::new();
+    let fake = Arc::new(Fake::default());
+    let s = AudioState::<Mock>::new(Some(fake.clone()));
+    let (_owner, client) = idle_client();
+    let call = |args: &[u64]| h.call(&s, Some(&client), args);
+    // OPEN without an event, as IAudioClient::Initialize does.
+    assert_eq!(call(&open_args(0, 0, PCM16, 0, 0, OUT)), 0);
+    let (id, ..) = open_record_at(&h, OUT);
+    let m = mock(id);
+    assert_eq!(call(&[sel::START_STREAM, id]), 1 << 32);
+    // A callback, then the relay's wake.
+    let wake = || {
+        m.take(10);
+        assert!(fake.fire_last(), "the watch stays");
+    };
+    let counts = || (h.hits(), h.hits2());
+    wake();
+    assert_eq!(counts(), (0, 0), "no event yet");
+    // Set after OPEN: the next wake signals it.
+    assert_eq!(call(&[sel::EVENT, id, EVENT]), 0);
+    wake();
+    assert_eq!(counts(), (1, 0));
+    // Replaced: only the new event is signalled.
+    assert_eq!(call(&[sel::EVENT, id, EVENT2]), 0);
+    wake();
+    assert_eq!(counts(), (1, 1));
+    // Refused as NtSetEvent refuses them; the event stays.
+    for (handle, status) in [
+        (0x7FF0, NtStatus::INVALID_HANDLE),
+        (MUTANT, NtStatus::OBJECT_TYPE_MISMATCH),
+        (WAIT_ONLY, NtStatus::ACCESS_DENIED),
+        (nt_types::Handle::CURRENT_PROCESS.0, NtStatus::OBJECT_TYPE_MISMATCH),
+        (nt_types::Handle::CURRENT_THREAD.0, NtStatus::OBJECT_TYPE_MISMATCH),
+    ] {
+        assert_eq!(call(&[sel::EVENT, id, handle]), st(status), "{handle:#x}");
+        wake();
+    }
+    assert_eq!(counts(), (1, 6), "the old event still signalled");
+    // Cleared: nothing is signalled.
+    assert_eq!(call(&[sel::EVENT, id, 0]), 0);
+    wake();
+    assert_eq!(counts(), (1, 6));
+    assert_eq!(call(&[sel::EVENT, id, 0]), 0, "clearing twice");
+    // The object is kept: closing the guest's handle stops nothing.
+    assert_eq!(call(&[sel::EVENT, id, EVENT]), 0);
+    h.close_handle(EVENT);
+    assert_eq!(call(&[sel::NOTIFY, EVENT]), st(NtStatus::INVALID_HANDLE), "the handle is gone");
+    wake();
+    wake();
+    assert_eq!(counts(), (3, 6));
+    // No stream lock, no SDL, no new watch.
+    assert_eq!(fake.count(), 1);
+    assert_eq!(m.dev().queue.len(), 0);
+    // A stale, closed or malformed id: refused before the handle is looked
+    // at, whatever the handle.
+    assert_eq!(call(&[sel::CLOSE, id]), 0);
+    let before = h.lookups();
+    for v in [id, 0, 64, 1 << 8] {
+        for handle in [EVENT2, 0x7FF0, MUTANT, nt_types::Handle::CURRENT_PROCESS.0, 0] {
+            assert_eq!(call(&[sel::EVENT, v, handle]), st(NtStatus::INVALID_HANDLE), "{v:#x} {handle:#x}");
+        }
+    }
+    assert_eq!(h.lookups(), before, "no handle looked up");
+    assert!(!fake.fire_last(), "a late wake ends the watch");
+    assert_eq!(counts(), (3, 6));
+    // Without the audio part every id is stale.
+    let s = AudioState::<Mock>::new(None);
+    assert_eq!(h.call(&s, None, &[sel::EVENT, 1 << 8, EVENT2]), st(NtStatus::INVALID_HANDLE));
+    assert_eq!(h.lookups(), before);
+    assert!(lock(&h.logs).is_empty());
+}
+
 // ------------------------------------------------------------ with a platform
 
 type Records = Arc<Mutex<Vec<AudioEvent>>>;
@@ -721,6 +844,53 @@ fn endpoints_notifications_and_device_loss_through_the_waker() {
     // The process ends: every stream closes before the platform stops.
     s.close_all();
     assert!(s.table.is_empty());
+    client.stop();
+    join.join().unwrap();
+}
+
+/// EVENT (D478) with the audio waker: an event set after OPEN receives the
+/// waker's notice of a device loss, and EVENT on the invalidated stream is
+/// accepted and its event woken.
+#[test]
+fn an_event_set_after_open_is_signalled_by_the_waker_and_after_invalidation() {
+    let h = H::new();
+    let records: Records = Arc::default();
+    let (mut owner, client) = Owner::new(Sound { on: false, records: records.clone() });
+    let fake = Arc::new(Fake::default());
+    let s = AudioState::<Mock>::new(Some(fake.clone()));
+    let (st8, cl) = (s.clone(), client.clone());
+    client.set_audio_waker(Arc::new(move || st8.wake(&cl)));
+    let join = std::thread::spawn(move || owner.run(|| {}));
+    let start = client
+        .submit(client.generation(), Command::Audio(A::Start { stream_name: "t.exe".into() }))
+        .unwrap()
+        .wait(Duration::from_secs(5));
+    assert!(start.is_ok());
+    let call = |args: &[u64]| h.call(&s, Some(&client), args);
+    assert_eq!(call(&[sel::START]), 0);
+    // A fixed stream on the sink, opened without an event.
+    assert_eq!(call(&[sel::ENDPOINTS, OUT, 0, 1]), 1 << 32);
+    let sink = h.mem.read_vec(OUT + 16, 16).unwrap();
+    h.mem.write(GUID_AT, &sink).unwrap();
+    assert_eq!(call(&open_args(0, GUID_AT, PCM16, 0, 0, OUT)), 0);
+    let (id, ..) = open_record_at(&h, OUT);
+    let m = mock(id);
+    let key = m.dev().key;
+    assert_eq!(call(&[sel::EVENT, id, EVENT2]), 0);
+    // The sink's stream is lost: the waker's notice signals the new event.
+    lock(&records).push(AudioEvent::StreamDeviceLost { key, direction: Direction::Playback });
+    until("the waker's signal", || h.hits2() >= 1);
+    assert_eq!(h.hits(), 0);
+    assert_eq!(call(&[sel::STATUS, id, OUT]), 0);
+    assert_eq!(h.mem.read_u32(OUT + 4).unwrap(), 2, "invalidated");
+    // Invalidated: EVENT is still accepted, and a wake signals the event
+    // it set, so the client sees AUDCLNT_E_DEVICE_INVALIDATED.
+    assert_eq!(call(&[sel::EVENT, id, EVENT]), 0);
+    m.take(1);
+    assert!(fake.fire_last());
+    assert_eq!((h.hits(), h.hits2()), (1, 1));
+    assert_eq!(call(&[sel::WRITE, id, DATA, 1, 0]), st(NtStatus::DEVICE_REMOVED));
+    s.close_all();
     client.stop();
     join.join().unwrap();
 }

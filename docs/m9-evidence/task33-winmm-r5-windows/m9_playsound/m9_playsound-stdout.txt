@@ -1,0 +1,97 @@
+observe native yes
+tone: ok
+observe stop null-keeps-last-error 1234
+stop: ok
+async: ok
+observe loop loop-sync-returned-by-itself 1
+observe loop loop-sync-result 1
+observe loop loop-sync-one-pass 1
+loop: ok
+observe file missing-default 1
+observe file missing-default-error 0
+observe file no-extension-added 1
+observe file no-extension-added-error 0
+observe file alias-and-existing-file 1
+observe file alias-and-existing-file-error 0
+observe file cut 0
+observe file cut-error 0
+file: ok
+observe resource null-module 1
+observe resource null-module-error 0
+resource: ok
+observe riff junk-async 0
+observe riff junk-async-error 0
+observe riff plain 1
+observe riff plain-error 0
+observe riff avi 0
+observe riff avi-error 0
+observe riff list-and-order 0
+observe riff list-and-order-error 0
+observe riff no-fmt 0
+observe riff no-fmt-error 0
+observe riff no-data 0
+observe riff no-data-error 0
+observe riff short-fmt 0
+observe riff short-fmt-error 0
+observe riff bits-12 0
+observe riff bits-12-error 0
+observe riff data-past-riff 1
+observe riff data-past-riff-error 0
+observe riff empty-data 1
+observe riff empty-data-error 0
+observe riff float 1
+observe riff float-error 0
+observe riff extensible 1
+observe riff extensible-error 0
+observe riff adpcm 0
+observe riff adpcm-error 0
+observe riff rate-999 1
+observe riff rate-999-error 0
+riff: ok
+differs alias missing-nodefault-error got 3 want 2
+differs alias noflag-missing-nodefault-error got 3 want 2
+differs alias alias-and-file-error got 3 want 2
+differs alias snd-missing-nodefault-error got 3 want 2
+observe alias missing-default 1
+observe alias missing-default-error 0
+observe alias asterisk 1
+observe alias asterisk-error 0
+observe alias asterisk-id 1
+observe alias asterisk-id-error 0
+observe alias unknown-id 0
+observe alias unknown-id-error 1814
+observe alias own-alias 1
+observe alias own-alias-error 0
+observe alias own-alias-played 1
+observe alias own-alias-noflag 1
+observe alias own-alias-noflag-error 0
+observe alias own-alias-a 1
+observe alias own-alias-a-error 0
+observe alias expand-alias 1
+observe alias expand-alias-error 0
+observe alias application-alias 1
+observe alias application-alias-error 0
+observe alias application-alias-without-flag 0
+observe alias application-alias-without-flag-error 2
+snd: ok
+observe flags sentry 1
+observe flags sentry-error 0
+observe flags system 1
+observe flags system-error 0
+observe flags ring 1
+observe flags ring-error 0
+observe flags purge-name 1
+observe flags purge-name-error 0
+observe flags purge-name-played 1
+observe flags purge-missing-nodefault 0
+observe flags purge-missing-nodefault-error 3
+observe flags bare-export-is-a 0
+observe flags long-name-nodefault 0
+observe flags long-name-nodefault-error 0
+flags: ok
+differs threads it stopped early got 0 want 1
+observe threads sync-stopped-result 1
+differs threads missing-error got 3 want 2
+observe threads nostop-after-missing 0
+observe threads nostop-after-missing-error 0
+m9 playsound: fail

@@ -1,0 +1,25 @@
+# M9 Task 32 slice 5 (D481, D486, D489, D490, D491; the fixture's rules are
+# D492 item 3): a device that arrives and goes while the program runs
+# (tests/guest-progs/m9_wasapi_hotplug.c). Self-checking: Wine's mmdevapi is
+# not Windows', and the native probe m9_wasapi_probe has no hotplug (D477
+# item 2), so the program checks only what Microsoft documents and what
+# D481, D486, D489 and D490 decided; the callbacks a removal gives and their
+# order are minwine's choices, not Windows' observed behaviour. Inside the
+# profile's own PipeWire instance, `minwine hotplug sink` is added and
+# removed twice (D491): IMMNotificationClient's callbacks on the worker, a
+# running stream on the removed device answering
+# AUDCLNT_E_DEVICE_INVALIDATED, OnSessionDisconnected, and no callback after
+# either Unregister returned.
+exe = m9_wasapi_hotplug.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback
+release-profiles = audio-loopback
+audio-hotplug = add 1500
+audio-hotplug = remove 4500
+audio-hotplug = add 7500
+audio-hotplug = remove 9000
+# No operation 114 status lacks an HRESULT (D482), no notification is lost,
+# and the worker starts.
+stderr-lacks = minwine[guest]: mmdevapi:

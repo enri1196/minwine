@@ -1,0 +1,25 @@
+observe native yes
+version: ok
+caps: ok
+differs systime null got 129 want 97
+clock: ok
+differs period begin-max+1 got 0 want 97
+differs period end-max+1 got 0 want 97
+differs period begin-ffffffff got 0 want 97
+differs bad set-and-pulse got 1 want 0
+differs bad null-function got 1 want 0
+differs bad kill-0 got 0 want 11
+differs bad kill-bogus got 97 want 11
+differs bad kill-b-twice got 97 want 11
+differs oneshot kill-after-fire got 97 want 11
+differs periodic before-first-deadline got 1 want 0
+two: ok
+event: ok
+differs kill-self oneshot-again got 97 want 11
+differs kill-self oneshot-sync-again got 97 want 11
+differs kill-self periodic-again got 97 want 11
+differs kill-self periodic-sync-again got 97 want 11
+kill-sync: ok
+differs overdue then-grid got -39 want 1
+differs overdue grid-phase got 60 want 1
+m9 winmm: fail

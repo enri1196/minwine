@@ -24,6 +24,12 @@
 //!   `error`. Inside it run the analyser's self-test, the real-SDL tests of
 //!   `sys` and `platform`, then the guest cases, each with the recorder and
 //!   injector its `case.txt` declares and the capture analysed (`tone`).
+//! - `physical-audio` joins the user's PipeWire session as a client only
+//!   with `--allow-physical-audio`, `--sink` and `--source`, with the user
+//!   present (`physical`, D529): a read-only preflight, a reference through
+//!   the loopback cable, each case recorded from the analog input and
+//!   judged against the reference's gains, and WirePlumber's state hashed
+//!   before and after. `--rehearse` runs the same inside an owned instance.
 //! - `native-windows` never executes here. It replays a recorded native run
 //!   (`windows-evidence`, or `--evidence <dir>` for one case): the files are
 //!   checked against `SHA256SUMS`, the OS build in the observation against
@@ -49,6 +55,7 @@ use crate::conformance::{self, Ended, Exec};
 use crate::corpus;
 use crate::loopback::{self, CaseAudio, Instance};
 use crate::oracle::{self, Case};
+use crate::physical::{self, Session};
 use crate::tone;
 use crate::util::{self, Result};
 
@@ -82,17 +89,19 @@ pub enum Profile {
     PhysicalDesktop,
     Controller,
     AudioLoopback,
+    PhysicalAudio,
     NativeWindows,
 }
 
 impl Profile {
-    pub const ALL: [Profile; 7] = [
+    pub const ALL: [Profile; 8] = [
         Self::UnitMock,
         Self::NoDisplay,
         Self::NestedWayland,
         Self::PhysicalDesktop,
         Self::Controller,
         Self::AudioLoopback,
+        Self::PhysicalAudio,
         Self::NativeWindows,
     ];
 
@@ -104,6 +113,7 @@ impl Profile {
             Self::PhysicalDesktop => "physical-desktop",
             Self::Controller => "controller",
             Self::AudioLoopback => "audio-loopback",
+            Self::PhysicalAudio => "physical-audio",
             Self::NativeWindows => "native-windows",
         }
     }
@@ -124,6 +134,7 @@ impl Profile {
             Self::PhysicalDesktop => &["user-session", "wayland-xdg-shell", "user-consent"],
             Self::Controller => &["sdl-visible-gamepad"],
             Self::AudioLoopback => &["owned-audio-sink", "pipewire"],
+            Self::PhysicalAudio => &["user-pipewire-session", "loopback-cable", "user-consent"],
             Self::NativeWindows => &["windows-host-or-recorded-run"],
         }
     }
@@ -132,7 +143,7 @@ impl Profile {
     /// device or service, or a profile that is never run unattended.
     fn absent_status(self) -> Status {
         match self {
-            Self::PhysicalDesktop | Self::NativeWindows => Status::NotRun,
+            Self::PhysicalDesktop | Self::PhysicalAudio | Self::NativeWindows => Status::NotRun,
             _ => Status::SkipFeatureAbsent,
         }
     }
@@ -365,6 +376,14 @@ pub struct Options {
     pub profile: Option<Profile>,
     pub start_compositor: bool,
     pub allow_physical_desktop: bool,
+    /// `physical-audio` (D529): the user is present and consents.
+    pub allow_physical_audio: bool,
+    /// `physical-audio` inside an owned instance instead (D529 item 7).
+    pub rehearse: bool,
+    pub sink: Option<String>,
+    pub source: Option<String>,
+    pub sink_port: Option<String>,
+    pub source_port: Option<String>,
     pub evidence: Option<String>,
     pub only: Vec<String>,
 }
@@ -380,6 +399,12 @@ pub fn parse_options(args: &[String]) -> Result<Options> {
             }
             "--start-compositor" => o.start_compositor = true,
             "--allow-physical-desktop" => o.allow_physical_desktop = true,
+            "--allow-physical-audio" => o.allow_physical_audio = true,
+            "--rehearse" => o.rehearse = true,
+            "--sink" => o.sink = Some(it.next().ok_or("--sink needs a node name")?.clone()),
+            "--source" => o.source = Some(it.next().ok_or("--source needs a node name")?.clone()),
+            "--sink-port" => o.sink_port = Some(it.next().ok_or("--sink-port needs a port name")?.clone()),
+            "--source-port" => o.source_port = Some(it.next().ok_or("--source-port needs a port name")?.clone()),
             "--evidence" => o.evidence = Some(it.next().ok_or("--evidence needs a directory")?.clone()),
             s if s.starts_with('-') => return Err(format!("m9-check: unknown option {s}")),
             name => o.only.push(name.to_string()),
@@ -390,6 +415,23 @@ pub fn parse_options(args: &[String]) -> Result<Options> {
     }
     if o.evidence.is_some() && (o.profile != Some(Profile::NativeWindows) || o.only.len() != 1) {
         return Err("m9-check: --evidence applies to --profile native-windows with exactly one case".into());
+    }
+    let physical = o.allow_physical_audio
+        || o.rehearse
+        || o.sink.is_some()
+        || o.source.is_some()
+        || o.sink_port.is_some()
+        || o.source_port.is_some();
+    if physical && o.profile != Some(Profile::PhysicalAudio) {
+        return Err("m9-check: --allow-physical-audio, --rehearse, --sink, --source and the port options apply to \
+                    --profile physical-audio only"
+            .into());
+    }
+    if o.rehearse && (o.allow_physical_audio || o.sink.is_some() || o.source.is_some()) {
+        return Err("m9-check: --rehearse runs in an owned instance and takes no session options (D529 item 7)".into());
+    }
+    if o.allow_physical_audio && (o.sink.is_none() || o.source.is_none()) {
+        return Err("m9-check: physical-audio needs --sink <node.name> and --source <node.name> (D529)".into());
     }
     Ok(o)
 }
@@ -456,6 +498,33 @@ pub fn probe(profile: Profile, opts: &Options) -> Availability {
             }
             missing => Absent(format!("not on PATH: {} (D470, D476)", missing.join(", "))),
         },
+        Profile::PhysicalAudio => {
+            let missing: Vec<&str> = physical::TOOLS.into_iter().filter(|t| on_path(t).is_none()).collect();
+            if !missing.is_empty() {
+                Absent(format!("not on PATH: {} (D529)", missing.join(", ")))
+            } else if opts.rehearse {
+                match loopback::missing_tools().as_slice() {
+                    [] => Available(
+                        "a rehearsal inside an owned PipeWire instance, never the user's session (D529 item 7)".into(),
+                    ),
+                    missing => Absent(format!("not on PATH: {} (D470, D476)", missing.join(", "))),
+                }
+            } else if !opts.allow_physical_audio {
+                Absent(
+                    "runs only with --allow-physical-audio, --sink and --source, with the user present (D477 item 3, \
+                     D529)"
+                        .into(),
+                )
+            } else if !std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|d| Path::new(&d).join("pipewire-0").exists()) {
+                Absent("no PipeWire session in this environment".into())
+            } else {
+                Available(format!(
+                    "the user's PipeWire session, as a client: sink {}, source {} (D529)",
+                    opts.sink.as_deref().unwrap_or_default(),
+                    opts.source.as_deref().unwrap_or_default()
+                ))
+            }
+        }
         Profile::NativeWindows => {
             Available("this host is Linux: native Windows results come only from recorded runs".into())
         }
@@ -689,6 +758,10 @@ pub fn replay_native(root: &Path, case: &Case, dir: &str, release_required: bool
 
 type Replayed = (Status, Vec<String>, Vec<(String, Json)>);
 
+/// The detail a replay adds for a case with `stderr-has` or `stderr-lacks`
+/// lines (D521); informational, it never fails the case.
+pub const STDERR_NOT_APPLIED: &str = "stderr-has and stderr-lacks not applied: they check minwine's own log (D521)";
+
 /// The observation of `case` in the evidence folder `base`: its own
 /// `observation-<case>.txt` when the folder records several claimed cases,
 /// else the folder's `observation.txt`.
@@ -778,6 +851,17 @@ fn replay_inner(root: &Path, case: &Case, dir: &str) -> Result<Replayed> {
     }
     let failed = details.iter().any(|d| !d.starts_with("work/ effects"));
     let status = if failed { Status::Fail } else { Status::Pass };
+    // These lines check minwine's own log; a native run's stderr is the
+    // program's, so they are reported as not applied, never judged (D521).
+    let not_applied: Vec<String> = case
+        .stderr_has
+        .iter()
+        .map(|l| format!("stderr-has = {l}"))
+        .chain(case.stderr_lacks.iter().map(|l| format!("stderr-lacks = {l}")))
+        .collect();
+    if !not_applied.is_empty() {
+        details.push(STDERR_NOT_APPLIED.into());
+    }
     let mut evidence = vec![("dir".to_string(), Json::str(dir))];
     for k in [
         "host",
@@ -801,12 +885,15 @@ fn replay_inner(root: &Path, case: &Case, dir: &str) -> Result<Replayed> {
     evidence.push(("files_verified".into(), Json::Num(verified as i64)));
     evidence.push(("not_retained".into(), Json::strs(&obs.not_retained)));
     evidence.push(("asserts".into(), Json::strs(&obs.asserts)));
-    let fields = vec![
+    let mut fields = vec![
         ("exit".to_string(), Json::str(exit)),
         ("stdout_sha256".to_string(), Json::str(&sums[f("stdout")])),
         ("stderr_sha256".to_string(), Json::str(&sums[f("stderr")])),
         ("evidence".to_string(), Json::Obj(evidence)),
     ];
+    if !not_applied.is_empty() {
+        fields.push(("not_applied".to_string(), Json::strs(&not_applied)));
+    }
     Ok((status, details, fields))
 }
 
@@ -1287,6 +1374,344 @@ fn audio_case(
     o
 }
 
+/// The outcomes `physical-audio` reports around its cases (D529, D530).
+pub const PHYSICAL_OUTCOMES: [&str; 4] = ["host:preflight", "host:probe", "host:reference", "host:wireplumber-state"];
+
+/// Each evidence folder's cases, once a `physical-audio` run played
+/// something (D529 item 8).
+type EvidencePlan = Option<BTreeMap<String, Vec<String>>>;
+
+/// Run `physical-audio` (D529, D530): the read-only preflight, the quiet
+/// probe, the reference through the cable (only once the probe reached
+/// the input), each case recorded and analysed against the reference's
+/// gains, and WirePlumber's state compared before and after.
+/// In the user's session, or with `--rehearse` inside an owned instance.
+fn physical_audio(
+    root: &Path,
+    out: &Path,
+    cases: &[&Case],
+    availability: &Availability,
+    opts: &Options,
+    log: &mut CommandLog,
+) -> Result<(Vec<Outcome>, EvidencePlan)> {
+    let profile = Profile::PhysicalAudio;
+    let release = |c: &Case| c.host.release.contains(&profile);
+    let host = |name: &str, status: Status| Outcome::new(name, status, Execution::Local, true);
+    let not_run = |names: &[&str], why: &str| -> Vec<Outcome> {
+        let mut v: Vec<Outcome> = names
+            .iter()
+            .map(|n| Outcome::new(n, Status::NotRun, Execution::None, true))
+            .chain(cases.iter().map(|c| Outcome::new(&c.name, Status::NotRun, Execution::None, release(c))))
+            .collect();
+        for o in &mut v {
+            o.details.push(why.to_string());
+        }
+        v
+    };
+    if let Availability::Absent(why) = availability {
+        return Ok((not_run(&PHYSICAL_OUTCOMES, why), None));
+    }
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    util::run(Command::new(&cargo).current_dir(root).args(["build", "-q", "-p", "cli"]))?;
+    let minwine = root.join("target/debug/minwine");
+    let dir = out.join("physical");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let inst = if opts.rehearse {
+        let started = Instant::now();
+        match Instance::start(&out.join("pw"), &out.join("logs"), "rehearsal") {
+            Ok(i) => {
+                log.record("pipewire + wireplumber (owned instance, rehearsal)".into(), "ready", started, "logs")?;
+                Some(i)
+            }
+            Err(e) => {
+                let mut v = not_run(&PHYSICAL_OUTCOMES[1..], "the owned instance did not come up");
+                let mut o = host("host:preflight", Status::Error);
+                o.details.push(e);
+                v.insert(0, o);
+                return Ok((v, None));
+            }
+        }
+    } else {
+        None
+    };
+    let sess = match &inst {
+        Some(i) => Session::Rehearsal(i),
+        None => Session::User {
+            sink: opts.sink.clone().expect("checked by parse_options"),
+            source: opts.source.clone().expect("checked by parse_options"),
+        },
+    };
+    let mut outcomes = Vec::new();
+
+    // The preflight: read only (D529 item 4).
+    let started = Instant::now();
+    let mut report = vec![format!(
+        "# physical-audio preflight (D529 item 4): {}",
+        if opts.rehearse {
+            "a rehearsal inside an owned instance; no port is checked"
+        } else {
+            "the user's PipeWire session, read with pactl only"
+        }
+    )];
+    let mut refuse = Vec::new();
+    if let Session::User { sink, source } = &sess {
+        let wanted = physical::Wanted {
+            sink: sink.clone(),
+            source: source.clone(),
+            sink_port: opts.sink_port.clone().unwrap_or_else(|| physical::SINK_PORT.into()),
+            source_port: opts.source_port.clone().unwrap_or_else(|| physical::SOURCE_PORT.into()),
+        };
+        report.push(format!("wanted: sink port {}, source port {}", wanted.sink_port, wanted.source_port));
+        match physical::preflight(&wanted, &dir.join("pactl")) {
+            Ok((r, f)) => {
+                report.extend(r);
+                refuse.extend(f);
+            }
+            Err(e) => refuse.push(e),
+        }
+    }
+    let state_dir = sess.state_dir();
+    // Settled: two snapshots STATE_SETTLE apart agree, within STATE_WAIT.
+    let mut before = physical::snapshot(&state_dir)?;
+    let waiting = Instant::now();
+    loop {
+        std::thread::sleep(physical::STATE_SETTLE);
+        let next = physical::snapshot(&state_dir)?;
+        let moved = physical::changed(&before, &next);
+        before = next;
+        if moved.is_empty() {
+            break;
+        }
+        if waiting.elapsed() > physical::STATE_WAIT {
+            refuse.push(format!(
+                "WirePlumber's state is still being written after {} s ({}); wait and run again",
+                physical::STATE_WAIT.as_secs(),
+                moved.join(", ")
+            ));
+            break;
+        }
+    }
+    report.extend(refuse.iter().map(|r| format!("refused: {r}")));
+    report.push(if refuse.is_empty() { "preflight: ok".into() } else { "preflight: refused".into() });
+    util::write(&dir.join("preflight.txt"), &(report.join("\n") + "\n"))?;
+    let mut pre = host("host:preflight", Status::Pass);
+    log.record(
+        "preflight (pactl, read only; WirePlumber state hashed)".into(),
+        pre.status.name(),
+        started,
+        &rel(root, &dir),
+    )?;
+    if !refuse.is_empty() {
+        pre.status = Status::Fail;
+        pre.details = refuse;
+        let mut v = not_run(&PHYSICAL_OUTCOMES[1..], "the preflight refused the run; nothing was played");
+        v.insert(0, pre);
+        return Ok((v, None));
+    }
+    outcomes.push(pre);
+
+    // The quiet probe (D530 item 3): jack detection cannot tell a cable
+    // from headphones, so nothing loud plays until the probe reached the
+    // input on both channels.
+    let mut captures = Vec::new();
+    let started = Instant::now();
+    let mut probe = host("host:probe", Status::Error);
+    match physical::take(&sess, &dir.join("probe.f32"), tone::PROBE_MS + loopback::TAIL_MS, || {
+        physical::play_probe(&sess, &dir.join("probe-signal.f32"))
+    }) {
+        Ok(t) => {
+            probe.details.extend(t.played);
+            probe.details.extend(t.problems);
+            captures.push(t.path.clone());
+            match t.samples {
+                Ok(samples) => {
+                    let a = tone::detect_probe(&samples, tone::LEAD_MS);
+                    util::write(&dir.join("probe-analysis.txt"), &physical::probe_text(&a))?;
+                    if a.ok && probe.details.is_empty() {
+                        probe.status = Status::Pass;
+                        probe.fields.push(("audio_checks".into(), Json::strs(&a.lines)));
+                    } else {
+                        probe.status = Status::Fail;
+                        if !a.ok {
+                            probe.details.push(physical::PROBE_STOP.into());
+                        }
+                        probe.details.extend(a.lines.into_iter().filter(|l| !l.ends_with("reached the input")));
+                    }
+                }
+                Err(e) => probe.details.push(format!("no capture: {e}")),
+            }
+        }
+        Err(e) => probe.details.push(e),
+    }
+    log.record("quiet probe (pw-cat, pw-record)".into(), probe.status.name(), started, &rel(root, &dir))?;
+    let probed = probe.status == Status::Pass;
+    outcomes.push(probe);
+
+    // The reference (D529 item 4): the gains and the levels verdict.
+    let weakest = cases.iter().flat_map(|c| c.audio.expect.iter().map(|t| t.peak)).fold(1.0, f64::min);
+    let started = Instant::now();
+    let mut reference = host("host:reference", Status::Error);
+    let mut gains = None;
+    let taken = if probed {
+        Some(physical::take(&sess, &dir.join("reference.f32"), physical::REFERENCE_MS + loopback::TAIL_MS, || {
+            physical::play_reference(&sess, &dir.join("reference-signal.f32"))
+        }))
+    } else {
+        reference.status = Status::NotRun;
+        reference.execution = Execution::None;
+        reference.details.push("the quiet probe did not pass; nothing loud was played (D530 item 3)".into());
+        None
+    };
+    match taken {
+        None => {}
+        Some(Ok(t)) => {
+            reference.details.extend(t.played);
+            reference.details.extend(t.problems);
+            captures.push(t.path.clone());
+            match t.samples {
+                Ok(samples) => {
+                    let cal = tone::Calibration { gains: None, weakest };
+                    let a = tone::analyse_physical(&samples, &physical::reference_expect(), tone::LEAD_MS, &cal);
+                    util::write(&dir.join("reference-analysis.txt"), &physical::analysis_text("The reference", &a))?;
+                    if a.ok && reference.details.is_empty() {
+                        reference.status = Status::Pass;
+                        reference.fields.push(("audio_checks".into(), Json::strs(&a.lines)));
+                        gains = a.gains[0].zip(a.gains[1]).map(|(l, r)| [l, r]);
+                    } else {
+                        reference.status = Status::Fail;
+                        reference.details.extend(a.lines.into_iter().filter(|l| !l.ends_with(": ok")));
+                    }
+                }
+                Err(e) => reference.details.push(format!("no capture: {e}")),
+            }
+        }
+        Some(Err(e)) => reference.details.push(e),
+    }
+    if probed {
+        log.record("reference (pw-cat, pw-record)".into(), reference.status.name(), started, &rel(root, &dir))?;
+    }
+    outcomes.push(reference);
+
+    // The cases, each against the reference's gains.
+    let mut env_remove: Vec<String> = DISPLAY_VARS.iter().map(|s| s.to_string()).collect();
+    let mut env_set = vec![("PIPEWIRE_PROPS".to_string(), physical::MINWINE_PROPS.to_string())];
+    if let Some(i) = &inst {
+        env_remove.extend(loopback::CLEARED.iter().map(|s| s.to_string()));
+        env_set.extend(i.env_set());
+    }
+    for c in cases {
+        let Some(g) = gains else {
+            let mut o = Outcome::new(&c.name, Status::NotRun, Execution::None, release(c));
+            o.details.push(if probed {
+                "the reference did not pass; see reference-analysis.txt".into()
+            } else {
+                "the quiet probe did not pass; nothing loud was played (D530 item 3)".into()
+            });
+            outcomes.push(o);
+            continue;
+        };
+        let Some(record_ms) = c.audio.record_ms.filter(|_| !c.audio.expect.is_empty()) else {
+            let mut o = Outcome::new(&c.name, Status::Error, Execution::None, release(c));
+            o.details.push("a physical-audio case declares audio-tone and audio-record-ms (D529 item 3)".into());
+            outcomes.push(o);
+            continue;
+        };
+        let exec =
+            Exec { outs: out.join("cases").join(&c.name), env_remove: env_remove.clone(), env_set: env_set.clone() };
+        let path = dir.join(format!("{}.f32", c.name));
+        let o = match physical::take(&sess, &path, record_ms, || local_case(root, &minwine, c, &exec, release(c), log))
+        {
+            Ok(t) => {
+                captures.push(t.path.clone());
+                let mut o = t.played;
+                let mut failed = !t.problems.is_empty();
+                o.details.extend(t.problems);
+                match t.samples {
+                    Ok(samples) => {
+                        let expect: Vec<_> =
+                            c.audio.expect.iter().map(|t| tone::on_recording_clock(t, tone::LEAD_MS)).collect();
+                        let cal = tone::Calibration { gains: Some(g), weakest };
+                        let a = tone::analyse_physical(&samples, &expect, tone::LEAD_MS, &cal);
+                        let title = format!("Case {}", c.name);
+                        util::write(
+                            &dir.join(format!("{}-analysis.txt", c.name)),
+                            &physical::analysis_text(&title, &a),
+                        )?;
+                        o.fields.push(("capture".into(), Json::str(rel(root, &path))));
+                        if a.ok {
+                            o.fields.push(("audio_checks".into(), Json::strs(&a.lines)));
+                        } else {
+                            failed = true;
+                            o.details.extend(a.lines.into_iter().filter(|l| !l.ends_with(": ok")));
+                        }
+                    }
+                    Err(e) => {
+                        failed = true;
+                        o.details.push(format!("no capture: {e}"));
+                    }
+                }
+                if failed && o.status == Status::Pass {
+                    o.status = Status::Fail;
+                }
+                o
+            }
+            Err(e) => {
+                let mut o = Outcome::new(&c.name, Status::Error, Execution::Local, release(c));
+                o.details.push(e);
+                o
+            }
+        };
+        outcomes.push(o);
+    }
+
+    // WirePlumber's state, after its delayed save (D529 item 6).
+    std::thread::sleep(physical::STATE_AFTER);
+    let after = physical::snapshot(&state_dir)?;
+    let changes = physical::changed(&before, &after);
+    let mut state = host("host:wireplumber-state", if changes.is_empty() { Status::Pass } else { Status::Fail });
+    state.details.extend(changes.iter().map(|c| format!("WirePlumber's state file {c} during the run")));
+    util::write(
+        &dir.join("wireplumber-state.txt"),
+        &format!(
+            "# WirePlumber's state directory ({}), before and after the run (D529 item 6)\n# Before\n{}# After\n{}# \
+             Changes\n{}\n",
+            if opts.rehearse { "the owned instance's" } else { "the user's" },
+            physical::render(&before),
+            physical::render(&after),
+            if changes.is_empty() { "none".to_string() } else { changes.join("\n") }
+        ),
+    )?;
+    if let Some(mut i) = inst {
+        let stop = i.stop();
+        if !stop.leaked.is_empty() {
+            state.status = Status::Fail;
+            state.details.push(format!("the owned instance left {} process(es) behind", stop.leaked.len()));
+        }
+    }
+    outcomes.push(state);
+    let mut sums = String::new();
+    for p in &captures {
+        if p.is_file() {
+            sums.push_str(&format!(
+                "{}  {}\n",
+                corpus::sha256(p)?,
+                p.file_name().unwrap_or_default().to_string_lossy()
+            ));
+        }
+    }
+    util::write(&dir.join("captures-SHA256SUMS.txt"), &sums)?;
+    let plan = (!opts.rehearse).then(|| {
+        let mut plan: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for c in cases {
+            if let Some(d) = &c.host.physical_evidence {
+                plan.entry(d.clone()).or_default().push(c.name.clone());
+            }
+        }
+        plan
+    });
+    Ok((outcomes, plan))
+}
+
 /// The cases a run takes: the M9 cases declaring `profile`, or the named
 /// ones, each of which must declare it.
 pub fn select<'a>(all: &'a [Case], profile: Profile, only: &[String]) -> Result<Vec<&'a Case>> {
@@ -1317,6 +1742,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let mut availability = probe(profile, &opts);
     let mut outcomes = Vec::new();
     let mut owned_sink = false;
+    let mut evidence_plan = None;
 
     if profile == Profile::UnitMock {
         if !opts.only.is_empty() {
@@ -1348,6 +1774,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             }
         } else if profile == Profile::AudioLoopback {
             outcomes = audio_loopback(root, &out, &cases, &availability, &mut log, &mut owned_sink)?;
+        } else if profile == Profile::PhysicalAudio {
+            (outcomes, evidence_plan) = physical_audio(root, &out, &cases, &availability, &opts, &mut log)?;
+            owned_sink = opts.rehearse;
         } else {
             // Start what the profile needs; a failure to start makes it absent.
             let mut compositor = None;
@@ -1395,6 +1824,13 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let results = render_results(profile, &availability, &outcomes);
     util::write(&out.join("results.json"), &results)?;
     util::write(&out.join("environment.json"), &environment(root, &out, profile, &availability, owned_sink)?)?;
+    if let Some(plan) = evidence_plan {
+        let dirs: Vec<String> = plan.keys().cloned().collect();
+        let n = physical::next_run(root, &dirs);
+        for d in physical::file_evidence(root, &out, &plan, n)? {
+            println!("physical-audio: run r{n} filed in {d}");
+        }
+    }
     let mut sorted: Vec<&Outcome> = outcomes.iter().collect();
     sorted.sort_by(|a, b| a.case.cmp(&b.case));
     for o in sorted {
@@ -1534,6 +1970,30 @@ mod tests {
     }
 
     #[test]
+    fn physical_audio_options_are_scoped_and_need_both_nodes() {
+        let s = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let full = ["--profile", "physical-audio", "--allow-physical-audio", "--sink", "out", "--source", "in"];
+        let o = parse_options(&s(&full)).unwrap();
+        assert!(o.allow_physical_audio && !o.rehearse);
+        assert_eq!((o.sink.as_deref(), o.source.as_deref(), o.sink_port), (Some("out"), Some("in"), None));
+        let o = parse_options(&s(&[&full[..], &["--sink-port", "a", "--source-port", "b"]].concat())).unwrap();
+        assert_eq!((o.sink_port.as_deref(), o.source_port.as_deref()), (Some("a"), Some("b")));
+        assert!(parse_options(&s(&full[..5])).is_err(), "--source is required");
+        assert!(parse_options(&s(&["--profile", "audio-loopback", "--sink", "out"])).is_err(), "only physical-audio");
+        assert!(parse_options(&s(&["--profile", "physical-audio", "--rehearse"])).is_ok());
+        assert!(parse_options(&s(&["--profile", "physical-audio", "--rehearse", "--sink", "out"])).is_err());
+        // Without the flag the profile is absent, and never a pass.
+        let o = parse_options(&s(&["--profile", "physical-audio"])).unwrap();
+        if physical::TOOLS.iter().all(|t| on_path(t).is_some()) {
+            match probe(Profile::PhysicalAudio, &o) {
+                Availability::Absent(why) => assert!(why.contains("--allow-physical-audio"), "{why}"),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(Profile::PhysicalAudio.absent_status(), Status::NotRun);
+    }
+
+    #[test]
     fn nested_profile_is_absent_without_consent() {
         let opts = Options::default();
         if on_path("cosmic-comp").is_some() {
@@ -1652,6 +2112,7 @@ mod tests {
             profiles: vec![Profile::NativeWindows],
             release: vec![Profile::NativeWindows],
             windows_evidence: None,
+            physical_evidence: None,
         };
         let c = case("t", false, host);
 
@@ -1699,6 +2160,7 @@ mod tests {
             profiles: vec![Profile::NativeWindows],
             release: vec![Profile::NativeWindows],
             windows_evidence: None,
+            physical_evidence: None,
         };
         let t = case("t", false, host.clone());
         let u = Case { exe: "t.exe".into(), ..case("u", false, host) };
@@ -1727,6 +2189,7 @@ mod tests {
             profiles: vec![Profile::NativeWindows],
             release: vec![Profile::NativeWindows],
             windows_evidence: None,
+            physical_evidence: None,
         };
         let plain = case("t", false, host.clone());
         let expecting = Case { expect_exit: Some(0xE042_4200), ..case("t", false, host.clone()) };
@@ -1762,6 +2225,67 @@ mod tests {
     }
 
     #[test]
+    fn native_replay_skips_stderr_lines_and_says_so() {
+        let host = HostMeta {
+            profiles: vec![Profile::AudioLoopback, Profile::NativeWindows],
+            release: vec![Profile::AudioLoopback, Profile::NativeWindows],
+            windows_evidence: None,
+            physical_evidence: None,
+        };
+        let c = Case {
+            stderr_has: vec!["minwine[guest]: restriction winmm-acm absent: waveOutOpen".into()],
+            stderr_lacks: vec!["minwine[guest]: winmm:".into()],
+            ..case("t", false, host.clone())
+        };
+        // A pass stays a pass: the lines are listed as not applied (D521).
+        let root = scratch("replay-stderr");
+        let dir = evidence(&root, "0", "t: pass\n", "26300");
+        let o = replay_native(&root, &c, &dir, true);
+        assert_eq!(o.status, Status::Pass, "{:?}", o.details);
+        assert_eq!(o.details, vec![STDERR_NOT_APPLIED.to_string()]);
+        let text = render_results(Profile::NativeWindows, &Availability::Available("recorded".into()), &[o]);
+        assert!(text.contains("\"not_applied\": ["), "{text}");
+        assert!(text.contains("stderr-has = minwine[guest]: restriction winmm-acm absent: waveOutOpen"));
+        assert!(text.contains("stderr-lacks = minwine[guest]: winmm:"));
+        // The note never decides the status: a failed run still fails.
+        let root = scratch("replay-stderr-fail");
+        let dir = evidence(&root, "1", "t: FAIL\n", "26300");
+        let o = replay_native(&root, &c, &dir, true);
+        assert_eq!(o.status, Status::Fail);
+        assert!(o.details.contains(&STDERR_NOT_APPLIED.to_string()), "{:?}", o.details);
+        // A case without stderr lines gets neither the note nor the field.
+        let plain = replay_native(&root, &case("t", false, host), &dir, true);
+        assert!(!plain.details.iter().any(|d| d == STDERR_NOT_APPLIED));
+        assert!(!plain.fields.iter().any(|(k, _)| k == "not_applied"));
+        for d in ["replay-stderr", "replay-stderr-fail"] {
+            let _ = std::fs::remove_dir_all(
+                std::env::temp_dir().join(format!("minwine-m9check-{d}-{}", std::process::id())),
+            );
+        }
+    }
+
+    /// The audio cases that claim native runs (D521) replay as recorded
+    /// passes with their stderr lines not applied.
+    #[test]
+    fn audio_cases_with_stderr_lines_replay_their_native_runs() {
+        let root = util::root();
+        let names =
+            ["m9_mmdevice", "m9_wasapi_activate", "m9_wasapi_capture", "m9_waveout", "m9_winmm", "m9_winmm_nodevice"]
+                .map(String::from)
+                .to_vec();
+        let cases = oracle::load_cases(&root, &names).unwrap();
+        assert_eq!(cases.len(), names.len());
+        for c in &cases {
+            assert!(!c.stderr_has.is_empty() || !c.stderr_lacks.is_empty(), "{}", c.name);
+            assert!(c.host.release.contains(&Profile::NativeWindows), "{}", c.name);
+            let dir = c.host.windows_evidence.clone().unwrap_or_else(|| panic!("{} claims no run", c.name));
+            let o = replay_native(&root, c, &dir, true);
+            assert_eq!((o.status, o.execution), (Status::Pass, Execution::Recorded), "{}: {:?}", c.name, o.details);
+            assert_eq!(o.details, vec![STDERR_NOT_APPLIED.to_string()], "{}", c.name);
+        }
+    }
+
+    #[test]
     fn task04_windows_evidence_replays_as_a_recorded_pass() {
         let root = util::root();
         let cases = oracle::load_cases(&root, &["m9_window".to_string()]).unwrap();
@@ -1778,7 +2302,12 @@ mod tests {
 
     #[test]
     fn selection_takes_declared_m9_cases_and_checks_named_ones() {
-        let nested = HostMeta { profiles: vec![Profile::NestedWayland], release: Vec::new(), windows_evidence: None };
+        let nested = HostMeta {
+            profiles: vec![Profile::NestedWayland],
+            release: Vec::new(),
+            windows_evidence: None,
+            physical_evidence: None,
+        };
         let mut old = case("old", true, HostMeta::default());
         old.since = 8;
         let all = vec![case("w", false, nested), case("n", false, HostMeta::default()), old];

@@ -229,8 +229,40 @@ as joysticks (a keyboard's system-control keys, say); hide one with
 Audio (D466 to D476): an audio service over the pinned SDL on PipeWire
 lists playback and capture endpoints with stable GUIDs and runs streams
 with bounded buffers, underflow and overflow counts and a position that
-counts frames SDL took, never a guessed latency. No Windows audio API
-uses it yet: WASAPI, waveOut and XAudio2 are Tasks 32 to 34.
+counts frames SDL took, never a guessed latency. A new `mmdevapi.dll`
+(D477, D479 to D482) gives its endpoints to programs through COM:
+MMDeviceEnumerator, the endpoint collection, IMMDevice and IMMEndpoint, a
+read-only property store with the friendly name, and notification
+registration. WASAPI's shared mode (D483 to D492) plays and records
+through it: IAudioClient, IAudioClient2 and IAudioClient3 with a 48 kHz
+float mix format, AUTOCONVERTPCM for other PCM formats, IAudioRenderClient
+with event-driven refill, IAudioCaptureClient with event-driven capture,
+IAudioClock/IAudioClock2, IAudioStreamVolume, and audio sessions with
+their controls, session volumes and events. Device arrival, loss and
+default changes reach IMMNotificationClient, and a removed device's
+streams answer AUDCLNT_E_DEVICE_INVALIDATED. ActivateAudioInterfaceAsync
+(D493, D494) completes on an MTA thread of its own and activates the audio
+clients; through the default device interfaces it gives Windows 10's
+automatic stream routing: the stream follows the default device when it
+changes or goes. A client activated on an endpoint stays there when the
+default changes, as on Windows, also under WirePlumber's follow-default
+policy (D497: the pinned SDL is built with one small patch). Exclusive mode, loopback capture (process loopback
+included), rate adjustment, the endpoint volume and session enumeration
+are not provided; XAudio2 is still to come (Task 34). A new `winmm.dll` (D502, D505, D509) has the multimedia time
+functions, answering as native Windows runs show: timeGetTime at 1 ms, the
+period requests (which hold a timer resolution request, so
+`timeBeginPeriod(1)` gives precise sleeps), and timeSetEvent/timeKillEvent
+on one timer thread whose periods do not drift and which catches up missed
+periods as Windows does. Its waveOut functions play through the same
+mmdevapi (D513, D514): the render endpoints are its devices, WAVE_MAPPER
+follows the default device, and the formats, header rules, the five
+callback modes, loops, pause, reset, position and volume answer as a
+native run with an audio device showed. PlaySound and sndPlaySound play
+PCM WAVE data from memory, files, resources and registry aliases through
+that waveOut, one sound at a time (D518); minwine has no sound scheme, so
+system sounds stay silent. Its midiOut and midiStream
+functions answer as Windows does without a MIDI device (D510), so games
+that try music go on without it; its other functions still fail closed.
 `cargo xtask m9-check --profile audio-loopback` checks it in a PipeWire
 instance of its own, with null sinks and a loopback microphone, never
 in your session's PipeWire.

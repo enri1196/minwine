@@ -1,0 +1,27 @@
+observe native yes
+observe unload-only-enumerator 0x1
+observe unload-only-enumerator-after-1s 0x1
+observe unload-devices 0x1
+differs properties SetValue on the read-only store got 0x80070005 want 0x80030005
+differs properties Commit on the read-only store got 0x0 want 0x80030005
+differs properties SetValue on the read-only store got 0x80070005 want 0x80030005
+differs properties Commit on the read-only store got 0x0 want 0x80030005
+differs activate IAudioMeterInformation is left out (D477) got 0x0 want 0x80004002
+differs activate a refused Activate writes NULL got 0x0 want 0x1
+differs activate IAudioEndpointVolume is left out (D477) got 0x0 want 0x80004002
+observe unload-nothing-alive 0x0
+observe unload-registered 0x1
+observe unload-after-notify 0x0
+observe unload-after-notify-after-1s 0x0
+create: ok
+enumerate: ok
+defaults: ok
+ids: ok
+getdevice: ok
+state: ok
+endpoint: ok
+FAIL properties SetValue on the read-only store got 0x80070005 want 0x80030005
+FAIL activate IAudioMeterInformation is left out (D477) got 0x0 want 0x80004002
+unload: ok
+notify: ok
+m9 mmdevice: fail

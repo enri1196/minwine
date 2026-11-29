@@ -1,0 +1,8 @@
+# The reference (D529 item 5)
+# Relations
+left 1000 Hz: holds the 1500 Hz tone declared for right (channels swapped)
+right 1500 Hz: holds the 1000 Hz tone declared for left (channels swapped)
+left: silent outside the tones: ok
+right: silent outside the tones: ok
+# Measured relations, evidence only (D468)
+noise floor: 48.8 dB below full scale (10 ms RMS, largest of the lead-in)

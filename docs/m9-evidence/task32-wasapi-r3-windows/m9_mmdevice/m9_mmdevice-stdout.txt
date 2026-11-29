@@ -1,0 +1,24 @@
+observe native yes
+differs unload S_OK while only the enumerator lives (D507) got 0x1 want 0x0
+differs enumerate sink found by FriendlyName got 0x0 want 0x1
+differs enumerate a playback endpoint got 0x0 want 0x1
+differs enumerate a capture endpoint got 0x0 want 0x1
+differs defaults playback default got 0x80070490 want 0x0
+differs defaults playback default got 0x80070490 want 0x0
+differs defaults playback default got 0x80070490 want 0x0
+differs defaults capture default got 0x80070490 want 0x0
+differs defaults capture default got 0x80070490 want 0x0
+differs defaults capture default got 0x80070490 want 0x0
+differs unload S_FALSE once the worker started (D481) got 0x0 want 0x1
+create: ok
+FAIL enumerate sink found by FriendlyName got 0x0 want 0x1
+FAIL defaults playback default got 0x80070490 want 0x0
+ids: ok
+getdevice: ok
+state: ok
+endpoint: ok
+properties: ok
+activate: ok
+FAIL unload S_OK while only the enumerator lives (D507) got 0x1 want 0x0
+notify: ok
+m9 mmdevice: fail

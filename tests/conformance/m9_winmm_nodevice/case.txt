@@ -1,0 +1,25 @@
+# M9 Task 33 slice 3 (D510; the native mode is D496 item 2's, as D506 item
+# 3 gives it): winmm's midiOut, midiStream and waveOut answers without a
+# device and the error texts (tests/guest-progs/m9_winmm_nodevice.c), each
+# checked against Windows' answer in native runs r1 to r3 of
+# m9_winmm_probe (runs 46173802511, 46174330441, 46177838678;
+# docs/m9-evidence/task33-winmm-probe-r<N>-windows/, families midi,
+# wave-nodevice and wave-errors). Self-checking: Wine's winmm has devices
+# and its own texts. The answers for device 0, the mappers and NULL handles
+# are checked only while the family's device count is 0 (D510 item 6), so
+# the case stays true in no-display when the device slice gives waveOut
+# the host's devices. Native run r4 (46186161982, built from f056eaa,
+# VB-CABLE's endpoints) ran this program: `m9 winmm nodevice: pass`, exit 0,
+# no differs line
+# (docs/m9-evidence/task33-winmm-r4-windows/m9_winmm_nodevice/). The source
+# is unchanged since, so r4 is the case's windows-evidence; the replay skips
+# the stderr-lacks line, which checks minwine's log only (D521).
+exe = m9_winmm_nodevice.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task33-winmm-r4-windows/m9_winmm_nodevice
+# No winmm failure line (D505).
+stderr-lacks = minwine[guest]: winmm:

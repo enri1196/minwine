@@ -1,0 +1,45 @@
+# M9 Task 32 slice 5 (D489, D490; the fixture's rules are D492 item 2):
+# WASAPI's audio sessions through COM only (tests/guest-progs/m9_wasapi_session.c).
+# Self-checking: Wine's mmdevapi is not Windows', and the native probe
+# m9_wasapi_probe has not run yet (D477 item 2), so the program checks only
+# what Microsoft documents and what D489 decided; its "to check" points (an
+# empty session's state, the identifiers' format, the thread events arrive
+# on) are minwine's choices, not Windows' observed behaviour. Inside the
+# profile's own PipeWire instance: ISimpleAudioVolume, IChannelAudioVolume,
+# IAudioSessionControl/2 and the session manager, the session events with
+# their contexts, and no callback after Unregister. xtask records the
+# sink's monitor: left 660 Hz at 0.5 (written at 1.0, master volume 0.5),
+# then right 990 Hz at 0.25 (written at 1.0, the session's right channel at
+# 0.25); a third tone written while the session is muted must not reach the
+# sink, which the left channel's silence outside its one tone checks.
+# Since D517 (Task 32 slice 9, native run r4 46186161982:
+# docs/m9-evidence/task32-wasapi-probe-r4-windows/ and
+# task32-wasapi-r4-windows/m9_wasapi_session/): RPC_X_NULL_REF_POINTER for
+# NULL value pointers, an inactive session without a stream, a grouping
+# parameter other than GUID_NULL.
+# Since D519 (Task 32 slice 10, native run r5 46196453484, this program's
+# run passed): GetDisplayName(NULL) and GetIconPath(NULL) are E_POINTER, an
+# event for every SetMasterVolume (an unchanged level too) and a context
+# pointer for a NULL one; one grouping parameter per session, and a session
+# stays inactive after its last stream.
+# r6 (run 46200099519, built from 6fd6c77) is this version's own native run:
+# `m9 wasapi session: pass`, exit 0, no differs line, `tone` skipped
+# natively, a NULL context passed as GUID_NULL (D522 item 1;
+# docs/m9-evidence/task32-wasapi-r6-windows/m9_wasapi_session/). The source
+# and k32.h are unchanged since 6fd6c77, so the run is the case's
+# windows-evidence; the replay skips the stderr-has and stderr-lacks lines,
+# which check minwine's log only (D521).
+exe = m9_wasapi_session.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task32-wasapi-r6-windows/m9_wasapi_session
+audio-record-ms = 5000
+audio-tone = left 660 0.5 500 0..2000
+audio-tone = right 990 0.25 500 500..3500
+# The left-out session enumeration is logged (D489 item 8); no operation 114
+# status lacks an HRESULT (D482) and no session event is lost.
+stderr-has = minwine[guest]: restriction wasapi-session-enumeration absent: IAudioSessionManager2::GetSessionEnumerator
+stderr-lacks = minwine[guest]: mmdevapi:

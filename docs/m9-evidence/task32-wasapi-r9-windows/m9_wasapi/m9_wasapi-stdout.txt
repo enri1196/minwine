@@ -1,0 +1,24 @@
+observe native yes
+observe again-then-latency 0x88890004
+observe again-then-simplevol 0x88890001
+observe again-then-clockadj 0x88890001
+observe stream-latency 0x0
+observe refused-then-latency 0x88890004
+observe refused-then-simplevol 0x88890001
+observe refused-then-clockadj 0x88890001
+observe refused-next-latency 0x0
+observe refused-next-simplevol 0x0
+observe refused-next-clockadj 0x80070057
+observe initialize-loopback 0x0
+observe after-loopback-initialize 0x0
+observe after-loopback-latency 0x0
+observe after-loopback-simplevol 0x0
+observe after-loopback-clockadj 0x80070057
+activate: ok
+format: ok
+initialize: ok
+buffer: ok
+tone: ok
+convert: ok
+release: ok
+m9 wasapi: pass

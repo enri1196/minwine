@@ -1,0 +1,246 @@
+----- pnp-device-vbcable
+device ROOT\MEDIA\0000 status OK class MEDIA present True problem CM_PROB_NONE problem-description 
+
+KeyName                                                                               Data
+-------                                                                               ----
+DEVPKEY_Device_ProblemCode                                                               0
+DEVPKEY_Device_ProblemStatus                                                              
+DEVPKEY_Device_DriverVersion                                                       3.5.2.0
+DEVPKEY_Device_DriverDate                                           10/31/2026 12:00:00 AM
+DEVPKEY_Device_DriverProvider                                            VB-Audio Software
+DEVPKEY_Device_DriverInfPath                                                     oem12.inf
+DEVPKEY_Device_Service                                                       VBAudioVACMME
+DEVPKEY_Device_Stack          {\Driver\ksthunk, \Driver\VBAudioVACMME, \Driver\PnpManager}
+DEVPKEY_Device_DevNodeStatus                                                      25174027
+
+----- sc-query-vbcable
+
+SERVICE_NAME: VBAudioVACMME 
+        TYPE               : 1  KERNEL_DRIVER  
+        STATE              : 4  RUNNING 
+                                (STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)
+        WIN32_EXIT_CODE    : 0  (0x0)
+        SERVICE_EXIT_CODE  : 0  (0x0)
+        CHECKPOINT         : 0x0
+        WAIT_HINT          : 0x0
+exit 0
+[SC] QueryServiceConfig SUCCESS
+
+SERVICE_NAME: VBAudioVACMME
+        TYPE               : 1  KERNEL_DRIVER 
+        START_TYPE         : 3   DEMAND_START
+        ERROR_CONTROL      : 1   NORMAL
+        BINARY_PATH_NAME   : \SystemRoot\System32\DriverStore\FileRepository\vbmmecable64_win10.inf_amd64_9ed1e8995f3f9e21\vbaudio_cable64_win10.sys
+        LOAD_ORDER_GROUP   : 
+        TAG                : 0
+        DISPLAY_NAME       : VB-Audio Virtual Cable (WDM)
+        DEPENDENCIES       : 
+        SERVICE_START_NAME : 
+exit 0
+----- pnputil-devices-media
+Microsoft PnP Utility
+
+No devices were found on the system.
+exit 0
+Microsoft PnP Utility
+
+Instance ID:                ROOT\MEDIA\0000
+Device Description:         VB-Audio Virtual Cable
+Class Name:                 MEDIA
+Class GUID:                 {4d36e96c-e325-11ce-bfc1-08002be10318}
+Manufacturer Name:          VB-Audio Software
+Status:                     Started
+Driver Name:                oem12.inf
+Matching Drivers:
+    Driver Name:            oem12.inf
+    Original Name:          vbmmecable64_win10.inf
+    Provider Name:          VB-Audio Software
+    Class Name:             MEDIA
+    Class GUID:             {4d36e96c-e325-11ce-bfc1-08002be10318}
+    Driver Version:         10/31/2026 3.5.2.0
+    Signer Name:            Microsoft Windows Hardware Compatibility Publisher
+    Matching Device ID:     VBAudioVACWDM
+    Driver Rank:            00FF0000
+    Driver Status:          Best Ranked / Installed
+
+exit 0
+----- pnputil-drivers-vbcable
+
+  Attributes:         Legacy
+  
+  Published Name:     oem12.inf
+> Original Name:      vbmmecable64_win10.inf
+> Provider Name:      VB-Audio Software
+  Class Name:         MEDIA
+  Class GUID:         {4d36e96c-e325-11ce-bfc1-08002be10318}
+  Driver Version:     10/31/2026 3.5.2.0
+  Signer Name:        Microsoft Windows Hardware Compatibility Publisher
+  Attributes:         Universal
+                      Attested
+
+----- audio-endpoints-all
+
+Status Present      Problem FriendlyName                            InstanceId
+------ -------      ------- ------------                            ----------
+OK        True CM_PROB_NONE CABLE Output (VB-Audio Virtual Cable)   SWD\MMDEVAPI\{0.0.1.00000000}.{EA6E1FAA-F8F4-42B5-8411-2A509CF6AA3E}
+OK        True CM_PROB_NONE Speakers (VB-Audio Virtual Cable)       SWD\MMDEVAPI\{0.0.0.00000000}.{1C708222-47E8-4508-9DD0-FAB5E4342ED5}
+OK        True CM_PROB_NONE CABLE In 16 Ch (VB-Audio Virtual Cable) SWD\MMDEVAPI\{0.0.0.00000000}.{9D149341-AA09-445F-907D-691EFF98DD2F}
+
+----- signature-catalog
+file vbaudio_cable64_win10.cat
+status Valid
+status-message Signature verified.
+signature-type Authenticode
+signer CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
+issuer CN=Microsoft Windows Third Party Component CA 2014, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
+not-after 2027-05-11T18:17:34.0000000+00:00
+thumbprint 6022340C9F4CB00307DF8DB036D392ADAC766212
+eku 1.3.6.1.4.1.311.10.3.5 Windows Hardware Driver Verification
+eku 1.3.6.1.4.1.311.10.3.5.1 Windows Hardware Driver Attested Verification
+eku 1.3.6.1.5.5.7.3.3 Code Signing
+----- signature-driver
+file vbaudio_cable64arm_win10.sys
+status Valid
+status-message Signature verified.
+signature-type Catalog
+signer CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
+issuer CN=Microsoft Windows Third Party Component CA 2014, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
+not-after 2027-05-11T18:17:34.0000000+00:00
+thumbprint 6022340C9F4CB00307DF8DB036D392ADAC766212
+eku 1.3.6.1.4.1.311.10.3.5 Windows Hardware Driver Verification
+eku 1.3.6.1.4.1.311.10.3.5.1 Windows Hardware Driver Attested Verification
+eku 1.3.6.1.5.5.7.3.3 Code Signing
+----- codeintegrity-whql-3084-3085
+2026-11-29T09:07:50.3752093+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-24T03:16:00.6236661+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-24T02:41:59.1835168+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-24T02:17:10.3397927+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-24T01:28:00.4101585+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-23T23:39:11.3174940+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-23T23:03:13.4535519+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-23T22:20:44.2776981+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-23T22:13:36.3408741+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-23T18:17:25.2283929+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-23T18:16:24.4696964+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-12T17:59:36.4432939+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-12T17:40:03.8013277+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+2026-11-12T17:38:14.8507110+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+----- events Microsoft-Windows-CodeIntegrity/Operational
+2026-11-29T09:07:50.3765990+00:00 id 3116 Information Signature information for Code Integrity policy ID {d2bda982-ccf6-4344-ac5b-0b44427b6816}.
+2026-11-29T09:07:50.3762580+00:00 id 3099 Information Refreshed and activated Code Integrity policy {d2bda982-ccf6-4344-ac5b-0b44427b6816} Microsoft Windows Driver Policy. id 10.0.29520.0. Status 0x0
+2026-11-29T09:07:50.3761041+00:00 id 3116 Information Signature information for Code Integrity policy ID {a072029f-588b-4b5e-b7f9-05aad67df687}.
+2026-11-29T09:07:50.3757804+00:00 id 3099 Information Refreshed and activated Code Integrity policy {a072029f-588b-4b5e-b7f9-05aad67df687} Microsoft Windows Virtualization Based Security Policy. id 10.0.29663.0. Status 0x0
+2026-11-29T09:07:50.3757260+00:00 id 3116 Information Signature information for Code Integrity policy ID {784c4414-79f4-4c32-a6a5-f0fb42a51d0d}.
+2026-11-29T09:07:50.3753533+00:00 id 3099 Information Refreshed and activated Code Integrity policy {784c4414-79f4-4c32-a6a5-f0fb42a51d0d} Microsoft Windows Cross Certificates for Code Integrity Exceptions Policy. id 10.29480.0.0. Status 0x0
+2026-11-29T09:07:50.3752093+00:00 id 3085 Information Code Integrity will disable WHQL driver enforcement for this boot session.  Settings 0x0.
+----- events Microsoft-Windows-Kernel-PnP/Configuration
+2026-11-29T09:11:37.5833806+00:00 id 400 Information Device SWD\MMDEVAPI\{0.0.1.00000000}.{ea6e1faa-f8f4-42b5-8411-2a509cf6aa3e} was configured. |  | Driver Name: audioendpoint.inf | Driver Package ID: audioendpoint.inf_amd64_271c4d03bad18da8
+2026-11-29T09:11:37.5740307+00:00 id 400 Information Device SWD\MMDEVAPI\{0.0.0.00000000}.{1c708222-47e8-4508-9dd0-fab5e4342ed5} was configured. |  | Driver Name: audioendpoint.inf | Driver Package ID: audioendpoint.inf_amd64_271c4d03bad18da8
+2026-11-29T09:11:37.5307447+00:00 id 400 Information Device SWD\MMDEVAPI\{0.0.0.00000000}.{9d149341-aa09-445f-907d-691eff98dd2f} was configured. |  | Driver Name: audioendpoint.inf | Driver Package ID: audioendpoint.inf_amd64_271c4d03bad18da8
+2026-11-29T09:11:36.2999726+00:00 id 410 Information Device ROOT\MEDIA\0000 was started. |  | Driver Name: oem12.inf | Class GUID: {4d36e96c-e325-11ce-bfc1-08002be10318}
+2026-11-29T09:11:36.2477228+00:00 id 400 Information Device ROOT\MEDIA\0000 was configured. |  | Driver Name: oem12.inf | Driver Package ID: vbmmecable64_win10.inf_amd64_9ed1e8995f3f9e21
+----- events Microsoft-Windows-Kernel-PnP/Device Configuration
+error There is not an event log on the localhost computer that matches "Microsoft-Windows-Kernel-PnP/Device Configuration".
+----- events System
+2026-11-29T09:11:36.3276852+00:00 Service Control Manager id 7036 Information The Device Setup Manager service entered the running state.
+2026-11-29T09:11:36.1119234+00:00 Service Control Manager id 7045 Information A service was installed in the system. |  | Service Name:  VB-Audio Virtual Cable (WDM) | Service File Name:  \SystemRoot\System32\DriverStore\FileRepository\vbmmecable64_win10.inf_amd64_9ed1e8995f3f9e21\vbaudio_cable64_win10.sys
+2026-11-29T09:11:35.7196564+00:00 Service Control Manager id 7036 Information The Device Install Service service entered the running state.
+2026-11-29T09:10:42.0291221+00:00 Service Control Manager id 7036 Information The Software Protection service entered the stopped state.
+2026-11-29T09:10:40.3822463+00:00 Service Control Manager id 7036 Information The Portable Device Enumerator Service service entered the stopped state.
+2026-11-29T09:10:29.9544014+00:00 Service Control Manager id 7036 Information The Device Install Service service entered the stopped state.
+2026-11-29T09:10:28.0738052+00:00 Service Control Manager id 7036 Information The Background Intelligent Transfer Service service entered the stopped state.
+2026-11-29T09:10:27.9767533+00:00 Service Control Manager id 7040 Information The start type of the Background Intelligent Transfer Service service was changed from auto start to demand start.
+2026-11-29T09:10:14.7777102+00:00 Service Control Manager id 7036 Information The Clipboard User Service_b7bfc service entered the running state.
+2026-11-29T09:10:14.3171759+00:00 Service Control Manager id 7036 Information The Update Orchestrator Service service entered the running state.
+2026-11-29T09:10:14.0075489+00:00 Service Control Manager id 7036 Information The User Access Logging Service service entered the running state.
+2026-11-29T09:10:11.7939037+00:00 Service Control Manager id 7036 Information The Software Protection service entered the running state.
+2026-11-29T09:10:11.6770160+00:00 Service Control Manager id 7036 Information The Distributed Transaction Coordinator service entered the running state.
+2026-11-29T09:10:11.4714876+00:00 Service Control Manager id 7036 Information The Program Compatibility Assistant Service service entered the running state.
+2026-11-29T09:10:11.3858506+00:00 Service Control Manager id 7000 Error The Microsoft Edge Update Service (edgeupdate) service failed to start due to the following error:  | The system cannot find the file specified.
+2026-11-29T09:10:11.2967165+00:00 Service Control Manager id 7036 Information The Diagnostic System Host service entered the running state.
+2026-11-29T09:10:11.2727243+00:00 Service Control Manager id 7036 Information The Diagnostic Policy Service service entered the running state.
+2026-11-29T09:10:07.3932188+00:00 Service Control Manager id 7036 Information The Storage Service service entered the running state.
+2026-11-29T09:10:04.8534388+00:00 Service Control Manager id 7036 Information The Windows Insider Service service entered the stopped state.
+2026-11-29T09:10:00.4736425+00:00 Service Control Manager id 7036 Information The Software Protection service entered the stopped state.
+2026-11-29T09:09:59.9633663+00:00 Service Control Manager id 7036 Information The Print Device Configuration Service service entered the stopped state.
+2026-11-29T09:09:36.1957054+00:00 Service Control Manager id 7036 Information The Windows Security Service service entered the running state.
+2026-11-29T09:09:29.6199962+00:00 Service Control Manager id 7036 Information The Software Protection service entered the running state.
+2026-11-29T09:09:29.2603824+00:00 Service Control Manager id 7036 Information The Software Protection service entered the stopped state.
+2026-11-29T09:09:04.4194796+00:00 Service Control Manager id 7036 Information The Connected Devices Platform Service service entered the running state.
+2026-11-29T09:09:00.7484508+00:00 Service Control Manager id 7036 Information The Device Setup Manager service entered the stopped state.
+2026-11-29T09:08:59.5413903+00:00 Service Control Manager id 7036 Information The Windows Insider Service service entered the running state.
+2026-11-29T09:08:58.8010100+00:00 Service Control Manager id 7036 Information The Windows License Manager Service service entered the running state.
+2026-11-29T09:08:55.6878418+00:00 Service Control Manager id 7036 Information The Microsoft Account Sign-in Assistant service entered the running state.
+2026-11-29T09:08:54.7678114+00:00 Service Control Manager id 7036 Information The Web Account Manager service entered the running state.
+2026-11-29T09:08:54.5665570+00:00 Service Control Manager id 7036 Information The Udk User Service_b7bfc service entered the running state.
+2026-11-29T09:08:53.2195118+00:00 Service Control Manager id 7036 Information The Microsoft Edge Elevation Service (MicrosoftEdgeElevationService) service entered the stopped state.
+2026-11-29T09:08:53.1330774+00:00 Service Control Manager id 7036 Information The Application Information service entered the running state.
+2026-11-29T09:08:52.9731302+00:00 Service Control Manager id 7036 Information The Microsoft Edge Elevation Service (MicrosoftEdgeElevationService) service entered the running state.
+2026-11-29T09:08:45.7691171+00:00 Service Control Manager id 7036 Information The Windows Camera Frame Server Monitor service entered the stopped state.
+2026-11-29T09:08:43.9884325+00:00 Service Control Manager id 7036 Information The Client License Service (ClipSVC) service entered the running state.
+2026-11-29T09:08:43.2443893+00:00 Service Control Manager id 7036 Information The App Readiness service entered the running state.
+2026-11-29T09:08:41.6150463+00:00 Service Control Manager id 7036 Information The Windows Update service entered the running state.
+2026-11-29T09:08:41.0465945+00:00 Service Control Manager id 7036 Information The Virtual Disk service entered the stopped state.
+2026-11-29T09:08:40.8938037+00:00 Service Control Manager id 7036 Information The Microsoft Passport Container service entered the running state.
+2026-11-29T09:08:40.8336245+00:00 Service Control Manager id 7036 Information The Windows Push Notifications User Service_b7bfc service entered the running state.
+2026-11-29T09:08:39.2585702+00:00 Service Control Manager id 7036 Information The Virtual Disk service entered the running state.
+2026-11-29T09:08:38.9725309+00:00 Service Control Manager id 7036 Information The Credential Manager service entered the running state.
+2026-11-29T09:08:38.8731804+00:00 Service Control Manager id 7036 Information The Microsoft Passport service entered the running state.
+2026-11-29T09:08:27.9844061+00:00 Service Control Manager id 7036 Information The WMI Performance Adapter service entered the stopped state.
+2026-11-29T09:08:27.6217903+00:00 Service Control Manager id 7036 Information The WMI Performance Adapter service entered the running state.
+2026-11-29T09:08:27.0012561+00:00 Service Control Manager id 7036 Information The Background Intelligent Transfer Service service entered the running state.
+2026-11-29T09:08:23.4057267+00:00 Service Control Manager id 7036 Information The Performance Logs & Alerts service entered the running state.
+2026-11-29T09:08:21.9989598+00:00 Service Control Manager id 7036 Information The Software Protection service entered the running state.
+2026-11-29T09:08:15.7600913+00:00 Service Control Manager id 7036 Information The Windows Camera Frame Server Monitor service entered the running state.
+2026-11-29T09:08:15.5229503+00:00 Service Control Manager id 7036 Information The Radio Management Service service entered the running state.
+2026-11-29T09:08:12.6302660+00:00 mlx5 id 285 Information ConnectX-4 Lx: is currently running: |      Driver Version:       	23.4.26054.0 |      Firmware Version:     	14.30.5026 |      PSID number:          	MSF0010110035
+2026-11-29T09:08:12.1526586+00:00 Service Control Manager id 7036 Information The Host Network Service service entered the running state.
+2026-11-29T09:08:12.1195653+00:00 Service Control Manager id 7045 Information A service was installed in the system. |  | Service Name:  Mellanox WinOF-2 Networking Driver | Service File Name:  \SystemRoot\System32\drivers\mlx5.sys
+2026-11-29T09:08:11.9253589+00:00 Service Control Manager id 7036 Information The docker service entered the running state.
+2026-11-29T09:08:11.2267340+00:00 Service Control Manager id 7026 Information The following boot-start or system-start driver(s) did not load:  | dam | uiomap
+2026-11-29T09:08:06.9599737+00:00 Service Control Manager id 7036 Information The NetTcpActivator service entered the running state.
+2026-11-29T09:08:06.8250560+00:00 Service Control Manager id 7036 Information The NetTcpPortSharing service entered the running state.
+2026-11-29T09:08:06.7976733+00:00 Service Control Manager id 7036 Information The NetPipeActivator service entered the running state.
+2026-11-29T09:08:06.4184090+00:00 Service Control Manager id 7036 Information The WSLService service entered the running state.
+----- bcdedit-current
+
+Windows Boot Loader
+-------------------
+identifier              {current}
+device                  partition=C:
+path                    \Windows\system32\winload.efi
+description             Windows Server
+locale                  en-US
+inherit                 {bootloadersettings}
+recoverysequence        {6019ac8d-debe-11f1-aef6-3833c5d5ecc5}
+displaymessageoverride  Recovery
+recoveryenabled         No
+testsigning             Yes
+isolatedcontext         Yes
+allowedinmemorysettings 0x15000075
+osdevice                partition=C:
+systemroot              \Windows
+resumeobject            {6019ac89-debe-11f1-aef6-3833c5d5ecc5}
+nx                      OptOut
+bootstatuspolicy        IgnoreAllFailures
+hypervisorlaunchtype    Auto
+hypervisorschedulertype Root
+ems                     Yes
+exit 0
+----- secure-boot
+confirm-securebootuefi False
+----- device-guard
+
+SecurityServicesConfigured                   : {0}
+SecurityServicesRunning                      : {0}
+VirtualizationBasedSecurityStatus            : 2
+CodeIntegrityPolicyEnforcementStatus         : 2
+UsermodeCodeIntegrityPolicyEnforcementStatus : 0
+
+----- audio-services
+
+Name                  Status StartType
+----                  ------ ---------
+AudioEndpointBuilder Running Automatic
+Audiosrv             Running Automatic
+

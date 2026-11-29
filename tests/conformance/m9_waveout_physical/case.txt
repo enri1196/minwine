@@ -1,0 +1,24 @@
+# M9 Task 33 (D503 item 3, D529 item 3): the physical session's waveOut
+# tones (tests/guest-progs/m9_waveout_physical.c). Self-checking with
+# documented calls only (Wine's winmm is not Windows'). Both streams open
+# WAVE_MAPPER, so they play on the render default, with no device name:
+# left 440 Hz at 0.5 (44100 Hz 16-bit), then right 770 Hz written at 0.5
+# with waveOutSetVolume 0x80008000, so 0.25 (48000 Hz 16-bit). Under
+# audio-loopback, xtask records the test sink's monitor (D476). Under
+# physical-audio (D477 item 3, D529), only with --allow-physical-audio and
+# the user present, xtask records the analog input through the cable and
+# judges the tones against the reference's gains; the run is filed under
+# physical-evidence as r<N>.
+exe = m9_waveout_physical.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback physical-audio
+release-profiles = audio-loopback
+physical-evidence = docs/m9-evidence/task33-physical
+audio-record-ms = 6000
+audio-tone = left 440 0.5 600 0..3000
+audio-tone = right 770 0.25 600 600..4500
+# No winmm or mmdevapi line (D513, D482).
+stderr-lacks = minwine[guest]: winmm:
+stderr-lacks = minwine[guest]: mmdevapi:

@@ -1,0 +1,54 @@
+# M9 Task 33 slice 5 (D518): PlaySound and sndPlaySound over waveOut
+# (tests/guest-progs/m9_playsound.c, its WAVE resource m9_playsound.rc).
+# Self-checking: Wine's winmm is not Windows'. Every expected value is
+# Windows' answer from native runs r1 to r4 of m9_winmm_probe (r4, run
+# 46186161982, the one with a wave device;
+# docs/m9-evidence/task33-winmm-probe-r<N>-windows/, the ps-* lines) or the
+# documented rule, except the [minwine] lines (D518's choices and recorded
+# differences: no sound scheme, so no default sound; compressed data
+# refused), which the program observes natively.
+# Inside the profile's own PipeWire instance: memory, file, resource and
+# registry-alias sources, SND_SYNC, SND_ASYNC, SND_LOOP, SND_NOSTOP, stops,
+# one sound at a time, the RIFF parser's refusals and sndPlaySound. xtask
+# records the test sink's monitor: left 550 Hz at 0.5 for 600 ms from
+# SND_MEMORY | SND_SYNC (44100 Hz 16-bit stereo), then right 1210 Hz at 0.25
+# for 600 ms from SND_FILENAME | SND_SYNC; every other sound is silence.
+# Since D520 (Task 33 slice 6, native run r5 46196453484:
+# docs/m9-evidence/task33-winmm-probe-r5-windows/ and
+# task33-winmm-r5-windows/m9_playsound/, exit 6): the values r5 observed
+# are checks where minwine agrees, the not-found code follows the last
+# sound (3 after one from memory), a sound not found and PlaySound(NULL)
+# leave a synchronous sound playing elsewhere.
+# Since D523 (Task 33 slice 7, native run r6 46200099519:
+# docs/m9-evidence/task33-winmm-probe-r6-windows/ and
+# task33-winmm-r6-windows/m9_playsound/, exit 1): PlaySound(NULL) waits for
+# a synchronous sound on another thread; a new asynchronous sound returns at
+# once beside it (minwine queues it: a [minwine] line); a refused memory
+# image stops the playing sound; an asynchronous name not found is TRUE
+# with 2, an asynchronous unknown alias ID FALSE with 1814; a LIST before
+# fmt is skipped. r6 ran the version before D523 and failed.
+# r7 (run 46203353579, built from f91dfce) is this version's own native run:
+# `m9 playsound: pass`, exit 0, no differs line, the [minwine] line
+# `async-beside-sync-queued` observed as 0 with the error 0, the value the
+# program checks under minwine (D525;
+# docs/m9-evidence/task33-winmm-r7-windows/m9_playsound/). The source,
+# m9_playsound.rc and k32.h are unchanged since f91dfce, so the run is the
+# case's windows-evidence; the replay skips the stderr-has and stderr-lacks
+# lines, which check minwine's log only (D521).
+exe = m9_playsound.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = audio-loopback native-windows
+release-profiles = audio-loopback native-windows
+windows-evidence = docs/m9-evidence/task33-winmm-r7-windows/m9_playsound
+audio-record-ms = 5000
+audio-tone = left 550 0.5 600 0..3000
+audio-tone = right 1210 0.25 600 600..4000
+# The restrictions the riff and flags families meet (D518 items 4 and 6);
+# no other winmm line.
+stderr-has = minwine[guest]: restriction winmm-acm absent: PlaySound
+stderr-has = minwine[guest]: restriction winmm-format absent: PlaySound
+stderr-has = minwine[guest]: restriction winmm-playsound-system absent: PlaySound
+stderr-lacks = minwine[guest]: winmm:
+stderr-lacks = minwine[guest]: mmdevapi:

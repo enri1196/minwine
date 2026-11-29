@@ -52,3 +52,18 @@ fn task_31_audio_operation_decodes_and_answers_without_a_platform() {
     // platform.
     t.rt.stop_audio();
 }
+
+/// M9 Task 32 (D478): selector 14, EVENT, through the gate: a stale id is
+/// refused (whatever the handle), and the selector never starts the audio
+/// part.
+#[test]
+fn task_32_audio_event_selector_decodes_and_never_starts_the_part() {
+    let t = T::new("window-task32-audio-event");
+    assert_eq!(au::EVENT, au::GAIN + 1);
+    assert_eq!(bridge(&t, op::AUDIO, &[au::EVENT, 1 << 8, 0x1234]), Ok(st(NtStatus::INVALID_HANDLE)));
+    assert_eq!(bridge(&t, op::AUDIO, &[au::EVENT, 0, 0]), Ok(st(NtStatus::INVALID_HANDLE)));
+    assert_eq!(t.rt.audio_start.get(), None, "EVENT does not start the part");
+    assert_eq!(bridge(&t, op::AUDIO, &[au::START]), Ok(st(NtStatus::DEVICE_NOT_CONNECTED)));
+    assert_eq!(bridge(&t, op::AUDIO, &[au::EVENT, 1 << 8, 0]), Ok(st(NtStatus::INVALID_HANDLE)));
+    t.rt.stop_audio();
+}

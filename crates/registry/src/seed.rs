@@ -7,14 +7,15 @@
 //! prefix user's identity. Later tasks raise [`LEVEL`] for what they need
 //! (COM, known folders, audio) and add their entries with that level:
 //! level 2 (Task 19) the hardware profile and the 32-bit view, level 3
-//! (Task 22) the known folders, level 4 (Task 30) DirectInput's classes.
+//! (Task 22) the known folders, level 4 (Task 30) DirectInput's classes,
+//! level 5 (Task 32) MMDeviceEnumerator's class.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 4;
+pub const LEVEL: u32 = 6;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -329,11 +330,51 @@ fn com_entries() -> Vec<Entry> {
     out
 }
 
+/// MMDeviceEnumerator's class key and its server key (D479): the class
+/// `CLSID_MMDeviceEnumerator` of `<mmdeviceapi.h>`, served by minwine's
+/// mmdevapi.dll.
+pub const MMDEVICE_CLASS: (&str, &str) = (
+    r"SOFTWARE\Classes\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}",
+    r"SOFTWARE\Classes\CLSID\{BCDE0395-E52F-467C-8E3D-C4579291692E}\InprocServer32",
+);
+
+/// MMDeviceEnumerator's class name, the class key's default value
+/// (REG_SZ; native runs r1 and r2 `reg-enumerator-default 0 1
+/// mmdeviceenumerator class`, D507; run r3 `reg-enumerator-default-exact 0
+/// 1 MMDeviceEnumerator class` gives this case, D512).
+pub const MMDEVICE_CLASS_NAME: &str = "MMDeviceEnumerator class";
+/// The server, as REG_EXPAND_SZ, as Windows spells it (run r3
+/// `reg-enumerator-inproc-raw 0 2 %SystemRoot%\System32\MMDevApi.dll`,
+/// D512; runs r1 and r2 printed the type and the file name only, D507);
+/// combase expands it (D319). A store seeded before D512 keeps
+/// `mmdevapi.dll`: seeds never overwrite, and the file name's case does not
+/// change what loads.
+pub const MMDEVICE_SERVER: &str = r"%SystemRoot%\System32\MMDevApi.dll";
+
+/// Level 5 (M9 Task 32, D479, as D507 corrected the server's value type):
+/// MMDeviceEnumerator's registration, the server's REG_EXPAND_SZ path with
+/// `ThreadingModel` `Both` (r1 and r2 `reg-enumerator-threading 0 1
+/// both`). A store seeded at level 5 before D507 keeps its REG_SZ path:
+/// seeds never overwrite, and combase reads either type. Level 6 (D507):
+/// the class key's name.
+fn audio_entries() -> Vec<Entry> {
+    let key = |level, path| Entry { level, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let (class, server) = MMDEVICE_CLASS;
+    vec![
+        key(5, class),
+        Entry {
+            values: vec![("", REG_EXPAND_SZ, sz(MMDEVICE_SERVER)), ("ThreadingModel", REG_SZ, sz("Both"))],
+            ..key(5, server)
+        },
+        Entry { values: vec![("", REG_SZ, sz(MMDEVICE_CLASS_NAME))], ..key(6, class) },
+    ]
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
     let from = txn.tree().seed_level();
-    let all = entries(ctx).into_iter().chain(known_folder_entries(ctx)).chain(com_entries());
+    let all = entries(ctx).into_iter().chain(known_folder_entries(ctx)).chain(com_entries()).chain(audio_entries());
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();
         let mut id = ROOT;

@@ -1,0 +1,22 @@
+# M9 Task 32 (D529 item 3): the physical session's WASAPI tones
+# (tests/guest-progs/m9_wasapi_physical.c). Self-checking with documented
+# calls only (Wine's mmdevapi is not Windows'). The program plays on the
+# render default, with no device name: left 880 Hz at 0.5 in the mix
+# format, then right 1320 Hz at 0.25 from a 44100 Hz 16-bit client through
+# AUTOCONVERTPCM. Under audio-loopback, xtask records the test sink's
+# monitor (D476). Under physical-audio (D477 item 3, D529), only with
+# --allow-physical-audio and the user present, xtask records the analog
+# input through the cable and judges the tones against the reference's
+# gains; the run is filed under physical-evidence as r<N>.
+exe = m9_wasapi_physical.exe
+since = M9
+oracle = no
+timeout-seconds = 60
+profiles = audio-loopback physical-audio
+release-profiles = audio-loopback
+physical-evidence = docs/m9-evidence/task32-physical
+audio-record-ms = 6000
+audio-tone = left 880 0.5 600 0..3000
+audio-tone = right 1320 0.25 600 600..5000
+# No operation 114 status lacks an HRESULT (D482).
+stderr-lacks = minwine[guest]: mmdevapi:

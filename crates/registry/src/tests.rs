@@ -342,6 +342,89 @@ fn an_older_store_gains_the_directinput_classes_without_overwriting() {
     }
 }
 
+/// Level 5 (D479): a store at level 4 gains MMDeviceEnumerator's class
+/// registration when it is next opened; a ThreadingModel a program changed
+/// is kept.
+#[test]
+fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let path = |p: &str| -> Vec<Vec<u16>> { p.split('\\').map(u).collect() };
+    let find = |t: &Tree, p: &str| {
+        let comps = path(p);
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        t.lookup(ROOT, &refs)
+    };
+    let (class, server) = seed::MMDEVICE_CLASS;
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        txn.set_seed_level(4).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.seed_level(), seed::LEVEL);
+    assert_eq!(seed::LEVEL, 6);
+    let c = t.key(find(&t, class).unwrap()).unwrap();
+    // D507: the class's name (level 6), as native runs r1 and r2 show it.
+    assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
+    assert_eq!(c.values().len(), 1);
+    assert_eq!(c.subkey_count(), 1);
+    let s = t.key(find(&t, server).unwrap()).unwrap();
+    assert_eq!(s.name(), u("InprocServer32"));
+    assert_eq!(
+        s.value(&u("")).map(|v| (v.ty, v.data.clone())),
+        Some((seed::REG_EXPAND_SZ, seed::sz(r"%SystemRoot%\System32\MMDevApi.dll"))),
+        "REG_EXPAND_SZ (r1 and r2, D507), spelt as r3 shows it (D512)"
+    );
+    assert_eq!(s.value(&u("ThreadingModel")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("Both"))));
+    assert_eq!(s.values().len(), 2);
+    // Applied again from level 4 over a program's change: nothing overwritten.
+    let id = find(&t, server).unwrap();
+    {
+        let mut txn = crate::Txn::new(&mut t, 2, BOOT_A);
+        txn.set_value(id, &u("ThreadingModel"), REG_SZ, &seed::sz("Apartment")).unwrap();
+        txn.set_seed_level(4).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.key(id).unwrap().value(&u("ThreadingModel")).unwrap().data, seed::sz("Apartment"));
+}
+
+/// Level 6 (D507): a store seeded at level 5 gains the class's name and
+/// keeps the REG_SZ server path level 5 gave it before D507.
+#[test]
+fn a_level_5_store_gains_the_class_name_and_keeps_its_server_value() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let comps = |p: &str| -> Vec<Vec<u16>> { p.split('\\').map(u).collect() };
+    let (class, server) = seed::MMDEVICE_CLASS;
+    let old = seed::sz(r"C:\Windows\System32\mmdevapi.dll");
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        let mut make = |p: &str| {
+            let mut id = ROOT;
+            for c in comps(p) {
+                id = txn.create_key(id, &c, None, 0).unwrap().0;
+            }
+            id
+        };
+        make(class);
+        let s = make(server);
+        txn.set_value(s, &u(""), REG_SZ, &old).unwrap();
+        txn.set_value(s, &u("ThreadingModel"), REG_SZ, &seed::sz("Both")).unwrap();
+        txn.set_seed_level(5).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.seed_level(), 6);
+    let find = |p: &str| {
+        let c = comps(p);
+        let refs: Vec<&[u16]> = c.iter().map(Vec::as_slice).collect();
+        t.lookup(ROOT, &refs).unwrap()
+    };
+    let c = t.key(find(class)).unwrap();
+    assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
+    let s = t.key(find(server)).unwrap();
+    assert_eq!(s.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, old)));
+}
+
 #[test]
 fn every_value_type_and_unicode_name_round_trips_through_reopen_and_checkpoint() {
     let p = scratch("roundtrip");

@@ -226,6 +226,12 @@ Rules that follow from this:
   the lint and unsafe checks, `api-status --strict`
   (every core-tier function needs a target), and the STATUS.md and API set
   table freshness checks.
+  - **Run it once per task, at the end, before the task is closed.** Never
+    run it during a task's slices. A slice runs only the targeted checks
+    for what it touched: clippy, fmt, `check-lints`, the affected crates'
+    tests, the guest DLL and binary checks, `api-status --check`,
+    `decisions --check` and the relevant `m9-check` profile. The user asked
+    for this on 2026-11-28.
 - Changes to `crates/pe` also survive the fuzzer: `cd fuzz && cargo fuzz
   run --debug-assertions pe_parse -- -max_total_time=600`.
 - Guest DLL changes also pass: `cargo xtask guest-dlls && cargo xtask
@@ -308,7 +314,7 @@ superseded entry is history: use it to understand why, not as the current rule.
 ## Commands
 
 ```sh
-cargo xtask ci                         # everything CI runs for the host workspace
+cargo xtask ci                         # everything CI runs for the host workspace; once per task, at close-out only
 cargo test -p <crate>                  # one crate
 cargo xtask api-status [--check|--write|--strict]
 cargo xtask apiset-table [--check]     # api/apiset.txt -> crates/loader/src/apiset_table.rs

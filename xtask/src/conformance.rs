@@ -655,6 +655,27 @@ mod tests {
     }
 
     #[test]
+    fn a_case_claiming_native_evidence_keeps_its_stderr_checks_under_minwine() {
+        use crate::m9check::Profile;
+        // D521: the native replay skips them; a minwine run still applies them.
+        let mut c = case("nw", PathBuf::new(), Source::GuestProgs, "n.exe", 9, false);
+        c.host.profiles = vec![Profile::AudioLoopback, Profile::NativeWindows];
+        c.host.windows_evidence = Some("docs/m9-evidence/x".into());
+        c.stderr_has = vec!["minwine[guest]: restriction winmm-acm".into()];
+        c.stderr_lacks = vec!["minwine[guest]: winmm:".into()];
+        let mut r = run_of("0", b"", &[]);
+        r.raw_stderr = b"minwine[guest]: restriction winmm-acm absent: waveOutOpen\n".to_vec();
+        assert!(check(&c, &r).unwrap().is_empty());
+        r.raw_stderr = Vec::new();
+        assert_eq!(
+            check(&c, &r).unwrap(),
+            vec!["stderr has no line starting with \"minwine[guest]: restriction winmm-acm\""]
+        );
+        r.raw_stderr = b"minwine[guest]: restriction winmm-acm absent\nminwine[guest]: winmm: table full\n".to_vec();
+        assert_eq!(check(&c, &r).unwrap().len(), 1);
+    }
+
+    #[test]
     fn drops_only_minwine_lines() {
         let s = b"minwine: WARNING: x\nguest line\nminwine: fault\nminwine[guest]: dll\nminwine:no-space\nlast";
         assert_eq!(guest_stderr(s), b"guest line\nminwine:no-space\nlast");

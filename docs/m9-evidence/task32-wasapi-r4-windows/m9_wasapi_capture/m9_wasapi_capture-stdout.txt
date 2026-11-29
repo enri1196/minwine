@@ -1,0 +1,9 @@
+observe native yes
+differs sequence 0 frames and no flags got 0x0 want 0x1
+differs sequence the pointer untouched got 0x0 want 0x1
+differs sequence ReleaseBuffer(0) again got 0x0 want 0x88890007
+client: ok
+FAIL sequence 0 frames and no flags got 0x0 want 0x1
+capture: ok
+tone: skipped native (needs the audio-loopback harness)
+m9 wasapi capture: fail

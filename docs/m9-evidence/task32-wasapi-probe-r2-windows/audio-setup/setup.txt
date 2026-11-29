@@ -1,0 +1,12 @@
+scream-url https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip
+scream-zip size 614427 sha256 fa33e25f9a46c61e4e0cd83362c51c3d2a45c6fe4091aad7507e240e40f1a520
+scream-file driver/x64/Scream.inf blob bb917a70696959a2fd7a3047525658c0526b860c
+scream-file driver/x64/Scream.sys blob 3520d98e7c5478a2ac6fe8ac84aff0bc05f95639
+scream-file driver/x64/scream.cat blob 4310f041f6128bcb90d547d0315f561c3f90a600
+scream-file helpers/devcon-x64.exe blob ae9a38963a779c1b0f79b3d51d309a6ed42a2e42
+scream-cat signature UnknownError
+scream-signer trusted 0
+service AudioEndpointBuilder Running
+service Audiosrv Running
+scream-device status OK class MEDIA problem CM_PROB_NONE
+audio-endpoints present 0 ok 0

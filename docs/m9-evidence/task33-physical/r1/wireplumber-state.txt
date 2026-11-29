@@ -1,0 +1,11 @@
+# WirePlumber's state directory (the user's), before and after the run (D529 item 6)
+# Before
+default-nodes 285 bytes mtime-ns 1795941511993539143 sha256 a03f95c7a054cc623f600bb1c4568bd94311f869d632e620609f0b74ae48b558
+default-routes 1260 bytes mtime-ns 1795947195607283988 sha256 cf85941bd8ae233e5bbdbca9a4ac6ac3aba9e08c1030897fdbe36886766ba8a8
+stream-properties 10182 bytes mtime-ns 1795462009404432319 sha256 f360196a23a410d95ea987b6dafe135deb37b58901a18377efc801bfd3af49aa
+# After
+default-nodes 285 bytes mtime-ns 1795941511993539143 sha256 a03f95c7a054cc623f600bb1c4568bd94311f869d632e620609f0b74ae48b558
+default-routes 1260 bytes mtime-ns 1795947195607283988 sha256 cf85941bd8ae233e5bbdbca9a4ac6ac3aba9e08c1030897fdbe36886766ba8a8
+stream-properties 10182 bytes mtime-ns 1795462009404432319 sha256 f360196a23a410d95ea987b6dafe135deb37b58901a18377efc801bfd3af49aa
+# Changes
+none
