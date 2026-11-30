@@ -7,7 +7,7 @@
 //! across a backend call or while a waker runs.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak, mpsc};
 use std::time::Duration;
 
@@ -84,6 +84,10 @@ struct State {
 struct Shared {
     generation: u64,
     state: Mutex<State>,
+    /// `state.events` may hold events: set under the state lock after a
+    /// push, cleared under it by the drain, so a drain with nothing queued
+    /// takes no lock (every message retrieval drains, D600).
+    events_queued: AtomicBool,
     wake: Condvar,
     /// Called (outside the state lock) after window events were queued:
     /// the runtime moves them to the windows' message queues at once.
@@ -179,7 +183,12 @@ impl Client {
         *lock(&self.shared.waker) = Some(WakerSlot(waker));
     }
     pub fn drain_window_events(&self) -> Vec<crate::video::WindowEvent> {
-        lock(&self.shared.state).events.drain(..).collect()
+        if !self.shared.events_queued.load(Ordering::Acquire) {
+            return Vec::new();
+        }
+        let mut state = lock(&self.shared.state);
+        self.shared.events_queued.store(false, Ordering::Relaxed);
+        state.events.drain(..).collect()
     }
     /// Call `waker` after every pump once the gamepad part is on.
     pub fn set_pad_waker(&self, waker: Waker) {
@@ -492,6 +501,7 @@ impl<B: Backend> Owner<B> {
                 frames: BTreeMap::new(),
                 presents: BTreeSet::new(),
             }),
+            events_queued: AtomicBool::new(false),
             wake: Condvar::new(),
             waker: Mutex::new(None),
             pad_waker: Mutex::new(None),
@@ -683,7 +693,9 @@ impl<B: Backend> Owner<B> {
         f.clean();
         drop(f);
         if let Err(e) = r {
-            lock(&self.client.shared.state).events.push_back(crate::video::WindowEvent::Error(id, e));
+            let mut state = lock(&self.client.shared.state);
+            state.events.push_back(crate::video::WindowEvent::Error(id, e));
+            self.client.shared.events_queued.store(true, Ordering::Release);
         }
     }
 
@@ -705,6 +717,9 @@ impl<B: Backend> Owner<B> {
             if state.events.len() < 4096 {
                 state.events.push_back(e);
             }
+        }
+        if !state.events.is_empty() {
+            self.client.shared.events_queued.store(true, Ordering::Release);
         }
         drop(state);
         self.pumps += 1;

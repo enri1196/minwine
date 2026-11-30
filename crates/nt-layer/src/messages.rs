@@ -145,11 +145,17 @@ pub enum SendKind {
 /// sequence number `seq`.
 pub trait ProxyReply: Send + Sync + std::fmt::Debug {
     fn reply(&self, record: u32, seq: u64, result: u64);
+    /// The proxy queue has work for the inbox thread, which waits on the
+    /// process's doorbell, not on the queue (D600).
+    fn wake_inbox(&self) {}
 }
 
 impl ProxyReply for crate::family::Family {
     fn reply(&self, record: u32, seq: u64, result: u64) {
         crate::family::Family::reply(self, record, seq, result);
+    }
+    fn wake_inbox(&self) {
+        self.ring_own_inbox();
     }
 }
 
@@ -1104,6 +1110,9 @@ impl Queues {
             q.callbacks.push_back(Completion { proc: PROXY_DONE, hwnd, message, data: copy, result: 0 });
             q.new_bits |= qs::SENDMESSAGE;
             self.kick(sender, now, false);
+            if let Some(r) = &self.replier {
+                r.wake_inbox();
+            }
         }
     }
 

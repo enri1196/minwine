@@ -516,7 +516,17 @@ fn wine_build(program: &Path) -> Result<(String, String)> {
                     .find_map(|l| l.split_once(':').filter(|(k, _)| k.trim() == key).map(|(_, v)| v.trim().to_string()))
                     .ok_or_else(|| format!("pacman -Qi {name}: no {key}"))
             };
-            let (version, repo, arch) = (field("Version")?, field("Installed From")?, field("Architecture")?);
+            // CachyOS's pacman prints "Installed From"; stock Arch's does
+            // not, and its sync database's "Repository" names the same.
+            let repo = field("Installed From").or_else(|e| {
+                let sync = util::output(Command::new("pacman").args(["-Si", name])).map_err(|_| e.clone())?;
+                sync.lines()
+                    .find_map(|l| {
+                        l.split_once(':').filter(|(k, _)| k.trim() == "Repository").map(|(_, v)| v.trim().to_string())
+                    })
+                    .ok_or(e)
+            })?;
+            let (version, arch) = (field("Version")?, field("Architecture")?);
             text.push_str(&format!("package={name}\npackage-version={version}\npackage-repository={repo}\n"));
             text.push_str(&format!("package-architecture={arch}\n"));
             let label = if arch == "x86_64_v4" { "znver4 build" } else { "build" };

@@ -32,12 +32,12 @@ use sys::shm::SharedMap;
 
 use crate::sync::{MutexState, SyncError};
 
-/// `MWFAMLY5`: the arena with the window table (D538), the members' image
-/// paths (D543) and inbox lists (D548).
-const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY5");
+/// `MWFAMLY6`: the arena with the window table (D538), the members' image
+/// paths (D543), inbox lists (D548) and inbox doorbells (D600).
+const MAGIC: u64 = u64::from_le_bytes(*b"MWFAMLY6");
 /// The arena layout version (D272; 2 since D276/D277, 3 since D538, 4 since
-/// D543, 5 since D548).
-pub const VERSION: u32 = 5;
+/// D543, 5 since D548, 6 since D600).
+pub const VERSION: u32 = 6;
 /// Windows in the prefix at once (D538): the window table's entries.
 pub const WINDOW_CAP: usize = 16384;
 /// The window slot never allocated: slot 15 with generation 1 is
@@ -157,6 +157,9 @@ const W_TID: usize = 12;
 const W_PORT: usize = 16;
 /// A remover's registration sequence (LIFO release: highest first).
 const W_SEQ: usize = 20;
+/// Bit 31 of a waiter's word: the waiter sleeps, or is about to, in the
+/// futex, so a poke must wake it (D600). Bits 0 to 30 count the pokes.
+const W_SLEEPING: u32 = 1 << 31;
 
 // Thread-to-port associations (D277).
 const ASSOCS: usize = WAITERS + WAITER_CAP * WAITER_SIZE;
@@ -218,16 +221,19 @@ const TX_TITLE_LEN: usize = 8;
 const TX_CLASS: usize = 32;
 const TX_TITLE: usize = 32 + 2 * TEXT_UNITS;
 
-// The inboxes (D539): one per member, its family event.
+// The inboxes (D539): one per member, with its doorbell (D600). Bytes 4 to
+// 11 held the family event of layout 5 and are unused.
 const INBOXES: usize = TEXTS + TEXT_CAP * TEXT_SIZE;
 const INBOX_SIZE: usize = 24;
 const IB_STATE: usize = 0;
-const IB_SLOT: usize = 4;
-const IB_GEN: usize = 8;
 /// The member's waiting records, a FIFO list (D548): the first and last
 /// record's index + 1 (0: none).
 const IB_HEAD: usize = 12;
 const IB_TAIL: usize = 16;
+/// The doorbell (D600): rung whenever a record joins the member's list;
+/// its inbox thread polls it and sleeps on it. Bit 31 ([`W_SLEEPING`]) says
+/// the thread sleeps, so only then does a ring make the system call.
+const IB_BELL: usize = 20;
 // Messages posted to another member's windows (D539).
 pub const POST_CAP: usize = 8192;
 const POSTS: usize = INBOXES + MEMBER_CAP * INBOX_SIZE;
@@ -522,6 +528,42 @@ fn init_layout(map: &SharedMap, next_id: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// Change a waiter's word or a doorbell (D600): its count goes up and its
+/// sleeping bit is cleared, and only a sleeper costs the system call.
+fn ring(word: &AtomicU32) {
+    let bump = |v: u32| Some(v.wrapping_add(1) & !W_SLEEPING);
+    let old = word.fetch_update(Ordering::SeqCst, Ordering::SeqCst, bump).unwrap_or(W_SLEEPING);
+    if old & W_SLEEPING != 0 {
+        sys::shm::futex_wake(word, u32::MAX);
+    }
+}
+
+/// Wait for a [`ring`] of `word`, which was `seen` (D600): poll it for up
+/// to `spin`, then announce the sleep and sleep for at most `timeout`. False
+/// when the sleep timed out.
+fn sleep_on(word: &AtomicU32, seen: u32, timeout: Duration, spin: Duration) -> bool {
+    if !spin.is_zero() {
+        let start = std::time::Instant::now();
+        loop {
+            for _ in 0..32 {
+                if word.load(Ordering::Acquire) != seen {
+                    return true;
+                }
+                std::hint::spin_loop();
+            }
+            if start.elapsed() >= spin {
+                break;
+            }
+        }
+    }
+    // From here a ring sees the bit and makes the system call; a ring before
+    // it changed the word, and the sleep does not start.
+    if word.compare_exchange(seen, seen | W_SLEEPING, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return true;
+    }
+    sys::shm::futex_wait(word, seen | W_SLEEPING, timeout)
+}
+
 /// Is `map` an arena of this layout (magic, version and capacities)?
 fn header_ok(map: &SharedMap) -> bool {
     let header = [
@@ -807,8 +849,9 @@ impl Family {
                 None => {}
             }
         };
-        self.map.u32_at(H_HOLDER_TID).store(sys::thread::gettid(), Ordering::Relaxed);
-        self.map.u32_at(H_HOLDER_PID).store(sys::shm::host_pid(), Ordering::Release);
+        // For the diagnostic above; asked once, not at every lock (D600).
+        self.map.u32_at(H_HOLDER_TID).store(sys::thread::gettid_cached(), Ordering::Relaxed);
+        self.map.u32_at(H_HOLDER_PID).store(sys::shm::host_pid_cached(), Ordering::Release);
         let g = Guard { f: self };
         if died {
             self.map.mutex_consistent(H_LOCK).expect("the family lock is held");
@@ -1214,26 +1257,47 @@ impl Family {
 
     // ----- posted messages (D539) -----
 
-    /// This member's inbox event, made at the first call: set while
-    /// messages posted to its windows wait, reset when they are taken.
-    pub fn ensure_inbox(&self) -> Result<ObjId, NtStatus> {
-        let g = self.lock();
+    /// Open this member's inbox at the first call: from then on other
+    /// members can post and send to its windows, and its doorbell rings
+    /// for each record (D539, D600).
+    pub fn ensure_inbox(&self) {
+        let _g = self.lock();
         let o = INBOXES + self.member as usize * INBOX_SIZE;
-        if self.get(o + IB_STATE) == LIVE {
-            let id = ObjId { slot: self.get(o + IB_SLOT), generation: self.get(o + IB_GEN) };
-            if self.valid(id).is_some() {
-                return Ok(id);
-            }
+        if self.get(o + IB_STATE) != LIVE {
+            self.w32(o + IB_STATE).store(LIVE, Ordering::Release);
         }
-        let id = self.create_object(&g, ObjState::Event { manual: true, signaled: false })?;
-        self.put(o + IB_SLOT, id.slot);
-        self.put(o + IB_GEN, id.generation);
-        self.w32(o + IB_STATE).store(LIVE, Ordering::Release);
-        Ok(id)
+    }
+
+    fn bell(&self, member: u32) -> &AtomicU32 {
+        self.w32(INBOXES + member as usize * INBOX_SIZE + IB_BELL)
+    }
+
+    /// Ring `member`'s doorbell: a record joined its list (D600).
+    fn ring_inbox(&self, member: u32) {
+        ring(self.bell(member));
+    }
+
+    /// Ring this member's own doorbell, so its inbox thread looks again
+    /// (D600): its proxy queue has work for it.
+    pub fn ring_own_inbox(&self) {
+        self.ring_inbox(self.member);
+    }
+
+    /// This member's doorbell now: read before [`take_inbox`](Self::take_inbox),
+    /// it is what [`wait_inbox`](Self::wait_inbox) waits to change (D600).
+    pub fn inbox_bell(&self) -> u32 {
+        self.bell(self.member).load(Ordering::Acquire)
+    }
+
+    /// Wait until this member's doorbell rings after it read `seen`:
+    /// polled for up to `spin`, then slept on for at most `timeout`. False
+    /// when the sleep timed out (D600).
+    pub fn wait_inbox(&self, seen: u32, timeout: Duration, spin: Duration) -> bool {
+        sleep_on(self.bell(self.member), seen, timeout, spin)
     }
 
     /// Post a message to another member's window `slot`/`generation`
-    /// (D539): a record for its owner's inbox, whose event is set.
+    /// (D539): a record for its owner's inbox, whose doorbell rings (D600).
     /// `ERROR_INVALID_WINDOW_HANDLE` for no such window or an owner with no
     /// inbox, `ERROR_NOT_ENOUGH_QUOTA` with a full ring (as a full queue on
     /// Windows).
@@ -1303,7 +1367,6 @@ impl Family {
         if self.get(ib + IB_STATE) != LIVE {
             return Err(1400);
         }
-        let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
         let ds = match data {
             Some(_) => Some((0..DATA_SLOTS).find(|&i| self.get(DATA_MAP + 4 * i) == FREE).ok_or(1816u32)?),
             None => None,
@@ -1338,7 +1401,8 @@ impl Family {
         self.w64(o + PR_LPARAM).store(lparam, Ordering::Relaxed);
         self.w32(o + PR_STATE).store(LIVE, Ordering::Release);
         self.push_inbox(member, r);
-        let _ = self.set_state(&g, event, ObjState::Event { manual: true, signaled: true });
+        self.ring_inbox(member);
+        drop(g);
         Ok((r as u32, seq))
     }
 
@@ -1401,12 +1465,13 @@ impl Family {
     }
 
     /// Everything in this member's inbox, in the order it came, taken from
-    /// the ring; the inbox event is reset in the same step, so nothing is
-    /// missed (D539, D540, D548). A send that wants a reply stays in the
-    /// ring, taken, until [`reply`](Self::reply), so that its sender learns
-    /// of a receiver that dies first.
+    /// the ring (D539, D540, D548). Read the doorbell first: what joins the
+    /// list after this step rings it again, so nothing is missed (D600). A
+    /// send that wants a reply stays in the ring, taken, until
+    /// [`reply`](Self::reply), so that its sender learns of a receiver that
+    /// dies first.
     pub fn take_inbox(&self) -> Vec<Incoming> {
-        let g = self.lock();
+        let _g = self.lock();
         let mut out: Vec<Incoming> = Vec::new();
         let ib = INBOXES + self.member as usize * INBOX_SIZE;
         let mut next = self.get(ib + IB_HEAD);
@@ -1460,10 +1525,6 @@ impl Family {
             };
             out.push(item);
         }
-        if self.get(ib + IB_STATE) == LIVE {
-            let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
-            let _ = self.set_state_quiet(&g, event, ObjState::Event { manual: true, signaled: false });
-        }
         out
     }
 
@@ -1512,8 +1573,8 @@ impl Family {
     /// [`send_to_window`](Self::send_to_window) returned them) timed out
     /// (D540, D548; native run r3: a send its sender gave up on never
     /// reaches the procedure if it has not started). A record not taken yet
-    /// is freed; a taken one is marked for its receiver, whose inbox event
-    /// is set. Any reply that still comes finds no outgoing envelope and is
+    /// is freed; a taken one is marked for its receiver, whose doorbell
+    /// rings (D600). Any reply that still comes finds no outgoing envelope and is
     /// dropped. Nothing if the record is no longer that send.
     pub fn withdraw(&self, r: u32, seq: u64, key: u64) {
         if r as usize >= POST_CAP {
@@ -1547,14 +1608,14 @@ impl Family {
         }
         self.put(o + PR_STATE, WITHDRAWN);
         self.push_inbox(member, r);
-        let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
-        let _ = self.set_state(&g, event, ObjState::Event { manual: true, signaled: true });
+        self.ring_inbox(member);
+        drop(g);
     }
 
     /// Turn the send record at `o`, on no inbox list, into a reply of
     /// `kind` for its sender, or free it if the sender has no inbox any
     /// more.
-    fn reply_at(&self, g: &Guard<'_>, o: usize, result: u64, kind: u32) {
+    fn reply_at(&self, _g: &Guard<'_>, o: usize, result: u64, kind: u32) {
         self.free_data(o);
         let r = (o - POSTS) / POST_SIZE;
         let from = self.get(o + PR_FROM);
@@ -1568,8 +1629,7 @@ impl Family {
         self.w64(o + PR_RESULT).store(result, Ordering::Relaxed);
         self.w32(o + PR_STATE).store(LIVE, Ordering::Release);
         self.push_inbox(from, r);
-        let event = ObjId { slot: self.get(ib + IB_SLOT), generation: self.get(ib + IB_GEN) };
-        let _ = self.set_state(g, event, ObjState::Event { manual: true, signaled: true });
+        self.ring_inbox(from);
     }
 
     fn free_data(&self, o: usize) {
@@ -2038,11 +2098,18 @@ impl Family {
         self.w32(self.waiter_off(w) + W_WORD)
     }
 
-    /// Wake waiter `w` to look again. Needs no lock.
+    /// Wake waiter `w` to look again. Needs no lock. The system call is
+    /// made only for a waiter that announced its sleep ([`W_SLEEPING`],
+    /// D600): one that still polls sees the count change by itself.
     pub fn poke(&self, w: u32) {
-        let word = self.waiter_word(w);
-        word.fetch_add(1, Ordering::Release);
-        sys::shm::futex_wake(word, u32::MAX);
+        ring(self.waiter_word(w));
+    }
+
+    /// Wait for a poke of waiter `w`, whose word was `seq` under the lock
+    /// (D600): poll the word for up to `spin`, then announce the sleep and
+    /// sleep for at most `timeout`. False when the sleep timed out.
+    pub fn sleep_waiter(&self, w: u32, seq: u32, timeout: Duration, spin: Duration) -> bool {
+        sleep_on(self.waiter_word(w), seq, timeout, spin)
     }
 
     fn poke_object(&self, _g: &Guard<'_>, slot: u32) {

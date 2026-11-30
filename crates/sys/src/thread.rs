@@ -42,6 +42,23 @@ pub fn gettid() -> u32 {
     tid as u32
 }
 
+/// [`gettid`], asked once per thread (D600): for a diagnostic that names a
+/// lock's holder at every acquisition. A thread forked without an exec
+/// would answer its parent's id, which only misnames such a holder.
+pub fn gettid_cached() -> u32 {
+    thread_local! {
+        static TID: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+    TID.with(|t| match t.get() {
+        0 => {
+            let tid = gettid();
+            t.set(tid);
+            tid
+        }
+        tid => tid,
+    })
+}
+
 // ------------------------------------------------------------ timer slack
 
 /// The timer slack every guest thread should run with, in nanoseconds

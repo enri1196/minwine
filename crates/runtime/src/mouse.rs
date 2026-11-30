@@ -193,8 +193,10 @@ pub(crate) fn pointer_plan(ui: &mut Desktop) -> (Vec<Video>, bool) {
     let fg = ui.input.foreground_window();
     let root = ui.windows.root(fg).unwrap_or(0);
     let mut beyond = false;
-    let want = match (ui.input.keyboard, ui.mouse.clip, surface(ui, root)) {
-        (true, Some((l, t, r, b)), Some(s)) if root != 0 => {
+    // The surface only when a clip can use it: it walks the topology.
+    let clip = ui.mouse.clip.filter(|_| ui.input.keyboard && root != 0);
+    let want = match (clip, clip.and_then(|_| surface(ui, root))) {
+        (Some((l, t, r, b)), Some(s)) => {
             let c = display::Rect::new(l, t, r, b);
             let i = c.intersect(&s);
             beyond = i != c;
@@ -635,7 +637,12 @@ impl<H: Host> Runtime<H> {
     /// relative mode and the confinement, each sent only when it changed
     /// ([`pointer_plan`]).
     pub(crate) fn sync_pointer(&self) {
-        let (commands, beyond) = pointer_plan(&mut lock(&self.windows));
+        let plan = pointer_plan(&mut lock(&self.windows));
+        self.send_pointer_plan(plan);
+    }
+
+    /// Send what [`pointer_plan`] found.
+    pub(crate) fn send_pointer_plan(&self, (commands, beyond): (Vec<Video>, bool)) {
         if beyond {
             self.restriction(
                 "clip-beyond-surface",

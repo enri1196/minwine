@@ -61,6 +61,42 @@ const HWND_BROADCAST: u64 = 0xFFFF;
 const TOOLTIP_CLASS: &str = "tooltips_class32";
 /// `ERROR_MESSAGE_SYNC_ONLY`.
 const SYNC_ONLY: u32 = 1159;
+
+/// A message wait's long poll, in the host's measured wake-ups (D601): a
+/// cross-process answer comes through three other hand-overs, each a
+/// wake-up and some work while they sleep, and the poll must cover them for
+/// both ends to stay awake (D600).
+const POLL_WAKES: u32 = 8;
+/// The wake-up cost assumed until a wait has measured one (D601).
+const ASSUMED_WAKE: Duration = Duration::from_micros(2);
+/// The longest poll, whatever the host's wake-ups cost (D601): what one
+/// wait may burn on a host with slow wake-ups, such as a virtual machine.
+const POLL_MAX: Duration = Duration::from_micros(50);
+
+/// How long a message wait or the inbox thread polls before it sleeps,
+/// after a wait of `last` (D600, D601): the long poll ([`POLL_WAKES`]
+/// wake-ups, within the engine's default poll and [`POLL_MAX`]) when the
+/// last wait ended within it, so a longer poll could have caught its
+/// partner; else the engine's default ([`nt_layer::sync::SPIN`]), so a
+/// partner slower than the long poll costs no CPU (D424).
+fn message_poll(last: Option<Duration>) -> Duration {
+    let wake = nt_layer::sync::wake_cost().unwrap_or(ASSUMED_WAKE);
+    let long = (wake * POLL_WAKES).clamp(nt_layer::sync::SPIN, POLL_MAX);
+    match last {
+        Some(d) if d <= long => long,
+        _ => nt_layer::sync::SPIN,
+    }
+}
+
+thread_local! {
+    /// How long this thread's last message wait lasted (D600, D601).
+    static LAST_QUEUE_WAIT: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+    /// The runtime ([`Runtime::id`]) and thread whose queue this thread
+    /// knows exists: a queue ends only with its thread, in
+    /// [`Runtime::shutdown_windows`], which forgets it (D600).
+    static QUEUE_KNOWN: std::cell::Cell<(u64, u32)> = const { std::cell::Cell::new((0, 0)) };
+}
+
 const INVALID_THREAD: u32 = 1444;
 const INVALID_FLAGS: u32 = 1004;
 const TIMEOUT: u32 = 1460;
@@ -403,6 +439,7 @@ impl<H: Host> Runtime<H> {
         let now = self.now_ms();
         let mut ui = lock(&self.windows);
         ui.queues.end_thread(ctx.tid, now);
+        QUEUE_KNOWN.with(|k| k.set((0, 0)));
         // Its hooks and the hooks that watch it go with it (D442).
         ui.hooks.end_thread(ctx.tid);
         ui.input.end_thread(ctx.tid);
@@ -428,7 +465,7 @@ impl<H: Host> Runtime<H> {
     }
     /// Milliseconds since process start: `GetTickCount`'s clock (D53, D427).
     pub(crate) fn now_ms(&self) -> u64 {
-        self.ticks().now(&self.time())
+        self.tick_ms()
     }
     /// The engine queue sources and their waits belong to: the NT layer's,
     /// so a MsgWait waits on objects and the queue in one engine wait.
@@ -441,11 +478,14 @@ impl<H: Host> Runtime<H> {
     /// The calling thread's message queue, made at its first need (as
     /// Windows makes it at a thread's first user32 call that needs one).
     fn ensure_queue(&self, tid: u32) {
-        if lock(&self.windows).queues.has(tid) {
+        if QUEUE_KNOWN.with(std::cell::Cell::get) == (self.id, tid) {
             return;
         }
-        let src = self.ui_engine().ready_source();
-        lock(&self.windows).queues.create(tid, src);
+        if !lock(&self.windows).queues.has(tid) {
+            let src = self.ui_engine().ready_source();
+            lock(&self.windows).queues.create(tid, src);
+        }
+        QUEUE_KNOWN.with(|k| k.set((self.id, tid)));
     }
     fn write_record(&self, at: u64, v: [u64; 8]) -> Result<()> {
         let mut b = [0u8; rec::SIZE];
@@ -713,8 +753,8 @@ impl<H: Host> Runtime<H> {
     // ------------------------------------------------------------ lifetime
 
     /// Start this process's inbox thread (D539, D540, D548), once, if it is
-    /// in a region. It waits on the inbox event and on its proxy queue,
-    /// then:
+    /// in a region. It waits on the process's doorbell in the region, which
+    /// rings for each record and for proxy queue work (D600), then:
     /// - moves messages other processes posted into their threads' queues;
     /// - queues their sends as local sends from the proxy queue (a
     ///   WM_COPYDATA's data copied into this process's memory first), whose
@@ -731,19 +771,13 @@ impl<H: Host> Runtime<H> {
         }
         let Some(region) = lock(&self.windows).windows.region.clone() else { return };
         let engine = self.ui_engine();
-        let Ok(id) = region.ensure_inbox() else { return };
-        let Ok(event) = engine.import(id) else { return };
+        region.ensure_inbox();
         let Some(me) = self.me.get().cloned() else { return };
         if self.inbox.set(()).is_err() {
             return;
         }
         self.ensure_queue(nt_layer::messages::PROXY_TID);
-        let proxy = {
-            let mut ui = lock(&self.windows);
-            ui.queues.set_replier(region.clone());
-            ui.queues.source(nt_layer::messages::PROXY_TID).cloned()
-        };
-        let Some(proxy) = proxy else { return };
+        lock(&self.windows).queues.set_replier(region.clone());
         let started = std::thread::Builder::new().name("minwine-inbox".into()).spawn(move || {
             use nt_layer::family::Incoming;
             // A WM_COPYDATA's copy is written to guest memory from this
@@ -753,34 +787,18 @@ impl<H: Host> Runtime<H> {
             use nt_layer::messages::PROXY_TID;
             // Freed WM_COPYDATA copies, reused (D548).
             let mut spare: Vec<u64> = Vec::new();
+            // How long the last wait lasted (D601).
+            let mut last: Option<Duration> = None;
             loop {
-                let ready = {
-                    let Some(rt) = me.upgrade() else { return };
-                    let now = rt.now_ms();
-                    lock(&rt.windows).queues.arm(
-                        PROXY_TID,
-                        Wake::Input { mask: qs::SENDMESSAGE, available: true },
-                        now,
-                        false,
-                    )
-                };
-                if !ready {
-                    let proxy_obj = proxy.object();
-                    let objs = [&event, proxy_obj];
-                    let spec = WaitSpec {
-                        objs: &objs,
-                        all: false,
-                        owner: PROXY_TID,
-                        timeout: Timeout::Infinite,
-                        alertable: false,
-                        signal: None,
-                    };
-                    if engine.wait_with(spec).is_err() {
-                        return;
-                    }
+                // The process ends (NtTerminateProcess(NULL), D72): nothing
+                // more is delivered, as when its wait was cancelled.
+                if engine.is_cancelled(PROXY_TID) {
+                    return;
                 }
+                // Read before the inbox is taken: what comes after rings it
+                // again (D600).
+                let seen = region.inbox_bell();
                 let Some(rt) = me.upgrade() else { return };
-                lock(&rt.windows).queues.disarm(PROXY_TID);
                 // The copies of the sends whose procedures returned (D548).
                 loop {
                     let next = {
@@ -867,6 +885,16 @@ impl<H: Host> Runtime<H> {
                         }
                     }
                 }
+                drop(rt);
+                // The doorbell, polled as a message wait polls (D601); a
+                // sleep that times out sweeps dead members, as the family
+                // waits do (D272).
+                let start = std::time::Instant::now();
+                let spin = if nt_layer::sync::multiprocessor() { message_poll(last) } else { Duration::ZERO };
+                if !region.wait_inbox(seen, nt_layer::family::MAX_SLEEP, spin) {
+                    region.sweep_if_due();
+                }
+                last = Some(start.elapsed());
             }
         });
         if started.is_err() {
@@ -1253,15 +1281,19 @@ impl<H: Host> Runtime<H> {
 
     // ------------------------------------------------------------ waits
 
-    /// Block until thread `tid`'s queue source is notified or `ms` passes
-    /// (`None`: no limit); `Ok(false)` on the timeout.
-    fn queue_wait(&self, tid: u32, ms: Option<u64>) -> Result<bool> {
-        let Some(src) = lock(&self.windows).queues.source(tid).cloned() else { return Err(Error::Win(1400)) };
+    /// Block until thread `tid`'s queue source `src` is notified or `ms`
+    /// passes (`None`: no limit); `Ok(false)` on the timeout. The caller
+    /// armed the source and took it in the same locked step (D600).
+    fn queue_wait(&self, tid: u32, src: &nt_layer::sync::ReadySource, ms: Option<u64>) -> Result<bool> {
         let engine = self.ui_engine();
         let timeout = ms.map_or(Timeout::Infinite, |ms| Timeout::Relative(Duration::from_millis(ms)));
         let objs = [src.object()];
         let spec = WaitSpec { objs: &objs, all: false, owner: tid, timeout, alertable: false, signal: None };
-        match blocked(|| engine.wait_with(spec)) {
+        let spin = message_poll(LAST_QUEUE_WAIT.with(std::cell::Cell::get));
+        let start = std::time::Instant::now();
+        let r = blocked(|| engine.wait_spinning(spec, spin));
+        LAST_QUEUE_WAIT.with(|l| l.set(Some(start.elapsed())));
+        match r {
             Ok(_) => Ok(true),
             Err(nt_layer::sync::SyncError::Timeout) => Ok(false),
             Err(nt_layer::sync::SyncError::Cancelled) => Err(Error::Terminal(completion(Completion::Park))),
@@ -1269,10 +1301,33 @@ impl<H: Host> Runtime<H> {
         }
     }
 
-    /// GetMessage/PeekMessage: `[MSG*, hwnd, min, max, flags, record*]`.
+    /// The result of a sent message user32 served (`id`, 0 for none),
+    /// handed in with its next retrieval or reply wait instead of an
+    /// `op::RECEIVED` call of its own (D600): what that call does, under
+    /// one lock. It comes first, before anything the call checks can fail.
+    fn receipt(&self, tid: u32, id: u64, result: u64) {
+        if id == 0 {
+            return;
+        }
+        let now = self.now_ms();
+        let errors = {
+            let mut ui = lock(&self.windows);
+            ui.queues.received(tid, id, result, now);
+            // A low-level hook call answered: its input goes on (D442).
+            if ui.hooks.holding() { release_held(&mut ui, now) } else { Vec::new() }
+        };
+        for e in errors {
+            self.log(&e);
+        }
+    }
+
+    /// GetMessage/PeekMessage: `[MSG*, hwnd, min, max, flags, record*,
+    /// idle, served id, its result]`.
     fn next(&self, a: [u64; 12], get: bool) -> Result<u64> {
+        self.receipt(self.window_ctx().tid, a[7], a[8]);
         // Probe the output before removing anything.
-        let original = model::bytes(&*self.mem, a[0], 48)?;
+        let mut original = [0u8; 48];
+        self.mem.read(a[0], &mut original).map_err(|_| 998u32)?;
         self.mem.write(a[0], &original).map_err(|_| 998u32)?;
         let flags = if get { 1 } else { a[4] };
         // PM_REMOVE, PM_NOYIELD and the PM_QS_* selection.
@@ -1290,17 +1345,25 @@ impl<H: Host> Runtime<H> {
             }
         }
         self.ensure_queue(ctx.tid);
+        // The last round waited: its queue is disarmed in this round's
+        // locked step, not in a step of its own (D600).
+        let mut armed = false;
         loop {
             self.native_events();
-            // A low-level hook call past its timeout lets its input go on
-            // (D442).
-            if lock(&self.windows).hooks.holding() {
-                self.release_held();
-            }
-            let now = self.now_ms();
-            let (next, wait) = {
+            let (next, wait, now) = {
                 let mut ui = lock(&self.windows);
-                let Desktop { windows, queues, input, .. } = &mut *ui;
+                // A low-level hook call past its timeout lets its input go
+                // on (D442).
+                if ui.hooks.holding() {
+                    drop(ui);
+                    self.release_held();
+                    ui = lock(&self.windows);
+                }
+                let now = self.now_ms();
+                let Desktop { windows, queues, input, display, .. } = &mut *ui;
+                if std::mem::take(&mut armed) {
+                    queues.disarm(ctx.tid);
+                }
                 let next = queues.next(ctx.tid, f, flags & 1 != 0, types, now, windows, &|h| windows.get(h).is_ok());
                 // Removing a key message updates the input state's key
                 // state; a peek that leaves it does not (D406).
@@ -1321,21 +1384,25 @@ impl<H: Host> Runtime<H> {
                 let proc = match &next {
                     // A thread-addressed send (a hook call, D442) names no
                     // procedure: user32 serves it itself.
-                    Next::Sent(_, e) if e.hwnd == 0 => Some((0, true)),
-                    Next::Sent(_, e) => windows.get(e.hwnd).map(|w| (w.proc, w.unicode)).ok(),
+                    Next::Sent(_, e) if e.hwnd == 0 => Some((0, proc_flags(true))),
+                    Next::Sent(_, e) => windows
+                        .get(e.hwnd)
+                        .map(|w| (w.proc, proc_flags(w.unicode) | crate::geometry::same_dpi_flag(display, w, ctx.tid)))
+                        .ok(),
                     _ => None,
                 };
                 // GetMessage waits for new input; a timer bounds the wait.
                 let wait = (matches!(next, Next::Empty) && get).then(|| {
                     let paint = !windows.needs_paint(ctx.tid).is_empty();
                     let wake = Wake::Input { mask: qs::ALLINPUT | qs::ALLPOSTMESSAGE, available: false };
-                    (queues.arm(ctx.tid, wake, now, paint), queues.next_timer(ctx.tid, now))
+                    let ready = queues.arm(ctx.tid, wake, now, paint);
+                    (ready, queues.next_timer(ctx.tid, now), queues.source(ctx.tid).cloned())
                 });
-                ((next, proc), wait)
+                ((next, proc), wait, now)
             };
             match next {
-                (Next::Sent(id, e), Some((proc, unicode))) => {
-                    let flags = proc_flags(unicode) | if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 };
+                (Next::Sent(id, e), Some((proc, flags))) => {
+                    let flags = flags | if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 };
                     self.write_record(
                         a[5],
                         [rec::SENT, e.hwnd, e.message.into(), e.wparam, e.lparam, proc, flags, id],
@@ -1421,12 +1488,18 @@ impl<H: Host> Runtime<H> {
             if self.platform.get().is_some_and(|p| p.phase() != platform::service::Phase::Running) {
                 return Err(Error::Win(6));
             }
-            if let Some((false, timer)) = wait {
-                let r = self.queue_wait(ctx.tid, timer);
-                lock(&self.windows).queues.disarm(ctx.tid);
-                r?;
-            } else {
-                lock(&self.windows).queues.disarm(ctx.tid);
+            match wait {
+                Some((false, timer, Some(src))) => {
+                    let r = self.queue_wait(ctx.tid, &src, timer);
+                    if r.is_err() {
+                        lock(&self.windows).queues.disarm(ctx.tid);
+                    }
+                    r?;
+                    armed = true;
+                }
+                Some((false, _, None)) => return Err(Error::Win(1400)),
+                Some(_) => armed = true,
+                None => {}
             }
         }
     }
@@ -1467,13 +1540,13 @@ impl<H: Host> Runtime<H> {
         if let Some(region) = region {
             return self.send_foreign(&region, a, kind, smto, ansi);
         }
-        let (owner, proc, unicode) = {
+        let (owner, proc, flags) = {
             let ui = lock(&self.windows);
             let w = ui.windows.get(hwnd)?;
-            (w.owner, w.proc, w.unicode)
+            (w.owner, w.proc, proc_flags(w.unicode) | crate::geometry::same_dpi_flag(&ui.display, w, ctx.tid))
         };
         if owner == ctx {
-            self.write_record(out, [rec::LOCAL, hwnd, message.into(), wp, lp, proc, proc_flags(unicode), 0])?;
+            self.write_record(out, [rec::LOCAL, hwnd, message.into(), wp, lp, proc, flags, 0])?;
             return Ok(1);
         }
         let sk = match kind {
@@ -1566,17 +1639,26 @@ impl<H: Host> Runtime<H> {
         Ok(1)
     }
 
-    /// A sender waits: `[id, deadline, block, record*]`. Sent work to this
-    /// thread is handed out meanwhile (unless SMTO_BLOCK).
+    /// A sender waits: `[id, deadline, block, record*, served id, its
+    /// result]`. Sent work to this thread is handed out meanwhile (unless
+    /// SMTO_BLOCK).
     fn send_wait(&self, a: [u64; 12]) -> Result<u64> {
         let (id, deadline, block, out) = (a[0], a[1], a[2] != 0, a[3]);
         let ctx = self.window_ctx();
+        self.receipt(ctx.tid, a[4], a[5]);
+        // As in `next`: the last wait's queue is disarmed in this round's
+        // locked step (D600).
+        let mut armed = false;
         loop {
             self.native_events();
             let now = self.now_ms();
+            let mut src = None;
             let step = {
                 let mut ui = lock(&self.windows);
-                let Desktop { windows, queues, .. } = &mut *ui;
+                let Desktop { windows, queues, display, .. } = &mut *ui;
+                if std::mem::take(&mut armed) {
+                    queues.disarm(ctx.tid);
+                }
                 if let Some(r) = queues.take_reply(id) {
                     Some((rec::DONE, [0u64; 7], r))
                 } else {
@@ -1595,7 +1677,9 @@ impl<H: Host> Runtime<H> {
                         }
                         Next::Sent(sid, e) => match windows.get(e.hwnd) {
                             Ok(w) => {
-                                let f = proc_flags(w.unicode) | if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 };
+                                let f = proc_flags(w.unicode)
+                                    | crate::geometry::same_dpi_flag(display, w, ctx.tid)
+                                    | if e.ansi { rec::FLAG_ANSI_SOURCE } else { 0 };
                                 Some((rec::SENT, [e.hwnd, e.message.into(), e.wparam, e.lparam, w.proc, f, 0], sid))
                             }
                             Err(_) => {
@@ -1623,6 +1707,7 @@ impl<H: Host> Runtime<H> {
                         }
                         _ => {
                             queues.arm(ctx.tid, Wake::Reply { id, block }, now, false);
+                            src = queues.source(ctx.tid).cloned();
                             None
                         }
                     }
@@ -1633,9 +1718,16 @@ impl<H: Host> Runtime<H> {
                 return Ok(1);
             }
             let left = (deadline != u64::MAX).then(|| deadline.saturating_sub(now));
-            let r = self.queue_wait(ctx.tid, left);
-            lock(&self.windows).queues.disarm(ctx.tid);
+            let Some(src) = src else {
+                lock(&self.windows).queues.disarm(ctx.tid);
+                return Err(Error::Win(1400));
+            };
+            let r = self.queue_wait(ctx.tid, &src, left);
+            if r.is_err() {
+                lock(&self.windows).queues.disarm(ctx.tid);
+            }
             r?;
+            armed = true;
         }
     }
 
@@ -1754,13 +1846,23 @@ impl<H: Host> Runtime<H> {
         // thread a GUI thread at its first win32k call (run r2,
         // com-left-*-thread-message: a thread message to the caller itself).
         self.ensure_queue(ctx.tid);
-        // Text input follows the focus window's context (D418).
-        if matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR | op::IMM) {
-            self.sync_text_input();
-        }
-        // The pointer's confinement follows the clip and the focus (D432).
-        if matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR) {
-            self.sync_pointer();
+        // Text input follows the focus window's context (D418), and the
+        // pointer's confinement the clip and the focus (D432): both looked
+        // at under one lock, then sent in that order (D600).
+        let text = matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR | op::IMM);
+        let pointer = matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR);
+        if text || pointer {
+            let (text, pointer) = {
+                let mut ui = lock(&self.windows);
+                let t = if text { crate::imm::text_input_plan(&mut ui) } else { None };
+                (t, pointer.then(|| crate::mouse::pointer_plan(&mut ui)))
+            };
+            if let Some(plan) = text {
+                self.send_text_input(plan);
+            }
+            if let Some(plan) = pointer {
+                self.send_pointer_plan(plan);
+            }
         }
         // A thread that retrieves messages has finished its redraw (D426).
         if matches!(operation, op::GET | op::PEEK) {
@@ -1925,9 +2027,10 @@ impl<H: Host> Runtime<H> {
                 if w.owner != ctx {
                     return Err(Error::Win(model::ACCESS));
                 }
-                let (proc, unicode) = (w.proc, w.unicode);
+                let flags = proc_flags(w.unicode) | crate::geometry::same_dpi_flag(&ui.display, w, ctx.tid);
+                let proc = w.proc;
                 drop(ui);
-                self.write_record(a[4], [rec::LOCAL, hwnd, message.into(), wp, lp, proc, proc_flags(unicode), 0])?;
+                self.write_record(a[4], [rec::LOCAL, hwnd, message.into(), wp, lp, proc, flags, 0])?;
                 Ok(1)
             }
             op::PROC => {
@@ -2373,10 +2476,10 @@ impl<H: Host> Runtime<H> {
 
     pub(crate) fn window_request(&self, r: nt_abi::window::Request) -> GateResult {
         // Guarded output validation precedes every operation and callback.
-        let old = match self.mem.read_vec(r.output.addr(), 16) {
-            Ok(v) => v,
-            Err(e) => return status(e.into()),
-        };
+        let mut old = [0u8; 16];
+        if let Err(e) = self.mem.read(r.output.addr(), &mut old) {
+            return status(e.into());
+        }
         if let Err(e) = self.mem.write(r.output.addr(), &old) {
             return status(e.into());
         }

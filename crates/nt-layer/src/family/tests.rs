@@ -330,7 +330,7 @@ fn the_desktop_windows_slot_is_never_allocated() {
 }
 
 /// Messages posted to another member's window (D539): its inbox gets them
-/// in posting order, the event is set until they are taken, and a dead
+/// in posting order, its doorbell rings for each (D600), and a dead
 /// member's records go with it.
 #[test]
 fn posts_reach_the_owners_inbox_in_order() {
@@ -340,17 +340,16 @@ fn posts_reach_the_owners_inbox_in_order() {
     f.release_reservation(i);
     let (slot, generation) = other.alloc_window(44).unwrap();
     assert_eq!(f.post_to_window(slot, generation, 0x8001, 1, 2), Err(1400), "no inbox yet");
-    let event = other.ensure_inbox().unwrap();
-    assert_eq!(other.ensure_inbox().unwrap(), event, "one per member");
-    let signaled = |fam: &Family| {
-        let g = fam.lock();
-        matches!(fam.state(&g, event), Ok(ObjState::Event { signaled: true, .. }))
-    };
-    assert!(!signaled(&other));
+    other.ensure_inbox();
+    other.ensure_inbox();
+    let seen = other.inbox_bell();
+    assert!(!other.wait_inbox(seen, Duration::from_millis(1), Duration::ZERO), "nothing rang it");
     for n in 0..3 {
         f.post_to_window(slot, generation, 0x8001 + n, u64::from(n), 0xFFFF_FFFF_0000_0000 | u64::from(n)).unwrap();
     }
-    assert!(signaled(&other), "set while posts wait");
+    assert_eq!(other.inbox_bell(), seen.wrapping_add(3), "rung for each post");
+    assert!(other.wait_inbox(seen, Duration::from_secs(5), Duration::ZERO), "a wait from before them ends at once");
+    let seen = other.inbox_bell();
     let got = other.take_posts();
     assert_eq!(got.len(), 3);
     for (n, p) in got.iter().enumerate() {
@@ -358,7 +357,7 @@ fn posts_reach_the_owners_inbox_in_order() {
         assert_eq!(p.lparam >> 32, 0xFFFF_FFFF, "full 64-bit parameters");
         assert_eq!(p.hwnd, (u64::from(generation) << 16) | (slot as u64 + 1));
     }
-    assert!(!signaled(&other), "reset when taken");
+    assert_eq!(other.inbox_bell(), seen, "taking them does not ring it");
     assert!(other.take_posts().is_empty());
     assert!(f.take_posts().is_empty(), "nothing for the poster");
     assert_eq!(f.post_to_window(slot, generation + 1, 1, 0, 0), Err(1400), "a stale window");
@@ -367,6 +366,44 @@ fn posts_reach_the_owners_inbox_in_order() {
     drop(other);
     f.sweep();
     assert_eq!(f.post_to_window(slot, generation, 0x8101, 0, 0), Err(1400), "its windows went too");
+}
+
+/// Doorbells (D600): a ring ends a wait that read the doorbell before it,
+/// whether the waiter polls or sleeps on it, so an inbox taker that reads
+/// the doorbell, takes and then waits misses nothing.
+#[test]
+fn doorbell_rings_are_never_lost() {
+    let f = Family::create(8, 16).unwrap();
+    let i = f.reserve_member(40).unwrap();
+    let other = std::sync::Arc::new(Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap());
+    f.release_reservation(i);
+    other.ensure_inbox();
+    let (slot, generation) = other.alloc_window(44).unwrap();
+    const POSTS: u64 = 2000;
+    for spin in [Duration::ZERO, Duration::from_micros(50)] {
+        let taker = other.clone();
+        let t = std::thread::spawn(move || {
+            let mut got = 0;
+            loop {
+                let seen = taker.inbox_bell();
+                for p in taker.take_posts() {
+                    assert_eq!(p.wparam, got, "in posting order");
+                    got += 1;
+                }
+                if got == POSTS {
+                    return;
+                }
+                assert!(taker.wait_inbox(seen, Duration::from_secs(10), spin), "a ring was lost");
+            }
+        });
+        for n in 0..POSTS {
+            f.post_to_window(slot, generation, 0x8001, n, 0).unwrap();
+            if n % 7 == 0 {
+                std::thread::yield_now();
+            }
+        }
+        t.join().unwrap();
+    }
 }
 
 /// Sends between members (D540): the receiver takes the send with its data,
@@ -378,8 +415,8 @@ fn a_send_its_sender_gave_up_on_is_withdrawn() {
     let i = f.reserve_member(40).unwrap();
     let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
     f.release_reservation(i);
-    f.ensure_inbox().unwrap();
-    other.ensure_inbox().unwrap();
+    f.ensure_inbox();
+    other.ensure_inbox();
     let (slot, generation) = other.alloc_window(44).unwrap();
     // Not taken yet: the record and its data go, the receiver sees nothing.
     // It leaves the receiver's list from between two posts (D548).
@@ -428,8 +465,8 @@ fn inbox_lists_keep_arrival_order_and_records_are_reused() {
     let i = f.reserve_member(40).unwrap();
     let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
     f.release_reservation(i);
-    f.ensure_inbox().unwrap();
-    other.ensure_inbox().unwrap();
+    f.ensure_inbox();
+    other.ensure_inbox();
     let (slot, generation) = other.alloc_window(44).unwrap();
     let (mine, my_gen) = f.alloc_window(48).unwrap();
     // The receiver posts, then answers: the post comes first.
@@ -459,8 +496,8 @@ fn sends_are_answered_through_the_senders_inbox() {
     let i = f.reserve_member(40).unwrap();
     let other = Family::attach(f.fd().try_clone_to_owned().unwrap(), i).unwrap();
     f.release_reservation(i);
-    f.ensure_inbox().unwrap();
-    other.ensure_inbox().unwrap();
+    f.ensure_inbox();
+    other.ensure_inbox();
     let (slot, generation) = other.alloc_window(44).unwrap();
     let data: Vec<u8> = (0..5000u32).map(|n| (n % 251) as u8).collect();
     f.send_to_window(slot, generation, 0x4A, 7, 0x1234, 99, 12, false, Some(&data)).unwrap();

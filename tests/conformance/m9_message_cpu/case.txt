@@ -1,0 +1,12 @@
+# D601: message waits keep no processor busy: a thread whose partner is
+# slower than the long poll sleeps between messages, and half a second of
+# idleness after a burst of sends, within a process and across processes
+# (their inbox threads included), costs each process little CPU, checked by
+# the program itself (tests/guest-progs/m9_message_cpu.c). Self-checking
+# against what a message wait does on Windows (it sleeps, D424, D601): no
+# goldens. The native Windows run is still to be captured; it is not claimed.
+exe = m9_message_cpu.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display

@@ -93,8 +93,9 @@ const MAX_SLEEP: Duration = Duration::from_millis(250);
 /// How long a waiter polls its outcome before it sleeps, on a
 /// multiprocessor: about what a sleep and wake-up cost (D110). Windows
 /// does not spin on dispatcher objects; this is a bounded timing
-/// difference only.
-const SPIN: Duration = Duration::from_micros(2);
+/// difference only. Family waits poll as long since D600;
+/// [`Engine::wait_spinning`] takes another budget.
+pub const SPIN: Duration = Duration::from_micros(2);
 
 /// Why an operation failed, with ntsync's error for each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -401,6 +402,40 @@ struct Outcome {
     cv: Condvar,
     /// The packets a post gave a removal, written before the word.
     packets: Mutex<Vec<Packet>>,
+    /// When the signaller woke the sleeping waiter ([`clock_ns`]; 0: it did
+    /// not), for the measure of what a wake-up costs (D601).
+    woken_at: AtomicU64,
+}
+
+/// What waking a sleeping waiter costs on this host, as the woken waiters
+/// measure it (D601): a moving average in nanoseconds, 0 before the first.
+static WAKE_NS: AtomicU64 = AtomicU64::new(0);
+
+/// The longest wake-up a sample counts: a longer one is a host too busy to
+/// run the waiter, not the cost to learn (D601).
+const WAKE_SAMPLE_MAX_NS: u64 = 200_000;
+
+/// Nanoseconds on a clock all threads share.
+fn clock_ns() -> u64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
+/// A woken waiter's measure: from its signaller's wake to its return.
+fn note_wake(sample_ns: u64) {
+    let sample = sample_ns.clamp(1, WAKE_SAMPLE_MAX_NS);
+    let average = |old: u64| Some(if old == 0 { sample } else { old - old / 8 + sample / 8 });
+    let _ = WAKE_NS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, average);
+}
+
+/// What waking a sleeping waiter costs on this host, measured by the waits
+/// that slept (D601); `None` before any did. A poll longer than a few of
+/// these saves less than it burns.
+pub fn wake_cost() -> Option<Duration> {
+    match WAKE_NS.load(Ordering::Relaxed) {
+        0 => None,
+        ns => Some(Duration::from_nanos(ns)),
+    }
 }
 
 impl Outcome {
@@ -456,6 +491,7 @@ impl Outcome {
             && let Some(o) = Arc::get_mut(&mut a)
         {
             *o.word.get_mut() = 0;
+            *o.woken_at.get_mut() = 0;
             o.packets.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
             return a;
         }
@@ -467,8 +503,8 @@ impl Outcome {
         SPARE_OUTCOME.with(|s| s.set(Some(a)));
     }
 
-    /// Poll for up to [`SPIN`]; the outcome if it came.
-    fn spin(&self) -> Option<Ended> {
+    /// Poll for up to `budget`; the outcome if it came.
+    fn spin(&self, budget: Duration) -> Option<Ended> {
         let start = Instant::now();
         loop {
             for _ in 0..32 {
@@ -477,7 +513,7 @@ impl Outcome {
                 }
                 std::hint::spin_loop();
             }
-            if start.elapsed() >= SPIN {
+            if start.elapsed() >= budget {
                 return self.ended();
             }
         }
@@ -499,7 +535,7 @@ enum Ended {
 }
 
 /// Is there more than one processor to spin on?
-fn multiprocessor() -> bool {
+pub fn multiprocessor() -> bool {
     static MP: OnceLock<bool> = OnceLock::new();
     *MP.get_or_init(|| std::thread::available_parallelism().is_ok_and(|n| n.get() > 1))
 }
@@ -844,6 +880,8 @@ impl State {
         if let Some(w) = self.dequeue(wid) {
             w.outcome.publish(result);
             if w.sleeping {
+                // The waiter measures its wake-up from here (D601).
+                w.outcome.woken_at.store(clock_ns(), Ordering::Relaxed);
                 w.outcome.cv.notify_one();
             }
             if let Some((fam, slot)) = &w.poke {
@@ -1361,6 +1399,14 @@ impl Engine {
     /// no signal. A wait that involves a family proxy runs on the family
     /// path (D272).
     pub fn wait_with(&self, w: WaitSpec<'_>) -> Result<Woken, SyncError> {
+        self.wait_spinning(w, SPIN)
+    }
+
+    /// [`wait_with`](Self::wait_with), polling for up to `spin` instead of
+    /// [`SPIN`] before it sleeps (D600), on a multiprocessor: for a wait
+    /// whose partner is expected to answer within it.
+    pub fn wait_spinning(&self, w: WaitSpec<'_>, spin: Duration) -> Result<Woken, SyncError> {
+        let spin = if multiprocessor() { spin } else { Duration::ZERO };
         let WaitSpec { objs, all, owner, timeout, alertable, signal } = w;
         if objs.len() > MAX_WAIT_OBJECTS {
             return Err(SyncError::Invalid);
@@ -1381,9 +1427,9 @@ impl Engine {
                 && (objs.iter().any(|o| Self::is_family(o)) || signal.is_some_and(|(o, _, _)| Self::is_family(o)))
             {
                 let spec = FamilyWait { objs, ids, all, owner, alertable, deadline };
-                return self.wait_family(fam, spec, signal);
+                return self.wait_family(fam, spec, signal, spin);
             }
-            match self.wait_local(ids, all, owner, alertable, &mut signal, deadline) {
+            match self.wait_local(ids, all, owner, alertable, &mut signal, deadline, spin) {
                 Ended::Done(r) => return r,
                 Ended::Retry => continue,
             }
@@ -1393,6 +1439,7 @@ impl Engine {
     /// One attempt of a wait with no family proxy: `Retry` if one of its
     /// objects turned into a proxy meanwhile. Its outcome is the thread's
     /// spare (D323): made or reset before the engine lock, kept after.
+    #[allow(clippy::too_many_arguments)]
     fn wait_local(
         &self,
         ids: &[u64],
@@ -1401,9 +1448,10 @@ impl Engine {
         alertable: bool,
         signal: &mut Option<(&SyncObject, u64, Signal)>,
         deadline: Deadline,
+        spin: Duration,
     ) -> Ended {
         let outcome = Outcome::take_spare();
-        let r = self.wait_local_with(ids, all, owner, alertable, signal, deadline, &outcome);
+        let r = self.wait_local_with(ids, all, owner, alertable, signal, deadline, &outcome, spin);
         Outcome::keep_spare(outcome);
         r
     }
@@ -1418,6 +1466,7 @@ impl Engine {
         signal: &mut Option<(&SyncObject, u64, Signal)>,
         deadline: Deadline,
         outcome: &Arc<Outcome>,
+        spin: Duration,
     ) -> Ended {
         let mut st = lock(&self.shared);
         if self.shared.family.get().is_some()
@@ -1443,7 +1492,7 @@ impl Engine {
         }
         match step {
             Ok(ended) => ended,
-            Err(wid) => self.block(st, wid, outcome, owner, deadline),
+            Err(wid) => self.block(st, wid, outcome, owner, deadline, spin),
         }
     }
 
@@ -1516,6 +1565,7 @@ impl Engine {
         fam: &Arc<Family>,
         w: FamilyWait<'_>,
         mut signal: Option<(&SyncObject, u64, Signal)>,
+        spin: Duration,
     ) -> Result<Woken, SyncError> {
         let FamilyWait { objs, ids, all, owner, alertable, deadline } = w;
         let outcome = Arc::new(Outcome::default());
@@ -1633,7 +1683,8 @@ impl Engine {
             drop(st);
             drop(g);
             let sleep = deadline.remaining().unwrap_or(Duration::ZERO).min(crate::family::MAX_SLEEP);
-            if !sys::shm::futex_wait(fam.waiter_word(w), seq, sleep) {
+            // It polls before it sleeps, as a local wait does (D110, D600).
+            if !fam.sleep_waiter(w, seq, sleep, spin) {
                 fam.sweep_if_due();
             }
             // The next round leaves the queues and looks again.
@@ -1682,12 +1733,13 @@ impl Engine {
         outcome: &Arc<Outcome>,
         owner: u32,
         deadline: Deadline,
+        spin: Duration,
     ) -> Ended {
-        if multiprocessor() {
+        if !spin.is_zero() {
             // Queued and visible to every signaller; poll before sleeping.
             // A satisfied waiter has been dequeued by its signaller.
             drop(st);
-            if let Some(r) = outcome.spin() {
+            if let Some(r) = outcome.spin(spin) {
                 return r;
             }
             st = lock(&self.shared);
@@ -1708,6 +1760,11 @@ impl Engine {
                 w.sleeping = true;
             }
             st = outcome.cv.wait_timeout(st, sleep).map_or_else(|p| p.into_inner().0, |(g, _)| g);
+            // Woken by a signaller: what that cost, for the polls (D601).
+            let at = outcome.woken_at.swap(0, Ordering::Relaxed);
+            if at != 0 {
+                note_wake(clock_ns().saturating_sub(at));
+            }
             if let Some(w) = st.waiters.get_mut(&wid) {
                 w.sleeping = false;
             }
@@ -1872,7 +1929,7 @@ impl Engine {
             drop(st);
             drop(g);
             let sleep = deadline.remaining().unwrap_or(Duration::ZERO).min(crate::family::MAX_SLEEP);
-            if !sys::shm::futex_wait(fam.waiter_word(w), seq, sleep) {
+            if !fam.sleep_waiter(w, seq, sleep, Duration::ZERO) {
                 fam.sweep_if_due();
             }
         }
@@ -1949,7 +2006,8 @@ impl Engine {
         if let Some(p) = st.port_mut(id) {
             p.waiters.push(wid);
         }
-        match self.block(st, wid, &outcome, owner, deadline) {
+        let spin = if multiprocessor() { SPIN } else { Duration::ZERO };
+        match self.block(st, wid, &outcome, owner, deadline, spin) {
             Ended::Done(r) => r?,
             // The port was promoted: start again on the family path.
             Ended::Retry => return Ok(None),

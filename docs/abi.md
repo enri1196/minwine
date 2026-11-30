@@ -1937,9 +1937,12 @@ Window procedures are called by user32, never by the host (D329): the
 bridge answers with what to call in a **record**, eight little-endian u64
 slots user32 passes by pointer (`nt_types::window::record`): kind, HWND,
 message, WPARAM, LPARAM, procedure, flags (bit 0 the procedure is Unicode,
-bit 1 the message text is ANSI), extra (a send's id, a callback's data, a
-reply's result). Kinds: 0 nothing, 1 a message (written to the caller's
-MSG), 2 sent work (call, then `RECEIVED` with the result), 3 a callback
+bit 1 the message text is ANSI, bit 4 the calling thread is in the
+window's DPI context already, so user32 calls the procedure without
+entering it unless a WH_CALLWNDPROC hook ran first, D600), extra (a send's
+id, a callback's data, a reply's result). Kinds: 0 nothing, 1 a message
+(written to the caller's MSG), 2 sent work (call; its id and result go in
+the caller's next PeekMessage or GetMessage step or sender's wait, D600), 3 a callback
 result (call `SENDASYNCPROC(hwnd, msg, data, result)`), 4 a send's end, 5 a
 procedure to call directly, 6 a pending send (its id and deadline for
 `SEND_WAIT`), 7 a notify or callback send queued, 8 a timer procedure.
@@ -1949,7 +1952,7 @@ procedure to call directly, 6 a pending send (its id and deadline for
 | 1 | register a class | WNDCLASSEXW pointer, 1 for an ANSI class |
 | 3 | create | CREATESTRUCTW pointer: reserves the window; user32 sends WM_NCCREATE, WM_CREATE |
 | 4 | destroy begins | HWND |
-| 8, 9 | PeekMessage step, GetMessage step | MSG out, HWND filter, min, max, PM flags, record |
+| 8, 9 | PeekMessage step, GetMessage step | MSG out, HWND filter, min, max, PM flags, record, 1 to be told before waiting, sent work served since the last step and its result (id 0: none, D600) |
 | 10 | dispatch | HWND, message, wParam, lParam, record |
 | 11 | DefWindowProc's host part | HWND, message, wParam, lParam |
 | 12, 13 | window long, class long | as before, then 1 for an ANSI caller |
@@ -1957,8 +1960,8 @@ procedure to call directly, 6 a pending send (its id and deadline for
 | 16 | destruction ends | HWND |
 | 17 | a window's procedure | HWND, record |
 | 18 | send | HWND, message, wParam, lParam, flags, timeout, callback, data, record |
-| 19 | a sender's wait | send id, deadline, SMTO_BLOCK, record |
-| 20 | sent work returned | send id, result |
+| 19 | a sender's wait | send id, deadline, SMTO_BLOCK, record, sent work served since the last wait and its result (id 0: none, D600) |
+| 20 | sent work returned | send id, result (user32 hands results to operations 8, 9 and 19 instead since D600) |
 | 21 | ReplyMessage | result |
 | 22 | InSendMessageEx | — |
 | 23 | MsgWaitForMultipleObjectsEx | count, handles, timeout, mask, flags (the value is an NTSTATUS) |

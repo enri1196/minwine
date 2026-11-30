@@ -163,6 +163,14 @@ pub struct Runtime<H: Host> {
     /// A foreground DirectInput device is acquired: each window call is
     /// followed by a focus check (M9 Task 30, D463).
     pub(crate) dinput_watch: AtomicBool,
+    /// This runtime among the process's: what a thread's cached answers
+    /// about its state are keyed by (D600).
+    pub(crate) id: u64,
+    /// A clipboard offer waits for the keyboard focus (D403): only then
+    /// does a message retrieval look at the clipboard under the window
+    /// lock (D600). Set before the offer is stored; a stale `true` only
+    /// costs that look.
+    pub(crate) clipboard_deferred: AtomicBool,
     /// The audio service's process state (M9 Task 31, D469, D475): made
     /// at the first AUDIO call.
     pub(crate) audio: OnceLock<Arc<crate::audio::AudioState>>,
@@ -234,6 +242,9 @@ pub(crate) fn deadline(t: i64, system_time: u64) -> Instant {
     Instant::now().checked_add(wait).unwrap_or_else(|| Instant::now() + Duration::from_secs(1 << 40))
 }
 
+/// The next [`Runtime::id`].
+static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
+
 impl<H: Host> Runtime<H> {
     pub fn new(vm: Arc<Mutex<Vm<H>>>, gw: Arc<dyn NtGateway>, mem: Arc<dyn GuestMemory>, ctx: CallCtx) -> Self {
         // The NT layer's image sections parse with the loader's PE code (D445).
@@ -276,6 +287,8 @@ impl<H: Host> Runtime<H> {
             gamepads: Arc::default(),
             gamepad_start: OnceLock::new(),
             dinput_watch: AtomicBool::new(false),
+            id: NEXT_RUNTIME_ID.fetch_add(1, Ordering::Relaxed),
+            clipboard_deferred: AtomicBool::new(false),
             audio: OnceLock::new(),
             audio_start: OnceLock::new(),
             xaudio2: OnceLock::new(),
@@ -354,6 +367,12 @@ impl<H: Host> Runtime<H> {
         self.ticks.clone()
     }
 
+    /// The message clock's milliseconds now, read without taking a
+    /// reference to either clock (D600).
+    pub(crate) fn tick_ms(&self) -> u64 {
+        self.ticks.now(&self.time)
+    }
+
     /// The calling thread's gateway and identity: its own, or the
     /// runtime's (the main thread before it runs, unit tests).
     pub(crate) fn gateway(&self) -> (Arc<dyn NtGateway>, CallCtx) {
@@ -384,7 +403,7 @@ impl<H: Host> Runtime<H> {
 
     /// The calling thread's guest id.
     pub(crate) fn tid(&self) -> u32 {
-        threads::current().map_or(self.ctx.tid, |c| c.ctx.tid)
+        threads::current_tid().unwrap_or(self.ctx.tid)
     }
 
     /// Wait until a thread has ended the process; its exit code.

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-29
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D600
 - **Superseded by:** —
 
 **Decision.** The region's ring of posted records (D539, D540, D541) and
