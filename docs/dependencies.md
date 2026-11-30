@@ -113,39 +113,62 @@ runner's security settings is changed; the runner user's microphone
 consent for desktop programs is set to Allow, a per-user privacy setting
 on an ephemeral runner (D511).
 
-## 2. Cryptography for Tasks 36–38 (selected, not yet locked)
+## 2. Cryptography for Tasks 36–38 (selected; Task 36's set fixed by D580)
 
 The plan requires mature, permissively licensed primitives and no hand-written
-cryptography. The selection is the RustCrypto family. It is pure Rust, uses
-MIT or Apache-2.0 (BSD-3-Clause for the two curve crates), and has no C build.
-Each crate is pinned here at its highest stable version. The set was resolved
-and type-checked with Rust 1.97.0 in a scratch crate (102 packages, `cargo
-check` clean).
+cryptography. The selection is the RustCrypto family (D238). It is pure Rust,
+uses MIT or Apache-2.0 (BSD-3-Clause for the two curve crates), and has no C
+build. Each crate is pinned at its newest published version, release
+candidates included even where a stable version exists (the user's rule of
+2026-11-30, D580; this replaces the earlier "highest stable version"). The
+first set was resolved and type-checked with Rust 1.97.0 in a scratch crate
+(102 packages, `cargo check` clean); Task 36's crates were built `no_std`
+without an allocator for `x86_64-pc-windows-gnu` with `panic = "abort"` in a
+scratch crate on 2026-11-30 (D580 item 5, logs in `target/m9/task-36/s1/`).
+crates.io was read again that day: every Task 36 crate below is its newest
+release.
 
-| Crate | Version | Licence | Use |
-|---|---|---|---|
-| `sha1` | 0.11.0 | MIT OR Apache-2.0 | SHA-1 (legacy hash, bcrypt algorithm list) |
-| `sha2` | 0.11.1 | MIT OR Apache-2.0 | SHA-2 family |
-| `md-5` | 0.11.0 | MIT OR Apache-2.0 | MD5 (legacy) |
-| `hmac` | 0.13.0 | MIT OR Apache-2.0 | HMAC |
-| `pbkdf2` | 0.13.0 | MIT OR Apache-2.0 | PBKDF2 |
-| `hkdf` | 0.13.0 | MIT OR Apache-2.0 | HKDF |
-| `aes` | 0.9.4 | MIT OR Apache-2.0 | AES block cipher |
-| `cipher` | 0.5.2 | MIT OR Apache-2.0 | cipher traits |
-| `cbc` | 0.2.1 | MIT OR Apache-2.0 | CBC mode |
-| `ctr` | 0.10.1 | MIT OR Apache-2.0 | CTR mode |
-| `aes-gcm` | 0.11.1 | Apache-2.0 OR MIT | AES-GCM |
-| `rsa` | 0.9.10 | MIT OR Apache-2.0 | RSA |
-| `ecdsa` | 0.17.0 | Apache-2.0 OR MIT | ECDSA |
-| `p256` | 0.14.0 | Apache-2.0 OR MIT | NIST P-256 |
-| `p384` | 0.14.0 | Apache-2.0 OR MIT | NIST P-384 |
-| `ed25519-dalek` | 3.0.0 | BSD-3-Clause | Ed25519 |
-| `x25519-dalek` | 3.0.0 | BSD-3-Clause | X25519 agreement |
-| `digest` | 0.11.3 | MIT OR Apache-2.0 | shared digest traits |
+| Crate | Version | Licence | Use | Task |
+|---|---|---|---|---|
+| `digest` | 0.11.3 | MIT OR Apache-2.0 | shared digest and MAC traits | 36 |
+| `sha1` | 0.11.0 | MIT OR Apache-2.0 | SHA1 | 36 |
+| `sha2` | 0.11.2 | MIT OR Apache-2.0 | SHA256, SHA384, SHA512 | 36 |
+| `md-5` | 0.11.0 | MIT OR Apache-2.0 | MD5 | 36 |
+| `md2` | 0.11.0 | MIT OR Apache-2.0 | MD2 (legacy, in the 19045 matrix) | 36 |
+| `md4` | 0.11.0 | MIT OR Apache-2.0 | MD4 (legacy, in the 19045 matrix) | 36 |
+| `hmac` | 0.13.0 | MIT OR Apache-2.0 | HMAC (`Hmac`, `HmacReset`) | 36 |
+| `cmac` | 0.8.0 | MIT OR Apache-2.0 | AES-CMAC | 36 |
+| `ghash` | 0.6.0 | Apache-2.0 OR MIT | AES-GMAC's GHASH | 36 |
+| `aes` | 0.9.4 | MIT OR Apache-2.0 | AES block cipher (AES-CMAC and AES-GMAC; Task 37's ciphers) | 36, 37 |
+| `pbkdf2` | 0.13.0 | MIT OR Apache-2.0 | PBKDF2 (feature `hmac`) | 36 |
+| `hkdf` | 0.13.0 | MIT OR Apache-2.0 | HKDF | 36 |
+| `kbkdf` | 0.1.0-rc.1 | MIT OR Apache-2.0 | dev-dependency only: cross-checks the SP 800-108 composition, whose run-time output length `kbkdf` cannot take (D580 item 2) | 36 (tests) |
+| `cipher` | 0.5.2 | MIT OR Apache-2.0 | cipher traits | 37 |
+| `cbc` | 0.2.1 | MIT OR Apache-2.0 | CBC mode | 37 |
+| `ctr` | 0.10.1 | MIT OR Apache-2.0 | CTR mode | 37 |
+| `aes-gcm` | 0.11.1 | Apache-2.0 OR MIT | AES-GCM | 37 |
+| `rsa` | 0.9.10 | MIT OR Apache-2.0 | RSA | 38 |
+| `ecdsa` | 0.17.0 | Apache-2.0 OR MIT | ECDSA | 38 |
+| `p256` | 0.14.0 | Apache-2.0 OR MIT | NIST P-256 | 38 |
+| `p384` | 0.14.0 | Apache-2.0 OR MIT | NIST P-384 | 38 |
+| `ed25519-dalek` | 3.0.0 | BSD-3-Clause | Ed25519 | 38 |
+| `x25519-dalek` | 3.0.0 | BSD-3-Clause | X25519 agreement | 38 |
 
-These enter `Cargo.lock` with the first crate that uses them (Tasks 36–38),
-so no unused dependency is added now. Task 36 records the lock entries and the
-test vectors that check them.
+Task 36's crates are taken with `default-features = false` (the hash crates'
+defaults enable `alloc`), as dependencies of `crates/cng`, which the guest
+`bcrypt.dll` links; their transitive crates (`block-buffer`, `cfg-if`,
+`cmov`, `cpubits`, `cpufeatures`, `crypto-common`, `ctutils`, `dbl`,
+`hybrid-array`, `inout`, `polyval`, `typenum`, `universal-hash`) are all MIT
+OR Apache-2.0. `concat-kdf` 0.1.0 needs `digest` 0.10 and is not used; SP
+800-56A concatenation, SP 800-108 counter mode, the TLS PRFs, CAPI_KDF and
+AES-GMAC are compositions over these crates (D580 item 3). Tasks 37 and 38
+re-check their rows for newer releases (release candidates included) when
+they lock them, each in its own entry.
+
+These enter `Cargo.lock` (the host workspace's and `guest-dlls/Cargo.lock`)
+with the first crate that uses them, so no unused dependency is added early.
+Task 36 records the lock entries and the test vectors that check them
+(D583).
 
 ## 3. Rejected build paths
 
@@ -167,7 +190,10 @@ test vectors that check them.
   host runs 7.3.1, which meets the 7.3 minimum.
 - RustCrypto: each crate pinned at its highest stable version. `sha1`
   needed a correction: `0.11.0` is newer than the `0.10.7` the index lists
-  last, because the index lists upload order, not version order.
+  last, because the index lists upload order, not version order. From
+  2026-11-30 the rule is the newest release, release candidates included
+  (D580); for Task 36's crates that is the newest stable release except
+  `kbkdf` (0.1.0-rc.1).
 - **Rust toolchain: not changed.** The repo pins 1.97.0. The stable channel
   publishes 1.99.1. A toolchain bump changes the clippy baseline of the whole
   workspace and needs its own task.
