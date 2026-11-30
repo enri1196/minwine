@@ -1,6 +1,8 @@
-# A Fast Windows Runtime in Rust: Project Plan (rev. 5)
+# A Fast Windows Runtime in Rust: Project Plan (rev. 6)
 
 Working name: `minwine` (rename freely).
+
+**Changes in rev. 6 (D587):** the emulated Windows version moves from Windows 10 22H2 (19045) to Windows 11 24H2 (26100), observable on GitHub's `windows-2025` runner. bcrypt re-bases at once; the rest of what encodes 19045 (version reporting, the API set schema, the syscall reference, the oracle) is re-baselined by M9 Task 51 and keeps reporting 19045 until then.
 
 **Changes in rev. 5 (D444):** minwine does not try to implement every DLL a program needs. It aims for a stable, faithful core that can load anything, and implements outside that core only what foreign code cannot provide (three tiers: the core is ours; foreign PE code is loaded faithfully, including program-shipped DLLs, pinned open-source PE projects and the Microsoft redistributables Steam downloads for the user; anything else is ours only when needed). The end goal includes a minwine-based Steam compatibility tool with its own Steam client bridge (M11). The display stays Wayland-only on whatever compositor Steam runs under (the distribution's, or gamescope with its Wayland client support), degrading visibly where an optional protocol is missing. 32-bit guests (WoW64) move from the non-goals to "Later".
 
@@ -15,7 +17,7 @@ Working name: `minwine` (rename freely).
 **Goal.** Run real 64-bit Windows programs and games on Linux x86-64, faster than Wine/Proton on the same machine and correctly on a declared target set (§5.2), with the Windows API layer written in Rust. minwine is a runtime, not a sandbox: a guest program runs with the privileges of the user who started it and can do whatever that user can do, as under Wine. Isolation, if someone wants it, comes from outside (a container, a separate user, Flatpak); minwine neither provides nor promises it.
 
 **Priorities, in order.**
-1. **Compatibility.** Behave like Windows 10 (19045) where programs can tell. When Wine and Windows disagree, follow Windows.
+1. **Compatibility.** Behave like Windows 11 24H2 (26100; Windows 10 19045 until rev. 6, D587) where programs can tell. When Wine and Windows disagree, follow Windows.
 2. **Performance.** Every claim of "faster" is a number from the benchmark suite (§6), measured against pinned Wine and Proton builds on the same host.
 3. **Breadth.** Grow the API surface in the order the target set needs it, driven by the coverage data (§5.1).
 
@@ -173,7 +175,7 @@ pub struct RawCall { pub nr: u32, pub argc: u32, pub args: [u64; 16] }
 - The environment block is built from the prefix's defaults (`PATH`, `SystemRoot`, `TEMP`, `USERPROFILE`, `COMPUTERNAME`, ...) plus `--env K=V`; selected host variables (`DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, Vulkan and SDL variables) are passed to the runtime for its own host libraries, not into the Windows environment.
 - The command line is built from host argv with quoting compatible with `CommandLineToArgvW`.
 - Std handles wrap host fds 0, 1 and 2. A console object (M9) makes `GetConsoleMode`, `WriteConsoleW` and `CONOUT$` work on a terminal; until then console calls behave as on a redirected handle (D57).
-- The emulated Windows version is 10.0.19045, in the PEB, `RtlGetVersion` and the oracle prefix. `GetVersion(Ex)` and `VerifyVersionInfo` report 6.2.9200 without a compatibility manifest (D59), and honour the manifest once manifests are parsed (M9).
+- The emulated Windows version is 10.0.26100 (D587; M9 Task 51 moves the reported values from 10.0.19045), in the PEB, `RtlGetVersion` and the oracle prefix. `GetVersion(Ex)` and `VerifyVersionInfo` report 6.2.9200 without a compatibility manifest (D59), and honour the manifest once manifests are parsed (M9).
 
 ## 5. Milestones
 
