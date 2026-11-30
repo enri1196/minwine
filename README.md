@@ -304,13 +304,17 @@ provider (39 of them), enumerates algorithms and providers, answers every
 algorithm property and pseudo-handle as a native Windows run shows, takes
 the chaining mode, message block and effective key lengths and six named
 curves, and reports the prefix registry's FIPS policy (off). Hashing works too
-(D579 to D592): BCryptCreateHash, BCryptHashData, BCryptFinishHash,
-BCryptDuplicateHash, BCryptDestroyHash and BCryptHash for every hash of
-Windows 11 24H2's provider (SHA-1, SHA-2, SHA-3, MD2, MD4, MD5, their HMACs,
-AES-CMAC, AES-GMAC, SHAKE, cSHAKE and KMAC), checked against a native
-Windows run. Multi-hash objects, key derivation, keys, encryption and
-signatures (Tasks 36 to 38) are not there yet: those bcrypt functions are
-absent and fail closed.
+(D579 to D593): BCryptCreateHash, BCryptHashData, BCryptFinishHash,
+BCryptDuplicateHash, BCryptDestroyHash, BCryptHash and multi-hash objects
+for every hash of Windows 11 24H2's provider (SHA-1, SHA-2, SHA-3, MD2, MD4,
+MD5, their HMACs, AES-CMAC, AES-GMAC, SHAKE, cSHAKE and KMAC), and so does
+key derivation: PBKDF2, BCryptDeriveKeyCapi and BCryptKeyDerivation over
+the seven KDFs (SP 800-108, SP 800-56A, PBKDF2, CAPI, the TLS 1.0 to 1.2
+PRFs, HKDF) on keys from BCryptGenerateSymmetricKey, all checked against a
+native Windows run. Cipher keys, encryption, secret agreement and
+signatures (Tasks 37 and 38) are not there yet: those bcrypt functions are
+absent and fail closed, and BCryptGenerateSymmetricKey on a cipher answers
+STATUS_NOT_IMPLEMENTED.
 
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their

@@ -25,7 +25,10 @@
 //! - [`fips`]: `BCryptGetFipsAlgorithmMode`'s answer (D572, D574 item 9);
 //! - [`hash`], [`gmac`], [`xof`]: hash objects (M9 Task 36, D579 to D592):
 //!   the states over the RustCrypto crates, their layout in an object
-//!   buffer, and the argument rules of the hash exports.
+//!   buffer, and the argument rules of the hash exports;
+//! - [`kdf`]: key derivation and KDF keys (M9 Task 36, D582, D585, D592,
+//!   D593): the compositions, `BCryptBufferDesc`'s rules, PBKDF2's and
+//!   DeriveKeyCapi's arguments, the KDF key layout and properties.
 //!
 //! Every answer is Windows' as native probe run r7 (GitHub run 46426602169,
 //! Windows Server 2025, build 26100) shows it (D589), unless an item of D576
@@ -37,6 +40,7 @@ pub mod curves;
 pub mod fips;
 pub mod gmac;
 pub mod hash;
+pub mod kdf;
 pub mod names;
 pub mod open;
 pub mod prop;
@@ -54,6 +58,9 @@ mod tests;
 
 #[cfg(test)]
 mod hash_tests;
+
+#[cfg(test)]
+mod kdf_tests;
 
 #[cfg(test)]
 mod vectors;

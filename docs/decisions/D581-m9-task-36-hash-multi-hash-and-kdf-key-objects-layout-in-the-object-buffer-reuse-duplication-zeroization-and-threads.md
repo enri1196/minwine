@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** D584, D585, D586, D591
+- **Amended by:** D584, D585, D586, D591, D593
 - **Superseded by:** —
 
 **Decision.** A hash object is a minwine header followed by the RustCrypto

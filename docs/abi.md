@@ -1683,16 +1683,20 @@ guests.
   `docs/m9-cng-matrix.tsv` (`docs/m9-cng-matrix.awk`, D574; build 26100's
   since D589).
 
-## M9 bcrypt.dll (D568 to D576, D588, D589; hashes D579 to D592)
+## M9 bcrypt.dll (D568 to D576, D588, D589; hashes and key derivation D579 to D593)
 
 - **Exports** exactly `BCryptOpenAlgorithmProvider`,
   `BCryptCloseAlgorithmProvider`, `BCryptGetProperty`, `BCryptSetProperty`,
   `BCryptEnumAlgorithms`, `BCryptEnumProviders`, `BCryptFreeBuffer`,
   `BCryptGenRandom` and `BCryptGetFipsAlgorithmMode` (D568 item 3), and
-  Task 36's `BCryptCreateHash`, `BCryptHashData`, `BCryptFinishHash`,
-  `BCryptDuplicateHash`, `BCryptDestroyHash` and `BCryptHash` (slice 2b,
-  D592); the other 49 bcrypt.dll names stay absent until their slice or
-  task (36 to 39). It imports only ntdll (`NtYieldExecution` for the hash
+  Task 36's eleven: `BCryptCreateHash`, `BCryptHashData`,
+  `BCryptFinishHash`, `BCryptDuplicateHash`, `BCryptDestroyHash`,
+  `BCryptHash`, `BCryptCreateMultiHash`, `BCryptProcessMultiOperations`,
+  `BCryptDeriveKeyPBKDF2`, `BCryptDeriveKeyCapi` and `BCryptKeyDerivation`
+  (D592, D593), and Task 37's `BCryptGenerateSymmetricKey` and
+  `BCryptDestroyKey` for the seven key derivation algorithms only (D579
+  item 2: any other algorithm `STATUS_NOT_IMPLEMENTED` until Task 37); the
+  other 42 bcrypt.dll names stay absent until their task (37 to 39). It imports only ntdll (`NtYieldExecution` for the hash
   objects' busy word, D581 item 8). Its tables are `crates/cng`'s, built at compile time from
   `docs/m9-cng-matrix.tsv` (D576 item 1, D589 item 1): the 53 algorithms
   of Windows 11 24H2's (build 26100) primitive provider, the
@@ -1748,6 +1752,23 @@ guests.
   then the bytes). The tag is written last at creation and cleared first at
   destroy, which then wipes the bytes the object used and its block.
   `BCRYPT_HASH_DONT_RESET_FLAG` is 0x1 (XOFs only).
+- **Multi-hash objects** (D586 item 5, D593 item 1) are the same 48-byte
+  header alone in the buffer (kind 2, the element count in the first
+  reserved `u32`), with the `n` element states in one process-heap block
+  (`u64` heap block field), always reusable. `BCRYPT_MULTI_HASH_OPERATION`
+  is 24 bytes (`iHash`, `hashOperation`, `pbBuffer`, `cbBuffer`).
+- **KDF keys** (D581 item 7, D593 item 2) live like hash objects in the
+  caller's buffer or a process-heap block of `ObjectLength` (702) bytes,
+  the shortest buffer the padding plus 672: the same header with tag
+  `cKEY` and kind 3 (flags: provider-allocated 0x4, HKDF finalized 0x10,
+  PRK is the secret 0x20; the secret's process-heap block and length; the
+  HKDF hash in the last `u32`), then the PRK's length at offset 48 and the
+  PRK at 64. The key's first three words are the key contract Task 37
+  extends to ciphers (D579 item 2).
+- **Caller memory** that a call reads or writes after allocating is
+  touched (one byte per page) before it allocates, so an access violation
+  there leaks nothing (D593 item 5); derivations copy their inputs into one
+  wiped process-heap block.
 - **`BCryptGenRandom`** opens `\Device\CNG` at its first call (`SYNCHRONIZE |
   FILE_READ_DATA`, read and write sharing, `FILE_SYNCHRONOUS_IO_NONALERT`),
   keeps the one handle for the process (a racing thread closes its own), and

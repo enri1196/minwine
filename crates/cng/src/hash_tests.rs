@@ -27,17 +27,17 @@ const R4: &str = include_str!(
     "../../../docs/m9-evidence/task36-bcrypt-hash-r4-windows/m9_bcrypt_hash_probe/m9_bcrypt_hash_probe-stdout.txt"
 );
 
-fn hex(s: &str) -> Vec<u8> {
+pub(crate) fn hex(s: &str) -> Vec<u8> {
     assert!(s.len().is_multiple_of(2), "odd hex {s}");
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
 }
 
-fn tohex(b: &[u8]) -> String {
+pub(crate) fn tohex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// The probe's FNV-1a (`regprobe.h`).
-fn fnv(b: &[u8]) -> u64 {
+pub(crate) fn fnv(b: &[u8]) -> u64 {
     b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| (h ^ u64::from(x)).wrapping_mul(0x100_0000_01b3))
 }
 
@@ -862,19 +862,14 @@ fn place_rules() {
 // ------------------------------------------------------------ the guest fixture
 
 /// `tests/guest-progs/m9_bcrypt_hash.c` embeds r4's lines of the families
-/// it replays, as the awk line above them selects (D592): the copy is the
-/// evidence's, verbatim and complete.
+/// it replays (all of them since slice 2c), as the awk line above them
+/// selects (D592): the copy is the evidence's, verbatim and complete.
 #[test]
 fn the_hash_fixture_embeds_r4() {
     let c = include_str!("../../../tests/guest-progs/m9_bcrypt_hash.c");
-    let excluded = r"$2 !~ /^(prec-(pbkdf2|kdf|multi)|create-handle-kdf-key|x3props-multi-)/";
-    assert!(c.contains(excluded), "the awk line's exclusions changed: update this test");
+    assert!(!c.contains("$2 !~"), "the awk line excludes lines again: update this test");
     let f = c.split("-v F='").nth(1).expect("awk line").split('\'').next().unwrap();
     let families: Vec<&str> = f.split_whitespace().collect();
-    let is_excluded = |key: &str| {
-        ["prec-pbkdf2", "prec-kdf", "prec-multi", "create-handle-kdf-key"].contains(&key)
-            || key.starts_with("x3props-multi-")
-    };
     let mut family = "load";
     let mut want = Vec::new();
     for line in R4.lines() {
@@ -884,7 +879,7 @@ fn the_hash_fixture_embeds_r4() {
         if let Some(fam) = key.strip_prefix("begin-") {
             family = fam;
         }
-        if families.contains(&family) && !is_excluded(key) {
+        if families.contains(&family) {
             want.push(rest);
         }
     }

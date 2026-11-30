@@ -1,22 +1,32 @@
 ; Exports of our bcrypt.dll: the nine functions Task 35 implements (M9 Task
-; 35, D568 item 3), and the six hash functions of Task 36's slice 2b (D579
-; item 1, D592). The other bcrypt.dll exports stay absent until their owning
-; slice or task (36 to 39, plan Appendix B) adds them: a static import gets
-; the loader's fail-closed thunk and GetProcAddress returns NULL.
+; 35, D568 item 3); Task 36's eleven hash, multi-hash and key derivation
+; functions (D579 item 1, D592, D593); and BCryptGenerateSymmetricKey and
+; BCryptDestroyKey for the seven key derivation algorithms only (D579 item
+; 2's named extension; Task 37 owns them and adds the ciphers). The other
+; bcrypt.dll exports stay absent until their task (37 to 39, plan Appendix
+; B) adds them: a static import gets the loader's fail-closed thunk and
+; GetProcAddress returns NULL.
 LIBRARY bcrypt.dll
 EXPORTS
 BCryptCloseAlgorithmProvider
 BCryptCreateHash
+BCryptCreateMultiHash
+BCryptDeriveKeyCapi
+BCryptDeriveKeyPBKDF2
 BCryptDestroyHash
+BCryptDestroyKey
 BCryptDuplicateHash
 BCryptEnumAlgorithms
 BCryptEnumProviders
 BCryptFinishHash
 BCryptFreeBuffer
 BCryptGenRandom
+BCryptGenerateSymmetricKey
 BCryptGetFipsAlgorithmMode
 BCryptGetProperty
 BCryptHash
 BCryptHashData
+BCryptKeyDerivation
 BCryptOpenAlgorithmProvider
+BCryptProcessMultiOperations
 BCryptSetProperty

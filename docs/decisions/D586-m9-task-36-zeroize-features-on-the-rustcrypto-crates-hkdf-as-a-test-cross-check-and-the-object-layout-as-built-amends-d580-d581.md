@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** D590, D591
+- **Amended by:** D590, D591, D593
 - **Superseded by:** —
 
 **Decision.** Every RustCrypto crate of D580 that has a `zeroize` feature

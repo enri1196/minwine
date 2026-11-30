@@ -37,3 +37,44 @@ pub fn state<'a, T>(addr: u64, end: u64) -> &'a mut T {
     // were checked by the caller); the busy word makes this view exclusive.
     unsafe { &mut *(addr as *mut T) }
 }
+
+/// The page size the probes step by.
+const PAGE: u64 = 0x1000;
+
+/// Touch one byte of every page of `len` bytes at `addr` (`f` reads or
+/// rewrites it), the last byte included, so a range that faults does so
+/// before bcrypt.dll allocates anything (D593: a fault then unwinds past
+/// nothing to free). A NULL range with a length raises the access
+/// violation without dereferencing NULL.
+fn probe(addr: u64, len: u64, f: impl Fn(u64)) {
+    if len == 0 {
+        return;
+    }
+    if addr == 0 {
+        crate::imports::RtlRaiseStatus(cng::status::ACCESS_VIOLATION);
+        return;
+    }
+    let last = addr.saturating_add(len - 1);
+    let mut a = addr;
+    loop {
+        f(a);
+        let next = (a | (PAGE - 1)).wrapping_add(1);
+        if next == 0 || next > last {
+            break;
+        }
+        a = next;
+    }
+    f(last);
+}
+
+/// [`probe`] for reading.
+pub fn probe_read(addr: u64, len: u64) {
+    probe(addr, len, |a| {
+        read_u8(a);
+    });
+}
+
+/// [`probe`] for writing: each touched byte is read and written back.
+pub fn probe_write(addr: u64, len: u64) {
+    probe(addr, len, |a| write_u8(a, read_u8(a)));
+}

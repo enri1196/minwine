@@ -1,8 +1,9 @@
-//! Hash objects (M9 Task 36, D579 to D592): `BCryptCreateHash`,
+//! Hash objects (M9 Task 36, D579 to D593): `BCryptCreateHash`,
 //! `BCryptHashData`, `BCryptFinishHash`, `BCryptDuplicateHash`,
-//! `BCryptDestroyHash`, `BCryptHash`, and the hash-handle answers of
-//! `BCryptGetProperty` and `BCryptSetProperty`, for the eighteen
-//! hash-interface algorithms of build 26100 (D590).
+//! `BCryptDestroyHash`, `BCryptHash`, `BCryptCreateMultiHash`,
+//! `BCryptProcessMultiOperations`, `BCryptDeriveKeyCapi`, and the
+//! hash-handle answers of `BCryptGetProperty` and `BCryptSetProperty`,
+//! for the eighteen hash-interface algorithms of build 26100 (D590).
 //!
 //! - An object is `crates/cng`'s 48-byte header followed by its state, in
 //!   the caller's buffer or a process-heap block of `ObjectLength` bytes;
@@ -13,8 +14,15 @@
 //!   object itself, never across caller memory (D586 item 6): input is
 //!   copied to the stack in chunks, an output is computed from a clone and
 //!   committed after the caller's buffer was written.
+//! - A multi-hash object (slice 2c, `BCryptCreateMultiHash` and
+//!   `BCryptProcessMultiOperations`) is the header alone in its buffer; its
+//!   element states live in one process-heap block it owns (D586 item 5).
+//! - `BCryptDeriveKeyCapi` takes an object's value as a finish does
+//!   (D585 items 1 and 3, D592 item 8, D593).
+//! - The caller's memory an object or a block is built from is touched
+//!   before anything is allocated, so a fault leaks nothing (D593).
 //! - Every status is Windows' as native runs r2 and r4 show it (D584,
-//!   D592); the rules are `cng::hash`'s.
+//!   D592); the rules are `cng::hash`'s and `cng::kdf`'s.
 
 use crate::imports as im;
 use crate::ptr;
@@ -177,6 +185,12 @@ pub extern "system" fn BCryptCreateHash(
     if secret == 0 && cb_secret != 0 {
         fault();
         return ACCESS_VIOLATION;
+    }
+    // The caller's secret and buffer are touched before anything is
+    // allocated, so a fault there leaks no key block (D593).
+    ptr::probe_read(secret, u64::from(cb_secret));
+    if let Place::Caller(h) = place {
+        ptr::probe_write(h, kind.footprint() as u64);
     }
     let block = if kind.custom_block() {
         let b = new_block([(secret, cb_secret), (0, 0), (0, 0)]);
@@ -356,6 +370,9 @@ pub extern "system" fn BCryptDuplicateHash(h: u64, out: u64, buffer: u64, cb_buf
     if flags != 0 {
         return INVALID_PARAMETER;
     }
+    if let Place::Caller(d) = place {
+        ptr::probe_write(d, u64::from(ptr::load_u32(h + field::USED)));
+    }
     let old_block = ptr::load_u64(h + field::BLOCK);
     let block = if old_block != 0 {
         let size = block_size(old_block);
@@ -403,7 +420,9 @@ pub extern "system" fn BCryptDuplicateHash(h: u64, out: u64, buffer: u64, cb_buf
 /// `NTSTATUS BCryptDestroyHash(BCRYPT_HASH_HANDLE hHash)` (D581 item 5,
 /// D584 item 4): NULL, another object or a destroyed one is
 /// `STATUS_INVALID_PARAMETER`; the tag is cleared first, then the bytes
-/// the object used and its block are wiped, and a provider object freed.
+/// the object used and its block (a CSHAKE or KMAC object's key, N and S,
+/// or a multi-hash object's element states, D586 item 5) are wiped, and a
+/// provider object freed.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDestroyHash(h: u64) -> u32 {
     if h == 0 || tag_at(h) != tag::HASH || !h.is_multiple_of(16) {
@@ -416,7 +435,13 @@ pub extern "system" fn BCryptDestroyHash(h: u64) -> u32 {
     let flags = ptr::load_u32(h + field::FLAGS);
     let block = ptr::load_u64(h + field::BLOCK);
     if block != 0 {
-        wipe_free(block, block_size(block));
+        let multi = ptr::load_u32(h + field::KIND) == object_kind::MULTI;
+        let kind = Kind::of(ptr::load_u32(h + field::ALG) as usize, flags & object_flag::HMAC != 0);
+        let size = match kind {
+            Some(k) if multi => cng::kdf::multi_block(k, ptr::load_u32(h + field::COUNT)).1,
+            _ => block_size(block),
+        };
+        wipe_free(block, size);
     }
     ch::wipe(ptr::bytes_mut(h, used as usize));
     if flags & object_flag::PROVIDER_ALLOCATED != 0 {
@@ -547,6 +572,8 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
             let (kl, nl, sl) = (len(custom::KEY_LEN), len(custom::N_LEN), len(custom::S_LEN));
             let at = old + custom::HEADER;
             let given = (if cb_input == 0 { 0 } else { input }, cb_input);
+            // Touched before the new block is allocated (D593).
+            ptr::probe_read(given.0, u64::from(cb_input));
             let parts = match which {
                 SetHash::FunctionName => [(at, kl), given, (at + u64::from(kl + nl), sl)],
                 _ => [(at, kl), (at + u64::from(kl), nl), given],
@@ -562,4 +589,276 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
             SUCCESS
         }
     }
+}
+
+// ------------------------------------------------------------ multi-hash
+
+/// Build element `i` of a multi-hash block in place.
+fn init_element<E: Engine>(at: u64, end: u64, secret: &[u8]) {
+    ptr::init::<E>(at, end, E::new(secret));
+}
+
+/// `NTSTATUS BCryptCreateMultiHash(BCRYPT_ALG_HANDLE hAlgorithm,
+/// BCRYPT_HASH_HANDLE *phHash, ULONG nHashes, PUCHAR pbHashObject, ULONG
+/// cbHashObject, PUCHAR pbSecret, ULONG cbSecret, ULONG dwFlags)` (D584
+/// item 9, D586 item 5, D592 item 7): the handle; `nHashes` and the total
+/// size, the flags, `phHash` and the buffer; then the algorithm (opened
+/// with `BCRYPT_MULTI_FLAG`, or a plain hash's pseudo-handle) and the
+/// secret. The `n` element states live in one process-heap block; the
+/// object is always reusable.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn BCryptCreateMultiHash(
+    alg: u64,
+    out: u64,
+    n: u32,
+    buffer: u64,
+    cb_buffer: u32,
+    secret: u64,
+    cb_secret: u32,
+    flags: u32,
+) -> u32 {
+    let (s, provider, pseudo) = match pseudo::classify(alg) {
+        Handle::Null | Handle::Unknown => return INVALID_HANDLE,
+        Handle::Pseudo(s) => (s, provider_object(), true),
+        Handle::Pointer => match crate::object(alg) {
+            Ok(s) => (s, alg, false),
+            Err(e) => return e,
+        },
+    };
+    let (per_object, per_element) = ch::multi_lengths(&s);
+    let total = match ch::multi_size(per_object, per_element, n) {
+        Ok(t) => t,
+        Err(e) => return e,
+    };
+    if ch::create_flags(flags).is_err() || out == 0 {
+        return INVALID_PARAMETER;
+    }
+    let place = match ch::place(buffer, cb_buffer, total, ch::HASH_SLACK) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    let kind = match ch::multi_kind(&s, pseudo) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
+    if let Err(e) = ch::check_secret(kind, secret == 0, cb_secret) {
+        return e;
+    }
+    if secret == 0 && cb_secret != 0 {
+        fault();
+        return ACCESS_VIOLATION;
+    }
+    ptr::probe_read(secret, u64::from(cb_secret));
+    if let Place::Caller(h) = place {
+        ptr::probe_write(h, ch::HEADER);
+    }
+    let (stride, size) = cng::kdf::multi_block(kind, n);
+    let block = im::RtlAllocateHeap(process_heap(), 0, size);
+    if block == 0 {
+        return NO_MEMORY;
+    }
+    let (h, mut oflags) = match place {
+        Place::Caller(h) => (h, object_flag::REUSABLE),
+        Place::Heap => {
+            let p = im::RtlAllocateHeap(process_heap(), 0, u64::from(total));
+            if p == 0 {
+                im::RtlFreeHeap(process_heap(), 0, block);
+                return NO_MEMORY;
+            }
+            (p, object_flag::REUSABLE | object_flag::PROVIDER_ALLOCATED)
+        }
+    };
+    if s.hmac() {
+        oflags |= object_flag::HMAC;
+    }
+    let key = ptr::bytes(secret, cb_secret as usize);
+    for i in 0..u64::from(n) {
+        cng::with_engine!(kind, E => init_element::<E>(block + i * stride, block + size, key));
+    }
+    ptr::store_u32(h + field::TAG, 0);
+    ptr::store_u32(h + field::KIND, object_kind::MULTI);
+    ptr::store_u32(h + field::ALG, s.alg as u32);
+    ptr::store_u32(h + field::FLAGS, oflags);
+    ptr::store_u32(h + field::BUSY, 0);
+    ptr::store_u32(h + field::USED, ch::HEADER as u32);
+    ptr::store_u64(h + field::PROVIDER, provider);
+    ptr::store_u64(h + field::BLOCK, block);
+    ptr::store_u32(h + field::COUNT, n);
+    ptr::store_u32(h + field::EXTRA, 0);
+    ptr::store_u32(h + field::TAG, tag::HASH);
+    ptr::write_u64(out, h);
+    SUCCESS
+}
+
+/// Element `i`'s state (the object's busy word held).
+fn element<'a, E: Engine>(h: u64, i: u32) -> &'a mut E {
+    let block = ptr::load_u64(h + field::BLOCK);
+    let n = ptr::load_u32(h + field::COUNT);
+    let stride = core::mem::size_of::<E>() as u64;
+    ptr::state::<E>(block + u64::from(i) * stride, block + u64::from(n) * stride)
+}
+
+fn element_update<E: Engine>(h: u64, i: u32, data: &[u8]) {
+    lock(h);
+    element::<E>(h, i).update(data);
+    unlock(h);
+}
+
+/// Finish element `i` into `out` (its digest length): the value of a clone,
+/// written outside the busy word; then the element restarts (D586 item 6).
+fn element_finish<E: Engine>(h: u64, kind: Kind, i: u32, out: u64) {
+    lock(h);
+    let mut c = element::<E>(h, i).clone();
+    unlock(h);
+    let mut at = out;
+    ch::output(kind, &mut c, false, kind.digest_len() as u64, |b| {
+        ptr::copy(at, b.as_ptr() as u64, b.len() as u64);
+        at += b.len() as u64;
+    });
+    lock(h);
+    element::<E>(h, i).reset();
+    unlock(h);
+}
+
+/// Operation `i` of the array at `ops`: (`iHash`, `hashOperation`,
+/// `pbBuffer`, `cbBuffer`), `BCRYPT_MULTI_HASH_OPERATION`'s 24-byte layout.
+fn operation(ops: u64, i: usize) -> (u32, u32, u64, u32) {
+    let a = ops + (i as u64) * u64::from(ch::OPERATION_SIZE);
+    (ptr::read_u32(a), ptr::read_u32(a + 4), ptr::read_u64(a + 8), ptr::read_u32(a + 16))
+}
+
+/// `NTSTATUS BCryptProcessMultiOperations(BCRYPT_HASH_HANDLE hHash,
+/// BCRYPT_MULTI_OPERATION_TYPE operationType, PVOID pOperations, ULONG
+/// cbOperations, ULONG dwFlags)` (D584 item 9, D592 item 4, D593): the
+/// handle (a multi-hash), the arguments, then the whole array is checked
+/// before any operation runs (the first refused operation in array order
+/// decides; an index past the elements is a success with nothing applied);
+/// then the operations run in order, a fault stopping the call there.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptProcessMultiOperations(h: u64, op_type: u32, ops: u64, cb: u32, flags: u32) -> u32 {
+    if h == 0 {
+        return INVALID_HANDLE;
+    }
+    let Some(o) = object(h) else { return INVALID_HANDLE };
+    if o.okind != object_kind::MULTI {
+        return INVALID_HANDLE;
+    }
+    let count = match ch::operations(op_type, ops == 0, cb, flags) {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
+    let n = ptr::load_u32(h + field::COUNT);
+    let digest = o.kind.digest_len();
+    for i in 0..count {
+        let (ih, op, _, cbb) = operation(ops, i);
+        match ch::check_operation(ih, op, cbb, n, digest) {
+            ch::OpCheck::Ok => {}
+            ch::OpCheck::OutOfRange => return SUCCESS,
+            ch::OpCheck::Refused(e) => return e,
+        }
+    }
+    let mut buf = [0u8; ch::CHUNK];
+    for i in 0..count {
+        // Read again: the array is the program's, so each operation is
+        // checked again before it touches an element.
+        let (ih, op, b, cbb) = operation(ops, i);
+        if ch::check_operation(ih, op, cbb, n, digest) != ch::OpCheck::Ok {
+            return INVALID_PARAMETER;
+        }
+        if op == ch::FINISH_HASH {
+            if b == 0 {
+                fault();
+                return ACCESS_VIOLATION;
+            }
+            cng::with_engine!(o.kind, E => element_finish::<E>(h, o.kind, ih, b));
+            continue;
+        }
+        if cbb != 0 && b == 0 {
+            fault();
+            return ACCESS_VIOLATION;
+        }
+        let mut done = 0u64;
+        while done < u64::from(cbb) {
+            let k = (u64::from(cbb) - done).min(ch::CHUNK as u64) as usize;
+            ptr::copy(buf.as_mut_ptr() as u64, b + done, k as u64);
+            cng::with_engine!(o.kind, E => element_update::<E>(h, ih, &buf[..k]));
+            done += k as u64;
+        }
+    }
+    ch::wipe(&mut buf);
+    SUCCESS
+}
+
+// ------------------------------------------------------------ BCryptDeriveKeyCapi
+
+/// Is `target` an AES algorithm handle or pseudo-handle (D585 item 1)?
+/// Any other value, NULL included, is not.
+fn target_is_aes(target: u64) -> bool {
+    match pseudo::classify(target) {
+        Handle::Pseudo(s) => ch::is_aes(s.alg),
+        Handle::Pointer => crate::object(target).is_ok_and(|s| ch::is_aes(s.alg)),
+        _ => false,
+    }
+}
+
+/// The key from the object at `h`: its value as a finish takes it, then
+/// CryptDeriveKey's construction; written, then the object is finished or
+/// (reusable) restarts (D585 item 3, D586 item 6).
+fn capi<E: Engine>(o: Obj, aes: bool, out: u64, cb: u32) -> u32 {
+    let h = o.h;
+    lock(h);
+    if !st::<E>(h).ready() {
+        unlock(h);
+        return REQUEST_OUT_OF_SEQUENCE;
+    }
+    let mut c = st::<E>(h).clone();
+    unlock(h);
+    let dl = o.kind.digest_len();
+    let mut value = [0u8; 64];
+    let mut at = 0;
+    ch::output(o.kind, &mut c, false, dl as u64, |b| {
+        value[at..at + b.len()].copy_from_slice(b);
+        at += b.len();
+    });
+    let mut key = [0u8; 128];
+    let n = cb as usize;
+    let expand = cng::kdf::capi_object_expands(o.kind, n, aes);
+    cng::kdf::capi_object(o.kind, &value[..dl], expand, &mut key[..n]);
+    ch::wipe(&mut value);
+    ptr::copy(out, key.as_ptr() as u64, u64::from(cb));
+    ch::wipe(&mut key);
+    lock(h);
+    if o.reusable() {
+        st::<E>(h).reset();
+    } else {
+        let f = ptr::load_u32(h + field::FLAGS);
+        ptr::store_u32(h + field::FLAGS, f | object_flag::FINISHED);
+    }
+    unlock(h);
+    SUCCESS
+}
+
+/// `NTSTATUS BCryptDeriveKeyCapi(BCRYPT_HASH_HANDLE hHash,
+/// BCRYPT_ALG_HANDLE hTargetAlg, PUCHAR pbDerivedKey, ULONG cbDerivedKey,
+/// ULONG dwFlags)` (D585 items 1 and 3, D592 item 8, D593): the hash
+/// handle; the flags and output (at most twice the digest length, 16 bytes
+/// on AES-CMAC); then a multi-hash or finished object
+/// `STATUS_INVALID_HANDLE`, AES-GMAC without its nonce
+/// `STATUS_REQUEST_OUT_OF_SEQUENCE`. The value is taken as a finish takes
+/// it; an AES target decides the expansion with the output length.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptDeriveKeyCapi(h: u64, target: u64, out: u64, cb: u32, flags: u32) -> u32 {
+    if h == 0 {
+        return INVALID_HANDLE;
+    }
+    let Some(o) = object(h) else { return INVALID_HANDLE };
+    if let Err(e) = cng::kdf::capi_args(o.kind, flags, out == 0, cb) {
+        return e;
+    }
+    if let Err(e) = ch::check_live(o.okind, o.flags) {
+        return e;
+    }
+    let aes = target_is_aes(target);
+    cng::with_engine!(o.kind, E => capi::<E>(o, aes, out, cb))
 }

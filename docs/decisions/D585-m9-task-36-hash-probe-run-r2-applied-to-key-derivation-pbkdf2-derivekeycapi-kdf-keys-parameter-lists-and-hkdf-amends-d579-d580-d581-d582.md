@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** D591, D592
+- **Amended by:** D591, D592, D593
 - **Superseded by:** —
 
 **Decision.** Task 36 freezes the key derivation answers from native run

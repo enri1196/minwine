@@ -57,7 +57,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-service-* | 45 | 0 | 0 | 0 | 0 | 45 | 0 | 0.0% |
 | api-ms-win-shcore-* | 71 | 1 | 0 | 5 | 0 | 65 | 0 | 1.4% |
 | api-ms-win-shell-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
-| bcrypt.dll | 64 | 13 | 0 | 2 | 0 | 49 | 0 | 20.3% |
+| bcrypt.dll | 64 | 18 | 0 | 4 | 0 | 42 | 0 | 28.1% |
 | comctl32.dll | 148 | 6 | 16 | 8 | 0 | 118 | 0 | 4.1% |
 | dbghelp.dll | 231 | 3 | 0 | 0 | 0 | 228 | 0 | 1.3% |
 | dinput.dll | 7 | 5 | 0 | 0 | 0 | 2 | 0 | 71.4% |
@@ -79,14 +79,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | ws2_32.dll | 197 | 0 | 0 | 0 | 0 | 197 | 0 | 0.0% |
 | xaudio2_9.dll | 10 | 0 | 0 | 8 | 0 | 2 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
-| **total** | 8401 | 391 | 125 | 746 | 0 | 7139 | 0 | 4.7% |
+| **total** | 8401 | 396 | 125 | 748 | 0 | 7132 | 0 | 4.7% |
 
 ### Later tier by target milestone
 
 | target | planned | tested | implemented | partial | stub | missing |
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
-| M9 | 314 | 45 | 1 | 219 | 0 | 49 |
+| M9 | 314 | 50 | 1 | 221 | 0 | 42 |
 | later | 7922 | 232 | 117 | 483 | 0 | 7090 |
 
 ## Out of scope

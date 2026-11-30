@@ -1,0 +1,419 @@
+//! Key derivation (M9 Task 36, D579, D581, D582, D585, D586, D592, D593):
+//! `BCryptDeriveKeyPBKDF2`, `BCryptKeyDerivation`, and the KDF keys of the
+//! D579 extension of Task 37's `BCryptGenerateSymmetricKey` and
+//! `BCryptDestroyKey` (the seven key derivation algorithms only; any other
+//! algorithm `STATUS_NOT_IMPLEMENTED` until Task 37), with their answers to
+//! `BCryptGetProperty` and `BCryptSetProperty`.
+//!
+//! - A KDF key is `cng::kdf::key`'s object in the caller's buffer or a
+//!   process-heap block of `ObjectLength` (702) bytes, the handle 16-aligned;
+//!   its secret is copied into a process-heap block of its exact length,
+//!   wiped and freed at destroy (D581 item 7).
+//! - A derivation copies the key's secret (or HKDF's PRK) and the list's
+//!   buffers it reads into one process-heap block, after touching every
+//!   range of the caller's it reads or writes, and derives into the
+//!   caller's output (D586 item 6, D593); the block is wiped and freed.
+//! - The rules are `cng::kdf`'s, Windows' as native runs r2 and r4 show
+//!   them (D585, D592).
+
+use crate::imports as im;
+use crate::ptr;
+use crate::{process_heap, tag_at, units};
+use cng::hash::{self as ch, Place, field, object_flag, object_kind};
+use cng::kdf::{self as ck, Hkdf, Kdf, List, Param, Prf, SetKey, key};
+use cng::pseudo::{self, Kind as Handle};
+use cng::state;
+use cng::status::*;
+use cng::tag;
+
+fn fault() {
+    im::RtlRaiseStatus(ACCESS_VIOLATION);
+}
+
+fn lock(h: u64) {
+    while !ptr::cas_u32(h + field::BUSY, 0, 1) {
+        im::NtYieldExecution();
+    }
+}
+
+fn unlock(h: u64) {
+    ptr::store_u32(h + field::BUSY, 0);
+}
+
+fn wipe_free(block: u64, size: u64) {
+    ch::wipe(ptr::bytes_mut(block, size as usize));
+    im::RtlFreeHeap(process_heap(), 0, block);
+}
+
+/// The KDF key at `h` (not NULL): its tag is read first, so an unmapped
+/// value faults (a pseudo-handle value too, as on Windows, D585 item 5);
+/// another object, a misaligned value or a destroyed key is `None`.
+fn key_object(h: u64) -> Option<Kdf> {
+    if tag_at(h) != tag::KEY || !h.is_multiple_of(16) || ptr::load_u32(h + field::KIND) != object_kind::KDF_KEY {
+        return None;
+    }
+    Kdf::of_alg(ptr::load_u32(h + field::ALG) as usize)
+}
+
+/// Is the value at `h` (a pointer, not a pseudo-handle) a key object? For
+/// the property functions, which take every kind of handle.
+pub fn is_key(h: u64) -> bool {
+    pseudo::classify(h) == Handle::Pointer && tag_at(h) == tag::KEY
+}
+
+/// The key's HKDF state (its busy word held).
+fn hkdf_state(h: u64) -> Hkdf {
+    let f = ptr::load_u32(h + field::FLAGS);
+    Hkdf {
+        prf: Prf::from_code(ptr::load_u32(h + field::EXTRA)),
+        finalized: f & object_flag::HKDF_FINAL != 0,
+        prk_is_secret: f & object_flag::HKDF_PRK_IS_SECRET != 0,
+    }
+}
+
+/// `NTSTATUS BCryptGenerateSymmetricKey(BCRYPT_ALG_HANDLE hAlgorithm,
+/// BCRYPT_KEY_HANDLE *phKey, PUCHAR pbKeyObject, ULONG cbKeyObject, PUCHAR
+/// pbSecret, ULONG cbSecret, ULONG dwFlags)`, for the seven key derivation
+/// algorithms (D579 item 2, D585 item 4): the handle (a hash algorithm
+/// `STATUS_NOT_SUPPORTED`, any other non-KDF algorithm
+/// `STATUS_NOT_IMPLEMENTED` until Task 37), `phKey`, the buffer (the
+/// padding plus `ObjectLength - 30` bytes), the flags, then a non-NULL
+/// secret of at most 2048 bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptGenerateSymmetricKey(
+    alg: u64,
+    out: u64,
+    buffer: u64,
+    cb_buffer: u32,
+    secret: u64,
+    cb_secret: u32,
+    flags: u32,
+) -> u32 {
+    let (s, provider) = match crate::handle(alg) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    if let Err(e) = ck::key_kdf(&s) {
+        return e;
+    }
+    if out == 0 {
+        return INVALID_PARAMETER;
+    }
+    let object_length = ch::object_length(&s);
+    let place = match ch::place(buffer, cb_buffer, object_length, ch::KEY_SLACK) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    if let Err(e) = ck::key_args(flags, secret == 0, cb_secret) {
+        return e;
+    }
+    // Touched before anything is allocated (D593).
+    ptr::probe_read(secret, u64::from(cb_secret));
+    if let Place::Caller(h) = place {
+        ptr::probe_write(h, u64::from(key::USED));
+    }
+    let block = if cb_secret != 0 {
+        let b = im::RtlAllocateHeap(process_heap(), 0, u64::from(cb_secret));
+        if b == 0 {
+            return NO_MEMORY;
+        }
+        ptr::copy(b, secret, u64::from(cb_secret));
+        b
+    } else {
+        0
+    };
+    let (h, oflags) = match place {
+        Place::Caller(h) => (h, 0),
+        Place::Heap => {
+            let p = im::RtlAllocateHeap(process_heap(), 0, u64::from(object_length));
+            if p == 0 {
+                if block != 0 {
+                    wipe_free(block, u64::from(cb_secret));
+                }
+                return NO_MEMORY;
+            }
+            (p, object_flag::PROVIDER_ALLOCATED)
+        }
+    };
+    ptr::store_u32(h + field::TAG, 0);
+    ptr::store_u32(h + field::KIND, object_kind::KDF_KEY);
+    ptr::store_u32(h + field::ALG, s.alg as u32);
+    ptr::store_u32(h + field::FLAGS, oflags);
+    ptr::store_u32(h + field::BUSY, 0);
+    ptr::store_u32(h + field::USED, key::USED);
+    ptr::store_u64(h + field::PROVIDER, provider);
+    ptr::store_u64(h + field::BLOCK, block);
+    ptr::store_u32(h + field::COUNT, cb_secret);
+    ptr::store_u32(h + field::EXTRA, 0);
+    ptr::fill(h + key::PRK_LEN, u64::from(key::USED) - key::PRK_LEN, 0);
+    // The tag last: the key is a handle only once it is whole.
+    ptr::store_u32(h + field::TAG, tag::KEY);
+    ptr::write_u64(out, h);
+    SUCCESS
+}
+
+/// `NTSTATUS BCryptDestroyKey(BCRYPT_KEY_HANDLE hKey)` (D581 items 5 and 7,
+/// D585 item 4): NULL, another object or a destroyed key is
+/// `STATUS_INVALID_HANDLE`; the tag is cleared first, then the secret's
+/// block and the bytes the key used are wiped, and a provider object freed.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptDestroyKey(h: u64) -> u32 {
+    if h == 0 || tag_at(h) != tag::KEY || !h.is_multiple_of(16) {
+        return INVALID_HANDLE;
+    }
+    if !ptr::cas_u32(h + field::TAG, tag::KEY, 0) {
+        return INVALID_HANDLE;
+    }
+    let used = ptr::load_u32(h + field::USED);
+    let flags = ptr::load_u32(h + field::FLAGS);
+    let block = ptr::load_u64(h + field::BLOCK);
+    if block != 0 {
+        wipe_free(block, u64::from(ptr::load_u32(h + field::COUNT)));
+    }
+    ch::wipe(ptr::bytes_mut(h, used as usize));
+    if flags & object_flag::PROVIDER_ALLOCATED != 0 {
+        im::RtlFreeHeap(process_heap(), 0, h);
+    }
+    SUCCESS
+}
+
+/// The first buffer of each type of the `BCryptBufferDesc` at `list`
+/// (D582 item 1, D585 item 5): `ulVersion` is not read; a NULL list is
+/// empty; a NULL `pBuffers` with buffers faults.
+fn read_list(list: u64) -> List {
+    let mut l = List::default();
+    if list == 0 {
+        return l;
+    }
+    let n = ptr::read_u32(list + 4);
+    let array = ptr::read_u64(list + 8);
+    if n != 0 && array == 0 {
+        fault();
+        return l;
+    }
+    for i in 0..u64::from(n) {
+        let e = array + i * ck::BUFFER_SIZE;
+        let p = Param { cb: ptr::read_u32(e), addr: ptr::read_u64(e + 8) };
+        l.add(ptr::read_u32(e + 4), p);
+    }
+    l
+}
+
+/// An integer parameter of `p.cb` (4 or 8) bytes.
+fn read_int(p: Param) -> u64 {
+    if p.cb == 8 { ptr::read_u64(p.addr) } else { u64::from(ptr::read_u32(p.addr)) }
+}
+
+/// `NTSTATUS BCryptKeyDerivation(BCRYPT_KEY_HANDLE hKey, BCryptBufferDesc
+/// *pParameterList, PUCHAR pbDerivedKey, ULONG cbDerivedKey, ULONG
+/// *pcbResult, ULONG dwFlags)` (D582, D585 item 5, D592 item 8, D593): the
+/// key handle; the flags, `pcbResult` and the output (SP800_108_CTR_HMAC,
+/// PBKDF2 and CAPI_KDF then store 0 in `*pcbResult`); the list; the KDF's
+/// own rules; the derivation; `*pcbResult` the bytes written.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32, result: u64, flags: u32) -> u32 {
+    if h == 0 {
+        return INVALID_HANDLE;
+    }
+    let Some(kdf) = key_object(h) else { return INVALID_HANDLE };
+    match ck::derive_args(kdf, flags, result == 0, out == 0, cb, list == 0) {
+        Ok(true) => ptr::write_u32(result, 0),
+        Ok(false) => {}
+        Err(e) => return e,
+    }
+    let l = read_list(list);
+    lock(h);
+    let hkdf = hkdf_state(h);
+    let secret_len = ptr::load_u32(h + field::COUNT);
+    unlock(h);
+    let read = &mut |p: Param, i: usize| ptr::read_u16(p.addr + 2 * i as u64);
+    let plan = match ck::plan(kdf, &l, cb, flags, secret_len, hkdf, read, &mut read_int) {
+        Ok(p) => p,
+        Err(ACCESS_VIOLATION) => {
+            fault();
+            return ACCESS_VIOLATION;
+        }
+        Err(e) => return e,
+    };
+    // Touch what the derivation reads and writes before copying (D593).
+    let mut params_len = 0u64;
+    for p in plan.reads.iter().flatten() {
+        if p.faults() {
+            fault();
+            return ACCESS_VIOLATION;
+        }
+        ptr::probe_read(p.addr, u64::from(p.cb));
+        params_len += u64::from(p.cb);
+    }
+    ptr::probe_write(out, u64::from(plan.out_len));
+    // The key: HKDF's PRK (in the object) unless the secret is the PRK.
+    let from_object = kdf == Kdf::Hkdf && !hkdf.prk_is_secret;
+    lock(h);
+    let key_len = if from_object { u64::from(ptr::load_u32(h + key::PRK_LEN)) } else { u64::from(secret_len) };
+    unlock(h);
+    let total = key_len + params_len;
+    let block = if total == 0 { 0 } else { im::RtlAllocateHeap(process_heap(), 0, total) };
+    if total != 0 && block == 0 {
+        return NO_MEMORY;
+    }
+    lock(h);
+    if from_object {
+        ptr::copy(block, h + key::PRK, key_len);
+    } else if key_len != 0 {
+        ptr::copy(block, ptr::load_u64(h + field::BLOCK), key_len);
+    }
+    unlock(h);
+    let mut params: [&[u8]; 5] = [&[]; 5];
+    let mut at = block + key_len;
+    for (slot, p) in params.iter_mut().zip(plan.reads.iter()) {
+        if let Some(p) = p
+            && p.cb != 0
+        {
+            ptr::copy(at, p.addr, u64::from(p.cb));
+            *slot = ptr::bytes(at, p.cb as usize);
+            at += u64::from(p.cb);
+        }
+    }
+    let key_bytes = ptr::bytes(block, key_len as usize);
+    ck::run(&plan, key_bytes, params, ptr::bytes_mut(out, plan.out_len as usize));
+    if block != 0 {
+        wipe_free(block, total);
+    }
+    ptr::write_u32(result, plan.out_len);
+    SUCCESS
+}
+
+/// `NTSTATUS BCryptDeriveKeyPBKDF2(BCRYPT_ALG_HANDLE hPrf, PUCHAR
+/// pbPassword, ULONG cbPassword, PUCHAR pbSalt, ULONG cbSalt, ULONGLONG
+/// cIterations, PUCHAR pbDerivedKey, ULONG cbDerivedKey, ULONG dwFlags)`
+/// (D585 item 2, D592 item 8): the arguments before the handle; then the
+/// PRF (HMAC, AES-CMAC, KMAC); the password and salt are copied into one
+/// process-heap block, wiped and freed after.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn BCryptDeriveKeyPBKDF2(
+    prf: u64,
+    password: u64,
+    cb_password: u32,
+    salt: u64,
+    cb_salt: u32,
+    rounds: u64,
+    out: u64,
+    cb_out: u32,
+    flags: u32,
+) -> u32 {
+    let args = ck::pbkdf2_args(flags, rounds, out == 0, cb_out, salt == 0, cb_salt, password == 0, cb_password);
+    if let Err(e) = args {
+        return e;
+    }
+    let (s, _) = match crate::handle(prf) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let (prf, rounds) = match ck::pbkdf2_prf(&s, cb_password, rounds) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    ptr::probe_read(password, u64::from(cb_password));
+    ptr::probe_read(salt, u64::from(cb_salt));
+    ptr::probe_write(out, u64::from(cb_out));
+    let total = u64::from(cb_password) + u64::from(cb_salt);
+    let block = if total == 0 { 0 } else { im::RtlAllocateHeap(process_heap(), 0, total) };
+    if total != 0 && block == 0 {
+        return NO_MEMORY;
+    }
+    ptr::copy(block, password, u64::from(cb_password));
+    ptr::copy(block + u64::from(cb_password), salt, u64::from(cb_salt));
+    let pw = ptr::bytes(block, cb_password as usize);
+    let sl = ptr::bytes(block + u64::from(cb_password), cb_salt as usize);
+    ck::pbkdf2(prf, pw, sl, rounds, ptr::bytes_mut(out, cb_out as usize));
+    if block != 0 {
+        wipe_free(block, total);
+    }
+    SUCCESS
+}
+
+/// `BCryptGetProperty` on a KDF key (D585 item 4).
+pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64, flags: u32) -> u32 {
+    if key_object(h).is_none() {
+        return INVALID_HANDLE;
+    }
+    let alg = ptr::load_u32(h + field::ALG) as usize;
+    let g = ck::key_get(
+        alg,
+        ptr::load_u32(h + field::COUNT),
+        ptr::load_u64(h + field::PROVIDER),
+        units(name),
+        name == 0,
+        result == 0,
+        output == 0,
+        cb_output,
+        flags,
+    );
+    if let Some(n) = g.size {
+        ptr::write_u32(result, n);
+    }
+    if let Some(answer) = g.answer {
+        answer.write(output, ptr::bytes_mut(output, answer.size() as usize));
+    }
+    g.status
+}
+
+/// `BCryptSetProperty` on a KDF key (D585 item 6, D592 item 9, D593): the
+/// HKDF hash, then a salt (PRK = PRF(salt, secret), computed outside the
+/// busy word) or the secret as the PRK; a salt before any hash raises
+/// `STATUS_ACCESS_VIOLATION` as Windows does.
+pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) -> u32 {
+    if key_object(h).is_none() {
+        return INVALID_HANDLE;
+    }
+    if name == 0 {
+        return INVALID_PARAMETER;
+    }
+    let prop = match state::find_property(units(name)) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    lock(h);
+    let hk = hkdf_state(h);
+    unlock(h);
+    let set = ck::key_set(prop, flags, input == 0, cb_input, hk, |i| ptr::read_u16(input + 2 * i as u64));
+    match set {
+        Err(ACCESS_VIOLATION) => {
+            fault();
+            ACCESS_VIOLATION
+        }
+        Err(e) => e,
+        Ok(SetKey::Hash(prf)) => {
+            lock(h);
+            ptr::store_u32(h + field::EXTRA, prf.code());
+            unlock(h);
+            SUCCESS
+        }
+        Ok(SetKey::Prk) => {
+            lock(h);
+            let f = ptr::load_u32(h + field::FLAGS);
+            ptr::store_u32(h + field::FLAGS, f | object_flag::HKDF_FINAL | object_flag::HKDF_PRK_IS_SECRET);
+            unlock(h);
+            SUCCESS
+        }
+        Ok(SetKey::Salt) => {
+            let Some(prf) = hk.prf else { return INVALID_PARAMETER };
+            lock(h);
+            let (block, len) = (ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT));
+            unlock(h);
+            let ikm = ptr::bytes(block, len as usize);
+            let salt = ptr::bytes(input, cb_input as usize);
+            let mut prk = [0u8; 64];
+            let n = ck::hkdf_extract(prf, salt, ikm, &mut prk);
+            lock(h);
+            ptr::copy(h + key::PRK, prk.as_ptr() as u64, n as u64);
+            ptr::store_u32(h + key::PRK_LEN, n as u32);
+            let f = ptr::load_u32(h + field::FLAGS);
+            ptr::store_u32(h + field::FLAGS, f | object_flag::HKDF_FINAL);
+            unlock(h);
+            ch::wipe(&mut prk);
+            SUCCESS
+        }
+    }
+}

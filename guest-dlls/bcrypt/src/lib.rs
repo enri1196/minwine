@@ -1,10 +1,13 @@
 //! Our bcrypt.dll (M9 Task 35, D568 to D576, re-based on build 26100 by D588
 //! and D589): the provider and object model and real random generation;
-//! and Task 36's hash objects (D579 to D592, [`hash`]).
+//! and Task 36's hash, multi-hash and key derivation objects (D579 to D593,
+//! [`hash`], [`kdf`]).
 //!
-//! - Exports the nine Task 35 functions (D568 item 3) and the six hash
-//!   functions of Task 36's slice 2b (`exports.def`); the others stay absent
-//!   until their slice or task adds them.
+//! - Exports the nine Task 35 functions (D568 item 3), Task 36's eleven,
+//!   and `BCryptGenerateSymmetricKey` and `BCryptDestroyKey` for the seven
+//!   key derivation algorithms only (D579 item 2's extension; Task 37 owns
+//!   them) (`exports.def`); the others stay absent until their task adds
+//!   them.
 //! - An algorithm handle is a 32-byte process-heap object whose first word
 //!   is minwine's algorithm tag ([`cng::object`], D569, D576 item 4), or one
 //!   of Windows' pseudo-handles. A handle is read through guest memory, so
@@ -24,6 +27,7 @@
 
 mod hash;
 mod imports;
+mod kdf;
 mod ptr;
 
 use cng::open::{self as cngopen};
@@ -211,7 +215,8 @@ pub extern "system" fn BCryptCloseAlgorithmProvider(h: u64, _flags: u32) -> u32 
 
 /// `NTSTATUS BCryptGetProperty(BCRYPT_HANDLE hObject, LPCWSTR pszProperty,
 /// PUCHAR pbOutput, ULONG cbOutput, ULONG *pcbResult, ULONG dwFlags)` (D574
-/// item 3; hash objects: [`hash::get_property`], Task 36): a NULL output is a size query; a short buffer is
+/// item 3; hash objects: [`hash::get_property`], KDF keys:
+/// [`kdf::get_property`], Task 36): a NULL output is a size query; a short buffer is
 /// `STATUS_BUFFER_TOO_SMALL` with the size and nothing written. The
 /// post-quantum algorithms write 0 to `*pcbResult` once the name is known
 /// not to be empty, then check the flags and the output (D589 item 4).
@@ -226,6 +231,9 @@ pub extern "system" fn BCryptGetProperty(
 ) -> u32 {
     if hash::is_hash(h) {
         return hash::get_property(h, name, output, cb_output, result, flags);
+    }
+    if kdf::is_key(h) {
+        return kdf::get_property(h, name, output, cb_output, result, flags);
     }
     let (s, provider) = match handle(h) {
         Ok(v) => v,
@@ -248,8 +256,8 @@ pub extern "system" fn BCryptGetProperty(
 /// `MessageBlockLength`, `EffectiveKeyLength` on RC2 and `ECCCurveName` on
 /// the generic ECDH and ECDSA; a pseudo-handle is `STATUS_ACCESS_DENIED`;
 /// what cannot be set is `STATUS_INVALID_HANDLE` or `STATUS_NOT_SUPPORTED`
-/// by algorithm. Hash objects answer [`hash::set_property`]'s rules (Task
-/// 36).
+/// by algorithm. Hash objects answer [`hash::set_property`]'s rules and KDF
+/// keys [`kdf::set_property`]'s (Task 36).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) -> u32 {
     if let Some(e) = pseudo::set_status(pseudo::classify(h)) {
@@ -257,6 +265,9 @@ pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input
     }
     if hash::is_hash(h) {
         return hash::set_property(h, name, input, cb_input, flags);
+    }
+    if kdf::is_key(h) {
+        return kdf::set_property(h, name, input, cb_input, flags);
     }
     let s = match object(h) {
         Ok(s) => s,

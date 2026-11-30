@@ -387,8 +387,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - Hashes, keys, ciphers, signatures and provider configuration are Tasks
     36 to 39's; the six curves minwine models and the recorded differences
     are in D576 and `api/status.txt`.
-- bcrypt's hash objects (M9 Task 36 slice 2b, D579 to D592; the task is in
-  progress):
+- bcrypt's hash objects and key derivation (M9 Task 36 slices 2b and 2c,
+  D579 to D593; the task is in progress until its native run):
   - `BCryptCreateHash`, `BCryptHashData`, `BCryptFinishHash`,
     `BCryptDuplicateHash`, `BCryptDestroyHash` and `BCryptHash`, and the
     hash handles' `BCryptGetProperty`/`BCryptSetProperty`, for the eighteen
@@ -396,10 +396,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     `crates/cng` (KMAC and AES-GMAC composed), with XOF output sizes,
     `BCRYPT_HASH_DONT_RESET_FLAG`, cSHAKE's and KMAC's N and S, and
     Windows' buffer, reuse and duplicate rules.
-  - m9_bcrypt_hash replays the hash probe's families against native run
-    r4; `crates/cng`'s host tests check published vectors and r4's values.
-  - Multi-hash objects, PBKDF2, DeriveKeyCapi and KeyDerivation are slice
-    2c's.
+  - `BCryptCreateMultiHash` and `BCryptProcessMultiOperations` (element
+    states in one heap block, the operation array checked whole first),
+    `BCryptDeriveKeyPBKDF2` (HMAC, AES-CMAC and KMAC PRFs),
+    `BCryptDeriveKeyCapi`, `BCryptKeyDerivation` over SP800_108_CTR_HMAC,
+    SP800_56A_CONCAT, PBKDF2, CAPI_KDF, TLS1_1_KDF, TLS1_2_KDF and HKDF
+    with Windows' `BCryptBufferDesc` rules, and KDF keys through
+    `BCryptGenerateSymmetricKey`/`BCryptDestroyKey` (the seven KDFs only;
+    ciphers are Task 37's) with their properties and HKDF's settings.
+  - m9_bcrypt_hash replays every family of the hash probe against native
+    run r4; `crates/cng`'s host tests check published vectors (RFC 6070,
+    7914, 5869, NIST CAVP KBKDF and TLS, ACVP one-step KDA among them) and
+    r4's values.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and
