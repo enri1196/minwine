@@ -113,7 +113,7 @@ runner's security settings is changed; the runner user's microphone
 consent for desktop programs is set to Allow, a per-user privacy setting
 on an ephemeral runner (D511).
 
-## 2. Cryptography for Tasks 36–38 (selected; Task 36's set fixed by D580)
+## 2. Cryptography for Tasks 36–38 (selected; Task 36's set fixed by D580, D586 and D590)
 
 The plan requires mature, permissively licensed primitives and no hand-written
 cryptography. The selection is the RustCrypto family (D238). It is pure Rust,
@@ -124,9 +124,10 @@ candidates included even where a stable version exists (the user's rule of
 first set was resolved and type-checked with Rust 1.97.0 in a scratch crate
 (102 packages, `cargo check` clean); Task 36's crates were built `no_std`
 without an allocator for `x86_64-pc-windows-gnu` with `panic = "abort"` in a
-scratch crate on 2026-11-30 (D580 item 5, logs in `target/m9/task-36/s1/`).
-crates.io was read again that day: every Task 36 crate below is its newest
-release.
+scratch crate on 2026-11-30 (D580 item 5, logs in `target/m9/task-36/s1/`),
+and the SHA-3 family's crates the same way after the move to build 26100
+(D590 item 3, logs in `target/m9/task-36/s2a/`). crates.io was read again
+that day: every Task 36 crate below is its newest release.
 
 | Crate | Version | Licence | Use | Task |
 |---|---|---|---|---|
@@ -134,14 +135,18 @@ release.
 | `sha1` | 0.11.0 | MIT OR Apache-2.0 | SHA1 | 36 |
 | `sha2` | 0.11.2 | MIT OR Apache-2.0 | SHA256, SHA384, SHA512 | 36 |
 | `md-5` | 0.11.0 | MIT OR Apache-2.0 | MD5 | 36 |
-| `md2` | 0.11.0 | MIT OR Apache-2.0 | MD2 (legacy, in the 19045 matrix) | 36 |
-| `md4` | 0.11.0 | MIT OR Apache-2.0 | MD4 (legacy, in the 19045 matrix) | 36 |
-| `hmac` | 0.13.0 | MIT OR Apache-2.0 | HMAC (`Hmac`, `HmacReset`) | 36 |
+| `md2` | 0.11.0 | MIT OR Apache-2.0 | MD2 (legacy, in the 26100 matrix) | 36 |
+| `md4` | 0.11.0 | MIT OR Apache-2.0 | MD4 (legacy, in the 26100 matrix) | 36 |
+| `sha3` | 0.12.0 | MIT OR Apache-2.0 | SHA3-256, SHA3-384, SHA3-512 (D590) | 36 |
+| `shake` | 0.1.0 | MIT OR Apache-2.0 | SHAKE128, SHAKE256 (D590) | 36 |
+| `cshake` | 0.2.1 | MIT OR Apache-2.0 | CSHAKE128, CSHAKE256, and KMAC128/256 composed over it (D590 item 2) | 36 |
+| `hmac` | 0.13.0 | MIT OR Apache-2.0 | HMAC (`HmacReset`; `SimpleHmacReset` for HMAC-SHA3, D590) | 36 |
 | `cmac` | 0.8.0 | MIT OR Apache-2.0 | AES-CMAC | 36 |
 | `ghash` | 0.6.0 | Apache-2.0 OR MIT | AES-GMAC's GHASH | 36 |
 | `aes` | 0.9.4 | MIT OR Apache-2.0 | AES block cipher (AES-CMAC and AES-GMAC; Task 37's ciphers) | 36, 37 |
 | `pbkdf2` | 0.13.0 | MIT OR Apache-2.0 | PBKDF2 (feature `hmac`) | 36 |
-| `hkdf` | 0.13.0 | MIT OR Apache-2.0 | HKDF | 36 |
+| `hkdf` | 0.13.0 | MIT OR Apache-2.0 | dev-dependency only: cross-checks the HKDF composition, since Windows takes PRKs and PRFs `hkdf` cannot (D586 item 2) | 36 (tests) |
+| `zeroize` | 1.9.2 | Apache-2.0 OR MIT | wiping states and temporaries; every crate above with a `zeroize` feature takes it (D586) | 36 |
 | `kbkdf` | 0.1.0-rc.1 | MIT OR Apache-2.0 | dev-dependency only: cross-checks the SP 800-108 composition, whose run-time output length `kbkdf` cannot take (D580 item 2) | 36 (tests) |
 | `cipher` | 0.5.2 | MIT OR Apache-2.0 | cipher traits | 37 |
 | `cbc` | 0.2.1 | MIT OR Apache-2.0 | CBC mode | 37 |
@@ -155,11 +160,13 @@ release.
 | `x25519-dalek` | 3.0.0 | BSD-3-Clause | X25519 agreement | 38 |
 
 Task 36's crates are taken with `default-features = false` (the hash crates'
-defaults enable `alloc`), as dependencies of `crates/cng`, which the guest
-`bcrypt.dll` links; their transitive crates (`block-buffer`, `cfg-if`,
-`cmov`, `cpubits`, `cpufeatures`, `crypto-common`, `ctutils`, `dbl`,
-`hybrid-array`, `inout`, `polyval`, `typenum`, `universal-hash`) are all MIT
-OR Apache-2.0. `concat-kdf` 0.1.0 needs `digest` 0.10 and is not used; SP
+defaults enable `alloc`) and their `zeroize` features, as dependencies of
+`crates/cng`, which the guest `bcrypt.dll` links; their transitive crates
+(`block-buffer`, `cfg-if`, `cmov`, `cpubits`, `cpufeatures`,
+`crypto-common`, `ctutils`, `dbl`, `hybrid-array`, `inout`, `keccak`,
+`polyval`, `sponge-cursor`, `typenum`, `universal-hash`) are all MIT OR
+Apache-2.0. No RustCrypto crate offers KMAC; it is composed over `cshake`
+(D590 item 2). `concat-kdf` 0.1.0 needs `digest` 0.10 and is not used; SP
 800-56A concatenation, SP 800-108 counter mode, the TLS PRFs, CAPI_KDF and
 AES-GMAC are compositions over these crates (D580 item 3). Tasks 37 and 38
 re-check their rows for newer releases (release candidates included) when

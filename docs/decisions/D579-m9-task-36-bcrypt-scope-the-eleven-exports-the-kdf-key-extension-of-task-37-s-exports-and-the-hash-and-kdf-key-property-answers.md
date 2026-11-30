@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D584, D585, D590, D591
 - **Superseded by:** —
 
 **Decision.** Task 36 implements, in the guest `bcrypt.dll`, its eleven

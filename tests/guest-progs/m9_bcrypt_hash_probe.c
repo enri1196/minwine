@@ -1,7 +1,7 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 36 (D583 item 1; not run yet): an observation-only probe of
+// M9 Task 36 (D583 item 1; runs r1 to r3, D584): an observation-only probe of
 // bcrypt.dll's hashes, HMAC, AES-CMAC and AES-GMAC, multi-hash objects,
 // PBKDF2, DeriveKeyCapi and the seven key derivation algorithms on native
 // Windows, for the points D579 to D582 mark "to check (probe, <family>)":
@@ -37,6 +37,19 @@
 //
 // Runs (D583 item 1): m9-iocp-windows with programs=m9_bcrypt_hash_probe and
 // runner=windows-2022 (build 20348, the nearer build to 19045).
+//
+// Slice 2a (D587, target build 26100; D591 item 7): run on
+// runner=windows-2025. The families x3kat, x3create, x3xof, x3custom,
+// x3reuse, x3oneshot, x3props, x3multi and x3kdf observe the SHA-3 family
+// 26100 adds (SHA3-256/384/512, SHAKE128/256, CSHAKE128/256, KMAC128/256):
+// object buffers, secrets, XOF
+// output sizes and BCRYPT_HASH_DONT_RESET_FLAG, FunctionNameString and
+// CustomizationString on hash handles, reuse and duplication, BCryptHash,
+// properties, multi-hash objects and pseudo-handles, and SHA-3 names in
+// PBKDF2, the KDF lists, HKDF and DeriveKeyCapi. Family gaps asks what D584
+// and D585 left "not observed". They run before hazard; multi-late (now
+// opening SHA256 with BCRYPT_MULTI_FLAG, as hazard's multi-ops case does)
+// stays last. Every line of runs r1 to r3 keeps its key and meaning.
 
 #include "m9probe.h"
 
@@ -1544,12 +1557,14 @@ static void prop_line(const char *fam, const char *tag, unsigned pi, BH h, BH al
     nl();
 }
 
-static void props_all(const char *tag, BH h, BH alg) {
+/// Every property of `h` under family `fam` (hprops, or x3props for the
+/// SHA-3 family's handles).
+static void props_all_f(const char *fam, const char *tag, BH h, BH alg) {
     for (unsigned p = 0; p < N(props); p++)
-        prop_line("hprops", tag, p, h, alg);
+        prop_line(fam, tag, p, h, alg);
     // Negative cases.
     ULONG cb = PAT_U32;
-    line("hprops", tag, 0, "neg");
+    line(fam, tag, 0, "neg");
     G(pGet(h, L"HashDigestLength", pbuf, 4, &cb, 1));
     kst("flags1");
     G(pGet(h, L"HashDigestLength", pbuf, 4, 0, 0));
@@ -1564,7 +1579,7 @@ static void props_all(const char *tag, BH h, BH alg) {
     static unsigned char v16[16] = {16, 0, 0, 0};
     static const WCHAR *sets[] = {L"ChainingMode", L"ObjectLength", L"HashDigestLength", L"AlgorithmName",
                                   L"IsReusableHash", L"NoSuchProperty", L"MessageBlockLength"};
-    line("hprops", tag, 0, "set");
+    line(fam, tag, 0, "set");
     for (unsigned i = 0; i < N(sets); i++) {
         G(pSet(h, sets[i], v16, 4, 0));
         out(" ");
@@ -1579,6 +1594,10 @@ static void props_all(const char *tag, BH h, BH alg) {
     G(pSet(h, L"ChainingMode", (UCHAR *)L"ChainingModeECB", wbytes(L"ChainingModeECB"), 0));
     kst("ChainingModeECB");
     nl();
+}
+
+static void props_all(const char *tag, BH h, BH alg) {
+    props_all_f("hprops", tag, h, alg);
 }
 
 static void fam_hprops(void) {
@@ -3302,6 +3321,1600 @@ static void fam_prec(void) {
     close_alg(multi);
 }
 
+// ------------------------------------------------------------ SHA-3 family (slice 2a, D587)
+
+// Build 26100 advertises nine more hash-interface algorithms (D588 item 1):
+// SHA3-256/384/512 (FIPS 202), the XOFs SHAKE128/256 (FIPS 202) and
+// CSHAKE128/256, and KMAC128/256 (NIST SP 800-185). Families x3kat to x3kdf
+// observe what Task 36 needs of them. Inputs are the published examples
+// (NIST CSRC "Examples with Intermediate Values": SHA3-*_Msg0 and _Msg1600,
+// SHAKE*_Msg0 and _Msg1600 with 4096-bit outputs, HMAC_SHA3-*,
+// cSHAKE_samples, KMAC_samples), the FIPS 180-4 / RFC 1321 inputs above, or
+// fixed patterns; their values print in full ("v=", or length and FNV-1a
+// past 512 bytes).
+
+static const WCHAR *x3[] = {L"SHA3-256",  L"SHA3-384",  L"SHA3-512", L"SHAKE128", L"SHAKE256",
+                            L"CSHAKE128", L"CSHAKE256", L"KMAC128",  L"KMAC256"};
+// Build 26100's pseudo-handles for them (D588 item 3), and HMAC-SHA3-*'s.
+static const ULONG x3_pseudo[] = {0x3B1, 0x3C1, 0x3D1, 0x451, 0x461, 0x411, 0x421, 0x431, 0x441};
+static const ULONG x3_hmac_pseudo[] = {0x3E1, 0x3F1, 0x401};
+
+static int x3_sha3(unsigned a) {
+    return a < 3;
+}
+static int x3_cshake(unsigned a) {
+    return a == 5 || a == 6;
+}
+static int x3_kmac(unsigned a) {
+    return a >= 7;
+}
+// The algorithms SP 800-185 customizes (S and N).
+static int x3_custom(unsigned a) {
+    return a >= 5;
+}
+
+static unsigned char kmac_key[32];  // KMAC_samples' key, 0x40 to 0x5F
+static unsigned char a3[200];       // FIPS 202's 1600-bit message, 200 bytes of 0xA3
+static const char *s_email = "Email Signature";         // cSHAKE_samples' S
+static const char *s_tagged = "My Tagged Application";  // KMAC_samples' S
+static unsigned char *xbig;                              // (1 << 20) + 64 bytes, for long outputs
+static __attribute__((aligned(16))) unsigned char xout[8192 + 64];
+static unsigned char xref[8192];
+static WCHAR xw[64];
+
+static void x3_init(void) {
+    for (unsigned i = 0; i < 32; i++)
+        kmac_key[i] = (unsigned char)(0x40 + i);
+    fill(a3, sizeof a3, 0xA3);
+    if (!xbig)
+        xbig = VirtualAlloc(0, (1 << 20) + 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+}
+
+/// `s` as UTF-16 in `xw`; its size in bytes without a NUL.
+static ULONG x3_wide(const char *s) {
+    unsigned n = 0;
+    while (s[n] && n < 63) {
+        xw[n] = (WCHAR)(unsigned char)s[n];
+        n++;
+    }
+    xw[n] = 0;
+    return 2 * n;
+}
+
+/// `w` narrowed into a static buffer, for a line key.
+static const char *narrow(const WCHAR *w) {
+    static char b[4][48];
+    static unsigned next;
+    char *t = b[next++ & 3];
+    unsigned i = 0;
+    while (w[i] && i < 47) {
+        t[i] = (char)w[i];
+        i++;
+    }
+    t[i] = 0;
+    return t;
+}
+
+/// " <k>-<sub>=": a field that belongs to field k.
+static void ksub(const char *k, const char *sub) {
+    out(" ");
+    out(k);
+    out("-");
+    out(sub);
+    out("=");
+}
+
+/// A value: in full up to 512 bytes, else its length and FNV-1a.
+static void kval(const char *k, const unsigned char *p, ULONG n) {
+    if (n <= 512) {
+        kv(k, p, n);
+        return;
+    }
+    sp(k);
+    out("len=");
+    dec(n);
+    kx("fnv", fnv(p, n));
+}
+
+/// The secret an object of `x3[a]` gets: KMAC's sample key, `key16` for an
+/// HMAC open, none otherwise.
+static ULONG x3_secret(unsigned a, ULONG oflags, const unsigned char **s) {
+    if (x3_kmac(a)) {
+        *s = kmac_key;
+        return 32;
+    }
+    if (oflags & F_HMAC) {
+        *s = key16;
+        return 16;
+    }
+    *s = 0;
+    return 0;
+}
+
+/// A string property value (bytes), or NULL in x3_run for "not set".
+typedef struct {
+    const void *p;
+    ULONG cb;
+} XS_;
+
+static const char *x3_step;
+
+/// Create a provider-allocated object on `alg` (create flags `cf`), set
+/// FunctionNameString `n` and CustomizationString `s` when given, hash `in`,
+/// finish `cb` bytes into `o` with flags 0. On failure gs/ge hold the
+/// failing step's status and x3_step names it.
+static int x3_run(BH alg, const unsigned char *sec, ULONG sl, const XS_ *n, const XS_ *s, const void *in, ULONG len,
+                  ULONG cb, unsigned char *o, ULONG cf) {
+    BH h = 0;
+    x3_step = "create";
+    G(pCreateHash(alg, &h, 0, 0, (UCHAR *)sec, sl, cf));
+    if (!ok())
+        return 0;
+    int r = 1;
+    if (n) {
+        x3_step = "fn";
+        G(pSet(h, L"FunctionNameString", (UCHAR *)n->p, n->cb, 0));
+        r = ok();
+    }
+    if (r && s) {
+        x3_step = "cs";
+        G(pSet(h, L"CustomizationString", (UCHAR *)s->p, s->cb, 0));
+        r = ok();
+    }
+    if (r) {
+        x3_step = "data";
+        G(pHashData(h, (UCHAR *)in, len, 0));
+        r = ok();
+    }
+    if (r) {
+        x3_step = "finish";
+        G(pFinish(h, o, cb, 0));
+        r = ok();
+    }
+    NTSTATUS st = gs;
+    DWORD e = ge;
+    pDestroyHash(h);
+    gs = st;
+    ge = e;
+    return r;
+}
+
+/// " st=... [step=...] [v=...]" for x3_run into `xout` (`cb` at most 8192).
+static int kx3(BH alg, const unsigned char *sec, ULONG sl, const XS_ *n, const XS_ *s, const void *in, ULONG len,
+               ULONG cb) {
+    fill(xout, sizeof xout, 0xCC);
+    int r = x3_run(alg, sec, sl, n, s, in, len, cb, xout, 0);
+    kst("st");
+    if (!r)
+        ks("step", x3_step);
+    else
+        kval("v", xout, cb);
+    return r;
+}
+
+/// A property of `h` as bytes: "k=<status>:<size>" and, when read,
+/// "k-v=<hex>".
+static void x3_get(const char *k, BH h, const WCHAR *prop) {
+    ULONG cb = PAT_U32;
+    G(pGet(h, prop, 0, 0, &cb, 0));
+    kst(k);
+    out(":");
+    if (cb == PAT_U32)
+        out("untouched");
+    else
+        dec(cb);
+    if (ok() && cb != PAT_U32 && cb <= 4096) {
+        fill(pbuf, sizeof pbuf, 0xCC);
+        ULONG cb2 = PAT_U32;
+        G(pGet(h, prop, pbuf, cb, &cb2, 0));
+        if (ok() && cb2 <= cb) {
+            ksub(k, "v");
+            put_bytes(pbuf, cb2);
+        }
+    }
+}
+
+static ULONG x3_dl(BH alg) {
+    ULONG dl = get_u32(alg, L"HashDigestLength");
+    return dl == PAT_U32 || dl > 512 ? 32 : dl;
+}
+
+// ------------------------------------------------------------ x3kat
+
+static void fam_x3kat(void) {
+    if (!need("x3kat", 1))
+        return;
+    x3_init();
+    for (unsigned a = 0; a < N(x3); a++) {
+        BH alg = open_alg(x3[a], 0);
+        line("x3kat", "open", x3[a], 0);
+        kst("st");
+        if (alg) {
+            kd("hashlen", get_u32(alg, L"HashDigestLength"));
+            kd("block", get_u32(alg, L"HashBlockLength"));
+        }
+        nl();
+        if (!alg)
+            continue;
+        ULONG dl = x3_dl(alg);
+        const unsigned char *sec;
+        ULONG sl = x3_secret(a, 0, &sec);
+        // FIPS 180-4 / RFC 1321 inputs at the default length (KMAC keyed
+        // with the KMAC samples' key).
+        for (unsigned i = 0; i < N(kat_in); i++) {
+            line("x3kat", "default", x3[a], num(i));
+            kd("len", slen(kat_in[i]));
+            kd("cb", dl);
+            kx3(alg, sec, sl, 0, 0, kat_in[i], slen(kat_in[i]), dl);
+            nl();
+        }
+        // FIPS 202's byte-oriented examples; the XOFs at NIST's 4096 bits.
+        ULONG xl = x3_sha3(a) ? dl : 512;
+        line("x3kat", "fips202", x3[a], "msg0");
+        kd("cb", xl);
+        kx3(alg, sec, sl, 0, 0, "", 0, xl);
+        nl();
+        line("x3kat", "fips202", x3[a], "msg1600");
+        kd("cb", xl);
+        kx3(alg, sec, sl, 0, 0, a3, 200, xl);
+        nl();
+        // One million 'a' in 1000 calls of 1000 bytes.
+        BH hh = 0;
+        G(pCreateHash(alg, &hh, 0, 0, (UCHAR *)sec, sl, 0));
+        line("x3kat", "default", x3[a], "million");
+        if (ok() && million) {
+            for (unsigned k = 0; k < 1000 && ok(); k++)
+                G(pHashData(hh, million + 1000 * k, 1000, 0));
+            if (ok())
+                G(pFinish(hh, hbuf, dl, 0));
+            kst("st");
+            if (ok())
+                kv("v", hbuf, dl);
+            pDestroyHash(hh);
+        } else
+            kst("st");
+        nl();
+        // "abc" as "a" + "" + "bc" against one call.
+        x3_run(alg, sec, sl, 0, 0, "abc", 3, dl, ref, 0);
+        hh = 0;
+        G(pCreateHash(alg, &hh, 0, 0, (UCHAR *)sec, sl, 0));
+        if (ok()) {
+            pHashData(hh, (UCHAR *)"a", 1, 0);
+            pHashData(hh, (UCHAR *)"", 0, 0);
+            pHashData(hh, (UCHAR *)"bc", 2, 0);
+            G(pFinish(hh, hbuf, dl, 0));
+            line("x3kat", "split", x3[a], "abc");
+            kst("st");
+            kyn("same", ok() && bytes_eq(hbuf, ref, dl));
+            nl();
+            pDestroyHash(hh);
+        }
+        // SP 800-185's samples: data 00010203 and 00..C7, S none, as ASCII
+        // bytes and as UTF-16 (which one Windows takes is the point), at the
+        // default length; KMAC keyed with 0x40..0x5F, N not set.
+        if (x3_custom(a)) {
+            const char *sname = x3_cshake(a) ? s_email : s_tagged;
+            static const unsigned dlen[] = {4, 200};
+            static const char *dk[] = {"d4", "d200"};
+            static const char *sk[] = {"none", "ascii", "utf16"};
+            for (unsigned d = 0; d < 2; d++)
+                for (unsigned v = 0; v < 3; v++) {
+                    XS_ s;
+                    if (v == 1) {
+                        s.p = sname;
+                        s.cb = slen(sname);
+                    } else {
+                        s.cb = x3_wide(sname);
+                        s.p = xw;
+                    }
+                    line("x3kat", "sp800-185", x3[a], dk[d]);
+                    out("-");
+                    out(sk[v]);
+                    kd("cb", dl);
+                    kx3(alg, sec, sl, 0, v ? &s : 0, pattern, dlen[d], dl);
+                    nl();
+                }
+        }
+        close_alg(alg);
+        if (!x3_sha3(a))
+            continue;
+        // HMAC-SHA3: NIST's HMAC_SHA3-* samples (key 00 01 02 ... of the
+        // digest length, the block length, and both; sample 4's tag is the
+        // first half) and RFC 4231's inputs (no published HMAC-SHA3 value).
+        BH hm = open_alg(x3[a], F_HMAC);
+        line("x3kat", "hmac-open", x3[a], 0);
+        kst("st");
+        nl();
+        if (!hm)
+            continue;
+        ULONG blk = get_u32(hm, L"HashBlockLength");
+        if (blk == PAT_U32 || blk > 200)
+            blk = 136;
+        static const char *msgs[] = {"Sample message for keylen<blocklen", "Sample message for keylen=blocklen",
+                                     "Sample message for keylen>blocklen",
+                                     "Sample message for keylen<blocklen, with truncated tag"};
+        ULONG kls[] = {dl, blk, blk + dl, dl};
+        for (unsigned i = 0; i < 4; i++) {
+            line("x3kat", "hmac-nist", x3[a], num(i + 1));
+            kd("keylen", kls[i]);
+            kx3(hm, pattern, kls[i], 0, 0, msgs[i], slen(msgs[i]), dl);
+            nl();
+        }
+        for (int c = 1; c <= 7; c++) {
+            unsigned kl = hmac_case_key(2, c), dlen = 0;
+            const char *d = hmac_case_data(2, c, &dlen);
+            line("x3kat", "hmac-rfc4231", x3[a], num(c));
+            kx3(hm, hk, kl, 0, 0, d, dlen, dl);
+            nl();
+        }
+        close_alg(hm);
+    }
+}
+
+// ------------------------------------------------------------ x3create
+
+static void x3_buf(const char *var, const char *k, BH alg, unsigned a, ULONG of, ULONG off, ULONG size,
+                   int nullbuf) {
+    fill(obuf, sizeof obuf, 0xCC);
+    unsigned char *b = nullbuf ? 0 : obuf + off;
+    BH h = PAT_PTR;
+    const unsigned char *sec;
+    ULONG sl = x3_secret(a, of, &sec);
+    G(pCreateHash(alg, &h, b, size, (UCHAR *)sec, sl, 0));
+    line("x3create", var, x3[a], k);
+    kd("size", size);
+    kst("st");
+    if (nullbuf) {
+        kptr("out", h);
+        if (ok() && h && h != PAT_PTR)
+            pDestroyHash(h);
+        nl();
+        return;
+    }
+    kin("handle", h, b, size + 64);
+    if (ok() && h != PAT_PTR && h) {
+        kd("used", changed_count(b, size, 0xCC));
+        ULONG dl = x3_dl(alg);
+        G(pHashData(h, (UCHAR *)"abc", 3, 0));
+        if (ok())
+            G(pFinish(h, hbuf, dl, 0));
+        kst("use");
+        if (ok())
+            kv("v", hbuf, dl);
+        kd("used-after", changed_count(b, size, 0xCC));
+        G(pDestroyHash(h));
+        kst("destroy");
+        kd("zero-after", zero_count(b, size));
+        kd("cc-after", (long long)(size - changed_count(b, size, 0xCC)));
+        ks("beyond", written(b + size, 32, 0xCC));
+    }
+    nl();
+}
+
+/// The shortest caller buffer accepted at offset `off`, scanning down from
+/// `start`.
+static void x3_min(const char *var, BH alg, unsigned a, ULONG of, ULONG off, ULONG start) {
+    const unsigned char *sec;
+    ULONG sl = x3_secret(a, of, &sec);
+    ULONG min = PAT_U32, refused_st = 0, s;
+    for (s = start + 1; s-- > 0;) {
+        BH h = 0;
+        G(pCreateHash(alg, &h, obuf + off, s, (UCHAR *)sec, sl, 0));
+        if (!ok()) {
+            refused_st = ge ? ge : (ULONG)gs;
+            break;
+        }
+        min = s;
+        pDestroyHash(h);
+    }
+    line("x3create", var, x3[a], num(off));
+    kcb("min", min);
+    kx("refused-st", refused_st);
+    nl();
+}
+
+static void fam_x3create(void) {
+    if (!need("x3create", 1))
+        return;
+    x3_init();
+    static const ULONG oflags[] = {0, F_REUSABLE, F_MULTI, F_HMAC, F_HMAC | F_REUSABLE};
+    static const char *vn[] = {"plain", "reusable", "multi", "hmac", "hmac-reusable"};
+    static char vb[32], vm[32];
+    for (unsigned a = 0; a < N(x3); a++) {
+        for (unsigned v = 0; v < N(oflags); v++) {
+            if ((oflags[v] & F_HMAC) && !x3_sha3(a))
+                continue;
+            BH alg = open_alg(x3[a], oflags[v]);
+            line("x3create", "open", x3[a], vn[v]);
+            kst("st");
+            ULONG olen = alg ? get_u32(alg, L"ObjectLength") : PAT_U32;
+            kcb("objlen", olen);
+            if (alg)
+                kcb("reusable", get_u32(alg, L"IsReusableHash"));
+            nl();
+            if (!alg)
+                continue;
+            if (olen == PAT_U32 || olen > 4096) {
+                close_alg(alg);
+                continue;
+            }
+            unsigned i = 0;
+            for (const char *p = "buffer-"; *p; p++)
+                vb[i++] = *p;
+            for (const char *p = vn[v]; *p; p++)
+                vb[i++] = *p;
+            vb[i] = 0;
+            i = 0;
+            for (const char *p = "min-"; *p; p++)
+                vm[i++] = *p;
+            for (const char *p = vn[v]; *p; p++)
+                vm[i++] = *p;
+            vm[i] = 0;
+            // Provider-allocated.
+            const unsigned char *sec;
+            ULONG sl = x3_secret(a, oflags[v], &sec);
+            BH h = PAT_PTR;
+            G(pCreateHash(alg, &h, 0, 0, (UCHAR *)sec, sl, 0));
+            line("x3create", "provider", x3[a], vn[v]);
+            kst("st");
+            if (ok() && h && h != PAT_PTR) {
+                ks("align16", ((ULONG_PTR)h & 15) ? "no" : "yes");
+                kheap(h);
+                kcb("hash-reusable", get_u32(h, L"IsReusableHash"));
+                pDestroyHash(h);
+            } else
+                kptr("out", h);
+            nl();
+            x3_buf(vb, "exact", alg, a, oflags[v], 0, olen, 0);
+            x3_buf(vb, "short1", alg, a, oflags[v], 0, olen - 1, 0);
+            x3_buf(vb, "offset1", alg, a, oflags[v], 1, olen, 0);
+            x3_buf(vb, "len0", alg, a, oflags[v], 0, 0, 0);
+            x3_buf(vb, "null-with-len", alg, a, oflags[v], 0, olen, 1);
+            x3_min(vm, alg, a, oflags[v], 0, olen + 16);
+            x3_min(vm, alg, a, oflags[v], 1, olen + 16);
+            x3_min(vm, alg, a, oflags[v], 15, olen + 16);
+            close_alg(alg);
+        }
+        BH alg = open_alg(x3[a], 0);
+        if (!alg)
+            continue;
+        ULONG dl = x3_dl(alg);
+        // Create flags, each with the algorithm's usual secret.
+        const unsigned char *sec;
+        ULONG sl = x3_secret(a, 0, &sec);
+        static const ULONG cf[] = {0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x80, 0x100, 0x10000, 0x80000000u};
+        line("x3create", "flags", x3[a], 0);
+        for (unsigned f = 0; f < N(cf); f++) {
+            BH h = 0;
+            G(pCreateHash(alg, &h, 0, 0, (UCHAR *)sec, sl, cf[f]));
+            kst(numx(cf[f]));
+            if (ok() && h)
+                pDestroyHash(h);
+        }
+        nl();
+        // Secrets: none, NULL with a length, and lengths 0 to 4096 from the
+        // pattern; a refused secret prints its status, an accepted one the
+        // value of "abc" (KMAC's key matters).
+        static const ULONG lens[] = {0, 1, 4, 16, 32, 64, 136, 168, 200, 256, 1000, 4096};
+        line("x3create", "secret", x3[a], "none");
+        kx3(alg, 0, 0, 0, 0, "abc", 3, dl);
+        nl();
+        line("x3create", "secret", x3[a], "null16");
+        kx3(alg, 0, 16, 0, 0, "abc", 3, dl);
+        nl();
+        for (unsigned i = 0; i < N(lens); i++) {
+            line("x3create", "secret", x3[a], "len");
+            out(num(lens[i]));
+            kx3(alg, pattern, lens[i], 0, 0, "abc", 3, dl);
+            nl();
+        }
+        close_alg(alg);
+        // The pseudo-handle.
+        BH ph = (BH)(ULONG_PTR)x3_pseudo[a];
+        line("x3create", "pseudo", x3[a], numx(x3_pseudo[a]));
+        BH h = 0;
+        G(pCreateHash(ph, &h, 0, 0, (UCHAR *)sec, sl, 0));
+        kst("st");
+        if (ok() && h) {
+            ULONG cb = 0;
+            G(pGet(h, L"ProviderHandle", pbuf, 8, &cb, 0));
+            kst("prov-st");
+            if (ok())
+                ks("prov", ptrat(pbuf) == (ULONG_PTR)ph ? "same-as-pseudo" : "other");
+            kcb("reusable", get_u32(h, L"IsReusableHash"));
+            G(pHashData(h, (UCHAR *)"abc", 3, 0));
+            if (ok())
+                G(pFinish(h, hbuf, dl, 0));
+            kst("use");
+            if (ok())
+                kv("v", hbuf, dl);
+            pDestroyHash(h);
+        }
+        nl();
+        if (x3_sha3(a)) {
+            ph = (BH)(ULONG_PTR)x3_hmac_pseudo[a];
+            line("x3create", "pseudo-hmac", x3[a], numx(x3_hmac_pseudo[a]));
+            h = 0;
+            G(pCreateHash(ph, &h, 0, 0, key16, 16, 0));
+            kst("st");
+            if (ok() && h) {
+                G(pHashData(h, (UCHAR *)"abc", 3, 0));
+                if (ok())
+                    G(pFinish(h, hbuf, dl, 0));
+                kst("use");
+                if (ok())
+                    kv("v", hbuf, dl);
+                pDestroyHash(h);
+            }
+            nl();
+        }
+    }
+}
+
+// ------------------------------------------------------------ x3xof
+
+// BCryptFinishHash's output size for the XOFs ("Extendable-output functions
+// (XOFs), such as SHAKE256 may support a variable output size") and
+// BCRYPT_HASH_DONT_RESET_FLAG ("further BCryptFinishHash calls can be made
+// to extract additional output"; Learn, "BCryptFinishHash function", read
+// 2026-11-30; 0x1 in Microsoft's SDK, absent from mingw-w64's bcrypt.h, so
+// every single bit is tried too).
+#define F_DONT_RESET 0x1u
+
+/// A provider object of `x3[a]` with "abc" hashed, or 0.
+static BH x3_abc(BH alg, unsigned a, ULONG cf) {
+    const unsigned char *sec;
+    ULONG sl = x3_secret(a, 0, &sec);
+    BH h = 0;
+    if (pCreateHash(alg, &h, 0, 0, (UCHAR *)sec, sl, cf) != 0)
+        return 0;
+    pHashData(h, (UCHAR *)"abc", 3, 0);
+    return h;
+}
+
+static void fam_x3xof(void) {
+    if (!need("x3xof", 1))
+        return;
+    x3_init();
+    for (unsigned a = 0; a < N(x3); a++) {
+        BH alg = open_alg(x3[a], 0);
+        if (!alg)
+            continue;
+        ULONG dl = x3_dl(alg);
+        const unsigned char *sec;
+        ULONG sl = x3_secret(a, 0, &sec);
+        // 8192 bytes of "abc"'s output, which the shorter ones are compared with.
+        fill(xref, sizeof xref, 0xCC);
+        int have_ref = x3_run(alg, sec, sl, 0, 0, "abc", 3, 8192, xref, 0);
+        line("x3xof", "ref", x3[a], 0);
+        kst("st");
+        if (have_ref)
+            kx("fnv", fnv(xref, 8192));
+        nl();
+        ULONG sizes[] = {0, 1, dl - 1, dl, dl + 1, 2 * dl, 200, 512, 4096, 65536, 1u << 20};
+        for (unsigned s = 0; s < N(sizes); s++) {
+            ULONG cb = sizes[s];
+            unsigned char *o = cb + 64 <= sizeof xout ? xout : xbig;
+            if (!o)
+                continue;
+            fill(o, cb + 64, 0xCC);
+            int r = x3_run(alg, sec, sl, 0, 0, "abc", 3, cb, o, 0);
+            line("x3xof", "size", x3[a], num(cb));
+            kst("st");
+            if (!r)
+                ks("step", x3_step);
+            if (r) {
+                kval("v", o, cb);
+                if (have_ref && cb <= 8192)
+                    kyn("prefix-of-ref", bytes_eq(o, xref, cb));
+            }
+            ks("beyond", written(o + cb, 16, 0xCC));
+            nl();
+        }
+        // NULL output with 0 and with the default length.
+        line("x3xof", "null-out", x3[a], 0);
+        x3_run(alg, sec, sl, 0, 0, "abc", 3, 0, 0, 0);
+        kst("cb0");
+        x3_run(alg, sec, sl, 0, 0, "abc", 3, dl, 0, 0);
+        kst("cbdl");
+        nl();
+        // Each finish flag bit alone, at the default length.
+        line("x3xof", "flags", x3[a], 0);
+        for (unsigned b = 0; b < 32; b++) {
+            BH h = x3_abc(alg, a, 0);
+            if (!h)
+                break;
+            G(pFinish(h, hbuf, dl, 1u << b));
+            kst(numx(1u << b));
+            pDestroyHash(h);
+        }
+        nl();
+        // Incremental output: 16 + 16 bytes with the flag, then 32 without.
+        BH h = x3_abc(alg, a, 0);
+        if (h) {
+            line("x3xof", "incr", x3[a], 0);
+            fill(xout, 128, 0xCC);
+            G(pFinish(h, xout, 16, F_DONT_RESET));
+            kst("f1");
+            G(pFinish(h, xout + 16, 16, F_DONT_RESET));
+            kst("f2");
+            G(pFinish(h, xout + 32, 32, 0));
+            kst("f3");
+            kv("v", xout, 64);
+            if (have_ref) {
+                kyn("first16-is-ref", bytes_eq(xout, xref, 16));
+                kyn("all64-is-ref", bytes_eq(xout, xref, 64));
+            }
+            G(pFinish(h, hbuf, dl, 0));
+            kst("after");
+            G(pHashData(h, (UCHAR *)"abc", 3, 0));
+            kst("data-after");
+            nl();
+            pDestroyHash(h);
+        }
+        // Data after a partial output.
+        h = x3_abc(alg, a, 0);
+        if (h) {
+            line("x3xof", "incr-data", x3[a], 0);
+            G(pFinish(h, xout, 16, F_DONT_RESET));
+            kst("f1");
+            G(pHashData(h, (UCHAR *)"def", 3, 0));
+            kst("data");
+            fill(xout, 128, 0xCC);
+            G(pFinish(h, xout, dl, 0));
+            kst("f2");
+            if (ok()) {
+                kv("v", xout, dl);
+                if (have_ref)
+                    kyn("continues-ref", bytes_eq(xout, xref + 16, dl));
+                x3_run(alg, sec, sl, 0, 0, "abcdef", 6, dl, hbuf2, 0);
+                kyn("is-abcdef", bytes_eq(xout, hbuf2, dl));
+            }
+            nl();
+            pDestroyHash(h);
+        }
+        // Duplicate after a partial output; a zero-length partial output.
+        h = x3_abc(alg, a, 0);
+        if (h) {
+            line("x3xof", "incr-dup", x3[a], 0);
+            G(pFinish(h, xout, 16, F_DONT_RESET));
+            kst("f1");
+            BH d = 0;
+            G(pDup(h, &d, 0, 0, 0));
+            kst("dup");
+            if (ok() && d) {
+                G(pFinish(d, hbuf, 16, 0));
+                kst("dup-f");
+                if (ok() && have_ref)
+                    kyn("dup-continues", bytes_eq(hbuf, xref + 16, 16));
+                pDestroyHash(d);
+            }
+            G(pFinish(h, hbuf2, 16, 0));
+            kst("orig-f");
+            if (ok() && have_ref)
+                kyn("orig-continues", bytes_eq(hbuf2, xref + 16, 16));
+            nl();
+            pDestroyHash(h);
+        }
+        h = x3_abc(alg, a, 0);
+        if (h) {
+            line("x3xof", "incr-zero", x3[a], 0);
+            G(pFinish(h, xout, 0, F_DONT_RESET));
+            kst("f0");
+            G(pFinish(h, 0, 0, F_DONT_RESET));
+            kst("f0-null");
+            G(pFinish(h, xout, 16, 0));
+            kst("f16");
+            if (ok() && have_ref)
+                kyn("is-ref", bytes_eq(xout, xref, 16));
+            nl();
+            pDestroyHash(h);
+        }
+        // Reusable: after a partial and a final output, the next message
+        // starts afresh.
+        h = x3_abc(alg, a, F_REUSABLE);
+        if (h) {
+            line("x3xof", "incr-reusable", x3[a], 0);
+            G(pFinish(h, xout, 16, F_DONT_RESET));
+            kst("f1");
+            G(pFinish(h, xout, 16, 0));
+            kst("f2");
+            G(pHashData(h, (UCHAR *)"abc", 3, 0));
+            kst("data");
+            G(pFinish(h, xout, dl, 0));
+            kst("f3");
+            if (ok() && have_ref)
+                kyn("fresh", bytes_eq(xout, xref, dl));
+            nl();
+            pDestroyHash(h);
+        }
+        // The flag with an unknown bit.
+        h = x3_abc(alg, a, 0);
+        if (h) {
+            line("x3xof", "incr-flags", x3[a], 0);
+            G(pFinish(h, xout, 16, F_DONT_RESET | 0x80000000u));
+            kst("f1-80000001");
+            G(pFinish(h, xout, 16, F_DONT_RESET | F_REUSABLE));
+            kst("f1-21");
+            nl();
+            pDestroyHash(h);
+        }
+        close_alg(alg);
+    }
+}
+
+// ------------------------------------------------------------ x3custom
+
+// FunctionNameString (N) and CustomizationString (S), D588 item 4: refused
+// on algorithm handles (matrix setprop-custom-*); here on hash handles.
+
+static void x3_set(const char *k, BH h, const WCHAR *prop, const void *v, ULONG cb, ULONG flags) {
+    G(pSet(h, prop, (UCHAR *)v, cb, flags));
+    kst(k);
+}
+
+/// A fresh provider object of `x3[a]`, or 0 (status printed as "create").
+static BH x3_new(BH alg, unsigned a, ULONG cf) {
+    const unsigned char *sec;
+    ULONG sl = x3_secret(a, 0, &sec);
+    BH h = 0;
+    G(pCreateHash(alg, &h, 0, 0, (UCHAR *)sec, sl, cf));
+    if (!ok()) {
+        kst("create");
+        return 0;
+    }
+    return h;
+}
+
+/// Finish `h` at `dl` into hbuf: " k=<st>" and " k-v=<hex>"; compares
+/// with `cmp` when given ("k-same").
+static void x3_fin(const char *k, BH h, ULONG dl, const unsigned char *cmp) {
+    fill(hbuf, sizeof hbuf, 0xCC);
+    G(pFinish(h, hbuf, dl, 0));
+    kst(k);
+    if (ok()) {
+        ksub(k, "v");
+        put_hexbytes(hbuf, dl);
+        if (cmp) {
+            ksub(k, "same");
+            out(bytes_eq(hbuf, cmp, dl) ? "yes" : "no");
+        }
+    }
+}
+
+static void fam_x3custom(void) {
+    if (!need("x3custom", 1))
+        return;
+    x3_init();
+    static const unsigned which[] = {5, 6, 7, 8, 0, 3};
+    static const WCHAR *FN = L"FunctionNameString", *CS = L"CustomizationString";
+    static unsigned char none_v[128], s_v[128];
+    for (unsigned w = 0; w < N(which); w++) {
+        unsigned a = which[w];
+        BH alg = open_alg(x3[a], 0);
+        if (!alg)
+            continue;
+        ULONG dl = x3_dl(alg);
+        const unsigned char *sec;
+        ULONG sl = x3_secret(a, 0, &sec);
+        const char *sname = x3_cshake(a) ? s_email : s_tagged;
+        ULONG sn = slen(sname);
+        // References: data 00010203 with no S, and with S (ASCII) set first.
+        XS_ s = {sname, sn};
+        int have_none = x3_run(alg, sec, sl, 0, 0, pattern, 4, dl, none_v, 0);
+        int have_s = x3_run(alg, sec, sl, 0, &s, pattern, 4, dl, s_v, 0);
+        // On the algorithm handle.
+        line("x3custom", "alg", x3[a], 0);
+        x3_set("cs-set", alg, CS, sname, sn, 0);
+        x3_set("fn-set", alg, FN, "KMAC", 4, 0);
+        x3_get("cs-get", alg, CS);
+        x3_get("fn-get", alg, FN);
+        nl();
+        // Set before data, read back, use.
+        BH h;
+        line("x3custom", "before", x3[a], 0);
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            x3_get("cs-get0", h, CS);
+            x3_get("fn-get0", h, FN);
+            x3_set("cs-set", h, CS, sname, sn, 0);
+            x3_get("cs-get", h, CS);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin", h, dl, 0);
+            pDestroyHash(h);
+        }
+        nl();
+        // Set after data.
+        line("x3custom", "after-data", x3[a], 0);
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            pHashData(h, pattern, 4, 0);
+            x3_set("cs-set", h, CS, sname, sn, 0);
+            x3_fin("fin", h, dl, have_s ? s_v : 0);
+            if (have_none && ok())
+                kyn("fin-is-none", bytes_eq(hbuf, none_v, dl));
+            pDestroyHash(h);
+        }
+        nl();
+        // Set twice (the second replaces the first?), and set to empty.
+        line("x3custom", "twice", x3[a], 0);
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            x3_set("cs1", h, CS, "x", 1, 0);
+            x3_set("cs2", h, CS, sname, sn, 0);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin", h, dl, have_s ? s_v : 0);
+            pDestroyHash(h);
+        }
+        nl();
+        line("x3custom", "empty", x3[a], 0);
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            x3_set("cs-null0", h, CS, 0, 0, 0);
+            x3_set("cs-ptr0", h, CS, sname, 0, 0);
+            x3_get("cs-get", h, CS);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin", h, dl, have_none ? none_v : 0);
+            pDestroyHash(h);
+        }
+        nl();
+        line("x3custom", "reset-to-empty", x3[a], 0);
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            x3_set("cs-set", h, CS, sname, sn, 0);
+            x3_set("cs-null0", h, CS, 0, 0, 0);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin", h, dl, have_none ? none_v : 0);
+            pDestroyHash(h);
+        }
+        nl();
+        // UTF-16 S, an S with its NUL, NULL with a length, flags.
+        line("x3custom", "forms", x3[a], 0);
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            ULONG wn = x3_wide(sname);
+            x3_set("cs-utf16", h, CS, xw, wn, 0);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin-utf16", h, dl, have_s ? s_v : 0);
+            pDestroyHash(h);
+        }
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            x3_set("cs-with-nul", h, CS, sname, sn + 1, 0);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin-with-nul", h, dl, have_s ? s_v : 0);
+            pDestroyHash(h);
+        }
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            x3_set("cs-null4", h, CS, 0, 4, 0);
+            x3_set("cs-flags1", h, CS, sname, sn, 1);
+            x3_set("cs-flags80000000", h, CS, sname, sn, 0x80000000u);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin", h, dl, have_none ? none_v : 0);
+            pDestroyHash(h);
+        }
+        nl();
+        // Sizes: the largest S accepted.
+        static const ULONG szs[] = {1, 255, 256, 257, 1000, 4096, 65535, 65536, 1u << 20};
+        line("x3custom", "size", x3[a], 0);
+        for (unsigned i = 0; i < N(szs); i++) {
+            const unsigned char *src = szs[i] <= sizeof pattern ? pattern : xbig;
+            if (!src)
+                continue;
+            if ((h = x3_new(alg, a, 0)) == 0)
+                break;
+            G(pSet(h, CS, (UCHAR *)src, szs[i], 0));
+            kst(num(szs[i]));
+            if (ok()) {
+                pHashData(h, pattern, 4, 0);
+                G(pFinish(h, hbuf, dl, 0));
+                if (ok())
+                    kx("fnv", fnv(hbuf, dl));
+            }
+            pDestroyHash(h);
+        }
+        nl();
+        // N: "KMAC" with no S, "" explicitly, and 1000 bytes.
+        line("x3custom", "fn", x3[a], 0);
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            x3_set("fn-kmac", h, FN, "KMAC", 4, 0);
+            x3_get("fn-get", h, FN);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin-kmac", h, dl, have_none ? none_v : 0);
+            pDestroyHash(h);
+        }
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            x3_set("fn-empty", h, FN, 0, 0, 0);
+            x3_set("cs", h, CS, sname, sn, 0);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin-empty-s", h, dl, have_s ? s_v : 0);
+            pDestroyHash(h);
+        }
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            x3_set("fn-1000", h, FN, pattern, 1000, 0);
+            x3_set("fn-utf16", h, FN, L"KMAC", 8, 0);
+            nl();
+            pDestroyHash(h);
+        } else
+            nl();
+        // After a finish (non-reusable and reusable), after a partial
+        // output, and whether S survives a reusable object's reset.
+        line("x3custom", "after-finish", x3[a], 0);
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            pHashData(h, pattern, 4, 0);
+            G(pFinish(h, hbuf, dl, 0));
+            x3_set("cs-set", h, CS, sname, sn, 0);
+            pDestroyHash(h);
+        }
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            pHashData(h, pattern, 4, 0);
+            G(pFinish(h, hbuf, 16, F_DONT_RESET));
+            kst("partial");
+            x3_set("cs-after-partial", h, CS, sname, sn, 0);
+            pDestroyHash(h);
+        }
+        if ((h = x3_new(alg, a, F_REUSABLE)) != 0) {
+            x3_set("cs-reusable", h, CS, sname, sn, 0);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin1", h, dl, have_s ? s_v : 0);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin2", h, dl, have_s ? s_v : 0);
+            if (have_none && ok())
+                kyn("fin2-is-none", bytes_eq(hbuf, none_v, dl));
+            x3_set("cs-reusable-after", h, CS, sname, sn, 0);
+            pDestroyHash(h);
+        }
+        nl();
+        // A duplicate keeps S?
+        line("x3custom", "dup", x3[a], 0);
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            x3_set("cs-set", h, CS, sname, sn, 0);
+            pHashData(h, pattern, 4, 0);
+            BH d = 0;
+            G(pDup(h, &d, 0, 0, 0));
+            kst("dup");
+            if (ok() && d) {
+                x3_get("dup-cs-get", d, CS);
+                x3_fin("dup-fin", d, dl, have_s ? s_v : 0);
+                pDestroyHash(d);
+            }
+            pDestroyHash(h);
+        }
+        nl();
+        // A hash made from the pseudo-handle.
+        line("x3custom", "pseudo", x3[a], 0);
+        h = 0;
+        G(pCreateHash((BH)(ULONG_PTR)x3_pseudo[a], &h, 0, 0, (UCHAR *)sec, sl, 0));
+        kst("create");
+        if (ok() && h) {
+            x3_set("cs-set", h, CS, sname, sn, 0);
+            pHashData(h, pattern, 4, 0);
+            x3_fin("fin", h, dl, have_s ? s_v : 0);
+            pDestroyHash(h);
+        }
+        nl();
+        close_alg(alg);
+    }
+}
+
+// ------------------------------------------------------------ x3reuse
+
+static void fam_x3reuse(void) {
+    if (!need("x3reuse", pDup != 0))
+        return;
+    x3_init();
+    static unsigned char e_v[128], abc_v[128];
+    for (unsigned a = 0; a < N(x3); a++) {
+        BH alg = open_alg(x3[a], 0);
+        if (!alg)
+            continue;
+        ULONG dl = x3_dl(alg);
+        const unsigned char *sec;
+        ULONG sl = x3_secret(a, 0, &sec);
+        int have = x3_run(alg, sec, sl, 0, 0, "", 0, dl, e_v, 0) && x3_run(alg, sec, sl, 0, 0, "abc", 3, dl, abc_v, 0);
+        // Reusable by the create flag: "abc", then nothing, then "abc".
+        BH h;
+        line("x3reuse", "create-flag", x3[a], 0);
+        if ((h = x3_new(alg, a, F_REUSABLE)) != 0) {
+            kcb("is-reusable", get_u32(h, L"IsReusableHash"));
+            pHashData(h, (UCHAR *)"abc", 3, 0);
+            x3_fin("f1", h, dl, have ? abc_v : 0);
+            x3_fin("f2", h, dl, have ? e_v : 0);
+            pHashData(h, (UCHAR *)"abc", 3, 0);
+            x3_fin("f3", h, dl, have ? abc_v : 0);
+            pDestroyHash(h);
+        }
+        nl();
+        // Reusable by the open flag.
+        BH ralg = open_alg(x3[a], F_REUSABLE);
+        line("x3reuse", "open-flag", x3[a], 0);
+        if (ralg && (h = x3_new(ralg, a, 0)) != 0) {
+            kcb("is-reusable", get_u32(h, L"IsReusableHash"));
+            pHashData(h, (UCHAR *)"abc", 3, 0);
+            x3_fin("f1", h, dl, have ? abc_v : 0);
+            x3_fin("f2", h, dl, have ? e_v : 0);
+            pDestroyHash(h);
+        }
+        close_alg(ralg);
+        nl();
+        // Non-reusable after its finish.
+        line("x3reuse", "finished", x3[a], 0);
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            pHashData(h, (UCHAR *)"abc", 3, 0);
+            G(pFinish(h, hbuf, dl, 0));
+            kst("f1");
+            G(pHashData(h, (UCHAR *)"abc", 3, 0));
+            kst("data");
+            G(pFinish(h, hbuf, dl, 0));
+            kst("f2");
+            BH d = 0;
+            G(pDup(h, &d, 0, 0, 0));
+            kst("dup");
+            if (ok() && d) {
+                G(pFinish(d, hbuf, dl, 0));
+                kst("dup-f");
+                pDestroyHash(d);
+            }
+            pDestroyHash(h);
+        }
+        nl();
+        // Duplicate mid-message: both finish "abc".
+        line("x3reuse", "dup-mid", x3[a], 0);
+        if ((h = x3_new(alg, a, 0)) != 0) {
+            pHashData(h, (UCHAR *)"ab", 2, 0);
+            BH d = 0;
+            G(pDup(h, &d, 0, 0, 0));
+            kst("dup");
+            if (ok() && d) {
+                pHashData(d, (UCHAR *)"c", 1, 0);
+                x3_fin("dup-f", d, dl, have ? abc_v : 0);
+                kcb("dup-reusable", get_u32(d, L"IsReusableHash"));
+                pDestroyHash(d);
+            }
+            pHashData(h, (UCHAR *)"c", 1, 0);
+            x3_fin("orig-f", h, dl, have ? abc_v : 0);
+            pDestroyHash(h);
+        }
+        nl();
+        // Duplicate into a caller's buffer: the shortest accepted.
+        ULONG olen = get_u32(alg, L"ObjectLength");
+        if ((h = x3_new(alg, a, 0)) != 0 && olen != PAT_U32 && olen <= 4096) {
+            ULONG min = PAT_U32, refused = 0;
+            for (ULONG s = olen + 1; s-- > 0;) {
+                BH d = 0;
+                G(pDup(h, &d, obuf, s, 0));
+                if (!ok()) {
+                    refused = ge ? ge : (ULONG)gs;
+                    break;
+                }
+                min = s;
+                pDestroyHash(d);
+            }
+            line("x3reuse", "dup-min", x3[a], 0);
+            kd("objlen", olen);
+            kcb("min", min);
+            kx("refused-st", refused);
+            BH d = 0;
+            G(pDup(h, &d, 0, 0, 1));
+            kst("dup-flags1");
+            if (ok() && d)
+                pDestroyHash(d);
+            nl();
+            pDestroyHash(h);
+        }
+        close_alg(alg);
+    }
+}
+
+// ------------------------------------------------------------ x3oneshot
+
+static void x3_one(const char *k, BH alg, const unsigned char *sec, ULONG sl, ULONG cb, const unsigned char *cmp) {
+    fill(xout, sizeof xout, 0xCC);
+    G(pHash(alg, (UCHAR *)sec, sl, (UCHAR *)"abc", 3, cb == PAT_U32 ? 0 : xout, cb == PAT_U32 ? 32 : cb));
+    kst(k);
+    if (ok() && cb != PAT_U32) {
+        ksub(k, "v");
+        put_bytes(xout, cb);
+        if (cmp) {
+            ksub(k, "same");
+            out(bytes_eq(xout, cmp, cb) ? "yes" : "no");
+        }
+    }
+}
+
+static void fam_x3oneshot(void) {
+    if (!need("x3oneshot", pHash != 0))
+        return;
+    x3_init();
+    for (unsigned a = 0; a < N(x3); a++) {
+        BH alg = open_alg(x3[a], 0);
+        if (!alg)
+            continue;
+        ULONG dl = x3_dl(alg);
+        const unsigned char *sec;
+        ULONG sl = x3_secret(a, 0, &sec);
+        fill(xref, 256, 0xCC);
+        int have = x3_run(alg, sec, sl, 0, 0, "abc", 3, 200, xref, 0);
+        line("x3oneshot", "sizes", x3[a], 0);
+        x3_one("dl", alg, sec, sl, dl, have ? xref : 0);
+        x3_one("cb0", alg, sec, sl, 0, 0);
+        x3_one("cb1", alg, sec, sl, 1, have ? xref : 0);
+        x3_one("dl+1", alg, sec, sl, dl + 1, have ? xref : 0);
+        x3_one("cb200", alg, sec, sl, 200, have ? xref : 0);
+        x3_one("null-out", alg, sec, sl, PAT_U32, 0);
+        nl();
+        line("x3oneshot", "secret", x3[a], 0);
+        x3_one("none", alg, 0, 0, dl, 0);
+        x3_one("key16", alg, key16, 16, dl, 0);
+        x3_one("nonnull0", alg, key16, 0, dl, 0);
+        nl();
+        line("x3oneshot", "pseudo", x3[a], 0);
+        x3_one("dl", (BH)(ULONG_PTR)x3_pseudo[a], sec, sl, dl, have ? xref : 0);
+        nl();
+        BH ralg = open_alg(x3[a], F_REUSABLE);
+        line("x3oneshot", "reusable", x3[a], 0);
+        if (ralg)
+            x3_one("dl", ralg, sec, sl, dl, have ? xref : 0);
+        nl();
+        close_alg(ralg);
+        if (x3_sha3(a)) {
+            BH hm = open_alg(x3[a], F_HMAC);
+            line("x3oneshot", "hmac", x3[a], 0);
+            static unsigned char hv[128];
+            int hh = hm && x3_run(hm, key16, 16, 0, 0, "abc", 3, dl, hv, 0);
+            if (hm)
+                x3_one("dl", hm, key16, 16, dl, hh ? hv : 0);
+            x3_one("pseudo", (BH)(ULONG_PTR)x3_hmac_pseudo[a], key16, 16, dl, hh ? hv : 0);
+            nl();
+            close_alg(hm);
+        }
+        close_alg(alg);
+    }
+}
+
+// ------------------------------------------------------------ x3props
+
+static void fam_x3props(void) {
+    if (!need("x3props", 1))
+        return;
+    x3_init();
+    static const struct {
+        const char *tag;
+        unsigned a;
+        ULONG oflags, cflags;
+        int set_s;
+    } vs[] = {{"sha3-256", 0, 0, 0, 0},        {"sha3-256-hmac", 0, F_HMAC, 0, 0}, {"sha3-512-reusable", 2, 0, F_REUSABLE, 0},
+              {"shake128", 3, 0, 0, 0},        {"shake256", 4, 0, 0, 0},           {"cshake128", 5, 0, 0, 0},
+              {"cshake128-s", 5, 0, 0, 1},     {"kmac128", 7, 0, 0, 0},            {"kmac256-reusable-s", 8, 0, F_REUSABLE, 1}};
+    for (unsigned v = 0; v < N(vs); v++) {
+        unsigned a = vs[v].a;
+        BH alg = open_alg(x3[a], vs[v].oflags);
+        if (!alg)
+            continue;
+        const unsigned char *sec;
+        ULONG sl = x3_secret(a, vs[v].oflags, &sec);
+        BH h = 0;
+        G(pCreateHash(alg, &h, 0, 0, (UCHAR *)sec, sl, vs[v].cflags));
+        if (!ok()) {
+            line("x3props", vs[v].tag, 0, "create");
+            kst("st");
+            nl();
+            close_alg(alg);
+            continue;
+        }
+        if (vs[v].set_s)
+            pSet(h, L"CustomizationString", (UCHAR *)"abc", 3, 0);
+        props_all_f("x3props", vs[v].tag, h, alg);
+        line("x3props", vs[v].tag, 0, "sp800-185");
+        x3_get("FunctionNameString", h, L"FunctionNameString");
+        x3_get("CustomizationString", h, L"CustomizationString");
+        nl();
+        pDestroyHash(h);
+        close_alg(alg);
+    }
+    BH h = 0;
+    G(pCreateHash((BH)(ULONG_PTR)0x461, &h, 0, 0, 0, 0, 0));
+    if (ok()) {
+        props_all_f("x3props", "pseudo-shake256", h, (BH)(ULONG_PTR)0x461);
+        pDestroyHash(h);
+    }
+    BH malg = open_alg(L"SHA3-256", F_MULTI);
+    if (malg && pCreateMulti) {
+        h = 0;
+        G(pCreateMulti(malg, &h, 2, 0, 0, 0, 0, 0));
+        if (ok()) {
+            props_all_f("x3props", "multi-sha3-256", h, malg);
+            pDestroyHash(h);
+        }
+    }
+    close_alg(malg);
+}
+
+// ------------------------------------------------------------ x3multi
+
+static void fam_x3multi(void) {
+    if (!need("x3multi", pCreateMulti && pProcessMulti))
+        return;
+    x3_init();
+    static const ULONG of[] = {F_MULTI, F_MULTI | F_REUSABLE, F_HMAC | F_MULTI, 0};
+    for (unsigned a = 0; a < N(x3); a++) {
+        for (unsigned v = 0; v < N(of); v++) {
+            if ((of[v] & F_HMAC) && !x3_sha3(a))
+                continue;
+            BH alg = open_alg(x3[a], of[v]);
+            line("x3multi", "alg", x3[a], numx(of[v]));
+            kst("open");
+            if (!alg) {
+                nl();
+                continue;
+            }
+            ULONG cb = 0;
+            G(pGet(alg, L"MultiObjectLength", pbuf, 8, &cb, 0));
+            kst("mol-st");
+            ULONG per = ok() ? u32at(pbuf) : 0, el = ok() ? u32at(pbuf + 4) : 0;
+            if (ok()) {
+                kd("per-object", per);
+                kd("per-element", el);
+            }
+            ULONG dl = x3_dl(alg);
+            const unsigned char *sec;
+            ULONG sl = x3_secret(a, of[v], &sec);
+            BH h = PAT_PTR;
+            G(pCreateMulti(alg, &h, 4, 0, 0, (UCHAR *)sec, sl, 0));
+            kst("provider");
+            if (ok() && h && h != PAT_PTR) {
+                for (unsigned i = 0; i < 4; i++)
+                    op(i, i, 1, (UCHAR *)"abc", 3);
+                for (unsigned i = 0; i < 4; i++)
+                    op(4 + i, i, 2, mout[i], dl);
+                kops("process", h, 8, PAT_U32);
+                if (ok()) {
+                    kv("v0", mout[0], dl);
+                    kyn("all-same", bytes_eq(mout[0], mout[1], dl) && bytes_eq(mout[0], mout[3], dl));
+                }
+                // An element finished at other lengths (the XOFs).
+                ULONG lens[] = {dl + 1, 1, 0, 2 * dl};
+                static const char *ln[] = {"fin-dl+1", "fin-1", "fin-0", "fin-2dl"};
+                for (unsigned i = 0; i < N(lens); i++) {
+                    op(0, 0, 1, (UCHAR *)"abc", 3);
+                    op(1, 0, 2, mout[0], lens[i]);
+                    kops(ln[i], h, 2, PAT_U32);
+                }
+                G(pDestroyHash(h));
+                kst("destroy");
+            }
+            if (per && per + 4 * el <= 65536) {
+                ULONG size = per + 4 * el;
+                fill(mbuf, size + 64, 0xCC);
+                h = PAT_PTR;
+                G(pCreateMulti(alg, &h, 4, mbuf, size, (UCHAR *)sec, sl, 0));
+                kst("buffer");
+                kin("handle", h, mbuf, size + 64);
+                if (ok() && h && h != PAT_PTR) {
+                    kd("used", changed_count(mbuf, size, 0xCC));
+                    G(pDestroyHash(h));
+                    kst("destroy");
+                    kd("zero-after", zero_count(mbuf, size));
+                    ks("beyond", written(mbuf + size, 32, 0xCC));
+                }
+                // The shortest buffer for 4 elements.
+                ULONG min = PAT_U32, refused = 0;
+                for (ULONG s = size + 1; s-- > 0;) {
+                    BH m = 0;
+                    G(pCreateMulti(alg, &m, 4, mbuf, s, (UCHAR *)sec, sl, 0));
+                    if (!ok()) {
+                        refused = ge ? ge : (ULONG)gs;
+                        break;
+                    }
+                    min = s;
+                    pDestroyHash(m);
+                }
+                kcb("min4", min);
+                kx("refused-st", refused);
+            }
+            nl();
+            close_alg(alg);
+        }
+    }
+    // Pseudo-handles in BCryptCreateMultiHash (D584 item 9 left them open).
+    static const struct {
+        ULONG ph;
+        int key;  // 0 none, 1 key16, 2 the KMAC key
+    } ps[] = {{0x41, 0},  {0xB1, 1},  {0x101, 1}, {0x111, 1}, {0x121, 1}, {0x131, 1},
+              {0x3B1, 0}, {0x3E1, 1}, {0x411, 0}, {0x431, 2}, {0x451, 0}};
+    for (unsigned i = 0; i < N(ps); i++) {
+        BH ph = (BH)(ULONG_PTR)ps[i].ph;
+        const unsigned char *sec = ps[i].key == 1 ? key16 : ps[i].key == 2 ? kmac_key : 0;
+        ULONG sl = ps[i].key == 1 ? 16 : ps[i].key == 2 ? 32 : 0;
+        BH h = PAT_PTR;
+        G(pCreateMulti(ph, &h, 2, 0, 0, (UCHAR *)sec, sl, 0));
+        line("x3multi", "pseudo", 0, numx(ps[i].ph));
+        kst("st");
+        if (ok() && h && h != PAT_PTR) {
+            ULONG dl = x3_dl(ph);
+            op(0, 0, 1, (UCHAR *)"abc", 3);
+            op(1, 0, 2, mout[0], dl);
+            kops("process", h, 2, PAT_U32);
+            if (ok())
+                kv("v0", mout[0], dl);
+            pDestroyHash(h);
+        }
+        nl();
+    }
+}
+
+// ------------------------------------------------------------ x3kdf
+
+static void fam_x3kdf(void) {
+    if (!need("x3kdf", 1))
+        return;
+    x3_init();
+    // PBKDF2 with SHA-3 family PRFs: password "password", salt "salt", 2
+    // iterations, 32 and 100 bytes.
+    if (pPbkdf2) {
+        static const struct {
+            const char *k;
+            const WCHAR *alg;
+            ULONG flags, pseudo;
+        } prfs[] = {{"hmac-sha3-256", L"SHA3-256", F_HMAC, 0}, {"hmac-sha3-512", L"SHA3-512", F_HMAC, 0},
+                    {"pseudo-hmac-sha3-256", 0, 0, 0x3E1},     {"sha3-256", L"SHA3-256", 0, 0},
+                    {"shake128", L"SHAKE128", 0, 0},          {"cshake128", L"CSHAKE128", 0, 0},
+                    {"kmac128", L"KMAC128", 0, 0},            {"kmac256", L"KMAC256", 0, 0},
+                    {"pseudo-kmac128", 0, 0, 0x431}};
+        for (unsigned i = 0; i < N(prfs); i++) {
+            BH prf = prfs[i].alg ? open_alg(prfs[i].alg, prfs[i].flags) : (BH)(ULONG_PTR)prfs[i].pseudo;
+            line("x3kdf", "pbkdf2", 0, prfs[i].k);
+            static const ULONG dks[] = {32, 100};
+            for (unsigned d = 0; d < 2; d++) {
+                fill(pbuf, 256, 0xCC);
+                G(pPbkdf2(prf, (UCHAR *)"password", 8, (UCHAR *)"salt", 4, 2, pbuf, dks[d], 0));
+                kst(num(dks[d]));
+                if (ok()) {
+                    ksub(num(dks[d]), "v");
+                    put_hexbytes(pbuf, dks[d]);
+                }
+            }
+            nl();
+            if (prfs[i].alg)
+                close_alg(prf);
+        }
+    }
+    if (!pGenKey || !pKdf)
+        return;
+    // KDF_HASH_ALGORITHM naming each SHA-3 family algorithm.
+    fill(tls_secret, 48, 0xab);
+    fill(tls_seed, 64, 0xcd);
+    static const struct {
+        const WCHAR *name;
+        void (*fill_list)(void);
+        const void *secret;
+        ULONG len;
+    } kd_[] = {{L"SP800_108_CTR_HMAC", list_108, pattern, 32}, {L"SP800_56A_CONCAT", list_56a, pattern, 32},
+               {L"PBKDF2", list_pbkdf2, "password", 8},       {L"CAPI_KDF", list_capi, pattern, 32},
+               {L"TLS1_2_KDF", list_tls12, tls_secret, 48}};
+    for (unsigned k = 0; k < N(kd_); k++) {
+        BH key = kdf_key(kd_[k].name, kd_[k].secret, kd_[k].len);
+        if (!key)
+            continue;
+        for (unsigned a = 0; a < N(x3); a++) {
+            bd_reset();
+            kd_[k].fill_list();
+            for (unsigned j = 0; j < bd.cBuffers; j++)
+                if (bb[j].BufferType == KDF_HASH_ALGORITHM) {
+                    bb[j].pvBuffer = (void *)x3[a];
+                    bb[j].cbBuffer = wbytes(x3[a]);
+                }
+            derive("x3kdf", "hashname", kd_[k].name, narrow(x3[a]), key, &bd, 32, 0, 0);
+            // CAPI_KDF past the digest length (the 0x36/0x5C expansion).
+            if (k == 3 && x3_sha3(a)) {
+                ULONG dl = a == 0 ? 32 : a == 1 ? 48 : 64;
+                derive("x3kdf", "capi-size", 0, narrow(x3[a]), key, &bd, dl + 1, 0, 0);
+                derive("x3kdf", "capi-size2", 0, narrow(x3[a]), key, &bd, 2 * dl, 0, 0);
+            }
+        }
+        pDestroyKey(key);
+    }
+    // HKDF with HkdfHashAlgorithm naming each (RFC 5869 case 1's IKM, salt
+    // and info, 42 bytes).
+    static unsigned char ikm[22];
+    fill(ikm, 22, 0x0b);
+    for (unsigned i = 0; i < 13; i++)
+        hk_salt[i] = (unsigned char)i;
+    for (unsigned i = 0; i < 10; i++)
+        hk_info[i] = (unsigned char)(0xf0 + i);
+    for (unsigned a = 0; a < N(x3); a++) {
+        BH key = kdf_key(L"HKDF", ikm, 22);
+        if (!key)
+            continue;
+        line("x3kdf", "hkdf", x3[a], "setup");
+        kset("hash", key, L"HkdfHashAlgorithm", x3[a], wbytes(x3[a]));
+        kset("salt", key, L"HkdfSaltAndFinalize", hk_salt, 13);
+        nl();
+        bd_reset();
+        bd_add(KDF_HKDF_INFO, hk_info, 10);
+        derive("x3kdf", "hkdf", x3[a], "derive", key, &bd, 42, 0, 0);
+        pDestroyKey(key);
+    }
+    // BCryptDeriveKeyCapi on SHA-3 family objects.
+    if (pCapi) {
+        static const unsigned which[] = {0, 2, 3, 7};
+        for (unsigned w = 0; w < N(which); w++) {
+            unsigned a = which[w];
+            BH alg = open_alg(x3[a], 0);
+            if (!alg)
+                continue;
+            ULONG dl = x3_dl(alg);
+            ULONG sizes[] = {1, dl, dl + 1, 2 * dl, 2 * dl + 1};
+            line("x3kdf", "capi", x3[a], 0);
+            for (unsigned s = 0; s < N(sizes); s++) {
+                BH h = x3_abc(alg, a, 0);
+                if (!h)
+                    break;
+                fill(pbuf, 300, 0xCC);
+                G(pCapi(h, 0, pbuf, sizes[s], 0));
+                kst(num(sizes[s]));
+                if (ok()) {
+                    ksub(num(sizes[s]), "v");
+                    put_hexbytes(pbuf, sizes[s]);
+                }
+                pDestroyHash(h);
+            }
+            nl();
+            close_alg(alg);
+        }
+        BH hm = open_alg(L"SHA3-256", F_HMAC);
+        if (hm) {
+            line("x3kdf", "capi-hmac", L"SHA3-256", 0);
+            static const ULONG sz[] = {32, 33, 64};
+            for (unsigned s = 0; s < N(sz); s++) {
+                BH h = 0;
+                if (pCreateHash(hm, &h, 0, 0, key16, 16, 0) != 0)
+                    break;
+                pHashData(h, (UCHAR *)"abc", 3, 0);
+                fill(pbuf, 300, 0xCC);
+                G(pCapi(h, 0, pbuf, sz[s], 0));
+                kst(num(sz[s]));
+                if (ok()) {
+                    ksub(num(sz[s]), "v");
+                    put_hexbytes(pbuf, sz[s]);
+                }
+                pDestroyHash(h);
+            }
+            nl();
+            close_alg(hm);
+        }
+    }
+}
+
+// ------------------------------------------------------------ gaps
+
+// Points D584 and D585 recorded as minwine's choice without an observation
+// ("not observed"), asked on build 26100.
+static void fam_gaps(void) {
+    if (!need("gaps", 1))
+        return;
+    // D585 item 2: AES-GMAC as PBKDF2's PRF with a password of a valid key
+    // length.
+    BH gm = open_alg(L"AES-GMAC", 0);
+    if (gm && pPbkdf2) {
+        line("gaps", "pbkdf2-gmac", 0, 0);
+        static const ULONG pl[] = {16, 24, 32, 12};
+        for (unsigned i = 0; i < N(pl); i++) {
+            G(pPbkdf2(gm, pattern, pl[i], (UCHAR *)"salt", 4, 2, pbuf, 32, 0));
+            kst(num(pl[i]));
+        }
+        nl();
+    }
+    close_alg(gm);
+    // D585 item 3: DeriveKeyCapi on AES-CMAC past 16 bytes, and on HMAC
+    // objects past the digest length.
+    if (pCapi) {
+        static const struct {
+            const char *k;
+            const WCHAR *alg;
+            ULONG flags;
+            const unsigned char *key;
+            ULONG kl;
+            ULONG sizes[4];
+        } cs[] = {{"cmac", L"AES-CMAC", 0, cmac_k128, 16, {16, 17, 32, 33}},
+                  {"hmac-sha1", L"SHA1", F_HMAC, key16, 16, {20, 21, 40, 41}},
+                  {"hmac-sha256", L"SHA256", F_HMAC, key16, 16, {32, 33, 64, 65}},
+                  {"hmac-md5", L"MD5", F_HMAC, key16, 16, {16, 17, 32, 33}}};
+        for (unsigned c = 0; c < N(cs); c++) {
+            BH alg = open_alg(cs[c].alg, cs[c].flags);
+            if (!alg)
+                continue;
+            line("gaps", "capi", 0, cs[c].k);
+            for (unsigned s = 0; s < 4; s++) {
+                BH h = 0;
+                if (pCreateHash(alg, &h, 0, 0, (UCHAR *)cs[c].key, cs[c].kl, 0) != 0)
+                    break;
+                pHashData(h, (UCHAR *)"abc", 3, 0);
+                fill(pbuf, 300, 0xCC);
+                G(pCapi(h, 0, pbuf, cs[c].sizes[s], 0));
+                kst(num(cs[c].sizes[s]));
+                if (ok()) {
+                    ksub(num(cs[c].sizes[s]), "v");
+                    put_hexbytes(pbuf, cs[c].sizes[s]);
+                }
+                pDestroyHash(h);
+            }
+            nl();
+            close_alg(alg);
+        }
+    }
+    if (!pGenKey || !pKdf)
+        return;
+    // D585 item 5: SP800_108's KDF_KEYBITLENGTH of 0, not a whole byte, and
+    // past cbDerivedKey (32).
+    BH k = kdf_key(L"SP800_108_CTR_HMAC", pattern, 32);
+    if (k) {
+        static ULONG bits[] = {0, 7, 8, 9, 256, 264, 0x80000000u};
+        for (unsigned i = 0; i < N(bits); i++) {
+            bd_reset();
+            list_108();
+            bd_add(KDF_KEYBITLENGTH, &bits[i], 4);
+            derive("gaps", "keybitlength", 0, num(bits[i]), k, &bd, 32, 0, 0);
+        }
+        // A generic parameter with a label (D585: STATUS_INVALID_PARAMETER),
+        // and with only the hash.
+        bd_reset();
+        bd_hash(L"SHA256");
+        bd_add(KDF_GENERIC_PARAMETER, generic, 16);
+        derive("gaps", "108-generic-only", 0, 0, k, &bd, 32, 0, 0);
+        pDestroyKey(k);
+    }
+    // SP800_56A_CONCAT with a generic parameter and the parts; with the
+    // generic parameter only.
+    k = kdf_key(L"SP800_56A_CONCAT", pattern, 32);
+    if (k) {
+        bd_reset();
+        list_56a();
+        bd_add(KDF_GENERIC_PARAMETER, generic, 16);
+        derive("gaps", "56a-generic-and-parts", 0, 0, k, &bd, 32, 0, 0);
+        bd_reset();
+        bd_hash(L"SHA256");
+        bd_add(KDF_GENERIC_PARAMETER, generic, 16);
+        derive("gaps", "56a-generic-only", 0, 0, k, &bd, 32, 0, 0);
+        // The hash name's size on build 26100: 1, 2 and 4 bytes of "SHA256".
+        static const ULONG cbs[] = {1, 2, 4, 6, 8};
+        for (unsigned i = 0; i < N(cbs); i++) {
+            bd_reset();
+            list_56a();
+            bb[bd.cBuffers - 1].cbBuffer = cbs[i];
+            derive("gaps", "56a-hash-cb", 0, num(cbs[i]), k, &bd, 32, 0, 0);
+        }
+        pDestroyKey(k);
+    }
+    // D585 item 6: HKDF finalized without a hash. 26100 raised an access
+    // violation for HkdfSaltAndFinalize with a 13-byte salt (r2
+    // hkdf-order-props); here an empty salt, the PRK form, and a salt
+    // after a refused hash.
+    static unsigned char ikm2[22];
+    fill(ikm2, 22, 0x0b);
+    static const struct {
+        const char *k;
+        int bad_hash, prk;
+        ULONG cb;
+    } hc[] = {{"salt-null0", 0, 0, 0}, {"salt13", 0, 0, 13}, {"prk-null0", 0, 1, 0}, {"prk32", 0, 1, 32},
+              {"salt13-after-bad-hash", 1, 0, 13}};
+    for (unsigned i = 0; i < N(hc); i++) {
+        k = kdf_key(L"HKDF", ikm2, 22);
+        if (!k)
+            break;
+        line("gaps", "hkdf-no-hash", 0, hc[i].k);
+        if (hc[i].bad_hash)
+            kset("hash", k, L"HkdfHashAlgorithm", L"NOPE", wbytes(L"NOPE"));
+        kset("final", k, hc[i].prk ? L"HkdfPrkAndFinalize" : L"HkdfSaltAndFinalize",
+             hc[i].cb ? (hc[i].prk ? pattern : hk_salt) : 0, hc[i].cb);
+        kset("hash-after", k, L"HkdfHashAlgorithm", L"SHA256", wbytes(L"SHA256"));
+        nl();
+        pDestroyKey(k);
+    }
+    // PBKDF2 with a salt and a generic parameter.
+    k = kdf_key(L"PBKDF2", "password", 8);
+    if (k) {
+        bd_reset();
+        list_pbkdf2();
+        bd_add(KDF_GENERIC_PARAMETER, "salt", 4);
+        derive("gaps", "pbkdf2-generic-and-salt", 0, 0, k, &bd, 32, 0, 0);
+        pDestroyKey(k);
+    }
+}
+
 // ------------------------------------------------------------ hazard
 
 // The out-of-range hash indexes of multi's error cases, last because build
@@ -3309,7 +4922,10 @@ static void fam_prec(void) {
 static void fam_multi_late(void) {
     if (!need("multi-late", pCreateMulti && pProcessMulti))
         return;
-    BH alg = open_alg(L"SHA256", 0);
+    // Opened with BCRYPT_MULTI_FLAG (0x40): without it CreateMultiHash is
+    // STATUS_NOT_SUPPORTED (multi-alg-SHA256-0x0), which emptied this family
+    // in runs r1 to r3 (D584).
+    BH alg = open_alg(L"SHA256", F_MULTI);
     if (!alg)
         return;
     BH h = 0;
@@ -3385,12 +5001,16 @@ static void fam_hazard(void) {
             pDestroyKey(k);
         }
         if (pCreateMulti && pProcessMulti) {
+            // Its own handle opened with BCRYPT_MULTI_FLAG (runs r1 to r3
+            // used `alg`, opened without it, so "multi-ops" never printed).
+            BH malg = open_alg(L"SHA256", F_MULTI);
             BH m = 0;
-            if (pCreateMulti(alg, &m, 2, 0, 0, 0, 0, 0) == 0) {
+            if (malg && pCreateMulti(malg, &m, 2, 0, 0, 0, 0, 0) == 0) {
                 G(pProcessMulti(m, 1, unmapped, 24, 0));
                 kst("multi-ops");
                 pDestroyHash(m);
             }
+            close_alg(malg);
         }
         nl();
     }
@@ -3414,7 +5034,12 @@ void entry(void) {
                 {"dup", fam_dup},       {"destroy", fam_destroy}, {"oneshot", fam_oneshot}, {"hprops", fam_hprops},
                 {"gmac", fam_gmac},     {"cmac", fam_cmac},     {"multi", fam_multi},   {"pbkdf2", fam_pbkdf2},
                 {"capi", fam_capi},     {"kdfkey", fam_kdfkey}, {"kdf", fam_kdf},       {"hkdf", fam_hkdf},
-                {"prec", fam_prec},     {"hazard", fam_hazard}, {"multi-late", fam_multi_late}};
+                {"prec", fam_prec},
+                // Slice 2a (D587): the SHA-3 family and the points D584 to D586 leave open.
+                {"x3kat", fam_x3kat},   {"x3create", fam_x3create}, {"x3xof", fam_x3xof}, {"x3custom", fam_x3custom},
+                {"x3reuse", fam_x3reuse}, {"x3oneshot", fam_x3oneshot}, {"x3props", fam_x3props},
+                {"x3multi", fam_x3multi}, {"x3kdf", fam_x3kdf}, {"gaps", fam_gaps},
+                {"hazard", fam_hazard}, {"multi-late", fam_multi_late}};
     for (unsigned i = 0; i < N(fams); i++)
         if (!fam(fams[i].name, fams[i].fn))
             break;

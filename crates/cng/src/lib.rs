@@ -31,6 +31,8 @@
 
 pub mod curves;
 pub mod fips;
+pub mod gmac;
+pub mod hash;
 pub mod names;
 pub mod open;
 pub mod prop;
@@ -48,6 +50,7 @@ mod tests;
 /// The NTSTATUS values bcrypt answers.
 pub mod status {
     pub const SUCCESS: u32 = 0;
+    pub const UNSUCCESSFUL: u32 = 0xC000_0001;
     pub const NOT_IMPLEMENTED: u32 = 0xC000_0002;
     pub const ACCESS_VIOLATION: u32 = 0xC000_0005;
     pub const INVALID_HANDLE: u32 = 0xC000_0008;
@@ -56,6 +59,8 @@ pub mod status {
     pub const ACCESS_DENIED: u32 = 0xC000_0022;
     pub const BUFFER_TOO_SMALL: u32 = 0xC000_0023;
     pub const NOT_SUPPORTED: u32 = 0xC000_00BB;
+    pub const INVALID_BUFFER_SIZE: u32 = 0xC000_0206;
+    pub const REQUEST_OUT_OF_SEQUENCE: u32 = 0xC000_042A;
     pub const NOT_FOUND: u32 = 0xC000_0225;
 }
 

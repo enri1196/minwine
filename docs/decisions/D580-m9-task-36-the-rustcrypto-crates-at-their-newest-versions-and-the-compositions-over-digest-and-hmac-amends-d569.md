@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D585, D586, D590
 - **Superseded by:** —
 
 **Decision.** Task 36's primitives are RustCrypto crates pinned at their

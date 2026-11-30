@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D584, D585
 - **Superseded by:** —
 
 **Decision.** `bcrypt.dll` reads `BCryptKeyDerivation`'s parameter list
