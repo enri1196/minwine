@@ -1,0 +1,21 @@
+load: ok
+kat: ok
+create: ok
+data: ok
+finish: ok
+dup: ok
+destroy: ok
+oneshot: ok
+hprops: ok
+gmac: ok
+cmac: ok
+prec: ok
+x3kat: ok
+x3create: ok
+x3xof: ok
+x3custom: ok
+x3reuse: ok
+x3oneshot: ok
+x3props: ok
+hazard: ok
+m9 bcrypt hash: pass
