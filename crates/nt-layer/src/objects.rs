@@ -121,7 +121,9 @@ fn lookup(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<(Object, u32, bool, b
 
 fn type_name(o: &Object) -> &'static str {
     match o {
-        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => "File",
+        Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
+            "File"
+        }
         Object::Process | Object::Child(_) => "Process",
         Object::Thread(_) | Object::ChildThread(_) => "Thread",
         Object::Key(_) => "Key",
@@ -191,6 +193,7 @@ pub(crate) fn query(
                     format!("{}{}", root.device_prefix(), files::volume_path(&path))
                 }
                 Object::NullDevice => r"\Device\Null".to_string(),
+                Object::CngDevice(_) => r"\Device\CNG".to_string(),
                 Object::StdStream(StdStream::Stdin | StdStream::Stdout | StdStream::Stderr) => String::new(),
                 Object::Process | Object::Thread(_) | Object::Child(_) | Object::ChildThread(_) => String::new(),
                 Object::Sync(s) => s.name.clone().unwrap_or_default(),

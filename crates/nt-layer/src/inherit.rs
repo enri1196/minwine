@@ -66,6 +66,8 @@ pub mod kind {
     pub const IO_COMPLETION: u16 = 11;
     /// An anonymous pipe end (D282).
     pub const PIPE: u16 = 12;
+    /// `\Device\CNG` (D575): its open's synchronous options.
+    pub const CNG_DEVICE: u16 = 13;
 }
 
 /// One inherited handle (D271).
@@ -96,6 +98,10 @@ pub enum Inherited {
         event: Option<ObjId>,
     },
     NullDevice,
+    /// `\Device\CNG` (D575): the open's synchronous options.
+    CngDevice {
+        mode: u32,
+    },
     StdStream(StdStream),
     Sync {
         kind: SyncKind,
@@ -143,6 +149,7 @@ impl Inherited {
         match self {
             Inherited::File { .. } => kind::FILE,
             Inherited::NullDevice => kind::NULL_DEVICE,
+            Inherited::CngDevice { .. } => kind::CNG_DEVICE,
             Inherited::StdStream(_) => kind::STD_STREAM,
             Inherited::Sync { kind: SyncKind::Event, .. } => kind::EVENT,
             Inherited::Sync { kind: SyncKind::Mutant, .. } => kind::MUTANT,
@@ -383,6 +390,7 @@ impl NtLayer {
             let object = match e.object.clone() {
                 Object::File(f) => self.export_file(&f, &mut fds)?,
                 Object::NullDevice => Inherited::NullDevice,
+                Object::CngDevice(d) => Inherited::CngDevice { mode: d.mode },
                 Object::StdStream(s) => Inherited::StdStream(s),
                 Object::Sync(s) => {
                     let id = if s.kind == SyncKind::Timer {
@@ -696,6 +704,7 @@ fn import(
                 }
             }
             Inherited::NullDevice => Object::NullDevice,
+            Inherited::CngDevice { mode } => Object::CngDevice(crate::cng::CngDevice { mode: *mode }),
             Inherited::StdStream(s) => Object::StdStream(*s),
             Inherited::Sync { kind, id, name } => {
                 let s = match syncs.get(id) {

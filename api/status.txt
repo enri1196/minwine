@@ -2485,6 +2485,16 @@ ntdll.dll ZwCreateNamedPipeFile                         partial  tests=nt_layer:
 ntdll.dll NtFsControlFile                               partial  tests=nt_layer::tests::m9_pipes,nt_layer::tests::m9_named_pipes,nt_layer::tests::m9_fsctl,nt_abi::tests,conformance:m9_copyfile   # pipe codes (D282, D284); on files FSCTL_SET_SPARSE, _SET_ZERO_DATA, _QUERY_ALLOCATED_RANGES, _GET_REPARSE_POINT, _GET_COMPRESSION and the private range copy (D302); other file codes STATUS_INVALID_DEVICE_REQUEST
 ntdll.dll ZwFsControlFile                               partial  tests=nt_layer::tests::m9_pipes,nt_abi::tests   # (alias of NtFsControlFile)
 
+# M9 Task 35 (D571, D575): NtDeviceIoControlFile, for bcrypt's entropy path.
+# \Device\CNG answers IOCTL_KSEC_RNG and IOCTL_KSEC_RNG_REKEY with getrandom
+# bytes and every other KSEC code, \Device\Null, disk files, wrong handles
+# and wrong objects as native runs r1 and r2 show. Partial: directories, pipe
+# ends and std streams are STATUS_NOT_IMPLEMENTED (not observed), the seven
+# METHOD_OUT_DIRECT KSEC codes Windows serves are STATUS_NOT_IMPLEMENTED, and
+# no conformance case runs the call yet (the bcrypt case will).
+ntdll.dll NtDeviceIoControlFile                         partial  tests=nt_layer::tests::m9_cng,nt_layer::cng::tests,nt_abi::tests   # \Device\CNG's RNG codes (D575); other objects and codes as r1/r2 show
+ntdll.dll ZwDeviceIoControlFile                         partial  tests=nt_layer::tests::m9_cng,nt_abi::tests   # (alias of NtDeviceIoControlFile)
+
 # M9 Task 16 (D297, D298): directory change notifications over one inotify
 # instance per watched directory file object, read in the background by the
 # reactor; records in FILE_NOTIFY_INFORMATION form; the buffer the first

@@ -442,7 +442,11 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
             let e = b.handles.get(h)?;
             let f = match &e.object {
                 Object::File(f) if !f.is_dir && f.pipe.is_none() => f.clone(),
-                Object::File(_) | Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => {
+                Object::File(_)
+                | Object::StdStream(_)
+                | Object::NullDevice
+                | Object::NamedPipeRoot
+                | Object::CngDevice(_) => {
                     return Err(NtStatus::INVALID_FILE_FOR_SECTION);
                 }
                 _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),

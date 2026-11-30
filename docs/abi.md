@@ -194,6 +194,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 147 | NtAlertResumeThread | Broker | 2 |
 | 148 | NtCancelSynchronousIoFile | Broker | 3 |
 | 149 | NtQuerySection | Broker | 5 |
+| 153 | NtDeviceIoControlFile | Broker | 10 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -1622,6 +1623,60 @@ guests.
   second open file description; the copy is `copy_file_range` with a host
   read/write fallback. Nothing of it is guest-visible beyond the values
   above.
+
+## M9 \Device\CNG and NtDeviceIoControlFile (D571, D574, D575)
+
+- **`NtDeviceIoControlFile` = 153** (`Broker`, ten arguments: FileHandle,
+  Event, ApcRoutine, ApcContext, IoStatusBlock, IoControlCode, InputBuffer,
+  InputBufferLength, OutputBuffer, OutputBufferLength); ntdll exports it and
+  `ZwDeviceIoControlFile`. Decode: a NULL `IO_STATUS_BLOCK` is
+  `STATUS_ACCESS_VIOLATION` before the handle, a misaligned one
+  `STATUS_DATATYPE_MISALIGNMENT`; a NULL input is no input whatever its
+  length, any other input is copied in (at most `Limits::max_info_len`,
+  64 KiB, else `STATUS_INVALID_PARAMETER`); the output address and length
+  go to the device as given (a wrapping range is `STATUS_ACCESS_VIOLATION`).
+- **By handle:** NULL, invalid or stale `STATUS_INVALID_HANDLE`; a
+  pseudo-handle or a non-file object `STATUS_OBJECT_TYPE_MISMATCH`;
+  `\Device\Null` `STATUS_INVALID_DEVICE_REQUEST` and a disk file
+  `STATUS_INVALID_PARAMETER` for every code; directories, pipe ends, the pipe
+  root and std streams `STATUS_NOT_IMPLEMENTED` (not observed natively).
+  kernelbase's `DeviceIoControl` does not use the call (D568 item 4).
+- **`\Device\CNG`** (`NtPath::CngDevice`): the name in any case, with a
+  trailing `\` or any sub-path; no DOS name. Every disposition opens it,
+  with Information 0. Granted access: a mapped mask inside 0x0012008B, else
+  `STATUS_INVALID_PARAMETER`; 0 is `STATUS_ACCESS_DENIED`. No host
+  descriptor; inherited as record kind 13 (the synchronous options, a
+  `u32`). `NtQueryObject`: type `File`, name `\Device\CNG`.
+  `FileFsDeviceInformation`: type 0x3F (`FILE_DEVICE_CRYPT_PROVIDER`),
+  characteristics 0x100 (`FILE_DEVICE_SECURE_OPEN`); other volume classes
+  `STATUS_INVALID_INFO_CLASS`. `FileModeInformation` is the open's
+  synchronous options; `FileBasicInformation` needs `FILE_READ_ATTRIBUTES`.
+  `NtReadFile` is `STATUS_END_OF_FILE` (no `IO_STATUS_BLOCK`), `NtWriteFile`
+  with write access and `NtFlushBuffersFile` `STATUS_NOT_IMPLEMENTED`, every
+  `NtFsControlFile` code `STATUS_INVALID_DEVICE_REQUEST`. Waits: always
+  signalled.
+- **Codes on `\Device\CNG`:** the code's access bits first
+  (`FILE_READ_ACCESS` needs `FILE_READ_DATA`, `FILE_WRITE_ACCESS`
+  `FILE_WRITE_DATA`, else `STATUS_ACCESS_DENIED`). `IOCTL_KSEC_RNG`
+  (0x390004) and `IOCTL_KSEC_RNG_REKEY` (0x390008): OutputBufferLength
+  random bytes, Information = that length; a NULL output with a length, or
+  no output and no input length, `STATUS_INVALID_PARAMETER`; an output
+  length 0 with an input length succeeds with 0; above 64 MiB
+  `STATUS_INSUFFICIENT_RESOURCES`; an unwritable output
+  `STATUS_ACCESS_VIOLATION`; the input is ignored. 0x39000E, 0x390012,
+  0x390016, 0x39001A, 0x39001E, 0x390022, 0x39007A: `STATUS_NOT_IMPLEMENTED`
+  (Windows serves them); 0x390024, 0x390040, 0x390044, 0x390048, 0x390064,
+  0x39007E: `STATUS_ACCESS_DENIED`; 0x390073, 0x390074, 0x390084:
+  `STATUS_INVALID_PARAMETER`; every other code `STATUS_NOT_SUPPORTED`.
+- **Completion:** a Task 09 request (`Operation::Random`) on the blocking
+  executor: the bytes as a read's data, then the `IO_STATUS_BLOCK`, the
+  event, the APC; before the call returns, on an asynchronous handle too. A
+  refusal is returned only. The bytes come from the host's `getrandom`
+  (`sys::random`) in 64 KiB chunks; a host failure is
+  `STATUS_UNSUCCESSFUL` with nothing written and one diagnostics line per
+  process.
+- **The bcrypt matrix** the next slices build from is the generated
+  `docs/m9-cng-matrix.tsv` (`docs/m9-cng-matrix.awk`, D574).
 
 ## M9 CreateProcess (D278)
 

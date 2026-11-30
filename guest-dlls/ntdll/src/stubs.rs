@@ -561,6 +561,41 @@ pub extern "system" fn NtFsControlFile(
     call(Sysno::NtFsControlFile, &args)
 }
 
+/// `NTSTATUS NtDeviceIoControlFile(HANDLE FileHandle, HANDLE Event,
+/// PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock,
+/// ULONG IoControlCode, PVOID InputBuffer, ULONG InputBufferLength,
+/// PVOID OutputBuffer, ULONG OutputBufferLength)` (M9 Task 35, D575):
+/// `\Device\CNG`'s `IOCTL_KSEC_RNG` and `IOCTL_KSEC_RNG_REKEY`; the answers
+/// of other objects and codes the native runs showed
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtDeviceIoControlFile(
+    file: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    code: u32,
+    input: u64,
+    input_length: u32,
+    output: u64,
+    output_length: u32,
+) -> u32 {
+    let args = [
+        file,
+        event,
+        apc_routine,
+        apc_context,
+        io_status,
+        code as u64,
+        input,
+        input_length as u64,
+        output,
+        output_length as u64,
+    ];
+    call(Sysno::NtDeviceIoControlFile, &args)
+}
+
 /// `NTSTATUS NtNotifyChangeDirectoryFile(HANDLE FileHandle, HANDLE Event,
 /// PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock,
 /// PVOID Buffer, ULONG Length, ULONG CompletionFilter, BOOLEAN WatchTree)` (D297)

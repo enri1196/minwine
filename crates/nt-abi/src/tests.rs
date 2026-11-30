@@ -1166,6 +1166,49 @@ fn fs_control_file_decodes() {
 }
 
 #[test]
+fn device_io_control_file_decodes() {
+    // D575: (FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock,
+    // IoControlCode, InputBuffer, InputBufferLength, OutputBuffer,
+    // OutputBufferLength); the input is copied in, the output left as given.
+    let m = mem();
+    let c = |iosb, input, ilen, output, olen| {
+        RawCall::new(Sysno::NtDeviceIoControlFile, &[8, 4, 0x1000, 0x55, iosb, 0x39_0004, input, ilen, output, olen])
+    };
+    let expect = |input: &[u8], input_length, output, output_length| {
+        Ok(NtRequest::DeviceIoControlFile {
+            file: Handle(8),
+            notify: IoNotify { event: Handle(4), apc_routine: 0x1000, apc_context: 0x55 },
+            io_status: GuestPtr::new(IOSB),
+            code: 0x39_0004,
+            input: input.to_vec(),
+            input_length,
+            output: GuestPtr::new(output),
+            output_length,
+        })
+    };
+    assert_eq!(d(c(IOSB, BUF, 5, OUT, 1000), &m), expect(b"hello", 5, OUT, 1000), "the output length is kept");
+    // A NULL input is no input, whatever its length (cng-ioctl-input-len-no-buf).
+    assert_eq!(d(c(IOSB, 0, 16, OUT, 16), &m), expect(b"", 16, OUT, 16));
+    // A NULL output goes to the device, which answers it (cng-ioctl-null-out16).
+    assert_eq!(d(c(IOSB, 0, 0, 0, 16), &m), expect(b"", 0, 0, 16));
+    assert_eq!(d(c(IOSB, 0, 0, OUT, u32::MAX as u64), &m), expect(b"", 0, OUT, u32::MAX), "no bound at decode");
+    // The upper halves of the ULONG arguments are ignored.
+    let hi = RawCall::new(
+        Sysno::NtDeviceIoControlFile,
+        &[8, 4, 0x1000, 0x55, IOSB, 0xFFFF_FFFF_0039_0004, BUF, 0xAB00_0000_0000_0005, OUT, 0xCD00_0000_0000_0010],
+    );
+    assert_eq!(d(hi, &m), expect(b"hello", 5, OUT, 16));
+    // The IO_STATUS_BLOCK first (cng-ioctl-null-iosb), then its alignment.
+    assert_eq!(d(c(0, 0, 0, 0, 16), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(IOSB + 1, BUF, 5, OUT, 16), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    // A wrapping output, an unreadable or oversized input.
+    assert_eq!(d(c(IOSB, BUF, 0, u64::MAX - 4, 16), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(IOSB, 0x7000_0000, 8, OUT, 16), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(IOSB, BUF, 1 << 20, OUT, 16), &m), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(d(c(IOSB, BUF, 0, OUT, 16), &m), expect(b"", 0, OUT, 16), "a zero-length input");
+}
+
+#[test]
 fn notify_change_directory_file_decodes() {
     // D297: (FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock,
     // Buffer, Length, CompletionFilter, WatchTree[, Class]).

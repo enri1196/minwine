@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D574
 - **Superseded by:** —
 
 **Decision.** Provider and object state is guest-side, in `bcrypt.dll`,

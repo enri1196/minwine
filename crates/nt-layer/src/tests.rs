@@ -758,6 +758,7 @@ mod inherit;
 mod m4;
 mod m6;
 mod m9_async;
+mod m9_cng;
 mod m9_dirnotify;
 mod m9_fsctl;
 mod m9_io;

@@ -1,0 +1,883 @@
+# m9-cng-matrix.tsv: Windows 10 19045's bcrypt matrix, frozen by D574. Generated; do not edit.
+# Source: docs/m9-evidence/task35-bcrypt-r2-windows/m9_bcrypt_probe/m9_bcrypt_probe-stdout.txt
+# Generator: awk -v drop='CHACHA20_POLY1305' -f docs/m9-cng-matrix.awk <source>
+alg	0	AES	1	0x0
+alg	1	3DES	1	0x0
+alg	2	3DES_112	1	0x0
+alg	3	XTS-AES	1	0x0
+alg	4	DESX	1	0x0
+alg	5	DES	1	0x0
+alg	6	RC2	1	0x0
+alg	7	RC4	1	0x0
+alg	8	SHA256	2	0x0
+alg	9	SHA384	2	0x0
+alg	10	SHA512	2	0x0
+alg	11	SHA1	2	0x0
+alg	12	MD5	2	0x0
+alg	13	MD4	2	0x0
+alg	14	MD2	2	0x0
+alg	15	AES-GMAC	2	0x0
+alg	16	AES-CMAC	2	0x0
+alg	17	RSA	3	0x0
+alg	18	DH	4	0x0
+alg	19	ECDH_P256	4	0x0
+alg	20	ECDH_P384	4	0x0
+alg	21	ECDH_P521	4	0x0
+alg	22	ECDH	4	0x0
+alg	23	RSA_SIGN	5	0x0
+alg	24	ECDSA_P256	5	0x0
+alg	25	ECDSA_P384	5	0x0
+alg	26	ECDSA_P521	5	0x0
+alg	27	ECDSA	5	0x0
+alg	28	DSA	5	0x0
+alg	29	RNG	6	0x0
+alg	30	FIPS186DSARNG	6	0x0
+alg	31	DUALECRNG	6	0x0
+alg	32	SP800_108_CTR_HMAC	7	0x0
+alg	33	SP800_56A_CONCAT	7	0x0
+alg	34	PBKDF2	7	0x0
+alg	35	CAPI_KDF	7	0x0
+alg	36	TLS1_1_KDF	7	0x0
+alg	37	TLS1_2_KDF	7	0x0
+alg	38	HKDF	7	0x0
+enum	0x0	0x0	39	AES,3DES,3DES_112,XTS-AES,DESX,DES,RC2,RC4,SHA256,SHA384,SHA512,SHA1,MD5,MD4,MD2,AES-GMAC,AES-CMAC,RSA,DH,ECDH_P256,ECDH_P384,ECDH_P521,ECDH,RSA_SIGN,ECDSA_P256,ECDSA_P384,ECDSA_P521,ECDSA,DSA,RNG,FIPS186DSARNG,DUALECRNG,SP800_108_CTR_HMAC,SP800_56A_CONCAT,PBKDF2,CAPI_KDF,TLS1_1_KDF,TLS1_2_KDF,HKDF
+enum	0x1	0x0	8	AES,3DES,3DES_112,XTS-AES,DESX,DES,RC2,RC4
+enum	0x2	0x0	9	SHA256,SHA384,SHA512,SHA1,MD5,MD4,MD2,AES-GMAC,AES-CMAC
+enum	0x4	0x0	1	RSA
+enum	0x8	0x0	5	DH,ECDH_P256,ECDH_P384,ECDH_P521,ECDH
+enum	0x10	0x0	6	RSA_SIGN,ECDSA_P256,ECDSA_P384,ECDSA_P521,ECDSA,DSA
+enum	0x20	0x0	3	RNG,FIPS186DSARNG,DUALECRNG
+enum	0x40	0x0	7	SP800_108_CTR_HMAC,SP800_56A_CONCAT,PBKDF2,CAPI_KDF,TLS1_1_KDF,TLS1_2_KDF,HKDF
+enum	0x7f	0x0	39	AES,3DES,3DES_112,XTS-AES,DESX,DES,RC2,RC4,SHA256,SHA384,SHA512,SHA1,MD5,MD4,MD2,AES-GMAC,AES-CMAC,RSA,DH,ECDH_P256,ECDH_P384,ECDH_P521,ECDH,RSA_SIGN,ECDSA_P256,ECDSA_P384,ECDSA_P521,ECDSA,DSA,RNG,FIPS186DSARNG,DUALECRNG,SP800_108_CTR_HMAC,SP800_56A_CONCAT,PBKDF2,CAPI_KDF,TLS1_1_KDF,TLS1_2_KDF,HKDF
+enum	0x80	0xc000000d	-	-
+enum	0x100	0xc000000d	-	-
+enum	0xffffffff	0xc000000d	-	-
+enum-case	enum-mask0x7f-0x1	st=0xc000000d	count=untouched	list=untouched
+enum-case	enum-mask0x7f-0x80000000	st=0xc000000d	count=untouched	list=untouched
+enum-case	enum-null-count	st=0xc000000d	list=untouched
+enum-case	enum-null-list	st=0xc000000d
+provider	AES	0x0	1	Microsoft Primitive Provider
+provider	3DES	0x0	1	Microsoft Primitive Provider
+provider	3DES_112	0x0	1	Microsoft Primitive Provider
+provider	XTS-AES	0x0	1	Microsoft Primitive Provider
+provider	DESX	0x0	1	Microsoft Primitive Provider
+provider	DES	0x0	1	Microsoft Primitive Provider
+provider	RC2	0x0	1	Microsoft Primitive Provider
+provider	RC4	0x0	1	Microsoft Primitive Provider
+provider	SHA256	0x0	1	Microsoft Primitive Provider
+provider	SHA384	0x0	1	Microsoft Primitive Provider
+provider	SHA512	0x0	1	Microsoft Primitive Provider
+provider	SHA1	0x0	1	Microsoft Primitive Provider
+provider	MD5	0x0	1	Microsoft Primitive Provider
+provider	MD4	0x0	1	Microsoft Primitive Provider
+provider	MD2	0x0	1	Microsoft Primitive Provider
+provider	AES-GMAC	0x0	1	Microsoft Primitive Provider
+provider	AES-CMAC	0x0	1	Microsoft Primitive Provider
+provider	RSA	0x0	1	Microsoft Primitive Provider
+provider	DH	0x0	1	Microsoft Primitive Provider
+provider	ECDH_P256	0x0	1	Microsoft Primitive Provider
+provider	ECDH_P384	0x0	1	Microsoft Primitive Provider
+provider	ECDH_P521	0x0	1	Microsoft Primitive Provider
+provider	ECDH	0x0	1	Microsoft Primitive Provider
+provider	RSA_SIGN	0x0	1	Microsoft Primitive Provider
+provider	ECDSA_P256	0x0	1	Microsoft Primitive Provider
+provider	ECDSA_P384	0x0	1	Microsoft Primitive Provider
+provider	ECDSA_P521	0x0	1	Microsoft Primitive Provider
+provider	ECDSA	0x0	1	Microsoft Primitive Provider
+provider	DSA	0x0	1	Microsoft Primitive Provider
+provider	RNG	0x0	1	Microsoft Primitive Provider
+provider	FIPS186DSARNG	0x0	1	Microsoft Primitive Provider
+provider	DUALECRNG	0x0	1	Microsoft Primitive Provider
+provider	SP800_108_CTR_HMAC	0x0	1	Microsoft Primitive Provider
+provider	SP800_56A_CONCAT	0x0	1	Microsoft Primitive Provider
+provider	PBKDF2	0x0	1	Microsoft Primitive Provider
+provider	CAPI_KDF	0x0	1	Microsoft Primitive Provider
+provider	TLS1_1_KDF	0x0	1	Microsoft Primitive Provider
+provider	TLS1_2_KDF	0x0	1	Microsoft Primitive Provider
+provider	HKDF	0x0	1	Microsoft Primitive Provider
+provider-case	providers-lower-aes	st=0x0	count=1	list=set	name=Microsoft Primitive Provider	off=8	heap=process	heapsize=66
+provider-case	providers-unknown-NOPE	st=0xc0000225	count=0	list=null
+provider-case	providers-empty-(empty)	st=0xc000000d	count=untouched	list=untouched
+provider-case	providers-null	st=0xc000000d	count=untouched	list=untouched
+provider-case	providers-flags1-AES	st=0xc000000d	count=untouched	list=untouched
+provider-case	providers-flags80000000-AES	st=0xc000000d	count=untouched	list=untouched
+provider-case	providers-null-count	st=0xc000000d
+provider-case	providers-null-list	st=0xc000000d
+open	AES	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	3DES	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	3DES_112	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	XTS-AES	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	DESX	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	DES	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	RC2	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	RC4	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	SHA256	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0x0	f28=0x0	f2=0xc000000d	f4=0xc00000bb	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	SHA384	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0x0	f28=0x0	f2=0xc000000d	f4=0xc00000bb	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	SHA512	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0x0	f28=0x0	f2=0xc000000d	f4=0xc00000bb	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	SHA1	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0x0	f28=0x0	f2=0xc000000d	f4=0xc00000bb	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	MD5	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0x0	f28=0x0	f2=0xc000000d	f4=0xc00000bb	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	MD4	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0x0	f28=0x0	f2=0xc000000d	f4=0xc00000bb	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	MD2	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0x0	f28=0x0	f2=0xc000000d	f4=0xc00000bb	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	AES-GMAC	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc00000bb	f10=0xc000000d	f20=0x0	f28=0xc00000bb	f2=0xc000000d	f4=0xc00000bb	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	AES-CMAC	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0x0	f10=0xc000000d	f20=0x0	f28=0x0	f2=0xc000000d	f4=0xc00000bb	f40=0x0	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	RSA	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	DH	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	ECDH_P256	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	ECDH_P384	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	ECDH_P521	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	ECDH	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	RSA_SIGN	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	ECDSA_P256	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	ECDSA_P384	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	ECDSA_P521	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	ECDSA	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	DSA	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	RNG	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	FIPS186DSARNG	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	DUALECRNG	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	SP800_108_CTR_HMAC	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	SP800_56A_CONCAT	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	PBKDF2	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	CAPI_KDF	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	TLS1_1_KDF	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	TLS1_2_KDF	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open	HKDF	null=0x0	prim=0x0	prim-lower=0x0	pcp=0xc0000225	unknown=0xc0000225	out=untouched	empty=0x0	f1=0xc000000d	f8=0xc000000d	f10=0xc000000d	f20=0xc000000d	f28=0xc000000d	f2=0xc000000d	f4=0xc000000d	f40=0xc000000d	f80=0xc000000d	f100=0xc000000d	f9=0xc000000d	f80000000=0xc000000d
+open-case	open-handles	distinct=yes	align16=yes	process-heap=yes
+open-case	open-name-aes	st=0xc00000bb	out=untouched
+open-case	open-name-Aes	st=0xc00000bb	out=untouched
+open-case	open-name-AES\u0020	st=0xc0000225	out=untouched
+open-case	open-name-\u0020AES	st=0xc0000225	out=untouched
+open-case	open-name-sha256	st=0xc00000bb	out=untouched
+open-case	open-name-Sha256	st=0xc00000bb	out=untouched
+open-case	open-name-rng	st=0xc00000bb	out=untouched
+open-case	open-name-NOPE	st=0xc0000225	out=untouched
+open-case	open-name-(empty)	st=0xc000000d	out=untouched
+open-case	open-name-AES\u0100	st=0xc0000225	out=untouched
+open-case	open-name-HMAC	st=0xc0000225	out=untouched
+open-case	open-name-SHA256_HMAC	st=0xc0000225	out=untouched
+open-case	open-name-ECDH_P256	st=0x0	out=set	name-st=0x0	name=ECDH_P256	nul=9
+open-case	open-name-ecdh_p256	st=0xc00000bb	out=untouched
+open-case	open-name-RSA_SIGN	st=0x0	out=set	name-st=0x0	name=RSA_SIGN	nul=8
+open-case	open-name-DH	st=0x0	out=set	name-st=0x0	name=DH	nul=2
+open-case	open-name-XTS-AES	st=0x0	out=set	name-st=0x0	name=XTS-AES	nul=7
+open-case	open-name-SHA3-256	st=0xc0000225	out=untouched
+open-case	open-name-AES-GMAC	st=0x0	out=set	name-st=0x0	name=AES-GMAC	nul=8
+open-case	open-name-AES-CMAC	st=0x0	out=set	name-st=0x0	name=AES-CMAC	nul=8
+open-case	open-name-3DES	st=0x0	out=set	name-st=0x0	name=3DES	nul=4
+open-case	open-name-3des_112	st=0xc00000bb	out=untouched
+open-case	open-null-alg	st=0xc000000d	out=untouched
+open-case	open-null-out	st=0xc000000d
+prop	alg	AES	ObjectLength	4	654
+prop	alg	AES	AlgorithmName	8	AES nul=3
+prop	alg	AES	ProviderHandle	8	same-as-handle
+prop	alg	AES	BlockLength	4	16
+prop	alg	AES	KeyLengths	12	128,256,64
+prop	alg	AES	BlockSizeList	4	16
+prop	alg	AES	ChainingMode	64	ChainingModeCBC nul=15
+prop	alg	AES	MessageBlockLength	4	16
+prop	alg	AES	PrimitiveType	4	1
+prop-status	alg	AES	0xc00000bb	HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	3DES	ObjectLength	4	558
+prop	alg	3DES	AlgorithmName	10	3DES nul=4
+prop	alg	3DES	ProviderHandle	8	same-as-handle
+prop	alg	3DES	BlockLength	4	8
+prop	alg	3DES	KeyLengths	12	192,192,0
+prop	alg	3DES	BlockSizeList	4	8
+prop	alg	3DES	ChainingMode	64	ChainingModeCBC nul=15
+prop	alg	3DES	MessageBlockLength	4	8
+prop	alg	3DES	PrimitiveType	4	1
+prop-status	alg	3DES	0xc00000bb	HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	3DES_112	ObjectLength	4	542
+prop	alg	3DES_112	AlgorithmName	18	3DES_112 nul=8
+prop	alg	3DES_112	ProviderHandle	8	same-as-handle
+prop	alg	3DES_112	BlockLength	4	8
+prop	alg	3DES_112	KeyLengths	12	128,128,0
+prop	alg	3DES_112	BlockSizeList	4	8
+prop	alg	3DES_112	ChainingMode	64	ChainingModeCBC nul=15
+prop	alg	3DES_112	MessageBlockLength	4	8
+prop	alg	3DES_112	PrimitiveType	4	1
+prop-status	alg	3DES_112	0xc00000bb	HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	XTS-AES	ObjectLength	4	1182
+prop	alg	XTS-AES	AlgorithmName	16	XTS-AES nul=7
+prop	alg	XTS-AES	ProviderHandle	8	same-as-handle
+prop	alg	XTS-AES	BlockLength	4	16
+prop	alg	XTS-AES	KeyLengths	12	256,512,128
+prop	alg	XTS-AES	BlockSizeList	4	16
+prop	alg	XTS-AES	ChainingMode	64	ChainingModeN/A nul=15
+prop	alg	XTS-AES	MessageBlockLength	4	0
+prop	alg	XTS-AES	PrimitiveType	4	1
+prop-status	alg	XTS-AES	0xc00000bb	HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	DESX	ObjectLength	4	574
+prop	alg	DESX	AlgorithmName	10	DESX nul=4
+prop	alg	DESX	ProviderHandle	8	same-as-handle
+prop	alg	DESX	BlockLength	4	8
+prop	alg	DESX	KeyLengths	12	192,192,0
+prop	alg	DESX	BlockSizeList	4	8
+prop	alg	DESX	ChainingMode	64	ChainingModeCBC nul=15
+prop	alg	DESX	MessageBlockLength	4	8
+prop	alg	DESX	PrimitiveType	4	1
+prop-status	alg	DESX	0xc00000bb	HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	DES	ObjectLength	4	542
+prop	alg	DES	AlgorithmName	8	DES nul=3
+prop	alg	DES	ProviderHandle	8	same-as-handle
+prop	alg	DES	BlockLength	4	8
+prop	alg	DES	KeyLengths	12	64,64,0
+prop	alg	DES	BlockSizeList	4	8
+prop	alg	DES	ChainingMode	64	ChainingModeCBC nul=15
+prop	alg	DES	MessageBlockLength	4	8
+prop	alg	DES	PrimitiveType	4	1
+prop-status	alg	DES	0xc00000bb	HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	RC2	ObjectLength	4	414
+prop	alg	RC2	AlgorithmName	8	RC2 nul=3
+prop	alg	RC2	ProviderHandle	8	same-as-handle
+prop	alg	RC2	BlockLength	4	8
+prop	alg	RC2	KeyLengths	12	16,128,8
+prop	alg	RC2	BlockSizeList	4	8
+prop	alg	RC2	ChainingMode	64	ChainingModeCBC nul=15
+prop	alg	RC2	EffectiveKeyLength	4	128
+prop	alg	RC2	MessageBlockLength	4	8
+prop	alg	RC2	PrimitiveType	4	1
+prop-status	alg	RC2	0xc00000bb	HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	RC4	ObjectLength	4	654
+prop	alg	RC4	AlgorithmName	8	RC4 nul=3
+prop	alg	RC4	ProviderHandle	8	same-as-handle
+prop	alg	RC4	BlockLength	4	1
+prop	alg	RC4	KeyLengths	12	8,512,8
+prop	alg	RC4	BlockSizeList	4	1
+prop	alg	RC4	ChainingMode	64	ChainingModeN/A nul=15
+prop	alg	RC4	MessageBlockLength	4	1
+prop	alg	RC4	PrimitiveType	4	1
+prop-status	alg	RC4	0xc00000bb	HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	SHA256	ObjectLength	4	326
+prop	alg	SHA256	AlgorithmName	14	SHA256 nul=6
+prop	alg	SHA256	ProviderHandle	8	same-as-handle
+prop	alg	SHA256	HashDigestLength	4	32
+prop	alg	SHA256	HashBlockLength	4	64
+prop	alg	SHA256	MultiObjectLength	8	2676,264
+prop	alg	SHA256	IsKeyedHash	4	0
+prop	alg	SHA256	IsReusableHash	4	0
+prop	alg	SHA256	PrimitiveType	4	2
+prop	alg	SHA256	HashOIDList	72	count:2 arr-off:16 06096086480165030402010500@48 0609608648016503040201@61
+prop-status	alg	SHA256	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	hmac	SHA256	ObjectLength	4	422
+prop	hmac	SHA256	AlgorithmName	14	SHA256 nul=6
+prop	hmac	SHA256	ProviderHandle	8	same-as-handle
+prop	hmac	SHA256	HashDigestLength	4	32
+prop	hmac	SHA256	HashBlockLength	4	64
+prop	hmac	SHA256	MultiObjectLength	8	278,144
+prop	hmac	SHA256	IsKeyedHash	4	1
+prop	hmac	SHA256	IsReusableHash	4	0
+prop	hmac	SHA256	PrimitiveType	4	2
+prop	hmac	SHA256	HashOIDList	16	count:0 arr-off:16
+prop-status	hmac	SHA256	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	reusable	SHA256	ObjectLength	4	326
+prop	reusable	SHA256	IsKeyedHash	4	0
+prop	reusable	SHA256	IsReusableHash	4	1
+prop	alg	SHA384	ObjectLength	4	422
+prop	alg	SHA384	AlgorithmName	14	SHA384 nul=6
+prop	alg	SHA384	ProviderHandle	8	same-as-handle
+prop	alg	SHA384	HashDigestLength	4	48
+prop	alg	SHA384	HashBlockLength	4	128
+prop	alg	SHA384	MultiObjectLength	8	3188,360
+prop	alg	SHA384	IsKeyedHash	4	0
+prop	alg	SHA384	IsReusableHash	4	0
+prop	alg	SHA384	PrimitiveType	4	2
+prop	alg	SHA384	HashOIDList	72	count:2 arr-off:16 06096086480165030402020500@48 0609608648016503040202@61
+prop-status	alg	SHA384	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	hmac	SHA384	ObjectLength	4	582
+prop	hmac	SHA384	AlgorithmName	14	SHA384 nul=6
+prop	hmac	SHA384	ProviderHandle	8	same-as-handle
+prop	hmac	SHA384	HashDigestLength	4	48
+prop	hmac	SHA384	HashBlockLength	4	128
+prop	hmac	SHA384	MultiObjectLength	8	342,240
+prop	hmac	SHA384	IsKeyedHash	4	1
+prop	hmac	SHA384	IsReusableHash	4	0
+prop	hmac	SHA384	PrimitiveType	4	2
+prop	hmac	SHA384	HashOIDList	16	count:0 arr-off:16
+prop-status	hmac	SHA384	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	reusable	SHA384	ObjectLength	4	422
+prop	reusable	SHA384	IsKeyedHash	4	0
+prop	reusable	SHA384	IsReusableHash	4	1
+prop	alg	SHA512	ObjectLength	4	422
+prop	alg	SHA512	AlgorithmName	14	SHA512 nul=6
+prop	alg	SHA512	ProviderHandle	8	same-as-handle
+prop	alg	SHA512	HashDigestLength	4	64
+prop	alg	SHA512	HashBlockLength	4	128
+prop	alg	SHA512	MultiObjectLength	8	3188,360
+prop	alg	SHA512	IsKeyedHash	4	0
+prop	alg	SHA512	IsReusableHash	4	0
+prop	alg	SHA512	PrimitiveType	4	2
+prop	alg	SHA512	HashOIDList	72	count:2 arr-off:16 06096086480165030402030500@48 0609608648016503040203@61
+prop-status	alg	SHA512	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	hmac	SHA512	ObjectLength	4	582
+prop	hmac	SHA512	AlgorithmName	14	SHA512 nul=6
+prop	hmac	SHA512	ProviderHandle	8	same-as-handle
+prop	hmac	SHA512	HashDigestLength	4	64
+prop	hmac	SHA512	HashBlockLength	4	128
+prop	hmac	SHA512	MultiObjectLength	8	342,240
+prop	hmac	SHA512	IsKeyedHash	4	1
+prop	hmac	SHA512	IsReusableHash	4	0
+prop	hmac	SHA512	PrimitiveType	4	2
+prop	hmac	SHA512	HashOIDList	16	count:0 arr-off:16
+prop-status	hmac	SHA512	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	reusable	SHA512	ObjectLength	4	422
+prop	reusable	SHA512	IsKeyedHash	4	0
+prop	reusable	SHA512	IsReusableHash	4	1
+prop	alg	SHA1	ObjectLength	4	326
+prop	alg	SHA1	AlgorithmName	10	SHA1 nul=4
+prop	alg	SHA1	ProviderHandle	8	same-as-handle
+prop	alg	SHA1	HashDigestLength	4	20
+prop	alg	SHA1	HashBlockLength	4	64
+prop	alg	SHA1	MultiObjectLength	8	198,128
+prop	alg	SHA1	IsKeyedHash	4	0
+prop	alg	SHA1	IsReusableHash	4	0
+prop	alg	SHA1	PrimitiveType	4	2
+prop	alg	SHA1	HashOIDList	64	count:2 arr-off:16 06052b0e03021a0500@48 06052b0e03021a@57
+prop-status	alg	SHA1	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	hmac	SHA1	ObjectLength	4	422
+prop	hmac	SHA1	AlgorithmName	10	SHA1 nul=4
+prop	hmac	SHA1	ProviderHandle	8	same-as-handle
+prop	hmac	SHA1	HashDigestLength	4	20
+prop	hmac	SHA1	HashBlockLength	4	64
+prop	hmac	SHA1	MultiObjectLength	8	278,144
+prop	hmac	SHA1	IsKeyedHash	4	1
+prop	hmac	SHA1	IsReusableHash	4	0
+prop	hmac	SHA1	PrimitiveType	4	2
+prop	hmac	SHA1	HashOIDList	16	count:0 arr-off:16
+prop-status	hmac	SHA1	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	reusable	SHA1	ObjectLength	4	326
+prop	reusable	SHA1	IsKeyedHash	4	0
+prop	reusable	SHA1	IsReusableHash	4	1
+prop	alg	MD5	ObjectLength	4	310
+prop	alg	MD5	AlgorithmName	8	MD5 nul=3
+prop	alg	MD5	ProviderHandle	8	same-as-handle
+prop	alg	MD5	HashDigestLength	4	16
+prop	alg	MD5	HashBlockLength	4	64
+prop	alg	MD5	MultiObjectLength	8	198,112
+prop	alg	MD5	IsKeyedHash	4	0
+prop	alg	MD5	IsReusableHash	4	0
+prop	alg	MD5	PrimitiveType	4	2
+prop	alg	MD5	HashOIDList	86	count:3 arr-off:16 06082a864886f70d02050500@64 06082a864886f70d0205@76 outside
+prop-status	alg	MD5	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	hmac	MD5	ObjectLength	4	374
+prop	hmac	MD5	AlgorithmName	8	MD5 nul=3
+prop	hmac	MD5	ProviderHandle	8	same-as-handle
+prop	hmac	MD5	HashDigestLength	4	16
+prop	hmac	MD5	HashBlockLength	4	64
+prop	hmac	MD5	MultiObjectLength	8	246,128
+prop	hmac	MD5	IsKeyedHash	4	1
+prop	hmac	MD5	IsReusableHash	4	0
+prop	hmac	MD5	PrimitiveType	4	2
+prop	hmac	MD5	HashOIDList	16	count:0 arr-off:16
+prop-status	hmac	MD5	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	reusable	MD5	ObjectLength	4	310
+prop	reusable	MD5	IsKeyedHash	4	0
+prop	reusable	MD5	IsReusableHash	4	1
+prop	alg	MD4	ObjectLength	4	310
+prop	alg	MD4	AlgorithmName	8	MD4 nul=3
+prop	alg	MD4	ProviderHandle	8	same-as-handle
+prop	alg	MD4	HashDigestLength	4	16
+prop	alg	MD4	HashBlockLength	4	64
+prop	alg	MD4	MultiObjectLength	8	198,112
+prop	alg	MD4	IsKeyedHash	4	0
+prop	alg	MD4	IsReusableHash	4	0
+prop	alg	MD4	PrimitiveType	4	2
+prop	alg	MD4	HashOIDList	70	count:2 arr-off:16 06082a864886f70d02040500@48 06082a864886f70d0204@60
+prop-status	alg	MD4	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	hmac	MD4	ObjectLength	4	310
+prop	hmac	MD4	AlgorithmName	8	MD4 nul=3
+prop	hmac	MD4	ProviderHandle	8	same-as-handle
+prop	hmac	MD4	HashDigestLength	4	16
+prop	hmac	MD4	HashBlockLength	4	64
+prop	hmac	MD4	MultiObjectLength	8	198,112
+prop	hmac	MD4	IsKeyedHash	4	1
+prop	hmac	MD4	IsReusableHash	4	0
+prop	hmac	MD4	PrimitiveType	4	2
+prop	hmac	MD4	HashOIDList	70	count:2 arr-off:16 06082a864886f70d02040500@48 06082a864886f70d0204@60
+prop-status	hmac	MD4	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	reusable	MD4	ObjectLength	4	310
+prop	reusable	MD4	IsKeyedHash	4	0
+prop	reusable	MD4	IsReusableHash	4	1
+prop	alg	MD2	ObjectLength	4	310
+prop	alg	MD2	AlgorithmName	8	MD2 nul=3
+prop	alg	MD2	ProviderHandle	8	same-as-handle
+prop	alg	MD2	HashDigestLength	4	16
+prop	alg	MD2	HashBlockLength	4	16
+prop	alg	MD2	MultiObjectLength	8	198,112
+prop	alg	MD2	IsKeyedHash	4	0
+prop	alg	MD2	IsReusableHash	4	0
+prop	alg	MD2	PrimitiveType	4	2
+prop	alg	MD2	HashOIDList	70	count:2 arr-off:16 06082a864886f70d02020500@48 06082a864886f70d0202@60
+prop-status	alg	MD2	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	hmac	MD2	ObjectLength	4	310
+prop	hmac	MD2	AlgorithmName	8	MD2 nul=3
+prop	hmac	MD2	ProviderHandle	8	same-as-handle
+prop	hmac	MD2	HashDigestLength	4	16
+prop	hmac	MD2	HashBlockLength	4	16
+prop	hmac	MD2	MultiObjectLength	8	198,112
+prop	hmac	MD2	IsKeyedHash	4	1
+prop	hmac	MD2	IsReusableHash	4	0
+prop	hmac	MD2	PrimitiveType	4	2
+prop	hmac	MD2	HashOIDList	70	count:2 arr-off:16 06082a864886f70d02020500@48 06082a864886f70d0202@60
+prop-status	hmac	MD2	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	reusable	MD2	ObjectLength	4	310
+prop	reusable	MD2	IsKeyedHash	4	0
+prop	reusable	MD2	IsReusableHash	4	1
+prop	alg	AES-GMAC	ObjectLength	4	2918
+prop	alg	AES-GMAC	AlgorithmName	18	AES-GMAC nul=8
+prop	alg	AES-GMAC	ProviderHandle	8	same-as-handle
+prop	alg	AES-GMAC	HashDigestLength	4	16
+prop	alg	AES-GMAC	HashBlockLength	4	16
+prop	alg	AES-GMAC	MultiObjectLength	8	2806,112
+prop	alg	AES-GMAC	IsKeyedHash	4	1
+prop	alg	AES-GMAC	IsReusableHash	4	0
+prop	alg	AES-GMAC	PrimitiveType	4	2
+prop	alg	AES-GMAC	HashOIDList	16	count:0 arr-off:16
+prop-status	alg	AES-GMAC	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	reusable	AES-GMAC	ObjectLength	4	2918
+prop	reusable	AES-GMAC	IsKeyedHash	4	1
+prop	reusable	AES-GMAC	IsReusableHash	4	1
+prop	alg	AES-CMAC	ObjectLength	4	806
+prop	alg	AES-CMAC	AlgorithmName	18	AES-CMAC nul=8
+prop	alg	AES-CMAC	ProviderHandle	8	same-as-handle
+prop	alg	AES-CMAC	HashDigestLength	4	16
+prop	alg	AES-CMAC	HashBlockLength	4	16
+prop	alg	AES-CMAC	MultiObjectLength	8	742,64
+prop	alg	AES-CMAC	IsKeyedHash	4	1
+prop	alg	AES-CMAC	IsReusableHash	4	0
+prop	alg	AES-CMAC	PrimitiveType	4	2
+prop	alg	AES-CMAC	HashOIDList	16	count:0 arr-off:16
+prop-status	alg	AES-CMAC	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	hmac	AES-CMAC	ObjectLength	4	806
+prop	hmac	AES-CMAC	AlgorithmName	18	AES-CMAC nul=8
+prop	hmac	AES-CMAC	ProviderHandle	8	same-as-handle
+prop	hmac	AES-CMAC	HashDigestLength	4	16
+prop	hmac	AES-CMAC	HashBlockLength	4	16
+prop	hmac	AES-CMAC	MultiObjectLength	8	742,64
+prop	hmac	AES-CMAC	IsKeyedHash	4	1
+prop	hmac	AES-CMAC	IsReusableHash	4	0
+prop	hmac	AES-CMAC	PrimitiveType	4	2
+prop	hmac	AES-CMAC	HashOIDList	16	count:0 arr-off:16
+prop-status	hmac	AES-CMAC	0xc00000bb	BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	reusable	AES-CMAC	ObjectLength	4	806
+prop	reusable	AES-CMAC	IsKeyedHash	4	1
+prop	reusable	AES-CMAC	IsReusableHash	4	1
+prop	alg	RSA	AlgorithmName	8	RSA nul=3
+prop	alg	RSA	ProviderHandle	8	same-as-handle
+prop	alg	RSA	KeyLengths	12	512,16384,8
+prop	alg	RSA	PaddingSchemes	4	30
+prop	alg	RSA	PrimitiveType	4	3
+prop-status	alg	RSA	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	DH	AlgorithmName	6	DH nul=2
+prop	alg	DH	ProviderHandle	8	same-as-handle
+prop	alg	DH	KeyLengths	12	512,4096,8
+prop	alg	DH	PrimitiveType	4	4
+prop-status	alg	DH	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	ECDH_P256	AlgorithmName	20	ECDH_P256 nul=9
+prop	alg	ECDH_P256	ProviderHandle	8	same-as-handle
+prop	alg	ECDH_P256	KeyLengths	12	256,256,0
+prop	alg	ECDH_P256	ECCCurveName	18	nistP256 nul=8
+prop	alg	ECDH_P256	ECCParameters	221	len=221 fnv=0xba1a7080ca736039
+prop	alg	ECDH_P256	ECCCurveNameList	1434	count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+prop	alg	ECDH_P256	PrimitiveType	4	4
+prop-status	alg	ECDH_P256	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	ECDH_P384	AlgorithmName	20	ECDH_P384 nul=9
+prop	alg	ECDH_P384	ProviderHandle	8	same-as-handle
+prop	alg	ECDH_P384	KeyLengths	12	384,384,0
+prop	alg	ECDH_P384	ECCCurveName	18	nistP384 nul=8
+prop	alg	ECDH_P384	ECCParameters	317	len=317 fnv=0x325fe4dd71c8955c
+prop	alg	ECDH_P384	ECCCurveNameList	1434	count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+prop	alg	ECDH_P384	PrimitiveType	4	4
+prop-status	alg	ECDH_P384	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	ECDH_P521	AlgorithmName	20	ECDH_P521 nul=9
+prop	alg	ECDH_P521	ProviderHandle	8	same-as-handle
+prop	alg	ECDH_P521	KeyLengths	12	521,521,0
+prop	alg	ECDH_P521	ECCCurveName	18	nistP521 nul=8
+prop	alg	ECDH_P521	ECCParameters	425	len=425 fnv=0xda9ed27ac813b3ec
+prop	alg	ECDH_P521	ECCCurveNameList	1434	count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+prop	alg	ECDH_P521	PrimitiveType	4	4
+prop-status	alg	ECDH_P521	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	ECDH	AlgorithmName	10	ECDH nul=4
+prop	alg	ECDH	ProviderHandle	8	same-as-handle
+prop	alg	ECDH	KeyLengths	12	112,528,1
+prop	alg	ECDH	ECCCurveNameList	1434	count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+prop	alg	ECDH	PrimitiveType	4	4
+prop-status	alg	ECDH	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop-status	alg	ECDH	0xc000000d	ECCCurveName,ECCParameters
+prop	alg	RSA_SIGN	AlgorithmName	18	RSA_SIGN nul=8
+prop	alg	RSA_SIGN	ProviderHandle	8	same-as-handle
+prop	alg	RSA_SIGN	KeyLengths	12	512,16384,8
+prop	alg	RSA_SIGN	PaddingSchemes	4	20
+prop	alg	RSA_SIGN	PrimitiveType	4	5
+prop-status	alg	RSA_SIGN	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	ECDSA_P256	AlgorithmName	22	ECDSA_P256 nul=10
+prop	alg	ECDSA_P256	ProviderHandle	8	same-as-handle
+prop	alg	ECDSA_P256	KeyLengths	12	256,256,0
+prop	alg	ECDSA_P256	ECCCurveName	18	nistP256 nul=8
+prop	alg	ECDSA_P256	ECCParameters	221	len=221 fnv=0xba1a7080ca736039
+prop	alg	ECDSA_P256	ECCCurveNameList	1434	count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+prop	alg	ECDSA_P256	PrimitiveType	4	5
+prop-status	alg	ECDSA_P256	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	ECDSA_P384	AlgorithmName	22	ECDSA_P384 nul=10
+prop	alg	ECDSA_P384	ProviderHandle	8	same-as-handle
+prop	alg	ECDSA_P384	KeyLengths	12	384,384,0
+prop	alg	ECDSA_P384	ECCCurveName	18	nistP384 nul=8
+prop	alg	ECDSA_P384	ECCParameters	317	len=317 fnv=0x325fe4dd71c8955c
+prop	alg	ECDSA_P384	ECCCurveNameList	1434	count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+prop	alg	ECDSA_P384	PrimitiveType	4	5
+prop-status	alg	ECDSA_P384	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	ECDSA_P521	AlgorithmName	22	ECDSA_P521 nul=10
+prop	alg	ECDSA_P521	ProviderHandle	8	same-as-handle
+prop	alg	ECDSA_P521	KeyLengths	12	521,521,0
+prop	alg	ECDSA_P521	ECCCurveName	18	nistP521 nul=8
+prop	alg	ECDSA_P521	ECCParameters	425	len=425 fnv=0xda9ed27ac813b3ec
+prop	alg	ECDSA_P521	ECCCurveNameList	1434	count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+prop	alg	ECDSA_P521	PrimitiveType	4	5
+prop-status	alg	ECDSA_P521	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	ECDSA	AlgorithmName	12	ECDSA nul=5
+prop	alg	ECDSA	ProviderHandle	8	same-as-handle
+prop	alg	ECDSA	KeyLengths	12	112,528,1
+prop	alg	ECDSA	ECCCurveNameList	1434	count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+prop	alg	ECDSA	PrimitiveType	4	5
+prop-status	alg	ECDSA	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop-status	alg	ECDSA	0xc000000d	ECCCurveName,ECCParameters
+prop	alg	DSA	AlgorithmName	8	DSA nul=3
+prop	alg	DSA	ProviderHandle	8	same-as-handle
+prop	alg	DSA	KeyLengths	12	512,3072,64
+prop	alg	DSA	PrimitiveType	4	5
+prop-status	alg	DSA	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	RNG	AlgorithmName	8	RNG nul=3
+prop	alg	RNG	ProviderHandle	8	same-as-handle
+prop	alg	RNG	PrimitiveType	4	6
+prop-status	alg	RNG	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	FIPS186DSARNG	AlgorithmName	28	FIPS186DSARNG nul=13
+prop	alg	FIPS186DSARNG	ProviderHandle	8	same-as-handle
+prop	alg	FIPS186DSARNG	PrimitiveType	4	6
+prop-status	alg	FIPS186DSARNG	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	DUALECRNG	AlgorithmName	20	DUALECRNG nul=9
+prop	alg	DUALECRNG	ProviderHandle	8	same-as-handle
+prop	alg	DUALECRNG	PrimitiveType	4	6
+prop-status	alg	DUALECRNG	0xc00000bb	ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	SP800_108_CTR_HMAC	ObjectLength	4	702
+prop	alg	SP800_108_CTR_HMAC	AlgorithmName	38	SP800_108_CTR_HMAC nul=18
+prop	alg	SP800_108_CTR_HMAC	ProviderHandle	8	same-as-handle
+prop	alg	SP800_108_CTR_HMAC	KeyLengths	12	0,16384,8
+prop	alg	SP800_108_CTR_HMAC	PrimitiveType	4	7
+prop-status	alg	SP800_108_CTR_HMAC	0xc00000bb	BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	SP800_56A_CONCAT	ObjectLength	4	702
+prop	alg	SP800_56A_CONCAT	AlgorithmName	34	SP800_56A_CONCAT nul=16
+prop	alg	SP800_56A_CONCAT	ProviderHandle	8	same-as-handle
+prop	alg	SP800_56A_CONCAT	KeyLengths	12	0,16384,8
+prop	alg	SP800_56A_CONCAT	PrimitiveType	4	7
+prop-status	alg	SP800_56A_CONCAT	0xc00000bb	BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	PBKDF2	ObjectLength	4	702
+prop	alg	PBKDF2	AlgorithmName	14	PBKDF2 nul=6
+prop	alg	PBKDF2	ProviderHandle	8	same-as-handle
+prop	alg	PBKDF2	KeyLengths	12	0,16384,8
+prop	alg	PBKDF2	PrimitiveType	4	7
+prop-status	alg	PBKDF2	0xc00000bb	BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	CAPI_KDF	ObjectLength	4	702
+prop	alg	CAPI_KDF	AlgorithmName	18	CAPI_KDF nul=8
+prop	alg	CAPI_KDF	ProviderHandle	8	same-as-handle
+prop	alg	CAPI_KDF	KeyLengths	12	0,16384,8
+prop	alg	CAPI_KDF	PrimitiveType	4	7
+prop-status	alg	CAPI_KDF	0xc00000bb	BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	TLS1_1_KDF	ObjectLength	4	702
+prop	alg	TLS1_1_KDF	AlgorithmName	22	TLS1_1_KDF nul=10
+prop	alg	TLS1_1_KDF	ProviderHandle	8	same-as-handle
+prop	alg	TLS1_1_KDF	KeyLengths	12	0,16384,8
+prop	alg	TLS1_1_KDF	PrimitiveType	4	7
+prop-status	alg	TLS1_1_KDF	0xc00000bb	BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	TLS1_2_KDF	ObjectLength	4	702
+prop	alg	TLS1_2_KDF	AlgorithmName	22	TLS1_2_KDF nul=10
+prop	alg	TLS1_2_KDF	ProviderHandle	8	same-as-handle
+prop	alg	TLS1_2_KDF	KeyLengths	12	0,16384,8
+prop	alg	TLS1_2_KDF	PrimitiveType	4	7
+prop-status	alg	TLS1_2_KDF	0xc00000bb	BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop	alg	HKDF	ObjectLength	4	702
+prop	alg	HKDF	AlgorithmName	10	HKDF nul=4
+prop	alg	HKDF	ProviderHandle	8	same-as-handle
+prop	alg	HKDF	KeyLengths	12	0,16384,8
+prop	alg	HKDF	PrimitiveType	4	7
+prop-status	alg	HKDF	0xc00000bb	BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+prop-case	props-neg-name-AES-NoSuchProperty	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-AES-objectlength	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-AES-OBJECTLENGTH	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-AES-ObjectLength\u0020	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-AES-(empty)	st=0xc000000d	cb=untouched	buf=none
+prop-case	props-neg-flags-AES-0x1	st=0xc000000d	cb=untouched
+prop-case	props-neg-flags-AES-0x2	st=0xc000000d	cb=untouched
+prop-case	props-neg-flags-AES-0x80000000	st=0xc000000d	cb=untouched
+prop-case	props-neg-null-cb-AES	st=0xc000000d
+prop-case	props-neg-null-name-AES	st=0xc000000d
+prop-case	props-neg-null-buf-len4-AES	st=0x0	cb=4
+prop-case	props-neg-buf-len0-AES	st=0xc0000023	cb=4
+prop-case	props-neg-name-SHA256-NoSuchProperty	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-SHA256-objectlength	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-SHA256-OBJECTLENGTH	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-SHA256-ObjectLength\u0020	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-SHA256-(empty)	st=0xc000000d	cb=untouched	buf=none
+prop-case	props-neg-flags-SHA256-0x1	st=0xc000000d	cb=untouched
+prop-case	props-neg-flags-SHA256-0x2	st=0xc000000d	cb=untouched
+prop-case	props-neg-flags-SHA256-0x80000000	st=0xc000000d	cb=untouched
+prop-case	props-neg-null-cb-SHA256	st=0xc000000d
+prop-case	props-neg-null-name-SHA256	st=0xc000000d
+prop-case	props-neg-null-buf-len4-SHA256	st=0x0	cb=4
+prop-case	props-neg-buf-len0-SHA256	st=0xc0000023	cb=4
+prop-case	props-neg-name-RNG-NoSuchProperty	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-RNG-objectlength	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-RNG-OBJECTLENGTH	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-RNG-ObjectLength\u0020	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-RNG-(empty)	st=0xc000000d	cb=untouched	buf=none
+prop-case	props-neg-flags-RNG-0x1	st=0xc000000d	cb=untouched
+prop-case	props-neg-flags-RNG-0x2	st=0xc000000d	cb=untouched
+prop-case	props-neg-flags-RNG-0x80000000	st=0xc000000d	cb=untouched
+prop-case	props-neg-null-cb-RNG	st=0xc000000d
+prop-case	props-neg-null-name-RNG	st=0xc000000d
+prop-case	props-neg-null-buf-len4-RNG	st=0xc00000bb	cb=untouched
+prop-case	props-neg-buf-len0-RNG	st=0xc00000bb	cb=untouched
+prop-case	props-neg-name-RSA-NoSuchProperty	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-RSA-objectlength	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-RSA-OBJECTLENGTH	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-RSA-ObjectLength\u0020	st=0xc00000bb	cb=untouched	buf=none
+prop-case	props-neg-name-RSA-(empty)	st=0xc000000d	cb=untouched	buf=none
+prop-case	props-neg-flags-RSA-0x1	st=0xc000000d	cb=untouched
+prop-case	props-neg-flags-RSA-0x2	st=0xc000000d	cb=untouched
+prop-case	props-neg-flags-RSA-0x80000000	st=0xc000000d	cb=untouched
+prop-case	props-neg-null-cb-RSA	st=0xc000000d
+prop-case	props-neg-null-name-RSA	st=0xc000000d
+prop-case	props-neg-null-buf-len4-RSA	st=0xc00000bb	cb=untouched
+prop-case	props-neg-buf-len0-RSA	st=0xc00000bb	cb=untouched
+prop-case	props-neg-null-handle	st=0xc0000008
+prop-case	props-neg-zeroed-block	st=0xc0000008
+prop-case	props-neg-filled-block	st=0xc0000008
+setprop	mode-AES-ChainingModeCBC	st=0x0	read=ChainingModeCBC	nul=15	block=16	tag=0xc00000bb	keys=128,256,64	objlen=654
+setprop	mode-AES-ChainingModeECB	st=0x0	read=ChainingModeECB	nul=15	block=16	tag=0xc00000bb	keys=128,256,64	objlen=654
+setprop	mode-AES-ChainingModeCFB	st=0x0	read=ChainingModeCFB	nul=15	block=16	tag=0xc00000bb	keys=128,256,64	objlen=654
+setprop	mode-AES-ChainingModeCCM	st=0x0	read=ChainingModeCCM	nul=15	block=16	tag=4,16,2	keys=128,256,64	objlen=654
+setprop	mode-AES-ChainingModeGCM	st=0x0	read=ChainingModeGCM	nul=15	block=16	tag=12,16,1	keys=128,256,64	objlen=3262
+setprop	mode-AES-ChainingModeN/A	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=16	tag=0xc00000bb	keys=128,256,64	objlen=654
+setprop	mode-AES-ChainingModeKWP	st=0xc000000d	read=ChainingModeCBC	nul=15	block=16	tag=0xc00000bb	keys=128,256,64	objlen=654
+setprop	mode-AES-ChainingModeXYZ	st=0xc000000d	read=ChainingModeCBC	nul=15	block=16	tag=0xc00000bb	keys=128,256,64	objlen=654
+setprop	mode-AES-chainingmodecbc	st=0xc000000d	read=ChainingModeCBC	nul=15	block=16	tag=0xc00000bb	keys=128,256,64	objlen=654
+setprop	mode-DES-ChainingModeCBC	st=0x0	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=64,64,0	objlen=542
+setprop	mode-DES-ChainingModeECB	st=0x0	read=ChainingModeECB	nul=15	block=8	tag=0xc00000bb	keys=64,64,0	objlen=542
+setprop	mode-DES-ChainingModeCFB	st=0x0	read=ChainingModeCFB	nul=15	block=8	tag=0xc00000bb	keys=64,64,0	objlen=542
+setprop	mode-DES-ChainingModeCCM	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=64,64,0	objlen=542
+setprop	mode-DES-ChainingModeGCM	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=64,64,0	objlen=542
+setprop	mode-DES-ChainingModeN/A	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=64,64,0	objlen=542
+setprop	mode-DES-ChainingModeKWP	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=64,64,0	objlen=542
+setprop	mode-DES-ChainingModeXYZ	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=64,64,0	objlen=542
+setprop	mode-DES-chainingmodecbc	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=64,64,0	objlen=542
+setprop	mode-3DES-ChainingModeCBC	st=0x0	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=558
+setprop	mode-3DES-ChainingModeECB	st=0x0	read=ChainingModeECB	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=558
+setprop	mode-3DES-ChainingModeCFB	st=0x0	read=ChainingModeCFB	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=558
+setprop	mode-3DES-ChainingModeCCM	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=558
+setprop	mode-3DES-ChainingModeGCM	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=558
+setprop	mode-3DES-ChainingModeN/A	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=558
+setprop	mode-3DES-ChainingModeKWP	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=558
+setprop	mode-3DES-ChainingModeXYZ	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=558
+setprop	mode-3DES-chainingmodecbc	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=558
+setprop	mode-3DES_112-ChainingModeCBC	st=0x0	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=128,128,0	objlen=542
+setprop	mode-3DES_112-ChainingModeECB	st=0x0	read=ChainingModeECB	nul=15	block=8	tag=0xc00000bb	keys=128,128,0	objlen=542
+setprop	mode-3DES_112-ChainingModeCFB	st=0x0	read=ChainingModeCFB	nul=15	block=8	tag=0xc00000bb	keys=128,128,0	objlen=542
+setprop	mode-3DES_112-ChainingModeCCM	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=128,128,0	objlen=542
+setprop	mode-3DES_112-ChainingModeGCM	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=128,128,0	objlen=542
+setprop	mode-3DES_112-ChainingModeN/A	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=128,128,0	objlen=542
+setprop	mode-3DES_112-ChainingModeKWP	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=128,128,0	objlen=542
+setprop	mode-3DES_112-ChainingModeXYZ	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=128,128,0	objlen=542
+setprop	mode-3DES_112-chainingmodecbc	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=128,128,0	objlen=542
+setprop	mode-DESX-ChainingModeCBC	st=0x0	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=574
+setprop	mode-DESX-ChainingModeECB	st=0x0	read=ChainingModeECB	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=574
+setprop	mode-DESX-ChainingModeCFB	st=0x0	read=ChainingModeCFB	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=574
+setprop	mode-DESX-ChainingModeCCM	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=574
+setprop	mode-DESX-ChainingModeGCM	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=574
+setprop	mode-DESX-ChainingModeN/A	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=574
+setprop	mode-DESX-ChainingModeKWP	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=574
+setprop	mode-DESX-ChainingModeXYZ	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=574
+setprop	mode-DESX-chainingmodecbc	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=192,192,0	objlen=574
+setprop	mode-RC2-ChainingModeCBC	st=0x0	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=16,128,8	objlen=414
+setprop	mode-RC2-ChainingModeECB	st=0x0	read=ChainingModeECB	nul=15	block=8	tag=0xc00000bb	keys=16,128,8	objlen=414
+setprop	mode-RC2-ChainingModeCFB	st=0x0	read=ChainingModeCFB	nul=15	block=8	tag=0xc00000bb	keys=16,128,8	objlen=414
+setprop	mode-RC2-ChainingModeCCM	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=16,128,8	objlen=414
+setprop	mode-RC2-ChainingModeGCM	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=16,128,8	objlen=414
+setprop	mode-RC2-ChainingModeN/A	st=0xc00000bb	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=16,128,8	objlen=414
+setprop	mode-RC2-ChainingModeKWP	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=16,128,8	objlen=414
+setprop	mode-RC2-ChainingModeXYZ	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=16,128,8	objlen=414
+setprop	mode-RC2-chainingmodecbc	st=0xc000000d	read=ChainingModeCBC	nul=15	block=8	tag=0xc00000bb	keys=16,128,8	objlen=414
+setprop	mode-XTS-AES-ChainingModeCBC	st=0xc00000bb	read=ChainingModeN/A	nul=15	block=16	tag=0xc00000bb	keys=256,512,128	objlen=1182
+setprop	mode-XTS-AES-ChainingModeECB	st=0xc00000bb	read=ChainingModeN/A	nul=15	block=16	tag=0xc00000bb	keys=256,512,128	objlen=1182
+setprop	mode-XTS-AES-ChainingModeCFB	st=0xc00000bb	read=ChainingModeN/A	nul=15	block=16	tag=0xc00000bb	keys=256,512,128	objlen=1182
+setprop	mode-XTS-AES-ChainingModeCCM	st=0xc00000bb	read=ChainingModeN/A	nul=15	block=16	tag=0xc00000bb	keys=256,512,128	objlen=1182
+setprop	mode-XTS-AES-ChainingModeGCM	st=0xc00000bb	read=ChainingModeN/A	nul=15	block=16	tag=0xc00000bb	keys=256,512,128	objlen=1182
+setprop	mode-XTS-AES-ChainingModeN/A	st=0x0	read=ChainingModeN/A	nul=15	block=16	tag=0xc00000bb	keys=256,512,128	objlen=1182
+setprop	mode-XTS-AES-ChainingModeKWP	st=0xc000000d	read=ChainingModeN/A	nul=15	block=16	tag=0xc00000bb	keys=256,512,128	objlen=1182
+setprop	mode-XTS-AES-ChainingModeXYZ	st=0xc000000d	read=ChainingModeN/A	nul=15	block=16	tag=0xc00000bb	keys=256,512,128	objlen=1182
+setprop	mode-XTS-AES-chainingmodecbc	st=0xc000000d	read=ChainingModeN/A	nul=15	block=16	tag=0xc00000bb	keys=256,512,128	objlen=1182
+setprop	mode-RC4-ChainingModeCBC	st=0xc00000bb	read=ChainingModeN/A	nul=15	block=1	tag=0xc00000bb	keys=8,512,8	objlen=654
+setprop	mode-RC4-ChainingModeECB	st=0xc00000bb	read=ChainingModeN/A	nul=15	block=1	tag=0xc00000bb	keys=8,512,8	objlen=654
+setprop	mode-RC4-ChainingModeCFB	st=0xc00000bb	read=ChainingModeN/A	nul=15	block=1	tag=0xc00000bb	keys=8,512,8	objlen=654
+setprop	mode-RC4-ChainingModeCCM	st=0xc00000bb	read=ChainingModeN/A	nul=15	block=1	tag=0xc00000bb	keys=8,512,8	objlen=654
+setprop	mode-RC4-ChainingModeGCM	st=0xc00000bb	read=ChainingModeN/A	nul=15	block=1	tag=0xc00000bb	keys=8,512,8	objlen=654
+setprop	mode-RC4-ChainingModeN/A	st=0x0	read=ChainingModeN/A	nul=15	block=1	tag=0xc00000bb	keys=8,512,8	objlen=654
+setprop	mode-RC4-ChainingModeKWP	st=0xc000000d	read=ChainingModeN/A	nul=15	block=1	tag=0xc00000bb	keys=8,512,8	objlen=654
+setprop	mode-RC4-ChainingModeXYZ	st=0xc000000d	read=ChainingModeN/A	nul=15	block=1	tag=0xc00000bb	keys=8,512,8	objlen=654
+setprop	mode-RC4-chainingmodecbc	st=0xc000000d	read=ChainingModeN/A	nul=15	block=1	tag=0xc00000bb	keys=8,512,8	objlen=654
+setprop	size-AES	no-nul=0x0	read=ChainingModeECB	nul=15	plus2=0x0	read=ChainingModeCBC	nul=15	odd=0x0	read=ChainingModeECB	nul=15	zero=0x0	null-0=0xc000000d	null-8=0xc000000d	flags1=0xc000000d	flags80000000=0xc000000d	read=ChainingModeCBC	nul=15
+setprop	readonly-AES-ObjectLength	st4=0xc00000bb	st12=0xc00000bb
+setprop	readonly-AES-BlockLength	st4=0xc00000bb	st12=0xc00000bb
+setprop	readonly-AES-AlgorithmName	st4=0xc00000bb	st12=0xc00000bb
+setprop	readonly-AES-KeyLengths	st4=0xc00000bb	st12=0xc00000bb
+setprop	readonly-AES-AuthTagLength	st4=0xc00000bb	st12=0xc00000bb
+setprop	readonly-AES-NoSuchProperty	st4=0xc00000bb	st12=0xc00000bb
+setprop	readonly-AES-KeyLength	st4=0xc00000bb	st12=0xc00000bb
+setprop	readonly-AES-objectlength	st4=0xc00000bb	st12=0xc00000bb
+setprop	msgblock-setup	cfb=0x0
+setprop	msgblock-AES-1	st=0x0	read=1
+setprop	msgblock-AES-16	st=0x0	read=16
+setprop	msgblock-AES-8	st=0xc000000d	read=16
+setprop	msgblock-AES-3	st=0xc000000d	read=16
+setprop	msgblock-AES-0	st=0xc000000d	read=16
+setprop	msgblock-AES-32	st=0xc000000d	read=16
+setprop	msgblock-size2-AES	st=0xc000000d
+setprop	effkeylen-RC2-40	st=0x0	read=40
+setprop	effkeylen-RC2-128	st=0x0	read=128
+setprop	effkeylen-RC2-1024	st=0x0	read=1024
+setprop	effkeylen-RC2-0	st=0xc000000d	read=1024
+setprop	effkeylen-RC2-8	st=0xc000000d	read=1024
+setprop	effkeylen-RC2-129	st=0x0	read=129
+setprop	effkeylen-RC2-56	st=0x0	read=56
+setprop	effkeylen-RC2-16	st=0x0	read=16
+setprop	effkeylen-size8-RC2	st=0xc000000d	size2=0xc000000d
+setprop	curve-ECDH-nistP256	st=0x0	read=nistP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDH-nistP384	st=0x0	read=nistP384	nul=8	keylen=0xc00000bb	keys=384,384,0	params=0x0	params-cb=317
+setprop	curve-ECDH-nistP521	st=0x0	read=nistP521	nul=8	keylen=0xc00000bb	keys=521,521,0	params=0x0	params-cb=425
+setprop	curve-ECDH-curve25519	st=0x0	read=curve25519	nul=10	keylen=0xc00000bb	keys=255,255,0	params=0x0	params-cb=221
+setprop	curve-ECDH-secP256k1	st=0x0	read=secP256k1	nul=9	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDH-brainpoolP256r1	st=0x0	read=brainpoolP256r1	nul=15	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDH-NISTP256	st=0x0	read=NISTP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDH-unknownCurve	st=0xc000000d	read=0xc000000d	keylen=0xc00000bb	keys=112,528,1	params=0xc000000d
+setprop	curve-no-nul-ECDH	st=0xc000000d	read=0xc000000d
+setprop	curve-ECDSA-nistP256	st=0x0	read=nistP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDSA-nistP384	st=0x0	read=nistP384	nul=8	keylen=0xc00000bb	keys=384,384,0	params=0x0	params-cb=317
+setprop	curve-ECDSA-nistP521	st=0x0	read=nistP521	nul=8	keylen=0xc00000bb	keys=521,521,0	params=0x0	params-cb=425
+setprop	curve-ECDSA-curve25519	st=0xc00000bb	read=0xc000000d	keylen=0xc00000bb	keys=112,528,1	params=0xc000000d
+setprop	curve-ECDSA-secP256k1	st=0x0	read=secP256k1	nul=9	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDSA-brainpoolP256r1	st=0x0	read=brainpoolP256r1	nul=15	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDSA-NISTP256	st=0x0	read=NISTP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDSA-unknownCurve	st=0xc000000d	read=0xc000000d	keylen=0xc00000bb	keys=112,528,1	params=0xc000000d
+setprop	curve-no-nul-ECDSA	st=0xc000000d	read=0xc000000d
+setprop	curve-ECDH_P256-nistP256	st=0xc00000bb	read=nistP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDH_P256-nistP384	st=0xc00000bb	read=nistP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDH_P256-nistP521	st=0xc00000bb	read=nistP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDH_P256-curve25519	st=0xc00000bb	read=nistP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDH_P256-secP256k1	st=0xc00000bb	read=nistP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDH_P256-brainpoolP256r1	st=0xc00000bb	read=nistP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDH_P256-NISTP256	st=0xc00000bb	read=nistP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-ECDH_P256-unknownCurve	st=0xc00000bb	read=nistP256	nul=8	keylen=0xc00000bb	keys=256,256,0	params=0x0	params-cb=221
+setprop	curve-no-nul-ECDH_P256	st=0xc00000bb	read=nistP256	nul=8
+setprop	curve-ECDSA_P384-nistP256	st=0xc00000bb	read=nistP384	nul=8	keylen=0xc00000bb	keys=384,384,0	params=0x0	params-cb=317
+setprop	curve-ECDSA_P384-nistP384	st=0xc00000bb	read=nistP384	nul=8	keylen=0xc00000bb	keys=384,384,0	params=0x0	params-cb=317
+setprop	curve-ECDSA_P384-nistP521	st=0xc00000bb	read=nistP384	nul=8	keylen=0xc00000bb	keys=384,384,0	params=0x0	params-cb=317
+setprop	curve-ECDSA_P384-curve25519	st=0xc00000bb	read=nistP384	nul=8	keylen=0xc00000bb	keys=384,384,0	params=0x0	params-cb=317
+setprop	curve-ECDSA_P384-secP256k1	st=0xc00000bb	read=nistP384	nul=8	keylen=0xc00000bb	keys=384,384,0	params=0x0	params-cb=317
+setprop	curve-ECDSA_P384-brainpoolP256r1	st=0xc00000bb	read=nistP384	nul=8	keylen=0xc00000bb	keys=384,384,0	params=0x0	params-cb=317
+setprop	curve-ECDSA_P384-NISTP256	st=0xc00000bb	read=nistP384	nul=8	keylen=0xc00000bb	keys=384,384,0	params=0x0	params-cb=317
+setprop	curve-ECDSA_P384-unknownCurve	st=0xc00000bb	read=nistP384	nul=8	keylen=0xc00000bb	keys=384,384,0	params=0x0	params-cb=317
+setprop	curve-no-nul-ECDSA_P384	st=0xc00000bb	read=nistP384	nul=8
+setprop	pseudo-AES_CBC	st=0xc0000022	read=ChainingModeCBC	nul=15
+setprop	null-handle	st=0xc0000008
+setprop	hash-mode-SHA256	st=0xc0000008
+pseudo	0x1	name-st=0x0	name=MD2	nul=3	objlen=310	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x11	name-st=0x0	name=MD4	nul=3	objlen=310	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x21	name-st=0x0	name=MD5	nul=3	objlen=310	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x31	name-st=0x0	name=SHA1	nul=4	objlen=326	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x41	name-st=0x0	name=SHA256	nul=6	objlen=326	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x51	name-st=0x0	name=SHA384	nul=6	objlen=422	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x61	name-st=0x0	name=SHA512	nul=6	objlen=422	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x71	name-st=0x0	name=RC4	nul=3	objlen=654	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x81	name-st=0x0	name=RNG	nul=3	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x91	name-st=0x0	name=MD5	nul=3	objlen=374	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0xa1	name-st=0x0	name=SHA1	nul=4	objlen=422	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0xb1	name-st=0x0	name=SHA256	nul=6	objlen=422	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0xc1	name-st=0x0	name=SHA384	nul=6	objlen=582	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0xd1	name-st=0x0	name=SHA512	nul=6	objlen=582	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0xe1	name-st=0x0	name=RSA	nul=3	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0xf1	name-st=0x0	name=ECDSA	nul=5	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x101	name-st=0x0	name=AES-CMAC	nul=8	objlen=806	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x111	name-st=0x0	name=AES-GMAC	nul=8	objlen=2918	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x121	name-st=0x0	name=MD2	nul=3	objlen=310	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x131	name-st=0x0	name=MD4	nul=3	objlen=310	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x141	name-st=0x0	name=3DES	nul=4	objlen=558	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x151	name-st=0x0	name=3DES	nul=4	objlen=558	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x161	name-st=0x0	name=3DES	nul=4	objlen=558	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x171	name-st=0x0	name=3DES_112	nul=8	objlen=542	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x181	name-st=0x0	name=3DES_112	nul=8	objlen=542	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x191	name-st=0x0	name=3DES_112	nul=8	objlen=542	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x1a1	name-st=0x0	name=AES	nul=3	objlen=654	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x1b1	name-st=0x0	name=AES	nul=3	objlen=654	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x1c1	name-st=0x0	name=AES	nul=3	objlen=654	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x1d1	name-st=0x0	name=AES	nul=3	objlen=654	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x1e1	name-st=0x0	name=AES	nul=3	objlen=3262	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x1f1	name-st=0x0	name=DES	nul=3	objlen=542	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x201	name-st=0x0	name=DES	nul=3	objlen=542	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x211	name-st=0x0	name=DES	nul=3	objlen=542	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x221	name-st=0x0	name=DESX	nul=4	objlen=574	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x231	name-st=0x0	name=DESX	nul=4	objlen=574	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x241	name-st=0x0	name=DESX	nul=4	objlen=574	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x251	name-st=0x0	name=RC2	nul=3	objlen=414	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x261	name-st=0x0	name=RC2	nul=3	objlen=414	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x271	name-st=0x0	name=RC2	nul=3	objlen=414	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x281	name-st=0x0	name=DH	nul=2	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x291	name-st=0x0	name=ECDH	nul=4	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x2a1	name-st=0x0	name=ECDH_P256	nul=9	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x2b1	name-st=0x0	name=ECDH_P384	nul=9	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x2c1	name-st=0x0	name=ECDH_P521	nul=9	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x2d1	name-st=0x0	name=DSA	nul=3	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x2e1	name-st=0x0	name=ECDSA_P256	nul=10	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x2f1	name-st=0x0	name=ECDSA_P384	nul=10	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x301	name-st=0x0	name=ECDSA_P521	nul=10	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x311	name-st=0x0	name=RSA_SIGN	nul=8	objlen=0xc00000bb	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x321	name-st=0x0	name=CAPI_KDF	nul=8	objlen=702	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x331	name-st=0x0	name=PBKDF2	nul=6	objlen=702	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x341	name-st=0x0	name=SP800_108_CTR_HMAC	nul=18	objlen=702	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x351	name-st=0x0	name=SP800_56A_CONCAT	nul=16	objlen=702	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x361	name-st=0x0	name=TLS1_1_KDF	nul=10	objlen=702	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x371	name-st=0x0	name=TLS1_2_KDF	nul=10	objlen=702	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x381	name-st=0x0	name=XTS-AES	nul=7	objlen=1182	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x391	name-st=0x0	name=HKDF	nul=4	objlen=702	prov-st=0x0	prov=other	close=0xc0000008	after-close=0x0	close-f1=0xc0000008
+pseudo	0x3b1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x3c1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x3d1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x3e1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x3f1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x401	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x411	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x421	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x431	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x441	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x451	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x461	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x471	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x481	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x491	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x4a1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x4b1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x4c1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x4d1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x4e1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x4f1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x501	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x2	name-st=exc:0xc0000005	objlen=exc:0xc0000005
+pseudo	0x3	name-st=exc:0xc0000005	objlen=exc:0xc0000005
+pseudo	0x8	name-st=exc:0xc0000005	objlen=exc:0xc0000005
+pseudo	0xf	name-st=exc:0xc0000005	objlen=exc:0xc0000005
+pseudo	0x10	name-st=exc:0xc0000005	objlen=exc:0xc0000005
+pseudo	0x12	name-st=exc:0xc0000005	objlen=exc:0xc0000005
+pseudo	0x20	name-st=exc:0xc0000005	objlen=exc:0xc0000005
+pseudo	0x22	name-st=exc:0xc0000005	objlen=exc:0xc0000005
+pseudo	0x100000041	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x1001	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0xfff1	name-st=0xc0000008	objlen=0xc0000008
+pseudo	0x10001	name-st=0xc0000008	objlen=0xc0000008
+prop-case	props-neg-unmapped	st=exc:0xc0000005

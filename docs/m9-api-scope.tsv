@@ -12099,7 +12099,7 @@ ntdll.dll	NtDeletePrivateNamespace	core	later	missing	POST	post-M9	tier-default-
 ntdll.dll	NtDeleteValueKey	core	later	partial	T19	M9-bounded	registry-nt	registry-nt
 ntdll.dll	NtDeleteWnfStateData	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtDeleteWnfStateName	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtDeviceIoControlFile	core	later	missing	T35	M9-bounded	bcrypt-object-random	bcrypt-cng-device
+ntdll.dll	NtDeviceIoControlFile	core	later	partial	T35	M9-bounded	bcrypt-object-random	bcrypt-cng-device
 ntdll.dll	NtDirectGraphicsCall	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtDisableLastKnownGood	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtDisplayString	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -13724,7 +13724,7 @@ ntdll.dll	ZwDeletePrivateNamespace	core	later	missing	POST	post-M9	tier-default-
 ntdll.dll	ZwDeleteValueKey	core	later	partial	T19	M9-bounded	registry-nt	registry-nt
 ntdll.dll	ZwDeleteWnfStateData	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwDeleteWnfStateName	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwDeviceIoControlFile	core	later	missing	T35	M9-bounded	bcrypt-object-random	bcrypt-cng-device
+ntdll.dll	ZwDeviceIoControlFile	core	later	partial	T35	M9-bounded	bcrypt-object-random	bcrypt-cng-device
 ntdll.dll	ZwDirectGraphicsCall	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwDisableLastKnownGood	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwDisplayString	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked

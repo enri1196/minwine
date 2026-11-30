@@ -40,6 +40,7 @@ use nt_abi::{CreateFile, NtReply, NtRequest, Output};
 use nt_types::file::{access as acc, info_class, options as opt};
 use nt_types::{Handle, NtStatus};
 
+pub mod cng;
 pub mod diag;
 pub mod dirnotify;
 pub mod family;
@@ -329,6 +330,10 @@ pub struct NtLayer {
     /// `ProcessImageFileNameWin32`.
     image_path: Vec<u16>,
     diagnostics: Diagnostics,
+    /// `\Device\CNG`'s random bytes (D575 item 7), and whether the
+    /// process's first failure was reported.
+    entropy: Arc<dyn cng::EntropySource>,
+    entropy_reported: Arc<std::sync::atomic::AtomicBool>,
     /// The file-id table, shared with directory watches (D300).
     ids: files::SharedIds,
     io_locks: files::IoLocks,
@@ -440,6 +445,8 @@ impl NtLayer {
             cookie: 0,
             image_path: Vec::new(),
             diagnostics: Diagnostics::stderr(),
+            entropy: Arc::new(cng::HostEntropy),
+            entropy_reported: Arc::default(),
             ids: files::SharedIds::default(),
             io_locks: files::IoLocks::default(),
             locks: Arc::new(locks::Locks::new(lock_hints)),
@@ -687,6 +694,12 @@ impl NtLayer {
     /// Where `MinwineLog` messages go (the host's stderr by default).
     pub fn set_diagnostics(&mut self, d: Diagnostics) {
         self.diagnostics = d;
+    }
+
+    /// Where `\Device\CNG`'s random bytes come from (the host's `getrandom`
+    /// by default; tests install failing sources, D575 item 7).
+    pub fn set_entropy_source(&mut self, source: Arc<dyn cng::EntropySource>) {
+        self.entropy = source;
     }
 
     /// The exit status recorded by `NtTerminateProcess`, if any.
@@ -1169,6 +1182,15 @@ impl NtLayer {
             // this lock.
             req @ NtRequest::FsControlFile { file, .. } if fsctl::serves(self, file) => {
                 return match fsctl::prepare(self, ctx, req) {
+                    Ok(files::Prepared::Block(op)) => Handled::Block(Blocking::Io(op)),
+                    Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
+            // `NtDeviceIoControlFile` (D575): `\Device\CNG`'s random bytes
+            // run without this lock; every other answer is a refusal.
+            req @ NtRequest::DeviceIoControlFile { .. } => {
+                return match cng::prepare(self, ctx, req) {
                     Ok(files::Prepared::Block(op)) => Handled::Block(Blocking::Io(op)),
                     Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
@@ -1666,6 +1688,8 @@ impl NtLayer {
         let (object, information) = match path {
             NtPath::NullDevice => (Object::NullDevice, nt_types::file::created::FILE_OPENED),
             NtPath::NamedPipeRoot => (Object::NamedPipeRoot, nt_types::file::created::FILE_OPENED),
+            // Every disposition opens it; Information is 0 (D575 item 2).
+            NtPath::CngDevice => (cng::open(access, o)?, 0),
             path => {
                 let mode = vfs::OpenMode {
                     disposition: cf.disposition,

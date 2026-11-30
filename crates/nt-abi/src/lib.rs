@@ -463,6 +463,21 @@ pub enum NtRequest {
         output: GuestPtr<u8>,
         output_length: u32,
     },
+    /// `NtDeviceIoControlFile(FileHandle, Event, ApcRoutine, ApcContext,
+    /// IoStatusBlock, IoControlCode, InputBuffer, InputBufferLength,
+    /// OutputBuffer, OutputBufferLength)` (M9 Task 35, D575): the input
+    /// copied in (none for a NULL pointer, whatever `input_length` says),
+    /// the output a guest range the device answers, NULL included.
+    DeviceIoControlFile {
+        file: Handle,
+        notify: IoNotify,
+        io_status: GuestPtr<IoStatusBlock>,
+        code: u32,
+        input: Vec<u8>,
+        input_length: u32,
+        output: GuestPtr<u8>,
+        output_length: u32,
+    },
     // M9 Task 16: directory change notifications (D297).
     /// `NtNotifyChangeDirectoryFile(FileHandle, Event, ApcRoutine,
     /// ApcContext, IoStatusBlock, Buffer, Length, CompletionFilter,
@@ -1280,6 +1295,35 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 input: mem.read_vec(input, input_length)?,
                 output: GuestPtr::new(output),
                 output_length: output_length.min(limits.max_info_len as u32),
+            })
+        }
+        // D575: the IO_STATUS_BLOCK first (NULL is an access violation
+        // before the handle); a NULL input is no input; the output is left
+        // to the device, a wrapping range excepted.
+        Sysno::NtDeviceIoControlFile => {
+            let io_status = io_status_ptr(a[4])?;
+            let (input, input_length) = (a[6], a[7] as u32);
+            let (output, output_length) = (a[8], a[9] as u32);
+            if output.checked_add(output_length as u64).is_none() {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            let input = if input == 0 {
+                Vec::new()
+            } else {
+                if input_length as usize > limits.max_info_len {
+                    return Err(NtStatus::INVALID_PARAMETER);
+                }
+                mem.read_vec(input, input_length as usize)?
+            };
+            Ok(NtRequest::DeviceIoControlFile {
+                file: Handle(a[0]),
+                notify: io_notify(a),
+                io_status,
+                code: a[5] as u32,
+                input,
+                input_length,
+                output: GuestPtr::new(output),
+                output_length,
             })
         }
         Sysno::NtCreateKey

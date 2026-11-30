@@ -52,6 +52,7 @@ NtDelayExecution
 NtDeleteFile
 NtDeleteKey
 NtDeleteValueKey
+NtDeviceIoControlFile
 NtDuplicateObject
 NtEnumerateKey
 NtEnumerateValueKey
@@ -501,6 +502,7 @@ ZwDelayExecution = NtDelayExecution
 ZwDeleteFile = NtDeleteFile
 ZwDeleteKey = NtDeleteKey
 ZwDeleteValueKey = NtDeleteValueKey
+ZwDeviceIoControlFile = NtDeviceIoControlFile
 ZwDuplicateObject = NtDuplicateObject
 ZwEnumerateKey = NtEnumerateKey
 ZwEnumerateValueKey = NtEnumerateValueKey

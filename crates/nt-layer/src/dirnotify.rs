@@ -837,7 +837,7 @@ pub(crate) fn prepare(
     let (access, object) = b.handles.get(file).map(|e| (e.access, e.object.clone()))?;
     let f = match &object {
         Object::File(f) => f.clone(),
-        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot => {
+        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
             return Err(NtStatus::INVALID_DEVICE_REQUEST);
         }
         _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),

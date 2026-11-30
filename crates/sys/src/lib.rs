@@ -36,6 +36,8 @@
 //!   the user-mode performance counter (D109).
 //! - [`power`]: the power supplies' attributes under
 //!   `/sys/class/power_supply`, read only (D436).
+//! - [`random`]: `getrandom` for `\Device\CNG`'s random bytes (M9 Task 35,
+//!   D571, D575).
 //!
 //! No replacement sandbox is planned (D89).
 
@@ -59,6 +61,7 @@ pub mod park;
 pub mod pipe;
 pub mod power;
 pub mod process;
+pub mod random;
 pub mod sdl;
 pub mod shm;
 pub mod signals;

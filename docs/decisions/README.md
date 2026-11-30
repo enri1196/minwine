@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-562 entries: 551 active, 11 superseded.
+564 entries: 553 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -582,10 +582,12 @@ is in `claude.md`, section "Decisions".
 | D566 | M9 Task 34: native run r10: the fixture runs to its end; two answers observed only (amends D561, D563, D565) | active | M9 | D567 | — | [D566-m9-task-34-native-run-r10-the-fixture-runs-to-its-end-two-answers-observed-only-amends-d561-d563-d565.md](D566-m9-task-34-native-run-r10-the-fixture-runs-to-its-end-two-answers-observed-only-amends-d561-d563-d565.md) |
 | D567 | M9 Task 34: native run r11: the faults are asynchronous; an oversized effect parameter block (amends D563, D565, D566) | active | M9 | — | — | [D567-m9-task-34-native-run-r11-the-faults-are-asynchronous-an-oversized-effect-parameter-block-amends-d563-d565-d566.md](D567-m9-task-34-native-run-r11-the-faults-are-asynchronous-an-oversized-effect-parameter-block-amends-d563-d565-d566.md) |
 | D568 | M9 Task 35: bcrypt scope, export owners as Appendix B, and what Task 35 implements | active | M9 | — | — | [D568-m9-task-35-bcrypt-scope-export-owners-as-appendix-b-and-what-task-35-implements.md](D568-m9-task-35-bcrypt-scope-export-owners-as-appendix-b-and-what-task-35-implements.md) |
-| D569 | M9 Task 35: bcrypt objects and handles live in the guest heap; the cng crate, pseudo-handles, object buffers and cleanup | active | M9 | — | — | [D569-m9-task-35-bcrypt-objects-and-handles-live-in-the-guest-heap-the-cng-crate-pseudo-handles-object-buffers-and-cleanup.md](D569-m9-task-35-bcrypt-objects-and-handles-live-in-the-guest-heap-the-cng-crate-pseudo-handles-object-buffers-and-cleanup.md) |
-| D570 | M9 Task 35: the advertised algorithm, provider and property matrix, frozen from native Windows | active | M9 | — | — | [D570-m9-task-35-the-advertised-algorithm-provider-and-property-matrix-frozen-from-native-windows.md](D570-m9-task-35-the-advertised-algorithm-provider-and-property-matrix-frozen-from-native-windows.md) |
-| D571 | M9 Task 35: entropy through \Device\CNG, NtDeviceIoControlFile and a getrandom wrapper in sys | active | M9 | — | — | [D571-m9-task-35-entropy-through-device-cng-ntdeviceiocontrolfile-and-a-getrandom-wrapper-in-sys.md](D571-m9-task-35-entropy-through-device-cng-ntdeviceiocontrolfile-and-a-getrandom-wrapper-in-sys.md) |
-| D572 | M9 Task 35: BCryptGetFipsAlgorithmMode reads the prefix registry's FIPS policy | active | M9 | — | — | [D572-m9-task-35-bcryptgetfipsalgorithmmode-reads-the-prefix-registry-s-fips-policy.md](D572-m9-task-35-bcryptgetfipsalgorithmmode-reads-the-prefix-registry-s-fips-policy.md) |
-| D573 | M9 Task 35: validation and evidence | active | M9 | — | — | [D573-m9-task-35-validation-and-evidence.md](D573-m9-task-35-validation-and-evidence.md) |
+| D569 | M9 Task 35: bcrypt objects and handles live in the guest heap; the cng crate, pseudo-handles, object buffers and cleanup | active | M9 | D574 | — | [D569-m9-task-35-bcrypt-objects-and-handles-live-in-the-guest-heap-the-cng-crate-pseudo-handles-object-buffers-and-cleanup.md](D569-m9-task-35-bcrypt-objects-and-handles-live-in-the-guest-heap-the-cng-crate-pseudo-handles-object-buffers-and-cleanup.md) |
+| D570 | M9 Task 35: the advertised algorithm, provider and property matrix, frozen from native Windows | active | M9 | D574 | — | [D570-m9-task-35-the-advertised-algorithm-provider-and-property-matrix-frozen-from-native-windows.md](D570-m9-task-35-the-advertised-algorithm-provider-and-property-matrix-frozen-from-native-windows.md) |
+| D571 | M9 Task 35: entropy through \Device\CNG, NtDeviceIoControlFile and a getrandom wrapper in sys | active | M9 | D574, D575 | — | [D571-m9-task-35-entropy-through-device-cng-ntdeviceiocontrolfile-and-a-getrandom-wrapper-in-sys.md](D571-m9-task-35-entropy-through-device-cng-ntdeviceiocontrolfile-and-a-getrandom-wrapper-in-sys.md) |
+| D572 | M9 Task 35: BCryptGetFipsAlgorithmMode reads the prefix registry's FIPS policy | active | M9 | D574 | — | [D572-m9-task-35-bcryptgetfipsalgorithmmode-reads-the-prefix-registry-s-fips-policy.md](D572-m9-task-35-bcryptgetfipsalgorithmmode-reads-the-prefix-registry-s-fips-policy.md) |
+| D573 | M9 Task 35: validation and evidence | active | M9 | D574 | — | [D573-m9-task-35-validation-and-evidence.md](D573-m9-task-35-validation-and-evidence.md) |
+| D574 | M9 Task 35: native runs r1 and r2: the 19045 matrix, bcrypt objects, random generation and the FIPS policy (amends D569, D570, D571, D572, D573) | active | M9 | — | — | [D574-m9-task-35-native-runs-r1-and-r2-the-19045-matrix-bcrypt-objects-random-generation-and-the-fips-policy-amends-d569-d570-d571-d572-d573.md](D574-m9-task-35-native-runs-r1-and-r2-the-19045-matrix-bcrypt-objects-random-generation-and-the-fips-policy-amends-d569-d570-d571-d572-d573.md) |
+| D575 | M9 Task 35: \Device\CNG and NtDeviceIoControlFile from runs r1 and r2 (amends D571) | active | M9 | — | — | [D575-m9-task-35-device-cng-and-ntdeviceiocontrolfile-from-runs-r1-and-r2-amends-d571.md](D575-m9-task-35-device-cng-and-ntdeviceiocontrolfile-from-runs-r1-and-r2-amends-d571.md) |
 
 <!-- index:end -->

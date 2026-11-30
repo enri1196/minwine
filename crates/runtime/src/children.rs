@@ -183,7 +183,7 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
                 }
                 // A file object never has these paths (a pipe end is kind
                 // 12); the importer refuses them.
-                NtPath::NullDevice | NtPath::NamedPipeRoot => {
+                NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice => {
                     p.u8(0xFF);
                     p.u8(0);
                     p.u16(0);
@@ -205,6 +205,7 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
             p.u32(event.is_some() as u32);
         }
         Inherited::NullDevice => {}
+        Inherited::CngDevice { mode } => p.u32(*mode),
         Inherited::StdStream(s) => p.u8(*s as u8),
         Inherited::Sync { id, name, .. } => {
             p.u32(id.slot);
@@ -473,6 +474,13 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
             }
         }
         kind::NULL_DEVICE => Inherited::NullDevice,
+        kind::CNG_DEVICE => {
+            let mode = p.u32()?;
+            if mode & !0x30 != 0 {
+                return Err(bad("unknown CNG device options"));
+            }
+            Inherited::CngDevice { mode }
+        }
         kind::STD_STREAM => Inherited::StdStream(match p.u8()? {
             0 => StdStream::Stdin,
             1 => StdStream::Stdout,

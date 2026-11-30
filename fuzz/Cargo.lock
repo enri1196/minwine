@@ -164,6 +164,7 @@ name = "pe"
 version = "0.0.0"
 dependencies = [
  "goblin",
+ "nt-types",
 ]
 
 [[package]]

@@ -157,8 +157,12 @@ pub mod device {
     pub const NULL: u32 = 0x15;
     pub const UNKNOWN: u32 = 0x22;
     pub const CONSOLE: u32 = 0x50;
+    /// `FILE_DEVICE_CRYPT_PROVIDER`: `\Device\CNG`'s type (D575).
+    pub const CRYPT_PROVIDER: u32 = 0x3F;
     /// `FILE_DEVICE_IS_MOUNTED` (`Characteristics`).
     pub const IS_MOUNTED: u32 = 0x20;
+    /// `FILE_DEVICE_SECURE_OPEN` (`Characteristics`; `\Device\CNG`'s, D575).
+    pub const SECURE_OPEN: u32 = 0x100;
 }
 
 /// `FILE_DISPOSITION_INFORMATION_EX` flags.
@@ -373,6 +377,25 @@ pub mod fsctl {
     pub const RANGE_SIZE: usize = 16;
     /// NTFS's sparse allocation unit with 4 KiB clusters (D302).
     pub const SPARSE_UNIT: u64 = 64 * 1024;
+}
+
+/// Device control codes (`NtDeviceIoControlFile`, D575):
+/// `CTL_CODE(device, function, method, access)`.
+pub mod ioctl {
+    /// `FILE_DEVICE_KSEC`.
+    pub const DEVICE_KSEC: u32 = 0x39;
+    /// `IOCTL_KSEC_RNG` (`ntddksec.h`: function 1, METHOD_BUFFERED,
+    /// FILE_ANY_ACCESS): random bytes from `\Device\CNG`.
+    pub const KSEC_RNG: u32 = 0x0039_0004;
+    /// `IOCTL_KSEC_RNG_REKEY` (function 2): the same answer (D575).
+    pub const KSEC_RNG_REKEY: u32 = 0x0039_0008;
+    /// The code's required access (bits 14 and 15).
+    pub const fn access(code: u32) -> u32 {
+        (code >> 14) & 3
+    }
+    /// `FILE_READ_ACCESS` and `FILE_WRITE_ACCESS` in [`access`].
+    pub const FILE_READ_ACCESS: u32 = 1;
+    pub const FILE_WRITE_ACCESS: u32 = 2;
 }
 
 /// Directory change notifications (`NtNotifyChangeDirectoryFile`, D297).

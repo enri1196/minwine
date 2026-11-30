@@ -754,6 +754,7 @@ impl Loop {
             Operation::Write { offset, data } => (true, offset, data),
             Operation::Listen | Operation::Notify { .. } => unreachable!("completes on readiness"),
             Operation::Control { .. } => unreachable!("runs on the blocking executor (D302)"),
+            Operation::Random { .. } => unreachable!("runs on the blocking executor (D575)"),
             Operation::KeyNotify => unreachable!("completed by the registry (D306)"),
             Operation::Flush => unreachable!("started above"),
         };
@@ -1223,6 +1224,7 @@ impl Loop {
                         | Operation::Listen
                         | Operation::Notify { .. }
                         | Operation::Control { .. }
+                        | Operation::Random { .. }
                         | Operation::KeyNotify
                         | Operation::Flush => Vec::new(),
                     };

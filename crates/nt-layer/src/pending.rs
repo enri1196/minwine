@@ -111,6 +111,10 @@ pub enum Operation {
     /// `NtFlushBuffersFile` of a file (D361): no data; the reactor's
     /// `fdatasync`, which its caller waits for.
     Flush,
+    /// `IOCTL_KSEC_RNG` on `\Device\CNG` (D575): `length` random bytes
+    /// (at most `cng::MAX_OUTPUT`), published as a read's data; the staging
+    /// is zeroed when the request retires.
+    Random { length: usize, entropy: crate::cng::Entropy },
 }
 
 /// The source file of a range copy (D302), compared by identity.
@@ -135,9 +139,10 @@ impl Operation {
     /// The staging bytes it needs.
     pub(crate) fn staging(&self) -> usize {
         match self {
-            Operation::Read { length, .. } | Operation::Notify { length } | Operation::Control { length, .. } => {
-                *length
-            }
+            Operation::Read { length, .. }
+            | Operation::Notify { length }
+            | Operation::Control { length, .. }
+            | Operation::Random { length, .. } => *length,
             Operation::Write { data, .. } => data.len(),
             Operation::Listen | Operation::KeyNotify | Operation::Flush => 0,
         }
@@ -475,6 +480,8 @@ pub struct Request {
     result: Option<Result<(NtStatus, u64), NtStatus>>,
     staging: Option<Vec<u8>>,
     report: Option<Report>,
+    /// Its staging holds random bytes (D575): zeroed when it retires.
+    wipe: bool,
 }
 
 impl Request {
@@ -625,9 +632,13 @@ impl Requests {
         };
         // A notify request's records are copied out as a read's data (D297).
         // A control request's output too (D302).
-        let is_read =
-            matches!(p.operation, Operation::Read { .. } | Operation::Notify { .. } | Operation::Control { .. });
+        // A device's random bytes too (D575).
+        let is_read = matches!(
+            p.operation,
+            Operation::Read { .. } | Operation::Notify { .. } | Operation::Control { .. } | Operation::Random { .. }
+        );
         let listen = matches!(p.operation, Operation::Listen);
+        let wipe = matches!(p.operation, Operation::Random { .. });
         let slot = &mut self.slots[index as usize];
         slot.request = Some(Request {
             state: State::Prepared,
@@ -653,6 +664,7 @@ impl Requests {
             result: None,
             staging: None,
             report: None,
+            wipe,
         });
         self.live += 1;
         self.staged += need;
@@ -805,6 +817,7 @@ impl Requests {
                     | Operation::Listen
                     | Operation::Notify { .. }
                     | Operation::Control { .. }
+                    | Operation::Random { .. }
                     | Operation::KeyNotify
                     | Operation::Flush => Vec::new(),
                 });
@@ -1015,6 +1028,11 @@ impl Requests {
         }
         if matches!(r.cancel, Cancel::Outstanding(_)) {
             return Ok(false);
+        }
+        if r.wipe
+            && let Some(s) = r.staging.as_mut()
+        {
+            crate::cng::wipe(s);
         }
         let reserved = r.reserved;
         let slot = &mut self.slots[id.index as usize];

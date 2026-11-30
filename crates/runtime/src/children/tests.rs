@@ -159,6 +159,14 @@ fn sample(fd_count: u32) -> Bootstrap {
                 protect: true,
                 object: Inherited::Port { id: ObjId { slot: 8, generation: 1 }, name: None },
             },
+            // `\Device\CNG` (D575): its synchronous options cross.
+            HandleRecord {
+                value: 0x400,
+                access: 0x0010_0001,
+                inherit: true,
+                protect: false,
+                object: Inherited::CngDevice { mode: 0x20 },
+            },
         ],
     }
 }
@@ -273,6 +281,7 @@ fn inconsistent_bootstraps_are_refused() {
     );
     // The importer is the one that checks ObjIds against the arena.
     assert!(with(|b| b.handles[5].object = Inherited::NullDevice).is_ok());
+    assert_eq!(e(|b| b.handles[5].object = Inherited::CngDevice { mode: 0x40 }), "unknown CNG device options");
 }
 
 fn path_with(c: &str) -> NtPath {

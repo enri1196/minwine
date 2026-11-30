@@ -55,6 +55,8 @@ pub enum NtPath {
     /// `\Device\NamedPipe\`, the pipe file system's root (D282); also the
     /// path of an anonymous pipe end, which has no name.
     NamedPipeRoot,
+    /// `\Device\CNG`, with any sub-path, which the device ignores (D575).
+    CngDevice,
 }
 
 impl fmt::Display for NtPath {
@@ -72,6 +74,7 @@ impl fmt::Display for NtPath {
             }
             NtPath::NullDevice => f.write_str(r"\Device\Null"),
             NtPath::NamedPipeRoot => f.write_str(r"\Device\NamedPipe\"),
+            NtPath::CngDevice => f.write_str(r"\Device\CNG"),
         }
     }
 }
@@ -85,7 +88,7 @@ impl NtPath {
                 c.extend(rel.iter().cloned());
                 Ok(NtPath::File { root: *root, components: c, trailing_separator })
             }
-            NtPath::NullDevice | NtPath::NamedPipeRoot => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         }
     }
 }
@@ -151,6 +154,11 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
     }
     if lower == r"\device\null" {
         return Ok(NtPath::NullDevice);
+    }
+    // `\Device\CNG` in any case, with a trailing separator or any sub-path,
+    // which the device ignores (D575, `cng-open-*`).
+    if lower == r"\device\cng" || lower.starts_with(r"\device\cng\") {
+        return Ok(NtPath::CngDevice);
     }
     // The pipe file system's root (D282). A name below it (a named pipe)
     // is step 2 of Task 15 and keeps the result it had.
@@ -853,6 +861,14 @@ mod tests {
         assert_eq!(abs(r"\Device\Null"), Ok(NtPath::NullDevice));
         assert_eq!(abs(r"\Device\NamedPipe\"), Ok(NtPath::NamedPipeRoot));
         assert_eq!(abs(r"\device\namedpipe"), Ok(NtPath::NamedPipeRoot));
+        // D575: `\Device\CNG` in any case, a trailing separator, a sub-path.
+        for n in [r"\Device\CNG", r"\device\cng", r"\DEVICE\CNG", r"\Device\CNG\", r"\Device\CNG\x\y"] {
+            assert_eq!(abs(n), Ok(NtPath::CngDevice), "{n}");
+        }
+        assert_eq!(NtPath::CngDevice.to_string(), r"\Device\CNG");
+        assert_ne!(abs(r"\Device\CNG "), Ok(NtPath::CngDevice), "a trailing space is another name");
+        assert_ne!(abs(r"\Device\CNGX"), Ok(NtPath::CngDevice));
+        assert_ne!(abs(r"\??\CNG"), Ok(NtPath::CngDevice), "no DOS name");
         assert_eq!(abs(r"\Device\NamedPipe\x"), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "named pipes: step 2");
         assert_eq!(abs(r"\??\pipe\x"), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "named pipes: step 2");
         assert_eq!(abs(r"\??\CON"), Err(NtStatus::INVALID_HANDLE), "no console");
@@ -913,6 +929,7 @@ mod tests {
         assert_eq!(normalize_relative(&work, r"..\x"), Err(NtStatus::OBJECT_NAME_INVALID));
         assert_eq!(normalize_relative(&NtPath::NullDevice, "x"), Err(NtStatus::OBJECT_TYPE_MISMATCH));
         assert_eq!(normalize_relative(&NtPath::NamedPipeRoot, "x"), Err(NtStatus::OBJECT_TYPE_MISMATCH));
+        assert_eq!(normalize_relative(&NtPath::CngDevice, "x"), Err(NtStatus::OBJECT_TYPE_MISMATCH));
         assert_eq!(file(Root::C, &["work", "sub", "a"]).to_string(), r"\??\C:\work\sub\a");
     }
 

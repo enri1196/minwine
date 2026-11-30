@@ -286,6 +286,8 @@ syscalls! {
     150 NtOpenProcessToken          Broker  3;
     151 NtOpenProcessTokenEx        Broker  4;
     152 NtQueryInformationToken     Broker  5;
+    // D575: \Device\CNG's random bytes (M9 Task 35).
+    153 NtDeviceIoControlFile       Broker  10;
 }
 
 impl Sysno {
@@ -439,7 +441,11 @@ mod tests {
         assert_eq!(Sysno::from_raw(151), Some(Sysno::NtOpenProcessTokenEx));
         assert_eq!(Sysno::from_raw(152), Some(Sysno::NtQueryInformationToken));
         assert_eq!(Sysno::NtQueryInformationToken.desc().argc, 5);
-        assert_eq!(Sysno::from_raw(153), None);
+        // D575: appended after 152.
+        assert_eq!(Sysno::from_raw(153), Some(Sysno::NtDeviceIoControlFile));
+        assert_eq!(Sysno::NtDeviceIoControlFile.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtDeviceIoControlFile.desc().argc, 10);
+        assert_eq!(Sysno::from_raw(154), None);
     }
 
     #[test]

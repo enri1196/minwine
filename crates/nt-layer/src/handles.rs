@@ -285,6 +285,8 @@ pub enum Object {
     /// `\Device\NamedPipe\`, the pipe file system's root (D282): the
     /// directory anonymous pipes are created in. Stateless.
     NamedPipeRoot,
+    /// `\Device\CNG` (D575): no host descriptor, the open's options.
+    CngDevice(crate::cng::CngDevice),
     /// A real handle to the current process, from duplicating `-1` (M4).
     Process,
     /// A thread (M6): from host registration, `NtOpenThread`, or
