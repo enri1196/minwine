@@ -1,0 +1,18 @@
+enum: ok
+providers: ok
+open: ok
+pseudo: ok
+FAIL props prop-bigger-beyond got 0x40 want 0x0
+FAIL props prop-bigger-beyond got 0x40 want 0x0
+FAIL props prop-bigger-beyond got 0x40 want 0x0
+FAIL props prop-bigger-beyond got 0x40 want 0x0
+FAIL props prop-bigger-beyond got 0x40 want 0x0
+FAIL props prop-bigger-beyond got 0x40 want 0x0
+FAIL props prop-bigger-beyond got 0x40 want 0x0
+setprop: ok
+FAIL rng flag8 got 0xc0000008 want 0xc000000d
+fips: ok
+freebuf: ok
+close: ok
+cng: ok
+m9 bcrypt object: fail
