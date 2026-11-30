@@ -223,11 +223,11 @@ their own execution record.
 | 32 | 8 | 8 bounded | `ActivateAudioInterfaceAsync` (mmdevapi) |
 | 33 | 55 | 55 bounded | `waveOutOpen` family, `timeBeginPeriod`, `timeSetEvent`, midiOut/midiStream without a device (D499) |
 | 34 | 10 | 10 bounded, 1 private | `XAudio2Create`, `CreateAudioReverb` (xaudio2_9; the two undocumented creation exports are post-M9, D549), combase's private `minwine_com_internal_thread` and `minwine_com_program_mta` (D561), `xaudio2-service-bridge` |
-| 35 | 13 | 13 M9 | `BCryptOpenAlgorithmProvider`, `BCryptGenRandom` |
-| 36 | 12 | 12 M9 | `BCryptCreateHash`, `BCryptDeriveKeyPBKDF2` |
-| 37 | 6 | 6 M9 | `BCryptGenerateSymmetricKey`, `BCryptEncrypt` |
-| 38 | 10 | 10 M9 | `BCryptGenerateKeyPair`, `BCryptSignHash` |
-| 39 | 23 | 23 M9 | `BCryptRegisterProvider`, `BCryptCreateContext` |
+| 35 | 11 | 9 M9, 2 bounded | `BCryptOpenAlgorithmProvider`, `BCryptGenRandom` (owners as plan Appendix B, D568); ntdll's `NtDeviceIoControlFile`/`ZwDeviceIoControlFile` for `\Device\CNG` (D571) |
+| 36 | 11 | 11 M9 | `BCryptCreateHash`, `BCryptDeriveKeyPBKDF2`, `BCryptProcessMultiOperations` |
+| 37 | 7 | 7 M9 | `BCryptGenerateSymmetricKey`, `BCryptEncrypt`, `BCryptDestroyKey` |
+| 38 | 8 | 8 M9 | `BCryptGenerateKeyPair`, `BCryptSignHash`, `BCryptDeriveKey` |
+| 39 | 29 | 29 M9 | `BCryptRegisterProvider`, `BCryptCreateContext`, the six `Get*Interface` exports |
 | 40 | 299 | 129 M9, 168 owned-earlier, 2 wontfix-kept | console terminal core, `_getch`, `_kbhit`, `__conio_common_*` |
 | 41 | 150 | 109 M9, 41 bounded | `GetUILanguageInfo`, `UpdateResource`, `LdrRes*` |
 | 42 | 140 | 64 M9, 76 bounded | `_spawnv`, `_popen`, `_cwait`, `_o_system` and their aliases |
@@ -319,7 +319,7 @@ must add, by profile.
 | 32 | `m9_wasapi`: shared-mode tone; `m9_wasapi_physical`: the physical session's WASAPI tones (D529) | audio-loopback; physical-audio |
 | 33 | `m9_winmm`: timer callbacks, periods and the clock (D506, D509); `m9_winmm_nodevice`: the MIDI and waveOut answers without a device and the error texts (D510); `m9_waveout`: waveOut with devices, two tones and a default change (D513 to D515); `m9_playsound`: PlaySound and sndPlaySound from memory, files, a WAVE resource and registry aliases, two tones (D518); `m9_waveout_physical`: the physical session's waveOut tones through WAVE_MAPPER (D529) | no-display; audio-loopback; physical-audio |
 | 34 | `m9_xaudio2`: XAudio2 tones through FAudio over WASAPI (six tone families), callback order and thread, creation, mastering, buffers, routes, matrices, ratios, operation sets, MS-ADPCM, effects and their chains, the volume meter, X3DAudio (D552, D554 to D561, D563 to D567; native-windows: run r12, D521); `m9_xaudio2_hotplug`: OnCriticalError on device loss and a default-following engine across default changes (D562; no native run: no hotplug on the hosted runner); `m9_xaudio2_stress`: voice churn, DestroyVoice and Release from callbacks and while playing, engine cycles, time-bounded (D562; native-windows: run r11); `m9_xaudio2_freed`: a freed queued buffer ends the process with STATUS_ACCESS_VIOLATION (D562; native-windows: run r11) | audio-loopback (all four); native-windows (m9_xaudio2, m9_xaudio2_stress, m9_xaudio2_freed) |
-| 35 | `m9_bcrypt_object`: providers, properties, `BCryptGenRandom` | unit-mock |
+| 35 | host tests of `crates/cng` (tables compared with the filed native probe run), nt-layer's `\Device\CNG` and `NtDeviceIoControlFile`, and `sys`'s getrandom wrapper with injected failures; `m9_bcrypt_object`: providers, enumeration, properties, pseudo-handles, `BCryptGenRandom` and the FIPS answer, self-checking against the native evidence (`oracle = no`); python's startup reaching the device (D573) | unit-mock; no-display; native-windows (once run) |
 | 36 | `m9_bcrypt_hash`: hashes, HMAC, KDFs (vectors from standards) | unit-mock |
 | 37 | `m9_bcrypt_sym`: symmetric key and modes (standard vectors) | unit-mock |
 | 38 | `m9_bcrypt_asym`: key pairs, signatures, agreement (standard vectors) | unit-mock |

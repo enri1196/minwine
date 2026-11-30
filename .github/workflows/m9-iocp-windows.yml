@@ -7,7 +7,7 @@ name: m9-iocp-windows
 # Job `build` (Linux, pinned llvm-mingw) builds the programs named by the
 # `programs` input the same way `cargo xtask guest-progs` does, then retains
 # them with their SHA256 and the commit they were built from. Job `run`
-# (windows-2025) checks those hashes, runs docs/m9-evidence/task12-windows/run.ps1
+# (the `runner` input: windows-2025 by default, or windows-2022) checks those hashes, runs docs/m9-evidence/task12-windows/run.ps1
 # and retains its outputs.
 #
 # The job makes no verdict. Each fixture prints its own pass or fail line and
@@ -22,6 +22,11 @@ on:
         description: "Space-separated fixture names (without .exe)"
         required: true
         default: "m9_iocp m9_tpio"
+      runner:
+        description: "Windows runner image (windows-2022 is build 20348, nearer Windows 10 19045; Task 35, D570)"
+        type: choice
+        options: ["windows-2025", "windows-2022"]
+        default: "windows-2025"
 
 permissions:
   contents: read
@@ -80,7 +85,7 @@ jobs:
   run:
     name: run the Task 12 fixtures on Windows Server 2025
     needs: build
-    runs-on: windows-2025
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
