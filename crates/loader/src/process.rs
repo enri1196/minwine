@@ -357,8 +357,9 @@ pub fn teb(info: &TebInfo) -> Vec<u8> {
     b
 }
 
-/// The `KUSER_SHARED_DATA` page: the static fields only. Version 10.0.19045
-/// (D9), a workstation product on AMD64, and `NtSystemRoot` `C:\Windows`.
+/// The `KUSER_SHARED_DATA` page: the static fields only. Version 10.0.26100
+/// (D587, D595), a workstation product on AMD64, `NtSystemRoot`
+/// `C:\Windows`, `TestRetInstruction` and one processor group (D595).
 /// The time and processor-feature fields are the runtime's, which keeps
 /// them live (`runtime::clock`, D53).
 pub fn kuser_shared_data() -> Vec<u8> {
@@ -373,6 +374,8 @@ pub fn kuser_shared_data() -> Vec<u8> {
     put16(&mut b, kusd::NATIVE_PROCESSOR_ARCHITECTURE, kusd::PROCESSOR_ARCHITECTURE_AMD64);
     put32(&mut b, kusd::NT_MAJOR_VERSION, layout::OS_MAJOR);
     put32(&mut b, kusd::NT_MINOR_VERSION, layout::OS_MINOR);
+    put64(&mut b, kusd::TEST_RET_INSTRUCTION, kusd::TEST_RET_INSTRUCTION_VALUE);
+    b[kusd::ACTIVE_GROUP_COUNT] = 1;
     b
 }
 

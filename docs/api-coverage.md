@@ -9,7 +9,7 @@ real programs need first?*
 1. **The known universe**, in `api/reference/`, generated from pinned
    upstream sources (see `api/reference/SOURCES.md`):
    - every x86-64 export of 1,169 DLLs (98,883 functions and data exports);
-   - every NT syscall name (506 overall, 473 in 10.0.19045).
+   - every NT syscall name (506 overall, 489 in 10.0.26100, D596).
 2. **The plan**, in `api/scope.txt`, maintained by hand:
    - a **tier** for each DLL: `core` (the plan's M0 to M8 scope), `later`
      (scheduled after M9), or `out`;
@@ -100,7 +100,7 @@ cargo xtask api-status --corpus tests/corpus/bin --top 50
 ## Open items
 
 - Add export dumps of `kernelbase.dll` and `msvcp140.dll` (see SOURCES.md).
-- Optionally diff the reference against a real 10.0.19045 export dump, to
+- Optionally diff the reference against a real 10.0.26100 export dump, to
   mark functions that don't exist in the target build.
 
 Task 21 phase 2 (D181) applies individually approved exact-name P1-P11 scope

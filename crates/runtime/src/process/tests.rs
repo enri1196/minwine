@@ -71,7 +71,7 @@ fn builds_a_freestanding_exe() {
     // KUSER_SHARED_DATA and the gate page: read-only, at their addresses.
     assert_eq!(h.prot(KUSER_SHARED_DATA), Some(Some(Protect::ReadOnly)));
     assert_eq!(h.peek(KUSER_SHARED_DATA + kusd::NT_MAJOR_VERSION as u64, 4), 10u32.to_le_bytes());
-    assert_eq!(h.peek(KUSER_SHARED_DATA + kusd::NT_BUILD_NUMBER as u64, 4), 19045u32.to_le_bytes());
+    assert_eq!(h.peek(KUSER_SHARED_DATA + kusd::NT_BUILD_NUMBER as u64, 4), 26100u32.to_le_bytes());
     assert_eq!(h.prot(GATE_PAGE), Some(Some(Protect::ReadOnly)));
     assert_eq!(h.peek_u64(GATE_PAGE), GATE_ENTRY, "the gate entry (D32)");
 

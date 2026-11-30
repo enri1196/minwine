@@ -440,7 +440,7 @@ fn the_files_hold_exactly_the_documented_bytes() {
     let (identity, machine) = checkpoint_values(&std::fs::read(dir.join("machine.hive")).unwrap());
     assert_eq!(identity, r"\REGISTRY\MACHINE");
     assert!(machine.contains(&(u("CurrentVersion"), u("CurrentBuildNumber"), 1, {
-        "19045\0".encode_utf16().flat_map(u16::to_le_bytes).collect()
+        "26100\0".encode_utf16().flat_map(u16::to_le_bytes).collect()
     })));
     let shared = std::fs::read(dir.join("shared")).unwrap();
     assert_eq!(&shared[0..8], b"MWREGSHM");

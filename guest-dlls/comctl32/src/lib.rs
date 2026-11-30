@@ -184,8 +184,10 @@ pub(crate) fn note_activated_context() {
 }
 
 /// `HRESULT DllGetVersion(DLLVERSIONINFO *)`: 6.16 or 5.82 (run r3
-/// `cc-v6-version`, `cc-v5-version`), build 19041, DLLVER_PLATFORM_NT; a
-/// DLLVERSIONINFO2 also gets its packed version.
+/// `cc-v6-version`, `cc-v5-version`), build 10586 for both, as 10.0.26100
+/// answers (native run r1 of `m9_version_probe`, `comctl-default-version`
+/// and `comctl-v6-version`, D598), DLLVER_PLATFORM_NT; a DLLVERSIONINFO2
+/// also gets its packed version.
 #[unsafe(no_mangle)]
 pub extern "system" fn DllGetVersion(info: u64) -> u32 {
     note_activated_context();
@@ -197,7 +199,7 @@ pub extern "system" fn DllGetVersion(info: u64) -> u32 {
         return E_INVALIDARG;
     }
     let (major, minor) = if v6() { (6u32, 16u32) } else { (5, 82) };
-    let build = 19041u32;
+    let build = 10586u32;
     ptr::write_u32(info + 4, major);
     ptr::write_u32(info + 8, minor);
     ptr::write_u32(info + 12, build);

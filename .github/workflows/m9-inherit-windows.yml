@@ -85,7 +85,7 @@ on:
           - vbcable
         default: none
       runner:
-        description: "Windows runner image for the run job (windows-2022 is build 20348, nearer Windows 10 19045; Task 35, D570)"
+        description: "Windows runner image for the run job (windows-2025 is build 26100, the target build, D587; windows-2022 is build 20348)"
         type: choice
         options: ["windows-2025", "windows-2022"]
         default: "windows-2025"

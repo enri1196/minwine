@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M2
-- **Amended by:** —
+- **Amended by:** D595
 - **Superseded by:** —
 
 The TEB, PEB and `RTL_USER_PROCESS_PARAMETERS` offsets in `nt_types::layout` were checked against phnt (commit `53fbbdc`, 2026-03-25). Their structure definitions were compiled with llvm-mingw and `offsetof` printed under Wine. All plan §7 offsets match. The `KUSER_SHARED_DATA` offsets match phnt's own `static_assert`s.

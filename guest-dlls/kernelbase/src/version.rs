@@ -3,7 +3,7 @@
 //! `GetVersion`, `GetVersionEx` and `VerifyVersionInfo` report 6.2.9200,
 //! as Windows (and the oracle) does for a program without a compatibility
 //! manifest naming Windows 10 (D59); manifests are not read. `RtlGetVersion`
-//! and the PEB keep the real 10.0.19045.
+//! and the PEB keep the real 10.0.26100 (D595).
 
 use guest_common::ptr::{self, addr_of, read_u32, read_u64, write_u16, write_u32, write_u64};
 use nt_types::layout::system_basic_information as sbi;

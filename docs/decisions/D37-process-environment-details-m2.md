@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M2
-- **Amended by:** —
+- **Amended by:** D595
 - **Superseded by:** —
 
 These fill in what plan §4.4 leaves open:

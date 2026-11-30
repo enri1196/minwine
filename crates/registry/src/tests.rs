@@ -249,7 +249,7 @@ fn a_new_store_is_seeded_and_keeps_its_identity() {
     assert_eq!(parts[7], "1001");
     assert!(parts[4..7].iter().all(|p| p.parse::<u32>().is_ok()));
     let cv = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
-    assert_eq!(value(&s, HiveKind::Machine, cv, "CurrentBuildNumber"), Some((REG_SZ, seed::sz("19045"))));
+    assert_eq!(value(&s, HiveKind::Machine, cv, "CurrentBuildNumber"), Some((REG_SZ, seed::sz("26100"))));
     assert_eq!(value(&s, HiveKind::Machine, cv, "currentmajorversionnumber"), Some((REG_DWORD, seed::dword(10))));
     let profile = format!(r"{cv}\ProfileList\{sid}");
     assert_eq!(
@@ -294,7 +294,7 @@ fn seeds_add_what_is_missing_and_never_overwrite() {
     }
     let cv = t.lookup(ROOT, &[&u("SOFTWARE"), &u("Microsoft"), &u("Windows NT"), &u("CurrentVersion")]).unwrap();
     assert_eq!(t.key(cv).unwrap().value(&u("ProductName")).unwrap().data, seed::sz("changed by a program"));
-    assert_eq!(t.key(cv).unwrap().value(&u("CurrentBuild")).unwrap().data, seed::sz("19045"));
+    assert_eq!(t.key(cv).unwrap().value(&u("CurrentBuild")).unwrap().data, seed::sz("26100"));
     assert_eq!(t.seed_level(), seed::LEVEL);
     assert_eq!(seed::sid_bytes("S-1-5-18").unwrap(), [1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0]);
     assert!(seed::sid_bytes("S-1-5").is_none() && seed::sid_bytes("X-1-5-18").is_none());
@@ -362,7 +362,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 7);
+    assert_eq!(seed::LEVEL, 8);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -443,7 +443,7 @@ fn a_level_6_store_gains_the_fips_policy_without_overwriting() {
         txn.set_seed_level(6).unwrap();
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
-    assert_eq!(t.seed_level(), 7);
+    assert_eq!(t.seed_level(), seed::LEVEL);
     let k = t.key(find(&t, seed::FIPS_POLICY).unwrap()).unwrap();
     assert_eq!(k.value(&u("Enabled")).map(|v| (v.ty, v.data.clone())), Some((REG_DWORD, seed::dword(0))));
     assert_eq!(k.values().len(), 1);
@@ -461,6 +461,41 @@ fn a_level_6_store_gains_the_fips_policy_without_overwriting() {
     }
     let k = t.key(find(&t, seed::FIPS_POLICY).unwrap()).unwrap();
     assert_eq!(k.value(&u("Enabled")).unwrap().data, seed::dword(1));
+}
+
+/// Level 8 (M9 Task 51, D595): a store seeded at level 7 gains 10.0.26100's
+/// build values (native run r1 of `m9_version_probe`); a build value still
+/// holding level 1's 19045 is replaced, one a program changed is kept.
+#[test]
+fn a_level_7_store_moves_to_build_26100_and_keeps_a_programs_value() {
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let comps: Vec<Vec<u16>> = seed::CURRENT_VERSION.split('\\').map(u).collect();
+    let mut t = Tree::new(1);
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        let mut id = ROOT;
+        for c in &comps {
+            id = txn.create_key(id, c, None, 0).unwrap().0;
+        }
+        txn.set_value(id, &u("CurrentBuild"), REG_SZ, &seed::sz("19045")).unwrap();
+        txn.set_value(id, &u("CurrentBuildNumber"), REG_SZ, &seed::sz("a program's own")).unwrap();
+        txn.set_value(id, &u("ProductName"), REG_SZ, &seed::sz("Windows 10 Pro")).unwrap();
+        txn.set_seed_level(7).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.seed_level(), seed::LEVEL);
+    let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+    let k = t.key(t.lookup(ROOT, &refs).unwrap()).unwrap();
+    let get = |n: &str| k.value(&u(n)).map(|v| (v.ty, v.data.clone()));
+    assert_eq!(get("CurrentBuild"), Some((REG_SZ, seed::sz("26100"))), "level 1's seed is replaced");
+    assert_eq!(get("CurrentBuildNumber"), Some((REG_SZ, seed::sz("a program's own"))));
+    assert_eq!(get("DisplayVersion"), Some((REG_SZ, seed::sz("24H2"))));
+    assert_eq!(get("ReleaseId"), Some((REG_SZ, seed::sz("2009"))));
+    assert_eq!(get("BuildBranch"), Some((REG_SZ, seed::sz("ge_release"))));
+    assert_eq!(get("BuildLab"), Some((REG_SZ, seed::sz("26100.ge_release.240331-1435"))));
+    assert_eq!(get("BuildLabEx"), Some((REG_SZ, seed::sz("26100.1.amd64fre.ge_release.240331-1435"))));
+    assert_eq!(get("ProductName"), Some((REG_SZ, seed::sz("Windows 10 Pro"))), "a client value: unchanged (D594)");
+    assert_eq!(get("UBR"), None, "the update revision waits (D594)");
 }
 
 #[test]

@@ -117,10 +117,10 @@ pub fn verify(actual: &Version, wanted: &Version, type_mask: u32, conditions: u6
 mod tests {
     use super::*;
 
-    const WIN10: Version = Version {
+    const WIN11: Version = Version {
         major: 10,
         minor: 0,
-        build: 19045,
+        build: 26100,
         platform: 2,
         sp_major: 0,
         sp_minor: 0,
@@ -145,23 +145,23 @@ mod tests {
         let mm = VER_MAJORVERSION | VER_MINORVERSION;
         let ge =
             set_condition(set_condition(0, VER_MAJORVERSION, VER_GREATER_EQUAL), VER_MINORVERSION, VER_GREATER_EQUAL);
-        assert_eq!(verify(&WIN10, &v(6, 1), mm, ge), Ok(()), "IsWindows7OrGreater");
-        assert_eq!(verify(&WIN10, &v(10, 0), mm, ge), Ok(()));
-        assert_eq!(verify(&WIN10, &v(10, 1), mm, ge), Err(NtStatus::REVISION_MISMATCH));
+        assert_eq!(verify(&WIN11, &v(6, 1), mm, ge), Ok(()), "IsWindows7OrGreater");
+        assert_eq!(verify(&WIN11, &v(10, 0), mm, ge), Ok(()));
+        assert_eq!(verify(&WIN11, &v(10, 1), mm, ge), Err(NtStatus::REVISION_MISMATCH));
         // 6.3 >= 6.2 even though the minor condition alone would say so
         // anyway; 10.0 >= 6.3 although 0 < 3.
-        let lie = Version { major: 6, minor: 2, build: 9200, ..WIN10 };
+        let lie = Version { major: 6, minor: 2, build: 9200, ..WIN11 };
         assert_eq!(verify(&lie, &v(6, 3), mm, ge), Err(NtStatus::REVISION_MISMATCH), "no manifest: not 8.1");
-        assert_eq!(verify(&WIN10, &v(6, 3), mm, ge), Ok(()), "as one number");
+        assert_eq!(verify(&WIN11, &v(6, 3), mm, ge), Ok(()), "as one number");
         let eq = set_condition(0, VER_BUILDNUMBER, VER_EQUAL);
-        assert_eq!(verify(&WIN10, &Version { build: 19045, ..Version::default() }, VER_BUILDNUMBER, eq), Ok(()));
+        assert_eq!(verify(&WIN11, &Version { build: 26100, ..Version::default() }, VER_BUILDNUMBER, eq), Ok(()));
         let suite = set_condition(0, VER_SUITENAME, VER_AND);
-        assert_eq!(verify(&WIN10, &Version { suite: 0x100, ..Version::default() }, VER_SUITENAME, suite), Ok(()));
+        assert_eq!(verify(&WIN11, &Version { suite: 0x100, ..Version::default() }, VER_SUITENAME, suite), Ok(()));
         assert_eq!(
-            verify(&WIN10, &Version { suite: 0x101, ..Version::default() }, VER_SUITENAME, suite),
+            verify(&WIN11, &Version { suite: 0x101, ..Version::default() }, VER_SUITENAME, suite),
             Err(NtStatus::REVISION_MISMATCH)
         );
-        assert_eq!(verify(&WIN10, &v(1, 0), 0, ge), Err(NtStatus::INVALID_PARAMETER));
-        assert_eq!(verify(&WIN10, &v(1, 0), mm, 0), Err(NtStatus::INVALID_PARAMETER));
+        assert_eq!(verify(&WIN11, &v(1, 0), 0, ge), Err(NtStatus::INVALID_PARAMETER));
+        assert_eq!(verify(&WIN11, &v(1, 0), mm, 0), Err(NtStatus::INVALID_PARAMETER));
     }
 }

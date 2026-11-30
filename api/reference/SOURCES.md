@@ -16,11 +16,19 @@ Generated files. Do not edit by hand; regenerate with `cargo xtask api-ref`.
   named `#N`. Subset variants (`*_windowsapp`, `*_onecore`) and include
   fragments (`*-common`) are skipped, and `a == b` aliases record the real
   export `b`.
-- `nt-syscalls-x64.tsv`: 506 NT syscall names across all x64 builds, 473 of
-  them present in the target build (Windows 10 22H2, 10.0.19045). Columns:
-  `name`, `in_target`, `in_latest`, `first_seen`. Windows' syscall numbers
-  are deliberately not kept: ours are defined in `crates/nt-types`.
-- `../apiset.txt`: the API set schema (version 6) of the target build: 891
+- `nt-syscalls-x64.tsv`: 506 NT syscall names across all x64 builds, 489 of
+  them present in the target build (Windows 11 24H2, 10.0.26100: j00ru's
+  column `Windows 11 and Server (11 24H2)`, D594). Columns: `name`,
+  `in_target`, `in_latest`, `first_seen`. Windows' syscall numbers are
+  deliberately not kept: ours are defined in `crates/nt-types`. The column
+  was checked against the ntdll walk of native run r1 of `m9_version_probe`
+  (`docs/m9-evidence/task51-version-r1-windows/`, 10.0.26100.33828): its
+  488 syscall stubs are 488 of the 489 names; the 489th, `NtQuerySystemTime`,
+  is a kernel service whose ntdll export is a user-mode body (it reads
+  `KUSER_SHARED_DATA`), which r1 lists as `syscall-nonstub`.
+- `../apiset.txt`: the API set schema (version 6) of Windows 10 22H2
+  (10.0.19045), the previous target, until M9 Task 51 regenerates it from
+  native evidence (D594 rule 1): 891
   contracts with their default host and importer exceptions (format in
   `docs/abi.md`). The binary comes from 19045.2913, the newest 22H2 build
   that [Winbindex](https://winbindex.m417z.com/?file=apisetschema.dll)
@@ -34,9 +42,9 @@ Generated files. Do not edit by hand; regenerate with `cargo xtask api-ref`.
   Closing the gap needs an export dump of a real `kernelbase.dll`.
 - **msvcp140.dll has no list** (the C++ standard library). Add one when the
   corpus needs it.
-- **The lists are a union across Windows versions**, not exactly 10.0.19045.
-  A function may be listed that the target build lacks, or the reverse.
-  Diffing against a real 19045 export dump would close this.
+- **The lists are a union across Windows versions**, not exactly the target
+  build (10.0.26100). A function may be listed that the target build lacks,
+  or the reverse. Diffing against a real 26100 export dump would close this.
 - **Undocumented exports** that no import library declares are missing.
   The corpus report (`cargo xtask api-status --corpus`) shows any that real
   programs import.

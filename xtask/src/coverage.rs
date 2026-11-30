@@ -470,7 +470,7 @@ pub fn render_markdown(m: &Model) -> String {
     let _ = writeln!(s, "## NT syscalls (gateway table)\n");
     let _ = writeln!(
         s,
-        "{} of {in_target} NT syscalls of the target build (10.0.19045) have a number in `nt-types` \
+        "{} of {in_target} NT syscalls of the target build (10.0.26100) have a number in `nt-types` \
          ({} known across all x64 builds).\n",
         ours.iter().filter(|d| d.name.starts_with("Nt")).count(),
         m.syscalls.len()

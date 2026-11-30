@@ -212,9 +212,10 @@ pub mod fs_class {
     pub const FULL_SIZE: u32 = 7;
     pub const OBJECT_ID: u32 = 8;
     pub const SECTOR_SIZE: u32 = 11;
-    /// One past the last class 10.0.19045 defines
-    /// (`FileFsMaximumInformation`).
-    pub const MAXIMUM: u32 = 15;
+    /// One past the last class 10.0.26100 takes (`FileFsMaximumInformation`):
+    /// native run r1 of `m9_version_probe`, `classes-volume-query` (1 and 3
+    /// to 15 valid, 16 and up `STATUS_INVALID_INFO_CLASS`; D597).
+    pub const MAXIMUM: u32 = 16;
 }
 
 /// `OBJECT_INFORMATION_CLASS`.
@@ -225,8 +226,10 @@ pub mod object_class {
     pub const TYPES: u32 = 3;
     pub const HANDLE_FLAG: u32 = 4;
     pub const SESSION: u32 = 5;
-    /// One past the last class (`MaxObjectInfoClass`).
-    pub const MAXIMUM: u32 = 8;
+    /// One past the last class `NtQueryObject` takes on 10.0.26100: r1
+    /// `classes-object-query` (0 to 4 valid, 5 and up, the set-only session
+    /// classes among them, `STATUS_INVALID_INFO_CLASS`; D597).
+    pub const MAXIMUM: u32 = 5;
 }
 
 /// `FILE_INFORMATION_CLASS`.
@@ -274,9 +277,11 @@ pub mod info_class {
     pub const FILE_ID_INFORMATION: u32 = 59;
     pub const FILE_DISPOSITION_INFORMATION_EX: u32 = 64;
     pub const FILE_RENAME_INFORMATION_EX: u32 = 65;
-    /// One past the last class 10.0.19045 defines
-    /// (`FileMaximumInformation`).
-    pub const FILE_MAXIMUM_INFORMATION: u32 = 76;
+    /// One past the last class 10.0.26100 takes in `NtQueryInformationFile`
+    /// or `NtSetInformationFile`: r1 `classes-file-query` (82 the last
+    /// valid one) and `classes-file-set` (76), both
+    /// `STATUS_INVALID_INFO_CLASS` from 83 (D597).
+    pub const FILE_MAXIMUM_INFORMATION: u32 = 83;
 }
 
 /// Named-pipe values (`NtCreateNamedPipeFile`, the pipe information

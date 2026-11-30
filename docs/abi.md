@@ -46,7 +46,7 @@ stdout/stderr. See D94 for ownership and failure details.
 
 Our own numbers (`nt_types::SYSCALLS`), unrelated to Windows' per-build
 numbers. Never renumber or reuse a number. `cargo xtask api-status --check`
-verifies that every `Nt*` name is a real syscall of 10.0.19045, that
+verifies that every `Nt*` name is a real syscall of 10.0.26100 (D596), that
 every `Ldr*` name (the loader's `Local` calls, D47) is an ntdll export, and
 that a `Minwine*` name (a runtime-private call with no Windows counterpart,
 D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
@@ -774,19 +774,23 @@ loader structures, TLS fields and `KUSER_SHARED_DATA` time fields in M4.
 
 The version a program sees (D59): `GetVersion(Ex)` and `VerifyVersionInfo`
 report 6.2.9200, as for a program without a compatibility manifest;
-`RtlGetVersion` and the PEB report 10.0.19045.
+`RtlGetVersion`, `RtlGetNtVersionNumbers`, `KUSER_SHARED_DATA` and the
+PEB report 10.0.26100 (D595; the build number with the 0xF0000000 marker,
+0xF00065F4, from `RtlGetNtVersionNumbers`). The suite mask and product type
+are a client's (0x100 and 1) until a client run gives Windows 11's (D594).
 
 | structure | allocated | notes |
 |---|---|---|
 | TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393) |
-| PEB | 1 page | 0x7C8 bytes in 10.0.19045; `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
+| PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
 | `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |
 | environment block | its size | separate allocation; UTF-16 `NAME=value\0`... `\0` (D37) |
 
 ## API sets
 
-`api/apiset.txt` is the API set schema of 10.0.19045, generated from a real
+`api/apiset.txt` is the API set schema of 10.0.19045 until M9 Task 51
+regenerates it from native 26100 evidence (D594), generated from a real
 `apisetschema.dll` by `cargo xtask api-ref import-apiset` (D18). One line
 per contract:
 
@@ -3054,7 +3058,7 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
 - **Diagnostics** go through `MinwineLog`: uxtheme writes one line the
   first time an animation is asked for, and the first time it refuses a
   buffer for want of a free slot; dwmapi writes D376 `restriction` lines (`dwm-frame-rendering`,
-  `dwm-transitions`, `dwm-taskbar-preview`, `dwm-frame-extend`) once per
+  `dwm-transitions`, `dwm-taskbar-preview`, `dwm-frame-extend`, `dwm-backdrop` (D599)) once per
   process and row, and one line per unimplemented attribute.
 
 ## M9 gdi32 DC state, shapes, palettes and the display DC (D438)

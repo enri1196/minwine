@@ -1,6 +1,6 @@
 //! Original dwmapi (D437): the functions Notepad++ 8.9.9 and SumatraPDF
 //! 3.6.1 import, with desktop composition always on, as on Windows 10 and
-//! later.
+//! later; the attribute set is 10.0.26100's (D599).
 //!
 //! The compositor draws minwine's window frames outside the window's
 //! surface (D341), so the attributes that change how Windows' DWM draws a
@@ -12,7 +12,7 @@
 
 mod imports;
 
-use controls::dwm::{self, Effect};
+use controls::dwm::{self, Effect, Refusal};
 use core::sync::atomic::{AtomicU32, Ordering};
 use guest_common::ptr;
 use imports as im;
@@ -23,6 +23,8 @@ guest_common::dll_entry!();
 const S_OK: u32 = 0;
 const E_HANDLE: u32 = 0x8007_0006;
 const E_INVALIDARG: u32 = 0x8007_0057;
+/// `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)`.
+const E_INSUFFICIENT_BUFFER: u32 = 0x8007_007A;
 const E_NOTIMPL: u32 = 0x8000_4001;
 const E_POINTER: u32 = 0x8000_4003;
 
@@ -52,6 +54,7 @@ fn restriction(row: &str, what: &str) {
         "dwm-frame-rendering" => 1,
         "dwm-transitions" => 2,
         "dwm-taskbar-preview" => 4,
+        "dwm-backdrop" => 64,
         _ => 8,
     };
     if !once(bit) {
@@ -61,6 +64,7 @@ fn restriction(row: &str, what: &str) {
         1 => b"the compositor draws the window frame; no protocol sets its colours or rendering (D437)",
         2 => b"window transitions are the compositor's; no protocol turns them off (D437)",
         4 => b"no protocol offers taskbar thumbnails or peek (D437)",
+        64 => b"no protocol gives a window a backdrop material behind its surface (D599)",
         _ => {
             b"the compositor draws the window frame outside the window's surface; the client area is shown as \
                drawn (D437)"
@@ -70,12 +74,14 @@ fn restriction(row: &str, what: &str) {
 }
 
 /// `HRESULT DwmSetWindowAttribute(HWND, DWORD dwAttribute, LPCVOID
-/// pvAttribute, DWORD cbAttribute)`, as 10.0.19045 answers (D437): a window
-/// that does not exist is E_HANDLE; an attribute that cannot be set (one
-/// only DwmGetWindowAttribute takes, Windows 11's, an unknown one), a NULL
-/// value, a size other than 4 or a value out of range is E_INVALIDARG.
-/// The attributes are not kept: none has an effect here and minwine has
-/// no DwmGetWindowAttribute.
+/// pvAttribute, DWORD cbAttribute)`, as 10.0.26100 answers (D437, D599): a
+/// window that does not exist is E_HANDLE; a buffer smaller than a RECT
+/// for the two bounds attributes (and a DWORD for 40) is
+/// `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)`; an attribute that
+/// cannot be set (one only DwmGetWindowAttribute takes, an unknown one), a
+/// NULL value, a size other than 4 or a value out of range is
+/// E_INVALIDARG. The attributes are not kept: none has an effect here and
+/// minwine has no DwmGetWindowAttribute.
 #[unsafe(no_mangle)]
 pub extern "system" fn DwmSetWindowAttribute(hwnd: u64, attribute: u32, value: u64, size: u32) -> u32 {
     if im::IsWindow(hwnd) == 0 {
@@ -86,16 +92,22 @@ pub extern "system" fn DwmSetWindowAttribute(hwnd: u64, attribute: u32, value: u
     }
     let name = dwm::name(attribute).unwrap_or("");
     match dwm::set_attribute(attribute, size, || ptr::read_u32(value)) {
-        None => E_INVALIDARG,
-        Some(Effect::None) => S_OK,
-        Some(Effect::Restriction(row)) => {
+        Err(Refusal::InvalidArg) => E_INVALIDARG,
+        Err(Refusal::TooSmall) => E_INSUFFICIENT_BUFFER,
+        Ok(Effect::None) => S_OK,
+        Ok(Effect::Restriction(row)) => {
             restriction(row, name);
             S_OK
         }
-        Some(Effect::NotImplemented) => {
-            // DWMWA_CLOAK (13) or DWMWA_PASSIVE_UPDATE_MODE (16).
-            if once(if attribute == 13 { 16 } else { 32 }) {
-                log(&[b"dwmapi: DwmSetWindowAttribute: ", name.as_bytes(), b" is not implemented (D437)"]);
+        Ok(Effect::NotImplemented) => {
+            // DWMWA_CLOAK (13), DWMWA_PASSIVE_UPDATE_MODE (16) or 39.
+            let bit = match attribute {
+                13 => 16,
+                16 => 32,
+                _ => 128,
+            };
+            if once(bit) {
+                log(&[b"dwmapi: DwmSetWindowAttribute: ", name.as_bytes(), b" is not implemented (D437, D599)"]);
             }
             E_NOTIMPL
         }

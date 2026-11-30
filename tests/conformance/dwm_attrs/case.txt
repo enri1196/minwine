@@ -1,13 +1,16 @@
 # dwmapi with desktop composition always on (D437), the functions
 # Notepad++ 8.9.9 and SumatraPDF 3.6.1 import, self-checking
 # (tests/guest-progs/dwm_attrs.c): DwmSetWindowAttribute's settable
-# attributes, sizes and value ranges on 10.0.19045, the refused ones
-# (DwmGetWindowAttribute's, Windows 11's, unknown), a NULL value and a
-# window that does not exist; DwmExtendFrameIntoClientArea's answers;
-# DwmGetColorizationColor's fixed value. Wine 11.22 answers S_OK to every
-# attribute and E_NOTIMPL for the colour, so there are no goldens. The
-# window needs a display under minwine. No native run yet: the expected
-# values are D437's reading of Windows' documentation.
+# attributes, sizes and value ranges on 10.0.26100, the refused ones
+# (DwmGetWindowAttribute's, Windows 10's 8 and 15, unknown), the ones a
+# DWORD is too small for, a NULL value and a window that does not exist;
+# DwmExtendFrameIntoClientArea's answers; DwmGetColorizationColor's fixed
+# value. Wine 11.22 answers S_OK to every attribute and E_NOTIMPL for the
+# colour, so there are no goldens. The window needs a display under
+# minwine. Which attributes take a zero DWORD is native run r1 of
+# m9_version_probe (run 46490587453, windows-2025, 10.0.26100.33828,
+# docs/m9-evidence/task51-version-r1-windows/, D599); the other expected
+# values are D437's and D599's reading of Windows' documentation.
 exe = dwm_attrs.exe
 since = M9
 oracle = no

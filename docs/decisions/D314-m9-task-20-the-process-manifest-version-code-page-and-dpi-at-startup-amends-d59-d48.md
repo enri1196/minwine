@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D595
 - **Superseded by:** —
 
 **Decision.** The runtime reads the exe's manifest on the host before

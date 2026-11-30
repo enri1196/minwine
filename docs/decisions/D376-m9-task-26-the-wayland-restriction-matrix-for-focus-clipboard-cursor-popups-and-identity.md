@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-18
 - **Milestone:** M9
-- **Amended by:** D384, D385, D406, D407, D410, D432, D437, D438, D442, D443
+- **Amended by:** D384, D385, D406, D407, D410, D432, D437, D438, D442, D443, D599
 - **Superseded by:** —
 
 **Context.** The task asks for Wayland's limits to be documented, keeping

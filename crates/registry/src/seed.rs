@@ -9,14 +9,16 @@
 //! level 2 (Task 19) the hardware profile and the 32-bit view, level 3
 //! (Task 22) the known folders, level 4 (Task 30) DirectInput's classes,
 //! level 5 (Task 32) MMDeviceEnumerator's class, level 6 (D507) its name,
-//! level 7 (Task 35) the FIPS policy.
+//! level 7 (Task 35) the FIPS policy, level 8 (Task 51, D595) the build
+//! values of 10.0.26100, which also replace level 1's 19045 where a store
+//! still holds it ([`superseded`]).
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 7;
+pub const LEVEL: u32 = 8;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -84,22 +86,23 @@ fn entries(ctx: &Context<'_>) -> Vec<Entry> {
         // HKEY_CLASSES_ROOT's machine half (Microsoft Learn, "HKEY_CLASSES_ROOT
         // Key": HKLM\Software\Classes merged with HKCU\Software\Classes).
         key(Machine, r"SOFTWARE\Classes"),
-        // The emulated version, 10.0.19045 (plan §4.4, D59); the value
-        // names and types Windows 10 keeps there. Task 19's native fixture
-        // compares them.
+        // The emulated version (plan §4.4, D59); the value names and types
+        // Windows keeps there. Task 19's native fixture compares them. Level
+        // 1 seeded `CurrentBuild` and `CurrentBuildNumber` "19045" here
+        // until D595 moved them to level 8 ([`version_entries`]). The
+        // edition values (`ProductName`, `EditionID`, `InstallationType`)
+        // are client values that wait on a client run (D594 rule 3).
         Entry {
             values: vec![
                 ("CurrentMajorVersionNumber", REG_DWORD, dword(10)),
                 ("CurrentMinorVersionNumber", REG_DWORD, dword(0)),
-                ("CurrentBuild", REG_SZ, sz("19045")),
-                ("CurrentBuildNumber", REG_SZ, sz("19045")),
                 ("CurrentVersion", REG_SZ, sz("6.3")),
                 ("ProductName", REG_SZ, sz("Windows 10 Pro")),
                 ("EditionID", REG_SZ, sz("Professional")),
                 ("InstallationType", REG_SZ, sz("Client")),
                 ("SystemRoot", REG_SZ, sz(r"C:\Windows")),
             ],
-            ..key(Machine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+            ..key(Machine, CURRENT_VERSION)
         },
         // The user profile list and the prefix user's profile (Microsoft
         // Learn, Windows Client troubleshooting, "Renaming user account
@@ -378,6 +381,45 @@ fn audio_entries() -> Vec<Entry> {
 /// BCryptGetFipsAlgorithmMode reads.
 pub const FIPS_POLICY: &str = r"SYSTEM\ControlSet001\Control\Lsa\FipsAlgorithmPolicy";
 
+/// `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion`.
+pub const CURRENT_VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+
+/// Level 8 (M9 Task 51, D595): the `CurrentVersion` values 10.0.26100's
+/// client and server builds share, as native run r1 of `m9_version_probe`
+/// shows them (`registry-cv <name> r=0 type=1 ...`, Windows Server 2025,
+/// 10.0.26100.33828). The release strings (`BuildLab`, `BuildLabEx`,
+/// `BuildBranch`) name 24H2's release build, 26100.1, not the update
+/// revision; `UBR`, `BaseBuildRevisionNumber` and `LCUVer` carry the update
+/// revision and wait on the user's choice of revision (D594).
+fn version_entries() -> Vec<Entry> {
+    vec![Entry {
+        level: 8,
+        hive: HiveKind::Machine,
+        path: CURRENT_VERSION,
+        flags: 0,
+        values: vec![
+            ("CurrentBuild", REG_SZ, sz("26100")),
+            ("CurrentBuildNumber", REG_SZ, sz("26100")),
+            ("DisplayVersion", REG_SZ, sz("24H2")),
+            ("ReleaseId", REG_SZ, sz("2009")),
+            ("BuildBranch", REG_SZ, sz("ge_release")),
+            ("BuildLab", REG_SZ, sz("26100.ge_release.240331-1435")),
+            ("BuildLabEx", REG_SZ, sz("26100.1.amd64fre.ge_release.240331-1435")),
+        ],
+    }]
+}
+
+/// Values an earlier level seeded that a later level changes (D595): a
+/// value that still holds exactly its old seed (type and bytes) is the
+/// seed's, so the newer entry replaces it; any other value is kept, as a
+/// program may have set it. Path, name, and the old type and data.
+fn superseded() -> Vec<(&'static str, &'static str, u32, Vec<u8>)> {
+    vec![
+        (CURRENT_VERSION, "CurrentBuild", REG_SZ, sz("19045")),
+        (CURRENT_VERSION, "CurrentBuildNumber", REG_SZ, sz("19045")),
+    ]
+}
+
 /// Level 7 (M9 Task 35): the FIPS policy, off.
 fn crypto_entries() -> Vec<Entry> {
     vec![Entry {
@@ -398,7 +440,9 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(known_folder_entries(ctx))
         .chain(com_entries())
         .chain(audio_entries())
-        .chain(crypto_entries());
+        .chain(crypto_entries())
+        .chain(version_entries());
+    let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();
         let mut id = ROOT;
@@ -409,8 +453,10 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         }
         for (name, ty, data) in &e.values {
             let n = utf16(name);
-            let present = txn.tree().key(id).is_some_and(|k| k.value(&n).is_some());
-            if !present {
+            let keep = txn.tree().key(id).and_then(|k| k.value(&n)).is_some_and(|v| {
+                !old.iter().any(|(p, o, ty, data)| *p == e.path && o == name && v.ty == *ty && v.data == *data)
+            });
+            if !keep {
                 txn.set_value(id, &n, *ty, data)?;
             }
         }

@@ -24,10 +24,12 @@ pub const GATE_PAGE: u64 = 0x7FFD_0000;
 pub const ALLOCATION_GRANULARITY: u64 = 0x1_0000;
 pub const PAGE_SIZE: u64 = 0x1000;
 
-/// Emulated Windows version (plan §4.4).
+/// Emulated Windows version (plan §4.4): Windows 11 24H2, 10.0.26100
+/// (D587; native run r1 of `m9_version_probe`, `peb-version`,
+/// `rtl-get-version-w`, `kusd-nt-build-number`, D595).
 pub const OS_MAJOR: u32 = 10;
 pub const OS_MINOR: u32 = 0;
-pub const OS_BUILD: u32 = 19045;
+pub const OS_BUILD: u32 = 26100;
 
 // The offsets below were checked against the phnt headers (commit 53fbbdc,
 // 2026-03-25) by compiling their structure definitions with llvm-mingw and
@@ -72,7 +74,8 @@ pub mod teb {
 /// `PEB` field offsets.
 pub mod peb {
     /// Bytes reserved for the PEB: one page (the 10.0.19045 PEB is 0x7C8
-    /// bytes).
+    /// bytes; on 10.0.26100 the last nonzero byte of its page is at 0x7BD,
+    /// run r1 of `m9_version_probe`, `peb-page-last-nonzero`).
     pub const ALLOC_SIZE: usize = 0x1000;
     pub const BEING_DEBUGGED: usize = 0x02;
     pub const IMAGE_BASE_ADDRESS: usize = 0x10;
@@ -222,20 +225,29 @@ pub mod kuser_shared_data {
     pub const SUITE_MASK: usize = 0x2D0;
     pub const KD_DEBUGGER_ENABLED: usize = 0x2D4;
     pub const NUMBER_OF_PHYSICAL_PAGES: usize = 0x2E8;
+    /// `ULONGLONG TestRetInstruction`: a `ret` (0xC3), r1
+    /// `kusd-test-ret-instruction 0xc3` (D595).
+    pub const TEST_RET_INSTRUCTION: usize = 0x2F8;
+    pub const TEST_RET_INSTRUCTION_VALUE: u64 = 0xC3;
     pub const QPC_FREQUENCY: usize = 0x300;
     /// `KSYSTEM_TIME TickCount` / `ULONG64 TickCountQuad`.
     pub const TICK_COUNT: usize = 0x320;
     pub const COOKIE: usize = 0x330;
     pub const ACTIVE_PROCESSOR_COUNT: usize = 0x3C0;
+    /// `UCHAR ActiveGroupCount`: minwine has one processor group (r1
+    /// `kusd-active-group-count 0x1`, D595).
+    pub const ACTIVE_GROUP_COUNT: usize = 0x3C4;
     /// 15.625 ms in 2^-24 ms units: `GetTickCount` is
     /// `TickCountQuad * TickCountMultiplier >> 24`.
     pub const TICK_COUNT_MULTIPLIER_VALUE: u32 = 0x0FA0_0000;
     /// The clock tick, in 100 ns units (`KeQueryTimeIncrement`).
     pub const TIME_INCREMENT: u64 = 156_250;
-    /// `QueryPerformanceFrequency`: 10 MHz, as Windows 10 reports.
+    /// `QueryPerformanceFrequency`: 10 MHz, as Windows 10 reports and
+    /// 10.0.26100 still does (r1 `kusd-qpc-frequency 0x989680`).
     pub const QPC_FREQUENCY_VALUE: u64 = 10_000_000;
     /// minwine's performance counter mapping (D109), past the end of
-    /// Windows' structure (0x720 bytes in 10.0.19041): `ULONG Sequence;
+    /// Windows' structure (0x720 bytes in 10.0.19041; 10.0.26100 has a
+    /// nonzero byte at 0x720, r1 `kusd-page-last-nonzero`): `ULONG Sequence;
     /// ULONG Reserved; ULONG64 Scale; LONG64 Offset;`, laid out and read
     /// like Hyper-V's reference TSC page. Sequence 0 means no mapping (use
     /// `NtQueryPerformanceCounter`); otherwise the counter is

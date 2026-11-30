@@ -147,7 +147,9 @@ pub extern "system" fn RtlDecodeSystemPointer(ptr: u64) -> u64 {
 
 // ------------------------------------------------------------ version
 
-/// The real version (D9): 10.0.19045, a workstation.
+/// The real version (D587, D595): 10.0.26100, a workstation. The suite
+/// mask and product type are client values that wait on a client run
+/// (D594 rule 3); Server 2025 answers 0x190 and 3.
 pub(crate) const VERSION: Version = Version {
     major: nt_types::layout::OS_MAJOR,
     minor: nt_types::layout::OS_MINOR,

@@ -1,7 +1,10 @@
 //! The registry calls (M9 Task 19, D305 to D308): key access rights, create
 //! options, information classes and notify filters. Values are 10.0.19045's
 //! (`winnt.h`, `wdm.h`, phnt); the generic mapping and which rights can be
-//! granted were measured (D305).
+//! granted were measured (D305). The key and value query classes are
+//! 10.0.26100's too: native run r1 of `m9_version_probe` answers
+//! `STATUS_INVALID_PARAMETER` from key class 9 and value class 5
+//! (`classes-key-query`, `classes-value-query`; D597).
 
 use crate::sync::Mapping;
 

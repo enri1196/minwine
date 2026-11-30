@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M3
-- **Amended by:** —
+- **Amended by:** D597
 - **Superseded by:** —
 
 - **Positions.** Every file is synchronous, so each handle has a file pointer kept in the broker. Reads and writes are positional on the host fd.

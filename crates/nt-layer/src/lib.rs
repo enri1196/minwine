@@ -1870,7 +1870,7 @@ fn query_reply(buffer: u64, data: Vec<u8>, return_length: Option<guest_mem::Gues
     NtReply::Out { status: NtStatus::SUCCESS, outputs }
 }
 
-/// Is `class` a `FILE_INFORMATION_CLASS` 10.0.19045 defines? Valid but
+/// Is `class` a `FILE_INFORMATION_CLASS` 10.0.26100 takes (D597)? Valid but
 /// unimplemented classes fail with `STATUS_NOT_IMPLEMENTED`, others with
 /// `STATUS_INVALID_INFO_CLASS`.
 fn known_file_class(class: u32) -> bool {

@@ -640,7 +640,10 @@ fn file_information_malicious_arguments() {
     assert_eq!(t.query_file(h, 4, 39), NtStatus::INFO_LENGTH_MISMATCH, "FileBasicInformation");
     assert_eq!(t.query_file(h, 21, 400), NtStatus::NOT_IMPLEMENTED, "FileAlternateNameInformation");
     assert_eq!(t.query_file(h, 0, 40), NtStatus::INVALID_INFO_CLASS);
-    assert_eq!(t.query_file(h, 76, 40), NtStatus::INVALID_INFO_CLASS);
+    // 10.0.26100's bound (D597): 76 is FileKnownFolderInformation, 83 is
+    // the first class r1 refuses.
+    assert_eq!(t.query_file(h, 76, 40), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.query_file(h, 83, 40), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.query_file(h, u32::MAX, 40), NtStatus::INVALID_INFO_CLASS);
     let q = |h: Handle, buf| RawCall::new(Sysno::NtQueryInformationFile, &[h.0, IOSB, buf, 24, 5]);
     assert_eq!(t.call(q(h, BUF + 4)), NtStatus::DATATYPE_MISALIGNMENT);

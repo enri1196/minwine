@@ -738,26 +738,56 @@ mod dwm_attributes {
 
     #[test]
     fn settable_attributes_take_four_bytes_and_their_range() {
-        assert_eq!(set_attribute(20, 4, || 1), Some(Effect::Restriction("dwm-frame-rendering")));
-        assert_eq!(set_attribute(19, 4, || 1), Some(Effect::Restriction("dwm-frame-rendering")));
-        assert_eq!(set_attribute(20, 4, || 0), Some(Effect::None), "the default asks for nothing");
-        assert_eq!(set_attribute(20, 2, || 1), None);
-        assert_eq!(set_attribute(20, 8, || 1), None);
-        assert_eq!(set_attribute(2, 4, || 2), Some(Effect::Restriction("dwm-frame-rendering")));
-        assert_eq!(set_attribute(2, 4, || 3), None);
-        assert_eq!(set_attribute(8, 4, || 2), Some(Effect::None));
-        assert_eq!(set_attribute(8, 4, || 3), None);
-        assert_eq!(set_attribute(3, 4, || 7), Some(Effect::Restriction("dwm-transitions")));
-        assert_eq!(set_attribute(11, 4, || 1), Some(Effect::Restriction("dwm-taskbar-preview")));
-        assert_eq!(set_attribute(13, 4, || 1), Some(Effect::NotImplemented));
-        assert_eq!(set_attribute(13, 4, || 0), Some(Effect::None));
+        assert_eq!(set_attribute(20, 4, || 1), Ok(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(19, 4, || 1), Ok(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(20, 4, || 0), Ok(Effect::None), "the default asks for nothing");
+        assert_eq!(set_attribute(20, 2, || 1), Err(Refusal::InvalidArg));
+        assert_eq!(set_attribute(20, 8, || 1), Err(Refusal::InvalidArg));
+        assert_eq!(set_attribute(2, 4, || 2), Ok(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(2, 4, || 3), Err(Refusal::InvalidArg));
+        assert_eq!(set_attribute(3, 4, || 7), Ok(Effect::Restriction("dwm-transitions")));
+        assert_eq!(set_attribute(11, 4, || 1), Ok(Effect::Restriction("dwm-taskbar-preview")));
+        assert_eq!(set_attribute(13, 4, || 1), Ok(Effect::NotImplemented));
+        assert_eq!(set_attribute(13, 4, || 0), Ok(Effect::None));
         assert_eq!(name(20), Some("DWMWA_USE_IMMERSIVE_DARK_MODE"));
     }
 
+    /// Native run r1 of m9_version_probe (10.0.26100, D599): the
+    /// attributes that take a zero DWORD, and the answers of the others.
     #[test]
-    fn get_only_windows_11_and_unknown_attributes_are_refused() {
-        for id in [0, 1, 5, 9, 14, 17, 18, 21, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, u32::MAX] {
-            assert_eq!(set_attribute(id, 4, || 0), None, "attribute {id}");
+    fn a_zero_dword_is_answered_as_r1_shows() {
+        let settable = [2, 3, 4, 6, 7, 10, 11, 12, 13, 16, 17, 19, 20, 33, 34, 35, 36, 38, 39];
+        for id in 0..=48 {
+            let want = if settable.contains(&id) {
+                Ok(if (34..=36).contains(&id) { Effect::Restriction("dwm-frame-rendering") } else { Effect::None })
+            } else if [5, 9, 40].contains(&id) {
+                Err(Refusal::TooSmall)
+            } else {
+                Err(Refusal::InvalidArg)
+            };
+            assert_eq!(set_attribute(id, 4, || 0), want, "attribute {id}");
+        }
+    }
+
+    #[test]
+    fn windows_11_attributes() {
+        assert_eq!(set_attribute(17, 4, || 1), Ok(Effect::Restriction("dwm-backdrop")));
+        assert_eq!(set_attribute(33, 4, || 3), Ok(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(33, 4, || 4), Err(Refusal::InvalidArg));
+        assert_eq!(set_attribute(34, 4, || 0xFFFF_FFFF), Ok(Effect::None), "DWMWA_COLOR_DEFAULT");
+        assert_eq!(set_attribute(35, 4, || 0xFFFF_FFFE), Ok(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(36, 4, || 0x00FF_0000), Ok(Effect::Restriction("dwm-frame-rendering")));
+        assert_eq!(set_attribute(38, 4, || 4), Ok(Effect::Restriction("dwm-backdrop")));
+        assert_eq!(set_attribute(38, 4, || 5), Err(Refusal::InvalidArg));
+        assert_eq!(set_attribute(39, 4, || 1), Ok(Effect::NotImplemented));
+        assert_eq!(set_attribute(5, 16, || 0), Err(Refusal::InvalidArg), "get-only, with a RECT's size");
+        assert_eq!(name(38), Some("DWMWA_SYSTEMBACKDROP_TYPE"));
+    }
+
+    #[test]
+    fn get_only_windows_10_only_and_unknown_attributes_are_refused() {
+        for id in [0, 1, 8, 14, 15, 18, 21, 32, 37, 41, u32::MAX] {
+            assert_eq!(set_attribute(id, 4, || 0), Err(Refusal::InvalidArg), "attribute {id}");
             assert_eq!(name(id), None);
         }
     }

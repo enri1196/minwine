@@ -453,8 +453,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   gives no theme, SetWindowTheme sends WM_THEMECHANGED,
   DrawThemeParentBackground has the parent paint through WM_ERASEBKGND and
   WM_PRINTCLIENT, the buffered animation draws its final state at once);
-  dwmapi with composition on (DwmSetWindowAttribute validates 10.0.19045's
-  attributes, which have no effect under the compositor's frames and log
+  dwmapi with composition on (DwmSetWindowAttribute validates 10.0.26100's
+  attributes (D599), which have no effect under the compositor's frames and log
   D376 restriction lines; DwmGetColorizationColor's default accent).
 - gdi32's DC state, mapping, clipping, pens, shapes, palettes and the
   display DC, the functions the targets import (M9 Task 46, D438): SaveDC

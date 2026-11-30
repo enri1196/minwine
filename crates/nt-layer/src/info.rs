@@ -17,8 +17,12 @@ use crate::{NtLayer, Object};
 /// One past the last `PROCESSINFOCLASS`/`SYSTEM_INFORMATION_CLASS` value
 /// treated as known: valid classes we do not implement fail with
 /// `STATUS_NOT_IMPLEMENTED`, larger values with `STATUS_INVALID_INFO_CLASS`.
-const MAX_PROCESS_CLASS: u32 = 0x100;
-const MAX_SYSTEM_CLASS: u32 = 0x100;
+/// 10.0.26100's, from native run r1 of `m9_version_probe` (D597):
+/// `classes-process-query` answers `STATUS_INVALID_INFO_CLASS` from 118
+/// (117 the last valid class), `classes-system-query` for 254 and 255 (253
+/// the last valid one; r1 probed 0 to 255).
+const MAX_PROCESS_CLASS: u32 = 118;
+const MAX_SYSTEM_CLASS: u32 = 254;
 
 /// `KeQueryTimeIncrement`: 15.625 ms in 100 ns units.
 const TIMER_RESOLUTION: u32 = 156_250;

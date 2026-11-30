@@ -4,8 +4,10 @@
 // dwmapi with desktop composition always on (D437): the functions
 // Notepad++ 8.9.9 and SumatraPDF 3.6.1 import. Self-checking: Wine 11.22
 // answers S_OK for every attribute and size and E_NOTIMPL for the
-// colorization colour, so the expected values are Windows 10 22H2's, as
-// D437 records them. Relations only: no addresses or handles.
+// colorization colour, so the expected values are Windows 11 24H2's: which
+// attributes take a zero DWORD is native run r1 of m9_version_probe
+// (10.0.26100, D599); sizes and ranges are D437's and D599's reading of
+// the SDK. Relations only: no addresses or handles.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
@@ -45,7 +47,7 @@ int main(int argc, char **argv) {
     // Settable BOOL attributes.
     int bools[] = {DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_ALLOW_NCPAINT,  DWMWA_NONCLIENT_RTL_LAYOUT,
                    DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP, DWMWA_DISALLOW_PEEK,
-                   DWMWA_EXCLUDED_FROM_PEEK, DWMWA_CLOAK, DWMWA_FREEZE_REPRESENTATION, 16};
+                   DWMWA_EXCLUDED_FROM_PEEK, DWMWA_CLOAK, 16, 17};
     for (int i = 0; i < 10; i++) {
         char b[64];
         sprintf(b, "bool attribute %d", bools[i]);
@@ -55,22 +57,44 @@ int main(int argc, char **argv) {
         sprintf(b, "bool attribute %d long", bools[i]);
         expect(b, DwmSetWindowAttribute(h, bools[i], &off, 8), E_INVALIDARG);
     }
-    // Enumerations and their ranges.
-    for (v = 0; v <= 3; v++) {
+    // Enumerations and their ranges: rendering policy, corner preference
+    // (33) and system backdrop (38).
+    for (v = 0; v <= 5; v++) {
         char b[64];
         sprintf(b, "nc rendering policy %lu", v);
         expect(b, DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &v, sizeof v), v <= 2 ? S_OK : E_INVALIDARG);
-        sprintf(b, "flip3d policy %lu", v);
-        expect(b, DwmSetWindowAttribute(h, DWMWA_FLIP3D_POLICY, &v, sizeof v), v <= 2 ? S_OK : E_INVALIDARG);
+        sprintf(b, "corner preference %lu", v);
+        expect(b, DwmSetWindowAttribute(h, 33, &v, sizeof v), v <= 3 ? S_OK : E_INVALIDARG);
+        sprintf(b, "system backdrop %lu", v);
+        expect(b, DwmSetWindowAttribute(h, 38, &v, sizeof v), v <= 4 ? S_OK : E_INVALIDARG);
     }
-    // Attributes only DwmGetWindowAttribute takes, none, and Windows 11's.
-    int refused[] = {0, DWMWA_NCRENDERING_ENABLED, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_EXTENDED_FRAME_BOUNDS,
-                     DWMWA_CLOAKED, 17, 18, 21, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 1000};
+    // The colours (34 border, 35 caption, 36 text): the default, none, a
+    // colour.
+    DWORD colours[] = {0xFFFFFFFF, 0xFFFFFFFE, 0x00FF0000};
+    for (int a = 34; a <= 36; a++)
+        for (int i = 0; i < 3; i++) {
+            char b[64];
+            sprintf(b, "colour attribute %d %#lx", a, (unsigned long)colours[i]);
+            expect(b, DwmSetWindowAttribute(h, a, &colours[i], sizeof(DWORD)), S_OK);
+        }
+    v = 0;
+    expect("attribute 39 zero", DwmSetWindowAttribute(h, 39, &v, sizeof v), S_OK);
+    // Attributes only DwmGetWindowAttribute takes, Windows 10's 8 and 15,
+    // none, and unknown ones.
+    int refused[] = {0, DWMWA_NCRENDERING_ENABLED, DWMWA_FLIP3D_POLICY, DWMWA_CLOAKED, DWMWA_FREEZE_REPRESENTATION,
+                     18, 21, 32, 37, 41, 1000};
     RECT big = {0};
     for (int i = 0; i < (int)(sizeof refused / sizeof refused[0]); i++) {
         char b[64];
         sprintf(b, "refused attribute %d", refused[i]);
         expect(b, DwmSetWindowAttribute(h, refused[i], &big, sizeof(DWORD)), E_INVALIDARG);
+    }
+    // A DWORD is too small for the bounds RECTs and for 40.
+    int sized[] = {DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_EXTENDED_FRAME_BOUNDS, 40};
+    for (int i = 0; i < 3; i++) {
+        char b[64];
+        sprintf(b, "too small attribute %d", sized[i]);
+        expect(b, DwmSetWindowAttribute(h, sized[i], &big, sizeof(DWORD)), HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
     }
     expect("null value", DwmSetWindowAttribute(h, 20, NULL, sizeof on), E_INVALIDARG);
     expect("null window", DwmSetWindowAttribute(NULL, 20, &on, sizeof on), E_HANDLE);

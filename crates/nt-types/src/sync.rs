@@ -253,8 +253,10 @@ pub mod thread {
     pub const IS_TERMINATED: u32 = 20;
     pub const SUSPEND_COUNT: u32 = 35;
     pub const NAME_INFORMATION: u32 = 38;
-    /// One past the last class 10.0.19045 defines (`MaxThreadInfoClass`).
-    pub const MAX_CLASS: u32 = 51;
+    /// One past the last class 10.0.26100 defines (`MaxThreadInfoClass`):
+    /// r1 `classes-thread-query`, 59 the last valid one, 60 and up
+    /// `STATUS_INVALID_INFO_CLASS` (D597).
+    pub const MAX_CLASS: u32 = 60;
 
     /// `THREAD_BASIC_INFORMATION`: ExitStatus (NTSTATUS), TebBaseAddress,
     /// ClientId {UniqueProcess, UniqueThread}, AffinityMask, Priority,

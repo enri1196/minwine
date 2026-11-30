@@ -218,7 +218,7 @@ fn peb_fields() {
     assert_eq!(u32_at(&b, peb::NUMBER_OF_PROCESSORS), 8);
     assert_eq!(u32_at(&b, peb::OS_MAJOR_VERSION), 10);
     assert_eq!(u32_at(&b, peb::OS_MINOR_VERSION), 0);
-    assert_eq!(u16_at(&b, peb::OS_BUILD_NUMBER), 19045);
+    assert_eq!(u16_at(&b, peb::OS_BUILD_NUMBER), 26100);
     assert_eq!(u32_at(&b, peb::OS_PLATFORM_ID), 2);
     assert_eq!(u32_at(&b, peb::IMAGE_SUBSYSTEM), 3);
 }
@@ -255,13 +255,17 @@ fn kuser_shared_data_version_fields() {
     assert_eq!(b.len(), 0x1000);
     assert_eq!(u32_at(&b, kusd::NT_MAJOR_VERSION), 10);
     assert_eq!(u32_at(&b, kusd::NT_MINOR_VERSION), 0);
-    assert_eq!(u32_at(&b, kusd::NT_BUILD_NUMBER), 19045);
+    assert_eq!(u32_at(&b, kusd::NT_BUILD_NUMBER), 26100);
     assert_eq!(u32_at(&b, kusd::NT_PRODUCT_TYPE), 1);
     assert_eq!(b[kusd::PRODUCT_TYPE_IS_VALID], 1);
     assert_eq!(u16_at(&b, kusd::NATIVE_PROCESSOR_ARCHITECTURE), 9);
     assert_eq!(u16_at(&b, kusd::IMAGE_NUMBER_LOW), 0x8664);
     assert_eq!(u16_at(&b, kusd::IMAGE_NUMBER_HIGH), 0x8664);
     assert_eq!(wide(&b[kusd::NT_SYSTEM_ROOT..kusd::NT_SYSTEM_ROOT + 22]), "C:\\Windows\0");
+    // Native run r1 of m9_version_probe (D595).
+    assert_eq!(u64_at(&b, kusd::TEST_RET_INSTRUCTION), 0xC3);
+    assert_eq!(b[kusd::ACTIVE_GROUP_COUNT], 1);
+    assert_eq!(u32_at(&b, kusd::SUITE_MASK), 0, "a client value, waiting on a client run (D594)");
 }
 
 #[test]
