@@ -1,0 +1,1604 @@
+m9 bcrypt probe: start
+observe begin-handles 
+observe handles-before cng=0 delta=0 bcrypt=no bcryptprimitives=no cngdll=no
+observe load-bcrypt module=set error=0
+observe handles-after-load cng=0 delta=12 bcrypt=yes bcryptprimitives=no cngdll=no
+observe handles-genrandom-preferred st=0x0
+observe handles-after-preferred cng=1 delta=16 bcrypt=yes bcryptprimitives=yes cngdll=no
+observe handles-open-rng st=0x0
+observe handles-after-open-rng cng=1 delta=16 bcrypt=yes bcryptprimitives=yes cngdll=no
+observe handles-genrandom-rng st=0x0
+observe handles-after-rng cng=1 delta=16 bcrypt=yes bcryptprimitives=yes cngdll=no
+observe handles-after-close-rng cng=1 delta=16 bcrypt=yes bcryptprimitives=yes cngdll=no
+observe handles-after-second-preferred cng=1 delta=17 bcrypt=yes bcryptprimitives=yes cngdll=no
+observe begin-enum 
+observe enum-mask0x0 st=0x0 count=53 list=set
+observe enum-mask0x0-0 name=AES class=1 flags=0x0 off=848
+observe enum-mask0x0-1 name=3DES class=1 flags=0x0 off=856
+observe enum-mask0x0-2 name=3DES_112 class=1 flags=0x0 off=866
+observe enum-mask0x0-3 name=XTS-AES class=1 flags=0x0 off=884
+observe enum-mask0x0-4 name=DESX class=1 flags=0x0 off=900
+observe enum-mask0x0-5 name=DES class=1 flags=0x0 off=910
+observe enum-mask0x0-6 name=RC2 class=1 flags=0x0 off=918
+observe enum-mask0x0-7 name=RC4 class=1 flags=0x0 off=926
+observe enum-mask0x0-8 name=CHACHA20_POLY1305 class=1 flags=0x0 off=934
+observe enum-mask0x0-9 name=SHA256 class=2 flags=0x0 off=970
+observe enum-mask0x0-10 name=SHA384 class=2 flags=0x0 off=984
+observe enum-mask0x0-11 name=SHA512 class=2 flags=0x0 off=998
+observe enum-mask0x0-12 name=SHA3-256 class=2 flags=0x0 off=1012
+observe enum-mask0x0-13 name=SHA3-384 class=2 flags=0x0 off=1030
+observe enum-mask0x0-14 name=SHA3-512 class=2 flags=0x0 off=1048
+observe enum-mask0x0-15 name=CSHAKE128 class=2 flags=0x0 off=1066
+observe enum-mask0x0-16 name=CSHAKE256 class=2 flags=0x0 off=1086
+observe enum-mask0x0-17 name=KMAC128 class=2 flags=0x0 off=1106
+observe enum-mask0x0-18 name=KMAC256 class=2 flags=0x0 off=1122
+observe enum-mask0x0-19 name=SHAKE128 class=2 flags=0x0 off=1138
+observe enum-mask0x0-20 name=SHAKE256 class=2 flags=0x0 off=1156
+observe enum-mask0x0-21 name=SHA1 class=2 flags=0x0 off=1174
+observe enum-mask0x0-22 name=MD5 class=2 flags=0x0 off=1184
+observe enum-mask0x0-23 name=MD4 class=2 flags=0x0 off=1192
+observe enum-mask0x0-24 name=MD2 class=2 flags=0x0 off=1200
+observe enum-mask0x0-25 name=AES-GMAC class=2 flags=0x0 off=1208
+observe enum-mask0x0-26 name=AES-CMAC class=2 flags=0x0 off=1226
+observe enum-mask0x0-27 name=RSA class=3 flags=0x0 off=1244
+observe enum-mask0x0-28 name=DH class=4 flags=0x0 off=1252
+observe enum-mask0x0-29 name=ECDH_P256 class=4 flags=0x0 off=1258
+observe enum-mask0x0-30 name=ECDH_P384 class=4 flags=0x0 off=1278
+observe enum-mask0x0-31 name=ECDH_P521 class=4 flags=0x0 off=1298
+observe enum-mask0x0-32 name=ECDH class=4 flags=0x0 off=1318
+observe enum-mask0x0-33 name=RSA_SIGN class=5 flags=0x0 off=1328
+observe enum-mask0x0-34 name=ECDSA_P256 class=5 flags=0x0 off=1346
+observe enum-mask0x0-35 name=ECDSA_P384 class=5 flags=0x0 off=1368
+observe enum-mask0x0-36 name=ECDSA_P521 class=5 flags=0x0 off=1390
+observe enum-mask0x0-37 name=ECDSA class=5 flags=0x0 off=1412
+observe enum-mask0x0-38 name=DSA class=5 flags=0x0 off=1424
+observe enum-mask0x0-39 name=ML-DSA class=5 flags=0x0 off=1432
+observe enum-mask0x0-40 name=Composite-ML-DSA class=5 flags=0x0 off=1446
+observe enum-mask0x0-41 name=RNG class=6 flags=0x0 off=1480
+observe enum-mask0x0-42 name=FIPS186DSARNG class=6 flags=0x0 off=1488
+observe enum-mask0x0-43 name=DUALECRNG class=6 flags=0x0 off=1516
+observe enum-mask0x0-44 name=SP800_108_CTR_HMAC class=7 flags=0x0 off=1536
+observe enum-mask0x0-45 name=SP800_56A_CONCAT class=7 flags=0x0 off=1574
+observe enum-mask0x0-46 name=PBKDF2 class=7 flags=0x0 off=1608
+observe enum-mask0x0-47 name=CAPI_KDF class=7 flags=0x0 off=1622
+observe enum-mask0x0-48 name=TLS1_1_KDF class=7 flags=0x0 off=1640
+observe enum-mask0x0-49 name=TLS1_2_KDF class=7 flags=0x0 off=1662
+observe enum-mask0x0-50 name=HKDF class=7 flags=0x0 off=1684
+observe enum-mask0x0-51 name=ML-KEM class=8 flags=0x0 off=1694
+observe enum-mask0x0-52 name=Composite-ML-KEM class=8 flags=0x0 off=1708
+observe enum-mask0x0-layout entry=16 array=848 strings-first=848 strings-end=1742 after-array=yes in-order=yes heap=process heapsize=1742
+observe enum-mask0x0-free st=0x0
+observe enum-mask0x1 st=0x0 count=9 list=set
+observe enum-mask0x1-0 name=AES class=1 flags=0x0 off=144
+observe enum-mask0x1-1 name=3DES class=1 flags=0x0 off=152
+observe enum-mask0x1-2 name=3DES_112 class=1 flags=0x0 off=162
+observe enum-mask0x1-3 name=XTS-AES class=1 flags=0x0 off=180
+observe enum-mask0x1-4 name=DESX class=1 flags=0x0 off=196
+observe enum-mask0x1-5 name=DES class=1 flags=0x0 off=206
+observe enum-mask0x1-6 name=RC2 class=1 flags=0x0 off=214
+observe enum-mask0x1-7 name=RC4 class=1 flags=0x0 off=222
+observe enum-mask0x1-8 name=CHACHA20_POLY1305 class=1 flags=0x0 off=230
+observe enum-mask0x1-layout entry=16 array=144 strings-first=144 strings-end=266 after-array=yes in-order=yes heap=process heapsize=266
+observe enum-mask0x1-free st=0x0
+observe enum-mask0x2 st=0x0 count=18 list=set
+observe enum-mask0x2-0 name=SHA256 class=2 flags=0x0 off=288
+observe enum-mask0x2-1 name=SHA384 class=2 flags=0x0 off=302
+observe enum-mask0x2-2 name=SHA512 class=2 flags=0x0 off=316
+observe enum-mask0x2-3 name=SHA3-256 class=2 flags=0x0 off=330
+observe enum-mask0x2-4 name=SHA3-384 class=2 flags=0x0 off=348
+observe enum-mask0x2-5 name=SHA3-512 class=2 flags=0x0 off=366
+observe enum-mask0x2-6 name=CSHAKE128 class=2 flags=0x0 off=384
+observe enum-mask0x2-7 name=CSHAKE256 class=2 flags=0x0 off=404
+observe enum-mask0x2-8 name=KMAC128 class=2 flags=0x0 off=424
+observe enum-mask0x2-9 name=KMAC256 class=2 flags=0x0 off=440
+observe enum-mask0x2-10 name=SHAKE128 class=2 flags=0x0 off=456
+observe enum-mask0x2-11 name=SHAKE256 class=2 flags=0x0 off=474
+observe enum-mask0x2-12 name=SHA1 class=2 flags=0x0 off=492
+observe enum-mask0x2-13 name=MD5 class=2 flags=0x0 off=502
+observe enum-mask0x2-14 name=MD4 class=2 flags=0x0 off=510
+observe enum-mask0x2-15 name=MD2 class=2 flags=0x0 off=518
+observe enum-mask0x2-16 name=AES-GMAC class=2 flags=0x0 off=526
+observe enum-mask0x2-17 name=AES-CMAC class=2 flags=0x0 off=544
+observe enum-mask0x2-layout entry=16 array=288 strings-first=288 strings-end=562 after-array=yes in-order=yes heap=process heapsize=562
+observe enum-mask0x2-free st=0x0
+observe enum-mask0x4 st=0x0 count=1 list=set
+observe enum-mask0x4-0 name=RSA class=3 flags=0x0 off=16
+observe enum-mask0x4-layout entry=16 array=16 strings-first=16 strings-end=24 after-array=yes in-order=yes heap=process heapsize=24
+observe enum-mask0x4-free st=0x0
+observe enum-mask0x8 st=0x0 count=5 list=set
+observe enum-mask0x8-0 name=DH class=4 flags=0x0 off=80
+observe enum-mask0x8-1 name=ECDH_P256 class=4 flags=0x0 off=86
+observe enum-mask0x8-2 name=ECDH_P384 class=4 flags=0x0 off=106
+observe enum-mask0x8-3 name=ECDH_P521 class=4 flags=0x0 off=126
+observe enum-mask0x8-4 name=ECDH class=4 flags=0x0 off=146
+observe enum-mask0x8-layout entry=16 array=80 strings-first=80 strings-end=156 after-array=yes in-order=yes heap=process heapsize=156
+observe enum-mask0x8-free st=0x0
+observe enum-mask0x10 st=0x0 count=8 list=set
+observe enum-mask0x10-0 name=RSA_SIGN class=5 flags=0x0 off=128
+observe enum-mask0x10-1 name=ECDSA_P256 class=5 flags=0x0 off=146
+observe enum-mask0x10-2 name=ECDSA_P384 class=5 flags=0x0 off=168
+observe enum-mask0x10-3 name=ECDSA_P521 class=5 flags=0x0 off=190
+observe enum-mask0x10-4 name=ECDSA class=5 flags=0x0 off=212
+observe enum-mask0x10-5 name=DSA class=5 flags=0x0 off=224
+observe enum-mask0x10-6 name=ML-DSA class=5 flags=0x0 off=232
+observe enum-mask0x10-7 name=Composite-ML-DSA class=5 flags=0x0 off=246
+observe enum-mask0x10-layout entry=16 array=128 strings-first=128 strings-end=280 after-array=yes in-order=yes heap=process heapsize=280
+observe enum-mask0x10-free st=0x0
+observe enum-mask0x20 st=0x0 count=3 list=set
+observe enum-mask0x20-0 name=RNG class=6 flags=0x0 off=48
+observe enum-mask0x20-1 name=FIPS186DSARNG class=6 flags=0x0 off=56
+observe enum-mask0x20-2 name=DUALECRNG class=6 flags=0x0 off=84
+observe enum-mask0x20-layout entry=16 array=48 strings-first=48 strings-end=104 after-array=yes in-order=yes heap=process heapsize=104
+observe enum-mask0x20-free st=0x0
+observe enum-mask0x40 st=0x0 count=7 list=set
+observe enum-mask0x40-0 name=SP800_108_CTR_HMAC class=7 flags=0x0 off=112
+observe enum-mask0x40-1 name=SP800_56A_CONCAT class=7 flags=0x0 off=150
+observe enum-mask0x40-2 name=PBKDF2 class=7 flags=0x0 off=184
+observe enum-mask0x40-3 name=CAPI_KDF class=7 flags=0x0 off=198
+observe enum-mask0x40-4 name=TLS1_1_KDF class=7 flags=0x0 off=216
+observe enum-mask0x40-5 name=TLS1_2_KDF class=7 flags=0x0 off=238
+observe enum-mask0x40-6 name=HKDF class=7 flags=0x0 off=260
+observe enum-mask0x40-layout entry=16 array=112 strings-first=112 strings-end=270 after-array=yes in-order=yes heap=process heapsize=270
+observe enum-mask0x40-free st=0x0
+observe enum-mask0x7f st=0x0 count=51 list=set
+observe enum-mask0x7f-0 name=AES class=1 flags=0x0 off=816
+observe enum-mask0x7f-1 name=3DES class=1 flags=0x0 off=824
+observe enum-mask0x7f-2 name=3DES_112 class=1 flags=0x0 off=834
+observe enum-mask0x7f-3 name=XTS-AES class=1 flags=0x0 off=852
+observe enum-mask0x7f-4 name=DESX class=1 flags=0x0 off=868
+observe enum-mask0x7f-5 name=DES class=1 flags=0x0 off=878
+observe enum-mask0x7f-6 name=RC2 class=1 flags=0x0 off=886
+observe enum-mask0x7f-7 name=RC4 class=1 flags=0x0 off=894
+observe enum-mask0x7f-8 name=CHACHA20_POLY1305 class=1 flags=0x0 off=902
+observe enum-mask0x7f-9 name=SHA256 class=2 flags=0x0 off=938
+observe enum-mask0x7f-10 name=SHA384 class=2 flags=0x0 off=952
+observe enum-mask0x7f-11 name=SHA512 class=2 flags=0x0 off=966
+observe enum-mask0x7f-12 name=SHA3-256 class=2 flags=0x0 off=980
+observe enum-mask0x7f-13 name=SHA3-384 class=2 flags=0x0 off=998
+observe enum-mask0x7f-14 name=SHA3-512 class=2 flags=0x0 off=1016
+observe enum-mask0x7f-15 name=CSHAKE128 class=2 flags=0x0 off=1034
+observe enum-mask0x7f-16 name=CSHAKE256 class=2 flags=0x0 off=1054
+observe enum-mask0x7f-17 name=KMAC128 class=2 flags=0x0 off=1074
+observe enum-mask0x7f-18 name=KMAC256 class=2 flags=0x0 off=1090
+observe enum-mask0x7f-19 name=SHAKE128 class=2 flags=0x0 off=1106
+observe enum-mask0x7f-20 name=SHAKE256 class=2 flags=0x0 off=1124
+observe enum-mask0x7f-21 name=SHA1 class=2 flags=0x0 off=1142
+observe enum-mask0x7f-22 name=MD5 class=2 flags=0x0 off=1152
+observe enum-mask0x7f-23 name=MD4 class=2 flags=0x0 off=1160
+observe enum-mask0x7f-24 name=MD2 class=2 flags=0x0 off=1168
+observe enum-mask0x7f-25 name=AES-GMAC class=2 flags=0x0 off=1176
+observe enum-mask0x7f-26 name=AES-CMAC class=2 flags=0x0 off=1194
+observe enum-mask0x7f-27 name=RSA class=3 flags=0x0 off=1212
+observe enum-mask0x7f-28 name=DH class=4 flags=0x0 off=1220
+observe enum-mask0x7f-29 name=ECDH_P256 class=4 flags=0x0 off=1226
+observe enum-mask0x7f-30 name=ECDH_P384 class=4 flags=0x0 off=1246
+observe enum-mask0x7f-31 name=ECDH_P521 class=4 flags=0x0 off=1266
+observe enum-mask0x7f-32 name=ECDH class=4 flags=0x0 off=1286
+observe enum-mask0x7f-33 name=RSA_SIGN class=5 flags=0x0 off=1296
+observe enum-mask0x7f-34 name=ECDSA_P256 class=5 flags=0x0 off=1314
+observe enum-mask0x7f-35 name=ECDSA_P384 class=5 flags=0x0 off=1336
+observe enum-mask0x7f-36 name=ECDSA_P521 class=5 flags=0x0 off=1358
+observe enum-mask0x7f-37 name=ECDSA class=5 flags=0x0 off=1380
+observe enum-mask0x7f-38 name=DSA class=5 flags=0x0 off=1392
+observe enum-mask0x7f-39 name=ML-DSA class=5 flags=0x0 off=1400
+observe enum-mask0x7f-40 name=Composite-ML-DSA class=5 flags=0x0 off=1414
+observe enum-mask0x7f-41 name=RNG class=6 flags=0x0 off=1448
+observe enum-mask0x7f-42 name=FIPS186DSARNG class=6 flags=0x0 off=1456
+observe enum-mask0x7f-43 name=DUALECRNG class=6 flags=0x0 off=1484
+observe enum-mask0x7f-44 name=SP800_108_CTR_HMAC class=7 flags=0x0 off=1504
+observe enum-mask0x7f-45 name=SP800_56A_CONCAT class=7 flags=0x0 off=1542
+observe enum-mask0x7f-46 name=PBKDF2 class=7 flags=0x0 off=1576
+observe enum-mask0x7f-47 name=CAPI_KDF class=7 flags=0x0 off=1590
+observe enum-mask0x7f-48 name=TLS1_1_KDF class=7 flags=0x0 off=1608
+observe enum-mask0x7f-49 name=TLS1_2_KDF class=7 flags=0x0 off=1630
+observe enum-mask0x7f-50 name=HKDF class=7 flags=0x0 off=1652
+observe enum-mask0x7f-layout entry=16 array=816 strings-first=816 strings-end=1662 after-array=yes in-order=yes heap=process heapsize=1662
+observe enum-mask0x7f-free st=0x0
+observe enum-mask0x80 st=0x0 count=2 list=set
+observe enum-mask0x80-0 name=ML-KEM class=8 flags=0x0 off=32
+observe enum-mask0x80-1 name=Composite-ML-KEM class=8 flags=0x0 off=46
+observe enum-mask0x80-layout entry=16 array=32 strings-first=32 strings-end=80 after-array=yes in-order=yes heap=process heapsize=80
+observe enum-mask0x80-free st=0x0
+observe enum-mask0x100 st=0xc000000d count=untouched list=untouched
+observe enum-mask0xffffffff st=0xc000000d count=untouched list=untouched
+observe enum-mask0x7f-0x1 st=0xc000000d count=untouched list=untouched
+observe enum-mask0x7f-0x80000000 st=0xc000000d count=untouched list=untouched
+observe enum-null-count st=0xc000000d list=untouched
+observe enum-null-list st=0xc000000d
+observe enum-collected algorithms=53
+observe begin-providers 
+observe providers-alg-AES st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-3DES st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-3DES_112 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-XTS-AES st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-DESX st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-DES st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-RC2 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-RC4 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-CHACHA20_POLY1305 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-SHA256 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-SHA384 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-SHA512 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-SHA3-256 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-SHA3-384 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-SHA3-512 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-CSHAKE128 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-CSHAKE256 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-KMAC128 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-KMAC256 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-SHAKE128 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-SHAKE256 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-SHA1 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-MD5 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-MD4 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-MD2 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-AES-GMAC st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-AES-CMAC st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-RSA st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-DH st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-ECDH_P256 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-ECDH_P384 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-ECDH_P521 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-ECDH st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-RSA_SIGN st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-ECDSA_P256 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-ECDSA_P384 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-ECDSA_P521 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-ECDSA st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-DSA st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-ML-DSA st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-Composite-ML-DSA st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-RNG st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-FIPS186DSARNG st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-DUALECRNG st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-SP800_108_CTR_HMAC st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-SP800_56A_CONCAT st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-PBKDF2 st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-CAPI_KDF st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-TLS1_1_KDF st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-TLS1_2_KDF st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-HKDF st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-ML-KEM st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-alg-Composite-ML-KEM st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-lower-aes st=0x0 count=1 list=set name=Microsoft\u0020Primitive\u0020Provider off=8 heap=process heapsize=66
+observe providers-unknown-NOPE st=0xc0000225 count=0 list=null
+observe providers-empty-(empty) st=0xc000000d count=untouched list=untouched
+observe providers-null st=0xc000000d count=untouched list=untouched
+observe providers-flags1-AES st=0xc000000d count=untouched list=untouched
+observe providers-flags80000000-AES st=0xc000000d count=untouched list=untouched
+observe providers-null-count st=0xc000000d
+observe providers-null-list st=0xc000000d
+observe begin-open 
+observe open-alg-AES null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-3DES null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-3DES_112 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-XTS-AES null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-DESX null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-DES null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-RC2 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-RC4 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-CHACHA20_POLY1305 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-SHA256 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0x0 f28=0x0 f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-SHA384 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0x0 f28=0x0 f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-SHA512 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0x0 f28=0x0 f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-SHA3-256 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0x0 f28=0x0 f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-SHA3-384 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0x0 f28=0x0 f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-SHA3-512 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0x0 f28=0x0 f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-CSHAKE128 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc00000bb f10=0xc000000d f20=0x0 f28=0xc00000bb f2=0xc000000d f4=0xc00000bb f40=0xc00000bb f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-CSHAKE256 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc00000bb f10=0xc000000d f20=0x0 f28=0xc00000bb f2=0xc000000d f4=0xc00000bb f40=0xc00000bb f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-KMAC128 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc00000bb f10=0xc000000d f20=0x0 f28=0xc00000bb f2=0xc000000d f4=0xc00000bb f40=0xc00000bb f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-KMAC256 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc00000bb f10=0xc000000d f20=0x0 f28=0xc00000bb f2=0xc000000d f4=0xc00000bb f40=0xc00000bb f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-SHAKE128 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc00000bb f10=0xc000000d f20=0x0 f28=0xc00000bb f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-SHAKE256 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc00000bb f10=0xc000000d f20=0x0 f28=0xc00000bb f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-SHA1 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0x0 f28=0x0 f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-MD5 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0x0 f28=0x0 f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-MD4 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0x0 f28=0x0 f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-MD2 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0x0 f28=0x0 f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-AES-GMAC null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc00000bb f10=0xc000000d f20=0x0 f28=0xc00000bb f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-AES-CMAC null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0x0 f10=0xc000000d f20=0x0 f28=0x0 f2=0xc000000d f4=0xc00000bb f40=0x0 f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-RSA null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-DH null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-ECDH_P256 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-ECDH_P384 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-ECDH_P521 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-ECDH null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-RSA_SIGN null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-ECDSA_P256 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-ECDSA_P384 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-ECDSA_P521 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-ECDSA null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-DSA null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-ML-DSA null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-Composite-ML-DSA null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-RNG null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-FIPS186DSARNG null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-DUALECRNG null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-SP800_108_CTR_HMAC null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-SP800_56A_CONCAT null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-PBKDF2 null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-CAPI_KDF null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-TLS1_1_KDF null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-TLS1_2_KDF null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-HKDF null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-ML-KEM null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-alg-Composite-ML-KEM null=0x0 prim=0x0 prim-lower=0x0 pcp=0xc0000225 unknown=0xc0000225 out=untouched empty=0x0 f1=0xc000000d f8=0xc000000d f10=0xc000000d f20=0xc000000d f28=0xc000000d f2=0xc000000d f4=0xc000000d f40=0xc000000d f80=0xc000000d f100=0xc000000d f9=0xc000000d f80000000=0xc000000d
+observe open-handles distinct=yes align16=yes process-heap=yes
+observe open-name-aes st=0xc00000bb out=untouched
+observe open-name-Aes st=0xc00000bb out=untouched
+observe open-name-AES\u0020 st=0xc0000225 out=untouched
+observe open-name-\u0020AES st=0xc0000225 out=untouched
+observe open-name-sha256 st=0xc00000bb out=untouched
+observe open-name-Sha256 st=0xc00000bb out=untouched
+observe open-name-rng st=0xc00000bb out=untouched
+observe open-name-NOPE st=0xc0000225 out=untouched
+observe open-name-(empty) st=0xc000000d out=untouched
+observe open-name-AES\u0100 st=0xc0000225 out=untouched
+observe open-name-HMAC st=0xc0000225 out=untouched
+observe open-name-SHA256_HMAC st=0xc0000225 out=untouched
+observe open-name-ECDH_P256 st=0x0 out=set name-st=0x0 name=ECDH_P256 nul=9
+observe open-name-ecdh_p256 st=0xc00000bb out=untouched
+observe open-name-RSA_SIGN st=0x0 out=set name-st=0x0 name=RSA_SIGN nul=8
+observe open-name-DH st=0x0 out=set name-st=0x0 name=DH nul=2
+observe open-name-XTS-AES st=0x0 out=set name-st=0x0 name=XTS-AES nul=7
+observe open-name-CHACHA20_POLY1305 st=0x0 out=set name-st=0x0 name=CHACHA20_POLY1305 nul=17
+observe open-name-SHA3-256 st=0x0 out=set name-st=0x0 name=SHA3-256 nul=8
+observe open-name-AES-GMAC st=0x0 out=set name-st=0x0 name=AES-GMAC nul=8
+observe open-name-AES-CMAC st=0x0 out=set name-st=0x0 name=AES-CMAC nul=8
+observe open-name-3DES st=0x0 out=set name-st=0x0 name=3DES nul=4
+observe open-name-3des_112 st=0xc00000bb out=untouched
+observe open-null-alg st=0xc000000d out=untouched
+observe open-null-out st=0xc000000d
+observe begin-props 
+observe props-alg-AES-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=654
+observe props-alg-AES-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=AES nul=3
+observe props-alg-AES-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-AES-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-AES-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=128,256,64
+observe props-alg-AES-BlockSizeList q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-AES-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 v=ChainingModeCBC nul=15
+observe props-alg-AES-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-AES-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-AES-status-0xc00000bb HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-3DES-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=558
+observe props-alg-3DES-AlgorithmName q=0x0:10 x=0x0:10 s=0xc0000023:10:none b=0x0:10 v=3DES nul=4
+observe props-alg-3DES-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-3DES-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-3DES-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=192,192,0
+observe props-alg-3DES-BlockSizeList q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-3DES-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 v=ChainingModeCBC nul=15
+observe props-alg-3DES-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-3DES-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-3DES-status-0xc00000bb HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-3DES_112-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=542
+observe props-alg-3DES_112-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=3DES_112 nul=8
+observe props-alg-3DES_112-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-3DES_112-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-3DES_112-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=128,128,0
+observe props-alg-3DES_112-BlockSizeList q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-3DES_112-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 v=ChainingModeCBC nul=15
+observe props-alg-3DES_112-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-3DES_112-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-3DES_112-status-0xc00000bb HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-XTS-AES-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1182
+observe props-alg-XTS-AES-AlgorithmName q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=XTS-AES nul=7
+observe props-alg-XTS-AES-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-XTS-AES-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-XTS-AES-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=256,512,128
+observe props-alg-XTS-AES-BlockSizeList q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-XTS-AES-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 v=ChainingModeN/A nul=15
+observe props-alg-XTS-AES-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-XTS-AES-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-XTS-AES-status-0xc00000bb HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-DESX-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=574
+observe props-alg-DESX-AlgorithmName q=0x0:10 x=0x0:10 s=0xc0000023:10:none b=0x0:10 v=DESX nul=4
+observe props-alg-DESX-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-DESX-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-DESX-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=192,192,0
+observe props-alg-DESX-BlockSizeList q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-DESX-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 v=ChainingModeCBC nul=15
+observe props-alg-DESX-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-DESX-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-DESX-status-0xc00000bb HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-DES-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=542
+observe props-alg-DES-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=DES nul=3
+observe props-alg-DES-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-DES-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-DES-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=64,64,0
+observe props-alg-DES-BlockSizeList q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-DES-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 v=ChainingModeCBC nul=15
+observe props-alg-DES-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-DES-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-DES-status-0xc00000bb HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-RC2-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=414
+observe props-alg-RC2-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=RC2 nul=3
+observe props-alg-RC2-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-RC2-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-RC2-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=16,128,8
+observe props-alg-RC2-BlockSizeList q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-RC2-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 v=ChainingModeCBC nul=15
+observe props-alg-RC2-EffectiveKeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=128
+observe props-alg-RC2-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-RC2-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-RC2-status-0xc00000bb HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-RC4-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=654
+observe props-alg-RC4-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=RC4 nul=3
+observe props-alg-RC4-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-RC4-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-RC4-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=8,512,8
+observe props-alg-RC4-BlockSizeList q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-RC4-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 v=ChainingModeN/A nul=15
+observe props-alg-RC4-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-RC4-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-RC4-status-0xc00000bb HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-CHACHA20_POLY1305-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=166
+observe props-alg-CHACHA20_POLY1305-AlgorithmName q=0x0:36 x=0x0:36 s=0xc0000023:36:none b=0x0:36 v=CHACHA20_POLY1305 nul=17
+observe props-alg-CHACHA20_POLY1305-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-CHACHA20_POLY1305-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-CHACHA20_POLY1305-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=256,256,0
+observe props-alg-CHACHA20_POLY1305-BlockSizeList q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-CHACHA20_POLY1305-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 v=ChainingModeN/A nul=15
+observe props-alg-CHACHA20_POLY1305-AuthTagLength q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=16,16,0
+observe props-alg-CHACHA20_POLY1305-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-CHACHA20_POLY1305-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-CHACHA20_POLY1305-status-0xc00000bb HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-SHA256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=326
+observe props-alg-SHA256-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 v=SHA256 nul=6
+observe props-alg-SHA256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-SHA256-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=32
+observe props-alg-SHA256-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-alg-SHA256-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=2676,264
+observe props-alg-SHA256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-SHA256-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 v=count:2 arr-off:16 06096086480165030402010500@48 0609608648016503040201@61
+observe props-alg-SHA256-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-hmac-SHA256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=422
+observe props-hmac-SHA256-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 v=SHA256 nul=6
+observe props-hmac-SHA256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-hmac-SHA256-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=32
+observe props-hmac-SHA256-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-hmac-SHA256-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=278,144
+observe props-hmac-SHA256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-hmac-SHA256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-hmac-SHA256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-hmac-SHA256-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-hmac-SHA256-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-SHA256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=326
+observe props-reusable-SHA256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-SHA256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-SHA384-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=422
+observe props-alg-SHA384-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 v=SHA384 nul=6
+observe props-alg-SHA384-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-SHA384-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=48
+observe props-alg-SHA384-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=128
+observe props-alg-SHA384-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=3188,360
+observe props-alg-SHA384-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA384-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA384-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-SHA384-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 v=count:2 arr-off:16 06096086480165030402020500@48 0609608648016503040202@61
+observe props-alg-SHA384-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-hmac-SHA384-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=582
+observe props-hmac-SHA384-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 v=SHA384 nul=6
+observe props-hmac-SHA384-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-hmac-SHA384-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=48
+observe props-hmac-SHA384-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=128
+observe props-hmac-SHA384-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=342,240
+observe props-hmac-SHA384-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-hmac-SHA384-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-hmac-SHA384-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-hmac-SHA384-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-hmac-SHA384-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-SHA384-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=422
+observe props-reusable-SHA384-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-SHA384-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-SHA512-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=422
+observe props-alg-SHA512-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 v=SHA512 nul=6
+observe props-alg-SHA512-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-SHA512-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-alg-SHA512-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=128
+observe props-alg-SHA512-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=3188,360
+observe props-alg-SHA512-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA512-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA512-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-SHA512-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 v=count:2 arr-off:16 06096086480165030402030500@48 0609608648016503040203@61
+observe props-alg-SHA512-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-hmac-SHA512-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=582
+observe props-hmac-SHA512-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 v=SHA512 nul=6
+observe props-hmac-SHA512-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-hmac-SHA512-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-hmac-SHA512-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=128
+observe props-hmac-SHA512-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=342,240
+observe props-hmac-SHA512-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-hmac-SHA512-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-hmac-SHA512-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-hmac-SHA512-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-hmac-SHA512-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-SHA512-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=422
+observe props-reusable-SHA512-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-SHA512-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-SHA3-256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=438
+observe props-alg-SHA3-256-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=SHA3-256 nul=8
+observe props-alg-SHA3-256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-SHA3-256-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=32
+observe props-alg-SHA3-256-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=136
+observe props-alg-SHA3-256-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=198,240
+observe props-alg-SHA3-256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA3-256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA3-256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-SHA3-256-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 v=count:2 arr-off:16 06096086480165030402080500@48 0609608648016503040208@61
+observe props-alg-SHA3-256-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-hmac-SHA3-256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=982
+observe props-hmac-SHA3-256-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=SHA3-256 nul=8
+observe props-hmac-SHA3-256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-hmac-SHA3-256-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=32
+observe props-hmac-SHA3-256-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=136
+observe props-hmac-SHA3-256-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=710,272
+observe props-hmac-SHA3-256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-hmac-SHA3-256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-hmac-SHA3-256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-hmac-SHA3-256-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-hmac-SHA3-256-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-SHA3-256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=438
+observe props-reusable-SHA3-256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-SHA3-256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-SHA3-384-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=438
+observe props-alg-SHA3-384-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=SHA3-384 nul=8
+observe props-alg-SHA3-384-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-SHA3-384-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=48
+observe props-alg-SHA3-384-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=104
+observe props-alg-SHA3-384-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=198,240
+observe props-alg-SHA3-384-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA3-384-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA3-384-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-SHA3-384-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 v=count:2 arr-off:16 06096086480165030402090500@48 0609608648016503040209@61
+observe props-alg-SHA3-384-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-hmac-SHA3-384-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=982
+observe props-hmac-SHA3-384-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=SHA3-384 nul=8
+observe props-hmac-SHA3-384-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-hmac-SHA3-384-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=48
+observe props-hmac-SHA3-384-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=104
+observe props-hmac-SHA3-384-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=710,272
+observe props-hmac-SHA3-384-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-hmac-SHA3-384-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-hmac-SHA3-384-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-hmac-SHA3-384-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-hmac-SHA3-384-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-SHA3-384-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=438
+observe props-reusable-SHA3-384-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-SHA3-384-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-SHA3-512-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=438
+observe props-alg-SHA3-512-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=SHA3-512 nul=8
+observe props-alg-SHA3-512-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-SHA3-512-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-alg-SHA3-512-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=72
+observe props-alg-SHA3-512-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=198,240
+observe props-alg-SHA3-512-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA3-512-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA3-512-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-SHA3-512-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 v=count:2 arr-off:16 060960864801650304020a0500@48 060960864801650304020a@61
+observe props-alg-SHA3-512-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-hmac-SHA3-512-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=982
+observe props-hmac-SHA3-512-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=SHA3-512 nul=8
+observe props-hmac-SHA3-512-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-hmac-SHA3-512-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-hmac-SHA3-512-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=72
+observe props-hmac-SHA3-512-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=710,272
+observe props-hmac-SHA3-512-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-hmac-SHA3-512-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-hmac-SHA3-512-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-hmac-SHA3-512-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-hmac-SHA3-512-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-SHA3-512-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=438
+observe props-reusable-SHA3-512-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-SHA3-512-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-CSHAKE128-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=838
+observe props-alg-CSHAKE128-AlgorithmName q=0x0:20 x=0x0:20 s=0xc0000023:20:none b=0x0:20 v=CSHAKE128 nul=9
+observe props-alg-CSHAKE128-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-CSHAKE128-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=32
+observe props-alg-CSHAKE128-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=168
+observe props-alg-CSHAKE128-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=598,240
+observe props-alg-CSHAKE128-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-CSHAKE128-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-CSHAKE128-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-CSHAKE128-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-alg-CSHAKE128-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-CSHAKE128-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=838
+observe props-reusable-CSHAKE128-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-CSHAKE128-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-CSHAKE256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=838
+observe props-alg-CSHAKE256-AlgorithmName q=0x0:20 x=0x0:20 s=0xc0000023:20:none b=0x0:20 v=CSHAKE256 nul=9
+observe props-alg-CSHAKE256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-CSHAKE256-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-alg-CSHAKE256-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=136
+observe props-alg-CSHAKE256-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=598,240
+observe props-alg-CSHAKE256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-CSHAKE256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-CSHAKE256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-CSHAKE256-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-alg-CSHAKE256-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-CSHAKE256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=838
+observe props-reusable-CSHAKE256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-CSHAKE256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-KMAC128-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=854
+observe props-alg-KMAC128-AlgorithmName q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=KMAC128 nul=7
+observe props-alg-KMAC128-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-KMAC128-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=32
+observe props-alg-KMAC128-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=168
+observe props-alg-KMAC128-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=614,240
+observe props-alg-KMAC128-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-KMAC128-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-KMAC128-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-KMAC128-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-alg-KMAC128-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-KMAC128-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=854
+observe props-reusable-KMAC128-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-reusable-KMAC128-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-KMAC256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=854
+observe props-alg-KMAC256-AlgorithmName q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=KMAC256 nul=7
+observe props-alg-KMAC256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-KMAC256-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-alg-KMAC256-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=136
+observe props-alg-KMAC256-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=614,240
+observe props-alg-KMAC256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-KMAC256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-KMAC256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-KMAC256-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-alg-KMAC256-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-KMAC256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=854
+observe props-reusable-KMAC256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-reusable-KMAC256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-SHAKE128-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=438
+observe props-alg-SHAKE128-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=SHAKE128 nul=8
+observe props-alg-SHAKE128-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-SHAKE128-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=32
+observe props-alg-SHAKE128-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=168
+observe props-alg-SHAKE128-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=198,240
+observe props-alg-SHAKE128-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHAKE128-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHAKE128-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-SHAKE128-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 v=count:2 arr-off:16 060960864801650304020b0500@48 060960864801650304020b@61
+observe props-alg-SHAKE128-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-SHAKE128-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=438
+observe props-reusable-SHAKE128-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-SHAKE128-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-SHAKE256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=438
+observe props-alg-SHAKE256-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=SHAKE256 nul=8
+observe props-alg-SHAKE256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-SHAKE256-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-alg-SHAKE256-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=136
+observe props-alg-SHAKE256-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=198,240
+observe props-alg-SHAKE256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHAKE256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHAKE256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-SHAKE256-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 v=count:2 arr-off:16 060960864801650304020c0500@48 060960864801650304020c@61
+observe props-alg-SHAKE256-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-SHAKE256-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=438
+observe props-reusable-SHAKE256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-SHAKE256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-SHA1-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=326
+observe props-alg-SHA1-AlgorithmName q=0x0:10 x=0x0:10 s=0xc0000023:10:none b=0x0:10 v=SHA1 nul=4
+observe props-alg-SHA1-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-SHA1-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=20
+observe props-alg-SHA1-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-alg-SHA1-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=198,128
+observe props-alg-SHA1-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA1-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-SHA1-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-SHA1-HashOIDList q=0x0:64 x=0x0:64 s=0xc0000023:64:none b=0x0:64 v=count:2 arr-off:16 06052b0e03021a0500@48 06052b0e03021a@57
+observe props-alg-SHA1-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-hmac-SHA1-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=422
+observe props-hmac-SHA1-AlgorithmName q=0x0:10 x=0x0:10 s=0xc0000023:10:none b=0x0:10 v=SHA1 nul=4
+observe props-hmac-SHA1-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-hmac-SHA1-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=20
+observe props-hmac-SHA1-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-hmac-SHA1-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=278,144
+observe props-hmac-SHA1-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-hmac-SHA1-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-hmac-SHA1-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-hmac-SHA1-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-hmac-SHA1-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-SHA1-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=326
+observe props-reusable-SHA1-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-SHA1-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-MD5-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=310
+observe props-alg-MD5-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=MD5 nul=3
+observe props-alg-MD5-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-MD5-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-MD5-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-alg-MD5-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=198,112
+observe props-alg-MD5-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-MD5-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-MD5-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-MD5-HashOIDList q=0x0:86 x=0x0:86 s=0xc0000023:86:none b=0x0:86 v=count:3 arr-off:16 06082a864886f70d02050500@64 06082a864886f70d0205@76 outside
+observe props-alg-MD5-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-hmac-MD5-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=374
+observe props-hmac-MD5-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=MD5 nul=3
+observe props-hmac-MD5-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-hmac-MD5-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-hmac-MD5-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-hmac-MD5-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=246,128
+observe props-hmac-MD5-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-hmac-MD5-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-hmac-MD5-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-hmac-MD5-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-hmac-MD5-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-MD5-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=310
+observe props-reusable-MD5-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-MD5-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-MD4-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=310
+observe props-alg-MD4-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=MD4 nul=3
+observe props-alg-MD4-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-MD4-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-MD4-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-alg-MD4-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=198,112
+observe props-alg-MD4-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-MD4-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-MD4-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-MD4-HashOIDList q=0x0:70 x=0x0:70 s=0xc0000023:70:none b=0x0:70 v=count:2 arr-off:16 06082a864886f70d02040500@48 06082a864886f70d0204@60
+observe props-alg-MD4-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-hmac-MD4-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=310
+observe props-hmac-MD4-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=MD4 nul=3
+observe props-hmac-MD4-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-hmac-MD4-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-hmac-MD4-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=64
+observe props-hmac-MD4-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=198,112
+observe props-hmac-MD4-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-hmac-MD4-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-hmac-MD4-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-hmac-MD4-HashOIDList q=0x0:70 x=0x0:70 s=0xc0000023:70:none b=0x0:70 v=count:2 arr-off:16 06082a864886f70d02040500@48 06082a864886f70d0204@60
+observe props-hmac-MD4-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-MD4-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=310
+observe props-reusable-MD4-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-MD4-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-MD2-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=310
+observe props-alg-MD2-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=MD2 nul=3
+observe props-alg-MD2-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-MD2-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-MD2-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-MD2-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=198,112
+observe props-alg-MD2-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-MD2-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-MD2-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-MD2-HashOIDList q=0x0:70 x=0x0:70 s=0xc0000023:70:none b=0x0:70 v=count:2 arr-off:16 06082a864886f70d02020500@48 06082a864886f70d0202@60
+observe props-alg-MD2-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-hmac-MD2-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=310
+observe props-hmac-MD2-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=MD2 nul=3
+observe props-hmac-MD2-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-hmac-MD2-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-hmac-MD2-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-hmac-MD2-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=198,112
+observe props-hmac-MD2-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-hmac-MD2-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-hmac-MD2-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-hmac-MD2-HashOIDList q=0x0:70 x=0x0:70 s=0xc0000023:70:none b=0x0:70 v=count:2 arr-off:16 06082a864886f70d02020500@48 06082a864886f70d0202@60
+observe props-hmac-MD2-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-MD2-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=310
+observe props-reusable-MD2-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-reusable-MD2-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-AES-GMAC-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2918
+observe props-alg-AES-GMAC-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=AES-GMAC nul=8
+observe props-alg-AES-GMAC-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-AES-GMAC-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-AES-GMAC-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-AES-GMAC-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=2806,112
+observe props-alg-AES-GMAC-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-AES-GMAC-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-AES-GMAC-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-AES-GMAC-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-alg-AES-GMAC-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-AES-GMAC-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2918
+observe props-reusable-AES-GMAC-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-reusable-AES-GMAC-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-AES-CMAC-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=806
+observe props-alg-AES-CMAC-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=AES-CMAC nul=8
+observe props-alg-AES-CMAC-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-AES-CMAC-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-AES-CMAC-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-alg-AES-CMAC-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=742,64
+observe props-alg-AES-CMAC-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-AES-CMAC-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-alg-AES-CMAC-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-alg-AES-CMAC-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-alg-AES-CMAC-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-hmac-AES-CMAC-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=806
+observe props-hmac-AES-CMAC-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=AES-CMAC nul=8
+observe props-hmac-AES-CMAC-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-hmac-AES-CMAC-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-hmac-AES-CMAC-HashBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=16
+observe props-hmac-AES-CMAC-MultiObjectLength q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=742,64
+observe props-hmac-AES-CMAC-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-hmac-AES-CMAC-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=0
+observe props-hmac-AES-CMAC-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=2
+observe props-hmac-AES-CMAC-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 v=count:0 arr-off:16
+observe props-hmac-AES-CMAC-status-0xc00000bb BlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-reusable-AES-CMAC-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=806
+observe props-reusable-AES-CMAC-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-reusable-AES-CMAC-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=1
+observe props-alg-RSA-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=RSA nul=3
+observe props-alg-RSA-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-RSA-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=512,16384,8
+observe props-alg-RSA-PaddingSchemes q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=30
+observe props-alg-RSA-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=3
+observe props-alg-RSA-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-DH-AlgorithmName q=0x0:6 x=0x0:6 s=0xc0000023:6:none b=0x0:6 v=DH nul=2
+observe props-alg-DH-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-DH-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=512,4096,8
+observe props-alg-DH-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=4
+observe props-alg-DH-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ECDH_P256-AlgorithmName q=0x0:20 x=0x0:20 s=0xc0000023:20:none b=0x0:20 v=ECDH_P256 nul=9
+observe props-alg-ECDH_P256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-ECDH_P256-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=256,256,0
+observe props-alg-ECDH_P256-ECCCurveName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=nistP256 nul=8
+observe props-alg-ECDH_P256-ECCParameters q=0x0:221 x=0x0:221 s=0xc0000023:221:none b=0x0:221 v=len=221 fnv=0xba1a7080ca736039
+observe props-alg-ECDH_P256-ECCCurveNameList q=0x0:1434 x=0x0:1434 s=0xc0000023:1434:none b=0x0:1434 v=count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+observe props-alg-ECDH_P256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=4
+observe props-alg-ECDH_P256-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ECDH_P384-AlgorithmName q=0x0:20 x=0x0:20 s=0xc0000023:20:none b=0x0:20 v=ECDH_P384 nul=9
+observe props-alg-ECDH_P384-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-ECDH_P384-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=384,384,0
+observe props-alg-ECDH_P384-ECCCurveName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=nistP384 nul=8
+observe props-alg-ECDH_P384-ECCParameters q=0x0:317 x=0x0:317 s=0xc0000023:317:none b=0x0:317 v=len=317 fnv=0x325fe4dd71c8955c
+observe props-alg-ECDH_P384-ECCCurveNameList q=0x0:1434 x=0x0:1434 s=0xc0000023:1434:none b=0x0:1434 v=count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+observe props-alg-ECDH_P384-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=4
+observe props-alg-ECDH_P384-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ECDH_P521-AlgorithmName q=0x0:20 x=0x0:20 s=0xc0000023:20:none b=0x0:20 v=ECDH_P521 nul=9
+observe props-alg-ECDH_P521-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-ECDH_P521-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=521,521,0
+observe props-alg-ECDH_P521-ECCCurveName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=nistP521 nul=8
+observe props-alg-ECDH_P521-ECCParameters q=0x0:425 x=0x0:425 s=0xc0000023:425:none b=0x0:425 v=len=425 fnv=0xda9ed27ac813b3ec
+observe props-alg-ECDH_P521-ECCCurveNameList q=0x0:1434 x=0x0:1434 s=0xc0000023:1434:none b=0x0:1434 v=count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+observe props-alg-ECDH_P521-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=4
+observe props-alg-ECDH_P521-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ECDH-AlgorithmName q=0x0:10 x=0x0:10 s=0xc0000023:10:none b=0x0:10 v=ECDH nul=4
+observe props-alg-ECDH-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-ECDH-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=112,528,1
+observe props-alg-ECDH-ECCCurveNameList q=0x0:1434 x=0x0:1434 s=0xc0000023:1434:none b=0x0:1434 v=count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+observe props-alg-ECDH-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=4
+observe props-alg-ECDH-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ECDH-status-0xc000000d ECCCurveName,ECCParameters
+observe props-alg-RSA_SIGN-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=RSA_SIGN nul=8
+observe props-alg-RSA_SIGN-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-RSA_SIGN-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=512,16384,8
+observe props-alg-RSA_SIGN-PaddingSchemes q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=20
+observe props-alg-RSA_SIGN-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=5
+observe props-alg-RSA_SIGN-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ECDSA_P256-AlgorithmName q=0x0:22 x=0x0:22 s=0xc0000023:22:none b=0x0:22 v=ECDSA_P256 nul=10
+observe props-alg-ECDSA_P256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-ECDSA_P256-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=256,256,0
+observe props-alg-ECDSA_P256-ECCCurveName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=nistP256 nul=8
+observe props-alg-ECDSA_P256-ECCParameters q=0x0:221 x=0x0:221 s=0xc0000023:221:none b=0x0:221 v=len=221 fnv=0xba1a7080ca736039
+observe props-alg-ECDSA_P256-ECCCurveNameList q=0x0:1434 x=0x0:1434 s=0xc0000023:1434:none b=0x0:1434 v=count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+observe props-alg-ECDSA_P256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=5
+observe props-alg-ECDSA_P256-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ECDSA_P384-AlgorithmName q=0x0:22 x=0x0:22 s=0xc0000023:22:none b=0x0:22 v=ECDSA_P384 nul=10
+observe props-alg-ECDSA_P384-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-ECDSA_P384-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=384,384,0
+observe props-alg-ECDSA_P384-ECCCurveName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=nistP384 nul=8
+observe props-alg-ECDSA_P384-ECCParameters q=0x0:317 x=0x0:317 s=0xc0000023:317:none b=0x0:317 v=len=317 fnv=0x325fe4dd71c8955c
+observe props-alg-ECDSA_P384-ECCCurveNameList q=0x0:1434 x=0x0:1434 s=0xc0000023:1434:none b=0x0:1434 v=count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+observe props-alg-ECDSA_P384-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=5
+observe props-alg-ECDSA_P384-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ECDSA_P521-AlgorithmName q=0x0:22 x=0x0:22 s=0xc0000023:22:none b=0x0:22 v=ECDSA_P521 nul=10
+observe props-alg-ECDSA_P521-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-ECDSA_P521-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=521,521,0
+observe props-alg-ECDSA_P521-ECCCurveName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=nistP521 nul=8
+observe props-alg-ECDSA_P521-ECCParameters q=0x0:425 x=0x0:425 s=0xc0000023:425:none b=0x0:425 v=len=425 fnv=0xda9ed27ac813b3ec
+observe props-alg-ECDSA_P521-ECCCurveNameList q=0x0:1434 x=0x0:1434 s=0xc0000023:1434:none b=0x0:1434 v=count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+observe props-alg-ECDSA_P521-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=5
+observe props-alg-ECDSA_P521-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ECDSA-AlgorithmName q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=ECDSA nul=5
+observe props-alg-ECDSA-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-ECDSA-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=112,528,1
+observe props-alg-ECDSA-ECCCurveNameList q=0x0:1434 x=0x0:1434 s=0xc0000023:1434:none b=0x0:1434 v=count:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412
+observe props-alg-ECDSA-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=5
+observe props-alg-ECDSA-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ECDSA-status-0xc000000d ECCCurveName,ECCParameters
+observe props-alg-DSA-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=DSA nul=3
+observe props-alg-DSA-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-DSA-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=512,3072,64
+observe props-alg-DSA-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=5
+observe props-alg-DSA-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ML-DSA-ObjectLength q=0xc00000bb:0
+observe props-alg-ML-DSA-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:0:none b=0x0:14 v=ML-DSA nul=6
+observe props-alg-ML-DSA-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-ML-DSA-BlockLength q=0xc00000bb:0
+observe props-alg-ML-DSA-HashDigestLength q=0xc00000bb:0
+observe props-alg-ML-DSA-HashBlockLength q=0xc00000bb:0
+observe props-alg-ML-DSA-KeyLengths q=0xc00000bb:0
+observe props-alg-ML-DSA-KeyLength q=0xc00000bb:0
+observe props-alg-ML-DSA-KeyObjectLength q=0xc00000bb:0
+observe props-alg-ML-DSA-KeyStrength q=0xc00000bb:0
+observe props-alg-ML-DSA-BlockSizeList q=0xc00000bb:0
+observe props-alg-ML-DSA-ChainingMode q=0xc00000bb:0
+observe props-alg-ML-DSA-AuthTagLength q=0xc00000bb:0
+observe props-alg-ML-DSA-EffectiveKeyLength q=0xc00000bb:0
+observe props-alg-ML-DSA-DHParameters q=0xc00000bb:0
+observe props-alg-ML-DSA-DSAParameters q=0xc00000bb:0
+observe props-alg-ML-DSA-ECCCurveName q=0xc00000bb:0
+observe props-alg-ML-DSA-ECCParameters q=0xc00000bb:0
+observe props-alg-ML-DSA-ECCCurveNameList q=0xc00000bb:0
+observe props-alg-ML-DSA-MessageBlockLength q=0xc00000bb:0
+observe props-alg-ML-DSA-PaddingSchemes q=0xc00000bb:0
+observe props-alg-ML-DSA-SignatureLength q=0xc00000bb:0
+observe props-alg-ML-DSA-PublicKeyLength q=0xc00000bb:0
+observe props-alg-ML-DSA-MultiObjectLength q=0xc00000bb:0
+observe props-alg-ML-DSA-IsKeyedHash q=0xc00000bb:0
+observe props-alg-ML-DSA-IsReusableHash q=0xc00000bb:0
+observe props-alg-ML-DSA-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=5
+observe props-alg-ML-DSA-HashOIDList q=0xc00000bb:0
+observe props-alg-ML-DSA-IV q=0xc00000bb:0
+observe props-alg-ML-DSA-HkdfHashAlgorithm q=0xc00000bb:0
+observe props-alg-ML-DSA-HkdfSaltAndFinalize q=0xc00000bb:0
+observe props-alg-ML-DSA-HkdfPrkAndFinalize q=0xc00000bb:0
+observe props-alg-ML-DSA-FunctionNameString q=0xc00000bb:0
+observe props-alg-ML-DSA-CustomizationString q=0xc00000bb:0
+observe props-alg-ML-DSA-IsIfxTpmWeakKey q=0xc00000bb:0
+observe props-alg-ML-DSA-PCP_PLATFORM_TYPE q=0xc00000bb:0
+observe props-alg-ML-DSA-PCP_PROVIDER_VERSION q=0xc00000bb:0
+observe props-alg-ML-DSA-SecretAgreementParam q=0xc00000bb:0
+observe props-alg-ML-DSA-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-Composite-ML-DSA-ObjectLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-AlgorithmName q=0x0:34 x=0x0:34 s=0xc0000023:0:none b=0x0:34 v=Composite-ML-DSA nul=16
+observe props-alg-Composite-ML-DSA-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-Composite-ML-DSA-BlockLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-HashDigestLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-HashBlockLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-KeyLengths q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-KeyLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-KeyObjectLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-KeyStrength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-BlockSizeList q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-ChainingMode q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-AuthTagLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-EffectiveKeyLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-DHParameters q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-DSAParameters q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-ECCCurveName q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-ECCParameters q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-ECCCurveNameList q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-MessageBlockLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-PaddingSchemes q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-SignatureLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-PublicKeyLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-MultiObjectLength q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-IsKeyedHash q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-IsReusableHash q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=5
+observe props-alg-Composite-ML-DSA-HashOIDList q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-IV q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-HkdfHashAlgorithm q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-HkdfSaltAndFinalize q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-HkdfPrkAndFinalize q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-FunctionNameString q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-CustomizationString q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-IsIfxTpmWeakKey q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-PCP_PLATFORM_TYPE q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-PCP_PROVIDER_VERSION q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-SecretAgreementParam q=0xc00000bb:0
+observe props-alg-Composite-ML-DSA-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-RNG-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=RNG nul=3
+observe props-alg-RNG-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-RNG-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=6
+observe props-alg-RNG-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-FIPS186DSARNG-AlgorithmName q=0x0:28 x=0x0:28 s=0xc0000023:28:none b=0x0:28 v=FIPS186DSARNG nul=13
+observe props-alg-FIPS186DSARNG-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-FIPS186DSARNG-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=6
+observe props-alg-FIPS186DSARNG-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-DUALECRNG-AlgorithmName q=0x0:20 x=0x0:20 s=0xc0000023:20:none b=0x0:20 v=DUALECRNG nul=9
+observe props-alg-DUALECRNG-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-DUALECRNG-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=6
+observe props-alg-DUALECRNG-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-SP800_108_CTR_HMAC-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=702
+observe props-alg-SP800_108_CTR_HMAC-AlgorithmName q=0x0:38 x=0x0:38 s=0xc0000023:38:none b=0x0:38 v=SP800_108_CTR_HMAC nul=18
+observe props-alg-SP800_108_CTR_HMAC-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-SP800_108_CTR_HMAC-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=0,16384,8
+observe props-alg-SP800_108_CTR_HMAC-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=7
+observe props-alg-SP800_108_CTR_HMAC-status-0xc00000bb BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-SP800_56A_CONCAT-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=702
+observe props-alg-SP800_56A_CONCAT-AlgorithmName q=0x0:34 x=0x0:34 s=0xc0000023:34:none b=0x0:34 v=SP800_56A_CONCAT nul=16
+observe props-alg-SP800_56A_CONCAT-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-SP800_56A_CONCAT-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=0,16384,8
+observe props-alg-SP800_56A_CONCAT-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=7
+observe props-alg-SP800_56A_CONCAT-status-0xc00000bb BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-PBKDF2-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=702
+observe props-alg-PBKDF2-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 v=PBKDF2 nul=6
+observe props-alg-PBKDF2-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-PBKDF2-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=0,16384,8
+observe props-alg-PBKDF2-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=7
+observe props-alg-PBKDF2-status-0xc00000bb BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-CAPI_KDF-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=702
+observe props-alg-CAPI_KDF-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 v=CAPI_KDF nul=8
+observe props-alg-CAPI_KDF-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-CAPI_KDF-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=0,16384,8
+observe props-alg-CAPI_KDF-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=7
+observe props-alg-CAPI_KDF-status-0xc00000bb BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-TLS1_1_KDF-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=702
+observe props-alg-TLS1_1_KDF-AlgorithmName q=0x0:22 x=0x0:22 s=0xc0000023:22:none b=0x0:22 v=TLS1_1_KDF nul=10
+observe props-alg-TLS1_1_KDF-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-TLS1_1_KDF-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=0,16384,8
+observe props-alg-TLS1_1_KDF-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=7
+observe props-alg-TLS1_1_KDF-status-0xc00000bb BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-TLS1_2_KDF-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=702
+observe props-alg-TLS1_2_KDF-AlgorithmName q=0x0:22 x=0x0:22 s=0xc0000023:22:none b=0x0:22 v=TLS1_2_KDF nul=10
+observe props-alg-TLS1_2_KDF-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-TLS1_2_KDF-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=0,16384,8
+observe props-alg-TLS1_2_KDF-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=7
+observe props-alg-TLS1_2_KDF-status-0xc00000bb BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-HKDF-ObjectLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=702
+observe props-alg-HKDF-AlgorithmName q=0x0:10 x=0x0:10 s=0xc0000023:10:none b=0x0:10 v=HKDF nul=4
+observe props-alg-HKDF-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-HKDF-KeyLengths q=0x0:12 x=0x0:12 s=0xc0000023:12:none b=0x0:12 v=0,16384,8
+observe props-alg-HKDF-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=7
+observe props-alg-HKDF-status-0xc00000bb BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-ML-KEM-ObjectLength q=0xc00000bb:0
+observe props-alg-ML-KEM-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 v=ML-KEM nul=6
+observe props-alg-ML-KEM-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-ML-KEM-BlockLength q=0xc00000bb:0
+observe props-alg-ML-KEM-HashDigestLength q=0xc00000bb:0
+observe props-alg-ML-KEM-HashBlockLength q=0xc00000bb:0
+observe props-alg-ML-KEM-KeyLengths q=0xc00000bb:0
+observe props-alg-ML-KEM-KeyLength q=0xc00000bb:0
+observe props-alg-ML-KEM-KeyObjectLength q=0xc00000bb:0
+observe props-alg-ML-KEM-KeyStrength q=0xc00000bb:0
+observe props-alg-ML-KEM-BlockSizeList q=0xc00000bb:0
+observe props-alg-ML-KEM-ChainingMode q=0xc00000bb:0
+observe props-alg-ML-KEM-AuthTagLength q=0xc00000bb:0
+observe props-alg-ML-KEM-EffectiveKeyLength q=0xc00000bb:0
+observe props-alg-ML-KEM-DHParameters q=0xc00000bb:0
+observe props-alg-ML-KEM-DSAParameters q=0xc00000bb:0
+observe props-alg-ML-KEM-ECCCurveName q=0xc00000bb:0
+observe props-alg-ML-KEM-ECCParameters q=0xc00000bb:0
+observe props-alg-ML-KEM-ECCCurveNameList q=0xc00000bb:0
+observe props-alg-ML-KEM-MessageBlockLength q=0xc00000bb:0
+observe props-alg-ML-KEM-PaddingSchemes q=0xc00000bb:0
+observe props-alg-ML-KEM-SignatureLength q=0xc00000bb:0
+observe props-alg-ML-KEM-PublicKeyLength q=0xc00000bb:0
+observe props-alg-ML-KEM-MultiObjectLength q=0xc00000bb:0
+observe props-alg-ML-KEM-IsKeyedHash q=0xc00000bb:0
+observe props-alg-ML-KEM-IsReusableHash q=0xc00000bb:0
+observe props-alg-ML-KEM-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-ML-KEM-HashOIDList q=0xc00000bb:0
+observe props-alg-ML-KEM-IV q=0xc00000bb:0
+observe props-alg-ML-KEM-HkdfHashAlgorithm q=0xc00000bb:0
+observe props-alg-ML-KEM-HkdfSaltAndFinalize q=0xc00000bb:0
+observe props-alg-ML-KEM-HkdfPrkAndFinalize q=0xc00000bb:0
+observe props-alg-ML-KEM-FunctionNameString q=0xc00000bb:0
+observe props-alg-ML-KEM-CustomizationString q=0xc00000bb:0
+observe props-alg-ML-KEM-IsIfxTpmWeakKey q=0xc00000bb:0
+observe props-alg-ML-KEM-PCP_PLATFORM_TYPE q=0xc00000bb:0
+observe props-alg-ML-KEM-PCP_PROVIDER_VERSION q=0xc00000bb:0
+observe props-alg-ML-KEM-SecretAgreementParam q=0xc00000bb:0
+observe props-alg-ML-KEM-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-alg-Composite-ML-KEM-ObjectLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-AlgorithmName q=0x0:34 x=0x0:34 s=0xc0000023:34:none b=0x0:34 v=Composite-ML-KEM nul=16
+observe props-alg-Composite-ML-KEM-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 v=same-as-handle
+observe props-alg-Composite-ML-KEM-BlockLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-HashDigestLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-HashBlockLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-KeyLengths q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-KeyLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-KeyObjectLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-KeyStrength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-BlockSizeList q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-ChainingMode q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-AuthTagLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-EffectiveKeyLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-DHParameters q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-DSAParameters q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-ECCCurveName q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-ECCParameters q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-ECCCurveNameList q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-MessageBlockLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-PaddingSchemes q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-SignatureLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-PublicKeyLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-MultiObjectLength q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-IsKeyedHash q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-IsReusableHash q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 v=8
+observe props-alg-Composite-ML-KEM-HashOIDList q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-IV q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-HkdfHashAlgorithm q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-HkdfSaltAndFinalize q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-HkdfPrkAndFinalize q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-FunctionNameString q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-CustomizationString q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-IsIfxTpmWeakKey q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-PCP_PLATFORM_TYPE q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-PCP_PROVIDER_VERSION q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-SecretAgreementParam q=0xc00000bb:0
+observe props-alg-Composite-ML-KEM-status-0xc00000bb ObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam
+observe props-neg-name-AES-NoSuchProperty st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-AES-objectlength st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-AES-OBJECTLENGTH st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-AES-ObjectLength\u0020 st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-AES-(empty) st=0xc000000d cb=untouched buf=none
+observe props-neg-flags-AES-0x1 st=0xc000000d cb=untouched
+observe props-neg-flags-AES-0x2 st=0xc000000d cb=untouched
+observe props-neg-flags-AES-0x80000000 st=0xc000000d cb=untouched
+observe props-neg-null-cb-AES st=0xc000000d
+observe props-neg-null-name-AES st=0xc000000d
+observe props-neg-null-buf-len4-AES st=0x0 cb=4
+observe props-neg-buf-len0-AES st=0xc0000023 cb=4
+observe props-neg-name-SHA256-NoSuchProperty st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-SHA256-objectlength st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-SHA256-OBJECTLENGTH st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-SHA256-ObjectLength\u0020 st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-SHA256-(empty) st=0xc000000d cb=untouched buf=none
+observe props-neg-flags-SHA256-0x1 st=0xc000000d cb=untouched
+observe props-neg-flags-SHA256-0x2 st=0xc000000d cb=untouched
+observe props-neg-flags-SHA256-0x80000000 st=0xc000000d cb=untouched
+observe props-neg-null-cb-SHA256 st=0xc000000d
+observe props-neg-null-name-SHA256 st=0xc000000d
+observe props-neg-null-buf-len4-SHA256 st=0x0 cb=4
+observe props-neg-buf-len0-SHA256 st=0xc0000023 cb=4
+observe props-neg-name-RNG-NoSuchProperty st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-RNG-objectlength st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-RNG-OBJECTLENGTH st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-RNG-ObjectLength\u0020 st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-RNG-(empty) st=0xc000000d cb=untouched buf=none
+observe props-neg-flags-RNG-0x1 st=0xc000000d cb=untouched
+observe props-neg-flags-RNG-0x2 st=0xc000000d cb=untouched
+observe props-neg-flags-RNG-0x80000000 st=0xc000000d cb=untouched
+observe props-neg-null-cb-RNG st=0xc000000d
+observe props-neg-null-name-RNG st=0xc000000d
+observe props-neg-null-buf-len4-RNG st=0xc00000bb cb=untouched
+observe props-neg-buf-len0-RNG st=0xc00000bb cb=untouched
+observe props-neg-name-RSA-NoSuchProperty st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-RSA-objectlength st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-RSA-OBJECTLENGTH st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-RSA-ObjectLength\u0020 st=0xc00000bb cb=untouched buf=none
+observe props-neg-name-RSA-(empty) st=0xc000000d cb=untouched buf=none
+observe props-neg-flags-RSA-0x1 st=0xc000000d cb=untouched
+observe props-neg-flags-RSA-0x2 st=0xc000000d cb=untouched
+observe props-neg-flags-RSA-0x80000000 st=0xc000000d cb=untouched
+observe props-neg-null-cb-RSA st=0xc000000d
+observe props-neg-null-name-RSA st=0xc000000d
+observe props-neg-null-buf-len4-RSA st=0xc00000bb cb=untouched
+observe props-neg-buf-len0-RSA st=0xc00000bb cb=untouched
+observe props-neg-null-handle st=0xc0000008
+observe props-neg-zeroed-block st=0xc0000008
+observe props-neg-filled-block st=0xc0000008
+observe begin-setprop 
+observe setprop-mode-AES-ChainingModeCBC st=0x0 read=ChainingModeCBC nul=15 block=16 tag=0xc00000bb keys=128,256,64 objlen=654
+observe setprop-mode-AES-ChainingModeECB st=0x0 read=ChainingModeECB nul=15 block=16 tag=0xc00000bb keys=128,256,64 objlen=654
+observe setprop-mode-AES-ChainingModeCFB st=0x0 read=ChainingModeCFB nul=15 block=16 tag=0xc00000bb keys=128,256,64 objlen=654
+observe setprop-mode-AES-ChainingModeCCM st=0x0 read=ChainingModeCCM nul=15 block=16 tag=4,16,2 keys=128,256,64 objlen=654
+observe setprop-mode-AES-ChainingModeGCM st=0x0 read=ChainingModeGCM nul=15 block=16 tag=12,16,1 keys=128,256,64 objlen=3262
+observe setprop-mode-AES-ChainingModeN/A st=0xc00000bb read=ChainingModeCBC nul=15 block=16 tag=0xc00000bb keys=128,256,64 objlen=654
+observe setprop-mode-AES-ChainingModeKWP st=0xc000000d read=ChainingModeCBC nul=15 block=16 tag=0xc00000bb keys=128,256,64 objlen=654
+observe setprop-mode-AES-ChainingModeXYZ st=0xc000000d read=ChainingModeCBC nul=15 block=16 tag=0xc00000bb keys=128,256,64 objlen=654
+observe setprop-mode-AES-chainingmodecbc st=0xc000000d read=ChainingModeCBC nul=15 block=16 tag=0xc00000bb keys=128,256,64 objlen=654
+observe setprop-mode-DES-ChainingModeCBC st=0x0 read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=64,64,0 objlen=542
+observe setprop-mode-DES-ChainingModeECB st=0x0 read=ChainingModeECB nul=15 block=8 tag=0xc00000bb keys=64,64,0 objlen=542
+observe setprop-mode-DES-ChainingModeCFB st=0x0 read=ChainingModeCFB nul=15 block=8 tag=0xc00000bb keys=64,64,0 objlen=542
+observe setprop-mode-DES-ChainingModeCCM st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=64,64,0 objlen=542
+observe setprop-mode-DES-ChainingModeGCM st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=64,64,0 objlen=542
+observe setprop-mode-DES-ChainingModeN/A st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=64,64,0 objlen=542
+observe setprop-mode-DES-ChainingModeKWP st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=64,64,0 objlen=542
+observe setprop-mode-DES-ChainingModeXYZ st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=64,64,0 objlen=542
+observe setprop-mode-DES-chainingmodecbc st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=64,64,0 objlen=542
+observe setprop-mode-3DES-ChainingModeCBC st=0x0 read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=558
+observe setprop-mode-3DES-ChainingModeECB st=0x0 read=ChainingModeECB nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=558
+observe setprop-mode-3DES-ChainingModeCFB st=0x0 read=ChainingModeCFB nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=558
+observe setprop-mode-3DES-ChainingModeCCM st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=558
+observe setprop-mode-3DES-ChainingModeGCM st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=558
+observe setprop-mode-3DES-ChainingModeN/A st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=558
+observe setprop-mode-3DES-ChainingModeKWP st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=558
+observe setprop-mode-3DES-ChainingModeXYZ st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=558
+observe setprop-mode-3DES-chainingmodecbc st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=558
+observe setprop-mode-3DES_112-ChainingModeCBC st=0x0 read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=128,128,0 objlen=542
+observe setprop-mode-3DES_112-ChainingModeECB st=0x0 read=ChainingModeECB nul=15 block=8 tag=0xc00000bb keys=128,128,0 objlen=542
+observe setprop-mode-3DES_112-ChainingModeCFB st=0x0 read=ChainingModeCFB nul=15 block=8 tag=0xc00000bb keys=128,128,0 objlen=542
+observe setprop-mode-3DES_112-ChainingModeCCM st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=128,128,0 objlen=542
+observe setprop-mode-3DES_112-ChainingModeGCM st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=128,128,0 objlen=542
+observe setprop-mode-3DES_112-ChainingModeN/A st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=128,128,0 objlen=542
+observe setprop-mode-3DES_112-ChainingModeKWP st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=128,128,0 objlen=542
+observe setprop-mode-3DES_112-ChainingModeXYZ st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=128,128,0 objlen=542
+observe setprop-mode-3DES_112-chainingmodecbc st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=128,128,0 objlen=542
+observe setprop-mode-DESX-ChainingModeCBC st=0x0 read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=574
+observe setprop-mode-DESX-ChainingModeECB st=0x0 read=ChainingModeECB nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=574
+observe setprop-mode-DESX-ChainingModeCFB st=0x0 read=ChainingModeCFB nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=574
+observe setprop-mode-DESX-ChainingModeCCM st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=574
+observe setprop-mode-DESX-ChainingModeGCM st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=574
+observe setprop-mode-DESX-ChainingModeN/A st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=574
+observe setprop-mode-DESX-ChainingModeKWP st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=574
+observe setprop-mode-DESX-ChainingModeXYZ st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=574
+observe setprop-mode-DESX-chainingmodecbc st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=192,192,0 objlen=574
+observe setprop-mode-RC2-ChainingModeCBC st=0x0 read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=16,128,8 objlen=414
+observe setprop-mode-RC2-ChainingModeECB st=0x0 read=ChainingModeECB nul=15 block=8 tag=0xc00000bb keys=16,128,8 objlen=414
+observe setprop-mode-RC2-ChainingModeCFB st=0x0 read=ChainingModeCFB nul=15 block=8 tag=0xc00000bb keys=16,128,8 objlen=414
+observe setprop-mode-RC2-ChainingModeCCM st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=16,128,8 objlen=414
+observe setprop-mode-RC2-ChainingModeGCM st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=16,128,8 objlen=414
+observe setprop-mode-RC2-ChainingModeN/A st=0xc00000bb read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=16,128,8 objlen=414
+observe setprop-mode-RC2-ChainingModeKWP st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=16,128,8 objlen=414
+observe setprop-mode-RC2-ChainingModeXYZ st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=16,128,8 objlen=414
+observe setprop-mode-RC2-chainingmodecbc st=0xc000000d read=ChainingModeCBC nul=15 block=8 tag=0xc00000bb keys=16,128,8 objlen=414
+observe setprop-mode-XTS-AES-ChainingModeCBC st=0xc00000bb read=ChainingModeN/A nul=15 block=16 tag=0xc00000bb keys=256,512,128 objlen=1182
+observe setprop-mode-XTS-AES-ChainingModeECB st=0xc00000bb read=ChainingModeN/A nul=15 block=16 tag=0xc00000bb keys=256,512,128 objlen=1182
+observe setprop-mode-XTS-AES-ChainingModeCFB st=0xc00000bb read=ChainingModeN/A nul=15 block=16 tag=0xc00000bb keys=256,512,128 objlen=1182
+observe setprop-mode-XTS-AES-ChainingModeCCM st=0xc00000bb read=ChainingModeN/A nul=15 block=16 tag=0xc00000bb keys=256,512,128 objlen=1182
+observe setprop-mode-XTS-AES-ChainingModeGCM st=0xc00000bb read=ChainingModeN/A nul=15 block=16 tag=0xc00000bb keys=256,512,128 objlen=1182
+observe setprop-mode-XTS-AES-ChainingModeN/A st=0x0 read=ChainingModeN/A nul=15 block=16 tag=0xc00000bb keys=256,512,128 objlen=1182
+observe setprop-mode-XTS-AES-ChainingModeKWP st=0xc000000d read=ChainingModeN/A nul=15 block=16 tag=0xc00000bb keys=256,512,128 objlen=1182
+observe setprop-mode-XTS-AES-ChainingModeXYZ st=0xc000000d read=ChainingModeN/A nul=15 block=16 tag=0xc00000bb keys=256,512,128 objlen=1182
+observe setprop-mode-XTS-AES-chainingmodecbc st=0xc000000d read=ChainingModeN/A nul=15 block=16 tag=0xc00000bb keys=256,512,128 objlen=1182
+observe setprop-mode-RC4-ChainingModeCBC st=0xc00000bb read=ChainingModeN/A nul=15 block=1 tag=0xc00000bb keys=8,512,8 objlen=654
+observe setprop-mode-RC4-ChainingModeECB st=0xc00000bb read=ChainingModeN/A nul=15 block=1 tag=0xc00000bb keys=8,512,8 objlen=654
+observe setprop-mode-RC4-ChainingModeCFB st=0xc00000bb read=ChainingModeN/A nul=15 block=1 tag=0xc00000bb keys=8,512,8 objlen=654
+observe setprop-mode-RC4-ChainingModeCCM st=0xc00000bb read=ChainingModeN/A nul=15 block=1 tag=0xc00000bb keys=8,512,8 objlen=654
+observe setprop-mode-RC4-ChainingModeGCM st=0xc00000bb read=ChainingModeN/A nul=15 block=1 tag=0xc00000bb keys=8,512,8 objlen=654
+observe setprop-mode-RC4-ChainingModeN/A st=0x0 read=ChainingModeN/A nul=15 block=1 tag=0xc00000bb keys=8,512,8 objlen=654
+observe setprop-mode-RC4-ChainingModeKWP st=0xc000000d read=ChainingModeN/A nul=15 block=1 tag=0xc00000bb keys=8,512,8 objlen=654
+observe setprop-mode-RC4-ChainingModeXYZ st=0xc000000d read=ChainingModeN/A nul=15 block=1 tag=0xc00000bb keys=8,512,8 objlen=654
+observe setprop-mode-RC4-chainingmodecbc st=0xc000000d read=ChainingModeN/A nul=15 block=1 tag=0xc00000bb keys=8,512,8 objlen=654
+observe setprop-size-AES no-nul=0x0 read=ChainingModeECB nul=15 plus2=0x0 read=ChainingModeCBC nul=15 odd=0x0 read=ChainingModeECB nul=15 zero=0x0 null-0=0xc000000d null-8=0xc000000d flags1=0xc000000d flags80000000=0xc000000d read=ChainingModeCBC nul=15
+observe setprop-readonly-AES-ObjectLength st4=0xc00000bb st12=0xc00000bb
+observe setprop-readonly-AES-BlockLength st4=0xc00000bb st12=0xc00000bb
+observe setprop-readonly-AES-AlgorithmName st4=0xc00000bb st12=0xc00000bb
+observe setprop-readonly-AES-KeyLengths st4=0xc00000bb st12=0xc00000bb
+observe setprop-readonly-AES-AuthTagLength st4=0xc00000bb st12=0xc00000bb
+observe setprop-readonly-AES-NoSuchProperty st4=0xc00000bb st12=0xc00000bb
+observe setprop-readonly-AES-KeyLength st4=0xc00000bb st12=0xc00000bb
+observe setprop-readonly-AES-objectlength st4=0xc00000bb st12=0xc00000bb
+ cfb=0x0observe setprop-msgblock-AES-1 st=0x0 read=1
+observe setprop-msgblock-AES-16 st=0x0 read=16
+observe setprop-msgblock-AES-8 st=0xc000000d read=16
+observe setprop-msgblock-AES-3 st=0xc000000d read=16
+observe setprop-msgblock-AES-0 st=0xc000000d read=16
+observe setprop-msgblock-AES-32 st=0xc000000d read=16
+observe setprop-msgblock-size2-AES st=0xc000000d
+observe setprop-effkeylen-RC2-40 st=0x0 read=40
+observe setprop-effkeylen-RC2-128 st=0x0 read=128
+observe setprop-effkeylen-RC2-1024 st=0x0 read=1024
+observe setprop-effkeylen-RC2-0 st=0xc000000d read=1024
+observe setprop-effkeylen-RC2-8 st=0xc000000d read=1024
+observe setprop-effkeylen-RC2-129 st=0x0 read=129
+observe setprop-effkeylen-RC2-56 st=0x0 read=56
+observe setprop-effkeylen-RC2-16 st=0x0 read=16
+observe setprop-effkeylen-size8-RC2 st=0xc000000d size2=0xc000000d
+observe setprop-curve-ECDH-nistP256 st=0x0 read=nistP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH-nistP384 st=0x0 read=nistP384 nul=8 keylen=0xc00000bb keys=384,384,0 params=0x0 params-cb=317
+observe setprop-curve-ECDH-nistP521 st=0x0 read=nistP521 nul=8 keylen=0xc00000bb keys=521,521,0 params=0x0 params-cb=425
+observe setprop-curve-ECDH-curve25519 st=0x0 read=curve25519 nul=10 keylen=0xc00000bb keys=255,255,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH-secP256k1 st=0x0 read=secP256k1 nul=9 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH-brainpoolP256r1 st=0x0 read=brainpoolP256r1 nul=15 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH-NISTP256 st=0x0 read=NISTP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH-unknownCurve st=0xc000000d read=0xc000000d keylen=0xc00000bb keys=112,528,1 params=0xc000000d
+observe setprop-curve-no-nul-ECDH st=0xc000000d read=0xc000000d
+observe setprop-curve-ECDSA-nistP256 st=0x0 read=nistP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDSA-nistP384 st=0x0 read=nistP384 nul=8 keylen=0xc00000bb keys=384,384,0 params=0x0 params-cb=317
+observe setprop-curve-ECDSA-nistP521 st=0x0 read=nistP521 nul=8 keylen=0xc00000bb keys=521,521,0 params=0x0 params-cb=425
+observe setprop-curve-ECDSA-curve25519 st=0xc00000bb read=0xc000000d keylen=0xc00000bb keys=112,528,1 params=0xc000000d
+observe setprop-curve-ECDSA-secP256k1 st=0x0 read=secP256k1 nul=9 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDSA-brainpoolP256r1 st=0x0 read=brainpoolP256r1 nul=15 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDSA-NISTP256 st=0x0 read=NISTP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDSA-unknownCurve st=0xc000000d read=0xc000000d keylen=0xc00000bb keys=112,528,1 params=0xc000000d
+observe setprop-curve-no-nul-ECDSA st=0xc000000d read=0xc000000d
+observe setprop-curve-ECDH_P256-nistP256 st=0xc00000bb read=nistP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH_P256-nistP384 st=0xc00000bb read=nistP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH_P256-nistP521 st=0xc00000bb read=nistP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH_P256-curve25519 st=0xc00000bb read=nistP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH_P256-secP256k1 st=0xc00000bb read=nistP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH_P256-brainpoolP256r1 st=0xc00000bb read=nistP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH_P256-NISTP256 st=0xc00000bb read=nistP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-ECDH_P256-unknownCurve st=0xc00000bb read=nistP256 nul=8 keylen=0xc00000bb keys=256,256,0 params=0x0 params-cb=221
+observe setprop-curve-no-nul-ECDH_P256 st=0xc00000bb read=nistP256 nul=8
+observe setprop-curve-ECDSA_P384-nistP256 st=0xc00000bb read=nistP384 nul=8 keylen=0xc00000bb keys=384,384,0 params=0x0 params-cb=317
+observe setprop-curve-ECDSA_P384-nistP384 st=0xc00000bb read=nistP384 nul=8 keylen=0xc00000bb keys=384,384,0 params=0x0 params-cb=317
+observe setprop-curve-ECDSA_P384-nistP521 st=0xc00000bb read=nistP384 nul=8 keylen=0xc00000bb keys=384,384,0 params=0x0 params-cb=317
+observe setprop-curve-ECDSA_P384-curve25519 st=0xc00000bb read=nistP384 nul=8 keylen=0xc00000bb keys=384,384,0 params=0x0 params-cb=317
+observe setprop-curve-ECDSA_P384-secP256k1 st=0xc00000bb read=nistP384 nul=8 keylen=0xc00000bb keys=384,384,0 params=0x0 params-cb=317
+observe setprop-curve-ECDSA_P384-brainpoolP256r1 st=0xc00000bb read=nistP384 nul=8 keylen=0xc00000bb keys=384,384,0 params=0x0 params-cb=317
+observe setprop-curve-ECDSA_P384-NISTP256 st=0xc00000bb read=nistP384 nul=8 keylen=0xc00000bb keys=384,384,0 params=0x0 params-cb=317
+observe setprop-curve-ECDSA_P384-unknownCurve st=0xc00000bb read=nistP384 nul=8 keylen=0xc00000bb keys=384,384,0 params=0x0 params-cb=317
+observe setprop-curve-no-nul-ECDSA_P384 st=0xc00000bb read=nistP384 nul=8
+observe setprop-pseudo-AES_CBC st=0xc0000022 read=ChainingModeCBC nul=15
+observe setprop-null-handle st=0xc0000008
+observe setprop-hash-mode-SHA256 st=0xc0000008
+observe begin-pseudo 
+observe pseudo-0x1 name-st=0x0 name=MD2 nul=3 objlen=310 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x11 name-st=0x0 name=MD4 nul=3 objlen=310 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x21 name-st=0x0 name=MD5 nul=3 objlen=310 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x31 name-st=0x0 name=SHA1 nul=4 objlen=326 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x41 name-st=0x0 name=SHA256 nul=6 objlen=326 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x51 name-st=0x0 name=SHA384 nul=6 objlen=422 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x61 name-st=0x0 name=SHA512 nul=6 objlen=422 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x71 name-st=0x0 name=RC4 nul=3 objlen=654 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x81 name-st=0x0 name=RNG nul=3 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x91 name-st=0x0 name=MD5 nul=3 objlen=374 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0xa1 name-st=0x0 name=SHA1 nul=4 objlen=422 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0xb1 name-st=0x0 name=SHA256 nul=6 objlen=422 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0xc1 name-st=0x0 name=SHA384 nul=6 objlen=582 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0xd1 name-st=0x0 name=SHA512 nul=6 objlen=582 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0xe1 name-st=0x0 name=RSA nul=3 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0xf1 name-st=0x0 name=ECDSA nul=5 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x101 name-st=0x0 name=AES-CMAC nul=8 objlen=806 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x111 name-st=0x0 name=AES-GMAC nul=8 objlen=2918 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x121 name-st=0x0 name=MD2 nul=3 objlen=310 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x131 name-st=0x0 name=MD4 nul=3 objlen=310 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x141 name-st=0x0 name=3DES nul=4 objlen=558 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x151 name-st=0x0 name=3DES nul=4 objlen=558 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x161 name-st=0x0 name=3DES nul=4 objlen=558 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x171 name-st=0x0 name=3DES_112 nul=8 objlen=542 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x181 name-st=0x0 name=3DES_112 nul=8 objlen=542 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x191 name-st=0x0 name=3DES_112 nul=8 objlen=542 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x1a1 name-st=0x0 name=AES nul=3 objlen=654 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x1b1 name-st=0x0 name=AES nul=3 objlen=654 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x1c1 name-st=0x0 name=AES nul=3 objlen=654 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x1d1 name-st=0x0 name=AES nul=3 objlen=654 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x1e1 name-st=0x0 name=AES nul=3 objlen=3262 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x1f1 name-st=0x0 name=DES nul=3 objlen=542 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x201 name-st=0x0 name=DES nul=3 objlen=542 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x211 name-st=0x0 name=DES nul=3 objlen=542 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x221 name-st=0x0 name=DESX nul=4 objlen=574 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x231 name-st=0x0 name=DESX nul=4 objlen=574 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x241 name-st=0x0 name=DESX nul=4 objlen=574 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x251 name-st=0x0 name=RC2 nul=3 objlen=414 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x261 name-st=0x0 name=RC2 nul=3 objlen=414 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x271 name-st=0x0 name=RC2 nul=3 objlen=414 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x281 name-st=0x0 name=DH nul=2 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x291 name-st=0x0 name=ECDH nul=4 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x2a1 name-st=0x0 name=ECDH_P256 nul=9 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x2b1 name-st=0x0 name=ECDH_P384 nul=9 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x2c1 name-st=0x0 name=ECDH_P521 nul=9 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x2d1 name-st=0x0 name=DSA nul=3 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x2e1 name-st=0x0 name=ECDSA_P256 nul=10 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x2f1 name-st=0x0 name=ECDSA_P384 nul=10 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x301 name-st=0x0 name=ECDSA_P521 nul=10 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x311 name-st=0x0 name=RSA_SIGN nul=8 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x321 name-st=0x0 name=CAPI_KDF nul=8 objlen=702 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x331 name-st=0x0 name=PBKDF2 nul=6 objlen=702 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x341 name-st=0x0 name=SP800_108_CTR_HMAC nul=18 objlen=702 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x351 name-st=0x0 name=SP800_56A_CONCAT nul=16 objlen=702 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x361 name-st=0x0 name=TLS1_1_KDF nul=10 objlen=702 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x371 name-st=0x0 name=TLS1_2_KDF nul=10 objlen=702 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x381 name-st=0x0 name=XTS-AES nul=7 objlen=1182 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x391 name-st=0x0 name=HKDF nul=4 objlen=702 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x3a1 name-st=0x0 name=CHACHA20_POLY1305 nul=17 objlen=166 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x3b1 name-st=0x0 name=SHA3-256 nul=8 objlen=438 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x3c1 name-st=0x0 name=SHA3-384 nul=8 objlen=438 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x3d1 name-st=0x0 name=SHA3-512 nul=8 objlen=438 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x3e1 name-st=0x0 name=SHA3-256 nul=8 objlen=982 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x3f1 name-st=0x0 name=SHA3-384 nul=8 objlen=982 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x401 name-st=0x0 name=SHA3-512 nul=8 objlen=982 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x411 name-st=0x0 name=CSHAKE128 nul=9 objlen=838 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x421 name-st=0x0 name=CSHAKE256 nul=9 objlen=838 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x431 name-st=0x0 name=KMAC128 nul=7 objlen=854 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x441 name-st=0x0 name=KMAC256 nul=7 objlen=854 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x451 name-st=0x0 name=SHAKE128 nul=8 objlen=438 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x461 name-st=0x0 name=SHAKE256 nul=8 objlen=438 prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x471 name-st=0x0 name=ML-DSA nul=6 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x481 name-st=0x0 name=ML-KEM nul=6 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x491 name-st=0x0 name=Composite-ML-DSA nul=16 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x4a1 name-st=0x0 name=Composite-ML-KEM nul=16 objlen=0xc00000bb prov-st=0x0 prov=other close=0xc0000008 after-close=0x0 close-f1=0xc0000008
+observe pseudo-0x4b1 name-st=0xc0000008 objlen=0xc0000008
+observe pseudo-0x4c1 name-st=0xc0000008 objlen=0xc0000008
+observe pseudo-0x4d1 name-st=0xc0000008 objlen=0xc0000008
+observe pseudo-0x4e1 name-st=0xc0000008 objlen=0xc0000008
+observe pseudo-0x4f1 name-st=0xc0000008 objlen=0xc0000008
+observe pseudo-0x501 name-st=0xc0000008 objlen=0xc0000008
+observe pseudo-0x2 name-st=exc:0xc0000005 objlen=exc:0xc0000005
+observe pseudo-0x3 name-st=exc:0xc0000005 objlen=exc:0xc0000005
+observe pseudo-0x8 name-st=exc:0xc0000005 objlen=exc:0xc0000005
+observe pseudo-0xf name-st=exc:0xc0000005 objlen=exc:0xc0000005
+observe pseudo-0x10 name-st=exc:0xc0000005 objlen=exc:0xc0000005
+observe pseudo-0x12 name-st=exc:0xc0000005 objlen=exc:0xc0000005
+observe pseudo-0x20 name-st=exc:0xc0000005 objlen=exc:0xc0000005
+observe pseudo-0x22 name-st=exc:0xc0000005 objlen=exc:0xc0000005
+observe pseudo-0x100000041 name-st=0xc0000008 objlen=0xc0000008
+observe pseudo-0x1001 name-st=0xc0000008 objlen=0xc0000008
+observe pseudo-0xfff1 name-st=0xc0000008 objlen=0xc0000008
+observe pseudo-0x10001 name-st=0xc0000008 objlen=0xc0000008
+observe begin-types 
+observe types-hash-objlen st=0x0 v=326
+observe types-hash-provider st=0x0 out=set align16=yes heap=process heapsize=326
+observe types-hash-props objlen=0xc00000bb name=SHA256 nul=6 digest=32 prov-st=0x0 prov=same-as-alg
+observe types-hash-wrong-function genrandom=0xc0000008 setmode=0xc00000bb destroy=0x0
+observe types-hash-buffer-exact size=326 st=0x0 handle=in-buffer:0 used=some destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe types-hash-buffer-offset1 size=326 st=0x0 handle=in-buffer:15 used=some destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe types-hash-buffer-offset8 size=326 st=0x0 handle=in-buffer:8 used=some destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe types-hash-buffer-short1 size=325 st=0x0 handle=in-buffer:0 used=some destroy=0x0 zero-after=296 cc-after=29 beyond=none
+observe types-hash-buffer-plus64 size=390 st=0x0 handle=in-buffer:0 used=some destroy=0x0 zero-after=296 cc-after=94 beyond=none
+observe types-hash-buffer-len0 size=0 st=0xc0000023 handle=untouched
+observe types-hash-buffer-null-with-len st=0xc000000d out=untouched
+observe types-key-provider alg-objlen=654 st=0x0 out=set heap=process heapsize=654 keylen=128 block=16 mode=ChainingModeCBC nul=15 objlen=0xc00000bb name=AES nul=3 setmode=0x0 mode-after=ChainingModeECB nul=15 genrandom=0xc0000008 destroy=0x0
+observe types-key-buffer st=0x0 handle=in-buffer:0 destroy=0x0 cc-after=0 zero-after=654
+observe begin-heap 
+observe heap-alg-AES st=0x0 align16=yes heap=process heapsize=968
+observe heap-alg-SHA256 st=0x0 align16=yes heap=process heapsize=968
+observe heap-alg-RNG st=0x0 align16=yes heap=process heapsize=968
+observe heap-alg-RSA st=0x0 align16=yes heap=process heapsize=968
+observe heap-alg-ECDH_P256 st=0x0 align16=yes heap=process heapsize=968
+observe heap-alg-PBKDF2 st=0x0 align16=yes heap=process heapsize=968
+observe heap-enum-buffer st=0x0 heap=process heapsize=1742
+observe heap-providers-buffer st=0x0 heap=process heapsize=66
+observe begin-rng 
+observe rng-null-preferred st=0x0 written=all tail=yes
+observe rng-null-preferred-again st=0x0 written=all tail=yes
+observe rng-preferred-differs v=yes
+observe rng-null-noflag st=0xc0000008 written=none tail=no
+observe rng-open-rng st=0x0
+observe rng-rng st=0x0 written=all tail=yes
+observe rng-rng-again st=0x0 written=all tail=yes
+observe rng-rng-differs v=yes
+observe rng-rng-preferred-flag st=0xc000000d written=none tail=no
+observe rng-rng-entropy-flag st=0x0 written=all tail=yes
+observe rng-rng-flag4 st=0xc000000d written=none tail=no
+observe rng-rng-flag80000000 st=0xc000000d written=none tail=no
+observe rng-rng-len0-null st=0xc000000d
+observe rng-rng-len0-buf st=0x0 written=none beyond=none
+observe rng-pseudo-rng st=0x0 written=most tail=yes
+observe rng-pseudo-rng-preferred st=0xc000000d written=none tail=no
+observe rng-aes-handle st=0xc0000008 written=none tail=no
+observe rng-sha256-handle st=0xc0000008 written=none tail=no
+observe rng-pseudo-sha256 st=0xc0000008 written=none tail=no
+observe rng-len0-null st=0xc000000d
+observe rng-len0-buf st=0x0 written=none beyond=none
+observe rng-null-buf-len16 st=0xc000000d
+observe rng-entropy-and-preferred st=0x0 written=all tail=yes
+observe rng-flag6 st=0xc000000d written=none tail=no
+observe rng-flag80000002 st=0xc000000d written=none tail=no
+observe rng-flag8 st=0xc000000d written=none tail=no
+observe rng-1 st=0x0 written=all tail=yes
+observe rng-3 st=0x0 written=all tail=yes
+observe rng-255 st=0x0 written=most tail=yes
+observe rng-256 st=0x0 written=most tail=yes
+observe rng-257 st=0x0 written=most tail=yes
+observe rng-4096 st=0x0 written=most tail=yes
+observe rng-65536 st=0x0 written=most tail=yes
+observe rng-1048576 st=0x0 written=most tail=yes
+observe rng-1mib-beyond st=0x0 beyond=none
+observe rng-rng-1mib st=0x0 written=most tail=yes
+observe rng-edge-0x41 st=exc:0xc0000005 last64=some before=none
+observe rng-edge-0x1000 st=exc:0xc0000005 last64=all before=none
+observe rng-edge-0x10000000 st=exc:0xc0000005 last64=all before=none
+observe rng-edge-0x80000000 st=exc:0xc0000005 last64=all before=none
+observe rng-edge-0xffffffff st=exc:0xc0000005 last64=all before=none
+observe rng-open-FIPS186DSARNG st=0x0
+observe rng-other st=0x0 written=most tail=yes
+observe rng-other-again st=0x0 written=all tail=yes
+observe rng-other-differs-FIPS186DSARNG v=yes
+observe rng-open-DUALECRNG st=0x0
+observe rng-other st=0x0 written=all tail=yes
+observe rng-other-again st=0x0 written=all tail=yes
+observe rng-other-differs-DUALECRNG v=yes
+observe begin-fips 
+observe fips-mode st=0x0 v=0x0
+observe fips-null st=0xc000000d
+observe fips-key-policy st=0x0
+observe fips-policy-value name=Enabled type=4 len=4 dword=0
+observe fips-key-lsa st=0x0
+observe fips-lsa-value-FIPSAlgorithmPolicy st=0xc0000034
+observe fips-lsa-value-FipsAlgorithmPolicy st=0xc0000034
+observe begin-freebuf 
+observe freebuf-null st=0x0
+observe begin-cng 
+observe cng-open-sync-read st=0x0 iosb=0x0 info=0 out=set granted=0x100001
+observe cng-open-read-async st=0x0 iosb=0x0 info=0 out=set granted=0x1
+observe cng-open-generic-read st=0x0 iosb=0x0 info=0 out=set granted=0x120089
+observe cng-open-generic-rw st=0xc000000d iosb=untouched out=untouched
+observe cng-open-access0 st=0xc0000022 iosb=untouched out=untouched
+observe cng-open-maximum st=0xc000000d iosb=untouched out=untouched
+observe cng-open-write-sync st=0x0 iosb=0x0 info=0 out=set granted=0x100002
+observe cng-open-sync-alert st=0x0 iosb=0x0 info=0 out=set
+observe cng-open-directory st=0x0 iosb=0x0 info=0 out=set
+observe cng-open-non-directory st=0x0 iosb=0x0 info=0 out=set
+observe cng-open-share0 st=0x0 iosb=0x0 info=0 out=set
+observe cng-open-lower-ci st=0x0 iosb=0x0 info=0 out=set
+observe cng-open-lower-cs st=0x0 iosb=0x0 info=0 out=set
+observe cng-open-upper-ci st=0x0 iosb=0x0 info=0 out=set
+observe cng-open-trailing st=0x0 iosb=0x0 info=0 out=set
+observe cng-open-subpath st=0x0 iosb=0x0 info=0 out=set
+observe cng-open-dos st=0xc0000034 iosb=untouched out=untouched
+observe cng-open-global st=0xc0000034 iosb=untouched out=untouched
+observe cng-open-ksecdd st=0x0 iosb=0x0 info=0 out=set
+observe cng-open-space st=0xc0000034 iosb=untouched out=untouched
+observe cng-create-disposition-0 st=0x0 iosb=0x0 info=0
+observe cng-create-disposition-1 st=0x0 iosb=0x0 info=0
+observe cng-create-disposition-2 st=0x0 iosb=0x0 info=0
+observe cng-create-disposition-3 st=0x0 iosb=0x0 info=0
+observe cng-create-disposition-4 st=0x0 iosb=0x0 info=0
+observe cng-create-disposition-5 st=0x0 iosb=0x0 info=0
+observe cng-win32-dos-name opened=no error=2
+observe cng-object-name st=0x0 v=\u005cDevice\u005cCNG
+observe cng-object-type st=0x0 v=File
+observe cng-fs-device st=0x0 type=0x3f characteristics=0x100
+observe cng-fs-volume st=0xc0000003
+observe cng-file-info-mode st=0x0 v=0x20
+observe cng-file-info-access st=0x0 v=0x100001
+observe cng-file-info-standard st=0x0
+observe cng-file-info-position st=0x0
+observe cng-file-info-basic st=0xc0000022
+observe cng-file-type v=0
+observe cng-read st=0xc0000011 iosb=untouched written=none
+observe cng-write st=0xc0000022 iosb=untouched
+observe cng-ioctl code=0x390004 out=0 st=0xc000000d iosb=untouched written=none beyond=none
+observe cng-ioctl code=0x390004 out=1 st=0x0 iosb=0x0 info=1 written=all tail=yes beyond=none
+observe cng-ioctl code=0x390004 out=16 st=0x0 iosb=0x0 info=16 written=all tail=yes beyond=none
+observe cng-ioctl code=0x390004 out=48 st=0x0 iosb=0x0 info=48 written=most tail=yes beyond=none
+observe cng-ioctl code=0x390004 out=64 st=0x0 iosb=0x0 info=64 written=all tail=yes beyond=none
+observe cng-ioctl code=0x390004 out=256 st=0x0 iosb=0x0 info=256 written=most tail=yes beyond=none
+observe cng-ioctl code=0x390004 out=4096 st=0x0 iosb=0x0 info=4096 written=most tail=yes beyond=none
+observe cng-ioctl code=0x390004 out=65536 st=0x0 iosb=0x0 info=65536 written=most tail=yes beyond=none
+observe cng-ioctl code=0x390004 out=1048576 st=0x0 iosb=0x0 info=1048576 written=most tail=yes beyond=none
+observe cng-ioctl code=0x390008 out=0 st=0xc000000d iosb=untouched written=none beyond=none
+observe cng-ioctl code=0x390008 out=1 st=0x0 iosb=0x0 info=1 written=all tail=yes beyond=none
+observe cng-ioctl code=0x390008 out=16 st=0x0 iosb=0x0 info=16 written=all tail=yes beyond=none
+observe cng-ioctl code=0x390008 out=48 st=0x0 iosb=0x0 info=48 written=all tail=yes beyond=none
+observe cng-ioctl code=0x390008 out=64 st=0x0 iosb=0x0 info=64 written=all tail=yes beyond=none
+observe cng-ioctl code=0x390008 out=256 st=0x0 iosb=0x0 info=256 written=all tail=yes beyond=none
+observe cng-ioctl code=0x390008 out=4096 st=0x0 iosb=0x0 info=4096 written=most tail=yes beyond=none
+observe cng-ioctl code=0x390008 out=65536 st=0x0 iosb=0x0 info=65536 written=most tail=yes beyond=none
+observe cng-ioctl code=0x390008 out=1048576 st=0x0 iosb=0x0 info=1048576 written=most tail=yes beyond=none
+observe cng-ioctl-a code=0x390004 out=48 st=0x0 iosb=0x0 info=48 written=all tail=yes
+observe cng-ioctl-b code=0x390004 out=48 st=0x0 iosb=0x0 info=48 written=most tail=yes
+observe cng-ioctl-differs-0x390004 v=yes
+observe cng-ioctl-a code=0x390008 out=48 st=0x0 iosb=0x0 info=48 written=all tail=yes
+observe cng-ioctl-b code=0x390008 out=48 st=0x0 iosb=0x0 info=48 written=all tail=yes
+observe cng-ioctl-differs-0x390008 v=yes
+observe cng-ioctl-input16 code=0x390004 out=16 st=0x0 iosb=0x0 info=16 written=all tail=yes
+observe cng-ioctl-input-only code=0x390004 out=0 st=0x0 iosb=0x0 info=0
+observe cng-ioctl-null-out16 code=0x390004 out=16 st=0xc000000d iosb=untouched
+observe cng-ioctl-input-len-no-buf code=0x390004 out=16 st=0x0 iosb=0x0 info=16 written=all tail=yes
+observe cng-ioctl-readonly-out code=0x390004 out=16 st=0xc0000005 iosb=untouched
+observe cng-ioctl-null-iosb st=0xc0000005
+observe cng-ioctl-variant code=0x390005 out=16 st=0xc00000bb iosb=untouched written=none tail=no
+observe cng-ioctl-variant code=0x390006 out=16 st=0xc00000bb iosb=untouched written=none tail=no
+observe cng-ioctl-variant code=0x390007 out=16 st=0xc00000bb iosb=untouched written=none tail=no
+observe cng-ioctl-variant code=0x394004 out=16 st=0xc00000bb iosb=untouched written=none tail=no
+observe cng-ioctl-variant code=0x398004 out=16 st=0xc0000022 iosb=untouched written=none tail=no
+observe cng-ioctl-variant code=0x39c004 out=16 st=0xc0000022 iosb=untouched written=none tail=no
+observe cng-fsctl-rng st=0xc0000010 iosb=untouched written=none
+observe cng-async-handle st=0x0
+observe cng-async-ioctl st=0x0 event-wait=0 iosb=0x0 info=16 written=all
+observe cng-async-ioctl-no-event st=0x0 handle-wait=4294967295 iosb=0x0 info=16
+observe begin-cng-other 
+observe cng-other-null-device-open st=0x0
+observe cng-other-null-device code=0x390004 out=16 st=0xc0000010 iosb=untouched written=none tail=no
+observe cng-other-disk-file code=0x390004 out=16 st=0xc000000d iosb=untouched written=none tail=no
+observe cng-other-disk-file-fs-code code=0x90000 out=16 st=0xc000000d iosb=untouched written=none tail=no
+observe cng-other-stdout-type v=1
+observe cng-other-stdout code=0x390004 out=16 st=0xc000000d iosb=untouched written=none tail=no
+observe cng-other-event code=0x390004 out=16 st=0xc0000024 iosb=untouched written=none tail=no
+observe cng-other-null-handle code=0x390004 out=16 st=0xc0000008 iosb=untouched written=none tail=no
+observe cng-other-invalid-handle code=0x390004 out=16 st=0xc0000008 iosb=untouched written=none tail=no
+observe cng-other-current-process code=0x390004 out=16 st=0xc0000024 iosb=untouched written=none tail=no
+observe cng-other-ksecdd-open st=0x0
+observe cng-other-ksecdd code=0x390004 out=16 st=0x0 iosb=0x0 info=16 written=all tail=yes
+observe begin-cng-sweep 
+observe cng-sweep-common st=0xc00000bb count=238
+observe cng-sweep-0x390004 st=0x0 info=64
+observe cng-sweep-0x390008 st=0x0 info=64
+observe cng-sweep-0x39000e st=0x0 info=64
+observe cng-sweep-0x390012 st=0x0 info=64
+observe cng-sweep-0x390016 st=0x0 info=64
+observe cng-sweep-0x39001a st=0x0 info=64
+observe cng-sweep-0x39001e st=0x0 info=64
+observe cng-sweep-0x390022 st=0x0 info=64
+observe cng-sweep-0x390024 st=0xc0000022 iosb=untouched
+observe cng-sweep-0x390040 st=0xc0000022 iosb=untouched
+observe cng-sweep-0x390044 st=0xc0000022 iosb=untouched
+observe cng-sweep-0x390048 st=0xc0000022 iosb=untouched
+observe cng-sweep-0x390064 st=0xc0000022 iosb=untouched
+observe cng-sweep-0x390073 st=0xc000000d iosb=untouched
+observe cng-sweep-0x390074 st=0xc000000d iosb=untouched
+observe cng-sweep-0x39007a st=0x0 info=64
+observe cng-sweep-0x39007e st=0xc0000022 iosb=untouched
+observe cng-sweep-0x390084 st=0xc000000d iosb=untouched
+observe begin-close 
+observe close-null st=0xc0000008
+observe close-flags1 st=0x0
+observe close-zeroed-block st=0xc0000008
+observe close-filled-block st=0xc0000008
+observe close-unmapped st=exc:0xc0000005
+observe props-neg-unmapped st=exc:0xc0000005
+observe rng-unmapped-handle st=exc:0xc0000005
+observe begin-hazard 
+observe hazard-close st=0x0 get-after-close=0xc0000008
+observe hazard-rng-after-close st=0xc0000008
+observe hazard-hash-outlives-alg create=0x0 close-alg=0x0 hashdata=0x0 destroy=0x0
+observe hazard-closealg-on-hash create=0x0 closealg=0xc0000008 destroy=0x0
+observe hazard-closealg-on-key create=0x0 closealg=0xc0000008 destroy=0x0
+observe hazard-double-close st=0xc0000008
+m9 bcrypt probe: done
