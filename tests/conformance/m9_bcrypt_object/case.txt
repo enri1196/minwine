@@ -1,0 +1,22 @@
+# M9 Task 35 slice 3 (D568 to D576): bcrypt.dll's nine Task 35 exports and
+# \Device\CNG through NtDeviceIoControlFile
+# (tests/guest-progs/m9_bcrypt_object.c). Self-checking: Wine's bcrypt is
+# not Windows 10 19045's matrix (D49, D573 item 3). Every expected value is
+# Windows' answer in native run r2 of m9_bcrypt_probe (GitHub run
+# 46387877928, windows-2022, build 20348, built from 1238284;
+# docs/m9-evidence/task35-bcrypt-r2-windows/m9_bcrypt_probe/), with run r1
+# (46387874448, windows-2025, build 26100) as D574's cross-check: the
+# program replays every record of docs/m9-cng-matrix.tsv (r2 filtered to
+# 19045 by D574, embedded verbatim and kept equal to the file by crates/cng's
+# host tests) and checks r2's rng-*, fips-*, freebuf-*, close-*, hazard-*
+# and cng-* lines. Guarded: CHACHA20_POLY1305 listed on build 20348 and
+# later (D574 item 2), ECCParameters after curve25519, secP256k1 or
+# brainpoolP256r1 (D576 item 2). The program has not run natively yet; its
+# native run through m9-iocp-windows (runner=windows-2022) will be the case's
+# windows-evidence (D573 item 3).
+exe = m9_bcrypt_object.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+release-profiles = no-display

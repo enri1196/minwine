@@ -2490,10 +2490,27 @@ ntdll.dll ZwFsControlFile                               partial  tests=nt_layer:
 # bytes and every other KSEC code, \Device\Null, disk files, wrong handles
 # and wrong objects as native runs r1 and r2 show. Partial: directories, pipe
 # ends and std streams are STATUS_NOT_IMPLEMENTED (not observed), the seven
-# METHOD_OUT_DIRECT KSEC codes Windows serves are STATUS_NOT_IMPLEMENTED, and
-# no conformance case runs the call yet (the bcrypt case will).
-ntdll.dll NtDeviceIoControlFile                         partial  tests=nt_layer::tests::m9_cng,nt_layer::cng::tests,nt_abi::tests   # \Device\CNG's RNG codes (D575); other objects and codes as r1/r2 show
+# METHOD_OUT_DIRECT KSEC codes Windows serves are STATUS_NOT_IMPLEMENTED.
+# m9_bcrypt_object runs it on \Device\CNG through ntdll (slice 3).
+ntdll.dll NtDeviceIoControlFile                         partial  tests=nt_layer::tests::m9_cng,nt_layer::cng::tests,nt_abi::tests,conformance:m9_bcrypt_object   # \Device\CNG's RNG codes (D575); other objects and codes as r1/r2 show
 ntdll.dll ZwDeviceIoControlFile                         partial  tests=nt_layer::tests::m9_cng,nt_abi::tests   # (alias of NtDeviceIoControlFile)
+
+# M9 Task 35 slice 3 (D568 to D576): bcrypt.dll's nine Task 35 exports over
+# crates/cng's tables (the frozen 19045 matrix, docs/m9-cng-matrix.tsv).
+# conformance:m9_bcrypt_object replays every matrix record and r2's rng,
+# fips, close and \Device\CNG lines; cng::tests compares every record with
+# the crate's answers. Get/SetProperty are partial: hash, key and secret
+# handles arrive with Tasks 36 to 38, and of the curves only the six r2 set
+# are modelled (ECCParameters only for the NIST curves, D576 item 2).
+bcrypt.dll BCryptOpenAlgorithmProvider                 tested   tests=cng::tests,conformance:m9_bcrypt_object   # every advertised algorithm, provider and flag case of the matrix (D574 item 5)
+bcrypt.dll BCryptCloseAlgorithmProvider                tested   tests=cng::tests,conformance:m9_bcrypt_object   # objects, pseudo-handles, stale, wrong-type and unmapped handles (D574 items 6 and 7)
+bcrypt.dll BCryptGetProperty                           partial  tests=cng::tests,conformance:m9_bcrypt_object   # algorithm and pseudo-handles, every property of the matrix; hash/key/secret handles (Tasks 36 to 38) not yet; ECCParameters of curve25519, secP256k1, brainpoolP256r1 STATUS_NOT_IMPLEMENTED (D576 item 2)
+bcrypt.dll BCryptSetProperty                           partial  tests=cng::tests,conformance:m9_bcrypt_object   # chaining mode, message block and effective key lengths, six curves (D576 items 2 and 3); the other 39 listed curves STATUS_NOT_IMPLEMENTED; hash/key handles (Tasks 36 to 38) not yet
+bcrypt.dll BCryptEnumAlgorithms                        tested   tests=cng::tests,conformance:m9_bcrypt_object   # every operation mask, layout and argument case (D574 items 3 and 4)
+bcrypt.dll BCryptEnumProviders                         tested   tests=cng::tests,conformance:m9_bcrypt_object   # the primitive provider for every algorithm, case-insensitive names (D574 item 4)
+bcrypt.dll BCryptFreeBuffer                            tested   tests=conformance:m9_bcrypt_object   # process-heap blocks; NULL does nothing (D574 item 7)
+bcrypt.dll BCryptGenRandom                             tested   tests=cng::tests,conformance:m9_bcrypt_object   # \Device\CNG through NtDeviceIoControlFile, requests of at most 64 MiB (D571, D575, D576 item 5); FIPS186DSARNG and DUALECRNG read the same device (D570 item 4)
+bcrypt.dll BCryptGetFipsAlgorithmMode                  tested   tests=cng::tests,conformance:m9_bcrypt_object,registry::tests   # the prefix registry's FipsAlgorithmPolicy\Enabled at every call; no FIPS 140 claim (D572)
 
 # M9 Task 16 (D297, D298): directory change notifications over one inotify
 # instance per watched directory file object, read in the background by the

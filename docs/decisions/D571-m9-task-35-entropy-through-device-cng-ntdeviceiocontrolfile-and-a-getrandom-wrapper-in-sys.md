@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** D574, D575
+- **Amended by:** D574, D575, D576
 - **Superseded by:** —
 
 **Decision.** Random bytes follow Windows' own path. `bcrypt.dll`'s

@@ -13,6 +13,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcrypt"
+version = "0.0.0"
+dependencies = [
+ "cng",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
+name = "cng"
+version = "0.0.0"
+
+[[package]]
 name = "com"
 version = "0.0.0"
 

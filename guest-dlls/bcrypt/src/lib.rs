@@ -1,0 +1,457 @@
+//! Our bcrypt.dll (M9 Task 35, D568 to D576): the provider and object model
+//! and real random generation.
+//!
+//! - Exports exactly the nine Task 35 functions (D568 item 3); the other 55
+//!   stay absent until Tasks 36 to 39 add them.
+//! - An algorithm handle is a 32-byte process-heap object whose first word
+//!   is minwine's algorithm tag ([`cng::object`], D569, D576 item 4), or one
+//!   of Windows' pseudo-handles. A handle is read through guest memory, so
+//!   an unmapped one faults as on Windows (D574 item 7); a wrong tag is
+//!   `STATUS_INVALID_HANDLE`. Closing clears the tag, zeroes the object and
+//!   frees it.
+//! - Tables, argument rules and answers are `crates/cng`'s, built from the
+//!   frozen 19045 matrix (D574 item 3, D576 item 1).
+//! - `BCryptGenRandom` opens `\Device\CNG` once per process at its first
+//!   call and fills the caller's buffer with `IOCTL_KSEC_RNG` requests of at
+//!   most 64 MiB through `NtDeviceIoControlFile` (D571, D575, D576 item 5).
+//!   Nothing is buffered or generated here.
+//! - `BCryptGetFipsAlgorithmMode` reads the prefix registry's policy at
+//!   every call (D572, D574 item 9).
+#![no_std]
+#![allow(non_snake_case)]
+
+mod imports;
+
+use cng::open::{self as cngopen};
+use cng::prop::Answer;
+use cng::pseudo::{self, Kind};
+use cng::state::{self, Change, Setter, State};
+use cng::status::*;
+use cng::{fips, object, random, tag};
+use core::sync::atomic::{AtomicU64, Ordering};
+use guest_common::ptr;
+use imports as im;
+use nt_types::layout::{peb, teb};
+
+guest_common::dll_entry!();
+
+const HEAP_ZERO_MEMORY: u32 = 0x8;
+const OBJ_CASE_INSENSITIVE: u32 = 0x40;
+const SYNCHRONIZE_READ_DATA: u32 = 0x0010_0001;
+const FILE_SHARE_READ_WRITE: u32 = 0x3;
+const FILE_SYNCHRONOUS_IO_NONALERT: u32 = 0x20;
+const KEY_QUERY_VALUE: u32 = 0x1;
+const KEY_VALUE_PARTIAL_INFORMATION: u32 = 2;
+
+/// `s` (ASCII) as UTF-16 units.
+const fn wide<const N: usize>(s: &str) -> [u16; N] {
+    let b = s.as_bytes();
+    assert!(b.len() == N);
+    let mut out = [0u16; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = b[i] as u16;
+        i += 1;
+    }
+    out
+}
+
+static CNG_DEVICE: [u16; 11] = wide(r"\Device\CNG");
+static FIPS_KEY: [u16; fips::KEY.len()] = wide(fips::KEY);
+static FIPS_VALUE: [u16; fips::VALUE.len()] = wide(fips::VALUE);
+
+/// The provider object a pseudo-handle's `ProviderHandle` names (D576 item
+/// 4): its first word is the provider tag, so no function takes it as an
+/// algorithm handle.
+static PROVIDER: [u32; 4] = [tag::PROVIDER, 0, 0, 0];
+
+/// The process's `\Device\CNG` handle, 0 until the first BCryptGenRandom.
+static DEVICE: AtomicU64 = AtomicU64::new(0);
+
+/// `UNICODE_STRING`.
+#[repr(C)]
+struct UnicodeString {
+    length: u16,
+    maximum: u16,
+    buffer: u64,
+}
+
+impl UnicodeString {
+    fn of(units: &[u16]) -> UnicodeString {
+        let n = (2 * units.len()) as u16;
+        UnicodeString { length: n, maximum: n, buffer: units.as_ptr() as u64 }
+    }
+}
+
+/// `OBJECT_ATTRIBUTES`.
+#[repr(C)]
+struct ObjectAttributes {
+    length: u32,
+    root: u64,
+    name: u64,
+    attributes: u32,
+    security_descriptor: u64,
+    security_qos: u64,
+}
+
+impl ObjectAttributes {
+    fn named(name: &mut UnicodeString) -> ObjectAttributes {
+        ObjectAttributes {
+            length: core::mem::size_of::<ObjectAttributes>() as u32,
+            root: 0,
+            name: ptr::addr_of(name),
+            attributes: OBJ_CASE_INSENSITIVE,
+            security_descriptor: 0,
+            security_qos: 0,
+        }
+    }
+}
+
+fn process_heap() -> u64 {
+    ptr::read_u64(ptr::read_u64(ptr::teb() + teb::PEB as u64) + peb::PROCESS_HEAP as u64)
+}
+
+fn provider_object() -> u64 {
+    PROVIDER.as_ptr() as u64
+}
+
+/// A reader of the NUL-terminated UTF-16 string at `s`, one unit at a time.
+fn units(s: u64) -> impl FnMut(usize) -> u16 {
+    move |i| ptr::read_u16(s + 2 * i as u64)
+}
+
+/// The first word at `h`, read byte by byte with volatile reads, so the read
+/// happens whatever `h`'s alignment (an unmapped `h` faults here, as on
+/// Windows; an optimizer may not skip it).
+fn tag_at(h: u64) -> u32 {
+    u32::from_le_bytes([0, 1, 2, 3].map(|i| ptr::read_u8(h + object::TAG + i)))
+}
+
+/// The state of the algorithm object at `h`: its tag is read first
+/// ([`tag_at`]); a wrong tag, or a block not where the heap puts objects, is
+/// `STATUS_INVALID_HANDLE`.
+fn object(h: u64) -> Result<State, u32> {
+    let t = tag_at(h);
+    if t != tag::ALGORITHM || !h.is_multiple_of(16) {
+        return Err(INVALID_HANDLE);
+    }
+    let w = |o: u64| ptr::load_u32(h + o);
+    let words = [w(object::ALG), w(object::FLAGS), w(object::MODE), w(object::MESSAGE_BLOCK), w(object::EFFECTIVE_KEY)];
+    pseudo::object_state(t, words, ptr::load_u64(h + object::CURVE)).ok_or(INVALID_HANDLE)
+}
+
+/// Any algorithm handle's state and the value its `ProviderHandle` answers.
+fn handle(h: u64) -> Result<(State, u64), u32> {
+    match pseudo::classify(h) {
+        Kind::Null | Kind::Unknown => Err(INVALID_HANDLE),
+        Kind::Pseudo(s) => Ok((s, provider_object())),
+        Kind::Pointer => object(h).map(|s| (s, h)),
+    }
+}
+
+/// `NTSTATUS BCryptOpenAlgorithmProvider(BCRYPT_ALG_HANDLE *phAlgorithm,
+/// LPCWSTR pszAlgId, LPCWSTR pszImplementation, ULONG dwFlags)` (D574 item
+/// 5, D576 item 3): the exact name of an advertised algorithm, the primitive
+/// provider (NULL, empty or its name in any case) and the flags the
+/// algorithm's class takes; a process-heap object.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptOpenAlgorithmProvider(out: u64, alg: u64, provider: u64, flags: u32) -> u32 {
+    if let Err(e) = cngopen::open_args(out == 0, alg == 0) {
+        return e;
+    }
+    let a = match cngopen::find_algorithm(units(alg)) {
+        Ok(a) => a,
+        Err(e) => return e,
+    };
+    if provider != 0 && !cngopen::provider_ok(units(provider)) {
+        return NOT_FOUND;
+    }
+    if let Err(e) = cngopen::check_flags(a, flags) {
+        return e;
+    }
+    let p = im::RtlAllocateHeap(process_heap(), HEAP_ZERO_MEMORY, object::SIZE);
+    if p == 0 {
+        return NO_MEMORY;
+    }
+    let s = State::open(a, flags);
+    ptr::store_u32(p + object::ALG, s.alg as u32);
+    ptr::store_u32(p + object::FLAGS, s.flags);
+    ptr::store_u32(p + object::MODE, s.mode);
+    ptr::store_u32(p + object::MESSAGE_BLOCK, s.message_block);
+    ptr::store_u32(p + object::EFFECTIVE_KEY, s.effective_key);
+    ptr::store_u64(p + object::CURVE, s.curve);
+    // The tag last: the object is a handle only once it is whole.
+    ptr::store_u32(p + object::TAG, tag::ALGORITHM);
+    ptr::write_u64(out, p);
+    SUCCESS
+}
+
+/// `NTSTATUS BCryptCloseAlgorithmProvider(BCRYPT_ALG_HANDLE hAlgorithm,
+/// ULONG dwFlags)` (D574 items 6 and 7): NULL and pseudo-handles are
+/// `STATUS_INVALID_HANDLE`; an object's tag is cleared first (so a second
+/// close, or one racing it, sees a stale handle), then the object is zeroed
+/// and freed. `dwFlags` is ignored (D576 item 4).
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptCloseAlgorithmProvider(h: u64, _flags: u32) -> u32 {
+    if let Some(e) = pseudo::close_status(pseudo::classify(h)) {
+        return e;
+    }
+    if tag_at(h) != tag::ALGORITHM || !h.is_multiple_of(16) {
+        return INVALID_HANDLE;
+    }
+    if !ptr::cas_u32(h + object::TAG, tag::ALGORITHM, 0) {
+        return INVALID_HANDLE;
+    }
+    ptr::fill(h, object::SIZE, 0);
+    im::RtlFreeHeap(process_heap(), 0, h);
+    SUCCESS
+}
+
+/// `NTSTATUS BCryptGetProperty(BCRYPT_HANDLE hObject, LPCWSTR pszProperty,
+/// PUCHAR pbOutput, ULONG cbOutput, ULONG *pcbResult, ULONG dwFlags)` (D574
+/// item 3): a NULL output is a size query; a short buffer is
+/// `STATUS_BUFFER_TOO_SMALL` with the size and nothing written.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptGetProperty(
+    h: u64,
+    name: u64,
+    output: u64,
+    cb_output: u32,
+    result: u64,
+    flags: u32,
+) -> u32 {
+    let (s, provider) = match handle(h) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    if let Err(e) = state::check_args(flags, name == 0, result == 0) {
+        return e;
+    }
+    let answer: Answer = match state::find_property(units(name)).and_then(|p| s.property(p, provider)) {
+        Ok(a) => a,
+        Err(e) => return e,
+    };
+    let (st, size) = state::fits(&answer, output == 0, cb_output);
+    ptr::write_u32(result, size);
+    if st == SUCCESS && output != 0 {
+        answer.write(output, ptr::bytes_mut(output, size as usize));
+    }
+    st
+}
+
+/// `NTSTATUS BCryptSetProperty(BCRYPT_HANDLE hObject, LPCWSTR pszProperty,
+/// PUCHAR pbInput, ULONG cbInput, ULONG dwFlags)` (D570 item 6, D574 items
+/// 3 and 6, D576 items 2 and 3): `ChainingMode` on ciphers,
+/// `MessageBlockLength`, `EffectiveKeyLength` on RC2 and `ECCCurveName` on
+/// the generic ECDH and ECDSA; a pseudo-handle is `STATUS_ACCESS_DENIED`.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) -> u32 {
+    if let Some(e) = pseudo::set_status(pseudo::classify(h)) {
+        return e;
+    }
+    let s = match object(h) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    if let Err(e) = state::check_args(flags, name == 0, input == 0) {
+        return e;
+    }
+    let change = state::find_property(units(name)).and_then(|p| s.setter(p)).and_then(|setter| match setter {
+        Setter::Mode => s.set_mode(units(input)),
+        Setter::MessageBlock | Setter::EffectiveKey => s.set_dword(setter, cb_input, || ptr::read_u32(input)),
+        Setter::Curve => s.set_curve(cb_input, units(input)),
+    });
+    match change {
+        Ok(Change::Mode(m)) => ptr::store_u32(h + object::MODE, m),
+        Ok(Change::MessageBlock(v)) => ptr::store_u32(h + object::MESSAGE_BLOCK, v),
+        Ok(Change::EffectiveKey(v)) => ptr::store_u32(h + object::EFFECTIVE_KEY, v),
+        Ok(Change::Curve(c)) => ptr::store_u64(h + object::CURVE, c),
+        Err(e) => return e,
+    }
+    SUCCESS
+}
+
+/// `NTSTATUS BCryptEnumAlgorithms(ULONG dwAlgOperations, ULONG
+/// *pAlgCount, BCRYPT_ALGORITHM_IDENTIFIER **ppAlgList, ULONG dwFlags)`
+/// (D574 items 3 and 4): one process-heap block, the identifiers then the
+/// names; BCryptFreeBuffer frees it.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: u64, list: u64, flags: u32) -> u32 {
+    if let Err(e) = cngopen::enum_check(mask, flags, count == 0, list == 0) {
+        return e;
+    }
+    let size = cngopen::enum_size(mask);
+    let p = im::RtlAllocateHeap(process_heap(), 0, size as u64);
+    if p == 0 {
+        return NO_MEMORY;
+    }
+    let n = cngopen::enum_write(mask, p, ptr::bytes_mut(p, size));
+    ptr::write_u32(count, n);
+    ptr::write_u64(list, p);
+    SUCCESS
+}
+
+/// `NTSTATUS BCryptEnumProviders(LPCWSTR pszAlgId, ULONG *pImplCount,
+/// BCRYPT_PROVIDER_NAME **ppImplList, ULONG dwFlags)` (D574 items 3 and 4):
+/// the primitive provider for any advertised algorithm, named in any case;
+/// an unknown one is `STATUS_NOT_FOUND` with the count 0 and the list NULL.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flags: u32) -> u32 {
+    if let Err(e) = cngopen::providers_check(alg == 0, flags, count == 0, list == 0) {
+        return e;
+    }
+    match cngopen::provider_algorithm(units(alg)) {
+        Ok(_) => {}
+        Err(NOT_FOUND) => {
+            ptr::write_u32(count, 0);
+            ptr::write_u64(list, 0);
+            return NOT_FOUND;
+        }
+        Err(e) => return e,
+    }
+    let size = cngopen::providers_size();
+    let p = im::RtlAllocateHeap(process_heap(), 0, size as u64);
+    if p == 0 {
+        return NO_MEMORY;
+    }
+    let n = cngopen::providers_write(p, ptr::bytes_mut(p, size));
+    ptr::write_u32(count, n);
+    ptr::write_u64(list, p);
+    SUCCESS
+}
+
+/// `VOID BCryptFreeBuffer(PVOID pvBuffer)`: frees an enumeration block on
+/// the process heap; NULL does nothing (D574 item 7).
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptFreeBuffer(p: u64) {
+    if p != 0 {
+        im::RtlFreeHeap(process_heap(), 0, p);
+    }
+}
+
+/// The process's `\Device\CNG` handle, opened at the first use with
+/// `SYNCHRONIZE | FILE_READ_DATA`, read and write sharing and synchronous
+/// I/O (D574 item 8); a thread that loses the race closes its own.
+fn device() -> Result<u64, u32> {
+    let h = DEVICE.load(Ordering::Acquire);
+    if h != 0 {
+        return Ok(h);
+    }
+    let mut name = UnicodeString::of(&CNG_DEVICE);
+    let mut oa = ObjectAttributes::named(&mut name);
+    let mut iosb = [0u64; 2];
+    let mut opened = 0u64;
+    let st = im::NtOpenFile(
+        ptr::addr_of(&mut opened),
+        SYNCHRONIZE_READ_DATA,
+        ptr::addr_of(&mut oa),
+        ptr::addr_of(&mut iosb),
+        FILE_SHARE_READ_WRITE,
+        FILE_SYNCHRONOUS_IO_NONALERT,
+    );
+    if st != SUCCESS {
+        return Err(st);
+    }
+    match DEVICE.compare_exchange(0, opened, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => Ok(opened),
+        Err(winner) => {
+            im::NtClose(opened);
+            Ok(winner)
+        }
+    }
+}
+
+/// `NTSTATUS BCryptGenRandom(BCRYPT_ALG_HANDLE hAlgorithm, PUCHAR pbBuffer,
+/// ULONG cbBuffer, ULONG dwFlags)` (D571, D574 item 8, D576 item 5): a NULL
+/// handle with `BCRYPT_USE_SYSTEM_PREFERRED_RNG`, or an RNG algorithm
+/// handle; the bytes come from `\Device\CNG`. An unwritable buffer raises
+/// `STATUS_ACCESS_VIOLATION` as an exception, as Windows faults.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptGenRandom(h: u64, buffer: u64, len: u32, flags: u32) -> u32 {
+    if let Err(e) = random::check_flags(h == 0, flags) {
+        return e;
+    }
+    if h != 0 {
+        match handle(h) {
+            Ok((s, _)) => {
+                if let Err(e) = random::check_handle(&s) {
+                    return e;
+                }
+            }
+            Err(e) => return e,
+        }
+    }
+    match random::check_buffer(buffer == 0, len) {
+        Ok(true) => {}
+        Ok(false) => return SUCCESS,
+        Err(e) => return e,
+    }
+    let dev = match device() {
+        Ok(d) => d,
+        Err(e) => return e,
+    };
+    for (off, n) in random::requests(len) {
+        let mut iosb = [0u64; 2];
+        let st = im::NtDeviceIoControlFile(
+            dev,
+            0,
+            0,
+            0,
+            ptr::addr_of(&mut iosb),
+            random::IOCTL_KSEC_RNG,
+            0,
+            0,
+            buffer + off as u64,
+            n,
+        );
+        if st == ACCESS_VIOLATION {
+            im::RtlRaiseStatus(st);
+        }
+        if st != SUCCESS {
+            return st;
+        }
+    }
+    SUCCESS
+}
+
+/// The policy's value: 1 if `Enabled` is a nonzero REG_DWORD, else 0 (an
+/// absent key or value included).
+fn fips_policy() -> u8 {
+    let mut key_name = UnicodeString::of(&FIPS_KEY);
+    let mut oa = ObjectAttributes::named(&mut key_name);
+    let mut key = 0u64;
+    if im::NtOpenKey(ptr::addr_of(&mut key), KEY_QUERY_VALUE, ptr::addr_of(&mut oa)) != SUCCESS {
+        return 0;
+    }
+    let mut value = UnicodeString::of(&FIPS_VALUE);
+    // KEY_VALUE_PARTIAL_INFORMATION: TitleIndex, Type, DataLength, Data.
+    let mut info = [0u8; 32];
+    let mut got = 0u32;
+    let st = im::NtQueryValueKey(
+        key,
+        ptr::addr_of(&mut value),
+        KEY_VALUE_PARTIAL_INFORMATION,
+        info.as_mut_ptr() as u64,
+        info.len() as u32,
+        ptr::addr_of(&mut got),
+    );
+    im::NtClose(key);
+    if st != SUCCESS {
+        return 0;
+    }
+    let ty = u32::from_le_bytes([info[4], info[5], info[6], info[7]]);
+    let n = (u32::from_le_bytes([info[8], info[9], info[10], info[11]]) as usize).min(info.len() - 12);
+    fips::enabled(ty, &info[12..12 + n])
+}
+
+/// `NTSTATUS BCryptGetFipsAlgorithmMode(BOOLEAN *pfEnabled)` (D572, D574
+/// item 9): the prefix registry's `FipsAlgorithmPolicy\Enabled`, read at
+/// every call; a NULL pointer is `STATUS_INVALID_PARAMETER`.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptGetFipsAlgorithmMode(enabled: u64) -> u32 {
+    if enabled == 0 {
+        return INVALID_PARAMETER;
+    }
+    ptr::write_u8(enabled, fips_policy());
+    SUCCESS
+}

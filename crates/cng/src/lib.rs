@@ -1,0 +1,100 @@
+//! bcrypt's provider and object model's pure logic (M9 Task 35, D568 to
+//! D576).
+//!
+//! `no_std`, no allocator, no dependency, no `unsafe`: `guest-dlls/bcrypt`
+//! reads the program's arguments out of guest memory, asks this crate what
+//! Windows answers, and writes the answer back. The pieces:
+//!
+//! - [`tables`]: the Windows 10 19045 algorithms, provider and property
+//!   values, built at compile time from `docs/m9-cng-matrix.tsv` (D574
+//!   item 3, D576 item 1);
+//! - [`names`]: the string comparisons, reading a guest string unit by unit
+//!   only as far as a comparison would;
+//! - [`open`]: `BCryptOpenAlgorithmProvider`'s, `BCryptEnumAlgorithms`' and
+//!   `BCryptEnumProviders`' rules and buffer layouts (D574 items 3 to 5);
+//! - [`prop`]: the property identifiers and how each answer is written;
+//! - [`state`]: an algorithm handle's state, `BCryptGetProperty`'s and
+//!   `BCryptSetProperty`'s rules (D574 item 3, D576 items 2 and 3);
+//! - [`pseudo`]: the pseudo-handles and the handle classification (D574
+//!   items 6 and 7);
+//! - [`curves`]: the elliptic curves an algorithm handle can name (D576
+//!   item 2);
+//! - [`random`]: `BCryptGenRandom`'s argument rules and request size (D574
+//!   item 8, D576 item 5);
+//! - [`fips`]: `BCryptGetFipsAlgorithmMode`'s answer (D572, D574 item 9).
+//!
+//! Every answer is Windows' as native run r2 (GitHub run 46387877928,
+//! Windows Server 2022, build 20348) shows it, filtered to 19045 by D574,
+//! unless an item of D576 names a recorded difference.
+
+#![no_std]
+
+pub mod curves;
+pub mod fips;
+pub mod names;
+pub mod open;
+pub mod prop;
+pub mod pseudo;
+pub mod random;
+pub mod state;
+pub mod tables;
+
+#[cfg(test)]
+extern crate std;
+
+#[cfg(test)]
+mod tests;
+
+/// The NTSTATUS values bcrypt answers.
+pub mod status {
+    pub const SUCCESS: u32 = 0;
+    pub const NOT_IMPLEMENTED: u32 = 0xC000_0002;
+    pub const ACCESS_VIOLATION: u32 = 0xC000_0005;
+    pub const INVALID_HANDLE: u32 = 0xC000_0008;
+    pub const INVALID_PARAMETER: u32 = 0xC000_000D;
+    pub const NO_MEMORY: u32 = 0xC000_0017;
+    pub const ACCESS_DENIED: u32 = 0xC000_0022;
+    pub const BUFFER_TOO_SMALL: u32 = 0xC000_0023;
+    pub const NOT_SUPPORTED: u32 = 0xC000_00BB;
+    pub const NOT_FOUND: u32 = 0xC000_0225;
+}
+
+/// The algorithm classes (`BCRYPT_*_INTERFACE`), as `dwClass` reports them.
+pub mod class {
+    pub const CIPHER: u32 = 1;
+    pub const HASH: u32 = 2;
+    pub const ASYMMETRIC_ENCRYPTION: u32 = 3;
+    pub const SECRET_AGREEMENT: u32 = 4;
+    pub const SIGNATURE: u32 = 5;
+    pub const RNG: u32 = 6;
+    pub const KEY_DERIVATION: u32 = 7;
+}
+
+/// The first 32-bit field of every bcrypt object (D569 item 2, D576 item 4):
+/// minwine's own values, since Windows' layout is undocumented. Closing an
+/// object clears its tag before anything else.
+pub mod tag {
+    /// An algorithm provider handle.
+    pub const ALGORITHM: u32 = u32::from_le_bytes(*b"cALG");
+    /// A hash object (Task 36).
+    pub const HASH: u32 = u32::from_le_bytes(*b"cHSH");
+    /// A key object (Tasks 37 and 38).
+    pub const KEY: u32 = u32::from_le_bytes(*b"cKEY");
+    /// A secret object (Task 38).
+    pub const SECRET: u32 = u32::from_le_bytes(*b"cSEC");
+    /// The static provider object a pseudo-handle's `ProviderHandle` names.
+    pub const PROVIDER: u32 = u32::from_le_bytes(*b"cPRV");
+}
+
+/// The layout of an algorithm object in the process heap (D576 item 4): one
+/// aligned word per field, so a racing `BCryptSetProperty` is seen whole.
+pub mod object {
+    pub const TAG: u64 = 0;
+    pub const ALG: u64 = 4;
+    pub const FLAGS: u64 = 8;
+    pub const MODE: u64 = 12;
+    pub const MESSAGE_BLOCK: u64 = 16;
+    pub const EFFECTIVE_KEY: u64 = 20;
+    pub const CURVE: u64 = 24;
+    pub const SIZE: u64 = 32;
+}

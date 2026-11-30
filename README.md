@@ -294,6 +294,19 @@ that try music go on without it; its other functions still fail closed.
 instance of its own, with null sinks and a loopback microphone, never
 in your session's PipeWire.
 
+Random numbers and bcrypt's provider model (D568 to D576): a new
+`bcrypt.dll` has BCryptGenRandom, reading the host kernel's random source
+through a `\Device\CNG` device object and NtDeviceIoControlFile as
+Windows' own bcrypt does (nothing is generated or buffered in the guest),
+so python's `os.urandom` and hash randomization work and the python corpus
+program runs. It also opens every algorithm of Windows 10's primitive
+provider (39 of them), enumerates algorithms and providers, answers every
+algorithm property and pseudo-handle as a native Windows run shows, takes
+the chaining mode, message block and effective key lengths and six named
+curves, and reports the prefix registry's FIPS policy (off). Hashing,
+keys, encryption and signatures (Tasks 36 to 38) are not there yet: those
+bcrypt functions are absent and fail closed.
+
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their
 relatives from the prefix registry (User Shell Folders, `ProfileList`) and

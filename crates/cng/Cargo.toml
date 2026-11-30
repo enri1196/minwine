@@ -1,0 +1,12 @@
+[package]
+name = "cng"
+description = "bcrypt's provider and object model's pure logic (M9 Task 35, D568 to D576): the Windows 10 19045 algorithm, provider and property tables built from docs/m9-cng-matrix.tsv at compile time, the enumeration layout, the open, property, pseudo-handle and handle rules, BCryptGenRandom's argument rules and the FIPS answer. no_std, no allocator, no dependency; used by guest-dlls/bcrypt and tested on the host against the matrix."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -362,7 +362,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 6);
+    assert_eq!(seed::LEVEL, 7);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -413,7 +413,7 @@ fn a_level_5_store_gains_the_class_name_and_keeps_its_server_value() {
         txn.set_seed_level(5).unwrap();
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
-    assert_eq!(t.seed_level(), 6);
+    assert_eq!(t.seed_level(), seed::LEVEL);
     let find = |p: &str| {
         let c = comps(p);
         let refs: Vec<&[u16]> = c.iter().map(Vec::as_slice).collect();
@@ -423,6 +423,44 @@ fn a_level_5_store_gains_the_class_name_and_keeps_its_server_value() {
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
     let s = t.key(find(server)).unwrap();
     assert_eq!(s.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, old)));
+}
+
+/// Level 7 (M9 Task 35, D576 item 6): a store seeded at level 6 gains the
+/// FIPS policy, off, below ControlSet001 (CurrentControlSet links there); a
+/// value a program set first is kept.
+#[test]
+fn a_level_6_store_gains_the_fips_policy_without_overwriting() {
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let comps = |p: &str| -> Vec<Vec<u16>> { p.split('\\').map(u).collect() };
+    let find = |t: &Tree, p: &str| {
+        let c = comps(p);
+        let refs: Vec<&[u16]> = c.iter().map(Vec::as_slice).collect();
+        t.lookup(ROOT, &refs)
+    };
+    let mut t = Tree::new(1);
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        txn.set_seed_level(6).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.seed_level(), 7);
+    let k = t.key(find(&t, seed::FIPS_POLICY).unwrap()).unwrap();
+    assert_eq!(k.value(&u("Enabled")).map(|v| (v.ty, v.data.clone())), Some((REG_DWORD, seed::dword(0))));
+    assert_eq!(k.values().len(), 1);
+    // A program's own value stays.
+    let mut t = Tree::new(1);
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        let mut id = ROOT;
+        for c in comps(seed::FIPS_POLICY) {
+            id = txn.create_key(id, &c, None, 0).unwrap().0;
+        }
+        txn.set_value(id, &u("Enabled"), REG_DWORD, &seed::dword(1)).unwrap();
+        txn.set_seed_level(6).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    let k = t.key(find(&t, seed::FIPS_POLICY).unwrap()).unwrap();
+    assert_eq!(k.value(&u("Enabled")).unwrap().data, seed::dword(1));
 }
 
 #[test]

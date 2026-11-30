@@ -194,6 +194,9 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 147 | NtAlertResumeThread | Broker | 2 |
 | 148 | NtCancelSynchronousIoFile | Broker | 3 |
 | 149 | NtQuerySection | Broker | 5 |
+| 150 | NtOpenProcessToken | Broker | 3 |
+| 151 | NtOpenProcessTokenEx | Broker | 4 |
+| 152 | NtQueryInformationToken | Broker | 5 |
 | 153 | NtDeviceIoControlFile | Broker | 10 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
@@ -503,6 +506,7 @@ each DLL's `build.rs`.
 | mmdevapi.dll (M9 Task 32, D479) | `0x3FF8_1900_0000` |
 | winmm.dll (M9 Task 33, D505) | `0x3FF8_1A00_0000` |
 | xaudio2_9.dll (M9 Task 34, D549, D550) | `0x3FF8_1B00_0000` |
+| bcrypt.dll (M9 Task 35, D569) | `0x3FF8_1C00_0000` |
 
 They sit just below the end of the guest range. Windows uses
 `0x7FF8_xxxx_xxxx`, but on Linux that is where host mappings live (D27).
@@ -1677,6 +1681,59 @@ guests.
   process.
 - **The bcrypt matrix** the next slices build from is the generated
   `docs/m9-cng-matrix.tsv` (`docs/m9-cng-matrix.awk`, D574).
+
+## M9 bcrypt.dll (D568 to D576)
+
+- **Exports** exactly `BCryptOpenAlgorithmProvider`,
+  `BCryptCloseAlgorithmProvider`, `BCryptGetProperty`, `BCryptSetProperty`,
+  `BCryptEnumAlgorithms`, `BCryptEnumProviders`, `BCryptFreeBuffer`,
+  `BCryptGenRandom` and `BCryptGetFipsAlgorithmMode` (D568 item 3); the other
+  55 bcrypt.dll names stay absent until Tasks 36 to 39. It imports only
+  ntdll. Its tables are `crates/cng`'s, built at compile time from
+  `docs/m9-cng-matrix.tsv` (D576 item 1): the 39 algorithms of Windows 10
+  19045's primitive provider, `Microsoft Primitive Provider`, and every
+  property value of a plain and an HMAC open.
+- **Algorithm handles** are 32-byte, 16-aligned process-heap blocks whose
+  first `u32` is minwine's algorithm tag (`cALG`), then the table index, the
+  open flags, the chaining mode, the message block length, the effective key
+  length (each a `u32`) and the curve (`u64`), each its own aligned word
+  (D569, D576 item 4). The tag is written last at open and cleared first at
+  close (then the block is zeroed and freed), so a stale or double-closed
+  handle is `STATUS_INVALID_HANDLE`. A handle is read through guest memory:
+  an unmapped one raises an access violation, as on Windows; a wrong tag
+  (a zeroed or filled block, a hash or key handle) is
+  `STATUS_INVALID_HANDLE` (D574 item 7).
+- **Pseudo-handles:** values with low nibble 1. 0x1 to 0x391 in steps of
+  0x10 (58 values, `bcrypt.h`'s names) are honoured: shared state, no heap
+  object; close is `STATUS_INVALID_HANDLE` and the value keeps working;
+  `BCryptSetProperty` is `STATUS_ACCESS_DENIED`; `ProviderHandle` is the
+  address of one static provider object in bcrypt.dll (tag `cPRV`, not an
+  algorithm handle). Other low-nibble-1 values are `STATUS_INVALID_HANDLE`
+  without a read (D574 item 6, D576 item 4).
+- **Enumeration buffers** are process-heap blocks: `BCRYPT_ALGORITHM_IDENTIFIER`
+  entries (16 bytes) then the names in the same order; one
+  `BCRYPT_PROVIDER_NAME` then the name (66 bytes). `BCryptFreeBuffer` frees
+  them on the process heap; NULL does nothing.
+- **Properties and settings** answer as the matrix records (D574 item 3,
+  D576 items 2 and 3): a NULL output is a size query, a short buffer
+  `STATUS_BUFFER_TOO_SMALL` with the size and nothing written; the curve and
+  OID lists hold pointers into the caller's buffer. Settable: `ChainingMode`
+  on ciphers, `MessageBlockLength`, `EffectiveKeyLength` on RC2 and
+  `ECCCurveName` on the generic ECDH and ECDSA (six curves; the other listed
+  curves and the parameters of curve25519, secP256k1 and brainpoolP256r1 are
+  `STATUS_NOT_IMPLEMENTED`).
+- **`BCryptGenRandom`** opens `\Device\CNG` at its first call (`SYNCHRONIZE |
+  FILE_READ_DATA`, read and write sharing, `FILE_SYNCHRONOUS_IO_NONALERT`),
+  keeps the one handle for the process (a racing thread closes its own), and
+  fills the buffer with `IOCTL_KSEC_RNG` requests of at most 64 MiB through
+  `NtDeviceIoControlFile` (D576 item 5). A device answer of
+  `STATUS_ACCESS_VIOLATION` (an unwritable buffer) is raised with
+  `RtlRaiseStatus`; another failure is returned. Nothing is buffered or
+  generated in the guest. bcryptprimitives.dll is not loaded (D574 item 8).
+- **`BCryptGetFipsAlgorithmMode`** opens
+  `\Registry\Machine\System\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy`
+  at every call and writes 1 for a nonzero REG_DWORD `Enabled`, else 0; the
+  prefix seed (level 7) holds `Enabled` = 0 (D572, D574 item 9, D576 item 6).
 
 ## M9 CreateProcess (D278)
 

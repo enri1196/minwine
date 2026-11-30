@@ -8,14 +8,15 @@
 //! (COM, known folders, audio) and add their entries with that level:
 //! level 2 (Task 19) the hardware profile and the 32-bit view, level 3
 //! (Task 22) the known folders, level 4 (Task 30) DirectInput's classes,
-//! level 5 (Task 32) MMDeviceEnumerator's class.
+//! level 5 (Task 32) MMDeviceEnumerator's class, level 6 (D507) its name,
+//! level 7 (Task 35) the FIPS policy.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 6;
+pub const LEVEL: u32 = 7;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -370,11 +371,34 @@ fn audio_entries() -> Vec<Entry> {
     ]
 }
 
+/// The FIPS policy's key (D572 item 3, D574 item 9, D576 item 6), below the
+/// control set `CurrentControlSet` links to: native runs r1 and r2 of
+/// `m9_bcrypt_probe` (`fips-policy-value name=Enabled type=4 len=4
+/// dword=0`) show it holding only `Enabled`, REG_DWORD 0, which
+/// BCryptGetFipsAlgorithmMode reads.
+pub const FIPS_POLICY: &str = r"SYSTEM\ControlSet001\Control\Lsa\FipsAlgorithmPolicy";
+
+/// Level 7 (M9 Task 35): the FIPS policy, off.
+fn crypto_entries() -> Vec<Entry> {
+    vec![Entry {
+        level: 7,
+        hive: HiveKind::Machine,
+        path: FIPS_POLICY,
+        flags: 0,
+        values: vec![("Enabled", REG_DWORD, dword(0))],
+    }]
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
     let from = txn.tree().seed_level();
-    let all = entries(ctx).into_iter().chain(known_folder_entries(ctx)).chain(com_entries()).chain(audio_entries());
+    let all = entries(ctx)
+        .into_iter()
+        .chain(known_folder_entries(ctx))
+        .chain(com_entries())
+        .chain(audio_entries())
+        .chain(crypto_entries());
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();
         let mut id = ROOT;

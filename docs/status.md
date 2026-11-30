@@ -19,8 +19,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the winmm timers, and XAudio2 over FAudio), and
   the ledger rows those tasks owned but had left missing are implemented,
   except `CancelSynchronousIo` (D258/D260) and the private bridge rows (Task
-  47). Tasks 35 to 50 (bcrypt, the console, targets and release work) are
-  not started; graphics
+  47). Task 35 (bcrypt's provider model and random generation) is in
+  progress; Tasks 36 to 50 (the rest of bcrypt, the console, targets and
+  release work) are not started; graphics
   (M10) and game compatibility (M11) are not started.
 
 ## Implemented
@@ -369,6 +370,23 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     changes in the `audio-loopback` profile.
   - Physical playback and the native points left open are Task 48's; the
     recorded differences are in Task 34's record and `api/status.txt`.
+- bcrypt's provider model and random generation (M9 Task 35, D568 to
+  D576; in progress):
+  - `NtDeviceIoControlFile` (syscall 153) and a `\Device\CNG` device object
+    answering `IOCTL_KSEC_RNG` and `IOCTL_KSEC_RNG_REKEY` from the host's
+    getrandom, with the other KSEC codes and objects as native runs r1 and
+    r2 show (D575).
+  - A new `bcrypt.dll` with the nine Task 35 exports: algorithm objects in
+    the process heap and Windows' pseudo-handles over `crates/cng`, whose
+    tables are built from the frozen 19045 matrix `docs/m9-cng-matrix.tsv`
+    (39 algorithms, every property, the open, enumeration and setting
+    rules); `BCryptGenRandom` through `\Device\CNG`; the FIPS answer from
+    the prefix registry (seed level 7, off).
+  - m9_bcrypt_object replays every matrix record and r2's random, FIPS,
+    close and device lines; the python corpus program now passes.
+  - Hashes, keys, ciphers, signatures and provider configuration are Tasks
+    36 to 39's; the six curves minwine models and the recorded differences
+    are in D576 and `api/status.txt`.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

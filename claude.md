@@ -198,7 +198,9 @@ Rules that follow from this:
   (use `cargo xtask apiset-table`), `crates/keyboard/src/tables.rs` (use
   `cargo xtask keyboard-tables`, D407) and
   `crates/sys/data/gamecontrollerdb-linux.txt` (use `cargo xtask gamepad-db`,
-  D455).
+  D455), `docs/m9-cng-matrix.tsv` (use the command on its line 3, D574) and
+  the `MATRIX` rows of `tests/guest-progs/m9_bcrypt_object.c` (use the awk
+  line above them, D576; `cargo test -p cng` checks both).
 - **Keep to the requested scope:** no unrelated refactors, renames or
   reformatting of untouched code.
 - **Non-goals are plan §1's:** 32-bit guests, .NET, kernel anti-cheat,

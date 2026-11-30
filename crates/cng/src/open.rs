@@ -1,0 +1,155 @@
+//! `BCryptOpenAlgorithmProvider`, `BCryptEnumAlgorithms` and
+//! `BCryptEnumProviders` (D574 items 3 to 5).
+
+use crate::class;
+use crate::names::{self, Matched};
+use crate::status::*;
+use crate::tables::{self, ALGS, PROPS};
+
+/// `BCryptOpenAlgorithmProvider`'s flags.
+pub mod flags {
+    /// `BCRYPT_PROV_DISPATCH`: refused for every algorithm (D574 item 5).
+    pub const PROV_DISPATCH: u32 = 0x1;
+    /// 4: refused on hashes with `STATUS_NOT_SUPPORTED`.
+    pub const HASH_4: u32 = 0x4;
+    /// `BCRYPT_ALG_HANDLE_HMAC_FLAG`.
+    pub const HMAC: u32 = 0x8;
+    /// `BCRYPT_HASH_REUSABLE_FLAG`.
+    pub const REUSABLE: u32 = 0x20;
+    /// 0x40 (`BCRYPT_MULTI_FLAG`): opens ciphers and hashes, as a plain open.
+    pub const MULTI: u32 = 0x40;
+}
+
+/// The algorithm names in table order.
+pub fn algorithm_names() -> [&'static str; ALGS.len()] {
+    core::array::from_fn(|i| ALGS[i].name)
+}
+
+/// `BCryptOpenAlgorithmProvider`'s pointers: a NULL output or algorithm
+/// name is `STATUS_INVALID_PARAMETER`, the output untouched.
+pub fn open_args(out_null: bool, name_null: bool) -> Result<(), u32> {
+    if out_null || name_null { Err(INVALID_PARAMETER) } else { Ok(()) }
+}
+
+/// The algorithm a program names (D574 item 5): only the exact spelling
+/// opens; a listed name in another case is `STATUS_NOT_SUPPORTED`, any other
+/// `STATUS_NOT_FOUND`, the empty name `STATUS_INVALID_PARAMETER`.
+pub fn find_algorithm(read: impl FnMut(usize) -> u16) -> Result<usize, u32> {
+    match names::compare(&algorithm_names(), read) {
+        Matched::Exact(i) => Ok(i),
+        Matched::OtherCase(..) => Err(NOT_SUPPORTED),
+        Matched::None => Err(NOT_FOUND),
+        Matched::Empty => Err(INVALID_PARAMETER),
+    }
+}
+
+/// Is the provider name acceptable? The empty name and `Microsoft Primitive
+/// Provider` in any case are (NULL is too, before this is asked); any other
+/// is `STATUS_NOT_FOUND`.
+pub fn provider_ok(read: impl FnMut(usize) -> u16) -> bool {
+    !matches!(names::compare(&[tables::PROVIDER], read), Matched::None)
+}
+
+/// Does `alg` open with `BCRYPT_ALG_HANDLE_HMAC_FLAG`? The hashes the run
+/// opened that way have `hmac` records; AES-GMAC has none.
+pub fn has_hmac(alg: usize) -> bool {
+    PROPS.iter().any(|r| r.hmac && r.alg == alg)
+}
+
+/// `dwFlags` for `alg` (the `open` records): ciphers take
+/// `BCRYPT_ALG_HANDLE_HMAC_FLAG` and 0x40, hashes also
+/// `BCRYPT_HASH_REUSABLE_FLAG` (4 is `STATUS_NOT_SUPPORTED`, as is the HMAC
+/// flag on AES-GMAC), the other classes none; anything else is
+/// `STATUS_INVALID_PARAMETER`.
+pub fn check_flags(alg: usize, f: u32) -> Result<(), u32> {
+    match ALGS[alg].class {
+        class::CIPHER if f & !(flags::HMAC | flags::MULTI) == 0 => Ok(()),
+        class::HASH if f & !(flags::HASH_4 | flags::HMAC | flags::REUSABLE | flags::MULTI) == 0 => {
+            if f & flags::HASH_4 != 0 || (f & flags::HMAC != 0 && !has_hmac(alg)) { Err(NOT_SUPPORTED) } else { Ok(()) }
+        }
+        _ if f == 0 => Ok(()),
+        _ => Err(INVALID_PARAMETER),
+    }
+}
+
+// ------------------------------------------------------------ enumeration
+
+/// The operation bits of 19045 (`BCRYPT_CIPHER_OPERATION` to
+/// `BCRYPT_KEY_DERIVATION_OPERATION`); bit `i` lists class `i + 1`.
+pub const OPERATIONS: u32 = 0x7F;
+
+/// `BCryptEnumAlgorithms`' argument checks (D574 item 4): an unknown
+/// operation bit, nonzero flags, a NULL count or list are
+/// `STATUS_INVALID_PARAMETER` and nothing is written.
+pub fn enum_check(mask: u32, flags: u32, count_null: bool, list_null: bool) -> Result<(), u32> {
+    if mask & !OPERATIONS != 0 || flags != 0 || count_null || list_null { Err(INVALID_PARAMETER) } else { Ok(()) }
+}
+
+/// The algorithms listed for `mask`, in table order (mask 0 lists all).
+pub fn enumerated(mask: u32) -> impl Iterator<Item = usize> {
+    (0..ALGS.len()).filter(move |&i| mask == 0 || mask >> (ALGS[i].class - 1) & 1 != 0)
+}
+
+fn wide_len(s: &str) -> usize {
+    2 * (s.encode_utf16().count() + 1)
+}
+
+/// The size of the block for `mask`: the 16-byte identifiers, then the
+/// names in the same order (D574 item 3, `enum-mask*-layout`).
+pub fn enum_size(mask: u32) -> usize {
+    enumerated(mask).map(|i| 16 + wide_len(ALGS[i].name)).sum()
+}
+
+/// Write the block for `mask` into `out` ([`enum_size`] bytes), which the
+/// program sees at `base`; returns the count.
+pub fn enum_write(mask: u32, base: u64, out: &mut [u8]) -> u32 {
+    let n = enumerated(mask).count();
+    let mut s = 16 * n;
+    for (k, i) in enumerated(mask).enumerate() {
+        let a = ALGS[i];
+        out[16 * k..16 * k + 8].copy_from_slice(&(base + s as u64).to_le_bytes());
+        out[16 * k + 8..16 * k + 12].copy_from_slice(&a.class.to_le_bytes());
+        out[16 * k + 12..16 * k + 16].copy_from_slice(&a.flags.to_le_bytes());
+        for u in a.name.encode_utf16().chain([0]) {
+            out[s..s + 2].copy_from_slice(&u.to_le_bytes());
+            s += 2;
+        }
+    }
+    n as u32
+}
+
+// ------------------------------------------------------------ providers
+
+/// `BCryptEnumProviders`' algorithm (D574 item 4): compared
+/// case-insensitively; an unknown one is `STATUS_NOT_FOUND` (with the count
+/// 0 and the list NULL written), the empty one `STATUS_INVALID_PARAMETER`.
+pub fn provider_algorithm(read: impl FnMut(usize) -> u16) -> Result<usize, u32> {
+    match names::compare(&algorithm_names(), read) {
+        Matched::Exact(i) | Matched::OtherCase(i, _) => Ok(i),
+        Matched::None => Err(NOT_FOUND),
+        Matched::Empty => Err(INVALID_PARAMETER),
+    }
+}
+
+/// `BCryptEnumProviders`' other checks: a NULL algorithm, nonzero flags, a
+/// NULL count or list are `STATUS_INVALID_PARAMETER`, nothing written.
+pub fn providers_check(name_null: bool, flags: u32, count_null: bool, list_null: bool) -> Result<(), u32> {
+    if name_null || flags != 0 || count_null || list_null { Err(INVALID_PARAMETER) } else { Ok(()) }
+}
+
+/// The size of `BCryptEnumProviders`' block: one `BCRYPT_PROVIDER_NAME`,
+/// then the name (66 bytes, `providers-lower-aes heapsize=66`).
+pub fn providers_size() -> usize {
+    8 + wide_len(tables::PROVIDER)
+}
+
+/// Write that block into `out`, seen at `base`; returns the count (1).
+pub fn providers_write(base: u64, out: &mut [u8]) -> u32 {
+    out[..8].copy_from_slice(&(base + 8).to_le_bytes());
+    let mut s = 8;
+    for u in tables::PROVIDER.encode_utf16().chain([0]) {
+        out[s..s + 2].copy_from_slice(&u.to_le_bytes());
+        s += 2;
+    }
+    1
+}
