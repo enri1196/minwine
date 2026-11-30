@@ -18,11 +18,15 @@
 # (D584 item 7), the operation Windows applies after a faulting one in a
 # multi-hash array (D584 item 9), and the bytes Windows writes past a KDF
 # key's AlgorithmName (D578, D585 item 4).
-# It has not run natively yet: the native-windows profile and the
-# windows-evidence line come with its m9-inherit-windows run.
+# Native run r6 (46459349326, m9-inherit-windows, windows-2025 build 26100,
+# built from 6d0c993, this source; docs/m9-evidence/task36-bcrypt-hash-r6-windows/
+# m9_bcrypt_hash/) ran every family ok (`m9 bcrypt hash: pass`, exit 0): it is
+# the case's windows-evidence (D583, D587). r5 (46452317596) ran slice 2b's
+# subset earlier and also passed.
 exe = m9_bcrypt_hash.exe
 since = M9
 oracle = no
 timeout-seconds = 120
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task36-bcrypt-hash-r6-windows/m9_bcrypt_hash
