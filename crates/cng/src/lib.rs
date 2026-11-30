@@ -1,7 +1,8 @@
 //! bcrypt's provider and object model's pure logic (M9 Task 35, D568 to
 //! D576, re-based on build 26100 by D588 and D589).
 //!
-//! `no_std`, no allocator, no dependency, no `unsafe`: `guest-dlls/bcrypt`
+//! `no_std`, no allocator, no `unsafe` (Task 36's RustCrypto crates are its
+//! only dependencies, D580, D586, D590): `guest-dlls/bcrypt`
 //! reads the program's arguments out of guest memory, asks this crate what
 //! Windows answers, and writes the answer back. The pieces:
 //!
@@ -21,7 +22,10 @@
 //!   item 2);
 //! - [`random`]: `BCryptGenRandom`'s argument rules and request size (D574
 //!   item 8, D576 item 5);
-//! - [`fips`]: `BCryptGetFipsAlgorithmMode`'s answer (D572, D574 item 9).
+//! - [`fips`]: `BCryptGetFipsAlgorithmMode`'s answer (D572, D574 item 9);
+//! - [`hash`], [`gmac`], [`xof`]: hash objects (M9 Task 36, D579 to D592):
+//!   the states over the RustCrypto crates, their layout in an object
+//!   buffer, and the argument rules of the hash exports.
 //!
 //! Every answer is Windows' as native probe run r7 (GitHub run 46426602169,
 //! Windows Server 2025, build 26100) shows it (D589), unless an item of D576
@@ -40,12 +44,19 @@ pub mod pseudo;
 pub mod random;
 pub mod state;
 pub mod tables;
+pub mod xof;
 
 #[cfg(test)]
 extern crate std;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod hash_tests;
+
+#[cfg(test)]
+mod vectors;
 
 /// The NTSTATUS values bcrypt answers.
 pub mod status {

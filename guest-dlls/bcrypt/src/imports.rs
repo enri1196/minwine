@@ -41,6 +41,7 @@ imports! { "minwine_ntdll", raw_ntdll;
     fn RtlRaiseStatus(status: u32) -> ();
     fn NtOpenFile(handle: u64, access: u32, oa: u64, iosb: u64, share: u32, options: u32) -> u32;
     fn NtClose(handle: u64) -> u32;
+    fn NtYieldExecution() -> u32;
     fn NtDeviceIoControlFile(
         file: u64,
         event: u64,

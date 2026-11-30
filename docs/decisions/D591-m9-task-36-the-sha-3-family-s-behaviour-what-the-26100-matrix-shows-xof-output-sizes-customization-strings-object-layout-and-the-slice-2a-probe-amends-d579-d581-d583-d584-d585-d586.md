@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D592
 - **Superseded by:** —
 
 **Decision.** For the nine SHA-3 family algorithms D590 adds, Task 36

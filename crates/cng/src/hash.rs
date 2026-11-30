@@ -1,8 +1,10 @@
-//! Hash, HMAC, AES-CMAC and AES-GMAC objects (M9 Task 36, D581, D584,
-//! D586): which state type an object holds, the state types themselves
-//! over the RustCrypto crates, the object header's layout, Windows' buffer
-//! rule, and the argument rules of `BCryptCreateHash`, `BCryptHashData`,
-//! `BCryptFinishHash`, `BCryptDuplicateHash`, `BCryptHash`,
+//! Hash, HMAC, AES-CMAC, AES-GMAC and SHA-3 family objects (M9 Task 36,
+//! D581, D584, D586, D590 to D592): which state type an object holds, the
+//! state types themselves over the RustCrypto crates (the XOFs in
+//! [`crate::xof`]), the object header's layout, Windows' buffer rule, and
+//! the argument rules of `BCryptCreateHash`, `BCryptHashData`,
+//! `BCryptFinishHash`, `BCryptDuplicateHash`, `BCryptHash`, the hash
+//! handles' `BCryptGetProperty` and `BCryptSetProperty`, and (slice 2c)
 //! `BCryptCreateMultiHash` and `BCryptProcessMultiOperations`.
 //!
 //! `bcrypt.dll` keeps a state in guest memory (D581 item 1) and reaches it
@@ -12,14 +14,15 @@
 use crate::class;
 use crate::open::flags;
 use crate::prop::{Answer, Prop};
-use crate::state::State;
+use crate::state::{self, State};
 use crate::status::*;
 use crate::tables::{self, ALGS};
 use aes::{Aes128, Aes192, Aes256};
 use cmac::Cmac;
 use digest::{Digest, KeyInit, Mac};
 
-/// The seven hash functions of the matrix.
+/// The fixed-length hash functions of the matrix that HMAC and the KDFs
+/// can name: the seven of build 19045 and SHA3-256/384/512 (D590).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HashAlg {
     Sha1,
@@ -29,11 +32,24 @@ pub enum HashAlg {
     Md5,
     Md4,
     Md2,
+    Sha3_256,
+    Sha3_384,
+    Sha3_512,
 }
 
 impl HashAlg {
-    pub const ALL: [HashAlg; 7] =
-        [HashAlg::Sha1, HashAlg::Sha256, HashAlg::Sha384, HashAlg::Sha512, HashAlg::Md5, HashAlg::Md4, HashAlg::Md2];
+    pub const ALL: [HashAlg; 10] = [
+        HashAlg::Sha1,
+        HashAlg::Sha256,
+        HashAlg::Sha384,
+        HashAlg::Sha512,
+        HashAlg::Md5,
+        HashAlg::Md4,
+        HashAlg::Md2,
+        HashAlg::Sha3_256,
+        HashAlg::Sha3_384,
+        HashAlg::Sha3_512,
+    ];
 
     /// The algorithm name exactly as Windows spells it.
     pub fn name(self) -> &'static str {
@@ -45,6 +61,9 @@ impl HashAlg {
             HashAlg::Md5 => "MD5",
             HashAlg::Md4 => "MD4",
             HashAlg::Md2 => "MD2",
+            HashAlg::Sha3_256 => "SHA3-256",
+            HashAlg::Sha3_384 => "SHA3-384",
+            HashAlg::Sha3_512 => "SHA3-512",
         }
     }
 
@@ -60,9 +79,9 @@ impl HashAlg {
     pub fn digest_len(self) -> usize {
         match self {
             HashAlg::Sha1 => 20,
-            HashAlg::Sha256 => 32,
-            HashAlg::Sha384 => 48,
-            HashAlg::Sha512 => 64,
+            HashAlg::Sha256 | HashAlg::Sha3_256 => 32,
+            HashAlg::Sha384 | HashAlg::Sha3_384 => 48,
+            HashAlg::Sha512 | HashAlg::Sha3_512 => 64,
             HashAlg::Md5 | HashAlg::Md4 | HashAlg::Md2 => 16,
         }
     }
@@ -93,7 +112,58 @@ impl HashAlg {
             HashAlg::Md5 => run::<md5::Md5>(parts, out),
             HashAlg::Md4 => run::<md4::Md4>(parts, out),
             HashAlg::Md2 => run::<md2::Md2>(parts, out),
+            HashAlg::Sha3_256 => run::<sha3::Sha3_256>(parts, out),
+            HashAlg::Sha3_384 => run::<sha3::Sha3_384>(parts, out),
+            HashAlg::Sha3_512 => run::<sha3::Sha3_512>(parts, out),
         }
+    }
+}
+
+/// The extendable-output algorithms of build 26100 (D590, D591).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Xof {
+    Shake128,
+    Shake256,
+    CShake128,
+    CShake256,
+    Kmac128,
+    Kmac256,
+}
+
+impl Xof {
+    pub const ALL: [Xof; 6] =
+        [Xof::Shake128, Xof::Shake256, Xof::CShake128, Xof::CShake256, Xof::Kmac128, Xof::Kmac256];
+
+    /// The algorithm name exactly as Windows spells it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Xof::Shake128 => "SHAKE128",
+            Xof::Shake256 => "SHAKE256",
+            Xof::CShake128 => "CSHAKE128",
+            Xof::CShake256 => "CSHAKE256",
+            Xof::Kmac128 => "KMAC128",
+            Xof::Kmac256 => "KMAC256",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Xof> {
+        Xof::ALL.iter().copied().find(|x| x.name() == name)
+    }
+
+    /// `HashDigestLength`: the default output length (D591 item 1).
+    pub fn default_len(self) -> usize {
+        match self {
+            Xof::Shake128 | Xof::CShake128 | Xof::Kmac128 => 32,
+            Xof::Shake256 | Xof::CShake256 | Xof::Kmac256 => 64,
+        }
+    }
+
+    pub fn kmac(self) -> bool {
+        matches!(self, Xof::Kmac128 | Xof::Kmac256)
+    }
+
+    pub fn cshake(self) -> bool {
+        matches!(self, Xof::CShake128 | Xof::CShake256)
     }
 }
 
@@ -104,12 +174,22 @@ pub enum Kind {
     Hmac(HashAlg),
     Cmac,
     Gmac,
+    Xof(Xof),
 }
 
 impl Kind {
+    /// Every kind an algorithm handle can make.
+    pub fn all() -> impl Iterator<Item = Kind> {
+        HashAlg::ALL
+            .iter()
+            .flat_map(|&h| [Kind::Plain(h), Kind::Hmac(h)])
+            .chain([Kind::Cmac, Kind::Gmac])
+            .chain(Xof::ALL.iter().map(|&x| Kind::Xof(x)))
+    }
+
     /// The object a hash algorithm handle makes: `alg` a matrix index,
     /// `hmac` the open's HMAC flag (AES-CMAC opened so computes the plain
-    /// CMAC, D584 item 3).
+    /// CMAC, D584 item 3; the XOFs cannot be opened so, D591 item 1).
     pub fn of(alg: usize, hmac: bool) -> Option<Kind> {
         let a = ALGS.get(alg)?;
         if a.class != class::HASH {
@@ -118,20 +198,63 @@ impl Kind {
         match a.name {
             "AES-CMAC" => Some(Kind::Cmac),
             "AES-GMAC" => Some(Kind::Gmac),
-            _ => HashAlg::from_name(a.name).map(|h| if hmac { Kind::Hmac(h) } else { Kind::Plain(h) }),
+            n => match Xof::from_name(n) {
+                Some(x) => Some(Kind::Xof(x)),
+                None => HashAlg::from_name(n).map(|h| if hmac { Kind::Hmac(h) } else { Kind::Plain(h) }),
+            },
         }
     }
 
+    /// The matrix index of the kind's algorithm.
+    pub fn alg(self) -> usize {
+        let name = match self {
+            Kind::Plain(h) | Kind::Hmac(h) => h.name(),
+            Kind::Cmac => "AES-CMAC",
+            Kind::Gmac => "AES-GMAC",
+            Kind::Xof(x) => x.name(),
+        };
+        tables::alg_index(name).unwrap_or(0)
+    }
+
+    /// The digest length: `HashDigestLength`, the only `cbOutput` a
+    /// fixed-length hash takes, and an XOF's default.
     pub fn digest_len(self) -> usize {
         match self {
             Kind::Plain(h) | Kind::Hmac(h) => h.digest_len(),
             Kind::Cmac | Kind::Gmac => 16,
+            Kind::Xof(x) => x.default_len(),
         }
     }
 
-    /// Does the object take a secret?
+    /// Does the object take a secret? (`IsKeyedHash` 1.)
     pub fn keyed(self) -> bool {
-        !matches!(self, Kind::Plain(_))
+        match self {
+            Kind::Plain(_) => false,
+            Kind::Xof(x) => x.kmac(),
+            _ => true,
+        }
+    }
+
+    /// Does `BCryptFinishHash` take any `cbOutput` and
+    /// `BCRYPT_HASH_DONT_RESET_FLAG` (D592 item 4)?
+    pub fn is_xof(self) -> bool {
+        matches!(self, Kind::Xof(_))
+    }
+
+    /// Does the object take `CustomizationString` (CSHAKE and KMAC) and
+    /// `FunctionNameString` (CSHAKE) (D592 item 5)?
+    pub fn takes_s(self) -> bool {
+        matches!(self, Kind::Xof(x) if x.cshake() || x.kmac())
+    }
+
+    pub fn takes_n(self) -> bool {
+        matches!(self, Kind::Xof(x) if x.cshake())
+    }
+
+    /// Does the object keep N, S and its key in a process-heap block (D592
+    /// item 5)?
+    pub fn custom_block(self) -> bool {
+        self.takes_s()
     }
 
     /// The bytes an object of this kind uses from its handle: the header
@@ -151,14 +274,15 @@ impl Kind {
     }
 }
 
-/// A hash object's state: one of the crates' types, or [`CmacAny`] or
-/// [`Gmac`]. Every operation is total: the secret was checked by
-/// [`check_secret`] before [`Engine::new`].
+/// A hash object's state: one of the crates' types, or [`CmacAny`],
+/// [`Gmac`](crate::gmac::Gmac), [`Shake`](crate::xof::Shake) or
+/// [`CShake`](crate::xof::CShake). Every operation is total: the secret was
+/// checked by [`check_secret`] before [`Engine::new`].
 pub trait Engine: Clone + Sized + 'static {
     /// The initial (keyed) state.
     fn new(secret: &[u8]) -> Self;
     fn update(&mut self, data: &[u8]);
-    /// The value, `out` being the digest length.
+    /// The value, `out` being the digest length (any length for an XOF).
     fn finish_into(self, out: &mut [u8]);
     /// Back to the initial keyed state.
     fn reset(&mut self);
@@ -168,6 +292,15 @@ pub trait Engine: Clone + Sized + 'static {
     }
     /// AES-GMAC's 12-byte nonce; other states have none.
     fn set_iv(&mut self, _iv: &[u8]) {}
+    /// An XOF's output begins (nothing if it already has): `final_len` is
+    /// `cbOutput` for an output that ends the message, `None` for a partial
+    /// one (D592 item 4).
+    fn start_output(&mut self, _final_len: Option<u64>) {}
+    /// An XOF's next `out.len()` bytes, after [`Engine::start_output`].
+    fn read(&mut self, _out: &mut [u8]) {}
+    /// cSHAKE's and KMAC's new N, S (and KMAC's key): the initial state is
+    /// rebuilt and the running state restarts from it (D592 item 5).
+    fn customize(&mut self, _n: &[u8], _s: &[u8], _key: &[u8]) {}
 }
 
 macro_rules! plain_engine {
@@ -190,11 +323,22 @@ macro_rules! plain_engine {
     )*};
 }
 
-plain_engine!(sha1::Sha1, sha2::Sha256, sha2::Sha384, sha2::Sha512, md5::Md5, md4::Md4, md2::Md2);
+plain_engine!(
+    sha1::Sha1,
+    sha2::Sha256,
+    sha2::Sha384,
+    sha2::Sha512,
+    md5::Md5,
+    md4::Md4,
+    md2::Md2,
+    sha3::Sha3_256,
+    sha3::Sha3_384,
+    sha3::Sha3_512
+);
 
 macro_rules! hmac_engine {
-    ($($d:ty),*) => {$(
-        impl Engine for hmac::HmacReset<$d> {
+    ($($m:ty),*) => {$(
+        impl Engine for $m {
             fn new(secret: &[u8]) -> Self {
                 // HMAC takes a key of any length: this cannot fail.
                 match <Self as KeyInit>::new_from_slice(secret) {
@@ -216,7 +360,18 @@ macro_rules! hmac_engine {
     )*};
 }
 
-hmac_engine!(sha1::Sha1, sha2::Sha256, sha2::Sha384, sha2::Sha512, md5::Md5, md4::Md4, md2::Md2);
+hmac_engine!(
+    hmac::HmacReset<sha1::Sha1>,
+    hmac::HmacReset<sha2::Sha256>,
+    hmac::HmacReset<sha2::Sha384>,
+    hmac::HmacReset<sha2::Sha512>,
+    hmac::HmacReset<md5::Md5>,
+    hmac::HmacReset<md4::Md4>,
+    hmac::HmacReset<md2::Md2>,
+    hmac::SimpleHmacReset<sha3::Sha3_256>,
+    hmac::SimpleHmacReset<sha3::Sha3_384>,
+    hmac::SimpleHmacReset<sha3::Sha3_512>
+);
 
 /// AES-CMAC with a 16, 24 or 32-byte key.
 #[derive(Clone)]
@@ -284,6 +439,9 @@ pub mod engines {
     pub type Md5 = md5::Md5;
     pub type Md4 = md4::Md4;
     pub type Md2 = md2::Md2;
+    pub type Sha3_256 = sha3::Sha3_256;
+    pub type Sha3_384 = sha3::Sha3_384;
+    pub type Sha3_512 = sha3::Sha3_512;
     pub type HmacSha1 = hmac::HmacReset<sha1::Sha1>;
     pub type HmacSha256 = hmac::HmacReset<sha2::Sha256>;
     pub type HmacSha384 = hmac::HmacReset<sha2::Sha384>;
@@ -291,15 +449,26 @@ pub mod engines {
     pub type HmacMd5 = hmac::HmacReset<md5::Md5>;
     pub type HmacMd4 = hmac::HmacReset<md4::Md4>;
     pub type HmacMd2 = hmac::HmacReset<md2::Md2>;
+    /// HMAC over SHA-3: `sha3` 0.12's hashers are not block-level cores, so
+    /// `hmac`'s simple construction (D590 item 1).
+    pub type HmacSha3_256 = hmac::SimpleHmacReset<sha3::Sha3_256>;
+    pub type HmacSha3_384 = hmac::SimpleHmacReset<sha3::Sha3_384>;
+    pub type HmacSha3_512 = hmac::SimpleHmacReset<sha3::Sha3_512>;
     pub type Cmac = super::CmacAny;
     pub type Gmac = crate::gmac::Gmac;
+    pub type Shake128 = crate::xof::Shake<168>;
+    pub type Shake256 = crate::xof::Shake<136>;
+    pub type CShake128 = crate::xof::CShake<168, false>;
+    pub type CShake256 = crate::xof::CShake<136, false>;
+    pub type Kmac128 = crate::xof::CShake<168, true>;
+    pub type Kmac256 = crate::xof::CShake<136, true>;
 }
 
 /// Run `$body` with `$E` the state type of kind `$kind`.
 #[macro_export]
 macro_rules! with_engine {
     ($kind:expr, $E:ident => $body:expr) => {{
-        use $crate::hash::{HashAlg as __H, Kind as __K, engines as __e};
+        use $crate::hash::{HashAlg as __H, Kind as __K, Xof as __X, engines as __e};
         match $kind {
             __K::Plain(__H::Sha1) => {
                 type $E = __e::Sha1;
@@ -327,6 +496,18 @@ macro_rules! with_engine {
             }
             __K::Plain(__H::Md2) => {
                 type $E = __e::Md2;
+                $body
+            }
+            __K::Plain(__H::Sha3_256) => {
+                type $E = __e::Sha3_256;
+                $body
+            }
+            __K::Plain(__H::Sha3_384) => {
+                type $E = __e::Sha3_384;
+                $body
+            }
+            __K::Plain(__H::Sha3_512) => {
+                type $E = __e::Sha3_512;
                 $body
             }
             __K::Hmac(__H::Sha1) => {
@@ -357,12 +538,48 @@ macro_rules! with_engine {
                 type $E = __e::HmacMd2;
                 $body
             }
+            __K::Hmac(__H::Sha3_256) => {
+                type $E = __e::HmacSha3_256;
+                $body
+            }
+            __K::Hmac(__H::Sha3_384) => {
+                type $E = __e::HmacSha3_384;
+                $body
+            }
+            __K::Hmac(__H::Sha3_512) => {
+                type $E = __e::HmacSha3_512;
+                $body
+            }
             __K::Cmac => {
                 type $E = __e::Cmac;
                 $body
             }
             __K::Gmac => {
                 type $E = __e::Gmac;
+                $body
+            }
+            __K::Xof(__X::Shake128) => {
+                type $E = __e::Shake128;
+                $body
+            }
+            __K::Xof(__X::Shake256) => {
+                type $E = __e::Shake256;
+                $body
+            }
+            __K::Xof(__X::CShake128) => {
+                type $E = __e::CShake128;
+                $body
+            }
+            __K::Xof(__X::CShake256) => {
+                type $E = __e::CShake256;
+                $body
+            }
+            __K::Xof(__X::Kmac128) => {
+                type $E = __e::Kmac128;
+                $body
+            }
+            __K::Xof(__X::Kmac256) => {
+                type $E = __e::Kmac256;
                 $body
             }
         }
@@ -460,18 +677,29 @@ pub fn create_flags(f: u32) -> Result<bool, u32> {
     if f & !flags::REUSABLE != 0 { Err(INVALID_PARAMETER) } else { Ok(f != 0) }
 }
 
-/// The secret a kind takes (D584 item 3): none for a plain hash; any for
-/// HMAC (NULL with a length faults while it is read); 16, 24 or 32 bytes
-/// for AES-CMAC (`STATUS_INVALID_PARAMETER`) and AES-GMAC
-/// (`STATUS_INVALID_BUFFER_SIZE`).
+/// The secret a kind takes (D584 item 3, D592 item 3): none for a plain
+/// hash, SHAKE or CSHAKE; any for HMAC (NULL with a length faults while it
+/// is read); any for KMAC, but NULL with a length is
+/// `STATUS_INVALID_PARAMETER`; 16, 24 or 32 bytes for AES-CMAC
+/// (`STATUS_INVALID_PARAMETER`) and AES-GMAC (`STATUS_INVALID_BUFFER_SIZE`).
 pub fn check_secret(kind: Kind, null: bool, len: u32) -> Result<(), u32> {
     let aes = matches!(len, 16 | 24 | 32);
+    let given = !null || len != 0;
     match kind {
-        Kind::Plain(_) if !null || len != 0 => Err(INVALID_PARAMETER),
+        Kind::Plain(_) if given => Err(INVALID_PARAMETER),
+        Kind::Xof(x) if x.kmac() && null && len != 0 => Err(INVALID_PARAMETER),
+        Kind::Xof(x) if !x.kmac() && given => Err(INVALID_PARAMETER),
         Kind::Cmac if !aes => Err(INVALID_PARAMETER),
         Kind::Gmac if !aes => Err(INVALID_BUFFER_SIZE),
         _ => Ok(()),
     }
+}
+
+/// Is a hash made with create flags `create_reusable` from handle `s`
+/// reusable? The create flag, an open with `BCRYPT_HASH_REUSABLE_FLAG` or
+/// 0x40, or a pseudo-handle (D584 item 3, D592 item 3).
+pub fn reusable(s: &State, pseudo: bool, create_reusable: bool) -> bool {
+    create_reusable || pseudo || s.flags & (flags::REUSABLE | flags::MULTI) != 0
 }
 
 /// The hash algorithm a handle names, for `BCryptCreateHash`,
@@ -496,10 +724,51 @@ pub fn check_flags_zero(f: u32) -> Result<(), u32> {
     if f != 0 { Err(INVALID_PARAMETER) } else { Ok(()) }
 }
 
-/// `BCryptFinishHash`'s output (D584 item 4): NULL or not exactly the
-/// digest length is `STATUS_INVALID_PARAMETER`.
-pub fn check_output(kind: Kind, null: bool, len: u32) -> Result<(), u32> {
-    if null || len as usize != kind.digest_len() { Err(INVALID_PARAMETER) } else { Ok(()) }
+/// `BCRYPT_HASH_DONT_RESET_FLAG` (D592 item 4).
+pub const DONT_RESET: u32 = 0x1;
+
+/// `BCryptFinishHash`'s flags and output (D584 item 4, D592 item 4): 0, or
+/// `BCRYPT_HASH_DONT_RESET_FLAG` on an XOF (the answer: a partial output);
+/// a NULL output, whatever its length, and a `cbOutput` other than the
+/// digest length of a fixed-length hash are `STATUS_INVALID_PARAMETER`.
+/// `BCryptHash` checks its output the same way with flags 0.
+pub fn finish_args(kind: Kind, f: u32, null: bool, len: u32) -> Result<bool, u32> {
+    let partial = match f {
+        0 => false,
+        DONT_RESET if kind.is_xof() => true,
+        _ => return Err(INVALID_PARAMETER),
+    };
+    if null || (!kind.is_xof() && len as usize != kind.digest_len()) {
+        return Err(INVALID_PARAMETER);
+    }
+    Ok(partial)
+}
+
+/// The size of the chunks an XOF's output is squeezed in (a stack buffer).
+pub const CHUNK: usize = 1024;
+
+/// An output of `total` bytes of engine `e`, handed to `sink` in chunks of
+/// at most [`CHUNK`] bytes: a fixed-length hash's value (`total` its digest
+/// length, `e` finalized, so callers pass a clone), or an XOF's next
+/// `total` bytes, `partial` for `BCRYPT_HASH_DONT_RESET_FLAG` (`e` then
+/// keeps squeezing). Temporaries are wiped.
+pub fn output<E: Engine>(kind: Kind, e: &mut E, partial: bool, total: u64, mut sink: impl FnMut(&[u8])) {
+    let mut buf = [0u8; CHUNK];
+    if kind.is_xof() {
+        e.start_output(if partial { None } else { Some(total) });
+        let mut left = total;
+        while left > 0 {
+            let n = left.min(CHUNK as u64) as usize;
+            e.read(&mut buf[..n]);
+            sink(&buf[..n]);
+            left -= n as u64;
+        }
+    } else {
+        let n = kind.digest_len();
+        e.clone().finish_into(&mut buf[..n]);
+        sink(&buf[..n]);
+    }
+    wipe(&mut buf);
 }
 
 /// The state of an object for data, finish and DeriveKeyCapi: a
@@ -514,7 +783,8 @@ pub fn check_live(object_kind: u32, object_flags: u32) -> Result<(), u32> {
 
 // ------------------------------------------------------------ properties
 
-/// `BCryptGetProperty` on a hash or multi-hash object (D584 item 7).
+/// `BCryptGetProperty` on a hash or multi-hash object (D584 item 7, D592
+/// item 6).
 pub fn property(alg: usize, hmac: bool, reusable: bool, prop: Prop, provider: u64) -> Result<Answer, u32> {
     let s = State::open(alg, if hmac { flags::HMAC } else { 0 });
     match prop {
@@ -527,21 +797,110 @@ pub fn property(alg: usize, hmac: bool, reusable: bool, prop: Prop, provider: u6
     }
 }
 
-/// `BCryptSetProperty` on a hash object: only `IV` on AES-GMAC (D584 item
-/// 8); every other name `STATUS_NOT_SUPPORTED`.
-pub fn set_property(kind: Kind, prop: Prop) -> Result<(), u32> {
-    if kind == Kind::Gmac && prop == Prop::IV { Ok(()) } else { Err(NOT_SUPPORTED) }
+/// `BCryptGetProperty` on a hash or multi-hash object once the handle is
+/// known (D584 item 7): the arguments as on algorithm handles, then
+/// [`property`]; a short buffer reports the answer's size.
+#[allow(clippy::too_many_arguments)]
+pub fn get(
+    alg: usize,
+    hmac: bool,
+    reusable: bool,
+    provider: u64,
+    name: impl FnMut(usize) -> u16,
+    name_null: bool,
+    result_null: bool,
+    output_null: bool,
+    cb_output: u32,
+    f: u32,
+) -> state::Get {
+    let fail = |status| state::Get { status, size: None, answer: None };
+    if let Err(e) = state::check_args(f, name_null, result_null) {
+        return fail(e);
+    }
+    let answer = match state::find_property(name).and_then(|p| property(alg, hmac, reusable, p, provider)) {
+        Ok(a) => a,
+        Err(e) => return fail(e),
+    };
+    let (status, size) = state::fits(&answer, output_null, cb_output, answer.size());
+    let answer = (status == SUCCESS && !output_null).then_some(answer);
+    state::Get { status, size: Some(size), answer }
 }
 
-/// AES-GMAC's nonce input: exactly 12 bytes, else
-/// `STATUS_INVALID_BUFFER_SIZE`; NULL `STATUS_REQUEST_OUT_OF_SEQUENCE`.
-pub fn check_iv(null: bool, len: u32) -> Result<(), u32> {
-    if len != 12 {
-        Err(INVALID_BUFFER_SIZE)
-    } else if null {
-        Err(REQUEST_OUT_OF_SEQUENCE)
-    } else {
-        Ok(())
+/// What a successful `BCryptSetProperty` on a hash object sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetHash {
+    /// AES-GMAC's nonce (12 bytes).
+    Iv,
+    /// cSHAKE's N.
+    FunctionName,
+    /// cSHAKE's and KMAC's S.
+    Customization,
+}
+
+/// `BCryptSetProperty` on a hash object (D584 items 7 and 8, D592 item 5),
+/// once the property is known: `IV` on AES-GMAC (nonzero flags
+/// `STATUS_INVALID_PARAMETER`, a length other than 12
+/// `STATUS_INVALID_BUFFER_SIZE`, NULL `STATUS_REQUEST_OUT_OF_SEQUENCE`);
+/// `CustomizationString` on CSHAKE and KMAC and `FunctionNameString` on
+/// CSHAKE (nonzero flags or NULL with a length `STATUS_INVALID_PARAMETER`),
+/// both `STATUS_INVALID_PARAMETER` on every other hash; any other name
+/// `STATUS_NOT_SUPPORTED`.
+pub fn set_property(kind: Kind, prop: Prop, f: u32, input_null: bool, cb: u32) -> Result<SetHash, u32> {
+    match prop {
+        Prop::IV if kind == Kind::Gmac => {
+            if f != 0 {
+                Err(INVALID_PARAMETER)
+            } else if cb != 12 {
+                Err(INVALID_BUFFER_SIZE)
+            } else if input_null {
+                Err(REQUEST_OUT_OF_SEQUENCE)
+            } else {
+                Ok(SetHash::Iv)
+            }
+        }
+        Prop::CustomizationString | Prop::FunctionNameString => {
+            let takes = if prop == Prop::FunctionNameString { kind.takes_n() } else { kind.takes_s() };
+            if !takes || f != 0 || (input_null && cb != 0) {
+                Err(INVALID_PARAMETER)
+            } else if prop == Prop::FunctionNameString {
+                Ok(SetHash::FunctionName)
+            } else {
+                Ok(SetHash::Customization)
+            }
+        }
+        _ => Err(NOT_SUPPORTED),
+    }
+}
+
+/// The process-heap block that holds a CSHAKE or KMAC object's key, N and
+/// S (D592 item 5): three 32-bit lengths and a reserved word, then the
+/// bytes in that order.
+pub mod custom {
+    pub const HEADER: u64 = 16;
+    pub const KEY_LEN: u64 = 0;
+    pub const N_LEN: u64 = 4;
+    pub const S_LEN: u64 = 8;
+
+    /// The block's size for a key, N and S of these lengths.
+    pub fn size(key: u32, n: u32, s: u32) -> u64 {
+        HEADER + u64::from(key) + u64::from(n) + u64::from(s)
+    }
+
+    /// The key, N and S of a block's bytes.
+    pub fn parts(block: &[u8]) -> (&[u8], &[u8], &[u8]) {
+        let len = |o: usize| u32::from_le_bytes([block[o], block[o + 1], block[o + 2], block[o + 3]]) as usize;
+        let (k, n, s) = (len(KEY_LEN as usize), len(N_LEN as usize), len(S_LEN as usize));
+        let h = HEADER as usize;
+        (&block[h..h + k], &block[h + k..h + k + n], &block[h + k + n..h + k + n + s])
+    }
+
+    /// A block's header for these lengths.
+    pub fn header(key: u32, n: u32, s: u32) -> [u8; HEADER as usize] {
+        let mut b = [0u8; HEADER as usize];
+        b[0..4].copy_from_slice(&key.to_le_bytes());
+        b[4..8].copy_from_slice(&n.to_le_bytes());
+        b[8..12].copy_from_slice(&s.to_le_bytes());
+        b
     }
 }
 
@@ -571,12 +930,14 @@ pub fn multi_lengths(s: &State) -> (u32, u32) {
 }
 
 /// The algorithm checks of `BCryptCreateMultiHash`, after its arguments
-/// (D584 item 9): a hash opened with 0x40 (or one of its pseudo-handles),
-/// not HMAC-MD2, HMAC-MD4 or AES-GMAC; else `STATUS_NOT_SUPPORTED`.
+/// (D584 item 9, D592 item 7): a hash opened with 0x40, not HMAC-MD2,
+/// HMAC-MD4 or AES-GMAC, or the pseudo-handle of a plain fixed-length hash;
+/// else `STATUS_NOT_SUPPORTED`.
 pub fn multi_kind(s: &State, pseudo: bool) -> Result<Kind, u32> {
     let k = hash_kind(s)?;
     let refused = matches!(k, Kind::Gmac | Kind::Hmac(HashAlg::Md2) | Kind::Hmac(HashAlg::Md4));
-    if refused || (!pseudo && s.flags & flags::MULTI == 0) { Err(NOT_SUPPORTED) } else { Ok(k) }
+    let ok = if pseudo { matches!(k, Kind::Plain(_)) } else { s.flags & flags::MULTI != 0 && !refused };
+    if ok { Ok(k) } else { Err(NOT_SUPPORTED) }
 }
 
 /// `BCryptProcessMultiOperations`' arguments after the handle: the number
@@ -631,6 +992,15 @@ const _: () = {
     assert!(h + size_of::<HmacMd4>() <= 288 && h + size_of::<HmacMd2>() <= 288);
     assert!(h + size_of::<Cmac>() <= 784 && h + size_of::<Gmac>() <= 2896);
     assert!(core::mem::align_of::<Gmac>() <= 16 && core::mem::align_of::<Cmac>() <= 16);
+    // The SHA-3 family (D592 item 3): ObjectLength 438 (HMAC 982), 838 for
+    // CSHAKE and 854 for KMAC, less 22.
+    assert!(h + size_of::<Sha3_256>() <= 416 && h + size_of::<Sha3_384>() <= 416 && h + size_of::<Sha3_512>() <= 416);
+    assert!(h + size_of::<HmacSha3_256>() <= 960 && h + size_of::<HmacSha3_384>() <= 960);
+    assert!(h + size_of::<HmacSha3_512>() <= 960);
+    assert!(h + size_of::<Shake128>() <= 416 && h + size_of::<Shake256>() <= 416);
+    assert!(h + size_of::<CShake128>() <= 816 && h + size_of::<CShake256>() <= 816);
+    assert!(h + size_of::<Kmac128>() <= 832 && h + size_of::<Kmac256>() <= 832);
+    assert!(core::mem::align_of::<Kmac128>() <= 16 && core::mem::align_of::<HmacSha3_256>() <= 16);
 };
 
 /// Wipe `b` (volatile writes, then a compiler fence: the `zeroize` crate).

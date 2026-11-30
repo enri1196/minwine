@@ -1,15 +1,22 @@
-; Exports of our bcrypt.dll (M9 Task 35, D568 item 3): the nine functions
-; Task 35 implements. The other 55 bcrypt.dll exports stay absent until
-; their owning task (36 to 39, plan Appendix B) adds them: a static import
-; gets the loader's fail-closed thunk and GetProcAddress returns NULL.
+; Exports of our bcrypt.dll: the nine functions Task 35 implements (M9 Task
+; 35, D568 item 3), and the six hash functions of Task 36's slice 2b (D579
+; item 1, D592). The other bcrypt.dll exports stay absent until their owning
+; slice or task (36 to 39, plan Appendix B) adds them: a static import gets
+; the loader's fail-closed thunk and GetProcAddress returns NULL.
 LIBRARY bcrypt.dll
 EXPORTS
 BCryptCloseAlgorithmProvider
+BCryptCreateHash
+BCryptDestroyHash
+BCryptDuplicateHash
 BCryptEnumAlgorithms
 BCryptEnumProviders
+BCryptFinishHash
 BCryptFreeBuffer
 BCryptGenRandom
 BCryptGetFipsAlgorithmMode
 BCryptGetProperty
+BCryptHash
+BCryptHashData
 BCryptOpenAlgorithmProvider
 BCryptSetProperty

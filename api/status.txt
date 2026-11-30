@@ -2504,13 +2504,26 @@ ntdll.dll ZwDeviceIoControlFile                         partial  tests=nt_layer:
 # are modelled (ECCParameters only for the NIST curves, D576 item 2).
 bcrypt.dll BCryptOpenAlgorithmProvider                 tested   tests=cng::tests,conformance:m9_bcrypt_object   # every advertised algorithm, provider and flag case of the matrix (D574 item 5)
 bcrypt.dll BCryptCloseAlgorithmProvider                tested   tests=cng::tests,conformance:m9_bcrypt_object   # objects, pseudo-handles, stale, wrong-type and unmapped handles (D574 items 6 and 7)
-bcrypt.dll BCryptGetProperty                           partial  tests=cng::tests,conformance:m9_bcrypt_object   # algorithm and pseudo-handles, every property of the matrix; hash/key/secret handles (Tasks 36 to 38) not yet; ECCParameters of curve25519, secP256k1, brainpoolP256r1 STATUS_NOT_IMPLEMENTED (D576 item 2)
-bcrypt.dll BCryptSetProperty                           partial  tests=cng::tests,conformance:m9_bcrypt_object   # chaining mode, message block and effective key lengths, six curves (D576 items 2 and 3); the other 39 listed curves STATUS_NOT_IMPLEMENTED; hash/key handles (Tasks 36 to 38) not yet
+bcrypt.dll BCryptGetProperty                           partial  tests=cng::tests,cng::hash_tests,conformance:m9_bcrypt_object,conformance:m9_bcrypt_hash   # algorithm and pseudo-handles, every property of the matrix; hash handles (Task 36, D584 item 7, D592 item 6); multi-hash, key and secret handles (Tasks 36 to 38) not yet; ECCParameters of curve25519, secP256k1, brainpoolP256r1 STATUS_NOT_IMPLEMENTED (D576 item 2)
+bcrypt.dll BCryptSetProperty                           partial  tests=cng::tests,cng::hash_tests,conformance:m9_bcrypt_object,conformance:m9_bcrypt_hash   # chaining mode, message block and effective key lengths, six curves (D576 items 2 and 3); the other 39 listed curves STATUS_NOT_IMPLEMENTED; hash handles: AES-GMAC's IV, cSHAKE's and KMAC's N and S (Task 36, D592 item 5); key handles (Tasks 36 to 38) not yet
 bcrypt.dll BCryptEnumAlgorithms                        tested   tests=cng::tests,conformance:m9_bcrypt_object   # every operation mask, layout and argument case (D574 items 3 and 4)
 bcrypt.dll BCryptEnumProviders                         tested   tests=cng::tests,conformance:m9_bcrypt_object   # the primitive provider for every algorithm, case-insensitive names (D574 item 4)
 bcrypt.dll BCryptFreeBuffer                            tested   tests=conformance:m9_bcrypt_object   # process-heap blocks; NULL does nothing (D574 item 7)
 bcrypt.dll BCryptGenRandom                             tested   tests=cng::tests,conformance:m9_bcrypt_object   # \Device\CNG through NtDeviceIoControlFile, requests of at most 64 MiB (D571, D575, D576 item 5); FIPS186DSARNG and DUALECRNG read the same device (D570 item 4)
 bcrypt.dll BCryptGetFipsAlgorithmMode                  tested   tests=cng::tests,conformance:m9_bcrypt_object,registry::tests   # the prefix registry's FipsAlgorithmPolicy\Enabled at every call; no FIPS 140 claim (D572)
+
+# M9 Task 36 slice 2b (D579 to D592): bcrypt.dll's hash objects for the
+# eighteen hash-interface algorithms of build 26100 over crates/cng's states
+# (RustCrypto crates; KMAC and AES-GMAC compositions). cng::hash_tests checks
+# the published vectors and every value of native run r4 it can rebuild;
+# conformance:m9_bcrypt_hash replays the probe's hash families against r4.
+# Multi-hash objects, PBKDF2, DeriveKeyCapi and KeyDerivation are slice 2c's.
+bcrypt.dll BCryptCreateHash                            tested   tests=cng::hash_tests,conformance:m9_bcrypt_hash   # every hash-interface algorithm, HMAC and reusable opens, pseudo-handles, caller and provider objects (D584 items 2 and 3, D592 item 3)
+bcrypt.dll BCryptHashData                              tested   tests=cng::hash_tests,conformance:m9_bcrypt_hash   # streamed in 1 KiB chunks; AES-GMAC needs its IV; data after an XOF's partial output restarts (D584 item 4, D592 item 4)
+bcrypt.dll BCryptFinishHash                            tested   tests=cng::hash_tests,conformance:m9_bcrypt_hash   # exact digest lengths; XOF lengths 0 to any and BCRYPT_HASH_DONT_RESET_FLAG; KMAC's L (D584 item 4, D592 item 4)
+bcrypt.dll BCryptDuplicateHash                         tested   tests=cng::hash_tests,conformance:m9_bcrypt_hash   # keeps the reusable and finished state, key, nonce, N and S, an XOF's position (D584 item 5, D592 items 3 and 4)
+bcrypt.dll BCryptDestroyHash                           tested   tests=conformance:m9_bcrypt_hash   # tag cleared, the object's bytes and its key/N/S block wiped (D581 item 5, D584 item 4)
+bcrypt.dll BCryptHash                                  tested   tests=cng::hash_tests,conformance:m9_bcrypt_hash   # one-shot on the stack; AES-GMAC STATUS_REQUEST_OUT_OF_SEQUENCE (D584 item 6, D592 item 4)
 
 # M9 Task 16 (D297, D298): directory change notifications over one inotify
 # instance per watched directory file object, read in the background by the

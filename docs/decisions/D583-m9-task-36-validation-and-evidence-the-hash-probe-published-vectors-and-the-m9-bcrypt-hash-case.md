@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** D590, D591
+- **Amended by:** D590, D591, D592
 - **Superseded by:** —
 
 **Decision.** Task 36's evidence is a native observation probe,

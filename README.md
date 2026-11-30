@@ -303,9 +303,14 @@ program runs. It also opens every algorithm of Windows 10's primitive
 provider (39 of them), enumerates algorithms and providers, answers every
 algorithm property and pseudo-handle as a native Windows run shows, takes
 the chaining mode, message block and effective key lengths and six named
-curves, and reports the prefix registry's FIPS policy (off). Hashing,
-keys, encryption and signatures (Tasks 36 to 38) are not there yet: those
-bcrypt functions are absent and fail closed.
+curves, and reports the prefix registry's FIPS policy (off). Hashing works too
+(D579 to D592): BCryptCreateHash, BCryptHashData, BCryptFinishHash,
+BCryptDuplicateHash, BCryptDestroyHash and BCryptHash for every hash of
+Windows 11 24H2's provider (SHA-1, SHA-2, SHA-3, MD2, MD4, MD5, their HMACs,
+AES-CMAC, AES-GMAC, SHAKE, cSHAKE and KMAC), checked against a native
+Windows run. Multi-hash objects, key derivation, keys, encryption and
+signatures (Tasks 36 to 38) are not there yet: those bcrypt functions are
+absent and fail closed.
 
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their

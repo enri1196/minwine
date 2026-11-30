@@ -1,0 +1,22 @@
+# M9 Task 36 (D579 to D592): bcrypt.dll's hash objects for the eighteen
+# hash-interface algorithms of build 26100 (BCryptCreateHash,
+# BCryptHashData, BCryptFinishHash, BCryptDuplicateHash, BCryptDestroyHash,
+# BCryptHash, and the hash handles' BCryptGetProperty and
+# BCryptSetProperty), tests/guest-progs/m9_bcrypt_hash.c.
+# Self-checking: Wine's bcrypt is not Windows 11 24H2's (D49, D583 item 4).
+# The program replays m9_bcrypt_hash_probe's families for what Task 36 has
+# implemented and compares every line with native run r4 (GitHub run
+# 46443287214, windows-2025, Windows Server 2025 build 26100, built from
+# 2b1c170; docs/m9-evidence/task36-bcrypt-hash-r4-windows/m9_bcrypt_hash_probe/;
+# D592), whose lines it embeds verbatim (crates/cng's host tests keep the
+# copy equal to the evidence). Fields not compared: the bytes Windows'
+# objects use and wipe (D581 item 5), HashOIDList's addresses and padding
+# (D584 item 7), and what needs slice 2c's exports (named in the program).
+# It has not run natively yet: the native-windows profile and the
+# windows-evidence line come with its m9-inherit-windows run.
+exe = m9_bcrypt_hash.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+release-profiles = no-display

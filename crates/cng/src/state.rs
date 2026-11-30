@@ -176,9 +176,11 @@ impl State {
         self.class() == class::HASH && self.flags & flags::HMAC != 0
     }
 
-    /// A reusable open of a hash: `IsReusableHash` is 1 (D576 item 1).
+    /// A reusable open of a hash: `IsReusableHash` is 1 (D576 item 1), for
+    /// `BCRYPT_MULTI_FLAG` (0x40) too (r4's `x3create-open-*-multi`, D592
+    /// item 3).
     pub fn reusable(&self) -> bool {
-        self.class() == class::HASH && self.flags & flags::REUSABLE != 0
+        self.class() == class::HASH && self.flags & (flags::REUSABLE | flags::MULTI) != 0
     }
 
     fn base(&self, prop: Prop, provider: u64) -> Result<Answer, u32> {

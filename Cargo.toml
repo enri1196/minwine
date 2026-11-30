@@ -54,6 +54,11 @@ ghash = { version = "=0.6.0", default-features = false, features = ["zeroize"] }
 aes = { version = "=0.9.4", default-features = false, features = ["zeroize"] }
 pbkdf2 = { version = "=0.13.0", default-features = false, features = ["hmac"] }
 zeroize = { version = "=1.9.2", default-features = false }
+# The SHA-3 family (D590 item 1): SHA3-*, SHAKE*, and cSHAKE (also under
+# KMAC, composed over it in crates/cng).
+sha3 = { version = "=0.12.0", default-features = false, features = ["zeroize"] }
+shake = { version = "=0.1.0", default-features = false, features = ["zeroize"] }
+cshake = { version = "=0.2.1", default-features = false, features = ["zeroize"] }
 # Host-test cross-checks only (D580 item 2, D586 item 2).
 hkdf = { version = "=0.13.0", default-features = false }
 kbkdf = { version = "=0.1.0-rc.1", default-features = false }

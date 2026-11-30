@@ -1683,14 +1683,17 @@ guests.
   `docs/m9-cng-matrix.tsv` (`docs/m9-cng-matrix.awk`, D574; build 26100's
   since D589).
 
-## M9 bcrypt.dll (D568 to D576, D588, D589)
+## M9 bcrypt.dll (D568 to D576, D588, D589; hashes D579 to D592)
 
 - **Exports** exactly `BCryptOpenAlgorithmProvider`,
   `BCryptCloseAlgorithmProvider`, `BCryptGetProperty`, `BCryptSetProperty`,
   `BCryptEnumAlgorithms`, `BCryptEnumProviders`, `BCryptFreeBuffer`,
-  `BCryptGenRandom` and `BCryptGetFipsAlgorithmMode` (D568 item 3); the other
-  55 bcrypt.dll names stay absent until Tasks 36 to 39. It imports only
-  ntdll. Its tables are `crates/cng`'s, built at compile time from
+  `BCryptGenRandom` and `BCryptGetFipsAlgorithmMode` (D568 item 3), and
+  Task 36's `BCryptCreateHash`, `BCryptHashData`, `BCryptFinishHash`,
+  `BCryptDuplicateHash`, `BCryptDestroyHash` and `BCryptHash` (slice 2b,
+  D592); the other 49 bcrypt.dll names stay absent until their slice or
+  task (36 to 39). It imports only ntdll (`NtYieldExecution` for the hash
+  objects' busy word, D581 item 8). Its tables are `crates/cng`'s, built at compile time from
   `docs/m9-cng-matrix.tsv` (D576 item 1, D589 item 1): the 53 algorithms
   of Windows 11 24H2's (build 26100) primitive provider, the
   key-encapsulation class 8 and operation bit 0x80 included,
@@ -1731,6 +1734,20 @@ guests.
   no algorithm handle takes `ParameterSetName`. What cannot be set is
   `STATUS_INVALID_HANDLE` on hashes, RSA, RSA_SIGN, ML-DSA, Composite-ML-DSA
   and the key derivation algorithms, `STATUS_NOT_SUPPORTED` elsewhere.
+- **Hash objects** (D581, D584, D586, D591, D592) live in the caller's
+  buffer or in a process-heap block of exactly the algorithm's
+  `ObjectLength`; the handle is the buffer's first 16-aligned address, and
+  the shortest buffer accepted is the padding to it plus `ObjectLength -
+  22`, as on build 26100. The object is a 48-byte header (`u32` tag `cHSH`,
+  kind, table index, flags (HMAC 0x1, reusable 0x2, provider-allocated 0x4,
+  finished 0x8), busy word, bytes used; `u64` algorithm handle for
+  `ProviderHandle`, `u64` heap block; two reserved `u32`) followed at
+  offset 48 by `crates/cng`'s state for the algorithm (RustCrypto's types,
+  minwine's own layout). CSHAKE and KMAC objects also own a process-heap
+  block with their key, N and S (three `u32` lengths, a reserved `u32`,
+  then the bytes). The tag is written last at creation and cleared first at
+  destroy, which then wipes the bytes the object used and its block.
+  `BCRYPT_HASH_DONT_RESET_FLAG` is 0x1 (XOFs only).
 - **`BCryptGenRandom`** opens `\Device\CNG` at its first call (`SYNCHRONIZE |
   FILE_READ_DATA`, read and write sharing, `FILE_SYNCHRONOUS_IO_NONALERT`),
   keeps the one handle for the process (a racing thread closes its own), and

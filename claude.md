@@ -200,7 +200,9 @@ Rules that follow from this:
   `crates/sys/data/gamecontrollerdb-linux.txt` (use `cargo xtask gamepad-db`,
   D455), `docs/m9-cng-matrix.tsv` (use the command on its line 3, D574) and
   the `MATRIX` rows of `tests/guest-progs/m9_bcrypt_object.c` (use the awk
-  line above them, D576; `cargo test -p cng` checks both).
+  line above them, D576; `cargo test -p cng` checks both), and the `R4` rows
+  of `tests/guest-progs/m9_bcrypt_hash.c` (use the awk line above them, D592;
+  `cargo test -p cng` checks them against the filed run).
 - **Keep to the requested scope:** no unrelated refactors, renames or
   reformatting of untouched code.
 - **Non-goals are plan §1's:** 32-bit guests, .NET, kernel anti-cheat,

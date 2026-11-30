@@ -175,7 +175,8 @@ they lock them, each in its own entry.
 These enter `Cargo.lock` (the host workspace's and `guest-dlls/Cargo.lock`)
 with the first crate that uses them, so no unused dependency is added early.
 Task 36 records the lock entries and the test vectors that check them
-(D583).
+(D583). `sha3`, `shake` and `cshake` (with `keccak` and `sponge-cursor`)
+joined both lockfiles in slice 2b with the hash objects (D592).
 
 ## 3. Rejected build paths
 

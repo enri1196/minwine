@@ -1,6 +1,6 @@
 [package]
 name = "bcrypt"
-description = "Our bcrypt.dll (M9 Task 35, D568 to D576): the nine Task 35 exports, algorithm objects in the process heap over crates/cng's tables, pseudo-handles, BCryptGenRandom through \\Device\\CNG and NtDeviceIoControlFile, and the FIPS policy from the prefix registry."
+description = "Our bcrypt.dll (M9 Task 35, D568 to D576; Task 36, D579 to D592): the nine Task 35 exports, algorithm objects in the process heap over crates/cng's tables, pseudo-handles, BCryptGenRandom through \\Device\\CNG and NtDeviceIoControlFile, the FIPS policy from the prefix registry, and Task 36's hash objects over crates/cng's states."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

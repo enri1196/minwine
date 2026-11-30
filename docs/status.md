@@ -387,6 +387,19 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - Hashes, keys, ciphers, signatures and provider configuration are Tasks
     36 to 39's; the six curves minwine models and the recorded differences
     are in D576 and `api/status.txt`.
+- bcrypt's hash objects (M9 Task 36 slice 2b, D579 to D592; the task is in
+  progress):
+  - `BCryptCreateHash`, `BCryptHashData`, `BCryptFinishHash`,
+    `BCryptDuplicateHash`, `BCryptDestroyHash` and `BCryptHash`, and the
+    hash handles' `BCryptGetProperty`/`BCryptSetProperty`, for the eighteen
+    hash-interface algorithms of build 26100 over RustCrypto crates in
+    `crates/cng` (KMAC and AES-GMAC composed), with XOF output sizes,
+    `BCRYPT_HASH_DONT_RESET_FLAG`, cSHAKE's and KMAC's N and S, and
+    Windows' buffer, reuse and duplicate rules.
+  - m9_bcrypt_hash replays the hash probe's families against native run
+    r4; `crates/cng`'s host tests check published vectors and r4's values.
+  - Multi-hash objects, PBKDF2, DeriveKeyCapi and KeyDerivation are slice
+    2c's.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and
