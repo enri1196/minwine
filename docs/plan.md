@@ -187,7 +187,7 @@ Each milestone has an exit criterion that can be tested automatically. M0 to M7 
 - API coverage (§5.1): reference lists generated from pinned sources, `api/scope.txt` tiers and targets, `cargo xtask api-status` with `--check` in CI, and an initial `tests/corpus/manifest.txt` of five or more target programs.
 - Host workspace, `guest-dlls` workspace and `xtask`. CI runs fmt, clippy and tests for both workspaces, the unsafe lint check, and the guest DLL import check. The `cargo-geiger` report is informational.
 - Pin the Rust and llvm-mingw versions.
-- Wine oracle (a test oracle only, not a dependency): pinned Wine version, a fresh prefix per run, `WINEDEBUG=-all`, `LANG=C.UTF-8`, `TZ=UTC`, Windows version set to 10.0.19045, and stdout/stderr redirected to files (not a tty). It records stdout, stderr, the exit code and the file effects in `C:\work`. Golden files are committed, and CI never needs Wine. Test programs don't print times, PIDs or host paths.
+- Wine oracle (a test oracle only, not a dependency): pinned Wine version, a fresh prefix per run, `WINEDEBUG=-all`, `LANG=C.UTF-8`, `TZ=UTC`, Windows version set to minwine's 10.0.26100 through the prefix registry, with no `Version` setting (D602; Wine's suite mask then differs and stays out of goldens), and stdout/stderr redirected to files (not a tty). It records stdout, stderr, the exit code and the file effects in `C:\work`. Golden files are committed, and CI never needs Wine. Test programs don't print times, PIDs or host paths.
 - CLI skeleton with the `--unsandboxed` gate.
 - **Exit:** CI green, including `api-status --check`. A `kernel32-only` hello-world is built and its golden output recorded.
 

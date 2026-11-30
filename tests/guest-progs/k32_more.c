@@ -505,8 +505,9 @@ static void versions(void) {
     dec(v.dwBuildNumber);
     out(" sp ");
     dec(v.wServicePackMajor);
-    out(" suite ");
-    hex(v.wSuiteMask);
+    // The suite mask is not printed: Wine's registry-set version (the
+    // oracle's 10.0.26100, D602) reports 0, where minwine reports the
+    // client's 0x100. k32_selfcheck checks it (D49).
     out("\n");
     static OSVERSIONINFOEXW want = {sizeof want};
     want.dwMajorVersion = 6;

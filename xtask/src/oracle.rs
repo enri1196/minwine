@@ -85,7 +85,8 @@
 //! recorded with the goldens (D172), fresh prefix
 //! per invocation, the program started by a launcher with minwine's fixed
 //! environment (`loader::process::environment`, D41), `WINEDEBUG=-all`, `LANG=C.UTF-8`, `TZ=UTC`, Windows
-//! version `win10` (10.0.19045), Vulkan drivers disabled (Mesa prints
+//! version minwine's (10.0.26100: no `Version` setting, the prefix
+//! registry's `CurrentVersion` build values, D602), Vulkan drivers disabled (Mesa prints
 //! host-specific warnings to stderr otherwise), `winedbg.exe` disabled (on
 //! an unhandled exception it dumps registers, host library addresses and
 //! the host kernel version to stdout), stdout/stderr
@@ -720,6 +721,27 @@ fn launcher_env(extra: &[(String, String)]) -> Result<Vec<(String, String)>> {
     Ok(vars.into_iter().enumerate().map(|(i, (k, v))| (format!("MINWINE_ENV_{i:03}_{k}"), v)).collect())
 }
 
+/// The key Wine reads the Windows version from when no `Version` is set
+/// under `HKCU\Software\Wine` (D602).
+const CURRENT_VERSION_KEY: &str = r"HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion";
+
+/// The prefix registry values that make Wine report the version minwine
+/// reports (`nt_types::layout`), as `reg add` name, type and data (D602).
+/// Wine takes the major and minor numbers from the two DWORDs and the build
+/// from `CurrentBuildNumber`; `CurrentBuild` is set to the same build so a
+/// program reading either value sees one version. The fresh prefix has no
+/// `Version` value, and none is written: Wine's `win10` reports 10.0.19045
+/// and `win11` 10.0.22000, neither of them minwine's build.
+fn version_values() -> [(&'static str, &'static str, String); 4] {
+    use nt_types::layout::{OS_BUILD, OS_MAJOR, OS_MINOR};
+    [
+        ("CurrentMajorVersionNumber", "REG_DWORD", OS_MAJOR.to_string()),
+        ("CurrentMinorVersionNumber", "REG_DWORD", OS_MINOR.to_string()),
+        ("CurrentBuildNumber", "REG_SZ", OS_BUILD.to_string()),
+        ("CurrentBuild", "REG_SZ", OS_BUILD.to_string()),
+    ]
+}
+
 pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
     let wine = wine.or_else(|| std::env::var("WINE").ok()).unwrap_or_else(|| "wine".into());
     let wineserver = std::env::var("WINESERVER").unwrap_or_else(|_| "wineserver".into());
@@ -749,23 +771,11 @@ pub fn run(root: &Path, wine: Option<String>, only: &[String]) -> Result<()> {
     let mut c = Command::new(&wine);
     env(&mut c);
     bounded(c.args(["wineboot", "-i"]), SETUP_LIMIT)?;
-    let mut c = Command::new(&wine);
-    env(&mut c);
-    bounded(
-        c.args([
-            "reg",
-            "add",
-            r"HKEY_CURRENT_USER\Software\Wine",
-            "/v",
-            "Version",
-            "/t",
-            "REG_SZ",
-            "/d",
-            "win10",
-            "/f",
-        ]),
-        SETUP_LIMIT,
-    )?;
+    for (name, ty, data) in version_values() {
+        let mut c = Command::new(&wine);
+        env(&mut c);
+        bounded(c.args(["reg", "add", CURRENT_VERSION_KEY, "/v", name, "/t", ty, "/d", &data, "/f"]), SETUP_LIMIT)?;
+    }
     let mut c = Command::new(&wineserver);
     env(&mut c);
     bounded(c.arg("-w"), SETUP_LIMIT)?;
@@ -864,6 +874,19 @@ mod tests {
 
     fn load(name: &str, text: &str) -> Result<Vec<Case>> {
         load_cases(&case_dir(name, text), &[])
+    }
+
+    /// Wine reads the build from `CurrentBuildNumber` and the numbers from
+    /// the two DWORDs; all of them follow minwine's version (D602).
+    #[test]
+    fn the_prefix_reports_minwines_version() {
+        let values = version_values();
+        let get = |n: &str| values.iter().find(|(name, ..)| *name == n).map(|(_, ty, data)| (*ty, data.as_str()));
+        assert_eq!(get("CurrentBuildNumber"), Some(("REG_SZ", "26100")));
+        assert_eq!(get("CurrentBuild"), Some(("REG_SZ", "26100")));
+        assert_eq!(get("CurrentMajorVersionNumber"), Some(("REG_DWORD", "10")));
+        assert_eq!(get("CurrentMinorVersionNumber"), Some(("REG_DWORD", "0")));
+        assert!(get("Version").is_none());
     }
 
     #[test]

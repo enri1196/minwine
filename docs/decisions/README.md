@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-590 entries: 579 active, 11 superseded.
+591 entries: 580 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -33,7 +33,7 @@ is in `claude.md`, section "Decisions".
 | D6 | Concurrency (rev. 2) | active | — | — | — | [D6-concurrency-rev-2.md](D6-concurrency-rev-2.md) |
 | D7 | Guest memory access (rev. 2, refined in rev. 3) | active | — | — | — | [D7-guest-memory-access-rev-2-refined-in-rev-3.md](D7-guest-memory-access-rev-2-refined-in-rev-3.md) |
 | D8 | Milestone order (rev. 2) | active | — | — | — | [D8-milestone-order-rev-2.md](D8-milestone-order-rev-2.md) |
-| D9 | Emulated version (rev. 2) | active | — | D587, D595, D596 | — | [D9-emulated-version-rev-2.md](D9-emulated-version-rev-2.md) |
+| D9 | Emulated version (rev. 2) | active | — | D587, D595, D596, D602 | — | [D9-emulated-version-rev-2.md](D9-emulated-version-rev-2.md) |
 | D10 | API coverage against the full known surface (rev. 3) | active | — | — | — | [D10-api-coverage-against-the-full-known-surface-rev-3.md](D10-api-coverage-against-the-full-known-surface-rev-3.md) |
 | D11 | Mem intrinsics and runtime symbols in `global_asm!` (rev. 3) | active | — | — | — | [D11-mem-intrinsics-and-runtime-symbols-in-global_asm-rev-3.md](D11-mem-intrinsics-and-runtime-symbols-in-global_asm-rev-3.md) |
 | D12 | Forwarders via `.drectve` (rev. 3) | active | — | — | — | [D12-forwarders-via-drectve-rev-3.md](D12-forwarders-via-drectve-rev-3.md) |
@@ -41,7 +41,7 @@ is in `claude.md`, section "Decisions".
 | D14 | Guest `unsafe` confinement, made checkable (rev. 3) | active | — | — | — | [D14-guest-unsafe-confinement-made-checkable-rev-3.md](D14-guest-unsafe-confinement-made-checkable-rev-3.md) |
 | D15 | Toolchain pins (rev. 3) | active | — | — | — | [D15-toolchain-pins-rev-3.md](D15-toolchain-pins-rev-3.md) |
 | D16 | Empty `libgcc` archives for the guest link (M0) | active | M0 | — | — | [D16-empty-libgcc-archives-for-the-guest-link-m0.md](D16-empty-libgcc-archives-for-the-guest-link-m0.md) |
-| D17 | Wine oracle pinned to 11.20, Vulkan drivers off (M0) | active | M0 | D172 | — | [D17-wine-oracle-pinned-to-1120-vulkan-drivers-off-m0.md](D17-wine-oracle-pinned-to-1120-vulkan-drivers-off-m0.md) |
+| D17 | Wine oracle pinned to 11.20, Vulkan drivers off (M0) | active | M0 | D172, D602 | — | [D17-wine-oracle-pinned-to-1120-vulkan-drivers-off-m0.md](D17-wine-oracle-pinned-to-1120-vulkan-drivers-off-m0.md) |
 | D18 | `api/apiset.txt` is a real 10.0.19045 schema dump (M0, for M1) | active | M0 | D594 | — | [D18-apiapisettxt-is-a-real-10019045-schema-dump-m0-for-m1.md](D18-apiapisettxt-is-a-real-10019045-schema-dump-m0-for-m1.md) |
 | D19 | Initial corpus (M0) | active | M0 | — | — | [D19-initial-corpus-m0.md](D19-initial-corpus-m0.md) |
 | D20 | PE directories and import binding (M1) | active | M1 | — | — | [D20-pe-directories-and-import-binding-m1.md](D20-pe-directories-and-import-binding-m1.md) |
@@ -615,5 +615,6 @@ is in `claude.md`, section "Decisions".
 | D599 | M9 Task 51: dwmapi's attribute set is 10.0.26100's, from run r1: Windows 11's attributes accepted, 8 and 15 refused (amends D437) | active | M9 | — | — | [D599-m9-task-51-dwmapi-s-attribute-set-is-10-0-26100-s-from-run-r1-windows-11-s-attributes-accepted-8-and-15-refused-amends-d437.md](D599-m9-task-51-dwmapi-s-attribute-set-is-10-0-26100-s-from-run-r1-windows-11-s-attributes-accepted-8-and-15-refused-amends-d437.md) |
 | D600 | Message waits poll while a partner answers, inbox doorbells, and fewer gate calls and locks per message | active | M10 | D601 | — | [D600-message-waits-poll-while-a-partner-answers-inbox-doorbells-and-fewer-gate-calls-and-locks-per-message.md](D600-message-waits-poll-while-a-partner-answers-inbox-doorbells-and-fewer-gate-calls-and-locks-per-message.md) |
 | D601 | Message-wait polls are bounded by the measured cost of a wake-up, and burn no processor (amends D600) | active | M10 | — | — | [D601-message-wait-polls-are-bounded-by-the-measured-cost-of-a-wake-up-and-burn-no-processor-amends-d600.md](D601-message-wait-polls-are-bounded-by-the-measured-cost-of-a-wake-up-and-burn-no-processor-amends-d600.md) |
+| D602 | M9 Task 51: the oracle reports 10.0.26100 through its prefix registry, with no Version setting; Wine's suite mask stays out of goldens (amends D9, D17) | active | M9 | — | — | [D602-m9-task-51-the-oracle-reports-10-0-26100-through-its-prefix-registry-with-no-version-setting-wine-s-suite-mask-stays-out-of-goldens-amends-d9-d17.md](D602-m9-task-51-the-oracle-reports-10-0-26100-through-its-prefix-registry-with-no-version-setting-wine-s-suite-mask-stays-out-of-goldens-amends-d9-d17.md) |
 
 <!-- index:end -->

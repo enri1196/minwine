@@ -1,7 +1,7 @@
 -- version
 RtlGetVersion 0x0
-  10.0.19045 platform 2 product 1 suite 0x100
-RtlGetNtVersionNumbers 10.0 0xf0004a65
+  10.0.26100 platform 2 product 1
+RtlGetNtVersionNumbers 10.0 0xf00065f4
 RtlGetNtProductType yes
 RtlGetNtGlobalFlags 0x0
 VerSetConditionMask 0x18

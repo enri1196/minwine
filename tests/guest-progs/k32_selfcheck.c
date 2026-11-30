@@ -4,10 +4,10 @@
 // M4: the kernel32 exports the pinned Wine (11.20) lacks, looked up with
 // GetProcAddress so the program links against any kernel32, and the
 // documented Windows behaviour where Wine differs (invalid dates, reads in
-// a locked range, path normalization, the UTC zone's names). Each check
-// states the documented result; the program prints "FAIL <check>" for each
-// one that does not hold and exits with the number of failures. The case
-// has `oracle = no` (D49).
+// a locked range, path normalization, the UTC zone's names, the version's
+// suite mask). Each check states the documented result; the program prints
+// "FAIL <check>" for each one that does not hold and exits with the number
+// of failures. The case has `oracle = no` (D49).
 
 #include "k32.h"
 
@@ -202,6 +202,26 @@ static void names(void) {
     expect("GetCPInfoEx UTF-8", GetCPInfoExA(CP_UTF8, 0, &cp) && same(cp.CodePageName, "65001 (UTF-8)"));
 }
 
+// The suite mask a Windows 11 24H2 client reports: VER_SUITE_SINGLEUSERTS
+// (0x100), minwine's value until the user's Windows 11 client run settles
+// it (D594 rule 3, D595; Server 2025's run r1 shows the server's 0x190).
+// The oracle's Wine reports 0 under its registry-set 10.0.26100, so the
+// value is checked here and not printed in ntdll_m4 or k32_more (D602, D49).
+typedef LONG(WINAPI *rtl_get_version_fn)(RTL_OSVERSIONINFOEXW *);
+
+static void version_suite(void) {
+    static OSVERSIONINFOEXW v = {sizeof v};
+    expect("GetVersionExW", GetVersionExW((OSVERSIONINFOW *)&v));
+    expect("GetVersionExW suite mask 0x100", v.wSuiteMask == VER_SUITE_SINGLEUSERTS);
+    rtl_get_version_fn rtl = (rtl_get_version_fn)GetProcAddress(GetModuleHandleA("ntdll.dll"), "RtlGetVersion");
+    expect("RtlGetVersion", rtl != 0);
+    if (rtl) {
+        static RTL_OSVERSIONINFOEXW r = {sizeof r};
+        expect("RtlGetVersion succeeds", rtl(&r) == 0);
+        expect("RtlGetVersion suite mask 0x100", r.wSuiteMask == VER_SUITE_SINGLEUSERTS);
+    }
+}
+
 void entry(void) {
     k32 = GetModuleHandleA("kernel32.dll");
     dates();
@@ -212,6 +232,7 @@ void entry(void) {
     console();
     unaligned();
     names();
+    version_suite();
     out(failures ? "failures\n" : "all checks passed\n");
     ExitProcess(failures);
 }

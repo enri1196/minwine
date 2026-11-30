@@ -46,12 +46,12 @@ unchanged); (d) 10 groups of files.
 | a19 | `crates/manifest/src/store.rs` `COMCTL6`, `COMCTL5` | Common-Controls 6.0.19041.1 and 5.82.19041.1 (D316); versioned class names `6.0.19041.1!<class>` | r1 `comctl-*` |
 | a20 | `guest-dlls/comctl32/src/lib.rs` `DllGetVersion` | 6.16 / 5.82, build 19041 (D398) | r1 `comctl-*-version` |
 | a21 | `crates/controls/src/dwm.rs`, `guest-dlls/dwmapi/src/lib.rs` | the attributes 10.0.19045 lets `DwmSetWindowAttribute` set (19 for 20), sizes and ranges; `DwmGetColorizationColor` "Windows 10's default accent" 0xC40078D7 (D437) | r1 `dwm-*`; Windows 11 adds attributes (corner preference, border, caption and text colours, system backdrop, visible frame border thickness) |
-| a22 | `xtask/src/oracle.rs` (`HKCU\Software\Wine` `Version` = `win10`) | the oracle's 10.0.19045 (D17) | D594 item 5 |
+| a22 | `xtask/src/oracle.rs` (`HKCU\Software\Wine` `Version` = `win10`) | the oracle's 10.0.19045 (D17) | D594 item 5. Slice 3: done (D602): no `Version` value; the prefix's `CurrentMajorVersionNumber`, `CurrentMinorVersionNumber`, `CurrentBuildNumber` and `CurrentBuild` from `nt_types::layout`; Wine 11.23 reports 10.0.26100 with suite mask 0 |
 | a23 | `xtask/src/apiref.rs` `TARGET_BUILD_COLUMN` | `Windows 10 (22H2)`, and "10.0.19045" in the generated header | j00ru column `Windows 11 and Server (11 24H2)` (D594 item 2) |
 | a24 | `xtask/src/apiref.rs` `import_apiset` header | "Windows 10 22H2 (10.0.19045)" | D594 item 1 |
 | a25 | `xtask/src/coverage.rs` (`api-status` text) | "NT syscalls of the target build (10.0.19045)" | text with a23 |
 | a26 | tests: `crates/loader/src/process/tests.rs` (PEB build 19045, KUSD 19045), `crates/runtime/src/process/tests.rs` (KUSD 19045), `crates/rtl/src/version.rs` tests (`WIN10` 19045), `crates/registry/src/tests.rs` and `crates/registry/tests/prefix.rs` (CurrentBuild(Number) "19045"), `crates/manifest/src/tests.rs` (6.0.19041.1, 5.82.19041.1), `crates/runtime/src/actctx.rs` test (5.82.19041.1), `crates/loader/src/apiset.rs` test ("891 contracts") | expectations follow a1, a8, a19, b1 | — |
-| a27 | golden `tests/conformance/ntdll_m4/expected/stdout` | `10.0.19045 platform 2 product 1 suite 0x100`, `RtlGetNtVersionNumbers 10.0 0xf0004a65` | re-record with `cargo xtask oracle` after a22 |
+| a27 | golden `tests/conformance/ntdll_m4/expected/stdout` | `10.0.19045 platform 2 product 1 suite 0x100`, `RtlGetNtVersionNumbers 10.0 0xf0004a65` | re-record with `cargo xtask oracle` after a22. Slice 3: re-recorded (`10.0.26100 platform 2 product 1`, `0xf00065f4`); the suite mask is no longer printed here or in `k32_more`'s `GetVersionExW` line, whose golden also printed it, and `k32_selfcheck` checks it (D602, D49) |
 | a28 | case comments `tests/conformance/dwm_attrs/case.txt` | "attributes ... on 10.0.19045" | with a21 |
 | a29 | `.github/workflows/m9-iocp-windows.yml`, `m9-inherit-windows.yml` (`runner` input description) | "windows-2022 is build 20348, nearer Windows 10 19045" | text: windows-2025 is the target build |
 | a30 | docs: `docs/abi.md` (§Syscall numbers "real syscall of 10.0.19045", the version paragraph, TEB/PEB sizes, §API sets), `docs/registry.md` (seeded values table), `docs/api-coverage.md` ("473 in 10.0.19045"), `docs/status.md` (dwmapi 10.0.19045), `docs/plan.md` §4.4/§5.1 (oracle 10.0.19045, 473 syscalls), `api/reference/SOURCES.md`, `claude.md` ("a real 10.0.19045 schema dump"), `README.md` ("as Windows 10" for dwmapi) | text follows a1 to a25 | — |
@@ -82,7 +82,7 @@ target build and stays.
 | Decision | What it encodes | Audit |
 |---|---|---|
 | D9 (amended by D587) | 10.0.19045 in the PEB, `RtlGetVersion`, the oracle, the syscall reference | replaced by Task 51's entries; superseded when the values move |
-| D17 (amended by D172) | the oracle's `win10` setting reports 10.0.19045 | new oracle setting (D594 item 5) |
+| D17 (amended by D172) | the oracle's `win10` setting reports 10.0.19045 | new oracle setting (D594 item 5); slice 3: amended by D602 |
 | D18 | `api/apiset.txt` is the 19045 schema from the symbol server, 891 contracts | new source (D594 item 1) |
 | D31 | KUSD contents (10.0.19045, product type 1), TEB/PEB/parameter sizes of 10.0.19045 | r1 and published layouts; suite mask |
 | D37 | PEB version 10.0.19045, `OSPlatformId` 2 | value only |

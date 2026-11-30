@@ -174,8 +174,9 @@ static void version(void) {
     dec(v.platform);
     out(" product ");
     dec(v.product);
-    out(" suite ");
-    hex(v.suite);
+    // The suite mask is not printed: Wine's registry-set version (the
+    // oracle's 10.0.26100, D602) reports 0, where minwine reports the
+    // client's 0x100. k32_selfcheck checks it (D49).
     out("\n");
     u32 major = 0, minor = 0, build = 0;
     RtlGetNtVersionNumbers(&major, &minor, &build);

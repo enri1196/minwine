@@ -244,7 +244,7 @@ GetTimeZoneInformationForYear yes
   bias 0x0
 -- versions
 GetVersionExW yes
-  6.2.9200 sp 0 suite 0x100
+  6.2.9200 sp 0
 VerifyVersionInfoW major >= 6 yes err=0
 VerifyVersionInfoW major == 5 no err=1150
 VerifyVersionInfoW no type no err=160

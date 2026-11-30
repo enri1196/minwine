@@ -157,7 +157,8 @@ pub(crate) const VERSION: Version = Version {
     platform: 2,
     sp_major: 0,
     sp_minor: 0,
-    // VER_SUITE_SINGLEUSERTS, as the oracle reports.
+    // VER_SUITE_SINGLEUSERTS, the client value kept until the Windows 11
+    // client run (D594, D595); the oracle's Wine reports 0 (D602).
     suite: 0x100,
     product_type: 1,
 };
