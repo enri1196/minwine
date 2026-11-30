@@ -42,6 +42,20 @@
 // prints "skipped").
 //
 // Runs (D573 item 1): m9-iocp-windows with programs=m9_bcrypt_probe.
+//
+// Re-base on build 26100 (D588 item 4; runs r1 and r2 predate it): the
+// families and names below are appended, so every line r1 printed keeps
+// its key and meaning. props asks three more names (ParameterSetName,
+// KEMSharedSecretLength, KEMCiphertextLength) and props-neg four more
+// algorithms; enum three more masks (0xFF, 0x81, 0x180); setprop adds
+// ChainingMode on CHACHA20_POLY1305 and on the other classes
+// ("mode-other"), the cSHAKE/KMAC strings ("custom") and ParameterSetName
+// on the post-quantum algorithm handles ("pset", each followed by every
+// property's answer on that handle). New families, before close: refuse
+// (what a refused property writes to *pcbResult), bigbuf (bytes changed
+// past a property's value in larger buffers: counts only, never the
+// bytes), pseudo-wide (pseudo-handles 0x511 to 0x2001) and rng2
+// (BCryptGenRandom with a NULL handle and single flag bits).
 
 #include "m9probe.h"
 
@@ -536,7 +550,8 @@ static void fam_handles(void) {
 
 // ------------------------------------------------------------ enum
 
-static const ULONG masks[] = {0, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0x7F, 0x80, 0x100, 0xFFFFFFFF};
+// 0xFF, 0x81 and 0x180 appended at the re-base (D588 item 4).
+static const ULONG masks[] = {0, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0x7F, 0x80, 0x100, 0xFFFFFFFF, 0xFF, 0x81, 0x180};
 
 static void enum_one(ULONG mask, ULONG flags, int entries) {
     char key[32];
@@ -831,6 +846,11 @@ static const struct {
     {L"PCP_PLATFORM_TYPE", T_BLOB},
     {L"PCP_PROVIDER_VERSION", T_BLOB},
     {L"SecretAgreementParam", T_BLOB},
+    // Appended at the re-base (D588 item 4): documented by "Cryptography
+    // Primitive Property Identifiers", not in llvm-mingw's bcrypt.h.
+    {L"ParameterSetName", T_STR},
+    {L"KEMSharedSecretLength", T_DW},
+    {L"KEMCiphertextLength", T_DW},
 };
 
 static __attribute__((aligned(16))) unsigned char pbuf[8192];
@@ -847,8 +867,13 @@ static ULONG_PTR ptrat(const unsigned char *p) {
 }
 
 /// The value of a property in `pbuf[0..cb]`, decoded by its type.
+static void put_value_raw(int type, ULONG cb, BH h);
 static void put_value(int type, ULONG cb, BH h) {
     out(" v=");
+    put_value_raw(type, cb, h);
+}
+
+static void put_value_raw(int type, ULONG cb, BH h) {
     ULONG_PTR base = (ULONG_PTR)pbuf;
     switch (type) {
     case T_DW:
@@ -1160,6 +1185,10 @@ static void fam_props(void) {
     props_negative(L"SHA256");
     props_negative(L"RNG");
     props_negative(L"RSA");
+    props_negative(L"ML-KEM");
+    props_negative(L"ML-DSA");
+    props_negative(L"CHACHA20_POLY1305");
+    props_negative(L"SHA3-256");
     ULONG cb = PAT_U32;
     G(pGet(0, L"ObjectLength", pbuf, 4, &cb, 0));
     line("props-neg", "null-handle", 0, 0);
@@ -1224,6 +1253,32 @@ static unsigned wbytes(const WCHAR *s) {
     return 2 * (wlen(s) + 1);
 }
 
+/// "setprop-mode-<alg>-<mode>": the mode set on a fresh handle, then what
+/// it reads back. Returns 0 when the algorithm does not open.
+static int mode_case(const WCHAR *alg, const WCHAR *mode) {
+    BH h = open_alg(alg, 0);
+    if (!h) {
+        line("setprop", "open", alg, 0);
+        kst("st");
+        nl();
+        return 0;
+    }
+    line("setprop", "mode", alg, 0);
+    out("-");
+    put_name(mode, wlen(mode));
+    set_str("st", h, L"ChainingMode", mode, wbytes(mode));
+    get_str("read", h, L"ChainingMode");
+    get_dw("block", h, L"BlockLength");
+    get_triple("tag", h, L"AuthTagLength");
+    get_triple("keys", h, L"KeyLengths");
+    get_dw("objlen", h, L"ObjectLength");
+    nl();
+    pClose(h, 0);
+    return 1;
+}
+
+static void setprop_rebase(void);
+
 static void fam_setprop(void) {
     if (!need_core("setprop"))
         return;
@@ -1231,28 +1286,10 @@ static void fam_setprop(void) {
     static const WCHAR *modes[] = {L"ChainingModeCBC", L"ChainingModeECB", L"ChainingModeCFB", L"ChainingModeCCM",
                                    L"ChainingModeGCM", L"ChainingModeN/A", L"ChainingModeKWP", L"ChainingModeXYZ",
                                    L"chainingmodecbc"};
-    for (unsigned c = 0; c < N(ciphers); c++) {
-        for (unsigned m = 0; m < N(modes); m++) {
-            BH h = open_alg(ciphers[c], 0);
-            if (!h) {
-                line("setprop", "open", ciphers[c], 0);
-                kst("st");
-                nl();
+    for (unsigned c = 0; c < N(ciphers); c++)
+        for (unsigned m = 0; m < N(modes); m++)
+            if (!mode_case(ciphers[c], modes[m]))
                 break;
-            }
-            line("setprop", "mode", ciphers[c], 0);
-            out("-");
-            put_name(modes[m], wlen(modes[m]));
-            set_str("st", h, L"ChainingMode", modes[m], wbytes(modes[m]));
-            get_str("read", h, L"ChainingMode");
-            get_dw("block", h, L"BlockLength");
-            get_triple("tag", h, L"AuthTagLength");
-            get_triple("keys", h, L"KeyLengths");
-            get_dw("objlen", h, L"ObjectLength");
-            nl();
-            pClose(h, 0);
-        }
-    }
     BH h = open_alg(L"AES", 0);
     if (h) {
         const WCHAR *cbc = L"ChainingModeCBC";
@@ -1375,6 +1412,238 @@ static void fam_setprop(void) {
         set_str("st", h, L"ChainingMode", L"ChainingModeECB", wbytes(L"ChainingModeECB"));
         nl();
         pClose(h, 0);
+    }
+    setprop_rebase();
+}
+
+// ------------------------------------------------------------ setprop, the 26100 re-base (D588 item 4)
+
+/// " <k>=<status>:<size>", the size "untouched" when the call left it.
+static void kstcb(const char *k, ULONG cb) {
+    kst(k);
+    out(":");
+    if (cb == PAT_U32)
+        out("untouched");
+    else
+        dec(cb);
+}
+
+/// Every property's answer on `h`, one field per property:
+/// "<Name>=ok:<size>:<value>" (a DWORD in decimal, a string up to its NUL,
+/// a triple or list comma-separated, a handle as same-as-handle/other/null,
+/// any other type "bytes") or "<Name>=<status>:<size>".
+static void all_props_brief(BH h) {
+    for (unsigned p = 0; p < N(props); p++) {
+        ULONG cb = PAT_U32;
+        fill(pbuf, 512, 0xCC);
+        G(pGet(h, props[p].name, pbuf, 512, &cb, 0));
+        out(" ");
+        put_name(props[p].name, wlen(props[p].name));
+        out("=");
+        if (!ok() || cb == PAT_U32 || cb > 512) {
+            if (ge) {
+                out("exc:");
+                hex(ge);
+            } else {
+                hex((ULONG)gs);
+            }
+            out(":");
+            if (cb == PAT_U32)
+                out("untouched");
+            else
+                dec(cb);
+            continue;
+        }
+        out("ok:");
+        dec(cb);
+        out(":");
+        int t = props[p].type;
+        if (t == T_STR && cb % 2 == 0) {
+            unsigned z = 0;
+            while (z < cb / 2 && ((const WCHAR *)pbuf)[z])
+                z++;
+            put_name((const WCHAR *)pbuf, z);
+        } else if (t == T_DW || t == T_TRIPLE || t == T_DWLIST || t == T_MULTI || t == T_HANDLE) {
+            put_value_raw(t, cb, h);
+        } else {
+            out("bytes");
+        }
+    }
+}
+
+static const WCHAR *pq_algs[] = {L"ML-KEM", L"ML-DSA", L"Composite-ML-KEM", L"Composite-ML-DSA"};
+
+// The documented parameter sets (ML-KEM and ML-DSA: "Cryptography Primitive
+// Property Identifiers"; the composite ones: the BCRYPT_MLKEM_KEY_BLOB and
+// BCRYPT_PQDSA_KEY_BLOB pages, read 2026-11-30), then a wrong case, other
+// spellings, an unknown value and the empty string.
+static const WCHAR *psets[] = {L"512",
+                               L"768",
+                               L"1024",
+                               L"44",
+                               L"65",
+                               L"87",
+                               L"44-ECDSA-P256-SHA256",
+                               L"65-ECDSA-P256-SHA512",
+                               L"65-ECDSA-P384-SHA512",
+                               L"87-ECDSA-P384-SHA512",
+                               L"768-P256",
+                               L"768-X25519",
+                               L"1024-P384",
+                               L"768-p256",
+                               L"ML-KEM-768",
+                               L"ML-DSA-65",
+                               L"999",
+                               L""};
+
+static void setprop_rebase(void) {
+    // ChainingMode on CHACHA20_POLY1305, as on the other ciphers.
+    static const WCHAR *modes[] = {L"ChainingModeCBC", L"ChainingModeECB", L"ChainingModeCFB", L"ChainingModeCCM",
+                                   L"ChainingModeGCM", L"ChainingModeN/A", L"ChainingModeKWP", L"ChainingModeXYZ",
+                                   L"chainingmodecbc"};
+    for (unsigned m = 0; m < N(modes); m++)
+        if (!mode_case(L"CHACHA20_POLY1305", modes[m]))
+            break;
+    BH h = open_alg(L"CHACHA20_POLY1305", 0);
+    if (h) {
+        static const WCHAR *ro[] = {L"ObjectLength", L"BlockLength", L"AuthTagLength", L"KeyLengths",
+                                    L"MessageBlockLength", L"EffectiveKeyLength", L"ParameterSetName"};
+        static unsigned char v16[16] = {16, 0, 0, 0};
+        for (unsigned i = 0; i < N(ro); i++) {
+            line("setprop", "readonly2", L"CHACHA20_POLY1305", 0);
+            out("-");
+            put_name(ro[i], wlen(ro[i]));
+            G(pSet(h, ro[i], v16, 4, 0));
+            kst("st4");
+            G(pSet(h, ro[i], v16, 12, 0));
+            kst("st12");
+            nl();
+        }
+        pClose(h, 0);
+    }
+    // ChainingMode on one or more algorithms of every class but the ciphers.
+    static const WCHAR *other[] = {L"SHA3-256", L"SHA3-384",  L"SHA3-512",         L"SHAKE128",  L"SHAKE256",
+                                   L"CSHAKE128", L"CSHAKE256", L"KMAC128",          L"KMAC256",   L"AES-GMAC",
+                                   L"AES-CMAC", L"MD5",       L"RSA",              L"DH",        L"ECDH_P256",
+                                   L"ECDH",     L"RSA_SIGN",  L"ECDSA_P256",       L"DSA",       L"ML-DSA",
+                                   L"Composite-ML-DSA",       L"RNG",              L"PBKDF2",    L"HKDF",
+                                   L"ML-KEM",   L"Composite-ML-KEM"};
+    for (unsigned i = 0; i < N(other); i++) {
+        BH ho = open_alg(other[i], 0);
+        line("setprop", "mode-other", other[i], 0);
+        if (!ho) {
+            ks("open", "failed");
+            kst("st");
+            nl();
+            continue;
+        }
+        set_str("st", ho, L"ChainingMode", L"ChainingModeECB", wbytes(L"ChainingModeECB"));
+        set_str("na", ho, L"ChainingMode", L"ChainingModeN/A", wbytes(L"ChainingModeN/A"));
+        get_str("read", ho, L"ChainingMode");
+        nl();
+        pClose(ho, 0);
+    }
+    // The cSHAKE and KMAC strings on an algorithm handle.
+    static const WCHAR *xof[] = {L"CSHAKE128", L"CSHAKE256", L"KMAC128", L"KMAC256", L"SHA3-256", L"SHAKE128"};
+    for (unsigned i = 0; i < N(xof); i++) {
+        BH hx = open_alg(xof[i], 0);
+        line("setprop", "custom", xof[i], 0);
+        if (!hx) {
+            ks("open", "failed");
+            kst("st");
+            nl();
+            continue;
+        }
+        set_str("fn-st", hx, L"FunctionNameString", L"KMAC", wbytes(L"KMAC"));
+        get_str("fn-read", hx, L"FunctionNameString");
+        set_str("cs-st", hx, L"CustomizationString", L"abc", wbytes(L"abc"));
+        get_str("cs-read", hx, L"CustomizationString");
+        set_str("cs-empty", hx, L"CustomizationString", L"", 0);
+        nl();
+        pClose(hx, 0);
+    }
+    // ParameterSetName on the post-quantum algorithm handles: each value on
+    // a fresh handle, then every property's answer on that handle.
+    for (unsigned a = 0; a < N(pq_algs); a++) {
+        BH hp = open_alg(pq_algs[a], 0);
+        line("setprop", "pset", pq_algs[a], "unset");
+        if (!hp) {
+            ks("open", "failed");
+            kst("st");
+            nl();
+            continue;
+        }
+        all_props_brief(hp);
+        nl();
+        pClose(hp, 0);
+        for (unsigned v = 0; v < N(psets); v++) {
+            hp = open_alg(pq_algs[a], 0);
+            if (!hp)
+                break;
+            line("setprop", "pset", pq_algs[a], num(v));
+            kw("value", psets[v]);
+            set_str("st", hp, L"ParameterSetName", psets[v], wbytes(psets[v]));
+            all_props_brief(hp);
+            nl();
+            pClose(hp, 0);
+        }
+        // Sizes, flags, a second value and the read-only lengths, from the
+        // algorithm's first documented value.
+        static const WCHAR *first[] = {L"768", L"65", L"768-P256", L"65-ECDSA-P256-SHA512"};
+        static const WCHAR *second[] = {L"1024", L"87", L"1024-P384", L"87-ECDSA-P384-SHA512"};
+        const WCHAR *f = first[a];
+        hp = open_alg(pq_algs[a], 0);
+        if (!hp)
+            continue;
+        line("setprop", "pset-size", pq_algs[a], 0);
+        kw("value", f);
+        set_str("no-nul", hp, L"ParameterSetName", f, 2 * wlen(f));
+        get_str("read", hp, L"ParameterSetName");
+        set_str("odd", hp, L"ParameterSetName", f, wbytes(f) - 1);
+        get_str("read", hp, L"ParameterSetName");
+        set_str("plus2", hp, L"ParameterSetName", f, wbytes(f) + 2);
+        get_str("read", hp, L"ParameterSetName");
+        set_str("zero", hp, L"ParameterSetName", f, 0);
+        G(pSet(hp, L"ParameterSetName", 0, 0, 0));
+        kst("null-0");
+        G(pSet(hp, L"ParameterSetName", (UCHAR *)f, wbytes(f), 1));
+        kst("flags1");
+        nl();
+        pClose(hp, 0);
+        hp = open_alg(pq_algs[a], 0);
+        if (!hp)
+            continue;
+        line("setprop", "pset-twice", pq_algs[a], 0);
+        set_str("first", hp, L"ParameterSetName", f, wbytes(f));
+        set_str("second", hp, L"ParameterSetName", second[a], wbytes(second[a]));
+        get_str("read", hp, L"ParameterSetName");
+        static ULONG v32 = 32;
+        G(pSet(hp, L"KEMSharedSecretLength", (UCHAR *)&v32, 4, 0));
+        kst("kem-secret");
+        G(pSet(hp, L"KEMCiphertextLength", (UCHAR *)&v32, 4, 0));
+        kst("kem-ciphertext");
+        G(pSet(hp, L"ObjectLength", (UCHAR *)&v32, 4, 0));
+        kst("objlen");
+        nl();
+        pClose(hp, 0);
+    }
+    // ParameterSetName on algorithms that have none, and on pseudo-handles.
+    static const WCHAR *nopset[] = {L"AES", L"SHA256", L"RSA", L"ECDH_P256", L"ECDSA_P256", L"RNG", L"HKDF"};
+    for (unsigned i = 0; i < N(nopset); i++) {
+        BH hn2 = open_alg(nopset[i], 0);
+        if (!hn2)
+            continue;
+        line("setprop", "pset-other", nopset[i], 0);
+        set_str("st", hn2, L"ParameterSetName", L"768", wbytes(L"768"));
+        nl();
+        pClose(hn2, 0);
+    }
+    static const ULONG_PTR pqh[] = {0x471, 0x481, 0x491, 0x4A1};
+    for (unsigned i = 0; i < N(pqh); i++) {
+        line("setprop", "pset-pseudo", 0, numx(pqh[i]));
+        set_str("st", (BH)pqh[i], L"ParameterSetName", L"768", wbytes(L"768"));
+        get_str("read", (BH)pqh[i], L"ParameterSetName");
+        nl();
     }
 }
 
@@ -2355,6 +2624,199 @@ static void fam_hazard(void) {
     }
 }
 
+// ------------------------------------------------------------ the 26100 re-base families (D588 item 4)
+
+/// refuse: what a refused property writes to *pcbResult, with a NULL
+/// buffer, a 4-byte buffer (and whether it was written) and length 0.
+static void fam_refuse(void) {
+    if (!need_core("refuse"))
+        return;
+    static const WCHAR *algs[] = {L"ML-KEM", L"ML-DSA", L"Composite-ML-KEM", L"Composite-ML-DSA", L"AES", L"SHA3-256"};
+    static const WCHAR *names[] = {L"ObjectLength", L"KeyLength", L"ParameterSetName", L"NoSuchProperty"};
+    for (unsigned a = 0; a < N(algs); a++) {
+        BH h = open_alg(algs[a], 0);
+        if (!h) {
+            line("refuse", 0, algs[a], "open");
+            kst("st");
+            nl();
+            continue;
+        }
+        for (unsigned i = 0; i < N(names); i++) {
+            line("refuse", 0, algs[a], 0);
+            out("-");
+            put_name(names[i], wlen(names[i]));
+            ULONG cb = PAT_U32;
+            G(pGet(h, names[i], 0, 0, &cb, 0));
+            kstcb("null", cb);
+            cb = PAT_U32;
+            fill(pbuf, 16, 0xCC);
+            G(pGet(h, names[i], pbuf, 4, &cb, 0));
+            kstcb("buf4", cb);
+            ks("buf4-written", written(pbuf, 16, 0xCC));
+            cb = PAT_U32;
+            G(pGet(h, names[i], pbuf, 0, &cb, 0));
+            kstcb("buf0", cb);
+            nl();
+        }
+        pClose(h, 0);
+    }
+    static const ULONG_PTR pqh[] = {0x471, 0x481, 0x491, 0x4A1};
+    for (unsigned i = 0; i < N(pqh); i++) {
+        line("refuse", "pseudo", 0, numx(pqh[i]));
+        ULONG cb = PAT_U32;
+        G(pGet((BH)pqh[i], L"ObjectLength", 0, 0, &cb, 0));
+        kstcb("null", cb);
+        cb = PAT_U32;
+        G(pGet((BH)pqh[i], L"ObjectLength", pbuf, 4, &cb, 0));
+        kstcb("buf4", cb);
+        nl();
+    }
+}
+
+static __attribute__((aligned(16))) unsigned char bbuf[8192 + 1024 + 64];
+static unsigned bb_records, bb_clean;
+
+static int is_kdf(const WCHAR *alg) {
+    static const WCHAR *kdf[] = {L"SP800_108_CTR_HMAC", L"SP800_56A_CONCAT", L"PBKDF2", L"CAPI_KDF",
+                                 L"TLS1_1_KDF",         L"TLS1_2_KDF",       L"HKDF"};
+    for (unsigned i = 0; i < N(kdf); i++)
+        if (weq(alg, kdf[i]))
+            return 1;
+    return 0;
+}
+
+/// One successful property read into buffers 16, 64, 256 and 1024 bytes
+/// larger than its size, each inside a 0xCC fill. A record prints when any
+/// read differs from (success, the size, nothing changed past the value or
+/// past the buffer), or when `always`: "e<extra>=<status>:<size>:<changed
+/// past the value inside the buffer>:<changed in the 64 bytes past the
+/// buffer>". Byte values never print.
+static void bigbuf_one(const char *tag, const WCHAR *alg, BH h, unsigned pi, int always) {
+    ULONG qcb = PAT_U32;
+    G(pGet(h, props[pi].name, 0, 0, &qcb, 0));
+    if (!ok() || qcb == PAT_U32 || qcb > 8192)
+        return;
+    static const ULONG extra[] = {16, 64, 256, 1024};
+    ULONG st[4], cb[4], in[4], past[4];
+    DWORD ex[4];
+    int any = 0;
+    for (unsigned i = 0; i < N(extra); i++) {
+        ULONG len = qcb + extra[i];
+        fill(bbuf, sizeof bbuf, 0xCC);
+        ULONG rcb = PAT_U32;
+        G(pGet(h, props[pi].name, bbuf, len, &rcb, 0));
+        st[i] = (ULONG)gs;
+        ex[i] = ge;
+        cb[i] = rcb;
+        in[i] = changed_count(bbuf + qcb, extra[i], 0xCC);
+        past[i] = changed_count(bbuf + len, 64, 0xCC);
+        if (ex[i] || st[i] != 0 || rcb != qcb || in[i] || past[i])
+            any = 1;
+    }
+    bb_records++;
+    if (!any)
+        bb_clean++;
+    if (!any && !always)
+        return;
+    line("bigbuf", tag, alg, 0);
+    out("-");
+    put_name(props[pi].name, wlen(props[pi].name));
+    kd("size", qcb);
+    for (unsigned i = 0; i < N(extra); i++) {
+        out(" e");
+        dec(extra[i]);
+        out("=");
+        if (ex[i]) {
+            out("exc:");
+            hex(ex[i]);
+        } else {
+            hex(st[i]);
+        }
+        out(":");
+        if (cb[i] == PAT_U32)
+            out("untouched");
+        else
+            dec(cb[i]);
+        out(":");
+        dec(in[i]);
+        out(":");
+        dec(past[i]);
+    }
+    nl();
+}
+
+static void fam_bigbuf(void) {
+    if (!need_core("bigbuf"))
+        return;
+    bb_records = bb_clean = 0;
+    for (unsigned i = 0; i < nalg; i++) {
+        BH h = open_alg(alg_name[i], 0);
+        if (h) {
+            for (unsigned p = 0; p < N(props); p++)
+                bigbuf_one("alg", alg_name[i], h, p, p == 1 && is_kdf(alg_name[i]));
+            pClose(h, 0);
+        }
+        if (alg_class[i] == 2 /* BCRYPT_HASH_INTERFACE */) {
+            BH hm = open_alg(alg_name[i], 8);
+            if (hm) {
+                for (unsigned p = 0; p < N(props); p++)
+                    bigbuf_one("hmac", alg_name[i], hm, p, 0);
+                pClose(hm, 0);
+            }
+        }
+    }
+    line("bigbuf", "summary", 0, 0);
+    kd("records", bb_records);
+    kd("clean", bb_clean);
+    nl();
+}
+
+/// pseudo-wide: 0x511 to 0x2001 in steps of 0x10; each value not
+/// STATUS_INVALID_HANDLE prints, then a summary.
+static void fam_pseudo_wide(void) {
+    if (!need_core("pseudo-wide"))
+        return;
+    unsigned n = 0, invalid = 0;
+    for (ULONG_PTR v = 0x511; v <= 0x2001; v += 0x10) {
+        static WCHAR nm[64];
+        ULONG cb = PAT_U32;
+        n++;
+        G(pGet((BH)v, L"AlgorithmName", (UCHAR *)nm, sizeof nm - 2, &cb, 0));
+        if (!ge && (ULONG)gs == 0xC0000008u) {
+            invalid++;
+            continue;
+        }
+        line("pseudo-wide", numx(v), 0, 0);
+        kst("name-st");
+        if (ok())
+            kwz("name", nm, cb / 2);
+        get_dw("objlen", (BH)v, L"ObjectLength");
+        nl();
+    }
+    line("pseudo-wide", "summary", 0, 0);
+    kx("first", 0x511);
+    kx("last", 0x2001);
+    kx("step", 0x10);
+    kd("values", n);
+    kd("invalid-handle", invalid);
+    nl();
+}
+
+/// rng2: BCryptGenRandom with a NULL handle and one flag bit at a time.
+static void fam_rng2(void) {
+    if (!need_core("rng2"))
+        return;
+    static const ULONG fl[] = {8, 1, 0x80000000u, 4, 0x10, 0x40000000u};
+    for (unsigned i = 0; i < N(fl); i++) {
+        fill(rb1, 32, 0xCC);
+        G(pRand(0, rb1, 32, fl[i]));
+        line("rng2", "null", 0, numx(fl[i]));
+        kst("st");
+        ks("written", wrote_random(rb1, 32, 0xCC));
+        nl();
+    }
+}
+
 // ------------------------------------------------------------ main
 
 void entry(void) {
@@ -2368,7 +2830,8 @@ void entry(void) {
                 {"pseudo", fam_pseudo},   {"types", fam_types},     {"heap", fam_heap},
                 {"rng", fam_rng},         {"fips", fam_fips},       {"freebuf", fam_freebuf},
                 {"cng", fam_cng},         {"cng-other", fam_cng_other}, {"cng-sweep", fam_cng_sweep},
-                {"close", fam_close},     {"hazard", fam_hazard}};
+                {"refuse", fam_refuse},   {"bigbuf", fam_bigbuf},   {"pseudo-wide", fam_pseudo_wide},
+                {"rng2", fam_rng2},       {"close", fam_close},     {"hazard", fam_hazard}};
     for (unsigned i = 0; i < N(fams); i++)
         if (!fam(fams[i].name, fams[i].fn))
             break;

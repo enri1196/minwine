@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** D574
+- **Amended by:** D574, D588
 - **Superseded by:** —
 
 **Decision.** Task 35's evidence is a native observation probe, host
