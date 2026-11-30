@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-566 entries: 555 active, 11 superseded.
+567 entries: 556 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -587,9 +587,10 @@ is in `claude.md`, section "Decisions".
 | D571 | M9 Task 35: entropy through \Device\CNG, NtDeviceIoControlFile and a getrandom wrapper in sys | active | M9 | D574, D575, D576 | — | [D571-m9-task-35-entropy-through-device-cng-ntdeviceiocontrolfile-and-a-getrandom-wrapper-in-sys.md](D571-m9-task-35-entropy-through-device-cng-ntdeviceiocontrolfile-and-a-getrandom-wrapper-in-sys.md) |
 | D572 | M9 Task 35: BCryptGetFipsAlgorithmMode reads the prefix registry's FIPS policy | active | M9 | D574 | — | [D572-m9-task-35-bcryptgetfipsalgorithmmode-reads-the-prefix-registry-s-fips-policy.md](D572-m9-task-35-bcryptgetfipsalgorithmmode-reads-the-prefix-registry-s-fips-policy.md) |
 | D573 | M9 Task 35: validation and evidence | active | M9 | D574 | — | [D573-m9-task-35-validation-and-evidence.md](D573-m9-task-35-validation-and-evidence.md) |
-| D574 | M9 Task 35: native runs r1 and r2: the 19045 matrix, bcrypt objects, random generation and the FIPS policy (amends D569, D570, D571, D572, D573) | active | M9 | D576 | — | [D574-m9-task-35-native-runs-r1-and-r2-the-19045-matrix-bcrypt-objects-random-generation-and-the-fips-policy-amends-d569-d570-d571-d572-d573.md](D574-m9-task-35-native-runs-r1-and-r2-the-19045-matrix-bcrypt-objects-random-generation-and-the-fips-policy-amends-d569-d570-d571-d572-d573.md) |
+| D574 | M9 Task 35: native runs r1 and r2: the 19045 matrix, bcrypt objects, random generation and the FIPS policy (amends D569, D570, D571, D572, D573) | active | M9 | D576, D578 | — | [D574-m9-task-35-native-runs-r1-and-r2-the-19045-matrix-bcrypt-objects-random-generation-and-the-fips-policy-amends-d569-d570-d571-d572-d573.md](D574-m9-task-35-native-runs-r1-and-r2-the-19045-matrix-bcrypt-objects-random-generation-and-the-fips-policy-amends-d569-d570-d571-d572-d573.md) |
 | D575 | M9 Task 35: \Device\CNG and NtDeviceIoControlFile from runs r1 and r2 (amends D571) | active | M9 | — | — | [D575-m9-task-35-device-cng-and-ntdeviceiocontrolfile-from-runs-r1-and-r2-amends-d571.md](D575-m9-task-35-device-cng-and-ntdeviceiocontrolfile-from-runs-r1-and-r2-amends-d571.md) |
 | D576 | M9 Task 35: the cng crate's tables built from the matrix; curves, handles and random-generation details; the FIPS seed (amends D571, D574) | active | M9 | D577 | — | [D576-m9-task-35-the-cng-crate-s-tables-built-from-the-matrix-curves-handles-and-random-generation-details-and-the-fips-seed-amends-d571-d574.md](D576-m9-task-35-the-cng-crate-s-tables-built-from-the-matrix-curves-handles-and-random-generation-details-and-the-fips-seed-amends-d571-d574.md) |
-| D577 | M9 Task 35: native run r3 applied: BCryptGenRandom checks a NULL handle before its flag bits; larger property buffers wait for run r4 (amends D576) | active | M9 | — | — | [D577-m9-task-35-native-run-r3-applied-bcryptgenrandom-checks-a-null-handle-before-its-flag-bits-larger-property-buffers-wait-for-run-r4-amends-d576.md](D577-m9-task-35-native-run-r3-applied-bcryptgenrandom-checks-a-null-handle-before-its-flag-bits-larger-property-buffers-wait-for-run-r4-amends-d576.md) |
+| D577 | M9 Task 35: native run r3 applied: BCryptGenRandom checks a NULL handle before its flag bits; larger property buffers wait for run r4 (amends D576) | active | M9 | D578 | — | [D577-m9-task-35-native-run-r3-applied-bcryptgenrandom-checks-a-null-handle-before-its-flag-bits-larger-property-buffers-wait-for-run-r4-amends-d576.md](D577-m9-task-35-native-run-r3-applied-bcryptgenrandom-checks-a-null-handle-before-its-flag-bits-larger-property-buffers-wait-for-run-r4-amends-d576.md) |
+| D578 | M9 Task 35: native run r4 applied: seven KDF AlgorithmName records write past the value on Windows, an observed-only difference (amends D574, D577) | active | M9 | — | — | [D578-m9-task-35-native-run-r4-applied-seven-kdf-algorithmname-records-write-past-the-value-on-windows-an-observed-only-difference-amends-d574-d577.md](D578-m9-task-35-native-run-r4-applied-seven-kdf-algorithmname-records-write-past-the-value-on-windows-an-observed-only-difference-amends-d574-d577.md) |
 
 <!-- index:end -->

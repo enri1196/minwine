@@ -1,4 +1,4 @@
-# M9 Task 35 slices 3 and 4 (D568 to D577): bcrypt.dll's nine Task 35 exports and
+# M9 Task 35 slices 3 to 5 (D568 to D578): bcrypt.dll's nine Task 35 exports and
 # \Device\CNG through NtDeviceIoControlFile
 # (tests/guest-progs/m9_bcrypt_object.c). Self-checking: Wine's bcrypt is
 # not Windows 10 19045's matrix (D49, D573 item 3). Every expected value is
@@ -17,9 +17,16 @@
 # checks; slice 4 applied it (D577): BCryptGenRandom's NULL handle without
 # BCRYPT_USE_SYSTEM_PREFERRED_RNG is STATUS_INVALID_HANDLE first, and every
 # FAIL line now names its record, so that run r4 settles which properties
-# write past the value in a larger buffer. A passing native run through
-# m9-iocp-windows (runner=windows-2022) will be the case's windows-evidence
-# (D573 item 3).
+# write past the value in a larger buffer. Native run r4 (GitHub run
+# 46405609977, windows-2022, build 20348, built from 59ce0ba;
+# docs/m9-evidence/task35-bcrypt-r4-windows/m9_bcrypt_object/) failed 7
+# checks, rng ok confirming D577; slice 5 applied it (D578): the seven are
+# the key derivation algorithms' AlgorithmName, which Windows copies past
+# the value up to the buffer's end; minwine writes only the value, and the
+# fixture accepts either inside the buffer for those seven records only,
+# still checking their status, size and the bytes past the buffer's end.
+# A passing native run through m9-iocp-windows (runner=windows-2022) will
+# be the case's windows-evidence (D573 item 3).
 exe = m9_bcrypt_object.exe
 since = M9
 oracle = no

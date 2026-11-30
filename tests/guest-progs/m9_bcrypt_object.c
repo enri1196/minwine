@@ -2,7 +2,7 @@
 // link: bcrypt
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 35 slices 3 and 4 (D568 to D577): bcrypt.dll's nine Task 35 exports and
+// M9 Task 35 slices 3 to 5 (D568 to D578): bcrypt.dll's nine Task 35 exports and
 // \Device\CNG through ntdll, checked by the program itself against Windows'
 // answers in native run r2 of m9_bcrypt_probe (GitHub run 46387877928,
 // windows-2022, Windows Server 2022 build 20348;
@@ -41,6 +41,11 @@
 // - After setting curve25519, secP256k1 or brainpoolP256r1, ECCParameters
 //   is minwine's STATUS_NOT_IMPLEMENTED (D576 item 2: r2 shows only its
 //   size); those records' params fields are not compared on either side.
+// - AlgorithmName of the seven key derivation algorithms (variant alg):
+//   Windows writes past the value up to the buffer's end, minwine writes only
+//   the value (D578); those records' bytes past the value inside the buffer
+//   are not compared, their status, size and the bytes past the buffer's end
+//   are (beyond_tolerated, beyond_bounded).
 // - bcryptprimitives.dll is not looked for (D574 item 8).
 //
 // Native run r3 of this program (GitHub run 46402791796, windows-2022,
@@ -51,6 +56,13 @@
 // passed 8 | 2, the flagA check here); seven prop records wrote past the
 // value in a larger buffer, which r3's lines did not name, so
 // prop-bigger-beyond now prints the record and the bytes for run r4.
+// Native run r4 (GitHub run 46405609977, windows-2022, build 20348, built
+// from 59ce0ba; docs/m9-evidence/task35-bcrypt-r4-windows/m9_bcrypt_object/)
+// applied in slice 5 (D578): rng ok confirms D577's rule; the seven records
+// are the key derivation algorithms' AlgorithmName, which Windows copies past
+// the value from its own name table up to the buffer's end (for the two
+// buffer lengths r4 tried). minwine does not
+// copy those bytes, and the fixture accepts either for those seven only.
 //
 // Each family prints "<family>: ok" or one "FAIL <family> <what> [<record>]
 // got <x> want <y> ..." line per failed check, then "m9 bcrypt object:
@@ -1861,13 +1873,59 @@ static ULONG variant_flags(const char *v) {
     return seq(v, "hmac") ? 8 : seq(v, "reusable") ? 0x20 : 0;
 }
 
+/// The records whose bytes past the value inside the buffer are not
+/// compared (D578): AlgorithmName of the seven key derivation algorithms,
+/// variant alg. Native run r4 (46405609977, windows-2022, build 20348,
+/// stdout lines 5 to 11) shows Windows copying from its own table of names
+/// up to the buffer's end, for a buffer 64 and 16 bytes larger, with the
+/// right status and size and nothing past the buffer's end; minwine writes
+/// only the value. Either is accepted inside the buffer.
+static const char *const beyond_tolerated_algs[] = {
+    "SP800_108_CTR_HMAC", "SP800_56A_CONCAT", "PBKDF2", "CAPI_KDF", "TLS1_1_KDF", "TLS1_2_KDF", "HKDF",
+};
+
+static int beyond_tolerated(void) {
+    if (!seq(f_[1], "alg") || !seq(f_[3], "AlgorithmName"))
+        return 0;
+    for (unsigned i = 0; i < sizeof beyond_tolerated_algs / sizeof beyond_tolerated_algs[0]; i++)
+        if (seq(f_[2], beyond_tolerated_algs[i]))
+            return 1;
+    return 0;
+}
+
+/// For a beyond_tolerated record (D578): buffers 64 and 16 bytes larger
+/// than the value succeed with the size, and nothing changes past the
+/// buffer's end (16 bytes after the first, 48 after the second); the bytes
+/// inside the buffer past the value are not compared.
+static void beyond_bounded(BH h, const WCHAR *p, ULONG size) {
+    static const ULONG extra[2] = {64, 16};
+    static const unsigned past[2] = {16, 48};
+    static const char *const name[2][3] = {
+        {"prop-bigger64-st", "prop-bigger64-size", "prop-bigger64-past-end"},
+        {"prop-bigger16-st", "prop-bigger16-size", "prop-bigger16-past-end"},
+    };
+    for (unsigned i = 0; i < 2; i++) {
+        fill(pbuf, size + 80, 0xCC);
+        ULONG cb = PAT_U32;
+        G(BCryptGetProperty(h, p, pbuf, size + extra[i], &cb, 0));
+        chk(name[i][0], gst(), 0);
+        chk(name[i][1], cb, size);
+        chk_written(name[i][2], pbuf + size + extra[i], past[i], 0xCC);
+    }
+}
+
 /// prop-bigger-beyond: nothing written past the value in a buffer 64 bytes
 /// larger. r3 saw all 64 bytes change for seven unnamed records (D577 item
 /// 2); on failure this prints the sizes, the count, the first changed
 /// offset and the 64 bytes past the value, then, for a buffer only 16 bytes
 /// larger, its status and size and how many bytes change past the value
-/// inside it (buffer16-in) and past its end (buffer16-past).
+/// inside it (buffer16-in) and past its end (buffer16-past). r4 named the
+/// seven records; they take beyond_bounded instead (D578).
 static void beyond(BH h, const WCHAR *p, ULONG size) {
+    if (beyond_tolerated()) {
+        beyond_bounded(h, p, size);
+        return;
+    }
     const unsigned char *b = pbuf + size;
     unsigned c = changed_count(b, 64, 0xCC);
     if (!c)
