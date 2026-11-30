@@ -217,6 +217,22 @@ pub fn host_pid() -> u32 {
     std::process::id()
 }
 
+/// [`host_pid`], asked once per process image (D579): for what asks at
+/// every lock or write (the region lock's holder, a message pipe's writer).
+/// A process forked without an exec would answer its parent's id; every
+/// minwine child is started through an exec (D278).
+pub fn host_pid_cached() -> u32 {
+    static PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    match PID.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => {
+            let pid = host_pid();
+            PID.store(pid, std::sync::atomic::Ordering::Relaxed);
+            pid
+        }
+        pid => pid,
+    }
+}
+
 /// A new open file description of the file behind `fd` (through
 /// `/proc/self/fd`), close-on-exec, read-write. OFD locks taken on it are its
 /// own: no descriptor another process received shares them.

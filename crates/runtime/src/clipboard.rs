@@ -126,6 +126,9 @@ impl<H: Host> Runtime<H> {
     /// An offer that waited for the keyboard focus, made now that the
     /// process has it (D403).
     pub(crate) fn deferred_offer(&self) {
+        if !self.clipboard_deferred.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
         let offer = {
             let mut ui = lock(&self.windows);
             if !ui.input.keyboard || ui.clipboard.deferred.is_none() {
@@ -202,6 +205,7 @@ impl<H: Host> Runtime<H> {
                 // waits for the focus (D403).
                 let focused = ui.input.keyboard;
                 if !offer.is_empty() && !focused {
+                    self.clipboard_deferred.store(true, std::sync::atomic::Ordering::Release);
                     ui.clipboard.deferred = Some(offer);
                     drop(ui);
                     self.restriction(

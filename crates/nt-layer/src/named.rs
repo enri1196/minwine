@@ -1508,7 +1508,7 @@ pub fn write_step(f: &FileObject, w: &mut PipeWrite) -> WriteStep {
         {
             let since = *w.blocked_since.get_or_insert_with(Instant::now);
             if w.me == 0 {
-                w.me = sys::shm::host_pid();
+                w.me = sys::shm::host_pid_cached();
             }
             if !fl.take_sender(dirn, since, w.me) {
                 return WriteStep::Later(Duration::from_millis(1));

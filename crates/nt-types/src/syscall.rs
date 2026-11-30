@@ -294,18 +294,44 @@ impl Sysno {
     /// Look up a number from a `RawCall`. Unknown numbers yield `None`, which
     /// the dispatcher turns into `STATUS_NOT_IMPLEMENTED`.
     pub fn from_raw(nr: u32) -> Option<Self> {
-        SYSCALLS.iter().find(|d| d.nr as u32 == nr).map(|d| d.nr)
+        match ROWS.get(nr as usize) {
+            Some(&row) if row != 0 => Some(SYSCALLS[row as usize - 1].nr),
+            _ => None,
+        }
     }
 
     pub fn desc(self) -> &'static SyscallDesc {
         // The table is generated from the same macro input as the enum, so
         // every variant has exactly one row.
-        match SYSCALLS.iter().find(|d| d.nr == self) {
-            Some(d) => d,
-            None => unreachable!(),
-        }
+        &SYSCALLS[ROWS[self as usize] as usize - 1]
     }
 }
+
+/// The highest syscall number.
+const MAX_NR: usize = {
+    let mut max = 0;
+    let mut i = 0;
+    while i < SYSCALLS.len() {
+        if SYSCALLS[i].nr as usize > max {
+            max = SYSCALLS[i].nr as usize;
+        }
+        i += 1;
+    }
+    max
+};
+
+/// Each number's row in [`SYSCALLS`] plus 1 (0: no such number), built at
+/// compile time: every gate call looks its number up, and a lookup reads
+/// one entry instead of searching the table (D579).
+const ROWS: [u16; MAX_NR + 1] = {
+    let mut rows = [0u16; MAX_NR + 1];
+    let mut i = 0;
+    while i < SYSCALLS.len() {
+        rows[SYSCALLS[i].nr as usize] = i as u16 + 1;
+        i += 1;
+    }
+    rows
+};
 
 #[cfg(test)]
 mod tests {

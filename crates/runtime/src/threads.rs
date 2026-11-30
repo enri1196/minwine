@@ -272,6 +272,12 @@ pub fn current() -> Option<Arc<Current>> {
     CURRENT.with(|c| c.borrow().clone())
 }
 
+/// The calling guest thread's id, read in place: no reference is taken,
+/// unlike [`current`] (every window call asks, D579).
+pub fn current_tid() -> Option<u32> {
+    CURRENT.with(|c| c.borrow().as_ref().map(|c| c.ctx.tid))
+}
+
 /// Clears the thread's context on drop.
 #[derive(Debug)]
 pub struct CurrentGuard(std::marker::PhantomData<*const ()>);

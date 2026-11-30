@@ -152,13 +152,22 @@ pub(crate) fn serve(message: u32, wp: u64) -> u64 {
 /// another thread, the messages the system sends): WH_CALLWNDPROC before
 /// it, with wParam nonzero when this thread sent it, and WH_CALLWNDPROCRET
 /// after it, with wParam nonzero (the process sent it). Neither may change
-/// the message (Learn, CallWndProc, CallWndRetProc).
-pub(crate) fn around_sent(hwnd: u64, msg: u32, wp: u64, lp: u64, same_thread: bool, f: impl FnOnce() -> u64) -> u64 {
-    if installed(WH_CALLWNDPROC) {
+/// the message (Learn, CallWndProc, CallWndRetProc). `f` is told whether
+/// WH_CALLWNDPROC ran, which may have changed the thread's state (D579).
+pub(crate) fn around_sent(
+    hwnd: u64,
+    msg: u32,
+    wp: u64,
+    lp: u64,
+    same_thread: bool,
+    f: impl FnOnce(bool) -> u64,
+) -> u64 {
+    let hooked = installed(WH_CALLWNDPROC);
+    if hooked {
         let mut cwp = [lp, wp, u64::from(msg), hwnd];
         call(WH_CALLWNDPROC, HC_ACTION, u64::from(same_thread), ptr::addr_of(&mut cwp));
     }
-    let result = f();
+    let result = f(hooked);
     if installed(WH_CALLWNDPROCRET) {
         let mut ret = [result, lp, wp, u64::from(msg), hwnd];
         call(WH_CALLWNDPROCRET, HC_ACTION, 1, ptr::addr_of(&mut ret));

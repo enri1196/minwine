@@ -64,6 +64,10 @@ fn call(operation: u32, args: &[u64]) -> u64 {
 
 type Record = [u64; 8];
 
+/// A served sent message's id and result (D579); id 0 is none.
+type Receipt = (u64, u64);
+const NO_RECEIPT: Receipt = (0, 0);
+
 fn unicode_of(r: &Record) -> bool {
     r[rec::FLAGS / 8] & rec::FLAG_UNICODE != 0
 }
@@ -72,10 +76,17 @@ fn ansi_source(r: &Record) -> bool {
     r[rec::FLAGS / 8] & rec::FLAG_ANSI_SOURCE != 0
 }
 
+/// The record says the thread is in the window's DPI context already
+/// (D579): entering it would change nothing.
+fn same_dpi(r: &Record) -> bool {
+    r[rec::FLAGS / 8] & rec::FLAG_SAME_DPI != 0
+}
+
 /// Run sent work (`rec::SENT`) or a callback result (`rec::CALLBACK`) the
 /// bridge handed out. Sent work comes from another thread: Windows calls it
-/// back from the kernel (`Guard::Fatal`).
-fn serve(r: &Record) {
+/// back from the kernel (`Guard::Fatal`). Sent work's id and result are
+/// returned, for the caller's next retrieval or wait to hand in (D579).
+fn serve(r: &Record) -> Receipt {
     match r[0] {
         rec::SENT => {
             // The host's own geometry work (M9 Task 25, D341) is user32's,
@@ -86,20 +97,32 @@ fn serve(r: &Record) {
                 // A hook call addressed to this thread (M9 Task 46, D442).
                 hooks::serve(message, r[3])
             } else if message >= nt_types::window::private::FIRST {
-                in_window_context(r[1], || geometry::serve_private(r[1], message, r[3], r[4]))
+                in_window_context_unless(same_dpi(r), r[1], || geometry::serve_private(r[1], message, r[3], r[4]))
             } else {
                 // Sent by another thread: WH_CALLWNDPROC's wParam is 0.
-                hooks::around_sent(r[1], message, r[3], r[4], false, || {
-                    call_window(Guard::Fatal, r[5], unicode_of(r), r[1], message, r[3], r[4], ansi_source(r))
+                hooks::around_sent(r[1], message, r[3], r[4], false, |hooked| {
+                    let entered = same_dpi(r) && !hooked;
+                    call_window_in(
+                        entered,
+                        Guard::Fatal,
+                        r[5],
+                        unicode_of(r),
+                        r[1],
+                        message,
+                        r[3],
+                        r[4],
+                        ansi_source(r),
+                    )
                 })
             };
-            call(op::RECEIVED, &[r[7], res]);
+            (r[7], res)
         }
         rec::CALLBACK => {
             // SENDASYNCPROC(hwnd, msg, data, result)
             ptr::call4(r[5], r[1], r[2], r[7], r[4]);
+            NO_RECEIPT
         }
-        _ => {}
+        _ => NO_RECEIPT,
     }
 }
 
@@ -195,7 +218,30 @@ fn proc_of(hwnd: u64) -> Option<(u64, bool)> {
 /// (M9 Task 25, D339).
 #[allow(clippy::too_many_arguments)]
 fn call_window(guard: Guard, proc: u64, unicode: bool, hwnd: u64, msg: u32, wp: u64, lp: u64, ansi: bool) -> u64 {
-    in_window_context(hwnd, || call_proc(guard, proc, unicode, hwnd, msg, wp, lp, ansi))
+    call_window_in(false, guard, proc, unicode, hwnd, msg, wp, lp, ansi)
+}
+
+/// [`call_window`], with the thread in the window's DPI context already
+/// when `entered`, as a record's [`same_dpi`] says (D579).
+#[allow(clippy::too_many_arguments)]
+fn call_window_in(
+    entered: bool,
+    guard: Guard,
+    proc: u64,
+    unicode: bool,
+    hwnd: u64,
+    msg: u32,
+    wp: u64,
+    lp: u64,
+    ansi: bool,
+) -> u64 {
+    in_window_context_unless(entered, hwnd, || call_proc(guard, proc, unicode, hwnd, msg, wp, lp, ansi))
+}
+
+/// [`in_window_context`], or `f` alone when the thread is in the context
+/// already (`entered`, D579).
+fn in_window_context_unless(entered: bool, hwnd: u64, f: impl FnOnce() -> u64) -> u64 {
+    if entered { f() } else { in_window_context(hwnd, f) }
 }
 
 /// `f` with the thread in window `hwnd`'s DPI awareness context.
@@ -212,7 +258,7 @@ fn in_window_context(hwnd: u64, f: impl FnOnce() -> u64) -> u64 {
 /// creation and destruction.
 fn notify(hwnd: u64, msg: u32, wp: u64, lp: u64) -> Option<u64> {
     let (p, u) = proc_of(hwnd)?;
-    Some(hooks::around_sent(hwnd, msg, wp, lp, true, || call_window(Guard::Fatal, p, u, hwnd, msg, wp, lp, false)))
+    Some(hooks::around_sent(hwnd, msg, wp, lp, true, |_| call_window(Guard::Fatal, p, u, hwnd, msg, wp, lp, false)))
 }
 
 /// The common creation path: CREATESTRUCTW `cs` on this stack (D235's
@@ -840,19 +886,31 @@ fn retrieve(msg: u64, hwnd: u64, min: u32, max: u32, flags: u32, get: bool, ansi
     // GetMessage tells WH_FOREGROUNDIDLE before it waits (D442).
     let idle_hook = || get && hooks::installed(hooks::WH_FOREGROUNDIDLE);
     let mut idle = idle_hook();
+    let mut receipt = NO_RECEIPT;
     loop {
         let mut r: Record = [0; 8];
         let (v, e) = call_e(
             operation,
-            &[msg, hwnd, u64::from(min), u64::from(max), u64::from(flags), ptr::addr_of(&mut r), u64::from(idle)],
+            &[
+                msg,
+                hwnd,
+                u64::from(min),
+                u64::from(max),
+                u64::from(flags),
+                ptr::addr_of(&mut r),
+                u64::from(idle),
+                receipt.0,
+                receipt.1,
+            ],
         );
+        receipt = NO_RECEIPT;
         if e != 0 {
             ptr::set_last_error(e);
             return v;
         }
         match r[0] {
             rec::SENT | rec::CALLBACK => {
-                serve(&r);
+                receipt = serve(&r);
                 idle = idle_hook();
             }
             rec::IDLE => {
@@ -943,7 +1001,7 @@ fn dispatch(msg: u64, ansi: bool) -> u64 {
     match r[0] {
         // TIMERPROC(hwnd, WM_TIMER, id, time); an exception is swallowed.
         rec::TIMER => proc::call4(Guard::Swallow, r[5], hwnd, u64::from(message), wp, u64::from(time)),
-        rec::LOCAL => call_window(Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi),
+        rec::LOCAL => call_window_in(same_dpi(&r), Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi),
         _ => 0,
     }
 }
@@ -987,8 +1045,9 @@ fn send(
     }
     match r[0] {
         rec::LOCAL => {
-            let result = hooks::around_sent(hwnd, message, wp, lp, true, || {
-                call_window(Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi)
+            let result = hooks::around_sent(hwnd, message, wp, lp, true, |hooked| {
+                let entered = same_dpi(&r) && !hooked;
+                call_window_in(entered, Guard::None, r[5], unicode_of(&r), hwnd, message, wp, lp, ansi)
             });
             // A callback send to this thread calls back at once (run r1,
             // send-callback-same-order).
@@ -1006,16 +1065,17 @@ fn send(
 /// Wait for send `id`'s reply, serving sent work and callback results
 /// meanwhile (not under SMTO_BLOCK, which the bridge applies).
 fn wait_reply(id: u64, deadline: u64, block: u64) -> Option<u64> {
+    let mut receipt = NO_RECEIPT;
     loop {
         let mut r: Record = [0; 8];
-        let (_, e) = call_e(op::SEND_WAIT, &[id, deadline, block, ptr::addr_of(&mut r)]);
+        let (_, e) = call_e(op::SEND_WAIT, &[id, deadline, block, ptr::addr_of(&mut r), receipt.0, receipt.1]);
         if e != 0 {
             ptr::set_last_error(e);
             return None;
         }
         match r[0] {
             rec::DONE => return Some(r[7]),
-            rec::SENT | rec::CALLBACK => serve(&r),
+            rec::SENT | rec::CALLBACK => receipt = serve(&r),
             _ => return None,
         }
     }

@@ -228,19 +228,9 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Text input on for the foreground state's focus window when it has a
-    /// context, with its area; sent when it differs from what was sent
-    /// last (D410, D418).
-    pub(crate) fn sync_text_input(&self) {
-        let (want, sent) = {
-            let mut ui = lock(&self.windows);
-            let want = wanted_text_input(&ui);
-            let sent = ui.imm.text_sent;
-            if want == sent {
-                return;
-            }
-            ui.imm.text_sent = want;
-            (want, sent)
-        };
+    /// context, with its area: sent when it differs from what was sent last
+    /// (D410, D418), as [`text_input_plan`] found it.
+    pub(crate) fn send_text_input(&self, (want, sent): (TextWant, TextWant)) {
         let old = sent.map(|(r, _)| r);
         let new = want.map(|(r, _)| r);
         if let Some(o) = old
@@ -266,6 +256,21 @@ const CFS_POINT: u32 = 0x2;
 const CFS_FORCE_POSITION: u32 = 0x20;
 const CFS_CANDIDATEPOS: u32 = 0x40;
 const CFS_EXCLUDE: u32 = 0x80;
+
+/// The toplevel text input should be on for and its area (D418).
+pub(crate) type TextWant = Option<(u64, Option<[i32; 4]>)>;
+
+/// The text input wanted now and what was sent last, when they differ;
+/// what is wanted counts as sent from here (D410, D418).
+pub(crate) fn text_input_plan(ui: &mut Desktop) -> Option<(TextWant, TextWant)> {
+    let want = wanted_text_input(ui);
+    let sent = ui.imm.text_sent;
+    if want == sent {
+        return None;
+    }
+    ui.imm.text_sent = want;
+    Some((want, sent))
+}
 
 /// The toplevel text input should be on for, and its area in the
 /// toplevel's logical units (D418).
