@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-584 entries: 573 active, 11 superseded.
+585 entries: 574 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -42,7 +42,7 @@ is in `claude.md`, section "Decisions".
 | D15 | Toolchain pins (rev. 3) | active | — | — | — | [D15-toolchain-pins-rev-3.md](D15-toolchain-pins-rev-3.md) |
 | D16 | Empty `libgcc` archives for the guest link (M0) | active | M0 | — | — | [D16-empty-libgcc-archives-for-the-guest-link-m0.md](D16-empty-libgcc-archives-for-the-guest-link-m0.md) |
 | D17 | Wine oracle pinned to 11.20, Vulkan drivers off (M0) | active | M0 | D172 | — | [D17-wine-oracle-pinned-to-1120-vulkan-drivers-off-m0.md](D17-wine-oracle-pinned-to-1120-vulkan-drivers-off-m0.md) |
-| D18 | `api/apiset.txt` is a real 10.0.19045 schema dump (M0, for M1) | active | M0 | — | — | [D18-apiapisettxt-is-a-real-10019045-schema-dump-m0-for-m1.md](D18-apiapisettxt-is-a-real-10019045-schema-dump-m0-for-m1.md) |
+| D18 | `api/apiset.txt` is a real 10.0.19045 schema dump (M0, for M1) | active | M0 | D594 | — | [D18-apiapisettxt-is-a-real-10019045-schema-dump-m0-for-m1.md](D18-apiapisettxt-is-a-real-10019045-schema-dump-m0-for-m1.md) |
 | D19 | Initial corpus (M0) | active | M0 | — | — | [D19-initial-corpus-m0.md](D19-initial-corpus-m0.md) |
 | D20 | PE directories and import binding (M1) | active | M1 | — | — | [D20-pe-directories-and-import-binding-m1.md](D20-pe-directories-and-import-binding-m1.md) |
 | D21 | API set schema compiled into the loader (M1) | active | M1 | — | — | [D21-api-set-schema-compiled-into-the-loader-m1.md](D21-api-set-schema-compiled-into-the-loader-m1.md) |
@@ -607,6 +607,7 @@ is in `claude.md`, section "Decisions".
 | D591 | M9 Task 36: the SHA-3 family's behaviour: what the 26100 matrix shows, XOF output sizes, customization strings, object layout, and the slice 2a probe (amends D579, D581, D583, D584, D585, D586) | active | M9 | D592 | — | [D591-m9-task-36-the-sha-3-family-s-behaviour-what-the-26100-matrix-shows-xof-output-sizes-customization-strings-object-layout-and-the-slice-2a-probe-amends-d579-d581-d583-d584-d585-d586.md](D591-m9-task-36-the-sha-3-family-s-behaviour-what-the-26100-matrix-shows-xof-output-sizes-customization-strings-object-layout-and-the-slice-2a-probe-amends-d579-d581-d583-d584-d585-d586.md) |
 | D592 | M9 Task 36: hash probe run r4 applied: the SHA-3 family's objects, XOF output, N and S, multi-hash pseudo-handles, the key derivation gaps, and the HKDF fault (amends D583, D584, D585, D591) | active | M9 | — | — | [D592-m9-task-36-hash-probe-run-r4-applied-the-sha-3-family-s-objects-xof-output-n-and-s-multi-hash-pseudo-handles-the-key-derivation-gaps-and-the-hkdf-fault-amends-d583-d584-d585-d591.md](D592-m9-task-36-hash-probe-run-r4-applied-the-sha-3-family-s-objects-xof-output-n-and-s-multi-hash-pseudo-handles-the-key-derivation-gaps-and-the-hkdf-fault-amends-d583-d584-d585-d591.md) |
 | D593 | M9 Task 36: slice 2c as built: multi-hash element blocks and operation order, the KDF key layout, the compositions r4 settles, and caller memory touched before allocation (amends D581, D584, D585, D586) | active | M9 | — | — | [D593-m9-task-36-slice-2c-as-built-multi-hash-element-blocks-and-operation-order-kdf-key-layout-the-compositions-r4-settles-and-caller-memory-touched-before-allocation-amends-d581-d584-d585-d586.md](D593-m9-task-36-slice-2c-as-built-multi-hash-element-blocks-and-operation-order-kdf-key-layout-the-compositions-r4-settles-and-caller-memory-touched-before-allocation-amends-d581-d584-d585-d586.md) |
+| D594 | M9 Task 51: where the 26100 values come from: the version probe, the in-memory API set schema, j00ru's 24H2 column and client values (amends D18) | active | M9 | — | — | [D594-m9-task-51-where-the-26100-values-come-from-the-version-probe-the-in-memory-api-set-schema-j00ru-s-24h2-column-and-client-values-amends-d18.md](D594-m9-task-51-where-the-26100-values-come-from-the-version-probe-the-in-memory-api-set-schema-j00ru-s-24h2-column-and-client-values-amends-d18.md) |
 | D600 | Message waits poll while a partner answers, inbox doorbells, and fewer gate calls and locks per message | active | M10 | D601 | — | [D600-message-waits-poll-while-a-partner-answers-inbox-doorbells-and-fewer-gate-calls-and-locks-per-message.md](D600-message-waits-poll-while-a-partner-answers-inbox-doorbells-and-fewer-gate-calls-and-locks-per-message.md) |
 | D601 | Message-wait polls are bounded by the measured cost of a wake-up, and burn no processor (amends D600) | active | M10 | — | — | [D601-message-wait-polls-are-bounded-by-the-measured-cost-of-a-wake-up-and-burn-no-processor-amends-d600.md](D601-message-wait-polls-are-bounded-by-the-measured-cost-of-a-wake-up-and-burn-no-processor-amends-d600.md) |
 

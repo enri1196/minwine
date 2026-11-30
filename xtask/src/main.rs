@@ -42,6 +42,7 @@ API coverage
   api-ref import-syscalls <windows-syscalls checkout>
                                               regenerate api/reference/nt-syscalls-x64.tsv
   api-ref import-apiset <apisetschema.dll>    regenerate api/apiset.txt (and the loader's table)
+  api-ref import-apiset-observed <stdout>     the same from an m9_version_probe run's in-memory schema
   apiset-table [--check]                      compile api/apiset.txt into crates/loader/src/apiset_table.rs
   ctype-table [--check]                       compile Windows BMP observations into crates/crt/src/ctype_data.rs
   collation-table [--check]                   compile Windows BMP collation keys (D214)
@@ -258,9 +259,12 @@ fn main() -> ExitCode {
             [sub, path] if sub == "import-apiset" => {
                 apiref::import_apiset(&PathBuf::from(path)).and_then(|()| apisets::write(&root))
             }
-            _ => {
-                Err("usage: api-ref import-mingw|import-syscalls <checkout> | import-apiset <apisetschema.dll>".into())
+            [sub, path] if sub == "import-apiset-observed" => {
+                apiref::import_apiset_observed(&PathBuf::from(path)).and_then(|()| apisets::write(&root))
             }
+            _ => Err("usage: api-ref import-mingw|import-syscalls <checkout> | import-apiset <apisetschema.dll> \
+                      | import-apiset-observed <m9_version_probe stdout>"
+                .into()),
         },
         "guest-dlls" => {
             let release = take_flag(&mut args, "--release");

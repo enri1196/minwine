@@ -10,6 +10,9 @@
 //! - `import-apiset <apisetschema.dll>`: the API set schema of the target
 //!   build into `api/apiset.txt`. Only contract names and host DLL names are
 //!   kept.
+//! - `import-apiset-observed <stdout>`: the same file from the in-memory
+//!   schema an `m9_version_probe` run printed (M9 Task 51), for builds whose
+//!   `apisetschema.dll` the symbol server does not serve.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -264,12 +267,86 @@ pub fn import_apiset(dll: &Path) -> Result<()> {
     let key = format!("{:08X}{size_of_image:x}", pe.header.coff_header.time_date_stamp);
     let sha256 = util::output(Command::new("sha256sum").arg(dll))?;
     let sha256 = sha256.split_whitespace().next().unwrap_or("unknown");
+    write_apiset(
+        &contracts,
+        "Windows 10 22H2 (10.0.19045)",
+        &format!("apisetschema.dll, sha256 {sha256}, symbol server key {key}"),
+        "import-apiset <apisetschema.dll>",
+    )
+}
 
+/// The `observe apiset ...` lines of an `m9_version_probe` run (M9 Task 51):
+/// the in-memory schema (`PEB->ApiSetMap`) of the machine it ran on, one
+/// contract per line in `api/apiset.txt`'s columns, sorted by name. Refuses
+/// a run whose schema was not version 6, whose summary disagrees with its
+/// lines, or with a contract whose hashed length is not its name minus the
+/// last `-N`.
+pub fn parse_observed_apiset(text: &str) -> Result<(Vec<Contract>, String, String)> {
+    let mut contracts: Vec<Contract> = Vec::new();
+    let (mut memory, mut build, mut summary) = (None, None, None);
+    for (n, line) in text.lines().enumerate().map(|(i, l)| (i + 1, l.trim_end())) {
+        let at = |msg: &str| format!("line {n}: {msg}");
+        if line.starts_with("observe apiset-unsupported") {
+            return Err(at("the run's schema is not version 6"));
+        } else if let Some(rest) = line.strip_prefix("observe apiset-memory ") {
+            let field = |k: &str| rest.split_whitespace().find_map(|f| f.strip_prefix(k).map(str::to_string));
+            memory =
+                Some((field("size=").ok_or_else(|| at("no size"))?, field("sha256=").ok_or_else(|| at("no sha256"))?));
+        } else if let Some(rest) = line.strip_prefix("observe peb-version ") {
+            build = rest.split_whitespace().find_map(|f| f.strip_prefix("build=").map(str::to_string));
+        } else if let Some(rest) = line.strip_prefix("observe apiset-summary ") {
+            summary = Some(rest.to_string());
+        } else if let Some(rest) = line.strip_prefix("observe apiset ") {
+            let mut t = rest.split_whitespace();
+            let (Some(name), Some(host)) = (t.next(), t.next()) else {
+                return Err(at("expected `observe apiset <contract> <host|-> [importer=host ...]`"));
+            };
+            let mut exceptions = Vec::new();
+            for e in t {
+                match e.split_once('=') {
+                    Some((importer, host)) if !importer.is_empty() && !host.is_empty() && host != "(empty)" => {
+                        exceptions.push((importer.to_string(), host.to_string()))
+                    }
+                    _ => return Err(at(&format!("{name}: unexpected field {e:?}"))),
+                }
+            }
+            if contracts.last().is_some_and(|c| c.name.as_str() >= name) {
+                return Err(at(&format!("{name}: not sorted after the previous contract")));
+            }
+            let host = (host != "-").then(|| host.to_string());
+            contracts.push(Contract { name: name.to_string(), host, exceptions });
+        }
+    }
+    let (size, sha256) = memory.ok_or("no `observe apiset-memory` line")?;
+    let summary = summary.ok_or("no `observe apiset-summary` line")?;
+    let expect = format!("contracts={} ", contracts.len());
+    if !summary.starts_with(&expect) || !summary.ends_with(" malformed=0") {
+        return Err(format!("summary `{summary}` disagrees with the {} contract lines", contracts.len()));
+    }
+    let build = build.ok_or("no `observe peb-version` line")?;
+    Ok((contracts, build, format!("PEB->ApiSetMap, schema size {size}, sha256 {sha256}")))
+}
+
+/// `api-ref import-apiset-observed <stdout>`: `api/apiset.txt` from the
+/// in-memory schema an `m9_version_probe` run printed.
+pub fn import_apiset_observed(stdout: &Path) -> Result<()> {
+    let text = util::read(stdout)?;
+    let (contracts, build, source) = parse_observed_apiset(&text).map_err(|e| format!("{}: {e}", stdout.display()))?;
+    let name = stdout.strip_prefix(util::root()).unwrap_or(stdout).display().to_string();
+    write_apiset(
+        &contracts,
+        &format!("build 10.0.{build}, observed by m9_version_probe"),
+        &format!("{name}: {source}"),
+        "import-apiset-observed <m9_version_probe stdout>",
+    )
+}
+
+fn write_apiset(contracts: &[Contract], title: &str, source: &str, command: &str) -> Result<()> {
     let mut out = String::new();
-    out.push_str("# API set contracts -> host DLL, Windows 10 22H2 (10.0.19045).\n");
-    let _ = writeln!(out, "# source: apisetschema.dll, sha256 {sha256}, symbol server key {key}");
+    let _ = writeln!(out, "# API set contracts -> host DLL, {title}.");
+    let _ = writeln!(out, "# source: {source}");
     out.push_str("#   (see api/reference/SOURCES.md). Only contract and host DLL names are kept.\n");
-    out.push_str("# generated by: cargo xtask api-ref import-apiset <apisetschema.dll>   (do not edit by hand)\n");
+    let _ = writeln!(out, "# generated by: cargo xtask api-ref {command}   (do not edit by hand)");
     out.push_str("#\n");
     out.push_str("# columns: contract  host  [importer=host ...]\n");
     out.push_str("#   host          `-` when the schema names none: loading the contract fails\n");
@@ -281,7 +358,7 @@ pub fn import_apiset(dll: &Path) -> Result<()> {
     out.push_str("# through api-ms-win-core-file-l1-2-3. Used by the coverage report and,\n");
     out.push_str("# from M1, by the loader.\n");
     let (mut hosted, mut exceptions) = (0, 0);
-    for c in &contracts {
+    for c in contracts {
         let _ = write!(out, "{:<56} {}", c.name, c.host.as_deref().unwrap_or("-"));
         for (importer, host) in &c.exceptions {
             let _ = write!(out, " {importer}={host}");
@@ -354,6 +431,38 @@ mod tests {
             }
         );
         assert_eq!((c[1].host.as_deref(), c[2].host.as_deref()), (None, None));
+    }
+
+    #[test]
+    fn reads_an_observed_schema() {
+        let run = "m9 version probe: start\n\
+observe peb-version major=10 minor=0 build=26100 csd=0x0 platform=2\n\
+observe apiset-memory size=1000 sha256=ab12\n\
+observe apiset-header version=6 size=1000 flags=0x1 count=2\n\
+observe apiset api-ms-win-core-io-l1-1-1 kernelbase.dll kernel32.dll=kernelbase.dll\n\
+observe apiset ext-ms-win-none-l1-1-0 -\n\
+observe apiset-summary contracts=2 hosted=1 exceptions=1 sealed=2 malformed=0\n";
+        let (c, build, source) = parse_observed_apiset(run).unwrap();
+        assert_eq!(build, "26100");
+        assert_eq!(source, "PEB->ApiSetMap, schema size 1000, sha256 ab12");
+        assert_eq!(
+            c[0],
+            Contract {
+                name: "api-ms-win-core-io-l1-1-1".into(),
+                host: Some("kernelbase.dll".into()),
+                exceptions: vec![("kernel32.dll".into(), "kernelbase.dll".into())],
+            }
+        );
+        assert_eq!(c[1].host, None);
+        // A count the summary does not confirm, an unsorted list, a hashed
+        // length the probe flagged, an empty exception host, another schema
+        // version.
+        assert!(parse_observed_apiset(&run.replace("contracts=2", "contracts=3")).is_err());
+        assert!(parse_observed_apiset(&run.replace("ext-ms-win-none", "api-ms-win-a")).is_err());
+        assert!(parse_observed_apiset(&run.replace(" -\n", " - hashed-length-mismatch\n")).is_err());
+        assert!(parse_observed_apiset(&run.replace("=kernelbase.dll", "=(empty)")).is_err());
+        assert!(parse_observed_apiset(&format!("{run}observe apiset-unsupported version=4\n")).is_err());
+        assert!(parse_observed_apiset(&run.replace("observe apiset-memory", "observe x")).is_err());
     }
 
     #[test]
