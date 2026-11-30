@@ -11,20 +11,22 @@
 //! level 5 (Task 32) MMDeviceEnumerator's class, level 6 (D507) its name,
 //! level 7 (Task 35) the FIPS policy, level 8 (Task 51, D595) the build
 //! values of 10.0.26100, which also replace level 1's 19045 where a store
-//! still holds it ([`superseded`]).
+//! still holds it ([`superseded`]), level 9 (Task 51, D604) the client
+//! edition's values and the update revision 8037 from the client run.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 8;
+pub const LEVEL: u32 = 9;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
 pub const REG_BINARY: u32 = 3;
 pub const REG_DWORD: u32 = 4;
 pub const REG_LINK: u32 = 6;
+pub const REG_MULTI_SZ: u32 = 7;
 
 /// What the seeds depend on: the prefix user's SID and name.
 #[derive(Clone, Copy, Debug)]
@@ -54,6 +56,11 @@ pub fn sz(s: &str) -> Vec<u8> {
 /// A `REG_LINK` payload: the target's UTF-16LE, without a NUL.
 pub fn link(s: &str) -> Vec<u8> {
     s.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
+/// A `REG_MULTI_SZ` payload: each string with its NUL, then one more NUL.
+pub fn multi_sz(items: &[&str]) -> Vec<u8> {
+    items.iter().flat_map(|s| s.encode_utf16().chain([0])).chain([0]).flat_map(u16::to_le_bytes).collect()
 }
 
 pub fn dword(v: u32) -> Vec<u8> {
@@ -91,7 +98,8 @@ fn entries(ctx: &Context<'_>) -> Vec<Entry> {
         // 1 seeded `CurrentBuild` and `CurrentBuildNumber` "19045" here
         // until D595 moved them to level 8 ([`version_entries`]). The
         // edition values (`ProductName`, `EditionID`, `InstallationType`)
-        // are client values that wait on a client run (D594 rule 3).
+        // are the client's, as the client run shows them (D604); its other
+        // values are level 9's ([`client_entries`]).
         Entry {
             values: vec![
                 ("CurrentMajorVersionNumber", REG_DWORD, dword(10)),
@@ -390,7 +398,7 @@ pub const CURRENT_VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion
 /// 10.0.26100.33828). The release strings (`BuildLab`, `BuildLabEx`,
 /// `BuildBranch`) name 24H2's release build, 26100.1, not the update
 /// revision; `UBR`, `BaseBuildRevisionNumber` and `LCUVer` carry the update
-/// revision and wait on the user's choice of revision (D594).
+/// revision and are level 9's, from the client run ([`client_entries`]).
 fn version_entries() -> Vec<Entry> {
     vec![Entry {
         level: 8,
@@ -408,6 +416,52 @@ fn version_entries() -> Vec<Entry> {
         ],
     }]
 }
+
+/// Level 9 (M9 Task 51, D604): the client run of `m9_version_probe`
+/// (`docs/m9-evidence/task51-version-r2-win11-client/`, Windows 11 Pro,
+/// LCUVer 10.0.26100.8037). The update revision the API set schema comes
+/// from: `UBR` 8037 and `LCUVer` (`registry-cv UBR r=0 type=4 size=4
+/// data=8037/0x1f65`, `registry-cv LCUVer ... data=10.0.26100.8037`),
+/// `BaseBuildRevisionNumber` 1 as the client has it; the client edition's
+/// `CompositionEditionID`, `CurrentType` and `SoftwareType`; and
+/// `ProductOptions` (`registry-product-options ProductType ... WinNT`,
+/// `ProductSuite ... Terminal Server`), which `VER_SUITE_SINGLEUSERTS`
+/// mirrors. The client's build 26200 and `DisplayVersion` "25H2" are its
+/// enablement package's and are not taken (level 8 keeps 24H2's); nor is
+/// anything private to the machine (`ProductId`, `DigitalProductId*`,
+/// `InstallDate`, `InstallTime`, `RegisteredOwner`, `BuildGUID`).
+fn client_entries() -> Vec<Entry> {
+    vec![
+        Entry {
+            level: 9,
+            hive: HiveKind::Machine,
+            path: CURRENT_VERSION,
+            flags: 0,
+            values: vec![
+                ("UBR", REG_DWORD, dword(8037)),
+                ("BaseBuildRevisionNumber", REG_DWORD, dword(1)),
+                ("LCUVer", REG_SZ, sz("10.0.26100.8037")),
+                ("CompositionEditionID", REG_SZ, sz("Enterprise")),
+                ("CurrentType", REG_SZ, sz("Multiprocessor Free")),
+                ("SoftwareType", REG_SZ, sz("System")),
+            ],
+        },
+        Entry {
+            level: 9,
+            hive: HiveKind::Machine,
+            path: PRODUCT_OPTIONS,
+            flags: 0,
+            values: vec![
+                ("ProductType", REG_SZ, sz("WinNT")),
+                ("ProductSuite", REG_MULTI_SZ, multi_sz(&["Terminal Server"])),
+            ],
+        },
+    ]
+}
+
+/// `HKLM\SYSTEM\ControlSet001\Control\ProductOptions` (reached through
+/// `CurrentControlSet`).
+pub const PRODUCT_OPTIONS: &str = r"SYSTEM\ControlSet001\Control\ProductOptions";
 
 /// Values an earlier level seeded that a later level changes (D595): a
 /// value that still holds exactly its old seed (type and bytes) is the
@@ -441,7 +495,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(com_entries())
         .chain(audio_entries())
         .chain(crypto_entries())
-        .chain(version_entries());
+        .chain(version_entries())
+        .chain(client_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

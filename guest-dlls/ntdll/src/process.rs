@@ -148,8 +148,9 @@ pub extern "system" fn RtlDecodeSystemPointer(ptr: u64) -> u64 {
 // ------------------------------------------------------------ version
 
 /// The real version (D587, D595): 10.0.26100, a workstation. The suite
-/// mask and product type are client values that wait on a client run
-/// (D594 rule 3); Server 2025 answers 0x190 and 3.
+/// mask and product type are the client's, as its run of `m9_version_probe`
+/// shows them (`rtl-get-version-exw ... suite=0x100 product=1`, D604);
+/// Server 2025 answers 0x190 and 3.
 pub(crate) const VERSION: Version = Version {
     major: nt_types::layout::OS_MAJOR,
     minor: nt_types::layout::OS_MINOR,
@@ -157,8 +158,8 @@ pub(crate) const VERSION: Version = Version {
     platform: 2,
     sp_major: 0,
     sp_minor: 0,
-    // VER_SUITE_SINGLEUSERTS, the client value kept until the Windows 11
-    // client run (D594, D595); the oracle's Wine reports 0 (D602).
+    // VER_SUITE_SINGLEUSERTS, the client's (D604; its KUSER_SHARED_DATA
+    // mask also has VER_SUITE_TERMINAL); the oracle's Wine reports 0 (D602).
     suite: 0x100,
     product_type: 1,
 };

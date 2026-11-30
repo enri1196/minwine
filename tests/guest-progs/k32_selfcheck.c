@@ -202,11 +202,13 @@ static void names(void) {
     expect("GetCPInfoEx UTF-8", GetCPInfoExA(CP_UTF8, 0, &cp) && same(cp.CodePageName, "65001 (UTF-8)"));
 }
 
-// The suite mask a Windows 11 24H2 client reports: VER_SUITE_SINGLEUSERTS
-// (0x100), minwine's value until the user's Windows 11 client run settles
-// it (D594 rule 3, D595; Server 2025's run r1 shows the server's 0x190).
-// The oracle's Wine reports 0 under its registry-set 10.0.26100, so the
-// value is checked here and not printed in ntdll_m4 or k32_more (D602, D49).
+// The suite masks a Windows 11 24H2 client reports (its run of
+// m9_version_probe, D604): GetVersionExW and RtlGetVersion give
+// VER_SUITE_SINGLEUSERTS (0x100), KUSER_SHARED_DATA.SuiteMask (at
+// 0x7FFE02D0) also has VER_SUITE_TERMINAL (0x110); Server 2025's run r1
+// shows the server's 0x190. The oracle's Wine reports 0 under its
+// registry-set 10.0.26100, so the values are checked here and not printed
+// in ntdll_m4 or k32_more (D602, D49).
 typedef LONG(WINAPI *rtl_get_version_fn)(RTL_OSVERSIONINFOEXW *);
 
 static void version_suite(void) {
@@ -220,6 +222,8 @@ static void version_suite(void) {
         expect("RtlGetVersion succeeds", rtl(&r) == 0);
         expect("RtlGetVersion suite mask 0x100", r.wSuiteMask == VER_SUITE_SINGLEUSERTS);
     }
+    expect("KUSER_SHARED_DATA suite mask 0x110",
+           *(volatile const ULONG *)0x7FFE02D0 == (VER_SUITE_TERMINAL | VER_SUITE_SINGLEUSERTS));
 }
 
 void entry(void) {

@@ -455,7 +455,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   WM_PRINTCLIENT, the buffered animation draws its final state at once);
   dwmapi with composition on (DwmSetWindowAttribute validates 10.0.26100's
   attributes (D599), which have no effect under the compositor's frames and log
-  D376 restriction lines; DwmGetColorizationColor's default accent).
+  D376 restriction lines; DwmGetColorizationColor's default theme colour, D606).
 - gdi32's DC state, mapping, clipping, pens, shapes, palettes and the
   display DC, the functions the targets import (M9 Task 46, D438): SaveDC
   and RestoreDC, ROP2, stretch, fill and graphics modes, origins, map modes

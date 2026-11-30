@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D605
 - **Superseded by:** —
 
 **Decision.** `DllGetVersion` of minwine's `comctl32.dll` answers build

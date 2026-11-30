@@ -362,7 +362,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 8);
+    assert_eq!(seed::LEVEL, 9);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -495,7 +495,51 @@ fn a_level_7_store_moves_to_build_26100_and_keeps_a_programs_value() {
     assert_eq!(get("BuildLab"), Some((REG_SZ, seed::sz("26100.ge_release.240331-1435"))));
     assert_eq!(get("BuildLabEx"), Some((REG_SZ, seed::sz("26100.1.amd64fre.ge_release.240331-1435"))));
     assert_eq!(get("ProductName"), Some((REG_SZ, seed::sz("Windows 10 Pro"))), "a client value: unchanged (D594)");
-    assert_eq!(get("UBR"), None, "the update revision waits (D594)");
+    assert_eq!(get("UBR"), Some((REG_DWORD, seed::dword(8037))), "level 9's update revision (D604)");
+}
+
+/// Level 9 (M9 Task 51, D604): a store seeded at level 8 gains the client
+/// run's values: the update revision 8037, the client edition's values and
+/// `ProductOptions`; a value a program set is kept, and the build stays
+/// 24H2's 26100 (the client's 26200 is its enablement package's).
+#[test]
+fn a_level_8_store_gains_the_client_values_and_keeps_a_programs_value() {
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let comps: Vec<Vec<u16>> = seed::CURRENT_VERSION.split('\\').map(u).collect();
+    let mut t = Tree::new(1);
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        let mut id = ROOT;
+        for c in &comps {
+            id = txn.create_key(id, c, None, 0).unwrap().0;
+        }
+        txn.set_value(id, &u("CurrentBuild"), REG_SZ, &seed::sz("26100")).unwrap();
+        txn.set_value(id, &u("SoftwareType"), REG_SZ, &seed::sz("a program's own")).unwrap();
+        txn.set_seed_level(8).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.seed_level(), seed::LEVEL);
+    let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+    let k = t.key(t.lookup(ROOT, &refs).unwrap()).unwrap();
+    let get = |n: &str| k.value(&u(n)).map(|v| (v.ty, v.data.clone()));
+    assert_eq!(get("UBR"), Some((REG_DWORD, seed::dword(8037))));
+    assert_eq!(get("BaseBuildRevisionNumber"), Some((REG_DWORD, seed::dword(1))));
+    assert_eq!(get("LCUVer"), Some((REG_SZ, seed::sz("10.0.26100.8037"))));
+    assert_eq!(get("CompositionEditionID"), Some((REG_SZ, seed::sz("Enterprise"))));
+    assert_eq!(get("CurrentType"), Some((REG_SZ, seed::sz("Multiprocessor Free"))));
+    assert_eq!(get("SoftwareType"), Some((REG_SZ, seed::sz("a program's own"))));
+    assert_eq!(get("CurrentBuild"), Some((REG_SZ, seed::sz("26100"))));
+    assert_eq!(get("DisplayVersion"), None, "level 8's value; this store skipped it");
+    for private in ["ProductId", "DigitalProductId", "InstallDate", "RegisteredOwner", "BuildGUID"] {
+        assert_eq!(get(private), None, "{private} is the machine's own");
+    }
+    let po_comps: Vec<Vec<u16>> = seed::PRODUCT_OPTIONS.split('\\').map(u).collect();
+    let po_refs: Vec<&[u16]> = po_comps.iter().map(Vec::as_slice).collect();
+    let po = t.key(t.lookup(ROOT, &po_refs).unwrap()).unwrap();
+    assert_eq!(po.value(&u("ProductType")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("WinNT"))));
+    let suite = po.value(&u("ProductSuite")).unwrap();
+    assert_eq!((suite.ty, suite.data.len()), (seed::REG_MULTI_SZ, 34), "registry-product-options ProductSuite size=34");
+    assert_eq!(suite.data, seed::multi_sz(&["Terminal Server"]));
 }
 
 #[test]

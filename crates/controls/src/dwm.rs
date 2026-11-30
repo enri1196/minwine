@@ -128,9 +128,10 @@ pub fn extends_frame(margins: [i32; 4]) -> bool {
     margins != [0; 4]
 }
 
-/// DwmGetColorizationColor's answer: Windows 10's default accent colour
-/// (0xAARRGGBB, the default "ColorizationColor" of a new profile), not an
-/// opaque blend. Server 2025's profile answers 0xE3006FC4, opaque (r1
-/// `dwm-colorization-color`); a client profile's value waits on a client
-/// run (D599).
-pub const COLORIZATION: (u32, bool) = (0xC400_78D7, false);
+/// DwmGetColorizationColor's answer (0xAARRGGBB): 10.0.26100's default,
+/// 0xE3006FC4 with an opaque blend, as the client run and Server 2025's r1
+/// both answer (`dwm-colorization-color hr=0x0 color=0xe3006fc4 opaque=1`,
+/// D606). It is the default theme's colour, not a build constant: a user
+/// who picks another accent or theme changes it on Windows; minwine has no
+/// theme to change, so it keeps the default.
+pub const COLORIZATION: (u32, bool) = (0xE300_6FC4, true);

@@ -3472,7 +3472,7 @@ uxtheme.dll BufferedPaintRenderAnimation            tested   tests=conformance:u
 uxtheme.dll BufferedPaintStopAllAnimations          tested   tests=conformance:ux_selfcheck   # none plays: S_OK (D437)
 dwmapi.dll DwmSetWindowAttribute                    partial  tests=conformance:dwm_attrs,controls::tests::dwm_attributes   # 10.0.26100's settable attributes (D599), sizes and ranges, else E_INVALIDARG (ERROR_INSUFFICIENT_BUFFER for a DWORD to 5, 9 and 40); E_HANDLE for no window; none has a host effect (D376 restriction lines); DWMWA_CLOAK and DWMWA_PASSIVE_UPDATE_MODE set are E_NOTIMPL (D437)
 dwmapi.dll DwmExtendFrameIntoClientArea             partial  tests=conformance:dwm_attrs,controls::tests::dwm_attributes   # S_OK; the compositor's frame cannot extend into the client area (a D376 restriction line) (D437)
-dwmapi.dll DwmGetColorizationColor                  tested   tests=conformance:dwm_attrs,controls::tests::dwm_attributes   # Windows 10's default accent 0xC40078D7, not opaque; E_POINTER for a NULL output (D437)
+dwmapi.dll DwmGetColorizationColor                  tested   tests=conformance:dwm_attrs,controls::tests::dwm_attributes   # 10.0.26100's default theme colour 0xE3006FC4, opaque; E_POINTER for a NULL output (D437, D606)
 # M9 Task 46 (D442): window hooks, which no earlier task owned (POST rows
 # Notepad++ and SDL2 import).
 user32.dll SetWindowsHookExW                        partial  tests=nt_layer::hooks,runtime::windows,runtime::dispatch,conformance:hooks,conformance:hooks_oracle   # thread hooks of this process's threads and global hooks of this process; WH_JOURNAL* ERROR_ACCESS_DENIED; WH_SHELL and WH_DEBUG never called; HCBT_MOVESIZE and HCBT_QS not produced; low-level hooks see the process's own input (D442)

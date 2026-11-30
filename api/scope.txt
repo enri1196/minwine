@@ -2215,6 +2215,11 @@ plan kernelbase.dll WriteFileEx M9
 plan kernel32.dll ReadFileEx M9
 plan kernel32.dll WriteFileEx M9
 
+# D603: 10.0.26100's schema hosts the brokered file functions in kernelbase
+# (10.0.19045's in windows.storage.onecore.dll, a later-tier DLL). Hosting
+# alone does not put them in a finished milestone: they stay later, as they
+# were, beside kernelbase's MapViewOfFile3FromApp.
+plan api-ms-win-core-file-fromapp-l1-1-0.dll *                             later
 
 plan api-ms-win-crt-*|api-ms-win-core-*  *                                  host
 plan api-ms-win-*|ext-ms-win-*           *                                  later

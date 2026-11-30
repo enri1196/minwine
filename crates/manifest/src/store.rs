@@ -103,17 +103,28 @@ macro_rules! classes {
     };
 }
 
-/// Common-Controls 6.0.
-pub const COMCTL6: &str = concat!(
-    "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n",
-    "<!-- minwine's built-in assembly store (D316). -->\r\n",
-    "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\r\n",
-    "<assemblyIdentity type=\"win32\" name=\"Microsoft.Windows.Common-Controls\" version=\"6.0.19041.1\" ",
-    "processorArchitecture=\"amd64\" publicKeyToken=\"6595b64144ccf1df\"/>\r\n",
-    "<file name=\"comctl32.dll\">",
-    classes!("yes"),
-    "</file>\r\n</assembly>\r\n"
-);
+/// The Common-Controls 6.0 manifest for assembly version `$v`.
+macro_rules! comctl6 {
+    ($v:literal) => {
+        concat!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n",
+            "<!-- minwine's built-in assembly store (D316). -->\r\n",
+            "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\r\n",
+            "<assemblyIdentity type=\"win32\" name=\"Microsoft.Windows.Common-Controls\" version=\"",
+            $v,
+            "\" ",
+            "processorArchitecture=\"amd64\" publicKeyToken=\"6595b64144ccf1df\"/>\r\n",
+            "<file name=\"comctl32.dll\">",
+            classes!("yes"),
+            "</file>\r\n</assembly>\r\n"
+        )
+    };
+}
+
+/// Common-Controls 6.0: the version the client run shows for 10.0.26100.8037
+/// (`comctl-v6-context index=2 ... version="6.0.26100.8037"`, D605). Its
+/// versioned class names are `6.0.26100.8037!<class>`.
+pub const COMCTL6: &str = comctl6!("6.0.26100.8037");
 
 /// Common-Controls 5.82, the system default context's (run r1: without a
 /// manifest Windows redirects comctl32.dll to its 5.82 assembly, and
@@ -128,6 +139,13 @@ pub const COMCTL5: &str = concat!(
     classes!("no"),
     "</file>\r\n</assembly>\r\n"
 );
+
+/// Texts an earlier minwine wrote for a store file that a later one
+/// changes (D605): a prefix's file that still holds exactly one of them is
+/// minwine's, and is rewritten with [`FILES`]' text; any other content is
+/// kept, as someone may have edited it. Name in [`DIR`], old text.
+pub const SUPERSEDED: &[(&str, &str)] =
+    &[("amd64_microsoft.windows.common-controls_6595b64144ccf1df_6.0_none.manifest", comctl6!("6.0.19041.1"))];
 
 /// The store's files: name in [`DIR`], text.
 pub const FILES: &[(&str, &str)] = &[

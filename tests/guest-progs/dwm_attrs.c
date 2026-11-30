@@ -6,7 +6,8 @@
 // answers S_OK for every attribute and size and E_NOTIMPL for the
 // colorization colour, so the expected values are Windows 11 24H2's: which
 // attributes take a zero DWORD is native run r1 of m9_version_probe
-// (10.0.26100, D599); sizes and ranges are D437's and D599's reading of
+// (10.0.26100, D599), which the client run confirms (D606), as is the
+// colorization colour; sizes and ranges are D437's and D599's reading of
 // the SDK. Relations only: no addresses or handles.
 #include <stdio.h>
 #include <string.h>
@@ -109,11 +110,12 @@ int main(int argc, char **argv) {
     expect("extend null window", DwmExtendFrameIntoClientArea(NULL, &m), E_HANDLE);
     expect("extend destroyed window", DwmExtendFrameIntoClientArea(gone, &m), E_HANDLE);
 
-    // DwmGetColorizationColor: Windows 10's default accent, not opaque.
+    // DwmGetColorizationColor: 10.0.26100's default theme colour, opaque
+    // (the client run and r1 of m9_version_probe, D606).
     DWORD color = 0;
     BOOL opaque = 7;
     expect("colorization", DwmGetColorizationColor(&color, &opaque), S_OK);
-    int ok = color == 0xC40078D7 && opaque == FALSE;
+    int ok = color == 0xE3006FC4 && opaque == TRUE;
     printf("colorization value: %s (%#lx %d)\n", ok ? "ok" : "FAIL", color, opaque);
     fails += !ok;
     expect("colorization null color", DwmGetColorizationColor(NULL, &opaque), E_POINTER);

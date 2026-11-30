@@ -6,7 +6,7 @@ Generated files. Do not edit by hand; regenerate with `cargo xtask api-ref`.
 |---|---|---|---|
 | `exports-x64.tsv` | [mingw-w64](https://github.com/mingw-w64/mingw-w64) `mingw-w64-crt/lib64` + `lib-common` `.def` files, preprocessed for x86-64 | `dbbc8e99d9b85408f2c0a5565cb689c44eef0650` | Public domain (DISCLAIMER.PD); ZPL 2.1 for parts so marked |
 | `nt-syscalls-x64.tsv` | [j00ru/windows-syscalls](https://github.com/j00ru/windows-syscalls) `x64/csv/nt.csv` | `8a6806ac9148633e8afbbdb42e6002930b002741` | No license file; only function names and presence flags are kept |
-| `../apiset.txt` | `apisetschema.dll` 10.0.19041.2788 (Windows 10 22H2, KB5025297, 19045.2913) from the Microsoft symbol server | sha256 `714abf6fb87298d04c3137fb2a53c86335fb6fbe1f3d922a000293482b21b576` | Microsoft binary, not committed; only contract and host DLL names are kept |
+| `../apiset.txt` | the in-memory API set schema (`PEB->ApiSetMap`) of a Windows 11 Pro client at 10.0.26100.8037, printed by `m9_version_probe` (`docs/m9-evidence/task51-version-r2-win11-client/run1/m9_version_probe-stdout.txt`) | schema sha256 `7fd618278d7252e99218e10a1beb8dd78cdd97f710c8ae2824e179c86c3da1d5` (170,392 bytes) | Microsoft data, not committed as a binary; only contract and host DLL names are kept |
 
 ## What they contain
 
@@ -26,14 +26,21 @@ Generated files. Do not edit by hand; regenerate with `cargo xtask api-ref`.
   488 syscall stubs are 488 of the 489 names; the 489th, `NtQuerySystemTime`,
   is a kernel service whose ntdll export is a user-mode body (it reads
   `KUSER_SHARED_DATA`), which r1 lists as `syscall-nonstub`.
-- `../apiset.txt`: the API set schema (version 6) of Windows 10 22H2
-  (10.0.19045), the previous target, until M9 Task 51 regenerates it from
-  native evidence (D594 rule 1): 891
-  contracts with their default host and importer exceptions (format in
-  `docs/abi.md`). The binary comes from 19045.2913, the newest 22H2 build
-  that [Winbindex](https://winbindex.m417z.com/?file=apisetschema.dll)
-  lists and the symbol server still serves. All 211 core-tier contracts in
-  `exports-x64.tsv` resolve through it.
+- `../apiset.txt`: the API set schema (version 6) of the target build,
+  10.0.26100 at update revision 8037 (D603): 981 contracts, 843 with a
+  default host, 6 importer exceptions (format in `docs/abi.md`). It is the
+  schema a Windows 11 Pro client had loaded (`PEB->ApiSetMap`), printed by
+  run 1 of the client run of `m9_version_probe`; the machine runs 25H2
+  (build 26200), which is 24H2's 26100 code base with an enablement package
+  (`LCUVer` 10.0.26100.8037, `apisetschema.dll` 10.0.26100.7705). Its
+  contract and host lines equal those of the file's `.apiset` section,
+  which the same run printed (the two byte strings differ in layout: 170,392
+  and 170,372 bytes). The Microsoft symbol server serves no 26100
+  `apisetschema.dll` (D594). Server 2025's schema (run r1, 10.0.26100.33828)
+  has the same contracts (four with another last version number), plus one
+  in-memory extension entry, and hosts 27 of them differently (D603). All 211 core-tier contracts in `exports-x64.tsv`
+  resolve through it. The previous file was Windows 10 22H2's
+  (`apisetschema.dll` 10.0.19041.2788, 891 contracts, D18).
 
 ## Known gaps
 
@@ -59,11 +66,11 @@ cargo xtask api-ref import-mingw /tmp/mingw-w64        # needs a C preprocessor 
 git clone https://github.com/j00ru/windows-syscalls /tmp/windows-syscalls
 cargo xtask api-ref import-syscalls /tmp/windows-syscalls
 
-# symbol server key = TimeDateStamp (8 hex digits) + SizeOfImage (hex)
-curl -fL -o /tmp/apisetschema.dll \
-  https://msdl.microsoft.com/download/symbols/apisetschema.dll/71AFFC1B20000/apisetschema.dll
-sha256sum /tmp/apisetschema.dll    # must match the table above
-cargo xtask api-ref import-apiset /tmp/apisetschema.dll
+# the schema of a native m9_version_probe run (D594, D603); the header
+# records the file, the schema's size and SHA-256, the edition and LCUVer
+cargo xtask api-ref import-apiset-observed \
+  docs/m9-evidence/task51-version-r2-win11-client/run1/m9_version_probe-stdout.txt
+# (an apisetschema.dll file still works: cargo xtask api-ref import-apiset <dll>)
 
 cargo xtask api-status --write && cargo xtask api-status --check
 ```

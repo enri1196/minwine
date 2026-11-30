@@ -797,7 +797,7 @@ mod dwm_attributes {
         assert!(!extends_frame([0; 4]));
         assert!(extends_frame([0, 0, 25, 0]));
         assert!(extends_frame([-1; 4]));
-        assert_eq!(COLORIZATION, (0xC400_78D7, false));
+        assert_eq!(COLORIZATION, (0xE300_6FC4, true), "10.0.26100's default (D606)");
     }
 }
 

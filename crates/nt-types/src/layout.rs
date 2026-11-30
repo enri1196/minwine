@@ -222,9 +222,30 @@ pub mod kuser_shared_data {
     /// `BOOLEAN ProcessorFeatures[64]`, indexed by `PF_*`.
     pub const PROCESSOR_FEATURES: usize = 0x274;
     pub const PROCESSOR_FEATURES_COUNT: usize = 64;
+    /// `ULONG SuiteMask`: the client's 0x110, VER_SUITE_TERMINAL |
+    /// VER_SUITE_SINGLEUSERTS (client run `kusd-suite-mask 0x110`, which
+    /// `RtlGetSuiteMask` also answers; D604). `RtlGetVersion`'s `wSuiteMask`
+    /// is 0x100 on the same machine (`rtl-get-version-exw ... suite=0x100`).
     pub const SUITE_MASK: usize = 0x2D0;
+    pub const SUITE_MASK_VALUE: u32 = 0x110;
     pub const KD_DEBUGGER_ENABLED: usize = 0x2D4;
+    /// `UCHAR MitigationPolicies`: `NXSupportPolicy:2`,
+    /// `SEHValidationPolicy:2`, `CurDirDevicesSkippedForDlls:2`. The client's
+    /// 0x0A, NX opt-in and SEH validation policy 2 (client run
+    /// `kusd-mitigation-policies 0xa`; Server 2025's is 3, NX opt-out). Both
+    /// policies govern 32-bit processes; a 64-bit process always has DEP
+    /// (D604).
+    pub const MITIGATION_POLICIES: usize = 0x2D5;
+    pub const MITIGATION_POLICIES_VALUE: u8 = 0x0A;
     pub const NUMBER_OF_PHYSICAL_PAGES: usize = 0x2E8;
+    /// `ULONG SharedDataFlags`: bit 8 `DbgMultiSessionSku`, the edition's
+    /// (client run `kusd-shared-data-flags 0x10c`/`0x10d`). Bit 0
+    /// `DbgErrorPortPresent` (the error port is up: the state of a service,
+    /// which changed between the client's runs) and the UAC bits 1 to 3
+    /// (elevation, file and registry virtualization, installer detection),
+    /// which minwine does not implement, stay clear (D604).
+    pub const SHARED_DATA_FLAGS: usize = 0x2F0;
+    pub const SHARED_DATA_FLAGS_VALUE: u32 = 0x100;
     /// `ULONGLONG TestRetInstruction`: a `ret` (0xC3), r1
     /// `kusd-test-ret-instruction 0xc3` (D595).
     pub const TEST_RET_INSTRUCTION: usize = 0x2F8;

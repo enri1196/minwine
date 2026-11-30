@@ -370,8 +370,8 @@ cargo xtask decisions [--check|--index] # validate docs/decisions/ and regenerat
   (truncate them). `NTSTATUS` is 32 bits.
 - **`.def` directives are case-sensitive** (`HeapSize` is an export,
   `HEAPSIZE` a directive). `a == b` means the DLL exports `b`.
-- **API set lookup is not a glob.** `api/apiset.txt` is a real 10.0.19045
-  schema dump. Match names the Windows way: drop the last `-N` and compare
+- **API set lookup is not a glob.** `api/apiset.txt` is a real 10.0.26100
+  schema dump (a Windows 11 client's in-memory schema, D603). Match names the Windows way: drop the last `-N` and compare
   the rest. Honour the `importer=host` exceptions (`docs/abi.md`, D18).
 - **The Windows-gnu target always links `-lgcc_eh -lgcc`.** llvm-mingw has
   no libgcc, so `guest-build` supplies empty archives (D16). An undefined

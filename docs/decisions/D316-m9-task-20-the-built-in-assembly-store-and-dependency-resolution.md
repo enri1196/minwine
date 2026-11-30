@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D605
 - **Superseded by:** —
 
 **Decision.** The prefix holds a minimal assembly store,

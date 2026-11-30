@@ -245,11 +245,11 @@ fn comctl6_compiles_and_resolves() {
         "minwine.test,processorArchitecture=\"amd64\",type=\"win32\",version=\"1.0.0.0\""
     );
     let cc = b.assembly(1);
-    assert_eq!(cc.version, [6, 0, 19041, 1]);
+    assert_eq!(cc.version, [6, 0, 26100, 8037]);
     assert_eq!(cc.flags, blob::ASM_STORE);
     assert_eq!(
         s16(&b, cc.identity),
-        "Microsoft.Windows.Common-Controls,processorArchitecture=\"amd64\",publicKeyToken=\"6595b64144ccf1df\",type=\"win32\",version=\"6.0.19041.1\""
+        "Microsoft.Windows.Common-Controls,processorArchitecture=\"amd64\",publicKeyToken=\"6595b64144ccf1df\",type=\"win32\",version=\"6.0.26100.8037\""
     );
     let f = b.find(blob::S_DLL, w("COMCTL32.DLL").into_iter()).expect("case folds");
     assert_eq!(f.roster, 2);
@@ -259,7 +259,7 @@ fn comctl6_compiles_and_resolves() {
     let d = &bytes[c.data.off as usize..];
     let rd = |o: usize| u32::from_le_bytes(d[o..o + 4].try_into().unwrap()) as usize;
     let name: Vec<u16> = d[rd(12)..rd(12) + rd(8)].chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect();
-    assert_eq!(String::from_utf16(&name).unwrap(), "6.0.19041.1!Button");
+    assert_eq!(String::from_utf16(&name).unwrap(), "6.0.26100.8037!Button");
     assert_eq!(policy::os(Some(&b)), Os::Win10);
 }
 

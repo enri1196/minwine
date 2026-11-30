@@ -77,17 +77,38 @@ fn publish(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-/// The built-in assembly store's manifests (D316), where missing. A
-/// failure does not stop the run: the resolver falls back to the same
-/// built-in text.
+/// The built-in assembly store's manifests (D316), where missing, and
+/// where a file still holds an older minwine's text (D605). A failure does
+/// not stop the run: the resolver falls back to the same built-in text.
 fn write_store(drive_c: &Path) -> io::Result<()> {
     let dir = ensure_dir(drive_c, "Windows/WinSxS/Manifests")?;
     for (name, text) in manifest::store::FILES {
         if !present(&dir, name)? {
             publish(&dir, name, text.as_bytes())?;
+        } else if let Ok(old) = fs::read(dir.join(name))
+            && manifest::store::SUPERSEDED.iter().any(|(n, t)| n == name && t.as_bytes() == old)
+        {
+            replace(&dir, name, text.as_bytes())?;
         }
     }
     Ok(())
+}
+
+/// Replace `dir/name` with `bytes` completely or not at all: a temporary
+/// file renamed over it.
+fn replace(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let temp = dir.join(format!(".minwine-replace-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let result = (|| {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&temp, dir.join(name))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
 }
 
 /// Where a fixed known folder lives below `drive_c`, for `user` (D326).
@@ -226,6 +247,13 @@ mod tests {
         fs::write(&first, "edited").unwrap();
         Prefix::new(&base, Some("tester")).unwrap();
         assert_eq!(fs::read_to_string(&first).unwrap(), "edited", "an existing file stays");
+        // A file still holding an older minwine's text is rewritten (D605).
+        let (old_name, old_text) = manifest::store::SUPERSEDED[0];
+        fs::write(dir.join(old_name), old_text).unwrap();
+        Prefix::new(&base, Some("tester")).unwrap();
+        let now = manifest::store::FILES.iter().find(|(n, _)| *n == old_name).unwrap().1;
+        assert_eq!(fs::read_to_string(dir.join(old_name)).unwrap(), now);
+        assert!(now.contains("version=\"6.0.26100.8037\"") && old_text.contains("version=\"6.0.19041.1\""));
         let _ = fs::remove_dir_all(&base);
     }
 

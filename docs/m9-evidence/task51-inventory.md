@@ -137,3 +137,55 @@ bcrypt (outside this task): D569, D570, D574, D583, D588.
 - `crates/cng/src/hash.rs` "the seven of build 19045": bcrypt history.
 - `tests/guest-progs/m9_actctx_probe.c` ("10.0.19045 and 26100 alike"),
   `m9_bcrypt_hash_probe.c` (runner note): probe history.
+
+## Status at the end of Task 51's implementation (slice 2b)
+
+Each item above is re-based with evidence or recorded as unchanged. Runs:
+r1 (`task51-version-r1-windows/`, Windows Server 2025, 10.0.26100.33828)
+and the client run (`task51-version-r2-win11-client/`, Windows 11 Pro,
+25H2 build 26200 on 24H2's code base, LCUVer 10.0.26100.8037).
+
+| # | Status |
+|---|---|
+| a1 | re-based: `OS_BUILD` 26100 (D595, r1 `peb-version`); the client's 26200 is its enablement package's and not taken (D604) |
+| a2 | re-based (build) and confirmed: suite 0x100, product type 1 (client `rtl-get-version-exw`, D604) |
+| a3 | re-based: build, `TestRetInstruction`, `ActiveGroupCount` (D595); `SuiteMask` 0x110, `MitigationPolicies` 0x0A, `SharedDataFlags` 0x100 (client `kusd-*`, D604); product type 1 confirmed; `VirtualizationFlags`, `QpcData`, `LargePageMinimum` unchanged with reasons (D595, D604) |
+| a4 | unchanged, confirmed by r1 and the client (`peb-csd-version`, platform 2; D595) |
+| a5 | unchanged: page allocations; 26100's PEB ends at 0x7BD on both runs (D595) |
+| a6 | unchanged, not re-based: no 26100 layout evidence was taken; minwine's entries are written by the runtime and never read back (D55); a follow-up only if a program reads past the 0x120 bytes minwine writes |
+| a7 | unchanged: QPC 10 MHz and the 0x720-byte structure confirmed by r1 and the client (`kusd-qpc-frequency`, `kusd-page-last-nonzero`; D595) |
+| a8 | re-based: build values, level 8 (D595, r1); client edition values and update revision 8037, level 9 (D604, client `registry-cv`, `registry-product-options`) |
+| a9 | confirmed: `PRODUCT_PROFESSIONAL` (client `win32-product-info`, D604) |
+| a10 | confirmed: 6.2.9200 (r1 and client `win32-*`) |
+| a11 | unchanged: the Windows 10 GUID selects the real version, now 26100 (D595; no run with a `supportedOS` manifest) |
+| a12 to a16 | re-based from r1 (D597); the client's `classes` family did not run (its VM went down there) |
+| a17, a18 | unchanged: SDK constants unchanged since Vista; the comments that name 10.0.19045 say where they were checked |
+| a19 | re-based: Common-Controls 6.0.26100.8037 and `6.0.26100.8037!<class>` (client `comctl-v6-context`, D605); 5.82.19041.1 kept, no evidence (D605) |
+| a20 | re-based from r1, confirmed by the client: build 10586 (D598, D605) |
+| a21 | re-based from r1 (D599), confirmed by the client; colorization 0xE3006FC4, opaque (D606) |
+| a22 | re-based in slice 3 (D602) |
+| a23, a24, a25 | re-based: the 24H2 column (D596); `api/apiset.txt` now comes from `import-apiset-observed`, whose header names the file, the schema's size and SHA-256, the edition and LCUVer (D603); `import-apiset` (from a file) keeps its "Windows 10 22H2 (10.0.19045)" title, true of the one file it imported, and no 26100 file is on the symbol server (D594) |
+| a26 | re-based with the values they test (slices 2a, 2b) |
+| a27 | re-recorded in slice 3 (D602) |
+| a28, a29, a30, a31 | text updated with their items (slices 2a, 2b) |
+| b1 | regenerated from the client run's in-memory schema, 981 contracts (D603) |
+| b2 | regenerated (`apiset-table`) |
+| b3 | regenerated in slice 2a (D596) |
+| b4 | regenerated; unchanged by b1 once `api/scope.txt` keeps `api-ms-win-core-file-fromapp-l1-1-0` later (D603) |
+| b5 | updated (slices 2a, 2b) |
+| b6 | regenerated in a scratch file: byte-for-byte equal, so unchanged (D603) |
+| D9, D31, D37, D59, D304, D314 | amended by D595 (and D31, D304 by D604) |
+| D17 | amended by D602 |
+| D18 | amended by D594 and D603 |
+| D47 | amended by D596 |
+| D103, D305, D307, D318, D325, D435, D505 | re-checked against the new schema: every host they name is unchanged (D603) |
+| D174, D175 | moot under D587; unchanged (slice 2a) |
+| D316 | amended by D605 |
+| D398 | amended by D598 |
+| D437 | amended by D599 and D606 |
+| D493 | unchanged: a rule Windows 11 shares |
+| D53, D56, D77 | unchanged (slice 2a: no 26100 difference shown) |
+| D594, D595, D598, D599, D602 | amended by D603 to D606 |
+
+The 26 decisions listed as unchanged keep that status: neither run shows a
+difference in what they rule.

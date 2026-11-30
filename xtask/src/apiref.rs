@@ -281,10 +281,17 @@ pub fn import_apiset(dll: &Path) -> Result<()> {
 /// contract per line in `api/apiset.txt`'s columns, sorted by name. Refuses
 /// a run whose schema was not version 6, whose summary disagrees with its
 /// lines, or with a contract whose hashed length is not its name minus the
-/// last `-N`.
+/// last `-N`. Returns the contracts, the header's title and its source.
+///
+/// The title names the edition (`rtl-device-family-strings`: client for
+/// `Windows.Desktop`, server for `Windows.Server`) and the update the schema
+/// belongs to, `LCUVer` from `registry-cv` (D603): a 25H2 machine reports
+/// build 26200 in the PEB but runs 24H2's 26100 code base, whose cumulative
+/// update `LCUVer` names. Without those lines it is the PEB's build.
 pub fn parse_observed_apiset(text: &str) -> Result<(Vec<Contract>, String, String)> {
     let mut contracts: Vec<Contract> = Vec::new();
     let (mut memory, mut build, mut summary) = (None, None, None);
+    let (mut lcu, mut family) = (None, None);
     for (n, line) in text.lines().enumerate().map(|(i, l)| (i + 1, l.trim_end())) {
         let at = |msg: &str| format!("line {n}: {msg}");
         if line.starts_with("observe apiset-unsupported") {
@@ -295,6 +302,13 @@ pub fn parse_observed_apiset(text: &str) -> Result<(Vec<Contract>, String, Strin
                 Some((field("size=").ok_or_else(|| at("no size"))?, field("sha256=").ok_or_else(|| at("no sha256"))?));
         } else if let Some(rest) = line.strip_prefix("observe peb-version ") {
             build = rest.split_whitespace().find_map(|f| f.strip_prefix("build=").map(str::to_string));
+        } else if let Some(rest) = line.strip_prefix("observe registry-cv LCUVer ") {
+            lcu = rest
+                .split_whitespace()
+                .find_map(|f| f.strip_prefix("data="))
+                .map(|d| d.trim_end_matches("\\u0000").to_string());
+        } else if let Some(rest) = line.strip_prefix("observe rtl-device-family-strings ") {
+            family = rest.split_whitespace().find_map(|f| f.strip_prefix("family=").map(str::to_string));
         } else if let Some(rest) = line.strip_prefix("observe apiset-summary ") {
             summary = Some(rest.to_string());
         } else if let Some(rest) = line.strip_prefix("observe apiset ") {
@@ -325,21 +339,28 @@ pub fn parse_observed_apiset(text: &str) -> Result<(Vec<Contract>, String, Strin
         return Err(format!("summary `{summary}` disagrees with the {} contract lines", contracts.len()));
     }
     let build = build.ok_or("no `observe peb-version` line")?;
-    Ok((contracts, build, format!("PEB->ApiSetMap, schema size {size}, sha256 {sha256}")))
+    let edition = match family.as_deref() {
+        Some("Windows.Desktop") => "client (Windows.Desktop) ".to_string(),
+        Some("Windows.Server") => "server (Windows.Server) ".to_string(),
+        Some(f) => format!("{f} "),
+        None => String::new(),
+    };
+    let title = match lcu {
+        Some(lcu) if lcu.split('.').nth(2) == Some(build.as_str()) => format!("{edition}{lcu} (LCUVer)"),
+        Some(lcu) => format!("{edition}{lcu} (LCUVer; the PEB reports build {build})"),
+        None => format!("{edition}build 10.0.{build}"),
+    };
+    let title = format!("{title}, observed by m9_version_probe");
+    Ok((contracts, title, format!("PEB->ApiSetMap, schema size {size}, sha256 {sha256}")))
 }
 
 /// `api-ref import-apiset-observed <stdout>`: `api/apiset.txt` from the
 /// in-memory schema an `m9_version_probe` run printed.
 pub fn import_apiset_observed(stdout: &Path) -> Result<()> {
     let text = util::read(stdout)?;
-    let (contracts, build, source) = parse_observed_apiset(&text).map_err(|e| format!("{}: {e}", stdout.display()))?;
+    let (contracts, title, source) = parse_observed_apiset(&text).map_err(|e| format!("{}: {e}", stdout.display()))?;
     let name = stdout.strip_prefix(util::root()).unwrap_or(stdout).display().to_string();
-    write_apiset(
-        &contracts,
-        &format!("build 10.0.{build}, observed by m9_version_probe"),
-        &format!("{name}: {source}"),
-        "import-apiset-observed <m9_version_probe stdout>",
-    )
+    write_apiset(&contracts, &title, &format!("{name}: {source}"), "import-apiset-observed <m9_version_probe stdout>")
 }
 
 fn write_apiset(contracts: &[Contract], title: &str, source: &str, command: &str) -> Result<()> {
@@ -356,8 +377,8 @@ fn write_apiset(contracts: &[Contract], title: &str, source: &str, command: &str
     out.push_str("# Lookup, as Windows does it: drop `.dll` and the last `-N` component of the\n");
     out.push_str("# requested name, and compare the rest case-insensitively with the contract\n");
     out.push_str("# name minus its last `-N`. So api-ms-win-core-file-l1-2-0.dll resolves\n");
-    out.push_str("# through api-ms-win-core-file-l1-2-3. Used by the coverage report and,\n");
-    out.push_str("# from M1, by the loader.\n");
+    out.push_str("# through whichever api-ms-win-core-file-l1-2-N the schema lists. Used by\n");
+    out.push_str("# the coverage report and, from M1, by the loader.\n");
     let (mut hosted, mut exceptions) = (0, 0);
     for c in contracts {
         let _ = write!(out, "{:<56} {}", c.name, c.host.as_deref().unwrap_or("-"));
@@ -443,9 +464,23 @@ observe apiset-header version=6 size=1000 flags=0x1 count=2\n\
 observe apiset api-ms-win-core-io-l1-1-1 kernelbase.dll kernel32.dll=kernelbase.dll\n\
 observe apiset ext-ms-win-none-l1-1-0 -\n\
 observe apiset-summary contracts=2 hosted=1 exceptions=1 sealed=2 malformed=0\n";
-        let (c, build, source) = parse_observed_apiset(run).unwrap();
-        assert_eq!(build, "26100");
+        let (c, title, source) = parse_observed_apiset(run).unwrap();
+        assert_eq!(title, "build 10.0.26100, observed by m9_version_probe");
         assert_eq!(source, "PEB->ApiSetMap, schema size 1000, sha256 ab12");
+        // A client run on an enablement-package build: the edition and
+        // LCUVer name the schema (D603).
+        let client = run.replace("build=26100", "build=26200")
+            + "observe rtl-device-family-strings result=0x0 family-size=32 form-size=16 family=Windows.Desktop form=Unknown\n\
+observe registry-cv LCUVer r=0 type=1 size=32 data=10.0.26100.8037\\u0000\n";
+        assert_eq!(
+            parse_observed_apiset(&client).unwrap().1,
+            "client (Windows.Desktop) 10.0.26100.8037 (LCUVer; the PEB reports build 26200), observed by m9_version_probe"
+        );
+        let server = client.replace("build=26200", "build=26100").replace("Windows.Desktop", "Windows.Server");
+        assert_eq!(
+            parse_observed_apiset(&server).unwrap().1,
+            "server (Windows.Server) 10.0.26100.8037 (LCUVer), observed by m9_version_probe"
+        );
         assert_eq!(
             c[0],
             Contract {

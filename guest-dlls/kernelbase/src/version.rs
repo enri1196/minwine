@@ -181,7 +181,8 @@ pub extern "system" fn IsProcessorFeaturePresent(feature: u32) -> u32 {
     imports::RtlIsProcessorFeaturePresent(feature) as u32
 }
 
-/// `PRODUCT_PROFESSIONAL`.
+/// `PRODUCT_PROFESSIONAL`, the client's (`win32-product-info result=1
+/// error=0 type=0x30`, D604; Server 2025 answers 8).
 const PRODUCT_PROFESSIONAL: u32 = 0x30;
 
 /// `BOOL GetProductInfo(DWORD dwOSMajorVersion, DWORD dwOSMinorVersion,

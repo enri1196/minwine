@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D606
 - **Superseded by:** —
 
 **Decision.** `DwmSetWindowAttribute` accepts and refuses the attributes

@@ -265,7 +265,11 @@ fn kuser_shared_data_version_fields() {
     // Native run r1 of m9_version_probe (D595).
     assert_eq!(u64_at(&b, kusd::TEST_RET_INSTRUCTION), 0xC3);
     assert_eq!(b[kusd::ACTIVE_GROUP_COUNT], 1);
-    assert_eq!(u32_at(&b, kusd::SUITE_MASK), 0, "a client value, waiting on a client run (D594)");
+    // The client run (D604).
+    assert_eq!(u32_at(&b, kusd::SUITE_MASK), 0x110);
+    assert_eq!(b[kusd::MITIGATION_POLICIES], 0x0A);
+    assert_eq!(u32_at(&b, kusd::SHARED_DATA_FLAGS), 0x100);
+    assert_eq!(b[0x2ED], 0, "VirtualizationFlags: the machine's (D604)");
 }
 
 #[test]

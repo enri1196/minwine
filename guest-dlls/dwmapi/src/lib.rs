@@ -134,8 +134,9 @@ pub extern "system" fn DwmExtendFrameIntoClientArea(hwnd: u64, margins: u64) -> 
 }
 
 /// `HRESULT DwmGetColorizationColor(DWORD *pcrColorization, BOOL
-/// *pfOpaqueBlend)`: Windows 10's default accent colour, 0xC40078D7, not an
-/// opaque blend (D437); a NULL output is E_POINTER.
+/// *pfOpaqueBlend)`: 10.0.26100's default theme colour, 0xE3006FC4, with
+/// an opaque blend (D606, amending D437's 0xC40078D7); a NULL output is
+/// E_POINTER.
 #[unsafe(no_mangle)]
 pub extern "system" fn DwmGetColorizationColor(color: u64, opaque: u64) -> u32 {
     if color == 0 || opaque == 0 {

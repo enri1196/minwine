@@ -1,8 +1,8 @@
 //! API set names (`api-ms-win-*`, `ext-ms-win-*`) -> host DLL.
 //!
-//! The schema is `api/apiset.txt` (10.0.19045, D18), compiled into the
-//! static [`crate::apiset_table`] by `cargo xtask apiset-table`. Nothing is
-//! read at runtime. The lookup rule is the one in `docs/abi.md`: drop `.dll`
+//! The schema is `api/apiset.txt` (10.0.26100.8037, D18, D603), compiled
+//! into the static [`crate::apiset_table`] by `cargo xtask apiset-table`.
+//! Nothing is read at runtime. The lookup rule is the one in `docs/abi.md`: drop `.dll`
 //! and the last `-N` component, then compare the rest case-insensitively.
 
 use crate::apiset_table::APISETS;
@@ -61,7 +61,7 @@ mod tests {
 
     #[test]
     fn table_is_sorted_unique_and_keyed_by_the_rule() {
-        assert!(APISETS.len() > 800, "the 10.0.19045 schema has 891 contracts");
+        assert!(APISETS.len() > 900, "the 10.0.26100.8037 client schema has 981 contracts");
         assert!(APISETS.windows(2).all(|w| w[0].key < w[1].key));
         for s in APISETS {
             assert_eq!(key(&format!("{}-0.dll", s.key)), s.key);
@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn resolves_by_dropping_the_last_component() {
-        // The schema lists api-ms-win-core-file-l1-2-4 (or similar); any
+        // The schema lists api-ms-win-core-file-l1-2-5 (or similar); any
         // -l1-2-N request reaches it.
         let s = lookup("api-ms-win-core-file-l1-2-0.dll").unwrap();
         assert_eq!(s.key, "api-ms-win-core-file-l1-2");

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D604
 - **Superseded by:** —
 
 **Decision.** minwine reports build 26100 wherever it reported 19045, with

@@ -359,8 +359,9 @@ pub fn teb(info: &TebInfo) -> Vec<u8> {
 
 /// The `KUSER_SHARED_DATA` page: the static fields only. Version 10.0.26100
 /// (D587, D595), a workstation product on AMD64, `NtSystemRoot`
-/// `C:\Windows`, `TestRetInstruction` and one processor group (D595).
-/// The time and processor-feature fields are the runtime's, which keeps
+/// `C:\Windows`, `TestRetInstruction` and one processor group (D595);
+/// the client edition's suite mask, mitigation policies and shared-data
+/// flags (D604). The time and processor-feature fields are the runtime's, which keeps
 /// them live (`runtime::clock`, D53).
 pub fn kuser_shared_data() -> Vec<u8> {
     let mut b = vec![0u8; layout::PAGE_SIZE as usize];
@@ -376,6 +377,9 @@ pub fn kuser_shared_data() -> Vec<u8> {
     put32(&mut b, kusd::NT_MINOR_VERSION, layout::OS_MINOR);
     put64(&mut b, kusd::TEST_RET_INSTRUCTION, kusd::TEST_RET_INSTRUCTION_VALUE);
     b[kusd::ACTIVE_GROUP_COUNT] = 1;
+    put32(&mut b, kusd::SUITE_MASK, kusd::SUITE_MASK_VALUE);
+    b[kusd::MITIGATION_POLICIES] = kusd::MITIGATION_POLICIES_VALUE;
+    put32(&mut b, kusd::SHARED_DATA_FLAGS, kusd::SHARED_DATA_FLAGS_VALUE);
     b
 }
 
