@@ -11,13 +11,13 @@ apisetschema.dll 26100.7705).
 run1/  m9_version_probe.exe sha256
        5fd853e23313e616b59e6c95df8e7b0bfabe658be9b3de835921e89ec642107c
        (the r1 binary, workflow run 46490587453, built from f58dae4), run
-       from PowerShell with "> m9_version_probe-stdout.txt" (stderr empty).
-       PowerShell wrote the file as UTF-16LE with a BOM and CRLF; the
-       received file (307,400 bytes) is no longer available, and this copy
-       is its conversion, `iconv -f UTF-16 -t UTF-8 | tr -d '\r'`, with no
-       other change. The VM went down during the run; PowerShell's redirect
-       lost its buffered tail, so stdout ends inside the syscall family
-       (the peb to apiset families are complete).
+       from cmd.exe with the second command in cmd.txt. The VM went down
+       during the classes family: stdout ends with "observe begin-classes"
+       (every family before it is complete). File as received. An earlier
+       attempt from PowerShell (UTF-16 output, its buffered tail lost from
+       inside the syscall family) agreed with it line for line except
+       kusd-cycles-per-yield (0x59 there) and bit 0 of
+       kusd-shared-data-flags (0x10d there and in run2); it is not filed.
 run2/  m9_version_probe-v2.exe sha256
        58fe0e6edf7c0e1277f49718aa1f0051e3a1ed6f7e66400d9aedf3fb4d6937bb
        (built locally with the pinned toolchain from the commit that adds
@@ -26,6 +26,5 @@ run2/  m9_version_probe-v2.exe sha256
        Files as received.
 
 The classes family (zero-length NtQuery* sweeps and NtSetInformationFile
-on a temporary file) is the only family run1 reached and run2 skipped, so
-it is where the VM went down; it was not rerun on the client. Its values
+on a temporary file) is where the VM went down (run1's last line); it was not rerun on the client. Its values
 come from r1 (Server 2025, the same kernel build).
