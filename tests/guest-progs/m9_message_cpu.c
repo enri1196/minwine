@@ -2,12 +2,12 @@
 // link: user32
 // cflags: -ffreestanding -fno-builtin
 //
-// D580: message waits keep no processor busy, checked by the program
+// D601: message waits keep no processor busy, checked by the program
 // itself. Each family prints "<name>: ok" or "FAIL <name> ..." and the
 // program exits with the number of failures. A thread that waits for a
 // message on Windows sleeps, so the program passes there too; minwine polls
-// before it sleeps (D579), and these are the bounds of that poll (D424,
-// D580).
+// before it sleeps (D600), and these are the bounds of that poll (D424,
+// D601).
 //
 // - steady: the main thread works 100 µs between SendMessageW calls to a
 //   window another thread owns. The owner's partner is slower than any long

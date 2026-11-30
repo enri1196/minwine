@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8b
-- **Amended by:** D579
+- **Amended by:** D600
 - **Superseded by:** —
 
 `event-ping-pong` (two threads, two auto-reset events, one `SetEvent` and

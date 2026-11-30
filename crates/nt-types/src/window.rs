@@ -1637,7 +1637,7 @@ pub mod record {
     pub const FLAG_ANSI_SOURCE: u64 = 2;
     /// A [`LOCAL`] or [`SENT`] record whose procedure user32 calls next:
     /// the calling thread is in the window's DPI awareness context already,
-    /// so entering it would change nothing (D339, D579). user32 enters it
+    /// so entering it would change nothing (D339, D600). user32 enters it
     /// itself when a hook ran in between.
     pub const FLAG_SAME_DPI: u64 = 16;
 }

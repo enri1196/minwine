@@ -273,7 +273,7 @@ pub fn current() -> Option<Arc<Current>> {
 }
 
 /// The calling guest thread's id, read in place: no reference is taken,
-/// unlike [`current`] (every window call asks, D579).
+/// unlike [`current`] (every window call asks, D600).
 pub fn current_tid() -> Option<u32> {
     CURRENT.with(|c| c.borrow().as_ref().map(|c| c.ctx.tid))
 }

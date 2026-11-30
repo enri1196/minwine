@@ -1,4 +1,4 @@
-# D580. Message-wait polls are bounded by the measured cost of a wake-up, and burn no processor (amends D579)
+# D601. Message-wait polls are bounded by the measured cost of a wake-up, and burn no processor (amends D600)
 
 - **Status:** active
 - **Recorded:** 2026-11-30
@@ -6,15 +6,15 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-**Decision.** D579's long poll of a message wait (a `GetMessage` wait, a
+**Decision.** D600's long poll of a message wait (a `GetMessage` wait, a
 sender's wait for its reply, an inbox thread's wait on its doorbell) is no
 longer a fixed 200 µs. It lasts 8 times the host's measured wake-up cost,
-at least the engine's 2 µs (D110) and at most 50 µs. As in D579, it applies
+at least the engine's 2 µs (D110) and at most 50 µs. As in D600, it applies
 only when the thread's last message wait ended within it; otherwise the
 wait polls 2 µs and sleeps. D424's rule governs every poll: a poll may cost
 a few wake-ups, and never keeps a processor busy, whether its thread is
 idle or its partner is slow. The user raised the question on 2026-11-30,
-after D579.
+after D600.
 
 - **The measure.** A signaller that wakes a sleeping engine waiter stamps
   the time on the waiter's outcome. The waiter, back from its condition
@@ -27,7 +27,7 @@ after D579.
   at most. D110 sized its 2 µs poll the same way, from a cost it assumed.
   Eight, not two: a cross-process answer comes through three other
   hand-overs, each a wake-up and some work while the exchange sleeps, and
-  the poll must cover them for the exchange to stay awake (D579's
+  the poll must cover them for the exchange to stay awake (D600's
   equilibrium). The 50 µs bound is what one wait may burn on a host whose
   wake-ups are slow, such as a virtual machine.
 - **The guard.** `m9_message_cpu` (profile `no-display`, self-checking)
@@ -38,12 +38,12 @@ after D579.
 
 ## Why
 
-D579's rule polled 200 µs after any wait that had ended within 200 µs. It
+D600's rule polled 200 µs after any wait that had ended within 200 µs. It
 kept no thread busy while idle, but a thread whose partner answered in tens
 to hundreds of microseconds polled through every wait. Measured on the
-4-vCPU KVM guest of D579, with a probe whose sender works a set time
+4-vCPU KVM guest of D600, with a probe whose sender works a set time
 between `SendMessageW` calls to another thread's window (3,000 sends;
-processors used is CPU time over wall time; the build before D579, D579's,
+processors used is CPU time over wall time; the build before D600, D600's,
 and this one):
 
 | partner's work | per message, µs | processors used | CPU per message, µs |
@@ -56,12 +56,12 @@ and this one):
 | 250 µs | 349.1 / 325.2 / 342.5 | 0.91 / 1.06 / 0.93 | 316.3 / 344.0 / 319.8 |
 
 An idle half second after the exchange cost each build 1.5 to 5 ms of CPU.
-Under D579 a partner of 50 to 150 µs cost a second processor and up to
+Under D600 a partner of 50 to 150 µs cost a second processor and up to
 66 % more CPU per message, for a small gain; here it costs what it did
-before D579, and a fast exchange keeps D579's gain. In a fast exchange the
-total CPU per message is lower than before D579 in every build: sleeping
+before D600, and a fast exchange keeps D600's gain. In a fast exchange the
+total CPU per message is lower than before D600 in every build: sleeping
 and waking costs CPU too (`send-message-process`, measured with `perf
-stat`: 78 µs of CPU per message before D579, 41 under it, 43 to 46 here).
+stat`: 78 µs of CPU per message before D600, 41 under it, 43 to 46 here).
 
 A poll of 4 wake-ups with no condition on the last wait was tried first:
 on this guest it polled 100 µs (its bound then) on every wait, using 1.29
@@ -70,9 +70,9 @@ to 1.57 processors with a partner of 100 to 250 µs.
 **The price.** This guest's wake-ups are slow (35 to 94 µs from an idle
 vCPU, about 13 µs in an exchange), so its long poll is the 50 µs bound,
 which no longer covers a cross-process exchange that has fallen asleep:
-`send-message-process` settles at 16 to 26 µs here instead of D579's 9 to
-10 (81 before D579). Interleaved medians of seven rounds, ns per operation
-(before D579 / D579 / this):
+`send-message-process` settles at 16 to 26 µs here instead of D600's 9 to
+10 (81 before D600). Interleaved medians of seven rounds, ns per operation
+(before D600 / D600 / this):
 - `send-message-process` 81,170 / 8,911 / 16,310;
 - `copydata-process` 78,467 / 10,993 / 11,036;
 - `send-message-thread` 26,991 / 6,763 / 6,399;
@@ -88,11 +88,11 @@ runs, not a measurement on that host.
 ## Validation
 
 - `m9_message_cpu` passes under `cargo xtask m9-check --profile
-  no-display`. Run directly, it fails D579's build (`steady`: 194 units of
-  CPU time per 100 of wall time) and passes the build before D579 and this
+  no-display`. Run directly, it fails D600's build (`steady`: 194 units of
+  CPU time per 100 of wall time) and passes the build before D600 and this
   one (`docs/m9-evidence/message-cpu/`).
 - `nt-layer`'s new `a_woken_sleeper_measures_its_wake_up`.
-- The M9 cases, which `cargo xtask conformance` (D579's run) leaves out,
+- The M9 cases, which `cargo xtask conformance` (D600's run) leaves out,
   were run on the same guest with this build:
   - `no-display`: 56 pass; 4 fail only the harness's check of printed
     absolute values (`com_propvariant`, `gdi_draw`, `image_sections`,
@@ -107,10 +107,10 @@ runs, not a measurement on that host.
     here: the user takes the remaining checks to the reference PC
     (2026-11-30).
 
-It amends **D579**: rule 1's 200 µs poll is replaced by this one, and its
+It amends **D600**: rule 1's 200 µs poll is replaced by this one, and its
 consequence that "a thread in a message exchange with a fast partner keeps
 a CPU busy for up to 200 µs per wait" now reads "for up to 50 µs, and only
-while its partner answers within its poll". D579's statement that the
+while its partner answers within its poll". D600's statement that the
 conformance suite passes covered `cargo xtask conformance`, which runs the
 cases up to M8; the M9 cases that cover window messages are run here (see
 Validation).

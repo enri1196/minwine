@@ -42,7 +42,7 @@ pub fn gettid() -> u32 {
     tid as u32
 }
 
-/// [`gettid`], asked once per thread (D579): for a diagnostic that names a
+/// [`gettid`], asked once per thread (D600): for a diagnostic that names a
 /// lock's holder at every acquisition. A thread forked without an exec
 /// would answer its parent's id, which only misnames such a holder.
 pub fn gettid_cached() -> u32 {

@@ -146,7 +146,7 @@ pub enum SendKind {
 pub trait ProxyReply: Send + Sync + std::fmt::Debug {
     fn reply(&self, record: u32, seq: u64, result: u64);
     /// The proxy queue has work for the inbox thread, which waits on the
-    /// process's doorbell, not on the queue (D579).
+    /// process's doorbell, not on the queue (D600).
     fn wake_inbox(&self) {}
 }
 

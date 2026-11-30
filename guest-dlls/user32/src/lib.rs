@@ -64,7 +64,7 @@ fn call(operation: u32, args: &[u64]) -> u64 {
 
 type Record = [u64; 8];
 
-/// A served sent message's id and result (D579); id 0 is none.
+/// A served sent message's id and result (D600); id 0 is none.
 type Receipt = (u64, u64);
 const NO_RECEIPT: Receipt = (0, 0);
 
@@ -77,7 +77,7 @@ fn ansi_source(r: &Record) -> bool {
 }
 
 /// The record says the thread is in the window's DPI context already
-/// (D579): entering it would change nothing.
+/// (D600): entering it would change nothing.
 fn same_dpi(r: &Record) -> bool {
     r[rec::FLAGS / 8] & rec::FLAG_SAME_DPI != 0
 }
@@ -85,7 +85,7 @@ fn same_dpi(r: &Record) -> bool {
 /// Run sent work (`rec::SENT`) or a callback result (`rec::CALLBACK`) the
 /// bridge handed out. Sent work comes from another thread: Windows calls it
 /// back from the kernel (`Guard::Fatal`). Sent work's id and result are
-/// returned, for the caller's next retrieval or wait to hand in (D579).
+/// returned, for the caller's next retrieval or wait to hand in (D600).
 fn serve(r: &Record) -> Receipt {
     match r[0] {
         rec::SENT => {
@@ -222,7 +222,7 @@ fn call_window(guard: Guard, proc: u64, unicode: bool, hwnd: u64, msg: u32, wp: 
 }
 
 /// [`call_window`], with the thread in the window's DPI context already
-/// when `entered`, as a record's [`same_dpi`] says (D579).
+/// when `entered`, as a record's [`same_dpi`] says (D600).
 #[allow(clippy::too_many_arguments)]
 fn call_window_in(
     entered: bool,
@@ -239,7 +239,7 @@ fn call_window_in(
 }
 
 /// [`in_window_context`], or `f` alone when the thread is in the context
-/// already (`entered`, D579).
+/// already (`entered`, D600).
 fn in_window_context_unless(entered: bool, hwnd: u64, f: impl FnOnce() -> u64) -> u64 {
     if entered { f() } else { in_window_context(hwnd, f) }
 }

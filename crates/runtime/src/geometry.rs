@@ -140,7 +140,7 @@ fn window_context(ds: &DisplayState, w: &Window) -> Context {
 
 /// `rec::FLAG_SAME_DPI` when thread `tid` is in window `w`'s context
 /// already: user32 then calls its procedure without entering the context,
-/// which would change nothing (D339, D579).
+/// which would change nothing (D339, D600).
 pub(crate) fn same_dpi_flag(ds: &DisplayState, w: &Window, tid: u32) -> u64 {
     if window_context(ds, w) == ds.thread(tid) { nt_types::window::record::FLAG_SAME_DPI } else { 0 }
 }

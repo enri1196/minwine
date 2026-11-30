@@ -1,7 +1,7 @@
 // level: kernel32-only
 // link: user32
 // cflags: -ffreestanding -fno-builtin
-// D580 evidence, not a test (it was built from tests/guest-progs/ for the
+// D601 evidence, not a test (it was built from tests/guest-progs/ for the
 // runs in README.md and removed): `cpu_probe <work_us> <ops>`. The main
 // thread works `work_us` microseconds (QPC busy loop) between SendMessageW
 // calls to a message-only window another thread owns; prints the wall time,

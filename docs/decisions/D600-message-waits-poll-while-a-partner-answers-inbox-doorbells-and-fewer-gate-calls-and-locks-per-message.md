@@ -1,9 +1,9 @@
-# D579. Message waits poll while a partner answers, inbox doorbells, and fewer gate calls and locks per message
+# D600. Message waits poll while a partner answers, inbox doorbells, and fewer gate calls and locks per message
 
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M10
-- **Amended by:** D580
+- **Amended by:** D601
 - **Superseded by:** —
 
 **Decision.** Window messages, within a process and across processes,

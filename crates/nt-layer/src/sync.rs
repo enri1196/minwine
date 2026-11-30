@@ -93,7 +93,7 @@ const MAX_SLEEP: Duration = Duration::from_millis(250);
 /// How long a waiter polls its outcome before it sleeps, on a
 /// multiprocessor: about what a sleep and wake-up cost (D110). Windows
 /// does not spin on dispatcher objects; this is a bounded timing
-/// difference only. Family waits poll as long since D579;
+/// difference only. Family waits poll as long since D600;
 /// [`Engine::wait_spinning`] takes another budget.
 pub const SPIN: Duration = Duration::from_micros(2);
 
@@ -403,16 +403,16 @@ struct Outcome {
     /// The packets a post gave a removal, written before the word.
     packets: Mutex<Vec<Packet>>,
     /// When the signaller woke the sleeping waiter ([`clock_ns`]; 0: it did
-    /// not), for the measure of what a wake-up costs (D580).
+    /// not), for the measure of what a wake-up costs (D601).
     woken_at: AtomicU64,
 }
 
 /// What waking a sleeping waiter costs on this host, as the woken waiters
-/// measure it (D580): a moving average in nanoseconds, 0 before the first.
+/// measure it (D601): a moving average in nanoseconds, 0 before the first.
 static WAKE_NS: AtomicU64 = AtomicU64::new(0);
 
 /// The longest wake-up a sample counts: a longer one is a host too busy to
-/// run the waiter, not the cost to learn (D580).
+/// run the waiter, not the cost to learn (D601).
 const WAKE_SAMPLE_MAX_NS: u64 = 200_000;
 
 /// Nanoseconds on a clock all threads share.
@@ -429,7 +429,7 @@ fn note_wake(sample_ns: u64) {
 }
 
 /// What waking a sleeping waiter costs on this host, measured by the waits
-/// that slept (D580); `None` before any did. A poll longer than a few of
+/// that slept (D601); `None` before any did. A poll longer than a few of
 /// these saves less than it burns.
 pub fn wake_cost() -> Option<Duration> {
     match WAKE_NS.load(Ordering::Relaxed) {
@@ -880,7 +880,7 @@ impl State {
         if let Some(w) = self.dequeue(wid) {
             w.outcome.publish(result);
             if w.sleeping {
-                // The waiter measures its wake-up from here (D580).
+                // The waiter measures its wake-up from here (D601).
                 w.outcome.woken_at.store(clock_ns(), Ordering::Relaxed);
                 w.outcome.cv.notify_one();
             }
@@ -1403,7 +1403,7 @@ impl Engine {
     }
 
     /// [`wait_with`](Self::wait_with), polling for up to `spin` instead of
-    /// [`SPIN`] before it sleeps (D579), on a multiprocessor: for a wait
+    /// [`SPIN`] before it sleeps (D600), on a multiprocessor: for a wait
     /// whose partner is expected to answer within it.
     pub fn wait_spinning(&self, w: WaitSpec<'_>, spin: Duration) -> Result<Woken, SyncError> {
         let spin = if multiprocessor() { spin } else { Duration::ZERO };
@@ -1683,7 +1683,7 @@ impl Engine {
             drop(st);
             drop(g);
             let sleep = deadline.remaining().unwrap_or(Duration::ZERO).min(crate::family::MAX_SLEEP);
-            // It polls before it sleeps, as a local wait does (D110, D579).
+            // It polls before it sleeps, as a local wait does (D110, D600).
             if !fam.sleep_waiter(w, seq, sleep, spin) {
                 fam.sweep_if_due();
             }
@@ -1760,7 +1760,7 @@ impl Engine {
                 w.sleeping = true;
             }
             st = outcome.cv.wait_timeout(st, sleep).map_or_else(|p| p.into_inner().0, |(g, _)| g);
-            // Woken by a signaller: what that cost, for the polls (D580).
+            // Woken by a signaller: what that cost, for the polls (D601).
             let at = outcome.woken_at.swap(0, Ordering::Relaxed);
             if at != 0 {
                 note_wake(clock_ns().saturating_sub(at));

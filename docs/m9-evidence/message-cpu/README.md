@@ -1,13 +1,13 @@
-# D580 evidence: message-wait polls and the CPU they burn
+# D601 evidence: message-wait polls and the CPU they burn
 
 Recorded 2026-11-30 in an Arch Linux container (Rust 1.97.0, llvm-mingw
 20261006, the pinned SDL3 and FAudio builds) on a 4-vCPU KVM guest (Intel
 Xeon @ 2.10GHz, kernel 6.18.44); noisy, not the reference PC. Builds:
 
-- **before D579**: commit 519a31d;
-- **D579**: commit 0537b6b (long poll 200 µs after a message wait of at
+- **before D600**: commit 519a31d;
+- **D600**: commit 0537b6b (long poll 200 µs after a message wait of at
   most 200 µs);
-- **D580**: this change (long poll 8 measured wake-ups, 2 to 50 µs, after
+- **D601**: this change (long poll 8 measured wake-ups, 2 to 50 µs, after
   a message wait within it).
 
 Each build ran from its own directory with its own `minwine-child` and
@@ -45,7 +45,7 @@ v-final   work=  250 us  per-op=  325.2 us  cores=1.06  cpu/op=  344.0 us  idle-
 v-8       work=  250 us  per-op=  342.5 us  cores=0.93  cpu/op=  319.8 us  idle-cpu=  2.0 ms
 ```
 
-(`v-base` is before D579, `v-final` D579, `v-8` D580.) The variant tried
+(`v-base` is before D600, `v-final` D600, `v-8` D601.) The variant tried
 first, a poll of 4 measured wake-ups (at most 100 µs) on every wait with no
 condition on the last one (`v-7`), in the same kind of run:
 
@@ -60,12 +60,12 @@ v-7       work=  250 us  per-op=  283.2 us  cores=1.29  cpu/op=  364.9 us  idle-
 `nt-layer`'s `a_woken_sleeper_measures_its_wake_up` (a waiter asleep for
 20 ms, then signalled), three runs, the sample printed by a temporary line:
 52.1 µs, 94.2 µs, 34.7 µs. In a running exchange a wake-up costs about
-13 µs here (`send-message-thread` before D579: 26.2 µs for two).
+13 µs here (`send-message-thread` before D600: 26.2 µs for two).
 
 ## Benchmarks
 
 Seven interleaved rounds of the common workloads, medians, ns per
-operation (before D579 / D579 / D580):
+operation (before D600 / D600 / D601):
 
 ```text
 send-message-process  81170.2 / 8910.7 / 16310.3
@@ -110,4 +110,4 @@ exit=0
 ```
 
 `cargo xtask m9-check --profile no-display m9_message_cpu` (debug build of
-D580): pass.
+D601): pass.

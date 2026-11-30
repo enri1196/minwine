@@ -330,7 +330,7 @@ fn the_desktop_windows_slot_is_never_allocated() {
 }
 
 /// Messages posted to another member's window (D539): its inbox gets them
-/// in posting order, its doorbell rings for each (D579), and a dead
+/// in posting order, its doorbell rings for each (D600), and a dead
 /// member's records go with it.
 #[test]
 fn posts_reach_the_owners_inbox_in_order() {
@@ -368,7 +368,7 @@ fn posts_reach_the_owners_inbox_in_order() {
     assert_eq!(f.post_to_window(slot, generation, 0x8101, 0, 0), Err(1400), "its windows went too");
 }
 
-/// Doorbells (D579): a ring ends a wait that read the doorbell before it,
+/// Doorbells (D600): a ring ends a wait that read the doorbell before it,
 /// whether the waiter polls or sleeps on it, so an inbox taker that reads
 /// the doorbell, takes and then waits misses nothing.
 #[test]

@@ -322,7 +322,7 @@ const MAX_NR: usize = {
 
 /// Each number's row in [`SYSCALLS`] plus 1 (0: no such number), built at
 /// compile time: every gate call looks its number up, and a lookup reads
-/// one entry instead of searching the table (D579).
+/// one entry instead of searching the table (D600).
 const ROWS: [u16; MAX_NR + 1] = {
     let mut rows = [0u16; MAX_NR + 1];
     let mut i = 0;

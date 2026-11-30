@@ -86,7 +86,7 @@ struct Shared {
     state: Mutex<State>,
     /// `state.events` may hold events: set under the state lock after a
     /// push, cleared under it by the drain, so a drain with nothing queued
-    /// takes no lock (every message retrieval drains, D579).
+    /// takes no lock (every message retrieval drains, D600).
     events_queued: AtomicBool,
     wake: Condvar,
     /// Called (outside the state lock) after window events were queued:

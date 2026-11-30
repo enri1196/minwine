@@ -153,7 +153,7 @@ pub(crate) fn serve(message: u32, wp: u64) -> u64 {
 /// it, with wParam nonzero when this thread sent it, and WH_CALLWNDPROCRET
 /// after it, with wParam nonzero (the process sent it). Neither may change
 /// the message (Learn, CallWndProc, CallWndRetProc). `f` is told whether
-/// WH_CALLWNDPROC ran, which may have changed the thread's state (D579).
+/// WH_CALLWNDPROC ran, which may have changed the thread's state (D600).
 pub(crate) fn around_sent(
     hwnd: u64,
     msg: u32,

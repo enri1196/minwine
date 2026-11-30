@@ -164,11 +164,11 @@ pub struct Runtime<H: Host> {
     /// followed by a focus check (M9 Task 30, D463).
     pub(crate) dinput_watch: AtomicBool,
     /// This runtime among the process's: what a thread's cached answers
-    /// about its state are keyed by (D579).
+    /// about its state are keyed by (D600).
     pub(crate) id: u64,
     /// A clipboard offer waits for the keyboard focus (D403): only then
     /// does a message retrieval look at the clipboard under the window
-    /// lock (D579). Set before the offer is stored; a stale `true` only
+    /// lock (D600). Set before the offer is stored; a stale `true` only
     /// costs that look.
     pub(crate) clipboard_deferred: AtomicBool,
     /// The audio service's process state (M9 Task 31, D469, D475): made
@@ -368,7 +368,7 @@ impl<H: Host> Runtime<H> {
     }
 
     /// The message clock's milliseconds now, read without taking a
-    /// reference to either clock (D579).
+    /// reference to either clock (D600).
     pub(crate) fn tick_ms(&self) -> u64 {
         self.ticks.now(&self.time)
     }

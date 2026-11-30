@@ -217,7 +217,7 @@ pub fn host_pid() -> u32 {
     std::process::id()
 }
 
-/// [`host_pid`], asked once per process image (D579): for what asks at
+/// [`host_pid`], asked once per process image (D600): for what asks at
 /// every lock or write (the region lock's holder, a message pipe's writer).
 /// A process forked without an exec would answer its parent's id; every
 /// minwine child is started through an exec (D278).

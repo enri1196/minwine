@@ -62,19 +62,19 @@ const TOOLTIP_CLASS: &str = "tooltips_class32";
 /// `ERROR_MESSAGE_SYNC_ONLY`.
 const SYNC_ONLY: u32 = 1159;
 
-/// A message wait's long poll, in the host's measured wake-ups (D580): a
+/// A message wait's long poll, in the host's measured wake-ups (D601): a
 /// cross-process answer comes through three other hand-overs, each a
 /// wake-up and some work while they sleep, and the poll must cover them for
-/// both ends to stay awake (D579).
+/// both ends to stay awake (D600).
 const POLL_WAKES: u32 = 8;
-/// The wake-up cost assumed until a wait has measured one (D580).
+/// The wake-up cost assumed until a wait has measured one (D601).
 const ASSUMED_WAKE: Duration = Duration::from_micros(2);
-/// The longest poll, whatever the host's wake-ups cost (D580): what one
+/// The longest poll, whatever the host's wake-ups cost (D601): what one
 /// wait may burn on a host with slow wake-ups, such as a virtual machine.
 const POLL_MAX: Duration = Duration::from_micros(50);
 
 /// How long a message wait or the inbox thread polls before it sleeps,
-/// after a wait of `last` (D579, D580): the long poll ([`POLL_WAKES`]
+/// after a wait of `last` (D600, D601): the long poll ([`POLL_WAKES`]
 /// wake-ups, within the engine's default poll and [`POLL_MAX`]) when the
 /// last wait ended within it, so a longer poll could have caught its
 /// partner; else the engine's default ([`nt_layer::sync::SPIN`]), so a
@@ -89,11 +89,11 @@ fn message_poll(last: Option<Duration>) -> Duration {
 }
 
 thread_local! {
-    /// How long this thread's last message wait lasted (D579, D580).
+    /// How long this thread's last message wait lasted (D600, D601).
     static LAST_QUEUE_WAIT: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
     /// The runtime ([`Runtime::id`]) and thread whose queue this thread
     /// knows exists: a queue ends only with its thread, in
-    /// [`Runtime::shutdown_windows`], which forgets it (D579).
+    /// [`Runtime::shutdown_windows`], which forgets it (D600).
     static QUEUE_KNOWN: std::cell::Cell<(u64, u32)> = const { std::cell::Cell::new((0, 0)) };
 }
 
@@ -754,7 +754,7 @@ impl<H: Host> Runtime<H> {
 
     /// Start this process's inbox thread (D539, D540, D548), once, if it is
     /// in a region. It waits on the process's doorbell in the region, which
-    /// rings for each record and for proxy queue work (D579), then:
+    /// rings for each record and for proxy queue work (D600), then:
     /// - moves messages other processes posted into their threads' queues;
     /// - queues their sends as local sends from the proxy queue (a
     ///   WM_COPYDATA's data copied into this process's memory first), whose
@@ -787,7 +787,7 @@ impl<H: Host> Runtime<H> {
             use nt_layer::messages::PROXY_TID;
             // Freed WM_COPYDATA copies, reused (D548).
             let mut spare: Vec<u64> = Vec::new();
-            // How long the last wait lasted (D580).
+            // How long the last wait lasted (D601).
             let mut last: Option<Duration> = None;
             loop {
                 // The process ends (NtTerminateProcess(NULL), D72): nothing
@@ -796,7 +796,7 @@ impl<H: Host> Runtime<H> {
                     return;
                 }
                 // Read before the inbox is taken: what comes after rings it
-                // again (D579).
+                // again (D600).
                 let seen = region.inbox_bell();
                 let Some(rt) = me.upgrade() else { return };
                 // The copies of the sends whose procedures returned (D548).
@@ -886,7 +886,7 @@ impl<H: Host> Runtime<H> {
                     }
                 }
                 drop(rt);
-                // The doorbell, polled as a message wait polls (D580); a
+                // The doorbell, polled as a message wait polls (D601); a
                 // sleep that times out sweeps dead members, as the family
                 // waits do (D272).
                 let start = std::time::Instant::now();
@@ -1283,7 +1283,7 @@ impl<H: Host> Runtime<H> {
 
     /// Block until thread `tid`'s queue source `src` is notified or `ms`
     /// passes (`None`: no limit); `Ok(false)` on the timeout. The caller
-    /// armed the source and took it in the same locked step (D579).
+    /// armed the source and took it in the same locked step (D600).
     fn queue_wait(&self, tid: u32, src: &nt_layer::sync::ReadySource, ms: Option<u64>) -> Result<bool> {
         let engine = self.ui_engine();
         let timeout = ms.map_or(Timeout::Infinite, |ms| Timeout::Relative(Duration::from_millis(ms)));
@@ -1303,7 +1303,7 @@ impl<H: Host> Runtime<H> {
 
     /// The result of a sent message user32 served (`id`, 0 for none),
     /// handed in with its next retrieval or reply wait instead of an
-    /// `op::RECEIVED` call of its own (D579): what that call does, under
+    /// `op::RECEIVED` call of its own (D600): what that call does, under
     /// one lock. It comes first, before anything the call checks can fail.
     fn receipt(&self, tid: u32, id: u64, result: u64) {
         if id == 0 {
@@ -1346,7 +1346,7 @@ impl<H: Host> Runtime<H> {
         }
         self.ensure_queue(ctx.tid);
         // The last round waited: its queue is disarmed in this round's
-        // locked step, not in a step of its own (D579).
+        // locked step, not in a step of its own (D600).
         let mut armed = false;
         loop {
             self.native_events();
@@ -1647,7 +1647,7 @@ impl<H: Host> Runtime<H> {
         let ctx = self.window_ctx();
         self.receipt(ctx.tid, a[4], a[5]);
         // As in `next`: the last wait's queue is disarmed in this round's
-        // locked step (D579).
+        // locked step (D600).
         let mut armed = false;
         loop {
             self.native_events();
@@ -1848,7 +1848,7 @@ impl<H: Host> Runtime<H> {
         self.ensure_queue(ctx.tid);
         // Text input follows the focus window's context (D418), and the
         // pointer's confinement the clip and the focus (D432): both looked
-        // at under one lock, then sent in that order (D579).
+        // at under one lock, then sent in that order (D600).
         let text = matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR | op::IMM);
         let pointer = matches!(operation, op::GET | op::PEEK | op::FOCUS | op::CURSOR);
         if text || pointer {

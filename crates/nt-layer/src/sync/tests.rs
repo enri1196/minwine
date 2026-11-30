@@ -131,7 +131,7 @@ fn a_satisfied_waiter_leaves_the_queues_with_its_signaller() {
 }
 
 /// A waiter that sleeps and is woken by its signaller measures what the
-/// wake-up cost (D580): message waits size their polls by it, and a sample
+/// wake-up cost (D601): message waits size their polls by it, and a sample
 /// above the bound counts as the bound.
 #[test]
 fn a_woken_sleeper_measures_its_wake_up() {
