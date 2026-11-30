@@ -2,7 +2,7 @@
 // link: bcrypt
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 35 slice 3 (D568 to D576): bcrypt.dll's nine Task 35 exports and
+// M9 Task 35 slices 3 and 4 (D568 to D577): bcrypt.dll's nine Task 35 exports and
 // \Device\CNG through ntdll, checked by the program itself against Windows'
 // answers in native run r2 of m9_bcrypt_probe (GitHub run 46387877928,
 // windows-2022, Windows Server 2022 build 20348;
@@ -43,10 +43,22 @@
 //   size); those records' params fields are not compared on either side.
 // - bcryptprimitives.dll is not looked for (D574 item 8).
 //
-// Each family prints "<family>: ok" or one "FAIL <family> <what> got <x>
-// want <y>" line per failed check, then "m9 bcrypt object: pass" (or
-// "fail"); the exit code is the number of failures (at most 255). No
-// address, pid, random byte or host path is printed.
+// Native run r3 of this program (GitHub run 46402791796, windows-2022,
+// build 20348, built from 3a0621e;
+// docs/m9-evidence/task35-bcrypt-r3-windows/m9_bcrypt_object/) applied in
+// slice 4 (D577): a NULL handle without BCRYPT_USE_SYSTEM_PREFERRED_RNG is
+// STATUS_INVALID_HANDLE whatever else is set (rng flag8; r2's rng-flag8
+// passed 8 | 2, the flagA check here); seven prop records wrote past the
+// value in a larger buffer, which r3's lines did not name, so
+// prop-bigger-beyond now prints the record and the bytes for run r4.
+//
+// Each family prints "<family>: ok" or one "FAIL <family> <what> [<record>]
+// got <x> want <y> ..." line per failed check, then "m9 bcrypt object:
+// pass" (or "fail"); the exit code is the number of failures (at most 255).
+// <record> is a matrix record's key fields, or the call's arguments outside
+// the matrix (D577 item 3); a check that found bytes written adds the first
+// changed offset and the bytes from there. No address, pid or host path is
+// printed; random bytes are printed only in a FAIL line.
 
 #include "k32.h"
 #include <winternl.h>
@@ -142,6 +154,51 @@ static void end(void) {
     }
 }
 
+/// The record the next failing check belongs to, printed in brackets after
+/// its name (D577 item 3): a matrix record's key fields, or a call's
+/// arguments; empty where the name alone is the probe's line.
+static char rec_[512];
+static unsigned recn_;
+
+static void rec_clear(void) {
+    recn_ = 0;
+    rec_[0] = 0;
+}
+
+static void rec_s(const char *s) {
+    while (*s && recn_ + 1 < sizeof rec_)
+        rec_[recn_++] = *s++;
+    rec_[recn_] = 0;
+}
+
+static void rec_num(unsigned long long v, int hexa) {
+    char b[24];
+    int n = 23;
+    b[n] = 0;
+    do {
+        b[--n] = "0123456789abcdef"[hexa ? v % 16 : v % 10];
+        v = hexa ? v / 16 : v / 10;
+    } while (v);
+    if (hexa) {
+        b[--n] = 'x';
+        b[--n] = '0';
+    }
+    rec_s(b + n);
+}
+
+/// `a` and `b` joined by '-', for a check's sub-name.
+static const char *cat(const char *a, const char *b) {
+    static char t[160];
+    unsigned n = 0;
+    for (; *a && n + 2 < sizeof t; a++)
+        t[n++] = *a;
+    t[n++] = '-';
+    for (; *b && n + 1 < sizeof t; b++)
+        t[n++] = *b;
+    t[n] = 0;
+    return t;
+}
+
 static void fail_head(const char *what) {
     failures++;
     fam_failures++;
@@ -149,6 +206,22 @@ static void fail_head(const char *what) {
     out(fam_);
     out(" ");
     out(what);
+    if (rec_[0]) {
+        out(" [");
+        out(rec_);
+        out("]");
+    }
+}
+
+/// `n` bytes as hex pairs.
+static void outbytes(const unsigned char *p, unsigned n) {
+    static const char d[] = "0123456789abcdef";
+    char t[3] = {0, 0, 0};
+    for (unsigned i = 0; i < n; i++) {
+        t[0] = d[p[i] >> 4];
+        t[1] = d[p[i] & 15];
+        out(t);
+    }
 }
 
 /// A numeric check: "FAIL <family> <what> got <x> want <y>" in hex.
@@ -353,6 +426,25 @@ static unsigned changed_count(const unsigned char *p, unsigned n, unsigned char 
     for (unsigned i = 0; i < n; i++)
         c += p[i] != v;
     return c;
+}
+
+/// `n` bytes that must still hold the fill `v`. On failure: how many
+/// changed, the first changed offset and up to 32 bytes from there.
+static void chk_written(const char *what, const unsigned char *p, unsigned n, unsigned char v) {
+    unsigned c = changed_count(p, n, v);
+    if (!c)
+        return;
+    unsigned first = 0;
+    while (p[first] == v)
+        first++;
+    fail_head(what);
+    out(" got ");
+    hex(c);
+    out(" want 0x0 first=+");
+    dec(first);
+    out(" bytes=");
+    outbytes(p + first, n - first < 32 ? n - first : 32);
+    out("\n");
 }
 
 static const char *written(const unsigned char *p, unsigned n, unsigned char v) {
@@ -1769,6 +1861,45 @@ static ULONG variant_flags(const char *v) {
     return seq(v, "hmac") ? 8 : seq(v, "reusable") ? 0x20 : 0;
 }
 
+/// prop-bigger-beyond: nothing written past the value in a buffer 64 bytes
+/// larger. r3 saw all 64 bytes change for seven unnamed records (D577 item
+/// 2); on failure this prints the sizes, the count, the first changed
+/// offset and the 64 bytes past the value, then, for a buffer only 16 bytes
+/// larger, its status and size and how many bytes change past the value
+/// inside it (buffer16-in) and past its end (buffer16-past).
+static void beyond(BH h, const WCHAR *p, ULONG size) {
+    const unsigned char *b = pbuf + size;
+    unsigned c = changed_count(b, 64, 0xCC);
+    if (!c)
+        return;
+    unsigned first = 0;
+    while (b[first] == 0xCC)
+        first++;
+    fail_head("prop-bigger-beyond");
+    out(" got ");
+    hex(c);
+    out(" want 0x0 size=");
+    dec(size);
+    out(" buffer=");
+    dec(size + 64);
+    out(" first=+");
+    dec(first);
+    out(" bytes=");
+    outbytes(b, 64);
+    fill(pbuf, size + 64, 0xCC);
+    ULONG cb = PAT_U32;
+    G(BCryptGetProperty(h, p, pbuf, size + 16, &cb, 0));
+    out(" buffer16-st=");
+    hex(gst());
+    out(" buffer16-cb=");
+    dec(cb);
+    out(" buffer16-in=");
+    dec(changed_count(b, 16, 0xCC));
+    out(" buffer16-past=");
+    dec(changed_count(b + 16, 48, 0xCC));
+    out("\n");
+}
+
 /// A `prop` record: the size query, the exact buffer, one byte short
 /// (nothing written), a larger buffer and the value (D574 item 3).
 static void r_prop(void) {
@@ -1789,12 +1920,12 @@ static void r_prop(void) {
         G(BCryptGetProperty(h, p, pbuf, size - 1, &cb, 0));
         chk("prop-short", gst(), ST_BUFFER_TOO_SMALL);
         chk("prop-short-size", cb, size);
-        chk("prop-short-written", changed_count(pbuf, size + 64, 0xCC), 0);
+        chk_written("prop-short-written", pbuf, size + 64, 0xCC);
         cb = PAT_U32;
         G(BCryptGetProperty(h, p, pbuf, size + 64, &cb, 0));
         chk("prop-bigger", gst(), 0);
         chk("prop-bigger-size", cb, size);
-        chk("prop-bigger-beyond", changed_count(pbuf + size, 64, 0xCC), 0);
+        beyond(h, p, size);
         fill(pbuf, size, 0xCC);
         cb = PAT_U32;
         G(BCryptGetProperty(h, p, pbuf, size, &cb, 0));
@@ -2127,13 +2258,34 @@ static void r_setprop(void) {
     expect(k, rest(2));
 }
 
-/// Replay every record of `kind` (in the matrix's order).
+/// How many leading fields name a record of `kind`: kind, variant,
+/// algorithm and property (or status) for properties; kind and two keys
+/// for algorithms, enumeration masks and providers; kind and key otherwise.
+static int key_fields(const char *kind) {
+    if (seq(kind, "prop") || seq(kind, "prop-status"))
+        return 4;
+    if (seq(kind, "alg") || seq(kind, "enum") || seq(kind, "provider"))
+        return 3;
+    return 2;
+}
+
+/// Replay every record of `kind` (in the matrix's order), each failing
+/// check naming the record's key fields.
 static void replay(const char *kind, void (*fn)(void)) {
+    int keys = key_fields(kind);
     for (unsigned i = 0; i < N(MATRIX); i++) {
         split(MATRIX[i]);
-        if (seq(f_[0], kind))
-            fn();
+        if (!seq(f_[0], kind))
+            continue;
+        rec_clear();
+        for (int k = 0; k < keys && k < nf_; k++) {
+            if (k)
+                rec_s(" ");
+            rec_s(f_[k]);
+        }
+        fn();
     }
+    rec_clear();
 }
 
 static void fam_matrix(void) {
@@ -2196,52 +2348,92 @@ static int gen_into(BH h, unsigned char *p, unsigned n, ULONG flags) {
     return 0;
 }
 
+/// The record of a BCryptGenRandom call: the handle (null, a pseudo-handle
+/// value, or "open" for an opened one, never its address), the buffer,
+/// the length and the flags.
+static void rec_rng(BH h, const void *p, ULONG n, ULONG flags) {
+    rec_clear();
+    rec_s("h=");
+    if (!h)
+        rec_s("null");
+    else if ((ULONG_PTR)h < 0x1000)
+        rec_num((ULONG_PTR)h, 1);
+    else
+        rec_s("open");
+    rec_s(p ? " buf=set len=" : " buf=null len=");
+    rec_num(n, 0);
+    rec_s(" flags=");
+    rec_num(flags, 1);
+}
+
+/// A call that must succeed and fill the buffer (gen_into).
+static void rng_ok(const char *what, BH h, unsigned char *p, ULONG n, ULONG flags) {
+    rec_rng(h, p, n, flags);
+    if (!gen_into(h, p, n, flags)) {
+        fail_head(what);
+        out(" got st=");
+        hex(gst());
+        out(" changed=");
+        dec(changed_count(p, n, 0xCC));
+        out(" want st=0x0 filled\n");
+    }
+    rec_clear();
+}
+
 static void rng_status(const char *what, BH h, unsigned char *p, ULONG n, ULONG flags, unsigned long long want) {
+    rec_rng(h, p, n, flags);
     if (p)
         fill(p, n + 16, 0xCC);
     G(BCryptGenRandom(h, p, n, flags));
     chk(what, gst(), want);
-    if (p && want)
-        chk(what, changed_count(p, n + 16, 0xCC), 0);
+    if (p && (want || !n))
+        chk_written(cat(what, "written"), p, n + 16, 0xCC);
+    rec_clear();
 }
 
 static void fam_rng(void) {
     begin("rng");
     // rng-null-preferred, -again, rng-preferred-differs.
-    chk_true("null-preferred", gen_into(0, rb1, 64, 2));
-    chk_true("null-preferred-again", gen_into(0, rb2, 64, 2));
+    rng_ok("null-preferred", 0, rb1, 64, 2);
+    rng_ok("null-preferred-again", 0, rb2, 64, 2);
     chk_true("preferred-differs", !same_bytes(rb1, rb2, 64));
-    chk_true("entropy-and-preferred", gen_into(0, rb1, 64, 3));
+    rng_ok("entropy-and-preferred", 0, rb1, 64, 3);
+    // A NULL handle without BCRYPT_USE_SYSTEM_PREFERRED_RNG is
+    // STATUS_INVALID_HANDLE whatever else is set (rng-null-noflag; r3's
+    // flag 8, D577 item 1). Flags 1 and 0x80000000 follow from that rule
+    // and were not observed: run r4 checks them.
     rng_status("null-noflag", 0, rb1, 32, 0, ST_INVALID_HANDLE);
+    rng_status("flag1", 0, rb1, 32, 1, ST_INVALID_HANDLE);
+    rng_status("flag8", 0, rb1, 32, 8, ST_INVALID_HANDLE);
+    rng_status("flag80000000", 0, rb1, 32, 0x80000000u, ST_INVALID_HANDLE);
+    // With it, any other bit is STATUS_INVALID_PARAMETER (rng-flag6,
+    // rng-flag80000002, and r2's rng-flag8, which passed 8 | 2: flagA).
     rng_status("flag6", 0, rb1, 32, 6, ST_INVALID_PARAMETER);
-    rng_status("flag8", 0, rb1, 32, 8, ST_INVALID_PARAMETER);
     rng_status("flagA", 0, rb1, 32, 0xA, ST_INVALID_PARAMETER);
     rng_status("flag80000002", 0, rb1, 32, 0x80000002u, ST_INVALID_PARAMETER);
-    // rng-len0-null, rng-null-buf-len16, rng-len0-buf.
+    // rng-len0-null, rng-null-buf-len16, rng-len0-buf (nothing written).
     rng_status("len0-null", 0, 0, 0, 2, ST_INVALID_PARAMETER);
     rng_status("null-buf-len16", 0, 0, 16, 2, ST_INVALID_PARAMETER);
     rng_status("len0-buf", 0, rb1, 0, 2, 0);
-    chk("len0-buf-written", changed_count(rb1, 16, 0xCC), 0);
     // An RNG handle (rng-rng-*).
     BH r = open_alg(L"RNG", 0);
     chk_true("open-rng", r != 0);
     if (r) {
-        chk_true("rng", gen_into(r, rb1, 64, 0));
-        chk_true("rng-again", gen_into(r, rb2, 64, 0));
+        rng_ok("rng", r, rb1, 64, 0);
+        rng_ok("rng-again", r, rb2, 64, 0);
         chk_true("rng-differs", !same_bytes(rb1, rb2, 64));
-        chk_true("rng-entropy-flag", gen_into(r, rb1, 64, 1));
+        rng_ok("rng-entropy-flag", r, rb1, 64, 1);
         rng_status("rng-preferred-flag", r, rb1, 32, 2, ST_INVALID_PARAMETER);
         rng_status("rng-flag4", r, rb1, 32, 4, ST_INVALID_PARAMETER);
         rng_status("rng-flag80000000", r, rb1, 32, 0x80000000u, ST_INVALID_PARAMETER);
         rng_status("rng-len0-null", r, 0, 0, 0, ST_INVALID_PARAMETER);
         rng_status("rng-len0-buf", r, rb1, 0, 0, 0);
-        chk("rng-len0-buf-written", changed_count(rb1, 16, 0xCC), 0);
         BCryptCloseAlgorithmProvider(r, 0);
         // hazard-rng-after-close.
         rng_status("rng-after-close", r, rb1, 16, 0, ST_INVALID_HANDLE);
     }
     // The pseudo-handle (rng-pseudo-rng, -preferred).
-    chk_true("pseudo-rng", gen_into((BH)(ULONG_PTR)0x81, rb1, 64, 0));
+    rng_ok("pseudo-rng", (BH)(ULONG_PTR)0x81, rb1, 64, 0);
     rng_status("pseudo-rng-preferred", (BH)(ULONG_PTR)0x81, rb1, 32, 2, ST_INVALID_PARAMETER);
     // Handles of other classes (rng-aes-handle, -sha256-handle, -pseudo-sha256).
     BH a = open_alg(L"AES", 0), s = open_alg(L"SHA256", 0);
@@ -2252,13 +2444,14 @@ static void fam_rng(void) {
     BCryptCloseAlgorithmProvider(s, 0);
     // FIPS186DSARNG and DUALECRNG read the device too (rng-other*).
     static const WCHAR *const others[] = {L"FIPS186DSARNG", L"DUALECRNG"};
+    static const char *const other_names[] = {"FIPS186DSARNG", "DUALECRNG"};
     for (unsigned i = 0; i < N(others); i++) {
         BH o = open_alg(others[i], 0);
-        chk_true("open-other", o != 0);
+        chk_true(cat("open-other", other_names[i]), o != 0);
         if (o) {
-            chk_true("other", gen_into(o, rb1, 64, 0));
-            chk_true("other-again", gen_into(o, rb2, 64, 0));
-            chk_true("other-differs", !same_bytes(rb1, rb2, 64));
+            rng_ok(cat("other", other_names[i]), o, rb1, 64, 0);
+            rng_ok(cat("other-again", other_names[i]), o, rb2, 64, 0);
+            chk_true(cat("other-differs", other_names[i]), !same_bytes(rb1, rb2, 64));
             BCryptCloseAlgorithmProvider(o, 0);
         }
     }
@@ -2268,8 +2461,10 @@ static void fam_rng(void) {
         lreset();
         ls("size-");
         ldec(sizes[i]);
-        chk_true(lb, gen_into(0, rb1, sizes[i], 2));
-        chk(lb, changed_count(rb1 + sizes[i], 16, 0xCC), 0);
+        rng_ok(lb, 0, rb1, sizes[i], 2);
+        rec_rng(0, rb1, sizes[i], 2);
+        chk_written(cat(lb, "beyond"), rb1 + sizes[i], 16, 0xCC);
+        rec_clear();
     }
     // 1 MiB with the system-preferred RNG and an RNG handle (rng-1048576,
     // rng-rng-1mib), and 64 MiB + 64 bytes (more than one device request,
@@ -2280,27 +2475,35 @@ static void fam_rng(void) {
         chk_true("big-alloc", p != 0);
         if (!p)
             continue;
+        rec_rng(0, p, big[i], 2);
         G(BCryptGenRandom(0, p, big[i], 2));
         chk("big", gst(), 0);
         chk_true("big-head", changed_count(p, 64, 0) > 0);
         chk_true("big-middle", changed_count(p + big[i] / 2, 64, 0) > 0);
         chk_true("big-tail", changed_count(p + big[i] - 64, 64, 0) > 0);
-        chk("big-beyond", changed_count(p + big[i], 4096, 0), 0);
+        chk_written("big-beyond", p + big[i], 4096, 0);
         BH rh = open_alg(L"RNG", 0);
+        rec_rng(rh, p, 1u << 20, 0);
         G(BCryptGenRandom(rh, p, 1u << 20, 0));
         chk("rng-1mib", gst(), 0);
+        rec_clear();
         BCryptCloseAlgorithmProvider(rh, 0);
         VirtualFree(p, 0, MEM_RELEASE);
     }
     // An unwritable buffer faults (rng-edge-0x1000: exc:0xc0000005,
     // before=none): 4096 bytes from 64 bytes before the no-access page.
     fill(edge_, 4096, 0xCC);
+    rec_rng(0, edge_, 4096, 2);
+    rec_s(" at=64-before-noaccess");
     G(BCryptGenRandom(0, edge_ + 4096 - 64, 4096, 2));
     chk("edge-0x1000", gst(), 0x100000000ull | ST_ACCESS_VIOLATION);
-    chk("edge-before", changed_count(edge_, 4096 - 64, 0xCC), 0);
+    chk_written("edge-before", edge_, 4096 - 64, 0xCC);
     // An unmapped handle faults (rng-unmapped-handle).
+    rec_clear();
+    rec_s("h=unmapped buf=set len=16 flags=0x0");
     G(BCryptGenRandom((BH)(edge_ + 4096), rb1, 16, 0));
     chk("unmapped-handle", gst(), 0x100000000ull | ST_ACCESS_VIOLATION);
+    rec_clear();
     end();
 }
 
@@ -2389,19 +2592,27 @@ static void ioctl_case(const char *what, HANDLE d, ULONG code, void *in, ULONG i
     fill(&io, sizeof io, 0xCC);
     if (outp)
         fill(outp, outlen + 16, 0xCC);
+    rec_clear();
+    rec_s("code=");
+    rec_num(code, 1);
+    rec_s(in ? " in=set inlen=" : " in=null inlen=");
+    rec_num(inlen, 0);
+    rec_s(outp ? " out=set outlen=" : " out=null outlen=");
+    rec_num(outlen, 0);
     G(pNtIoctl(d, 0, 0, 0, &io, code, in, inlen, outp, outlen));
     chk(what, gst(), want);
-    if (ge)
-        return;
-    if (want == 0) {
-        chk(what, (ULONG)io.Status, 0);
-        chk(what, io.Information, want_info);
-        if (outp && outlen) {
-            chk_true(what, filled(outp, outlen, 0xCC));
-            chk(what, changed_count(outp + outlen, 16, 0xCC), 0);
-        }
-    } else
-        chk_true(what, changed_count((unsigned char *)&io, sizeof io, 0xCC) == 0);
+    if (!ge) {
+        if (want == 0) {
+            chk(cat(what, "iosb-status"), (ULONG)io.Status, 0);
+            chk(cat(what, "iosb-info"), io.Information, want_info);
+            if (outp && outlen) {
+                chk_true(cat(what, "filled"), filled(outp, outlen, 0xCC));
+                chk_written(cat(what, "beyond"), outp + outlen, 16, 0xCC);
+            }
+        } else
+            chk_written(cat(what, "iosb-written"), (unsigned char *)&io, sizeof io, 0xCC);
+    }
+    rec_clear();
 }
 
 static void fam_cng(void) {
@@ -2448,7 +2659,11 @@ static void fam_cng(void) {
         fill(rb2, 64, 0);
         pNtIoctl(d, 0, 0, 0, &io, codes[c], 0, 0, rb1, 48);
         pNtIoctl(d, 0, 0, 0, &io, codes[c], 0, 0, rb2, 48);
+        rec_s("code=");
+        rec_num(codes[c], 1);
+        rec_s(" outlen=48");
         chk_true("ioctl-differs", !same_bytes(rb1, rb2, 48));
+        rec_clear();
     }
     // cng-ioctl-input16, -input-only, -null-out16, -input-len-no-buf.
     ioctl_case("ioctl-input16", d, IOCTL_KSEC_RNG, in16, 16, rb1, 16, 0, 16);
@@ -2466,7 +2681,7 @@ static void fam_cng(void) {
         fill(&io, sizeof io, 0xCC);
         G(pNtIoctl(d, 0, 0, 0, &io, IOCTL_KSEC_RNG, 0, 0, ro, 16));
         chk("ioctl-readonly-out", gst(), ST_ACCESS_VIOLATION);
-        chk_true("ioctl-readonly-iosb", changed_count((unsigned char *)&io, sizeof io, 0xCC) == 0);
+        chk_written("ioctl-readonly-iosb", (unsigned char *)&io, sizeof io, 0xCC);
     }
     if (ro)
         VirtualFree(ro, 0, MEM_RELEASE);

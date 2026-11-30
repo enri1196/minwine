@@ -362,8 +362,9 @@ fn device() -> Result<u64, u32> {
 }
 
 /// `NTSTATUS BCryptGenRandom(BCRYPT_ALG_HANDLE hAlgorithm, PUCHAR pbBuffer,
-/// ULONG cbBuffer, ULONG dwFlags)` (D571, D574 item 8, D576 item 5): a NULL
-/// handle with `BCRYPT_USE_SYSTEM_PREFERRED_RNG`, or an RNG algorithm
+/// ULONG cbBuffer, ULONG dwFlags)` (D571, D574 item 8, D576 item 5, D577): a
+/// NULL handle with `BCRYPT_USE_SYSTEM_PREFERRED_RNG` (without it,
+/// `STATUS_INVALID_HANDLE` before any other flag check), or an RNG algorithm
 /// handle; the bytes come from `\Device\CNG`. An unwritable buffer raises
 /// `STATUS_ACCESS_VIOLATION` as an exception, as Windows faults.
 #[unsafe(no_mangle)]

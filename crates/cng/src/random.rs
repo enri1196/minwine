@@ -15,15 +15,15 @@ pub const IOCTL_KSEC_RNG: u32 = 0x0039_0004;
 /// The most one device request serves (D575 item 5).
 pub const MAX_REQUEST: u32 = 64 << 20;
 
-/// The flags, before the handle is looked at (`rng-*`): with a NULL handle
-/// only bits 1 and 2 are known and 2 is required (else
-/// `STATUS_INVALID_HANDLE`); with a handle only bit 1.
+/// The flags, before a handle is looked at (`rng-*`). A NULL handle needs
+/// bit 2, else `STATUS_INVALID_HANDLE` whatever else is set (r3's flag 8,
+/// D577); with it, only bits 1 and 2 are known. A handle knows only bit 1.
 pub fn check_flags(handle_null: bool, flags: u32) -> Result<(), u32> {
     if handle_null {
-        if flags & !(USE_ENTROPY_IN_BUFFER | USE_SYSTEM_PREFERRED_RNG) != 0 {
-            Err(INVALID_PARAMETER)
-        } else if flags & USE_SYSTEM_PREFERRED_RNG == 0 {
+        if flags & USE_SYSTEM_PREFERRED_RNG == 0 {
             Err(INVALID_HANDLE)
+        } else if flags & !(USE_ENTROPY_IN_BUFFER | USE_SYSTEM_PREFERRED_RNG) != 0 {
+            Err(INVALID_PARAMETER)
         } else {
             Ok(())
         }

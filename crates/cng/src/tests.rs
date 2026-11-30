@@ -738,12 +738,15 @@ fn objects_with_the_algorithm_tag_and_a_valid_index_are_handles() {
 #[test]
 fn gen_random_argument_rules() {
     use random::*;
-    // NULL handle (`rng-null-*`, `rng-flag*`).
+    // NULL handle (`rng-null-*`, `rng-flag*`). Without bit 2 the handle
+    // wins over unknown bits (r2 `rng-null-noflag`, r3 flag 8, D577); the
+    // probe's `rng-flag8` passed 8 | 2.
     assert_eq!(check_flags(true, 2), Ok(()));
     assert_eq!(check_flags(true, 3), Ok(()));
-    assert_eq!(check_flags(true, 0), Err(INVALID_HANDLE));
-    assert_eq!(check_flags(true, 1), Err(INVALID_HANDLE));
-    for f in [6, 8, 0xA, 0x8000_0002] {
+    for f in [0, 1, 8, 0x8000_0000] {
+        assert_eq!(check_flags(true, f), Err(INVALID_HANDLE), "{f:#x}");
+    }
+    for f in [6, 0xA, 0x8000_0002] {
         assert_eq!(check_flags(true, f), Err(INVALID_PARAMETER), "{f:#x}");
     }
     // A handle (`rng-rng-*`, `rng-pseudo-rng-preferred`).

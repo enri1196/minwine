@@ -1,4 +1,4 @@
-# M9 Task 35 slice 3 (D568 to D576): bcrypt.dll's nine Task 35 exports and
+# M9 Task 35 slices 3 and 4 (D568 to D577): bcrypt.dll's nine Task 35 exports and
 # \Device\CNG through NtDeviceIoControlFile
 # (tests/guest-progs/m9_bcrypt_object.c). Self-checking: Wine's bcrypt is
 # not Windows 10 19045's matrix (D49, D573 item 3). Every expected value is
@@ -11,9 +11,15 @@
 # host tests) and checks r2's rng-*, fips-*, freebuf-*, close-*, hazard-*
 # and cng-* lines. Guarded: CHACHA20_POLY1305 listed on build 20348 and
 # later (D574 item 2), ECCParameters after curve25519, secP256k1 or
-# brainpoolP256r1 (D576 item 2). The program has not run natively yet; its
-# native run through m9-iocp-windows (runner=windows-2022) will be the case's
-# windows-evidence (D573 item 3).
+# brainpoolP256r1 (D576 item 2). Native run r3 of the program (GitHub run
+# 46402791796, windows-2022, build 20348, built from 3a0621e;
+# docs/m9-evidence/task35-bcrypt-r3-windows/m9_bcrypt_object/) failed 8
+# checks; slice 4 applied it (D577): BCryptGenRandom's NULL handle without
+# BCRYPT_USE_SYSTEM_PREFERRED_RNG is STATUS_INVALID_HANDLE first, and every
+# FAIL line now names its record, so that run r4 settles which properties
+# write past the value in a larger buffer. A passing native run through
+# m9-iocp-windows (runner=windows-2022) will be the case's windows-evidence
+# (D573 item 3).
 exe = m9_bcrypt_object.exe
 since = M9
 oracle = no

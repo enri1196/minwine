@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-565 entries: 554 active, 11 superseded.
+566 entries: 555 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -589,6 +589,7 @@ is in `claude.md`, section "Decisions".
 | D573 | M9 Task 35: validation and evidence | active | M9 | D574 | — | [D573-m9-task-35-validation-and-evidence.md](D573-m9-task-35-validation-and-evidence.md) |
 | D574 | M9 Task 35: native runs r1 and r2: the 19045 matrix, bcrypt objects, random generation and the FIPS policy (amends D569, D570, D571, D572, D573) | active | M9 | D576 | — | [D574-m9-task-35-native-runs-r1-and-r2-the-19045-matrix-bcrypt-objects-random-generation-and-the-fips-policy-amends-d569-d570-d571-d572-d573.md](D574-m9-task-35-native-runs-r1-and-r2-the-19045-matrix-bcrypt-objects-random-generation-and-the-fips-policy-amends-d569-d570-d571-d572-d573.md) |
 | D575 | M9 Task 35: \Device\CNG and NtDeviceIoControlFile from runs r1 and r2 (amends D571) | active | M9 | — | — | [D575-m9-task-35-device-cng-and-ntdeviceiocontrolfile-from-runs-r1-and-r2-amends-d571.md](D575-m9-task-35-device-cng-and-ntdeviceiocontrolfile-from-runs-r1-and-r2-amends-d571.md) |
-| D576 | M9 Task 35: the cng crate's tables built from the matrix; curves, handles and random-generation details; the FIPS seed (amends D571, D574) | active | M9 | — | — | [D576-m9-task-35-the-cng-crate-s-tables-built-from-the-matrix-curves-handles-and-random-generation-details-and-the-fips-seed-amends-d571-d574.md](D576-m9-task-35-the-cng-crate-s-tables-built-from-the-matrix-curves-handles-and-random-generation-details-and-the-fips-seed-amends-d571-d574.md) |
+| D576 | M9 Task 35: the cng crate's tables built from the matrix; curves, handles and random-generation details; the FIPS seed (amends D571, D574) | active | M9 | D577 | — | [D576-m9-task-35-the-cng-crate-s-tables-built-from-the-matrix-curves-handles-and-random-generation-details-and-the-fips-seed-amends-d571-d574.md](D576-m9-task-35-the-cng-crate-s-tables-built-from-the-matrix-curves-handles-and-random-generation-details-and-the-fips-seed-amends-d571-d574.md) |
+| D577 | M9 Task 35: native run r3 applied: BCryptGenRandom checks a NULL handle before its flag bits; larger property buffers wait for run r4 (amends D576) | active | M9 | — | — | [D577-m9-task-35-native-run-r3-applied-bcryptgenrandom-checks-a-null-handle-before-its-flag-bits-larger-property-buffers-wait-for-run-r4-amends-d576.md](D577-m9-task-35-native-run-r3-applied-bcryptgenrandom-checks-a-null-handle-before-its-flag-bits-larger-property-buffers-wait-for-run-r4-amends-d576.md) |
 
 <!-- index:end -->
