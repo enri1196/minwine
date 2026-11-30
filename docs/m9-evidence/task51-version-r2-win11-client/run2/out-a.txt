@@ -1,0 +1,209 @@
+m9 version probe: start
+observe begin-peb 
+observe peb-version major=10 minor=0 build=26200 csd=0x0 platform=2
+observe peb-csd-version length=0 maximum=2 buffer=set text=(empty)
+observe peb-nt-global-flag 0x0
+observe peb-api-set-map set version=6
+observe peb-page-last-nonzero 0x7bd
+observe begin-rtl 
+observe rtl-get-version-w st=0x0 major=10 minor=0 build=26200 platform=2 csd=(empty)
+observe rtl-get-version-exw st=0x0 major=10 minor=0 build=26200 platform=2 csd=(empty) sp-major=0 sp-minor=0 suite=0x100 product=1 reserved=0
+observe rtl-get-version-bad-size 0x0
+observe rtl-nt-version-numbers major=10 minor=0 build=0xf0006658 build-low=26200
+observe rtl-nt-product-type result=1 type=1
+observe rtl-product-info ask-major=10 ask-minor=0 result=1 type=0x30
+observe rtl-product-info ask-major=6 ask-minor=2 result=1 type=0x30
+observe rtl-product-info ask-major=6 ask-minor=1 result=1 type=0x30
+observe rtl-product-info ask-major=5 ask-minor=1 result=0 type=0x0
+observe rtl-suite-mask 0x110
+observe rtl-device-family uap=0xa000066581f65 uap-major=10 uap-minor=0 uap-build=26200 uap-revision=8037 family=3 form=0
+observe rtl-device-family-strings result=0x0 family-size=32 form-size=16 family=Windows.Desktop form=Unknown
+observe rtl-verify-major-ge-6 0x0
+observe rtl-verify-major-eq-5 0xc0000059
+observe rtl-verify-major-ge-10 0x0
+observe rtl-verify-major-minor-ge-6.3 0x0
+observe rtl-verify-no-type 0xc000000d
+observe rtl-verify-build-ge-9200 0x0
+observe rtl-verify-build-eq-9200 0xc0000059
+observe rtl-verify-build-ge-19045 0x0
+observe rtl-verify-build-ge-22000 0x0
+observe rtl-verify-build-eq-26100 0xc0000059
+observe rtl-verify-build-gt-26100 0x0
+observe rtl-verify-platform-eq-2 0x0
+observe rtl-verify-product-eq-workstation 0x0
+observe rtl-verify-product-eq-server 0xc0000059
+observe rtl-verify-product-eq-dc 0xc0000059
+observe rtl-verify-suite-and-singleuserts 0x0
+observe rtl-verify-suite-and-terminal 0xc0000059
+observe rtl-verify-suite-and-personal 0xc0000059
+observe rtl-verify-suite-and-enterprise 0xc0000059
+observe rtl-verify-suite-and-datacenter 0xc0000059
+observe rtl-verify-suite-and-blade 0xc0000059
+observe rtl-verify-suite-and-small-business 0xc0000059
+observe begin-win32 
+observe win32-get-version 0x23f00206 major=6 minor=2 build=9200
+observe win32-get-version-exw-w result=1 error=0 major=6 minor=2 build=9200 platform=2 csd=(empty)
+observe win32-get-version-exw-ex result=1 error=0 major=6 minor=2 build=9200 platform=2 csd=(empty) sp-major=0 sp-minor=0 suite=0x100 product=1 reserved=0
+observe win32-get-version-exa-ex result=1 error=0 major=6 minor=2 build=9200 platform=2 suite=0x100 product=1
+observe win32-get-version-exw-bad-size 0 122
+observe win32-product-info result=1 error=0 type=0x30
+observe win32-verify-major-ge-6 1 0
+observe win32-verify-major-eq-5 0 1150
+observe win32-verify-major-ge-10 0 1150
+observe win32-verify-major-minor-ge-6.3 0 1150
+observe win32-verify-no-type 0 160
+observe win32-verify-build-ge-9200 1 0
+observe win32-verify-build-eq-9200 1 0
+observe win32-verify-build-ge-19045 0 1150
+observe win32-verify-build-ge-22000 0 1150
+observe win32-verify-build-eq-26100 0 1150
+observe win32-verify-build-gt-26100 0 1150
+observe win32-verify-platform-eq-2 1 0
+observe win32-verify-product-eq-workstation 1 0
+observe win32-verify-product-eq-server 0 1150
+observe win32-verify-product-eq-dc 0 1150
+observe win32-verify-suite-and-singleuserts 1 0
+observe win32-verify-suite-and-terminal 0 1150
+observe win32-verify-suite-and-personal 0 1150
+observe win32-verify-suite-and-enterprise 0 1150
+observe win32-verify-suite-and-datacenter 0 1150
+observe win32-verify-suite-and-blade 0 1150
+observe win32-verify-suite-and-small-business 0 1150
+observe begin-kusd 
+observe kusd-tick-count-multiplier 0xfa00000 dec=262144000
+observe kusd-image-number-low 0x8664
+observe kusd-image-number-high 0x8664
+observe kusd-max-stack-trace-depth 0x0 dec=0
+observe kusd-crypto-exponent 0x0 dec=0
+observe kusd-nt-build-number 0x6658 dec=26200
+observe kusd-nt-product-type 0x1 dec=1
+observe kusd-product-type-is-valid 0x1
+observe kusd-native-processor-architecture 0x9
+observe kusd-nt-major-version 0xa dec=10
+observe kusd-nt-minor-version 0x0 dec=0
+observe kusd-alternative-architecture 0x0 dec=0
+observe kusd-suite-mask 0x110 dec=272
+observe kusd-kd-debugger-enabled 0x0
+observe kusd-mitigation-policies 0xa
+observe kusd-cycles-per-yield 0x60
+observe kusd-safe-boot-mode 0x0
+observe kusd-virtualization-flags 0x1
+observe kusd-shared-data-flags 0x10d dec=269
+observe kusd-test-ret-instruction 0xc3 dec=195
+observe kusd-qpc-frequency 0x989680 dec=10000000
+observe kusd-system-call 0x0 dec=0
+observe kusd-active-group-count 0x1
+observe kusd-qpc-data 0x83
+observe kusd-machine-number-of-physical-pages 0x3ffb47 dec=4193095
+observe kusd-machine-active-processor-count 0x8 dec=8
+observe kusd-machine-large-page-minimum 0x200000 dec=2097152
+observe kusd-machine-time-zone-id 0x1 dec=1
+observe kusd-machine-active-console-id 0x1 dec=1
+observe kusd-nt-system-root C:\u005cWINDOWS
+observe kusd-page-last-nonzero 0x720
+observe begin-sysinfo 
+observe sysinfo-basic st=0x0 len=64 reserved=0 timer-resolution=156250 page-size=4096 lowest-physical-page=1 allocation-granularity=65536 minimum-user-address=0x10000 maximum-user-address=0x7ffffffeffff machine-number-of-processors=8
+observe sysinfo-basic-short 0xc0000004
+observe sysinfo-processor st=0x0 len=12 architecture=9 machine-level=26 machine-revision=0x4400 maximum-processors=8 machine-feature-bits=0xbcbbbdff
+observe sysinfo-build-version st=0xc0000003 len=0
+observe sysinfo-build-version-ex st=0x0 len=580 head=262144,10,0,26200,8037,1802724676 strings: topEditions | ge_release | 26100.ge_release.240331-1435 | 26100.1.amd64fre.ge_release.240331-1435 | 240331-1435 | amd64
+observe begin-registry 
+observe registry-cv-open 0
+observe registry-cv-values SystemRoot:1:22 BaseBuildRevisionNumber:4:4 BuildBranch:1:22 BuildGUID:1:74 BuildLab:1:58 BuildLabEx:1:80 CompositionEditionID:1:22 CurrentBuild:1:12 CurrentBuildNumber:1:12 CurrentMajorVersionNumber:4:4 CurrentMinorVersionNumber:4:4 CurrentType:1:40 CurrentVersion:1:8 DisplayVersion:1:10 EditionID:1:26 EditionSubManufacturer:1:2 EditionSubstring:1:2 EditionSubVersion:1:2 InstallationType:1:14 InstallDate:4:4 LCUVer:1:32 ProductName:1:30 ReleaseId:1:10 SoftwareType:1:14 UBR:4:4 PathName:1:22 PendingInstall:4:4 ProductId:1:48 DigitalProductId:3:164 DigitalProductId4:3:1272 InstallTime:11:8 RegisteredOwner:1:38 RegisteredOrganization:1:14 end=259
+observe registry-cv BaseBuildRevisionNumber r=0 type=4 size=4 data=1/0x1
+observe registry-cv BuildBranch r=0 type=1 size=22 data=ge_release\u0000
+observe registry-cv BuildLab r=0 type=1 size=58 data=26100.ge_release.240331-1435\u0000
+observe registry-cv BuildLabEx r=0 type=1 size=80 data=26100.1.amd64fre.ge_release.240331-1435\u0000
+observe registry-cv CompositionEditionID r=0 type=1 size=22 data=Enterprise\u0000
+observe registry-cv CurrentBuild r=0 type=1 size=12 data=26200\u0000
+observe registry-cv CurrentBuildNumber r=0 type=1 size=12 data=26200\u0000
+observe registry-cv CurrentMajorVersionNumber r=0 type=4 size=4 data=10/0xa
+observe registry-cv CurrentMinorVersionNumber r=0 type=4 size=4 data=0/0x0
+observe registry-cv CurrentType r=0 type=1 size=40 data=Multiprocessor\u0020Free\u0000
+observe registry-cv CurrentVersion r=0 type=1 size=8 data=6.3\u0000
+observe registry-cv DisplayVersion r=0 type=1 size=10 data=25H2\u0000
+observe registry-cv EditionID r=0 type=1 size=26 data=Professional\u0000
+observe registry-cv EditionSubManufacturer r=0 type=1 size=2 data=\u0000
+observe registry-cv EditionSubstring r=0 type=1 size=2 data=\u0000
+observe registry-cv EditionSubVersion r=0 type=1 size=2 data=\u0000
+observe registry-cv InstallationType r=0 type=1 size=14 data=Client\u0000
+observe registry-cv LCUVer r=0 type=1 size=32 data=10.0.26100.8037\u0000
+observe registry-cv PathName r=0 type=1 size=22 data=C:\u005cWINDOWS\u0000
+observe registry-cv ProductName r=0 type=1 size=30 data=Windows\u002010\u0020Pro\u0000
+observe registry-cv ReleaseId r=0 type=1 size=10 data=2009\u0000
+observe registry-cv SoftwareType r=0 type=1 size=14 data=System\u0000
+observe registry-cv SystemRoot r=0 type=1 size=22 data=C:\u005cWINDOWS\u0000
+observe registry-cv UBR r=0 type=4 size=4 data=8037/0x1f65
+observe registry-product-options-open 0
+observe registry-product-options-values ProductType:1:12 OSProductContentId:1:74 OSProductPfn:1:90 ProductPolicy:3:72436 ProductSuite:7:34 SubscriptionPfnList:7:86 end=259
+observe registry-product-options ProductType r=0 type=1 size=12 data=WinNT\u0000
+observe registry-product-options ProductSuite r=0 type=7 size=34 data=Terminal\u0020Server\u0000\u0000
+observe begin-images 
+observe image-ntdll time-date-stamp=0x5ffc11eb size-of-image=0x267000 symbol-key=5FFC11EB267000 file-version=6.2.26100.7920
+observe image-kernelbase time-date-stamp=0xcc2a083 size-of-image=0x3f1000 symbol-key=0CC2A0833f1000 file-version=6.2.26100.7920
+observe image-kernel32 time-date-stamp=0x10824ec0 size-of-image=0xc9000 symbol-key=10824EC0c9000 file-version=6.2.26100.7920
+observe image-apisetschema file-version=6.2.26100.7705
+observe family-skipped apiset
+observe family-skipped syscalls
+observe family-skipped classes
+observe begin-comctl 
+observe comctl-default-context index=1 result=0 error=87
+observe comctl-default-version hr=0x0 major=5 minor=82 build=10586 platform=2
+observe comctl-v6-context index=1 result=1 manifest-version=1.0 identity=minwine.m9versionprobe,processorArchitecture="amd64",type="win32",version="1.0.0.0"
+observe comctl-v6-context index=2 result=1 manifest-version=1.0 identity=Microsoft.Windows.Common-Controls,processorArchitecture="amd64",publicKeyToken="6595b64144ccf1df",type="win32",version="6.0.26100.8037"
+observe comctl-v6-context index=3 result=1 manifest-version=1.0 identity=Microsoft.Windows.Common-Controls.Resources,language="en-us",processorArchitecture="amd64",publicKeyToken="6595b64144ccf1df",type="win32",version="6.0.26100.1591"
+observe comctl-v6-context index=4 result=0 error=87
+observe comctl-v6-version hr=0x0 major=6 minor=16 build=10586 platform=2
+observe begin-dwm 
+observe dwm-composition-enabled hr=0x0 value=1
+observe dwm-colorization-color hr=0x0 color=0xe3006fc4 opaque=1
+observe dwm-attribute 0 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 1 get4=0x0 value=0x1 get16=0x0 set4-zero=0x80070057
+observe dwm-attribute 2 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 3 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 4 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 5 get4=0x8007007a get16=0x0 set4-zero=0x8007007a
+observe dwm-attribute 6 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 7 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 8 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 9 get4=0x8007007a get16=0x0 set4-zero=0x8007007a
+observe dwm-attribute 10 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 11 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 12 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 13 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 14 get4=0x0 value=0x0 get16=0x0 set4-zero=0x80070057
+observe dwm-attribute 15 get4=0x0 value=0x0 get16=0x0 set4-zero=0x80070057
+observe dwm-attribute 16 get4=0x0 value=0x0 get16=0x0 set4-zero=0x0
+observe dwm-attribute 17 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 18 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 19 get4=0x0 value=0x0 get16=0x0 set4-zero=0x0
+observe dwm-attribute 20 get4=0x0 value=0x0 get16=0x0 set4-zero=0x0
+observe dwm-attribute 21 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 22 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 23 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 24 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 25 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 26 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 27 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 28 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 29 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 30 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 31 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 32 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 33 get4=0x0 value=0x0 get16=0x0 set4-zero=0x0
+observe dwm-attribute 34 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 35 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 36 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 37 get4=0x0 value=0x1 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 38 get4=0x0 value=0x0 get16=0x0 set4-zero=0x0
+observe dwm-attribute 39 get4=0x80070057 get16=0x80070057 set4-zero=0x0
+observe dwm-attribute 40 get4=0x8007007a get16=0x80070057 set4-zero=0x8007007a
+observe dwm-attribute 41 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 42 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 43 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 44 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 45 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 46 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 47 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+observe dwm-attribute 48 get4=0x80070057 get16=0x80070057 set4-zero=0x80070057
+m9 version probe: done

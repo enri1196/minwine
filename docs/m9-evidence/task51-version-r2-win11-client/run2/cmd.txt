@@ -1,0 +1,1 @@
+m9_version_probe-v2.exe --skip-apiset --skip-syscalls --skip-classes > out-a.txt

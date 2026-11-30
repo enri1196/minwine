@@ -1326,9 +1326,26 @@ void entry(void) {
                 {"kusd", fam_kusd},         {"sysinfo", fam_sysinfo},   {"registry", fam_registry},
                 {"images", fam_images},     {"apiset", fam_apiset},     {"syscalls", fam_syscalls},
                 {"classes", fam_classes},   {"comctl", fam_comctl},     {"dwm", fam_dwm}};
-    for (unsigned i = 0; i < N(fams); i++)
-        if (!fam(fams[i].name, fams[i].fn))
+    // "--skip-<family>" on the command line leaves that family out. Output
+    // is flushed around each family, so a run that ends abruptly (a client
+    // machine run by hand; Task 51) keeps every line written before it.
+    HANDLE so = GetStdHandle(STD_OUTPUT_HANDLE);
+    for (unsigned i = 0; i < N(fams); i++) {
+        char sw[32] = "--skip-";
+        unsigned k = 7;
+        for (const char *p = fams[i].name; *p && k < sizeof sw - 1; p++)
+            sw[k++] = *p;
+        sw[k] = 0;
+        if (arg_at(sw)) {
+            obs_s("family", "skipped", fams[i].name);
+            continue;
+        }
+        FlushFileBuffers(so);
+        int ok = fam(fams[i].name, fams[i].fn);
+        FlushFileBuffers(so);
+        if (!ok)
             break;
+    }
     out("m9 version probe: done\n");
     ExitProcess(0);
 }
