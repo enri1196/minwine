@@ -16,12 +16,15 @@
 # AlgorithmName, D578, D589 item 9).
 # Native runs r3 to r6 of the 20348 version (windows-2022) are history (D577,
 # D578); r6's native-windows claim and windows-evidence were removed at the
-# re-base (D589 item 10). The 26100 version has not run natively: the profile
-# stays no-display until the main session files a passing windows-2025 run
-# through m9-inherit-windows and makes it the case's windows-evidence.
+# re-base (D589 item 10). Native run r8 (46431144767, m9-inherit-windows,
+# windows-2025 build 26100, built from d8b38e1, this source;
+# docs/m9-evidence/task35-bcrypt-r8-windows/m9_bcrypt_object/) ran the 26100
+# version with every family ok (`m9 bcrypt object: pass`, exit 0): it is the
+# case's windows-evidence (D573 item 3, D587).
 exe = m9_bcrypt_object.exe
 since = M9
 oracle = no
 timeout-seconds = 120
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task35-bcrypt-r8-windows/m9_bcrypt_object
