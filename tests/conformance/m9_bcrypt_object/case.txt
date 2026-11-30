@@ -25,11 +25,17 @@
 # the value up to the buffer's end; minwine writes only the value, and the
 # fixture accepts either inside the buffer for those seven records only,
 # still checking their status, size and the bytes past the buffer's end.
-# A passing native run through m9-iocp-windows (runner=windows-2022) will
-# be the case's windows-evidence (D573 item 3).
+# Runs r3 (exit 8) and r4 (exit 7) of earlier versions failed natively
+# (D577, D578). Native runs r5 (46407551729, m9-iocp-windows) and r6
+# (46413255276, m9-inherit-windows, which writes the observation manifest),
+# both windows-2022 build 20348 and built from this source (unchanged since
+# 519a31d), ran it with every family ok (`m9 bcrypt object: pass`, exit 0).
+# r6 (docs/m9-evidence/task35-bcrypt-r6-windows/m9_bcrypt_object/) is the
+# case's windows-evidence (D573 item 3).
 exe = m9_bcrypt_object.exe
 since = M9
 oracle = no
 timeout-seconds = 120
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task35-bcrypt-r6-windows/m9_bcrypt_object

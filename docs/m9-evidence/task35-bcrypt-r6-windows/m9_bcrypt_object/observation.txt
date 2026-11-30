@@ -1,0 +1,24 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 46413255276 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m9_bcrypt_object
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m9_bcrypt_object
+host = GitHub-hosted runner win22 20261123.376.1 (workflow m9-inherit-windows, run 46413255276 attempt 1)
+recorded = 2026-11-30
+product = Windows Server 2022 Datacenter
+display-version = 21H2
+os-version = 10.0.20348.5870
+os-build = 20348
+os-ubr = 5870
+build-capture = winver.txt
+source = tests/guest-progs/m9_bcrypt_object.c
+source-revision = a067a7a973579221670efb3166187edb11ffd962
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from a067a7a973579221670efb3166187edb11ffd962 with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m9_bcrypt_object.exe
+exe-sha256 = 74517a33c1b5d9018a6702e7e4b0652918379b1d3892be859e1851736e26416a
+not-retained = m9_bcrypt_object.exe
+runner = run.ps1
+stdout = m9_bcrypt_object-stdout.txt
+stderr = m9_bcrypt_object-stderr.txt
+exit = m9_bcrypt_object-exit.txt
