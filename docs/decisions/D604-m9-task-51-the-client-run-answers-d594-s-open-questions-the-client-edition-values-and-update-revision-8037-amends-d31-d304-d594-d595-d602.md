@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D607
 - **Superseded by:** —
 
 **Decision.** D594's client source is the user's run of `m9_version_probe`

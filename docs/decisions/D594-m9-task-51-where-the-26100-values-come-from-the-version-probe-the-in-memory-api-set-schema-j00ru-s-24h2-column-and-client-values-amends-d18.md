@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** D603, D604
+- **Amended by:** D603, D604, D607
 - **Superseded by:** —
 
 **Decision.** Task 51 takes every 10.0.26100 value from one native
