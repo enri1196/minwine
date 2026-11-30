@@ -1866,6 +1866,45 @@ static void op(unsigned i, ULONG iHash, ULONG kind, void *b, ULONG cb) {
     ops[i].cbBuffer = cb;
 }
 
+// ProcessMultiOperations' error cases on a 4-element SHA256 multi-hash `h`;
+// `late` runs only the out-of-range hash indexes (family multi-late).
+static void multi_bad(BH h, const unsigned char *e, int late) {
+    // Error cases. Each is followed by finishing element 0, to see whether
+    // operations before the bad one were applied ("e0=abc", "empty" or
+    // "other").
+    static const struct {
+        const char *k;
+        ULONG iHash, kind, cb;
+        int nullbuf;
+    } bad[] = {{"ihash4", 4, 1, 3, 0},       {"ihash-ffffffff", 0xFFFFFFFFu, 1, 3, 0}, {"kind0", 1, 0, 3, 0},
+               {"kind3", 1, 3, 3, 0},        {"finish31", 1, 2, 31, 0},             {"finish33", 1, 2, 33, 0},
+               {"finish0", 1, 2, 0, 0},      {"finish-null", 1, 2, 32, 1},          {"data-null3", 1, 1, 3, 1},
+               {"data-null0", 1, 1, 0, 1}};
+    for (unsigned b = 0; b < N(bad); b++) {
+        // An index past the object's 4 elements ends the process on build
+        // 20348 (native run r1, 0xC0000409), so those run in the last
+        // family, multi-late, after hazard.
+        if ((bad[b].iHash >= 4) != late)
+            continue;
+        op(0, 0, 1, (UCHAR *)"abc", 3);
+        op(1, bad[b].iHash, bad[b].kind, bad[b].nullbuf ? 0 : (bad[b].kind == 2 ? mout[5] : (UCHAR *)"abc"),
+           bad[b].cb);
+        op(2, 2, 1, (UCHAR *)"abc", 3);
+        line("multi", "process-bad", 0, bad[b].k);
+        kops("st", h, 3, PAT_U32);
+        op(0, 0, 2, mout[0], 32);
+        op(1, 2, 2, mout[2], 32);
+        op(2, 1, 2, mout[1], 32);
+        G(pProcessMulti(h, 1, ops, 3 * sizeof(MOP_), 0));
+        kst("then-finish");
+        if (ok()) {
+            ks("e0", bytes_eq(mout[0], ref, 32) ? "abc" : bytes_eq(mout[0], e, 32) ? "empty" : "other");
+            ks("e2", bytes_eq(mout[2], ref, 32) ? "abc" : bytes_eq(mout[2], e, 32) ? "empty" : "other");
+        }
+        nl();
+    }
+}
+
 static void fam_multi(void) {
     if (!need("multi", pCreateMulti && pProcessMulti))
         return;
@@ -2040,35 +2079,7 @@ static void fam_multi(void) {
         kyn("e2-empty", bytes_eq(mout[2], e, 32));
     }
     nl();
-    // Error cases. Each is followed by finishing element 0, to see whether
-    // operations before the bad one were applied ("e0=abc", "empty" or
-    // "other").
-    static const struct {
-        const char *k;
-        ULONG iHash, kind, cb;
-        int nullbuf;
-    } bad[] = {{"ihash4", 4, 1, 3, 0},       {"ihash-ffffffff", 0xFFFFFFFFu, 1, 3, 0}, {"kind0", 1, 0, 3, 0},
-               {"kind3", 1, 3, 3, 0},        {"finish31", 1, 2, 31, 0},             {"finish33", 1, 2, 33, 0},
-               {"finish0", 1, 2, 0, 0},      {"finish-null", 1, 2, 32, 1},          {"data-null3", 1, 1, 3, 1},
-               {"data-null0", 1, 1, 0, 1}};
-    for (unsigned b = 0; b < N(bad); b++) {
-        op(0, 0, 1, (UCHAR *)"abc", 3);
-        op(1, bad[b].iHash, bad[b].kind, bad[b].nullbuf ? 0 : (bad[b].kind == 2 ? mout[5] : (UCHAR *)"abc"),
-           bad[b].cb);
-        op(2, 2, 1, (UCHAR *)"abc", 3);
-        line("multi", "process-bad", 0, bad[b].k);
-        kops("st", h, 3, PAT_U32);
-        op(0, 0, 2, mout[0], 32);
-        op(1, 2, 2, mout[2], 32);
-        op(2, 1, 2, mout[1], 32);
-        G(pProcessMulti(h, 1, ops, 3 * sizeof(MOP_), 0));
-        kst("then-finish");
-        if (ok()) {
-            ks("e0", bytes_eq(mout[0], ref, 32) ? "abc" : bytes_eq(mout[0], e, 32) ? "empty" : "other");
-            ks("e2", bytes_eq(mout[2], ref, 32) ? "abc" : bytes_eq(mout[2], e, 32) ? "empty" : "other");
-        }
-        nl();
-    }
+    multi_bad(h, e, 0);
     op(0, 0, 1, (UCHAR *)"abc", 3);
     op(1, 0, 2, mout[0], 32);
     line("multi", "process-args", 0, 0);
@@ -3293,6 +3304,29 @@ static void fam_prec(void) {
 
 // ------------------------------------------------------------ hazard
 
+// The out-of-range hash indexes of multi's error cases, last because build
+// 20348 ends the process on them (native run r1).
+static void fam_multi_late(void) {
+    if (!need("multi-late", pCreateMulti && pProcessMulti))
+        return;
+    BH alg = open_alg(L"SHA256", 0);
+    if (!alg)
+        return;
+    BH h = 0;
+    G(pCreateMulti(alg, &h, 4, 0, 0, 0, 0, 0));
+    if (!ok()) {
+        close_alg(alg);
+        return;
+    }
+    ULONG n = 0;
+    digest(alg, 0, 0, 0, "abc", 3, ref, &n);
+    static unsigned char e[32];
+    digest(alg, 0, 0, 0, "", 0, e, &n);
+    multi_bad(h, e, 1);
+    pDestroyHash(h);
+    close_alg(alg);
+}
+
 static void fam_hazard(void) {
     if (!need("hazard", 1))
         return;
@@ -3380,7 +3414,7 @@ void entry(void) {
                 {"dup", fam_dup},       {"destroy", fam_destroy}, {"oneshot", fam_oneshot}, {"hprops", fam_hprops},
                 {"gmac", fam_gmac},     {"cmac", fam_cmac},     {"multi", fam_multi},   {"pbkdf2", fam_pbkdf2},
                 {"capi", fam_capi},     {"kdfkey", fam_kdfkey}, {"kdf", fam_kdf},       {"hkdf", fam_hkdf},
-                {"prec", fam_prec},     {"hazard", fam_hazard}};
+                {"prec", fam_prec},     {"hazard", fam_hazard}, {"multi-late", fam_multi_late}};
     for (unsigned i = 0; i < N(fams); i++)
         if (!fam(fams[i].name, fams[i].fn))
             break;
