@@ -1,0 +1,18 @@
+enum: ok
+providers: ok
+open: ok
+pseudo: ok
+FAIL props prop-bigger-beyond [prop alg SP800_108_CTR_HMAC AlgorithmName] got 0x40 want 0x0 size=38 buffer=102 first=+0 bytes=000054004c00530031005f0032005f004b00440046000000000054004c00530031005f0031005f004b00440046000000000043004100500049005f004b004400 buffer16-st=0x0 buffer16-cb=38 buffer16-in=16 buffer16-past=0
+FAIL props prop-bigger-beyond [prop alg SP800_56A_CONCAT AlgorithmName] got 0x40 want 0x0 size=34 buffer=98 first=+0 bytes=00000000000048004b004400460000000000000000006f6e65636f72655c64735c73656375726974795c63727970746f6170695c6e63727970745c6d73707269 buffer16-st=0x0 buffer16-cb=34 buffer16-in=16 buffer16-past=0
+FAIL props prop-bigger-beyond [prop alg PBKDF2 AlgorithmName] got 0x40 want 0x0 size=14 buffer=78 first=+0 bytes=0000530050003800300030005f003500360041005f0043004f004e00430041005400000000000000000048004b004400460000000000000000006f6e65636f72 buffer16-st=0x0 buffer16-cb=14 buffer16-in=16 buffer16-past=0
+FAIL props prop-bigger-beyond [prop alg CAPI_KDF AlgorithmName] got 0x40 want 0x0 size=18 buffer=82 first=+0 bytes=000000000000500042004b0044004600320000000000530050003800300030005f003500360041005f0043004f004e0043004100540000000000000000004800 buffer16-st=0x0 buffer16-cb=18 buffer16-in=16 buffer16-past=0
+FAIL props prop-bigger-beyond [prop alg TLS1_1_KDF AlgorithmName] got 0x40 want 0x0 size=22 buffer=86 first=+0 bytes=000043004100500049005f004b00440046000000000000000000500042004b0044004600320000000000530050003800300030005f003500360041005f004300 buffer16-st=0x0 buffer16-cb=22 buffer16-in=16 buffer16-past=0
+FAIL props prop-bigger-beyond [prop alg TLS1_2_KDF AlgorithmName] got 0x40 want 0x0 size=22 buffer=86 first=+0 bytes=000054004c00530031005f0031005f004b00440046000000000043004100500049005f004b00440046000000000000000000500042004b004400460032000000 buffer16-st=0x0 buffer16-cb=22 buffer16-in=16 buffer16-past=0
+FAIL props prop-bigger-beyond [prop alg HKDF AlgorithmName] got 0x40 want 0x0 size=10 buffer=74 first=+0 bytes=0000000000006f6e65636f72655c64735c73656375726974795c63727970746f6170695c6e63727970745c6d737072696d5c6473615c64682e63000000006f6e buffer16-st=0x0 buffer16-cb=10 buffer16-in=16 buffer16-past=0
+setprop: ok
+rng: ok
+fips: ok
+freebuf: ok
+close: ok
+cng: ok
+m9 bcrypt object: fail
