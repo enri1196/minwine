@@ -62,24 +62,34 @@ const TOOLTIP_CLASS: &str = "tooltips_class32";
 /// `ERROR_MESSAGE_SYNC_ONLY`.
 const SYNC_ONLY: u32 = 1159;
 
-/// How long a message wait polls before it sleeps when its thread's last
-/// message wait ended within it (D579): the thread is in an exchange with
-/// a partner that answers that fast (a send and its reply, a post and the
-/// next), and both ends polling keeps the exchange out of the sleep and
-/// wake-up that would otherwise stretch each wait past the engine's
-/// default poll ([`nt_layer::sync::SPIN`]). Other waits poll the default.
-const PARTNER_SPIN: Duration = Duration::from_micros(200);
+/// A message wait's long poll, in the host's measured wake-ups (D580): a
+/// cross-process answer comes through three other hand-overs, each a
+/// wake-up and some work while they sleep, and the poll must cover them for
+/// both ends to stay awake (D579).
+const POLL_WAKES: u32 = 8;
+/// The wake-up cost assumed until a wait has measured one (D580).
+const ASSUMED_WAKE: Duration = Duration::from_micros(2);
+/// The longest poll, whatever the host's wake-ups cost (D580): what one
+/// wait may burn on a host with slow wake-ups, such as a virtual machine.
+const POLL_MAX: Duration = Duration::from_micros(50);
 
-/// The poll of a message wait after one that lasted `last` (D579).
-fn partner_spin(last: Option<Duration>) -> Duration {
+/// How long a message wait or the inbox thread polls before it sleeps,
+/// after a wait of `last` (D579, D580): the long poll ([`POLL_WAKES`]
+/// wake-ups, within the engine's default poll and [`POLL_MAX`]) when the
+/// last wait ended within it, so a longer poll could have caught its
+/// partner; else the engine's default ([`nt_layer::sync::SPIN`]), so a
+/// partner slower than the long poll costs no CPU (D424).
+fn message_poll(last: Option<Duration>) -> Duration {
+    let wake = nt_layer::sync::wake_cost().unwrap_or(ASSUMED_WAKE);
+    let long = (wake * POLL_WAKES).clamp(nt_layer::sync::SPIN, POLL_MAX);
     match last {
-        Some(d) if d <= PARTNER_SPIN => PARTNER_SPIN,
+        Some(d) if d <= long => long,
         _ => nt_layer::sync::SPIN,
     }
 }
 
 thread_local! {
-    /// How long this thread's last message wait lasted (D579).
+    /// How long this thread's last message wait lasted (D579, D580).
     static LAST_QUEUE_WAIT: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
     /// The runtime ([`Runtime::id`]) and thread whose queue this thread
     /// knows exists: a queue ends only with its thread, in
@@ -777,8 +787,7 @@ impl<H: Host> Runtime<H> {
             use nt_layer::messages::PROXY_TID;
             // Freed WM_COPYDATA copies, reused (D548).
             let mut spare: Vec<u64> = Vec::new();
-            // How long the last wait lasted: it polls as a message wait does
-            // (D579).
+            // How long the last wait lasted (D580).
             let mut last: Option<Duration> = None;
             loop {
                 // The process ends (NtTerminateProcess(NULL), D72): nothing
@@ -877,11 +886,11 @@ impl<H: Host> Runtime<H> {
                     }
                 }
                 drop(rt);
-                // The doorbell, polled as a message wait polls (D579); a
+                // The doorbell, polled as a message wait polls (D580); a
                 // sleep that times out sweeps dead members, as the family
                 // waits do (D272).
                 let start = std::time::Instant::now();
-                let spin = if nt_layer::sync::multiprocessor() { partner_spin(last) } else { Duration::ZERO };
+                let spin = if nt_layer::sync::multiprocessor() { message_poll(last) } else { Duration::ZERO };
                 if !region.wait_inbox(seen, nt_layer::family::MAX_SLEEP, spin) {
                     region.sweep_if_due();
                 }
@@ -1280,7 +1289,7 @@ impl<H: Host> Runtime<H> {
         let timeout = ms.map_or(Timeout::Infinite, |ms| Timeout::Relative(Duration::from_millis(ms)));
         let objs = [src.object()];
         let spec = WaitSpec { objs: &objs, all: false, owner: tid, timeout, alertable: false, signal: None };
-        let spin = partner_spin(LAST_QUEUE_WAIT.with(std::cell::Cell::get));
+        let spin = message_poll(LAST_QUEUE_WAIT.with(std::cell::Cell::get));
         let start = std::time::Instant::now();
         let r = blocked(|| engine.wait_spinning(spec, spin));
         LAST_QUEUE_WAIT.with(|l| l.set(Some(start.elapsed())));

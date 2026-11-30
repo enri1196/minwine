@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D580
 - **Superseded by:** —
 
 **Decision.** Window messages, within a process and across processes,

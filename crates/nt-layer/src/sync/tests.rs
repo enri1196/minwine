@@ -130,6 +130,31 @@ fn a_satisfied_waiter_leaves_the_queues_with_its_signaller() {
     assert_eq!(t.join().unwrap(), woken(0));
 }
 
+/// A waiter that sleeps and is woken by its signaller measures what the
+/// wake-up cost (D580): message waits size their polls by it, and a sample
+/// above the bound counts as the bound.
+#[test]
+fn a_woken_sleeper_measures_its_wake_up() {
+    let e = Engine::new();
+    let ev = e.create_event(false, false).unwrap();
+    let (e2, ev2) = (e.clone(), ev.clone());
+    let t = thread::spawn(move || {
+        let objs = [&ev2];
+        let spec =
+            WaitSpec { objs: &objs, all: false, owner: 8, timeout: Timeout::Infinite, alertable: false, signal: None };
+        // No poll: it sleeps as soon as it is queued.
+        e2.wait_spinning(spec, Duration::ZERO)
+    });
+    while e.waiters() == 0 {
+        thread::yield_now();
+    }
+    thread::sleep(Duration::from_millis(20));
+    assert_eq!(e.set_event(&ev), Ok(false));
+    assert_eq!(t.join().unwrap(), woken(0));
+    let cost = wake_cost().expect("a wake-up was measured");
+    assert!(cost > Duration::ZERO && cost <= Duration::from_nanos(WAKE_SAMPLE_MAX_NS), "{cost:?}");
+}
+
 /// Two threads hand control back and forth through two auto-reset events,
 /// sometimes slower than the poll so that the waiter sleeps (D110). A lost
 /// wake would show as a timeout.

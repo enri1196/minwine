@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-568 entries: 557 active, 11 superseded.
+569 entries: 558 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -592,6 +592,7 @@ is in `claude.md`, section "Decisions".
 | D576 | M9 Task 35: the cng crate's tables built from the matrix; curves, handles and random-generation details; the FIPS seed (amends D571, D574) | active | M9 | D577 | — | [D576-m9-task-35-the-cng-crate-s-tables-built-from-the-matrix-curves-handles-and-random-generation-details-and-the-fips-seed-amends-d571-d574.md](D576-m9-task-35-the-cng-crate-s-tables-built-from-the-matrix-curves-handles-and-random-generation-details-and-the-fips-seed-amends-d571-d574.md) |
 | D577 | M9 Task 35: native run r3 applied: BCryptGenRandom checks a NULL handle before its flag bits; larger property buffers wait for run r4 (amends D576) | active | M9 | D578 | — | [D577-m9-task-35-native-run-r3-applied-bcryptgenrandom-checks-a-null-handle-before-its-flag-bits-larger-property-buffers-wait-for-run-r4-amends-d576.md](D577-m9-task-35-native-run-r3-applied-bcryptgenrandom-checks-a-null-handle-before-its-flag-bits-larger-property-buffers-wait-for-run-r4-amends-d576.md) |
 | D578 | M9 Task 35: native run r4 applied: seven KDF AlgorithmName records write past the value on Windows, an observed-only difference (amends D574, D577) | active | M9 | — | — | [D578-m9-task-35-native-run-r4-applied-seven-kdf-algorithmname-records-write-past-the-value-on-windows-an-observed-only-difference-amends-d574-d577.md](D578-m9-task-35-native-run-r4-applied-seven-kdf-algorithmname-records-write-past-the-value-on-windows-an-observed-only-difference-amends-d574-d577.md) |
-| D579 | Message waits poll while a partner answers, inbox doorbells, and fewer gate calls and locks per message | active | M10 | — | — | [D579-message-waits-poll-while-a-partner-answers-inbox-doorbells-and-fewer-gate-calls-and-locks-per-message.md](D579-message-waits-poll-while-a-partner-answers-inbox-doorbells-and-fewer-gate-calls-and-locks-per-message.md) |
+| D579 | Message waits poll while a partner answers, inbox doorbells, and fewer gate calls and locks per message | active | M10 | D580 | — | [D579-message-waits-poll-while-a-partner-answers-inbox-doorbells-and-fewer-gate-calls-and-locks-per-message.md](D579-message-waits-poll-while-a-partner-answers-inbox-doorbells-and-fewer-gate-calls-and-locks-per-message.md) |
+| D580 | Message-wait polls are bounded by the measured cost of a wake-up, and burn no processor (amends D579) | active | M10 | — | — | [D580-message-wait-polls-are-bounded-by-the-measured-cost-of-a-wake-up-and-burn-no-processor-amends-d579.md](D580-message-wait-polls-are-bounded-by-the-measured-cost-of-a-wake-up-and-burn-no-processor-amends-d579.md) |
 
 <!-- index:end -->

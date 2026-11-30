@@ -402,6 +402,40 @@ struct Outcome {
     cv: Condvar,
     /// The packets a post gave a removal, written before the word.
     packets: Mutex<Vec<Packet>>,
+    /// When the signaller woke the sleeping waiter ([`clock_ns`]; 0: it did
+    /// not), for the measure of what a wake-up costs (D580).
+    woken_at: AtomicU64,
+}
+
+/// What waking a sleeping waiter costs on this host, as the woken waiters
+/// measure it (D580): a moving average in nanoseconds, 0 before the first.
+static WAKE_NS: AtomicU64 = AtomicU64::new(0);
+
+/// The longest wake-up a sample counts: a longer one is a host too busy to
+/// run the waiter, not the cost to learn (D580).
+const WAKE_SAMPLE_MAX_NS: u64 = 200_000;
+
+/// Nanoseconds on a clock all threads share.
+fn clock_ns() -> u64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
+/// A woken waiter's measure: from its signaller's wake to its return.
+fn note_wake(sample_ns: u64) {
+    let sample = sample_ns.clamp(1, WAKE_SAMPLE_MAX_NS);
+    let average = |old: u64| Some(if old == 0 { sample } else { old - old / 8 + sample / 8 });
+    let _ = WAKE_NS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, average);
+}
+
+/// What waking a sleeping waiter costs on this host, measured by the waits
+/// that slept (D580); `None` before any did. A poll longer than a few of
+/// these saves less than it burns.
+pub fn wake_cost() -> Option<Duration> {
+    match WAKE_NS.load(Ordering::Relaxed) {
+        0 => None,
+        ns => Some(Duration::from_nanos(ns)),
+    }
 }
 
 impl Outcome {
@@ -457,6 +491,7 @@ impl Outcome {
             && let Some(o) = Arc::get_mut(&mut a)
         {
             *o.word.get_mut() = 0;
+            *o.woken_at.get_mut() = 0;
             o.packets.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
             return a;
         }
@@ -845,6 +880,8 @@ impl State {
         if let Some(w) = self.dequeue(wid) {
             w.outcome.publish(result);
             if w.sleeping {
+                // The waiter measures its wake-up from here (D580).
+                w.outcome.woken_at.store(clock_ns(), Ordering::Relaxed);
                 w.outcome.cv.notify_one();
             }
             if let Some((fam, slot)) = &w.poke {
@@ -1723,6 +1760,11 @@ impl Engine {
                 w.sleeping = true;
             }
             st = outcome.cv.wait_timeout(st, sleep).map_or_else(|p| p.into_inner().0, |(g, _)| g);
+            // Woken by a signaller: what that cost, for the polls (D580).
+            let at = outcome.woken_at.swap(0, Ordering::Relaxed);
+            if at != 0 {
+                note_wake(clock_ns().saturating_sub(at));
+            }
             if let Some(w) = st.waiters.get_mut(&wid) {
                 w.sleeping = false;
             }

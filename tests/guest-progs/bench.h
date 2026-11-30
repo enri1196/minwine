@@ -34,7 +34,7 @@ static LONGLONG bench_now(void) {
 }
 
 /// Print the result line and exit 0.
-__attribute__((noreturn)) static void bench_report(const char *id, long long operations, LONGLONG frequency,
+__attribute__((noreturn, unused)) static void bench_report(const char *id, long long operations, LONGLONG frequency,
                                                    LONGLONG start, LONGLONG end, long long checksum) {
     if (end <= start || bench_frequency() != frequency)
         bench_fail("clock");
