@@ -1,6 +1,8 @@
 //! Builds the cng crate's tables from `docs/m9-cng-matrix.tsv` (D574 item 3,
-//! D576 item 1): the algorithms, the provider name, the property values of a
-//! plain and of an HMAC open, and the properties each algorithm refuses. The
+//! D576 item 1, D589 item 1): the algorithms, the provider name, the property
+//! values of a plain and of an HMAC open (with the size a short buffer
+//! reports), and the properties each algorithm refuses (with what the
+//! refusal leaves in `*pcbResult`). The
 //! output goes to `OUT_DIR/tables.rs`; nothing generated is checked in. A
 //! record this script cannot read stops the build: the matrix is generated
 //! (`docs/m9-cng-matrix.awk`) and never edited by hand, so a malformed line
@@ -10,7 +12,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 /// Properties whose value is a string ("<s> nul=<n>").
-const STRINGS: [&str; 3] = ["AlgorithmName", "ChainingMode", "ECCCurveName"];
+const STRINGS: [&str; 4] = ["AlgorithmName", "ChainingMode", "ECCCurveName", "ParameterSetName"];
 
 fn fail(line: usize, what: &str) -> ! {
     panic!("docs/m9-cng-matrix.tsv line {line}: {what}");
@@ -153,37 +155,45 @@ fn main() {
                     Some(_) => fail(line, "a second provider name"),
                 }
             }
-            "prop" if f.len() == 6 && f[1] != "reusable" => {
+            "prop" if (f.len() == 6 || f.len() == 7) && f[1] != "reusable" => {
                 let a = index(&algs, line, f[2]);
                 let size = num(line, f[4]);
                 let v = value(line, f[3], size, f[5]);
                 let hmac = f[1] == "hmac";
+                let short = match f.get(6) {
+                    None => size,
+                    Some(s) => num(line, s.strip_prefix("short=").unwrap_or_else(|| fail(line, "a seventh field"))),
+                };
                 writeln!(
                     props,
-                    "    Row {{ hmac: {hmac}, alg: {a}, prop: Prop::{}, size: {size}, value: {v} }},",
+                    "    Row {{ hmac: {hmac}, alg: {a}, prop: Prop::{}, size: {size}, short: {short}, value: {v} }},",
                     f[3]
                 )
                 .expect("write");
                 nprops += 1;
             }
-            "prop" if f.len() == 6 => {}
+            "prop" if f.len() == 6 || f.len() == 7 => {}
             "prop-status" => {
-                if f.len() != 5 {
-                    fail(line, "a prop-status record with other than five fields");
+                if f.len() != 6 {
+                    fail(line, "a prop-status record with other than six fields");
                 }
                 let a = index(&algs, line, f[2]);
                 let hmac = f[1] == "hmac";
                 let status = num(line, f[3]);
                 let names: Vec<String> = f[4].split(',').map(|p| format!("Prop::{p}")).collect();
+                let wrote = match f[5] {
+                    "untouched" => "None".to_string(),
+                    n => format!("Some({})", num(line, n)),
+                };
                 writeln!(
                     refused,
-                    "    Refused {{ hmac: {hmac}, alg: {a}, status: {status:#x}, props: &[{}] }},",
+                    "    Refused {{ hmac: {hmac}, alg: {a}, status: {status:#x}, props: &[{}], wrote: {wrote} }},",
                     names.join(", ")
                 )
                 .expect("write");
                 nrefused += 1;
             }
-            "prop" => fail(line, "a prop record with other than six fields"),
+            "prop" => fail(line, "a prop record with other than six or seven fields"),
             _ => {}
         }
     }

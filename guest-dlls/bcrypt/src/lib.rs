@@ -1,5 +1,5 @@
-//! Our bcrypt.dll (M9 Task 35, D568 to D576): the provider and object model
-//! and real random generation.
+//! Our bcrypt.dll (M9 Task 35, D568 to D576, re-based on build 26100 by D588
+//! and D589): the provider and object model and real random generation.
 //!
 //! - Exports exactly the nine Task 35 functions (D568 item 3); the other 55
 //!   stay absent until Tasks 36 to 39 add them.
@@ -10,7 +10,7 @@
 //!   `STATUS_INVALID_HANDLE`. Closing clears the tag, zeroes the object and
 //!   frees it.
 //! - Tables, argument rules and answers are `crates/cng`'s, built from the
-//!   frozen 19045 matrix (D574 item 3, D576 item 1).
+//!   frozen 26100 matrix (D574 item 3, D576 item 1, D589 item 1).
 //! - `BCryptGenRandom` opens `\Device\CNG` once per process at its first
 //!   call and fills the caller's buffer with `IOCTL_KSEC_RNG` requests of at
 //!   most 64 MiB through `NtDeviceIoControlFile` (D571, D575, D576 item 5).
@@ -23,7 +23,6 @@
 mod imports;
 
 use cng::open::{self as cngopen};
-use cng::prop::Answer;
 use cng::pseudo::{self, Kind};
 use cng::state::{self, Change, Setter, State};
 use cng::status::*;
@@ -210,7 +209,9 @@ pub extern "system" fn BCryptCloseAlgorithmProvider(h: u64, _flags: u32) -> u32 
 /// `NTSTATUS BCryptGetProperty(BCRYPT_HANDLE hObject, LPCWSTR pszProperty,
 /// PUCHAR pbOutput, ULONG cbOutput, ULONG *pcbResult, ULONG dwFlags)` (D574
 /// item 3): a NULL output is a size query; a short buffer is
-/// `STATUS_BUFFER_TOO_SMALL` with the size and nothing written.
+/// `STATUS_BUFFER_TOO_SMALL` with the size and nothing written. The
+/// post-quantum algorithms write 0 to `*pcbResult` once the name is known
+/// not to be empty, then check the flags and the output (D589 item 4).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptGetProperty(
     h: u64,
@@ -224,26 +225,24 @@ pub extern "system" fn BCryptGetProperty(
         Ok(v) => v,
         Err(e) => return e,
     };
-    if let Err(e) = state::check_args(flags, name == 0, result == 0) {
-        return e;
+    let name_reader = units(name);
+    let g = state::get(&s, provider, name_reader, name == 0, result == 0, output == 0, cb_output, flags);
+    if let Some(n) = g.size {
+        ptr::write_u32(result, n);
     }
-    let answer: Answer = match state::find_property(units(name)).and_then(|p| s.property(p, provider)) {
-        Ok(a) => a,
-        Err(e) => return e,
-    };
-    let (st, size) = state::fits(&answer, output == 0, cb_output);
-    ptr::write_u32(result, size);
-    if st == SUCCESS && output != 0 {
-        answer.write(output, ptr::bytes_mut(output, size as usize));
+    if let Some(answer) = g.answer {
+        answer.write(output, ptr::bytes_mut(output, answer.size() as usize));
     }
-    st
+    g.status
 }
 
 /// `NTSTATUS BCryptSetProperty(BCRYPT_HANDLE hObject, LPCWSTR pszProperty,
 /// PUCHAR pbInput, ULONG cbInput, ULONG dwFlags)` (D570 item 6, D574 items
-/// 3 and 6, D576 items 2 and 3): `ChainingMode` on ciphers,
+/// 3 and 6, D576 items 2 and 3, D589 item 5): `ChainingMode` on ciphers,
 /// `MessageBlockLength`, `EffectiveKeyLength` on RC2 and `ECCCurveName` on
-/// the generic ECDH and ECDSA; a pseudo-handle is `STATUS_ACCESS_DENIED`.
+/// the generic ECDH and ECDSA; a pseudo-handle is `STATUS_ACCESS_DENIED`;
+/// what cannot be set is `STATUS_INVALID_HANDLE` or `STATUS_NOT_SUPPORTED`
+/// by algorithm.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) -> u32 {
     if let Some(e) = pseudo::set_status(pseudo::classify(h)) {
@@ -254,6 +253,9 @@ pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input
         Err(e) => return e,
     };
     if let Err(e) = state::check_args(flags, name == 0, input == 0) {
+        return e;
+    }
+    if let Err(e) = s.check_set_length(cb_input) {
         return e;
     }
     let change = state::find_property(units(name)).and_then(|p| s.setter(p)).and_then(|setter| match setter {

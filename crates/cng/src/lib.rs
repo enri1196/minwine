@@ -1,13 +1,13 @@
 //! bcrypt's provider and object model's pure logic (M9 Task 35, D568 to
-//! D576).
+//! D576, re-based on build 26100 by D588 and D589).
 //!
 //! `no_std`, no allocator, no dependency, no `unsafe`: `guest-dlls/bcrypt`
 //! reads the program's arguments out of guest memory, asks this crate what
 //! Windows answers, and writes the answer back. The pieces:
 //!
-//! - [`tables`]: the Windows 10 19045 algorithms, provider and property
-//!   values, built at compile time from `docs/m9-cng-matrix.tsv` (D574
-//!   item 3, D576 item 1);
+//! - [`tables`]: the Windows 11 24H2 (build 26100) algorithms, provider and
+//!   property values, built at compile time from `docs/m9-cng-matrix.tsv`
+//!   (D574 item 3, D576 item 1, D589 item 1);
 //! - [`names`]: the string comparisons, reading a guest string unit by unit
 //!   only as far as a comparison would;
 //! - [`open`]: `BCryptOpenAlgorithmProvider`'s, `BCryptEnumAlgorithms`' and
@@ -23,9 +23,9 @@
 //!   item 8, D576 item 5);
 //! - [`fips`]: `BCryptGetFipsAlgorithmMode`'s answer (D572, D574 item 9).
 //!
-//! Every answer is Windows' as native run r2 (GitHub run 46387877928,
-//! Windows Server 2022, build 20348) shows it, filtered to 19045 by D574,
-//! unless an item of D576 names a recorded difference.
+//! Every answer is Windows' as native probe run r7 (GitHub run 46426602169,
+//! Windows Server 2025, build 26100) shows it (D589), unless an item of D576
+//! or D589 names a recorded difference or an inference.
 
 #![no_std]
 
@@ -68,6 +68,8 @@ pub mod class {
     pub const SIGNATURE: u32 = 5;
     pub const RNG: u32 = 6;
     pub const KEY_DERIVATION: u32 = 7;
+    /// ML-KEM and Composite-ML-KEM (build 26100, D588 item 1).
+    pub const KEY_ENCAPSULATION: u32 = 8;
 }
 
 /// The first 32-bit field of every bcrypt object (D569 item 2, D576 item 4):

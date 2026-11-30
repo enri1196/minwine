@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** D578, D588
+- **Amended by:** D578, D588, D589
 - **Superseded by:** —
 
 **Decision.** `BCryptGenRandom` with a NULL handle and no

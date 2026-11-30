@@ -1,5 +1,5 @@
 //! `BCryptOpenAlgorithmProvider`, `BCryptEnumAlgorithms` and
-//! `BCryptEnumProviders` (D574 items 3 to 5).
+//! `BCryptEnumProviders` (D574 items 3 to 5, D589 items 3 and 6).
 
 use crate::class;
 use crate::names::{self, Matched};
@@ -16,9 +16,15 @@ pub mod flags {
     pub const HMAC: u32 = 0x8;
     /// `BCRYPT_HASH_REUSABLE_FLAG`.
     pub const REUSABLE: u32 = 0x20;
-    /// 0x40 (`BCRYPT_MULTI_FLAG`): opens ciphers and hashes, as a plain open.
+    /// 0x40 (`BCRYPT_MULTI_FLAG`): opens ciphers and hashes, as a plain open,
+    /// but for [`super::NO_MULTI`].
     pub const MULTI: u32 = 0x40;
 }
+
+/// The hashes that refuse 0x40 with `STATUS_NOT_SUPPORTED` (`open-alg-CSHAKE128
+/// f40=0xc00000bb` and the other three, D589 item 6): no property tells them
+/// from SHAKE, which takes it.
+pub const NO_MULTI: [&str; 4] = ["CSHAKE128", "CSHAKE256", "KMAC128", "KMAC256"];
 
 /// The algorithm names in table order.
 pub fn algorithm_names() -> [&'static str; ALGS.len()] {
@@ -58,14 +64,19 @@ pub fn has_hmac(alg: usize) -> bool {
 
 /// `dwFlags` for `alg` (the `open` records): ciphers take
 /// `BCRYPT_ALG_HANDLE_HMAC_FLAG` and 0x40, hashes also
-/// `BCRYPT_HASH_REUSABLE_FLAG` (4 is `STATUS_NOT_SUPPORTED`, as is the HMAC
-/// flag on AES-GMAC), the other classes none; anything else is
-/// `STATUS_INVALID_PARAMETER`.
+/// `BCRYPT_HASH_REUSABLE_FLAG` (4 is `STATUS_NOT_SUPPORTED`, as are the HMAC
+/// flag on a hash without `hmac` records and 0x40 on [`NO_MULTI`]), the
+/// other classes none; anything else is `STATUS_INVALID_PARAMETER`.
 pub fn check_flags(alg: usize, f: u32) -> Result<(), u32> {
     match ALGS[alg].class {
         class::CIPHER if f & !(flags::HMAC | flags::MULTI) == 0 => Ok(()),
         class::HASH if f & !(flags::HASH_4 | flags::HMAC | flags::REUSABLE | flags::MULTI) == 0 => {
-            if f & flags::HASH_4 != 0 || (f & flags::HMAC != 0 && !has_hmac(alg)) { Err(NOT_SUPPORTED) } else { Ok(()) }
+            let no_multi = f & flags::MULTI != 0 && NO_MULTI.contains(&ALGS[alg].name);
+            if f & flags::HASH_4 != 0 || (f & flags::HMAC != 0 && !has_hmac(alg)) || no_multi {
+                Err(NOT_SUPPORTED)
+            } else {
+                Ok(())
+            }
         }
         _ if f == 0 => Ok(()),
         _ => Err(INVALID_PARAMETER),
@@ -74,9 +85,9 @@ pub fn check_flags(alg: usize, f: u32) -> Result<(), u32> {
 
 // ------------------------------------------------------------ enumeration
 
-/// The operation bits of 19045 (`BCRYPT_CIPHER_OPERATION` to
-/// `BCRYPT_KEY_DERIVATION_OPERATION`); bit `i` lists class `i + 1`.
-pub const OPERATIONS: u32 = 0x7F;
+/// The operation bits of 26100 (`BCRYPT_CIPHER_OPERATION` to the
+/// key-encapsulation bit 0x80, D589 item 3); bit `i` lists class `i + 1`.
+pub const OPERATIONS: u32 = 0xFF;
 
 /// `BCryptEnumAlgorithms`' argument checks (D574 item 4): an unknown
 /// operation bit, nonzero flags, a NULL count or list are

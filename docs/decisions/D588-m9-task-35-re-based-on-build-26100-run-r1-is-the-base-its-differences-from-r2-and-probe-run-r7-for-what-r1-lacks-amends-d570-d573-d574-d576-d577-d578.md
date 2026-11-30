@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D589
 - **Superseded by:** —
 
 **Decision.** Task 35 applies D587 item 3: native probe run r1 (GitHub run

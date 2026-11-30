@@ -2,67 +2,60 @@
 // link: bcrypt
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 35 slices 3 to 5 (D568 to D578): bcrypt.dll's nine Task 35 exports and
-// \Device\CNG through ntdll, checked by the program itself against Windows'
-// answers in native run r2 of m9_bcrypt_probe (GitHub run 46387877928,
-// windows-2022, Windows Server 2022 build 20348;
-// docs/m9-evidence/task35-bcrypt-r2-windows/m9_bcrypt_probe/), with run r1
-// (46387874448, windows-2025, build 26100) as D574's cross-check. Wine's
-// bcrypt is not Windows' 19045 matrix, so there is no golden (D49, D573 item
+// M9 Task 35 (D568 to D578, re-based on build 26100 by D587 to D589):
+// bcrypt.dll's nine Task 35 exports and \Device\CNG through ntdll, checked by
+// the program itself against Windows 11 24H2's answers in native run r7 of
+// m9_bcrypt_probe (GitHub run 46426602169, windows-2025, Windows Server 2025
+// build 26100, built from 1ac5ff8;
+// docs/m9-evidence/task35-bcrypt-r7-windows/m9_bcrypt_probe/). Every line r7
+// shares with r1 (46387874448, the same build) agrees with it (D589). Wine's
+// bcrypt is not Windows' 26100 matrix, so there is no golden (D49, D573 item
 // 3).
 //
 // Self-checking, two parts:
 // - The matrix replay. MATRIX below holds every record of
-//   docs/m9-cng-matrix.tsv (D574 item 3: r2's answers filtered to 19045 by
-//   docs/m9-cng-matrix.awk), copied verbatim; crates/cng's host tests keep
-//   the copy equal to the file. For each record the program makes the calls
-//   m9_bcrypt_probe made and formats what it sees the way the probe printed
-//   it, then compares with the record: enumeration per operation mask and
-//   its buffer layout, providers, opens with every provider and flag case,
-//   the names, every pseudo-handle value, every property of every
-//   algorithm for a plain, an HMAC and a reusable open (size query, exact,
-//   one byte short with nothing written, larger, and the value), the
-//   refused properties, the property argument cases, and every setprop
-//   record (chaining modes, sizes, read-only properties, message block and
-//   effective key lengths, curves, a pseudo-handle, a NULL handle).
-// - Families r2 shows outside the matrix (the line named beside each
-//   check): BCryptGenRandom (rng-*), the FIPS answer and its key (fips-*),
-//   BCryptFreeBuffer(NULL) (freebuf-null), closing (close-*, hazard-*), and
-//   NtDeviceIoControlFile on \Device\CNG through ntdll (cng-open-sync-read,
-//   cng-ioctl*). The unwritable-buffer case raises 0xC0000005 under SEH
-//   (rng-edge-0x1000); how many bytes reach the buffer before the fault
-//   may differ (D574 item 8) and is not checked.
+//   docs/m9-cng-matrix.tsv (D589 item 1: r7's answers, nothing dropped),
+//   copied verbatim; crates/cng's host tests keep the copy equal to the
+//   file. For each record the program makes the calls m9_bcrypt_probe made
+//   and formats what it sees the way the probe printed it, then compares
+//   with the record: enumeration per operation mask (0x80, the key
+//   encapsulation class, included) and its buffer layout, providers, opens
+//   with every provider and flag case, the names, every pseudo-handle value
+//   and the wider sweep (pseudo-wide), every property of every algorithm for
+//   a plain, an HMAC and a reusable open (size query, exact, one byte short
+//   with nothing written and the size it reports, larger, and the value),
+//   the refused properties and what they leave in *pcbResult (prop-status,
+//   refuse), the property argument cases, the larger buffers (bigbuf), and
+//   every setprop record (chaining modes, sizes, read-only properties,
+//   message block and effective key lengths, curves, ChainingMode on every
+//   other class, the cSHAKE/KMAC strings, ParameterSetName on the
+//   post-quantum handles followed by every property's answer, pseudo- and
+//   NULL handles).
+// - Families r7 shows outside the matrix (the line named beside each
+//   check): BCryptGenRandom (rng-*, rng2-*), the FIPS answer and its key
+//   (fips-*), BCryptFreeBuffer(NULL) (freebuf-null), closing (close-*,
+//   hazard-*), and NtDeviceIoControlFile on \Device\CNG through ntdll
+//   (cng-open-sync-read, cng-ioctl*). The unwritable-buffer case raises
+//   0xC0000005 under SEH (rng-edge-0x1000); how many bytes reach the buffer
+//   before the fault may differ (D574 item 8) and is not checked.
 //
-// Guarded differences (builds and recorded minwine differences):
-// - On build 20348 and later, BCryptEnumAlgorithms also lists
-//   CHACHA20_POLY1305 after RC4 (r2's enum-mask0x0-8; D574 item 2 drops it
-//   for 19045); the enumeration check skips that one name, and its pseudo
-//   handle 0x3A1 is checked only on earlier builds.
+// Recorded minwine differences the checks allow (no build is guarded):
 // - After setting curve25519, secP256k1 or brainpoolP256r1, ECCParameters
-//   is minwine's STATUS_NOT_IMPLEMENTED (D576 item 2: r2 shows only its
-//   size); those records' params fields are not compared on either side.
-// - AlgorithmName of the seven key derivation algorithms (variant alg):
-//   Windows writes past the value up to the buffer's end, minwine writes only
-//   the value (D578); those records' bytes past the value inside the buffer
-//   are not compared, their status, size and the bytes past the buffer's end
-//   are (beyond_tolerated, beyond_bounded).
+//   is minwine's STATUS_NOT_IMPLEMENTED (D576 item 2: r7 still shows only
+//   its size, 221); those records' params fields are not compared on either
+//   side.
+// - The records the matrix's bigbuf lines name (on 26100 the seven key
+//   derivation algorithms' AlgorithmName, D589 item 9): Windows copies past
+//   the value up to the buffer's end, minwine writes only the value (D578);
+//   those records' bytes past the value inside the buffer are not compared,
+//   their status, size and the bytes past the buffer's end are, for buffers
+//   16, 64, 256 and 1024 bytes larger (beyond_tolerated, beyond_bounded).
 // - bcryptprimitives.dll is not looked for (D574 item 8).
 //
-// Native run r3 of this program (GitHub run 46402791796, windows-2022,
-// build 20348, built from 3a0621e;
-// docs/m9-evidence/task35-bcrypt-r3-windows/m9_bcrypt_object/) applied in
-// slice 4 (D577): a NULL handle without BCRYPT_USE_SYSTEM_PREFERRED_RNG is
-// STATUS_INVALID_HANDLE whatever else is set (rng flag8; r2's rng-flag8
-// passed 8 | 2, the flagA check here); seven prop records wrote past the
-// value in a larger buffer, which r3's lines did not name, so
-// prop-bigger-beyond now prints the record and the bytes for run r4.
-// Native run r4 (GitHub run 46405609977, windows-2022, build 20348, built
-// from 59ce0ba; docs/m9-evidence/task35-bcrypt-r4-windows/m9_bcrypt_object/)
-// applied in slice 5 (D578): rng ok confirms D577's rule; the seven records
-// are the key derivation algorithms' AlgorithmName, which Windows copies past
-// the value from its own name table up to the buffer's end (for the two
-// buffer lengths r4 tried). minwine does not
-// copy those bytes, and the fixture accepts either for those seven only.
+// History: native runs r3 to r6 of earlier versions ran on windows-2022
+// (build 20348, the evidence base before D587): r3 (46402791796) and r4
+// (46405609977) applied as D577 and D578, r5 (46407551729) and r6
+// (46413255276) passed. The 26100 version has not run natively yet.
 //
 // Each family prints "<family>: ok" or one "FAIL <family> <what> [<record>]
 // got <x> want <y> ..." line per failed check, then "m9 bcrypt object:
@@ -106,7 +99,6 @@ typedef NTSTATUS(NTAPI *ioctl_fn)(HANDLE, HANDLE, void *, void *, IO_STATUS_BLOC
 typedef NTSTATUS(NTAPI *ntclose_fn)(HANDLE);
 typedef NTSTATUS(NTAPI *openkey_fn)(HANDLE *, ACCESS_MASK, OBJECT_ATTRIBUTES *);
 typedef NTSTATUS(NTAPI *qval_fn)(HANDLE, UNICODE_STRING *, ULONG, void *, ULONG, ULONG *);
-typedef NTSTATUS(NTAPI *getver_fn)(OSVERSIONINFOW *);
 
 static ntopenfile_fn pNtOpenFile;
 static ioctl_fn pNtIoctl;
@@ -124,8 +116,6 @@ static qval_fn pNtQueryValue;
 #define IOCTL_KSEC_RNG 0x390004u
 #define IOCTL_KSEC_RNG_REKEY 0x390008u
 
-/// Build 20348 or later (r2's runner): CHACHA20_POLY1305 is listed.
-static int fe_;
 /// A page that faults: the second of two, made PAGE_NOACCESS.
 static unsigned char *edge_;
 
@@ -583,49 +573,66 @@ static const char *const MATRIX[] = {
     "alg\t5\tDES\t1\t0x0",
     "alg\t6\tRC2\t1\t0x0",
     "alg\t7\tRC4\t1\t0x0",
-    "alg\t8\tSHA256\t2\t0x0",
-    "alg\t9\tSHA384\t2\t0x0",
-    "alg\t10\tSHA512\t2\t0x0",
-    "alg\t11\tSHA1\t2\t0x0",
-    "alg\t12\tMD5\t2\t0x0",
-    "alg\t13\tMD4\t2\t0x0",
-    "alg\t14\tMD2\t2\t0x0",
-    "alg\t15\tAES-GMAC\t2\t0x0",
-    "alg\t16\tAES-CMAC\t2\t0x0",
-    "alg\t17\tRSA\t3\t0x0",
-    "alg\t18\tDH\t4\t0x0",
-    "alg\t19\tECDH_P256\t4\t0x0",
-    "alg\t20\tECDH_P384\t4\t0x0",
-    "alg\t21\tECDH_P521\t4\t0x0",
-    "alg\t22\tECDH\t4\t0x0",
-    "alg\t23\tRSA_SIGN\t5\t0x0",
-    "alg\t24\tECDSA_P256\t5\t0x0",
-    "alg\t25\tECDSA_P384\t5\t0x0",
-    "alg\t26\tECDSA_P521\t5\t0x0",
-    "alg\t27\tECDSA\t5\t0x0",
-    "alg\t28\tDSA\t5\t0x0",
-    "alg\t29\tRNG\t6\t0x0",
-    "alg\t30\tFIPS186DSARNG\t6\t0x0",
-    "alg\t31\tDUALECRNG\t6\t0x0",
-    "alg\t32\tSP800_108_CTR_HMAC\t7\t0x0",
-    "alg\t33\tSP800_56A_CONCAT\t7\t0x0",
-    "alg\t34\tPBKDF2\t7\t0x0",
-    "alg\t35\tCAPI_KDF\t7\t0x0",
-    "alg\t36\tTLS1_1_KDF\t7\t0x0",
-    "alg\t37\tTLS1_2_KDF\t7\t0x0",
-    "alg\t38\tHKDF\t7\t0x0",
-    "enum\t0x0\t0x0\t39\tAES,3DES,3DES_112,XTS-AES,DESX,DES,RC2,RC4,SHA256,SHA384,SHA512,SHA1,MD5,MD4,MD2,AES-GMAC,AES-CMAC,RSA,DH,ECDH_P256,ECDH_P384,ECDH_P521,ECDH,RSA_SIGN,ECDSA_P256,ECDSA_P384,ECDSA_P521,ECDSA,DSA,RNG,FIPS186DSARNG,DUALECRNG,SP800_108_CTR_HMAC,SP800_56A_CONCAT,PBKDF2,CAPI_KDF,TLS1_1_KDF,TLS1_2_KDF,HKDF",
-    "enum\t0x1\t0x0\t8\tAES,3DES,3DES_112,XTS-AES,DESX,DES,RC2,RC4",
-    "enum\t0x2\t0x0\t9\tSHA256,SHA384,SHA512,SHA1,MD5,MD4,MD2,AES-GMAC,AES-CMAC",
+    "alg\t8\tCHACHA20_POLY1305\t1\t0x0",
+    "alg\t9\tSHA256\t2\t0x0",
+    "alg\t10\tSHA384\t2\t0x0",
+    "alg\t11\tSHA512\t2\t0x0",
+    "alg\t12\tSHA3-256\t2\t0x0",
+    "alg\t13\tSHA3-384\t2\t0x0",
+    "alg\t14\tSHA3-512\t2\t0x0",
+    "alg\t15\tCSHAKE128\t2\t0x0",
+    "alg\t16\tCSHAKE256\t2\t0x0",
+    "alg\t17\tKMAC128\t2\t0x0",
+    "alg\t18\tKMAC256\t2\t0x0",
+    "alg\t19\tSHAKE128\t2\t0x0",
+    "alg\t20\tSHAKE256\t2\t0x0",
+    "alg\t21\tSHA1\t2\t0x0",
+    "alg\t22\tMD5\t2\t0x0",
+    "alg\t23\tMD4\t2\t0x0",
+    "alg\t24\tMD2\t2\t0x0",
+    "alg\t25\tAES-GMAC\t2\t0x0",
+    "alg\t26\tAES-CMAC\t2\t0x0",
+    "alg\t27\tRSA\t3\t0x0",
+    "alg\t28\tDH\t4\t0x0",
+    "alg\t29\tECDH_P256\t4\t0x0",
+    "alg\t30\tECDH_P384\t4\t0x0",
+    "alg\t31\tECDH_P521\t4\t0x0",
+    "alg\t32\tECDH\t4\t0x0",
+    "alg\t33\tRSA_SIGN\t5\t0x0",
+    "alg\t34\tECDSA_P256\t5\t0x0",
+    "alg\t35\tECDSA_P384\t5\t0x0",
+    "alg\t36\tECDSA_P521\t5\t0x0",
+    "alg\t37\tECDSA\t5\t0x0",
+    "alg\t38\tDSA\t5\t0x0",
+    "alg\t39\tML-DSA\t5\t0x0",
+    "alg\t40\tComposite-ML-DSA\t5\t0x0",
+    "alg\t41\tRNG\t6\t0x0",
+    "alg\t42\tFIPS186DSARNG\t6\t0x0",
+    "alg\t43\tDUALECRNG\t6\t0x0",
+    "alg\t44\tSP800_108_CTR_HMAC\t7\t0x0",
+    "alg\t45\tSP800_56A_CONCAT\t7\t0x0",
+    "alg\t46\tPBKDF2\t7\t0x0",
+    "alg\t47\tCAPI_KDF\t7\t0x0",
+    "alg\t48\tTLS1_1_KDF\t7\t0x0",
+    "alg\t49\tTLS1_2_KDF\t7\t0x0",
+    "alg\t50\tHKDF\t7\t0x0",
+    "alg\t51\tML-KEM\t8\t0x0",
+    "alg\t52\tComposite-ML-KEM\t8\t0x0",
+    "enum\t0x0\t0x0\t53\tAES,3DES,3DES_112,XTS-AES,DESX,DES,RC2,RC4,CHACHA20_POLY1305,SHA256,SHA384,SHA512,SHA3-256,SHA3-384,SHA3-512,CSHAKE128,CSHAKE256,KMAC128,KMAC256,SHAKE128,SHAKE256,SHA1,MD5,MD4,MD2,AES-GMAC,AES-CMAC,RSA,DH,ECDH_P256,ECDH_P384,ECDH_P521,ECDH,RSA_SIGN,ECDSA_P256,ECDSA_P384,ECDSA_P521,ECDSA,DSA,ML-DSA,Composite-ML-DSA,RNG,FIPS186DSARNG,DUALECRNG,SP800_108_CTR_HMAC,SP800_56A_CONCAT,PBKDF2,CAPI_KDF,TLS1_1_KDF,TLS1_2_KDF,HKDF,ML-KEM,Composite-ML-KEM",
+    "enum\t0x1\t0x0\t9\tAES,3DES,3DES_112,XTS-AES,DESX,DES,RC2,RC4,CHACHA20_POLY1305",
+    "enum\t0x2\t0x0\t18\tSHA256,SHA384,SHA512,SHA3-256,SHA3-384,SHA3-512,CSHAKE128,CSHAKE256,KMAC128,KMAC256,SHAKE128,SHAKE256,SHA1,MD5,MD4,MD2,AES-GMAC,AES-CMAC",
     "enum\t0x4\t0x0\t1\tRSA",
     "enum\t0x8\t0x0\t5\tDH,ECDH_P256,ECDH_P384,ECDH_P521,ECDH",
-    "enum\t0x10\t0x0\t6\tRSA_SIGN,ECDSA_P256,ECDSA_P384,ECDSA_P521,ECDSA,DSA",
+    "enum\t0x10\t0x0\t8\tRSA_SIGN,ECDSA_P256,ECDSA_P384,ECDSA_P521,ECDSA,DSA,ML-DSA,Composite-ML-DSA",
     "enum\t0x20\t0x0\t3\tRNG,FIPS186DSARNG,DUALECRNG",
     "enum\t0x40\t0x0\t7\tSP800_108_CTR_HMAC,SP800_56A_CONCAT,PBKDF2,CAPI_KDF,TLS1_1_KDF,TLS1_2_KDF,HKDF",
-    "enum\t0x7f\t0x0\t39\tAES,3DES,3DES_112,XTS-AES,DESX,DES,RC2,RC4,SHA256,SHA384,SHA512,SHA1,MD5,MD4,MD2,AES-GMAC,AES-CMAC,RSA,DH,ECDH_P256,ECDH_P384,ECDH_P521,ECDH,RSA_SIGN,ECDSA_P256,ECDSA_P384,ECDSA_P521,ECDSA,DSA,RNG,FIPS186DSARNG,DUALECRNG,SP800_108_CTR_HMAC,SP800_56A_CONCAT,PBKDF2,CAPI_KDF,TLS1_1_KDF,TLS1_2_KDF,HKDF",
-    "enum\t0x80\t0xc000000d\t-\t-",
+    "enum\t0x7f\t0x0\t51\tAES,3DES,3DES_112,XTS-AES,DESX,DES,RC2,RC4,CHACHA20_POLY1305,SHA256,SHA384,SHA512,SHA3-256,SHA3-384,SHA3-512,CSHAKE128,CSHAKE256,KMAC128,KMAC256,SHAKE128,SHAKE256,SHA1,MD5,MD4,MD2,AES-GMAC,AES-CMAC,RSA,DH,ECDH_P256,ECDH_P384,ECDH_P521,ECDH,RSA_SIGN,ECDSA_P256,ECDSA_P384,ECDSA_P521,ECDSA,DSA,ML-DSA,Composite-ML-DSA,RNG,FIPS186DSARNG,DUALECRNG,SP800_108_CTR_HMAC,SP800_56A_CONCAT,PBKDF2,CAPI_KDF,TLS1_1_KDF,TLS1_2_KDF,HKDF",
+    "enum\t0x80\t0x0\t2\tML-KEM,Composite-ML-KEM",
     "enum\t0x100\t0xc000000d\t-\t-",
     "enum\t0xffffffff\t0xc000000d\t-\t-",
+    "enum\t0xff\t0x0\t53\tAES,3DES,3DES_112,XTS-AES,DESX,DES,RC2,RC4,CHACHA20_POLY1305,SHA256,SHA384,SHA512,SHA3-256,SHA3-384,SHA3-512,CSHAKE128,CSHAKE256,KMAC128,KMAC256,SHAKE128,SHAKE256,SHA1,MD5,MD4,MD2,AES-GMAC,AES-CMAC,RSA,DH,ECDH_P256,ECDH_P384,ECDH_P521,ECDH,RSA_SIGN,ECDSA_P256,ECDSA_P384,ECDSA_P521,ECDSA,DSA,ML-DSA,Composite-ML-DSA,RNG,FIPS186DSARNG,DUALECRNG,SP800_108_CTR_HMAC,SP800_56A_CONCAT,PBKDF2,CAPI_KDF,TLS1_1_KDF,TLS1_2_KDF,HKDF,ML-KEM,Composite-ML-KEM",
+    "enum\t0x81\t0x0\t11\tAES,3DES,3DES_112,XTS-AES,DESX,DES,RC2,RC4,CHACHA20_POLY1305,ML-KEM,Composite-ML-KEM",
+    "enum\t0x180\t0xc000000d\t-\t-",
     "enum-case\tenum-mask0x7f-0x1\tst=0xc000000d\tcount=untouched\tlist=untouched",
     "enum-case\tenum-mask0x7f-0x80000000\tst=0xc000000d\tcount=untouched\tlist=untouched",
     "enum-case\tenum-null-count\tst=0xc000000d\tlist=untouched",
@@ -638,9 +645,19 @@ static const char *const MATRIX[] = {
     "provider\tDES\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tRC2\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tRC4\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tCHACHA20_POLY1305\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tSHA256\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tSHA384\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tSHA512\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tSHA3-256\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tSHA3-384\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tSHA3-512\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tCSHAKE128\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tCSHAKE256\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tKMAC128\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tKMAC256\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tSHAKE128\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tSHAKE256\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tSHA1\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tMD5\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tMD4\t0x0\t1\tMicrosoft Primitive Provider",
@@ -659,6 +676,8 @@ static const char *const MATRIX[] = {
     "provider\tECDSA_P521\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tECDSA\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tDSA\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tML-DSA\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tComposite-ML-DSA\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tRNG\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tFIPS186DSARNG\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tDUALECRNG\t0x0\t1\tMicrosoft Primitive Provider",
@@ -669,6 +688,8 @@ static const char *const MATRIX[] = {
     "provider\tTLS1_1_KDF\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tTLS1_2_KDF\t0x0\t1\tMicrosoft Primitive Provider",
     "provider\tHKDF\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tML-KEM\t0x0\t1\tMicrosoft Primitive Provider",
+    "provider\tComposite-ML-KEM\t0x0\t1\tMicrosoft Primitive Provider",
     "provider-case\tproviders-lower-aes\tst=0x0\tcount=1\tlist=set\tname=Microsoft Primitive Provider\toff=8\theap=process\theapsize=66",
     "provider-case\tproviders-unknown-NOPE\tst=0xc0000225\tcount=0\tlist=null",
     "provider-case\tproviders-empty-(empty)\tst=0xc000000d\tcount=untouched\tlist=untouched",
@@ -685,9 +706,19 @@ static const char *const MATRIX[] = {
     "open\tDES\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tRC2\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tRC4\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tCHACHA20_POLY1305\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tSHA256\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0x0\tf28=0x0\tf2=0xc000000d\tf4=0xc00000bb\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tSHA384\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0x0\tf28=0x0\tf2=0xc000000d\tf4=0xc00000bb\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tSHA512\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0x0\tf28=0x0\tf2=0xc000000d\tf4=0xc00000bb\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tSHA3-256\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0x0\tf28=0x0\tf2=0xc000000d\tf4=0xc00000bb\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tSHA3-384\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0x0\tf28=0x0\tf2=0xc000000d\tf4=0xc00000bb\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tSHA3-512\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0x0\tf28=0x0\tf2=0xc000000d\tf4=0xc00000bb\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tCSHAKE128\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc00000bb\tf10=0xc000000d\tf20=0x0\tf28=0xc00000bb\tf2=0xc000000d\tf4=0xc00000bb\tf40=0xc00000bb\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tCSHAKE256\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc00000bb\tf10=0xc000000d\tf20=0x0\tf28=0xc00000bb\tf2=0xc000000d\tf4=0xc00000bb\tf40=0xc00000bb\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tKMAC128\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc00000bb\tf10=0xc000000d\tf20=0x0\tf28=0xc00000bb\tf2=0xc000000d\tf4=0xc00000bb\tf40=0xc00000bb\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tKMAC256\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc00000bb\tf10=0xc000000d\tf20=0x0\tf28=0xc00000bb\tf2=0xc000000d\tf4=0xc00000bb\tf40=0xc00000bb\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tSHAKE128\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc00000bb\tf10=0xc000000d\tf20=0x0\tf28=0xc00000bb\tf2=0xc000000d\tf4=0xc00000bb\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tSHAKE256\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc00000bb\tf10=0xc000000d\tf20=0x0\tf28=0xc00000bb\tf2=0xc000000d\tf4=0xc00000bb\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tSHA1\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0x0\tf28=0x0\tf2=0xc000000d\tf4=0xc00000bb\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tMD5\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0x0\tf28=0x0\tf2=0xc000000d\tf4=0xc00000bb\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tMD4\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0x0\tf10=0xc000000d\tf20=0x0\tf28=0x0\tf2=0xc000000d\tf4=0xc00000bb\tf40=0x0\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
@@ -706,6 +737,8 @@ static const char *const MATRIX[] = {
     "open\tECDSA_P521\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tECDSA\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tDSA\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tML-DSA\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tComposite-ML-DSA\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tRNG\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tFIPS186DSARNG\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tDUALECRNG\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
@@ -716,6 +749,8 @@ static const char *const MATRIX[] = {
     "open\tTLS1_1_KDF\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tTLS1_2_KDF\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open\tHKDF\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tML-KEM\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
+    "open\tComposite-ML-KEM\tnull=0x0\tprim=0x0\tprim-lower=0x0\tpcp=0xc0000225\tunknown=0xc0000225\tout=untouched\tempty=0x0\tf1=0xc000000d\tf8=0xc000000d\tf10=0xc000000d\tf20=0xc000000d\tf28=0xc000000d\tf2=0xc000000d\tf4=0xc000000d\tf40=0xc000000d\tf80=0xc000000d\tf100=0xc000000d\tf9=0xc000000d\tf80000000=0xc000000d",
     "open-case\topen-handles\tdistinct=yes\talign16=yes\tprocess-heap=yes",
     "open-case\topen-name-aes\tst=0xc00000bb\tout=untouched",
     "open-case\topen-name-Aes\tst=0xc00000bb\tout=untouched",
@@ -734,7 +769,8 @@ static const char *const MATRIX[] = {
     "open-case\topen-name-RSA_SIGN\tst=0x0\tout=set\tname-st=0x0\tname=RSA_SIGN\tnul=8",
     "open-case\topen-name-DH\tst=0x0\tout=set\tname-st=0x0\tname=DH\tnul=2",
     "open-case\topen-name-XTS-AES\tst=0x0\tout=set\tname-st=0x0\tname=XTS-AES\tnul=7",
-    "open-case\topen-name-SHA3-256\tst=0xc0000225\tout=untouched",
+    "open-case\topen-name-CHACHA20_POLY1305\tst=0x0\tout=set\tname-st=0x0\tname=CHACHA20_POLY1305\tnul=17",
+    "open-case\topen-name-SHA3-256\tst=0x0\tout=set\tname-st=0x0\tname=SHA3-256\tnul=8",
     "open-case\topen-name-AES-GMAC\tst=0x0\tout=set\tname-st=0x0\tname=AES-GMAC\tnul=8",
     "open-case\topen-name-AES-CMAC\tst=0x0\tout=set\tname-st=0x0\tname=AES-CMAC\tnul=8",
     "open-case\topen-name-3DES\tst=0x0\tout=set\tname-st=0x0\tname=3DES\tnul=4",
@@ -747,81 +783,92 @@ static const char *const MATRIX[] = {
     "prop\talg\tAES\tBlockLength\t4\t16",
     "prop\talg\tAES\tKeyLengths\t12\t128,256,64",
     "prop\talg\tAES\tBlockSizeList\t4\t16",
-    "prop\talg\tAES\tChainingMode\t64\tChainingModeCBC nul=15",
+    "prop\talg\tAES\tChainingMode\t32\tChainingModeCBC nul=15",
     "prop\talg\tAES\tMessageBlockLength\t4\t16",
     "prop\talg\tAES\tPrimitiveType\t4\t1",
-    "prop-status\talg\tAES\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tAES\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\t3DES\tObjectLength\t4\t558",
     "prop\talg\t3DES\tAlgorithmName\t10\t3DES nul=4",
     "prop\talg\t3DES\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\t3DES\tBlockLength\t4\t8",
     "prop\talg\t3DES\tKeyLengths\t12\t192,192,0",
     "prop\talg\t3DES\tBlockSizeList\t4\t8",
-    "prop\talg\t3DES\tChainingMode\t64\tChainingModeCBC nul=15",
+    "prop\talg\t3DES\tChainingMode\t32\tChainingModeCBC nul=15",
     "prop\talg\t3DES\tMessageBlockLength\t4\t8",
     "prop\talg\t3DES\tPrimitiveType\t4\t1",
-    "prop-status\talg\t3DES\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\t3DES\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\t3DES_112\tObjectLength\t4\t542",
     "prop\talg\t3DES_112\tAlgorithmName\t18\t3DES_112 nul=8",
     "prop\talg\t3DES_112\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\t3DES_112\tBlockLength\t4\t8",
     "prop\talg\t3DES_112\tKeyLengths\t12\t128,128,0",
     "prop\talg\t3DES_112\tBlockSizeList\t4\t8",
-    "prop\talg\t3DES_112\tChainingMode\t64\tChainingModeCBC nul=15",
+    "prop\talg\t3DES_112\tChainingMode\t32\tChainingModeCBC nul=15",
     "prop\talg\t3DES_112\tMessageBlockLength\t4\t8",
     "prop\talg\t3DES_112\tPrimitiveType\t4\t1",
-    "prop-status\talg\t3DES_112\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\t3DES_112\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tXTS-AES\tObjectLength\t4\t1182",
     "prop\talg\tXTS-AES\tAlgorithmName\t16\tXTS-AES nul=7",
     "prop\talg\tXTS-AES\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tXTS-AES\tBlockLength\t4\t16",
     "prop\talg\tXTS-AES\tKeyLengths\t12\t256,512,128",
     "prop\talg\tXTS-AES\tBlockSizeList\t4\t16",
-    "prop\talg\tXTS-AES\tChainingMode\t64\tChainingModeN/A nul=15",
+    "prop\talg\tXTS-AES\tChainingMode\t32\tChainingModeN/A nul=15",
     "prop\talg\tXTS-AES\tMessageBlockLength\t4\t0",
     "prop\talg\tXTS-AES\tPrimitiveType\t4\t1",
-    "prop-status\talg\tXTS-AES\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tXTS-AES\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tDESX\tObjectLength\t4\t574",
     "prop\talg\tDESX\tAlgorithmName\t10\tDESX nul=4",
     "prop\talg\tDESX\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tDESX\tBlockLength\t4\t8",
     "prop\talg\tDESX\tKeyLengths\t12\t192,192,0",
     "prop\talg\tDESX\tBlockSizeList\t4\t8",
-    "prop\talg\tDESX\tChainingMode\t64\tChainingModeCBC nul=15",
+    "prop\talg\tDESX\tChainingMode\t32\tChainingModeCBC nul=15",
     "prop\talg\tDESX\tMessageBlockLength\t4\t8",
     "prop\talg\tDESX\tPrimitiveType\t4\t1",
-    "prop-status\talg\tDESX\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tDESX\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tDES\tObjectLength\t4\t542",
     "prop\talg\tDES\tAlgorithmName\t8\tDES nul=3",
     "prop\talg\tDES\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tDES\tBlockLength\t4\t8",
     "prop\talg\tDES\tKeyLengths\t12\t64,64,0",
     "prop\talg\tDES\tBlockSizeList\t4\t8",
-    "prop\talg\tDES\tChainingMode\t64\tChainingModeCBC nul=15",
+    "prop\talg\tDES\tChainingMode\t32\tChainingModeCBC nul=15",
     "prop\talg\tDES\tMessageBlockLength\t4\t8",
     "prop\talg\tDES\tPrimitiveType\t4\t1",
-    "prop-status\talg\tDES\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tDES\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tRC2\tObjectLength\t4\t414",
     "prop\talg\tRC2\tAlgorithmName\t8\tRC2 nul=3",
     "prop\talg\tRC2\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tRC2\tBlockLength\t4\t8",
     "prop\talg\tRC2\tKeyLengths\t12\t16,128,8",
     "prop\talg\tRC2\tBlockSizeList\t4\t8",
-    "prop\talg\tRC2\tChainingMode\t64\tChainingModeCBC nul=15",
+    "prop\talg\tRC2\tChainingMode\t32\tChainingModeCBC nul=15",
     "prop\talg\tRC2\tEffectiveKeyLength\t4\t128",
     "prop\talg\tRC2\tMessageBlockLength\t4\t8",
     "prop\talg\tRC2\tPrimitiveType\t4\t1",
-    "prop-status\talg\tRC2\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tRC2\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tRC4\tObjectLength\t4\t654",
     "prop\talg\tRC4\tAlgorithmName\t8\tRC4 nul=3",
     "prop\talg\tRC4\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tRC4\tBlockLength\t4\t1",
     "prop\talg\tRC4\tKeyLengths\t12\t8,512,8",
     "prop\talg\tRC4\tBlockSizeList\t4\t1",
-    "prop\talg\tRC4\tChainingMode\t64\tChainingModeN/A nul=15",
+    "prop\talg\tRC4\tChainingMode\t32\tChainingModeN/A nul=15",
     "prop\talg\tRC4\tMessageBlockLength\t4\t1",
     "prop\talg\tRC4\tPrimitiveType\t4\t1",
-    "prop-status\talg\tRC4\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tRC4\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\talg\tCHACHA20_POLY1305\tObjectLength\t4\t166",
+    "prop\talg\tCHACHA20_POLY1305\tAlgorithmName\t36\tCHACHA20_POLY1305 nul=17",
+    "prop\talg\tCHACHA20_POLY1305\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tCHACHA20_POLY1305\tBlockLength\t4\t1",
+    "prop\talg\tCHACHA20_POLY1305\tKeyLengths\t12\t256,256,0",
+    "prop\talg\tCHACHA20_POLY1305\tBlockSizeList\t4\t1",
+    "prop\talg\tCHACHA20_POLY1305\tChainingMode\t32\tChainingModeN/A nul=15",
+    "prop\talg\tCHACHA20_POLY1305\tAuthTagLength\t12\t16,16,0",
+    "prop\talg\tCHACHA20_POLY1305\tMessageBlockLength\t4\t1",
+    "prop\talg\tCHACHA20_POLY1305\tPrimitiveType\t4\t1",
+    "prop-status\talg\tCHACHA20_POLY1305\t0xc00000bb\tHashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tSHA256\tObjectLength\t4\t326",
     "prop\talg\tSHA256\tAlgorithmName\t14\tSHA256 nul=6",
     "prop\talg\tSHA256\tProviderHandle\t8\tsame-as-handle",
@@ -832,7 +879,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tSHA256\tIsReusableHash\t4\t0",
     "prop\talg\tSHA256\tPrimitiveType\t4\t2",
     "prop\talg\tSHA256\tHashOIDList\t72\tcount:2 arr-off:16 06096086480165030402010500@48 0609608648016503040201@61",
-    "prop-status\talg\tSHA256\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tSHA256\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\thmac\tSHA256\tObjectLength\t4\t422",
     "prop\thmac\tSHA256\tAlgorithmName\t14\tSHA256 nul=6",
     "prop\thmac\tSHA256\tProviderHandle\t8\tsame-as-handle",
@@ -843,7 +890,7 @@ static const char *const MATRIX[] = {
     "prop\thmac\tSHA256\tIsReusableHash\t4\t0",
     "prop\thmac\tSHA256\tPrimitiveType\t4\t2",
     "prop\thmac\tSHA256\tHashOIDList\t16\tcount:0 arr-off:16",
-    "prop-status\thmac\tSHA256\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\thmac\tSHA256\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\treusable\tSHA256\tObjectLength\t4\t326",
     "prop\treusable\tSHA256\tIsKeyedHash\t4\t0",
     "prop\treusable\tSHA256\tIsReusableHash\t4\t1",
@@ -857,7 +904,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tSHA384\tIsReusableHash\t4\t0",
     "prop\talg\tSHA384\tPrimitiveType\t4\t2",
     "prop\talg\tSHA384\tHashOIDList\t72\tcount:2 arr-off:16 06096086480165030402020500@48 0609608648016503040202@61",
-    "prop-status\talg\tSHA384\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tSHA384\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\thmac\tSHA384\tObjectLength\t4\t582",
     "prop\thmac\tSHA384\tAlgorithmName\t14\tSHA384 nul=6",
     "prop\thmac\tSHA384\tProviderHandle\t8\tsame-as-handle",
@@ -868,7 +915,7 @@ static const char *const MATRIX[] = {
     "prop\thmac\tSHA384\tIsReusableHash\t4\t0",
     "prop\thmac\tSHA384\tPrimitiveType\t4\t2",
     "prop\thmac\tSHA384\tHashOIDList\t16\tcount:0 arr-off:16",
-    "prop-status\thmac\tSHA384\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\thmac\tSHA384\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\treusable\tSHA384\tObjectLength\t4\t422",
     "prop\treusable\tSHA384\tIsKeyedHash\t4\t0",
     "prop\treusable\tSHA384\tIsReusableHash\t4\t1",
@@ -882,7 +929,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tSHA512\tIsReusableHash\t4\t0",
     "prop\talg\tSHA512\tPrimitiveType\t4\t2",
     "prop\talg\tSHA512\tHashOIDList\t72\tcount:2 arr-off:16 06096086480165030402030500@48 0609608648016503040203@61",
-    "prop-status\talg\tSHA512\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tSHA512\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\thmac\tSHA512\tObjectLength\t4\t582",
     "prop\thmac\tSHA512\tAlgorithmName\t14\tSHA512 nul=6",
     "prop\thmac\tSHA512\tProviderHandle\t8\tsame-as-handle",
@@ -893,10 +940,169 @@ static const char *const MATRIX[] = {
     "prop\thmac\tSHA512\tIsReusableHash\t4\t0",
     "prop\thmac\tSHA512\tPrimitiveType\t4\t2",
     "prop\thmac\tSHA512\tHashOIDList\t16\tcount:0 arr-off:16",
-    "prop-status\thmac\tSHA512\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\thmac\tSHA512\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\treusable\tSHA512\tObjectLength\t4\t422",
     "prop\treusable\tSHA512\tIsKeyedHash\t4\t0",
     "prop\treusable\tSHA512\tIsReusableHash\t4\t1",
+    "prop\talg\tSHA3-256\tObjectLength\t4\t438",
+    "prop\talg\tSHA3-256\tAlgorithmName\t18\tSHA3-256 nul=8",
+    "prop\talg\tSHA3-256\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tSHA3-256\tHashDigestLength\t4\t32",
+    "prop\talg\tSHA3-256\tHashBlockLength\t4\t136",
+    "prop\talg\tSHA3-256\tMultiObjectLength\t8\t198,240",
+    "prop\talg\tSHA3-256\tIsKeyedHash\t4\t0",
+    "prop\talg\tSHA3-256\tIsReusableHash\t4\t0",
+    "prop\talg\tSHA3-256\tPrimitiveType\t4\t2",
+    "prop\talg\tSHA3-256\tHashOIDList\t72\tcount:2 arr-off:16 06096086480165030402080500@48 0609608648016503040208@61",
+    "prop-status\talg\tSHA3-256\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\thmac\tSHA3-256\tObjectLength\t4\t982",
+    "prop\thmac\tSHA3-256\tAlgorithmName\t18\tSHA3-256 nul=8",
+    "prop\thmac\tSHA3-256\tProviderHandle\t8\tsame-as-handle",
+    "prop\thmac\tSHA3-256\tHashDigestLength\t4\t32",
+    "prop\thmac\tSHA3-256\tHashBlockLength\t4\t136",
+    "prop\thmac\tSHA3-256\tMultiObjectLength\t8\t710,272",
+    "prop\thmac\tSHA3-256\tIsKeyedHash\t4\t1",
+    "prop\thmac\tSHA3-256\tIsReusableHash\t4\t0",
+    "prop\thmac\tSHA3-256\tPrimitiveType\t4\t2",
+    "prop\thmac\tSHA3-256\tHashOIDList\t16\tcount:0 arr-off:16",
+    "prop-status\thmac\tSHA3-256\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\treusable\tSHA3-256\tObjectLength\t4\t438",
+    "prop\treusable\tSHA3-256\tIsKeyedHash\t4\t0",
+    "prop\treusable\tSHA3-256\tIsReusableHash\t4\t1",
+    "prop\talg\tSHA3-384\tObjectLength\t4\t438",
+    "prop\talg\tSHA3-384\tAlgorithmName\t18\tSHA3-384 nul=8",
+    "prop\talg\tSHA3-384\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tSHA3-384\tHashDigestLength\t4\t48",
+    "prop\talg\tSHA3-384\tHashBlockLength\t4\t104",
+    "prop\talg\tSHA3-384\tMultiObjectLength\t8\t198,240",
+    "prop\talg\tSHA3-384\tIsKeyedHash\t4\t0",
+    "prop\talg\tSHA3-384\tIsReusableHash\t4\t0",
+    "prop\talg\tSHA3-384\tPrimitiveType\t4\t2",
+    "prop\talg\tSHA3-384\tHashOIDList\t72\tcount:2 arr-off:16 06096086480165030402090500@48 0609608648016503040209@61",
+    "prop-status\talg\tSHA3-384\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\thmac\tSHA3-384\tObjectLength\t4\t982",
+    "prop\thmac\tSHA3-384\tAlgorithmName\t18\tSHA3-384 nul=8",
+    "prop\thmac\tSHA3-384\tProviderHandle\t8\tsame-as-handle",
+    "prop\thmac\tSHA3-384\tHashDigestLength\t4\t48",
+    "prop\thmac\tSHA3-384\tHashBlockLength\t4\t104",
+    "prop\thmac\tSHA3-384\tMultiObjectLength\t8\t710,272",
+    "prop\thmac\tSHA3-384\tIsKeyedHash\t4\t1",
+    "prop\thmac\tSHA3-384\tIsReusableHash\t4\t0",
+    "prop\thmac\tSHA3-384\tPrimitiveType\t4\t2",
+    "prop\thmac\tSHA3-384\tHashOIDList\t16\tcount:0 arr-off:16",
+    "prop-status\thmac\tSHA3-384\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\treusable\tSHA3-384\tObjectLength\t4\t438",
+    "prop\treusable\tSHA3-384\tIsKeyedHash\t4\t0",
+    "prop\treusable\tSHA3-384\tIsReusableHash\t4\t1",
+    "prop\talg\tSHA3-512\tObjectLength\t4\t438",
+    "prop\talg\tSHA3-512\tAlgorithmName\t18\tSHA3-512 nul=8",
+    "prop\talg\tSHA3-512\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tSHA3-512\tHashDigestLength\t4\t64",
+    "prop\talg\tSHA3-512\tHashBlockLength\t4\t72",
+    "prop\talg\tSHA3-512\tMultiObjectLength\t8\t198,240",
+    "prop\talg\tSHA3-512\tIsKeyedHash\t4\t0",
+    "prop\talg\tSHA3-512\tIsReusableHash\t4\t0",
+    "prop\talg\tSHA3-512\tPrimitiveType\t4\t2",
+    "prop\talg\tSHA3-512\tHashOIDList\t72\tcount:2 arr-off:16 060960864801650304020a0500@48 060960864801650304020a@61",
+    "prop-status\talg\tSHA3-512\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\thmac\tSHA3-512\tObjectLength\t4\t982",
+    "prop\thmac\tSHA3-512\tAlgorithmName\t18\tSHA3-512 nul=8",
+    "prop\thmac\tSHA3-512\tProviderHandle\t8\tsame-as-handle",
+    "prop\thmac\tSHA3-512\tHashDigestLength\t4\t64",
+    "prop\thmac\tSHA3-512\tHashBlockLength\t4\t72",
+    "prop\thmac\tSHA3-512\tMultiObjectLength\t8\t710,272",
+    "prop\thmac\tSHA3-512\tIsKeyedHash\t4\t1",
+    "prop\thmac\tSHA3-512\tIsReusableHash\t4\t0",
+    "prop\thmac\tSHA3-512\tPrimitiveType\t4\t2",
+    "prop\thmac\tSHA3-512\tHashOIDList\t16\tcount:0 arr-off:16",
+    "prop-status\thmac\tSHA3-512\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\treusable\tSHA3-512\tObjectLength\t4\t438",
+    "prop\treusable\tSHA3-512\tIsKeyedHash\t4\t0",
+    "prop\treusable\tSHA3-512\tIsReusableHash\t4\t1",
+    "prop\talg\tCSHAKE128\tObjectLength\t4\t838",
+    "prop\talg\tCSHAKE128\tAlgorithmName\t20\tCSHAKE128 nul=9",
+    "prop\talg\tCSHAKE128\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tCSHAKE128\tHashDigestLength\t4\t32",
+    "prop\talg\tCSHAKE128\tHashBlockLength\t4\t168",
+    "prop\talg\tCSHAKE128\tMultiObjectLength\t8\t598,240",
+    "prop\talg\tCSHAKE128\tIsKeyedHash\t4\t0",
+    "prop\talg\tCSHAKE128\tIsReusableHash\t4\t0",
+    "prop\talg\tCSHAKE128\tPrimitiveType\t4\t2",
+    "prop\talg\tCSHAKE128\tHashOIDList\t16\tcount:0 arr-off:16",
+    "prop-status\talg\tCSHAKE128\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\treusable\tCSHAKE128\tObjectLength\t4\t838",
+    "prop\treusable\tCSHAKE128\tIsKeyedHash\t4\t0",
+    "prop\treusable\tCSHAKE128\tIsReusableHash\t4\t1",
+    "prop\talg\tCSHAKE256\tObjectLength\t4\t838",
+    "prop\talg\tCSHAKE256\tAlgorithmName\t20\tCSHAKE256 nul=9",
+    "prop\talg\tCSHAKE256\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tCSHAKE256\tHashDigestLength\t4\t64",
+    "prop\talg\tCSHAKE256\tHashBlockLength\t4\t136",
+    "prop\talg\tCSHAKE256\tMultiObjectLength\t8\t598,240",
+    "prop\talg\tCSHAKE256\tIsKeyedHash\t4\t0",
+    "prop\talg\tCSHAKE256\tIsReusableHash\t4\t0",
+    "prop\talg\tCSHAKE256\tPrimitiveType\t4\t2",
+    "prop\talg\tCSHAKE256\tHashOIDList\t16\tcount:0 arr-off:16",
+    "prop-status\talg\tCSHAKE256\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\treusable\tCSHAKE256\tObjectLength\t4\t838",
+    "prop\treusable\tCSHAKE256\tIsKeyedHash\t4\t0",
+    "prop\treusable\tCSHAKE256\tIsReusableHash\t4\t1",
+    "prop\talg\tKMAC128\tObjectLength\t4\t854",
+    "prop\talg\tKMAC128\tAlgorithmName\t16\tKMAC128 nul=7",
+    "prop\talg\tKMAC128\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tKMAC128\tHashDigestLength\t4\t32",
+    "prop\talg\tKMAC128\tHashBlockLength\t4\t168",
+    "prop\talg\tKMAC128\tMultiObjectLength\t8\t614,240",
+    "prop\talg\tKMAC128\tIsKeyedHash\t4\t1",
+    "prop\talg\tKMAC128\tIsReusableHash\t4\t0",
+    "prop\talg\tKMAC128\tPrimitiveType\t4\t2",
+    "prop\talg\tKMAC128\tHashOIDList\t16\tcount:0 arr-off:16",
+    "prop-status\talg\tKMAC128\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\treusable\tKMAC128\tObjectLength\t4\t854",
+    "prop\treusable\tKMAC128\tIsKeyedHash\t4\t1",
+    "prop\treusable\tKMAC128\tIsReusableHash\t4\t1",
+    "prop\talg\tKMAC256\tObjectLength\t4\t854",
+    "prop\talg\tKMAC256\tAlgorithmName\t16\tKMAC256 nul=7",
+    "prop\talg\tKMAC256\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tKMAC256\tHashDigestLength\t4\t64",
+    "prop\talg\tKMAC256\tHashBlockLength\t4\t136",
+    "prop\talg\tKMAC256\tMultiObjectLength\t8\t614,240",
+    "prop\talg\tKMAC256\tIsKeyedHash\t4\t1",
+    "prop\talg\tKMAC256\tIsReusableHash\t4\t0",
+    "prop\talg\tKMAC256\tPrimitiveType\t4\t2",
+    "prop\talg\tKMAC256\tHashOIDList\t16\tcount:0 arr-off:16",
+    "prop-status\talg\tKMAC256\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\treusable\tKMAC256\tObjectLength\t4\t854",
+    "prop\treusable\tKMAC256\tIsKeyedHash\t4\t1",
+    "prop\treusable\tKMAC256\tIsReusableHash\t4\t1",
+    "prop\talg\tSHAKE128\tObjectLength\t4\t438",
+    "prop\talg\tSHAKE128\tAlgorithmName\t18\tSHAKE128 nul=8",
+    "prop\talg\tSHAKE128\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tSHAKE128\tHashDigestLength\t4\t32",
+    "prop\talg\tSHAKE128\tHashBlockLength\t4\t168",
+    "prop\talg\tSHAKE128\tMultiObjectLength\t8\t198,240",
+    "prop\talg\tSHAKE128\tIsKeyedHash\t4\t0",
+    "prop\talg\tSHAKE128\tIsReusableHash\t4\t0",
+    "prop\talg\tSHAKE128\tPrimitiveType\t4\t2",
+    "prop\talg\tSHAKE128\tHashOIDList\t72\tcount:2 arr-off:16 060960864801650304020b0500@48 060960864801650304020b@61",
+    "prop-status\talg\tSHAKE128\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\treusable\tSHAKE128\tObjectLength\t4\t438",
+    "prop\treusable\tSHAKE128\tIsKeyedHash\t4\t0",
+    "prop\treusable\tSHAKE128\tIsReusableHash\t4\t1",
+    "prop\talg\tSHAKE256\tObjectLength\t4\t438",
+    "prop\talg\tSHAKE256\tAlgorithmName\t18\tSHAKE256 nul=8",
+    "prop\talg\tSHAKE256\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tSHAKE256\tHashDigestLength\t4\t64",
+    "prop\talg\tSHAKE256\tHashBlockLength\t4\t136",
+    "prop\talg\tSHAKE256\tMultiObjectLength\t8\t198,240",
+    "prop\talg\tSHAKE256\tIsKeyedHash\t4\t0",
+    "prop\talg\tSHAKE256\tIsReusableHash\t4\t0",
+    "prop\talg\tSHAKE256\tPrimitiveType\t4\t2",
+    "prop\talg\tSHAKE256\tHashOIDList\t72\tcount:2 arr-off:16 060960864801650304020c0500@48 060960864801650304020c@61",
+    "prop-status\talg\tSHAKE256\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\treusable\tSHAKE256\tObjectLength\t4\t438",
+    "prop\treusable\tSHAKE256\tIsKeyedHash\t4\t0",
+    "prop\treusable\tSHAKE256\tIsReusableHash\t4\t1",
     "prop\talg\tSHA1\tObjectLength\t4\t326",
     "prop\talg\tSHA1\tAlgorithmName\t10\tSHA1 nul=4",
     "prop\talg\tSHA1\tProviderHandle\t8\tsame-as-handle",
@@ -907,7 +1113,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tSHA1\tIsReusableHash\t4\t0",
     "prop\talg\tSHA1\tPrimitiveType\t4\t2",
     "prop\talg\tSHA1\tHashOIDList\t64\tcount:2 arr-off:16 06052b0e03021a0500@48 06052b0e03021a@57",
-    "prop-status\talg\tSHA1\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tSHA1\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\thmac\tSHA1\tObjectLength\t4\t422",
     "prop\thmac\tSHA1\tAlgorithmName\t10\tSHA1 nul=4",
     "prop\thmac\tSHA1\tProviderHandle\t8\tsame-as-handle",
@@ -918,7 +1124,7 @@ static const char *const MATRIX[] = {
     "prop\thmac\tSHA1\tIsReusableHash\t4\t0",
     "prop\thmac\tSHA1\tPrimitiveType\t4\t2",
     "prop\thmac\tSHA1\tHashOIDList\t16\tcount:0 arr-off:16",
-    "prop-status\thmac\tSHA1\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\thmac\tSHA1\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\treusable\tSHA1\tObjectLength\t4\t326",
     "prop\treusable\tSHA1\tIsKeyedHash\t4\t0",
     "prop\treusable\tSHA1\tIsReusableHash\t4\t1",
@@ -932,7 +1138,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tMD5\tIsReusableHash\t4\t0",
     "prop\talg\tMD5\tPrimitiveType\t4\t2",
     "prop\talg\tMD5\tHashOIDList\t86\tcount:3 arr-off:16 06082a864886f70d02050500@64 06082a864886f70d0205@76 outside",
-    "prop-status\talg\tMD5\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tMD5\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\thmac\tMD5\tObjectLength\t4\t374",
     "prop\thmac\tMD5\tAlgorithmName\t8\tMD5 nul=3",
     "prop\thmac\tMD5\tProviderHandle\t8\tsame-as-handle",
@@ -943,7 +1149,7 @@ static const char *const MATRIX[] = {
     "prop\thmac\tMD5\tIsReusableHash\t4\t0",
     "prop\thmac\tMD5\tPrimitiveType\t4\t2",
     "prop\thmac\tMD5\tHashOIDList\t16\tcount:0 arr-off:16",
-    "prop-status\thmac\tMD5\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\thmac\tMD5\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\treusable\tMD5\tObjectLength\t4\t310",
     "prop\treusable\tMD5\tIsKeyedHash\t4\t0",
     "prop\treusable\tMD5\tIsReusableHash\t4\t1",
@@ -957,7 +1163,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tMD4\tIsReusableHash\t4\t0",
     "prop\talg\tMD4\tPrimitiveType\t4\t2",
     "prop\talg\tMD4\tHashOIDList\t70\tcount:2 arr-off:16 06082a864886f70d02040500@48 06082a864886f70d0204@60",
-    "prop-status\talg\tMD4\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tMD4\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\thmac\tMD4\tObjectLength\t4\t310",
     "prop\thmac\tMD4\tAlgorithmName\t8\tMD4 nul=3",
     "prop\thmac\tMD4\tProviderHandle\t8\tsame-as-handle",
@@ -968,7 +1174,7 @@ static const char *const MATRIX[] = {
     "prop\thmac\tMD4\tIsReusableHash\t4\t0",
     "prop\thmac\tMD4\tPrimitiveType\t4\t2",
     "prop\thmac\tMD4\tHashOIDList\t70\tcount:2 arr-off:16 06082a864886f70d02040500@48 06082a864886f70d0204@60",
-    "prop-status\thmac\tMD4\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\thmac\tMD4\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\treusable\tMD4\tObjectLength\t4\t310",
     "prop\treusable\tMD4\tIsKeyedHash\t4\t0",
     "prop\treusable\tMD4\tIsReusableHash\t4\t1",
@@ -982,7 +1188,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tMD2\tIsReusableHash\t4\t0",
     "prop\talg\tMD2\tPrimitiveType\t4\t2",
     "prop\talg\tMD2\tHashOIDList\t70\tcount:2 arr-off:16 06082a864886f70d02020500@48 06082a864886f70d0202@60",
-    "prop-status\talg\tMD2\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tMD2\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\thmac\tMD2\tObjectLength\t4\t310",
     "prop\thmac\tMD2\tAlgorithmName\t8\tMD2 nul=3",
     "prop\thmac\tMD2\tProviderHandle\t8\tsame-as-handle",
@@ -993,7 +1199,7 @@ static const char *const MATRIX[] = {
     "prop\thmac\tMD2\tIsReusableHash\t4\t0",
     "prop\thmac\tMD2\tPrimitiveType\t4\t2",
     "prop\thmac\tMD2\tHashOIDList\t70\tcount:2 arr-off:16 06082a864886f70d02020500@48 06082a864886f70d0202@60",
-    "prop-status\thmac\tMD2\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\thmac\tMD2\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\treusable\tMD2\tObjectLength\t4\t310",
     "prop\treusable\tMD2\tIsKeyedHash\t4\t0",
     "prop\treusable\tMD2\tIsReusableHash\t4\t1",
@@ -1007,7 +1213,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tAES-GMAC\tIsReusableHash\t4\t0",
     "prop\talg\tAES-GMAC\tPrimitiveType\t4\t2",
     "prop\talg\tAES-GMAC\tHashOIDList\t16\tcount:0 arr-off:16",
-    "prop-status\talg\tAES-GMAC\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tAES-GMAC\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\treusable\tAES-GMAC\tObjectLength\t4\t2918",
     "prop\treusable\tAES-GMAC\tIsKeyedHash\t4\t1",
     "prop\treusable\tAES-GMAC\tIsReusableHash\t4\t1",
@@ -1021,7 +1227,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tAES-CMAC\tIsReusableHash\t4\t0",
     "prop\talg\tAES-CMAC\tPrimitiveType\t4\t2",
     "prop\talg\tAES-CMAC\tHashOIDList\t16\tcount:0 arr-off:16",
-    "prop-status\talg\tAES-CMAC\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tAES-CMAC\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\thmac\tAES-CMAC\tObjectLength\t4\t806",
     "prop\thmac\tAES-CMAC\tAlgorithmName\t18\tAES-CMAC nul=8",
     "prop\thmac\tAES-CMAC\tProviderHandle\t8\tsame-as-handle",
@@ -1032,7 +1238,7 @@ static const char *const MATRIX[] = {
     "prop\thmac\tAES-CMAC\tIsReusableHash\t4\t0",
     "prop\thmac\tAES-CMAC\tPrimitiveType\t4\t2",
     "prop\thmac\tAES-CMAC\tHashOIDList\t16\tcount:0 arr-off:16",
-    "prop-status\thmac\tAES-CMAC\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\thmac\tAES-CMAC\t0xc00000bb\tBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\treusable\tAES-CMAC\tObjectLength\t4\t806",
     "prop\treusable\tAES-CMAC\tIsKeyedHash\t4\t1",
     "prop\treusable\tAES-CMAC\tIsReusableHash\t4\t1",
@@ -1041,12 +1247,12 @@ static const char *const MATRIX[] = {
     "prop\talg\tRSA\tKeyLengths\t12\t512,16384,8",
     "prop\talg\tRSA\tPaddingSchemes\t4\t30",
     "prop\talg\tRSA\tPrimitiveType\t4\t3",
-    "prop-status\talg\tRSA\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tRSA\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tDH\tAlgorithmName\t6\tDH nul=2",
     "prop\talg\tDH\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tDH\tKeyLengths\t12\t512,4096,8",
     "prop\talg\tDH\tPrimitiveType\t4\t4",
-    "prop-status\talg\tDH\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tDH\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tECDH_P256\tAlgorithmName\t20\tECDH_P256 nul=9",
     "prop\talg\tECDH_P256\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tECDH_P256\tKeyLengths\t12\t256,256,0",
@@ -1054,7 +1260,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tECDH_P256\tECCParameters\t221\tlen=221 fnv=0xba1a7080ca736039",
     "prop\talg\tECDH_P256\tECCCurveNameList\t1434\tcount:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412",
     "prop\talg\tECDH_P256\tPrimitiveType\t4\t4",
-    "prop-status\talg\tECDH_P256\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tECDH_P256\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tECDH_P384\tAlgorithmName\t20\tECDH_P384 nul=9",
     "prop\talg\tECDH_P384\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tECDH_P384\tKeyLengths\t12\t384,384,0",
@@ -1062,7 +1268,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tECDH_P384\tECCParameters\t317\tlen=317 fnv=0x325fe4dd71c8955c",
     "prop\talg\tECDH_P384\tECCCurveNameList\t1434\tcount:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412",
     "prop\talg\tECDH_P384\tPrimitiveType\t4\t4",
-    "prop-status\talg\tECDH_P384\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tECDH_P384\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tECDH_P521\tAlgorithmName\t20\tECDH_P521 nul=9",
     "prop\talg\tECDH_P521\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tECDH_P521\tKeyLengths\t12\t521,521,0",
@@ -1070,20 +1276,20 @@ static const char *const MATRIX[] = {
     "prop\talg\tECDH_P521\tECCParameters\t425\tlen=425 fnv=0xda9ed27ac813b3ec",
     "prop\talg\tECDH_P521\tECCCurveNameList\t1434\tcount:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412",
     "prop\talg\tECDH_P521\tPrimitiveType\t4\t4",
-    "prop-status\talg\tECDH_P521\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tECDH_P521\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tECDH\tAlgorithmName\t10\tECDH nul=4",
     "prop\talg\tECDH\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tECDH\tKeyLengths\t12\t112,528,1",
     "prop\talg\tECDH\tECCCurveNameList\t1434\tcount:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412",
     "prop\talg\tECDH\tPrimitiveType\t4\t4",
-    "prop-status\talg\tECDH\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
-    "prop-status\talg\tECDH\t0xc000000d\tECCCurveName,ECCParameters",
+    "prop-status\talg\tECDH\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop-status\talg\tECDH\t0xc000000d\tECCCurveName,ECCParameters\tuntouched",
     "prop\talg\tRSA_SIGN\tAlgorithmName\t18\tRSA_SIGN nul=8",
     "prop\talg\tRSA_SIGN\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tRSA_SIGN\tKeyLengths\t12\t512,16384,8",
     "prop\talg\tRSA_SIGN\tPaddingSchemes\t4\t20",
     "prop\talg\tRSA_SIGN\tPrimitiveType\t4\t5",
-    "prop-status\talg\tRSA_SIGN\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tRSA_SIGN\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tECDSA_P256\tAlgorithmName\t22\tECDSA_P256 nul=10",
     "prop\talg\tECDSA_P256\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tECDSA_P256\tKeyLengths\t12\t256,256,0",
@@ -1091,7 +1297,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tECDSA_P256\tECCParameters\t221\tlen=221 fnv=0xba1a7080ca736039",
     "prop\talg\tECDSA_P256\tECCCurveNameList\t1434\tcount:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412",
     "prop\talg\tECDSA_P256\tPrimitiveType\t4\t5",
-    "prop-status\talg\tECDSA_P256\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tECDSA_P256\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tECDSA_P384\tAlgorithmName\t22\tECDSA_P384 nul=10",
     "prop\talg\tECDSA_P384\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tECDSA_P384\tKeyLengths\t12\t384,384,0",
@@ -1099,7 +1305,7 @@ static const char *const MATRIX[] = {
     "prop\talg\tECDSA_P384\tECCParameters\t317\tlen=317 fnv=0x325fe4dd71c8955c",
     "prop\talg\tECDSA_P384\tECCCurveNameList\t1434\tcount:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412",
     "prop\talg\tECDSA_P384\tPrimitiveType\t4\t5",
-    "prop-status\talg\tECDSA_P384\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tECDSA_P384\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tECDSA_P521\tAlgorithmName\t22\tECDSA_P521 nul=10",
     "prop\talg\tECDSA_P521\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tECDSA_P521\tKeyLengths\t12\t521,521,0",
@@ -1107,73 +1313,91 @@ static const char *const MATRIX[] = {
     "prop\talg\tECDSA_P521\tECCParameters\t425\tlen=425 fnv=0xda9ed27ac813b3ec",
     "prop\talg\tECDSA_P521\tECCCurveNameList\t1434\tcount:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412",
     "prop\talg\tECDSA_P521\tPrimitiveType\t4\t5",
-    "prop-status\talg\tECDSA_P521\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tECDSA_P521\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tECDSA\tAlgorithmName\t12\tECDSA nul=5",
     "prop\talg\tECDSA\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tECDSA\tKeyLengths\t12\t112,528,1",
     "prop\talg\tECDSA\tECCCurveNameList\t1434\tcount:45 arr-off:16 brainpoolP160r1@376 brainpoolP160t1@408 brainpoolP192r1@440 brainpoolP192t1@472 brainpoolP224r1@504 brainpoolP224t1@536 brainpoolP256r1@568 brainpoolP256t1@600 brainpoolP320r1@632 brainpoolP320t1@664 brainpoolP384r1@696 brainpoolP384t1@728 brainpoolP512r1@760 brainpoolP512t1@792 curve25519@824 ec192wapi@846 nistP192@866 nistP224@884 nistP256@902 nistP384@920 nistP521@938 numsP256t1@956 numsP384t1@978 numsP512t1@1000 secP160k1@1022 secP160r1@1042 secP160r2@1062 secP192k1@1082 secP192r1@1102 secP224k1@1122 secP224r1@1142 secP256k1@1162 secP256r1@1182 secP384r1@1202 secP521r1@1222 wtls7@1242 wtls9@1254 wtls12@1266 x962P192v1@1280 x962P192v2@1302 x962P192v3@1324 x962P239v1@1346 x962P239v2@1368 x962P239v3@1390 x962P256v1@1412",
     "prop\talg\tECDSA\tPrimitiveType\t4\t5",
-    "prop-status\talg\tECDSA\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
-    "prop-status\talg\tECDSA\t0xc000000d\tECCCurveName,ECCParameters",
+    "prop-status\talg\tECDSA\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop-status\talg\tECDSA\t0xc000000d\tECCCurveName,ECCParameters\tuntouched",
     "prop\talg\tDSA\tAlgorithmName\t8\tDSA nul=3",
     "prop\talg\tDSA\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tDSA\tKeyLengths\t12\t512,3072,64",
     "prop\talg\tDSA\tPrimitiveType\t4\t5",
-    "prop-status\talg\tDSA\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tDSA\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\talg\tML-DSA\tAlgorithmName\t14\tML-DSA nul=6\tshort=0",
+    "prop\talg\tML-DSA\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tML-DSA\tPrimitiveType\t4\t5",
+    "prop-status\talg\tML-DSA\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\t0",
+    "prop\talg\tComposite-ML-DSA\tAlgorithmName\t34\tComposite-ML-DSA nul=16\tshort=0",
+    "prop\talg\tComposite-ML-DSA\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tComposite-ML-DSA\tPrimitiveType\t4\t5",
+    "prop-status\talg\tComposite-ML-DSA\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\t0",
     "prop\talg\tRNG\tAlgorithmName\t8\tRNG nul=3",
     "prop\talg\tRNG\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tRNG\tPrimitiveType\t4\t6",
-    "prop-status\talg\tRNG\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tRNG\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tFIPS186DSARNG\tAlgorithmName\t28\tFIPS186DSARNG nul=13",
     "prop\talg\tFIPS186DSARNG\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tFIPS186DSARNG\tPrimitiveType\t4\t6",
-    "prop-status\talg\tFIPS186DSARNG\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tFIPS186DSARNG\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tDUALECRNG\tAlgorithmName\t20\tDUALECRNG nul=9",
     "prop\talg\tDUALECRNG\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tDUALECRNG\tPrimitiveType\t4\t6",
-    "prop-status\talg\tDUALECRNG\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tDUALECRNG\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tSP800_108_CTR_HMAC\tObjectLength\t4\t702",
     "prop\talg\tSP800_108_CTR_HMAC\tAlgorithmName\t38\tSP800_108_CTR_HMAC nul=18",
     "prop\talg\tSP800_108_CTR_HMAC\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tSP800_108_CTR_HMAC\tKeyLengths\t12\t0,16384,8",
     "prop\talg\tSP800_108_CTR_HMAC\tPrimitiveType\t4\t7",
-    "prop-status\talg\tSP800_108_CTR_HMAC\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tSP800_108_CTR_HMAC\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tSP800_56A_CONCAT\tObjectLength\t4\t702",
     "prop\talg\tSP800_56A_CONCAT\tAlgorithmName\t34\tSP800_56A_CONCAT nul=16",
     "prop\talg\tSP800_56A_CONCAT\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tSP800_56A_CONCAT\tKeyLengths\t12\t0,16384,8",
     "prop\talg\tSP800_56A_CONCAT\tPrimitiveType\t4\t7",
-    "prop-status\talg\tSP800_56A_CONCAT\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tSP800_56A_CONCAT\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tPBKDF2\tObjectLength\t4\t702",
     "prop\talg\tPBKDF2\tAlgorithmName\t14\tPBKDF2 nul=6",
     "prop\talg\tPBKDF2\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tPBKDF2\tKeyLengths\t12\t0,16384,8",
     "prop\talg\tPBKDF2\tPrimitiveType\t4\t7",
-    "prop-status\talg\tPBKDF2\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tPBKDF2\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tCAPI_KDF\tObjectLength\t4\t702",
     "prop\talg\tCAPI_KDF\tAlgorithmName\t18\tCAPI_KDF nul=8",
     "prop\talg\tCAPI_KDF\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tCAPI_KDF\tKeyLengths\t12\t0,16384,8",
     "prop\talg\tCAPI_KDF\tPrimitiveType\t4\t7",
-    "prop-status\talg\tCAPI_KDF\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tCAPI_KDF\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tTLS1_1_KDF\tObjectLength\t4\t702",
     "prop\talg\tTLS1_1_KDF\tAlgorithmName\t22\tTLS1_1_KDF nul=10",
     "prop\talg\tTLS1_1_KDF\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tTLS1_1_KDF\tKeyLengths\t12\t0,16384,8",
     "prop\talg\tTLS1_1_KDF\tPrimitiveType\t4\t7",
-    "prop-status\talg\tTLS1_1_KDF\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tTLS1_1_KDF\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tTLS1_2_KDF\tObjectLength\t4\t702",
     "prop\talg\tTLS1_2_KDF\tAlgorithmName\t22\tTLS1_2_KDF nul=10",
     "prop\talg\tTLS1_2_KDF\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tTLS1_2_KDF\tKeyLengths\t12\t0,16384,8",
     "prop\talg\tTLS1_2_KDF\tPrimitiveType\t4\t7",
-    "prop-status\talg\tTLS1_2_KDF\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tTLS1_2_KDF\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
     "prop\talg\tHKDF\tObjectLength\t4\t702",
     "prop\talg\tHKDF\tAlgorithmName\t10\tHKDF nul=4",
     "prop\talg\tHKDF\tProviderHandle\t8\tsame-as-handle",
     "prop\talg\tHKDF\tKeyLengths\t12\t0,16384,8",
     "prop\talg\tHKDF\tPrimitiveType\t4\t7",
-    "prop-status\talg\tHKDF\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam",
+    "prop-status\talg\tHKDF\t0xc00000bb\tBlockLength,HashDigestLength,HashBlockLength,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMSharedSecretLength,KEMCiphertextLength\tuntouched",
+    "prop\talg\tML-KEM\tAlgorithmName\t14\tML-KEM nul=6",
+    "prop\talg\tML-KEM\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tML-KEM\tPrimitiveType\t4\t8",
+    "prop\talg\tML-KEM\tKEMSharedSecretLength\t4\t32",
+    "prop-status\talg\tML-KEM\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMCiphertextLength\t0",
+    "prop\talg\tComposite-ML-KEM\tAlgorithmName\t34\tComposite-ML-KEM nul=16",
+    "prop\talg\tComposite-ML-KEM\tProviderHandle\t8\tsame-as-handle",
+    "prop\talg\tComposite-ML-KEM\tPrimitiveType\t4\t8",
+    "prop\talg\tComposite-ML-KEM\tKEMSharedSecretLength\t4\t32",
+    "prop-status\talg\tComposite-ML-KEM\t0xc00000bb\tObjectLength,BlockLength,HashDigestLength,HashBlockLength,KeyLengths,KeyLength,KeyObjectLength,KeyStrength,BlockSizeList,ChainingMode,AuthTagLength,EffectiveKeyLength,DHParameters,DSAParameters,ECCCurveName,ECCParameters,ECCCurveNameList,MessageBlockLength,PaddingSchemes,SignatureLength,PublicKeyLength,MultiObjectLength,IsKeyedHash,IsReusableHash,HashOIDList,IV,HkdfHashAlgorithm,HkdfSaltAndFinalize,HkdfPrkAndFinalize,FunctionNameString,CustomizationString,IsIfxTpmWeakKey,PCP_PLATFORM_TYPE,PCP_PROVIDER_VERSION,SecretAgreementParam,ParameterSetName,KEMCiphertextLength\t0",
     "prop-case\tprops-neg-name-AES-NoSuchProperty\tst=0xc00000bb\tcb=untouched\tbuf=none",
     "prop-case\tprops-neg-name-AES-objectlength\tst=0xc00000bb\tcb=untouched\tbuf=none",
     "prop-case\tprops-neg-name-AES-OBJECTLENGTH\tst=0xc00000bb\tcb=untouched\tbuf=none",
@@ -1222,6 +1446,54 @@ static const char *const MATRIX[] = {
     "prop-case\tprops-neg-null-name-RSA\tst=0xc000000d",
     "prop-case\tprops-neg-null-buf-len4-RSA\tst=0xc00000bb\tcb=untouched",
     "prop-case\tprops-neg-buf-len0-RSA\tst=0xc00000bb\tcb=untouched",
+    "prop-case\tprops-neg-name-ML-KEM-NoSuchProperty\tst=0xc00000bb\tcb=0\tbuf=none",
+    "prop-case\tprops-neg-name-ML-KEM-objectlength\tst=0xc00000bb\tcb=0\tbuf=none",
+    "prop-case\tprops-neg-name-ML-KEM-OBJECTLENGTH\tst=0xc00000bb\tcb=0\tbuf=none",
+    "prop-case\tprops-neg-name-ML-KEM-ObjectLength\\u0020\tst=0xc00000bb\tcb=0\tbuf=none",
+    "prop-case\tprops-neg-name-ML-KEM-(empty)\tst=0xc000000d\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-flags-ML-KEM-0x1\tst=0xc000000d\tcb=0",
+    "prop-case\tprops-neg-flags-ML-KEM-0x2\tst=0xc000000d\tcb=0",
+    "prop-case\tprops-neg-flags-ML-KEM-0x80000000\tst=0xc000000d\tcb=0",
+    "prop-case\tprops-neg-null-cb-ML-KEM\tst=0xc000000d",
+    "prop-case\tprops-neg-null-name-ML-KEM\tst=0xc000000d",
+    "prop-case\tprops-neg-null-buf-len4-ML-KEM\tst=0xc000000d\tcb=0",
+    "prop-case\tprops-neg-buf-len0-ML-KEM\tst=0xc000000d\tcb=0",
+    "prop-case\tprops-neg-name-ML-DSA-NoSuchProperty\tst=0xc00000bb\tcb=0\tbuf=none",
+    "prop-case\tprops-neg-name-ML-DSA-objectlength\tst=0xc00000bb\tcb=0\tbuf=none",
+    "prop-case\tprops-neg-name-ML-DSA-OBJECTLENGTH\tst=0xc00000bb\tcb=0\tbuf=none",
+    "prop-case\tprops-neg-name-ML-DSA-ObjectLength\\u0020\tst=0xc00000bb\tcb=0\tbuf=none",
+    "prop-case\tprops-neg-name-ML-DSA-(empty)\tst=0xc000000d\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-flags-ML-DSA-0x1\tst=0xc000000d\tcb=0",
+    "prop-case\tprops-neg-flags-ML-DSA-0x2\tst=0xc000000d\tcb=0",
+    "prop-case\tprops-neg-flags-ML-DSA-0x80000000\tst=0xc000000d\tcb=0",
+    "prop-case\tprops-neg-null-cb-ML-DSA\tst=0xc000000d",
+    "prop-case\tprops-neg-null-name-ML-DSA\tst=0xc000000d",
+    "prop-case\tprops-neg-null-buf-len4-ML-DSA\tst=0xc000000d\tcb=0",
+    "prop-case\tprops-neg-buf-len0-ML-DSA\tst=0xc000000d\tcb=0",
+    "prop-case\tprops-neg-name-CHACHA20_POLY1305-NoSuchProperty\tst=0xc00000bb\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-name-CHACHA20_POLY1305-objectlength\tst=0xc00000bb\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-name-CHACHA20_POLY1305-OBJECTLENGTH\tst=0xc00000bb\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-name-CHACHA20_POLY1305-ObjectLength\\u0020\tst=0xc00000bb\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-name-CHACHA20_POLY1305-(empty)\tst=0xc000000d\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-flags-CHACHA20_POLY1305-0x1\tst=0xc000000d\tcb=untouched",
+    "prop-case\tprops-neg-flags-CHACHA20_POLY1305-0x2\tst=0xc000000d\tcb=untouched",
+    "prop-case\tprops-neg-flags-CHACHA20_POLY1305-0x80000000\tst=0xc000000d\tcb=untouched",
+    "prop-case\tprops-neg-null-cb-CHACHA20_POLY1305\tst=0xc000000d",
+    "prop-case\tprops-neg-null-name-CHACHA20_POLY1305\tst=0xc000000d",
+    "prop-case\tprops-neg-null-buf-len4-CHACHA20_POLY1305\tst=0x0\tcb=4",
+    "prop-case\tprops-neg-buf-len0-CHACHA20_POLY1305\tst=0xc0000023\tcb=4",
+    "prop-case\tprops-neg-name-SHA3-256-NoSuchProperty\tst=0xc00000bb\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-name-SHA3-256-objectlength\tst=0xc00000bb\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-name-SHA3-256-OBJECTLENGTH\tst=0xc00000bb\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-name-SHA3-256-ObjectLength\\u0020\tst=0xc00000bb\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-name-SHA3-256-(empty)\tst=0xc000000d\tcb=untouched\tbuf=none",
+    "prop-case\tprops-neg-flags-SHA3-256-0x1\tst=0xc000000d\tcb=untouched",
+    "prop-case\tprops-neg-flags-SHA3-256-0x2\tst=0xc000000d\tcb=untouched",
+    "prop-case\tprops-neg-flags-SHA3-256-0x80000000\tst=0xc000000d\tcb=untouched",
+    "prop-case\tprops-neg-null-cb-SHA3-256\tst=0xc000000d",
+    "prop-case\tprops-neg-null-name-SHA3-256\tst=0xc000000d",
+    "prop-case\tprops-neg-null-buf-len4-SHA3-256\tst=0x0\tcb=4",
+    "prop-case\tprops-neg-buf-len0-SHA3-256\tst=0xc0000023\tcb=4",
     "prop-case\tprops-neg-null-handle\tst=0xc0000008",
     "prop-case\tprops-neg-zeroed-block\tst=0xc0000008",
     "prop-case\tprops-neg-filled-block\tst=0xc0000008",
@@ -1362,6 +1634,149 @@ static const char *const MATRIX[] = {
     "setprop\tpseudo-AES_CBC\tst=0xc0000022\tread=ChainingModeCBC\tnul=15",
     "setprop\tnull-handle\tst=0xc0000008",
     "setprop\thash-mode-SHA256\tst=0xc0000008",
+    "setprop\tmode-CHACHA20_POLY1305-ChainingModeCBC\tst=0xc00000bb\tread=ChainingModeN/A\tnul=15\tblock=1\ttag=16,16,0\tkeys=256,256,0\tobjlen=166",
+    "setprop\tmode-CHACHA20_POLY1305-ChainingModeECB\tst=0xc00000bb\tread=ChainingModeN/A\tnul=15\tblock=1\ttag=16,16,0\tkeys=256,256,0\tobjlen=166",
+    "setprop\tmode-CHACHA20_POLY1305-ChainingModeCFB\tst=0xc00000bb\tread=ChainingModeN/A\tnul=15\tblock=1\ttag=16,16,0\tkeys=256,256,0\tobjlen=166",
+    "setprop\tmode-CHACHA20_POLY1305-ChainingModeCCM\tst=0xc00000bb\tread=ChainingModeN/A\tnul=15\tblock=1\ttag=16,16,0\tkeys=256,256,0\tobjlen=166",
+    "setprop\tmode-CHACHA20_POLY1305-ChainingModeGCM\tst=0xc00000bb\tread=ChainingModeN/A\tnul=15\tblock=1\ttag=16,16,0\tkeys=256,256,0\tobjlen=166",
+    "setprop\tmode-CHACHA20_POLY1305-ChainingModeN/A\tst=0x0\tread=ChainingModeN/A\tnul=15\tblock=1\ttag=16,16,0\tkeys=256,256,0\tobjlen=166",
+    "setprop\tmode-CHACHA20_POLY1305-ChainingModeKWP\tst=0xc000000d\tread=ChainingModeN/A\tnul=15\tblock=1\ttag=16,16,0\tkeys=256,256,0\tobjlen=166",
+    "setprop\tmode-CHACHA20_POLY1305-ChainingModeXYZ\tst=0xc000000d\tread=ChainingModeN/A\tnul=15\tblock=1\ttag=16,16,0\tkeys=256,256,0\tobjlen=166",
+    "setprop\tmode-CHACHA20_POLY1305-chainingmodecbc\tst=0xc000000d\tread=ChainingModeN/A\tnul=15\tblock=1\ttag=16,16,0\tkeys=256,256,0\tobjlen=166",
+    "setprop\treadonly2-CHACHA20_POLY1305-ObjectLength\tst4=0xc00000bb\tst12=0xc00000bb",
+    "setprop\treadonly2-CHACHA20_POLY1305-BlockLength\tst4=0xc00000bb\tst12=0xc00000bb",
+    "setprop\treadonly2-CHACHA20_POLY1305-AuthTagLength\tst4=0xc00000bb\tst12=0xc00000bb",
+    "setprop\treadonly2-CHACHA20_POLY1305-KeyLengths\tst4=0xc00000bb\tst12=0xc00000bb",
+    "setprop\treadonly2-CHACHA20_POLY1305-MessageBlockLength\tst4=0xc00000bb\tst12=0xc00000bb",
+    "setprop\treadonly2-CHACHA20_POLY1305-EffectiveKeyLength\tst4=0xc00000bb\tst12=0xc00000bb",
+    "setprop\treadonly2-CHACHA20_POLY1305-ParameterSetName\tst4=0xc00000bb\tst12=0xc00000bb",
+    "setprop\tmode-other-SHA3-256\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-SHA3-384\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-SHA3-512\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-SHAKE128\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-SHAKE256\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-CSHAKE128\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-CSHAKE256\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-KMAC128\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-KMAC256\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-AES-GMAC\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-AES-CMAC\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-MD5\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-RSA\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-DH\tst=0xc00000bb\tna=0xc00000bb\tread=0xc00000bb",
+    "setprop\tmode-other-ECDH_P256\tst=0xc00000bb\tna=0xc00000bb\tread=0xc00000bb",
+    "setprop\tmode-other-ECDH\tst=0xc00000bb\tna=0xc00000bb\tread=0xc00000bb",
+    "setprop\tmode-other-RSA_SIGN\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-ECDSA_P256\tst=0xc00000bb\tna=0xc00000bb\tread=0xc00000bb",
+    "setprop\tmode-other-DSA\tst=0xc00000bb\tna=0xc00000bb\tread=0xc00000bb",
+    "setprop\tmode-other-ML-DSA\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-Composite-ML-DSA\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-RNG\tst=0xc00000bb\tna=0xc00000bb\tread=0xc00000bb",
+    "setprop\tmode-other-PBKDF2\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-HKDF\tst=0xc0000008\tna=0xc0000008\tread=0xc00000bb",
+    "setprop\tmode-other-ML-KEM\tst=0xc00000bb\tna=0xc00000bb\tread=0xc00000bb",
+    "setprop\tmode-other-Composite-ML-KEM\tst=0xc00000bb\tna=0xc00000bb\tread=0xc00000bb",
+    "setprop\tcustom-CSHAKE128\tfn-st=0xc0000008\tfn-read=0xc00000bb\tcs-st=0xc0000008\tcs-read=0xc00000bb\tcs-empty=0xc0000008",
+    "setprop\tcustom-CSHAKE256\tfn-st=0xc0000008\tfn-read=0xc00000bb\tcs-st=0xc0000008\tcs-read=0xc00000bb\tcs-empty=0xc0000008",
+    "setprop\tcustom-KMAC128\tfn-st=0xc0000008\tfn-read=0xc00000bb\tcs-st=0xc0000008\tcs-read=0xc00000bb\tcs-empty=0xc0000008",
+    "setprop\tcustom-KMAC256\tfn-st=0xc0000008\tfn-read=0xc00000bb\tcs-st=0xc0000008\tcs-read=0xc00000bb\tcs-empty=0xc0000008",
+    "setprop\tcustom-SHA3-256\tfn-st=0xc0000008\tfn-read=0xc00000bb\tcs-st=0xc0000008\tcs-read=0xc00000bb\tcs-empty=0xc0000008",
+    "setprop\tcustom-SHAKE128\tfn-st=0xc0000008\tfn-read=0xc00000bb\tcs-st=0xc0000008\tcs-read=0xc00000bb\tcs-empty=0xc0000008",
+    "setprop\tpset-ML-KEM-unset\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-0\tvalue=512\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-1\tvalue=768\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-2\tvalue=1024\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-3\tvalue=44\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-4\tvalue=65\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-5\tvalue=87\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-6\tvalue=44-ECDSA-P256-SHA256\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-7\tvalue=65-ECDSA-P256-SHA512\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-8\tvalue=65-ECDSA-P384-SHA512\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-9\tvalue=87-ECDSA-P384-SHA512\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-10\tvalue=768-P256\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-11\tvalue=768-X25519\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-12\tvalue=1024-P384\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-13\tvalue=768-p256\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-14\tvalue=ML-KEM-768\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-15\tvalue=ML-DSA-65\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-16\tvalue=999\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-KEM-17\tvalue=(empty)\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-size-ML-KEM\tvalue=768\tno-nul=0xc000000d\tread=0xc00000bb\todd=0xc000000d\tread=0xc00000bb\tplus2=0xc000000d\tread=0xc00000bb\tzero=0xc000000d\tnull-0=0xc000000d\tflags1=0xc000000d",
+    "setprop\tpset-twice-ML-KEM\tfirst=0xc000000d\tsecond=0xc000000d\tread=0xc00000bb\tkem-secret=0xc00000bb\tkem-ciphertext=0xc00000bb\tobjlen=0xc00000bb",
+    "setprop\tpset-ML-DSA-unset\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-0\tvalue=512\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-1\tvalue=768\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-2\tvalue=1024\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-3\tvalue=44\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-4\tvalue=65\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-5\tvalue=87\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-6\tvalue=44-ECDSA-P256-SHA256\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-7\tvalue=65-ECDSA-P256-SHA512\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-8\tvalue=65-ECDSA-P384-SHA512\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-9\tvalue=87-ECDSA-P384-SHA512\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-10\tvalue=768-P256\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-11\tvalue=768-X25519\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-12\tvalue=1024-P384\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-13\tvalue=768-p256\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-14\tvalue=ML-KEM-768\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-15\tvalue=ML-DSA-65\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-16\tvalue=999\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-ML-DSA-17\tvalue=(empty)\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:14:ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-size-ML-DSA\tvalue=65\tno-nul=0xc0000008\tread=0xc00000bb\todd=0xc0000008\tread=0xc00000bb\tplus2=0xc0000008\tread=0xc00000bb\tzero=0xc000000d\tnull-0=0xc000000d\tflags1=0xc000000d",
+    "setprop\tpset-twice-ML-DSA\tfirst=0xc0000008\tsecond=0xc0000008\tread=0xc00000bb\tkem-secret=0xc0000008\tkem-ciphertext=0xc0000008\tobjlen=0xc0000008",
+    "setprop\tpset-Composite-ML-KEM-unset\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-0\tvalue=512\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-1\tvalue=768\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-2\tvalue=1024\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-3\tvalue=44\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-4\tvalue=65\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-5\tvalue=87\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-6\tvalue=44-ECDSA-P256-SHA256\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-7\tvalue=65-ECDSA-P256-SHA512\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-8\tvalue=65-ECDSA-P384-SHA512\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-9\tvalue=87-ECDSA-P384-SHA512\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-10\tvalue=768-P256\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-11\tvalue=768-X25519\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-12\tvalue=1024-P384\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-13\tvalue=768-p256\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-14\tvalue=ML-KEM-768\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-15\tvalue=ML-DSA-65\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-16\tvalue=999\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-KEM-17\tvalue=(empty)\tst=0xc000000d\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-KEM\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:8\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=ok:4:32\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-size-Composite-ML-KEM\tvalue=768-P256\tno-nul=0xc000000d\tread=0xc00000bb\todd=0xc000000d\tread=0xc00000bb\tplus2=0xc000000d\tread=0xc00000bb\tzero=0xc000000d\tnull-0=0xc000000d\tflags1=0xc000000d",
+    "setprop\tpset-twice-Composite-ML-KEM\tfirst=0xc000000d\tsecond=0xc000000d\tread=0xc00000bb\tkem-secret=0xc00000bb\tkem-ciphertext=0xc00000bb\tobjlen=0xc00000bb",
+    "setprop\tpset-Composite-ML-DSA-unset\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-0\tvalue=512\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-1\tvalue=768\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-2\tvalue=1024\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-3\tvalue=44\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-4\tvalue=65\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-5\tvalue=87\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-6\tvalue=44-ECDSA-P256-SHA256\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-7\tvalue=65-ECDSA-P256-SHA512\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-8\tvalue=65-ECDSA-P384-SHA512\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-9\tvalue=87-ECDSA-P384-SHA512\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-10\tvalue=768-P256\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-11\tvalue=768-X25519\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-12\tvalue=1024-P384\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-13\tvalue=768-p256\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-14\tvalue=ML-KEM-768\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-15\tvalue=ML-DSA-65\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-16\tvalue=999\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-Composite-ML-DSA-17\tvalue=(empty)\tst=0xc0000008\tObjectLength=0xc00000bb:0\tAlgorithmName=ok:34:Composite-ML-DSA\tProviderHandle=ok:8:same-as-handle\tBlockLength=0xc00000bb:0\tHashDigestLength=0xc00000bb:0\tHashBlockLength=0xc00000bb:0\tKeyLengths=0xc00000bb:0\tKeyLength=0xc00000bb:0\tKeyObjectLength=0xc00000bb:0\tKeyStrength=0xc00000bb:0\tBlockSizeList=0xc00000bb:0\tChainingMode=0xc00000bb:0\tAuthTagLength=0xc00000bb:0\tEffectiveKeyLength=0xc00000bb:0\tDHParameters=0xc00000bb:0\tDSAParameters=0xc00000bb:0\tECCCurveName=0xc00000bb:0\tECCParameters=0xc00000bb:0\tECCCurveNameList=0xc00000bb:0\tMessageBlockLength=0xc00000bb:0\tPaddingSchemes=0xc00000bb:0\tSignatureLength=0xc00000bb:0\tPublicKeyLength=0xc00000bb:0\tMultiObjectLength=0xc00000bb:0\tIsKeyedHash=0xc00000bb:0\tIsReusableHash=0xc00000bb:0\tPrimitiveType=ok:4:5\tHashOIDList=0xc00000bb:0\tIV=0xc00000bb:0\tHkdfHashAlgorithm=0xc00000bb:0\tHkdfSaltAndFinalize=0xc00000bb:0\tHkdfPrkAndFinalize=0xc00000bb:0\tFunctionNameString=0xc00000bb:0\tCustomizationString=0xc00000bb:0\tIsIfxTpmWeakKey=0xc00000bb:0\tPCP_PLATFORM_TYPE=0xc00000bb:0\tPCP_PROVIDER_VERSION=0xc00000bb:0\tSecretAgreementParam=0xc00000bb:0\tParameterSetName=0xc00000bb:0\tKEMSharedSecretLength=0xc00000bb:0\tKEMCiphertextLength=0xc00000bb:0",
+    "setprop\tpset-size-Composite-ML-DSA\tvalue=65-ECDSA-P256-SHA512\tno-nul=0xc0000008\tread=0xc00000bb\todd=0xc0000008\tread=0xc00000bb\tplus2=0xc0000008\tread=0xc00000bb\tzero=0xc000000d\tnull-0=0xc000000d\tflags1=0xc000000d",
+    "setprop\tpset-twice-Composite-ML-DSA\tfirst=0xc0000008\tsecond=0xc0000008\tread=0xc00000bb\tkem-secret=0xc0000008\tkem-ciphertext=0xc0000008\tobjlen=0xc0000008",
+    "setprop\tpset-other-AES\tst=0xc00000bb",
+    "setprop\tpset-other-SHA256\tst=0xc0000008",
+    "setprop\tpset-other-RSA\tst=0xc0000008",
+    "setprop\tpset-other-ECDH_P256\tst=0xc00000bb",
+    "setprop\tpset-other-ECDSA_P256\tst=0xc00000bb",
+    "setprop\tpset-other-RNG\tst=0xc00000bb",
+    "setprop\tpset-other-HKDF\tst=0xc0000008",
+    "setprop\tpset-pseudo-0x471\tst=0xc0000022\tread=0xc00000bb",
+    "setprop\tpset-pseudo-0x481\tst=0xc0000022\tread=0xc00000bb",
+    "setprop\tpset-pseudo-0x491\tst=0xc0000022\tread=0xc00000bb",
+    "setprop\tpset-pseudo-0x4a1\tst=0xc0000022\tread=0xc00000bb",
     "pseudo\t0x1\tname-st=0x0\tname=MD2\tnul=3\tobjlen=310\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
     "pseudo\t0x11\tname-st=0x0\tname=MD4\tnul=3\tobjlen=310\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
     "pseudo\t0x21\tname-st=0x0\tname=MD5\tnul=3\tobjlen=310\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
@@ -1420,22 +1835,23 @@ static const char *const MATRIX[] = {
     "pseudo\t0x371\tname-st=0x0\tname=TLS1_2_KDF\tnul=10\tobjlen=702\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
     "pseudo\t0x381\tname-st=0x0\tname=XTS-AES\tnul=7\tobjlen=1182\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
     "pseudo\t0x391\tname-st=0x0\tname=HKDF\tnul=4\tobjlen=702\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
-    "pseudo\t0x3b1\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x3c1\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x3d1\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x3e1\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x3f1\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x401\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x411\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x421\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x431\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x441\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x451\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x461\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x471\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x481\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x491\tname-st=0xc0000008\tobjlen=0xc0000008",
-    "pseudo\t0x4a1\tname-st=0xc0000008\tobjlen=0xc0000008",
+    "pseudo\t0x3a1\tname-st=0x0\tname=CHACHA20_POLY1305\tnul=17\tobjlen=166\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x3b1\tname-st=0x0\tname=SHA3-256\tnul=8\tobjlen=438\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x3c1\tname-st=0x0\tname=SHA3-384\tnul=8\tobjlen=438\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x3d1\tname-st=0x0\tname=SHA3-512\tnul=8\tobjlen=438\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x3e1\tname-st=0x0\tname=SHA3-256\tnul=8\tobjlen=982\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x3f1\tname-st=0x0\tname=SHA3-384\tnul=8\tobjlen=982\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x401\tname-st=0x0\tname=SHA3-512\tnul=8\tobjlen=982\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x411\tname-st=0x0\tname=CSHAKE128\tnul=9\tobjlen=838\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x421\tname-st=0x0\tname=CSHAKE256\tnul=9\tobjlen=838\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x431\tname-st=0x0\tname=KMAC128\tnul=7\tobjlen=854\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x441\tname-st=0x0\tname=KMAC256\tnul=7\tobjlen=854\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x451\tname-st=0x0\tname=SHAKE128\tnul=8\tobjlen=438\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x461\tname-st=0x0\tname=SHAKE256\tnul=8\tobjlen=438\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x471\tname-st=0x0\tname=ML-DSA\tnul=6\tobjlen=0xc00000bb\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x481\tname-st=0x0\tname=ML-KEM\tnul=6\tobjlen=0xc00000bb\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x491\tname-st=0x0\tname=Composite-ML-DSA\tnul=16\tobjlen=0xc00000bb\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
+    "pseudo\t0x4a1\tname-st=0x0\tname=Composite-ML-KEM\tnul=16\tobjlen=0xc00000bb\tprov-st=0x0\tprov=other\tclose=0xc0000008\tafter-close=0x0\tclose-f1=0xc0000008",
     "pseudo\t0x4b1\tname-st=0xc0000008\tobjlen=0xc0000008",
     "pseudo\t0x4c1\tname-st=0xc0000008\tobjlen=0xc0000008",
     "pseudo\t0x4d1\tname-st=0xc0000008\tobjlen=0xc0000008",
@@ -1454,6 +1870,43 @@ static const char *const MATRIX[] = {
     "pseudo\t0x1001\tname-st=0xc0000008\tobjlen=0xc0000008",
     "pseudo\t0xfff1\tname-st=0xc0000008\tobjlen=0xc0000008",
     "pseudo\t0x10001\tname-st=0xc0000008\tobjlen=0xc0000008",
+    "refuse\tML-KEM-ObjectLength\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tML-KEM-KeyLength\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tML-KEM-ParameterSetName\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tML-KEM-NoSuchProperty\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tML-DSA-ObjectLength\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tML-DSA-KeyLength\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tML-DSA-ParameterSetName\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tML-DSA-NoSuchProperty\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tComposite-ML-KEM-ObjectLength\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tComposite-ML-KEM-KeyLength\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tComposite-ML-KEM-ParameterSetName\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tComposite-ML-KEM-NoSuchProperty\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tComposite-ML-DSA-ObjectLength\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tComposite-ML-DSA-KeyLength\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tComposite-ML-DSA-ParameterSetName\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tComposite-ML-DSA-NoSuchProperty\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0\tbuf4-written=none\tbuf0=0xc000000d:0",
+    "refuse\tAES-ObjectLength\tnull=0x0:4\tbuf4=0x0:4\tbuf4-written=some\tbuf0=0xc0000023:4",
+    "refuse\tAES-KeyLength\tnull=0xc00000bb:untouched\tbuf4=0xc00000bb:untouched\tbuf4-written=none\tbuf0=0xc00000bb:untouched",
+    "refuse\tAES-ParameterSetName\tnull=0xc00000bb:untouched\tbuf4=0xc00000bb:untouched\tbuf4-written=none\tbuf0=0xc00000bb:untouched",
+    "refuse\tAES-NoSuchProperty\tnull=0xc00000bb:untouched\tbuf4=0xc00000bb:untouched\tbuf4-written=none\tbuf0=0xc00000bb:untouched",
+    "refuse\tSHA3-256-ObjectLength\tnull=0x0:4\tbuf4=0x0:4\tbuf4-written=some\tbuf0=0xc0000023:4",
+    "refuse\tSHA3-256-KeyLength\tnull=0xc00000bb:untouched\tbuf4=0xc00000bb:untouched\tbuf4-written=none\tbuf0=0xc00000bb:untouched",
+    "refuse\tSHA3-256-ParameterSetName\tnull=0xc00000bb:untouched\tbuf4=0xc00000bb:untouched\tbuf4-written=none\tbuf0=0xc00000bb:untouched",
+    "refuse\tSHA3-256-NoSuchProperty\tnull=0xc00000bb:untouched\tbuf4=0xc00000bb:untouched\tbuf4-written=none\tbuf0=0xc00000bb:untouched",
+    "refuse\tpseudo-0x471\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0",
+    "refuse\tpseudo-0x481\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0",
+    "refuse\tpseudo-0x491\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0",
+    "refuse\tpseudo-0x4a1\tnull=0xc00000bb:0\tbuf4=0xc00000bb:0",
+    "bigbuf\talg-SP800_108_CTR_HMAC-AlgorithmName\tsize=38\te16=0x0:38:16:0\te64=0x0:38:64:0\te256=0x0:38:254:0\te1024=0x0:38:1022:0",
+    "bigbuf\talg-SP800_56A_CONCAT-AlgorithmName\tsize=34\te16=0x0:34:16:0\te64=0x0:34:64:0\te256=0x0:34:256:0\te1024=0x0:34:1024:0",
+    "bigbuf\talg-PBKDF2-AlgorithmName\tsize=14\te16=0x0:14:16:0\te64=0x0:14:64:0\te256=0x0:14:256:0\te1024=0x0:14:1022:0",
+    "bigbuf\talg-CAPI_KDF-AlgorithmName\tsize=18\te16=0x0:18:16:0\te64=0x0:18:64:0\te256=0x0:18:256:0\te1024=0x0:18:1022:0",
+    "bigbuf\talg-TLS1_1_KDF-AlgorithmName\tsize=22\te16=0x0:22:16:0\te64=0x0:22:64:0\te256=0x0:22:256:0\te1024=0x0:22:1022:0",
+    "bigbuf\talg-TLS1_2_KDF-AlgorithmName\tsize=22\te16=0x0:22:16:0\te64=0x0:22:64:0\te256=0x0:22:256:0\te1024=0x0:22:1022:0",
+    "bigbuf\talg-HKDF-AlgorithmName\tsize=10\te16=0x0:10:16:0\te64=0x0:10:64:0\te256=0x0:10:256:0\te1024=0x0:10:1024:0",
+    "bigbuf\tsummary\trecords=501\tclean=494",
+    "pseudo-wide\tsummary\tfirst=0x511\tlast=0x2001\tstep=0x10\tvalues=432\tinvalid-handle=432",
     "prop-case\tprops-neg-unmapped\tst=exc:0xc0000005",
 };
 // END docs/m9-cng-matrix.tsv
@@ -1492,7 +1945,7 @@ static const char *rest(int from) {
     return b;
 }
 
-#define MAXALG 48
+#define MAXALG 64
 static const char *alg_names[MAXALG];
 static unsigned alg_classes[MAXALG];
 static unsigned nalg;
@@ -1516,7 +1969,7 @@ static void r_enum(void) {
         chk("enum-untouched", count == PAT_U32 && list == PAT_PTR, 1);
         return;
     }
-    // The names, without CHACHA20_POLY1305 on 20348 and later (guarded).
+    // The names, in order.
     static char names[2048];
     unsigned nn = 0, shown = 0;
     ULONG_PTR base = (ULONG_PTR)list, next = base + 16ull * count;
@@ -1530,8 +1983,6 @@ static void r_enum(void) {
         for (; w[k] && k < 63; k++)
             a[k] = (char)w[k];
         a[k] = 0;
-        if (fe_ && seq(a, "CHACHA20_POLY1305"))
-            continue;
         if (shown++ && nn + 1 < sizeof names)
             names[nn++] = ',';
         for (unsigned j = 0; a[j] && nn + 1 < sizeof names; j++)
@@ -1874,43 +2325,66 @@ static ULONG variant_flags(const char *v) {
 }
 
 /// The records whose bytes past the value inside the buffer are not
-/// compared (D578): AlgorithmName of the seven key derivation algorithms,
-/// variant alg. Native run r4 (46405609977, windows-2022, build 20348,
-/// stdout lines 5 to 11) shows Windows copying from its own table of names
-/// up to the buffer's end, for a buffer 64 and 16 bytes larger, with the
-/// right status and size and nothing past the buffer's end; minwine writes
-/// only the value. Either is accepted inside the buffer.
-static const char *const beyond_tolerated_algs[] = {
-    "SP800_108_CTR_HMAC", "SP800_56A_CONCAT", "PBKDF2", "CAPI_KDF", "TLS1_1_KDF", "TLS1_2_KDF", "HKDF",
-};
+/// compared (D578, D589 item 9): those the matrix's bigbuf records name
+/// ("<variant>-<alg>-<property>"), which on 26100 are the seven key
+/// derivation algorithms' AlgorithmName. Native run r7 shows Windows copying
+/// up to the buffer's end for buffers 16, 64, 256 and 1024 bytes larger, with
+/// the right status and size and nothing past the buffer's end; minwine
+/// writes only the value. Either is accepted inside the buffer.
+#define MAXTOL 16
+static char tolerated_[MAXTOL][96];
+static unsigned ntolerated_;
+
+/// Collect the bigbuf records' keys (before any record is replayed).
+static void collect_tolerated(void) {
+    for (unsigned i = 0; i < N(MATRIX); i++) {
+        split(MATRIX[i]);
+        if (!seq(f_[0], "bigbuf") || seq(f_[1], "summary") || ntolerated_ >= MAXTOL)
+            continue;
+        unsigned n = 0;
+        for (const char *k = f_[1]; *k && n + 1 < sizeof tolerated_[0]; k++)
+            tolerated_[ntolerated_][n++] = *k;
+        tolerated_[ntolerated_++][n] = 0;
+    }
+}
 
 static int beyond_tolerated(void) {
-    if (!seq(f_[1], "alg") || !seq(f_[3], "AlgorithmName"))
-        return 0;
-    for (unsigned i = 0; i < sizeof beyond_tolerated_algs / sizeof beyond_tolerated_algs[0]; i++)
-        if (seq(f_[2], beyond_tolerated_algs[i]))
+    static char key[96];
+    unsigned n = 0;
+    for (int i = 1; i <= 3; i++) {
+        if (i > 1 && n + 1 < sizeof key)
+            key[n++] = '-';
+        for (const char *k = f_[i]; *k && n + 1 < sizeof key; k++)
+            key[n++] = *k;
+    }
+    key[n] = 0;
+    for (unsigned i = 0; i < ntolerated_; i++)
+        if (seq(key, tolerated_[i]))
             return 1;
     return 0;
 }
 
-/// For a beyond_tolerated record (D578): buffers 64 and 16 bytes larger
-/// than the value succeed with the size, and nothing changes past the
-/// buffer's end (16 bytes after the first, 48 after the second); the bytes
-/// inside the buffer past the value are not compared.
+/// For a tolerated record (D578, D589 item 9): buffers 16, 64, 256 and 1024
+/// bytes larger than the value succeed with the size, and nothing changes
+/// in the 64 bytes past the buffer's end; the bytes inside the buffer past
+/// the value are not compared.
 static void beyond_bounded(BH h, const WCHAR *p, ULONG size) {
-    static const ULONG extra[2] = {64, 16};
-    static const unsigned past[2] = {16, 48};
-    static const char *const name[2][3] = {
-        {"prop-bigger64-st", "prop-bigger64-size", "prop-bigger64-past-end"},
+    static const ULONG extra[4] = {16, 64, 256, 1024};
+    static const char *const name[4][3] = {
         {"prop-bigger16-st", "prop-bigger16-size", "prop-bigger16-past-end"},
+        {"prop-bigger64-st", "prop-bigger64-size", "prop-bigger64-past-end"},
+        {"prop-bigger256-st", "prop-bigger256-size", "prop-bigger256-past-end"},
+        {"prop-bigger1024-st", "prop-bigger1024-size", "prop-bigger1024-past-end"},
     };
-    for (unsigned i = 0; i < 2; i++) {
-        fill(pbuf, size + 80, 0xCC);
+    for (unsigned i = 0; i < 4; i++) {
+        if (size + extra[i] + 64 > sizeof pbuf)
+            continue;
+        fill(pbuf, size + extra[i] + 64, 0xCC);
         ULONG cb = PAT_U32;
         G(BCryptGetProperty(h, p, pbuf, size + extra[i], &cb, 0));
         chk(name[i][0], gst(), 0);
         chk(name[i][1], cb, size);
-        chk_written(name[i][2], pbuf + size + extra[i], past[i], 0xCC);
+        chk_written(name[i][2], pbuf + size + extra[i], 64, 0xCC);
     }
 }
 
@@ -1919,8 +2393,8 @@ static void beyond_bounded(BH h, const WCHAR *p, ULONG size) {
 /// 2); on failure this prints the sizes, the count, the first changed
 /// offset and the 64 bytes past the value, then, for a buffer only 16 bytes
 /// larger, its status and size and how many bytes change past the value
-/// inside it (buffer16-in) and past its end (buffer16-past). r4 named the
-/// seven records; they take beyond_bounded instead (D578).
+/// inside it (buffer16-in) and past its end (buffer16-past). The records
+/// the bigbuf lines name take beyond_bounded instead (D578, D589 item 9).
 static void beyond(BH h, const WCHAR *p, ULONG size) {
     if (beyond_tolerated()) {
         beyond_bounded(h, p, size);
@@ -1977,7 +2451,9 @@ static void r_prop(void) {
         cb = PAT_U32;
         G(BCryptGetProperty(h, p, pbuf, size - 1, &cb, 0));
         chk("prop-short", gst(), ST_BUFFER_TOO_SMALL);
-        chk("prop-short-size", cb, size);
+        // `short=<n>`: the size a short buffer reports where it differs
+        // (ML-DSA's AlgorithmName: 0, D589 item 1).
+        chk("prop-short-size", cb, nf_ > 6 && starts(f_[6], "short=") ? (ULONG)num(f_[6] + 6) : size);
         chk_written("prop-short-written", pbuf, size + 64, 0xCC);
         cb = PAT_U32;
         G(BCryptGetProperty(h, p, pbuf, size + 64, &cb, 0));
@@ -1992,6 +2468,10 @@ static void r_prop(void) {
         ldec(cb);
         lc(' ');
         lvalue(f_[3], cb, h);
+        if (nf_ > 6) {
+            lc(' ');
+            ls(f_[6]);
+        }
         expect(rest(1), rest(4));
     }
     BCryptCloseAlgorithmProvider(h, 0);
@@ -2004,6 +2484,10 @@ static void r_prop_status(void) {
         return;
     }
     ULONG want = (ULONG)num(f_[3]);
+    // What the refusal leaves in *pcbResult: untouched, or the size written
+    // (0 on the post-quantum algorithms, D589 item 4).
+    int untouched = seq(f_[5], "untouched");
+    ULONG wsize = untouched ? PAT_U32 : (ULONG)num(f_[5]);
     char name[64];
     const char *s = f_[4];
     while (*s) {
@@ -2015,13 +2499,13 @@ static void r_prop_status(void) {
             s++;
         ULONG cb = PAT_U32;
         G(BCryptGetProperty(h, W(name), 0, 0, &cb, 0));
-        if (gst() != want || cb != PAT_U32) {
+        if (gst() != want || cb != wsize) {
             lreset();
             ls(f_[2]);
             lc('-');
             ls(name);
             chk(lb, gst(), want);
-            chk_true("prop-status-cb-untouched", cb == PAT_U32);
+            chk("prop-status-cb", cb, wsize);
         }
     }
     BCryptCloseAlgorithmProvider(h, 0);
@@ -2045,7 +2529,7 @@ static void r_prop_case(void) {
     } else {
         // props-neg-<case>-<ALG>[-<name or flags>]
         const char *c = k + 10;
-        static const char *const algs[] = {"AES", "SHA256", "RNG", "RSA"};
+        static const char *const algs[] = {"AES", "SHA256", "RNG", "RSA", "ML-KEM", "ML-DSA", "CHACHA20_POLY1305", "SHA3-256"};
         const char *alg = 0, *arg = "";
         static char kind[32];
         for (unsigned i = 0; i < N(algs) && !alg; i++) {
@@ -2112,6 +2596,152 @@ static void r_prop_case(void) {
     expect(k, rest(2));
 }
 
+/// A `refuse` record (D589 item 4): what a refused property leaves in
+/// *pcbResult with a NULL buffer, a 4-byte buffer and length 0.
+static void kstcb(const char *k, ULONG cb) {
+    kst(k);
+    lc(':');
+    if (cb == PAT_U32)
+        ls("untouched");
+    else
+        ldec(cb);
+}
+
+/// The listed algorithm `key` starts with, followed by '-' (the longest).
+static const char *alg_prefix(const char *key) {
+    const char *best = 0;
+    unsigned bestn = 0;
+    for (unsigned i = 0; i < nalg; i++) {
+        unsigned n = 0;
+        while (alg_names[i][n] && key[n] == alg_names[i][n])
+            n++;
+        if (!alg_names[i][n] && key[n] == '-' && n > bestn) {
+            best = alg_names[i];
+            bestn = n;
+        }
+    }
+    return best;
+}
+
+static void r_refuse(void) {
+    const char *k = f_[1];
+    lreset();
+    if (starts(k, "pseudo-")) {
+        BH h = (BH)(ULONG_PTR)num(k + 7);
+        ULONG cb = PAT_U32;
+        G(BCryptGetProperty(h, L"ObjectLength", 0, 0, &cb, 0));
+        kstcb("null", cb);
+        cb = PAT_U32;
+        G(BCryptGetProperty(h, L"ObjectLength", pbuf, 4, &cb, 0));
+        kstcb("buf4", cb);
+        expect(k, rest(2));
+        return;
+    }
+    const char *a = alg_prefix(k);
+    if (!a) {
+        chk_true("refuse-alg", 0);
+        return;
+    }
+    const char *name = k;
+    while (*name && *name == *a)
+        name++, a++;
+    name++;
+    BH h = open_alg(W(alg_prefix(k)), 0);
+    if (!h) {
+        chk("refuse-open", gst(), 0);
+        return;
+    }
+    const WCHAR *w = W(name);
+    ULONG cb = PAT_U32;
+    G(BCryptGetProperty(h, w, 0, 0, &cb, 0));
+    kstcb("null", cb);
+    cb = PAT_U32;
+    fill(pbuf, 16, 0xCC);
+    G(BCryptGetProperty(h, w, pbuf, 4, &cb, 0));
+    kstcb("buf4", cb);
+    ks("buf4-written", written(pbuf, 16, 0xCC));
+    cb = PAT_U32;
+    G(BCryptGetProperty(h, w, pbuf, 0, &cb, 0));
+    kstcb("buf0", cb);
+    BCryptCloseAlgorithmProvider(h, 0);
+    expect(k, rest(2));
+}
+
+/// A `bigbuf` record (D589 item 9): the property's size is the record's,
+/// and the larger buffers succeed with it and write nothing past their end;
+/// the summary's counts are Windows' (minwine writes only the value) and
+/// are checked by crates/cng's host tests.
+static void r_bigbuf(void) {
+    const char *k = f_[1];
+    if (seq(k, "summary"))
+        return;
+    static char variant[16], prop[64];
+    unsigned n = 0;
+    const char *s = k;
+    while (*s && *s != '-' && n + 1 < sizeof variant)
+        variant[n++] = *s++;
+    variant[n] = 0;
+    const char *a = alg_prefix(s + 1);
+    const char *last = 0;
+    for (const char *t = s; *t; t++)
+        if (*t == '-')
+            last = t;
+    n = 0;
+    for (const char *t = last + 1; *t && n + 1 < sizeof prop; t++)
+        prop[n++] = *t;
+    prop[n] = 0;
+    BH h = a ? open_alg(W(a), variant_flags(variant)) : 0;
+    if (!h) {
+        chk("bigbuf-open", gst(), 0);
+        return;
+    }
+    const WCHAR *p = W(prop);
+    ULONG cb = PAT_U32;
+    G(BCryptGetProperty(h, p, 0, 0, &cb, 0));
+    chk("bigbuf-query", gst(), 0);
+    chk("bigbuf-size", cb, num(f_[2] + 5));
+    beyond_bounded(h, p, cb);
+    BCryptCloseAlgorithmProvider(h, 0);
+}
+
+/// The `pseudo-wide` summary: every value from first to last in steps is
+/// STATUS_INVALID_HANDLE (D589 item 7).
+static void r_pseudo_wide(void) {
+    const char *k = f_[1];
+    if (!seq(k, "summary")) {
+        chk_true(k, 0);
+        return;
+    }
+    ULONG_PTR first = 0, last = 0, step = 0;
+    for (int i = 2; i < nf_; i++) {
+        if (starts(f_[i], "first="))
+            first = (ULONG_PTR)num(f_[i] + 6);
+        else if (starts(f_[i], "last="))
+            last = (ULONG_PTR)num(f_[i] + 5);
+        else if (starts(f_[i], "step="))
+            step = (ULONG_PTR)num(f_[i] + 5);
+    }
+    unsigned n = 0, invalid = 0;
+    for (ULONG_PTR v = first; step && v <= last; v += step) {
+        static WCHAR nm[64];
+        ULONG cb = PAT_U32;
+        n++;
+        G(BCryptGetProperty((BH)v, L"AlgorithmName", (UCHAR *)nm, sizeof nm - 2, &cb, 0));
+        if (!ge && (ULONG)gs == ST_INVALID_HANDLE)
+            invalid++;
+    }
+    lreset();
+    sp("first");
+    lhex(first);
+    sp("last");
+    lhex(last);
+    sp("step");
+    lhex(step);
+    kd("values", n);
+    kd("invalid-handle", invalid);
+    expect(k, rest(2));
+}
+
 // ------------------------------------------------------------ setprop
 
 static void set_str(const char *k, BH h, const WCHAR *prop, const WCHAR *v, ULONG cb) {
@@ -2171,10 +2801,248 @@ static void drop_params(char *s) {
 
 static BH msg_h, eff_h;
 
+/// The probe's property list and how all_props_brief prints each value.
+enum { B_DW, B_STR, B_HANDLE, B_TRIPLE, B_DWLIST, B_MULTI, B_BYTES };
+static const struct {
+    const WCHAR *name;
+    int type;
+} brief_props[] = {
+    {L"ObjectLength", B_DW},          {L"AlgorithmName", B_STR},         {L"ProviderHandle", B_HANDLE},
+    {L"BlockLength", B_DW},           {L"HashDigestLength", B_DW},       {L"HashBlockLength", B_DW},
+    {L"KeyLengths", B_TRIPLE},        {L"KeyLength", B_DW},              {L"KeyObjectLength", B_DW},
+    {L"KeyStrength", B_DW},           {L"BlockSizeList", B_DWLIST},      {L"ChainingMode", B_STR},
+    {L"AuthTagLength", B_TRIPLE},     {L"EffectiveKeyLength", B_DW},     {L"DHParameters", B_BYTES},
+    {L"DSAParameters", B_BYTES},      {L"ECCCurveName", B_STR},          {L"ECCParameters", B_BYTES},
+    {L"ECCCurveNameList", B_BYTES},   {L"MessageBlockLength", B_DW},     {L"PaddingSchemes", B_DW},
+    {L"SignatureLength", B_DW},       {L"PublicKeyLength", B_DW},        {L"MultiObjectLength", B_MULTI},
+    {L"IsKeyedHash", B_DW},           {L"IsReusableHash", B_DW},         {L"PrimitiveType", B_DW},
+    {L"HashOIDList", B_BYTES},        {L"IV", B_BYTES},                  {L"HkdfHashAlgorithm", B_STR},
+    {L"HkdfSaltAndFinalize", B_BYTES}, {L"HkdfPrkAndFinalize", B_BYTES}, {L"FunctionNameString", B_STR},
+    {L"CustomizationString", B_STR},  {L"IsIfxTpmWeakKey", B_DW},        {L"PCP_PLATFORM_TYPE", B_BYTES},
+    {L"PCP_PROVIDER_VERSION", B_BYTES}, {L"SecretAgreementParam", B_BYTES}, {L"ParameterSetName", B_STR},
+    {L"KEMSharedSecretLength", B_DW}, {L"KEMCiphertextLength", B_DW},
+};
+
+/// The probe's all_props_brief: every property read into a 512-byte
+/// buffer, " <Name>=ok:<size>:<value>" or " <Name>=<status>:<size>".
+static void all_props_brief(BH h) {
+    for (unsigned p = 0; p < N(brief_props); p++) {
+        ULONG cb = PAT_U32;
+        fill(pbuf, 512, 0xCC);
+        G(BCryptGetProperty(h, brief_props[p].name, pbuf, 512, &cb, 0));
+        lc(' ');
+        lname(brief_props[p].name, wlen(brief_props[p].name));
+        lc('=');
+        if (!ok() || cb == PAT_U32 || cb > 512) {
+            if (ge) {
+                ls("exc:");
+                lhex(ge);
+            } else
+                lhex((ULONG)gs);
+            lc(':');
+            if (cb == PAT_U32)
+                ls("untouched");
+            else
+                ldec(cb);
+            continue;
+        }
+        ls("ok:");
+        ldec(cb);
+        lc(':');
+        switch (brief_props[p].type) {
+        case B_STR: {
+            unsigned z = 0;
+            while (z < cb / 2 && ((const WCHAR *)pbuf)[z])
+                z++;
+            lname((const WCHAR *)pbuf, z);
+            break;
+        }
+        case B_DW:
+            ldec(u32at(pbuf));
+            break;
+        case B_HANDLE: {
+            ULONG_PTR v = ptrat(pbuf);
+            ls(v == 0 ? "null" : v == (ULONG_PTR)h ? "same-as-handle" : "other");
+            break;
+        }
+        case B_TRIPLE:
+        case B_DWLIST:
+        case B_MULTI:
+            for (ULONG i = 0; i < cb / 4; i++) {
+                if (i)
+                    lc(',');
+                ldec(u32at(pbuf + 4 * i));
+            }
+            if (!cb)
+                lc('-');
+            break;
+        default:
+            ls("bytes");
+        }
+    }
+}
+
+/// The value of field `key=` of the current record ("" if absent).
+static const char *fval(const char *key) {
+    for (int i = 2; i < nf_; i++) {
+        const char *s = f_[i], *k = key;
+        while (*k && *s == *k)
+            s++, k++;
+        if (!*k && *s == '=')
+            return s + 1;
+    }
+    return "";
+}
+
+/// The algorithm before the record key's last '-' (keys "<prefix><ALG>-<x>").
+static const char *alg_before_last(const char *from) {
+    static char alg[48];
+    const char *last = 0;
+    for (const char *s = from; *s; s++)
+        if (*s == '-')
+            last = s;
+    unsigned n = 0;
+    for (const char *s = from; last && s < last && n + 1 < sizeof alg; s++)
+        alg[n++] = *s;
+    alg[n] = 0;
+    return alg;
+}
+
 static void r_setprop(void) {
     const char *k = f_[1];
     lreset();
-    if (starts(k, "mode-")) {
+    if (starts(k, "mode-other-")) {
+        // ChainingMode on the other classes (D589 item 5).
+        BH h = open_alg(W(k + 11), 0);
+        if (!h) {
+            chk("setprop-open", gst(), 0);
+            return;
+        }
+        set_str("st", h, L"ChainingMode", L"ChainingModeECB", wbytes(L"ChainingModeECB"));
+        set_str("na", h, L"ChainingMode", L"ChainingModeN/A", wbytes(L"ChainingModeN/A"));
+        get_str("read", h, L"ChainingMode");
+        BCryptCloseAlgorithmProvider(h, 0);
+    } else if (starts(k, "readonly2-")) {
+        static char prop[48];
+        const char *a = alg_before_last(k + 10);
+        unsigned n = 0;
+        for (const char *s = k + 10 + wlen(W(a)) + 1; *s && n + 1 < sizeof prop; s++)
+            prop[n++] = *s;
+        prop[n] = 0;
+        BH h = open_alg(W(a), 0);
+        if (!h) {
+            chk("setprop-open", gst(), 0);
+            return;
+        }
+        static unsigned char v16[16] = {16, 0, 0, 0};
+        G(BCryptSetProperty(h, W(prop), v16, 4, 0));
+        kst("st4");
+        G(BCryptSetProperty(h, W(prop), v16, 12, 0));
+        kst("st12");
+        BCryptCloseAlgorithmProvider(h, 0);
+    } else if (starts(k, "custom-")) {
+        BH h = open_alg(W(k + 7), 0);
+        if (!h) {
+            chk("setprop-open", gst(), 0);
+            return;
+        }
+        set_str("fn-st", h, L"FunctionNameString", L"KMAC", wbytes(L"KMAC"));
+        get_str("fn-read", h, L"FunctionNameString");
+        set_str("cs-st", h, L"CustomizationString", L"abc", wbytes(L"abc"));
+        get_str("cs-read", h, L"CustomizationString");
+        set_str("cs-empty", h, L"CustomizationString", L"", 0);
+        BCryptCloseAlgorithmProvider(h, 0);
+    } else if (starts(k, "pset-size-")) {
+        BH h = open_alg(W(k + 10), 0);
+        if (!h) {
+            chk("setprop-open", gst(), 0);
+            return;
+        }
+        static WCHAR f[64];
+        const WCHAR *w = W(fval("value"));
+        unsigned n = 0;
+        for (; w[n] && n < 63; n++)
+            f[n] = w[n];
+        f[n] = 0;
+        sp("value");
+        lname(f, wlen(f));
+        set_str("no-nul", h, L"ParameterSetName", f, 2 * wlen(f));
+        get_str("read", h, L"ParameterSetName");
+        set_str("odd", h, L"ParameterSetName", f, wbytes(f) - 1);
+        get_str("read", h, L"ParameterSetName");
+        set_str("plus2", h, L"ParameterSetName", f, wbytes(f) + 2);
+        get_str("read", h, L"ParameterSetName");
+        set_str("zero", h, L"ParameterSetName", f, 0);
+        G(BCryptSetProperty(h, L"ParameterSetName", 0, 0, 0));
+        kst("null-0");
+        G(BCryptSetProperty(h, L"ParameterSetName", (UCHAR *)f, wbytes(f), 1));
+        kst("flags1");
+        BCryptCloseAlgorithmProvider(h, 0);
+    } else if (starts(k, "pset-twice-")) {
+        // The probe's first and second values per algorithm.
+        static const char *const algs[] = {"ML-KEM", "ML-DSA", "Composite-ML-KEM", "Composite-ML-DSA"};
+        static const WCHAR *first[] = {L"768", L"65", L"768-P256", L"65-ECDSA-P256-SHA512"};
+        static const WCHAR *second[] = {L"1024", L"87", L"1024-P384", L"87-ECDSA-P384-SHA512"};
+        unsigned i = 0;
+        while (i < N(algs) && !seq(algs[i], k + 11))
+            i++;
+        BH h = i < N(algs) ? open_alg(W(k + 11), 0) : 0;
+        if (!h) {
+            chk("setprop-open", gst(), 0);
+            return;
+        }
+        set_str("first", h, L"ParameterSetName", first[i], wbytes(first[i]));
+        set_str("second", h, L"ParameterSetName", second[i], wbytes(second[i]));
+        get_str("read", h, L"ParameterSetName");
+        static ULONG v32 = 32;
+        G(BCryptSetProperty(h, L"KEMSharedSecretLength", (UCHAR *)&v32, 4, 0));
+        kst("kem-secret");
+        G(BCryptSetProperty(h, L"KEMCiphertextLength", (UCHAR *)&v32, 4, 0));
+        kst("kem-ciphertext");
+        G(BCryptSetProperty(h, L"ObjectLength", (UCHAR *)&v32, 4, 0));
+        kst("objlen");
+        BCryptCloseAlgorithmProvider(h, 0);
+    } else if (starts(k, "pset-other-")) {
+        BH h = open_alg(W(k + 11), 0);
+        if (!h) {
+            chk("setprop-open", gst(), 0);
+            return;
+        }
+        set_str("st", h, L"ParameterSetName", L"768", wbytes(L"768"));
+        BCryptCloseAlgorithmProvider(h, 0);
+    } else if (starts(k, "pset-pseudo-")) {
+        BH h = (BH)(ULONG_PTR)num(k + 12);
+        set_str("st", h, L"ParameterSetName", L"768", wbytes(L"768"));
+        get_str("read", h, L"ParameterSetName");
+    } else if (starts(k, "pset-")) {
+        // pset-<ALG>-unset, or pset-<ALG>-<n> with value=: the value set on
+        // a fresh handle, then every property's answer (D589 item 5).
+        const char *a = alg_before_last(k + 5);
+        BH h = open_alg(W(a), 0);
+        if (!h) {
+            chk("setprop-open", gst(), 0);
+            return;
+        }
+        const char *tail = k + 5;
+        while (*tail)
+            tail++;
+        while (tail > k && tail[-1] != '-')
+            tail--;
+        if (!seq(tail, "unset")) {
+            const char *v = fval("value");
+            static WCHAR w[64];
+            const WCHAR *src = seq(v, "(empty)") ? L"" : W(v);
+            unsigned n = 0;
+            for (; src[n] && n < 63; n++)
+                w[n] = src[n];
+            w[n] = 0;
+            sp("value");
+            lname(w, wlen(w));
+            set_str("st", h, L"ParameterSetName", w, wbytes(w));
+        }
+        all_props_brief(h);
+        BCryptCloseAlgorithmProvider(h, 0);
+    } else if (starts(k, "mode-")) {
         // mode-<ALG>-<mode>: the mode is the part after the last '-'.
         static char alg[32];
         const char *m = k + 5, *last = 0;
@@ -2361,18 +3229,14 @@ static void fam_matrix(void) {
     end();
     begin("pseudo");
     replay("pseudo", r_pseudo);
-    if (!fe_) {
-        // 0x3A1 (CHACHA20_POLY1305) is not a 19045 pseudo-handle (D574
-        // item 6); on 20348 it is (r2's pseudo-0x3a1).
-        ULONG cb = PAT_U32;
-        G(BCryptGetProperty((BH)(ULONG_PTR)0x3A1, L"ObjectLength", pbuf, 4, &cb, 0));
-        chk("pseudo-0x3a1", gst(), ST_INVALID_HANDLE);
-    }
+    replay("pseudo-wide", r_pseudo_wide);
     end();
     begin("props");
     replay("prop", r_prop);
     replay("prop-status", r_prop_status);
     replay("prop-case", r_prop_case);
+    replay("refuse", r_refuse);
+    replay("bigbuf", r_bigbuf);
     end();
     begin("setprop");
     replay("setprop", r_setprop);
@@ -2457,13 +3321,16 @@ static void fam_rng(void) {
     chk_true("preferred-differs", !same_bytes(rb1, rb2, 64));
     rng_ok("entropy-and-preferred", 0, rb1, 64, 3);
     // A NULL handle without BCRYPT_USE_SYSTEM_PREFERRED_RNG is
-    // STATUS_INVALID_HANDLE whatever else is set (rng-null-noflag; r3's
-    // flag 8, D577 item 1). Flags 1 and 0x80000000 follow from that rule
-    // and were not observed: run r4 checks them.
+    // STATUS_INVALID_HANDLE whatever else is set (rng-null-noflag; D577
+    // item 1; on 26100 r7's rng2-null-0x8, -0x1, -0x80000000, -0x4, -0x10
+    // and -0x40000000, D589 item 8).
     rng_status("null-noflag", 0, rb1, 32, 0, ST_INVALID_HANDLE);
     rng_status("flag1", 0, rb1, 32, 1, ST_INVALID_HANDLE);
     rng_status("flag8", 0, rb1, 32, 8, ST_INVALID_HANDLE);
     rng_status("flag80000000", 0, rb1, 32, 0x80000000u, ST_INVALID_HANDLE);
+    rng_status("flag4", 0, rb1, 32, 4, ST_INVALID_HANDLE);
+    rng_status("flag10", 0, rb1, 32, 0x10, ST_INVALID_HANDLE);
+    rng_status("flag40000000", 0, rb1, 32, 0x40000000u, ST_INVALID_HANDLE);
     // With it, any other bit is STATUS_INVALID_PARAMETER (rng-flag6,
     // rng-flag80000002, and r2's rng-flag8, which passed 8 | 2: flagA).
     rng_status("flag6", 0, rb1, 32, 6, ST_INVALID_PARAMETER);
@@ -2647,9 +3514,6 @@ static void fam_close(void) {
 static void ioctl_case(const char *what, HANDLE d, ULONG code, void *in, ULONG inlen, unsigned char *outp, ULONG outlen,
                        ULONG want, ULONG want_info) {
     IO_STATUS_BLOCK io;
-    fill(&io, sizeof io, 0xCC);
-    if (outp)
-        fill(outp, outlen + 16, 0xCC);
     rec_clear();
     rec_s("code=");
     rec_num(code, 1);
@@ -2657,7 +3521,18 @@ static void ioctl_case(const char *what, HANDLE d, ULONG code, void *in, ULONG i
     rec_num(inlen, 0);
     rec_s(outp ? " out=set outlen=" : " out=null outlen=");
     rec_num(outlen, 0);
-    G(pNtIoctl(d, 0, 0, 0, &io, code, in, inlen, outp, outlen));
+    // A successful call that seems not to have filled the buffer is made
+    // again, as gen_into does: random bytes equal to the fill by chance
+    // (two of 16, 1 in about 550) must not fail the check, and a device
+    // that writes nothing still fails it after four calls.
+    for (int tries = 0;;) {
+        fill(&io, sizeof io, 0xCC);
+        if (outp)
+            fill(outp, outlen + 16, 0xCC);
+        G(pNtIoctl(d, 0, 0, 0, &io, code, in, inlen, outp, outlen));
+        if (ge || gs != 0 || want != 0 || !outp || !outlen || filled(outp, outlen, 0xCC) || ++tries >= 4)
+            break;
+    }
     chk(what, gst(), want);
     if (!ge) {
         if (want == 0) {
@@ -2706,12 +3581,8 @@ static void fam_cng(void) {
     static const ULONG lens[] = {1, 16, 48, 4096};
     for (unsigned c = 0; c < N(codes); c++) {
         ioctl_case("ioctl-out0", d, codes[c], 0, 0, rb1, 0, ST_INVALID_PARAMETER, 0);
-        for (unsigned l = 0; l < N(lens); l++) {
-            int tries = 0;
-            do {
-                ioctl_case("ioctl", d, codes[c], 0, 0, rb1, lens[l], 0, lens[l]);
-            } while (lens[l] < 16 && !filled(rb1, lens[l], 0xCC) && ++tries < 4);
-        }
+        for (unsigned l = 0; l < N(lens); l++)
+            ioctl_case("ioctl", d, codes[c], 0, 0, rb1, lens[l], 0, lens[l]);
         // cng-ioctl-differs-*.
         fill(rb1, 64, 0);
         fill(rb2, 64, 0);
@@ -2752,17 +3623,11 @@ static void fam_cng(void) {
 
 void entry(void) {
     HMODULE nt = GetModuleHandleW(L"ntdll.dll");
-    getver_fn ver = (getver_fn)(void *)GetProcAddress(nt, "RtlGetVersion");
     pNtOpenFile = (ntopenfile_fn)(void *)GetProcAddress(nt, "NtOpenFile");
     pNtIoctl = (ioctl_fn)(void *)GetProcAddress(nt, "NtDeviceIoControlFile");
     pNtClose = (ntclose_fn)(void *)GetProcAddress(nt, "NtClose");
     pNtOpenKey = (openkey_fn)(void *)GetProcAddress(nt, "NtOpenKey");
     pNtQueryValue = (qval_fn)(void *)GetProcAddress(nt, "NtQueryValueKey");
-    OSVERSIONINFOW vi;
-    fill(&vi, sizeof vi, 0);
-    vi.dwOSVersionInfoSize = sizeof vi;
-    if (ver && ver(&vi) == 0)
-        fe_ = vi.dwBuildNumber >= 20348;
     DWORD old;
     edge_ = VirtualAlloc(0, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     if (!edge_ || !VirtualProtect(edge_ + 4096, 4096, PAGE_NOACCESS, &old)) {
@@ -2788,6 +3653,7 @@ void entry(void) {
         names[i][n] = 0;
         alg_names[i] = names[i];
     }
+    collect_tolerated();
     fam_matrix();
     fam_rng();
     fam_fips();
