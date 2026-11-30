@@ -1,18 +1,22 @@
 //! Pseudo-handles and the classification of a handle value (D569 items 3
 //! and 4, D574 items 6 and 7).
 //!
-//! 19045 honours the values 0x1 to 0x391 in steps of 0x10 (58 values, the
-//! matrix's `pseudo` records that answer a name). Which algorithm, HMAC
-//! open and chaining mode each value stands for comes from its name in the
-//! SDK's `bcrypt.h` (`BCRYPT_AES_GCM_ALG_HANDLE` and so on, D576 item 1);
-//! the host tests check each against the record's name and object length.
+//! 26100 honours the values 0x1 to 0x4A1 in steps of 0x10 (75 values, the
+//! matrix's `pseudo` records that answer a name), and none from 0x4B1 to
+//! 0x2001 (`pseudo-wide`, D589 item 7). Which algorithm, HMAC open and
+//! chaining mode each value stands for comes from the runs' `pseudo`
+//! records (the name, and an HMAC open's object length), the SDK's
+//! `bcrypt.h` names cross-checking 0x1 to 0x441; llvm-mingw's header calls
+//! 0x451 `BCRYPT_AES_KWP_ALG_HANDLE`, which 26100 answers as SHAKE128 (D588
+//! item 3). The host tests check each against the record's name and object
+//! length.
 
 use crate::open::flags;
 use crate::state::State;
 use crate::tables;
 
 /// (value, algorithm, HMAC, chaining mode name or "").
-pub const PSEUDO: [(u64, &str, bool, &str); 58] = [
+pub const PSEUDO: [(u64, &str, bool, &str); 75] = [
     (0x001, "MD2", false, ""),
     (0x011, "MD4", false, ""),
     (0x021, "MD5", false, ""),
@@ -71,6 +75,23 @@ pub const PSEUDO: [(u64, &str, bool, &str); 58] = [
     (0x371, "TLS1_2_KDF", false, ""),
     (0x381, "XTS-AES", false, ""),
     (0x391, "HKDF", false, ""),
+    (0x3A1, "CHACHA20_POLY1305", false, ""),
+    (0x3B1, "SHA3-256", false, ""),
+    (0x3C1, "SHA3-384", false, ""),
+    (0x3D1, "SHA3-512", false, ""),
+    (0x3E1, "SHA3-256", true, ""),
+    (0x3F1, "SHA3-384", true, ""),
+    (0x401, "SHA3-512", true, ""),
+    (0x411, "CSHAKE128", false, ""),
+    (0x421, "CSHAKE256", false, ""),
+    (0x431, "KMAC128", false, ""),
+    (0x441, "KMAC256", false, ""),
+    (0x451, "SHAKE128", false, ""),
+    (0x461, "SHAKE256", false, ""),
+    (0x471, "ML-DSA", false, ""),
+    (0x481, "ML-KEM", false, ""),
+    (0x491, "Composite-ML-DSA", false, ""),
+    (0x4A1, "Composite-ML-KEM", false, ""),
 ];
 
 /// What a handle value is, before any memory is read.
@@ -80,8 +101,8 @@ pub enum Kind {
     Null,
     /// An honoured pseudo-handle and its fixed state.
     Pseudo(State),
-    /// Another value with low nibble 1 (0x3A1 on 19045, 0x1001,
-    /// 0x100000041, ...): `STATUS_INVALID_HANDLE`, nothing read.
+    /// Another value with low nibble 1 (0x4B1 to 0x2001, 0x100000041, ...):
+    /// `STATUS_INVALID_HANDLE`, nothing read.
     Unknown,
     /// Anything else is read as an object: a wrong tag is
     /// `STATUS_INVALID_HANDLE`, unmapped memory faults (small values such as
@@ -89,7 +110,7 @@ pub enum Kind {
     Pointer,
 }
 
-/// The state of pseudo-handle `v`, if 19045 honours it.
+/// The state of pseudo-handle `v`, if 26100 honours it.
 pub fn state(v: u64) -> Option<State> {
     let &(_, name, hmac, mode) = PSEUDO.iter().find(|p| p.0 == v)?;
     let alg = tables::alg_index(name)?;

@@ -40,6 +40,23 @@ zeno = { version = "=0.3.3", default-features = false, features = ["eval", "std"
 # guest bytes. Default features off: no SSE paths (`sse`), no std (`std`
 # only adds runtime CPU detection and std::error::Error).
 zune-png = { version = "=0.5.2", default-features = false }
+# bcrypt's primitives (M9 Task 36, D580, D586): RustCrypto at their newest
+# versions, no defaults (no alloc), each crate's zeroize feature on.
+digest = { version = "=0.11.3", default-features = false, features = ["zeroize"] }
+sha1 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+sha2 = { version = "=0.11.2", default-features = false, features = ["zeroize"] }
+md-5 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+md2 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+md4 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+hmac = { version = "=0.13.0", default-features = false, features = ["zeroize"] }
+cmac = { version = "=0.8.0", default-features = false, features = ["zeroize"] }
+ghash = { version = "=0.6.0", default-features = false, features = ["zeroize"] }
+aes = { version = "=0.9.4", default-features = false, features = ["zeroize"] }
+pbkdf2 = { version = "=0.13.0", default-features = false, features = ["hmac"] }
+zeroize = { version = "=1.9.2", default-features = false }
+# Host-test cross-checks only (D580 item 2, D586 item 2).
+hkdf = { version = "=0.13.0", default-features = false }
+kbkdf = { version = "=0.1.0-rc.1", default-features = false }
 
 nt-types = { path = "crates/nt-types" }
 nt-abi = { path = "crates/nt-abi" }

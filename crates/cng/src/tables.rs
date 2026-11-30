@@ -1,5 +1,5 @@
-//! The frozen 19045 matrix's tables (D574 item 3), as `build.rs` writes them
-//! from `docs/m9-cng-matrix.tsv` (D576 item 1).
+//! The frozen 26100 matrix's tables (D574 item 3, D589 item 1), as
+//! `build.rs` writes them from `docs/m9-cng-matrix.tsv` (D576 item 1).
 
 use crate::prop::Prop;
 
@@ -41,6 +41,9 @@ pub struct Row {
     pub alg: usize,
     pub prop: Prop,
     pub size: u32,
+    /// The size a buffer one byte short reports: `size`, except where the
+    /// record says otherwise (`short=`, D589 item 1).
+    pub short: u32,
     pub value: Value,
 }
 
@@ -51,6 +54,9 @@ pub struct Refused {
     pub alg: usize,
     pub status: u32,
     pub props: &'static [Prop],
+    /// What the refusal leaves in `*pcbResult`: untouched (`None`), or the
+    /// size written (0 on the post-quantum algorithms, D589 item 4).
+    pub wrote: Option<u32>,
 }
 
 include!(concat!(env!("OUT_DIR"), "/tables.rs"));
@@ -68,4 +74,10 @@ pub fn row(hmac: bool, alg: usize, prop: Prop) -> Option<&'static Row> {
 /// The status `alg` refuses property `prop` with, if a record says so.
 pub fn refusal(hmac: bool, alg: usize, prop: Prop) -> Option<u32> {
     REFUSED.iter().find(|r| r.hmac == hmac && r.alg == alg && r.props.contains(&prop)).map(|r| r.status)
+}
+
+/// Does `alg` write 0 to `*pcbResult` before its argument checks (the
+/// post-quantum algorithms, D589 item 4)? Its `prop-status` records say so.
+pub fn writes_zero_size(alg: usize) -> bool {
+    REFUSED.iter().any(|r| r.alg == alg && r.wrote == Some(0))
 }

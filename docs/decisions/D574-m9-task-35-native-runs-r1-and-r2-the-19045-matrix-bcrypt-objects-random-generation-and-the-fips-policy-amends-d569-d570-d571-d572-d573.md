@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** D576, D578
+- **Amended by:** D576, D578, D587, D588, D589
 - **Superseded by:** —
 
 **Decision.** Task 35 applies the two native runs of `m9_bcrypt_probe`

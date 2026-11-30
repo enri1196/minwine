@@ -1,12 +1,28 @@
 [package]
 name = "cng"
-description = "bcrypt's provider and object model's pure logic (M9 Task 35, D568 to D576): the Windows 10 19045 algorithm, provider and property tables built from docs/m9-cng-matrix.tsv at compile time, the enumeration layout, the open, property, pseudo-handle and handle rules, BCryptGenRandom's argument rules and the FIPS answer. no_std, no allocator, no dependency; used by guest-dlls/bcrypt and tested on the host against the matrix."
+description = "bcrypt's pure logic (M9 Tasks 35 and 36, D568 to D591): the Windows 11 24H2 (build 26100) algorithm, provider and property tables built from docs/m9-cng-matrix.tsv at compile time, the open, property, pseudo-handle and handle rules, BCryptGenRandom's argument rules, the FIPS answer, and the hash, HMAC, CMAC, GMAC, multi-hash and key derivation rules and compositions over the RustCrypto crates. no_std, no allocator; used by guest-dlls/bcrypt and tested on the host against the matrix, published vectors and the native runs."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+digest.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+md-5.workspace = true
+md2.workspace = true
+md4.workspace = true
+hmac.workspace = true
+cmac.workspace = true
+ghash.workspace = true
+aes.workspace = true
+pbkdf2.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+hkdf.workspace = true
+kbkdf.workspace = true
 
 [lints]
 workspace = true

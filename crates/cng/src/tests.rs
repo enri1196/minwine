@@ -109,7 +109,7 @@ fn wstr(b: &[u8], o: usize) -> String {
 fn decode(prop: Prop, b: &[u8], base: u64, h: u64) -> String {
     let cb = b.len();
     match prop {
-        Prop::AlgorithmName | Prop::ChainingMode | Prop::ECCCurveName => {
+        Prop::AlgorithmName | Prop::ChainingMode | Prop::ECCCurveName | Prop::ParameterSetName => {
             let z = (0..cb / 2).find(|&i| b[2 * i] == 0 && b[2 * i + 1] == 0);
             let s = wstr(&b[..2 * z.unwrap_or(cb / 2)], 0);
             match z {
@@ -205,7 +205,7 @@ fn alg_records_are_the_table() {
 #[test]
 fn enum_records_list_each_mask_in_table_order() {
     let r = records("enum");
-    assert_eq!(r.len(), 12);
+    assert_eq!(r.len(), 15);
     for f in r {
         let mask = num(f[1]) as u32;
         let s = num(f[2]) as u32;
@@ -220,9 +220,9 @@ fn enum_records_list_each_mask_in_table_order() {
 
 #[test]
 fn enumeration_blocks_hold_identifiers_then_names() {
-    let size = open::enum_size(0x7F);
+    let size = open::enum_size(0xFF);
     let mut b = std::vec![0u8; size];
-    let n = open::enum_write(0x7F, BASE, &mut b) as usize;
+    let n = open::enum_write(0xFF, BASE, &mut b) as usize;
     assert_eq!(n, ALGS.len());
     let mut next = 16 * n;
     for (k, a) in ALGS.iter().enumerate() {
@@ -362,21 +362,31 @@ fn variant_flags(v: &str) -> u32 {
     }
 }
 
+/// `BCryptGetProperty` of `name` on `s` through [`state::get`]: the status
+/// and `*pcbResult` as the probe prints it (`untouched` or the number).
+fn get(s: &State, name: &str, output_null: bool, cb_output: u32, flags: u32) -> (u32, String) {
+    let u = units(name);
+    let g = state::get(s, HANDLE, |i| u.get(i).copied().unwrap_or(0), false, false, output_null, cb_output, flags);
+    (g.status, g.size.map_or("untouched".into(), |n| n.to_string()))
+}
+
 #[test]
 fn prop_records_write_what_the_probe_read() {
     let r = records("prop");
-    assert_eq!(r.len(), 384);
+    assert_eq!(r.len(), 555);
     for f in r {
         let s = State::open(alg(f[2]), variant_flags(f[1]));
         let prop = Prop::from_name(f[3]).unwrap();
         let ans = s.property(prop, HANDLE).unwrap_or_else(|e| panic!("{f:?}: {e:#x}"));
         let size = num(f[4]) as u32;
         assert_eq!(ans.size(), size, "{f:?}");
-        // The four answers of D574 item 3.
-        assert_eq!(state::fits(&ans, true, 0), (SUCCESS, size));
-        assert_eq!(state::fits(&ans, false, size), (SUCCESS, size));
-        assert_eq!(state::fits(&ans, false, size + 1), (SUCCESS, size));
-        assert_eq!(state::fits(&ans, false, size - 1), (BUFFER_TOO_SMALL, size));
+        // The four answers of D574 item 3, the short size as recorded.
+        let short = f.get(6).map_or(size, |v| num(v.strip_prefix("short=").unwrap()) as u32);
+        let n = |v: u32| v.to_string();
+        assert_eq!(get(&s, f[3], true, 0, 0), (SUCCESS, n(size)), "{f:?}");
+        assert_eq!(get(&s, f[3], false, size, 0), (SUCCESS, n(size)), "{f:?}");
+        assert_eq!(get(&s, f[3], false, size + 1, 0), (SUCCESS, n(size)), "{f:?}");
+        assert_eq!(get(&s, f[3], false, size - 1, 0), (BUFFER_TOO_SMALL, n(short)), "{f:?}");
         let (_, b) = written(&ans, HANDLE);
         assert_eq!(decode(prop, &b, BASE, HANDLE), f[5], "{f:?}");
     }
@@ -386,9 +396,11 @@ fn prop_records_write_what_the_probe_read() {
 fn prop_status_records_refuse() {
     for f in records("prop-status") {
         let s = State::open(alg(f[2]), variant_flags(f[1]));
+        assert_eq!(s.writes_zero_size(), f[5] == "0", "{f:?}");
         for p in f[4].split(',') {
             let prop = Prop::from_name(p).unwrap();
             assert_eq!(s.property(prop, HANDLE).err(), Some(num(f[3]) as u32), "{} {p}", f[2]);
+            assert_eq!(get(&s, p, true, 0, 0), (num(f[3]) as u32, f[5].to_string()), "{} {p}", f[2]);
         }
     }
 }
@@ -419,32 +431,32 @@ fn prop_case_records() {
         let s = num(val(&f, "st").unwrap().trim_start_matches("exc:")) as u32;
         let cb = val(&f, "cb");
         if let Some(rest) = k.strip_prefix("props-neg-name-") {
-            let (_, name) = rest.split_once('-').unwrap();
-            let name = unesc(name);
+            // props-neg-name-<ALG>-<name>: the algorithm is the longest
+            // listed name the key starts with.
+            let a =
+                ALGS.iter().filter(|a| rest.starts_with(&format!("{}-", a.name))).max_by_key(|a| a.name.len()).unwrap();
+            let name = unesc(&rest[a.name.len() + 1..]);
             let name = if name == "(empty)" { String::new() } else { name };
-            let u = units(&name);
-            assert_eq!(state::find_property(|i| u.get(i).copied().unwrap_or(0)).err(), Some(s), "{f:?}");
-            assert_eq!(cb, Some("untouched"));
+            let s0 = State::open(alg(a.name), 0);
+            assert_eq!(get(&s0, &name, false, 16, 0), (s, cb.unwrap().to_string()), "{f:?}");
         } else if let Some(rest) = k.strip_prefix("props-neg-flags-") {
-            let fl = num(rest.rsplit_once('-').unwrap().1) as u32;
-            assert_eq!(st(state::check_args(fl, false, false)), s, "{f:?}");
-        } else if k.starts_with("props-neg-null-cb-") {
-            assert_eq!(st(state::check_args(0, false, true)), s);
-        } else if k.starts_with("props-neg-null-name-") {
-            assert_eq!(st(state::check_args(0, true, false)), s);
+            let (a, fl) = rest.rsplit_once('-').unwrap();
+            let s0 = State::open(alg(a), 0);
+            assert_eq!(get(&s0, "ObjectLength", false, 4, num(fl) as u32), (s, cb.unwrap().to_string()), "{f:?}");
+        } else if let Some(a) = k.strip_prefix("props-neg-null-cb-") {
+            let g = state::get(&State::open(alg(a), 0), HANDLE, |_| 0x4F, false, true, false, 4, 0);
+            assert_eq!((g.status, g.size), (s, None), "{f:?}");
+        } else if let Some(a) = k.strip_prefix("props-neg-null-name-") {
+            let g = state::get(&State::open(alg(a), 0), HANDLE, |_| panic!("read"), true, false, false, 4, 0);
+            assert_eq!(g.status, s, "{f:?}");
         } else if let Some(a) = k.strip_prefix("props-neg-null-buf-len4-").or(k.strip_prefix("props-neg-buf-len0-")) {
-            let ans = State::open(alg(a), 0).property(Prop::ObjectLength, HANDLE);
-            match ans {
-                Ok(ans) => {
-                    let null = k.contains("null-buf");
-                    assert_eq!(
-                        state::fits(&ans, null, if null { 4 } else { 0 }),
-                        (s, num(cb.unwrap()) as u32),
-                        "{f:?}"
-                    );
-                }
-                Err(e) => assert_eq!((e, cb), (s, Some("untouched")), "{f:?}"),
-            }
+            let null = k.contains("null-buf");
+            let s0 = State::open(alg(a), 0);
+            assert_eq!(
+                get(&s0, "ObjectLength", null, if null { 4 } else { 0 }, 0),
+                (s, cb.unwrap().to_string()),
+                "{f:?}"
+            );
         } else {
             match k {
                 "props-neg-null-handle" => assert_eq!(pseudo::classify(0), Kind::Null),
@@ -498,8 +510,75 @@ fn pseudo_records() {
             Kind::Null => panic!("pseudo 0"),
         }
     }
-    // A dropped algorithm's value (CHACHA20_POLY1305, D574 item 2).
-    assert_eq!(pseudo::classify(0x3A1), Kind::Unknown);
+    // Nothing dropped (D588): CHACHA20_POLY1305's value is honoured.
+    assert!(matches!(pseudo::classify(0x3A1), Kind::Pseudo(_)));
+}
+
+#[test]
+fn pseudo_wide_records() {
+    for f in records("pseudo-wide") {
+        assert_eq!(f[1], "summary", "only the summary: every value was STATUS_INVALID_HANDLE");
+        let (first, last, step) =
+            (num(val(&f, "first").unwrap()), num(val(&f, "last").unwrap()), num(val(&f, "step").unwrap()));
+        let values: Vec<u64> = (0..).map(|i| first + i * step).take_while(|&v| v <= last).collect();
+        assert_eq!(values.len() as u64, num(val(&f, "values").unwrap()));
+        let invalid = values.iter().filter(|&&v| pseudo::classify(v) == Kind::Unknown).count() as u64;
+        assert_eq!(invalid, num(val(&f, "invalid-handle").unwrap()));
+    }
+}
+
+#[test]
+fn refuse_records() {
+    let r = records("refuse");
+    assert!(!r.is_empty());
+    for f in r {
+        let k = f[1];
+        if let Some(v) = k.strip_prefix("pseudo-") {
+            let Kind::Pseudo(s) = pseudo::classify(num(v)) else { panic!("{k}") };
+            let show = |(st, cb): (u32, String)| format!("{}:{cb}", hex(st as u64));
+            assert_eq!(Some(show(get(&s, "ObjectLength", true, 0, 0)).as_str()), val(&f, "null"), "{f:?}");
+            assert_eq!(Some(show(get(&s, "ObjectLength", false, 4, 0)).as_str()), val(&f, "buf4"), "{f:?}");
+            continue;
+        }
+        let a = ALGS.iter().filter(|a| k.starts_with(&format!("{}-", a.name))).max_by_key(|a| a.name.len()).unwrap();
+        let name = &k[a.name.len() + 1..];
+        let s = State::open(alg(a.name), 0);
+        let show = |(st, cb): (u32, String)| format!("{}:{cb}", hex(st as u64));
+        assert_eq!(Some(show(get(&s, name, true, 0, 0)).as_str()), val(&f, "null"), "{f:?}");
+        assert_eq!(Some(show(get(&s, name, false, 4, 0)).as_str()), val(&f, "buf4"), "{f:?}");
+        assert_eq!(Some(show(get(&s, name, false, 0, 0)).as_str()), val(&f, "buf0"), "{f:?}");
+        // The 4-byte buffer is written only on success (AES's and SHA3-256's
+        // ObjectLength: "some", the value's bytes differing from the fill).
+        let ok = get(&s, name, false, 4, 0).0 == SUCCESS;
+        assert_eq!(val(&f, "buf4-written"), Some(if ok { "some" } else { "none" }), "{f:?}");
+    }
+}
+
+/// D578, D589 item 9: the records Windows writes past the value for are the
+/// seven key derivation algorithms' `AlgorithmName`; every other successful
+/// property writes only its value. minwine writes only the value for all.
+#[test]
+fn bigbuf_records() {
+    let r = records("bigbuf");
+    let summary = r.iter().find(|f| f[1] == "summary").expect("summary");
+    let unclean: Vec<&Vec<&str>> = r.iter().filter(|f| f[1] != "summary").collect();
+    let (all, clean) = (num(val(summary, "records").unwrap()), num(val(summary, "clean").unwrap()));
+    for f in &unclean {
+        let (variant, rest) = f[1].split_once('-').unwrap();
+        let (a, p) = rest.rsplit_once('-').unwrap();
+        let s = State::open(alg(a), variant_flags(variant));
+        let prop = Prop::from_name(p).unwrap();
+        let size = num(val(f, "size").unwrap());
+        assert_eq!(s.property(prop, HANDLE).map(|a| a.size() as u64), Ok(size), "{f:?}");
+        assert_eq!((variant, prop, ALGS[alg(a)].class), ("alg", Prop::AlgorithmName, crate::class::KEY_DERIVATION));
+        for e in ["e16", "e64", "e256", "e1024"] {
+            let v: Vec<&str> = val(f, e).unwrap().split(':').collect();
+            // Success with the size, and nothing past the buffer's end.
+            assert_eq!((v[0], num(v[1]), v[3]), ("0x0", size, "0"), "{f:?} {e}");
+            assert!(num(v[2]) > 0, "{f:?} {e}");
+        }
+    }
+    assert_eq!(all - clean, unclean.len() as u64, "every unclean record is listed");
 }
 
 /// One `setprop` record's reads after the change (`read=`, `block=`, ...).
@@ -569,12 +648,163 @@ fn set_str(s: &State, prop: Prop, value: &str, cb: u32) -> Result<Change, u32> {
     }
 }
 
+/// The probe's `all_props_brief` of a handle of state `s`: every property
+/// read into a 512-byte buffer, as "<Name>=ok:<size>:<value>" or
+/// "<Name>=<status>:<size>".
+fn brief(s: &State) -> Vec<String> {
+    Prop::ALL
+        .iter()
+        .map(|&p| {
+            let u = units(p.name());
+            let g = state::get(s, HANDLE, |i| u.get(i).copied().unwrap_or(0), false, false, false, 512, 0);
+            let cb = g.size.map_or("untouched".into(), |n| n.to_string());
+            match g.answer {
+                Some(a) if g.status == SUCCESS => {
+                    let (n, b) = written(&a, HANDLE);
+                    let v = match p {
+                        Prop::AlgorithmName
+                        | Prop::ChainingMode
+                        | Prop::ECCCurveName
+                        | Prop::HkdfHashAlgorithm
+                        | Prop::FunctionNameString
+                        | Prop::CustomizationString
+                        | Prop::ParameterSetName => {
+                            decode(Prop::AlgorithmName, &b, BASE, HANDLE).rsplit_once(" nul=").unwrap().0.to_string()
+                        }
+                        Prop::DHParameters
+                        | Prop::DSAParameters
+                        | Prop::ECCParameters
+                        | Prop::ECCCurveNameList
+                        | Prop::HashOIDList
+                        | Prop::IV
+                        | Prop::HkdfSaltAndFinalize
+                        | Prop::HkdfPrkAndFinalize
+                        | Prop::PCP_PLATFORM_TYPE
+                        | Prop::PCP_PROVIDER_VERSION
+                        | Prop::SecretAgreementParam => "bytes".into(),
+                        _ => decode(p, &b, BASE, HANDLE),
+                    };
+                    format!("{}=ok:{n}:{v}", p.name())
+                }
+                _ => format!("{}={}:{cb}", p.name(), hex(g.status as u64)),
+            }
+        })
+        .collect()
+}
+
+/// `BCryptSetProperty` of a string on a handle of state `s` after the
+/// handle checks: the status, the change on success.
+fn set_any(s: &State, prop: &str, value: &str, cb: u32, flags: u32, null: bool) -> Result<Option<Change>, u32> {
+    state::check_args(flags, false, null)?;
+    s.check_set_length(cb)?;
+    let u = units(prop);
+    let p = state::find_property(|i| u.get(i).copied().unwrap_or(0))?;
+    let v = units(value);
+    let read = |i: usize| v.get(i).copied().unwrap_or(0);
+    match s.setter(p)? {
+        Setter::Mode => s.set_mode(read).map(Some),
+        Setter::Curve => s.set_curve(cb, read).map(Some),
+        setter => s.set_dword(setter, cb, || 16).map(Some),
+    }
+}
+
+fn show_set(r: Result<Option<Change>, u32>) -> String {
+    hex(st(r.map(|_| ())) as u64)
+}
+
+/// A `get_str` read of `prop` as the probe prints it: the string and
+/// "nul=", or the status.
+fn read_str(s: &State, prop: Prop) -> String {
+    match s.property(prop, HANDLE) {
+        Ok(a) => decode(Prop::AlgorithmName, &written(&a, HANDLE).1, BASE, HANDLE),
+        Err(e) => hex(e as u64),
+    }
+}
+
 #[test]
 fn setprop_records() {
     for f in records("setprop") {
         let k = f[1];
         let want = |key: &str| num(val(&f, key).unwrap()) as u32;
-        if let Some(rest) = k.strip_prefix("mode-") {
+        let wbytes = |v: &str| 2 * (v.encode_utf16().count() as u32 + 1);
+        if let Some(a) = k.strip_prefix("mode-other-") {
+            // ChainingMode on algorithms that are not ciphers (D589 item 5).
+            let s = State::open(alg(a), 0);
+            let got = [
+                format!("st={}", show_set(set_any(&s, "ChainingMode", "ChainingModeECB", 32, 0, false))),
+                format!("na={}", show_set(set_any(&s, "ChainingMode", "ChainingModeN/A", 32, 0, false))),
+                format!("read={}", read_str(&s, Prop::ChainingMode)),
+            ];
+            assert_eq!(got.to_vec(), f[2..].to_vec(), "{f:?}");
+        } else if let Some(rest) = k.strip_prefix("readonly2-") {
+            let (a, p) = rest.rsplit_once('-').unwrap();
+            let s = State::open(alg(a), 0);
+            assert_eq!(show_set(set_any(&s, p, "", 4, 0, false)), val(&f, "st4").unwrap(), "{f:?}");
+            assert_eq!(show_set(set_any(&s, p, "", 12, 0, false)), val(&f, "st12").unwrap(), "{f:?}");
+        } else if let Some(a) = k.strip_prefix("custom-") {
+            let s = State::open(alg(a), 0);
+            let got = [
+                format!("fn-st={}", show_set(set_any(&s, "FunctionNameString", "KMAC", 10, 0, false))),
+                format!("fn-read={}", read_str(&s, Prop::FunctionNameString)),
+                format!("cs-st={}", show_set(set_any(&s, "CustomizationString", "abc", 8, 0, false))),
+                format!("cs-read={}", read_str(&s, Prop::CustomizationString)),
+                format!("cs-empty={}", show_set(set_any(&s, "CustomizationString", "", 0, 0, false))),
+            ];
+            assert_eq!(got.to_vec(), f[2..].to_vec(), "{f:?}");
+        } else if let Some(a) = k.strip_prefix("pset-size-") {
+            let s = State::open(alg(a), 0);
+            let v = val(&f, "value").unwrap();
+            let n = v.encode_utf16().count() as u32;
+            let r = read_str(&s, Prop::ParameterSetName);
+            let got = [
+                format!("value={v}"),
+                format!("no-nul={}", show_set(set_any(&s, "ParameterSetName", v, 2 * n, 0, false))),
+                format!("read={r}"),
+                format!("odd={}", show_set(set_any(&s, "ParameterSetName", v, wbytes(v) - 1, 0, false))),
+                format!("read={r}"),
+                format!("plus2={}", show_set(set_any(&s, "ParameterSetName", v, wbytes(v) + 2, 0, false))),
+                format!("read={r}"),
+                format!("zero={}", show_set(set_any(&s, "ParameterSetName", v, 0, 0, false))),
+                format!("null-0={}", show_set(set_any(&s, "ParameterSetName", v, 0, 0, true))),
+                format!("flags1={}", show_set(set_any(&s, "ParameterSetName", v, wbytes(v), 1, false))),
+            ];
+            assert_eq!(got.to_vec(), f[2..].to_vec(), "{f:?}");
+        } else if let Some(a) = k.strip_prefix("pset-twice-") {
+            let s = State::open(alg(a), 0);
+            let first = show_set(set_any(&s, "ParameterSetName", "768", 8, 0, false));
+            let second = show_set(set_any(&s, "ParameterSetName", "1024", 10, 0, false));
+            let got = [
+                format!("first={first}"),
+                format!("second={second}"),
+                format!("read={}", read_str(&s, Prop::ParameterSetName)),
+                format!("kem-secret={}", show_set(set_any(&s, "KEMSharedSecretLength", "", 4, 0, false))),
+                format!("kem-ciphertext={}", show_set(set_any(&s, "KEMCiphertextLength", "", 4, 0, false))),
+                format!("objlen={}", show_set(set_any(&s, "ObjectLength", "", 4, 0, false))),
+            ];
+            assert_eq!(got.to_vec(), f[2..].to_vec(), "{f:?}");
+        } else if let Some(a) = k.strip_prefix("pset-other-") {
+            let s = State::open(alg(a), 0);
+            assert_eq!(show_set(set_any(&s, "ParameterSetName", "768", 8, 0, false)), val(&f, "st").unwrap(), "{f:?}");
+        } else if let Some(v) = k.strip_prefix("pset-pseudo-") {
+            let kind = pseudo::classify(num(v));
+            let Kind::Pseudo(s) = kind else { panic!("{k}") };
+            assert_eq!(pseudo::set_status(kind), Some(want("st")), "{f:?}");
+            assert_eq!(Some(read_str(&s, Prop::ParameterSetName).as_str()), val(&f, "read"), "{f:?}");
+        } else if let Some(rest) = k.strip_prefix("pset-") {
+            // pset-<ALG>-unset or pset-<ALG>-<n> value=<v> st=<status>, then
+            // every property's answer (D589 item 5: nothing changes).
+            let (a, which) = rest.rsplit_once('-').unwrap();
+            let s = State::open(alg(a), 0);
+            let mut got: Vec<String> = Vec::new();
+            if which != "unset" {
+                let v = val(&f, "value").unwrap();
+                let v0 = if v == "(empty)" { "" } else { v };
+                got.push(format!("value={v}"));
+                got.push(format!("st={}", show_set(set_any(&s, "ParameterSetName", v0, wbytes(v0), 0, false))));
+            }
+            got.extend(brief(&s));
+            assert_eq!(got, f[2..].to_vec(), "{f:?}");
+        } else if let Some(rest) = k.strip_prefix("mode-") {
             let (a, mode) = rest.rsplit_once('-').unwrap();
             let s = State::open(alg(a), 0);
             let r = set_str(&s, Prop::ChainingMode, mode, 2 * (mode.len() as u32 + 1));
@@ -743,7 +973,8 @@ fn gen_random_argument_rules() {
     // probe's `rng-flag8` passed 8 | 2.
     assert_eq!(check_flags(true, 2), Ok(()));
     assert_eq!(check_flags(true, 3), Ok(()));
-    for f in [0, 1, 8, 0x8000_0000] {
+    // r7's rng2-null-* (D589 item 8) adds 4, 0x10 and 0x40000000.
+    for f in [0, 1, 4, 8, 0x10, 0x4000_0000, 0x8000_0000] {
         assert_eq!(check_flags(true, f), Err(INVALID_HANDLE), "{f:#x}");
     }
     for f in [6, 0xA, 0x8000_0002] {
@@ -784,14 +1015,15 @@ fn fips_reads_only_a_nonzero_dword_as_on() {
     assert_eq!(fips::enabled(3, &1u32.to_le_bytes()), 0);
 }
 
-/// D574 item 3: the matrix is the generator's output from run r2, unchanged.
+/// D574 item 3, D589 item 1: the matrix is the generator's output from probe
+/// run r7 (build 26100), unchanged.
 #[test]
-fn the_matrix_regenerates_from_run_r2() {
+fn the_matrix_regenerates_from_run_r7() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let out = std::process::Command::new("awk")
         .current_dir(root)
-        .args(["-v", "drop=CHACHA20_POLY1305", "-f", "docs/m9-cng-matrix.awk"])
-        .arg("docs/m9-evidence/task35-bcrypt-r2-windows/m9_bcrypt_probe/m9_bcrypt_probe-stdout.txt")
+        .args(["-f", "docs/m9-cng-matrix.awk"])
+        .arg("docs/m9-evidence/task35-bcrypt-r7-windows/m9_bcrypt_probe/m9_bcrypt_probe-stdout.txt")
         .output()
         .expect("awk runs");
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

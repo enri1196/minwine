@@ -46,11 +46,16 @@ pub enum Prop {
     PCP_PLATFORM_TYPE,
     PCP_PROVIDER_VERSION,
     SecretAgreementParam,
+    /// Documented by "Cryptography Primitive Property Identifiers"; asked
+    /// from run r7 on (D588 item 4, D589 item 2).
+    ParameterSetName,
+    KEMSharedSecretLength,
+    KEMCiphertextLength,
 }
 
 impl Prop {
     /// Every property, in the probe's order.
-    pub const ALL: [Prop; 38] = [
+    pub const ALL: [Prop; 41] = [
         Prop::ObjectLength,
         Prop::AlgorithmName,
         Prop::ProviderHandle,
@@ -89,6 +94,9 @@ impl Prop {
         Prop::PCP_PLATFORM_TYPE,
         Prop::PCP_PROVIDER_VERSION,
         Prop::SecretAgreementParam,
+        Prop::ParameterSetName,
+        Prop::KEMSharedSecretLength,
+        Prop::KEMCiphertextLength,
     ];
 
     /// The name a program passes.
@@ -132,6 +140,9 @@ impl Prop {
             Prop::PCP_PLATFORM_TYPE => "PCP_PLATFORM_TYPE",
             Prop::PCP_PROVIDER_VERSION => "PCP_PROVIDER_VERSION",
             Prop::SecretAgreementParam => "SecretAgreementParam",
+            Prop::ParameterSetName => "ParameterSetName",
+            Prop::KEMSharedSecretLength => "KEMSharedSecretLength",
+            Prop::KEMCiphertextLength => "KEMCiphertextLength",
         }
     }
 

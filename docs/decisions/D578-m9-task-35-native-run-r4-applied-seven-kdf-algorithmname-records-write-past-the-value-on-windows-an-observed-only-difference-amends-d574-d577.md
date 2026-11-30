@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D588, D589
 - **Superseded by:** —
 
 **Decision.** For `BCryptGetProperty(AlgorithmName)` on the seven key

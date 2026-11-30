@@ -1,6 +1,6 @@
 //! An algorithm handle's state and `BCryptGetProperty`'s and
 //! `BCryptSetProperty`'s answers (D570 items 5 and 6, D574 item 3, D576
-//! items 2 and 3).
+//! items 2 and 3, D589 items 4 and 5).
 
 use crate::class;
 use crate::curves::{self, MODELLED};
@@ -93,6 +93,30 @@ pub fn allows_mode(alg: usize, mode: u32) -> bool {
             matches!(mode, CBC | ECB | CFB)
                 || (matches!(mode, CCM | GCM) && dword_row(alg, Prop::BlockLength) == Some(16))
         }
+    }
+}
+
+/// The authenticated N/A cipher (CHACHA20_POLY1305: an N/A default mode and
+/// an `AuthTagLength` record): `MessageBlockLength` cannot be set on it,
+/// although it reports one (`setprop-readonly2-CHACHA20_POLY1305-*`, D589
+/// item 5).
+fn authenticated_na(alg: usize) -> bool {
+    default_mode(alg) == NA && tables::row(false, alg, Prop::AuthTagLength).is_some()
+}
+
+/// The signature algorithms whose handles take no setting at all, like the
+/// hashes, RSA and the key derivation algorithms (D589 item 5).
+const SIGNS_NOTHING: [&str; 3] = ["RSA_SIGN", "ML-DSA", "Composite-ML-DSA"];
+
+/// Does `alg`'s handle answer every `BCryptSetProperty` with
+/// `STATUS_INVALID_HANDLE` (D589 item 5: `setprop-mode-other-*`,
+/// `-custom-*`, `-pset-*`)? The others answer `STATUS_NOT_SUPPORTED` for what
+/// they cannot set.
+pub fn sets_nothing(alg: usize) -> bool {
+    match ALGS[alg].class {
+        class::HASH | class::ASYMMETRIC_ENCRYPTION | class::KEY_DERIVATION => true,
+        class::SIGNATURE => SIGNS_NOTHING.contains(&ALGS[alg].name),
+        _ => false,
     }
 }
 
@@ -217,19 +241,46 @@ impl State {
         self.base(prop, provider)
     }
 
-    /// Can `prop` be set on this handle, and how is its input read? (D576
-    /// item 3: `ChainingMode` on anything but a cipher is
-    /// `STATUS_INVALID_HANDLE`; another property that cannot be set,
-    /// `STATUS_NOT_SUPPORTED`.)
+    /// Can `prop` be set on this handle, and how is its input read? (D589
+    /// item 5: a property that cannot be set is `STATUS_INVALID_HANDLE` on
+    /// the algorithms of [`sets_nothing`] and `STATUS_NOT_SUPPORTED` on the
+    /// others; the key-encapsulation algorithms refuse `ParameterSetName`
+    /// with `STATUS_INVALID_PARAMETER`.)
     pub fn setter(&self, prop: Prop) -> Result<Setter, u32> {
         let has = |p| tables::row(false, self.alg, p).is_some();
         match prop {
             Prop::ChainingMode if self.class() == class::CIPHER => Ok(Setter::Mode),
-            Prop::ChainingMode => Err(INVALID_HANDLE),
-            Prop::MessageBlockLength if has(prop) => Ok(Setter::MessageBlock),
+            Prop::MessageBlockLength if has(prop) && !authenticated_na(self.alg) => Ok(Setter::MessageBlock),
             Prop::EffectiveKeyLength if has(prop) => Ok(Setter::EffectiveKey),
             Prop::ECCCurveName if curve_settable(self.alg) => Ok(Setter::Curve),
+            Prop::ParameterSetName if self.class() == class::KEY_ENCAPSULATION => Err(INVALID_PARAMETER),
+            _ if sets_nothing(self.alg) => Err(INVALID_HANDLE),
             _ => Err(NOT_SUPPORTED),
+        }
+    }
+
+    /// `BCryptSetProperty`'s input length, after [`check_args`]: on the
+    /// post-quantum algorithms a length of 0 is `STATUS_INVALID_PARAMETER`
+    /// (`setprop-pset-size-ML-DSA zero=`, D589 item 5); elsewhere each setter
+    /// reads its own way (a hash given length 0 still answers
+    /// `STATUS_INVALID_HANDLE`, `setprop-custom-* cs-empty=`).
+    pub fn check_set_length(&self, cb_input: u32) -> Result<(), u32> {
+        if cb_input == 0 && self.writes_zero_size() { Err(INVALID_PARAMETER) } else { Ok(()) }
+    }
+
+    /// Does this handle write 0 to `*pcbResult` before its checks (the
+    /// post-quantum algorithms, D589 item 4)?
+    pub fn writes_zero_size(&self) -> bool {
+        tables::writes_zero_size(self.alg)
+    }
+
+    /// The size a buffer too small for `answer` reports: the record's
+    /// `short=` where it has one (ML-DSA's `AlgorithmName`: 0), else the
+    /// answer's size.
+    pub fn short_size(&self, prop: Prop, answer: &Answer) -> u32 {
+        match tables::row(self.hmac(), self.alg, prop) {
+            Some(r) if r.short != r.size => r.short,
+            _ => answer.size(),
         }
     }
 
@@ -308,11 +359,79 @@ pub fn check_args(flags: u32, name_null: bool, pointer_null: bool) -> Result<(),
     if flags != 0 || name_null || pointer_null { Err(INVALID_PARAMETER) } else { Ok(()) }
 }
 
+/// What `BCryptGetProperty` does once the handle is known: the status, the
+/// value written to `*pcbResult` (if any), and the answer to write into the
+/// output buffer (only on success with an output).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Get {
+    pub status: u32,
+    pub size: Option<u32>,
+    pub answer: Option<Answer>,
+}
+
+impl Get {
+    fn fail(status: u32, size: Option<u32>) -> Get {
+        Get { status, size, answer: None }
+    }
+}
+
+/// `BCryptGetProperty` on a handle of state `s` (D574 item 3, D589 item 4):
+/// `name` reads the property name (never called when `name_null`),
+/// `provider` is what `ProviderHandle` answers.
+#[allow(clippy::too_many_arguments)]
+pub fn get(
+    s: &State,
+    provider: u64,
+    name: impl FnMut(usize) -> u16,
+    name_null: bool,
+    result_null: bool,
+    output_null: bool,
+    cb_output: u32,
+    flags: u32,
+) -> Get {
+    let mut written = None;
+    let prop = if s.writes_zero_size() {
+        if let Err(e) = check_args(0, name_null, result_null) {
+            return Get::fail(e, None);
+        }
+        let prop = find_property(name);
+        if prop == Err(INVALID_PARAMETER) {
+            return Get::fail(INVALID_PARAMETER, None);
+        }
+        written = Some(0);
+        if let Err(e) = zero_size_checks(flags, output_null, cb_output) {
+            return Get::fail(e, written);
+        }
+        prop
+    } else {
+        if let Err(e) = check_args(flags, name_null, result_null) {
+            return Get::fail(e, None);
+        }
+        find_property(name)
+    };
+    let (p, answer) = match prop.and_then(|p| s.property(p, provider).map(|a| (p, a))) {
+        Ok(v) => v,
+        Err(e) => return Get::fail(e, written),
+    };
+    let (status, size) = fits(&answer, output_null, cb_output, s.short_size(p, &answer));
+    let answer = (status == SUCCESS && !output_null).then_some(answer);
+    Get { status, size: Some(size), answer }
+}
+
+/// `BCryptGetProperty`'s checks on a handle that writes 0 to `*pcbResult`
+/// first (D589 item 4), after that write: nonzero flags, and an output whose
+/// NULL-ness differs from a zero length, are `STATUS_INVALID_PARAMETER`
+/// (`props-neg-flags-ML-KEM-*`, `-null-buf-len4-`, `-buf-len0-`,
+/// `refuse-* buf0=`).
+pub fn zero_size_checks(flags: u32, output_null: bool, cb_output: u32) -> Result<(), u32> {
+    if flags != 0 || output_null != (cb_output == 0) { Err(INVALID_PARAMETER) } else { Ok(()) }
+}
+
 /// The size and status `BCryptGetProperty` answers for `answer` given a
 /// NULL output or `cb_output` bytes: a NULL output is a size query; a
 /// buffer one byte short or more is `STATUS_BUFFER_TOO_SMALL` with nothing
-/// written (D574 item 3).
-pub fn fits(answer: &Answer, output_null: bool, cb_output: u32) -> (u32, u32) {
+/// written and the size `short` (D574 item 3; [`State::short_size`]).
+pub fn fits(answer: &Answer, output_null: bool, cb_output: u32, short: u32) -> (u32, u32) {
     let size = answer.size();
-    if output_null || cb_output >= size { (SUCCESS, size) } else { (BUFFER_TOO_SMALL, size) }
+    if output_null || cb_output >= size { (SUCCESS, size) } else { (BUFFER_TOO_SMALL, short) }
 }

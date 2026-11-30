@@ -1,35 +1,30 @@
-# M9 Task 35 slices 3 to 5 (D568 to D578): bcrypt.dll's nine Task 35 exports and
-# \Device\CNG through NtDeviceIoControlFile
-# (tests/guest-progs/m9_bcrypt_object.c). Self-checking: Wine's bcrypt is
-# not Windows 10 19045's matrix (D49, D573 item 3). Every expected value is
-# Windows' answer in native run r2 of m9_bcrypt_probe (GitHub run
-# 46387877928, windows-2022, build 20348, built from 1238284;
-# docs/m9-evidence/task35-bcrypt-r2-windows/m9_bcrypt_probe/), with run r1
-# (46387874448, windows-2025, build 26100) as D574's cross-check: the
-# program replays every record of docs/m9-cng-matrix.tsv (r2 filtered to
-# 19045 by D574, embedded verbatim and kept equal to the file by crates/cng's
-# host tests) and checks r2's rng-*, fips-*, freebuf-*, close-*, hazard-*
-# and cng-* lines. Guarded: CHACHA20_POLY1305 listed on build 20348 and
-# later (D574 item 2), ECCParameters after curve25519, secP256k1 or
-# brainpoolP256r1 (D576 item 2). Native run r3 of the program (GitHub run
-# 46402791796, windows-2022, build 20348, built from 3a0621e;
-# docs/m9-evidence/task35-bcrypt-r3-windows/m9_bcrypt_object/) failed 8
-# checks; slice 4 applied it (D577): BCryptGenRandom's NULL handle without
-# BCRYPT_USE_SYSTEM_PREFERRED_RNG is STATUS_INVALID_HANDLE first, and every
-# FAIL line now names its record, so that run r4 settles which properties
-# write past the value in a larger buffer. Native run r4 (GitHub run
-# 46405609977, windows-2022, build 20348, built from 59ce0ba;
-# docs/m9-evidence/task35-bcrypt-r4-windows/m9_bcrypt_object/) failed 7
-# checks, rng ok confirming D577; slice 5 applied it (D578): the seven are
-# the key derivation algorithms' AlgorithmName, which Windows copies past
-# the value up to the buffer's end; minwine writes only the value, and the
-# fixture accepts either inside the buffer for those seven records only,
-# still checking their status, size and the bytes past the buffer's end.
-# A passing native run through m9-iocp-windows (runner=windows-2022) will
-# be the case's windows-evidence (D573 item 3).
+# M9 Task 35 (D568 to D578, re-based on build 26100 by D587 to D589):
+# bcrypt.dll's nine Task 35 exports and \Device\CNG through
+# NtDeviceIoControlFile (tests/guest-progs/m9_bcrypt_object.c).
+# Self-checking: Wine's bcrypt is not Windows 11 24H2's matrix (D49, D573
+# item 3). Every expected value is Windows' answer in native run r7 of
+# m9_bcrypt_probe (GitHub run 46426602169, windows-2025, Windows Server 2025
+# build 26100, built from 1ac5ff8;
+# docs/m9-evidence/task35-bcrypt-r7-windows/m9_bcrypt_probe/; D589): the
+# program replays every record of docs/m9-cng-matrix.tsv (r7, nothing
+# dropped, embedded verbatim and kept equal to the file by crates/cng's host
+# tests) and checks r7's rng-*, rng2-*, fips-*, freebuf-*, close-*, hazard-*
+# and cng-* lines. No build is guarded. Allowed minwine differences:
+# ECCParameters after curve25519, secP256k1 or brainpoolP256r1 (D576 item
+# 2), and the bytes past the value inside the buffer for the records the
+# matrix's bigbuf lines name (the seven key derivation algorithms'
+# AlgorithmName, D578, D589 item 9).
+# Native runs r3 to r6 of the 20348 version (windows-2022) are history (D577,
+# D578); r6's native-windows claim and windows-evidence were removed at the
+# re-base (D589 item 10). Native run r8 (46431144767, m9-inherit-windows,
+# windows-2025 build 26100, built from d8b38e1, this source;
+# docs/m9-evidence/task35-bcrypt-r8-windows/m9_bcrypt_object/) ran the 26100
+# version with every family ok (`m9 bcrypt object: pass`, exit 0): it is the
+# case's windows-evidence (D573 item 3, D587).
 exe = m9_bcrypt_object.exe
 since = M9
 oracle = no
 timeout-seconds = 120
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task35-bcrypt-r8-windows/m9_bcrypt_object

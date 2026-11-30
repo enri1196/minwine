@@ -1680,9 +1680,10 @@ guests.
   `STATUS_UNSUCCESSFUL` with nothing written and one diagnostics line per
   process.
 - **The bcrypt matrix** the next slices build from is the generated
-  `docs/m9-cng-matrix.tsv` (`docs/m9-cng-matrix.awk`, D574).
+  `docs/m9-cng-matrix.tsv` (`docs/m9-cng-matrix.awk`, D574; build 26100's
+  since D589).
 
-## M9 bcrypt.dll (D568 to D576)
+## M9 bcrypt.dll (D568 to D576, D588, D589)
 
 - **Exports** exactly `BCryptOpenAlgorithmProvider`,
   `BCryptCloseAlgorithmProvider`, `BCryptGetProperty`, `BCryptSetProperty`,
@@ -1690,9 +1691,11 @@ guests.
   `BCryptGenRandom` and `BCryptGetFipsAlgorithmMode` (D568 item 3); the other
   55 bcrypt.dll names stay absent until Tasks 36 to 39. It imports only
   ntdll. Its tables are `crates/cng`'s, built at compile time from
-  `docs/m9-cng-matrix.tsv` (D576 item 1): the 39 algorithms of Windows 10
-  19045's primitive provider, `Microsoft Primitive Provider`, and every
-  property value of a plain and an HMAC open.
+  `docs/m9-cng-matrix.tsv` (D576 item 1, D589 item 1): the 53 algorithms
+  of Windows 11 24H2's (build 26100) primitive provider, the
+  key-encapsulation class 8 and operation bit 0x80 included,
+  `Microsoft Primitive Provider`, and every property value of a plain and
+  an HMAC open.
 - **Algorithm handles** are 32-byte, 16-aligned process-heap blocks whose
   first `u32` is minwine's algorithm tag (`cALG`), then the table index, the
   open flags, the chaining mode, the message block length, the effective key
@@ -1703,8 +1706,9 @@ guests.
   an unmapped one raises an access violation, as on Windows; a wrong tag
   (a zeroed or filled block, a hash or key handle) is
   `STATUS_INVALID_HANDLE` (D574 item 7).
-- **Pseudo-handles:** values with low nibble 1. 0x1 to 0x391 in steps of
-  0x10 (58 values, `bcrypt.h`'s names) are honoured: shared state, no heap
+- **Pseudo-handles:** values with low nibble 1. 0x1 to 0x4A1 in steps of
+  0x10 (75 values, named as build 26100 answers them, D588 item 3, D589
+  item 7) are honoured: shared state, no heap
   object; close is `STATUS_INVALID_HANDLE` and the value keeps working;
   `BCryptSetProperty` is `STATUS_ACCESS_DENIED`; `ProviderHandle` is the
   address of one static provider object in bcrypt.dll (tag `cPRV`, not an
@@ -1715,13 +1719,18 @@ guests.
   `BCRYPT_PROVIDER_NAME` then the name (66 bytes). `BCryptFreeBuffer` frees
   them on the process heap; NULL does nothing.
 - **Properties and settings** answer as the matrix records (D574 item 3,
-  D576 items 2 and 3): a NULL output is a size query, a short buffer
-  `STATUS_BUFFER_TOO_SMALL` with the size and nothing written; the curve and
-  OID lists hold pointers into the caller's buffer. Settable: `ChainingMode`
-  on ciphers, `MessageBlockLength`, `EffectiveKeyLength` on RC2 and
-  `ECCCurveName` on the generic ECDH and ECDSA (six curves; the other listed
-  curves and the parameters of curve25519, secP256k1 and brainpoolP256r1 are
-  `STATUS_NOT_IMPLEMENTED`).
+  D576 items 2 and 3, D589 items 4 and 5): a NULL output is a size query, a
+  short buffer `STATUS_BUFFER_TOO_SMALL` with the size and nothing written;
+  the curve and OID lists hold pointers into the caller's buffer. The four
+  post-quantum algorithms write 0 to `*pcbResult` first and refuse a buffer
+  whose NULL-ness differs from a zero length. Settable: `ChainingMode` on
+  ciphers, `MessageBlockLength` (not on CHACHA20_POLY1305),
+  `EffectiveKeyLength` on RC2 and `ECCCurveName` on the generic ECDH and
+  ECDSA (six curves; the other listed curves and the parameters of
+  curve25519, secP256k1 and brainpoolP256r1 are `STATUS_NOT_IMPLEMENTED`);
+  no algorithm handle takes `ParameterSetName`. What cannot be set is
+  `STATUS_INVALID_HANDLE` on hashes, RSA, RSA_SIGN, ML-DSA, Composite-ML-DSA
+  and the key derivation algorithms, `STATUS_NOT_SUPPORTED` elsewhere.
 - **`BCryptGenRandom`** opens `\Device\CNG` at its first call (`SYNCHRONIZE |
   FILE_READ_DATA`, read and write sharing, `FILE_SYNCHRONOUS_IO_NONALERT`),
   keeps the one handle for the process (a racing thread closes its own), and

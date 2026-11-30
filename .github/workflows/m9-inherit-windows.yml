@@ -8,7 +8,8 @@ name: m9-inherit-windows
 # Job `build` (Linux, pinned llvm-mingw) builds the programs named by the
 # `programs` input the same way `cargo xtask guest-progs` does, then retains
 # them with their SHA256 and the commit they were built from. Job `run`
-# (windows-2025) checks those hashes, runs docs/m9-evidence/task13-windows/run.ps1
+# (the `runner` input: windows-2025 by default, or windows-2022) checks those
+# hashes, runs docs/m9-evidence/task13-windows/run.ps1
 # and retains its outputs.
 #
 # The job makes no verdict. Each fixture prints its own pass or fail line and
@@ -83,6 +84,11 @@ on:
           - none
           - vbcable
         default: none
+      runner:
+        description: "Windows runner image for the run job (windows-2022 is build 20348, nearer Windows 10 19045; Task 35, D570)"
+        type: choice
+        options: ["windows-2025", "windows-2022"]
+        default: "windows-2025"
 
 permissions:
   contents: read
@@ -161,7 +167,7 @@ jobs:
   run:
     name: run the fixtures on Windows Server 2025
     needs: build
-    runs-on: windows-2025
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

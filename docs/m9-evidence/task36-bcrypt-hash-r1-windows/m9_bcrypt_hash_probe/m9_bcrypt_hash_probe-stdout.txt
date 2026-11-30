@@ -1,0 +1,1376 @@
+m9 bcrypt hash probe: start
+observe load-bcrypt module=set error=0
+observe begin-kat 
+observe kat-plain-SHA1-0 len=0 st=0x0 v=da39a3ee5e6b4b0d3255bfef95601890afd80709
+observe kat-plain-SHA1-1 len=1 st=0x0 v=86f7e437faa5a7fce15d1ddcb9eaeaea377667b8
+observe kat-plain-SHA1-2 len=3 st=0x0 v=a9993e364706816aba3e25717850c26c9cd0d89d
+observe kat-plain-SHA1-3 len=14 st=0x0 v=c12252ceda8be8994d5fa0290a47231c1d16aae3
+observe kat-plain-SHA1-4 len=26 st=0x0 v=32d10c7b8cf96570ca04ce37f2a19d84240d3a89
+observe kat-plain-SHA1-5 len=62 st=0x0 v=761c457bf73b14d27e9e9265c46f4b4dda11f940
+observe kat-plain-SHA1-6 len=80 st=0x0 v=50abf5706a150990a08b2c5ea40fa0e585554732
+observe kat-plain-SHA1-7 len=56 st=0x0 v=84983e441c3bd26ebaae4aa1f95129e5e54670f1
+observe kat-plain-SHA1-8 len=112 st=0x0 v=a49b2446a02c645bf419f995b67091253a04a259
+observe kat-plain-SHA1-million st=0x0 v=34aa973cd4c4daa4f61eeb2bdbad27316534016f
+observe kat-split-SHA1-abc st=0x0 same=yes
+observe kat-split-SHA1-448-bytewise st=0x0 same=yes
+observe kat-hmac-SHA1-rfc2202md5-1 st=0x0 v=675b0b3a1b4ddf4e124872da6c2f632bfed957e9
+observe kat-hmac-SHA1-rfc2202md5-2 st=0x0 v=effcdf6ae5eb2fa2d27416d5f184df9c259a7c79
+observe kat-hmac-SHA1-rfc2202md5-3 st=0x0 v=d730594d167e35d5956fd8003d0db3d3f46dc7bb
+observe kat-hmac-SHA1-rfc2202md5-4 st=0x0 v=4c9007f4026250c6bc8414f9bf50c86c2d7235da
+observe kat-hmac-SHA1-rfc2202md5-5 st=0x0 v=37268b7e21e84da5720c53c4ba03ad1104039fa7
+observe kat-hmac-SHA1-rfc2202md5-6 st=0x0 v=aa4ae5e15272d00e95705637ce8a3b55ed402112
+observe kat-hmac-SHA1-rfc2202md5-7 st=0x0 v=e8e99d0f45237d786d6bbaa7965c7808bbff1a91
+observe kat-hmac-SHA1-rfc2202sha1-1 st=0x0 v=b617318655057264e28bc0b6fb378c8ef146be00
+observe kat-hmac-SHA1-rfc2202sha1-2 st=0x0 v=effcdf6ae5eb2fa2d27416d5f184df9c259a7c79
+observe kat-hmac-SHA1-rfc2202sha1-3 st=0x0 v=125d7342b9ac11cd91a39af48aa17b4f63f175d3
+observe kat-hmac-SHA1-rfc2202sha1-4 st=0x0 v=4c9007f4026250c6bc8414f9bf50c86c2d7235da
+observe kat-hmac-SHA1-rfc2202sha1-5 st=0x0 v=4c1a03424b55e07fe7f27be1d58bb9324a9a5a04
+observe kat-hmac-SHA1-rfc2202sha1-6 st=0x0 v=aa4ae5e15272d00e95705637ce8a3b55ed402112
+observe kat-hmac-SHA1-rfc2202sha1-7 st=0x0 v=e8e99d0f45237d786d6bbaa7965c7808bbff1a91
+observe kat-hmac-SHA1-rfc4231-1 st=0x0 v=b617318655057264e28bc0b6fb378c8ef146be00
+observe kat-hmac-SHA1-rfc4231-2 st=0x0 v=effcdf6ae5eb2fa2d27416d5f184df9c259a7c79
+observe kat-hmac-SHA1-rfc4231-3 st=0x0 v=125d7342b9ac11cd91a39af48aa17b4f63f175d3
+observe kat-hmac-SHA1-rfc4231-4 st=0x0 v=4c9007f4026250c6bc8414f9bf50c86c2d7235da
+observe kat-hmac-SHA1-rfc4231-5 st=0x0 v=4c1a03424b55e07fe7f27be1d58bb9324a9a5a04
+observe kat-hmac-SHA1-rfc4231-6 st=0x0 v=90d0dace1c1bdc957339307803160335bde6df2b
+observe kat-hmac-SHA1-rfc4231-7 st=0x0 v=217e44bb08b6e06a2d6c30f3cb9f537f97c63356
+observe kat-plain-SHA256-0 len=0 st=0x0 v=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+observe kat-plain-SHA256-1 len=1 st=0x0 v=ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb
+observe kat-plain-SHA256-2 len=3 st=0x0 v=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+observe kat-plain-SHA256-3 len=14 st=0x0 v=f7846f55cf23e14eebeab5b4e1550cad5b509e3348fbc4efa3a1413d393cb650
+observe kat-plain-SHA256-4 len=26 st=0x0 v=71c480df93d6ae2f1efad1447c66c9525e316218cf51fc8d9ed832f2daf18b73
+observe kat-plain-SHA256-5 len=62 st=0x0 v=db4bfcbd4da0cd85a60c3c37d3fbd8805c77f15fc6b1fdfe614ee0a7c8fdb4c0
+observe kat-plain-SHA256-6 len=80 st=0x0 v=f371bc4a311f2b009eef952dd83ca80e2b60026c8e935592d0f9c308453c813e
+observe kat-plain-SHA256-7 len=56 st=0x0 v=248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1
+observe kat-plain-SHA256-8 len=112 st=0x0 v=cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1
+observe kat-plain-SHA256-million st=0x0 v=cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0
+observe kat-split-SHA256-abc st=0x0 same=yes
+observe kat-split-SHA256-448-bytewise st=0x0 same=yes
+observe kat-hmac-SHA256-rfc2202md5-1 st=0x0 v=492ce020fe2534a5789dc3848806c78f4f6711397f08e7e7a12ca5a4483c8aa6
+observe kat-hmac-SHA256-rfc2202md5-2 st=0x0 v=5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843
+observe kat-hmac-SHA256-rfc2202md5-3 st=0x0 v=7dda3cc169743a6484649f94f0eda0f9f2ff496a9733fb796ed5adb40a44c3c1
+observe kat-hmac-SHA256-rfc2202md5-4 st=0x0 v=82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b
+observe kat-hmac-SHA256-rfc2202md5-5 st=0x0 v=2282475faa2def6936685d9c06566f2d782307ace7a27ada2037e6285efcb008
+observe kat-hmac-SHA256-rfc2202md5-6 st=0x0 v=6953025ed96f0c09f80a96f78e6538dbe2e7b820e3dd970e7ddd39091b32352f
+observe kat-hmac-SHA256-rfc2202md5-7 st=0x0 v=6355ac22e890d0a3c8481a5ca4825bc884d3e7a1ff98a2fc2ac7d8e064c3b2e6
+observe kat-hmac-SHA256-rfc2202sha1-1 st=0x0 v=b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7
+observe kat-hmac-SHA256-rfc2202sha1-2 st=0x0 v=5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843
+observe kat-hmac-SHA256-rfc2202sha1-3 st=0x0 v=773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe
+observe kat-hmac-SHA256-rfc2202sha1-4 st=0x0 v=82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b
+observe kat-hmac-SHA256-rfc2202sha1-5 st=0x0 v=a3b6167473100ee06e0c796c2955552bfa6f7c0a6a8aef8b93f860aab0cd20c5
+observe kat-hmac-SHA256-rfc2202sha1-6 st=0x0 v=6953025ed96f0c09f80a96f78e6538dbe2e7b820e3dd970e7ddd39091b32352f
+observe kat-hmac-SHA256-rfc2202sha1-7 st=0x0 v=6355ac22e890d0a3c8481a5ca4825bc884d3e7a1ff98a2fc2ac7d8e064c3b2e6
+observe kat-hmac-SHA256-rfc4231-1 st=0x0 v=b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7
+observe kat-hmac-SHA256-rfc4231-2 st=0x0 v=5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843
+observe kat-hmac-SHA256-rfc4231-3 st=0x0 v=773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe
+observe kat-hmac-SHA256-rfc4231-4 st=0x0 v=82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b
+observe kat-hmac-SHA256-rfc4231-5 st=0x0 v=a3b6167473100ee06e0c796c2955552bfa6f7c0a6a8aef8b93f860aab0cd20c5
+observe kat-hmac-SHA256-rfc4231-6 st=0x0 v=60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54
+observe kat-hmac-SHA256-rfc4231-7 st=0x0 v=9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2
+observe kat-plain-SHA384-0 len=0 st=0x0 v=38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b
+observe kat-plain-SHA384-1 len=1 st=0x0 v=54a59b9f22b0b80880d8427e548b7c23abd873486e1f035dce9cd697e85175033caa88e6d57bc35efae0b5afd3145f31
+observe kat-plain-SHA384-2 len=3 st=0x0 v=cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+observe kat-plain-SHA384-3 len=14 st=0x0 v=473ed35167ec1f5d8e550368a3db39be54639f828868e9454c239fc8b52e3c61dbd0d8b4de1390c256dcbb5d5fd99cd5
+observe kat-plain-SHA384-4 len=26 st=0x0 v=feb67349df3db6f5924815d6c3dc133f091809213731fe5c7b5f4999e463479ff2877f5f2936fa63bb43784b12f3ebb4
+observe kat-plain-SHA384-5 len=62 st=0x0 v=1761336e3f7cbfe51deb137f026f89e01a448e3b1fafa64039c1464ee8732f11a5341a6f41e0c202294736ed64db1a84
+observe kat-plain-SHA384-6 len=80 st=0x0 v=b12932b0627d1c060942f5447764155655bd4da0c9afa6dd9b9ef53129af1b8fb0195996d2de9ca0df9d821ffee67026
+observe kat-plain-SHA384-7 len=56 st=0x0 v=3391fdddfc8dc7393707a65b1b4709397cf8b1d162af05abfe8f450de5f36bc6b0455a8520bc4e6f5fe95b1fe3c8452b
+observe kat-plain-SHA384-8 len=112 st=0x0 v=09330c33f71147e83d192fc782cd1b4753111b173b3b05d22fa08086e3b0f712fcc7c71a557e2db966c3e9fa91746039
+observe kat-plain-SHA384-million st=0x0 v=9d0e1809716474cb086e834e310a4a1ced149e9c00f248527972cec5704c2a5b07b8b3dc38ecc4ebae97ddd87f3d8985
+observe kat-split-SHA384-abc st=0x0 same=yes
+observe kat-split-SHA384-448-bytewise st=0x0 same=yes
+observe kat-hmac-SHA384-rfc2202md5-1 st=0x0 v=7afaa633e20d379b02395915fbc385ff8dc27dcd3885e1068ab942eeab52ec1f20ad382a92370d8b2e0ac8b83c4d53bf
+observe kat-hmac-SHA384-rfc2202md5-2 st=0x0 v=af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649
+observe kat-hmac-SHA384-rfc2202md5-3 st=0x0 v=1383e82e28286b91f4cc7afbd13d5b5c6f887c05e7c4542484043a37a5fe45802a9470fb663bd7b6570fe2f503fc92f5
+observe kat-hmac-SHA384-rfc2202md5-4 st=0x0 v=3e8a69b7783c25851933ab6290af6ca77a9981480850009cc5577c6e1f573b4e6801dd23c4a7d679ccf8a386c674cffb
+observe kat-hmac-SHA384-rfc2202md5-5 st=0x0 v=10e0150a42d0ae6f9d3f55da7a8261c383b024c8d81b40e95d120acfd53fb018af5e77846ad99451059f0579cb9a718b
+observe kat-hmac-SHA384-rfc2202md5-6 st=0x0 v=69d2e2f55de9f09878f04d23d8670d49cb734825cdb9cd9e72e446171a43540b90e17cf086e6fa3a599382a286c61340
+observe kat-hmac-SHA384-rfc2202md5-7 st=0x0 v=34f065bdedc2487c30a634d9a49cf42116f78bb386ea4d498aea05c0077f05373cfdaa9b59a7b0481bced9e3f55016a9
+observe kat-hmac-SHA384-rfc2202sha1-1 st=0x0 v=afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6
+observe kat-hmac-SHA384-rfc2202sha1-2 st=0x0 v=af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649
+observe kat-hmac-SHA384-rfc2202sha1-3 st=0x0 v=88062608d3e6ad8a0aa2ace014c8a86f0aa635d947ac9febe83ef4e55966144b2a5ab39dc13814b94e3ab6e101a34f27
+observe kat-hmac-SHA384-rfc2202sha1-4 st=0x0 v=3e8a69b7783c25851933ab6290af6ca77a9981480850009cc5577c6e1f573b4e6801dd23c4a7d679ccf8a386c674cffb
+observe kat-hmac-SHA384-rfc2202sha1-5 st=0x0 v=3abf34c3503b2a23a46efc619baef897f4c8e42c934ce55ccbae9740fcbc1af4ca62269e2a37cd88ba926341efe4aeea
+observe kat-hmac-SHA384-rfc2202sha1-6 st=0x0 v=69d2e2f55de9f09878f04d23d8670d49cb734825cdb9cd9e72e446171a43540b90e17cf086e6fa3a599382a286c61340
+observe kat-hmac-SHA384-rfc2202sha1-7 st=0x0 v=34f065bdedc2487c30a634d9a49cf42116f78bb386ea4d498aea05c0077f05373cfdaa9b59a7b0481bced9e3f55016a9
+observe kat-hmac-SHA384-rfc4231-1 st=0x0 v=afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6
+observe kat-hmac-SHA384-rfc4231-2 st=0x0 v=af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649
+observe kat-hmac-SHA384-rfc4231-3 st=0x0 v=88062608d3e6ad8a0aa2ace014c8a86f0aa635d947ac9febe83ef4e55966144b2a5ab39dc13814b94e3ab6e101a34f27
+observe kat-hmac-SHA384-rfc4231-4 st=0x0 v=3e8a69b7783c25851933ab6290af6ca77a9981480850009cc5577c6e1f573b4e6801dd23c4a7d679ccf8a386c674cffb
+observe kat-hmac-SHA384-rfc4231-5 st=0x0 v=3abf34c3503b2a23a46efc619baef897f4c8e42c934ce55ccbae9740fcbc1af4ca62269e2a37cd88ba926341efe4aeea
+observe kat-hmac-SHA384-rfc4231-6 st=0x0 v=4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c60c2ef6ab4030fe8296248df163f44952
+observe kat-hmac-SHA384-rfc4231-7 st=0x0 v=6617178e941f020d351e2f254e8fd32c602420feb0b8fb9adccebb82461e99c5a678cc31e799176d3860e6110c46523e
+observe kat-plain-SHA512-0 len=0 st=0x0 v=cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e
+observe kat-plain-SHA512-1 len=1 st=0x0 v=1f40fc92da241694750979ee6cf582f2d5d7d28e18335de05abc54d0560e0f5302860c652bf08d560252aa5e74210546f369fbbbce8c12cfc7957b2652fe9a75
+observe kat-plain-SHA512-2 len=3 st=0x0 v=ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f
+observe kat-plain-SHA512-3 len=14 st=0x0 v=107dbf389d9e9f71a3a95f6c055b9251bc5268c2be16d6c13492ea45b0199f3309e16455ab1e96118e8a905d5597b72038ddb372a89826046de66687bb420e7c
+observe kat-plain-SHA512-4 len=26 st=0x0 v=4dbff86cc2ca1bae1e16468a05cb9881c97f1753bce3619034898faa1aabe429955a1bf8ec483d7421fe3c1646613a59ed5441fb0f321389f77f48a879c7b1f1
+observe kat-plain-SHA512-5 len=62 st=0x0 v=1e07be23c26a86ea37ea810c8ec7809352515a970e9253c26f536cfc7a9996c45c8370583e0a78fa4a90041d71a4ceab7423f19c71b9d5a3e01249f0bebd5894
+observe kat-plain-SHA512-6 len=80 st=0x0 v=72ec1ef1124a45b047e8b7c75a932195135bb61de24ec0d1914042246e0aec3a2354e093d76f3048b456764346900cb130d2a4fd5dd16abb5e30bcb850dee843
+observe kat-plain-SHA512-7 len=56 st=0x0 v=204a8fc6dda82f0a0ced7beb8e08a41657c16ef468b228a8279be331a703c33596fd15c13b1b07f9aa1d3bea57789ca031ad85c7a71dd70354ec631238ca3445
+observe kat-plain-SHA512-8 len=112 st=0x0 v=8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909
+observe kat-plain-SHA512-million st=0x0 v=e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973ebde0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b
+observe kat-split-SHA512-abc st=0x0 same=yes
+observe kat-split-SHA512-448-bytewise st=0x0 same=yes
+observe kat-hmac-SHA512-rfc2202md5-1 st=0x0 v=7641c48a3b4aa8f887c07b3e83f96affb89c978fed8c96fcbbf4ad596eebfe496f9f16da6cd080ba393c6f365ad72b50d15c71bfb1d6b81f66a911786c6ce932
+observe kat-hmac-SHA512-rfc2202md5-2 st=0x0 v=164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737
+observe kat-hmac-SHA512-rfc2202md5-3 st=0x0 v=ad9b5c7de72693737cd5e9d9f41170d18841fec1201c1c1b02e05cae116718009f771cad9946ddbf7e3cde3e818d9ae85d91b2badae94172d096a44a79c91e86
+observe kat-hmac-SHA512-rfc2202md5-4 st=0x0 v=b0ba465637458c6990e5a8c5f61d4af7e576d97ff94b872de76f8050361ee3dba91ca5c11aa25eb4d679275cc5788063a5f19741120c4f2de2adebeb10a298dd
+observe kat-hmac-SHA512-rfc2202md5-5 st=0x0 v=da2c03a1f8d34ce536b246c9dc47281d7052d3f82a7b4f6dfe9ee9f5accdae02dd72f9b89324f25f9b8276a2e3d31c0a87b8b6c1dcefd7602cc881a7d120e3fd
+observe kat-hmac-SHA512-rfc2202md5-6 st=0x0 v=132c9ebc32531071f6c4d9e8842291e9403e5940f813170a3ba3a0dd6c055c8b8ca587b24c56c47f3c1f2fb8ee8f9fbc8d92deed0f83426be3e8a2e9056778b3
+observe kat-hmac-SHA512-rfc2202md5-7 st=0x0 v=09441cda584ed2f4d2f5b519c71baf3c79cce19dfc89a548e73b3bb382a9124d6e792b77bf57903ff5858e5d111d15f45d6fd118eea023f28d2eb234ebe62f85
+observe kat-hmac-SHA512-rfc2202sha1-1 st=0x0 v=87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854
+observe kat-hmac-SHA512-rfc2202sha1-2 st=0x0 v=164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737
+observe kat-hmac-SHA512-rfc2202sha1-3 st=0x0 v=fa73b0089d56a284efb0f0756c890be9b1b5dbdd8ee81a3655f83e33b2279d39bf3e848279a722c806b485a47e67c807b946a337bee8942674278859e13292fb
+observe kat-hmac-SHA512-rfc2202sha1-4 st=0x0 v=b0ba465637458c6990e5a8c5f61d4af7e576d97ff94b872de76f8050361ee3dba91ca5c11aa25eb4d679275cc5788063a5f19741120c4f2de2adebeb10a298dd
+observe kat-hmac-SHA512-rfc2202sha1-5 st=0x0 v=415fad6271580a531d4179bc891d87a650188707922a4fbb36663a1eb16da008711c5b50ddd0fc235084eb9d3364a1454fb2ef67cd1d29fe6773068ea266e96b
+observe kat-hmac-SHA512-rfc2202sha1-6 st=0x0 v=132c9ebc32531071f6c4d9e8842291e9403e5940f813170a3ba3a0dd6c055c8b8ca587b24c56c47f3c1f2fb8ee8f9fbc8d92deed0f83426be3e8a2e9056778b3
+observe kat-hmac-SHA512-rfc2202sha1-7 st=0x0 v=09441cda584ed2f4d2f5b519c71baf3c79cce19dfc89a548e73b3bb382a9124d6e792b77bf57903ff5858e5d111d15f45d6fd118eea023f28d2eb234ebe62f85
+observe kat-hmac-SHA512-rfc4231-1 st=0x0 v=87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854
+observe kat-hmac-SHA512-rfc4231-2 st=0x0 v=164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737
+observe kat-hmac-SHA512-rfc4231-3 st=0x0 v=fa73b0089d56a284efb0f0756c890be9b1b5dbdd8ee81a3655f83e33b2279d39bf3e848279a722c806b485a47e67c807b946a337bee8942674278859e13292fb
+observe kat-hmac-SHA512-rfc4231-4 st=0x0 v=b0ba465637458c6990e5a8c5f61d4af7e576d97ff94b872de76f8050361ee3dba91ca5c11aa25eb4d679275cc5788063a5f19741120c4f2de2adebeb10a298dd
+observe kat-hmac-SHA512-rfc4231-5 st=0x0 v=415fad6271580a531d4179bc891d87a650188707922a4fbb36663a1eb16da008711c5b50ddd0fc235084eb9d3364a1454fb2ef67cd1d29fe6773068ea266e96b
+observe kat-hmac-SHA512-rfc4231-6 st=0x0 v=80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598
+observe kat-hmac-SHA512-rfc4231-7 st=0x0 v=e37b6a775dc87dbaa4dfa9f96e5e3ffddebd71f8867289865df5a32d20cdc944b6022cac3c4982b10d5eeb55c3e4de15134676fb6de0446065c97440fa8c6a58
+observe kat-plain-MD5-0 len=0 st=0x0 v=d41d8cd98f00b204e9800998ecf8427e
+observe kat-plain-MD5-1 len=1 st=0x0 v=0cc175b9c0f1b6a831c399e269772661
+observe kat-plain-MD5-2 len=3 st=0x0 v=900150983cd24fb0d6963f7d28e17f72
+observe kat-plain-MD5-3 len=14 st=0x0 v=f96b697d7cb7938d525a2f31aaf161d0
+observe kat-plain-MD5-4 len=26 st=0x0 v=c3fcd3d76192e4007dfb496cca67e13b
+observe kat-plain-MD5-5 len=62 st=0x0 v=d174ab98d277d9f5a5611c2c9f419d9f
+observe kat-plain-MD5-6 len=80 st=0x0 v=57edf4a22be3c955ac49da2e2107b67a
+observe kat-plain-MD5-7 len=56 st=0x0 v=8215ef0796a20bcaaae116d3876c664a
+observe kat-plain-MD5-8 len=112 st=0x0 v=03dd8807a93175fb062dfb55dc7d359c
+observe kat-plain-MD5-million st=0x0 v=7707d6ae4e027c70eea2a935c2296f21
+observe kat-split-MD5-abc st=0x0 same=yes
+observe kat-split-MD5-448-bytewise st=0x0 same=yes
+observe kat-hmac-MD5-rfc2202md5-1 st=0x0 v=9294727a3638bb1c13f48ef8158bfc9d
+observe kat-hmac-MD5-rfc2202md5-2 st=0x0 v=750c783e6ab0b503eaa86e310a5db738
+observe kat-hmac-MD5-rfc2202md5-3 st=0x0 v=56be34521d144c88dbb8c733f0e8b3f6
+observe kat-hmac-MD5-rfc2202md5-4 st=0x0 v=697eaf0aca3a3aea3a75164746ffaa79
+observe kat-hmac-MD5-rfc2202md5-5 st=0x0 v=56461ef2342edc00f9bab995690efd4c
+observe kat-hmac-MD5-rfc2202md5-6 st=0x0 v=6b1ab7fe4bd7bf8f0b62e6ce61b9d0cd
+observe kat-hmac-MD5-rfc2202md5-7 st=0x0 v=6f630fad67cda0ee1fb1f562db3aa53e
+observe kat-hmac-MD5-rfc2202sha1-1 st=0x0 v=5ccec34ea9656392457fa1ac27f08fbc
+observe kat-hmac-MD5-rfc2202sha1-2 st=0x0 v=750c783e6ab0b503eaa86e310a5db738
+observe kat-hmac-MD5-rfc2202sha1-3 st=0x0 v=2ab8b9a9f7d3894d15ad8383b97044b2
+observe kat-hmac-MD5-rfc2202sha1-4 st=0x0 v=697eaf0aca3a3aea3a75164746ffaa79
+observe kat-hmac-MD5-rfc2202sha1-5 st=0x0 v=951726cea438b8e106e43b3d87a19c8e
+observe kat-hmac-MD5-rfc2202sha1-6 st=0x0 v=6b1ab7fe4bd7bf8f0b62e6ce61b9d0cd
+observe kat-hmac-MD5-rfc2202sha1-7 st=0x0 v=6f630fad67cda0ee1fb1f562db3aa53e
+observe kat-hmac-MD5-rfc4231-1 st=0x0 v=5ccec34ea9656392457fa1ac27f08fbc
+observe kat-hmac-MD5-rfc4231-2 st=0x0 v=750c783e6ab0b503eaa86e310a5db738
+observe kat-hmac-MD5-rfc4231-3 st=0x0 v=2ab8b9a9f7d3894d15ad8383b97044b2
+observe kat-hmac-MD5-rfc4231-4 st=0x0 v=697eaf0aca3a3aea3a75164746ffaa79
+observe kat-hmac-MD5-rfc4231-5 st=0x0 v=951726cea438b8e106e43b3d87a19c8e
+observe kat-hmac-MD5-rfc4231-6 st=0x0 v=bfecaf4efff90a3a668f3922fec3762d
+observe kat-hmac-MD5-rfc4231-7 st=0x0 v=09b8ae7b15adbbb243aca3491b51512b
+observe kat-plain-MD4-0 len=0 st=0x0 v=31d6cfe0d16ae931b73c59d7e0c089c0
+observe kat-plain-MD4-1 len=1 st=0x0 v=bde52cb31de33e46245e05fbdbd6fb24
+observe kat-plain-MD4-2 len=3 st=0x0 v=a448017aaf21d8525fc10ae87aa6729d
+observe kat-plain-MD4-3 len=14 st=0x0 v=d9130a8164549fe818874806e1c7014b
+observe kat-plain-MD4-4 len=26 st=0x0 v=d79e1c308aa5bbcdeea8ed63df412da9
+observe kat-plain-MD4-5 len=62 st=0x0 v=043f8582f241db351ce627e153e7f0e4
+observe kat-plain-MD4-6 len=80 st=0x0 v=e33b4ddc9c38f2199c3e7b164fcc0536
+observe kat-plain-MD4-7 len=56 st=0x0 v=4691a9ec81b1a6bd1ab8557240b245c5
+observe kat-plain-MD4-8 len=112 st=0x0 v=2102d1d94bd58ebf5aa25c305bb783ad
+observe kat-plain-MD4-million st=0x0 v=bbce80cc6bb65e5c6745e30d4eeca9a4
+observe kat-split-MD4-abc st=0x0 same=yes
+observe kat-split-MD4-448-bytewise st=0x0 same=yes
+observe kat-hmac-MD4-rfc2202md5-1 st=0x0 v=90a79458f58f437e21f169cdba283da6
+observe kat-hmac-MD4-rfc2202md5-2 st=0x0 v=be192c588a8e914d8a59b474a828128f
+observe kat-hmac-MD4-rfc2202md5-3 st=0x0 v=75e5fb6e71ca6dcdd9fca269a9a3cd9c
+observe kat-hmac-MD4-rfc2202md5-4 st=0x0 v=fb14cddf9efe11ad24033fc70f37bb9e
+observe kat-hmac-MD4-rfc2202md5-5 st=0x0 v=6306262f9ba0e83f9ce3f15aafc23be8
+observe kat-hmac-MD4-rfc2202md5-6 st=0x0 v=545b8f2577657042df628fbb98430d5f
+observe kat-hmac-MD4-rfc2202md5-7 st=0x0 v=0192f3442ad5d1ea5268306ab0d4962e
+observe kat-hmac-MD4-rfc2202sha1-1 st=0x0 v=5570ce964ba8c11756cdc3970278ff5a
+observe kat-hmac-MD4-rfc2202sha1-2 st=0x0 v=be192c588a8e914d8a59b474a828128f
+observe kat-hmac-MD4-rfc2202sha1-3 st=0x0 v=bc9d1ec8a7d0ee67a2955fac8cc78dde
+observe kat-hmac-MD4-rfc2202sha1-4 st=0x0 v=fb14cddf9efe11ad24033fc70f37bb9e
+observe kat-hmac-MD4-rfc2202sha1-5 st=0x0 v=b8a9cb6df6939517694a66da5aab24a1
+observe kat-hmac-MD4-rfc2202sha1-6 st=0x0 v=545b8f2577657042df628fbb98430d5f
+observe kat-hmac-MD4-rfc2202sha1-7 st=0x0 v=0192f3442ad5d1ea5268306ab0d4962e
+observe kat-hmac-MD4-rfc4231-1 st=0x0 v=5570ce964ba8c11756cdc3970278ff5a
+observe kat-hmac-MD4-rfc4231-2 st=0x0 v=be192c588a8e914d8a59b474a828128f
+observe kat-hmac-MD4-rfc4231-3 st=0x0 v=bc9d1ec8a7d0ee67a2955fac8cc78dde
+observe kat-hmac-MD4-rfc4231-4 st=0x0 v=fb14cddf9efe11ad24033fc70f37bb9e
+observe kat-hmac-MD4-rfc4231-5 st=0x0 v=b8a9cb6df6939517694a66da5aab24a1
+observe kat-hmac-MD4-rfc4231-6 st=0x0 v=9b425b17dca842189afa6d9a95b00a18
+observe kat-hmac-MD4-rfc4231-7 st=0x0 v=7d3124db88aaddd70a5d1dcd1a1a9113
+observe kat-plain-MD2-0 len=0 st=0x0 v=8350e5a3e24c153df2275c9f80692773
+observe kat-plain-MD2-1 len=1 st=0x0 v=32ec01ec4a6dac72c0ab96fb34c0b5d1
+observe kat-plain-MD2-2 len=3 st=0x0 v=da853b0d3f88d99b30283a69e6ded6bb
+observe kat-plain-MD2-3 len=14 st=0x0 v=ab4f496bfb2a530b219ff33031fe06b0
+observe kat-plain-MD2-4 len=26 st=0x0 v=4e8ddff3650292ab5a4108c3aa47940b
+observe kat-plain-MD2-5 len=62 st=0x0 v=da33def2a42df13975352846c30338cd
+observe kat-plain-MD2-6 len=80 st=0x0 v=d5976f79d83d3a0dc9806c3c66f3efd8
+observe kat-plain-MD2-7 len=56 st=0x0 v=0dff6b398ad5a62ac8d97566b80c3a7f
+observe kat-plain-MD2-8 len=112 st=0x0 v=2c194d0376411dc0b8485d3abe2a4b6b
+observe kat-plain-MD2-million st=0x0 v=8c0a09ff1216ecaf95c8130953c62efd
+observe kat-split-MD2-abc st=0x0 same=yes
+observe kat-split-MD2-448-bytewise st=0x0 same=yes
+observe kat-hmac-MD2-rfc2202md5-1 st=0x0 v=b524be0196e491ed44823746cd8923af
+observe kat-hmac-MD2-rfc2202md5-2 st=0x0 v=292f9d34f9e311846de86c495d7adfa2
+observe kat-hmac-MD2-rfc2202md5-3 st=0x0 v=ff09238e4bded84b5490bc42cfd5c265
+observe kat-hmac-MD2-rfc2202md5-4 st=0x0 v=ea3181bf1cc387f12ed0637105fb219d
+observe kat-hmac-MD2-rfc2202md5-5 st=0x0 v=7177f2b3e5583078ee122f94fe3c784a
+observe kat-hmac-MD2-rfc2202md5-6 st=0x0 v=615b1c392f5aaeeeab7e82572e6395d5
+observe kat-hmac-MD2-rfc2202md5-7 st=0x0 v=df0b12810892f0c7559802d5c0ce1157
+observe kat-hmac-MD2-rfc2202sha1-1 st=0x0 v=dc1923ef5f161d35bef839ca8c807808
+observe kat-hmac-MD2-rfc2202sha1-2 st=0x0 v=292f9d34f9e311846de86c495d7adfa2
+observe kat-hmac-MD2-rfc2202sha1-3 st=0x0 v=590cad9645dfdd80a10db004f1b0ae0a
+observe kat-hmac-MD2-rfc2202sha1-4 st=0x0 v=ea3181bf1cc387f12ed0637105fb219d
+observe kat-hmac-MD2-rfc2202sha1-5 st=0x0 v=c585b171b86168d5127b2c3a76e7ad53
+observe kat-hmac-MD2-rfc2202sha1-6 st=0x0 v=615b1c392f5aaeeeab7e82572e6395d5
+observe kat-hmac-MD2-rfc2202sha1-7 st=0x0 v=df0b12810892f0c7559802d5c0ce1157
+observe kat-hmac-MD2-rfc4231-1 st=0x0 v=dc1923ef5f161d35bef839ca8c807808
+observe kat-hmac-MD2-rfc4231-2 st=0x0 v=292f9d34f9e311846de86c495d7adfa2
+observe kat-hmac-MD2-rfc4231-3 st=0x0 v=590cad9645dfdd80a10db004f1b0ae0a
+observe kat-hmac-MD2-rfc4231-4 st=0x0 v=ea3181bf1cc387f12ed0637105fb219d
+observe kat-hmac-MD2-rfc4231-5 st=0x0 v=c585b171b86168d5127b2c3a76e7ad53
+observe kat-hmac-MD2-rfc4231-6 st=0x0 v=5c47872738133867b7340f703d4796f4
+observe kat-hmac-MD2-rfc4231-7 st=0x0 v=2978d7b68df1f0c145f4acd2cf4723fd
+observe kat-cmac-128-0 st=0x0 v=bb1d6929e95937287fa37d129b756746
+observe kat-cmac-128-16 st=0x0 v=070a16b46b4d4144f79bdd9dd04a287c
+observe kat-cmac-128-40 st=0x0 v=dfa66747de9ae63030ca32611497c827
+observe kat-cmac-128-64 st=0x0 v=51f0bebf7e3b9d92fc49741779363cfe
+observe kat-cmac-192-0 st=0x0 v=d17ddf46adaacde531cac483de7a9367
+observe kat-cmac-192-16 st=0x0 v=9e99a7bf31e710900662f65e617c5184
+observe kat-cmac-192-40 st=0x0 v=8a1de5be2eb31aad089a82e6ee908b0e
+observe kat-cmac-192-64 st=0x0 v=a1d5df0eed790f794d77589659f39a11
+observe kat-cmac-256-0 st=0x0 v=028962f61b7bf89efc6b551f4667d983
+observe kat-cmac-256-16 st=0x0 v=28a7023f452e8f82bd4bf28d8c37c35c
+observe kat-cmac-256-40 st=0x0 v=aaf3d8f1de5640c232f5b169b9c911e6
+observe kat-cmac-256-64 st=0x0 v=e1992190549f6ed5696a2c056c315410
+observe begin-create 
+observe create-provider-plain-SHA1 objlen=326 st=0x0 out=set align16=yes heap=process heapsize=326 destroy=0x0
+observe create-buffer-plain-SHA1-exact size=326 st=0x0 handle=in-buffer:0 used=185 last=291 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-plain-SHA1-plus64 size=390 st=0x0 handle=in-buffer:0 used=185 last=291 destroy=0x0 zero-after=296 cc-after=94 beyond=none
+observe create-buffer-plain-SHA1-short1 size=325 st=0x0 handle=in-buffer:0 used=185 last=291 destroy=0x0 zero-after=296 cc-after=29 beyond=none
+observe create-buffer-plain-SHA1-offset1 size=326 st=0x0 handle=in-buffer:15 used=185 last=306 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-plain-SHA1-offset8 size=326 st=0x0 handle=in-buffer:8 used=185 last=299 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-plain-SHA1-offset15 size=326 st=0x0 handle=in-buffer:1 used=185 last=292 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-plain-SHA1-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-plain-SHA1-null-with-len size=326 st=0xc000000d out=untouched
+observe create-min-plain-SHA1-0 min=304 refused-st=0xc0000023
+observe create-min-plain-SHA1-1 min=319 refused-st=0xc0000023
+observe create-min-plain-SHA1-15 min=305 refused-st=0xc0000023
+observe create-provider-hmac-SHA1 objlen=422 st=0x0 out=set align16=yes heap=process heapsize=422 destroy=0x0
+observe create-buffer-hmac-SHA1-exact size=422 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA1-plus64 size=486 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=94 beyond=none
+observe create-buffer-hmac-SHA1-short1 size=421 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=29 beyond=none
+observe create-buffer-hmac-SHA1-offset1 size=422 st=0x0 handle=in-buffer:15 used=261 last=406 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA1-offset8 size=422 st=0x0 handle=in-buffer:8 used=261 last=399 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA1-offset15 size=422 st=0x0 handle=in-buffer:1 used=261 last=392 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA1-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-SHA1-null-with-len size=422 st=0xc000000d out=untouched
+observe create-min-hmac-SHA1-0 min=400 refused-st=0xc0000023
+observe create-min-hmac-SHA1-1 min=415 refused-st=0xc0000023
+observe create-min-hmac-SHA1-15 min=401 refused-st=0xc0000023
+observe create-provider-reusable-SHA1 objlen=326 st=0x0 out=set align16=yes heap=process heapsize=326 destroy=0x0
+observe create-buffer-reusable-SHA1-exact size=326 st=0x0 handle=in-buffer:0 used=185 last=291 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA1-plus64 size=390 st=0x0 handle=in-buffer:0 used=185 last=291 destroy=0x0 zero-after=296 cc-after=94 beyond=none
+observe create-buffer-reusable-SHA1-short1 size=325 st=0x0 handle=in-buffer:0 used=185 last=291 destroy=0x0 zero-after=296 cc-after=29 beyond=none
+observe create-buffer-reusable-SHA1-offset1 size=326 st=0x0 handle=in-buffer:15 used=185 last=306 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA1-offset8 size=326 st=0x0 handle=in-buffer:8 used=185 last=299 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA1-offset15 size=326 st=0x0 handle=in-buffer:1 used=185 last=292 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA1-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-reusable-SHA1-null-with-len size=326 st=0xc000000d out=untouched
+observe create-min-reusable-SHA1-0 min=304 refused-st=0xc0000023
+observe create-min-reusable-SHA1-1 min=319 refused-st=0xc0000023
+observe create-min-reusable-SHA1-15 min=305 refused-st=0xc0000023
+observe create-provider-hmac-reusable-SHA1 objlen=422 st=0x0 out=set align16=yes heap=process heapsize=422 destroy=0x0
+observe create-buffer-hmac-reusable-SHA1-exact size=422 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA1-plus64 size=486 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=94 beyond=none
+observe create-buffer-hmac-reusable-SHA1-short1 size=421 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=29 beyond=none
+observe create-buffer-hmac-reusable-SHA1-offset1 size=422 st=0x0 handle=in-buffer:15 used=261 last=406 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA1-offset8 size=422 st=0x0 handle=in-buffer:8 used=261 last=399 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA1-offset15 size=422 st=0x0 handle=in-buffer:1 used=261 last=392 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA1-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-reusable-SHA1-null-with-len size=422 st=0xc000000d out=untouched
+observe create-min-hmac-reusable-SHA1-0 min=400 refused-st=0xc0000023
+observe create-min-hmac-reusable-SHA1-1 min=415 refused-st=0xc0000023
+observe create-min-hmac-reusable-SHA1-15 min=401 refused-st=0xc0000023
+observe create-provider-plain-SHA256 objlen=326 st=0x0 out=set align16=yes heap=process heapsize=326 destroy=0x0
+observe create-buffer-plain-SHA256-exact size=326 st=0x0 handle=in-buffer:0 used=189 last=303 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-plain-SHA256-plus64 size=390 st=0x0 handle=in-buffer:0 used=189 last=303 destroy=0x0 zero-after=296 cc-after=94 beyond=none
+observe create-buffer-plain-SHA256-short1 size=325 st=0x0 handle=in-buffer:0 used=189 last=303 destroy=0x0 zero-after=296 cc-after=29 beyond=none
+observe create-buffer-plain-SHA256-offset1 size=326 st=0x0 handle=in-buffer:15 used=189 last=318 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-plain-SHA256-offset8 size=326 st=0x0 handle=in-buffer:8 used=189 last=311 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-plain-SHA256-offset15 size=326 st=0x0 handle=in-buffer:1 used=189 last=304 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-plain-SHA256-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-plain-SHA256-null-with-len size=326 st=0xc000000d out=untouched
+observe create-min-plain-SHA256-0 min=304 refused-st=0xc0000023
+observe create-min-plain-SHA256-1 min=319 refused-st=0xc0000023
+observe create-min-plain-SHA256-15 min=305 refused-st=0xc0000023
+observe create-provider-hmac-SHA256 objlen=422 st=0x0 out=set align16=yes heap=process heapsize=422 destroy=0x0
+observe create-buffer-hmac-SHA256-exact size=422 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA256-plus64 size=486 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=94 beyond=none
+observe create-buffer-hmac-SHA256-short1 size=421 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=29 beyond=none
+observe create-buffer-hmac-SHA256-offset1 size=422 st=0x0 handle=in-buffer:15 used=261 last=406 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA256-offset8 size=422 st=0x0 handle=in-buffer:8 used=261 last=399 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA256-offset15 size=422 st=0x0 handle=in-buffer:1 used=261 last=392 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA256-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-SHA256-null-with-len size=422 st=0xc000000d out=untouched
+observe create-min-hmac-SHA256-0 min=400 refused-st=0xc0000023
+observe create-min-hmac-SHA256-1 min=415 refused-st=0xc0000023
+observe create-min-hmac-SHA256-15 min=401 refused-st=0xc0000023
+observe create-provider-reusable-SHA256 objlen=326 st=0x0 out=set align16=yes heap=process heapsize=326 destroy=0x0
+observe create-buffer-reusable-SHA256-exact size=326 st=0x0 handle=in-buffer:0 used=189 last=303 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA256-plus64 size=390 st=0x0 handle=in-buffer:0 used=189 last=303 destroy=0x0 zero-after=296 cc-after=94 beyond=none
+observe create-buffer-reusable-SHA256-short1 size=325 st=0x0 handle=in-buffer:0 used=189 last=303 destroy=0x0 zero-after=296 cc-after=29 beyond=none
+observe create-buffer-reusable-SHA256-offset1 size=326 st=0x0 handle=in-buffer:15 used=189 last=318 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA256-offset8 size=326 st=0x0 handle=in-buffer:8 used=189 last=311 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA256-offset15 size=326 st=0x0 handle=in-buffer:1 used=189 last=304 destroy=0x0 zero-after=296 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA256-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-reusable-SHA256-null-with-len size=326 st=0xc000000d out=untouched
+observe create-min-reusable-SHA256-0 min=304 refused-st=0xc0000023
+observe create-min-reusable-SHA256-1 min=319 refused-st=0xc0000023
+observe create-min-reusable-SHA256-15 min=305 refused-st=0xc0000023
+observe create-provider-hmac-reusable-SHA256 objlen=422 st=0x0 out=set align16=yes heap=process heapsize=422 destroy=0x0
+observe create-buffer-hmac-reusable-SHA256-exact size=422 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA256-plus64 size=486 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=94 beyond=none
+observe create-buffer-hmac-reusable-SHA256-short1 size=421 st=0x0 handle=in-buffer:0 used=261 last=391 destroy=0x0 zero-after=392 cc-after=29 beyond=none
+observe create-buffer-hmac-reusable-SHA256-offset1 size=422 st=0x0 handle=in-buffer:15 used=261 last=406 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA256-offset8 size=422 st=0x0 handle=in-buffer:8 used=261 last=399 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA256-offset15 size=422 st=0x0 handle=in-buffer:1 used=261 last=392 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA256-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-reusable-SHA256-null-with-len size=422 st=0xc000000d out=untouched
+observe create-min-hmac-reusable-SHA256-0 min=400 refused-st=0xc0000023
+observe create-min-hmac-reusable-SHA256-1 min=415 refused-st=0xc0000023
+observe create-min-hmac-reusable-SHA256-15 min=401 refused-st=0xc0000023
+observe create-provider-plain-SHA384 objlen=422 st=0x0 out=set align16=yes heap=process heapsize=422 destroy=0x0
+observe create-buffer-plain-SHA384-exact size=422 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-plain-SHA384-plus64 size=486 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=94 beyond=none
+observe create-buffer-plain-SHA384-short1 size=421 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=29 beyond=none
+observe create-buffer-plain-SHA384-offset1 size=422 st=0x0 handle=in-buffer:15 used=229 last=414 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-plain-SHA384-offset8 size=422 st=0x0 handle=in-buffer:8 used=229 last=407 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-plain-SHA384-offset15 size=422 st=0x0 handle=in-buffer:1 used=229 last=400 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-plain-SHA384-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-plain-SHA384-null-with-len size=422 st=0xc000000d out=untouched
+observe create-min-plain-SHA384-0 min=400 refused-st=0xc0000023
+observe create-min-plain-SHA384-1 min=415 refused-st=0xc0000023
+observe create-min-plain-SHA384-15 min=401 refused-st=0xc0000023
+observe create-provider-hmac-SHA384 objlen=582 st=0x0 out=set align16=yes heap=process heapsize=582 destroy=0x0
+observe create-buffer-hmac-SHA384-exact size=582 st=0x0 handle=in-buffer:0 used=365 last=551 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA384-plus64 size=646 st=0x0 handle=in-buffer:0 used=365 last=551 destroy=0x0 zero-after=552 cc-after=94 beyond=none
+observe create-buffer-hmac-SHA384-short1 size=581 st=0x0 handle=in-buffer:0 used=365 last=551 destroy=0x0 zero-after=552 cc-after=29 beyond=none
+observe create-buffer-hmac-SHA384-offset1 size=582 st=0x0 handle=in-buffer:15 used=365 last=566 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA384-offset8 size=582 st=0x0 handle=in-buffer:8 used=365 last=559 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA384-offset15 size=582 st=0x0 handle=in-buffer:1 used=365 last=552 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA384-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-SHA384-null-with-len size=582 st=0xc000000d out=untouched
+observe create-min-hmac-SHA384-0 min=560 refused-st=0xc0000023
+observe create-min-hmac-SHA384-1 min=575 refused-st=0xc0000023
+observe create-min-hmac-SHA384-15 min=561 refused-st=0xc0000023
+observe create-provider-reusable-SHA384 objlen=422 st=0x0 out=set align16=yes heap=process heapsize=422 destroy=0x0
+observe create-buffer-reusable-SHA384-exact size=422 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA384-plus64 size=486 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=94 beyond=none
+observe create-buffer-reusable-SHA384-short1 size=421 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=29 beyond=none
+observe create-buffer-reusable-SHA384-offset1 size=422 st=0x0 handle=in-buffer:15 used=229 last=414 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA384-offset8 size=422 st=0x0 handle=in-buffer:8 used=229 last=407 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA384-offset15 size=422 st=0x0 handle=in-buffer:1 used=229 last=400 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA384-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-reusable-SHA384-null-with-len size=422 st=0xc000000d out=untouched
+observe create-min-reusable-SHA384-0 min=400 refused-st=0xc0000023
+observe create-min-reusable-SHA384-1 min=415 refused-st=0xc0000023
+observe create-min-reusable-SHA384-15 min=401 refused-st=0xc0000023
+observe create-provider-hmac-reusable-SHA384 objlen=582 st=0x0 out=set align16=yes heap=process heapsize=582 destroy=0x0
+observe create-buffer-hmac-reusable-SHA384-exact size=582 st=0x0 handle=in-buffer:0 used=365 last=551 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA384-plus64 size=646 st=0x0 handle=in-buffer:0 used=365 last=551 destroy=0x0 zero-after=552 cc-after=94 beyond=none
+observe create-buffer-hmac-reusable-SHA384-short1 size=581 st=0x0 handle=in-buffer:0 used=365 last=551 destroy=0x0 zero-after=552 cc-after=29 beyond=none
+observe create-buffer-hmac-reusable-SHA384-offset1 size=582 st=0x0 handle=in-buffer:15 used=365 last=566 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA384-offset8 size=582 st=0x0 handle=in-buffer:8 used=365 last=559 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA384-offset15 size=582 st=0x0 handle=in-buffer:1 used=365 last=552 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA384-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-reusable-SHA384-null-with-len size=582 st=0xc000000d out=untouched
+observe create-min-hmac-reusable-SHA384-0 min=560 refused-st=0xc0000023
+observe create-min-hmac-reusable-SHA384-1 min=575 refused-st=0xc0000023
+observe create-min-hmac-reusable-SHA384-15 min=561 refused-st=0xc0000023
+observe create-provider-plain-SHA512 objlen=422 st=0x0 out=set align16=yes heap=process heapsize=422 destroy=0x0
+observe create-buffer-plain-SHA512-exact size=422 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-plain-SHA512-plus64 size=486 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=94 beyond=none
+observe create-buffer-plain-SHA512-short1 size=421 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=29 beyond=none
+observe create-buffer-plain-SHA512-offset1 size=422 st=0x0 handle=in-buffer:15 used=229 last=414 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-plain-SHA512-offset8 size=422 st=0x0 handle=in-buffer:8 used=229 last=407 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-plain-SHA512-offset15 size=422 st=0x0 handle=in-buffer:1 used=229 last=400 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-plain-SHA512-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-plain-SHA512-null-with-len size=422 st=0xc000000d out=untouched
+observe create-min-plain-SHA512-0 min=400 refused-st=0xc0000023
+observe create-min-plain-SHA512-1 min=415 refused-st=0xc0000023
+observe create-min-plain-SHA512-15 min=401 refused-st=0xc0000023
+observe create-provider-hmac-SHA512 objlen=582 st=0x0 out=set align16=yes heap=process heapsize=582 destroy=0x0
+observe create-buffer-hmac-SHA512-exact size=582 st=0x0 handle=in-buffer:0 used=362 last=551 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA512-plus64 size=646 st=0x0 handle=in-buffer:0 used=362 last=551 destroy=0x0 zero-after=552 cc-after=94 beyond=none
+observe create-buffer-hmac-SHA512-short1 size=581 st=0x0 handle=in-buffer:0 used=362 last=551 destroy=0x0 zero-after=552 cc-after=29 beyond=none
+observe create-buffer-hmac-SHA512-offset1 size=582 st=0x0 handle=in-buffer:15 used=362 last=566 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA512-offset8 size=582 st=0x0 handle=in-buffer:8 used=362 last=559 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA512-offset15 size=582 st=0x0 handle=in-buffer:1 used=362 last=552 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-SHA512-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-SHA512-null-with-len size=582 st=0xc000000d out=untouched
+observe create-min-hmac-SHA512-0 min=560 refused-st=0xc0000023
+observe create-min-hmac-SHA512-1 min=575 refused-st=0xc0000023
+observe create-min-hmac-SHA512-15 min=561 refused-st=0xc0000023
+observe create-provider-reusable-SHA512 objlen=422 st=0x0 out=set align16=yes heap=process heapsize=422 destroy=0x0
+observe create-buffer-reusable-SHA512-exact size=422 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA512-plus64 size=486 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=94 beyond=none
+observe create-buffer-reusable-SHA512-short1 size=421 st=0x0 handle=in-buffer:0 used=229 last=399 destroy=0x0 zero-after=392 cc-after=29 beyond=none
+observe create-buffer-reusable-SHA512-offset1 size=422 st=0x0 handle=in-buffer:15 used=229 last=414 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA512-offset8 size=422 st=0x0 handle=in-buffer:8 used=229 last=407 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA512-offset15 size=422 st=0x0 handle=in-buffer:1 used=229 last=400 destroy=0x0 zero-after=392 cc-after=30 beyond=none
+observe create-buffer-reusable-SHA512-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-reusable-SHA512-null-with-len size=422 st=0xc000000d out=untouched
+observe create-min-reusable-SHA512-0 min=400 refused-st=0xc0000023
+observe create-min-reusable-SHA512-1 min=415 refused-st=0xc0000023
+observe create-min-reusable-SHA512-15 min=401 refused-st=0xc0000023
+observe create-provider-hmac-reusable-SHA512 objlen=582 st=0x0 out=set align16=yes heap=process heapsize=582 destroy=0x0
+observe create-buffer-hmac-reusable-SHA512-exact size=582 st=0x0 handle=in-buffer:0 used=362 last=551 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA512-plus64 size=646 st=0x0 handle=in-buffer:0 used=362 last=551 destroy=0x0 zero-after=552 cc-after=94 beyond=none
+observe create-buffer-hmac-reusable-SHA512-short1 size=581 st=0x0 handle=in-buffer:0 used=362 last=551 destroy=0x0 zero-after=552 cc-after=29 beyond=none
+observe create-buffer-hmac-reusable-SHA512-offset1 size=582 st=0x0 handle=in-buffer:15 used=362 last=566 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA512-offset8 size=582 st=0x0 handle=in-buffer:8 used=362 last=559 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA512-offset15 size=582 st=0x0 handle=in-buffer:1 used=362 last=552 destroy=0x0 zero-after=552 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-SHA512-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-reusable-SHA512-null-with-len size=582 st=0xc000000d out=untouched
+observe create-min-hmac-reusable-SHA512-0 min=560 refused-st=0xc0000023
+observe create-min-hmac-reusable-SHA512-1 min=575 refused-st=0xc0000023
+observe create-min-hmac-reusable-SHA512-15 min=561 refused-st=0xc0000023
+observe create-provider-plain-MD5 objlen=310 st=0x0 out=set align16=yes heap=process heapsize=310 destroy=0x0
+observe create-buffer-plain-MD5-exact size=310 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD5-plus64 size=374 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=94 beyond=none
+observe create-buffer-plain-MD5-short1 size=309 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=29 beyond=none
+observe create-buffer-plain-MD5-offset1 size=310 st=0x0 handle=in-buffer:15 used=181 last=302 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD5-offset8 size=310 st=0x0 handle=in-buffer:8 used=181 last=295 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD5-offset15 size=310 st=0x0 handle=in-buffer:1 used=181 last=288 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD5-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-plain-MD5-null-with-len size=310 st=0xc000000d out=untouched
+observe create-min-plain-MD5-0 min=288 refused-st=0xc0000023
+observe create-min-plain-MD5-1 min=303 refused-st=0xc0000023
+observe create-min-plain-MD5-15 min=289 refused-st=0xc0000023
+observe create-provider-hmac-MD5 objlen=374 st=0x0 out=set align16=yes heap=process heapsize=374 destroy=0x0
+observe create-buffer-hmac-MD5-exact size=374 st=0x0 handle=in-buffer:0 used=213 last=343 destroy=0x0 zero-after=344 cc-after=30 beyond=none
+observe create-buffer-hmac-MD5-plus64 size=438 st=0x0 handle=in-buffer:0 used=213 last=343 destroy=0x0 zero-after=344 cc-after=94 beyond=none
+observe create-buffer-hmac-MD5-short1 size=373 st=0x0 handle=in-buffer:0 used=213 last=343 destroy=0x0 zero-after=344 cc-after=29 beyond=none
+observe create-buffer-hmac-MD5-offset1 size=374 st=0x0 handle=in-buffer:15 used=213 last=358 destroy=0x0 zero-after=344 cc-after=30 beyond=none
+observe create-buffer-hmac-MD5-offset8 size=374 st=0x0 handle=in-buffer:8 used=213 last=351 destroy=0x0 zero-after=344 cc-after=30 beyond=none
+observe create-buffer-hmac-MD5-offset15 size=374 st=0x0 handle=in-buffer:1 used=213 last=344 destroy=0x0 zero-after=344 cc-after=30 beyond=none
+observe create-buffer-hmac-MD5-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-MD5-null-with-len size=374 st=0xc000000d out=untouched
+observe create-min-hmac-MD5-0 min=352 refused-st=0xc0000023
+observe create-min-hmac-MD5-1 min=367 refused-st=0xc0000023
+observe create-min-hmac-MD5-15 min=353 refused-st=0xc0000023
+observe create-provider-reusable-MD5 objlen=310 st=0x0 out=set align16=yes heap=process heapsize=310 destroy=0x0
+observe create-buffer-reusable-MD5-exact size=310 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD5-plus64 size=374 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=94 beyond=none
+observe create-buffer-reusable-MD5-short1 size=309 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=29 beyond=none
+observe create-buffer-reusable-MD5-offset1 size=310 st=0x0 handle=in-buffer:15 used=181 last=302 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD5-offset8 size=310 st=0x0 handle=in-buffer:8 used=181 last=295 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD5-offset15 size=310 st=0x0 handle=in-buffer:1 used=181 last=288 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD5-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-reusable-MD5-null-with-len size=310 st=0xc000000d out=untouched
+observe create-min-reusable-MD5-0 min=288 refused-st=0xc0000023
+observe create-min-reusable-MD5-1 min=303 refused-st=0xc0000023
+observe create-min-reusable-MD5-15 min=289 refused-st=0xc0000023
+observe create-provider-hmac-reusable-MD5 objlen=374 st=0x0 out=set align16=yes heap=process heapsize=374 destroy=0x0
+observe create-buffer-hmac-reusable-MD5-exact size=374 st=0x0 handle=in-buffer:0 used=213 last=343 destroy=0x0 zero-after=344 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD5-plus64 size=438 st=0x0 handle=in-buffer:0 used=213 last=343 destroy=0x0 zero-after=344 cc-after=94 beyond=none
+observe create-buffer-hmac-reusable-MD5-short1 size=373 st=0x0 handle=in-buffer:0 used=213 last=343 destroy=0x0 zero-after=344 cc-after=29 beyond=none
+observe create-buffer-hmac-reusable-MD5-offset1 size=374 st=0x0 handle=in-buffer:15 used=213 last=358 destroy=0x0 zero-after=344 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD5-offset8 size=374 st=0x0 handle=in-buffer:8 used=213 last=351 destroy=0x0 zero-after=344 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD5-offset15 size=374 st=0x0 handle=in-buffer:1 used=213 last=344 destroy=0x0 zero-after=344 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD5-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-reusable-MD5-null-with-len size=374 st=0xc000000d out=untouched
+observe create-min-hmac-reusable-MD5-0 min=352 refused-st=0xc0000023
+observe create-min-hmac-reusable-MD5-1 min=367 refused-st=0xc0000023
+observe create-min-hmac-reusable-MD5-15 min=353 refused-st=0xc0000023
+observe create-provider-plain-MD4 objlen=310 st=0x0 out=set align16=yes heap=process heapsize=310 destroy=0x0
+observe create-buffer-plain-MD4-exact size=310 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD4-plus64 size=374 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=94 beyond=none
+observe create-buffer-plain-MD4-short1 size=309 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=29 beyond=none
+observe create-buffer-plain-MD4-offset1 size=310 st=0x0 handle=in-buffer:15 used=181 last=302 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD4-offset8 size=310 st=0x0 handle=in-buffer:8 used=181 last=295 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD4-offset15 size=310 st=0x0 handle=in-buffer:1 used=181 last=288 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD4-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-plain-MD4-null-with-len size=310 st=0xc000000d out=untouched
+observe create-min-plain-MD4-0 min=288 refused-st=0xc0000023
+observe create-min-plain-MD4-1 min=303 refused-st=0xc0000023
+observe create-min-plain-MD4-15 min=289 refused-st=0xc0000023
+observe create-provider-hmac-MD4 objlen=310 st=0x0 out=set align16=yes heap=process heapsize=310 destroy=0x0
+observe create-buffer-hmac-MD4-exact size=310 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-MD4-plus64 size=374 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=94 beyond=none
+observe create-buffer-hmac-MD4-short1 size=309 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=29 beyond=none
+observe create-buffer-hmac-MD4-offset1 size=310 st=0x0 handle=in-buffer:15 used=181 last=302 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-MD4-offset8 size=310 st=0x0 handle=in-buffer:8 used=181 last=295 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-MD4-offset15 size=310 st=0x0 handle=in-buffer:1 used=181 last=288 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-MD4-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-MD4-null-with-len size=310 st=0xc000000d out=untouched
+observe create-min-hmac-MD4-0 min=288 refused-st=0xc0000023
+observe create-min-hmac-MD4-1 min=303 refused-st=0xc0000023
+observe create-min-hmac-MD4-15 min=289 refused-st=0xc0000023
+observe create-provider-reusable-MD4 objlen=310 st=0x0 out=set align16=yes heap=process heapsize=310 destroy=0x0
+observe create-buffer-reusable-MD4-exact size=310 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD4-plus64 size=374 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=94 beyond=none
+observe create-buffer-reusable-MD4-short1 size=309 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=29 beyond=none
+observe create-buffer-reusable-MD4-offset1 size=310 st=0x0 handle=in-buffer:15 used=181 last=302 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD4-offset8 size=310 st=0x0 handle=in-buffer:8 used=181 last=295 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD4-offset15 size=310 st=0x0 handle=in-buffer:1 used=181 last=288 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD4-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-reusable-MD4-null-with-len size=310 st=0xc000000d out=untouched
+observe create-min-reusable-MD4-0 min=288 refused-st=0xc0000023
+observe create-min-reusable-MD4-1 min=303 refused-st=0xc0000023
+observe create-min-reusable-MD4-15 min=289 refused-st=0xc0000023
+observe create-provider-hmac-reusable-MD4 objlen=310 st=0x0 out=set align16=yes heap=process heapsize=310 destroy=0x0
+observe create-buffer-hmac-reusable-MD4-exact size=310 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD4-plus64 size=374 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=94 beyond=none
+observe create-buffer-hmac-reusable-MD4-short1 size=309 st=0x0 handle=in-buffer:0 used=181 last=287 destroy=0x0 zero-after=280 cc-after=29 beyond=none
+observe create-buffer-hmac-reusable-MD4-offset1 size=310 st=0x0 handle=in-buffer:15 used=181 last=302 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD4-offset8 size=310 st=0x0 handle=in-buffer:8 used=181 last=295 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD4-offset15 size=310 st=0x0 handle=in-buffer:1 used=181 last=288 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD4-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-reusable-MD4-null-with-len size=310 st=0xc000000d out=untouched
+observe create-min-hmac-reusable-MD4-0 min=288 refused-st=0xc0000023
+observe create-min-hmac-reusable-MD4-1 min=303 refused-st=0xc0000023
+observe create-min-hmac-reusable-MD4-15 min=289 refused-st=0xc0000023
+observe create-provider-plain-MD2 objlen=310 st=0x0 out=set align16=yes heap=process heapsize=310 destroy=0x0
+observe create-buffer-plain-MD2-exact size=310 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD2-plus64 size=374 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=94 beyond=none
+observe create-buffer-plain-MD2-short1 size=309 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=29 beyond=none
+observe create-buffer-plain-MD2-offset1 size=310 st=0x0 handle=in-buffer:15 used=257 last=302 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD2-offset8 size=310 st=0x0 handle=in-buffer:8 used=257 last=295 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD2-offset15 size=310 st=0x0 handle=in-buffer:1 used=257 last=288 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-plain-MD2-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-plain-MD2-null-with-len size=310 st=0xc000000d out=untouched
+observe create-min-plain-MD2-0 min=288 refused-st=0xc0000023
+observe create-min-plain-MD2-1 min=303 refused-st=0xc0000023
+observe create-min-plain-MD2-15 min=289 refused-st=0xc0000023
+observe create-provider-hmac-MD2 objlen=310 st=0x0 out=set align16=yes heap=process heapsize=310 destroy=0x0
+observe create-buffer-hmac-MD2-exact size=310 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-MD2-plus64 size=374 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=94 beyond=none
+observe create-buffer-hmac-MD2-short1 size=309 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=29 beyond=none
+observe create-buffer-hmac-MD2-offset1 size=310 st=0x0 handle=in-buffer:15 used=257 last=302 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-MD2-offset8 size=310 st=0x0 handle=in-buffer:8 used=257 last=295 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-MD2-offset15 size=310 st=0x0 handle=in-buffer:1 used=257 last=288 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-MD2-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-MD2-null-with-len size=310 st=0xc000000d out=untouched
+observe create-min-hmac-MD2-0 min=288 refused-st=0xc0000023
+observe create-min-hmac-MD2-1 min=303 refused-st=0xc0000023
+observe create-min-hmac-MD2-15 min=289 refused-st=0xc0000023
+observe create-provider-reusable-MD2 objlen=310 st=0x0 out=set align16=yes heap=process heapsize=310 destroy=0x0
+observe create-buffer-reusable-MD2-exact size=310 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD2-plus64 size=374 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=94 beyond=none
+observe create-buffer-reusable-MD2-short1 size=309 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=29 beyond=none
+observe create-buffer-reusable-MD2-offset1 size=310 st=0x0 handle=in-buffer:15 used=257 last=302 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD2-offset8 size=310 st=0x0 handle=in-buffer:8 used=257 last=295 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD2-offset15 size=310 st=0x0 handle=in-buffer:1 used=257 last=288 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-reusable-MD2-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-reusable-MD2-null-with-len size=310 st=0xc000000d out=untouched
+observe create-min-reusable-MD2-0 min=288 refused-st=0xc0000023
+observe create-min-reusable-MD2-1 min=303 refused-st=0xc0000023
+observe create-min-reusable-MD2-15 min=289 refused-st=0xc0000023
+observe create-provider-hmac-reusable-MD2 objlen=310 st=0x0 out=set align16=yes heap=process heapsize=310 destroy=0x0
+observe create-buffer-hmac-reusable-MD2-exact size=310 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD2-plus64 size=374 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=94 beyond=none
+observe create-buffer-hmac-reusable-MD2-short1 size=309 st=0x0 handle=in-buffer:0 used=257 last=287 destroy=0x0 zero-after=280 cc-after=29 beyond=none
+observe create-buffer-hmac-reusable-MD2-offset1 size=310 st=0x0 handle=in-buffer:15 used=257 last=302 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD2-offset8 size=310 st=0x0 handle=in-buffer:8 used=257 last=295 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD2-offset15 size=310 st=0x0 handle=in-buffer:1 used=257 last=288 destroy=0x0 zero-after=280 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-MD2-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-reusable-MD2-null-with-len size=310 st=0xc000000d out=untouched
+observe create-min-hmac-reusable-MD2-0 min=288 refused-st=0xc0000023
+observe create-min-hmac-reusable-MD2-1 min=303 refused-st=0xc0000023
+observe create-min-hmac-reusable-MD2-15 min=289 refused-st=0xc0000023
+observe create-provider-plain-AES-GMAC objlen=2918 st=0x0 out=set align16=yes heap=process heapsize=2918 destroy=0x0
+observe create-buffer-plain-AES-GMAC-exact size=2918 st=0x0 handle=in-buffer:0 used=1552 last=2759 destroy=0x0 zero-after=2888 cc-after=30 beyond=none
+observe create-buffer-plain-AES-GMAC-plus64 size=2982 st=0x0 handle=in-buffer:0 used=1552 last=2759 destroy=0x0 zero-after=2888 cc-after=94 beyond=none
+observe create-buffer-plain-AES-GMAC-short1 size=2917 st=0x0 handle=in-buffer:0 used=1552 last=2759 destroy=0x0 zero-after=2888 cc-after=29 beyond=none
+observe create-buffer-plain-AES-GMAC-offset1 size=2918 st=0x0 handle=in-buffer:15 used=1552 last=2774 destroy=0x0 zero-after=2888 cc-after=30 beyond=none
+observe create-buffer-plain-AES-GMAC-offset8 size=2918 st=0x0 handle=in-buffer:8 used=1552 last=2767 destroy=0x0 zero-after=2888 cc-after=30 beyond=none
+observe create-buffer-plain-AES-GMAC-offset15 size=2918 st=0x0 handle=in-buffer:1 used=1552 last=2760 destroy=0x0 zero-after=2888 cc-after=30 beyond=none
+observe create-buffer-plain-AES-GMAC-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-plain-AES-GMAC-null-with-len size=2918 st=0xc000000d out=untouched
+observe create-min-plain-AES-GMAC-0 min=2896 refused-st=0xc0000023
+observe create-min-plain-AES-GMAC-1 min=2911 refused-st=0xc0000023
+observe create-min-plain-AES-GMAC-15 min=2897 refused-st=0xc0000023
+observe create-open-hmac-AES-GMAC st=0xc00000bb
+observe create-provider-reusable-AES-GMAC objlen=2918 st=0x0 out=set align16=yes heap=process heapsize=2918 destroy=0x0
+observe create-buffer-reusable-AES-GMAC-exact size=2918 st=0x0 handle=in-buffer:0 used=1552 last=2759 destroy=0x0 zero-after=2888 cc-after=30 beyond=none
+observe create-buffer-reusable-AES-GMAC-plus64 size=2982 st=0x0 handle=in-buffer:0 used=1552 last=2759 destroy=0x0 zero-after=2888 cc-after=94 beyond=none
+observe create-buffer-reusable-AES-GMAC-short1 size=2917 st=0x0 handle=in-buffer:0 used=1552 last=2759 destroy=0x0 zero-after=2888 cc-after=29 beyond=none
+observe create-buffer-reusable-AES-GMAC-offset1 size=2918 st=0x0 handle=in-buffer:15 used=1552 last=2774 destroy=0x0 zero-after=2888 cc-after=30 beyond=none
+observe create-buffer-reusable-AES-GMAC-offset8 size=2918 st=0x0 handle=in-buffer:8 used=1552 last=2767 destroy=0x0 zero-after=2888 cc-after=30 beyond=none
+observe create-buffer-reusable-AES-GMAC-offset15 size=2918 st=0x0 handle=in-buffer:1 used=1552 last=2760 destroy=0x0 zero-after=2888 cc-after=30 beyond=none
+observe create-buffer-reusable-AES-GMAC-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-reusable-AES-GMAC-null-with-len size=2918 st=0xc000000d out=untouched
+observe create-min-reusable-AES-GMAC-0 min=2896 refused-st=0xc0000023
+observe create-min-reusable-AES-GMAC-1 min=2911 refused-st=0xc0000023
+observe create-min-reusable-AES-GMAC-15 min=2897 refused-st=0xc0000023
+observe create-open-hmac-reusable-AES-GMAC st=0xc00000bb
+observe create-provider-plain-AES-CMAC objlen=806 st=0x0 out=set align16=yes heap=process heapsize=806 destroy=0x0
+observe create-buffer-plain-AES-CMAC-exact size=806 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-plain-AES-CMAC-plus64 size=870 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=94 beyond=none
+observe create-buffer-plain-AES-CMAC-short1 size=805 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=29 beyond=none
+observe create-buffer-plain-AES-CMAC-offset1 size=806 st=0x0 handle=in-buffer:15 used=559 last=782 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-plain-AES-CMAC-offset8 size=806 st=0x0 handle=in-buffer:8 used=559 last=775 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-plain-AES-CMAC-offset15 size=806 st=0x0 handle=in-buffer:1 used=559 last=768 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-plain-AES-CMAC-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-plain-AES-CMAC-null-with-len size=806 st=0xc000000d out=untouched
+observe create-min-plain-AES-CMAC-0 min=784 refused-st=0xc0000023
+observe create-min-plain-AES-CMAC-1 min=799 refused-st=0xc0000023
+observe create-min-plain-AES-CMAC-15 min=785 refused-st=0xc0000023
+observe create-provider-hmac-AES-CMAC objlen=806 st=0x0 out=set align16=yes heap=process heapsize=806 destroy=0x0
+observe create-buffer-hmac-AES-CMAC-exact size=806 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-hmac-AES-CMAC-plus64 size=870 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=94 beyond=none
+observe create-buffer-hmac-AES-CMAC-short1 size=805 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=29 beyond=none
+observe create-buffer-hmac-AES-CMAC-offset1 size=806 st=0x0 handle=in-buffer:15 used=559 last=782 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-hmac-AES-CMAC-offset8 size=806 st=0x0 handle=in-buffer:8 used=559 last=775 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-hmac-AES-CMAC-offset15 size=806 st=0x0 handle=in-buffer:1 used=559 last=768 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-hmac-AES-CMAC-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-AES-CMAC-null-with-len size=806 st=0xc000000d out=untouched
+observe create-min-hmac-AES-CMAC-0 min=784 refused-st=0xc0000023
+observe create-min-hmac-AES-CMAC-1 min=799 refused-st=0xc0000023
+observe create-min-hmac-AES-CMAC-15 min=785 refused-st=0xc0000023
+observe create-provider-reusable-AES-CMAC objlen=806 st=0x0 out=set align16=yes heap=process heapsize=806 destroy=0x0
+observe create-buffer-reusable-AES-CMAC-exact size=806 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-reusable-AES-CMAC-plus64 size=870 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=94 beyond=none
+observe create-buffer-reusable-AES-CMAC-short1 size=805 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=29 beyond=none
+observe create-buffer-reusable-AES-CMAC-offset1 size=806 st=0x0 handle=in-buffer:15 used=559 last=782 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-reusable-AES-CMAC-offset8 size=806 st=0x0 handle=in-buffer:8 used=559 last=775 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-reusable-AES-CMAC-offset15 size=806 st=0x0 handle=in-buffer:1 used=559 last=768 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-reusable-AES-CMAC-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-reusable-AES-CMAC-null-with-len size=806 st=0xc000000d out=untouched
+observe create-min-reusable-AES-CMAC-0 min=784 refused-st=0xc0000023
+observe create-min-reusable-AES-CMAC-1 min=799 refused-st=0xc0000023
+observe create-min-reusable-AES-CMAC-15 min=785 refused-st=0xc0000023
+observe create-provider-hmac-reusable-AES-CMAC objlen=806 st=0x0 out=set align16=yes heap=process heapsize=806 destroy=0x0
+observe create-buffer-hmac-reusable-AES-CMAC-exact size=806 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-AES-CMAC-plus64 size=870 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=94 beyond=none
+observe create-buffer-hmac-reusable-AES-CMAC-short1 size=805 st=0x0 handle=in-buffer:0 used=559 last=767 destroy=0x0 zero-after=776 cc-after=29 beyond=none
+observe create-buffer-hmac-reusable-AES-CMAC-offset1 size=806 st=0x0 handle=in-buffer:15 used=559 last=782 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-AES-CMAC-offset8 size=806 st=0x0 handle=in-buffer:8 used=559 last=775 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-AES-CMAC-offset15 size=806 st=0x0 handle=in-buffer:1 used=559 last=768 destroy=0x0 zero-after=776 cc-after=30 beyond=none
+observe create-buffer-hmac-reusable-AES-CMAC-len0 size=0 st=0xc0000023 handle=untouched
+observe create-buffer-hmac-reusable-AES-CMAC-null-with-len size=806 st=0xc000000d out=untouched
+observe create-min-hmac-reusable-AES-CMAC-0 min=784 refused-st=0xc0000023
+observe create-min-hmac-reusable-AES-CMAC-1 min=799 refused-st=0xc0000023
+observe create-min-hmac-reusable-AES-CMAC-15 min=785 refused-st=0xc0000023
+observe create-secret-plain-SHA256-null0 st=0x0 v=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+observe create-secret-plain-SHA256-empty st=0xc000000d
+observe create-secret-plain-SHA256-len1 st=0xc000000d
+observe create-secret-plain-SHA256-len16 st=0xc000000d
+observe create-secret-plain-SHA256-len24 st=0xc000000d
+observe create-secret-plain-SHA256-len32 st=0xc000000d
+observe create-secret-plain-SHA256-len64 st=0xc000000d
+observe create-secret-plain-SHA256-len65 st=0xc000000d
+observe create-secret-plain-SHA256-len128 st=0xc000000d
+observe create-secret-plain-SHA256-len129 st=0xc000000d
+observe create-secret-plain-SHA256-len200 st=0xc000000d
+observe create-secret-plain-SHA256-null16 st=0xc000000d
+observe create-secret-hmac-SHA256-null0 st=0x0 v=fd7adb152c05ef80dccf50a1fa4c05d5a3ec6da95575fc312ae7c5d091836351
+observe create-secret-hmac-SHA256-empty st=0x0 v=fd7adb152c05ef80dccf50a1fa4c05d5a3ec6da95575fc312ae7c5d091836351
+observe create-secret-hmac-SHA256-len1 st=0x0 v=fd7adb152c05ef80dccf50a1fa4c05d5a3ec6da95575fc312ae7c5d091836351
+observe create-secret-hmac-SHA256-len16 st=0x0 v=d601cc177559b0248459787f7e804ed7f27689b5995c59b661802d9682fdf8d2
+observe create-secret-hmac-SHA256-len24 st=0x0 v=9cf8cb2016f64016683fca8ea163e1f371cac947b29e8b2c2029be8095117f7d
+observe create-secret-hmac-SHA256-len32 st=0x0 v=f0133729c4163dede81e21cd47839256da58171238c8a0d874397c73b14e1e47
+observe create-secret-hmac-SHA256-len64 st=0x0 v=6ab541b4869dca71c4ca11d8bb1b02533b789a557583161429292c7404bc21f6
+observe create-secret-hmac-SHA256-len65 st=0x0 v=dfbffee4671bad00ed5d1e1999d55ed3b0cc774ac357f9ebf649c1612414fcec
+observe create-secret-hmac-SHA256-len128 st=0x0 v=ec0edebcc363f162af8143dcac685ff8cc3a43b35274c4b726d7e8c85a9389cc
+observe create-secret-hmac-SHA256-len129 st=0x0 v=cdf3f0e16eafe0c2d10f72d70fc24daa26320c122dd2c1edcaa54297cc2224da
+observe create-secret-hmac-SHA256-len200 st=0x0 v=9e46e2c4b04219e5432c64395c33a1ed11d947bbeff71f5e610a8a98da5599bc
+observe create-secret-hmac-SHA256-null16 st=exc:0xc0000005
+observe create-secret-hmac-SHA512-null0 st=0x0 v=29689f6b79a8dd686068c2eeae97fd8769ad3ba65cb5381f838358a8045a358ee3ba1739c689c7805e31734fb6072f87261d1256995370d55725cba00d10bdd0
+observe create-secret-hmac-SHA512-empty st=0x0 v=29689f6b79a8dd686068c2eeae97fd8769ad3ba65cb5381f838358a8045a358ee3ba1739c689c7805e31734fb6072f87261d1256995370d55725cba00d10bdd0
+observe create-secret-hmac-SHA512-len1 st=0x0 v=29689f6b79a8dd686068c2eeae97fd8769ad3ba65cb5381f838358a8045a358ee3ba1739c689c7805e31734fb6072f87261d1256995370d55725cba00d10bdd0
+observe create-secret-hmac-SHA512-len16 st=0x0 v=0764a658eb3e2fb02c067293cdaa3c05287315f2d3b45a2810201e26c3893548e9eaca72f02e041920317168b57a8640291b3bb7aa4a5faf8026b4ad235ac425
+observe create-secret-hmac-SHA512-len24 st=0x0 v=9fac7ba80ff440233e151b556a8427b7374f06c4b3f2fd9f8230038ebff63e57762ac57636cad96809d631d82d329e2ec5e951d1dc2490597e223b9381b6410f
+observe create-secret-hmac-SHA512-len32 st=0x0 v=69d4a21e226bf0d348cb9a847c01cf24e93e8ac30d7c951704b936f82f795a624b470e23abd33ac8700e797f0f2a499b932bac7d283bbbb37d8fecf70d5e08a7
+observe create-secret-hmac-SHA512-len64 st=0x0 v=6676a206912b5136ef92d5345fb1d39848bdce03485cc2ec0761505d0659ba2f32445f2e2783096f004e4960e4ab9b35faf57d6041f7604526d5f94cf75021bd
+observe create-secret-hmac-SHA512-len65 st=0x0 v=d8d7c41f0d7672e4fbc8d1de9a03ea3ee93861960c25e6d9a6e05a789b67fed036c396b060aed69860e3a15923f139d0bd1865f302854b76e8c655a93795c55c
+observe create-secret-hmac-SHA512-len128 st=0x0 v=b63d28cd593ad7e8f0e3168367471441d9668b5fb970a620994e8e1c7b02d0d2b17f55eb1bf5916465ae8bfcafad706e29cbe258ac4a2d4014190ec0b3abe827
+observe create-secret-hmac-SHA512-len129 st=0x0 v=767a0a8da500b0f4b08ac06b7535b29cb7f4449beee8e8094e8cb6e8fa7c51049f9964e868da0504100c0ffb79a8f6542d8ed75b096472bd667ece4522d8cd3f
+observe create-secret-hmac-SHA512-len200 st=0x0 v=4319a6f0a1f256bd58e92f10f14b80a68042694625f8afdceff857a255d5756160447262314594a30f122eb81428c55c1da267dadcaa0c6f9c8e3daf17bb19e7
+observe create-secret-hmac-SHA512-null16 st=exc:0xc0000005
+observe create-secret-hmac-MD2-null0 st=0x0 v=17b0f48a8ee89e4c7748890ea9d31b90
+observe create-secret-hmac-MD2-empty st=0x0 v=17b0f48a8ee89e4c7748890ea9d31b90
+observe create-secret-hmac-MD2-len1 st=0x0 v=17b0f48a8ee89e4c7748890ea9d31b90
+observe create-secret-hmac-MD2-len16 st=0x0 v=f85b118422da4ccb735b71f398e24539
+observe create-secret-hmac-MD2-len24 st=0x0 v=b108b82e5be640b7898380e1a0bf4f37
+observe create-secret-hmac-MD2-len32 st=0x0 v=9a1a7b63ba6d4b4d6e6b9481eb4af41d
+observe create-secret-hmac-MD2-len64 st=0x0 v=8a50c2d820c594eae68c24d9fd4e2a03
+observe create-secret-hmac-MD2-len65 st=0x0 v=9e57df21fc865a3d21a903ba5f38d726
+observe create-secret-hmac-MD2-len128 st=0x0 v=7c94c49458aee55cebc243c72ff4c2e1
+observe create-secret-hmac-MD2-len129 st=0x0 v=91f9785e6eb71d01d7f456b207e2fed7
+observe create-secret-hmac-MD2-len200 st=0x0 v=5aaed2a57cd7aabf06f95c9add5ad4bc
+observe create-secret-hmac-MD2-null16 st=exc:0xc0000005
+observe create-secret-mac-AES-CMAC-null0 st=0xc000000d
+observe create-secret-mac-AES-CMAC-empty st=0xc000000d
+observe create-secret-mac-AES-CMAC-len1 st=0xc000000d
+observe create-secret-mac-AES-CMAC-len16 st=0x0 v=0a54a6a425d48438c3f8bbe09bf944cc
+observe create-secret-mac-AES-CMAC-len24 st=0x0 v=102eaa09d20c0bbb9b350813755592fc
+observe create-secret-mac-AES-CMAC-len32 st=0x0 v=3ade00807383ab0869d9a73c486a5315
+observe create-secret-mac-AES-CMAC-len64 st=0xc000000d
+observe create-secret-mac-AES-CMAC-len65 st=0xc000000d
+observe create-secret-mac-AES-CMAC-len128 st=0xc000000d
+observe create-secret-mac-AES-CMAC-len129 st=0xc000000d
+observe create-secret-mac-AES-CMAC-len200 st=0xc000000d
+observe create-secret-mac-AES-CMAC-null16 st=exc:0xc0000005
+observe create-secret-mac-AES-GMAC-null0 st=0xc0000206
+observe create-secret-mac-AES-GMAC-empty st=0xc0000206
+observe create-secret-mac-AES-GMAC-len1 st=0xc0000206
+observe create-secret-mac-AES-GMAC-len16 st=0xc000042a
+observe create-secret-mac-AES-GMAC-len24 st=0xc000042a
+observe create-secret-mac-AES-GMAC-len32 st=0xc000042a
+observe create-secret-mac-AES-GMAC-len64 st=0xc0000206
+observe create-secret-mac-AES-GMAC-len65 st=0xc0000206
+observe create-secret-mac-AES-GMAC-len128 st=0xc0000206
+observe create-secret-mac-AES-GMAC-len129 st=0xc0000206
+observe create-secret-mac-AES-GMAC-len200 st=0xc0000206
+observe create-secret-mac-AES-GMAC-null16 st=exc:0xc0000005
+observe create-secret-hmac-MD5-null0 st=0x0 v=dd2701993d29fdd0b032c233cec63403
+observe create-secret-hmac-MD5-empty st=0x0 v=dd2701993d29fdd0b032c233cec63403
+observe create-secret-hmac-MD5-len1 st=0x0 v=dd2701993d29fdd0b032c233cec63403
+observe create-secret-hmac-MD5-len16 st=0x0 v=773369799e54eb49ff21e6f963e5bb49
+observe create-secret-hmac-MD5-len24 st=0x0 v=c5ce2b78cd24ebf0ea0353b8928afa28
+observe create-secret-hmac-MD5-len32 st=0x0 v=402b833eacaf1bff45d89bba5d52c9da
+observe create-secret-hmac-MD5-len64 st=0x0 v=a0d72bdfa6e9cd3a56e660eca892bfb0
+observe create-secret-hmac-MD5-len65 st=0x0 v=5b85979048f0effd21a05556dfa2faac
+observe create-secret-hmac-MD5-len128 st=0x0 v=dd27a3b6faa4fa850ce84947265d3b00
+observe create-secret-hmac-MD5-len129 st=0x0 v=845661aac853ae28dd561256f7852714
+observe create-secret-hmac-MD5-len200 st=0x0 v=097b4b5c980d43c1355fbf904bbcf313
+observe create-secret-hmac-MD5-null16 st=exc:0xc0000005
+observe create-flags-plain-SHA256-0x0 st=0x0 out=set reusable-prop=0
+observe create-flags-plain-SHA256-0x1 st=0xc000000d out=untouched
+observe create-flags-plain-SHA256-0x2 st=0xc000000d out=untouched
+observe create-flags-plain-SHA256-0x4 st=0xc000000d out=untouched
+observe create-flags-plain-SHA256-0x8 st=0xc000000d out=untouched
+observe create-flags-plain-SHA256-0x10 st=0xc000000d out=untouched
+observe create-flags-plain-SHA256-0x20 st=0x0 out=set reusable-prop=1
+observe create-flags-plain-SHA256-0x40 st=0xc000000d out=untouched
+observe create-flags-plain-SHA256-0x80 st=0xc000000d out=untouched
+observe create-flags-plain-SHA256-0x100 st=0xc000000d out=untouched
+observe create-flags-plain-SHA256-0x21 st=0xc000000d out=untouched
+observe create-flags-plain-SHA256-0x80000000 st=0xc000000d out=untouched
+observe create-flags-hmac-SHA256-0x0 st=0x0 out=set reusable-prop=0
+observe create-flags-hmac-SHA256-0x1 st=0xc000000d out=untouched
+observe create-flags-hmac-SHA256-0x2 st=0xc000000d out=untouched
+observe create-flags-hmac-SHA256-0x4 st=0xc000000d out=untouched
+observe create-flags-hmac-SHA256-0x8 st=0xc000000d out=untouched
+observe create-flags-hmac-SHA256-0x10 st=0xc000000d out=untouched
+observe create-flags-hmac-SHA256-0x20 st=0x0 out=set reusable-prop=1
+observe create-flags-hmac-SHA256-0x40 st=0xc000000d out=untouched
+observe create-flags-hmac-SHA256-0x80 st=0xc000000d out=untouched
+observe create-flags-hmac-SHA256-0x100 st=0xc000000d out=untouched
+observe create-flags-hmac-SHA256-0x21 st=0xc000000d out=untouched
+observe create-flags-hmac-SHA256-0x80000000 st=0xc000000d out=untouched
+observe create-reusable-handle-SHA256-flags0 st=0x0 reusable-prop=1 finish=0x0 data-after=0x0 finish-after=0x0 same=yes
+observe create-handle-null st=0xc0000008 out=untouched
+observe create-handle-hash-handle st=0xc0000008 out=untouched
+observe create-handle-pbkdf2-alg st=0xc00000bb out=untouched
+observe create-handle-aes-alg st=0xc00000bb out=untouched
+observe create-handle-rng-alg st=0xc00000bb out=untouched
+observe create-handle-kdf-key st=0xc0000008 out=untouched
+observe create-handle-zeroed-block st=0xc0000008 out=untouched
+observe create-handle-pseudo-sha256 st=0x0 out=set prov-st=0x0 prov=other finish=0x0 v=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+observe create-handle-pseudo-sha256-secret st=0xc000000d out=untouched
+observe create-handle-pseudo-hmac-sha256 st=0x0 out=set prov-st=0x0 prov=other finish=0x0 v=e8979b7170d74b04752ac25577e23137cfa7270e56a0b04d528c4d58405bedd3
+observe create-handle-pseudo-hmac-sha256-nosecret st=0x0 out=set prov-st=0x0 prov=other finish=0x0 v=fd7adb152c05ef80dccf50a1fa4c05d5a3ec6da95575fc312ae7c5d091836351
+observe create-handle-pseudo-aes-cmac st=0x0 out=set prov-st=0x0 prov=other finish=0x0 v=ed38f8e121ec79ed6368637dad50847d
+observe create-handle-pseudo-aes-gmac st=0x0 out=set prov-st=0x0 prov=other finish=0xc000042a
+observe create-handle-pseudo-hmac-md2 st=0x0 out=set prov-st=0x0 prov=other finish=0x0 v=8e755f379b84f068d9e779223016be8b
+observe create-handle-pseudo-aes-cbc st=0xc00000bb out=untouched
+observe create-handle-pseudo-pbkdf2 st=0xc00000bb out=untouched
+observe create-handle-pseudo-unknown st=0xc00000bb out=untouched
+observe create-null-out st=0xc000000d
+observe begin-data 
+observe data-plain-cases null0=0x0 buf0=0x0 null3=exc:0xc0000005 flags1=0xc000000d flags80000000=0xc000000d abc=0x0 finish=0x0 v=0c388e5d8f00b9d77e8bd2a7aaca18f68063f6e5f7c9c4a9cacaa7d21f8dc165 data-after-finish=0xc0000008 finish-after-finish=0xc0000008 data-again=0xc0000008
+observe data-hmac-cases null0=0x0 buf0=0x0 null3=exc:0xc0000005 flags1=0xc000000d flags80000000=0xc000000d abc=0x0 finish=0x0 v=2dd1073f6726f114208d5cd592c36f15b5dd9df8d8bf75cfe216eee72420d6a8 data-after-finish=0xc0000008 finish-after-finish=0xc0000008 data-again=0xc0000008
+observe data-reusable-cases null0=0x0 buf0=0x0 null3=exc:0xc0000005 flags1=0xc000000d flags80000000=0xc000000d abc=0x0 finish=0x0 v=0c388e5d8f00b9d77e8bd2a7aaca18f68063f6e5f7c9c4a9cacaa7d21f8dc165 data-after-finish=0x0 finish-after-finish=0x0 same-as-abc=no data-again=0x0
+observe data-hmac-reusable-cases null0=0x0 buf0=0x0 null3=exc:0xc0000005 flags1=0xc000000d flags80000000=0xc000000d abc=0x0 finish=0x0 v=2dd1073f6726f114208d5cd592c36f15b5dd9df8d8bf75cfe216eee72420d6a8 data-after-finish=0x0 finish-after-finish=0x0 same-as-abc=no data-again=0x0
+observe data-large st=0x0 same=yes
+observe data-handles null=0xc0000008 alg=0xc0000008 pseudo=exc:0xc0000005 kdf-key=0xc0000008
+observe begin-finish 
+observe finish-plain-SHA256-short1 cb=31 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA256-long1 cb=33 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA256-double cb=64 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA256-zero cb=0 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA256-null-len cb=32 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA256-null-zero cb=0 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA256-flags-0x1 st=0xc000000d
+observe finish-plain-SHA256-flags-0x2 st=0xc000000d
+observe finish-plain-SHA256-flags-0x10 st=0xc000000d
+observe finish-plain-SHA256-flags-0x80000000 st=0xc000000d
+observe finish-plain-SHA256-twice first=0x0 second=0xc0000008 data=0xc0000008 third=0xc0000008
+observe finish-plain-SHA1-short1 cb=19 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA1-long1 cb=21 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA1-double cb=40 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA1-zero cb=0 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA1-null-len cb=20 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA1-null-zero cb=0 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-plain-SHA1-flags-0x1 st=0xc000000d
+observe finish-plain-SHA1-flags-0x2 st=0xc000000d
+observe finish-plain-SHA1-flags-0x10 st=0xc000000d
+observe finish-plain-SHA1-flags-0x80000000 st=0xc000000d
+observe finish-plain-SHA1-twice first=0x0 second=0xc0000008 data=0xc0000008 third=0xc0000008
+observe finish-reusable-SHA256-short1 cb=31 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-reusable-SHA256-long1 cb=33 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-reusable-SHA256-double cb=64 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-reusable-SHA256-zero cb=0 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-reusable-SHA256-null-len cb=32 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-reusable-SHA256-null-zero cb=0 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-reusable-SHA256-flags-0x1 st=0xc000000d
+observe finish-reusable-SHA256-flags-0x2 st=0xc000000d
+observe finish-reusable-SHA256-flags-0x10 st=0xc000000d
+observe finish-reusable-SHA256-flags-0x80000000 st=0xc000000d
+observe finish-reusable-SHA256-twice first=0x0 second=0x0 second-is-empty-input=yes data=0x0 third=0x0 third-same-as-abc=yes
+observe finish-hmac-SHA256-short1 cb=31 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-hmac-SHA256-long1 cb=33 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-hmac-SHA256-double cb=64 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-hmac-SHA256-zero cb=0 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-hmac-SHA256-null-len cb=32 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-hmac-SHA256-null-zero cb=0 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-hmac-SHA256-flags-0x1 st=0xc000000d
+observe finish-hmac-SHA256-flags-0x2 st=0xc000000d
+observe finish-hmac-SHA256-flags-0x10 st=0xc000000d
+observe finish-hmac-SHA256-flags-0x80000000 st=0xc000000d
+observe finish-hmac-SHA256-twice first=0x0 second=0xc0000008 data=0xc0000008 third=0xc0000008
+observe finish-cmac-AES-CMAC-short1 cb=15 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-cmac-AES-CMAC-long1 cb=17 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-cmac-AES-CMAC-double cb=32 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-cmac-AES-CMAC-zero cb=0 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-cmac-AES-CMAC-null-len cb=16 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-cmac-AES-CMAC-null-zero cb=0 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-cmac-AES-CMAC-flags-0x1 st=0xc000000d
+observe finish-cmac-AES-CMAC-flags-0x2 st=0xc000000d
+observe finish-cmac-AES-CMAC-flags-0x10 st=0xc000000d
+observe finish-cmac-AES-CMAC-flags-0x80000000 st=0xc000000d
+observe finish-cmac-AES-CMAC-twice first=0x0 second=0xc0000008 data=0xc0000008 third=0xc0000008
+observe finish-plain-MD2-short1 cb=15 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-MD2-long1 cb=17 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-MD2-double cb=32 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-MD2-zero cb=0 st=0xc000000d written=none then-exact=0x0 same-as-abc=yes
+observe finish-plain-MD2-null-len cb=16 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-plain-MD2-null-zero cb=0 st=0xc000000d then-exact=0x0 same-as-abc=yes
+observe finish-plain-MD2-flags-0x1 st=0xc000000d
+observe finish-plain-MD2-flags-0x2 st=0xc000000d
+observe finish-plain-MD2-flags-0x10 st=0xc000000d
+observe finish-plain-MD2-flags-0x80000000 st=0xc000000d
+observe finish-plain-MD2-twice first=0x0 second=0xc0000008 data=0xc0000008 third=0xc0000008
+observe finish-handles null=0xc0000008 alg=0xc0000008 pseudo=exc:0xc0000005
+observe begin-dup 
+observe dup-plain-SHA256-provider size=0 st=0x0 out=set heap=process heapsize=326 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0
+observe dup-plain-SHA256-exact size=326 st=0x0 handle=in-buffer:0 used=288 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=296
+observe dup-plain-SHA256-short1 size=325 st=0x0 handle=in-buffer:0 used=288 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=296
+observe dup-plain-SHA256-offset1 size=326 st=0x0 handle=in-buffer:15 used=288 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=296
+observe dup-plain-SHA256-len0 size=0 st=0xc0000023 handle=untouched
+observe dup-plain-SHA256-null-len size=326 st=0xc000000d out=untouched
+observe dup-plain-SHA256-cases flags1=0xc000000d flags80000000=0xc000000d null-out=0xc000000d after-finish=0x0 after-finish-dup-data=0xc0000008 after-finish-dup-finish=0xc0000008
+observe dup-plain-SHA256-min min=304 refused-st=0xc0000023
+observe dup-reusable-SHA256-provider size=0 st=0x0 out=set heap=process heapsize=326 reusable-prop=1 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0x0 dup-destroy=0x0
+observe dup-reusable-SHA256-exact size=326 st=0x0 handle=in-buffer:0 used=288 reusable-prop=1 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0x0 dup-destroy=0x0 zero-after=296
+observe dup-reusable-SHA256-short1 size=325 st=0x0 handle=in-buffer:0 used=288 reusable-prop=1 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0x0 dup-destroy=0x0 zero-after=296
+observe dup-reusable-SHA256-offset1 size=326 st=0x0 handle=in-buffer:15 used=288 reusable-prop=1 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0x0 dup-destroy=0x0 zero-after=296
+observe dup-reusable-SHA256-len0 size=0 st=0xc0000023 handle=untouched
+observe dup-reusable-SHA256-null-len size=326 st=0xc000000d out=untouched
+observe dup-reusable-SHA256-cases flags1=0xc000000d flags80000000=0xc000000d null-out=0xc000000d after-finish=0x0 after-finish-dup-data=0x0 after-finish-dup-finish=0x0 after-finish-dup-same-as-abc=yes
+observe dup-reusable-SHA256-min min=304 refused-st=0xc0000023
+observe dup-hmac-SHA256-provider size=0 st=0x0 out=set heap=process heapsize=422 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0
+observe dup-hmac-SHA256-exact size=422 st=0x0 handle=in-buffer:0 used=384 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=392
+observe dup-hmac-SHA256-short1 size=421 st=0x0 handle=in-buffer:0 used=384 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=392
+observe dup-hmac-SHA256-offset1 size=422 st=0x0 handle=in-buffer:15 used=384 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=392
+observe dup-hmac-SHA256-len0 size=0 st=0xc0000023 handle=untouched
+observe dup-hmac-SHA256-null-len size=422 st=0xc000000d out=untouched
+observe dup-hmac-SHA256-cases flags1=0xc000000d flags80000000=0xc000000d null-out=0xc000000d after-finish=0x0 after-finish-dup-data=0xc0000008 after-finish-dup-finish=0xc0000008
+observe dup-hmac-SHA256-min min=400 refused-st=0xc0000023
+observe dup-hmac-reusable-SHA512-provider size=0 st=0x0 out=set heap=process heapsize=582 reusable-prop=1 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0x0 dup-destroy=0x0
+observe dup-hmac-reusable-SHA512-exact size=582 st=0x0 handle=in-buffer:0 used=541 reusable-prop=1 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0x0 dup-destroy=0x0 zero-after=552
+observe dup-hmac-reusable-SHA512-short1 size=581 st=0x0 handle=in-buffer:0 used=541 reusable-prop=1 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0x0 dup-destroy=0x0 zero-after=552
+observe dup-hmac-reusable-SHA512-offset1 size=582 st=0x0 handle=in-buffer:15 used=541 reusable-prop=1 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0x0 dup-destroy=0x0 zero-after=552
+observe dup-hmac-reusable-SHA512-len0 size=0 st=0xc0000023 handle=untouched
+observe dup-hmac-reusable-SHA512-null-len size=582 st=0xc000000d out=untouched
+observe dup-hmac-reusable-SHA512-cases flags1=0xc000000d flags80000000=0xc000000d null-out=0xc000000d after-finish=0x0 after-finish-dup-data=0x0 after-finish-dup-finish=0x0 after-finish-dup-same-as-abc=yes
+observe dup-hmac-reusable-SHA512-min min=560 refused-st=0xc0000023
+observe dup-cmac-AES-CMAC-provider size=0 st=0x0 out=set heap=process heapsize=806 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0
+observe dup-cmac-AES-CMAC-exact size=806 st=0x0 handle=in-buffer:0 used=766 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=776
+observe dup-cmac-AES-CMAC-short1 size=805 st=0x0 handle=in-buffer:0 used=766 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=776
+observe dup-cmac-AES-CMAC-offset1 size=806 st=0x0 handle=in-buffer:15 used=766 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=776
+observe dup-cmac-AES-CMAC-len0 size=0 st=0xc0000023 handle=untouched
+observe dup-cmac-AES-CMAC-null-len size=806 st=0xc000000d out=untouched
+observe dup-cmac-AES-CMAC-cases flags1=0xc000000d flags80000000=0xc000000d null-out=0xc000000d after-finish=0x0 after-finish-dup-data=0xc0000008 after-finish-dup-finish=0xc0000008
+observe dup-cmac-AES-CMAC-min min=784 refused-st=0xc0000023
+observe dup-plain-MD4-provider size=0 st=0x0 out=set heap=process heapsize=310 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0
+observe dup-plain-MD4-exact size=310 st=0x0 handle=in-buffer:0 used=272 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=280
+observe dup-plain-MD4-short1 size=309 st=0x0 handle=in-buffer:0 used=272 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=280
+observe dup-plain-MD4-offset1 size=310 st=0x0 handle=in-buffer:15 used=272 reusable-prop=0 orig-finish=0x0 orig-same=yes dup-finish=0x0 dup-same=yes dup-data-after-finish=0xc0000008 dup-destroy=0x0 zero-after=280
+observe dup-plain-MD4-len0 size=0 st=0xc0000023 handle=untouched
+observe dup-plain-MD4-null-len size=310 st=0xc000000d out=untouched
+observe dup-plain-MD4-cases flags1=0xc000000d flags80000000=0xc000000d null-out=0xc000000d after-finish=0x0 after-finish-dup-data=0xc0000008 after-finish-dup-finish=0xc0000008
+observe dup-plain-MD4-min min=288 refused-st=0xc0000023
+observe dup-handles null=0xc0000008 alg=0xc0000008 out=untouched
+observe begin-destroy 
+observe destroy-twice first=0x0 second=0xc000000d
+observe destroy-buffer used=192 st=0x0 zero-after=296 cc-after=30 data-after=0xc0000008 again=0xc000000d
+observe destroy-handles null=0xc000000d alg=0xc000000d pseudo=exc:0xc0000005 kdf-key=0xc000000d kdf-key-destroykey=0x0 zeroed-block=0xc000000d
+observe begin-oneshot 
+observe oneshot-plain-SHA1 st=0x0 v=a9993e364706816aba3e25717850c26c9cd0d89d same-as-create=yes secret=0xc000000d
+observe oneshot-hmac-SHA1 st=0x0 v=03e3f38a8c3ad4419f631e2d1d5fd22d82385370 same-as-create=yes nosecret=0x0 v2=9b4a918f398d74d3e367970aba3cbe54e4d2b5d9
+observe oneshot-plain-SHA256 st=0x0 v=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad same-as-create=yes secret=0xc000000d
+observe oneshot-hmac-SHA256 st=0x0 v=e8979b7170d74b04752ac25577e23137cfa7270e56a0b04d528c4d58405bedd3 same-as-create=yes nosecret=0x0 v2=fd7adb152c05ef80dccf50a1fa4c05d5a3ec6da95575fc312ae7c5d091836351
+observe oneshot-plain-SHA384 st=0x0 v=cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7 same-as-create=yes secret=0xc000000d
+observe oneshot-hmac-SHA384 st=0x0 v=955baf2c8138ff61c5973cb8f712fde17ef528aab46a394d24e29fb3c80cee1bdcc2bf509bfca53a8acfdef4beca2891 same-as-create=yes nosecret=0x0 v2=948f7c5caa500c31d7d4a0f52f3e3da7e33c8a9fe6ef528b8a9ac3e4adc4e24d908e6f40b737510e82354759dc5e9f06
+observe oneshot-plain-SHA512 st=0x0 v=ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f same-as-create=yes secret=0xc000000d
+observe oneshot-hmac-SHA512 st=0x0 v=bf42cee40d5a6e4d0a5e6c5919a49c088d55708d13e28df109ee13db7ca98debc3ee0610500f8aa172c2884afa26100ebea8cad63855c5c105435731e75be4df same-as-create=yes nosecret=0x0 v2=29689f6b79a8dd686068c2eeae97fd8769ad3ba65cb5381f838358a8045a358ee3ba1739c689c7805e31734fb6072f87261d1256995370d55725cba00d10bdd0
+observe oneshot-plain-MD5 st=0x0 v=900150983cd24fb0d6963f7d28e17f72 same-as-create=yes secret=0xc000000d
+observe oneshot-hmac-MD5 st=0x0 v=a7f5783fb7ea827206483b5dbde672db same-as-create=yes nosecret=0x0 v2=dd2701993d29fdd0b032c233cec63403
+observe oneshot-plain-MD4 st=0x0 v=a448017aaf21d8525fc10ae87aa6729d same-as-create=yes secret=0xc000000d
+observe oneshot-hmac-MD4 st=0x0 v=b0c4cf33ffe4da86f6738c8a21c7206b same-as-create=yes nosecret=0x0 v2=98444df21715fe461af8e4f8d5eaa5cf
+observe oneshot-plain-MD2 st=0x0 v=da853b0d3f88d99b30283a69e6ded6bb same-as-create=yes secret=0xc000000d
+observe oneshot-hmac-MD2 st=0x0 v=8e755f379b84f068d9e779223016be8b same-as-create=yes nosecret=0x0 v2=17b0f48a8ee89e4c7748890ea9d31b90
+observe oneshot-plain-AES-GMAC st=0xc000042a nosecret=0xc0000206
+observe oneshot-plain-AES-CMAC st=0x0 v=ed38f8e121ec79ed6368637dad50847d same-as-create=yes nosecret=0xc000000d
+observe oneshot-hmac-AES-CMAC st=0x0 v=ed38f8e121ec79ed6368637dad50847d same-as-create=yes nosecret=0xc000000d
+observe oneshot-cases-SHA256 out31=0xc000000d w31=none out33=0xc000000d out0=0xc000000d outnull=0xc000000d in-null0=0x0 v=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 in-null3=exc:0xc0000005 secret-null16=0xc000000d
+observe oneshot-handles reusable=0x0 null=0xc0000008 aes=0xc00000bb pbkdf2=0xc00000bb pseudo-sha256=0x0 pseudo-hmac-sha256=0x0 v=e8979b7170d74b04752ac25577e23137cfa7270e56a0b04d528c4d58405bedd3 pseudo-aes-cmac=0x0 pseudo-aes-gmac=0xc000042a
+observe begin-hprops 
+observe hprops-sha256-ObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 b-past=none v=SHA256 nul=6
+observe hprops-sha256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe hprops-sha256-BlockLength q=0xc00000bb:untouched
+observe hprops-sha256-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=32
+observe hprops-sha256-HashBlockLength q=0xc00000bb:untouched
+observe hprops-sha256-KeyLengths q=0xc00000bb:untouched
+observe hprops-sha256-KeyLength q=0xc00000bb:untouched
+observe hprops-sha256-KeyObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-KeyStrength q=0xc00000bb:untouched
+observe hprops-sha256-BlockSizeList q=0xc00000bb:untouched
+observe hprops-sha256-ChainingMode q=0xc00000bb:untouched
+observe hprops-sha256-AuthTagLength q=0xc00000bb:untouched
+observe hprops-sha256-EffectiveKeyLength q=0xc00000bb:untouched
+observe hprops-sha256-MessageBlockLength q=0xc00000bb:untouched
+observe hprops-sha256-MultiObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-sha256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-sha256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=2
+observe hprops-sha256-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 b-past=none v=02000000cccccccce06c3908f77f00000d000000cccccccc006d3908f77f00000b000000cccccccc0d6d3908f77f0000060960864801650304020105000609608648016503040201
+observe hprops-sha256-IV q=0xc00000bb:untouched
+observe hprops-sha256-HkdfHashAlgorithm q=0xc00000bb:untouched
+observe hprops-sha256-HkdfSaltAndFinalize q=0xc00000bb:untouched
+observe hprops-sha256-HkdfPrkAndFinalize q=0xc00000bb:untouched
+observe hprops-sha256-PaddingSchemes q=0xc00000bb:untouched
+observe hprops-sha256-SignatureLength q=0xc00000bb:untouched
+observe hprops-sha256-PublicKeyLength q=0xc00000bb:untouched
+observe hprops-sha256-neg flags1=0xc000000d null-cb=0xc000000d null-name=0xc000000d lowercase=0xc00000bb unknown=0xc00000bb
+observe hprops-sha256-set ChainingMode=0xc00000bb ObjectLength=0xc00000bb HashDigestLength=0xc00000bb AlgorithmName=0xc00000bb IsReusableHash=0xc00000bb NoSuchProperty=0xc00000bb MessageBlockLength=0xc00000bb ChainingModeECB=0xc00000bb
+observe hprops-sha256-buffer-ObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 b-past=none v=SHA256 nul=6
+observe hprops-sha256-buffer-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe hprops-sha256-buffer-BlockLength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=32
+observe hprops-sha256-buffer-HashBlockLength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-KeyLengths q=0xc00000bb:untouched
+observe hprops-sha256-buffer-KeyLength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-KeyObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-KeyStrength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-BlockSizeList q=0xc00000bb:untouched
+observe hprops-sha256-buffer-ChainingMode q=0xc00000bb:untouched
+observe hprops-sha256-buffer-AuthTagLength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-EffectiveKeyLength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-MessageBlockLength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-MultiObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-sha256-buffer-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-sha256-buffer-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=2
+observe hprops-sha256-buffer-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 b-past=none v=02000000cccccccce06c3908f77f00000d000000cccccccc006d3908f77f00000b000000cccccccc0d6d3908f77f0000060960864801650304020105000609608648016503040201
+observe hprops-sha256-buffer-IV q=0xc00000bb:untouched
+observe hprops-sha256-buffer-HkdfHashAlgorithm q=0xc00000bb:untouched
+observe hprops-sha256-buffer-HkdfSaltAndFinalize q=0xc00000bb:untouched
+observe hprops-sha256-buffer-HkdfPrkAndFinalize q=0xc00000bb:untouched
+observe hprops-sha256-buffer-PaddingSchemes q=0xc00000bb:untouched
+observe hprops-sha256-buffer-SignatureLength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-PublicKeyLength q=0xc00000bb:untouched
+observe hprops-sha256-buffer-neg flags1=0xc000000d null-cb=0xc000000d null-name=0xc000000d lowercase=0xc00000bb unknown=0xc00000bb
+observe hprops-sha256-buffer-set ChainingMode=0xc00000bb ObjectLength=0xc00000bb HashDigestLength=0xc00000bb AlgorithmName=0xc00000bb IsReusableHash=0xc00000bb NoSuchProperty=0xc00000bb MessageBlockLength=0xc00000bb ChainingModeECB=0xc00000bb
+observe hprops-sha256-hmac-ObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 b-past=none v=SHA256 nul=6
+observe hprops-sha256-hmac-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe hprops-sha256-hmac-BlockLength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=32
+observe hprops-sha256-hmac-HashBlockLength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-KeyLengths q=0xc00000bb:untouched
+observe hprops-sha256-hmac-KeyLength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-KeyObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-KeyStrength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-BlockSizeList q=0xc00000bb:untouched
+observe hprops-sha256-hmac-ChainingMode q=0xc00000bb:untouched
+observe hprops-sha256-hmac-AuthTagLength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-EffectiveKeyLength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-MessageBlockLength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-MultiObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe hprops-sha256-hmac-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-sha256-hmac-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=2
+observe hprops-sha256-hmac-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000cccccccce06c3908f77f0000
+observe hprops-sha256-hmac-IV q=0xc00000bb:untouched
+observe hprops-sha256-hmac-HkdfHashAlgorithm q=0xc00000bb:untouched
+observe hprops-sha256-hmac-HkdfSaltAndFinalize q=0xc00000bb:untouched
+observe hprops-sha256-hmac-HkdfPrkAndFinalize q=0xc00000bb:untouched
+observe hprops-sha256-hmac-PaddingSchemes q=0xc00000bb:untouched
+observe hprops-sha256-hmac-SignatureLength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-PublicKeyLength q=0xc00000bb:untouched
+observe hprops-sha256-hmac-neg flags1=0xc000000d null-cb=0xc000000d null-name=0xc000000d lowercase=0xc00000bb unknown=0xc00000bb
+observe hprops-sha256-hmac-set ChainingMode=0xc00000bb ObjectLength=0xc00000bb HashDigestLength=0xc00000bb AlgorithmName=0xc00000bb IsReusableHash=0xc00000bb NoSuchProperty=0xc00000bb MessageBlockLength=0xc00000bb ChainingModeECB=0xc00000bb
+observe hprops-sha256-reusable-ObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 b-past=none v=SHA256 nul=6
+observe hprops-sha256-reusable-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe hprops-sha256-reusable-BlockLength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=32
+observe hprops-sha256-reusable-HashBlockLength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-KeyLengths q=0xc00000bb:untouched
+observe hprops-sha256-reusable-KeyLength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-KeyObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-KeyStrength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-BlockSizeList q=0xc00000bb:untouched
+observe hprops-sha256-reusable-ChainingMode q=0xc00000bb:untouched
+observe hprops-sha256-reusable-AuthTagLength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-EffectiveKeyLength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-MessageBlockLength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-MultiObjectLength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-sha256-reusable-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe hprops-sha256-reusable-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=2
+observe hprops-sha256-reusable-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 b-past=none v=02000000cccccccce06c3908f77f00000d000000cccccccc006d3908f77f00000b000000cccccccc0d6d3908f77f0000060960864801650304020105000609608648016503040201
+observe hprops-sha256-reusable-IV q=0xc00000bb:untouched
+observe hprops-sha256-reusable-HkdfHashAlgorithm q=0xc00000bb:untouched
+observe hprops-sha256-reusable-HkdfSaltAndFinalize q=0xc00000bb:untouched
+observe hprops-sha256-reusable-HkdfPrkAndFinalize q=0xc00000bb:untouched
+observe hprops-sha256-reusable-PaddingSchemes q=0xc00000bb:untouched
+observe hprops-sha256-reusable-SignatureLength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-PublicKeyLength q=0xc00000bb:untouched
+observe hprops-sha256-reusable-neg flags1=0xc000000d null-cb=0xc000000d null-name=0xc000000d lowercase=0xc00000bb unknown=0xc00000bb
+observe hprops-sha256-reusable-set ChainingMode=0xc00000bb ObjectLength=0xc00000bb HashDigestLength=0xc00000bb AlgorithmName=0xc00000bb IsReusableHash=0xc00000bb NoSuchProperty=0xc00000bb MessageBlockLength=0xc00000bb ChainingModeECB=0xc00000bb
+observe hprops-sha512-hmac-ObjectLength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 b-past=none v=SHA512 nul=6
+observe hprops-sha512-hmac-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe hprops-sha512-hmac-BlockLength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=64
+observe hprops-sha512-hmac-HashBlockLength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-KeyLengths q=0xc00000bb:untouched
+observe hprops-sha512-hmac-KeyLength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-KeyObjectLength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-KeyStrength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-BlockSizeList q=0xc00000bb:untouched
+observe hprops-sha512-hmac-ChainingMode q=0xc00000bb:untouched
+observe hprops-sha512-hmac-AuthTagLength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-EffectiveKeyLength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-MessageBlockLength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-MultiObjectLength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe hprops-sha512-hmac-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-sha512-hmac-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=2
+observe hprops-sha512-hmac-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000cccccccce06c3908f77f0000
+observe hprops-sha512-hmac-IV q=0xc00000bb:untouched
+observe hprops-sha512-hmac-HkdfHashAlgorithm q=0xc00000bb:untouched
+observe hprops-sha512-hmac-HkdfSaltAndFinalize q=0xc00000bb:untouched
+observe hprops-sha512-hmac-HkdfPrkAndFinalize q=0xc00000bb:untouched
+observe hprops-sha512-hmac-PaddingSchemes q=0xc00000bb:untouched
+observe hprops-sha512-hmac-SignatureLength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-PublicKeyLength q=0xc00000bb:untouched
+observe hprops-sha512-hmac-neg flags1=0xc000000d null-cb=0xc000000d null-name=0xc000000d lowercase=0xc00000bb unknown=0xc00000bb
+observe hprops-sha512-hmac-set ChainingMode=0xc00000bb ObjectLength=0xc00000bb HashDigestLength=0xc00000bb AlgorithmName=0xc00000bb IsReusableHash=0xc00000bb NoSuchProperty=0xc00000bb MessageBlockLength=0xc00000bb ChainingModeECB=0xc00000bb
+observe hprops-md2-ObjectLength q=0xc00000bb:untouched
+observe hprops-md2-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=MD2 nul=3
+observe hprops-md2-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe hprops-md2-BlockLength q=0xc00000bb:untouched
+observe hprops-md2-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe hprops-md2-HashBlockLength q=0xc00000bb:untouched
+observe hprops-md2-KeyLengths q=0xc00000bb:untouched
+observe hprops-md2-KeyLength q=0xc00000bb:untouched
+observe hprops-md2-KeyObjectLength q=0xc00000bb:untouched
+observe hprops-md2-KeyStrength q=0xc00000bb:untouched
+observe hprops-md2-BlockSizeList q=0xc00000bb:untouched
+observe hprops-md2-ChainingMode q=0xc00000bb:untouched
+observe hprops-md2-AuthTagLength q=0xc00000bb:untouched
+observe hprops-md2-EffectiveKeyLength q=0xc00000bb:untouched
+observe hprops-md2-MessageBlockLength q=0xc00000bb:untouched
+observe hprops-md2-MultiObjectLength q=0xc00000bb:untouched
+observe hprops-md2-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-md2-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-md2-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=2
+observe hprops-md2-HashOIDList q=0x0:70 x=0x0:70 s=0xc0000023:70:none b=0x0:70 b-past=none v=02000000cccccccce06c3908f77f00000c000000cccccccc006d3908f77f00000a000000cccccccc0c6d3908f77f000006082a864886f70d0202050006082a864886f70d0202
+observe hprops-md2-IV q=0xc00000bb:untouched
+observe hprops-md2-HkdfHashAlgorithm q=0xc00000bb:untouched
+observe hprops-md2-HkdfSaltAndFinalize q=0xc00000bb:untouched
+observe hprops-md2-HkdfPrkAndFinalize q=0xc00000bb:untouched
+observe hprops-md2-PaddingSchemes q=0xc00000bb:untouched
+observe hprops-md2-SignatureLength q=0xc00000bb:untouched
+observe hprops-md2-PublicKeyLength q=0xc00000bb:untouched
+observe hprops-md2-neg flags1=0xc000000d null-cb=0xc000000d null-name=0xc000000d lowercase=0xc00000bb unknown=0xc00000bb
+observe hprops-md2-set ChainingMode=0xc00000bb ObjectLength=0xc00000bb HashDigestLength=0xc00000bb AlgorithmName=0xc00000bb IsReusableHash=0xc00000bb NoSuchProperty=0xc00000bb MessageBlockLength=0xc00000bb ChainingModeECB=0xc00000bb
+observe hprops-md4-hmac-ObjectLength q=0xc00000bb:untouched
+observe hprops-md4-hmac-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=MD4 nul=3
+observe hprops-md4-hmac-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe hprops-md4-hmac-BlockLength q=0xc00000bb:untouched
+observe hprops-md4-hmac-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe hprops-md4-hmac-HashBlockLength q=0xc00000bb:untouched
+observe hprops-md4-hmac-KeyLengths q=0xc00000bb:untouched
+observe hprops-md4-hmac-KeyLength q=0xc00000bb:untouched
+observe hprops-md4-hmac-KeyObjectLength q=0xc00000bb:untouched
+observe hprops-md4-hmac-KeyStrength q=0xc00000bb:untouched
+observe hprops-md4-hmac-BlockSizeList q=0xc00000bb:untouched
+observe hprops-md4-hmac-ChainingMode q=0xc00000bb:untouched
+observe hprops-md4-hmac-AuthTagLength q=0xc00000bb:untouched
+observe hprops-md4-hmac-EffectiveKeyLength q=0xc00000bb:untouched
+observe hprops-md4-hmac-MessageBlockLength q=0xc00000bb:untouched
+observe hprops-md4-hmac-MultiObjectLength q=0xc00000bb:untouched
+observe hprops-md4-hmac-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe hprops-md4-hmac-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-md4-hmac-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=2
+observe hprops-md4-hmac-HashOIDList q=0x0:70 x=0x0:70 s=0xc0000023:70:none b=0x0:70 b-past=none v=02000000cccccccce06c3908f77f00000c000000cccccccc006d3908f77f00000a000000cccccccc0c6d3908f77f000006082a864886f70d0204050006082a864886f70d0204
+observe hprops-md4-hmac-IV q=0xc00000bb:untouched
+observe hprops-md4-hmac-HkdfHashAlgorithm q=0xc00000bb:untouched
+observe hprops-md4-hmac-HkdfSaltAndFinalize q=0xc00000bb:untouched
+observe hprops-md4-hmac-HkdfPrkAndFinalize q=0xc00000bb:untouched
+observe hprops-md4-hmac-PaddingSchemes q=0xc00000bb:untouched
+observe hprops-md4-hmac-SignatureLength q=0xc00000bb:untouched
+observe hprops-md4-hmac-PublicKeyLength q=0xc00000bb:untouched
+observe hprops-md4-hmac-neg flags1=0xc000000d null-cb=0xc000000d null-name=0xc000000d lowercase=0xc00000bb unknown=0xc00000bb
+observe hprops-md4-hmac-set ChainingMode=0xc00000bb ObjectLength=0xc00000bb HashDigestLength=0xc00000bb AlgorithmName=0xc00000bb IsReusableHash=0xc00000bb NoSuchProperty=0xc00000bb MessageBlockLength=0xc00000bb ChainingModeECB=0xc00000bb
+observe hprops-aes-cmac-ObjectLength q=0xc00000bb:untouched
+observe hprops-aes-cmac-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 b-past=none v=AES-CMAC nul=8
+observe hprops-aes-cmac-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe hprops-aes-cmac-BlockLength q=0xc00000bb:untouched
+observe hprops-aes-cmac-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe hprops-aes-cmac-HashBlockLength q=0xc00000bb:untouched
+observe hprops-aes-cmac-KeyLengths q=0xc00000bb:untouched
+observe hprops-aes-cmac-KeyLength q=0xc00000bb:untouched
+observe hprops-aes-cmac-KeyObjectLength q=0xc00000bb:untouched
+observe hprops-aes-cmac-KeyStrength q=0xc00000bb:untouched
+observe hprops-aes-cmac-BlockSizeList q=0xc00000bb:untouched
+observe hprops-aes-cmac-ChainingMode q=0xc00000bb:untouched
+observe hprops-aes-cmac-AuthTagLength q=0xc00000bb:untouched
+observe hprops-aes-cmac-EffectiveKeyLength q=0xc00000bb:untouched
+observe hprops-aes-cmac-MessageBlockLength q=0xc00000bb:untouched
+observe hprops-aes-cmac-MultiObjectLength q=0xc00000bb:untouched
+observe hprops-aes-cmac-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe hprops-aes-cmac-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-aes-cmac-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=2
+observe hprops-aes-cmac-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000cccccccce06c3908f77f0000
+observe hprops-aes-cmac-IV q=0xc00000bb:untouched
+observe hprops-aes-cmac-HkdfHashAlgorithm q=0xc00000bb:untouched
+observe hprops-aes-cmac-HkdfSaltAndFinalize q=0xc00000bb:untouched
+observe hprops-aes-cmac-HkdfPrkAndFinalize q=0xc00000bb:untouched
+observe hprops-aes-cmac-PaddingSchemes q=0xc00000bb:untouched
+observe hprops-aes-cmac-SignatureLength q=0xc00000bb:untouched
+observe hprops-aes-cmac-PublicKeyLength q=0xc00000bb:untouched
+observe hprops-aes-cmac-neg flags1=0xc000000d null-cb=0xc000000d null-name=0xc000000d lowercase=0xc00000bb unknown=0xc00000bb
+observe hprops-aes-cmac-set ChainingMode=0xc00000bb ObjectLength=0xc00000bb HashDigestLength=0xc00000bb AlgorithmName=0xc00000bb IsReusableHash=0xc00000bb NoSuchProperty=0xc00000bb MessageBlockLength=0xc00000bb ChainingModeECB=0xc00000bb
+observe hprops-aes-gmac-ObjectLength q=0xc00000bb:untouched
+observe hprops-aes-gmac-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 b-past=none v=AES-GMAC nul=8
+observe hprops-aes-gmac-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe hprops-aes-gmac-BlockLength q=0xc00000bb:untouched
+observe hprops-aes-gmac-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe hprops-aes-gmac-HashBlockLength q=0xc00000bb:untouched
+observe hprops-aes-gmac-KeyLengths q=0xc00000bb:untouched
+observe hprops-aes-gmac-KeyLength q=0xc00000bb:untouched
+observe hprops-aes-gmac-KeyObjectLength q=0xc00000bb:untouched
+observe hprops-aes-gmac-KeyStrength q=0xc00000bb:untouched
+observe hprops-aes-gmac-BlockSizeList q=0xc00000bb:untouched
+observe hprops-aes-gmac-ChainingMode q=0xc00000bb:untouched
+observe hprops-aes-gmac-AuthTagLength q=0xc00000bb:untouched
+observe hprops-aes-gmac-EffectiveKeyLength q=0xc00000bb:untouched
+observe hprops-aes-gmac-MessageBlockLength q=0xc00000bb:untouched
+observe hprops-aes-gmac-MultiObjectLength q=0xc00000bb:untouched
+observe hprops-aes-gmac-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe hprops-aes-gmac-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-aes-gmac-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=2
+observe hprops-aes-gmac-HashOIDList q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000cccccccce06c3908f77f0000
+observe hprops-aes-gmac-IV q=0xc00000bb:untouched
+observe hprops-aes-gmac-HkdfHashAlgorithm q=0xc00000bb:untouched
+observe hprops-aes-gmac-HkdfSaltAndFinalize q=0xc00000bb:untouched
+observe hprops-aes-gmac-HkdfPrkAndFinalize q=0xc00000bb:untouched
+observe hprops-aes-gmac-PaddingSchemes q=0xc00000bb:untouched
+observe hprops-aes-gmac-SignatureLength q=0xc00000bb:untouched
+observe hprops-aes-gmac-PublicKeyLength q=0xc00000bb:untouched
+observe hprops-aes-gmac-neg flags1=0xc000000d null-cb=0xc000000d null-name=0xc000000d lowercase=0xc00000bb unknown=0xc00000bb
+observe hprops-aes-gmac-set ChainingMode=0xc00000bb ObjectLength=0xc00000bb HashDigestLength=0xc00000bb AlgorithmName=0xc00000bb IsReusableHash=0xc00000bb NoSuchProperty=0xc00000bb MessageBlockLength=0xc00000bb ChainingModeECB=0xc00000bb
+observe hprops-pseudo-sha256-ObjectLength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-AlgorithmName q=0x0:14 x=0x0:14 s=0xc0000023:14:none b=0x0:14 b-past=none v=SHA256 nul=6
+observe hprops-pseudo-sha256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=other
+observe hprops-pseudo-sha256-BlockLength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=32
+observe hprops-pseudo-sha256-HashBlockLength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-KeyLengths q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-KeyLength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-KeyObjectLength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-KeyStrength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-BlockSizeList q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-ChainingMode q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-AuthTagLength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-EffectiveKeyLength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-MessageBlockLength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-MultiObjectLength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-pseudo-sha256-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe hprops-pseudo-sha256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=2
+observe hprops-pseudo-sha256-HashOIDList q=0x0:72 x=0x0:72 s=0xc0000023:72:none b=0x0:72 b-past=none v=02000000cccccccce06c3908f77f00000d000000cccccccc006d3908f77f00000b000000cccccccc0d6d3908f77f0000060960864801650304020105000609608648016503040201
+observe hprops-pseudo-sha256-IV q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-HkdfHashAlgorithm q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-HkdfSaltAndFinalize q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-HkdfPrkAndFinalize q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-PaddingSchemes q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-SignatureLength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-PublicKeyLength q=0xc00000bb:untouched
+observe hprops-pseudo-sha256-neg flags1=0xc000000d null-cb=0xc000000d null-name=0xc000000d lowercase=0xc00000bb unknown=0xc00000bb
+observe hprops-pseudo-sha256-set ChainingMode=0xc00000bb ObjectLength=0xc00000bb HashDigestLength=0xc00000bb AlgorithmName=0xc00000bb IsReusableHash=0xc00000bb NoSuchProperty=0xc00000bb MessageBlockLength=0xc00000bb ChainingModeECB=0xc00000bb
+observe hprops-sha1-dup-ObjectLength q=0xc00000bb:untouched
+observe hprops-sha1-dup-AlgorithmName q=0x0:10 x=0x0:10 s=0xc0000023:10:none b=0x0:10 b-past=none v=SHA1 nul=4
+observe hprops-sha1-dup-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe hprops-sha1-dup-BlockLength q=0xc00000bb:untouched
+observe hprops-sha1-dup-HashDigestLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=20
+observe hprops-sha1-dup-HashBlockLength q=0xc00000bb:untouched
+observe hprops-sha1-dup-KeyLengths q=0xc00000bb:untouched
+observe hprops-sha1-dup-KeyLength q=0xc00000bb:untouched
+observe hprops-sha1-dup-KeyObjectLength q=0xc00000bb:untouched
+observe hprops-sha1-dup-KeyStrength q=0xc00000bb:untouched
+observe hprops-sha1-dup-BlockSizeList q=0xc00000bb:untouched
+observe hprops-sha1-dup-ChainingMode q=0xc00000bb:untouched
+observe hprops-sha1-dup-AuthTagLength q=0xc00000bb:untouched
+observe hprops-sha1-dup-EffectiveKeyLength q=0xc00000bb:untouched
+observe hprops-sha1-dup-MessageBlockLength q=0xc00000bb:untouched
+observe hprops-sha1-dup-MultiObjectLength q=0xc00000bb:untouched
+observe hprops-sha1-dup-IsKeyedHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-sha1-dup-IsReusableHash q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe hprops-sha1-dup-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=2
+observe hprops-sha1-dup-HashOIDList q=0x0:64 x=0x0:64 s=0xc0000023:64:none b=0x0:64 b-past=none v=02000000cccccccce06c3908f77f000009000000cccccccc006d3908f77f000007000000cccccccc096d3908f77f000006052b0e03021a050006052b0e03021a
+observe hprops-sha1-dup-IV q=0xc00000bb:untouched
+observe hprops-sha1-dup-HkdfHashAlgorithm q=0xc00000bb:untouched
+observe hprops-sha1-dup-HkdfSaltAndFinalize q=0xc00000bb:untouched
+observe hprops-sha1-dup-HkdfPrkAndFinalize q=0xc00000bb:untouched
+observe hprops-sha1-dup-PaddingSchemes q=0xc00000bb:untouched
+observe hprops-sha1-dup-SignatureLength q=0xc00000bb:untouched
+observe hprops-sha1-dup-PublicKeyLength q=0xc00000bb:untouched
+observe hprops-sha1-dup-neg flags1=0xc000000d null-cb=0xc000000d null-name=0xc000000d lowercase=0xc00000bb unknown=0xc00000bb
+observe hprops-sha1-dup-set ChainingMode=0xc00000bb ObjectLength=0xc00000bb HashDigestLength=0xc00000bb AlgorithmName=0xc00000bb IsReusableHash=0xc00000bb NoSuchProperty=0xc00000bb MessageBlockLength=0xc00000bb ChainingModeECB=0xc00000bb
+observe begin-gmac 
+observe gmac-iv-prop get-q=0xc00000bb cb=untouched set12=0x0 set16=0xc0000206 set8=0xc0000206 set0=0xc0000206 set1=0xc0000206 set13=0xc0000206 set32=0xc0000206 set64=0xc0000206 set-null12=0xc000042a set-flags1=0xc000000d get-after=0xc00000bb cb-after=untouched
+observe gmac-cavp keylen=16 create=0x0 setiv=0x0 data=0x0 finish=0x0 v=209fcc8d3675ed938e9c7166709dd946
+observe gmac-no-iv keylen=16 create=0x0 data=0xc000042a finish=0xc000042a
+observe gmac-iv-after-data keylen=16 create=0x0 data=0xc000042a setiv-after-data=0x0 finish=0x0 v=bbbb748469cfceb4914079e259dd9e9c
+observe gmac-iv16 keylen=16 create=0x0 setiv=0xc0000206 data=0xc000042a finish=0xc000042a
+observe gmac-iv8 keylen=16 create=0x0 setiv=0xc0000206 data=0xc000042a finish=0xc000042a
+observe gmac-iv1 keylen=16 create=0x0 setiv=0xc0000206 data=0xc000042a finish=0xc000042a
+observe gmac-iv0 keylen=16 create=0x0 setiv=0xc0000206 data=0xc000042a finish=0xc000042a
+observe gmac-key24 keylen=24 create=0x0 setiv=0x0 data=0x0 finish=0x0 v=3b8b70125c4527def508c69b6dc86db6
+observe gmac-key32 keylen=32 create=0x0 setiv=0x0 data=0x0 finish=0x0 v=1b1cc8f689880132529fdafc591df261
+observe gmac-badkey0 keylen=0 create=0xc0000206
+observe gmac-badkey1 keylen=1 create=0xc0000206
+observe gmac-badkey15 keylen=15 create=0xc0000206
+observe gmac-badkey17 keylen=17 create=0xc0000206
+observe gmac-badkey33 keylen=33 create=0xc0000206
+observe gmac-badkey64 keylen=64 create=0xc0000206
+observe gmac-spec-tc1 create=0x0 setiv=0x0 finish=0x0 v=58e2fccefa7e3061367f1d57a4e7455a
+observe gmac-reusable create=0x0 setiv=0x0 finish1=0x0 data2=0xc000042a finish2-no-iv=0xc000042a setiv3=0x0 finish3=0x0 same3=yes
+observe gmac-alg-iv set=0xc0000008
+observe gmac-dup st=0x0 finish=0x0 v=209fcc8d3675ed938e9c7166709dd946
+observe gmac-oneshot st=0xc000042a
+observe gmac-open-reusable st=0x0
+observe begin-cmac 
+observe cmac-key-0 st=0xc000000d
+observe cmac-key-1 st=0xc000000d
+observe cmac-key-8 st=0xc000000d
+observe cmac-key-15 st=0xc000000d
+observe cmac-key-16 st=0x0 v=52d8a7ab8d812988310fd1db2676fdda
+observe cmac-key-17 st=0xc000000d
+observe cmac-key-23 st=0xc000000d
+observe cmac-key-24 st=0x0 v=625d5cd854665075dc7e230942ae49ce
+observe cmac-key-25 st=0xc000000d
+observe cmac-key-31 st=0xc000000d
+observe cmac-key-32 st=0x0 v=aaf3d8f1de5640c232f5b169b9c911e6
+observe cmac-key-33 st=0xc000000d
+observe cmac-key-64 st=0xc000000d
+observe cmac-key-null16 st=exc:0xc0000005
+observe cmac-split-reusable create=0x0 finish=0x0 v=51f0bebf7e3b9d92fc49741779363cfe finish-empty=0x0 v-empty=bb1d6929e95937287fa37d129b756746
+observe cmac-key-hmacflag-0 st=0xc000000d
+observe cmac-key-hmacflag-1 st=0xc000000d
+observe cmac-key-hmacflag-8 st=0xc000000d
+observe cmac-key-hmacflag-15 st=0xc000000d
+observe cmac-key-hmacflag-16 st=0x0 v=52d8a7ab8d812988310fd1db2676fdda
+observe cmac-key-hmacflag-17 st=0xc000000d
+observe cmac-key-hmacflag-23 st=0xc000000d
+observe cmac-key-hmacflag-24 st=0x0 v=625d5cd854665075dc7e230942ae49ce
+observe cmac-key-hmacflag-25 st=0xc000000d
+observe cmac-key-hmacflag-31 st=0xc000000d
+observe cmac-key-hmacflag-32 st=0x0 v=aaf3d8f1de5640c232f5b169b9c911e6
+observe cmac-key-hmacflag-33 st=0xc000000d
+observe cmac-key-hmacflag-64 st=0xc000000d
+observe cmac-key-null16-hmacflag st=exc:0xc0000005
+observe cmac-split-reusable-hmacflag create=0x0 finish=0x0 v=51f0bebf7e3b9d92fc49741779363cfe finish-empty=0x0 v-empty=bb1d6929e95937287fa37d129b756746
+observe begin-multi 
+observe multi-struct size=24
+observe multi-alg-SHA1-0x0 open=0x0 mol-st=0x0 per-object=198 per-element=128 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-SHA1-0x40 open=0x0 mol-st=0x0 per-object=198 per-element=128 provider=0x0 heap=process heapsize=710 process=0x0 v0=a9993e364706816aba3e25717850c26c9cd0d89d all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=305 destroy=0x0 zero-after=680 beyond=none
+observe multi-alg-SHA1-0x48 open=0x0 mol-st=0x0 per-object=278 per-element=144 provider=0x0 heap=process heapsize=854 process=0x0 v0=03e3f38a8c3ad4419f631e2d1d5fd22d82385370 all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=417 destroy=0x0 zero-after=824 beyond=none
+observe multi-alg-SHA1-0x8 open=0x0 mol-st=0x0 per-object=278 per-element=144 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-SHA1-0x60 open=0x0 mol-st=0x0 per-object=198 per-element=128 provider=0x0 heap=process heapsize=710 process=0x0 v0=a9993e364706816aba3e25717850c26c9cd0d89d all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=305 destroy=0x0 zero-after=680 beyond=none
+observe multi-alg-SHA256-0x0 open=0x0 mol-st=0x0 per-object=2676 per-element=264 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-SHA256-0x40 open=0x0 mol-st=0x0 per-object=2676 per-element=264 provider=0x0 heap=process heapsize=3732 process=0x0 v0=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=321 destroy=0x0 zero-after=3702 beyond=none
+observe multi-alg-SHA256-0x48 open=0x0 mol-st=0x0 per-object=278 per-element=144 provider=0x0 heap=process heapsize=854 process=0x0 v0=e8979b7170d74b04752ac25577e23137cfa7270e56a0b04d528c4d58405bedd3 all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=417 destroy=0x0 zero-after=824 beyond=none
+observe multi-alg-SHA256-0x8 open=0x0 mol-st=0x0 per-object=278 per-element=144 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-SHA256-0x60 open=0x0 mol-st=0x0 per-object=2676 per-element=264 provider=0x0 heap=process heapsize=3732 process=0x0 v0=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=321 destroy=0x0 zero-after=3702 beyond=none
+observe multi-alg-SHA384-0x0 open=0x0 mol-st=0x0 per-object=3188 per-element=360 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-SHA384-0x40 open=0x0 mol-st=0x0 per-object=3188 per-element=360 provider=0x0 heap=process heapsize=4628 process=0x0 v0=cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7 all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=481 destroy=0x0 zero-after=4598 beyond=none
+observe multi-alg-SHA384-0x48 open=0x0 mol-st=0x0 per-object=342 per-element=240 provider=0x0 heap=process heapsize=1302 process=0x0 v0=955baf2c8138ff61c5973cb8f712fde17ef528aab46a394d24e29fb3c80cee1bdcc2bf509bfca53a8acfdef4beca2891 all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=641 destroy=0x0 zero-after=1272 beyond=none
+observe multi-alg-SHA384-0x8 open=0x0 mol-st=0x0 per-object=342 per-element=240 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-SHA384-0x60 open=0x0 mol-st=0x0 per-object=3188 per-element=360 provider=0x0 heap=process heapsize=4628 process=0x0 v0=cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7 all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=481 destroy=0x0 zero-after=4598 beyond=none
+observe multi-alg-SHA512-0x0 open=0x0 mol-st=0x0 per-object=3188 per-element=360 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-SHA512-0x40 open=0x0 mol-st=0x0 per-object=3188 per-element=360 provider=0x0 heap=process heapsize=4628 process=0x0 v0=ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=481 destroy=0x0 zero-after=4598 beyond=none
+observe multi-alg-SHA512-0x48 open=0x0 mol-st=0x0 per-object=342 per-element=240 provider=0x0 heap=process heapsize=1302 process=0x0 v0=bf42cee40d5a6e4d0a5e6c5919a49c088d55708d13e28df109ee13db7ca98debc3ee0610500f8aa172c2884afa26100ebea8cad63855c5c105435731e75be4df all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=638 destroy=0x0 zero-after=1272 beyond=none
+observe multi-alg-SHA512-0x8 open=0x0 mol-st=0x0 per-object=342 per-element=240 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-SHA512-0x60 open=0x0 mol-st=0x0 per-object=3188 per-element=360 provider=0x0 heap=process heapsize=4628 process=0x0 v0=ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=481 destroy=0x0 zero-after=4598 beyond=none
+observe multi-alg-MD5-0x0 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-MD5-0x40 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0x0 heap=process heapsize=646 process=0x0 v0=900150983cd24fb0d6963f7d28e17f72 all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=289 destroy=0x0 zero-after=616 beyond=none
+observe multi-alg-MD5-0x48 open=0x0 mol-st=0x0 per-object=246 per-element=128 provider=0x0 heap=process heapsize=758 process=0x0 v0=a7f5783fb7ea827206483b5dbde672db all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=321 destroy=0x0 zero-after=728 beyond=none
+observe multi-alg-MD5-0x8 open=0x0 mol-st=0x0 per-object=246 per-element=128 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-MD5-0x60 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0x0 heap=process heapsize=646 process=0x0 v0=900150983cd24fb0d6963f7d28e17f72 all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=289 destroy=0x0 zero-after=616 beyond=none
+observe multi-alg-MD4-0x0 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-MD4-0x40 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0x0 heap=process heapsize=646 process=0x0 v0=a448017aaf21d8525fc10ae87aa6729d all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=289 destroy=0x0 zero-after=616 beyond=none
+observe multi-alg-MD4-0x48 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-MD4-0x8 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-MD4-0x60 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0x0 heap=process heapsize=646 process=0x0 v0=a448017aaf21d8525fc10ae87aa6729d all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=289 destroy=0x0 zero-after=616 beyond=none
+observe multi-alg-MD2-0x0 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-MD2-0x40 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0x0 heap=process heapsize=646 process=0x0 v0=da853b0d3f88d99b30283a69e6ded6bb all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=593 destroy=0x0 zero-after=616 beyond=none
+observe multi-alg-MD2-0x48 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-MD2-0x8 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-MD2-0x60 open=0x0 mol-st=0x0 per-object=198 per-element=112 provider=0x0 heap=process heapsize=646 process=0x0 v0=da853b0d3f88d99b30283a69e6ded6bb all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=593 destroy=0x0 zero-after=616 beyond=none
+observe multi-alg-AES-GMAC-0x0 open=0x0 mol-st=0x0 per-object=2806 per-element=112 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-AES-GMAC-0x40 open=0x0 mol-st=0x0 per-object=2806 per-element=112 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-AES-GMAC-0x48 open=0xc00000bb
+observe multi-alg-AES-GMAC-0x8 open=0xc00000bb
+observe multi-alg-AES-GMAC-0x60 open=0x0 mol-st=0x0 per-object=2806 per-element=112 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-AES-CMAC-0x0 open=0x0 mol-st=0x0 per-object=742 per-element=64 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-AES-CMAC-0x40 open=0x0 mol-st=0x0 per-object=742 per-element=64 provider=0x0 heap=process heapsize=998 process=0x0 v0=ed38f8e121ec79ed6368637dad50847d all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=655 destroy=0x0 zero-after=968 beyond=none
+observe multi-alg-AES-CMAC-0x48 open=0x0 mol-st=0x0 per-object=742 per-element=64 provider=0x0 heap=process heapsize=998 process=0x0 v0=ed38f8e121ec79ed6368637dad50847d all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=655 destroy=0x0 zero-after=968 beyond=none
+observe multi-alg-AES-CMAC-0x8 open=0x0 mol-st=0x0 per-object=742 per-element=64 provider=0xc00000bb buffer=0xc00000bb handle=untouched
+observe multi-alg-AES-CMAC-0x60 open=0x0 mol-st=0x0 per-object=742 per-element=64 provider=0x0 heap=process heapsize=998 process=0x0 v0=ed38f8e121ec79ed6368637dad50847d all-same=yes destroy=0x0 buffer=0x0 handle=in-buffer:0 used=655 destroy=0x0 zero-after=968 beyond=none
+observe multi-count-0x0 st=0xc000000d out=untouched
+observe multi-count-0x1 st=0x0 out=set
+observe multi-count-0x2 st=0x0 out=set
+observe multi-count-0x8 st=0x0 out=set
+observe multi-count-0x64 st=0x0 out=set
+observe multi-count-0x10000000 st=0xc000000d out=untouched
+observe multi-count-0xffffffff st=0xc000000d out=untouched
+observe multi-buffer-exact size=3732 st=0x0 handle=in-buffer:0 used=321
+observe multi-buffer-short1 size=3731 st=0x0 handle=in-buffer:0 used=321
+observe multi-buffer-plus64 size=3796 st=0x0 handle=in-buffer:0 used=321
+observe multi-buffer-offset1 size=3732 st=0x0 handle=in-buffer:15 used=321
+observe multi-buffer-len0 size=0 st=0xc0000023 handle=untouched
+observe multi-buffer-null-with-len st=0xc000000d out=untouched
+observe multi-min4 min=3710 refused-st=0xc0000023
+observe multi-flags-0x20 st=0x0
+observe multi-flags-0x1 st=0xc000000d
+observe multi-flags-0x8 st=0xc000000d
+observe multi-flags-0x80000000 st=0xc000000d
+observe multi-secret-on-plain st=0xc000000d
+observe multi-null-out st=0xc000000d
+observe multi-process-interleaved st=0x0 e0-abc=yes e1-abc=yes e2-empty=yes
+observe multi-process-bad-ihash4

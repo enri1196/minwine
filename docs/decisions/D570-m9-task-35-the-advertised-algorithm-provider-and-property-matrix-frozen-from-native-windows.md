@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-30
 - **Milestone:** M9
-- **Amended by:** D574
+- **Amended by:** D574, D587, D588, D589
 - **Superseded by:** —
 
 **Decision.** `bcrypt.dll` advertises Windows 10 19045's full Microsoft
