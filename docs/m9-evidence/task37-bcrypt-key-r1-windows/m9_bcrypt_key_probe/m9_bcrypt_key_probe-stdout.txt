@@ -1,0 +1,1482 @@
+m9 bcrypt key probe: start
+observe load-bcrypt module=set error=0
+observe begin-kgen 
+observe kgen-provider-AES objlen=654 st=0x0 out=set align16=yes heap=process heapsize=654 destroy=0x0
+observe kgen-buffer-AES-exact size=654 st=0x0 handle=in-buffer:0 used=459 past=0 destroy=0x0 zero-after=654 cc-after=0 again=0xc0000008
+observe kgen-buffer-AES-short1 size=653 st=0x0 handle=in-buffer:0 used=459 past=0 destroy=0x0 zero-after=653 cc-after=0 again=0xc0000008
+observe kgen-buffer-AES-offset1 size=654 st=0x0 handle=in-buffer:15 used=459 past=0 destroy=0x0 zero-after=639 cc-after=15 again=0xc0000008
+observe kgen-buffer-AES-offset15 size=654 st=0x0 handle=in-buffer:1 used=459 past=0 destroy=0x0 zero-after=653 cc-after=1 again=0xc0000008
+observe kgen-buffer-AES-len0 size=0 st=0xc0000023 handle=untouched
+observe kgen-buffer-AES-null-len size=654 st=0xc000000d handle=untouched
+observe kgen-buffer-AES-plus64 size=718 st=0x0 handle=in-buffer:0 used=459 past=0 destroy=0x0 zero-after=718 cc-after=0 again=0xc0000008
+observe kgen-min-AES-aligned min=624 refused-st=0xc0000023
+observe kgen-min-AES-offset1 min=639 refused-st=0xc0000023
+observe kgen-lengths-AES ok=16,24,32-80 st-below=0xc000000d st-above=0xc000000d
+observe kgen-secret-AES len=16 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-AES len=24 keylen=192 strength=192 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-AES len=32 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=33 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=34 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=35 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=36 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=37 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=38 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=39 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=40 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=41 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=42 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=43 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=44 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=45 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=46 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=47 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=48 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=49 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=50 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=51 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=52 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=53 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=54 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=55 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=56 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=57 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=58 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=59 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=60 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=61 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=62 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=63 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=64 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=65 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=66 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=67 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=68 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=69 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=70 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=71 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=72 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=73 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=74 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=75 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=76 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=77 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=78 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=79 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-AES len=80 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-args-AES null0=0xc000000d null-len=0xc000000d flags=0x1:0xc000000d flags=0x2:0xc000000d flags=0x8:0xc000000d flags=0x80000000:0xc000000d out-null=0xc000000d
+observe kgen-provider-3DES objlen=558 st=0x0 out=set align16=yes heap=process heapsize=558 destroy=0x0
+observe kgen-buffer-3DES-exact size=558 st=0x0 handle=in-buffer:0 used=499 past=0 destroy=0x0 zero-after=558 cc-after=0 again=0xc0000008
+observe kgen-buffer-3DES-short1 size=557 st=0x0 handle=in-buffer:0 used=499 past=0 destroy=0x0 zero-after=557 cc-after=0 again=0xc0000008
+observe kgen-buffer-3DES-offset1 size=558 st=0x0 handle=in-buffer:15 used=499 past=0 destroy=0x0 zero-after=543 cc-after=15 again=0xc0000008
+observe kgen-buffer-3DES-offset15 size=558 st=0x0 handle=in-buffer:1 used=499 past=0 destroy=0x0 zero-after=557 cc-after=1 again=0xc0000008
+observe kgen-buffer-3DES-len0 size=0 st=0xc0000023 handle=untouched
+observe kgen-buffer-3DES-null-len size=558 st=0xc000000d handle=untouched
+observe kgen-buffer-3DES-plus64 size=622 st=0x0 handle=in-buffer:0 used=499 past=0 destroy=0x0 zero-after=622 cc-after=0 again=0xc0000008
+observe kgen-min-3DES-aligned min=528 refused-st=0xc0000023
+observe kgen-min-3DES-offset1 min=543 refused-st=0xc0000023
+observe kgen-lengths-3DES ok=24-80 st-below=0xc000000d st-above=0xa5a5a5a5
+observe kgen-secret-3DES len=24 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=25 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=26 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=27 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=28 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=29 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=30 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=31 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=32 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=33 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=34 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=35 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=36 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=37 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=38 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=39 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=40 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=41 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=42 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=43 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=44 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=45 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=46 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=47 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=48 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=49 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=50 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=51 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=52 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=53 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=54 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=55 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=56 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=57 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=58 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=59 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=60 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=61 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=62 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=63 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=64 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=65 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=66 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=67 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=68 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=69 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=70 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=71 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=72 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=73 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=74 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=75 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=76 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=77 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=78 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=79 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-3DES len=80 keylen=192 strength=168 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-args-3DES null0=0xc000000d null-len=0xc000000d flags=0x1:0xc000000d flags=0x2:0xc000000d flags=0x8:0xc000000d flags=0x80000000:0xc000000d out-null=0xc000000d
+observe kgen-provider-3DES_112 objlen=542 st=0x0 out=set align16=yes heap=process heapsize=542 destroy=0x0
+observe kgen-buffer-3DES_112-exact size=542 st=0x0 handle=in-buffer:0 used=491 past=0 destroy=0x0 zero-after=542 cc-after=0 again=0xc0000008
+observe kgen-buffer-3DES_112-short1 size=541 st=0x0 handle=in-buffer:0 used=491 past=0 destroy=0x0 zero-after=541 cc-after=0 again=0xc0000008
+observe kgen-buffer-3DES_112-offset1 size=542 st=0x0 handle=in-buffer:15 used=491 past=0 destroy=0x0 zero-after=527 cc-after=15 again=0xc0000008
+observe kgen-buffer-3DES_112-offset15 size=542 st=0x0 handle=in-buffer:1 used=491 past=0 destroy=0x0 zero-after=541 cc-after=1 again=0xc0000008
+observe kgen-buffer-3DES_112-len0 size=0 st=0xc0000023 handle=untouched
+observe kgen-buffer-3DES_112-null-len size=542 st=0xc000000d handle=untouched
+observe kgen-buffer-3DES_112-plus64 size=606 st=0x0 handle=in-buffer:0 used=491 past=0 destroy=0x0 zero-after=606 cc-after=0 again=0xc0000008
+observe kgen-min-3DES_112-aligned min=512 refused-st=0xc0000023
+observe kgen-min-3DES_112-offset1 min=527 refused-st=0xc0000023
+observe kgen-lengths-3DES_112 ok=16-80 st-below=0xc000000d st-above=0xa5a5a5a5
+observe kgen-secret-3DES_112 len=16 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=17 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=18 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=19 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=20 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=21 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=22 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=23 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=24 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=25 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=26 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=27 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=28 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=29 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=30 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=31 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=32 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=33 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=34 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=35 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=36 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=37 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=38 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=39 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=40 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=41 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=42 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=43 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=44 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=45 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=46 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=47 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=48 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=49 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=50 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=51 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=52 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=53 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=54 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=55 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=56 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=57 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=58 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=59 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=60 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=61 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=62 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=63 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=64 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=65 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=66 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=67 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=68 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=69 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=70 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=71 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=72 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=73 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=74 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=75 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=76 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=77 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=78 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=79 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-3DES_112 len=80 keylen=128 strength=112 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-args-3DES_112 null0=0xc000000d null-len=0xc000000d flags=0x1:0xc000000d flags=0x2:0xc000000d flags=0x8:0xc000000d flags=0x80000000:0xc000000d out-null=0xc000000d
+observe kgen-provider-XTS-AES objlen=1182 st=0x0 out=set align16=yes heap=process heapsize=1182 destroy=0x0
+observe kgen-buffer-XTS-AES-exact size=1182 st=0x0 handle=in-buffer:0 used=667 past=0 destroy=0x0 zero-after=1182 cc-after=0 again=0xc0000008
+observe kgen-buffer-XTS-AES-short1 size=1181 st=0x0 handle=in-buffer:0 used=667 past=0 destroy=0x0 zero-after=1181 cc-after=0 again=0xc0000008
+observe kgen-buffer-XTS-AES-offset1 size=1182 st=0x0 handle=in-buffer:15 used=667 past=0 destroy=0x0 zero-after=1167 cc-after=15 again=0xc0000008
+observe kgen-buffer-XTS-AES-offset15 size=1182 st=0x0 handle=in-buffer:1 used=667 past=0 destroy=0x0 zero-after=1181 cc-after=1 again=0xc0000008
+observe kgen-buffer-XTS-AES-len0 size=0 st=0xc0000023 handle=untouched
+observe kgen-buffer-XTS-AES-null-len size=1182 st=0xc000000d handle=untouched
+observe kgen-buffer-XTS-AES-plus64 size=1246 st=0x0 handle=in-buffer:0 used=667 past=0 destroy=0x0 zero-after=1246 cc-after=0 again=0xc0000008
+observe kgen-min-XTS-AES-aligned min=1152 refused-st=0xc0000023
+observe kgen-min-XTS-AES-offset1 min=1167 refused-st=0xc0000023
+observe kgen-lengths-XTS-AES ok=32,48,64-80 st-below=0xc000000d st-above=0xc000000d
+observe kgen-secret-XTS-AES len=32 keylen=256 strength=128 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-XTS-AES len=48 keylen=384 strength=192 export=0x0 cbkeydata=48 prefix=yes
+observe kgen-secret-XTS-AES len=64 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=65 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=66 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=67 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=68 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=69 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=70 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=71 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=72 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=73 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=74 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=75 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=76 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=77 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=78 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=79 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-XTS-AES len=80 keylen=512 strength=256 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-args-XTS-AES null0=0xc000000d null-len=0xc000000d flags=0x1:0xc000000d flags=0x2:0xc000000d flags=0x8:0xc000000d flags=0x80000000:0xc000000d out-null=0xc000000d
+observe kgen-provider-DESX objlen=574 st=0x0 out=set align16=yes heap=process heapsize=574 destroy=0x0
+observe kgen-buffer-DESX-exact size=574 st=0x0 handle=in-buffer:0 used=516 past=0 destroy=0x0 zero-after=574 cc-after=0 again=0xc0000008
+observe kgen-buffer-DESX-short1 size=573 st=0x0 handle=in-buffer:0 used=516 past=0 destroy=0x0 zero-after=573 cc-after=0 again=0xc0000008
+observe kgen-buffer-DESX-offset1 size=574 st=0x0 handle=in-buffer:15 used=516 past=0 destroy=0x0 zero-after=559 cc-after=15 again=0xc0000008
+observe kgen-buffer-DESX-offset15 size=574 st=0x0 handle=in-buffer:1 used=516 past=0 destroy=0x0 zero-after=573 cc-after=1 again=0xc0000008
+observe kgen-buffer-DESX-len0 size=0 st=0xc0000023 handle=untouched
+observe kgen-buffer-DESX-null-len size=574 st=0xc000000d handle=untouched
+observe kgen-buffer-DESX-plus64 size=638 st=0x0 handle=in-buffer:0 used=516 past=0 destroy=0x0 zero-after=638 cc-after=0 again=0xc0000008
+observe kgen-min-DESX-aligned min=544 refused-st=0xc0000023
+observe kgen-min-DESX-offset1 min=559 refused-st=0xc0000023
+observe kgen-lengths-DESX ok=24-80 st-below=0xc000000d st-above=0xa5a5a5a5
+observe kgen-secret-DESX len=24 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=25 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=26 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=27 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=28 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=29 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=30 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=31 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=32 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=33 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=34 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=35 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=36 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=37 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=38 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=39 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=40 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=41 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=42 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=43 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=44 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=45 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=46 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=47 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=48 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=49 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=50 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=51 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=52 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=53 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=54 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=55 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=56 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=57 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=58 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=59 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=60 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=61 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=62 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=63 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=64 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=65 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=66 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=67 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=68 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=69 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=70 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=71 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=72 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=73 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=74 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=75 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=76 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=77 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=78 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=79 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-DESX len=80 keylen=192 strength=184 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-args-DESX null0=0xc000000d null-len=0xc000000d flags=0x1:0xc000000d flags=0x2:0xc000000d flags=0x8:0xc000000d flags=0x80000000:0xc000000d out-null=0xc000000d
+observe kgen-provider-DES objlen=542 st=0x0 out=set align16=yes heap=process heapsize=542 destroy=0x0
+observe kgen-buffer-DES-exact size=542 st=0x0 handle=in-buffer:0 used=484 past=0 destroy=0x0 zero-after=542 cc-after=0 again=0xc0000008
+observe kgen-buffer-DES-short1 size=541 st=0x0 handle=in-buffer:0 used=484 past=0 destroy=0x0 zero-after=541 cc-after=0 again=0xc0000008
+observe kgen-buffer-DES-offset1 size=542 st=0x0 handle=in-buffer:15 used=484 past=0 destroy=0x0 zero-after=527 cc-after=15 again=0xc0000008
+observe kgen-buffer-DES-offset15 size=542 st=0x0 handle=in-buffer:1 used=484 past=0 destroy=0x0 zero-after=541 cc-after=1 again=0xc0000008
+observe kgen-buffer-DES-len0 size=0 st=0xc0000023 handle=untouched
+observe kgen-buffer-DES-null-len size=542 st=0xc000000d handle=untouched
+observe kgen-buffer-DES-plus64 size=606 st=0x0 handle=in-buffer:0 used=484 past=0 destroy=0x0 zero-after=606 cc-after=0 again=0xc0000008
+observe kgen-min-DES-aligned min=512 refused-st=0xc0000023
+observe kgen-min-DES-offset1 min=527 refused-st=0xc0000023
+observe kgen-lengths-DES ok=8-80 st-below=0xc000000d st-above=0xa5a5a5a5
+observe kgen-secret-DES len=8 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=9 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=10 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=11 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=12 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=13 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=14 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=15 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=16 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=17 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=18 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=19 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=20 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=21 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=22 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=23 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=24 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=25 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=26 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=27 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=28 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=29 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=30 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=31 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=32 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=33 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=34 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=35 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=36 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=37 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=38 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=39 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=40 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=41 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=42 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=43 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=44 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=45 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=46 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=47 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=48 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=49 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=50 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=51 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=52 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=53 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=54 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=55 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=56 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=57 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=58 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=59 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=60 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=61 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=62 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=63 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=64 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=65 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=66 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=67 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=68 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=69 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=70 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=71 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=72 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=73 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=74 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=75 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=76 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=77 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=78 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=79 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-DES len=80 keylen=64 strength=56 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-args-DES null0=0xc000000d null-len=0xc000000d flags=0x1:0xc000000d flags=0x2:0xc000000d flags=0x8:0xc000000d flags=0x80000000:0xc000000d out-null=0xc000000d
+observe kgen-provider-RC2 objlen=414 st=0x0 out=set align16=yes heap=process heapsize=414 destroy=0x0
+observe kgen-buffer-RC2-exact size=414 st=0x0 handle=in-buffer:0 used=240 past=0 destroy=0x0 zero-after=414 cc-after=0 again=0xc0000008
+observe kgen-buffer-RC2-short1 size=413 st=0x0 handle=in-buffer:0 used=240 past=0 destroy=0x0 zero-after=413 cc-after=0 again=0xc0000008
+observe kgen-buffer-RC2-offset1 size=414 st=0x0 handle=in-buffer:15 used=240 past=0 destroy=0x0 zero-after=399 cc-after=15 again=0xc0000008
+observe kgen-buffer-RC2-offset15 size=414 st=0x0 handle=in-buffer:1 used=240 past=0 destroy=0x0 zero-after=413 cc-after=1 again=0xc0000008
+observe kgen-buffer-RC2-len0 size=0 st=0xc0000023 handle=untouched
+observe kgen-buffer-RC2-null-len size=414 st=0xc000000d handle=untouched
+observe kgen-buffer-RC2-plus64 size=478 st=0x0 handle=in-buffer:0 used=240 past=0 destroy=0x0 zero-after=478 cc-after=0 again=0xc0000008
+observe kgen-min-RC2-aligned min=384 refused-st=0xc0000023
+observe kgen-min-RC2-offset1 min=399 refused-st=0xc0000023
+observe kgen-lengths-RC2 ok=2-80 st-below=0xc000000d st-above=0xa5a5a5a5
+observe kgen-secret-RC2 len=2 keylen=16 strength=128 export=0x0 cbkeydata=2 prefix=yes
+observe kgen-secret-RC2 len=3 keylen=24 strength=128 export=0x0 cbkeydata=3 prefix=yes
+observe kgen-secret-RC2 len=4 keylen=32 strength=128 export=0x0 cbkeydata=4 prefix=yes
+observe kgen-secret-RC2 len=5 keylen=40 strength=128 export=0x0 cbkeydata=5 prefix=yes
+observe kgen-secret-RC2 len=6 keylen=48 strength=128 export=0x0 cbkeydata=6 prefix=yes
+observe kgen-secret-RC2 len=7 keylen=56 strength=128 export=0x0 cbkeydata=7 prefix=yes
+observe kgen-secret-RC2 len=8 keylen=64 strength=128 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-RC2 len=9 keylen=72 strength=128 export=0x0 cbkeydata=9 prefix=yes
+observe kgen-secret-RC2 len=10 keylen=80 strength=128 export=0x0 cbkeydata=10 prefix=yes
+observe kgen-secret-RC2 len=11 keylen=88 strength=128 export=0x0 cbkeydata=11 prefix=yes
+observe kgen-secret-RC2 len=12 keylen=96 strength=128 export=0x0 cbkeydata=12 prefix=yes
+observe kgen-secret-RC2 len=13 keylen=104 strength=128 export=0x0 cbkeydata=13 prefix=yes
+observe kgen-secret-RC2 len=14 keylen=112 strength=128 export=0x0 cbkeydata=14 prefix=yes
+observe kgen-secret-RC2 len=15 keylen=120 strength=128 export=0x0 cbkeydata=15 prefix=yes
+observe kgen-secret-RC2 len=16 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=17 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=18 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=19 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=20 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=21 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=22 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=23 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=24 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=25 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=26 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=27 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=28 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=29 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=30 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=31 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=32 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=33 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=34 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=35 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=36 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=37 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=38 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=39 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=40 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=41 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=42 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=43 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=44 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=45 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=46 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=47 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=48 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=49 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=50 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=51 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=52 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=53 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=54 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=55 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=56 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=57 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=58 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=59 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=60 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=61 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=62 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=63 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=64 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=65 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=66 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=67 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=68 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=69 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=70 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=71 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=72 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=73 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=74 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=75 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=76 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=77 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=78 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=79 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC2 len=80 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-args-RC2 null0=0xc000000d null-len=0xc000000d flags=0x1:0xc000000d flags=0x2:0xc000000d flags=0x8:0xc000000d flags=0x80000000:0xc000000d out-null=0xc000000d
+observe kgen-provider-RC4 objlen=654 st=0x0 out=set align16=yes heap=process heapsize=654 destroy=0x0
+observe kgen-buffer-RC4-exact size=654 st=0x0 handle=in-buffer:0 used=365 past=0 destroy=0x0 zero-after=654 cc-after=0 again=0xc0000008
+observe kgen-buffer-RC4-short1 size=653 st=0x0 handle=in-buffer:0 used=365 past=0 destroy=0x0 zero-after=653 cc-after=0 again=0xc0000008
+observe kgen-buffer-RC4-offset1 size=654 st=0x0 handle=in-buffer:15 used=365 past=0 destroy=0x0 zero-after=639 cc-after=15 again=0xc0000008
+observe kgen-buffer-RC4-offset15 size=654 st=0x0 handle=in-buffer:1 used=365 past=0 destroy=0x0 zero-after=653 cc-after=1 again=0xc0000008
+observe kgen-buffer-RC4-len0 size=0 st=0xc0000023 handle=untouched
+observe kgen-buffer-RC4-null-len size=654 st=0xc000000d handle=untouched
+observe kgen-buffer-RC4-plus64 size=718 st=0x0 handle=in-buffer:0 used=365 past=0 destroy=0x0 zero-after=718 cc-after=0 again=0xc0000008
+observe kgen-min-RC4-aligned min=624 refused-st=0xc0000023
+observe kgen-min-RC4-offset1 min=639 refused-st=0xc0000023
+observe kgen-lengths-RC4 ok=1-80 st-below=0xc000000d st-above=0xa5a5a5a5
+observe kgen-secret-RC4 len=1 keylen=8 strength=8 export=0x0 cbkeydata=1 prefix=yes
+observe kgen-secret-RC4 len=2 keylen=16 strength=16 export=0x0 cbkeydata=2 prefix=yes
+observe kgen-secret-RC4 len=3 keylen=24 strength=24 export=0x0 cbkeydata=3 prefix=yes
+observe kgen-secret-RC4 len=4 keylen=32 strength=32 export=0x0 cbkeydata=4 prefix=yes
+observe kgen-secret-RC4 len=5 keylen=40 strength=40 export=0x0 cbkeydata=5 prefix=yes
+observe kgen-secret-RC4 len=6 keylen=48 strength=48 export=0x0 cbkeydata=6 prefix=yes
+observe kgen-secret-RC4 len=7 keylen=56 strength=56 export=0x0 cbkeydata=7 prefix=yes
+observe kgen-secret-RC4 len=8 keylen=64 strength=64 export=0x0 cbkeydata=8 prefix=yes
+observe kgen-secret-RC4 len=9 keylen=72 strength=72 export=0x0 cbkeydata=9 prefix=yes
+observe kgen-secret-RC4 len=10 keylen=80 strength=80 export=0x0 cbkeydata=10 prefix=yes
+observe kgen-secret-RC4 len=11 keylen=88 strength=88 export=0x0 cbkeydata=11 prefix=yes
+observe kgen-secret-RC4 len=12 keylen=96 strength=96 export=0x0 cbkeydata=12 prefix=yes
+observe kgen-secret-RC4 len=13 keylen=104 strength=104 export=0x0 cbkeydata=13 prefix=yes
+observe kgen-secret-RC4 len=14 keylen=112 strength=112 export=0x0 cbkeydata=14 prefix=yes
+observe kgen-secret-RC4 len=15 keylen=120 strength=120 export=0x0 cbkeydata=15 prefix=yes
+observe kgen-secret-RC4 len=16 keylen=128 strength=128 export=0x0 cbkeydata=16 prefix=yes
+observe kgen-secret-RC4 len=17 keylen=136 strength=136 export=0x0 cbkeydata=17 prefix=yes
+observe kgen-secret-RC4 len=18 keylen=144 strength=144 export=0x0 cbkeydata=18 prefix=yes
+observe kgen-secret-RC4 len=19 keylen=152 strength=152 export=0x0 cbkeydata=19 prefix=yes
+observe kgen-secret-RC4 len=20 keylen=160 strength=160 export=0x0 cbkeydata=20 prefix=yes
+observe kgen-secret-RC4 len=21 keylen=168 strength=168 export=0x0 cbkeydata=21 prefix=yes
+observe kgen-secret-RC4 len=22 keylen=176 strength=176 export=0x0 cbkeydata=22 prefix=yes
+observe kgen-secret-RC4 len=23 keylen=184 strength=184 export=0x0 cbkeydata=23 prefix=yes
+observe kgen-secret-RC4 len=24 keylen=192 strength=192 export=0x0 cbkeydata=24 prefix=yes
+observe kgen-secret-RC4 len=25 keylen=200 strength=200 export=0x0 cbkeydata=25 prefix=yes
+observe kgen-secret-RC4 len=26 keylen=208 strength=208 export=0x0 cbkeydata=26 prefix=yes
+observe kgen-secret-RC4 len=27 keylen=216 strength=216 export=0x0 cbkeydata=27 prefix=yes
+observe kgen-secret-RC4 len=28 keylen=224 strength=224 export=0x0 cbkeydata=28 prefix=yes
+observe kgen-secret-RC4 len=29 keylen=232 strength=232 export=0x0 cbkeydata=29 prefix=yes
+observe kgen-secret-RC4 len=30 keylen=240 strength=240 export=0x0 cbkeydata=30 prefix=yes
+observe kgen-secret-RC4 len=31 keylen=248 strength=248 export=0x0 cbkeydata=31 prefix=yes
+observe kgen-secret-RC4 len=32 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-RC4 len=33 keylen=264 strength=264 export=0x0 cbkeydata=33 prefix=yes
+observe kgen-secret-RC4 len=34 keylen=272 strength=272 export=0x0 cbkeydata=34 prefix=yes
+observe kgen-secret-RC4 len=35 keylen=280 strength=280 export=0x0 cbkeydata=35 prefix=yes
+observe kgen-secret-RC4 len=36 keylen=288 strength=288 export=0x0 cbkeydata=36 prefix=yes
+observe kgen-secret-RC4 len=37 keylen=296 strength=296 export=0x0 cbkeydata=37 prefix=yes
+observe kgen-secret-RC4 len=38 keylen=304 strength=304 export=0x0 cbkeydata=38 prefix=yes
+observe kgen-secret-RC4 len=39 keylen=312 strength=312 export=0x0 cbkeydata=39 prefix=yes
+observe kgen-secret-RC4 len=40 keylen=320 strength=320 export=0x0 cbkeydata=40 prefix=yes
+observe kgen-secret-RC4 len=41 keylen=328 strength=328 export=0x0 cbkeydata=41 prefix=yes
+observe kgen-secret-RC4 len=42 keylen=336 strength=336 export=0x0 cbkeydata=42 prefix=yes
+observe kgen-secret-RC4 len=43 keylen=344 strength=344 export=0x0 cbkeydata=43 prefix=yes
+observe kgen-secret-RC4 len=44 keylen=352 strength=352 export=0x0 cbkeydata=44 prefix=yes
+observe kgen-secret-RC4 len=45 keylen=360 strength=360 export=0x0 cbkeydata=45 prefix=yes
+observe kgen-secret-RC4 len=46 keylen=368 strength=368 export=0x0 cbkeydata=46 prefix=yes
+observe kgen-secret-RC4 len=47 keylen=376 strength=376 export=0x0 cbkeydata=47 prefix=yes
+observe kgen-secret-RC4 len=48 keylen=384 strength=384 export=0x0 cbkeydata=48 prefix=yes
+observe kgen-secret-RC4 len=49 keylen=392 strength=392 export=0x0 cbkeydata=49 prefix=yes
+observe kgen-secret-RC4 len=50 keylen=400 strength=400 export=0x0 cbkeydata=50 prefix=yes
+observe kgen-secret-RC4 len=51 keylen=408 strength=408 export=0x0 cbkeydata=51 prefix=yes
+observe kgen-secret-RC4 len=52 keylen=416 strength=416 export=0x0 cbkeydata=52 prefix=yes
+observe kgen-secret-RC4 len=53 keylen=424 strength=424 export=0x0 cbkeydata=53 prefix=yes
+observe kgen-secret-RC4 len=54 keylen=432 strength=432 export=0x0 cbkeydata=54 prefix=yes
+observe kgen-secret-RC4 len=55 keylen=440 strength=440 export=0x0 cbkeydata=55 prefix=yes
+observe kgen-secret-RC4 len=56 keylen=448 strength=448 export=0x0 cbkeydata=56 prefix=yes
+observe kgen-secret-RC4 len=57 keylen=456 strength=456 export=0x0 cbkeydata=57 prefix=yes
+observe kgen-secret-RC4 len=58 keylen=464 strength=464 export=0x0 cbkeydata=58 prefix=yes
+observe kgen-secret-RC4 len=59 keylen=472 strength=472 export=0x0 cbkeydata=59 prefix=yes
+observe kgen-secret-RC4 len=60 keylen=480 strength=480 export=0x0 cbkeydata=60 prefix=yes
+observe kgen-secret-RC4 len=61 keylen=488 strength=488 export=0x0 cbkeydata=61 prefix=yes
+observe kgen-secret-RC4 len=62 keylen=496 strength=496 export=0x0 cbkeydata=62 prefix=yes
+observe kgen-secret-RC4 len=63 keylen=504 strength=504 export=0x0 cbkeydata=63 prefix=yes
+observe kgen-secret-RC4 len=64 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=65 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=66 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=67 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=68 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=69 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=70 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=71 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=72 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=73 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=74 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=75 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=76 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=77 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=78 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=79 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-secret-RC4 len=80 keylen=512 strength=512 export=0x0 cbkeydata=64 prefix=yes
+observe kgen-args-RC4 null0=0xc000000d null-len=0xc000000d flags=0x1:0xc000000d flags=0x2:0xc000000d flags=0x8:0xc000000d flags=0x80000000:0xc000000d out-null=0xc000000d
+observe kgen-provider-CHACHA20_POLY1305 objlen=166 st=0x0 out=set align16=yes heap=process heapsize=166 destroy=0x0
+observe kgen-buffer-CHACHA20_POLY1305-exact size=166 st=0x0 handle=in-buffer:0 used=124 past=0 destroy=0x0 zero-after=166 cc-after=0 again=0xc0000008
+observe kgen-buffer-CHACHA20_POLY1305-short1 size=165 st=0x0 handle=in-buffer:0 used=124 past=0 destroy=0x0 zero-after=165 cc-after=0 again=0xc0000008
+observe kgen-buffer-CHACHA20_POLY1305-offset1 size=166 st=0x0 handle=in-buffer:15 used=124 past=0 destroy=0x0 zero-after=151 cc-after=15 again=0xc0000008
+observe kgen-buffer-CHACHA20_POLY1305-offset15 size=166 st=0x0 handle=in-buffer:1 used=124 past=0 destroy=0x0 zero-after=165 cc-after=1 again=0xc0000008
+observe kgen-buffer-CHACHA20_POLY1305-len0 size=0 st=0xc0000023 handle=untouched
+observe kgen-buffer-CHACHA20_POLY1305-null-len size=166 st=0xc000000d handle=untouched
+observe kgen-buffer-CHACHA20_POLY1305-plus64 size=230 st=0x0 handle=in-buffer:0 used=124 past=0 destroy=0x0 zero-after=230 cc-after=0 again=0xc0000008
+observe kgen-min-CHACHA20_POLY1305-aligned min=136 refused-st=0xc0000023
+observe kgen-min-CHACHA20_POLY1305-offset1 min=151 refused-st=0xc0000023
+observe kgen-lengths-CHACHA20_POLY1305 ok=32-80 st-below=0xc000000d st-above=0xa5a5a5a5
+observe kgen-secret-CHACHA20_POLY1305 len=32 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=33 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=34 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=35 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=36 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=37 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=38 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=39 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=40 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=41 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=42 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=43 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=44 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=45 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=46 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=47 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=48 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=49 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=50 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=51 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=52 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=53 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=54 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=55 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=56 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=57 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=58 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=59 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=60 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=61 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=62 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=63 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=64 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=65 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=66 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=67 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=68 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=69 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=70 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=71 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=72 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=73 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=74 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=75 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=76 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=77 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=78 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=79 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-secret-CHACHA20_POLY1305 len=80 keylen=256 strength=256 export=0x0 cbkeydata=32 prefix=yes
+observe kgen-args-CHACHA20_POLY1305 null0=0xc000000d null-len=0xc000000d flags=0x1:0xc000000d flags=0x2:0xc000000d flags=0x8:0xc000000d flags=0x80000000:0xc000000d out-null=0xc000000d
+observe kgen-des-key-weak-0101 st=0x0 enc=0x0 out=7d65484be578dd0d
+observe kgen-des-key-weak-fefe st=0x0 enc=0x0 out=a35dd72a4968e7f5
+observe kgen-des-key-semiweak-01fe st=0x0 enc=0x0 out=efc9d2983507cfa1
+observe kgen-des-key-f81-parity-flipped st=0x0 enc=0x0 out=3fa40e8a984d4815 same-as-f81-key=yes
+observe kgen-3des-key-k1-k2-k3-equal st=0x0 enc=0x0 same-as-des=yes
+observe kgen-3des-key-k1-k2-equal st=0x0
+observe kgen-pseudo-0x71 st=0x0 mode=ChainingModeN/A alg=RC4 prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x141 st=0x0 mode=ChainingModeCBC alg=3DES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x151 st=0x0 mode=ChainingModeECB alg=3DES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x161 st=0x0 mode=ChainingModeCFB alg=3DES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x171 st=0x0 mode=ChainingModeCBC alg=3DES_112 prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x181 st=0x0 mode=ChainingModeECB alg=3DES_112 prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x191 st=0x0 mode=ChainingModeCFB alg=3DES_112 prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x1a1 st=0x0 mode=ChainingModeCBC alg=AES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x1b1 st=0x0 mode=ChainingModeECB alg=AES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x1c1 st=0x0 mode=ChainingModeCFB alg=AES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x1d1 st=0x0 mode=ChainingModeCCM alg=AES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x1e1 st=0x0 mode=ChainingModeGCM alg=AES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x1f1 st=0x0 mode=ChainingModeCBC alg=DES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x201 st=0x0 mode=ChainingModeECB alg=DES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x211 st=0x0 mode=ChainingModeCFB alg=DES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x221 st=0x0 mode=ChainingModeCBC alg=DESX prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x231 st=0x0 mode=ChainingModeECB alg=DESX prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x241 st=0x0 mode=ChainingModeCFB alg=DESX prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x251 st=0x0 mode=ChainingModeCBC alg=RC2 prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x261 st=0x0 mode=ChainingModeECB alg=RC2 prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x271 st=0x0 mode=ChainingModeCFB alg=RC2 prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x381 st=0x0 mode=ChainingModeN/A alg=XTS-AES prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-pseudo-0x3a1 st=0x0 mode=ChainingModeN/A alg=CHACHA20_POLY1305 prov-st=0x0 prov=other objlen=st:0xc00000bb
+observe kgen-handles null=0xc0000008 sha256=0xc00000bb rsa=0xc00000bb ecdh-p256=0xc00000bb rng=0xc00000bb key-as-alg=0xc0000008
+observe begin-kprops 
+observe kprops-AES-ObjectLength q=0xc00000bb:untouched
+observe kprops-AES-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=AES nul=3
+observe kprops-AES-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-AES-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-AES-KeyLengths q=0xc00000bb:untouched
+observe kprops-AES-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-AES-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-AES-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-AES-BlockSizeList q=0xc00000bb:untouched
+observe kprops-AES-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeCBC nul=15
+observe kprops-AES-AuthTagLength q=0xc00000bb:untouched
+observe kprops-AES-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-AES-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-AES-IV q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000000000000000000000000000
+observe kprops-AES-HashDigestLength q=0xc00000bb:untouched
+observe kprops-AES-HashBlockLength q=0xc00000bb:untouched
+observe kprops-AES-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-AES-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-AES-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-AES-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-AES-SignatureLength q=0xc00000bb:untouched
+observe kprops-AES-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-AES-ParameterSetName q=0xc00000bb:untouched
+observe kprops-AES-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-3DES-ObjectLength q=0xc00000bb:untouched
+observe kprops-3DES-AlgorithmName q=0x0:10 x=0x0:10 s=0xc0000023:10:none b=0x0:10 b-past=none v=3DES nul=4
+observe kprops-3DES-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-3DES-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-3DES-KeyLengths q=0xc00000bb:untouched
+observe kprops-3DES-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=192
+observe kprops-3DES-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-3DES-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=168
+observe kprops-3DES-BlockSizeList q=0xc00000bb:untouched
+observe kprops-3DES-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeCBC nul=15
+observe kprops-3DES-AuthTagLength q=0xc00000bb:untouched
+observe kprops-3DES-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-3DES-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-3DES-IV q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=0000000000000000
+observe kprops-3DES-HashDigestLength q=0xc00000bb:untouched
+observe kprops-3DES-HashBlockLength q=0xc00000bb:untouched
+observe kprops-3DES-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-3DES-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-3DES-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-3DES-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-3DES-SignatureLength q=0xc00000bb:untouched
+observe kprops-3DES-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-3DES-ParameterSetName q=0xc00000bb:untouched
+observe kprops-3DES-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-3DES_112-ObjectLength q=0xc00000bb:untouched
+observe kprops-3DES_112-AlgorithmName q=0x0:18 x=0x0:18 s=0xc0000023:18:none b=0x0:18 b-past=none v=3DES_112 nul=8
+observe kprops-3DES_112-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-3DES_112-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-3DES_112-KeyLengths q=0xc00000bb:untouched
+observe kprops-3DES_112-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-3DES_112-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-3DES_112-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=112
+observe kprops-3DES_112-BlockSizeList q=0xc00000bb:untouched
+observe kprops-3DES_112-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeCBC nul=15
+observe kprops-3DES_112-AuthTagLength q=0xc00000bb:untouched
+observe kprops-3DES_112-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-3DES_112-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-3DES_112-IV q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=0000000000000000
+observe kprops-3DES_112-HashDigestLength q=0xc00000bb:untouched
+observe kprops-3DES_112-HashBlockLength q=0xc00000bb:untouched
+observe kprops-3DES_112-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-3DES_112-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-3DES_112-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-3DES_112-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-3DES_112-SignatureLength q=0xc00000bb:untouched
+observe kprops-3DES_112-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-3DES_112-ParameterSetName q=0xc00000bb:untouched
+observe kprops-3DES_112-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-XTS-AES-ObjectLength q=0xc00000bb:untouched
+observe kprops-XTS-AES-AlgorithmName q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=XTS-AES nul=7
+observe kprops-XTS-AES-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-XTS-AES-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-XTS-AES-KeyLengths q=0xc00000bb:untouched
+observe kprops-XTS-AES-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=256
+observe kprops-XTS-AES-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-XTS-AES-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-XTS-AES-BlockSizeList q=0xc00000bb:untouched
+observe kprops-XTS-AES-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeN/A nul=15
+observe kprops-XTS-AES-AuthTagLength q=0xc00000bb:untouched
+observe kprops-XTS-AES-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-XTS-AES-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=0
+observe kprops-XTS-AES-IV q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000000000000000000000000000
+observe kprops-XTS-AES-HashDigestLength q=0xc00000bb:untouched
+observe kprops-XTS-AES-HashBlockLength q=0xc00000bb:untouched
+observe kprops-XTS-AES-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-XTS-AES-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-XTS-AES-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-XTS-AES-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-XTS-AES-SignatureLength q=0xc00000bb:untouched
+observe kprops-XTS-AES-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-XTS-AES-ParameterSetName q=0xc00000bb:untouched
+observe kprops-XTS-AES-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-DESX-ObjectLength q=0xc00000bb:untouched
+observe kprops-DESX-AlgorithmName q=0x0:10 x=0x0:10 s=0xc0000023:10:none b=0x0:10 b-past=none v=DESX nul=4
+observe kprops-DESX-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-DESX-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-DESX-KeyLengths q=0xc00000bb:untouched
+observe kprops-DESX-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=192
+observe kprops-DESX-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-DESX-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=184
+observe kprops-DESX-BlockSizeList q=0xc00000bb:untouched
+observe kprops-DESX-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeCBC nul=15
+observe kprops-DESX-AuthTagLength q=0xc00000bb:untouched
+observe kprops-DESX-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-DESX-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-DESX-IV q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=0000000000000000
+observe kprops-DESX-HashDigestLength q=0xc00000bb:untouched
+observe kprops-DESX-HashBlockLength q=0xc00000bb:untouched
+observe kprops-DESX-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-DESX-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-DESX-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-DESX-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-DESX-SignatureLength q=0xc00000bb:untouched
+observe kprops-DESX-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-DESX-ParameterSetName q=0xc00000bb:untouched
+observe kprops-DESX-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-DES-ObjectLength q=0xc00000bb:untouched
+observe kprops-DES-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=DES nul=3
+observe kprops-DES-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-DES-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-DES-KeyLengths q=0xc00000bb:untouched
+observe kprops-DES-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=64
+observe kprops-DES-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-DES-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=56
+observe kprops-DES-BlockSizeList q=0xc00000bb:untouched
+observe kprops-DES-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeCBC nul=15
+observe kprops-DES-AuthTagLength q=0xc00000bb:untouched
+observe kprops-DES-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-DES-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-DES-IV q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=0000000000000000
+observe kprops-DES-HashDigestLength q=0xc00000bb:untouched
+observe kprops-DES-HashBlockLength q=0xc00000bb:untouched
+observe kprops-DES-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-DES-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-DES-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-DES-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-DES-SignatureLength q=0xc00000bb:untouched
+observe kprops-DES-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-DES-ParameterSetName q=0xc00000bb:untouched
+observe kprops-DES-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-RC2-ObjectLength q=0xc00000bb:untouched
+observe kprops-RC2-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=RC2 nul=3
+observe kprops-RC2-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-RC2-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-RC2-KeyLengths q=0xc00000bb:untouched
+observe kprops-RC2-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-RC2-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-RC2-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-RC2-BlockSizeList q=0xc00000bb:untouched
+observe kprops-RC2-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeCBC nul=15
+observe kprops-RC2-AuthTagLength q=0xc00000bb:untouched
+observe kprops-RC2-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-RC2-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-RC2-IV q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=0000000000000000
+observe kprops-RC2-HashDigestLength q=0xc00000bb:untouched
+observe kprops-RC2-HashBlockLength q=0xc00000bb:untouched
+observe kprops-RC2-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-RC2-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-RC2-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-RC2-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-RC2-SignatureLength q=0xc00000bb:untouched
+observe kprops-RC2-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-RC2-ParameterSetName q=0xc00000bb:untouched
+observe kprops-RC2-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-RC4-ObjectLength q=0xc00000bb:untouched
+observe kprops-RC4-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=RC4 nul=3
+observe kprops-RC4-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-RC4-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-RC4-KeyLengths q=0xc00000bb:untouched
+observe kprops-RC4-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-RC4-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-RC4-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-RC4-BlockSizeList q=0xc00000bb:untouched
+observe kprops-RC4-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeN/A nul=15
+observe kprops-RC4-AuthTagLength q=0xc00000bb:untouched
+observe kprops-RC4-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-RC4-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-RC4-IV q=0x0:1 x=0x0:1 s=0xc0000023:1:none b=0x0:1 b-past=none v=00
+observe kprops-RC4-HashDigestLength q=0xc00000bb:untouched
+observe kprops-RC4-HashBlockLength q=0xc00000bb:untouched
+observe kprops-RC4-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-RC4-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-RC4-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-RC4-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-RC4-SignatureLength q=0xc00000bb:untouched
+observe kprops-RC4-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-RC4-ParameterSetName q=0xc00000bb:untouched
+observe kprops-RC4-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-ObjectLength q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-AlgorithmName q=0x0:36 x=0x0:36 s=0xc0000023:36:none b=0x0:36 b-past=none v=CHACHA20_POLY1305 nul=17
+observe kprops-CHACHA20_POLY1305-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-CHACHA20_POLY1305-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-CHACHA20_POLY1305-KeyLengths q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=256
+observe kprops-CHACHA20_POLY1305-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=256
+observe kprops-CHACHA20_POLY1305-BlockSizeList q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeN/A nul=15
+observe kprops-CHACHA20_POLY1305-AuthTagLength q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-CHACHA20_POLY1305-IV q=0x0:1 x=0x0:1 s=0xc0000023:1:none b=0x0:1 b-past=none v=00
+observe kprops-CHACHA20_POLY1305-HashDigestLength q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-HashBlockLength q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-CHACHA20_POLY1305-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-SignatureLength q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-ParameterSetName q=0xc00000bb:untouched
+observe kprops-CHACHA20_POLY1305-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-AES-ECB-ObjectLength q=0xc00000bb:untouched
+observe kprops-AES-ECB-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=AES nul=3
+observe kprops-AES-ECB-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-AES-ECB-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-AES-ECB-KeyLengths q=0xc00000bb:untouched
+observe kprops-AES-ECB-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-AES-ECB-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-AES-ECB-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-AES-ECB-BlockSizeList q=0xc00000bb:untouched
+observe kprops-AES-ECB-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeECB nul=15
+observe kprops-AES-ECB-AuthTagLength q=0xc00000bb:untouched
+observe kprops-AES-ECB-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-AES-ECB-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-AES-ECB-IV q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000000000000000000000000000
+observe kprops-AES-ECB-HashDigestLength q=0xc00000bb:untouched
+observe kprops-AES-ECB-HashBlockLength q=0xc00000bb:untouched
+observe kprops-AES-ECB-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-AES-ECB-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-AES-ECB-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-AES-ECB-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-AES-ECB-SignatureLength q=0xc00000bb:untouched
+observe kprops-AES-ECB-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-AES-ECB-ParameterSetName q=0xc00000bb:untouched
+observe kprops-AES-ECB-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-AES-CFB-ObjectLength q=0xc00000bb:untouched
+observe kprops-AES-CFB-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=AES nul=3
+observe kprops-AES-CFB-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-AES-CFB-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-AES-CFB-KeyLengths q=0xc00000bb:untouched
+observe kprops-AES-CFB-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-AES-CFB-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-AES-CFB-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-AES-CFB-BlockSizeList q=0xc00000bb:untouched
+observe kprops-AES-CFB-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeCFB nul=15
+observe kprops-AES-CFB-AuthTagLength q=0xc00000bb:untouched
+observe kprops-AES-CFB-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-AES-CFB-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-AES-CFB-IV q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000000000000000000000000000
+observe kprops-AES-CFB-HashDigestLength q=0xc00000bb:untouched
+observe kprops-AES-CFB-HashBlockLength q=0xc00000bb:untouched
+observe kprops-AES-CFB-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-AES-CFB-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-AES-CFB-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-AES-CFB-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-AES-CFB-SignatureLength q=0xc00000bb:untouched
+observe kprops-AES-CFB-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-AES-CFB-ParameterSetName q=0xc00000bb:untouched
+observe kprops-AES-CFB-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-AES-CCM-ObjectLength q=0xc00000bb:untouched
+observe kprops-AES-CCM-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=AES nul=3
+observe kprops-AES-CCM-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-AES-CCM-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-AES-CCM-KeyLengths q=0xc00000bb:untouched
+observe kprops-AES-CCM-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-AES-CCM-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-AES-CCM-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-AES-CCM-BlockSizeList q=0xc00000bb:untouched
+observe kprops-AES-CCM-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeCCM nul=15
+observe kprops-AES-CCM-AuthTagLength q=0xc00000bb:untouched
+observe kprops-AES-CCM-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-AES-CCM-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-AES-CCM-IV q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000000000000000000000000000
+observe kprops-AES-CCM-HashDigestLength q=0xc00000bb:untouched
+observe kprops-AES-CCM-HashBlockLength q=0xc00000bb:untouched
+observe kprops-AES-CCM-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-AES-CCM-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-AES-CCM-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-AES-CCM-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-AES-CCM-SignatureLength q=0xc00000bb:untouched
+observe kprops-AES-CCM-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-AES-CCM-ParameterSetName q=0xc00000bb:untouched
+observe kprops-AES-CCM-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-AES-GCM-ObjectLength q=0xc00000bb:untouched
+observe kprops-AES-GCM-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=AES nul=3
+observe kprops-AES-GCM-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-AES-GCM-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-AES-GCM-KeyLengths q=0xc00000bb:untouched
+observe kprops-AES-GCM-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-AES-GCM-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-AES-GCM-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-AES-GCM-BlockSizeList q=0xc00000bb:untouched
+observe kprops-AES-GCM-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeGCM nul=15
+observe kprops-AES-GCM-AuthTagLength q=0xc00000bb:untouched
+observe kprops-AES-GCM-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-AES-GCM-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-AES-GCM-IV q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000000000000000000000000000
+observe kprops-AES-GCM-HashDigestLength q=0xc00000bb:untouched
+observe kprops-AES-GCM-HashBlockLength q=0xc00000bb:untouched
+observe kprops-AES-GCM-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-AES-GCM-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-AES-GCM-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-AES-GCM-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-AES-GCM-SignatureLength q=0xc00000bb:untouched
+observe kprops-AES-GCM-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-AES-GCM-ParameterSetName q=0xc00000bb:untouched
+observe kprops-AES-GCM-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-AES-192-ObjectLength q=0xc00000bb:untouched
+observe kprops-AES-192-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=AES nul=3
+observe kprops-AES-192-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-AES-192-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-AES-192-KeyLengths q=0xc00000bb:untouched
+observe kprops-AES-192-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=192
+observe kprops-AES-192-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-AES-192-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=192
+observe kprops-AES-192-BlockSizeList q=0xc00000bb:untouched
+observe kprops-AES-192-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeCBC nul=15
+observe kprops-AES-192-AuthTagLength q=0xc00000bb:untouched
+observe kprops-AES-192-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-AES-192-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-AES-192-IV q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000000000000000000000000000
+observe kprops-AES-192-HashDigestLength q=0xc00000bb:untouched
+observe kprops-AES-192-HashBlockLength q=0xc00000bb:untouched
+observe kprops-AES-192-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-AES-192-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-AES-192-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-AES-192-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-AES-192-SignatureLength q=0xc00000bb:untouched
+observe kprops-AES-192-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-AES-192-ParameterSetName q=0xc00000bb:untouched
+observe kprops-AES-192-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-AES-256-ObjectLength q=0xc00000bb:untouched
+observe kprops-AES-256-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=AES nul=3
+observe kprops-AES-256-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-AES-256-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-AES-256-KeyLengths q=0xc00000bb:untouched
+observe kprops-AES-256-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=256
+observe kprops-AES-256-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-AES-256-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=256
+observe kprops-AES-256-BlockSizeList q=0xc00000bb:untouched
+observe kprops-AES-256-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeCBC nul=15
+observe kprops-AES-256-AuthTagLength q=0xc00000bb:untouched
+observe kprops-AES-256-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-AES-256-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-AES-256-IV q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000000000000000000000000000
+observe kprops-AES-256-HashDigestLength q=0xc00000bb:untouched
+observe kprops-AES-256-HashBlockLength q=0xc00000bb:untouched
+observe kprops-AES-256-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-AES-256-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-AES-256-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-AES-256-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-AES-256-SignatureLength q=0xc00000bb:untouched
+observe kprops-AES-256-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-AES-256-ParameterSetName q=0xc00000bb:untouched
+observe kprops-AES-256-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-DES-CFB-ObjectLength q=0xc00000bb:untouched
+observe kprops-DES-CFB-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=DES nul=3
+observe kprops-DES-CFB-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-DES-CFB-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-DES-CFB-KeyLengths q=0xc00000bb:untouched
+observe kprops-DES-CFB-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=64
+observe kprops-DES-CFB-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-DES-CFB-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=56
+observe kprops-DES-CFB-BlockSizeList q=0xc00000bb:untouched
+observe kprops-DES-CFB-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeCFB nul=15
+observe kprops-DES-CFB-AuthTagLength q=0xc00000bb:untouched
+observe kprops-DES-CFB-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-DES-CFB-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-DES-CFB-IV q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=0000000000000000
+observe kprops-DES-CFB-HashDigestLength q=0xc00000bb:untouched
+observe kprops-DES-CFB-HashBlockLength q=0xc00000bb:untouched
+observe kprops-DES-CFB-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-DES-CFB-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-DES-CFB-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-DES-CFB-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-DES-CFB-SignatureLength q=0xc00000bb:untouched
+observe kprops-DES-CFB-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-DES-CFB-ParameterSetName q=0xc00000bb:untouched
+observe kprops-DES-CFB-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-RC2-ECB-ObjectLength q=0xc00000bb:untouched
+observe kprops-RC2-ECB-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=RC2 nul=3
+observe kprops-RC2-ECB-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=same-as-alg
+observe kprops-RC2-ECB-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-RC2-ECB-KeyLengths q=0xc00000bb:untouched
+observe kprops-RC2-ECB-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=40
+observe kprops-RC2-ECB-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-RC2-ECB-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-RC2-ECB-BlockSizeList q=0xc00000bb:untouched
+observe kprops-RC2-ECB-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeECB nul=15
+observe kprops-RC2-ECB-AuthTagLength q=0xc00000bb:untouched
+observe kprops-RC2-ECB-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-RC2-ECB-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=8
+observe kprops-RC2-ECB-IV q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=0000000000000000
+observe kprops-RC2-ECB-HashDigestLength q=0xc00000bb:untouched
+observe kprops-RC2-ECB-HashBlockLength q=0xc00000bb:untouched
+observe kprops-RC2-ECB-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-RC2-ECB-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-RC2-ECB-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-RC2-ECB-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-RC2-ECB-SignatureLength q=0xc00000bb:untouched
+observe kprops-RC2-ECB-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-RC2-ECB-ParameterSetName q=0xc00000bb:untouched
+observe kprops-RC2-ECB-NoSuchProperty q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-ObjectLength q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-AlgorithmName q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=AES nul=3
+observe kprops-pseudo-AES-GCM-ProviderHandle q=0x0:8 x=0x0:8 s=0xc0000023:8:none b=0x0:8 b-past=none v=other
+observe kprops-pseudo-AES-GCM-BlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=16
+observe kprops-pseudo-AES-GCM-KeyLengths q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-KeyLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-pseudo-AES-GCM-KeyObjectLength q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-KeyStrength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=128
+observe kprops-pseudo-AES-GCM-BlockSizeList q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-ChainingMode q=0x0:32 x=0x0:32 s=0xc0000023:32:none b=0x0:32 b-past=none v=ChainingModeGCM nul=15
+observe kprops-pseudo-AES-GCM-AuthTagLength q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-EffectiveKeyLength q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-MessageBlockLength q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-pseudo-AES-GCM-IV q=0x0:16 x=0x0:16 s=0xc0000023:16:none b=0x0:16 b-past=none v=00000000000000000000000000000000
+observe kprops-pseudo-AES-GCM-HashDigestLength q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-HashBlockLength q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-MultiObjectLength q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-IsKeyedHash q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-PrimitiveType q=0x0:4 x=0x0:4 s=0xc0000023:4:none b=0x0:4 b-past=none v=1
+observe kprops-pseudo-AES-GCM-PaddingSchemes q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-SignatureLength q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-PublicKeyLength q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-ParameterSetName q=0xc00000bb:untouched
+observe kprops-pseudo-AES-GCM-NoSuchProperty q=0xc00000bb:untouched
+observe begin-kmode 
+observe kmode-alg-objlen-AES set=CBC:0x0 objlen=654 set=ECB:0x0 objlen=654 set=CFB:0x0 objlen=654 set=CCM:0x0 objlen=654 set=GCM:0x0 objlen=3262 set=N/A:0xc00000bb objlen=3262
+observe kmode-gcm-buffer size=654:0x0 size=655:0x0 size=3000:0x0 size=3232:0x0 size=3240:0x0 size=3262:0x0
+observe kmode-cbc-key-to-gcm gen=0x0 used=459 set=0x0 mode=ChainingModeGCM objlen=st:0xc00000bb used-after=459 past-after=0 gcm-enc=0x0 tag=3d34ef0ee60ef1e5ce43b69fe5885ce4
+observe kmode-alg-change-after-key key-mode=ChainingModeCBC alg-mode=ChainingModeECB zero-iv-cbc-equals-ecb=yes
+observe kmode-key-mode-AES set=CBC:0x0 read=ChainingModeCBC set=ECB:0x0 read=ChainingModeECB set=CFB:0x0 read=ChainingModeCFB set=CCM:0x0 read=ChainingModeCCM set=GCM:0x0 read=ChainingModeGCM set=N/A:0xc00000bb read=ChainingModeGCM set=KWP:0xc000000d read=ChainingModeGCM set=XYZ:0xc000000d read=ChainingModeGCM set=cbc:0xc000000d read=ChainingModeGCM
+observe kmode-key-mode-3DES set=CBC:0x0 read=ChainingModeCBC set=ECB:0x0 read=ChainingModeECB set=CFB:0x0 read=ChainingModeCFB set=CCM:0xc00000bb read=ChainingModeCFB set=GCM:0xc00000bb read=ChainingModeCFB set=N/A:0xc00000bb read=ChainingModeCFB set=KWP:0xc000000d read=ChainingModeCFB set=XYZ:0xc000000d read=ChainingModeCFB set=cbc:0xc000000d read=ChainingModeCFB
+observe kmode-key-mode-3DES_112 set=CBC:0x0 read=ChainingModeCBC set=ECB:0x0 read=ChainingModeECB set=CFB:0x0 read=ChainingModeCFB set=CCM:0xc00000bb read=ChainingModeCFB set=GCM:0xc00000bb read=ChainingModeCFB set=N/A:0xc00000bb read=ChainingModeCFB set=KWP:0xc000000d read=ChainingModeCFB set=XYZ:0xc000000d read=ChainingModeCFB set=cbc:0xc000000d read=ChainingModeCFB
+observe kmode-key-mode-XTS-AES set=CBC:0xc00000bb read=ChainingModeN/A set=ECB:0xc00000bb read=ChainingModeN/A set=CFB:0xc00000bb read=ChainingModeN/A set=CCM:0xc00000bb read=ChainingModeN/A set=GCM:0xc00000bb read=ChainingModeN/A set=N/A:0x0 read=ChainingModeN/A set=KWP:0xc000000d read=ChainingModeN/A set=XYZ:0xc000000d read=ChainingModeN/A set=cbc:0xc000000d read=ChainingModeN/A
+observe kmode-key-mode-DESX set=CBC:0x0 read=ChainingModeCBC set=ECB:0x0 read=ChainingModeECB set=CFB:0x0 read=ChainingModeCFB set=CCM:0xc00000bb read=ChainingModeCFB set=GCM:0xc00000bb read=ChainingModeCFB set=N/A:0xc00000bb read=ChainingModeCFB set=KWP:0xc000000d read=ChainingModeCFB set=XYZ:0xc000000d read=ChainingModeCFB set=cbc:0xc000000d read=ChainingModeCFB
+observe kmode-key-mode-DES set=CBC:0x0 read=ChainingModeCBC set=ECB:0x0 read=ChainingModeECB set=CFB:0x0 read=ChainingModeCFB set=CCM:0xc00000bb read=ChainingModeCFB set=GCM:0xc00000bb read=ChainingModeCFB set=N/A:0xc00000bb read=ChainingModeCFB set=KWP:0xc000000d read=ChainingModeCFB set=XYZ:0xc000000d read=ChainingModeCFB set=cbc:0xc000000d read=ChainingModeCFB
+observe kmode-key-mode-RC2 set=CBC:0x0 read=ChainingModeCBC set=ECB:0x0 read=ChainingModeECB set=CFB:0x0 read=ChainingModeCFB set=CCM:0xc00000bb read=ChainingModeCFB set=GCM:0xc00000bb read=ChainingModeCFB set=N/A:0xc00000bb read=ChainingModeCFB set=KWP:0xc000000d read=ChainingModeCFB set=XYZ:0xc000000d read=ChainingModeCFB set=cbc:0xc000000d read=ChainingModeCFB
+observe kmode-key-mode-RC4 set=CBC:0xc00000bb read=ChainingModeN/A set=ECB:0xc00000bb read=ChainingModeN/A set=CFB:0xc00000bb read=ChainingModeN/A set=CCM:0xc00000bb read=ChainingModeN/A set=GCM:0xc00000bb read=ChainingModeN/A set=N/A:0x0 read=ChainingModeN/A set=KWP:0xc000000d read=ChainingModeN/A set=XYZ:0xc000000d read=ChainingModeN/A set=cbc:0xc000000d read=ChainingModeN/A
+observe kmode-key-mode-CHACHA20_POLY1305 set=CBC:0xc00000bb read=ChainingModeN/A set=ECB:0xc00000bb read=ChainingModeN/A set=CFB:0xc00000bb read=ChainingModeN/A set=CCM:0xc00000bb read=ChainingModeN/A set=GCM:0xc00000bb read=ChainingModeN/A set=N/A:0x0 read=ChainingModeN/A set=KWP:0xc000000d read=ChainingModeN/A set=XYZ:0xc000000d read=ChainingModeN/A set=cbc:0xc000000d read=ChainingModeN/A
+observe kmode-msgblock-aes-cbc initial=16 set=0:0xc00000bb read=16 set=1:0xc00000bb read=16 set=2:0xc00000bb read=16 set=8:0xc00000bb read=16 set=15:0xc00000bb read=16 set=16:0xc00000bb read=16 set=17:0xc00000bb read=16 set=32:0xc00000bb read=16 set=512:0xc00000bb read=16 set=4096:0xc00000bb read=16 size2=0xc00000bb size8=0xc00000bb
+observe kmode-msgblock-aes-cfb initial=1 set=0:0xc000000d read=1 set=1:0x0 read=1 set=2:0xc000000d read=1 set=8:0xc000000d read=1 set=15:0xc000000d read=1 set=16:0x0 read=16 set=17:0xc000000d read=16 set=32:0xc000000d read=16 set=512:0xc000000d read=16 set=4096:0xc000000d read=16 size2=0xc000000d size8=0xc000000d
+observe kmode-msgblock-aes-gcm initial=1 set=0:0xc00000bb read=1 set=1:0xc00000bb read=1 set=2:0xc00000bb read=1 set=8:0xc00000bb read=1 set=15:0xc00000bb read=1 set=16:0xc00000bb read=1 set=17:0xc00000bb read=1 set=32:0xc00000bb read=1 set=512:0xc00000bb read=1 set=4096:0xc00000bb read=1 size2=0xc00000bb size8=0xc00000bb
+observe kmode-msgblock-des-cfb initial=1 set=0:0xc000000d read=1 set=1:0x0 read=1 set=2:0xc000000d read=1 set=8:0x0 read=8 set=15:0xc000000d read=8 set=16:0xc000000d read=8 set=17:0xc000000d read=8 set=32:0xc000000d read=8 set=512:0xc000000d read=8 set=4096:0xc000000d read=8 size2=0xc000000d size8=0xc000000d
+observe kmode-msgblock-rc4 initial=1 set=0:0xc00000bb read=1 set=1:0xc00000bb read=1 set=2:0xc00000bb read=1 set=8:0xc00000bb read=1 set=15:0xc00000bb read=1 set=16:0xc00000bb read=1 set=17:0xc00000bb read=1 set=32:0xc00000bb read=1 set=512:0xc00000bb read=1 set=4096:0xc00000bb read=1 size2=0xc00000bb size8=0xc00000bb
+observe kmode-msgblock-xts initial=0 set=0:0xc000000d read=0 set=1:0xc000000d read=0 set=2:0xc000000d read=0 set=8:0xc000000d read=0 set=15:0xc000000d read=0 set=16:0x0 read=16 set=17:0xc000000d read=16 set=32:0x0 read=32 set=512:0x0 read=512 set=4096:0x0 read=4096 size2=0xc000000d size8=0xc000000d
+observe kmode-msgblock-chacha initial=1 set=0:0xc00000bb read=1 set=1:0xc00000bb read=1 set=2:0xc00000bb read=1 set=8:0xc00000bb read=1 set=15:0xc00000bb read=1 set=16:0xc00000bb read=1 set=17:0xc00000bb read=1 set=32:0xc00000bb read=1 set=512:0xc00000bb read=1 set=4096:0xc00000bb read=1 size2=0xc00000bb size8=0xc00000bb
+observe kmode-msgblock-inherit-aes-alg-1 alg-set=0x0 key=1 key-made-in-cbc=16
+observe kmode-effkeylen-rc2 initial=st:0xc00000bb set=0:0xc000000d read=st:0xc00000bb set=8:0xc000000d read=st:0xc00000bb set=16:0x0 read=st:0xc00000bb set=40:0x0 read=st:0xc00000bb set=63:0x0 read=st:0xc00000bb set=64:0x0 read=st:0xc00000bb set=128:0x0 read=st:0xc00000bb set=129:0x0 read=st:0xc00000bb set=1024:0x0 read=st:0xc00000bb set=1025:0xc000000d read=st:0xc00000bb
+observe kmode-effkeylen-rc2-alg-40 key=st:0xc00000bb keylen=128 strength=40
+observe kmode-effkeylen-aes set=0xc00000bb
+observe kmode-iv-aes-cbc initial=00000000000000000000000000000000 set=0:0xc000000d read=00000000000000000000000000000000 set=1:0xc000000d read=00000000000000000000000000000000 set=8:0xc000000d read=00000000000000000000000000000000 set=12:0xc000000d read=00000000000000000000000000000000 set=15:0xc000000d read=00000000000000000000000000000000 set=16:0x0 read=000102030405060708090a0b0c0d0e0f set=17:0xc000000d read=000102030405060708090a0b0c0d0e0f set=32:0xc000000d read=000102030405060708090a0b0c0d0e0f null16=0xc000000d flags1=0xc000000d
+observe kmode-iv-aes-ecb initial=00000000000000000000000000000000 set=0:0xc000000d read=00000000000000000000000000000000 set=1:0xc000000d read=00000000000000000000000000000000 set=8:0xc000000d read=00000000000000000000000000000000 set=12:0xc000000d read=00000000000000000000000000000000 set=15:0xc000000d read=00000000000000000000000000000000 set=16:0x0 read=000102030405060708090a0b0c0d0e0f set=17:0xc000000d read=000102030405060708090a0b0c0d0e0f set=32:0xc000000d read=000102030405060708090a0b0c0d0e0f null16=0xc000000d flags1=0xc000000d
+observe kmode-iv-aes-gcm initial=00000000000000000000000000000000 set=0:0xc000000d read=00000000000000000000000000000000 set=1:0xc000000d read=00000000000000000000000000000000 set=8:0xc000000d read=00000000000000000000000000000000 set=12:0xc000000d read=00000000000000000000000000000000 set=15:0xc000000d read=00000000000000000000000000000000 set=16:0x0 read=000102030405060708090a0b0c0d0e0f set=17:0xc000000d read=000102030405060708090a0b0c0d0e0f set=32:0xc000000d read=000102030405060708090a0b0c0d0e0f null16=0xc000000d flags1=0xc000000d
+observe kmode-iv-des-cbc initial=0000000000000000 set=0:0xc000000d read=0000000000000000 set=1:0xc000000d read=0000000000000000 set=8:0x0 read=0001020304050607 set=12:0xc000000d read=0001020304050607 set=15:0xc000000d read=0001020304050607 set=16:0xc000000d read=0001020304050607 set=17:0xc000000d read=0001020304050607 set=32:0xc000000d read=0001020304050607 null16=0xc000000d flags1=0xc000000d
+observe kmode-iv-rc4 initial=00 set=0:0xc00000bb read=00 set=1:0xc00000bb read=00 set=8:0xc00000bb read=00 set=12:0xc00000bb read=00 set=15:0xc00000bb read=00 set=16:0xc00000bb read=00 set=17:0xc00000bb read=00 set=32:0xc00000bb read=00 null16=0xc000000d flags1=0xc000000d
+observe kmode-iv-xts initial=00000000000000000000000000000000 set=0:0xc000000d read=00000000000000000000000000000000 set=1:0xc000000d read=00000000000000000000000000000000 set=8:0xc000000d read=00000000000000000000000000000000 set=12:0xc000000d read=00000000000000000000000000000000 set=15:0xc000000d read=00000000000000000000000000000000 set=16:0x0 read=000102030405060708090a0b0c0d0e0f set=17:0xc000000d read=000102030405060708090a0b0c0d0e0f set=32:0xc000000d read=000102030405060708090a0b0c0d0e0f null16=0xc000000d flags1=0xc000000d
+observe kmode-iv-chacha initial=00 set=0:0xc000000d read=00 set=1:0x0 read=00 set=8:0xc000000d read=00 set=12:0xc000000d read=00 set=15:0xc000000d read=00 set=16:0xc000000d read=00 set=17:0xc000000d read=00 set=32:0xc000000d read=00 null16=0xc000000d flags1=0xc000000d
+observe kmode-readonly-aes-cbc KeyLength=0xc00000bb KeyStrength=0xc00000bb ObjectLength=0xc00000bb BlockLength=0xc00000bb AlgorithmName=0xc00000bb KeyLengths=0xc00000bb AuthTagLength=0xc00000bb ProviderHandle=0xc00000bb NoSuchProperty=0xc00000bb chainingmode=0xc00000bb null-name=0xc000000d mode-flags1=0xc000000d mode-null=0xc000000d mode-len0=0x0 mode-no-nul=0x0 mode=ChainingModeECB
+observe kmode-readonly-aes-gcm KeyLength=0xc00000bb KeyStrength=0xc00000bb ObjectLength=0xc00000bb BlockLength=0xc00000bb AlgorithmName=0xc00000bb KeyLengths=0xc00000bb AuthTagLength=0xc00000bb ProviderHandle=0xc00000bb NoSuchProperty=0xc00000bb chainingmode=0xc00000bb null-name=0xc000000d mode-flags1=0xc000000d mode-null=0xc000000d mode-len0=0x0 mode-no-nul=0x0 mode=ChainingModeECB
+observe kmode-pseudo-key-0x1a1 gen=0x0 set-ecb=0x0 mode=ChainingModeECB set-gcm=0x0 mode-after=ChainingModeGCM set-msgblock1=0xc00000bb
+observe kmode-pseudo-key-0x1e1 gen=0x0 set-ecb=0x0 mode=ChainingModeECB set-gcm=0x0 mode-after=ChainingModeGCM set-msgblock1=0xc00000bb
+observe kmode-pseudo-key-0x71 gen=0x0 set-ecb=0xc00000bb mode=ChainingModeN/A set-gcm=0xc00000bb mode-after=ChainingModeN/A set-msgblock1=0xc00000bb
+observe begin-kblob 
+observe kblob-keydata-AES q=0x0 q-res=28 x=0x0 x-res=28 magic=0x4d42444b version=1 cbkeydata=16 keybytes-same=yes blob=4b44424d0100000010000000000102030405060708090a0b0c0d0e0f s=0xc0000023 s-res=28 s-written=none b=0x0 b-res=28 b-past=none after-mode-st=0x0 after-mode-same=yes second-key-same=yes import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-opaque-AES q=0x0 q-res=560 x=0x0 x-res=560 blob=len=560 fnv=0x42951418f93c9289 s=0xc0000023 s-res=560 s-written=none b=0x0 b-res=560 b-past=none after-mode-st=0x0 after-mode-same=no second-key-same=no import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-keydata-3DES q=0x0 q-res=36 x=0x0 x-res=36 magic=0x4d42444b version=1 cbkeydata=24 keybytes-same=yes blob=4b44424d0100000018000000000102030405060708090a0b0c0d0e0f1011121314151617 s=0xc0000023 s-res=36 s-written=none b=0x0 b-res=36 b-past=none after-mode-st=0x0 after-mode-same=yes second-key-same=yes import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-opaque-3DES q=0x0 q-res=444 x=0x0 x-res=444 blob=len=444 fnv=0x4d6cc30cee5b2064 s=0xc0000023 s-res=444 s-written=none b=0x0 b-res=444 b-past=none after-mode-st=0x0 after-mode-same=no second-key-same=no import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-keydata-3DES_112 q=0x0 q-res=28 x=0x0 x-res=28 magic=0x4d42444b version=1 cbkeydata=16 keybytes-same=yes blob=4b44424d0100000010000000000102030405060708090a0b0c0d0e0f s=0xc0000023 s-res=28 s-written=none b=0x0 b-res=28 b-past=none after-mode-st=0x0 after-mode-same=yes second-key-same=yes import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-opaque-3DES_112 q=0x0 q-res=436 x=0x0 x-res=436 blob=len=436 fnv=0x7d2bbb111875005a s=0xc0000023 s-res=436 s-written=none b=0x0 b-res=436 b-past=none after-mode-st=0x0 after-mode-same=no second-key-same=no import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-keydata-XTS-AES q=0x0 q-res=44 x=0x0 x-res=44 magic=0x4d42444b version=1 cbkeydata=32 keybytes-same=yes blob=4b44424d0100000020000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f s=0xc0000023 s-res=44 s-written=none b=0x0 b-res=44 b-past=none after-mode-st=0x0 after-mode-same=yes second-key-same=yes import=0x0 import-mode=ChainingModeN/A
+observe kblob-opaque-XTS-AES q=0x0 q-res=92 x=0x0 x-res=92 blob=5c0000004b53534d0800010000000000100000008000000020000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0000000000000000000000000000000000000000000000000000000000000000 s=0xc0000023 s-res=92 s-written=none b=0x0 b-res=92 b-past=none after-mode-st=0x0 after-mode-same=yes second-key-same=yes import=0x0 import-mode=ChainingModeN/A
+observe kblob-keydata-DESX q=0x0 q-res=36 x=0x0 x-res=36 magic=0x4d42444b version=1 cbkeydata=24 keybytes-same=yes blob=4b44424d0100000018000000000102030405060708090a0b0c0d0e0f1011121314151617 s=0xc0000023 s-res=36 s-written=none b=0x0 b-res=36 b-past=none after-mode-st=0x0 after-mode-same=yes second-key-same=yes import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-opaque-DESX q=0x0 q-res=204 x=0x0 x-res=204 blob=len=204 fnv=0xd2e090a573cc8622 s=0xc0000023 s-res=204 s-written=none b=0x0 b-res=204 b-past=none after-mode-st=0x0 after-mode-same=no second-key-same=no import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-keydata-DES q=0x0 q-res=20 x=0x0 x-res=20 magic=0x4d42444b version=1 cbkeydata=8 keybytes-same=yes blob=4b44424d01000000080000000001020304050607 s=0xc0000023 s-res=20 s-written=none b=0x0 b-res=20 b-past=none after-mode-st=0x0 after-mode-same=yes second-key-same=yes import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-opaque-DES q=0x0 q-res=172 x=0x0 x-res=172 blob=len=172 fnv=0x5ffdd370b4c97e15 s=0xc0000023 s-res=172 s-written=none b=0x0 b-res=172 b-past=none after-mode-st=0x0 after-mode-same=no second-key-same=no import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-keydata-RC2 q=0x0 q-res=28 x=0x0 x-res=28 magic=0x4d42444b version=1 cbkeydata=16 keybytes-same=yes blob=4b44424d0100000010000000000102030405060708090a0b0c0d0e0f s=0xc0000023 s-res=28 s-written=none b=0x0 b-res=28 b-past=none after-mode-st=0x0 after-mode-same=yes second-key-same=yes import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-opaque-RC2 q=0x0 q-res=312 x=0x0 x-res=312 blob=len=312 fnv=0xf4d51db2703f2896 s=0xc0000023 s-res=312 s-written=none b=0x0 b-res=312 b-past=none after-mode-st=0x0 after-mode-same=no second-key-same=no import=0x0 import-encrypts-same=yes import-mode=ChainingModeCBC
+observe kblob-keydata-RC4 q=0x0 q-res=28 x=0x0 x-res=28 magic=0x4d42444b version=1 cbkeydata=16 keybytes-same=yes blob=4b44424d0100000010000000000102030405060708090a0b0c0d0e0f s=0xc0000023 s-res=28 s-written=none b=0x0 b-res=28 b-past=none second-key-same=yes import=0x0 import-encrypts-same=yes import-mode=ChainingModeN/A
+observe kblob-opaque-RC4 q=0x0 q-res=360 x=0x0 x-res=360 blob=len=360 fnv=0x576a2b9f83911074 s=0xc0000023 s-res=360 s-written=none b=0x0 b-res=360 b-past=none second-key-same=yes import=0x0 import-encrypts-same=yes import-mode=ChainingModeN/A
+observe kblob-keydata-CHACHA20_POLY1305 q=0x0 q-res=44 x=0x0 x-res=44 magic=0x4d42444b version=1 cbkeydata=32 keybytes-same=yes blob=4b44424d0100000020000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f s=0xc0000023 s-res=44 s-written=none b=0x0 b-res=44 b-past=none second-key-same=yes import=0x0 import-mode=ChainingModeN/A
+observe kblob-opaque-CHACHA20_POLY1305 q=0x0 q-res=60 x=0x0 x-res=60 blob=3c0000004b53534d0900010000000000010000000001000020000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f s=0xc0000023 s-res=60 s-written=none b=0x0 b-res=60 b-past=none second-key-same=yes import=0x0 import-mode=ChainingModeN/A
+observe kblob-import-good16 st=0x0 out=set keylen=128
+observe kblob-import-good24 st=0x0 out=set keylen=192
+observe kblob-import-good32 st=0x0 out=set keylen=256
+observe kblob-import-magic0 st=0xc000000d out=untouched
+observe kblob-import-magic-swapped st=0xc000000d out=untouched
+observe kblob-import-version0 st=0xc000000d out=untouched
+observe kblob-import-version2 st=0xc000000d out=untouched
+observe kblob-import-cbkey15-input28 st=0xc000000d out=untouched
+observe kblob-import-cbkey17-input28 st=0xc000000d out=untouched
+observe kblob-import-trailing4 st=0x0 out=set keylen=128
+observe kblob-import-input27 st=0xc000000d out=untouched
+observe kblob-import-input11 st=0xc0000023 out=untouched
+observe kblob-import-input12-cb0 st=0xc000000d out=untouched
+observe kblob-import-cbkey20-input32 st=0xc000000d out=untouched
+observe kblob-import-cbkey64-input76 st=0xc000000d out=untouched
+observe kblob-import-null-input st=0xc000000d out=untouched
+observe kblob-import-cbkey-huge st=0xc000000d out=untouched
+observe kblob-import-args with-import-key=0x0 lower=0xc00000bb trailing-space=0xc00000bb foo=0xc00000bb empty=0xc00000bb public=0xc00000bb private=0xc00000bb rsapublic=0xc00000bb legacy-rsa=0xc00000bb aes-wrap-no-kek=0xc0000008 opaque-of-keydata=0xc000000d null-type=0xc000000d null-out=0xc000000d flags1=0xc000000d flags8=0xc000000d null-alg=0xc0000008 pseudo-aes-cbc=0x0 pseudo-mode=ChainingModeCBC key-as-alg=0xc0000008
+observe kblob-import-buffer exact=0x0:used:459 short1=0x0:used:459 null-len=0xc000000d len0=0xc0000023 min=624
+observe kblob-import-lengths-AES ok=16,24,32 st-other=0xc000000d
+observe kblob-import-lengths-3DES ok=24 st-other=0xc000000d
+observe kblob-import-lengths-3DES_112 ok=16 st-other=0xc000000d
+observe kblob-import-lengths-XTS-AES ok=32,48,64 st-other=0xc000000d
+observe kblob-import-lengths-DESX ok=24 st-other=0xc000000d
+observe kblob-import-lengths-DES ok=8 st-other=0xc000000d
+observe kblob-import-lengths-RC2 ok=2-80 st-other=0xc000000d
+observe kblob-import-lengths-RC4 ok=1-80 st-other=0xc000000d
+observe kblob-import-lengths-CHACHA20_POLY1305 ok=32 st-other=0xc000000d
+observe kblob-opaque-import len=560 flip=0:0xc000000d flip=4:0xc000000d flip=8:0xc000000d flip=12:0x0:keylen:128 flip=16:0xc000000d flip=559:0x0:keylen:128 truncated=0xc000000d longer=0xc000000d into=DES:0xc000000d into=3DES:0xc000000d into=RC4:0xc000000d into=XTS-AES:0xc000000d into=CHACHA20_POLY1305:0xc000000d as-keydata=0xc000000d
+observe kblob-export-args null-result=0xc000000d flags1=0xc000000d with-export-key=0x0 with-export-key-res=28 lower=0xc00000bb:0 foo=0xc00000bb:0 empty=0xc00000bb:0 public=0xc00000bb:0 private=0xc00000bb:0 rsapublic=0xc00000bb:0 eccpublic=0xc00000bb:0 legacy-rsa=0xc00000bb:0 aes-wrap-no-kek=0xc0000008:0 null-type=0xc000000d null-key=0xc0000008 alg-handle=0xc0000008 buf-len0=0xc0000023 buf-len0-res=28 null-len64=0x0 null-len64-res=28
+observe begin-kwrap 
+observe kwrap-export-rfc3394-4.1 q=0x0 q-res=24 x=0x0 x-res=24 blob=1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5 past=none import=0x0 roundtrip=yes import-tampered=0xc000a002 tampered-out=untouched import-short8=0xc000a002 import-null-kek=0xc0000008 short1=0xc0000023 short1-res=24 short1-written=none
+observe kwrap-export-rfc3394-4.2 q=0x0 q-res=24 x=0x0 x-res=24 blob=96778b25ae6ca435f92b5b97c050aed2468ab8a17ad84e5d past=none import=0x0 roundtrip=yes import-tampered=0xc000a002 tampered-out=untouched import-short8=0xc000a002 import-null-kek=0xc0000008 short1=0xc0000023 short1-res=24 short1-written=none
+observe kwrap-export-rfc3394-4.3 q=0x0 q-res=24 x=0x0 x-res=24 blob=64e8c3f9ce0f5ba263e9777905818a2a93c8191e7d6e8ae7 past=none import=0x0 roundtrip=yes import-tampered=0xc000a002 tampered-out=untouched import-short8=0xc000a002 import-null-kek=0xc0000008 short1=0xc0000023 short1-res=24 short1-written=none
+observe kwrap-export-rfc3394-4.4 q=0x0 q-res=32 x=0x0 x-res=32 blob=031d33264e15d33268f24ec260743edce1c6c7ddee725a936ba814915c6762d2 past=none import=0x0 roundtrip=yes import-tampered=0xc000a002 tampered-out=untouched import-short8=0xc000a002 import-null-kek=0xc0000008 short1=0xc0000023 short1-res=32 short1-written=none
+observe kwrap-export-rfc3394-4.5 q=0x0 q-res=32 x=0x0 x-res=32 blob=a8f9bc1612c68b3ff6e6f4fbe30e71e4769c8b80a32cb8958cd5d17d6b254da1 past=none import=0x0 roundtrip=yes import-tampered=0xc000a002 tampered-out=untouched import-short8=0xc000a002 import-null-kek=0xc0000008 short1=0xc0000023 short1-res=32 short1-written=none
+observe kwrap-export-rfc3394-4.6 q=0x0 q-res=40 x=0x0 x-res=40 blob=28c9f404c4b810f4cbccb35cfb87f8263f5786e2d80ed326cbc7f0e71a99f43bfb988b9b7a02dd21 past=none import=0x0 roundtrip=yes import-tampered=0xc000a002 tampered-out=untouched import-short8=0xc000a002 import-null-kek=0xc0000008 short1=0xc0000023 short1-res=40 short1-written=none
+observe kwrap-keys des-8=0x0:16 3des-24=0x0:32 3des112-16=0x0:24 desx-24=0x0:32 rc2-7=0xc0000008:0 rc2-16=0x0:24 rc4-5=0xc0000008:0 rc4-16=0x0:24 rc4-64=0x0:72 xts-32=0x0:40 xts-64=0x0:72 chacha-32=0x0:40
+observe kwrap-keks aes-ecb=0xc000000d aes-cfb=0x0:differs aes-gcm=0xc000000d aes-ccm=0xc000000d des=0xc0000008 3des=0xc0000008 xts=0xc000000d rc4=0xc0000008 chacha=0xc0000008 kdf-key=0xc0000008 alg-handle=0xc0000008 pseudo=exc:0xc0000005 self=0x0
+observe begin-kdup 
+observe kdup-provider st=0x0 out=set align16=yes heap=process heapsize=654 mode=ChainingModeCBC
+observe kdup-buffer-exact size=654 st=0x0 handle=in-buffer:0 used=459 zero-after=654
+observe kdup-buffer-short1 size=653 st=0x0 handle=in-buffer:0 used=459 zero-after=653
+observe kdup-buffer-offset1 size=654 st=0x0 handle=in-buffer:15 used=459 zero-after=639
+observe kdup-buffer-null-len size=654 st=0xc000000d handle=untouched
+observe kdup-buffer-len0 size=0 st=0xc0000023 handle=untouched
+observe kdup-min min=624 refused-st=0xc0000023
+observe kdup-args flags1=0xc000000d out-null=0xc000000d null-key=0xc0000008 alg-handle=0xc0000008 pseudo=exc:0xc0000005 hash-handle=0xc0000008
+observe kdup-settings-aes iv-set=0x0 dup=0x0 dup-mode=ChainingModeECB dup-iv=000102030405060708090a0b0c0d0e0f orig-mode-after-dup-change=ChainingModeECB dup-msgblock=1
+observe kdup-settings-rc2 dup=0x0 dup-effkeylen=st:0xc00000bb cfb-dup=0x0 dup-msgblock=16 xts-dup=0x0 dup-msgblock=512
+observe kdup-rc4-midstream dup=0x0 orig-next9=27ccc3524a0a1118a8 dup-next9=27ccc3524a0a1118a8 same=yes dup-after-source-destroyed=0x0 res=4
+observe begin-kdestroy 
+observe kdestroy-caller-buffer gen=0x0 used=459 secret-in-buffer=yes used-after-encrypt=459 destroy=0x0 zero-after=654 cc-after=0 again=0xc0000008 encrypt-after=0xc0000008 getprop-after=0xc0000008
+observe kdestroy-outlives-alg close-alg=0x0 encrypt=0x0 out=3ad77bb40d7a3660a89ecaf32466ef97 provider-st=0x0 destroy=0x0
+observe kdestroy-handles null=0xc0000008 alg-handle=0xc0000008 hash-handle=0xc0000008 pseudo=exc:0xc0000005
+observe begin-kat 
+observe kat-aes128-ecb-sp80038a st=0x0 out=3ad77bb40d7a3660a89ecaf32466ef97f5d3d58503b9699de785895a96fdbaaf43b1cd7f598ece23881b00e3ed0306887b0c785e27e8ad3f8223207104725dd4 dec=0x0 dec-same=yes
+observe kat-aes128-cbc-sp80038a st=0x0 out=7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7 iv=3ff1caa1681fac09120eca307586e1a7 dec=0x0 dec-same=yes dec-iv=3ff1caa1681fac09120eca307586e1a7
+observe kat-aes128-cfb-default-sp80038a st=0x0 out=3b79424c9c0dd436bace9e0ed4586a4f32b9ded50ae3ba69d472e88267fb505270cbad1e257691f7c47c5038297edda32ff26d0ed19174096161ecc14086dd62 iv=2ff26d0ed19174096161ecc14086dd62 dec=0x0 dec-same=yes dec-iv=2ff26d0ed19174096161ecc14086dd62
+observe kat-aes128-cfb8-sp80038a st=0x0 out=3b79424c9c0dd436bace9e0ed4586a4f32b9 iv=424c9c0dd436bace9e0ed4586a4f32b9 dec=0x0 dec-same=yes dec-iv=424c9c0dd436bace9e0ed4586a4f32b9
+observe kat-aes128-cfb128-sp80038a st=0x0 out=3b3fd92eb72dad20333449f8e83cfb4ac8a64537a0b3a93fcde3cdad9f1ce58b26751f67a3cbb140b1808cf187a4f4dfc04b05357c5d1c0eeac4c66f9ff7f2e6 iv=c04b05357c5d1c0eeac4c66f9ff7f2e6 dec=0x0 dec-same=yes dec-iv=c04b05357c5d1c0eeac4c66f9ff7f2e6
+observe kat-aes192-ecb-sp80038a st=0x0 out=bd334f1d6e45f25ff712a214571fa5cc974104846d0ad3ad7734ecb3ecee4eefef7afd2270e2e60adce0ba2face6444e9a4b41ba738d6c72fb16691603c18e0e dec=0x0 dec-same=yes
+observe kat-aes192-cbc-sp80038a st=0x0 out=4f021db243bc633d7178183a9fa071e8b4d9ada9ad7dedf4e5e738763f69145a571b242012fb7ae07fa9baac3df102e008b0e27988598881d920a9e64f5615cd iv=08b0e27988598881d920a9e64f5615cd dec=0x0 dec-same=yes dec-iv=08b0e27988598881d920a9e64f5615cd
+observe kat-aes192-cfb-default-sp80038a st=0x0 out=cda2521ef0a905ca44cd057cbf0d47a0678a7bcfb6aeaa3047b38936021f48bbb63cefdac02b2e840904efce6f4326be228683739063dc30e937ffedd63e3c94 iv=228683739063dc30e937ffedd63e3c94 dec=0x0 dec-same=yes dec-iv=228683739063dc30e937ffedd63e3c94
+observe kat-aes192-cfb8-sp80038a st=0x0 out=cda2521ef0a905ca44cd057cbf0d47a0678a iv=521ef0a905ca44cd057cbf0d47a0678a dec=0x0 dec-same=yes dec-iv=521ef0a905ca44cd057cbf0d47a0678a
+observe kat-aes192-cfb128-sp80038a st=0x0 out=cdc80d6fddf18cab34c25909c99a417467ce7f7f81173621961a2b70171d3d7a2e1e8a1dd59b88b1c8e60fed1efac4c9c05f9f9ca9834fa042ae8fba584b09ff iv=c05f9f9ca9834fa042ae8fba584b09ff dec=0x0 dec-same=yes dec-iv=c05f9f9ca9834fa042ae8fba584b09ff
+observe kat-aes256-ecb-sp80038a st=0x0 out=f3eed1bdb5d2a03c064b5a7e3db181f8591ccb10d410ed26dc5ba74a31362870b6ed21b99ca6f4f9f153e7b1beafed1d23304b7a39f9f3ff067d8d8f9e24ecc7 dec=0x0 dec-same=yes
+observe kat-aes256-cbc-sp80038a st=0x0 out=f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d39f23369a9d9bacfa530e26304231461b2eb05e2c39be9fcda6c19078c6a9d1b iv=b2eb05e2c39be9fcda6c19078c6a9d1b dec=0x0 dec-same=yes dec-iv=b2eb05e2c39be9fcda6c19078c6a9d1b
+observe kat-aes256-cfb-default-sp80038a st=0x0 out=dc1f1a8520a64db55fcc8ac554844e889700adc6e10c63cf2d8cd2d8ce668f3eb9191719c47444fb43bff9b9883c2cd051120402009f974998c89d195722a75b iv=51120402009f974998c89d195722a75b dec=0x0 dec-same=yes dec-iv=51120402009f974998c89d195722a75b
+observe kat-aes256-cfb8-sp80038a st=0x0 out=dc1f1a8520a64db55fcc8ac554844e889700 iv=1a8520a64db55fcc8ac554844e889700 dec=0x0 dec-same=yes dec-iv=1a8520a64db55fcc8ac554844e889700
+observe kat-aes256-cfb128-sp80038a st=0x0 out=dc7e84bfda79164b7ecd8486985d386039ffed143b28b1c832113c6331e5407bdf10132415e54b92a13ed0a8267ae2f975a385741ab9cef82031623d55b1e471 iv=75a385741ab9cef82031623d55b1e471 dec=0x0 dec-same=yes dec-iv=75a385741ab9cef82031623d55b1e471
+observe kat-des-ecb-fips81 st=0x0 out=3fa40e8a984d48156a271787ab8883f9893d51ec4b563b53 dec=0x0 dec-same=yes
+observe kat-des-cbc-fips81 st=0x0 out=e5c7cdde872bf27c43e934008c389c0f683788499a7c05f6 iv=683788499a7c05f6 dec=0x0 dec-same=yes dec-iv=683788499a7c05f6
+observe kat-des-cfb-default-fips81 st=0x0 out=f31fda07011462ee187f43d80a7cd9b5b0d290da6e5b9a87 iv=b0d290da6e5b9a87 dec=0x0 dec-same=yes dec-iv=b0d290da6e5b9a87
+observe kat-des-cfb8-fips81 st=0x0 out=f31fda07011462ee187f43d80a7cd9b5b0d290da6e5b9a87 iv=b0d290da6e5b9a87 dec=0x0 dec-same=yes dec-iv=b0d290da6e5b9a87
+observe kat-des-cfb64-fips81 st=0x0 out=f3096249c7f46e51a69e839b1a92f78403467133898ea622 iv=03467133898ea622 dec=0x0 dec-same=yes dec-iv=03467133898ea622
+observe kat-3des-ecb-sp80067 st=0x0 out=a826fd8ce53b855fcce21c8112256fe668d5c05dd9b6b900 dec=0x0 dec-same=yes
+observe kat-3des-cbc-sp80067-f81iv st=0x0 out=38413d4ba2325cf1141f707471ac2ced57db530f0123b5ac iv=57db530f0123b5ac dec=0x0 dec-same=yes dec-iv=57db530f0123b5ac
+observe kat-3des-cfb-default st=0x0 out=f472da035b7e9ec173ffaefe074c4acfd9f86d3e5643b5c6 iv=d9f86d3e5643b5c6 dec=0x0 dec-same=yes dec-iv=d9f86d3e5643b5c6
+observe kat-3des112-ecb-sp80067-k1k2 st=0x0 out=c44862f70cf2fbdc9077d0909fa91b884cabd61fc58e0cbb dec=0x0 dec-same=yes
+observe kat-3des112-cbc-f81iv st=0x0 out=b0ed7d5e6849dc73cfb0c1915e64897f8182f143185f6cf1 iv=8182f143185f6cf1 dec=0x0 dec-same=yes dec-iv=8182f143185f6cf1
+observe kat-rc2-rfc2268-1-alg-eff eff-st=0x0 gen=0x0 key-eff=st:0xc00000bb st=0x0 out=ebb773f993278eff
+observe kat-rc2-rfc2268-1-key-eff eff-st=0x0 st=0x0 out=ebb773f993278eff
+observe kat-rc2-rfc2268-2-alg-eff eff-st=0x0 gen=0x0 key-eff=st:0xc00000bb st=0x0 out=278b27e42e2f0d49
+observe kat-rc2-rfc2268-2-key-eff eff-st=0x0 st=0x0 out=278b27e42e2f0d49
+observe kat-rc2-rfc2268-3-alg-eff eff-st=0x0 gen=0x0 key-eff=st:0xc00000bb st=0x0 out=30649edf9be7d2c2
+observe kat-rc2-rfc2268-3-key-eff eff-st=0x0 st=0x0 out=30649edf9be7d2c2
+observe kat-rc2-rfc2268-4-alg-eff eff-st=0x0 gen=0xc000000d
+observe kat-rc2-rfc2268-4-key-eff gen=0xc000000d
+observe kat-rc2-rfc2268-5-alg-eff eff-st=0x0 gen=0x0 key-eff=st:0xc00000bb st=0x0 out=6ccf4308974c267f
+observe kat-rc2-rfc2268-5-key-eff eff-st=0x0 st=0x0 out=6ccf4308974c267f
+observe kat-rc2-rfc2268-6-alg-eff eff-st=0x0 gen=0x0 key-eff=st:0xc00000bb st=0x0 out=1a807d272bbe5db1
+observe kat-rc2-rfc2268-6-key-eff eff-st=0x0 st=0x0 out=1a807d272bbe5db1
+observe kat-rc2-rfc2268-7-alg-eff eff-st=0x0 gen=0x0 key-eff=st:0xc00000bb st=0x0 out=2269552ab0f85ca6
+observe kat-rc2-rfc2268-7-key-eff eff-st=0x0 st=0x0 out=2269552ab0f85ca6
+observe kat-rc2-rfc2268-8-alg-eff eff-st=0x0 gen=0x0 key-eff=st:0xc00000bb st=0x0 out=159a004fed31eced
+observe kat-rc2-rfc2268-8-key-eff eff-st=0x0 st=0x0 out=159a004fed31eced
+observe kat-rc4-rfc6229 bits=40 st=0x0 ks=b2396305f03dc027ccc3524a0a1118a8,6982944f18fc82d589c403a47a0d0919,28cb1132c96ce286421dcaadb8b69eae,1cfcf62b03eddb641d77dfcf7f8d8c93,42b7d0cdd918a8a33dd51781c81f4041,6459844432a7da923cfb3eb4980661f6,ec10327bde2beefd18f9277680457e22,eb62638d4f0ba1fe9fca20e05bf8ff2b,45129048e6a0ed0b56b490338f078da5,30abbcc7c20b01609f23ee2d5f6bb7df,3294f744d8f9790507e70f62e5bbceea,d8729db41882259bee4f825325f5a130,1eb14a0c13b3bf47fa2a0ba93ad45b8b,cc582f8ba9f265e2b1be9112e975d2d7,f2e30f9bd102ecbf75aaade9bc35c43c,ec0e11c479dc329dc8da7968fe965681,068326a2118416d21f9d04b2cd1ca050,ff25b58995996707e51fbdf08b34d875 pieces7-same=yes
+observe kat-rc4-rfc6229 bits=56 st=0x0 ks=293f02d47f37c9b633f2af5285feb46b,e620f1390d19bd84e2e0fd752031afc1,914f02531c9218810df60f67e338154c,d0fdb583073ce85ab83917740ec011d5,75f81411e871cffa70b90c74c592e454,0bb87202938dad609e87a5a1b079e5e4,c2911246b612e7e7b903dfeda1dad866,32828f91502b6291368de8081de36fc2,f3b9a7e3b297bf9ad804512f9063eff1,8ecb67a9ba1f55a5a067e2b026a3676f,d2aa902bd42d0d7cfd340cd45810529f,78b272c96e42eab4c60bd914e39d06e3,f4332fd31a079396ee3cee3f2a4ff049,05459781d41fda7f30c1be7e1246c623,adfd3868b8e51485d5e610017e3dd609,ad26581c0c5be45f4cea01db2f3805d5,f3172ceffc3b3d997c85ccd5af1a950c,e74b0b9731227fd37c0ec08a47ddd8b8 pieces7-same=yes
+observe kat-rc4-rfc6229 bits=64 st=0x0 ks=97ab8a1bf0afb96132f2f67258da15a8,8263efdb45c4a18684ef87e6b19e5b09,9636ebc9841926f4f7d1f362bddf6e18,d0a990ff2c05fef5b90373c9ff4b870a,73239f1db7f41d80b643c0c52518ec63,163b319923a6bdb4527c626126703c0f,49d6c8af0f97144a87df21d91472f966,44173a103b6616c5d5ad1cee40c863d0,273c9c4b27f322e4e716ef53a47de7a4,c6d0e7b226259fa9023490b26167ad1d,1fe8986713f07c3d9ae1c163ff8cf9d3,8369e1a965610be887fbd0c79162aafb,0a0127abb44484b9fbef5abcae1b579f,c2cdadc6402e8ee866e1f37bdb47e42c,26b51ea37df8e1d6f76fc3b66a7429b3,bc7683205d4f443dc1f29dda3315c87b,d5fa5a3469d29aaaf83d23589db8c85b,3fb46e2c8f0f068edce8cdcd7dfc5862 pieces7-same=yes
+observe kat-rc4-rfc6229 bits=80 st=0x0 ks=ede3b04643e586cc907dc21851709902,03516ba78f413beb223aa5d4d2df6711,3cfd6cb58ee0fdde640176ad0000044d,48532b21fb6079c9114c0ffd9c04a1ad,3e8cea98017109979084b1ef92f99d86,e20fb49bdb337ee48b8d8dc0f4afeffe,5c2521eacd7966f15e056544bea0d315,e067a7031931a246a6c3875d2f678acb,a64f70af88ae56b6f87581c0e23e6b08,f449031de312814ec6f319291f4a0516,bdae85924b3cb1d0a2e33a30c6d79599,8a0feddbac865a09bcd127fb562ed60a,b55a0a5b51a12a8be34899c3e047511a,d9a09cea3ce75fe39698070317a71339,552225ed1177f44584ac8cfa6c4eb5fc,7e82cbabfc95381b080998442129c2f8,1f135ed14ce60a91369d2322bef25e3c,08b6be45124a43e2eb77953f84dc8553 pieces7-same=yes
+observe kat-rc4-rfc6229 bits=128 st=0x0 ks=9ac7cc9a609d1ef7b2932899cde41b97,5248c4959014126a6e8a84f11d1a9e1c,065902e4b620f6cc36c8589f66432f2b,d39d566bc6bce3010768151549f3873f,b6d1e6c4a5e4771cad79538df295fb11,c68c1d5c559a974123df1dbc52a43b89,c5ecf88de897fd57fed301701b82a259,eccbe13de1fcc91c11a0b26c0bc8fa4d,e7a72574f8782ae26aabcf9ebcd66065,bdf0324e6083dcc6d3cedd3ca8c53c16,b40110c4190b5622a96116b0017ed297,ffa0b514647ec04f6306b892ae661181,d03d1bc03cd33d70dff9fa5d71963ebd,8a44126411eaa78bd51e8d87a8879bf5,fabeb76028ade2d0e48722e46c4615a3,c05d88abd50357f935a63c59ee537623,ff38265c1642c1abe8d3c2fe5e572bf8,a36a4c301ae8ac13610ccbc12256cacc pieces7-same=yes
+observe kat-rc4-rfc6229 bits=192 st=0x0 ks=0595e57fe5f0bb3c706edac8a4b2db11,dfde31344a1af769c74f070aee9e2326,b06b9b1e195d13d8f4a7995c4553ac05,6bd2378ec341c9a42f37ba79f88a32ff,e70bce1df7645adb5d2c4130215c3522,9a5730c7fcb4c9af51ffda89c7f1ad22,0485055fd4f6f0d963ef5ab9a5476982,591fc66bcda10e452b03d4551f6b62ac,2753cc83988afa3e1688a1d3b42c9a02,93610d523d1d3f0062b3c2a3bbc7c7f0,96c248610aadedfeaf8978c03de8205a,0e317b3d1c73b9e9a4688f296d133a19,bdf0e6c3cca5b5b9d533b69c56ada120,88a218b6e2ece1e6246d44c759d19b10,6866397e95c140534f94263421006e40,32cb0a1e9542c6b3b8b398abc3b0f1d5,29a0b8aed54a132324c62e423f54b4c8,3cb0f3b5020a98b82af9fe154484a168 pieces7-same=yes
+observe kat-rc4-rfc6229 bits=256 st=0x0 ks=eaa6bd25880bf93d3f5d1e4ca2611d91,cfa45c9f7e714b54bdfa80027cb14380,114ae344ded71b35f2e60febad727fd8,02e1e7056b0f623900496422943e97b6,91cb93c787964e10d9527d999c6f936b,49b18b42f8e8367cbeb5ef104ba1c7cd,87084b3ba700bade955610672745b374,e7a7b9e9ec540d5ff43bdb12792d1b35,c799b596738f6b018c76c74b1759bd90,7fec5bfd9f9b89ce6548309092d7e958,40f250b26d1f096a4afd4c340a588815,3e34135c79db010200767651cf263073,f656abccf88dd827027b2ce917d464ec,18b62503bfbc077fbabb98f20d98ab34,8aed95ee5b0dcbfbef4eb21d3a3f52f9,625a1ab00ee39a5327346bddb01a9c18,a13a7c79c7e119b5ab0296ab28c300b9,f3e4c0a2e02d1d01f7f0a74618af2b48 pieces7-same=yes
+observe kat-gcm-spec-tc1 st=0x0 out=- tag=58e2fccefa7e3061367f1d57a4e7455a dec=0x0 dec-same=yes
+observe kat-gcm-spec-tc2 st=0x0 out=0388dace60b6a392f328c2b971b2fe78 tag=ab6e47d42cec13bdf53a67b21257bddf dec=0x0 dec-same=yes
+observe kat-gcm-spec-tc3 st=0x0 out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091473f5985 tag=4d5c2af327cd64a62cf35abd2ba6fab4 dec=0x0 dec-same=yes
+observe kat-gcm-spec-tc4 st=0x0 out=42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091 tag=5bc94fbc3221a5db94fae95ae7121a47 dec=0x0 dec-same=yes
+observe kat-gcm-spec-tc5 st=0x0 out=61353b4c2806934a777ff51fa22a4755699b2a714fcdc6f83766e5f97b6c742373806900e49f24b22b097544d4896b424989b5e1ebac0f07c23f4598 tag=3612d2e79e3b0785561be14aaca2fccb dec=0x0 dec-same=yes
+observe kat-gcm-spec-tc13 st=0x0 out=- tag=530f8afbc74536b9a963b4f1c4cb738b dec=0x0 dec-same=yes
+observe kat-gcm-spec-tc14 st=0x0 out=cea7403d4d606b6e074ec5d3baf39d18 tag=d0d1c8a799996bf0265b98b5d48ab919 dec=0x0 dec-same=yes
+observe kat-ccm-sp80038c-c1 st=0x0 out=7162015b tag=4dac255d tag-past=none dec=0x0 dec-same=yes
+observe kat-ccm-sp80038c-c2 st=0x0 out=d2a1f0e051ea5f62081a7792073d593d tag=1fc64fbfaccd tag-past=none dec=0x0 dec-same=yes
+observe kat-ccm-sp80038c-c3 st=0x0 out=e3b201a9f5b71a7a9b1ceaeccd97e70b6176aad9a4428aa5 tag=484392fbc1b09951 tag-past=none dec=0x0 dec-same=yes
+observe kat-ccm-sp80038c-c4 st=0x0 out=69915dad1e84c6376a68c2967e4dab615ae0fd1faec44cc484828529463ccf72 tag=b4ac6bec93e8598e7f0dadbcea5b tag-past=none dec=0x0 dec-same=yes
+observe kat-chacha20poly1305-rfc8439-2.8.2 st=0x0 out=len=114 fnv=0xc09325172a6c282c tag=1ae10b594f09e26a7e902ecbd0600691 dec=0x0 dec-same=yes
+observe begin-desx 
+observe desx-des-ref des-p=3fa40e8a984d4815 des-pw=19903e60669a729b
+observe desx-layout-K00 gen=0x0 st=0x0 out=3fa40e8a984d4815 equals=des(P)
+observe desx-layout-0K0 gen=0x0 st=0x0 out=10eaa424aea2fa85 equals=other
+observe desx-layout-00K gen=0x0 st=0x0 out=7c460d2c6cd310e2 equals=other
+observe desx-layout-KW0 gen=0x0 st=0x0 out=19903e60669a729b equals=des(P^W)
+observe desx-layout-K0W gen=0x0 st=0x0 out=2e863dcecd2b3f9d equals=des(P)^W
+observe desx-layout-KWV gen=0x0 st=0x0 out=803a85acbb748d9b equals=des(P^W)^V
+observe desx-layout-WK0 gen=0x0 st=0x0 out=307aa56be3c519ef equals=other
+observe desx-layout-0KW gen=0x0 st=0x0 out=01c89760fbc48d0d equals=other
+observe desx-layout-W0K gen=0x0 st=0x0 out=1786536bdfd3ae6b equals=other
+observe desx-layout-0WK gen=0x0 st=0x0 out=63f9fab1d77f5a1d equals=other
+observe desx-layout-WVK gen=0x0 st=0x0 out=6e1d7fb4c67fe2c8 equals=other
+observe desx-layout-KVW gen=0x0 st=0x0 out=ed434b5f787380cb equals=other
+observe kat-desx-cbc-kwv-fips81pt st=0x0 out=4cce1d73b90dc568de716209c783d1cc0817c4f3ca777ecf iv=0817c4f3ca777ecf dec=0x0 dec-same=yes dec-iv=0817c4f3ca777ecf
+observe kat-desx-cfb-default-kwv st=0x0 out=1e2da006e8c5a4ee9979ed92429095382d0fc6c416120d63 iv=2d0fc6c416120d63 dec=0x0 dec-same=yes dec-iv=2d0fc6c416120d63
+observe begin-enc 
+observe enc-cbc-iv-encrypt st=0x0 res=64 before=0 wrote=64 past=0 out=7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7 iv=3ff1caa1681fac09120eca307586e1a7 iv-is-last-block=yes
+observe enc-cbc-iv-decrypt st=0x0 res=64 before=0 wrote=64 past=0 out=6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710 iv=3ff1caa1681fac09120eca307586e1a7 iv-is-last-input-block=yes
+observe enc-cbc-split same-as-one-call=yes
+observe enc-iv-null-len0 st=0x0 res=16 before=0 wrote=16 past=0 out=1f5512b4e773a591e3380109a55e8b75 same-as-zero-iv=no
+observe enc-iv-null-len16 st=0x0 res=16 before=0 wrote=16 past=0 out=025c61efee87e604cd1b12ce9dde5c51
+observe enc-iv-len-0 st=0xc0000206 res=16 before=0 wrote=0 past=0 iv-changed=no
+observe enc-iv-len-1 st=0xc0000206 res=16 before=0 wrote=0 past=0 iv-changed=no
+observe enc-iv-len-8 st=0xc0000206 res=16 before=0 wrote=0 past=0 iv-changed=no
+observe enc-iv-len-15 st=0xc0000206 res=16 before=0 wrote=0 past=0 iv-changed=no
+observe enc-iv-len-17 st=0x0 res=16 before=0 wrote=16 past=0 out=7649abac8119b246cee98e9b12e9197d iv-changed=yes
+observe enc-iv-len-32 st=0x0 res=16 before=0 wrote=16 past=0 out=7649abac8119b246cee98e9b12e9197d iv-changed=yes
+observe enc-iv-property set=0x0 st=0x0 res=16 before=0 wrote=16 past=0 out=7649abac8119b246cee98e9b12e9197d same-as-sp80038a-iv=yes iv-after=7649abac8119b246cee98e9b12e9197d second-call-same-as-first=no explicit-iv-wins=yes iv-after-explicit=3ad77bb40d7a3660a89ecaf32466ef97
+observe enc-iv-ecb st=0xc000000d res=16 before=0 wrote=0 past=0 iv-changed=no
+observe enc-size q64=0x0:64 q63=0xc0000206:63 q0=0x0:0 q63-pad=0x0:64 q64-pad=0x0:80 q0-pad=0x0:16 q16-null-in=0x0:16 q0-null-in=0x0:0 null-out-cb1000=0x0 null-out-cb1000-res=64
+observe enc-enc-out-0 st=0xc0000023 res=64 before=0 wrote=0 past=0 iv-changed=no
+observe enc-enc-out-15 st=0xc0000023 res=64 before=0 wrote=0 past=0 iv-changed=no
+observe enc-enc-out-16 st=0xc0000023 res=64 before=0 wrote=0 past=0 iv-changed=no
+observe enc-enc-out-48 st=0xc0000023 res=64 before=0 wrote=0 past=0 iv-changed=no
+observe enc-enc-out-63 st=0xc0000023 res=64 before=0 wrote=0 past=0 iv-changed=no
+observe enc-enc-out-64 st=0x0 res=64 before=0 wrote=64 past=0 out=7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7 iv-changed=yes
+observe enc-enc-out-80 st=0x0 res=64 before=0 wrote=64 past=0 out=7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7 iv-changed=yes
+observe enc-dec-out-0 st=0xc0000023 res=64 before=0 wrote=0 past=0 iv-changed=no
+observe enc-dec-out-15 st=0xc0000023 res=64 before=0 wrote=0 past=0 iv-changed=no
+observe enc-dec-out-16 st=0xc0000023 res=64 before=0 wrote=0 past=0 iv-changed=no
+observe enc-dec-out-48 st=0xc0000023 res=64 before=0 wrote=0 past=0 iv-changed=no
+observe enc-dec-out-63 st=0xc0000023 res=64 before=0 wrote=0 past=0 iv-changed=no
+observe enc-dec-out-64 st=0x0 res=64 before=0 wrote=64 past=0 out=6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710 iv-changed=yes
+observe enc-dec-out-80 st=0x0 res=64 before=0 wrote=64 past=0 out=6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710 iv-changed=yes
+observe enc-overlap-0 st=0x0 res=64 same-as-separate=yes dec-inplace=0x0 dec-inplace-same=yes
+observe enc-overlap-16 st=0x0 res=64 same-as-separate=yes
+observe enc-overlap--16 st=0x0 res=64 same-as-separate=yes
+observe enc-overlap-1 st=0x0 res=64 same-as-separate=yes
+observe enc-overlap--1 st=0x0 res=64 same-as-separate=yes
+observe enc-overlap-8 st=0x0 res=64 same-as-separate=yes
+observe enc-args null-result=0xc000000d flags=0x2:0x0 flags=0x4:0x0 flags=0x100:0xc000000d flags=0x80000000:0xc000000d flags=0x40:0xc000000d padinfo-auth=0xc000000d padinfo-junk=0xc000000d len0=0x0 len0-res=0 all-null=0x0 all-null-res=0 null-in-len0=0xc000000d null-in-len0-res=0 dec-len0=0x0
+observe enc-not-multiple AES=0xc0000206 3DES=0xc0000206 3DES_112=0xc0000206 XTS-AES=0xc000000d DESX=0xc0000206 DES=0xc0000206 RC2=0xc0000206
+observe begin-pad 
+observe pad-aes-0 q-st=0x0 q=16 st=0x0 res=16 last-block=10101010101010101010101010101010 dq-st=0x0 dq=16 dec-st=0x0 dec-res=0 dec-same=yes dec-out-n=0x0 dec-out-n-res=0 before=0 wrote=0 past=0 dec-out-r-1=0x0 dec-out-r-1-res=0
+observe pad-aes-1 q-st=0x0 q=16 st=0x0 res=16 last-block=000f0f0f0f0f0f0f0f0f0f0f0f0f0f0f dq-st=0x0 dq=16 dec-st=0x0 dec-res=1 dec-same=yes dec-out-n=0x0 dec-out-n-res=1 before=0 wrote=1 past=0 dec-out-r-1=0x0 dec-out-r-1-res=1
+observe pad-aes-7 q-st=0x0 q=16 st=0x0 res=16 last-block=00010203040506090909090909090909 dq-st=0x0 dq=16 dec-st=0x0 dec-res=7 dec-same=yes dec-out-n=0x0 dec-out-n-res=7 before=0 wrote=7 past=0 dec-out-r-1=0x0 dec-out-r-1-res=7
+observe pad-aes-8 q-st=0x0 q=16 st=0x0 res=16 last-block=00010203040506070808080808080808 dq-st=0x0 dq=16 dec-st=0x0 dec-res=8 dec-same=yes dec-out-n=0x0 dec-out-n-res=8 before=0 wrote=8 past=0 dec-out-r-1=0x0 dec-out-r-1-res=8
+observe pad-aes-15 q-st=0x0 q=16 st=0x0 res=16 last-block=000102030405060708090a0b0c0d0e01 dq-st=0x0 dq=16 dec-st=0x0 dec-res=15 dec-same=yes dec-out-n=0x0 dec-out-n-res=15 before=0 wrote=15 past=0 dec-out-r-1=0x0 dec-out-r-1-res=15
+observe pad-aes-16 q-st=0x0 q=32 st=0x0 res=32 last-block=10101010101010101010101010101010 dq-st=0x0 dq=32 dec-st=0x0 dec-res=16 dec-same=yes dec-out-n=0x0 dec-out-n-res=16 before=0 wrote=16 past=0 dec-out-r-1=0x0 dec-out-r-1-res=16
+observe pad-aes-17 q-st=0x0 q=32 st=0x0 res=32 last-block=100f0f0f0f0f0f0f0f0f0f0f0f0f0f0f dq-st=0x0 dq=32 dec-st=0x0 dec-res=17 dec-same=yes dec-out-n=0x0 dec-out-n-res=17 before=0 wrote=17 past=0 dec-out-r-1=0x0 dec-out-r-1-res=17
+observe pad-aes-31 q-st=0x0 q=32 st=0x0 res=32 last-block=101112131415161718191a1b1c1d1e01 dq-st=0x0 dq=32 dec-st=0x0 dec-res=31 dec-same=yes dec-out-n=0x0 dec-out-n-res=31 before=0 wrote=31 past=0 dec-out-r-1=0x0 dec-out-r-1-res=31
+observe pad-aes-32 q-st=0x0 q=48 st=0x0 res=48 last-block=10101010101010101010101010101010 dq-st=0x0 dq=48 dec-st=0x0 dec-res=32 dec-same=yes dec-out-n=0x0 dec-out-n-res=32 before=0 wrote=32 past=0 dec-out-r-1=0x0 dec-out-r-1-res=32
+observe pad-aes-last0 enc=0x0 st=0xc000003e res=32 before=0 wrote=16 past=0 cbc-st=0xc000003e cbc-res=32 cbc-wrote=16 cbc-iv-changed=yes
+observe pad-aes-last-block-plus1 enc=0x0 st=0xc000003e res=15 before=0 wrote=31 past=0 cbc-st=0xc000003e cbc-res=15 cbc-wrote=31 cbc-iv-changed=yes
+observe pad-aes-last-0xff enc=0x0 st=0xc000003e res=4294967073 before=0 wrote=17 past=0 cbc-st=0xc000003e cbc-res=4294967073 cbc-wrote=17 cbc-iv-changed=yes
+observe pad-aes-two-inconsistent enc=0x0 st=0xc000003e res=30 before=0 wrote=30 past=0 cbc-st=0xc000003e cbc-res=30 cbc-wrote=30 cbc-iv-changed=yes
+observe pad-aes-full-ok enc=0x0 st=0x0 res=16 before=0 wrote=16 past=0 out=000102030405060708090a0b0c0d0e0f cbc-st=0x0 cbc-res=16 cbc-wrote=16 cbc-iv-changed=yes
+observe pad-aes-full-one-off enc=0x0 st=0xc000003e res=16 before=0 wrote=16 past=0 cbc-st=0xc000003e cbc-res=16 cbc-wrote=16 cbc-iv-changed=yes
+observe pad-aes-dec-not-multiple st=0xc0000206 res=19 before=0 wrote=0 past=0
+observe pad-des-0 q-st=0x0 q=8 st=0x0 res=8 last-block=0808080808080808 dq-st=0x0 dq=8 dec-st=0x0 dec-res=0 dec-same=yes dec-out-n=0x0 dec-out-n-res=0 before=0 wrote=0 past=0 dec-out-r-1=0x0 dec-out-r-1-res=0
+observe pad-des-1 q-st=0x0 q=8 st=0x0 res=8 last-block=0007070707070707 dq-st=0x0 dq=8 dec-st=0x0 dec-res=1 dec-same=yes dec-out-n=0x0 dec-out-n-res=1 before=0 wrote=1 past=0 dec-out-r-1=0x0 dec-out-r-1-res=1
+observe pad-des-7 q-st=0x0 q=8 st=0x0 res=8 last-block=0001020304050601 dq-st=0x0 dq=8 dec-st=0x0 dec-res=7 dec-same=yes dec-out-n=0x0 dec-out-n-res=7 before=0 wrote=7 past=0 dec-out-r-1=0x0 dec-out-r-1-res=7
+observe pad-des-8 q-st=0x0 q=16 st=0x0 res=16 last-block=0808080808080808 dq-st=0x0 dq=16 dec-st=0x0 dec-res=8 dec-same=yes dec-out-n=0x0 dec-out-n-res=8 before=0 wrote=8 past=0 dec-out-r-1=0x0 dec-out-r-1-res=8
+observe pad-des-15 q-st=0x0 q=16 st=0x0 res=16 last-block=08090a0b0c0d0e01 dq-st=0x0 dq=16 dec-st=0x0 dec-res=15 dec-same=yes dec-out-n=0x0 dec-out-n-res=15 before=0 wrote=15 past=0 dec-out-r-1=0x0 dec-out-r-1-res=15
+observe pad-des-16 q-st=0x0 q=24 st=0x0 res=24 last-block=0808080808080808 dq-st=0x0 dq=24 dec-st=0x0 dec-res=16 dec-same=yes dec-out-n=0x0 dec-out-n-res=16 before=0 wrote=16 past=0 dec-out-r-1=0x0 dec-out-r-1-res=16
+observe pad-des-17 q-st=0x0 q=24 st=0x0 res=24 last-block=1007070707070707 dq-st=0x0 dq=24 dec-st=0x0 dec-res=17 dec-same=yes dec-out-n=0x0 dec-out-n-res=17 before=0 wrote=17 past=0 dec-out-r-1=0x0 dec-out-r-1-res=17
+observe pad-des-31 q-st=0x0 q=32 st=0x0 res=32 last-block=18191a1b1c1d1e01 dq-st=0x0 dq=32 dec-st=0x0 dec-res=31 dec-same=yes dec-out-n=0x0 dec-out-n-res=31 before=0 wrote=31 past=0 dec-out-r-1=0x0 dec-out-r-1-res=31
+observe pad-des-32 q-st=0x0 q=40 st=0x0 res=40 last-block=0808080808080808 dq-st=0x0 dq=40 dec-st=0x0 dec-res=32 dec-same=yes dec-out-n=0x0 dec-out-n-res=32 before=0 wrote=32 past=0 dec-out-r-1=0x0 dec-out-r-1-res=32
+observe pad-des-last0 enc=0x0 st=0xc000003e res=16 before=0 wrote=8 past=0 cbc-st=0xc000003e cbc-res=16 cbc-wrote=8 cbc-iv-changed=yes
+observe pad-des-last-block-plus1 enc=0x0 st=0xc000003e res=7 before=0 wrote=15 past=0 cbc-st=0xc000003e cbc-res=7 cbc-wrote=15 cbc-iv-changed=yes
+observe pad-des-last-0xff enc=0x0 st=0xc000003e res=4294967057 before=0 wrote=9 past=0 cbc-st=0xc000003e cbc-res=4294967057 cbc-wrote=9 cbc-iv-changed=yes
+observe pad-des-two-inconsistent enc=0x0 st=0xc000003e res=14 before=0 wrote=14 past=0 cbc-st=0xc000003e cbc-res=14 cbc-wrote=14 cbc-iv-changed=yes
+observe pad-des-full-ok enc=0x0 st=0x0 res=8 before=0 wrote=8 past=0 out=0001020304050607 cbc-st=0x0 cbc-res=8 cbc-wrote=8 cbc-iv-changed=yes
+observe pad-des-full-one-off enc=0x0 st=0xc000003e res=8 before=0 wrote=8 past=0 cbc-st=0xc000003e cbc-res=8 cbc-wrote=8 cbc-iv-changed=yes
+observe pad-des-dec-not-multiple st=0xc0000206 res=11 before=0 wrote=0 past=0
+observe pad-other-modes aes-cfb=0x0:16 rc4=0x0:5 xts=0xc000000d:untouched aes-gcm=0xc000000d:16 aes-ccm=0xc000000d:16 chacha=0xc000000d:5 rc2-cbc=0x0:8 3des-cbc=0x0:8
+observe begin-cfb 
+observe cfb-aes-default default-msgblock=1 set1=0x0 setb=0x0 default-is=cfb8
+observe cfb-aes-cfb8 len=1 st=0x0 res=1 before=0 wrote=1 past=0 out=3b iv=0102030405060708090a0b0c0d0e0f3b
+observe cfb-aes-full len=1 st=0xc0000206 res=1 before=0 wrote=0 past=0 iv=000102030405060708090a0b0c0d0e0f
+observe cfb-aes-cfb8 len=3 st=0x0 res=3 before=0 wrote=3 past=0 out=3b7942 iv=030405060708090a0b0c0d0e0f3b7942
+observe cfb-aes-full len=3 st=0xc0000206 res=3 before=0 wrote=0 past=0 iv=000102030405060708090a0b0c0d0e0f
+observe cfb-aes-cfb8 len=9 st=0x0 res=9 before=0 wrote=9 past=0 out=3b79424c9c0dd436ba iv=090a0b0c0d0e0f3b79424c9c0dd436ba
+observe cfb-aes-full len=9 st=0xc0000206 res=9 before=0 wrote=0 past=0 iv=000102030405060708090a0b0c0d0e0f
+observe cfb-aes-cfb8 len=17 st=0x0 res=17 before=0 wrote=17 past=0 out=3b79424c9c0dd436bace9e0ed4586a4f32 iv=79424c9c0dd436bace9e0ed4586a4f32
+observe cfb-aes-full len=17 st=0xc0000206 res=17 before=0 wrote=0 past=0 iv=000102030405060708090a0b0c0d0e0f
+observe cfb-aes-cfb8-split same=yes dec-split-same=yes
+observe cfb-aes-full-split same=yes dec-split-same=no
+observe cfb-des-default default-msgblock=1 set1=0x0 setb=0x0 default-is=cfb8
+observe cfb-des-cfb8 len=1 st=0x0 res=1 before=0 wrote=1 past=0 out=f3 iv=34567890abcdeff3
+observe cfb-des-full len=1 st=0xc0000206 res=1 before=0 wrote=0 past=0 iv=1234567890abcdef
+observe cfb-des-cfb8 len=3 st=0x0 res=3 before=0 wrote=3 past=0 out=f31fda iv=7890abcdeff31fda
+observe cfb-des-full len=3 st=0xc0000206 res=3 before=0 wrote=0 past=0 iv=1234567890abcdef
+observe cfb-des-cfb8 len=9 st=0x0 res=9 before=0 wrote=9 past=0 out=f31fda07011462ee18 iv=1fda07011462ee18
+observe cfb-des-full len=9 st=0xc0000206 res=9 before=0 wrote=0 past=0 iv=1234567890abcdef
+observe cfb-des-cfb8 len=17 st=0x0 res=17 before=0 wrote=17 past=0 out=f31fda07011462ee187f43d80a7cd9b5b0 iv=7f43d80a7cd9b5b0
+observe cfb-des-full len=17 st=0xc0000206 res=17 before=0 wrote=0 past=0 iv=1234567890abcdef
+observe cfb-des-cfb8-split same=yes dec-split-same=yes
+observe cfb-des-full-split same=yes dec-split-same=no
+observe cfb-3des-default default-msgblock=1 default-is-cfb8=yes default-out=1f6c34875163af08f1d359758ef284fc
+observe cfb-3des112-default default-msgblock=1 default-is-cfb8=yes default-out=26100df815908dcf6fcca89bd7eacab2
+observe cfb-desx-default default-msgblock=1 default-is-cfb8=yes default-out=fa52ac288d961ce65e89e19113474629
+observe cfb-rc2-default default-msgblock=1 default-is-cfb8=yes default-out=ca381f0320964b34bb97cc132fc43c81
+observe begin-rc4 
+observe rc4-enc-then-dec st=0x0 dec-stream=continues enc-after=offset32
+observe rc4-args iv16=0xc000000d iv1=0xc000000d iv-len0=0xc000000d iv-null-len4=0x0 q4=0x0 q4-res=4 short=0xc0000023 short-res=4 len0=0x0 len0-res=0
+observe rc4-after-failures offset=4
+observe rc4-inplace st=0x0 same=yes
+observe begin-auth 
+observe auth-gcm-ref st=0x0 ai-aad=0 ai-data=0 ai-flags=0x0 ai-mac=null
+observe auth-gcm-struct cbsize0=0xc000000d cbsize80=0xc000000d cbsize87=0xc000000d cbsize89=0x0 cbsize96=0x0 version0=0xc000000d version2=0xc000000d no-padinfo=0xc000000d
+observe auth-gcm-nonce n=0:0xc000000d n=1:0x0:2cabc9b5997b5a7a91bd52a30aee2db5 n=8:0x0:f31cad2dd8d0c9dc08c50d72a8f25af3 n=11:0x0:4f67f3b6fa706cd9557b34dbadcd5149 n=12:0x0:94336861359f9f1166f187ffece3d170 n=13:0x0:6ce3d65457ca9712f185af9431f1eb26 n=16:0x0:1727b92929790ad5e20e6e39d044918a n=60:0x0:0638bf78985232c1d347641ca1166966 n=128:0x0:f96b111af8f7daac21e1259be95dea5c null-nonce-12=0xc000000d
+observe auth-gcm-tag t=0:0xc000000d t=1:0xc000000d t=2:0xc000000d t=3:0xc000000d t=4:0xc000000d t=5:0xc000000d t=6:0xc000000d t=7:0xc000000d t=8:0xc000000d t=9:0xc000000d t=10:0xc000000d t=11:0xc000000d t=12:0x0:prefix:past:0 t=13:0x0:prefix:past:0 t=14:0x0:prefix:past:0 t=15:0x0:prefix:past:0 t=16:0x0:prefix:past:0 t=17:0xc000000d t=18:0xc000000d t=19:0xc000000d t=20:0xc000000d null-tag-16=exc:0xc0000005
+observe auth-gcm-args null-aad-20=0x0 aad-len0=0x0 aiflags=0x2:0xc000000d aiflags=0x3:0xc0000206 aiflags=0x4:0xc000000d aiflags=0x80000000:0xc000000d mac-without-chain=0x0 nonzero-aad-data-fields=0x0 tag-same=yes with-iv=0x0 padding=0xc000000d flags2=0x0
+observe auth-gcm-size q=0x0 q-res=60 q-tag=none ai-aad=0 ai-data=0 ai-flags=0x0 short=0xc0000023 short-res=60 short-wrote=0 short-tag=none empty-all-null=0x0 empty-res=0 empty-tag=7e12e30ec63bf59e2d7d4ce7e114ac43
+observe auth-gcm-dec-good st=0x0 res=60 before=0 wrote=60 past=0 out=d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39 zeros=0 plaintext-visible=yes
+observe auth-gcm-dec-tag-bit st=0xc000a002 res=60 before=0 wrote=60 past=0 zeros=0 plaintext-visible=yes
+observe auth-gcm-dec-ct-bit st=0xc000a002 res=60 before=0 wrote=60 past=0 zeros=0 plaintext-visible=no
+observe auth-gcm-dec-aad-bit st=0xc000a002 res=60 before=0 wrote=60 past=0 zeros=0 plaintext-visible=yes
+observe auth-gcm-dec-tag12-prefix st=0x0 res=60 before=0 wrote=60 past=0 out=d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39 zeros=0 plaintext-visible=yes
+observe auth-gcm-dec-tag12-wrong st=0xc000a002 res=60 before=0 wrote=60 past=0 zeros=0 plaintext-visible=yes
+observe auth-gcm-inplace enc=0x0 same=yes dec=0x0 dec-same=yes dec-bad=0xc000a002 left=plaintext
+observe auth-ccm-nonce n=0:0xc000000d n=1:0xc000000d n=2:0xc000000d n=3:0xc000000d n=4:0xc000000d n=5:0xc000000d n=6:0xc000000d n=7:0x0 n=8:0x0 n=9:0x0 n=10:0x0 n=11:0x0 n=12:0x0 n=13:0x0 n=14:0xc000000d n=15:0xc000000d n=16:0xc000000d
+observe auth-ccm-tag t=0:0xc000000d t=1:0xc000000d t=2:0xc000000d t=3:0xc000000d t=4:0x0:4dac255d t=5:0xc000000d t=6:0x0:b0c95e58036e t=7:0xc000000d t=8:0x0:d0ad86fd33c26986 t=9:0xc000000d t=10:0x0:0512dabfd972a66853c1 t=11:0xc000000d t=12:0x0:ba03bf8ce0d600a4486fccb3 t=13:0xc000000d t=14:0x0:6b9bfbfea82c04778e67f51846c6 t=15:0xc000000d t=16:0x0:2bb57c0af45e4d8304f05f45993f1517 t=17:0xc000000d t=18:0xc000000d
+observe auth-ccm-dec-tag-bit st=0xc000a002 res=24 before=0 wrote=24 past=0 zeros=24 plaintext-visible=no
+observe auth-ccm-size q=0x0 q-res=24 empty-all-null=0x0 empty-tag=68e23e70e7b69aae
+observe auth-chacha-nonce n=0:0xc000000d n=8:0xc000000d n=11:0xc000000d n=12:0x0 n=13:0xc000000d n=16:0xc000000d n=24:0xc000000d
+observe auth-chacha-tag t=0:0xc000000d t=1:0xc000000d t=12:0xc000000d t=15:0xc000000d t=16:0x0 t=17:0xc000000d t=32:0xc000000d
+observe auth-chacha-dec-tag-bit st=0xc000a002 res=114 before=0 wrote=0 past=0 zeros=0 plaintext-visible=no
+observe auth-chacha-args empty-all-null=0x0 empty-tag=a0784d7a4716f3feb4f64e7f4b39bf04 no-padinfo=0xc000000d with-iv=0xc000000d q=0x0 q-res=114
+observe begin-chain 
+observe chain-gcm-16-16-32 c1-st=0xc000000d:16:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc:tag=none
+observe chain-gcm-32-32-0 c1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc:tag=none
+observe chain-gcm-16-16-28 c1-st=0xc000000d:16:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc:tag=none
+observe chain-gcm-5-59 c1-st=0xc0000206:5:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc:tag=none
+observe chain-gcm-0-64 c1-st=0xc000000d:0:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc:tag=none
+observe chain-gcm-17-47 c1-st=0xc0000206:17:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc:tag=none
+observe chain-gcm-mac m=0:0xc000000d:flags=0x1 m=15:0xc000000d:flags=0x1 m=16:0xc000000d:flags=0x1 m=17:0xc000000d:flags=0x1 m=32:0xc000000d:flags=0x1 null-mac-16=0xc000000d
+observe chain-gcm-aad-first-only c1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc
+observe chain-gcm-aad-last-only c1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc
+observe chain-gcm-interleaved a1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=00000000000000000000000000000000 b1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=00000000000000000000000000000000 a2-st=0x0:32:aad=0:data=0:flags=0x0:mac=00000000000000000000000000000000 b2-st=0x0:32:aad=0:data=0:flags=0x0:mac=00000000000000000000000000000000 a-same=no b-same=no
+observe chain-gcm-dup c1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=00000000000000000000000000000000 dup=0x0 c2-on-dup-st=0x0:32:aad=0:data=0:flags=0x0:mac=00000000000000000000000000000000 ct-same=no tag-same=no
+observe chain-gcm-plain-call-mid-chain c1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=00000000000000000000000000000000 plain=0x0 plain-same=yes c2-st=0x0:32:aad=0:data=0:flags=0x0:mac=00000000000000000000000000000000 chain-same=no
+observe chain-gcm-mod-data-zeroed c1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=00000000000000000000000000000000
+observe chain-gcm-mod-aad-zeroed c1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=00000000000000000000000000000000
+observe chain-gcm-mod-nonce-changed c1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=00000000000000000000000000000000
+observe chain-gcm-mod-tag-null-mid c1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=00000000000000000000000000000000
+observe chain-gcm-mod-flags-cleared-mid c1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=00000000000000000000000000000000
+observe chain-gcm-mod-mac-copied c1-st=0xc000000d:32:aad=0:data=0:flags=0x1:mac=00000000000000000000000000000000
+observe chain-gcm-dec-good c1-st=exc:0xc0000005:untouched:aad=0:data=0:flags=0x1:mac=935fc4d6651537ab5913fc6f5c584f32 c1-plain=yes
+observe chain-gcm-dec-bad-tag c1-st=exc:0xc0000005:untouched:aad=0:data=0:flags=0x1:mac=935fc4d6651537ab5913fc6f5c584f32 c1-plain=yes
+observe chain-ccm-plain c1-st=0xc000000d:16:aad=0:data=0:flags=0x1:mac=935fc4d6651537ab5913fc6f5c584f32
+observe chain-ccm-cbdata-preset c1-st=0xc000000d:16:aad=0:data=32:flags=0x1:mac=935fc4d6651537ab5913fc6f5c584f32
+observe chain-chacha-16 c1-st=0xc000000d:64:aad=0:data=0:flags=0x1:mac=935fc4d6651537ab5913fc6f5c584f32
+observe chain-chacha-32 c1-st=0xc000000d:64:aad=0:data=0:flags=0x1:mac=935fc4d6651537ab5913fc6f5c584f3200000000000000000000000000000000
+observe begin-xts 
+observe xts-key-ieee1619-v1 gen=0x0 msgblock=0
+observe xts-no-unit st=0xc000000d res=untouched before=0 wrote=0 past=0
+observe xts-unit u=0:0xc000000d u=1:0xc000000d u=15:0xc000000d u=16:0x0 u=17:0xc000000d u=31:0xc000000d u=32:0x0 u=512:0x0 u=4096:0x0 u=4097:0xc000000d u=65536:0x0 read=65536
+observe xts-v1-iv8 st=0x0 res=32 before=0 wrote=32 past=0 out=917cf69ebd68b2ec9b9fe9a3eadda692cd43d2f59598ed858c02c2652fbf922e iv-after=00000000000000000000000000000000
+observe xts-v1-iv16 st=0xc000000d res=untouched before=0 wrote=0 past=0 iv-after=00000000000000000000000000000000
+observe xts-v1-iv4 st=0xc000000d res=untouched before=0 wrote=0 past=0 iv-after=00000000000000000000000000000000
+observe xts-v1-iv0 st=0xc000000d res=untouched before=0 wrote=0 past=0 iv-after=00000000000000000000000000000000
+observe xts-v1-null0 st=0xc000000d res=untouched before=0 wrote=0 past=0 iv-after=00000000000000000000000000000000
+observe xts-v1-null8 st=0xc000000d res=untouched before=0 wrote=0 past=0 iv-after=00000000000000000000000000000000
+observe xts-v1-iv12 st=0xc000000d res=untouched before=0 wrote=0 past=0 iv-after=00000000000000000000000000000000
+observe xts-v2-iv8 st=0x0 res=32 before=0 wrote=32 past=0 out=c454185e6a16936e39334038acef838bfb186fff7480adc4289382ecd6d394f0 iv-after=33333333330000000000000000000000
+observe xts-v2-iv16 st=0xc000000d res=untouched before=0 wrote=0 past=0 iv-after=33333333330000000000000000000000
+observe xts-v4-unit512 st=0x0 res=512 before=0 wrote=510 past=0 out=len=512 fnv=0xd8927d2883b667ff first32=27a7479befa1d476489f308cd4cfa6e2a96e4bbe3208ff25287dd3819616e89c last32=eb4a427d1923ce3ff262735779a418f20a282df920147beabe421ee5319d0568 iv-after=00000000000000000000000000000000 dec-same=yes
+observe xts-units-two-in-one-call st=0x0 res=64 before=0 wrote=64 past=0 out=27a7479befa1d476489f308cd4cfa6e2a96e4bbe3208ff25287dd3819616e89cec4cb618be4ba2270b98ac30f21869a1679faf5dfbc0e877019d4b4c5981b328 iv-after=00000000000000000000000000000000 second-unit-is-seq-plus-1=yes
+observe xts-lengths-unit32 n=16:0xc000000d n=33:0xc000000d n=48:0xc000000d n=63:0xc000000d n=8:0xc000000d
+observe xts-keys len=16:0xc000000d len=32:0x0 len=48:0x0 len=64:0x0 len=65:0x0 identical-halves-32=0x0 identical-halves-encrypt=0x0
+observe begin-kdfkey 
+observe kdfkey-sp800-108-key gen=0x0 encrypt=0xc00000bb decrypt=0xc00000bb keydata-q=0x0 keydata-q-res=44 keydata=0x0 blob=4b44424d0100000020000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f opaque=0xc00000bb opaque-res=0 dup=0x0 dup-keylen=256 set-mode=0xc00000bb
+observe kdfkey-import PBKDF2=0x0:keylen:128 SP800_108_CTR_HMAC=0x0:keylen:128 HKDF=0xc000000d CAPI_KDF=0x0:keylen:128
+observe kdfkey-other-handles hash-encrypt=0xc0000008 hash-export=0xc0000008 alg-encrypt=0xc0000008 pseudo-encrypt=exc:0xc0000005 null-encrypt=0xc0000008
+observe begin-asym 
+observe asym-symmetric-side import-=RSA:0xc00000bb import-=ECDH_P256:0xc00000bb import-=ECDSA_P256:0xc00000bb import-=DH:0xc00000bb import-=DSA:0xc00000bb import-rsapublic-into-aes=0xc00000bb
+observe asym-keypair-RSA gen=0x0 finalize=0x0 dup=0xc00000bb export-keydata=0xc00000bb export-opaque=0xc00000bb as-wrap-kek=0xc0000008 set-mode=0xc00000bb encrypt-auth-info=0x0 encrypt-iv=0x0 destroy=0x0
+observe asym-keypair-ECDH_P256 gen=0x0 finalize=0x0 dup=0xc00000bb export-keydata=0xc00000bb export-opaque=0xc00000bb as-wrap-kek=0xc0000008 set-mode=0xc00000bb encrypt-auth-info=0xc00000bb encrypt-iv=0xc00000bb destroy=0x0
+observe begin-prec 
+observe prec-encrypt nullkey-nullres=0xc000000d nullkey-badflags=0xc0000008 nullres-badflags=0xc000000d badflags-badiv=0xc000000d notmultiple-badiv=0xc0000206 notmultiple-short=0xc0000206 notmultiple-short-res=15 badiv-short=0xc0000023 badiv-short-res=32 padinfo-on-cbc-badiv-ok=0xc000000d padinfo-notmultiple=0xc000000d gcm-badstruct-nullres=0xc000000d gcm-badstruct-padding=0xc0000023 gcm-badstruct-iv=0xc000000d gcm-badstruct-short=0xc0000023 gcm-badstruct-short-res=16 gcm-badnonce-short=0xc0000023 gcm-badnonce-short-res=16 gcm-badtag-short=0xc0000023 gcm-badtag-short-res=16
+observe prec-decrypt nullkey-nullres=0xc000000d notmultiple-badiv-padding=0xc0000206 short-padding=0xc0000023 short-padding-res=32
+observe prec-genkey nullalg-nullout=0xc0000008 badflags-badlen=0xc000000d short-badflags=0xc0000023 short-badlen=0xc0000023 nullout-short-badlen-badflags=0xc000000d nullbuf-len-nullsecret=0xc000000d
+observe prec-import nullalg-badtype=0xc0000008 badtype-nullout=0xc000000d badmagic-short=0xc0000023 badmagic-nullout=0xc000000d badmagic-flags=0xc000000d
+observe prec-export nullkey-nullres=0xc000000d badtype-nullres=0xc000000d badtype-flags=0xc000000d short-flags=0xc000000d short-flags-res=0
+observe prec-dup nullout-flags=0xc000000d short-flags=0xc0000023 nullkey-nullout=0xc0000008
+observe begin-thread 
+observe thread-cbc-two-threads bad=0
+observe thread-rc4-two-threads bad=0 next16-same-as-serial=no
+observe begin-hazard 
+observe hazard-unmapped key=exc:0xc0000005 input=exc:0xc0000005 input-iv-changed=no output=exc:0xc0000005 output-iv-changed=no iv=exc:0xc0000005 result=exc:0xc0000005 padinfo=exc:0xc0000005 nonce=exc:0xc0000005 tag=exc:0xc0000005 mac=0xc000000d output-edge=exc:0xc0000005 edge-wrote=32 edge-iv-changed=no export-output=exc:0xc0000005 import-input=exc:0xc0000005 genkey-secret=exc:0xc0000005 genkey-buffer-edge=exc:0xc0000005
+observe hazard-misaligned destroy=0xc0000008 encrypt=0xc0000008 destroy-real=0x0
+observe hazard-stale encrypt=0xc0000008 export=0xc0000008
+m9 bcrypt key probe: done
