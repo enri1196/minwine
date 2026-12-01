@@ -8,7 +8,9 @@
 //! big-endian: the longer of the field's and the order's lengths (r1
 //! `eccblob-curve-params-secP160k1 ecdh-cbkey=21`: a 20-byte field, a
 //! 21-byte order), so on the five curves whose order is a byte longer than
-//! their field X and Y carry a leading zero byte; curve25519 keeps Windows'
+//! their field X and Y carry a leading zero byte in the material (the key
+//! blob moves that byte after each coordinate, r4, see [`import`]);
+//! curve25519 keeps Windows'
 //! bytes (r1 `fixture-ecdh-curve25519`: X is the RFC 7748 encoding of u, Y
 //! is zero, d the clamped RFC 7748 scalar string).
 //!
@@ -328,8 +330,17 @@ pub fn export(family: Family, curve: usize, material: &[u8], form: Form) -> Resu
     out.extend_from_slice(&magic(family, c.id, private).to_le_bytes());
     match form {
         Form::Public | Form::Private => {
+            // Each coordinate at the field's width at the start of its
+            // cbKey slot, d right-aligned in its own (see [`import`]).
+            let f = prime_len(c.id);
             out.extend_from_slice(&(k as u32).to_le_bytes());
-            out.extend_from_slice(&material[..if private { 3 * k } else { 2 * k }]);
+            for i in 0..2 {
+                out.extend_from_slice(&material[i * k + (k - f)..(i + 1) * k]);
+                out.resize(out.len() + (k - f), 0);
+            }
+            if private {
+                out.extend_from_slice(&material[2 * k..3 * k]);
+            }
         }
         Form::FullPublic | Form::FullPrivate => {
             out.extend_from_slice(c.params.ok_or(NOT_IMPLEMENTED)?);
@@ -433,16 +444,25 @@ pub fn import(
     let _ = fixed;
     let id = MODELLED[curve].id;
     let f = field_len(id);
-    let (cw, dw) = if full { (prime_len(id), order_len(id)) } else { (f, f) };
-    let need = at + 2 * cw + if private { dw } else { 0 };
+    // A full blob packs Qx and Qy at the field's width and d at the order's;
+    // a key blob gives each value a cbKey slot, the coordinates at the
+    // field's width at the slot's start and d right-aligned, so on the
+    // curves whose order is a byte longer than the field each coordinate is
+    // followed by a byte (r4 `case1-ecdsa-secP160r1 public=4543445015000000
+    // 4b7c...a06f 00 42d2...c806 00`, the point on the curve only so read,
+    // and d·G checked; `own-public=0x0`; case r1 refused minwine's
+    // right-aligned coordinates; D628 item 2). That byte is not read (Windows
+    // writes 0 there; another value is not observed).
+    let (stride, cw, dw) = if full { (prime_len(id), prime_len(id), order_len(id)) } else { (f, prime_len(id), f) };
+    let need = at + 2 * stride + if private { dw } else { 0 };
     if input.len() < need {
         return Err(INVALID_PARAMETER);
     }
     let mut material = vec![0u8; if private { 3 * f } else { 2 * f }];
     material[f - cw..f].copy_from_slice(&input[at..at + cw]);
-    material[2 * f - cw..2 * f].copy_from_slice(&input[at + cw..at + 2 * cw]);
+    material[2 * f - cw..2 * f].copy_from_slice(&input[at + stride..at + stride + cw]);
     if private {
-        material[3 * f - dw..].copy_from_slice(&input[at + 2 * cw..need]);
+        material[3 * f - dw..].copy_from_slice(&input[at + 2 * stride..need]);
     }
     if !private {
         if validate && !point_ok(id, &material[..2 * f]) {

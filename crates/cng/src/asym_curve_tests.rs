@@ -338,9 +338,10 @@ fn blobs_round_trip_on_each_new_name() {
                     );
                 }
             }
-            // A public blob with a point off the curve.
+            // A public blob with a point off the curve (Y's last byte: the
+            // field's width from the start of its cbKey slot, D628 item 2).
             let mut out = ecc::export(family, curve, &m, ecc::Form::Public).unwrap();
-            let last = out.len() - 1;
+            let last = 8 + k + l - 1;
             out[last] ^= 1;
             assert_eq!(
                 ecc::import(family, Some(curve), false, Blob::EccPublic, &out, true).err(),

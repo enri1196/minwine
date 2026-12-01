@@ -79,9 +79,10 @@ pub fn parts(m: &[u8]) -> Result<Parts<'_>, u32> {
 /// - 1 < y < p - 1 unless `BCRYPT_NO_KEY_VALIDATION` (`y0`, `y1`,
 ///   `y-equals-p`, `y-p-minus-1` `STATUS_INVALID_PARAMETER`,
 ///   `y-p-minus-1-no-validation=0x0`);
-/// - a private x of 0 is `STATUS_INVALID_PARAMETER` (`x0`); y is not
-///   recomputed or compared with g^x (`x-changed=0x0`), and is kept as
-///   given.
+/// - a private x of 0 is `STATUS_INVALID_PARAMETER` (`x0`); on groups other
+///   than RFC 7919's, y is not recomputed or compared with g^x
+///   (`x-changed=0x0`), and is kept as given; on RFC 7919's, validation
+///   checks x < q and y = g^x (r4, below).
 pub fn import(private: bool, input: &[u8], validate: bool) -> Result<(u32, Stage, Vec<u8>), u32> {
     if input.len() < HEADER {
         return Err(INVALID_PARAMETER);
@@ -107,6 +108,23 @@ pub fn import(private: bool, input: &[u8], validate: bool) -> Result<(u32, Stage
         && x.iter().all(|&b| b == 0)
     {
         return Err(INVALID_PARAMETER);
+    }
+    // On RFC 7919's groups a validated private key needs x below q = (p -
+    // 1)/2 (`STATUS_INVALID_PARAMETER`, checked first) and y = g^x
+    // (`STATUS_UNSUCCESSFUL`); any width below q is taken (r4
+    // `case1-dh-default bits=2048`: `x-q-minus-1-pair=0x0`, `x-q=0xc000000d`,
+    // `x-changed=0xc0000001`, `x-2e2046-pair=0x0`, `*-nv=0x0`; D628 item 3).
+    if validate
+        && let Some(x) = p.x
+        && named_bits(p.p, p.g).is_some()
+    {
+        let q = pm.as_ref().shr(1);
+        if int(x, pm.bits_precision()) >= q {
+            return Err(INVALID_PARAMETER);
+        }
+        if be(&pow_mod(p.g, x, &pm), p.cb) != p.y.unwrap_or(&[]) {
+            return Err(UNSUCCESSFUL);
+        }
     }
     let stage = if private { Stage::Private } else { Stage::Public };
     Ok((8 * cb as u32, stage, input.to_vec()))
@@ -201,11 +219,33 @@ pub fn default_group(bits: u32, rng: &mut Rng) -> Result<(Vec<u8>, Vec<u8>), u32
     Ok((p.to_vec(), g))
 }
 
+/// The private-key width of RFC 7919's groups (D628 item 3, r4
+/// `case1-dh-default`): Windows' x on ffdhe2048 and ffdhe3072 is at most 256
+/// bits (`xbits-*` 254 to 256 over 8 and 4 keys), always below q; on
+/// ffdhe4096 r4's 2 keys have 382 and 383 bits, and 384 is taken (twice the
+/// strength 152 rounded up to 192, as 2048's 112 and 3072's 128 round up to
+/// 128; the probe's `case1` now draws 16 keys there for a later run). `None`
+/// for any other group (g must be 2).
+pub fn named_bits(p: &[u8], g: &[u8]) -> Option<u32> {
+    let g2 = g.last() == Some(&2) && g[..g.len() - 1].iter().all(|&b| b == 0);
+    if !g2 {
+        return None;
+    }
+    if p == &ffdhe::FFDHE2048[..] || p == &ffdhe::FFDHE3072[..] {
+        Some(256)
+    } else if p == &ffdhe::FFDHE4096[..] {
+        Some(384)
+    } else {
+        None
+    }
+}
+
 /// Finalize a pending `bits`-bit key whose material is `params` (a
 /// parameter blob) or nothing (the default group; a key without a length or
-/// parameters is `STATUS_INVALID_PARAMETER`, not observed): x random in
+/// parameters is `STATUS_INVALID_PARAMETER`, not observed): on RFC 7919's
+/// groups x random below 2^[`named_bits`] (r4), on any other x random in
 /// [2, p - 2] at the modulus' width (r1's fixtures: x of 1024 and 1021
-/// bits), y = g^x mod p. The `DHPV` material.
+/// bits); y = g^x mod p. The `DHPV` material.
 pub fn generate(bits: u32, params: Option<&[u8]>, rng: &mut Rng) -> Result<Vec<u8>, u32> {
     let (p, g) = match params {
         Some(m) => {
@@ -217,8 +257,19 @@ pub fn generate(bits: u32, params: Option<&[u8]>, rng: &mut Rng) -> Result<Vec<u
     };
     let cb = p.len();
     let pm = modulus(&p).ok_or(INVALID_PARAMETER)?;
-    let pm1 = pm.wrapping_sub(BoxedUint::one_with_precision(pm.bits_precision()));
-    let x = f::random_in(rng, 2, &pm1).map_err(|e| rng.failure.unwrap_or(e))?;
+    let x = match named_bits(&p, &g) {
+        // SP 800-56A Rev. 3 §5.6.1.1.4 with M = 2^N (below q): [1, 2^N - 1].
+        Some(n) => {
+            let mut top = alloc::vec![0u8; cb];
+            top[cb - 1 - n as usize / 8] = 1 << (n % 8);
+            f::random_in(rng, 1, &int(&top, pm.bits_precision()))
+        }
+        None => {
+            let pm1 = pm.wrapping_sub(BoxedUint::one_with_precision(pm.bits_precision()));
+            f::random_in(rng, 2, &pm1)
+        }
+    }
+    .map_err(|e| rng.failure.unwrap_or(e))?;
     let xb = be(&x, cb);
     let y = be(&pow_mod(&g, &xb, &pm), cb);
     let mut m = Vec::with_capacity(HEADER + 4 * cb);

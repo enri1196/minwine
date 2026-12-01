@@ -20,12 +20,13 @@ fn r3_blob(key: &str) -> Vec<u8> {
     unhex(l.split(' ').find_map(|w| w.strip_prefix("blob=")).unwrap())
 }
 
-/// Item 1: PSS verification refuses a salt past emLen - hLen - 2 with
-/// `STATUS_INVALID_PARAMETER`, as signing does (case r1 `r3keys-rsasign
-/// rsasign-verify flags0 got 0xc000000d`: flags 0 read about 2^30 as the
-/// salt); within the bound a wrong salt is `STATUS_INVALID_SIGNATURE`.
+/// Item 1: PSS verification refuses a salt of about 2^30 with
+/// `STATUS_INVALID_PARAMETER` (case r1 `r3keys-rsasign rsasign-verify
+/// flags0 got 0xc000000d`: flags 0 read the next static's pointer half as
+/// the salt); r4 places the bound at the modulus' length (D628 item 1,
+/// `asym_r4_tests`).
 #[test]
-fn pss_verification_refuses_a_salt_past_the_bound() {
+fn pss_verification_refuses_a_salt_of_about_2e30() {
     let full = r3_blob("fixture-rsa1024");
     let m = rsa::import(rsa::Form::Full, &full, true).unwrap().2;
     let h = Hash::Plain(HashAlg::Sha256);
@@ -37,8 +38,7 @@ fn pss_verification_refuses_a_salt_past_the_bound() {
     let input: Vec<u8> = (0..32u8).collect();
     let sig = rsa::sign(&m, Scheme::Pss(h, 94), &input, &mut rng).unwrap();
     assert_eq!(rsa::verify(&m, Scheme::Pss(h, 94), &input, &sig), Ok(()));
-    assert_eq!(rsa::verify(&m, Scheme::Pss(h, 20), &input, &sig), Err(crate::asym::INVALID_SIGNATURE));
-    for salt in [95u32, 96, 128, 0x4000_0000, u32::MAX] {
+    for salt in [0x4000_0000u32, u32::MAX] {
         assert_eq!(
             rsa::verify(&m, Scheme::Pss(h, salt), &input, &sig),
             Err(crate::status::INVALID_PARAMETER),

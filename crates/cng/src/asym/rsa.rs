@@ -498,10 +498,12 @@ pub fn verify(material: &[u8], scheme: Scheme, input: &[u8], sig: &[u8]) -> Resu
     let input_ok = match scheme {
         Scheme::Pkcs1(None) => !input.is_empty(),
         Scheme::Pkcs1(Some(h)) | Scheme::Pkcs1Optional(h) => input.len() == h.digest_len(),
-        // A salt past emLen - hLen - 2 is refused as in signing (the case's
-        // native run r1: `r3keys-rsasign rsasign-verify flags0`, a salt of
-        // about 2^30, `STATUS_INVALID_PARAMETER`; D627 item 1).
-        Scheme::Pss(h, salt) => input.len() == h.digest_len() && salt as usize + h.digest_len() + 2 <= em_len(&p),
+        // A salt longer than the modulus is refused before the signature is
+        // looked at; a shorter one past emLen - hLen - 2 only fails to verify
+        // (r4 `case1-pss-verify-rsa1024-sha256 salt-128=0xc000a000
+        // salt-129=0xc000000d sig-long-salt-1073741824=0xc000000d`, the same
+        // at 512 and 2048 bits and with SHA-512; D628 item 1).
+        Scheme::Pss(h, salt) => input.len() == h.digest_len() && salt as usize <= k,
     };
     if !input_ok {
         return Err(INVALID_PARAMETER);

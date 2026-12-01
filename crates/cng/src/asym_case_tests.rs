@@ -400,3 +400,44 @@ fn the_asym_case_embeds_r3() {
         assert_eq!(a, b);
     }
 }
+
+const R4: &str = include_str!(
+    "../../../docs/m9-evidence/task38-bcrypt-asym-r4-windows/m9_bcrypt_asym_probe/m9_bcrypt_asym_probe-stdout.txt"
+);
+const R4_START: &str = "static const char *const R4C[] = {\n";
+const R4_END: &str = "};\n// END r4";
+
+#[test]
+fn the_asym_case_embeds_r4_case1() {
+    // tests/guest-progs/m9_bcrypt_asym.c's R4C rows are r4's lines of the
+    // case1 family, as the awk line prints them with F=' case1 ' (D628
+    // item 4).
+    let mut want = String::new();
+    let mut fam = "load";
+    for l in R4.lines() {
+        let l = l.trim_end_matches('\r');
+        if let Some(b) = l.strip_prefix("observe begin-") {
+            fam = b.split(' ').next().unwrap();
+        }
+        if let Some(rest) = l.strip_prefix("observe ")
+            && fam == "case1"
+        {
+            want.push_str(&std::format!("    \"{}\",\n", rest.replace('\\', "\\\\").replace('"', "\\\"")));
+        }
+    }
+    assert!(want.lines().count() > 20);
+    if std::env::var_os("CNG_WRITE_ASYM_CASE").is_some() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/guest-progs/m9_bcrypt_asym.c");
+        let now = std::fs::read_to_string(&path).unwrap();
+        let s = now.find(R4_START).unwrap() + R4_START.len();
+        let e = now[s..].find(R4_END).unwrap() + s;
+        std::fs::write(&path, std::format!("{}{}{}", &now[..s], want, &now[e..])).unwrap();
+        return;
+    }
+    let start = CASE.find(R4_START).unwrap() + R4_START.len();
+    let end = CASE[start..].find(R4_END).unwrap() + start;
+    assert!(
+        CASE[start..end] == want,
+        "the R4C rows are stale: CNG_WRITE_ASYM_CASE=1 cargo test -p cng --lib asym_case_tests"
+    );
+}

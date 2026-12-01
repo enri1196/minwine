@@ -5715,8 +5715,8 @@ static unsigned char cq_[1024], cx_[1024], cy_[1024];
 /// For 2048 bits, the first key's private blob imported with other x: as
 /// is, without validation and, through an agreement with the public key
 /// y = 2 (the raw secret, little-endian, is g^x), with y recomputed.
-static void case1_dh(ULONG bits, unsigned nkeys, int imports) {
-    line("case1", "dh-default", 0, 0);
+static void case1_dh(ULONG bits, unsigned nkeys, int imports, const char *tag) {
+    line("case1", "dh-default", 0, tag);
     kd("bits", bits);
     BH a = 0;
     G(pOpen(&a, L"DH", 0, 0));
@@ -5878,9 +5878,12 @@ static void fam_case1(void) {
         case1_ecc(curves[i], 1);
         case1_ecc(curves[i], 0);
     }
-    case1_dh(2048, 8, 1);
-    case1_dh(3072, 4, 0);
-    case1_dh(4096, 2, 0);
+    case1_dh(2048, 8, 1, 0);
+    case1_dh(3072, 4, 0, 0);
+    case1_dh(4096, 2, 0, 0);
+    // Added after r4 (Task 38 slice 3c, D628 item 3): more keys at 4096
+    // bits, whose x width r4's two keys leave at 383 or 384 bits.
+    case1_dh(4096, 16, 0, "more");
 }
 
 // ------------------------------------------------------------ hazard

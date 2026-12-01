@@ -318,7 +318,7 @@ and BCryptDestroyKey, and BCryptEncrypt/BCryptDecrypt for AES, DES, 3DES,
 DESX and RC2 in CBC, ECB and CFB, RC4, XTS-AES, AES-GCM (also in chained
 calls), AES-CCM and ChaCha20-Poly1305, with Windows' IV, padding, size and
 tag rules as native runs show them.
-Asymmetric keys work too (Task 38, D616 to D627): RSA, DH, DSA, ECDH and
+Asymmetric keys work too (Task 38, D616 to D628): RSA, DH, DSA, ECDH and
 ECDSA on 42 of Windows' 45 named curves, ML-KEM and Composite-ML-KEM (with
 BCryptEncapsulate and BCryptDecapsulate), ML-DSA and Composite-ML-DSA keys,
 generated, imported and exported in Windows' blob formats (the CryptoAPI ones
