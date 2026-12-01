@@ -433,24 +433,25 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     SP 800-38C, IEEE P1619/D16) and cross-check GCM and CCM against the
     `aes-gcm` and `ccm` crates.
 - bcrypt's asymmetric keys, signatures and secret agreement (M9 Task 38
-  slice 2a, D616 to D624; the task is in progress):
+  slices 2a and 2b, D616 to D625; the task is in progress):
   - `BCryptGenerateKeyPair`, `BCryptFinalizeKeyPair`, `BCryptImportKeyPair`,
     `BCryptSignHash`, `BCryptVerifySignature`, `BCryptSecretAgreement`,
-    `BCryptDeriveKey`, `BCryptDestroySecret`, and the asymmetric rows of the
-    key dispatch (export, encryption, destruction, properties), in
+    `BCryptDeriveKey`, `BCryptDestroySecret`, `BCryptEncapsulate`,
+    `BCryptDecapsulate`, and the asymmetric rows of the key dispatch
+    (export, encryption, destruction, properties), in
     `guest-dlls/bcrypt/src/asym.rs` over `crates/cng/src/asym/`.
-  - RSA and RSA_SIGN (512 to 16384 bits; the RSA blobs as Windows writes
-    them; PKCS#1 v1.5 signatures byte for byte as Windows, PSS; raw,
-    PKCS#1 v1.5 and OAEP encryption); ECDSA (raw r||s) and ECDH on P-192,
-    P-224, P-256, P-384, P-521 under each of their names, secP256k1,
-    brainpoolP256r1/t1, brainpoolP384r1/t1 and curve25519 (the ECC and full
-    ECC blobs); secrets outliving their keys and `BCryptDeriveKey`'s HASH,
-    HMAC, TLS_PRF, SP800_56A_CONCAT and TRUNCATE.
-  - `crates/cng`'s host tests import native run r1's keys, reproduce its
-    deterministic outputs, verify or decrypt its randomized ones, and check
-    the CAVP, RFC 7748 and Wycheproof vectors. DH, DSA, ML-DSA, ML-KEM, the
-    composites, the CAPI blobs and the other 26 listed curves are not there
-    yet (`STATUS_NOT_IMPLEMENTED`).
+  - RSA and RSA_SIGN (the RSA and CAPI blobs as Windows writes them;
+    PKCS#1 v1.5 signatures byte for byte as Windows, PSS; raw, PKCS#1 v1.5
+    and OAEP encryption); ECDSA and ECDH on 42 curve names (the per-curve
+    crates and `primefield`/`primeorder` curves from their published
+    parameters); DH with RFC 7919 and FIPS 186 groups; DSA with FIPS
+    186-2/186-3 parameters; ML-KEM encapsulation and ML-DSA keys and
+    verification; secrets and `BCryptDeriveKey`'s HASH, HMAC, TLS_PRF,
+    SP800_56A_CONCAT and TRUNCATE.
+  - `crates/cng`'s host tests import native runs r1 and r2's keys, reproduce
+    their deterministic outputs, verify or decrypt their randomized ones,
+    and check the CAVP, RFC 7748/7919, Wycheproof and ACVP vectors.
+    Composite-ML-DSA/KEM wait for run r3; the NUMS curves are a blocker.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

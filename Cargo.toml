@@ -79,6 +79,10 @@ chacha20poly1305 = { version = "=0.11.0", default-features = false, features = [
 # newest versions, release candidates included; rsa allocates through
 # bcrypt.dll's zeroizing process-heap allocator (D623).
 rsa = { version = "=0.10.0", default-features = false, features = ["pkcs1v15", "hazmat"] }
+# Slice 2b: DSA signatures, and the FIPS 186 primality tests for DSA and DH
+# parameters (D617 item 1).
+dsa = { version = "=0.7.0", default-features = false, features = ["hazmat"] }
+crypto-primes = { version = "=0.7.2", default-features = false }
 crypto-bigint = { version = "=0.7.11", default-features = false, features = ["zeroize", "rand_core", "alloc"] }
 elliptic-curve = { version = "=0.14.3", default-features = false, features = ["arithmetic", "ecdh", "sec1"] }
 ecdsa = { version = "=0.17.0", default-features = false, features = ["algorithm", "digest"] }
@@ -90,9 +94,15 @@ bp256 = { version = "=0.14.0", default-features = false, features = ["arithmetic
 bp384 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }
 p224 = { version = "=0.14.0-rc.15", default-features = false, features = ["arithmetic", "ecdsa", "ecdh"] }
 p192 = { version = "=0.14.0-rc.15", default-features = false, features = ["arithmetic", "ecdsa"] }
+primefield = { version = "=0.14.0", default-features = false }
+primeorder = { version = "=0.14.0", default-features = false }
 x25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize", "static_secrets"] }
 signature = { version = "=3.0.0", default-features = false, features = ["digest", "rand_core"] }
 rand_core = { version = "=0.10.1", default-features = false }
+# Slice 2b: ML-KEM (FIPS 203) and ML-DSA (FIPS 204) (D624 item 1, the
+# user's decision of 2026-12-01); keys are boxed through alloc (D623).
+ml-kem = { version = "=0.3.4", default-features = false, features = ["zeroize"] }
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["zeroize", "alloc"] }
 # Host-test cross-checks only (D580 item 2, D586 item 2).
 hkdf = { version = "=0.13.0", default-features = false }
 kbkdf = { version = "=0.1.0-rc.1", default-features = false }

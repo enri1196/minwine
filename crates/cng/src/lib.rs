@@ -86,8 +86,28 @@ mod vectors;
 mod asym_tests;
 
 #[cfg(test)]
+mod asym_r2_tests;
+
+#[cfg(test)]
+mod asym_curve_tests;
+
+#[cfg(test)]
+mod asym_ffc_tests;
+
+#[cfg(test)]
+#[rustfmt::skip]
+mod asym_ffc_vectors;
+
+#[cfg(test)]
 #[rustfmt::skip]
 mod asym_vectors;
+
+#[cfg(test)]
+mod asym_pq_tests;
+
+#[cfg(test)]
+#[rustfmt::skip]
+mod asym_pq_vectors;
 
 /// The NTSTATUS values bcrypt answers.
 pub mod status {

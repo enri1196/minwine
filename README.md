@@ -302,7 +302,7 @@ so python's `os.urandom` and hash randomization work and the python corpus
 program runs. It also opens every algorithm of Windows 10's primitive
 provider (39 of them), enumerates algorithms and providers, answers every
 algorithm property and pseudo-handle as a native Windows run shows, takes
-the chaining mode, message block and effective key lengths and 19 named
+the chaining mode, message block and effective key lengths and 42 named
 curves, and reports the prefix registry's FIPS policy (off). Hashing works too
 (D579 to D593): BCryptCreateHash, BCryptHashData, BCryptFinishHash,
 BCryptDuplicateHash, BCryptDestroyHash, BCryptHash and multi-hash objects
@@ -318,13 +318,16 @@ and BCryptDestroyKey, and BCryptEncrypt/BCryptDecrypt for AES, DES, 3DES,
 DESX and RC2 in CBC, ECB and CFB, RC4, XTS-AES, AES-GCM (also in chained
 calls), AES-CCM and ChaCha20-Poly1305, with Windows' IV, padding, size and
 tag rules as native runs show them.
-RSA and elliptic-curve keys work too (Task 38, D616 to D624): key pairs
-generated, imported and exported in Windows' blob formats, RSA PKCS#1 v1.5
-and PSS signatures and raw, PKCS#1 v1.5 and OAEP encryption, ECDSA and ECDH
-on the NIST curves, secP256k1, two brainpool sizes and curve25519, and
-BCryptSecretAgreement with BCryptDeriveKey's HASH, HMAC, TLS_PRF,
-SP800_56A_CONCAT and TRUNCATE. DH, DSA, ML-DSA, ML-KEM and the other curves
-are not there yet and answer STATUS_NOT_IMPLEMENTED.
+Asymmetric keys work too (Task 38, D616 to D625): RSA, DH, DSA, ECDH and
+ECDSA on 42 of Windows' 45 named curves, ML-KEM (with BCryptEncapsulate and
+BCryptDecapsulate) and ML-DSA keys, generated, imported and exported in
+Windows' blob formats (the CryptoAPI ones included); RSA PKCS#1 v1.5 and PSS
+signatures and raw, PKCS#1 v1.5 and OAEP encryption, ECDSA and DSA, ML-DSA
+verification, and BCryptSecretAgreement with BCryptDeriveKey's HASH, HMAC,
+TLS_PRF, SP800_56A_CONCAT and TRUNCATE, as native runs show them (ML-DSA
+signing fails on Windows Server 2025 and on minwine alike). The
+Composite-ML-DSA/KEM algorithms and the three NUMS curves are not there yet
+and answer STATUS_NOT_IMPLEMENTED.
 
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their

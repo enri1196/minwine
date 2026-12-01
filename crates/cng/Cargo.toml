@@ -35,6 +35,8 @@ aes-kw.workspace = true
 ctr.workspace = true
 chacha20poly1305.workspace = true
 rsa.workspace = true
+dsa.workspace = true
+crypto-primes.workspace = true
 crypto-bigint.workspace = true
 elliptic-curve.workspace = true
 ecdsa.workspace = true
@@ -46,9 +48,13 @@ bp256.workspace = true
 bp384.workspace = true
 p224.workspace = true
 p192.workspace = true
+primefield.workspace = true
+primeorder.workspace = true
 x25519-dalek.workspace = true
 signature.workspace = true
 rand_core.workspace = true
+ml-kem.workspace = true
+ml-dsa.workspace = true
 
 [dev-dependencies]
 hkdf.workspace = true

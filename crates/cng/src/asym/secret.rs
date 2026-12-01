@@ -130,6 +130,11 @@ fn hash_param(p: Option<Param>, read: &mut dyn FnMut(Param, usize) -> u16) -> Re
     if p.faults() {
         return Err(ACCESS_VIOLATION);
     }
+    // The name's NUL must lie within the buffer (r2 `derive2-list
+    // hash-no-nul: st=0xc000000d`, D625 item 4).
+    if !kdf::has_nul((p.cb / 2) as usize, |i| read(p, i)) {
+        return Err(INVALID_PARAMETER);
+    }
     match kdf::lookup((p.cb / 2) as usize, |i| read(p, i)) {
         Lookup::Known(Named::Hash(h)) => Ok(Some(h)),
         _ => Err(NOT_SUPPORTED),
@@ -140,7 +145,7 @@ fn hash_param(p: Option<Param>, read: &mut dyn FnMut(Param, usize) -> u16) -> Re
 /// item 8). `list` holds every buffer in order; `query` is a NULL output or
 /// a zero `cbDerivedKey` (r1 `derive-hash-lengths len0: st=0x0 res=32`);
 /// `z_len` the secret's length; `concat_default` the hash SP 800-56A takes
-/// when the list names none; `spent` the secret's [`flag::SPENT`]. `read`
+/// (the secret's strength; a hash in the list is ignored, r2); `spent` the secret's [`flag::SPENT`]. `read`
 /// gives a buffer's UTF-16 units, `int` a 4-byte integer.
 #[allow(clippy::too_many_arguments)]
 pub fn plan(
@@ -196,22 +201,29 @@ pub fn plan(
             };
             let how = match protocol {
                 0x0002 | 0x0300 | 0x0301 | 0x0302 | 0xfeff => How::Tls10,
-                0x0303 | 0xfefd => match hash_param(first(list, ty::HASH_ALGORITHM), read)? {
+                // TLS 1.2 and DTLS 1.2, and any later value (r2
+                // `derive2-tlsprf-tls13`: 0x0304 gives TLS 1.2's PRF with
+                // SHA-256; other values are an inference, D625 item 4).
+                _ => match hash_param(first(list, ty::HASH_ALGORITHM), read)? {
                     None | Some(HashAlg::Sha256) => How::Tls12(HashAlg::Sha256),
                     Some(HashAlg::Sha384) => How::Tls12(HashAlg::Sha384),
                     Some(_) => return Err(NOT_SUPPORTED),
                 },
-                _ => return Err(INVALID_PARAMETER),
             };
             Ok(Plan { how, out_len: 48 })
         }
         Kdf::Concat => {
             let parts = [ty::ALGORITHMID, ty::PARTYUINFO, ty::PARTYVINFO].map(|t| first(list, t));
-            if parts.iter().any(Option::is_none) || query {
+            if parts.iter().any(Option::is_none) {
                 return Err(INVALID_PARAMETER);
             }
-            let h = hash_param(first(list, ty::HASH_ALGORITHM), read)?.unwrap_or(concat_default);
-            Ok(Plan { how: How::Concat(h), out_len: cb })
+            // The hash matches the secret's strength whatever the list says
+            // (r2 `derive2-concat-no-hash`, `-sha512-32`, `-sha1-16` give one
+            // SHA-256 output on P-256; P-384 SHA-384, P-521 SHA-512); a size
+            // query answers its length (`derive2-concat-query res=32`).
+            let h = concat_default;
+            let out_len = if query { h.digest_len() as u32 } else { cb };
+            Ok(Plan { how: How::Concat(h), out_len })
         }
         Kdf::Truncate => Ok(Plan { how: How::Truncate, out_len: copied(z_len) }),
         // A secret cannot be prepared for HKDF on 26100: its properties are

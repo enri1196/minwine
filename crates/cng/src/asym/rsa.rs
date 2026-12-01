@@ -218,6 +218,11 @@ pub fn import(form: Form, input: &[u8], validate: bool) -> Result<(u32, Stage, V
     if n_bits > bits {
         return Err(INVALID_PARAMETER);
     }
+    // The key's length is the larger of `BitLength` and the declared
+    // modulus' bits (r2 `rsa2-bitlength-above keylength=2048`,
+    // `rsa2-mod-leading-zero keylength=1032` for a 129-byte modulus with a
+    // leading zero and `BitLength` 1024; D625 item 3).
+    let bits = bits.max(8 * cm as u32);
     if magic == RSA1 {
         let p = Parts { bits, e, n, p: None };
         return Ok((bits, Stage::Public, build(&p, Form::Public)?));
@@ -443,7 +448,9 @@ macro_rules! with_digest {
 /// Sign `input` (checked by [`sign_check`]) with private `material`.
 pub fn sign(material: &[u8], scheme: Scheme, input: &[u8], rng: &mut Rng) -> Result<Vec<u8>, u32> {
     let p = parts(material)?;
-    let key = private_key(&p).ok_or(INVALID_PARAMETER)?;
+    // An inconsistent key imported unvalidated (r2 `rsa2-unvalidated-private
+    // sign=0xc0000001`).
+    let key = private_key(&p).ok_or(UNSUCCESSFUL)?;
     let pkcs1 = |h: Option<Hash>| match h {
         None => Pkcs1v15Sign::new_unprefixed(),
         Some(h) => Pkcs1v15Sign { hash_len: Some(h.digest_len()), prefix: digest_info(h).into_boxed_slice() },
@@ -487,7 +494,9 @@ pub fn verify(material: &[u8], scheme: Scheme, input: &[u8], sig: &[u8]) -> Resu
     if sig.len() != k {
         return Err(INVALID_SIGNATURE);
     }
-    let key = public_key(&p).ok_or(INVALID_PARAMETER)?;
+    // A modulus the arithmetic cannot take (an even one Windows imports)
+    // verifies nothing (r2 `rsa2-mod-even verify=0xc000a000`).
+    let Some(key) = public_key(&p) else { return Err(INVALID_SIGNATURE) };
     let ok = match scheme {
         Scheme::Pkcs1(None) => key.verify(Pkcs1v15Sign::new_unprefixed(), input, sig).is_ok(),
         Scheme::Pkcs1(Some(h)) => {

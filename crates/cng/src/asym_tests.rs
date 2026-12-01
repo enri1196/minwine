@@ -113,7 +113,10 @@ fn modelled_curve_parameters_are_windows_bytes_and_the_crates_curves() {
             let mut one = std::vec![0u8; f];
             one[f - 1] = 1;
             let g = ecc::public_of(c.id, &one).unwrap();
-            assert_eq!(g[..], p[28 + 3 * f..28 + 5 * f], "{}", c.name);
+            // X and Y are cbKey bytes, Gx and Gy the field's (one fewer on
+            // the curves whose order is longer).
+            let l = ecc::prime_len(c.id);
+            assert_eq!([&g[f - l..f], &g[2 * f - l..]].concat(), p[28 + 3 * l..28 + 5 * l], "{}", c.name);
         }
         // The export magic r1 shows for keys on this curve.
         let magic = |fam: Family| std::format!("{:#x}", ecc::magic(fam, c.id, false));

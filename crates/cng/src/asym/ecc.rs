@@ -4,10 +4,19 @@
 //! ECDSA's raw r ‖ s signatures, and the agreement's shared value, over the
 //! RustCrypto curve crates and `x25519-dalek` (D617 item 1).
 //!
-//! A key's material is X ‖ Y [‖ d], each the blob's `cbKey` bytes wide
-//! (the field's length for every curve here), big-endian; curve25519 keeps
-//! Windows' bytes (r1 `fixture-ecdh-curve25519`: X is the RFC 7748 encoding
-//! of u, Y is zero, d the clamped RFC 7748 scalar string).
+//! A key's material is X ‖ Y [‖ d], each the blob's `cbKey` bytes wide,
+//! big-endian: the longer of the field's and the order's lengths (r1
+//! `eccblob-curve-params-secP160k1 ecdh-cbkey=21`: a 20-byte field, a
+//! 21-byte order), so on the five curves whose order is a byte longer than
+//! their field X and Y carry a leading zero byte; curve25519 keeps Windows'
+//! bytes (r1 `fixture-ecdh-curve25519`: X is the RFC 7748 encoding of u, Y
+//! is zero, d the clamped RFC 7748 scalar string).
+//!
+//! The curves without a RustCrypto crate of their own (slice 2b: the
+//! 160-bit SEC and WTLS curves, secP192k1, secP224k1, brainpoolP160 to
+//! brainpoolP512 r1/t1 except 256 and 384, the X9.62 192- and 239-bit
+//! curves, ec192wapi) are [`weier`]'s, built over `primefield` and
+//! `primeorder` as `bp256` builds its own.
 
 extern crate alloc;
 
@@ -21,6 +30,8 @@ use elliptic_curve::point::AffineCoordinates;
 use elliptic_curve::sec1::{FromSec1Point, ModulusSize, ToSec1Point};
 use elliptic_curve::{CurveArithmetic, FieldBytesSize, Generate, PrimeCurve, PublicKey, SecretKey};
 use zeroize::Zeroize;
+
+pub(crate) mod weier;
 
 /// A curve the `ecdsa` and `elliptic-curve` crates compute on.
 pub trait Weierstrass:
@@ -84,46 +95,153 @@ macro_rules! weierstrass {
                 type $C = bp384::BrainpoolP384t1;
                 $body
             }
+            Id::SecP160k1 => {
+                type $C = weier::SecP160k1;
+                $body
+            }
+            Id::SecP160r1 => {
+                type $C = weier::SecP160r1;
+                $body
+            }
+            Id::SecP160r2 => {
+                type $C = weier::SecP160r2;
+                $body
+            }
+            Id::Wtls9 => {
+                type $C = weier::Wtls9;
+                $body
+            }
+            Id::SecP192k1 => {
+                type $C = weier::SecP192k1;
+                $body
+            }
+            Id::SecP224k1 => {
+                type $C = weier::SecP224k1;
+                $body
+            }
+            Id::Bp160r1 => {
+                type $C = weier::BrainpoolP160r1;
+                $body
+            }
+            Id::Bp160t1 => {
+                type $C = weier::BrainpoolP160t1;
+                $body
+            }
+            Id::Bp192r1 => {
+                type $C = weier::BrainpoolP192r1;
+                $body
+            }
+            Id::Bp192t1 => {
+                type $C = weier::BrainpoolP192t1;
+                $body
+            }
+            Id::Bp224r1 => {
+                type $C = weier::BrainpoolP224r1;
+                $body
+            }
+            Id::Bp224t1 => {
+                type $C = weier::BrainpoolP224t1;
+                $body
+            }
+            Id::Bp320r1 => {
+                type $C = weier::BrainpoolP320r1;
+                $body
+            }
+            Id::Bp320t1 => {
+                type $C = weier::BrainpoolP320t1;
+                $body
+            }
+            Id::Bp512r1 => {
+                type $C = weier::BrainpoolP512r1;
+                $body
+            }
+            Id::Bp512t1 => {
+                type $C = weier::BrainpoolP512t1;
+                $body
+            }
+            Id::X962P192v2 => {
+                type $C = weier::X962P192v2;
+                $body
+            }
+            Id::X962P192v3 => {
+                type $C = weier::X962P192v3;
+                $body
+            }
+            Id::X962P239v1 => {
+                type $C = weier::X962P239v1;
+                $body
+            }
+            Id::X962P239v2 => {
+                type $C = weier::X962P239v2;
+                $body
+            }
+            Id::X962P239v3 => {
+                type $C = weier::X962P239v3;
+                $body
+            }
+            Id::Ec192Wapi => {
+                type $C = weier::Ec192Wapi;
+                $body
+            }
             Id::X25519 => $x25519,
         }
     };
 }
 
-/// The field's length in bytes: `cbKey`, each coordinate's and d's width.
-pub fn field_len(id: Id) -> usize {
+/// The bit lengths of the field's prime p and of the subgroup order n
+/// (the curve's `ECCParameters`; `asym_curve_tests` checks every modelled
+/// curve's against its blob).
+fn bits(id: Id) -> (u32, u32) {
     match id {
-        Id::P192 => 24,
-        Id::P224 => 28,
-        Id::P256 | Id::K256 | Id::Bp256r1 | Id::Bp256t1 | Id::X25519 => 32,
-        Id::P384 | Id::Bp384r1 | Id::Bp384t1 => 48,
-        Id::P521 => 66,
+        Id::SecP160k1 | Id::SecP160r1 | Id::SecP160r2 | Id::Wtls9 => (160, 161),
+        Id::Bp160r1 | Id::Bp160t1 => (160, 160),
+        Id::P192 | Id::SecP192k1 | Id::Bp192r1 | Id::Bp192t1 | Id::X962P192v2 | Id::X962P192v3 | Id::Ec192Wapi => {
+            (192, 192)
+        }
+        Id::P224 | Id::Bp224r1 | Id::Bp224t1 => (224, 224),
+        Id::SecP224k1 => (224, 225),
+        Id::X962P239v1 | Id::X962P239v2 | Id::X962P239v3 => (239, 239),
+        Id::X25519 => (255, 253),
+        Id::P256 | Id::K256 | Id::Bp256r1 | Id::Bp256t1 => (256, 256),
+        Id::Bp320r1 | Id::Bp320t1 => (320, 320),
+        Id::P384 | Id::Bp384r1 | Id::Bp384t1 => (384, 384),
+        Id::Bp512r1 | Id::Bp512t1 => (512, 512),
+        Id::P521 => (521, 521),
     }
 }
 
-/// The subgroup order's length in bytes: each of r and s.
+/// The prime's length in bytes: `cbFieldLength`, the width of the
+/// parameters' p, a, b, Gx and Gy, of a full blob's Qx and Qy, and of the
+/// agreement's shared value.
+pub fn prime_len(id: Id) -> usize {
+    bits(id).0.div_ceil(8) as usize
+}
+
+/// The subgroup order's length in bytes: `cbSubgroupOrder`, each of r and
+/// s, and a full blob's d.
 pub fn order_len(id: Id) -> usize {
-    field_len(id)
+    bits(id).1.div_ceil(8) as usize
+}
+
+/// `cbKey`: each coordinate's and d's width in the key material and in a
+/// `BCRYPT_ECCKEY_BLOB`, the longer of [`prime_len`] and [`order_len`]
+/// (r1 `eccblob-curve-params-secP160k1 ecdh-cbkey=21`,
+/// `-secP224k1 ecdh-cbkey=29`); the field's length on every other curve.
+pub fn field_len(id: Id) -> usize {
+    prime_len(id).max(order_len(id))
 }
 
 /// A key's `KeyLength` and `KeyStrength`: the order's bit length (r1
 /// `props-ecdh-curve25519 KeyLength=253`, `gen-curve-on-key-ecdsa-brainpoolP512t1
 /// keylength-before=512`).
 pub fn key_bits(id: Id) -> u32 {
-    match id {
-        Id::X25519 => 253,
-        Id::P521 => 521,
-        _ => 8 * field_len(id) as u32,
-    }
+    bits(id).1
 }
 
 /// `PublicKeyLength`: the field's bit length (r1 `props-ecdh-curve25519
 /// PublicKeyLength=255`).
 pub fn field_bits(id: Id) -> u32 {
-    match id {
-        Id::X25519 => 255,
-        Id::P521 => 521,
-        _ => 8 * field_len(id) as u32,
-    }
+    bits(id).0
 }
 
 // ------------------------------------------------------------ blobs
@@ -189,27 +307,40 @@ fn word(b: &[u8], i: usize) -> u32 {
 }
 
 /// `BCryptExportKey` of `material` on curve `curve` ([`MODELLED`] index):
-/// `BCRYPT_ECCKEY_BLOB` (magic, cbKey, X, Y [, d]) or
-/// `BCRYPT_ECCFULLKEY_BLOB` (magic, then the curve's `ECCParameters`, then X,
-/// Y [, d]) (r1 `eccblob-*-export`). A private blob of a public key is
-/// `STATUS_INVALID_PARAMETER` (D624 item 4).
+/// `BCRYPT_ECCKEY_BLOB` (magic, cbKey, X, Y [, d], each `cbKey` bytes) or
+/// `BCRYPT_ECCFULLKEY_BLOB` (magic, then the curve's `ECCParameters`, then
+/// Qx, Qy [, d]) (r1 `eccblob-*-export`). A full blob's Qx and Qy are
+/// `cbFieldLength` bytes and its d `cbSubgroupOrder` bytes (Learn,
+/// `BCRYPT_ECCFULLKEY_BLOB`), which differ from `cbKey` only on the five
+/// curves whose order is longer than the field (no run shows those yet). A
+/// private blob of a public key is `STATUS_INVALID_PARAMETER` (D624 item 4).
 pub fn export(family: Family, curve: usize, material: &[u8], form: Form) -> Result<Vec<u8>, u32> {
     let c = MODELLED[curve];
-    let f = field_len(c.id);
+    let k = field_len(c.id);
     let private = matches!(form, Form::Private | Form::FullPrivate);
-    if private && material.len() < 3 * f {
+    if private && material.len() < 3 * k {
         return Err(INVALID_PARAMETER);
     }
-    if material.len() < 2 * f {
+    if material.len() < 2 * k {
         return Err(INVALID_HANDLE);
     }
     let mut out = Vec::new();
     out.extend_from_slice(&magic(family, c.id, private).to_le_bytes());
     match form {
-        Form::Public | Form::Private => out.extend_from_slice(&(f as u32).to_le_bytes()),
-        Form::FullPublic | Form::FullPrivate => out.extend_from_slice(c.params.ok_or(NOT_IMPLEMENTED)?),
+        Form::Public | Form::Private => {
+            out.extend_from_slice(&(k as u32).to_le_bytes());
+            out.extend_from_slice(&material[..if private { 3 * k } else { 2 * k }]);
+        }
+        Form::FullPublic | Form::FullPrivate => {
+            out.extend_from_slice(c.params.ok_or(NOT_IMPLEMENTED)?);
+            let (f, o) = (prime_len(c.id), order_len(c.id));
+            out.extend_from_slice(&material[k - f..k]);
+            out.extend_from_slice(&material[2 * k - f..2 * k]);
+            if private {
+                out.extend_from_slice(&material[3 * k - o..3 * k]);
+            }
+        }
     }
-    out.extend_from_slice(&material[..if private { 3 * f } else { 2 * f }]);
     Ok(out)
 }
 
@@ -231,7 +362,9 @@ fn by_params(params: &[u8]) -> Result<usize, u32> {
 /// - the point must be on the curve, not the identity, its coordinates
 ///   below p; d must be in [1, n - 1] and give the point, unless
 ///   `BCRYPT_NO_KEY_VALIDATION` (d is always checked); a private blob with
-///   a zero point gets the point d gives.
+///   a zero point gets the point d gives;
+/// - a full blob's Qx and Qy are `cbFieldLength` bytes and its d
+///   `cbSubgroupOrder` bytes (see [`export`]); they are widened to `cbKey`.
 ///
 /// `curve` is the handle's curve ([`MODELLED`] index), `fixed` whether the
 /// algorithm names it. The curve, the stage, the material and the key's
@@ -300,11 +433,17 @@ pub fn import(
     let _ = fixed;
     let id = MODELLED[curve].id;
     let f = field_len(id);
-    let need = at + if private { 3 * f } else { 2 * f };
+    let (cw, dw) = if full { (prime_len(id), order_len(id)) } else { (f, f) };
+    let need = at + 2 * cw + if private { dw } else { 0 };
     if input.len() < need {
         return Err(INVALID_PARAMETER);
     }
-    let mut material = input[at..need].to_vec();
+    let mut material = vec![0u8; if private { 3 * f } else { 2 * f }];
+    material[f - cw..f].copy_from_slice(&input[at..at + cw]);
+    material[2 * f - cw..2 * f].copy_from_slice(&input[at + cw..at + 2 * cw]);
+    if private {
+        material[3 * f - dw..].copy_from_slice(&input[at + 2 * cw..need]);
+    }
     if !private {
         if validate && !point_ok(id, &material[..2 * f]) {
             return Err(INVALID_PARAMETER);
@@ -339,9 +478,19 @@ fn point_ok_on<C: Weierstrass>(x_y: &[u8]) -> bool {
     PublicKey::<C>::from_sec1_bytes(&sec1(x_y)).is_ok()
 }
 
-/// Is X ‖ Y a valid public point of `id`? (curve25519: any u; Y zero.)
+/// Is X ‖ Y a valid public point of `id`? curve25519: any Y (r2
+/// `ecc2-x25519 y-nonzero=0x0`) and a u not of small order (r2 refuses u =
+/// 0, 1 and p - 1, `peer-u0-import=0xc000000d`): a point of order dividing
+/// the cofactor 8 is the only kind a clamped scalar (a multiple of 8) sends
+/// to u = 0, so one fixed clamped scalar tells them apart (D625 item 1).
 pub fn point_ok(id: Id, x_y: &[u8]) -> bool {
-    weierstrass!(id, C => point_ok_on::<C>(x_y), x_y[32..].iter().all(|&b| b == 0))
+    weierstrass!(id, C => point_ok_on::<C>(x_y), {
+        let Ok(u) = <[u8; 32]>::try_from(&x_y[..32]) else { return false };
+        let mut k = [0u8; 32];
+        k[0] = 8;
+        k[31] = 0x40;
+        x25519_dalek::x25519(k, u) != [0u8; 32]
+    })
 }
 
 fn public_on<C: Weierstrass>(d: &[u8]) -> Option<Vec<u8>> {
@@ -390,8 +539,30 @@ pub fn generate(id: Id, rng: &mut Rng) -> Result<Vec<u8>, u32> {
 
 const INTERNAL_ERROR: u32 = 0xC000_00E5;
 
+/// FIPS 186-5 §6.4.1's e of `hash`: its leftmost bits, as many as the
+/// order has, when it is longer (otherwise the hash itself). The `ecdsa`
+/// crate keeps the leftmost bytes and then their low bits, which is the
+/// same only when the order's bit length is a multiple of 8 (not on the
+/// 161-, 225-, 239- and 521-bit orders); this hands it a value it leaves
+/// as it is. Relies on the curve's serialized width being the order's
+/// (`asym_curve_tests` checks it of every curve).
+fn leftmost<C: Weierstrass>(hash: &[u8]) -> Vec<u8> {
+    use elliptic_curve::bigint::BitOps;
+    let n_bits = C::ORDER.bit_width() as usize;
+    let n = field_len_of::<C>();
+    if 8 * hash.len() <= n_bits {
+        return hash.to_vec();
+    }
+    let mut first = elliptic_curve::FieldBytes::<C>::default();
+    first.copy_from_slice(&hash[..n]);
+    let mut e = elliptic_curve::field::bytes_to_uint::<C>(&first);
+    e >>= 8 * n - n_bits;
+    elliptic_curve::field::uint_to_bytes::<C>(&e).to_vec()
+}
+
 fn sign_on<C: Weierstrass>(d: &[u8], hash: &[u8], rng: &mut Rng) -> Result<Vec<u8>, u32> {
     use digest::Digest;
+    let hash = &leftmost::<C>(hash);
     let sk = SecretKey::<C>::from_slice(d).map_err(|_| INVALID_PARAMETER)?;
     let scalar = sk.to_nonzero_scalar();
     // RFC 6979 with fresh added entropy: a hedged nonce, so two signatures
@@ -426,7 +597,7 @@ fn verify_on<C: Weierstrass>(x_y: &[u8], hash: &[u8], sig: &[u8]) -> Result<(), 
     // Windows accepts either s (n - s verifies alike); the low-S curves'
     // crates check only the low one.
     let sig = sig.normalize_s();
-    ecdsa::hazmat::verify_prehashed::<C>(&pk.to_projective(), hash, &sig).map_err(|_| INVALID_SIGNATURE)
+    ecdsa::hazmat::verify_prehashed::<C>(&pk.to_projective(), &leftmost::<C>(hash), &sig).map_err(|_| INVALID_SIGNATURE)
 }
 
 /// Verify r ‖ s over `hash` with point X ‖ Y: a signature whose length is
@@ -440,20 +611,23 @@ pub fn verify(id: Id, x_y: &[u8], hash: &[u8], sig: &[u8]) -> Result<(), u32> {
     weierstrass!(id, C => verify_on::<C>(x_y, hash, sig), Err(NOT_SUPPORTED))
 }
 
-fn agree_on<C: Weierstrass>(d: &[u8], peer: &[u8]) -> Result<Vec<u8>, u32> {
+fn agree_on<C: Weierstrass>(d: &[u8], peer: &[u8], width: usize) -> Result<Vec<u8>, u32> {
     let sk = SecretKey::<C>::from_slice(d).map_err(|_| INVALID_PARAMETER)?;
     let pk = PublicKey::<C>::from_sec1_bytes(&sec1(peer)).map_err(|_| INVALID_PARAMETER)?;
     let z = elliptic_curve::ecdh::diffie_hellman(sk.to_nonzero_scalar(), pk.as_affine());
     let _ = pk.as_affine().x();
-    Ok(z.raw_secret_bytes().to_vec())
+    // The crate writes x at the curve's serialized width (`cbKey`); x < p.
+    let x = z.raw_secret_bytes();
+    Ok(x[x.len() - width..].to_vec())
 }
 
 /// The shared value of `d` and the peer's X ‖ Y: SP 800-56A §5.7.1.2's
-/// x-coordinate, big-endian at the field's width; for curve25519 RFC 7748
-/// §5's string (r1 `agree-*`: Windows' `TRUNCATE` answers this value
-/// reversed, D624 item 8).
+/// x-coordinate, big-endian at the field's width ([`prime_len`], one byte
+/// short of `cbKey` on the curves whose order is longer); for curve25519
+/// RFC 7748 §5's string (r1 `agree-*`: Windows' `TRUNCATE` answers this
+/// value reversed, D624 item 8).
 pub fn agree(id: Id, d: &[u8], peer: &[u8]) -> Result<Vec<u8>, u32> {
-    weierstrass!(id, C => agree_on::<C>(d, peer), {
+    weierstrass!(id, C => agree_on::<C>(d, peer, prime_len(id)), {
         let s: [u8; 32] = d.try_into().map_err(|_| INVALID_PARAMETER)?;
         let u: [u8; 32] = peer[..32].try_into().map_err(|_| INVALID_PARAMETER)?;
         let secret = x25519_dalek::StaticSecret::from(s);

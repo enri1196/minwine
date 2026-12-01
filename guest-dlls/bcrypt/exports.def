@@ -3,15 +3,17 @@
 ; functions (D579 item 1, D592, D593); and Task 37's seven key exports
 ; (D608 item 2, D613), BCryptGenerateSymmetricKey and BCryptDestroyKey now
 ; for ciphers as well as the key derivation algorithms; and Task 38's eight
-; key-pair, signature and agreement exports (D616 item 2, D624). The other
-; bcrypt.dll exports stay absent until their task (38 slice 2b for
-; BCryptEncapsulate and BCryptDecapsulate, 39) adds them: a static import
-; gets the loader's fail-closed thunk and GetProcAddress returns NULL.
+; key-pair, signature and agreement exports (D616 item 2, D624) with slice
+; 2b's BCryptEncapsulate and BCryptDecapsulate (ML-KEM, D624 item 1). The
+; other bcrypt.dll exports stay absent until their task (39) adds them: a
+; static import gets the loader's fail-closed thunk and GetProcAddress
+; returns NULL.
 LIBRARY bcrypt.dll
 EXPORTS
 BCryptCloseAlgorithmProvider
 BCryptCreateHash
 BCryptCreateMultiHash
+BCryptDecapsulate
 BCryptDecrypt
 BCryptDeriveKey
 BCryptDeriveKeyCapi
@@ -21,6 +23,7 @@ BCryptDestroyKey
 BCryptDestroySecret
 BCryptDuplicateHash
 BCryptDuplicateKey
+BCryptEncapsulate
 BCryptEncrypt
 BCryptEnumAlgorithms
 BCryptEnumProviders

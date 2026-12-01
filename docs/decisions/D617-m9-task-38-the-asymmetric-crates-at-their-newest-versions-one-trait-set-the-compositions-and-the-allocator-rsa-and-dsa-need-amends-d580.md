@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** D623, D624
+- **Amended by:** D623, D624, D625
 - **Superseded by:** —
 
 **Decision.** Task 38's primitives are RustCrypto crates pinned at their

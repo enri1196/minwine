@@ -306,6 +306,16 @@ pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input
         Setter::Mode => s.set_mode(units(input)),
         Setter::MessageBlock | Setter::EffectiveKey => s.set_dword(setter, cb_input, || ptr::read_u32(input)),
         Setter::Curve => s.set_curve(cb_input, units(input)),
+        Setter::CurveParams => {
+            // The longest parameter blob is P-521's 425 bytes; a longer input
+            // names no modelled curve.
+            if cb_input > 1024 {
+                Err(NOT_SUPPORTED)
+            } else {
+                ptr::probe_read(input, u64::from(cb_input));
+                s.set_params(ptr::bytes(input, cb_input as usize))
+            }
+        }
     });
     match change {
         Ok(Change::Mode(m)) => ptr::store_u32(h + object::MODE, m),

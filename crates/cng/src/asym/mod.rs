@@ -1,11 +1,15 @@
 //! Asymmetric keys, signatures, encryption and secret agreement (M9 Task
 //! 38, D616 to D621 as native run r1 settles them, D624): the algorithm
 //! families, the key object's layout, the blob names, the generation and
-//! property rules, and dispatch to [`rsa`], [`ecc`] and [`secret`].
+//! property rules, and dispatch to [`rsa`], [`ecc`], [`dh`], [`dsa`],
+//! [`capi`], [`pq`] and [`secret`].
 //!
 //! Slice 2a covers RSA, RSA_SIGN, and ECDH/ECDSA on every curve a crate
-//! implements ([`crate::curves::Id`]); DH, DSA, ML-DSA, ML-KEM and the
-//! composites answer `STATUS_NOT_IMPLEMENTED` (invariant 5) until slice 2b.
+//! implements ([`crate::curves::Id`]); slice 2b adds DH, DSA, the CAPI
+//! blobs, ML-DSA and ML-KEM (D624 item 9). Composite-ML-DSA and
+//! Composite-ML-KEM answer `STATUS_NOT_IMPLEMENTED` (invariant 5): r1 shows
+//! their blobs' lengths only and no operation succeeding, and a later run
+//! decides them.
 //!
 //! The pure rules live here; `bcrypt.dll` (`guest-dlls/bcrypt/src/asym.rs`)
 //! reads the program's arguments, keeps the key material in a process-heap
@@ -13,7 +17,14 @@
 //! a crate is called, so no crate assertion is reachable from a guest call
 //! (D617 item 2).
 
+pub mod capi;
+pub mod dh;
+pub mod dsa;
 pub mod ecc;
+#[rustfmt::skip]
+pub mod ffdhe;
+pub mod fips186;
+pub mod pq;
 pub mod rng;
 pub mod rsa;
 pub mod secret;
@@ -93,9 +104,20 @@ impl Family {
         matches!(self, Family::Ecdh | Family::Ecdsa)
     }
 
-    /// Implemented in this slice (D624 item 9).
+    /// Implemented so far (D624 item 9: slice 2a's RSA and ECC, slice 2b's
+    /// DH, DSA, ML-DSA and ML-KEM).
     pub fn implemented(self) -> bool {
-        self.is_rsa() || self.is_ecc()
+        self.is_rsa() || self.is_ecc() || self.is_pq() || matches!(self, Family::Dh | Family::Dsa)
+    }
+
+    /// ML-DSA and ML-KEM: keys of a parameter set ([`pq`]).
+    pub fn is_pq(self) -> bool {
+        matches!(self, Family::MlDsa | Family::MlKem)
+    }
+
+    /// DH and DSA: finite-field keys whose material is a blob of integers.
+    pub fn is_ffc(self) -> bool {
+        matches!(self, Family::Dh | Family::Dsa)
     }
 }
 
@@ -222,8 +244,8 @@ pub fn generate(s: &State, bits: u32, flags: u32) -> Result<Key, u32> {
             Some(c) => bits == 0 || bits == MODELLED[c].bits,
             None => bits == 0,
         },
-        Family::Dh => bits == 0 || ((512..=4096).contains(&bits) && bits.is_multiple_of(8)),
-        Family::Dsa => bits == 0 || ((512..=3072).contains(&bits) && bits.is_multiple_of(64)),
+        Family::Dh => dh::length_ok(bits),
+        Family::Dsa => dsa::length_ok(bits),
         _ => bits == 0,
     };
     if !ok {
@@ -236,12 +258,19 @@ pub fn generate(s: &State, bits: u32, flags: u32) -> Result<Key, u32> {
         Some(c) if family.is_ecc() => ecc::key_bits(MODELLED[c].id),
         _ => bits,
     };
-    Ok(Key { alg: s.alg, family, stage: Stage::Pending, bits, curve, flags: 0 })
+    // A key on a curve the handle took from `ECCParameters` answers no
+    // curve name (task 38 r1 `eccblob-params key-curve=st:0xc000000d`).
+    let nameless = fixed.is_none() && curves::decode(s.curve).is_some_and(|(_, m)| m & curves::NAMELESS != 0);
+    let flags = if nameless && family.is_ecc() { key_flag::NAMELESS } else { 0 };
+    Ok(Key { alg: s.alg, family, stage: Stage::Pending, bits, curve, flags })
 }
 
 /// `BCryptFinalizeKeyPair`'s checks on key `k` (r1 `gen-unfinalized-RSA`,
-/// `gen-curve-on-key-*`): flags 0, a pending key (a finalized one is
-/// `STATUS_INVALID_HANDLE`), a curve for ECC (`STATUS_INVALID_PARAMETER`).
+/// `gen-curve-on-key-*`, `gen-pset-*`): flags 0, a pending key (a finalized
+/// one is `STATUS_INVALID_HANDLE`), a curve for ECC
+/// (`STATUS_INVALID_PARAMETER`), a parameter set for ML-DSA and ML-KEM
+/// (`STATUS_INVALID_HANDLE`, r1 `gen-pset-mldsa-none fin=0xc0000008`,
+/// `gen-pset-mlkem-44 fin=0xc0000008`).
 pub fn finalize_check(k: &Key, flags: u32) -> Result<(), u32> {
     if flags != 0 {
         return Err(INVALID_PARAMETER);
@@ -252,14 +281,30 @@ pub fn finalize_check(k: &Key, flags: u32) -> Result<(), u32> {
     if k.family.is_ecc() && k.curve.is_none() {
         return Err(INVALID_PARAMETER);
     }
+    if k.family.is_pq() && pq::Set::of_flags(k.flags).is_none() {
+        return Err(INVALID_HANDLE);
+    }
     Ok(())
 }
 
 /// Generate the material of pending key `k`.
 pub fn finalize(k: &Key, rng: &mut Rng) -> Result<Vec<u8>, u32> {
+    finalize_with(k, None, rng)
+}
+
+/// Generate the material of pending key `k`, whose material so far is
+/// `params` (a DH or DSA key's parameter blob, set through `DHParameters` or
+/// `DSAParameters`; D624 item 2's default groups otherwise).
+pub fn finalize_with(k: &Key, params: Option<&[u8]>, rng: &mut Rng) -> Result<Vec<u8>, u32> {
     match (k.family, k.curve_id()) {
         (Family::Rsa | Family::RsaSign, _) => rsa::generate(k.bits, rng),
         (Family::Ecdh | Family::Ecdsa, Some(id)) => ecc::generate(id, rng),
+        (Family::Dh, _) => dh::generate(k.bits, params, rng),
+        (Family::Dsa, _) => dsa::generate(k.bits, params, rng),
+        (Family::MlDsa | Family::MlKem, _) => match pq::Set::of_flags(k.flags) {
+            Some(set) => pq::generate(set, rng),
+            None => Err(INVALID_HANDLE),
+        },
         _ => Err(NOT_IMPLEMENTED),
     }
 }
@@ -390,8 +435,8 @@ pub fn blob(read: impl FnMut(usize) -> u16) -> Result<Blob, u32> {
     }
 }
 
-/// Is `b` one the legacy CryptoAPI layouts (slice 2b, D624 item 9)?
-fn capi(b: Blob) -> bool {
+/// Is `b` one the legacy CryptoAPI layouts ([`capi`])?
+pub fn is_capi(b: Blob) -> bool {
     matches!(
         b,
         Blob::CapiPublic
@@ -420,7 +465,26 @@ pub fn export(k: &Key, material: &[u8], b: Blob) -> Result<Vec<u8>, u32> {
             Blob::RsaPublic | Blob::Public => rsa::export(material, rsa::Form::Public),
             Blob::RsaPrivate | Blob::Private => rsa::export(material, rsa::Form::Private),
             Blob::RsaFullPrivate => rsa::export(material, rsa::Form::Full),
-            Blob::CapiPublic | Blob::CapiPrivate => Err(NOT_IMPLEMENTED),
+            Blob::CapiPublic => capi::rsa_export(material, false, k.family == Family::RsaSign),
+            Blob::CapiPrivate => capi::rsa_export(material, true, k.family == Family::RsaSign),
+            _ => Err(NOT_SUPPORTED),
+        },
+        Family::Dh => match b {
+            Blob::DhPublic | Blob::Public => dh::export(material, false),
+            Blob::DhPrivate | Blob::Private => dh::export(material, true),
+            Blob::CapiDhPublic => capi::dh_export(material, false),
+            Blob::CapiDhPrivate => capi::dh_export(material, true),
+            _ => Err(NOT_SUPPORTED),
+        },
+        Family::Dsa => match b {
+            // `RSAPUBLICBLOB` answers the DSA public blob's size, and the
+            // export itself is refused ([`refused_on_write`]).
+            Blob::DsaPublic | Blob::Public | Blob::RsaPublic => dsa::export(material, false),
+            Blob::DsaPrivate | Blob::Private => dsa::export(material, true),
+            Blob::CapiDsaPublic => capi::dsa_export(material, false, capi::Dss::V3),
+            Blob::CapiDsaPrivate => capi::dsa_export(material, true, capi::Dss::V3),
+            Blob::V2CapiDsaPublic => capi::dsa_export(material, false, capi::Dss::V2),
+            Blob::V2CapiDsaPrivate => capi::dsa_export(material, true, capi::Dss::V2),
             _ => Err(NOT_SUPPORTED),
         },
         Family::Ecdh | Family::Ecdsa => {
@@ -434,6 +498,10 @@ pub fn export(k: &Key, material: &[u8], b: Blob) -> Result<Vec<u8>, u32> {
             };
             ecc::export(k.family, c, material, form)
         }
+        Family::MlDsa | Family::MlKem => match pq::Set::of_flags(k.flags) {
+            Some(set) => pq::export(set, material, b),
+            None => Err(INVALID_HANDLE),
+        },
         _ => Err(NOT_IMPLEMENTED),
     }
 }
@@ -452,7 +520,15 @@ pub fn import(s: &State, b: Blob, input: &[u8], flags: u32) -> Result<(Key, Vec<
                 Blob::RsaFullPrivate => rsa::Form::Full,
                 Blob::Public => rsa::Form::Public,
                 Blob::Private => rsa::Form::AnyPrivate,
-                b if capi(b) => return Err(NOT_IMPLEMENTED),
+                // r1 `rsablob-rsa1024-CAPIPUBLICBLOB-export reimport=0xc00000bb`.
+                Blob::CapiPublic => return Err(NOT_SUPPORTED),
+                Blob::CapiPrivate => {
+                    let mut b = capi::rsa_import(input)?;
+                    let r = rsa::import(rsa::Form::Private, &b, validate);
+                    zeroize::Zeroize::zeroize(&mut b);
+                    let (bits, stage, material) = r?;
+                    return Ok((Key { alg: s.alg, family, stage, bits, curve: None, flags: 0 }, material));
+                }
                 _ => return Err(NOT_SUPPORTED),
             };
             let (bits, stage, material) = rsa::import(form, input, validate)?;
@@ -461,30 +537,159 @@ pub fn import(s: &State, b: Blob, input: &[u8], flags: u32) -> Result<(Key, Vec<
         Family::Ecdh | Family::Ecdsa => {
             let fixed = fixed_curve(s.alg);
             let set = curves::decode(s.curve).map(|(c, _)| c);
-            let (curve, stage, material, flags) =
+            let (curve, stage, material, mut flags) =
                 ecc::import(family, fixed.or(set), fixed.is_some(), b, input, validate)?;
+            // A curve the handle took from `ECCParameters` has no name.
+            if fixed.is_none() && curves::decode(s.curve).is_some_and(|(_, m)| m & curves::NAMELESS != 0) {
+                flags |= key_flag::NAMELESS;
+            }
             let bits = ecc::key_bits(MODELLED[curve].id);
             Ok((Key { alg: s.alg, family, stage, bits, curve: Some(curve), flags }, material))
+        }
+        Family::Dh => {
+            let (bits, stage, material) = match b {
+                Blob::DhPublic | Blob::Public => dh::import(false, input, validate)?,
+                Blob::DhPrivate | Blob::Private => dh::import(true, input, validate)?,
+                Blob::CapiDhPrivate => {
+                    let mut b = capi::dh_import(input)?;
+                    let r = dh::import(true, &b, validate);
+                    zeroize::Zeroize::zeroize(&mut b);
+                    r?
+                }
+                Blob::Symmetric => return Err(NOT_SUPPORTED),
+                // r1 `rsablob-import-args into-dh=0xc000000d` (an
+                // `RSAPUBLICBLOB`), `dhblob-dh-CAPIDHPUBLICBLOB-export
+                // reimport=0xc000000d`.
+                _ => return Err(INVALID_PARAMETER),
+            };
+            Ok((Key { alg: s.alg, family, stage, bits, curve: None, flags: 0 }, material))
+        }
+        Family::Dsa => {
+            let (bits, stage, material) = match b {
+                Blob::DsaPublic | Blob::Public => dsa::import(false, input, validate)?,
+                Blob::DsaPrivate | Blob::Private => dsa::import(true, input, validate)?,
+                Blob::CapiDsaPrivate | Blob::V2CapiDsaPrivate => {
+                    let layout = if b == Blob::CapiDsaPrivate { capi::Dss::V3 } else { capi::Dss::V2 };
+                    let mut b = capi::dsa_import(input, layout)?;
+                    let r = dsa::import(true, &b, validate);
+                    zeroize::Zeroize::zeroize(&mut b);
+                    r?
+                }
+                Blob::Symmetric => return Err(NOT_SUPPORTED),
+                // r1 `dsablob-dsa1024-CAPIDSAPUBLICBLOB-export
+                // reimport=0xc000000d` (and `V2CAPIDSAPUBLICBLOB`'s); another
+                // family's blob is not observed and answered as DH's.
+                _ => return Err(INVALID_PARAMETER),
+            };
+            Ok((Key { alg: s.alg, family, stage, bits, curve: None, flags: 0 }, material))
+        }
+        Family::MlDsa | Family::MlKem => {
+            let (set, stage, material) = pq::import(family, b, input)?;
+            Ok((Key { alg: s.alg, family, stage, bits: set.key_bits(), curve: None, flags: set.flag() }, material))
         }
         _ => {
             if b == Blob::Symmetric {
                 return Err(NOT_SUPPORTED);
+            }
+            // A composite handle refuses another family's magic before
+            // anything else (r1 `pqblob-cross mldsa-into-composite=0xc000000d`,
+            // an ML-DSA public blob as `PQDSAPUBLICBLOB`); its own blobs wait
+            // for a run that shows them (D624 item 9).
+            let composite_blob = matches!(
+                (family, b),
+                (Family::CompositeMlDsa, Blob::PqDsaPublic | Blob::PqDsaPrivate | Blob::PqDsaSeed)
+                    | (Family::CompositeMlKem, Blob::CompMlKemPublic | Blob::CompMlKemPrivate | Blob::CompMlKemSeed)
+            );
+            if composite_blob && input.len() >= 4 {
+                let m = u32::from_le_bytes([input[0], input[1], input[2], input[3]]);
+                if !pq::magic::COMPOSITE.contains(&m) {
+                    return Err(INVALID_PARAMETER);
+                }
             }
             Err(NOT_IMPLEMENTED)
         }
     }
 }
 
+/// The status of a buffer too short for blob `b` (D608's
+/// `STATUS_BUFFER_TOO_SMALL`; the CAPI names `NTE_BUFFER_TOO_SMALL`, r1
+/// `rsablob-rsa1024-CAPIPUBLICBLOB-export short=0x80090028`,
+/// `dhblob-dh-CAPIDHPUBLICBLOB-export short=0x80090028`).
+pub fn short_status(b: Blob) -> u32 {
+    if is_capi(b) { capi::NTE_BUFFER_TOO_SMALL } else { BUFFER_TOO_SMALL }
+}
+
+/// Does key `k` write 0 to `*pcbResult` before answering a property or an
+/// export (r1 `props-mldsa44-sizes keylength-3=0xc0000023 cb3=0`,
+/// `props-mlkem768-sizes keylength-null=0xc00000bb cb=0`,
+/// `pqblob-*-export short=0xc0000023 short-res=0`,
+/// `pqblob-mldsa44-RSAPUBLICBLOB-export query=0xc000000d query-res=0`), as
+/// the post-quantum algorithm handles do (D589 item 4)? A buffer too short
+/// then reports 0, not the size.
+pub fn writes_zero_size(k: &Key) -> bool {
+    k.family.is_pq()
+}
+
+/// An export whose size query and short buffer answer as usual but whose
+/// write is refused (r1 `dsablob-dsa1024-RSAPUBLICBLOB-export query=0x0
+/// query-res=436 short=0xc0000023 larger=0xc00000bb larger-res=436`, the
+/// DSA public blob's size, and the same at 2048 bits). Windows also changes
+/// 4 (1024) or 20 (2048) bytes of the output before failing (`wrote=4`,
+/// `wrote=20`); minwine writes nothing (a recorded difference).
+pub fn refused_on_write(k: &Key, b: Blob) -> Option<u32> {
+    (k.family == Family::Dsa && b == Blob::RsaPublic).then_some(NOT_SUPPORTED)
+}
+
 // ------------------------------------------------------------ properties
+
+/// A key property's answer: a table answer, or bytes computed from the
+/// key's material (DH's `DHParameters`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answered {
+    Fixed(Answer),
+    Bytes(Vec<u8>),
+}
+
+/// A key's `BCryptGetProperty` answer with its material `m` (r1 `props-*`):
+/// [`property`], plus what DH and DSA compute from their material.
+pub fn key_property(k: &Key, m: &[u8], prop: Prop, provider: u64) -> Result<Answered, u32> {
+    match (k.family, prop) {
+        // r1 `props-dh DHParameters=len:268:...`, `SecretAgreementParam` the
+        // same bytes; a pending key answers its parameters once set.
+        (Family::Dh, Prop::DHParameters | Prop::SecretAgreementParam) => {
+            dh::parameters(m).map(Answered::Bytes).map_err(|_| NOT_SUPPORTED)
+        }
+        // The modulus' bytes, not `KeyLength`'s (r2 `rsa2-bitlength-above
+        // keylength=2048 blocklength=128 signaturelength=128`).
+        (Family::Rsa | Family::RsaSign, Prop::BlockLength | Prop::SignatureLength) if k.stage != Stage::Pending => {
+            Ok(Answered::Fixed(Answer::Dword(rsa::modulus_len(m) as u32)))
+        }
+        // r1 `props-dsa1024 SignatureLength=40`, `props-dsa2048 ...=64`:
+        // twice q's length.
+        (Family::Dsa, Prop::SignatureLength) => {
+            let n = match dsa::signature_len(m) {
+                0 if k.bits <= 1024 => 40,
+                0 => 64,
+                n => n as u32,
+            };
+            Ok(Answered::Fixed(Answer::Dword(n)))
+        }
+        _ => property(k, prop, provider).map(Answered::Fixed),
+    }
+}
 
 /// A key's `BCryptGetProperty` answer (r1 `props-*`): what each family
 /// reports; everything else `STATUS_NOT_SUPPORTED`. `provider` is the
-/// handle the key was made from.
+/// handle the key was made from. What depends on the key's material is
+/// [`key_property`]'s.
 pub fn property(k: &Key, prop: Prop, provider: u64) -> Result<Answer, u32> {
     let name = ALGS[k.alg].name;
     match prop {
         Prop::AlgorithmName => return Ok(Answer::Spelled(name, 0)),
         Prop::ProviderHandle => return Ok(Answer::Handle(provider)),
+        // r1 `props-mldsa44 PrimitiveType=5`, `props-mlkem768 PrimitiveType=8`.
+        Prop::PrimitiveType if k.family.is_pq() => return Ok(Answer::Dword(k.class())),
+        _ if k.family.is_pq() => return pq::property(k.family, k.flags, prop),
         // A generic ECC key without a curve has no length yet (r1
         // `gen-curve-on-key-ecdh-unknown keylength-before=st:0xc000000d`).
         Prop::KeyLength | Prop::KeyStrength if k.family.is_ecc() && k.curve.is_none() => {
@@ -524,44 +729,95 @@ pub fn property(k: &Key, prop: Prop, provider: u64) -> Result<Answer, u32> {
                 _ => Err(NOT_SUPPORTED),
             }
         }
+        // r1 `props-dh`, `props-dsa1024`, `props-dsa2048`: `KeyLength`,
+        // `KeyStrength` and `PublicKeyLength` the modulus' bits (and DSA's
+        // `SignatureLength`, [`key_property`]); everything else
+        // `STATUS_NOT_SUPPORTED` (`BlockLength`, `DSAParameters`, ...).
+        Family::Dh | Family::Dsa => match prop {
+            Prop::PublicKeyLength => Ok(Answer::Dword(k.bits)),
+            Prop::SignatureLength if k.family == Family::Dsa => Ok(Answer::Dword(if k.bits <= 1024 { 40 } else { 64 })),
+            _ => Err(NOT_SUPPORTED),
+        },
         _ => Err(NOT_IMPLEMENTED),
     }
 }
 
 /// What a key `BCryptSetProperty` changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SetKey {
-    /// Nothing (RSA `KeyLength` on a finalized key, r1 `props-rsa1024-set`).
+    /// Nothing.
     Nothing,
     Bits(u32),
+    /// A finalized RSA key's recorded length (`KeyLength` and the material's
+    /// `BitLength`, r2 `rsa2-keylength-after-finalize`).
+    FinalBits(u32),
     /// A curve ([`MODELLED`] index).
     Curve(usize),
+    /// A DH or DSA parameter blob for the pending key's material, and the
+    /// length it gives the key.
+    Params(u32, Vec<u8>),
+    /// An ML-DSA or ML-KEM parameter set.
+    ParameterSet(pq::Set),
 }
 
 /// A key's `BCryptSetProperty` (r1 `gen-unfinalized-RSA`,
 /// `gen-curve-on-key-*`, `gen-named-curve-on-key`, `props-*-set`), once the
 /// arguments and the name are known: RSA's `KeyLength` (4 bytes, a length
-/// generation takes; a finalized key accepts and keeps its own); a generic
-/// ECC key's `ECCCurveName` before finalizing; everything else
-/// `STATUS_NOT_SUPPORTED`.
+/// generation takes; a finalized key records it, r2); a generic
+/// ECC key's `ECCCurveName` before finalizing; a pending DH key's
+/// `DHParameters` ([`dh::set_parameters`]) and a pending DSA key's
+/// `DSAParameters` ([`dsa::set_parameters`]); every other name on a DSA key
+/// `STATUS_INVALID_HANDLE` (r1 `props-dsa1024-set KeyLength=0xc0000008`,
+/// `ChainingMode`, `IV`, `ECCCurveName`, `ParameterSetName` alike); a pending
+/// ML-DSA or ML-KEM key's `ParameterSetName` ([`pq::parameter_set`]; on a
+/// finalized key `STATUS_INVALID_HANDLE`, r1 `gen-pset-mldsa-44
+/// set-final=0xc0000008`, `props-mlkem768-set ParameterSetName=0xc0000008`);
+/// every other name on an ML-DSA key `STATUS_INVALID_HANDLE` (r1
+/// `props-mldsa44-set KeyLength=0xc0000008 ChainingMode=0xc0000008 ...`);
+/// everything else `STATUS_NOT_SUPPORTED` (r1 `props-dh-set`,
+/// `props-mlkem768-set KeyLength=0xc00000bb`). `bytes` reads the input.
 pub fn set_property(
     k: &Key,
     prop: Prop,
     cb: u32,
     dword: impl FnOnce() -> u32,
     mut read: impl FnMut(usize) -> u16,
+    bytes: impl FnOnce() -> Result<Vec<u8>, u32>,
 ) -> Result<SetKey, u32> {
     match (k.family, prop) {
+        (Family::Dh, Prop::DHParameters) if k.stage == Stage::Pending => {
+            let mut b = bytes()?;
+            let r = dh::set_parameters(k.bits, &b);
+            zeroize::Zeroize::zeroize(&mut b);
+            r.map(|(bits, m)| SetKey::Params(bits, m))
+        }
+        (Family::Dsa, Prop::DSAParameters) if k.stage == Stage::Pending => {
+            let mut b = bytes()?;
+            let r = dsa::set_parameters(k.bits, &b);
+            zeroize::Zeroize::zeroize(&mut b);
+            r.map(|(bits, m)| SetKey::Params(bits, m))
+        }
+        (Family::Dsa, _) => Err(INVALID_HANDLE),
+        (Family::MlDsa | Family::MlKem, Prop::ParameterSetName) => {
+            if k.stage != Stage::Pending {
+                return Err(INVALID_HANDLE);
+            }
+            pq::parameter_set(k.family, cb as usize, &mut read).map(SetKey::ParameterSet)
+        }
+        (Family::MlDsa, _) => Err(INVALID_HANDLE),
         (Family::Rsa | Family::RsaSign, Prop::KeyLength) => {
             if cb != 4 {
                 return Err(INVALID_PARAMETER);
             }
             let v = dword();
-            if k.stage != Stage::Pending {
-                return Ok(SetKey::Nothing);
-            }
             if !rsa::length_ok(v) {
                 return Err(INVALID_PARAMETER);
+            }
+            // A finalized key takes it as its recorded length: `KeyLength`
+            // and the exported `BitLength` (r2 `rsa2-keylength-after-finalize
+            // set-2048=0x0 keylength=2048 bitlength=2048 cbmod=128 set-5=0xc000000d`).
+            if k.stage != Stage::Pending {
+                return Ok(SetKey::FinalBits(v));
             }
             Ok(SetKey::Bits(v))
         }
@@ -590,13 +846,18 @@ pub fn set_property(
 }
 
 /// The key's words after `change`.
-pub fn with(mut k: Key, change: SetKey) -> Key {
-    match change {
+pub fn with(mut k: Key, change: &SetKey) -> Key {
+    match *change {
         SetKey::Nothing => {}
-        SetKey::Bits(b) => k.bits = b,
+        SetKey::Bits(b) | SetKey::FinalBits(b) | SetKey::Params(b, _) => k.bits = b,
         SetKey::Curve(c) => {
             k.curve = Some(c);
+            k.flags &= !key_flag::NAMELESS;
             k.bits = ecc::key_bits(MODELLED[c].id);
+        }
+        SetKey::ParameterSet(set) => {
+            k.flags = (k.flags & !(0xFF << pq::SET_SHIFT)) | set.flag();
+            k.bits = set.key_bits();
         }
     }
     k

@@ -6183,7 +6183,7 @@ bcrypt.dll	BCryptConfigureContextFunction	later	M9	missing	T39	M9	bcrypt-config-
 bcrypt.dll	BCryptCreateContext	later	M9	missing	T39	M9	bcrypt-config-providers	bcrypt-config
 bcrypt.dll	BCryptCreateHash	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-hash
 bcrypt.dll	BCryptCreateMultiHash	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-hash
-bcrypt.dll	BCryptDecapsulate	later	M9	missing	T38	M9	bcrypt-asymmetric-agreement	bcrypt-asymmetric
+bcrypt.dll	BCryptDecapsulate	later	M9	partial	T38	M9	bcrypt-asymmetric-agreement	bcrypt-asymmetric
 bcrypt.dll	BCryptDecrypt	later	M9	tested	T37	M9	bcrypt-symmetric	bcrypt-symmetric
 bcrypt.dll	BCryptDeleteContext	later	M9	missing	T39	M9	bcrypt-config-providers	bcrypt-config
 bcrypt.dll	BCryptDeriveKey	later	M9	partial	T38	M9	bcrypt-asymmetric-agreement	bcrypt-asymmetric
@@ -6194,7 +6194,7 @@ bcrypt.dll	BCryptDestroyKey	later	M9	tested	T37	M9	bcrypt-symmetric	bcrypt-symme
 bcrypt.dll	BCryptDestroySecret	later	M9	tested	T38	M9	bcrypt-asymmetric-agreement	bcrypt-asymmetric
 bcrypt.dll	BCryptDuplicateHash	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-hash
 bcrypt.dll	BCryptDuplicateKey	later	M9	tested	T37	M9	bcrypt-symmetric	bcrypt-symmetric
-bcrypt.dll	BCryptEncapsulate	later	M9	missing	T38	M9	bcrypt-asymmetric-agreement	bcrypt-asymmetric
+bcrypt.dll	BCryptEncapsulate	later	M9	partial	T38	M9	bcrypt-asymmetric-agreement	bcrypt-asymmetric
 bcrypt.dll	BCryptEncrypt	later	M9	tested	T37	M9	bcrypt-symmetric	bcrypt-symmetric
 bcrypt.dll	BCryptEnumAlgorithms	later	M9	tested	T35	M9	bcrypt-object-random	bcrypt-object
 bcrypt.dll	BCryptEnumContextFunctionProviders	later	M9	missing	T39	M9	bcrypt-config-providers	bcrypt-config

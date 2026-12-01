@@ -58,6 +58,8 @@ pub enum Setter {
     EffectiveKey,
     /// A NUL-terminated string within `cbInput`.
     Curve,
+    /// `ECCParameters`: the whole input (Task 38, D625 item 2).
+    CurveParams,
 }
 
 /// What a successful `BCryptSetProperty` changes: one word of the object.
@@ -237,6 +239,7 @@ impl State {
                 if let Some((c, mask)) = curves::decode(self.curve) {
                     let curve = MODELLED[c];
                     return match prop {
+                        Prop::ECCCurveName if mask & curves::NAMELESS != 0 => Err(INVALID_PARAMETER),
                         Prop::ECCCurveName => Ok(Answer::Spelled(curve.name, mask)),
                         Prop::KeyLengths => Ok(Answer::Triple([curve.bits, curve.bits, 0])),
                         _ => curve.params.map(Answer::Bytes).ok_or(NOT_IMPLEMENTED),
@@ -260,6 +263,7 @@ impl State {
             Prop::MessageBlockLength if has(prop) && !authenticated_na(self.alg) => Ok(Setter::MessageBlock),
             Prop::EffectiveKeyLength if has(prop) => Ok(Setter::EffectiveKey),
             Prop::ECCCurveName if curve_settable(self.alg) => Ok(Setter::Curve),
+            Prop::ECCParameters if curve_settable(self.alg) => Ok(Setter::CurveParams),
             Prop::ParameterSetName if self.class() == class::KEY_ENCAPSULATION => Err(INVALID_PARAMETER),
             _ if sets_nothing(self.alg) => Err(INVALID_HANDLE),
             _ => Err(NOT_SUPPORTED),
@@ -333,6 +337,31 @@ impl State {
             return Err(NOT_SUPPORTED);
         }
         Ok(Change::Curve(curves::encode(c, k.1)))
+    }
+
+    /// `ECCParameters` on a generic ECDH or ECDSA handle (task 38 r1
+    /// `eccblob-params`): a `BCRYPT_ECC_PARAMETER_HEADER` of version 1 and
+    /// exactly the length its fields give, else `STATUS_NOT_SUPPORTED`
+    /// (`version2`, `cb-short`, `seed-declared`); parameters equal to a
+    /// modelled curve's select it without a name (`set-p256-params=0x0
+    /// curve-after=st:0xc000000d keylengths-after=...`). Windows accepts
+    /// any other short-Weierstrass curve too (`b-changed=0x0`); no crate
+    /// computes on a curve chosen at run time, so minwine answers
+    /// `STATUS_NOT_IMPLEMENTED` there (D616 item 6's blocker, D625 item 2).
+    pub fn set_params(&self, b: &[u8]) -> Result<Change, u32> {
+        if b.len() < 28 {
+            return Err(NOT_SUPPORTED);
+        }
+        let w = |i: usize| u64::from(u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]));
+        let len = 28 + 5 * w(3) + w(4) + w(5) + w(6);
+        if w(0) != 1 || len != b.len() as u64 {
+            return Err(NOT_SUPPORTED);
+        }
+        let c = MODELLED.iter().position(|c| c.params == Some(b)).ok_or(NOT_IMPLEMENTED)?;
+        if MODELLED[c].agreement_only && self.class() == class::SIGNATURE {
+            return Err(NOT_SUPPORTED);
+        }
+        Ok(Change::Curve(curves::encode(c, curves::NAMELESS)))
     }
 
     /// This state after `change`.

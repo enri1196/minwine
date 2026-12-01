@@ -236,8 +236,16 @@ transitive crates (`base16ct`, `const-oid`, `crypto-primes`,
 (`target/m9/task-38/s2/crates-licences.txt`). `cargo tree -e features`
 (`target/m9/task-38/s2/bcrypt-tree-features.txt`) shows no `std`,
 `getrandom`, `pem`, `pkcs8` or `serde` feature; `alloc` only through `rsa`,
-`crypto-bigint` and `zeroize`. `dsa`, `ml-dsa` and `ml-kem` join with slice
-2b.
+`crypto-bigint` and `zeroize`. Slice 2b (D625) added `dsa` 0.7.0
+(`hazmat`), `crypto-primes` 0.7.2, `primefield` and `primeorder` 0.14.0 (the
+23 curves without their own crate), `ml-kem` 0.3.4 (`zeroize`) and `ml-dsa`
+0.1.2 (`zeroize`, `alloc`), each still its newest release on 2026-12-01
+(`target/m9/task-38/s2b/cratesio/`); the lockfiles gained `dsa`, `kem`
+0.3.0 and `module-lattice` 0.2.4 as built crates and `pkcs8`, `spki` and
+`base64ct` as optional entries that `cargo tree` shows unbuilt; the only
+`std` feature in bcrypt.dll's tree is a build-time one (`semver` under
+`curve25519-dalek`'s build script). The composites need no further crate
+(D617 item 3).
 
 These enter `Cargo.lock` (the host workspace's and `guest-dlls/Cargo.lock`)
 with the first crate that uses them, so no unused dependency is added early.

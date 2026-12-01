@@ -1,7 +1,9 @@
 //! Asymmetric keys and secrets (M9 Task 38, D616 to D621 as D624 applies
-//! native run r1): the eight Task 38 exports, and the kind-5 rows of the
-//! shared key dispatch ([`crate::key`]): export, encryption, destruction and
-//! the key properties.
+//! native run r1): the ten Task 38 exports (the eight key-pair, signature
+//! and agreement exports, and slice 2b's `BCryptEncapsulate` and
+//! `BCryptDecapsulate`), and the kind-5 rows of the shared key dispatch
+//! ([`crate::key`]): export, encryption, destruction and the key
+//! properties.
 //!
 //! A kind-5 key is always a process-heap object of `cng::asym::layout::SIZE`
 //! bytes (asymmetric keys take no caller buffer, D616 item 3), its key
@@ -19,7 +21,7 @@ use crate::{process_heap, tag_at, units};
 use alloc::vec::Vec;
 use cng::asym::rsa::{self as crsa, Crypt, Scheme};
 use cng::asym::secret::{self as csec, Kdf};
-use cng::asym::{self as ca, Family, Key, Rng, SetKey, Stage, ecc, pad};
+use cng::asym::{self as ca, Answered, Family, Key, Rng, SetKey, Stage, dh, dsa, ecc, pad, pq};
 use cng::cipher::Dir;
 use cng::hash::{self as ch, field, object_flag, object_kind};
 use cng::kdf::Param;
@@ -196,8 +198,9 @@ pub extern "system" fn BCryptGenerateKeyPair(alg: u64, out: u64, bits: u32, flag
 
 /// `NTSTATUS BCryptFinalizeKeyPair(BCRYPT_KEY_HANDLE hKey, ULONG dwFlags)`
 /// (r1 `gen-unfinalized-RSA`, `gen-destroy-unfinalized-RSA`,
-/// `keyops-symmetric aes-finalize`): the key, [`ca::finalize_check`], then
-/// the material from Task 35's generator.
+/// `keyops-symmetric aes-finalize`, `gen-dh-params`): the key,
+/// [`ca::finalize_check`], then the material from Task 35's generator (over
+/// the DH or DSA parameters a pending key holds, if any, which it replaces).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
     let k = match asym_key(h, NOT_SUPPORTED) {
@@ -207,9 +210,15 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
     if let Err(e) = ca::finalize_check(&k, flags) {
         return e;
     }
+    let mut params = match material(h) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
     let mut f = fill;
     let mut rng = Rng::new(&mut f);
-    let mut m = match ca::finalize(&k, &mut rng) {
+    let r = ca::finalize_with(&k, (!params.is_empty()).then_some(params.as_slice()), &mut rng);
+    wipe_vec(&mut params);
+    let mut m = match r {
         Ok(m) => m,
         Err(e) => return e,
     };
@@ -221,6 +230,7 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
         }
     };
     lock(h);
+    let old = (ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT));
     let st = if Stage::of_word(ptr::load_u32(h + ca::layout::STATE)) == Some(Stage::Pending) {
         ptr::store_u64(h + field::BLOCK, block);
         ptr::store_u32(h + field::COUNT, m.len() as u32);
@@ -231,7 +241,10 @@ pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
         INVALID_HANDLE
     };
     unlock(h);
-    if st != SUCCESS {
+    if st == SUCCESS {
+        // The parameters the pending key held.
+        wipe_free(old.0, u64::from(old.1));
+    } else {
         wipe_free(block, m.len() as u64);
     }
     wipe_vec(&mut m);
@@ -302,7 +315,10 @@ pub extern "system" fn BCryptImportKeyPair(
 /// left alone until the size is known; a pending key, the flags, a NULL
 /// type, `hExportKey` (a cipher key `STATUS_NOT_SUPPORTED`, anything else
 /// `STATUS_INVALID_HANDLE`), the type's name; the blob's size (a NULL output
-/// a query, a short buffer `STATUS_BUFFER_TOO_SMALL`), the blob.
+/// a query, a short buffer `STATUS_BUFFER_TOO_SMALL`), the blob. An ML-DSA or
+/// ML-KEM key writes 0 to `*pcbResult` first and leaves it there when it
+/// fails (r1 `pqblob-*-export short=0xc0000023 short-res=0`,
+/// `pqblob-mldsa44-RSAPUBLICBLOB-export query=0xc000000d query-res=0`).
 pub fn export(h: u64, export_key: u64, blob_type: u64, output: u64, cb_output: u32, result: u64, flags: u32) -> u32 {
     let Some(k) = key_words(h) else { return INVALID_HANDLE };
     if flags != 0 || blob_type == 0 {
@@ -320,6 +336,10 @@ pub fn export(h: u64, export_key: u64, blob_type: u64, output: u64, cb_output: u
     if k.stage == Stage::Pending {
         return INVALID_HANDLE;
     }
+    let zero = ca::writes_zero_size(&k);
+    if zero {
+        ptr::write_u32(result, 0);
+    }
     let mut m = match material(h) {
         Ok(m) => m,
         Err(e) => return e,
@@ -330,18 +350,26 @@ pub fn export(h: u64, export_key: u64, blob_type: u64, output: u64, cb_output: u
         Ok(b) => b,
         Err(e) => return e,
     };
+    // Windows writes 14 or 15 bytes past the size it reports for the DH
+    // and DSA CAPI names (r1 `dhblob-dh-CAPIDHPUBLICBLOB-export larger-res=432
+    // ... wrote=446`); minwine writes the reported size only (a recorded
+    // difference, `cng::asym::capi`).
     let size = b.len() as u32;
     let st = if output == 0 {
         SUCCESS
     } else if cb_output < size {
-        BUFFER_TOO_SMALL
+        ca::short_status(blob)
+    } else if let Some(e) = ca::refused_on_write(&k, blob) {
+        e
     } else {
         ptr::probe_write(output, u64::from(size));
         ptr::copy(output, b.as_ptr() as u64, u64::from(size));
         SUCCESS
     };
     wipe_vec(&mut b);
-    ptr::write_u32(result, size);
+    if !(zero && st != SUCCESS) {
+        ptr::write_u32(result, size);
+    }
     st
 }
 
@@ -351,9 +379,8 @@ pub fn export(h: u64, export_key: u64, blob_type: u64, output: u64, cb_output: u
 /// `rsasign-args`, `rsasign-pss-args`, `rsasign-verify`): PKCS#1 v1.5
 /// (taken when both padding flags are set) or PSS with a structure;
 /// `BCRYPT_PAD_PKCS1_OPTIONAL_HASH_OID` only at verification; any other flag
-/// `STATUS_INVALID_PARAMETER`. Flags 0 with a structure Windows accepts
-/// with a meaning r1 does not show: `STATUS_NOT_IMPLEMENTED` (D624 item 6).
-/// The hash name is read later ([`rsa_scheme`]).
+/// `STATUS_INVALID_PARAMETER`; flags 0 with a structure is PSS (r2). The
+/// hash name is read later ([`rsa_scheme`]).
 fn rsa_flags(flags: u32, info: u64, verify: bool) -> Result<(), u32> {
     let allowed = pad::PKCS1 | pad::PSS | if verify { pad::PKCS1_OPTIONAL_HASH_OID } else { 0 };
     if flags & !allowed != 0 || (flags & pad::PKCS1_OPTIONAL_HASH_OID != 0 && flags & pad::PKCS1 == 0) {
@@ -362,13 +389,16 @@ fn rsa_flags(flags: u32, info: u64, verify: bool) -> Result<(), u32> {
     if info == 0 {
         return Err(INVALID_PARAMETER);
     }
-    if flags == 0 {
-        return Err(NOT_IMPLEMENTED);
-    }
+    // Flags 0 with a structure is PSS, the structure read as
+    // `BCRYPT_PSS_PADDING_INFO` (r2 `rsa2-flags0-pss-struct st=0x0`, a valid
+    // PSS signature with the structure's salt; `rsa2-flags0-pkcs1-struct`
+    // refused: the bytes after a PKCS#1 structure are a salt too long;
+    // D625 item 3).
     Ok(())
 }
 
-/// The scheme the structure at `info` names.
+/// The scheme the structure at `info` names: PKCS#1 v1.5 when its flag is
+/// set, PSS otherwise (flags 0 included).
 fn rsa_scheme(flags: u32, info: u64) -> Result<Scheme, u32> {
     let alg = ptr::read_u64(info);
     if flags & pad::PKCS1 != 0 {
@@ -389,11 +419,28 @@ fn rsa_scheme(flags: u32, info: u64) -> Result<Scheme, u32> {
     Ok(Scheme::Pss(ca::hash_name(units(alg))?, salt))
 }
 
-/// The ECDSA flags (r1 `eccsign-*-args`): no padding structure, flags 0 or
-/// `BCRYPT_PAD_PKCS1` (which ECDSA ignores); anything else
-/// `STATUS_INVALID_PARAMETER`.
+/// The ECDSA flags (r1 `eccsign-*-args`, r2 `ecc2-ecdsa-flags`): no
+/// padding structure, flags 0, `BCRYPT_PAD_PKCS1` or `BCRYPT_PAD_PSS` (which
+/// ECDSA ignores); anything else `STATUS_INVALID_PARAMETER`.
 fn ecdsa_flags(flags: u32, info: u64) -> Result<(), u32> {
-    if info != 0 || flags & !pad::PKCS1 != 0 { Err(INVALID_PARAMETER) } else { Ok(()) }
+    if info != 0 || flags & !(pad::PKCS1 | pad::PSS) != 0 { Err(INVALID_PARAMETER) } else { Ok(()) }
+}
+
+/// The DSA flags (r1 `dsasign-*-sign sign-pkcs1=0xc000000d`,
+/// `pkcs1=0xc000000d`): flags 0 and no padding structure (a structure is
+/// not observed and refused alike); anything else
+/// `STATUS_INVALID_PARAMETER`.
+fn dsa_flags(flags: u32, info: u64) -> Result<(), u32> {
+    if info != 0 || flags != 0 { Err(INVALID_PARAMETER) } else { Ok(()) }
+}
+
+/// The flag check of key `k`'s family.
+fn sign_flags(k: &Key, flags: u32, info: u64, verify: bool) -> Result<(), u32> {
+    match k.family {
+        Family::Rsa | Family::RsaSign => rsa_flags(flags, info, verify),
+        Family::Dsa => dsa_flags(flags, info),
+        _ => ecdsa_flags(flags, info),
+    }
 }
 
 /// `NTSTATUS BCryptSignHash(BCRYPT_KEY_HANDLE hKey, VOID *pPaddingInfo,
@@ -428,7 +475,15 @@ pub extern "system" fn BCryptSignHash(
         return INVALID_HANDLE;
     }
     match k.family {
-        Family::Rsa | Family::RsaSign | Family::Ecdsa => {}
+        Family::Rsa | Family::RsaSign | Family::Ecdsa | Family::Dsa => {}
+        // Windows 26100 signs nothing with ML-DSA: size queries answer, every
+        // signing call is `STATUS_INVALID_PARAMETER` ([`pq::sign`]).
+        Family::MlDsa => {
+            let Some(set) = pq::Set::of_flags(k.flags) else { return INVALID_HANDLE };
+            let (st, size) = pq::sign(set, output == 0, cb_output);
+            ptr::write_u32(result, size);
+            return st;
+        }
         Family::Ecdh | Family::Dh | Family::MlKem | Family::CompositeMlKem => return NOT_SUPPORTED,
         _ => return NOT_IMPLEMENTED,
     }
@@ -456,13 +511,14 @@ fn sign(
     let rsa = k.family.is_rsa();
     let size = if rsa {
         crsa::modulus_len(m) as u32
+    } else if k.family == Family::Dsa {
+        dsa::signature_len(m) as u32
     } else {
         let Some(id) = k.curve_id() else { return INVALID_HANDLE };
         2 * ecc::order_len(id) as u32
     };
     ptr::write_u32(result, size);
-    let checked = if rsa { rsa_flags(flags, info, false) } else { ecdsa_flags(flags, info) };
-    if let Err(e) = checked {
+    if let Err(e) = sign_flags(k, flags, info, false) {
         return e;
     }
     if k.stage != Stage::Private {
@@ -492,6 +548,16 @@ fn sign(
             Err(e) => return e,
         };
         crsa::sign(m, scheme, &msg, &mut rng)
+    } else if k.family == Family::Dsa {
+        // r1 `dsasign-dsa1024-lengths`: exactly q's length.
+        if !dsa::input_ok(m, cb_input as usize) {
+            return INVALID_PARAMETER;
+        }
+        let msg = match copy_in(input, cb_input as usize) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        dsa::sign(m, &msg, &mut rng)
     } else {
         if cb_input == 0 {
             return INVALID_PARAMETER;
@@ -538,13 +604,13 @@ pub extern "system" fn BCryptVerifySignature(
         return INVALID_HANDLE;
     }
     match k.family {
-        Family::Rsa | Family::RsaSign | Family::Ecdsa => {}
+        Family::Rsa | Family::RsaSign | Family::Ecdsa | Family::Dsa => {}
+        Family::MlDsa => return verify_mldsa(h, &k, info, hash, cb_hash, sig, cb_sig, flags),
         Family::Ecdh | Family::Dh | Family::MlKem | Family::CompositeMlKem => return NOT_SUPPORTED,
         _ => return NOT_IMPLEMENTED,
     }
     let rsa = k.family.is_rsa();
-    let checked = if rsa { rsa_flags(flags, info, true) } else { ecdsa_flags(flags, info) };
-    if let Err(e) = checked {
+    if let Err(e) = sign_flags(&k, flags, info, true) {
         return e;
     }
     if hash == 0 || sig == 0 {
@@ -568,6 +634,7 @@ pub extern "system" fn BCryptVerifySignature(
     };
     let r = match scheme {
         Some(scheme) => crsa::verify(&m, scheme, &msg, &s),
+        None if k.family == Family::Dsa => dsa::verify(&m, &msg, &s),
         None => match k.curve_id() {
             Some(id) => {
                 if msg.is_empty() {
@@ -581,6 +648,194 @@ pub extern "system" fn BCryptVerifySignature(
     };
     wipe_vec(&mut m);
     r.err().unwrap_or(SUCCESS)
+}
+
+/// `BCryptVerifySignature` on an ML-DSA key (FIPS 204 through
+/// `cng::asym::pq::verify`; **not observed**: no run shows Windows producing
+/// an ML-DSA signature): the flags and structure ([`pq::verify_flags`]); a
+/// NULL input or signature `STATUS_INVALID_PARAMETER`; the
+/// `BCRYPT_PQDSA_PADDING_INFO` (pbCtx, cbCtx, pszPrehashAlgId; a NULL pbCtx
+/// with a length `STATUS_INVALID_PARAMETER`, a pre-hash name as RSA's
+/// `pszAlgId` is read); the mode ([`pq::verify_mode`]); the check.
+#[allow(clippy::too_many_arguments)]
+fn verify_mldsa(h: u64, k: &Key, info: u64, input: u64, cb_input: u32, sig: u64, cb_sig: u32, flags: u32) -> u32 {
+    let Some(set) = pq::Set::of_flags(k.flags) else { return INVALID_HANDLE };
+    if let Err(e) = pq::verify_flags(flags, info == 0) {
+        return e;
+    }
+    if input == 0 || sig == 0 {
+        return INVALID_PARAMETER;
+    }
+    let (ctx_at, cb_ctx, alg) =
+        if info != 0 { (ptr::read_u64(info), ptr::read_u32(info + 8), ptr::read_u64(info + 16)) } else { (0, 0, 0) };
+    if cb_ctx != 0 && ctx_at == 0 {
+        return INVALID_PARAMETER;
+    }
+    let prehash = if alg != 0 {
+        match ca::hash_name(units(alg)) {
+            Ok(x) => Some(x),
+            Err(e) => return e,
+        }
+    } else {
+        None
+    };
+    let (ctx, msg, s) =
+        match (copy_in(ctx_at, cb_ctx as usize), copy_in(input, cb_input as usize), copy_in(sig, cb_sig as usize)) {
+            (Ok(a), Ok(b), Ok(c)) => (a, b, c),
+            (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return e,
+        };
+    let mode = match pq::verify_mode(flags, &ctx, prehash) {
+        Ok(m) => m,
+        Err(e) => return e,
+    };
+    let mut m = match material(h) {
+        Ok(m) => m,
+        Err(e) => return e,
+    };
+    let r = pq::verify(set, &m, mode, &msg, &s);
+    wipe_vec(&mut m);
+    r.err().unwrap_or(SUCCESS)
+}
+
+// ------------------------------------------------------------ key encapsulation
+
+/// The ML-KEM key at `h` and its set, or how the handle fails: NULL or not a
+/// key `STATUS_INVALID_HANDLE` (r1 `kem-other-keys null-key=0xc0000008`,
+/// `decaps-null-key=0xc0000008`); another family's key
+/// `STATUS_NOT_SUPPORTED` (`rsa=0xc00000bb`, `mldsa=0xc00000bb`; a
+/// Composite-ML-KEM key `STATUS_NOT_IMPLEMENTED`, D624 item 9); a pending
+/// key `STATUS_INVALID_HANDLE` (not observed, as signing).
+fn kem_key(h: u64) -> Result<(Key, pq::Set), u32> {
+    let k = asym_key(h, NOT_SUPPORTED)?;
+    match k.family {
+        Family::MlKem => {}
+        Family::CompositeMlKem => return Err(NOT_IMPLEMENTED),
+        _ => return Err(NOT_SUPPORTED),
+    }
+    if k.stage == Stage::Pending {
+        return Err(INVALID_HANDLE);
+    }
+    let set = pq::Set::of_flags(k.flags).ok_or(INVALID_HANDLE)?;
+    Ok((k, set))
+}
+
+/// `NTSTATUS BCryptEncapsulate(BCRYPT_KEY_HANDLE hKey, PUCHAR pbSecretKey,
+/// ULONG cbSecretKey, ULONG *pcbSecretKey, PUCHAR pbCipherText, ULONG
+/// cbCipherText, ULONG *pcbCipherText, ULONG dwFlags)` (r1 `kem-*`, r2
+/// `pq2-mlkem768-exact`): the key ([`kem_key`]), the arguments
+/// ([`pq::encapsulate_args`]), FIPS 203's encapsulation with m from Task
+/// 35's source; the secret and the ciphertext, then their sizes.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn BCryptEncapsulate(
+    h: u64,
+    secret: u64,
+    cb_secret: u32,
+    pcb_secret: u64,
+    ct: u64,
+    cb_ct: u32,
+    pcb_ct: u64,
+    flags: u32,
+) -> u32 {
+    let (_, set) = match kem_key(h) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let call = pq::encapsulate_args(
+        set,
+        pcb_secret == 0,
+        pcb_ct == 0,
+        flags,
+        (secret != 0).then_some(cb_secret),
+        (ct != 0).then_some(cb_ct),
+    );
+    match call {
+        Ok(pq::KemCall::Query) => {
+            ptr::write_u32(pcb_secret, pq::SECRET_LEN as u32);
+            ptr::write_u32(pcb_ct, set.ciphertext_len() as u32);
+            return SUCCESS;
+        }
+        Ok(pq::KemCall::Run) => {}
+        Err(e) => return e,
+    }
+    let mut m = match material(h) {
+        Ok(m) => m,
+        Err(e) => return e,
+    };
+    let mut f = fill;
+    let mut rng = Rng::new(&mut f);
+    let r = pq::encapsulate(set, &m, &mut rng);
+    wipe_vec(&mut m);
+    let (c, mut k) = match r {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    ptr::probe_write(secret, k.len() as u64);
+    ptr::probe_write(ct, c.len() as u64);
+    ptr::copy(secret, k.as_ptr() as u64, k.len() as u64);
+    ptr::copy(ct, c.as_ptr() as u64, c.len() as u64);
+    wipe_vec(&mut k);
+    ptr::write_u32(pcb_secret, pq::SECRET_LEN as u32);
+    ptr::write_u32(pcb_ct, c.len() as u32);
+    SUCCESS
+}
+
+/// `NTSTATUS BCryptDecapsulate(BCRYPT_KEY_HANDLE hKey, PUCHAR pbCipherText,
+/// ULONG cbCipherText, PUCHAR pbSecretKey, ULONG cbSecretKey, ULONG
+/// *pcbSecretKey, ULONG dwFlags)` (r1 `kem-*-public-only`, r2
+/// `pq2-mlkem768-exact`): the key ([`kem_key`]), the arguments
+/// ([`pq::decapsulate_args`]), FIPS 203's decapsulation (a changed
+/// ciphertext gives the implicit-rejection secret, r2 `decaps-tampered=0x0`);
+/// the secret, then its size.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptDecapsulate(
+    h: u64,
+    ct: u64,
+    cb_ct: u32,
+    secret: u64,
+    cb_secret: u32,
+    pcb_secret: u64,
+    flags: u32,
+) -> u32 {
+    let (k, set) = match kem_key(h) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let call = pq::decapsulate_args(
+        set,
+        k.stage,
+        pcb_secret == 0,
+        flags,
+        (ct != 0).then_some(cb_ct),
+        (secret != 0).then_some(cb_secret),
+    );
+    match call {
+        Ok(pq::KemCall::Query) => {
+            ptr::write_u32(pcb_secret, pq::SECRET_LEN as u32);
+            return SUCCESS;
+        }
+        Ok(pq::KemCall::Run) => {}
+        Err(e) => return e,
+    }
+    let c = match copy_in(ct, cb_ct as usize) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let mut m = match material(h) {
+        Ok(m) => m,
+        Err(e) => return e,
+    };
+    let r = pq::decapsulate(set, &m, &c);
+    wipe_vec(&mut m);
+    let mut out = match r {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    ptr::probe_write(secret, out.len() as u64);
+    ptr::copy(secret, out.as_ptr() as u64, out.len() as u64);
+    wipe_vec(&mut out);
+    ptr::write_u32(pcb_secret, pq::SECRET_LEN as u32);
+    SUCCESS
 }
 
 // ------------------------------------------------------------ encryption
@@ -732,16 +987,47 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
         Err(e) => return e,
     };
     let provider = ptr::load_u64(h + field::PROVIDER);
-    let answer = match ca::property(&k, prop, provider) {
-        Ok(a) => a,
-        Err(e) => return e,
-    };
-    let (status, size) = state::fits(&answer, output == 0, cb_output, answer.size());
-    ptr::write_u32(result, size);
-    if status == SUCCESS && output != 0 {
-        answer.write(output, ptr::bytes_mut(output, answer.size() as usize));
+    // An ML-DSA or ML-KEM key writes 0 first; a short buffer and a refused
+    // name leave it (r1 `props-mldsa44-sizes keylength-3=0xc0000023 cb3=0`,
+    // `props-mlkem768-sizes keylength-null=0xc00000bb cb=0`).
+    let zero = ca::writes_zero_size(&k);
+    if zero {
+        ptr::write_u32(result, 0);
     }
-    status
+    let mut m = if k.family.is_ffc() || (k.family.is_rsa() && k.stage != Stage::Pending) {
+        match material(h) {
+            Ok(m) => m,
+            Err(e) => return e,
+        }
+    } else {
+        Vec::new()
+    };
+    let r = ca::key_property(&k, &m, prop, provider);
+    wipe_vec(&mut m);
+    match r {
+        Ok(Answered::Fixed(answer)) => {
+            let short = if zero { 0 } else { answer.size() };
+            let (status, size) = state::fits(&answer, output == 0, cb_output, short);
+            ptr::write_u32(result, size);
+            if status == SUCCESS && output != 0 {
+                answer.write(output, ptr::bytes_mut(output, answer.size() as usize));
+            }
+            status
+        }
+        // DH's parameters (r1 `props-dh DHParameters=len:268:...`), with the
+        // size conventions of every other answer.
+        Ok(Answered::Bytes(b)) => {
+            let size = b.len() as u32;
+            let status = if output == 0 || cb_output >= size { SUCCESS } else { BUFFER_TOO_SMALL };
+            ptr::write_u32(result, size);
+            if status == SUCCESS && output != 0 {
+                ptr::probe_write(output, u64::from(size));
+                ptr::copy(output, b.as_ptr() as u64, u64::from(size));
+            }
+            status
+        }
+        Err(e) => e,
+    }
 }
 
 /// `BCryptSetProperty` on a kind-5 key (r1 `gen-unfinalized-RSA`,
@@ -755,22 +1041,61 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
         Ok(p) => p,
         Err(e) => return e,
     };
-    let change = match ca::set_property(&k, prop, cb_input, || ptr::read_u32(input), units(input)) {
+    let change = match ca::set_property(
+        &k,
+        prop,
+        cb_input,
+        || ptr::read_u32(input),
+        units(input),
+        || copy_in(input, cb_input as usize),
+    ) {
         Ok(c) => c,
         Err(e) => return e,
     };
     if change == SetKey::Nothing {
         return SUCCESS;
     }
+    // DH and DSA parameters become the pending key's material.
+    let block = match &change {
+        SetKey::Params(_, m) => match material_block(m) {
+            Ok(b) => Some((b, m.len() as u32)),
+            Err(e) => return e,
+        },
+        _ => None,
+    };
     lock(h);
+    let mut old = None;
     let st = match key_words(h) {
+        Some(now) if now.stage != Stage::Pending => match change {
+            SetKey::FinalBits(b) => {
+                store_words(h, &ca::with(now, &change));
+                // `BitLength` is the RSA blob's second word.
+                let block = ptr::load_u64(h + field::BLOCK);
+                if block != 0 && ptr::load_u32(h + field::COUNT) >= 8 {
+                    ptr::store_u32(block + 4, b);
+                }
+                SUCCESS
+            }
+            _ => NOT_SUPPORTED,
+        },
         Some(now) if now.stage == Stage::Pending => {
-            store_words(h, &ca::with(now, change));
+            store_words(h, &ca::with(now, &change));
+            if let Some((b, n)) = block {
+                old = Some((ptr::load_u64(h + field::BLOCK), ptr::load_u32(h + field::COUNT)));
+                ptr::store_u64(h + field::BLOCK, b);
+                ptr::store_u32(h + field::COUNT, n);
+            }
             SUCCESS
         }
         _ => NOT_SUPPORTED,
     };
     unlock(h);
+    match (st, old, block) {
+        (SUCCESS, Some((b, n)), _) => wipe_free(b, u64::from(n)),
+        (SUCCESS, None, _) => {}
+        (_, _, Some((b, n))) => wipe_free(b, u64::from(n)),
+        _ => {}
+    }
     st
 }
 
@@ -808,8 +1133,7 @@ pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64
         return INVALID_PARAMETER;
     }
     match kp.family {
-        Family::Ecdh => {}
-        Family::Dh => return NOT_IMPLEMENTED,
+        Family::Ecdh | Family::Dh => {}
         _ => return NOT_SUPPORTED,
     }
     if kp.stage == Stage::Pending || kq.stage == Stage::Pending {
@@ -818,19 +1142,20 @@ pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64
     if kq.family != kp.family || kq.curve_id() != kp.curve_id() {
         return INVALID_PARAMETER;
     }
-    let Some(id) = kp.curve_id() else { return INVALID_HANDLE };
-    if kp.stage != Stage::Private {
-        im::RtlRaiseStatus(ACCESS_VIOLATION);
-        return ACCESS_VIOLATION;
-    }
-    let f = ecc::field_len(id);
     let (mut mp, mut mq) = match (material(private), material(public)) {
         (Ok(a), Ok(b)) => (a, b),
         (Err(e), _) | (_, Err(e)) => return e,
     };
-    let r = ecc::agree(id, &mp[2 * f..3 * f], &mq[..2 * f]);
+    let r = agree(&kp, &mp, &mq);
     wipe_vec(&mut mp);
     wipe_vec(&mut mq);
+    let r = match r {
+        Err(ACCESS_VIOLATION) => {
+            im::RtlRaiseStatus(ACCESS_VIOLATION);
+            return ACCESS_VIOLATION;
+        }
+        r => r,
+    };
     let mut z = match r {
         Ok(z) => z,
         Err(e) => return e,
@@ -852,6 +1177,33 @@ pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64
     ptr::store_u32(s + field::TAG, tag::SECRET);
     ptr::write_u64(out, s);
     SUCCESS
+}
+
+/// Z of private key `kp` (material `mp`) with peer material `mq` (same
+/// family and curve): ECDH's x-coordinate; DH's y^x mod p, keys of other
+/// groups `STATUS_INVALID_PARAMETER` (r1 `agree-mismatch dh-groups`). A
+/// public-only private key is `STATUS_ACCESS_VIOLATION`, raised by the
+/// caller (r1 `agree-mismatch public-priv=exc:0xc0000005`; DH's not
+/// observed and answered alike).
+fn agree(kp: &Key, mp: &[u8], mq: &[u8]) -> Result<Vec<u8>, u32> {
+    if kp.family == Family::Dh {
+        if !dh::same_group(mp, mq) {
+            return Err(INVALID_PARAMETER);
+        }
+        if kp.stage != Stage::Private {
+            return Err(ACCESS_VIOLATION);
+        }
+        return dh::agree(mp, mq);
+    }
+    let Some(id) = kp.curve_id() else { return Err(INVALID_HANDLE) };
+    if kp.stage != Stage::Private {
+        return Err(ACCESS_VIOLATION);
+    }
+    let f = ecc::field_len(id);
+    if mp.len() < 3 * f || mq.len() < 2 * f {
+        return Err(INVALID_HANDLE);
+    }
+    ecc::agree(id, &mp[2 * f..3 * f], &mq[..2 * f])
 }
 
 /// `NTSTATUS BCryptDestroySecret(BCRYPT_SECRET_HANDLE hSecret)` (r1
