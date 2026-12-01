@@ -24,6 +24,7 @@ struct Stand {
     interface_status: u32,
     table: u64,
     open_status: u32,
+    property_status: u32,
     calls: Vec<String>,
 }
 
@@ -37,7 +38,14 @@ impl Stand {
         for i in 0..entries(iface, major) {
             mem.insert(TABLE + entry_offset(i), 0x1000 + i as u64);
         }
-        Stand { mem, interface_status: SUCCESS, table: TABLE, open_status: SUCCESS, calls: Vec::new() }
+        Stand {
+            mem,
+            interface_status: SUCCESS,
+            table: TABLE,
+            open_status: SUCCESS,
+            property_status: SUCCESS,
+            calls: Vec::new(),
+        }
     }
 }
 
@@ -56,6 +64,13 @@ impl Provider for Stand {
     fn open(&mut self, f: u64, alg: &[u16], flags: u32) -> (u32, u64) {
         self.calls.push(format!("open {f:#x} {} {flags:#x}", String::from_utf16_lossy(alg)));
         (self.open_status, 0x7777)
+    }
+    fn property(&mut self, f: u64, h: u64, name: &str) -> u32 {
+        self.calls.push(format!("property {f:#x} {h:#x} {name}"));
+        self.property_status
+    }
+    fn close(&mut self, f: u64, h: u64) {
+        self.calls.push(format!("close {f:#x} {h:#x}"));
     }
 }
 
@@ -93,7 +108,32 @@ fn open_calls_the_export_then_the_tables_open() {
         (r.kind, r.iface, r.major(), r.table, r.handle, r.parent),
         (Kind::Algorithm, class::HASH, 2, TABLE, 0x7777, 0)
     );
-    assert_eq!(s.calls, ["get 0x55 2 Minwine Router Provider MinwineToyHash", "open 0x1000 MinwineToyHash 0x20"]);
+    assert_eq!(
+        s.calls,
+        [
+            "get 0x55 2 Minwine Router Provider MinwineToyHash",
+            "open 0x1000 MinwineToyHash 0x20",
+            "property 0x1001 0x7777 HashBlockLength",
+        ]
+    );
+    // A cipher table is asked nothing at open (D644 item 2).
+    let mut s = Stand::new(class::CIPHER, 1, 0);
+    assert!(open(&mut s, class::CIPHER).is_ok());
+    assert_eq!(s.calls.len(), 2);
+    let mut s = Stand::new(class::ASYMMETRIC_ENCRYPTION, 1, 0);
+    assert!(open(&mut s, class::ASYMMETRIC_ENCRYPTION).is_ok());
+    assert_eq!(s.calls[2], "property 0x1001 0x7777 PaddingSchemes");
+}
+
+/// A refused open-time property closes the handle and fails the open with
+/// its status (r2 `hash-open-exact st=0xc00000bb`, then
+/// `CloseAlgorithmProvider h=#4 flags=0x0`).
+#[test]
+fn a_refused_open_property_fails_the_open() {
+    let mut s = Stand::new(class::HASH, 2, 0);
+    s.property_status = NOT_SUPPORTED;
+    assert_eq!(open(&mut s, class::HASH), Err(NOT_SUPPORTED));
+    assert_eq!(s.calls[2..], ["property 0x1001 0x7777 HashBlockLength", "close 0x1003 0x7777"]);
 }
 
 #[test]
@@ -102,7 +142,8 @@ fn open_failures() {
     let mut s = Stand::new(class::HASH, 2, 0);
     s.interface_status = 0xC000_000E;
     assert_eq!(open(&mut s, class::HASH), Err(0xC000_000E));
-    // A NULL table.
+    // A NULL table is read like any other (D644 item 3: 26100 faults; the
+    // stand-in's memory reads 0 there, a version-0 table).
     let mut s = Stand::new(class::HASH, 2, 0);
     s.table = 0;
     assert_eq!(open(&mut s, class::HASH), Err(NOT_SUPPORTED));
@@ -168,24 +209,34 @@ fn peers_unwrap_within_one_table_only() {
     let b = Routed { module: 0x40_0000, ..alg }.child(Op::GenerateKey, 0x22);
     assert_eq!(a.peer(Peer::Null), Ok(0));
     assert_eq!(a.peer(Peer::Routed(b)), Ok(0x22));
-    assert_eq!(a.peer(Peer::Other), Err(INVALID_HANDLE));
+    assert_eq!(a.peer(Peer::Other(0x5000)), Err(INVALID_PARAMETER));
     let other = Routed { table: TABLE + 0x100, ..b };
-    assert_eq!(a.peer(Peer::Routed(other)), Err(INVALID_HANDLE));
+    assert_eq!(a.peer(Peer::Routed(other)), Err(INVALID_PARAMETER));
+    // A secret agreement's public key: unwrapped within the table, else as
+    // given (D644 item 6).
+    assert_eq!(a.public(Peer::Routed(b), 0x9000), 0x22);
+    assert_eq!(a.public(Peer::Other(0x5000), 0x5000), 0x5000);
+    assert_eq!(a.public(Peer::Routed(other), 0x9000), 0x9000);
+    assert_eq!(a.public(Peer::Null, 0), 0);
 }
 
 #[test]
-fn modules_hold_one_reference_while_wrappers_live() {
+fn object_buffers_keep_a_header() {
+    assert_eq!(router::carve(0x1000, 126), Ok((0x1020, 94)));
+    assert_eq!(router::carve(0x1000, 32), Ok((0x1020, 0)));
+    assert_eq!(router::carve(0x1000, 16), Err(BUFFER_TOO_SMALL));
+    assert_eq!(router::own_block(64), Some((126, 94)));
+    assert_eq!(router::caller_object_length(64), 126);
+}
+
+#[test]
+fn modules_are_kept_for_the_process() {
     let mut m: Modules<2> = Modules::new();
-    assert_eq!(m.retain(0xA), Ok(Retained::New));
-    assert_eq!(m.retain(0xA), Ok(Retained::Existing));
-    assert_eq!(m.retain(0xB), Ok(Retained::New));
-    assert_eq!(m.retain(0xC), Err(NO_MEMORY));
-    assert_eq!(m.live(0xA), 2);
-    assert!(!m.release(0xA));
-    assert!(m.release(0xA));
-    assert_eq!(m.live(0xA), 0);
-    assert!(!m.release(0xA));
-    assert_eq!(m.retain(0xC), Ok(Retained::New));
+    assert_eq!(m.keep(0xA), Ok(Retained::New));
+    assert_eq!(m.keep(0xA), Ok(Retained::Existing));
+    assert_eq!(m.keep(0xB), Ok(Retained::New));
+    assert_eq!(m.keep(0xC), Err(NO_MEMORY));
+    assert!(m.kept(0xA) && m.kept(0xB) && !m.kept(0xC));
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -249,7 +300,7 @@ impl crate::config::open::Loader for Loads {
 }
 
 #[test]
-fn open_registered_keeps_the_module_only_on_success() {
+fn open_registered_keeps_a_module_with_the_export() {
     use crate::config::{Image, Interface, Registration};
     let reg = Registration {
         aliases: Vec::new(),
@@ -268,11 +319,12 @@ fn open_registered_keeps_the_module_only_on_success() {
     assert_eq!(l.loaded, 1);
     assert_eq!(l.routed, ["GetHashInterface"]);
     assert_eq!(l.stand.calls[0], "get 0x55 2 Minwine Router Provider MinwineToyHash");
-    // The provider's open failing: unloaded again, its status.
+    // The provider's open failing: its status, the module still the
+    // router's (D644 item 4: r2 `image-unregister-bare loaded=yes`).
     let mut l = new(true);
     l.stand.open_status = 0xC000_00A3;
     assert_eq!(open(&mut l), 0xC000_00A3);
-    assert_eq!(l.loaded, 0);
+    assert_eq!(l.loaded, 1);
     // No export: STATUS_ENTRYPOINT_NOT_FOUND, unloaded.
     let mut l = new(false);
     assert_eq!(open(&mut l), 0xC000_0139);

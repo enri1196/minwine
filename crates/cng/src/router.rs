@@ -12,8 +12,9 @@
 //! - [`Routed`]: a wrapper's contents ([`wrapper`]'s layout, D641 item 3),
 //!   which entry an export calls ([`Routed::entry`]) and how an argument
 //!   naming another object is unwrapped ([`Routed::peer`], D641 item 4);
-//! - [`Modules`]: the process's provider modules and their live wrappers
-//!   (D641 item 6);
+//! - [`Modules`]: the provider modules the process keeps loaded (D644
+//!   item 4); [`carve`] and [`own_block`]: the object-buffer header
+//!   (D644 item 5);
 //! - [`pbkdf2`]: RFC 8018's PBKDF2 over a provider's HMAC (D641 item 3's
 //!   composition).
 //!
@@ -255,7 +256,9 @@ pub mod wrapper {
     pub const MODULE: u64 = 32;
     /// A hash's provider algorithm handle (0 for other kinds).
     pub const PARENT: u64 = 40;
-    pub const SIZE: u64 = 48;
+    /// The router's own object block (D644 item 5), 0 for none.
+    pub const BLOCK: u64 = 48;
+    pub const SIZE: u64 = 64;
 }
 
 /// A wrapper's contents.
@@ -270,13 +273,14 @@ pub struct Routed {
     pub parent: u64,
 }
 
-/// An argument naming another object (D641 item 4).
+/// An argument naming another object (D641 item 4, D644 item 6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Peer {
     Null,
     Routed(Routed),
-    /// Anything that is not a wrapper: a primitive provider's handle.
-    Other,
+    /// Anything that is not a wrapper (a primitive provider's handle): its
+    /// value.
+    Other(u64),
 }
 
 impl Routed {
@@ -299,15 +303,30 @@ impl Routed {
         }
     }
 
-    /// The provider handle an argument naming another object passes: NULL
-    /// as NULL, a wrapper of the same table its handle, anything else
-    /// `STATUS_INVALID_HANDLE` (D641 item 4).
+    /// The provider handle an export or import key passes: NULL as NULL, a
+    /// wrapper of the same table its handle, anything else
+    /// `STATUS_INVALID_PARAMETER` with the provider not called (D644 item
+    /// 6: r2 `mix-toy-export-aes st=0xc000000d`, `mix-toy-import-aes`).
     pub fn peer(&self, other: Peer) -> Result<u64, u32> {
         match other {
             Peer::Null => Ok(0),
-            Peer::Routed(o) if o.table == self.table && o.module == self.module => Ok(o.handle),
-            _ => Err(INVALID_HANDLE),
+            Peer::Routed(o) if self.same(&o) => Ok(o.handle),
+            _ => Err(INVALID_PARAMETER),
         }
+    }
+
+    /// The public key `BCryptSecretAgreement` passes: a wrapper of the same
+    /// table its handle; anything else as the caller gave it (r2
+    /// `mix-tp SecretAgreement priv=#35 pub=foreign`).
+    pub fn public(&self, other: Peer, given: u64) -> u64 {
+        match other {
+            Peer::Routed(o) if self.same(&o) => o.handle,
+            _ => given,
+        }
+    }
+
+    fn same(&self, o: &Routed) -> bool {
+        o.table == self.table && o.module == self.module
     }
 
     /// A new object `op` made from this one, with the provider's handle
@@ -333,13 +352,34 @@ pub trait Provider {
     /// The table's `OpenAlgorithmProvider` at `f` as `(&handle, alg,
     /// flags)`: its status and the handle.
     fn open(&mut self, f: u64, alg: &[u16], flags: u32) -> (u32, u64);
+    /// The table's `GetProperty` at `f` on `h` for the DWORD `name` (a
+    /// 4-byte buffer, flags 0): its status.
+    fn property(&mut self, f: u64, h: u64, name: &str) -> u32;
+    /// The table's `CloseAlgorithmProvider` at `f` as `(h, 0)`.
+    fn close(&mut self, f: u64, h: u64);
 }
 
-/// The open's sequence through export `f` (D641 item 2): the export's
-/// non-success unchanged; a NULL table, an incompatible version or a NULL
-/// `OpenAlgorithmProvider` `STATUS_NOT_SUPPORTED`; the provider's open's
-/// status unchanged. On success the algorithm's wrapper contents, its
-/// module 0 (the caller sets it).
+/// The DWORD property the router asks a new algorithm handle for before the
+/// open succeeds (D644 item 2): `HashBlockLength` of a hash table,
+/// `PaddingSchemes` of an asymmetric encryption table, nothing of the
+/// others (r2 `hash-tp GetProperty h=#4 prop=HashBlockLength out=4`,
+/// `asym-tp … prop=PaddingSchemes out=4`).
+pub fn open_property(iface: u32) -> Option<&'static str> {
+    match iface {
+        class::HASH => Some("HashBlockLength"),
+        class::ASYMMETRIC_ENCRYPTION => Some("PaddingSchemes"),
+        _ => None,
+    }
+}
+
+/// The open's sequence through export `f` (D641 item 2, D644 items 2 and
+/// 3): the export's non-success unchanged; the table's version word read
+/// whatever the table is (a NULL table faults, as on 26100); an
+/// incompatible version or a NULL `OpenAlgorithmProvider`
+/// `STATUS_NOT_SUPPORTED`; the provider's open's status unchanged; then
+/// [`open_property`], whose refusal closes the handle again and is the
+/// open's status. On success the algorithm's wrapper contents, its module
+/// 0 (the caller sets it).
 pub fn open(
     p: &mut impl Provider,
     f: u64,
@@ -355,35 +395,45 @@ pub fn open(
     if status != SUCCESS {
         return Err(status);
     }
-    if table == 0 {
-        return Err(NOT_SUPPORTED);
-    }
     let v = p.read(table) as u32;
     if !compatible(version(v).0) {
         return Err(NOT_SUPPORTED);
     }
     let r = Routed { kind: Kind::Algorithm, iface, version: v, table, handle: 0, module: 0, parent: 0 };
     let o = r.entry(Op::Open, |a| p.read(a))?;
-    match p.open(o, alg, flags) {
-        (SUCCESS, h) => Ok(Routed { handle: h, ..r }),
-        (e, _) => Err(e),
+    let r = match p.open(o, alg, flags) {
+        (SUCCESS, h) => Routed { handle: h, ..r },
+        (e, _) => return Err(e),
+    };
+    if let Some(name) = open_property(iface) {
+        let st = match r.entry(Op::GetProperty, |a| p.read(a)) {
+            Ok(g) => p.property(g, r.handle, name),
+            Err(e) => e,
+        };
+        if st != SUCCESS {
+            if let Ok(c) = r.entry(Op::Close, |a| p.read(a)) {
+                p.close(c, r.handle);
+            }
+            return Err(st);
+        }
     }
+    Ok(r)
 }
 
-/// The process's provider modules (D641 item 6): each holds one loader
-/// reference while any of its wrappers lives.
+/// The provider modules the process keeps (D641 item 6, D644 item 4):
+/// 26100 never unloads an image whose table export it found, so each holds
+/// one loader reference until the process ends.
 #[derive(Clone, Copy, Debug)]
 pub struct Modules<const N: usize> {
     module: [u64; N],
-    live: [u32; N],
 }
 
-/// What [`Modules::retain`] found.
+/// What [`Modules::keep`] found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Retained {
-    /// The module is new: the open's loader reference is the table's now.
+    /// The module is new: the open's loader reference is kept.
     New,
-    /// It was there already: the open's extra loader reference is dropped.
+    /// It was kept already: the open's extra loader reference is dropped.
     Existing,
 }
 
@@ -395,38 +445,53 @@ impl<const N: usize> Default for Modules<N> {
 
 impl<const N: usize> Modules<N> {
     pub const fn new() -> Self {
-        Modules { module: [0; N], live: [0; N] }
+        Modules { module: [0; N] }
     }
 
-    /// One more wrapper of `module`; `STATUS_NO_MEMORY` when the table is
-    /// full.
-    pub fn retain(&mut self, module: u64) -> Result<Retained, u32> {
-        if let Some(i) = self.module.iter().position(|&m| m == module && m != 0) {
-            self.live[i] += 1;
+    /// Keep `module`; `STATUS_NO_MEMORY` when the table is full.
+    pub fn keep(&mut self, module: u64) -> Result<Retained, u32> {
+        if module != 0 && self.module.contains(&module) {
             return Ok(Retained::Existing);
         }
         let i = self.module.iter().position(|&m| m == 0).ok_or(NO_MEMORY)?;
         self.module[i] = module;
-        self.live[i] = 1;
         Ok(Retained::New)
     }
 
-    /// One wrapper of `module` fewer: `true` when it was the last, and the
-    /// module is to be unloaded.
-    pub fn release(&mut self, module: u64) -> bool {
-        let Some(i) = self.module.iter().position(|&m| m == module && m != 0) else { return false };
-        self.live[i] -= 1;
-        if self.live[i] == 0 {
-            self.module[i] = 0;
-            return true;
-        }
-        false
+    /// Is `module` kept?
+    pub fn kept(&self, module: u64) -> bool {
+        module != 0 && self.module.contains(&module)
     }
+}
 
-    /// The live wrappers of `module`.
-    pub fn live(&self, module: u64) -> u32 {
-        self.module.iter().position(|&m| m == module && m != 0).map_or(0, |i| self.live[i])
-    }
+/// Object buffers (D644 item 5): the router keeps the first [`HEADER`]
+/// bytes of a caller's buffer and hands the provider the rest; a routed
+/// handle's `ObjectLength` is the provider's plus [`OVERHEAD`] (r2
+/// `cipher-tp GenerateKey … obj=base+32/94`, `cipher-prop-objlen
+/// value=126` over the provider's 64).
+pub const HEADER: u32 = 32;
+pub const OVERHEAD: u32 = 62;
+
+/// The buffer and length the provider gets for a caller's `(buffer, cb)`
+/// (not NULL): the rest after [`HEADER`]; a buffer shorter than the header
+/// `STATUS_BUFFER_TOO_SMALL`, the provider not called (an inference, to
+/// check (probe, hash and cipher)).
+pub fn carve(buffer: u64, cb: u32) -> Result<(u64, u32), u32> {
+    if cb < HEADER { Err(BUFFER_TOO_SMALL) } else { Ok((buffer + u64::from(HEADER), cb - HEADER)) }
+}
+
+/// For a NULL buffer, the router's own block for a provider object of
+/// `object_length` bytes (`ObjectLength` asked with out=4): the block's
+/// size, then the length the provider gets at offset [`HEADER`] (r2
+/// `cipher-tp GenerateKey … obj=ext/94` for 64).
+pub fn own_block(object_length: u32) -> Option<(u32, u32)> {
+    let size = object_length.checked_add(OVERHEAD)?;
+    Some((size, size - HEADER))
+}
+
+/// `ObjectLength` as a caller reads it on a routed handle.
+pub fn caller_object_length(provider: u32) -> u32 {
+    provider.wrapping_add(OVERHEAD)
 }
 
 /// RFC 8018's PBKDF2 (§5.2) with a provider's HMAC as the PRF (D641 item

@@ -1,19 +1,20 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 39 slice 3 (D642 item 2): an observation-only probe of
-// bcrypt.dll's router for third-party CNG providers on native Windows, for
-// the points D641 marks "to check (probe, <family>)": which spellings of
-// the provider and algorithm reach a provider, whether bcrypt.dll filters
-// the open's flags or caches tables, what a NULL table, an incompatible
-// table version or a missing entry answers, whether the caller's handles
-// are the provider's or wrappers, how hExportKey, hImportKey and the public
+// M9 Task 39 slice 3 (D642 item 2, D643 item 2, D644 item 9): an
+// observation-only probe of bcrypt.dll's router for third-party CNG
+// providers on native Windows, for the points D641 and D644 mark "to check
+// (probe, <family>)": which spellings of the provider and algorithm reach a
+// provider, which properties bcrypt.dll asks at open, what a NULL table, an
+// incompatible table version or a missing entry answers, whether the
+// caller's handles are the provider's or wrappers (and whether a handle is
+// the caller's object buffer), how hExportKey, hImportKey and the public
 // key of a secret agreement cross providers, where the caller's object
-// buffers go, BCryptHash, BCryptDeriveKeyPBKDF2 and BCryptDeriveKeyCapi
-// on a provider's objects, when the provider's image is unloaded, and how
-// an open with no provider name falls through failing providers. No
-// verdict and no golden: every line is "observe <family>-<key>
-// <values...>" and the program exits 0.
+// buffers go (a 16-byte one too), BCryptHash, BCryptDeriveKeyPBKDF2 and
+// BCryptDeriveKeyCapi on a provider's objects, how long the provider's
+// image stays loaded, and how an open with no provider name picks a
+// provider from Default. No verdict and no golden: every line is "observe
+// <family>-<key> <values...>" and the program exits 0.
 //
 // The provider is m9_bcrypt_testprov.dll (D642 item 1), next to this
 // program. Its header comment gives its toy algorithms, its table
@@ -26,7 +27,8 @@
 // MinwineRouterBase. Its export MinwineTestProvId tells whether a handle
 // the caller got is one of the provider's own objects: "provider#<n>",
 // else "wrapped" (or "null", or "untouched" for an out-pointer the call
-// did not write).
+// did not write). "at-buffer=yes|no" says whether a handle equals the
+// object buffer the caller gave.
 //
 // Line conventions (as m9_bcrypt_config_probe's, D634): NTSTATUSes and
 // flags in hex, an exception as "exc:<code>", a missing export as
@@ -37,27 +39,40 @@
 //
 // The probe changes the machine's CNG configuration only through names of
 // its own: the providers "Minwine Router Provider" and its variants
-// "... V1", "... V0", "... Fail", "... NoTable" and "... NullTable", all
-// registered (BCryptRegisterProvider, CRYPT_LOCAL, user mode) on the
-// bare file name of a copy of the provider in the system directory,
-// minwine_m9_bcrypt_testprov.dll (D643: run r1 registered the full path
-// next to this program, which 26100 does not load), and the toy
-// algorithms' functions in the Default context. The image family
-// registers "Minwine Router Provider Image" by bare name, full System32
-// path, a path whose directory does not exist, and r1's path. The cleanup
-// family deletes the copy ("copy-removed=yes|no" on the digest line). The setup family removes leftovers of an earlier run first and
-// takes digests of Configuration and Providers; the cleanup family undoes
-// everything and prints "observe cleanup-digest cfg-restored=yes|no
-// prov-restored=yes|no". Windows' own algorithms never get the provider.
+// "... V1", "... V0", "... Fail", "... NoTable", "... NullTable" and
+// "... NoProps", all registered (BCryptRegisterProvider, CRYPT_LOCAL, user
+// mode) on the bare file name of a copy of the provider in the system
+// directory, minwine_m9_bcrypt_testprov.dll (D643: 26100 loads a
+// provider's file name from System32 only), and the toy algorithms'
+// functions in the Default context. The image family registers "Minwine
+// Router Provider Image" by bare name, full System32 path, a path whose
+// directory does not exist, and r1's path next to this program.
 //
-// Families, each in its own thread (m9probe.h's runner, at most 60 s,
-// exceptions caught), output flushed around each: setup, image, hash,
-// unnamed, cipher, asym, agree, sign, rng, kdf, mix, lifetime, nulltable (the NULL
-// table variant, which may crash Windows' bcrypt.dll: late, so only
-// cleanup follows it, and cleanup still runs after a caught exception)
-// and cleanup. "--skip-<family>" on the command line leaves a family out.
-// bcrypt.dll and advapi32's registry functions are resolved at run time,
-// so the probe also runs where exports are missing.
+// Processes (D644 item 9). The program itself runs the setup family
+// (removes leftovers of an earlier run, copies the provider into the
+// system directory, takes digests of Configuration and Providers,
+// registers the providers), then each provider family as a child,
+// "<this program>" --child <family>, whose stdout and stderr come back
+// through a pipe and are copied to this program's stdout, followed by
+// "observe <family>-child-exit <code>" (decimal; "observe
+// <family>-child-start error=<n>" when it did not start). Each family thus
+// meets a fresh bcrypt.dll router and its own image load. The program never
+// loads the provider, so the cleanup family (undo everything, delete the
+// copy) runs last in it and prints "observe cleanup-digest
+// cfg-restored=yes|no prov-restored=yes|no copy-removed=yes|no". A child
+// runs only its family: no start or done line, no setup, no cleanup, no
+// digest.
+//
+// Families: setup; the children image, hash, unnamed-prov, unnamed-v0top,
+// unnamed-notabletop, unnamed-failtop, unnamed-failonly,
+// unnamed-nopropstop, unnamed-cache (one Default configuration each,
+// restored by the child), cipher, asym, agree, sign, rng, kdf, mix,
+// lifetime, nulltable (the NULL table, which crashes Windows' bcrypt.dll)
+// and noprops; cleanup. Each runs in its own thread (m9probe.h's runner,
+// at most 60 s, exceptions caught). "--skip-<family>" on the command line
+// leaves a family out ("--skip-unnamed" every unnamed-* family). bcrypt.dll
+// and advapi32's registry functions are resolved at run time, so the probe
+// also runs where exports are missing.
 //
 // Header values (structures, flags, property and blob names) are those of
 // the Windows SDK's bcrypt.h and the CPDK's bcrypt_provider.h as
@@ -65,7 +80,7 @@
 //
 // Run (D642 item 3): gh workflow run m9-iocp-windows.yml --ref master
 // -f programs="m9_bcrypt_router_probe m9_bcrypt_testprov" -f runner=windows-2025
-// (build 26100); D641 records what the run settles.
+// (build 26100); D641 and D644 record what the runs settle.
 
 #include "m9probe.h"
 
@@ -249,10 +264,10 @@ static enumfnprov_fn pEnumFnProv;
 #define PAT_PTR ((void *)0x5A5A5A5A5A5A5A5Aull)
 #define PAT_U32 0xA5A5A5A5u
 
-enum { V_PROV, V_V1, V_V0, V_FAIL, V_NOTABLE, V_NULLTABLE };
-static const WCHAR *const pnames_[6] = {PROV,           PROV L" V1",      PROV L" V0",
-                                        PROV L" Fail", PROV L" NoTable", PROV L" NullTable"};
-static const char *const pkeys_[6] = {"prov", "v1", "v0", "fail", "notable", "nulltable"};
+enum { V_PROV, V_V1, V_V0, V_FAIL, V_NOTABLE, V_NULLTABLE, V_NOPROPS, NVAR };
+static const WCHAR *const pnames_[NVAR] = {PROV,           PROV L" V1",        PROV L" V0",     PROV L" Fail",
+                                           PROV L" NoTable", PROV L" NullTable", PROV L" NoProps"};
+static const char *const pkeys_[NVAR] = {"prov", "v1", "v0", "fail", "notable", "nulltable", "noprops"};
 static const WCHAR *const algs_[8] = {0, A_CIPHER, A_HASH, A_ASYM, A_AGREE, A_SIGN, A_RNG, A_KDF};
 
 // ------------------------------------------------------------ the provider's records
@@ -444,6 +459,13 @@ static void kh(const char *k, BH h) {
     }
 }
 
+/// " at-buffer=yes|no" after a create or duplicate that succeeded: is the
+/// handle the caller got the object buffer it gave (D644 item 5)?
+static void kat(BH h, const void *buf) {
+    if (ok() && h != PAT_PTR)
+        kyn("at-buffer", h == (BH)buf);
+}
+
 /// " st=<status> res=<n>[ out=<hex>]": a call that fills `p`.
 static void kres(ULONG res, const UCHAR *p) {
     kst("st");
@@ -454,9 +476,11 @@ static void kres(ULONG res, const UCHAR *p) {
 
 // ------------------------------------------------------------ loading
 
+static int child_;  // running as "--child <family>"
+
 static FARPROC gp(HMODULE m, const char *n) {
     FARPROC p = m ? GetProcAddress(m, n) : 0;
-    if (!p) {
+    if (!p && !child_) {
         out("observe missing ");
         out(n);
         out("\n");
@@ -477,11 +501,13 @@ static void load_all(void) {
     hb = LoadLibraryW(L"bcrypt.dll");
     DWORD e = GetLastError();
     ha = LoadLibraryW(L"advapi32.dll");
-    out("observe load-modules");
-    ks("bcrypt", hb ? "set" : "null");
-    kd("error", hb ? 0 : (long long)e);
-    ks("advapi32", ha ? "set" : "null");
-    out("\n");
+    if (!child_) {
+        out("observe load-modules");
+        ks("bcrypt", hb ? "set" : "null");
+        kd("error", hb ? 0 : (long long)e);
+        ks("advapi32", ha ? "set" : "null");
+        out("\n");
+    }
     GP(pOpen, "BCryptOpenAlgorithmProvider");
     GP(pClose, "BCryptCloseAlgorithmProvider");
     GP(pGet, "BCryptGetProperty");
@@ -785,6 +811,7 @@ static BH genkey(const char *a, BH alg, UCHAR *obj, ULONG cbObj, const char *sec
     L(a);
     kst("st");
     kh("k", k);
+    kat(k, obj);
     nl();
     return ok() && k != PAT_PTR ? k : 0;
 }
@@ -925,7 +952,7 @@ static void default_rm(const char *a, int v) {
 
 /// Every provider of MinwineToyHash out of Default, then the function.
 static void default_restore(const char *a) {
-    for (int v = 0; v < 6; v++)
+    for (int v = 0; v < NVAR; v++)
         CALL(pRmFnProv, P_CRYPT_LOCAL, L"Default", 2, A_HASH, pnames_[v]);
     // The function's key (adding a provider creates it): configuring it
     // with NULL deletes it (config probe r2 `r2-configure-fn-null`), so
@@ -941,11 +968,11 @@ static void default_restore(const char *a) {
 }
 
 /// Undo whatever an earlier run (or this one) left: the toy functions'
-/// providers in Default, the functions, the six registrations.
+/// providers in Default, the functions, the seven registrations.
 static void sweep(const char *a) {
     int fp = 0, fn = 0, un = 0;
     for (ULONG i = 1; i <= 7; i++)
-        for (int v = 0; v < 6; v++) {
+        for (int v = 0; v < NVAR; v++) {
             CALL(pRmFnProv, P_CRYPT_LOCAL, L"Default", i, algs_[i], pnames_[v]);
             fp += ok();
         }
@@ -954,7 +981,7 @@ static void sweep(const char *a) {
         CALL(pRmFn, P_CRYPT_LOCAL, L"Default", i, algs_[i]);
         fn += ok();
     }
-    for (int v = 0; v < 6; v++) {
+    for (int v = 0; v < NVAR; v++) {
         CALL(pUnregProv, pnames_[v]);
         un += ok();
     }
@@ -991,7 +1018,7 @@ static void fam_setup(void) {
     L("digest");
     ks("taken", "yes");
     nl();
-    for (int v = 0; v < 6; v++) {
+    for (int v = 0; v < NVAR; v++) {
         CALL(pRegProv, pnames_[v], 0, v == V_PROV ? &reg_all_ : &reg_hash_);
         L2("register", pkeys_[v]);
         kst("st");
@@ -1061,26 +1088,46 @@ static void fam_hash(void) {
         close_("close-multi", hx);
         return;
     }
+    // The provider says ObjectLength 100 (D644 item 5: is the caller's
+    // answer still the provider's plus 62?) and HashBlockLength 16.
     ULONG objlen = prop_dword("prop-objlen", h, L"ObjectLength");
     prop_dword("prop-hashlen", h, L"HashDigestLength");
+    prop_dword("prop-hashblock", h, L"HashBlockLength");
     prop_name("prop-algname", h, L"AlgorithmName");
     if (objlen == 0 || objlen > 1024)
         objlen = 64;
-    zero(rbase_, 4096);
+    zero(rbase_, 8192);
 
-    BH hb_ = PAT_PTR, hn = PAT_PTR, hs = PAT_PTR, hd = PAT_PTR;
+    BH hb_ = PAT_PTR, hn = PAT_PTR, hs = PAT_PTR, hd = PAT_PTR, hsm = PAT_PTR;
     CALL(pCreateHash, h, &hb_, rbase_, objlen, 0, 0, 0);
     L("create-base");
     kst("st");
     kh("h", hb_);
+    kat(hb_, rbase_);
     kyn("tpob", tpob_at(0));
     nl();
     if (!ok() || hb_ == PAT_PTR)
         hb_ = 0;
+    // A 16-byte object buffer, shorter than the router's 32 (D644 item 5).
+    CALL(pCreateHash, h, &hsm, rbase_ + 4096, 16, 0, 0, 0);
+    L("create-small");
+    kst("st");
+    kh("h", hsm);
+    kat(hsm, rbase_ + 4096);
+    kyn("tpob", tpob_at(4096));
+    nl();
+    if (!ok() || hsm == PAT_PTR)
+        hsm = 0;
+    if (hsm) {
+        hdata("small-data", hsm, "abc");
+        hfinish("small-finish", hsm, 8);
+        destroy_("destroy-small", pDestroyHash, hsm);
+    }
     CALL(pCreateHash, h, &hn, 0, 0, 0, 0, 0);
     L("create-null");
     kst("st");
     kh("h", hn);
+    kat(hn, 0);
     nl();
     if (!ok() || hn == PAT_PTR)
         hn = 0;
@@ -1092,6 +1139,7 @@ static void fam_hash(void) {
     L("create-secret");
     kst("st");
     kh("h", hs);
+    kat(hs, 0);
     nl();
     if (!ok() || hs == PAT_PTR)
         hs = 0;
@@ -1104,6 +1152,7 @@ static void fam_hash(void) {
     L("duplicate");
     kst("st");
     kh("h", hd);
+    kat(hd, rbase_ + 1024);
     kyn("tpob", tpob_at(1024));
     nl();
     if (!ok() || hd == PAT_PTR)
@@ -1152,6 +1201,7 @@ static void fam_hash(void) {
         L2(mk[i], "create");
         kst("st");
         kh("h", mh);
+        kat(mh, 0);
         nl();
         if (!ok() || mh == PAT_PTR)
             continue;
@@ -1184,6 +1234,7 @@ static void fam_hash(void) {
         L("v1-create");
         kst("st");
         kh("h", h1);
+        kat(h1, 0);
         nl();
         if (ok() && h1 != PAT_PTR) {
             hdata("v1-data", h1, "abc");
@@ -1222,38 +1273,78 @@ static void fam_hash(void) {
 
 // ------------------------------------------------------------ unnamed
 
-static void fam_unnamed(void) {
+// Each unnamed family is a child of its own with one Default
+// configuration (D644 items 7 and 9): does a fresh process's open with no
+// provider name follow Default's order, passing over a failing provider?
+// Each restores Default before it ends.
+
+/// Default restored, then what BCryptEnumProviders lists.
+static void unnamed_end(void) {
+    default_restore("restore");
+    L("restored");
+    kenump("providers", A_HASH);
+    nl();
+}
+
+/// An open of MinwineToyHash with no provider name, and its close.
+static void unnamed_open(const char *a, const char *c) {
+    BH h = open2(a, 0, A_HASH, 0, 0, 1);
+    close_(c, h);
+}
+
+/// Default lists "Minwine Router Provider" only; then every variant by name.
+static void fam_unnamed_prov(void) {
     default_add("add", V_PROV);
     L("after-add");
     kenuma("algorithms");
     kenump("providers", A_HASH);
     nl();
-    BH h = open2("open", 0, A_HASH, 0, 0, 1);
-    close_("close", h);
-    // Each failing variant first in Default, "Minwine Router Provider"
-    // second: is it passed over, and with which status when it is not?
-    static const int vs[] = {V_V0, V_NOTABLE, V_FAIL};
-    for (unsigned i = 0; i < N(vs); i++) {
-        default_add("top", vs[i]);
-        BH hv = open2("top-open", pkeys_[vs[i]], A_HASH, 0, 0, 1);
-        close_("top-close", hv);
-        default_rm("top-remove", vs[i]);
-    }
-    // Every variant by name.
+    unnamed_open("open", "close");
     static const int named[] = {V_V1, V_V0, V_NOTABLE, V_FAIL};
     for (unsigned i = 0; i < N(named); i++) {
         BH hv = open2("named", pkeys_[named[i]], A_HASH, pnames_[named[i]], 0, 1);
         close_("named-close", hv);
     }
-    // Only the failing provider left in Default.
-    default_add("fail-only", V_FAIL);
-    default_rm("fail-only-remove", V_PROV);
-    BH hf = open2("fail-only-open", 0, A_HASH, 0, 0, 1);
-    close_("fail-only-close", hf);
-    default_restore("restore");
-    L("restored");
-    kenump("providers", A_HASH);
-    nl();
+    unnamed_end();
+}
+
+/// Default lists variant `v` first, "Minwine Router Provider" second.
+static void unnamed_top(int v) {
+    default_add("add", V_PROV);
+    default_add("top", v);
+    unnamed_open("open", "close");
+    unnamed_end();
+}
+static void fam_unnamed_v0top(void) {
+    unnamed_top(V_V0);
+}
+static void fam_unnamed_notabletop(void) {
+    unnamed_top(V_NOTABLE);
+}
+static void fam_unnamed_failtop(void) {
+    unnamed_top(V_FAIL);
+}
+static void fam_unnamed_nopropstop(void) {
+    unnamed_top(V_NOPROPS);
+}
+
+/// Default lists the failing provider only.
+static void fam_unnamed_failonly(void) {
+    default_add("add", V_FAIL);
+    unnamed_open("open", "close");
+    unnamed_end();
+}
+
+/// One process, Default changed between its opens: [PROV], then [Fail,
+/// PROV], then [Fail]. A choice made once per process would keep PROV.
+static void fam_unnamed_cache(void) {
+    default_add("add", V_PROV);
+    unnamed_open("open-1", "close-1");
+    default_add("top", V_FAIL);
+    unnamed_open("open-2", "close-2");
+    default_rm("remove", V_PROV);
+    unnamed_open("open-3", "close-3");
+    unnamed_end();
 }
 
 // ------------------------------------------------------------ cipher
@@ -1266,11 +1357,17 @@ static void fam_cipher(void) {
     prop_dword("prop-blocklen", a, L"BlockLength");
     if (objlen == 0 || objlen > 1024)
         objlen = 64;
-    zero(rbase_, 4096);
+    zero(rbase_, 8192);
     BH k1 = genkey("key", a, rbase_, objlen, "0123456789abcdef");
     L("key-tpob");
     kyn("base0", tpob_at(0));
     nl();
+    // A 16-byte object buffer, shorter than the router's 32 (D644 item 5).
+    BH ks_ = genkey("key-small", a, rbase_ + 4096, 16, "smallkey");
+    L("key-small-tpob");
+    kyn("base4096", tpob_at(4096));
+    nl();
+    destroy_("destroy-key-small", pDestroyKey, ks_);
     static const UCHAR msg[] = "hello router";
     UCHAR iv[4] = {1, 2, 3, 4}, ct[256], pt[256], blob[256], blob2[256], c2[256];
     ULONG n = xcrypt("encrypt", pEncrypt, k1, msg, 12, iv, 4, ct);
@@ -1286,6 +1383,7 @@ static void fam_cipher(void) {
     L("import-key2");
     kst("st");
     kh("k", k3);
+    kat(k3, 0);
     nl();
     if (!ok() || k3 == PAT_PTR)
         k3 = 0;
@@ -1301,6 +1399,7 @@ static void fam_cipher(void) {
     L("duplicate");
     kst("st");
     kh("k", k4);
+    kat(k4, rbase_ + 2048);
     kyn("tpob", tpob_at(2048));
     nl();
     if (!ok() || k4 == PAT_PTR)
@@ -1352,6 +1451,8 @@ static void fam_asym(void) {
     BH a = open_("open", A_ASYM, PROV, 0);
     if (skipped(a))
         return;
+    // The provider says PaddingSchemes 1 (D644 item 2).
+    prop_dword("prop-padding", a, L"PaddingSchemes");
     BH k = genkp("keypair", a, 512);
     static const UCHAR msg[] = "asym data";
     static UCHAR hash8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
@@ -1655,6 +1756,16 @@ static void fam_nulltable(void) {
     close_("named-close", hn);
 }
 
+// ------------------------------------------------------------ noprops
+
+// The variant whose GetProperty refuses HashBlockLength (D644 item 9): the
+// open fails after the router's question, as r2's did for every hash open.
+// It is registered for the hash interface only.
+static void fam_noprops(void) {
+    BH h = open_("open", A_HASH, pnames_[V_NOPROPS], 0);
+    close_("close", h);
+}
+
 // ------------------------------------------------------------ cleanup
 
 static void fam_cleanup(void) {
@@ -1687,40 +1798,189 @@ static void fam_cleanup(void) {
         regtree("cleanup-prov", PROV_ROOT, 1);
 }
 
+// ------------------------------------------------------------ children
+
+typedef struct {
+    const char *name;
+    void (*fn)(void);
+} FAM;
+
+// The provider families, each in a child of its own (D644 item 9), in
+// this order; nulltable late.
+static const FAM children_[] = {{"image", fam_image},
+                                {"hash", fam_hash},
+                                {"unnamed-prov", fam_unnamed_prov},
+                                {"unnamed-v0top", fam_unnamed_v0top},
+                                {"unnamed-notabletop", fam_unnamed_notabletop},
+                                {"unnamed-failtop", fam_unnamed_failtop},
+                                {"unnamed-failonly", fam_unnamed_failonly},
+                                {"unnamed-nopropstop", fam_unnamed_nopropstop},
+                                {"unnamed-cache", fam_unnamed_cache},
+                                {"cipher", fam_cipher},
+                                {"asym", fam_asym},
+                                {"agree", fam_agree},
+                                {"sign", fam_sign},
+                                {"rng", fam_rng},
+                                {"kdf", fam_kdf},
+                                {"mix", fam_mix},
+                                {"lifetime", fam_lifetime},
+                                {"nulltable", fam_nulltable},
+                                {"noprops", fam_noprops}};
+
+static WCHAR selfpath_[MAX_PATH + 1];
+static WCHAR childcmd_[MAX_PATH + 64];
+
+/// Run this program as "--child <name>" and copy its stdout and stderr
+/// (one pipe) through, then "observe <name>-child-exit <code>" (as
+/// m9_bcrypt_config_probe's run_child).
+static void run_child(const char *name) {
+    DWORD n = GetModuleFileNameW(0, selfpath_, MAX_PATH);
+    selfpath_[n < MAX_PATH ? n : MAX_PATH] = 0;
+    WCHAR *c = childcmd_;
+    *c++ = '"';
+    c = wput(c, selfpath_);
+    *c++ = '"';
+    c = wput(c, L" --child ");
+    for (const char *p = name; *p; p++)
+        *c++ = (WCHAR)*p;
+    *c = 0;
+    SECURITY_ATTRIBUTES sa = {sizeof sa, 0, TRUE};
+    HANDLE rd = 0, wr = 0;
+    if (!CreatePipe(&rd, &wr, &sa, 0)) {
+        out("observe ");
+        out(name);
+        out("-child-start");
+        kd("pipe-error", GetLastError());
+        out("\n");
+        return;
+    }
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si;
+    zero(&si, sizeof si);
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = wr;
+    si.hStdError = wr;
+    si.hStdInput = 0;
+    PROCESS_INFORMATION pi;
+    zero(&pi, sizeof pi);
+    BOOL started = CreateProcessW(0, childcmd_, 0, 0, TRUE, 0, 0, 0, &si, &pi);
+    DWORD e = started ? 0 : GetLastError();
+    CloseHandle(wr);
+    if (!started) {
+        out("observe ");
+        out(name);
+        out("-child-start");
+        kd("error", e);
+        out("\n");
+        CloseHandle(rd);
+        return;
+    }
+    static char cbuf[4096];
+    for (;;) {
+        DWORD got = 0;
+        if (!ReadFile(rd, cbuf, sizeof cbuf, &got, 0) || got == 0)
+            break;
+        out_n(cbuf, got);
+    }
+    DWORD w = WaitForSingleObject(pi.hProcess, 120000);
+    DWORD code = 0;
+    GetExitCodeProcess(pi.hProcess, &code);
+    out("observe ");
+    out(name);
+    out("-child-exit ");
+    if (w != WAIT_OBJECT_0)
+        out("timeout");
+    else
+        dec(code);
+    out("\n");
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    CloseHandle(rd);
+}
+
+/// "--child <name>": that one family, nothing else; exit 0.
+static void child_entry(int at) {
+    const WCHAR *cl = GetCommandLineW();
+    while (cl[at] == ' ')
+        at++;
+    char name[32];
+    unsigned n = 0;
+    while (cl[at] && cl[at] != ' ' && n < sizeof name - 1)
+        name[n++] = (char)cl[at++];
+    name[n] = 0;
+    child_ = 1;
+    load_all();
+    find_dll();
+    const FAM *f = 0;
+    for (unsigned i = 0; i < N(children_); i++)
+        if (same(name, children_[i].name))
+            f = &children_[i];
+    if (f) {
+        fam(f->name, f->fn);
+        tpflush();
+    } else {
+        obs_s("child", "unknown-family", name);
+    }
+    // The provider's records from here on (DllMain detach) are dropped.
+    done_ = 1;
+    FlushFileBuffers(GetStdHandle(STD_OUTPUT_HANDLE));
+    ExitProcess(0);
+}
+
+/// "--skip-<name>" on the command line ("--skip-unnamed" for every
+/// unnamed-* family): "observe family-skipped <name>" and 1.
+static int skip_(const char *name) {
+    char sw[40] = "--skip-";
+    unsigned k = 7;
+    for (const char *p = name; *p && k < sizeof sw - 1; p++)
+        sw[k++] = *p;
+    sw[k] = 0;
+    int skip = arg_at(sw) != 0;
+    const char *u = "unnamed-";
+    unsigned j = 0;
+    while (u[j] && name[j] == u[j])
+        j++;
+    if (!u[j] && arg_at("--skip-unnamed"))
+        skip = 1;
+    if (skip)
+        obs_s("family", "skipped", name);
+    return skip;
+}
+
 // ------------------------------------------------------------ entry
 
 void entry(void) {
     InitializeCriticalSection(&tpcs_);
+    int at = arg_at("--child");
+    if (at)
+        child_entry(at);
     out("m9 bcrypt router probe: start\n");
     load_all();
     find_dll();
-    static const struct {
-        const char *name;
-        void (*fn)(void);
-    } fams[] = {{"setup", fam_setup}, {"image", fam_image}, {"hash", fam_hash},         {"unnamed", fam_unnamed},   {"cipher", fam_cipher},
-                {"asym", fam_asym},   {"agree", fam_agree},       {"sign", fam_sign},         {"rng", fam_rng},
-                {"kdf", fam_kdf},     {"mix", fam_mix},           {"lifetime", fam_lifetime}, {"nulltable", fam_nulltable},
-                {"cleanup", fam_cleanup}};
-    // "--skip-<family>" on the command line leaves that family out. Output
-    // is flushed around each family, so a run that ends abruptly keeps
-    // every line written before it.
+    // Output is flushed around each family, so a run that ends abruptly
+    // keeps every line written before it.
     HANDLE so = GetStdHandle(STD_OUTPUT_HANDLE);
-    for (unsigned i = 0; i < N(fams); i++) {
-        char sw[32] = "--skip-";
-        unsigned k = 7;
-        for (const char *p = fams[i].name; *p && k < sizeof sw - 1; p++)
-            sw[k++] = *p;
-        sw[k] = 0;
-        if (arg_at(sw)) {
-            obs_s("family", "skipped", fams[i].name);
-            continue;
-        }
+    int alive = 1;
+    if (!skip_("setup")) {
         FlushFileBuffers(so);
-        int ok_ = fam(fams[i].name, fams[i].fn);
+        alive = fam("setup", fam_setup);
         tpflush();
         FlushFileBuffers(so);
-        if (!ok_)
-            break;
+    }
+    for (unsigned i = 0; alive && i < N(children_); i++) {
+        if (skip_(children_[i].name))
+            continue;
+        FlushFileBuffers(so);
+        run_child(children_[i].name);
+        FlushFileBuffers(so);
+    }
+    // Cleanup runs even when setup timed out: the copy and the
+    // registrations must not stay behind.
+    if (!skip_("cleanup")) {
+        fam("cleanup", fam_cleanup);
+        tpflush();
+        FlushFileBuffers(so);
     }
     out("observe final");
     kload();

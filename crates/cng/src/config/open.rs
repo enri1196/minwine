@@ -56,8 +56,8 @@ pub trait Loader {
     fn unload(&mut self, module: u64);
     /// The router's open (D641 item 2): `Get*Interface` at `f` for `iface`
     /// with the registered `provider` name and `alg`, the table checked, the
-    /// algorithm opened through it and its wrapper handed out. On success
-    /// the module's load reference passes to the wrapper (D641 item 6);
+    /// algorithm opened through it and its wrapper handed out. The module's
+    /// load reference is the router's whatever the outcome (D644 item 4);
     /// the status.
     fn route(&mut self, module: u64, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> u32;
 }
@@ -133,9 +133,9 @@ pub fn serves(reg: &Registration, alg: &[u16], class: Option<u32>) -> bool {
 /// `name` (D639 item 5, D641 item 2): the loader's failure unchanged
 /// (`STATUS_DLL_NOT_FOUND` for an absent image, r1 `provider-open`, r2
 /// `r2-open-full-absent`); no table export `STATUS_ENTRYPOINT_NOT_FOUND`;
-/// with the export, the router's open ([`Loader::route`]). A module that
-/// fails is unloaded again; one that opens stays loaded while the
-/// provider's objects live.
+/// with the export, the router's open ([`Loader::route`]). A module without
+/// the export is unloaded again; one with it stays loaded for the process
+/// (D644 item 4).
 pub fn open_registered(
     loader: &mut impl Loader,
     name: &[u16],
@@ -149,14 +149,15 @@ pub fn open_registered(
         Err(e) => return e,
     };
     let found = iface.and_then(|i| Some((i, loader.export(module, table_export(i)?)?)));
-    let status = match found {
+    match found {
+        // The module is the router's now, whatever the open's outcome
+        // (D644 item 4: 26100 keeps it loaded).
         Some((i, f)) => loader.route(module, f, i, name, alg),
-        None => ENTRYPOINT_NOT_FOUND,
-    };
-    if status != SUCCESS {
-        loader.unload(module);
+        None => {
+            loader.unload(module);
+            ENTRYPOINT_NOT_FOUND
+        }
     }
-    status
 }
 
 /// The providers `Default` resolves `alg` to (interface `iface`, 0 to infer

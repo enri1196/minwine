@@ -1169,6 +1169,11 @@ pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64
         Ok(k) => k,
         Err(e) => return e,
     };
+    // A third-party provider's public key (Task 39, D644 item 6: router
+    // probe r2 `mix-agree-ecdh-toy st=0xc000000d`).
+    if crate::router::of(public).is_some() {
+        return INVALID_PARAMETER;
+    }
     let kq = match asym_key(public, INVALID_HANDLE) {
         Ok(k) => k,
         Err(e) => return e,

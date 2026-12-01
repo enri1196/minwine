@@ -2,12 +2,12 @@
 // output: dll
 // cflags: -ffreestanding -fno-builtin
 //
-// M9 Task 39 slice 3 (D642 item 1): a third-party CNG provider for the
-// router probe, m9_bcrypt_router_probe (D641, D642). It exports the seven
-// Get*Interface functions with bcrypt_provider.h's prototypes and tables
-// (the Cryptographic Provider Development Kit's header as
-// microsoft/win32metadata republishes it, D633), MinwineTestProvId, and
-// nothing else. kernel32 is its only import. No Windows algorithm is
+// M9 Task 39 slice 3 (D642 item 1, D644 item 9): a third-party CNG
+// provider for the router probe, m9_bcrypt_router_probe (D641, D642, D644).
+// It exports the seven Get*Interface functions with bcrypt_provider.h's
+// prototypes and tables (the Cryptographic Provider Development Kit's
+// header as microsoft/win32metadata republishes it, D633),
+// MinwineTestProvId, and nothing else. kernel32 is its only import. No Windows algorithm is
 // registered or replaced: each interface answers one toy algorithm of its
 // own, and its Get*Interface answers STATUS_NOT_FOUND (0xC0000225) for
 // any other name (names compare case-insensitively, ASCII only).
@@ -38,9 +38,14 @@
 //   STATUS_NO_SUCH_DEVICE (0xC000000E) and leaves *ppFunctionTable alone;
 // - "Minwine Router Provider NullTable": Get*Interface succeeds with a
 //   NULL table;
+// - "Minwine Router Provider NoProps" (D644 item 9): the full tables, but
+//   their GetProperty refuses HashBlockLength and PaddingSchemes with
+//   STATUS_NOT_SUPPORTED (recorded as usual), the properties bcrypt.dll
+//   asks at open (D644 item 2);
 // - any other name: the full tables (the name is in the record).
-// The variants change the hash table only; the other interfaces answer
-// their full tables for every name except NoTable and NullTable.
+// The variants change the hash table only (NoProps: the hash and the
+// asymmetric encryption tables); the other interfaces answer their full
+// tables for every name except NoTable and NullTable.
 //
 // Objects. Every algorithm, hash, multi-hash, key and secret is a
 // HeapAlloc(GetProcessHeap()) block with a magic, a kind and a number from
@@ -65,9 +70,11 @@
 //   BCRYPT_MULTI_HASH_OPERATION (24 bytes each: iHash, hashOperation 1
 //   data or 2 finish, pbBuffer, cbBuffer) and applies them in order.
 // - Properties (every table's GetProperty, any object): ObjectLength
-//   DWORD 64; HashDigestLength DWORD 8 (hash interface); BlockLength
-//   DWORD 1 (cipher interface); KeyLength DWORD 8 * key length (keys);
-//   AlgorithmName the toy name with its terminator. Anything else is
+//   DWORD 100 on the hash interface's objects, 64 on the others;
+//   HashDigestLength DWORD 8 and HashBlockLength DWORD 16 (hash
+//   interface); PaddingSchemes DWORD 1 (asymmetric encryption interface);
+//   BlockLength DWORD 1 (cipher interface); KeyLength DWORD 8 * key length
+//   (keys); AlgorithmName the toy name with its terminator. Anything else is
 //   STATUS_NOT_SUPPORTED. A NULL output answers the size; a short one
 //   STATUS_BUFFER_TOO_SMALL (0xC0000023) with the size. SetProperty
 //   records the name and size and succeeds.
@@ -487,7 +494,9 @@ static NTS WINAPI e_CloseAlgorithmProvider(void *h, ULONG flags) {
     return st;
 }
 
-static NTS WINAPI e_GetProperty(void *h, const WCHAR *prop, PUCHAR out, ULONG cbOut, ULONG *pcb, ULONG flags) {
+/// GetProperty; `noprops`: HashBlockLength and PaddingSchemes refused
+/// (the NoProps variant).
+static NTS getprop_(int noprops, void *h, const WCHAR *prop, PUCHAR out, ULONG cbOut, ULONG *pcb, ULONG flags) {
     LB l;
     lstart(&l, "GetProperty");
     NTS st = 0;
@@ -502,9 +511,13 @@ static NTS WINAPI e_GetProperty(void *h, const WCHAR *prop, PUCHAR out, ULONG cb
         if (!prop || !pcb)
             st = ST_INVALID_PARAMETER;
         else if (weq_(prop, L"ObjectLength"))
-            dw = 64;
+            dw = o->iface == 2 ? 100 : 64;
         else if (weq_(prop, L"HashDigestLength") && o->iface == 2)
             dw = 8;
+        else if (weq_(prop, L"HashBlockLength") && o->iface == 2 && !noprops)
+            dw = 16;
+        else if (weq_(prop, L"PaddingSchemes") && o->iface == 3 && !noprops)
+            dw = 1;
         else if (weq_(prop, L"BlockLength") && o->iface == 1)
             dw = 1;
         else if (weq_(prop, L"KeyLength") && o->kind == K_KEY)
@@ -529,6 +542,14 @@ static NTS WINAPI e_GetProperty(void *h, const WCHAR *prop, PUCHAR out, ULONG cb
         lkd(&l, "res", n);
     lsend(&l);
     return st;
+}
+
+static NTS WINAPI e_GetProperty(void *h, const WCHAR *prop, PUCHAR out, ULONG cbOut, ULONG *pcb, ULONG flags) {
+    return getprop_(0, h, prop, out, cbOut, pcb, flags);
+}
+static NTS WINAPI e_GetPropertyNoProps(void *h, const WCHAR *prop, PUCHAR out, ULONG cbOut, ULONG *pcb,
+                                       ULONG flags) {
+    return getprop_(1, h, prop, out, cbOut, pcb, flags);
 }
 
 static NTS WINAPI e_SetProperty(void *h, const WCHAR *prop, PUCHAR in, ULONG cbIn, ULONG flags) {
@@ -1223,24 +1244,31 @@ _Static_assert(__builtin_offsetof(TABLE, e) == 8, "x64 table layout: entries at 
 
 #define F(f) ((void *)(f))
 #define COMMON(open) F(open), F(e_GetProperty), F(e_SetProperty), F(e_CloseAlgorithmProvider)
+#define COMMON_NOPROPS(open) F(open), F(e_GetPropertyNoProps), F(e_SetProperty), F(e_CloseAlgorithmProvider)
 
 // BCRYPT_CIPHER_FUNCTION_TABLE
 static const TABLE cipher_t = {{1, 0},
                                {COMMON(e_OpenCipher), F(e_GenerateKey), F(e_CEncrypt), F(e_CDecrypt), F(e_ImportKey),
                                 F(e_ExportKey), F(e_DuplicateKey), F(e_DestroyKey)}};
 // BCRYPT_HASH_FUNCTION_TABLE at 2.0, 1.0 (nine entries and two extra
-// words), 0.0, and the failing open.
-#define HASH9(open)                                                                                                    \
-    COMMON(open), F(e_CreateHash), F(e_HashData), F(e_FinishHash), F(e_DuplicateHash), F(e_DestroyHash)
+// words), 0.0, the failing open, and NoProps's.
+#define HASH5 F(e_CreateHash), F(e_HashData), F(e_FinishHash), F(e_DuplicateHash), F(e_DestroyHash)
+#define HASH9(open) COMMON(open), HASH5
 static const TABLE hash_t2 = {{2, 0}, {HASH9(e_OpenHash), F(e_CreateMultiHash), F(e_ProcessMultiOperations)}};
 static const TABLE hash_t1 = {{1, 0}, {HASH9(e_OpenHash), F(e_V1Extra1), F(e_V1Extra2)}};
 static const TABLE hash_t0 = {{0, 0}, {HASH9(e_OpenHash), F(e_CreateMultiHash), F(e_ProcessMultiOperations)}};
 static const TABLE hash_fail = {{2, 0}, {HASH9(e_OpenHashFail), F(e_CreateMultiHash), F(e_ProcessMultiOperations)}};
+static const TABLE hash_noprops = {
+    {2, 0}, {COMMON_NOPROPS(e_OpenHash), HASH5, F(e_CreateMultiHash), F(e_ProcessMultiOperations)}};
 // BCRYPT_ASYMMETRIC_ENCRYPTION_FUNCTION_TABLE
 static const TABLE asym_t = {{1, 0},
                              {COMMON(e_OpenAsym), F(e_GenerateKeyPair), F(e_FinalizeKeyPair), F(e_AEncrypt),
                               F(e_ADecrypt), F(e_ImportKeyPair), F(e_ExportKey), F(e_DestroyKey), F(e_SignHash),
                               F(e_VerifySignature)}};
+static const TABLE asym_noprops = {{1, 0},
+                                   {COMMON_NOPROPS(e_OpenAsym), F(e_GenerateKeyPair), F(e_FinalizeKeyPair),
+                                    F(e_AEncrypt), F(e_ADecrypt), F(e_ImportKeyPair), F(e_ExportKey), F(e_DestroyKey),
+                                    F(e_SignHash), F(e_VerifySignature)}};
 // BCRYPT_SECRET_AGREEMENT_FUNCTION_TABLE
 static const TABLE agree_t = {{1, 0},
                               {COMMON(e_OpenAgree), F(e_SecretAgreement), F(e_DeriveKey), F(e_DestroySecret),
@@ -1259,15 +1287,17 @@ static const TABLE kdf_t = {{1, 0},
 
 // ------------------------------------------------------------ Get*Interface
 
-enum { V_FULL, V_V1, V_V0, V_FAIL, V_NOTABLE, V_NULLTABLE, V_OTHER };
+enum { V_FULL, V_V1, V_V0, V_FAIL, V_NOTABLE, V_NULLTABLE, V_NOPROPS, V_OTHER };
 
 static int variant_(const WCHAR *p) {
     static const WCHAR *const names[] = {
-        L"Minwine Router Provider",      L"Minwine Router Provider V1",      L"Minwine Router Provider V0",
-        L"Minwine Router Provider Fail", L"Minwine Router Provider NoTable", L"Minwine Router Provider NullTable"};
+        L"Minwine Router Provider",         L"Minwine Router Provider V1",
+        L"Minwine Router Provider V0",      L"Minwine Router Provider Fail",
+        L"Minwine Router Provider NoTable", L"Minwine Router Provider NullTable",
+        L"Minwine Router Provider NoProps"};
     if (!p)
         return V_OTHER;
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++)
         if (wieq(p, names[i]))
             return i;
     return V_OTHER;
@@ -1295,7 +1325,13 @@ static NTS getif_(const char *name, ULONG iface, const WCHAR *prov, const WCHAR 
         static const TABLE *const tables[8] = {0, &cipher_t, &hash_t2, &asym_t, &agree_t, &sign_t, &rng_t, &kdf_t};
         t = tables[iface];
         if (iface == 2)
-            t = v == V_V1 ? &hash_t1 : v == V_V0 ? &hash_t0 : v == V_FAIL ? &hash_fail : &hash_t2;
+            t = v == V_V1        ? &hash_t1
+                : v == V_V0      ? &hash_t0
+                : v == V_FAIL    ? &hash_fail
+                : v == V_NOPROPS ? &hash_noprops
+                                 : &hash_t2;
+        else if (iface == 3 && v == V_NOPROPS)
+            t = &asym_noprops;
         *pp = (void *)t;
     }
     lend(&l, st);

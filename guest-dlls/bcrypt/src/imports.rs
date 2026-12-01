@@ -38,6 +38,7 @@ macro_rules! imports {
 imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
     fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
+    fn RtlSizeHeap(heap: u64, flags: u32, ptr: u64) -> u64;
     fn RtlRaiseStatus(status: u32) -> ();
     fn NtOpenFile(handle: u64, access: u32, oa: u64, iosb: u64, share: u32, options: u32) -> u32;
     fn NtClose(handle: u64) -> u32;
