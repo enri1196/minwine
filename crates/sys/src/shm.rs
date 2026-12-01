@@ -454,6 +454,85 @@ mod tests {
         a.mutex_unlock(64);
     }
 
+    /// Two mutexes and a word of the map [`a_process_killed_holding_the_mutex_is_a_dead_owner`]
+    /// and its child share.
+    const LOCK_A: usize = 0;
+    const LOCK_B: usize = 64;
+    const WORD: usize = 128;
+
+    /// The child of the test below, in its own process (`MINWINE_SHM_TEST`
+    /// set): the map arrives as descriptor 3, a pipe to the parent as 4. It
+    /// takes both mutexes, writes the word, says so, and waits to be killed.
+    #[test]
+    fn locker_child() {
+        use std::io::Write;
+        if std::env::var_os("MINWINE_SHM_TEST").is_none() {
+            return;
+        }
+        let fd = adopt_fd(3).expect("the map on descriptor 3");
+        let map = SharedMap::map(fd.as_fd(), 4096).unwrap();
+        assert!(!map.mutex_lock(LOCK_A).unwrap());
+        assert!(!map.mutex_lock(LOCK_B).unwrap());
+        map.u64_at(WORD).store(0x5EED, Ordering::Release);
+        let mut parent = std::fs::File::from(adopt_fd(4).expect("the pipe on descriptor 4"));
+        parent.write_all(b"holding").unwrap();
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+
+    /// D272's owner-death case on the primitive itself: another process
+    /// holds both mutexes and is killed with `SIGKILL`. A timed lock gives up
+    /// while it lives; once it is dead the next locker gets each mutex with
+    /// `EOWNERDEAD`, sees what the dead owner wrote, and either makes the
+    /// mutex consistent (usable again) or unlocks it as it is (then no
+    /// process can take it: `ENOTRECOVERABLE`).
+    #[test]
+    fn a_process_killed_holding_the_mutex_is_a_dead_owner() {
+        use crate::process::{ExecPlan, Exit, pidfd_kill, spawn, wait_exit};
+        use std::ffi::OsStr;
+        use std::io::Read;
+        let (fd, a) = SharedMap::create("minwine-test", 4096).unwrap();
+        a.mutex_init(LOCK_A).unwrap();
+        a.mutex_init(LOCK_B).unwrap();
+        let (mut from_child, to_parent) = std::io::pipe().unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let argv: [&OsStr; 5] = [
+            exe.as_os_str(),
+            "--exact".as_ref(),
+            "shm::tests::locker_child".as_ref(),
+            "--quiet".as_ref(),
+            "--test-threads=1".as_ref(),
+        ];
+        let env = [(OsStr::new("MINWINE_SHM_TEST"), OsStr::new("1"))];
+        let plan = ExecPlan::new(exe.as_os_str(), &argv, env, fd.as_fd(), to_parent.as_fd()).unwrap();
+        let child = {
+            let _forks = crate::test_forks::spawning();
+            spawn(&plan).unwrap()
+        };
+        // Only the child holds the pipe's write end now: if it dies before
+        // saying "holding", the read below ends instead of waiting.
+        drop((plan, to_parent));
+        let mut said = [0u8; 7];
+        from_child.read_exact(&mut said).expect("the child took both mutexes");
+        assert_eq!(&said, b"holding");
+
+        assert_eq!(a.mutex_lock_for(LOCK_A, Duration::from_millis(50)).unwrap(), None, "held by a live process");
+        pidfd_kill(child.pidfd.as_fd()).unwrap();
+        assert_eq!(wait_exit(child.pidfd.as_fd(), false, false).unwrap(), Some(Exit::Signal(9)));
+
+        assert_eq!(a.mutex_lock_for(LOCK_A, Duration::from_secs(10)).unwrap(), Some(true), "EOWNERDEAD");
+        assert_eq!(a.u64_at(WORD).load(Ordering::Acquire), 0x5EED, "the dead owner's write is there to repair");
+        a.mutex_consistent(LOCK_A).unwrap();
+        a.mutex_unlock(LOCK_A);
+        assert!(!a.mutex_lock(LOCK_A).unwrap(), "consistent again");
+        a.mutex_unlock(LOCK_A);
+
+        assert!(a.mutex_lock(LOCK_B).unwrap(), "EOWNERDEAD");
+        a.mutex_unlock(LOCK_B);
+        assert_eq!(a.mutex_lock(LOCK_B).unwrap_err().raw_os_error(), Some(libc::ENOTRECOVERABLE));
+    }
+
     #[test]
     fn ofd_locks_belong_to_their_description() {
         let _forks = crate::test_forks::closing();
