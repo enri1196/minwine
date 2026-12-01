@@ -1,0 +1,4 @@
+mask setup-enum providers: BCryptEnumProviders' registration order is kept nowhere minwine can read; the status and count are compared, the names as a set (D645 item 8)
+mask unnamed-*-after-add providers: BCryptEnumProviders' registration order is kept nowhere minwine can read; the status and count are compared, the names as a set (D645 item 8)
+mask unnamed-*-restored providers: BCryptEnumProviders' registration order is kept nowhere minwine can read; the status and count are compared, the names as a set (D645 item 8)
+m9 bcrypt router: pass
