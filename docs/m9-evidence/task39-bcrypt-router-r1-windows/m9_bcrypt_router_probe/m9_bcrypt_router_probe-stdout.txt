@@ -1,0 +1,99 @@
+m9 bcrypt router probe: start
+observe load-modules bcrypt=set error=0 advapi32=set
+observe begin-setup 
+observe setup-dll exists=yes loaded=no
+observe setup-sweep fnprov-removed=0 fn-removed=0 unregistered=0
+observe setup-digest taken=yes
+observe setup-register-prov st=0x0
+observe setup-register-v1 st=0x0
+observe setup-register-v0 st=0x0
+observe setup-register-fail st=0x0
+observe setup-register-notable st=0x0
+observe setup-register-nulltable st=0x0
+observe setup-enum algorithms=0x0:19 toy=yes providers=0x0:6:Minwine\u0020Router\u0020Provider:Minwine\u0020Router\u0020Provider\u0020V1:Minwine\u0020Router\u0020Provider\u0020V0:Minwine\u0020Router\u0020Provider\u0020Fail:Minwine\u0020Router\u0020Provider\u0020NoTable:Minwine\u0020Router\u0020Provider\u0020NullTable default=0xc0000225 loaded=no
+observe begin-hash 
+observe hash-open-exact st=0xc0000135 h=untouched loaded=no
+observe hash-open-lowerprov st=0xc0000135 h=untouched loaded=no
+observe hash-open-loweralg st=0xc0000135 h=untouched loaded=no
+observe hash-open-hmac st=0xc0000135 h=untouched loaded=no
+observe hash-open-reusable st=0xc0000135 h=untouched loaded=no
+observe hash-open-multi st=0xc0000135 h=untouched loaded=no
+observe hash-relation exact-lowerprov=n/a exact-hmac=n/a
+observe hash-skipped reason=no-handle
+observe begin-unnamed 
+observe unnamed-add-prov add-function=0x0 add=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider
+observe unnamed-after-add algorithms=0x0:19 toy=yes providers=0x0:6:Minwine\u0020Router\u0020Provider:Minwine\u0020Router\u0020Provider\u0020V1:Minwine\u0020Router\u0020Provider\u0020V0:Minwine\u0020Router\u0020Provider\u0020Fail:Minwine\u0020Router\u0020Provider\u0020NoTable:Minwine\u0020Router\u0020Provider\u0020NullTable
+observe unnamed-open st=0xc0000135 h=untouched loaded=no
+observe unnamed-top-v0 add=0x0 default=0x0:2:Minwine\u0020Router\u0020Provider\u0020V0:Minwine\u0020Router\u0020Provider
+observe unnamed-top-open-v0 st=0xc0000135 h=untouched loaded=no
+observe unnamed-top-remove-v0 st=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider
+observe unnamed-top-notable add=0x0 default=0x0:2:Minwine\u0020Router\u0020Provider\u0020NoTable:Minwine\u0020Router\u0020Provider
+observe unnamed-top-open-notable st=0xc0000135 h=untouched loaded=no
+observe unnamed-top-remove-notable st=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider
+observe unnamed-top-fail add=0x0 default=0x0:2:Minwine\u0020Router\u0020Provider\u0020Fail:Minwine\u0020Router\u0020Provider
+observe unnamed-top-open-fail st=0xc0000135 h=untouched loaded=no
+observe unnamed-top-remove-fail st=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider
+observe unnamed-named-v1 st=0xc0000135 h=untouched loaded=no
+observe unnamed-named-v0 st=0xc0000135 h=untouched loaded=no
+observe unnamed-named-notable st=0xc0000135 h=untouched loaded=no
+observe unnamed-named-fail st=0xc0000135 h=untouched loaded=no
+observe unnamed-fail-only-fail add=0x0 default=0x0:2:Minwine\u0020Router\u0020Provider\u0020Fail:Minwine\u0020Router\u0020Provider
+observe unnamed-fail-only-remove-prov st=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider\u0020Fail
+observe unnamed-fail-only-open st=0xc0000135 h=untouched loaded=no
+observe unnamed-restore configure-null=0x0 remove-function=0x0 default=0xc0000225
+observe unnamed-restored providers=0x0:6:Minwine\u0020Router\u0020Provider:Minwine\u0020Router\u0020Provider\u0020V1:Minwine\u0020Router\u0020Provider\u0020V0:Minwine\u0020Router\u0020Provider\u0020Fail:Minwine\u0020Router\u0020Provider\u0020NoTable:Minwine\u0020Router\u0020Provider\u0020NullTable
+observe begin-cipher 
+observe cipher-open st=0xc0000135 h=untouched loaded=no
+observe cipher-skipped reason=no-handle
+observe begin-asym 
+observe asym-open st=0xc0000135 h=untouched loaded=no
+observe asym-skipped reason=no-handle
+observe begin-agree 
+observe agree-open st=0xc0000135 h=untouched loaded=no
+observe agree-skipped reason=no-handle
+observe begin-sign 
+observe sign-open st=0xc0000135 h=untouched loaded=no
+observe sign-skipped reason=no-handle
+observe begin-rng 
+observe rng-open st=0xc0000135 h=untouched loaded=no
+observe rng-skipped reason=no-handle
+observe begin-kdf 
+observe kdf-open st=0xc0000135 h=untouched loaded=no
+observe kdf-skipped reason=no-handle
+observe begin-mix 
+observe mix-aes-open st=0x0 loaded=no
+observe mix-aes-key st=0x0
+observe mix-toy-open st=0xc0000135 h=untouched loaded=no
+observe mix-toy-key st=0xc0000008 k=untouched
+observe mix-toy-export-aes st=0xc0000008 res=untouched
+observe mix-aes-export-toy st=0xc0000008 res=0
+observe mix-toy-export-null size=0xc0000008 size-res=untouched st=0xc0000008 res=untouched
+observe mix-toy-import-aes st=0xc0000008 k=untouched
+observe mix-agree-open st=0xc0000135 h=untouched loaded=no
+observe mix-agree-key st=0xc0000008 k=untouched
+observe mix-ecdh-open st=0x0 loaded=no
+observe mix-ecdh-key st=0x0 finalize=0x0
+observe mix-agree-toy-ecdh st=0xc0000008 s=untouched
+observe mix-agree-ecdh-toy st=0xc0000008 s=untouched
+observe mix-toy-open2 st=0xc0000135 h=untouched loaded=no
+observe mix-toy-key2 st=0xc0000008 k=untouched
+observe mix-toy-export-toy2 st=0xc0000008 res=untouched
+observe mix-destroy-ecdh st=0x0
+observe mix-destroy-aes st=0x0
+observe mix-close-ecdh st=0x0 loaded=no
+observe mix-close-aes st=0x0 loaded=no
+observe begin-lifetime 
+observe lifetime-start loaded=no
+observe lifetime-open st=0xc0000135 h=untouched loaded=no
+observe lifetime-skipped reason=no-handle
+observe begin-nulltable 
+observe nulltable-add-prov add-function=0x0 add=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider
+observe nulltable-top-nulltable add=0x0 default=0x0:2:Minwine\u0020Router\u0020Provider\u0020NullTable:Minwine\u0020Router\u0020Provider
+observe nulltable-unnamed-open st=0xc0000135 h=untouched loaded=no
+observe nulltable-restore configure-null=0x0 remove-function=0x0 default=0xc0000225
+observe nulltable-named-open st=0xc0000135 h=untouched loaded=no
+observe begin-cleanup 
+observe cleanup-sweep fnprov-removed=0 fn-removed=0 unregistered=6
+observe cleanup-digest cfg-restored=yes prov-restored=yes
+observe final loaded=no
+m9 bcrypt router probe: done
