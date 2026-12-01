@@ -1,5 +1,4 @@
-//! Kernel facts for the host report (M9 Task 02, D216). `futex_waitv` has no
-//! `rustix` wrapper, so its probe uses `libc`.
+//! Kernel facts for the host report (M9 Task 02, D216), on `rustix` (D639).
 //!
 //! The release string comes from procfs; it identifies the kernel but does not
 //! prove a feature (D218). Features are probed separately.
@@ -7,43 +6,36 @@
 use std::fs;
 use std::io;
 
-const ENOSYS: i32 = 38;
-const EEXIST: i32 = 17;
-/// `MAP_FIXED_NOREPLACE` from `<sys/mman.h>` (Linux 4.17+). Kernels that predate
-/// it ignore unknown flags, so a success here proves nothing.
-const MAP_FIXED_NOREPLACE: i32 = 0x10_0000;
+use rustix::io::Errno;
+use rustix::mm::{MapFlags, ProtFlags};
 
 /// Check that the kernel honours `MAP_FIXED_NOREPLACE` (R11): a second mapping
 /// over a live page must fail with `EEXIST`. Both mappings are removed again.
 /// The guest range is not involved: this probe maps only its own pages.
+/// Kernels that predate the flag (Linux 4.17) ignore unknown flags, so a
+/// success there proves nothing.
 pub fn mmap_fixed_noreplace_probe() -> io::Result<()> {
     const LEN: usize = 4096;
     // SAFETY: an anonymous private mapping with no address hint; the kernel picks
     // the address and nothing existing is replaced.
-    let first = unsafe {
-        libc::mmap(std::ptr::null_mut(), LEN, libc::PROT_READ, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0)
-    };
-    if first == libc::MAP_FAILED {
-        return Err(io::Error::last_os_error());
-    }
+    let first = unsafe { rustix::mm::mmap_anonymous(std::ptr::null_mut(), LEN, ProtFlags::READ, MapFlags::PRIVATE) }?;
     // SAFETY: the same range as `first`, with MAP_FIXED_NOREPLACE. A conforming
     // kernel refuses it, so nothing mapped by `first` is replaced.
     let second = unsafe {
-        libc::mmap(first, LEN, libc::PROT_READ, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0)
+        rustix::mm::mmap_anonymous(first, LEN, ProtFlags::READ, MapFlags::PRIVATE | MapFlags::FIXED_NOREPLACE)
     };
-    let outcome = if second == libc::MAP_FAILED {
-        match io::Error::last_os_error().raw_os_error() {
-            Some(EEXIST) => Ok(()),
-            _ => Err(io::Error::last_os_error()),
+    let outcome = match second {
+        Err(Errno::EXIST) => Ok(()),
+        Err(e) => Err(e.into()),
+        Ok(second) => {
+            // SAFETY: `second` is a new mapping this probe created; unmapping it
+            // leaves `first` alone.
+            let _ = unsafe { rustix::mm::munmap(second, LEN) };
+            Err(io::Error::other("kernel accepted MAP_FIXED_NOREPLACE over a live mapping"))
         }
-    } else {
-        // SAFETY: `second` is a new mapping this probe created; unmapping it
-        // leaves `first` alone.
-        unsafe { libc::munmap(second, LEN) };
-        Err(io::Error::other("kernel accepted MAP_FIXED_NOREPLACE over a live mapping"))
     };
     // SAFETY: `first` is the page this probe mapped above and has not been unmapped.
-    unsafe { libc::munmap(first, LEN) };
+    let _ = unsafe { rustix::mm::munmap(first, LEN) };
     outcome
 }
 
@@ -56,14 +48,11 @@ pub fn release() -> io::Result<String> {
 /// waiters, which the kernel rejects with `EINVAL` once it recognises the
 /// call; only `ENOSYS` means the call is absent.
 pub fn futex_waitv_present() -> io::Result<()> {
-    // SAFETY: with zero waiters the kernel returns before it reads any
-    // pointer argument, so the null pointers are never dereferenced.
-    let r = unsafe { libc::syscall(libc::SYS_futex_waitv, 0usize, 0u32, 0u32, 0usize, 0i32) };
-    let err = io::Error::last_os_error();
-    if r < 0 && err.raw_os_error() == Some(ENOSYS) {
-        return Err(err);
+    use rustix::thread::futex::{WaitvFlags, waitv};
+    match waitv(&[], WaitvFlags::empty(), None, rustix::time::ClockId::Monotonic) {
+        Err(Errno::NOSYS) => Err(Errno::NOSYS.into()),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -81,7 +70,7 @@ mod tests {
         // A kernel without futex_waitv reports ENOSYS; either answer is valid
         // here, and `platform` classifies the result.
         if let Err(e) = futex_waitv_present() {
-            assert_eq!(e.raw_os_error(), Some(ENOSYS));
+            assert_eq!(e.raw_os_error(), Some(Errno::NOSYS.raw_os_error()));
         }
     }
 }

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-627 entries: 616 active, 11 superseded.
+628 entries: 617 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -251,7 +251,7 @@ is in `claude.md`, section "Decisions".
 | D224 | M9 ownership ledger, bounded scope and tier additions | active | — | D437, D445 | — | [D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md](D224-m9-ownership-ledger-bounded-scope-and-tier-additions.md) |
 | D225 | Pinned native dependencies and the SDL build path (M9 Task 02) | active | M9 | D497, D550 | — | [D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md](D225-pinned-native-dependencies-and-the-sdl-build-path-m9-task-02.md) |
 | D226 | Host capability probes and the doctor report (M9 Task 02) | active | M9 | — | — | [D226-host-capability-probes-and-the-doctor-report-m9-task-02.md](D226-host-capability-probes-and-the-doctor-report-m9-task-02.md) |
-| D227 | Library bindings: use the maintained crates where they exist (M9 Task 02) | active | M9 | — | — | [D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md](D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md) |
+| D227 | Library bindings: use the maintained crates where they exist (M9 Task 02) | active | M9 | D639 | — | [D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md](D227-library-bindings-use-the-maintained-crates-where-they-exist-m9-task-02.md) |
 | D228 | SDL3 is always built and linked, not a cargo feature (M9 Task 02) | active | M9 | — | — | [D228-sdl3-is-always-built-and-linked-not-a-cargo-feature-m9-task-02.md](D228-sdl3-is-always-built-and-linked-not-a-cargo-feature-m9-task-02.md) |
 | D229 | Task 02 probe coverage and the R11 disposition (M9 Task 02) | active | M9 | D550 | — | [D229-task-02-probe-coverage-and-the-r11-disposition-m9-task-02.md](D229-task-02-probe-coverage-and-the-r11-disposition-m9-task-02.md) |
 | D230 | Explicit Win64 callback frames and untagged RAX (M9 Task 03) | active | M9 | — | — | [D230-explicit-win64-callback-frames-and-untagged-rax-m9-task-03.md](D230-explicit-win64-callback-frames-and-untagged-rax-m9-task-03.md) |
@@ -652,5 +652,6 @@ is in `claude.md`, section "Decisions".
 | D636 | M9 Task 39: third-party providers are loaded and driven through their Get*Interface tables; the router design (amends D631) | active | M9 | — | — | [D636-m9-task-39-third-party-providers-are-loaded-and-driven-through-their-get-interface-tables-the-router-design-amends-d631.md](D636-m9-task-39-third-party-providers-are-loaded-and-driven-through-their-get-interface-tables-the-router-design-amends-d631.md) |
 | D637 | M9 Task 39: configuration writes answer as to an elevated administrator (amends D632) | active | M9 | — | — | [D637-m9-task-39-configuration-writes-answer-as-to-an-elevated-administrator-amends-d632.md](D637-m9-task-39-configuration-writes-answer-as-to-an-elevated-administrator-amends-d632.md) |
 | D638 | M9 Task 39 slice 2a: corrections to D635 from replaying r1: block alignment, the 384 rule, names, registration order and the Schannel list (amends D635) | active | M9 | — | — | [D638-m9-task-39-slice-2a-corrections-to-d635-from-replaying-r1-block-alignment-the-384-rule-names-registration-order-and-the-schannel-list-amends-d635.md](D638-m9-task-39-slice-2a-corrections-to-d635-from-replaying-r1-block-alignment-the-384-rule-names-registration-order-and-the-schannel-list-amends-d635.md) |
+| D639 | sys reaches the kernel through rustix; libc only where rustix has no wrapper (amends D227) | active | M9 | — | — | [D639-sys-reaches-the-kernel-through-rustix-libc-only-where-rustix-has-no-wrapper-amends-d227.md](D639-sys-reaches-the-kernel-through-rustix-libc-only-where-rustix-has-no-wrapper-amends-d227.md) |
 
 <!-- index:end -->

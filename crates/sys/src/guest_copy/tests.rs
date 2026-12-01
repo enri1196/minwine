@@ -165,24 +165,15 @@ fn child() {
         }
         "sigbus" => {
             // Replace the second page with a file view, then truncate it.
-            unsafe extern "C" {
-                fn mmap(
-                    addr: *mut core::ffi::c_void,
-                    len: usize,
-                    prot: i32,
-                    flags: i32,
-                    fd: i32,
-                    off: i64,
-                ) -> *mut core::ffi::c_void;
-            }
-            use std::os::fd::AsRawFd;
+            use rustix::mm::{MapFlags, ProtFlags};
             let path = std::env::temp_dir().join(format!("minwine-copy-{}", std::process::id()));
             let file = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path).unwrap();
             std::fs::remove_file(&path).unwrap();
             file.set_len(PAGE).unwrap();
+            let (rw, flags) = (ProtFlags::READ | ProtFlags::WRITE, MapFlags::SHARED | MapFlags::FIXED);
             // SAFETY: replaces only the test-owned second guest page; no
             // Rust objects live there. fd stays open through both copies.
-            let p = unsafe { mmap((BASE + PAGE) as *mut _, PAGE as usize, 3, 0x11, file.as_raw_fd(), 0) };
+            let p = unsafe { rustix::mm::mmap((BASE + PAGE) as *mut _, PAGE as usize, rw, flags, &file, 0) }.unwrap();
             assert_eq!(p as u64, BASE + PAGE);
             m.write(BASE + PAGE, &[1]).unwrap();
             file.set_len(0).unwrap();
@@ -334,21 +325,12 @@ fn child() {
             drop(lease);
             ended.recv_timeout(Duration::from_secs(2)).unwrap();
             job.join().unwrap();
-            unsafe extern "C" {
-                fn mmap(
-                    addr: *mut core::ffi::c_void,
-                    len: usize,
-                    prot: i32,
-                    flags: i32,
-                    fd: i32,
-                    off: i64,
-                ) -> *mut core::ffi::c_void;
-                fn munmap(addr: *mut core::ffi::c_void, len: usize) -> i32;
-            }
+            use rustix::mm::{MapFlags, ProtFlags};
+            let (rw, flags) = (ProtFlags::READ | ProtFlags::WRITE, MapFlags::PRIVATE | MapFlags::FIXED_NOREPLACE);
             // SAFETY: a test-owned allocation simulates host reuse of the
             // hole. NOREPLACE cannot replace anything else. Do not register
             // it as guest storage; this is precisely the distinction tested.
-            let p = unsafe { mmap(BASE as *mut _, PAGE as usize, 3, 0x10_0022, -1, 0) };
+            let p = unsafe { rustix::mm::mmap_anonymous(BASE as *mut _, PAGE as usize, rw, flags) }.unwrap();
             assert_eq!(p as u64, BASE);
             // SAFETY: the new writable host allocation belongs to this test.
             unsafe { p.cast::<u8>().write_volatile(0x5A) };
@@ -362,7 +344,7 @@ fn child() {
             // not have changed its contents or invalidated it.
             assert_eq!(unsafe { p.cast::<u8>().read_volatile() }, 0x5A);
             // SAFETY: only this test owns the allocation; it is no longer used.
-            assert_eq!(unsafe { munmap(p, PAGE as usize) }, 0);
+            unsafe { rustix::mm::munmap(p, PAGE as usize) }.unwrap();
         }
         _ => panic!("unknown copy test: {case}"),
     }

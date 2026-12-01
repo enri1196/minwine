@@ -23,8 +23,11 @@
 //! A thread asked to park (D72) that faults outside a guarded copy parks instead.
 //!
 //! The handler is async-signal-safe: no allocation and no locks; it reads
-//! thread-locals, writes memory, and calls only `write(2)`, `_exit(2)` and,
-//! for a division fault, `arch_prctl(2)` (the GS base).
+//! thread-locals, writes memory, and calls only `write(2)` (through
+//! `rustix`), `_exit(2)` and, for a division fault, `arch_prctl(2)` (the GS
+//! base). Signal dispositions, the alternate stack and `_exit` are glibc's
+//! (`sigaction`, `sigaltstack`, `_exit` through `libc`): `rustix` leaves
+//! them to the C library (D639).
 
 use std::cell::Cell;
 use std::io;
@@ -38,17 +41,13 @@ use nt_types::layout::{
 
 use crate::mm::HostStack;
 
-const SIGILL: i32 = 4;
-const SIGTRAP: i32 = 5;
-const SIGBUS: i32 = 7;
+const SIGILL: i32 = libc::SIGILL;
+const SIGTRAP: i32 = libc::SIGTRAP;
+const SIGBUS: i32 = libc::SIGBUS;
 /// `si_code` of a `SIGBUS` for a page with no backing data.
 const BUS_ADRERR: i32 = 2;
-const SIGFPE: i32 = 8;
-const SIGSEGV: i32 = 11;
-const SA_SIGINFO: i32 = 0x4;
-const SA_ONSTACK: i32 = 0x0800_0000;
-const SA_NODEFER: i32 = 0x4000_0000;
-const SS_DISABLE: i32 = 2;
+const SIGFPE: i32 = libc::SIGFPE;
+const SIGSEGV: i32 = libc::SIGSEGV;
 
 pub const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
 pub const STATUS_ILLEGAL_INSTRUCTION: u32 = 0xC000_001D;
@@ -130,30 +129,6 @@ const XSAVE_XSTATE_BV: usize = 512;
 /// What the guest sees of the FXSAVE image: Windows' `XMM_SAVE_AREA32`
 /// keeps the rest reserved.
 const FLT_SAVE_USED: usize = xsa::XMM_REGISTERS + 16 * 16;
-
-/// glibc's `struct sigaction` on x86-64.
-#[repr(C)]
-struct SigAction {
-    handler: usize,
-    mask: [u64; 16],
-    flags: i32,
-    restorer: usize,
-}
-
-/// `stack_t`.
-#[repr(C)]
-struct StackT {
-    sp: *mut core::ffi::c_void,
-    flags: i32,
-    size: usize,
-}
-
-unsafe extern "C" {
-    fn sigaction(sig: i32, act: *const SigAction, old: *mut SigAction) -> i32;
-    fn sigaltstack(ss: *const StackT, old: *mut StackT) -> i32;
-    fn write(fd: i32, buf: *const core::ffi::c_void, n: usize) -> isize;
-    fn _exit(code: i32) -> !;
-}
 
 /// The first fault of a delivery, reported if delivering it faults.
 #[derive(Clone, Copy, Debug)]
@@ -275,11 +250,11 @@ fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> ! {
     let line = fault_line(sig, code, rip, addr, reason);
     let bytes = line.as_bytes();
     if !crate::terminal::diagnostic(bytes) {
-        // SAFETY: `bytes` remains live and write is async-signal-safe.
-        unsafe { write(2, bytes.as_ptr().cast(), bytes.len()) };
+        // One raw write(2): async-signal-safe, no lock or allocation.
+        let _ = rustix::io::write(rustix::stdio::stderr(), bytes);
     }
     // SAFETY: _exit(2) is async-signal-safe and does not return.
-    unsafe { _exit(selected as i32) }
+    unsafe { libc::_exit(selected as i32) }
 }
 
 /// What a fault becomes in the guest.
@@ -742,10 +717,10 @@ pub struct AltStack {
 impl Drop for AltStack {
     fn drop(&mut self) {
         COPY_READY.with(|s| s.set(false));
-        let ss = StackT { sp: core::ptr::null_mut(), flags: SS_DISABLE, size: 0 };
+        let ss = libc::stack_t { ss_sp: core::ptr::null_mut(), ss_flags: libc::SS_DISABLE, ss_size: 0 };
         // SAFETY: `ss` is a valid `stack_t`; disabling the alternate stack
         // has no other effect. The mapping is unmapped only afterwards.
-        unsafe { sigaltstack(&ss, core::ptr::null_mut()) };
+        unsafe { libc::sigaltstack(&ss, core::ptr::null_mut()) };
     }
 }
 
@@ -768,27 +743,27 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
         let _ = s.get();
     });
     let stack = HostStack::new(ALT_STACK_SIZE)?;
-    let ss = StackT { sp: stack.limit() as *mut _, flags: 0, size: (stack.top() - stack.limit()) as usize };
+    let ss =
+        libc::stack_t { ss_sp: stack.limit() as *mut _, ss_flags: 0, ss_size: (stack.top() - stack.limit()) as usize };
     // SAFETY: `ss` describes `stack`, a writable mapping owned by the
     // returned `AltStack`, which disables the alternate stack before the
     // mapping goes away.
-    let r = unsafe { sigaltstack(&ss, core::ptr::null_mut()) };
+    let r = unsafe { libc::sigaltstack(&ss, core::ptr::null_mut()) };
     if r != 0 {
         return Err(io::Error::last_os_error());
     }
     let alt = AltStack { _stack: stack, _not_send: PhantomData };
     let handler: extern "C" fn(i32, *mut core::ffi::c_void, *mut core::ffi::c_void) = on_fault;
-    let act = SigAction {
-        handler: handler as usize,
-        mask: [0; 16],
-        flags: SA_SIGINFO | SA_ONSTACK | SA_NODEFER,
-        restorer: 0,
-    };
+    // SAFETY: all-zero bytes are a valid `struct sigaction`: no handler, an
+    // empty mask, no flags, no restorer.
+    let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
+    act.sa_sigaction = handler as libc::sighandler_t;
+    act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
     for sig in [SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
         // SAFETY: `act` is a valid `struct sigaction` whose handler is an
         // async-signal-safe `extern "C"` function with the SA_SIGINFO
         // signature.
-        let r = unsafe { sigaction(sig, &act, core::ptr::null_mut()) };
+        let r = unsafe { libc::sigaction(sig, &act, core::ptr::null_mut()) };
         if r != 0 {
             return Err(io::Error::last_os_error());
         }

@@ -4,25 +4,21 @@
 //! GS alone, so pointing GS at a TEB cannot disturb host code.
 
 use std::io;
+use std::num::NonZeroU64;
 
-const SYS_PRCTL: i64 = 157;
-const SYS_ARCH_PRCTL: i64 = 158;
-const SYS_GETTID: i64 = 186;
-const ARCH_SET_GS: i64 = 0x1001;
-const ARCH_GET_GS: i64 = 0x1004;
-const PR_SET_TIMERSLACK: i64 = 29;
-const PR_GET_TIMERSLACK: i64 = 30;
-
-unsafe extern "C" {
-    fn syscall(nr: i64, ...) -> i64;
-}
+/// `arch_prctl` codes (`<asm/prctl.h>`). `rustix` 1.1.6 has no
+/// `arch_prctl` for GS (only `runtime::set_fs`, for libc-free processes) and
+/// `libc` 0.2.191 does not name these codes, so the two GS calls stay raw
+/// `libc::syscall`s (D639).
+const ARCH_SET_GS: libc::c_long = 0x1001;
+const ARCH_GET_GS: libc::c_long = 0x1004;
 
 /// Set this thread's GS base to `addr` (`arch_prctl(ARCH_SET_GS)`). Guest
 /// code then reads its TEB at `gs:[0x30]`.
 pub fn set_gs_base(addr: u64) -> io::Result<()> {
     // SAFETY: ARCH_SET_GS only changes this thread's GS base register, which
     // no host code uses.
-    let r = unsafe { syscall(SYS_ARCH_PRCTL, ARCH_SET_GS, addr) };
+    let r = unsafe { libc::syscall(libc::SYS_arch_prctl, ARCH_SET_GS, addr) };
     if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
@@ -31,15 +27,13 @@ pub fn gs_base() -> io::Result<u64> {
     let mut out = 0u64;
     let p: *mut u64 = &mut out;
     // SAFETY: ARCH_GET_GS writes 8 bytes to `p`, which points to `out`.
-    let r = unsafe { syscall(SYS_ARCH_PRCTL, ARCH_GET_GS, p) };
+    let r = unsafe { libc::syscall(libc::SYS_arch_prctl, ARCH_GET_GS, p) };
     if r != 0 { Err(io::Error::last_os_error()) } else { Ok(out) }
 }
 
 /// The host thread id (`gettid`).
 pub fn gettid() -> u32 {
-    // SAFETY: gettid takes no arguments and cannot fail.
-    let tid = unsafe { syscall(SYS_GETTID) };
-    tid as u32
+    rustix::thread::gettid().as_raw_nonzero().get() as u32
 }
 
 /// [`gettid`], asked once per thread (D600): for a diagnostic that names a
@@ -124,19 +118,13 @@ pub fn apply_timer_slack() {
 /// `prctl(PR_SET_TIMERSLACK, ns)` for the calling thread; 0 resets it to
 /// the thread's default slack.
 fn set_timer_slack(ns: u64) -> io::Result<()> {
-    // SAFETY: PR_SET_TIMERSLACK only changes the calling thread's timer
-    // slack; it reads no memory.
-    let r = unsafe { syscall(SYS_PRCTL, PR_SET_TIMERSLACK, ns) };
-    if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    Ok(rustix::thread::set_current_timer_slack(NonZeroU64::new(ns))?)
 }
 
 /// The calling thread's timer slack in nanoseconds
 /// (`prctl(PR_GET_TIMERSLACK)`).
 pub fn timer_slack() -> io::Result<u64> {
-    // SAFETY: PR_GET_TIMERSLACK returns the calling thread's slack and
-    // reads or writes no memory.
-    let r = unsafe { syscall(SYS_PRCTL, PR_GET_TIMERSLACK) };
-    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(r as u64) }
+    Ok(rustix::thread::current_timer_slack()?)
 }
 
 #[cfg(test)]

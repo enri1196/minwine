@@ -3,6 +3,10 @@
 //! Every `unsafe` block carries a `// SAFETY:` comment, and each block
 //! performs a single unsafe operation (enforced by clippy).
 //!
+//! System calls go through `rustix` wherever it has a stable wrapper, and
+//! otherwise through the `libc` crate's bindings; there are no hand-written
+//! `extern "C"` declarations of system calls (D639).
+//!
 //! Present:
 //! - [`guest_copy`]: claimed-range direct copies with narrowly scoped signal
 //!   recovery (M8a, D92). The safe adapter lives in `guest-mem`.
@@ -21,7 +25,7 @@
 //! - [`park`]: parking guest threads at process exit (M6, D72).
 //! - [`uring`], [`process`], [`timer`], [`notify`], [`fd`], [`kernel`]: host
 //!   capability probes for M9 (D226), on the `io-uring`, `rustix` and `libc`
-//!   crates (D227). Each creates its object and drops it.
+//!   crates (D227, D639). Each creates its object and drops it.
 //! - [`shm`]: the family arena's shared mapping, robust process-shared
 //!   mutex, shared futexes and OFD liveness locks (M9 Task 13, D272).
 //! - [`pipe`]: anonymous pipes for the NT layer's pipe ends (M9 Task 15,

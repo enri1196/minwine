@@ -7,6 +7,8 @@
 
 use std::io;
 
+use rustix::io::Errno;
+
 /// The most one `getrandom` call returns (getrandom(2): 33554431 bytes).
 pub const MAX_PER_CALL: usize = 33_554_431;
 
@@ -19,10 +21,7 @@ pub fn fill(buf: &mut [u8]) -> io::Result<()> {
 
 /// One `getrandom(buf, len, 0)` call: the bytes it wrote.
 fn getrandom(buf: &mut [u8]) -> io::Result<usize> {
-    // SAFETY: the kernel writes at most `buf.len()` bytes to `buf`, which is
-    // valid for writes for that length; flags 0 asks for nothing else.
-    let r = unsafe { libc::syscall(libc::SYS_getrandom, buf.as_mut_ptr(), buf.len(), 0u32) };
-    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(r as usize) }
+    Ok(rustix::rand::getrandom(buf, rustix::rand::GetRandomFlags::empty())?)
 }
 
 /// [`fill`]'s loop over the raw call `raw`, which tests replace.
@@ -35,7 +34,7 @@ fn fill_with(buf: &mut [u8], mut raw: impl FnMut(&mut [u8]) -> io::Result<usize>
             // does would loop forever.
             Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
             Ok(n) => done += n.min(end - done),
-            Err(e) if e.raw_os_error() == Some(libc::EINTR) => {}
+            Err(e) if e.raw_os_error() == Some(Errno::INTR.raw_os_error()) => {}
             Err(e) => return Err(e),
         }
     }

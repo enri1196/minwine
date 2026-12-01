@@ -1,10 +1,11 @@
 //! Process-handle and clone capability probes (M9 Task 02) and the child
 //! launch boundary of M9 Task 14 (D278).
 //!
-//! `pidfd_open` comes from `rustix`. `clone3` has no wrapper in `rustix`, so it
-//! issues the raw system call through `libc`. The probe passes a zero size,
-//! which the kernel rejects with `EINVAL` before reading anything or creating
-//! a process.
+//! The kernel is reached through `rustix` (D639). `clone3`, `close_range`,
+//! `rt_sigprocmask`, `execve`, `_exit` and `getrusage` have no wrapper in
+//! `rustix` 1.1.6 (outside its libc-free `runtime` module), so those go
+//! through `libc`. The `clone3` probe passes a zero size, which the kernel
+//! rejects with `EINVAL` before reading anything or creating a process.
 //!
 //! [`spawn`] starts an application child (D278): everything the child needs
 //! ([`ExecPlan`]) is prepared before `clone3`, and the child runs only the
@@ -13,13 +14,14 @@
 
 use std::ffi::{CString, OsStr};
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::mem::ManuallyDrop;
+use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 
+use rustix::io::{DupFlags, Errno};
 use rustix::process::{Pid, PidfdFlags};
 
-const ENOSYS: i32 = 38;
-const EINVAL: i32 = 22;
+const EINVAL: i32 = Errno::INVAL.raw_os_error();
 
 /// Open a pidfd for `pid`. The descriptor is closed when dropped.
 pub fn pidfd_open(pid: i32) -> io::Result<OwnedFd> {
@@ -38,14 +40,15 @@ pub fn clone3_present() -> io::Result<()> {
     // (null) argument pointer, so no memory is touched and no task is made.
     let r = unsafe { libc::syscall(libc::SYS_clone3, 0usize, 0usize) };
     let err = io::Error::last_os_error();
-    if r < 0 && err.raw_os_error() == Some(ENOSYS) {
+    if r < 0 && err.raw_os_error() == Some(Errno::NOSYS.raw_os_error()) {
         return Err(err);
     }
     Ok(())
 }
 
 /// The argument block of `clone3(2)`, as the kernel reads it (`struct clone_args`
-/// in `linux/sched.h`). Eleven 64-bit fields, 88 bytes.
+/// in `linux/sched.h`). Eleven 64-bit fields, 88 bytes. Neither `rustix` nor
+/// `libc` (for x86-64 glibc) defines it.
 #[repr(C)]
 #[derive(Default)]
 struct CloneArgs {
@@ -62,8 +65,8 @@ struct CloneArgs {
     cgroup: u64,
 }
 
-const CLONE_PIDFD: u64 = 0x1000;
-const SIGCHLD: u64 = 17;
+const CLONE_PIDFD: u64 = libc::CLONE_PIDFD as u64;
+const SIGCHLD: u64 = libc::SIGCHLD as u64;
 
 // The kernel's `struct clone_args` has no padding; a mismatch would make
 // `clone3` read the wrong fields.
@@ -104,8 +107,8 @@ pub fn clone3_pidfd_child() -> io::Result<()> {
     }
 }
 
+/// `<linux/sched.h>`; `libc` 0.2.191 does not name it.
 const CLONE_CLEAR_SIGHANDLER: u64 = 0x1_0000_0000;
-const CLOSE_RANGE_CLOEXEC: u32 = 1 << 2;
 /// The lowest descriptor a prepared child descriptor is moved to, so the
 /// stub's `dup3` onto 3 and 4 never overwrites one it still needs.
 const FIRST_FREE: RawFd = 5;
@@ -179,55 +182,70 @@ pub enum SpawnError {
 }
 
 /// Raw values the stub uses: no allocation after the clone.
-struct StubArgs {
-    fd3: RawFd,
-    fd4: RawFd,
-    err: RawFd,
+struct StubArgs<'a> {
+    fd3: BorrowedFd<'a>,
+    fd4: BorrowedFd<'a>,
+    err: BorrowedFd<'a>,
     path: *const libc::c_char,
     argv: *const *const libc::c_char,
     envp: *const *const libc::c_char,
 }
 
 /// The child side of [`spawn`], between `clone3` and `execve` (D278). Only raw
-/// system calls on prepared values; it never returns.
-fn exec_stub(a: &StubArgs) -> ! {
-    let mut r: libc::c_long;
-    // SAFETY: dup3 on two descriptor numbers; no memory is passed.
-    r = unsafe { libc::syscall(libc::SYS_dup3, a.fd3, 3, 0) };
-    if r >= 0 {
-        // SAFETY: as above.
-        r = unsafe { libc::syscall(libc::SYS_dup3, a.fd4, 4, 0) };
-    }
-    if r >= 0 {
-        // SAFETY: close_range with CLOSE_RANGE_CLOEXEC only marks the
-        // descriptors from 5 up close-on-exec; the error pipe stays usable
-        // until execve.
-        r = unsafe { libc::syscall(libc::SYS_close_range, FIRST_FREE as libc::c_uint, u32::MAX, CLOSE_RANGE_CLOEXEC) };
-    }
-    if r >= 0 {
-        let empty = [0u64; 1];
-        // SAFETY: rt_sigprocmask with a live 8-byte empty set and no old set:
-        // the exec'd program starts with no signal blocked.
-        r = unsafe {
-            libc::syscall(libc::SYS_rt_sigprocmask, libc::SIG_SETMASK, empty.as_ptr(), std::ptr::null::<u64>(), 8usize)
-        };
-    }
-    if r >= 0 {
-        // SAFETY: path, argv and envp are NUL-terminated strings and
-        // NULL-terminated pointer arrays the parent built before the clone;
-        // the copy of its memory keeps them alive. execve returns only on
-        // failure.
-        unsafe { libc::syscall(libc::SYS_execve, a.path, a.argv, a.envp) };
-    }
-    // SAFETY: __errno_location only returns this thread's errno slot.
-    let slot = unsafe { libc::__errno_location() };
-    // SAFETY: the slot is this thread's live, aligned errno.
-    let errno = unsafe { *slot };
-    let bytes = errno.to_le_bytes();
-    // SAFETY: a 4-byte write of a live buffer to the error pipe.
-    unsafe { libc::syscall(libc::SYS_write, a.err, bytes.as_ptr(), 4usize) };
+/// system calls on prepared values; it never returns. The `errno` of the step
+/// that failed goes to the error pipe.
+fn exec_stub(a: &StubArgs<'_>) -> ! {
+    let errno = exec_steps(a).raw_os_error();
+    let _ = rustix::io::write(a.err, &errno.to_le_bytes());
     // SAFETY: _exit is async-signal-safe and does not return.
     unsafe { libc::_exit(127) }
+}
+
+/// The stub's steps up to `execve`; returns only with the error of the step
+/// that failed.
+fn exec_steps(a: &StubArgs<'_>) -> Errno {
+    if let Err(e) = dup_onto(a.fd3, 3).and_then(|()| dup_onto(a.fd4, 4)) {
+        return e;
+    }
+    // SAFETY: close_range with CLOSE_RANGE_CLOEXEC only marks the
+    // descriptors from 5 up close-on-exec; the error pipe stays usable
+    // until execve.
+    let r = unsafe {
+        libc::syscall(libc::SYS_close_range, FIRST_FREE as libc::c_uint, u32::MAX, libc::CLOSE_RANGE_CLOEXEC)
+    };
+    if r < 0 {
+        return last_errno();
+    }
+    let empty = [0u64; 1];
+    // SAFETY: rt_sigprocmask with a live 8-byte empty set and no old set:
+    // the exec'd program starts with no signal blocked.
+    let r = unsafe {
+        libc::syscall(libc::SYS_rt_sigprocmask, libc::SIG_SETMASK, empty.as_ptr(), std::ptr::null::<u64>(), 8usize)
+    };
+    if r < 0 {
+        return last_errno();
+    }
+    // SAFETY: path, argv and envp are NUL-terminated strings and
+    // NULL-terminated pointer arrays the parent built before the clone; the
+    // copy of its memory keeps them alive. execve returns only on failure.
+    unsafe { libc::syscall(libc::SYS_execve, a.path, a.argv, a.envp) };
+    last_errno()
+}
+
+/// `dup3(fd, target, 0)` in the child: `target` then refers to `fd`'s open
+/// file description, without close-on-exec.
+fn dup_onto(fd: BorrowedFd<'_>, target: RawFd) -> rustix::io::Result<()> {
+    // SAFETY: only the exec stub runs in the child, and it owns every
+    // descriptor number of the child's table. `target` is only the number
+    // handed to dup3, which makes it refer to `fd`'s description; it is
+    // never read, closed or dropped here (`ManuallyDrop`).
+    let mut target = ManuallyDrop::new(unsafe { OwnedFd::from_raw_fd(target) });
+    rustix::io::dup3(fd, &mut target, DupFlags::empty())
+}
+
+/// The `errno` a failed `libc` call left. Reading it allocates nothing.
+fn last_errno() -> Errno {
+    Errno::from_raw_os_error(io::Error::last_os_error().raw_os_error().unwrap_or(0))
 }
 
 /// Start a child running `plan` (D278): `clone3` with `CLONE_PIDFD |
@@ -239,9 +257,9 @@ pub fn spawn(plan: &ExecPlan) -> Result<Spawned, SpawnError> {
     let err = rustix::io::fcntl_dupfd_cloexec(&writer, FIRST_FREE).map_err(|e| SpawnError::Setup(e.into()))?;
     drop(writer);
     let stub = StubArgs {
-        fd3: plan.fd3.as_raw_fd(),
-        fd4: plan.fd4.as_raw_fd(),
-        err: err.as_raw_fd(),
+        fd3: plan.fd3.as_fd(),
+        fd4: plan.fd4.as_fd(),
+        err: err.as_fd(),
         path: plan.path.as_ptr(),
         argv: plan.argv_ptrs.as_ptr(),
         envp: plan.envp_ptrs.as_ptr(),
@@ -349,11 +367,12 @@ pub fn read_status(fd: BorrowedFd<'_>) -> Option<(u32, u32)> {
     crate::terminal::parse(&buf[..n])
 }
 
-/// Clock ticks per second of `/proc/<pid>/stat` times.
+/// Clock ticks per second of `/proc/<pid>/stat` times (`AT_CLKTCK`).
 fn clock_ticks() -> u64 {
-    // SAFETY: sysconf reads a constant; no memory is passed.
-    let t = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    if t > 0 { t as u64 } else { 100 }
+    match rustix::param::clock_ticks_per_second() {
+        0 => 100,
+        t => t,
+    }
 }
 
 /// User and kernel time of process `pid` (live or a zombie not yet reaped),
