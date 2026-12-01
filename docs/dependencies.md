@@ -113,7 +113,7 @@ runner's security settings is changed; the runner user's microphone
 consent for desktop programs is set to Allow, a per-user privacy setting
 on an ephemeral runner (D511).
 
-## 2. Cryptography for Tasks 36–38 (selected; Task 36's set fixed by D580, D586 and D590)
+## 2. Cryptography for Tasks 36–38 (selected; Task 36's set fixed by D580, D586 and D590; Task 37's by D609)
 
 The plan requires mature, permissively licensed primitives and no hand-written
 cryptography. The selection is the RustCrypto family (D238). It is pure Rust,
@@ -127,7 +127,11 @@ without an allocator for `x86_64-pc-windows-gnu` with `panic = "abort"` in a
 scratch crate on 2026-11-30 (D580 item 5, logs in `target/m9/task-36/s1/`),
 and the SHA-3 family's crates the same way after the move to build 26100
 (D590 item 3, logs in `target/m9/task-36/s2a/`). crates.io was read again
-that day: every Task 36 crate below is its newest release.
+that day: every Task 36 crate below is its newest release. Task 37's crates
+were read on crates.io on 2026-12-01 (each its newest release and newest
+stable, no newer release candidate) and built the same way (D609 item 4,
+logs in `target/m9/task-37/s1/`); they share `cipher` 0.5.2, `aead` 0.6.1
+and `crypto-common` 0.2.2 with `aes` 0.9.4, with no trait-version conflict.
 
 | Crate | Version | Licence | Use | Task |
 |---|---|---|---|---|
@@ -148,10 +152,24 @@ that day: every Task 36 crate below is its newest release.
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 | dev-dependency only: cross-checks the HKDF composition, since Windows takes PRKs and PRFs `hkdf` cannot (D586 item 2) | 36 (tests) |
 | `zeroize` | 1.9.2 | Apache-2.0 OR MIT | wiping states and temporaries; every crate above with a `zeroize` feature takes it (D586) | 36 |
 | `kbkdf` | 0.1.0-rc.1 | MIT OR Apache-2.0 | dev-dependency only: cross-checks the SP 800-108 composition, whose run-time output length `kbkdf` cannot take (D580 item 2) | 36 (tests) |
-| `cipher` | 0.5.2 | MIT OR Apache-2.0 | cipher traits | 37 |
-| `cbc` | 0.2.1 | MIT OR Apache-2.0 | CBC mode | 37 |
-| `ctr` | 0.10.1 | MIT OR Apache-2.0 | CTR mode | 37 |
-| `aes-gcm` | 0.11.1 | Apache-2.0 OR MIT | AES-GCM | 37 |
+| `cipher` | 0.5.2 | MIT OR Apache-2.0 | block/stream cipher and mode traits (D609) | 37 |
+| `des` | 0.9.0 | MIT OR Apache-2.0 | DES, 3DES, 3DES_112, DESX's core (D609) | 37 |
+| `rc2` | 0.9.0 | MIT OR Apache-2.0 | RC2 with its effective key length (D609) | 37 |
+| `rc4` | 0.2.0 | MIT OR Apache-2.0 | RC4 (D609) | 37 |
+| `cbc` | 0.2.1 | MIT OR Apache-2.0 | CBC mode (D609) | 37 |
+| `ecb` | 0.2.1 | MIT OR Apache-2.0 | ECB mode (D609) | 37 |
+| `cfb-mode` | 0.9.1 | MIT OR Apache-2.0 | full-block CFB (D609) | 37 |
+| `cfb8` | 0.9.1 | MIT OR Apache-2.0 | 8-bit CFB (D609) | 37 |
+| `ctr` | 0.10.1 | MIT OR Apache-2.0 | CTR keystreams of the GCM and CCM compositions (D609 item 3) | 37 |
+| `cbc-mac` | 0.2.0 | MIT OR Apache-2.0 | CCM's CBC-MAC (D609 item 3) | 37 |
+| `chacha20` | 0.10.2 | MIT OR Apache-2.0 | ChaCha20 for the ChaCha20-Poly1305 composition (D609 item 3) | 37 |
+| `poly1305` | 0.9.1 | Apache-2.0 OR MIT | Poly1305 for the same | 37 |
+| `xts-mode` | 0.6.0 | MIT | XTS-AES (D609) | 37 |
+| `aes-kw` | 0.3.1 | MIT OR Apache-2.0 | `BCRYPT_AES_WRAP_KEY_BLOB`, RFC 3394 (D609, D610 item 5) | 37 |
+| `aead` | 0.6.1 | MIT OR Apache-2.0 | dev-dependency only, with the three below | 37 (tests) |
+| `aes-gcm` | 0.11.1 | Apache-2.0 OR MIT | dev-dependency only: cross-checks the GCM composition, since chained calls stream data the one-shot crate cannot take (D609 item 2) | 37 (tests) |
+| `ccm` | 0.6.1 | Apache-2.0 OR MIT | dev-dependency only: cross-checks the CCM composition (D609 item 2) | 37 (tests) |
+| `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | dev-dependency only: cross-checks the ChaCha20-Poly1305 composition (D609 item 2) | 37 (tests) |
 | `rsa` | 0.9.10 | MIT OR Apache-2.0 | RSA | 38 |
 | `ecdsa` | 0.17.0 | Apache-2.0 OR MIT | ECDSA | 38 |
 | `p256` | 0.14.0 | Apache-2.0 OR MIT | NIST P-256 | 38 |
@@ -168,15 +186,19 @@ defaults enable `alloc`) and their `zeroize` features, as dependencies of
 Apache-2.0. No RustCrypto crate offers KMAC; it is composed over `cshake`
 (D590 item 2). `concat-kdf` 0.1.0 needs `digest` 0.10 and is not used; SP
 800-56A concatenation, SP 800-108 counter mode, the TLS PRFs, CAPI_KDF and
-AES-GMAC are compositions over these crates (D580 item 3). Tasks 37 and 38
-re-check their rows for newer releases (release candidates included) when
-they lock them, each in its own entry.
+AES-GMAC are compositions over these crates (D580 item 3). Task 37's crates
+are taken with `default-features = false` and their `zeroize` features
+(`xts-mode` has none); GCM, CCM and ChaCha20-Poly1305 are compositions over
+`aes`/`chacha20`, `ctr`, `ghash`/`cbc-mac`/`poly1305`, and DESX over `des`
+(D609 item 3). Task 38 re-checks its rows for newer releases (release
+candidates included) when it locks them, in its own entry.
 
 These enter `Cargo.lock` (the host workspace's and `guest-dlls/Cargo.lock`)
 with the first crate that uses them, so no unused dependency is added early.
 Task 36 records the lock entries and the test vectors that check them
 (D583). `sha3`, `shake` and `cshake` (with `keccak` and `sponge-cursor`)
-joined both lockfiles in slice 2b with the hash objects (D592).
+joined both lockfiles in slice 2b with the hash objects (D592). Task 37's
+crates join them with the cipher code in its slice 2 (D609).
 
 ## 3. Rejected build paths
 
