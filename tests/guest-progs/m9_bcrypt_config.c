@@ -1639,7 +1639,7 @@ static const char *const MASKED[][3] = {
     {"enum-ctx-SSL-0x10002", "functions", "the Schannel policy (D639 item 3)"},
     {"fn-interfaces", "0x10002", "the Schannel policy (D639 item 3)"},
     {"ctx-listed", "contexts", "the creating process's order (D635 item 3)"},
-    {"fn-resolve", "sha256", "r1's and r2's 0xC000003E (D639 item 3)"},
+    {"fn-resolve", "sha256", "r1's and r2's unreproduced resolution status (D639 item 3)"},
     {"notify-register", "handles-added", "the watcher thread's handles (D639 item 4)"},
     {"notify-unregister", "handles-removed", "the watcher thread's handles (D639 item 4)"},
     {"notify-unregister", "handles-end", "the watcher thread's handles (D639 item 4)"},
