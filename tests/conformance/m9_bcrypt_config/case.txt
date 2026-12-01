@@ -22,10 +22,15 @@
 # ran every family ok (`m9 bcrypt config: pass`, exit 0), the case's
 # result, but m9-check refuses its stdout: a masking note printed the
 # absolute status the note's case masks. The note now names it in words;
-# run r2 of this source is the windows-evidence once it passes (D634).
+# native run r2 (46738021928, m9-inherit-windows, windows-2025 build
+# 26100, built from 8774c5e, this source; docs/m9-evidence/
+# task39-bcrypt-config-case-r2-windows/m9_bcrypt_config/) ran every family
+# ok (`m9 bcrypt config: pass`, exit 0): it is the case's windows-evidence
+# (D634).
 exe = m9_bcrypt_config.exe
 since = M9
 oracle = no
 timeout-seconds = 600
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task39-bcrypt-config-case-r2-windows/m9_bcrypt_config
