@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D624
 - **Superseded by:** —
 
 **Decision.** `BCryptSecretAgreement` computes ECDH (every curve D616

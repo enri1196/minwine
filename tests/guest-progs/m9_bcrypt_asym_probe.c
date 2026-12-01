@@ -41,8 +41,12 @@
 // rsablob, eccblob, dhblob, dsablob, pqblob, kem, rsasign, eccsign,
 // dsasign, mldsa, composite, rsaenc, agree, derive, keyops, prec, slowgen
 // (generation that may take seconds: DH without parameters, DSA 3072; it
-// stops itself after 40 s) and hazard (last: stale handles and unmapped
-// memory; it may end the process, so "done" may be missing).
+// stops itself after 40 s), rsa2, ecc2, derive2 and pq2 (added in Task 38
+// slice 2a for the points run r1 left open, D624 item 11: RSA flags 0 with a
+// padding structure, odd RSA keys Windows imports, ECC edge cases, each
+// BCryptDeriveKey case on a fresh secret, ML-DSA's flags and ML-KEM
+// encapsulation with exact sizes) and hazard (last: stale handles and
+// unmapped memory; it may end the process, so "done" may be missing).
 // "--skip-<family>" on the command line leaves a family out. bcrypt.dll is
 // loaded and its functions resolved at run time.
 //
@@ -1607,7 +1611,10 @@ static unsigned order_of(BH k, unsigned *len) {
     ULONG cb = getraw(k, L"ECCParameters");
     if (cb == PAT_U32 || cb < 28)
         return 0;
-    ULONG f = u32at(pbuf + 16), o = u32at(pbuf + 20);
+    // dwVersion, dwCurveType, dwCurveGenerationAlgId, cbFieldLength,
+    // cbSubgroupOrder (r1 read offsets 16 and 20, so the lines that need n
+    // were left out; fixed for r2, Task 38 slice 2a).
+    ULONG f = u32at(pbuf + 12), o = u32at(pbuf + 16);
     unsigned off = 28 + 5 * f;
     if (off + o > cb)
         return 0;
@@ -3879,6 +3886,692 @@ static void fam_slowgen(void) {
     nl();
 }
 
+// ------------------------------------------------------------ rsa2
+
+/// RSA points run r1 left open (D624 item 11).
+static void fam_rsa2(void) {
+    if (!need("rsa2", pSign && pVerify && pEnc && pDec))
+        return;
+    BH rsa = galg(L"RSA", 0);
+    BH k = fxkey(FX_RSA1024);
+    if (!k)
+        return;
+    static PKCS1_ p1 = {L"SHA256"};
+    static PSS_ ps = {L"SHA256", 32};
+    static OAEP_ oa;
+    // Flags 0 with a padding structure: r1 signs (rsasign-args flags0-pad).
+    line("rsa2", "flags0", 0, "pkcs1-struct");
+    ULONG n = xsign(k, &p1, pattern, 32, 256, 0);
+    if (n != PAT_U32) {
+        memcpy(sig1, GOUT, n);
+        kh("sig", sig1, n);
+        kver("verify-flags0", k, &p1, pattern, 32, sig1, n, 0);
+        kver("verify-pkcs1", k, &p1, pattern, 32, sig1, n, PAD_PKCS1);
+        ULONG n2 = qsign(k, &p1, pattern, 32, sig2, sizeof sig2, 0);
+        kyn("again-same", n2 == n && bytes_eq(sig1, sig2, n));
+    }
+    nl();
+    line("rsa2", "flags0", 0, "pss-struct");
+    n = xsign(k, &ps, pattern, 32, 256, 0);
+    if (n != PAT_U32)
+        kh("sig", GOUT, n);
+    nl();
+    line("rsa2", "flags0", 0, "lengths");
+    static const ULONG fl[] = {1, 20, 64, 117, 127, 128, 129};
+    for (unsigned i = 0; i < N(fl); i++) {
+        ULONG r = PAT_U32;
+        G(pSign(k, &p1, pattern, fl[i], sig2, 256, &r, 0));
+        out(" ");
+        dec(fl[i]);
+        out("=");
+        hex(stv());
+        if (ok() && r <= 256) {
+            out(":");
+            put_hexfull(sig2, r);
+        }
+    }
+    nl();
+    // Hash identifiers r1 did not try with PSS, OAEP and PKCS#1.
+    static const struct {
+        const WCHAR *alg;
+        ULONG len;
+    } hs[] = {{L"SHAKE128", 32}, {L"SHAKE256", 64}, {L"MD2", 16}, {L"MD4", 16}, {L"SHA3-384", 48}, {L"SHA3-512", 64}};
+    line("rsa2", "hashes", 0, 0);
+    for (unsigned i = 0; i < N(hs); i++) {
+        char nm[40];
+        unsigned j = 0;
+        for (const WCHAR *w = hs[i].alg; *w && j < 20; w++)
+            nm[j++] = (char)*w;
+        ULONG r = PAT_U32;
+        ps.pszAlgId = hs[i].alg;
+        ps.cbSalt = 8;
+        G(pSign(k, &ps, pattern, hs[i].len, sig2, 256, &r, PAD_PSS));
+        memcpy(nm + j, "-pss", 5);
+        kst(nm);
+        p1.pszAlgId = hs[i].alg;
+        G(pSign(k, &p1, pattern, hs[i].len, sig2, 256, &r, PAD_PKCS1));
+        memcpy(nm + j, "-pkcs1", 7);
+        kst(nm);
+        if (ok())
+            kh("sig", sig2, r);
+        oa.pszAlgId = hs[i].alg;
+        oa.pbLabel = 0;
+        oa.cbLabel = 0;
+        G(pEnc(k, pattern, 8, &oa, 0, 0, sig2, 256, &r, PAD_OAEP));
+        memcpy(nm + j, "-oaep", 6);
+        kst(nm);
+    }
+    p1.pszAlgId = L"SHA256";
+    ps.pszAlgId = L"SHA256";
+    ps.cbSalt = 32;
+    nl();
+    // KeyLength set on a finalized key.
+    BH g = PAT_PTR;
+    G(pGenKP(rsa, &g, 1024, 0));
+    line("rsa2", "keylength-after-finalize", 0, 0);
+    if (ok() && g != PAT_PTR) {
+        G(pFin(g, 0));
+        kst("fin");
+        static ULONG v;
+        v = 2048;
+        G(pSet(g, L"KeyLength", (UCHAR *)&v, 4, 0));
+        kst("set-2048");
+        kprop("keylength", g, L"KeyLength");
+        ULONG en = xexp(g, RSAPUBLIC, eb, sizeof eb);
+        if (en != PAT_U32) {
+            kd("bitlength", u32at(eb + 4));
+            kd("cbmod", u32at(eb + 12));
+        }
+        v = 5;
+        G(pSet(g, L"KeyLength", (UCHAR *)&v, 4, 0));
+        kst("set-5");
+        G(pSet(g, L"KeyLength", (UCHAR *)&v, 3, 0));
+        kst("set-cb3");
+        pDestroyKey(g);
+    }
+    nl();
+    // A pending key's KeyLength set to lengths generation refuses.
+    g = PAT_PTR;
+    G(pGenKP(rsa, &g, 1024, 0));
+    line("rsa2", "keylength-pending", 0, 0);
+    if (ok() && g != PAT_PTR) {
+        static ULONG v;
+        v = 513;
+        G(pSet(g, L"KeyLength", (UCHAR *)&v, 4, 0));
+        kst("set-513");
+        v = 384;
+        G(pSet(g, L"KeyLength", (UCHAR *)&v, 4, 0));
+        kst("set-384");
+        G(pSet(g, L"KeyLength", (UCHAR *)&v, 8, 0));
+        kst("set-cb8");
+        kprop("keylength", g, L"KeyLength");
+        pDestroyKey(g);
+    }
+    nl();
+    // Public blobs Windows accepts: BitLength above the modulus, a leading
+    // zero byte, an even modulus.
+    ULONG pn = xexp(k, RSAPUBLIC, eb, sizeof eb);
+    if (pn == PAT_U32)
+        return;
+    ULONG ce = u32at(eb + 8), cm = u32at(eb + 12);
+    memcpy(mb, eb, pn);
+    put32(mb + 4, 2048);
+    BH y = ximp(rsa, RSAPUBLIC, mb, pn, 0);
+    line("rsa2", "bitlength-above", 0, 0);
+    kst("import");
+    if (y) {
+        kprop("keylength", y, L"KeyLength");
+        kprop("blocklength", y, L"BlockLength");
+        kprop("signaturelength", y, L"SignatureLength");
+        ULONG en = xexp(y, RSAPUBLIC, eb2, sizeof eb2);
+        if (en != PAT_U32) {
+            kd("len", en);
+            kd("bitlength", u32at(eb2 + 4));
+            kd("cbmod", u32at(eb2 + 12));
+        }
+        ULONG sn = qsign(k, &p1, pattern, 32, sig1, sizeof sig1, PAD_PKCS1);
+        if (sn != PAT_U32)
+            kver("verify", y, &p1, pattern, 32, sig1, sn, PAD_PKCS1);
+        ULONG r = PAT_U32;
+        G(pEnc(y, pattern, 16, 0, 0, 0, sig2, 512, &r, PAD_PKCS1));
+        kst("encrypt");
+        kcb("encrypt-res", r);
+        pDestroyKey(y);
+    }
+    nl();
+    memcpy(mb, eb, 24 + ce);
+    put32(mb + 12, cm + 1);
+    mb[24 + ce] = 0;
+    memcpy(mb + 24 + ce + 1, eb + 24 + ce, cm);
+    y = ximp(rsa, RSAPUBLIC, mb, pn + 1, 0);
+    line("rsa2", "mod-leading-zero", 0, 0);
+    kst("import");
+    if (y) {
+        kprop("keylength", y, L"KeyLength");
+        ULONG en = xexp(y, RSAPUBLIC, eb2, sizeof eb2);
+        if (en != PAT_U32) {
+            kd("len", en);
+            kd("cbmod", u32at(eb2 + 12));
+            kyn("same-as-original", en == pn && bytes_eq(eb2, eb, pn));
+        }
+        pDestroyKey(y);
+    }
+    nl();
+    memcpy(mb, eb, pn);
+    mb[24 + ce + cm - 1] ^= 1;
+    y = ximp(rsa, RSAPUBLIC, mb, pn, 0);
+    line("rsa2", "mod-even", 0, 0);
+    kst("import");
+    if (y) {
+        ULONG r = PAT_U32;
+        G(pEnc(y, pattern, 16, 0, 0, 0, sig2, 512, &r, PAD_PKCS1));
+        kst("encrypt-pkcs1");
+        static unsigned char m1[128];
+        memcpy(m1, pattern, 128);
+        m1[0] = 0;
+        G(pEnc(y, m1, 128, 0, 0, 0, sig2, 512, &r, PAD_NONE));
+        kst("encrypt-raw");
+        if (ok())
+            kh("raw", sig2, r);
+        ULONG sn = qsign(k, &p1, pattern, 32, sig1, sizeof sig1, PAD_PKCS1);
+        if (sn != PAT_U32)
+            kver("verify", y, &p1, pattern, 32, sig1, sn, PAD_PKCS1);
+        pDestroyKey(y);
+    }
+    nl();
+    // A private blob with p changed, imported without validation.
+    ULONG vn = xexp(k, RSAPRIVATE, eb2, sizeof eb2);
+    if (vn != PAT_U32) {
+        ULONG cp = u32at(eb2 + 16);
+        unsigned po = 24 + ce + cm;
+        memcpy(mb, eb2, vn);
+        mb[po + cp - 1] ^= 2;
+        y = ximp(rsa, RSAPRIVATE, mb, vn, NO_KEY_VALIDATION);
+        line("rsa2", "unvalidated-private", 0, 0);
+        kst("import");
+        if (y) {
+            ULONG r = PAT_U32;
+            G(pSign(y, &p1, pattern, 32, sig1, 256, &r, PAD_PKCS1));
+            kst("sign");
+            if (ok())
+                kver("verify-original", k, &p1, pattern, 32, sig1, r, PAD_PKCS1);
+            ULONG en = xexp(y, RSAPRIVATE, sig2, sizeof sig2);
+            kst("export-private");
+            if (en != PAT_U32)
+                kyn("private-same", en == vn && bytes_eq(sig2, mb, vn));
+            en = xexp(y, RSAFULLPRIVATE, sig2, sizeof sig2);
+            kst("export-full");
+            G(pEnc(y, pattern, 16, 0, 0, 0, sig2, 512, &r, PAD_PKCS1));
+            kst("encrypt");
+            pDestroyKey(y);
+        }
+        nl();
+    }
+}
+
+// ------------------------------------------------------------ ecc2
+
+/// ECC points run r1 left open (D624 item 11).
+static void fam_ecc2(void) {
+    if (!need("ecc2", pSign && pVerify && pAgree && pDerive))
+        return;
+    BH k = fxkey(FX_ECDSA256);
+    if (!k)
+        return;
+    ULONG pn = xexp(k, ECCPUBLIC, eb, sizeof eb);
+    ULONG vn = xexp(k, ECCPRIVATE, eb2, sizeof eb2);
+    if (pn == PAT_U32 || vn == PAT_U32)
+        return;
+    // ECDSA flags other than 0 and PKCS1, at signing and verification.
+    static const ULONG ef[] = {PAD_NONE, PAD_OAEP, PAD_PSS, PAD_PKCS1_OPTIONAL_HASH_OID, 0x40, 0x80, PAD_PKCS1 | PAD_PSS};
+    line("ecc2", "ecdsa-flags", 0, 0);
+    ULONG n = qsign(k, 0, pattern, 32, sig1, sizeof sig1, 0);
+    for (unsigned i = 0; i < N(ef); i++) {
+        ULONG r = PAT_U32;
+        G(pSign(k, 0, pattern, 32, sig2, 512, &r, ef[i]));
+        out(" sign-");
+        hex(ef[i]);
+        out("=");
+        hex(stv());
+        if (n != PAT_U32) {
+            G(pVerify(k, 0, pattern, 32, sig1, n, ef[i]));
+            out(" verify-");
+            hex(ef[i]);
+            out("=");
+            hex(stv());
+        }
+    }
+    nl();
+    // A named magic imported into the generic algorithm without a curve.
+    BH y = ximp(open_alg(L"ECDSA"), ECCPUBLIC, eb, pn, 0);
+    line("ecc2", "named-into-generic", 0, 0);
+    kst("import");
+    if (y) {
+        kprop("curve", y, L"ECCCurveName");
+        kprop("keylength", y, L"KeyLength");
+        ULONG en = xexp(y, ECCPUBLIC, sig2, sizeof sig2);
+        if (en != PAT_U32)
+            kx("magic", u32at(sig2));
+        pDestroyKey(y);
+    }
+    nl();
+    // A private blob whose point is zero: the point exported afterwards.
+    memcpy(mb, eb2, vn);
+    fill(mb + 8, 64, 0);
+    y = ximp(galg(L"ECDSA_P256", 0), ECCPRIVATE, mb, vn, 0);
+    line("ecc2", "q-zero", 0, 0);
+    kst("import");
+    if (y) {
+        ULONG en = xexp(y, ECCPUBLIC, sig2, sizeof sig2);
+        kst("export");
+        if (en != PAT_U32)
+            kyn("point-recomputed", en == pn && bytes_eq(sig2, eb, pn));
+        pDestroyKey(y);
+    }
+    nl();
+    // A full private blob of a generic key without a curve, and its
+    // curve name.
+    BH kg = fxkey(FX_ECDH_K1);
+    if (kg) {
+        ULONG fn = xexp(kg, ECCFULLPRIVATE, mb, sizeof mb);
+        y = fn == PAT_U32 ? 0 : ximp(open_alg(L"ECDH"), ECCFULLPRIVATE, mb, fn, 0);
+        line("ecc2", "full-private-no-curve", 0, 0);
+        kst("import");
+        if (y) {
+            kprop("curve", y, L"ECCCurveName");
+            kprop("keylength", y, L"KeyLength");
+            kprop("params-len", y, L"ECCParameters");
+            BH s = PAT_PTR;
+            G(pAgree(y, kg, &s, 0));
+            kst("agree-with-named");
+            if (s != PAT_PTR)
+                pDestroySecret(s);
+            pDestroyKey(y);
+        }
+        nl();
+    }
+    // curve25519: a public blob with Y nonzero; peers of small order.
+    BH x = fxkey(FX_ECDH_X25519);
+    if (x) {
+        ULONG xn = xexp(x, ECCPUBLIC, mb, sizeof mb);
+        line("ecc2", "x25519", 0, 0);
+        if (xn != PAT_U32 && xn >= 8 + 64) {
+            BH xa = galg(L"ECDH", L"curve25519");
+            memcpy(sig2, mb, xn);
+            sig2[8 + 63] = 1;
+            kimp("y-nonzero", xa, ECCPUBLIC, sig2, xn, 0);
+            static const unsigned char us[3] = {0, 1, 0xEC};
+            static const char *un[3] = {"peer-u0", "peer-u1", "peer-p-minus-1"};
+            for (unsigned i = 0; i < 3; i++) {
+                memcpy(sig2, mb, 8);
+                fill(sig2 + 8, 64, 0);
+                if (us[i] == 0xEC) {
+                    // p - 1 = 2^255 - 20, little-endian: ec ff .. ff 7f.
+                    fill(sig2 + 8, 32, 0xFF);
+                    sig2[8] = 0xEC;
+                    sig2[8 + 31] = 0x7F;
+                } else {
+                    sig2[8] = us[i];
+                }
+                BH p = ximp(xa, ECCPUBLIC, sig2, xn, 0);
+                char nm[32];
+                unsigned j = 0;
+                for (const char *c = un[i]; *c; c++)
+                    nm[j++] = *c;
+                memcpy(nm + j, "-import", 8);
+                kst(nm);
+                if (p) {
+                    BH s = PAT_PTR;
+                    G(pAgree(x, p, &s, 0));
+                    memcpy(nm + j, "-agree", 7);
+                    kst(nm);
+                    if (s != PAT_PTR) {
+                        ULONG rn = rawsecret(s, raw1, sizeof raw1);
+                        if (rn != PAT_U32)
+                            kh("raw", raw1, rn);
+                        pDestroySecret(s);
+                    }
+                    pDestroyKey(p);
+                }
+            }
+        }
+        nl();
+    }
+    // The secret's ProviderHandle: the private key's algorithm handle?
+    BH a = fxkey(FX_ECDH256), b = fxkey(FX_ECDH256B);
+    if (a && b) {
+        BH s = PAT_PTR;
+        G(pAgree(a, b, &s, 0));
+        line("ecc2", "secret-provider", 0, 0);
+        if (s != PAT_PTR) {
+            static unsigned char pv[8];
+            ULONG cb = PAT_U32;
+            G(pGet(s, L"ProviderHandle", pv, 8, &cb, 0));
+            kst("st");
+            kcb("cb", cb);
+            if (ok())
+                ks("is", *(BH *)pv == galg(L"ECDH_P256", 0) ? "alg" : "other");
+            G(pGet(s, L"ProviderHandle", 0, 0, &cb, 0));
+            kst("query");
+            kcb("query-cb", cb);
+            pDestroySecret(s);
+        }
+        nl();
+    }
+}
+
+// ------------------------------------------------------------ derive2
+
+/// A fresh P-256 secret (the derive family's keys), or 0.
+static BH fresh_secret(int a, int b) {
+    BH ka = fxkey(a), kb = fxkey(b);
+    BH s = PAT_PTR;
+    if (!ka || !kb)
+        return 0;
+    G(pAgree(ka, kb, &s, 0));
+    return ok() && s != PAT_PTR ? s : 0;
+}
+
+/// BCryptDeriveKey cases r1 ran on a secret SP800_56A_CONCAT may have
+/// spent (D624 item 8), each on its own secret.
+static void fam_derive2(void) {
+    if (!need("derive2", pAgree && pDerive && pDestroySecret))
+        return;
+    BH s;
+    // SP800_56A_CONCAT, then other derivations on the same secret.
+    s = fresh_secret(FX_ECDH256, FX_ECDH256B);
+    line("derive2", "concat-then", 0, 0);
+    if (s) {
+        pclear();
+        paddw(KDF_HASH_ALGORITHM, L"SHA256");
+        padd(KDF_ALGORITHMID, "\x01\x02", 2);
+        padd(KDF_PARTYUINFO, "UUU", 3);
+        padd(KDF_PARTYVINFO, "VVVV", 4);
+        out(" concat:");
+        xderive(s, L"SP800_56A_CONCAT", 0, 32, 0);
+        out(" concat-again:");
+        xderive(s, L"SP800_56A_CONCAT", 0, 32, 0);
+        out(" truncate:");
+        xderive(s, L"TRUNCATE", 1, 32, 0);
+        out(" hash:");
+        xderive(s, L"HASH", 1, 20, 0);
+        pDestroySecret(s);
+    }
+    nl();
+    // SP800_56A_CONCAT cases, each on a fresh secret.
+    static const struct {
+        const char *t;
+        int skip;
+        int extra;
+        const WCHAR *hash;
+        long out;
+        int which;  // 0 P-256, 1 P-384, 2 P-521
+    } sc[] = {{"no-hash", 0, 0, 0, 32, 0},         {"sha512-32", 0, 0, L"SHA512", 32, 0}, {"sha1-16", 0, 0, L"SHA1", 16, 0},
+              {"extra", 0, 1, L"SHA256", 48, 0},   {"no-algid", 1, 0, L"SHA256", 32, 0},  {"no-partyu", 2, 0, L"SHA256", 32, 0},
+              {"no-partyv", 3, 0, L"SHA256", 32, 0}, {"query", 0, 0, L"SHA256", -1, 0},   {"out100", 0, 0, L"SHA256", 100, 0},
+              {"p384-no-hash", 0, 0, 0, 48, 1},     {"p384-sha256", 0, 0, L"SHA256", 32, 1}, {"p521-no-hash", 0, 0, 0, 64, 2}};
+    for (unsigned i = 0; i < N(sc); i++) {
+        static const int pa[3] = {FX_ECDH256, FX_ECDH384, FX_ECDH521};
+        static const int pb[3] = {FX_ECDH256B, FX_ECDH384B, FX_ECDH521B};
+        s = fresh_secret(pa[sc[i].which], pb[sc[i].which]);
+        line("derive2", "concat", 0, sc[i].t);
+        if (!s) {
+            nl();
+            continue;
+        }
+        pclear();
+        if (sc[i].hash)
+            paddw(KDF_HASH_ALGORITHM, sc[i].hash);
+        if (sc[i].skip != 1)
+            padd(KDF_ALGORITHMID, "\x01\x02", 2);
+        if (sc[i].skip != 2)
+            padd(KDF_PARTYUINFO, "UUU", 3);
+        if (sc[i].skip != 3)
+            padd(KDF_PARTYVINFO, "VVVV", 4);
+        if (sc[i].extra) {
+            padd(KDF_SUPPPUBINFO, "pub", 3);
+            padd(KDF_SUPPPRIVINFO, "priv", 4);
+        }
+        ULONG rn = rawsecret(s, raw1, sizeof raw1);
+        if (rn != PAT_U32 && sc[i].which)
+            kh("raw", raw1, rn);
+        xderive(s, L"SP800_56A_CONCAT", 0, sc[i].out, 0);
+        pDestroySecret(s);
+        nl();
+    }
+    // TRUNCATE: lengths and lists, each on a fresh secret.
+    static const long tl[] = {0, 1, 16, 31, 32, 33, 64};
+    line("derive2", "truncate", 0, "lengths");
+    for (unsigned i = 0; i < N(tl); i++) {
+        s = fresh_secret(FX_ECDH256, FX_ECDH256B);
+        if (!s)
+            continue;
+        if (i == 0) {
+            ULONG rn = rawsecret(s, raw1, sizeof raw1);
+            if (rn != PAT_U32)
+                kh("raw", raw1, rn);
+        }
+        out(" len");
+        dec(tl[i]);
+        out(":");
+        xderive(s, L"TRUNCATE", 1, tl[i], 0);
+        pDestroySecret(s);
+    }
+    nl();
+    static ULONG kbits;
+    kbits = 128;
+    static const struct {
+        const char *t;
+        int what;
+    } tc[] = {{"with-hash", 0}, {"keybitlength", 1}, {"prepend", 2}, {"empty-list", 3}};
+    for (unsigned i = 0; i < N(tc); i++) {
+        s = fresh_secret(FX_ECDH256, FX_ECDH256B);
+        line("derive2", "truncate", 0, tc[i].t);
+        if (s) {
+            pclear();
+            if (tc[i].what == 0)
+                paddw(KDF_HASH_ALGORITHM, L"SHA256");
+            if (tc[i].what == 1)
+                padd(KDF_KEYBITLENGTH, &kbits, 4);
+            if (tc[i].what == 2)
+                padd(KDF_SECRET_PREPEND, "AB", 2);
+            xderive(s, L"TRUNCATE", 0, 32, 0);
+            pDestroySecret(s);
+        }
+        nl();
+    }
+    // HKDF with list parameters, each on a fresh secret.
+    static const struct {
+        const char *t;
+        const WCHAR *hash;
+        int salt, info;
+        long out;
+    } hk[] = {{"sha256-salt-info", L"SHA256", 1, 1, 42}, {"sha256-info", L"SHA256", 0, 1, 42}, {"sha256", L"SHA256", 0, 0, 42},
+              {"info-only", 0, 0, 1, 42},                {"query", L"SHA256", 1, 1, -1}};
+    for (unsigned i = 0; i < N(hk); i++) {
+        s = fresh_secret(FX_ECDH256, FX_ECDH256B);
+        line("derive2", "hkdf", 0, hk[i].t);
+        if (s) {
+            pclear();
+            if (hk[i].hash)
+                paddw(KDF_HASH_ALGORITHM, hk[i].hash);
+            if (hk[i].salt)
+                padd(KDF_HKDF_SALT, "salt", 4);
+            if (hk[i].info)
+                padd(KDF_HKDF_INFO, "info", 4);
+            xderive(s, L"HKDF", 0, hk[i].out, 0);
+            pDestroySecret(s);
+        }
+        nl();
+    }
+    // Parameter list shapes with HASH, each on a fresh secret.
+    static const char *ls[] = {"version1",  "unknown-type", "two-hashes", "hash-no-nul",
+                               "hash-odd",  "null-buffer-len0", "label-on-hash", "hmac-flag-on-hash"};
+    line("derive2", "list", 0, 0);
+    for (unsigned i = 0; i < N(ls); i++) {
+        s = fresh_secret(FX_ECDH256, FX_ECDH256B);
+        if (!s)
+            continue;
+        pclear();
+        ULONG fl = 0;
+        switch (i) {
+        case 0:
+            paddw(KDF_HASH_ALGORITHM, L"SHA256");
+            desc.ulVersion = 1;
+            break;
+        case 1:
+            padd(0x99, "x", 1);
+            break;
+        case 2:
+            paddw(KDF_HASH_ALGORITHM, L"SHA256");
+            paddw(KDF_HASH_ALGORITHM, L"SHA512");
+            break;
+        case 3:
+            padd(KDF_HASH_ALGORITHM, L"SHA256", 12);
+            break;
+        case 4:
+            padd(KDF_HASH_ALGORITHM, L"SHA256", 13);
+            break;
+        case 5:
+            padd(KDF_SECRET_PREPEND, 0, 0);
+            break;
+        case 6:
+            padd(KDF_LABEL, "x", 1);
+            break;
+        case 7:
+            paddw(KDF_HASH_ALGORITHM, L"SHA256");
+            fl = KDF_USE_SECRET_AS_HMAC_KEY_FLAG;
+            break;
+        }
+        out(" ");
+        out(ls[i]);
+        out(":");
+        xderive(s, L"HASH", 0, 64, fl);
+        pDestroySecret(s);
+    }
+    nl();
+    // TLS_PRF outputs other than 48 bytes, an unknown protocol, no seed.
+    static const struct {
+        const char *t;
+        ULONG proto;
+        int seed;
+        long out;
+    } tp[] = {{"out32", 0x0303, 1, 32}, {"out64", 0x0303, 1, 64}, {"tls13", 0x0304, 1, 48}, {"no-seed", 0x0303, 0, 48}};
+    static ULONG proto;
+    for (unsigned i = 0; i < N(tp); i++) {
+        s = fresh_secret(FX_ECDH256, FX_ECDH256B);
+        line("derive2", "tlsprf", 0, tp[i].t);
+        if (s) {
+            pclear();
+            padd(KDF_TLS_PRF_LABEL, "master secret", 13);
+            if (tp[i].seed)
+                padd(KDF_TLS_PRF_SEED, pattern, 64);
+            proto = tp[i].proto;
+            padd(KDF_TLS_PRF_PROTOCOL, &proto, 4);
+            xderive(s, L"TLS_PRF", 0, tp[i].out, 0);
+            pDestroySecret(s);
+        }
+        nl();
+    }
+}
+
+// ------------------------------------------------------------ pq2
+
+/// ML-DSA's flags and padding structures, and ML-KEM encapsulation with
+/// exact buffer sizes (r1: every ML-DSA signature with a structure, and an
+/// encapsulation into larger buffers, were refused; D624 item 11).
+static void fam_pq2(void) {
+    if (!need("pq2", pSign && pVerify))
+        return;
+    BH k = fxkey(FX_MLDSA44);
+    if (k) {
+        static PQ_ pq;
+        static const ULONG fl[] = {0, PAD_PQDSA, MLDSA_EXTERNAL_MU, PAD_PQDSA | MLDSA_EXTERNAL_MU};
+        static const struct {
+            const char *t;
+            int pad;  // 0 none, 1 empty, 2 ctx7, 3 SHA256 pre-hash
+        } pv[] = {{"nopad", 0}, {"empty", 1}, {"ctx7", 2}, {"sha256", 3}};
+        static const ULONG lens[] = {0, 7, 32, 64};
+        for (unsigned f = 0; f < N(fl); f++) {
+            line("pq2", "mldsa44-flags", 0, 0);
+            kx("flags", fl[f]);
+            for (unsigned p = 0; p < N(pv); p++) {
+                pq.pbCtx = pv[p].pad == 2 ? (UCHAR *)"context" : 0;
+                pq.cbCtx = pv[p].pad == 2 ? 7 : 0;
+                pq.pszPrehashAlgId = pv[p].pad == 3 ? L"SHA256" : 0;
+                for (unsigned l = 0; l < N(lens); l++) {
+                    ULONG r = PAT_U32;
+                    G(pSign(k, pv[p].pad ? &pq : 0, pattern, lens[l], sig1, sizeof sig1, &r, fl[f]));
+                    out(" ");
+                    out(pv[p].t);
+                    out(":");
+                    dec(lens[l]);
+                    out("=");
+                    hex(stv());
+                    if (ok()) {
+                        out(":");
+                        dec(r);
+                        G(pVerify(k, pv[p].pad ? &pq : 0, pattern, lens[l], sig1, r, fl[f]));
+                        out(":v");
+                        hex(stv());
+                    }
+                }
+            }
+            nl();
+        }
+    }
+    BH m = fxkey(FX_MLKEM768);
+    if (m && pEncaps && pDecaps) {
+        line("pq2", "mlkem768-exact", 0, 0);
+        ULONG cs = PAT_U32, cc = PAT_U32;
+        G(pEncaps(m, 0, 0, &cs, 0, 0, &cc, 0));
+        kst("query");
+        if (ok() && cs <= sizeof ss1 && cc <= sizeof ct1) {
+            ULONG s0 = cs, c0 = cc;
+            fill(ss1, sizeof ss1, 0xCC);
+            cs = cc = PAT_U32;
+            G(pEncaps(m, ss1, s0, &cs, ct1, c0, &cc, 0));
+            kst("encaps");
+            kcb("secret-res", cs);
+            kcb("ct-res", cc);
+            if (ok()) {
+                kh("secret", ss1, cs);
+                khl("ct", ct1, cc);
+                ULONG r = PAT_U32;
+                G(pDecaps(m, ct1, c0, 0, 0, &r, 0));
+                kst("decaps-query");
+                kcb("decaps-query-res", r);
+                fill(ss2, sizeof ss2, 0xCC);
+                r = PAT_U32;
+                G(pDecaps(m, ct1, c0, ss2, s0, &r, 0));
+                kst("decaps");
+                kyn("decaps-same", ok() && r == s0 && bytes_eq(ss1, ss2, s0));
+                G(pDecaps(m, ct1, c0, ss2, s0 + 8, &r, 0));
+                kst("decaps-larger");
+                G(pDecaps(m, ct1, c0, ss2, s0 - 1, &r, 0));
+                kst("decaps-short");
+                G(pDecaps(m, ct1, c0 - 1, ss2, s0, &r, 0));
+                kst("decaps-ct-short");
+                ct1[0] ^= 1;
+                r = PAT_U32;
+                G(pDecaps(m, ct1, c0, ss2, s0, &r, 0));
+                kst("decaps-tampered");
+                if (ok()) {
+                    kyn("tampered-same", bytes_eq(ss1, ss2, s0));
+                    kh("tampered-secret", ss2, r);
+                }
+            }
+            cs = cc = PAT_U32;
+            G(pEncaps(m, ss1, s0, &cs, ct1, c0 + 1, &cc, 0));
+            kst("encaps-ct-larger");
+            G(pEncaps(m, ss1, s0 + 1, &cs, ct1, c0, &cc, 0));
+            kst("encaps-secret-larger");
+        }
+        nl();
+    }
+}
+
+
 // ------------------------------------------------------------ hazard
 
 static BH hz_;
@@ -3967,6 +4660,7 @@ void entry(void) {
                 {"kem", fam_kem},         {"rsasign", fam_rsasign}, {"eccsign", fam_eccsign},   {"dsasign", fam_dsasign},
                 {"mldsa", fam_mldsa},     {"composite", fam_composite}, {"rsaenc", fam_rsaenc}, {"agree", fam_agree},
                 {"derive", fam_derive},   {"keyops", fam_keyops},   {"prec", fam_prec},         {"slowgen", fam_slowgen},
+                {"rsa2", fam_rsa2},       {"ecc2", fam_ecc2},       {"derive2", fam_derive2},   {"pq2", fam_pq2},
                 {"hazard", fam_hazard}};
     // "--skip-<family>" on the command line leaves that family out. Output
     // is flushed around each family, so a run that ends abruptly keeps

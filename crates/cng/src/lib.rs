@@ -1,8 +1,10 @@
 //! bcrypt's provider and object model's pure logic (M9 Task 35, D568 to
 //! D576, re-based on build 26100 by D588 and D589).
 //!
-//! `no_std`, no allocator, no `unsafe` (Task 36's RustCrypto crates are its
-//! only dependencies, D580, D586, D590): `guest-dlls/bcrypt`
+//! `no_std`, no `unsafe` (the RustCrypto crates are its only dependencies,
+//! D580, D586, D590, D609, D617); [`asym`]'s RSA allocates through `alloc`,
+//! which bcrypt.dll serves from its zeroizing process heap (D623, D624):
+//! `guest-dlls/bcrypt`
 //! reads the program's arguments out of guest memory, asks this crate what
 //! Windows answers, and writes the answer back. The pieces:
 //!
@@ -30,7 +32,9 @@
 //!   D593): the compositions, `BCryptBufferDesc`'s rules, PBKDF2's and
 //!   DeriveKeyCapi's arguments, the KDF key layout and properties;
 //! - [`heap`]: the logic of bcrypt.dll's Rust allocator (M9 Task 38, D623):
-//!   process-heap blocks, over-alignment, and the wipe before every free.
+//!   process-heap blocks, over-alignment, and the wipe before every free;
+//! - [`asym`]: asymmetric keys, blobs, signatures, RSA encryption, secret
+//!   agreement and `BCryptDeriveKey` (M9 Task 38, D616 to D621, D624).
 //!
 //! Every answer is Windows' as native probe run r7 (GitHub run 46426602169,
 //! Windows Server 2025, build 26100) shows it (D589), unless an item of D576
@@ -39,6 +43,7 @@
 #![no_std]
 
 pub mod aead;
+pub mod asym;
 pub mod cipher;
 pub mod curves;
 pub mod fips;
@@ -77,6 +82,13 @@ mod aead_tests;
 #[cfg(test)]
 mod vectors;
 
+#[cfg(test)]
+mod asym_tests;
+
+#[cfg(test)]
+#[rustfmt::skip]
+mod asym_vectors;
+
 /// The NTSTATUS values bcrypt answers.
 pub mod status {
     pub const SUCCESS: u32 = 0;
@@ -90,6 +102,7 @@ pub mod status {
     pub const BUFFER_TOO_SMALL: u32 = 0xC000_0023;
     pub const NOT_SUPPORTED: u32 = 0xC000_00BB;
     pub const INVALID_BUFFER_SIZE: u32 = 0xC000_0206;
+    pub const INTERNAL_ERROR: u32 = 0xC000_00E5;
     pub const REQUEST_OUT_OF_SEQUENCE: u32 = 0xC000_042A;
     pub const NOT_FOUND: u32 = 0xC000_0225;
 }

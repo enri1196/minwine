@@ -7,13 +7,13 @@
 //! Each export checks what is common to every key kind in Windows' order
 //! (`cng::key`), then dispatches on the key's kind word: KDF keys
 //! ([`crate::kdf`], Task 36), cipher keys (here, over `cng::cipher`), and
-//! asymmetric keys, Task 38's row, which answers `STATUS_NOT_IMPLEMENTED`
-//! until Task 38 adds it (invariant 5). A cipher key is `cng::cipher`'s
+//! asymmetric keys, Task 38's row ([`crate::asym`], D616 item 3, D624). A cipher key is `cng::cipher`'s
 //! layout in the caller's buffer or a process-heap block of the
 //! algorithm's `ObjectLength`; its busy word is held around reads and
 //! writes of the key only, never across the caller's data (D586 item 6,
 //! D610 item 7).
 
+use crate::asym;
 use crate::imports as im;
 use crate::kdf;
 use crate::ptr;
@@ -260,7 +260,8 @@ pub extern "system" fn BCryptDestroyKey(h: u64) -> u32 {
     }
     match kind {
         Kind::Kdf => kdf::destroy(h),
-        Kind::Cipher | Kind::Asymmetric => {
+        Kind::Asymmetric => asym::destroy(h),
+        Kind::Cipher => {
             let flags = ptr::load_u32(h + field::FLAGS);
             let extent = ptr::load_u32(h + field::EXTRA);
             ch::wipe(ptr::bytes_mut(h, extent as usize));
@@ -291,7 +292,8 @@ pub extern "system" fn BCryptDuplicateKey(h: u64, out: u64, buffer: u64, cb_buff
             Some(k) => k.cipher.object_length(),
             None => return INVALID_HANDLE,
         },
-        Kind::Asymmetric => return NOT_IMPLEMENTED,
+        // r1 `keyops-* duplicate=0xc00000bb` for every asymmetric family.
+        Kind::Asymmetric => return NOT_SUPPORTED,
     };
     let place = match ch::place(buffer, cb_buffer, object_length, ch::KEY_SLACK) {
         Ok(p) => p,
@@ -365,6 +367,11 @@ pub extern "system" fn BCryptExportKey(
         Ok(k) => k,
         Err(e) => return e,
     };
+    if kind == Kind::Asymmetric {
+        // `*pcbResult` stays untouched until the size is known (r1
+        // `rsablob-export-args flags1-res=untouched`).
+        return asym::export(h, export_key, blob_type, output, cb_output, result, flags);
+    }
     ptr::write_u32(result, 0);
     if let Err(e) = ck::export_args(flags, blob_type == 0) {
         return e;
@@ -397,7 +404,7 @@ pub extern "system" fn BCryptExportKey(
             ptr::write_u32(result, size);
             SUCCESS
         }
-        Kind::Asymmetric => NOT_IMPLEMENTED,
+        Kind::Asymmetric => INVALID_HANDLE,
         Kind::Cipher => export_cipher(h, export_key, blob, output, cb_output, result),
     }
 }
@@ -630,7 +637,9 @@ fn crypt(
     match key_kind(h) {
         Ok(Kind::Cipher) => {}
         Ok(Kind::Kdf) => return NOT_SUPPORTED,
-        Ok(Kind::Asymmetric) => return NOT_IMPLEMENTED,
+        Ok(Kind::Asymmetric) => {
+            return asym::crypt(dir, h, input, cb_input, padding_info, output, cb_output, result, flags);
+        }
         Err(e) => return e,
     }
     let Some(k) = settings(h) else { return INVALID_HANDLE };
@@ -987,7 +996,7 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
     match key_kind(h) {
         Ok(Kind::Kdf) => return kdf::get_property(h, name, output, cb_output, result, flags),
         Ok(Kind::Cipher) => {}
-        Ok(Kind::Asymmetric) => return NOT_IMPLEMENTED,
+        Ok(Kind::Asymmetric) => return asym::get_property(h, name, output, cb_output, result, flags),
         Err(e) => return e,
     }
     let Some(k) = settings(h) else { return INVALID_HANDLE };
@@ -1016,7 +1025,7 @@ pub fn set_property(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) ->
     match key_kind(h) {
         Ok(Kind::Kdf) => return kdf::set_property(h, name, input, cb_input, flags),
         Ok(Kind::Cipher) => {}
-        Ok(Kind::Asymmetric) => return NOT_IMPLEMENTED,
+        Ok(Kind::Asymmetric) => return asym::set_property(h, name, input, cb_input, flags),
         Err(e) => return e,
     }
     if let Err(e) = state::check_args(flags, name == 0, input == 0) {

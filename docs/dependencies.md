@@ -139,13 +139,13 @@ taken) and built the same way, allocator-free for every crate but `rsa`,
 `target/m9/task-38/s1/`); they share `digest` 0.11.3, `crypto-common`
 0.2.2, `hybrid-array` 0.4.15, `sha3` 0.12.0 and `zeroize` 1.9.2 with the
 crates above, with no trait-version conflict. `sha2` 0.11.2 is now yanked on
-crates.io; D617 moves it to 0.11.3 when Task 38 touches the lockfiles.
+crates.io; Task 38's slice 2a moved both lockfiles to 0.11.3 (D617, D624).
 
 | Crate | Version | Licence | Use | Task |
 |---|---|---|---|---|
 | `digest` | 0.11.3 | MIT OR Apache-2.0 | shared digest and MAC traits | 36 |
 | `sha1` | 0.11.0 | MIT OR Apache-2.0 | SHA1 | 36 |
-| `sha2` | 0.11.2 | MIT OR Apache-2.0 | SHA256, SHA384, SHA512 | 36 |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 | SHA256, SHA384, SHA512 (0.11.2 yanked; moved by Task 38 slice 2a, D617, D624) | 36 |
 | `md-5` | 0.11.0 | MIT OR Apache-2.0 | MD5 | 36 |
 | `md2` | 0.11.0 | MIT OR Apache-2.0 | MD2 (legacy, in the 26100 matrix) | 36 |
 | `md4` | 0.11.0 | MIT OR Apache-2.0 | MD4 (legacy, in the 26100 matrix) | 36 |
@@ -220,7 +220,24 @@ algorithms are compositions over them (D617 item 3). `rsa` and `dsa` need
 2026-12-01, and bcrypt.dll's `#[global_allocator]` is now `ptr::Heap`,
 process-heap blocks wiped before they are freed, on the stable allocator
 API of Rust 1.100.1 (D622, D623). No other guest DLL has a Rust allocator.
-`rsa` and `dsa` join the lockfiles with Task 38's slice 2.
+Task 38's slice 2a (D624) added to `crates/cng`, and so to both lockfiles,
+`rsa`, `crypto-bigint` (feature `alloc` too), `elliptic-curve`, `ecdsa`,
+`p256`, `p384`, `p521`, `k256`, `bp256`, `bp384` (features `arithmetic`
+and `ecdsa`: without the latter the brainpool curves have no
+`ecdsa::EcdsaCurve` implementation, which the orphan rule keeps minwine
+from writing, and it enables `ecdsa`'s `der`, which pulls `der` and
+`const-oid` without `alloc`), `p224`, `p192`, `x25519-dalek`, `signature`
+and `rand_core`, crates.io re-read on 2026-12-01 with a generic client
+(every version still the newest, `target/m9/task-38/s2/cratesio/`); their
+transitive crates (`base16ct`, `const-oid`, `crypto-primes`,
+`curve25519-dalek` and its build-time `curve25519-dalek-derive`, `der`,
+`ff`, `group`, `primefield`, `primeorder`, `rfc6979`, `sec1`, `subtle`,
+`wnaf`) are Apache-2.0 OR MIT, MIT OR Apache-2.0 or BSD-3-Clause
+(`target/m9/task-38/s2/crates-licences.txt`). `cargo tree -e features`
+(`target/m9/task-38/s2/bcrypt-tree-features.txt`) shows no `std`,
+`getrandom`, `pem`, `pkcs8` or `serde` feature; `alloc` only through `rsa`,
+`crypto-bigint` and `zeroize`. `dsa`, `ml-dsa` and `ml-kem` join with slice
+2b.
 
 These enter `Cargo.lock` (the host workspace's and `guest-dlls/Cargo.lock`)
 with the first crate that uses them, so no unused dependency is added early.

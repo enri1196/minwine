@@ -1,6 +1,6 @@
 [package]
 name = "cng"
-description = "bcrypt's pure logic (M9 Tasks 35 and 36, D568 to D591): the Windows 11 24H2 (build 26100) algorithm, provider and property tables built from docs/m9-cng-matrix.tsv at compile time, the open, property, pseudo-handle and handle rules, BCryptGenRandom's argument rules, the FIPS answer, and the hash, HMAC, CMAC, GMAC, multi-hash and key derivation rules and compositions over the RustCrypto crates. no_std, no allocator; used by guest-dlls/bcrypt and tested on the host against the matrix, published vectors and the native runs."
+description = "bcrypt's pure logic (M9 Tasks 35 and 36, D568 to D591): the Windows 11 24H2 (build 26100) algorithm, provider and property tables built from docs/m9-cng-matrix.tsv at compile time, the open, property, pseudo-handle and handle rules, BCryptGenRandom's argument rules, the FIPS answer, the hash, HMAC, CMAC, GMAC, multi-hash and key derivation rules, Task 37's cipher keys and Task 38's asymmetric keys, signatures and secrets, over the RustCrypto crates. no_std; Task 38's RSA allocates through alloc (bcrypt.dll's zeroizing heap, D623); used by guest-dlls/bcrypt and tested on the host against the matrix, published vectors and the native runs."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -34,6 +34,21 @@ xts-mode.workspace = true
 aes-kw.workspace = true
 ctr.workspace = true
 chacha20poly1305.workspace = true
+rsa.workspace = true
+crypto-bigint.workspace = true
+elliptic-curve.workspace = true
+ecdsa.workspace = true
+p256.workspace = true
+p384.workspace = true
+p521.workspace = true
+k256.workspace = true
+bp256.workspace = true
+bp384.workspace = true
+p224.workspace = true
+p192.workspace = true
+x25519-dalek.workspace = true
+signature.workspace = true
+rand_core.workspace = true
 
 [dev-dependencies]
 hkdf.workspace = true

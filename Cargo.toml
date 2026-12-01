@@ -44,7 +44,7 @@ zune-png = { version = "=0.5.2", default-features = false }
 # versions, no defaults (no alloc), each crate's zeroize feature on.
 digest = { version = "=0.11.3", default-features = false, features = ["zeroize"] }
 sha1 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
-sha2 = { version = "=0.11.2", default-features = false, features = ["zeroize"] }
+sha2 = { version = "=0.11.3", default-features = false, features = ["zeroize"] }
 md-5 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
 md2 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
 md4 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
@@ -75,6 +75,24 @@ aes-kw = { version = "=0.3.1", default-features = false, features = ["zeroize"] 
 # crate itself (26100 refuses chained calls on it, D614 item 3).
 ctr = { version = "=0.10.1", default-features = false, features = ["zeroize"] }
 chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+# Task 38's asymmetric crates (D617, D623, slice 2a's set: RSA and ECC):
+# newest versions, release candidates included; rsa allocates through
+# bcrypt.dll's zeroizing process-heap allocator (D623).
+rsa = { version = "=0.10.0", default-features = false, features = ["pkcs1v15", "hazmat"] }
+crypto-bigint = { version = "=0.7.11", default-features = false, features = ["zeroize", "rand_core", "alloc"] }
+elliptic-curve = { version = "=0.14.3", default-features = false, features = ["arithmetic", "ecdh", "sec1"] }
+ecdsa = { version = "=0.17.0", default-features = false, features = ["algorithm", "digest"] }
+p256 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "ecdh"] }
+p384 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "ecdh"] }
+p521 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "ecdh"] }
+k256 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "ecdh"] }
+bp256 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }
+bp384 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa"] }
+p224 = { version = "=0.14.0-rc.15", default-features = false, features = ["arithmetic", "ecdsa", "ecdh"] }
+p192 = { version = "=0.14.0-rc.15", default-features = false, features = ["arithmetic", "ecdsa"] }
+x25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize", "static_secrets"] }
+signature = { version = "=3.0.0", default-features = false, features = ["digest", "rand_core"] }
+rand_core = { version = "=0.10.1", default-features = false }
 # Host-test cross-checks only (D580 item 2, D586 item 2).
 hkdf = { version = "=0.13.0", default-features = false }
 kbkdf = { version = "=0.1.0-rc.1", default-features = false }

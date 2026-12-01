@@ -2616,6 +2616,12 @@ ref msvcrt.dll isprint
 ref mmdevapi.dll DllGetClassObject
 ref mmdevapi.dll DllCanUnloadNow
 
+# D624 (M9 Task 38, the user's decision of 2026-12-01 on D616 item 4):
+# Windows' bcrypt.dll exports BCryptEncapsulate and BCryptDecapsulate on build
+# 26100 (native run r1 of m9_bcrypt_asym_probe, exports-present); mingw-w64's
+# import library (the reference list's source) leaves them out.
+ref bcrypt.dll BCryptEncapsulate
+ref bcrypt.dll BCryptDecapsulate
 # D195: bcrypt.dll moves to M9 as a whole (python's BCryptGenRandom and the
 # rest of the DLL). Placed before the later-tier list so first match wins.
 plan bcrypt.dll *   M9

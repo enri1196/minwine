@@ -22,6 +22,9 @@
 //!   Nothing is buffered or generated here.
 //! - `BCryptGetFipsAlgorithmMode` reads the prefix registry's policy at
 //!   every call (D572, D574 item 9).
+//! - Task 38's asymmetric keys and secrets ([`asym`], D616 to D621, D624):
+//!   the eight key-pair, signature and agreement exports and the kind-5
+//!   rows of the key dispatch.
 //! - Rust heap allocations (Task 38's RSA and DSA big integers, D617 item 4)
 //!   go to [`ptr::Heap`], the DLL's `#[global_allocator]`: process-heap
 //!   blocks wiped before they are freed (D623). The objects above keep
@@ -31,6 +34,7 @@
 
 extern crate alloc;
 
+mod asym;
 mod hash;
 mod imports;
 mod kdf;
@@ -247,6 +251,9 @@ pub extern "system" fn BCryptGetProperty(
     if key::is_key(h) {
         return key::get_property(h, name, output, cb_output, result, flags);
     }
+    if asym::is_secret(h) {
+        return asym::secret_get_property(h, name, output, cb_output, result, flags);
+    }
     let (s, provider) = match handle(h) {
         Ok(v) => v,
         Err(e) => return e,
@@ -280,6 +287,10 @@ pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input
     }
     if key::is_key(h) {
         return key::set_property(h, name, input, cb_input, flags);
+    }
+    if asym::is_secret(h) {
+        // r1 `agree-secret-handle set=0xc0000008`, `derive-hkdf-secret-* set-hash=0xc0000008`.
+        return INVALID_HANDLE;
     }
     let s = match object(h) {
         Ok(s) => s,

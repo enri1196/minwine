@@ -914,7 +914,7 @@ fn modelled_curves_are_in_the_curve_list() {
     }
     // A listed curve minwine does not model fails visibly (D576 item 2).
     let s = State::open(alg("ECDH"), 0);
-    assert_eq!(set_str(&s, Prop::ECCCurveName, "brainpoolP384r1", 32), Err(NOT_IMPLEMENTED));
+    assert_eq!(set_str(&s, Prop::ECCCurveName, "secP160k1", 20), Err(NOT_IMPLEMENTED));
     // The caller's spelling reads back.
     let s = s.with(set_str(&s, Prop::ECCCurveName, "NISTp256", 18).unwrap());
     let (_, b) = written(&s.property(Prop::ECCCurveName, 0).unwrap(), 0);

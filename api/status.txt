@@ -2504,8 +2504,8 @@ ntdll.dll ZwDeviceIoControlFile                         partial  tests=nt_layer:
 # are modelled (ECCParameters only for the NIST curves, D576 item 2).
 bcrypt.dll BCryptOpenAlgorithmProvider                 tested   tests=cng::tests,conformance:m9_bcrypt_object   # every advertised algorithm, provider and flag case of the matrix (D574 item 5)
 bcrypt.dll BCryptCloseAlgorithmProvider                tested   tests=cng::tests,conformance:m9_bcrypt_object   # objects, pseudo-handles, stale, wrong-type and unmapped handles (D574 items 6 and 7)
-bcrypt.dll BCryptGetProperty                           partial  tests=cng::tests,cng::hash_tests,cng::kdf_tests,cng::cipher_tests,conformance:m9_bcrypt_object,conformance:m9_bcrypt_hash,conformance:m9_bcrypt_key   # algorithm and pseudo-handles, every property of the matrix; hash and multi-hash handles (Task 36, D584 item 7, D592 item 6) KDF keys (D585 item 4) and cipher keys (Task 37, D613 item 6); secret handles (Task 38) not yet; ECCParameters of curve25519, secP256k1, brainpoolP256r1 STATUS_NOT_IMPLEMENTED (D576 item 2)
-bcrypt.dll BCryptSetProperty                           partial  tests=cng::tests,cng::hash_tests,cng::kdf_tests,cng::cipher_tests,conformance:m9_bcrypt_object,conformance:m9_bcrypt_hash,conformance:m9_bcrypt_key   # chaining mode, message block and effective key lengths, six curves (D576 items 2 and 3); the other 39 listed curves STATUS_NOT_IMPLEMENTED; hash handles: AES-GMAC's IV, cSHAKE's and KMAC's N and S (Task 36, D592 item 5); KDF keys: HKDF's hash, salt and PRK (D585 item 6, D592 item 9); cipher keys: mode, CFB/XTS message block, RC2 effective length, IV (Task 37, D613 item 6); secrets (Task 38) not yet
+bcrypt.dll BCryptGetProperty                           partial  tests=cng::tests,cng::hash_tests,cng::kdf_tests,cng::cipher_tests,conformance:m9_bcrypt_object,conformance:m9_bcrypt_hash,conformance:m9_bcrypt_key   # algorithm and pseudo-handles, every property of the matrix; hash and multi-hash handles (Task 36, D584 item 7, D592 item 6) KDF keys (D585 item 4) and cipher keys (Task 37, D613 item 6); asymmetric keys (Task 38 slice 2a, D624: RSA and ECC; the other families STATUS_NOT_IMPLEMENTED) and secret handles (ProviderHandle only, as 26100); ECCParameters of the 19 modelled curve names (D624 item 3)
+bcrypt.dll BCryptSetProperty                           partial  tests=cng::tests,cng::hash_tests,cng::kdf_tests,cng::cipher_tests,conformance:m9_bcrypt_object,conformance:m9_bcrypt_hash,conformance:m9_bcrypt_key   # chaining mode, message block and effective key lengths, 19 curve names (D576 items 2 and 3, D624 item 3); the other 26 listed curves STATUS_NOT_IMPLEMENTED; hash handles: AES-GMAC's IV, cSHAKE's and KMAC's N and S (Task 36, D592 item 5); KDF keys: HKDF's hash, salt and PRK (D585 item 6, D592 item 9); cipher keys: mode, CFB/XTS message block, RC2 effective length, IV (Task 37, D613 item 6); asymmetric keys: RSA KeyLength, generic ECC ECCCurveName before finalizing (Task 38, D624 item 4); secrets STATUS_INVALID_HANDLE as on 26100
 bcrypt.dll BCryptEnumAlgorithms                        tested   tests=cng::tests,conformance:m9_bcrypt_object   # every operation mask, layout and argument case (D574 items 3 and 4)
 bcrypt.dll BCryptEnumProviders                         tested   tests=cng::tests,conformance:m9_bcrypt_object   # the primitive provider for every algorithm, case-insensitive names (D574 item 4)
 bcrypt.dll BCryptFreeBuffer                            tested   tests=conformance:m9_bcrypt_object   # process-heap blocks; NULL does nothing (D574 item 7)
@@ -2560,6 +2560,30 @@ bcrypt.dll BCryptExportKey                             tested   tests=cng::ciphe
 bcrypt.dll BCryptDuplicateKey                          tested   tests=cng::cipher_tests,conformance:m9_bcrypt_key   # settings, IV and RC4's position kept; KDF keys with their secret (D613 item 11)
 bcrypt.dll BCryptEncrypt                               tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # block modes, RC4, XTS-AES, GCM one-shot and chained, CCM and ChaCha20-Poly1305 one-shot with their chaining refused as on 26100 (D613 item 7, D614 items 1 to 4, D615 item 1)
 bcrypt.dll BCryptDecrypt                               tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # as BCryptEncrypt; Windows' unpadding and STATUS_DATA_ERROR; STATUS_AUTH_TAG_MISMATCH without plaintext (D614 item 5)
+
+# M9 Task 38 slice 2a (D616 to D624): asymmetric keys through the kind-5 rows
+# of the key dispatch (guest-dlls/bcrypt asym.rs, crates/cng asym/):
+# BCryptGenerateKeyPair/FinalizeKeyPair/ImportKeyPair, the RSA and ECC blobs
+# (RSAPUBLIC/PRIVATE/FULLPRIVATE, ECC(FULL)PUBLIC/PRIVATE, PUBLIC/PRIVATE),
+# RSA PKCS#1 v1.5 and PSS signatures, raw, PKCS#1 v1.5 and OAEP encryption,
+# ECDSA r||s, ECDH agreement on P-192, P-224, P-256, P-384, P-521 (each of
+# their names), secP256k1, brainpoolP256r1/t1, brainpoolP384r1/t1 and
+# curve25519, secrets and BCryptDeriveKey's HASH, HMAC, TLS_PRF,
+# SP800_56A_CONCAT and TRUNCATE, as native run r1 of m9_bcrypt_asym_probe
+# shows them. cng::asym_tests checks r1's fixtures, deterministic outputs and
+# statuses and the published vectors (CAVP SigVer15/SigVerPSS, ECDSA SigVer,
+# ECC CDH, RFC 7748, Wycheproof). Not yet (slice 2b): DH, DSA, ML-DSA,
+# ML-KEM, the composites, the CAPI blobs, the 26 listed curves no crate
+# implements and explicit curve parameters (STATUS_NOT_IMPLEMENTED); no
+# conformance case yet (m9_bcrypt_asym, D621 item 6).
+bcrypt.dll BCryptGenerateKeyPair                       partial  tests=cng::asym_tests   # RSA, RSA_SIGN, ECDH, ECDSA (lengths as r1, D624 item 4); DH, DSA, ML-DSA, ML-KEM, composites STATUS_NOT_IMPLEMENTED
+bcrypt.dll BCryptFinalizeKeyPair                       partial  tests=cng::asym_tests   # RSA 512 to 16384 bits (65537, Windows' prime widths and d mod phi), ECC on the crate curves, from \Device\CNG
+bcrypt.dll BCryptImportKeyPair                         partial  tests=cng::asym_tests   # RSA and ECC blobs with r1's checks and statuses (NTE_BAD_DATA, NO_KEY_VALIDATION); CAPI blobs and the other families STATUS_NOT_IMPLEMENTED
+bcrypt.dll BCryptSignHash                              partial  tests=cng::asym_tests   # RSA PKCS#1 v1.5 (Windows' bytes) and PSS, ECDSA r||s hedged; RSA flags 0 with a structure STATUS_NOT_IMPLEMENTED (D624 item 6); DSA, ML-DSA, composites STATUS_NOT_IMPLEMENTED
+bcrypt.dll BCryptVerifySignature                       partial  tests=cng::asym_tests   # RSA PKCS#1 v1.5 (optional OID), PSS, ECDSA (either s); DSA, ML-DSA, composites STATUS_NOT_IMPLEMENTED
+bcrypt.dll BCryptSecretAgreement                       partial  tests=cng::asym_tests   # ECDH (x-coordinate) and X25519; DH STATUS_NOT_IMPLEMENTED
+bcrypt.dll BCryptDeriveKey                             partial  tests=cng::asym_tests   # HASH, HMAC, TLS_PRF, SP800_56A_CONCAT (the secret spent after it, D624 item 8), TRUNCATE; HKDF STATUS_INVALID_PARAMETER as on 26100
+bcrypt.dll BCryptDestroySecret                         tested   tests=cng::asym_tests   # tag cleared by CAS, the object wiped and freed; keys and algorithm handles STATUS_INVALID_HANDLE (r1 agree-secret-handle)
 
 # M9 Task 16 (D297, D298): directory change notifications over one inotify
 # instance per watched directory file object, read in the background by the
