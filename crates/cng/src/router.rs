@@ -254,11 +254,45 @@ pub mod wrapper {
     pub const HANDLE: u64 = 24;
     /// The module, for [`super::Modules`].
     pub const MODULE: u64 = 32;
-    /// A hash's provider algorithm handle (0 for other kinds).
+    /// The provider's algorithm handle an object comes from (0 for an
+    /// algorithm).
     pub const PARENT: u64 = 40;
     /// The router's own object block (D644 item 5), 0 for none.
     pub const BLOCK: u64 = 48;
-    pub const SIZE: u64 = 64;
+    /// The algorithm wrapper an object counts in (D645 item 4); 0 for an
+    /// algorithm.
+    pub const ALG: u64 = 56;
+    /// An algorithm wrapper's count of live objects, with [`CLOSED`] once
+    /// the program closed it.
+    pub const CHILDREN: u64 = 64;
+    /// The forwarder in the caller's buffer (D645 item 3), 0 for none.
+    pub const FORWARD: u64 = 72;
+    pub const SIZE: u64 = 80;
+    /// [`CHILDREN`]'s bit for a closed algorithm handle.
+    pub const CLOSED: u32 = 0x8000_0000;
+}
+
+/// The forwarder a routed object leaves in the header of a caller's
+/// buffer (D645 item 3): `cng::tag::ROUTED_REF`, then the wrapper's
+/// address, so the handle is the buffer.
+pub mod forwarder {
+    pub const TAG: u64 = 0;
+    pub const WRAPPER: u64 = 8;
+    pub const SIZE: u64 = 16;
+}
+
+/// What a closing or a destroyed object does to an algorithm wrapper's
+/// [`wrapper::CHILDREN`] word `old` (D645 item 4): is the provider's
+/// algorithm to be closed now? The program's close sets
+/// [`wrapper::CLOSED`]: it closes at once when no object lives. An object
+/// going takes one away: it closes when it was the last of a closed
+/// algorithm.
+pub fn close_now_on_close(old: u32) -> bool {
+    old & !wrapper::CLOSED == 0
+}
+
+pub fn close_now_on_release(old: u32) -> bool {
+    old == wrapper::CLOSED | 1
 }
 
 /// A wrapper's contents.
@@ -333,11 +367,10 @@ impl Routed {
     /// `handle`.
     pub fn child(&self, op: Op, handle: u64) -> Routed {
         let kind = op.makes().unwrap_or(self.kind);
-        let parent = match (kind, self.kind) {
-            (Kind::Hash, Kind::Algorithm) => self.handle,
-            (Kind::Hash, Kind::Hash) => self.parent,
-            _ => 0,
-        };
+        // The provider's algorithm handle the object comes from: a copy
+        // with no buffer asks it for `ObjectLength` (D645 item 5), as do the
+        // compositions of a hash.
+        let parent = if self.kind == Kind::Algorithm { self.handle } else { self.parent };
         Routed { kind, handle, parent, ..*self }
     }
 }
@@ -387,23 +420,24 @@ pub fn open(
     provider: &[u16],
     alg: &[u16],
     flags: u32,
-) -> Result<Routed, u32> {
+) -> Result<Routed, Failure> {
+    let before = |status| Failure { status, stage: Stage::Table };
     if layout(iface).is_empty() {
-        return Err(NOT_SUPPORTED);
+        return Err(before(NOT_SUPPORTED));
     }
     let (status, table) = p.get_interface(f, iface, provider, alg);
     if status != SUCCESS {
-        return Err(status);
+        return Err(before(status));
     }
     let v = p.read(table) as u32;
     if !compatible(version(v).0) {
-        return Err(NOT_SUPPORTED);
+        return Err(before(NOT_SUPPORTED));
     }
     let r = Routed { kind: Kind::Algorithm, iface, version: v, table, handle: 0, module: 0, parent: 0 };
-    let o = r.entry(Op::Open, |a| p.read(a))?;
+    let o = r.entry(Op::Open, |a| p.read(a)).map_err(before)?;
     let r = match p.open(o, alg, flags) {
         (SUCCESS, h) => Routed { handle: h, ..r },
-        (e, _) => return Err(e),
+        (e, _) => return Err(Failure { status: e, stage: Stage::Open }),
     };
     if let Some(name) = open_property(iface) {
         let st = match r.entry(Op::GetProperty, |a| p.read(a)) {
@@ -414,10 +448,31 @@ pub fn open(
             if let Ok(c) = r.entry(Op::Close, |a| p.read(a)) {
                 p.close(c, r.handle);
             }
-            return Err(st);
+            return Err(Failure { status: st, stage: Stage::Property });
         }
     }
     Ok(r)
+}
+
+/// Where an open failed (D645 items 6 and 7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// `Get*Interface` or the table: a module loaded first for this open
+    /// is unloaded again; an open with no name tries the next provider.
+    Table,
+    /// The provider's own open: the module is kept; the next provider is
+    /// tried.
+    Open,
+    /// The open-time property: the module is kept, and an open with no name
+    /// ends with this status.
+    Property,
+}
+
+/// A failed open: its status and [`Stage`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub status: u32,
+    pub stage: Stage,
 }
 
 /// The provider modules the process keeps (D641 item 6, D644 item 4):
@@ -462,36 +517,67 @@ impl<const N: usize> Modules<N> {
     pub fn kept(&self, module: u64) -> bool {
         module != 0 && self.module.contains(&module)
     }
+
+    /// Stop keeping `module` (its first open failed before the provider's
+    /// open was called, D645 item 6).
+    pub fn forget(&mut self, module: u64) {
+        if let Some(i) = self.module.iter().position(|&m| m == module && m != 0) {
+            self.module[i] = 0;
+        }
+    }
 }
 
-/// Object buffers (D644 item 5): the router keeps the first [`HEADER`]
-/// bytes of a caller's buffer and hands the provider the rest; a routed
-/// handle's `ObjectLength` is the provider's plus [`OVERHEAD`] (r2
-/// `cipher-tp GenerateKey … obj=base+32/94`, `cipher-prop-objlen
-/// value=126` over the provider's 64).
-pub const HEADER: u32 = 32;
-pub const OVERHEAD: u32 = 62;
+/// Object buffers (D644 item 5, D645 item 2): the router keeps the first
+/// `header` bytes of a caller's buffer and hands the provider the rest; a
+/// routed handle's `ObjectLength` is the provider's plus `overhead`; the
+/// router's own block for no buffer gives the provider its length plus
+/// `extra`. A hash object (r3 `hash-tp CreateHash … obj=base+48/122`,
+/// `hash-prop-objlen value=170` over the toy's 100, `obj=ext/122`) and a
+/// key or secret (r2/r3 `cipher-tp GenerateKey … obj=base+32/94`,
+/// `cipher-prop-objlen value=126` over 64, `obj=ext/94`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Buffers {
+    pub header: u32,
+    pub overhead: u32,
+    pub extra: u32,
+}
+
+/// The [`Buffers`] of interface `iface`'s objects.
+pub fn buffers(iface: u32) -> Buffers {
+    if iface == class::HASH {
+        Buffers { header: 48, overhead: 70, extra: 22 }
+    } else {
+        Buffers { header: 32, overhead: 62, extra: 30 }
+    }
+}
 
 /// The buffer and length the provider gets for a caller's `(buffer, cb)`
-/// (not NULL): the rest after [`HEADER`]; a buffer shorter than the header
-/// `STATUS_BUFFER_TOO_SMALL`, the provider not called (an inference, to
-/// check (probe, hash and cipher)).
-pub fn carve(buffer: u64, cb: u32) -> Result<(u64, u32), u32> {
-    if cb < HEADER { Err(BUFFER_TOO_SMALL) } else { Ok((buffer + u64::from(HEADER), cb - HEADER)) }
+/// (not NULL): the rest after the header; a buffer shorter than the header
+/// `STATUS_BUFFER_TOO_SMALL`, the provider not called (r3
+/// `hash-create-small st=0xc0000023`, `cipher-key-small`).
+pub fn carve(iface: u32, buffer: u64, cb: u32) -> Result<(u64, u32), u32> {
+    let h = buffers(iface).header;
+    if cb < h { Err(BUFFER_TOO_SMALL) } else { Ok((buffer + u64::from(h), cb - h)) }
 }
 
 /// For a NULL buffer, the router's own block for a provider object of
-/// `object_length` bytes (`ObjectLength` asked with out=4): the block's
-/// size, then the length the provider gets at offset [`HEADER`] (r2
-/// `cipher-tp GenerateKey … obj=ext/94` for 64).
-pub fn own_block(object_length: u32) -> Option<(u32, u32)> {
-    let size = object_length.checked_add(OVERHEAD)?;
-    Some((size, size - HEADER))
+/// `object_length` bytes: the block's size and the offset and length the
+/// provider gets.
+pub fn own_block(iface: u32, object_length: u32) -> Option<(u32, u32, u32)> {
+    let b = buffers(iface);
+    let n = object_length.checked_add(b.extra)?;
+    Some((n.checked_add(b.header)?, b.header, n))
 }
 
-/// `ObjectLength` as a caller reads it on a routed handle.
-pub fn caller_object_length(provider: u32) -> u32 {
-    provider.wrapping_add(OVERHEAD)
+/// `ObjectLength` as a caller reads it on a routed handle of `iface`.
+pub fn caller_object_length(iface: u32, provider: u32) -> u32 {
+    provider.wrapping_add(buffers(iface).overhead)
+}
+
+/// `BCryptCreateMultiHash`'s block for no buffer (D645 item 5, past r3):
+/// `BCRYPT_MULTI_OBJECT_LENGTH_STRUCT`'s `cbPerObject + n × cbPerElement`.
+pub fn multi_length(per_object: u32, per_element: u32, n: u32) -> Option<u32> {
+    per_element.checked_mul(n)?.checked_add(per_object)
 }
 
 /// RFC 8018's PBKDF2 (§5.2) with a provider's HMAC as the PRF (D641 item

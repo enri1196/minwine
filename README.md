@@ -330,14 +330,16 @@ on Windows Server 2025 and on minwine alike). The m9_bcrypt_asym case passes
 on Windows too, both ways: Windows accepts minwine's keys, signatures,
 ciphertexts and secrets. The three NUMS curves are left out
 (STATUS_NOT_IMPLEMENTED, the user's decision).
-The CNG configuration works as well (Task 39, in progress, D630 to D642):
+The CNG configuration works as well (Task 39, in progress, D630 to D645):
 contexts, their functions, function providers and properties, provider
 registration, resolution and change notification, kept in the prefix
 registry where Windows keeps them and seeded with Windows' defaults;
 BCryptOpenAlgorithmProvider and BCryptEnumProviders follow it, and a
-registered third-party provider DLL is loaded and driven through its function
-tables, as Windows' router does (its native run is pending). The
-m9_bcrypt_config case passes under minwine and on Windows.
+registered third-party provider DLL is loaded from the system directory and
+driven through its function tables as Windows' router does: the same calls in
+the same order, with the same object buffers and handles, as three native runs
+of a test provider show. The m9_bcrypt_config case passes under minwine and on
+Windows; the m9_bcrypt_router case passes under minwine.
 
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their

@@ -873,9 +873,11 @@ fn capi<E: Engine>(o: Obj, aes: bool, out: u64, cb: u32) -> u32 {
 /// it; an AES target decides the expansion with the output length.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDeriveKeyCapi(h: u64, target: u64, out: u64, cb: u32, flags: u32) -> u32 {
-    // A routed hash: D641 item 3 (to check (probe, hash)).
-    if crate::router::of(h).is_some() {
-        return NOT_SUPPORTED;
+    // A routed hash (D645 item 5: router probe r3 `hash-capi`); an AES
+    // target as for the primitive provider's hashes.
+    if let Some(w) = crate::router::of(h) {
+        let aes = target != 0 && crate::handle(target).is_ok_and(|(s, _)| cng::tables::ALGS[s.alg].name == "AES");
+        return crate::router::derive_key_capi(&w, aes, out, cb, flags);
     }
     if h == 0 {
         return INVALID_HANDLE;

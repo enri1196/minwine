@@ -344,6 +344,12 @@ pub extern "system" fn BCryptDuplicateKey(h: u64, out: u64, buffer: u64, cb_buff
 /// item 10): NULL, anything but a cipher key, or a cipher key
 /// [`cc::kek_check`] refuses.
 fn kek(h: u64) -> Result<(Snapshot, u32), u32> {
+    // A third-party provider's key: 26100 asks its BlockLength, then
+    // refuses it (Task 39, D645 item 5: router probe r3 `mix-aes-export-toy`).
+    if let Some(w) = crate::router::of(h) {
+        crate::router::ask_block_length(&w);
+        return Err(INVALID_HANDLE);
+    }
     match key_kind(h)? {
         Kind::Cipher => {}
         _ => return Err(INVALID_HANDLE),

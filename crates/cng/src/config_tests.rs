@@ -844,9 +844,20 @@ impl crate::config::open::Loader for FakeLoader {
         None
     }
     fn unload(&mut self, _module: u64) {}
-    fn route(&mut self, _module: u64, _f: u64, _iface: u32, _provider: &[u16], _alg: &[u16]) -> u32 {
+    fn route(
+        &mut self,
+        _module: u64,
+        _f: u64,
+        _iface: u32,
+        _provider: &[u16],
+        _alg: &[u16],
+    ) -> crate::config::open::Outcome {
         unreachable!("no image of the fixture exports a table")
     }
+    fn chosen(&mut self, _alg: &[u16]) -> Option<crate::config::W> {
+        None
+    }
+    fn choose(&mut self, _alg: &[u16], _provider: &[u16]) {}
 }
 
 impl P {

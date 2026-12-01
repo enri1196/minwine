@@ -378,12 +378,15 @@ pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: u64, list: u64, fl
     if let Err(e) = cngopen::enum_check(mask, flags, count == 0, list == 0) {
         return e;
     }
-    let size = cngopen::enum_size(mask);
+    // Task 39 (D645 item 8): the algorithms registered providers list.
+    let extra = cng::config::open::registered_algorithms(&mut config::NtRegistry, mask);
+    let extra: alloc::vec::Vec<(&[u16], u32)> = extra.iter().map(|(n, c)| (n.as_slice(), *c)).collect();
+    let size = cngopen::enum_size_with(mask, &extra);
     let p = im::RtlAllocateHeap(process_heap(), 0, size as u64);
     if p == 0 {
         return NO_MEMORY;
     }
-    let n = cngopen::enum_write(mask, p, ptr::bytes_mut(p, size));
+    let n = cngopen::enum_write_with(mask, &extra, p, ptr::bytes_mut(p, size));
     ptr::write_u32(count, n);
     ptr::write_u64(list, p);
     SUCCESS

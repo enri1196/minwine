@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** D644
+- **Amended by:** D644, D645
 - **Superseded by:** —
 
 **Decision.** bcrypt.dll loads a registered provider's image as the file

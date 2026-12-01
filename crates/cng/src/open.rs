@@ -129,6 +129,38 @@ pub fn enum_write(mask: u32, base: u64, out: &mut [u8]) -> u32 {
     n as u32
 }
 
+/// [`enum_size`] with `extra` algorithms (name, class) after the table's
+/// (Task 39, D645 item 8: those registered providers list), each with
+/// flags 0.
+pub fn enum_size_with(mask: u32, extra: &[(&[u16], u32)]) -> usize {
+    enum_size(mask) + extra.iter().map(|(n, _)| 16 + 2 * (n.len() + 1)).sum::<usize>()
+}
+
+/// [`enum_write`] with `extra` after the table's algorithms: the
+/// identifiers of both, then the names of both. The count.
+pub fn enum_write_with(mask: u32, extra: &[(&[u16], u32)], base: u64, out: &mut [u8]) -> u32 {
+    let n = enumerated(mask).count();
+    let total = n + extra.len();
+    let mut s = 16 * total;
+    let mut put = |k: usize, units: &mut dyn Iterator<Item = u16>, class: u32, flags: u32, s: &mut usize| {
+        out[16 * k..16 * k + 8].copy_from_slice(&(base + *s as u64).to_le_bytes());
+        out[16 * k + 8..16 * k + 12].copy_from_slice(&class.to_le_bytes());
+        out[16 * k + 12..16 * k + 16].copy_from_slice(&flags.to_le_bytes());
+        for u in units {
+            out[*s..*s + 2].copy_from_slice(&u.to_le_bytes());
+            *s += 2;
+        }
+    };
+    for (k, i) in enumerated(mask).enumerate() {
+        let a = ALGS[i];
+        put(k, &mut a.name.encode_utf16().chain([0]), a.class, a.flags, &mut s);
+    }
+    for (j, (name, class)) in extra.iter().enumerate() {
+        put(n + j, &mut name.iter().copied().chain([0]), *class, 0, &mut s);
+    }
+    total as u32
+}
+
 // ------------------------------------------------------------ providers
 
 /// `BCryptEnumProviders`' algorithm (D574 item 4): compared

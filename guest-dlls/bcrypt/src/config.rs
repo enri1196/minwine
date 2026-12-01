@@ -166,8 +166,14 @@ impl cng::config::open::Loader for NtLoader {
     fn unload(&mut self, module: u64) {
         im::LdrUnloadDll(module);
     }
-    fn route(&mut self, module: u64, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> u32 {
+    fn route(&mut self, module: u64, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> cng::config::open::Outcome {
         crate::router::open(self.out, self.flags, module, f, iface, provider, alg)
+    }
+    fn chosen(&mut self, alg: &[u16]) -> Option<W> {
+        crate::router::chosen(alg)
+    }
+    fn choose(&mut self, alg: &[u16], provider: &[u16]) {
+        crate::router::choose(alg, provider)
     }
 }
 

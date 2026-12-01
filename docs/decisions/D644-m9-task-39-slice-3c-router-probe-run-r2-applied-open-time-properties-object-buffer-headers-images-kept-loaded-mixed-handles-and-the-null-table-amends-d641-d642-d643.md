@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D645
 - **Superseded by:** —
 
 **Decision.** Router probe run r2 reached the test provider. This entry

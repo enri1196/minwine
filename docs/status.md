@@ -457,7 +457,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     passes natively (case run r2, `native-windows`, D629).
     The three NUMS curves are left out (the user's decision, D626).
 - bcrypt's configuration and provider registration (M9 Task 39, in
-  progress, D630 to D642):
+  progress, D630 to D645):
   - The 20 configuration functions (contexts, their functions, function
     providers and properties, resolution, registration and its queries),
     change notification, and `BCryptSetAuditingInterface`, in
@@ -470,13 +470,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     with `BCryptFreeBuffer`; writes serialized across the prefix's
     processes; notification signalled by changes from any process.
   - `BCryptOpenAlgorithmProvider` and `BCryptEnumProviders` follow the
-    configuration: a registered provider's image is loaded through ntdll's
-    loader and driven through its `Get*Interface` tables (the router,
-    slice 3, D636, D641): its objects are wrapped, every applicable export
-    goes to the provider's entry, and the image stays loaded while any of
-    its objects lives. A test provider DLL (`m9_bcrypt_testprov`) and
-    `m9_bcrypt_router_probe` exercise it under minwine; their native run
-    settles the points D641 leaves to check (D642).
+    configuration: a registered provider's image is loaded from the system
+    directory through ntdll's loader and driven through its
+    `Get*Interface` tables (the router, slices 3 to 3d, D636, D641 to
+    D645): the open-time property, object-buffer headers with handles in
+    the caller's buffer, every applicable export routed to the provider's
+    entry, the compositions (`BCryptHash`, `BCryptDeriveKeyCapi`), the
+    deferred close, images kept loaded once the provider's open ran, and
+    the unnamed open's order, stop and per-process choice, as native runs
+    r1 to r3 of `m9_bcrypt_router_probe` with the test provider
+    `m9_bcrypt_testprov` show. The `m9_bcrypt_router` case replays r3
+    under minwine (BCryptEnumProviders' registration order a recorded
+    difference).
   - `BCryptGetProperty` answers `ParameterSetNameList` on a
     Composite-ML-DSA algorithm handle as Windows does.
   - The six `Get*Interface` names are out of scope: Windows 11 24H2 /

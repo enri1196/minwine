@@ -16,7 +16,10 @@
 //!   router's.
 //! - **No name.** The providers of `Default`'s resolution of the algorithm,
 //!   in order ([`order`]); the first that opens wins, any failure of a
-//!   provider passed over (D641 item 7), else the first failure's status (r1 `precedence-add open-null=0x0` past an absent
+//!   provider passed over (D641 item 7) but a refused open-time property,
+//!   which ends the open (D645 item 7); a provider that opened is the
+//!   process's choice for the algorithm from then on; else the first
+//!   failure's status (r1 `precedence-add open-null=0x0` past an absent
 //!   image, `provider-open pfn-null=0xc0000135` when only that one serves
 //!   the algorithm; r2 `r2-open-* unnamed=0x0`).
 //! - **Enumeration.** `BCryptEnumProviders(alg)` answers the same order's
@@ -59,7 +62,27 @@ pub trait Loader {
     /// algorithm opened through it and its wrapper handed out. The module's
     /// load reference is the router's whatever the outcome (D644 item 4);
     /// the status.
-    fn route(&mut self, module: u64, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> u32;
+    fn route(&mut self, module: u64, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> Outcome;
+    /// The provider this process's first successful open of `alg` with no
+    /// name chose, if any (D645 item 7).
+    fn chosen(&mut self, alg: &[u16]) -> Option<W>;
+    /// Record that choice.
+    fn choose(&mut self, alg: &[u16], provider: &[u16]);
+}
+
+/// An open through one registered provider: its status, and whether an
+/// open with no name stops there (a refused open-time property, D645 item
+/// 7) instead of trying the next provider.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    pub status: u32,
+    pub stop: bool,
+}
+
+impl Outcome {
+    pub fn of(status: u32) -> Outcome {
+        Outcome { status, stop: false }
+    }
 }
 
 /// The file a registration's `UM\Image` names (D643): its last path
@@ -142,20 +165,19 @@ pub fn open_registered(
     reg: &Registration,
     alg: &[u16],
     iface: Option<u32>,
-) -> u32 {
-    let Some(um) = reg.um.as_ref() else { return NOT_FOUND };
+) -> Outcome {
+    let Some(um) = reg.um.as_ref() else { return Outcome::of(NOT_FOUND) };
     let module = match loader.load(file_name(&um.image)) {
         Ok(m) => m,
-        Err(e) => return e,
+        Err(e) => return Outcome::of(e),
     };
     let found = iface.and_then(|i| Some((i, loader.export(module, table_export(i)?)?)));
     match found {
-        // The module is the router's now, whatever the open's outcome
-        // (D644 item 4: 26100 keeps it loaded).
+        // The module is the router's now (D644 item 4, D645 item 6).
         Some((i, f)) => loader.route(module, f, i, name, alg),
         None => {
             loader.unload(module);
-            ENTRYPOINT_NOT_FOUND
+            Outcome::of(ENTRYPOINT_NOT_FOUND)
         }
     }
 }
@@ -200,7 +222,7 @@ pub fn open_one(
     provider: &[u16],
     alg: &[u16],
     class: Option<u32>,
-) -> Result<Option<u32>, u32> {
+) -> Result<Option<Outcome>, u32> {
     if is_primitive(provider) {
         return Ok(None);
     }
@@ -226,7 +248,7 @@ pub fn open_algorithm(
         }
         return match named(r, p) {
             Ok(Some((key, reg))) if serves(&reg, alg, class) => {
-                open_registered(loader, &key, &reg, alg, interface_of(&reg, alg, class))
+                open_registered(loader, &key, &reg, alg, interface_of(&reg, alg, class)).status
             }
             Ok(_) => NOT_FOUND,
             Err(e) => e,
@@ -236,21 +258,37 @@ pub fn open_algorithm(
     if class.is_some() && primitive_first(r, iface, alg).unwrap_or(false) {
         return primitive();
     }
+    // The process's earlier choice (D645 item 7: r3 `unnamed-cache-open-2`).
+    if let Some(p) = loader.chosen(alg) {
+        return match open_one(r, loader, &p, alg, class) {
+            Ok(None) => primitive(),
+            Ok(Some(o)) => o.status,
+            Err(e) => e,
+        };
+    }
     let providers = match order(r, iface, alg) {
         Ok(o) if !o.is_empty() => o,
         _ => return primitive(),
     };
     let mut first = None;
     for p in providers {
-        let status = match open_one(r, loader, &p, alg, class) {
-            Ok(None) => primitive(),
-            Ok(Some(s)) => s,
-            Err(e) => e,
+        let o = match open_one(r, loader, &p, alg, class) {
+            Ok(None) => Outcome::of(primitive()),
+            Ok(Some(o)) => {
+                if o.status == SUCCESS {
+                    loader.choose(alg, &p);
+                }
+                o
+            }
+            Err(e) => Outcome::of(e),
         };
-        if status == SUCCESS {
+        if o.status == SUCCESS {
             return SUCCESS;
         }
-        first.get_or_insert(status);
+        if o.stop {
+            return o.status;
+        }
+        first.get_or_insert(o.status);
     }
     first.unwrap_or(NOT_FOUND)
 }
@@ -259,4 +297,28 @@ pub fn open_algorithm(
 /// algorithm ([`order`]); `None` keeps Task 35's answer.
 pub fn enum_names(r: &mut impl Registry, alg: &[u16], class: Option<u32>) -> Option<Vec<W>> {
     order(r, class.unwrap_or(0), alg).ok().filter(|o| !o.is_empty())
+}
+
+/// The algorithms registered providers list for the operations of `mask`
+/// (0: all) that Task 35's list lacks, each once, with its class, in the
+/// registrations' order (D645 item 8: r3 `setup-enum algorithms=0x0:19
+/// toy=yes`; where 26100 puts them and with which flags is to check).
+pub fn registered_algorithms(r: &mut impl Registry, mask: u32) -> Vec<(W, u32)> {
+    let mut out: Vec<(W, u32)> = Vec::new();
+    let Ok(all) = registrations(r) else { return out };
+    for (_, reg) in all {
+        let Some(um) = reg.um else { continue };
+        for i in um.interfaces {
+            if !(1..=8).contains(&i.id) || (mask != 0 && mask >> (i.id - 1) & 1 == 0) {
+                continue;
+            }
+            for f in i.functions {
+                let known = crate::tables::ALGS.iter().any(|a| same(&w(a.name), &f));
+                if !known && !out.iter().any(|(n, _)| same(n, &f)) {
+                    out.push((f, i.id));
+                }
+            }
+        }
+    }
+    out
 }

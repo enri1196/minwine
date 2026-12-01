@@ -6216,7 +6216,7 @@ bcrypt.dll	BCryptHashData	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-hash
 bcrypt.dll	BCryptImportKey	later	M9	tested	T37	M9	bcrypt-symmetric	bcrypt-symmetric
 bcrypt.dll	BCryptImportKeyPair	later	M9	partial	T38	M9	bcrypt-asymmetric-agreement	bcrypt-asymmetric
 bcrypt.dll	BCryptKeyDerivation	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-hash
-bcrypt.dll	BCryptOpenAlgorithmProvider	later	M9	partial	T35	M9	bcrypt-object-random	bcrypt-object
+bcrypt.dll	BCryptOpenAlgorithmProvider	later	M9	tested	T35	M9	bcrypt-object-random	bcrypt-object
 bcrypt.dll	BCryptProcessMultiOperations	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-hash
 bcrypt.dll	BCryptQueryContextConfiguration	later	M9	tested	T39	M9	bcrypt-config-providers	bcrypt-config
 bcrypt.dll	BCryptQueryContextFunctionConfiguration	later	M9	tested	T39	M9	bcrypt-config-providers	bcrypt-config

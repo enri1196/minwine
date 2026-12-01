@@ -75,6 +75,10 @@ impl Provider for Stand {
 }
 
 fn open(s: &mut Stand, iface: u32) -> Result<Routed, u32> {
+    open_staged(s, iface).map_err(|f| f.status)
+}
+
+fn open_staged(s: &mut Stand, iface: u32) -> Result<Routed, router::Failure> {
     router::open(s, 0x55, iface, &w("Minwine Router Provider"), &w("MinwineToyHash"), 0x20)
 }
 
@@ -132,7 +136,7 @@ fn open_calls_the_export_then_the_tables_open() {
 fn a_refused_open_property_fails_the_open() {
     let mut s = Stand::new(class::HASH, 2, 0);
     s.property_status = NOT_SUPPORTED;
-    assert_eq!(open(&mut s, class::HASH), Err(NOT_SUPPORTED));
+    assert_eq!(open_staged(&mut s, class::HASH).map_err(|f| f.stage), Err(router::Stage::Property));
     assert_eq!(s.calls[2..], ["property 0x1001 0x7777 HashBlockLength", "close 0x1003 0x7777"]);
 }
 
@@ -222,11 +226,30 @@ fn peers_unwrap_within_one_table_only() {
 
 #[test]
 fn object_buffers_keep_a_header() {
-    assert_eq!(router::carve(0x1000, 126), Ok((0x1020, 94)));
-    assert_eq!(router::carve(0x1000, 32), Ok((0x1020, 0)));
-    assert_eq!(router::carve(0x1000, 16), Err(BUFFER_TOO_SMALL));
-    assert_eq!(router::own_block(64), Some((126, 94)));
-    assert_eq!(router::caller_object_length(64), 126);
+    // Keys (r2/r3 `obj=base+32/94`, `ext/94`, `value=126` over 64).
+    assert_eq!(router::carve(class::CIPHER, 0x1000, 126), Ok((0x1020, 94)));
+    assert_eq!(router::carve(class::CIPHER, 0x1000, 32), Ok((0x1020, 0)));
+    assert_eq!(router::carve(class::CIPHER, 0x1000, 16), Err(BUFFER_TOO_SMALL));
+    assert_eq!(router::own_block(class::CIPHER, 64), Some((126, 32, 94)));
+    assert_eq!(router::caller_object_length(class::CIPHER, 64), 126);
+    // Hashes (r3 `obj=base+48/122`, `ext/122`, `value=170` over 100).
+    assert_eq!(router::carve(class::HASH, 0x1000, 170), Ok((0x1030, 122)));
+    assert_eq!(router::carve(class::HASH, 0x1000, 16), Err(BUFFER_TOO_SMALL));
+    assert_eq!(router::own_block(class::HASH, 100), Some((170, 48, 122)));
+    assert_eq!(router::caller_object_length(class::HASH, 100), 170);
+    assert_eq!(router::multi_length(64, 100, 2), Some(264));
+}
+
+/// The deferred close (D645 item 4: r3 `lifetime-close-alg` without a
+/// record, `CloseAlgorithmProvider` after `DestroyHash`).
+#[test]
+fn an_algorithm_closes_after_its_last_object() {
+    use router::wrapper::CLOSED;
+    assert!(router::close_now_on_close(0));
+    assert!(!router::close_now_on_close(1));
+    assert!(router::close_now_on_release(CLOSED | 1));
+    assert!(!router::close_now_on_release(2));
+    assert!(!router::close_now_on_release(1));
 }
 
 #[test]
@@ -237,6 +260,9 @@ fn modules_are_kept_for_the_process() {
     assert_eq!(m.keep(0xB), Ok(Retained::New));
     assert_eq!(m.keep(0xC), Err(NO_MEMORY));
     assert!(m.kept(0xA) && m.kept(0xB) && !m.kept(0xC));
+    m.forget(0xA);
+    assert!(!m.kept(0xA));
+    assert_eq!(m.keep(0xC), Ok(Retained::New));
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -287,15 +313,26 @@ impl crate::config::open::Loader for Loads {
     fn unload(&mut self, _module: u64) {
         self.loaded -= 1;
     }
-    fn route(&mut self, module: u64, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> u32 {
-        match router::open(&mut self.stand, f, iface, provider, alg, 0) {
+    fn chosen(&mut self, _alg: &[u16]) -> Option<crate::config::W> {
+        None
+    }
+    fn choose(&mut self, _alg: &[u16], _provider: &[u16]) {}
+    fn route(
+        &mut self,
+        module: u64,
+        f: u64,
+        iface: u32,
+        provider: &[u16],
+        alg: &[u16],
+    ) -> crate::config::open::Outcome {
+        crate::config::open::Outcome::of(match router::open(&mut self.stand, f, iface, provider, alg, 0) {
             Ok(r) => {
                 assert_eq!(r.module, 0);
                 let _ = module;
                 SUCCESS
             }
-            Err(e) => e,
-        }
+            Err(e) => e.status,
+        })
     }
 }
 
@@ -315,7 +352,7 @@ fn open_registered_keeps_a_module_with_the_export() {
     };
     let new = |exports| Loads { stand: Stand::new(class::HASH, 2, 0), exports, loaded: 0, routed: Vec::new() };
     let mut l = new(true);
-    assert_eq!(open(&mut l), SUCCESS);
+    assert_eq!(open(&mut l).status, SUCCESS);
     assert_eq!(l.loaded, 1);
     assert_eq!(l.routed, ["GetHashInterface"]);
     assert_eq!(l.stand.calls[0], "get 0x55 2 Minwine Router Provider MinwineToyHash");
@@ -323,11 +360,11 @@ fn open_registered_keeps_a_module_with_the_export() {
     // router's (D644 item 4: r2 `image-unregister-bare loaded=yes`).
     let mut l = new(true);
     l.stand.open_status = 0xC000_00A3;
-    assert_eq!(open(&mut l), 0xC000_00A3);
+    assert_eq!(open(&mut l).status, 0xC000_00A3);
     assert_eq!(l.loaded, 1);
     // No export: STATUS_ENTRYPOINT_NOT_FOUND, unloaded.
     let mut l = new(false);
-    assert_eq!(open(&mut l), 0xC000_0139);
+    assert_eq!(open(&mut l).status, 0xC000_0139);
     assert_eq!(l.loaded, 0);
 }
 

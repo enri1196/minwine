@@ -137,6 +137,9 @@ mod config_tests;
 #[cfg(test)]
 mod router_tests;
 
+#[cfg(test)]
+mod router_case_tests;
+
 /// The NTSTATUS values bcrypt answers.
 pub mod status {
     pub const SUCCESS: u32 = 0;
@@ -187,6 +190,9 @@ pub mod tag {
     pub const PROVIDER: u32 = u32::from_le_bytes(*b"cPRV");
     /// A wrapper of a third-party provider's object (Task 39, D641 item 3).
     pub const ROUTED: u32 = u32::from_le_bytes(*b"cRTE");
+    /// The forwarder a routed object leaves in a caller's object buffer
+    /// (Task 39, D645 item 3).
+    pub const ROUTED_REF: u32 = u32::from_le_bytes(*b"cRTF");
 }
 
 /// The layout of an algorithm object in the process heap (D576 item 4): one
