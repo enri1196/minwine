@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-628 entries: 617 active, 11 superseded.
+629 entries: 618 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -652,6 +652,7 @@ is in `claude.md`, section "Decisions".
 | D636 | M9 Task 39: third-party providers are loaded and driven through their Get*Interface tables; the router design (amends D631) | active | M9 | — | — | [D636-m9-task-39-third-party-providers-are-loaded-and-driven-through-their-get-interface-tables-the-router-design-amends-d631.md](D636-m9-task-39-third-party-providers-are-loaded-and-driven-through-their-get-interface-tables-the-router-design-amends-d631.md) |
 | D637 | M9 Task 39: configuration writes answer as to an elevated administrator (amends D632) | active | M9 | — | — | [D637-m9-task-39-configuration-writes-answer-as-to-an-elevated-administrator-amends-d632.md](D637-m9-task-39-configuration-writes-answer-as-to-an-elevated-administrator-amends-d632.md) |
 | D638 | M9 Task 39 slice 2a: corrections to D635 from replaying r1: block alignment, the 384 rule, names, registration order and the Schannel list (amends D635) | active | M9 | D639 | — | [D638-m9-task-39-slice-2a-corrections-to-d635-from-replaying-r1-block-alignment-the-384-rule-names-registration-order-and-the-schannel-list-amends-d635.md](D638-m9-task-39-slice-2a-corrections-to-d635-from-replaying-r1-block-alignment-the-384-rule-names-registration-order-and-the-schannel-list-amends-d635.md) |
-| D639 | M9 Task 39: config probe run r2 applied; the six Get*Interface rows out of scope; the Azure HSM registration out of the seed; notification, open and cross-process writes (amends D630, D633, D635, D638) | active | M9 | — | — | [D639-m9-task-39-config-probe-run-r2-applied-the-six-get-interface-rows-out-of-scope-the-azure-hsm-registration-out-of-the-seed-notification-open-and-cross-process-writes-amends-d630-d633-d635-d638.md](D639-m9-task-39-config-probe-run-r2-applied-the-six-get-interface-rows-out-of-scope-the-azure-hsm-registration-out-of-the-seed-notification-open-and-cross-process-writes-amends-d630-d633-d635-d638.md) |
+| D639 | M9 Task 39: config probe run r2 applied; the six Get*Interface rows out of scope; the Azure HSM registration out of the seed; notification, open and cross-process writes (amends D630, D633, D635, D638) | active | M9 | D640 | — | [D639-m9-task-39-config-probe-run-r2-applied-the-six-get-interface-rows-out-of-scope-the-azure-hsm-registration-out-of-the-seed-notification-open-and-cross-process-writes-amends-d630-d633-d635-d638.md](D639-m9-task-39-config-probe-run-r2-applied-the-six-get-interface-rows-out-of-scope-the-azure-hsm-registration-out-of-the-seed-notification-open-and-cross-process-writes-amends-d630-d633-d635-d638.md) |
+| D640 | M9 Task 39 slice 2b: corrections to D639, and the choices 26100 leaves unobserved (amends D639) | active | M9 | — | — | [D640-m9-task-39-slice-2b-corrections-to-d639-and-the-choices-26100-leaves-unobserved-amends-d639.md](D640-m9-task-39-slice-2b-corrections-to-d639-and-the-choices-26100-leaves-unobserved-amends-d639.md) |
 
 <!-- index:end -->

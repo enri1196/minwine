@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D640
 - **Superseded by:** —
 
 **Decision.** This entry records two decisions and applies native run r2.
