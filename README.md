@@ -311,10 +311,15 @@ MD5, their HMACs, AES-CMAC, AES-GMAC, SHAKE, cSHAKE and KMAC), and so does
 key derivation: PBKDF2, BCryptDeriveKeyCapi and BCryptKeyDerivation over
 the seven KDFs (SP 800-108, SP 800-56A, PBKDF2, CAPI, the TLS 1.0 to 1.2
 PRFs, HKDF) on keys from BCryptGenerateSymmetricKey, all checked against a
-native Windows run. Cipher keys, encryption, secret agreement and
-signatures (Tasks 37 and 38) are not there yet: those bcrypt functions are
-absent and fail closed, and BCryptGenerateSymmetricKey on a cipher answers
-STATUS_NOT_IMPLEMENTED.
+native Windows run. Symmetric keys work for every cipher of that provider
+(D608 to D613): BCryptGenerateSymmetricKey, BCryptImportKey,
+BCryptExportKey (key data, AES key wrap), BCryptDuplicateKey and
+BCryptDestroyKey, and BCryptEncrypt/BCryptDecrypt for AES, DES, 3DES, DESX
+and RC2 in CBC, ECB and CFB, RC4 and XTS-AES, with Windows' IV, padding and
+size rules as a native run shows them. AES-GCM, AES-CCM and
+ChaCha20-Poly1305 encryption answer STATUS_NOT_IMPLEMENTED until their
+native run; secret agreement and signatures (Task 38) are not there yet:
+those bcrypt functions are absent and fail closed.
 
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their

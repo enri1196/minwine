@@ -34,7 +34,8 @@
 // Families, each in its own thread (m9probe.h's runner, at most 60 s,
 // exceptions caught), output flushed around each: kgen, kprops, kmode,
 // kblob, kwrap, kdup, kdestroy, kat, desx, enc, pad, cfb, rc4, auth, chain,
-// xts, kdfkey, asym, prec, thread, hazard (last: stale handles and unmapped
+// xts, kdfkey, asym, prec, thread, then (added for run r2, D613 item 12)
+// chain2, kopaque, kmore, and hazard (last: stale handles and unmapped
 // memory; it may end the process, so "done" may be missing).
 // "--skip-<family>" on the command line leaves a family out. bcrypt.dll is
 // loaded and its functions resolved at run time.
@@ -4261,6 +4262,406 @@ static void fam_hazard(void) {
 
 // ------------------------------------------------------------ main
 
+// ------------------------------------------------------------ r2 additions (D613 item 12)
+//
+// Appended in Task 37 slice 2a after run r1; the families above are
+// unchanged. chain2 repeats r1's chained-call plans with a block-length
+// pbIV (r1's chain family passed none and every first chained call failed);
+// kopaque prints the opaque blobs whole (r1 printed only a hash for seven
+// algorithms); kmore asks what r1 left open (D613 items 7, 9, 10).
+
+/// One chained call with a pbIV: the status, result, structure fields, MAC
+/// context, IV and whether the tag was written.
+static ULONG chain2_call(const char *k, int dec_, BH key, const UCHAR *in, ULONG n, AI_ *ai, UCHAR *iv, ULONG cbiv,
+                         UCHAR *out_, ULONG fl_ai) {
+    ai->dwFlags = (ai->dwFlags & ~F_CHAIN) | fl_ai;
+    ULONG res = PAT_U32;
+    G((dec_ ? pDec : pEnc)(key, (UCHAR *)in, n, ai, iv, cbiv, out_, n, &res, 0));
+    static char kk[48];
+    cp_(kk, k, slen_(k) + 1);
+    lstrcatA(kk, "-st");
+    kst(kk);
+    out(":");
+    if (res == PAT_U32)
+        out("untouched");
+    else
+        dec(res);
+    out(":aad=");
+    dec(ai->cbAAD);
+    out(":data=");
+    dec((long long)ai->cbData);
+    out(":flags=");
+    hex(ai->dwFlags);
+    if (ai->pbMacContext) {
+        out(":mac=");
+        put_hexbytes(ai->pbMacContext, ai->cbMacContext <= 32 ? ai->cbMacContext : 32);
+    }
+    if (iv) {
+        out(":iv=");
+        put_hexbytes(iv, cbiv <= 16 ? cbiv : 16);
+    }
+    return ok() ? res : PAT_U32;
+}
+
+static void fam_chain2(void) {
+    if (!need("chain2", 1))
+        return;
+    static AI_ ai;
+    static unsigned char ct[128], pt[128], tg[16], iv2[32];
+    BH k = key_of(L"AES", L"ChainingModeGCM", gcm_k3, 16);
+    if (!k)
+        return;
+    static unsigned char ref60[64], reft60[16], ref64[64], reft64[16];
+    ai_init(&ai, gcm_iv3, 12, gcm_a4, 20, reft60, 16);
+    xq(0, k, gcm_p3, 60, &ai, 0, 0, 60, 0);
+    cp_(ref60, GOUT, 60);
+    ai_init(&ai, gcm_iv3, 12, gcm_a4, 20, reft64, 16);
+    xq(0, k, gcm_p3, 64, &ai, 0, 0, 64, 0);
+    cp_(ref64, GOUT, 64);
+    static const struct {
+        const char *t;
+        ULONG c1, c2, c3, total, cbiv, cbmac;
+    } plans[] = {{"16-16-32", 16, 16, 32, 64, 16, 16}, {"32-32-0", 32, 32, 0, 64, 16, 16},
+                 {"16-16-28", 16, 16, 28, 60, 16, 16}, {"5-59", 5, 55, 0, 60, 16, 16},
+                 {"0-64", 0, 64, 0, 64, 16, 16},       {"17-47", 17, 43, 0, 60, 16, 16},
+                 {"iv12-16-48", 16, 48, 0, 64, 12, 16}, {"iv32-16-48", 16, 48, 0, 64, 32, 16},
+                 {"mac15-16-48", 16, 48, 0, 64, 16, 15}, {"mac32-16-48", 16, 48, 0, 64, 16, 32},
+                 {"mac0-16-48", 16, 48, 0, 64, 16, 0}};
+    for (int dec_ = 0; dec_ < 2; dec_++) {
+        for (unsigned p = 0; p < N(plans); p++) {
+            fill(macbuf, sizeof macbuf, 0xCC);
+            fill(iv2, sizeof iv2, 0);
+            fill(ct, sizeof ct, 0xCC);
+            const unsigned char *rt = plans[p].total == 64 ? reft64 : reft60;
+            const unsigned char *rc = plans[p].total == 64 ? ref64 : ref60;
+            if (dec_)
+                cp_(tg, rt, 16);
+            else
+                fill(tg, sizeof tg, 0xCC);
+            ai_init(&ai, gcm_iv3, 12, gcm_a4, 20, tg, 16);
+            ai.pbMacContext = plans[p].cbmac ? macbuf : 0;
+            ai.cbMacContext = plans[p].cbmac;
+            line("chain2", dec_ ? "gcm-dec" : "gcm", 0, plans[p].t);
+            ULONG at = 0, cs[3] = {plans[p].c1, plans[p].c2, plans[p].c3};
+            int ok_all = 1;
+            for (int i = 0; i < 3; i++) {
+                if (i == 2 && plans[p].c3 == 0)
+                    break;
+                int last = i == 2 || (i == 1 && plans[p].c3 == 0);
+                static char nm[8] = "c0";
+                nm[1] = (char)('1' + i);
+                ULONG r = chain2_call(nm, dec_, k, (dec_ ? rc : gcm_p3) + at, cs[i], &ai, iv2, plans[p].cbiv, ct + at,
+                                      last ? 0 : F_CHAIN);
+                out(":tag=");
+                out(written(tg, 16, 0xCC));
+                if (r == PAT_U32) {
+                    ok_all = 0;
+                    break;
+                }
+                at += cs[i];
+            }
+            if (ok_all) {
+                kyn("out-same", bytes_eq(ct, dec_ ? gcm_p3 : rc, plans[p].total));
+                if (!dec_) {
+                    kyn("tag-same", bytes_eq(tg, rt, 16));
+                    kv("tag", tg, 16);
+                }
+            }
+            nl();
+        }
+    }
+    // Decryption with a wrong tag: the last call's status and output.
+    {
+        fill(macbuf, sizeof macbuf, 0);
+        fill(iv2, sizeof iv2, 0);
+        fill(ct, sizeof ct, 0xCC);
+        cp_(tg, reft64, 16);
+        tg[0] ^= 1;
+        ai_init(&ai, gcm_iv3, 12, gcm_a4, 20, tg, 16);
+        ai.pbMacContext = macbuf;
+        ai.cbMacContext = 16;
+        line("chain2", "gcm-dec-bad-tag", 0, 0);
+        if (chain2_call("c1", 1, k, ref64, 32, &ai, iv2, 16, ct, F_CHAIN) != PAT_U32) {
+            chain2_call("c2", 1, k, ref64 + 32, 32, &ai, iv2, 16, ct + 32, 0);
+            kd("wrote", changed_count(ct, 64, 0xCC));
+            kyn("plaintext-visible", bytes_eq(ct + 32, gcm_p3 + 32, 32));
+        }
+        nl();
+    }
+    // Two chains interleaved on one key with their own structures, IVs and
+    // MAC contexts; a chain continued on a duplicate; a plain call between.
+    {
+        static AI_ a, b;
+        static unsigned char ma[16], mb[16], ia[16], ib[16], ca[64], cb_[64], ta[16], tb[16];
+        fill(ia, 16, 0);
+        fill(ib, 16, 0);
+        ai_init(&a, gcm_iv3, 12, gcm_a4, 20, ta, 16);
+        a.pbMacContext = ma;
+        a.cbMacContext = 16;
+        ai_init(&b, gcm_iv3, 12, gcm_a4, 20, tb, 16);
+        b.pbMacContext = mb;
+        b.cbMacContext = 16;
+        line("chain2", "gcm-interleaved", 0, 0);
+        chain2_call("a1", 0, k, gcm_p3, 32, &a, ia, 16, ca, F_CHAIN);
+        chain2_call("b1", 0, k, gcm_p3, 32, &b, ib, 16, cb_, F_CHAIN);
+        static AI_ pl;
+        ai_init(&pl, gcm_iv3, 12, gcm_a4, 20, tg, 16);
+        ULONG plres = PAT_U32;
+        G(pEnc(k, (UCHAR *)gcm_p3, 16, &pl, 0, 0, pt, 16, &plres, 0));
+        kst("plain-between");
+        chain2_call("a2", 0, k, gcm_p3 + 32, 32, &a, ia, 16, ca + 32, 0);
+        chain2_call("b2", 0, k, gcm_p3 + 32, 32, &b, ib, 16, cb_ + 32, 0);
+        kyn("a-same", bytes_eq(ca, ref64, 64) && bytes_eq(ta, reft64, 16));
+        kyn("b-same", bytes_eq(cb_, ref64, 64) && bytes_eq(tb, reft64, 16));
+        nl();
+        BH d = 0;
+        fill(ia, 16, 0);
+        ai_init(&a, gcm_iv3, 12, gcm_a4, 20, ta, 16);
+        a.pbMacContext = ma;
+        a.cbMacContext = 16;
+        line("chain2", "gcm-dup", 0, 0);
+        chain2_call("c1", 0, k, gcm_p3, 32, &a, ia, 16, ca, F_CHAIN);
+        G(pDup(k, &d, 0, 0, 0));
+        kst("dup");
+        if (ok() && d) {
+            chain2_call("c2-on-dup", 0, d, gcm_p3 + 32, 32, &a, ia, 16, ca + 32, 0);
+            kyn("same", bytes_eq(ca, ref64, 64) && bytes_eq(ta, reft64, 16));
+            pDestroyKey(d);
+        }
+        nl();
+    }
+    destroy(k);
+    // CCM (SP 800-38C C.2's inputs: 16 bytes in two calls) and ChaCha20-Poly1305
+    // (RFC 8439 2.8.2's inputs in pieces of 64 and 50).
+    {
+        BH c = key_of(L"AES", L"ChainingModeCCM", ccm_k, 16);
+        static const ULONG pre[] = {0, 16};
+        for (unsigned v = 0; c && v < N(pre); v++) {
+            fill(macbuf, sizeof macbuf, 0);
+            fill(iv2, sizeof iv2, 0);
+            fill(tg, sizeof tg, 0xCC);
+            ai_init(&ai, ccm_nonce, 8, ccm_aad, 16, tg, 6);
+            ai.pbMacContext = macbuf;
+            ai.cbMacContext = 16;
+            ai.cbData = pre[v];
+            line("chain2", "ccm", 0, v ? "cbdata-preset" : "plain");
+            if (chain2_call("c1", 0, c, ccm_pt, 8, &ai, iv2, 16, ct, F_CHAIN) != PAT_U32) {
+                chain2_call("c2", 0, c, ccm_pt + 8, 8, &ai, iv2, 16, ct + 8, 0);
+                kv("out", ct, 16);
+                kv("tag", tg, 6);
+            }
+            nl();
+        }
+        destroy(c);
+        BH x = key_of(L"CHACHA20_POLY1305", 0, cc_key, 32);
+        static const ULONG cbivs[] = {0, 16};
+        for (unsigned v = 0; x && v < N(cbivs); v++) {
+            fill(macbuf, sizeof macbuf, 0);
+            fill(iv2, sizeof iv2, 0);
+            fill(tg, sizeof tg, 0xCC);
+            ai_init(&ai, cc_nonce, 12, cc_aad, 12, tg, 16);
+            ai.pbMacContext = macbuf;
+            ai.cbMacContext = 16;
+            line("chain2", "chacha", 0, v ? "iv16" : "no-iv");
+            if (chain2_call("c1", 0, x, (const UCHAR *)cc_pt, 64, &ai, cbivs[v] ? iv2 : 0, cbivs[v], ct, F_CHAIN) !=
+                PAT_U32) {
+                chain2_call("c2", 0, x, (const UCHAR *)cc_pt + 64, 50, &ai, cbivs[v] ? iv2 : 0, cbivs[v], ct + 64, 0);
+                kv("out", ct, 114);
+                kv("tag", tg, 16);
+            }
+            nl();
+        }
+        destroy(x);
+    }
+    close_all();
+}
+
+/// The bytes of two blobs that differ, as ranges ("12-15,40").
+static void kdiff(const char *k, const unsigned char *a, const unsigned char *b, unsigned n) {
+    sp(k);
+    int any = 0;
+    for (unsigned i = 0; i < n; i++) {
+        if (a[i] == b[i])
+            continue;
+        unsigned j = i;
+        while (j + 1 < n && a[j + 1] != b[j + 1])
+            j++;
+        if (any)
+            out(",");
+        dec(i);
+        if (j > i) {
+            out("-");
+            dec(j);
+        }
+        any = 1;
+        i = j;
+    }
+    if (!any)
+        out("none");
+}
+
+static void fam_kopaque(void) {
+    if (!need("kopaque", pExport && pImport))
+        return;
+    static const struct {
+        const char *t;
+        const WCHAR *alg;
+        const WCHAR *mode;
+        ULONG len;
+    } ko[] = {{"AES-128", L"AES", 0, 16},         {"AES-192", L"AES", 0, 24},          {"AES-256", L"AES", 0, 32},
+              {"AES-ECB", L"AES", L"ChainingModeECB", 16}, {"AES-GCM", L"AES", L"ChainingModeGCM", 16},
+              {"3DES", L"3DES", 0, 24},          {"3DES_112", L"3DES_112", 0, 16},   {"DES", L"DES", 0, 8},
+              {"DESX", L"DESX", 0, 24},          {"RC2", L"RC2", 0, 16},             {"RC2-5", L"RC2", 0, 5},
+              {"RC4", L"RC4", 0, 16},            {"RC4-5", L"RC4", 0, 5},            {"XTS-AES-256", L"XTS-AES", 0, 32},
+              {"XTS-AES-384", L"XTS-AES", 0, 48}, {"XTS-AES-512", L"XTS-AES", 0, 64},
+              {"CHACHA20_POLY1305", L"CHACHA20_POLY1305", 0, 32}};
+    for (unsigned i = 0; i < N(ko); i++) {
+        BH a = alg_mode(ko[i].alg, ko[i].mode);
+        BH k1 = mkkey(a, pattern, ko[i].len);
+        BH k2 = mkkey(a, pattern, ko[i].len);
+        line("kopaque", ko[i].t, 0, 0);
+        ULONG r1_ = 0, r2_ = 0;
+        fill(blob, sizeof blob, 0);
+        fill(blob2, sizeof blob2, 0);
+        G(pExport(k1, 0, OPAQUE_BLOB, blob, sizeof blob, &r1_, 0));
+        kst("st");
+        if (ok()) {
+            kd("len", r1_);
+            out(" blob=");
+            put_hexbytes(blob, r1_ <= sizeof blob ? r1_ : 0);
+            G(pExport(k2, 0, OPAQUE_BLOB, blob2, sizeof blob2, &r2_, 0));
+            if (ok() && r1_ == r2_)
+                kdiff("second-key-differs", blob, blob2, r1_);
+            // The same key exported twice, and after an encryption.
+            G(pExport(k1, 0, OPAQUE_BLOB, blob2, sizeof blob2, &r2_, 0));
+            if (ok())
+                kdiff("again-differs", blob, blob2, r1_);
+        }
+        nl();
+        destroy(k1);
+        destroy(k2);
+    }
+    // An XTS-AES key with a data unit set: is the unit in the blob?
+    BH x = key_of(L"XTS-AES", 0, pattern, 32);
+    if (x) {
+        setd(x, L"MessageBlockLength", 512);
+        ULONG r = 0;
+        G(pExport(x, 0, OPAQUE_BLOB, blob, sizeof blob, &r, 0));
+        line("kopaque", "XTS-AES-unit512", 0, 0);
+        kst("st");
+        if (ok()) {
+            kd("len", r);
+            out(" blob=");
+            put_hexbytes(blob, r <= sizeof blob ? r : 0);
+            BH y = 0;
+            BH xa = open_alg(L"XTS-AES", 0);
+            G(pImport(xa, 0, OPAQUE_BLOB, &y, 0, 0, blob, r, 0));
+            kst("import");
+            if (ok() && y) {
+                kprop("import-msgblock", y, L"MessageBlockLength", 0);
+                pDestroyKey(y);
+            }
+        }
+        nl();
+        destroy(x);
+    }
+    close_all();
+}
+
+static void fam_kmore(void) {
+    if (!need("kmore", pExport && pImport))
+        return;
+    // RFC 3394 4.1's key data wrapped under a KEK in CFB (message block 1 and 16).
+    {
+        static const unsigned char kek[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+        BH aes = open_alg(L"AES", 0);
+        BH kd_ = mkkey(aes, kw_data, 16);
+        static const ULONG segs[] = {1, 16};
+        for (unsigned s_ = 0; s_ < N(segs); s_++) {
+            BH w = key_of(L"AES", L"ChainingModeCFB", kek, 16);
+            setd(w, L"MessageBlockLength", segs[s_]);
+            ULONG r = 0;
+            fill(blob, sizeof blob, 0);
+            G(pExport(kd_, w, AES_WRAP_BLOB, blob, sizeof blob, &r, 0));
+            line("kmore", "wrap-cfb-kek", 0, segs[s_] == 1 ? "seg1" : "seg16");
+            kst("st");
+            if (ok()) {
+                kd("len", r);
+                kv("blob", blob, r);
+            }
+            nl();
+            destroy(w);
+        }
+        destroy(kd_);
+    }
+    // The CFB message block a key takes from a handle set to the block length.
+    {
+        BH a = alg_mode(L"AES", L"ChainingModeCFB");
+        NTSTATUS s = setd(a, L"MessageBlockLength", 16);
+        BH k = mkkey(a, a38_k128, 16);
+        line("kmore", "msgblock-inherit", 0, "aes-alg-16");
+        kx("alg-set", (ULONG)s);
+        if (k) {
+            kprop("key", k, L"MessageBlockLength", 0);
+            cp_(ivbuf, a38_iv, 16);
+            xrun(0, k, a38_pt, 16, 0, ivbuf, 16, 16, 0);
+            destroy(k);
+        }
+        nl();
+    }
+    // Padded decryption into an output that holds the ciphertext less a block
+    // but not the plaintext; and of 0 bytes.
+    {
+        BH k = key_of(L"AES", L"ChainingModeECB", a38_k128, 16);
+        if (k) {
+            ULONG r = xq(0, k, pattern, 17, 0, 0, 0, 64, F_BLOCK_PADDING);
+            cp_(save1, GOUT, 32);
+            line("kmore", "unpad-short", 0, 0);
+            kd("enc-res", r == PAT_U32 ? -1 : (long long)r);
+            xrun(1, k, save1, 32, 0, 0, 0, 16, F_BLOCK_PADDING);
+            nl();
+            line("kmore", "unpad-empty", 0, 0);
+            xrun(1, k, save1, 0, 0, 0, 0, 16, F_BLOCK_PADDING);
+            nl();
+            line("kmore", "flags", 0, 0);
+            static const ULONG fl[] = {0x8, 0x10, 0x20, 0x3, 0x7};
+            for (unsigned i = 0; i < N(fl); i++) {
+                ULONG res = PAT_U32;
+                G(pEnc(k, (UCHAR *)a38_pt, 16, 0, 0, 0, GOUT, 64, &res, fl[i]));
+                sp("flags");
+                hex(fl[i]);
+                out(":");
+                hex(ge ? ge : (ULONG)gs);
+                out(":");
+                if (res == PAT_U32)
+                    out("untouched");
+                else
+                    dec(res);
+            }
+            nl();
+            destroy(k);
+        }
+    }
+    // A GCM handle's shortest key buffer.
+    {
+        BH a = alg_mode(L"AES", L"ChainingModeGCM");
+        static const ULONG sz[] = {623, 624, 3231, 3232};
+        line("kmore", "gcm-min", 0, 0);
+        for (unsigned i = 0; a && i < N(sz); i++) {
+            BH k = PAT_PTR;
+            G(pGenKey(a, &k, kobj, sz[i], pattern, 16, 0));
+            sp("size");
+            dec(sz[i]);
+            out(":");
+            hex(ge ? ge : (ULONG)gs);
+            if (ok() && k && k != PAT_PTR)
+                pDestroyKey(k);
+        }
+        nl();
+    }
+    close_all();
+}
+
 void entry(void) {
     out("m9 bcrypt key probe: start\n");
     for (unsigned i = 0; i < sizeof pattern; i++)
@@ -4282,7 +4683,7 @@ void entry(void) {
                 {"desx", fam_desx},     {"enc", fam_enc},       {"pad", fam_pad},       {"cfb", fam_cfb},
                 {"rc4", fam_rc4},       {"auth", fam_auth},     {"chain", fam_chain},   {"xts", fam_xts},
                 {"kdfkey", fam_kdfkey}, {"asym", fam_asym},     {"prec", fam_prec},     {"thread", fam_thread},
-                {"hazard", fam_hazard}};
+                {"chain2", fam_chain2}, {"kopaque", fam_kopaque}, {"kmore", fam_kmore}, {"hazard", fam_hazard}};
     // "--skip-<family>" on the command line leaves that family out. Output
     // is flushed around each family, so a run that ends abruptly keeps
     // every line written before it.

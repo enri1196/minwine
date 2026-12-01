@@ -14,12 +14,12 @@ use crate::tables::{self, ALGS, Value};
 /// index into this list plus one (0: none).
 pub const MODES: [&str; 6] =
     ["ChainingModeCBC", "ChainingModeECB", "ChainingModeCFB", "ChainingModeCCM", "ChainingModeGCM", "ChainingModeN/A"];
-const CBC: u32 = 1;
-const ECB: u32 = 2;
-const CFB: u32 = 3;
-const CCM: u32 = 4;
-const GCM: u32 = 5;
-const NA: u32 = 6;
+pub const CBC: u32 = 1;
+pub const ECB: u32 = 2;
+pub const CFB: u32 = 3;
+pub const CCM: u32 = 4;
+pub const GCM: u32 = 5;
+pub const NA: u32 = 6;
 
 /// `AuthTagLength` in CCM and GCM, and `ObjectLength` in GCM (`setprop
 /// mode-AES-ChainingModeCCM`, `-GCM`; pseudo-handle 0x1E1's object length).

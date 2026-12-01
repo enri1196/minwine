@@ -408,6 +408,23 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     run r4; `crates/cng`'s host tests check published vectors (RFC 6070,
     7914, 5869, NIST CAVP KBKDF and TLS, ACVP one-step KDA among them) and
     r4's values.
+- bcrypt's symmetric keys (M9 Task 37 slice 2a, D608 to D613; the task is
+  in progress):
+  - One key dispatch for every key export (`guest-dlls/bcrypt/src/key.rs`,
+    `crates/cng/src/key.rs`), KDF keys included: `BCryptGenerateSymmetricKey`,
+    `BCryptImportKey`, `BCryptExportKey`, `BCryptDuplicateKey`,
+    `BCryptDestroyKey`, `BCryptEncrypt`, `BCryptDecrypt` and the cipher-key
+    answers of `BCryptGetProperty`/`BCryptSetProperty`, for the nine ciphers
+    of build 26100 (`crates/cng/src/cipher.rs` over RustCrypto crates).
+  - AES, DES, 3DES, 3DES_112, DESX and RC2 in CBC, ECB and CFB (8-bit and
+    full-block), RC4 and XTS-AES, with Windows' IV write-back and key IV,
+    PKCS #7 padding and its failure results, sizes and error order; the
+    `KEY_DATA`, XTS-AES and CHACHA20_POLY1305 opaque and RFC 3394 wrap blobs.
+  - Checked against native run r1 of `m9_bcrypt_key_probe` (the probe under
+    minwine differs from r1 only where D613 records it) and the published
+    vectors (SP 800-38A, FIPS 81, SP 800-67 Rev. 1, RFC 2268, 6229, 3394,
+    IEEE P1619/D16). GCM, CCM and ChaCha20-Poly1305 encryption wait for run
+    r2 (`STATUS_NOT_IMPLEMENTED`).
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

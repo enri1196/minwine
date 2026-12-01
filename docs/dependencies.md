@@ -198,7 +198,14 @@ with the first crate that uses them, so no unused dependency is added early.
 Task 36 records the lock entries and the test vectors that check them
 (D583). `sha3`, `shake` and `cshake` (with `keccak` and `sponge-cursor`)
 joined both lockfiles in slice 2b with the hash objects (D592). Task 37's
-crates join them with the cipher code in its slice 2 (D609).
+`cipher`, `des`, `rc2`, `rc4`, `cbc`, `ecb`, `cfb-mode`, `cfb8`, `xts-mode`
+and `aes-kw` joined both lockfiles in its slice 2a with the cipher keys
+(D613; crates.io re-read on 2026-12-01 with a generic client, every version
+still the newest, no newer release candidate; `cargo tree -e features` shows
+no `alloc`, `std`, `getrandom` or `block-padding` feature, and `bcrypt.dll`
+has no allocator symbol). `ctr`, `cbc-mac`, `chacha20`, `poly1305` and the
+dev-dependency AEAD crates join with the authenticated modes in slice 2b
+(D613 item 12).
 
 ## 3. Rejected build paths
 

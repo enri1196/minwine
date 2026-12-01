@@ -1,9 +1,8 @@
 //! Key derivation (M9 Task 36, D579, D581, D582, D585, D586, D592, D593):
-//! `BCryptDeriveKeyPBKDF2`, `BCryptKeyDerivation`, and the KDF keys of the
-//! D579 extension of Task 37's `BCryptGenerateSymmetricKey` and
-//! `BCryptDestroyKey` (the seven key derivation algorithms only; any other
-//! algorithm `STATUS_NOT_IMPLEMENTED` until Task 37), with their answers to
-//! `BCryptGetProperty` and `BCryptSetProperty`.
+//! `BCryptDeriveKeyPBKDF2`, `BCryptKeyDerivation`, and the KDF keys' row of
+//! [`crate::key`]'s per-kind table (Task 37, D608 item 4, D613): creation,
+//! destruction, duplication, the secret for `BCRYPT_KEY_DATA_BLOB`, and the
+//! answers to `BCryptGetProperty` and `BCryptSetProperty`.
 //!
 //! - A KDF key is `cng::kdf::key`'s object in the caller's buffer or a
 //!   process-heap block of `ObjectLength` (702) bytes, the handle 16-aligned;
@@ -21,8 +20,7 @@ use crate::ptr;
 use crate::{process_heap, tag_at, units};
 use cng::hash::{self as ch, Place, field, object_flag, object_kind};
 use cng::kdf::{self as ck, Hkdf, Kdf, List, Param, Prf, SetKey, key};
-use cng::pseudo::{self, Kind as Handle};
-use cng::state;
+use cng::state::{self, State};
 use cng::status::*;
 use cng::tag;
 
@@ -55,12 +53,6 @@ fn key_object(h: u64) -> Option<Kdf> {
     Kdf::of_alg(ptr::load_u32(h + field::ALG) as usize)
 }
 
-/// Is the value at `h` (a pointer, not a pseudo-handle) a key object? For
-/// the property functions, which take every kind of handle.
-pub fn is_key(h: u64) -> bool {
-    pseudo::classify(h) == Handle::Pointer && tag_at(h) == tag::KEY
-}
-
 /// The key's HKDF state (its busy word held).
 fn hkdf_state(h: u64) -> Hkdf {
     let f = ptr::load_u32(h + field::FLAGS);
@@ -71,17 +63,16 @@ fn hkdf_state(h: u64) -> Hkdf {
     }
 }
 
-/// `NTSTATUS BCryptGenerateSymmetricKey(BCRYPT_ALG_HANDLE hAlgorithm,
-/// BCRYPT_KEY_HANDLE *phKey, PUCHAR pbKeyObject, ULONG cbKeyObject, PUCHAR
-/// pbSecret, ULONG cbSecret, ULONG dwFlags)`, for the seven key derivation
-/// algorithms (D579 item 2, D585 item 4): the handle (a hash algorithm
-/// `STATUS_NOT_SUPPORTED`, any other non-KDF algorithm
-/// `STATUS_NOT_IMPLEMENTED` until Task 37), `phKey`, the buffer (the
-/// padding plus `ObjectLength - 30` bytes), the flags, then a non-NULL
-/// secret of at most 2048 bytes.
-#[unsafe(no_mangle)]
-pub extern "system" fn BCryptGenerateSymmetricKey(
-    alg: u64,
+/// `BCryptGenerateSymmetricKey` on a key derivation algorithm (D579 item 2,
+/// D585 item 4; reached through [`crate::key`]'s dispatch, D608 item 4):
+/// `phKey`, the buffer (the padding plus `ObjectLength - 30` bytes), the
+/// flags, then a non-NULL secret of at most 2048 bytes. `BCryptImportKey`
+/// of a `BCRYPT_KEY_DATA_BLOB` comes here too, its key bytes as the secret
+/// (D613 item 8).
+#[allow(clippy::too_many_arguments)]
+pub fn generate(
+    s: &State,
+    provider: u64,
     out: u64,
     buffer: u64,
     cb_buffer: u32,
@@ -89,17 +80,13 @@ pub extern "system" fn BCryptGenerateSymmetricKey(
     cb_secret: u32,
     flags: u32,
 ) -> u32 {
-    let (s, provider) = match crate::handle(alg) {
-        Ok(v) => v,
-        Err(e) => return e,
-    };
-    if let Err(e) = ck::key_kdf(&s) {
+    if let Err(e) = ck::key_kdf(s) {
         return e;
     }
     if out == 0 {
         return INVALID_PARAMETER;
     }
-    let object_length = ch::object_length(&s);
+    let object_length = ch::object_length(s);
     let place = match ch::place(buffer, cb_buffer, object_length, ch::KEY_SLACK) {
         Ok(p) => p,
         Err(e) => return e,
@@ -152,18 +139,10 @@ pub extern "system" fn BCryptGenerateSymmetricKey(
     SUCCESS
 }
 
-/// `NTSTATUS BCryptDestroyKey(BCRYPT_KEY_HANDLE hKey)` (D581 items 5 and 7,
-/// D585 item 4): NULL, another object or a destroyed key is
-/// `STATUS_INVALID_HANDLE`; the tag is cleared first, then the secret's
-/// block and the bytes the key used are wiped, and a provider object freed.
-#[unsafe(no_mangle)]
-pub extern "system" fn BCryptDestroyKey(h: u64) -> u32 {
-    if h == 0 || tag_at(h) != tag::KEY || !h.is_multiple_of(16) {
-        return INVALID_HANDLE;
-    }
-    if !ptr::cas_u32(h + field::TAG, tag::KEY, 0) {
-        return INVALID_HANDLE;
-    }
+/// `BCryptDestroyKey`'s work on a KDF key whose tag the dispatch has
+/// cleared (D581 items 5 and 7): the secret's block and the bytes the key
+/// used are wiped, and a provider object freed.
+pub fn destroy(h: u64) {
     let used = ptr::load_u32(h + field::USED);
     let flags = ptr::load_u32(h + field::FLAGS);
     let block = ptr::load_u64(h + field::BLOCK);
@@ -174,7 +153,48 @@ pub extern "system" fn BCryptDestroyKey(h: u64) -> u32 {
     if flags & object_flag::PROVIDER_ALLOCATED != 0 {
         im::RtlFreeHeap(process_heap(), 0, h);
     }
+}
+
+/// The `ObjectLength` of a KDF key's algorithm (for duplication).
+pub fn object_length(h: u64) -> u32 {
+    ch::object_length(&State::open(ptr::load_u32(h + field::ALG) as usize, 0))
+}
+
+/// `BCryptDuplicateKey`'s copy of KDF key `h` into `to` (placed and
+/// touched; r1 `kdfkey-sp800-108-key dup=0x0 dup-keylen=256`): the header,
+/// the HKDF state and PRK, and a copy of the secret's block.
+pub fn duplicate(h: u64, to: u64, oflags: u32) -> u32 {
+    lock(h);
+    let len = ptr::load_u32(h + field::COUNT);
+    let block = if len != 0 { im::RtlAllocateHeap(process_heap(), 0, u64::from(len)) } else { 0 };
+    if len != 0 && block == 0 {
+        unlock(h);
+        return NO_MEMORY;
+    }
+    ptr::copy(to, h, u64::from(key::USED));
+    if block != 0 {
+        ptr::copy(block, ptr::load_u64(h + field::BLOCK), u64::from(len));
+    }
+    unlock(h);
+    ptr::store_u32(to + field::TAG, 0);
+    let f = ptr::load_u32(to + field::FLAGS) & !object_flag::PROVIDER_ALLOCATED;
+    ptr::store_u32(to + field::FLAGS, f | oflags);
+    ptr::store_u32(to + field::BUSY, 0);
+    ptr::store_u64(to + field::BLOCK, block);
     SUCCESS
+}
+
+/// The secret of KDF key `h`, copied into `out` (its length,
+/// `BCryptExportKey`'s `BCRYPT_KEY_DATA_BLOB`, r1 `kdfkey-sp800-108-key
+/// keydata=0x0`); the length alone with a 0 `out`.
+pub fn secret(h: u64, out: u64) -> u32 {
+    lock(h);
+    let len = ptr::load_u32(h + field::COUNT);
+    if out != 0 && len != 0 {
+        ptr::copy(out, ptr::load_u64(h + field::BLOCK), u64::from(len));
+    }
+    unlock(h);
+    len
 }
 
 /// The first buffer of each type of the `BCryptBufferDesc` at `list`

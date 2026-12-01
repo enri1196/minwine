@@ -22,6 +22,16 @@ sha3.workspace = true
 shake.workspace = true
 cshake.workspace = true
 zeroize.workspace = true
+cipher.workspace = true
+des.workspace = true
+rc2.workspace = true
+rc4.workspace = true
+cbc.workspace = true
+ecb.workspace = true
+cfb-mode.workspace = true
+cfb8.workspace = true
+xts-mode.workspace = true
+aes-kw.workspace = true
 
 [dev-dependencies]
 hkdf.workspace = true

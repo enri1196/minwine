@@ -28,6 +28,7 @@
 mod hash;
 mod imports;
 mod kdf;
+mod key;
 mod ptr;
 
 use cng::open::{self as cngopen};
@@ -232,8 +233,8 @@ pub extern "system" fn BCryptGetProperty(
     if hash::is_hash(h) {
         return hash::get_property(h, name, output, cb_output, result, flags);
     }
-    if kdf::is_key(h) {
-        return kdf::get_property(h, name, output, cb_output, result, flags);
+    if key::is_key(h) {
+        return key::get_property(h, name, output, cb_output, result, flags);
     }
     let (s, provider) = match handle(h) {
         Ok(v) => v,
@@ -266,8 +267,8 @@ pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input
     if hash::is_hash(h) {
         return hash::set_property(h, name, input, cb_input, flags);
     }
-    if kdf::is_key(h) {
-        return kdf::set_property(h, name, input, cb_input, flags);
+    if key::is_key(h) {
+        return key::set_property(h, name, input, cb_input, flags);
     }
     let s = match object(h) {
         Ok(s) => s,

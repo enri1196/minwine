@@ -621,6 +621,10 @@ pub mod object_kind {
     pub const SINGLE: u32 = 1;
     pub const MULTI: u32 = 2;
     pub const KDF_KEY: u32 = 3;
+    /// A cipher key (Task 37, D608 item 4).
+    pub const CIPHER_KEY: u32 = 4;
+    /// Reserved for Task 38's asymmetric keys (D608 item 4).
+    pub const ASYMMETRIC_KEY: u32 = 5;
 }
 
 /// The header's flag bits.

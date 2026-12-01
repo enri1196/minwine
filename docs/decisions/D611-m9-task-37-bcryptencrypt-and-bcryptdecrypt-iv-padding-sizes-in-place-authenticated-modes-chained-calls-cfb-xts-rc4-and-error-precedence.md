@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D613
 - **Superseded by:** —
 
 **Decision.** minwine's `BCryptEncrypt` and `BCryptDecrypt` follow

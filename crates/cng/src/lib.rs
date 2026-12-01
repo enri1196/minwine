@@ -36,11 +36,13 @@
 
 #![no_std]
 
+pub mod cipher;
 pub mod curves;
 pub mod fips;
 pub mod gmac;
 pub mod hash;
 pub mod kdf;
+pub mod key;
 pub mod names;
 pub mod open;
 pub mod prop;
@@ -61,6 +63,9 @@ mod hash_tests;
 
 #[cfg(test)]
 mod kdf_tests;
+
+#[cfg(test)]
+mod cipher_tests;
 
 #[cfg(test)]
 mod vectors;
