@@ -3,9 +3,10 @@
 //! AES-GCM (one-shot and chained, a composition over `aes`, `ctr` and
 //! `ghash` whose running GHASH value lives in the caller's MAC context, as
 //! Windows keeps it), AES-CCM (one-shot, a composition over `aes`, `cbc` and
-//! `ctr`), and ChaCha20-Poly1305 through the `chacha20poly1305` crate
-//! (26100 refuses chained calls on it, D614 item 3). Every rule is
-//! Windows' as runs r1 and r2 of `m9_bcrypt_key_probe` show it (D613, D614).
+//! `ctr`; 26100 refuses its chained calls, D615 item 1), and
+//! ChaCha20-Poly1305 through the `chacha20poly1305` crate (26100 refuses
+//! chained calls on it, D614 item 3). Every rule is Windows' as runs r1, r2
+//! and r3 of `m9_bcrypt_key_probe` show it (D613 to D615).
 
 use crate::cipher::{ACCEPTED_FLAGS, AUTH_TAG_MISMATCH, BLOCK_PADDING, Dir, Fail};
 use crate::status::*;
@@ -119,9 +120,8 @@ fn fail(status: u32, result: Option<u32>) -> Fail {
 /// 6. Chaining: ChaCha refuses it; a chained call's input is a multiple of
 ///    16 (`STATUS_INVALID_BUFFER_SIZE`); a chained or continuing call needs
 ///    a MAC context of 16 bytes, and an encryption a `pbIV` of 12
-///    (`STATUS_INVALID_PARAMETER`).
-///    CCM's chaining is not observed yet: `STATUS_NOT_IMPLEMENTED` (D614
-///    item 4).
+///    (`STATUS_INVALID_PARAMETER`); CCM refuses chaining
+///    (`STATUS_INVALID_PARAMETER`, r3, D615 item 1).
 pub fn plan(mode: Mode, c: &Call, info: Option<&Info>) -> Result<Run, Fail> {
     if c.flags & !ACCEPTED_FLAGS != 0 {
         return Err(fail(INVALID_PARAMETER, None));
@@ -171,11 +171,11 @@ pub fn plan(mode: Mode, c: &Call, info: Option<&Info>) -> Result<Run, Fail> {
     // A decryption does not check pbIV: it writes the counter there and
     // faults on a NULL one (r1 `chain-gcm-dec-good c1-st=exc:0xc0000005`).
     let iv_bad = c.dir == Dir::Encrypt && (c.iv_null || c.cb_iv < CHAIN_IV_LEN);
-    if (chained || cont) && (i.mac_null || i.cb_mac < MAC_LEN || iv_bad) {
+    // CCM refuses chained calls in every form r3 tried, with or without
+    // pbIV and a preset cbData, on both directions (r3 `chain3-ccm-*
+    // c1-st=0xc000000d:16`, D615 item 1).
+    if (chained || cont) && (mode == Mode::Ccm || i.mac_null || i.cb_mac < MAC_LEN || iv_bad) {
         return Err(fail(INVALID_PARAMETER, r));
-    }
-    if (chained || cont) && mode == Mode::Ccm {
-        return Err(fail(NOT_IMPLEMENTED, r));
     }
     Ok(Run { chained, cont, absorb_aad: !cont || i.cb_data == 0, ..base })
 }

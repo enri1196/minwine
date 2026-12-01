@@ -381,7 +381,9 @@ fn authenticated_call_rules() {
     assert_eq!(ok(Mode::Gcm, &Call { cb_iv: 12, ..ch }, &chain), SUCCESS);
     assert_eq!(ok(Mode::Gcm, &Call { dir: Dir::Decrypt, iv_null: true, cb_iv: 0, ..ch }, &chain), SUCCESS);
     assert_eq!(ok(Mode::ChaCha, &Call { iv_null: true, ..ch }, &chain), INVALID_PARAMETER);
-    assert_eq!(ok(Mode::Ccm, &ch, &chain), NOT_IMPLEMENTED);
+    assert_eq!(ok(Mode::Ccm, &ch, &chain), INVALID_PARAMETER);
+    assert_eq!(ok(Mode::Ccm, &Call { dir: Dir::Decrypt, ..ch }, &chain), INVALID_PARAMETER);
+    assert_eq!(ok(Mode::Ccm, &Call { cb_input: 8, ..ch }, &chain), INVALID_BUFFER_SIZE);
     assert_eq!(ok(Mode::Gcm, &ch, &Info { flags: aead::IN_PROGRESS, ..info(12, 16) }), INVALID_PARAMETER);
     assert_eq!(ok(Mode::Gcm, &ch, &Info { flags: 4, ..chain }), INVALID_PARAMETER);
 }
@@ -414,7 +416,7 @@ fn opaque_blobs_against_r2() {
         let k = Key { cipher: c, mode, segment: 1, effective: 128, unit: 0, key_len: len };
         let kb: Vec<u8> = (0..len as u8).collect();
         let mut out = std::vec![0u8; cc::opaque_size(c, len).unwrap() as usize];
-        cc::opaque_write(&k, &kb, &mut out);
+        cc::opaque_write(&k, &kb, &[0; 16], &mut out);
         assert_eq!(out.len(), want.len(), "{tag}");
         for (i, (&m, &w)) in out.iter().zip(&want).enumerate() {
             assert!(m == w || m == 0, "{tag} byte {i}: minwine {m:02x} Windows {w:02x}");
@@ -479,19 +481,82 @@ fn message_block_inherited_only_when_set() {
 
 use std::string::ToString;
 
+const R3: &str = include_str!(
+    "../../../docs/m9-evidence/task37-bcrypt-key-r3-windows/m9_bcrypt_key_probe/m9_bcrypt_key_probe-stdout.txt"
+);
+
+fn r3(key: &str) -> &'static str {
+    let p = std::format!("observe {key} ");
+    R3.lines().find(|l| l.starts_with(&p)).unwrap_or_else(|| panic!("r3 has no {key}"))
+}
+
 #[test]
-fn the_key_fixture_embeds_r2() {
-    // tests/guest-progs/m9_bcrypt_key.c's R2 rows are r2's lines of the
+fn opaque_iv_against_r3() {
+    // r3 kopiv-*: the IV set through the property (0xA0, 0xA1, ...), then
+    // advanced by one NULL-pbIV block, sits in the blob's last block; an
+    // import restores it (D615 item 2).
+    for (tag, c, mode, len) in
+        [("AES-CBC", Cipher::Aes, CBC, 16u32), ("3DES-CBC", Cipher::Tdes, CBC, 24), ("AES-CFB", Cipher::Aes, CFB, 16)]
+    {
+        let b = c.block() as usize;
+        let kb: Vec<u8> = (0..len as u8).collect();
+        let set: Vec<u8> = (0..b as u8).map(|i| 0xA0 + i).collect();
+        let adv = hex(field(r3(&std::format!("kopiv-{tag}-advanced")), "iv-after"));
+        for (which, iv) in [("set", set), ("advanced", adv)] {
+            let want = hex(field(r3(&std::format!("kopiv-{tag}-{which}")), "blob"));
+            let k = Key { cipher: c, mode, segment: 1, effective: 128, unit: 0, key_len: len };
+            let mut v = [0u8; 16];
+            v[..b].copy_from_slice(&iv);
+            let mut out = std::vec![0u8; want.len()];
+            cc::opaque_write(&k, &kb, &v, &mut out);
+            assert_eq!(&out[out.len() - b..], &want[want.len() - b..], "{tag} {which}");
+            for (i, (&m, &w)) in out.iter().zip(&want).enumerate() {
+                assert!(m == w || m == 0, "{tag} {which} byte {i}");
+            }
+            let o = cc::opaque_parse(c, &want).unwrap();
+            assert_eq!(o.iv.unwrap()[..b], iv[..], "{tag} {which}");
+            let imported = hex(field(r3(&std::format!("kopiv-{tag}-import-{which}")), "iv"));
+            assert_eq!(imported, iv, "{tag} {which}: the import restores the blob's IV");
+        }
+    }
+    // RC4's, XTS-AES's and CHACHA20_POLY1305's blobs carry none.
+    for c in [Cipher::Rc4, Cipher::Xts, Cipher::ChaCha] {
+        let len = if c == Cipher::Rc4 { 16 } else { 32 };
+        let k = Key { cipher: c, mode: NA, segment: 1, effective: 0, unit: 0, key_len: len };
+        let kb: Vec<u8> = (0..len as u8).collect();
+        let mut out = std::vec![0u8; cc::opaque_size(c, len).unwrap() as usize];
+        cc::opaque_write(&k, &kb, &[0xEE; 16], &mut out);
+        assert!(!out.contains(&0xEE));
+        assert_eq!(cc::opaque_parse(c, &out).unwrap().iv, None);
+    }
+}
+
+#[test]
+fn r3_repeats_r2_and_ccm_refuses_chaining() {
+    // r3's lines before chain3 are r2's, byte for byte (D615).
+    let a: Vec<&str> = R2.lines().map(|l| l.trim_end_matches('\r')).collect();
+    let b: Vec<&str> = R3.lines().map(|l| l.trim_end_matches('\r')).collect();
+    let cut = a.iter().position(|l| l.starts_with("observe begin-hazard")).unwrap();
+    assert_eq!(b[..cut], a[..cut]);
+    assert_eq!(b[b.len() - (a.len() - cut)..], a[cut..]);
+    for l in R3.lines().filter(|l| l.starts_with("observe chain3-ccm-") && !l.starts_with("observe chain3-ccm-ref")) {
+        assert_eq!(&field(l, "c1-st")[..14], "0xc000000d:16:", "{l}");
+    }
+}
+
+#[test]
+fn the_key_fixture_embeds_r3() {
+    // tests/guest-progs/m9_bcrypt_key.c's R3 rows are r3's lines of the
     // replayed families, exactly as the awk line above them prints them.
     let c = include_str!("../../../tests/guest-progs/m9_bcrypt_key.c");
     let awk = c.lines().find(|l| l.starts_with("//   awk -v F='")).unwrap();
     let fams: Vec<&str> = awk["//   awk -v F='".len()..].split('\'').next().unwrap().split_whitespace().collect();
-    let start = c.find("static const char *const R2[] = {\n").unwrap() + "static const char *const R2[] = {\n".len();
-    let end = c[start..].find("};\n// END r2").unwrap() + start;
+    let start = c.find("static const char *const R3[] = {\n").unwrap() + "static const char *const R3[] = {\n".len();
+    let end = c[start..].find("};\n// END r3").unwrap() + start;
     let rows: Vec<&str> = c[start..end].lines().collect();
     let mut want = Vec::new();
     let mut fam = "load";
-    for l in R2.lines() {
+    for l in R3.lines() {
         let l = l.trim_end_matches('\r');
         if let Some(b) = l.strip_prefix("observe begin-") {
             fam = b.split(' ').next().unwrap();

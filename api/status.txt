@@ -2534,7 +2534,7 @@ bcrypt.dll BCryptDeriveKeyPBKDF2                       tested   tests=cng::kdf_t
 bcrypt.dll BCryptDeriveKeyCapi                         tested   tests=cng::kdf_tests,conformance:m9_bcrypt_hash   # CryptDeriveKey's construction; keyed objects expand with the algorithm keyed with nothing (D585 items 1 and 3, D592 item 8, D593 item 3)
 bcrypt.dll BCryptKeyDerivation                         tested   tests=cng::kdf_tests,conformance:m9_bcrypt_hash   # the seven KDFs, BCryptBufferDesc's first buffer of each type, SHA-3 names where 26100 takes them, HKDF's fault without a hash (D585 item 5, D592 items 8 and 9, D593)
 
-# M9 Task 37 slices 2a and 2b (D608 to D614): cipher keys for the nine
+# M9 Task 37 slices 2a to 2c (D608 to D615): cipher keys for the nine
 # cipher algorithms of build 26100 through one key dispatch (guest-dlls/bcrypt
 # key.rs, crates/cng key.rs, cipher.rs and aead.rs; KDF keys of Task 36
 # through the same table): creation, import and export (KEY_DATA, every
@@ -2542,24 +2542,24 @@ bcrypt.dll BCryptKeyDerivation                         tested   tests=cng::kdf_t
 # duplication, destruction, key properties, and BCryptEncrypt/BCryptDecrypt
 # for AES, DES, 3DES, 3DES_112, DESX and RC2 in CBC, ECB and CFB, RC4,
 # XTS-AES, AES-GCM (one-shot and chained, the chain's state in the caller's
-# structure), AES-CCM and ChaCha20-Poly1305 (one-shot), with Windows' IV,
-# padding, size, tag and error rules as native runs r1 and r2 of
+# structure), AES-CCM and ChaCha20-Poly1305 (one-shot; 26100 refuses their
+# chained calls), with Windows' IV, padding, size, tag and error rules as
+# native runs r1, r2 and r3 of
 # m9_bcrypt_key_probe show them. cng::cipher_tests and cng::aead_tests check
 # the published vectors (SP 800-38A, FIPS 81, SP 800-67 Rev. 1, RFC 2268,
 # 6229, 3394, 8439, the GCM specification, SP 800-38C, IEEE P1619/D16), the
 # compositions against aes-gcm and ccm, and the runs' lines;
-# conformance:m9_bcrypt_key replays every probe family against r2. Recorded
-# differences (D613, D614): the opaque blobs carry zeros where Windows keeps
-# its key schedule; GCM clears its output on a tag mismatch. BCryptEncrypt and
-# BCryptDecrypt stay partial: CCM's chained calls are STATUS_NOT_IMPLEMENTED
-# until a run shows them (D614 item 4).
+# conformance:m9_bcrypt_key replays every probe family against r3. Recorded
+# differences (D613 to D615): the opaque blobs carry zeros where Windows
+# keeps its key schedule (their header, key bytes and IV are Windows'); GCM
+# clears its output on a tag mismatch.
 bcrypt.dll BCryptGenerateSymmetricKey                  tested   tests=cng::cipher_tests,cng::kdf_tests,conformance:m9_bcrypt_key,conformance:m9_bcrypt_hash   # the nine ciphers (secret lengths, truncation, buffers, D613 items 3 and 5) and the seven KDFs (D579)
 bcrypt.dll BCryptDestroyKey                            tested   tests=conformance:m9_bcrypt_key,conformance:m9_bcrypt_hash   # tag cleared by CAS; a cipher key's whole buffer wiped as Windows leaves it zero (D613 item 3); KDF keys as D581
-bcrypt.dll BCryptImportKey                             tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # KEY_DATA (ciphers; PBKDF2, SP800_108, CAPI_KDF), every opaque blob (Windows' too), AES wrap under an AES CBC or CFB key (D613 items 8 to 10, D614 items 6 and 7)
-bcrypt.dll BCryptExportKey                             tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # KEY_DATA, opaque blobs (zeros where Windows keeps its schedule, D614 item 6), AES wrap in the KEK's mode (D614 item 7)
+bcrypt.dll BCryptImportKey                             tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # KEY_DATA (ciphers; PBKDF2, SP800_108, CAPI_KDF), every opaque blob (Windows' too, its IV restored), AES wrap under an AES CBC or CFB key (D613 items 8 to 10, D614 items 6 and 7, D615 item 2)
+bcrypt.dll BCryptExportKey                             tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # KEY_DATA, opaque blobs with the key's IV (zeros where Windows keeps its schedule, D614 item 6, D615 item 2), AES wrap in the KEK's mode (D614 item 7)
 bcrypt.dll BCryptDuplicateKey                          tested   tests=cng::cipher_tests,conformance:m9_bcrypt_key   # settings, IV and RC4's position kept; KDF keys with their secret (D613 item 11)
-bcrypt.dll BCryptEncrypt                               partial  tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # block modes, RC4, XTS-AES, GCM one-shot and chained, CCM and ChaCha20-Poly1305 one-shot (D613 item 7, D614 items 1 to 4); CCM chained STATUS_NOT_IMPLEMENTED
-bcrypt.dll BCryptDecrypt                               partial  tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # as BCryptEncrypt; Windows' unpadding and STATUS_DATA_ERROR; STATUS_AUTH_TAG_MISMATCH without plaintext (D614 item 5)
+bcrypt.dll BCryptEncrypt                               tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # block modes, RC4, XTS-AES, GCM one-shot and chained, CCM and ChaCha20-Poly1305 one-shot with their chaining refused as on 26100 (D613 item 7, D614 items 1 to 4, D615 item 1)
+bcrypt.dll BCryptDecrypt                               tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # as BCryptEncrypt; Windows' unpadding and STATUS_DATA_ERROR; STATUS_AUTH_TAG_MISMATCH without plaintext (D614 item 5)
 
 # M9 Task 16 (D297, D298): directory change notifications over one inotify
 # instance per watched directory file object, read in the background by the

@@ -1,39 +1,41 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 37 (D608 to D614): bcrypt.dll's symmetric keys and ciphers, checked
-// by the program itself against Windows 11 24H2's answers in native run r2
-// of m9_bcrypt_key_probe (GitHub run 46601572178, windows-2025, Windows
-// Server 2025 10.0.26100.33828, built from 26876d8;
-// docs/m9-evidence/task37-bcrypt-key-r2-windows/m9_bcrypt_key_probe/; its
-// lines before chain2 equal run r1's, 46594783462; D613, D614). Wine's bcrypt
-// is not Windows' 26100 (it lacks 3DES_112, DESX, RC2, RC4, XTS-AES and
-// CHACHA20_POLY1305 keys), so there is no golden (D49, D612 item 4).
+// M9 Task 37 (D608 to D615): bcrypt.dll's symmetric keys and ciphers, checked
+// by the program itself against Windows 11 24H2's answers in native run r3
+// of m9_bcrypt_key_probe (GitHub run 46606353071, windows-2025, Windows
+// Server 2025 10.0.26100, built from 125a376;
+// docs/m9-evidence/task37-bcrypt-key-r3-windows/m9_bcrypt_key_probe/; its
+// lines before chain3 equal run r2's, 46601572178, and those before chain2
+// run r1's, 46594783462; D613 to D615). Wine's bcrypt is not Windows' 26100
+// (it lacks 3DES_112, DESX, RC2, RC4, XTS-AES and CHACHA20_POLY1305 keys),
+// so there is no golden (D49, D612 item 4).
 //
 // Self-checking by replay, as m9_bcrypt_hash does (D583): the program
 // compiles the probe itself (m9_bcrypt_key_probe.c, included below with its
-// output captured) and runs every family in r2's order. Every line a family
-// prints is compared, field by field, with r2's line of the same key (R2
+// output captured) and runs every family in r3's order. Every line a family
+// prints is compared, field by field, with r3's line of the same key (R3
 // below, copied verbatim by the awk line; crates/cng's test
-// the_key_fixture_embeds_r2 keeps the copy equal to the evidence), and every
-// R2 line must be printed. So every case r1 and r2 observed is checked: the
+// the_key_fixture_embeds_r3 keeps the copy equal to the evidence), and every
+// R3 line must be printed. So every case r1, r2 and r3 observed is checked: the
 // published vectors' outputs (SP 800-38A, FIPS 81, SP 800-67 Rev. 1, RFC
 // 2268, 6229, 3394, 8439, the GCM specification, SP 800-38C, IEEE P1619/D16),
 // key objects and buffers, secrets, properties and modes, the three blobs,
 // the AES wrap, duplication and destruction, IV, padding, sizes, CFB, RC4,
-// XTS-AES, GCM/CCM/ChaCha20-Poly1305 one-shot and GCM chained, KDF keys,
+// XTS-AES, GCM/CCM/ChaCha20-Poly1305 one-shot, GCM chained and the
+// refusal of CCM's and ChaCha's chaining, the opaque blob's IV, KDF keys,
 // error precedence, threads, stale handles and unmapped memory.
 //
 // Fields and lines not compared (recorded differences, D613, D614):
 // - used=, used-after=, used-after-encrypt=, and kblob-import-buffer's exact=/short1= (which
 //   carry a used count): the bytes Windows' key object writes; minwine's
 //   key has its own layout (D613 items 3 and 4).
-// - blob= of kblob-opaque-* and kopaque-* of the seven algorithms whose
-//   blob holds Windows' expanded key schedule, and second-key-same= of
-//   kblob-opaque-*: Windows' opaque blob carries the schedule and the key's
-//   IV; minwine's has the header, key bytes and fixed words, zeros
-//   elsewhere (D614 item 6; crates/cng's opaque_blobs_against_r2 compares the
-//   bytes minwine writes).
+// - blob= (and fnv=) of kblob-opaque-*, kopaque-* and kopiv-* of the seven
+//   algorithms whose blob holds Windows' expanded key schedule: minwine's
+//   has the header, key bytes, fixed words and the IV, zeros where Windows
+//   keeps the schedule (D614 item 6, D615 item 2; crates/cng's
+//   opaque_blobs_against_r2 and opaque_iv_against_r3 compare the bytes
+//   minwine writes).
 // - zeros=, plaintext-visible= and left= of the GCM tag-mismatch lines:
 //   Windows returns the unauthenticated plaintext there; minwine clears it,
 //   as Windows' CCM does (D614 item 5).
@@ -59,14 +61,14 @@ static BOOL WINAPI fx_write(HANDLE h, LPCVOID p, DWORD n, LPDWORD w, LPOVERLAPPE
 #undef entry
 #undef WriteFile
 
-// ------------------------------------------------------------ r2's lines
+// ------------------------------------------------------------ r3's lines
 
 // The rows between BEGIN and END are generated; never edit them by hand.
-// Regenerate them with (r2's stdout as the input file):
-//   awk -v F=' load kgen kprops kmode kblob kwrap kdup kdestroy kat desx enc pad cfb rc4 auth chain xts kdfkey asym prec thread chain2 kopaque kmore hazard ' '{ sub(/\r$/, "") } /^observe begin-/ { f = substr($2, 7) } /^observe / && index(F, " " (f == "" ? "load" : f) " ") { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); print "    \"" substr($0, 9) "\"," }'
-// (crates/cng's test the_key_fixture_embeds_r2 checks them).
-// BEGIN r2
-static const char *const R2[] = {
+// Regenerate them with (r3's stdout as the input file):
+//   awk -v F=' load kgen kprops kmode kblob kwrap kdup kdestroy kat desx enc pad cfb rc4 auth chain xts kdfkey asym prec thread chain2 kopaque kmore chain3 kopiv hazard ' '{ sub(/\r$/, "") } /^observe begin-/ { f = substr($2, 7) } /^observe / && index(F, " " (f == "" ? "load" : f) " ") { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); print "    \"" substr($0, 9) "\"," }'
+// (crates/cng's test the_key_fixture_embeds_r3 checks them).
+// BEGIN r3
+static const char *const R3[] = {
     "load-bcrypt module=set error=0",
     "begin-kgen ",
     "kgen-provider-AES objlen=654 st=0x0 out=set align16=yes heap=process heapsize=654 destroy=0x0",
@@ -1600,16 +1602,39 @@ static const char *const R2[] = {
     "kmore-unpad-empty st=0x0 res=0 before=0 wrote=0 past=0 out=-",
     "kmore-flags flags=0x8:0xc000000d:untouched flags=0x10:0xc000000d:untouched flags=0x20:0xc000000d:untouched flags=0x3:0x0:32 flags=0x7:0x0:32",
     "kmore-gcm-min size=623:0xc0000023 size=624:0x0 size=3231:0x0 size=3232:0x0",
+    "begin-chain3 ",
+    "chain3-ccm-ref st=0x0 out=e3b201a9f5b71a7a9b1ceaeccd97e70b6176aad9a4428aa5541bd1d416fa0ce3 tag=195dd572d3ee2b74",
+    "chain3-ccm-no-iv c1-st=0xc000000d:16:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc",
+    "chain3-ccm-iv16 c1-st=0xc000000d:16:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc:iv=00000000000000000000000000000000",
+    "chain3-ccm-iv16-cbdata32 c1-st=0xc000000d:16:aad=0:data=32:flags=0x1:mac=cccccccccccccccccccccccccccccccc:iv=00000000000000000000000000000000",
+    "chain3-ccm-no-iv-cbdata32 c1-st=0xc000000d:16:aad=0:data=32:flags=0x1:mac=cccccccccccccccccccccccccccccccc",
+    "chain3-ccm-dec-no-iv c1-st=0xc000000d:16:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc",
+    "chain3-ccm-dec-iv16 c1-st=0xc000000d:16:aad=0:data=0:flags=0x1:mac=cccccccccccccccccccccccccccccccc:iv=00000000000000000000000000000000",
+    "chain3-ccm-dec-iv16-cbdata32 c1-st=0xc000000d:16:aad=0:data=32:flags=0x1:mac=cccccccccccccccccccccccccccccccc:iv=00000000000000000000000000000000",
+    "chain3-ccm-dec-no-iv-cbdata32 c1-st=0xc000000d:16:aad=0:data=32:flags=0x1:mac=cccccccccccccccccccccccccccccccc",
+    "begin-kopiv ",
+    "kopiv-AES-CBC-set set-iv=0x0 export=0x0 len=560 blob=300200004b53534d0200010001000000100000008000000010000000000102030405060708090a0b0c0d0e0f0000000000000000000000000000000000000000000102030405060708090a0b0c0d0e0fd6aa74fdd2af72fadaa678f1d6ab76feb692cf0b643dbdf1be9bc5006830b3feb6ff744ed2c2c9bf6c590cbf0469bf4147f7f7bc95353e03f96c32bcfd058dfd3caaa3e8a99f9deb50f3af57adf622aa5e390f7df7a69296a7553dc10aa31f6b14f9701ae35fe28c440adf4d4ea9c02647438735a41c65b9e016baf4aebf7ad2549932d1f08557681093ed9cbe2c974e13111d7fe3944a17f307a78b4d2b30c513aa29be9c8faff6f770f58000f7bf031362a4638f2586486bff5a76f7874a838d82fc749c47222be4dadc3e9c7810f572e3098d11c5de5f789dfe1578a2cccb2ec410276326d7d26958204a003f32dea8a2f5044de2c7f50a7ef79869671294c7c6e391e54032f1479c306d6319e50ca0db02992286d160a2dc029c2485d5618c56dff0825dd3f9805ad3fc8659d7fd000102030405060708090a0b0c0d0e0f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0000000400100000000000000000000a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+    "kopiv-AES-CBC-advanced st=0x0 res=16 before=0 wrote=16 past=0 out=a5b8a70456a4fdd5e3ea8abcc4ba63f3 iv-after=a5b8a70456a4fdd5e3ea8abcc4ba63f3 export=0x0 len=560 blob=300200004b53534d0200010001000000100000008000000010000000000102030405060708090a0b0c0d0e0f0000000000000000000000000000000000000000000102030405060708090a0b0c0d0e0fd6aa74fdd2af72fadaa678f1d6ab76feb692cf0b643dbdf1be9bc5006830b3feb6ff744ed2c2c9bf6c590cbf0469bf4147f7f7bc95353e03f96c32bcfd058dfd3caaa3e8a99f9deb50f3af57adf622aa5e390f7df7a69296a7553dc10aa31f6b14f9701ae35fe28c440adf4d4ea9c02647438735a41c65b9e016baf4aebf7ad2549932d1f08557681093ed9cbe2c974e13111d7fe3944a17f307a78b4d2b30c513aa29be9c8faff6f770f58000f7bf031362a4638f2586486bff5a76f7874a838d82fc749c47222be4dadc3e9c7810f572e3098d11c5de5f789dfe1578a2cccb2ec410276326d7d26958204a003f32dea8a2f5044de2c7f50a7ef79869671294c7c6e391e54032f1479c306d6319e50ca0db02992286d160a2dc029c2485d5618c56dff0825dd3f9805ad3fc8659d7fd000102030405060708090a0b0c0d0e0f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a0000000400100000000000000000000a5b8a70456a4fdd5e3ea8abcc4ba63f3",
+    "kopiv-AES-CBC-import-set import=0x0 iv=a0a1a2a3a4a5a6a7a8a9aaabacadaeaf st=0x0 res=16 before=0 wrote=16 past=0 out=a5b8a70456a4fdd5e3ea8abcc4ba63f3",
+    "kopiv-AES-CBC-import-advanced import=0x0 iv=a5b8a70456a4fdd5e3ea8abcc4ba63f3 st=0x0 res=16 before=0 wrote=16 past=0 out=f6ac99edb24a2870fa18f72930c396fa",
+    "kopiv-3DES-CBC-set set-iv=0x0 export=0x0 len=444 blob=bc0100004b53534d050001000100000008000000a800000018000000000102030405060708090a0b0c0d0e0f1011121314151617000020300e0000040000b0200a000000000000c0060040040000986008000005000010880d0040000000c82004004009000080a801000042000048840000000900004880010000c10000040c0100800b00004018000000c800006404020080420000005400000082000024000a008084000014500000c000000020500400c0040000603c0f00004f0000f02c0b00004a000044c4060040ce00009c74080080c70000349c0d00c0800000ec300600c0890000a0f803008046000078c40a00000d000078c00b0040c50000146c0d00c00f0000d0380c0040cc0000fca40600c042000088f4050000830000ac880b00808d00005cd80100c049000068580500c04f2040a8b00e0001042044b8a00a000001200408c8070440050008d8680904020d080850880d00424a0800c8240441404b040084ac014104c214104c940000848910104c90010884c11080241c0308800b00806058028200c8802064440a828046802010544800488640003420ce00c884404094708400c1000040a0f08400c104a0a1a2a3a4a5a6a7",
+    "kopiv-3DES-CBC-advanced st=0x0 res=8 before=0 wrote=8 past=0 out=609fd804d587bfa2 iv-after=609fd804d587bfa2 export=0x0 len=444 blob=bc0100004b53534d050001000100000008000000a800000018000000000102030405060708090a0b0c0d0e0f1011121314151617000020300e0000040000b0200a000000000000c0060040040000986008000005000010880d0040000000c82004004009000080a801000042000048840000000900004880010000c10000040c0100800b00004018000000c800006404020080420000005400000082000024000a008084000014500000c000000020500400c0040000603c0f00004f0000f02c0b00004a000044c4060040ce00009c74080080c70000349c0d00c0800000ec300600c0890000a0f803008046000078c40a00000d000078c00b0040c50000146c0d00c00f0000d0380c0040cc0000fca40600c042000088f4050000830000ac880b00808d00005cd80100c049000068580500c04f2040a8b00e0001042044b8a00a000001200408c8070440050008d8680904020d080850880d00424a0800c8240441404b040084ac014104c214104c940000848910104c90010884c11080241c0308800b00806058028200c8802064440a828046802010544800488640003420ce00c884404094708400c1000040a0f08400c104609fd804d587bfa2",
+    "kopiv-3DES-CBC-import-set import=0x0 iv=a0a1a2a3a4a5a6a7 st=0x0 res=8 before=0 wrote=8 past=0 out=609fd804d587bfa2",
+    "kopiv-3DES-CBC-import-advanced import=0x0 iv=609fd804d587bfa2 st=0x0 res=8 before=0 wrote=8 past=0 out=fd3b05dcc0e06f2f",
+    "kopiv-AES-CFB-set set-iv=0x0 export=0x0 len=560 blob=300200004b53534d0200010003000000100000008000000010000000000102030405060708090a0b0c0d0e0f0000000000000000000000000000000000000000000102030405060708090a0b0c0d0e0fd6aa74fdd2af72fadaa678f1d6ab76feb692cf0b643dbdf1be9bc5006830b3feb6ff744ed2c2c9bf6c590cbf0469bf4147f7f7bc95353e03f96c32bcfd058dfd3caaa3e8a99f9deb50f3af57adf622aa5e390f7df7a69296a7553dc10aa31f6b14f9701ae35fe28c440adf4d4ea9c02647438735a41c65b9e016baf4aebf7ad2549932d1f08557681093ed9cbe2c974e13111d7fe3944a17f307a78b4d2b30c513aa29be9c8faff6f770f58000f7bf031362a4638f2586486bff5a76f7874a838d82fc749c47222be4dadc3e9c7810f572e3098d11c5de5f789dfe1578a2cccb2ec410276326d7d26958204a003f32dea8a2f5044de2c7f50a7ef79869671294c7c6e391e54032f1479c306d6319e50ca0db02992286d160a2dc029c2485d5618c56dff0825dd3f9805ad3fc8659d7fd000102030405060708090a0b0c0d0e0f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001900001996c80000e0a73a73b302000040b83a73b3020000a0000000400100000000000000000000a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+    "kopiv-AES-CFB-advanced st=0x0 res=16 before=0 wrote=16 past=0 out=35800c1fbd0b9426595bf32b38270f37 iv-after=35800c1fbd0b9426595bf32b38270f37 export=0x0 len=560 blob=300200004b53534d0200010003000000100000008000000010000000000102030405060708090a0b0c0d0e0f0000000000000000000000000000000000000000000102030405060708090a0b0c0d0e0fd6aa74fdd2af72fadaa678f1d6ab76feb692cf0b643dbdf1be9bc5006830b3feb6ff744ed2c2c9bf6c590cbf0469bf4147f7f7bc95353e03f96c32bcfd058dfd3caaa3e8a99f9deb50f3af57adf622aa5e390f7df7a69296a7553dc10aa31f6b14f9701ae35fe28c440adf4d4ea9c02647438735a41c65b9e016baf4aebf7ad2549932d1f08557681093ed9cbe2c974e13111d7fe3944a17f307a78b4d2b30c513aa29be9c8faff6f770f58000f7bf031362a4638f2586486bff5a76f7874a838d82fc749c47222be4dadc3e9c7810f572e3098d11c5de5f789dfe1578a2cccb2ec410276326d7d26958204a003f32dea8a2f5044de2c7f50a7ef79869671294c7c6e391e54032f1479c306d6319e50ca0db02992286d160a2dc029c2485d5618c56dff0825dd3f9805ad3fc8659d7fd000102030405060708090a0b0c0d0e0f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001900001996c80000e0a73a73b302000040b83a73b3020000a000000040010000000000000000000035800c1fbd0b9426595bf32b38270f37",
+    "kopiv-AES-CFB-import-set import=0x0 iv=a0a1a2a3a4a5a6a7a8a9aaabacadaeaf st=0x0 res=16 before=0 wrote=16 past=0 out=35800c1fbd0b9426595bf32b38270f37",
+    "kopiv-AES-CFB-import-advanced import=0x0 iv=35800c1fbd0b9426595bf32b38270f37 st=0x0 res=16 before=0 wrote=16 past=0 out=1b9e6e6c152cc9490a4ae5d5997c165d",
     "begin-hazard ",
     "hazard-unmapped key=exc:0xc0000005 input=exc:0xc0000005 input-iv-changed=no output=exc:0xc0000005 output-iv-changed=no iv=exc:0xc0000005 result=exc:0xc0000005 padinfo=exc:0xc0000005 nonce=exc:0xc0000005 tag=exc:0xc0000005 mac=0xc000000d output-edge=exc:0xc0000005 edge-wrote=32 edge-iv-changed=no export-output=exc:0xc0000005 import-input=exc:0xc0000005 genkey-secret=exc:0xc0000005 genkey-buffer-edge=exc:0xc0000005",
     "hazard-misaligned destroy=0xc0000008 encrypt=0xc0000008 destroy-real=0x0",
     "hazard-stale encrypt=0xc0000008 export=0xc0000008",
 };
-// END r2
+// END r3
 
-#define NR2 (sizeof R2 / sizeof R2[0])
+#define NR3 (sizeof R3 / sizeof R3[0])
 
-/// Every family of the probe, in r2's order.
+/// Every family of the probe, in r3's order.
 static const struct {
     const char *name;
     void (*fn)(void);
@@ -1637,6 +1662,8 @@ static const struct {
     {"chain2", fam_chain2},
     {"kopaque", fam_kopaque},
     {"kmore", fam_kmore},
+    {"chain3", fam_chain3},
+    {"kopiv", fam_kopiv},
     {"hazard", fam_hazard},
 };
 
@@ -1646,25 +1673,18 @@ static const char *const MASKED[][2] = {
     {"kblob-import-buffer", "short1"},
     {"kblob-opaque-AES", "blob"},
     {"kblob-opaque-AES", "fnv"},
-    {"kblob-opaque-AES", "second-key-same"},
     {"kblob-opaque-3DES", "blob"},
     {"kblob-opaque-3DES", "fnv"},
-    {"kblob-opaque-3DES", "second-key-same"},
     {"kblob-opaque-3DES_112", "blob"},
     {"kblob-opaque-3DES_112", "fnv"},
-    {"kblob-opaque-3DES_112", "second-key-same"},
     {"kblob-opaque-DESX", "blob"},
     {"kblob-opaque-DESX", "fnv"},
-    {"kblob-opaque-DESX", "second-key-same"},
     {"kblob-opaque-DES", "blob"},
     {"kblob-opaque-DES", "fnv"},
-    {"kblob-opaque-DES", "second-key-same"},
     {"kblob-opaque-RC2", "blob"},
     {"kblob-opaque-RC2", "fnv"},
-    {"kblob-opaque-RC2", "second-key-same"},
     {"kblob-opaque-RC4", "blob"},
     {"kblob-opaque-RC4", "fnv"},
-    {"kblob-opaque-RC4", "second-key-same"},
     {"kopaque-AES-128", "blob"},
     {"kopaque-AES-192", "blob"},
     {"kopaque-AES-256", "blob"},
@@ -1678,6 +1698,12 @@ static const char *const MASKED[][2] = {
     {"kopaque-RC2-5", "blob"},
     {"kopaque-RC4", "blob"},
     {"kopaque-RC4-5", "blob"},
+    {"kopiv-AES-CBC-set", "blob"},
+    {"kopiv-AES-CBC-advanced", "blob"},
+    {"kopiv-3DES-CBC-set", "blob"},
+    {"kopiv-3DES-CBC-advanced", "blob"},
+    {"kopiv-AES-CFB-set", "blob"},
+    {"kopiv-AES-CFB-advanced", "blob"},
     {"auth-gcm-dec-tag-bit", "zeros"},
     {"auth-gcm-dec-tag-bit", "plaintext-visible"},
     {"auth-gcm-dec-ct-bit", "zeros"},
@@ -1714,7 +1740,7 @@ static void real_hex_n(const char *s, unsigned n) {
 
 static unsigned failures, fam_failures;
 static const char *fx_fam = "load";
-static unsigned char seen[NR2];
+static unsigned char seen[NR3];
 static unsigned hint;
 
 static void fail(const char *key, unsigned key_n, const char *field, unsigned field_n, const char *got, unsigned got_n,
@@ -1748,11 +1774,11 @@ static int fx_same(const char *a, unsigned an, const char *b) {
     return b[an] == 0;
 }
 
-/// The R2 row whose key is `key`, searched from the last match on.
+/// The R3 row whose key is `key`, searched from the last match on.
 static int find_row(const char *key, unsigned kn) {
-    for (unsigned j = 0; j < NR2; j++) {
-        unsigned i = (hint + j) % NR2;
-        const char *r = R2[i];
+    for (unsigned j = 0; j < NR3; j++) {
+        unsigned i = (hint + j) % NR3;
+        const char *r = R3[i];
         if (tok_len(r) == kn) {
             unsigned c = 0;
             while (c < kn && r[c] == key[c])
@@ -1791,7 +1817,7 @@ static int skipped(const char *key, unsigned kn) {
     return 0;
 }
 
-/// Compare a printed line (without "observe ") with r2's line of its key.
+/// Compare a printed line (without "observe ") with r3's line of its key.
 static void compare(const char *got) {
     unsigned kn = tok_len(got);
     if (skipped(got, kn)) {
@@ -1809,7 +1835,7 @@ static void compare(const char *got) {
         return;
     }
     seen[i] = 1;
-    const char *want = R2[i];
+    const char *want = R3[i];
     const char *g = got + kn, *w = want + kn;
     for (;;) {
         while (*g == ' ')
@@ -1824,7 +1850,7 @@ static void compare(const char *got) {
             gf++;
         while (wf < wn && w[wf] != '=')
             wf++;
-        // A masked field minwine does not print: r2's is skipped.
+        // A masked field minwine does not print: r3's is skipped.
         if (*w && masked(got, kn, w, wf) && (!*g || gf != wf || !name_eq(g, w, wf))) {
             w += wn;
             continue;
@@ -1876,11 +1902,11 @@ static BOOL WINAPI fx_write(HANDLE h, LPCVOID p, DWORD n, LPDWORD w, LPOVERLAPPE
     return TRUE;
 }
 
-/// After family `name`: every R2 line of it was printed.
+/// After family `name`: every R3 line of it was printed.
 static void family_done(const char *name) {
     int in = 0;
-    for (unsigned i = 0; i < NR2; i++) {
-        const char *r = R2[i];
+    for (unsigned i = 0; i < NR3; i++) {
+        const char *r = R3[i];
         if (fx_same(r, 6, "begin-")) {
             in = fx_same(r + 6, tok_len(r + 6), name);
             continue;
@@ -1911,7 +1937,7 @@ void entry(void) {
     fam_failures = 0;
     load_bcrypt();
     if (!seen[0])
-        fail("load-bcrypt", 11, "missing", 7, "-", 1, R2[0], tok_len(R2[0]));
+        fail("load-bcrypt", 11, "missing", 7, "-", 1, R3[0], tok_len(R3[0]));
     if (!fam_failures)
         real_out("load: ok\n");
     for (unsigned f = 0; f < N(FAMILIES); f++) {

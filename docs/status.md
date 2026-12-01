@@ -408,7 +408,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     run r4; `crates/cng`'s host tests check published vectors (RFC 6070,
     7914, 5869, NIST CAVP KBKDF and TLS, ACVP one-step KDA among them) and
     r4's values.
-- bcrypt's symmetric keys (M9 Task 37 slices 2a and 2b, D608 to D614; the
+- bcrypt's symmetric keys (M9 Task 37 slices 2a to 2c, D608 to D615; the
   task is in progress until its close-out):
   - One key dispatch for every key export (`guest-dlls/bcrypt/src/key.rs`,
     `crates/cng/src/key.rs`), KDF keys included: `BCryptGenerateSymmetricKey`,
@@ -420,16 +420,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - AES, DES, 3DES, 3DES_112, DESX and RC2 in CBC, ECB and CFB (8-bit and
     full-block), RC4 and XTS-AES; AES-GCM one-shot and chained (the chain's
     state in the caller's structure, MAC context and IV, as Windows keeps
-    it), AES-CCM and ChaCha20-Poly1305 one-shot, tag mismatches without
+    it), AES-CCM and ChaCha20-Poly1305 one-shot (26100 refuses their chained
+    calls), tag mismatches without
     plaintext; Windows' IV write-back and key IV, PKCS #7 padding and its
     failure results, sizes and error order; the `KEY_DATA`, opaque and RFC
-    3394 wrap blobs (the wrap in the key-encryption key's mode).
+    3394 wrap blobs (the opaque blob with the key's IV, restored on import;
+    the wrap in the key-encryption key's mode).
   - m9_bcrypt_key replays every family of the key probe against native run
-    r2 (the probe differs from it only where D613 and D614 record it);
+    r3 (the probe differs from it only where D613 to D615 record it);
     `crates/cng`'s host tests check the published vectors (SP 800-38A, FIPS
     81, SP 800-67 Rev. 1, RFC 2268, 6229, 3394, 8439, the GCM specification,
     SP 800-38C, IEEE P1619/D16) and cross-check GCM and CCM against the
-    `aes-gcm` and `ccm` crates. CCM's chained calls wait for run r3.
+    `aes-gcm` and `ccm` crates.
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop
   only), GetWindowThreadProcessId, Get/SetWindowText(A/W) and

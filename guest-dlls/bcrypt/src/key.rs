@@ -120,7 +120,17 @@ fn allocate(place: Place, buffer: u64, cb_buffer: u32, object_length: u32) -> Re
 
 /// Build cipher key `k` over `bytes` at `h` and publish it in `*out`.
 #[allow(clippy::too_many_arguments)]
-fn build(h: u64, oflags: u32, extent: u32, alg: usize, provider: u64, k: &Key, bytes: &[u8], out: u64) -> u32 {
+fn build(
+    h: u64,
+    oflags: u32,
+    extent: u32,
+    alg: usize,
+    provider: u64,
+    k: &Key,
+    bytes: &[u8],
+    iv: Option<&[u8; 16]>,
+    out: u64,
+) -> u32 {
     let used = k.cipher.used(k.key_len);
     ptr::store_u32(h + field::TAG, 0);
     ptr::fill(h + 4, u64::from(used) - 4, 0);
@@ -138,6 +148,9 @@ fn build(h: u64, oflags: u32, extent: u32, alg: usize, provider: u64, k: &Key, b
     ptr::store_u32(h + layout::EFFECTIVE, k.effective);
     ptr::store_u32(h + layout::UNIT, k.unit);
     ptr::copy(h + layout::KEY, bytes.as_ptr() as u64, bytes.len() as u64);
+    if let Some(v) = iv {
+        ptr::copy(h + layout::IV, v.as_ptr() as u64, 16);
+    }
     if k.cipher == Cipher::Rc4 {
         let Some(r) = cc::rc4_new(bytes) else { return INTERNAL };
         ptr::init(h + layout::RC4, h + u64::from(used), r);
@@ -178,7 +191,8 @@ fn make_cipher(
             k.effective = e;
         }
     }
-    build(h, oflags, extent, s.alg, provider, &k, bytes, out)
+    let iv = opaque.as_ref().and_then(|o| o.iv.as_ref());
+    build(h, oflags, extent, s.alg, provider, &k, bytes, iv, out)
 }
 
 /// `NTSTATUS BCryptGenerateSymmetricKey(BCRYPT_ALG_HANDLE hAlgorithm,
@@ -428,7 +442,7 @@ fn export_cipher(h: u64, export_key: u64, blob: Blob, output: u64, cb_output: u3
             out[..12].copy_from_slice(&ck::key_data_header(n));
             out[12..].copy_from_slice(s.bytes());
         }
-        Blob::Opaque => cc::opaque_write(&s.key, s.bytes(), out),
+        Blob::Opaque => cc::opaque_write(&s.key, s.bytes(), &s.iv, out),
         Blob::AesWrap => {
             let Some((w, segment)) = wrapper.as_ref() else { return INTERNAL };
             if let Err(e) = cc::wrap(w.bytes(), *segment, s.bytes(), out) {

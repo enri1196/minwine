@@ -824,13 +824,23 @@ fn get32(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
-/// Write the opaque blob of key `k` with bytes `key` into `out` (its
-/// [`opaque_size`]): Windows' header and key bytes, DESX's whitening bytes
-/// again after the key, AES's two words at 528 (16 and 32 times its round
-/// count) and RC4's 1 at 352, as r2 shows them. The rest, where Windows
-/// keeps its expanded key schedule (and RC4 its stream state), is zero:
-/// minwine never reads it back (D614 item 6's recorded difference).
-pub fn opaque_write(k: &Key, key: &[u8], out: &mut [u8]) {
+/// Does the opaque blob of `c` carry the key's IV, in its last block length
+/// bytes? The block ciphers' blobs do (r3 `kopiv-AES-CBC-set ...
+/// blob=...a0a1a2a3...af`, `kopiv-3DES-CBC-set`, D615 item 2); RC4's,
+/// XTS-AES's and CHACHA20_POLY1305's do not (r1 `kblob-opaque-XTS-AES
+/// second-key-same=yes` after the IV was set).
+fn opaque_has_iv(c: Cipher) -> bool {
+    !matches!(c, Cipher::Rc4 | Cipher::Xts | Cipher::ChaCha)
+}
+
+/// Write the opaque blob of key `k` with bytes `key` and IV `iv` into `out`
+/// (its [`opaque_size`]): Windows' header and key bytes, DESX's whitening
+/// bytes again after the key, AES's two words at 528 (16 and 32 times its
+/// round count), RC4's 1 at 352, and a block cipher's current IV in its
+/// last block (r3 `kopiv-*`), as r2 and r3 show them. The rest, where
+/// Windows keeps its expanded key schedule (and RC4 its stream state), is
+/// zero: minwine never reads it back (D614 item 6's recorded difference).
+pub fn opaque_write(k: &Key, key: &[u8], iv: &[u8; 16], out: &mut [u8]) {
     let c = k.cipher;
     let (id, size, at) = opaque_layout(c);
     out.fill(0);
@@ -859,6 +869,10 @@ pub fn opaque_write(k: &Key, key: &[u8], out: &mut [u8]) {
         Cipher::Rc4 => out[352] = 1,
         _ => {}
     }
+    if opaque_has_iv(c) {
+        let b = c.block() as usize;
+        out[size - b..].copy_from_slice(&iv[..b]);
+    }
 }
 
 /// What an opaque blob gives a key.
@@ -869,6 +883,9 @@ pub struct Opaque {
     pub unit: u32,
     /// RC2's effective key length.
     pub effective: Option<u32>,
+    /// A block cipher's IV (its first block length bytes): an import
+    /// restores it (r3 `kopiv-AES-CBC-import-set iv=a0a1...`).
+    pub iv: Option<[u8; 16]>,
 }
 
 /// An opaque blob of algorithm `c`, after its header checks (r1
@@ -903,7 +920,13 @@ pub fn opaque_parse(c: Cipher, blob: &[u8]) -> Result<Opaque, u32> {
     } else {
         None
     };
-    Ok(Opaque { key_len, unit, effective })
+    let iv = opaque_has_iv(c).then(|| {
+        let b = c.block() as usize;
+        let mut v = [0u8; 16];
+        v[..b].copy_from_slice(&blob[size - b..]);
+        v
+    });
+    Ok(Opaque { key_len, unit, effective, iv })
 }
 
 /// Where an opaque blob of `c` keeps its key bytes.

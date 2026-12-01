@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** D613, D614
+- **Amended by:** D613, D614, D615
 - **Superseded by:** —
 
 **Decision.** A cipher key is the common 48-byte key header (D608 item 4,

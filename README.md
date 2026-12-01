@@ -312,12 +312,12 @@ key derivation: PBKDF2, BCryptDeriveKeyCapi and BCryptKeyDerivation over
 the seven KDFs (SP 800-108, SP 800-56A, PBKDF2, CAPI, the TLS 1.0 to 1.2
 PRFs, HKDF) on keys from BCryptGenerateSymmetricKey, all checked against a
 native Windows run. Symmetric keys work for every cipher of that provider
-(D608 to D614): BCryptGenerateSymmetricKey, BCryptImportKey,
+(D608 to D615): BCryptGenerateSymmetricKey, BCryptImportKey,
 BCryptExportKey (key data, opaque blobs, AES key wrap), BCryptDuplicateKey
 and BCryptDestroyKey, and BCryptEncrypt/BCryptDecrypt for AES, DES, 3DES,
 DESX and RC2 in CBC, ECB and CFB, RC4, XTS-AES, AES-GCM (also in chained
 calls), AES-CCM and ChaCha20-Poly1305, with Windows' IV, padding, size and
-tag rules as native runs show them (CCM's chained calls are not there yet).
+tag rules as native runs show them.
 Secret agreement and signatures (Task 38) are not there yet: those bcrypt
 functions are absent and fail closed.
 
