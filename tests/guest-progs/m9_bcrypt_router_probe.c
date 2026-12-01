@@ -39,15 +39,20 @@
 // its own: the providers "Minwine Router Provider" and its variants
 // "... V1", "... V0", "... Fail", "... NoTable" and "... NullTable", all
 // registered (BCryptRegisterProvider, CRYPT_LOCAL, user mode) on the
-// provider's full path, and the toy algorithms' functions in the Default
-// context. The setup family removes leftovers of an earlier run first and
+// bare file name of a copy of the provider in the system directory,
+// minwine_m9_bcrypt_testprov.dll (D643: run r1 registered the full path
+// next to this program, which 26100 does not load), and the toy
+// algorithms' functions in the Default context. The image family
+// registers "Minwine Router Provider Image" by bare name, full System32
+// path, a path whose directory does not exist, and r1's path. The cleanup
+// family deletes the copy ("copy-removed=yes|no" on the digest line). The setup family removes leftovers of an earlier run first and
 // takes digests of Configuration and Providers; the cleanup family undoes
 // everything and prints "observe cleanup-digest cfg-restored=yes|no
 // prov-restored=yes|no". Windows' own algorithms never get the provider.
 //
 // Families, each in its own thread (m9probe.h's runner, at most 60 s,
-// exceptions caught), output flushed around each: setup, hash, unnamed,
-// cipher, asym, agree, sign, rng, kdf, mix, lifetime, nulltable (the NULL
+// exceptions caught), output flushed around each: setup, image, hash,
+// unnamed, cipher, asym, agree, sign, rng, kdf, mix, lifetime, nulltable (the NULL
 // table variant, which may crash Windows' bcrypt.dll: late, so only
 // cleanup follows it, and cleanup still runs after a caught exception)
 // and cleanup. "--skip-<family>" on the command line leaves a family out.
@@ -224,6 +229,10 @@ static cfgfn_fn pCfgFn;
 static enumfnprov_fn pEnumFnProv;
 
 #define TPDLL L"m9_bcrypt_testprov.dll"
+// The copy in the system directory the registrations name (D643: bcrypt.dll
+// loads a provider's file name from System32 only).
+#define SYSDLL L"minwine_m9_bcrypt_testprov.dll"
+#define PROV_IMAGE L"Minwine Router Provider Image"
 #define MS_PRIM L"Microsoft Primitive Provider"
 #define PROV L"Minwine Router Provider"
 #define BLOB_KEY L"MinwineToyKeyBlob"
@@ -404,7 +413,7 @@ static void kw(const char *k, const WCHAR *w) {
 }
 
 static int loaded(void) {
-    return GetModuleHandleW(TPDLL) != 0;
+    return GetModuleHandleW(SYSDLL) != 0;
 }
 static void kload(void) {
     kyn("loaded", loaded());
@@ -413,7 +422,7 @@ static void kload(void) {
 /// The provider's number of `h`, 0 when it is not one of its objects or
 /// the provider is not loaded.
 static ULONG provid(BH h) {
-    HMODULE m = GetModuleHandleW(TPDLL);
+    HMODULE m = GetModuleHandleW(SYSDLL);
     id_fn f = m ? (id_fn)(void *)GetProcAddress(m, "MinwineTestProvId") : 0;
     return f && h ? f(h) : 0;
 }
@@ -522,8 +531,13 @@ static void load_all(void) {
     GPR(pRegEnumValueW_, "RegEnumValueW");
 }
 
-// The provider's full path, next to this program.
+// The provider's full path, next to this program; its copy in the system
+// directory; a path whose directory does not exist but whose file name is
+// the copy's (does bcrypt.dll keep only the file name? D643).
 static WCHAR dllpath_[MAX_PATH + 64];
+static WCHAR syspath_[MAX_PATH + 64];
+static WCHAR nodir_[MAX_PATH + 64];
+static WCHAR sysname_[] = SYSDLL;
 static int dll_exists_;
 
 static void find_dll(void) {
@@ -532,6 +546,15 @@ static void find_dll(void) {
         n--;
     wput(dllpath_ + n, TPDLL);
     dll_exists_ = GetFileAttributesW(dllpath_) != INVALID_FILE_ATTRIBUTES;
+    UINT m = GetSystemDirectoryW(syspath_, MAX_PATH);
+    wput(wput(syspath_ + m, L"\\"), SYSDLL);
+    // The system directory's drive, a directory that does not exist.
+    nodir_[0] = syspath_[0];
+    wput(wput(nodir_ + 1, L":\\MinwineNoSuchDirectory\\"), SYSDLL);
+}
+
+static int sys_exists(void) {
+    return GetFileAttributesW(syspath_) != INVALID_FILE_ATTRIBUTES;
 }
 
 // The registrations: "Minwine Router Provider" lists every interface with
@@ -548,8 +571,8 @@ static IFREG_ if_[7] = {{1, P_CRYPT_LOCAL, 1, fn1_}, {2, P_CRYPT_LOCAL, 1, fn2_}
                         {7, P_CRYPT_LOCAL, 1, fn7_}};
 static IFREG_ *ifs_all_[7] = {&if_[0], &if_[1], &if_[2], &if_[3], &if_[4], &if_[5], &if_[6]};
 static IFREG_ *ifs_hash_[1] = {&if_[1]};
-static IMGREG_ um_all_ = {dllpath_, 7, ifs_all_};
-static IMGREG_ um_hash_ = {dllpath_, 1, ifs_hash_};
+static IMGREG_ um_all_ = {sysname_, 7, ifs_all_};
+static IMGREG_ um_hash_ = {sysname_, 1, ifs_hash_};
 static PROVREG_ reg_all_ = {0, 0, &um_all_, 0};
 static PROVREG_ reg_hash_ = {0, 0, &um_hash_, 0};
 
@@ -950,6 +973,18 @@ static void fam_setup(void) {
     kload();
     nl();
     sweep("sweep");
+    // The copy the registrations name (D643), over any leftover; the
+    // cleanup family deletes it.
+    SetLastError(0);
+    BOOL copied = CopyFileW(dllpath_, syspath_, FALSE);
+    DWORD ce = GetLastError();
+    L("copy");
+    if (copied)
+        ks("st", "ok");
+    else
+        kd("error", ce);
+    kyn("exists", sys_exists());
+    nl();
     cfg_digest0 = regtree("x", CFG_ROOT, 0);
     prov_digest0 = regtree("x", PROV_ROOT, 0);
     digests_taken_ = 1;
@@ -968,6 +1003,40 @@ static void fam_setup(void) {
     kdefault("default");
     kload();
     nl();
+}
+
+// ------------------------------------------------------------ image
+
+// Where 26100 looks for a registered image (D643): the same DLL registered
+// under PROV_IMAGE (the provider answers any other name with its full
+// tables) by the copy's bare file name, by its full path in the system
+// directory, by a path whose directory does not exist but whose file name
+// is the copy's, and by its full path next to this program (r1's
+// registration, 0xC0000135 there); each opened by name and closed.
+static IMGREG_ um_image_ = {0, 1, ifs_hash_};
+static PROVREG_ reg_image_ = {0, 0, &um_image_, 0};
+
+static void fam_image(void) {
+    static const struct {
+        const char *k;
+        WCHAR *image;
+    } c[] = {{"bare", sysname_}, {"system-full", syspath_}, {"nodir-full", nodir_}, {"progdir-full", dllpath_}};
+    for (unsigned i = 0; i < N(c); i++) {
+        um_image_.pszImage = c[i].image;
+        CALL(pUnregProv, PROV_IMAGE);
+        CALL(pRegProv, PROV_IMAGE, 0, &reg_image_);
+        L2("register", c[i].k);
+        kst("st");
+        nl();
+        BH h = open_(c[i].k, A_HASH, PROV_IMAGE, 0);
+        if (h)
+            close_("close", h);
+        CALL(pUnregProv, PROV_IMAGE);
+        L2("unregister", c[i].k);
+        kst("st");
+        kload();
+        nl();
+    }
 }
 
 // ------------------------------------------------------------ hash
@@ -1590,6 +1659,17 @@ static void fam_nulltable(void) {
 
 static void fam_cleanup(void) {
     sweep("sweep");
+    CALL(pUnregProv, PROV_IMAGE);
+    SetLastError(0);
+    BOOL deleted = DeleteFileW(syspath_);
+    DWORD de = GetLastError();
+    L("copy-delete");
+    if (deleted)
+        ks("st", "ok");
+    else
+        kd("error", de);
+    kload();
+    nl();
     L("digest");
     if (!digests_taken_) {
         ks("taken", "no");
@@ -1599,6 +1679,7 @@ static void fam_cleanup(void) {
     unsigned long long c = regtree("x", CFG_ROOT, 0), p = regtree("x", PROV_ROOT, 0);
     kyn("cfg-restored", c == cfg_digest0);
     kyn("prov-restored", p == prov_digest0);
+    kyn("copy-removed", !sys_exists());
     nl();
     if (c != cfg_digest0)
         regtree("cleanup-cfg", CFG_ROOT, 1);
@@ -1616,7 +1697,7 @@ void entry(void) {
     static const struct {
         const char *name;
         void (*fn)(void);
-    } fams[] = {{"setup", fam_setup}, {"hash", fam_hash},         {"unnamed", fam_unnamed},   {"cipher", fam_cipher},
+    } fams[] = {{"setup", fam_setup}, {"image", fam_image}, {"hash", fam_hash},         {"unnamed", fam_unnamed},   {"cipher", fam_cipher},
                 {"asym", fam_asym},   {"agree", fam_agree},       {"sign", fam_sign},         {"rng", fam_rng},
                 {"kdf", fam_kdf},     {"mix", fam_mix},           {"lifetime", fam_lifetime}, {"nulltable", fam_nulltable},
                 {"cleanup", fam_cleanup}};

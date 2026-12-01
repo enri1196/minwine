@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D643
 - **Superseded by:** —
 
 **Decision.** D636 item 5 asks for the router's evidence: a test provider

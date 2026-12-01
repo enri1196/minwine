@@ -318,3 +318,14 @@ fn composite_ml_dsa_parameter_set_name_list_as_filed() {
     let s = crate::state::State::open(alg("Composite-ML-KEM"), 0);
     assert_eq!(crate::state::get(&s, 0, read, false, false, true, 0, 0).status, NOT_SUPPORTED);
 }
+
+/// A registration's image is its file name, loaded from System32 (D643).
+#[test]
+fn a_provider_image_is_its_file_name() {
+    let f = |s: &str| String::from_utf16_lossy(crate::config::open::file_name(&w(s)));
+    assert_eq!(f("minwine_m9_bcrypt_testprov.dll"), "minwine_m9_bcrypt_testprov.dll");
+    assert_eq!(f(r"C:\Windows\System32\version.dll"), "version.dll");
+    assert_eq!(f(r"C:\MinwineNoSuchDirectory\x.dll"), "x.dll");
+    assert_eq!(f("D:/a/b/m9_bcrypt_testprov.dll"), "m9_bcrypt_testprov.dll");
+    assert_eq!(f(r"dir\"), "");
+}

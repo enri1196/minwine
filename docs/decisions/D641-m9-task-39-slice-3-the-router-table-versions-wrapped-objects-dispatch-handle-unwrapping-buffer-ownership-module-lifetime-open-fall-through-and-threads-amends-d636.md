@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D643
 - **Superseded by:** —
 
 **Decision.** D636 chose the router: a registered provider's image is

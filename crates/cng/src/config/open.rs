@@ -6,9 +6,9 @@
 //! - **A named provider.** The primitive provider by any case of its name
 //!   keeps Task 35's path (bcrypt.dll itself). Another name or alias of a
 //!   registration has its `UM\Image` loaded through ntdll's loader
-//!   ([`Loader`]), a bare name from the guest's system directory or a full
-//!   path (r2 `r2-open-full-no-tables named=0xc0000139`: 26100 takes a full
-//!   path), and its interface's `Get*Interface` export looked up
+//!   ([`Loader`]): its file name from the guest's system directory,
+//!   whatever directory it gives ([`file_name`], D643; router probe r1),
+//!   and its interface's `Get*Interface` export looked up
 //!   ([`open_registered`]). An unknown name, or a registration that does
 //!   not list the algorithm ([`serves`]), is `STATUS_NOT_FOUND`.
 //! - **The router** (slice 3, D641): an image with the export is driven
@@ -46,9 +46,9 @@ pub const PRIMITIVE: &str = crate::tables::PROVIDER;
 
 /// ntdll's loader as an open uses it, and the router's open (D641).
 pub trait Loader {
-    /// `LdrLoadDll` of `image` (a bare name or a full path): the module, or
-    /// the loader's status.
-    fn load(&mut self, image: &[u16]) -> Result<u64, u32>;
+    /// `LdrLoadDll` of the file `name` in the guest's system directory
+    /// ([`file_name`], D643): the module, or the loader's status.
+    fn load(&mut self, name: &[u16]) -> Result<u64, u32>;
     /// The address of the module's export `name` (`LdrGetProcedureAddress`),
     /// if it has one.
     fn export(&mut self, module: u64, name: &str) -> Option<u64>;
@@ -60,6 +60,20 @@ pub trait Loader {
     /// the module's load reference passes to the wrapper (D641 item 6);
     /// the status.
     fn route(&mut self, module: u64, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> u32;
+}
+
+/// The file a registration's `UM\Image` names (D643): its last path
+/// component, which is loaded from the guest's system directory whatever
+/// directory the registration gives. `CRYPT_IMAGE_REG`'s Learn page says
+/// `pszImage` "contains only the file name of the provider module"; config
+/// probe r2 loads `version.dll` by bare name and as
+/// `<System32>\version.dll` (`r2-open-*-no-tables named=0xc0000139`) but
+/// not `<System32>\version.dll.absent` (0xC0000135); router probe r1 does
+/// not load an image registered by its full path in the program's own
+/// directory (`hash-open-exact st=0xc0000135`).
+pub fn file_name(image: &[u16]) -> &[u16] {
+    let cut = image.iter().rposition(|&c| c == u16::from(b'\\') || c == u16::from(b'/')).map_or(0, |i| i + 1);
+    &image[cut..]
 }
 
 /// The `Get*Interface` export of an interface (`bcrypt_provider.h`, D633,
@@ -130,7 +144,7 @@ pub fn open_registered(
     iface: Option<u32>,
 ) -> u32 {
     let Some(um) = reg.um.as_ref() else { return NOT_FOUND };
-    let module = match loader.load(&um.image) {
+    let module = match loader.load(file_name(&um.image)) {
         Ok(m) => m,
         Err(e) => return e,
     };

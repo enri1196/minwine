@@ -143,8 +143,14 @@ struct AnsiString {
 }
 
 impl cng::config::open::Loader for NtLoader {
-    fn load(&mut self, image: &[u16]) -> Result<u64, u32> {
-        let mut us = UnicodeString::of(image);
+    /// `<NtSystemRoot>\System32\<name>` by full path (D643): the system
+    /// directory only, never the program's or the search path.
+    fn load(&mut self, name: &[u16]) -> Result<u64, u32> {
+        let root = nt_types::layout::KUSER_SHARED_DATA + nt_types::layout::kuser_shared_data::NT_SYSTEM_ROOT as u64;
+        let mut path: Vec<u16> = (0..).map(|i| ptr::read_u16(root + 2 * i)).take_while(|&c| c != 0).collect();
+        path.extend(r"\System32\".encode_utf16());
+        path.extend_from_slice(name);
+        let mut us = UnicodeString::of(&path);
         let mut h = 0u64;
         match im::LdrLoadDll(0, 0, ptr::addr_of(&mut us), ptr::addr_of(&mut h)) {
             SUCCESS => Ok(h),
