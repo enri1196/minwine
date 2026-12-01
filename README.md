@@ -318,16 +318,16 @@ and BCryptDestroyKey, and BCryptEncrypt/BCryptDecrypt for AES, DES, 3DES,
 DESX and RC2 in CBC, ECB and CFB, RC4, XTS-AES, AES-GCM (also in chained
 calls), AES-CCM and ChaCha20-Poly1305, with Windows' IV, padding, size and
 tag rules as native runs show them.
-Asymmetric keys work too (Task 38, D616 to D625): RSA, DH, DSA, ECDH and
-ECDSA on 42 of Windows' 45 named curves, ML-KEM (with BCryptEncapsulate and
-BCryptDecapsulate) and ML-DSA keys, generated, imported and exported in
-Windows' blob formats (the CryptoAPI ones included); RSA PKCS#1 v1.5 and PSS
-signatures and raw, PKCS#1 v1.5 and OAEP encryption, ECDSA and DSA, ML-DSA
-verification, and BCryptSecretAgreement with BCryptDeriveKey's HASH, HMAC,
-TLS_PRF, SP800_56A_CONCAT and TRUNCATE, as native runs show them (ML-DSA
-signing fails on Windows Server 2025 and on minwine alike). The
-Composite-ML-DSA/KEM algorithms and the three NUMS curves are not there yet
-and answer STATUS_NOT_IMPLEMENTED.
+Asymmetric keys work too (Task 38, D616 to D626): RSA, DH, DSA, ECDH and
+ECDSA on 42 of Windows' 45 named curves, ML-KEM and Composite-ML-KEM (with
+BCryptEncapsulate and BCryptDecapsulate), ML-DSA and Composite-ML-DSA keys,
+generated, imported and exported in Windows' blob formats (the CryptoAPI ones
+included); RSA PKCS#1 v1.5 and PSS signatures and raw, PKCS#1 v1.5 and OAEP
+encryption, ECDSA and DSA, ML-DSA and composite verification, and
+BCryptSecretAgreement with BCryptDeriveKey's HASH, HMAC, TLS_PRF,
+SP800_56A_CONCAT and TRUNCATE, as native runs show them (ML-DSA signing fails
+on Windows Server 2025 and on minwine alike). The three NUMS curves are left
+out (STATUS_NOT_IMPLEMENTED).
 
 Known folders and the shell path helpers (D325 to D327): a new
 `shell32.dll` answers `SHGetKnownFolderPath`, `SHGetFolderPath` and their

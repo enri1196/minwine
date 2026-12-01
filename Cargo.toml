@@ -85,7 +85,7 @@ dsa = { version = "=0.7.0", default-features = false, features = ["hazmat"] }
 crypto-primes = { version = "=0.7.2", default-features = false }
 crypto-bigint = { version = "=0.7.11", default-features = false, features = ["zeroize", "rand_core", "alloc"] }
 elliptic-curve = { version = "=0.14.3", default-features = false, features = ["arithmetic", "ecdh", "sec1"] }
-ecdsa = { version = "=0.17.0", default-features = false, features = ["algorithm", "digest"] }
+ecdsa = { version = "=0.17.0", default-features = false, features = ["algorithm", "digest", "der"] }
 p256 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "ecdh"] }
 p384 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "ecdh"] }
 p521 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "ecdh"] }

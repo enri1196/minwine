@@ -215,7 +215,10 @@ are taken with `default-features = false` and their `zeroize` features
 `ed25519-dalek` left (no EdDSA in the 26100 matrix), and the curve, DSA,
 ML-DSA and ML-KEM crates joined; finite-field DH, the FIPS 186 DSA
 parameters, the named curves without a crate, HashML-DSA and the composite
-algorithms are compositions over them (D617 item 3). `rsa` and `dsa` need
+algorithms are compositions over them (D617 item 3). Slice 3 (D626) names `ecdsa`'s `der` feature in the
+workspace (already enabled through `bp256`/`bp384`) for the composite
+signatures' DER encoding, and uses `digest`'s `XofFixedWrapper` over `shake`
+for SHAKE in PSS and OAEP; no crate is added. `rsa` and `dsa` need
 `alloc`, which `bcrypt.dll` did not have: the user decided D617 item 4 on
 2026-12-01, and bcrypt.dll's `#[global_allocator]` is now `ptr::Heap`,
 process-heap blocks wiped before they are freed, on the stable allocator

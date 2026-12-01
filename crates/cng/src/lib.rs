@@ -89,6 +89,9 @@ mod asym_tests;
 mod asym_r2_tests;
 
 #[cfg(test)]
+mod asym_r3_tests;
+
+#[cfg(test)]
 mod asym_curve_tests;
 
 #[cfg(test)]
@@ -104,6 +107,12 @@ mod asym_vectors;
 
 #[cfg(test)]
 mod asym_pq_tests;
+
+#[cfg(test)]
+mod asym_composite_tests;
+
+#[cfg(test)]
+mod asym_case_tests;
 
 #[cfg(test)]
 #[rustfmt::skip]

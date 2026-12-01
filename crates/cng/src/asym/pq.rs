@@ -163,10 +163,7 @@ pub mod magic {
     pub const KEM_PRIVATE: u32 = 0x524B_4C4D;
     /// `BCRYPT_MLKEM_PRIVATE_SEED_MAGIC` 'MLKS'.
     pub const KEM_SEED: u32 = 0x534B_4C4D;
-    /// The composite blobs' magics as r1 prints them (`composite-mldsa-*
-    /// public=magic:0x4b504d43 private=magic:0x4b534d43`, `composite-mlkem-*
-    /// public=magic:0x504b4d43 private=magic:0x524b4d43 seed=magic:0x534b4d43`).
-    pub const COMPOSITE: [u32; 5] = [0x4B50_4D43, 0x4B53_4D43, 0x504B_4D43, 0x524B_4D43, 0x534B_4D43];
+    // The composite blobs' magics are `composite::magic`'s.
 }
 
 /// `sizeof(BCRYPT_PQDSA_KEY_BLOB)` (dwMagic, cbParameterSet, cbKey).
@@ -403,7 +400,14 @@ pub fn export(s: Set, m: &[u8], b: Blob) -> Result<Vec<u8>, u32> {
             Form::Public => return Err(INVALID_PARAMETER),
         },
     };
-    let name = s.name().as_bytes();
+    write_blob(mg, s.name(), key)
+}
+
+/// A `BCRYPT_PARAMETER_SET_KEY_BLOB` (r1 `pqblob-*-layout`, r3
+/// `pq3-cml*`): dwMagic `mg`, cbParameterSet (the UTF-16 name with its NUL),
+/// cbKey, the name `set`, then `key`.
+pub(crate) fn write_blob(mg: u32, set: &str, key: &[u8]) -> Result<Vec<u8>, u32> {
+    let name = set.as_bytes();
     let cps = 2 * (name.len() + 1);
     let mut v = Vec::new();
     v.try_reserve_exact(HEADER + cps + key.len()).map_err(|_| NO_MEMORY)?;
@@ -415,6 +419,32 @@ pub fn export(s: Set, m: &[u8], b: Blob) -> Result<Vec<u8>, u32> {
     }
     v.extend_from_slice(key);
     Ok(v)
+}
+
+/// A public key's material: the form [`Form::Public`] and `public`, of the
+/// length set `s` takes (the ML-DSA and ML-KEM halves of a composite key).
+pub(crate) fn public_material(s: Set, public: &[u8]) -> Result<Vec<u8>, u32> {
+    if public.len() != s.public_len() {
+        return Err(INVALID_BUFFER_SIZE);
+    }
+    material(Form::Public, &[], &[], public)
+}
+
+/// The public key checks of [`import`]: FIPS 203's modulus check on an
+/// ML-KEM encapsulation key (`STATUS_UNSUCCESSFUL`, r1
+/// `pqblob-mlkem768-fips203-checks ek-coefficient-fff=0xc0000001`); an ML-DSA
+/// public key is any byte string of its length.
+pub(crate) fn check_public(s: Set, public: &[u8]) -> Result<(), u32> {
+    if public.len() != s.public_len() {
+        return Err(INVALID_BUFFER_SIZE);
+    }
+    if s.family() == Family::MlDsa {
+        return Ok(());
+    }
+    kem!(s, P => {
+        let ek = public.try_into().map_err(|_| INVALID_BUFFER_SIZE)?;
+        ml_kem::EncapsulationKey::<P>::new(ek).map(|_| ()).map_err(|_| UNSUCCESSFUL)
+    })
 }
 
 fn word(b: &[u8], at: usize) -> u32 {
@@ -742,6 +772,11 @@ pub fn verify_flags(flags: u32, info_null: bool) -> Result<(), u32> {
     if flags & !(flag::PQDSA | flag::EXTERNAL_MU) != 0 || (flags & flag::PQDSA != 0) == info_null {
         return Err(INVALID_PARAMETER);
     }
+    // External mu takes no structure: 0x60 with an empty one is refused (r3
+    // `pq3-mldsa44-acvp-mu-pass-tc91 verify-mu-empty-pad=0xc000000d`, D626).
+    if flags & flag::EXTERNAL_MU != 0 && flags & flag::PQDSA != 0 {
+        return Err(INVALID_PARAMETER);
+    }
     Ok(())
 }
 
@@ -786,11 +821,26 @@ pub fn encapsulate_args(
     secret: Option<u32>,
     ct: Option<u32>,
 ) -> Result<KemCall, u32> {
+    encapsulate_args_len(s.ciphertext_len(), pcbs_null, pcbc_null, flags, secret, ct)
+}
+
+/// [`encapsulate_args`] for a KEM whose ciphertext is `ct_len` bytes (ML-KEM's
+/// and Composite-ML-KEM's alike: r3 `pq3-cmlkem-kem-* query-ct=1153
+/// encaps=0x0`, r1 `composite-mlkem-* encaps=0xc0000206` with larger
+/// buffers).
+pub(crate) fn encapsulate_args_len(
+    ct_len: usize,
+    pcbs_null: bool,
+    pcbc_null: bool,
+    flags: u32,
+    secret: Option<u32>,
+    ct: Option<u32>,
+) -> Result<KemCall, u32> {
     if pcbs_null || pcbc_null || flags != 0 {
         return Err(INVALID_PARAMETER);
     }
     let (Some(cs), Some(cc)) = (secret, ct) else { return Ok(KemCall::Query) };
-    let (ws, wc) = (SECRET_LEN as u32, s.ciphertext_len() as u32);
+    let (ws, wc) = (SECRET_LEN as u32, ct_len as u32);
     if cs < ws || cc < wc {
         return Err(BUFFER_TOO_SMALL);
     }
@@ -818,12 +868,25 @@ pub fn decapsulate_args(
     ct: Option<u32>,
     secret: Option<u32>,
 ) -> Result<KemCall, u32> {
+    decapsulate_args_len(s.ciphertext_len(), stage, pcb_null, flags, ct, secret)
+}
+
+/// [`decapsulate_args`] for a KEM whose ciphertext is `ct_len` bytes (r3
+/// `pq3-cmlkem-kem-* decaps-query-res=32 public-decaps=0xc000000d`).
+pub(crate) fn decapsulate_args_len(
+    ct_len: usize,
+    stage: Stage,
+    pcb_null: bool,
+    flags: u32,
+    ct: Option<u32>,
+    secret: Option<u32>,
+) -> Result<KemCall, u32> {
     if pcb_null || flags != 0 || stage != Stage::Private {
         return Err(INVALID_PARAMETER);
     }
     match ct {
         None => return Err(INVALID_PARAMETER),
-        Some(c) if c as usize != s.ciphertext_len() => return Err(INVALID_BUFFER_SIZE),
+        Some(c) if c as usize != ct_len => return Err(INVALID_BUFFER_SIZE),
         Some(_) => {}
     }
     match secret {

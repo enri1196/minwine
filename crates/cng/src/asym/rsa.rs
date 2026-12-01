@@ -384,9 +384,6 @@ pub fn sign_check(scheme: Scheme, material: &[u8], input_len: usize) -> Result<(
             }
         }
         Scheme::Pss(h, salt) => {
-            if matches!(h, Hash::Shake128 | Hash::Shake256) {
-                return Err(NOT_SUPPORTED);
-            }
             let n_bits = 8 * k as u32 - p.n[0].leading_zeros();
             let em = (n_bits as usize - 1).div_ceil(8);
             if input_len != h.digest_len() || salt as usize + h.digest_len() + 2 > em {
@@ -440,7 +437,17 @@ macro_rules! with_digest {
                 type $D = sha3::Sha3_512;
                 $body
             }
-            Hash::Shake128 | Hash::Shake256 => $none,
+            // SHAKE as a fixed-length hash of its default length (32 or 64
+            // bytes), MGF1 over it too (r3 `rsa2-hashes SHAKE128-pss-sig`,
+            // `SHAKE128-oaep-ct`, opened with the fixture's key, D626 item 3).
+            Hash::Shake128 => {
+                type $D = digest::XofFixedWrapper<shake::Shake128, digest::consts::U32>;
+                $body
+            }
+            Hash::Shake256 => {
+                type $D = digest::XofFixedWrapper<shake::Shake256, digest::consts::U64>;
+                $body
+            }
         }
     };
 }

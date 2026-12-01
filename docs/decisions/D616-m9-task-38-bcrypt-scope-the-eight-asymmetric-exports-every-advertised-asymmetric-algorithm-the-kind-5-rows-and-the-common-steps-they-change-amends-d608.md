@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** D624, D625
+- **Amended by:** D624, D625, D626
 - **Superseded by:** —
 
 **Decision.** Task 38 implements, in the guest `bcrypt.dll`, its eight

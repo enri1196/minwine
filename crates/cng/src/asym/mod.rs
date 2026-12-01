@@ -2,14 +2,12 @@
 //! 38, D616 to D621 as native run r1 settles them, D624): the algorithm
 //! families, the key object's layout, the blob names, the generation and
 //! property rules, and dispatch to [`rsa`], [`ecc`], [`dh`], [`dsa`],
-//! [`capi`], [`pq`] and [`secret`].
+//! [`capi`], [`pq`], [`composite`] and [`secret`].
 //!
 //! Slice 2a covers RSA, RSA_SIGN, and ECDH/ECDSA on every curve a crate
 //! implements ([`crate::curves::Id`]); slice 2b adds DH, DSA, the CAPI
-//! blobs, ML-DSA and ML-KEM (D624 item 9). Composite-ML-DSA and
-//! Composite-ML-KEM answer `STATUS_NOT_IMPLEMENTED` (invariant 5): r1 shows
-//! their blobs' lengths only and no operation succeeding, and a later run
-//! decides them.
+//! blobs, ML-DSA and ML-KEM (D624 item 9); slice 3 Composite-ML-DSA and
+//! Composite-ML-KEM as native run r3 shows them ([`composite`]).
 //!
 //! The pure rules live here; `bcrypt.dll` (`guest-dlls/bcrypt/src/asym.rs`)
 //! reads the program's arguments, keeps the key material in a process-heap
@@ -18,6 +16,7 @@
 //! (D617 item 2).
 
 pub mod capi;
+pub mod composite;
 pub mod dh;
 pub mod dsa;
 pub mod ecc;
@@ -105,9 +104,19 @@ impl Family {
     }
 
     /// Implemented so far (D624 item 9: slice 2a's RSA and ECC, slice 2b's
-    /// DH, DSA, ML-DSA and ML-KEM).
+    /// DH, DSA, ML-DSA and ML-KEM, slice 3's composites).
     pub fn implemented(self) -> bool {
-        self.is_rsa() || self.is_ecc() || self.is_pq() || matches!(self, Family::Dh | Family::Dsa)
+        self.is_rsa()
+            || self.is_ecc()
+            || self.is_pq()
+            || self.is_composite()
+            || matches!(self, Family::Dh | Family::Dsa)
+    }
+
+    /// Composite-ML-DSA and Composite-ML-KEM: keys of a composite parameter
+    /// set ([`composite`]).
+    pub fn is_composite(self) -> bool {
+        matches!(self, Family::CompositeMlDsa | Family::CompositeMlKem)
     }
 
     /// ML-DSA and ML-KEM: keys of a parameter set ([`pq`]).
@@ -284,6 +293,10 @@ pub fn finalize_check(k: &Key, flags: u32) -> Result<(), u32> {
     if k.family.is_pq() && pq::Set::of_flags(k.flags).is_none() {
         return Err(INVALID_HANDLE);
     }
+    // r1 `gen-pset-cmldsa-44 fin=0xc0000008`, `gen-pset-cmlkem-768 fin=0xc0000008`.
+    if k.family.is_composite() && composite::Set::of_flags(k.flags).is_none() {
+        return Err(INVALID_HANDLE);
+    }
     Ok(())
 }
 
@@ -305,7 +318,11 @@ pub fn finalize_with(k: &Key, params: Option<&[u8]>, rng: &mut Rng) -> Result<Ve
             Some(set) => pq::generate(set, rng),
             None => Err(INVALID_HANDLE),
         },
-        _ => Err(NOT_IMPLEMENTED),
+        (Family::CompositeMlDsa | Family::CompositeMlKem, _) => match composite::Set::of_flags(k.flags) {
+            Some(set) => composite::generate(set, rng),
+            None => Err(INVALID_HANDLE),
+        },
+        (Family::Ecdh | Family::Ecdsa, None) => Err(NOT_IMPLEMENTED),
     }
 }
 
@@ -502,7 +519,10 @@ pub fn export(k: &Key, material: &[u8], b: Blob) -> Result<Vec<u8>, u32> {
             Some(set) => pq::export(set, material, b),
             None => Err(INVALID_HANDLE),
         },
-        _ => Err(NOT_IMPLEMENTED),
+        Family::CompositeMlDsa | Family::CompositeMlKem => match composite::Set::of_flags(k.flags) {
+            Some(set) => composite::export(set, material, b),
+            None => Err(INVALID_HANDLE),
+        },
     }
 }
 
@@ -587,26 +607,9 @@ pub fn import(s: &State, b: Blob, input: &[u8], flags: u32) -> Result<(Key, Vec<
             let (set, stage, material) = pq::import(family, b, input)?;
             Ok((Key { alg: s.alg, family, stage, bits: set.key_bits(), curve: None, flags: set.flag() }, material))
         }
-        _ => {
-            if b == Blob::Symmetric {
-                return Err(NOT_SUPPORTED);
-            }
-            // A composite handle refuses another family's magic before
-            // anything else (r1 `pqblob-cross mldsa-into-composite=0xc000000d`,
-            // an ML-DSA public blob as `PQDSAPUBLICBLOB`); its own blobs wait
-            // for a run that shows them (D624 item 9).
-            let composite_blob = matches!(
-                (family, b),
-                (Family::CompositeMlDsa, Blob::PqDsaPublic | Blob::PqDsaPrivate | Blob::PqDsaSeed)
-                    | (Family::CompositeMlKem, Blob::CompMlKemPublic | Blob::CompMlKemPrivate | Blob::CompMlKemSeed)
-            );
-            if composite_blob && input.len() >= 4 {
-                let m = u32::from_le_bytes([input[0], input[1], input[2], input[3]]);
-                if !pq::magic::COMPOSITE.contains(&m) {
-                    return Err(INVALID_PARAMETER);
-                }
-            }
-            Err(NOT_IMPLEMENTED)
+        Family::CompositeMlDsa | Family::CompositeMlKem => {
+            let (set, stage, material) = composite::import(family, b, input)?;
+            Ok((Key { alg: s.alg, family, stage, bits: 0, curve: None, flags: set.flag() }, material))
         }
     }
 }
@@ -627,7 +630,7 @@ pub fn short_status(b: Blob) -> u32 {
 /// the post-quantum algorithm handles do (D589 item 4)? A buffer too short
 /// then reports 0, not the size.
 pub fn writes_zero_size(k: &Key) -> bool {
-    k.family.is_pq()
+    k.family.is_pq() || k.family.is_composite()
 }
 
 /// An export whose size query and short buffer answer as usual but whose
@@ -688,8 +691,9 @@ pub fn property(k: &Key, prop: Prop, provider: u64) -> Result<Answer, u32> {
         Prop::AlgorithmName => return Ok(Answer::Spelled(name, 0)),
         Prop::ProviderHandle => return Ok(Answer::Handle(provider)),
         // r1 `props-mldsa44 PrimitiveType=5`, `props-mlkem768 PrimitiveType=8`.
-        Prop::PrimitiveType if k.family.is_pq() => return Ok(Answer::Dword(k.class())),
+        Prop::PrimitiveType if k.family.is_pq() || k.family.is_composite() => return Ok(Answer::Dword(k.class())),
         _ if k.family.is_pq() => return pq::property(k.family, k.flags, prop),
+        _ if k.family.is_composite() => return composite::property(k.family, k.flags, prop),
         // A generic ECC key without a curve has no length yet (r1
         // `gen-curve-on-key-ecdh-unknown keylength-before=st:0xc000000d`).
         Prop::KeyLength | Prop::KeyStrength if k.family.is_ecc() && k.curve.is_none() => {
@@ -758,6 +762,8 @@ pub enum SetKey {
     Params(u32, Vec<u8>),
     /// An ML-DSA or ML-KEM parameter set.
     ParameterSet(pq::Set),
+    /// A Composite-ML-DSA or Composite-ML-KEM parameter set.
+    CompositeSet(composite::Set),
 }
 
 /// A key's `BCryptSetProperty` (r1 `gen-unfinalized-RSA`,
@@ -804,7 +810,16 @@ pub fn set_property(
             }
             pq::parameter_set(k.family, cb as usize, &mut read).map(SetKey::ParameterSet)
         }
-        (Family::MlDsa, _) => Err(INVALID_HANDLE),
+        // r1 `gen-pset-cmldsa-44-ECDSA-P256-SHA256 set=0x0 set-final=0xc0000008`,
+        // `gen-pset-cmlkem-768-X25519` alike.
+        (Family::CompositeMlDsa | Family::CompositeMlKem, Prop::ParameterSetName) => {
+            if k.stage != Stage::Pending {
+                return Err(INVALID_HANDLE);
+            }
+            composite::parameter_set(k.family, cb as usize, &mut read).map(SetKey::CompositeSet)
+        }
+        // Composite-ML-DSA as ML-DSA (not observed).
+        (Family::MlDsa | Family::CompositeMlDsa, _) => Err(INVALID_HANDLE),
         (Family::Rsa | Family::RsaSign, Prop::KeyLength) => {
             if cb != 4 {
                 return Err(INVALID_PARAMETER);
@@ -859,8 +874,86 @@ pub fn with(mut k: Key, change: &SetKey) -> Key {
             k.flags = (k.flags & !(0xFF << pq::SET_SHIFT)) | set.flag();
             k.bits = set.key_bits();
         }
+        SetKey::CompositeSet(set) => {
+            k.flags = (k.flags & !(0xFF << pq::SET_SHIFT)) | set.flag();
+            k.bits = 0;
+        }
     }
     k
+}
+
+// ------------------------------------------------------------ key encapsulation
+
+/// The KEM of an ML-KEM or Composite-ML-KEM key (`BCryptEncapsulate`,
+/// `BCryptDecapsulate`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kem {
+    Ml(pq::Set),
+    Composite(composite::Set),
+}
+
+impl Kem {
+    /// Key `k`'s KEM: another family's key `STATUS_NOT_SUPPORTED` (r1
+    /// `kem-other-keys rsa=0xc00000bb mldsa=0xc00000bb`), a pending key or
+    /// one without a set `STATUS_INVALID_HANDLE` (not observed, as signing).
+    pub fn of(k: &Key) -> Result<Kem, u32> {
+        let kem = match k.family {
+            Family::MlKem => pq::Set::of_flags(k.flags).map(Kem::Ml),
+            Family::CompositeMlKem => composite::Set::of_flags(k.flags).map(Kem::Composite),
+            _ => return Err(NOT_SUPPORTED),
+        };
+        if k.stage == Stage::Pending {
+            return Err(INVALID_HANDLE);
+        }
+        kem.ok_or(INVALID_HANDLE)
+    }
+
+    pub fn ciphertext_len(self) -> usize {
+        match self {
+            Kem::Ml(s) => s.ciphertext_len(),
+            Kem::Composite(s) => s.ciphertext_len(),
+        }
+    }
+
+    /// [`pq::encapsulate_args`] with this KEM's ciphertext length.
+    pub fn encapsulate_args(
+        self,
+        pcbs_null: bool,
+        pcbc_null: bool,
+        flags: u32,
+        secret: Option<u32>,
+        ct: Option<u32>,
+    ) -> Result<pq::KemCall, u32> {
+        pq::encapsulate_args_len(self.ciphertext_len(), pcbs_null, pcbc_null, flags, secret, ct)
+    }
+
+    /// [`pq::decapsulate_args`] with this KEM's ciphertext length.
+    pub fn decapsulate_args(
+        self,
+        stage: Stage,
+        pcb_null: bool,
+        flags: u32,
+        ct: Option<u32>,
+        secret: Option<u32>,
+    ) -> Result<pq::KemCall, u32> {
+        pq::decapsulate_args_len(self.ciphertext_len(), stage, pcb_null, flags, ct, secret)
+    }
+
+    /// [`pq::encapsulate`] or [`composite::encapsulate`].
+    pub fn encapsulate(self, m: &[u8], rng: &mut Rng) -> Result<(Vec<u8>, [u8; pq::SECRET_LEN]), u32> {
+        match self {
+            Kem::Ml(s) => pq::encapsulate(s, m, rng),
+            Kem::Composite(s) => composite::encapsulate(s, m, rng),
+        }
+    }
+
+    /// [`pq::decapsulate`] or [`composite::decapsulate`].
+    pub fn decapsulate(self, m: &[u8], ct: &[u8]) -> Result<[u8; pq::SECRET_LEN], u32> {
+        match self {
+            Kem::Ml(s) => pq::decapsulate(s, m, ct),
+            Kem::Composite(s) => composite::decapsulate(s, m, ct),
+        }
+    }
 }
 
 // ------------------------------------------------------------ hash identifiers

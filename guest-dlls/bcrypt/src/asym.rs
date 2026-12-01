@@ -21,7 +21,7 @@ use crate::{process_heap, tag_at, units};
 use alloc::vec::Vec;
 use cng::asym::rsa::{self as crsa, Crypt, Scheme};
 use cng::asym::secret::{self as csec, Kdf};
-use cng::asym::{self as ca, Answered, Family, Key, Rng, SetKey, Stage, dh, dsa, ecc, pad, pq};
+use cng::asym::{self as ca, Answered, Family, Kem, Key, Rng, SetKey, Stage, composite, dh, dsa, ecc, pad, pq};
 use cng::cipher::Dir;
 use cng::hash::{self as ch, field, object_flag, object_kind};
 use cng::kdf::Param;
@@ -484,8 +484,15 @@ pub extern "system" fn BCryptSignHash(
             ptr::write_u32(result, size);
             return st;
         }
+        // Nor with Composite-ML-DSA (r1 to r3 `composite-mldsa-*
+        // sign=0xc000000d`, [`composite::sign`]).
+        Family::CompositeMlDsa => {
+            let Some(set) = composite::Set::of_flags(k.flags) else { return INVALID_HANDLE };
+            let (st, size) = composite::sign(set, output == 0, cb_output);
+            ptr::write_u32(result, size);
+            return st;
+        }
         Family::Ecdh | Family::Dh | Family::MlKem | Family::CompositeMlKem => return NOT_SUPPORTED,
-        _ => return NOT_IMPLEMENTED,
     }
     let mut m = match material(h) {
         Ok(m) => m,
@@ -605,9 +612,8 @@ pub extern "system" fn BCryptVerifySignature(
     }
     match k.family {
         Family::Rsa | Family::RsaSign | Family::Ecdsa | Family::Dsa => {}
-        Family::MlDsa => return verify_mldsa(h, &k, info, hash, cb_hash, sig, cb_sig, flags),
+        Family::MlDsa | Family::CompositeMlDsa => return verify_mldsa(h, &k, info, hash, cb_hash, sig, cb_sig, flags),
         Family::Ecdh | Family::Dh | Family::MlKem | Family::CompositeMlKem => return NOT_SUPPORTED,
-        _ => return NOT_IMPLEMENTED,
     }
     let rsa = k.family.is_rsa();
     if let Err(e) = sign_flags(&k, flags, info, true) {
@@ -650,16 +656,31 @@ pub extern "system" fn BCryptVerifySignature(
     r.err().unwrap_or(SUCCESS)
 }
 
-/// `BCryptVerifySignature` on an ML-DSA key (FIPS 204 through
-/// `cng::asym::pq::verify`; **not observed**: no run shows Windows producing
-/// an ML-DSA signature): the flags and structure ([`pq::verify_flags`]); a
-/// NULL input or signature `STATUS_INVALID_PARAMETER`; the
-/// `BCRYPT_PQDSA_PADDING_INFO` (pbCtx, cbCtx, pszPrehashAlgId; a NULL pbCtx
-/// with a length `STATUS_INVALID_PARAMETER`, a pre-hash name as RSA's
-/// `pszAlgId` is read); the mode ([`pq::verify_mode`]); the check.
+/// `BCryptVerifySignature` on an ML-DSA or Composite-ML-DSA key (FIPS 204
+/// through `cng::asym::pq::verify`, composite-sigs through
+/// `cng::asym::composite::verify`; **not observed**: no run shows Windows
+/// producing either signature): the flags and structure
+/// ([`pq::verify_flags`]); a NULL input or signature
+/// `STATUS_INVALID_PARAMETER`; the `BCRYPT_PQDSA_PADDING_INFO` (pbCtx,
+/// cbCtx, pszPrehashAlgId; a NULL pbCtx with a length
+/// `STATUS_INVALID_PARAMETER`, a pre-hash name as RSA's `pszAlgId` is read);
+/// the mode ([`pq::verify_mode`]); the check. A composite signature takes
+/// the message and an application context only: external mu and a
+/// pre-hash name are `STATUS_INVALID_PARAMETER` (Composite-ML-DSA hashes
+/// the message itself; not observed).
 #[allow(clippy::too_many_arguments)]
 fn verify_mldsa(h: u64, k: &Key, info: u64, input: u64, cb_input: u32, sig: u64, cb_sig: u32, flags: u32) -> u32 {
-    let Some(set) = pq::Set::of_flags(k.flags) else { return INVALID_HANDLE };
+    let set = if k.family == Family::CompositeMlDsa {
+        match composite::Set::of_flags(k.flags) {
+            Some(c) => Err(c),
+            None => return INVALID_HANDLE,
+        }
+    } else {
+        match pq::Set::of_flags(k.flags) {
+            Some(s) => Ok(s),
+            None => return INVALID_HANDLE,
+        }
+    };
     if let Err(e) = pq::verify_flags(flags, info == 0) {
         return e;
     }
@@ -692,31 +713,27 @@ fn verify_mldsa(h: u64, k: &Key, info: u64, input: u64, cb_input: u32, sig: u64,
         Ok(m) => m,
         Err(e) => return e,
     };
-    let r = pq::verify(set, &m, mode, &msg, &s);
+    let r = match (set, mode) {
+        (Ok(set), mode) => pq::verify(set, &m, mode, &msg, &s),
+        (Err(c), pq::Mode::Pure(ctx)) => composite::verify(c, &m, ctx, &msg, &s),
+        (Err(_), _) => Err(INVALID_PARAMETER),
+    };
     wipe_vec(&mut m);
     r.err().unwrap_or(SUCCESS)
 }
 
 // ------------------------------------------------------------ key encapsulation
 
-/// The ML-KEM key at `h` and its set, or how the handle fails: NULL or not a
-/// key `STATUS_INVALID_HANDLE` (r1 `kem-other-keys null-key=0xc0000008`,
-/// `decaps-null-key=0xc0000008`); another family's key
-/// `STATUS_NOT_SUPPORTED` (`rsa=0xc00000bb`, `mldsa=0xc00000bb`; a
-/// Composite-ML-KEM key `STATUS_NOT_IMPLEMENTED`, D624 item 9); a pending
-/// key `STATUS_INVALID_HANDLE` (not observed, as signing).
-fn kem_key(h: u64) -> Result<(Key, pq::Set), u32> {
+/// The ML-KEM or Composite-ML-KEM key at `h` and its KEM, or how the handle
+/// fails: NULL or not a key `STATUS_INVALID_HANDLE` (r1 `kem-other-keys
+/// null-key=0xc0000008`, `decaps-null-key=0xc0000008`); another family's
+/// key `STATUS_NOT_SUPPORTED` (`rsa=0xc00000bb`, `mldsa=0xc00000bb`); a
+/// pending key `STATUS_INVALID_HANDLE` (not observed, as signing;
+/// [`Kem::of`]).
+fn kem_key(h: u64) -> Result<(Key, Kem), u32> {
     let k = asym_key(h, NOT_SUPPORTED)?;
-    match k.family {
-        Family::MlKem => {}
-        Family::CompositeMlKem => return Err(NOT_IMPLEMENTED),
-        _ => return Err(NOT_SUPPORTED),
-    }
-    if k.stage == Stage::Pending {
-        return Err(INVALID_HANDLE);
-    }
-    let set = pq::Set::of_flags(k.flags).ok_or(INVALID_HANDLE)?;
-    Ok((k, set))
+    let kem = Kem::of(&k)?;
+    Ok((k, kem))
 }
 
 /// `NTSTATUS BCryptEncapsulate(BCRYPT_KEY_HANDLE hKey, PUCHAR pbSecretKey,
@@ -724,7 +741,9 @@ fn kem_key(h: u64) -> Result<(Key, pq::Set), u32> {
 /// cbCipherText, ULONG *pcbCipherText, ULONG dwFlags)` (r1 `kem-*`, r2
 /// `pq2-mlkem768-exact`): the key ([`kem_key`]), the arguments
 /// ([`pq::encapsulate_args`]), FIPS 203's encapsulation with m from Task
-/// 35's source; the secret and the ciphertext, then their sizes.
+/// 35's source (and, on a composite key, the ephemeral traditional key and
+/// the combiner, `cng::asym::composite::encapsulate`, r3 `pq3-cmlkem-kem-*`);
+/// the secret and the ciphertext, then their sizes.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn BCryptEncapsulate(
@@ -737,12 +756,11 @@ pub extern "system" fn BCryptEncapsulate(
     pcb_ct: u64,
     flags: u32,
 ) -> u32 {
-    let (_, set) = match kem_key(h) {
+    let (_, kem) = match kem_key(h) {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let call = pq::encapsulate_args(
-        set,
+    let call = kem.encapsulate_args(
         pcb_secret == 0,
         pcb_ct == 0,
         flags,
@@ -752,7 +770,7 @@ pub extern "system" fn BCryptEncapsulate(
     match call {
         Ok(pq::KemCall::Query) => {
             ptr::write_u32(pcb_secret, pq::SECRET_LEN as u32);
-            ptr::write_u32(pcb_ct, set.ciphertext_len() as u32);
+            ptr::write_u32(pcb_ct, kem.ciphertext_len() as u32);
             return SUCCESS;
         }
         Ok(pq::KemCall::Run) => {}
@@ -764,7 +782,7 @@ pub extern "system" fn BCryptEncapsulate(
     };
     let mut f = fill;
     let mut rng = Rng::new(&mut f);
-    let r = pq::encapsulate(set, &m, &mut rng);
+    let r = kem.encapsulate(&m, &mut rng);
     wipe_vec(&mut m);
     let (c, mut k) = match r {
         Ok(v) => v,
@@ -785,8 +803,10 @@ pub extern "system" fn BCryptEncapsulate(
 /// *pcbSecretKey, ULONG dwFlags)` (r1 `kem-*-public-only`, r2
 /// `pq2-mlkem768-exact`): the key ([`kem_key`]), the arguments
 /// ([`pq::decapsulate_args`]), FIPS 203's decapsulation (a changed
-/// ciphertext gives the implicit-rejection secret, r2 `decaps-tampered=0x0`);
-/// the secret, then its size.
+/// ciphertext gives the implicit-rejection secret, r2 `decaps-tampered=0x0`;
+/// on a composite key combined with the traditional secret,
+/// `cng::asym::composite::decapsulate`, r3 `tampered-secret`); the secret,
+/// then its size.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDecapsulate(
     h: u64,
@@ -797,12 +817,11 @@ pub extern "system" fn BCryptDecapsulate(
     pcb_secret: u64,
     flags: u32,
 ) -> u32 {
-    let (k, set) = match kem_key(h) {
+    let (k, kem) = match kem_key(h) {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let call = pq::decapsulate_args(
-        set,
+    let call = kem.decapsulate_args(
         k.stage,
         pcb_secret == 0,
         flags,
@@ -825,7 +844,7 @@ pub extern "system" fn BCryptDecapsulate(
         Ok(m) => m,
         Err(e) => return e,
     };
-    let r = pq::decapsulate(set, &m, &c);
+    let r = kem.decapsulate(&m, &c);
     wipe_vec(&mut m);
     let mut out = match r {
         Ok(v) => v,

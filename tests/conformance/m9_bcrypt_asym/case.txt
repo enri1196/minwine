@@ -1,0 +1,27 @@
+# M9 Task 38 (D616 to D621, D624 to D626): bcrypt.dll's asymmetric keys
+# (BCryptGenerateKeyPair, BCryptFinalizeKeyPair, BCryptImportKeyPair,
+# BCryptExportKey and the key properties for RSA, ECDSA, ECDH, DH, DSA,
+# ML-DSA, ML-KEM and the composites), BCryptSignHash,
+# BCryptVerifySignature, RSA's BCryptEncrypt and BCryptDecrypt,
+# BCryptSecretAgreement, BCryptDeriveKey, BCryptDestroySecret,
+# BCryptEncapsulate and BCryptDecapsulate, tests/guest-progs/m9_bcrypt_asym.c.
+# Self-checking: Wine's bcrypt is not Windows 11 24H2's (D49, D621 item 6).
+# The program replays every family of m9_bcrypt_asym_probe and compares
+# every line with native run r3 (GitHub run 46679066641, windows-2025,
+# Windows Server 2025 10.0.26100.33828, built from fa0c61e;
+# docs/m9-evidence/task38-bcrypt-asym-r3-windows/m9_bcrypt_asym_probe/;
+# runs r1 46631743169 and r2 46657996071, D624 and D625), whose lines it
+# embeds verbatim (crates/cng's host tests keep the copy equal to the
+# evidence); replays the families that use fixture keys over r3's own
+# fixtures, so every deterministic output must be r3's bytes; verifies and
+# decrypts r3's randomized outputs (Windows to minwine); and checks that
+# Windows accepts minwine's own keys, signatures, ciphertexts and secrets
+# (minwine to Windows, D621 item 5), embedded by crates/cng's test
+# the_asym_case_embeds_minwine_outputs. Fields not compared are the
+# recorded differences the program's header lists.
+exe = m9_bcrypt_asym.exe
+since = M9
+oracle = no
+timeout-seconds = 300
+profiles = no-display
+release-profiles = no-display
