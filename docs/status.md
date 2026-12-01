@@ -432,8 +432,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     81, SP 800-67 Rev. 1, RFC 2268, 6229, 3394, 8439, the GCM specification,
     SP 800-38C, IEEE P1619/D16) and cross-check GCM and CCM against the
     `aes-gcm` and `ccm` crates.
-- bcrypt's asymmetric keys, signatures and secret agreement (M9 Task 38
-  slices 2a, 2b, 3, 3b and 3c, D616 to D628; the task is in progress):
+- bcrypt's asymmetric keys, signatures and secret agreement (M9 Task 38,
+  D616 to D629):
   - `BCryptGenerateKeyPair`, `BCryptFinalizeKeyPair`, `BCryptImportKeyPair`,
     `BCryptSignHash`, `BCryptVerifySignature`, `BCryptSecretAgreement`,
     `BCryptDeriveKey`, `BCryptDestroySecret`, `BCryptEncapsulate`,
@@ -448,14 +448,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     186-2/186-3 parameters; ML-KEM and Composite-ML-KEM encapsulation,
     ML-DSA and Composite-ML-DSA keys and verification; secrets and
     `BCryptDeriveKey`'s HASH, HMAC, TLS_PRF, SP800_56A_CONCAT and TRUNCATE.
-  - `crates/cng`'s host tests import native runs r1 and r2's keys, reproduce
-    their deterministic outputs, verify or decrypt their randomized ones,
-    and check the CAVP, RFC 7748/7919, Wycheproof and ACVP vectors;
-    m9_bcrypt_asym replays the probe against run r3 and checks Windows'
-    outputs under minwine and minwine's for Windows (its native run r1
-    failed three lines, settled by probe run r4: the PSS salt bound, the
-    long-order curves' key-blob layout and DH x on RFC 7919 groups, D627,
-    D628; the second native run is pending).
+  - `crates/cng`'s host tests import native probe runs r1 to r4's keys,
+    reproduce their deterministic outputs, verify or decrypt their
+    randomized ones, and check the CAVP, RFC 7748/7919, Wycheproof and ACVP
+    vectors; m9_bcrypt_asym replays the probe against runs r3 and r4 and
+    checks Windows' outputs under minwine and minwine's for Windows, and
+    passes natively (case run r2, `native-windows`, D629).
     The three NUMS curves are left out (the user's decision, D626).
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop

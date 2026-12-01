@@ -20,9 +20,17 @@
 # (minwine to Windows, D621 item 5), embedded by crates/cng's test
 # the_asym_case_embeds_minwine_outputs. Fields not compared are the
 # recorded differences the program's header lists.
+# Native run r1 (46692225482, m9-inherit-windows, built from ae266ed;
+# docs/m9-evidence/task38-bcrypt-asym-case-r1-windows/) failed three lines,
+# settled by D627 and D628. Native run r2 (46700583479, m9-inherit-windows,
+# windows-2025 build 26100, built from b351755, this source;
+# docs/m9-evidence/task38-bcrypt-asym-case-r2-windows/m9_bcrypt_asym/) ran
+# every family ok (`m9 bcrypt asym: pass`, exit 0): it is the case's
+# windows-evidence (D621 item 6).
 exe = m9_bcrypt_asym.exe
 since = M9
 oracle = no
 timeout-seconds = 300
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task38-bcrypt-asym-case-r2-windows/m9_bcrypt_asym

@@ -6186,7 +6186,7 @@ bcrypt.dll	BCryptCreateMultiHash	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-h
 bcrypt.dll	BCryptDecapsulate	later	M9	tested	T38	M9	bcrypt-asymmetric-agreement	bcrypt-asymmetric
 bcrypt.dll	BCryptDecrypt	later	M9	tested	T37	M9	bcrypt-symmetric	bcrypt-symmetric
 bcrypt.dll	BCryptDeleteContext	later	M9	missing	T39	M9	bcrypt-config-providers	bcrypt-config
-bcrypt.dll	BCryptDeriveKey	later	M9	partial	T38	M9	bcrypt-asymmetric-agreement	bcrypt-asymmetric
+bcrypt.dll	BCryptDeriveKey	later	M9	tested	T38	M9	bcrypt-asymmetric-agreement	bcrypt-asymmetric
 bcrypt.dll	BCryptDeriveKeyCapi	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-hash
 bcrypt.dll	BCryptDeriveKeyPBKDF2	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-hash
 bcrypt.dll	BCryptDestroyHash	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-hash

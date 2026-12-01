@@ -2561,35 +2561,36 @@ bcrypt.dll BCryptDuplicateKey                          tested   tests=cng::ciphe
 bcrypt.dll BCryptEncrypt                               tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # block modes, RC4, XTS-AES, GCM one-shot and chained, CCM and ChaCha20-Poly1305 one-shot with their chaining refused as on 26100 (D613 item 7, D614 items 1 to 4, D615 item 1)
 bcrypt.dll BCryptDecrypt                               tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # as BCryptEncrypt; Windows' unpadding and STATUS_DATA_ERROR; STATUS_AUTH_TAG_MISMATCH without plaintext (D614 item 5)
 
-# M9 Task 38 slices 2a, 2b, 3, 3b and 3c (D616 to D628): asymmetric keys through the
-# kind-5 rows of the key dispatch (guest-dlls/bcrypt asym.rs, crates/cng
-# asym/): BCryptGenerateKeyPair/FinalizeKeyPair/ImportKeyPair, the RSA, ECC,
-# DH, DSA, CAPI and post-quantum blobs, RSA PKCS#1 v1.5 and PSS signatures,
-# raw, PKCS#1 v1.5 and OAEP encryption, ECDSA r||s and ECDH on 42 of the 45
-# listed curve names, finite-field DH (RFC 7919 groups, FIPS 186 groups
-# generated below 2048 bits), DSA (FIPS 186-2/186-3 parameters), ML-KEM with
-# BCryptEncapsulate/BCryptDecapsulate, ML-DSA keys and verification, secrets
-# and BCryptDeriveKey's HASH, HMAC, TLS_PRF, SP800_56A_CONCAT and TRUNCATE, as
-# native runs r1 and r2 of m9_bcrypt_asym_probe show them. The host tests
-# check the runs' fixtures, deterministic outputs and statuses and the
+# M9 Task 38 (D616 to D629, done): asymmetric keys through the kind-5 rows of
+# the key dispatch (guest-dlls/bcrypt asym.rs, crates/cng asym/):
+# BCryptGenerateKeyPair/FinalizeKeyPair/ImportKeyPair, the RSA, ECC, DH, DSA,
+# CAPI and post-quantum blobs, RSA PKCS#1 v1.5 and PSS signatures, raw,
+# PKCS#1 v1.5 and OAEP encryption, ECDSA r||s and ECDH on 42 of the 45 listed
+# curve names, finite-field DH (RFC 7919 groups with Windows' short x, FIPS
+# 186 groups generated below 2048 bits), DSA (FIPS 186-2/186-3 parameters),
+# ML-KEM and Composite-ML-KEM with BCryptEncapsulate/BCryptDecapsulate,
+# ML-DSA and Composite-ML-DSA keys and verification, secrets and
+# BCryptDeriveKey's HASH, HMAC, TLS_PRF, SP800_56A_CONCAT and TRUNCATE, as
+# native probe runs r1 to r5 of m9_bcrypt_asym_probe show them. The host
+# tests check the runs' fixtures, deterministic outputs and statuses and the
 # published vectors (CAVP RSA, ECDSA, ECC CDH and DSA, RFC 7748, RFC 7919,
-# Wycheproof, ACVP ML-KEM and ML-DSA), and Composite-ML-KEM/ML-DSA (the LAMPS
-# drafts' constructions r3 identifies, D626); conformance:m9_bcrypt_asym
-# replays the probe against run r3 and checks both interoperability
-# directions, and the probe's case1 family against run r4 (no-display;
-# native run r1 failed three lines, settled by probe run r4, D627, D628:
-# the PSS verification salt bound, the long-order curves' key-blob layout,
-# DH x on RFC 7919 groups; the second native run is pending). Left out by the user's
-# decision: the three NUMS twisted-Edwards curves, and explicit parameters of
-# curves no crate defines (STATUS_NOT_IMPLEMENTED, D626 item 4).
+# Wycheproof, ACVP ML-KEM and ML-DSA, the LAMPS composite drafts);
+# conformance:m9_bcrypt_asym replays the probe against runs r3 and r4,
+# replays over r3's keys and checks both interoperability directions, and
+# passes natively (case run r2, native-windows, D629). The partial rows'
+# subset: left out by the user's decision, the three NUMS twisted-Edwards
+# curves and explicit parameters of curves no crate defines
+# (STATUS_NOT_IMPLEMENTED, D626 item 4); recorded differences, PSS over an
+# input that is not the hash's length and RSA encryption with an even
+# modulus (D624 item 6, D625 item 3).
 bcrypt.dll BCryptGenerateKeyPair                       partial  tests=cng::asym_tests,cng::asym_r2_tests,cng::asym_r3_tests,cng::asym_case_r1_tests,cng::asym_r4_tests,cng::asym_ffc_tests,cng::asym_curve_tests,cng::asym_pq_tests,cng::asym_composite_tests,cng::asym_case_tests,conformance:m9_bcrypt_asym   # every family (lengths and flags as r1, D624 item 4, D625, D626)
 bcrypt.dll BCryptFinalizeKeyPair                       partial  tests=cng::asym_tests,cng::asym_r2_tests,cng::asym_r3_tests,cng::asym_case_r1_tests,cng::asym_r4_tests,cng::asym_ffc_tests,cng::asym_curve_tests,cng::asym_pq_tests,cng::asym_composite_tests,cng::asym_case_tests,conformance:m9_bcrypt_asym   # RSA (65537, Windows' prime widths, d mod phi), ECC on 42 curve names, DH (ffdhe or FIPS 186 groups), DSA (FIPS 186-2/186-3), ML-DSA, ML-KEM and composite seeds, from \Device\CNG
 bcrypt.dll BCryptImportKeyPair                         partial  tests=cng::asym_tests,cng::asym_r2_tests,cng::asym_r3_tests,cng::asym_case_r1_tests,cng::asym_r4_tests,cng::asym_ffc_tests,cng::asym_curve_tests,cng::asym_pq_tests,cng::asym_composite_tests,cng::asym_case_tests,conformance:m9_bcrypt_asym   # RSA, ECC, DH, DSA (Seed/Count verified), CAPI, ML-DSA/ML-KEM and composite blobs with the runs' checks and statuses
 bcrypt.dll BCryptSignHash                              partial  tests=cng::asym_tests,cng::asym_r2_tests,cng::asym_r3_tests,cng::asym_case_r1_tests,cng::asym_r4_tests,cng::asym_ffc_tests,cng::asym_curve_tests,cng::asym_pq_tests,cng::asym_composite_tests,cng::asym_case_tests,conformance:m9_bcrypt_asym   # RSA PKCS#1 v1.5 (Windows' bytes) and PSS (flags 0 with a structure is PSS, r2), ECDSA, DSA; ML-DSA and Composite-ML-DSA answer the size query and refuse every signature as 26100 does (D625 item 5, D626 item 2); PSS/OAEP with SHAKE (r3); PSS over a non-hash length refused (a recorded difference)
-bcrypt.dll BCryptVerifySignature                       partial  tests=cng::asym_tests,cng::asym_r2_tests,cng::asym_r3_tests,cng::asym_case_r1_tests,cng::asym_r4_tests,cng::asym_ffc_tests,cng::asym_curve_tests,cng::asym_pq_tests,cng::asym_composite_tests,cng::asym_case_tests,conformance:m9_bcrypt_asym   # RSA PKCS#1 v1.5 (optional OID), PSS, ECDSA (either s, r2), DSA, ML-DSA (FIPS 204 pure, context, pre-hash, external mu; ACVP vectors as r3), Composite-ML-DSA (composite-sigs -13 to -19; the case's native run checks it)
+bcrypt.dll BCryptVerifySignature                       partial  tests=cng::asym_tests,cng::asym_r2_tests,cng::asym_r3_tests,cng::asym_case_r1_tests,cng::asym_r4_tests,cng::asym_ffc_tests,cng::asym_curve_tests,cng::asym_pq_tests,cng::asym_composite_tests,cng::asym_case_tests,conformance:m9_bcrypt_asym   # RSA PKCS#1 v1.5 (optional OID), PSS, ECDSA (either s, r2), DSA, ML-DSA (FIPS 204 pure, context, pre-hash, external mu; ACVP vectors as r3), Composite-ML-DSA (composite-sigs -13 to -19; Windows verifies minwine's signatures, case runs r1 and r2, D629)
 bcrypt.dll BCryptSecretAgreement                       partial  tests=cng::asym_tests,cng::asym_r2_tests,cng::asym_r3_tests,cng::asym_case_r1_tests,cng::asym_r4_tests,cng::asym_ffc_tests,cng::asym_curve_tests,cng::asym_pq_tests,cng::asym_composite_tests,cng::asym_case_tests,conformance:m9_bcrypt_asym   # ECDH (x-coordinate), X25519 (small-order peers refused at import, r2), DH (y^x mod p)
-bcrypt.dll BCryptDeriveKey                             partial  tests=cng::asym_tests,cng::asym_r2_tests,cng::asym_r3_tests,cng::asym_case_r1_tests,cng::asym_r4_tests,cng::asym_ffc_tests,cng::asym_curve_tests,cng::asym_pq_tests,cng::asym_composite_tests,cng::asym_case_tests,conformance:m9_bcrypt_asym   # HASH, HMAC, TLS_PRF (0x0304 and later as TLS 1.2, r2), SP800_56A_CONCAT (the hash by the secret's strength, the secret spent after it, r2), TRUNCATE; HKDF STATUS_INVALID_PARAMETER as on 26100
-bcrypt.dll BCryptDestroySecret                         tested   tests=cng::asym_tests   # tag cleared by CAS, the object wiped and freed; keys and algorithm handles STATUS_INVALID_HANDLE (r1 agree-secret-handle)
+bcrypt.dll BCryptDeriveKey                             tested   tests=cng::asym_tests,cng::asym_r2_tests,cng::asym_r3_tests,cng::asym_case_r1_tests,cng::asym_r4_tests,cng::asym_ffc_tests,cng::asym_curve_tests,cng::asym_pq_tests,cng::asym_composite_tests,cng::asym_case_tests,conformance:m9_bcrypt_asym   # HASH, HMAC, TLS_PRF (0x0304 and later as TLS 1.2, r2), SP800_56A_CONCAT (the hash by the secret's strength, the secret spent after it, r2), TRUNCATE; HKDF STATUS_INVALID_PARAMETER as on 26100
+bcrypt.dll BCryptDestroySecret                         tested   tests=cng::asym_tests,conformance:m9_bcrypt_asym   # tag cleared by CAS, the object wiped and freed; keys and algorithm handles STATUS_INVALID_HANDLE (r1 agree-secret-handle)
 bcrypt.dll BCryptEncapsulate                           tested   tests=cng::asym_pq_tests,cng::asym_composite_tests,conformance:m9_bcrypt_asym   # ML-KEM-512/768/1024 (FIPS 203 through ml-kem) and Composite-ML-KEM (composite-kem -10 to -23, r3), exact buffer sizes (r2 pq2-mlkem768-exact)
 bcrypt.dll BCryptDecapsulate                           tested   tests=cng::asym_pq_tests,cng::asym_composite_tests,conformance:m9_bcrypt_asym   # ML-KEM and Composite-ML-KEM with implicit rejection (r3's secrets reproduced), exact sizes, public keys refused
 

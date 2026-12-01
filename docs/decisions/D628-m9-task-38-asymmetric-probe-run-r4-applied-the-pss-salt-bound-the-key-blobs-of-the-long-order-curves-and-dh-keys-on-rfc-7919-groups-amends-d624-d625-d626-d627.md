@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D629
 - **Superseded by:** —
 
 **Decision.** minwine follows native run r4 of `m9_bcrypt_asym_probe`
