@@ -1,6 +1,8 @@
 //! `BCryptOpenAlgorithmProvider`, `BCryptEnumAlgorithms` and
 //! `BCryptEnumProviders` (D574 items 3 to 5, D589 items 3 and 6).
 
+extern crate alloc;
+
 use crate::class;
 use crate::names::{self, Matched};
 use crate::status::*;
@@ -136,29 +138,43 @@ pub fn enum_size_with(mask: u32, extra: &[(&[u16], u32)]) -> usize {
     enum_size(mask) + extra.iter().map(|(n, _)| 16 + 2 * (n.len() + 1)).sum::<usize>()
 }
 
-/// [`enum_write`] with `extra` after the table's algorithms: the
-/// identifiers of both, then the names of both. The count.
+/// [`enum_write`] with `extra`: each after the last of the table's
+/// algorithms of its class, in `extra`'s order, flags 0 (D647 item 4:
+/// router probe r4 `enumalg-registered-all … CHACHA20_POLY1305:0x1:0x0,
+/// MinwineToyCipher:0x1:0x0,MinwineEnumCipher:0x1:0x0,SHA256:0x2:0x0…`).
+/// The identifiers of all, then the names of all; the count.
 pub fn enum_write_with(mask: u32, extra: &[(&[u16], u32)], base: u64, out: &mut [u8]) -> u32 {
-    let n = enumerated(mask).count();
-    let total = n + extra.len();
+    let order = enum_order(mask, extra);
+    let total = order.len();
     let mut s = 16 * total;
-    let mut put = |k: usize, units: &mut dyn Iterator<Item = u16>, class: u32, flags: u32, s: &mut usize| {
-        out[16 * k..16 * k + 8].copy_from_slice(&(base + *s as u64).to_le_bytes());
+    for (k, (units, class, flags)) in order.iter().enumerate() {
+        out[16 * k..16 * k + 8].copy_from_slice(&(base + s as u64).to_le_bytes());
         out[16 * k + 8..16 * k + 12].copy_from_slice(&class.to_le_bytes());
         out[16 * k + 12..16 * k + 16].copy_from_slice(&flags.to_le_bytes());
-        for u in units {
-            out[*s..*s + 2].copy_from_slice(&u.to_le_bytes());
-            *s += 2;
+        for &u in units.iter().chain(&[0]) {
+            out[s..s + 2].copy_from_slice(&u.to_le_bytes());
+            s += 2;
         }
-    };
-    for (k, i) in enumerated(mask).enumerate() {
-        let a = ALGS[i];
-        put(k, &mut a.name.encode_utf16().chain([0]), a.class, a.flags, &mut s);
-    }
-    for (j, (name, class)) in extra.iter().enumerate() {
-        put(n + j, &mut name.iter().copied().chain([0]), *class, 0, &mut s);
     }
     total as u32
+}
+
+/// The entries [`enum_write_with`] lists, in order: (name, class, flags).
+pub fn enum_order(mask: u32, extra: &[(&[u16], u32)]) -> alloc::vec::Vec<(alloc::vec::Vec<u16>, u32, u32)> {
+    let table: alloc::vec::Vec<usize> = enumerated(mask).collect();
+    let mut out = alloc::vec::Vec::new();
+    let mut emitted: alloc::vec::Vec<u32> = alloc::vec::Vec::new();
+    for (k, &i) in table.iter().enumerate() {
+        let a = ALGS[i];
+        out.push((a.name.encode_utf16().collect(), a.class, a.flags));
+        let last_of_class = table.get(k + 1).is_none_or(|&n| ALGS[n].class != a.class);
+        if last_of_class && !emitted.contains(&a.class) {
+            emitted.push(a.class);
+            out.extend(extra.iter().filter(|(_, c)| *c == a.class).map(|(n, c)| (n.to_vec(), *c, 0)));
+        }
+    }
+    out.extend(extra.iter().filter(|(_, c)| !emitted.contains(c)).map(|(n, c)| (n.to_vec(), *c, 0)));
+    out
 }
 
 // ------------------------------------------------------------ providers

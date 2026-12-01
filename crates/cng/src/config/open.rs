@@ -33,7 +33,7 @@
 
 extern crate alloc;
 
-use super::ops::{Path, context_path, read_registration, registrations};
+use super::ops::{Path, context_path, read_registration, registrations, registrations_by_time};
 use super::resolve::{self, Request};
 use super::{ALL_PROVIDERS, Registration, Registry, W, get_list, interface_key, mode, names, same, w};
 use crate::status::*;
@@ -305,7 +305,7 @@ pub fn enum_names(r: &mut impl Registry, alg: &[u16], class: Option<u32>) -> Opt
 /// toy=yes`; where 26100 puts them and with which flags is to check).
 pub fn registered_algorithms(r: &mut impl Registry, mask: u32) -> Vec<(W, u32)> {
     let mut out: Vec<(W, u32)> = Vec::new();
-    let Ok(all) = registrations(r) else { return out };
+    let Ok(all) = registrations_by_time(r) else { return out };
     for (_, reg) in all {
         let Some(um) = reg.um else { continue };
         for i in um.interfaces {

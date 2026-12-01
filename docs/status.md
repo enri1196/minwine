@@ -457,7 +457,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     passes natively (case run r2, `native-windows`, D629).
     The three NUMS curves are left out (the user's decision, D626).
 - bcrypt's configuration and provider registration (M9 Task 39, in
-  progress, D630 to D645):
+  progress, D630 to D647):
   - The 20 configuration functions (contexts, their functions, function
     providers and properties, resolution, registration and its queries),
     change notification, and `BCryptSetAuditingInterface`, in
@@ -477,11 +477,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     the caller's buffer, every applicable export routed to the provider's
     entry, the compositions (`BCryptHash`, `BCryptDeriveKeyCapi`), the
     deferred close, images kept loaded once the provider's open ran, and
-    the unnamed open's order, stop and per-process choice, as native runs
-    r1 to r3 of `m9_bcrypt_router_probe` with the test provider
-    `m9_bcrypt_testprov` show. The `m9_bcrypt_router` case replays r3
-    under minwine (BCryptEnumProviders' registration order a recorded
-    difference).
+    the unnamed open's order, stop and per-process choice, multi-hash,
+    PBKDF2 and asymmetric signing through a provider, and registered
+    providers in registration order, as native runs r1 to r4 of
+    `m9_bcrypt_router_probe` with the test provider `m9_bcrypt_testprov`
+    show. The `m9_bcrypt_router` case replays r4 under minwine (only the
+    registry's per-key write times differ) and passed on Windows.
   - `BCryptGetProperty` answers `ParameterSetNameList` on a
     Composite-ML-DSA algorithm handle as Windows does.
   - The six `Get*Interface` names are out of scope: Windows 11 24H2 /

@@ -296,6 +296,25 @@ impl Registry for NtRegistry {
         }
     }
 
+    /// `KEY_BASIC_INFORMATION.LastWriteTime` through `NtQueryKey` (D647
+    /// item 6).
+    fn written(&mut self, path: &[&[u16]]) -> Result<u64, u32> {
+        let k = open(path, KEY_QUERY_VALUE)?;
+        let mut buf = [0u8; 600];
+        let mut got = 0u32;
+        let st = im::NtQueryKey(
+            k.0,
+            KEY_BASIC_INFORMATION,
+            buf.as_mut_ptr() as u64,
+            buf.len() as u32,
+            ptr::addr_of(&mut got),
+        );
+        match st {
+            SUCCESS | BUFFER_OVERFLOW => Ok(u64::from_le_bytes(buf[..8].try_into().unwrap_or([0; 8]))),
+            e => Err(e),
+        }
+    }
+
     fn policy(&mut self) -> Result<Option<(u32, Vec<u8>)>, u32> {
         let mut us = UnicodeString::of(&POLICY);
         let mut oa = ObjectAttributes::named(&mut us);

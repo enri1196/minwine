@@ -45,7 +45,7 @@
 extern crate alloc;
 
 use super::block::{self, Block, ImageRef, Reference};
-use super::ops::{Path, context_or_default, context_path, functions, registrations};
+use super::ops::{Path, context_or_default, context_path, functions, registrations_by_time};
 use super::{
     ALL_FUNCTIONS, ALL_PROVIDERS, EXCLUSIVE, INTERFACES, Registration, Registry, W, exists, get_flags, get_list,
     interface_key, interface_ok, mode, names, position, same, w,
@@ -237,7 +237,7 @@ pub fn references(r: &mut impl Registry, q: &Request<'_>) -> Result<Vec<Referenc
     if !exists(r, &ctx.parts())? {
         return Err(NOT_FOUND);
     }
-    let regs = registrations(r)?;
+    let regs = registrations_by_time(r)?;
     let ifaces: Vec<u32> = if q.interface == 0 { INTERFACES.to_vec() } else { vec![q.interface] };
     for iface in ifaces {
         let functions: Vec<W> = match function {

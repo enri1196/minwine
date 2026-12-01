@@ -574,6 +574,20 @@ pub fn caller_object_length(iface: u32, provider: u32) -> u32 {
     provider.wrapping_add(buffers(iface).overhead)
 }
 
+/// The length past the provider's `ObjectLength` that
+/// `BCryptDeriveKeyPBKDF2`'s hashes get in the one block it asks for once
+/// per call (D647 item 2: router probe r4 `pbkdf2-tp CreateHash …
+/// obj=ext/114` over the toy's 100, where `BCryptHash` gives 122). Why it
+/// differs from [`Buffers::extra`] is not observable.
+pub const PBKDF2_EXTRA: u32 = 14;
+
+/// `MultiObjectLength` as a caller reads it on a routed hash algorithm:
+/// `cbPerObject` gains the hash overhead, `cbPerElement` stays (D647 item
+/// 1: r4 `multi-prop-multilen per-object=102 per-element=24` over 32/24).
+pub fn caller_multi_length(per_object: u32) -> u32 {
+    per_object.wrapping_add(buffers(class::HASH).overhead)
+}
+
 /// `BCryptCreateMultiHash`'s block for no buffer (D645 item 5, past r3):
 /// `BCRYPT_MULTI_OBJECT_LENGTH_STRUCT`'s `cbPerObject + n × cbPerElement`.
 pub fn multi_length(per_object: u32, per_element: u32, n: u32) -> Option<u32> {

@@ -1,38 +1,41 @@
-# M9 Task 39 slice 3d (D641 to D645): bcrypt.dll's router for third-party
-# CNG providers (BCryptOpenAlgorithmProvider resolving a registered
-# provider image, its Get*Interface tables and their versions, the
-# open-time property, wrapped handles and handles in the caller's object
-# buffer, the router's object-buffer headers and ObjectLength overhead,
-# every interface's entries and compositions, hExportKey and hImportKey
-# across providers, deferred close, image lifetime, the unnamed open and
-# its per-process choice, BCryptEnumAlgorithms and BCryptEnumProviders
-# with registered providers), tests/guest-progs/m9_bcrypt_router.c, with
-# the test provider m9_bcrypt_testprov.dll next to it. Self-checking: Wine
-# has no router for third-party providers, so there is no golden (D49,
-# D645 item 9). The program runs m9_bcrypt_router_probe (compiled in) as a
-# child process ("--probe"; the probe starts each provider family as
-# "--child <family>" of the same exe) and compares every line it prints,
-# in order, with native run r3 (GitHub run 46753451967, windows-2025,
-# Windows Server 2025 10.0.26100, built from b762484;
-# docs/m9-evidence/task39-bcrypt-router-r3-windows/m9_bcrypt_router_probe/;
-# D645), whose lines it embeds verbatim (crates/cng's host test
-# the_router_case_embeds_r3 keeps the copy equal to the evidence). It
-# prints what it does not compare exactly, each with its reason:
-# BCryptEnumProviders' order, compared as a set (D645 item 8); every other
-# line, the provider's DllMain records included, is compared exactly. Under
-# minwine every line but those names' order equals r3's. The probe undoes
-# every change it
-# makes (its cleanup family unregisters its providers and functions,
-# deletes its copy of the provider in the system directory and compares
-# the configuration's digests with the run's start), so the case can run
-# natively: gh workflow run m9-inherit-windows.yml --ref master
+# M9 Task 39 slices 3d and 3f (D641 to D647): bcrypt.dll's router for
+# third-party CNG providers (BCryptOpenAlgorithmProvider resolving a
+# registered provider image, its Get*Interface tables and their versions,
+# the open-time property, wrapped handles and handles in the caller's
+# object buffer, the router's object-buffer headers and ObjectLength
+# overhead, every interface's entries and compositions (multi-hash, PBKDF2,
+# CryptDeriveKey, asymmetric signing and verifying), hExportKey and
+# hImportKey across providers, deferred close, image lifetime, the unnamed
+# open and its per-process choice, BCryptEnumAlgorithms and
+# BCryptEnumProviders with registered providers in registration order),
+# tests/guest-progs/m9_bcrypt_router.c, with the test provider
+# m9_bcrypt_testprov.dll next to it. Self-checking: Wine has no router for
+# third-party providers, so there is no golden (D49, D645 item 9). The
+# program runs m9_bcrypt_router_probe (compiled in) as a child process
+# ("--probe"; the probe starts each provider family as "--child <family>"
+# of the same exe) and compares every line it prints, in order, with native
+# run r4 (GitHub run 46761946949, windows-2025, Windows Server 2025
+# 10.0.26100, built from 413b8dc;
+# docs/m9-evidence/task39-bcrypt-router-r4-windows/m9_bcrypt_router_probe/;
+# D647), whose lines it embeds verbatim (crates/cng's host test
+# the_router_case_embeds_r4 keeps the copy equal to the evidence). It
+# prints what it does not compare exactly, with its reason: the time-rank=
+# field of the provorder-key lines (26100 gives the keys of one
+# registration one last-write time, minwine each key its own; the
+# registrations' order is compared in every providers= line, D647 item 6).
+# Under minwine every other line and field equals r4's. The probe undoes
+# every change it makes (its cleanup family unregisters its providers and
+# functions, deletes its copy of the provider in the system directory and
+# compares the configuration's digests with the run's start), so the case
+# can run natively: gh workflow run m9-inherit-windows.yml --ref master
 # -f programs=m9_bcrypt_router -f dlls=m9_bcrypt_testprov
 # -f runner=windows-2025 (build 26100).
 # Native run r1 (46758963262, m9-inherit-windows, windows-2025 build 26100,
-# built from 88951ff, this source; docs/m9-evidence/
-# task39-bcrypt-router-case-r1-windows/m9_bcrypt_router/) ran every family
-# ok (`m9 bcrypt router: pass`, exit 0): it is the case's windows-evidence
-# (D645).
+# built from 88951ff, the source before: r3's lines and families;
+# docs/m9-evidence/task39-bcrypt-router-case-r1-windows/m9_bcrypt_router/)
+# ran every family ok (`m9 bcrypt router: pass`, exit 0); it is the case's
+# windows-evidence until the main session files a run of this source
+# (D645, D647).
 exe = m9_bcrypt_router.exe
 files = m9_bcrypt_testprov.dll
 since = M9

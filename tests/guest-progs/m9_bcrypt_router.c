@@ -1,24 +1,21 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 39 slice 3d (D641 to D645): bcrypt.dll's router for third-party
-// CNG providers, checked by the program itself against Windows 11 24H2's
-// answers in native run r3 of m9_bcrypt_router_probe (GitHub run
-// 46753451967, windows-2025, Windows Server 2025 10.0.26100, built from
-// b762484; docs/m9-evidence/task39-bcrypt-router-r3-windows/
-// m9_bcrypt_router_probe/; D645). Wine has no router for third-party
-// providers, so there is no golden (D49, D645 item 9).
+// M9 Task 39 slices 3d and 3f (D641 to D647): bcrypt.dll's router for
+// third-party CNG providers, checked by the program itself against Windows
+// 11 24H2's answers in native run r4 of m9_bcrypt_router_probe (GitHub run
+// 46761946949, windows-2025, Windows Server 2025 10.0.26100, built from
+// 413b8dc; docs/m9-evidence/task39-bcrypt-router-r4-windows/
+// m9_bcrypt_router_probe/; D647; runs r1 to r3 settled the earlier points,
+// D643 to D645). Wine has no router for third-party providers, so there is
+// no golden (D49, D645 item 9).
 //
 // The program compiles the probe itself (m9_bcrypt_router_probe.c, included
 // below with its entry renamed probe_entry). Run with no argument, it starts
-// itself as "<this program>" --probe --skip-multi --skip-pbkdf2
-// --skip-asymsign --skip-enumalg --skip-objlen --skip-provorder (r3's
-// families only: those six are slice 3e's, run r4's, compared once r4 is
-// filed; the probe's six "observe family-skipped <family>" lines are left
-// out of the comparison), with stdout and stderr on one pipe,
-// reads every line the child prints and compares them, in order, with r3's
-// lines (R3 below, every line of r3's stdout, copied verbatim by the sed
-// line; crates/cng's test the_router_case_embeds_r3 keeps the copy equal to
+// itself as "<this program>" --probe, with stdout and stderr on one pipe,
+// reads every line the child prints and compares them, in order, with r4's
+// lines (R4 below, every line of r4's stdout, copied verbatim by the sed
+// line; crates/cng's test the_router_case_embeds_r4 keeps the copy equal to
 // the evidence). "--probe" runs the probe's entry unchanged; the probe
 // starts this program again as "--child <family>" for each provider
 // family, which runs the probe's entry too (its child mode). The probe
@@ -27,19 +24,19 @@
 // with the run's start), so the case can run natively
 // (m9-inherit-windows, the DLL m9_bcrypt_testprov next to the exe).
 //
-// Lines not compared exactly, with the reason the program prints at its
+// Fields not compared exactly, with the reason the program prints at its
 // start ("mask <key>: <reason>"):
-// - the providers= field of setup-enum, unnamed-*-after-add and
-//   unnamed-*-restored: BCryptEnumProviders lists the registrations in
-//   registration order, which is kept nowhere minwine can read (D645 item
-//   8); the status and count before the names are compared, the names as
-//   a set. Every other field of these lines is compared exactly.
-// Every other line, the provider's DllMain records included (minwine loads
-// and unloads the image as 26100 does, D645 item 6), is compared exactly.
+// - time-rank= of the provorder-key lines: 26100's registry gives the keys
+//   one registration writes one last-write time, minwine's gives each key
+//   its own, so the ranks within a registration differ; the order of the
+//   registrations, which BCryptEnumProviders follows (D647 item 6), is
+//   compared exactly in every providers= line.
+// Every other line and field, the provider's DllMain records included, is
+// compared exactly.
 //
-// A difference prints "observe mismatch line=<n> want=<r3's line>
-// got=<the child's line>" (n is r3's line number, or "-" for a line the
-// child printed past r3's end; a missing line is "-"), at most 20, then
+// A difference prints "observe mismatch line=<n> want=<r4's line>
+// got=<the child's line>" (n is r4's line number, or "-" for a line the
+// child printed past r4's end; a missing line is "-"), at most 20, then
 // "m9 bcrypt router: fail <count>" and exit 1; a child that exits other
 // than 0 is one more difference ("observe mismatch child-exit=<code>",
 // decimal). Otherwise "m9 bcrypt router: pass" and exit 0. On a pass no
@@ -52,14 +49,14 @@
 #include "m9_bcrypt_router_probe.c"
 #undef entry
 
-// ------------------------------------------------------------ r3's lines
+// ------------------------------------------------------------ r4's lines
 
 // The rows between BEGIN and END are generated; never edit them by hand.
-// Regenerate them with (r3's stdout as the input file):
+// Regenerate them with (r4's stdout as the input file):
 //   sed -e 's/\r$//' -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/    "/' -e 's/$/",/'
-// (crates/cng's test the_router_case_embeds_r3 checks them).
-// BEGIN r3
-static const char *const R3[] = {
+// (crates/cng's test the_router_case_embeds_r4 checks them).
+// BEGIN r4
+static const char *const R4[] = {
     "m9 bcrypt router probe: start",
     "observe load-modules bcrypt=set error=0 advapi32=set",
     "observe begin-setup ",
@@ -691,6 +688,337 @@ static const char *const R3[] = {
     "observe noprops-tp GetProperty h=#1 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb",
     "observe noprops-tp CloseAlgorithmProvider h=#1 flags=0x0 -> 0x0",
     "observe noprops-child-exit 0",
+    "observe begin-multi ",
+    "observe multi-register st=0x0",
+    "observe multi-open st=0x0 h=wrapped loaded=yes",
+    "observe multi-tp DllMain attach reserved=null",
+    "observe multi-tp GetHashInterface prov=Minwine Router Provider Multi alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0",
+    "observe multi-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#1",
+    "observe multi-tp GetProperty h=#1 prop=HashBlockLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe multi-prop-objlen size=0x0 size-res=4 st=0x0 res=4 value=170",
+    "observe multi-tp GetProperty h=#1 prop=ObjectLength out=null/0 flags=0x0 -> 0x0 res=4",
+    "observe multi-tp GetProperty h=#1 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe multi-prop-multilen size=0x0 size-res=8 short=0xc0000023 short-res=8 st=0x0 res=8 per-object=102 per-element=24",
+    "observe multi-tp GetProperty h=#1 prop=MultiObjectLength out=null/0 flags=0x0 -> 0x0 res=8",
+    "observe multi-tp GetProperty h=#1 prop=MultiObjectLength out=4 flags=0x0 -> 0xc0000023 res=8",
+    "observe multi-tp GetProperty h=#1 prop=MultiObjectLength out=8 flags=0x0 -> 0x0 res=8",
+    "observe multi-create-null st=0x0 h=wrapped at-buffer=no size=0",
+    "observe multi-tp GetProperty h=#1 prop=MultiObjectLength out=8 flags=0x0 -> 0x0 res=8",
+    "observe multi-tp CreateMultiHash alg=#1 out=set n=2 obj=ext/102 secret=null/0 flags=0x0 -> 0x0 new=#2",
+    "observe multi-null-process st=0x0 out0=b5ec904f59485348 out1=cc03544f59485348",
+    "observe multi-tp ProcessMultiOperations h=#2 type=1 ops=96 flags=0x0 -> 0x0 done=4",
+    "observe multi-null-destroy st=0x0",
+    "observe multi-tp DestroyHash h=#2 -> 0x0",
+    "observe multi-create-objlen st=0x0 h=wrapped at-buffer=yes size=170 tpob=no",
+    "observe multi-tp CreateMultiHash alg=#1 out=set n=2 obj=base+48/122 secret=null/0 flags=0x0 -> 0x0 new=#3",
+    "observe multi-objlen-process st=0x0 out0=b5ec904f59485348 out1=cc03544f59485348",
+    "observe multi-tp ProcessMultiOperations h=#3 type=1 ops=96 flags=0x0 -> 0x0 done=4",
+    "observe multi-objlen-destroy st=0x0",
+    "observe multi-tp DestroyHash h=#3 -> 0x0",
+    "observe multi-create-multilen st=0x0 h=wrapped at-buffer=yes size=150 tpob=no",
+    "observe multi-tp CreateMultiHash alg=#1 out=set n=2 obj=base+8240/102 secret=null/0 flags=0x0 -> 0x0 new=#4",
+    "observe multi-multilen-process st=0x0 out0=b5ec904f59485348 out1=cc03544f59485348",
+    "observe multi-tp ProcessMultiOperations h=#4 type=1 ops=96 flags=0x0 -> 0x0 done=4",
+    "observe multi-multilen-destroy st=0x0",
+    "observe multi-tp DestroyHash h=#4 -> 0x0",
+    "observe multi-close st=0x0 loaded=yes",
+    "observe multi-tp CloseAlgorithmProvider h=#1 flags=0x0 -> 0x0",
+    "observe multi-unregister st=0x0 loaded=yes",
+    "observe multi-child-exit 0",
+    "observe begin-pbkdf2 ",
+    "observe pbkdf2-register st=0x0",
+    "observe pbkdf2-open-hmac st=0x0 h=wrapped loaded=yes",
+    "observe pbkdf2-tp DllMain attach reserved=null",
+    "observe pbkdf2-tp GetHashInterface prov=Minwine Router Provider Keyed alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0",
+    "observe pbkdf2-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x8 out=set -> 0x0 new=#1",
+    "observe pbkdf2-tp GetProperty h=#1 prop=HashBlockLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-hmac-prop-keyed size=0x0 size-res=4 st=0x0 res=4 value=1",
+    "observe pbkdf2-tp GetProperty h=#1 prop=IsKeyedHash out=null/0 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-tp GetProperty h=#1 prop=IsKeyedHash out=4 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-hmac-2-16 st=0x0 out=ec61ef3b08e642e6ec61ef3b08e642e2",
+    "observe pbkdf2-tp GetProperty h=#1 prop=IsKeyedHash out=4 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-tp GetProperty h=#1 prop=HashDigestLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-tp GetProperty h=#1 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-tp CreateHash alg=#1 out=set obj=ext/114 secret=2 flags=0x0 -> 0x0 new=#2",
+    "observe pbkdf2-tp HashData h=#2 in=4 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp HashData h=#2 in=4 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp FinishHash h=#2 out=8 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp DestroyHash h=#2 -> 0x0",
+    "observe pbkdf2-tp CreateHash alg=#1 out=set obj=ext/114 secret=2 flags=0x0 -> 0x0 new=#3",
+    "observe pbkdf2-tp HashData h=#3 in=8 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp FinishHash h=#3 out=8 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp DestroyHash h=#3 -> 0x0",
+    "observe pbkdf2-tp CreateHash alg=#1 out=set obj=ext/114 secret=2 flags=0x0 -> 0x0 new=#4",
+    "observe pbkdf2-tp HashData h=#4 in=4 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp HashData h=#4 in=4 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp FinishHash h=#4 out=8 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp DestroyHash h=#4 -> 0x0",
+    "observe pbkdf2-tp CreateHash alg=#1 out=set obj=ext/114 secret=2 flags=0x0 -> 0x0 new=#5",
+    "observe pbkdf2-tp HashData h=#5 in=8 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp FinishHash h=#5 out=8 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp DestroyHash h=#5 -> 0x0",
+    "observe pbkdf2-hmac-1-8 st=0x0 out=d742c93df8a23ea3",
+    "observe pbkdf2-tp GetProperty h=#1 prop=IsKeyedHash out=4 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-tp GetProperty h=#1 prop=HashDigestLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-tp GetProperty h=#1 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-tp CreateHash alg=#1 out=set obj=ext/114 secret=2 flags=0x0 -> 0x0 new=#6",
+    "observe pbkdf2-tp HashData h=#6 in=4 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp HashData h=#6 in=4 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp FinishHash h=#6 out=8 flags=0x0 -> 0x0",
+    "observe pbkdf2-tp DestroyHash h=#6 -> 0x0",
+    "observe pbkdf2-close-hmac st=0x0 loaded=yes",
+    "observe pbkdf2-tp CloseAlgorithmProvider h=#1 flags=0x0 -> 0x0",
+    "observe pbkdf2-open-plain st=0x0 h=wrapped loaded=yes",
+    "observe pbkdf2-tp GetHashInterface prov=Minwine Router Provider Keyed alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0",
+    "observe pbkdf2-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#7",
+    "observe pbkdf2-tp GetProperty h=#7 prop=HashBlockLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-plain-prop-keyed size=0x0 size-res=4 st=0x0 res=4 value=0",
+    "observe pbkdf2-tp GetProperty h=#7 prop=IsKeyedHash out=null/0 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-tp GetProperty h=#7 prop=IsKeyedHash out=4 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-plain-2-16 st=0xc0000008",
+    "observe pbkdf2-tp GetProperty h=#7 prop=IsKeyedHash out=4 flags=0x0 -> 0x0 res=4",
+    "observe pbkdf2-close-plain st=0x0 loaded=yes",
+    "observe pbkdf2-tp CloseAlgorithmProvider h=#7 flags=0x0 -> 0x0",
+    "observe pbkdf2-unregister st=0x0 loaded=yes",
+    "observe pbkdf2-child-exit 0",
+    "observe begin-asymsign ",
+    "observe asymsign-register st=0x0",
+    "observe asymsign-open st=0x0 h=wrapped loaded=yes",
+    "observe asymsign-tp DllMain attach reserved=null",
+    "observe asymsign-tp GetAsymmetricEncryptionInterface prov=Minwine Router Provider Strength alg=MinwineToyAsym flags=0x0 -> 0x0 v=1.0",
+    "observe asymsign-tp OpenAlgorithmProvider if=3 alg=MinwineToyAsym flags=0x0 out=set -> 0x0 new=#1",
+    "observe asymsign-tp GetProperty h=#1 prop=PaddingSchemes out=4 flags=0x0 -> 0x0 res=4",
+    "observe asymsign-prop-strength size=0x0 size-res=4 st=0x0 res=4 value=128",
+    "observe asymsign-tp GetProperty h=#1 prop=KeyStrength out=null/0 flags=0x0 -> 0x0 res=4",
+    "observe asymsign-tp GetProperty h=#1 prop=KeyStrength out=4 flags=0x0 -> 0x0 res=4",
+    "observe asymsign-keypair st=0x0 k=wrapped finalize=0x0",
+    "observe asymsign-tp GenerateKeyPair alg=#1 out=set length=512 flags=0x0 -> 0x0 new=#2",
+    "observe asymsign-tp FinalizeKeyPair k=#2 flags=0x0 final-before=0 -> 0x0",
+    "observe asymsign-key-prop-strength size=0x0 size-res=4 st=0x0 res=4 value=128",
+    "observe asymsign-tp GetProperty h=#2 prop=KeyStrength out=null/0 flags=0x0 -> 0x0 res=4",
+    "observe asymsign-tp GetProperty h=#2 prop=KeyStrength out=4 flags=0x0 -> 0x0 res=4",
+    "observe asymsign-sign8 size=0x0 size-res=8 st=0xc000000d res=untouched",
+    "observe asymsign-tp GetProperty h=#2 prop=KeyStrength out=4 flags=0x0 -> 0x0 res=4",
+    "observe asymsign-tp SignHash k=#2 pad=null hash=8 out=null/0 flags=0x0 -> 0x0 res=8",
+    "observe asymsign-tp GetProperty h=#2 prop=KeyStrength out=4 flags=0x0 -> 0x0 res=4",
+    "observe asymsign-sign16 size=0x0 size-res=8 st=0xc000000d res=untouched",
+    "observe asymsign-tp GetProperty h=#2 prop=KeyStrength out=4 flags=0x0 -> 0x0 res=4",
+    "observe asymsign-tp SignHash k=#2 pad=null hash=16 out=null/0 flags=0x0 -> 0x0 res=8",
+    "observe asymsign-tp GetProperty h=#2 prop=KeyStrength out=4 flags=0x0 -> 0x0 res=4",
+    "observe asymsign-verify8-signed skipped=no-signature",
+    "observe asymsign-verify16-signed skipped=no-signature",
+    "observe asymsign-verify8-computed st=0xc000000d sig-len=8",
+    "observe asymsign-tp Encrypt k=#2 in=8 pad=null iv=null/0 out=8 flags=0x0 -> 0x0 res=8",
+    "observe asymsign-verify16-computed st=0xc000000d sig-len=16",
+    "observe asymsign-tp Encrypt k=#2 in=16 pad=null iv=null/0 out=16 flags=0x0 -> 0x0 res=16",
+    "observe asymsign-verify8-wrong st=0xc000000d sig-len=8",
+    "observe asymsign-tp Encrypt k=#2 in=8 pad=null iv=null/0 out=8 flags=0x0 -> 0x0 res=8",
+    "observe asymsign-destroy st=0x0",
+    "observe asymsign-tp DestroyKey k=#2 -> 0x0",
+    "observe asymsign-close st=0x0 loaded=yes",
+    "observe asymsign-tp CloseAlgorithmProvider h=#1 flags=0x0 -> 0x0",
+    "observe asymsign-unregister st=0x0 loaded=yes",
+    "observe asymsign-child-exit 0",
+    "observe begin-enumalg ",
+    "observe enumalg-before-all st=0x0 count=60 list=AES:0x1:0x0,3DES:0x1:0x0,3DES_112:0x1:0x0,XTS-AES:0x1:0x0,DESX:0x1:0x0,DES:0x1:0x0,RC2:0x1:0x0,RC4:0x1:0x0,CHACHA20_POLY1305:0x1:0x0,MinwineToyCipher:0x1:0x0,SHA256:0x2:0x0,SHA384:0x2:0x0,SHA512:0x2:0x0,SHA3-256:0x2:0x0,SHA3-384:0x2:0x0,SHA3-512:0x2:0x0,CSHAKE128:0x2:0x0,CSHAKE256:0x2:0x0,KMAC128:0x2:0x0,KMAC256:0x2:0x0,SHAKE128:0x2:0x0,SHAKE256:0x2:0x0,SHA1:0x2:0x0,MD5:0x2:0x0,MD4:0x2:0x0,MD2:0x2:0x0,AES-GMAC:0x2:0x0,AES-CMAC:0x2:0x0,MinwineToyHash:0x2:0x0,RSA:0x3:0x0,MinwineToyAsym:0x3:0x0,DH:0x4:0x0,ECDH_P256:0x4:0x0,ECDH_P384:0x4:0x0,ECDH_P521:0x4:0x0,ECDH:0x4:0x0,MinwineToyAgree:0x4:0x0,RSA_SIGN:0x5:0x0,ECDSA_P256:0x5:0x0,ECDSA_P384:0x5:0x0,ECDSA_P521:0x5:0x0,ECDSA:0x5:0x0,DSA:0x5:0x0,ML-DSA:0x5:0x0,Composite-ML-DSA:0x5:0x0,MinwineToySign:0x5:0x0,RNG:0x6:0x0,FIPS186DSARNG:0x6:0x0,DUALECRNG:0x6:0x0,MinwineToyRng:0x6:0x0,SP800_108_CTR_HMAC:0x7:0x0,SP800_56A_CONCAT:0x7:0x0,PBKDF2:0x7:0x0,CAPI_KDF:0x7:0x0,TLS1_1_KDF:0x7:0x0,TLS1_2_KDF:0x7:0x0,HKDF:0x7:0x0,MinwineToyKdf:0x7:0x0,ML-KEM:0x8:0x0,Composite-ML-KEM:0x8:0x0",
+    "observe enumalg-before-hash st=0x0 count=19 list=SHA256:0x2:0x0,SHA384:0x2:0x0,SHA512:0x2:0x0,SHA3-256:0x2:0x0,SHA3-384:0x2:0x0,SHA3-512:0x2:0x0,CSHAKE128:0x2:0x0,CSHAKE256:0x2:0x0,KMAC128:0x2:0x0,KMAC256:0x2:0x0,SHAKE128:0x2:0x0,SHAKE256:0x2:0x0,SHA1:0x2:0x0,MD5:0x2:0x0,MD4:0x2:0x0,MD2:0x2:0x0,AES-GMAC:0x2:0x0,AES-CMAC:0x2:0x0,MinwineToyHash:0x2:0x0",
+    "observe enumalg-register st=0x0",
+    "observe enumalg-registered-all st=0x0 count=62 list=AES:0x1:0x0,3DES:0x1:0x0,3DES_112:0x1:0x0,XTS-AES:0x1:0x0,DESX:0x1:0x0,DES:0x1:0x0,RC2:0x1:0x0,RC4:0x1:0x0,CHACHA20_POLY1305:0x1:0x0,MinwineToyCipher:0x1:0x0,MinwineEnumCipher:0x1:0x0,SHA256:0x2:0x0,SHA384:0x2:0x0,SHA512:0x2:0x0,SHA3-256:0x2:0x0,SHA3-384:0x2:0x0,SHA3-512:0x2:0x0,CSHAKE128:0x2:0x0,CSHAKE256:0x2:0x0,KMAC128:0x2:0x0,KMAC256:0x2:0x0,SHAKE128:0x2:0x0,SHAKE256:0x2:0x0,SHA1:0x2:0x0,MD5:0x2:0x0,MD4:0x2:0x0,MD2:0x2:0x0,AES-GMAC:0x2:0x0,AES-CMAC:0x2:0x0,MinwineToyHash:0x2:0x0,MinwineEnumHash:0x2:0x0,RSA:0x3:0x0,MinwineToyAsym:0x3:0x0,DH:0x4:0x0,ECDH_P256:0x4:0x0,ECDH_P384:0x4:0x0,ECDH_P521:0x4:0x0,ECDH:0x4:0x0,MinwineToyAgree:0x4:0x0,RSA_SIGN:0x5:0x0,ECDSA_P256:0x5:0x0,ECDSA_P384:0x5:0x0,ECDSA_P521:0x5:0x0,ECDSA:0x5:0x0,DSA:0x5:0x0,ML-DSA:0x5:0x0,Composite-ML-DSA:0x5:0x0,MinwineToySign:0x5:0x0,RNG:0x6:0x0,FIPS186DSARNG:0x6:0x0,DUALECRNG:0x6:0x0,MinwineToyRng:0x6:0x0,SP800_108_CTR_HMAC:0x7:0x0,SP800_56A_CONCAT:0x7:0x0,PBKDF2:0x7:0x0,CAPI_KDF:0x7:0x0,TLS1_1_KDF:0x7:0x0,TLS1_2_KDF:0x7:0x0,HKDF:0x7:0x0,MinwineToyKdf:0x7:0x0,ML-KEM:0x8:0x0,Composite-ML-KEM:0x8:0x0",
+    "observe enumalg-registered-hash st=0x0 count=20 list=SHA256:0x2:0x0,SHA384:0x2:0x0,SHA512:0x2:0x0,SHA3-256:0x2:0x0,SHA3-384:0x2:0x0,SHA3-512:0x2:0x0,CSHAKE128:0x2:0x0,CSHAKE256:0x2:0x0,KMAC128:0x2:0x0,KMAC256:0x2:0x0,SHAKE128:0x2:0x0,SHAKE256:0x2:0x0,SHA1:0x2:0x0,MD5:0x2:0x0,MD4:0x2:0x0,MD2:0x2:0x0,AES-GMAC:0x2:0x0,AES-CMAC:0x2:0x0,MinwineToyHash:0x2:0x0,MinwineEnumHash:0x2:0x0",
+    "observe enumalg-providers hash=0x0:1:Minwine\\u0020Router\\u0020Provider\\u0020Enum cipher=0x0:1:Minwine\\u0020Router\\u0020Provider\\u0020Enum",
+    "observe enumalg-open-hash st=0x0 h=wrapped loaded=yes",
+    "observe enumalg-tp DllMain attach reserved=null",
+    "observe enumalg-tp GetHashInterface prov=Minwine Router Provider Enum alg=MinwineEnumHash flags=0x0 -> 0x0 v=2.0",
+    "observe enumalg-tp OpenAlgorithmProvider if=2 alg=MinwineEnumHash flags=0x0 out=set -> 0x0 new=#1",
+    "observe enumalg-tp GetProperty h=#1 prop=HashBlockLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe enumalg-close-hash st=0x0 loaded=yes",
+    "observe enumalg-tp CloseAlgorithmProvider h=#1 flags=0x0 -> 0x0",
+    "observe enumalg-open-cipher st=0x0 h=wrapped loaded=yes",
+    "observe enumalg-tp GetCipherInterface prov=Minwine Router Provider Enum alg=MinwineEnumCipher flags=0x0 -> 0x0 v=1.0",
+    "observe enumalg-tp OpenAlgorithmProvider if=1 alg=MinwineEnumCipher flags=0x0 out=set -> 0x0 new=#2",
+    "observe enumalg-close-cipher st=0x0 loaded=yes",
+    "observe enumalg-tp CloseAlgorithmProvider h=#2 flags=0x0 -> 0x0",
+    "observe enumalg-unregister st=0x0 loaded=yes",
+    "observe enumalg-after-all st=0x0 count=60 list=AES:0x1:0x0,3DES:0x1:0x0,3DES_112:0x1:0x0,XTS-AES:0x1:0x0,DESX:0x1:0x0,DES:0x1:0x0,RC2:0x1:0x0,RC4:0x1:0x0,CHACHA20_POLY1305:0x1:0x0,MinwineToyCipher:0x1:0x0,SHA256:0x2:0x0,SHA384:0x2:0x0,SHA512:0x2:0x0,SHA3-256:0x2:0x0,SHA3-384:0x2:0x0,SHA3-512:0x2:0x0,CSHAKE128:0x2:0x0,CSHAKE256:0x2:0x0,KMAC128:0x2:0x0,KMAC256:0x2:0x0,SHAKE128:0x2:0x0,SHAKE256:0x2:0x0,SHA1:0x2:0x0,MD5:0x2:0x0,MD4:0x2:0x0,MD2:0x2:0x0,AES-GMAC:0x2:0x0,AES-CMAC:0x2:0x0,MinwineToyHash:0x2:0x0,RSA:0x3:0x0,MinwineToyAsym:0x3:0x0,DH:0x4:0x0,ECDH_P256:0x4:0x0,ECDH_P384:0x4:0x0,ECDH_P521:0x4:0x0,ECDH:0x4:0x0,MinwineToyAgree:0x4:0x0,RSA_SIGN:0x5:0x0,ECDSA_P256:0x5:0x0,ECDSA_P384:0x5:0x0,ECDSA_P521:0x5:0x0,ECDSA:0x5:0x0,DSA:0x5:0x0,ML-DSA:0x5:0x0,Composite-ML-DSA:0x5:0x0,MinwineToySign:0x5:0x0,RNG:0x6:0x0,FIPS186DSARNG:0x6:0x0,DUALECRNG:0x6:0x0,MinwineToyRng:0x6:0x0,SP800_108_CTR_HMAC:0x7:0x0,SP800_56A_CONCAT:0x7:0x0,PBKDF2:0x7:0x0,CAPI_KDF:0x7:0x0,TLS1_1_KDF:0x7:0x0,TLS1_2_KDF:0x7:0x0,HKDF:0x7:0x0,MinwineToyKdf:0x7:0x0,ML-KEM:0x8:0x0,Composite-ML-KEM:0x8:0x0",
+    "observe enumalg-after-hash st=0x0 count=19 list=SHA256:0x2:0x0,SHA384:0x2:0x0,SHA512:0x2:0x0,SHA3-256:0x2:0x0,SHA3-384:0x2:0x0,SHA3-512:0x2:0x0,CSHAKE128:0x2:0x0,CSHAKE256:0x2:0x0,KMAC128:0x2:0x0,KMAC256:0x2:0x0,SHAKE128:0x2:0x0,SHAKE256:0x2:0x0,SHA1:0x2:0x0,MD5:0x2:0x0,MD4:0x2:0x0,MD2:0x2:0x0,AES-GMAC:0x2:0x0,AES-CMAC:0x2:0x0,MinwineToyHash:0x2:0x0",
+    "observe enumalg-child-exit 0",
+    "observe begin-objlen ",
+    "observe objlen-sizes-register st=0x0",
+    "observe objlen-sizes-open-hash st=0x0 h=wrapped loaded=yes",
+    "observe objlen-tp DllMain attach reserved=null",
+    "observe objlen-tp GetHashInterface prov=Minwine Router Provider Sizes alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0",
+    "observe objlen-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#1",
+    "observe objlen-tp GetProperty h=#1 prop=HashBlockLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe objlen-sizes-open-cipher st=0x0 h=wrapped loaded=yes",
+    "observe objlen-tp GetCipherInterface prov=Minwine Router Provider Sizes alg=MinwineToyCipher flags=0x0 -> 0x0 v=1.0",
+    "observe objlen-tp OpenAlgorithmProvider if=1 alg=MinwineToyCipher flags=0x0 out=set -> 0x0 new=#2",
+    "observe objlen-sizes-hash-objlen size=0x0 size-res=4 st=0x0 res=4 value=270",
+    "observe objlen-tp GetProperty h=#1 prop=ObjectLength out=null/0 flags=0x0 -> 0x0 res=4",
+    "observe objlen-tp GetProperty h=#1 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe objlen-sizes-hash-create-buffer st=0x0 h=wrapped at-buffer=yes size=270 tpob=no",
+    "observe objlen-tp CreateHash alg=#1 out=set obj=base+48/222 secret=null/0 flags=0x0 -> 0x0 new=#3",
+    "observe objlen-sizes-hash-create-null st=0x0 h=wrapped at-buffer=no size=0",
+    "observe objlen-tp GetProperty h=#1 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe objlen-tp CreateHash alg=#1 out=set obj=ext/222 secret=null/0 flags=0x0 -> 0x0 new=#4",
+    "observe objlen-sizes-hash-data st=0x0",
+    "observe objlen-tp HashData h=#3 in=3 flags=0x0 -> 0x0",
+    "observe objlen-sizes-hash-finish st=0x0 out=b5ec904f59485348",
+    "observe objlen-tp FinishHash h=#3 out=8 flags=0x0 -> 0x0",
+    "observe objlen-sizes-hash-destroy-buffer st=0x0",
+    "observe objlen-tp DestroyHash h=#3 -> 0x0",
+    "observe objlen-sizes-hash-destroy-null st=0x0",
+    "observe objlen-tp DestroyHash h=#4 -> 0x0",
+    "observe objlen-sizes-cipher-objlen size=0x0 size-res=4 st=0x0 res=4 value=102",
+    "observe objlen-tp GetProperty h=#2 prop=ObjectLength out=null/0 flags=0x0 -> 0x0 res=4",
+    "observe objlen-tp GetProperty h=#2 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe objlen-sizes-key-buffer st=0x0 k=wrapped at-buffer=yes",
+    "observe objlen-tp GenerateKey alg=#2 out=set obj=base+8224/70 secret=9 flags=0x0 -> 0x0 new=#5",
+    "observe objlen-sizes-key-buffer-tpob size=102 tpob=no",
+    "observe objlen-sizes-key-null st=0x0 k=wrapped at-buffer=no",
+    "observe objlen-tp GetProperty h=#2 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe objlen-tp GenerateKey alg=#2 out=set obj=ext/70 secret=9 flags=0x0 -> 0x0 new=#6",
+    "observe objlen-sizes-key-destroy-buffer st=0x0",
+    "observe objlen-tp DestroyKey k=#5 -> 0x0",
+    "observe objlen-sizes-key-destroy-null st=0x0",
+    "observe objlen-tp DestroyKey k=#6 -> 0x0",
+    "observe objlen-sizes-close-hash st=0x0 loaded=yes",
+    "observe objlen-tp CloseAlgorithmProvider h=#1 flags=0x0 -> 0x0",
+    "observe objlen-sizes-close-cipher st=0x0 loaded=yes",
+    "observe objlen-tp CloseAlgorithmProvider h=#2 flags=0x0 -> 0x0",
+    "observe objlen-sizes-unregister st=0x0 loaded=yes",
+    "observe objlen-odd-register st=0x0",
+    "observe objlen-odd-open-hash st=0x0 h=wrapped loaded=yes",
+    "observe objlen-tp GetHashInterface prov=Minwine Router Provider Odd alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0",
+    "observe objlen-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#7",
+    "observe objlen-tp GetProperty h=#7 prop=HashBlockLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe objlen-odd-open-cipher st=0x0 h=wrapped loaded=yes",
+    "observe objlen-tp GetCipherInterface prov=Minwine Router Provider Odd alg=MinwineToyCipher flags=0x0 -> 0x0 v=1.0",
+    "observe objlen-tp OpenAlgorithmProvider if=1 alg=MinwineToyCipher flags=0x0 out=set -> 0x0 new=#8",
+    "observe objlen-odd-hash-objlen size=0x0 size-res=4 st=0x0 res=4 value=169",
+    "observe objlen-tp GetProperty h=#7 prop=ObjectLength out=null/0 flags=0x0 -> 0x0 res=4",
+    "observe objlen-tp GetProperty h=#7 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe objlen-odd-hash-create-buffer st=0x0 h=wrapped at-buffer=yes size=169 tpob=no",
+    "observe objlen-tp CreateHash alg=#7 out=set obj=base+48/121 secret=null/0 flags=0x0 -> 0x0 new=#9",
+    "observe objlen-odd-hash-create-null st=0x0 h=wrapped at-buffer=no size=0",
+    "observe objlen-tp GetProperty h=#7 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe objlen-tp CreateHash alg=#7 out=set obj=ext/121 secret=null/0 flags=0x0 -> 0x0 new=#10",
+    "observe objlen-odd-hash-data st=0x0",
+    "observe objlen-tp HashData h=#9 in=3 flags=0x0 -> 0x0",
+    "observe objlen-odd-hash-finish st=0x0 out=b5ec904f59485348",
+    "observe objlen-tp FinishHash h=#9 out=8 flags=0x0 -> 0x0",
+    "observe objlen-odd-hash-destroy-buffer st=0x0",
+    "observe objlen-tp DestroyHash h=#9 -> 0x0",
+    "observe objlen-odd-hash-destroy-null st=0x0",
+    "observe objlen-tp DestroyHash h=#10 -> 0x0",
+    "observe objlen-odd-cipher-objlen size=0x0 size-res=4 st=0x0 res=4 value=95",
+    "observe objlen-tp GetProperty h=#8 prop=ObjectLength out=null/0 flags=0x0 -> 0x0 res=4",
+    "observe objlen-tp GetProperty h=#8 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe objlen-odd-key-buffer st=0x0 k=wrapped at-buffer=yes",
+    "observe objlen-tp GenerateKey alg=#8 out=set obj=base+8224/63 secret=9 flags=0x0 -> 0x0 new=#11",
+    "observe objlen-odd-key-buffer-tpob size=95 tpob=no",
+    "observe objlen-odd-key-null st=0x0 k=wrapped at-buffer=no",
+    "observe objlen-tp GetProperty h=#8 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4",
+    "observe objlen-tp GenerateKey alg=#8 out=set obj=ext/63 secret=9 flags=0x0 -> 0x0 new=#12",
+    "observe objlen-odd-key-destroy-buffer st=0x0",
+    "observe objlen-tp DestroyKey k=#11 -> 0x0",
+    "observe objlen-odd-key-destroy-null st=0x0",
+    "observe objlen-tp DestroyKey k=#12 -> 0x0",
+    "observe objlen-odd-close-hash st=0x0 loaded=yes",
+    "observe objlen-tp CloseAlgorithmProvider h=#7 flags=0x0 -> 0x0",
+    "observe objlen-odd-close-cipher st=0x0 loaded=yes",
+    "observe objlen-tp CloseAlgorithmProvider h=#8 flags=0x0 -> 0x0",
+    "observe objlen-odd-unregister st=0x0 loaded=yes",
+    "observe objlen-child-exit 0",
+    "observe begin-provorder ",
+    "observe provorder-register-order-c st=0x0",
+    "observe provorder-register-order-a st=0x0",
+    "observe provorder-register-order-b st=0x0",
+    "observe provorder-enum providers=0x0:10:Minwine\\u0020Router\\u0020Provider:Minwine\\u0020Router\\u0020Provider\\u0020V1:Minwine\\u0020Router\\u0020Provider\\u0020V0:Minwine\\u0020Router\\u0020Provider\\u0020Fail:Minwine\\u0020Router\\u0020Provider\\u0020NoTable:Minwine\\u0020Router\\u0020Provider\\u0020NullTable:Minwine\\u0020Router\\u0020Provider\\u0020NoProps:Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020C:Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020A:Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020B",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider time-rank=2",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider/UM time-rank=2",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM name=Image type=1 len=62 data=minwine_m9_bcrypt_testprov.dll\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider/UM/00000001 time-rank=2",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000001 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000001 name=Functions type=7 len=36 data=MinwineToyCipher\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider/UM/00000002 time-rank=2",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000002 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000002 name=Functions type=7 len=32 data=MinwineToyHash\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider/UM/00000003 time-rank=2",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000003 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000003 name=Functions type=7 len=32 data=MinwineToyAsym\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider/UM/00000004 time-rank=2",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000004 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000004 name=Functions type=7 len=34 data=MinwineToyAgree\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider/UM/00000005 time-rank=2",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000005 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000005 name=Functions type=7 len=32 data=MinwineToySign\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider/UM/00000006 time-rank=2",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000006 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000006 name=Functions type=7 len=30 data=MinwineToyRng\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider/UM/00000007 time-rank=2",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000007 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider/UM/00000007 name=Functions type=7 len=30 data=MinwineToyKdf\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020V1 time-rank=3",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020V1/UM time-rank=3",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020V1/UM name=Image type=1 len=62 data=minwine_m9_bcrypt_testprov.dll\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020V1/UM/00000002 time-rank=3",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020V1/UM/00000002 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020V1/UM/00000002 name=Functions type=7 len=32 data=MinwineToyHash\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020V0 time-rank=4",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020V0/UM time-rank=4",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020V0/UM name=Image type=1 len=62 data=minwine_m9_bcrypt_testprov.dll\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020V0/UM/00000002 time-rank=4",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020V0/UM/00000002 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020V0/UM/00000002 name=Functions type=7 len=32 data=MinwineToyHash\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Fail time-rank=5",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Fail/UM time-rank=5",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Fail/UM name=Image type=1 len=62 data=minwine_m9_bcrypt_testprov.dll\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Fail/UM/00000002 time-rank=5",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Fail/UM/00000002 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Fail/UM/00000002 name=Functions type=7 len=32 data=MinwineToyHash\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020NoTable time-rank=6",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020NoTable/UM time-rank=6",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020NoTable/UM name=Image type=1 len=62 data=minwine_m9_bcrypt_testprov.dll\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020NoTable/UM/00000002 time-rank=6",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020NoTable/UM/00000002 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020NoTable/UM/00000002 name=Functions type=7 len=32 data=MinwineToyHash\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020NullTable time-rank=7",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020NullTable/UM time-rank=7",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020NullTable/UM name=Image type=1 len=62 data=minwine_m9_bcrypt_testprov.dll\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020NullTable/UM/00000002 time-rank=7",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020NullTable/UM/00000002 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020NullTable/UM/00000002 name=Functions type=7 len=32 data=MinwineToyHash\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020NoProps time-rank=8",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020NoProps/UM time-rank=8",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020NoProps/UM name=Image type=1 len=62 data=minwine_m9_bcrypt_testprov.dll\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020NoProps/UM/00000002 time-rank=8",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020NoProps/UM/00000002 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020NoProps/UM/00000002 name=Functions type=7 len=32 data=MinwineToyHash\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020C time-rank=9",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020C/UM time-rank=9",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020C/UM name=Image type=1 len=62 data=minwine_m9_bcrypt_testprov.dll\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020C/UM/00000002 time-rank=9",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020C/UM/00000002 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020C/UM/00000002 name=Functions type=7 len=32 data=MinwineToyHash\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020A time-rank=10",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020A/UM time-rank=10",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020A/UM name=Image type=1 len=62 data=minwine_m9_bcrypt_testprov.dll\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020A/UM/00000002 time-rank=10",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020A/UM/00000002 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020A/UM/00000002 name=Functions type=7 len=32 data=MinwineToyHash\\u0000\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020B time-rank=11",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020B/UM time-rank=11",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020B/UM name=Image type=1 len=62 data=minwine_m9_bcrypt_testprov.dll\\u0000",
+    "observe provorder-key providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020B/UM/00000002 time-rank=11",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020B/UM/00000002 name=Flags type=4 len=4 data=01000000",
+    "observe provorder-value providers Minwine\\u0020Router\\u0020Provider\\u0020Order\\u0020B/UM/00000002 name=Functions type=7 len=32 data=MinwineToyHash\\u0000\\u0000",
+    "observe provorder-key providers (root) time-rank=11",
+    "observe provorder-key configuration (root) time-rank=1",
+    "observe provorder-unregister-order-c st=0x0 loaded=no",
+    "observe provorder-unregister-order-a st=0x0 loaded=no",
+    "observe provorder-unregister-order-b st=0x0 loaded=no",
+    "observe provorder-enum-after providers=0x0:7:Minwine\\u0020Router\\u0020Provider:Minwine\\u0020Router\\u0020Provider\\u0020V1:Minwine\\u0020Router\\u0020Provider\\u0020V0:Minwine\\u0020Router\\u0020Provider\\u0020Fail:Minwine\\u0020Router\\u0020Provider\\u0020NoTable:Minwine\\u0020Router\\u0020Provider\\u0020NullTable:Minwine\\u0020Router\\u0020Provider\\u0020NoProps",
+    "observe provorder-child-exit 0",
     "observe begin-cleanup ",
     "observe cleanup-sweep fnprov-removed=0 fn-removed=0 unregistered=7",
     "observe cleanup-copy-delete st=ok loaded=no",
@@ -698,18 +1026,16 @@ static const char *const R3[] = {
     "observe final loaded=no",
     "m9 bcrypt router probe: done",
 };
-// END r3
-#define NR3 (sizeof R3 / sizeof R3[0])
+// END r4
+#define NR4 (sizeof R4 / sizeof R4[0])
 
 // ------------------------------------------------------------ the comparison rules
 
-#define ENUM_ORDER "BCryptEnumProviders' registration order is kept nowhere minwine can read; the status and count are compared, the names as a set (D645 item 8)"
+#define TIME_RANKS "26100's registry gives the keys one registration writes one last-write time, minwine's gives each key its own; the registrations' order is compared in every providers= line (D647 item 6)"
 
 /// What is not compared exactly: (key, reason), printed at the start.
 static const char *const MASKS[][2] = {
-    {"setup-enum providers", ENUM_ORDER},
-    {"unnamed-*-after-add providers", ENUM_ORDER},
-    {"unnamed-*-restored providers", ENUM_ORDER},
+    {"provorder-key time-rank", TIME_RANKS},
 };
 
 static unsigned rc_len(const char *s) {
@@ -722,16 +1048,6 @@ static unsigned rc_len(const char *s) {
 static int rc_starts(const char *s, const char *p) {
     while (*p)
         if (*s++ != *p++)
-            return 0;
-    return 1;
-}
-
-static int rc_ends(const char *s, unsigned n, const char *p) {
-    unsigned pn = rc_len(p);
-    if (pn > n)
-        return 0;
-    for (unsigned i = 0; i < pn; i++)
-        if (s[n - pn + i] != p[i])
             return 0;
     return 1;
 }
@@ -753,91 +1069,18 @@ static unsigned rc_tok(const char *s) {
     return n;
 }
 
-/// setup-enum, unnamed-*-after-add, unnamed-*-restored: providers= is a set.
-static int is_set_line(const char *l) {
-    if (!rc_starts(l, "observe "))
-        return 0;
-    const char *k = l + 8;
-    unsigned kn = rc_tok(k);
-    if (rc_eq(k, kn, "setup-enum", 10))
-        return 1;
-    return rc_starts(k, "unnamed-") && (rc_ends(k, kn, "-after-add") || rc_ends(k, kn, "-restored"));
-}
-
-/// The i-th ':'-separated field of `s` (n bytes): its start (and length
-/// in *len), or 0 when `s` has fewer fields.
-static const char *rc_field(const char *s, unsigned n, unsigned i, unsigned *len) {
-    unsigned at = 0;
-    for (unsigned f = 0; f < i; f++) {
-        while (at < n && s[at] != ':')
-            at++;
-        if (at == n)
-            return 0;
-        at++;
-    }
-    unsigned e = at;
-    while (e < n && s[e] != ':')
-        e++;
-    *len = e - at;
-    return s + at;
-}
-
-static unsigned rc_count_fields(const char *s, unsigned n) {
-    unsigned c = 1;
-    for (unsigned i = 0; i < n; i++)
-        c += s[i] == ':';
-    return c;
-}
-
-/// How often the name `x` is among the names (fields 2..) of `s`.
-static unsigned rc_occurs(const char *s, unsigned n, const char *x, unsigned xn) {
-    unsigned c = 0, total = rc_count_fields(s, n);
-    for (unsigned i = 2; i < total; i++) {
-        unsigned fl;
-        const char *f = rc_field(s, n, i, &fl);
-        if (f && rc_eq(f, fl, x, xn))
-            c++;
-    }
-    return c;
-}
-
-/// "providers=<status>:<count>:<name>:...": status and count exact, the
-/// names as a multiset.
-static int same_providers(const char *w, unsigned wn, const char *g, unsigned gn) {
-    unsigned nw = rc_count_fields(w, wn), ng = rc_count_fields(g, gn);
-    if (nw != ng)
-        return 0;
-    if (nw < 3)
-        return rc_eq(w, wn, g, gn);
-    for (unsigned i = 0; i < 2; i++) {
-        unsigned a, b;
-        const char *fa = rc_field(w, wn, i, &a), *fb = rc_field(g, gn, i, &b);
-        if (!fa || !fb || !rc_eq(fa, a, fb, b))
-            return 0;
-    }
-    for (unsigned i = 2; i < nw; i++) {
-        unsigned xl;
-        const char *x = rc_field(w, wn, i, &xl);
-        if (!x || rc_occurs(w, wn, x, xl) != rc_occurs(g, gn, x, xl))
-            return 0;
-    }
-    return 1;
-}
-
-/// One line of r3 against one line the child printed.
+/// One line of r4 against one line the child printed: exact, but a
+/// provorder-key line's time-rank= field.
 static int same_line(const char *w, const char *g) {
     unsigned wn = rc_len(w), gn = rc_len(g);
-    if (!is_set_line(w) || !is_set_line(g))
+    static const char key[] = "observe provorder-key ";
+    if (!rc_starts(w, key) || !rc_starts(g, key))
         return rc_eq(w, wn, g, gn);
     unsigned i = 0, j = 0;
     for (;;) {
         unsigned a = rc_tok(w + i), b = rc_tok(g + j);
-        if (rc_starts(w + i, "providers=") && rc_starts(g + j, "providers=")) {
-            if (!same_providers(w + i + 10, a - 10, g + j + 10, b - 10))
-                return 0;
-        } else if (!rc_eq(w + i, a, g + j, b)) {
+        if (!(rc_starts(w + i, "time-rank=") && rc_starts(g + j, "time-rank=")) && !rc_eq(w + i, a, g + j, b))
             return 0;
-        }
         i += a;
         j += b;
         if (!w[i] || !g[j])
@@ -857,23 +1100,7 @@ static unsigned ngot_;
 static WCHAR rc_self_[MAX_PATH + 1];
 static WCHAR rc_cmd_[MAX_PATH + 160];
 
-// The probe's families after r3's (slice 3e, run r4's): skipped, and their
-// "observe family-skipped <family>" lines left out of the comparison.
-static const char *const R4_ONLY[] = {"multi", "pbkdf2", "asymsign", "enumalg", "objlen", "provorder"};
-#define R4_SKIP L" --probe --skip-multi --skip-pbkdf2 --skip-asymsign --skip-enumalg --skip-objlen --skip-provorder"
-
-/// Is `l` the probe's "observe family-skipped <f>" for one of R4_ONLY?
-static int r4_skip_line(const char *l) {
-    static const char p[] = "observe family-skipped ";
-    if (!rc_starts(l, p))
-        return 0;
-    for (unsigned i = 0; i < N(R4_ONLY); i++)
-        if (same(l + sizeof p - 1, R4_ONLY[i]))
-            return 1;
-    return 0;
-}
-
-/// Run this program as "--probe" (R4_SKIP's skips), keep its stdout and stderr (one pipe);
+/// Run this program as "--probe", keep its stdout and stderr (one pipe);
 /// its exit code, or -1 when it did not start, -2 when it did not end.
 static long long run_probe(void) {
     DWORD n = GetModuleFileNameW(0, rc_self_, MAX_PATH);
@@ -882,7 +1109,7 @@ static long long run_probe(void) {
     *c++ = '"';
     c = wput(c, rc_self_);
     *c++ = '"';
-    wput(c, R4_SKIP);
+    wput(c, L" --probe");
     SECURITY_ATTRIBUTES sa = {sizeof sa, 0, TRUE};
     HANDLE rd = 0, wr = 0;
     if (!CreatePipe(&rd, &wr, &sa, 0))
@@ -977,22 +1204,15 @@ void entry(void) {
     }
     long long code = run_probe();
     split_lines();
-    // r3's and the child's lines, every one (the provider's DllMain
+    // r4's and the child's lines, every one (the provider's DllMain
     // records included: minwine loads and unloads the image as 26100 does,
     // D645 item 6).
-    static unsigned wi[N(R3)], gi[GOT_MAX];
-    unsigned nw = 0, ng = 0;
-    for (unsigned i = 0; i < NR3; i++)
-        wi[nw++] = i;
-    for (unsigned i = 0; i < ngot_; i++)
-        if (!r4_skip_line(got_[i]))
-            gi[ng++] = i;
-    unsigned n = nw > ng ? nw : ng;
+    unsigned n = NR4 > ngot_ ? NR4 : ngot_;
     for (unsigned k = 0; k < n; k++) {
-        const char *w = k < nw ? R3[wi[k]] : 0;
-        const char *g = k < ng ? got_[gi[k]] : 0;
+        const char *w = k < NR4 ? R4[k] : 0;
+        const char *g = k < ngot_ ? got_[k] : 0;
         if (!w || !g || !same_line(w, g))
-            mismatch(w ? (long long)wi[k] + 1 : -1, w, g);
+            mismatch(w ? (long long)k + 1 : -1, w, g);
     }
     if (gover_) {
         failures_++;

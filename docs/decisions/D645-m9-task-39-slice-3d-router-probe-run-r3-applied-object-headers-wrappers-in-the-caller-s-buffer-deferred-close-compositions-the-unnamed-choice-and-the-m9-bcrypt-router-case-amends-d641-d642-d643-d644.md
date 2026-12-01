@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** D646
+- **Amended by:** D646, D647
 - **Superseded by:** —
 
 **Decision.** Router probe run r3 drove the test provider through every

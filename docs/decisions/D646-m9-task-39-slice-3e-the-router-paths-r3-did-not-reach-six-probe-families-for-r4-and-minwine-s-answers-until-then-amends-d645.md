@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D647
 - **Superseded by:** —
 
 **Decision.** D645 left six router paths as inferences, because router

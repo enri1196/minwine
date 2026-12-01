@@ -215,6 +215,12 @@ pub trait Registry {
     /// the key or the value is absent: [`POLICY`]'s `Functions`, outside
     /// [`ROOT`] (D639 item 3).
     fn policy(&mut self) -> Result<Option<(u32, Vec<u8>)>, u32>;
+    /// The key's last-write time (`KEY_BASIC_INFORMATION.LastWriteTime`),
+    /// which orders registrations as 26100 lists them (D647 item 6); a
+    /// registry without times answers 0 for every key.
+    fn written(&mut self, _path: &[&[u16]]) -> Result<u64, u32> {
+        Ok(0)
+    }
 }
 
 /// The group policy key whose `Functions` orders Schannel's cipher suites

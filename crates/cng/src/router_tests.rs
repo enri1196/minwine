@@ -418,3 +418,26 @@ fn a_provider_image_is_its_file_name() {
     assert_eq!(f("D:/a/b/m9_bcrypt_testprov.dll"), "m9_bcrypt_testprov.dll");
     assert_eq!(f(r"dir\"), "");
 }
+
+/// Registered algorithms follow the last built-in of their class, in
+/// registration order, flags 0 (D647 item 4: router probe r4
+/// `enumalg-registered-all`).
+#[test]
+fn registered_algorithms_follow_their_class() {
+    let cipher = w("MinwineToyCipher");
+    let cipher2 = w("MinwineEnumCipher");
+    let hash = w("MinwineToyHash");
+    let extra: Vec<(&[u16], u32)> = std::vec![(&cipher, 1), (&hash, 2), (&cipher2, 1)];
+    let names: Vec<(String, u32, u32)> =
+        crate::open::enum_order(0, &extra).into_iter().map(|(n, c, f)| (String::from_utf16_lossy(&n), c, f)).collect();
+    let at = |n: &str| names.iter().position(|(x, _, _)| x == n).unwrap();
+    assert_eq!(at("MinwineToyCipher"), at("CHACHA20_POLY1305") + 1);
+    assert_eq!(at("MinwineEnumCipher"), at("MinwineToyCipher") + 1);
+    assert_eq!(at("SHA256"), at("MinwineEnumCipher") + 1);
+    assert_eq!(names[at("MinwineToyHash")].2, 0);
+    assert_eq!(names.len(), crate::open::enumerated(0).count() + 3);
+    // The hash list alone: the hash after the hashes, the ciphers left out.
+    let hashes = crate::open::enum_order(2, &[(&hash, 2)]);
+    assert_eq!(String::from_utf16_lossy(&hashes.last().unwrap().0), "MinwineToyHash");
+    assert_eq!(crate::open::enum_order(0, &[]).len(), crate::open::enumerated(0).count());
+}

@@ -601,6 +601,20 @@ pub fn registrations(r: &mut impl Registry) -> Result<Vec<(W, Registration)>, u3
     Ok(out)
 }
 
+/// Every registration in registration order (D647 item 6): its key's
+/// last-write time, oldest first, the registry's order among equal times
+/// (router probe r4 `provorder-enum` follows `time-rank=`, not the names).
+pub fn registrations_by_time(r: &mut impl Registry) -> Result<Vec<(W, Registration)>, u32> {
+    let all = registrations(r)?;
+    let mut timed = Vec::with_capacity(all.len());
+    for (k, reg) in all {
+        let t = r.written(&provider_path(&k).parts())?;
+        timed.push((t, k, reg));
+    }
+    timed.sort_by_key(|(t, _, _)| *t);
+    Ok(timed.into_iter().map(|(_, k, reg)| (k, reg)).collect())
+}
+
 /// `BCryptEnumRegisteredProviders` (r1 `registered-list-*`): the
 /// registry's order, as for contexts.
 pub fn enum_registered(r: &mut impl Registry) -> Result<Block, u32> {

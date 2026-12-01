@@ -456,7 +456,16 @@ pub fn get_property(w: &W, name: u64, output: u64, cb: u32, result: u64, flags: 
     if st == SUCCESS && output != 0 && cb >= 4 && name != 0 && is_object_length(name) {
         ptr::write_u32(output, cr::caller_object_length(w.r.iface, ptr::read_u32(output)));
     }
+    // D647 item 1: `MultiObjectLength`'s cbPerObject gains the overhead.
+    if st == SUCCESS && output != 0 && cb >= 8 && name != 0 && is_named(name, &MULTI_OBJECT_LENGTH) {
+        ptr::write_u32(output, cr::caller_multi_length(ptr::read_u32(output)));
+    }
     st
+}
+
+/// Is the NUL-terminated string at `name` exactly `want` (NUL-terminated)?
+fn is_named(name: u64, want: &[u16]) -> bool {
+    want.iter().enumerate().all(|(i, &u)| ptr::read_u16(name + 2 * i as u64) == u)
 }
 
 /// Is the NUL-terminated string at `name` exactly `ObjectLength`?
@@ -491,19 +500,27 @@ pub fn create_multi_hash(
     cb_secret: u32,
     flags: u32,
 ) -> u32 {
-    let mut m = [0u32; 2];
-    let mut got = 0u32;
-    let st = call(
-        &w.r,
-        Op::GetProperty,
-        &[w.r.handle, MULTI_OBJECT_LENGTH.as_ptr() as u64, m.as_mut_ptr() as u64, 8, ptr::addr_of(&mut got), 0],
-    );
-    if st != SUCCESS {
-        return st;
-    }
-    let Some(length) = cr::multi_length(m[0], m[1], n) else { return INVALID_PARAMETER };
+    // With a caller's buffer nothing is asked (D647 item 1: r4
+    // `multi-create-objlen`, `-multilen`); without, MultiObjectLength sizes
+    // the router's block (r4 `multi-create-null … obj=ext/102`).
+    let length = if buffer != 0 {
+        None
+    } else {
+        let mut m = [0u32; 2];
+        let mut got = 0u32;
+        let st = call(
+            &w.r,
+            Op::GetProperty,
+            &[w.r.handle, MULTI_OBJECT_LENGTH.as_ptr() as u64, m.as_mut_ptr() as u64, 8, ptr::addr_of(&mut got), 0],
+        );
+        if st != SUCCESS {
+            return st;
+        }
+        let Some(length) = cr::multi_length(m[0], m[1], n) else { return INVALID_PARAMETER };
+        Some(length)
+    };
     let h = w.r.handle;
-    make(w, Op::CreateMultiHash, out, Some((buffer, cb)), Some(length), |o, b, len| {
+    make(w, Op::CreateMultiHash, out, Some((buffer, cb)), length, |o, b, len| {
         alloc::vec![h, o, u64::from(n), b, u64::from(len), secret, u64::from(cb_secret), u64::from(flags)]
     })
 }
@@ -628,27 +645,20 @@ pub fn import_key_pair(w: &W, import_key: u64, blob: u64, out: u64, input: u64, 
 
 /// `BCryptSignHash`: the arguments after the key (`pPaddingInfo`,
 /// `pbInput`, `cbInput`, `pbOutput`, `cbOutput`, `pcbResult`, `dwFlags`).
-/// An asymmetric encryption table's key asks its `KeyStrength`, whose
-/// refusal is the status; its `SignHash` entry is not called (D645 item 5:
-/// r3 `asym-sign st=0xc00000bb`). Past an answer (D646 item 3, to check
-/// (probe, asymsign) in r4): a size query answers the key's length in
-/// bytes; a signature is the key's private operation, its `Decrypt` entry,
-/// over the hash with the caller's padding and flags.
+/// An asymmetric encryption table's key asks its `KeyStrength` first,
+/// whose refusal is the status (D645 item 5). Past an answer (D647 item 3:
+/// router probe r4 `asymsign-sign8`, `-sign16`): a size query (no output)
+/// goes to the table's `SignHash` entry; a signature into a buffer answers
+/// `STATUS_INVALID_PARAMETER` without calling the provider, with no padding
+/// information and flags 0 (other paddings and flags are to check).
 pub fn sign_hash(w: &W, a: [u64; 7]) -> u32 {
     if w.r.iface == cng::class::ASYMMETRIC_ENCRYPTION && w.r.kind == Kind::Key {
-        let bits = match dword_property(&w.r, &KEY_STRENGTH) {
-            Ok(b) => b,
-            Err(e) => return e,
-        };
-        let (info, input, cb_input, output, cb_output, result, flags) = (a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
-        if output == 0 {
-            if result == 0 {
-                return INVALID_PARAMETER;
-            }
-            ptr::write_u32(result, bits.div_ceil(8));
-            return SUCCESS;
+        if let Err(e) = dword_property(&w.r, &KEY_STRENGTH) {
+            return e;
         }
-        return call(&w.r, Op::Decrypt, &[w.r.handle, input, cb_input, info, 0, 0, output, cb_output, result, flags]);
+        if a[3] != 0 {
+            return INVALID_PARAMETER;
+        }
     }
     call(&w.r, Op::SignHash, &[w.r.handle, a[0], a[1], a[2], a[3], a[4], a[5], a[6]])
 }
@@ -683,9 +693,11 @@ pub fn verify_signature(w: &W, a: [u64; 6]) -> u32 {
         if st != SUCCESS {
             return st;
         }
-        let got = &buf[..(res as usize).min(buf.len())];
-        let want = if hash == 0 { &[][..] } else { ptr::bytes(hash, cb_hash as usize) };
-        return if got == want { SUCCESS } else { INVALID_PARAMETER };
+        // r4 answers STATUS_INVALID_PARAMETER even where the result equals
+        // the hash (D647 item 3: `asymsign-verify8-computed`): with no
+        // padding information and flags 0 no signature of r4 verifies.
+        let _ = (hash, cb_hash);
+        return INVALID_PARAMETER;
     }
     call(&w.r, Op::VerifySignature, &[w.r.handle, a[0], a[1], a[2], a[3], a[4], a[5]])
 }
@@ -811,6 +823,16 @@ pub fn pbkdf2(
         Ok(n) => n as usize,
         Err(e) => return e,
     };
+    // One ObjectLength and one block for every PRF hash (D647 item 2).
+    let length = match dword_property(&w.r, &OBJECT_LENGTH) {
+        Ok(n) => n,
+        Err(e) => return e,
+    };
+    let Some(n) = length.checked_add(cr::PBKDF2_EXTRA) else { return NO_MEMORY };
+    let block = im::RtlAllocateHeap(process_heap(), HEAP_ZERO_MEMORY, u64::from(n));
+    if block == 0 {
+        return NO_MEMORY;
+    }
     ptr::probe_read(password, u64::from(cb_password));
     ptr::probe_read(salt, u64::from(cb_salt));
     ptr::probe_write(out, u64::from(cb_out));
@@ -818,15 +840,25 @@ pub fn pbkdf2(
     let mut buf: Vec<u8> = alloc::vec![0; cb_out as usize];
     let r = cr::pbkdf2(hlen, &s, rounds, &mut buf, |parts, o| {
         let p: Vec<(u64, u32)> = parts.iter().map(|x| (x.as_ptr() as u64, x.len() as u32)).collect();
-        match hash_once(&w.r, (password, cb_password), &p, (o.as_mut_ptr() as u64, o.len() as u32)) {
-            SUCCESS => Ok(()),
-            e => Err(e),
+        let mut h = 0u64;
+        let st = call(
+            &w.r,
+            Op::CreateHash,
+            &[w.r.handle, ptr::addr_of(&mut h), block, u64::from(n), password, u64::from(cb_password), 0],
+        );
+        if st != SUCCESS {
+            return Err(st);
         }
+        let hash = w.r.child(Op::CreateHash, h);
+        let st = feed(&hash, &p, (o.as_mut_ptr() as u64, o.len() as u32));
+        let _ = call(&hash, Op::DestroyHash, &[h]);
+        if st == SUCCESS { Ok(()) } else { Err(st) }
     });
     if r.is_ok() {
         ptr::copy(out, buf.as_ptr() as u64, u64::from(cb_out));
     }
     cng::hash::wipe(&mut buf);
+    free_block(block);
     r.err().unwrap_or(SUCCESS)
 }
 
