@@ -113,7 +113,7 @@ runner's security settings is changed; the runner user's microphone
 consent for desktop programs is set to Allow, a per-user privacy setting
 on an ephemeral runner (D511).
 
-## 2. Cryptography for Tasks 36–38 (selected; Task 36's set fixed by D580, D586 and D590; Task 37's by D609)
+## 2. Cryptography for Tasks 36–38 (selected; Task 36's set fixed by D580, D586 and D590; Task 37's by D609; Task 38's by D617, its allocator open)
 
 The plan requires mature, permissively licensed primitives and no hand-written
 cryptography. The selection is the RustCrypto family (D238). It is pure Rust,
@@ -132,6 +132,14 @@ were read on crates.io on 2026-12-01 (each its newest release and newest
 stable, no newer release candidate) and built the same way (D609 item 4,
 logs in `target/m9/task-37/s1/`); they share `cipher` 0.5.2, `aead` 0.6.1
 and `crypto-common` 0.2.2 with `aes` 0.9.4, with no trait-version conflict.
+Task 38's crates were read on crates.io on 2026-12-01 (each its newest
+release; `p192` and `p224` have no 0.14 stable, so their 0.14.0-rc.15 are
+taken) and built the same way, allocator-free for every crate but `rsa`,
+`dsa` and `crypto-primes`, which need `alloc` (D617 item 5, logs in
+`target/m9/task-38/s1/`); they share `digest` 0.11.3, `crypto-common`
+0.2.2, `hybrid-array` 0.4.15, `sha3` 0.12.0 and `zeroize` 1.9.2 with the
+crates above, with no trait-version conflict. `sha2` 0.11.2 is now yanked on
+crates.io; D617 moves it to 0.11.3 when Task 38 touches the lockfiles.
 
 | Crate | Version | Licence | Use | Task |
 |---|---|---|---|---|
@@ -170,12 +178,24 @@ and `crypto-common` 0.2.2 with `aes` 0.9.4, with no trait-version conflict.
 | `aes-gcm` | 0.11.1 | Apache-2.0 OR MIT | dev-dependency only: cross-checks the GCM composition, since chained calls stream data the one-shot crate cannot take (D609 item 2) | 37 (tests) |
 | `ccm` | 0.6.1 | Apache-2.0 OR MIT | dev-dependency only: cross-checks the CCM composition (D609 item 2) | 37 (tests) |
 | `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | CHACHA20_POLY1305, one-shot (26100 refuses its chained calls, D614 item 3) | 37 |
-| `rsa` | 0.9.10 | MIT OR Apache-2.0 | RSA | 38 |
-| `ecdsa` | 0.17.0 | Apache-2.0 OR MIT | ECDSA | 38 |
+| `rsa` | 0.10.0 | MIT OR Apache-2.0 | RSA and RSA_SIGN (features `pkcs1v15`, `hazmat`; needs `alloc`, D617 item 4) | 38 |
+| `dsa` | 0.7.0 | Apache-2.0 OR MIT | DSA (feature `hazmat`; needs `alloc`) | 38 |
+| `crypto-primes` | 0.7.2 | Apache-2.0 OR MIT | RSA primes; primality tests of the FIPS 186 DSA parameter composition | 38 |
+| `crypto-bigint` | 0.7.11 | Apache-2.0 OR MIT | constant-time modular exponentiation for finite-field DH (D617 item 3) | 38 |
+| `elliptic-curve` | 0.14.3 | Apache-2.0 OR MIT | ECDH (feature `ecdh`), SEC1 points | 38 |
+| `ecdsa` | 0.17.0 | Apache-2.0 OR MIT | ECDSA, r ‖ s | 38 |
 | `p256` | 0.14.0 | Apache-2.0 OR MIT | NIST P-256 | 38 |
 | `p384` | 0.14.0 | Apache-2.0 OR MIT | NIST P-384 | 38 |
-| `ed25519-dalek` | 3.0.0 | BSD-3-Clause | Ed25519 | 38 |
-| `x25519-dalek` | 3.0.0 | BSD-3-Clause | X25519 agreement | 38 |
+| `p521` | 0.14.0 | Apache-2.0 OR MIT | NIST P-521 | 38 |
+| `k256` | 0.14.0 | Apache-2.0 OR MIT | secP256k1 | 38 |
+| `bp256`, `bp384` | 0.14.0 | Apache-2.0 OR MIT | brainpoolP256r1/t1, brainpoolP384r1/t1 | 38 |
+| `p224`, `p192` | 0.14.0-rc.15 | Apache-2.0 OR MIT | nistP224, nistP192 and their aliases | 38 |
+| `primeorder`, `primefield` | 0.14.0 | Apache-2.0 OR MIT | the other named curves, defined from their published parameters (D617 item 3) | 38 |
+| `ml-dsa` | 0.1.2 | Apache-2.0 OR MIT | ML-DSA-44/65/87, and Composite-ML-DSA's ML-DSA half | 38 |
+| `ml-kem` | 0.3.4 | Apache-2.0 OR MIT | ML-KEM-512/768/1024, and Composite-ML-KEM's ML-KEM half | 38 |
+| `signature` | 3.0.0 | Apache-2.0 OR MIT | signer and verifier traits | 38 |
+| `rand_core` | 0.10.1 | MIT OR Apache-2.0 | the RNG traits Task 35's entropy source implements | 38 |
+| `x25519-dalek` | 3.0.0 | BSD-3-Clause | curve25519 agreement and Composite-ML-KEM `768-X25519` (no RustCrypto X25519 crate) | 38 |
 
 Task 36's crates are taken with `default-features = false` (the hash crates'
 defaults enable `alloc`) and their `zeroize` features, as dependencies of
@@ -190,8 +210,14 @@ AES-GMAC are compositions over these crates (D580 item 3). Task 37's crates
 are taken with `default-features = false` and their `zeroize` features
 (`xts-mode` has none); GCM, CCM and ChaCha20-Poly1305 are compositions over
 `aes`/`chacha20`, `ctr`, `ghash`/`cbc-mac`/`poly1305`, and DESX over `des`
-(D609 item 3). Task 38 re-checks its rows for newer releases (release
-candidates included) when it locks them, in its own entry.
+(D609 item 3). Task 38's rows above were re-checked on 2026-12-01 (D617):
+`rsa` moved from 0.9.10 to 0.10.0 (on `crypto-bigint`, no `num-bigint-dig`),
+`ed25519-dalek` left (no EdDSA in the 26100 matrix), and the curve, DSA,
+ML-DSA and ML-KEM crates joined; finite-field DH, the FIPS 186 DSA
+parameters, the named curves without a crate, HashML-DSA and the composite
+algorithms are compositions over them (D617 item 3). `rsa` and `dsa` need
+`alloc`, which `bcrypt.dll` does not have: the allocator is open for the
+user (D617 item 4), and they join the lockfiles only after that decision.
 
 These enter `Cargo.lock` (the host workspace's and `guest-dlls/Cargo.lock`)
 with the first crate that uses them, so no unused dependency is added early.
