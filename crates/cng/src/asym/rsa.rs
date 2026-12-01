@@ -363,6 +363,12 @@ pub enum Scheme {
     Pss(Hash, u32),
 }
 
+/// emLen = ceil((modBits - 1) / 8) of RFC 8017 §9.1.1.
+fn em_len(p: &Parts) -> usize {
+    let n_bits = 8 * p.n.len() as u32 - p.n[0].leading_zeros();
+    (n_bits as usize - 1).div_ceil(8)
+}
+
 /// The input length checks of `scheme` for stored `material` (r1
 /// `rsasign-pkcs1-*`, `rsasign-pss*`): a hash of its algorithm's length
 /// (PSS too: the crate signs only a hash of the PSS hash's length, where
@@ -384,9 +390,7 @@ pub fn sign_check(scheme: Scheme, material: &[u8], input_len: usize) -> Result<(
             }
         }
         Scheme::Pss(h, salt) => {
-            let n_bits = 8 * k as u32 - p.n[0].leading_zeros();
-            let em = (n_bits as usize - 1).div_ceil(8);
-            if input_len != h.digest_len() || salt as usize + h.digest_len() + 2 > em {
+            if input_len != h.digest_len() || salt as usize + h.digest_len() + 2 > em_len(&p) {
                 return Err(INVALID_PARAMETER);
             }
         }
@@ -493,7 +497,11 @@ pub fn verify(material: &[u8], scheme: Scheme, input: &[u8], sig: &[u8]) -> Resu
     }
     let input_ok = match scheme {
         Scheme::Pkcs1(None) => !input.is_empty(),
-        Scheme::Pkcs1(Some(h)) | Scheme::Pkcs1Optional(h) | Scheme::Pss(h, _) => input.len() == h.digest_len(),
+        Scheme::Pkcs1(Some(h)) | Scheme::Pkcs1Optional(h) => input.len() == h.digest_len(),
+        // A salt past emLen - hLen - 2 is refused as in signing (the case's
+        // native run r1: `r3keys-rsasign rsasign-verify flags0`, a salt of
+        // about 2^30, `STATUS_INVALID_PARAMETER`; D627 item 1).
+        Scheme::Pss(h, salt) => input.len() == h.digest_len() && salt as usize + h.digest_len() + 2 <= em_len(&p),
     };
     if !input_ok {
         return Err(INVALID_PARAMETER);

@@ -1,7 +1,7 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 38 (D616 to D621, D624, D625): bcrypt.dll's asymmetric keys,
+// M9 Task 38 (D616 to D621, D624 to D627): bcrypt.dll's asymmetric keys,
 // signatures, RSA encryption, secret agreement, BCryptDeriveKey and
 // ML-KEM encapsulation, checked by the program itself against Windows 11
 // 24H2's answers in native run r3 of m9_bcrypt_asym_probe (GitHub run
@@ -75,8 +75,11 @@
 //   their one-byte output may equal the guard byte.
 // - rsasign-args flags0-pad in part 2: flags 0 with a PKCS#1 structure is
 //   read as PSS, the 4 bytes after the structure as the salt (D625 item
-//   3), and those are the probe's next static, which part 1 left set: the
-//   second run is refused on Windows as under minwine.
+//   3), and those are the low half of the probe's next static (a string
+//   pointer part 1 left set), so the salt is not r3's 0. The same holds for
+//   rsasign-verify flags0 in part 2, which is compared with Windows' own
+//   answer in the case's native run r1 instead, STATUS_INVALID_PARAMETER
+//   (D627 item 1).
 //
 // Each family prints "<family>: ok" or one "FAIL <family> <key> <field> got
 // <x> want <y>" line per difference, then "m9 bcrypt asym: pass" (or
@@ -872,6 +875,17 @@ static const char *const MASKED2[][2] = {
     {"rsasign-args", "flags0-pad"},
 };
 
+/// Part 2: fields whose value is not r3's for the same reason, with
+/// Windows' own answer (the case's native run r1, D627 item 1).
+/// rsasign-verify flags0 verifies with flags 0 and the PKCS#1 structure:
+/// the salt Windows reads is the low half of the next static's string
+/// pointer (about 2^30 at the image's preferred base, a random 32-bit value
+/// under ASLR), where part 1 and r3 read 0, and a salt past emLen - hLen -
+/// 2 is refused before the signature is checked.
+static const char *const WANT2[][3] = {
+    {"rsasign-verify", "flags0", "0xc000000d"},
+};
+
 // ------------------------------------------------------------ output
 
 static void real_out(const char *s) {
@@ -955,6 +969,15 @@ static int find_row(const char *key, unsigned kn) {
         }
     }
     return -1;
+}
+
+static const char *want2(const char *key, unsigned kn, const char *field, unsigned fn) {
+    if (!pass2)
+        return 0;
+    for (unsigned i = 0; i < N(WANT2); i++)
+        if (fx_same(key, kn, WANT2[i][0]) && fx_same(field, fn, WANT2[i][1]))
+            return WANT2[i][2];
+    return 0;
 }
 
 static int listed(const char *const (*t)[2], unsigned n, const char *key, unsigned kn, const char *field, unsigned fn) {
@@ -1061,6 +1084,12 @@ static void compare(const char *got) {
         const char *wv = w + wf + (wf < wn);
         unsigned wvn = wn - wf - (wf < wn);
         int how = *w ? rule(got, kn, w, wf, wv, wvn) : C_EXACT;
+        const char *ov = *w ? want2(got, kn, w, wf) : 0;
+        if (ov) {
+            wv = ov;
+            wvn = zlen(ov);
+            how = C_EXACT;
+        }
         // A field not compared that minwine does not print: r3's is skipped.
         if (*w && how == C_SKIP && (!*g || gf != wf || !mem_eq(g, w, wf))) {
             w += wn;

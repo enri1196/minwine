@@ -48,7 +48,11 @@
 // encapsulation with exact sizes), pq3 (added in Task 38 slice 2b: the
 // Composite-ML-DSA and Composite-ML-KEM keys' blobs in full, Composite-ML-KEM
 // encapsulation with exact sizes, and NIST ACVP vectors through ML-DSA-44
-// BCryptVerifySignature and ML-KEM-768 BCryptDecapsulate) and hazard (last:
+// BCryptVerifySignature and ML-KEM-768 BCryptDecapsulate), case1 (added in
+// Task 38 slice 3b for the lines the m9_bcrypt_asym case's native run r1
+// failed: PSS verification with salts past the bound, the ECC blobs of the
+// curves whose order is a byte longer than the field, and the x of DH keys
+// on RFC 7919's groups) and hazard (last:
 // stale handles and unmapped memory; it may end the process, so "done" may
 // be missing).
 // "--skip-<family>" on the command line leaves a family out. bcrypt.dll is
@@ -5450,6 +5454,435 @@ static void fam_pq3(void) {
     }
 }
 
+// ------------------------------------------------------------ case1
+
+// Added in Task 38 slice 3b for the three lines the case's native run r1
+// failed (D627): RSA PSS verification with salts past emLen - hLen - 2
+// (the case's second pass verified with flags 0 and read a salt of about
+// 2^30 from the bytes after a PKCS#1 structure), the ECC blobs of the
+// curves whose order is a byte longer than the field (their full exports,
+// their re-import and the other widths), and DH keys on RFC 7919's groups
+// (the width of the x Windows generates, and which x its private-blob
+// import takes, with y as generated, unvalidated, and recomputed as g^x).
+
+static char ckey_[64];
+
+/// `p` followed by `n` in decimal (one buffer: print it at once).
+static const char *knum(const char *p, unsigned long long n) {
+    unsigned k = 0;
+    while (*p && k < 24)
+        ckey_[k++] = *p++;
+    char d[24];
+    unsigned m = 0;
+    do {
+        d[m++] = (char)('0' + n % 10);
+        n /= 10;
+    } while (n);
+    while (m && k < sizeof ckey_ - 1)
+        ckey_[k++] = d[--m];
+    ckey_[k] = 0;
+    return ckey_;
+}
+
+/// `p` followed by `s` (one buffer).
+static const char *kcat(const char *p, const char *s) {
+    unsigned k = 0;
+    while (*p && k < 40)
+        ckey_[k++] = *p++;
+    while (*s && k < sizeof ckey_ - 1)
+        ckey_[k++] = *s++;
+    ckey_[k] = 0;
+    return ckey_;
+}
+
+/// PSS signing with `salt`, then verification of that signature under
+/// each salt of `vs`, under flags 0, and of a PKCS#1 v1.5 signature.
+static void case1_pss(const char *t, int fx, const WCHAR *alg, ULONG hlen, ULONG salt, const ULONG *vs, unsigned nv) {
+    line("case1", "pss-verify", 0, t);
+    BH k = fxkey(fx);
+    if (!k) {
+        out(" missing-fixture\n");
+        return;
+    }
+    static PSS_ ps;
+    static PKCS1_ p1;
+    ps.pszAlgId = alg;
+    ps.cbSalt = salt;
+    kd("salt", salt);
+    ULONG n = qsign(k, &ps, pattern, hlen, sig1, sizeof sig1, PAD_PSS);
+    kst("sign");
+    if (n != PAT_U32) {
+        for (unsigned i = 0; i < nv; i++) {
+            ps.cbSalt = vs[i];
+            kver(knum("salt-", vs[i]), k, &ps, pattern, hlen, sig1, n, PAD_PSS);
+        }
+        ps.cbSalt = salt;
+        kver("flags0", k, &ps, pattern, hlen, sig1, n, 0);
+        ps.cbSalt = 0x40000000;
+        kver("flags0-salt-1073741824", k, &ps, pattern, hlen, sig1, n, 0);
+        kver("sig-long-salt-1073741824", k, &ps, pattern, hlen, sig1, n + 1, PAD_PSS);
+        kver("hash-long-salt-1073741824", k, &ps, pattern, hlen + 1, sig1, n, PAD_PSS);
+        p1.pszAlgId = alg;
+        ULONG m = qsign(k, &p1, pattern, hlen, sig2, sizeof sig2, PAD_PKCS1);
+        if (m != PAT_U32) {
+            ps.cbSalt = 0;
+            kver("pkcs1-sig-salt-0", k, &ps, pattern, hlen, sig2, m, PAD_PSS);
+            ps.cbSalt = salt + 1;
+            kver(knum("pkcs1-sig-salt-", salt + 1), k, &ps, pattern, hlen, sig2, m, PAD_PSS);
+            ps.cbSalt = 0x40000000;
+            kver("pkcs1-sig-salt-1073741824", k, &ps, pattern, hlen, sig2, m, PAD_PSS);
+        }
+    }
+    nl();
+}
+
+/// An ECC blob (magic, cbKey, `np` values of cbKey bytes) re-encoded into
+/// `o` with header cbKey `hk`, the coordinates at `cw` bytes and the
+/// private scalar (the third value) at `dw`: its length, or 0 when a
+/// dropped leading byte is not zero.
+static ULONG ecc_rewidth(const unsigned char *in, unsigned np, ULONG hk, ULONG cw, ULONG dw, unsigned char *o) {
+    ULONG c = u32at(in + 4);
+    put32(o, u32at(in));
+    put32(o + 4, hk);
+    ULONG at = 8;
+    for (unsigned i = 0; i < np; i++) {
+        const unsigned char *v = in + 8 + i * c;
+        ULONG w = i == 2 ? dw : cw;
+        if (w < c) {
+            for (ULONG j = 0; j < c - w; j++)
+                if (v[j])
+                    return 0;
+            memcpy(o + at, v + (c - w), w);
+        } else {
+            fill(o + at, w - c, 0);
+            memcpy(o + at + (w - c), v, c);
+        }
+        at += w;
+    }
+    return at;
+}
+
+/// A key of `alg` on `curve`: its exports in full, their re-import, the
+/// other widths (field and order) and a use of each imported key.
+static void case1_ecc(const WCHAR *curve, int ecdsa) {
+    line("case1", ecdsa ? "ecdsa" : "ecdh", curve, 0);
+    BH a = 0;
+    G(pOpen(&a, ecdsa ? L"ECDSA" : L"ECDH", 0, 0));
+    kst("open");
+    if (!ok()) {
+        nl();
+        return;
+    }
+    G(pSet(a, L"ECCCurveName", (UCHAR *)curve, wbytes(curve), 0));
+    kst("set");
+    BH k = PAT_PTR;
+    if (ok())
+        G(pGenKP(a, &k, 0, 0));
+    if (ok() && k != PAT_PTR)
+        G(pFin(k, 0));
+    kst("fin");
+    if (!ok() || k == PAT_PTR) {
+        pClose(a, 0);
+        nl();
+        return;
+    }
+    unsigned olen = 0;
+    unsigned off = order_of(k, &olen);
+    ULONG f = off ? u32at(pbuf + 12) : 0;
+    kd("field", f);
+    kd("order", olen);
+    ULONG pn = xexp(k, ECCPUBLIC, eb, sizeof eb);
+    kst("export-public");
+    ULONG vn = xexp(k, ECCPRIVATE, eb2, sizeof eb2);
+    kst("export-private");
+    unsigned char *s = sig2;
+    ULONG sn = PAT_U32;
+    if (ecdsa) {
+        sn = qsign(k, 0, pattern, 20, s, 512, 0);
+        kst("sign");
+        if (sn != PAT_U32)
+            kd("sig-len", sn);
+    }
+    typedef struct {
+        const char *t;
+        int priv;
+        ULONG hk, cw, dw;
+    } evar_;
+    evar_ vars[8];
+    unsigned nvar = 0;
+    if (pn != PAT_U32) {
+        ULONG c = u32at(eb + 4);
+        kd("public-len", pn);
+        kd("public-cbkey", c);
+        kh("public", eb, pn);
+        vars[nvar++] = (evar_){"own-public", 0, c, c, c};
+        if (f && olen && f != olen) {
+            vars[nvar++] = (evar_){"public-field", 0, f, f, f};
+            vars[nvar++] = (evar_){"public-order", 0, olen, olen, olen};
+            vars[nvar++] = (evar_){"public-cbkey-order-xy-field", 0, olen, f, f};
+        }
+    }
+    if (vn != PAT_U32) {
+        ULONG c = u32at(eb2 + 4);
+        kd("private-len", vn);
+        kd("private-cbkey", c);
+        kh("private", eb2, vn);
+        vars[nvar++] = (evar_){"own-private", 1, c, c, c};
+        if (f && olen && f != olen) {
+            vars[nvar++] = (evar_){"private-field", 1, f, f, f};
+            vars[nvar++] = (evar_){"private-order", 1, olen, olen, olen};
+            vars[nvar++] = (evar_){"private-xy-field-d-order", 1, f, f, olen};
+        }
+    }
+    for (unsigned i = 0; i < nvar; i++) {
+        ULONG n = ecc_rewidth(vars[i].priv ? eb2 : eb, vars[i].priv ? 3 : 2, vars[i].hk, vars[i].cw, vars[i].dw, mb);
+        if (!n) {
+            ks(vars[i].t, "nonzero-dropped");
+            continue;
+        }
+        BH y = ximp(a, vars[i].priv ? ECCPRIVATE : ECCPUBLIC, mb, n, 0);
+        kst(vars[i].t);
+        if (y) {
+            if (ecdsa && sn != PAT_U32) {
+                kver(kcat(vars[i].t, "-verify"), y, 0, pattern, 20, s, sn, 0);
+            } else if (!ecdsa) {
+                BH z = PAT_PTR;
+                G(pAgree(k, y, &z, 0));
+                kst(kcat(vars[i].t, "-agree"));
+                if (ok() && z != PAT_PTR)
+                    pDestroySecret(z);
+            }
+            destroy(y);
+        }
+        if (!vars[i].priv) {
+            y = ximp(a, ECCPUBLIC, mb, n, NO_KEY_VALIDATION);
+            kst(kcat(vars[i].t, "-no-validation"));
+            destroy(y);
+        }
+    }
+    pDestroyKey(k);
+    pClose(a, 0);
+    nl();
+}
+
+static unsigned bitlen_(const unsigned char *b, unsigned n) {
+    for (unsigned i = 0; i < n; i++)
+        if (b[i]) {
+            unsigned v = b[i], k = 0;
+            while (v) {
+                k++;
+                v >>= 1;
+            }
+            return (n - i - 1) * 8 + k;
+        }
+    return 0;
+}
+
+static int lt_(const unsigned char *a, const unsigned char *b, unsigned n) {
+    for (unsigned i = 0; i < n; i++)
+        if (a[i] != b[i])
+            return a[i] < b[i];
+    return 0;
+}
+
+static void dec1_(unsigned char *b, unsigned n) {
+    for (unsigned i = n; i-- > 0;)
+        if (b[i]--)
+            break;
+}
+
+static void inc1_(unsigned char *b, unsigned n) {
+    for (unsigned i = n; i-- > 0;)
+        if (++b[i])
+            break;
+}
+
+/// 2^bits - 1 (ones = 1) or 2^bits (ones = 0) in `n` big-endian bytes.
+static void pow2_(unsigned char *b, unsigned n, unsigned bits, int ones) {
+    fill(b, n, 0);
+    if (ones) {
+        for (unsigned i = 0; i < bits; i++)
+            b[n - 1 - i / 8] |= (unsigned char)(1u << (i % 8));
+    } else {
+        b[n - 1 - bits / 8] = (unsigned char)(1u << (bits % 8));
+    }
+}
+
+static unsigned char cq_[1024], cx_[1024], cy_[1024];
+
+/// DH keys finalized without DHParameters (RFC 7919's groups, D624 item
+/// 2): the width of each generated x and whether it is below q = (p-1)/2.
+/// For 2048 bits, the first key's private blob imported with other x: as
+/// is, without validation and, through an agreement with the public key
+/// y = 2 (the raw secret, little-endian, is g^x), with y recomputed.
+static void case1_dh(ULONG bits, unsigned nkeys, int imports) {
+    line("case1", "dh-default", 0, 0);
+    kd("bits", bits);
+    BH a = 0;
+    G(pOpen(&a, L"DH", 0, 0));
+    if (!ok()) {
+        kst("open");
+        nl();
+        return;
+    }
+    ULONG vn = PAT_U32;
+    for (unsigned i = 0; i < nkeys; i++) {
+        BH k = PAT_PTR;
+        G(pGenKP(a, &k, bits, 0));
+        if (ok() && k != PAT_PTR)
+            G(pFin(k, 0));
+        if (!ok() || k == PAT_PTR) {
+            kst(knum("fin-", i));
+            continue;
+        }
+        ULONG n = xexp(k, DHPRIVATE, i ? mb : eb2, sizeof eb2);
+        pDestroyKey(k);
+        if (n == PAT_U32) {
+            kst(knum("export-", i));
+            continue;
+        }
+        const unsigned char *b = i ? mb : eb2;
+        ULONG c = u32at(b + 4);
+        if (c > sizeof cq_)
+            continue;
+        if (i == 0) {
+            vn = n;
+            kd("private-len", n);
+            kd("cbkey", c);
+            kh("x-0", b + 8 + 3 * c, c);
+        }
+        // q = p >> 1.
+        unsigned cr = 0;
+        for (ULONG j = 0; j < c; j++) {
+            cq_[j] = (unsigned char)((b[8 + j] >> 1) | cr);
+            cr = (b[8 + j] & 1u) << 7;
+        }
+        kd(knum("xbits-", i), bitlen_(b + 8 + 3 * c, c));
+        kyn(knum("x-below-q-", i), lt_(b + 8 + 3 * c, cq_, c));
+    }
+    if (!imports || vn == PAT_U32) {
+        pClose(a, 0);
+        nl();
+        return;
+    }
+    ULONG c = u32at(eb2 + 4);
+    const unsigned char *p = eb2 + 8;
+    unsigned cr = 0;
+    for (ULONG j = 0; j < c; j++) {
+        cq_[j] = (unsigned char)((p[j] >> 1) | cr);
+        cr = (p[j] & 1u) << 7;
+    }
+    // The peer y = 2: the agreement's secret is 2^x = g^x.
+    memcpy(mb, eb2, 8 + 3 * c);
+    put32(mb, 0x42504844);
+    fill(mb + 8 + 2 * c, c, 0);
+    mb[8 + 3 * c - 1] = 2;
+    BH peer = ximp(a, DHPUBLIC, mb, 8 + 3 * c, 0);
+    kst("peer-y2");
+    static const struct {
+        const char *t;
+        int kind;
+        unsigned bits;
+    } xs[] = {{"own", 0, 0},          {"x-changed", 1, 0},   {"x1", 2, 0},          {"x2", 3, 0},
+              {"x-2e224m1", 4, 224},  {"x-2e225m1", 4, 225}, {"x-2e226m1", 4, 226}, {"x-2e255", 5, 255},
+              {"x-2e256m1", 4, 256},  {"x-2e320", 5, 320},   {"x-2e1023", 5, 1023}, {"x-2e2046", 5, 2046},
+              {"x-q-minus-1", 6, 0},  {"x-q", 7, 0},         {"x-q-plus-1", 8, 0},  {"x-p-minus-2", 9, 0},
+              {"x-p-minus-1", 10, 0}};
+    for (unsigned i = 0; i < N(xs); i++) {
+        memcpy(cx_, eb2 + 8 + 3 * c, c);
+        switch (xs[i].kind) {
+        case 1:
+            cx_[c - 1] ^= 1;
+            break;
+        case 2:
+        case 3:
+            fill(cx_, c, 0);
+            cx_[c - 1] = (unsigned char)(xs[i].kind - 1);
+            break;
+        case 4:
+        case 5:
+            if (xs[i].bits >= 8 * c)
+                continue;
+            pow2_(cx_, c, xs[i].bits, xs[i].kind == 4);
+            break;
+        case 6:
+        case 7:
+        case 8:
+            memcpy(cx_, cq_, c);
+            if (xs[i].kind == 6)
+                dec1_(cx_, c);
+            if (xs[i].kind == 8)
+                inc1_(cx_, c);
+            break;
+        case 9:
+        case 10:
+            memcpy(cx_, p, c);
+            dec1_(cx_, c);
+            if (xs[i].kind == 9)
+                dec1_(cx_, c);
+            break;
+        }
+        memcpy(mb, eb2, vn);
+        memcpy(mb + 8 + 3 * c, cx_, c);
+        BH y = ximp(a, DHPRIVATE, mb, vn, 0);
+        kst(xs[i].t);
+        destroy(y);
+        y = ximp(a, DHPRIVATE, mb, vn, NO_KEY_VALIDATION);
+        kst(kcat(xs[i].t, "-nv"));
+        if (!y || !peer)
+            continue;
+        BH z = PAT_PTR;
+        G(pAgree(y, peer, &z, 0));
+        destroy(y);
+        if (!ok() || z == PAT_PTR) {
+            kst(kcat(xs[i].t, "-agree"));
+            continue;
+        }
+        ULONG r = rawsecret(z, cy_, c);
+        pDestroySecret(z);
+        if (r == PAT_U32 || r > c) {
+            kst(kcat(xs[i].t, "-raw"));
+            continue;
+        }
+        // Little-endian, r bytes: y = its reverse, left-padded to c.
+        fill(mb + 8 + 2 * c, c, 0);
+        for (ULONG j = 0; j < r; j++)
+            mb[8 + 2 * c + (c - 1 - j)] = cy_[j];
+        if (xs[i].kind == 0)
+            kyn("own-raw-is-y", bytes_eq(mb + 8 + 2 * c, eb2 + 8 + 2 * c, c));
+        y = ximp(a, DHPRIVATE, mb, vn, 0);
+        kst(kcat(xs[i].t, "-pair"));
+        destroy(y);
+    }
+    destroy(peer);
+    pClose(a, 0);
+    nl();
+}
+
+static void fam_case1(void) {
+    if (!need("case1", pSign && pVerify && pAgree && pDerive))
+        return;
+    static const ULONG s1024[] = {0,   94,    95,         96,         126,        127,        128,       129,
+                                  255, 256,   1024,       65536,      0x40000000, 0x7fffffff, 0x80000000, 0xfffffffe,
+                                  0xffffffff};
+    case1_pss("rsa1024-sha256", FX_RSA1024, L"SHA256", 32, 94, s1024, N(s1024));
+    static const ULONG s512h[] = {62, 63, 64, 94, 95, 96, 127, 128, 129};
+    case1_pss("rsa1024-sha512", FX_RSA1024, L"SHA512", 64, 62, s512h, N(s512h));
+    static const ULONG s2048[] = {222, 223, 224, 254, 255, 256, 257, 512};
+    case1_pss("rsa2048-sha256", FX_RSA2048, L"SHA256", 32, 222, s2048, N(s2048));
+    static const ULONG s512[] = {30, 31, 32, 62, 63, 64, 65};
+    case1_pss("rsa512-sha256", FX_RSA512, L"SHA256", 32, 30, s512, N(s512));
+    static const WCHAR *curves[] = {L"secP160k1", L"secP160r1",       L"secP160r2", L"wtls7",
+                                    L"wtls9",     L"secP224k1",       L"brainpoolP160r1", L"nistP192"};
+    for (unsigned i = 0; i < N(curves); i++) {
+        case1_ecc(curves[i], 1);
+        case1_ecc(curves[i], 0);
+    }
+    case1_dh(2048, 8, 1);
+    case1_dh(3072, 4, 0);
+    case1_dh(4096, 2, 0);
+}
+
 // ------------------------------------------------------------ hazard
 
 static BH hz_;
@@ -5539,7 +5972,7 @@ void entry(void) {
                 {"mldsa", fam_mldsa},     {"composite", fam_composite}, {"rsaenc", fam_rsaenc}, {"agree", fam_agree},
                 {"derive", fam_derive},   {"keyops", fam_keyops},   {"prec", fam_prec},         {"slowgen", fam_slowgen},
                 {"rsa2", fam_rsa2},       {"ecc2", fam_ecc2},       {"derive2", fam_derive2},   {"pq2", fam_pq2},
-                {"pq3", fam_pq3},         {"hazard", fam_hazard}};
+                {"pq3", fam_pq3},         {"case1", fam_case1},     {"hazard", fam_hazard}};
     // "--skip-<family>" on the command line leaves that family out. Output
     // is flushed around each family, so a run that ends abruptly keeps
     // every line written before it.

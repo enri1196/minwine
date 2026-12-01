@@ -433,7 +433,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     SP 800-38C, IEEE P1619/D16) and cross-check GCM and CCM against the
     `aes-gcm` and `ccm` crates.
 - bcrypt's asymmetric keys, signatures and secret agreement (M9 Task 38
-  slices 2a, 2b and 3, D616 to D626; the task is in progress):
+  slices 2a, 2b, 3 and 3b, D616 to D627; the task is in progress):
   - `BCryptGenerateKeyPair`, `BCryptFinalizeKeyPair`, `BCryptImportKeyPair`,
     `BCryptSignHash`, `BCryptVerifySignature`, `BCryptSecretAgreement`,
     `BCryptDeriveKey`, `BCryptDestroySecret`, `BCryptEncapsulate`,
@@ -452,7 +452,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     their deterministic outputs, verify or decrypt their randomized ones,
     and check the CAVP, RFC 7748/7919, Wycheproof and ACVP vectors;
     m9_bcrypt_asym replays the probe against run r3 and checks Windows'
-    outputs under minwine and minwine's for Windows (native run pending).
+    outputs under minwine and minwine's for Windows (its native run r1
+    failed three lines; the PSS salt bound is applied and the secP160r1
+    blob width and DH x on RFC 7919 groups wait for probe run r4, D627).
     The three NUMS curves are left out (the user's decision, D626).
 - Window state, text and parents (M9 Task 04 follow-up, D344): IsWindow,
   IsWindowVisible/Enabled, EnableWindow, GetParent/SetParent (the desktop

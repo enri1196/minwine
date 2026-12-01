@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** D625
+- **Amended by:** D625, D627
 - **Superseded by:** —
 
 **Decision.** minwine's asymmetric keys follow native run r1 of

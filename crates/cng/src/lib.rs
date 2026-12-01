@@ -92,6 +92,9 @@ mod asym_r2_tests;
 mod asym_r3_tests;
 
 #[cfg(test)]
+mod asym_case_r1_tests;
+
+#[cfg(test)]
 mod asym_curve_tests;
 
 #[cfg(test)]
