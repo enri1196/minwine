@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D635
 - **Superseded by:** —
 
 **Decision.** `bcrypt.dll`'s six `Get*Interface` exports return function

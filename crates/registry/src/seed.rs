@@ -12,14 +12,16 @@
 //! level 7 (Task 35) the FIPS policy, level 8 (Task 51, D595) the build
 //! values of 10.0.26100, which also replace level 1's 19045 where a store
 //! still holds it ([`superseded`]), level 9 (Task 51, D604) the client
-//! edition's values and the update revision 8037 from the client run.
+//! edition's values and the update revision 8037 from the client run,
+//! level 10 (Task 39, D631 item 2, D635 item 2) the CNG configuration and
+//! provider registrations from native run r1 ([`cng_entries`]).
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 9;
+pub const LEVEL: u32 = 10;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -485,6 +487,43 @@ fn crypto_entries() -> Vec<Entry> {
     }]
 }
 
+/// The CNG configuration's keys and values (`docs/m9-cng-config-seed.tsv`):
+/// `Control\Cryptography\Configuration` and `...\Providers` as native run
+/// r1 of `m9_bcrypt_config_probe` dumps them first (Windows Server 2025,
+/// 10.0.26100; D635 item 2), generated from the filed run by
+/// `docs/m9-cng-config-seed.awk` and never edited by hand (the registry's
+/// tests regenerate it). No security descriptor: the registry has no ACLs
+/// (D305).
+pub const CNG_CONFIGURATION: &str = include_str!("../../../docs/m9-cng-config-seed.tsv");
+
+/// Hex digits to bytes (the TSV's data field).
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
+}
+
+/// Level 10 (M9 Task 39, D631 item 2): [`CNG_CONFIGURATION`]'s records, a
+/// `key` line for every key and a `value` line for each of its values, in
+/// the run's order.
+fn cng_entries() -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::new();
+    for line in CNG_CONFIGURATION.lines().filter(|l| !l.starts_with('#')) {
+        let f: Vec<&'static str> = line.split('\t').collect();
+        match f[..] {
+            ["key", path] => out.push(Entry { level: 10, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() }),
+            ["value", path, name, ty, data] => {
+                let e = out.last_mut().filter(|e| e.path == path).expect("a value follows its key");
+                let ty = ty.parse().expect("a value type");
+                e.values.push((name, ty, unhex(data).expect("hex data")));
+            }
+            _ => panic!("m9-cng-config-seed.tsv: {line}"),
+        }
+    }
+    out
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
@@ -496,7 +535,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(audio_entries())
         .chain(crypto_entries())
         .chain(version_entries())
-        .chain(client_entries());
+        .chain(client_entries())
+        .chain(cng_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

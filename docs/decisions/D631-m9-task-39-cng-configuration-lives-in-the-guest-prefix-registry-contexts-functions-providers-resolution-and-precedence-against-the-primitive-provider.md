@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D635, D636
 - **Superseded by:** —
 
 **Decision.** The CNG configuration (contexts, their functions and

@@ -681,6 +681,16 @@ pub fn key_property(k: &Key, m: &[u8], prop: Prop, provider: u64) -> Result<Answ
     }
 }
 
+/// The status of a property name bcrypt.dll does not know
+/// ([`crate::state::find_property`]'s `STATUS_NOT_SUPPORTED`) on key `k`: a
+/// composite key without a parameter set answers every name but four
+/// `STATUS_INVALID_HANDLE`, unknown names included (Task 39's config probe
+/// r1 `props-pending-Composite-ML-* ParameterSetNameList=st:0xc0000008`,
+/// D635 item 11); any other key `STATUS_NOT_SUPPORTED`.
+pub fn unknown_property(k: &Key) -> u32 {
+    if k.family.is_composite() && composite::Set::of_flags(k.flags).is_none() { INVALID_HANDLE } else { NOT_SUPPORTED }
+}
+
 /// A key's `BCryptGetProperty` answer (r1 `props-*`): what each family
 /// reports; everything else `STATUS_NOT_SUPPORTED`. `provider` is the
 /// handle the key was made from. What depends on the key's material is

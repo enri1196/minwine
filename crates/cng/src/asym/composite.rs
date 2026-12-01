@@ -638,6 +638,12 @@ pub fn import(f: Family, b: Blob, input: &[u8]) -> Result<(Set, Stage, Vec<u8>),
 /// (`keylength=st:0xc00000bb`); a key without a parameter set
 /// `STATUS_INVALID_HANDLE` (r1 `gen-pset-cml* pset-before=st:0xc0000008`);
 /// every other name `STATUS_NOT_SUPPORTED`.
+///
+/// A key without a parameter set answers every one of these names, and
+/// every other, `STATUS_INVALID_HANDLE`, except Composite-ML-KEM's
+/// `KEMSharedSecretLength`, which is 32 already (Task 39's config probe r1
+/// `props-pending-Composite-ML-DSA`, `props-pending-Composite-ML-KEM`,
+/// D635 item 11).
 pub fn property(f: Family, flags: u32, prop: crate::prop::Prop) -> Result<crate::prop::Answer, u32> {
     use crate::prop::{Answer, Prop};
     let set = || Set::of_flags(flags).ok_or(INVALID_HANDLE);
@@ -646,9 +652,9 @@ pub fn property(f: Family, flags: u32, prop: crate::prop::Prop) -> Result<crate:
         Prop::ParameterSetName => Ok(Answer::Spelled(set()?.name(), 0)),
         Prop::SignatureLength if dsa => Ok(Answer::Dword(set()?.signature_len() as u32)),
         Prop::PublicKeyLength => Ok(Answer::Dword(8 * set()?.public_len() as u32)),
-        Prop::KEMSharedSecretLength if !dsa => set().map(|_| Answer::Dword(pq::SECRET_LEN as u32)),
+        Prop::KEMSharedSecretLength if !dsa => Ok(Answer::Dword(pq::SECRET_LEN as u32)),
         Prop::KEMCiphertextLength if !dsa => Ok(Answer::Dword(set()?.ciphertext_len() as u32)),
-        _ => Err(NOT_SUPPORTED),
+        _ => set().and(Err(NOT_SUPPORTED)),
     }
 }
 

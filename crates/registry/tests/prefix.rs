@@ -147,23 +147,26 @@ fn independent_writers_lose_no_update_and_another_process_reads_them() {
     if std::env::var(ROLE).is_ok() {
         return;
     }
+    // Enough commits for the machine journal to outgrow its checkpoint,
+    // which holds the seeds (the CNG configuration of level 10 included).
+    const N: u32 = 1000;
     let p = scratch("writers");
     let here = Store::open(&p, "it").unwrap();
-    let kids: Vec<_> = (0..2).map(|_| spawn("count", &p, "300")).collect();
-    for _ in 0..300 {
+    let kids: Vec<_> = (0..2).map(|_| spawn("count", &p, &N.to_string())).collect();
+    for _ in 0..N {
         increment(&here);
     }
     for mut k in kids {
         assert!(k.wait().unwrap().success());
     }
-    assert_eq!(counter(&here), 900, "every read-modify-write kept");
+    assert_eq!(counter(&here), 3 * N, "every read-modify-write kept");
     let log = std::fs::read(Store::dir(&p).join("machine.log")).unwrap();
     let base = u64::from_le_bytes(log[32..40].try_into().unwrap());
     assert!(base > 0, "the writers checked out under each other (journal base {base})");
     let out = spawn("read", &p, "").wait_with_output().unwrap();
     assert!(out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains(&format!("counter=900 each=600 sid={}", here.sid())), "{text}");
+    assert!(text.contains(&format!("counter={} each={} sid={}", 3 * N, 2 * N, here.sid())), "{text}");
     let _ = std::fs::remove_dir_all(p);
 }
 

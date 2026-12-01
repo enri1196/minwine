@@ -1003,6 +1003,7 @@ pub fn get_property(h: u64, name: u64, output: u64, cb_output: u32, result: u64,
     }
     let prop = match state::find_property(units(name)) {
         Ok(p) => p,
+        Err(NOT_SUPPORTED) => return ca::unknown_property(&k),
         Err(e) => return e,
     };
     let provider = ptr::load_u64(h + field::PROVIDER);

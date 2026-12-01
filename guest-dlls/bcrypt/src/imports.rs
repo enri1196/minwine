@@ -56,4 +56,9 @@ imports! { "minwine_ntdll", raw_ntdll;
     ) -> u32;
     fn NtOpenKey(key: u64, access: u32, oa: u64) -> u32;
     fn NtQueryValueKey(key: u64, name: u64, class: u32, info: u64, length: u32, result: u64) -> u32;
+    fn NtCreateKey(key: u64, access: u32, oa: u64, title_index: u32, class: u64, options: u32, disposition: u64) -> u32;
+    fn NtEnumerateKey(key: u64, index: u32, class: u32, info: u64, length: u32, result: u64) -> u32;
+    fn NtSetValueKey(key: u64, name: u64, title_index: u32, ty: u32, data: u64, size: u32) -> u32;
+    fn NtDeleteValueKey(key: u64, name: u64) -> u32;
+    fn NtDeleteKey(key: u64) -> u32;
 }

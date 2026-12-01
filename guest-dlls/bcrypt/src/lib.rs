@@ -25,6 +25,10 @@
 //! - Task 38's asymmetric keys and secrets ([`asym`], D616 to D621, D624):
 //!   the eight key-pair, signature and agreement exports and the kind-5
 //!   rows of the key dispatch.
+//! - Task 39's configuration ([`config`], D630 to D637): the 20 context,
+//!   function, property, resolution and registration exports over the
+//!   prefix registry through ntdll's `Nt*Key` calls, read at every call,
+//!   and `BCryptSetAuditingInterface`.
 //! - Rust heap allocations (Task 38's RSA and DSA big integers, D617 item 4)
 //!   go to [`ptr::Heap`], the DLL's `#[global_allocator]`: process-heap
 //!   blocks wiped before they are freed (D623). The objects above keep
@@ -35,6 +39,7 @@
 extern crate alloc;
 
 mod asym;
+mod config;
 mod hash;
 mod imports;
 mod kdf;

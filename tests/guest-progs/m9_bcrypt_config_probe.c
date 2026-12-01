@@ -47,7 +47,8 @@
 // Families, each in its own thread (m9probe.h's runner, at most 60 s,
 // exceptions caught), output flushed around each: exports, token,
 // registry, enum, resolve, registered, iface, ifcall, ctx, fn, provider,
-// child, notify, priv, concurrent, props, precedence, cleanup, audit
+// child, notify, priv, concurrent, props, r2 (added for run r2, D635 item
+// 12), precedence, cleanup, audit
 // (BCryptSetAuditingInterface with a table of counting stubs, late because
 // it may change later calls) and hazard (last: unmapped pointers; it may
 // end the process, so "done" may be missing). "--skip-<family>" on the
@@ -308,7 +309,8 @@ static sd2sddl_fn pSd2Sddl;
 static qobj_fn pNtQueryObject;
 static qevent_fn pNtQueryEvent;
 
-static int have_cfg;     // the 22 configuration and provider exports
+static int have_cfg;     // the 20 configuration and provider exports and BCryptFreeBuffer
+static int have_notify;  // BCryptRegisterConfigChangeNotify and its Unregister
 static int child_mode;   // running as "--child <mode>"
 static int quiet_;       // no "missing" lines (the child)
 
@@ -593,9 +595,13 @@ static void load_all(void) {
     pNtQueryObject = (qobj_fn)(void *)gp(hn, "NtQueryObject");
     pNtQueryEvent = (qevent_fn)(void *)gp(hn, "NtQueryEvent");
 
+    // The notification pair gates the notify family only, so the other
+    // families run where only it is missing (minwine's Task 39 slice 2a;
+    // on Windows every export is present and nothing changes).
     have_cfg = pCreateCtx && pDeleteCtx && pEnumCtx && pCfgCtx && pQCtxCfg && pAddFn && pRmFn && pEnumFn && pCfgFn &&
-               pQFnCfg && pEnumFnProv && pSetFnProp && pQFnProp && pAddFnProv && pRmFnProv && pRegNotify &&
-               pUnregNotify && pResolve && pEnumReg && pQReg && pRegProv && pUnregProv && pFree;
+               pQFnCfg && pEnumFnProv && pSetFnProp && pQFnProp && pAddFnProv && pRmFnProv && pResolve && pEnumReg &&
+               pQReg && pRegProv && pUnregProv && pFree;
+    have_notify = pRegNotify && pUnregNotify;
 }
 
 static int need(const char *fam, int have) {
@@ -1545,8 +1551,37 @@ static void kopen(const char *k, const WCHAR *alg, const WCHAR *prov) {
 }
 
 /// Undo whatever an earlier run of the probe left.
+// Default's flags as the run found them (r1 showed BCryptConfigureContext
+// with a NULL name configures Default, D635 item 2): -1 until read.
+static long long default_flags0_ = -1;
+
+static void save_default_flags(void) {
+    if (default_flags0_ >= 0)
+        return;
+    ULONG cb = 0;
+    void *p = 0;
+    G(pQCtxCfg(P_CRYPT_LOCAL, L"Default", &cb, &p));
+    if (ok() && p) {
+        default_flags0_ = ((CFG_ *)p)->dwFlags;
+        pFree(p);
+    }
+}
+
+/// " default-flags=<status>": Default's flags put back as the run found them.
+static void restore_default_flags(void) {
+    sp("default-flags");
+    if (default_flags0_ < 0) {
+        out("unknown");
+        return;
+    }
+    CFG_ c = {(ULONG)default_flags0_, 0};
+    G(pCfgCtx(P_CRYPT_LOCAL, L"Default", &c));
+    hex(stv());
+}
+
 static void sweep(const char *fam) {
     line(fam, "sweep", 0, 0);
+    restore_default_flags();
     G(pRmFnProv(P_CRYPT_LOCAL, L"Default", IF_HASH, L"SHA256", PROV));
     kst("default-sha256-prov");
     // Whatever a registration may have put into Default by itself: the
@@ -1765,6 +1800,9 @@ static void fam_registry(void) {
     nl();
     cfg_digest0 = regtree("cfg", CFG_ROOT, 3, 1);
     prov_digest0 = regtree("prov", PROV_ROOT, 1, 1);
+    // Added for r2: the policy tree that may filter interface 0x10002's
+    // list (r1 lists 10 of the 28 suites the Local table holds).
+    regtree("policy", L"SOFTWARE\\Policies\\Microsoft\\Cryptography\\Configuration", 2, 1);
     line("registry", "digest", 0, 0);
     kx("cfg", cfg_digest0);
     kx("prov", prov_digest0);
@@ -2359,6 +2397,7 @@ static void fam_ifcall(void) {
 static void fam_ctx(void) {
     if (!need("ctx", have_cfg))
         return;
+    save_default_flags();
     sweep("ctx");
     line("ctx", "create", 0, 0);
     G(pCreateCtx(P_CRYPT_LOCAL, CTX, 0));
@@ -2409,6 +2448,11 @@ static void fam_ctx(void) {
     kst("table-0");
     G(pCfgCtx(P_CRYPT_LOCAL, 0, &ex));
     kst("null-name");
+    // Added for r2 (D635 item 2): a NULL name configures Default; put it back.
+    args(P_CRYPT_LOCAL, L"Default", 0, 0);
+    kcfgq("default-then", K_QCTXCFG);
+    restore_default_flags();
+    kcfgq("default-restored", K_QCTXCFG);
     nl();
     G(pCfgCtx(P_CRYPT_LOCAL, CTX, &ex));
     regtree("ctx-exclusive", CFG_ROOT L"\\Local\\" CTX, 0, 1);
@@ -3015,7 +3059,7 @@ static void kwait(const char *k, HANDLE h, DWORD ms) {
 }
 
 static void fam_notify(void) {
-    if (!need("notify", have_cfg))
+    if (!need("notify", have_cfg && have_notify))
         return;
     G(pDeleteCtx(P_CRYPT_LOCAL, CTX2));
     G(pDeleteCtx(P_CRYPT_LOCAL, CTX3));
@@ -3194,10 +3238,14 @@ static void priv_calls(const char *fam, const char *who) {
     A.mode = P_CRYPT_UM;
     kstq("query-reg", K_QREG);
     HANDLE ev = PAT_PTR;
-    G(pRegNotify(&ev));
-    kst("notify");
-    if (ok() && ev && ev != PAT_PTR)
-        pUnregNotify(ev);
+    if (have_notify) {
+        G(pRegNotify(&ev));
+        kst("notify");
+        if (ok() && ev && ev != PAT_PTR)
+            pUnregNotify(ev);
+    } else {
+        ks("notify", "missing");
+    }
     if (pOpen)
         kopen("open-sha256", L"SHA256", 0);
     nl();
@@ -3563,6 +3611,242 @@ static void fam_props(void) {
     }
 }
 
+// ------------------------------------------------------------ r2
+
+// Added for r2 (D635 item 12), before any code depends on them: property
+// size queries, the *pcbBuffer of failing queries, the 0xC000003E
+// resolution taken apart, BCryptConfigureContextFunction with NULL, and
+// opening through a provider whose image exists but has no tables or is
+// given as a full path.
+
+static void r2_props(void) {
+    static const unsigned char v[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    static const ULONG lens[] = {1, 2, 3, 4, 5, 8, 9, 10, 16};
+    line("r2", "prop-sizes", 0, 0);
+    for (unsigned i = 0; i < N(lens); i++) {
+        G(pSetFnProp(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", L"MinwineLen", lens[i], (UCHAR *)v));
+        out(" ");
+        dec(lens[i]);
+        out(":set=");
+        hex(stv());
+        args(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256");
+        A.prop = L"MinwineLen";
+        ULONG cb = PAT_U32;
+        G(qcall(K_QFNPROP, &cb, 0));
+        out(":size=");
+        hex(stv());
+        out("/");
+        if (cb == PAT_U32)
+            out("untouched");
+        else
+            dec(cb);
+        ULONG cb2 = 0;
+        void *p = 0;
+        G(qcall(K_QFNPROP, &cb2, &p));
+        out(":alloc=");
+        hex(stv());
+        out("/");
+        dec(cb2);
+        if (ok() && p) {
+            out("/heap=");
+            SIZE_T hs = HeapSize(GetProcessHeap(), 0, p);
+            dec((long long)hs);
+            pFree(p);
+        }
+        // The caller's buffer of exactly the value's length.
+        gprep();
+        ULONG cb3 = lens[i];
+        void *q = GOUT;
+        G(qcall(K_QFNPROP, &cb3, &q));
+        out(":own=");
+        hex(stv());
+        out("/");
+        dec(cb3);
+    }
+    nl();
+}
+
+/// Each query kind failing, with the provider allocating and as a size
+/// query: " k=<status>/<cb>|untouched" twice.
+static void r2_fail(const char *k, int kind) {
+    ULONG cb = PAT_U32;
+    void *p = 0;
+    G(qcall(kind, &cb, &p));
+    sp(k);
+    hex(stv());
+    out("/");
+    if (cb == PAT_U32)
+        out("untouched");
+    else
+        dec(cb);
+    if (ok() && p)
+        pFree(p);
+    ULONG c2 = PAT_U32;
+    G(qcall(kind, &c2, 0));
+    out(":size=");
+    hex(stv());
+    out("/");
+    if (c2 == PAT_U32)
+        out("untouched");
+    else
+        dec(c2);
+}
+
+static void r2_failures(void) {
+    line("r2", "fail-cb", 0, 0);
+    args(0x77, 0, 0, 0);
+    r2_fail("contexts-bad-table", K_ENUMCTX);
+    args(P_CRYPT_LOCAL, L"MinwineNoSuchContext", 0, 0);
+    r2_fail("ctxcfg-unknown", K_QCTXCFG);
+    args(P_CRYPT_LOCAL, L"MinwineNoSuchContext", IF_HASH, 0);
+    r2_fail("functions-unknown", K_ENUMFN);
+    args(P_CRYPT_LOCAL, L"Default", 9, 0);
+    r2_fail("functions-if9", K_ENUMFN);
+    args(P_CRYPT_LOCAL, L"Default", IF_HASH, L"MinwineNoSuchFn");
+    r2_fail("fncfg-unknown", K_QFNCFG);
+    r2_fail("fnprov-unknown", K_ENUMFNPROV);
+    args(P_CRYPT_LOCAL, L"Default", IF_HASH, L"SHA256");
+    A.prop = L"MinwineNoSuchProperty";
+    r2_fail("prop-unknown", K_QFNPROP);
+    args(0, 0, IF_HASH, L"MinwineNoSuchFn");
+    r2_fail("resolve-unknown", K_RESOLVE);
+    args(0, 0, IF_HASH, L"SHA256");
+    A.mode = 7;
+    r2_fail("resolve-mode7", K_RESOLVE);
+    args(0, 0, IF_HASH, 0);
+    A.prov = L"Minwine No Such Provider";
+    A.mode = P_CRYPT_UM;
+    r2_fail("reg-unknown", K_QREG);
+    nl();
+}
+
+/// The resolution of SHA256 in CTX, one change at a time.
+static void r2_resolve_step(const char *k) {
+    args(0, CTX, IF_HASH, L"SHA256");
+    A.flags = P_CRYPT_ALL_PROVIDERS;
+    kresolve(k);
+}
+
+static void r2_dataerror(void) {
+    static const unsigned char v4[4] = {1, 2, 3, 4};
+    G(pDeleteCtx(P_CRYPT_LOCAL, CTX));
+    G(pCreateCtx(P_CRYPT_LOCAL, CTX, 0));
+    line("r2", "resolve-steps", 0, 0);
+    G(pAddFn(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", P_CRYPT_PRIORITY_BOTTOM));
+    r2_resolve_step("listed");
+    G(pAddFnProv(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", MS_PRIM, P_CRYPT_PRIORITY_TOP));
+    r2_resolve_step("with-provider");
+    G(pSetFnProp(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", L"MinwineProp", 4, (UCHAR *)v4));
+    r2_resolve_step("with-prop4");
+    G(pSetFnProp(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", L"MinwineStr", wbytes(L"text"), (UCHAR *)L"text"));
+    r2_resolve_step("with-prop10");
+    CFG_ ex = {P_CRYPT_EXCLUSIVE, 0};
+    G(pCfgFn(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", &ex));
+    r2_resolve_step("fn-exclusive");
+    G(pCfgCtx(P_CRYPT_LOCAL, CTX, &ex));
+    r2_resolve_step("ctx-exclusive");
+    G(pSetFnProp(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", L"MinwineProp", 0, 0));
+    G(pSetFnProp(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", L"MinwineStr", 0, 0));
+    r2_resolve_step("props-removed");
+    G(pRmFnProv(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", MS_PRIM));
+    r2_resolve_step("provider-removed");
+    G(pAddFn(P_CRYPT_LOCAL, CTX, IF_HASH, L"sha256", P_CRYPT_PRIORITY_BOTTOM));
+    r2_resolve_step("listed-lowercase");
+    G(pSetFnProp(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", L"MinwineProp", 4, (UCHAR *)v4));
+    r2_resolve_step("lowercase-prop");
+    nl();
+    // A resolution that answers properties: the whole block.
+    args(0, CTX, IF_HASH, L"SHA256");
+    A.flags = P_CRYPT_ALL_PROVIDERS;
+    qalloc("r2-resolve-props", K_RESOLVE, D_REFS, 1);
+    // Default's AES with its KeyLength property: the whole block.
+    args(0, 0, IF_CIPHER, L"AES");
+    qalloc("r2-resolve-aes", K_RESOLVE, D_REFS, 1);
+    // BCryptConfigureContextFunction with NULL on an exclusive function.
+    line("r2", "configure-fn-null", 0, 0);
+    G(pCfgFn(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", &ex));
+    kst("exclusive");
+    G(pCfgFn(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", 0));
+    kst("null");
+    args(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256");
+    kcfgq("then", K_QFNCFG);
+    G(pCfgFn(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA224", 0));
+    kst("null-absent-fn");
+    args(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA224");
+    kcfgq("then-absent", K_QFNCFG);
+    nl();
+    regtree("r2-ctx", CFG_ROOT L"\\Local\\" CTX, 0, 1);
+    G(pDeleteCtx(P_CRYPT_LOCAL, CTX));
+}
+
+static WCHAR sysimg_[MAX_PATH + 32];
+
+static void r2_open(void) {
+    if (!pOpen)
+        return;
+    // The image exists but exports no table (version.dll), by bare name
+    // and as a full path; a full path that does not exist.
+    UINT n = GetSystemDirectoryW(sysimg_, MAX_PATH);
+    wput(sysimg_ + n, L"\\version.dll");
+    static WCHAR *fns[] = {(WCHAR *)L"SHA256"};
+    static IFREG_ ifh = {IF_HASH, P_CRYPT_LOCAL, 1, fns};
+    static IFREG_ *ifs[] = {&ifh};
+    static IMGREG_ um_bare = {(WCHAR *)L"version.dll", 1, ifs};
+    static IMGREG_ um_full = {0, 1, ifs};
+    static IMGREG_ um_absent_full = {0, 1, ifs};
+    static WCHAR absent_full[MAX_PATH + 32];
+    wput(wput(absent_full, sysimg_), L".absent");
+    um_full.pszImage = sysimg_;
+    um_absent_full.pszImage = absent_full;
+    static const struct {
+        const char *k;
+        IMGREG_ *um;
+    } c[] = {{"bare-no-tables", &um_bare}, {"full-no-tables", &um_full}, {"full-absent", &um_absent_full}};
+    for (unsigned i = 0; i < N(c); i++) {
+        PROVREG_ reg = {0, 0, c[i].um, 0};
+        G(pUnregProv(PROV2));
+        G(pRegProv(PROV2, 0, &reg));
+        line("r2", "open", 0, c[i].k);
+        kst("register");
+        if (!ok()) {
+            nl();
+            continue;
+        }
+        kopen("named", L"SHA256", PROV2);
+        // First in Default for SHA256, opened with no name, then out again.
+        G(pAddFnProv(P_CRYPT_LOCAL, L"Default", IF_HASH, L"SHA256", PROV2, P_CRYPT_PRIORITY_TOP));
+        kst("add-top");
+        kopen("unnamed", L"SHA256", 0);
+        G(pRmFnProv(P_CRYPT_LOCAL, L"Default", IF_HASH, L"SHA256", PROV2));
+        kst("remove");
+        G(pUnregProv(PROV2));
+        kst("unregister");
+        nl();
+    }
+}
+
+static void fam_r2(void) {
+    if (!need("r2", have_cfg))
+        return;
+    G(pDeleteCtx(P_CRYPT_LOCAL, CTX));
+    G(pCreateCtx(P_CRYPT_LOCAL, CTX, 0));
+    G(pAddFn(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", P_CRYPT_PRIORITY_BOTTOM));
+    // A property needs the function's key, which configuring creates and
+    // listing does not (r1 `child-setup prop=0xc0000225` on a listed
+    // function, `fn-property-set four=0x0` on a configured one).
+    CFG_ zero = {0, 0};
+    G(pCfgFn(P_CRYPT_LOCAL, CTX, IF_HASH, L"SHA256", &zero));
+    r2_props();
+    G(pDeleteCtx(P_CRYPT_LOCAL, CTX));
+    r2_failures();
+    r2_dataerror();
+    r2_open();
+    line("r2", "digest", 0, 0);
+    kyn("cfg-restored", regtree("x", CFG_ROOT, -1, 0) == cfg_digest0);
+    kyn("prov-restored", regtree("x", PROV_ROOT, -1, 0) == prov_digest0);
+    nl();
+}
+
 // ------------------------------------------------------------ precedence
 
 static void fam_precedence(void) {
@@ -3795,10 +4079,12 @@ static void fam_hazard(void) {
     G(pRegProv(PROV, 0, (PROVREG_ *)0x1000));
     kst("register-reg");
     pUnregProv(PROV);
-    G(pRegNotify((HANDLE *)0x1000));
-    kst("notify-out");
-    G(pUnregNotify((HANDLE)(ULONG_PTR)0x123456));
-    kst("unnotify-garbage");
+    if (have_notify) {
+        G(pRegNotify((HANDLE *)0x1000));
+        kst("notify-out");
+        G(pUnregNotify((HANDLE)(ULONG_PTR)0x123456));
+        kst("unnotify-garbage");
+    }
     if (pGetHash) {
         G(pGetHash(MS_PRIM, L"SHA256", (void **)0x1000, 0));
         kst("gethash-out");
@@ -3852,7 +4138,7 @@ void entry(void) {
                 {"iface", fam_iface},           {"ifcall", fam_ifcall},   {"ctx", fam_ctx},
                 {"fn", fam_fn},                 {"provider", fam_provider}, {"child", fam_child},
                 {"notify", fam_notify},         {"priv", fam_priv},       {"concurrent", fam_concurrent},
-                {"props", fam_props},           {"precedence", fam_precedence}, {"cleanup", fam_cleanup},
+                {"props", fam_props},           {"r2", fam_r2},           {"precedence", fam_precedence}, {"cleanup", fam_cleanup},
                 {"audit", fam_audit},           {"hazard", fam_hazard}};
     // "--skip-<family>" on the command line leaves that family out. Output
     // is flushed around each family, so a run that ends abruptly keeps

@@ -34,7 +34,10 @@
 //! - [`heap`]: the logic of bcrypt.dll's Rust allocator (M9 Task 38, D623):
 //!   process-heap blocks, over-alignment, and the wipe before every free;
 //! - [`asym`]: asymmetric keys, blobs, signatures, RSA encryption, secret
-//!   agreement and `BCryptDeriveKey` (M9 Task 38, D616 to D621, D624).
+//!   agreement and `BCryptDeriveKey` (M9 Task 38, D616 to D621, D624);
+//! - [`config`]: the CNG configuration in the prefix registry, its 20
+//!   exports' rules, the resolution and the query blocks (M9 Task 39, D630
+//!   to D637), tested against native run r1 of `m9_bcrypt_config_probe`.
 //!
 //! Every answer is Windows' as native probe run r7 (GitHub run 46426602169,
 //! Windows Server 2025, build 26100) shows it (D589), unless an item of D576
@@ -45,6 +48,7 @@
 pub mod aead;
 pub mod asym;
 pub mod cipher;
+pub mod config;
 pub mod curves;
 pub mod fips;
 pub mod gmac;
@@ -124,6 +128,9 @@ mod asym_case_tests;
 #[rustfmt::skip]
 mod asym_pq_vectors;
 
+#[cfg(test)]
+mod config_tests;
+
 /// The NTSTATUS values bcrypt answers.
 pub mod status {
     pub const SUCCESS: u32 = 0;
@@ -134,6 +141,9 @@ pub mod status {
     pub const INVALID_PARAMETER: u32 = 0xC000_000D;
     pub const NO_MEMORY: u32 = 0xC000_0017;
     pub const ACCESS_DENIED: u32 = 0xC000_0022;
+    pub const OBJECT_NAME_COLLISION: u32 = 0xC000_0035;
+    pub const DATA_ERROR: u32 = 0xC000_003E;
+    pub const PRIVILEGE_NOT_HELD: u32 = 0xC000_0061;
     pub const BUFFER_TOO_SMALL: u32 = 0xC000_0023;
     pub const NOT_SUPPORTED: u32 = 0xC000_00BB;
     pub const INVALID_BUFFER_SIZE: u32 = 0xC000_0206;

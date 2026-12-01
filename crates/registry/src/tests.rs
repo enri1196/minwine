@@ -362,7 +362,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 9);
+    assert_eq!(seed::LEVEL, 10);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1161,4 +1161,119 @@ fn a_store_change_counter_moves_with_every_hive() {
     let seen = b.change_counter();
     assert!(!b.wait_change(seen, Duration::from_millis(20)));
     let _ = std::fs::remove_dir_all(p);
+}
+
+/// D631 item 2, D635 item 2: the CNG configuration seed is the generator's
+/// output from native run r1 of `m9_bcrypt_config_probe`, unchanged.
+#[test]
+fn the_cng_configuration_seed_regenerates_from_run_r1() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let out = std::process::Command::new("awk")
+        .current_dir(root)
+        .args(["-f", "docs/m9-cng-config-seed.awk"])
+        .arg(
+            "docs/m9-evidence/task39-bcrypt-config-r1-windows/m9_bcrypt_config_probe/m9_bcrypt_config_probe-stdout.txt",
+        )
+        .output()
+        .expect("awk runs");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.stdout == seed::CNG_CONFIGURATION.as_bytes(),
+        "docs/m9-cng-config-seed.tsv differs from the generator's output"
+    );
+}
+
+/// A value: name, type, data.
+type SeedValue = (String, u32, Vec<u8>);
+
+/// The TSV's keys and values, as (path, values).
+fn cng_seed_records() -> Vec<(String, Vec<SeedValue>)> {
+    let mut out: Vec<(String, Vec<SeedValue>)> = Vec::new();
+    for l in seed::CNG_CONFIGURATION.lines().filter(|l| !l.starts_with('#')) {
+        let f: Vec<&str> = l.split('\t').collect();
+        match f[0] {
+            "key" => out.push((f[1].to_string(), Vec::new())),
+            _ => {
+                let data =
+                    (0..f[4].len()).step_by(2).map(|i| u8::from_str_radix(&f[4][i..i + 2], 16).unwrap()).collect();
+                out.last_mut().unwrap().1.push((f[2].to_string(), f[3].parse().unwrap(), data));
+            }
+        }
+    }
+    out
+}
+
+/// Level 10 (M9 Task 39, D631 item 2): a new store holds every key and
+/// value of the seed, values in the run's order, below the control set
+/// `CurrentControlSet` links to; nothing else is below `Configuration` and
+/// `Providers`.
+#[test]
+fn a_new_store_holds_the_cng_configuration_of_run_r1() {
+    let p = scratch("cng-seed");
+    let s = open(&p, BOOT_A);
+    let records = cng_seed_records();
+    assert_eq!(records.len(), 196, "148 configuration and 48 provider keys (r1 registry-cfg-key, registry-prov-key)");
+    assert_eq!(records.iter().map(|r| r.1.len()).sum::<usize>(), 363, "271 and 92 values");
+    for (path, values) in &records {
+        let id = lookup(&s, HiveKind::Machine, path).unwrap_or_else(|| panic!("{path}"));
+        let got: Vec<SeedValue> = s
+            .hive(HiveKind::Machine)
+            .read(|t| {
+                t.key(id)
+                    .unwrap()
+                    .values()
+                    .iter()
+                    .map(|v| (String::from_utf16_lossy(&v.name), v.ty, v.data.clone()))
+                    .collect()
+            })
+            .unwrap();
+        assert_eq!(&got, values, "{path}");
+    }
+    let count = |path: &str| -> usize {
+        let id = lookup(&s, HiveKind::Machine, path).unwrap();
+        s.hive(HiveKind::Machine)
+            .read(|t| {
+                let mut n = 0;
+                let mut stack = vec![id];
+                while let Some(k) = stack.pop() {
+                    n += 1;
+                    stack.extend(t.key(k).unwrap().subkeys());
+                }
+                n
+            })
+            .unwrap()
+    };
+    assert_eq!(count(r"SYSTEM\ControlSet001\Control\Cryptography\Configuration"), 148);
+    assert_eq!(count(r"SYSTEM\ControlSet001\Control\Cryptography\Providers"), 48);
+    assert_eq!(
+        value(&s, HiveKind::Machine, r"SYSTEM\ControlSet001\Control\Cryptography\Configuration\Local\Default", "Flags"),
+        Some((REG_DWORD, seed::dword(0)))
+    );
+    drop(s);
+    let _ = std::fs::remove_dir_all(p);
+}
+
+/// Level 10: a store seeded at level 9 gains the configuration when it is
+/// next opened; a value a program set (a context's flags) is kept.
+#[test]
+fn a_level_9_store_gains_the_cng_configuration_and_keeps_a_programs_value() {
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let default = r"SYSTEM\ControlSet001\Control\Cryptography\Configuration\Local\Default";
+    let comps: Vec<Vec<u16>> = default.split('\\').map(u).collect();
+    let mut t = Tree::new(1);
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        let mut id = ROOT;
+        for c in &comps {
+            id = txn.create_key(id, c, None, 0).unwrap().0;
+        }
+        txn.set_value(id, &u("Flags"), REG_DWORD, &seed::dword(1)).unwrap();
+        txn.set_seed_level(9).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.seed_level(), seed::LEVEL);
+    let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+    let k = t.key(t.lookup(ROOT, &refs).unwrap()).unwrap();
+    assert_eq!(k.value(&u("Flags")).map(|v| v.data.clone()), Some(seed::dword(1)));
+    assert_eq!(k.subkey_count(), 11, "r1 registry-cfg-key Local/Default subkeys=11");
 }
