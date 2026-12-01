@@ -12,11 +12,15 @@
 # 46594783462; D613 to D615), whose lines
 # it embeds verbatim (crates/cng's host tests keep the copy equal to the
 # evidence). Fields not compared are the recorded differences of D613 to
-# D615 that the program's header lists. The native-windows profile waits
-# for a native run of this program (D612 item 4).
+# D615 that the program's header lists.
+# Native run r4 (46608005610, m9-inherit-windows, windows-2025 build 26100,
+# built from ae26006, this source; docs/m9-evidence/task37-bcrypt-key-r4-windows/
+# m9_bcrypt_key/) ran every family ok (`m9 bcrypt key: pass`, exit 0): it is
+# the case's windows-evidence (D612 item 4).
 exe = m9_bcrypt_key.exe
 since = M9
 oracle = no
 timeout-seconds = 120
-profiles = no-display
-release-profiles = no-display
+profiles = no-display native-windows
+release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task37-bcrypt-key-r4-windows/m9_bcrypt_key
