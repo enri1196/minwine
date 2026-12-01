@@ -2967,7 +2967,7 @@ Execution record
 Owner / agent / session: agent session (Claude Code, desktop), 2026-12-01, the session that closed Task 37; implementation slices by Opus subagents at high effort, reviewed and verified by the main session.
 Claimed UTC: 2026-12-01T10:14Z, before any implementation edit; progress notes in `target/m9/task-38/`.
 Starting branch, HEAD and worktree changes: master at 90eb6a0 (pushed), clean worktree.
-Dependency evidence checked: Task 36 [DONE] (the KDF constructions in `crates/cng`, D579 to D593); Task 37 [DONE] at 90eb6a0 (D608 to D615: the shared key dispatch `crates/cng/src/key.rs` and `guest-dlls/bcrypt/src/key.rs` with kind 5 reserved for this task, the key exports' common steps). The ledger gives T38 eight `bcrypt.dll` rows: BCryptDeriveKey, BCryptDestroySecret, BCryptFinalizeKeyPair, BCryptGenerateKeyPair, BCryptImportKeyPair, BCryptSecretAgreement, BCryptSignHash, BCryptVerifySignature (all missing). The user asked to continue with Task 38 on 2026-12-01; native pushes and runs for bcrypt tasks are authorised.
+Dependency evidence checked: Task 36 [DONE] (the KDF constructions in `crates/cng`, D579 to D593); Task 37 [DONE] at 90eb6a0 (D608 to D615: the shared key dispatch `crates/cng/src/key.rs` and `guest-dlls/bcrypt/src/key.rs` with kind 5 reserved for this task, the key exports' common steps). The ledger gives T38 eight `bcrypt.dll` rows: BCryptDeriveKey, BCryptDestroySecret, BCryptFinalizeKeyPair, BCryptGenerateKeyPair, BCryptImportKeyPair, BCryptSecretAgreement, BCryptSignHash, BCryptVerifySignature (all missing). The user asked to continue with Task 38 on 2026-12-01.
 Decision entries and scope-ledger rows: pending.
 Changed files / exported APIs: pending.
 Commands, exit codes and log paths: pending.
