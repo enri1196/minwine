@@ -29,6 +29,9 @@
 //!   function, property, resolution and registration exports over the
 //!   prefix registry through ntdll's `Nt*Key` calls, read at every call,
 //!   and `BCryptSetAuditingInterface`.
+//! - Task 39 slice 3's router ([`router`], D636, D641): a registered
+//!   provider's image driven through its `Get*Interface` tables; each
+//!   export hands a wrapper of the provider's objects to its table first.
 //! - Rust heap allocations (Task 38's RSA and DSA big integers, D617 item 4)
 //!   go to [`ptr::Heap`], the DLL's `#[global_allocator]`: process-heap
 //!   blocks wiped before they are freed (D623). The objects above keep
@@ -45,6 +48,7 @@ mod imports;
 mod kdf;
 mod key;
 mod ptr;
+mod router;
 
 use cng::open::{self as cngopen};
 use cng::pseudo::{self, Kind};
@@ -202,7 +206,7 @@ pub extern "system" fn BCryptOpenAlgorithmProvider(out: u64, alg: u64, provider:
     let prov = config::string(provider);
     cng::config::open::open_algorithm(
         &mut config::NtRegistry,
-        &mut config::NtLoader,
+        &mut config::NtLoader { out, flags },
         &name,
         prov.as_deref(),
         class,
@@ -239,7 +243,10 @@ fn open_primitive(out: u64, a: usize, flags: u32) -> u32 {
 /// close, or one racing it, sees a stale handle), then the object is zeroed
 /// and freed. `dwFlags` is ignored (D576 item 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn BCryptCloseAlgorithmProvider(h: u64, _flags: u32) -> u32 {
+pub extern "system" fn BCryptCloseAlgorithmProvider(h: u64, flags: u32) -> u32 {
+    if let Some(w) = router::of(h) {
+        return router::close(&w, flags);
+    }
     if let Some(e) = pseudo::close_status(pseudo::classify(h)) {
         return e;
     }
@@ -270,6 +277,9 @@ pub extern "system" fn BCryptGetProperty(
     result: u64,
     flags: u32,
 ) -> u32 {
+    if let Some(w) = router::of(h) {
+        return router::get_property(&w, name, output, cb_output, result, flags);
+    }
     if hash::is_hash(h) {
         return hash::get_property(h, name, output, cb_output, result, flags);
     }
@@ -304,6 +314,9 @@ pub extern "system" fn BCryptGetProperty(
 /// keys [`kdf::set_property`]'s (Task 36).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input: u32, flags: u32) -> u32 {
+    if let Some(w) = router::of(h) {
+        return router::set_property(&w, name, input, cb_input, flags);
+    }
     if let Some(e) = pseudo::set_status(pseudo::classify(h)) {
         return e;
     }
@@ -480,6 +493,9 @@ fn device() -> Result<u64, u32> {
 pub extern "system" fn BCryptGenRandom(h: u64, buffer: u64, len: u32, flags: u32) -> u32 {
     if let Err(e) = random::check_flags(h == 0, flags) {
         return e;
+    }
+    if let Some(w) = router::of(h) {
+        return router::gen_random(&w, buffer, len, flags);
     }
     if h != 0 {
         match handle(h) {

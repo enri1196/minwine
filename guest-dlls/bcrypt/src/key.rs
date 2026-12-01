@@ -212,6 +212,9 @@ pub extern "system" fn BCryptGenerateSymmetricKey(
     cb_secret: u32,
     flags: u32,
 ) -> u32 {
+    if let Some(w) = crate::router::of(alg) {
+        return crate::router::generate_symmetric_key(&w, out, buffer, cb_buffer, secret, cb_secret, flags);
+    }
     let (s, provider) = match crate::handle(alg) {
         Ok(v) => v,
         Err(e) => return e,
@@ -251,6 +254,9 @@ pub extern "system" fn BCryptGenerateSymmetricKey(
 /// end); a provider object is freed.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDestroyKey(h: u64) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::destroy_key(&w);
+    }
     let kind = match key_kind(h) {
         Ok(k) => k,
         Err(e) => return e,
@@ -279,6 +285,9 @@ pub extern "system" fn BCryptDestroyKey(h: u64) -> u32 {
 /// flags; the copy keeps every setting, the IV and RC4's position.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDuplicateKey(h: u64, out: u64, buffer: u64, cb_buffer: u32, flags: u32) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::duplicate_key(&w, out, buffer, cb_buffer, flags);
+    }
     let kind = match key_kind(h) {
         Ok(k) => k,
         Err(e) => return e,
@@ -362,6 +371,9 @@ pub extern "system" fn BCryptExportKey(
 ) -> u32 {
     if let Err(e) = ck::export_result(result == 0) {
         return e;
+    }
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::export_key(&w, export_key, blob_type, output, cb_output, result, flags);
     }
     let kind = match key_kind(h) {
         Ok(k) => k,
@@ -484,6 +496,9 @@ pub extern "system" fn BCryptImportKey(
     cb_input: u32,
     flags: u32,
 ) -> u32 {
+    if let Some(w) = crate::router::of(alg) {
+        return crate::router::import_key(&w, import_key, blob_type, out, buffer, cb_buffer, input, cb_input, flags);
+    }
     let (s, provider) = match crate::handle(alg) {
         Ok(v) => v,
         Err(e) => return e,
@@ -971,6 +986,20 @@ pub extern "system" fn BCryptEncrypt(
     result: u64,
     flags: u32,
 ) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        let a = [
+            input,
+            u64::from(cb_input),
+            padding_info,
+            iv,
+            u64::from(cb_iv),
+            output,
+            u64::from(cb_output),
+            result,
+            u64::from(flags),
+        ];
+        return crate::router::crypt(&w, false, a);
+    }
     crypt(Dir::Encrypt, h, input, cb_input, padding_info, iv, cb_iv, output, cb_output, result, flags)
 }
 
@@ -988,6 +1017,20 @@ pub extern "system" fn BCryptDecrypt(
     result: u64,
     flags: u32,
 ) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        let a = [
+            input,
+            u64::from(cb_input),
+            padding_info,
+            iv,
+            u64::from(cb_iv),
+            output,
+            u64::from(cb_output),
+            result,
+            u64::from(flags),
+        ];
+        return crate::router::crypt(&w, true, a);
+    }
     crypt(Dir::Decrypt, h, input, cb_input, padding_info, iv, cb_iv, output, cb_output, result, flags)
 }
 

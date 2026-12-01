@@ -37,7 +37,9 @@
 //!   agreement and `BCryptDeriveKey` (M9 Task 38, D616 to D621, D624);
 //! - [`config`]: the CNG configuration in the prefix registry, its 20
 //!   exports' rules, the resolution and the query blocks (M9 Task 39, D630
-//!   to D637), tested against native run r1 of `m9_bcrypt_config_probe`.
+//!   to D637), tested against native run r1 of `m9_bcrypt_config_probe`;
+//! - [`router`]: driving a registered provider's image through its
+//!   `Get*Interface` tables (M9 Task 39 slice 3, D636, D641).
 //!
 //! Every answer is Windows' as native probe run r7 (GitHub run 46426602169,
 //! Windows Server 2025, build 26100) shows it (D589), unless an item of D576
@@ -61,6 +63,7 @@ pub mod open;
 pub mod prop;
 pub mod pseudo;
 pub mod random;
+pub mod router;
 pub mod state;
 pub mod tables;
 pub mod xof;
@@ -131,6 +134,9 @@ mod asym_pq_vectors;
 #[cfg(test)]
 mod config_tests;
 
+#[cfg(test)]
+mod router_tests;
+
 /// The NTSTATUS values bcrypt answers.
 pub mod status {
     pub const SUCCESS: u32 = 0;
@@ -179,6 +185,8 @@ pub mod tag {
     pub const SECRET: u32 = u32::from_le_bytes(*b"cSEC");
     /// The static provider object a pseudo-handle's `ProviderHandle` names.
     pub const PROVIDER: u32 = u32::from_le_bytes(*b"cPRV");
+    /// A wrapper of a third-party provider's object (Task 39, D641 item 3).
+    pub const ROUTED: u32 = u32::from_le_bytes(*b"cRTE");
 }
 
 /// The layout of an algorithm object in the process heap (D576 item 4): one

@@ -232,6 +232,9 @@ fn read_int(p: Param) -> u64 {
 /// own rules; the derivation; `*pcbResult` the bytes written.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptKeyDerivation(h: u64, list: u64, out: u64, cb: u32, result: u64, flags: u32) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::key_derivation(&w, list, out, cb, result, flags);
+    }
     if h == 0 {
         return INVALID_HANDLE;
     }
@@ -325,6 +328,10 @@ pub extern "system" fn BCryptDeriveKeyPBKDF2(
     let args = ck::pbkdf2_args(flags, rounds, out == 0, cb_out, salt == 0, cb_salt, password == 0, cb_password);
     if let Err(e) = args {
         return e;
+    }
+    // A routed HMAC handle (D641 item 3): PBKDF2 over its hash table.
+    if let Some(w) = crate::router::of(prf) {
+        return crate::router::pbkdf2(&w, password, cb_password, salt, cb_salt, rounds, out, cb_out);
     }
     let (s, _) = match crate::handle(prf) {
         Ok(v) => v,

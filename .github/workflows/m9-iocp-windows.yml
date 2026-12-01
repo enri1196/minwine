@@ -66,12 +66,15 @@ jobs:
       - name: Record the binaries, their hashes and the commit they were built from
         run: |
           mkdir -p build-output
-          for f in $PROGRAMS; do cp "target/guest-progs/$f.exe" build-output/; done
-          (cd build-output && sha256sum *.exe > SHA256SUMS)
-          echo "$GITHUB_SHA" > build-output/source-revision.txt
+          # Each name as <name>.exe, or as <name>.dll when there is no such
+          # executable (a provider DLL the probe loads from its own directory, D642).
           for f in $PROGRAMS; do
-            x86_64-w64-mingw32-objdump -p "build-output/$f.exe" > "build-output/imports-$f.txt"
+            if [ -e "target/guest-progs/$f.exe" ]; then b="$f.exe"; else b="$f.dll"; fi
+            cp "target/guest-progs/$b" build-output/
+            x86_64-w64-mingw32-objdump -p "build-output/$b" > "build-output/imports-$f.txt"
           done
+          (cd build-output && sha256sum *.exe $(ls *.dll 2>/dev/null) > SHA256SUMS)
+          echo "$GITHUB_SHA" > build-output/source-revision.txt
           cat build-output/SHA256SUMS build-output/source-revision.txt
           grep "DLL Name" build-output/imports-*.txt
 
@@ -111,7 +114,8 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
-          $programs = $env:PROGRAMS -split '\s+' | Where-Object { $_ }
+          # Only the names with an .exe run; a .dll travels next to them in binary/.
+          $programs = $env:PROGRAMS -split '\s+' | Where-Object { $_ -and (Test-Path "binary/$_.exe") }
           & docs/m9-evidence/task12-windows/run.ps1 -BinDir binary -Out evidence -Programs $programs
 
       - name: Hash the outputs

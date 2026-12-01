@@ -183,6 +183,9 @@ pub fn destroy(h: u64) {
 /// pending key.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptGenerateKeyPair(alg: u64, out: u64, bits: u32, flags: u32) -> u32 {
+    if let Some(w) = crate::router::of(alg) {
+        return crate::router::generate_key_pair(&w, out, bits, flags);
+    }
     let (s, provider) = match crate::handle(alg) {
         Ok(v) => v,
         Err(e) => return e,
@@ -203,6 +206,9 @@ pub extern "system" fn BCryptGenerateKeyPair(alg: u64, out: u64, bits: u32, flag
 /// the DH or DSA parameters a pending key holds, if any, which it replaces).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptFinalizeKeyPair(h: u64, flags: u32) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::finalize_key_pair(&w, flags);
+    }
     let k = match asym_key(h, NOT_SUPPORTED) {
         Ok(k) => k,
         Err(e) => return e,
@@ -269,6 +275,9 @@ pub extern "system" fn BCryptImportKeyPair(
     cb_input: u32,
     flags: u32,
 ) -> u32 {
+    if let Some(w) = crate::router::of(alg) {
+        return crate::router::import_key_pair(&w, import_key, blob_type, out, input, cb_input, flags);
+    }
     let (s, provider) = match crate::handle(alg) {
         Ok(v) => v,
         Err(e) => return e,
@@ -467,6 +476,12 @@ pub extern "system" fn BCryptSignHash(
     if result == 0 {
         return INVALID_PARAMETER;
     }
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::sign_hash(
+            &w,
+            [info, input, u64::from(cb_input), output, u64::from(cb_output), result, u64::from(flags)],
+        );
+    }
     let k = match asym_key(h, NOT_SUPPORTED) {
         Ok(k) => k,
         Err(e) => return e,
@@ -603,6 +618,12 @@ pub extern "system" fn BCryptVerifySignature(
     cb_sig: u32,
     flags: u32,
 ) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::verify_signature(
+            &w,
+            [info, hash, u64::from(cb_hash), sig, u64::from(cb_sig), u64::from(flags)],
+        );
+    }
     let k = match asym_key(h, NOT_SUPPORTED) {
         Ok(k) => k,
         Err(e) => return e,
@@ -1141,6 +1162,9 @@ fn secret_ok(h: u64) -> bool {
 /// `agree-mismatch public-priv=exc:0xc0000005`); the secret, owning Z.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptSecretAgreement(private: u64, public: u64, out: u64, flags: u32) -> u32 {
+    if let Some(w) = crate::router::of(private) {
+        return crate::router::secret_agreement(&w, public, out, flags);
+    }
     let kp = match asym_key(private, NOT_SUPPORTED) {
         Ok(k) => k,
         Err(e) => return e,
@@ -1232,6 +1256,9 @@ fn agree(kp: &Key, mp: &[u8], mq: &[u8]) -> Result<Vec<u8>, u32> {
 /// then the whole object is wiped and freed.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDestroySecret(h: u64) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::destroy_secret(&w);
+    }
     if !secret_ok(h) || !ptr::cas_u32(h + field::TAG, tag::SECRET, 0) {
         return INVALID_HANDLE;
     }
@@ -1297,6 +1324,9 @@ pub extern "system" fn BCryptDeriveKey(
     result: u64,
     flags: u32,
 ) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::derive_key(&w, [kdf, list, output, u64::from(cb_output), result, u64::from(flags)]);
+    }
     if !secret_ok(h) {
         return INVALID_HANDLE;
     }

@@ -155,6 +155,9 @@ pub extern "system" fn BCryptCreateHash(
     cb_secret: u32,
     flags: u32,
 ) -> u32 {
+    if let Some(w) = crate::router::of(alg) {
+        return crate::router::create_hash(&w, out, buffer, cb_buffer, secret, cb_secret, flags);
+    }
     let (s, provider, pseudo) = match pseudo::classify(alg) {
         Handle::Null | Handle::Unknown => return INVALID_HANDLE,
         Handle::Pseudo(s) => (s, provider_object(), true),
@@ -260,6 +263,9 @@ fn update<E: Engine>(h: u64, data: &[u8]) {
 /// the object restarts.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptHashData(h: u64, input: u64, len: u32, flags: u32) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::hash_data(&w, input, len, flags);
+    }
     if h == 0 {
         return INVALID_HANDLE;
     }
@@ -328,6 +334,9 @@ fn finish<E: Engine>(o: Obj, partial: bool, out: u64, cb: u32) -> u32 {
 /// is finished.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptFinishHash(h: u64, out: u64, cb: u32, flags: u32) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::finish_hash(&w, out, cb, flags);
+    }
     if h == 0 {
         return INVALID_HANDLE;
     }
@@ -355,6 +364,9 @@ fn duplicate<E: Engine>(src: u64, dst: u64, end: u64) {
 /// state, the key, a nonce, N and S, and an XOF's position.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDuplicateHash(h: u64, out: u64, buffer: u64, cb_buffer: u32, flags: u32) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::duplicate_hash(&w, out, buffer, cb_buffer, flags);
+    }
     if h == 0 {
         return INVALID_HANDLE;
     }
@@ -425,6 +437,9 @@ pub extern "system" fn BCryptDuplicateHash(h: u64, out: u64, buffer: u64, cb_buf
 /// provider object freed.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDestroyHash(h: u64) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::destroy_hash(&w);
+    }
     if h == 0 || tag_at(h) != tag::HASH || !h.is_multiple_of(16) {
         return INVALID_PARAMETER;
     }
@@ -487,6 +502,9 @@ pub extern "system" fn BCryptHash(
     out: u64,
     cb_out: u32,
 ) -> u32 {
+    if let Some(w) = crate::router::of(alg) {
+        return crate::router::hash(&w, secret, cb_secret, input, cb_input, out, cb_out);
+    }
     let s = match crate::handle(alg) {
         Ok((s, _)) => s,
         Err(e) => return e,
@@ -618,6 +636,9 @@ pub extern "system" fn BCryptCreateMultiHash(
     cb_secret: u32,
     flags: u32,
 ) -> u32 {
+    if let Some(w) = crate::router::of(alg) {
+        return crate::router::create_multi_hash(&w, out, n, buffer, cb_buffer, secret, cb_secret, flags);
+    }
     let (s, provider, pseudo) = match pseudo::classify(alg) {
         Handle::Null | Handle::Unknown => return INVALID_HANDLE,
         Handle::Pseudo(s) => (s, provider_object(), true),
@@ -737,6 +758,9 @@ fn operation(ops: u64, i: usize) -> (u32, u32, u64, u32) {
 /// then the operations run in order, a fault stopping the call there.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptProcessMultiOperations(h: u64, op_type: u32, ops: u64, cb: u32, flags: u32) -> u32 {
+    if let Some(w) = crate::router::of(h) {
+        return crate::router::process_multi(&w, op_type, ops, cb, flags);
+    }
     if h == 0 {
         return INVALID_HANDLE;
     }
@@ -849,6 +873,10 @@ fn capi<E: Engine>(o: Obj, aes: bool, out: u64, cb: u32) -> u32 {
 /// it; an AES target decides the expansion with the output length.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDeriveKeyCapi(h: u64, target: u64, out: u64, cb: u32, flags: u32) -> u32 {
+    // A routed hash: D641 item 3 (to check (probe, hash)).
+    if crate::router::of(h).is_some() {
+        return NOT_SUPPORTED;
+    }
     if h == 0 {
         return INVALID_HANDLE;
     }

@@ -128,7 +128,11 @@ fn query_value(key: u64, name: &[u16]) -> Result<Option<(u32, Vec<u8>)>, u32> {
 }
 
 /// ntdll's loader for opening through a registered provider (D639 item 5).
-pub struct NtLoader;
+pub struct NtLoader {
+    /// The open's `phAlgorithm` and `dwFlags`, for the router (D641 item 2).
+    pub out: u64,
+    pub flags: u32,
+}
 
 /// `ANSI_STRING`.
 #[repr(C)]
@@ -147,13 +151,17 @@ impl cng::config::open::Loader for NtLoader {
             e => Err(e),
         }
     }
-    fn has_export(&mut self, module: u64, name: &str) -> bool {
+    fn export(&mut self, module: u64, name: &str) -> Option<u64> {
         let mut a = AnsiString { length: name.len() as u16, maximum: name.len() as u16, buffer: name.as_ptr() as u64 };
         let mut addr = 0u64;
-        im::LdrGetProcedureAddress(module, ptr::addr_of(&mut a), 0, ptr::addr_of(&mut addr)) == SUCCESS && addr != 0
+        let st = im::LdrGetProcedureAddress(module, ptr::addr_of(&mut a), 0, ptr::addr_of(&mut addr));
+        (st == SUCCESS && addr != 0).then_some(addr)
     }
     fn unload(&mut self, module: u64) {
         im::LdrUnloadDll(module);
+    }
+    fn route(&mut self, module: u64, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> u32 {
+        crate::router::open(self.out, self.flags, module, f, iface, provider, alg)
     }
 }
 

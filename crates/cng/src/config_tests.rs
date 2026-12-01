@@ -840,10 +840,13 @@ impl crate::config::open::Loader for FakeLoader {
         let s = String::from_utf16_lossy(image).to_ascii_lowercase();
         if s == "version.dll" || s.ends_with("\\version.dll") { Ok(1) } else { Err(0xC000_0135) }
     }
-    fn has_export(&mut self, _module: u64, _name: &str) -> bool {
-        false
+    fn export(&mut self, _module: u64, _name: &str) -> Option<u64> {
+        None
     }
     fn unload(&mut self, _module: u64) {}
+    fn route(&mut self, _module: u64, _f: u64, _iface: u32, _provider: &[u16], _alg: &[u16]) -> u32 {
+        unreachable!("no image of the fixture exports a table")
+    }
 }
 
 impl P {

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D641, D642
 - **Superseded by:** —
 
 **Decision.** The user chose D631 item 5's option (b) on 2026-12-01 ("Load

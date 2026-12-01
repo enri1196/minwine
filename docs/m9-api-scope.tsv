@@ -6210,7 +6210,7 @@ bcrypt.dll	BCryptGenRandom	later	M9	tested	T35	M9	bcrypt-object-random	bcrypt-ob
 bcrypt.dll	BCryptGenerateKeyPair	later	M9	partial	T38	M9	bcrypt-asymmetric-agreement	bcrypt-asymmetric
 bcrypt.dll	BCryptGenerateSymmetricKey	later	M9	tested	T37	M9	bcrypt-symmetric	bcrypt-symmetric
 bcrypt.dll	BCryptGetFipsAlgorithmMode	later	M9	tested	T35	M9	bcrypt-object-random	bcrypt-object
-bcrypt.dll	BCryptGetProperty	later	M9	partial	T35	M9	bcrypt-object-random	bcrypt-object
+bcrypt.dll	BCryptGetProperty	later	M9	tested	T35	M9	bcrypt-object-random	bcrypt-object
 bcrypt.dll	BCryptHash	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-hash
 bcrypt.dll	BCryptHashData	later	M9	tested	T36	M9	bcrypt-hash-kdf	bcrypt-hash
 bcrypt.dll	BCryptImportKey	later	M9	tested	T37	M9	bcrypt-symmetric	bcrypt-symmetric

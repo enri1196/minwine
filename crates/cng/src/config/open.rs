@@ -11,9 +11,12 @@
 //!   path), and its interface's `Get*Interface` export looked up
 //!   ([`open_registered`]). An unknown name, or a registration that does
 //!   not list the algorithm ([`serves`]), is `STATUS_NOT_FOUND`.
+//! - **The router** (slice 3, D641): an image with the export is driven
+//!   through its table ([`Loader::route`]): the open's status is the
+//!   router's.
 //! - **No name.** The providers of `Default`'s resolution of the algorithm,
-//!   in order ([`order`]); the first that opens wins, else the first
-//!   failure's status (r1 `precedence-add open-null=0x0` past an absent
+//!   in order ([`order`]); the first that opens wins, any failure of a
+//!   provider passed over (D641 item 7), else the first failure's status (r1 `precedence-add open-null=0x0` past an absent
 //!   image, `provider-open pfn-null=0xc0000135` when only that one serves
 //!   the algorithm; r2 `r2-open-* unnamed=0x0`).
 //! - **Enumeration.** `BCryptEnumProviders(alg)` answers the same order's
@@ -41,15 +44,22 @@ pub const ENTRYPOINT_NOT_FOUND: u32 = 0xC000_0139;
 /// The primitive provider's name (Task 35's provider, bcrypt.dll itself).
 pub const PRIMITIVE: &str = crate::tables::PROVIDER;
 
-/// ntdll's loader as an open uses it.
+/// ntdll's loader as an open uses it, and the router's open (D641).
 pub trait Loader {
     /// `LdrLoadDll` of `image` (a bare name or a full path): the module, or
     /// the loader's status.
     fn load(&mut self, image: &[u16]) -> Result<u64, u32>;
-    /// Does the module export `name` (`LdrGetProcedureAddress`)?
-    fn has_export(&mut self, module: u64, name: &str) -> bool;
+    /// The address of the module's export `name` (`LdrGetProcedureAddress`),
+    /// if it has one.
+    fn export(&mut self, module: u64, name: &str) -> Option<u64>;
     /// `LdrUnloadDll`.
     fn unload(&mut self, module: u64);
+    /// The router's open (D641 item 2): `Get*Interface` at `f` for `iface`
+    /// with the registered `provider` name and `alg`, the table checked, the
+    /// algorithm opened through it and its wrapper handed out. On success
+    /// the module's load reference passes to the wrapper (D641 item 6);
+    /// the status.
+    fn route(&mut self, module: u64, f: u64, iface: u32, provider: &[u16], alg: &[u16]) -> u32;
 }
 
 /// The `Get*Interface` export of an interface (`bcrypt_provider.h`, D633,
@@ -105,28 +115,33 @@ pub fn serves(reg: &Registration, alg: &[u16], class: Option<u32>) -> bool {
     reg.um.as_ref().and_then(|u| u.interface(i)).is_some_and(|f| f.functions.iter().any(|x| same(x, alg)))
 }
 
-/// Opening `alg` under `iface` through registration `reg` (D639 item 5):
-/// the loader's failure unchanged (`STATUS_DLL_NOT_FOUND` for an absent
-/// image, r1 `provider-open`, r2 `r2-open-full-absent`); no table export
-/// `STATUS_ENTRYPOINT_NOT_FOUND`; with the export, `STATUS_NOT_IMPLEMENTED`.
-/// A module that fails is unloaded again.
-///
-/// **The router's hook (D636).** The `STATUS_NOT_IMPLEMENTED` branch is the
-/// one place slice 3's router plugs in: it will call the export
-/// (`(provider, algorithm, &table, 0)`), check the table's version and
-/// open the algorithm through it, keeping the module loaded while the
-/// provider's objects live. Nothing else of this function changes then.
-pub fn open_registered(loader: &mut impl Loader, reg: &Registration, iface: Option<u32>) -> u32 {
+/// Opening `alg` under `iface` through registration `reg`, registered as
+/// `name` (D639 item 5, D641 item 2): the loader's failure unchanged
+/// (`STATUS_DLL_NOT_FOUND` for an absent image, r1 `provider-open`, r2
+/// `r2-open-full-absent`); no table export `STATUS_ENTRYPOINT_NOT_FOUND`;
+/// with the export, the router's open ([`Loader::route`]). A module that
+/// fails is unloaded again; one that opens stays loaded while the
+/// provider's objects live.
+pub fn open_registered(
+    loader: &mut impl Loader,
+    name: &[u16],
+    reg: &Registration,
+    alg: &[u16],
+    iface: Option<u32>,
+) -> u32 {
     let Some(um) = reg.um.as_ref() else { return NOT_FOUND };
     let module = match loader.load(&um.image) {
         Ok(m) => m,
         Err(e) => return e,
     };
-    let status = match iface.and_then(table_export) {
-        Some(export) if loader.has_export(module, export) => NOT_IMPLEMENTED,
-        _ => ENTRYPOINT_NOT_FOUND,
+    let found = iface.and_then(|i| Some((i, loader.export(module, table_export(i)?)?)));
+    let status = match found {
+        Some((i, f)) => loader.route(module, f, i, name, alg),
+        None => ENTRYPOINT_NOT_FOUND,
     };
-    loader.unload(module);
+    if status != SUCCESS {
+        loader.unload(module);
+    }
     status
 }
 
@@ -175,7 +190,7 @@ pub fn open_one(
         return Ok(None);
     }
     let reg = read_registration(r, provider)?;
-    Ok(Some(open_registered(loader, &reg, interface_of(&reg, alg, class))))
+    Ok(Some(open_registered(loader, provider, &reg, alg, interface_of(&reg, alg, class))))
 }
 
 /// `BCryptOpenAlgorithmProvider` after its argument checks: `alg` (its
@@ -195,8 +210,8 @@ pub fn open_algorithm(
             return primitive();
         }
         return match named(r, p) {
-            Ok(Some((_, reg))) if serves(&reg, alg, class) => {
-                open_registered(loader, &reg, interface_of(&reg, alg, class))
+            Ok(Some((key, reg))) if serves(&reg, alg, class) => {
+                open_registered(loader, &key, &reg, alg, interface_of(&reg, alg, class))
             }
             Ok(_) => NOT_FOUND,
             Err(e) => e,

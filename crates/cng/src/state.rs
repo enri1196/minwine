@@ -418,7 +418,7 @@ impl Get {
 pub fn get(
     s: &State,
     provider: u64,
-    name: impl FnMut(usize) -> u16,
+    mut name: impl FnMut(usize) -> u16,
     name_null: bool,
     result_null: bool,
     output_null: bool,
@@ -426,11 +426,12 @@ pub fn get(
     flags: u32,
 ) -> Get {
     let mut written = None;
+    let name = &mut name;
     let prop = if s.writes_zero_size() {
         if let Err(e) = check_args(0, name_null, result_null) {
             return Get::fail(e, None);
         }
-        let prop = find_property(name);
+        let prop = find_property(&mut *name);
         if prop == Err(INVALID_PARAMETER) {
             return Get::fail(INVALID_PARAMETER, None);
         }
@@ -443,8 +444,15 @@ pub fn get(
         if let Err(e) = check_args(flags, name_null, result_null) {
             return Get::fail(e, None);
         }
-        find_property(name)
+        find_property(&mut *name)
     };
+    if prop == Err(NOT_SUPPORTED)
+        && let Some(answer) = parameter_set_names(s, name)
+    {
+        let (status, size) = fits(&answer, output_null, cb_output, answer.size());
+        let answer = (status == SUCCESS && !output_null).then_some(answer);
+        return Get { status, size: Some(size), answer };
+    }
     let (p, answer) = match prop.and_then(|p| s.property(p, provider).map(|a| (p, a))) {
         Ok(v) => v,
         Err(e) => return Get::fail(e, written),
@@ -452,6 +460,30 @@ pub fn get(
     let (status, size) = fits(&answer, output_null, cb_output, s.short_size(p, &answer));
     let answer = (status == SUCCESS && !output_null).then_some(answer);
     Get { status, size: Some(size), answer }
+}
+
+/// `ParameterSetNameList`, which no other handle answers, so it is no
+/// [`Prop`] (D640 item 6).
+pub const PARAMETER_SET_NAME_LIST: &str = "ParameterSetNameList";
+
+/// `ParameterSetNameList` on a Composite-ML-DSA algorithm handle: its four
+/// parameter sets in a `BCRYPT_ECC_CURVE_NAMES`-shaped list, the count, a
+/// pointer to the pointer array, the pointers, the names (216 bytes, Task
+/// 39's config probe r1 and r2 `props-alg-Composite-ML-DSA
+/// ParameterSetNameList=len:216`: count 4, the array at offset 16, the
+/// names from 48, each pointer into the caller's buffer). Every other
+/// handle r2 asks answers `STATUS_NOT_SUPPORTED`, as for an unknown name
+/// (`props-alg-Composite-ML-KEM`, `props-key-cmldsa-44`).
+fn parameter_set_names(s: &State, name: &mut impl FnMut(usize) -> u16) -> Option<Answer> {
+    const SETS: [&str; 4] =
+        ["44-ECDSA-P256-SHA256", "65-ECDSA-P256-SHA512", "65-ECDSA-P384-SHA512", "87-ECDSA-P384-SHA512"];
+    if ALGS[s.alg].name != "Composite-ML-DSA" {
+        return None;
+    }
+    match names::compare(&[PARAMETER_SET_NAME_LIST], name) {
+        Matched::Exact(0) => Some(Answer::Curves(&SETS)),
+        _ => None,
+    }
 }
 
 /// `BCryptGetProperty`'s checks on a handle that writes 0 to `*pcbResult`

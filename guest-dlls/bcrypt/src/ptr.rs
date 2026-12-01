@@ -158,3 +158,55 @@ unsafe impl Allocator for Heap {
         deallocate(p.as_ptr() as u64, layout)
     }
 }
+
+// ------------------------------------------------------------ the router
+
+/// Call a provider's table entry or `Get*Interface` export at `f` (Task 39
+/// slice 3, D641) with the Win64 convention: every argument an integer or
+/// a guest pointer in a 64-bit slot (a `ULONG` is passed zero-extended, as
+/// the callee reads its low half), the NTSTATUS in EAX. Ten arguments at
+/// most (`Encrypt`/`Decrypt`).
+pub fn call(f: u64, a: &[u64]) -> u32 {
+    type Ten = extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u32;
+    let mut x = [0u64; 10];
+    let n = a.len().min(10);
+    x[..n].copy_from_slice(&a[..n]);
+    // SAFETY: `f` is an entry of a provider image the configuration
+    // registered and bcrypt.dll loaded, called with its header's prototype
+    // as Windows' router does, under the guest-pointer contract (a bad
+    // entry faults in the guest). Passing unused trailing arguments as
+    // zeros is harmless under the Win64 convention: the caller owns the
+    // argument slots and the callee reads only its own.
+    let g = unsafe { core::mem::transmute::<u64, Ten>(f) };
+    g(x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9])
+}
+
+/// A value behind a spin lock (compare-and-swap with `NtYieldExecution`,
+/// as the objects' busy words): the router's module table (D641 items 6
+/// and 8). Never held across a provider or loader call.
+pub struct Locked<T> {
+    busy: core::sync::atomic::AtomicU32,
+    value: core::cell::UnsafeCell<T>,
+}
+
+// SAFETY: the value is reached only through `with`, which holds the busy
+// word exclusively, so no two threads see it at once.
+unsafe impl<T: Send> Sync for Locked<T> {}
+
+impl<T> Locked<T> {
+    pub const fn new(v: T) -> Locked<T> {
+        Locked { busy: core::sync::atomic::AtomicU32::new(0), value: core::cell::UnsafeCell::new(v) }
+    }
+
+    /// Run `f` with the value, the lock held.
+    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        use core::sync::atomic::Ordering;
+        while self.busy.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            crate::imports::NtYieldExecution();
+        }
+        // SAFETY: the busy word is held, so this is the only view.
+        let r = f(unsafe { &mut *self.value.get() });
+        self.busy.store(0, Ordering::Release);
+        r
+    }
+}
