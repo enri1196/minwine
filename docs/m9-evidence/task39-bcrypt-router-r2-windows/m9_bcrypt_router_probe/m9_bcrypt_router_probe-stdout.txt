@@ -1,0 +1,350 @@
+m9 bcrypt router probe: start
+observe load-modules bcrypt=set error=0 advapi32=set
+observe begin-setup 
+observe setup-dll exists=yes loaded=no
+observe setup-sweep fnprov-removed=0 fn-removed=0 unregistered=0
+observe setup-copy st=ok exists=yes
+observe setup-digest taken=yes
+observe setup-register-prov st=0x0
+observe setup-register-v1 st=0x0
+observe setup-register-v0 st=0x0
+observe setup-register-fail st=0x0
+observe setup-register-notable st=0x0
+observe setup-register-nulltable st=0x0
+observe setup-enum algorithms=0x0:19 toy=yes providers=0x0:6:Minwine\u0020Router\u0020Provider:Minwine\u0020Router\u0020Provider\u0020V1:Minwine\u0020Router\u0020Provider\u0020V0:Minwine\u0020Router\u0020Provider\u0020Fail:Minwine\u0020Router\u0020Provider\u0020NoTable:Minwine\u0020Router\u0020Provider\u0020NullTable default=0xc0000225 loaded=no
+observe begin-image 
+observe image-register-bare st=0x0
+observe image-bare st=0xc00000bb h=untouched loaded=yes
+observe image-tp DllMain attach reserved=null
+observe image-tp GetHashInterface prov=Minwine Router Provider Image alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe image-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#1
+observe image-tp GetProperty h=#1 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe image-tp CloseAlgorithmProvider h=#1 flags=0x0 -> 0x0
+observe image-unregister-bare st=0x0 loaded=yes
+observe image-register-system-full st=0x0
+observe image-system-full st=0xc00000bb h=untouched loaded=yes
+observe image-tp GetHashInterface prov=Minwine Router Provider Image alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe image-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#2
+observe image-tp GetProperty h=#2 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe image-tp CloseAlgorithmProvider h=#2 flags=0x0 -> 0x0
+observe image-unregister-system-full st=0x0 loaded=yes
+observe image-register-nodir-full st=0x0
+observe image-nodir-full st=0xc00000bb h=untouched loaded=yes
+observe image-tp GetHashInterface prov=Minwine Router Provider Image alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe image-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#3
+observe image-tp GetProperty h=#3 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe image-tp CloseAlgorithmProvider h=#3 flags=0x0 -> 0x0
+observe image-unregister-nodir-full st=0x0 loaded=yes
+observe image-register-progdir-full st=0x0
+observe image-progdir-full st=0xc0000135 h=untouched loaded=yes
+observe image-unregister-progdir-full st=0x0 loaded=yes
+observe begin-hash 
+observe hash-open-exact st=0xc00000bb h=untouched loaded=yes
+observe hash-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe hash-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#4
+observe hash-tp GetProperty h=#4 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe hash-tp CloseAlgorithmProvider h=#4 flags=0x0 -> 0x0
+observe hash-open-lowerprov st=0xc00000bb h=untouched loaded=yes
+observe hash-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe hash-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#5
+observe hash-tp GetProperty h=#5 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe hash-tp CloseAlgorithmProvider h=#5 flags=0x0 -> 0x0
+observe hash-open-loweralg st=0xc00000bb h=untouched loaded=yes
+observe hash-tp GetHashInterface prov=Minwine Router Provider alg=minwinetoyhash flags=0x0 -> 0x0 v=2.0
+observe hash-tp OpenAlgorithmProvider if=2 alg=minwinetoyhash flags=0x0 out=set -> 0x0 new=#6
+observe hash-tp GetProperty h=#6 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe hash-tp CloseAlgorithmProvider h=#6 flags=0x0 -> 0x0
+observe hash-open-hmac st=0xc00000bb h=untouched loaded=yes
+observe hash-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe hash-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x8 out=set -> 0x0 new=#7
+observe hash-tp GetProperty h=#7 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe hash-tp CloseAlgorithmProvider h=#7 flags=0x0 -> 0x0
+observe hash-open-reusable st=0xc00000bb h=untouched loaded=yes
+observe hash-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe hash-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x20 out=set -> 0x0 new=#8
+observe hash-tp GetProperty h=#8 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe hash-tp CloseAlgorithmProvider h=#8 flags=0x0 -> 0x0
+observe hash-open-multi st=0xc00000bb h=untouched loaded=yes
+observe hash-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe hash-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x40 out=set -> 0x0 new=#9
+observe hash-tp GetProperty h=#9 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe hash-tp CloseAlgorithmProvider h=#9 flags=0x0 -> 0x0
+observe hash-relation exact-lowerprov=n/a exact-hmac=n/a
+observe hash-skipped reason=no-handle
+observe begin-unnamed 
+observe unnamed-add-prov add-function=0x0 add=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider
+observe unnamed-after-add algorithms=0x0:19 toy=yes providers=0x0:6:Minwine\u0020Router\u0020Provider:Minwine\u0020Router\u0020Provider\u0020V1:Minwine\u0020Router\u0020Provider\u0020V0:Minwine\u0020Router\u0020Provider\u0020Fail:Minwine\u0020Router\u0020Provider\u0020NoTable:Minwine\u0020Router\u0020Provider\u0020NullTable
+observe unnamed-open st=0xc00000bb h=untouched loaded=yes
+observe unnamed-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe unnamed-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#10
+observe unnamed-tp GetProperty h=#10 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe unnamed-tp CloseAlgorithmProvider h=#10 flags=0x0 -> 0x0
+observe unnamed-top-v0 add=0x0 default=0x0:2:Minwine\u0020Router\u0020Provider\u0020V0:Minwine\u0020Router\u0020Provider
+observe unnamed-top-open-v0 st=0xc00000bb h=untouched loaded=yes
+observe unnamed-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe unnamed-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#11
+observe unnamed-tp GetProperty h=#11 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe unnamed-tp CloseAlgorithmProvider h=#11 flags=0x0 -> 0x0
+observe unnamed-top-remove-v0 st=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider
+observe unnamed-top-notable add=0x0 default=0x0:2:Minwine\u0020Router\u0020Provider\u0020NoTable:Minwine\u0020Router\u0020Provider
+observe unnamed-top-open-notable st=0xc00000bb h=untouched loaded=yes
+observe unnamed-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe unnamed-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#12
+observe unnamed-tp GetProperty h=#12 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe unnamed-tp CloseAlgorithmProvider h=#12 flags=0x0 -> 0x0
+observe unnamed-top-remove-notable st=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider
+observe unnamed-top-fail add=0x0 default=0x0:2:Minwine\u0020Router\u0020Provider\u0020Fail:Minwine\u0020Router\u0020Provider
+observe unnamed-top-open-fail st=0xc00000bb h=untouched loaded=yes
+observe unnamed-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe unnamed-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#13
+observe unnamed-tp GetProperty h=#13 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe unnamed-tp CloseAlgorithmProvider h=#13 flags=0x0 -> 0x0
+observe unnamed-top-remove-fail st=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider
+observe unnamed-named-v1 st=0xc00000bb h=untouched loaded=yes
+observe unnamed-tp GetHashInterface prov=Minwine Router Provider V1 alg=MinwineToyHash flags=0x0 -> 0x0 v=1.0
+observe unnamed-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#14
+observe unnamed-tp GetProperty h=#14 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe unnamed-tp CloseAlgorithmProvider h=#14 flags=0x0 -> 0x0
+observe unnamed-named-v0 st=0xc00000bb h=untouched loaded=yes
+observe unnamed-tp GetHashInterface prov=Minwine Router Provider V0 alg=MinwineToyHash flags=0x0 -> 0x0 v=0.0
+observe unnamed-named-notable st=0xc000000e h=untouched loaded=yes
+observe unnamed-tp GetHashInterface prov=Minwine Router Provider NoTable alg=MinwineToyHash flags=0x0 -> 0xc000000e
+observe unnamed-named-fail st=0xc00000a3 h=untouched loaded=yes
+observe unnamed-tp GetHashInterface prov=Minwine Router Provider Fail alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe unnamed-tp OpenAlgorithmProvider if=2 variant=fail alg=MinwineToyHash flags=0x0 out=set -> 0xc00000a3
+observe unnamed-fail-only-fail add=0x0 default=0x0:2:Minwine\u0020Router\u0020Provider\u0020Fail:Minwine\u0020Router\u0020Provider
+observe unnamed-fail-only-remove-prov st=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider\u0020Fail
+observe unnamed-fail-only-open st=0xc00000bb h=untouched loaded=yes
+observe unnamed-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe unnamed-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#15
+observe unnamed-tp GetProperty h=#15 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe unnamed-tp CloseAlgorithmProvider h=#15 flags=0x0 -> 0x0
+observe unnamed-restore configure-null=0x0 remove-function=0x0 default=0xc0000225
+observe unnamed-restored providers=0x0:6:Minwine\u0020Router\u0020Provider:Minwine\u0020Router\u0020Provider\u0020V1:Minwine\u0020Router\u0020Provider\u0020V0:Minwine\u0020Router\u0020Provider\u0020Fail:Minwine\u0020Router\u0020Provider\u0020NoTable:Minwine\u0020Router\u0020Provider\u0020NullTable
+observe begin-cipher 
+observe cipher-open st=0x0 h=wrapped loaded=yes
+observe cipher-tp GetCipherInterface prov=Minwine Router Provider alg=MinwineToyCipher flags=0x0 -> 0x0 v=1.0
+observe cipher-tp OpenAlgorithmProvider if=1 alg=MinwineToyCipher flags=0x0 out=set -> 0x0 new=#16
+observe cipher-prop-objlen size=0x0 size-res=4 st=0x0 res=4 value=126
+observe cipher-tp GetProperty h=#16 prop=ObjectLength out=null/0 flags=0x0 -> 0x0 res=4
+observe cipher-tp GetProperty h=#16 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4
+observe cipher-prop-blocklen size=0x0 size-res=4 st=0x0 res=4 value=1
+observe cipher-tp GetProperty h=#16 prop=BlockLength out=null/0 flags=0x0 -> 0x0 res=4
+observe cipher-tp GetProperty h=#16 prop=BlockLength out=4 flags=0x0 -> 0x0 res=4
+observe cipher-key st=0x0 k=wrapped
+observe cipher-tp GenerateKey alg=#16 out=set obj=base+32/94 secret=16 flags=0x0 -> 0x0 new=#17
+observe cipher-key-tpob base0=no
+observe cipher-encrypt size=0x0 size-res=12 st=0x0 res=12 out=030c0701004d1d0616155d4e iv-after=01020304
+observe cipher-tp Encrypt k=#17 in=12 pad=null iv=4 out=null/0 flags=0x0 -> 0x0 res=12
+observe cipher-tp Encrypt k=#17 in=12 pad=null iv=4 out=256 flags=0x0 -> 0x0 res=12
+observe cipher-decrypt size=0x0 size-res=12 st=0x0 res=12 out=68656c6c6f20726f75746572 iv-after=01020304
+observe cipher-tp Decrypt k=#17 in=12 pad=null iv=4 out=null/0 flags=0x0 -> 0x0 res=12
+observe cipher-tp Decrypt k=#17 in=12 pad=null iv=4 out=256 flags=0x0 -> 0x0 res=12
+observe cipher-roundtrip same=yes
+observe cipher-key2 st=0x0 k=wrapped
+observe cipher-tp GetProperty h=#16 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4
+observe cipher-tp GenerateKey alg=#16 out=set obj=ext/94 secret=2 flags=0x0 -> 0x0 new=#18
+observe cipher-export-null size=0x0 size-res=21 st=0x0 res=21 out=544b45591030313233343536373839616263646566
+observe cipher-tp ExportKey k=#17 exp=null blob=MinwineToyKeyBlob out=null/0 flags=0x0 -> 0x0 res=21
+observe cipher-tp ExportKey k=#17 exp=null blob=MinwineToyKeyBlob out=256 flags=0x0 -> 0x0 res=21
+observe cipher-export-key2 size=0x0 size-res=21 st=0x0 res=21 out=544b4559107b7a79787f7e7d7c73722a29282f2e2d
+observe cipher-tp ExportKey k=#17 exp=#18 blob=MinwineToyKeyBlob out=null/0 flags=0x0 -> 0x0 res=21
+observe cipher-tp ExportKey k=#17 exp=#18 blob=MinwineToyKeyBlob out=256 flags=0x0 -> 0x0 res=21
+observe cipher-import-key2 st=0x0 k=wrapped
+observe cipher-tp GetProperty h=#16 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4
+observe cipher-tp ImportKey alg=#16 imp=#18 blob=MinwineToyKeyBlob out=set obj=ext/94 in=21 flags=0x0 -> 0x0 new=#19
+observe cipher-import-encrypt size=0x0 size-res=12 st=0x0 res=12 out=030c0701004d1d0616155d4e iv-after=01020304
+observe cipher-tp Encrypt k=#19 in=12 pad=null iv=4 out=null/0 flags=0x0 -> 0x0 res=12
+observe cipher-tp Encrypt k=#19 in=12 pad=null iv=4 out=256 flags=0x0 -> 0x0 res=12
+observe cipher-import-same same=yes
+observe cipher-duplicate st=0x0 k=wrapped tpob=no
+observe cipher-tp DuplicateKey k=#17 out=set obj=base+2080/94 flags=0x0 -> 0x0 new=#20
+observe cipher-duplicate-encrypt size=0x0 size-res=12 st=0x0 res=12 out=030c0701004d1d0616155d4e iv-after=01020304
+observe cipher-tp Encrypt k=#20 in=12 pad=null iv=4 out=null/0 flags=0x0 -> 0x0 res=12
+observe cipher-tp Encrypt k=#20 in=12 pad=null iv=4 out=256 flags=0x0 -> 0x0 res=12
+observe cipher-duplicate-same same=yes
+observe cipher-key-prop-keylen size=0x0 size-res=4 st=0x0 res=4 value=128
+observe cipher-tp GetProperty h=#17 prop=KeyLength out=null/0 flags=0x0 -> 0x0 res=4
+observe cipher-tp GetProperty h=#17 prop=KeyLength out=4 flags=0x0 -> 0x0 res=4
+observe cipher-key-prop-algname size=0x0 size-res=34 st=0x0 res=34 value=MinwineToyCipher
+observe cipher-tp GetProperty h=#17 prop=AlgorithmName out=null/0 flags=0x0 -> 0x0 res=34
+observe cipher-tp GetProperty h=#17 prop=AlgorithmName out=126 flags=0x0 -> 0x0 res=34
+observe cipher-set-chaining st=0x0
+observe cipher-tp SetProperty h=#17 prop=ChainingMode in=32 flags=0x0 -> 0x0
+observe cipher-set-toy st=0x0
+observe cipher-tp SetProperty h=#17 prop=MinwineToyProp in=4 flags=0x0 -> 0x0
+observe cipher-hash-open st=0xc00000bb h=untouched loaded=yes
+observe cipher-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe cipher-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#21
+observe cipher-tp GetProperty h=#21 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe cipher-tp CloseAlgorithmProvider h=#21 flags=0x0 -> 0x0
+observe cipher-destroy-key st=0x0
+observe cipher-tp DestroyKey k=#17 -> 0x0
+observe cipher-destroy-key2 st=0x0
+observe cipher-tp DestroyKey k=#18 -> 0x0
+observe cipher-destroy-import st=0x0
+observe cipher-tp DestroyKey k=#19 -> 0x0
+observe cipher-destroy-duplicate st=0x0
+observe cipher-tp DestroyKey k=#20 -> 0x0
+observe cipher-close st=0x0 loaded=yes
+observe cipher-tp CloseAlgorithmProvider h=#16 flags=0x0 -> 0x0
+observe begin-asym 
+observe asym-open st=0xc00000bb h=untouched loaded=yes
+observe asym-tp GetAsymmetricEncryptionInterface prov=Minwine Router Provider alg=MinwineToyAsym flags=0x0 -> 0x0 v=1.0
+observe asym-tp OpenAlgorithmProvider if=3 alg=MinwineToyAsym flags=0x0 out=set -> 0x0 new=#22
+observe asym-tp GetProperty h=#22 prop=PaddingSchemes out=4 flags=0x0 -> 0xc00000bb
+observe asym-tp CloseAlgorithmProvider h=#22 flags=0x0 -> 0x0
+observe asym-skipped reason=no-handle
+observe begin-agree 
+observe agree-open st=0x0 h=wrapped loaded=yes
+observe agree-tp GetSecretAgreementInterface prov=Minwine Router Provider alg=MinwineToyAgree flags=0x0 -> 0x0 v=1.0
+observe agree-tp OpenAlgorithmProvider if=4 alg=MinwineToyAgree flags=0x0 out=set -> 0x0 new=#23
+observe agree-keypair-a st=0x0 k=wrapped finalize=0x0
+observe agree-tp GenerateKeyPair alg=#23 out=set length=256 flags=0x0 -> 0x0 new=#24
+observe agree-tp FinalizeKeyPair k=#24 flags=0x0 final-before=0 -> 0x0
+observe agree-keypair-b st=0x0 k=wrapped finalize=0x0
+observe agree-tp GenerateKeyPair alg=#23 out=set length=384 flags=0x0 -> 0x0 new=#25
+observe agree-tp FinalizeKeyPair k=#25 flags=0x0 final-before=0 -> 0x0
+observe agree-secret st=0x0 s=wrapped
+observe agree-tp SecretAgreement priv=#24 pub=#25 out=set flags=0x0 -> 0x0 new=#26
+observe agree-derive size=0x0 size-res=32 st=0x0 res=32 out=808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f
+observe agree-tp DeriveKey s=#26 kdf=HASH params=null out=null/0 flags=0x0 -> 0x0 res=32
+observe agree-tp DeriveKey s=#26 kdf=HASH params=null out=32 flags=0x0 -> 0x0 res=32
+observe agree-secret-prop-algname size=0x0 size-res=32 st=0x0 res=32 value=MinwineToyAgree
+observe agree-tp GetProperty h=#26 prop=AlgorithmName out=null/0 flags=0x0 -> 0x0 res=32
+observe agree-tp GetProperty h=#26 prop=AlgorithmName out=126 flags=0x0 -> 0x0 res=32
+observe agree-secret-prop-objlen size=0x0 size-res=4 st=0x0 res=4 value=126
+observe agree-tp GetProperty h=#26 prop=ObjectLength out=null/0 flags=0x0 -> 0x0 res=4
+observe agree-tp GetProperty h=#26 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4
+observe agree-secret-prop-keylen size=0xc00000bb size-res=untouched st=0xc00000bb res=untouched
+observe agree-tp GetProperty h=#26 prop=KeyLength out=null/0 flags=0x0 -> 0xc00000bb
+observe agree-tp GetProperty h=#26 prop=KeyLength out=4 flags=0x0 -> 0xc00000bb
+observe agree-destroy-secret st=0x0
+observe agree-tp DestroySecret s=#26 -> 0x0
+observe agree-destroy-a st=0x0
+observe agree-tp DestroyKey k=#24 -> 0x0
+observe agree-destroy-b st=0x0
+observe agree-tp DestroyKey k=#25 -> 0x0
+observe agree-close st=0x0 loaded=yes
+observe agree-tp CloseAlgorithmProvider h=#23 flags=0x0 -> 0x0
+observe begin-sign 
+observe sign-open st=0x0 h=wrapped loaded=yes
+observe sign-tp GetSignatureInterface prov=Minwine Router Provider alg=MinwineToySign flags=0x0 -> 0x0 v=1.0
+observe sign-tp OpenAlgorithmProvider if=5 alg=MinwineToySign flags=0x0 out=set -> 0x0 new=#27
+observe sign-keypair st=0x0 k=wrapped finalize=0x0
+observe sign-tp GenerateKeyPair alg=#27 out=set length=256 flags=0x0 -> 0x0 new=#28
+observe sign-tp FinalizeKeyPair k=#28 flags=0x0 final-before=0 -> 0x0
+observe sign-sign size=0x0 size-res=8 st=0x0 res=8 out=001e2c3e485e6c7e
+observe sign-tp SignHash k=#28 pad=null hash=8 out=null/0 flags=0x0 -> 0x0 res=8
+observe sign-tp SignHash k=#28 pad=null hash=8 out=256 flags=0x0 -> 0x0 res=8
+observe sign-verify-good st=0x0
+observe sign-tp VerifySignature k=#28 pad=null hash=8 sig=8 flags=0x0 -> 0x0
+observe sign-verify-flipped st=0xc000a000
+observe sign-tp VerifySignature k=#28 pad=null hash=8 sig=8 flags=0x0 -> 0xc000a000
+observe sign-encrypt st=0xc00000bb res=untouched
+observe sign-export size=0x0 size-res=12 st=0x0 res=12 out=545055420011223344556677
+observe sign-tp ExportKey k=#28 exp=null blob=MinwineToyPublicBlob out=null/0 flags=0x0 -> 0x0 res=12
+observe sign-tp ExportKey k=#28 exp=null blob=MinwineToyPublicBlob out=256 flags=0x0 -> 0x0 res=12
+observe sign-destroy st=0x0
+observe sign-tp DestroyKey k=#28 -> 0x0
+observe sign-close st=0x0 loaded=yes
+observe sign-tp CloseAlgorithmProvider h=#27 flags=0x0 -> 0x0
+observe begin-rng 
+observe rng-open st=0x0 h=wrapped loaded=yes
+observe rng-tp GetRngInterface prov=Minwine Router Provider flags=0x0 -> 0x0 v=1.0
+observe rng-tp OpenAlgorithmProvider if=6 alg=MinwineToyRng flags=0x0 out=set -> 0x0 new=#29
+observe rng-gen st=0x0 out=303132333435363738393a3b3c3d3e3f
+observe rng-tp GenRandom h=#29 buf=16 flags=0x0 -> 0x0
+observe rng-gen-entropy st=0x0 out=303132333435363738393a3b3c3d3e3f
+observe rng-tp GenRandom h=#29 buf=16 flags=0x1 -> 0x0
+observe rng-close st=0x0 loaded=yes
+observe rng-tp CloseAlgorithmProvider h=#29 flags=0x0 -> 0x0
+observe begin-kdf 
+observe kdf-open st=0x0 h=wrapped loaded=yes
+observe kdf-tp GetKeyDerivationInterface prov=Minwine Router Provider alg=MinwineToyKdf flags=0x0 -> 0x0 v=1.0
+observe kdf-tp OpenAlgorithmProvider if=7 alg=MinwineToyKdf flags=0x0 out=set -> 0x0 new=#30
+observe kdf-key st=0x0 k=wrapped
+observe kdf-tp GetProperty h=#30 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4
+observe kdf-tp GenerateKey alg=#30 out=set obj=ext/94 secret=9 flags=0x0 -> 0x0 new=#31
+observe kdf-derive st=0x0 res=16 out=58565743525547514f515d5e4c5b5e4e
+observe kdf-tp KeyDerivation k=#31 params=null out=16 flags=0x0 -> 0x0 res=16
+observe kdf-destroy st=0x0
+observe kdf-tp DestroyKey k=#31 -> 0x0
+observe kdf-close st=0x0 loaded=yes
+observe kdf-tp CloseAlgorithmProvider h=#30 flags=0x0 -> 0x0
+observe begin-mix 
+observe mix-aes-open st=0x0 loaded=yes
+observe mix-aes-key st=0x0
+observe mix-toy-open st=0x0 h=wrapped loaded=yes
+observe mix-tp GetCipherInterface prov=Minwine Router Provider alg=MinwineToyCipher flags=0x0 -> 0x0 v=1.0
+observe mix-tp OpenAlgorithmProvider if=1 alg=MinwineToyCipher flags=0x0 out=set -> 0x0 new=#32
+observe mix-toy-key st=0x0 k=wrapped
+observe mix-tp GetProperty h=#32 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4
+observe mix-tp GenerateKey alg=#32 out=set obj=ext/94 secret=7 flags=0x0 -> 0x0 new=#33
+observe mix-toy-export-aes st=0xc000000d res=untouched
+observe mix-aes-export-toy st=0xc0000008 res=0
+observe mix-tp GetProperty h=#33 prop=BlockLength out=4 flags=0x0 -> 0x0 res=4
+observe mix-toy-export-null size=0x0 size-res=12 st=0x0 res=12 out=544b455907746f796b657931
+observe mix-tp ExportKey k=#33 exp=null blob=MinwineToyKeyBlob out=null/0 flags=0x0 -> 0x0 res=12
+observe mix-tp ExportKey k=#33 exp=null blob=MinwineToyKeyBlob out=256 flags=0x0 -> 0x0 res=12
+observe mix-toy-import-aes st=0xc000000d k=untouched
+observe mix-agree-open st=0x0 h=wrapped loaded=yes
+observe mix-tp GetSecretAgreementInterface prov=Minwine Router Provider alg=MinwineToyAgree flags=0x0 -> 0x0 v=1.0
+observe mix-tp OpenAlgorithmProvider if=4 alg=MinwineToyAgree flags=0x0 out=set -> 0x0 new=#34
+observe mix-agree-key st=0x0 k=wrapped finalize=0x0
+observe mix-tp GenerateKeyPair alg=#34 out=set length=256 flags=0x0 -> 0x0 new=#35
+observe mix-tp FinalizeKeyPair k=#35 flags=0x0 final-before=0 -> 0x0
+observe mix-ecdh-open st=0x0 loaded=yes
+observe mix-ecdh-key st=0x0 finalize=0x0
+observe mix-agree-toy-ecdh st=0xc0000008 s=untouched
+observe mix-tp SecretAgreement priv=#35 pub=foreign out=set flags=0x0 -> 0xc0000008
+observe mix-agree-ecdh-toy st=0xc000000d s=untouched
+observe mix-toy-open2 st=0x0 h=wrapped loaded=yes
+observe mix-tp GetCipherInterface prov=Minwine Router Provider alg=MinwineToyCipher flags=0x0 -> 0x0 v=1.0
+observe mix-tp OpenAlgorithmProvider if=1 alg=MinwineToyCipher flags=0x0 out=set -> 0x0 new=#36
+observe mix-toy-key2 st=0x0 k=wrapped
+observe mix-tp GetProperty h=#36 prop=ObjectLength out=4 flags=0x0 -> 0x0 res=4
+observe mix-tp GenerateKey alg=#36 out=set obj=ext/94 secret=7 flags=0x0 -> 0x0 new=#37
+observe mix-toy-export-toy2 st=0x0 res=12 out=544b455907001b0d1f110d45
+observe mix-tp ExportKey k=#33 exp=#37 blob=MinwineToyKeyBlob out=256 flags=0x0 -> 0x0 res=12
+observe mix-destroy-toy st=0x0
+observe mix-tp DestroyKey k=#33 -> 0x0
+observe mix-destroy-toy2 st=0x0
+observe mix-tp DestroyKey k=#37 -> 0x0
+observe mix-destroy-agree st=0x0
+observe mix-tp DestroyKey k=#35 -> 0x0
+observe mix-destroy-ecdh st=0x0
+observe mix-destroy-aes st=0x0
+observe mix-close-toy st=0x0 loaded=yes
+observe mix-tp CloseAlgorithmProvider h=#32 flags=0x0 -> 0x0
+observe mix-close-toy2 st=0x0 loaded=yes
+observe mix-tp CloseAlgorithmProvider h=#36 flags=0x0 -> 0x0
+observe mix-close-agree st=0x0 loaded=yes
+observe mix-tp CloseAlgorithmProvider h=#34 flags=0x0 -> 0x0
+observe mix-close-ecdh st=0x0 loaded=yes
+observe mix-close-aes st=0x0 loaded=yes
+observe begin-lifetime 
+observe lifetime-start loaded=yes
+observe lifetime-open st=0xc00000bb h=untouched loaded=yes
+observe lifetime-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe lifetime-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#38
+observe lifetime-tp GetProperty h=#38 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe lifetime-tp CloseAlgorithmProvider h=#38 flags=0x0 -> 0x0
+observe lifetime-skipped reason=no-handle
+observe begin-nulltable 
+observe nulltable-add-prov add-function=0x0 add=0x0 default=0x0:1:Minwine\u0020Router\u0020Provider
+observe nulltable-top-nulltable add=0x0 default=0x0:2:Minwine\u0020Router\u0020Provider\u0020NullTable:Minwine\u0020Router\u0020Provider
+observe nulltable-unnamed-open st=0xc00000bb h=untouched loaded=yes
+observe nulltable-tp GetHashInterface prov=Minwine Router Provider alg=MinwineToyHash flags=0x0 -> 0x0 v=2.0
+observe nulltable-tp OpenAlgorithmProvider if=2 alg=MinwineToyHash flags=0x0 out=set -> 0x0 new=#39
+observe nulltable-tp GetProperty h=#39 prop=HashBlockLength out=4 flags=0x0 -> 0xc00000bb
+observe nulltable-tp CloseAlgorithmProvider h=#39 flags=0x0 -> 0x0
+observe nulltable-restore configure-null=0x0 remove-function=0x0 default=0xc0000225
+observe nulltable-named-open st=exc:0xc0000005 h=untouched loaded=yes
+observe nulltable-tp GetHashInterface prov=Minwine Router Provider NullTable alg=MinwineToyHash flags=0x0 -> 0x0 table=null
+observe begin-cleanup 
+observe cleanup-sweep fnprov-removed=0 fn-removed=0 unregistered=6
+observe cleanup-copy-delete error=5 loaded=yes
+observe cleanup-digest cfg-restored=yes prov-restored=yes copy-removed=no
+observe final loaded=yes
+m9 bcrypt router probe: done
