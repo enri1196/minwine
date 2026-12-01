@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** D613
+- **Amended by:** D613, D614
 - **Superseded by:** —
 
 **Decision.** Task 37's primitives are RustCrypto crates pinned at their

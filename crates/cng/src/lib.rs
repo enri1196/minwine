@@ -36,6 +36,7 @@
 
 #![no_std]
 
+pub mod aead;
 pub mod cipher;
 pub mod curves;
 pub mod fips;
@@ -66,6 +67,9 @@ mod kdf_tests;
 
 #[cfg(test)]
 mod cipher_tests;
+
+#[cfg(test)]
+mod aead_tests;
 
 #[cfg(test)]
 mod vectors;

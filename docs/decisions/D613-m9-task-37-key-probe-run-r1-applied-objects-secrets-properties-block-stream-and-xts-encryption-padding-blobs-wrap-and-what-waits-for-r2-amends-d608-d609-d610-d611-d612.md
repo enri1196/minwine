@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D614
 - **Superseded by:** —
 
 **Decision.** minwine's cipher keys follow native run r1 of

@@ -2504,8 +2504,8 @@ ntdll.dll ZwDeviceIoControlFile                         partial  tests=nt_layer:
 # are modelled (ECCParameters only for the NIST curves, D576 item 2).
 bcrypt.dll BCryptOpenAlgorithmProvider                 tested   tests=cng::tests,conformance:m9_bcrypt_object   # every advertised algorithm, provider and flag case of the matrix (D574 item 5)
 bcrypt.dll BCryptCloseAlgorithmProvider                tested   tests=cng::tests,conformance:m9_bcrypt_object   # objects, pseudo-handles, stale, wrong-type and unmapped handles (D574 items 6 and 7)
-bcrypt.dll BCryptGetProperty                           partial  tests=cng::tests,cng::hash_tests,cng::kdf_tests,cng::cipher_tests,conformance:m9_bcrypt_object,conformance:m9_bcrypt_hash   # algorithm and pseudo-handles, every property of the matrix; hash and multi-hash handles (Task 36, D584 item 7, D592 item 6) KDF keys (D585 item 4) and cipher keys (Task 37, D613 item 6); secret handles (Task 38) not yet; ECCParameters of curve25519, secP256k1, brainpoolP256r1 STATUS_NOT_IMPLEMENTED (D576 item 2)
-bcrypt.dll BCryptSetProperty                           partial  tests=cng::tests,cng::hash_tests,cng::kdf_tests,cng::cipher_tests,conformance:m9_bcrypt_object,conformance:m9_bcrypt_hash   # chaining mode, message block and effective key lengths, six curves (D576 items 2 and 3); the other 39 listed curves STATUS_NOT_IMPLEMENTED; hash handles: AES-GMAC's IV, cSHAKE's and KMAC's N and S (Task 36, D592 item 5); KDF keys: HKDF's hash, salt and PRK (D585 item 6, D592 item 9); cipher keys: mode, CFB/XTS message block, RC2 effective length, IV (Task 37, D613 item 6); secrets (Task 38) not yet
+bcrypt.dll BCryptGetProperty                           partial  tests=cng::tests,cng::hash_tests,cng::kdf_tests,cng::cipher_tests,conformance:m9_bcrypt_object,conformance:m9_bcrypt_hash,conformance:m9_bcrypt_key   # algorithm and pseudo-handles, every property of the matrix; hash and multi-hash handles (Task 36, D584 item 7, D592 item 6) KDF keys (D585 item 4) and cipher keys (Task 37, D613 item 6); secret handles (Task 38) not yet; ECCParameters of curve25519, secP256k1, brainpoolP256r1 STATUS_NOT_IMPLEMENTED (D576 item 2)
+bcrypt.dll BCryptSetProperty                           partial  tests=cng::tests,cng::hash_tests,cng::kdf_tests,cng::cipher_tests,conformance:m9_bcrypt_object,conformance:m9_bcrypt_hash,conformance:m9_bcrypt_key   # chaining mode, message block and effective key lengths, six curves (D576 items 2 and 3); the other 39 listed curves STATUS_NOT_IMPLEMENTED; hash handles: AES-GMAC's IV, cSHAKE's and KMAC's N and S (Task 36, D592 item 5); KDF keys: HKDF's hash, salt and PRK (D585 item 6, D592 item 9); cipher keys: mode, CFB/XTS message block, RC2 effective length, IV (Task 37, D613 item 6); secrets (Task 38) not yet
 bcrypt.dll BCryptEnumAlgorithms                        tested   tests=cng::tests,conformance:m9_bcrypt_object   # every operation mask, layout and argument case (D574 items 3 and 4)
 bcrypt.dll BCryptEnumProviders                         tested   tests=cng::tests,conformance:m9_bcrypt_object   # the primitive provider for every algorithm, case-insensitive names (D574 item 4)
 bcrypt.dll BCryptFreeBuffer                            tested   tests=conformance:m9_bcrypt_object   # process-heap blocks; NULL does nothing (D574 item 7)
@@ -2534,28 +2534,32 @@ bcrypt.dll BCryptDeriveKeyPBKDF2                       tested   tests=cng::kdf_t
 bcrypt.dll BCryptDeriveKeyCapi                         tested   tests=cng::kdf_tests,conformance:m9_bcrypt_hash   # CryptDeriveKey's construction; keyed objects expand with the algorithm keyed with nothing (D585 items 1 and 3, D592 item 8, D593 item 3)
 bcrypt.dll BCryptKeyDerivation                         tested   tests=cng::kdf_tests,conformance:m9_bcrypt_hash   # the seven KDFs, BCryptBufferDesc's first buffer of each type, SHA-3 names where 26100 takes them, HKDF's fault without a hash (D585 item 5, D592 items 8 and 9, D593)
 
-# M9 Task 37 slice 2a (D608 to D613): cipher keys for the nine cipher
-# algorithms of build 26100 through one key dispatch (guest-dlls/bcrypt
-# key.rs, crates/cng key.rs and cipher.rs; KDF keys of Task 36 through the
-# same table): creation, import and export (KEY_DATA, the opaque blobs of
-# XTS-AES and CHACHA20_POLY1305, the RFC 3394 AES wrap), duplication,
-# destruction, key properties, and BCryptEncrypt/BCryptDecrypt for AES, DES,
-# 3DES, 3DES_112, DESX and RC2 in CBC, ECB and CFB (8-bit and full-block),
-# RC4 and XTS-AES, with Windows' IV, padding, size and error rules as native
-# run r1 of m9_bcrypt_key_probe shows them. cng::cipher_tests checks the
-# published vectors (SP 800-38A, FIPS 81, SP 800-67 Rev. 1, RFC 2268, RFC
-# 6229, RFC 3394, IEEE P1619/D16) and r1's lines. The rows stay partial:
-# GCM, CCM and ChaCha20-Poly1305 encryption is slice 2b's (STATUS_NOT_IMPLEMENTED
-# until run r2 settles chained calls, D613 item 12), the opaque blobs of the
-# other seven algorithms and a CFB key-encryption key are STATUS_NOT_IMPLEMENTED
-# (D613 items 9 and 10), and the m9_bcrypt_key conformance case comes with 2b.
-bcrypt.dll BCryptGenerateSymmetricKey                  partial  tests=cng::cipher_tests,cng::kdf_tests,conformance:m9_bcrypt_hash   # the nine ciphers (secret lengths, truncation, buffers, D613 items 3 and 5) and the seven KDFs (D579)
-bcrypt.dll BCryptDestroyKey                            partial  tests=cng::cipher_tests,conformance:m9_bcrypt_hash   # tag cleared by CAS; a cipher key's whole buffer wiped as Windows leaves it zero (D613 item 3); KDF keys as D581
-bcrypt.dll BCryptImportKey                             partial  tests=cng::cipher_tests   # KEY_DATA (ciphers; PBKDF2, SP800_108, CAPI_KDF), XTS-AES and CHACHA20_POLY1305 opaque blobs, AES wrap under an AES-CBC key (D613 items 8 to 10)
-bcrypt.dll BCryptExportKey                             partial  tests=cng::cipher_tests   # KEY_DATA, two opaque blobs, AES wrap; other opaque blobs and CFB KEKs STATUS_NOT_IMPLEMENTED until r2 (D613 items 9 and 10)
-bcrypt.dll BCryptDuplicateKey                          partial  tests=cng::cipher_tests   # settings, IV and RC4's position kept; KDF keys with their secret (D613 item 11)
-bcrypt.dll BCryptEncrypt                               partial  tests=cng::cipher_tests   # block modes, RC4, XTS-AES with Windows' IV, padding and size rules (D613 item 7); GCM/CCM/ChaCha20-Poly1305 STATUS_NOT_IMPLEMENTED until slice 2b
-bcrypt.dll BCryptDecrypt                               partial  tests=cng::cipher_tests   # as BCryptEncrypt; Windows' unpadding and STATUS_DATA_ERROR (D613 item 7)
+# M9 Task 37 slices 2a and 2b (D608 to D614): cipher keys for the nine
+# cipher algorithms of build 26100 through one key dispatch (guest-dlls/bcrypt
+# key.rs, crates/cng key.rs, cipher.rs and aead.rs; KDF keys of Task 36
+# through the same table): creation, import and export (KEY_DATA, every
+# opaque blob, the RFC 3394 AES wrap under a CBC or CFB AES key),
+# duplication, destruction, key properties, and BCryptEncrypt/BCryptDecrypt
+# for AES, DES, 3DES, 3DES_112, DESX and RC2 in CBC, ECB and CFB, RC4,
+# XTS-AES, AES-GCM (one-shot and chained, the chain's state in the caller's
+# structure), AES-CCM and ChaCha20-Poly1305 (one-shot), with Windows' IV,
+# padding, size, tag and error rules as native runs r1 and r2 of
+# m9_bcrypt_key_probe show them. cng::cipher_tests and cng::aead_tests check
+# the published vectors (SP 800-38A, FIPS 81, SP 800-67 Rev. 1, RFC 2268,
+# 6229, 3394, 8439, the GCM specification, SP 800-38C, IEEE P1619/D16), the
+# compositions against aes-gcm and ccm, and the runs' lines;
+# conformance:m9_bcrypt_key replays every probe family against r2. Recorded
+# differences (D613, D614): the opaque blobs carry zeros where Windows keeps
+# its key schedule; GCM clears its output on a tag mismatch. BCryptEncrypt and
+# BCryptDecrypt stay partial: CCM's chained calls are STATUS_NOT_IMPLEMENTED
+# until a run shows them (D614 item 4).
+bcrypt.dll BCryptGenerateSymmetricKey                  tested   tests=cng::cipher_tests,cng::kdf_tests,conformance:m9_bcrypt_key,conformance:m9_bcrypt_hash   # the nine ciphers (secret lengths, truncation, buffers, D613 items 3 and 5) and the seven KDFs (D579)
+bcrypt.dll BCryptDestroyKey                            tested   tests=conformance:m9_bcrypt_key,conformance:m9_bcrypt_hash   # tag cleared by CAS; a cipher key's whole buffer wiped as Windows leaves it zero (D613 item 3); KDF keys as D581
+bcrypt.dll BCryptImportKey                             tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # KEY_DATA (ciphers; PBKDF2, SP800_108, CAPI_KDF), every opaque blob (Windows' too), AES wrap under an AES CBC or CFB key (D613 items 8 to 10, D614 items 6 and 7)
+bcrypt.dll BCryptExportKey                             tested   tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # KEY_DATA, opaque blobs (zeros where Windows keeps its schedule, D614 item 6), AES wrap in the KEK's mode (D614 item 7)
+bcrypt.dll BCryptDuplicateKey                          tested   tests=cng::cipher_tests,conformance:m9_bcrypt_key   # settings, IV and RC4's position kept; KDF keys with their secret (D613 item 11)
+bcrypt.dll BCryptEncrypt                               partial  tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # block modes, RC4, XTS-AES, GCM one-shot and chained, CCM and ChaCha20-Poly1305 one-shot (D613 item 7, D614 items 1 to 4); CCM chained STATUS_NOT_IMPLEMENTED
+bcrypt.dll BCryptDecrypt                               partial  tests=cng::cipher_tests,cng::aead_tests,conformance:m9_bcrypt_key   # as BCryptEncrypt; Windows' unpadding and STATUS_DATA_ERROR; STATUS_AUTH_TAG_MISMATCH without plaintext (D614 item 5)
 
 # M9 Task 16 (D297, D298): directory change notifications over one inotify
 # instance per watched directory file object, read in the background by the

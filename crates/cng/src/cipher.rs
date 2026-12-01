@@ -7,9 +7,10 @@
 //! `BCRYPT_AES_WRAP_KEY_BLOB` (RFC 3394 through `aes-kw`).
 //!
 //! Every rule is Windows' as native run r1 of `m9_bcrypt_key_probe` shows it
-//! (D613); where r1 leaves a point open, D613 names minwine's choice. The
-//! authenticated modes (GCM, CCM, ChaCha20-Poly1305) make, export, import and
-//! duplicate keys here; their encryption is slice 2b's (D613 item 12).
+//! (D613) and run r2 (D614); where a run leaves a point open, the entry
+//! names minwine's choice. The authenticated modes (GCM, CCM,
+//! ChaCha20-Poly1305) make, export, import and duplicate keys here; their
+//! encryption is [`crate::aead`]'s (D614).
 
 use crate::prop::{Answer, Prop};
 use crate::state::{self, CBC, CCM, CFB, ECB, GCM, State};
@@ -207,12 +208,16 @@ pub struct Key {
 
 impl Key {
     /// The settings a key made from algorithm handle `s` starts with (D610
-    /// item 3, D613 item 5): the handle's mode and RC2 effective length; CFB's
-    /// message block 1 whatever the handle reports (r1 `cfb-aes-default
-    /// default-msgblock=1`); XTS's data unit 0 (r1 `xts-key-ieee1619-v1
-    /// msgblock=0`).
+    /// item 3, D613 item 5, D614 item 8): the handle's mode and RC2 effective
+    /// length; CFB's message block the handle's if a program set it (r2
+    /// `kmore-msgblock-inherit-aes-alg-16 key=16`), else 1 whatever the handle
+    /// reports (r1 `cfb-aes-default default-msgblock=1`); XTS's data unit
+    /// likewise, else 0 (r1 `xts-key-ieee1619-v1 msgblock=0`).
     pub fn new(cipher: Cipher, s: &State, key_len: u32) -> Key {
-        Key { cipher, mode: s.mode, segment: 1, effective: s.effective_key, unit: 0, key_len }
+        let set = s.flags & state::MESSAGE_BLOCK_SET != 0;
+        let segment = if set && s.message_block != 0 { s.message_block } else { 1 };
+        let unit = if set && cipher == Cipher::Xts { s.message_block } else { 0 };
+        Key { cipher, mode: s.mode, segment, effective: s.effective_key, unit, key_len }
     }
 
     pub fn block(&self) -> u32 {
@@ -445,7 +450,8 @@ pub struct Run {
 /// The rules of a call on cipher key `k` (D611, D613 item 7, r1 `enc-*`,
 /// `pad-*`, `cfb-*`, `rc4-*`, `xts-*`, `prec-encrypt`, `prec-decrypt`):
 ///
-/// 0. An authenticated mode is `STATUS_NOT_IMPLEMENTED` until slice 2b.
+/// 0. An authenticated mode is [`crate::aead::plan`]'s (bcrypt.dll never
+///    asks this function for one; it answers `STATUS_NOT_IMPLEMENTED`).
 /// 1. `dwFlags` beyond [`ACCEPTED_FLAGS`], then a `pPaddingInfo`, are
 ///    `STATUS_INVALID_PARAMETER`, nothing written.
 /// 2. XTS-AES: padding, no data unit, an IV that is not 8 bytes, or a length
@@ -465,8 +471,7 @@ pub struct Run {
 ///    fine, one block is used), NULL in CBC or CFB the key's own IV.
 pub fn plan(k: &Key, c: &Call) -> Result<Run, Fail> {
     if k.authenticated() {
-        // GCM, CCM and ChaCha20-Poly1305: slice 2b's, after run r2 (D613
-        // item 12).
+        // GCM, CCM and ChaCha20-Poly1305 are aead::plan's (D614).
         return Err(fail(NOT_IMPLEMENTED, None));
     }
     if c.flags & !ACCEPTED_FLAGS != 0 || !c.padding_info_null {
@@ -493,8 +498,9 @@ pub fn plan(k: &Key, c: &Call) -> Result<Run, Fail> {
     let segment = if k.mode == CFB { k.segment } else { b };
     let (size, pad, unpad) = match (c.dir, padding) {
         (Dir::Encrypt, true) => ((n / b + 1).saturating_mul(b), true, false),
+        (Dir::Decrypt, true) if n == 0 => (0, false, false),
         (Dir::Decrypt, true) => {
-            if n == 0 || !n.is_multiple_of(b) {
+            if !n.is_multiple_of(b) {
                 return Err(fail(INVALID_BUFFER_SIZE, Some(n)));
             }
             (n, false, true)
@@ -689,7 +695,7 @@ fn set_iv<N: ArraySize>(iv: &mut [u8], state: &Array<u8, N>) {
     iv[..N::USIZE].copy_from_slice(state);
 }
 
-fn run_mode<C>(c: C, mode: u32, segment: u32, dir: Dir, iv: &mut [u8], data: &mut [u8])
+pub(crate) fn run_mode<C>(c: C, mode: u32, segment: u32, dir: Dir, iv: &mut [u8], data: &mut [u8])
 where
     C: BlockCipherEncrypt + BlockCipherDecrypt + Clone,
 {
@@ -783,122 +789,162 @@ pub fn rc4_keystream(r: &mut rc4::Rc4, out: &mut [u8]) {
 
 /// The opaque blob's magic, `KSSM` (r1 `kblob-opaque-XTS-AES blob=`).
 pub const OPAQUE_MAGIC: u32 = u32::from_le_bytes(*b"KSSM");
-/// The opaque blob's header: length, magic, version and algorithm, a word
-/// Windows ignores, block length, key strength, key length.
+/// The opaque blob's header: length, magic, version and algorithm, the
+/// mode (XTS-AES: the data unit), block length, key strength, key length;
+/// RC2 adds its effective key length.
 pub const OPAQUE_HEADER: usize = 28;
 
-/// The algorithm word of the opaque blobs r1 prints whole (XTS-AES 8,
-/// CHACHA20_POLY1305 9, version 1 in the high half). The other seven
-/// algorithms' blobs differ between two keys of the same bytes (r1
-/// `kblob-opaque-* second-key-same=no`): minwine does not make them until a
-/// run shows their header (D613 item 9).
-fn opaque_id(c: Cipher, key_len: u32) -> Option<(u32, usize)> {
-    match (c, key_len) {
-        (Cipher::Xts, 32) => Some((0x0001_0008, 32)),
-        (Cipher::ChaCha, 32) => Some((0x0001_0009, 0)),
-        _ => None,
+/// Each algorithm's opaque blob as r2 prints it (`kopaque-*`, D614 item 6):
+/// its algorithm number, total size and where its key bytes start. The
+/// blob is the same for two keys of the same bytes (`second-key-differs=none`).
+fn opaque_layout(c: Cipher) -> (u32, usize, usize) {
+    match c {
+        Cipher::Rc4 => (1, 360, 28),
+        Cipher::Aes => (2, 560, 28),
+        Cipher::Des => (3, 172, 28),
+        Cipher::Desx => (4, 204, 28),
+        Cipher::Tdes => (5, 444, 28),
+        Cipher::Tdes112 => (6, 436, 28),
+        Cipher::Rc2 => (7, 312, 32),
+        Cipher::Xts => (8, 92, 28),
+        Cipher::ChaCha => (9, 60, 28),
     }
 }
 
-/// The opaque blob's size for a key, if minwine makes it.
-pub fn opaque_size(c: Cipher, key_len: u32) -> Option<u32> {
-    opaque_id(c, key_len).map(|(_, tail)| (OPAQUE_HEADER + key_len as usize + tail) as u32)
+/// The opaque blob's size for a key of `c`.
+pub fn opaque_size(c: Cipher, _key_len: u32) -> Option<u32> {
+    Some(opaque_layout(c).1 as u32)
 }
 
-/// Write the opaque blob of `key` into `out` (its [`opaque_size`]).
-pub fn opaque_write(c: Cipher, key: &[u8], out: &mut [u8]) {
-    let Some((id, _)) = opaque_id(c, key.len() as u32) else { return };
-    let size = out.len() as u32;
-    let words = [size, OPAQUE_MAGIC, id, 0, c.block(), c.strength(key.len() as u32, 0), key.len() as u32];
+fn put32(out: &mut [u8], at: usize, v: u32) {
+    out[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn get32(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+}
+
+/// Write the opaque blob of key `k` with bytes `key` into `out` (its
+/// [`opaque_size`]): Windows' header and key bytes, DESX's whitening bytes
+/// again after the key, AES's two words at 528 (16 and 32 times its round
+/// count) and RC4's 1 at 352, as r2 shows them. The rest, where Windows
+/// keeps its expanded key schedule (and RC4 its stream state), is zero:
+/// minwine never reads it back (D614 item 6's recorded difference).
+pub fn opaque_write(k: &Key, key: &[u8], out: &mut [u8]) {
+    let c = k.cipher;
+    let (id, size, at) = opaque_layout(c);
     out.fill(0);
-    for (i, w) in words.iter().enumerate() {
-        out[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
+    let n = key.len() as u32;
+    let word = match c {
+        Cipher::Xts => k.unit,
+        Cipher::Rc4 | Cipher::ChaCha => 0,
+        _ => k.mode,
+    };
+    for (i, w) in
+        [size as u32, OPAQUE_MAGIC, 0x0001_0000 | id, word, c.block(), c.strength(n, k.effective), n].iter().enumerate()
+    {
+        put32(out, 4 * i, *w);
     }
-    out[OPAQUE_HEADER..OPAQUE_HEADER + key.len()].copy_from_slice(key);
+    if c == Cipher::Rc2 {
+        put32(out, 28, k.effective);
+    }
+    out[at..at + key.len()].copy_from_slice(key);
+    match c {
+        Cipher::Desx => out[52..68].copy_from_slice(&key[8..24]),
+        Cipher::Aes => {
+            let rounds = n / 4 + 6;
+            put32(out, 528, 16 * rounds);
+            put32(out, 532, 32 * rounds);
+        }
+        Cipher::Rc4 => out[352] = 1,
+        _ => {}
+    }
 }
 
-/// The key length an opaque blob of algorithm `c` holds, after its header
-/// checks (r1 `kblob-opaque-import`: the length, magic, algorithm and block
-/// words checked, the word at 12 ignored; a truncated, longer or
-/// cross-algorithm blob `STATUS_INVALID_PARAMETER`). `None`: a blob of an
-/// algorithm minwine does not make (`STATUS_NOT_IMPLEMENTED`).
-pub fn opaque_parse(c: Cipher, blob: &[u8]) -> Result<u32, u32> {
-    if !matches!(c, Cipher::Xts | Cipher::ChaCha) {
-        return Err(NOT_IMPLEMENTED);
-    }
-    if blob.len() < OPAQUE_HEADER {
+/// What an opaque blob gives a key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Opaque {
+    pub key_len: u32,
+    /// XTS-AES's data unit (r2 `kopaque-XTS-AES-unit512 import-msgblock=512`).
+    pub unit: u32,
+    /// RC2's effective key length.
+    pub effective: Option<u32>,
+}
+
+/// An opaque blob of algorithm `c`, after its header checks (r1
+/// `kblob-opaque-import`: the length, magic, algorithm and block words
+/// checked, the mode word ignored; a truncated, longer or cross-algorithm
+/// blob `STATUS_INVALID_PARAMETER`). The key bytes start at
+/// [`opaque_key_at`].
+pub fn opaque_parse(c: Cipher, blob: &[u8]) -> Result<Opaque, u32> {
+    let (id, size, at) = opaque_layout(c);
+    if blob.len() != size
+        || get32(blob, 0) as usize != size
+        || get32(blob, 4) != OPAQUE_MAGIC
+        || get32(blob, 8) != 0x0001_0000 | id
+        || get32(blob, 16) != c.block()
+    {
         return Err(INVALID_PARAMETER);
     }
-    let w = |i: usize| u32::from_le_bytes([blob[4 * i], blob[4 * i + 1], blob[4 * i + 2], blob[4 * i + 3]]);
-    let key_len = w(6);
-    let Some((id, _)) = opaque_id(c, key_len) else { return Err(INVALID_PARAMETER) };
-    let ok = opaque_size(c, key_len) == Some(blob.len() as u32)
-        && w(0) as usize == blob.len()
-        && w(1) == OPAQUE_MAGIC
-        && w(2) == id
-        && w(4) == c.block()
-        && w(5) == c.strength(key_len, 0);
-    if ok { Ok(key_len) } else { Err(INVALID_PARAMETER) }
+    let key_len = get32(blob, 24);
+    if key_len as usize > size - at || c.import_len(key_len) != Ok(key_len) {
+        return Err(INVALID_PARAMETER);
+    }
+    let unit = if c == Cipher::Xts { get32(blob, 12) } else { 0 };
+    if !unit.is_multiple_of(16) {
+        return Err(INVALID_PARAMETER);
+    }
+    let effective = if c == Cipher::Rc2 {
+        let e = get32(blob, 28);
+        if !(16..=1024).contains(&e) {
+            return Err(INVALID_PARAMETER);
+        }
+        Some(e)
+    } else {
+        None
+    };
+    Ok(Opaque { key_len, unit, effective })
+}
+
+/// Where an opaque blob of `c` keeps its key bytes.
+pub fn opaque_key_at(c: Cipher) -> usize {
+    opaque_layout(c).2
 }
 
 /// Can cipher key `k` wrap or unwrap a key (`hExportKey`/`hImportKey` of
-/// `BCRYPT_AES_WRAP_KEY_BLOB`, r1 `kwrap-keks`)? An AES key in CBC; ECB,
-/// GCM, CCM and XTS-AES keys `STATUS_INVALID_PARAMETER`; other algorithms
-/// `STATUS_INVALID_HANDLE`. An AES key in CFB wraps to other bytes than RFC
-/// 3394's (`aes-cfb=0x0:differs`), which minwine cannot reproduce yet:
-/// `STATUS_NOT_IMPLEMENTED` (D613 item 10).
-pub fn kek_check(k: &Key) -> Result<(), u32> {
+/// `BCRYPT_AES_WRAP_KEY_BLOB`, r1 `kwrap-keks`)? An AES key in CBC or CFB
+/// (its answer: the block function's segment, 0 for CBC); ECB, GCM, CCM
+/// and XTS-AES keys `STATUS_INVALID_PARAMETER`; other algorithms
+/// `STATUS_INVALID_HANDLE`.
+pub fn kek_check(k: &Key) -> Result<u32, u32> {
     match (k.cipher, k.mode) {
-        (Cipher::Aes, CBC) => Ok(()),
-        (Cipher::Aes, CFB) => Err(NOT_IMPLEMENTED),
+        (Cipher::Aes, CBC) => Ok(0),
+        (Cipher::Aes, CFB) => Ok(k.segment),
         (Cipher::Aes, _) | (Cipher::Xts, _) => Err(INVALID_PARAMETER),
         _ => Err(INVALID_HANDLE),
     }
 }
 
 /// RFC 3394's wrap of `key` (a multiple of 8 bytes) under `kek` into `out`
-/// (`key.len() + 8` bytes).
-pub fn wrap(kek: &[u8], key: &[u8], out: &mut [u8]) -> Result<(), u32> {
-    macro_rules! go {
-        ($t:ty) => {
-            <$t>::new_from_slice(kek)
-                .map_err(|_| INVALID_PARAMETER)?
-                .wrap_key(key, out)
-                .map(|_| ())
-                .map_err(|_| INVALID_PARAMETER)
-        };
-    }
-    match kek.len() {
-        16 => go!(aes_kw::KwAes128),
-        24 => go!(aes_kw::KwAes192),
-        32 => go!(aes_kw::KwAes256),
-        _ => Err(INVALID_PARAMETER),
-    }
+/// (`key.len() + 8` bytes), the block function the KEK's mode
+/// ([`crate::aead::KekBlock`], D614 item 7; CBC's is RFC 3394's).
+pub fn wrap(kek: &[u8], segment: u32, key: &[u8], out: &mut [u8]) -> Result<(), u32> {
+    let b = crate::aead::KekBlock::new(kek, segment).ok_or(INVALID_PARAMETER)?;
+    let w = aes_kw::AesKw::<crate::aead::KekBlock>::inner_init(b);
+    w.wrap_key(key, out).map(|_| ()).map_err(|_| INVALID_PARAMETER)
 }
 
 /// RFC 3394's unwrap of `blob` under `kek` into `out` (`blob.len() - 8`
 /// bytes): an integrity failure, or a blob shorter than 16 bytes or not a
 /// multiple of 8, is `STATUS_AUTH_TAG_MISMATCH` (r1 `import-tampered=`,
 /// `import-short8=`).
-pub fn unwrap(kek: &[u8], blob: &[u8], out: &mut [u8]) -> Result<usize, u32> {
+pub fn unwrap(kek: &[u8], segment: u32, blob: &[u8], out: &mut [u8]) -> Result<usize, u32> {
     if blob.len() < 16 || !blob.len().is_multiple_of(8) {
         return Err(AUTH_TAG_MISMATCH);
     }
-    macro_rules! go {
-        ($t:ty) => {
-            <$t>::new_from_slice(kek)
-                .map_err(|_| INVALID_PARAMETER)?
-                .unwrap_key(blob, out)
-                .map(|k| k.len())
-                .map_err(|_| AUTH_TAG_MISMATCH)
-        };
-    }
-    match kek.len() {
-        16 => go!(aes_kw::KwAes128),
-        24 => go!(aes_kw::KwAes192),
-        32 => go!(aes_kw::KwAes256),
-        _ => Err(INVALID_PARAMETER),
-    }
+    let b = crate::aead::KekBlock::new(kek, segment).ok_or(INVALID_PARAMETER)?;
+    let w = aes_kw::AesKw::<crate::aead::KekBlock>::inner_init(b);
+    w.unwrap_key(blob, out).map(|k| k.len()).map_err(|_| AUTH_TAG_MISMATCH)
 }
 
 /// The `ChainingMode` value of mode `mode`.

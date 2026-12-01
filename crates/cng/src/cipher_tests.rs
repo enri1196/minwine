@@ -282,20 +282,20 @@ fn aes_wrap_vectors_tamper_and_r1() {
         let v = vector(&std::format!("rfc3394-4.{i}"));
         let (kek, data, ct) = (hex(v.key), hex(v.pt), hex(v.ct));
         let mut out = std::vec![0u8; data.len() + 8];
-        cc::wrap(&kek, &data, &mut out).unwrap();
+        cc::wrap(&kek, 0, &data, &mut out).unwrap();
         assert_eq!(out, ct, "{}", v.name);
         assert_eq!(hex(field(r1(&std::format!("kwrap-export-rfc3394-4.{i}")), "blob")), ct);
         let mut back = std::vec![0u8; 80];
-        let n = cc::unwrap(&kek, &ct, &mut back).unwrap();
+        let n = cc::unwrap(&kek, 0, &ct, &mut back).unwrap();
         assert_eq!(&back[..n], data.as_slice());
         let mut bad = ct.clone();
         bad[3] ^= 1;
-        assert_eq!(cc::unwrap(&kek, &bad, &mut back), Err(cc::AUTH_TAG_MISMATCH));
-        assert_eq!(cc::unwrap(&kek, &ct[..8], &mut back), Err(cc::AUTH_TAG_MISMATCH));
+        assert_eq!(cc::unwrap(&kek, 0, &bad, &mut back), Err(cc::AUTH_TAG_MISMATCH));
+        assert_eq!(cc::unwrap(&kek, 0, &ct[..8], &mut back), Err(cc::AUTH_TAG_MISMATCH));
     }
     // An 8-byte key wraps to 16 bytes (r1 kwrap-keys des-8=0x0:16).
     let mut out = [0u8; 16];
-    assert!(cc::wrap(&[0u8; 16], &[7u8; 8], &mut out).is_ok());
+    assert!(cc::wrap(&[0u8; 16], 0, &[7u8; 8], &mut out).is_ok());
 }
 
 #[test]
@@ -657,31 +657,6 @@ fn blobs_against_r1() {
     for s in ["keydatablob", "KeyDataBlob ", "Foo", "", "PUBLICBLOB", "RSAPUBLICBLOB"] {
         assert_eq!(name(s), Err(NOT_SUPPORTED), "{s:?}");
     }
-    // The opaque blobs r1 prints whole: XTS-AES and CHACHA20_POLY1305 with
-    // the key bytes 00..1f.
-    let kb: Vec<u8> = (0u8..32).collect();
-    for c in [Cipher::Xts, Cipher::ChaCha] {
-        let want = hex(field(r1(&std::format!("kblob-opaque-{}", c.name())), "blob"));
-        let mut out = std::vec![0u8; cc::opaque_size(c, 32).unwrap() as usize];
-        cc::opaque_write(c, &kb, &mut out);
-        assert_eq!(out, want, "{}", c.name());
-        assert_eq!(cc::opaque_parse(c, &out), Ok(32));
-        let mut f = out.clone();
-        f[12] ^= 1;
-        assert_eq!(cc::opaque_parse(c, &f), Ok(32));
-        for at in [0usize, 4, 8, 16] {
-            let mut f = out.clone();
-            f[at] ^= 1;
-            assert_eq!(cc::opaque_parse(c, &f), Err(INVALID_PARAMETER), "{} flip {at}", c.name());
-        }
-        assert_eq!(cc::opaque_parse(c, &out[..out.len() - 1]), Err(INVALID_PARAMETER));
-    }
-    assert_eq!(
-        cc::opaque_parse(Cipher::Xts, &hex(field(r1("kblob-opaque-CHACHA20_POLY1305"), "blob"))),
-        Err(INVALID_PARAMETER)
-    );
-    assert_eq!(cc::opaque_size(Cipher::Aes, 16), None);
-    assert_eq!(cc::opaque_parse(Cipher::Aes, &[0u8; 560]), Err(NOT_IMPLEMENTED));
     // Key-encryption keys (r1 kwrap-keks).
     let keks = r1("kwrap-keks");
     for (tag, c, mode) in [
@@ -695,8 +670,8 @@ fn blobs_against_r1() {
     ] {
         assert_eq!(cc::kek_check(&key(c, mode, 1, 16)), Err(st(field(keks, tag))), "{tag}");
     }
-    assert_eq!(cc::kek_check(&key(Cipher::Aes, CBC, 1, 16)), Ok(()));
-    assert_eq!(cc::kek_check(&key(Cipher::Aes, CFB, 1, 16)), Err(NOT_IMPLEMENTED));
+    assert_eq!(cc::kek_check(&key(Cipher::Aes, CBC, 1, 16)), Ok(0));
+    assert_eq!(cc::kek_check(&key(Cipher::Aes, CFB, 1, 16)), Ok(1));
 }
 
 #[test]

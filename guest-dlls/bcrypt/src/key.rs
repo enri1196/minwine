@@ -18,6 +18,7 @@ use crate::imports as im;
 use crate::kdf;
 use crate::ptr;
 use crate::{process_heap, tag_at, units};
+use cng::aead;
 use cng::cipher::{self as cc, BlockCipher, Call, Cipher, Dir, Iv, Key, SetCipher, layout};
 use cng::hash::{self as ch, Place, field, object_flag};
 use cng::key::{self as ck, Blob, Kind};
@@ -151,13 +152,32 @@ const INTERNAL: u32 = 0xC000_00E5;
 
 /// Make a cipher key of `bytes` (a length the algorithm takes) from
 /// algorithm handle `s`, placed already.
-fn make_cipher(s: &State, provider: u64, place: Place, buffer: u64, cb_buffer: u32, bytes: &[u8], out: u64) -> u32 {
+#[allow(clippy::too_many_arguments)]
+fn make_cipher(
+    s: &State,
+    provider: u64,
+    place: Place,
+    buffer: u64,
+    cb_buffer: u32,
+    bytes: &[u8],
+    opaque: Option<cc::Opaque>,
+    out: u64,
+) -> u32 {
     let Some(cipher) = Cipher::of_alg(s.alg) else { return NOT_SUPPORTED };
     let (h, oflags, extent) = match allocate(place, buffer, cb_buffer, cipher.object_length()) {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let k = Key::new(cipher, s, bytes.len() as u32);
+    let mut k = Key::new(cipher, s, bytes.len() as u32);
+    // An opaque blob's data unit and effective length (D614 item 6).
+    if let Some(o) = opaque {
+        if cipher == Cipher::Xts {
+            k.unit = o.unit;
+        }
+        if let Some(e) = o.effective {
+            k.effective = e;
+        }
+    }
     build(h, oflags, extent, s.alg, provider, &k, bytes, out)
 }
 
@@ -205,7 +225,7 @@ pub extern "system" fn BCryptGenerateSymmetricKey(
     let mut bytes = [0u8; cc::MAX_KEY];
     ptr::probe_read(secret, n as u64);
     ptr::copy(bytes.as_mut_ptr() as u64, secret, n as u64);
-    let st = make_cipher(&s, provider, place, buffer, cb_buffer, &bytes[..n], out);
+    let st = make_cipher(&s, provider, place, buffer, cb_buffer, &bytes[..n], None, out);
     ch::wipe(&mut bytes);
     st
 }
@@ -298,14 +318,14 @@ pub extern "system" fn BCryptDuplicateKey(h: u64, out: u64, buffer: u64, cb_buff
 /// The AES key that wraps or unwraps, `hExportKey`/`hImportKey` (D613
 /// item 10): NULL, anything but a cipher key, or a cipher key
 /// [`cc::kek_check`] refuses.
-fn kek(h: u64) -> Result<Snapshot, u32> {
+fn kek(h: u64) -> Result<(Snapshot, u32), u32> {
     match key_kind(h)? {
         Kind::Cipher => {}
         _ => return Err(INVALID_HANDLE),
     }
     let s = Snapshot::of(h).ok_or(INVALID_HANDLE)?;
-    cc::kek_check(&s.key)?;
-    Ok(s)
+    let segment = cc::kek_check(&s.key)?;
+    Ok((s, segment))
 }
 
 /// `NTSTATUS BCryptExportKey(BCRYPT_KEY_HANDLE hKey, BCRYPT_KEY_HANDLE
@@ -376,7 +396,7 @@ fn export_cipher(h: u64, export_key: u64, blob: Blob, output: u64, cb_output: u3
         Blob::KeyData => ck::KEY_DATA_HEADER + n,
         Blob::Opaque => match cc::opaque_size(s.key.cipher, n) {
             Some(size) => size,
-            None => return NOT_IMPLEMENTED,
+            None => return INTERNAL,
         },
         Blob::AesWrap => {
             let w = match kek(export_key) {
@@ -401,17 +421,17 @@ fn export_cipher(h: u64, export_key: u64, blob: Blob, output: u64, cb_output: u3
             return e;
         }
     }
-    let mut buf = [0u8; 160];
+    let mut buf = [0u8; 576];
     let out = &mut buf[..size as usize];
     match blob {
         Blob::KeyData => {
             out[..12].copy_from_slice(&ck::key_data_header(n));
             out[12..].copy_from_slice(s.bytes());
         }
-        Blob::Opaque => cc::opaque_write(s.key.cipher, s.bytes(), out),
+        Blob::Opaque => cc::opaque_write(&s.key, s.bytes(), out),
         Blob::AesWrap => {
-            let Some(w) = wrapper.as_ref() else { return INTERNAL };
-            if let Err(e) = cc::wrap(w.bytes(), s.bytes(), out) {
+            let Some((w, segment)) = wrapper.as_ref() else { return INTERNAL };
+            if let Err(e) = cc::wrap(w.bytes(), *segment, s.bytes(), out) {
                 ch::wipe(&mut buf);
                 return e;
             }
@@ -468,19 +488,20 @@ pub extern "system" fn BCryptImportKey(
         return e;
     }
     let mut bytes = [0u8; cc::MAX_KEY];
-    let n = match read_blob(cipher, blob, import_key, input, cb_input, &mut bytes) {
-        Ok(n) => n,
+    let (n, opaque) = match read_blob(cipher, blob, import_key, input, cb_input, &mut bytes) {
+        Ok(v) => v,
         Err(e) => {
             ch::wipe(&mut bytes);
             return e;
         }
     };
-    let st = make_cipher(&s, provider, place, buffer, cb_buffer, &bytes[..n], out);
+    let st = make_cipher(&s, provider, place, buffer, cb_buffer, &bytes[..n], opaque, out);
     ch::wipe(&mut bytes);
     st
 }
 
-/// The key bytes of a blob for `cipher` (into `bytes`), and their length.
+/// The key bytes of a blob for `cipher` (into `bytes`), their length, and
+/// an opaque blob's settings.
 fn read_blob(
     cipher: Cipher,
     blob: Blob,
@@ -488,7 +509,7 @@ fn read_blob(
     input: u64,
     cb_input: u32,
     bytes: &mut [u8; cc::MAX_KEY],
-) -> Result<usize, u32> {
+) -> Result<(usize, Option<cc::Opaque>), u32> {
     match blob {
         Blob::KeyData => {
             if cb_input < ck::KEY_DATA_HEADER {
@@ -499,33 +520,35 @@ fn read_blob(
             let declared = ck::key_data_len(&hdr, cb_input)?;
             let n = cipher.import_len(declared)? as usize;
             ptr::copy(bytes.as_mut_ptr() as u64, input + 12, n as u64);
-            Ok(n)
+            Ok((n, None))
         }
         Blob::Opaque => {
-            let mut b = [0u8; 160];
+            let mut b = [0u8; 576];
             if cb_input as usize > b.len() {
-                return Err(cc::opaque_parse(cipher, &[]).err().unwrap_or(INVALID_PARAMETER));
+                return Err(INVALID_PARAMETER);
             }
             ptr::copy(b.as_mut_ptr() as u64, input, u64::from(cb_input));
-            let r = cc::opaque_parse(cipher, &b[..cb_input as usize]).map(|n| {
-                bytes[..n as usize].copy_from_slice(&b[cc::OPAQUE_HEADER..cc::OPAQUE_HEADER + n as usize]);
-                n as usize
+            let at = cc::opaque_key_at(cipher);
+            let r = cc::opaque_parse(cipher, &b[..cb_input as usize]).map(|o| {
+                let n = o.key_len as usize;
+                bytes[..n].copy_from_slice(&b[at..at + n]);
+                (n, Some(o))
             });
             ch::wipe(&mut b);
             r
         }
         Blob::AesWrap => {
-            let w = kek(import_key)?;
+            let (w, segment) = kek(import_key)?;
             let mut b = [0u8; 80];
             let mut k = [0u8; 80];
             if cb_input as usize > b.len() {
                 return Err(INVALID_PARAMETER);
             }
             ptr::copy(b.as_mut_ptr() as u64, input, u64::from(cb_input));
-            let r = cc::unwrap(w.bytes(), &b[..cb_input as usize], &mut k).and_then(|len| {
+            let r = cc::unwrap(w.bytes(), segment, &b[..cb_input as usize], &mut k).and_then(|len| {
                 let n = cipher.import_len(len as u32)? as usize;
                 bytes[..n].copy_from_slice(&k[..n]);
-                Ok(n)
+                Ok((n, None))
             });
             ch::wipe(&mut k);
             r
@@ -597,6 +620,10 @@ fn crypt(
         Err(e) => return e,
     }
     let Some(k) = settings(h) else { return INVALID_HANDLE };
+    if k.authenticated() {
+        let a = Args { input, cb_input, info: padding_info, iv, cb_iv, output, cb_output, result, flags };
+        return crypt_auth(dir, h, &k, &a);
+    }
     let call = Call {
         dir,
         cb_input,
@@ -676,6 +703,211 @@ fn crypt(
     }
     ch::wipe(&mut chain);
     status
+}
+
+/// A call's guest arguments.
+struct Args {
+    input: u64,
+    cb_input: u32,
+    info: u64,
+    iv: u64,
+    cb_iv: u32,
+    output: u64,
+    cb_output: u32,
+    result: u64,
+    flags: u32,
+}
+
+/// `BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO` at `p` (read through guest
+/// memory: an unmapped one faults, r1 `hazard-unmapped padinfo=`).
+fn read_info(p: u64) -> aead::Info {
+    use aead::info as f;
+    aead::Info {
+        cb_size: ptr::read_u32(p + f::CB_SIZE),
+        version: ptr::read_u32(p + f::VERSION),
+        nonce_null: ptr::read_u64(p + f::NONCE) == 0,
+        cb_nonce: ptr::read_u32(p + f::CB_NONCE),
+        cb_tag: ptr::read_u32(p + f::CB_TAG),
+        mac_null: ptr::read_u64(p + f::MAC) == 0,
+        cb_mac: ptr::read_u32(p + f::CB_MAC),
+        cb_aad: ptr::read_u32(p + f::CB_AAD),
+        cb_data: ptr::read_u64(p + f::CB_DATA),
+        flags: ptr::read_u32(p + f::FLAGS),
+    }
+}
+
+/// `len` bytes at `addr` (an empty slice for a length of 0, whatever the
+/// address).
+fn guest_bytes<'a>(addr: u64, len: usize) -> &'a [u8] {
+    if len == 0 || addr == 0 { &[] } else { ptr::bytes(addr, len) }
+}
+
+/// `BCryptEncrypt`/`BCryptDecrypt` in GCM, CCM and ChaCha20-Poly1305 (D614
+/// items 2 to 5): [`aead::plan`]'s rules; GCM's chain state in the caller's
+/// structure, MAC context and `pbIV` (r2 `chain2-*`); a tag mismatch is
+/// `STATUS_AUTH_TAG_MISMATCH` with no plaintext handed back (GCM and CCM
+/// clear the output, ChaCha20-Poly1305 leaves it untouched).
+fn crypt_auth(dir: Dir, h: u64, k: &Key, a: &Args) -> u32 {
+    let mode = match (k.cipher, k.mode) {
+        (Cipher::ChaCha, _) => aead::Mode::ChaCha,
+        (_, state::GCM) => aead::Mode::Gcm,
+        _ => aead::Mode::Ccm,
+    };
+    let info = (a.info != 0).then(|| read_info(a.info));
+    let call = aead::Call {
+        dir,
+        cb_input: a.cb_input,
+        input_null: a.input == 0,
+        output_null: a.output == 0,
+        cb_output: a.cb_output,
+        iv_null: a.iv == 0,
+        cb_iv: a.cb_iv,
+        flags: a.flags,
+    };
+    let run = match aead::plan(mode, &call, info.as_ref()) {
+        Ok(r) => r,
+        Err(fl) => {
+            if let Some(n) = fl.result {
+                ptr::write_u32(a.result, n);
+            }
+            return fl.status;
+        }
+    };
+    if run.query {
+        ptr::write_u32(a.result, run.size);
+        return SUCCESS;
+    }
+    // From here `*pcbResult` is written when the call returns, so a fault
+    // on the way leaves it untouched (r1 `chain-gcm-dec-good
+    // c1-st=exc:0xc0000005:untouched`).
+    let st = auth_run(dir, h, a, mode, &run, info);
+    ptr::write_u32(a.result, run.size);
+    st
+}
+
+fn auth_run(dir: Dir, h: u64, a: &Args, mode: aead::Mode, run: &aead::Run, info: Option<aead::Info>) -> u32 {
+    use aead::info as f;
+    let Some(i) = info else { return INTERNAL };
+    let n = a.cb_input as usize;
+    ptr::probe_read(a.input, n as u64);
+    ptr::probe_write(a.output, n as u64);
+    let nonce = guest_bytes(ptr::read_u64(a.info + f::NONCE), i.cb_nonce as usize);
+    let aad = guest_bytes(ptr::read_u64(a.info + f::AUTH_DATA), ptr::read_u32(a.info + f::CB_AUTH_DATA) as usize);
+    let tag_at = ptr::read_u64(a.info + f::TAG);
+    let t = i.cb_tag as usize;
+    let mut want = [0u8; 16];
+    let expect = if dir == Dir::Decrypt && !run.chained {
+        ptr::probe_read(tag_at, t as u64);
+        ptr::copy(want.as_mut_ptr() as u64, tag_at, t as u64);
+        Some(&want[..t])
+    } else {
+        None
+    };
+    if dir == Dir::Encrypt && !run.chained {
+        // A NULL or unmapped pbTag faults before anything is written (r1
+        // `auth-gcm-tag null-tag-16=exc:0xc0000005`).
+        ptr::probe_write(tag_at, t as u64);
+    }
+    let Some(snap) = Snapshot::of(h) else { return INVALID_HANDLE };
+    if mode == aead::Mode::ChaCha {
+        return chacha(dir, a, snap.bytes(), nonce, aad, expect, tag_at);
+    }
+    if n != 0 {
+        ptr::copy(a.output, a.input, n as u64);
+    }
+    let data: &mut [u8] = if n == 0 { &mut [] } else { ptr::bytes_mut(a.output, n) };
+    if mode == aead::Mode::Ccm {
+        return match aead::ccm(snap.bytes(), nonce, aad, t, dir, data, expect) {
+            Ok(tag) => {
+                if dir == Dir::Encrypt {
+                    ptr::copy(tag_at, tag.as_ptr() as u64, t as u64);
+                }
+                SUCCESS
+            }
+            Err(e) => e,
+        };
+    }
+    let mac = ptr::read_u64(a.info + f::MAC);
+    let mut st = aead::GcmState { y: [0; 16], cb_data: i.cb_data, cb_aad: i.cb_aad };
+    if run.cont {
+        let mut m = [0u8; 16];
+        ptr::copy(m.as_mut_ptr() as u64, mac, 16);
+        st.y = aead::mac_context(&m);
+    }
+    let tag = match aead::gcm(snap.bytes(), nonce, aad, run, dir, &mut st, data, expect) {
+        Ok(tag) => tag,
+        Err(e) => return e,
+    };
+    // The counter's bytes in pbIV: cbIV's, at most 16; a decryption writes
+    // 12 at least (it does not check pbIV, r1 `chain-gcm-dec-good`).
+    let ivn = u64::from(if dir == Dir::Decrypt && a.cb_iv < 12 { 12 } else { a.cb_iv.min(16) });
+    if run.chained {
+        // The running value, the next counter block, then the lengths and
+        // the flag go back to the caller (r2 `chain2-gcm-16-16-32`).
+        ptr::copy(mac, aead::mac_context(&st.y).as_ptr() as u64, 16);
+        let counter = aead::gcm_counter(snap.bytes(), nonce, st.cb_data);
+        ptr::probe_write(a.iv, ivn);
+        ptr::copy(a.iv, counter.as_ptr() as u64, ivn);
+        ptr::write_u32(a.info + f::CB_AAD, st.cb_aad);
+        ptr::write_u64(a.info + f::CB_DATA, st.cb_data);
+        ptr::write_u32(a.info + f::FLAGS, i.flags | aead::IN_PROGRESS);
+        return SUCCESS;
+    }
+    if dir == Dir::Encrypt {
+        ptr::copy(tag_at, tag.as_ptr() as u64, t as u64);
+    }
+    if run.cont {
+        // The chain's last call clears its state (r2 `c3-st=0x0:32:aad=0:data=0:flags=0x0:mac=0...`).
+        ptr::fill(mac, 16, 0);
+        ptr::probe_write(a.iv, ivn);
+        ptr::fill(a.iv, ivn, 0);
+        ptr::write_u32(a.info + f::CB_AAD, 0);
+        ptr::write_u64(a.info + f::CB_DATA, 0);
+        ptr::write_u32(a.info + f::FLAGS, i.flags & !aead::IN_PROGRESS);
+    }
+    SUCCESS
+}
+
+/// ChaCha20-Poly1305 through the crate: encryption in the output; a
+/// decryption into a process-heap copy, so a tag mismatch leaves the output
+/// untouched (r1 `auth-chacha-dec-tag-bit wrote=0`).
+fn chacha(dir: Dir, a: &Args, key: &[u8], nonce: &[u8], aad: &[u8], expect: Option<&[u8]>, tag_at: u64) -> u32 {
+    let n = a.cb_input as usize;
+    if dir == Dir::Encrypt {
+        if n != 0 {
+            ptr::copy(a.output, a.input, n as u64);
+        }
+        let data: &mut [u8] = if n == 0 { &mut [] } else { ptr::bytes_mut(a.output, n) };
+        return match aead::chacha(key, nonce, aad, dir, data, None) {
+            Ok(tag) => {
+                ptr::copy(tag_at, tag.as_ptr() as u64, 16);
+                SUCCESS
+            }
+            Err(e) => e,
+        };
+    }
+    let block = if n == 0 { 0 } else { im::RtlAllocateHeap(process_heap(), 0, n as u64) };
+    if n != 0 && block == 0 {
+        return NO_MEMORY;
+    }
+    if n != 0 {
+        ptr::copy(block, a.input, n as u64);
+    }
+    let data: &mut [u8] = if n == 0 { &mut [] } else { ptr::bytes_mut(block, n) };
+    let st = match aead::chacha(key, nonce, aad, dir, data, expect) {
+        Ok(_) => {
+            if n != 0 {
+                ptr::copy(a.output, block, n as u64);
+            }
+            SUCCESS
+        }
+        Err(e) => e,
+    };
+    if block != 0 {
+        ch::wipe(ptr::bytes_mut(block, n));
+        im::RtlFreeHeap(process_heap(), 0, block);
+    }
+    st
 }
 
 /// RC4 over `n` bytes: the input moved into the output, then the keystream

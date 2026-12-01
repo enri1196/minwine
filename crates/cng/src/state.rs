@@ -26,6 +26,11 @@ pub const NA: u32 = 6;
 pub const CCM_TAG: [u32; 3] = [4, 16, 2];
 pub const GCM_TAG: [u32; 3] = [12, 16, 1];
 pub const GCM_OBJECT_LENGTH: u32 = 3262;
+/// An algorithm object's flag word: `MessageBlockLength` was set by the
+/// program (minwine's own bit, outside every open flag): a key made from
+/// it takes that message block (r2 `kmore-msgblock-inherit-aes-alg-16`,
+/// D614 item 8).
+pub const MESSAGE_BLOCK_SET: u32 = 0x8000_0000;
 
 /// An algorithm handle: a pseudo-handle's fixed state or an object's words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

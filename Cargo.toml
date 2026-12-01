@@ -71,9 +71,16 @@ cfb-mode = { version = "=0.9.1", default-features = false, features = ["zeroize"
 cfb8 = { version = "=0.9.1", default-features = false, features = ["zeroize"] }
 xts-mode = { version = "=0.6.0", default-features = false }
 aes-kw = { version = "=0.3.1", default-features = false, features = ["zeroize"] }
+# Slice 2b (D614): GCM's and CCM's counters, and ChaCha20-Poly1305 as the
+# crate itself (26100 refuses chained calls on it, D614 item 3).
+ctr = { version = "=0.10.1", default-features = false, features = ["zeroize"] }
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
 # Host-test cross-checks only (D580 item 2, D586 item 2).
 hkdf = { version = "=0.13.0", default-features = false }
 kbkdf = { version = "=0.1.0-rc.1", default-features = false }
+# Task 37's AEAD cross-checks (D609 item 2, D614 item 3): host tests only.
+aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "zeroize"] }
+ccm = { version = "=0.6.1", default-features = false }
 
 nt-types = { path = "crates/nt-types" }
 nt-abi = { path = "crates/nt-abi" }

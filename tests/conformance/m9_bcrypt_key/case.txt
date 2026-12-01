@@ -1,0 +1,21 @@
+# M9 Task 37 (D608 to D614): bcrypt.dll's symmetric keys and ciphers for the
+# nine cipher algorithms of build 26100 (BCryptGenerateSymmetricKey,
+# BCryptImportKey, BCryptExportKey, BCryptDuplicateKey, BCryptDestroyKey,
+# BCryptEncrypt, BCryptDecrypt and the key handles' BCryptGetProperty and
+# BCryptSetProperty), tests/guest-progs/m9_bcrypt_key.c.
+# Self-checking: Wine's bcrypt is not Windows 11 24H2's (D49, D612 item 4).
+# The program replays every family of m9_bcrypt_key_probe and compares
+# every line with native run r2 (GitHub run 46601572178, windows-2025,
+# Windows Server 2025 10.0.26100.33828, built from 26876d8;
+# docs/m9-evidence/task37-bcrypt-key-r2-windows/m9_bcrypt_key_probe/;
+# its lines before chain2 equal r1's, 46594783462; D613, D614), whose lines
+# it embeds verbatim (crates/cng's host tests keep the copy equal to the
+# evidence). Fields not compared are the recorded differences of D613 and
+# D614 that the program's header lists. The native-windows profile waits
+# for a native run of this program (D612 item 4).
+exe = m9_bcrypt_key.exe
+since = M9
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+release-profiles = no-display

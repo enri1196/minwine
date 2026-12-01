@@ -35,8 +35,9 @@
 // exceptions caught), output flushed around each: kgen, kprops, kmode,
 // kblob, kwrap, kdup, kdestroy, kat, desx, enc, pad, cfb, rc4, auth, chain,
 // xts, kdfkey, asym, prec, thread, then (added for run r2, D613 item 12)
-// chain2, kopaque, kmore, and hazard (last: stale handles and unmapped
-// memory; it may end the process, so "done" may be missing).
+// chain2, kopaque, kmore, (for run r3, D614 items 4 and 6) chain3 and
+// kopiv, and hazard (last: stale handles and unmapped memory; it may end
+// the process, so "done" may be missing).
 // "--skip-<family>" on the command line leaves a family out. bcrypt.dll is
 // loaded and its functions resolved at run time.
 //
@@ -4662,6 +4663,132 @@ static void fam_kmore(void) {
     close_all();
 }
 
+// Added in Task 37 slice 2b after run r2 (D614 item 4): r2's CCM chain
+// passed 8-byte pieces, which a chained call refuses (not a multiple of
+// 16), so CCM's chaining is still unobserved. Pieces of 16 here, with and
+// without pbIV and a preset cbData (the message length CCM needs first).
+static void fam_chain3(void) {
+    if (!need("chain3", 1))
+        return;
+    static AI_ ai;
+    static unsigned char ct[64], tg[16], iv3[16], ref[32], reft[16];
+    BH c = key_of(L"AES", L"ChainingModeCCM", ccm_k, 16);
+    if (!c)
+        return;
+    fill(reft, sizeof reft, 0xCC);
+    ai_init(&ai, ccm_nonce, 12, ccm_aad, 20, reft, 8);
+    xq(0, c, ccm_pt, 32, &ai, 0, 0, 32, 0);
+    cp_(ref, GOUT, 32);
+    line("chain3", "ccm-ref", 0, 0);
+    kst("st");
+    kv("out", ref, 32);
+    kv("tag", reft, 8);
+    nl();
+    static const struct {
+        const char *t;
+        int iv;
+        ULONGLONG preset;
+    } v[] = {{"no-iv", 0, 0}, {"iv16", 1, 0}, {"iv16-cbdata32", 1, 32}, {"no-iv-cbdata32", 0, 32}};
+    for (int dec_ = 0; dec_ < 2; dec_++) {
+        for (unsigned i = 0; i < N(v); i++) {
+            fill(macbuf, sizeof macbuf, 0xCC);
+            fill(iv3, sizeof iv3, 0);
+            fill(ct, sizeof ct, 0xCC);
+            if (dec_)
+                cp_(tg, reft, 8);
+            else
+                fill(tg, sizeof tg, 0xCC);
+            ai_init(&ai, ccm_nonce, 12, ccm_aad, 20, tg, 8);
+            ai.pbMacContext = macbuf;
+            ai.cbMacContext = 16;
+            ai.cbData = v[i].preset;
+            line("chain3", dec_ ? "ccm-dec" : "ccm", 0, v[i].t);
+            if (chain2_call("c1", dec_, c, dec_ ? ref : ccm_pt, 16, &ai, v[i].iv ? iv3 : 0, v[i].iv ? 16 : 0, ct,
+                            F_CHAIN) != PAT_U32) {
+                chain2_call("c2", dec_, c, (dec_ ? ref : ccm_pt) + 16, 16, &ai, v[i].iv ? iv3 : 0, v[i].iv ? 16 : 0,
+                            ct + 16, 0);
+                kyn("out-same", bytes_eq(ct, dec_ ? ccm_pt : ref, 32));
+                if (!dec_) {
+                    kyn("tag-same", bytes_eq(tg, reft, 8));
+                    kv("tag", tg, 8);
+                }
+            }
+            nl();
+        }
+    }
+    destroy(c);
+    close_all();
+}
+
+// Added in Task 37 slice 2b for run r3 (D614 item 6): whether the opaque
+// blob carries the key's IV property, from which state, and whether an
+// import restores it. The IV is the bytes 0xA0, 0xA1, ...; the key bytes
+// 00, 01, ...; the plaintext SP 800-38A's first block.
+static void fam_kopiv(void) {
+    if (!need("kopiv", pExport && pImport))
+        return;
+    static const struct {
+        const char *t;
+        const WCHAR *alg;
+        const WCHAR *mode;
+        ULONG len, block;
+    } ko[] = {{"AES-CBC", L"AES", 0, 16, 16}, {"3DES-CBC", L"3DES", 0, 24, 8}, {"AES-CFB", L"AES", L"ChainingModeCFB", 16, 16}};
+    static unsigned char iv[16], b1[1024], b2[1024];
+    for (unsigned i = 0; i < 16; i++)
+        iv[i] = (unsigned char)(0xA0 + i);
+    for (unsigned i = 0; i < N(ko); i++) {
+        BH a = alg_mode(ko[i].alg, ko[i].mode);
+        BH k = mkkey(a, pattern, ko[i].len);
+        if (!k) {
+            line("kopiv", ko[i].t, 0, "key");
+            kst("st");
+            nl();
+            continue;
+        }
+        G(pSet(k, L"IV", iv, ko[i].block, 0));
+        line("kopiv", ko[i].t, 0, "set");
+        kst("set-iv");
+        ULONG r1_ = 0, r2_ = 0;
+        fill(b1, sizeof b1, 0);
+        G(pExport(k, 0, OPAQUE_BLOB, b1, sizeof b1, &r1_, 0));
+        kst("export");
+        if (ok()) {
+            kd("len", r1_);
+            out(" blob=");
+            put_hexbytes(b1, r1_ <= sizeof b1 ? r1_ : 0);
+        }
+        nl();
+        // One block with a NULL pbIV advances the key's IV.
+        line("kopiv", ko[i].t, 0, "advanced");
+        xrun(0, k, a38_pt, ko[i].block, 0, 0, 0, ko[i].block, 0);
+        kprop("iv-after", k, L"IV", 0);
+        fill(b2, sizeof b2, 0);
+        G(pExport(k, 0, OPAQUE_BLOB, b2, sizeof b2, &r2_, 0));
+        kst("export");
+        if (ok()) {
+            kd("len", r2_);
+            out(" blob=");
+            put_hexbytes(b2, r2_ <= sizeof b2 ? r2_ : 0);
+        }
+        nl();
+        // Each blob imported: the IV property, then one block with a NULL pbIV.
+        for (int w = 0; w < 2; w++) {
+            BH y = 0;
+            line("kopiv", ko[i].t, 0, w ? "import-advanced" : "import-set");
+            G(pImport(a, 0, OPAQUE_BLOB, &y, 0, 0, w ? b2 : b1, w ? r2_ : r1_, 0));
+            kst("import");
+            if (ok() && y) {
+                kprop("iv", y, L"IV", 0);
+                xrun(0, y, a38_pt, ko[i].block, 0, 0, 0, ko[i].block, 0);
+                pDestroyKey(y);
+            }
+            nl();
+        }
+        destroy(k);
+    }
+    close_all();
+}
+
 void entry(void) {
     out("m9 bcrypt key probe: start\n");
     for (unsigned i = 0; i < sizeof pattern; i++)
@@ -4683,7 +4810,8 @@ void entry(void) {
                 {"desx", fam_desx},     {"enc", fam_enc},       {"pad", fam_pad},       {"cfb", fam_cfb},
                 {"rc4", fam_rc4},       {"auth", fam_auth},     {"chain", fam_chain},   {"xts", fam_xts},
                 {"kdfkey", fam_kdfkey}, {"asym", fam_asym},     {"prec", fam_prec},     {"thread", fam_thread},
-                {"chain2", fam_chain2}, {"kopaque", fam_kopaque}, {"kmore", fam_kmore}, {"hazard", fam_hazard}};
+                {"chain2", fam_chain2}, {"kopaque", fam_kopaque}, {"kmore", fam_kmore}, {"chain3", fam_chain3},
+                {"kopiv", fam_kopiv}, {"hazard", fam_hazard}};
     // "--skip-<family>" on the command line leaves that family out. Output
     // is flushed around each family, so a run that ends abruptly keeps
     // every line written before it.

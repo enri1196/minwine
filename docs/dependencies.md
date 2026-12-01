@@ -161,15 +161,15 @@ and `crypto-common` 0.2.2 with `aes` 0.9.4, with no trait-version conflict.
 | `cfb-mode` | 0.9.1 | MIT OR Apache-2.0 | full-block CFB (D609) | 37 |
 | `cfb8` | 0.9.1 | MIT OR Apache-2.0 | 8-bit CFB (D609) | 37 |
 | `ctr` | 0.10.1 | MIT OR Apache-2.0 | CTR keystreams of the GCM and CCM compositions (D609 item 3) | 37 |
-| `cbc-mac` | 0.2.0 | MIT OR Apache-2.0 | CCM's CBC-MAC (D609 item 3) | 37 |
-| `chacha20` | 0.10.2 | MIT OR Apache-2.0 | ChaCha20 for the ChaCha20-Poly1305 composition (D609 item 3) | 37 |
-| `poly1305` | 0.9.1 | Apache-2.0 OR MIT | Poly1305 for the same | 37 |
+| `cbc-mac` | 0.2.0 | MIT OR Apache-2.0 | not used: CCM's CBC-MAC is `cbc` with a zero IV (D614 item 4) | — |
+| `chacha20` | 0.10.2 | MIT OR Apache-2.0 | ChaCha20, through `chacha20poly1305` (D614 item 3) | 37 |
+| `poly1305` | 0.9.1 | Apache-2.0 OR MIT | Poly1305, through `chacha20poly1305` (D614 item 3) | 37 |
 | `xts-mode` | 0.6.0 | MIT | XTS-AES (D609) | 37 |
 | `aes-kw` | 0.3.1 | MIT OR Apache-2.0 | `BCRYPT_AES_WRAP_KEY_BLOB`, RFC 3394 (D609, D610 item 5) | 37 |
-| `aead` | 0.6.1 | MIT OR Apache-2.0 | dev-dependency only, with the three below | 37 (tests) |
+| `aead` | 0.6.1 | MIT OR Apache-2.0 | trait crate of `chacha20poly1305` (and the dev-dependency AEAD crates) | 37 |
 | `aes-gcm` | 0.11.1 | Apache-2.0 OR MIT | dev-dependency only: cross-checks the GCM composition, since chained calls stream data the one-shot crate cannot take (D609 item 2) | 37 (tests) |
 | `ccm` | 0.6.1 | Apache-2.0 OR MIT | dev-dependency only: cross-checks the CCM composition (D609 item 2) | 37 (tests) |
-| `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | dev-dependency only: cross-checks the ChaCha20-Poly1305 composition (D609 item 2) | 37 (tests) |
+| `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | CHACHA20_POLY1305, one-shot (26100 refuses its chained calls, D614 item 3) | 37 |
 | `rsa` | 0.9.10 | MIT OR Apache-2.0 | RSA | 38 |
 | `ecdsa` | 0.17.0 | Apache-2.0 OR MIT | ECDSA | 38 |
 | `p256` | 0.14.0 | Apache-2.0 OR MIT | NIST P-256 | 38 |
@@ -203,9 +203,14 @@ and `aes-kw` joined both lockfiles in its slice 2a with the cipher keys
 (D613; crates.io re-read on 2026-12-01 with a generic client, every version
 still the newest, no newer release candidate; `cargo tree -e features` shows
 no `alloc`, `std`, `getrandom` or `block-padding` feature, and `bcrypt.dll`
-has no allocator symbol). `ctr`, `cbc-mac`, `chacha20`, `poly1305` and the
-dev-dependency AEAD crates join with the authenticated modes in slice 2b
-(D613 item 12).
+has no allocator symbol). Slice 2b added `ctr` 0.10.1 (GCM's and CCM's
+counters) and `chacha20poly1305` 0.11.0 (CHACHA20_POLY1305 itself, since
+26100 refuses chained calls on it, D614 item 3; `default-features = false`,
+`zeroize`, pulling `chacha20`, `poly1305` and `aead` without `alloc` or
+`getrandom`) to `crates/cng`, and `aes-gcm` 0.11.1 and `ccm` 0.6.1 as
+dev-dependencies (D614); crates.io re-read on 2026-12-01, each the newest
+release, no newer release candidate. `cbc-mac` is not used (CCM's CBC-MAC
+is `cbc` with a zero IV).
 
 ## 3. Rejected build paths
 

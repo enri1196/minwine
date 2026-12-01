@@ -287,7 +287,11 @@ pub extern "system" fn BCryptSetProperty(h: u64, name: u64, input: u64, cb_input
     });
     match change {
         Ok(Change::Mode(m)) => ptr::store_u32(h + object::MODE, m),
-        Ok(Change::MessageBlock(v)) => ptr::store_u32(h + object::MESSAGE_BLOCK, v),
+        Ok(Change::MessageBlock(v)) => {
+            ptr::store_u32(h + object::MESSAGE_BLOCK, v);
+            let f = ptr::load_u32(h + object::FLAGS);
+            ptr::store_u32(h + object::FLAGS, f | state::MESSAGE_BLOCK_SET);
+        }
         Ok(Change::EffectiveKey(v)) => ptr::store_u32(h + object::EFFECTIVE_KEY, v),
         Ok(Change::Curve(c)) => ptr::store_u64(h + object::CURVE, c),
         Err(e) => return e,

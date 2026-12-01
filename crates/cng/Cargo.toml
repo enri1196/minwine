@@ -32,10 +32,14 @@ cfb-mode.workspace = true
 cfb8.workspace = true
 xts-mode.workspace = true
 aes-kw.workspace = true
+ctr.workspace = true
+chacha20poly1305.workspace = true
 
 [dev-dependencies]
 hkdf.workspace = true
 kbkdf.workspace = true
+aes-gcm.workspace = true
+ccm.workspace = true
 
 [lints]
 workspace = true
