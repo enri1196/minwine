@@ -366,7 +366,7 @@ impl Shape {
             }
         }
         let a = u32::from(self.alpha);
-        for (i, px) in out.chunks_exact_mut(4).enumerate() {
+        for (i, px) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let rgb = u32::from_le_bytes([px[0], px[1], px[2], 0]);
             if !shown[i] || self.key == Some(rgb) {
                 px.copy_from_slice(&[0, 0, 0, 0]);

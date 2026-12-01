@@ -8,7 +8,7 @@ members = ["guest-build", "guest-common", "ntdll", "kernelbase", "kernel32", "uc
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.100"
 publish = false
 
 # Guest DLLs are outside the TCB and must dereference caller pointers, so

@@ -248,7 +248,7 @@ impl Hints {
         *n -= 1;
         if *n == 0 {
             held.remove(&b);
-            let _ = self.word(b).fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(1)));
+            let _ = self.word(b).try_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(1)));
             let _ = sys::shm::ofd_set(self.mine.as_fd(), RangeKind::Unlock, b as u64, b as u64 + 1);
         }
     }

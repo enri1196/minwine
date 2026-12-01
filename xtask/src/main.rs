@@ -71,7 +71,7 @@ Builds
 Checks
   check-lints                                 unsafe-code lint levels of every crate
   decisions [--check|--index]                 validate docs/decisions/ and regenerate its index (claude.md, Decisions)
-  check-guest-unsafe                          unsafe confinement in guest DLL sources
+  check-guest-unsafe                          unsafe confinement in guest DLL sources; #[global_allocator] only in bcrypt (D623)
   check-guest-binaries                        imports/exports of built guest DLLs
   check-nt-layer-deps                         NT semantics do not depend on the loader or PE parser (D90)
   check-platform-deps                         platform reaches no runtime, NT or guest crate (plan §4)

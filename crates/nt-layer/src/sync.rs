@@ -425,7 +425,7 @@ fn clock_ns() -> u64 {
 fn note_wake(sample_ns: u64) {
     let sample = sample_ns.clamp(1, WAKE_SAMPLE_MAX_NS);
     let average = |old: u64| Some(if old == 0 { sample } else { old - old / 8 + sample / 8 });
-    let _ = WAKE_NS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, average);
+    let _ = WAKE_NS.try_update(Ordering::Relaxed, Ordering::Relaxed, average);
 }
 
 /// What waking a sleeping waiter costs on this host, measured by the waits

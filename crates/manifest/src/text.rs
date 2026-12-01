@@ -42,9 +42,7 @@ pub fn decode<'a>(bytes: &'a [u8], scratch: &'a mut [u8]) -> Result<&'a str, Err
     if !body.len().is_multiple_of(2) {
         return Err(Error::Encoding);
     }
-    let units = body
-        .chunks_exact(2)
-        .map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) });
+    let units = body.as_chunks::<2>().0.iter().map(|&c| if le { u16::from_le_bytes(c) } else { u16::from_be_bytes(c) });
     let mut n = 0;
     for ch in char::decode_utf16(units) {
         let ch = ch.map_err(|_| Error::Encoding)?;

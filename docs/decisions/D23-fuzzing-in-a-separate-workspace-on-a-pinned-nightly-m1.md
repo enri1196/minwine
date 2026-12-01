@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M1
-- **Amended by:** —
+- **Amended by:** D622
 - **Superseded by:** —
 
 `cargo-fuzz` needs nightly (`-Zsanitizer=address`), while the host workspace stays on stable 1.97.0 (D15). So `fuzz/` is its own cargo workspace, outside the host's `members`, with its own `rust-toolchain.toml`:

@@ -742,7 +742,7 @@ pub fn read_unicode_string(mem: &dyn GuestMemory, addr: u64) -> Result<Vec<u16>,
         return Err(NtStatus::DATATYPE_MISALIGNMENT);
     }
     let bytes = mem.read_vec(buffer, len)?;
-    Ok(bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+    Ok(bytes.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect())
 }
 
 /// Copy an `ANSI_STRING` in (bytes; no alignment requirement).
@@ -1165,8 +1165,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 return Err(NtStatus::ACCESS_VIOLATION);
             }
             let raw = mem.read_vec(a[1], count * 8)?;
-            let handles =
-                raw.chunks_exact(8).map(|c| Handle(u64::from_le_bytes(c.try_into().unwrap_or([0; 8])))).collect();
+            let handles = raw.as_chunks::<8>().0.iter().map(|&c| Handle(u64::from_le_bytes(c))).collect();
             Ok(NtRequest::Wait { handles, all, alertable: boolean(a[3]), timeout: read_timeout(mem, a[4])? })
         }
         Sysno::NtSignalAndWaitForSingleObject => {

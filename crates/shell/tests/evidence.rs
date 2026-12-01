@@ -117,8 +117,8 @@ impl Buf {
         }
         s.push(']');
         let mut dirty = 0;
-        for i in n + 1..BUF {
-            if self.u[i] != f {
+        for (i, &u) in self.u.iter().enumerate().take(BUF).skip(n + 1) {
+            if u != f {
                 dirty = i - n;
             }
         }

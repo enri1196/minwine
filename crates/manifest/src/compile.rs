@@ -440,8 +440,8 @@ fn encode_identity(out: &mut Out<'_>, id: &Identity<'_>) -> Str {
 pub fn compile(src: &impl Source, r: &Roster, buf: &mut [u8]) -> Result<usize, Error> {
     // Pass 1: count every section's entries.
     let mut counts = Counts::default();
-    for k in 0..r.n {
-        let at = r.src[k] as usize;
+    for (k, &src_at) in r.src.iter().enumerate().take(r.n) {
+        let at = src_at as usize;
         let mut p = Pass {
             root: k == 0,
             roster: k as u32 + 1,
@@ -472,8 +472,8 @@ pub fn compile(src: &impl Source, r: &Roster, buf: &mut [u8]) -> Result<usize, E
     }
     // Pass 2: write, counting again to place each entry.
     let mut again = Counts::default();
-    for k in 0..r.n {
-        let at = r.src[k] as usize;
+    for (k, &src_at) in r.src.iter().enumerate().take(r.n) {
+        let at = src_at as usize;
         let text = src.text(at);
         let mut p = Pass {
             root: k == 0,

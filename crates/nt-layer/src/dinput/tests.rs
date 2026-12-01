@@ -189,7 +189,9 @@ fn data(di: &mut DirectInput, m: &VecMemory, id: u64, count: u32, flags: u32) ->
     let (code, n) = (v as u32, (v >> 32) as u32);
     let recs = if code == S_OK || code == S_FALSE {
         let b = m.read_vec(OUT, 24 * n as usize).unwrap();
-        b.chunks_exact(24)
+        b.as_chunks::<24>()
+            .0
+            .iter()
             .map(|r| Record {
                 ofs: u32::from_le_bytes(r[0..4].try_into().unwrap()),
                 data: u32::from_le_bytes(r[4..8].try_into().unwrap()),
@@ -395,7 +397,7 @@ fn capabilities_and_device_info_take_their_sizes_only() {
     let k = create(&mut di, &m, &GUID_SYS_KEYBOARD, false);
     let mo = create(&mut di, &m, &GUID_SYS_MOUSE, false);
     let words = |n: usize| -> Vec<u32> {
-        m.read_vec(OUT, 4 * n).unwrap().chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect()
+        m.read_vec(OUT, 4 * n).unwrap().as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)).collect()
     };
     for size in [0, 45, 20, 48] {
         m.write(OUT, &[0xCC; 48]).unwrap();

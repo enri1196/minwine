@@ -33,8 +33,8 @@ const TABLES: [[u32; 256]; 8] = {
 pub fn crc32c(bytes: &[u8]) -> u32 {
     let t = &TABLES;
     let mut c = !0u32;
-    let mut chunks = bytes.chunks_exact(8);
-    for w in &mut chunks {
+    let (chunks, rest) = bytes.as_chunks::<8>();
+    for w in chunks {
         let lo = c ^ u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
         c = t[7][(lo & 0xFF) as usize]
             ^ t[6][((lo >> 8) & 0xFF) as usize]
@@ -45,7 +45,7 @@ pub fn crc32c(bytes: &[u8]) -> u32 {
             ^ t[1][w[6] as usize]
             ^ t[0][w[7] as usize];
     }
-    for &b in chunks.remainder() {
+    for &b in rest {
         c = t[0][((c ^ b as u32) & 0xFF) as usize] ^ (c >> 8);
     }
     !c

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-10-28
 - **Milestone:** M8b
-- **Amended by:** D142
+- **Amended by:** D142, D622
 - **Superseded by:** —
 
 Recorded on 2026-10-28 against `2b00751` (`m8b-corpus-runner`). This is a

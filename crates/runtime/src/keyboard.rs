@@ -192,7 +192,7 @@ impl<H: Host> Runtime<H> {
                     return Err(accels::NOT_ENOUGH_MEMORY);
                 }
                 let b = self.mem.read_vec(a[1], 6 * n).map_err(|_| BAD_POINTER)?;
-                let entries = b.chunks_exact(6).map(Accel::read).collect();
+                let entries = b.as_chunks::<6>().0.iter().map(Accel::read).collect();
                 lock(&self.windows).accels.create(entries)
             }
             acc::COPY => {

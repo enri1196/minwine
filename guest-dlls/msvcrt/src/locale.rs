@@ -29,7 +29,7 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
             return 0;
         };
         if let Ok(previous) =
-            GLOBAL.fetch_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
+            GLOBAL.try_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
             && matches!(category, 0 | 3 | 4)
             && previous != State(previous).set(category, locale).0
         {

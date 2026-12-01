@@ -439,7 +439,7 @@ fn read_levels(env: &Env, at: u64, n: usize) -> Result<Vec<f32>, u32> {
     if at == 0 || env.mem.read(at, &mut raw).is_err() {
         return Err(XAUDIO2_E_INVALID_CALL);
     }
-    Ok(raw.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    Ok(raw.as_chunks::<4>().0.iter().map(|&c| f32::from_le_bytes(c)).collect())
 }
 
 fn level_bytes(levels: &[f32]) -> Vec<u8> {
@@ -708,7 +708,9 @@ impl XAudio2State {
             return Err(XAUDIO2_E_INVALID_CALL);
         }
         Ok(Some(
-            raw.chunks_exact(16)
+            raw.as_chunks::<16>()
+                .0
+                .iter()
                 .map(|c| {
                     let w = |o: usize| u64::from_le_bytes(c[o..o + 8].try_into().unwrap_or([0; 8]));
                     (id(w(0)), w(8) as u32)
@@ -1389,7 +1391,7 @@ impl XAudio2State {
             }
             let ns = u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
             lock(&e.perf).pass(ns);
-            for (d, s) in p.bytes.chunks_exact_mut(4).zip(&p.staging) {
+            for (d, s) in p.bytes.as_chunks_mut::<4>().0.iter_mut().zip(&p.staging) {
                 d.copy_from_slice(&s.to_le_bytes());
             }
             if env.mem.write(a[2] + q * step, &p.bytes).is_err() {

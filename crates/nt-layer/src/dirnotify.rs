@@ -963,7 +963,7 @@ mod tests {
             let word = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
             let (next, action, len) = (word(off) as usize, word(off + 4), word(off + 8) as usize);
             let units: Vec<u16> =
-                data[off + 12..off + 12 + len].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                data[off + 12..off + 12 + len].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
             out.push((action, String::from_utf16(&units).unwrap()));
             if next == 0 {
                 break;

@@ -155,7 +155,8 @@ impl<H: Host> Runtime<H> {
             Some(Some(a)) => a,
         };
         let mut record = [0u8; 32];
-        for (slot, v) in record.chunks_exact_mut(8).zip([a.routine, a.context, a.argument1, a.argument2]) {
+        for (slot, v) in record.as_chunks_mut::<8>().0.iter_mut().zip([a.routine, a.context, a.argument1, a.argument2])
+        {
             slot.copy_from_slice(&v.to_le_bytes());
         }
         match self.mem.write(apc.addr(), &record) {

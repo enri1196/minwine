@@ -1057,7 +1057,7 @@ impl P {
             let action = self.mem.read_u32(NOTIFY_BUF + off + 4).unwrap();
             let len = self.mem.read_u32(NOTIFY_BUF + off + 8).unwrap() as usize;
             let raw = self.mem.read_vec(NOTIFY_BUF + off + 12, len).unwrap();
-            let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
             out.push((action, String::from_utf16(&units).unwrap()));
             if next == 0 {
                 break;

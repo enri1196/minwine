@@ -100,7 +100,7 @@ impl<'a> Reader<'a> {
         if compressed {
             Ok(raw.iter().map(|&b| u16::from(b)).collect())
         } else if raw.len().is_multiple_of(2) {
-            Ok(raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+            Ok(raw.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect())
         } else {
             Err(bad("an odd UTF-16 name"))
         }
@@ -309,7 +309,7 @@ pub fn read(bytes: &[u8]) -> Result<Hive, Error> {
     let next = keys.len() as KeyId + ROOT;
     let tree = Tree::from_keys(keys, next, 0)?;
     let file_name: Vec<u16> =
-        base[0x30..0x70].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+        base[0x30..0x70].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).take_while(|&c| c != 0).collect();
     Ok(Hive { minor, root_name, file_name, tree })
 }
 

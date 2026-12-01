@@ -151,7 +151,7 @@ struct StackT {
 unsafe extern "C" {
     fn sigaction(sig: i32, act: *const SigAction, old: *mut SigAction) -> i32;
     fn sigaltstack(ss: *const StackT, old: *mut StackT) -> i32;
-    fn write(fd: i32, buf: *const u8, n: usize) -> isize;
+    fn write(fd: i32, buf: *const core::ffi::c_void, n: usize) -> isize;
     fn _exit(code: i32) -> !;
 }
 
@@ -276,7 +276,7 @@ fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> ! {
     let bytes = line.as_bytes();
     if !crate::terminal::diagnostic(bytes) {
         // SAFETY: `bytes` remains live and write is async-signal-safe.
-        unsafe { write(2, bytes.as_ptr(), bytes.len()) };
+        unsafe { write(2, bytes.as_ptr().cast(), bytes.len()) };
     }
     // SAFETY: _exit(2) is async-signal-safe and does not return.
     unsafe { _exit(selected as i32) }

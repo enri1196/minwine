@@ -28,7 +28,9 @@
 //!   buffer, and the argument rules of the hash exports;
 //! - [`kdf`]: key derivation and KDF keys (M9 Task 36, D582, D585, D592,
 //!   D593): the compositions, `BCryptBufferDesc`'s rules, PBKDF2's and
-//!   DeriveKeyCapi's arguments, the KDF key layout and properties.
+//!   DeriveKeyCapi's arguments, the KDF key layout and properties;
+//! - [`heap`]: the logic of bcrypt.dll's Rust allocator (M9 Task 38, D623):
+//!   process-heap blocks, over-alignment, and the wipe before every free.
 //!
 //! Every answer is Windows' as native probe run r7 (GitHub run 46426602169,
 //! Windows Server 2025, build 26100) shows it (D589), unless an item of D576
@@ -42,6 +44,7 @@ pub mod curves;
 pub mod fips;
 pub mod gmac;
 pub mod hash;
+pub mod heap;
 pub mod kdf;
 pub mod key;
 pub mod names;

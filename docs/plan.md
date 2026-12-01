@@ -413,7 +413,7 @@ Verify all offsets against the `phnt` headers before relying on them.
 Done in the initial scaffold (verified: 56 host tests + 1 guest-build test pass, clippy `-D warnings` clean on both workspaces, all xtask checks pass):
 
 - [x] Host workspace, `guest-dlls` workspace and `xtask`. CI workflow with fmt, clippy, tests, lint check, guest `unsafe` check, API coverage check, and a guest job (target install, llvm-mingw, DLL build, binary check).
-- [x] Rust pinned (1.97.0, `rust-toolchain.toml`); llvm-mingw pinned in CI (20261006).
+- [x] Rust pinned (1.100.1, `rust-toolchain.toml`, D622); llvm-mingw pinned in CI (20261006).
 - [x] `kernel32-only` hello-world (`tests/guest-progs/hello.c`) and the `cargo xtask guest-progs` build.
 - [x] Wine oracle command (`cargo xtask oracle`) and the `hello` case definition.
 - [x] `nt-types`: `RawCall`, NTSTATUS, syscall table (M3 set) with Local/Broker classes. `nt-abi`: decode and copy-out for `NtWriteFile` and `NtTerminateProcess`, with malicious-argument tests.

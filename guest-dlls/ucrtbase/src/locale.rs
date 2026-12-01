@@ -50,7 +50,7 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
             let slot = ptd + field::LOCALE_STATE;
             ptr::write_u32(slot, State(ptr::read_u32(slot)).set(category, locale).0);
         } else if let Ok(previous) =
-            GLOBAL.fetch_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
+            GLOBAL.try_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
             && matches!(category, 0 | 3 | 4)
             && previous != State(previous).set(category, locale).0
         {

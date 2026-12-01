@@ -959,7 +959,7 @@ impl Modules {
         images.sort_by_key(|m| m.base);
         images.truncate(ift::MAX_ENTRIES);
         let mut entries = vec![0u8; images.len() * ift::entry::SIZE];
-        for (m, e) in images.iter().zip(entries.chunks_exact_mut(ift::entry::SIZE)) {
+        for (m, e) in images.iter().zip(entries.as_chunks_mut::<{ ift::entry::SIZE }>().0) {
             let (rva, size) = m.exception;
             let table = if size != 0 { m.base + rva as u64 } else { 0 };
             e[ift::entry::FUNCTION_TABLE..][..8].copy_from_slice(&table.to_le_bytes());

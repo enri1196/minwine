@@ -20,7 +20,7 @@ yanked) release at that time, selected by version number, not by upload order.
 | CMake | 4.4.5 | `cmake-4.4.5-linux-x86_64.tar.gz`, SHA-256 `ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0` (equal to the upstream `cmake-4.4.5-SHA-256.txt`) | BSD-3-Clause | builds SDL and FAudio | fetched, verified, runs (`cmake version 4.4.5`) |
 | SDL_GameControllerDB | commit `01af257a606ebec9b932f274129c383873bbda67` (2026-11-26) | `https://github.com/mdqinc/SDL_GameControllerDB`; `gamecontrollerdb.txt` (616,066 bytes) SHA-256 `70215ee73f266b91e863fe42bd798bd5a1cee471932748c6660d9c9b97b96c7c`; `LICENSE` (884 bytes) SHA-256 `97f35b302b361680ec1e891e95d2d52097bb95abff361434916d99dc1305f127` | Zlib | `sys`'s gamepad part, through `SDL_AddGamepadMapping` (D454, D455) | fetched and verified by `cargo xtask gamepad-db`; its 753 `platform:Linux` lines vendored as the generated `crates/sys/data/gamecontrollerdb-linux.txt`, the licence beside it (`--check` regenerates and compares) |
 | Linux kernel (reference) | 7.3.3 (stable, 2026-11-06) | kernel.org `releases.json` | GPL-2.0 | host baseline (D216, D222) | pinned as reference; host runs 7.3.1-1-cachyos |
-| Rust toolchain | 1.97.0 (repo pin) | `rust-toolchain.toml` | MIT / Apache-2.0 | everything | unchanged; stable channel is 1.99.1 (see §4) |
+| Rust toolchain | 1.100.1 (repo pin) | `rust-toolchain.toml` | MIT / Apache-2.0 | everything | moved from 1.97.0 on 2026-12-01 for stable custom allocators (D622) |
 | llvm-mingw | 20261006 (repo pin) | `docs/decisions/README.md` | per project | guest DLLs and test programs | unchanged; latest is 20261104 (see §4) |
 
 The archive hashes are of the files as downloaded from the GitHub tag
@@ -113,7 +113,7 @@ runner's security settings is changed; the runner user's microphone
 consent for desktop programs is set to Allow, a per-user privacy setting
 on an ephemeral runner (D511).
 
-## 2. Cryptography for Tasks 36–38 (selected; Task 36's set fixed by D580, D586 and D590; Task 37's by D609; Task 38's by D617, its allocator open)
+## 2. Cryptography for Tasks 36–38 (selected; Task 36's set fixed by D580, D586 and D590; Task 37's by D609; Task 38's by D617, its allocator by D623)
 
 The plan requires mature, permissively licensed primitives and no hand-written
 cryptography. The selection is the RustCrypto family (D238). It is pure Rust,
@@ -216,8 +216,11 @@ are taken with `default-features = false` and their `zeroize` features
 ML-DSA and ML-KEM crates joined; finite-field DH, the FIPS 186 DSA
 parameters, the named curves without a crate, HashML-DSA and the composite
 algorithms are compositions over them (D617 item 3). `rsa` and `dsa` need
-`alloc`, which `bcrypt.dll` does not have: the allocator is open for the
-user (D617 item 4), and they join the lockfiles only after that decision.
+`alloc`, which `bcrypt.dll` did not have: the user decided D617 item 4 on
+2026-12-01, and bcrypt.dll's `#[global_allocator]` is now `ptr::Heap`,
+process-heap blocks wiped before they are freed, on the stable allocator
+API of Rust 1.100.1 (D622, D623). No other guest DLL has a Rust allocator.
+`rsa` and `dsa` join the lockfiles with Task 38's slice 2.
 
 These enter `Cargo.lock` (the host workspace's and `guest-dlls/Cargo.lock`)
 with the first crate that uses them, so no unused dependency is added early.
@@ -264,7 +267,8 @@ is `cbc` with a zero IV).
   `kbkdf` (0.1.0-rc.1).
 - **Rust toolchain: not changed.** The repo pins 1.97.0. The stable channel
   publishes 1.99.1. A toolchain bump changes the clippy baseline of the whole
-  workspace and needs its own task.
+  workspace and needs its own task. (Later: M9 Task 38 moved the pin to
+  1.100.1 on 2026-12-01, D622.)
 - **llvm-mingw: not changed.** The repo pins 20261006; the latest is 20261104.
   The guest DLLs and their base and import checks must be revalidated after a
   bump, so it is a separate task.

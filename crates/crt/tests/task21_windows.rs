@@ -115,7 +115,7 @@ fn native_except1_records() {
             hex(f[5]),
         );
         let want: Vec<u8> =
-            f[6].as_bytes().chunks_exact(2).map(|p| hex(core::str::from_utf8(p).unwrap()) as u8).collect();
+            f[6].as_bytes().as_chunks::<2>().0.iter().map(|p| hex(core::str::from_utf8(p).unwrap()) as u8).collect();
         assert_eq!(got.as_slice(), want, "probe_math-stdout.txt:{}", f[0]);
     }
 }

@@ -39,7 +39,7 @@ Current milestone and status: [`docs/status.md`](docs/status.md).
 ## Requirements
 
 - Linux x86-64, kernel 7.3 or newer (D216; M9 adds io_uring as a required facility, D218).
-- Rust via rustup. `rust-toolchain.toml` pins 1.97.0 and the
+- Rust via rustup. `rust-toolchain.toml` pins 1.100.1 and the
   `x86_64-pc-windows-gnu` target.
 - To build the guest DLLs and test programs: [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
   (pinned version in `docs/decisions/README.md`) with its `bin/` on `PATH`.

@@ -7,7 +7,7 @@ members = ["crates/*", "xtask"]
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.100"
 publish = false
 
 # Plan §2 principle 4: every host crate except `sys` opts into these with
@@ -88,7 +88,6 @@ guest-mem = { path = "crates/guest-mem" }
 pe = { path = "crates/pe" }
 rtl = { path = "crates/rtl" }
 manifest = { path = "crates/manifest" }
-com = { path = "crates/com" }
 shell = { path = "crates/shell" }
 controls = { path = "crates/controls" }
 keyboard = { path = "crates/keyboard" }

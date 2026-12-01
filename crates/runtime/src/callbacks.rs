@@ -75,7 +75,7 @@ impl<H: Host> Runtime<H> {
         }
         modules.add_ref(1, module)?;
         let id = NEXT
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
         Ok(CallbackContext { id, entry, module, owner, attached: AtomicBool::new(true) })
     }
@@ -99,7 +99,7 @@ impl<H: Host> Runtime<H> {
             return self.register_callback(module, entry);
         }
         let id = NEXT
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
         Ok(CallbackContext { id, entry, module, owner, attached: AtomicBool::new(true) })
     }

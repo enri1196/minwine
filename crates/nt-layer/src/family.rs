@@ -532,7 +532,7 @@ fn init_layout(map: &SharedMap, next_id: u64) -> io::Result<()> {
 /// sleeping bit is cleared, and only a sleeper costs the system call.
 fn ring(word: &AtomicU32) {
     let bump = |v: u32| Some(v.wrapping_add(1) & !W_SLEEPING);
-    let old = word.fetch_update(Ordering::SeqCst, Ordering::SeqCst, bump).unwrap_or(W_SLEEPING);
+    let old = word.try_update(Ordering::SeqCst, Ordering::SeqCst, bump).unwrap_or(W_SLEEPING);
     if old & W_SLEEPING != 0 {
         sys::shm::futex_wake(word, u32::MAX);
     }
@@ -1750,7 +1750,7 @@ impl Family {
                     let port = self.obj_off(slot);
                     let _ = self
                         .w32(port + O_B)
-                        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
+                        .try_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
                     self.release_removers(slot);
                 }
             }
@@ -2342,8 +2342,8 @@ impl Family {
         let sat = |v: u32| {
             Some(if delta >= 0 { v.saturating_add(delta as u32) } else { v.saturating_sub(delta.unsigned_abs()) })
         };
-        let _ = self.w32(a + A_COUNT).fetch_update(Ordering::SeqCst, Ordering::SeqCst, sat);
-        let _ = self.w32(port + O_B).fetch_update(Ordering::SeqCst, Ordering::SeqCst, sat);
+        let _ = self.w32(a + A_COUNT).try_update(Ordering::SeqCst, Ordering::SeqCst, sat);
+        let _ = self.w32(port + O_B).try_update(Ordering::SeqCst, Ordering::SeqCst, sat);
         if delta < 0 {
             self.release_removers(slot);
         }

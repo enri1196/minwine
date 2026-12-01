@@ -12,7 +12,7 @@ impl LconvGeneration {
         self.0.load(Ordering::Acquire)
     }
     pub fn bump(&self) {
-        let _ = self.0.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| Some(n.wrapping_add(1).max(1)));
+        let _ = self.0.try_update(Ordering::AcqRel, Ordering::Acquire, |n| Some(n.wrapping_add(1).max(1)));
     }
     pub fn refresh_generation(&self, recorded: u32) -> Option<u32> {
         let current = self.current();

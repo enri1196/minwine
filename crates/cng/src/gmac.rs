@@ -99,7 +99,7 @@ impl Engine for Gmac {
             self.partial_len = 0;
         }
         let whole = data.len() / 16 * 16;
-        for chunk in data[..whole].chunks_exact(16) {
+        for chunk in data[..whole].as_chunks::<16>().0 {
             let mut b = Block::default();
             b.copy_from_slice(chunk);
             self.ghash.update(&[b]);

@@ -72,7 +72,7 @@ fn listed(
         .map(|i| {
             let b = m.read_vec(OUT + i * 1100, 1100).unwrap();
             let name: Vec<u16> =
-                b[40..560].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect();
+                b[40..560].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).take_while(|u| *u != 0).collect();
             (
                 b[4..20].try_into().unwrap(),
                 b[20..36].try_into().unwrap(),
@@ -208,7 +208,7 @@ fn guid_and_path_ids_names_and_find_device() {
         assert_eq!(code, S_OK);
         assert_eq!(&b[..16], GUID_DEVCLASS_HIDCLASS);
         let path: Vec<u16> =
-            b[16..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect();
+            b[16..].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).take_while(|u| *u != 0).collect();
         assert_eq!(String::from_utf16(&path).unwrap(), want);
     }
     assert_eq!(get_dword(&di, &m, p, DIPROP_VIDPID, 0, DIPH_DEVICE), (S_OK, 0x028e_045e));
@@ -249,7 +249,7 @@ fn a_pad_has_five_axes_a_pov_and_ten_buttons_in_dijoystate2s_layout() {
     let obj = |i: u64| {
         let b = m.read_vec(OUT + i * 576, 576).unwrap();
         let name: Vec<u16> =
-            b[32..552].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|u| *u != 0).collect();
+            b[32..552].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).take_while(|u| *u != 0).collect();
         let guid: Guid = b[4..20].try_into().unwrap();
         let usage = (u16::from_le_bytes([b[564], b[565]]), u16::from_le_bytes([b[566], b[567]]));
         (guid, u32s(&b, 20), u32s(&b, 24), u32s(&b, 28), String::from_utf16(&name).unwrap(), usage)

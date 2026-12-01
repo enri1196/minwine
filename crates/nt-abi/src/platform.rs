@@ -88,7 +88,7 @@ pub fn decode_callback(mem: &dyn GuestMemory, args: &[u64; 16]) -> Result<Callba
     Ok(Callback {
         entry: args[0],
         module: args[1],
-        arguments: b[16..].chunks_exact(8).map(|v| u64::from_le_bytes(v.try_into().expect("slot"))).collect(),
+        arguments: b[16..].as_chunks::<8>().0.iter().map(|&v| u64::from_le_bytes(v)).collect(),
         float_mask,
         output: crate::out_ptr(args[4], 8)?,
     })

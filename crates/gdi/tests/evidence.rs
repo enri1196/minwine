@@ -95,7 +95,7 @@ impl Probe {
 
     fn px(&self, s: Surf) -> Vec<u32> {
         let b = self.m.read_vec(s.bits, (s.w * s.h * 4) as usize).unwrap();
-        b.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect()
+        b.as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)).collect()
     }
 
     fn set_px(&self, s: Surf, i: usize, v: u32) {
@@ -171,7 +171,7 @@ impl Probe {
         self.m.write(BACK, &vec![0u8; (w * h * 4) as usize]).unwrap();
         let r = self.g.get_dibits(&self.m, dc, bm, 0, h as u32, BACK, INFO).map(i64::from);
         let b = self.m.read_vec(BACK, (w * h * 4) as usize).unwrap();
-        (r, b.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect())
+        (r, b.as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)).collect())
     }
 }
 

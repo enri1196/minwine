@@ -103,8 +103,8 @@ fn put(dst: &mut [u8; PATH], s: &str) -> usize {
 
 impl GuestSource {
     fn add(&mut self, bytes: &[u8], dir: &str, man: &str, flags: u32) -> Result<usize, Error> {
-        for i in 0..self.n {
-            if let Some(it) = &self.items[i]
+        for (i, item) in self.items.iter().enumerate().take(self.n) {
+            if let Some(it) = item
                 && as_str(&it.man[..it.man_n]).eq_ignore_ascii_case(man)
             {
                 return Ok(i);

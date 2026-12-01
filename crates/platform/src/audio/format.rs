@@ -253,7 +253,7 @@ fn places(channels: u16, mask: u32) -> Result<Option<[u8; MAX_CHANNELS as usize]
         if bits == 0 {
             return Err(FormatError::MaskTooFew { channels, mask });
         }
-        let speaker = bits & bits.wrapping_neg();
+        let speaker = bits.isolate_lowest_one();
         bits &= bits - 1;
         let Some(p) = layout.iter().position(|&s| s & speaker != 0) else {
             return Err(FormatError::Speaker { channels, speaker });
@@ -483,7 +483,7 @@ mod tests {
     fn factors_scale_each_channel_and_saturate() {
         let mut s16: Vec<u8> = [1000i16, -1000, 30000, -30000].iter().flat_map(|v| v.to_le_bytes()).collect();
         apply_factors(&mut s16, SampleFormat::S16, &[0.5, 2.0]);
-        let got: Vec<i16> = s16.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let got: Vec<i16> = s16.as_chunks::<2>().0.iter().map(|&b| i16::from_le_bytes(b)).collect();
         assert_eq!(got, [500, -2000, 15000, -32768]);
         let mut u8s = [0xFFu8, 0x00, 0x80, 0x80];
         apply_factors(&mut u8s, SampleFormat::U8, &[0.0, 0.5]);

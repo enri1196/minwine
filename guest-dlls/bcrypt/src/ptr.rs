@@ -1,6 +1,7 @@
 //! bcrypt.dll's guest-memory boundary (D581 item 1, D586 item 6):
-//! guest_common's helpers, and typed views of a hash state inside an
-//! object buffer, the only `unsafe` Task 36 adds.
+//! guest_common's helpers, typed views of a hash state inside an object
+//! buffer, the only `unsafe` Task 36 adds, and [`Heap`], the Rust allocator
+//! (D623).
 //!
 //! A hash object's state is a value of one of `crates/cng`'s state types
 //! (`cng::with_engine!` names it from the object's kind), written in place
@@ -10,6 +11,9 @@
 //! its buffer; a violation is minwine's own bug and fails fast.
 
 pub use guest_common::ptr::*;
+
+use core::alloc::{AllocError, Allocator, GlobalAlloc, Layout};
+use core::ptr::NonNull;
 
 fn check<T>(addr: u64, end: u64) {
     let fits = addr.checked_add(core::mem::size_of::<T>() as u64).is_some_and(|e| e <= end);
@@ -77,4 +81,80 @@ pub fn probe_read(addr: u64, len: u64) {
 /// [`probe`] for writing: each touched byte is read and written back.
 pub fn probe_write(addr: u64, len: u64) {
     probe(addr, len, |a| write_u8(a, read_u8(a)));
+}
+
+// ------------------------------------------------------------ the allocator
+
+/// bcrypt.dll's Rust allocator (D623): blocks of the process heap through
+/// ntdll's `RtlAllocateHeap`/`RtlFreeHeap`, each wiped before it is freed
+/// ([`cng::heap`] holds the logic). It is the DLL's `#[global_allocator]`,
+/// so every `alloc` allocation of a crate bcrypt.dll links comes here, and
+/// it implements [`Allocator`] for minwine's own `Box<T, Heap>` and
+/// `Vec<T, Heap>`.
+///
+/// A failed allocation is a null pointer (`GlobalAlloc`) or [`AllocError`]
+/// (`Allocator`); what follows is the caller's: Rust's `handle_alloc_error`
+/// panics in a `no_std` build, and guest-common's panic handler ends the
+/// process (D623 item 4). `realloc`, `grow` and `shrink` keep their default
+/// bodies (allocate, copy, deallocate), so a moved block is wiped too.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Heap;
+
+/// [`cng::heap::RawHeap`] over the process heap and guest memory.
+struct ProcessHeap;
+
+impl cng::heap::RawHeap for ProcessHeap {
+    fn alloc(&self, size: u64) -> u64 {
+        crate::imports::RtlAllocateHeap(crate::process_heap(), 0, size)
+    }
+    fn free(&self, block: u64) {
+        crate::imports::RtlFreeHeap(crate::process_heap(), 0, block);
+    }
+    fn wipe(&self, addr: u64, len: u64) {
+        cng::hash::wipe(bytes_mut(addr, len as usize));
+    }
+    fn read_u64(&self, addr: u64) -> u64 {
+        read_u64(addr)
+    }
+    fn write_u64(&self, addr: u64, v: u64) {
+        write_u64(addr, v)
+    }
+}
+
+fn allocate(layout: Layout) -> u64 {
+    cng::heap::allocate(&ProcessHeap, layout.size() as u64, layout.align() as u64)
+}
+
+fn deallocate(addr: u64, layout: Layout) {
+    cng::heap::deallocate(&ProcessHeap, addr, layout.size() as u64, layout.align() as u64)
+}
+
+// SAFETY: `allocate` returns 0 or a block of the process heap that is at
+// least `layout.size()` bytes, aligned to `layout.align()` and owned by
+// nobody else until `deallocate` frees it (`cng::heap`'s host tests check
+// the placement); `dealloc` receives the pointer and layout of an earlier
+// `alloc`, as `GlobalAlloc` requires of its caller.
+unsafe impl GlobalAlloc for Heap {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        allocate(layout) as *mut u8
+    }
+
+    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
+        deallocate(p as u64, layout)
+    }
+}
+
+// SAFETY: as for `GlobalAlloc` above. Every allocation, a zero-sized one
+// included, is a distinct live heap block until `deallocate`, so a block
+// stays valid while `Heap` (a zero-sized `Copy` value, all copies one
+// allocator) is used, and any copy may free it.
+unsafe impl Allocator for Heap {
+    fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+        let p = NonNull::new(allocate(layout) as *mut u8).ok_or(AllocError)?;
+        Ok(NonNull::slice_from_raw_parts(p, layout.size()))
+    }
+
+    unsafe fn deallocate(&self, p: NonNull<u8>, layout: Layout) {
+        deallocate(p.as_ptr() as u64, layout)
+    }
 }

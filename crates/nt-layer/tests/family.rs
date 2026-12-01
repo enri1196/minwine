@@ -434,18 +434,20 @@ fn region_churn_member() {
     let run = OwnedFd::from(std::fs::File::open(&dir).unwrap());
     let (f, _, _) = Family::join_prefix(run.as_fd(), None).unwrap();
     let state = nt_layer::family::ObjState::Event { manual: true, signaled: false };
-    for n in 0u64.. {
+    let mut n = 0u64;
+    loop {
         let g = f.lock();
         let id = f.create_object(&g, state).unwrap();
-        if n % 3 == 0 {
+        if n.is_multiple_of(3) {
             // Killed here, the lock is held: the next taker recovers it.
             std::thread::sleep(Duration::from_micros(500));
         }
-        if n % 7 != 0 {
+        if !n.is_multiple_of(7) {
             f.release_with(&g, id);
         }
         drop(g);
         std::thread::sleep(Duration::from_micros(200));
+        n = n.wrapping_add(1);
     }
 }
 

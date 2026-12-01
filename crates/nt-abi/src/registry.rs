@@ -454,7 +454,7 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
                 return Err(NtStatus::INSUFFICIENT_RESOURCES);
             }
             let raw = if count == 0 { Vec::new() } else { mem.read_vec(a[1], count * 8)? };
-            let keys = raw.chunks_exact(8).map(|c| Handle(u64::from_le_bytes(c.try_into().expect("8")))).collect();
+            let keys = raw.as_chunks::<8>().0.iter().map(|&c| Handle(u64::from_le_bytes(c))).collect();
             k(KeyRequest::Compact { keys })
         }
         Sysno::NtCompressKey => k(KeyRequest::Compress { key: Handle(a[0]) }),

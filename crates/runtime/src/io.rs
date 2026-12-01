@@ -626,10 +626,12 @@ impl Loop {
 
     /// Push now, or keep it in order behind the backlog.
     fn push(&mut self, ud: u64, op: Op) {
-        let full =
-            self.shared.config.faults.as_ref().is_some_and(|f| {
-                f.full.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1)).is_ok()
-            });
+        let full = self
+            .shared
+            .config
+            .faults
+            .as_ref()
+            .is_some_and(|f| f.full.try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1)).is_ok());
         if full || !self.backlog.is_empty() || !self.room() {
             self.backlog.push_back((ud, op));
         } else {

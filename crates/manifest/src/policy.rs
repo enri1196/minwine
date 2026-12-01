@@ -22,7 +22,7 @@ pub enum Os {
 
 fn has(blob: &Blob<'_>, guid: &str) -> bool {
     let Some(g) = schema::parse_guid(guid) else { return false };
-    blob.compat().chunks_exact(COMPAT_SIZE).any(|e| e[..16] == g && e[16] == 1)
+    blob.compat().as_chunks::<COMPAT_SIZE>().0.iter().any(|e| e[..16] == g && e[16] == 1)
 }
 
 pub fn os(blob: Option<&Blob<'_>>) -> Os {

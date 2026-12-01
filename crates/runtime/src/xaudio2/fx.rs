@@ -66,7 +66,7 @@ fn le_u32(b: &[u8], o: usize) -> u32 {
 }
 
 fn floats(b: &[u8]) -> Vec<f32> {
-    b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    b.as_chunks::<4>().0.iter().map(|&c| f32::from_le_bytes(c)).collect()
 }
 
 fn float_bytes(v: &[f32]) -> Vec<u8> {
@@ -475,7 +475,9 @@ impl XAudio2State {
             }
             let p = floats(&read(env, points, x3d::curve::POINT_SIZE * n as usize)?);
             *slot = Some(
-                p.chunks_exact(2)
+                p.as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|q| ffi::F3DAUDIO_DISTANCE_CURVE_POINT { Distance: q[0], DSPSetting: q[1] })
                     .collect(),
             );

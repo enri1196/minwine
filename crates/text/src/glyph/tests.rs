@@ -154,7 +154,9 @@ fn native_and_bezier_outlines() {
     let b = native(&mut e, 'B' as u32, 3, id);
     let fx = |v: f64| (v * 65536.0).round() as i32;
     let pts: Vec<(i32, i32)> = b[20..]
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .map(|p| (i32::from_le_bytes(p[..4].try_into().unwrap()), i32::from_le_bytes(p[4..].try_into().unwrap())))
         .collect();
     assert_eq!(&b[16..20], &[3, 0, 6, 0], "one TT_PRIM_CSPLINE of two cubics");
@@ -225,7 +227,7 @@ fn outline_text_metrics() {
     assert_eq!([d(184), d(188), d(192), d(196)], [1, 5, 1, -2]);
     let s = |at: usize| {
         let units: Vec<u16> =
-            o[at..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+            o[at..].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).take_while(|&c| c != 0).collect();
         String::from_utf16(&units).unwrap()
     };
     assert_eq!((q(200), s(q(200))), (232, "Minwine Test".into()));

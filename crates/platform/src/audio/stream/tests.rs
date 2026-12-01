@@ -513,7 +513,7 @@ fn packed_24_bit_is_widened_and_padding_counts_sdl_frames() {
         })
         .unwrap();
     let put = m.dev().puts[0].clone();
-    let samples: Vec<i32> = put.chunks_exact(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect();
+    let samples: Vec<i32> = put.as_chunks::<4>().0.iter().map(|&c| i32::from_le_bytes(c)).collect();
     assert_eq!(samples, [0x0102_0300, 0x0405_0600, 0x0708_0900, -256]);
     // SDL queued 16 bytes: 2 frames of SDL's 8, not 16 / 6.
     assert_eq!(fx.table.status(id).unwrap().padding, 2);

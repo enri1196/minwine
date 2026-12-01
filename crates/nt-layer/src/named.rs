@@ -393,7 +393,7 @@ impl Flow {
     fn sub_sent(&self, d: usize, n: u64) {
         if n > 0 && self.live() {
             let w = self.map.u64_at(self.at(d, F_SENT));
-            let _ = w.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
+            let _ = w.try_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v.saturating_sub(n)));
             self.wake(d);
         }
     }
@@ -426,7 +426,7 @@ impl Flow {
 
     fn waiters(&self, d: usize, more: bool) {
         let w = self.map.u32_at(self.at(d, F_WAITERS));
-        let _ = w.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
+        let _ = w.try_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
             Some(if more { v.saturating_add(1) } else { v.saturating_sub(1) })
         });
     }
@@ -1791,7 +1791,9 @@ pub(crate) fn prepare_wait(
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let name: Vec<u16> = input[pipe::WAIT_HEADER..pipe::WAIT_HEADER + name_len]
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     check_name(&name)?;

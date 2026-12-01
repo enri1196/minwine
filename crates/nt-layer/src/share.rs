@@ -603,8 +603,8 @@ impl Locked<'_> {
         bytes.push(0);
         bytes.resize(bytes.len().next_multiple_of(4), 0);
         // The first word last: a slot is used once it is nonzero.
-        for (k, w) in bytes.chunks_exact(4).enumerate().rev() {
-            self.set(Self::n(slot) + 4 * k, u32::from_le_bytes(w.try_into().expect("4 bytes")));
+        for (k, &w) in bytes.as_chunks::<4>().0.iter().enumerate().rev() {
+            self.set(Self::n(slot) + 4 * k, u32::from_le_bytes(w));
         }
         Ok(())
     }

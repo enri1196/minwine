@@ -580,7 +580,7 @@ impl<H: Host> Runtime<H> {
             }
             op::GDI_STRETCH_DIBITS => (|| {
                 let b = self.mem.read_vec(a[0], 13 * 8).map_err(|_| BAD_POINTER)?;
-                let v: Vec<u64> = b.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().expect("8"))).collect();
+                let v: Vec<u64> = b.as_chunks::<8>().0.iter().map(|&c| u64::from_le_bytes(c)).collect();
                 let f = self.rt_frames();
                 let (d, s) = ((i(v[1]), i(v[2]), i(v[3]), i(v[4])), (i(v[5]), i(v[6]), i(v[7]), i(v[8])));
                 lock(&self.gdi)

@@ -120,7 +120,7 @@ impl Image {
         }
         let c = self.color.as_ref()?;
         let mut out = Vec::with_capacity(c.len());
-        for p in c.chunks_exact(4) {
+        for p in c.as_chunks::<4>().0 {
             let a = u32::from(p[3]);
             let m = |v: u8| ((u32::from(v) * a + 127) / 255) as u8;
             out.extend_from_slice(&[m(p[0]), m(p[1]), m(p[2]), p[3]]);

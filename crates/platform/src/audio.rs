@@ -139,34 +139,33 @@ impl fmt::Display for Guid {
 /// only; SHA-1 is no security measure here.
 pub fn sha1(data: &[u8]) -> [u8; 20] {
     let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
-    let mut blocks = data.chunks_exact(64);
-    for b in &mut blocks {
+    let (blocks, rest) = data.as_chunks::<64>();
+    for b in blocks {
         sha1_block(&mut h, b);
     }
     // The padding: 0x80, zeros, then the message length in bits, big-endian,
     // ending a block (one more block when the rest leaves no room).
-    let rest = blocks.remainder();
     let mut tail = [0u8; 128];
     tail[..rest.len()].copy_from_slice(rest);
     tail[rest.len()] = 0x80;
     let end = if rest.len() < 56 { 64 } else { 128 };
     let bits = (data.len() as u64).wrapping_mul(8);
     tail[end - 8..end].copy_from_slice(&bits.to_be_bytes());
-    for b in tail[..end].chunks_exact(64) {
+    for b in tail[..end].as_chunks::<64>().0 {
         sha1_block(&mut h, b);
     }
     let mut out = [0; 20];
-    for (o, v) in out.chunks_exact_mut(4).zip(h) {
+    for (o, v) in out.as_chunks_mut::<4>().0.iter_mut().zip(h) {
         o.copy_from_slice(&v.to_be_bytes());
     }
     out
 }
 
 /// One 64-byte block into the state `h`.
-fn sha1_block(h: &mut [u32; 5], block: &[u8]) {
+fn sha1_block(h: &mut [u32; 5], block: &[u8; 64]) {
     let mut w = [0u32; 80];
-    for (wi, b) in w.iter_mut().zip(block.chunks_exact(4)) {
-        *wi = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+    for (wi, &b) in w.iter_mut().zip(block.as_chunks::<4>().0) {
+        *wi = u32::from_be_bytes(b);
     }
     for t in 16..80 {
         w[t] = (w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16]).rotate_left(1);

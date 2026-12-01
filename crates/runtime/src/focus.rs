@@ -222,7 +222,7 @@ impl<H: Host> Runtime<H> {
                     }
                 }
                 let mut b = [0u8; rec::SIZE];
-                for (slot, x) in b.chunks_exact_mut(8).zip(v) {
+                for (slot, x) in b.as_chunks_mut::<8>().0.iter_mut().zip(v) {
                     slot.copy_from_slice(&x.to_le_bytes());
                 }
                 self.mem.write(record, &b).map_err(|_| BAD_POINTER)?;

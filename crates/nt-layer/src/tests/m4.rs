@@ -1044,7 +1044,9 @@ fn concurrent_shared_position_and_independent_append_handles_preserve_every_writ
         let data = std::fs::read(t._dirs.path("work/f")).unwrap();
         assert_eq!(data.len(), 16 * 256);
         let mut values: Vec<_> = data
-            .chunks_exact(256)
+            .as_chunks::<256>()
+            .0
+            .iter()
             .map(|chunk| {
                 assert!(chunk.iter().all(|&value| value == chunk[0]));
                 chunk[0]

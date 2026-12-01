@@ -161,7 +161,9 @@ fn records(ui: &mut Desktop, m: &VecMemory, id: u64) -> Vec<(u32, i32, u32)> {
     let v = ui.dinput.data(m, id, 24, OUT, 64, 0).unwrap();
     assert!(v as u32 <= 1, "{v:#x}");
     let b = m.read_vec(OUT, 24 * (v >> 32) as usize).unwrap();
-    b.chunks_exact(24)
+    b.as_chunks::<24>()
+        .0
+        .iter()
         .map(|r| {
             let w = |i: usize| u32::from_le_bytes(r[i..i + 4].try_into().unwrap());
             (w(0), w(4) as i32, w(8))

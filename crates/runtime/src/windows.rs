@@ -489,7 +489,7 @@ impl<H: Host> Runtime<H> {
     }
     fn write_record(&self, at: u64, v: [u64; 8]) -> Result<()> {
         let mut b = [0u8; rec::SIZE];
-        for (slot, x) in b.chunks_exact_mut(8).zip(v) {
+        for (slot, x) in b.as_chunks_mut::<8>().0.iter_mut().zip(v) {
             slot.copy_from_slice(&x.to_le_bytes());
         }
         self.mem.write(at, &b).map_err(|_| Error::Win(998))

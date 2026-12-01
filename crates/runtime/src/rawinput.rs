@@ -193,7 +193,9 @@ impl<H: Host> Runtime<H> {
         }
         let b = self.mem.read_vec(list, count as usize * raw::DEVICE_SIZE).map_err(|_| ERROR_NOACCESS)?;
         let entries: Vec<raw::Entry> = b
-            .chunks_exact(raw::DEVICE_SIZE)
+            .as_chunks::<{ raw::DEVICE_SIZE }>()
+            .0
+            .iter()
             .map(|e| {
                 (
                     u16::from_le_bytes([e[0], e[1]]),

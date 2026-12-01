@@ -16,8 +16,8 @@ pub fn decode(mem: &dyn GuestMemory, a: &[u64; 16]) -> Result<Request, NtStatus>
     a[2].checked_add(wire::RESULT_BYTES as u64).ok_or(NtStatus::ACCESS_VIOLATION)?;
     let b = mem.read_vec(a[1], wire::ARG_BYTES)?;
     let mut args = [0; 12];
-    for (dst, src) in args.iter_mut().zip(b.chunks_exact(8)) {
-        *dst = u64::from_le_bytes(src.try_into().expect("slot"));
+    for (dst, &src) in args.iter_mut().zip(b.as_chunks::<8>().0) {
+        *dst = u64::from_le_bytes(src);
     }
     Ok(Request { operation, args, output: crate::out_ptr(a[2], 8)? })
 }

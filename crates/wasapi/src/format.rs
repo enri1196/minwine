@@ -103,7 +103,7 @@ fn lowest_speakers(mask: u32, channels: u16) -> u32 {
     let mut left = channels;
     let mut m = mask;
     while m != 0 && left > 0 {
-        let bit = m & m.wrapping_neg();
+        let bit = m.isolate_lowest_one();
         out |= bit;
         m &= !bit;
         left -= 1;

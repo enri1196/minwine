@@ -64,7 +64,7 @@ impl Terminal {
             // SAFETY: the retained fd is a nonblocking pipe, and `record`
             // is a live buffer. write is async-signal-safe. No retry on
             // EINTR/EAGAIN/EPIPE, and no allocation, lock or formatting.
-            unsafe { write(fd, record.as_ptr(), record.len()) };
+            unsafe { write(fd, record.as_ptr().cast(), record.len()) };
         }
         winner
     }
@@ -80,7 +80,7 @@ const O_ACCMODE: i32 = 3;
 
 unsafe extern "C" {
     fn fcntl(fd: i32, cmd: i32, ...) -> i32;
-    fn write(fd: i32, bytes: *const u8, len: usize) -> isize;
+    fn write(fd: i32, bytes: *const core::ffi::c_void, len: usize) -> isize;
     fn _exit(status: i32) -> !;
     fn signal(sig: i32, handler: usize) -> usize;
 }
@@ -191,7 +191,7 @@ pub fn diagnostic(bytes: &[u8]) -> bool {
     if fd >= 0 {
         // SAFETY: the process retains this fd, `bytes` is live, and write
         // is async-signal-safe. Short/failed diagnostic writes are ignored.
-        unsafe { write(fd, bytes.as_ptr(), bytes.len()) };
+        unsafe { write(fd, bytes.as_ptr().cast(), bytes.len()) };
     }
     true
 }

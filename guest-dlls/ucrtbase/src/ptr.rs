@@ -23,7 +23,7 @@ pub fn fastfail(code: u32) -> ! {
 unsafe extern "C" {
     /// guest-common's assembly `strlen` (D11), linked into this DLL.
     #[link_name = "strlen"]
-    fn asm_strlen(s: *const u8) -> usize;
+    fn asm_strlen(s: *const core::ffi::c_char) -> usize;
 }
 
 /// Length of the NUL-terminated string at `addr`, with guest-common's
@@ -33,7 +33,7 @@ pub fn strlen(addr: u64) -> usize {
     {
         // SAFETY: a guest pointer passed through; a bad one faults in the
         // guest, as `strlen` does on Windows.
-        unsafe { asm_strlen(addr as *const u8) }
+        unsafe { asm_strlen(addr as *const core::ffi::c_char) }
     }
     #[cfg(not(windows))]
     {

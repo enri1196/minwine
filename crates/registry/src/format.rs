@@ -117,7 +117,7 @@ impl<'a> In<'a> {
     fn str16(&mut self) -> Result<Vec<u16>, Error> {
         let n = self.u16()? as usize;
         let raw = self.take(n * 2)?;
-        Ok(raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+        Ok(raw.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect())
     }
     fn opt_str16(&mut self) -> Result<Option<Vec<u16>>, Error> {
         match self.u8()? {

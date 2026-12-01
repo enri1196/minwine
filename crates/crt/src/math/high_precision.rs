@@ -156,13 +156,11 @@ impl<const N: usize> High<N> {
     pub fn mul(self, rhs: Self) -> Self {
         // Two N-word halves avoid an unstable const-generic 2*N array length.
         let mut product = [[0u64; N]; 2];
-        for i in 0..N {
+        for (i, &a) in self.limbs.iter().enumerate() {
             let mut carry = 0u128;
-            for j in 0..N {
+            for (j, &b) in rhs.limbs.iter().enumerate() {
                 let index = i + j;
-                let value = u128::from(self.limbs[i]) * u128::from(rhs.limbs[j])
-                    + u128::from(product[index / N][index % N])
-                    + carry;
+                let value = u128::from(a) * u128::from(b) + u128::from(product[index / N][index % N]) + carry;
                 product[index / N][index % N] = value as u64;
                 carry = value >> 64;
             }

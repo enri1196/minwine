@@ -816,7 +816,7 @@ impl DirectInput {
         }
         let raw = if count > 0 { read(mem, array, (count * FORMAT_OBJECT_SIZE) as usize)? } else { Vec::new() };
         let mut wanted = Vec::with_capacity(count as usize);
-        for e in raw.chunks_exact(FORMAT_OBJECT_SIZE as usize) {
+        for e in raw.as_chunks::<{ FORMAT_OBJECT_SIZE as usize }>().0 {
             let g = match u64_at(e, 0) {
                 0 => None,
                 p => Some(read_guid(mem, p)?),

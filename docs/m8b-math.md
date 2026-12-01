@@ -137,9 +137,10 @@ there and DUT names resolve to Rust `crt`, with no host math-symbol definitions
 in the DUT. A test that substitutes an incorrect mock DUT must be detected by
 the comparator (a separate harness check, not an accuracy result).
 
-The current reference host is glibc 2.44, rustc 1.97.0
-(`2d8144b7880597b6e6d3dfd63a9a9efae3f533d3`, LLVM 22.1.6), Cargo 1.97.0
-(`c980f4866`), GCC 16.2.1 (20260810), Linux x86-64/GNU. Keep the existing
+The current reference host is glibc 2.44, rustc 1.100.1
+(`20ddd01716a87c0fcf06ae4752d85a4abc15bcdf`, LLVM 23.1.5), Cargo 1.100.1
+(`3acc79c0c`), GCC 16.2.1 (20261122), Linux x86-64/GNU (D622; before it
+rustc 1.97.0 with LLVM 22.1.6 and GCC 16.2.1 20260810). Keep the existing
 Rust pin and CI runner (`ubuntu-24.04`); do not silently upgrade CI to reproduce
 the local glibc. Version differences get separate reports, with no exemption
 from the bounds. No new glibc pin is needed for this decision.

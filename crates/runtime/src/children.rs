@@ -372,7 +372,7 @@ impl<'a> Reader<'a> {
             return Err(bad("string too long"));
         }
         let raw = self.take(n.checked_mul(2).ok_or(bad("string too long"))?)?;
-        Ok(raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+        Ok(raw.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect())
     }
     fn bytes(&mut self) -> R<Option<Vec<u8>>> {
         let n = self.u32()?;

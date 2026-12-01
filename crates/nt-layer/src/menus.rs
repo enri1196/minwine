@@ -460,8 +460,7 @@ impl Menus {
             return Err(ITEM_NOT_FOUND);
         }
         let m = self.get_mut(f.0)?;
-        for i in f.1..=l.1 {
-            let it = &mut m.items[i];
+        for (i, it) in m.items.iter_mut().enumerate().take(l.1 + 1).skip(f.1) {
             if it.is_separator() {
                 continue;
             }

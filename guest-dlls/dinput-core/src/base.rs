@@ -92,7 +92,7 @@ pub fn lock_server(lock: bool) {
     if lock {
         LOCKS.fetch_add(1, Ordering::AcqRel);
     } else {
-        let _ = LOCKS.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
+        let _ = LOCKS.try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
     }
 }
 

@@ -22,8 +22,14 @@
 //!   Nothing is buffered or generated here.
 //! - `BCryptGetFipsAlgorithmMode` reads the prefix registry's policy at
 //!   every call (D572, D574 item 9).
+//! - Rust heap allocations (Task 38's RSA and DSA big integers, D617 item 4)
+//!   go to [`ptr::Heap`], the DLL's `#[global_allocator]`: process-heap
+//!   blocks wiped before they are freed (D623). The objects above keep
+//!   their own `RtlAllocateHeap` blocks.
 #![no_std]
 #![allow(non_snake_case)]
+
+extern crate alloc;
 
 mod hash;
 mod imports;
@@ -41,6 +47,11 @@ use imports as im;
 use nt_types::layout::{peb, teb};
 
 guest_common::dll_entry!();
+
+/// Every Rust heap allocation of bcrypt.dll and the crates it links, wiped
+/// before it is freed (D623).
+#[global_allocator]
+static HEAP: ptr::Heap = ptr::Heap;
 
 const HEAP_ZERO_MEMORY: u32 = 0x8;
 const OBJ_CASE_INSENSITIVE: u32 = 0x40;

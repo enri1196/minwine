@@ -96,7 +96,7 @@ impl Registry {
                 return None;
             }
             let v = k.value(&name).filter(|v| v.ty == nt_types::registry::value_type::LINK)?;
-            Some(v.data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+            Some(v.data.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect())
         })
     }
 

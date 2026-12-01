@@ -347,7 +347,7 @@ fn queries_check_rights_lengths_alignment_and_classes() {
         let len = t.m.read_u16(INFO).unwrap() as usize;
         let at = t.m.read_u64(INFO + 8).unwrap();
         let units: Vec<u16> =
-            t.m.read_vec(at, len).unwrap().chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+            t.m.read_vec(at, len).unwrap().as_chunks::<2>().0.iter().map(|&b| u16::from_le_bytes(b)).collect();
         String::from_utf16(&units).unwrap()
     };
     assert_eq!(ty(&mut t, ph), "Process");

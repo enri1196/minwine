@@ -1994,7 +1994,9 @@ pub(crate) fn set_information(
                 return Err(NtStatus::INVALID_PARAMETER);
             }
             let units: Vec<u16> = data[fri::FILE_NAME..fri::FILE_NAME + len]
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect();
             let name = vfs::utf16_name(&units)?;

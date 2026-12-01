@@ -487,7 +487,7 @@ pub struct Owner<B: Backend> {
 impl<B: Backend> Owner<B> {
     pub fn new(backend: B) -> (Self, Client) {
         let generation = GENERATION
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
             .expect("platform generation exhausted");
         let shared = Arc::new(Shared {
             generation,

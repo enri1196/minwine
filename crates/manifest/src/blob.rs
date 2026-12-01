@@ -181,7 +181,7 @@ impl<'b> Blob<'b> {
     /// The UTF-16 units of `s`.
     pub fn units(&self, s: Str) -> impl Iterator<Item = u16> + Clone + 'b {
         let b = &self.0[s.off as usize..(s.off + s.len) as usize];
-        b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]]))
+        b.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c))
     }
 
     pub fn assembly(&self, i: usize) -> Assembly {

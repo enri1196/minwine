@@ -64,7 +64,7 @@ impl<H: Host> Runtime<H> {
             return Ok(Vec::new());
         }
         let b = self.mem.read_vec(at, 2 * n).map_err(|_| BAD_POINTER)?;
-        Ok(b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+        Ok(b.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect())
     }
 
     fn write_i32s(&self, at: u64, v: &[i32]) -> std::result::Result<(), u32> {
@@ -227,7 +227,7 @@ impl<H: Host> Runtime<H> {
                 let units = self.read_units(a[6], a[7])?;
                 let dx = if a[8] != 0 && !units.is_empty() {
                     let b = self.mem.read_vec(a[8], 4 * units.len()).map_err(|_| BAD_POINTER)?;
-                    Some(b.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<_>>())
+                    Some(b.as_chunks::<4>().0.iter().map(|&c| i32::from_le_bytes(c)).collect::<Vec<_>>())
                 } else {
                     None
                 };

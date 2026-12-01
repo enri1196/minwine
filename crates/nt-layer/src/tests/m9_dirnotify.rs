@@ -107,7 +107,7 @@ fn records(m: &VecMemory, at: u64, len: usize) -> Vec<(u32, String)> {
         let action = m.read_u32(at + (off + n::ACTION) as u64).unwrap();
         let name_len = m.read_u32(at + (off + n::FILE_NAME_LENGTH) as u64).unwrap() as usize;
         let raw = m.read_vec(at + (off + n::FILE_NAME) as u64, name_len).unwrap();
-        let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
         out.push((action, String::from_utf16(&units).unwrap()));
         if next == 0 {
             assert_eq!(off + n::FILE_NAME + name_len, len, "the last record ends the data");
@@ -561,7 +561,7 @@ fn ext_records(m: &VecMemory, at: u64, len: usize) -> Vec<Ext> {
         let u64_at = |o: usize| m.read_u64(a + o as u64).unwrap();
         let name_len = u32_at(x::FILE_NAME_LENGTH) as usize;
         let raw = m.read_vec(a + x::FILE_NAME as u64, name_len).unwrap();
-        let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
         out.push(Ext {
             action: u32_at(x::ACTION),
             name: String::from_utf16(&units).unwrap(),

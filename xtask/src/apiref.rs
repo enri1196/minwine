@@ -199,7 +199,7 @@ pub fn parse_apiset(ns: &[u8]) -> Result<Vec<Contract>> {
             .and_then(|end| ns.get(off..end))
             .filter(|b| b.len() % 2 == 0)
             .ok_or_else(|| format!("apiset: string at {off:#x}+{len:#x} is out of bounds or odd"))?;
-        let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = b.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
         String::from_utf16(&units).map_err(|e| format!("apiset: string at {off:#x}: {e}"))
     };
     let record = |base: usize, i: usize, size: usize| -> Result<usize> {

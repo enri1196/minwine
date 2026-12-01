@@ -90,12 +90,12 @@ fn sincos_quotient<const N: usize>(quotient: High<N>, negative: bool) -> (High<N
     };
     let mut quadrant = bit(point) | (bit(point + 1) << 1);
     let mut fraction = quotient;
-    for i in 0..N {
+    for (i, limb) in fraction.limbs.iter_mut().enumerate() {
         let offset = (i * 64) as i32;
         if offset >= point {
-            fraction.limbs[i] = 0;
+            *limb = 0;
         } else if offset + 64 > point {
-            fraction.limbs[i] &= (1u64 << (point - offset)) - 1;
+            *limb &= (1u64 << (point - offset)) - 1;
         }
     }
     // Re-normalize through addition: the integer part was masked out.

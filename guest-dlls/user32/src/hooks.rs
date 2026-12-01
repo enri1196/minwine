@@ -56,7 +56,7 @@ pub(crate) fn installed(id: i32) -> bool {
 
 fn forget(id: i32) {
     if let Some(c) = slot(id) {
-        let _ = c.fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| v.checked_sub(1));
+        let _ = c.try_update(Ordering::AcqRel, Ordering::Acquire, |v| v.checked_sub(1));
     }
 }
 

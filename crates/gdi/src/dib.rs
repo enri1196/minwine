@@ -94,7 +94,7 @@ impl Info {
         if info.bpp <= 8 && info.bpp > 0 {
             let n = info.colors() as usize;
             let t = mem.read_vec(after, n * 4).map_err(|_| Refused::Fault)?;
-            info.table = t.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().expect("4 bytes"))).collect();
+            info.table = t.as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)).collect();
         }
         Ok(info)
     }

@@ -162,7 +162,7 @@ pub fn to_bytes(samples: &[f32]) -> Vec<u8> {
 /// dropped (a recorder stopped mid-write).
 pub fn from_bytes(bytes: &[u8]) -> Vec<f32> {
     let whole = bytes.len() / 8 * 8;
-    bytes[..whole].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    bytes[..whole].as_chunks::<4>().0.iter().map(|&c| f32::from_le_bytes(c)).collect()
 }
 
 /// One channel of an interleaved capture.
@@ -954,7 +954,7 @@ mod tests {
         let clean = capture(LEAD_MS + delay, tones, tail);
         let mut n = Noise(7);
         let mut out = Vec::with_capacity(clean.len());
-        for f in clean.chunks_exact(2) {
+        for f in clean.as_chunks::<2>().0 {
             for c in 0..2 {
                 let v = f[c] * gains[c] + f[1 - c] * gains[1 - c] * crosstalk + n.next(noise);
                 out.push(v.clamp(-1.0, 1.0));

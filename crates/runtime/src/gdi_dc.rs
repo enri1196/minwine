@@ -38,7 +38,9 @@ impl<H: Host> Runtime<H> {
             return Ok(Vec::new());
         }
         let b = self.mem.read_vec(at, 8 * count as usize).map_err(|_| BAD_POINTER)?;
-        Ok(b.chunks_exact(8)
+        Ok(b.as_chunks::<8>()
+            .0
+            .iter()
             .map(|c| {
                 (i32::from_le_bytes(c[..4].try_into().expect("4")), i32::from_le_bytes(c[4..].try_into().expect("4")))
             })
@@ -230,7 +232,7 @@ impl<H: Host> Runtime<H> {
                         return Err(INVALID_PARAMETER);
                     }
                     let b = self.mem.read_vec(styles, 4 * count as usize).map_err(|_| BAD_POINTER)?;
-                    Some(b.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().expect("4"))).collect::<Vec<_>>())
+                    Some(b.as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)).collect::<Vec<_>>())
                 } else {
                     None
                 };
@@ -281,7 +283,7 @@ impl<H: Host> Runtime<H> {
                 let n = count.min(256);
                 if set {
                     let b = self.mem.read_vec(quads, 4 * n as usize).map_err(|_| BAD_POINTER)?;
-                    let v: Vec<u32> = b.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().expect("4"))).collect();
+                    let v: Vec<u32> = b.as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)).collect();
                     return lock(&self.gdi).color_table(hdc, start, n, Some(&v)).map(|v| v.len() as u64);
                 }
                 let v = lock(&self.gdi).color_table(hdc, start, n, None)?;
@@ -301,7 +303,7 @@ impl<H: Host> Runtime<H> {
                 let n = u16::from_le_bytes([head[2], head[3]]) as usize;
                 let b =
                     if n == 0 { Vec::new() } else { self.mem.read_vec(a[1] + 4, 4 * n).map_err(|_| BAD_POINTER)? };
-                let entries = b.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+                let entries = b.as_chunks::<4>().0.to_vec();
                 lock(&self.gdi).create_palette(entries)
             }
             sel::SELECT_PALETTE => lock(&self.gdi).select_palette(hdc, a[2]),

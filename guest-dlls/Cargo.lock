@@ -553,7 +553,6 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
- "rtl",
 ]
 
 [[package]]
@@ -564,7 +563,6 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
- "rtl",
 ]
 
 [[package]]
@@ -689,7 +687,6 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
- "rtl",
  "shell",
 ]
 
@@ -700,7 +697,6 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
- "rtl",
 ]
 
 [[package]]

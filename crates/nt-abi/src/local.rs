@@ -305,7 +305,7 @@ fn read_units(mem: &dyn GuestMemory, addr: u64, len: u32, max: u32) -> Result<Ve
         return Err(NtStatus::ACCESS_VIOLATION);
     }
     let bytes = mem.read_vec(addr, len as usize * 2)?;
-    Ok(bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+    Ok(bytes.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect())
 }
 
 fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProcess, NtStatus> {
@@ -338,7 +338,7 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
             return Err(NtStatus::ACCESS_VIOLATION);
         }
         let bytes = if count == 0 { Vec::new() } else { mem.read_vec(list, count as usize * 8)? };
-        Some(bytes.chunks_exact(8).map(|c| Handle(u64::from_le_bytes(c.try_into().unwrap_or([0; 8])))).collect())
+        Some(bytes.as_chunks::<8>().0.iter().map(|&c| Handle(u64::from_le_bytes(c))).collect())
     } else {
         None
     };
@@ -417,7 +417,7 @@ fn thread_attributes(mem: &dyn GuestMemory, list: u64) -> Result<ThreadAttribute
     }
     let raw = mem.read_vec(list.checked_add(8).ok_or(NtStatus::ACCESS_VIOLATION)?, total - 8)?;
     let (mut client_id, mut teb) = (None, None);
-    for a in raw.chunks_exact(PS_ATTRIBUTE_SIZE) {
+    for a in raw.as_chunks::<PS_ATTRIBUTE_SIZE>().0 {
         let field = |i: usize| u64::from_le_bytes(a[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8]));
         match (field(0), field(1)) {
             (ATTRIBUTE_CLIENT_ID, 16) => client_id = Some(out_ptr(field(2), 8)?),

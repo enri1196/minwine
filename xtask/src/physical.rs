@@ -632,7 +632,7 @@ mod tests {
         assert_eq!(s.len(), (tone::RATE as usize * (tone::PROBE_MS + loopback::TAIL_MS) as usize / 1000) * 2);
         let peak = s.iter().fold(0f32, |m, v| m.max(v.abs()));
         assert!(peak <= 0.01 && peak > 0.0099, "{peak}");
-        assert!(s.chunks_exact(2).take(100).all(|f| f[0] == f[1]), "both channels");
+        assert!(s.as_chunks::<2>().0.iter().take(100).all(|f| f[0] == f[1]), "both channels");
         assert_eq!(SOURCE_PORT, "analog-input-rear-mic");
         assert!(PROBE_STOP.contains("is the cable connected"));
     }

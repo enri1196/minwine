@@ -115,7 +115,9 @@ pub fn version_strings(exe: &[u8]) -> Vec<(String, String)> {
             while q + 6 <= table.end {
                 let Some(s) = block(root, q) else { break };
                 let units: Vec<u16> = root[s.value.0..s.value.1]
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|c| u16::from_le_bytes([c[0], c[1]]))
                     .take_while(|&u| u != 0)
                     .collect();
@@ -154,7 +156,7 @@ pub fn icon_png(exe: &[u8]) -> Option<Vec<u8>> {
     let img = nt_layer::cursors::from_resource(data, true)?;
     let argb = img.argb();
     // ARGB as little-endian words is B, G, R, A in memory; PNG wants R, G, B, A.
-    let rgba: Vec<u8> = argb.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+    let rgba: Vec<u8> = argb.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
     Some(png(img.width as u32, img.height as u32, &rgba))
 }
 

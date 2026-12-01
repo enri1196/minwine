@@ -131,11 +131,17 @@ pub fn platform_deps(root: &Path) -> Vec<String> {
     errs
 }
 
+/// The one guest source that may name a Rust `#[global_allocator]`:
+/// bcrypt.dll's (D623). Every other guest DLL stays without a Rust
+/// allocator.
+const GLOBAL_ALLOCATOR: &str = "guest-dlls/bcrypt/src/lib.rs";
+
 /// Guest DLL `unsafe` confinement (plan §2, principle 4, as refined in
 /// docs/decisions/README.md): unsafe blocks, unsafe fns, unsafe impls and extern
 /// blocks are allowed only in `ptr.rs` and `imports.rs` of each DLL, and in
 /// `rt.rs` / `intrinsics.rs` of guest-common. Export attributes
 /// (`#[unsafe(no_mangle)]`, `#[unsafe(export_name = ..)]`) are allowed anywhere.
+/// A `#[global_allocator]` is allowed only in [`GLOBAL_ALLOCATOR`] (D623).
 pub fn guest_unsafe(root: &Path) -> Vec<String> {
     const ALLOWED_FILES: [&str; 2] = ["ptr.rs", "imports.rs"];
     const ALLOWED_COMMON: [&str; 2] = ["rt.rs", "intrinsics.rs"];
@@ -144,12 +150,19 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
         if p.extension().is_none_or(|e| e != "rs") {
             continue;
         }
+        let Ok(text) = util::read(&p) else { continue };
+        if p != root.join(GLOBAL_ALLOCATOR) {
+            for (i, line) in text.lines().enumerate() {
+                if line.split("//").next().unwrap_or("").contains("global_allocator") {
+                    errs.push(format!("{}:{}: `#[global_allocator]` outside {GLOBAL_ALLOCATOR}", p.display(), i + 1));
+                }
+            }
+        }
         let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
         let in_common = p.components().any(|c| c.as_os_str() == "guest-common");
         if ALLOWED_FILES.contains(&fname) || (in_common && ALLOWED_COMMON.contains(&fname)) {
             continue;
         }
-        let Ok(text) = util::read(&p) else { continue };
         for (i, line) in text.lines().enumerate() {
             let code = line.split("//").next().unwrap_or("");
             let stripped = code.replace("#[unsafe(no_mangle)]", "").replace("#[unsafe(export_name", "");
@@ -337,6 +350,22 @@ mod tests {
         }
         let ours: Vec<(String, u64)> = GUEST_DLLS.iter().map(|(d, b, _)| ((*d).to_string(), *b)).collect();
         assert_eq!(documented, ours);
+    }
+
+    /// A `#[global_allocator]` passes only in bcrypt.dll's `lib.rs`.
+    #[test]
+    fn guest_global_allocator_only_in_bcrypt() {
+        let f = Fixture::new("allocator");
+        let put = |rel: &str, text: &str| util::write(&f.0.join(rel), text).unwrap();
+        put(GLOBAL_ALLOCATOR, "#[global_allocator]\nstatic HEAP: ptr::Heap = ptr::Heap;\n");
+        put("guest-dlls/bcrypt/src/ptr.rs", "// not a #[global_allocator]\n");
+        assert_eq!(guest_unsafe(&f.0), Vec::<String>::new());
+        put("guest-dlls/ntdll/src/ptr.rs", "#[global_allocator]\n");
+        let path = f.0.join("guest-dlls/ntdll/src/ptr.rs");
+        assert_eq!(
+            guest_unsafe(&f.0),
+            vec![format!("{}:1: `#[global_allocator]` outside {GLOBAL_ALLOCATOR}", path.display())]
+        );
     }
 
     #[test]

@@ -30,7 +30,7 @@ pub struct Accel {
 
 impl Accel {
     /// The guest's ACCEL: fVirt, a padding byte, key, cmd (6 bytes).
-    pub fn read(b: &[u8]) -> Self {
+    pub fn read(b: &[u8; 6]) -> Self {
         Self { virt: b[0], key: u16::from_le_bytes([b[2], b[3]]), cmd: u16::from_le_bytes([b[4], b[5]]) }
     }
 
@@ -125,7 +125,7 @@ impl Accels {
 /// up to the one with flag 0x80, which is dropped (D409).
 pub fn parse_resource(data: &[u8]) -> Vec<Accel> {
     let mut out = Vec::new();
-    for e in data.chunks_exact(8).take(MAX_ENTRIES) {
+    for e in data.as_chunks::<8>().0.iter().take(MAX_ENTRIES) {
         let w = |i: usize| u16::from_le_bytes([e[2 * i], e[2 * i + 1]]);
         let flags = w(0);
         out.push(Accel { virt: (flags & !LAST_ENTRY) as u8, key: w(1), cmd: w(2) });
