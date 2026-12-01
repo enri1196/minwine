@@ -77,12 +77,12 @@ impl Block {
     }
 
     /// What a size query (`ppBuffer` NULL) answers, with `STATUS_SUCCESS`
-    /// (D635 item 5). A property's is its length rounded up to 8 (r1
-    /// `fn-prop-size cb=8` for 4 bytes; to check in r2 with other lengths,
-    /// D635 items 5 and 12), every other kind's its size.
+    /// (D635 item 5). A property's is its length but at least 8 (r2
+    /// `r2-prop-sizes`: 8 for 1 to 8 bytes, 9, 10 and 16 for themselves;
+    /// D639 item 3), every other kind's its size.
     pub fn size_query(&self) -> u32 {
         match self.kind {
-            Kind::Property => self.size().next_multiple_of(8),
+            Kind::Property => self.size().max(8),
             _ => self.size(),
         }
     }
@@ -221,14 +221,17 @@ pub struct Reference {
     pub interface: u32,
     pub function: W,
     pub provider: W,
+    /// The `CRYPT_PROPERTY_REF`s: name and value.
+    pub properties: Vec<(W, Vec<u8>)>,
     pub um: Option<ImageRef>,
     pub km: Option<ImageRef>,
 }
 
 /// A resolution's `CRYPT_PROVIDER_REFS` (r1 `resolve-sha256-alloc`,
-/// `resolve-sha256-km`, `resolve-sha256-mm`, `provider-resolve-ctx`). No
-/// reference carries properties: r1 shows no answer with any (D635 item 7;
-/// the layout of `CRYPT_PROPERTY_REF` in a block is to check in r2).
+/// `resolve-sha256-km`, `resolve-sha256-mm`, `provider-resolve-ctx`; r2
+/// `r2-resolve-aes`): after the provider's name, the property array, then
+/// each `CRYPT_PROPERTY_REF` (24 bytes: name, `cbValue`, value) followed by
+/// its name and its value, every piece at 8-byte alignment.
 pub fn references(refs: &[Reference]) -> Block {
     let mut b = B::new();
     b.reserve(16);
@@ -248,6 +251,25 @@ pub fn references(refs: &[Reference]) -> Block {
         b.align8();
         let p = b.string(&r.provider);
         b.ptr(at + 16, p);
+        b.u32(at + 24, r.properties.len() as u32);
+        if !r.properties.is_empty() {
+            b.align8();
+            let array = b.array(r.properties.len());
+            b.ptr(at + 32, array);
+            for (i, (name, value)) in r.properties.iter().enumerate() {
+                b.align8();
+                let pr = b.reserve(24);
+                b.ptr(array + 8 * i, pr);
+                b.u32(pr + 8, value.len() as u32);
+                b.pad_field(pr + 12, 4);
+                let n = b.string(name);
+                b.ptr(pr, n);
+                b.align8();
+                let v = b.at();
+                b.bytes.extend_from_slice(value);
+                b.ptr(pr + 16, v);
+            }
+        }
         for (field, img) in [(40, &r.um), (48, &r.km)] {
             if let Some(img) = img {
                 b.align8();

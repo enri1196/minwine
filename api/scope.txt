@@ -2622,6 +2622,13 @@ ref mmdevapi.dll DllCanUnloadNow
 # import library (the reference list's source) leaves them out.
 ref bcrypt.dll BCryptEncapsulate
 ref bcrypt.dll BCryptDecapsulate
+# D639 (M9 Task 39, the user's decision of 2026-12-01 on D635 item 1):
+# Windows' bcrypt.dll on build 26100 does not export the six provider-side
+# Get*Interface functions (native run r1 of m9_bcrypt_config_probe,
+# exports-count present=60, missing Get*Interface); mingw-w64's import library
+# (the reference list's source) still lists them. minwine does not export
+# them. Placed before D195's rule so first match wins.
+plan bcrypt.dll GetCipherInterface|GetHashInterface|GetAsymmetricEncryptionInterface|GetSecretAgreementInterface|GetSignatureInterface|GetRngInterface   wontfix
 # D195: bcrypt.dll moves to M9 as a whole (python's BCryptGenRandom and the
 # rest of the DLL). Placed before the later-tier list so first match wins.
 plan bcrypt.dll *   M9

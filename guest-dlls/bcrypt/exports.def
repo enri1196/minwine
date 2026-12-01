@@ -6,12 +6,12 @@
 ; key-pair, signature and agreement exports (D616 item 2, D624) with slice
 ; 2b's BCryptEncapsulate and BCryptDecapsulate (ML-KEM, D624 item 1); and
 ; Task 39 slice 2a's twenty configuration exports and
-; BCryptSetAuditingInterface (D635, D637). The other bcrypt.dll exports
-; stay absent until they are implemented (BCryptRegisterConfigChangeNotify
-; and BCryptUnregisterConfigChangeNotify, Task 39 slice 2b) or for good (the
-; six Get*Interface names 26100 does not export, D635 item 1): a static
-; import gets the loader's fail-closed thunk and GetProcAddress returns
-; NULL.
+; BCryptSetAuditingInterface (D635, D637), and slice 2b's
+; BCryptRegisterConfigChangeNotify and BCryptUnregisterConfigChangeNotify
+; (D639 item 4): the 60 names 26100's bcrypt.dll exports. The six
+; Get*Interface names 26100 does not export stay absent for good (D635 item
+; 1, D639 item 1): a static import gets the loader's fail-closed thunk and
+; GetProcAddress returns NULL.
 LIBRARY bcrypt.dll
 EXPORTS
 BCryptAddContextFunction
@@ -61,6 +61,7 @@ BCryptQueryContextConfiguration
 BCryptQueryContextFunctionConfiguration
 BCryptQueryContextFunctionProperty
 BCryptQueryProviderRegistration
+BCryptRegisterConfigChangeNotify
 BCryptRegisterProvider
 BCryptRemoveContextFunction
 BCryptRemoveContextFunctionProvider
@@ -70,5 +71,6 @@ BCryptSetAuditingInterface
 BCryptSetContextFunctionProperty
 BCryptSetProperty
 BCryptSignHash
+BCryptUnregisterConfigChangeNotify
 BCryptUnregisterProvider
 BCryptVerifySignature

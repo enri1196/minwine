@@ -97,20 +97,27 @@ pub enum Query {
     FunctionConfig,
     FunctionProviders,
     Property,
-    Resolve,
+    /// A resolution; `arguments_ok`: its mode and flags passed their
+    /// checks ([`super::resolve::mode_and_flags_ok`]).
+    Resolve {
+        arguments_ok: bool,
+    },
     Registered,
     Registration,
 }
 
 impl Query {
-    /// Whether a failing query with the provider allocating sets
-    /// `*pcbBuffer` to 384: r1 shows it for a property (`fn-property-get
-    /// p=MinwineEmpty:0xc0000225:384`), a registration (`provider-unregister
-    /// query-after=0xc0000225:384`) and a resolution (`resolve-all-um
-    /// st=0xc000000d cb=384`); the other kinds are to check in r2 (D635
-    /// item 5) and leave it as it was.
-    pub fn failure_sets_size(self) -> bool {
-        matches!(self, Query::Property | Query::Registration | Query::Resolve)
+    /// Whether a failure with the provider allocating sets `*pcbBuffer` to
+    /// 384 (D639 item 3, D638 item 2): every kind failing with
+    /// `STATUS_NOT_FOUND` (r2 `r2-fail-cb ctxcfg-unknown=0xc0000225/384`,
+    /// `functions-unknown`, `fncfg-unknown`, `fnprov-unknown`,
+    /// `prop-unknown`, `resolve-unknown`, `reg-unknown`), and a resolution
+    /// whose mode and flags passed, whatever it then fails with (r1
+    /// `resolve-all-um st=0xc000000d cb=384`, interface 0 with no function;
+    /// r2 `resolve-mode7=0xc000000d/untouched`). `STATUS_INVALID_PARAMETER`
+    /// otherwise leaves it (`contexts-bad-table`, `functions-if9`).
+    pub fn failure_sets_size(self, status: u32) -> bool {
+        status == NOT_FOUND || matches!(self, Query::Resolve { arguments_ok: true })
     }
 }
 
@@ -162,7 +169,7 @@ pub fn deliver(q: Query, answer: &Result<Block, u32>, buf: Buffer) -> Delivery {
     match answer {
         Err(e) => Delivery {
             status: *e,
-            size: (buf == Buffer::Allocate && q.failure_sets_size()).then_some(MIN_BLOCK),
+            size: (buf == Buffer::Allocate && q.failure_sets_size(*e)).then_some(MIN_BLOCK),
             action: Action::Nothing,
         },
         Ok(b) => match buf {
@@ -310,11 +317,45 @@ pub fn remove_function(
 /// interface without functions is `STATUS_NOT_FOUND`.
 pub fn enum_functions(r: &mut impl Registry, table: u32, ctx: Option<&[u16]>, iface: u32) -> Result<Block, u32> {
     let p = interface_path(r, table, ctx, iface)?;
-    let list = get_list(r, &p.parts(), names::FUNCTIONS)?;
+    let list = functions(r, &p, iface)?;
     if list.is_empty() {
         return Err(NOT_FOUND);
     }
     Ok(block::list(constant::FUNCTIONS, &list))
+}
+
+/// The Schannel interface's identifier (`NCRYPT_SCHANNEL_INTERFACE`).
+pub const SCHANNEL: u32 = 0x10002;
+
+/// The cipher-suite order of the group policy, when it is set (D639 item
+/// 3): `HKLM\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\
+/// 00010002`'s `Functions`, a REG_SZ comma list (r2 `registry-policy-value
+/// SSL/00010002 name=Functions type=1`). A fresh prefix has none.
+pub fn schannel_policy(r: &mut impl Registry) -> Result<Option<Vec<W>>, u32> {
+    Ok(match r.policy()? {
+        Some((super::REG_SZ | super::REG_EXPAND_SZ, d)) => {
+            let s = super::decode_sz(&d);
+            Some(s.split(|&u| u == u16::from(b',')).filter(|x| !x.is_empty()).map(<[u16]>::to_vec).collect())
+        }
+        _ => None,
+    })
+}
+
+/// The function list of the interface key at `p` (interface `iface`): its
+/// `Functions`, which for the Schannel interface the policy's list replaces
+/// when the context has one (D639 item 3; r1 `enum-ctx-Default-0x10002`
+/// lists the policy's 10 of the 28 suites stored, `fn-interfaces
+/// 0x10002=...:10:` for a context listing only its own name, `ctx-empty
+/// 0x10002=0xc0000225` for a context with no list).
+pub fn functions(r: &mut impl Registry, p: &Path, iface: u32) -> Result<Vec<W>, u32> {
+    let stored = get_list(r, &p.parts(), names::FUNCTIONS)?;
+    if iface == SCHANNEL
+        && !stored.is_empty()
+        && let Some(policy) = schannel_policy(r)?
+    {
+        return Ok(policy);
+    }
+    Ok(stored)
 }
 
 /// The function's key, after the argument checks.
@@ -345,8 +386,11 @@ fn existing_function(
 
 /// `BCryptConfigureContextFunction` (r1 `fn-configure-*`; D635 item 4):
 /// writes `<interface>\<function>\Flags`, creating the key, whether or not
-/// the function is listed. A NULL configuration succeeds and writes
-/// nothing (what 26100 writes is to check in r2, D635 item 12).
+/// the function is listed. A NULL configuration deletes the function's key
+/// with its flags, providers and properties, the name staying in
+/// `Functions`; on a function without a key it is `STATUS_NOT_FOUND` (r2
+/// `r2-configure-fn-null null=0x0 then=0xc0000225 null-absent-fn=0xc0000225`,
+/// `registry-r2-ctx-*`; D639 item 3).
 pub fn configure_function(
     r: &mut impl Registry,
     table: u32,
@@ -357,7 +401,12 @@ pub fn configure_function(
 ) -> Result<(), u32> {
     let flags = cfg.map(config_flags).transpose()?;
     let p = function_path(r, table, ctx, iface, f)?;
-    let Some(flags) = flags else { return Ok(()) };
+    let Some(flags) = flags else {
+        if !exists(r, &p.parts())? {
+            return Err(NOT_FOUND);
+        }
+        return r.delete_tree(&p.parts());
+    };
     r.create(&p.parts())?;
     r.set(&p.parts(), &w(names::FLAGS), REG_DWORD, &flags.to_le_bytes())
 }

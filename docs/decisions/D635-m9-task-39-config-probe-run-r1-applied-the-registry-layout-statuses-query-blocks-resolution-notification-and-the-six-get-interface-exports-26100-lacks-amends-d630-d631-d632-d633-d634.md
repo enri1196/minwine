@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** D638
+- **Amended by:** D638, D639
 - **Superseded by:** —
 
 **Decision.** Native run r1 of `m9_bcrypt_config_probe` settles the "to

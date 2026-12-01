@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-01
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D639
 - **Superseded by:** —
 
 **Decision.** Slice 2a's host tests replay r1 line by line

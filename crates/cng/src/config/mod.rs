@@ -25,6 +25,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 
 pub mod block;
+pub mod open;
 pub mod ops;
 pub mod resolve;
 
@@ -57,6 +58,7 @@ pub const OVERWRITE: u32 = 1;
 
 /// REG_SZ, REG_BINARY, REG_DWORD, REG_MULTI_SZ.
 pub const REG_SZ: u32 = 1;
+pub const REG_EXPAND_SZ: u32 = 2;
 pub const REG_BINARY: u32 = 3;
 pub const REG_DWORD: u32 = 4;
 pub const REG_MULTI_SZ: u32 = 7;
@@ -205,9 +207,19 @@ pub trait Registry {
     fn set(&mut self, path: &[&[u16]], name: &[u16], ty: u32, data: &[u8]) -> Result<(), u32>;
     /// Delete a value (`Err(`[`OBJECT_NAME_NOT_FOUND`]`)` when absent).
     fn delete_value(&mut self, path: &[&[u16]], name: &[u16]) -> Result<(), u32>;
+    /// The key's values (name, type, data), in the registry's order.
+    fn values(&mut self, path: &[&[u16]]) -> Result<Vec<(W, u32, Vec<u8>)>, u32>;
     /// Delete the key and everything below it.
     fn delete_tree(&mut self, path: &[&[u16]]) -> Result<(), u32>;
+    /// The Schannel cipher-suite policy's `Functions` value, `None` when
+    /// the key or the value is absent: [`POLICY`]'s `Functions`, outside
+    /// [`ROOT`] (D639 item 3).
+    fn policy(&mut self) -> Result<Option<(u32, Vec<u8>)>, u32>;
 }
+
+/// The group policy key whose `Functions` orders Schannel's cipher suites
+/// (D639 item 3), as `NtOpenKey` takes it.
+pub const POLICY: &str = r"\Registry\Machine\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002";
 
 /// `STATUS_OBJECT_NAME_NOT_FOUND`: what the registry answers for a key or
 /// value that does not exist.

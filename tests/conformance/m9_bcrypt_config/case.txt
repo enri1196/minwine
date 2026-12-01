@@ -1,0 +1,25 @@
+# M9 Task 39 (D630 to D639): bcrypt.dll's CNG configuration exports
+# (contexts, functions, properties, function providers, provider
+# registration and resolution, every query's three sizing forms,
+# BCryptRegisterConfigChangeNotify and BCryptUnregisterConfigChangeNotify,
+# BCryptSetAuditingInterface) and BCryptOpenAlgorithmProvider and
+# BCryptEnumProviders following the configuration,
+# tests/guest-progs/m9_bcrypt_config.c. Self-checking: Wine has no CNG
+# configuration (D49, D634 item 4). The program replays the families of
+# m9_bcrypt_config_probe and compares every line with native run r2 (GitHub
+# run 46728267302, windows-2025, Windows Server 2025 10.0.26100, built from
+# 2bec83d; docs/m9-evidence/task39-bcrypt-config-r2-windows/
+# m9_bcrypt_config_probe/; run r1 46716818558, D635, D638, D639), whose
+# lines it embeds verbatim (crates/cng's host tests keep the copy equal to
+# the evidence); a second process (the program with "--child") reads and
+# changes the configuration. It prints the lines and fields it does not
+# compare, each with its reason (the runner image's Azure HSM provider and
+# Schannel policy, D639 items 2 and 3; recorded differences of D635, D638
+# and D639). It undoes every change it makes, so it can run natively
+# (m9-inherit-windows); no native run of it yet.
+exe = m9_bcrypt_config.exe
+since = M9
+oracle = no
+timeout-seconds = 600
+profiles = no-display
+release-profiles = no-display

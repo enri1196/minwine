@@ -61,4 +61,39 @@ imports! { "minwine_ntdll", raw_ntdll;
     fn NtSetValueKey(key: u64, name: u64, title_index: u32, ty: u32, data: u64, size: u32) -> u32;
     fn NtDeleteValueKey(key: u64, name: u64) -> u32;
     fn NtDeleteKey(key: u64) -> u32;
+    fn NtEnumerateValueKey(key: u64, index: u32, class: u32, info: u64, length: u32, result: u64) -> u32;
+    fn NtCreateEvent(handle: u64, access: u32, oa: u64, event_type: u32, initial: u8) -> u32;
+    fn NtSetEvent(handle: u64, previous: u64) -> u32;
+    fn NtNotifyChangeKey(
+        key: u64,
+        event: u64,
+        apc_routine: u64,
+        apc_context: u64,
+        io_status: u64,
+        filter: u32,
+        watch_tree: u8,
+        buffer: u64,
+        size: u32,
+        asynchronous: u8,
+    ) -> u32;
+    fn NtWaitForSingleObject(handle: u64, alertable: u8, timeout: u64) -> u32;
+    fn NtWaitForMultipleObjects(count: u32, handles: u64, wait_type: u32, alertable: u8, timeout: u64) -> u32;
+    fn NtCreateThreadEx(
+        handle: u64,
+        access: u32,
+        oa: u64,
+        process: u64,
+        start: u64,
+        argument: u64,
+        flags: u32,
+        zero_bits: u64,
+        stack_size: u64,
+        max_stack_size: u64,
+        attributes: u64,
+    ) -> u32;
+    fn NtCreateMutant(handle: u64, access: u32, oa: u64, owner: u8) -> u32;
+    fn NtReleaseMutant(handle: u64, previous: u64) -> u32;
+    fn LdrLoadDll(path: u64, characteristics: u64, name: u64, handle: u64) -> u32;
+    fn LdrGetProcedureAddress(module: u64, name: u64, ordinal: u32, address: u64) -> u32;
+    fn LdrUnloadDll(handle: u64) -> u32;
 }

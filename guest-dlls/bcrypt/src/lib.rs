@@ -180,19 +180,39 @@ fn handle(h: u64) -> Result<(State, u64), u32> {
 /// LPCWSTR pszAlgId, LPCWSTR pszImplementation, ULONG dwFlags)` (D574 item
 /// 5, D576 item 3): the exact name of an advertised algorithm, the primitive
 /// provider (NULL, empty or its name in any case) and the flags the
-/// algorithm's class takes; a process-heap object.
+/// algorithm's class takes; a process-heap object. Task 39 (D639 item 5,
+/// Task 35's row extended): another provider's name, or no name where
+/// `Default`'s resolution puts another provider first, goes through the
+/// configuration ([`cng::config::open::open_algorithm`]).
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptOpenAlgorithmProvider(out: u64, alg: u64, provider: u64, flags: u32) -> u32 {
     if let Err(e) = cngopen::open_args(out == 0, alg == 0) {
         return e;
     }
-    let a = match cngopen::find_algorithm(units(alg)) {
-        Ok(a) => a,
-        Err(e) => return e,
+    let found = cngopen::find_algorithm(units(alg));
+    let primitive = || match found {
+        Ok(a) => open_primitive(out, a, flags),
+        Err(e) => e,
     };
-    if provider != 0 && !cngopen::provider_ok(units(provider)) {
-        return NOT_FOUND;
+    if provider != 0 && cngopen::provider_ok(units(provider)) {
+        return primitive();
     }
+    let name = config::string(alg).unwrap_or_default();
+    let class = found.ok().map(|a| cng::tables::ALGS[a].class);
+    let prov = config::string(provider);
+    cng::config::open::open_algorithm(
+        &mut config::NtRegistry,
+        &mut config::NtLoader,
+        &name,
+        prov.as_deref(),
+        class,
+        primitive,
+    )
+}
+
+/// Task 35's open through the primitive provider (D574 item 5): the flags,
+/// then the object.
+fn open_primitive(out: u64, a: usize, flags: u32) -> u32 {
     if let Err(e) = cngopen::check_flags(a, flags) {
         return e;
     }
@@ -360,10 +380,34 @@ pub extern "system" fn BCryptEnumAlgorithms(mask: u32, count: u64, list: u64, fl
 /// BCRYPT_PROVIDER_NAME **ppImplList, ULONG dwFlags)` (D574 items 3 and 4):
 /// the primitive provider for any advertised algorithm, named in any case;
 /// an unknown one is `STATUS_NOT_FOUND` with the count 0 and the list NULL.
+/// Task 39 extends it (D639 item 5): the configuration's providers for the
+/// algorithm, in `Default`'s order.
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptEnumProviders(alg: u64, count: u64, list: u64, flags: u32) -> u32 {
     if let Err(e) = cngopen::providers_check(alg == 0, flags, count == 0, list == 0) {
         return e;
+    }
+    // Task 39 (D639 item 5): the providers of Default's resolution, in
+    // order, each once; Task 35's answer where it knows nothing.
+    let class = cngopen::provider_algorithm(units(alg)).ok().map(|a| cng::tables::ALGS[a].class);
+    let name = config::string(alg).unwrap_or_default();
+    if let Some(names) = cng::config::open::enum_names(&mut config::NtRegistry, &name, class) {
+        let size = 8 * names.len() + names.iter().map(|n| 2 * (n.len() + 1)).sum::<usize>();
+        let p = im::RtlAllocateHeap(process_heap(), 0, size as u64);
+        if p == 0 {
+            return NO_MEMORY;
+        }
+        let mut at = 8 * names.len() as u64;
+        for (i, n) in names.iter().enumerate() {
+            ptr::write_u64(p + 8 * i as u64, p + at);
+            for (j, &u) in n.iter().chain(&[0]).enumerate() {
+                ptr::write_u16(p + at + 2 * j as u64, u);
+            }
+            at += 2 * (n.len() as u64 + 1);
+        }
+        ptr::write_u32(count, names.len() as u32);
+        ptr::write_u64(list, p);
+        return SUCCESS;
     }
     match cngopen::provider_algorithm(units(alg)) {
         Ok(_) => {}
