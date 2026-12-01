@@ -311,6 +311,8 @@ static qevent_fn pNtQueryEvent;
 
 static int have_cfg;     // the 20 configuration and provider exports and BCryptFreeBuffer
 static int have_notify;  // BCryptRegisterConfigChangeNotify and its Unregister
+typedef BOOL(WINAPI *handlecount_fn)(HANDLE, DWORD *);
+static handlecount_fn pHandleCount;
 static int child_mode;   // running as "--child <mode>"
 static int quiet_;       // no "missing" lines (the child)
 
@@ -602,6 +604,17 @@ static void load_all(void) {
                pQFnCfg && pEnumFnProv && pSetFnProp && pQFnProp && pAddFnProv && pRmFnProv && pResolve && pEnumReg &&
                pQReg && pRegProv && pUnregProv && pFree;
     have_notify = pRegNotify && pUnregNotify;
+    // Resolved at run time: minwine's kernel32 lacks it (post-M9), and a
+    // static import would end the process at the first call.
+    pHandleCount = (handlecount_fn)(void *)gp(GetModuleHandleW(L"kernel32.dll"), "GetProcessHandleCount");
+}
+
+/// The process's handle count, 0 where GetProcessHandleCount is missing.
+static DWORD handle_count(void) {
+    DWORD n = 0;
+    if (pHandleCount)
+        pHandleCount(GetCurrentProcess(), &n);
+    return n;
 }
 
 static int need(const char *fam, int have) {
@@ -3065,7 +3078,7 @@ static void fam_notify(void) {
     G(pDeleteCtx(P_CRYPT_LOCAL, CTX3));
     G(pUnregProv(PROV2));
     DWORD hc0 = 0, hc1 = 0, hc2 = 0, hc3 = 0;
-    GetProcessHandleCount(GetCurrentProcess(), &hc0);
+    hc0 = handle_count();
     HANDLE e1 = PAT_PTR, e2 = PAT_PTR;
     line("notify", "register", 0, 0);
     G(pRegNotify(&e1));
@@ -3079,7 +3092,7 @@ static void fam_notify(void) {
     ks("distinct", e1 != e2 ? "yes" : "no");
     G(pRegNotify(0));
     kst("null");
-    GetProcessHandleCount(GetCurrentProcess(), &hc1);
+    hc1 = handle_count();
     kd("handles-added", (long long)hc1 - (long long)hc0);
     nl();
     if (!have1 || !have2) {
@@ -3167,7 +3180,7 @@ static void fam_notify(void) {
     line("notify", "unregister", 0, 0);
     G(pUnregNotify(e1));
     kst("first");
-    GetProcessHandleCount(GetCurrentProcess(), &hc2);
+    hc2 = handle_count();
     kd("handles-removed", (long long)hc1 - (long long)hc2);
     kevent("e1-after", e1);
     G(pDeleteCtx(P_CRYPT_LOCAL, CTX2));
@@ -3185,7 +3198,7 @@ static void fam_notify(void) {
     CloseHandle(mine);
     G(pUnregNotify(e2));
     kst("second");
-    GetProcessHandleCount(GetCurrentProcess(), &hc3);
+    hc3 = handle_count();
     kd("handles-end", (long long)hc3 - (long long)hc0);
     nl();
     line("notify", "close", 0, 0);

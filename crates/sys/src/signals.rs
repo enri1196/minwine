@@ -27,7 +27,7 @@
 //! `rustix`), `_exit(2)` and, for a division fault, `arch_prctl(2)` (the GS
 //! base). Signal dispositions, the alternate stack and `_exit` are glibc's
 //! (`sigaction`, `sigaltstack`, `_exit` through `libc`): `rustix` leaves
-//! them to the C library (D639).
+//! them to the C library (D640).
 
 use std::cell::Cell;
 use std::io;

@@ -1,0 +1,58 @@
+skip missing : which functions the system lacks
+skip registry-prov-key Microsoft\u0020Azure\u0020Integrated\u0020HSM: the runner image's Azure HSM provider (D639 item 2)
+skip registry-prov-value Microsoft\u0020Azure\u0020Integrated\u0020HSM: the runner image's Azure HSM provider (D639 item 2)
+skip registered-prov-Microsoft\u0020Azure\u0020Integrated\u0020HSM: the runner image's Azure HSM provider (D639 item 2)
+skip registered-reg-Microsoft\u0020Azure\u0020Integrated\u0020HSM: the runner image's Azure HSM provider (D639 item 2)
+skip registered-list-: the list counts the Azure HSM provider (D639 item 2)
+skip registry-policy-: the runner's Schannel cipher-suite policy (D639 item 3)
+skip enum-fn-Default-0x10002-: the suites the Schannel policy lists (D639 item 3)
+skip enum-fn-SSL-0x10002-: the suites the Schannel policy lists (D639 item 3)
+mask registry-cryptography subkeys: keys minwine does not seed (D631 item 2)
+mask registry-digest cfg: the trees hold the Azure HSM provider and the policy (D639 items 2 and 3)
+mask registry-digest prov: the trees hold the Azure HSM provider (D639 item 2)
+mask registry-prov-key (root) subkeys: the Azure HSM provider (D639 item 2)
+mask registry-cfg-value Local/Default/00010001/KEY_STORAGE name=Providers len: the Azure HSM provider (D639 item 2)
+mask registry-cfg-value Local/Default/00010001/KEY_STORAGE name=Providers data: the Azure HSM provider (D639 item 2)
+mask enum-fn-Default-0x10001-KEY_STORAGE providers: the Azure HSM provider (D639 item 2)
+mask resolve-if-ksp-all r: the Azure HSM provider (D639 item 2)
+mask provider-listed providers: the Azure HSM provider; registration order (D638 item 4)
+mask child-view registered: the Azure HSM provider; registration order (D638 item 4)
+mask enum-ctx-Default-0x10002 functions: the Schannel policy (D639 item 3)
+mask enum-ctx-SSL-0x10002 functions: the Schannel policy (D639 item 3)
+mask fn-interfaces 0x10002: the Schannel policy (D639 item 3)
+mask ctx-listed contexts: the creating process's order (D635 item 3)
+mask fn-resolve sha256: r1's and r2's 0xC000003E (D639 item 3)
+mask notify-register handles-added: the watcher thread's handles (D639 item 4)
+mask notify-unregister handles-removed: the watcher thread's handles (D639 item 4)
+mask notify-unregister handles-end: the watcher thread's handles (D639 item 4)
+mask notify-registry-write e1: a direct registry write signals under minwine (D639 item 4)
+mask notify-registry-write e1-delete: a direct registry write signals under minwine (D639 item 4)
+mask concurrent-result saw-1: the run's interleaving
+mask concurrent-result saw-2: the run's interleaving
+mask props-alg-Composite-ML-DSA ParameterSetNameList: pointers in the value; minwine lacks it (Task 38)
+mask r2-open-bare-no-tables named: version.dll is not in minwine's system directory
+mask r2-open-full-no-tables named: version.dll is not in minwine's system directory
+mask hazard-pointers query-name: 26100 checks the buffer before a bad name pointer
+mask hazard-pointers resolve-ctx: 26100 checks the buffer before a bad name pointer
+mask hazard-pointers register-reg: 26100 returns the fault as a status
+load: ok
+exports: ok
+registry: ok
+enum: ok
+resolve: ok
+registered: ok
+iface: ok
+ifcall: ok
+ctx: ok
+fn: ok
+provider: ok
+child: ok
+notify: ok
+concurrent: ok
+props: ok
+r2: ok
+precedence: ok
+cleanup: ok
+audit: ok
+hazard: ok
+m9 bcrypt config: pass

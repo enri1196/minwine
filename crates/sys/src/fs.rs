@@ -293,7 +293,7 @@ pub fn is_sparse(fd: BorrowedFd<'_>) -> bool {
 
 /// `getxattrat` (Linux 6.13, `<asm/unistd_64.h>`). Neither `rustix` 1.1.6
 /// nor `libc` 0.2.191 has a wrapper or a number for it on x86-64, so this
-/// one call stays a raw `libc::syscall` (D639).
+/// one call stays a raw `libc::syscall` (D640).
 const SYS_GETXATTRAT: libc::c_long = 464;
 const SPARSE_XATTR_C: &std::ffi::CStr = c"user.minwine.sparse";
 

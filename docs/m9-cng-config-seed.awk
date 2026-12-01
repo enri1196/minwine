@@ -15,9 +15,15 @@
 # Names are the run's with its \uXXXX escapes decoded (an unnamed value is an empty field); string
 # data (REG_SZ, REG_EXPAND_SZ, REG_MULTI_SZ) is UTF-16LE with the NULs the run prints. A key's
 # security descriptor (the `sddl=` field) is not taken: minwine's registry has no ACLs (D305).
-# Nothing machine-specific is printed in these two trees (the run replaces a machine SID's
-# authority by "x" only in `sddl=`). A value whose decoded length is not the printed `len=`, a
-# non-ASCII name, or a line without a field stops the generator (exit 1).
+# The run replaces a machine SID's authority by "x" only in `sddl=`, which is not read. One
+# registration is the runner's virtual-machine image's, not Windows' (D639 item 2, D607): the
+# Azure Integrated HSM key storage provider. Its key `Providers\Microsoft Azure Integrated HSM Key
+# Storage Provider` and everything below it are left out, and its name is taken out of every
+# REG_MULTI_SZ of the Configuration tree that lists it (Local\Default\00010001\KEY_STORAGE's
+# Providers), the value's length shortened to match. `-v keep_azure=1` keeps both, printing the
+# run's trees whole (the registry crate's test compares the two outputs). A value whose decoded
+# length is not the printed `len=`, a non-ASCII name, or a line without a field stops the
+# generator (exit 1).
 #
 # Usage, from the repository root:
 #   awk -f docs/m9-cng-config-seed.awk \
@@ -97,15 +103,22 @@ function units(s,    out, h) {
 }
 
 BEGIN {
+    azure = "Microsoft\\u0020Azure\\u0020Integrated\\u0020HSM\\u0020Key\\u0020Storage\\u0020Provider"
     for (i = 32; i < 127; i++)
         ord[sprintf("%c", i)] = i
     base = "SYSTEM\\ControlSet001\\Control\\Cryptography\\"
-    print "# m9-cng-config-seed.tsv: the CNG configuration a new prefix gets (crates/registry seed level 10, D631 item 2, D635 item 2). Generated; do not edit."
+    print "# m9-cng-config-seed.tsv: the CNG configuration a new prefix gets (crates/registry seed level 10, D631 item 2, D635 item 2, D639 item 2). Generated; do not edit."
     print "# Source: docs/m9-evidence/task39-bcrypt-config-r1-windows/m9_bcrypt_config_probe/m9_bcrypt_config_probe-stdout.txt"
     print "# Generator: awk -f docs/m9-cng-config-seed.awk <source>"
 }
 
 { sub(/\r$/, "") }
+
+# The Azure HSM registration (D639 item 2): its key and everything below it.
+!keep_azure && $1 == "observe" && ($2 == "registry-prov-key" || $2 == "registry-prov-value") &&
+    ($3 == azure || index($3, azure "/") == 1) {
+    next
+}
 
 $1 == "observe" && ($2 == "registry-cfg-key" || $2 == "registry-prov-key") {
     root = base ($2 == "registry-cfg-key" ? "Configuration" : "Providers")
@@ -120,6 +133,14 @@ $1 == "observe" && ($2 == "registry-cfg-value" || $2 == "registry-prov-value") {
     if (ty == 1 || ty == 2 || ty == 7) {
         if (data == "(empty)")
             data = ""
+        # The Azure HSM provider's name out of a list (D639 item 2).
+        if (!keep_azure && ty == 7 && $2 == "registry-cfg-value") {
+            item = azure "\\u0000"
+            while ((at = index(data, item)) > 0 && (at == 1 || substr(data, at - 6, 6) == "\\u0000")) {
+                data = substr(data, 1, at - 1) substr(data, at + length(item))
+                len -= 2 * (length(name(azure)) + 1)
+            }
+        }
         hex = units(data)
     } else {
         hex = tolower(data)

@@ -6,7 +6,7 @@
 //! PIPE_BUF) either publishes the entire record or fails without waiting.
 //!
 //! Descriptor calls go through `rustix`; ignoring `SIGPIPE` and `_exit` are
-//! glibc's, through `libc` (D639).
+//! glibc's, through `libc` (D640).
 
 use std::io;
 use std::os::fd::{BorrowedFd, IntoRawFd};

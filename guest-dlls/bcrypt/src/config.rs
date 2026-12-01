@@ -10,10 +10,13 @@
 //! which `BCryptFreeBuffer` frees (D632 item 2, D635 item 5).
 //!
 //! Configuration writes succeed as for an elevated administrator (D637):
-//! no token check here, only the registry's own statuses. Not in this
-//! slice: `BCryptRegisterConfigChangeNotify`/`Unregister` (the watcher
-//! thread, D635 item 8) and the configuration's effect on
-//! `BCryptEnumProviders` and `BCryptOpenAlgorithmProvider` (slice 2b).
+//! no token check here, only the registry's own statuses. Writes take a
+//! named mutant shared by the prefix's processes ([`write`], D639 item 6)
+//! and set this process's notification events; a watcher thread brings
+//! other processes' changes (`BCryptRegisterConfigChangeNotify`, D639
+//! item 4). Opening and enumerating through the configuration are
+//! `crate`'s `BCryptOpenAlgorithmProvider` and `BCryptEnumProviders` over
+//! [`cng::config::open`] (D639 item 5).
 
 use crate::imports as im;
 use crate::{ObjectAttributes, UnicodeString, process_heap, ptr};
@@ -23,7 +26,7 @@ use cng::config::ops::{self, Action, Buffer, Query, deliver};
 use cng::config::resolve::{self, Request};
 use cng::config::{self, Image, Interface, OBJECT_NAME_NOT_FOUND, Registration, Registry, W};
 use cng::status::*;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 const KEY_QUERY_VALUE: u32 = 0x1;
 const KEY_SET_VALUE: u32 = 0x2;
@@ -32,12 +35,34 @@ const KEY_ALL_ACCESS: u32 = 0xF_003F;
 const DELETE: u32 = 0x1_0000;
 const KEY_BASIC_INFORMATION: u32 = 0;
 const KEY_VALUE_PARTIAL_INFORMATION: u32 = 2;
+const KEY_VALUE_FULL_INFORMATION: u32 = 1;
+const KEY_NOTIFY: u32 = 0x10;
+const OBJECT_PATH_NOT_FOUND: u32 = 0xC000_003A;
+const STATUS_ABANDONED: u32 = 0x80;
+const EVENT_ALL_ACCESS: u32 = 0x1F_0003;
+const MUTANT_ALL_ACCESS: u32 = 0x1F_0001;
+const THREAD_ALL_ACCESS: u32 = 0x1F_FFFF;
+const SYNCHRONIZATION_EVENT: u32 = 1;
+const OBJ_OPENIF: u32 = 0x80;
+/// `REG_NOTIFY_CHANGE_NAME | ATTRIBUTES | LAST_SET | SECURITY`.
+const NOTIFY_ANY: u32 = 0xF;
+const WAIT_ANY: u32 = 1;
+const CURRENT_PROCESS: u64 = u64::MAX;
 const NO_MORE_ENTRIES: u32 = 0x8000_001A;
 const BUFFER_OVERFLOW: u32 = 0x8000_0005;
 const HEAP_ZERO_MEMORY: u32 = 0x8;
 const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 
 static ROOT: [u16; config::ROOT.len()] = crate::wide(config::ROOT);
+static POLICY: [u16; config::POLICY.len()] = crate::wide(config::POLICY);
+static FUNCTIONS: [u16; 9] = crate::wide("Functions");
+static CONFIGURATION: [u16; 13] = crate::wide("Configuration");
+static PROVIDERS: [u16; 9] = crate::wide("Providers");
+static MUTANT: [u16; WRITER_LOCK.len()] = crate::wide(WRITER_LOCK);
+
+/// The writers' lock (D639 item 6): a named mutant in the prefix's shared
+/// named-object namespace (D532), one more object than 26100 makes there.
+const WRITER_LOCK: &str = r"\BaseNamedObjects\minwine-bcrypt-cng-configuration-writer";
 
 /// An open key, closed when dropped.
 struct Key(u64);
@@ -71,6 +96,64 @@ fn open(path: &[&[u16]], access: u32) -> Result<Key, u32> {
     match im::NtOpenKey(ptr::addr_of(&mut h), access, ptr::addr_of(&mut oa)) {
         SUCCESS => Ok(Key(h)),
         e => Err(e),
+    }
+}
+
+/// The value `name` of the open key `key` (`None` when absent).
+fn query_value(key: u64, name: &[u16]) -> Result<Option<(u32, Vec<u8>)>, u32> {
+    let mut us = UnicodeString::of(name);
+    let mut buf: Vec<u8> = alloc::vec![0; 512];
+    loop {
+        let mut got = 0u32;
+        let st = im::NtQueryValueKey(
+            key,
+            ptr::addr_of(&mut us),
+            KEY_VALUE_PARTIAL_INFORMATION,
+            buf.as_mut_ptr() as u64,
+            buf.len() as u32,
+            ptr::addr_of(&mut got),
+        );
+        match st {
+            SUCCESS => {
+                // KEY_VALUE_PARTIAL_INFORMATION: TitleIndex, Type, DataLength, Data.
+                let ty = u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
+                let n = u32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]) as usize;
+                return Ok(Some((ty, buf[12..12 + n].to_vec())));
+            }
+            OBJECT_NAME_NOT_FOUND => return Ok(None),
+            BUFFER_OVERFLOW | BUFFER_TOO_SMALL if got as usize > buf.len() => buf.resize(got as usize, 0),
+            e => return Err(e),
+        }
+    }
+}
+
+/// ntdll's loader for opening through a registered provider (D639 item 5).
+pub struct NtLoader;
+
+/// `ANSI_STRING`.
+#[repr(C)]
+struct AnsiString {
+    length: u16,
+    maximum: u16,
+    buffer: u64,
+}
+
+impl cng::config::open::Loader for NtLoader {
+    fn load(&mut self, image: &[u16]) -> Result<u64, u32> {
+        let mut us = UnicodeString::of(image);
+        let mut h = 0u64;
+        match im::LdrLoadDll(0, 0, ptr::addr_of(&mut us), ptr::addr_of(&mut h)) {
+            SUCCESS => Ok(h),
+            e => Err(e),
+        }
+    }
+    fn has_export(&mut self, module: u64, name: &str) -> bool {
+        let mut a = AnsiString { length: name.len() as u16, maximum: name.len() as u16, buffer: name.as_ptr() as u64 };
+        let mut addr = 0u64;
+        im::LdrGetProcedureAddress(module, ptr::addr_of(&mut a), 0, ptr::addr_of(&mut addr)) == SUCCESS && addr != 0
+    }
+    fn unload(&mut self, module: u64) {
+        im::LdrUnloadDll(module);
     }
 }
 
@@ -111,31 +194,7 @@ impl Registry for NtRegistry {
 
     fn get(&mut self, path: &[&[u16]], name: &[u16]) -> Result<Option<(u32, Vec<u8>)>, u32> {
         let k = open(path, KEY_QUERY_VALUE)?;
-        let mut us = UnicodeString::of(name);
-        let mut buf: Vec<u8> = alloc::vec![0; 512];
-        loop {
-            let mut got = 0u32;
-            let st = im::NtQueryValueKey(
-                k.0,
-                ptr::addr_of(&mut us),
-                KEY_VALUE_PARTIAL_INFORMATION,
-                buf.as_mut_ptr() as u64,
-                buf.len() as u32,
-                ptr::addr_of(&mut got),
-            );
-            match st {
-                SUCCESS => {
-                    // KEY_VALUE_PARTIAL_INFORMATION: TitleIndex, Type,
-                    // DataLength, Data.
-                    let ty = u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
-                    let n = u32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]) as usize;
-                    return Ok(Some((ty, buf[12..12 + n].to_vec())));
-                }
-                OBJECT_NAME_NOT_FOUND => return Ok(None),
-                BUFFER_OVERFLOW | BUFFER_TOO_SMALL if got as usize > buf.len() => buf.resize(got as usize, 0),
-                e => return Err(e),
-            }
-        }
+        query_value(k.0, name)
     }
 
     fn create(&mut self, path: &[&[u16]]) -> Result<(), u32> {
@@ -185,6 +244,51 @@ impl Registry for NtRegistry {
         }
     }
 
+    fn values(&mut self, path: &[&[u16]]) -> Result<Vec<(W, u32, Vec<u8>)>, u32> {
+        let k = open(path, KEY_QUERY_VALUE)?;
+        let mut out = Vec::new();
+        let mut buf: Vec<u8> = alloc::vec![0; 1024];
+        let mut i = 0u32;
+        loop {
+            let mut got = 0u32;
+            let st = im::NtEnumerateValueKey(
+                k.0,
+                i,
+                KEY_VALUE_FULL_INFORMATION,
+                buf.as_mut_ptr() as u64,
+                buf.len() as u32,
+                ptr::addr_of(&mut got),
+            );
+            match st {
+                SUCCESS => {
+                    // KEY_VALUE_FULL_INFORMATION: TitleIndex, Type,
+                    // DataOffset, DataLength, NameLength, Name.
+                    let u = |o: usize| u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]) as usize;
+                    let (ty, off, len, nlen) = (u(4) as u32, u(8), u(12), u(16));
+                    let name = buf[20..20 + nlen].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+                    out.push((name, ty, buf[off..off + len].to_vec()));
+                    i += 1;
+                }
+                NO_MORE_ENTRIES => return Ok(out),
+                BUFFER_OVERFLOW | BUFFER_TOO_SMALL if got as usize > buf.len() => buf.resize(got as usize, 0),
+                e => return Err(e),
+            }
+        }
+    }
+
+    fn policy(&mut self) -> Result<Option<(u32, Vec<u8>)>, u32> {
+        let mut us = UnicodeString::of(&POLICY);
+        let mut oa = ObjectAttributes::named(&mut us);
+        let mut h = 0u64;
+        match im::NtOpenKey(ptr::addr_of(&mut h), KEY_QUERY_VALUE, ptr::addr_of(&mut oa)) {
+            SUCCESS => {}
+            OBJECT_NAME_NOT_FOUND | OBJECT_PATH_NOT_FOUND => return Ok(None),
+            e => return Err(e),
+        }
+        let k = Key(h);
+        query_value(k.0, &FUNCTIONS)
+    }
+
     fn delete_tree(&mut self, path: &[&[u16]]) -> Result<(), u32> {
         for sub in self.subkeys(path)? {
             let mut p: Vec<&[u16]> = path.to_vec();
@@ -199,26 +303,208 @@ impl Registry for NtRegistry {
     }
 }
 
-/// The process's writers take turns, so a read-modify-write of a list is
-/// whole within the process (r1 `concurrent-result`: every list whole).
-static WRITING: AtomicBool = AtomicBool::new(false);
+/// The writers' mutant, opened at the first write (0 until then).
+static WRITER: AtomicU64 = AtomicU64::new(0);
 
-fn exclusive<T>(f: impl FnOnce(&mut NtRegistry) -> T) -> T {
-    while WRITING.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
-        im::NtYieldExecution();
+/// The writers' mutant, created or opened (`OBJ_OPENIF`).
+fn writer_lock() -> Result<u64, u32> {
+    let h = WRITER.load(Ordering::Acquire);
+    if h != 0 {
+        return Ok(h);
     }
-    let r = f(&mut NtRegistry);
-    WRITING.store(false, Ordering::Release);
-    r
+    let mut us = UnicodeString::of(&MUTANT);
+    let mut oa = ObjectAttributes::named(&mut us);
+    oa.attributes = OBJ_OPENIF;
+    let mut m = 0u64;
+    let st = im::NtCreateMutant(ptr::addr_of(&mut m), MUTANT_ALL_ACCESS, ptr::addr_of(&mut oa), 0);
+    if st & 0xC000_0000 == 0xC000_0000 {
+        return Err(st);
+    }
+    match WRITER.compare_exchange(0, m, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => Ok(m),
+        Err(winner) => {
+            im::NtClose(m);
+            Ok(winner)
+        }
+    }
 }
 
-fn status(r: Result<(), u32>) -> u32 {
-    r.err().unwrap_or(SUCCESS)
+/// A configuration write (D639 item 6): every process of the prefix takes
+/// the writers' mutant around its read-modify-write, so lists stay whole
+/// across processes (r1 `concurrent-result`); a writer that died leaves it
+/// abandoned, which counts as acquired. A write that succeeds sets this
+/// process's notification events at once (D639 item 4).
+fn write(f: impl FnOnce(&mut NtRegistry) -> Result<(), u32>) -> u32 {
+    let m = match writer_lock() {
+        Ok(m) => m,
+        Err(e) => return e,
+    };
+    match im::NtWaitForSingleObject(m, 0, 0) {
+        SUCCESS | STATUS_ABANDONED => {}
+        e => return e,
+    }
+    OWN_WRITES.fetch_add(1, Ordering::AcqRel);
+    let r = f(&mut NtRegistry);
+    OWN_WRITES.fetch_add(1, Ordering::AcqRel);
+    im::NtReleaseMutant(m, 0);
+    match r {
+        Ok(()) => {
+            signal_all();
+            SUCCESS
+        }
+        Err(e) => e,
+    }
+}
+
+// ------------------------------------------------------------ notification
+
+/// The events `BCryptRegisterConfigChangeNotify` made, 0 for a free slot.
+static EVENTS: [AtomicU64; 64] = [const { AtomicU64::new(0) }; 64];
+/// The watcher thread runs.
+static WATCHING: AtomicBool = AtomicBool::new(false);
+
+/// Set every registered event.
+fn signal_all() {
+    for e in &EVENTS {
+        let h = e.load(Ordering::Acquire);
+        if h != 0 {
+            im::NtSetEvent(h, 0);
+        }
+    }
+}
+
+/// `KEY_NOTIFY` on `Configuration` or `Providers` below [`ROOT`].
+fn notify_key(name: &[u16]) -> Option<u64> {
+    open(&[name], KEY_NOTIFY).ok().map(|k| {
+        let h = k.0;
+        core::mem::forget(k);
+        h
+    })
+}
+
+/// Writes this process makes, counted at their start and end: the watcher
+/// leaves a change to them, whose events are set already ([`write`]).
+static OWN_WRITES: AtomicU64 = AtomicU64::new(0);
+
+/// The watcher's quiet period: completions closer together are one change.
+const QUIET_100NS: i64 = -500_000;
+/// `STATUS_TIMEOUT`.
+const TIMEOUT: u32 = 0x102;
+
+/// The watcher (D639 item 4, D635 item 8): `NtNotifyChangeKey` (subtree,
+/// any change) on `Configuration` and `Providers`, each with an event of
+/// its own. When either completes, it is armed again and the watcher waits
+/// until neither completes for 50 ms (one write is several registry
+/// changes; the events are auto-reset, so a change sets them once, as
+/// 26100's `notify-create-context e1-again=timeout`); then every
+/// registered event is set, unless this process wrote meanwhile (its write
+/// set them already). Another process's writes reach this process this
+/// way; so does a direct registry write (a recorded difference).
+extern "system" fn watcher(_: u64) -> u32 {
+    let keys = [notify_key(&CONFIGURATION), notify_key(&PROVIDERS)];
+    let mut events = [0u64; 2];
+    let mut iosb = [[0u64; 2]; 2];
+    for e in &mut events {
+        im::NtCreateEvent(ptr::addr_of(e), EVENT_ALL_ACCESS, 0, SYNCHRONIZATION_EVENT, 0);
+    }
+    let arm = |i: usize, iosb: &mut [[u64; 2]; 2]| {
+        if let Some(k) = keys[i] {
+            im::NtNotifyChangeKey(k, events[i], 0, 0, ptr::addr_of(&mut iosb[i]), NOTIFY_ANY, 1, 0, 0, 1);
+        }
+    };
+    arm(0, &mut iosb);
+    arm(1, &mut iosb);
+    let mut seen = OWN_WRITES.load(Ordering::Acquire);
+    loop {
+        let st = im::NtWaitForMultipleObjects(2, events.as_ptr() as u64, WAIT_ANY, 0, 0);
+        if st > 1 {
+            return st;
+        }
+        arm(st as usize, &mut iosb);
+        loop {
+            let mut quiet = QUIET_100NS;
+            let st = im::NtWaitForMultipleObjects(2, events.as_ptr() as u64, WAIT_ANY, 0, ptr::addr_of(&mut quiet));
+            match st {
+                0 | 1 => arm(st as usize, &mut iosb),
+                TIMEOUT => break,
+                e => return e,
+            }
+        }
+        let now = OWN_WRITES.load(Ordering::Acquire);
+        if now == seen {
+            signal_all();
+        }
+        seen = now;
+    }
+}
+
+/// Start the watcher once per process.
+fn start_watcher() {
+    if WATCHING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let mut t = 0u64;
+    let st = im::NtCreateThreadEx(
+        ptr::addr_of(&mut t),
+        THREAD_ALL_ACCESS,
+        0,
+        CURRENT_PROCESS,
+        watcher as extern "system" fn(u64) -> u32 as usize as u64,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    );
+    if st == SUCCESS {
+        im::NtClose(t);
+    } else {
+        WATCHING.store(false, Ordering::Release);
+    }
+}
+
+/// `NTSTATUS BCryptRegisterConfigChangeNotify(HANDLE *phEvent)` (D639 item
+/// 4, r1 `notify-register`): a new unnamed auto-reset (`SynchronizationEvent`)
+/// event with `EVENT_ALL_ACCESS`, not inheritable, each registration its
+/// own; NULL is `STATUS_INVALID_PARAMETER`.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptRegisterConfigChangeNotify(out: u64) -> u32 {
+    if out == 0 {
+        return INVALID_PARAMETER;
+    }
+    let mut h = 0u64;
+    let st = im::NtCreateEvent(ptr::addr_of(&mut h), EVENT_ALL_ACCESS, 0, SYNCHRONIZATION_EVENT, 0);
+    if st != SUCCESS {
+        return st;
+    }
+    if !EVENTS.iter().any(|e| e.compare_exchange(0, h, Ordering::AcqRel, Ordering::Acquire).is_ok()) {
+        im::NtClose(h);
+        return NO_MEMORY;
+    }
+    start_watcher();
+    ptr::write_u64(out, h);
+    SUCCESS
+}
+
+/// `NTSTATUS BCryptUnregisterConfigChangeNotify(HANDLE hEvent)` (D639 item
+/// 4, r1 `notify-unregister`): the handle out of the list and closed, the
+/// close's status returned, for a handle the list never held too (a second
+/// call `STATUS_INVALID_HANDLE`); NULL is `STATUS_INVALID_PARAMETER`.
+#[unsafe(no_mangle)]
+pub extern "system" fn BCryptUnregisterConfigChangeNotify(h: u64) -> u32 {
+    if h == 0 {
+        return INVALID_PARAMETER;
+    }
+    for e in &EVENTS {
+        let _ = e.compare_exchange(h, 0, Ordering::AcqRel, Ordering::Acquire);
+    }
+    im::NtClose(h)
 }
 
 /// The NUL-terminated string at `p`, `None` for NULL; a bad pointer faults
 /// as Windows' string read does (r1 `hazard-pointers create-name=exc:`).
-fn string(p: u64) -> Option<W> {
+pub(crate) fn string(p: u64) -> Option<W> {
     (p != 0).then(|| (0..ptr::wcslen(p)).map(|i| ptr::read_u16(p + 2 * i as u64)).collect())
 }
 
@@ -274,7 +560,7 @@ fn query(q: Query, pcb: u64, pp: u64, answer: impl FnOnce(&mut NtRegistry) -> Re
     } else {
         Buffer::Caller(ptr::read_u32(pcb))
     };
-    let a = exclusive(answer);
+    let a = answer(&mut NtRegistry);
     let d = deliver(q, &a, buf);
     match (d.action, &a) {
         (Action::Allocate(n), Ok(b)) => {
@@ -310,7 +596,7 @@ fn query(q: Query, pcb: u64, pp: u64, answer: impl FnOnce(&mut NtRegistry) -> Re
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptCreateContext(table: u32, ctx: u64, config: u64) -> u32 {
     let (name, c) = (string(ctx), cfg(config));
-    status(exclusive(|r| ops::create_context(r, table, name.as_deref(), c)))
+    write(|r| ops::create_context(r, table, name.as_deref(), c))
 }
 
 /// `NTSTATUS BCryptDeleteContext(ULONG dwTable, LPCWSTR pszContext)`
@@ -318,7 +604,7 @@ pub extern "system" fn BCryptCreateContext(table: u32, ctx: u64, config: u64) ->
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptDeleteContext(table: u32, ctx: u64) -> u32 {
     let name = string(ctx);
-    status(exclusive(|r| ops::delete_context(r, table, name.as_deref())))
+    write(|r| ops::delete_context(r, table, name.as_deref()))
 }
 
 /// `NTSTATUS BCryptConfigureContext(ULONG dwTable, LPCWSTR pszContext,
@@ -326,7 +612,7 @@ pub extern "system" fn BCryptDeleteContext(table: u32, ctx: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptConfigureContext(table: u32, ctx: u64, config: u64) -> u32 {
     let (name, c) = (string(ctx), cfg(config));
-    status(exclusive(|r| ops::configure_context(r, table, name.as_deref(), c)))
+    write(|r| ops::configure_context(r, table, name.as_deref(), c))
 }
 
 /// `NTSTATUS BCryptQueryContextConfiguration(ULONG dwTable, LPCWSTR
@@ -351,7 +637,7 @@ pub extern "system" fn BCryptEnumContexts(table: u32, pcb: u64, pp: u64) -> u32 
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptAddContextFunction(table: u32, ctx: u64, iface: u32, func: u64, pos: u32) -> u32 {
     let (c, f) = (string(ctx), string(func));
-    status(exclusive(|r| ops::add_function(r, table, c.as_deref(), iface, f.as_deref(), pos)))
+    write(|r| ops::add_function(r, table, c.as_deref(), iface, f.as_deref(), pos))
 }
 
 /// `NTSTATUS BCryptRemoveContextFunction(ULONG dwTable, LPCWSTR
@@ -359,7 +645,7 @@ pub extern "system" fn BCryptAddContextFunction(table: u32, ctx: u64, iface: u32
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptRemoveContextFunction(table: u32, ctx: u64, iface: u32, func: u64) -> u32 {
     let (c, f) = (string(ctx), string(func));
-    status(exclusive(|r| ops::remove_function(r, table, c.as_deref(), iface, f.as_deref())))
+    write(|r| ops::remove_function(r, table, c.as_deref(), iface, f.as_deref()))
 }
 
 /// `NTSTATUS BCryptEnumContextFunctions(ULONG dwTable, LPCWSTR pszContext,
@@ -377,7 +663,7 @@ pub extern "system" fn BCryptEnumContextFunctions(table: u32, ctx: u64, iface: u
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptConfigureContextFunction(table: u32, ctx: u64, iface: u32, func: u64, config: u64) -> u32 {
     let (c, f, k) = (string(ctx), string(func), cfg(config));
-    status(exclusive(|r| ops::configure_function(r, table, c.as_deref(), iface, f.as_deref(), k)))
+    write(|r| ops::configure_function(r, table, c.as_deref(), iface, f.as_deref(), k))
 }
 
 /// `NTSTATUS BCryptQueryContextFunctionConfiguration(ULONG dwTable, LPCWSTR
@@ -427,7 +713,7 @@ pub extern "system" fn BCryptAddContextFunctionProvider(
     pos: u32,
 ) -> u32 {
     let (c, f, p) = (string(ctx), string(func), string(prov));
-    status(exclusive(|r| ops::add_function_provider(r, table, c.as_deref(), iface, f.as_deref(), p.as_deref(), pos)))
+    write(|r| ops::add_function_provider(r, table, c.as_deref(), iface, f.as_deref(), p.as_deref(), pos))
 }
 
 /// `NTSTATUS BCryptRemoveContextFunctionProvider(ULONG dwTable, LPCWSTR
@@ -442,7 +728,7 @@ pub extern "system" fn BCryptRemoveContextFunctionProvider(
     prov: u64,
 ) -> u32 {
     let (c, f, p) = (string(ctx), string(func), string(prov));
-    status(exclusive(|r| ops::remove_function_provider(r, table, c.as_deref(), iface, f.as_deref(), p.as_deref())))
+    write(|r| ops::remove_function_provider(r, table, c.as_deref(), iface, f.as_deref(), p.as_deref()))
 }
 
 /// `NTSTATUS BCryptSetContextFunctionProperty(ULONG dwTable, LPCWSTR
@@ -464,7 +750,7 @@ pub extern "system" fn BCryptSetContextFunctionProperty(
         ptr::probe_read(value, u64::from(cb));
         ptr::bytes(value, cb as usize).to_vec()
     });
-    status(exclusive(|r| ops::set_property(r, table, c.as_deref(), iface, f.as_deref(), p.as_deref(), v.as_deref())))
+    write(|r| ops::set_property(r, table, c.as_deref(), iface, f.as_deref(), p.as_deref(), v.as_deref()))
 }
 
 /// `NTSTATUS BCryptQueryContextFunctionProperty(ULONG dwTable, LPCWSTR
@@ -504,7 +790,8 @@ pub extern "system" fn BCryptResolveProviders(
     pp: u64,
 ) -> u32 {
     let (c, f, p) = (string(ctx), string(func), string(prov));
-    query(Query::Resolve, pcb, pp, |r| {
+    let q = Query::Resolve { arguments_ok: resolve::mode_and_flags_ok(mode, flags) };
+    query(q, pcb, pp, |r| {
         let q = Request {
             context: c.as_deref(),
             interface: iface,
@@ -538,7 +825,7 @@ pub extern "system" fn BCryptQueryProviderRegistration(prov: u64, mode: u32, ifa
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptRegisterProvider(prov: u64, flags: u32, reg: u64) -> u32 {
     let (p, g) = (string(prov), registration(reg));
-    status(exclusive(|r| ops::register_provider(r, p.as_deref(), flags, g.as_ref())))
+    write(|r| ops::register_provider(r, p.as_deref(), flags, g.as_ref()))
 }
 
 /// `NTSTATUS BCryptUnregisterProvider(LPCWSTR pszProvider)`
@@ -546,7 +833,7 @@ pub extern "system" fn BCryptRegisterProvider(prov: u64, flags: u32, reg: u64) -
 #[unsafe(no_mangle)]
 pub extern "system" fn BCryptUnregisterProvider(prov: u64) -> u32 {
     let p = string(prov);
-    status(exclusive(|r| ops::unregister_provider(r, p.as_deref())))
+    write(|r| ops::unregister_provider(r, p.as_deref()))
 }
 
 /// `BCryptSetAuditingInterface` (no published prototype): 26100 answers

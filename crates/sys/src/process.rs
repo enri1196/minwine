@@ -1,7 +1,7 @@
 //! Process-handle and clone capability probes (M9 Task 02) and the child
 //! launch boundary of M9 Task 14 (D278).
 //!
-//! The kernel is reached through `rustix` (D639). `clone3`, `close_range`,
+//! The kernel is reached through `rustix` (D640). `clone3`, `close_range`,
 //! `rt_sigprocmask`, `execve`, `_exit` and `getrusage` have no wrapper in
 //! `rustix` 1.1.6 (outside its libc-free `runtime` module), so those go
 //! through `libc`. The `clone3` probe passes a zero size, which the kernel

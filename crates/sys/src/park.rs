@@ -18,7 +18,7 @@
 //!
 //! `getpid` and `pause` come from `rustix`. Installing a handler
 //! (`sigaction`) is glibc's to do, and `rustix` 1.1.6 has no `tgkill`, so
-//! those two go through `libc` (D639).
+//! those two go through `libc` (D640).
 
 use std::cell::Cell;
 use std::io;

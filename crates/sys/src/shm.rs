@@ -19,7 +19,7 @@ use rustix::mm::{MapFlags, ProtFlags};
 // The robust process-shared mutex is glibc's (`pthread_mutex_*`), and the
 // byte-range OFD locks need `fcntl(F_OFD_*)` with a `struct flock`, which
 // `rustix` 1.1.6 does not offer (its `fcntl_lock` is a whole-file,
-// process-associated lock): both stay on `libc` (D639). Everything else here
+// process-associated lock): both stay on `libc` (D640). Everything else here
 // reaches the kernel through `rustix`.
 
 /// The size of a `pthread_mutex_t` on x86-64 glibc.

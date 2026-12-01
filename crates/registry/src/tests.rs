@@ -1186,6 +1186,49 @@ fn the_cng_configuration_seed_regenerates_from_run_r1() {
 /// A value: name, type, data.
 type SeedValue = (String, u32, Vec<u8>);
 
+/// D639 item 2: the seed is r1's two trees whole but for the Azure
+/// Integrated HSM key storage provider, a registration of the runner's
+/// virtual-machine image (D607): its key with its subkey and values, and
+/// its name in `Default`'s KEY_STORAGE provider list. Exactly those records
+/// differ from the generator's output with `-v keep_azure=1`.
+#[test]
+fn the_cng_seed_leaves_out_only_the_azure_hsm_registration() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let out = std::process::Command::new("awk")
+        .current_dir(root)
+        .args(["-v", "keep_azure=1", "-f", "docs/m9-cng-config-seed.awk"])
+        .arg(
+            "docs/m9-evidence/task39-bcrypt-config-r1-windows/m9_bcrypt_config_probe/m9_bcrypt_config_probe-stdout.txt",
+        )
+        .output()
+        .expect("awk runs");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let full = String::from_utf8(out.stdout).unwrap();
+    let seed: std::collections::BTreeSet<&str> = seed::CNG_CONFIGURATION.lines().skip(1).collect();
+    let whole: std::collections::BTreeSet<&str> = full.lines().skip(1).collect();
+    let azure = r"Providers\Microsoft Azure Integrated HSM Key Storage Provider";
+    let only_whole: Vec<&str> = whole.difference(&seed).copied().collect();
+    let only_seed: Vec<&str> = seed.difference(&whole).copied().collect();
+    let list = r"Local\Default\00010001\KEY_STORAGE	Providers";
+    assert_eq!(only_whole.iter().filter(|l| l.contains(azure)).count(), 6, "3 keys and 3 values: {only_whole:?}");
+    assert_eq!(only_whole.iter().filter(|l| l.contains(list)).count(), 1);
+    assert_eq!(only_whole.len(), 7);
+    assert_eq!(only_seed.len(), 1);
+    let names = |l: &str| -> Vec<String> {
+        let hex = l.rsplit('\t').next().unwrap();
+        let b: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let u: Vec<u16> = b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        String::from_utf16(&u).unwrap().split('\0').filter(|s| !s.is_empty()).map(String::from).collect()
+    };
+    let before = names(only_whole.iter().find(|l| l.contains(list)).unwrap());
+    let after = names(only_seed[0]);
+    assert_eq!(
+        before,
+        ["Microsoft Software Key Storage Provider", "Microsoft Azure Integrated HSM Key Storage Provider"]
+    );
+    assert_eq!(after, ["Microsoft Software Key Storage Provider"]);
+}
+
 /// The TSV's keys and values, as (path, values).
 fn cng_seed_records() -> Vec<(String, Vec<SeedValue>)> {
     let mut out: Vec<(String, Vec<SeedValue>)> = Vec::new();
@@ -1212,8 +1255,12 @@ fn a_new_store_holds_the_cng_configuration_of_run_r1() {
     let p = scratch("cng-seed");
     let s = open(&p, BOOT_A);
     let records = cng_seed_records();
-    assert_eq!(records.len(), 196, "148 configuration and 48 provider keys (r1 registry-cfg-key, registry-prov-key)");
-    assert_eq!(records.iter().map(|r| r.1.len()).sum::<usize>(), 363, "271 and 92 values");
+    assert_eq!(
+        records.len(),
+        193,
+        "148 configuration and 45 provider keys (r1 registry-cfg-key, registry-prov-key, less the Azure HSM provider's 3, D639 item 2)"
+    );
+    assert_eq!(records.iter().map(|r| r.1.len()).sum::<usize>(), 360, "271 and 89 values");
     for (path, values) in &records {
         let id = lookup(&s, HiveKind::Machine, path).unwrap_or_else(|| panic!("{path}"));
         let got: Vec<SeedValue> = s
@@ -1244,7 +1291,7 @@ fn a_new_store_holds_the_cng_configuration_of_run_r1() {
             .unwrap()
     };
     assert_eq!(count(r"SYSTEM\ControlSet001\Control\Cryptography\Configuration"), 148);
-    assert_eq!(count(r"SYSTEM\ControlSet001\Control\Cryptography\Providers"), 48);
+    assert_eq!(count(r"SYSTEM\ControlSet001\Control\Cryptography\Providers"), 45);
     assert_eq!(
         value(&s, HiveKind::Machine, r"SYSTEM\ControlSet001\Control\Cryptography\Configuration\Local\Default", "Flags"),
         Some((REG_DWORD, seed::dword(0)))

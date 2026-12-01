@@ -15,7 +15,9 @@
 //!   then (outside `Default`) `Default`'s, then the registered providers
 //!   whose image lists the function under the interface, in the registry's
 //!   order, each provider once (`provider-resolve sha256-default`,
-//!   `registered-only`, `resolve-if-ksp-all`, `fn-resolve`); a provider
+//!   `registered-only`, `resolve-if-ksp-all`, `fn-resolve`); a function key
+//!   with `CRYPT_EXCLUSIVE` ends the list at its own providers (r2
+//!   `r2-resolve-steps provider-removed=0xc0000225`, D639 item 3); a provider
 //!   without the mode's image is left out. The answer spells the function
 //!   as the source holds it (`resolve-fn-lowercase`: `SHA256`) and the
 //!   provider as its registration's key.
@@ -28,19 +30,25 @@
 //!   with `CRYPT_KM` and `CRYPT_MM`, each image with its interface's
 //!   flags. None at all is `STATUS_NOT_FOUND`.
 //!
-//! Not reproduced (to check in r2, D635 item 12): r1's `fn-resolve
-//! sha256=0xc000003e`, one resolution of a listed function with the
-//! exclusive flag and a property in a context other than `Default`;
-//! minwine answers it as any other. Properties are never part of the
-//! answer ([`super::block::references`]).
+//! - **Properties.** Each reference carries the function key's properties
+//!   (the context's key, else `Default`'s) as `CRYPT_PROPERTY_REF`s (r2
+//!   `r2-resolve-aes props=1 prop=...KeyLength:4:...`, D639 item 3).
+//! - **Schannel.** Interface 0x10002's function list is the policy's when
+//!   one is set ([`super::ops::functions`], D639 item 3).
+//!
+//! Not reproduced: r1's and r2's `fn-resolve sha256=0xc000003e` (a listed
+//! function whose key has the exclusive flag, a provider and a property, in
+//! a context other than `Default`), which r2's step-by-step build of the
+//! same state (`r2-resolve-steps`) never answers; minwine answers it as any
+//! other (D639 item 3, a recorded difference).
 
 extern crate alloc;
 
 use super::block::{self, Block, ImageRef, Reference};
-use super::ops::{Path, context_or_default, context_path, registrations};
+use super::ops::{Path, context_or_default, context_path, functions, registrations};
 use super::{
-    ALL_FUNCTIONS, ALL_PROVIDERS, INTERFACES, Registration, Registry, W, exists, get_list, interface_key, interface_ok,
-    mode, names, position, same, w,
+    ALL_FUNCTIONS, ALL_PROVIDERS, EXCLUSIVE, INTERFACES, Registration, Registry, W, exists, get_flags, get_list,
+    interface_key, interface_ok, mode, names, position, same, w,
 };
 use crate::status::*;
 use alloc::vec;
@@ -57,21 +65,52 @@ pub struct Request<'a> {
     pub flags: u32,
 }
 
+/// A context's key for function `f` under `iface`, found in any case.
+struct FunctionKey {
+    /// The key's own spelling.
+    name: W,
+    providers: Vec<W>,
+    exclusive: bool,
+    /// The `Properties` values, in the registry's order.
+    properties: Vec<(W, Vec<u8>)>,
+}
+
 /// The function key under `iface` of the context at `ctx` whose name is
-/// `f` in any case: its spelling and its `Providers`.
-fn context_providers(r: &mut impl Registry, ctx: &Path, iface: u32, f: &[u16]) -> Result<Vec<(W, W)>, u32> {
+/// `f` in any case.
+fn function_key(r: &mut impl Registry, ctx: &Path, iface: u32, f: &[u16]) -> Result<Option<FunctionKey>, u32> {
     let ip = ctx.join(&[&interface_key(iface)]);
     let subs = match r.subkeys(&ip.parts()) {
         Ok(s) => s,
-        Err(super::OBJECT_NAME_NOT_FOUND) => return Ok(Vec::new()),
+        Err(super::OBJECT_NAME_NOT_FOUND) => return Ok(None),
         Err(e) => return Err(e),
     };
-    let Some(k) = subs.into_iter().find(|k| same(k, f)) else { return Ok(Vec::new()) };
-    let list = get_list(r, &ip.join(&[&k]).parts(), names::PROVIDERS)?;
-    Ok(list.into_iter().map(|p| (k.clone(), p)).collect())
+    let Some(k) = subs.into_iter().find(|k| same(k, f)) else { return Ok(None) };
+    let kp = ip.join(&[&k]);
+    let providers = get_list(r, &kp.parts(), names::PROVIDERS)?;
+    let exclusive = get_flags(r, &kp.parts())? & EXCLUSIVE != 0;
+    let properties = match r.values(&kp.join(&[&w(names::PROPERTIES)]).parts()) {
+        Ok(v) => v.into_iter().map(|(n, _, d)| (n, d)).collect(),
+        Err(super::OBJECT_NAME_NOT_FOUND) => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    Ok(Some(FunctionKey { name: k, providers, exclusive, properties }))
 }
 
-/// The candidates for `f`: (function spelling, provider name).
+/// One provider candidate for a function: the function as its source
+/// spells it, the provider's name.
+type Candidate = (W, W);
+
+/// A function key's properties: name and value, in the registry's order.
+type Properties = Vec<(W, Vec<u8>)>;
+
+/// The candidates for `f`, and the properties its references carry: the
+/// context's function key's providers, then (outside `Default`)
+/// `Default`'s, then the registrations that list `f`, each provider once.
+/// A key with `CRYPT_EXCLUSIVE` ends the list there (r2 `r2-resolve-steps
+/// provider-removed=0xc0000225`: an exclusive key without providers
+/// resolves to nothing; D639 item 3). The properties are those of the
+/// first key found, the context's then `Default`'s (r2 `r2-resolve-aes ...
+/// prop=...KeyLength`).
 fn candidates(
     r: &mut impl Registry,
     ctx: &Path,
@@ -79,20 +118,33 @@ fn candidates(
     iface: u32,
     f: &[u16],
     regs: &[(W, Registration)],
-) -> Result<Vec<(W, W)>, u32> {
-    let mut out = context_providers(r, ctx, iface, f)?;
+) -> Result<(Vec<Candidate>, Properties), u32> {
+    let mut out = Vec::new();
+    let mut properties = None;
+    let mut keys = vec![ctx.clone()];
     if !is_default {
-        let d = context_path(names::LOCAL, &w(names::DEFAULT));
-        out.extend(context_providers(r, &d, iface, f)?);
+        keys.push(context_path(names::LOCAL, &w(names::DEFAULT)));
     }
-    for (name, reg) in regs {
-        let listed = [reg.um.as_ref(), reg.km.as_ref()]
-            .into_iter()
-            .flatten()
-            .filter_map(|img| img.interface(iface))
-            .find_map(|i| i.functions.iter().find(|x| same(x, f)));
-        if let Some(spelled) = listed {
-            out.push((spelled.clone(), name.clone()));
+    let mut exclusive = false;
+    for k in &keys {
+        let Some(key) = function_key(r, k, iface, f)? else { continue };
+        out.extend(key.providers.iter().map(|p| (key.name.clone(), p.clone())));
+        properties.get_or_insert(key.properties);
+        if key.exclusive {
+            exclusive = true;
+            break;
+        }
+    }
+    if !exclusive {
+        for (name, reg) in regs {
+            let listed = [reg.um.as_ref(), reg.km.as_ref()]
+                .into_iter()
+                .flatten()
+                .filter_map(|img| img.interface(iface))
+                .find_map(|i| i.functions.iter().find(|x| same(x, f)));
+            if let Some(spelled) = listed {
+                out.push((spelled.clone(), name.clone()));
+            }
         }
     }
     let mut seen: Vec<W> = Vec::new();
@@ -104,7 +156,7 @@ fn candidates(
             true
         }
     });
-    Ok(out)
+    Ok((out, properties.unwrap_or_default()))
 }
 
 /// The image reference of `reg`'s image of mode `m` for `iface`.
@@ -125,7 +177,8 @@ fn references_for(
     q: &Request<'_>,
 ) -> Result<Vec<Reference>, u32> {
     let mut out = Vec::new();
-    for (spelled, p) in candidates(r, ctx, is_default, iface, f, regs)? {
+    let (found, properties) = candidates(r, ctx, is_default, iface, f, regs)?;
+    for (spelled, p) in found {
         if q.provider.is_some_and(|want| !same(want, &p)) {
             continue;
         }
@@ -140,7 +193,14 @@ fn references_for(
         if !complete {
             continue;
         }
-        out.push(Reference { interface: iface, function: spelled, provider: key.clone(), um, km });
+        out.push(Reference {
+            interface: iface,
+            function: spelled,
+            provider: key.clone(),
+            properties: properties.clone(),
+            um,
+            km,
+        });
         if q.flags & ALL_PROVIDERS == 0 {
             break;
         }
@@ -148,10 +208,23 @@ fn references_for(
     Ok(out)
 }
 
+/// The first checks: the mode is `CRYPT_UM`, `CRYPT_KM` or `CRYPT_MM` and
+/// the flags within `CRYPT_ALL_FUNCTIONS | CRYPT_ALL_PROVIDERS`. A failure
+/// past them sets `*pcbBuffer` to 384 when allocating, one of them does not
+/// ([`super::ops::Query::failure_sets_size`]).
+pub fn mode_and_flags_ok(m: u32, flags: u32) -> bool {
+    (mode::UM..=mode::MM).contains(&m) && flags & !(ALL_FUNCTIONS | ALL_PROVIDERS) == 0
+}
+
 /// `BCryptResolveProviders(pszContext, dwInterface, pszFunction,
 /// pszProvider, dwMode, dwFlags, ...)`'s block.
 pub fn resolve(r: &mut impl Registry, q: &Request<'_>) -> Result<Block, u32> {
-    if !(mode::UM..=mode::MM).contains(&q.mode) || q.flags & !(ALL_FUNCTIONS | ALL_PROVIDERS) != 0 {
+    references(r, q).map(|refs| block::references(&refs))
+}
+
+/// The references [`resolve`] answers.
+pub fn references(r: &mut impl Registry, q: &Request<'_>) -> Result<Vec<Reference>, u32> {
+    if !mode_and_flags_ok(q.mode, q.flags) {
         return Err(INVALID_PARAMETER);
     }
     let function = q.function.filter(|f| !f.is_empty());
@@ -170,10 +243,10 @@ pub fn resolve(r: &mut impl Registry, q: &Request<'_>) -> Result<Block, u32> {
         let functions: Vec<W> = match function {
             Some(f) => vec![f.to_vec()],
             None => {
-                let mut l = get_list(r, &ctx.join(&[&interface_key(iface)]).parts(), names::FUNCTIONS)?;
+                let mut l = functions(r, &ctx.join(&[&interface_key(iface)]), iface)?;
                 if !is_default {
                     let d = context_path(names::LOCAL, &w(names::DEFAULT));
-                    l.extend(get_list(r, &d.join(&[&interface_key(iface)]).parts(), names::FUNCTIONS)?);
+                    l.extend(functions(r, &d.join(&[&interface_key(iface)]), iface)?);
                 }
                 let mut seen: Vec<W> = Vec::new();
                 l.retain(|f| {
@@ -199,7 +272,7 @@ pub fn resolve(r: &mut impl Registry, q: &Request<'_>) -> Result<Block, u32> {
             }
         }
         if !refs.is_empty() {
-            return Ok(block::references(&refs));
+            return Ok(refs);
         }
     }
     Err(NOT_FOUND)

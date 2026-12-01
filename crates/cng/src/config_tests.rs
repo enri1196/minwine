@@ -26,6 +26,22 @@ use std::vec::Vec;
 const R1: &str = include_str!(
     "../../../docs/m9-evidence/task39-bcrypt-config-r1-windows/m9_bcrypt_config_probe/m9_bcrypt_config_probe-stdout.txt"
 );
+/// Native run r2 (GitHub run 46728267302, windows-2025, 10.0.26100, built
+/// from 2bec83d; D639).
+const R2: &str = include_str!(
+    "../../../docs/m9-evidence/task39-bcrypt-config-r2-windows/m9_bcrypt_config_probe/m9_bcrypt_config_probe-stdout.txt"
+);
+
+/// One native run: its stdout and whether its probe has r2's additions
+/// (Default's flags saved and restored, D635 item 2).
+#[derive(Clone, Copy)]
+struct Run {
+    text: &'static str,
+    r2: bool,
+}
+
+const RUN1: Run = Run { text: R1, r2: false };
+const RUN2: Run = Run { text: R2, r2: true };
 
 // ------------------------------------------------------------ a registry in memory
 
@@ -51,6 +67,8 @@ fn split(path: &[&[u16]]) -> Vec<W> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Mem {
     root: Node,
+    /// The Schannel policy's `Functions` (D639 item 3).
+    policy: Option<(u32, Vec<u8>)>,
 }
 
 impl Mem {
@@ -103,6 +121,12 @@ impl Registry for Mem {
         let i = n.values.iter().position(|v| upper(&v.0) == upper(name)).ok_or(NF)?;
         n.values.remove(i);
         Ok(())
+    }
+    fn values(&mut self, path: &[&[u16]]) -> Result<Vec<(W, u32, Vec<u8>)>, u32> {
+        Ok(self.node(path).ok_or(NF)?.values.clone())
+    }
+    fn policy(&mut self) -> Result<Option<(u32, Vec<u8>)>, u32> {
+        Ok(self.policy.clone())
     }
     fn delete_tree(&mut self, path: &[&[u16]]) -> Result<(), u32> {
         let parts = split(path);
@@ -170,11 +194,33 @@ fn field<'a>(line: &'a str, key: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no {key}= in {line}"))
 }
 
-/// r1's first dump of both trees (the registry family), as a registry:
-/// `Configuration` and `Providers` below the Cryptography key.
+/// A string value as the probe prints it, or hex.
+fn value_bytes(ty: u32, data: &str) -> Vec<u8> {
+    if matches!(ty, 1 | 2 | 7) { unescape(data).iter().flat_map(|u| u.to_le_bytes()).collect() } else { unhex(data) }
+}
+
+/// r2's Schannel policy (`registry-policy-value SSL/00010002
+/// name=Functions`): the runner's, loaded in every replay so that the
+/// 0x10002 lines of r1 and r2 replay (D639 item 3).
+fn r2_policy() -> (u32, Vec<u8>) {
+    let l = R2.lines().find(|l| l.starts_with("observe registry-policy-value SSL/00010002 name=Functions ")).unwrap();
+    let ty: u32 = field(l, "type").parse().unwrap();
+    let b = value_bytes(ty, field(l, "data"));
+    assert_eq!(b.len(), field(l, "len").parse::<usize>().unwrap());
+    (ty, b)
+}
+
+/// r1's first dump of both trees (the registry family), as a registry.
 fn r1_registry() -> Mem {
-    let mut m = Mem::default();
-    for line in R1.lines() {
+    run_registry(R1)
+}
+
+/// A run's first dump of both trees (the registry family), as a registry:
+/// `Configuration` and `Providers` below the Cryptography key, with r2's
+/// Schannel policy.
+fn run_registry(text: &str) -> Mem {
+    let mut m = Mem { policy: Some(r2_policy()), ..Mem::default() };
+    for line in text.lines() {
         let (tree, rest) = if let Some(r) = line.strip_prefix("observe registry-cfg-") {
             (names::CONFIGURATION, r)
         } else if let Some(r) = line.strip_prefix("observe registry-prov-") {
@@ -196,11 +242,7 @@ fn r1_registry() -> Mem {
             let ty: u32 = field(line, "type").parse().unwrap();
             let len: usize = field(line, "len").parse().unwrap();
             let data = field(line, "data");
-            let bytes = if matches!(ty, 1 | 2 | 7) {
-                unescape(data).iter().flat_map(|u| u.to_le_bytes()).collect()
-            } else {
-                unhex(data)
-            };
+            let bytes = value_bytes(ty, data);
             assert_eq!(bytes.len(), len, "{line}");
             m.set(&refs, &name, ty, &bytes).unwrap();
         }
@@ -211,6 +253,8 @@ fn r1_registry() -> Mem {
 // ------------------------------------------------------------ the probe, replayed
 
 const PAT: u32 = 0xA5A5_A5A5;
+/// A resolution query; [`P::qcall`] sets its `arguments_ok`.
+const RESOLVE: Query = Query::Resolve { arguments_ok: true };
 /// Where the replay's "program buffer" lies (no byte of it is 0xCC).
 const GOUT: u64 = 0x10_0000_0000;
 
@@ -284,6 +328,10 @@ struct P {
     cur: String,
     cfg0: Node,
     prov0: Node,
+    /// The probe has r2's additions.
+    r2: bool,
+    /// Default's flags as the run found them (the probe's default_flags0_).
+    default_flags0: Option<u32>,
 }
 
 fn s(x: &str) -> Option<W> {
@@ -296,10 +344,31 @@ fn hx(v: u32) -> String {
 
 impl P {
     fn new() -> P {
-        let r = r1_registry();
+        P::of(RUN1)
+    }
+
+    fn of(run: Run) -> P {
+        let r = run_registry(run.text);
         let cfg0 = r.node(&[&ws(names::CONFIGURATION)]).unwrap().clone();
         let prov0 = r.node(&[&ws(names::PROVIDERS)]).unwrap().clone();
-        P { r, a: Args::default(), out: Vec::new(), cur: String::new(), cfg0, prov0 }
+        P { r, a: Args::default(), out: Vec::new(), cur: String::new(), cfg0, prov0, r2: run.r2, default_flags0: None }
+    }
+
+    /// The probe's save_default_flags.
+    fn save_default_flags(&mut self) {
+        if self.default_flags0.is_none() {
+            let b = ops::context_config(&mut self.r, LOCAL, Some(&ws("Default"))).unwrap();
+            self.default_flags0 = Some(rd32(&b, 0));
+        }
+    }
+
+    /// The probe's restore_default_flags: " default-flags=<status>".
+    fn restore_default_flags(&mut self) {
+        let v = match self.default_flags0 {
+            Some(f) => hx(self.cfgctx(LOCAL, s("Default"), Some((f, 0)))),
+            None => "unknown".to_string(),
+        };
+        self.ks("default-flags", &v);
     }
 
     // ---------------- output
@@ -368,7 +437,7 @@ impl P {
             Query::Property => {
                 ops::query_property(r, a.table, a.ctx.as_deref(), a.iface, a.func.as_deref(), a.prop.as_deref())
             }
-            Query::Resolve => resolve::resolve(
+            Query::Resolve { .. } => resolve::resolve(
                 r,
                 &Request {
                     context: a.ctx.as_deref(),
@@ -387,6 +456,12 @@ impl P {
     /// bcrypt.dll's handling of one query: `pcb` `None` is a NULL
     /// `pcbBuffer` (`STATUS_INVALID_PARAMETER` before anything else).
     fn qcall(&mut self, q: Query, pcb: Option<u32>, pp: PP) -> Call {
+        let q = match q {
+            Query::Resolve { .. } => {
+                Query::Resolve { arguments_ok: resolve::mode_and_flags_ok(self.a.mode, self.a.flags) }
+            }
+            q => q,
+        };
         let Some(cb_in) = pcb else {
             return Call { st: INVALID_PARAMETER, cb: PAT, block: None, action: Action::Nothing };
         };
@@ -434,7 +509,7 @@ impl P {
         }
     }
     fn kresolve(&mut self, k: &str) {
-        let c = self.qcall(Query::Resolve, Some(0), PP::Alloc);
+        let c = self.qcall(RESOLVE, Some(0), PP::Alloc);
         self.kst(k, c.st);
         if c.ok() {
             let b = c.block.unwrap();
@@ -582,8 +657,17 @@ impl P {
                     self.ks("fn", &format!("@{f}:{}", esc(&rstr(b, f))));
                     let p = rd64(b, r + 16) as usize;
                     self.ks("prov", &format!("@{p}:{}", esc(&rstr(b, p))));
-                    self.kd("props", u64::from(rd32(b, r + 24)));
+                    let np = rd32(b, r + 24) as usize;
+                    self.kd("props", np as u64);
                     self.ks("props-array", &P::rel(b, r + 32));
+                    for j in 0..np {
+                        let q = rd64(b, rd64(b, r + 32) as usize + 8 * j) as usize;
+                        let name = esc(&rstr(b, rd64(b, q) as usize));
+                        let cb = rd32(b, q + 8) as usize;
+                        let v = rd64(b, q + 16) as usize;
+                        let value = if cb <= 256 { hexs(&b.bytes[v..v + cb]) } else { String::new() };
+                        self.ks("prop", &format!("@{q}:{name}:{cb}:@{v}:{value}"));
+                    }
                     for (k, at) in [("um", r + 40), ("km", r + 48)] {
                         let g = rd64(b, at) as usize;
                         let v = if g == 0 {
@@ -717,6 +801,9 @@ impl P {
 
     fn sweep(&mut self, fam: &str) {
         self.line(fam, "sweep", None, "");
+        if self.r2 {
+            self.restore_default_flags();
+        }
         let v = self.rmprov(LOCAL, s("Default"), IF_HASH, s("SHA256"), s(PROV));
         self.kst("default-sha256-prov", v);
         let v = self.rmprov(LOCAL, s("Default"), IF_HASH, s("SHA256"), s(PROV2));
@@ -739,6 +826,67 @@ impl P {
         self.kst("prov", v);
         let v = self.unregister(s(PROV2));
         self.kst("prov2", v);
+    }
+}
+
+/// The loader as the probe's runs find it (fixture of the test, not an
+/// expected value): an image named `version.dll` exists, by bare name or
+/// full path, and exports no table (r2's `r2_open` uses Windows'
+/// version.dll); any other image is absent (`STATUS_DLL_NOT_FOUND`).
+struct FakeLoader;
+
+impl crate::config::open::Loader for FakeLoader {
+    fn load(&mut self, image: &[u16]) -> Result<u64, u32> {
+        let s = String::from_utf16_lossy(image).to_ascii_lowercase();
+        if s == "version.dll" || s.ends_with("\\version.dll") { Ok(1) } else { Err(0xC000_0135) }
+    }
+    fn has_export(&mut self, _module: u64, _name: &str) -> bool {
+        false
+    }
+    fn unload(&mut self, _module: u64) {}
+}
+
+impl P {
+    /// bcrypt.dll's BCryptOpenAlgorithmProvider(alg, prov, 0), the handle
+    /// closed again: the status.
+    fn open(&mut self, alg: &str, prov: Option<&str>) -> u32 {
+        let a = ws(alg);
+        let found = crate::open::find_algorithm(|i| a.get(i).copied().unwrap_or(0));
+        let class = found.ok().map(|i| crate::tables::ALGS[i].class);
+        let primitive = || match found {
+            Ok(i) => crate::open::check_flags(i, 0).err().unwrap_or(SUCCESS),
+            Err(e) => e,
+        };
+        let p = prov.map(ws);
+        if p.as_deref().is_some_and(|p| crate::open::provider_ok(|i| p.get(i).copied().unwrap_or(0))) {
+            return primitive();
+        }
+        crate::config::open::open_algorithm(&mut self.r, &mut FakeLoader, &a, p.as_deref(), class, primitive)
+    }
+    fn kopen(&mut self, k: &str, alg: &str, prov: Option<&str>) {
+        let v = self.open(alg, prov);
+        self.kst(k, v);
+    }
+    /// bcrypt.dll's BCryptEnumProviders(alg): " k=<status>[:<n>:<names>]".
+    fn kenump(&mut self, k: &str, alg: &str) {
+        let a = ws(alg);
+        let class =
+            crate::open::find_algorithm(|i| a.get(i).copied().unwrap_or(0)).ok().map(|i| crate::tables::ALGS[i].class);
+        let names = match crate::config::open::enum_names(&mut self.r, &a, class) {
+            Some(n) => Ok(n),
+            None => match class {
+                Some(_) => Ok(vec![ws(crate::tables::PROVIDER)]),
+                None => Err(NOT_FOUND),
+            },
+        };
+        match names {
+            Ok(n) => {
+                let joined: Vec<String> = n.iter().map(|x| esc(x)).collect();
+                self.kst(k, SUCCESS);
+                self.raw(&format!(":{}:{}", n.len(), joined.join(":")));
+            }
+            Err(e) => self.kst(k, e),
+        }
     }
 }
 
@@ -876,13 +1024,13 @@ fn fam_resolve(p: &mut P) {
     p.args(0, None, 0, None);
     p.a.mode = mode::UM;
     p.a.flags = ALL_FUNCTIONS | ALL_PROVIDERS;
-    p.qalloc("resolve-all-um", Query::Resolve, D::Refs, false);
+    p.qalloc("resolve-all-um", RESOLVE, D::Refs, false);
     p.args(0, None, IF_HASH, s("SHA256"));
-    p.qtwo("resolve-sha256", Query::Resolve, D::Refs);
+    p.qtwo("resolve-sha256", RESOLVE, D::Refs);
     p.a.mode = mode::KM;
-    p.qalloc("resolve-sha256-km", Query::Resolve, D::Refs, true);
+    p.qalloc("resolve-sha256-km", RESOLVE, D::Refs, true);
     p.a.mode = mode::MM;
-    p.qalloc("resolve-sha256-mm", Query::Resolve, D::Refs, true);
+    p.qalloc("resolve-sha256-mm", RESOLVE, D::Refs, true);
     let ap = ALL_PROVIDERS;
     let af = ALL_FUNCTIONS;
     let um = mode::UM;
@@ -930,7 +1078,7 @@ fn fam_resolve(p: &mut P) {
         p.kresolve("r");
     }
     p.args(0, None, IF_HASH, s("MinwineNoSuchFn"));
-    let c = p.qcall(Query::Resolve, Some(PAT), PP::Null);
+    let c = p.qcall(RESOLVE, Some(PAT), PP::Null);
     p.line("resolve", "size-not-found", None, "");
     p.kst("st", c.st);
     p.kcb("cb", c.cb);
@@ -1005,6 +1153,9 @@ const CFG_ROOT: [&str; 2] = [names::CONFIGURATION, names::LOCAL];
 fn fam_ctx(p: &mut P) {
     p.line("begin", "ctx", None, "");
     p.raw(" ");
+    if p.r2 {
+        p.save_default_flags();
+    }
     p.sweep("ctx");
     p.line("ctx", "create", None, "");
     let v = p.create(LOCAL, s(CTX), None);
@@ -1052,6 +1203,13 @@ fn fam_ctx(p: &mut P) {
     p.kst("table-0", v);
     let v = p.cfgctx(LOCAL, None, ex);
     p.kst("null-name", v);
+    if p.r2 {
+        // Added for r2 (D635 item 2): a NULL name configures Default; put it back.
+        p.args(LOCAL, s("Default"), 0, None);
+        p.kcfgq("default-then", Query::ContextConfig);
+        p.restore_default_flags();
+        p.kcfgq("default-restored", Query::ContextConfig);
+    }
     p.cfgctx(LOCAL, s(CTX), ex);
     p.regtree("ctx-exclusive", &[CFG_ROOT[0], CFG_ROOT[1], CTX]);
     p.line("ctx", "create-config", None, "");
@@ -1411,10 +1569,14 @@ fn fam_provider(p: &mut P) {
     p.kresolve("ctx-sha256-ms");
     p.args(0, s(CTX), IF_HASH, s("SHA256"));
     p.a.flags = ALL_PROVIDERS;
-    p.qalloc("provider-resolve-ctx", Query::Resolve, D::Refs, true);
-    // provider-open (BCryptOpenAlgorithmProvider, BCryptEnumProviders) is
-    // slice 2b's.
+    p.qalloc("provider-resolve-ctx", RESOLVE, D::Refs, true);
     p.line("provider", "open", None, "");
+    p.kopen("pfn-null", PFN, None);
+    p.kopen("pfn-prov", PFN, Some(PROV));
+    p.kopen("sha256-prov", "SHA256", Some(PROV));
+    p.kopen("sha256-alias", "SHA256", Some("MinwineProbeAlias"));
+    p.kenump("enum-pfn", PFN);
+    p.kenump("enum-sha256", "SHA256");
     p.line("provider", "unregister", None, "");
     let v = p.unregister(s(PROV));
     p.kst("first", v);
@@ -1507,6 +1669,224 @@ fn fam_child(p: &mut P) {
     p.flush();
 }
 
+/// The probe's r2 family (D635 item 12) but r2_open, which [`fam_r2_open`]
+/// replays.
+fn fam_r2(p: &mut P) {
+    p.line("begin", "r2", None, "");
+    p.raw(" ");
+    p.delete(LOCAL, s(CTX));
+    p.create(LOCAL, s(CTX), None);
+    p.addfn(LOCAL, s(CTX), IF_HASH, s("SHA256"), PRIORITY_BOTTOM);
+    p.cfgfn(LOCAL, s(CTX), IF_HASH, s("SHA256"), Some((0, 0)));
+    // r2_props.
+    let v: Vec<u8> = (1..=16).collect();
+    p.line("r2", "prop-sizes", None, "");
+    for len in [1u32, 2, 3, 4, 5, 8, 9, 10, 16] {
+        let st = p.setprop(LOCAL, s(CTX), IF_HASH, s("SHA256"), s("MinwineLen"), len, Some(&v));
+        p.raw(&format!(" {len}:set={}", hx(st)));
+        p.args(LOCAL, s(CTX), IF_HASH, s("SHA256"));
+        p.a.prop = s("MinwineLen");
+        let c = p.qcall(Query::Property, Some(PAT), PP::Null);
+        let cb = if c.cb == PAT { "untouched".to_string() } else { c.cb.to_string() };
+        p.raw(&format!(":size={}/{cb}", hx(c.st)));
+        let c = p.qcall(Query::Property, Some(0), PP::Alloc);
+        p.raw(&format!(":alloc={}/{}", hx(c.st), c.cb));
+        if c.ok() {
+            p.raw(&format!("/heap={}", c.cb.max(ops::MIN_BLOCK)));
+        }
+        let c = p.qcall(Query::Property, Some(len), PP::Caller);
+        p.raw(&format!(":own={}/{}", hx(c.st), c.cb));
+    }
+    p.delete(LOCAL, s(CTX));
+    // r2_failures.
+    p.line("r2", "fail-cb", None, "");
+    let fail = |p: &mut P, k: &str, q: Query| {
+        let c = p.qcall(q, Some(PAT), PP::Alloc);
+        let cb = if c.cb == PAT { "untouched".to_string() } else { c.cb.to_string() };
+        p.sp(k);
+        p.raw(&format!("{}/{cb}", hx(c.st)));
+        let c = p.qcall(q, Some(PAT), PP::Null);
+        let cb = if c.cb == PAT { "untouched".to_string() } else { c.cb.to_string() };
+        p.raw(&format!(":size={}/{cb}", hx(c.st)));
+    };
+    p.args(0x77, None, 0, None);
+    fail(p, "contexts-bad-table", Query::Contexts);
+    p.args(LOCAL, s("MinwineNoSuchContext"), 0, None);
+    fail(p, "ctxcfg-unknown", Query::ContextConfig);
+    p.args(LOCAL, s("MinwineNoSuchContext"), IF_HASH, None);
+    fail(p, "functions-unknown", Query::Functions);
+    p.args(LOCAL, s("Default"), 9, None);
+    fail(p, "functions-if9", Query::Functions);
+    p.args(LOCAL, s("Default"), IF_HASH, s("MinwineNoSuchFn"));
+    fail(p, "fncfg-unknown", Query::FunctionConfig);
+    fail(p, "fnprov-unknown", Query::FunctionProviders);
+    p.args(LOCAL, s("Default"), IF_HASH, s("SHA256"));
+    p.a.prop = s("MinwineNoSuchProperty");
+    fail(p, "prop-unknown", Query::Property);
+    p.args(0, None, IF_HASH, s("MinwineNoSuchFn"));
+    fail(p, "resolve-unknown", RESOLVE);
+    p.args(0, None, IF_HASH, s("SHA256"));
+    p.a.mode = 7;
+    fail(p, "resolve-mode7", RESOLVE);
+    p.args(0, None, IF_HASH, None);
+    p.a.prov = s("Minwine No Such Provider");
+    p.a.mode = mode::UM;
+    fail(p, "reg-unknown", Query::Registration);
+    // r2_dataerror.
+    let v4 = [1u8, 2, 3, 4];
+    let text: Vec<u8> = "text\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    p.delete(LOCAL, s(CTX));
+    p.create(LOCAL, s(CTX), None);
+    p.line("r2", "resolve-steps", None, "");
+    let step = |p: &mut P, k: &str| {
+        p.args(0, s(CTX), IF_HASH, s("SHA256"));
+        p.a.flags = ALL_PROVIDERS;
+        p.kresolve(k);
+    };
+    let ex = Some((EXCLUSIVE, 0));
+    p.addfn(LOCAL, s(CTX), IF_HASH, s("SHA256"), PRIORITY_BOTTOM);
+    step(p, "listed");
+    p.addprov(LOCAL, s(CTX), IF_HASH, s("SHA256"), s(MS), PRIORITY_TOP);
+    step(p, "with-provider");
+    p.setprop(LOCAL, s(CTX), IF_HASH, s("SHA256"), s("MinwineProp"), 4, Some(&v4));
+    step(p, "with-prop4");
+    p.setprop(LOCAL, s(CTX), IF_HASH, s("SHA256"), s("MinwineStr"), text.len() as u32, Some(&text));
+    step(p, "with-prop10");
+    p.cfgfn(LOCAL, s(CTX), IF_HASH, s("SHA256"), ex);
+    step(p, "fn-exclusive");
+    p.cfgctx(LOCAL, s(CTX), ex);
+    step(p, "ctx-exclusive");
+    p.setprop(LOCAL, s(CTX), IF_HASH, s("SHA256"), s("MinwineProp"), 0, None);
+    p.setprop(LOCAL, s(CTX), IF_HASH, s("SHA256"), s("MinwineStr"), 0, None);
+    step(p, "props-removed");
+    p.rmprov(LOCAL, s(CTX), IF_HASH, s("SHA256"), s(MS));
+    step(p, "provider-removed");
+    p.addfn(LOCAL, s(CTX), IF_HASH, s("sha256"), PRIORITY_BOTTOM);
+    step(p, "listed-lowercase");
+    p.setprop(LOCAL, s(CTX), IF_HASH, s("SHA256"), s("MinwineProp"), 4, Some(&v4));
+    step(p, "lowercase-prop");
+    p.args(0, s(CTX), IF_HASH, s("SHA256"));
+    p.a.flags = ALL_PROVIDERS;
+    p.qalloc("r2-resolve-props", RESOLVE, D::Refs, true);
+    p.args(0, None, IF_CIPHER, s("AES"));
+    p.qalloc("r2-resolve-aes", RESOLVE, D::Refs, true);
+    p.line("r2", "configure-fn-null", None, "");
+    let v = p.cfgfn(LOCAL, s(CTX), IF_HASH, s("SHA256"), ex);
+    p.kst("exclusive", v);
+    let v = p.cfgfn(LOCAL, s(CTX), IF_HASH, s("SHA256"), None);
+    p.kst("null", v);
+    p.args(LOCAL, s(CTX), IF_HASH, s("SHA256"));
+    p.kcfgq("then", Query::FunctionConfig);
+    let v = p.cfgfn(LOCAL, s(CTX), IF_HASH, s("SHA224"), None);
+    p.kst("null-absent-fn", v);
+    p.args(LOCAL, s(CTX), IF_HASH, s("SHA224"));
+    p.kcfgq("then-absent", Query::FunctionConfig);
+    p.regtree("r2-ctx", &[CFG_ROOT[0], CFG_ROOT[1], CTX]);
+    p.delete(LOCAL, s(CTX));
+    fam_r2_open(p);
+    p.line("r2", "digest", None, "");
+    let (c, r) = (p.cfg_restored(), p.prov_restored());
+    p.ks("cfg-restored", if c { "yes" } else { "no" });
+    p.ks("prov-restored", if r { "yes" } else { "no" });
+    p.flush();
+}
+
+/// The probe's r2_open (D636 item 4, D639 item 3): opening through a
+/// provider whose image exports no table, by bare name and full path, and
+/// one whose full path does not exist.
+fn fam_r2_open(p: &mut P) {
+    let full = r"C:\Windows\system32\version.dll";
+    let absent = r"C:\Windows\system32\version.dll.absent";
+    for (k, image) in [("bare-no-tables", "version.dll"), ("full-no-tables", full), ("full-absent", absent)] {
+        let reg = Registration {
+            aliases: Vec::new(),
+            um: Some(Image {
+                image: ws(image),
+                interfaces: vec![Interface { id: IF_HASH, flags: LOCAL, functions: vec![ws("SHA256")] }],
+            }),
+            km: None,
+        };
+        p.unregister(s(PROV2));
+        let v = p.register(s(PROV2), 0, Some(&reg));
+        p.line("r2", "open", None, k);
+        p.kst("register", v);
+        if v != SUCCESS {
+            continue;
+        }
+        p.kopen("named", "SHA256", Some(PROV2));
+        let v = p.addprov(LOCAL, s("Default"), IF_HASH, s("SHA256"), s(PROV2), PRIORITY_TOP);
+        p.kst("add-top", v);
+        p.kopen("unnamed", "SHA256", None);
+        let v = p.rmprov(LOCAL, s("Default"), IF_HASH, s("SHA256"), s(PROV2));
+        p.kst("remove", v);
+        let v = p.unregister(s(PROV2));
+        p.kst("unregister", v);
+    }
+}
+
+/// The probe's precedence family (D635 item 7): the probe's provider first
+/// for SHA256 in `Default`, opened and enumerated here and in a fresh
+/// process (the same registry), then last.
+fn fam_precedence(p: &mut P) {
+    p.line("begin", "precedence", None, "");
+    p.raw(" ");
+    p.unregister(s(PROV));
+    p.args(LOCAL, s("Default"), IF_HASH, s("SHA256"));
+    p.line("precedence", "before", None, "");
+    p.klist("providers", Query::FunctionProviders);
+    let d0 = p.r.node(&[&ws(names::CONFIGURATION), &ws(names::LOCAL), &ws("Default")]).cloned();
+    let reg = registration_of_prov();
+    let v = p.register(s(PROV), 0, Some(&reg));
+    p.line("precedence", "add", None, "");
+    p.kst("register", v);
+    let v = p.addprov(LOCAL, s("Default"), IF_HASH, s("SHA256"), s(PROV), PRIORITY_TOP);
+    p.kst("add-top", v);
+    p.args(LOCAL, s("Default"), IF_HASH, s("SHA256"));
+    p.klist("providers", Query::FunctionProviders);
+    p.args(0, None, IF_HASH, s("SHA256"));
+    p.kresolve("resolve-first");
+    p.kopen("open-null", "SHA256", None);
+    p.kopen("open-ms", "SHA256", Some(MS));
+    p.kopen("open-prov", "SHA256", Some(PROV));
+    p.kenump("enum", "SHA256");
+    p.line("precedence", "child", None, "");
+    p.kd("start", 0);
+    p.line("child", "open", None, "");
+    p.kopen("sha256", "SHA256", None);
+    p.kopen("sha256-ms", "SHA256", Some(MS));
+    p.kopen("sha256-prov", "SHA256", Some(PROV));
+    p.kenump("enum-sha256", "SHA256");
+    p.args(0, None, IF_HASH, s("SHA256"));
+    p.kresolve("resolve");
+    p.line("precedence", "child-exit", None, "");
+    p.raw(" 0");
+    p.line("precedence", "remove", None, "");
+    let v = p.rmprov(LOCAL, s("Default"), IF_HASH, s("SHA256"), s(PROV));
+    p.kst("remove", v);
+    p.args(LOCAL, s("Default"), IF_HASH, s("SHA256"));
+    p.klist("providers", Query::FunctionProviders);
+    let v = p.unregister(s(PROV));
+    p.kst("unregister", v);
+    let same_default = |p: &P| p.r.node(&[&ws(names::CONFIGURATION), &ws(names::LOCAL), &ws("Default")]).cloned() == d0;
+    let d = same_default(p);
+    p.ks("default-restored", if d { "yes" } else { "no" });
+    p.kopen("open-after", "SHA256", None);
+    p.register(s(PROV), 0, Some(&reg));
+    p.line("precedence", "bottom", None, "");
+    let v = p.addprov(LOCAL, s("Default"), IF_HASH, s("SHA256"), s(PROV), PRIORITY_BOTTOM);
+    p.kst("add", v);
+    p.args(0, None, IF_HASH, s("SHA256"));
+    p.a.flags = ALL_PROVIDERS;
+    p.kresolve("resolve");
+    let v = p.rmprov(LOCAL, s("Default"), IF_HASH, s("SHA256"), s(PROV));
+    p.kst("remove", v);
+    let v = p.unregister(s(PROV));
+    p.kst("unregister", v);
+    let d = same_default(p);
+    p.ks("default-restored", if d { "yes" } else { "no" });
+    p.flush();
+}
+
 // ------------------------------------------------------------ the comparison
 
 /// The differences from r1 minwine keeps, each with its reason: (line key,
@@ -1521,16 +1901,9 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     // the registry's order (D635 item 6 says "as contexts"; reported).
     ("provider-listed", "providers", "registration order"),
     ("child-view", "registered", "registration order"),
-    // D635 item 7: r1's 0xC000003E resolution, to check in r2.
+    // r1's and r2's 0xC000003E resolution, which r2's step-by-step build of
+    // the same state never answers (D639 item 3).
     ("fn-resolve", "sha256", "STATUS_DATA_ERROR unexplained"),
-    // r1 answers interface 0x10002 (Schannel) with 10 of the registry's 28
-    // cipher suites, for `Default`, `SSL` and a context listing only
-    // MinwineProbeFn (`registry-fn-configured-value 00010002 name=Functions
-    // ... MinwineProbeFn`): a policy list r1 does not print
-    // ([`enum_family_follows_r1`]); reported.
-    ("fn-interfaces", "0x10002", "Schannel policy list"),
-    ("enum-ctx-Default-0x10002", "functions", "Schannel policy list"),
-    ("enum-ctx-SSL-0x10002", "functions", "Schannel policy list"),
     // Padding words 26100 leaves unset (D635 item 5).
     ("registered-ms-hash-own", "same-layout", "padding"),
 ];
@@ -1597,10 +1970,15 @@ fn words_match(ours: &str, theirs: &str) -> bool {
 
 /// r1's lines of family `fam`, from its begin line to the next family's.
 fn r1_family(fam: &str) -> Vec<&'static str> {
+    run_family(R1, fam)
+}
+
+/// A run's lines of family `fam`, from its begin line to the next family's.
+fn run_family(text: &'static str, fam: &str) -> Vec<&'static str> {
     let begin = format!("observe begin-{fam} ");
     let mut on = false;
     let mut out = Vec::new();
-    for l in R1.lines() {
+    for l in text.lines() {
         if l.starts_with("observe begin-") {
             on = l == begin;
         }
@@ -1611,21 +1989,30 @@ fn r1_family(fam: &str) -> Vec<&'static str> {
     out
 }
 
-/// Replay family `fam` on r1's first dump and compare; lines whose key
-/// starts with one of `skip` are left out on both sides.
-fn check_family(fam: &str, f: fn(&mut P), skip: &[&str]) -> P {
-    let mut p = P::new();
+/// Replay family `fam` of `run` on its first dump, the families `before`
+/// first (as the probe runs them), and compare; lines whose key starts with
+/// one of `skip` are left out on both sides.
+fn check_run(run: Run, before: &[fn(&mut P)], fam: &str, f: fn(&mut P), skip: &[&str]) -> P {
+    let mut p = P::of(run);
+    run_families(&mut p, before);
+    p.out.clear();
     f(&mut p);
     let kept = |l: &str| !skip.iter().any(|k| l.split(' ').nth(1).is_some_and(|x| x.starts_with(k)));
-    let theirs: Vec<&str> = r1_family(fam).into_iter().filter(|l| kept(l)).collect();
+    let theirs: Vec<&str> = run_family(run.text, fam).into_iter().filter(|l| kept(l)).collect();
     let ours: Vec<&String> = p.out.iter().filter(|l| kept(l)).collect();
-    assert_eq!(ours.len(), theirs.len(), "{fam}: line count; ours:\n{}", p.out.join("\n"));
+    let which = if run.r2 { "r2" } else { "r1" };
+    assert_eq!(ours.len(), theirs.len(), "{which} {fam}: line count; ours:\n{}", p.out.join("\n"));
     for (o, t) in ours.iter().zip(&theirs) {
         if let Err(e) = compare(o, t) {
-            panic!("{fam}: {e}");
+            panic!("{which} {fam}: {e}");
         }
     }
     p
+}
+
+/// [`check_run`] on r1 with nothing before.
+fn check_family(fam: &str, f: fn(&mut P), skip: &[&str]) -> P {
+    check_run(RUN1, &[], fam, f, skip)
 }
 
 fn run_families(p: &mut P, fams: &[fn(&mut P)]) {
@@ -1648,15 +2035,11 @@ fn r1_first_dump_loads() {
 /// D635 items 3 and 5: every enumeration and configuration query of the
 /// seeded contexts, their blocks, sizes and errors, as r1 `enum-*`.
 ///
-/// Interface 0x10002 (Schannel's cipher suites) is left out: r1 lists 10
-/// of the 28 suites `Default` and `SSL` hold in the registry, and the same
-/// 10 for a context listing only its own name (`fn-interfaces`); that is a
-/// policy list r1 does not print (the SSL cipher suite order policy, which
-/// Microsoft documents as overriding the configuration), a setting of the
-/// runner rather than of Windows. minwine answers the context's list.
+/// Interface 0x10002 (Schannel's cipher suites) replays with r2's policy
+/// loaded (D639 item 3): the 10 suites it lists replace the 28 stored.
 #[test]
 fn enum_family_follows_r1() {
-    check_family("enum", fam_enum, &["enum-fn-Default-0x10002-", "enum-fn-SSL-0x10002-"]);
+    check_family("enum", fam_enum, &[]);
 }
 
 /// D635 item 7: resolutions, their blocks and errors, as r1 `resolve-*`.
@@ -1698,17 +2081,16 @@ fn fn_family_follows_r1() {
 }
 
 /// D635 item 6: registration, its registry form, queries by name and
-/// alias, resolution through it and unregistration, as r1 `provider-*`
-/// (`provider-open` is slice 2b's).
+/// alias, resolution through it, opening and enumerating through it
+/// (D639 item 5) and unregistration, as r1 `provider-*`.
 #[test]
 fn provider_family_follows_r1() {
     let mut p = P::new();
     run_families(&mut p, &[fam_ctx, fam_fn]);
     p.out.clear();
     fam_provider(&mut p);
-    let skip = |l: &&str| l.split(' ').nth(1) != Some("provider-open");
-    let theirs: Vec<&str> = r1_family("provider").into_iter().filter(skip).collect();
-    let ours: Vec<&str> = p.out.iter().map(|s| s.as_str()).filter(skip).collect();
+    let theirs: Vec<&str> = r1_family("provider");
+    let ours: Vec<&str> = p.out.iter().map(|s| s.as_str()).collect();
     assert_eq!(ours.len(), theirs.len(), "provider: line count; ours:\n{}", p.out.join("\n"));
     for (o, t) in ours.iter().zip(&theirs) {
         if let Err(e) = compare(o, t) {
@@ -1734,7 +2116,7 @@ fn child_family_follows_r1() {
     }
 }
 
-/// The three sizing forms on their own (D635 item 5).
+/// The three sizing forms on their own (D635 item 5, D639 item 3).
 #[test]
 fn delivery_forms() {
     let b = crate::config::block::list(0x10002, &[ws("Default"), ws("SSL")]);
@@ -1747,9 +2129,13 @@ fn delivery_forms() {
     let c = Ok(crate::config::block::config(0, 0x10004));
     assert_eq!(deliver(Query::ContextConfig, &c, Buffer::Caller(7)).action, Action::Prefix(0));
     let e = Err(NOT_FOUND);
-    assert_eq!(deliver(Query::Contexts, &e, Buffer::Allocate).size, None);
+    assert_eq!(deliver(Query::Contexts, &e, Buffer::Allocate).size, Some(384));
     assert_eq!(deliver(Query::Property, &e, Buffer::Allocate).size, Some(384));
     assert_eq!(deliver(Query::Property, &e, Buffer::Size).size, None);
+    let i = Err(INVALID_PARAMETER);
+    assert_eq!(deliver(Query::Contexts, &i, Buffer::Allocate).size, None);
+    assert_eq!(deliver(Query::Resolve { arguments_ok: false }, &i, Buffer::Allocate).size, None);
+    assert_eq!(deliver(Query::Resolve { arguments_ok: true }, &i, Buffer::Allocate).size, Some(384));
     let p = crate::config::block::property(&[1, 2, 3, 4]);
     assert_eq!((p.size(), p.size_query(), p.kind), (4, 8, Kind::Property));
 }
@@ -1837,5 +2223,61 @@ fn an_alias_in_use_collides_as_r1_priv() {
     let undo = r1_family("priv").into_iter().find(|l| l.starts_with("observe priv-undo ")).unwrap();
     for (k, v) in u {
         assert_eq!(field(undo, k), hx(v), "{k}");
+    }
+}
+
+/// D639 item 3: r2's families as the probe of 2bec83d runs them, every
+/// line compared as r1's are; the r2 family's own lines (property sizes,
+/// failure sizes, the resolution steps and property references, a NULL
+/// function configuration).
+#[test]
+fn r2_families_follow_r2() {
+    check_run(RUN2, &[], "enum", fam_enum, &[]);
+    check_run(RUN2, &[], "resolve", fam_resolve, &[]);
+    check_run(RUN2, &[], "registered", fam_registered, &[]);
+    check_run(RUN2, &[], "ctx", fam_ctx, &[]);
+    check_run(RUN2, &[fam_ctx], "fn", fam_fn, &[]);
+    check_run(RUN2, &[fam_ctx, fam_fn], "provider", fam_provider, &[]);
+    check_run(RUN2, &[fam_ctx, fam_fn, fam_provider], "child", fam_child, &[]);
+    check_run(RUN2, &[fam_ctx, fam_fn, fam_provider, fam_child], "precedence", fam_precedence, &[]);
+    check_run(RUN2, &[fam_ctx, fam_fn, fam_provider, fam_child], "r2", fam_r2, &[]);
+}
+
+/// D639 item 5: opening and enumerating follow `Default`'s resolution, as
+/// r1 `precedence-*` and `child-open` show (an absent image put first is
+/// passed by an open with no name, refused by name).
+#[test]
+fn precedence_family_follows_r1() {
+    check_run(RUN1, &[fam_ctx, fam_fn, fam_provider, fam_child], "precedence", fam_precedence, &[]);
+}
+
+/// D634 item 4: tests/guest-progs/m9_bcrypt_config.c's R2 rows are r2's
+/// lines of the replayed families, exactly as the awk line above them
+/// prints them.
+#[test]
+fn the_config_case_embeds_r2() {
+    const CASE: &str = include_str!("../../../tests/guest-progs/m9_bcrypt_config.c");
+    let awk = CASE.lines().find(|l| l.starts_with("//   awk -v F='")).unwrap();
+    let fams: Vec<&str> = awk["//   awk -v F='".len()..].split('\'').next().unwrap().split_whitespace().collect();
+    let begin = "static const char *const R2[] = {\n";
+    let start = CASE.find(begin).unwrap() + begin.len();
+    let end = CASE[start..].find("};\n// END r2").unwrap() + start;
+    let rows: Vec<&str> = CASE[start..end].lines().collect();
+    let mut want = Vec::new();
+    let mut fam = "load";
+    for l in R2.lines() {
+        let l = l.trim_end_matches('\r');
+        if let Some(b) = l.strip_prefix("observe begin-") {
+            fam = b.split(' ').next().unwrap();
+        }
+        if let Some(body) = l.strip_prefix("observe ")
+            && fams.contains(&fam)
+        {
+            want.push(format!("    \"{}\",", body.replace('\\', "\\\\").replace('"', "\\\"")));
+        }
+    }
+    assert_eq!(rows.len(), want.len(), "row count");
+    for (a, b) in rows.iter().zip(&want) {
+        assert_eq!(*a, b.as_str());
     }
 }

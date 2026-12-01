@@ -1,4 +1,4 @@
-//! Kernel facts for the host report (M9 Task 02, D216), on `rustix` (D639).
+//! Kernel facts for the host report (M9 Task 02, D216), on `rustix` (D640).
 //!
 //! The release string comes from procfs; it identifies the kernel but does not
 //! prove a feature (D218). Features are probed separately.

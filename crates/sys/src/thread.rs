@@ -9,7 +9,7 @@ use std::num::NonZeroU64;
 /// `arch_prctl` codes (`<asm/prctl.h>`). `rustix` 1.1.6 has no
 /// `arch_prctl` for GS (only `runtime::set_fs`, for libc-free processes) and
 /// `libc` 0.2.191 does not name these codes, so the two GS calls stay raw
-/// `libc::syscall`s (D639).
+/// `libc::syscall`s (D640).
 const ARCH_SET_GS: libc::c_long = 0x1001;
 const ARCH_GET_GS: libc::c_long = 0x1004;
 

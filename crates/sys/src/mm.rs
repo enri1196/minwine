@@ -633,7 +633,7 @@ impl Backing {
         let n = i64::try_from(len).map_err(|_| err(EINVAL))?;
         let flags = libc::SYNC_FILE_RANGE_WAIT_BEFORE | libc::SYNC_FILE_RANGE_WRITE | libc::SYNC_FILE_RANGE_WAIT_AFTER;
         // `rustix` 1.1.6 has no `sync_file_range`, so this one stays on `libc`
-        // (D639).
+        // (D640).
         // SAFETY: plain syscall on our own descriptor; it touches no memory.
         let r = unsafe { libc::sync_file_range(self.file.as_raw_fd(), off, n, flags) };
         if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }

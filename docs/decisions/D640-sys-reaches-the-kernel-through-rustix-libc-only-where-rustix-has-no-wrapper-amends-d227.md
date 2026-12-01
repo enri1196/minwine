@@ -1,4 +1,4 @@
-# D639. sys reaches the kernel through rustix; libc only where rustix has no wrapper (amends D227)
+# D640. sys reaches the kernel through rustix; libc only where rustix has no wrapper (amends D227)
 
 - **Status:** active
 - **Recorded:** 2026-12-01
