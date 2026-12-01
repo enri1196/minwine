@@ -626,16 +626,29 @@ pub fn import_key_pair(w: &W, import_key: u64, blob: u64, out: u64, input: u64, 
     })
 }
 
-/// `BCryptSignHash`: the arguments after the key. An asymmetric encryption
-/// table's key asks its `KeyStrength`, whose refusal is the status; its
-/// `SignHash` entry is not called (D645 item 5: r3 `asym-sign
-/// st=0xc00000bb`); past an answer, `STATUS_NOT_SUPPORTED` (to check).
+/// `BCryptSignHash`: the arguments after the key (`pPaddingInfo`,
+/// `pbInput`, `cbInput`, `pbOutput`, `cbOutput`, `pcbResult`, `dwFlags`).
+/// An asymmetric encryption table's key asks its `KeyStrength`, whose
+/// refusal is the status; its `SignHash` entry is not called (D645 item 5:
+/// r3 `asym-sign st=0xc00000bb`). Past an answer (D646 item 3, to check
+/// (probe, asymsign) in r4): a size query answers the key's length in
+/// bytes; a signature is the key's private operation, its `Decrypt` entry,
+/// over the hash with the caller's padding and flags.
 pub fn sign_hash(w: &W, a: [u64; 7]) -> u32 {
     if w.r.iface == cng::class::ASYMMETRIC_ENCRYPTION && w.r.kind == Kind::Key {
-        return match dword_property(&w.r, &KEY_STRENGTH) {
-            Ok(_) => NOT_SUPPORTED,
-            Err(e) => e,
+        let bits = match dword_property(&w.r, &KEY_STRENGTH) {
+            Ok(b) => b,
+            Err(e) => return e,
         };
+        let (info, input, cb_input, output, cb_output, result, flags) = (a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
+        if output == 0 {
+            if result == 0 {
+                return INVALID_PARAMETER;
+            }
+            ptr::write_u32(result, bits.div_ceil(8));
+            return SUCCESS;
+        }
+        return call(&w.r, Op::Decrypt, &[w.r.handle, input, cb_input, info, 0, 0, output, cb_output, result, flags]);
     }
     call(&w.r, Op::SignHash, &[w.r.handle, a[0], a[1], a[2], a[3], a[4], a[5], a[6]])
 }

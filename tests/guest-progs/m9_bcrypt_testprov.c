@@ -2,7 +2,7 @@
 // output: dll
 // cflags: -ffreestanding -fno-builtin
 //
-// M9 Task 39 slice 3 (D642 item 1, D644 item 9): a third-party CNG
+// M9 Task 39 slice 3 (D642 item 1, D644 item 9, slice 3e): a third-party CNG
 // provider for the router probe, m9_bcrypt_router_probe (D641, D642, D644).
 // It exports the seven Get*Interface functions with bcrypt_provider.h's
 // prototypes and tables (the Cryptographic Provider Development Kit's
@@ -42,10 +42,30 @@
 //   their GetProperty refuses HashBlockLength and PaddingSchemes with
 //   STATUS_NOT_SUPPORTED (recorded as usual), the properties bcrypt.dll
 //   asks at open (D644 item 2);
+// - slice 3e (the probe's families of run r4, D645 item 5's "to check"):
+//   - "Minwine Router Provider Multi": the hash table's GetProperty also
+//     answers MultiObjectLength, 8 bytes (BCRYPT_MULTI_OBJECT_LENGTH_STRUCT:
+//     cbPerObject 32, cbPerElement 24);
+//   - "Minwine Router Provider Keyed": the hash table's GetProperty also
+//     answers IsKeyedHash, DWORD 1 on an algorithm handle opened with
+//     BCRYPT_ALG_HANDLE_HMAC_FLAG (0x8), 0 on any other object;
+//   - "Minwine Router Provider Strength": the asymmetric encryption
+//     table's GetProperty also answers KeyStrength, DWORD 128 (keys and
+//     the algorithm handle);
+//   - "Minwine Router Provider Sizes": ObjectLength 200 on the hash
+//     interface's objects, 40 on the cipher interface's;
+//   - "Minwine Router Provider Odd": ObjectLength 99 (hash) and 33
+//     (cipher);
+//   - "Minwine Router Provider Enum": the full tables; its cipher and hash
+//     interfaces also answer the names MinwineEnumCipher and
+//     MinwineEnumHash, exactly as MinwineToyCipher and MinwineToyHash (the
+//     tables' OpenAlgorithmProvider takes these names from any provider:
+//     only Get*Interface keys them on the provider name);
 // - any other name: the full tables (the name is in the record).
-// The variants change the hash table only (NoProps: the hash and the
-// asymmetric encryption tables); the other interfaces answer their full
-// tables for every name except NoTable and NullTable.
+// The variants change the hash table only (NoProps and Strength: the
+// asymmetric encryption table too, Sizes and Odd the cipher table too);
+// the other interfaces answer their full tables for every name except
+// NoTable and NullTable.
 //
 // Objects. Every algorithm, hash, multi-hash, key and secret is a
 // HeapAlloc(GetProcessHeap()) block with a magic, a kind and a number from
@@ -74,8 +94,9 @@
 //   HashDigestLength DWORD 8 and HashBlockLength DWORD 16 (hash
 //   interface); PaddingSchemes DWORD 1 (asymmetric encryption interface);
 //   BlockLength DWORD 1 (cipher interface); KeyLength DWORD 8 * key length
-//   (keys); AlgorithmName the toy name with its terminator. Anything else is
-//   STATUS_NOT_SUPPORTED. A NULL output answers the size; a short one
+//   (keys); AlgorithmName the toy name with its terminator (also for an
+//   object opened as an Enum name); the variants' properties above.
+//   Anything else is STATUS_NOT_SUPPORTED. A NULL output answers the size; a short one
 //   STATUS_BUFFER_TOO_SMALL (0xC0000023) with the size. SetProperty
 //   records the name and size and succeeds.
 // - Cipher. GenerateKey takes 1..32 secret bytes as the key (key
@@ -394,6 +415,10 @@ static const WCHAR *const algname_[8] = {0,
                                          L"MinwineToyRng",
                                          L"MinwineToyKdf"};
 
+// The Enum variant's own names for the cipher and hash interfaces, answered
+// as the toy names are.
+static const WCHAR *const enumname_[3] = {0, L"MinwineEnumCipher", L"MinwineEnumHash"};
+
 static WCHAR fold_(WCHAR c) {
     return c >= 'A' && c <= 'Z' ? (WCHAR)(c + 32) : c;
 }
@@ -406,6 +431,10 @@ static int weq_(const WCHAR *a, const WCHAR *b) {
     while (*a && *a == *b)
         a++, b++;
     return *a == *b;
+}
+/// Is `alg` interface `iface`'s toy name, or (`enum_ok`) its Enum name?
+static int algok_(ULONG iface, const WCHAR *alg, int enum_ok) {
+    return wieq(alg, algname_[iface]) || (enum_ok && iface <= 2 && enumname_[iface] && wieq(alg, enumname_[iface]));
 }
 static unsigned wlen_(const WCHAR *s) {
     unsigned n = 0;
@@ -442,7 +471,7 @@ static NTS open_(ULONG iface, int fail, void **ph, const WCHAR *alg, ULONG flags
         st = ST_DEVICE_NOT_READY;
     else if (!ph || !alg)
         st = ST_INVALID_PARAMETER;
-    else if (!wieq(alg, algname_[iface]))
+    else if (!algok_(iface, alg, 1))
         st = ST_NOT_FOUND;
     else if (!(o = newobj_(K_ALG, iface)))
         st = ST_NO_MEMORY;
@@ -494,9 +523,13 @@ static NTS WINAPI e_CloseAlgorithmProvider(void *h, ULONG flags) {
     return st;
 }
 
-/// GetProperty; `noprops`: HashBlockLength and PaddingSchemes refused
-/// (the NoProps variant).
-static NTS getprop_(int noprops, void *h, const WCHAR *prop, PUCHAR out, ULONG cbOut, ULONG *pcb, ULONG flags) {
+// GetProperty's variants (the provider names of the header).
+enum { PV_FULL, PV_NOPROPS, PV_MULTI, PV_KEYED, PV_STRENGTH, PV_SIZES, PV_ODD };
+
+/// GetProperty of variant `pv`: NoProps refuses HashBlockLength and
+/// PaddingSchemes; Multi answers MultiObjectLength, Keyed IsKeyedHash,
+/// Strength KeyStrength; Sizes and Odd change ObjectLength.
+static NTS getprop_(int pv, void *h, const WCHAR *prop, PUCHAR out, ULONG cbOut, ULONG *pcb, ULONG flags) {
     LB l;
     lstart(&l, "GetProperty");
     NTS st = 0;
@@ -505,14 +538,20 @@ static NTS getprop_(int noprops, void *h, const WCHAR *prop, PUCHAR out, ULONG c
     ldata(&l, "out", out, cbOut);
     lkx(&l, "flags", flags);
     DWORD dw = 0;
+    ULONG multi[2] = {32, 24};  // BCRYPT_MULTI_OBJECT_LENGTH_STRUCT
     const void *src = &dw;
     ULONG n = 4;
+    int noprops = pv == PV_NOPROPS;
     if (o) {
         if (!prop || !pcb)
             st = ST_INVALID_PARAMETER;
-        else if (weq_(prop, L"ObjectLength"))
+        else if (weq_(prop, L"ObjectLength")) {
             dw = o->iface == 2 ? 100 : 64;
-        else if (weq_(prop, L"HashDigestLength") && o->iface == 2)
+            if (pv == PV_SIZES && (o->iface == 1 || o->iface == 2))
+                dw = o->iface == 2 ? 200 : 40;
+            else if (pv == PV_ODD && (o->iface == 1 || o->iface == 2))
+                dw = o->iface == 2 ? 99 : 33;
+        } else if (weq_(prop, L"HashDigestLength") && o->iface == 2)
             dw = 8;
         else if (weq_(prop, L"HashBlockLength") && o->iface == 2 && !noprops)
             dw = 16;
@@ -522,6 +561,13 @@ static NTS getprop_(int noprops, void *h, const WCHAR *prop, PUCHAR out, ULONG c
             dw = 1;
         else if (weq_(prop, L"KeyLength") && o->kind == K_KEY)
             dw = 8 * o->klen;
+        else if (weq_(prop, L"MultiObjectLength") && o->iface == 2 && pv == PV_MULTI) {
+            src = multi;
+            n = 8;
+        } else if (weq_(prop, L"IsKeyedHash") && o->iface == 2 && pv == PV_KEYED)
+            dw = o->kind == K_ALG && (o->flags & 8) ? 1 : 0;  // BCRYPT_ALG_HANDLE_HMAC_FLAG
+        else if (weq_(prop, L"KeyStrength") && o->iface == 3 && pv == PV_STRENGTH)
+            dw = 128;
         else if (weq_(prop, L"AlgorithmName")) {
             src = algname_[o->iface];
             n = 2 * (wlen_(algname_[o->iface]) + 1);
@@ -544,13 +590,17 @@ static NTS getprop_(int noprops, void *h, const WCHAR *prop, PUCHAR out, ULONG c
     return st;
 }
 
-static NTS WINAPI e_GetProperty(void *h, const WCHAR *prop, PUCHAR out, ULONG cbOut, ULONG *pcb, ULONG flags) {
-    return getprop_(0, h, prop, out, cbOut, pcb, flags);
-}
-static NTS WINAPI e_GetPropertyNoProps(void *h, const WCHAR *prop, PUCHAR out, ULONG cbOut, ULONG *pcb,
-                                       ULONG flags) {
-    return getprop_(1, h, prop, out, cbOut, pcb, flags);
-}
+#define GETPROP(fn, pv)                                                                                                \
+    static NTS WINAPI fn(void *h, const WCHAR *prop, PUCHAR out, ULONG cbOut, ULONG *pcb, ULONG flags) {              \
+        return getprop_(pv, h, prop, out, cbOut, pcb, flags);                                                          \
+    }
+GETPROP(e_GetProperty, PV_FULL)
+GETPROP(e_GetPropertyNoProps, PV_NOPROPS)
+GETPROP(e_GetPropertyMulti, PV_MULTI)
+GETPROP(e_GetPropertyKeyed, PV_KEYED)
+GETPROP(e_GetPropertyStrength, PV_STRENGTH)
+GETPROP(e_GetPropertySizes, PV_SIZES)
+GETPROP(e_GetPropertyOdd, PV_ODD)
 
 static NTS WINAPI e_SetProperty(void *h, const WCHAR *prop, PUCHAR in, ULONG cbIn, ULONG flags) {
     LB l;
@@ -1243,13 +1293,18 @@ typedef struct {
 _Static_assert(__builtin_offsetof(TABLE, e) == 8, "x64 table layout: entries at 8 + 8*i");
 
 #define F(f) ((void *)(f))
-#define COMMON(open) F(open), F(e_GetProperty), F(e_SetProperty), F(e_CloseAlgorithmProvider)
-#define COMMON_NOPROPS(open) F(open), F(e_GetPropertyNoProps), F(e_SetProperty), F(e_CloseAlgorithmProvider)
+#define COMMONP(open, gp) F(open), F(gp), F(e_SetProperty), F(e_CloseAlgorithmProvider)
+#define COMMON(open) COMMONP(open, e_GetProperty)
+#define COMMON_NOPROPS(open) COMMONP(open, e_GetPropertyNoProps)
 
-// BCRYPT_CIPHER_FUNCTION_TABLE
-static const TABLE cipher_t = {{1, 0},
-                               {COMMON(e_OpenCipher), F(e_GenerateKey), F(e_CEncrypt), F(e_CDecrypt), F(e_ImportKey),
-                                F(e_ExportKey), F(e_DuplicateKey), F(e_DestroyKey)}};
+// BCRYPT_CIPHER_FUNCTION_TABLE, and the Sizes and Odd variants'.
+#define CIPHERT(gp)                                                                                                    \
+    {{1, 0},                                                                                                           \
+     {COMMONP(e_OpenCipher, gp), F(e_GenerateKey), F(e_CEncrypt), F(e_CDecrypt), F(e_ImportKey), F(e_ExportKey),      \
+      F(e_DuplicateKey), F(e_DestroyKey)}}
+static const TABLE cipher_t = CIPHERT(e_GetProperty);
+static const TABLE cipher_sizes = CIPHERT(e_GetPropertySizes);
+static const TABLE cipher_odd = CIPHERT(e_GetPropertyOdd);
 // BCRYPT_HASH_FUNCTION_TABLE at 2.0, 1.0 (nine entries and two extra
 // words), 0.0, the failing open, and NoProps's.
 #define HASH5 F(e_CreateHash), F(e_HashData), F(e_FinishHash), F(e_DuplicateHash), F(e_DestroyHash)
@@ -1258,17 +1313,23 @@ static const TABLE hash_t2 = {{2, 0}, {HASH9(e_OpenHash), F(e_CreateMultiHash), 
 static const TABLE hash_t1 = {{1, 0}, {HASH9(e_OpenHash), F(e_V1Extra1), F(e_V1Extra2)}};
 static const TABLE hash_t0 = {{0, 0}, {HASH9(e_OpenHash), F(e_CreateMultiHash), F(e_ProcessMultiOperations)}};
 static const TABLE hash_fail = {{2, 0}, {HASH9(e_OpenHashFail), F(e_CreateMultiHash), F(e_ProcessMultiOperations)}};
-static const TABLE hash_noprops = {
-    {2, 0}, {COMMON_NOPROPS(e_OpenHash), HASH5, F(e_CreateMultiHash), F(e_ProcessMultiOperations)}};
-// BCRYPT_ASYMMETRIC_ENCRYPTION_FUNCTION_TABLE
-static const TABLE asym_t = {{1, 0},
-                             {COMMON(e_OpenAsym), F(e_GenerateKeyPair), F(e_FinalizeKeyPair), F(e_AEncrypt),
-                              F(e_ADecrypt), F(e_ImportKeyPair), F(e_ExportKey), F(e_DestroyKey), F(e_SignHash),
-                              F(e_VerifySignature)}};
-static const TABLE asym_noprops = {{1, 0},
-                                   {COMMON_NOPROPS(e_OpenAsym), F(e_GenerateKeyPair), F(e_FinalizeKeyPair),
-                                    F(e_AEncrypt), F(e_ADecrypt), F(e_ImportKeyPair), F(e_ExportKey), F(e_DestroyKey),
-                                    F(e_SignHash), F(e_VerifySignature)}};
+// The 2.0 table with the variants' GetProperty (NoProps, Multi, Keyed,
+// Sizes, Odd).
+#define HASHT2(gp) {{2, 0}, {COMMONP(e_OpenHash, gp), HASH5, F(e_CreateMultiHash), F(e_ProcessMultiOperations)}}
+static const TABLE hash_noprops = HASHT2(e_GetPropertyNoProps);
+static const TABLE hash_multi = HASHT2(e_GetPropertyMulti);
+static const TABLE hash_keyed = HASHT2(e_GetPropertyKeyed);
+static const TABLE hash_sizes = HASHT2(e_GetPropertySizes);
+static const TABLE hash_odd = HASHT2(e_GetPropertyOdd);
+// BCRYPT_ASYMMETRIC_ENCRYPTION_FUNCTION_TABLE, and the NoProps and
+// Strength variants'.
+#define ASYMT(gp)                                                                                                      \
+    {{1, 0},                                                                                                           \
+     {COMMONP(e_OpenAsym, gp), F(e_GenerateKeyPair), F(e_FinalizeKeyPair), F(e_AEncrypt), F(e_ADecrypt),              \
+      F(e_ImportKeyPair), F(e_ExportKey), F(e_DestroyKey), F(e_SignHash), F(e_VerifySignature)}}
+static const TABLE asym_t = ASYMT(e_GetProperty);
+static const TABLE asym_noprops = ASYMT(e_GetPropertyNoProps);
+static const TABLE asym_strength = ASYMT(e_GetPropertyStrength);
 // BCRYPT_SECRET_AGREEMENT_FUNCTION_TABLE
 static const TABLE agree_t = {{1, 0},
                               {COMMON(e_OpenAgree), F(e_SecretAgreement), F(e_DeriveKey), F(e_DestroySecret),
@@ -1287,14 +1348,32 @@ static const TABLE kdf_t = {{1, 0},
 
 // ------------------------------------------------------------ Get*Interface
 
-enum { V_FULL, V_V1, V_V0, V_FAIL, V_NOTABLE, V_NULLTABLE, V_NOPROPS, V_OTHER };
+enum {
+    V_FULL,
+    V_V1,
+    V_V0,
+    V_FAIL,
+    V_NOTABLE,
+    V_NULLTABLE,
+    V_NOPROPS,
+    V_MULTI,
+    V_KEYED,
+    V_STRENGTH,
+    V_SIZES,
+    V_ODD,
+    V_ENUM,
+    V_OTHER
+};
 
 static int variant_(const WCHAR *p) {
     static const WCHAR *const names[] = {
-        L"Minwine Router Provider",         L"Minwine Router Provider V1",
-        L"Minwine Router Provider V0",      L"Minwine Router Provider Fail",
-        L"Minwine Router Provider NoTable", L"Minwine Router Provider NullTable",
-        L"Minwine Router Provider NoProps"};
+        L"Minwine Router Provider",          L"Minwine Router Provider V1",
+        L"Minwine Router Provider V0",       L"Minwine Router Provider Fail",
+        L"Minwine Router Provider NoTable",  L"Minwine Router Provider NullTable",
+        L"Minwine Router Provider NoProps",  L"Minwine Router Provider Multi",
+        L"Minwine Router Provider Keyed",    L"Minwine Router Provider Strength",
+        L"Minwine Router Provider Sizes",    L"Minwine Router Provider Odd",
+        L"Minwine Router Provider Enum"};
     if (!p)
         return V_OTHER;
     for (int i = 0; i < (int)(sizeof names / sizeof names[0]); i++)
@@ -1315,7 +1394,7 @@ static NTS getif_(const char *name, ULONG iface, const WCHAR *prov, const WCHAR 
     const TABLE *t = 0;
     if (!pp)
         st = ST_INVALID_PARAMETER;
-    else if (iface != 6 && (!alg || !wieq(alg, algname_[iface])))
+    else if (iface != 6 && (!alg || !algok_(iface, alg, v == V_ENUM)))
         st = ST_NOT_FOUND;
     else if (v == V_NOTABLE)
         st = ST_NO_SUCH_DEVICE;
@@ -1329,9 +1408,19 @@ static NTS getif_(const char *name, ULONG iface, const WCHAR *prov, const WCHAR 
                 : v == V_V0      ? &hash_t0
                 : v == V_FAIL    ? &hash_fail
                 : v == V_NOPROPS ? &hash_noprops
+                : v == V_MULTI   ? &hash_multi
+                : v == V_KEYED   ? &hash_keyed
+                : v == V_SIZES   ? &hash_sizes
+                : v == V_ODD     ? &hash_odd
                                  : &hash_t2;
         else if (iface == 3 && v == V_NOPROPS)
             t = &asym_noprops;
+        else if (iface == 3 && v == V_STRENGTH)
+            t = &asym_strength;
+        else if (iface == 1 && v == V_SIZES)
+            t = &cipher_sizes;
+        else if (iface == 1 && v == V_ODD)
+            t = &cipher_odd;
         *pp = (void *)t;
     }
     lend(&l, st);

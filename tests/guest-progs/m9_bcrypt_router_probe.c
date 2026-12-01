@@ -1,7 +1,7 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -fasynchronous-unwind-tables -D_WIN32_WINNT=0x0A00
 //
-// M9 Task 39 slice 3 (D642 item 2, D643 item 2, D644 item 9): an
+// M9 Task 39 slice 3 (D642 item 2, D643 item 2, D644 item 9, slice 3e): an
 // observation-only probe of bcrypt.dll's router for third-party CNG
 // providers on native Windows, for the points D641 and D644 mark "to check
 // (probe, <family>)": which spellings of the provider and algorithm reach a
@@ -46,7 +46,11 @@
 // provider's file name from System32 only), and the toy algorithms'
 // functions in the Default context. The image family registers "Minwine
 // Router Provider Image" by bare name, full System32 path, a path whose
-// directory does not exist, and r1's path next to this program.
+// directory does not exist, and r1's path next to this program. Slice 3e's
+// families register "... Multi", "... Keyed", "... Strength", "... Sizes",
+// "... Odd", "... Enum", "... Order C", "... Order A" and "... Order B"
+// the same way, each inside its own family, and unregister them before it
+// ends (setup's and cleanup's sweep also remove them, uncounted).
 //
 // Processes (D644 item 9). The program itself runs the setup family
 // (removes leftovers of an earlier run, copies the provider into the
@@ -67,12 +71,67 @@
 // unnamed-notabletop, unnamed-failtop, unnamed-failonly,
 // unnamed-nopropstop, unnamed-cache (one Default configuration each,
 // restored by the child), cipher, asym, agree, sign, rng, kdf, mix,
-// lifetime, nulltable (the NULL table, which crashes Windows' bcrypt.dll)
-// and noprops; cleanup. Each runs in its own thread (m9probe.h's runner,
+// lifetime, nulltable (the NULL table, which crashes Windows' bcrypt.dll),
+// noprops, and slice 3e's multi, pbkdf2, asymsign, enumalg, objlen and
+// provorder; cleanup. Each runs in its own thread (m9probe.h's runner,
 // at most 60 s, exceptions caught). "--skip-<family>" on the command line
 // leaves a family out ("--skip-unnamed" every unnamed-* family). bcrypt.dll
 // and advapi32's registry functions are resolved at run time, so the probe
 // also runs where exports are missing.
+//
+// Slice 3e's families (run r4; D645 item 5's, item 2's and item 8's "to
+// check"). They come after r3's, and r3's families, setup and cleanup print
+// what they printed in r3, so r3's lines stay comparable
+// (m9_bcrypt_router runs the probe with "--skip-<family>" for these six).
+// - multi: "... Multi" (hash) answers MultiObjectLength (32 per object, 24
+//   per element). BCryptGetProperty ObjectLength and MultiObjectLength
+//   (size query, a 4-byte buffer, 8 bytes printed as two decimals), then
+//   BCryptCreateMultiHash(2 hashes) with no buffer, with a buffer of the
+//   router's ObjectLength and with one of the router's per object + 2 *
+//   per element; each multi-hash processes "abc" into hash 0 and "xy" into
+//   hash 1, finishes both (out0, out1; the toy hash of the provider's
+//   header) and is destroyed.
+// - pbkdf2: "... Keyed" (hash) answers IsKeyedHash. On a handle opened
+//   with BCRYPT_ALG_HANDLE_HMAC_FLAG: IsKeyedHash, then
+//   BCryptDeriveKeyPBKDF2(password "pw", salt "salt") with 2 iterations
+//   and 16 bytes, and 1 iteration and 8 bytes; on a handle opened without
+//   the flag: IsKeyedHash and the 2-iteration derivation (a refusal is
+//   expected). Recomputing an output, assuming bcrypt.dll keeps RFC 8018's
+//   PBKDF2 with the provider's keyed hash as its PRF (hLen 8, the
+//   provider's HashDigestLength): PRF(X) is the toy hash of the provider's
+//   header created with secret "pw" over the bytes X (its initial state
+//   "MWTOYHSH" XOR "pwpwpwpw"); block i (from 1) is T_i = U_1 ^ ... ^ U_c
+//   with U_1 = PRF("salt" || i as 4 big-endian bytes) and U_j =
+//   PRF(U_(j-1)); the output is T_1 || T_2 ... cut to its length.
+// - asymsign: "... Strength" (asymmetric encryption) answers KeyStrength
+//   128. KeyStrength on the handle and on a 512-bit key pair, then
+//   BCryptSignHash (no padding information, flags 0; size query, then
+//   data) over an 8-byte and a 16-byte hash, and BCryptVerifySignature with
+//   each signature sign returned, with signatures the toy Encrypt maps
+//   back onto the hash (sig[i] = hash[i] ^ k[i % 8] ^ 0xA5, k[i] =
+//   (BYTE)(512 + 17 * i)), and with a wrong one (the 8-byte computed one,
+//   first byte flipped).
+// - enumalg: BCryptEnumAlgorithms' full lists (operations 0 and
+//   BCRYPT_HASH_OPERATION) as "list=<name>:<class>:<flags>,..." before
+//   "... Enum" is registered (MinwineEnumCipher, interface 1;
+//   MinwineEnumHash, interface 2), while it is (with BCryptEnumProviders
+//   of both names, and an open and close of each by name) and after it is
+//   unregistered.
+// - objlen: "... Sizes" (hash ObjectLength 200, cipher 40), then "... Odd"
+//   (99, 33), each registered for the cipher and hash interfaces: the
+//   router's ObjectLength of each handle, then BCryptCreateHash and
+//   BCryptGenerateSymmetricKey into a buffer of exactly that length and
+//   into none (the records show what reaches the provider).
+// - provorder: "... Order C", "... Order A" and "... Order B" registered
+//   in that order, 100 ms apart (hash, MinwineToyHash); BCryptEnumProviders
+//   lists the ten registrations; then each of the ten registrations' key
+//   under Providers with its subkeys ("key providers <path>
+//   time-rank=<n>", then "value providers <path> name= type= len= data="
+//   as the cleanup's dumps print values), and the values directly under
+//   Providers and Configuration. time-rank is the key's LastWriteTime
+//   (RegQueryInfoKeyW) as a dense rank among every dumped key, 1 the
+//   oldest; no time prints. Then the three are unregistered and
+//   BCryptEnumProviders lists again.
 //
 // Header values (structures, flags, property and blob names) are those of
 // the Windows SDK's bcrypt.h and the CPDK's bcrypt_provider.h as
@@ -269,6 +328,23 @@ static const WCHAR *const pnames_[NVAR] = {PROV,           PROV L" V1",        P
                                            PROV L" NoTable", PROV L" NullTable", PROV L" NoProps"};
 static const char *const pkeys_[NVAR] = {"prov", "v1", "v0", "fail", "notable", "nulltable", "noprops"};
 static const WCHAR *const algs_[8] = {0, A_CIPHER, A_HASH, A_ASYM, A_AGREE, A_SIGN, A_RNG, A_KDF};
+
+// Slice 3e's providers (the families after noprops): each registered and
+// unregistered inside its own family; the sweep removes leftovers silently.
+#define PROV_MULTI PROV L" Multi"
+#define PROV_KEYED PROV L" Keyed"
+#define PROV_STRENGTH PROV L" Strength"
+#define PROV_SIZES PROV L" Sizes"
+#define PROV_ODD PROV L" Odd"
+#define PROV_ENUM PROV L" Enum"
+#define A_ENUM_CIPHER L"MinwineEnumCipher"
+#define A_ENUM_HASH L"MinwineEnumHash"
+// The provorder family's registrations, in registration order (their
+// names sort A, B, C).
+static const WCHAR *const onames_[3] = {PROV L" Order C", PROV L" Order A", PROV L" Order B"};
+static const char *const okeys_[3] = {"order-c", "order-a", "order-b"};
+static const WCHAR *const xnames_[] = {PROV_MULTI, PROV_KEYED, PROV_STRENGTH, PROV_SIZES, PROV_ODD,
+                                       PROV_ENUM,  onames_[0], onames_[1],    onames_[2]};
 
 // ------------------------------------------------------------ the provider's records
 
@@ -601,6 +677,20 @@ static IMGREG_ um_all_ = {sysname_, 7, ifs_all_};
 static IMGREG_ um_hash_ = {sysname_, 1, ifs_hash_};
 static PROVREG_ reg_all_ = {0, 0, &um_all_, 0};
 static PROVREG_ reg_hash_ = {0, 0, &um_hash_, 0};
+// Slice 3e: the asymmetric encryption interface only (Strength); the cipher
+// and hash interfaces (Sizes, Odd); the Enum names (Enum).
+static IFREG_ *ifs_asym_[1] = {&if_[2]};
+static IFREG_ *ifs_ch_[2] = {&if_[0], &if_[1]};
+static WCHAR *fne1_[] = {(WCHAR *)A_ENUM_CIPHER};
+static WCHAR *fne2_[] = {(WCHAR *)A_ENUM_HASH};
+static IFREG_ ife_[2] = {{1, P_CRYPT_LOCAL, 1, fne1_}, {2, P_CRYPT_LOCAL, 1, fne2_}};
+static IFREG_ *ifs_enum_[2] = {&ife_[0], &ife_[1]};
+static IMGREG_ um_asym_ = {sysname_, 1, ifs_asym_};
+static IMGREG_ um_ch_ = {sysname_, 2, ifs_ch_};
+static IMGREG_ um_enum_ = {sysname_, 2, ifs_enum_};
+static PROVREG_ reg_asym_ = {0, 0, &um_asym_, 0};
+static PROVREG_ reg_ch_ = {0, 0, &um_ch_, 0};
+static PROVREG_ reg_enum_ = {0, 0, &um_enum_, 0};
 
 // ------------------------------------------------------------ the registry digest
 // As m9_bcrypt_config_probe's: every key and value below HKLM\<root>,
@@ -968,7 +1058,8 @@ static void default_restore(const char *a) {
 }
 
 /// Undo whatever an earlier run (or this one) left: the toy functions'
-/// providers in Default, the functions, the seven registrations.
+/// providers in Default, the functions, the seven registrations (and,
+/// uncounted, slice 3e's).
 static void sweep(const char *a) {
     int fp = 0, fn = 0, un = 0;
     for (ULONG i = 1; i <= 7; i++)
@@ -985,6 +1076,10 @@ static void sweep(const char *a) {
         CALL(pUnregProv, pnames_[v]);
         un += ok();
     }
+    // Slice 3e's registrations, which their families remove themselves:
+    // silently, so the counts stay r3's.
+    for (unsigned i = 0; i < N(xnames_); i++)
+        CALL(pUnregProv, xnames_[i]);
     L(a);
     kd("fnprov-removed", fp);
     kd("fn-removed", fn);
@@ -1766,6 +1861,497 @@ static void fam_noprops(void) {
     close_("close", h);
 }
 
+// ------------------------------------------------------------ slice 3e helpers
+
+/// "<a>-<b>" in one of eight rotating buffers (line keys built at run time).
+static const char *K(const char *a, const char *b) {
+    static char kb[8][64];
+    static unsigned kn;
+    char *d = kb[kn++ % 8];
+    unsigned n = 0;
+    for (const char *p = a; *p && n < 62; p++)
+        d[n++] = *p;
+    d[n++] = '-';
+    for (const char *p = b; *p && n < 63; p++)
+        d[n++] = *p;
+    d[n] = 0;
+    return d;
+}
+
+/// Registers `name` (after removing any leftover, silently): " st=" on <a>.
+static void xreg(const char *a, const WCHAR *name, PROVREG_ *r) {
+    CALL(pUnregProv, name);
+    CALL(pRegProv, name, 0, r);
+    L(a);
+    kst("st");
+    nl();
+}
+
+static void xunreg(const char *a, const WCHAR *name) {
+    CALL(pUnregProv, name);
+    L(a);
+    kst("st");
+    kload();
+    nl();
+}
+
+/// A hash (or multi-hash) create's line: " st= h= at-buffer= size=[ tpob=]".
+static void kcreate(BH h, unsigned off, ULONG cb, int buffer) {
+    kst("st");
+    kh("h", h);
+    kat(h, buffer ? rbase_ + off : 0);
+    kd("size", cb);
+    if (buffer)
+        kyn("tpob", tpob_at(off));
+}
+
+// ------------------------------------------------------------ multi
+
+/// ProcessMultiOperations on `mh` (two hashes: "abc" and "xy", then both
+/// finished), then its destroy.
+static void multi_run(const char *a, BH mh) {
+    UCHAR m0[8], m1[8];
+    fill(m0, 8, 0xEE);
+    fill(m1, 8, 0xEE);
+    MHOP_ ops[4] = {{0, 1, (UCHAR *)"abc", 3}, {1, 1, (UCHAR *)"xy", 2}, {0, 2, m0, 8}, {1, 2, m1, 8}};
+    CALL(pProcessMulti, mh, 1, ops, sizeof ops, 0);
+    L2(a, "process");
+    kst("st");
+    khex("out0", m0, 8);
+    khex("out1", m1, 8);
+    nl();
+    destroy_(K(a, "destroy"), pDestroyHash, mh);
+}
+
+/// D645 item 5: BCryptCreateMultiHash on a provider that answers
+/// MultiObjectLength (32 per object, 24 per element): with no buffer, with
+/// a buffer of the router's ObjectLength, and with one of the router's
+/// MultiObjectLength for two hashes (per object + 2 * per element).
+static void fam_multi(void) {
+    xreg("register", PROV_MULTI, &reg_hash_);
+    BH h = open_("open", A_HASH, PROV_MULTI, 0);
+    if (!skipped(h)) {
+        ULONG objlen = prop_dword("prop-objlen", h, L"ObjectLength");
+        ULONG res = PAT_U32, res2 = PAT_U32, res3 = PAT_U32, ml[2] = {PAT_U32, PAT_U32};
+        UCHAR shortbuf[4];
+        CALL(pGet, h, L"MultiObjectLength", 0, 0, &res, 0);
+        L("prop-multilen");
+        kst("size");
+        kcb("size-res", res);
+        CALL(pGet, h, L"MultiObjectLength", shortbuf, 4, &res2, 0);
+        kst("short");
+        kcb("short-res", res2);
+        CALL(pGet, h, L"MultiObjectLength", (UCHAR *)ml, 8, &res3, 0);
+        kst("st");
+        kcb("res", res3);
+        int mgood = ok();
+        if (mgood) {
+            kcb("per-object", ml[0]);
+            kcb("per-element", ml[1]);
+        }
+        nl();
+        zero(rbase_, 16384);
+        BH mh = PAT_PTR;
+        CALL(pCreateMulti, h, &mh, 2, 0, 0, 0, 0, 0);
+        L("create-null");
+        kcreate(mh, 0, 0, 0);
+        nl();
+        if (ok() && mh != PAT_PTR)
+            multi_run("null", mh);
+        ULONG cb = objlen && objlen <= 4096 ? objlen : 64;
+        mh = PAT_PTR;
+        CALL(pCreateMulti, h, &mh, 2, rbase_, cb, 0, 0, 0);
+        L("create-objlen");
+        kcreate(mh, 0, cb, 1);
+        nl();
+        if (ok() && mh != PAT_PTR)
+            multi_run("objlen", mh);
+        if (mgood && ml[0] <= 4096 && ml[1] <= 2048) {
+            cb = ml[0] + 2 * ml[1];
+            mh = PAT_PTR;
+            CALL(pCreateMulti, h, &mh, 2, rbase_ + 8192, cb, 0, 0, 0);
+            L("create-multilen");
+            kcreate(mh, 8192, cb, 1);
+            nl();
+            if (ok() && mh != PAT_PTR)
+                multi_run("multilen", mh);
+        } else {
+            L("create-multilen");
+            ks("skipped", "no-multilen");
+            nl();
+        }
+        close_("close", h);
+    }
+    xunreg("unregister", PROV_MULTI);
+}
+
+// ------------------------------------------------------------ pbkdf2
+
+/// BCryptDeriveKeyPBKDF2(password "pw", salt "salt", `iters`, `n` bytes).
+static void pbkdf2_(const char *a, BH h, ULONGLONG iters, ULONG n) {
+    UCHAR o[64];
+    fill(o, sizeof o, 0xEE);
+    CALL(pPbkdf2, h, (UCHAR *)"pw", 2, (UCHAR *)"salt", 4, iters, o, n, 0);
+    L(a);
+    kst("st");
+    if (ok())
+        khex("out", o, n);
+    nl();
+}
+
+/// D645 item 5: BCryptDeriveKeyPBKDF2 past IsKeyedHash, on a handle opened
+/// with BCRYPT_ALG_HANDLE_HMAC_FLAG (IsKeyedHash 1) and on one without (0).
+static void fam_pbkdf2(void) {
+    xreg("register", PROV_KEYED, &reg_hash_);
+    BH hm = open_("open-hmac", A_HASH, PROV_KEYED, 8);
+    if (hm) {
+        prop_dword("hmac-prop-keyed", hm, L"IsKeyedHash");
+        pbkdf2_("hmac-2-16", hm, 2, 16);
+        pbkdf2_("hmac-1-8", hm, 1, 8);
+        close_("close-hmac", hm);
+    }
+    BH h = open_("open-plain", A_HASH, PROV_KEYED, 0);
+    if (h) {
+        prop_dword("plain-prop-keyed", h, L"IsKeyedHash");
+        pbkdf2_("plain-2-16", h, 2, 16);
+        close_("close-plain", h);
+    }
+    xunreg("unregister", PROV_KEYED);
+}
+
+// ------------------------------------------------------------ asymsign
+
+/// BCryptSignHash(no padding info, flags 0): size query, then data; the
+/// signature's size or 0.
+static ULONG asign(const char *a, BH k, UCHAR *hash, ULONG n, UCHAR *sig) {
+    ULONG res = PAT_U32, res2 = PAT_U32;
+    CALL(pSignHash, k, 0, hash, n, 0, 0, &res, 0);
+    L(a);
+    kst("size");
+    kcb("size-res", res);
+    fill(sig, 256, 0xEE);
+    CALL(pSignHash, k, 0, hash, n, sig, 256, &res2, 0);
+    kres(res2, sig);
+    nl();
+    return ok() && res2 != PAT_U32 && res2 <= 256 ? res2 : 0;
+}
+
+static void averify(const char *a, BH k, UCHAR *hash, ULONG n, UCHAR *sig, ULONG cbsig) {
+    if (!sig) {
+        L(a);
+        ks("skipped", "no-signature");
+        nl();
+        return;
+    }
+    CALL(pVerify, k, 0, hash, n, sig, cbsig, 0);
+    L(a);
+    kst("st");
+    kd("sig-len", cbsig);
+    nl();
+}
+
+/// D645 item 5: an asymmetric encryption key whose KeyStrength is answered
+/// (128): BCryptSignHash, and BCryptVerifySignature with the signature
+/// sign returned, with one the toy Encrypt maps back onto the hash, and
+/// with a wrong one.
+static void fam_asymsign(void) {
+    xreg("register", PROV_STRENGTH, &reg_asym_);
+    BH a = open_("open", A_ASYM, PROV_STRENGTH, 0);
+    if (!skipped(a)) {
+        prop_dword("prop-strength", a, L"KeyStrength");
+        BH k = genkp("keypair", a, 512);
+        if (k) {
+            prop_dword("key-prop-strength", k, L"KeyStrength");
+            static UCHAR h8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+            static UCHAR h16[16] = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+                                    0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f};
+            static UCHAR s8[256], s16[256];
+            ULONG n8 = asign("sign8", k, h8, 8, s8);
+            ULONG n16 = asign("sign16", k, h16, 16, s16);
+            averify("verify8-signed", k, h8, 8, n8 ? s8 : 0, n8);
+            averify("verify16-signed", k, h16, 16, n16 ? s16 : 0, n16);
+            // The toy Encrypt: out[i] = in[i] ^ k[i % 8] ^ 0xA5 with
+            // k[i] = (BYTE)(512 + 17 * i); so sig[i] = hash[i] ^ k[i % 8]
+            // ^ 0xA5 encrypts back onto the hash.
+            UCHAR c8[8], c16[16];
+            for (ULONG i = 0; i < 16; i++) {
+                UCHAR kb = (UCHAR)(512 + 17 * (i % 8));
+                if (i < 8)
+                    c8[i] = (UCHAR)(h8[i] ^ kb ^ 0xA5);
+                c16[i] = (UCHAR)(h16[i] ^ kb ^ 0xA5);
+            }
+            averify("verify8-computed", k, h8, 8, c8, 8);
+            averify("verify16-computed", k, h16, 16, c16, 16);
+            c8[0] ^= 1;
+            averify("verify8-wrong", k, h8, 8, c8, 8);
+            destroy_("destroy", pDestroyKey, k);
+        }
+        close_("close", a);
+    }
+    xunreg("unregister", PROV_STRENGTH);
+}
+
+// ------------------------------------------------------------ enumalg
+
+/// " st=<status>[ count=<n> list=<name>:<class>:<flags>,...]" of
+/// BCryptEnumAlgorithms(`ops`).
+static void kenumall(ULONG ops) {
+    ULONG c = 0;
+    void *p = 0;
+    CALL(pEnumAlgs, ops, &c, &p, 0);
+    kst("st");
+    if (ok() && p) {
+        kd("count", c);
+        sp("list");
+        if (!c)
+            out("-");
+        for (ULONG i = 0; i < c; i++) {
+            const ALGID_ *x = (const ALGID_ *)p + i;
+            if (i)
+                out(",");
+            put_name(x->pszName, x->pszName ? wlen(x->pszName) : 0);
+            out(":");
+            hex(x->dwClass);
+            out(":");
+            hex(x->dwFlags);
+        }
+        if (pFree)
+            pFree(p);
+    }
+}
+
+static void enumalg_(const char *stage) {
+    L2(stage, "all");
+    kenumall(0);
+    nl();
+    L2(stage, "hash");
+    kenumall(2);  // BCRYPT_HASH_OPERATION
+    nl();
+}
+
+/// D645 item 8: where BCryptEnumAlgorithms puts a registered provider's
+/// algorithms, and with which class and flags.
+static void fam_enumalg(void) {
+    enumalg_("before");
+    xreg("register", PROV_ENUM, &reg_enum_);
+    enumalg_("registered");
+    L("providers");
+    kenump("hash", A_ENUM_HASH);
+    kenump("cipher", A_ENUM_CIPHER);
+    nl();
+    BH h = open_("open-hash", A_ENUM_HASH, PROV_ENUM, 0);
+    close_("close-hash", h);
+    BH c = open_("open-cipher", A_ENUM_CIPHER, PROV_ENUM, 0);
+    close_("close-cipher", c);
+    xunreg("unregister", PROV_ENUM);
+    enumalg_("after");
+}
+
+// ------------------------------------------------------------ objlen
+
+/// One provider whose ObjectLength is not the toy's 100/64: the router's
+/// answer, and creates into a buffer of exactly that length and into none.
+static void objlen_one(const char *pk, const WCHAR *name) {
+    xreg(K(pk, "register"), name, &reg_ch_);
+    BH h = open2(pk, "open-hash", A_HASH, name, 0, 1);
+    BH c = open2(pk, "open-cipher", A_CIPHER, name, 0, 1);
+    zero(rbase_, 16384);
+    if (h) {
+        ULONG hl = prop_dword(K(pk, "hash-objlen"), h, L"ObjectLength");
+        ULONG cb = hl && hl <= 4096 ? hl : 64;
+        BH x = PAT_PTR;
+        CALL(pCreateHash, h, &x, rbase_, cb, 0, 0, 0);
+        L2(pk, "hash-create-buffer");
+        kcreate(x, 0, cb, 1);
+        nl();
+        if (!ok() || x == PAT_PTR)
+            x = 0;
+        BH y = PAT_PTR;
+        CALL(pCreateHash, h, &y, 0, 0, 0, 0, 0);
+        L2(pk, "hash-create-null");
+        kcreate(y, 0, 0, 0);
+        nl();
+        if (!ok() || y == PAT_PTR)
+            y = 0;
+        if (x) {
+            hdata(K(pk, "hash-data"), x, "abc");
+            hfinish(K(pk, "hash-finish"), x, 8);
+        }
+        destroy_(K(pk, "hash-destroy-buffer"), pDestroyHash, x);
+        destroy_(K(pk, "hash-destroy-null"), pDestroyHash, y);
+    }
+    if (c) {
+        ULONG kl = prop_dword(K(pk, "cipher-objlen"), c, L"ObjectLength");
+        ULONG cb = kl && kl <= 4096 ? kl : 64;
+        BH k1 = genkey(K(pk, "key-buffer"), c, rbase_ + 8192, cb, "objlenkey");
+        L2(pk, "key-buffer-tpob");
+        kd("size", cb);
+        kyn("tpob", tpob_at(8192));
+        nl();
+        BH k2 = genkey(K(pk, "key-null"), c, 0, 0, "objlenkey");
+        destroy_(K(pk, "key-destroy-buffer"), pDestroyKey, k1);
+        destroy_(K(pk, "key-destroy-null"), pDestroyKey, k2);
+    }
+    close_(K(pk, "close-hash"), h);
+    close_(K(pk, "close-cipher"), c);
+    xunreg(K(pk, "unregister"), name);
+}
+
+/// D645 item 2's open point: do the hash and key headers and overheads
+/// depend on the object kind or on the provider's length?
+static void fam_objlen(void) {
+    objlen_one("sizes", PROV_SIZES);
+    objlen_one("odd", PROV_ODD);
+}
+
+// ------------------------------------------------------------ provorder
+
+#define OK_MAX 192
+static unsigned long long ot_[OK_MAX];
+static LONG oq_[OK_MAX];
+static unsigned nok_, ototal_;  // keys visited in this pass; in pass 0
+
+/// The dense rank (1: oldest) of key `i`'s LastWriteTime among the keys
+/// whose time was read.
+static unsigned orank(unsigned i) {
+    unsigned n = ototal_ < OK_MAX ? ototal_ : OK_MAX, r = 1;
+    for (unsigned j = 0; j < n; j++) {
+        if (oq_[j] || ot_[j] >= ot_[i])
+            continue;
+        int dup = 0;
+        for (unsigned m = 0; m < j; m++)
+            if (!oq_[m] && ot_[m] == ot_[j])
+                dup = 1;
+        r += !dup;
+    }
+    return r;
+}
+
+/// The key rfull_ (`tree`'s root is rfull_'s first `rootlen` characters):
+/// pass 0 reads every key's LastWriteTime (RegQueryInfoKeyW); pass 1
+/// prints "key <tree> <path> time-rank=<n>" and each value as the
+/// registry digests print them. `recurse`: its subkeys too.
+static void owalk(int pass, const char *tree, unsigned rootlen, int depth, int recurse) {
+    HKEY k = 0;
+    LONG r = RegOpenKeyExW(HKEY_LOCAL_MACHINE, rfull_, 0, KEY_READ, &k);
+    const WCHAR *rel = rfull_ + rootlen + (rfull_[rootlen] == '\\' ? 1 : 0);
+    unsigned idx = nok_++;
+    if (r != 0) {
+        if (idx < OK_MAX)
+            oq_[idx] = r;
+        if (pass) {
+            L("key");
+            out(" ");
+            out(tree);
+            out(" ");
+            put_regpath(rel);
+            kd("error", r);
+            nl();
+        }
+        return;
+    }
+    if (!pass) {
+        FILETIME ft;
+        zero(&ft, sizeof ft);
+        LONG q = RegQueryInfoKeyW(k, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, &ft);
+        if (idx < OK_MAX) {
+            oq_[idx] = q;
+            ot_[idx] = ((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+        }
+    } else {
+        L("key");
+        out(" ");
+        out(tree);
+        out(" ");
+        put_regpath(rel);
+        if (idx >= OK_MAX)
+            ks("time-rank", "overflow");
+        else if (oq_[idx])
+            kd("time-error", oq_[idx]);
+        else
+            kd("time-rank", orank(idx));
+        nl();
+        for (DWORD i = 0;; i++) {
+            DWORD nn = N(rname_), t = 0, sz = sizeof rval_;
+            if (RegEnumValueW(k, i, rname_, &nn, 0, &t, rval_, &sz) != 0)
+                break;
+            L("value");
+            out(" ");
+            out(tree);
+            out(" ");
+            put_regpath(rel);
+            out(" name=");
+            put_name(rname_, nn);
+            kd("type", t);
+            kd("len", sz);
+            sp("data");
+            if ((t == REG_SZ || t == REG_EXPAND_SZ || t == REG_MULTI_SZ) && sz % 2 == 0 && sz <= 16384)
+                put_name((const WCHAR *)rval_, sz / 2);
+            else
+                put_bytes(rval_, sz);
+            nl();
+        }
+    }
+    if (recurse && depth < 12) {
+        for (DWORD i = 0;; i++) {
+            WCHAR sub[256];
+            DWORD nn = N(sub);
+            if (RegEnumKeyExW(k, i, sub, &nn, 0, 0, 0, 0) != 0)
+                break;
+            unsigned len = wlen(rfull_);
+            if (len + 1 + nn + 1 >= N(rfull_))
+                continue;
+            rfull_[len] = '\\';
+            for (DWORD j = 0; j < nn; j++)
+                rfull_[len + 1 + j] = sub[j];
+            rfull_[len + 1 + nn] = 0;
+            owalk(pass, tree, rootlen, depth + 1, recurse);
+            rfull_[len] = 0;
+        }
+    }
+    RegCloseKey(k);
+}
+
+/// Every registration's tree (setup's seven, then the three of this
+/// family, in registration order), then the values directly under
+/// Providers and under Configuration.
+static void odump(int pass) {
+    nok_ = 0;
+    unsigned pl = wlen(PROV_ROOT);
+    for (int i = 0; i < NVAR + 3; i++) {
+        WCHAR *e = wput(rfull_, PROV_ROOT);
+        wput(wput(e, L"\\"), i < NVAR ? pnames_[i] : onames_[i - NVAR]);
+        owalk(pass, "providers", pl, 0, 1);
+    }
+    wput(rfull_, PROV_ROOT);
+    owalk(pass, "providers", pl, 0, 0);
+    wput(rfull_, CFG_ROOT);
+    owalk(pass, "configuration", wlen(CFG_ROOT), 0, 0);
+    if (!pass)
+        ototal_ = nok_;
+}
+
+/// D645 item 8: where 26100 keeps BCryptEnumProviders' registration order.
+/// Three providers registered C, A, B (100 ms apart), then the ten
+/// registrations' keys and values, each key's LastWriteTime as a rank.
+static void fam_provorder(void) {
+    for (int i = 0; i < 3; i++) {
+        if (i)
+            Sleep(100);
+        xreg(K("register", okeys_[i]), onames_[i], &reg_hash_);
+    }
+    L("enum");
+    kenump("providers", A_HASH);
+    nl();
+    odump(0);
+    odump(1);
+    for (int i = 0; i < 3; i++)
+        xunreg(K("unregister", okeys_[i]), onames_[i]);
+    L("enum-after");
+    kenump("providers", A_HASH);
+    nl();
+}
+
 // ------------------------------------------------------------ cleanup
 
 static void fam_cleanup(void) {
@@ -1825,7 +2411,15 @@ static const FAM children_[] = {{"image", fam_image},
                                 {"mix", fam_mix},
                                 {"lifetime", fam_lifetime},
                                 {"nulltable", fam_nulltable},
-                                {"noprops", fam_noprops}};
+                                {"noprops", fam_noprops},
+                                // Slice 3e (run r4); after r3's families, so
+                                // r3's lines stay comparable.
+                                {"multi", fam_multi},
+                                {"pbkdf2", fam_pbkdf2},
+                                {"asymsign", fam_asymsign},
+                                {"enumalg", fam_enumalg},
+                                {"objlen", fam_objlen},
+                                {"provorder", fam_provorder}};
 
 static WCHAR selfpath_[MAX_PATH + 1];
 static WCHAR childcmd_[MAX_PATH + 64];

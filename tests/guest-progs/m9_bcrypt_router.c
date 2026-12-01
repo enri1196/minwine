@@ -11,7 +11,11 @@
 //
 // The program compiles the probe itself (m9_bcrypt_router_probe.c, included
 // below with its entry renamed probe_entry). Run with no argument, it starts
-// itself as "<this program>" --probe, with stdout and stderr on one pipe,
+// itself as "<this program>" --probe --skip-multi --skip-pbkdf2
+// --skip-asymsign --skip-enumalg --skip-objlen --skip-provorder (r3's
+// families only: those six are slice 3e's, run r4's, compared once r4 is
+// filed; the probe's six "observe family-skipped <family>" lines are left
+// out of the comparison), with stdout and stderr on one pipe,
 // reads every line the child prints and compares them, in order, with r3's
 // lines (R3 below, every line of r3's stdout, copied verbatim by the sed
 // line; crates/cng's test the_router_case_embeds_r3 keeps the copy equal to
@@ -851,9 +855,25 @@ static unsigned glen_, gover_;
 static const char *got_[GOT_MAX];
 static unsigned ngot_;
 static WCHAR rc_self_[MAX_PATH + 1];
-static WCHAR rc_cmd_[MAX_PATH + 32];
+static WCHAR rc_cmd_[MAX_PATH + 160];
 
-/// Run this program as "--probe", keep its stdout and stderr (one pipe);
+// The probe's families after r3's (slice 3e, run r4's): skipped, and their
+// "observe family-skipped <family>" lines left out of the comparison.
+static const char *const R4_ONLY[] = {"multi", "pbkdf2", "asymsign", "enumalg", "objlen", "provorder"};
+#define R4_SKIP L" --probe --skip-multi --skip-pbkdf2 --skip-asymsign --skip-enumalg --skip-objlen --skip-provorder"
+
+/// Is `l` the probe's "observe family-skipped <f>" for one of R4_ONLY?
+static int r4_skip_line(const char *l) {
+    static const char p[] = "observe family-skipped ";
+    if (!rc_starts(l, p))
+        return 0;
+    for (unsigned i = 0; i < N(R4_ONLY); i++)
+        if (same(l + sizeof p - 1, R4_ONLY[i]))
+            return 1;
+    return 0;
+}
+
+/// Run this program as "--probe" (R4_SKIP's skips), keep its stdout and stderr (one pipe);
 /// its exit code, or -1 when it did not start, -2 when it did not end.
 static long long run_probe(void) {
     DWORD n = GetModuleFileNameW(0, rc_self_, MAX_PATH);
@@ -862,7 +882,7 @@ static long long run_probe(void) {
     *c++ = '"';
     c = wput(c, rc_self_);
     *c++ = '"';
-    wput(c, L" --probe");
+    wput(c, R4_SKIP);
     SECURITY_ATTRIBUTES sa = {sizeof sa, 0, TRUE};
     HANDLE rd = 0, wr = 0;
     if (!CreatePipe(&rd, &wr, &sa, 0))
@@ -965,7 +985,8 @@ void entry(void) {
     for (unsigned i = 0; i < NR3; i++)
         wi[nw++] = i;
     for (unsigned i = 0; i < ngot_; i++)
-        gi[ng++] = i;
+        if (!r4_skip_line(got_[i]))
+            gi[ng++] = i;
     unsigned n = nw > ng ? nw : ng;
     for (unsigned k = 0; k < n; k++) {
         const char *w = k < nw ? R3[wi[k]] : 0;
