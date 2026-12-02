@@ -1,0 +1,30 @@
+# M9 Task 41 slice 3 (D667 items 1 and 6, D668 item 3): the resource
+# language order (FindResource(Ex)W, LdrFindResource_U, user32's and
+# kernelbase's LoadStringW/A, kernel32's LoadStringBase(Ex)W, RtlLoadString
+# under the default list, a thread list, a thread UI language and a process
+# list), GetFileMUIPath and GetFileMUIInfo, MUI satellites (an LN file and
+# its it-IT and de-DE satellites, written by the probe: FindResource*,
+# LoadStringW, LdrResFindResource, LdrLoadAlternateResourceModule(Ex), the
+# unload and flush functions), the LdrRes* helpers on a generated DLL, and
+# SHLoadIndirectString (shlwapi's and kernelbase's) and RegLoadMUIStringW/A
+# (tests/guest-progs/m9_mui.c). Self-checking: Wine is not Windows here, so
+# there is no golden (D49). The program runs m9_mui_probe (compiled in) as
+# a child process ("--probe") and compares every line it prints, in order,
+# with native run r2 (GitHub run 46923264251, windows-2025, Windows Server
+# 2025 10.0.26100.33828, built from 89f94f1;
+# docs/m9-evidence/task41-mui-r2-windows/m9_mui_probe/; D668), whose lines
+# it embeds verbatim (crates/nt-layer's host test the_mui_case_embeds_r2
+# keeps the copy equal to the evidence). It leaves out the lines that read
+# Windows' own files (kernelbase.dll's and ntdll.dll's RT_MUI and
+# satellites, shell32.dll's strings; D667 item 6), the two exports of rows
+# classified wontfix (D668 item 6), and the loadcheck family (stripped
+# relocations and image placement, the module loader's: Task 46, D668 item
+# 2); the program's header names each. Native run: gh workflow run
+# m9-inherit-windows.yml --ref master -f programs=m9_mui
+# -f runner=windows-2025 (build 26100).
+exe = m9_mui.exe
+since = M9
+oracle = no
+timeout-seconds = 180
+profiles = no-display native-windows
+release-profiles = no-display native-windows

@@ -40,6 +40,7 @@ pub mod except;
 pub mod hash;
 pub mod heap;
 pub mod message;
+pub mod mui;
 pub mod number;
 pub mod path;
 pub mod time;

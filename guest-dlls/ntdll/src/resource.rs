@@ -1,10 +1,41 @@
-//! Loaded-image resource directories (D181). No data-file or MUI loading.
-//! All offsets are checked against the resource directory and SizeOfImage.
-//! Undocumented Ldr fallback/flags remain partial pending Windows evidence.
+//! Resource directories (D181) and MUI satellites (M9 Task 41 slice 3,
+//! D668 item 3), as native run r2 of `m9_mui_probe` shows them on
+//! 10.0.26100 (`docs/m9-evidence/task41-mui-r2-windows/`). The rules are
+//! `rtl::mui`'s; this module walks the trees in guest memory and keeps the
+//! satellites.
+//!
+//! - **Trees.** A loaded image's resource directory is laid out by RVA and
+//!   bounded by `SizeOfImage`; a file mapped flat (a satellite, or a
+//!   handle read flat) by its section table and the mapping's length.
+//! - **The language** of a lookup follows `rtl::mui::order` over the
+//!   thread's resolved UI languages (`uilang::resource_order`): this
+//!   replaces D196's unverified "neutral, US English, then first".
+//! - **Satellites.** An image whose `RT_MUI` configuration says it is
+//!   language neutral keeps the types its MUI lists name in satellites:
+//!   `<directory>\<language>\<file name>.mui`, mapped flat as a read-only
+//!   data view (r2: `mapped-other`, `size=4096` for a satellite of under
+//!   4 KiB). Each (module, language) is tried once: a satellite found is
+//!   kept until the module unloads or `LdrUnloadAlternateResourceModule`,
+//!   one not found is remembered, so the first lookup fails with
+//!   `STATUS_MUI_FILE_NOT_FOUND` (15100) and later ones with
+//!   `STATUS_MUI_FILE_NOT_LOADED` (15105), as r2's `satellite` lines do.
+//!   A type the configuration lists only as a MUI type is looked up in
+//!   satellites alone; one it also lists as a main type falls back to the
+//!   module (r1's kernelbase.dll `"MUI"` lines).
+//! - **The `LdrRes*` helpers** have phnt's declarations (D666 item 6) and
+//!   r2's behaviour on the generated image (`ldrres-gen-*`).
 
-use crate::image::{RtlImageDirectoryEntryToData, RtlImageNtHeader};
-use crate::ptr::{addr_of, read_u16, read_u32, read_u64, write_u32, write_u64};
+use core::sync::atomic::{AtomicU64, Ordering};
+
 use nt_types::NtStatus;
+use nt_types::file::{OBJ_CASE_INSENSITIVE, access, options, share};
+use nt_types::layout::{ldr_data_table_entry as le, object_attributes as oa};
+use rtl::mui::{self, Config, Key, Step};
+use rtl::uilang;
+
+use crate::image::{LdrFindEntryForAddress, RtlImageNtHeader};
+use crate::ptr::{addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
+use crate::{heap, stubs, sync};
 
 const DATA: u32 = 0xC000_0089;
 const TYPE: u32 = 0xC000_008A;
@@ -12,15 +43,43 @@ const NAME: u32 = 0xC000_008B;
 const LANG: u32 = 0xC000_0204;
 const BAD: u32 = 0xC000_007B;
 const INVALID: u32 = 0xC000_000D;
+const BUFFER_TOO_SMALL: u32 = 0xC000_0023;
+const MUI_FILE_NOT_FOUND: u32 = 0xC00B_0001;
+const MUI_INVALID_FILE: u32 = 0xC00B_0002;
+const MUI_FILE_NOT_LOADED: u32 = 0xC00B_0006;
+
+/// No language level (a directory found above it).
+const NO_LANG: u64 = u64::MAX;
+
+/// The resource directory entry of the NT headers at `nt` and where its
+/// header fields end: (RVA, size, end of the directory array).
+fn resource_dir(nt: u64) -> Result<(u64, u64, u64), u32> {
+    let opt = nt + 24;
+    let (count_at, dirs_at) = match read_u16(opt) {
+        0x20B => (108, 112),
+        0x10B => (92, 96),
+        _ => return Err(BAD),
+    };
+    if read_u32(opt + count_at) <= 2 {
+        return Ok((0, 0, opt + dirs_at));
+    }
+    let d = opt + dirs_at + 16;
+    Ok((u64::from(read_u32(d)), u64::from(read_u32(d + 4)), d + 8))
+}
 
 struct Tree {
     base: u64,
     root: u64,
     end: u64,
+    nt: u64,
+    /// A flat mapping's length; `None` for an image.
+    flat: Option<u64>,
+    /// SizeOfImage (an image) or the mapping's length.
     size: u64,
 }
 
 impl Tree {
+    /// A loaded image's tree.
     fn new(base: u64) -> Result<Self, u32> {
         if base == 0 || base & 3 != 0 {
             return Err(INVALID);
@@ -29,16 +88,80 @@ impl Tree {
         if nt == 0 {
             return Err(BAD);
         }
-        let size = read_u32(nt + 24 + 56) as u64;
-        let mut len = 0u32;
-        let root = RtlImageDirectoryEntryToData(base, 1, 2, addr_of(&mut len));
-        if root == 0 || len == 0 {
+        let size = u64::from(read_u32(nt + 24 + 56));
+        let (rva, len, _) = resource_dir(nt)?;
+        if rva == 0 || len == 0 {
             return Err(DATA);
         }
-        if root < base || root - base > size || len as u64 > size - (root - base) {
+        if rva > size || len > size - rva {
             return Err(BAD);
         }
-        Ok(Self { base, root, end: root + len as u64, size })
+        Ok(Self { base, root: base + rva, end: base + rva + len, nt, flat: None, size })
+    }
+
+    /// The tree of a file mapped flat at `base`, `len` bytes.
+    fn flat(base: u64, len: u64) -> Result<Self, u32> {
+        if base == 0 {
+            return Err(INVALID);
+        }
+        if len < 0x40 || read_u16(base) != 0x5A4D {
+            return Err(BAD);
+        }
+        let lfanew = u64::from(read_u32(base + 0x3C));
+        if lfanew > len || len - lfanew < 24 + 2 {
+            return Err(BAD);
+        }
+        let nt = base + lfanew;
+        if read_u32(nt) != 0x4550 {
+            return Err(BAD);
+        }
+        let opt_size = u64::from(read_u16(nt + 20));
+        let sections = lfanew + 24 + opt_size;
+        let count = u64::from(read_u16(nt + 6));
+        if count > 96 || sections > len || 40 * count > len - sections || opt_size < 2 {
+            return Err(BAD);
+        }
+        let magic_end = match read_u16(nt + 24) {
+            0x20B => 112,
+            0x10B => 96,
+            _ => return Err(BAD),
+        };
+        if opt_size < magic_end + 24 {
+            return Err(BAD);
+        }
+        let (rva, size, _) = resource_dir(nt)?;
+        if rva == 0 || size == 0 {
+            return Err(DATA);
+        }
+        let mut t = Self { base, root: 0, end: 0, nt, flat: Some(len), size: len };
+        let root = t.va(rva, size)?;
+        t.root = root;
+        t.end = root + size;
+        Ok(t)
+    }
+
+    /// The address of `n` bytes at `rva`.
+    fn va(&self, rva: u64, n: u64) -> Result<u64, u32> {
+        let Some(len) = self.flat else {
+            return if rva > self.size || n > self.size - rva { Err(BAD) } else { Ok(self.base + rva) };
+        };
+        let first = self.nt + 24 + u64::from(read_u16(self.nt + 20));
+        for i in 0..u64::from(read_u16(self.nt + 6)).min(96) {
+            let s = first + 40 * i;
+            let (va, raw, at) = (u64::from(read_u32(s + 12)), u64::from(read_u32(s + 16)), u64::from(read_u32(s + 20)));
+            if rva >= va && rva - va <= raw && n <= raw - (rva - va) {
+                let off = at + (rva - va);
+                if off > len || n > len - off {
+                    return Err(BAD);
+                }
+                return Ok(self.base + off);
+            }
+        }
+        Err(BAD)
+    }
+
+    fn contains(&self, p: u64) -> bool {
+        p >= self.root && p < self.end
     }
     fn range(&self, p: u64, len: u64) -> Result<(), u32> {
         if p < self.root || p > self.end || len > self.end - p { Err(BAD) } else { Ok(()) }
@@ -72,58 +195,378 @@ impl Tree {
         for i in 0..self.count(dir)? {
             let e = dir + 16 + 8 * i as u64;
             let key = self.key(e)?;
-            let matches = if key >> 16 == 0 || want >> 16 == 0 {
-                key == want
-            } else {
-                let n = read_u16(key) as u64;
-                (0..n)
-                    .all(|j| rtl::case::upcase(read_u16(key + 2 + 2 * j)) == rtl::case::upcase(read_u16(want + 2 * j)))
-                    && read_u16(want + 2 * n) == 0
-            };
-            if matches {
+            if key_matches(key, want) {
                 return self.child(e, directory);
             }
         }
         Err(missing)
     }
-    fn lookup(&self, info: u64, level: u32, directory: bool) -> Result<u64, u32> {
+
+    /// The entry of a language directory `dir` for `want`, in
+    /// `rtl::mui::order`'s order, and the language found.
+    fn language(&self, dir: u64, want: u16, directory: bool) -> Result<(u64, u64), u32> {
+        match self.find(dir, u64::from(want), directory, LANG) {
+            Ok(p) => return Ok((p, u64::from(want))),
+            Err(LANG) => {}
+            Err(e) => return Err(e),
+        }
+        let list = crate::uilang::resource_order();
+        for step in mui::order(want, list.as_slice()).as_slice().iter().skip(1) {
+            match *step {
+                Step::Lang(l) => match self.find(dir, u64::from(l), directory, LANG) {
+                    Ok(p) => return Ok((p, u64::from(l))),
+                    Err(LANG) => {}
+                    Err(e) => return Err(e),
+                },
+                Step::First => {
+                    if self.count(dir)? > 0 {
+                        let e = dir + 16;
+                        let k = self.key(e)?;
+                        return Ok((self.child(e, directory)?, k));
+                    }
+                }
+            }
+        }
+        Err(LANG)
+    }
+
+    /// The entry (or directory) at `info[..level]`, and the language key
+    /// matched ([`NO_LANG`] above the language level).
+    fn lookup(&self, info: u64, level: u32, directory: bool) -> Result<(u64, u64), u32> {
         if level > 3 || (info == 0 && level != 0) || (!directory && level != 3) {
             return Err(INVALID);
         }
         let mut at = self.root;
+        let mut lang = NO_LANG;
         for depth in 0..level {
             let want = read_u64(info + 8 * depth as u64);
             let isdir = depth < 2 || directory;
-            let missing = [TYPE, NAME, LANG][depth as usize];
-            at = match self.find(at, want, isdir, missing) {
-                // Unverified choice (D181/D196): neutral, US English, then first.
-                // Full Windows UI-language/MUI fallback is not claimed.
-                Err(LANG) if want == 0 && self.count(at)? > 0 => {
-                    self.find(at, 0x409, isdir, LANG).or_else(|_| self.child(at + 16, isdir))?
-                }
-                r => r?,
-            };
+            if depth == 2 && want >> 16 == 0 {
+                (at, lang) = self.language(at, want as u16, isdir)?;
+                continue;
+            }
+            at = self.find(at, want, isdir, [TYPE, NAME, LANG][depth as usize])?;
+            if depth == 2 {
+                lang = want;
+            }
         }
-        Ok(at)
+        Ok((at, lang))
     }
+
     fn data(&self, entry: u64) -> Result<(u64, u32), u32> {
         self.range(entry, 16)?;
         let rva = read_u32(entry) as u64;
         let len = read_u32(entry + 4);
-        if rva > self.size || len as u64 > self.size - rva {
-            return Err(BAD);
-        }
-        Ok((self.base + rva, len))
+        Ok((self.va(rva, len as u64)?, len))
     }
+
+    /// The data of type `"MUI"`, ID 1, in its first language: the `RT_MUI`
+    /// configuration.
+    fn config(&self) -> Option<Config<'static>> {
+        let mut name = [u16::from(b'M'), u16::from(b'U'), u16::from(b'I'), 0];
+        let names = self.find(self.root, addr_of(&mut name), true, TYPE).ok()?;
+        let langs = self.find(names, 1, true, NAME).ok()?;
+        if self.count(langs).ok()? == 0 {
+            return None;
+        }
+        let (p, n) = self.data(self.child(langs + 16, false).ok()?).ok()?;
+        Config::parse(crate::ptr::bytes(p, n as usize))
+    }
+}
+
+fn key_matches(key: u64, want: u64) -> bool {
+    if key >> 16 == 0 || want >> 16 == 0 {
+        return key == want;
+    }
+    let n = read_u16(key) as u64;
+    (0..n).all(|j| rtl::case::upcase(read_u16(key + 2 + 2 * j)) == rtl::case::upcase(read_u16(want + 2 * j)))
+        && read_u16(want + 2 * n) == 0
+}
+
+/// A resource type as `rtl::mui` compares it: an ID, or a name read into
+/// `buf` (`None` when longer).
+fn type_key(t: u64, buf: &mut [u16; 128]) -> Option<Key<'_>> {
+    if t >> 16 == 0 {
+        return Some(Key::Id(t as u32));
+    }
+    for i in 0..buf.len() {
+        let u = read_u16(t + 2 * i as u64);
+        if u == 0 {
+            return Some(Key::Name(&buf[..i]));
+        }
+        buf[i] = u;
+    }
+    None
+}
+
+// ------------------------------------------------------------ satellites
+
+/// The satellites: (module, language, view or 0 when not found, view
+/// size) per slot; module 0 is a free slot.
+const SLOTS: usize = 64;
+static SATELLITES: [[AtomicU64; 4]; SLOTS] = [const { [const { AtomicU64::new(0) }; 4] }; SLOTS];
+/// Guards `SATELLITES` ([`sync::lock_recursive`]).
+static LOCK: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+fn lock() {
+    sync::lock_recursive(LOCK.as_ptr() as u64);
+}
+fn unlock() {
+    sync::unlock_recursive(LOCK.as_ptr() as u64);
+}
+
+const SECTION_QUERY: u32 = 0x1;
+const SECTION_MAP_READ: u32 = 0x4;
+const PAGE_READONLY: u32 = 0x2;
+const SEC_COMMIT: u32 = 0x0800_0000;
+const VIEW_UNMAP: u32 = 2;
+const CURRENT_PROCESS: u64 = u64::MAX;
+
+/// Map the file at the NUL-terminated DOS path `path` flat and read-only:
+/// (view, size), or the status of the open or the mapping.
+fn map_file(path: u64) -> Result<(u64, u64), u32> {
+    let mut nt = [0u64; 2];
+    let s = crate::path::RtlDosPathNameToNtPathName_U_WithStatus(path, addr_of(&mut nt), 0, 0);
+    if s != 0 {
+        return Err(s);
+    }
+    let mut attrs = [0u8; oa::SIZE];
+    attrs[oa::LENGTH..oa::LENGTH + 4].copy_from_slice(&(oa::SIZE as u32).to_le_bytes());
+    attrs[oa::OBJECT_NAME..oa::OBJECT_NAME + 8].copy_from_slice(&addr_of(&mut nt).to_le_bytes());
+    attrs[oa::ATTRIBUTES..oa::ATTRIBUTES + 4].copy_from_slice(&OBJ_CASE_INSENSITIVE.to_le_bytes());
+    let (mut file, mut iosb) = (0u64, [0u64; 2]);
+    let s = stubs::NtOpenFile(
+        addr_of(&mut file),
+        access::FILE_GENERIC_READ,
+        addr_of(&mut attrs),
+        addr_of(&mut iosb),
+        share::READ | share::DELETE,
+        options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_NON_DIRECTORY_FILE,
+    );
+    heap::process_free(nt[1]);
+    if s != 0 {
+        return Err(s);
+    }
+    let mut section = 0u64;
+    let s = stubs::NtCreateSection(
+        addr_of(&mut section),
+        SECTION_QUERY | SECTION_MAP_READ,
+        0,
+        0,
+        PAGE_READONLY,
+        SEC_COMMIT,
+        file,
+    );
+    stubs::NtClose(file);
+    if s != 0 {
+        return Err(s);
+    }
+    let (mut view, mut size) = (0u64, 0u64);
+    let s = stubs::NtMapViewOfSection(
+        section,
+        CURRENT_PROCESS,
+        addr_of(&mut view),
+        0,
+        0,
+        0,
+        addr_of(&mut size),
+        VIEW_UNMAP,
+        0,
+        PAGE_READONLY,
+    );
+    stubs::NtClose(section);
+    if s != 0 {
+        return Err(s);
+    }
+    Ok((view, size))
+}
+
+/// Is `module` a loaded module's base?
+fn loaded(module: u64) -> bool {
+    let mut e = 0u64;
+    LdrFindEntryForAddress(module, addr_of(&mut e)) == 0 && read_u64(e + le::DLL_BASE as u64) == module
+}
+
+/// Map `module`'s satellite for `lang` (not yet tried).
+fn map_satellite(module: u64, lang: u16) -> Result<(u64, u64), u32> {
+    let Some(l) = uilang::by_id(lang) else { return Err(MUI_FILE_NOT_FOUND) };
+    let mut e = 0u64;
+    if LdrFindEntryForAddress(module, addr_of(&mut e)) != 0 || read_u64(e + le::DLL_BASE as u64) != module {
+        return Err(MUI_FILE_NOT_FOUND);
+    }
+    let name = e + le::FULL_DLL_NAME as u64;
+    let (len, buf) = (usize::from(read_u16(name) / 2), read_u64(name + 8));
+    let mut path = [0u16; 520];
+    if len > path.len() {
+        return Err(MUI_FILE_NOT_FOUND);
+    }
+    for (i, u) in path.iter_mut().take(len).enumerate() {
+        *u = read_u16(buf + 2 * i as u64);
+    }
+    let mut out = [0u16; 600];
+    let Some(n) = mui::satellite_path(&path[..len], l.name, &mut out[..599]) else {
+        return Err(MUI_FILE_NOT_FOUND);
+    };
+    out[n] = 0;
+    let (view, size) = map_file(addr_of(&mut out))?;
+    if Tree::flat(view, size).is_err() {
+        stubs::NtUnmapViewOfSection(CURRENT_PROCESS, view);
+        return Err(MUI_INVALID_FILE);
+    }
+    Ok((view, size))
+}
+
+/// `module`'s satellite for `lang`: (view, size), or why there is none and
+/// whether this call tried it first (`false`: remembered from before).
+fn satellite(module: u64, lang: u16) -> Result<(u64, u64), (u32, bool)> {
+    lock();
+    let r = (|| {
+        for s in SATELLITES.iter() {
+            if s[0].load(Ordering::Relaxed) == module && s[1].load(Ordering::Relaxed) == u64::from(lang) {
+                let view = s[2].load(Ordering::Relaxed);
+                return if view != 0 {
+                    Ok((view, s[3].load(Ordering::Relaxed)))
+                } else {
+                    Err((MUI_FILE_NOT_LOADED, false))
+                };
+            }
+        }
+        let r = map_satellite(module, lang);
+        let Some(s) = SATELLITES.iter().find(|s| s[0].load(Ordering::Relaxed) == 0) else {
+            // No slot to keep it in: not kept, and not loaded.
+            if let Ok((view, _)) = r {
+                stubs::NtUnmapViewOfSection(CURRENT_PROCESS, view);
+            }
+            return Err((MUI_FILE_NOT_LOADED, false));
+        };
+        let (view, size) = *r.as_ref().unwrap_or(&(0, 0));
+        s[1].store(u64::from(lang), Ordering::Relaxed);
+        s[2].store(view, Ordering::Relaxed);
+        s[3].store(size, Ordering::Relaxed);
+        s[0].store(module, Ordering::Relaxed);
+        r.map_err(|st| (st, true))
+    })();
+    unlock();
+    r
+}
+
+/// Forget the satellites of every module `drop` picks, unmapping them;
+/// whether any was there.
+fn forget(drop: impl Fn(u64) -> bool) -> bool {
+    lock();
+    let mut any = false;
+    for s in SATELLITES.iter() {
+        let m = s[0].load(Ordering::Relaxed);
+        if m == 0 || !drop(m) {
+            continue;
+        }
+        let view = s[2].load(Ordering::Relaxed);
+        if view != 0 {
+            stubs::NtUnmapViewOfSection(CURRENT_PROCESS, view);
+        }
+        for f in s.iter() {
+            f.store(0, Ordering::Relaxed);
+        }
+        any = true;
+    }
+    unlock();
+    any
+}
+
+/// After `LdrUnloadDll`: forget the satellites of modules no longer loaded
+/// (a module reloaded at the same base starts afresh, r2 `cached-default`).
+pub(crate) fn after_unload() {
+    forget(|m| !loaded(m));
+}
+
+/// The satellite view of `module` holding `p`.
+fn view_holding(module: u64, p: u64) -> Option<(u64, u64)> {
+    lock();
+    let r = SATELLITES.iter().find_map(|s| {
+        let (view, size) = (s[2].load(Ordering::Relaxed), s[3].load(Ordering::Relaxed));
+        (s[0].load(Ordering::Relaxed) == module && view != 0 && p >= view && p - view < size).then_some((view, size))
+    });
+    unlock();
+    r
+}
+
+// ------------------------------------------------------------ lookups
+
+/// A lookup's result: the entry or directory, the language key matched
+/// (or [`NO_LANG`]), and the satellite it is in (view, size, language).
+struct Found {
+    p: u64,
+    lang: u64,
+    satellite: Option<(u64, u64, u16)>,
+}
+
+impl Found {
+    /// The language a culture output names: the resource's, or for a
+    /// directory the satellite's (none for the module's own).
+    fn culture(&self) -> u16 {
+        if self.lang != NO_LANG {
+            if self.lang >> 16 == 0 { self.lang as u16 } else { 0 }
+        } else {
+            self.satellite.map_or(0, |s| s.2)
+        }
+    }
+
+    fn data(&self, module: u64) -> Result<(u64, u32), u32> {
+        match self.satellite {
+            Some((view, size, _)) => Tree::flat(view, size)?.data(self.p),
+            None => Tree::new(module)?.data(self.p),
+        }
+    }
+}
+
+/// The resource (or directory) at `info[..level]` of `module`, through its
+/// satellites when its configuration keeps that type there.
+fn find_mui(module: u64, info: u64, level: u32, directory: bool) -> Result<Found, u32> {
+    let t = Tree::new(module)?;
+    if level >= 1
+        && info != 0
+        && let Some(cfg) = t.config()
+        && cfg.is_ln()
+    {
+        let mut name = [0u16; 128];
+        if let Some(key) = type_key(read_u64(info), &mut name)
+            && cfg.is_mui_type(key)
+        {
+            let want = if level == 3 { read_u64(info + 16) } else { 0 };
+            let want = if want >> 16 == 0 { want as u16 } else { 0 };
+            let main = cfg.is_main_type(key);
+            if !(main && mui::is_neutral(want)) {
+                let list = crate::uilang::resource_order();
+                let mut first = None;
+                for &l in mui::satellite_languages(want, list.as_slice()).as_slice() {
+                    let e = match satellite(module, l) {
+                        Ok((view, size)) => match Tree::flat(view, size).and_then(|s| s.lookup(info, level, directory))
+                        {
+                            Ok((p, k)) => return Ok(Found { p, lang: k, satellite: Some((view, size, l)) }),
+                            Err(e) => e,
+                        },
+                        Err((s, true)) if s != MUI_INVALID_FILE => MUI_FILE_NOT_FOUND,
+                        Err((s, _)) => s,
+                    };
+                    first.get_or_insert(e);
+                }
+                if !main {
+                    return Err(first.unwrap_or(MUI_FILE_NOT_FOUND));
+                }
+            }
+        }
+    }
+    let (p, lang) = t.lookup(info, level, directory)?;
+    Ok(Found { p, lang, satellite: None })
 }
 
 fn find(base: u64, info: u64, level: u32, out: u64, directory: bool) -> u32 {
     if out == 0 {
         return INVALID;
     }
-    match Tree::new(base).and_then(|t| t.lookup(info, level, directory)) {
-        Ok(p) => {
-            write_u64(out, p);
+    match find_mui(base, info, level, directory) {
+        Ok(f) => {
+            write_u64(out, f.p);
             0
         }
         Err(s) => s,
@@ -144,9 +587,22 @@ pub extern "system" fn LdrFindResourceEx_U(flags: u32, base: u64, info: u64, lev
     }
     find(base, info, level, out, false)
 }
+
+/// The data of `entry`: in `base`'s own tree, or in the satellite view of
+/// `base` that holds it.
+fn access(base: u64, entry: u64) -> Result<(u64, u32), u32> {
+    let t = Tree::new(base)?;
+    if !t.contains(entry)
+        && let Some((view, size)) = view_holding(base, entry)
+    {
+        return Tree::flat(view, size)?.data(entry);
+    }
+    t.data(entry)
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrAccessResource(base: u64, entry: u64, out: u64, size: u64) -> u32 {
-    match Tree::new(base).and_then(|t| t.data(entry)) {
+    match access(base, entry) {
         Ok((p, n)) => {
             if out != 0 {
                 write_u64(out, p);
@@ -216,14 +672,6 @@ pub extern "system" fn LdrEnumResources(base: u64, info: u64, level: u32, count:
     }
     if found > cap || (found != 0 && out == 0) { NtStatus::INFO_LENGTH_MISMATCH.to_raw() } else { 0 }
 }
-fn key_matches(key: u64, want: u64) -> bool {
-    if key >> 16 == 0 || want >> 16 == 0 {
-        return key == want;
-    }
-    let n = read_u16(key) as u64;
-    (0..n).all(|j| rtl::case::upcase(read_u16(key + 2 + 2 * j)) == rtl::case::upcase(read_u16(want + 2 * j)))
-        && read_u16(want + 2 * n) == 0
-}
 
 /// MESSAGE_RESOURCE_DATA lookup (D181). The resource name is 1. Return the
 /// entry including its length/flags, not a converted or terminated string.
@@ -233,10 +681,9 @@ pub extern "system" fn RtlFindMessage(base: u64, kind: u32, language: u32, id: u
         return INVALID;
     }
     let result = (|| -> Result<u64, u32> {
-        let t = Tree::new(base)?;
         let mut info = [kind as u64, 1, language as u64];
-        let e = t.lookup(addr_of(&mut info), 3, false)?;
-        let (p, len) = t.data(e)?;
+        let f = find_mui(base, addr_of(&mut info), 3, false)?;
+        let (p, len) = f.data(base)?;
         if len < 4 {
             return Err(BAD);
         }
@@ -283,16 +730,41 @@ pub extern "system" fn RtlFindMessage(base: u64, kind: u32, language: u32, id: u
     }
 }
 
-/// `NTSTATUS RtlLoadString(PVOID module, ULONG id, PCWSTR language, ULONG
-/// flags, PCWSTR *string, PUSHORT length, PWSTR language_name, PULONG
-/// language_length)` (D183): string `id` of the loaded image's RT_STRING
-/// table (block `id / 16 + 1`, sixteen counted strings, Learn's PE
-/// format), as a pointer to the counted, unterminated string in the image
-/// and its length in characters. Undocumented NT interface; Wine lacks it.
-/// Only a NULL language with flags 0 and no language-name outputs is
-/// retained (STATUS_NOT_IMPLEMENTED otherwise); a missing block gives the
-/// resource lookup's status, an empty entry STATUS_RESOURCE_NAME_NOT_FOUND.
-/// All unverified on Windows.
+/// Write language `lang`'s name ("" for 0 or a LANGID without one) and its
+/// NUL to `name` (when not NULL), its length with the NUL to `*len` (when
+/// not NULL): `STATUS_BUFFER_TOO_SMALL` when `*len` units cannot hold it,
+/// a minwine choice r2 does not exercise.
+fn put_culture(lang: u16, name: u64, len: u64) -> u32 {
+    let s = if lang == 0 { "" } else { uilang::by_id(lang).map_or("", |l| l.name) };
+    let need = s.len() as u32 + 1;
+    if name != 0 {
+        if len != 0 && read_u32(len) < need {
+            write_u32(len, need);
+            return BUFFER_TOO_SMALL;
+        }
+        for (i, b) in s.bytes().enumerate() {
+            write_u16(name + 2 * i as u64, u16::from(b));
+        }
+        write_u16(name + 2 * s.len() as u64, 0);
+    }
+    if len != 0 {
+        write_u32(len, need);
+    }
+    0
+}
+
+/// `NTSTATUS RtlLoadString(PVOID DllHandle, ULONG StringId, PCWSTR
+/// StringLanguage, ULONG Flags, PCWSTR *ReturnString, PUSHORT
+/// ReturnStringLen, PWSTR ReturnLanguageName, PULONG ReturnLanguageLen)`
+/// (phnt; D183, r2 `fallback-*-rtlls-*`): string `id` of RT_STRING block
+/// `id / 16 + 1` in the language `StringLanguage` names (NULL: the
+/// neutral order), satellites included. The string is a pointer to its
+/// counted, unterminated units and their count; an empty one succeeds
+/// with length 0. The language name output is the found resource's
+/// language ("" and 1 for the neutral one). Nothing is written on
+/// failure. A name not in minwine's table gives
+/// `STATUS_RESOURCE_LANG_NOT_FOUND`, and nonzero flags
+/// `STATUS_NOT_IMPLEMENTED`: neither is observed.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlLoadString(
@@ -308,14 +780,26 @@ pub extern "system" fn RtlLoadString(
     if string == 0 {
         return INVALID;
     }
-    if language != 0 || flags != 0 || language_name != 0 || language_length != 0 {
+    if flags != 0 {
         return 0xC000_0002;
     }
-    let result = (|| -> Result<(u64, u16), u32> {
-        let t = Tree::new(base)?;
-        let mut info = [6u64, u64::from(id / 16 + 1), 0];
-        let e = t.lookup(addr_of(&mut info), 3, false)?;
-        let (p, len) = t.data(e)?;
+    let lang = if language == 0 {
+        0
+    } else {
+        let mut units = [0u16; 86];
+        let n = (0..units.len()).find(|&i| read_u16(language + 2 * i as u64) == 0).unwrap_or(units.len());
+        for (i, u) in units.iter_mut().take(n).enumerate() {
+            *u = read_u16(language + 2 * i as u64);
+        }
+        match uilang::by_name(&units[..n]) {
+            Some(l) => l.id,
+            None => return LANG,
+        }
+    };
+    let result = (|| -> Result<(u64, u16, u16), u32> {
+        let mut info = [6u64, u64::from(id / 16 + 1), u64::from(lang)];
+        let f = find_mui(base, addr_of(&mut info), 3, false)?;
+        let (p, len) = f.data(base)?;
         let end = p + u64::from(len);
         let mut at = p;
         for k in 0..=id % 16 {
@@ -327,20 +811,323 @@ pub extern "system" fn RtlLoadString(
                 return Err(BAD);
             }
             if k == id % 16 {
-                return if n == 0 { Err(NAME) } else { Ok((at + 2, n)) };
+                return Ok((at + 2, n, f.culture()));
             }
             at += 2 + 2 * u64::from(n);
         }
         Err(NAME)
     })();
     match result {
-        Ok((p, n)) => {
+        Ok((p, n, culture)) => {
+            let s = put_culture(culture, language_name, language_length);
+            if s != 0 {
+                return s;
+            }
             write_u64(string, p);
             if length != 0 {
-                crate::ptr::write_u16(length, n);
+                write_u16(length, n);
             }
             0
         }
         Err(s) => s,
     }
+}
+
+// ------------------------------------------------------------ LdrRes*
+
+/// `LdrResFindResource`'s flag that reads the handle as a file mapped flat
+/// (r2 `ldrres-gen-*-find-0x200`: the generated image read flat has no
+/// tree where its file had one, `STATUS_RESOURCE_TYPE_NOT_FOUND`), and the
+/// first flag it refuses (`find-0x400`: `STATUS_INVALID_PARAMETER`).
+const RES_FLAT: u32 = 0x200;
+const RES_INVALID: u32 = 0x400;
+
+/// Look up `info[..level]` of `module` for the `LdrRes*` helpers.
+fn res_lookup(module: u64, info: u64, level: u32, directory: bool, flags: u32) -> Result<Found, u32> {
+    if flags >= RES_INVALID {
+        return Err(INVALID);
+    }
+    if flags & RES_FLAT != 0 {
+        let base = module & !3;
+        let nt = RtlImageNtHeader(base);
+        if nt == 0 {
+            return Err(BAD);
+        }
+        let t = Tree::flat(base, u64::from(read_u32(nt + 24 + 56)))?;
+        let (p, lang) = t.lookup(info, level, directory)?;
+        return Ok(Found { p, lang, satellite: None });
+    }
+    find_mui(module, info, level, directory)
+}
+
+/// Write a found resource's outputs: its data and length, and its culture.
+fn put_found(module: u64, f: &Found, buf: u64, len: u64, culture: u64, clen: u64) -> u32 {
+    let (p, n) = match f.data(module) {
+        Ok(d) => d,
+        Err(s) => return s,
+    };
+    let s = put_culture(f.culture(), culture, clen);
+    if s != 0 {
+        return s;
+    }
+    if buf != 0 {
+        write_u64(buf, p);
+    }
+    if len != 0 {
+        write_u64(len, u64::from(n));
+    }
+    0
+}
+
+/// `NTSTATUS LdrResFindResource(PVOID DllHandle, PCWSTR Type, PCWSTR Name,
+/// PCWSTR Language, PVOID *ResourceBuffer, PSIZE_T ResourceLength, PVOID
+/// CultureName, PULONG CultureNameLength, ULONG Flags)` (phnt): the
+/// resource of `Language` (a LANGID in the pointer) by the lookup's order,
+/// its data, its length and its language's name (r2 `ldrres-gen-*-find-*`,
+/// `satellite-*-ldrres-*`).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn LdrResFindResource(
+    module: u64,
+    ty: u64,
+    name: u64,
+    language: u64,
+    buf: u64,
+    len: u64,
+    culture: u64,
+    clen: u64,
+    flags: u32,
+) -> u32 {
+    let mut info = [ty, name, language];
+    match res_lookup(module, addr_of(&mut info), 3, false, flags) {
+        Ok(f) => put_found(module, &f, buf, len, culture, clen),
+        Err(s) => s,
+    }
+}
+
+/// `NTSTATUS LdrResSearchResource(PVOID DllHandle, PULONG_PTR
+/// ResourcePath, ULONG ResourcePathCount, ULONG Flags, PVOID
+/// *ResourceBuffer, PSIZE_T ResourceLength, PWSTR CultureName, PULONG
+/// CultureNameLength)` (phnt): with flag 2 the directory at the path's
+/// `Count` levels (its length is not written: r2 `search-2-0x2`), else the
+/// resource at three.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn LdrResSearchResource(
+    module: u64,
+    path: u64,
+    count: u32,
+    flags: u32,
+    buf: u64,
+    len: u64,
+    culture: u64,
+    clen: u64,
+) -> u32 {
+    if flags & 2 != 0 {
+        return match res_lookup(module, path, count, true, flags & !2) {
+            Ok(f) => {
+                let s = put_culture(f.culture(), culture, clen);
+                if s == 0 && buf != 0 {
+                    write_u64(buf, f.p);
+                }
+                s
+            }
+            Err(s) => s,
+        };
+    }
+    if count != 3 {
+        return INVALID;
+    }
+    match res_lookup(module, path, 3, false, flags) {
+        Ok(f) => put_found(module, &f, buf, len, culture, clen),
+        Err(s) => s,
+    }
+}
+
+/// `NTSTATUS LdrResFindResourceDirectory(PVOID DllHandle, PCWSTR Type,
+/// PCWSTR Name, PIMAGE_RESOURCE_DIRECTORY *ResourceDirectory, PVOID
+/// CultureName, PULONG CultureNameLength, ULONG Flags)` (phnt): the
+/// directory of the name's languages (r2 `ldrres-gen-*-dir`).
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrResFindResourceDirectory(
+    module: u64,
+    ty: u64,
+    name: u64,
+    dir: u64,
+    culture: u64,
+    clen: u64,
+    flags: u32,
+) -> u32 {
+    let mut info = [ty, name, 0];
+    match res_lookup(module, addr_of(&mut info), 2, true, flags) {
+        Ok(f) => {
+            let s = put_culture(f.culture(), culture, clen);
+            if s == 0 && dir != 0 {
+                write_u64(dir, f.p);
+            }
+            s
+        }
+        Err(s) => s,
+    }
+}
+
+/// `NTSTATUS LdrResRelease(PVOID DllHandle, PCWSTR CultureNameOrId, ULONG
+/// Flags)` (phnt): nothing to release; success (r2 `ldrres-gen-release-*`).
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrResRelease(_module: u64, _culture: u64, _flags: u32) -> u32 {
+    0
+}
+
+/// `NTSTATUS LdrResGetRCConfig(PVOID DllHandle, SIZE_T Length,
+/// PMUI_RC_CONFIG *Config, ULONG Flags, BOOLEAN AlternateResource)`
+/// (phnt): a pointer to the module's `RT_MUI` data. A nonzero `Length`
+/// without `AlternateResource` reads the handle as a file of `Length`
+/// bytes mapped flat (r2 `rcconfig-1024-noalt`: the loaded image read so
+/// is `STATUS_INVALID_IMAGE_FORMAT`); `AlternateResource` reads the module
+/// itself, as 0 does (`rcconfig-*-alt`).
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrResGetRCConfig(module: u64, length: u64, config: u64, _flags: u32, alternate: u8) -> u32 {
+    let tree = if length != 0 && alternate == 0 { Tree::flat(module & !3, length) } else { Tree::new(module) };
+    let result = (|| -> Result<u64, u32> {
+        let t = tree?;
+        let mut name = [u16::from(b'M'), u16::from(b'U'), u16::from(b'I'), 0];
+        let names = t.find(t.root, addr_of(&mut name), true, TYPE)?;
+        let langs = t.find(names, 1, true, NAME)?;
+        if t.count(langs)? == 0 {
+            return Err(LANG);
+        }
+        Ok(t.data(t.child(langs + 16, false)?)?.0)
+    })();
+    match result {
+        Ok(p) => {
+            if config != 0 {
+                write_u64(config, p);
+            }
+            0
+        }
+        Err(s) => s,
+    }
+}
+
+/// `VOID LdrpResGetMappingSize(PVOID BaseAddress, PSIZE_T Size, ULONG
+/// Flags, BOOLEAN GetFileSizeFromLoadAsDataTable)` (phnt): an image's
+/// SizeOfImage (r2 `ldrres-gen-mapsize-*`: `eq-image=yes`).
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrpResGetMappingSize(base: u64, size: u64, _flags: u32, _from_table: u8) {
+    let nt = RtlImageNtHeader(base & !3);
+    if size != 0 {
+        write_u64(size, if nt == 0 { 0 } else { u64::from(read_u32(nt + 24 + 56)) });
+    }
+}
+
+/// `NTSTATUS LdrpResGetResourceDirectory(PVOID DllHandle, SIZE_T Size,
+/// ULONG Flags, PIMAGE_RESOURCE_DIRECTORY *ResourceDirectory,
+/// PIMAGE_NT_HEADERS *OutHeaders)` (phnt): the image's resource directory
+/// and NT headers (r2 `ldrres-gen-resdir`).
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrpResGetResourceDirectory(
+    module: u64,
+    _size: u64,
+    _flags: u32,
+    dir: u64,
+    headers: u64,
+) -> u32 {
+    match Tree::new(module) {
+        Ok(t) => {
+            if dir != 0 {
+                write_u64(dir, t.root);
+            }
+            if headers != 0 {
+                write_u64(headers, t.nt);
+            }
+            0
+        }
+        Err(s) => s,
+    }
+}
+
+/// Load `module`'s satellite for the first of `langs` that has one.
+fn load_alternate(module: u64, langs: &[u16], base: u64, size: u64) -> u32 {
+    let mui = Tree::new(module).ok().and_then(|t| t.config()).is_some();
+    let mut first = None;
+    for &l in langs {
+        match satellite(module, l) {
+            Ok((view, n)) => {
+                if base != 0 {
+                    write_u64(base, view);
+                }
+                if size != 0 {
+                    write_u64(size, n);
+                }
+                return 0;
+            }
+            Err((s, true)) if mui && s != MUI_INVALID_FILE => {
+                first.get_or_insert(MUI_FILE_NOT_FOUND);
+            }
+            Err((s, _)) => {
+                first.get_or_insert(s);
+            }
+        }
+    }
+    if base != 0 {
+        write_u64(base, 0);
+    }
+    first.unwrap_or(MUI_FILE_NOT_FOUND)
+}
+
+/// `NTSTATUS LdrLoadAlternateResourceModule(PVOID DllHandle, PVOID
+/// *BaseAddress, SIZE_T *Size, ULONG Flags)` (phnt): the satellite of the
+/// first language of the thread's resolved list that has one (r2
+/// `satellite-*-loadalt`). A failure writes a NULL base and the first
+/// language's status: a file not found is the open's status for a module
+/// without `RT_MUI` (`ldrres-gen-loadalt`: `STATUS_OBJECT_PATH_NOT_FOUND`)
+/// and `STATUS_MUI_FILE_NOT_FOUND` for one with it; one tried before is
+/// `STATUS_MUI_FILE_NOT_LOADED`.
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrLoadAlternateResourceModule(module: u64, base: u64, size: u64, _flags: u32) -> u32 {
+    let list = crate::uilang::resource_order();
+    load_alternate(module, list.as_slice(), base, size)
+}
+
+/// `NTSTATUS LdrLoadAlternateResourceModuleEx(PVOID DllHandle, LANGID
+/// LanguageId, PVOID *BaseAddress, SIZE_T *Size, ULONG Flags)` (phnt): the
+/// satellite of `LanguageId`; 0 is `STATUS_INVALID_PARAMETER`, nothing
+/// written (r2 `loadalt-0000`).
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrLoadAlternateResourceModuleEx(
+    module: u64,
+    lang: u16,
+    base: u64,
+    size: u64,
+    _flags: u32,
+) -> u32 {
+    if lang == 0 {
+        return INVALID;
+    }
+    load_alternate(module, &[lang], base, size)
+}
+
+/// `BOOLEAN LdrUnloadAlternateResourceModule(PVOID DllHandle)` (phnt):
+/// forget `module`'s satellites; TRUE (r2 `unloadalt ret=0x1`, with or
+/// without one).
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrUnloadAlternateResourceModule(module: u64) -> u8 {
+    forget(|m| m == module);
+    1
+}
+
+/// `BOOLEAN LdrUnloadAlternateResourceModuleEx(PVOID DllHandle, ULONG
+/// Flags)` (phnt): forget `module`'s satellites; whether there were any
+/// (r2 `unloadalt-ex ret=0x0` after the plain unload).
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrUnloadAlternateResourceModuleEx(module: u64, _flags: u32) -> u8 {
+    u8::from(forget(|m| m == module))
+}
+
+/// `BOOLEAN LdrFlushAlternateResourceModules(VOID)` (phnt): forget every
+/// satellite; TRUE (r2 `flushalt ret=0x1`).
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrFlushAlternateResourceModules() -> u8 {
+    forget(|_| true);
+    1
 }

@@ -632,6 +632,19 @@ sqrt
     RtlFormatMessage
     RtlFormatMessageEx
     RtlLoadString
+; M9 Task 41 slice 3 (D668 item 3): MUI satellites and the LdrRes* helpers (resource.rs).
+LdrFlushAlternateResourceModules
+LdrLoadAlternateResourceModule
+LdrLoadAlternateResourceModuleEx
+LdrResFindResource
+LdrResFindResourceDirectory
+LdrResGetRCConfig
+LdrResRelease
+LdrResSearchResource
+LdrUnloadAlternateResourceModule
+LdrUnloadAlternateResourceModuleEx
+LdrpResGetMappingSize
+LdrpResGetResourceDirectory
 ; M9 Task 41 slice 2 (D667 item 2): UI languages, in ntdll (uilang.rs).
 NtFlushInstallUILanguage
 NtIsUILanguageComitted

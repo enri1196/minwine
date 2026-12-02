@@ -21,6 +21,7 @@ nt-abi = { path = "../crates/nt-abi" }
 nt-types = { path = "../crates/nt-types" }
 guest-mem = { path = "../crates/guest-mem" }
 manifest = { path = "../crates/manifest" }
+rtl = { path = "../crates/rtl" }
 
 [[bin]]
 name = "pe_parse"

@@ -51,6 +51,9 @@ RegLoadAppKeyA = kernelbase.RegLoadAppKeyA
 RegLoadAppKeyW = kernelbase.RegLoadAppKeyW
 RegLoadKeyA = kernelbase.RegLoadKeyA
 RegLoadKeyW = kernelbase.RegLoadKeyW
+; M9 Task 41 slice 3 (D667 item 1): advapi32's own entries over kernelbase's.
+RegLoadMUIStringA = advapi32_RegLoadMUIStringA
+RegLoadMUIStringW = advapi32_RegLoadMUIStringW
 RegNotifyChangeKeyValue = kernelbase.RegNotifyChangeKeyValue
 RegOpenCurrentUser = kernelbase.RegOpenCurrentUser
 RegOpenKeyA

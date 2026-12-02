@@ -1,8 +1,8 @@
 //! Our shlwapi.dll (M9 Task 22, D325): the `Path*` helpers forward to
 //! kernelbase's (`exports.def`), and `PathIsDirectoryA/W`, shlwapi's alone
 //! on Windows, is here, as are `GetAcceptLanguagesA/W` at Windows' ordinals
-//! 14 and 15 (M9 Task 41, D667 item 1), shlwapi's own code over
-//! kernelbase's. The other shlwapi functions the approved programs import
+//! 14 and 15 (M9 Task 41, D667 item 1) and `SHLoadIndirectString` at
+//! 487 (slice 3), shlwapi's own entries over kernelbase's. The other shlwapi functions the approved programs import
 //! are missing exports (a logging thunk for a static import).
 
 #![no_std]
@@ -76,4 +76,7 @@ macro_rules! entries {
 entries! {
     GetAcceptLanguagesA,
     GetAcceptLanguagesW,
+    // `SHLoadIndirectString` (ordinal 487, M9 Task 41 slice 3): shlwapi's
+    // own entry over kernelbase's, whose answers r2 found identical.
+    SHLoadIndirectString,
 }

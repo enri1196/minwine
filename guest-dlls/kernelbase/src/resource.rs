@@ -1,7 +1,9 @@
-//! Resource wrappers over ntdll (D181). Loaded modules only; MUI remains partial.
+//! Resource wrappers over ntdll (D181). The language order and MUI
+//! satellites are ntdll's (M9 Task 41 slice 3, D668 item 3); the string
+//! loaders `LoadStringA/W` are kernelbase's own (D667 item 1).
 use crate::base::{self, Block, Wide, err};
 use crate::imports;
-use guest_common::ptr::{self, addr_of, read_u16, read_u64, write_u16};
+use guest_common::ptr::{self, addr_of, read_u16, read_u64, write_u8, write_u16, write_u64};
 
 fn module(h: u64) -> u64 {
     if h == 0 { crate::module::GetModuleHandleW(0) } else { h }
@@ -284,4 +286,95 @@ pub extern "system" fn EnumResourceLanguagesExW(
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumResourceLanguagesW(h: u64, t: u64, n: u64, cb: u64, param: u64) -> u32 {
     EnumResourceLanguagesExW(h, t, n, cb, param, 0, 0)
+}
+
+// ------------------------------------------------------------ string tables
+
+const RT_STRING: u64 = 6;
+
+/// String `id` of `h`'s RT_STRING block `id / 16 + 1` in language `lang`
+/// (the lookup's order, satellites included): its units and their count
+/// (0 for an empty slot). `None` when the block is missing, the error set
+/// by `FindResourceExW`.
+pub(crate) fn string_of(h: u64, id: u32, lang: u16) -> Option<(u64, u32)> {
+    let r = FindResourceExW(h, RT_STRING, u64::from((id >> 4) + 1), lang);
+    if r == 0 {
+        return None;
+    }
+    let size = u64::from(SizeofResource(h, r));
+    let mut p = LoadResource(h, r);
+    if p == 0 {
+        return None;
+    }
+    let end = p + size;
+    for _ in 0..(id & 15) {
+        if p + 2 > end {
+            return Some((0, 0));
+        }
+        p += 2 + 2 * u64::from(read_u16(p));
+    }
+    if p + 2 > end {
+        return Some((0, 0));
+    }
+    let n = u32::from(read_u16(p));
+    if p + 2 + 2 * u64::from(n) > end {
+        return Some((0, 0));
+    }
+    Some((p + 2, n))
+}
+
+/// `LoadStringW` with a language: a NULL buffer is
+/// `ERROR_INVALID_PARAMETER`; a missing block is 0 with FindResource's
+/// error; an empty string is 0 with the last error untouched (r2
+/// `fallback-*-lsw-*`: `2:0!0`); a zero size gives the string's read-only
+/// address and its length.
+pub(crate) fn load_string_w(h: u64, id: u32, buf: u64, max: i32, lang: u16) -> i32 {
+    if buf == 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let Some((s, n)) = string_of(h, id, lang) else { return 0 };
+    if max == 0 {
+        write_u64(buf, s);
+        return n as i32;
+    }
+    if max < 0 {
+        return 0;
+    }
+    let k = (n as i32).min(max - 1);
+    ptr::copy(buf, s, 2 * k as u64);
+    write_u16(buf + 2 * k as u64, 0);
+    k
+}
+
+/// `int LoadStringW(HINSTANCE hInstance, UINT uID, LPWSTR lpBuffer, int
+/// cchBufferMax)`: kernelbase's own (D667 item 1), as user32's.
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadStringW(h: u64, id: u32, buf: u64, max: i32) -> i32 {
+    load_string_w(h, id, buf, max, 0)
+}
+
+/// `int LoadStringA(HINSTANCE hInstance, UINT uID, LPSTR lpBuffer, int
+/// cchBufferMax)`: the string converted whole in the ANSI code page, then
+/// cut to the buffer.
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadStringA(h: u64, id: u32, buf: u64, max: i32) -> i32 {
+    if buf == 0 || max <= 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let Some((s, n)) = string_of(h, id, 0) else { return 0 };
+    if n == 0 {
+        write_u8(buf, 0);
+        return 0;
+    }
+    let Some(t) = Block::new(2 * u64::from(n)) else {
+        base::set_error(err::NOT_ENOUGH_MEMORY);
+        return 0;
+    };
+    let all = crate::string::WideCharToMultiByte(0, 0, s, n as i32, t.0, 2 * n as i32, 0, 0).max(0);
+    let bytes = all.min(max - 1);
+    ptr::copy(buf, t.0, bytes as u64);
+    write_u8(buf + bytes as u64, 0);
+    bytes
 }

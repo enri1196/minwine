@@ -4,7 +4,10 @@
 // oracle cannot speak. Self-checking; exits 1 on a failure.
 // - D187 native wrapping (boundary equality, long-word splitting), literal
 //   unsupported conversion letters and optional returned length.
-// - RtlLoadString remains the D183 candidate subset, unverified by this run.
+// - RtlLoadString: native run r2 of m9_mui_probe (M9 Task 41 slice 3, D668
+//   item 3) shows an empty entry succeeding with length 0, a language name
+//   choosing the language and the language name output filled; flags other
+//   than 0 stay the D183 subset's STATUS_NOT_IMPLEMENTED (not observed).
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -59,14 +62,15 @@ int main(void) {
     check("string 17, second block", L(m, 17, NULL, 0, &s, &len, NULL, NULL) == 0 && len == 9 && memcmp(s, L"seventeen", 18) == 0);
     check("length optional", L(m, 1, NULL, 0, &s, NULL, NULL, NULL) == 0 && memcmp(s, L"Hello", 10) == 0);
     check("the string is in the image", (ULONG_PTR)s > (ULONG_PTR)m && (ULONG_PTR)s < (ULONG_PTR)m + 0x2000);
-    check("empty entry: STATUS_RESOURCE_NAME_NOT_FOUND", L(m, 2, NULL, 0, &s, &len, NULL, NULL) == (LONG)0xC000008B);
+    check("empty entry: success, length 0", L(m, 2, NULL, 0, &s, &len, NULL, NULL) == 0 && len == 0);
     check("missing block: STATUS_RESOURCE_NAME_NOT_FOUND", L(m, 40, NULL, 0, &s, &len, NULL, NULL) == (LONG)0xC000008B);
     check("NULL string pointer: STATUS_INVALID_PARAMETER", L(m, 1, NULL, 0, NULL, &len, NULL, NULL) == (LONG)0xC000000D);
-    check("a language: STATUS_NOT_IMPLEMENTED", L(m, 1, L"en-US", 0, &s, &len, NULL, NULL) == (LONG)0xC0000002);
+    check("a language: en-US", L(m, 1, L"en-US", 0, &s, &len, NULL, NULL) == 0 && len == 5 && memcmp(s, L"Hello", 10) == 0);
     check("flags: STATUS_NOT_IMPLEMENTED", L(m, 1, NULL, 1, &s, &len, NULL, NULL) == (LONG)0xC0000002);
     WCHAR lang[16];
     ULONG lang_len = 16;
-    check("language name output: STATUS_NOT_IMPLEMENTED", L(m, 1, NULL, 0, &s, &len, lang, &lang_len) == (LONG)0xC0000002);
+    check("language name output: en-US", L(m, 1, NULL, 0, &s, &len, lang, &lang_len) == 0 && lang_len == 6 &&
+                                             lstrcmpW(lang, L"en-US") == 0);
     FreeLibrary(m);
     DeleteFileW(L"C:\\work\\string-fixture.dll");
     return failed;

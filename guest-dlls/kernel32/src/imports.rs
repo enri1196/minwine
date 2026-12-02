@@ -58,4 +58,7 @@ imports! { "minwine_kernelbase", raw_kernelbase;
     fn SetLastError(e: u32) -> ();
     fn EnumUILanguagesW(proc_: u64, flags: u32, lparam: u64) -> u32;
     fn EnumLanguageGroupLocalesW(proc_: u64, group: u32, flags: u32, lparam: u64) -> u32;
+    fn FindResourceExW(module: u64, kind: u64, name: u64, lang: u16) -> u64;
+    fn LoadResource(module: u64, res: u64) -> u64;
+    fn SizeofResource(module: u64, res: u64) -> u32;
 }

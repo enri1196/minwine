@@ -20,6 +20,33 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 
 guest_common::dll_entry!();
 
+/// `RegLoadMUIStringA/W` (M9 Task 41 slice 3, D667 item 1): advapi32's own
+/// entries on 26100 (code, not forwarders, r1 `exports-advapi32-*`), each
+/// an assembly label `advapi32_<name>` that jumps through advapi32's import
+/// of kernelbase's function of the same name, exported as `<name> =
+/// advapi32_<name>`. A Rust function of that name would be the import's own
+/// symbol.
+macro_rules! entries {
+    ($($name:ident),* $(,)?) => {
+        $(
+            #[cfg(windows)]
+            core::arch::global_asm!(
+                ".text",
+                concat!(".globl advapi32_", stringify!($name)),
+                concat!(".def advapi32_", stringify!($name), "; .scl 2; .type 32; .endef"),
+                ".p2align 4",
+                concat!("advapi32_", stringify!($name), ":"),
+                concat!("jmp qword ptr [rip + __imp_", stringify!($name), "]"),
+            );
+        )*
+    };
+}
+
+entries! {
+    RegLoadMUIStringA,
+    RegLoadMUIStringW,
+}
+
 use imports as k;
 
 const SUCCESS: u32 = 0;

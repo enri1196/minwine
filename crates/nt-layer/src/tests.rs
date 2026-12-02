@@ -771,6 +771,7 @@ mod m9_delayload_case;
 mod m9_dirnotify;
 mod m9_fsctl;
 mod m9_io;
+mod m9_mui_case;
 mod m9_named_pipes;
 mod m9_pipe_quota;
 mod m9_pipes;

@@ -335,6 +335,13 @@ fn bad_flags(flags: u32, allowed: u32) -> bool {
     flags & !allowed != 0 || flags & (MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) == MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME
 }
 
+/// The languages a resource lookup tries (M9 Task 41 slice 3, D668 item
+/// 3): the thread's resolved list, not merged, and with no TEB writes.
+pub(crate) fn resource_order() -> Ids {
+    let user = [user_language()];
+    uilang::resolve(thread_list().as_slice(), process_list().as_slice(), &user, &installed(), false)
+}
+
 /// The thread's resolved list (`merged`: with every neutral parent); a
 /// merged one is also kept in the TEB (r1 `teb-query-thread-merged`).
 fn resolved(merged: bool) -> Result<Ids, u32> {

@@ -319,7 +319,10 @@ pub extern "system" fn LdrGetProcedureAddress(module: u64, name: u64, ordinal: u
 /// `NTSTATUS LdrUnloadDll(PVOID DllHandle)`
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrUnloadDll(handle: u64) -> u32 {
-    call(Sysno::LdrUnloadDll, &[handle])
+    let s = call(Sysno::LdrUnloadDll, &[handle]);
+    // The satellites of a module that is gone go with it (D668 item 3).
+    crate::resource::after_unload();
+    s
 }
 
 /// `NTSTATUS LdrShutdownProcess(VOID)`: the `DLL_PROCESS_DETACH`

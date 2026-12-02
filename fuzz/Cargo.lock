@@ -145,6 +145,7 @@ dependencies = [
  "nt-abi",
  "nt-types",
  "pe",
+ "rtl",
 ]
 
 [[package]]

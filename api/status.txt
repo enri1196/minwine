@@ -2149,15 +2149,15 @@ msvcrt.dll _tzset partial tests=conformance:msvcrt_corpus19,crt::calendar # D178
 msvcrt.dll _timezone tested tests=conformance:msvcrt_corpus19
 
 # D181 resource checkpoint: loaded PE32+ only; Windows Ldr details unverified.
-ntdll.dll LdrAccessResource partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
+ntdll.dll LdrAccessResource partial tests=conformance:ntdll_resources_subset,conformance:m9_mui # D181: loaded images and the satellites mapped for them (D668 item 3); no data-file handle (Task 46); undocumented Ldr ABI/errors unverified
 ntdll.dll LdrEnumResources partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
-ntdll.dll LdrFindResourceDirectory_U partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
-ntdll.dll LdrFindResourceEx_U partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
-ntdll.dll LdrFindResource_U partial tests=conformance:ntdll_resources_subset # D181: loaded images; no data-file/MUI; undocumented Ldr ABI/errors/full language fallback unverified
+ntdll.dll LdrFindResourceDirectory_U partial tests=conformance:ntdll_resources_subset,conformance:m9_mui,rtl::mui # D181: loaded images; the language order and an LN image's MUI satellites of m9_mui_probe r2 (D668 item 3, replacing D196's default); no data-file handle (LoadLibraryEx data-file flags, Task 46); undocumented Ldr ABI/errors beyond r2 unverified
+ntdll.dll LdrFindResourceEx_U partial tests=conformance:ntdll_resources_subset,conformance:m9_mui,rtl::mui # D181: loaded images; the language order and an LN image's MUI satellites of m9_mui_probe r2 (D668 item 3, replacing D196's default); no data-file handle (LoadLibraryEx data-file flags, Task 46); undocumented Ldr ABI/errors beyond r2 unverified
+ntdll.dll LdrFindResource_U partial tests=conformance:ntdll_resources_subset,conformance:m9_mui,rtl::mui # D181: loaded images; the language order and an LN image's MUI satellites of m9_mui_probe r2 (D668 item 3, replacing D196's default); no data-file handle (LoadLibraryEx data-file flags, Task 46); undocumented Ldr ABI/errors beyond r2 unverified
 kernelbase.dll FindResourceA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
-kernelbase.dll FindResourceW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll FindResourceW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m9_mui # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); the language order and MUI satellites of m9_mui_probe r2 (D668 item 3); no data-file handle (Task 46)
 kernelbase.dll FindResourceExA partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
-kernelbase.dll FindResourceExW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
+kernelbase.dll FindResourceExW partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset,conformance:m9_mui # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); the language order and MUI satellites of m9_mui_probe r2 (D668 item 3); no data-file handle (Task 46)
 kernelbase.dll LoadResource partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
 kernelbase.dll LockResource tested tests=conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181: documented image-data pointer / obsolete FALSE no-op contract; no Windows execution claimed
 kernelbase.dll SizeofResource partial tests=conformance:k32_resources,conformance:k32_resources_subset,conformance:ntdll_resources_subset # D181/D182: k32_resources oracle golden recorded (two identical captures, D182); no data-file/MUI/full language fallback
@@ -2282,7 +2282,7 @@ kernelbase.dll GetTimeFormatW partial tests=conformance:k32_nls_basics21,conform
 kernelbase.dll CompareStringW partial tests=conformance:k32_nls_basics21,conformance:k32_nls_basics21_windows,conformance:k32_collation21,conformance:k32_collation21_windows,crt::nls::tests,crt::collation::tests,crt::windows_collation::tests,conformance:k32_collation_windows # D214: English-US flags 0 Windows BMP weights; all 14 CMP, all single-unit keys and sampled order; nonzero flags/invariant D185/D187 unchanged; contextual contractions/normalization/supplementary and remaining flags unverified
 ntdll.dll RtlFormatMessage partial tests=conformance:ntdll_rtlmessage21,conformance:ntdll_rtlmessage21_windows,rtl::message::tests # D187: native byte lengths, NULL length, wrapping/stars and literal unsupported insert letters; D188 insert-overflow terminator now pinned at bytes4..9; broader insert/width interactions remain partial; undocumented, one build only
 ntdll.dll RtlFormatMessageEx partial tests=conformance:ntdll_rtlmessage21,rtl::message::tests # D187: plain NULL-length call agrees on Windows 26100.33674; all four candidate insert calls AV incl flags0, so final-argument/insert ABI remains unverified (not proven ignored flags)
-ntdll.dll RtlLoadString partial tests=conformance:ntdll_rtlmessage21_windows # D183: undocumented, Wine lacks it; loaded-image RT_STRING lookup only (language, flags and language-name outputs STATUS_NOT_IMPLEMENTED); statuses unverified on Windows
+ntdll.dll RtlLoadString partial tests=conformance:ntdll_rtlmessage21_windows,conformance:m9_mui # D183, D668 item 3: phnt's arguments; the block in the language a name gives (NULL: the neutral order), satellites included; an empty string succeeds with length 0; the language name output is the found resource's (m9_mui_probe r2 rtlls); partial: flags other than 0 STATUS_NOT_IMPLEMENTED and a name minwine's table lacks STATUS_RESOURCE_LANG_NOT_FOUND, neither observed
 
 # D233: bounded Unicode custom-class/top-level window slice; native Windows capture pending.
 user32.dll CallWindowProcA partial tests=m9_msg
@@ -3306,8 +3306,8 @@ user32.dll OemToCharBuffA                           partial   # post-M9 row; no 
 user32.dll OemToCharW                               partial   # post-M9 row; no best-fit mappings (D387)
 user32.dll wsprintfW                                implemented   # post-M9 row; no floating point, as Windows (D387)
 user32.dll wvsprintfW                               implemented   # post-M9 row; as wsprintfW
-user32.dll LoadStringW                              implemented   # Task 41's ledger row, built for the dialogs (D371, D387)
-user32.dll LoadStringA                              implemented   # Task 41's ledger row; as LoadStringW
+user32.dll LoadStringW                              tested   tests=conformance:m9_mui   # the block in the thread's UI-language order, satellites included; an empty string 0 with the last error untouched; a missing block FindResource's error (m9_mui_probe r2 fallback, satellite; D668 item 3)
+user32.dll LoadStringA                              tested   tests=conformance:m9_mui   # as LoadStringW, converted whole in the ANSI code page then cut
 user32.dll GetSysColor                              implemented   # post-M9 row
 user32.dll GetSysColorBrush                         tested   tests=gdi::objects    # post-M9 row
 user32.dll DrawTextW                                partial   # post-M9 row; the installed fonts' widths, no DT_RTLREADING (D387)
@@ -3927,3 +3927,41 @@ ntdll.dll LdrResolveDelayLoadedAPI                   partial  tests=conformance:
 ntdll.dll LdrResolveDelayLoadsFromDll                partial  tests=conformance:m9_delayload,rtl::delayload   # flags other than 0 STATUS_INVALID_PARAMETER before anything else; every import of the descriptor whose DLL name matches without regard to ASCII case bound as LdrResolveDelayLoadedAPI binds it, with no hook; STATUS_DELAY_LOAD_FAILED at the first import that fails, nothing bound for an absent DLL (r1); a name no descriptor carries STATUS_DLL_NOT_FOUND (not observed); the default DLL search only
 kernelbase.dll ResolveDelayLoadedAPI                 partial  tests=conformance:m9_delayload   # LdrResolveDelayLoadedAPI (kernel32's export forwards to ntdll's, D667 item 1); partial as it
 kernelbase.dll ResolveDelayLoadsFromDll              partial  tests=conformance:m9_delayload   # LdrResolveDelayLoadsFromDll; partial as it
+
+# M9 Task 41 slice 3 (D667 items 1 and 6, D668 item 3): the resource
+# language order, the string loaders, MUI satellites and paths, the LdrRes*
+# helpers and indirect strings. ntdll has the lookups and the satellites
+# (resource.rs, over crates/rtl's mui: the RT_MUI configuration, the
+# language order, GetFileMUIInfo's layout and GetFileMUIPath's languages),
+# kernelbase the MUI files and indirect strings (mui.rs), kernel32,
+# advapi32 and shlwapi entries that run kernelbase's code, and kernel32 its
+# own LoadStringBase(Ex)W. conformance:m9_mui runs probe m9_mui_probe and
+# compares its lines with native run r2 (its header lists the lines it
+# leaves out and why: Windows' own files, wontfix exports, the loader's
+# loadcheck family).
+ntdll.dll LdrResFindResource                         tested   tests=conformance:m9_mui,rtl::mui   # phnt's arguments; the resource of the language in the pointer by the lookup's order, an LN image's MUI types from its satellites (15100/0xC00B0001 the first time a satellite is missing, 0xC00B0006 after); its data, length and language name ("" and 1 for the neutral one); flag 0x200 reads the handle flat, 0x400 and above STATUS_INVALID_PARAMETER (r2); nothing written on failure
+ntdll.dll LdrResFindResourceDirectory                tested   tests=conformance:m9_mui   # phnt's arguments; the name's language directory, its culture the satellite's language or "" (r2)
+ntdll.dll LdrResSearchResource                       tested   tests=conformance:m9_mui   # phnt's arguments; three levels as LdrResFindResource, flag 2 the directory at the path's count (length not written) (r2)
+ntdll.dll LdrResGetRCConfig                          partial  tests=conformance:m9_mui   # phnt's arguments; a pointer to the module's RT_MUI data, a nonzero length without AlternateResource reading the handle flat (r2's failures compared); partial: the success path was observed on Windows' kernelbase.dll only, whose lines are not compared
+ntdll.dll LdrResRelease                              tested   tests=conformance:m9_mui   # nothing to release: success (r2)
+ntdll.dll LdrpResGetMappingSize                      partial  tests=conformance:m9_mui   # a loaded image's SizeOfImage (r2 gen); partial: 26100's answer for kernelbase.dll, which is not its SizeOfImage, is not reproduced
+ntdll.dll LdrpResGetResourceDirectory                tested   tests=conformance:m9_mui   # the image's resource directory and NT headers (r2)
+ntdll.dll LdrLoadAlternateResourceModule             tested   tests=conformance:m9_mui   # the satellite <dir>\<language>\<file>.mui of the first language of the thread's resolved list that has one, mapped flat and read-only, kept per module and language; a failure NULL and the first language's status (the open's for a module without RT_MUI, 0xC00B0001 with it, 0xC00B0006 once tried) (r2)
+ntdll.dll LdrLoadAlternateResourceModuleEx           tested   tests=conformance:m9_mui   # as LdrLoadAlternateResourceModule for one language; 0 STATUS_INVALID_PARAMETER, nothing written (r2)
+ntdll.dll LdrUnloadAlternateResourceModule           tested   tests=conformance:m9_mui   # the module's satellites unmapped and forgotten; TRUE (r2)
+ntdll.dll LdrUnloadAlternateResourceModuleEx         tested   tests=conformance:m9_mui   # as LdrUnloadAlternateResourceModule; whether there were any (r2 ret=0x0 after the plain unload)
+ntdll.dll LdrFlushAlternateResourceModules           tested   tests=conformance:m9_mui   # every satellite unmapped and forgotten; TRUE (r2)
+kernelbase.dll LoadStringW                           tested   tests=conformance:m9_mui   # kernelbase's own (D667 item 1), as user32's
+kernelbase.dll LoadStringA                           tested   tests=conformance:m9_mui   # kernelbase's own, as user32's
+kernelbase.dll GetFileMUIInfo                        tested   tests=conformance:m9_mui,rtl::mui   # the file read raw; a file without RT_MUI type 1 for a type query, else 1812 or 1813; an LN file type 2, a satellite 4, the checksums, the language name and the type lists of the pairs at 0x5C and 0x54, 122 with the size where a list does not fit; the size query writes no list (r2)
+kernelbase.dll GetFileMUIPath                        partial  tests=conformance:m9_mui,rtl::mui   # the next existing satellite of an LN file over the thread's resolved list, the installed languages or every language, from minwine's enumerator; 87 for both forms, 18 at the end and for any other file, the enumerator written (r2); partial: the path-size answers (sizeq, short, nolang) were observed on Windows' kernelbase.dll only and a too-small language buffer is minwine's 122; MUI_USE_SEARCH_ALL_LANGUAGES searches minwine's language table
+kernelbase.dll SHLoadIndirectString                  partial  tests=conformance:m9_mui   # a literal copied and cut; @file,-id the string of the file found as a module is (E_FAIL when missing, empty or too long, the buffer emptied); a package reference 0x80070490 (r2); partial: the file is mapped as an image and its satellites are not searched, so an LN file's MUI strings are not found (Windows' shell32 strings not compared)
+kernelbase.dll RegLoadMUIStringW                     partial  tests=conformance:m9_mui   # the value's @file,-id (expanded, under the directory given), r2's errors (87, 2, 13, 234, 1168, 1814) and sizes; partial: as SHLoadIndirectString
+kernelbase.dll RegLoadMUIStringA                     tested   tests=conformance:m9_mui   # ERROR_CALL_NOT_IMPLEMENTED, nothing written (r2)
+kernel32.dll GetFileMUIInfo                          tested   tests=conformance:m9_mui   # kernel32's own entry, kernelbase's code
+kernel32.dll GetFileMUIPath                          partial  tests=conformance:m9_mui   # kernel32's own entry, kernelbase's code; partial as it
+kernel32.dll LoadStringBaseW                         tested   tests=conformance:m9_mui   # kernel32's alone: LoadStringW's answers (r2 lsbw)
+kernel32.dll LoadStringBaseExW                       tested   tests=conformance:m9_mui   # kernel32's alone: the fifth argument a LANGID (r2 lsbexw, lsbexw-lang410)
+advapi32.dll RegLoadMUIStringA                       tested   tests=conformance:m9_mui   # advapi32's own entry, kernelbase's code
+advapi32.dll RegLoadMUIStringW                       partial  tests=conformance:m9_mui   # advapi32's own entry, kernelbase's code; partial as it
+shlwapi.dll SHLoadIndirectString                     partial  tests=conformance:m9_mui   # #487, shlwapi's own entry, kernelbase's code (r2 found them identical); partial as it

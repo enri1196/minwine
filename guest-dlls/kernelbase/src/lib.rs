@@ -46,6 +46,7 @@ pub mod iocp;
 pub mod mapping;
 pub mod memory;
 pub mod module;
+pub mod mui;
 pub mod notify;
 pub mod pathcch;
 pub mod pipe;

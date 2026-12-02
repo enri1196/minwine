@@ -29,12 +29,16 @@
 // - SKIP drops a line:
 //   - "observe missing <name>": r2 has none; a function minwine lacks also
 //     drops its family's lines, which the comparison sees.
-//   - exports of the names later slices implement (D667 item 8: resource
-//     updates, LoadString*, the MUI paths, the indirect strings,
-//     RegLoadMUIString, the LdrRes* and alternate resource helpers,
-//     RtlGetFileMUIPath): 26100 has code, minwine nothing yet. Slice 5's
-//     delay-load names are compared (D667 item 1: kernel32's forwarders
-//     to NTDLL.LdrResolveDelay*, kernelbase's and ntdll's code).
+//   - exports of the names later slices implement (D667 item 8: slice 4's
+//     resource updates, and RtlGetFileMUIPath): 26100 has code, minwine
+//     nothing yet. Slice 5's delay-load names are compared (D667 item 1:
+//     kernel32's forwarders to NTDLL.LdrResolveDelay*, kernelbase's and
+//     ntdll's code), and so are slice 3's (D668 item 3: kernelbase's
+//     LoadStringA/W, GetFileMUIInfo/Path, SHLoadIndirectString and
+//     RegLoadMUIStringA/W and the API sets on them, kernel32's
+//     GetFileMUIInfo/Path and LoadStringBase(Ex)W, advapi32's
+//     RegLoadMUIStringA/W, shlwapi's SHLoadIndirectString at ordinal 487,
+//     ntdll's LdrRes* and alternate resource module functions).
 //   - wontfix per D668 item 6 (the user's decision; not exported): the
 //     exports, "no-public-declaration" and call lines of the Rtlp*
 //     helpers, LdrRscIsTypeExist, LdrSetMUICacheType and
@@ -1499,33 +1503,12 @@ static BOOL WINAPI case_heap_walk(HANDLE heap, LPPROCESS_HEAP_ENTRY e) {
 /// with the header's reasons.
 static const char *const SKIPS[] = {
     "missing ",
-    // Later slices' names (D667 item 8).
-    "exports-advapi32-RegLoadMUIString",
-    "exports-api-ms-win-core-libraryloader-",
-    "exports-api-ms-win-core-localization-l1-2-0-GetFileMUI",
-    "exports-api-ms-win-core-registry-",
-    "exports-api-ms-win-core-string-l2-",
-    "exports-api-ms-win-downlevel-advapi32-",
-    "exports-api-ms-win-downlevel-shlwapi-l1-1-0-SHLoadIndirectString",
-    "exports-api-ms-win-downlevel-user32-",
+    // Later slices' names (D667 item 8): slice 4's resource updates and
+    // RtlGetFileMUIPath, which no slice implements yet.
     "exports-kernel32-BeginUpdateResource",
     "exports-kernel32-EndUpdateResource",
     "exports-kernel32-UpdateResource",
-    "exports-kernel32-GetFileMUI",
-    "exports-kernel32-LoadStringBase",
-    "exports-kernelbase-GetFileMUI",
-    "exports-kernelbase-LoadString",
-    "exports-kernelbase-SHLoadIndirectString",
-    "exports-ntdll-LdrFlushAlternate",
-    "exports-ntdll-LdrLoadAlternate",
-    "exports-ntdll-LdrUnloadAlternate",
-    "exports-ntdll-LdrResF",
-    "exports-ntdll-LdrResG",
-    "exports-ntdll-LdrResR",
-    "exports-ntdll-LdrResS",
-    "exports-ntdll-LdrpRes",
     "exports-ntdll-RtlGetFileMUIPath",
-    "exports-shlwapi-SHLoadIndirectString",
     // wontfix per D668 item 6: not exported.
     "exports-ntdll-LdrRscIsTypeExist ",
     "exports-ntdll-LdrSetMUICacheType ",

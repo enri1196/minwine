@@ -452,18 +452,17 @@ fn find_string(module: u64, id: u32) -> Option<(u64, u32)> {
         return None;
     }
     let n = u32::from(ptr::read_u16(p));
-    if n == 0 {
-        // An empty slot is a missing string.
-        ptr::set_last_error(1812);
-        return None;
-    }
     Some((p + 2, n))
 }
 
 /// LoadStringW: a NULL buffer is ERROR_INVALID_PARAMETER (run r3
-/// help-loadstring-null-buffer); a missing string 0 with FindResource's
-/// ERROR_RESOURCE_DATA_NOT_FOUND; a zero size gives the string's read-only
-/// address and its length (Windows documentation).
+/// help-loadstring-null-buffer); a missing block 0 with FindResource's
+/// error (1814, or the MUI errors 15100 and 15105); an empty string 0 with
+/// the last error untouched (M9 Task 41, native run r2 of `m9_mui_probe`,
+/// `fallback-*-lsw-user32`: `2:0!0`); a zero size gives the string's
+/// read-only address and its length (Windows documentation). The block is
+/// found in the thread's UI-language order, satellites included (D668
+/// item 3).
 #[unsafe(no_mangle)]
 pub extern "system" fn LoadStringW(module: u64, id: u32, buf: u64, max: i32) -> i32 {
     if buf == 0 {
@@ -488,6 +487,10 @@ pub extern "system" fn LoadStringA(module: u64, id: u32, buf: u64, max: i32) -> 
         return 0;
     }
     let Some((s, n)) = find_string(module, id) else { return 0 };
+    if n == 0 {
+        ptr::write_u8(buf, 0);
+        return 0;
+    }
     // Converted whole, then cut to the buffer.
     let Some(t) = Buf::new(2 * u64::from(n)) else {
         ptr::set_last_error(8);

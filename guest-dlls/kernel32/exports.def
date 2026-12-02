@@ -119,6 +119,11 @@ SetThreadPreferredUILanguages = k32_SetThreadPreferredUILanguages
 SetThreadUILanguage = k32_SetThreadUILanguage
 VerLanguageNameA = k32_VerLanguageNameA
 VerLanguageNameW = k32_VerLanguageNameW
+; M9 Task 41 slice 3 (D667 items 1 and 6): kernel32's own code (uilang.rs).
+GetFileMUIInfo = k32_GetFileMUIInfo
+GetFileMUIPath = k32_GetFileMUIPath
+LoadStringBaseExW
+LoadStringBaseW
 ; M9 Task 41 slice 5 (D667 item 1): forwarders to ntdll, as on Windows (native
 ; run r1/r2 of m9_uilang_probe: fwd=NTDLL.LdrResolveDelay*).
 ResolveDelayLoadedAPI = NTDLL.LdrResolveDelayLoadedAPI

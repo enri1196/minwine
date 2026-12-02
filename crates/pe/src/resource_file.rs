@@ -1,6 +1,7 @@
 //! Bounded PE32+ file resource extraction, shared verbatim with kernelbase.
 //! No allocation, std, guest pointers or unsafe; offsets are checked slices.
-//! The public version subset is RT_VERSION/ID 1 without MUI merging (D181).
+//! The public version subset is RT_VERSION/ID 1 without MUI merging (D181);
+//! `named_resource` finds the `RT_MUI` configuration (M9 Task 41, D667 item 6).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeError {
@@ -118,6 +119,69 @@ fn lookup(file: &[u8], kind: u32, id: Option<u32>) -> Result<Option<&[u8]>, PeEr
     Ok(Some(img.raw(u32at(res, entry)?, u32at(res, entry + 4)?)?))
 }
 
+/// Does the raw file have a resource directory?
+pub fn has_resources(file: &[u8]) -> Result<bool, PeError> {
+    let img = Raw::new(file)?;
+    Ok(img.res.0 != 0 && img.res.1 != 0)
+}
+
+/// The entry of directory `dir` whose key is the name `name` (ASCII,
+/// compared without regard to case, as resource names are).
+fn named_child(b: &[u8], dir: usize, name: &str) -> Result<Option<usize>, PeError> {
+    let named = u16at(b, dir + 12)? as usize;
+    span(b, dir + 16, named * 8)?;
+    'entries: for i in 0..named {
+        let p = dir + 16 + 8 * i;
+        let key = u32at(b, p)?;
+        if key >> 31 == 0 {
+            continue;
+        }
+        let at = (key & 0x7fff_ffff) as usize;
+        let n = u16at(b, at)? as usize;
+        if n != name.len() {
+            continue;
+        }
+        for (j, c) in name.bytes().enumerate() {
+            let u = u16at(b, at + 2 + 2 * j)?;
+            if u >= 0x80 || !(u as u8).eq_ignore_ascii_case(&c) {
+                continue 'entries;
+            }
+        }
+        let v = u32at(b, p + 4)?;
+        if v >> 31 == 0 {
+            return Err(PeError::InvalidResource);
+        }
+        let q = (v & 0x7fff_ffff) as usize;
+        span(b, q, 16)?;
+        return Ok(Some(q));
+    }
+    Ok(None)
+}
+
+/// The data of the resource of the named type `kind`, ID `id`, its first
+/// language, from a raw file: `RT_MUI` is type "MUI", ID 1 (M9 Task 41,
+/// D667 item 6).
+pub fn named_resource<'a>(file: &'a [u8], kind: &str, id: u32) -> Result<Option<&'a [u8]>, PeError> {
+    let img = Raw::new(file)?;
+    let (rva, size) = img.res;
+    if rva == 0 || size == 0 {
+        return Ok(None);
+    }
+    let res = img.raw(rva, size)?;
+    let Some(names) = named_child(res, 0, kind)? else { return Ok(None) };
+    let langs = match child(res, names, Some(id), true) {
+        Ok(p) => p,
+        Err(PeError::MissingVersion) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let entry = match child(res, langs, None, false) {
+        Ok(p) => p,
+        Err(PeError::MissingVersion) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    Ok(Some(img.raw(u32at(res, entry)?, u32at(res, entry + 4)?)?))
+}
+
 /// Return the root VS_VERSION_INFO block directly from a raw file. Headers,
 /// section raw ranges, directory offsets, payload and root value are bounded.
 pub fn version(file: &[u8]) -> Result<&[u8], PeError> {
@@ -177,6 +241,31 @@ mod tests {
             b[60..64].copy_from_slice(&off.to_le_bytes());
             assert!(resource(&b, 24, 1).is_err());
         }
+    }
+    #[test]
+    fn named_lookups_bound_hostile_input() {
+        for n in 0..200 {
+            assert!(named_resource(&[0u8; 200][..n], "MUI", 1).is_err());
+            assert!(has_resources(&[0u8; 200][..n]).is_err());
+        }
+        // A directory of one named entry "mui" (case differs) whose child
+        // offset points past the data.
+        let mut b = [0u8; 64];
+        b[12] = 1;
+        b[16..20].copy_from_slice(&0x8000_0020u32.to_le_bytes());
+        b[20..24].copy_from_slice(&0x8000_0030u32.to_le_bytes());
+        b[32..34].copy_from_slice(&3u16.to_le_bytes());
+        for (i, c) in "mui".bytes().enumerate() {
+            b[34 + 2 * i] = c;
+        }
+        assert_eq!(named_child(&b, 0, "MUI"), Ok(Some(0x30)));
+        assert_eq!(named_child(&b, 0, "MUX"), Ok(None));
+        b[20..24].copy_from_slice(&0x8000_0040u32.to_le_bytes());
+        assert_eq!(named_child(&b, 0, "MUI"), Err(PeError::Truncated));
+        b[20..24].copy_from_slice(&0x30u32.to_le_bytes());
+        assert_eq!(named_child(&b, 0, "MUI"), Err(PeError::InvalidResource));
+        b[16..20].copy_from_slice(&0x8000_FFF0u32.to_le_bytes());
+        assert_eq!(named_child(&b, 0, "MUI"), Err(PeError::Truncated));
     }
     #[test]
     fn directory_count_child_kind_and_offsets_are_checked() {

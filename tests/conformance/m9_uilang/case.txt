@@ -26,7 +26,9 @@
 # task41-uilang-case-r2-windows/m9_uilang/) compared all 1,102 lines
 # (`m9 uilang: pass`, exit 0): it is the case's windows-evidence. Run r1
 # (46932945808, task41-uilang-case-r1-windows) passed on the earlier
-# source with 1,096 lines.
+# source with 1,096 lines. Slice 3 (D668 item 3) compares its 36 export
+# lines too (1,138 lines; RtlGetFileMUIPath and slice 4's resource updates
+# stay out): a native run of that source is due.
 exe = m9_uilang.exe
 since = M9
 oracle = no

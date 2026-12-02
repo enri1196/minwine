@@ -48,6 +48,9 @@ entries! {
     SetThreadUILanguage,
     VerLanguageNameA,
     VerLanguageNameW,
+    // M9 Task 41 slice 3 (D667 items 1 and 6).
+    GetFileMUIInfo,
+    GetFileMUIPath,
 }
 
 /// The ASCII string at `w` (a language name, LANGID or LCID: never
@@ -121,4 +124,71 @@ pub extern "system" fn NotifyUILanguageChange(_flags: u32, _new: u64, _prev: u64
     }
     imports::SetLastError(ERROR_INVALID_PARAMETER);
     0
+}
+
+// ------------------------------------------------------------ string loaders
+
+const RT_STRING: u64 = 6;
+
+/// `LoadStringW` over kernelbase's resource functions, in language
+/// `lang` (r2 `fallback-*-lsbw`, `-lsbexw`, `fallback-lsbexw-lang410`): a
+/// NULL buffer is 87, a missing block 0 with FindResource's error, an
+/// empty string 0 with the last error untouched, a zero size the string's
+/// read-only address and its length.
+fn load_string(h: u64, id: u32, buf: u64, max: i32, lang: u16) -> i32 {
+    if buf == 0 {
+        imports::SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let r = imports::FindResourceExW(h, RT_STRING, u64::from((id >> 4) + 1), lang);
+    if r == 0 {
+        return 0;
+    }
+    let size = u64::from(imports::SizeofResource(h, r));
+    let mut p = imports::LoadResource(h, r);
+    if p == 0 {
+        return 0;
+    }
+    let end = p + size;
+    for _ in 0..(id & 15) {
+        if p + 2 > end {
+            return 0;
+        }
+        p += 2 + 2 * u64::from(ptr::read_u16(p));
+    }
+    if p + 2 > end {
+        return 0;
+    }
+    let n = i32::from(ptr::read_u16(p));
+    if p + 2 + 2 * n as u64 > end {
+        return 0;
+    }
+    if max == 0 {
+        ptr::write_u64(buf, p + 2);
+        return n;
+    }
+    if max < 0 {
+        return 0;
+    }
+    let k = n.min(max - 1);
+    ptr::copy(buf, p + 2, 2 * k as u64);
+    ptr::write_u16(buf + 2 * k as u64, 0);
+    k
+}
+
+/// `int LoadStringBaseW(HINSTANCE, UINT, LPWSTR, int)`: kernel32's own
+/// (D667 item 1; no public declaration, r2 calls it with `LoadStringW`'s
+/// arguments and it answers as `LoadStringW` does).
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadStringBaseW(h: u64, id: u32, buf: u64, max: i32) -> i32 {
+    load_string(h, id, buf, max, 0)
+}
+
+/// `int LoadStringBaseExW(HINSTANCE, UINT, LPWSTR, int, LANGID)`:
+/// kernel32's own; the fifth argument is the language
+/// (`fallback-lsbexw-lang410`: 0x0410 finds it-IT's strings or fails with
+/// 1815, as `FindResourceExW` of 0x0410 does).
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadStringBaseExW(h: u64, id: u32, buf: u64, max: i32, lang: u64) -> i32 {
+    load_string(h, id, buf, max, lang as u16)
 }

@@ -150,6 +150,9 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0243, 1224),  // USER_MAPPED_FILE
     (0xC000_0264, 288),   // RESOURCE_NOT_OWNED -> ERROR_NOT_OWNER
     (0xC000_0275, 4390),  // NOT_A_REPARSE_POINT (D302)
+    (0xC00B_0001, 15100), // MUI_FILE_NOT_FOUND (D668, run r2 of m9_mui_probe)
+    (0xC00B_0002, 15101), // MUI_INVALID_FILE ([MS-ERREF])
+    (0xC00B_0006, 15105), // MUI_FILE_NOT_LOADED (D668, run r2 of m9_mui_probe)
     (0xC015_0001, 14000), // SXS_SECTION_NOT_FOUND (D315)
     (0xC015_0002, 14001), // SXS_CANT_GEN_ACTCTX (D314, D315)
     (0xC015_0003, 14002), // SXS_INVALID_ACTCTXDATA_FORMAT (D315)
@@ -198,6 +201,8 @@ mod tests {
         assert_eq!(dos_error(0xC007_0005), 5, "FACILITY_WIN32 error");
         assert_eq!(dos_error(0x8007_0057), 87, "FACILITY_WIN32 warning");
         assert_eq!(dos_error(0xC015_0002), 14001, "a context that cannot be generated (D314)");
+        assert_eq!(dos_error(0xC00B_0001), 15100, "no satellite (m9_mui_probe r2)");
+        assert_eq!(dos_error(0xC00B_0006), 15105, "a satellite not loaded (m9_mui_probe r2)");
         assert_eq!(dos_error(0xC015_0008), 14007, "a key not in the context (D315, run r2)");
         assert_eq!(dos_error(0xC007_3719), 14105, "a manifest too big, as FACILITY_WIN32 (D313)");
         assert_eq!(dos_error(0xC0FF_EE00), ERROR_MR_MID_NOT_FOUND);

@@ -56,8 +56,9 @@ static const struct {
     {"begin-registry", SKIP},
     {"begin-layout", SKIP},
     // Functions D325 leaves missing, then the export layout. The ID-list
-    // functions and their companions are exported since D348 and checked
-    // by EXPORT below.
+    // functions and their companions are exported since D348, and
+    // SHLoadIndirectString since M9 Task 41 slice 3 (D327's resolution),
+    // and checked by EXPORT below.
     {"shell32-SHGetMalloc ", SKIP},
     {"shell32-SHGetFolderPathAndSubDirW ", SKIP},
     {"shell32-SHCreateDirectoryExW ", SKIP},
@@ -69,17 +70,14 @@ static const struct {
     {"shlwapi-PathIsNetworkPathW ", SKIP},
     {"shlwapi-PathCompactPathExW ", SKIP},
     {"shlwapi-PathCreateFromUrlW ", SKIP},
-    {"shlwapi-SHLoadIndirectString ", SKIP}, // Task 41's (D327)
     {"kernelbase-PathStripPathW ", SKIP},
     {"kernelbase-PathMatchSpecW ", SKIP},
     {"kernelbase-PathCreateFromUrlW ", SKIP},
-    {"kernelbase-SHLoadIndirectString ", SKIP},
     {"kernelbase-PathAlloc", SKIP},
     {"apiset-path-PathAlloc", SKIP},
     {"apiset-shlwapi-PathStripPathW ", SKIP},
     {"apiset-shlwapi-PathMatchSpecW ", SKIP},
     {"apiset-shlwapi-PathCreateFromUrlW ", SKIP},
-    {"apiset-shlwapi-SHLoadIndirectString ", SKIP},
     {"shell32-", EXPORT},
     {"shlwapi-", EXPORT},
     {"kernelbase-PathGetDriveNumber-same-as-shlwapi", SKIP},
