@@ -21,9 +21,14 @@
 # unstructured bytes r2 does not show; the program's header names each.
 # Native run: gh workflow run m9-inherit-windows.yml --ref master
 # -f programs=m9_resupdate -f runner=windows-2025 (build 26100).
+# Native run r1 (46980290920, m9-inherit-windows, windows-2025 build
+# 26100, built from fec1424, this source; docs/m9-evidence/
+# task41-resupdate-case-r1-windows/m9_resupdate/) compared all 353 lines
+# (`m9 resupdate: pass`, exit 0): it is the case's windows-evidence.
 exe = m9_resupdate.exe
 since = M9
 oracle = no
 timeout-seconds = 180
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task41-resupdate-case-r1-windows/m9_resupdate

@@ -21,17 +21,17 @@
 # minwine) is the program's own walk over the TEB's language blocks.
 # Native run: gh workflow run m9-inherit-windows.yml --ref master
 # -f programs=m9_uilang -f runner=windows-2025 (build 26100).
-# Native run r3 (46956539809, m9-inherit-windows, windows-2025 build
-# 26100, built from d407491, this source; docs/m9-evidence/
-# task41-uilang-case-r3-windows/m9_uilang/) compared all 1,138 lines
+# Native run r4 (46980290920, m9-inherit-windows, windows-2025 build
+# 26100, built from fec1424, this source; docs/m9-evidence/
+# task41-uilang-case-r4-windows/m9_uilang/) compared all 1,145 lines
 # (`m9 uilang: pass`, exit 0): it is the case's windows-evidence. Earlier
-# sources passed natively too: r1 (46932945808, 1,096 lines) and r2
-# (46939443469, 1,102 lines), in task41-uilang-case-r1-windows and -r2-.
-# RtlGetFileMUIPath and slice 4's resource updates stay out.
+# sources passed natively too: r1 (46932945808, 1,096 lines), r2
+# (46939443469, 1,102) and r3 (46956539809, 1,138), in
+# task41-uilang-case-r1-windows to -r3-.
 exe = m9_uilang.exe
 since = M9
 oracle = no
 timeout-seconds = 120
 profiles = no-display native-windows
 release-profiles = no-display native-windows
-windows-evidence = docs/m9-evidence/task41-uilang-case-r3-windows/m9_uilang
+windows-evidence = docs/m9-evidence/task41-uilang-case-r4-windows/m9_uilang
