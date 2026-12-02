@@ -93,6 +93,80 @@
 //     observe set-<step>-tui <langid>
 //     observe set-<step>-child r= e= n= data=[...] tui=<langid>   (a new thread)
 //   The process list is reset with NULL at the end.
+//
+// Probe r2 (D667 item 7) adds four families after r1's, whose lines are
+// unchanged:
+// - muireg: NtGetMUIRegistryInfo's data for flags 1 (r1: 1,232 bytes),
+//   whose layout is undocumented:
+//     observe muireg-1 st=<status> size=<n> got=<n>
+//     observe muireg-0 st=<status> got=<n> same-as-1=<yes|no>   (flags 0, compared byte for byte)
+//   then the flags-1 data, walked from offset 0 in runs:
+//     observe muireg-1-<offset> str [text]        a NUL-terminated run of two or more printable
+//                                                 UTF-16 units that is a language tag (en, en-US,
+//                                                 zh-Hans-CN) or a path with a backslash and no
+//                                                 "S-1-", "{", "@" or "Users"
+//     observe muireg-1-<offset> str-masked units=<n>   any other such text: it could be a
+//                                                 machine or user name, a SID or a GUID
+//     observe muireg-1-<offset> dw=<hex>          an aligned DWORD below 0x10000 (a LANGID, a
+//                                                 count, a size, a flag, an offset)
+//     observe muireg-1-<offset> zero len=<n>      a run of zero bytes
+//     observe muireg-1-<offset> opaque len=<n>    a run of larger values (a time stamp, a GUID,
+//                                                 a hash or anything else that could be specific
+//                                                 to the machine): its length only
+// - rtlset: the ntdll setters with no public declaration, each called with
+//   the argument list of its documented kernel32 counterpart (all guesses;
+//   the key says "guess"), and the documented getters after each, so a
+//   guess is accepted only when its effect shows:
+//     RtlSetThreadPreferredUILanguages(ULONG Flags, PCZZWSTR Languages, PULONG NumLanguages)
+//         as SetThreadPreferredUILanguages: it-IT;de-DE, then NULL
+//     RtlSetThreadPreferredUILanguages2(ULONG Flags, PCZZWSTR Languages, PULONG NumLanguages,
+//         PHSAVEDUILANGUAGES Snapshot) as SetThreadPreferredUILanguages2: fr-FR over de-DE
+//     RtlRestoreThreadPreferredUILanguages(HSAVEDUILANGUAGES Snapshot) on that snapshot
+//     RtlSetProcessPreferredUILanguages(ULONG Flags, PCZZWSTR Languages, PULONG NumLanguages):
+//         de-DE, then NULL
+//     RtlGetThreadLangIdByIndex, no documented counterpart; three guesses, each for
+//         index 0 to 3, under the default list and under it-IT;de-DE:
+//         a (ULONG Index, PLANGID LangId), b (ULONG Flags = 0, ULONG Index, PLANGID LangId),
+//         c (ULONG Flags = 0, ULONG Index, PLANGID LangId, PULONG Count)
+//     observe rtlset-guess-<step> ret=<hex>|ret=ptr|ret=other al=<low byte> e=<error> num=<n> [snap=zero|sentinel|set]
+//     observe rtlset-<step>-<thread|merged|process|user|tui|child> ...   (set's state lines)
+//     observe rtlset-<pre2|clear2|proc-reset|pre-byindex|clear-byindex> r= e= num=   (kernel32 setters)
+//     observe rtlset-guess-byindex-<a|b|c>-<default|it-de>-<index> ret= al= langid=<sentinel|hex> [count=<sentinel|hex>]
+// - comctl: comctl32's GetMUILanguage and InitMUILanguage, comctl32 loaded
+//   by LoadLibraryW (on Windows, without a manifest, the version-5 one):
+//     observe comctl-load <ok|null> e=<error>
+//     observe comctl-ordinals 38=<GetMUILanguage|other|noname> 84=<InitMUILanguage|other|noname>
+//     observe comctl-<initial|after-0x410|after-0> lang=<GetMUILanguage> tui=<GetThreadUILanguage>
+//     observe comctl-init-<0x410|0> returned e=<error>
+// - private: the remaining ntdll functions with no public declaration,
+//   called with guessed arguments:
+//     RtlpGetSystemDefaultUILanguage(LANGID *Lang, PLCID Lcid) (r1 passed
+//         the LANGID by value, as phnt declares it, and got
+//         STATUS_INVALID_PARAMETER), and with Lcid NULL:
+//       observe private-guess-RtlpGetSystemDefaultUILanguage-ptr-<ptr|null> ret= al= lang=<slot> [lcid=<slot>]
+//     LdrRscIsTypeExist: the likeliest reading of its name is a check that a
+//         resource type is listed in a module's RT_MUI configuration, so the
+//         guesses are (PVOID DllHandle, PCWSTR Type) (mod-type), with a third
+//         argument PVOID Out (mod-type-out), with a fourth (mod-type-0-out),
+//         and the same with the configuration's address (from FindResourceW
+//         of kernelbase's "MUI" 1) in place of the handle (cfg-type,
+//         cfg-type-out), each for kernelbase.dll and the types 11 and 16
+//         (r1: in its MUI and main lists), 6 (in neither), "MUI", "MOFDATA"
+//         and "M9ABSENT":
+//       observe private-guess-LdrRscIsTypeExist-<variant>-<type> ret= al= [out=<slot>]
+//       observe private-LdrRscIsTypeExist-observable changed=<yes|no>
+//     LdrSetMUICacheType(ULONG Type), guessed from its name: 1, then 0, last
+//         as it may change how the loader caches satellites:
+//       observe private-guess-LdrSetMUICacheType-<1|0> ret= al= e= changed=<yes|no>
+//     "changed" compares a hash of what such a call could change, taken
+//     before and after: FindResourceExW of kernelbase's RT_MESSAGETABLE 1
+//     (which lives in its satellite) and "MUI" 1 (size, error, first 64
+//     bytes) and the thread's merged list.
+//   Every guessed call passes four register and two stack arguments, all
+//   set (zero when the guess has fewer), runs under __try with every
+//   out-slot starting as 0xCCCCCCCCCCCCCCCC, and prints a returned or
+//   written value only when it is not a pointer ("ptr" when it points at
+//   committed memory).
 // "observe done" ends a complete run.
 //
 // Private declarations used (phnt, github.com/winsiderss/phnt, master of
@@ -112,8 +186,10 @@
 // sentinel. Neither phnt nor the ReactOS NDK declares
 // RtlSet{Thread,Process}PreferredUILanguages(2),
 // RtlRestoreThreadPreferredUILanguages, RtlGetThreadLangIdByIndex, the other
-// Rtlp*UILanguage* functions or kernel32's IsValidUILanguage: they are not
-// called, and a "no-public-declaration" line records their presence.
+// Rtlp*UILanguage* functions or kernel32's IsValidUILanguage: r1's families
+// do not call them, and a "no-public-declaration" line records their
+// presence; r2's rtlset and private families call some of them with the
+// guessed argument lists above.
 
 #include "m9probe.h"
 #include <winnls.h>
@@ -1534,17 +1610,18 @@ static DWORD WINAPI child_fn(void *unused) {
     return 0;
 }
 
-static void state(const char *step) {
+/// The documented state after a step, under family `fm`.
+static void state_in(const char *fm, const char *step) {
     if (g_thread) {
-        pref_call("set", step, "thread", 0, g_thread, MUI_LANGUAGE_NAME, 0, 256);
-        pref_call("set", step, "merged", 0, g_thread, MUI_LANGUAGE_NAME | MUI_UI_FALLBACK, 0, 256);
+        pref_call(fm, step, "thread", 0, g_thread, MUI_LANGUAGE_NAME, 0, 256);
+        pref_call(fm, step, "merged", 0, g_thread, MUI_LANGUAGE_NAME | MUI_UI_FALLBACK, 0, 256);
     }
     if (g_process)
-        pref_call("set", step, "process", 0, g_process, MUI_LANGUAGE_NAME, 0, 256);
+        pref_call(fm, step, "process", 0, g_process, MUI_LANGUAGE_NAME, 0, 256);
     if (g_user)
-        pref_call("set", step, "user", 0, g_user, MUI_LANGUAGE_NAME, 0, 256);
+        pref_call(fm, step, "user", 0, g_user, MUI_LANGUAGE_NAME, 0, 256);
     if (g_tui) {
-        beg("set", step, "tui", 0);
+        beg(fm, step, "tui", 0);
         out(" ");
         hex(g_tui());
         nl();
@@ -1553,7 +1630,7 @@ static void state(const char *step) {
     if (th) {
         WaitForSingleObject(th, 10000);
         CloseHandle(th);
-        beg("set", step, "child", 0);
+        beg(fm, step, "child", 0);
         kd("r", ch_r);
         kd("e", ch_e);
         kd("n", ch_n);
@@ -1562,6 +1639,10 @@ static void state(const char *step) {
         kh("tui", ch_tui);
         nl();
     }
+}
+
+static void state(const char *step) {
+    state_in("set", step);
 }
 
 static void set_call(const char *step, setpref_fn f, DWORD flags, const WCHAR *list, int nullnum) {
@@ -1701,6 +1782,531 @@ static void family_set(void) {
     }
 }
 
+// ------------------------------------------------------------ probe r2: guessed calls
+
+typedef ULONG_PTR(NTAPI *g6_fn)(ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR);
+#define SENTP ((ULONG_PTR)0xCCCCCCCCCCCCCCCCull)
+
+static unsigned pr16_(const unsigned char *b, unsigned p) {
+    return b[p] | (unsigned)b[p + 1] << 8;
+}
+
+static int committed(ULONG_PTR v) {
+    MEMORY_BASIC_INFORMATION mb;
+    return v >= 0x10000 && VirtualQuery((const void *)v, &mb, sizeof mb) && mb.State == MEM_COMMIT;
+}
+
+/// A guessed function's return register: "ret=<hex>" when it holds a
+/// 32-bit value (an NTSTATUS, a LANGID, a BOOL), "ret=ptr" when it points
+/// at committed memory, else "ret=other"; and its low byte (a BOOLEAN's)
+/// as "al=". Never a pointer's value.
+static void put_ret(DWORD exc, ULONG_PTR v) {
+    if (exc) {
+        out(" exc:");
+        hex(exc);
+        return;
+    }
+    if (committed(v))
+        out(" ret=ptr");
+    else if (!(v >> 32))
+        kh("ret", v);
+    else
+        out(" ret=other");
+    kh("al", v & 0xff);
+}
+
+/// An out-slot that started as SENTP: "sentinel", "ptr" or its value.
+static void put_slot(const char *k, ULONG_PTR v) {
+    out(" ");
+    out(k);
+    out("=");
+    if (v == SENTP)
+        out("sentinel");
+    else if (committed(v))
+        out("ptr");
+    else
+        hex(v);
+}
+
+static DWORD g6_err;
+
+/// A guessed call: four register arguments and two stack ones, all given
+/// (zero when the guess has fewer), so the callee reads nothing the probe
+/// did not set. The last error right after it is in g6_err.
+static ULONG_PTR g6(g6_fn f, DWORD *exc, ULONG_PTR a, ULONG_PTR b, ULONG_PTR c, ULONG_PTR d) {
+    ULONG_PTR r = 0;
+    *exc = 0;
+    SetLastError(0);
+    __try {
+        r = f(a, b, c, d, 0, 0);
+    } __except (*exc = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+    }
+    g6_err = GetLastError();
+    return r;
+}
+
+// ------------------------------------------------------------ muireg
+
+static unsigned char mr1[8192], mr0[8192];
+
+/// May the UTF-16 text print? A language tag (xx or xxx, then -XX, -Xxxx
+/// or -999 parts) or a path-like text with a backslash and no "S-1-", "{"
+/// or "Users"; anything else could name the machine or the user.
+static int mr_safe(const unsigned char *d, unsigned units) {
+    unsigned c0 = pr16_(d, 0);
+    int path = 0;
+    for (unsigned i = 0; i < units; i++) {
+        unsigned c = pr16_(d, 2 * i);
+        if (c == '\\')
+            path = 1;
+        if (c == '{' || c == '@')
+            return 0;
+        if (i + 3 < units && c == 'S' && pr16_(d, 2 * i + 2) == '-' && pr16_(d, 2 * i + 4) == '1' &&
+            pr16_(d, 2 * i + 6) == '-')
+            return 0;
+        if (i + 4 < units && c == 'U' && pr16_(d, 2 * i + 2) == 's' && pr16_(d, 2 * i + 4) == 'e' &&
+            pr16_(d, 2 * i + 6) == 'r' && pr16_(d, 2 * i + 8) == 's')
+            return 0;
+    }
+    if (path)
+        return 1;
+    // Language tag.
+    unsigned i = 0, seg = 0;
+    (void)c0;
+    while (i < units) {
+        unsigned st = i, alpha = 0, upper = 0, lower = 0, digit = 0;
+        while (i < units && pr16_(d, 2 * i) != '-') {
+            unsigned c = pr16_(d, 2 * i);
+            if (c >= 'a' && c <= 'z')
+                lower++, alpha++;
+            else if (c >= 'A' && c <= 'Z')
+                upper++, alpha++;
+            else if (c >= '0' && c <= '9')
+                digit++;
+            else
+                return 0;
+            i++;
+        }
+        unsigned n = i - st;
+        if (seg == 0 && !(lower == n && (n == 2 || n == 3)))
+            return 0;
+        if (seg > 0 && !((upper == n && n == 2) || (alpha == n && n == 4 && upper == 1) || (digit == n && n == 3)))
+            return 0;
+        seg++;
+        if (i < units)
+            i++; /* the '-' */
+        if (seg > 3)
+            return 0;
+    }
+    return seg > 0;
+}
+
+static unsigned mr_run_kind, mr_run_off, mr_run_len; /* 0 none, 1 zero, 2 opaque */
+
+static void mr_flush(void) {
+    if (mr_run_kind) {
+        beg("muireg", "1", numx(mr_run_off), 0);
+        out(mr_run_kind == 1 ? " zero" : " opaque");
+        kd("len", mr_run_len);
+        nl();
+    }
+    mr_run_kind = mr_run_len = 0;
+}
+
+static void mr_run(unsigned kind, unsigned off, unsigned len) {
+    if (mr_run_kind != kind) {
+        mr_flush();
+        mr_run_kind = kind;
+        mr_run_off = off;
+    }
+    mr_run_len += len;
+}
+
+/// The units of the text at `o` (two or more printable UTF-16 units and a
+/// NUL), or 0.
+static unsigned mr_str_at(unsigned o, unsigned n) {
+    unsigned u = 0;
+    while (o + 2 * u + 2 <= n) {
+        unsigned c = pr16_(mr1, o + 2 * u);
+        if (c < 0x20 || c >= 0x7f)
+            break;
+        u++;
+    }
+    return u >= 2 && o + 2 * u + 2 <= n && pr16_(mr1, o + 2 * u) == 0 ? u : 0;
+}
+
+static void family_muireg(void) {
+    muireg_fn mr = (muireg_fn)(void *)get(nt_, "NtGetMUIRegistryInfo");
+    if (!mr)
+        return;
+    ULONG size = 0;
+    LONG st = 0;
+    DWORD exc = 0;
+    __try {
+        st = mr(1, &size, 0);
+    } __except (exc = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+    }
+    if (exc || st || !size || size > sizeof mr1) {
+        beg("muireg", "sizeq", 0, 0);
+        res_st(exc, st);
+        kd("size", size);
+        nl();
+        return;
+    }
+    ULONG got1 = size, got0 = size;
+    fill(mr1, sizeof mr1, 0xCC);
+    fill(mr0, sizeof mr0, 0xCC);
+    __try {
+        st = mr(1, &got1, mr1);
+    } __except (exc = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+    }
+    beg("muireg", "1", 0, 0);
+    res_st(exc, st);
+    kd("size", size);
+    kd("got", got1);
+    nl();
+    if (exc || st)
+        return;
+    LONG st0 = 0;
+    DWORD exc0 = 0;
+    __try {
+        st0 = mr(0, &got0, mr0);
+    } __except (exc0 = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+    }
+    unsigned same = !exc0 && !st0 && got0 == got1;
+    for (unsigned i = 0; same && i < got1; i++)
+        same = mr0[i] == mr1[i];
+    beg("muireg", "0", 0, 0);
+    res_st(exc0, st0);
+    kd("got", got0);
+    out(same ? " same-as-1=yes" : " same-as-1=no");
+    nl();
+    unsigned n = got1 < size ? got1 : size, o = 0;
+    while (o + 2 <= n) {
+        unsigned u = mr_str_at(o, n);
+        if (u) {
+            mr_flush();
+            beg("muireg", "1", numx(o), 0);
+            if (mr_safe(mr1 + o, u)) {
+                out(" str ");
+                put_w((const WCHAR *)(mr1 + o), u);
+            } else {
+                out(" str-masked");
+                kd("units", u);
+            }
+            nl();
+            o += 2 * u + 2;
+            continue;
+        }
+        if (!(o & 3) && o + 4 <= n && !pr16_(mr1, o) && mr_str_at(o + 2, n)) {
+            mr_run(1, o, 2); /* a NUL unit before a text at o + 2 */
+            o += 2;
+        } else if (!(o & 3) && o + 4 <= n) {
+            unsigned v = pr16_(mr1, o) | pr16_(mr1, o + 2) << 16;
+            if (!v)
+                mr_run(1, o, 4);
+            else if (v < 0x10000) {
+                mr_flush();
+                beg("muireg", "1", numx(o), 0);
+                kh("dw", v);
+                nl();
+            } else
+                mr_run(2, o, 4);
+            o += 4;
+        } else {
+            mr_run(pr16_(mr1, o) ? 2 : 1, o, 2);
+            o += 2;
+        }
+    }
+    if (o < n)
+        mr_run(2, o, n - o);
+    mr_flush();
+}
+
+// ------------------------------------------------------------ rtlset
+
+static void rs_line(const char *step, DWORD exc, ULONG_PTR r, ULONG num, int has_snap, ULONG_PTR snap) {
+    beg("rtlset", step, 0, 0);
+    put_ret(exc, r);
+    kd("e", g6_err);
+    kd("num", num);
+    if (has_snap)
+        out(!snap ? " snap=zero" : snap == SENTP ? " snap=sentinel" : " snap=set");
+    nl();
+}
+
+static void rs_k32(const char *step, setpref_fn f, DWORD flags, const WCHAR *list) {
+    ULONG num = SENT;
+    SetLastError(0);
+    BOOL r = f(flags, list, &num);
+    beg("rtlset", step, 0, 0);
+    kd("r", r);
+    kd("e", GetLastError());
+    kd("num", num);
+    nl();
+}
+
+static void rs_byindex(g6_fn f, const char *list) {
+    static const char *const vk[3] = {"a", "b", "c"};
+    for (unsigned v = 0; v < 3; v++)
+        for (unsigned i = 0; i < 4; i++) {
+            ULONG_PTR lid = SENTP, cnt = SENTP;
+            DWORD exc = 0;
+            ULONG_PTR r;
+            if (v == 0)
+                r = g6(f, &exc, i, (ULONG_PTR)&lid, 0, 0);
+            else if (v == 1)
+                r = g6(f, &exc, 0, i, (ULONG_PTR)&lid, 0);
+            else
+                r = g6(f, &exc, 0, i, (ULONG_PTR)&lid, (ULONG_PTR)&cnt);
+            char k[48];
+            const char *pre = "guess-byindex-";
+            unsigned n = 0;
+            while (pre[n])
+                k[n] = pre[n], n++;
+            k[n++] = vk[v][0];
+            k[n++] = '-';
+            for (const char *s = list; *s; s++)
+                k[n++] = *s;
+            k[n++] = '-';
+            k[n++] = (char)('0' + i);
+            k[n] = 0;
+            beg("rtlset", k, 0, 0);
+            put_ret(exc, r);
+            put_slot("langid", lid);
+            if (v == 2)
+                put_slot("count", cnt);
+            nl();
+        }
+}
+
+static void family_rtlset(void) {
+    g6_fn st_ = (g6_fn)(void *)get(nt_, "RtlSetThreadPreferredUILanguages");
+    g6_fn st2 = (g6_fn)(void *)get(nt_, "RtlSetThreadPreferredUILanguages2");
+    g6_fn rst = (g6_fn)(void *)get(nt_, "RtlRestoreThreadPreferredUILanguages");
+    g6_fn sp = (g6_fn)(void *)get(nt_, "RtlSetProcessPreferredUILanguages");
+    g6_fn bi = (g6_fn)(void *)get(nt_, "RtlGetThreadLangIdByIndex");
+    state_in("rtlset", "initial");
+    if (st_) {
+        ULONG num = SENT;
+        DWORD exc = 0;
+        ULONG_PTR r = g6(st_, &exc, MUI_LANGUAGE_NAME, (ULONG_PTR)L"it-IT\0de-DE\0", (ULONG_PTR)&num, 0);
+        rs_line("guess-setthread-it-de", exc, r, num, 0, 0);
+        state_in("rtlset", "guess-setthread-it-de");
+        num = SENT;
+        r = g6(st_, &exc, MUI_LANGUAGE_NAME, 0, (ULONG_PTR)&num, 0);
+        rs_line("guess-setthread-null", exc, r, num, 0, 0);
+        state_in("rtlset", "guess-setthread-null");
+    }
+    if (st2 && g_setthread) {
+        rs_k32("pre2", g_setthread, MUI_LANGUAGE_NAME, L"de-DE\0");
+        ULONG num = SENT;
+        ULONG_PTR snap = SENTP;
+        DWORD exc = 0;
+        ULONG_PTR r = g6(st2, &exc, MUI_LANGUAGE_NAME, (ULONG_PTR)L"fr-FR\0", (ULONG_PTR)&num, (ULONG_PTR)&snap);
+        rs_line("guess-setthread2-fr", exc, r, num, 1, snap);
+        state_in("rtlset", "guess-setthread2-fr");
+        if (rst && snap && snap != SENTP && !exc) {
+            r = g6(rst, &exc, snap, 0, 0, 0);
+            beg("rtlset", "guess-restore", 0, 0);
+            put_ret(exc, r);
+            kd("e", g6_err);
+            nl();
+            state_in("rtlset", "guess-restore");
+        }
+        rs_k32("clear2", g_setthread, MUI_LANGUAGE_NAME, 0);
+    }
+    if (sp) {
+        ULONG num = SENT;
+        DWORD exc = 0;
+        ULONG_PTR r = g6(sp, &exc, MUI_LANGUAGE_NAME, (ULONG_PTR)L"de-DE\0", (ULONG_PTR)&num, 0);
+        rs_line("guess-setprocess-de", exc, r, num, 0, 0);
+        state_in("rtlset", "guess-setprocess-de");
+        num = SENT;
+        r = g6(sp, &exc, MUI_LANGUAGE_NAME, 0, (ULONG_PTR)&num, 0);
+        rs_line("guess-setprocess-null", exc, r, num, 0, 0);
+        state_in("rtlset", "guess-setprocess-null");
+        if (g_setproc)
+            rs_k32("proc-reset", g_setproc, MUI_LANGUAGE_NAME, 0);
+    }
+    if (bi) {
+        rs_byindex(bi, "default");
+        if (g_setthread) {
+            rs_k32("pre-byindex", g_setthread, MUI_LANGUAGE_NAME, L"it-IT\0de-DE\0");
+            rs_byindex(bi, "it-de");
+            rs_k32("clear-byindex", g_setthread, MUI_LANGUAGE_NAME, 0);
+        }
+    }
+}
+
+// ------------------------------------------------------------ comctl
+
+typedef LANGID(WINAPI *getmui_fn)(void);
+typedef void(WINAPI *initmui_fn)(LANGID);
+
+static void cc_get(const char *step, getmui_fn g) {
+    beg("comctl", step, 0, 0);
+    DWORD exc = 0;
+    LANGID l = 0;
+    __try {
+        l = g();
+    } __except (exc = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+    }
+    if (exc) {
+        out(" exc:");
+        hex(exc);
+    } else
+        kh("lang", l);
+    if (g_tui)
+        kh("tui", g_tui());
+    nl();
+}
+
+static void cc_init(const char *step, initmui_fn f, LANGID l) {
+    DWORD exc = 0;
+    SetLastError(0);
+    __try {
+        f(l);
+    } __except (exc = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
+    }
+    beg("comctl", step, 0, 0);
+    if (exc) {
+        out(" exc:");
+        hex(exc);
+    } else
+        out(" returned");
+    kd("e", GetLastError());
+    nl();
+}
+
+static void family_comctl(void) {
+    SetLastError(0);
+    HMODULE cc = LoadLibraryW(L"comctl32.dll");
+    beg("comctl", "load", 0, 0);
+    out(cc ? " ok" : " null");
+    kd("e", GetLastError());
+    nl();
+    if (!cc)
+        return;
+    getmui_fn g = (getmui_fn)(void *)get(cc, "GetMUILanguage");
+    initmui_fn in = (initmui_fn)(void *)get(cc, "InitMUILanguage");
+    beg("comctl", "ordinals", 0, 0);
+    FARPROC o38 = GetProcAddress(cc, (LPCSTR)(ULONG_PTR)38), o84 = GetProcAddress(cc, (LPCSTR)(ULONG_PTR)84);
+    out(!g ? " 38=noname" : o38 == (FARPROC)(void *)g ? " 38=GetMUILanguage" : " 38=other");
+    out(!in ? " 84=noname" : o84 == (FARPROC)(void *)in ? " 84=InitMUILanguage" : " 84=other");
+    nl();
+    if (!g)
+        return;
+    cc_get("initial", g);
+    if (!in)
+        return;
+    cc_init("init-0x410", in, 0x410);
+    cc_get("after-0x410", g);
+    cc_init("init-0", in, 0);
+    cc_get("after-0", g);
+}
+
+// ------------------------------------------------------------ private
+
+/// What a resource-cache change could show: kernelbase's message table
+/// (an RT_MESSAGETABLE that lives in its en-US satellite) and RT_MUI, and
+/// the thread's merged list, as one hash.
+static unsigned long long pv_observe(void) {
+    unsigned long long h = 0xcbf29ce484222325ull;
+    static const ULONG_PTR types[2] = {11, (ULONG_PTR)L"MUI"};
+    for (unsigned i = 0; i < 2; i++) {
+        SetLastError(0);
+        HRSRC r = kb_ ? FindResourceExW(kb_, (LPCWSTR)types[i], MAKEINTRESOURCEW(1), 0) : 0;
+        DWORD v[2] = {r ? SizeofResource(kb_, r) : 0, r ? 0 : GetLastError()};
+        const unsigned char *d = r ? (const unsigned char *)LockResource(LoadResource(kb_, r)) : 0;
+        h = (h ^ fnv((const unsigned char *)v, sizeof v)) * 0x100000001b3ull;
+        if (d)
+            h = (h ^ fnv(d, v[0] < 64 ? v[0] : 64)) * 0x100000001b3ull;
+    }
+    if (g_thread) {
+        ULONG num = 0, cch = 256;
+        WCHAR b[256];
+        fillw(b, 256);
+        BOOL r = g_thread(MUI_LANGUAGE_NAME | MUI_UI_FALLBACK, &num, b, &cch);
+        h = (h ^ fnv((const unsigned char *)b, r && cch <= 256 ? 2 * cch : 0)) * 0x100000001b3ull;
+    }
+    return h;
+}
+
+static void family_private(void) {
+    // RtlpGetSystemDefaultUILanguage(LANGID *, PLCID): r1 passed the LANGID
+    // by value as phnt declares it and got STATUS_INVALID_PARAMETER.
+    g6_fn ps = (g6_fn)(void *)get(nt_, "RtlpGetSystemDefaultUILanguage");
+    if (ps) {
+        ULONG_PTR lang = SENTP, lcid = SENTP;
+        DWORD exc = 0;
+        ULONG_PTR r = g6(ps, &exc, (ULONG_PTR)&lang, (ULONG_PTR)&lcid, 0, 0);
+        beg("private", "guess-RtlpGetSystemDefaultUILanguage-ptr-ptr", 0, 0);
+        put_ret(exc, r);
+        put_slot("lang", lang);
+        put_slot("lcid", lcid);
+        nl();
+        lang = SENTP;
+        r = g6(ps, &exc, (ULONG_PTR)&lang, 0, 0, 0);
+        beg("private", "guess-RtlpGetSystemDefaultUILanguage-ptr-null", 0, 0);
+        put_ret(exc, r);
+        put_slot("lang", lang);
+        nl();
+    }
+    // LdrRscIsTypeExist: (module or RT_MUI configuration, type, ...).
+    g6_fn te = (g6_fn)(void *)get(nt_, "LdrRscIsTypeExist");
+    if (te && kb_) {
+        HRSRC rc = FindResourceW(kb_, MAKEINTRESOURCEW(1), L"MUI");
+        ULONG_PTR cfg = rc ? (ULONG_PTR)LockResource(LoadResource(kb_, rc)) : 0;
+        static const ULONG_PTR types[6] = {11, 16, 6, (ULONG_PTR)L"MUI", (ULONG_PTR)L"MOFDATA", (ULONG_PTR)L"M9ABSENT"};
+        static const char *const tk[6] = {"11", "16", "6", "MUI", "MOFDATA", "M9ABSENT"};
+        static const char *const vk[5] = {"mod-type", "mod-type-out", "mod-type-0-out", "cfg-type", "cfg-type-out"};
+        unsigned long long before = pv_observe();
+        for (unsigned v = 0; v < 5; v++)
+            for (unsigned t = 0; t < 6; t++) {
+                ULONG_PTR o = SENTP;
+                ULONG_PTR first = v < 3 ? (ULONG_PTR)kb_ : cfg;
+                DWORD exc = 0;
+                ULONG_PTR r;
+                if (v == 0 || v == 3)
+                    r = g6(te, &exc, first, types[t], 0, 0);
+                else if (v == 1 || v == 4)
+                    r = g6(te, &exc, first, types[t], (ULONG_PTR)&o, 0);
+                else
+                    r = g6(te, &exc, first, types[t], 0, (ULONG_PTR)&o);
+                beg("private", "guess-LdrRscIsTypeExist", vk[v], tk[t]);
+                if (v >= 3 && !cfg) {
+                    out(" nocfg");
+                    nl();
+                    continue;
+                }
+                put_ret(exc, r);
+                if (v == 1 || v == 2 || v == 4)
+                    put_slot("out", o);
+                nl();
+            }
+        beg("private", "LdrRscIsTypeExist-observable", 0, 0);
+        out(pv_observe() == before ? " changed=no" : " changed=yes");
+        nl();
+    }
+    // LdrSetMUICacheType(ULONG): last, as it may change how the loader
+    // caches satellites for the rest of the process.
+    g6_fn ct = (g6_fn)(void *)get(nt_, "LdrSetMUICacheType");
+    if (ct) {
+        static const ULONG_PTR vals[2] = {1, 0};
+        for (unsigned i = 0; i < 2; i++) {
+            unsigned long long before = pv_observe();
+            DWORD exc = 0;
+            ULONG_PTR r = g6(ct, &exc, vals[i], 0, 0, 0);
+            beg("private", "guess-LdrSetMUICacheType", vals[i] ? "1" : "0", 0);
+            put_ret(exc, r);
+            kd("e", g6_err);
+            out(pv_observe() == before ? " changed=no" : " changed=yes");
+            nl();
+        }
+    }
+}
+
 // ------------------------------------------------------------ entry
 
 void entry(void) {
@@ -1719,7 +2325,10 @@ void entry(void) {
     g_settui = (setui_fn)(void *)get(k32_, "SetThreadUILanguage");
     g_cleanup = (cleanup_fn)(void *)get(nt_, "RtlCleanUpTEBLangLists");
     if (fam("exports", family_exports) && fam("registry", family_registry) && fam("query", family_query) &&
-        fam("nt", family_nt) && fam("info", family_info) && fam("teb", family_teb) && fam("set", family_set))
+        fam("nt", family_nt) && fam("info", family_info) && fam("teb", family_teb) && fam("set", family_set) &&
+        // Probe r2's families (D667 item 7), after r1's.
+        fam("muireg", family_muireg) && fam("rtlset", family_rtlset) && fam("comctl", family_comctl) &&
+        fam("private", family_private))
         out("observe done\n");
     if (g_setproc) {
         ULONG n = 0;

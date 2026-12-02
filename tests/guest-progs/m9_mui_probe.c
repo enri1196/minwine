@@ -22,7 +22,10 @@
 // tests/fixtures/task41/pe_writer.h into "m9_mui_probe.tmp" under the
 // current directory and removes it at the end.
 //
-// The generated DLL (<work>\m9mui.dll, ImageBase 0x500000000):
+// The generated DLL (<work>\m9mui.dll, ImageBase 0x180000000; r1 wrote
+// 0x500000000 with relocations stripped, which 26100 refused with 487, so
+// fallback, ldrres-gen and the generated-DLL lines of the other families
+// first run on Windows in probe r2, D667 item 7):
 //   type "LANGTAG", data "lang=<LLLL> id=<n>":
 //     id 1 in 0000 0400 0409 0809 0410 0407; id 2 in 0407 0809; id 3 in 0410;
 //     id 4 in 0400 0809; id 5 in 0000; id 6 in 0407
@@ -97,6 +100,90 @@
 //   observe indirect-sh-<impl>-<key>[-cch<n>] hr=<hex> text=<text>
 //   observe indirect-reg-<key>[-<variant>] ret=<error> cb=<n|sentinel> text=<text>
 //   observe indirect-rega-<key> ret=<error> cb=<n|sentinel> text=<text>
+//
+// Probe r2 (D667 item 7) adds two families after r1's; r1's lines are
+// unchanged, except that the generated DLL now loads, so fallback and
+// ldrres-gen print their lines instead of "load-gen 487".
+//
+// satellite: MUI satellites the probe writes in "m9_mui_probe.sat" under
+// the current directory (paths print as "<sat>\..."), removed at the end.
+//   observe satellite-process-clear <ret> <error> n=<count>   (SetProcessPreferredUILanguages NULL)
+//   observe satellite-realmui-path <path>       (kernelbase.dll's satellite, GetFileMUIPath)
+//   observe satellite-realmui load=<ok|-error> found=<yes|-error> size=<n>
+//   observe satellite-realmui-dw-<offset>|pair-<i>|row-<offset> ...   (as muiconfig; r1's raw read
+//     could not parse the satellite, whose optional header is PE32, so it is read through a
+//     LOAD_LIBRARY_AS_DATAFILE|AS_IMAGE_RESOURCE mapping)
+//   observe satellite-<v>-write <0|error|-1>
+//   observe satellite-<v>-muiinfo-<ln|it|de>-<flags> ...   (GetFileMUIInfo, muiinfo's lines)
+//   per setting <s> (default; thread-it, thread-de, thread-fr =
+//   SetThreadPreferredUILanguages it-IT, de-DE, fr-FR (no fr-FR satellite);
+//   process-de = SetProcessPreferredUILanguages de-DE), the LN file loaded
+//   afresh by LoadLibraryW:
+//     observe satellite-<v>-<s>-set|unset <ret> <error> n=<count>   (unset: the list NULL)
+//     observe satellite-<v>-<s>-load <ok|null> <error>
+//     observe satellite-<v>-<s>-tui <GetThreadUILanguage>
+//     observe satellite-<v>-<s>-muipath-<flags|in-<lang>> <i> r= e= lang= lcch= path= pcch= en=   (muipath's fields)
+//     observe satellite-<v>-<s>-findres <M9TAG 1 text> str:<RT_STRING 1 first string> main:<M9MAIN 1 text>
+//       (FindResourceW; "-<error>" when not found)
+//     observe satellite-<v>-<s>-findresex <lang>:<text>|-<error> ...   (FindResourceExW, M9TAG 1)
+//     observe satellite-<v>-<s>-findstrex <lang>:<first string>|-<error> ...   (RT_STRING block 1)
+//     observe satellite-<v>-<s>-lsw-<user32|kernelbase> <id>:<ret>:<text>|<id>:0!<error> ...  (LoadStringW, ids 1-6)
+//     observe satellite-<v>-<s>-ldrres-<lang> st= buf=<where> len= culture= clen= data=<text>
+//       (LdrResFindResource M9TAG 1, flags 0)
+//     observe satellite-<v>-<s>-loadalt[-<lang>] st= base=<where> size=   (LdrLoadAlternateResourceModule(Ex))
+//     observe satellite-<v>-<s>-unloadalt ret=<hex>; observe satellite-<v>-<s>-free <ret> <error>
+//   then cached-default/cached-it: the LN loaded once, searched under the
+//   default list, then under thread list it-IT without reloading.
+//   observe satellite-flushalt ret=<hex>; observe satellite-cleanup <failures> <first error>
+// The files, for each variant <v> (int: m9sat.dll, ultimate fallback
+// location 1; ext: m9satx.dll, location 2, kernelbase.dll's value):
+//   <sat>\<ln>        language-neutral: "MUI" 1 lang 0409 (the LN
+//                     configuration), "M9MAIN" 1 0000 "main:0000", "M9TAG" 1 in
+//                     0000 "ln:0000" and 0409 "ln:0409", RT_STRING block 1 in
+//                     0000 (1 "ln-0000:1", 5 "ln-0000:5") and 0409 (1
+//                     "ln-0409:1", 2 "ln-0409:2")
+//   <sat>\it-IT\<ln>.mui "MUI" 1 0410 (the satellite configuration), "M9TAG" 1
+//                     0410 "sat:it-IT", RT_STRING block 1 0410 (1 "it-IT:1",
+//                     3 "it-IT:3")
+//   <sat>\de-DE\<ln>.mui the same in 0407 ("sat:de-DE", "de-DE:1", 4 "de-DE:4")
+// all written by pe_writer.h (PE32+, ImageBase 0x180000000).
+//
+// The RT_MUI configuration written (r1's muiconfig dump of kernelbase.dll,
+// 216 bytes, gives every offset; the satellite's own bytes were not dumped
+// by r1, only its size, 192, and its GetFileMUIInfo fields, so its layout
+// is the LN one's read the same way, and r2's realmui lines check it):
+//   0x00 signature 0xFECDFECD; 0x04 total length; 0x08 version 0x10000;
+//   0x0c 0 (kernelbase: 0); 0x10 file type: 0x11 LN (kernelbase's value),
+//   0x12 satellite (a guess: GetFileMUIInfo reports type 2 for the LN and
+//   4 for the satellite); 0x14 system attributes 0; 0x18 ultimate fallback
+//   location (kernelbase: 2); 0x1c 16-byte service checksum (GetFileMUIInfo's
+//   pServiceChecksum in r1); 0x2c 16-byte checksum (pChecksum); the same two
+//   in the LN file and its satellites (here 0x80..0x8f and 0x40..0x4f);
+//   0x3c..0x53 zero; then offset/size pairs, offsets from the resource's
+//   start, 0/0 when absent: 0x54 main type names, 0x5c main type IDs,
+//   0x64 MUI type names, 0x6c MUI type IDs, 0x74 language name, 0x7c
+//   ultimate fallback language name; 0x84 zero. The data follow from 0x88,
+//   each item at the next 8-byte boundary in that order, and the length is
+//   rounded up to 8 (kernelbase: 0x88 "MUI" 14, 0x98 {0x10} 4, 0xa0
+//   "MOFDATA","MUI" 30, 0xc0 {0xb,0x10} 8, 0xc8 "en-US" 12, length 0xd8). A
+//   type name list is the names, each with its NUL, then three more NUL
+//   units ("MUI" is 14 bytes); an ID list is DWORDs; a language name is the
+//   name and its NUL.
+//   LN file:   main names "M9MAIN","MUI"; MUI names "M9TAG","MUI"; MUI IDs
+//              {6}; no main IDs; no language; fallback "en-US" (224 bytes).
+//   Satellite: no main lists; MUI names "M9TAG","MUI"; MUI IDs {6};
+//              language "it-IT" or "de-DE"; no fallback (192 bytes: the
+//              size r1 saw for kernelbase.dll's en-US satellite, whose
+//              lists have the same shape).
+//
+// loadcheck: why r1's generated DLL failed with 487. Images with the same
+// resources as the generated DLL, under <work>\lc<i>.dll: r1's headers at
+// 0x500000000 and at 0x180000000 (PW_R1), r2's headers with
+// RELOCS_STRIPPED and no relocation directory (PW_STRIPPED), r2's with no
+// relocation directory (PW_NORELOC), and r2's at both bases:
+//   observe loadcheck-<variant> base-free=<yes|no> load=<ok|null> e=<error> st=<RtlGetLastNtStatus>
+//       [at-base=<yes|no> res=<LANGTAG 1 language>] deleted=<1|0>
+//   (base-free: VirtualQuery of the ImageBase before the load says MEM_FREE.)
 //
 // Private ntdll prototypes (D666 item 6), all from phnt
 // (github.com/winsiderss/phnt, ntldr.h and ntrtl.h, master, fetched
@@ -225,6 +312,8 @@ static zero4_fn LdrFlushAlternateResourceModules_, LdrAlternateResourcesEnabled_
 static WCHAR sysroot[MAX_PATH], sysdir[MAX_PATH], workdir[MAX_PATH], gen_path[MAX_PATH], exe_path[MAX_PATH];
 static WCHAR kb_path[MAX_PATH], nt_path[MAX_PATH], missing_path[MAX_PATH];
 static unsigned sysroot_n, workdir_n;
+static WCHAR satdir[MAX_PATH];
+static unsigned satdir_n;
 
 static WCHAR wlow(WCHAR c) {
     return c >= 'A' && c <= 'Z' ? (WCHAR)(c + 32) : c;
@@ -290,7 +379,10 @@ static void put_wz(const WCHAR *s, unsigned max) {
 
 /// A path relative to the work directory or %SystemRoot%, else its file name.
 static void put_path(const WCHAR *p, unsigned n) {
-    if (workdir_n && n >= workdir_n && wpre(p, workdir, workdir_n) && (n == workdir_n || p[workdir_n] == '\\')) {
+    if (satdir_n && n >= satdir_n && wpre(p, satdir, satdir_n) && (n == satdir_n || p[satdir_n] == '\\')) {
+        out("<sat>");
+        put_w(p + satdir_n, n - satdir_n);
+    } else if (workdir_n && n >= workdir_n && wpre(p, workdir, workdir_n) && (n == workdir_n || p[workdir_n] == '\\')) {
         out("<work>");
         put_w(p + workdir_n, n - workdir_n);
     } else if (sysroot_n && n >= sysroot_n && wpre(p, sysroot, sysroot_n) && (n == sysroot_n || p[sysroot_n] == '\\')) {
@@ -508,7 +600,7 @@ static int make_gen(void) {
     add_block(2, 0x0410, id16, 1);
     add_block(2, 0x0407, id16, 1);
     add_block(3, 0x0809, id32, 1);
-    if (!pw_build(0, 0x500000000ull, gen_res, gen_n))
+    if (!pw_build(0, 0x180000000ull, gen_res, gen_n))
         return -1;
     return write_file(gen_path, pw_file, pw_len);
 }
@@ -846,6 +938,9 @@ static void family_fallback(void) {
 
 static WCHAR mp_lang[64];
 static WCHAR mp_path[1024];
+/// The family mp_line, mi_one and dump_mui print under (the satellite
+/// family reuses them).
+static const char *mp_fam = "muipath", *mi_fam = "muiinfo", *dm_fam = "muiconfig";
 
 static void put_en(ULONGLONG en) {
     out(" en=");
@@ -857,7 +952,7 @@ static void put_en(ULONGLONG en) {
 
 static void mp_line(const char *k, int i, BOOL r, DWORD e, ULONG cl, ULONG cp, ULONGLONG en, int lang_null,
                     int path_null) {
-    head("muipath", k);
+    head(mp_fam, k);
     if (i >= 0) {
         out(num(i));
         out(" ");
@@ -949,7 +1044,7 @@ static void mi_one(const char *fkey, const WCHAR *file, DWORD flags) {
     SetLastError(0);
     BOOL r = GetFileMUIInfo_(flags, file, 0, &cb);
     DWORD e = GetLastError();
-    head("muiinfo", k);
+    head(mi_fam, k);
     out("sizeq r=");
     out(num(r));
     out(" e=");
@@ -959,7 +1054,7 @@ static void mi_one(const char *fkey, const WCHAR *file, DWORD flags) {
     out("\n");
     DWORD want = cb > sizeof(FILEMUIINFO) ? cb : sizeof(FILEMUIINFO);
     if (want > sizeof mi_buf) {
-        obs_s("muiinfo", k, "too-big");
+        obs_s(mi_fam, k, "too-big");
         return;
     }
     fill(mi_buf, sizeof mi_buf, 0);
@@ -970,7 +1065,7 @@ static void mi_one(const char *fkey, const WCHAR *file, DWORD flags) {
     SetLastError(0);
     r = GetFileMUIInfo_(flags, file, fi, &cb);
     e = GetLastError();
-    head("muiinfo", k);
+    head(mi_fam, k);
     out("r=");
     out(num(r));
     out(" e=");
@@ -1001,7 +1096,7 @@ static void mi_one(const char *fkey, const WCHAR *file, DWORD flags) {
         out(":-");
     }
     out("\n");
-    head("muiinfo", key3(k, "types", 0));
+    head(mi_fam, key3(k, "types", 0));
     out("main=");
     put_ids(fi->dwTypeIDMainSize, fi->dwTypeIDMainOffset, want);
     out(" mainnames@");
@@ -1148,14 +1243,14 @@ static void mui_leaf(void *ctx, const pr_key k[3], unsigned eo, unsigned doff, u
 static void dump_mui(const char *f, const unsigned char *d, unsigned n) {
     unsigned hdr = n < 0x88 ? n & ~3u : 0x88;
     for (unsigned o = 0; o < hdr; o += 4) {
-        head("muiconfig", key3(f, "dw", numx(o)));
+        head(dm_fam, key3(f, "dw", numx(o)));
         out(numx(pr32(d, o)));
         out("\n");
     }
     for (unsigned i = 0; i < 8 && 0x48 + 8 * i + 8 <= n; i++) {
         unsigned at = 0x48 + 8 * i, off = pr32(d, at), sz = pr32(d, at + 4);
         int in = off < n && sz <= n - off;
-        head("muiconfig", key3(f, "pair", num(i)));
+        head(dm_fam, key3(f, "pair", num(i)));
         out("at=");
         out(numx(at));
         out(" off=");
@@ -1172,12 +1267,12 @@ static void dump_mui(const char *f, const unsigned char *d, unsigned n) {
     unsigned rows = 0;
     for (unsigned o = hdr; o < n; o += 16) {
         if (rows++ == 64) {
-            head("muiconfig", key3(f, "rows-truncated", 0));
+            head(dm_fam, key3(f, "rows-truncated", 0));
             out(num(n - o));
             out("\n");
             break;
         }
-        head("muiconfig", key3(f, "row", numx(o)));
+        head(dm_fam, key3(f, "row", numx(o)));
         put_hexbytes(d + o, n - o < 16 ? n - o : 16);
         out("\n");
     }
@@ -1899,6 +1994,649 @@ static void family_indirect(void) {
     RegDeleteKeyW_(HKEY_CURRENT_USER, L"Software\\m9_mui_probe");
 }
 
+// ------------------------------------------------------------ satellite
+
+typedef ULONG(NTAPI *last_status_fn)(void);
+typedef ULONG(NTAPI *status_to_error_fn)(LONG);
+static last_status_fn RtlGetLastNtStatus_;
+static status_to_error_fn RtlNtStatusToDosError_;
+
+static char kbuf_[6][128];
+static unsigned knext_;
+/// "a-b" in a rotating buffer of its own (key3's four are left to callees).
+static const char *kcat(const char *a, const char *b) {
+    char *k = kbuf_[knext_++ % 6];
+    unsigned n = 0;
+    for (const char *s = a; *s && n < 120; s++)
+        k[n++] = *s;
+    if (b && *b) {
+        k[n++] = '-';
+        for (const char *s = b; *s && n < 126; s++)
+            k[n++] = *s;
+    }
+    k[n] = 0;
+    return k;
+}
+
+/// One multi-string of the RT_MUI data area: its units (each name and its
+/// NUL, not the list's final NUL) and three more NUL units, as r1's
+/// kernelbase.dll has them ("MUI" in 14 bytes, "MOFDATA","MUI" in 30).
+static void cfg_msz(unsigned char *d, unsigned *at, unsigned pair, const WCHAR *list) {
+    unsigned units = 0;
+    while (list[units]) {
+        while (list[units])
+            units++;
+        units++;
+    }
+    *at = pw_align(*at, 8);
+    pw32(d, pair, *at);
+    pw32(d, pair + 4, 2 * (units + 3));
+    for (unsigned i = 0; i < units; i++)
+        pw16(d, *at + 2 * i, list[i]);
+    *at += 2 * (units + 3);
+}
+
+static void cfg_str(unsigned char *d, unsigned *at, unsigned pair, const WCHAR *s) {
+    unsigned n = wlen(s) + 1;
+    *at = pw_align(*at, 8);
+    pw32(d, pair, *at);
+    pw32(d, pair + 4, 2 * n);
+    for (unsigned i = 0; i < n; i++)
+        pw16(d, *at + 2 * i, s[i]);
+    *at += 2 * n;
+}
+
+/// An RT_MUI configuration in the layout r1 dumped from kernelbase.dll
+/// (see the header). `mui` 0 writes a language-neutral file's, 1 a
+/// satellite's for `lang`. Returns its length.
+static unsigned mui_cfg(unsigned char *d, int mui, unsigned location, const WCHAR *lang) {
+    fill(d, 256, 0);
+    pw32(d, 0x00, 0xFECDFECDu);
+    pw32(d, 0x08, 0x10000);
+    pw32(d, 0x10, mui ? 0x12 : 0x11);
+    pw32(d, 0x18, location);
+    for (unsigned i = 0; i < 16; i++) {
+        d[0x1c + i] = (unsigned char)(0x80 + i); /* service checksum */
+        d[0x2c + i] = (unsigned char)(0x40 + i); /* checksum */
+    }
+    unsigned at = 0x88;
+    if (!mui)
+        cfg_msz(d, &at, 0x54, L"M9MAIN\0MUI\0");
+    cfg_msz(d, &at, 0x64, L"M9TAG\0MUI\0");
+    at = pw_align(at, 8);
+    pw32(d, 0x6c, at);
+    pw32(d, 0x70, 4);
+    pw32(d, at, 6); /* RT_STRING */
+    at += 4;
+    if (mui)
+        cfg_str(d, &at, 0x74, lang);
+    else
+        cfg_str(d, &at, 0x7c, L"en-US");
+    at = pw_align(at, 8);
+    pw32(d, 0x04, at);
+    return at;
+}
+
+/// An RT_STRING block with the given strings (index = id within the block).
+static unsigned sb_make(unsigned char *d, const char *const s[16]) {
+    unsigned at = 0;
+    for (unsigned slot = 0; slot < 16; slot++) {
+        unsigned n = s[slot] ? slen_(s[slot]) : 0;
+        pw16(d, at, n);
+        for (unsigned i = 0; i < n; i++)
+            pw16(d, at + 2 + 2 * i, (unsigned char)s[slot][i]);
+        at += 2 + 2 * n;
+    }
+    return at;
+}
+
+static const char *const SAT_VK[2] = {"int", "ext"};      /* UltimateFallbackLocation 1 and 2 */
+static const WCHAR *const SAT_NAME[2] = {L"m9sat.dll", L"m9satx.dll"};
+static const WCHAR *const SAT_LANG[2] = {L"it-IT", L"de-DE"};
+static const unsigned SAT_LID[2] = {0x0410, 0x0407};
+static WCHAR sat_ln[2][MAX_PATH], sat_mui[2][2][MAX_PATH], sat_sub[2][MAX_PATH];
+static unsigned char sat_cfg[256], sat_sb[2][512];
+static pw_res sat_res[8];
+
+static void sres(unsigned i, const WCHAR *type_s, unsigned type_id, unsigned lang, const void *data, unsigned size) {
+    sat_res[i].type_s = type_s;
+    sat_res[i].type_id = type_id;
+    sat_res[i].name_s = 0;
+    sat_res[i].name_id = 1;
+    sat_res[i].lang = lang;
+    sat_res[i].data = data;
+    sat_res[i].size = size;
+}
+
+/// Write the LN file of variant `v` and its two satellites; 0 or the first
+/// error (-1: the image did not fit).
+static int sat_write(unsigned v) {
+    unsigned cl = mui_cfg(sat_cfg, 0, v ? 2 : 1, 0);
+    static const char *const ln0[16] = {0, "ln-0000:1", 0, 0, 0, "ln-0000:5"};
+    static const char *const ln9[16] = {0, "ln-0409:1", "ln-0409:2"};
+    unsigned n0 = sb_make(sat_sb[0], ln0), n9 = sb_make(sat_sb[1], ln9);
+    sres(0, L"MUI", 0, 0x0409, sat_cfg, cl);
+    sres(1, L"M9MAIN", 0, 0x0000, "main:0000", 9);
+    sres(2, L"M9TAG", 0, 0x0000, "ln:0000", 7);
+    sres(3, L"M9TAG", 0, 0x0409, "ln:0409", 7);
+    sres(4, 0, 6, 0x0000, sat_sb[0], n0);
+    sres(5, 0, 6, 0x0409, sat_sb[1], n9);
+    if (!pw_build(0, 0x180000000ull, sat_res, 6))
+        return -1;
+    int e = write_file(sat_ln[v], pw_file, pw_len);
+    if (e)
+        return e;
+    for (unsigned l = 0; l < 2; l++) {
+        static const char *const it[16] = {0, "it-IT:1", 0, "it-IT:3"};
+        static const char *const de[16] = {0, "de-DE:1", 0, 0, "de-DE:4"};
+        unsigned cm = mui_cfg(sat_cfg, 1, v ? 2 : 1, SAT_LANG[l]);
+        unsigned ns = sb_make(sat_sb[0], l ? de : it);
+        sres(0, L"MUI", 0, SAT_LID[l], sat_cfg, cm);
+        sres(1, L"M9TAG", 0, SAT_LID[l], l ? "sat:de-DE" : "sat:it-IT", 9);
+        sres(2, 0, 6, SAT_LID[l], sat_sb[0], ns);
+        if (!pw_build(0, 0x180000000ull, sat_res, 3))
+            return -1;
+        e = write_file(sat_mui[v][l], pw_file, pw_len);
+        if (e)
+            return e;
+    }
+    return 0;
+}
+
+/// A resource's data as text (ASCII), or the first string of a string block.
+static void sat_text(HMODULE h, HRSRC r, int block) {
+    if (!r) {
+        out("-");
+        out(num(GetLastError()));
+        return;
+    }
+    DWORD n = SizeofResource(h, r);
+    const unsigned char *d = (const unsigned char *)LockResource(LoadResource(h, r));
+    if (!d) {
+        out("nodata");
+        return;
+    }
+    if (!block) {
+        put_a((const char *)d, n > 48 ? 48 : n);
+        return;
+    }
+    unsigned at = 0;
+    for (unsigned slot = 0; slot < 16 && at + 2 <= n; slot++) {
+        unsigned l = pr16(d, at);
+        if (l && at + 2 + 2 * l <= n) {
+            put_w((const WCHAR *)(d + at + 2), l > 32 ? 32 : l);
+            return;
+        }
+        at += 2 + 2 * l;
+    }
+    out("?");
+}
+
+static const unsigned SATL[9] = {0x0000, 0x0400, 0x0800, 0x0409, 0x0410, 0x0407, 0x040c, 0x0010, 0x0007};
+
+static void sat_find(const char *pfx, HMODULE h) {
+    head("satellite", kcat(pfx, "findres"));
+    SetLastError(0);
+    sat_text(h, FindResourceW(h, MAKEINTRESOURCEW(1), L"M9TAG"), 0);
+    out(" str:");
+    SetLastError(0);
+    sat_text(h, FindResourceW(h, MAKEINTRESOURCEW(1), MAKEINTRESOURCEW(6)), 1);
+    out(" main:");
+    SetLastError(0);
+    sat_text(h, FindResourceW(h, MAKEINTRESOURCEW(1), L"M9MAIN"), 0);
+    out("\n");
+    head("satellite", kcat(pfx, "findresex"));
+    for (unsigned i = 0; i < 9; i++) {
+        if (i)
+            out(" ");
+        put_hex4(SATL[i]);
+        out(":");
+        SetLastError(0);
+        sat_text(h, FindResourceExW(h, L"M9TAG", MAKEINTRESOURCEW(1), (WORD)SATL[i]), 0);
+    }
+    out("\n");
+    head("satellite", kcat(pfx, "findstrex"));
+    for (unsigned i = 0; i < 9; i++) {
+        if (i)
+            out(" ");
+        put_hex4(SATL[i]);
+        out(":");
+        SetLastError(0);
+        sat_text(h, FindResourceExW(h, MAKEINTRESOURCEW(6), MAKEINTRESOURCEW(1), (WORD)SATL[i]), 1);
+    }
+    out("\n");
+}
+
+static void sat_ls(const char *pfx, const char *fk, loadstrw_fn f, HMODULE h) {
+    if (IS_MISSING(f)) {
+        obs_s("satellite", kcat(pfx, fk), "missing");
+        return;
+    }
+    head("satellite", kcat(pfx, fk));
+    for (unsigned id = 1; id <= 6; id++) {
+        if (id > 1)
+            out(" ");
+        int r = 0;
+        DWORD exc = 0;
+        wfill(lsw, 80);
+        SetLastError(0);
+        __try {
+            r = f(h, id, lsw, 64);
+        } __except (exc = GetExceptionCode(), 1) {
+        }
+        DWORD e = GetLastError();
+        out(num(id));
+        if (exc) {
+            out(":exc:");
+            out(numx(exc));
+        } else if (r <= 0) {
+            out(":");
+            out(num(r));
+            out("!");
+            out(num(e));
+        } else {
+            out(":");
+            out(num(r));
+            out(":");
+            put_w(lsw, r > 64 ? 64 : (unsigned)r);
+        }
+    }
+    out("\n");
+}
+
+static void sat_ldrres(const char *pfx, HMODULE h, unsigned lang) {
+    PVOID buf = SENT_PTR;
+    SIZE_T len = SENT_SIZE;
+    ULONG clen = 64;
+    wfill(culture, 128);
+    LONG st = 0;
+    DWORD exc = 0;
+    __try {
+        st = LdrResFindResource_(h, L"M9TAG", MAKEINTRESOURCEW(1), (PCWSTR)(ULONG_PTR)lang, &buf, &len, culture, &clen,
+                                 0);
+    } __except (exc = GetExceptionCode(), 1) {
+    }
+    head("satellite", kcat(kcat(pfx, "ldrres"), numx(lang)));
+    put_st(st, exc);
+    out(" buf=");
+    put_where(buf, h);
+    out(" len=");
+    out(len == SENT_SIZE ? "sentinel" : num((long long)len));
+    put_culture(clen);
+    out(" data=");
+    if (readable(buf) && len != SENT_SIZE) {
+        __try {
+            put_a((const char *)buf, len > 48 ? 48 : (unsigned)len);
+        } __except (1) {
+            out("(fault)");
+        }
+    } else
+        out("-");
+    out("\n");
+}
+
+static void sat_loadalt(const char *pfx, HMODULE h, int ex, unsigned lang) {
+    PVOID base = SENT_PTR;
+    SIZE_T size = SENT_SIZE;
+    LONG st = 0;
+    DWORD exc = 0;
+    __try {
+        if (ex)
+            st = LdrLoadAlternateResourceModuleEx_(h, (LANGID)lang, &base, &size, 0);
+        else
+            st = LdrLoadAlternateResourceModule_(h, &base, &size, 0);
+    } __except (exc = GetExceptionCode(), 1) {
+    }
+    head("satellite", ex ? kcat(kcat(pfx, "loadalt"), numx(lang)) : kcat(pfx, "loadalt"));
+    put_st(st, exc);
+    out(" base=");
+    put_where(base, h);
+    out(" size=");
+    out(size == SENT_SIZE ? "sentinel" : num((long long)size));
+    out("\n");
+}
+
+/// Every check of one setting on the LN file `path` (loaded as `h`, or 0).
+static void sat_checks(const char *pfx, const WCHAR *path, HMODULE h) {
+    head("satellite", kcat(pfx, "tui"));
+    out(numx(GetThreadUILanguage_()));
+    out("\n");
+    if (IS_MISSING(GetFileMUIPath_)) {
+        obs_s("satellite", kcat(pfx, "muipath"), "missing");
+    } else {
+        static const DWORD flags[11] = {0, 0x4, 0x8, 0x8 | 0x10, 0x8 | 0x20, 0x8 | 0x40, 0x8 | 0x100, 0x8 | 0x200,
+                                        0x8 | 0x40 | 0x100, 0x1, 0x4 | 0x8};
+        static char fk[128];
+        const char *k = kcat(pfx, "muipath");
+        unsigned n = 0;
+        while ((fk[n] = k[n]))
+            n++;
+        mp_fam = "satellite";
+        for (unsigned i = 0; i < 11; i++)
+            mp_enum(fk, numx(flags[i]), path, flags[i], 0);
+        mp_enum(fk, "in-it-IT", path, MUI_LANGUAGE_NAME, L"it-IT");
+        mp_enum(fk, "in-de-DE", path, MUI_LANGUAGE_NAME, L"de-DE");
+        mp_enum(fk, "in-fr-FR", path, MUI_LANGUAGE_NAME, L"fr-FR");
+        mp_enum(fk, "in-en-US", path, MUI_LANGUAGE_NAME, L"en-US");
+        mp_fam = "muipath";
+    }
+    if (!h)
+        return;
+    sat_find(pfx, h);
+    sat_ls(pfx, "lsw-user32", LoadStringW_u32, h);
+    sat_ls(pfx, "lsw-kernelbase", LoadStringW_kb, h);
+    if (IS_MISSING(LdrResFindResource_)) {
+        obs_s("satellite", kcat(pfx, "ldrres"), "missing");
+    } else {
+        static const unsigned ll[5] = {0, 0x0410, 0x0407, 0x0409, 0x040c};
+        for (unsigned i = 0; i < 5; i++)
+            sat_ldrres(pfx, h, ll[i]);
+    }
+    if (IS_MISSING(LdrLoadAlternateResourceModule_))
+        obs_s("satellite", kcat(pfx, "loadalt"), "missing");
+    else
+        sat_loadalt(pfx, h, 0, 0);
+    if (IS_MISSING(LdrLoadAlternateResourceModuleEx_)) {
+        obs_s("satellite", kcat(pfx, "loadalt-ex"), "missing");
+    } else {
+        static const unsigned al[4] = {0x0410, 0x0407, 0x040c, 0x0409};
+        for (unsigned i = 0; i < 4; i++)
+            sat_loadalt(pfx, h, 1, al[i]);
+    }
+}
+
+static void sat_unload(const char *pfx, HMODULE h) {
+    if (!IS_MISSING(LdrUnloadAlternateResourceModule_)) {
+        BOOLEAN r = 0;
+        DWORD exc = 0;
+        __try {
+            r = LdrUnloadAlternateResourceModule_(h);
+        } __except (exc = GetExceptionCode(), 1) {
+        }
+        head("satellite", kcat(pfx, "unloadalt"));
+        if (exc) {
+            out("exc:");
+            out(numx(exc));
+        } else {
+            out("ret=");
+            out(numx(r));
+        }
+        out("\n");
+    }
+    SetLastError(0);
+    BOOL f = FreeLibrary(h);
+    obs2("satellite", kcat(pfx, "free"), f, GetLastError());
+}
+
+static HMODULE sat_load(const char *pfx, unsigned v) {
+    SetLastError(0);
+    HMODULE h = LoadLibraryW(sat_ln[v]);
+    head("satellite", kcat(pfx, "load"));
+    out(h ? "ok " : "null ");
+    out(num(GetLastError()));
+    out("\n");
+    return h;
+}
+
+/// Apply setting `s` (1 thread it-IT, 2 thread de-DE, 3 thread fr-FR, 4
+/// process de-DE) or undo it (`undo`).
+static void sat_setting(const char *pfx, unsigned s, int undo) {
+    static const WCHAR *const L[5] = {0, L"it-IT\0", L"de-DE\0", L"fr-FR\0", L"de-DE\0"};
+    if (!s)
+        return;
+    set_langs_fn f = s == 4 ? SetProcessPreferredUILanguages_ : SetThreadPreferredUILanguages_;
+    ULONG n = SENT_U32;
+    SetLastError(0);
+    BOOL r = f(MUI_LANGUAGE_NAME, undo ? 0 : L[s], &n);
+    head("satellite", kcat(pfx, undo ? "unset" : "set"));
+    out(num(r));
+    out(" ");
+    out(num(GetLastError()));
+    out(" n=");
+    out(n == SENT_U32 ? "sentinel" : num(n));
+    out("\n");
+}
+
+static WCHAR rm_lang[64];
+
+/// The RT_MUI of kernelbase.dll's own satellite, read through a data-file
+/// mapping (r1's raw read stopped at its PE32 header).
+static void sat_realmui(void) {
+    if (IS_MISSING(GetFileMUIPath_)) {
+        obs_s("satellite", "realmui", "missing");
+        return;
+    }
+    ULONGLONG en = 0;
+    wfill(rm_lang, 64);
+    rm_lang[0] = 0;
+    wfill(sat_path, 1024);
+    ULONG cl = 64, cp = 1024;
+    SetLastError(0);
+    if (!GetFileMUIPath_(MUI_LANGUAGE_NAME, kb_path, rm_lang, &cl, sat_path, &cp, &en)) {
+        obs("satellite", "realmui-path", -(long long)GetLastError());
+        return;
+    }
+    head("satellite", "realmui-path");
+    put_pathz(sat_path, 1024);
+    out("\n");
+    SetLastError(0);
+    HMODULE m = LoadLibraryExW(sat_path, 0, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    head("satellite", "realmui");
+    if (!m) {
+        out("load=-");
+        out(num(GetLastError()));
+        out("\n");
+        return;
+    }
+    SetLastError(0);
+    HRSRC r = FindResourceW(m, MAKEINTRESOURCEW(1), L"MUI");
+    const unsigned char *d = r ? (const unsigned char *)LockResource(LoadResource(m, r)) : 0;
+    DWORD n = r ? SizeofResource(m, r) : 0;
+    if (!d) {
+        out("load=ok found=-");
+        out(num(GetLastError()));
+        out("\n");
+    } else {
+        out("load=ok found=yes size=");
+        out(num(n));
+        out("\n");
+        dm_fam = "satellite";
+        dump_mui("realmui", d, n);
+        dm_fam = "muiconfig";
+    }
+    FreeLibrary(m);
+}
+
+static void family_satellite(void) {
+    // The process list is process-wide: clear what an earlier family may
+    // have left (fallback's reset passes flags 0).
+    ULONG pn = SENT_U32;
+    SetLastError(0);
+    BOOL pr = SetProcessPreferredUILanguages_(MUI_LANGUAGE_NAME, 0, &pn);
+    head("satellite", "process-clear");
+    out(num(pr));
+    out(" ");
+    out(num(GetLastError()));
+    out(" n=");
+    out(pn == SENT_U32 ? "sentinel" : num(pn));
+    out("\n");
+    sat_realmui();
+    CreateDirectoryW(satdir, 0);
+    for (unsigned l = 0; l < 2; l++) {
+        WCHAR *p = wput(sat_sub[l], satdir);
+        p = wput(p, L"\\");
+        wput(p, SAT_LANG[l]);
+        CreateDirectoryW(sat_sub[l], 0);
+    }
+    for (unsigned v = 0; v < 2; v++) {
+        WCHAR *p = wput(sat_ln[v], satdir);
+        p = wput(p, L"\\");
+        wput(p, SAT_NAME[v]);
+        for (unsigned l = 0; l < 2; l++) {
+            p = wput(sat_mui[v][l], sat_sub[l]);
+            p = wput(p, L"\\");
+            p = wput(p, SAT_NAME[v]);
+            wput(p, L".mui");
+        }
+        obs("satellite", kcat(SAT_VK[v], "write"), sat_write(v));
+    }
+    static const DWORD iflags[5] = {MUI_QUERY_TYPE, MUI_QUERY_CHECKSUM, MUI_QUERY_LANGUAGE_NAME,
+                                    MUI_QUERY_RESOURCE_TYPES, 0xF};
+    static const char *const SK[5] = {"default", "thread-it", "thread-de", "thread-fr", "process-de"};
+    for (unsigned v = 0; v < 2; v++) {
+        const char *vk = SAT_VK[v];
+        if (IS_MISSING(GetFileMUIInfo_)) {
+            obs_s("satellite", kcat(vk, "muiinfo"), "missing");
+        } else {
+            mi_fam = "satellite";
+            static const char *const fk[2][3] = {{"int-muiinfo-ln", "int-muiinfo-it", "int-muiinfo-de"},
+                                                 {"ext-muiinfo-ln", "ext-muiinfo-it", "ext-muiinfo-de"}};
+            const WCHAR *fp[3] = {sat_ln[v], sat_mui[v][0], sat_mui[v][1]};
+            for (unsigned f = 0; f < 3; f++)
+                for (unsigned i = 0; i < 5; i++)
+                    mi_one(fk[v][f], fp[f], iflags[i]);
+            mi_fam = "muiinfo";
+        }
+        for (unsigned s = 0; s < 5; s++) {
+            static char pfx[64];
+            const char *k = kcat(vk, SK[s]);
+            unsigned n = 0;
+            while ((pfx[n] = k[n]))
+                n++;
+            sat_setting(pfx, s, 0);
+            HMODULE h = sat_load(pfx, v);
+            sat_checks(pfx, sat_ln[v], h);
+            if (h)
+                sat_unload(pfx, h);
+            sat_setting(pfx, s, 1);
+        }
+        // A satellite chosen under the default list, then the list changed
+        // without reloading: whether the choice is kept per module.
+        static char pfx2[64], pfx3[64];
+        const char *k = kcat(vk, "cached-default");
+        unsigned n = 0;
+        while ((pfx2[n] = k[n]))
+            n++;
+        k = kcat(vk, "cached-it");
+        n = 0;
+        while ((pfx3[n] = k[n]))
+            n++;
+        HMODULE h = sat_load(pfx2, v);
+        if (h) {
+            sat_find(pfx2, h);
+            sat_setting(pfx3, 1, 0);
+            sat_find(pfx3, h);
+            sat_ls(pfx3, "lsw-user32", LoadStringW_u32, h);
+            sat_setting(pfx3, 1, 1);
+            sat_unload(pfx3, h);
+        }
+    }
+    if (IS_MISSING(LdrFlushAlternateResourceModules_)) {
+        obs_s("satellite", "flushalt", "missing");
+    } else {
+        ULONG_PTR r = 0;
+        DWORD exc = 0;
+        __try {
+            r = LdrFlushAlternateResourceModules_(0, 0, 0, 0);
+        } __except (exc = GetExceptionCode(), 1) {
+        }
+        head("satellite", "flushalt");
+        if (exc) {
+            out("exc:");
+            out(numx(exc));
+        } else {
+            out("ret=");
+            out(numx(r & 0xff));
+        }
+        out("\n");
+    }
+    unsigned failed = 0;
+    DWORD first = 0;
+    for (unsigned v = 0; v < 2; v++) {
+        for (unsigned l = 0; l < 2; l++)
+            if (!DeleteFileW(sat_mui[v][l]) && !failed++)
+                first = GetLastError();
+        if (!DeleteFileW(sat_ln[v]) && !failed++)
+            first = GetLastError();
+    }
+    for (unsigned l = 0; l < 2; l++)
+        if (!RemoveDirectoryW(sat_sub[l]) && !failed++)
+            first = GetLastError();
+    if (!RemoveDirectoryW(satdir) && !failed++)
+        first = GetLastError();
+    obs2("satellite", "cleanup", failed, first);
+}
+
+// ------------------------------------------------------------ loadcheck
+
+static WCHAR lc_path[MAX_PATH];
+
+static void family_loadcheck(void) {
+    static const struct {
+        const char *key;
+        unsigned flags;
+        unsigned long long base;
+    } V[6] = {
+        {"r1-0x500000000", PW_R1, 0x500000000ull},
+        {"r1-0x180000000", PW_R1, 0x180000000ull},
+        {"stripped-0x180000000", PW_STRIPPED, 0x180000000ull},
+        {"noreloc-0x180000000", PW_NORELOC, 0x180000000ull},
+        {"r2-0x500000000", 0, 0x500000000ull},
+        {"r2-0x180000000", 0, 0x180000000ull},
+    };
+    for (unsigned i = 0; i < 6; i++) {
+        WCHAR *p = wput(lc_path, workdir);
+        p = wput(p, L"\\lc");
+        p = wnum(p, i);
+        wput(p, L".dll");
+        head("loadcheck", V[i].key);
+        if (!pw_build(V[i].flags, V[i].base, gen_res, gen_n)) {
+            out("build=failed\n");
+            continue;
+        }
+        int e = write_file(lc_path, pw_file, pw_len);
+        if (e) {
+            out("write=");
+            out(num(e));
+            out("\n");
+            continue;
+        }
+        MEMORY_BASIC_INFORMATION mb;
+        int freebase = VirtualQuery((void *)(ULONG_PTR)V[i].base, &mb, sizeof mb) && mb.State == MEM_FREE;
+        out("base-free=");
+        out(freebase ? "yes" : "no");
+        // RtlNtStatusToDosError records its argument as the thread's last
+        // NTSTATUS: start from 0, so the status printed is the load's.
+        if (!IS_MISSING(RtlNtStatusToDosError_))
+            RtlNtStatusToDosError_(0);
+        SetLastError(0);
+        HMODULE h = LoadLibraryW(lc_path);
+        DWORD err = GetLastError();
+        ULONG st = IS_MISSING(RtlGetLastNtStatus_) ? 0 : RtlGetLastNtStatus_();
+        out(h ? " load=ok e=" : " load=null e=");
+        out(num(err));
+        out(" st=");
+        out(IS_MISSING(RtlGetLastNtStatus_) ? "missing" : numx(st));
+        if (h) {
+            out(" at-base=");
+            out((ULONG_PTR)h == V[i].base ? "yes" : "no");
+            SetLastError(0);
+            HRSRC r = FindResourceW(h, MAKEINTRESOURCEW(1), L"LANGTAG");
+            out(" res=");
+            if (r)
+                tok_found(h, r, 0);
+            else {
+                out("-");
+                out(num(GetLastError()));
+            }
+            FreeLibrary(h);
+        }
+        out(" deleted=");
+        out(num(DeleteFileW(lc_path)));
+        out("\n");
+    }
+}
+
 // ------------------------------------------------------------ entry
 
 #define K(m, t, n) ((t)(void *)resolve(m, n))
@@ -1992,10 +2730,21 @@ void entry(void) {
     p = wput(gen_path, workdir);
     wput(p, L"\\m9mui.dll");
     obs("setup", "gen", make_gen());
+    n = GetCurrentDirectoryW(MAX_PATH - 40, satdir);
+    if (n && satdir[n - 1] == '\\')
+        satdir[--n] = 0;
+    wcat(satdir + n, L"\\m9_mui_probe.sat");
+    satdir_n = wlen(satdir);
 
     if (fam("fallback", family_fallback) && fam("muipath", family_muipath) && fam("muiconfig", family_muiconfig) &&
-        fam("ldrres", family_ldrres) && fam("indirect", family_indirect))
-        obs_s("end", 0, "ok");
+        fam("ldrres", family_ldrres) && fam("indirect", family_indirect)) {
+        // Probe r2's families (D667 item 7), after r1's. RtlGetLastNtStatus
+        // is resolved here so a missing one prints after r1's lines.
+        RtlGetLastNtStatus_ = K(nt_, last_status_fn, "RtlGetLastNtStatus");
+        RtlNtStatusToDosError_ = K(nt_, status_to_error_fn, "RtlNtStatusToDosError");
+        if (fam("satellite", family_satellite) && fam("loadcheck", family_loadcheck))
+            obs_s("end", 0, "ok");
+    }
     SetLastError(0);
     BOOL d = DeleteFileW(gen_path);
     obs2("cleanup", "gen", d, GetLastError());

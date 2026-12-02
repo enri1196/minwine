@@ -10,16 +10,45 @@
  *
  * Image written by pw_build():
  *   headers           file 0x000, SizeOfHeaders 0x400, FileAlignment 0x200
- *   .rdata            RVA 0x1000, file 0x400, 0x200 bytes, a marker string
- *   .rsrc (optional)  RVA 0x2000, after .rdata, the resource tree
+ *   .rdata            RVA 0x1000, file 0x400, 0x200 bytes: a marker string,
+ *                     and at RVA 0x1040 the base relocation directory (one
+ *                     12-byte block: page RVA 0x1000, two
+ *                     IMAGE_REL_BASED_ABSOLUTE entries, which relocate
+ *                     nothing); VirtualSize 0x4c
+ *   .rsrc (optional)  after .rdata, the resource tree
  *   .data (optional)  after .rsrc (PW_DATA_AFTER): .rsrc is then not last
  *   certificate       (PW_CERT) one WIN_CERTIFICATE appended at the end,
  *                     data directory 4 holding its file offset and size
  *   CheckSum          (PW_CHECKSUM) the image checksum: 16-bit one's
  *                     complement sum of the file with the CheckSum field
  *                     taken as 0, folded, plus the file length
- * SectionAlignment 0x1000. No code, imports, relocations or entry point;
- * relocations stripped, so each image names its own ImageBase.
+ * SectionAlignment 0x1000. No code, imports or entry point.
+ *
+ * The headers (probe r2, D667 item 7) are the ones the pinned toolchain
+ * writes for a DLL (llvm-readobj --file-headers of
+ * target/guest-progs/m9_delay_present.dll, which 26100 loads in r1's
+ * delayload run): Characteristics EXECUTABLE_IMAGE|LARGE_ADDRESS_AWARE|DLL
+ * (0x2022), DllCharacteristics HIGH_ENTROPY_VA|DYNAMIC_BASE|NX_COMPAT
+ * (0x160), Subsystem 2, OS and subsystem version 6.0, stack and heap
+ * 1 MiB reserved and 4 KiB committed, the caller's ImageBase (the probes
+ * pass the toolchain's 0x180000000). Unlike that DLL, the image carries a
+ * base relocation directory, so it is relocatable by its data and not only
+ * by its flags.
+ *
+ * Why r1's image failed with 487. Run r1 wrote IMAGE_FILE_RELOCS_STRIPPED
+ * (Characteristics 0x2023), DllCharacteristics 0 and an ImageBase of
+ * 0x500000000 or 0x520000000, and LoadLibraryW failed with 487
+ * (ERROR_INVALID_ADDRESS). 487 is the Win32 error of
+ * STATUS_CONFLICTING_ADDRESSES: an image that says its relocations are
+ * stripped can be mapped only at its ImageBase, and the view was not
+ * placed there (the address was taken, or the system relocates every image
+ * and the loader then refuses one it cannot fix up). Every other header
+ * field of r1's image matches a DLL 26100 loads, and 193 (not 487) is what
+ * a malformed header gives. r2 drops RELOCS_STRIPPED, sets DYNAMIC_BASE and
+ * carries a relocation directory, so the image loads wherever it is
+ * mapped. m9_mui_probe's "loadcheck" family loads r1's headers again beside
+ * the r2 variants (PW_R1, PW_STRIPPED, PW_NORELOC) and prints the NTSTATUS,
+ * so r2 confirms which of the two it was.
  */
 
 #pragma clang diagnostic push
@@ -41,6 +70,10 @@ typedef struct pw_res {
 #define PW_DATA_AFTER 2u
 #define PW_CERT 4u
 #define PW_CHECKSUM 8u
+/* Header variants for m9_mui_probe's loadcheck family only. */
+#define PW_R1 16u       /* run r1's headers exactly (see above) */
+#define PW_STRIPPED 32u /* r2's headers with RELOCS_STRIPPED and no relocation directory */
+#define PW_NORELOC 64u  /* r2's headers with no relocation directory (as m9_delay_present.dll) */
 
 #define PW_MAX_RES 96
 #define PW_FILE_MAX (1u << 17)
@@ -247,7 +280,10 @@ static unsigned pw_build(unsigned flags, unsigned long long image_base, const pw
     pw16(pw_file, 0x84, 0x8664);
     pw16(pw_file, 0x86, nsec);
     pw16(pw_file, 0x94, 240);
-    pw16(pw_file, 0x96, 0x2023); /* RELOCS_STRIPPED|EXECUTABLE|LARGE_ADDRESS_AWARE|DLL */
+    int r1 = (flags & PW_R1) != 0, reloc = !(flags & (PW_R1 | PW_STRIPPED | PW_NORELOC));
+    /* r1: RELOCS_STRIPPED|EXECUTABLE|LARGE_ADDRESS_AWARE|DLL; r2: the same
+     * without RELOCS_STRIPPED unless PW_STRIPPED asks for it. */
+    pw16(pw_file, 0x96, r1 || (flags & PW_STRIPPED) ? 0x2023 : 0x2022);
     unsigned o = PW_OPT;
     pw16(pw_file, o, 0x20b);
     pw32(pw_file, o + 20, 0x1000);
@@ -258,7 +294,8 @@ static unsigned pw_build(unsigned flags, unsigned long long image_base, const pw
     pw16(pw_file, o + 40, 6);
     pw16(pw_file, o + 48, 6);
     pw32(pw_file, o + 60, 0x400);
-    pw16(pw_file, o + 68, 3);
+    pw16(pw_file, o + 68, r1 ? 3 : 2);
+    pw16(pw_file, o + 70, r1 ? 0 : 0x160); /* HIGH_ENTROPY_VA|DYNAMIC_BASE|NX_COMPAT */
     pw32(pw_file, o + 72, 0x100000);
     pw32(pw_file, o + 80, 0x1000);
     pw32(pw_file, o + 88, 0x100000);
@@ -268,7 +305,20 @@ static unsigned pw_build(unsigned flags, unsigned long long image_base, const pw
     static const char marker[] = "minwine task41 probe image .rdata";
     for (unsigned i = 0; marker[i]; i++)
         pw_file[0x400 + i] = (unsigned char)marker[i];
-    pw_section(0, ".rdata", sizeof marker, 0x1000, 0x200, 0x400, 0x40000040);
+    unsigned rdata_vsize = sizeof marker;
+    if (reloc) {
+        /* IMAGE_BASE_RELOCATION: VirtualAddress 0x1000, SizeOfBlock 12,
+         * then two entries of type IMAGE_REL_BASED_ABSOLUTE (0), which
+         * the PE/COFF specification defines as padding that is skipped. */
+        pw32(pw_file, 0x440, 0x1000);
+        pw32(pw_file, 0x444, 12);
+        pw16(pw_file, 0x448, 0);
+        pw16(pw_file, 0x44a, 0);
+        pw32(pw_file, o + 112 + 40, 0x1040);
+        pw32(pw_file, o + 112 + 44, 12);
+        rdata_vsize = 0x4c;
+    }
+    pw_section(0, ".rdata", rdata_vsize, 0x1000, 0x200, 0x400, 0x40000040);
     unsigned raw = 0x600, rva = 0x2000, idx = 1, init = 0x200;
     if (!(flags & PW_NO_RSRC)) {
         unsigned len = pw_tree(pw_file + raw, PW_FILE_MAX - raw - 0x1000, rva, res, n);

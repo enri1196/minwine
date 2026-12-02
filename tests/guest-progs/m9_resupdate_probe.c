@@ -14,8 +14,12 @@
 // The functions are resolved at run time ("observe missing <name>"; a
 // missing one returns 0). The probe works in "m9_resupdate_probe.tmp" under
 // the current directory, which it creates and removes. Each case writes a
-// fresh DLL with tests/fixtures/task41/pe_writer.h (ImageBase 0x520000000):
-//   base:     .rdata, .rsrc (last)
+// fresh DLL with tests/fixtures/task41/pe_writer.h (ImageBase 0x180000000;
+// r1 wrote 0x520000000 with relocations stripped, which 26100 would not
+// load: since probe r2 (D667 item 7) the image is relocatable and the
+// "loaded" case runs; the headers, so every file's size-independent hashes
+// and checksums, differ from r1's):
+//   base:     .rdata (with the relocation directory), .rsrc (last)
 //   norsrc:   .rdata only
 //   mid:      .rdata, .rsrc, .data (.rsrc before another section)
 //   cert:     base + a WIN_CERTIFICATE appended (data directory 4) and a
@@ -244,7 +248,7 @@ static unsigned file_fnv(const unsigned char *p, unsigned n) {
 /// Write the input file for `key` (pe_writer flags) and print "before".
 static int prepare(const char *key, unsigned flags) {
     set_path(key);
-    if (!pw_build(flags, 0x520000000ull, base_res, 7)) {
+    if (!pw_build(flags, 0x180000000ull, base_res, 7)) {
         obs_s("resupdate", kk(key, "build"), "failed");
         return 0;
     }
@@ -927,7 +931,7 @@ static void family_resupdate(void) {
     case_missing();
     static const char notpe[] = "this is not a PE file\r\n";
     case_raw("nonpe", notpe, sizeof notpe - 1);
-    if (pw_build(0, 0x520000000ull, base_res, 7)) {
+    if (pw_build(0, 0x180000000ull, base_res, 7)) {
         // pw_file is rewritten by prepare(); copy the prefixes first.
         static unsigned char trunc[0x700];
         for (unsigned i = 0; i < sizeof trunc; i++)
