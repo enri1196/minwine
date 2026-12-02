@@ -1,0 +1,322 @@
+observe begin-rtlmuipath 
+observe rmp-int-write 0
+observe rmp-ext-write 0
+observe rmp-exe-0x0-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x0-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x4-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x4-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x8-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x8-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0xc-default 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-exe-0xc-default 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-exe-0x18-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x18-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x28-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x28-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x48-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x48-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x208-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x208-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x1008-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x1008-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-sizeq-default st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=0 en=large
+observe rmp-exe-shortlang-default st=0x80000006 lang=(empty) lcch=2 path=sentinel pcch=1024 en=large
+observe rmp-exe-nulllen-default st=0x80000006 lang=(empty) lcch=sentinel path=sentinel pcch=1024 en=large
+observe rmp-missing-0x0-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x0-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x4-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x4-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x8-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x8-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0xc-default 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-missing-0xc-default 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-missing-0x18-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x18-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x28-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x28-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x48-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x48-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x208-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x208-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x1008-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x1008-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-sizeq-default st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=0 en=large
+observe rmp-missing-shortlang-default st=0x80000006 lang=(empty) lcch=2 path=sentinel pcch=1024 en=large
+observe rmp-missing-nulllen-default st=0x80000006 lang=(empty) lcch=sentinel path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x0-default 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x0-default 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x0-default 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x0-default 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x4-default 0 st=0x0 lang=0409 lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x4-default 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x4-default 0 r=1 e=0 lang=0409 lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x4-default 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x8-default 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x8-default 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x8-default 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x8-default 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0xc-default 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-kernelbase-0xc-default 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-kernelbase-0x18-default 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x18-default 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x18-default 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x18-default 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x28-default 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x28-default 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x28-default 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x28-default 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x48-default 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x48-default 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x48-default 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x48-default 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x208-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x208-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x1008-default 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x1008-default 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x1008-default 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x1008-default 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-sizeq-default st=0x0 lang=en-US lcch=64 path=sentinel pcch=45 en=0
+observe rmp-kernelbase-shortlang-default st=0x0 lang=(empty) lcch=2 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-nulllen-default st=0x0 lang=(empty) lcch=sentinel path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-int-0x0-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x0-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x4-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x4-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x8-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x8-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0xc-default 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-int-0xc-default 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-int-0x18-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x18-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x28-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x28-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x48-default 0 st=0x0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe rmp-int-0x48-default 1 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe rmp-int-0x48-default 2 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x48-default 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe gmp-int-0x48-default 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe gmp-int-0x48-default 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x208-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x208-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x1008-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x1008-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-sizeq-default st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=0 en=large
+observe rmp-int-shortlang-default st=0x80000006 lang=(empty) lcch=2 path=sentinel pcch=1024 en=large
+observe rmp-int-nulllen-default st=0x80000006 lang=(empty) lcch=sentinel path=sentinel pcch=1024 en=large
+observe rmp-ext-0x0-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x0-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x4-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x4-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x8-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x8-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0xc-default 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-ext-0xc-default 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-ext-0x18-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x18-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x28-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x28-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x48-default 0 st=0x0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe rmp-ext-0x48-default 1 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe rmp-ext-0x48-default 2 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x48-default 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe gmp-ext-0x48-default 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe gmp-ext-0x48-default 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x208-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x208-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x1008-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x1008-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-sizeq-default st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=0 en=large
+observe rmp-ext-shortlang-default st=0x80000006 lang=(empty) lcch=2 path=sentinel pcch=1024 en=large
+observe rmp-ext-nulllen-default st=0x80000006 lang=(empty) lcch=sentinel path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x0-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x0-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x4-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x4-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x8-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x8-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0xc-default 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-int-it-0xc-default 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-int-it-0x18-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x18-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x28-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x28-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x48-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x48-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x208-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x208-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x1008-default 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x1008-default 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-sizeq-default st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=0 en=large
+observe rmp-int-it-shortlang-default st=0x80000006 lang=(empty) lcch=2 path=sentinel pcch=1024 en=large
+observe rmp-int-it-nulllen-default st=0x80000006 lang=(empty) lcch=sentinel path=sentinel pcch=1024 en=large
+observe rmp-set-thread-it 1
+observe rmp-exe-0x0-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x0-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x4-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x4-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x8-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x8-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0xc-thread-it 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-exe-0xc-thread-it 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-exe-0x18-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x18-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x28-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x28-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x48-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x48-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x208-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x208-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-0x1008-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-exe-0x1008-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-exe-sizeq-thread-it st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=0 en=large
+observe rmp-exe-shortlang-thread-it st=0x80000006 lang=(empty) lcch=2 path=sentinel pcch=1024 en=large
+observe rmp-exe-nulllen-thread-it st=0x80000006 lang=(empty) lcch=sentinel path=sentinel pcch=1024 en=large
+observe rmp-missing-0x0-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x0-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x4-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x4-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x8-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x8-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0xc-thread-it 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-missing-0xc-thread-it 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-missing-0x18-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x18-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x28-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x28-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x48-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x48-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x208-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x208-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-0x1008-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-missing-0x1008-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-missing-sizeq-thread-it st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=0 en=large
+observe rmp-missing-shortlang-thread-it st=0x80000006 lang=(empty) lcch=2 path=sentinel pcch=1024 en=large
+observe rmp-missing-nulllen-thread-it st=0x80000006 lang=(empty) lcch=sentinel path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x0-thread-it 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x0-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x0-thread-it 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x0-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x4-thread-it 0 st=0x0 lang=0409 lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x4-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x4-thread-it 0 r=1 e=0 lang=0409 lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x4-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x8-thread-it 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x8-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x8-thread-it 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x8-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0xc-thread-it 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-kernelbase-0xc-thread-it 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-kernelbase-0x18-thread-it 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x18-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x18-thread-it 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x18-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x28-thread-it 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x28-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x28-thread-it 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x28-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x48-thread-it 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x48-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x48-thread-it 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x48-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x208-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x208-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-0x1008-thread-it 0 st=0x0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-0x1008-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-kernelbase-0x1008-thread-it 0 r=1 e=0 lang=en-US lcch=64 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe gmp-kernelbase-0x1008-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-kernelbase-sizeq-thread-it st=0x0 lang=en-US lcch=64 path=sentinel pcch=45 en=0
+observe rmp-kernelbase-shortlang-thread-it st=0x0 lang=(empty) lcch=2 path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-kernelbase-nulllen-thread-it st=0x0 lang=(empty) lcch=sentinel path=%SystemRoot%\system32\en-US\kernelbase.dll.mui pcch=1024 en=large
+observe rmp-int-0x0-thread-it 0 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe rmp-int-0x0-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x0-thread-it 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe gmp-int-0x0-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x4-thread-it 0 st=0x0 lang=0410 lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe rmp-int-0x4-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x4-thread-it 0 r=1 e=0 lang=0410 lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe gmp-int-0x4-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x8-thread-it 0 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe rmp-int-0x8-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x8-thread-it 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe gmp-int-0x8-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0xc-thread-it 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-int-0xc-thread-it 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-int-0x18-thread-it 0 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe rmp-int-0x18-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x18-thread-it 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe gmp-int-0x18-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x28-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x28-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x48-thread-it 0 st=0x0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe rmp-int-0x48-thread-it 1 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe rmp-int-0x48-thread-it 2 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x48-thread-it 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9sat.dll.mui pcch=1024 en=large
+observe gmp-int-0x48-thread-it 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe gmp-int-0x48-thread-it 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x208-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x208-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-0x1008-thread-it 0 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe rmp-int-0x1008-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-0x1008-thread-it 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe gmp-int-0x1008-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-sizeq-thread-it st=0x0 lang=it-IT lcch=64 path=sentinel pcch=80 en=0
+observe rmp-int-shortlang-thread-it st=0x0 lang=(empty) lcch=2 path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe rmp-int-nulllen-thread-it st=0x0 lang=(empty) lcch=sentinel path=<sat>\it-IT\m9sat.dll.mui pcch=1024 en=large
+observe rmp-ext-0x0-thread-it 0 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe rmp-ext-0x0-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x0-thread-it 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe gmp-ext-0x0-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x4-thread-it 0 st=0x0 lang=0410 lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe rmp-ext-0x4-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x4-thread-it 0 r=1 e=0 lang=0410 lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe gmp-ext-0x4-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x8-thread-it 0 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe rmp-ext-0x8-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x8-thread-it 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe gmp-ext-0x8-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0xc-thread-it 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-ext-0xc-thread-it 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-ext-0x18-thread-it 0 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe rmp-ext-0x18-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x18-thread-it 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe gmp-ext-0x18-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x28-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x28-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x48-thread-it 0 st=0x0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe rmp-ext-0x48-thread-it 1 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe rmp-ext-0x48-thread-it 2 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x48-thread-it 0 r=1 e=0 lang=de-DE lcch=64 path=<sat>\de-DE\m9satx.dll.mui pcch=1024 en=large
+observe gmp-ext-0x48-thread-it 1 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe gmp-ext-0x48-thread-it 2 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x208-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x208-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-0x1008-thread-it 0 st=0x0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe rmp-ext-0x1008-thread-it 1 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-ext-0x1008-thread-it 0 r=1 e=0 lang=it-IT lcch=64 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe gmp-ext-0x1008-thread-it 1 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-ext-sizeq-thread-it st=0x0 lang=it-IT lcch=64 path=sentinel pcch=81 en=0
+observe rmp-ext-shortlang-thread-it st=0x0 lang=(empty) lcch=2 path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe rmp-ext-nulllen-thread-it st=0x0 lang=(empty) lcch=sentinel path=<sat>\it-IT\m9satx.dll.mui pcch=1024 en=large
+observe rmp-int-it-0x0-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x0-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x4-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x4-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x8-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x8-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0xc-thread-it 0 st=0xc000000d lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe gmp-int-it-0xc-thread-it 0 r=0 e=87 lang=(empty) lcch=64 path=sentinel pcch=1024 en=0
+observe rmp-int-it-0x18-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x18-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x28-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x28-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x48-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x48-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x208-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x208-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-0x1008-thread-it 0 st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe gmp-int-it-0x1008-thread-it 0 r=0 e=18 lang=(empty) lcch=64 path=sentinel pcch=1024 en=large
+observe rmp-int-it-sizeq-thread-it st=0x80000006 lang=(empty) lcch=64 path=sentinel pcch=0 en=large
+observe rmp-int-it-shortlang-thread-it st=0x80000006 lang=(empty) lcch=2 path=sentinel pcch=1024 en=large
+observe rmp-int-it-nulllen-thread-it st=0x80000006 lang=(empty) lcch=sentinel path=sentinel pcch=1024 en=large
+observe rmp-cleanup 1
+observe end ok
