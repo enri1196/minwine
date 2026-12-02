@@ -388,6 +388,23 @@ pub fn start_time_of(pid: i32) -> io::Result<u64> {
     Ok(UNIX_EPOCH_AS_FILETIME + btime * 10_000_000 + ticks * (10_000_000 / clock_ticks().max(1)))
 }
 
+/// Process `pid`'s start time in clock ticks since boot (field 22 of
+/// `/proc/<pid>/stat`), if it is alive: `None` for a process that is gone
+/// or a zombie. With the start time a pid is a process identity that a
+/// reused pid does not match (the console record's attached list, D652).
+pub fn live_start_ticks(pid: i32) -> Option<u64> {
+    let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+    let end = stat.iter().rposition(|&b| b == b')')?;
+    let rest = std::str::from_utf8(&stat[end + 1..]).ok()?;
+    let mut f = rest.split_ascii_whitespace();
+    // The state is field 3, the first after the name.
+    if matches!(f.next()?, "Z" | "X" | "x") {
+        return None;
+    }
+    // starttime is field 22, the 19th after the state.
+    f.nth(18)?.parse().ok()
+}
+
 /// This process's user and kernel time in 100 ns units (`getrusage`).
 pub fn self_times() -> (u64, u64) {
     // SAFETY: an all-zero rusage is a valid value of the plain C struct.

@@ -23,8 +23,12 @@
 //! A thread asked to park (D72) that faults outside a guarded copy parks instead.
 //!
 //! The handler is async-signal-safe: no allocation and no locks; it reads
-//! thread-locals, writes memory, and calls only `write(2)`, `_exit(2)` and,
-//! for a division fault, `arch_prctl(2)` (the GS base).
+//! thread-locals, writes memory, and calls only `write(2)`, `_exit(2)`,
+//! `tcsetattr(3)` (a console's armed terminal state, D652) and, for a
+//! division fault, `arch_prctl(2)` (the GS base).
+//!
+//! `SIGWINCH` ([`watch_window_size`], D652 item 4) only signals an eventfd:
+//! the console's watcher thread does the rest.
 
 use std::cell::Cell;
 use std::io;
@@ -271,6 +275,8 @@ fn fault_line(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> Line {
 
 /// End the process with `code`, reporting the fault (async-signal-safe).
 fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> ! {
+    // A console's terminal state goes back first (D652 item 1).
+    crate::tty::restore_armed();
     let selected = crate::terminal::select(crate::terminal::Kind::Fault, code);
     let line = fault_line(sig, code, rip, addr, reason);
     let bytes = line.as_bytes();
@@ -795,6 +801,59 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
     }
     COPY_READY.with(|s| s.set(true));
     Ok(alt)
+}
+
+/// The eventfd `SIGWINCH` signals (-1: none).
+static WINCH_FD: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(-1);
+const SIGWINCH: i32 = 28;
+const SA_RESTART: i32 = 0x1000_0000;
+
+unsafe extern "C" {
+    fn __errno_location() -> *mut i32;
+}
+
+extern "C" fn on_winch(_sig: i32, _info: *mut core::ffi::c_void, _ctx: *mut core::ffi::c_void) {
+    let fd = WINCH_FD.load(core::sync::atomic::Ordering::Acquire);
+    if fd < 0 {
+        return;
+    }
+    // SAFETY: __errno_location returns this thread's errno, always valid.
+    let errno_at = unsafe { __errno_location() };
+    // SAFETY: errno is this thread's; it is put back after the write, so
+    // the interrupted code never sees the handler's.
+    let errno = unsafe { *errno_at };
+    let one = 1u64.to_ne_bytes();
+    // SAFETY: write(2) is async-signal-safe; `one` is live.
+    unsafe { write(fd, one.as_ptr().cast(), one.len()) };
+    // SAFETY: as above.
+    unsafe { *errno_at = errno };
+}
+
+/// A console attached to a terminal hears of its resizes (D651 item 7,
+/// D652 item 4): `SIGWINCH` signals the eventfd `fd` (duplicated here and
+/// kept), which the console's watcher waits on. The handler only writes
+/// it (async-signal-safe), on the alternate stack where the thread has
+/// one, and restarts what it interrupts. A second call replaces the
+/// eventfd.
+pub fn watch_window_size(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
+    use std::os::fd::IntoRawFd;
+    let raw = fd.try_clone_to_owned()?.into_raw_fd();
+    // A replaced eventfd stays open: a handler running now may still write
+    // to it (only tests replace it).
+    WINCH_FD.store(raw, core::sync::atomic::Ordering::Release);
+    let handler: extern "C" fn(i32, *mut core::ffi::c_void, *mut core::ffi::c_void) = on_winch;
+    let act = SigAction {
+        handler: handler as usize,
+        mask: [0; 16],
+        flags: SA_SIGINFO | SA_ONSTACK | SA_RESTART,
+        restorer: 0,
+    };
+    // SAFETY: `act` is a valid `struct sigaction` whose handler is an
+    // async-signal-safe `extern "C"` function with the SA_SIGINFO signature.
+    if unsafe { sigaction(SIGWINCH, &act, core::ptr::null_mut()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

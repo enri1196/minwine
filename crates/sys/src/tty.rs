@@ -81,7 +81,7 @@ impl Termios {
     }
 
     /// This state with canonical input and echo set or cleared: what a
-    /// test, or a later slice's raw input (D652), asks for.
+    /// test asks for.
     pub fn with_line_and_echo(mut self, line: bool, echo: bool) -> Termios {
         let set = |flags: &mut libc::tcflag_t, bit: libc::tcflag_t, on: bool| {
             if on { *flags |= bit } else { *flags &= !bit }
@@ -89,6 +89,158 @@ impl Termios {
         set(&mut self.0.c_lflag, libc::ICANON, line);
         set(&mut self.0.c_lflag, libc::ECHO, echo);
         self
+    }
+
+    /// The input side of this state as a console owns it (D652 item 1):
+    /// `ICANON`, `ECHO`, `ECHONL`, `IEXTEN` and `ISIG` off; `ICRNL`, `INLCR`,
+    /// `IGNCR`, `ISTRIP` and `IXON` off; `VMIN` 1, `VTIME` 0. Output flags
+    /// stay as they are.
+    pub fn raw_input(mut self) -> Termios {
+        self.0.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ECHONL | libc::IEXTEN | libc::ISIG);
+        self.0.c_iflag &= !(libc::ICRNL | libc::INLCR | libc::IGNCR | libc::ISTRIP | libc::IXON);
+        self.0.c_cc[libc::VMIN] = 1;
+        self.0.c_cc[libc::VTIME] = 0;
+        self
+    }
+
+    /// Is signal generation on (`ISIG`)?
+    pub fn signals(&self) -> bool {
+        self.0.c_lflag & libc::ISIG != 0
+    }
+}
+
+/// How many bytes `fd` (a terminal) has for a read now (`FIONREAD`).
+pub fn pending_bytes(fd: BorrowedFd<'_>) -> io::Result<usize> {
+    let mut n: libc::c_int = 0;
+    // SAFETY: FIONREAD writes one int to the live `n`.
+    if unsafe { libc::ioctl(fd.as_raw_fd(), libc::FIONREAD, &mut n) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(n.max(0) as usize)
+}
+
+/// `read(fd, buf)`, retried on `EINTR`. The caller reads at most what
+/// [`pending_bytes`] reported, so a terminal in raw input mode returns at
+/// once.
+pub fn read(fd: BorrowedFd<'_>, buf: &mut [u8]) -> io::Result<usize> {
+    loop {
+        // SAFETY: `buf` is a live, writable buffer of the length given.
+        let r = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+        if r >= 0 {
+            return Ok(r as usize);
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
+}
+
+/// `tcflush(fd, TCIFLUSH)`: discard what the terminal received and nobody
+/// read.
+pub fn flush_input(fd: BorrowedFd<'_>) -> io::Result<()> {
+    // SAFETY: tcflush only acts on the descriptor.
+    if unsafe { libc::tcflush(fd.as_raw_fd(), libc::TCIFLUSH) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Wait until `tty` is readable or `wake` (an eventfd) is signalled, at
+/// most `timeout`: (the terminal is readable, the eventfd is). `EINTR` is
+/// an early return with neither.
+pub fn poll_input(tty: BorrowedFd<'_>, wake: BorrowedFd<'_>, timeout: std::time::Duration) -> io::Result<(bool, bool)> {
+    let mut fds = [
+        libc::pollfd { fd: tty.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+        libc::pollfd { fd: wake.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+    ];
+    let ms = timeout.as_millis().min(i32::MAX as u128) as libc::c_int;
+    // SAFETY: `fds` is a live array of two pollfd structures.
+    let r = unsafe { libc::poll(fds.as_mut_ptr(), 2, ms) };
+    if r < 0 {
+        let e = io::Error::last_os_error();
+        return if e.kind() == io::ErrorKind::Interrupted { Ok((false, false)) } else { Err(e) };
+    }
+    let ready = |f: &libc::pollfd| f.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0;
+    Ok((ready(&fds[0]), ready(&fds[1])))
+}
+
+/// The terminal state the fatal paths put back (D652 item 1): a descriptor
+/// of the terminal and the saved state, published for [`restore_armed`],
+/// which a signal handler or the panic hook calls. One per process.
+struct Armed {
+    /// The descriptor (a duplicate this module owns), or -1.
+    fd: std::sync::atomic::AtomicI32,
+    state: std::cell::UnsafeCell<libc::termios>,
+}
+
+// SAFETY: `state` is written only by `arm_restore` under `ARMING`, while
+// `fd` is -1 (no reader uses it then); readers load `fd` with Acquire after
+// the writer's Release store.
+unsafe impl Sync for Armed {}
+
+static ARMED: Armed = Armed {
+    fd: std::sync::atomic::AtomicI32::new(-1),
+    // All zero until `arm_restore` writes it.
+    state: std::cell::UnsafeCell::new(libc::termios {
+        c_iflag: 0,
+        c_oflag: 0,
+        c_cflag: 0,
+        c_lflag: 0,
+        c_line: 0,
+        c_cc: [0; libc::NCCS],
+        c_ispeed: 0,
+        c_ospeed: 0,
+    }),
+};
+static ARMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Arm the fatal paths of this process to put `saved` back on the terminal
+/// `fd` (D652 item 1): [`restore_armed`], which the fatal signal path and
+/// the panic hook call. A later call replaces the earlier one.
+pub fn arm_restore(fd: BorrowedFd<'_>, saved: &Termios) -> io::Result<()> {
+    let _g = ARMING.lock().unwrap_or_else(|p| p.into_inner());
+    // SAFETY: F_DUPFD_CLOEXEC makes a new descriptor or fails.
+    let dup = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3) };
+    if dup < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let old = ARMED.fd.swap(-1, std::sync::atomic::Ordering::AcqRel);
+    // SAFETY: `fd` is -1, so no reader uses `state`; ARMING keeps writers
+    // apart.
+    unsafe { *ARMED.state.get() = saved.0 };
+    ARMED.fd.store(dup, std::sync::atomic::Ordering::Release);
+    if old >= 0 {
+        // SAFETY: `old` was this module's own duplicate.
+        unsafe { libc::close(old) };
+    }
+    Ok(())
+}
+
+/// Disarm the fatal paths (the process detached, or restored the state
+/// itself).
+pub fn disarm_restore() {
+    let _g = ARMING.lock().unwrap_or_else(|p| p.into_inner());
+    let old = ARMED.fd.swap(-1, std::sync::atomic::Ordering::AcqRel);
+    if old >= 0 {
+        // SAFETY: `old` was this module's own duplicate.
+        unsafe { libc::close(old) };
+    }
+}
+
+/// Is a restore armed?
+pub fn restore_is_armed() -> bool {
+    ARMED.fd.load(std::sync::atomic::Ordering::Acquire) >= 0
+}
+
+/// Put the armed state back: one `tcsetattr`, async-signal-safe (POSIX
+/// lists `tcsetattr`), no lock and no allocation. Nothing if none is armed.
+pub fn restore_armed() {
+    let fd = ARMED.fd.load(std::sync::atomic::Ordering::Acquire);
+    if fd >= 0 {
+        // SAFETY: `state` was published before `fd` (Release/Acquire), and
+        // the kernel only reads it.
+        unsafe { libc::tcsetattr(fd, libc::TCSANOW, ARMED.state.get()) };
     }
 }
 
@@ -280,6 +432,117 @@ mod tests {
         let (r, _w) = rustix::pipe::pipe().unwrap();
         assert!(tcgetattr(r.as_fd()).is_err());
         assert!(SavedTermios::save(r.as_fd()).is_err());
+    }
+
+    #[test]
+    fn raw_input_clears_the_line_discipline_and_keeps_output() {
+        let p = open_pty().unwrap();
+        let cooked = tcgetattr(p.slave.as_fd()).unwrap();
+        let raw = cooked.raw_input();
+        assert!(!raw.canonical() && !raw.echo() && !raw.signals());
+        assert_eq!(raw.0.c_iflag & (libc::ICRNL | libc::INLCR | libc::IGNCR | libc::ISTRIP | libc::IXON), 0);
+        assert_eq!(raw.0.c_lflag & (libc::ECHONL | libc::IEXTEN), 0);
+        assert_eq!((raw.0.c_cc[libc::VMIN], raw.0.c_cc[libc::VTIME]), (1, 0));
+        assert_eq!(raw.0.c_oflag, cooked.0.c_oflag, "output flags are slice 4's");
+        tcsetattr(p.slave.as_fd(), &raw).unwrap();
+        let mut master = std::fs::File::from(p.master.try_clone().unwrap());
+        master.write_all(b"a\r\x03").unwrap();
+        let fd = p.slave.as_fd();
+        let t = std::time::Instant::now();
+        while pending_bytes(fd).unwrap() < 3 && t.elapsed() < std::time::Duration::from_secs(5) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let wake = crate::notify::eventfd().unwrap();
+        let (tty, woke) = poll_input(fd, wake.as_fd(), std::time::Duration::from_secs(1)).unwrap();
+        assert!(tty && !woke);
+        let mut buf = [0u8; 8];
+        assert_eq!(read(fd, &mut buf).unwrap(), 3);
+        assert_eq!(&buf[..3], b"a\r\x03", "no CR mapping, no signal");
+        master.write_all(b"zz").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        flush_input(fd).unwrap();
+        assert_eq!(pending_bytes(fd).unwrap(), 0);
+        crate::notify::signal(&wake).unwrap();
+        let (tty, woke) = poll_input(fd, wake.as_fd(), std::time::Duration::from_secs(1)).unwrap();
+        assert!(!tty && woke);
+    }
+
+    /// Executed only in an isolated subprocess by the test below: arms the
+    /// restore of its stdin (a PTY's slave), puts it in raw input mode and
+    /// dies by a fault (or a panic) through the fatal paths.
+    #[test]
+    fn tty_crash_child() {
+        let Ok(mode) = std::env::var("MINWINE_TTY_CRASH_TEST") else { return };
+        // SAFETY: descriptor 0 is the PTY's slave the parent passed, open
+        // for this whole subprocess.
+        let fd = unsafe { BorrowedFd::borrow_raw(0) };
+        let saved = tcgetattr(fd).unwrap();
+        arm_restore(fd, &saved).unwrap();
+        tcsetattr(fd, &saved.raw_input()).unwrap();
+        crate::terminal::initialize(None).unwrap();
+        match mode.as_str() {
+            "fault" => {
+                let _stack = crate::signals::install_fault_handlers().unwrap();
+                // SAFETY: an intentional fatal host instruction in an
+                // isolated subprocess, with the fault handler installed.
+                unsafe { core::arch::asm!("ud2", options(noreturn)) }
+            }
+            _ => panic!("a host panic with the terminal in raw mode"),
+        }
+    }
+
+    #[test]
+    fn a_crash_puts_the_armed_terminal_state_back() {
+        use std::process::{Command, Stdio};
+        for mode in ["fault", "panic"] {
+            let p = open_pty().unwrap();
+            let cooked = tcgetattr(p.slave.as_fd()).unwrap();
+            let forks = crate::test_forks::spawning();
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "tty::tests::tty_crash_child", "--nocapture"])
+                .env("MINWINE_TTY_CRASH_TEST", mode)
+                .stdin(Stdio::from(p.slave.try_clone().unwrap()))
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            drop(forks);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            let status = loop {
+                if let Some(s) = child.try_wait().unwrap() {
+                    break s;
+                }
+                if std::time::Instant::now() >= deadline {
+                    child.kill().unwrap();
+                    child.wait().unwrap();
+                    panic!("crash child stalled: {mode}");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            assert!(!status.success(), "{mode}: the child died");
+            assert_eq!(tcgetattr(p.slave.as_fd()).unwrap(), cooked, "{mode}: the saved state is back");
+        }
+        // Arming and disarming in this process.
+        let p = open_pty().unwrap();
+        let cooked = tcgetattr(p.slave.as_fd()).unwrap();
+        arm_restore(p.slave.as_fd(), &cooked).unwrap();
+        assert!(restore_is_armed());
+        tcsetattr(p.slave.as_fd(), &cooked.raw_input()).unwrap();
+        restore_armed();
+        assert_eq!(tcgetattr(p.slave.as_fd()).unwrap(), cooked);
+        disarm_restore();
+        assert!(!restore_is_armed());
+        restore_armed();
+    }
+
+    #[test]
+    fn sigwinch_signals_the_watched_eventfd() {
+        let e = crate::notify::eventfd().unwrap();
+        crate::signals::watch_window_size(e.as_fd()).unwrap();
+        // SAFETY: raise only delivers SIGWINCH to this thread, whose handler
+        // writes the eventfd.
+        unsafe { libc::raise(libc::SIGWINCH) };
+        assert_eq!(crate::notify::drain(&e).unwrap(), 1);
     }
 
     #[test]

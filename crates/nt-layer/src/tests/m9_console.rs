@@ -292,9 +292,11 @@ fn a_console_handle_answers_the_file_queries_as_r1() {
         assert_eq!(t.query_file(h, ic::FILE_POSITION_INFORMATION, 8), NtStatus::SUCCESS);
         assert_eq!(t.m.read_u64(BUF).unwrap(), 0);
         assert_eq!(t.set_position(h, 0), NtStatus::SUCCESS);
-        // Waits: signalled, as a std stream's (input waits are D652's).
+        // Waits: an output handle is signalled; an input handle only while
+        // input is there (D652 item 4, r1 `read-wait-before 258`).
         t.m.write_u64(BUF + 0xB000, 0).unwrap();
-        assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, BUF + 0xB000])), NtStatus::SUCCESS);
+        let want = if h == STD_INPUT { NtStatus::TIMEOUT } else { NtStatus::SUCCESS };
+        assert_eq!(t.call(RawCall::new(Sysno::NtWaitForSingleObject, &[h.0, 0, BUF + 0xB000])), want);
     }
     // `handles-flush-in 1 0`, `-flush-out 0 6`.
     let flush = |t: &mut T, h: Handle| t.call(RawCall::new(Sysno::NtFlushBuffersFile, &[h.0, IOSB]));
@@ -319,10 +321,10 @@ fn console_handles_read_and_write_the_terminal() {
     assert_eq!(t.info(), 3);
     assert_eq!(t.write(STD_ERROR, b"err", None), NtStatus::SUCCESS);
     assert_eq!(drain(&mut master, 6), b"outerr");
-    // The input reads the terminal as the std stream does (cooked here).
-    master.write_all(b"typed\n").unwrap();
+    // The input is the console's cooked read (D652 item 3).
+    master.write_all(b"typed\r").unwrap();
     let (s, data) = t.read(STD_INPUT, 64, None);
-    assert_eq!((s, data.as_slice()), (NtStatus::SUCCESS, &b"typed\n"[..]));
+    assert_eq!((s, data.as_slice()), (NtStatus::SUCCESS, &b"typed\r\n"[..]));
     // The wrong direction.
     assert_eq!(t.write(STD_INPUT, b"x", None), NtStatus::ACCESS_DENIED);
     assert_eq!(t.read(STD_OUTPUT, 4, None).0, NtStatus::ACCESS_DENIED);
@@ -578,7 +580,7 @@ fn console_call_malicious_arguments() {
 // ------------------------------------------------------------ the terminal's state
 
 #[test]
-fn the_owner_restores_the_saved_terminal_state_when_it_detaches() {
+fn the_last_process_to_detach_restores_the_saved_terminal_state() {
     let pty = sys::tty::open_pty().unwrap();
     let cooked = sys::tty::tcgetattr(pty.slave.as_fd()).unwrap();
     let mut t = T::new("con-termios");
@@ -590,7 +592,8 @@ fn the_owner_restores_the_saved_terminal_state_when_it_detaches() {
     assert!(t.b.console().unwrap().save_termios().unwrap());
     assert!(!other.b.console().unwrap().save_termios().unwrap(), "saved once");
     sys::tty::tcsetattr(pty.slave.as_fd(), &cooked.with_line_and_echo(false, false)).unwrap();
-    // Another process's detach restores nothing; the owner's does.
+    // The first process to detach restores nothing; the last one does
+    // (D652 item 1).
     drop(other);
     assert!(!sys::tty::tcgetattr(pty.slave.as_fd()).unwrap().canonical());
     assert_eq!(t.b.console().unwrap().processes().0, 1);

@@ -216,6 +216,9 @@ enum Work {
     /// waiting (D392): completed now when the page cache holds its bytes,
     /// else given to the executor and pended.
     Try { job: pending::Job, file: Arc<FileObject>, executor: Arc<dyn pending::Executor> },
+    /// A console read (D652 item 3): it waits on its own thread, where a
+    /// cancel reaches it.
+    Console(Box<crate::console::input::ReadOp>),
 }
 
 /// A waited request (D361) its calling thread could not complete without
@@ -378,6 +381,7 @@ impl std::fmt::Debug for IoOp {
             Work::Done(c) => f.debug_struct("IoOp").field("done", c).finish_non_exhaustive(),
             Work::Wait { job, .. } => f.debug_struct("IoOp").field("wait", job).finish_non_exhaustive(),
             Work::Try { job, .. } => f.debug_struct("IoOp").field("try", job).finish_non_exhaustive(),
+            Work::Console(op) => f.debug_struct("IoOp").field("console", op).finish_non_exhaustive(),
         }
     }
 }
@@ -387,13 +391,12 @@ fn io_op(b: &NtLayer, object: Object, access: Access, work: Work) -> IoOp {
     // item 1).
     let reader = match &object {
         Object::StdStream(StdStream::Stdin) => Some(b.streams.stdin.clone()),
-        Object::Console(ConsoleHandle { output: false, console: Some(c) }) => Some(c.reader()),
         _ => None,
     };
     let writer = match &object {
         Object::StdStream(StdStream::Stdout) => Some(b.streams.stdout.clone()),
         Object::StdStream(StdStream::Stderr) => Some(b.streams.stderr.clone()),
-        Object::Console(ConsoleHandle { output: true, console: Some(c) }) => Some(c.writer()),
+        Object::Console(ConsoleHandle { output: true, console: Some(c), .. }) => Some(c.writer()),
         _ => None,
     };
     IoOp {
@@ -413,6 +416,11 @@ fn io_op(b: &NtLayer, object: Object, access: Access, work: Work) -> IoOp {
 /// D297).
 pub(crate) fn job_op(b: &NtLayer, object: Object, access: Access, job: pending::Job) -> IoOp {
     io_op(b, object, access, Work::Data(job))
+}
+
+/// A console read (D652 item 3).
+pub(crate) fn console_op(b: &NtLayer, object: Object, access: Access, op: crate::console::input::ReadOp) -> IoOp {
+    io_op(b, object, access, Work::Console(Box::new(op)))
 }
 
 /// A request whose terminal completion is already known (D297).
@@ -681,6 +689,15 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     let event = event_of(b, notify)?;
+    // A console input handle's read is the console's cooked read (D652
+    // items 3 and 5); its write goes to the terminal below.
+    if let (Object::Console(c @ ConsoleHandle { output: false, .. }), pending::Operation::Read { length, .. }) =
+        (&object, &operation)
+    {
+        let (apc, _) = apc_and_port(&object, notify, pending::Mode::Synchronous)?;
+        let op = crate::console::input::file_read(b, ctx, c.clone(), access, io_status, buffer, *length, event, apc)?;
+        return Ok(Prepared::Block(op));
+    }
     let mode = mode_of(&object);
     // The I/O manager keeps a file position only for a synchronous file
     // object (documented for ZwReadFile/ZwWriteFile): an asynchronous one
@@ -1025,6 +1042,9 @@ impl IoOp {
         if let Work::Wait { job, file, executor } = work {
             return crate::Unblocked::Io(wait(job, file, executor, hand_off));
         }
+        if let Work::Console(op) = work {
+            return crate::Unblocked::Io(op.run());
+        }
         // Without the file's I/O lock, as the executor runs it: an explicit
         // offset, no append (D257).
         if let Work::Try { job, file, executor } = work {
@@ -1041,7 +1061,7 @@ impl IoOp {
             Work::Data(job) => matches!(job.operation, pending::Operation::Notify { .. }),
             Work::Done(_) => true,
             Work::Direct { .. } | Work::Other(_) => false,
-            Work::Wait { .. } | Work::Try { .. } => unreachable!("run above"),
+            Work::Wait { .. } | Work::Try { .. } | Work::Console(_) => unreachable!("run above"),
         };
         let _serial = match &target.object {
             Object::File(f) if !notify => Some(f.io.lock().unwrap_or_else(|p| p.into_inner())),
@@ -1063,7 +1083,7 @@ impl IoOp {
                 target.set_position_or_size(class, &data).map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
             Work::Other(_) => unreachable!("prepared synchronous operation"),
-            Work::Wait { .. } | Work::Try { .. } => unreachable!("run above"),
+            Work::Wait { .. } | Work::Try { .. } | Work::Console(_) => unreachable!("run above"),
         };
         crate::Unblocked::Reply(r.unwrap_or_else(NtReply::Status))
     }
@@ -1209,10 +1229,9 @@ impl Target {
             return Err(NtStatus::ACCESS_DENIED);
         }
         match &object {
-            // TODO(D652): a console input handle reads the terminal as the
-            // std stream does until slice 3's input queue and cooked reads.
-            Object::StdStream(StdStream::Stdin)
-            | Object::Console(ConsoleHandle { output: false, console: Some(_) }) => {
+            // A console input handle's reads are the console's
+            // (`console::input::file_read`, D652).
+            Object::StdStream(StdStream::Stdin) => {
                 let mut buf = vec![0u8; length];
                 let n = loop {
                     match self.reader.as_ref().expect("stdin").lock().unwrap_or_else(|p| p.into_inner()).read(&mut buf)
@@ -1327,9 +1346,9 @@ impl Target {
         let sink = match &object {
             Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self.writer.as_ref().expect("output").clone(),
             Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
-            // TODO(D652): the raw bytes until slice 3's output code page and
+            // TODO(D653): the raw bytes until slice 4's output code page and
             // VT conversion.
-            Object::Console(ConsoleHandle { output: true, console: Some(_) }) => {
+            Object::Console(ConsoleHandle { output: true, console: Some(_), .. }) => {
                 self.writer.as_ref().expect("output").clone()
             }
             Object::Console(ConsoleHandle { console: None, .. }) => return Err(NtStatus::INVALID_HANDLE),
@@ -1381,7 +1400,7 @@ impl Target {
                 .map_err(|e| io_status(&e)),
             Object::StdStream(StdStream::Stdin) | Object::NullDevice => Ok(()),
             // `handles-flush-in 1 0`, `handles-flush-out 0 6` (D651 item 3).
-            Object::Console(ConsoleHandle { output: false, console: Some(_) }) => Ok(()),
+            Object::Console(ConsoleHandle { output: false, console: Some(_), .. }) => Ok(()),
             Object::Console(_) => Err(NtStatus::INVALID_HANDLE),
             // Not observed (D575 item 3).
             Object::CngDevice(_) => Err(NtStatus::NOT_IMPLEMENTED),
@@ -1722,11 +1741,18 @@ pub(crate) fn cancel_io(
 ) -> Result<NtReply, NtStatus> {
     let f = match &entry(b, h)?.object {
         Object::File(f) => f.clone(),
-        Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
-        | Object::CngDevice(_)
-        | Object::Console(_) => {
+        // A console read on this handle object (D652 item 3).
+        Object::Console(c) => {
+            let c = c.clone();
+            let outcomes = b.pending.cancel_object(|o| c.same_object(o), None, (request != 0).then_some(request));
+            let found = outcomes.iter().any(|(_, o)| o.found());
+            b.send_cancels(&outcomes);
+            if !found {
+                return Err(NtStatus::NOT_FOUND);
+            }
+            return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
+        }
+        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
             return Err(NtStatus::NOT_FOUND);
         }
         Object::Process
@@ -1785,11 +1811,13 @@ pub(crate) fn cancel_io_thread(
 ) -> Result<NtReply, NtStatus> {
     let f = match &entry(b, h)?.object {
         Object::File(f) => f.clone(),
-        Object::StdStream(_)
-        | Object::NullDevice
-        | Object::NamedPipeRoot
-        | Object::CngDevice(_)
-        | Object::Console(_) => {
+        Object::Console(c) => {
+            let c = c.clone();
+            let outcomes = b.pending.cancel_object(|o| c.same_object(o), Some(ctx.tid), None);
+            b.send_cancels(&outcomes);
+            return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
+        }
+        Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
             return Ok(NtReply::io(NtStatus::SUCCESS, 0, io_status));
         }
         Object::Process

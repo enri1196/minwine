@@ -726,7 +726,10 @@ fn import(
             // Without its console (DETACHED_PROCESS and inherited handles),
             // a handle every console call refuses (D651).
             Inherited::Console { output } => {
-                Object::Console(crate::console::ConsoleHandle { output: *output, console: console.cloned() })
+                // A new handle object in the child: an inherited handle shares
+                // no short-read remainder with the parent's (r3 `pending-*`,
+                // D660).
+                Object::Console(crate::console::ConsoleHandle::new(*output, console.cloned()))
             }
             Inherited::Sync { kind, id, name } => {
                 let s = match syncs.get(id) {

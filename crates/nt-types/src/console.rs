@@ -1,4 +1,5 @@
-//! The console's private call (M9 Task 40 slice 2, D651):
+//! The console's private call (M9 Task 40 slices 2 and 3, D651, D652;
+//! the input operations in [`input_op`]):
 //! `MinwineConsole(Handle, Operation, Input, InputLength, Output,
 //! OutputLength, ReturnLength)`, syscall 154, broker class.
 //!
@@ -124,4 +125,154 @@ pub mod mode {
     pub const ENABLE_LVB_GRID_WORLDWIDE: u32 = 0x10;
     /// The output bits Windows 11 defines.
     pub const OUTPUT_VALID: u32 = 0x1F;
+}
+
+/// Slice 3's input operations (M9 Task 40, D652).
+pub mod input_op {
+    /// `ReadConsoleW`/`ReadConsoleA` (and a console `ReadFile`'s cooked
+    /// read, which `NtReadFile` makes itself): input a [`super::ReadHeader`]
+    /// then the `nInitialChars` units; output the buffer (units for W, bytes
+    /// for A), its length the caller's buffer in bytes. The reply and the
+    /// `IO_STATUS_BLOCK` the header names: the status (`STATUS_SUCCESS`,
+    /// [`super::STATUS_READ_ABORTED`] for a line ended by Ctrl-C,
+    /// `STATUS_CANCELLED` for a cancel) and `Information` the bytes written.
+    pub const READ: u32 = 15;
+    /// `GetNumberOfConsoleInputEvents`: output `u32` the records queued.
+    pub const GET_EVENT_COUNT: u32 = 16;
+    /// `PeekConsoleInput*`, `ReadConsoleInput*` and their `Ex` forms: input
+    /// a [`super::InputHeader`]; output whole `INPUT_RECORD`s; the
+    /// `IO_STATUS_BLOCK`'s `Information` the bytes written. Waits for one
+    /// record unless it peeks or `flags` has `CONSOLE_READ_NOWAIT`.
+    pub const READ_INPUT: u32 = 17;
+    /// `FlushConsoleInputBuffer`.
+    pub const FLUSH_INPUT: u32 = 18;
+    /// `WriteConsoleInputW`/`A`: input `u32` flags ([`super::read_flag::ANSI`])
+    /// then whole `INPUT_RECORD`s; `ReturnLength` the records written.
+    pub const WRITE_INPUT: u32 = 19;
+}
+
+/// `ReadHeader.flags` and `InputHeader.flags`.
+pub mod read_flag {
+    /// The A form: characters through the input code page.
+    pub const ANSI: u32 = 0x1;
+    /// `ReadFile`'s cooked read: bytes through the input code page, and a
+    /// line that starts with Ctrl-Z returns 0 bytes (D652 item 3).
+    pub const FILE: u32 = 0x2;
+    /// `CONSOLE_READ_NOREMOVE` (the peek).
+    pub const NOREMOVE: u32 = 0x1_0000;
+    /// `CONSOLE_READ_NOWAIT`.
+    pub const NOWAIT: u32 = 0x2_0000;
+}
+
+/// The header of [`input_op::READ`]'s input (24 bytes): `u32` flags,
+/// `u32` `nInitialChars`, `u32` `dwCtrlWakeupMask`, `u32` reserved 0, `u64`
+/// the `IO_STATUS_BLOCK`'s address (8-byte aligned).
+pub mod read_header {
+    pub const FLAGS: usize = 0;
+    pub const INITIAL: usize = 4;
+    pub const WAKEUP_MASK: usize = 8;
+    pub const IO_STATUS: usize = 16;
+    pub const SIZE: usize = 24;
+}
+
+/// The header of [`input_op::READ_INPUT`]'s input (16 bytes): `u32`
+/// flags, `u32` reserved 0, `u64` the `IO_STATUS_BLOCK`'s address.
+pub mod input_header {
+    pub const FLAGS: usize = 0;
+    pub const IO_STATUS: usize = 8;
+    pub const SIZE: usize = 16;
+}
+
+/// A line read that Ctrl-C ended with processed input on (D652 item 3,
+/// r1 `ctrl-read-c 1 995 n=0`): a success status (informational, customer
+/// bit set: never a Windows status) that kernelbase turns into TRUE, no
+/// characters and `ERROR_OPERATION_ABORTED`.
+pub const STATUS_READ_ABORTED: u32 = 0x6000_03E3;
+
+/// `sizeof(INPUT_RECORD)`.
+pub const INPUT_RECORD_SIZE: usize = 20;
+
+/// `INPUT_RECORD.EventType`.
+pub mod event {
+    pub const KEY: u16 = 0x1;
+    pub const MOUSE: u16 = 0x2;
+    pub const WINDOW_BUFFER_SIZE: u16 = 0x4;
+    pub const MENU: u16 = 0x8;
+    pub const FOCUS: u16 = 0x10;
+}
+
+/// `KEY_EVENT_RECORD.dwControlKeyState`.
+pub mod key_state {
+    pub const RIGHT_ALT_PRESSED: u32 = 0x1;
+    pub const LEFT_ALT_PRESSED: u32 = 0x2;
+    pub const RIGHT_CTRL_PRESSED: u32 = 0x4;
+    pub const LEFT_CTRL_PRESSED: u32 = 0x8;
+    pub const SHIFT_PRESSED: u32 = 0x10;
+    pub const ENHANCED_KEY: u32 = 0x100;
+}
+
+/// A key record's fields (`KEY_EVENT_RECORD`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct KeyEvent {
+    pub down: bool,
+    pub repeat: u16,
+    pub vk: u16,
+    pub scan: u16,
+    pub ch: u16,
+    pub state: u32,
+}
+
+/// An `INPUT_RECORD`, as its 20 bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InputRecord(pub [u8; INPUT_RECORD_SIZE]);
+
+impl InputRecord {
+    pub fn key(k: KeyEvent) -> InputRecord {
+        let mut b = [0u8; INPUT_RECORD_SIZE];
+        b[0..2].copy_from_slice(&event::KEY.to_le_bytes());
+        b[4..8].copy_from_slice(&u32::from(k.down).to_le_bytes());
+        b[8..10].copy_from_slice(&k.repeat.to_le_bytes());
+        b[10..12].copy_from_slice(&k.vk.to_le_bytes());
+        b[12..14].copy_from_slice(&k.scan.to_le_bytes());
+        b[14..16].copy_from_slice(&k.ch.to_le_bytes());
+        b[16..20].copy_from_slice(&k.state.to_le_bytes());
+        InputRecord(b)
+    }
+
+    /// A `WINDOW_BUFFER_SIZE_EVENT` of `cols`×`rows`.
+    pub fn window_size(cols: i16, rows: i16) -> InputRecord {
+        let mut b = [0u8; INPUT_RECORD_SIZE];
+        b[0..2].copy_from_slice(&event::WINDOW_BUFFER_SIZE.to_le_bytes());
+        b[4..6].copy_from_slice(&cols.to_le_bytes());
+        b[6..8].copy_from_slice(&rows.to_le_bytes());
+        InputRecord(b)
+    }
+
+    pub fn event_type(&self) -> u16 {
+        u16::from_le_bytes([self.0[0], self.0[1]])
+    }
+
+    /// The key fields of a key record.
+    pub fn as_key(&self) -> Option<KeyEvent> {
+        if self.event_type() != event::KEY {
+            return None;
+        }
+        let w = |at: usize| u16::from_le_bytes([self.0[at], self.0[at + 1]]);
+        Some(KeyEvent {
+            down: u32::from_le_bytes(self.0[4..8].try_into().expect("4 bytes")) != 0,
+            repeat: w(8),
+            vk: w(10),
+            scan: w(12),
+            ch: w(14),
+            state: u32::from_le_bytes(self.0[16..20].try_into().expect("4 bytes")),
+        })
+    }
+
+    /// The same record with another character (the A forms' conversion).
+    pub fn with_char(mut self, ch: u16) -> InputRecord {
+        if self.event_type() == event::KEY {
+            self.0[14..16].copy_from_slice(&ch.to_le_bytes());
+        }
+        self
+    }
 }

@@ -94,6 +94,9 @@ pub struct Runtime<H: Host> {
     gw: Arc<dyn NtGateway>,
     /// Typed host setup; absent only for isolated dispatcher tests.
     pub(crate) in_process: Option<Arc<InProcessGateway>>,
+    /// The console this process is attached to (D652): its exit paths
+    /// detach from it without the gateway's lock.
+    pub(crate) console: Option<Arc<nt_layer::console::Console>>,
     pub(crate) mem: Arc<dyn GuestMemory>,
     /// Synthetic process/main-thread identity from typed NT-layer startup.
     pub(crate) ctx: CallCtx,
@@ -253,6 +256,7 @@ impl<H: Host> Runtime<H> {
             vm,
             gw,
             in_process: None,
+            console: None,
             mem,
             ctx,
             exit_recorded: AtomicBool::new(false),
@@ -331,6 +335,13 @@ impl<H: Host> Runtime<H> {
         if let Some(region) = gateway.with_nt_layer(|nt| nt.region()) {
             rt.windows.lock().unwrap_or_else(|p| p.into_inner()).windows.region = Some(region);
         }
+        // A process attached to a terminal console (D652 item 4): its
+        // watcher keeps waits and the record's size current, and SIGWINCH
+        // wakes it.
+        if let Some(c) = gateway.with_nt_layer(|nt| nt.start_console_watcher()) {
+            let _ = sys::signals::watch_window_size(c.watch_fd());
+            rt.console = Some(c);
+        }
         rt.in_process = Some(gateway);
         let rt = Arc::new(rt);
         let _ = rt.me.set(Arc::downgrade(&rt));
@@ -342,6 +353,7 @@ impl<H: Host> Runtime<H> {
     pub(crate) fn host_thread(&self, run: impl FnOnce()) {
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {
             let code = sys::terminal::select(sys::terminal::Kind::Panic, NtStatus::INTERNAL_ERROR.to_raw());
+            self.leave_console();
             self.end.set(Ok(code));
             self.stop_platform();
         }
@@ -415,14 +427,24 @@ impl<H: Host> Runtime<H> {
     /// records it (unless it has) and `run` returns.
     pub(crate) fn process_exit(&self, code: u32) {
         let c = self.finish(code);
+        self.leave_console();
         self.end.set(Ok(c));
         self.stop_platform();
     }
 
     /// The process could not be run.
     pub(crate) fn process_failed(&self, e: RunError) {
+        self.leave_console();
         self.end.set(Err(e));
         self.stop_platform();
+    }
+
+    /// Leave the console: the last process restores the terminal's state
+    /// (D652 item 1). Takes no gateway lock.
+    fn leave_console(&self) {
+        if let Some(c) = &self.console {
+            c.detach();
+        }
     }
 
     fn stop_platform(&self) {

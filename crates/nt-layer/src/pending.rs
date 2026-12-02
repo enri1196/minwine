@@ -741,6 +741,21 @@ impl Requests {
         Ok(Ok(()))
     }
 
+    /// The calling thread waits for a waited request itself, with no
+    /// executor (a console read, D652 item 3): it is not held any more, so
+    /// a cancel is asked of it ([`CancelOutcome::Requested`]), and its
+    /// outcome is published with the pended rules, as a hand-off's. Only
+    /// for a submitted waited request.
+    pub fn wait_here(&mut self, id: RequestId) -> Result<(), IoError> {
+        let r = self.get_mut(id)?;
+        if r.state != State::Submitted || r.waited.is_none() || !r.held {
+            return Err(IoError::WrongState(r.state));
+        }
+        r.held = false;
+        r.pended = true;
+        Ok(())
+    }
+
     /// The waiter of a request its caller waits for on the executor
     /// (D361), taken: the executor's completion goes there, once.
     pub fn take_waiter(&mut self, id: RequestId) -> Option<std::sync::Arc<Waiter>> {
@@ -886,6 +901,21 @@ impl Requests {
         self.cancel_where(|r| {
             matches!(&r.file, Object::File(f) if std::sync::Arc::ptr_eq(f, file))
                 && io_status.is_none_or(|a| a == r.io_status)
+        })
+    }
+
+    /// `NtCancelIoFileEx` and `NtCancelIoFile` of an object that is not a
+    /// file (a console handle, D652): the live requests whose object `same`
+    /// accepts, of thread `tid` if given, or only the one whose
+    /// `IO_STATUS_BLOCK` is at `io_status`.
+    pub fn cancel_object(
+        &mut self,
+        same: impl Fn(&Object) -> bool,
+        tid: Option<u32>,
+        io_status: Option<u64>,
+    ) -> Vec<(RequestId, CancelOutcome)> {
+        self.cancel_where(|r| {
+            same(&r.file) && tid.is_none_or(|t| t == r.initiator.tid) && io_status.is_none_or(|a| a == r.io_status)
         })
     }
 

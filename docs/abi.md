@@ -4250,7 +4250,7 @@ context was refused`, `xaudio2: the engine thread did not end within 10 s`,
 `xaudio2: combase's CoGetApartmentType is missing; the caller's COM state
 is not checked`.
 
-## M9 console (D650, D651)
+## M9 console (D650, D651, D652)
 
 - **`MinwineConsole` = 154** (`Broker`, seven arguments: Handle, Operation,
   Input, InputLength, Output, OutputLength, ReturnLength; constants in
@@ -4276,6 +4276,32 @@ is not checked`.
   GET_SCREEN_INFO (a 96-byte `CONSOLE_SCREEN_BUFFER_INFOEX`), 8
   SET_CURSOR_POSITION, 9 GET_CURSOR_INFO, 10 SET_CURSOR_INFO, 11
   SET_BUFFER_SIZE, 12 SET_WINDOW_INFO, 13 GET_LARGEST_WINDOW, 14 HANDLE_KIND.
+- **Input operations (D652, `nt_types::console::input_op`):** on an input
+  handle (an output handle `STATUS_INVALID_HANDLE`). 15 READ
+  (`ReadConsoleW`/`A`; read access): input a 24-byte header (`u32` flags,
+  `read_flag::ANSI` only; `u32` `nInitialChars`; `u32`
+  `dwCtrlWakeupMask`; `u32` 0; `u64` an `IO_STATUS_BLOCK` address, NULL
+  `STATUS_ACCESS_VIOLATION`, not 8-aligned `STATUS_DATATYPE_MISALIGNMENT`)
+  then the initial units (their size must fit the output); output the
+  buffer (units or bytes). It is a pending request of the calling thread
+  that blocks without the NT-layer lock; the reply and the
+  `IO_STATUS_BLOCK` carry the status and `Information` the bytes written:
+  `STATUS_SUCCESS`, `STATUS_READ_ABORTED` (0x600003E3, a line Ctrl-C ended:
+  kernelbase's TRUE with `ERROR_OPERATION_ABORTED`) or `STATUS_CANCELLED`
+  (`NtCancelSynchronousIoFile`, `NtCancelIoFileEx`/`NtCancelIoFile` on the
+  same handle object, the process's other threads ending). 16
+  GET_EVENT_COUNT (read access; output `u32`). 17 READ_INPUT (read access):
+  input 16 bytes (`u32` flags: `ANSI` 0x1, `NOREMOVE` 0x10000, `NOWAIT`
+  0x20000; `u32` 0; `u64` the `IO_STATUS_BLOCK`), output whole
+  `INPUT_RECORD`s; `Information` the bytes; it waits for one record unless
+  peeking or `NOWAIT`. 18 FLUSH_INPUT (write access). 19 WRITE_INPUT
+  (write access): input `u32` flags (`ANSI`) then whole records;
+  ReturnLength the records queued. Malformed input
+  `STATUS_INVALID_PARAMETER`.
+- **`NtReadFile` of a console input handle** is the console's cooked read
+  (D652 items 3 and 5): bytes through the input code page; a line starting
+  with Ctrl-Z is 0 bytes; the same request, cancels and
+  `STATUS_READ_ABORTED` as READ. Writes are unchanged (slice 4's).
 - **Console handles** (`Object::Console`, input or output): `\??\CON`
   (read access the input, write the output, both or neither
   `STATUS_INVALID_PARAMETER`), `\??\CONIN$`, `\??\CONOUT$` (any access,
@@ -4285,9 +4311,12 @@ is not checked`.
   `FileFsDeviceInformation`: 0x50, characteristics 0x20000. Position
   information 0 (and settable); every other file class
   `STATUS_INVALID_DEVICE_REQUEST`. `NtFlushBuffersFile`: success on an input
-  handle, `STATUS_INVALID_HANDLE` on an output handle. Waits: signalled
-  (slice 3 changes input handles). Inherited as record kind 14 (`u8` 1 for
-  output).
+  handle, `STATUS_INVALID_HANDLE` on an output handle. Waits: an output
+  handle is signalled; an input handle while a record is queued or the
+  terminal has unread bytes (D652 item 4), through an engine event the
+  process's console watcher thread keeps. Inherited as record kind 14 (`u8`
+  1 for output); the child's copy is a new handle object, with its own
+  short-read remainder (D660).
 - **The process's console.** At start, each host std descriptor that is
   the first terminal among 0 to 2 becomes a console handle at its std
   handle value (4, 8, 12), access `FILE_GENERIC_READ | FILE_GENERIC_WRITE`,
@@ -4297,12 +4326,23 @@ is not checked`.
   NULL without a console. A child created without `CREATE_NEW_CONSOLE`,
   `DETACHED_PROCESS` or `CREATE_NO_WINDOW` attaches to its creator's
   console: bootstrap section 10 (optional) holds the record's and the
-  terminal's descriptor indices, the record version (1) and a reserved
+  terminal's descriptor indices, the record version (2) and a reserved
   `u32`.
 - **The console record** (`crates/nt-layer/src/console.rs`): a memfd of
-  135 168 bytes mapped `MAP_SHARED`, magic `MWCONSL1`, version 1, a robust
+  221 184 bytes mapped `MAP_SHARED`, magic `MWCONSL1`, version 2, a robust
   process-shared mutex at 64; modes, code pages, buffer, window, cursor,
-  attributes, the terminal's last size, title lengths, the termios owner and
-  the attached count from 128; the saved termios at 256; 256 attached
-  (Windows id, host id) pairs at 512; the title and the original title,
-  32767 units each, from 4096. Host-only; never mapped into a guest.
+  attributes, the terminal's last size, title lengths, the termios saved
+  flag and owner and the attached count from 128; the input queue's head
+  and length, the Ctrl-C count, parked cursor reports and the VT parser's
+  pending bytes from 196; the saved termios at 320; 256 attached (Windows
+  id, host id) pairs at 512 and their start times (`u64` clock ticks) at
+  2560; the title and the original title, 32767 units each, from 8192; the
+  input queue, 4096 `INPUT_RECORD`s, from 139264. Host-only; never mapped
+  into a guest.
+- **The terminal's state** (D652 item 1): untouched until a process first
+  uses console input; then saved once in the record and its input side made
+  raw (`ICANON`, `ECHO`, `ECHONL`, `IEXTEN`, `ISIG`, `ICRNL`, `INLCR`,
+  `IGNCR`, `ISTRIP`, `IXON` off, `VMIN` 1, `VTIME` 0). The last attached
+  process to detach restores it; each process that took it restores it on
+  its fatal-signal and panic paths (one `tcsetattr`). `SIGWINCH` signals the
+  console watcher's eventfd.

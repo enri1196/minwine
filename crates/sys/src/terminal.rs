@@ -136,6 +136,8 @@ pub fn initialize(fd: Option<i32>) -> io::Result<()> {
     }
     TERMINAL.active.store(true, Ordering::Release);
     std::panic::set_hook(Box::new(|_| {
+        // A console's terminal state goes back first (D652 item 1).
+        crate::tty::restore_armed();
         let code = select(Kind::Panic, nt_types::NtStatus::INTERNAL_ERROR.to_raw());
         diagnostic(b"minwine: internal error: host panic; terminating with STATUS_INTERNAL_ERROR\n");
         // SAFETY: a host panic is fatal in this one-run CLI. _exit ends

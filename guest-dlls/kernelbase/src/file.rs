@@ -241,6 +241,11 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
         // At the end: TRUE with nothing read.
         return TRUE;
     }
+    if !write && s == nt_types::console::STATUS_READ_ABORTED {
+        // A console line Ctrl-C ended (D652 item 3): TRUE, nothing read,
+        // ERROR_OPERATION_ABORTED, as ReadConsole.
+        base::set_error(995);
+    }
     if s != 0 && !NtStatus(s).is_success() {
         // A warning reports its count with the error (observed for
         // ERROR_MORE_DATA, D284).

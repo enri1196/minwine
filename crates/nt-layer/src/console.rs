@@ -1,15 +1,17 @@
-//! The console object (M9 Task 40 slice 2, D650, D651): the console record
-//! every attached process maps, console handles, the console names, and
-//! the operations of `MinwineConsole` (`nt_types::console`).
+//! The console object (M9 Task 40 slices 2 and 3, D650, D651, D652): the
+//! console record every attached process maps, console handles, the
+//! console names, the input side (the terminal's state, the input queue,
+//! reads and waits), and the operations of `MinwineConsole`
+//! (`nt_types::console`).
 //!
 //! **The guest side.** kernelbase's console calls reach this module through
 //! the private call `MinwineConsole` (syscall 154, broker class), one
-//! operation per call (`nt_types::console::op`); reads and writes of a
-//! console handle are ordinary `NtReadFile`/`NtWriteFile` calls. A private
-//! call rather than `NtDeviceIoControlFile` on `\Device\ConDrv`: most
-//! console calls name no handle (code pages, title), the replies need no
-//! `IO_STATUS_BLOCK`, event or APC, and Windows' own `IOCTL_CONDRV_*`
-//! protocol is undocumented. The guest side stays a copy of arguments.
+//! operation per call (`nt_types::console::op`, `input_op`); reads and
+//! writes of a console handle are also ordinary `NtReadFile`/`NtWriteFile`
+//! calls. A private call rather than `NtDeviceIoControlFile` on
+//! `\Device\ConDrv`: most console calls name no handle (code pages,
+//! title), and Windows' own `IOCTL_CONDRV_*` protocol is undocumented. The
+//! guest side stays a copy of arguments.
 //!
 //! **The record** (D651 item 1). A console's state lives in one memfd that
 //! every attached process maps `MAP_SHARED`, under one process-shared
@@ -24,45 +26,67 @@
 //! | 8 | version ([`VERSION`]) |
 //! | 12 | record size ([`RECORD_SIZE`]) |
 //! | 64 | the mutex (`pthread_mutex_t`) |
-//! | 128.. | modes, code pages, buffer, window, cursor, attributes, the terminal's last known size, title lengths, termios owner, attached count |
-//! | 256 | the saved termios (64 bytes) |
+//! | 128.. | modes, code pages, buffer, window, cursor, attributes, the terminal's last known size, title lengths, termios saved and owner, attached count |
+//! | 196.. | the input queue's head and length, the Ctrl-C count, parked cursor reports, the VT parser's pending bytes (D652) |
+//! | 320 | the saved termios (64 bytes) |
 //! | 512 | the attached processes: [`MAX_LISTED`] pairs (Windows id, host id) |
-//! | 4096 | the title, [`MAX_TITLE`] UTF-16 units |
-//! | 4096 + 65536 | the original title, [`MAX_TITLE`] units |
+//! | 2560 | their start times (`u64` clock ticks), [`MAX_LISTED`] |
+//! | 8192 | the title, [`MAX_TITLE`] UTF-16 units |
+//! | 8192 + 65536 | the original title, [`MAX_TITLE`] units |
+//! | 8192 + 131072 | the input queue: [`QUEUE_CAP`] `INPUT_RECORD`s (20 bytes) |
 //!
 //! A title longer than [`MAX_TITLE`] units is cut to it (minwine's choice;
 //! Windows documents a title "less than 64K" bytes). More than
 //! [`MAX_LISTED`] attached processes are counted but not listed.
 //!
-//! **The terminal's state.** The record saves the termios once, when a
-//! process first changes it, and names that process (its slot in the
-//! attached list) as its owner; the owner restores it when it detaches
-//! (drop). A process that dies without detaching leaves the state saved:
-//! TODO(D652) the fatal and exit paths restore it once slice 3 changes it. Slice 2 changes no terminal
-//! setting: raw input is slice 3's (D652), so in this slice nothing is
-//! saved outside tests.
+//! **The terminal's state** (D652 item 1). Nothing changes the terminal
+//! until a process first uses console input ([`Console::take_input`]):
+//! then the termios is saved once in the record and the input side is
+//! made raw (`Termios::raw_input`). Each process that did so arms its
+//! fatal paths (the fatal-signal `_exit` and the panic hook) to put the
+//! saved state back (`sys::tty::arm_restore`), and the last process to
+//! detach (exit, or drop its NT layer) restores it. A process that died
+//! without detaching is pruned from the attached list (its host id and
+//! start time no longer name a live process). Another process that finds
+//! the terminal cooked again makes it raw again at its next input call.
+//!
+//! **Input** ([`input`], D652 items 2 to 4): the VT parser ([`vt`]) turns
+//! the terminal's bytes into `INPUT_RECORD`s in the record's queue, under
+//! the record's lock, in whichever attached process reads. Reads block
+//! without the NT-layer lock as pending requests (D255) that
+//! `CancelSynchronousIo`/`CancelIoEx` reach. A short read's remainder
+//! belongs to the handle object ([`ConsoleHandle::remainder`]): in-process
+//! duplicates share it; a fresh `CONIN$` open and a child's inherited copy
+//! are other objects (r3 `pending-*`, D660).
 
-use std::io::{Read, Write};
+use std::collections::HashSet;
+use std::io::Write;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use guest_mem::GuestPtr;
 use nt_abi::{NtReply, Output};
-use nt_types::console::{self as con, MAX_TITLE, mode, op, screen_info as si};
+use nt_types::console::{self as con, InputRecord, MAX_TITLE, mode, op, screen_info as si};
 use nt_types::file::access as acc;
 use nt_types::{Handle, NtStatus};
 use sys::shm::SharedMap;
 
-use crate::NtLayer;
 use crate::handles::{Access, Entry, Object};
+use crate::{CallCtx, NtLayer};
+
+pub mod input;
+pub mod vt;
 
 /// `MWCONSL1`.
 pub const MAGIC: [u8; 8] = *b"MWCONSL1";
-/// The record's layout version; a child refuses another.
-pub const VERSION: u32 = 1;
+/// The record's layout version; a child refuses another (2 since D652's
+/// input queue, parser state and attached start times).
+pub const VERSION: u32 = 2;
 /// The most attached processes the record lists.
 pub const MAX_LISTED: usize = 256;
+/// The most records the input queue holds (D652 item 2).
+pub const QUEUE_CAP: usize = 4096;
 
 mod at {
     pub const MAGIC: usize = 0;
@@ -87,18 +111,43 @@ mod at {
     pub const TERMIOS_SAVED: usize = 184;
     pub const TERMIOS_OWNER: usize = 188;
     pub const ATTACHED_COUNT: usize = 192;
-    pub const TERMIOS: usize = 256;
+    /// The input queue's first record and length (D652 item 2).
+    pub const QUEUE_HEAD: usize = 196;
+    pub const QUEUE_LEN: usize = 200;
+    /// Ctrl-C presses with processed input (a line read they end).
+    pub const CTRL_C: usize = 204;
+    /// Cursor position reports parked for D653: how many came, the last
+    /// (row low, column high).
+    pub const CPR_COUNT: usize = 208;
+    pub const CPR_LAST: usize = 212;
+    /// The parser's pending bytes: count, when the first came (`u64`), the
+    /// bytes.
+    pub const PARSER_LEN: usize = 216;
+    /// The records queued ahead of the last Ctrl-C: they were typed before
+    /// it, into the line it ends.
+    pub const CTRL_C_AHEAD: usize = 220;
+    pub const PARSER_SINCE: usize = 224;
+    pub const PARSER_BUF: usize = 232;
+    pub const TERMIOS: usize = 320;
+    /// [`super::MAX_LISTED`] pairs (Windows id, host id).
     pub const ATTACHED: usize = 512;
-    pub const TITLE: usize = 4096;
+    /// Each listed process's start time in clock ticks (`u64`): with the
+    /// host id, an identity a reused pid does not match.
+    pub const STARTS: usize = ATTACHED + 8 * super::MAX_LISTED;
+    pub const TITLE: usize = 8192;
     pub const ORIGINAL: usize = TITLE + 2 * super::MAX_TITLE + 2;
+    pub const QUEUE: usize = ORIGINAL + 2 * super::MAX_TITLE + 2;
 }
 
 /// The record's size in bytes.
-pub const RECORD_SIZE: usize = at::ORIGINAL + 2 * MAX_TITLE + 2;
+pub const RECORD_SIZE: usize = at::QUEUE + con::INPUT_RECORD_SIZE * QUEUE_CAP;
 
-const _: () = assert!(at::ATTACHED + 8 * MAX_LISTED <= at::TITLE);
+const _: () = assert!(at::STARTS + 8 * MAX_LISTED <= at::TITLE);
+const _: () = assert!(at::PARSER_BUF + vt::MAX_PENDING <= at::TERMIOS);
+const _: () = assert!(at::TERMIOS + 64 <= at::ATTACHED);
 const _: () = assert!(sys::tty::TERMIOS_SIZE <= 64);
 const _: () = assert!(at::LOCK + sys::shm::MUTEX_SIZE <= at::INPUT_MODE);
+const _: () = assert!(at::PARSER_SINCE.is_multiple_of(8) && at::STARTS.is_multiple_of(8));
 
 /// The defaults of a new console (D651 items 4, 5, 7).
 pub mod defaults {
@@ -143,13 +192,13 @@ fn unpack(v: u32) -> (i16, i16) {
 
 /// The shared record, as one process maps it.
 #[derive(Debug)]
-struct Record {
+pub(crate) struct Record {
     fd: OwnedFd,
     map: SharedMap,
 }
 
 /// The record's lock, held.
-struct Guard<'a>(&'a Record);
+pub(crate) struct Guard<'a>(&'a Record);
 
 impl Drop for Guard<'_> {
     fn drop(&mut self) {
@@ -179,20 +228,42 @@ impl Record {
     }
 
     /// Take the lock. A holder that died leaves plain words: the record is
-    /// made consistent as it is.
-    fn lock(&self) -> Guard<'_> {
+    /// made consistent as it is (a queue in the middle of a change keeps
+    /// its bounds: [`Record::queue_len`] clamps them).
+    pub(crate) fn lock(&self) -> Guard<'_> {
         if self.map.mutex_lock(at::LOCK).expect("the console lock is initialised") {
             self.map.mutex_consistent(at::LOCK).expect("the console lock is held");
         }
         Guard(self)
     }
 
-    fn get(&self, _g: &Guard<'_>, off: usize) -> u32 {
+    pub(crate) fn get(&self, _g: &Guard<'_>, off: usize) -> u32 {
         self.map.u32_at(off).load(Ordering::Relaxed)
     }
 
-    fn set(&self, _g: &Guard<'_>, off: usize, v: u32) {
+    pub(crate) fn set(&self, _g: &Guard<'_>, off: usize, v: u32) {
         self.map.u32_at(off).store(v, Ordering::Relaxed);
+    }
+
+    fn get64(&self, _g: &Guard<'_>, off: usize) -> u64 {
+        self.map.u64_at(off).load(Ordering::Relaxed)
+    }
+
+    fn set64(&self, _g: &Guard<'_>, off: usize, v: u64) {
+        self.map.u64_at(off).store(v, Ordering::Relaxed);
+    }
+
+    /// `n` bytes at `off` (a multiple of 4), through the words.
+    fn bytes(&self, g: &Guard<'_>, off: usize, n: usize) -> Vec<u8> {
+        (0..n).map(|i| self.get(g, off + 4 * (i / 4)).to_le_bytes()[i % 4]).collect()
+    }
+
+    fn set_bytes(&self, g: &Guard<'_>, off: usize, bytes: &[u8]) {
+        for (i, w) in bytes.chunks(4).enumerate() {
+            let mut b = [0u8; 4];
+            b[..w.len()].copy_from_slice(w);
+            self.set(g, off + 4 * i, u32::from_le_bytes(b));
+        }
     }
 
     fn units(&self, g: &Guard<'_>, off: usize, n: usize) -> Vec<u16> {
@@ -223,37 +294,130 @@ impl Record {
         self.set_units(g, off, units);
         self.set(g, len, units.len() as u32);
     }
+
+    // ------------------------------------------------------------ the queue
+
+    /// The records queued (D652 item 2).
+    pub(crate) fn queue_len(&self, g: &Guard<'_>) -> usize {
+        (self.get(g, at::QUEUE_LEN) as usize).min(QUEUE_CAP)
+    }
+
+    fn slot_off(&self, g: &Guard<'_>, i: usize) -> usize {
+        let head = self.get(g, at::QUEUE_HEAD) as usize % QUEUE_CAP;
+        at::QUEUE + con::INPUT_RECORD_SIZE * ((head + i) % QUEUE_CAP)
+    }
+
+    /// The `i`th record queued.
+    pub(crate) fn queue_at(&self, g: &Guard<'_>, i: usize) -> InputRecord {
+        let b = self.bytes(g, self.slot_off(g, i), con::INPUT_RECORD_SIZE);
+        InputRecord(b.try_into().expect("a record's bytes"))
+    }
+
+    fn queue_put(&self, g: &Guard<'_>, i: usize, r: &InputRecord) {
+        let off = self.slot_off(g, i);
+        self.set_bytes(g, off, &r.0);
+    }
+
+    /// Queue `r`. A full queue drops its oldest key record first (D652
+    /// item 2), or its oldest record if none is a key.
+    pub(crate) fn queue_push(&self, g: &Guard<'_>, r: InputRecord) {
+        let n = self.queue_len(g);
+        if n == QUEUE_CAP {
+            let oldest_key = (0..n).find(|&i| self.queue_at(g, i).as_key().is_some()).unwrap_or(0);
+            self.queue_remove(g, oldest_key);
+        }
+        let n = self.queue_len(g);
+        self.queue_put(g, n, &r);
+        self.set(g, at::QUEUE_LEN, n as u32 + 1);
+    }
+
+    /// Drop the first `k` records.
+    pub(crate) fn queue_pop(&self, g: &Guard<'_>, k: usize) {
+        let n = self.queue_len(g);
+        let k = k.min(n);
+        let head = self.get(g, at::QUEUE_HEAD) as usize % QUEUE_CAP;
+        self.set(g, at::QUEUE_HEAD, ((head + k) % QUEUE_CAP) as u32);
+        self.set(g, at::QUEUE_LEN, (n - k) as u32);
+    }
+
+    /// Drop the `i`th record.
+    fn queue_remove(&self, g: &Guard<'_>, i: usize) {
+        let n = self.queue_len(g);
+        for j in i..n.saturating_sub(1) {
+            let next = self.queue_at(g, j + 1);
+            self.queue_put(g, j, &next);
+        }
+        self.set(g, at::QUEUE_LEN, n.saturating_sub(1) as u32);
+    }
+
+    pub(crate) fn queue_clear(&self, g: &Guard<'_>) {
+        self.set(g, at::QUEUE_HEAD, 0);
+        self.set(g, at::QUEUE_LEN, 0);
+    }
+
+    /// The VT parser's state (D652 item 2).
+    pub(crate) fn parser(&self, g: &Guard<'_>) -> vt::State {
+        let n = (self.get(g, at::PARSER_LEN) as usize).min(vt::MAX_PENDING);
+        vt::State { pending: self.bytes(g, at::PARSER_BUF, n), since: self.get64(g, at::PARSER_SINCE) }
+    }
+
+    pub(crate) fn set_parser(&self, g: &Guard<'_>, s: &vt::State) {
+        let n = s.pending.len().min(vt::MAX_PENDING);
+        self.set_bytes(g, at::PARSER_BUF, &s.pending[..n]);
+        self.set(g, at::PARSER_LEN, n as u32);
+        self.set64(g, at::PARSER_SINCE, s.since);
+    }
+
+    /// The saved termios, if one is saved.
+    fn saved_termios(&self, g: &Guard<'_>) -> Option<sys::tty::Termios> {
+        if self.get(g, at::TERMIOS_SAVED) == 0 {
+            return None;
+        }
+        let bytes = self.bytes(g, at::TERMIOS, sys::tty::TERMIOS_SIZE);
+        Some(sys::tty::Termios::from_bytes(&bytes.try_into().expect("a termios's bytes")))
+    }
 }
 
 /// A process's attachment to a console: the shared record and the
 /// console's terminal. Dropped when the process detaches (its NT layer
-/// goes): it leaves the attached list, and restores the terminal's state
-/// if it owns it.
+/// goes): it leaves the attached list, and the last process to leave
+/// restores the terminal's state ([`Console::detach`]).
 pub struct Console {
-    record: Record,
+    pub(crate) record: Record,
     tty: OwnedFd,
     /// The terminal device (`st_rdev`): which of the std descriptors are
     /// this console's terminal.
     device: Option<u64>,
-    reader: Arc<Mutex<Box<dyn Read + Send>>>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     /// This process in the attached list: (Windows id, host id).
     ids: (u32, u32),
     /// Its slot in the list, if it is listed: the terminal state's owner
     /// is named by slot (`TERMIOS_OWNER` is the slot plus 1).
     slot: Option<usize>,
+    detached: AtomicBool,
+    /// This process armed its fatal paths to restore the terminal.
+    armed: AtomicBool,
+    /// The layout `VkKeyScanW` answers from (D652 item 2): a terminal
+    /// console has no compositor keymap, so the default layout, US, as a
+    /// thread's layout is before one is reported (D407).
+    pub(crate) layout: &'static keyboard::layout::Layout,
+    /// The eventfds this process's console waiters sleep on beside the
+    /// terminal; [`Console::wake_local`] signals them all.
+    wakers: Mutex<Vec<Arc<OwnedFd>>>,
+    /// The watcher thread's eventfd (also `SIGWINCH`'s, D652 item 4).
+    watch_wake: Arc<OwnedFd>,
+    watcher: std::sync::OnceLock<()>,
+    /// A wait on an input handle happened: the watcher then looks every
+    /// [`input::TICK`], else every [`input::IDLE_TICK`].
+    waited: AtomicBool,
+    /// Reads asked to cancel (`RequestId::to_raw`), until they end.
+    cancels: Mutex<HashSet<u64>>,
 }
 
 impl std::fmt::Debug for Console {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Console").field("device", &self.device).field("ids", &self.ids).finish_non_exhaustive()
     }
-}
-
-fn stream(tty: &OwnedFd) -> std::io::Result<(Box<dyn Read + Send>, Box<dyn Write + Send>)> {
-    let r = std::fs::File::from(tty.try_clone()?);
-    let w = std::fs::File::from(tty.try_clone()?);
-    Ok((Box::new(r), Box::new(w)))
 }
 
 impl Console {
@@ -285,33 +449,64 @@ impl Console {
     }
 
     fn with_record(record: Record, tty: OwnedFd, pid: u32) -> std::io::Result<Console> {
-        let (r, w) = stream(&tty)?;
+        let writer: Box<dyn Write + Send> = Box::new(std::fs::File::from(tty.try_clone()?));
         let device = sys::tty::device_id(tty.as_fd());
-        let ids = (pid, sys::shm::host_pid());
+        let host = sys::shm::host_pid();
+        let start = sys::process::live_start_ticks(host as i32).unwrap_or(0);
         let mut c = Console {
             record,
             tty,
             device,
-            reader: Arc::new(Mutex::new(r)),
-            writer: Arc::new(Mutex::new(w)),
-            ids,
+            writer: Arc::new(Mutex::new(writer)),
+            ids: (pid, host),
             slot: None,
+            detached: AtomicBool::new(false),
+            armed: AtomicBool::new(false),
+            layout: keyboard::keymap::Keymap::us().layout,
+            wakers: Mutex::new(Vec::new()),
+            watch_wake: Arc::new(sys::notify::wake_eventfd()?),
+            watcher: std::sync::OnceLock::new(),
+            waited: AtomicBool::new(false),
+            cancels: Mutex::new(HashSet::new()),
         };
         let slot = {
             let g = c.record.lock();
+            c.prune(&g);
             c.refresh_size(&g);
             let n = c.record.get(&g, at::ATTACHED_COUNT);
             c.record.set(&g, at::ATTACHED_COUNT, n.saturating_add(1));
             // A free slot has host id 0 (no process has it).
             let slot = (0..MAX_LISTED).find(|&i| c.record.get(&g, at::ATTACHED + 8 * i + 4) == 0);
             if let Some(i) = slot {
-                c.record.set(&g, at::ATTACHED + 8 * i, ids.0);
-                c.record.set(&g, at::ATTACHED + 8 * i + 4, ids.1);
+                c.record.set(&g, at::ATTACHED + 8 * i, c.ids.0);
+                c.record.set(&g, at::ATTACHED + 8 * i + 4, c.ids.1);
+                c.record.set64(&g, at::STARTS + 8 * i, start);
             }
             slot
         };
         c.slot = slot;
         Ok(c)
+    }
+
+    /// Forget the listed processes that died without detaching: a slot
+    /// whose host id and start time name no live process (D652 item 1).
+    fn prune(&self, g: &Guard<'_>) {
+        let r = &self.record;
+        for i in 0..MAX_LISTED {
+            let host = r.get(g, at::ATTACHED + 8 * i + 4);
+            if host == 0 {
+                continue;
+            }
+            let start = r.get64(g, at::STARTS + 8 * i);
+            if sys::process::live_start_ticks(host as i32) == Some(start) {
+                continue;
+            }
+            r.set(g, at::ATTACHED + 8 * i, 0);
+            r.set(g, at::ATTACHED + 8 * i + 4, 0);
+            r.set64(g, at::STARTS + 8 * i, 0);
+            let n = r.get(g, at::ATTACHED_COUNT);
+            r.set(g, at::ATTACHED_COUNT, n.saturating_sub(1));
+        }
     }
 
     /// The record's memfd, for a child's bootstrap.
@@ -329,12 +524,15 @@ impl Console {
         sys::tty::isatty(fd) && self.device.is_some() && sys::tty::device_id(fd) == self.device
     }
 
-    pub(crate) fn reader(&self) -> Arc<Mutex<Box<dyn Read + Send>>> {
-        self.reader.clone()
-    }
-
     pub(crate) fn writer(&self) -> Arc<Mutex<Box<dyn Write + Send>>> {
         self.writer.clone()
+    }
+
+    /// Write `bytes` to the terminal (an echo); a terminal that refuses
+    /// them fails nothing.
+    pub(crate) fn write_terminal(&self, bytes: &[u8]) {
+        let mut out = self.writer.lock().unwrap_or_else(|p| p.into_inner());
+        let _ = out.write_all(bytes).and_then(|()| out.flush());
     }
 
     /// How many processes are attached, and the Windows ids of those listed.
@@ -349,41 +547,83 @@ impl Console {
 
     /// Save the terminal's state, unless it is saved already, and own it:
     /// what a process does before it first changes the terminal (D650
-    /// item 1). Whether this call saved it. A process past the list's
-    /// [`MAX_LISTED`] cannot own the state and saves nothing.
+    /// item 1). Whether this call saved it.
     pub fn save_termios(&self) -> std::io::Result<bool> {
-        let Some(slot) = self.slot else { return Ok(false) };
         let g = self.record.lock();
-        if self.record.get(&g, at::TERMIOS_SAVED) != 0 {
+        self.save_locked(&g)
+    }
+
+    fn save_locked(&self, g: &Guard<'_>) -> std::io::Result<bool> {
+        if self.record.get(g, at::TERMIOS_SAVED) != 0 {
             return Ok(false);
         }
         let bytes = sys::tty::tcgetattr(self.tty.as_fd())?.to_bytes();
         let mut padded = [0u8; 64];
         padded[..bytes.len()].copy_from_slice(&bytes);
-        for (i, w) in padded.chunks(4).enumerate() {
-            self.record.set(&g, at::TERMIOS + 4 * i, u32::from_le_bytes(w.try_into().expect("4 bytes")));
-        }
-        self.record.set(&g, at::TERMIOS_OWNER, slot as u32 + 1);
-        self.record.set(&g, at::TERMIOS_SAVED, 1);
+        self.record.set_bytes(g, at::TERMIOS, &padded);
+        self.record.set(g, at::TERMIOS_OWNER, self.slot.map_or(0, |s| s as u32 + 1));
+        self.record.set(g, at::TERMIOS_SAVED, 1);
         Ok(true)
     }
 
-    /// Restore the saved terminal state if this process owns it, and forget
-    /// it. Whether this call restored it.
-    pub fn restore_termios(&self) -> std::io::Result<bool> {
-        let Some(slot) = self.slot else { return Ok(false) };
+    /// Take the terminal's input side (D652 item 1): on the first use of
+    /// console input by any attached process the termios is saved in the
+    /// record; whenever the terminal is not in raw input mode it is put
+    /// there; this process's fatal paths are armed to restore the saved
+    /// state. Best effort: a terminal that refuses leaves input cooked.
+    pub fn take_input(&self) {
         let g = self.record.lock();
-        if self.record.get(&g, at::TERMIOS_SAVED) == 0 || self.record.get(&g, at::TERMIOS_OWNER) != slot as u32 + 1 {
-            return Ok(false);
+        self.take_input_locked(&g);
+    }
+
+    pub(crate) fn take_input_locked(&self, g: &Guard<'_>) {
+        if self.detached.load(Ordering::Acquire) || self.save_locked(g).is_err() {
+            return;
         }
-        let mut bytes = [0u8; sys::tty::TERMIOS_SIZE];
-        for (i, b) in bytes.iter_mut().enumerate() {
-            *b = self.record.get(&g, at::TERMIOS + 4 * (i / 4)).to_le_bytes()[i % 4];
+        let fd = self.tty.as_fd();
+        if let Ok(now) = sys::tty::tcgetattr(fd) {
+            let raw = now.raw_input();
+            if raw != now {
+                let _ = sys::tty::tcsetattr(fd, &raw);
+            }
         }
-        sys::tty::tcsetattr(self.tty.as_fd(), &sys::tty::Termios::from_bytes(&bytes))?;
-        self.record.set(&g, at::TERMIOS_SAVED, 0);
-        self.record.set(&g, at::TERMIOS_OWNER, 0);
-        Ok(true)
+        if !self.armed.load(Ordering::Acquire)
+            && let Some(saved) = self.record.saved_termios(g)
+            && sys::tty::arm_restore(fd, &saved).is_ok()
+        {
+            self.armed.store(true, Ordering::Release);
+        }
+    }
+
+    /// Leave the console (D652 item 1): out of the attached list, the dead
+    /// pruned; the last process restores the saved terminal state. Once;
+    /// the process's exit and its NT layer's drop both call it.
+    pub fn detach(&self) {
+        if self.detached.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let r = &self.record;
+        let g = r.lock();
+        let n = r.get(&g, at::ATTACHED_COUNT);
+        r.set(&g, at::ATTACHED_COUNT, n.saturating_sub(1));
+        if let Some(i) = self.slot {
+            r.set(&g, at::ATTACHED + 8 * i, 0);
+            r.set(&g, at::ATTACHED + 8 * i + 4, 0);
+            r.set64(&g, at::STARTS + 8 * i, 0);
+        }
+        self.prune(&g);
+        if r.get(&g, at::ATTACHED_COUNT) == 0
+            && let Some(saved) = r.saved_termios(&g)
+        {
+            let _ = sys::tty::tcsetattr(self.tty.as_fd(), &saved);
+            r.set(&g, at::TERMIOS_SAVED, 0);
+            r.set(&g, at::TERMIOS_OWNER, 0);
+        }
+        drop(g);
+        if self.armed.swap(false, Ordering::AcqRel) {
+            sys::tty::disarm_restore();
+        }
+        self.wake_local();
     }
 
     /// The terminal's size, `TIOCGWINSZ`; a terminal that reports none is
@@ -397,34 +637,107 @@ impl Console {
         }
     }
 
-    /// Bring the record up to the terminal's size (D651 item 7: at each
-    /// query): a new size is the buffer's and the window's.
-    fn refresh_size(&self, g: &Guard<'_>) {
+    /// Bring the record up to the terminal's size (D651 item 7: on
+    /// `SIGWINCH` or at a query): a new size is the buffer's and the
+    /// window's, and with `ENABLE_WINDOW_INPUT` a `WINDOW_BUFFER_SIZE_EVENT`
+    /// of it is queued (D652 item 4, r1 `size-resize-rec-0`).
+    pub(crate) fn refresh_size(&self, g: &Guard<'_>) {
         let (cols, rows) = self.terminal_size();
-        if self.record.get(g, at::TERMINAL) == pack(cols, rows) {
+        let r = &self.record;
+        let before = r.get(g, at::TERMINAL);
+        if before == pack(cols, rows) {
             return;
         }
-        self.record.set(g, at::TERMINAL, pack(cols, rows));
-        self.record.set(g, at::BUFFER, pack(cols, rows));
-        self.record.set(g, at::WINDOW_LT, pack(0, 0));
-        self.record.set(g, at::WINDOW_RB, pack(cols - 1, rows - 1));
-        // TODO(D652): with ENABLE_WINDOW_INPUT, queue a
-        // WINDOW_BUFFER_SIZE_EVENT of the new size (`size-resize-rec-0`);
-        // the input queue is slice 3's.
+        r.set(g, at::TERMINAL, pack(cols, rows));
+        r.set(g, at::BUFFER, pack(cols, rows));
+        r.set(g, at::WINDOW_LT, pack(0, 0));
+        r.set(g, at::WINDOW_RB, pack(cols - 1, rows - 1));
+        if before != 0 && r.get(g, at::INPUT_MODE) & mode::ENABLE_WINDOW_INPUT != 0 {
+            r.queue_push(g, InputRecord::window_size(cols, rows));
+        }
+    }
+
+    /// Wake this process's console waiters (reads and the watcher): the
+    /// queue changed here, a read was cancelled, the process is ending.
+    /// Another process's change reaches them at their next tick
+    /// ([`input::TICK`]).
+    pub fn wake_local(&self) {
+        for w in self.wakers.lock().unwrap_or_else(|p| p.into_inner()).iter() {
+            let _ = sys::notify::signal(w);
+        }
+        let _ = sys::notify::signal(&self.watch_wake);
+    }
+
+    /// A waiter's eventfd, signalled by [`Console::wake_local`] until
+    /// [`Console::unregister_waker`].
+    pub(crate) fn register_waker(&self) -> std::io::Result<Arc<OwnedFd>> {
+        let w = Arc::new(sys::notify::wake_eventfd()?);
+        self.wakers.lock().unwrap_or_else(|p| p.into_inner()).push(w.clone());
+        Ok(w)
+    }
+
+    pub(crate) fn unregister_waker(&self, w: &Arc<OwnedFd>) {
+        self.wakers.lock().unwrap_or_else(|p| p.into_inner()).retain(|x| !Arc::ptr_eq(x, w));
+    }
+
+    /// The watcher's eventfd, which `SIGWINCH` signals (D652 item 4).
+    pub fn watch_fd(&self) -> BorrowedFd<'_> {
+        self.watch_wake.as_fd()
+    }
+
+    /// Ask the read of request `id` to end with `STATUS_CANCELLED`.
+    pub(crate) fn cancel_read(&self, id: crate::pending::RequestId) {
+        self.cancels.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_raw());
+        self.wake_local();
+    }
+
+    /// Was the read of `id` asked to cancel? Forgets it.
+    pub(crate) fn take_cancel(&self, id: crate::pending::RequestId) -> bool {
+        self.cancels.lock().unwrap_or_else(|p| p.into_inner()).remove(&id.to_raw())
+    }
+
+    pub(crate) fn is_detached(&self) -> bool {
+        self.detached.load(Ordering::Acquire)
+    }
+
+    /// The last cursor position report the terminal sent (row, column),
+    /// and how many came: what D653's cursor query takes.
+    pub fn cursor_reports(&self) -> (u32, Option<(u16, u16)>) {
+        let g = self.record.lock();
+        let n = self.record.get(&g, at::CPR_COUNT);
+        let last = self.record.get(&g, at::CPR_LAST);
+        (n, (n > 0).then_some((last as u16, (last >> 16) as u16)))
+    }
+}
+
+#[cfg(test)]
+impl Console {
+    /// List a process (Windows id `pid`, host id `host`, start `start`) as
+    /// attached, as a process that died without detaching left it.
+    pub(crate) fn list_for_test(&self, pid: u32, host: u32, start: u64) {
+        let r = &self.record;
+        let g = r.lock();
+        let i = (0..MAX_LISTED).find(|&i| r.get(&g, at::ATTACHED + 8 * i + 4) == 0).expect("a free slot");
+        r.set(&g, at::ATTACHED + 8 * i, pid);
+        r.set(&g, at::ATTACHED + 8 * i + 4, host);
+        r.set64(&g, at::STARTS + 8 * i, start);
+        r.set(&g, at::ATTACHED_COUNT, r.get(&g, at::ATTACHED_COUNT) + 1);
     }
 }
 
 impl Drop for Console {
     fn drop(&mut self) {
-        let _ = self.restore_termios();
-        let g = self.record.lock();
-        let n = self.record.get(&g, at::ATTACHED_COUNT);
-        self.record.set(&g, at::ATTACHED_COUNT, n.saturating_sub(1));
-        if let Some(i) = self.slot {
-            self.record.set(&g, at::ATTACHED + 8 * i, 0);
-            self.record.set(&g, at::ATTACHED + 8 * i + 4, 0);
-        }
+        self.detach();
     }
+}
+
+/// A console handle's object: one per `CONIN$`/`CONOUT$`/`CON` open and
+/// per std handle a process starts with or inherits; in-process duplicates
+/// share it (r3 `pending-*`, D660).
+#[derive(Debug, Default)]
+pub struct HandleObject {
+    /// A short read's remainder (D652 item 3).
+    remainder: Mutex<input::Remainder>,
 }
 
 /// A console handle's object: the input buffer or the screen buffer of
@@ -436,6 +749,27 @@ impl Drop for Console {
 pub struct ConsoleHandle {
     pub output: bool,
     pub console: Option<Arc<Console>>,
+    pub object: Arc<HandleObject>,
+}
+
+impl ConsoleHandle {
+    /// A new handle object of `console`.
+    pub fn new(output: bool, console: Option<Arc<Console>>) -> ConsoleHandle {
+        ConsoleHandle { output, console, object: Arc::new(HandleObject::default()) }
+    }
+
+    /// Where a short read's remainder is kept (D652 item 3): the handle
+    /// object's. The one place that decides the remainder's scope (r3
+    /// `pending-*`, D660).
+    pub(crate) fn remainder(&self) -> &Mutex<input::Remainder> {
+        &self.object.remainder
+    }
+
+    /// Is `other` the same handle object (the I/O a cancel of this handle
+    /// reaches)?
+    pub(crate) fn same_object(&self, other: &Object) -> bool {
+        matches!(other, Object::Console(c) if Arc::ptr_eq(&c.object, &self.object))
+    }
 }
 
 /// The access a console std handle has: read and write, as Windows' console
@@ -483,7 +817,7 @@ pub(crate) fn open(b: &NtLayer, name: Name, access: u32) -> Result<Object, NtSta
             }
         }
     };
-    Ok(Object::Console(ConsoleHandle { output, console: Some(console) }))
+    Ok(Object::Console(ConsoleHandle::new(output, Some(console))))
 }
 
 /// A write to the console's terminal that runs without the NT-layer lock
@@ -514,6 +848,8 @@ impl TerminalWrite {
 pub(crate) enum Done {
     Reply(NtReply),
     Write(TerminalWrite),
+    /// A read that blocks without the NT-layer lock (D652 item 3).
+    Read(crate::files::IoOp),
 }
 
 /// `ESC ] 0 ; <title in UTF-8> BEL` (D651 item 6), the pseudoconsole's
@@ -560,7 +896,28 @@ fn kind_of(b: &NtLayer, console: &Arc<Console>, h: Handle) -> Result<bool, NtSta
         return Err(NtStatus::INVALID_HANDLE);
     }
     match &b.handles.get(h)?.object {
-        Object::Console(ConsoleHandle { output, console: Some(c) }) if Arc::ptr_eq(c, console) => Ok(*output),
+        Object::Console(ConsoleHandle { output, console: Some(c), .. }) if Arc::ptr_eq(c, console) => Ok(*output),
+        _ => Err(NtStatus::INVALID_HANDLE),
+    }
+}
+
+/// The input handle `h` names, needing `need` access (read or write
+/// data); an output handle is `STATUS_INVALID_HANDLE`.
+pub(crate) fn input_of(
+    b: &NtLayer,
+    console: &Arc<Console>,
+    h: Handle,
+    need: Access,
+) -> Result<(ConsoleHandle, Access), NtStatus> {
+    if kind_of(b, console, h)? {
+        return Err(NtStatus::INVALID_HANDLE);
+    }
+    let e = b.handles.get(h)?;
+    if !e.access.intersects(need) {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    match &e.object {
+        Object::Console(c) => Ok((c.clone(), e.access)),
         _ => Err(NtStatus::INVALID_HANDLE),
     }
 }
@@ -572,8 +929,10 @@ fn output_of(b: &NtLayer, console: &Arc<Console>, h: Handle) -> Result<(), NtSta
 }
 
 /// `MinwineConsole` (D651; `nt_types::console`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn request(
     b: &mut NtLayer,
+    ctx: &CallCtx,
     h: Handle,
     operation: u32,
     input: &[u8],
@@ -597,6 +956,10 @@ pub(crate) fn request(
             let out = handle_of(b, &console, h)?;
             let v = u32_arg(input)?;
             let g = r.lock();
+            // An input mode change takes the terminal (D652 item 1).
+            if !out {
+                console.take_input_locked(&g);
+            }
             if out {
                 // An undefined bit fails, the mode unchanged (`modes-set-out-0x20`).
                 if v & !mode::OUTPUT_VALID != 0 {
@@ -698,7 +1061,7 @@ pub(crate) fn request(
             if x < 0 || y < 0 || x >= bx || y >= by {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
-            // TODO(D652): the terminal's cursor follows (slice 3's escape).
+            // TODO(D653): the terminal's cursor follows (slice 4's escape).
             r.set(&g, at::CURSOR, pack(x, y));
         }
         op::GET_CURSOR_INFO => {
@@ -759,6 +1122,26 @@ pub(crate) fn request(
             r.set(&g, at::WINDOW_RB, pack(rect[2] as i16, rect[3] as i16));
         }
         op::HANDLE_KIND => data = (kind_of(b, &console, h)? as u32).to_le_bytes().to_vec(),
+        con::input_op::READ => {
+            let (handle, access) = input_of(b, &console, h, Access::READ)?;
+            return input::read(b, ctx, &console, handle, access, input, output, output_length);
+        }
+        con::input_op::READ_INPUT => {
+            let (handle, access) = input_of(b, &console, h, Access::READ)?;
+            return input::read_input(b, ctx, &console, handle, access, input, output, output_length);
+        }
+        con::input_op::GET_EVENT_COUNT => {
+            input_of(b, &console, h, Access::READ)?;
+            data = (input::event_count(&console) as u32).to_le_bytes().to_vec();
+        }
+        con::input_op::FLUSH_INPUT => {
+            let (handle, _) = input_of(b, &console, h, Access::WRITE)?;
+            input::flush(&console, &handle);
+        }
+        con::input_op::WRITE_INPUT => {
+            input_of(b, &console, h, Access::WRITE)?;
+            ret = Some(input::write_input(&console, input)?);
+        }
         op::GET_LARGEST_WINDOW => {
             output_of(b, &console, h)?;
             let g = r.lock();
@@ -823,21 +1206,37 @@ impl NtLayer {
                 continue;
             }
             let entry = Entry {
-                object: Object::Console(ConsoleHandle { output: i > 0, console: Some(console.clone()) }),
+                object: Object::Console(ConsoleHandle::new(i > 0, Some(console.clone()))),
                 access: Access(STD_ACCESS),
                 inherit: true,
                 protect: false,
             };
             *self.handles.get_mut(self.std_handles[i]).map_err(|_| std::io::Error::other("a std handle"))? = entry;
         }
-        self.console = Some(console);
+        self.set_console(console);
         Ok(())
+    }
+
+    fn set_console(&mut self, console: Arc<Console>) {
+        use crate::sync::SyncBackend;
+        self.console_ready = self.engine.create_event(true, false).ok();
+        self.console = Some(console);
+    }
+
+    /// Start the console's watcher (D652 item 4) and give the console, for
+    /// the runtime's `SIGWINCH` ([`Console::watch_fd`]) and its exit paths
+    /// ([`Console::detach`]). `None` without a console.
+    pub fn start_console_watcher(&self) -> Option<Arc<Console>> {
+        let c = self.console.clone()?;
+        input::start_watcher(&c, self.engine.clone(), self.console_ready.clone()?);
+        Some(c)
     }
 
     /// Attach this process to its creator's console (a child's bootstrap,
     /// D651 item 1). Before its inherited handles are imported.
     pub fn attach_console(&mut self, record: OwnedFd, tty: OwnedFd) -> Result<(), NtStatus> {
-        self.console = Some(Arc::new(Console::attach(record, tty, self.process_id as u32)?));
+        let c = Arc::new(Console::attach(record, tty, self.process_id as u32)?);
+        self.set_console(c);
         Ok(())
     }
 

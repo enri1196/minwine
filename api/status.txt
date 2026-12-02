@@ -309,7 +309,7 @@ kernelbase.dll FlsFree                                      tested   tests=confo
 kernelbase.dll FlsGetValue                                  tested   tests=conformance:k32_basics
 kernelbase.dll FlsGetValue2                                 tested   tests=conformance:k32_selfcheck
 kernelbase.dll FlsSetValue                                  tested   tests=conformance:k32_basics,conformance:k32_selfcheck
-kernelbase.dll FlushConsoleInputBuffer                      tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll FlushConsoleInputBuffer                      tested   tests=conformance:k32_more   # console: the queue, the parser's bytes, the handle's remainder and the terminal's unread bytes (D652 item 4); no console: error 6 (D57)
 kernelbase.dll FlushFileBuffers                             tested   tests=conformance:k32_basics
 kernelbase.dll FlushInstructionCache                        tested   tests=conformance:k32_more,conformance:k32_rwx
 kernelbase.dll FormatMessageA                               partial  tests=conformance:k32_more   # FORMAT_MESSAGE_FROM_STRING; message tables are resources (M6); no * widths
@@ -418,7 +418,7 @@ kernelbase.dll GetModuleHandleExA                           tested   tests=confo
 kernelbase.dll GetModuleHandleExW                           tested   tests=conformance:k32_more
 kernelbase.dll GetModuleHandleW                             tested   tests=conformance:k32_basics
 kernelbase.dll GetNativeSystemInfo                          tested   tests=conformance:k32_more,rtl::version
-kernelbase.dll GetNumberOfConsoleInputEvents                tested   tests=conformance:k32_more   # no console (D57)
+kernelbase.dll GetNumberOfConsoleInputEvents                tested   tests=conformance:k32_more   # console: the terminal's bytes parsed, then the records counted (D652 item 4); no console: error 6 (D57)
 kernelbase.dll GetNumberOfConsoleMouseButtons               implemented   # no console (D57)
 kernelbase.dll GetOEMCP                                     tested   tests=conformance:k32_basics
 kernelbase.dll GetProcAddress                               tested   tests=conformance:k32_basics,conformance:k32_delay,conformance:k32_dllmain,conformance:k32_selfcheck
@@ -609,22 +609,22 @@ kernelbase.dll NeedCurrentDirectoryForExePathA              implemented
 kernelbase.dll NeedCurrentDirectoryForExePathW              tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll OutputDebugStringA                           tested   tests=conformance:k32_more
 kernelbase.dll OutputDebugStringW                           tested   tests=conformance:k32_more
-kernelbase.dll PeekConsoleInputA                            implemented   # no console (D57)
-kernelbase.dll PeekConsoleInputW                            implemented   # no console (D57)
+kernelbase.dll PeekConsoleInputA                            implemented   # console: queued records, characters through the input code page (D652 item 4); no console: error 6 (D57)
+kernelbase.dll PeekConsoleInputW                            implemented   # console: queued records left queued (D652 item 4); no console: error 6 (D57)
 kernelbase.dll QueryPerformanceCounter                      tested   tests=conformance:k32_basics,conformance:k32_qpc,rtl::time
 kernelbase.dll QueryPerformanceFrequency                    tested   tests=conformance:k32_basics,rtl::time
 kernelbase.dll QueryUnbiasedInterruptTime                   tested   tests=conformance:k32_more,rtl::time
-kernelbase.dll ReadConsoleA                                 tested   tests=conformance:k32_more   # no console (D57)
-kernelbase.dll ReadConsoleInputA                            implemented   # no console (D57)
-kernelbase.dll ReadConsoleInputExA                          implemented   # no console (D57)
-kernelbase.dll ReadConsoleInputExW                          implemented   # no console (D57)
-kernelbase.dll ReadConsoleInputW                            implemented   # no console (D57)
+kernelbase.dll ReadConsoleA                                 tested   tests=conformance:k32_more   # console: cooked or character read through the input code page, cancellable (D652 item 3); no console: error 6 (D57)
+kernelbase.dll ReadConsoleInputA                            implemented   # console: waits for a record, characters through the input code page (D652 item 4); no console: error 6 (D57)
+kernelbase.dll ReadConsoleInputExA                          implemented   # console: CONSOLE_READ_NOREMOVE/NOWAIT (D652 item 4); no console: error 6 (D57)
+kernelbase.dll ReadConsoleInputExW                          implemented   # console: CONSOLE_READ_NOREMOVE/NOWAIT (D652 item 4); no console: error 6 (D57)
+kernelbase.dll ReadConsoleInputW                            implemented   # console: waits for a record (D652 item 4); no console: error 6 (D57)
 kernelbase.dll ReadConsoleOutputA                           implemented   # no console (D57)
 kernelbase.dll ReadConsoleOutputAttribute                   implemented   # no console (D57)
 kernelbase.dll ReadConsoleOutputCharacterA                  implemented   # no console (D57)
 kernelbase.dll ReadConsoleOutputCharacterW                  implemented   # no console (D57)
 kernelbase.dll ReadConsoleOutputW                           implemented   # no console (D57)
-kernelbase.dll ReadConsoleW                                 implemented   # no console (D57)
+kernelbase.dll ReadConsoleW                                 implemented   # console: cooked line editing with echo, short reads, wakeup mask, character mode, Ctrl-C, cancellable (D652 item 3); no console: error 6 (D57)
 kernelbase.dll ReadFile                                  tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:m9_uring,conformance:m9_uring_held   # D260: an OVERLAPPED is the request's IO_STATUS_BLOCK, offset and event (low bit: no port context), ERROR_IO_PENDING only for a pending request; nothing of the wrapper's frame outlives the call (m9_uring_held frame family)
 kernelbase.dll ReadFileEx                                tested   tests=conformance:m9_uring,conformance:m9_uring_held,conformance:m9_uring_disabled   # D260: the completion routine runs on the initiating thread at an alertable wait through kernelbase's APC bridge; a NULL routine is ERROR_INVALID_PARAMETER (minwine's choice); the routine of a thread that exited is lost (D258); native behaviour unverified
 kernelbase.dll RemoveDirectoryA                             tested   tests=conformance:k32_basics,rtl::path
@@ -721,8 +721,8 @@ kernelbase.dll VirtualQueryEx                               tested   tests=confo
 kernelbase.dll VirtualUnlock                                stub       # pages cannot be pinned; fails closed
 kernelbase.dll WideCharToMultiByte                          tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_classification_subset
 kernelbase.dll WriteConsoleA                                tested   tests=conformance:k32_more   # console: bytes to the terminal; the code page is D652's (D651); no console: error 6 (D57, D651)
-kernelbase.dll WriteConsoleInputA                           implemented   # no console (D57)
-kernelbase.dll WriteConsoleInputW                           implemented   # no console (D57)
+kernelbase.dll WriteConsoleInputA                           implemented   # console: records queued as typed, characters through the input code page (D652 item 4); no console: error 6 (D57)
+kernelbase.dll WriteConsoleInputW                           implemented   # console: records queued as typed (D652 item 4); no console: error 6 (D57)
 kernelbase.dll WriteConsoleOutputA                          implemented   # no console (D57)
 kernelbase.dll WriteConsoleOutputAttribute                  implemented   # no console (D57)
 kernelbase.dll WriteConsoleOutputCharacterA                 implemented   # no console (D57)

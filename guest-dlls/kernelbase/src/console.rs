@@ -8,16 +8,21 @@
 //! code pages, the title, the screen buffer's size, window and cursor.
 //! `WriteConsoleW` and `WriteConsoleA` write to the console's terminal with
 //! `NtWriteFile` (UTF-8 for the wide call, the bytes as they are for the
-//! ANSI call) until slice 3's output conversion (TODO(D652)). Every other
-//! console call keeps D57's answer; `ReadConsoleW` and `ReadConsoleA` stay
-//! D57's too until slice 3's input (TODO(D652)): programs read a console
-//! handle with `ReadFile`, which reads the terminal. `SetConsoleCtrlHandler`
-//! keeps a working handler list (no event arrives before slice 5).
+//! ANSI call) until slice 4's output conversion (TODO(D653)). Slice 3's
+//! input (D652) is real: `ReadConsoleW`/`A` (cooked and character reads),
+//! `PeekConsoleInput*`, `ReadConsoleInput*` and their `Ex` forms,
+//! `GetNumberOfConsoleInputEvents`, `FlushConsoleInputBuffer` and
+//! `WriteConsoleInput*`. Every other console call keeps D57's answer.
+//! `SetConsoleCtrlHandler` keeps a working handler list (no event arrives
+//! before slice 5).
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::ptr::{self, addr_of, read_u32, write_u8, write_u16, write_u32, write_u64};
-use nt_types::console::{MAX_TITLE, SCREEN_INFO_BASIC_SIZE, SCREEN_INFO_SIZE, op};
+use nt_types::console::{
+    INPUT_RECORD_SIZE, MAX_TRANSFER, MAX_TITLE, SCREEN_INFO_BASIC_SIZE, SCREEN_INFO_SIZE, STATUS_READ_ABORTED, input_op,
+    op, read_flag as rf, read_header as rh,
+};
 use nt_types::{NtStatus, RawCall, Sysno};
 
 use crate::base::{self, Block, FALSE, INVALID_HANDLE_VALUE, IoStatus, TRUE, bool_of, err, fail};
@@ -39,20 +44,8 @@ macro_rules! no_console {
 }
 
 no_console! { err::INVALID_HANDLE, FALSE =>
-    fn ReadConsoleW(h: u64, b: u64, n: u32, r: u64, c: u64) -> u32;
-    fn ReadConsoleA(h: u64, b: u64, n: u32, r: u64, c: u64) -> u32;
     fn SetConsoleScreenBufferInfoEx(h: u64, i: u64) -> u32;
     fn SetConsoleTextAttribute(h: u64, a: u16) -> u32;
-    fn GetNumberOfConsoleInputEvents(h: u64, n: u64) -> u32;
-    fn FlushConsoleInputBuffer(h: u64) -> u32;
-    fn PeekConsoleInputW(h: u64, b: u64, n: u32, r: u64) -> u32;
-    fn PeekConsoleInputA(h: u64, b: u64, n: u32, r: u64) -> u32;
-    fn ReadConsoleInputW(h: u64, b: u64, n: u32, r: u64) -> u32;
-    fn ReadConsoleInputA(h: u64, b: u64, n: u32, r: u64) -> u32;
-    fn ReadConsoleInputExW(h: u64, b: u64, n: u32, r: u64, f: u16) -> u32;
-    fn ReadConsoleInputExA(h: u64, b: u64, n: u32, r: u64, f: u16) -> u32;
-    fn WriteConsoleInputW(h: u64, b: u64, n: u32, w: u64) -> u32;
-    fn WriteConsoleInputA(h: u64, b: u64, n: u32, w: u64) -> u32;
     fn FillConsoleOutputCharacterW(h: u64, ch: u16, n: u32, c: u32, w: u64) -> u32;
     fn FillConsoleOutputCharacterA(h: u64, ch: u8, n: u32, c: u32, w: u64) -> u32;
     fn FillConsoleOutputAttribute(h: u64, a: u16, n: u32, c: u32, w: u64) -> u32;
@@ -444,6 +437,193 @@ pub extern "system" fn WriteConsoleA(h: u64, buf: u64, n: u32, written: u64, _re
         write_u32(written, n);
     }
     TRUE
+}
+
+/// `ERROR_OPERATION_ABORTED`.
+const OPERATION_ABORTED: u32 = 995;
+
+/// `ReadConsoleW` (`ansi` false) and `ReadConsoleA` (D652 item 3): a
+/// cooked line or the characters queued, blocking without the NT-layer
+/// lock. `control` (W only) gives `nInitialChars` and `dwCtrlWakeupMask`;
+/// its `dwControlKeyState` reads back 0 (r1 `read-wakeup-tab
+/// ctlstate=0x0`). A line Ctrl-C ended is TRUE, nothing read and
+/// `ERROR_OPERATION_ABORTED` (r1 `ctrl-read-c 1 995 n=0`).
+fn read_console(h: u64, buf: u64, n: u32, read: u64, control: u64, ansi: bool) -> u32 {
+    let unit = if ansi { 1 } else { 2 };
+    let cap = (n as usize).min(MAX_TRANSFER as usize / unit);
+    if cap > 0 && buf == 0 {
+        return fail(err::NOACCESS);
+    }
+    let (mut initial, mut wakeup) = (0usize, 0u32);
+    if control != 0 && !ansi {
+        initial = (read_u32(control + 4) as usize).min(cap);
+        wakeup = read_u32(control + 8);
+    }
+    let Some(hdr) = Block::new((rh::SIZE + 2 * initial) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let mut iosb = IoStatus::default();
+    write_u32(hdr.0 + rh::FLAGS as u64, if ansi { rf::ANSI } else { 0 });
+    write_u32(hdr.0 + rh::INITIAL as u64, initial as u32);
+    write_u32(hdr.0 + rh::WAKEUP_MASK as u64, wakeup);
+    write_u32(hdr.0 + 12, 0);
+    write_u64(hdr.0 + rh::IO_STATUS as u64, addr_of(&mut iosb));
+    if initial > 0 {
+        ptr::copy(hdr.0 + rh::SIZE as u64, buf, 2 * initial as u64);
+    }
+    let s = call(h, input_op::READ, hdr.0, rh::SIZE + 2 * initial, buf, cap * unit, 0);
+    let got = if s == STATUS_READ_ABORTED {
+        base::set_error(OPERATION_ABORTED);
+        0
+    } else if ok(s) {
+        (iosb.information as usize / unit) as u32
+    } else {
+        return bool_of(s);
+    };
+    if read != 0 {
+        write_u32(read, got);
+    }
+    if control != 0 && !ansi {
+        write_u32(control + 12, 0);
+    }
+    TRUE
+}
+
+/// `BOOL ReadConsoleW(HANDLE, LPVOID, DWORD, LPDWORD, PCONSOLE_READCONSOLE_CONTROL)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadConsoleW(h: u64, buf: u64, n: u32, read: u64, control: u64) -> u32 {
+    read_console(h, buf, n, read, control, false)
+}
+
+/// `BOOL ReadConsoleA(HANDLE, LPVOID, DWORD, LPDWORD, PCONSOLE_READCONSOLE_CONTROL)`:
+/// through the input code page; counts are bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadConsoleA(h: u64, buf: u64, n: u32, read: u64, control: u64) -> u32 {
+    read_console(h, buf, n, read, control, true)
+}
+
+/// The records `PeekConsoleInput*`, `ReadConsoleInput*` and their `Ex`
+/// forms give (D652 item 4), `flags` from `nt_types::console::read_flag`.
+fn input_records(h: u64, buf: u64, n: u32, count: u64, flags: u32) -> u32 {
+    let max = (n as usize).min(MAX_TRANSFER as usize / INPUT_RECORD_SIZE);
+    if max > 0 && buf == 0 {
+        return fail(err::NOACCESS);
+    }
+    let mut iosb = IoStatus::default();
+    let mut hdr = [u64::from(flags), addr_of(&mut iosb)];
+    let s = call(h, input_op::READ_INPUT, addr_of(&mut hdr), 16, buf, max * INPUT_RECORD_SIZE, 0);
+    if !ok(s) {
+        return bool_of(s);
+    }
+    if count != 0 {
+        write_u32(count, (iosb.information as usize / INPUT_RECORD_SIZE) as u32);
+    }
+    TRUE
+}
+
+/// `BOOL PeekConsoleInputW(HANDLE, PINPUT_RECORD, DWORD, LPDWORD)`: the
+/// records stay queued.
+#[unsafe(no_mangle)]
+pub extern "system" fn PeekConsoleInputW(h: u64, b: u64, n: u32, r: u64) -> u32 {
+    input_records(h, b, n, r, rf::NOREMOVE)
+}
+
+/// `BOOL PeekConsoleInputA(...)`: characters through the input code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn PeekConsoleInputA(h: u64, b: u64, n: u32, r: u64) -> u32 {
+    input_records(h, b, n, r, rf::NOREMOVE | rf::ANSI)
+}
+
+/// `BOOL ReadConsoleInputW(HANDLE, PINPUT_RECORD, DWORD, LPDWORD)`: waits
+/// for one record.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadConsoleInputW(h: u64, b: u64, n: u32, r: u64) -> u32 {
+    input_records(h, b, n, r, 0)
+}
+
+/// `BOOL ReadConsoleInputA(...)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadConsoleInputA(h: u64, b: u64, n: u32, r: u64) -> u32 {
+    input_records(h, b, n, r, rf::ANSI)
+}
+
+/// `CONSOLE_READ_NOREMOVE` and `CONSOLE_READ_NOWAIT` as read flags; any
+/// other bit is 87.
+fn ex_flags(f: u16) -> Option<u32> {
+    (f & !3 == 0).then_some((u32::from(f) & 1) * rf::NOREMOVE | (u32::from(f) >> 1 & 1) * rf::NOWAIT)
+}
+
+/// `BOOL ReadConsoleInputExW(HANDLE, PINPUT_RECORD, DWORD, LPDWORD, USHORT)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadConsoleInputExW(h: u64, b: u64, n: u32, r: u64, f: u16) -> u32 {
+    match ex_flags(f) {
+        Some(flags) => input_records(h, b, n, r, flags),
+        None => fail(err::INVALID_PARAMETER),
+    }
+}
+
+/// `BOOL ReadConsoleInputExA(...)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadConsoleInputExA(h: u64, b: u64, n: u32, r: u64, f: u16) -> u32 {
+    match ex_flags(f) {
+        Some(flags) => input_records(h, b, n, r, flags | rf::ANSI),
+        None => fail(err::INVALID_PARAMETER),
+    }
+}
+
+/// `BOOL GetNumberOfConsoleInputEvents(HANDLE, LPDWORD)`: the terminal's
+/// bytes parsed, then the records counted.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNumberOfConsoleInputEvents(h: u64, n: u64) -> u32 {
+    if n == 0 {
+        return fail(err::NOACCESS);
+    }
+    bool_of(call(h, input_op::GET_EVENT_COUNT, 0, 0, n, 4, 0))
+}
+
+/// `BOOL FlushConsoleInputBuffer(HANDLE)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn FlushConsoleInputBuffer(h: u64) -> u32 {
+    bool_of(call(h, input_op::FLUSH_INPUT, 0, 0, 0, 0, 0))
+}
+
+/// `WriteConsoleInputW`/`A`: the records queued as typed, in calls of at
+/// most `MAX_TRANSFER` bytes.
+fn write_input(h: u64, buf: u64, n: u32, written: u64, ansi: bool) -> u32 {
+    if n > 0 && buf == 0 {
+        return fail(err::NOACCESS);
+    }
+    let per = (MAX_TRANSFER as usize - 4) / INPUT_RECORD_SIZE;
+    let Some(block) = Block::new((4 + per * INPUT_RECORD_SIZE) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    write_u32(block.0, if ansi { rf::ANSI } else { 0 });
+    let mut done = 0usize;
+    loop {
+        let k = (n as usize - done).min(per);
+        ptr::copy(block.0 + 4, buf + (done * INPUT_RECORD_SIZE) as u64, (k * INPUT_RECORD_SIZE) as u64);
+        let mut count = 0u32;
+        let s = call(h, input_op::WRITE_INPUT, block.0, 4 + k * INPUT_RECORD_SIZE, 0, 0, addr_of(&mut count));
+        if !ok(s) {
+            return bool_of(s);
+        }
+        done += count as usize;
+        if done >= n as usize || count == 0 {
+            break;
+        }
+    }
+    if written != 0 {
+        write_u32(written, done as u32);
+    }
+    TRUE
+}
+
+/// `BOOL WriteConsoleInputW(HANDLE, const INPUT_RECORD*, DWORD, LPDWORD)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteConsoleInputW(h: u64, b: u64, n: u32, w: u64) -> u32 {
+    write_input(h, b, n, w, false)
+}
+
+/// `BOOL WriteConsoleInputA(...)`: characters through the input code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteConsoleInputA(h: u64, b: u64, n: u32, w: u64) -> u32 {
+    write_input(h, b, n, w, true)
 }
 
 /// `HANDLE CreateConsoleScreenBuffer(...)`: no console.

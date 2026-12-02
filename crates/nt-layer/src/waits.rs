@@ -551,8 +551,10 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => {
             b.always_signaled.clone()
         }
-        // TODO(D652): an input handle is signalled while input is queued;
-        // slice 3's input queue. Until then, as a std stream.
+        // An input handle is signalled while input is there (D652 item 4).
+        Object::Console(crate::console::ConsoleHandle { output: false, console: Some(c), .. }) => {
+            crate::console::input::wait_object(b, c).unwrap_or(&b.always_signaled).clone()
+        }
         Object::Console(_) => b.always_signaled.clone(),
         // Signalled while a packet is queued; a wait takes none (D267).
         Object::IoCompletion(p) => p.obj.clone(),
@@ -689,7 +691,9 @@ fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
         Object::Child(c) | Object::ChildThread(c) => &c.exited,
         Object::File(f) => f.signal.as_ref().unwrap_or(&b.always_signaled),
         Object::StdStream(_) | Object::NullDevice | Object::NamedPipeRoot | Object::CngDevice(_) => &b.always_signaled,
-        // TODO(D652): as in `object_of`.
+        Object::Console(crate::console::ConsoleHandle { output: false, console: Some(c), .. }) => {
+            crate::console::input::wait_object(b, c).unwrap_or(&b.always_signaled)
+        }
         Object::Console(_) => &b.always_signaled,
         Object::IoCompletion(p) => &p.obj,
         Object::Section(_) | Object::Key(_) | Object::Token => return None,

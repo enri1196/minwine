@@ -392,6 +392,9 @@ pub struct NtLayer {
     /// The console this process is attached to (M9 Task 40, D651); `None`
     /// is D57's process without a console.
     console: Option<Arc<console::Console>>,
+    /// The event a wait on the console's input handles waits for (D652
+    /// item 4): set while input is there.
+    console_ready: Option<sync::SyncObject>,
 }
 
 impl NtLayer {
@@ -483,6 +486,7 @@ impl NtLayer {
             share: None,
             registry,
             console: None,
+            console_ready: None,
         }
     }
 
@@ -932,6 +936,17 @@ impl NtLayer {
         for (id, outcome) in outcomes {
             match outcome {
                 pending::CancelOutcome::Requested(ticket) => {
+                    // A console read waits on its own thread (D652 item 3):
+                    // the ticket reaches it there, and it ends cancelled.
+                    let console = match self.pending.get(*id).map(pending::Request::file) {
+                        Some(Object::Console(console::ConsoleHandle { console: Some(c), .. })) => Some(c.clone()),
+                        _ => None,
+                    };
+                    if let Some(c) = console {
+                        c.cancel_read(*id);
+                        let _ = self.pending.cancel_done(*ticket, true);
+                        continue;
+                    }
                     let sent = self.executor.as_ref().is_some_and(|e| e.cancel(*ticket));
                     if !sent {
                         let _ = self.pending.cancel_done(*ticket, false);
@@ -1202,9 +1217,10 @@ impl NtLayer {
             // The console's private call (D651): a title's terminal write
             // runs without this lock.
             NtRequest::Console { handle, op, input, output, output_length, return_length } => {
-                return match console::request(self, handle, op, &input, output, output_length, return_length) {
+                return match console::request(self, ctx, handle, op, &input, output, output_length, return_length) {
                     Ok(console::Done::Reply(r)) => Handled::Reply(r),
                     Ok(console::Done::Write(w)) => Handled::Block(Blocking::Console(w)),
+                    Ok(console::Done::Read(op)) => Handled::Block(Blocking::Io(op)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
             }
@@ -1476,6 +1492,11 @@ impl NtLayer {
                 f.record_exit_code(exit_status);
             }
             self.record_exit(exit_status);
+            // The process leaves its console; the last one restores the
+            // terminal (D652 item 1).
+            if let Some(c) = &self.console {
+                c.detach();
+            }
             // The shutdown commits: no pending request writes to the guest
             // or notifies from now on (D255).
             self.pending.close();
@@ -1495,6 +1516,10 @@ impl NtLayer {
             self.exiting = Some(ctx.tid);
             self.serving.exiting(ctx.tid);
             self.engine.cancel_all(Some(ctx.tid));
+            // Console reads of the other threads end (D652 item 3).
+            if let Some(c) = &self.console {
+                c.wake_local();
+            }
             threads::end_others(self, ctx, exit_status);
             return Ok(NtReply::Status(NtStatus::SUCCESS));
         }
