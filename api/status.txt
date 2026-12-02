@@ -294,9 +294,9 @@ kernelbase.dll FatalExit                                    implemented
 kernelbase.dll FileTimeToDosDateTime                        tested   tests=conformance:k32_basics,rtl::time
 kernelbase.dll FileTimeToLocalFileTime                      tested   tests=conformance:k32_more,rtl::time
 kernelbase.dll FileTimeToSystemTime                         tested   tests=conformance:k32_basics,rtl::time
-kernelbase.dll FillConsoleOutputAttribute                   implemented   # console: on the shadow, clipped at the end, outside 0 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
+kernelbase.dll FillConsoleOutputAttribute                   tested   tests=conformance:m9_console   # console: on the shadow, clipped at the end, outside 0 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll FillConsoleOutputCharacterA                  tested   tests=conformance:k32_more   # console: on the shadow through the output code page, clipped at the end, outside 0 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
-kernelbase.dll FillConsoleOutputCharacterW                  implemented   # console: on the shadow, clipped at the end, outside 0 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
+kernelbase.dll FillConsoleOutputCharacterW                  tested   tests=conformance:m9_console   # console: on the shadow, clipped at the end, outside 0 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll FindClose                                    tested   tests=conformance:k32_basics,conformance:k32_more,conformance:m8b_selfcheck,rtl::wildcard
 kernelbase.dll FindFirstFileA                               tested   tests=conformance:k32_basics,rtl::wildcard
 kernelbase.dll FindFirstFileExA                             implemented
@@ -319,7 +319,7 @@ kernelbase.dll FreeEnvironmentStringsA                      tested   tests=confo
 kernelbase.dll FreeEnvironmentStringsW                      tested   tests=conformance:k32_more,rtl::env
 kernelbase.dll FreeLibrary                                  tested   tests=conformance:k32_basics,conformance:k32_dllmain,conformance:k32_more
 kernelbase.dll FreeLibraryAndExitThread                     tested   tests=conformance:k32_more
-kernelbase.dll GenerateConsoleCtrlEvent                     implemented   # console: Ctrl-C/Break to every attached process (group 0) or a process group's, 87 for another event or no such group (D654 item 3); no console: error 6, not 998 (D651 item 6)
+kernelbase.dll GenerateConsoleCtrlEvent                     tested   tests=conformance:m9_console   # console: Ctrl-C/Break to every attached process (group 0) or a process group's, 87 for another event or no such group (D654 item 3); no console: error 6, not 998 (D651 item 6)
 kernelbase.dll GetACP                                       tested   tests=conformance:k32_basics
 kernelbase.dll GetActiveProcessorCount                 partial    # D179: one processor group; group 0 and ALL_PROCESSOR_GROUPS only; other groups ERROR_INVALID_PARAMETER (unverified)
 kernelbase.dll GetCommandLineA                              tested   tests=conformance:k32_basics,conformance:k32_user32,rtl::env
@@ -355,10 +355,10 @@ kernelbase.dll GetConsoleOriginalTitleW                     implemented   # cons
 kernelbase.dll GetConsoleOutputCP                           tested   tests=conformance:k32_more   # console: code pages (D651 item 5); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleProcessList                        tested   tests=nt_layer::tests::m9_console_alloc   # D655 item 3: newest first; a buffer too small gets the count needed, nothing written; no console: error 6
 kernelbase.dll GetConsoleScreenBufferInfo                   tested   tests=conformance:k32_more   # console: the terminal's size, the shadow's cursor and attribute, a user terminal's cursor asked once (D651 item 7, D653 item 3); no console: error 6 (D57, D651)
-kernelbase.dll GetConsoleScreenBufferInfoEx                 implemented   # console: the terminal's size, the shadow's cursor and attribute, a user terminal's cursor asked once (D651 item 7, D653 item 3); no console: error 6 (D57, D651)
+kernelbase.dll GetConsoleScreenBufferInfoEx                 tested   tests=conformance:m9_console   # console: the terminal's size, the shadow's cursor and attribute, a user terminal's cursor asked once (D651 item 7, D653 item 3); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleSelectionInfo                      tested   tests=conformance:k32_selfcheck   # no console (D57)
 kernelbase.dll GetConsoleTitleA                             tested   tests=conformance:k32_more   # console: title (D651 item 6); no console: error 6 (D57, D651)
-kernelbase.dll GetConsoleTitleW                             implemented   # console: title (D651 item 6); no console: error 6 (D57, D651)
+kernelbase.dll GetConsoleTitleW                             tested   tests=conformance:m9_console   # console: title (D651 item 6); no console: error 6 (D57, D651)
 kernelbase.dll GetConsoleWindow                             partial    tests=conformance:k32_more   # NULL for every console: minwine makes no window (D655 item 2, a recorded difference: Windows has one); no console: error 6
 kernelbase.dll GetCPInfo                                    tested   tests=conformance:k32_basics
 kernelbase.dll GetCPInfoExA                                 tested   tests=conformance:k32_selfcheck
@@ -610,7 +610,7 @@ kernelbase.dll NeedCurrentDirectoryForExePathW              tested   tests=confo
 kernelbase.dll OutputDebugStringA                           tested   tests=conformance:k32_more
 kernelbase.dll OutputDebugStringW                           tested   tests=conformance:k32_more
 kernelbase.dll PeekConsoleInputA                            implemented   # console: queued records, characters through the input code page (D652 item 4); no console: error 6 (D57)
-kernelbase.dll PeekConsoleInputW                            implemented   # console: queued records left queued (D652 item 4); no console: error 6 (D57)
+kernelbase.dll PeekConsoleInputW                            tested   tests=conformance:m9_console   # console: queued records left queued (D652 item 4); no console: error 6 (D57)
 kernelbase.dll QueryPerformanceCounter                      tested   tests=conformance:k32_basics,conformance:k32_qpc,rtl::time
 kernelbase.dll QueryPerformanceFrequency                    tested   tests=conformance:k32_basics,rtl::time
 kernelbase.dll QueryUnbiasedInterruptTime                   tested   tests=conformance:k32_more,rtl::time
@@ -618,13 +618,13 @@ kernelbase.dll ReadConsoleA                                 tested   tests=confo
 kernelbase.dll ReadConsoleInputA                            implemented   # console: waits for a record, characters through the input code page (D652 item 4); no console: error 6 (D57)
 kernelbase.dll ReadConsoleInputExA                          implemented   # console: CONSOLE_READ_NOREMOVE/NOWAIT (D652 item 4); no console: error 6 (D57)
 kernelbase.dll ReadConsoleInputExW                          implemented   # console: CONSOLE_READ_NOREMOVE/NOWAIT (D652 item 4); no console: error 6 (D57)
-kernelbase.dll ReadConsoleInputW                            implemented   # console: waits for a record (D652 item 4); no console: error 6 (D57)
+kernelbase.dll ReadConsoleInputW                            tested   tests=conformance:m9_console   # console: waits for a record (D652 item 4); no console: error 6 (D57)
 kernelbase.dll ReadConsoleOutputA                           implemented   # console: the shadow, clipped, mapped by buffer coordinate, through the output code page (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
-kernelbase.dll ReadConsoleOutputAttribute                   implemented   # console: the shadow, clipped at the end (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
+kernelbase.dll ReadConsoleOutputAttribute                   tested   tests=conformance:m9_console   # console: the shadow, clipped at the end (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll ReadConsoleOutputCharacterA                  implemented   # console: the shadow through the output code page, clipped at the end (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
-kernelbase.dll ReadConsoleOutputCharacterW                  implemented   # console: the shadow, clipped at the end, outside 0 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
-kernelbase.dll ReadConsoleOutputW                           implemented   # console: the shadow, clipped, mapped by buffer coordinate (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
-kernelbase.dll ReadConsoleW                                 implemented   # console: cooked line editing with echo, short reads, wakeup mask, character mode, Ctrl-C, cancellable (D652 item 3); no console: error 6 (D57)
+kernelbase.dll ReadConsoleOutputCharacterW                  tested   tests=conformance:m9_console   # console: the shadow, clipped at the end, outside 0 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
+kernelbase.dll ReadConsoleOutputW                           tested   tests=conformance:m9_console   # console: the shadow, clipped, mapped by buffer coordinate (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
+kernelbase.dll ReadConsoleW                                 tested   tests=conformance:m9_console   # console: cooked line editing with echo, short reads, wakeup mask, character mode, Ctrl-C, cancellable (D652 item 3); no console: error 6 (D57)
 kernelbase.dll ReadFile                                  tested   tests=conformance:k32_basics,conformance:k32_selfcheck,conformance:m9_uring,conformance:m9_uring_held   # D260: an OVERLAPPED is the request's IO_STATUS_BLOCK, offset and event (low bit: no port context), ERROR_IO_PENDING only for a pending request; nothing of the wrapper's frame outlives the call (m9_uring_held frame family)
 kernelbase.dll ReadFileEx                                tested   tests=conformance:m9_uring,conformance:m9_uring_held,conformance:m9_uring_disabled   # D260: the completion routine runs on the initiating thread at an alertable wait through kernelbase's APC bridge; a NULL routine is ERROR_INVALID_PARAMETER (minwine's choice); the routine of a thread that exited is lost (D258); native behaviour unverified
 kernelbase.dll RemoveDirectoryA                             tested   tests=conformance:k32_basics,rtl::path
@@ -633,11 +633,11 @@ kernelbase.dll RemoveDllDirectory                      partial    # D179: a live
 kernelbase.dll ResizePseudoConsole                          tested   tests=nt_layer::tests::m9_console_alloc   # D655 item 4: the PTY's size and the record's; WINDOW_BUFFER_SIZE_EVENT with ENABLE_WINDOW_INPUT
 kernelbase.dll RestoreLastError                             tested   tests=conformance:k32_more
 kernelbase.dll ScrollConsoleScreenBufferA                   implemented   # console: on the shadow, fill through the output code page, clip (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
-kernelbase.dll ScrollConsoleScreenBufferW                   implemented   # console: on the shadow, uncovered source filled, clip (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
+kernelbase.dll ScrollConsoleScreenBufferW                   tested   tests=conformance:m9_console   # console: on the shadow, uncovered source filled, clip (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll SearchPathA                                  tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll SearchPathW                                  tested   tests=conformance:k32_more,rtl::path
-kernelbase.dll SetConsoleActiveScreenBuffer                 implemented   # console: the terminal's alternate screen and back (D653 item 4); no console: error 6 (D57, D651)
-kernelbase.dll SetConsoleCP                                 implemented   # console: code pages (D651 item 5); no console: error 6 (D57, D651)
+kernelbase.dll SetConsoleActiveScreenBuffer                 tested   tests=conformance:m9_console   # console: the terminal's alternate screen and back (D653 item 4); no console: error 6 (D57, D651)
+kernelbase.dll SetConsoleCP                                 tested   tests=conformance:m9_console   # console: code pages (D651 item 5); no console: error 6 (D57, D651); code page 932 is not available in minwine (D663)
 kernelbase.dll SetConsoleCtrlHandler                        tested   tests=conformance:k32_more   # handler chain newest first on a new thread per event, TRUE stops it, default ExitProcess(0xC000013A); NULL sets/clears ConsoleFlags bit 0 (D654 items 1, 2, 4)
 kernelbase.dll SetConsoleCursor                             implemented   # no console (D57)
 kernelbase.dll SetConsoleCursorInfo                         implemented   # console: cursor info, DECTCEM to the terminal (D651 item 7, D653 item 3); no console: error 6 (D57, D651)
@@ -647,13 +647,13 @@ kernelbase.dll SetConsoleHistoryInfo                        tested   tests=confo
 kernelbase.dll SetConsoleMode                               tested   tests=conformance:k32_more   # console: modes (D651 item 4); no console: error 6 (D57, D651)
 kernelbase.dll SetConsoleNumberOfCommandsA                  implemented   # no console (D57)
 kernelbase.dll SetConsoleNumberOfCommandsW                  implemented   # no console (D57)
-kernelbase.dll SetConsoleOutputCP                           implemented   # console: code pages (D651 item 5); no console: error 6 (D57, D651)
+kernelbase.dll SetConsoleOutputCP                           tested   tests=conformance:m9_console   # console: code pages (D651 item 5); no console: error 6 (D57, D651); code page 932 is not available in minwine (D663)
 kernelbase.dll SetConsoleScreenBufferInfoEx                 implemented   # no console (D57)
-kernelbase.dll SetConsoleScreenBufferSize                   implemented   # console: the console record only (D651 item 7); no console: error 6 (D57, D651)
+kernelbase.dll SetConsoleScreenBufferSize                   tested   tests=conformance:m9_console   # console: the console record only (D651 item 7); no console: error 6 (D57, D651)
 kernelbase.dll SetConsoleTextAttribute                      tested   tests=conformance:k32_more   # console: the attribute of later writes (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll SetConsoleTitleA                             implemented   # console: title, OSC 0 to the terminal (D651 item 6); no console: error 6 (D57, D651)
-kernelbase.dll SetConsoleTitleW                             implemented   # console: title, OSC 0 to the terminal (D651 item 6); no console: error 6 (D57, D651)
-kernelbase.dll SetConsoleWindowInfo                         implemented   # console: the console record only (D651 item 7); no console: error 6 (D57, D651)
+kernelbase.dll SetConsoleTitleW                             tested   tests=conformance:m9_console   # console: title, OSC 0 to the terminal (D651 item 6); no console: error 6 (D57, D651)
+kernelbase.dll SetConsoleWindowInfo                         tested   tests=conformance:m9_console   # console: the console record only (D651 item 7); no console: error 6 (D57, D651)
 kernelbase.dll SetCurrentConsoleFontEx                      implemented   # no console (D57)
 kernelbase.dll SetCurrentDirectoryA                         tested   tests=conformance:k32_basics,rtl::path
 kernelbase.dll SetCurrentDirectoryW                         tested   tests=conformance:k32_more,rtl::path
@@ -722,12 +722,12 @@ kernelbase.dll VirtualUnlock                                stub       # pages c
 kernelbase.dll WideCharToMultiByte                          tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_classification_subset
 kernelbase.dll WriteConsoleA                                tested   tests=conformance:k32_more   # console: through the output code page (UTF-8 carried) and output mode onto the shadow, UTF-8 to the terminal (D653 items 1 and 2); no console: error 6 (D57, D651)
 kernelbase.dll WriteConsoleInputA                           implemented   # console: records queued as typed, characters through the input code page (D652 item 4); no console: error 6 (D57)
-kernelbase.dll WriteConsoleInputW                           implemented   # console: records queued as typed (D652 item 4); no console: error 6 (D57)
+kernelbase.dll WriteConsoleInputW                           tested   tests=conformance:m9_console   # console: records queued as typed (D652 item 4); no console: error 6 (D57)
 kernelbase.dll WriteConsoleOutputA                          implemented   # console: on the shadow, clipped, through the output code page (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll WriteConsoleOutputAttribute                  implemented   # console: on the shadow, on across rows, outside 87 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll WriteConsoleOutputCharacterA                 implemented   # console: on the shadow through the output code page, on across rows, outside 87 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
-kernelbase.dll WriteConsoleOutputCharacterW                 implemented   # console: on the shadow, on across rows, outside 87 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
-kernelbase.dll WriteConsoleOutputW                          implemented   # console: on the shadow, clipped, mapped by buffer coordinate (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
+kernelbase.dll WriteConsoleOutputCharacterW                 tested   tests=conformance:m9_console   # console: on the shadow, on across rows, outside 87 (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
+kernelbase.dll WriteConsoleOutputW                          tested   tests=conformance:m9_console   # console: on the shadow, clipped, mapped by buffer coordinate (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll WriteConsoleW                                tested   tests=conformance:k32_more   # console: through the output mode (processed, wrap, VT subset, unprocessed) onto the shadow, UTF-8 to the terminal (D653 items 1 and 2, D658 item 3); no console: error 6 (D57, D651)
 kernelbase.dll WriteFile                                 tested   tests=conformance:hello,conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck,conformance:m9_uring,conformance:m9_uring_held   # as ReadFile (D260)
 kernelbase.dll WriteFileEx                               tested   tests=conformance:m9_uring,conformance:m9_uring_held   # as ReadFileEx (D260)
