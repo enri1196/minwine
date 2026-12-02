@@ -14,7 +14,11 @@
 # (docs/m9-evidence/task22-known-folders-r2-windows). Since D348 the export
 # lines of the ID-list functions are checked too: native run 44149264921
 # (r3, built from 8afad75) passes, exit 0
-# (docs/m9-evidence/task22-known-folders-r3-windows).
+# (docs/m9-evidence/task22-known-folders-r3-windows). Since M9 Task 41
+# slice 3 (D670) the SHLoadIndirectString export lines are checked too:
+# native run 46957944748 (r4, windows-2025 build 26100, built from d407491,
+# programs m9_known_folders and m9_shell_probe) passes, exit 0
+# (docs/m9-evidence/task41-known-folders-r4-windows).
 exe = m9_known_folders.exe
 files = m9_shell_probe.exe
 since = M9
@@ -22,4 +26,4 @@ oracle = no
 timeout-seconds = 600
 profiles = no-display native-windows
 release-profiles = no-display
-windows-evidence = docs/m9-evidence/task22-known-folders-r3-windows
+windows-evidence = docs/m9-evidence/task41-known-folders-r4-windows
