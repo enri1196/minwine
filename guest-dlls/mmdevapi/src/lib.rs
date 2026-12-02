@@ -27,6 +27,10 @@
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
+guest_common::explicit_allocators_only!();
+
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 

@@ -32,7 +32,7 @@ use wasapi::stream::{self, Status};
 use wasapi::{hr, status, table};
 
 use crate::base::{self, read_guid};
-use crate::imports as k;
+use crate::imports::{self as k, CoTaskBlock, HeapBlock};
 use crate::ptr::{self, read_u16, read_u32, read_u64, write_u8, write_u16, write_u32, write_u64};
 use crate::table::Table;
 use crate::{f, service, session, sessobj};
@@ -77,10 +77,10 @@ pub fn create_following(flow: Flow, out: u64) -> u32 {
 
 /// A new client bound to endpoint `guid`, or following (`None`).
 fn make(flow: Flow, guid: Option<&Guid>, out: u64) -> u32 {
-    let o = base::alloc(SIZE);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
         return hr::E_OUTOFMEMORY;
-    }
+    };
+    let o = object.addr();
     write_u64(o, VTABLE.load(Ordering::Acquire));
     write_u32(o + REFS, 1);
     write_u32(o + FLOW, flow.edataflow());
@@ -94,12 +94,10 @@ fn make(flow: Flow, guid: Option<&Guid>, out: u64) -> u32 {
     }
     let inner = base::ftm(o);
     if inner == 0 {
-        base::free(o);
         return hr::E_OUTOFMEMORY;
     }
     write_u64(o + FTM, inner);
-    base::object_made();
-    write_u64(out, o);
+    write_u64(out, base::counted(object));
     hr::S_OK
 }
 
@@ -219,9 +217,10 @@ fn stream_status(o: u64, s: &mut Client) -> Result<Status, u32> {
 
 /// A CoTaskMem copy of `w` as a WAVEFORMATEXTENSIBLE into `out`.
 fn give_format(w: &Wave, out: u64) -> u32 {
-    let p = base::cotask_bytes(&w.extensible());
-    write_u64(out, p);
-    if p == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
+    let p = CoTaskBlock::from_bytes(&w.extensible());
+    let ok = p.is_some();
+    write_u64(out, p.map_or(0, CoTaskBlock::into_raw));
+    if ok { hr::S_OK } else { hr::E_OUTOFMEMORY }
 }
 
 // ------------------------------------------------------------ IUnknown
@@ -293,10 +292,9 @@ pub extern "system" fn release(this: u64) -> u32 {
             let running = Client::decode(ptr::bytes(this + STATE, client::STATE_SIZE)).phase == client::Phase::Running;
             session::free_texts(session::with(|t| t.leave(h, this, running)));
         }
-        base::free(read_u64(this + BUFFER));
+        drop(HeapBlock::from_raw(read_u64(this + BUFFER)));
         base::release(read_u64(this + FTM));
-        base::free(this);
-        base::object_freed();
+        base::free_object(this);
     }
     n
 }
@@ -360,17 +358,15 @@ fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -
             return h;
         }
         let Some(opened) = stream::opened(&rec) else { return hr::E_FAIL };
-        let buffer = base::alloc(u64::from(opened.capacity) * u64::from(w.block_align()));
-        if buffer == 0 {
+        let Some(buffer) = HeapBlock::new_zeroed(u64::from(opened.capacity) * u64::from(w.block_align())) else {
             let _ = base::call(&[sel::CLOSE, opened.id]);
             return hr::E_OUTOFMEMORY;
-        }
+        };
         // The stream joins its session (D489 item 1).
         let h = match session::with(|t| t.join(&key, mix.channels, o)) {
             Ok(h) => h,
             Err(e) => {
                 let _ = base::call(&[sel::CLOSE, opened.id]);
-                base::free(buffer);
                 return e;
             }
         };
@@ -378,7 +374,8 @@ fn initialize(o: u64, mode: u32, flags: u32, hns: i64, fmt: u64, session: u64) -
         write_u32(o + PERIOD, engine.period_frames(w.rate));
         write_u64(o + ID, opened.id);
         write_u32(o + CAPACITY, opened.capacity);
-        write_u64(o + BUFFER, buffer);
+        // The client's until its last `Release`.
+        write_u64(o + BUFFER, buffer.into_raw());
         write_u64(o + LATENCY, engine.period_hns() as u64);
         store_wave(o, &w);
         s.initialized_with(flags, w.channels);

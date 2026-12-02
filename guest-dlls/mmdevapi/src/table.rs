@@ -8,6 +8,7 @@ use wasapi::guid::Guid;
 use wasapi::table::{self, Endpoint};
 
 use crate::base;
+use crate::imports::HeapBlock;
 use crate::ptr::{self, read_u16};
 
 // The record layout wasapi parses is operation 114's.
@@ -21,16 +22,10 @@ const _: () = assert!(table::MAX_RECORDS == sel::MAX_RECORDS);
 const PAGE: u64 = (table::HEADER + table::MAX_RECORDS * table::ENDPOINT) as u64;
 const RECORD: u64 = table::ENDPOINT as u64;
 
-/// The records of one read, owned (heap).
+/// The records of one read, on the heap.
 pub struct Table {
-    recs: u64,
+    recs: HeapBlock,
     n: u32,
-}
-
-impl Drop for Table {
-    fn drop(&mut self) {
-        base::free(self.recs);
-    }
 }
 
 /// One page into `page`: its header, or `None` when the call failed.
@@ -46,28 +41,21 @@ impl Table {
     /// The table now; `None` without memory or when operation 114 refused
     /// (an empty table, when the audio part could not start, is `Some`).
     pub fn read() -> Option<Table> {
-        let page = base::alloc(PAGE);
-        if page == 0 {
-            return None;
-        }
-        let t = Self::read_into(page);
-        base::free(page);
-        t
+        let page = HeapBlock::new_zeroed(PAGE)?;
+        Self::read_into(page.addr())
     }
 
     fn read_into(page: u64) -> Option<Table> {
         for attempt in 0..8 {
             let h = read_page(page, 0)?;
-            let recs = base::alloc(RECORD * u64::from(h.total.max(1)));
-            if recs == 0 {
-                return None;
-            }
-            // Owned from here: dropped (freed) on every early return.
+            let recs = HeapBlock::new_zeroed(RECORD * u64::from(h.total.max(1)))?;
+            let at = recs.addr();
+            // Freed on every early return.
             let mut t = Table { recs, n: 0 };
             let mut w = h;
             let consistent = loop {
                 let take = w.written.min(h.total - t.n);
-                ptr::copy(recs + RECORD * u64::from(t.n), page + table::HEADER as u64, RECORD * u64::from(take));
+                ptr::copy(at + RECORD * u64::from(t.n), page + table::HEADER as u64, RECORD * u64::from(take));
                 t.n += take;
                 if w.generation != h.generation || w.total != h.total {
                     break false;
@@ -91,7 +79,7 @@ impl Table {
 
     /// The address of record `i`.
     pub fn rec(&self, i: u32) -> u64 {
-        self.recs + RECORD * u64::from(i)
+        self.recs.addr() + RECORD * u64::from(i)
     }
 
     pub fn get(&self, i: u32) -> Option<Endpoint> {

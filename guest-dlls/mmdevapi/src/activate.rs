@@ -24,7 +24,7 @@ use wasapi::guid::{IID_IACTIVATEAUDIOINTERFACEASYNCOPERATION, IID_IAGILEOBJECT, 
 use wasapi::hr;
 
 use crate::base::{self, read_guid};
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, read_u16, read_u32, read_u64, write_u32, write_u64};
 use crate::table::Table;
 use crate::{client, f};
@@ -155,11 +155,11 @@ pub fn call(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
     let mut units = [0u16; wa::MAX_PATH_UNITS + 1];
     let n = copy_path(path, &mut units);
     let plan = wa::plan(wa::parse_path(&units[..n]), params, &iid);
-    let o = base::alloc(SIZE);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
         base::release(handler);
         return hr::E_OUTOFMEMORY;
-    }
+    };
+    let o = object.addr();
     write_u64(o, VTABLE.load(Ordering::Acquire));
     write_u64(o + IDENT, VT_IDENT.load(Ordering::Acquire));
     // The program's reference and the completion thread's.
@@ -192,13 +192,13 @@ pub fn call(path: u64, iid: u64, params: u64, handler: u64, out: u64) -> u32 {
     }
     let inner = base::ftm(o);
     if inner == 0 {
-        base::free(o);
+        drop(object);
         base::release(handler);
         return hr::E_OUTOFMEMORY;
     }
     write_u64(o + FTM, inner);
     write_u64(o + HANDLER, handler);
-    base::object_made();
+    let o = base::counted(object);
     pin();
     let t = k::CreateThread(0, 0, f!(worker), o, 0, 0);
     if t == 0 {
@@ -326,8 +326,7 @@ extern "system" fn release(this: u64) -> u32 {
         }
         base::release(read_u64(this + HANDLER));
         base::release(read_u64(this + FTM));
-        base::free(this);
-        base::object_freed();
+        base::free_object(this);
     }
     n
 }

@@ -21,7 +21,7 @@ use wasapi::hr;
 use wasapi::session::{self as ws, Handle, Key, Ref, Text};
 
 use crate::base::{self, read_guid};
-use crate::imports as k;
+use crate::imports::{self as k, CoTaskBlock, HeapBlock};
 use crate::ptr::{self, read_u16, read_u32, read_u64, write_u32, write_u64};
 use crate::{client, f, session};
 
@@ -52,17 +52,16 @@ fn make(kind: u32, h: Handle, out: u64) -> u32 {
         SIMPLE => &VT_SIMPLE,
         _ => &VT_CHANNEL,
     };
-    let o = base::alloc(SIZE);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
         session::free_texts(session::with(|t| t.drop_ref(h, ref_of(kind))));
         return hr::E_OUTOFMEMORY;
-    }
+    };
+    let o = object.addr();
     write_u64(o, vt.load(Ordering::Acquire));
     write_u32(o + REFS, 1);
     write_u32(o + KIND, kind);
     write_u64(o + SESSIONH, h.to_raw());
-    base::object_made();
-    write_u64(out, o);
+    write_u64(out, base::counted(object));
     hr::S_OK
 }
 
@@ -146,8 +145,7 @@ extern "system" fn release(this: u64) -> u32 {
     if n == 0 {
         let kind = read_u32(this + KIND);
         let h = handle(this);
-        base::free(this);
-        base::object_freed();
+        base::free_object(this);
         session::free_texts(session::with(|t| t.drop_ref(h, ref_of(kind))));
     }
     n
@@ -193,29 +191,26 @@ fn get_text(this: u64, which: Text, out: u64) -> u32 {
         return hr::E_POINTER;
     }
     // Copied under the table's lock: another Set may free the old string.
-    let r = session::with(|t| t.text(handle(this), which).map(|p| base::cotask_string(units(p))));
+    let r = session::with(|t| t.text(handle(this), which).map(|p| CoTaskBlock::from_units(units(p))));
     match r {
-        Ok(0) => {
+        Ok(None) => {
             write_u64(out, 0);
             hr::E_OUTOFMEMORY
         }
-        Ok(s) => {
-            write_u64(out, s);
+        Ok(Some(s)) => {
+            write_u64(out, s.into_raw());
             hr::S_OK
         }
         Err(e) => e,
     }
 }
 
-/// A heap copy of the guest's string at `p`, with its NUL (0 without
-/// memory).
-fn heap_string(p: u64) -> u64 {
+/// A heap copy of the guest's string at `p`, with its NUL.
+fn heap_string(p: u64) -> Option<HeapBlock> {
     let n = ptr::wcslen(p) as u64;
-    let c = base::alloc(2 * (n + 1));
-    if c != 0 {
-        ptr::copy(c, p, 2 * n);
-    }
-    c
+    let c = HeapBlock::new_zeroed(2 * (n + 1))?;
+    ptr::copy(c.addr(), p, 2 * n);
+    Some(c)
 }
 
 fn same(a: u64, b: u64) -> bool {
@@ -226,36 +221,28 @@ fn set_text(this: u64, which: Text, value: u64, ctx: u64) -> u32 {
     if value == 0 {
         return NULL_VALUE;
     }
-    let (new, copy) = (heap_string(value), heap_string(value));
-    if new == 0 || copy == 0 {
-        base::free(new);
-        base::free(copy);
+    let (Some(new), Some(copy)) = (heap_string(value), heap_string(value)) else {
         return hr::E_OUTOFMEMORY;
-    }
+    };
     let ctx = context(ctx);
     let h = handle(this);
     let r = session::with(|t| {
         let old = t.text(h, which)?;
-        if same(old, new) {
+        if same(old, new.addr()) {
             return Ok(None);
         }
-        t.set_text(h, which, new, copy, ctx).map(Some)
+        t.set_text(h, which, new.addr(), copy.addr(), ctx).map(Some)
     });
     match r {
         Ok(Some(old)) => {
-            base::free(old);
+            // The table keeps the new text and the event's copy; the old
+            // text is this call's to free.
+            let _ = (new.into_raw(), copy.into_raw());
+            session::free_text(old);
             hr::S_OK
         }
-        Ok(None) => {
-            base::free(new);
-            base::free(copy);
-            hr::S_OK
-        }
-        Err(e) => {
-            base::free(new);
-            base::free(copy);
-            e
-        }
+        Ok(None) => hr::S_OK,
+        Err(e) => e,
     }
 }
 
@@ -329,9 +316,10 @@ fn identifier(this: u64, out: u64, instance: bool) -> u32 {
     let pid = instance.then(k::GetCurrentProcessId);
     let mut text = [0u16; 512];
     let len = ws::identifier(&mut text, &key, &image[..n.min(MAX_PATH)], pid);
-    let s = base::cotask_string(text[..len].iter().copied());
-    write_u64(out, s);
-    if s == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
+    let s = CoTaskBlock::from_units(text[..len].iter().copied());
+    let ok = s.is_some();
+    write_u64(out, s.map_or(0, CoTaskBlock::into_raw));
+    if ok { hr::S_OK } else { hr::E_OUTOFMEMORY }
 }
 
 extern "system" fn get_session_identifier(this: u64, out: u64) -> u32 {
@@ -503,24 +491,23 @@ pub fn manager(flow: Flow, guid: &Guid, out: u64) -> u32 {
     if let Err(e) = session::with(|t| t.manager_made(flow, guid)) {
         return e;
     }
-    let o = base::alloc(M_SIZE);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(M_SIZE) else {
         session::with(|t| t.manager_freed(flow, guid));
         return hr::E_OUTOFMEMORY;
-    }
+    };
+    let o = object.addr();
     write_u64(o, VT_MANAGER.load(Ordering::Acquire));
     write_u32(o + REFS, 1);
     write_u32(o + M_FLOW, flow.edataflow());
     ptr::bytes_mut(o + M_GUID, 16).copy_from_slice(guid);
     let inner = base::ftm(o);
     if inner == 0 {
-        base::free(o);
+        drop(object);
         session::with(|t| t.manager_freed(flow, guid));
         return hr::E_OUTOFMEMORY;
     }
     write_u64(o + M_FTM, inner);
-    base::object_made();
-    write_u64(out, o);
+    write_u64(out, base::counted(object));
     hr::S_OK
 }
 
@@ -558,8 +545,7 @@ extern "system" fn m_release(this: u64) -> u32 {
     if n == 0 {
         let (flow, guid) = (m_flow(this), read_guid(this + M_GUID));
         base::release(read_u64(this + M_FTM));
-        base::free(this);
-        base::object_freed();
+        base::free_object(this);
         session::with(|t| t.manager_freed(flow, &guid));
     }
     n

@@ -42,6 +42,7 @@ imports! { "minwine_ntdll", raw_ntdll;
 }
 
 imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetProcessHeap() -> u64;
     fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, n: i32, dst: u64, size: i32) -> i32;
 }
+
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

@@ -13,6 +13,7 @@ use wasapi::{format, hr, table};
 
 use crate::base::{self, read_guid};
 use crate::f;
+use crate::imports::{CoTaskBlock, HeapBlock};
 use crate::ptr::{self, read_u32, write_u16, write_u32, write_u64};
 use crate::table::Table;
 
@@ -30,18 +31,17 @@ static VTABLE: AtomicU64 = AtomicU64::new(0);
 
 /// A new store for endpoint `guid` of `flow`, into `out`.
 pub fn create(flow: Flow, guid: &Guid, out: u64) -> u32 {
-    let o = base::alloc(SIZE);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
         return hr::E_OUTOFMEMORY;
-    }
+    };
+    let o = object.addr();
     write_u64(o, VTABLE.load(Ordering::Acquire));
     write_u32(o + REFS, 1);
     write_u32(o + FLOW, flow.edataflow());
     for (j, &b) in guid.iter().enumerate() {
         ptr::write_u8(o + GUID + j as u64, b);
     }
-    base::object_made();
-    write_u64(out, o);
+    write_u64(out, base::counted(object));
     hr::S_OK
 }
 
@@ -70,8 +70,7 @@ extern "system" fn add_ref(this: u64) -> u32 {
 extern "system" fn release(this: u64) -> u32 {
     let n = ptr::fetch_add_u32(this + REFS, u32::MAX).wrapping_sub(1);
     if n == 0 {
-        base::free(this);
-        base::object_freed();
+        base::free_object(this);
     }
     n
 }
@@ -117,12 +116,11 @@ extern "system" fn get_value(this: u64, key: u64, pv: u64) -> u32 {
             let flow = Flow::from_direction(read_u32(this + FLOW)).unwrap_or(Flow::Render);
             let Some(t) = Table::read() else { return hr::E_OUTOFMEMORY };
             let Some(i) = t.find(flow, &read_guid(this + GUID)) else { return hr::S_OK };
-            let s = base::cotask_string(t.name(i));
-            if s == 0 {
+            let Some(s) = CoTaskBlock::from_units(t.name(i)) else {
                 return hr::E_OUTOFMEMORY;
-            }
+            };
             write_u16(pv, props::VT_LPWSTR);
-            write_u64(pv + VALUE, s);
+            write_u64(pv + VALUE, s.into_raw());
             hr::S_OK
         }
         // The mix format as a VT_BLOB (D490 item 3); PropVariantClear frees
@@ -133,13 +131,12 @@ extern "system" fn get_value(this: u64, key: u64, pv: u64) -> u32 {
             let Some(i) = t.find(flow, &read_guid(this + GUID)) else { return hr::S_OK };
             let dev = table::device_format(ptr::bytes(t.rec(i), table::NAME));
             let blob = format::mix(dev.map_or(0, |d| d.channels)).extensible();
-            let p = base::cotask_bytes(&blob);
-            if p == 0 {
+            let Some(p) = CoTaskBlock::from_bytes(&blob) else {
                 return hr::E_OUTOFMEMORY;
-            }
+            };
             write_u16(pv, props::VT_BLOB);
             write_u32(pv + VALUE, blob.len() as u32);
-            write_u64(pv + BLOB_DATA, p);
+            write_u64(pv + BLOB_DATA, p.into_raw());
             hr::S_OK
         }
     }

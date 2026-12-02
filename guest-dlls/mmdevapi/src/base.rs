@@ -1,5 +1,5 @@
-//! The shared helpers: the heap, vtables, the DLL's object and lock counts,
-//! window-bridge operation 114, CoTaskMem strings and the log (D479).
+//! The shared helpers: vtables, the DLL's object and lock counts,
+//! window-bridge operation 114 and the log (D479).
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -8,31 +8,20 @@ use nt_types::{NtStatus, RawCall, Sysno};
 use wasapi::guid::Guid;
 use wasapi::{hr, status};
 
-use crate::imports as k;
-use crate::ptr::{self, write_u16, write_u64};
+use crate::imports::{self as k, HeapBlock};
+use crate::ptr::{self, write_u64};
 
-// ------------------------------------------------------------ the heap
+// ------------------------------------------------------------ vtables
 
-/// A zeroed block of the process heap; 0 on failure.
-pub fn alloc(n: u64) -> u64 {
-    k::RtlAllocateHeap(k::GetProcessHeap(), 0x8, n)
-}
-
-pub fn free(p: u64) {
-    if p != 0 {
-        k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
-    }
-}
-
-/// A vtable on the heap holding `fns` (built once, at attach).
+/// A vtable on the heap holding `fns`, built once, at attach, for the
+/// rest of the process; 0 without memory.
 pub fn vtable(fns: &[u64]) -> u64 {
-    let v = alloc(8 * fns.len() as u64);
-    if v != 0 {
+    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
         for (i, &f) in fns.iter().enumerate() {
-            write_u64(v + 8 * i as u64, f);
+            write_u64(v.addr() + 8 * i as u64, f);
         }
-    }
-    v
+        v.into_raw()
+    })
 }
 
 /// The address of a function, for a vtable.
@@ -91,11 +80,17 @@ static LIVE: AtomicU32 = AtomicU32::new(0);
 /// LockServer's count.
 static LOCKS: AtomicU32 = AtomicU32::new(0);
 
-pub fn object_made() {
+/// The new object `o`, its references counted from here: one of the DLL's
+/// live objects until its last `Release` calls [`free_object`].
+pub fn counted(o: HeapBlock) -> u64 {
     LIVE.fetch_add(1, Ordering::AcqRel);
+    o.into_raw()
 }
 
-pub fn object_freed() {
+/// Free the object `o`, which [`counted`] handed over, its last reference
+/// gone.
+pub fn free_object(o: u64) {
+    drop(HeapBlock::from_raw(o));
     LIVE.fetch_sub(1, Ordering::AcqRel);
 }
 
@@ -176,33 +171,6 @@ fn hex32(v: u32) -> [u8; 8] {
         *o = b"0123456789abcdef"[(v >> (28 - 4 * i) & 15) as usize];
     }
     out
-}
-
-// ------------------------------------------------------------ CoTaskMem
-
-/// A `CoTaskMemAlloc` copy of `units` with a NUL, or 0 without memory.
-pub fn cotask_string(units: impl Iterator<Item = u16> + Clone) -> u64 {
-    let n = units.clone().count() as u64;
-    let p = k::CoTaskMemAlloc(2 * (n + 1));
-    if p == 0 {
-        return 0;
-    }
-    let mut a = p;
-    for u in units {
-        write_u16(a, u);
-        a += 2;
-    }
-    write_u16(a, 0);
-    p
-}
-
-/// A `CoTaskMemAlloc` copy of `bytes`, or 0 without memory.
-pub fn cotask_bytes(bytes: &[u8]) -> u64 {
-    let p = k::CoTaskMemAlloc(bytes.len() as u64);
-    if p != 0 {
-        ptr::bytes_mut(p, bytes.len()).copy_from_slice(bytes);
-    }
-    p
 }
 
 // ------------------------------------------------------------ the log

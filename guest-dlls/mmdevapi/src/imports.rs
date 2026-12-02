@@ -45,7 +45,6 @@ imports! { "minwine_ntdll", raw_ntdll;
 }
 
 imports! { "minwine_kernelbase", raw_kernelbase;
-    fn GetProcessHeap() -> u64;
     fn CreateThread(attributes: u64, stack: u64, start: u64, param: u64, flags: u32, tid: u64) -> u64;
     fn CreateEventW(attributes: u64, manual: u32, initial: u32, name: u64) -> u64;
     fn WaitForSingleObject(handle: u64, ms: u32) -> u32;
@@ -65,3 +64,6 @@ imports! { "minwine_combase", raw_combase;
     fn minwine_com_internal_thread() -> ();
     fn CoCreateGuid(guid: u64) -> u32;
 }
+
+guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+guest_common::co_task_mem!(CoTaskMemAlloc, CoTaskMemFree);

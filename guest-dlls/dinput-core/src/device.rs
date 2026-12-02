@@ -18,6 +18,7 @@ use crate::base::{
     S_OK, UNSUPPORTED, call, code, high, read_guid,
 };
 use crate::f;
+use crate::imports::HeapBlock;
 use crate::obj::{self, Kind};
 use crate::ptr::{self, addr_of, read_u32, write_u32, write_u64};
 
@@ -38,27 +39,21 @@ const MAX_RECORDS: u32 = 0x1_0000;
 /// A buffer of the DLL's own for an answer: on the stack when small, else
 /// on the heap.
 struct Scratch {
-    heap: u64,
+    heap: Option<HeapBlock>,
     stack: [u8; 2048],
 }
 
 impl Scratch {
     fn new(n: u64) -> Option<Scratch> {
-        let heap = if n > 2048 { base::alloc(n) } else { 0 };
-        if n > 2048 && heap == 0 {
-            return None;
-        }
+        let heap = if n > 2048 { Some(HeapBlock::new_zeroed(n)?) } else { None };
         Some(Scratch { heap, stack: [0; 2048] })
     }
 
     fn addr(&mut self) -> u64 {
-        if self.heap != 0 { self.heap } else { self.stack.as_mut_ptr() as u64 }
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        base::free(self.heap);
+        match &self.heap {
+            Some(b) => b.addr(),
+            None => self.stack.as_mut_ptr() as u64,
+        }
     }
 }
 

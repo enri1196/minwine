@@ -15,6 +15,7 @@ use nt_types::window::dinput as sel;
 use crate::base::Guid;
 use crate::base::{self, E_NOINTERFACE, E_POINTER, S_OK, read_guid};
 use crate::guid;
+use crate::imports::HeapBlock;
 use crate::ptr::{self, read_u32, read_u64, write_u32, write_u64};
 
 pub const VT_A: u64 = 8;
@@ -124,10 +125,10 @@ pub fn set_version(o: u64, v: u32) {
 
 /// A new object with one reference; its W pointer, or 0 without memory.
 pub fn new(kind: Kind, state: u32, version: u32) -> u64 {
-    let o = base::alloc(SIZE);
-    if o == 0 {
+    let Some(object) = HeapBlock::new_zeroed(SIZE) else {
         return 0;
-    }
+    };
+    let o = object.addr();
     let (w, a) = vtables(kind);
     write_u64(o, w);
     write_u64(o + VT_A, a);
@@ -135,8 +136,7 @@ pub fn new(kind: Kind, state: u32, version: u32) -> u64 {
     write_u32(o + KIND, kind as u32);
     write_u32(o + STATE, state);
     write_u32(o + VERSION, version);
-    base::object_made();
-    o
+    base::counted(object)
 }
 
 /// The interface pointer of object `o`: W or A.
@@ -157,8 +157,7 @@ pub fn release(o: u64) -> u32 {
         if kind(o).is_device() && id != 0 {
             let _ = base::call(&[sel::CLOSE, u64::from(id)]);
         }
-        base::free(o);
-        base::object_freed();
+        base::free_object(o);
     }
     n
 }

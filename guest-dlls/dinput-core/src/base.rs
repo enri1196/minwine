@@ -7,7 +7,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use nt_types::window::{self as op};
 use nt_types::{NtStatus, RawCall, Sysno};
 
-use crate::imports as k;
+use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, write_u64};
 
 // HRESULTs (digest 0).
@@ -40,28 +40,17 @@ pub fn failed(hr: u32) -> bool {
     hr & 0x8000_0000 != 0
 }
 
-// ------------------------------------------------------------ the heap
+// ------------------------------------------------------------ vtables
 
-/// A zeroed block of the process heap; 0 on failure.
-pub fn alloc(n: u64) -> u64 {
-    k::RtlAllocateHeap(k::GetProcessHeap(), 0x8, n)
-}
-
-pub fn free(p: u64) {
-    if p != 0 {
-        k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
-    }
-}
-
-/// A vtable on the heap holding `fns` (built once, at attach).
+/// A vtable on the heap holding `fns`, built once, at attach, for the
+/// rest of the process; 0 without memory.
 pub fn vtable(fns: &[u64]) -> u64 {
-    let v = alloc(8 * fns.len() as u64);
-    if v != 0 {
+    HeapBlock::new_zeroed(8 * fns.len() as u64).map_or(0, |v| {
         for (i, &f) in fns.iter().enumerate() {
-            write_u64(v + 8 * i as u64, f);
+            write_u64(v.addr() + 8 * i as u64, f);
         }
-    }
-    v
+        v.into_raw()
+    })
 }
 
 /// The address of a function, for a vtable.
@@ -79,11 +68,17 @@ static LIVE: AtomicU32 = AtomicU32::new(0);
 /// LockServer's count.
 static LOCKS: AtomicU32 = AtomicU32::new(0);
 
-pub fn object_made() {
+/// The new object `o`, its references counted from here: one of the DLL's
+/// live objects until its last `Release` calls [`free_object`].
+pub fn counted(o: HeapBlock) -> u64 {
     LIVE.fetch_add(1, Ordering::AcqRel);
+    o.into_raw()
 }
 
-pub fn object_freed() {
+/// Free the object `o`, which [`counted`] handed over, its last reference
+/// gone.
+pub fn free_object(o: u64) {
+    drop(HeapBlock::from_raw(o));
     LIVE.fetch_sub(1, Ordering::AcqRel);
 }
 
