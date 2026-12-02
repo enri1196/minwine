@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D658
 - **Superseded by:** —
 
 **Decision.** Slice 4 gives the console its output side. It applies r1's

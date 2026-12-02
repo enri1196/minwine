@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D658
 - **Superseded by:** —
 
 **Decision.** Native run r1 of `m9_console_probe` is filed in
