@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D670
 - **Superseded by:** —
 
 **Decision.** This entry applies D667 item 7's run r2 and records the

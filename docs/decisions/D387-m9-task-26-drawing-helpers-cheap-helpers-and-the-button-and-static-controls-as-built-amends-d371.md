@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-19
 - **Milestone:** M9
-- **Amended by:** D397
+- **Amended by:** D397, D670
 - **Superseded by:** —
 
 **Context.** Slice 7a builds:

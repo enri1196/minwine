@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-05
 - **Milestone:** M8b
-- **Amended by:** D185
+- **Amended by:** D185, D670
 - **Superseded by:** —
 
 Recorded 2026-11-05 before phase-4 implementation, by the Claude Code
