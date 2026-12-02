@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-637 entries: 626 active, 11 superseded.
+638 entries: 627 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -662,5 +662,6 @@ is in `claude.md`, section "Decisions".
 | D646 | M9 Task 39 slice 3e: the router paths r3 did not reach: six probe families for r4, and minwine's answers until then (amends D645) | active | M9 | D647 | — | [D646-m9-task-39-slice-3e-the-router-paths-r3-did-not-reach-six-probe-families-for-r4-and-minwine-s-answers-until-then-amends-d645.md](D646-m9-task-39-slice-3e-the-router-paths-r3-did-not-reach-six-probe-families-for-r4-and-minwine-s-answers-until-then-amends-d645.md) |
 | D647 | M9 Task 39 slice 3f: router probe run r4 applied: multi-hash, PBKDF2, asymmetric signing, enumeration, object lengths and registration order (amends D645, D646) | active | M9 | D648 | — | [D647-m9-task-39-slice-3f-router-probe-run-r4-applied-multi-hash-pbkdf2-asymmetric-signing-enumeration-object-lengths-and-registration-order-amends-d645-d646.md](D647-m9-task-39-slice-3f-router-probe-run-r4-applied-multi-hash-pbkdf2-asymmetric-signing-enumeration-object-lengths-and-registration-order-amends-d645-d646.md) |
 | D648 | M9 Task 39 close-out: the router case's native run r2 applied, the 60-name universe, the 13 partial rows, and the inferences that remain (amends D647) | active | M9 | — | — | [D648-m9-task-39-close-out-the-router-case-s-native-run-r2-applied-the-60-name-universe-the-13-partial-rows-and-the-inferences-that-remain-amends-d647.md](D648-m9-task-39-close-out-the-router-case-s-native-run-r2-applied-the-60-name-universe-the-13-partial-rows-and-the-inferences-that-remain-amends-d647.md) |
+| D650 | M9 Task 40 slice 1: the console model to build, and native console probe r1 | active | M9 | — | — | [D650-m9-task-40-slice-1-the-console-model-to-build-and-native-console-probe-r1.md](D650-m9-task-40-slice-1-the-console-model-to-build-and-native-console-probe-r1.md) |
 
 <!-- index:end -->
