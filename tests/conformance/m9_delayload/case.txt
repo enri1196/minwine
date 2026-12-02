@@ -24,6 +24,10 @@
 # run: gh workflow run m9-inherit-windows.yml --ref master
 # -f programs=m9_delayload -f dlls=m9_delay_present -f runner=windows-2025
 # (build 26100).
+# Native run r1 (46939443469, m9-inherit-windows, windows-2025 build
+# 26100, built from 5f032a5, this source; docs/m9-evidence/
+# task41-delayload-case-r1-windows/m9_delayload/) compared all 201
+# lines (`m9 delayload: pass`, exit 0): it is the case's windows-evidence.
 exe = m9_delayload.exe
 files = m9_delay_present.dll
 since = M9
@@ -31,3 +35,4 @@ oracle = no
 timeout-seconds = 120
 profiles = no-display native-windows
 release-profiles = no-display native-windows
+windows-evidence = docs/m9-evidence/task41-delayload-case-r1-windows/m9_delayload
