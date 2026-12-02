@@ -31,13 +31,14 @@
 
 use nt_types::NtStatus;
 
+use crate::heap::HeapBlock;
 use crate::pool::{
     TpAllocPool, TpAllocTimer, TpReleaseTimer, TpSetPoolMaxThreads, TpSetPoolMinThreads, TpSetTimer, TpSimpleTryPost,
     TpWaitForTimer,
 };
 use crate::ptr::{addr_of, call2, fetch_add_u64, load_u32, load_u64, read_u64, store_u32, store_u64, write_u64};
+use crate::stubs;
 use crate::sync::{RtlAcquireSRWLockExclusive as lock, RtlReleaseSRWLockExclusive as unlock, RtlWakeAddressAll};
-use crate::{heap, stubs};
 
 /// A queue.
 mod q {
@@ -83,10 +84,6 @@ const NEVER: u32 = u32::MAX;
 /// `TP_CALLBACK_ENVIRON_V3`: version 3, its pool at offset 8.
 const ENV_SIZE: u64 = 72;
 
-fn zeroed(size: u64) -> u64 {
-    heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, size)
-}
-
 /// Drop a reference to queue `qp`; the last frees it, after signalling its
 /// event. Its pool stays (a pool is never released, as the default one).
 fn release_queue(qp: u64) {
@@ -95,9 +92,10 @@ fn release_queue(qp: u64) {
         if ev != 0 {
             stubs::NtSetEvent(ev, 0);
         }
-        heap::process_free(read_u64(qp + q::ENV));
+        // `timer_thread_env`'s environment, then the queue the program had.
+        drop(HeapBlock::from_raw(read_u64(qp + q::ENV)));
         store_u32(qp + q::MAGIC, 0);
-        heap::process_free(qp);
+        drop(HeapBlock::from_raw(qp));
     }
 }
 
@@ -144,7 +142,7 @@ fn finish(tm: u64) {
     TpReleaseTimer(read_u64(tm + t::TP));
     let ev = read_u64(tm + t::EVENT);
     store_u32(tm + t::MAGIC, 0);
-    heap::process_free(tm);
+    drop(HeapBlock::from_raw(tm));
     if ev != 0 {
         stubs::NtSetEvent(ev, 0);
     }
@@ -199,11 +197,12 @@ fn timer_thread_env(qp: u64) -> u64 {
         if TpAllocPool(addr_of(&mut pool), 0) == 0 {
             TpSetPoolMaxThreads(pool, 1);
             TpSetPoolMinThreads(pool, 1);
-            env = zeroed(ENV_SIZE);
-            if env != 0 {
-                store_u32(env, 3);
-                write_u64(env + 8, pool);
+            if let Some(e) = HeapBlock::new_zeroed(ENV_SIZE) {
+                store_u32(e.addr(), 3);
+                write_u64(e.addr() + 8, pool);
                 write_u64(qp + q::POOL, pool);
+                // The queue's until `release_queue`.
+                env = e.into_raw();
                 write_u64(qp + q::ENV, env);
             }
         }
@@ -218,13 +217,11 @@ pub extern "system" fn RtlCreateTimerQueue(out: u64) -> u32 {
     if out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let qp = zeroed(q::SIZE);
-    if qp == 0 {
-        return NtStatus::NO_MEMORY.to_raw();
-    }
-    store_u32(qp + q::MAGIC, QUEUE_MAGIC);
-    store_u64(qp + q::REFS, 1);
-    write_u64(out, qp);
+    let Some(queue) = HeapBlock::new_zeroed(q::SIZE) else { return NtStatus::NO_MEMORY.to_raw() };
+    store_u32(queue.addr() + q::MAGIC, QUEUE_MAGIC);
+    store_u64(queue.addr() + q::REFS, 1);
+    // The program's reference, until `release_queue` drops the last.
+    write_u64(out, queue.into_raw());
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -254,16 +251,15 @@ pub extern "system" fn RtlCreateTimer(
     } else {
         0
     };
-    let tm = zeroed(t::SIZE);
-    if tm == 0 {
-        return NtStatus::NO_MEMORY.to_raw();
-    }
+    let Some(timer) = HeapBlock::new_zeroed(t::SIZE) else { return NtStatus::NO_MEMORY.to_raw() };
     let mut tp = 0u64;
-    let s = TpAllocTimer(addr_of(&mut tp), fire as *const () as u64, tm, env);
+    let s = TpAllocTimer(addr_of(&mut tp), fire as *const () as u64, timer.addr(), env);
     if s != 0 {
-        heap::process_free(tm);
         return s;
     }
+    // The queue's list and the program's handle, until the timer is
+    // deleted.
+    let tm = timer.into_raw();
     store_u32(tm + t::MAGIC, TIMER_MAGIC);
     write_u64(tm + t::QUEUE, queue);
     write_u64(tm + t::TP, tp);

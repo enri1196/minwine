@@ -34,13 +34,14 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use nt_types::{Handle, NtStatus};
 
+use crate::heap::HeapBlock;
 use crate::ptr::{
     addr_of, call2, call3, call4, call5, fetch_add_u64, load_u32, load_u64, read_u64, store_u32, store_u64, write_u64,
 };
+use crate::stubs;
 use crate::sync::{
     RtlAcquireSRWLockExclusive as lock, RtlReleaseSRWLockExclusive as unlock, RtlWaitOnAddress, RtlWakeAddressAll,
 };
-use crate::{heap, stubs};
 
 // ------------------------------------------------------------ layouts
 
@@ -175,14 +176,10 @@ const DEFAULT_MAX: u32 = 500;
 const WAIT_TIMEOUT: u64 = 258;
 const NO_DEADLINE: u64 = u64::MAX;
 
-fn zeroed(size: u64) -> u64 {
-    heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, size)
-}
-
+/// Take back a pool, node, callback object or cleanup group this module
+/// handed out with `into_raw` (to the program or to a list), and free it.
 fn free(p: u64) {
-    if p != 0 {
-        heap::process_free(p);
-    }
+    drop(HeapBlock::from_raw(p));
 }
 
 fn now() -> u64 {
@@ -215,12 +212,11 @@ fn spawn(start: extern "system" fn(u64) -> u32, param: u64, reserve: u64, commit
 
 static DEFAULT_POOL: AtomicU64 = AtomicU64::new(0);
 
-fn new_pool() -> u64 {
-    let p = zeroed(pl::SIZE);
-    if p != 0 {
-        store_u32(p + pl::MAX, DEFAULT_MAX);
-    }
-    p
+/// A new pool, the program's (or the default's) until `free_pool`.
+fn new_pool() -> Option<HeapBlock> {
+    let p = HeapBlock::new_zeroed(pl::SIZE)?;
+    store_u32(p.addr() + pl::MAX, DEFAULT_MAX);
+    Some(p)
 }
 
 /// The default pool, made on first use.
@@ -229,16 +225,11 @@ fn default_pool() -> u64 {
     if p != 0 {
         return p;
     }
-    let n = new_pool();
-    if n == 0 {
-        return 0;
-    }
-    match DEFAULT_POOL.compare_exchange(0, n, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => n,
-        Err(other) => {
-            free(n);
-            other
-        }
+    let Some(n) = new_pool() else { return 0 };
+    match DEFAULT_POOL.compare_exchange(0, n.addr(), Ordering::AcqRel, Ordering::Acquire) {
+        // The default pool lives as long as the process.
+        Ok(_) => n.into_raw(),
+        Err(other) => other,
     }
 }
 
@@ -393,10 +384,10 @@ fn enqueue(o: u64, arg: u64, status: u64, information: u64) -> bool {
         store_u32(p + pl::FREE_COUNT, load_u32(p + pl::FREE_COUNT) - 1);
     } else {
         unlock(p + pl::LOCK);
-        n = zeroed(node::SIZE);
-        if n == 0 {
-            return false;
-        }
+        // The queue's, then the free list's, until `keep_node` or
+        // `free_pool` frees it.
+        let Some(fresh) = HeapBlock::new_zeroed(node::SIZE) else { return false };
+        n = fresh.into_raw();
         lock(p + pl::LOCK);
     }
     write_u64(n + node::NEXT, 0);
@@ -556,11 +547,12 @@ fn new_object(out: u64, kind: u32, callback: u64, context: u64, e: u64) -> u32 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let p = env_pool(e);
-    let o = zeroed(obj::SIZE);
-    if p == 0 || o == 0 {
-        free(o);
+    if p == 0 {
         return NtStatus::NO_MEMORY.to_raw();
     }
+    let Some(object) = HeapBlock::new_zeroed(obj::SIZE) else { return NtStatus::NO_MEMORY.to_raw() };
+    // The creator's reference, until `release` drops the last.
+    let o = object.into_raw();
     store_u32(o + obj::KIND, kind);
     write_u64(o + obj::CALLBACK, callback);
     write_u64(o + obj::CONTEXT, context);
@@ -646,11 +638,9 @@ pub extern "system" fn TpAllocPool(out: u64, _reserved: u64) -> u32 {
     if out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let p = new_pool();
-    if p == 0 {
-        return NtStatus::NO_MEMORY.to_raw();
-    }
-    write_u64(out, p);
+    let Some(p) = new_pool() else { return NtStatus::NO_MEMORY.to_raw() };
+    // The program's, for `TpReleasePool`.
+    write_u64(out, p.into_raw());
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -1005,20 +995,24 @@ fn free_slot() -> Option<(u64, u64)> {
         unlock(w + waiter::LOCK);
         w = read_u64(w + waiter::NEXT);
     }
-    let w = zeroed(waiter::SIZE);
+    let Some(waiter) = HeapBlock::new_zeroed(waiter::SIZE) else {
+        unlock(waiters_lock());
+        return None;
+    };
     let mut wake = 0u64;
-    if w == 0 || stubs::NtCreateEvent(addr_of(&mut wake), nt_types::sync::event::ALL_ACCESS, 0, 1, 0) != 0 {
-        free(w);
+    if stubs::NtCreateEvent(addr_of(&mut wake), nt_types::sync::event::ALL_ACCESS, 0, 1, 0) != 0 {
         unlock(waiters_lock());
         return None;
     }
+    let w = waiter.addr();
     write_u64(w + waiter::WAKE, wake);
     if !spawn(wait_thread, w, 0, 0) {
         stubs::NtClose(wake);
-        free(w);
         unlock(waiters_lock());
         return None;
     }
+    // Its thread's and the waiter list's for the rest of the process.
+    let _ = waiter.into_raw();
     write_u64(w + waiter::NEXT, WAITERS.load(Ordering::Acquire));
     WAITERS.store(w, Ordering::Release);
     lock(w + waiter::LOCK);
@@ -1169,11 +1163,9 @@ pub extern "system" fn TpAllocCleanupGroup(out: u64) -> u32 {
     if out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let g = zeroed(group::SIZE);
-    if g == 0 {
-        return NtStatus::NO_MEMORY.to_raw();
-    }
-    write_u64(out, g);
+    let Some(g) = HeapBlock::new_zeroed(group::SIZE) else { return NtStatus::NO_MEMORY.to_raw() };
+    // The program's, for `TpReleaseCleanupGroup`.
+    write_u64(out, g.into_raw());
     NtStatus::SUCCESS.to_raw()
 }
 

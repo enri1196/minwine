@@ -8,6 +8,7 @@ use nt_types::{Handle, NtStatus};
 use rtl::version::{self, Version};
 
 use crate::critsec;
+use crate::heap::HeapBlock;
 use crate::peb;
 use crate::ptr::{self, addr_of, read_u8, read_u16, read_u32, read_u64, write_u8, write_u16, write_u32, write_u64};
 use crate::stubs;
@@ -22,11 +23,10 @@ pub(crate) fn params() -> u64 {
 /// `PEB.TlsExpansionBitmap` (kernelbase's `TlsAlloc` uses them).
 pub(crate) fn init() -> bool {
     let peb = peb();
-    let lock = crate::heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, nt_types::layout::critical_section::SIZE as u64);
-    let bitmaps = crate::heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, 32);
-    if lock == 0 || bitmaps == 0 {
-        return false;
-    }
+    let lock = HeapBlock::new_zeroed(nt_types::layout::critical_section::SIZE as u64);
+    let (Some(lock), Some(bitmaps)) = (lock, HeapBlock::new_zeroed(32)) else { return false };
+    // The PEB's for the rest of the process.
+    let (lock, bitmaps) = (lock.into_raw(), bitmaps.into_raw());
     critsec::RtlInitializeCriticalSection(lock);
     write_u64(peb + p::FAST_PEB_LOCK as u64, lock);
     write_u32(bitmaps, 64);

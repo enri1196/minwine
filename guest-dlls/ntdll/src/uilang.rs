@@ -30,9 +30,10 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use nt_types::layout::teb;
 use rtl::uilang::{self, Form, Ids};
 
+use crate::heap::HeapBlock;
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock};
 use crate::ptr::{self, addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
-use crate::{heap, stubs};
+use crate::stubs;
 
 const SUCCESS: u32 = 0;
 const UNSUCCESSFUL: u32 = 0xC000_0001;
@@ -55,7 +56,6 @@ const MUI_MACHINE_LANGUAGE_SETTINGS: u32 = 0x400;
 const THREAD_BLOCK: u64 = 94;
 const USER_BLOCK: u64 = 16;
 const MERGED_BLOCK: u64 = 214;
-const HEAP_ZERO_MEMORY: u32 = 0x8;
 
 /// What `RtlGetUILanguageInfo` answers for an installed language (r1
 /// `nt-RtlGetUILanguageInfo-en-US`: 0x171).
@@ -79,31 +79,33 @@ fn read_block(p: u64) -> Ids {
     out
 }
 
-/// A new zeroed block of `size` bytes holding `ids`; 0 when out of memory.
-fn new_block(size: u64, ids: &[u16]) -> u64 {
-    let p = heap::process_alloc(HEAP_ZERO_MEMORY, size);
-    if p != 0 {
-        let n = ids.len().min((size as usize - 2) / 2);
-        write_u16(p, n as u16);
-        for (i, &id) in ids.iter().take(n).enumerate() {
-            write_u16(p + 2 + 2 * i as u64, id);
-        }
+/// A new zeroed block of `size` bytes holding `ids`; `None` when out of
+/// memory.
+fn new_block(size: u64, ids: &[u16]) -> Option<HeapBlock> {
+    let b = HeapBlock::new_zeroed(size)?;
+    let n = ids.len().min((size as usize - 2) / 2);
+    write_u16(b.addr(), n as u16);
+    for (i, &id) in ids.iter().take(n).enumerate() {
+        write_u16(b.addr() + 2 + 2 * i as u64, id);
     }
-    p
+    Some(b)
+}
+
+/// Free a list block a TEB slot or a snapshot held.
+fn free_block(p: u64) {
+    drop(HeapBlock::from_raw(p));
 }
 
 /// Put a new block holding `ids` (none when empty) in TEB slot `offset`,
 /// then free the old one unless `keep_old`; the old block.
 fn replace(offset: usize, size: u64, ids: &[u16], keep_old: bool) -> Result<u64, u32> {
     let slot = teb_slot(offset);
-    let new = if ids.is_empty() { 0 } else { new_block(size, ids) };
-    if !ids.is_empty() && new == 0 {
-        return Err(NO_MEMORY);
-    }
+    let new = if ids.is_empty() { None } else { Some(new_block(size, ids).ok_or(NO_MEMORY)?) };
     let old = read_u64(slot);
-    write_u64(slot, new);
-    if old != 0 && !keep_old {
-        heap::process_free(old);
+    // The thread's (its TEB's) until replaced or cleaned up.
+    write_u64(slot, new.map_or(0, HeapBlock::into_raw));
+    if !keep_old {
+        free_block(old);
     }
     Ok(old)
 }
@@ -520,7 +522,7 @@ pub extern "system" fn RtlCleanUpTEBLangLists() {
         let p = read_u64(slot);
         if p != 0 {
             write_u64(slot, 0);
-            heap::process_free(p);
+            free_block(p);
         }
     }
     write_u32(teb_slot(teb::MUI_IMPERSONATION), 0);
@@ -572,7 +574,8 @@ fn set_thread(flags: u32, list: u64, num: u64, snapshot: u64) -> u32 {
     if snapshot != 0 {
         // The previous block is the snapshot; an empty list gets an empty
         // block, so a snapshot is never NULL (r1 `set2-null`: snap=set).
-        let snap = if old != 0 { old } else { new_block(THREAD_BLOCK, &[]) };
+        // The caller's, for `RtlRestoreThreadPreferredUILanguages`.
+        let snap = if old != 0 { old } else { new_block(THREAD_BLOCK, &[]).map_or(0, HeapBlock::into_raw) };
         write_u64(snapshot, snap);
     }
     if num != 0 && !ids.is_empty() {
@@ -610,10 +613,10 @@ pub extern "system" fn RtlRestoreThreadPreferredUILanguages(snapshot: u64) -> u8
     let keep = !read_block(snapshot).is_empty();
     write_u64(slot, if keep { snapshot } else { 0 });
     if !keep {
-        heap::process_free(snapshot);
+        free_block(snapshot);
     }
-    if old != 0 && old != snapshot {
-        heap::process_free(old);
+    if old != snapshot {
+        free_block(old);
     }
     1
 }

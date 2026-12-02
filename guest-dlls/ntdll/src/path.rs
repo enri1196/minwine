@@ -12,7 +12,7 @@ use nt_types::layout::{object_attributes as oa, process_parameters as pp};
 use nt_types::{Handle, NtStatus};
 use rtl::path::{self, PathError};
 
-use crate::heap;
+use crate::heap::HeapBlock;
 use crate::process::{RtlAcquirePebLock, RtlReleasePebLock, params};
 use crate::ptr::{self, addr_of, read_u16, read_u64, write_u16, write_u64};
 use crate::strings::{Str, get, set};
@@ -20,25 +20,25 @@ use crate::stubs;
 
 /// A heap scratch buffer of UTF-16 units, freed on drop.
 pub(crate) struct Scratch {
-    addr: u64,
+    block: HeapBlock,
     len: usize,
 }
 
 impl Scratch {
     pub(crate) fn new(units: usize) -> Option<Scratch> {
-        let addr = heap::process_alloc(0, 2 * units.max(1) as u64);
-        (addr != 0).then_some(Scratch { addr, len: units })
+        let block = HeapBlock::new(2 * units.max(1) as u64)?;
+        Some(Scratch { block, len: units })
     }
 
     pub(crate) fn slice(&mut self) -> &mut [u16] {
-        ptr::u16_slice_mut(self.addr, self.len)
+        ptr::u16_slice_mut(self.block.addr(), self.len)
     }
 }
 
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        heap::process_free(self.addr);
-    }
+/// Free the buffer of an NT path string `RtlDosPathNameToNtPathName_U*`
+/// made, at `nt`.
+fn free_nt(nt: u64) {
+    drop(HeapBlock::from_raw(read_u64(nt + 8)));
 }
 
 /// Copy `n` guest units at `addr` into a scratch buffer.
@@ -158,10 +158,9 @@ fn to_nt(name: u64, len: usize, nt: u64, file_part: u64) -> NtStatus {
         Ok(v) => v,
         Err(e) => return status(e),
     };
-    let buf = heap::process_alloc(0, 2 * (nt_len as u64 + 1));
-    if buf == 0 {
-        return NtStatus::NO_MEMORY;
-    }
+    let Some(nt_buf) = HeapBlock::new(2 * (nt_len as u64 + 1)) else { return NtStatus::NO_MEMORY };
+    // The caller's, for `RtlFreeUnicodeString`.
+    let buf = nt_buf.into_raw();
     copy_out(buf, &mut out, nt_len);
     set(nt, Str { len: 2 * nt_len as u16, max: 2 * nt_len as u16 + 2, buf });
     if file_part != 0
@@ -271,7 +270,7 @@ pub extern "system" fn RtlSetCurrentDirectory_U(name: u64) -> u32 {
         dos[len] = b'\\' as u16;
         len += 1;
     }
-    let dos_addr = out.addr;
+    let dos_addr = out.block.addr();
     // Open it by its NT path, without the separator (but a root's), so a
     // missing directory is a missing name.
     let mut nt = [0u64; 2];
@@ -292,7 +291,7 @@ pub extern "system" fn RtlSetCurrentDirectory_U(name: u64) -> u32 {
         share::READ | share::WRITE,
         options::FILE_DIRECTORY_FILE | options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_OPEN_FOR_BACKUP_INTENT,
     );
-    heap::process_free(read_u64(addr_of(&mut nt) + 8));
+    free_nt(addr_of(&mut nt));
     if st != 0 {
         return st;
     }
@@ -331,7 +330,7 @@ pub extern "system" fn RtlDoesFileExists_U(name: u64) -> u8 {
     attrs[oa::ATTRIBUTES..oa::ATTRIBUTES + 4].copy_from_slice(&OBJ_CASE_INSENSITIVE.to_le_bytes());
     let mut basic = [0u64; 5];
     let st = stubs::NtQueryAttributesFile(addr_of(&mut attrs), addr_of(&mut basic));
-    heap::process_free(read_u64(addr_of(&mut nt) + 8));
+    free_nt(addr_of(&mut nt));
     (st == 0) as u8
 }
 

@@ -13,6 +13,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use nt_types::NtStatus;
 use nt_types::layout::teb;
 
+use crate::heap::HeapBlock;
 use crate::ptr::{self, read_u64, write_u64};
 use crate::sync;
 
@@ -57,18 +58,16 @@ fn data(create: bool) -> Option<u64> {
     if d != 0 || !create {
         return (d != 0).then_some(d);
     }
-    let d = crate::heap::process_alloc(rtl::heap::HEAP_ZERO_MEMORY, 8 * FLS_SLOTS as u64);
-    if d == 0 {
-        return None;
-    }
+    let array = HeapBlock::new_zeroed(8 * FLS_SLOTS as u64)?;
+    let d = array.addr();
     lock();
     let listed = ARRAYS.iter().any(|a| a.compare_exchange(0, d, Ordering::AcqRel, Ordering::Relaxed).is_ok());
     unlock();
     if !listed {
-        crate::heap::process_free(d);
         return None;
     }
-    write_u64(at, d);
+    // The thread's (its TEB's) until FLS_FREE.
+    write_u64(at, array.into_raw());
     Some(d)
 }
 
@@ -163,6 +162,6 @@ pub extern "system" fn RtlProcessFlsData(d: u64, flags: u32) {
         if read_u64(at) == d {
             write_u64(at, 0);
         }
-        crate::heap::process_free(d);
+        drop(HeapBlock::from_raw(d));
     }
 }

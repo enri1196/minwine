@@ -7,7 +7,7 @@
 use nt_types::NtStatus;
 use rtl::{case, compare};
 
-use crate::heap;
+use crate::heap::HeapBlock;
 use crate::ptr::{self, read_u16, read_u64, write_u16, write_u64};
 
 /// A counted string's header.
@@ -43,9 +43,11 @@ fn boolean(b: bool) -> u8 {
     b as u8
 }
 
-/// Allocate from the process heap; 0 on failure.
-pub(crate) fn alloc(size: u64) -> u64 {
-    heap::process_alloc(0, size)
+/// A new buffer of `size` bytes for a string the caller owns and frees
+/// with `RtlFreeUnicodeString` or `RtlFreeAnsiString` ([`free_string`]
+/// takes it back); `None` without memory.
+pub(crate) fn caller_buffer(size: u64) -> Option<u64> {
+    HeapBlock::new(size).map(HeapBlock::into_raw)
 }
 
 /// Largest `Length` of an initialized `UNICODE_STRING` (`MAXUSHORT & ~1`
@@ -265,10 +267,7 @@ pub extern "system" fn RtlDowncaseUnicodeChar(c: u16) -> u16 {
 fn destination(dst: u64, alloc: u8, need: u16, max: u16) -> Result<Str, NtStatus> {
     let mut d = get(dst);
     if alloc != 0 {
-        let b = crate::strings::alloc(max as u64);
-        if b == 0 {
-            return Err(NtStatus::NO_MEMORY);
-        }
+        let b = caller_buffer(max as u64).ok_or(NtStatus::NO_MEMORY)?;
         d = Str { len: 0, max, buf: b };
     } else if d.max < need {
         return Err(NtStatus::BUFFER_OVERFLOW);
@@ -366,10 +365,7 @@ pub extern "system" fn RtlCreateUnicodeString(dst: u64, src: u64) -> u8 {
     if bytes > MAX_UNICODE {
         return 0;
     }
-    let b = alloc(bytes as u64 + 2);
-    if b == 0 {
-        return 0;
-    }
+    let Some(b) = caller_buffer(bytes as u64 + 2) else { return 0 };
     ptr::copy(b, src, bytes as u64 + 2);
     set(dst, Str { len: bytes as u16, max: bytes as u16 + 2, buf: b });
     1
@@ -409,10 +405,7 @@ pub extern "system" fn RtlDuplicateUnicodeString(flags: u32, src: u64, dst: u64)
     if max > 0xFFFF {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    let b = alloc(max.max(2) as u64);
-    if b == 0 {
-        return NtStatus::NO_MEMORY.to_raw();
-    }
+    let Some(b) = caller_buffer(max.max(2) as u64) else { return NtStatus::NO_MEMORY.to_raw() };
     ptr::copy(b, s.buf, s.len as u64);
     if terminator != 0 {
         write_u16(b + s.len as u64, 0);
@@ -421,11 +414,10 @@ pub extern "system" fn RtlDuplicateUnicodeString(flags: u32, src: u64, dst: u64)
     NtStatus::SUCCESS.to_raw()
 }
 
-fn free_string(s: u64) {
-    let st = get(s);
-    if st.buf != 0 {
-        heap::process_free(st.buf);
-    }
+pub(crate) fn free_string(s: u64) {
+    // A `caller_buffer`, or a buffer the program allocated on the process
+    // heap as the API contract asks.
+    drop(HeapBlock::from_raw(get(s).buf));
     set(s, Str { len: 0, max: 0, buf: 0 });
 }
 

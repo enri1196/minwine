@@ -33,9 +33,10 @@ use nt_types::layout::{ldr_data_table_entry as le, object_attributes as oa};
 use rtl::mui::{self, Config, Key, Step};
 use rtl::uilang;
 
+use crate::heap::HeapBlock;
 use crate::image::{LdrFindEntryForAddress, RtlImageNtHeader};
 use crate::ptr::{addr_of, read_u16, read_u32, read_u64, write_u16, write_u32, write_u64};
-use crate::{heap, stubs, sync};
+use crate::{stubs, sync};
 
 const DATA: u32 = 0xC000_0089;
 const TYPE: u32 = 0xC000_008A;
@@ -343,7 +344,8 @@ fn map_file(path: u64) -> Result<(u64, u64), u32> {
         share::READ | share::DELETE,
         options::FILE_SYNCHRONOUS_IO_NONALERT | options::FILE_NON_DIRECTORY_FILE,
     );
-    heap::process_free(nt[1]);
+    // The NT path's buffer, `RtlDosPathNameToNtPathName_U`'s.
+    drop(HeapBlock::from_raw(nt[1]));
     if s != 0 {
         return Err(s);
     }
@@ -1149,7 +1151,7 @@ fn file_exists(path: u64) -> bool {
     // FILE_BASIC_INFORMATION: four times, then FileAttributes at 32.
     let mut info = [0u64; 5];
     let s = stubs::NtQueryAttributesFile(addr_of(&mut attrs), addr_of(&mut info));
-    heap::process_free(nt[1]);
+    drop(HeapBlock::from_raw(nt[1]));
     s == 0 && info[4] as u32 & 0x10 == 0
 }
 

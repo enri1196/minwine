@@ -41,6 +41,7 @@ use nt_types::{Handle, NtStatus};
 use rtl::except::{Dispatched, DispatcherContext, Env, HandlerCall, Lookup, ScopeEnv};
 use rtl::unwind::{self, Context, Error, Memory, RuntimeFunction, UNW_FLAG_NHANDLER};
 
+use crate::heap::HeapBlock;
 use crate::ptr::{self, addr_of, read_u32, read_u64, write_u32, write_u64};
 use crate::{functable, stubs, sync};
 
@@ -1059,10 +1060,8 @@ static VECTORED: [Vectored; 2] = [const {
 
 fn add_vectored(list: usize, first: u32, handler: u64) -> u64 {
     let l = &VECTORED[list];
-    let entry = crate::heap::process_alloc(0, 16);
-    if entry == 0 {
-        return 0;
-    }
+    let Some(block) = HeapBlock::new(16) else { return 0 };
+    let entry = block.addr();
     write_u64(entry, crate::process::RtlEncodePointer(handler));
     write_u64(entry + 8, list as u64);
     sync::RtlAcquireSRWLockExclusive(l.lock.as_ptr() as u64);
@@ -1078,10 +1077,10 @@ fn add_vectored(list: usize, first: u32, handler: u64) -> u64 {
     }
     sync::RtlReleaseSRWLockExclusive(l.lock.as_ptr() as u64);
     if !added {
-        crate::heap::process_free(entry);
         return 0;
     }
-    entry
+    // The list's, and the program's handle, until `remove_vectored`.
+    block.into_raw()
 }
 
 fn remove_vectored(list: usize, handle: u64) -> u32 {
@@ -1098,7 +1097,7 @@ fn remove_vectored(list: usize, handle: u64) -> u32 {
     sync::RtlReleaseSRWLockExclusive(l.lock.as_ptr() as u64);
     match found {
         Some(_) => {
-            crate::heap::process_free(handle);
+            drop(HeapBlock::from_raw(handle));
             1
         }
         None => 0,
