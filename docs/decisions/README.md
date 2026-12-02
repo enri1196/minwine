@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-646 entries: 635 active, 11 superseded.
+647 entries: 636 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -671,5 +671,6 @@ is in `claude.md`, section "Decisions".
 | D656 | M9 Task 40 slice 7: UCRT conio: console handles, the getch family, pushback, cgets, cputs, and the conio printf and scanf entries | active | M9 | D658 | — | [D656-m9-task-40-slice-7-ucrt-conio-console-handles-getch-family-pushback-cgets-cputs-and-the-conio-printf-and-scanf-entries.md](D656-m9-task-40-slice-7-ucrt-conio-console-handles-getch-family-pushback-cgets-cputs-and-the-conio-printf-and-scanf-entries.md) |
 | D657 | M9 Task 40: console probe r2, the points D651 to D656 leave to check | active | M9 | — | — | [D657-m9-task-40-console-probe-r2-the-points-d651-to-d656-leave-to-check.md](D657-m9-task-40-console-probe-r2-the-points-d651-to-d656-leave-to-check.md) |
 | D658 | M9 Task 40: console probe r2 applied: device names, unprocessed output, screen-buffer calls, NULL std handles and pushback (amends D651, D653, D655, D656) | active | M9 | — | — | [D658-m9-task-40-console-probe-r2-applied-device-names-unprocessed-output-screen-buffer-calls-null-std-handles-and-pushback-amends-d651-d653-d655-d656.md](D658-m9-task-40-console-probe-r2-applied-device-names-unprocessed-output-screen-buffer-calls-null-std-handles-and-pushback-amends-d651-d653-d655-d656.md) |
+| D659 | M9 Task 40: console probe r3, where a short read's remainder lives, and the cgets-sizes family rerun | active | M9 | — | — | [D659-m9-task-40-console-probe-r3-where-a-short-read-s-remainder-lives-and-the-cgets-sizes-family-rerun.md](D659-m9-task-40-console-probe-r3-where-a-short-read-s-remainder-lives-and-the-cgets-sizes-family-rerun.md) |
 
 <!-- index:end -->
