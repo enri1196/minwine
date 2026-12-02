@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-639 entries: 628 active, 11 superseded.
+641 entries: 630 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -664,5 +664,7 @@ is in `claude.md`, section "Decisions".
 | D648 | M9 Task 39 close-out: the router case's native run r2 applied, the 60-name universe, the 13 partial rows, and the inferences that remain (amends D647) | active | M9 | — | — | [D648-m9-task-39-close-out-the-router-case-s-native-run-r2-applied-the-60-name-universe-the-13-partial-rows-and-the-inferences-that-remain-amends-d647.md](D648-m9-task-39-close-out-the-router-case-s-native-run-r2-applied-the-60-name-universe-the-13-partial-rows-and-the-inferences-that-remain-amends-d647.md) |
 | D650 | M9 Task 40 slice 1: the console model to build, and native console probe r1 | active | M9 | D651 | — | [D650-m9-task-40-slice-1-the-console-model-to-build-and-native-console-probe-r1.md](D650-m9-task-40-slice-1-the-console-model-to-build-and-native-console-probe-r1.md) |
 | D651 | M9 Task 40 slice 2: console probe r1 applied: the console record, handles, names, modes, code pages, title and size (amends D650) | active | M9 | — | — | [D651-m9-task-40-slice-2-console-probe-r1-applied-the-console-record-handles-names-modes-code-pages-title-and-size-amends-d650.md](D651-m9-task-40-slice-2-console-probe-r1-applied-the-console-record-handles-names-modes-code-pages-title-and-size-amends-d650.md) |
+| D652 | M9 Task 40 slice 3: console input: the terminal's state, VT input to records, cooked and raw reads, and waits | active | M9 | — | — | [D652-m9-task-40-slice-3-console-input-the-terminal-s-state-vt-input-to-records-cooked-and-raw-reads-and-waits.md](D652-m9-task-40-slice-3-console-input-the-terminal-s-state-vt-input-to-records-cooked-and-raw-reads-and-waits.md) |
+| D653 | M9 Task 40 slice 4: console output: code-page conversion, processed and VT output, and a shadow screen buffer | active | M9 | — | — | [D653-m9-task-40-slice-4-console-output-code-page-conversion-processed-and-vt-output-and-a-shadow-screen-buffer.md](D653-m9-task-40-slice-4-console-output-code-page-conversion-processed-and-vt-output-and-a-shadow-screen-buffer.md) |
 
 <!-- index:end -->
