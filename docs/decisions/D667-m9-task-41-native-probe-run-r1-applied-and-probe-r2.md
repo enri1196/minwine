@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D668
 - **Superseded by:** —
 
 **Decision.** This entry applies D666's run r1. It fixes what slices 2 to 5

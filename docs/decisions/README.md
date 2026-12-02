@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-655 entries: 644 active, 11 superseded.
+656 entries: 645 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -220,7 +220,7 @@ is in `claude.md`, section "Decisions".
 | D193 | Locale names: ucrtbase amendment to D107 (M8b Task 18) | active | M8b | D203 | — | [D193-locale-names-ucrtbase-amendment-to-d107-m8b-task-18.md](D193-locale-names-ucrtbase-amendment-to-d107-m8b-task-18.md) |
 | D194 | The python corpus case stays needs=M9 (M8b Task 19) | active | M8b | — | — | [D194-the-python-corpus-case-stays-needsm9-m8b-task-19.md](D194-the-python-corpus-case-stays-needsm9-m8b-task-19.md) |
 | D195 | bcrypt.dll moves to M9 as a whole (M8b Task 19 follow-up to D194) | active | M8b | — | — | [D195-bcryptdll-moves-to-m9-as-a-whole-m8b-task-19-follow-up-to-d194.md](D195-bcryptdll-moves-to-m9-as-a-whole-m8b-task-19-follow-up-to-d194.md) |
-| D196 | Retained resources/messages: reconcile the historical list and revalidate (M8b Task 21) | active | M8b | — | — | [D196-retained-resourcesmessages-reconcile-the-historical-list-and-revalidate-m8b-task-21.md](D196-retained-resourcesmessages-reconcile-the-historical-list-and-revalidate-m8b-task-21.md) |
+| D196 | Retained resources/messages: reconcile the historical list and revalidate (M8b Task 21) | active | M8b | D668 | — | [D196-retained-resourcesmessages-reconcile-the-historical-list-and-revalidate-m8b-task-21.md](D196-retained-resourcesmessages-reconcile-the-historical-list-and-revalidate-m8b-task-21.md) |
 | D197 | Retained version functions: existing implementation and unverified defaults (M8b Task 21) | active | M8b | — | — | [D197-retained-version-functions-existing-implementation-and-unverified-defaults-m8b-task-21.md](D197-retained-version-functions-existing-implementation-and-unverified-defaults-m8b-task-21.md) |
 | D198 | Retained CRT functions: existing implementation and unverified defaults (M8b Task 21) | active | M8b | — | — | [D198-retained-crt-functions-existing-implementation-and-unverified-defaults-m8b-task-21.md](D198-retained-crt-functions-existing-implementation-and-unverified-defaults-m8b-task-21.md) |
 | D199 | Correction: the retained-row snapshot is stale (M8b Task 21) | active | M8b | — | — | [D199-correction-the-retained-row-snapshot-is-stale-m8b-task-21.md](D199-correction-the-retained-row-snapshot-is-stale-m8b-task-21.md) |
@@ -679,6 +679,7 @@ is in `claude.md`, section "Decisions".
 | D664 | M9 Task 40: RtlConsoleMultiByteToUnicodeN applied: the ANSI code page, a control-character flag, and truncation without error (amends D663) | active | M9 | — | — | [D664-m9-task-40-rtlconsolemultibytetounicoden-applied-the-ansi-code-page-a-control-character-flag-and-truncation-without-error-amends-d663.md](D664-m9-task-40-rtlconsolemultibytetounicoden-applied-the-ansi-code-page-a-control-character-flag-and-truncation-without-error-amends-d663.md) |
 | D665 | M9 Task 40 close-out: a terminal-backed console replaces D57's no-console model; the recorded differences and the interpretations that remain (amends D57) | active | M9 | — | — | [D665-m9-task-40-close-out-a-terminal-backed-console-replaces-d57-s-no-console-model-the-recorded-differences-and-the-interpretations-that-remain-amends-d57.md](D665-m9-task-40-close-out-a-terminal-backed-console-replaces-d57-s-no-console-model-the-recorded-differences-and-the-interpretations-that-remain-amends-d57.md) |
 | D666 | M9 Task 41 slice 1: the UI-language model to build, and native probes r1 | active | M9 | — | — | [D666-m9-task-41-slice-1-the-ui-language-model-to-build-and-native-probes-r1.md](D666-m9-task-41-slice-1-the-ui-language-model-to-build-and-native-probes-r1.md) |
-| D667 | M9 Task 41: native probe run r1 applied, and probe r2 | active | M9 | — | — | [D667-m9-task-41-native-probe-run-r1-applied-and-probe-r2.md](D667-m9-task-41-native-probe-run-r1-applied-and-probe-r2.md) |
+| D667 | M9 Task 41: native probe run r1 applied, and probe r2 | active | M9 | D668 | — | [D667-m9-task-41-native-probe-run-r1-applied-and-probe-r2.md](D667-m9-task-41-native-probe-run-r1-applied-and-probe-r2.md) |
+| D668 | M9 Task 41: native probe run r2 applied, and the private rows without authority (amends D667 and D196) | active | M9 | — | — | [D668-m9-task-41-native-probe-run-r2-applied-and-the-private-rows-without-authority.md](D668-m9-task-41-native-probe-run-r2-applied-and-the-private-rows-without-authority.md) |
 
 <!-- index:end -->

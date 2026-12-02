@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-06
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D668
 - **Superseded by:** —
 
 Recorded 2026-11-06. Start: master
