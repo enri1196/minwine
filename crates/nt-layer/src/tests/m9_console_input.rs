@@ -30,7 +30,13 @@ fn with_console(name: &str) -> (T, std::fs::File) {
     sys::tty::set_window_size(pty.master.as_fd(), sys::tty::WinSize { cols: 80, rows: 25 }).unwrap();
     let mut t = T::new(name);
     t.b.create_console(pty.slave, &[], [true; 3]).unwrap();
-    (t, std::fs::File::from(pty.master))
+    // As a pseudoconsole starts (D653 item 3), as r1's ran.
+    t.b.console().unwrap().start_pseudoconsole();
+    let mut master = std::fs::File::from(pty.master);
+    let mut start = [0u8; 10];
+    master.read_exact(&mut start).unwrap();
+    assert_eq!(&start, b"\x1b[2J\x1b[m\x1b[H");
+    (t, master)
 }
 
 fn units(s: &str) -> Vec<u16> {
@@ -619,14 +625,16 @@ fn the_terminal_is_taken_at_the_first_input_use_and_restored_by_the_last_to_leav
     let cooked = sys::tty::tcgetattr(pty.slave.as_fd()).unwrap();
     let mut t = T::new("cin-termios");
     t.b.create_console(pty.slave.try_clone().unwrap(), &[], [true; 3]).unwrap();
-    // Output and queries leave it alone (D650 item 1).
+    // Output and queries leave it alone (D650 item 1); a write never asks
+    // for the cursor (D653 item 3).
     assert_eq!(t.write(STD_OUTPUT, b"x", None), NtStatus::SUCCESS);
     assert_eq!(t.ci(STD_INPUT, op::GET_MODE, &[], 4), NtStatus::SUCCESS);
     assert_eq!(sys::tty::tcgetattr(pty.slave.as_fd()).unwrap(), cooked);
-    // An input mode change takes it (raw input).
+    // An input mode change takes it (raw input, and the output side with
+    // it: D653 item 2).
     t.set_in_mode(STD_INPUT, 0x1F7);
     let raw = sys::tty::tcgetattr(pty.slave.as_fd()).unwrap();
-    assert_eq!(raw, cooked.raw_input());
+    assert_eq!(raw, cooked.raw_input().raw_output());
     // Another process attached; the first to leave restores nothing.
     let mut other = T::new("cin-termios-2");
     other.b.attach_existing_console(t.b.console().unwrap()).unwrap();

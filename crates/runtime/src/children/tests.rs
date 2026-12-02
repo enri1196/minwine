@@ -179,13 +179,13 @@ fn a_console_section_and_console_records_round_trip_and_are_checked() {
     let with_console = |f: fn(&mut Bootstrap)| {
         let mut b = sample(8);
         b.console = Some(ConsoleSource { record_fd: 6, tty_fd: 7 });
-        for (value, output) in [(0x404u64, false), (0x408, true)] {
+        for (value, output, screen) in [(0x404u64, false, 0), (0x408, true, 0), (0x40C, true, 3)] {
             b.handles.push(HandleRecord {
                 value,
                 access: 0x0012_019F,
                 inherit: true,
                 protect: false,
-                object: Inherited::Console { output },
+                object: Inherited::Console { output, screen },
             });
         }
         f(&mut b);
@@ -212,7 +212,8 @@ fn a_console_section_and_console_records_round_trip_and_are_checked() {
     needle.extend(0x0012_019Fu32.to_le_bytes());
     let at = good.windows(needle.len()).position(|w| w == needle.as_slice()).unwrap() + 24;
     let mut bad = good.clone();
-    bad[at] = 2;
+    // 1 + a slot past the console's screen buffers (D653 item 4).
+    bad[at] = 1 + nt_layer::console::MAX_SCREENS as u8;
     assert_eq!(malformed(decode(&bad, 8)), "unknown console buffer");
     let (sec, t) = *sections(&good).last().unwrap();
     assert_eq!(t, tag::CONSOLE);

@@ -6,13 +6,16 @@
 //! through the private call `MinwineConsole` (`nt_types::console`), which
 //! answers `STATUS_INVALID_HANDLE` (error 6) without a console: modes,
 //! code pages, the title, the screen buffer's size, window and cursor.
-//! `WriteConsoleW` and `WriteConsoleA` write to the console's terminal with
-//! `NtWriteFile` (UTF-8 for the wide call, the bytes as they are for the
-//! ANSI call) until slice 4's output conversion (TODO(D653)). Slice 3's
-//! input (D652) is real: `ReadConsoleW`/`A` (cooked and character reads),
-//! `PeekConsoleInput*`, `ReadConsoleInput*` and their `Ex` forms,
+//! Slice 3's input (D652) is real: `ReadConsoleW`/`A` (cooked and character
+//! reads), `PeekConsoleInput*`, `ReadConsoleInput*` and their `Ex` forms,
 //! `GetNumberOfConsoleInputEvents`, `FlushConsoleInputBuffer` and
-//! `WriteConsoleInput*`. Every other console call keeps D57's answer.
+//! `WriteConsoleInput*`. Slice 4's output (D653, D658) is real too:
+//! `WriteConsoleW`/`A` through the output code page and mode onto the
+//! shadow screen buffer, and the screen-buffer calls on it
+//! (`Read`/`WriteConsoleOutput*`, `FillConsoleOutput*`,
+//! `ScrollConsoleScreenBuffer*`, `SetConsoleTextAttribute`,
+//! `CreateConsoleScreenBuffer`, `SetConsoleActiveScreenBuffer`). Every
+//! other console call keeps D57's answer.
 //! `SetConsoleCtrlHandler` keeps a working handler list (no event arrives
 //! before slice 5).
 
@@ -20,13 +23,12 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::ptr::{self, addr_of, read_u32, write_u8, write_u16, write_u32, write_u64};
 use nt_types::console::{
-    INPUT_RECORD_SIZE, MAX_TRANSFER, MAX_TITLE, SCREEN_INFO_BASIC_SIZE, SCREEN_INFO_SIZE, STATUS_READ_ABORTED, input_op,
-    op, read_flag as rf, read_header as rh,
+    INPUT_RECORD_SIZE, MAX_TITLE, MAX_TRANSFER, SCREEN_INFO_BASIC_SIZE, SCREEN_INFO_SIZE, STATUS_READ_ABORTED,
+    input_op, op, output_op, read_flag as rf, read_header as rh,
 };
 use nt_types::{NtStatus, RawCall, Sysno};
 
 use crate::base::{self, Block, FALSE, INVALID_HANDLE_VALUE, IoStatus, TRUE, bool_of, err, fail};
-use crate::imports;
 
 /// Define console functions that fail with `$e`, returning `$r`: D57's
 /// answers, for the calls later slices implement.
@@ -45,23 +47,6 @@ macro_rules! no_console {
 
 no_console! { err::INVALID_HANDLE, FALSE =>
     fn SetConsoleScreenBufferInfoEx(h: u64, i: u64) -> u32;
-    fn SetConsoleTextAttribute(h: u64, a: u16) -> u32;
-    fn FillConsoleOutputCharacterW(h: u64, ch: u16, n: u32, c: u32, w: u64) -> u32;
-    fn FillConsoleOutputCharacterA(h: u64, ch: u8, n: u32, c: u32, w: u64) -> u32;
-    fn FillConsoleOutputAttribute(h: u64, a: u16, n: u32, c: u32, w: u64) -> u32;
-    fn WriteConsoleOutputW(h: u64, b: u64, s: u32, c: u32, r: u64) -> u32;
-    fn WriteConsoleOutputA(h: u64, b: u64, s: u32, c: u32, r: u64) -> u32;
-    fn WriteConsoleOutputCharacterW(h: u64, b: u64, n: u32, c: u32, w: u64) -> u32;
-    fn WriteConsoleOutputCharacterA(h: u64, b: u64, n: u32, c: u32, w: u64) -> u32;
-    fn WriteConsoleOutputAttribute(h: u64, b: u64, n: u32, c: u32, w: u64) -> u32;
-    fn ReadConsoleOutputW(h: u64, b: u64, s: u32, c: u32, r: u64) -> u32;
-    fn ReadConsoleOutputA(h: u64, b: u64, s: u32, c: u32, r: u64) -> u32;
-    fn ReadConsoleOutputCharacterW(h: u64, b: u64, n: u32, c: u32, r: u64) -> u32;
-    fn ReadConsoleOutputCharacterA(h: u64, b: u64, n: u32, c: u32, r: u64) -> u32;
-    fn ReadConsoleOutputAttribute(h: u64, b: u64, n: u32, c: u32, r: u64) -> u32;
-    fn ScrollConsoleScreenBufferW(h: u64, s: u64, c: u64, d: u32, f: u64) -> u32;
-    fn ScrollConsoleScreenBufferA(h: u64, s: u64, c: u64, d: u32, f: u64) -> u32;
-    fn SetConsoleActiveScreenBuffer(h: u64) -> u32;
     fn GetCurrentConsoleFont(h: u64, m: u32, f: u64) -> u32;
     fn GetCurrentConsoleFontEx(h: u64, m: u32, f: u64) -> u32;
     fn SetCurrentConsoleFontEx(h: u64, m: u32, f: u64) -> u32;
@@ -315,7 +300,7 @@ pub extern "system" fn GetConsoleScreenBufferInfoEx(h: u64, info: u64) -> u32 {
 }
 
 /// `BOOL SetConsoleCursorPosition(HANDLE, COORD)`: inside the buffer, else
-/// 87. The terminal's cursor is slice 3's (TODO(D652)).
+/// 87; the terminal's cursor follows (`CUP`, D653 item 3).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetConsoleCursorPosition(h: u64, c: u32) -> u32 {
     set_u32(h, op::SET_CURSOR_POSITION, c)
@@ -328,7 +313,7 @@ pub extern "system" fn GetConsoleCursorInfo(h: u64, info: u64) -> u32 {
 }
 
 /// `BOOL SetConsoleCursorInfo(HANDLE, const CONSOLE_CURSOR_INFO*)`: a size
-/// of 1 to 100.
+/// of 1 to 100; the terminal gets `DECTCEM` (D653 item 3).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetConsoleCursorInfo(h: u64, info: u64) -> u32 {
     bool_of(call(h, op::SET_CURSOR_INFO, info, 8, 0, 0, 0))
@@ -365,78 +350,378 @@ pub extern "system" fn GetLargestConsoleWindowSize(h: u64) -> u32 {
     }
 }
 
-/// Is `h` a screen buffer handle? Else error 6 (r1 `write-input-handle`),
-/// or the console call's error.
-fn screen_buffer(h: u64) -> Result<(), u32> {
-    match get_u32(h, op::HANDLE_KIND, 0) {
-        Ok(1) => Ok(()),
-        Ok(_) => {
-            base::set_error(err::INVALID_HANDLE);
-            Err(err::INVALID_HANDLE)
+/// `WriteConsoleW`/`A` (D653 item 1): the units (W) or bytes (A, through
+/// the output code page) in calls of at most `MAX_TRANSFER` bytes; the
+/// count is every character or byte. An input handle is error 6 (r1
+/// `write-input-handle`), the count untouched.
+fn write_console(h: u64, buf: u64, n: u32, written: u64, ansi: bool) -> u32 {
+    let unit = if ansi { 1 } else { 2 };
+    let per = MAX_TRANSFER as usize / unit;
+    let opn = if ansi { output_op::WRITE_A } else { output_op::WRITE };
+    let mut at = 0usize;
+    loop {
+        let mut take = (n as usize - at).min(per);
+        // A surrogate pair stays in one call.
+        if !ansi && take > 1 && at + take < n as usize {
+            let last = ptr::read_u16(buf + 2 * (at + take - 1) as u64);
+            if (0xD800..0xDC00).contains(&last) {
+                take -= 1;
+            }
         }
-        Err(e) => Err(e),
+        let src = if take == 0 { 0 } else { buf + (unit * at) as u64 };
+        let mut done = 0u32;
+        let s = call(h, opn, src, unit * take, 0, 0, addr_of(&mut done));
+        if !ok(s) {
+            return bool_of(s);
+        }
+        at += take;
+        if at >= n as usize {
+            break;
+        }
     }
+    if written != 0 {
+        write_u32(written, n);
+    }
+    TRUE
 }
 
-/// Write `len` bytes at `data` to the console handle `h`.
-fn write_bytes(h: u64, data: u64, len: usize) -> Result<(), u32> {
-    let mut iosb = IoStatus::default();
-    let s = imports::NtWriteFile(h, 0, 0, 0, addr_of(&mut iosb), data, len as u32, 0, 0);
-    if ok(s) { Ok(()) } else { Err(base::nt_error(s)) }
-}
-
-/// Units converted per write.
-const CHUNK: usize = 4096;
-
-/// `BOOL WriteConsoleW(HANDLE, const VOID*, DWORD, LPDWORD, LPVOID)`: the
-/// text as UTF-8 on the terminal; the count is every character.
-/// TODO(D652): slice 3's output modes and the shadow screen buffer.
+/// `BOOL WriteConsoleW(HANDLE, const VOID*, DWORD, LPDWORD, LPVOID)`:
+/// through the screen buffer's output mode onto the shadow, then to the
+/// terminal as UTF-8 (D653 items 1 and 2).
 #[unsafe(no_mangle)]
 pub extern "system" fn WriteConsoleW(h: u64, buf: u64, n: u32, written: u64, _reserved: u64) -> u32 {
-    if screen_buffer(h).is_err() {
-        return FALSE;
+    write_console(h, buf, n, written, false)
+}
+
+/// `BOOL WriteConsoleA(HANDLE, const VOID*, DWORD, LPDWORD, LPVOID)`:
+/// through the output code page; the count is in bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteConsoleA(h: u64, buf: u64, n: u32, written: u64, _reserved: u64) -> u32 {
+    write_console(h, buf, n, written, true)
+}
+
+/// The screen buffer's width, for calls split across rows.
+fn buffer_width(h: u64) -> Option<i32> {
+    let mut b = [0u64; SCREEN_INFO_SIZE / 8];
+    let s = call(h, op::GET_SCREEN_INFO, 0, 0, addr_of(&mut b), SCREEN_INFO_SIZE, 0);
+    ok(s).then(|| i32::from(ptr::read_u16(addr_of(&mut b) + 4) as i16).max(1))
+}
+
+/// `coord` moved `k` cells on in reading order, in a buffer `w` wide.
+fn advance(coord: u32, k: usize, w: i32) -> u32 {
+    let (x, y) = (i32::from(coord as u16 as i16), i32::from((coord >> 16) as u16 as i16));
+    let p = i64::from(y) * i64::from(w) + i64::from(x) + k as i64;
+    let (nx, ny) = ((p % i64::from(w)) as i32, (p / i64::from(w)).min(0x7FFF) as i32);
+    (nx as u16 as u32) | (ny as u16 as u32) << 16
+}
+
+/// `ReadConsoleOutputCharacterW`/`A` and `ReadConsoleOutputAttribute`
+/// (D658 item 4: clipped at the buffer's end; outside, success and 0):
+/// `unit` bytes per element, `opn` and its flags.
+#[allow(clippy::too_many_arguments)]
+fn read_output(h: u64, buf: u64, n: u32, coord: u32, read: u64, opn: u32, flags: Option<u32>, unit: usize) -> u32 {
+    let cap = (n as usize).min(MAX_TRANSFER as usize / unit);
+    if cap > 0 && buf == 0 {
+        return fail(err::NOACCESS);
     }
-    let Some(out) = Block::new(3 * CHUNK as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
-    let mut at = 0usize;
-    while at < n as usize {
-        let mut take = (n as usize - at).min(CHUNK);
-        // A surrogate pair stays in one chunk.
-        let last = ptr::read_u16(buf + 2 * (at + take - 1) as u64);
-        if at + take < n as usize && take > 1 && (0xD800..0xDC00).contains(&last) {
-            take -= 1;
-        }
-        let src = buf + 2 * at as u64;
-        let bytes = crate::string::WideCharToMultiByte(65001, 0, src, take as i32, out.0, 3 * CHUNK as i32, 0, 0);
-        if bytes > 0 && write_bytes(h, out.0, bytes as usize).is_err() {
-            return FALSE;
-        }
-        at += take;
+    let mut input = [coord, cap as u32, flags.unwrap_or(0)];
+    let len = if flags.is_some() { 12 } else { 8 };
+    let mut got = 0u32;
+    let s = call(h, opn, addr_of(&mut input), len, buf, cap * unit, addr_of(&mut got));
+    if !ok(s) {
+        return bool_of(s);
     }
-    if written != 0 {
-        write_u32(written, n);
+    if read != 0 {
+        write_u32(read, got);
     }
     TRUE
 }
 
-/// `BOOL WriteConsoleA(HANDLE, const VOID*, DWORD, LPDWORD, LPVOID)`: the
-/// bytes as they are. TODO(D652): through the output code page.
+/// `BOOL ReadConsoleOutputCharacterW(HANDLE, LPWSTR, DWORD, COORD, LPDWORD)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteConsoleA(h: u64, buf: u64, n: u32, written: u64, _reserved: u64) -> u32 {
-    if screen_buffer(h).is_err() {
-        return FALSE;
+pub extern "system" fn ReadConsoleOutputCharacterW(h: u64, buf: u64, n: u32, coord: u32, read: u64) -> u32 {
+    read_output(h, buf, n, coord, read, output_op::READ_CHARS, Some(0), 2)
+}
+
+/// `BOOL ReadConsoleOutputCharacterA(...)`: through the output code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadConsoleOutputCharacterA(h: u64, buf: u64, n: u32, coord: u32, read: u64) -> u32 {
+    read_output(h, buf, n, coord, read, output_op::READ_CHARS, Some(rf::ANSI), 1)
+}
+
+/// `BOOL ReadConsoleOutputAttribute(HANDLE, LPWORD, DWORD, COORD, LPDWORD)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadConsoleOutputAttribute(h: u64, buf: u64, n: u32, coord: u32, read: u64) -> u32 {
+    read_output(h, buf, n, coord, read, output_op::READ_ATTRS, None, 2)
+}
+
+/// `WriteConsoleOutputCharacterW`/`A` and `WriteConsoleOutputAttribute`
+/// (D658 item 4: on past a row's end, stopped at the buffer's; a start
+/// outside is 87 with a count of 0; the cursor never moves): in calls of at
+/// most `MAX_TRANSFER` bytes.
+#[allow(clippy::too_many_arguments)]
+fn write_output(h: u64, buf: u64, n: u32, coord: u32, written: u64, opn: u32, flags: Option<u32>, unit: usize) -> u32 {
+    if written != 0 {
+        write_u32(written, 0);
     }
-    let mut at = 0usize;
-    while at < n as usize {
-        let take = (n as usize - at).min(1 << 16);
-        if write_bytes(h, buf + at as u64, take).is_err() {
-            return FALSE;
+    if n > 0 && buf == 0 {
+        return fail(err::NOACCESS);
+    }
+    let head = if flags.is_some() { 8 } else { 4 };
+    let per = (MAX_TRANSFER as usize - head) / unit;
+    let Some(block) = Block::new((head + per.min(n as usize) * unit) as u64) else {
+        return fail(err::NOT_ENOUGH_MEMORY);
+    };
+    let width = if n as usize > per { buffer_width(h) } else { None };
+    let (mut at, mut total) = (0usize, 0u32);
+    loop {
+        let take = (n as usize - at).min(per);
+        let c = width.map_or(coord, |w| advance(coord, at, w));
+        write_u32(block.0, c);
+        if let Some(f) = flags {
+            write_u32(block.0 + 4, f);
         }
+        ptr::copy(block.0 + head as u64, buf + (at * unit) as u64, (take * unit) as u64);
+        let mut done = 0u32;
+        let s = call(h, opn, block.0, head + take * unit, 0, 0, addr_of(&mut done));
+        if !ok(s) {
+            if total > 0 {
+                break;
+            }
+            return bool_of(s);
+        }
+        total += done;
         at += take;
+        if at >= n as usize || (take > 0 && done == 0) {
+            break;
+        }
     }
     if written != 0 {
-        write_u32(written, n);
+        write_u32(written, total);
     }
     TRUE
+}
+
+/// `BOOL WriteConsoleOutputCharacterW(HANDLE, LPCWSTR, DWORD, COORD, LPDWORD)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteConsoleOutputCharacterW(h: u64, buf: u64, n: u32, coord: u32, written: u64) -> u32 {
+    write_output(h, buf, n, coord, written, output_op::WRITE_CHARS, Some(0), 2)
+}
+
+/// `BOOL WriteConsoleOutputCharacterA(...)`: through the output code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteConsoleOutputCharacterA(h: u64, buf: u64, n: u32, coord: u32, written: u64) -> u32 {
+    write_output(h, buf, n, coord, written, output_op::WRITE_CHARS, Some(rf::ANSI), 1)
+}
+
+/// `BOOL WriteConsoleOutputAttribute(HANDLE, const WORD*, DWORD, COORD, LPDWORD)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteConsoleOutputAttribute(h: u64, buf: u64, n: u32, coord: u32, written: u64) -> u32 {
+    write_output(h, buf, n, coord, written, output_op::WRITE_ATTRS, None, 2)
+}
+
+/// `FillConsoleOutputCharacterW`/`A` and `FillConsoleOutputAttribute`
+/// (D658 item 4: clipped at the buffer's end; a start outside succeeds
+/// with 0).
+fn fill_output(h: u64, kind: u32, value: u32, n: u32, coord: u32, written: u64) -> u32 {
+    let mut input = [coord, n, kind, value];
+    let mut done = 0u32;
+    let s = call(h, output_op::FILL, addr_of(&mut input), 16, 0, 0, addr_of(&mut done));
+    if !ok(s) {
+        if written != 0 {
+            write_u32(written, 0);
+        }
+        return bool_of(s);
+    }
+    if written != 0 {
+        write_u32(written, done);
+    }
+    TRUE
+}
+
+/// `BOOL FillConsoleOutputCharacterW(HANDLE, WCHAR, DWORD, COORD, LPDWORD)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn FillConsoleOutputCharacterW(h: u64, ch: u16, n: u32, coord: u32, written: u64) -> u32 {
+    fill_output(h, output_op::fill::CHAR_W, u32::from(ch), n, coord, written)
+}
+
+/// `BOOL FillConsoleOutputCharacterA(HANDLE, CHAR, DWORD, COORD, LPDWORD)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn FillConsoleOutputCharacterA(h: u64, ch: u8, n: u32, coord: u32, written: u64) -> u32 {
+    fill_output(h, output_op::fill::CHAR_A, u32::from(ch), n, coord, written)
+}
+
+/// `BOOL FillConsoleOutputAttribute(HANDLE, WORD, DWORD, COORD, LPDWORD)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn FillConsoleOutputAttribute(h: u64, attr: u16, n: u32, coord: u32, written: u64) -> u32 {
+    fill_output(h, output_op::fill::ATTRIBUTE, u32::from(attr), n, coord, written)
+}
+
+/// A `SMALL_RECT` at `p`.
+fn read_rect(p: u64) -> [i32; 4] {
+    [0, 2, 4, 6].map(|o| i32::from(ptr::read_u16(p + o) as i16))
+}
+
+fn write_rect(p: u64, r: [i32; 4]) {
+    for (k, v) in r.iter().enumerate() {
+        write_u16(p + 2 * k as u64, *v as i16 as u16);
+    }
+}
+
+/// `ReadConsoleOutputW`/`A` (`write` false) and `WriteConsoleOutputW`/`A`
+/// (D658 item 4): the region, limited by the caller's buffer, clipped to
+/// the screen buffer, its cells mapped by buffer coordinate into the
+/// caller's grid; the clipped region written back. In tiles of at most
+/// `MAX_TRANSFER` bytes.
+fn rect_io(h: u64, buf: u64, size: u32, coord: u32, region: u64, flags: u32, write: bool) -> u32 {
+    if region == 0 || buf == 0 {
+        return fail(err::NOACCESS);
+    }
+    let (sx, sy) = (i32::from(size as u16 as i16), i32::from((size >> 16) as u16 as i16));
+    let (cx, cy) = (i32::from(coord as u16 as i16), i32::from((coord >> 16) as u16 as i16));
+    let req = read_rect(region);
+    // The caller's buffer bounds the region.
+    let lim = [req[0], req[1], req[2].min(req[0] + sx - cx - 1), req[3].min(req[1] + sy - cy - 1)];
+    if cx < 0 || cy < 0 || lim[0] > lim[2] || lim[1] > lim[3] {
+        write_rect(region, [lim[0], lim[1], lim[0] - 1, lim[1] - 1]);
+        return TRUE;
+    }
+    let width = (lim[2] - lim[0] + 1) as usize;
+    let max_cells = (MAX_TRANSFER as usize - 12) / 4;
+    let cols = width.min(max_cells);
+    let rows = (max_cells / cols).max(1);
+    let Some(block) = Block::new(12 + 4 * (cols * rows) as u64) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let mut union: Option<[i32; 4]> = None;
+    let mut first: Option<[i32; 4]> = None;
+    let mut y = lim[1];
+    while y <= lim[3] {
+        let y1 = (y + rows as i32 - 1).min(lim[3]);
+        let mut x = lim[0];
+        while x <= lim[2] {
+            let x1 = (x + cols as i32 - 1).min(lim[2]);
+            let tile = [x, y, x1, y1];
+            let cell_at = |xx: i32, yy: i32| buf + 4 * ((cy + yy - req[1]) * sx + (cx + xx - req[0])) as u64;
+            let mut clipped = [0u16; 4];
+            write_rect(block.0, tile);
+            write_u32(block.0 + 8, flags);
+            let s = if write {
+                let mut k = 0u64;
+                for yy in y..=y1 {
+                    for xx in x..=x1 {
+                        write_u32(block.0 + 12 + 4 * k, read_u32(cell_at(xx, yy)));
+                        k += 1;
+                    }
+                }
+                call(h, output_op::WRITE_RECT, block.0, 12 + 4 * k as usize, addr_of(&mut clipped), 8, 0)
+            } else {
+                let n = 8 + 4 * ((x1 - x + 1) * (y1 - y + 1)) as usize;
+                let s = call(h, output_op::READ_RECT, block.0, 12, block.0, n, 0);
+                if ok(s) {
+                    ptr::copy(addr_of(&mut clipped), block.0, 8);
+                }
+                s
+            };
+            if !ok(s) {
+                return bool_of(s);
+            }
+            let c = clipped.map(|v| i32::from(v as i16));
+            first.get_or_insert(c);
+            if c[0] <= c[2] && c[1] <= c[3] {
+                if !write {
+                    let mut k = 0u64;
+                    for yy in c[1]..=c[3] {
+                        for xx in c[0]..=c[2] {
+                            write_u32(cell_at(xx, yy), read_u32(block.0 + 8 + 4 * k));
+                            k += 1;
+                        }
+                    }
+                }
+                union = Some(match union {
+                    None => c,
+                    Some(u) => [u[0].min(c[0]), u[1].min(c[1]), u[2].max(c[2]), u[3].max(c[3])],
+                });
+            }
+            x = x1 + 1;
+        }
+        y = y1 + 1;
+    }
+    if let Some(r) = union.or(first) {
+        write_rect(region, r);
+    }
+    TRUE
+}
+
+/// `BOOL ReadConsoleOutputW(HANDLE, PCHAR_INFO, COORD, COORD, PSMALL_RECT)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadConsoleOutputW(h: u64, b: u64, size: u32, coord: u32, region: u64) -> u32 {
+    rect_io(h, b, size, coord, region, 0, false)
+}
+
+/// `BOOL ReadConsoleOutputA(...)`: characters through the output code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReadConsoleOutputA(h: u64, b: u64, size: u32, coord: u32, region: u64) -> u32 {
+    rect_io(h, b, size, coord, region, rf::ANSI, false)
+}
+
+/// `BOOL WriteConsoleOutputW(HANDLE, const CHAR_INFO*, COORD, COORD, PSMALL_RECT)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteConsoleOutputW(h: u64, b: u64, size: u32, coord: u32, region: u64) -> u32 {
+    rect_io(h, b, size, coord, region, 0, true)
+}
+
+/// `BOOL WriteConsoleOutputA(...)`: characters through the output code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteConsoleOutputA(h: u64, b: u64, size: u32, coord: u32, region: u64) -> u32 {
+    rect_io(h, b, size, coord, region, rf::ANSI, true)
+}
+
+/// `ScrollConsoleScreenBufferW`/`A` (D658 item 4): the source moved to the
+/// destination, its uncovered cells filled, only cells inside the clip
+/// changed.
+fn scroll(h: u64, src: u64, clip: u64, dest: u32, fill: u64, flags: u32) -> u32 {
+    if src == 0 || fill == 0 {
+        return fail(err::NOACCESS);
+    }
+    let mut v = [0u32; 8];
+    v[0] = read_u32(src);
+    v[1] = read_u32(src + 4);
+    if clip != 0 {
+        v[2] = 1;
+        v[3] = read_u32(clip);
+        v[4] = read_u32(clip + 4);
+    }
+    v[5] = dest;
+    v[6] = read_u32(fill);
+    v[7] = flags;
+    bool_of(call(h, output_op::SCROLL, addr_of(&mut v), 32, 0, 0, 0))
+}
+
+/// `BOOL ScrollConsoleScreenBufferW(HANDLE, const SMALL_RECT*, const SMALL_RECT*, COORD, const CHAR_INFO*)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn ScrollConsoleScreenBufferW(h: u64, s: u64, c: u64, d: u32, f: u64) -> u32 {
+    scroll(h, s, c, d, f, 0)
+}
+
+/// `BOOL ScrollConsoleScreenBufferA(...)`: the fill through the output
+/// code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn ScrollConsoleScreenBufferA(h: u64, s: u64, c: u64, d: u32, f: u64) -> u32 {
+    scroll(h, s, c, d, f, rf::ANSI)
+}
+
+/// `BOOL SetConsoleTextAttribute(HANDLE, WORD)`: the attribute of later
+/// writes (r2 `screen-text-attr`).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetConsoleTextAttribute(h: u64, a: u16) -> u32 {
+    set_u32(h, output_op::SET_TEXT_ATTRIBUTE, u32::from(a))
+}
+
+/// `BOOL SetConsoleActiveScreenBuffer(HANDLE)`: the terminal's alternate
+/// screen for another buffer, the main screen back for the first (D653
+/// item 4).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetConsoleActiveScreenBuffer(h: u64) -> u32 {
+    bool_of(call(h, output_op::SET_ACTIVE, 0, 0, 0, 0, 0))
 }
 
 /// `ERROR_OPERATION_ABORTED`.
@@ -626,11 +911,29 @@ pub extern "system" fn WriteConsoleInputA(h: u64, b: u64, n: u32, w: u64) -> u32
     write_input(h, b, n, w, true)
 }
 
-/// `HANDLE CreateConsoleScreenBuffer(...)`: no console.
+/// `HANDLE CreateConsoleScreenBuffer(DWORD, DWORD, const SECURITY_ATTRIBUTES*, DWORD, LPVOID)`
+/// (D658 item 4): a buffer of the console's size, mode 0x7, cursor 0,0,
+/// attribute 0x7. The generic rights are the file rights of a console
+/// handle; only `CONSOLE_TEXTMODE_BUFFER` is a buffer (87 for another).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateConsoleScreenBuffer(_access: u32, _share: u32, _sa: u64, _flags: u32, _data: u64) -> u64 {
-    base::set_error(err::INVALID_HANDLE);
-    INVALID_HANDLE_VALUE
+pub extern "system" fn CreateConsoleScreenBuffer(access: u32, _share: u32, sa: u64, flags: u32, _data: u64) -> u64 {
+    use nt_types::file::access as fa;
+    let mut a = access & !(0xF000_0000);
+    if access & 0x8000_0000 != 0 || access & 0x1000_0000 != 0 {
+        a |= fa::FILE_GENERIC_READ;
+    }
+    if access & 0x4000_0000 != 0 || access & 0x1000_0000 != 0 {
+        a |= fa::FILE_GENERIC_WRITE;
+    }
+    let inherit = sa != 0 && read_u32(sa + 16) != 0;
+    let mut input = [a, if inherit { nt_types::file::OBJ_INHERIT } else { 0 }, flags];
+    let mut handle = 0u64;
+    let s = call(0, output_op::CREATE_SCREEN_BUFFER, addr_of(&mut input), 12, addr_of(&mut handle), 8, 0);
+    if !ok(s) {
+        base::nt_error(s);
+        return INVALID_HANDLE_VALUE;
+    }
+    handle
 }
 
 /// `BOOL AllocConsole(void)`: a console needs a terminal window; none is

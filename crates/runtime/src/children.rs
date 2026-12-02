@@ -222,7 +222,8 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
         Inherited::NullDevice => {}
         Inherited::CngDevice { mode } => p.u32(*mode),
         Inherited::StdStream(s) => p.u8(*s as u8),
-        Inherited::Console { output } => p.u8(*output as u8),
+        // 0 the input buffer, 1 + slot a screen buffer (D653 item 4).
+        Inherited::Console { output, screen } => p.u8(if *output { 1 + *screen } else { 0 }),
         Inherited::Sync { id, name, .. } => {
             p.u32(id.slot);
             p.u32(id.generation);
@@ -505,12 +506,10 @@ fn decode_record(r: &mut Reader<'_>) -> R<HandleRecord> {
             }
             Inherited::CngDevice { mode }
         }
-        kind::CONSOLE => Inherited::Console {
-            output: match p.u8()? {
-                0 => false,
-                1 => true,
-                _ => return Err(bad("unknown console buffer")),
-            },
+        kind::CONSOLE => match p.u8()? {
+            0 => Inherited::Console { output: false, screen: 0 },
+            v if usize::from(v) <= nt_layer::console::MAX_SCREENS => Inherited::Console { output: true, screen: v - 1 },
+            _ => return Err(bad("unknown console buffer")),
         },
         kind::STD_STREAM => Inherited::StdStream(match p.u8()? {
             0 => StdStream::Stdin,

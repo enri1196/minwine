@@ -106,10 +106,12 @@ pub enum Inherited {
         mode: u32,
     },
     StdStream(StdStream),
-    /// A console handle (D651): the screen buffer if `output`, else the
-    /// input buffer, of the console the child attaches to.
+    /// A console handle (D651): the screen buffer in slot `screen` if
+    /// `output` (D653 item 4), else the input buffer, of the console the
+    /// child attaches to.
     Console {
         output: bool,
+        screen: u8,
     },
     Sync {
         kind: SyncKind,
@@ -401,7 +403,7 @@ impl NtLayer {
                 Object::NullDevice => Inherited::NullDevice,
                 Object::CngDevice(d) => Inherited::CngDevice { mode: d.mode },
                 Object::StdStream(s) => Inherited::StdStream(s),
-                Object::Console(c) => Inherited::Console { output: c.output },
+                Object::Console(c) => Inherited::Console { output: c.output, screen: c.screen() as u8 },
                 Object::Sync(s) => {
                     let id = if s.kind == SyncKind::Timer {
                         crate::timers::promote(self, &s)?
@@ -725,11 +727,11 @@ fn import(
             Inherited::StdStream(s) => Object::StdStream(*s),
             // Without its console (DETACHED_PROCESS and inherited handles),
             // a handle every console call refuses (D651).
-            Inherited::Console { output } => {
+            Inherited::Console { output, screen } => {
                 // A new handle object in the child: an inherited handle shares
                 // no short-read remainder with the parent's (r3 `pending-*`,
-                // D660).
-                Object::Console(crate::console::ConsoleHandle::new(*output, console.cloned()))
+                // D660); an output handle names the same screen buffer.
+                Object::Console(crate::console::ConsoleHandle::of_slot(*output, console.cloned(), *screen as usize))
             }
             Inherited::Sync { kind, id, name } => {
                 let s = match syncs.get(id) {

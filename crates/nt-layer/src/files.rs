@@ -1346,10 +1346,10 @@ impl Target {
         let sink = match &object {
             Object::StdStream(StdStream::Stdout | StdStream::Stderr) => self.writer.as_ref().expect("output").clone(),
             Object::StdStream(StdStream::Stdin) => return Err(NtStatus::ACCESS_DENIED),
-            // TODO(D653): the raw bytes until slice 4's output code page and
-            // VT conversion.
-            Object::Console(ConsoleHandle { output: true, console: Some(_), .. }) => {
-                self.writer.as_ref().expect("output").clone()
+            // Through the output code page and mode onto the shadow, then
+            // to the terminal (D653 item 1).
+            Object::Console(c @ ConsoleHandle { output: true, console: Some(_), .. }) => {
+                return crate::console::output::write_file(c, data);
             }
             Object::Console(ConsoleHandle { console: None, .. }) => return Err(NtStatus::INVALID_HANDLE),
             Object::Console(_) => return Err(NtStatus::ACCESS_DENIED),

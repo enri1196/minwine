@@ -4250,7 +4250,7 @@ context was refused`, `xaudio2: the engine thread did not end within 10 s`,
 `xaudio2: combase's CoGetApartmentType is missing; the caller's COM state
 is not checked`.
 
-## M9 console (D650, D651, D652)
+## M9 console (D650 to D653, D658, D660)
 
 - **`MinwineConsole` = 154** (`Broker`, seven arguments: Handle, Operation,
   Input, InputLength, Output, OutputLength, ReturnLength; constants in
@@ -4298,10 +4298,48 @@ is not checked`.
   (write access): input `u32` flags (`ANSI`) then whole records;
   ReturnLength the records queued. Malformed input
   `STATUS_INVALID_PARAMETER`.
+- **Output operations (D653, D658, `nt_types::console::output_op`):** on an
+  output handle (an input handle `STATUS_INVALID_HANDLE`); write access for
+  the writes and fills (20, 21, 24, 25, 26, 28), read access for the
+  others. 20 WRITE (`WriteConsoleW`: the units; ReturnLength the units), 21
+  WRITE_A (`WriteConsoleA`: the bytes through the output code page, an
+  unfinished UTF-8 character kept in the buffer for the next write;
+  ReturnLength the bytes). 22 READ_CHARS (`COORD`, `u32` count, `u32`
+  flags `ANSI`; output units or bytes; ReturnLength the count; a start
+  outside the buffer succeeds with 0), 23 READ_ATTRS (`COORD`, `u32` count;
+  `u16`s), 24 WRITE_CHARS (`COORD`, `u32` flags, then units or bytes; on
+  across rows, stopped at the buffer's end; a start outside
+  `STATUS_INVALID_PARAMETER`; ReturnLength the characters, bytes for A
+  under 65001), 25 WRITE_ATTRS (`COORD` then `u16`s, the same rules), 26
+  FILL (`COORD`, `u32` count, `u32` kind 0 character W, 1 character A, 2
+  attribute, `u32` value; clipped at the end; outside 0 with success), 27
+  READ_RECT (`SMALL_RECT`, `u32` flags; output the region clipped to the
+  buffer then its `CHAR_INFO`s row by row, `STATUS_BUFFER_TOO_SMALL` if
+  they do not fit), 28 WRITE_RECT (`SMALL_RECT`, `u32` flags, the region's
+  `CHAR_INFO`s; output the clipped region), 29 SCROLL (source `SMALL_RECT`,
+  `u32` clip present, clip `SMALL_RECT`, destination `COORD`, fill
+  `CHAR_INFO`, `u32` flags; a source outside the buffer
+  `STATUS_INVALID_PARAMETER`), 30 SET_TEXT_ATTRIBUTE (`u32`), 31 SET_ACTIVE
+  (the handle's buffer made active), 32 CREATE_SCREEN_BUFFER (no handle:
+  `u32` access, `u32` attributes with `OBJ_INHERIT`, `u32` flags, only
+  `CONSOLE_TEXTMODE_BUFFER`; output the `u64` handle; past 8 buffers
+  `STATUS_NO_MEMORY`). Changes to the active buffer reach the terminal
+  without the NT-layer lock, before the reply: `CUP`, `SGR` and the text,
+  then the cursor back. SET_MODE of an output handle takes the terminal's
+  output side and sends `DECAWM` when the wrap bit of the active buffer
+  changes; SET_CURSOR_POSITION sends `CUP`, SET_CURSOR_INFO `DECTCEM`;
+  SET_BUFFER_SIZE past 2 097 152 cells `STATUS_NO_MEMORY`. On a console
+  whose cursor is unknown (a user's terminal; a pseudoconsole started with
+  `start_pseudoconsole` knows it) writes never ask: the shadow assumes
+  column 0 of the last row. Only GET_SCREEN_INFO, the reads (22, 23, 27)
+  and the renders that put the cursor back (24, 25, 26, 28, 29, 31) ask,
+  once (`ESC [ 6 n`, at most 200 ms); a report re-bases the shadow's
+  cursor, its cells kept.
 - **`NtReadFile` of a console input handle** is the console's cooked read
   (D652 items 3 and 5): bytes through the input code page; a line starting
   with Ctrl-Z is 0 bytes; the same request, cancels and
-  `STATUS_READ_ABORTED` as READ. Writes are unchanged (slice 4's).
+  `STATUS_READ_ABORTED` as READ. **`NtWriteFile` of an output handle** is
+  WRITE_A's path (D653 item 1); Information every byte.
 - **Console handles** (`Object::Console`, input or output): `\??\CON`
   (read access the input, write the output, both or neither
   `STATUS_INVALID_PARAMETER`), `\??\CONIN$`, `\??\CONOUT$` (any access,
@@ -4315,8 +4353,9 @@ is not checked`.
   handle is signalled; an input handle while a record is queued or the
   terminal has unread bytes (D652 item 4), through an engine event the
   process's console watcher thread keeps. Inherited as record kind 14 (`u8`
-  1 for output); the child's copy is a new handle object, with its own
-  short-read remainder (D660).
+  0 for input, 1 + the screen buffer's slot for output); the child's copy
+  is a new handle object, with its own short-read remainder (D660), naming
+  the same screen buffer. `\??\CONOUT$` opens the active screen buffer.
 - **The process's console.** At start, each host std descriptor that is
   the first terminal among 0 to 2 becomes a console handle at its std
   handle value (4, 8, 12), access `FILE_GENERIC_READ | FILE_GENERIC_WRITE`,
@@ -4326,23 +4365,34 @@ is not checked`.
   NULL without a console. A child created without `CREATE_NEW_CONSOLE`,
   `DETACHED_PROCESS` or `CREATE_NO_WINDOW` attaches to its creator's
   console: bootstrap section 10 (optional) holds the record's and the
-  terminal's descriptor indices, the record version (2) and a reserved
+  terminal's descriptor indices, the record version (3) and a reserved
   `u32`.
 - **The console record** (`crates/nt-layer/src/console.rs`): a memfd of
-  221 184 bytes mapped `MAP_SHARED`, magic `MWCONSL1`, version 2, a robust
-  process-shared mutex at 64; modes, code pages, buffer, window, cursor,
-  attributes, the terminal's last size, title lengths, the termios saved
-  flag and owner and the attached count from 128; the input queue's head
-  and length, the Ctrl-C count, parked cursor reports and the VT parser's
-  pending bytes from 196; the saved termios at 320; 256 attached (Windows
-  id, host id) pairs at 512 and their start times (`u64` clock ticks) at
-  2560; the title and the original title, 32767 units each, from 8192; the
-  input queue, 4096 `INPUT_RECORD`s, from 139264. Host-only; never mapped
-  into a guest.
+  67 334 144 bytes mapped `MAP_SHARED` (sparse: only the cells a buffer
+  uses are touched), magic `MWCONSL1`, version 3, a robust process-shared
+  mutex at 64; the input mode, the active buffer's slot, code pages, the
+  output-side owner flag, the terminal's SGR state (and the main screen's),
+  the cursor-known flag, the terminal's last size, title lengths, the
+  termios saved flag and owner and the attached count from 128; the input
+  queue's head and length, the Ctrl-C count, parked cursor reports and the
+  VT parser's pending bytes from 196; the saved termios at 320; 256
+  attached (Windows id, host id) pairs at 512 and their start times (`u64`
+  clock ticks) at 2560; the title and the original title, 32767 units
+  each, from 8192; the input queue, 4096 `INPUT_RECORD`s, from 139264; 8
+  screen-buffer slots of 256 bytes from 221184 (flags, handle references,
+  mode, size, window, cursor, cursor size and visibility, attribute,
+  `DECSC` state, an A write's unfinished bytes, the VT parser's state and
+  up to 64 units, the stored row of row 0); their cells from 225280, 2 097
+  152 words (`u16` character, `u16` attribute) per slot, rows of the
+  buffer's width. Host-only; never mapped into a guest.
 - **The terminal's state** (D652 item 1): untouched until a process first
   uses console input; then saved once in the record and its input side made
   raw (`ICANON`, `ECHO`, `ECHONL`, `IEXTEN`, `ISIG`, `ICRNL`, `INLCR`,
   `IGNCR`, `ISTRIP`, `IXON` off, `VMIN` 1, `VTIME` 0). The last attached
   process to detach restores it; each process that took it restores it on
   its fatal-signal and panic paths (one `tcsetattr`). `SIGWINCH` signals the
-  console watcher's eventfd.
+  console watcher's eventfd. The output side (D653 item 2: `OPOST` off) is
+  taken with the input side and at the first output SET_MODE, and restored
+  with it from the same saved termios. The cursor query (never made by a
+  write) turns `ICANON` and `ECHO` off for at most 200 ms and puts them
+  back.

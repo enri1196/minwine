@@ -442,11 +442,8 @@ impl LineEdit {
         None
     }
 
-    fn take_echo(&mut self) -> Vec<u8> {
-        if self.echoed.is_empty() {
-            return Vec::new();
-        }
-        String::from_utf16_lossy(&std::mem::take(&mut self.echoed)).into_bytes()
+    fn take_echo(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.echoed)
     }
 }
 
@@ -493,13 +490,13 @@ impl std::fmt::Debug for ReadOp {
 }
 
 /// One look at the queue under the record's lock: the outcome, if the
-/// read is done; echo bytes go to `echo`.
+/// read is done; the units to echo go to `echo`.
 fn attempt(
     c: &Console,
     handle: &ConsoleHandle,
     work: &mut Work,
     g: &Guard<'_>,
-    echo: &mut Vec<u8>,
+    echo: &mut Vec<u16>,
 ) -> Option<(NtStatus, Vec<u8>)> {
     let r = &c.record;
     let t = match work {
@@ -571,8 +568,10 @@ impl ReadOp {
                 let done = attempt(&console, &self.handle, &mut self.work, &g, &mut echo);
                 (done, parser_deadline(&console.record, &g))
             };
+            // The echo goes through the output path (D653): the shadow and
+            // its cursor follow it.
             if !echo.is_empty() {
-                self.console.write_terminal(&echo);
+                super::output::echo(&self.console, &echo);
             }
             if let Some(d) = done {
                 break Ok(d);

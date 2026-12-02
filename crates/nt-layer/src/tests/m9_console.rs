@@ -27,7 +27,11 @@ fn with_console(name: &str, cols: u16, rows: u16) -> (T, std::fs::File) {
     let mut t = T::new(name);
     let title: Vec<u16> = r"C:\app\Prog.exe".encode_utf16().collect();
     t.b.create_console(pty.slave, &title, [true; 3]).unwrap();
-    (t, std::fs::File::from(pty.master))
+    // As a pseudoconsole starts (D653 item 3), as r1's ran.
+    t.b.console().unwrap().start_pseudoconsole();
+    let mut master = std::fs::File::from(pty.master);
+    assert_eq!(drain(&mut master, 10), b"\x1b[2J\x1b[m\x1b[H");
+    (t, master)
 }
 
 /// Read what the console wrote to its terminal, until `want` bytes came.

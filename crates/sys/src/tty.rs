@@ -103,6 +103,24 @@ impl Termios {
         self
     }
 
+    /// The output side as a console owns it (D653 item 2): `OPOST` off, so
+    /// the terminal moves only as minwine's bytes say. Input flags stay.
+    pub fn raw_output(mut self) -> Termios {
+        self.0.c_oflag &= !libc::OPOST;
+        self
+    }
+
+    /// Is output processing on (`OPOST`)?
+    pub fn output_processing(&self) -> bool {
+        self.0.c_oflag & libc::OPOST != 0
+    }
+
+    /// Does the line discipline add a carriage return to a line feed
+    /// (`OPOST` and `ONLCR`)?
+    pub fn output_returns(&self) -> bool {
+        self.0.c_oflag & libc::OPOST != 0 && self.0.c_oflag & libc::ONLCR != 0
+    }
+
     /// Is signal generation on (`ISIG`)?
     pub fn signals(&self) -> bool {
         self.0.c_lflag & libc::ISIG != 0
@@ -163,6 +181,20 @@ pub fn poll_input(tty: BorrowedFd<'_>, wake: BorrowedFd<'_>, timeout: std::time:
     }
     let ready = |f: &libc::pollfd| f.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0;
     Ok((ready(&fds[0]), ready(&fds[1])))
+}
+
+/// Wait until `fd` is readable, at most `timeout`: whether it is. `EINTR`
+/// is an early return with `false`.
+pub fn wait_readable(fd: BorrowedFd<'_>, timeout: std::time::Duration) -> io::Result<bool> {
+    let mut p = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    let ms = timeout.as_millis().min(i32::MAX as u128) as libc::c_int;
+    // SAFETY: `p` is one live pollfd structure.
+    let r = unsafe { libc::poll(&mut p, 1, ms) };
+    if r < 0 {
+        let e = io::Error::last_os_error();
+        return if e.kind() == io::ErrorKind::Interrupted { Ok(false) } else { Err(e) };
+    }
+    Ok(p.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0)
 }
 
 /// The terminal state the fatal paths put back (D652 item 1): a descriptor
@@ -444,6 +476,10 @@ mod tests {
         assert_eq!(raw.0.c_lflag & (libc::ECHONL | libc::IEXTEN), 0);
         assert_eq!((raw.0.c_cc[libc::VMIN], raw.0.c_cc[libc::VTIME]), (1, 0));
         assert_eq!(raw.0.c_oflag, cooked.0.c_oflag, "output flags are slice 4's");
+        assert!(cooked.output_processing() && cooked.output_returns(), "a fresh PTY returns at a line feed");
+        let out = cooked.raw_output();
+        assert!(!out.output_processing() && !out.output_returns());
+        assert_eq!(out.0.c_lflag, cooked.0.c_lflag, "the input side stays");
         tcsetattr(p.slave.as_fd(), &raw).unwrap();
         let mut master = std::fs::File::from(p.master.try_clone().unwrap());
         master.write_all(b"a\r\x03").unwrap();

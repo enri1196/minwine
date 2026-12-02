@@ -1,5 +1,6 @@
-//! The console's private call (M9 Task 40 slices 2 and 3, D651, D652;
-//! the input operations in [`input_op`]):
+//! The console's private call (M9 Task 40 slices 2 to 4, D651, D652,
+//! D653; the input operations in [`input_op`], the screen buffer's in
+//! [`output_op`]):
 //! `MinwineConsole(Handle, Operation, Input, InputLength, Output,
 //! OutputLength, ReturnLength)`, syscall 154, broker class.
 //!
@@ -150,6 +151,76 @@ pub mod input_op {
     /// then whole `INPUT_RECORD`s; `ReturnLength` the records written.
     pub const WRITE_INPUT: u32 = 19;
 }
+
+/// Slice 4's output and screen-buffer operations (M9 Task 40, D653, D658).
+/// On an output handle; `COORD`s and `SMALL_RECT`s as the module says,
+/// cells as `CHAR_INFO` (a `u16` character, a `u16` attribute). The A
+/// forms' characters go through the output code page.
+pub mod output_op {
+    /// `WriteConsoleW`: input the units; `ReturnLength` the units written
+    /// (all of them).
+    pub const WRITE: u32 = 20;
+    /// `WriteConsoleA`: input the bytes, through the output code page (an
+    /// unfinished UTF-8 character kept for the next write); `ReturnLength`
+    /// the bytes written.
+    pub const WRITE_A: u32 = 21;
+    /// `ReadConsoleOutputCharacterW`/`A`: input a `COORD`, `u32` count,
+    /// `u32` flags ([`super::read_flag::ANSI`]); output units (W) or bytes
+    /// (A); `ReturnLength` the characters read.
+    pub const READ_CHARS: u32 = 22;
+    /// `ReadConsoleOutputAttribute`: input a `COORD`, `u32` count; output
+    /// the `u16` attributes; `ReturnLength` their count.
+    pub const READ_ATTRS: u32 = 23;
+    /// `WriteConsoleOutputCharacterW`/`A`: input a `COORD`, `u32` flags,
+    /// then the units or bytes; `ReturnLength` the characters written.
+    pub const WRITE_CHARS: u32 = 24;
+    /// `WriteConsoleOutputAttribute`: input a `COORD` then the `u16`
+    /// attributes; `ReturnLength` their count.
+    pub const WRITE_ATTRS: u32 = 25;
+    /// `FillConsoleOutputCharacterW`/`A` and `FillConsoleOutputAttribute`:
+    /// input a `COORD`, `u32` count, `u32` [`fill`] kind, `u32` value;
+    /// `ReturnLength` the cells filled.
+    pub const FILL: u32 = 26;
+    /// `ReadConsoleOutputW`/`A`: input a `SMALL_RECT` region, `u32` flags;
+    /// output the region clipped to the buffer (a `SMALL_RECT`), then its
+    /// cells row by row.
+    pub const READ_RECT: u32 = 27;
+    /// `WriteConsoleOutputW`/`A`: input a `SMALL_RECT` region, `u32` flags,
+    /// then the region's cells row by row; output the region clipped to the
+    /// buffer (a `SMALL_RECT`).
+    pub const WRITE_RECT: u32 = 28;
+    /// `ScrollConsoleScreenBufferW`/`A`: input the source `SMALL_RECT`,
+    /// `u32` 1 if a clip follows, the clip `SMALL_RECT`, the destination
+    /// `COORD`, the fill `CHAR_INFO`, `u32` flags.
+    pub const SCROLL: u32 = 29;
+    /// `SetConsoleTextAttribute`: input `u32` attribute.
+    pub const SET_TEXT_ATTRIBUTE: u32 = 30;
+    /// `SetConsoleActiveScreenBuffer` of the handle.
+    pub const SET_ACTIVE: u32 = 31;
+    /// `CreateConsoleScreenBuffer`: no handle; input `u32` access, `u32`
+    /// handle attributes (`OBJ_INHERIT`), `u32` flags
+    /// (`CONSOLE_TEXTMODE_BUFFER`); output the new handle (`u64`).
+    pub const CREATE_SCREEN_BUFFER: u32 = 32;
+    pub const FIRST: u32 = WRITE;
+    pub const LAST: u32 = SET_ACTIVE;
+
+    /// Does `op` need write access (else read access) on its handle?
+    /// Windows documents `GENERIC_WRITE` for the writes and fills,
+    /// `GENERIC_READ` for the others.
+    pub fn needs_write(op: u32) -> bool {
+        matches!(op, WRITE | WRITE_A | WRITE_CHARS | WRITE_ATTRS | FILL | WRITE_RECT)
+    }
+
+    /// [`FILL`]'s kinds.
+    pub mod fill {
+        pub const CHAR_W: u32 = 0;
+        pub const CHAR_A: u32 = 1;
+        pub const ATTRIBUTE: u32 = 2;
+    }
+}
+
+/// `CONSOLE_TEXTMODE_BUFFER`.
+pub const CONSOLE_TEXTMODE_BUFFER: u32 = 1;
 
 /// `ReadHeader.flags` and `InputHeader.flags`.
 pub mod read_flag {

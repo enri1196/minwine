@@ -764,6 +764,7 @@ mod m9_async;
 mod m9_cng;
 mod m9_console;
 mod m9_console_input;
+mod m9_console_output;
 mod m9_dirnotify;
 mod m9_fsctl;
 mod m9_io;

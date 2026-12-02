@@ -705,7 +705,9 @@ fn a_bootstrapped_child_attaches_to_its_creators_console() {
     assert_eq!(console_call(&mut p, Handle::STD_INPUT, op::SET_MODE, &0x3u32.to_le_bytes()).0, NtStatus::SUCCESS);
     let child = spawn_child(&mut p, &d, "console", "role_console_child");
     finish(child, Duration::from_secs(10));
-    // What the child wrote to the terminal: its title's OSC 0, then "hi".
+    // What the child wrote to the terminal: DECAWM off for its output mode
+    // 0x5 (D653 item 2), its title's OSC 0, then "hi" (a write never asks
+    // for the cursor, D653 item 3).
     let mut master = std::fs::File::from(pty.master.try_clone().unwrap());
     let mut got = Vec::new();
     let mut buf = [0u8; 64];
@@ -714,7 +716,7 @@ fn a_bootstrapped_child_attaches_to_its_creators_console() {
         assert!(n > 0);
         got.extend(&buf[..n]);
     }
-    assert_eq!(got, b"\x1b]0;child title\x07hi");
+    assert_eq!(got, b"\x1b[?7l\x1b]0;child title\x07hi");
     // The child's output mode shows here; it detached when it exited.
     assert_eq!(console_call(&mut p, Handle::STD_OUTPUT, op::GET_MODE, &[]), (NtStatus::SUCCESS, 0x5));
     assert_eq!(p.b.console().unwrap().processes().0, 1);
